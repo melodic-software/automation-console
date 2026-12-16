@@ -1,0 +1,197 @@
+name: PR Require Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    ${{ (github.event.pull_request.head.repo.full_name == github.repository &&
+    (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
+    (github.event.action == 'edited' && !github.event.changes.base)))
+    && format('ci-contract-{0}-{1}', github.event.pull_request.number, github.run_id)
+    || format('{0}-{1}', github.workflow, github.event.pull_request.number || github.run_id) }}
+  cancel-in-progress: true
+
+jobs:
+  run-checks:
+    name: Run Checks
+    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: melodic-software/ci-workflows/.github/workflows/run-checks.yml@main
+    with:
+      runner: ubuntu-24.04
+      config-path: automation.json
+      biome-mode: advisory
+      ruff: false
+      golangci: false
+      vulture: false
+      shellcheck: false
+      check-jsonschema: true
+      check-jsonschema-files: .github/dependabot.yml
+      check-jsonschema-builtin-schema: vendor.dependabot
+      filters: |
+        markdown:
+          **/*.md
+          .github/**
+        lychee-offline:
+          **/*.md
+          .github/**
+        actionlint:
+          .github/workflows/**
+        check-jsonschema:
+          .github/dependabot.yml
+          .github/workflows/**
+        typos:
+          **/*
+        gitleaks:
+          **/*
+        editorconfig:
+          **/*
+        exec-bit:
+          **/*
+        machine-specific-paths:
+          **/*
+        eol-renormalize:
+          **/*
+        comment-hygiene:
+          **/*
+        comment-lint:
+          **/*.ts
+          **/*.mjs
+          .github/**
+        policy-ratchets:
+          **/*
+        max-file-lines:
+          **/*
+        biome:
+          biome.json
+          package.json
+          package-lock.json
+          bin/**/*.mjs
+          scripts/**/*.ts
+          src/**/*.ts
+          test/**/*.ts
+          .github/**
+        ast-grep:
+          bin/**/*.mjs
+          scripts/**/*.ts
+          src/**/*.ts
+          test/**/*.ts
+          .github/**
+        knip:
+          package.json
+          package-lock.json
+          bin/**/*.mjs
+          scripts/**/*.ts
+          src/**/*.ts
+          test/**/*.ts
+          .github/**
+        osv-scanner:
+          package.json
+          package-lock.json
+          .github/**
+
+  check-package:
+    name: Check Package
+    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run unit and architecture tests
+        run: npm test
+      - name: Run tsc typecheck
+        run: npm run typecheck
+      - name: Lint and format-check with Biome
+        run: npx --no-install biome ci --config-path=biome.json --error-on-warnings
+      - name: Verify standalone CLI help
+        run: node bin/automation-console.mjs --help >/dev/null
+      - name: Validate automation configuration
+        uses: melodic-software/ci-workflows/.github/actions/check-jsonschema@main
+        with:
+          files: automation.json
+          schemafile: https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json
+      - name: Validate workflow schemas
+        uses: melodic-software/ci-workflows/.github/actions/check-jsonschema@main
+        with:
+          files: .github/workflows/*.yml
+          builtin-schema: vendor.github-workflows
+
+  check-workflow-naming:
+    name: Check Workflow Naming
+    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check workflow and action naming
+        uses: melodic-software/ci-workflows/.github/actions/check-workflow-naming@main
+
+  pr-audit-workflows:
+    name: PR Audit Workflows
+    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
+    permissions:
+      contents: read
+    uses: melodic-software/ci-workflows/.github/workflows/pr-audit-workflows.yml@main
+    with:
+      runner: ubuntu-24.04
+      paths: .
+      fail-on-severity: low
+
+  ci-status:
+    name: CI Status
+    if: ${{ always() }}
+    needs:
+      - run-checks
+      - check-package
+      - check-workflow-naming
+      - pr-audit-workflows
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Aggregate lane results
+        id: report
+        uses: melodic-software/ci-workflows/.github/actions/pr-require-checks/report-ci-status@main
+        with:
+          step-name: Aggregate lane results
+          results: ${{ join(needs.*.result, ' ') }}
+          exempt-authors: 'dependabot[bot],melodic-standards-sync[bot]'
+          draft: allow
+          treat-skipped-as: pass
+      - name: Fail on the contract or draft policy
+        if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
+        run: |
+          echo "::error::ci-status: the pull-request contract or the draft policy failed; see the step above."
+          exit 1

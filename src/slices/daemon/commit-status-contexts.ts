@@ -1,0 +1,290 @@
+/**
+ * Extract live GitHub commit status contexts and prior-commit rollup history
+ * so repositories using Commit Statuses alongside or instead of Check Runs
+ * evaluate PR CI readiness and regression signals accurately.
+ */
+
+import { normalizeRawPrCheckState } from "../../shared/pr-normalization.ts";
+import type { GitHubEtagClient } from "./github-etag-client.ts";
+import { slimCommitStatusResponse } from "./github-payload-slim.ts";
+
+export interface LiveCheckEntry {
+  readonly name: unknown;
+  readonly status: unknown;
+  readonly conclusion: unknown;
+  readonly url?: unknown;
+}
+
+export interface CommitRollupSignals {
+  readonly priorCommitRollups: readonly string[];
+  readonly headRollupState: string | null;
+  readonly headStatusContexts: readonly LiveCheckEntry[];
+  readonly hasHeadContexts: boolean;
+  readonly headContextsTruncated: boolean;
+}
+
+function normalizeCommitStatusToCheck(
+  name: string,
+  rawState: string,
+  url?: string,
+): LiveCheckEntry {
+  const upper = rawState.trim().toUpperCase();
+  if (upper === "SUCCESS") {
+    return {
+      name,
+      status: "COMPLETED",
+      conclusion: "SUCCESS",
+      ...(url ? { url } : {}),
+    };
+  }
+  if (upper === "PENDING" || upper === "EXPECTED") {
+    return {
+      name,
+      status: "IN_PROGRESS",
+      conclusion: null,
+      ...(url ? { url } : {}),
+    };
+  }
+  return {
+    name,
+    status: "COMPLETED",
+    conclusion: "FAILURE",
+    ...(url ? { url } : {}),
+  };
+}
+
+function parseGraphqlStatusContexts(
+  rollup: Record<string, unknown>,
+  sameHead: boolean,
+): {
+  readonly contexts: LiveCheckEntry[];
+  readonly hasContexts: boolean;
+  readonly truncated: boolean;
+} {
+  if (!sameHead) {
+    return { contexts: [], hasContexts: false, truncated: false };
+  }
+  const conn = rollup.contexts;
+  if (!conn || typeof conn !== "object") {
+    return { contexts: [], hasContexts: false, truncated: false };
+  }
+  const nodes = (conn as { nodes?: unknown }).nodes;
+  if (!Array.isArray(nodes)) {
+    return { contexts: [], hasContexts: false, truncated: false };
+  }
+  const seen = new Map<string, LiveCheckEntry>();
+  for (const rawNode of nodes) {
+    if (!rawNode || typeof rawNode !== "object") continue;
+    const node = rawNode as {
+      __typename?: unknown;
+      context?: unknown;
+      state?: unknown;
+      targetUrl?: unknown;
+    };
+    const isStatusContext =
+      node.__typename === "StatusContext" ||
+      (typeof node.context === "string" && typeof node.state === "string");
+    if (!isStatusContext) continue;
+    const name = typeof node.context === "string" ? node.context.trim() : "";
+    const state = typeof node.state === "string" ? node.state.trim() : "";
+    if (!name || !state) continue;
+    const url =
+      typeof node.targetUrl === "string" &&
+      /^https?:\/\//iu.test(node.targetUrl)
+        ? node.targetUrl
+        : undefined;
+    if (!seen.has(name)) {
+      seen.set(name, normalizeCommitStatusToCheck(name, state, url));
+    }
+  }
+  const pageInfo = (conn as { pageInfo?: { hasNextPage?: unknown } }).pageInfo;
+  return {
+    contexts: [...seen.values()],
+    hasContexts: true,
+    truncated: Boolean(pageInfo?.hasNextPage),
+  };
+}
+
+/**
+ * Extract prior-commit `statusCheckRollup.state` strings and current-head commit status
+ * rollup metadata from a GraphQL PR node (`MonitorOpenPrs`).
+ */
+export function extractCommitRollupSignals(
+  record: Record<string, unknown> | undefined,
+  headSha: string,
+): CommitRollupSignals {
+  const priorCommitRollups: string[] = [];
+  let headRollupState: string | null = null;
+  let headStatusContexts: LiveCheckEntry[] = [];
+  let hasHeadContexts = false;
+  let headContextsTruncated = false;
+
+  const commits = record?.commits;
+  const nodes =
+    commits && typeof commits === "object"
+      ? (commits as { nodes?: unknown }).nodes
+      : undefined;
+
+  if (Array.isArray(nodes)) {
+    for (const entry of nodes) {
+      if (!entry || typeof entry !== "object") continue;
+      const commit = (entry as { commit?: unknown }).commit;
+      if (!commit || typeof commit !== "object") continue;
+      const oid = (commit as { oid?: unknown }).oid;
+      const rollup = (commit as { statusCheckRollup?: unknown })
+        .statusCheckRollup;
+      if (!rollup || typeof rollup !== "object") continue;
+      const rollupObj = rollup as Record<string, unknown>;
+      const rawState = rollupObj.state;
+      const upperState =
+        typeof rawState === "string" && rawState.trim() !== ""
+          ? rawState.trim().toUpperCase()
+          : null;
+
+      if (typeof oid === "string" && oid === headSha) {
+        if (upperState) headRollupState = upperState;
+        const parsed = parseGraphqlStatusContexts(rollupObj, true);
+        if (parsed.hasContexts) {
+          hasHeadContexts = true;
+          headStatusContexts = parsed.contexts;
+          headContextsTruncated = parsed.truncated;
+        }
+      } else if (upperState) {
+        priorCommitRollups.push(upperState);
+      }
+    }
+  }
+
+  return {
+    priorCommitRollups,
+    headRollupState,
+    headStatusContexts,
+    hasHeadContexts,
+    headContextsTruncated,
+  };
+}
+
+function applyRollupStateFallback(
+  checks: LiveCheckEntry[],
+  rollupState: string | null,
+): void {
+  if (!rollupState) return;
+  const states = checks.map((check) =>
+    normalizeRawPrCheckState(check.status, check.conclusion),
+  );
+  const hasFailure = states.includes("FAILURE");
+  const hasPending = states.includes("PENDING");
+
+  if ((rollupState === "FAILURE" || rollupState === "ERROR") && !hasFailure) {
+    checks.push({
+      name: "commit-status-rollup",
+      status: "COMPLETED",
+      conclusion: "FAILURE",
+    });
+  } else if (
+    (rollupState === "PENDING" || rollupState === "EXPECTED") &&
+    !hasFailure &&
+    !hasPending
+  ) {
+    checks.push({
+      name: "commit-status-rollup",
+      status: "IN_PROGRESS",
+      conclusion: null,
+    });
+  } else if (rollupState === "SUCCESS" && checks.length === 0) {
+    checks.push({
+      name: "commit-status-rollup",
+      status: "COMPLETED",
+      conclusion: "SUCCESS",
+    });
+  }
+}
+
+export interface CollectLiveStatusChecksParams {
+  readonly client: GitHubEtagClient;
+  readonly owner: string;
+  readonly repo: string;
+  readonly sha: string;
+  readonly existingChecks: readonly LiveCheckEntry[];
+  readonly rollupSignals: CommitRollupSignals;
+  readonly onIncompleteChecks: (reason: string) => void;
+}
+
+/**
+ * Merge REST `/check-runs` with GraphQL/REST Commit Status contexts (`statuses`) and head rollup state.
+ */
+export async function mergeCommitStatusChecks(
+  params: CollectLiveStatusChecksParams,
+): Promise<LiveCheckEntry[]> {
+  const {
+    client,
+    owner,
+    repo,
+    sha,
+    existingChecks,
+    rollupSignals,
+    onIncompleteChecks,
+  } = params;
+  const combined: LiveCheckEntry[] = [...existingChecks];
+  let restCombinedState: string | null = null;
+
+  if (rollupSignals.hasHeadContexts) {
+    if (rollupSignals.headContextsTruncated) {
+      onIncompleteChecks("Only 100 commit status contexts observed");
+    }
+    combined.push(...rollupSignals.headStatusContexts);
+  } else {
+    try {
+      const statusRes = await client.getJson<{
+        state?: string;
+        statuses?: Record<string, unknown>[];
+      }>(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/status?per_page=100`,
+        { project: slimCommitStatusResponse },
+      );
+      const rawStatuses = Array.isArray(statusRes.data?.statuses)
+        ? statusRes.data.statuses
+        : [];
+      // GitHub returns `state: "pending"` with `statuses: []` when no commit statuses exist.
+      if (
+        rawStatuses.length > 0 &&
+        typeof statusRes.data?.state === "string" &&
+        statusRes.data.state
+      ) {
+        restCombinedState = statusRes.data.state.trim().toUpperCase();
+      }
+      if (
+        statusRes.hasNextPage ||
+        (statusRes.hasNextPage === undefined && rawStatuses.length >= 100)
+      ) {
+        onIncompleteChecks(`Only ${rawStatuses.length} commit statuses read`);
+      }
+      const seenContexts = new Set<string>();
+      for (const entry of rawStatuses) {
+        const context =
+          typeof entry?.context === "string" ? entry.context.trim() : "";
+        const state =
+          typeof entry?.state === "string" ? entry.state.trim() : "";
+        if (!context || !state || seenContexts.has(context)) continue;
+        seenContexts.add(context);
+        const url =
+          typeof entry.target_url === "string" &&
+          /^https?:\/\//iu.test(entry.target_url)
+            ? entry.target_url
+            : undefined;
+        combined.push(normalizeCommitStatusToCheck(context, state, url));
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (!msg.includes("HTTP 404")) {
+        throw error;
+      }
+    }
+  }
+
+  applyRollupStateFallback(
+    combined,
+    rollupSignals.headRollupState ?? restCombinedState,
+  );
+  return combined;
+}
