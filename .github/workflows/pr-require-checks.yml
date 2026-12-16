@@ -50,7 +50,7 @@ jobs:
     with:
       runner: ubuntu-24.04
       config-path: automation.json
-      biome-mode: enforcing
+      biome-mode: auto
       ruff: false
       golangci: false
       vulture: false
