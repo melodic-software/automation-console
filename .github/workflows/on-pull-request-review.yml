@@ -62,7 +62,7 @@ jobs:
     steps:
       - name: Evaluate review trigger and resolve head SHA
         id: resolve
-        uses: melodic-software/ci-workflows/.github/actions/resolve-pr-review-trigger@main
+        uses: melodic-software/ci-workflows/.github/actions/resolve-pr-review-trigger@afd2312dd00a51a178b295cb212185cf79e0fc14
         with:
           event-name: ${{ github.event_name }}
           verify-proceed: ${{ needs.verify-trigger.outputs.proceed }}

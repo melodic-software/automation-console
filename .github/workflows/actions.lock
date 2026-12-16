@@ -4,6 +4,7 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/on-pull-request-review.yml':
+        - 'melodic-software/ci-workflows@afd2312dd00a51a178b295cb212185cf79e0fc14'
         - 'melodic-software/ci-workflows@main'
     '.github/workflows/pr-require-checks.yml':
         - 'actions/checkout@v7'
@@ -30,9 +31,14 @@ dependencies:
         commit: 'sha1-36300bab3f61b84e19f32b6bd26b7897f3c7e951'
         owner_id: 115962839
         repo_id: 846733598
-    'melodic-software/ci-workflows@main':
+    'melodic-software/ci-workflows@afd2312dd00a51a178b295cb212185cf79e0fc14':
         ref: 'main'
         commit: 'sha1-afd2312dd00a51a178b295cb212185cf79e0fc14'
+        owner_id: 58273638
+        repo_id: 1277198087
+    'melodic-software/ci-workflows@main':
+        ref: 'main'
+        commit: 'sha1-b2c787c9a73fbeefb4cdb908d567734096ff2fac'
         owner_id: 58273638
         repo_id: 1277198087
         uses:

@@ -25,35 +25,30 @@ jobs:
     name: Classify Event
     runs-on: ubuntu-slim
     timeout-minutes: 5
-    permissions:
-      contents: read
+    permissions: {}
     outputs:
-      run-full: ${{ steps.decide.outputs['run-full'] }}
+      run-full: ${{ steps.decide-label.outputs['run-full'] != 'false' && steps.decide-edit.outputs['run-full'] != 'false' }}
     steps:
-      - name: Check out classifier
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            .node-version
-            scripts/classify-pr-event.ts
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-      - name: Classify pull request event
-        id: decide
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_ACTION: ${{ github.event.action }}
-          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          BASE_CHANGED: ${{ github.event.changes.base != null }}
-        run: node scripts/classify-pr-event.ts
+      - name: Mark same-repo label events as contract-only
+        id: decide-label
+        if: >-
+          github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && (github.event.action == 'labeled' || github.event.action == 'unlabeled')
+        run: echo "run-full=false" >>"$GITHUB_OUTPUT"
+      - name: Mark same-repo non-base edits as contract-only
+        id: decide-edit
+        if: >-
+          github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.action == 'edited'
+          && !github.event.changes.base
+        run: echo "run-full=false" >>"$GITHUB_OUTPUT"
 
   run-checks:
     name: Run Checks
     needs: [classify-event]
-    if: ${{ needs.classify-event.outputs['run-full'] == 'true' }}
+    if: ${{ github.event_name != 'pull_request' || needs.classify-event.outputs['run-full'] == 'true' }}
     permissions:
       contents: read
       pull-requests: read
@@ -134,7 +129,7 @@ jobs:
   check-package:
     name: Check Package
     needs: [classify-event]
-    if: ${{ needs.classify-event.outputs['run-full'] == 'true' }}
+    if: ${{ github.event_name != 'pull_request' || needs.classify-event.outputs['run-full'] == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -173,7 +168,7 @@ jobs:
   check-workflow-naming:
     name: Check Workflow Naming
     needs: [classify-event]
-    if: ${{ needs.classify-event.outputs['run-full'] == 'true' }}
+    if: ${{ github.event_name != 'pull_request' || needs.classify-event.outputs['run-full'] == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -189,7 +184,7 @@ jobs:
   pr-audit-workflows:
     name: PR Audit Workflows
     needs: [classify-event]
-    if: ${{ needs.classify-event.outputs['run-full'] == 'true' }}
+    if: ${{ github.event_name != 'pull_request' || needs.classify-event.outputs['run-full'] == 'true' }}
     permissions:
       contents: read
     uses: melodic-software/ci-workflows/.github/workflows/pr-audit-workflows.yml@main
