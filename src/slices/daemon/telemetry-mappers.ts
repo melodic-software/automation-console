@@ -199,6 +199,7 @@ function buildSyntheticRunSpan(input: SyntheticRunSpanInput) {
         : "OK",
     attributes: Object.freeze({
       ...baseAttrs,
+      "cicd.pipeline.run.attempt": attempt,
       "automation.entity.kind": entity.entityKind,
       "automation.entity.id": entity.entityId,
     }),
@@ -297,8 +298,19 @@ export function mapWorkflowRunsToEvents(
     if (!mapped) continue;
     const spendCategory = "category" in mapped ? mapped.category : undefined;
 
+    const attempt =
+      typeof run.run_attempt === "number" && run.run_attempt >= 1
+        ? Math.floor(run.run_attempt)
+        : 1;
     const runIdStr = String(runId);
-    if (!artifactLaneOutcomeRunIds.has(runIdStr)) {
+    const attemptKey = `${runIdStr}:${attempt}`;
+    const hasOutcomeCoverage =
+      artifactLaneOutcomeRunIds.has(attemptKey) ||
+      artifactLaneOutcomeRunIds.has(runIdStr);
+    const hasSpanCoverage =
+      artifactSpanRunIds.has(attemptKey) || artifactSpanRunIds.has(runIdStr);
+
+    if (!hasOutcomeCoverage) {
       out.push(
         Object.freeze({
           kind: "workflow-run",
@@ -311,6 +323,7 @@ export function mapWorkflowRunsToEvents(
           outcome: result.outcome,
           skipped: result.skipped,
           runId,
+          runAttempt: attempt,
           ...(execDurationMs !== null && (execDurationMs > 0 || !result.skipped)
             ? { durationMs: execDurationMs, execDurationMs }
             : {}),
@@ -319,7 +332,7 @@ export function mapWorkflowRunsToEvents(
         }),
       );
     }
-    if (!artifactSpanRunIds.has(runIdStr)) {
+    if (!hasSpanCoverage) {
       out.push(
         buildSyntheticRunSpan({
           run,

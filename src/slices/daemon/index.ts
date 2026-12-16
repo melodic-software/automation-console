@@ -17,6 +17,7 @@ export {
   extractQueueWaitMs,
   extractWorkflowRunTiming,
 } from "./artifact-timing.ts";
+export { parseTelemetryArtifactZip } from "./artifact-zip-telemetry.ts";
 export { createGitHubEtagClient } from "./github-etag-client.ts";
 export { readJsonlRecords } from "./jsonl-io.ts";
 export {
@@ -66,5 +67,4 @@ export {
   extractZipEntries,
   normalizeArtifactRecord,
   parseJsonlText,
-  parseTelemetryArtifactZip,
 } from "./zip-extractor.ts";

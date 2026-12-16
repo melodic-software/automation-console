@@ -4,11 +4,11 @@
  */
 
 import type { CachedArtifactEntry } from "./artifact-disk-cache.ts";
+import { parseTelemetryArtifactZip } from "./artifact-zip-telemetry.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimArtifactsResponse } from "./github-payload-slim.ts";
 import { filterRecordsSince, isIsoAtOrAfterCutoff } from "./telemetry-since.ts";
-import { parseTelemetryArtifactZip } from "./zip-extractor.ts";
 
 export const ARTIFACTS_PER_PAGE = 100;
 export const DEFAULT_MAX_ARTIFACT_PAGES = 10;

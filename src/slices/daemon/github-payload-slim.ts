@@ -242,7 +242,16 @@ export function slimArtifactsResponse(raw: unknown): {
         expired: art.expired,
         created_at: art.created_at,
         updated_at: art.updated_at,
-        ...(wfRun ? { workflow_run: { id: wfRun.id } } : {}),
+        ...(wfRun
+          ? {
+              workflow_run: {
+                id: wfRun.id,
+                ...(typeof wfRun.run_attempt === "number"
+                  ? { run_attempt: wfRun.run_attempt }
+                  : {}),
+              },
+            }
+          : {}),
       });
     }
   }

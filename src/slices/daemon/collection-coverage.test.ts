@@ -356,3 +356,146 @@ test("startCollection ignores main-branch-ci-coverage for latestEventAt and avoi
     ["a/repo", "z/repo"],
   );
 });
+
+test("attempt-1 artifact failure never masks successful attempt-2 fallback outcome or synthetic trace span", async () => {
+  const {
+    buildAutomationSpanAttributes,
+    buildOtlpSpanRecord,
+    deriveTraceContext,
+  } = await import("../../shared/contracts/index.ts");
+  const { queryTraces } = await import("../trace/index.ts");
+  const { buildTestZip } = await import("./test-zip.ts");
+  const { createGitHubEtagClient, createTelemetryCollector } = await import(
+    "./index.ts"
+  );
+
+  const attempt1Ctx = deriveTraceContext({
+    stage: "work",
+    runId: "500",
+    runAttempt: 1,
+  });
+  const attempt1Span = buildOtlpSpanRecord({
+    traceparent: attempt1Ctx.traceparent,
+    spanName: "work-implementation (acme/app)",
+    startTimeUnixNano: String(
+      BigInt(Date.parse("2026-12-09T10:00:00Z")) * 1_000_000n,
+    ),
+    endTimeUnixNano: String(
+      BigInt(Date.parse("2026-12-09T10:01:00Z")) * 1_000_000n,
+    ),
+    statusCode: "ERROR",
+    attributes: {
+      ...buildAutomationSpanAttributes({
+        capability: "work-implementation",
+        stage: "work",
+        harness: "claude-code",
+        provider: "anthropic",
+        workType: "coding",
+        capabilityTier: "balanced",
+        routingEnforcement: "catalog-enforced",
+        stopReason: "unknown-error",
+        status: "fail",
+        runId: "500",
+        model: "claude-sonnet-4-6",
+        turnsUsed: 2,
+        durationMs: 60_000,
+        inputTokens: 1000,
+        outputTokens: 200,
+      }),
+      "automation.entity.kind": "pr",
+      "automation.entity.id": "99",
+    },
+  });
+  const attempt1Outcome = {
+    v: 1,
+    kind: "lane-outcome",
+    lane: "work-implementation",
+    stage: "work",
+    outcome: "failure",
+    repository: "acme/app",
+    runId: 500,
+    runAttempt: 1,
+    traceId: attempt1Ctx.traceId,
+    spanId: attempt1Ctx.spanId,
+    recordedAt: "2026-12-09T10:01:00Z",
+  };
+  const attempt1Zip = buildTestZip([
+    {
+      name: "telemetry.jsonl",
+      content: `${JSON.stringify(attempt1Span)}\n${JSON.stringify(attempt1Outcome)}\n`,
+      method: 8,
+    },
+  ]);
+
+  const collector = createTelemetryCollector({
+    client: createGitHubEtagClient({
+      token: "ghs_attempt_scope_test",
+      fetchImpl: async (url) => {
+        const target = String(url);
+        if (target.includes("/actions/runs")) {
+          return Response.json({
+            workflow_runs: [
+              {
+                id: 500,
+                run_attempt: 2,
+                path: ".github/workflows/implement-work-item.yml",
+                status: "completed",
+                conclusion: "success",
+                event: "workflow_dispatch",
+                run_started_at: "2026-12-09T10:05:00Z",
+                updated_at: "2026-12-09T10:06:00Z",
+                pull_requests: [{ number: 99 }],
+              },
+            ],
+          });
+        }
+        if (target.includes("/actions/artifacts?")) {
+          return Response.json({
+            artifacts: [
+              {
+                id: 9501,
+                name: "automation-telemetry-work-500-1",
+                expired: false,
+                workflow_run: { id: 500, run_attempt: 1 },
+              },
+            ],
+          });
+        }
+        if (target.endsWith("/actions/artifacts/9501/zip")) {
+          return new Response(Buffer.from(attempt1Zip), { status: 200 });
+        }
+        if (target.includes("/pulls?state=closed")) {
+          return Response.json([]);
+        }
+        return Response.json({});
+      },
+    }),
+  });
+
+  const records = await collector.collectCycle({
+    targets: [{ owner: "acme", repo: "app", defaultBranch: "main" }],
+    snapshots: [],
+    observedAt: "2026-12-09T10:10:00Z",
+  });
+
+  const attempt2Outcome = records.find(
+    (r) =>
+      r.kind === "workflow-run" &&
+      r.runId === 500 &&
+      r.runAttempt === 2 &&
+      r.outcome === "success",
+  );
+  assert.ok(
+    attempt2Outcome,
+    "attempt 2 workflow-run must not be suppressed by attempt 1 artifact",
+  );
+
+  const traceReport = queryTraces(records, {
+    observedAt: "2026-12-09T10:10:00Z",
+  });
+  const allSpans = traceReport.traces.flatMap((t) => t.spans);
+  assert.ok(
+    allSpans.some((s) => s.stage === "work" && s.status === "pass"),
+    "attempt 2 synthetic span must not be suppressed by attempt 1 artifact span",
+  );
+});
