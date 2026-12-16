@@ -25,10 +25,22 @@ jobs:
     name: Classify Event
     runs-on: ubuntu-slim
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     outputs:
       run-full: ${{ steps.decide.outputs['run-full'] }}
     steps:
+      - name: Check out classifier
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .node-version
+            scripts/classify-pr-event.ts
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
       - name: Classify pull request event
         id: decide
         env:
@@ -36,8 +48,7 @@ jobs:
           EVENT_ACTION: ${{ github.event.action }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
           BASE_CHANGED: ${{ github.event.changes.base != null }}
-        run: >-
-          if [[ "$EVENT_NAME" == "pull_request" && "$SAME_REPO" == "true" && ( "$EVENT_ACTION" == "labeled" || "$EVENT_ACTION" == "unlabeled" || ( "$EVENT_ACTION" == "edited" && "$BASE_CHANGED" != "true" ) ) ]]; then echo "run-full=false" >>"$GITHUB_OUTPUT"; else echo "run-full=true" >>"$GITHUB_OUTPUT"; fi
+        run: node scripts/classify-pr-event.ts
 
   run-checks:
     name: Run Checks
