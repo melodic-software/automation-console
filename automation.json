@@ -28,13 +28,18 @@
     ],
     "affectedTestCommand": "npm test && npm run typecheck",
     "ratchets": {
-      "maxInlineRunLines": 25,
-      "maxInlineScriptLines": 15,
+      "maxInlineRunLines": 3,
+      "maxInlineScriptLines": 3,
       "maxParams": 5,
       "bidiUnicode": "error",
       "noDeepParentTraversal": "error",
       "cantFailTests": "error",
       "banEnvScripts": "error",
+      "maxIfOperators": 4,
+      "maxWorkflowInputs": 7,
+      "maxActionInputs": 7,
+      "zeroWorkflowComments": "error",
+      "maxWorkflowLines": 500,
       "contextBudgetsKb": {
         "AGENTS.md": 8
       }
@@ -110,7 +115,7 @@
     "merge-risk": {
       "enabled": true
     },
-    "specVerify": {
+    "spec-verify": {
       "enabled": false,
       "mode": "off"
     },
