@@ -176,6 +176,7 @@ test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait 
       },
       {
         id: 7002,
+        run_attempt: 2,
         name: "PR Require Checks",
         path: ".github/workflows/pr-require-checks.yml",
         html_url: "https://github.com/acme/api/actions/runs/7002",
@@ -198,11 +199,15 @@ test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait 
   assert.equal(perfEvents[0]?.durationMs, 90_000);
   assert.equal(perfEvents[0]?.execDurationMs, 90_000);
   assert.equal(perfEvents[0]?.queueWaitMs, 480_000);
+  assert.equal(perfEvents[0]?.runAttempt, 1);
+  assert.equal(perfEvents[1]?.runAttempt, 2);
 
   const queueEvents = events.filter((e) => e.kind === "runner-queue-wait");
   assert.equal(queueEvents.length, 2);
   assert.equal(queueEvents[0]?.queueWaitMs, 480_000);
+  assert.equal(queueEvents[0]?.runAttempt, 1);
   assert.equal(queueEvents[1]?.queueWaitMs, 420_000);
+  assert.equal(queueEvents[1]?.runAttempt, 2);
 
   const report = analyzeBottlenecks({
     events,

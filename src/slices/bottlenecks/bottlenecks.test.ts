@@ -531,3 +531,44 @@ test("bottlenecks formats 24h-48h main-red durations in hours matching DoD score
   assert.match(finding.summary, /2\.1d\/7d/u);
   assert.match(finding.summary, /acme\/long 35\.2h/u);
 });
+
+test("bottlenecks scopes perf-event deduplication to (runId, runAttempt) so attempt-2 perf-check never drops attempt-1 breach", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-16T04:00:00Z",
+    events: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/api",
+        lane: "checks",
+        stage: "checks",
+        outcome: "success",
+        runId: 9002,
+        runAttempt: 1,
+        durationMs: 600_000,
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/api",
+        lane: "checks",
+        stage: "checks",
+        outcome: "success",
+        runId: 9002,
+        runAttempt: 2,
+        durationMs: 1_000,
+      },
+      {
+        kind: "perf-check",
+        repository: "acme/api",
+        workflow: "pr-require-checks",
+        name: "PR Require Checks",
+        runId: 9002,
+        runAttempt: 2,
+        durationMs: 1_000,
+      },
+    ],
+  });
+
+  assert.equal(report.kpiRollup.perfBudget.checksCount, 2);
+  assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
+  assert.equal(report.kpiRollup.perfBudget.maxDurationMs, 600_000);
+});

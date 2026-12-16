@@ -232,6 +232,10 @@ export function mapWorkflowRunsToEvents(
         ? run.updated_at
         : observedAt;
     const stem = extractWorkflowStem(run);
+    const attempt =
+      typeof run.run_attempt === "number" && run.run_attempt >= 1
+        ? Math.floor(run.run_attempt)
+        : 1;
 
     if (run.event === "merge_group" && isMergeQueueGateWorkflow(stem)) {
       out.push(
@@ -239,6 +243,7 @@ export function mapWorkflowRunsToEvents(
           kind: "merge-queue",
           repository: repoKey,
           runId,
+          runAttempt: attempt,
           workflow: stem,
           enqueued: true,
           evicted: isMergeQueueEvictionConclusion(run.conclusion),
@@ -265,6 +270,7 @@ export function mapWorkflowRunsToEvents(
           kind: "runner-queue-wait",
           repository: repoKey,
           runId,
+          runAttempt: attempt,
           workflow: stem || "default",
           ...(runName ? { name: runName } : {}),
           ...(htmlUrl ? { url: htmlUrl } : {}),
@@ -284,6 +290,7 @@ export function mapWorkflowRunsToEvents(
           kind: "perf-check",
           repository: repoKey,
           runId,
+          runAttempt: attempt,
           workflow: stem,
           ...(runName ? { name: runName } : {}),
           ...(htmlUrl ? { url: htmlUrl } : {}),
@@ -297,11 +304,6 @@ export function mapWorkflowRunsToEvents(
     const mapped = AUTOMATION_WORKFLOW_MAP[stem] ?? AI_WORKFLOW_MAP[stem];
     if (!mapped) continue;
     const spendCategory = "category" in mapped ? mapped.category : undefined;
-
-    const attempt =
-      typeof run.run_attempt === "number" && run.run_attempt >= 1
-        ? Math.floor(run.run_attempt)
-        : 1;
     const runIdStr = String(runId);
     const attemptKey = `${runIdStr}:${attempt}`;
     const hasOutcomeCoverage =

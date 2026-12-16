@@ -213,10 +213,19 @@ export function analyzeRunnerQueueWait(
     };
 
     const rawRunId = ev.runId;
+    const rawAttempt = ev.runAttempt ?? ev.attempt ?? ev.run_attempt;
+    const attempt =
+      typeof rawAttempt === "number" &&
+      Number.isFinite(rawAttempt) &&
+      rawAttempt >= 1
+        ? String(Math.floor(rawAttempt))
+        : typeof rawAttempt === "string" && rawAttempt.trim() !== ""
+          ? rawAttempt.trim()
+          : "1";
     const runKey =
       typeof rawRunId === "number" ||
       (typeof rawRunId === "string" && rawRunId.trim() !== "")
-        ? `${repository}:${String(rawRunId).trim()}`
+        ? `${repository}:${String(rawRunId).trim()}:${attempt}`
         : null;
     if (runKey !== null) {
       const prev = dedupedByRun.get(runKey);
