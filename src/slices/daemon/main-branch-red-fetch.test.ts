@@ -164,7 +164,7 @@ test("fetchMainBranchRuns falls back to branch=main&event=push on HTTP 404 for p
   });
   const fallbackPage2 = buildRunPage({
     startId: 7101,
-    count: 100,
+    count: 75,
     startMs: observedMs - 99 * hourMs,
     stepMs: hourMs,
     path: ".github/workflows/ci.yml",
@@ -418,4 +418,83 @@ test("createMonitorDaemon produces live pass/fail mainRedDurationMs for a repo r
     redVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status,
     "fail",
   );
+});
+
+test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow boundary page to surface older workflow failures and fails closed when capped", async () => {
+  const observedAt = "2026-12-07T12:00:00Z";
+  const observedMs = Date.parse(observedAt);
+  const hourMs = 3_600_000;
+  const sevenDaysMs = 7 * 86_400_000;
+
+  // Page 1 has 100 passing `build` runs crossing the 7d boundary; page 2 holds an older
+  // unrecovered `test` failure. Fallback must read page 2 and report 7 days of red time.
+  const buildPage1 = buildRunPage({
+    startId: 9200,
+    count: 100,
+    startMs: observedMs,
+    stepMs: 2 * hourMs,
+    path: ".github/workflows/build.yml",
+  });
+  const testFailurePage2 = [
+    {
+      id: 9001,
+      path: ".github/workflows/test.yml",
+      head_branch: "main",
+      event: "push",
+      status: "completed",
+      conclusion: "failure",
+      updated_at: new Date(observedMs - 8 * 86_400_000).toISOString(),
+    },
+  ];
+
+  const mixedResult = await runMainFetchCycle({
+    observedAt,
+    repo: "mixed-legacy-ci",
+    onPrimaryPage: () => new Response("Not Found", { status: 404 }),
+    onFallbackPage: (page) => {
+      if (page === 1) {
+        return new Response(JSON.stringify({ workflow_runs: buildPage1 }), {
+          status: 200,
+        });
+      }
+      if (page === 2) {
+        return new Response(
+          JSON.stringify({ workflow_runs: testFailurePage2 }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`unexpected fallback page ${page}`);
+    },
+  });
+
+  assert.deepEqual(
+    mixedResult.fallbackUrls.map((u) =>
+      Number(new URL(u).searchParams.get("page")),
+    ),
+    [1, 2],
+  );
+  assert.equal(mixedResult.state.mainRedDurationMs, sevenDaysMs);
+
+  // Even if page 1 already spans past 7d, 5 full fallback pages cannot prove unseen
+  // workflows are green on unread page 6, so coverage fails closed to `null`.
+  const cappedCrossingResult = await runMainFetchCycle({
+    observedAt,
+    repo: "deep-legacy-ci",
+    onPrimaryPage: () => new Response("Not Found", { status: 404 }),
+    onFallbackPage: (page) => {
+      const pageRuns = buildRunPage({
+        startId: 9900 - (page - 1) * 100,
+        count: 100,
+        startMs: observedMs - (page - 1) * 200 * hourMs,
+        stepMs: 2 * hourMs,
+        path: ".github/workflows/build.yml",
+      });
+      return new Response(JSON.stringify({ workflow_runs: pageRuns }), {
+        status: 200,
+      });
+    },
+  });
+
+  assert.equal(cappedCrossingResult.fallbackUrls.length, 5);
+  assert.equal(cappedCrossingResult.state.mainRedDurationMs, null);
 });

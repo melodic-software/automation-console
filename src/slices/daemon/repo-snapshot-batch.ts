@@ -2,6 +2,7 @@
  * Bounded-concurrency multi-repo snapshot batch collector for `slices/daemon`.
  */
 
+import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import type {
   CollectorErrorEntry,
   MonitoredRepoConfig,
@@ -12,6 +13,48 @@ import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
 import { scrubToken } from "./token-provider.ts";
+
+function hasVerifiedPassingCiChecks(pr: PrSnapshotIR): boolean {
+  const ciChecks = pr.checks.filter((check) => check.kind === "check");
+  return (
+    ciChecks.some((check) => check.state === "SUCCESS") &&
+    ciChecks.every(
+      (check) =>
+        check.state === "SUCCESS" ||
+        check.state === "SKIPPED" ||
+        check.state === "NEUTRAL",
+    )
+  );
+}
+
+/**
+ * Retain prior passing CI evidence per PR number when constructing subsequent repo snapshots.
+ */
+function carryForwardPriorPassingCi(
+  snapshot: RepoSnapshotInput,
+  previousSnapshot: RepoSnapshotInput | undefined,
+): RepoSnapshotInput {
+  if (!previousSnapshot?.prs.length || !snapshot.prs.length) return snapshot;
+  const previouslyPassedPrs = new Set<number>();
+  for (const prevPr of previousSnapshot.prs) {
+    if (prevPr.hadPreviousPassingCi || hasVerifiedPassingCiChecks(prevPr)) {
+      previouslyPassedPrs.add(prevPr.number);
+    }
+  }
+  if (previouslyPassedPrs.size === 0) return snapshot;
+
+  let changed = false;
+  const prs = snapshot.prs.map((pr) => {
+    if (pr.hadPreviousPassingCi || !previouslyPassedPrs.has(pr.number)) {
+      return pr;
+    }
+    changed = true;
+    return Object.freeze({ ...pr, hadPreviousPassingCi: true });
+  });
+  return changed
+    ? Object.freeze({ ...snapshot, prs: Object.freeze(prs) })
+    : snapshot;
+}
 
 export interface CollectRepoSnapshotsBatchInput {
   readonly targets: readonly MonitoredRepoConfig[];
@@ -84,12 +127,17 @@ export async function collectRepoSnapshotsBatch(
   for (const outcome of outcomes) {
     input.cycleErrors.push(...outcome.warnings);
     if (outcome.snap !== null) {
+      const previousSnapshot = input.snapshotByRepo.get(outcome.repoKey);
+      const enrichedSnap = carryForwardPriorPassingCi(
+        outcome.snap,
+        previousSnapshot,
+      );
       const lastSuccessAt =
-        outcome.snap.gaps?.length || outcome.warnings.length
-          ? input.snapshotByRepo.get(outcome.repoKey)?.lastSuccessAt
-          : outcome.snap.observedAt;
+        enrichedSnap.gaps?.length || outcome.warnings.length
+          ? previousSnapshot?.lastSuccessAt
+          : enrichedSnap.observedAt;
       const snapshot = Object.freeze({
-        ...outcome.snap,
+        ...enrichedSnap,
         ...(lastSuccessAt ? { lastSuccessAt } : {}),
       });
       input.snapshotByRepo.set(outcome.repoKey, snapshot);

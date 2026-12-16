@@ -129,7 +129,7 @@ async function paginateMainBranchRuns(
   client: GitHubEtagClient,
   basePath: string,
   observedAt: string,
-  signalMissingOnFirstPage: boolean,
+  singleWorkflow: boolean,
   onWarning?: (message: string) => void,
 ): Promise<FetchMainBranchRunsResult & { readonly missingWorkflow?: boolean }> {
   const pageLists: Record<string, unknown>[][] = [];
@@ -146,7 +146,7 @@ async function paginateMainBranchRuns(
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes("HTTP 404")) {
-        if (signalMissingOnFirstPage && page === 1) {
+        if (singleWorkflow && page === 1) {
           return { runs: [], incompleteCoverage: false, missingWorkflow: true };
         }
         return {
@@ -161,13 +161,17 @@ async function paginateMainBranchRuns(
     }
 
     pageLists.push(pageRuns);
-    if (
-      hasCompleteMainWindowCoverage(
-        pageRuns,
-        observedAt,
-        MAIN_BRANCH_RUNS_PER_PAGE,
-      )
-    ) {
+    // Single-workflow listings are chronologically complete back to `oldestMs <= windowStartMs`,
+    // whereas mixed-workflow `/actions/runs` pages can span 7d via one chatty workflow while an
+    // older failing workflow sits on an unread page, so fallback only completes on a short page.
+    const pageComplete = singleWorkflow
+      ? hasCompleteMainWindowCoverage(
+          pageRuns,
+          observedAt,
+          MAIN_BRANCH_RUNS_PER_PAGE,
+        )
+      : pageRuns.length < MAIN_BRANCH_RUNS_PER_PAGE;
+    if (pageComplete) {
       return {
         runs: mergeAndDedupeRuns(pageLists),
         incompleteCoverage: false,

@@ -34,6 +34,16 @@ query MonitorOpenPrs($owner: String!, $repo: String!) {
         headRefOid
         mergeable
         reviewDecision
+        commits(last: 20) {
+          nodes {
+            commit {
+              oid
+              statusCheckRollup {
+                state
+              }
+            }
+          }
+        }
         reviewThreads(first: 100) {
           pageInfo { hasNextPage }
           nodes {
@@ -94,6 +104,35 @@ function deriveRestReviewDecision(
   if (reqReviewers > 0 || reqTeams > 0) return "REVIEW_REQUIRED";
   if (states.includes("APPROVED")) return "APPROVED";
   return "";
+}
+
+/**
+ * Extract `statusCheckRollup.state` strings from GraphQL PR commit history excluding the current head SHA.
+ */
+function extractPriorCommitRollups(
+  record: Record<string, unknown> | undefined,
+  headSha: string,
+): string[] {
+  const commits = record?.commits;
+  if (!commits || typeof commits !== "object") return [];
+  const nodes = (commits as { nodes?: unknown }).nodes;
+  if (!Array.isArray(nodes)) return [];
+  const rollups: string[] = [];
+  for (const entry of nodes) {
+    if (!entry || typeof entry !== "object") continue;
+    const commit = (entry as { commit?: unknown }).commit;
+    if (!commit || typeof commit !== "object") continue;
+    const oid = (commit as { oid?: unknown }).oid;
+    if (typeof oid === "string" && oid === headSha) continue;
+    const rollup = (commit as { statusCheckRollup?: unknown })
+      .statusCheckRollup;
+    if (!rollup || typeof rollup !== "object") continue;
+    const state = (rollup as { state?: unknown }).state;
+    if (typeof state === "string" && state.trim() !== "") {
+      rollups.push(state.trim().toUpperCase());
+    }
+  }
+  return rollups;
 }
 
 /**
@@ -302,7 +341,7 @@ export async function fetchRepoSnapshot(
             conclusion: c.conclusion,
           })),
           reviewThreads,
-          priorCommitRollups: [],
+          priorCommitRollups: extractPriorCommitRollups(record, sha),
         }),
       ),
     );

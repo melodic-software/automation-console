@@ -307,7 +307,9 @@ export function normalizeLifecycleEventRecord(
     });
   }
 
-  const isHandoff = rawOutcomeLower === "handed-off" || meta.handoff === true;
+  const isHandoff =
+    rawOutcomeLower === "handed-off" ||
+    (typeof meta.handoff === "boolean" && meta.handoff);
   return Object.freeze({
     ...sharedFields,
     kind: "lane-outcome",

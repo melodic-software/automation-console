@@ -1026,3 +1026,195 @@ test("GitHubEtagClient refuses cross-origin Bearer leaks and aborts streaming bi
     /exceeds maximum size/u,
   );
 });
+
+test("createMonitorDaemon populates hadPreviousPassingCi from GraphQL commits and preserves verified passing CI across cycles", async () => {
+  const shaA = "a".repeat(40);
+  const shaB = "b".repeat(40);
+  const shaC = "c".repeat(40);
+  const shaD = "d".repeat(40);
+  let cycle = 0;
+
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "acme", repo: "regressions", defaultBranch: "main" }],
+    token: "ghs_prior_ci_test_token",
+    pollIntervalMs: 60_000,
+    nowMs: () => Date.parse("2026-12-08T12:00:00Z") + cycle * 60_000,
+    fetchImpl: async (url, init) => {
+      const target = String(url);
+      if (target.includes("/pulls?state=open")) {
+        return Response.json([
+          {
+            number: 11,
+            created_at: "2026-12-08T08:00:00Z",
+            updated_at: "2026-12-08T11:50:00Z",
+            head: { sha: shaB },
+            base: { ref: "main" },
+            draft: false,
+          },
+          {
+            number: 12,
+            created_at: "2026-12-08T08:00:00Z",
+            updated_at: "2026-12-08T11:50:00Z",
+            head: { sha: shaC },
+            base: { ref: "main" },
+            draft: false,
+          },
+          {
+            number: 13,
+            created_at: "2026-12-08T08:00:00Z",
+            updated_at: "2026-12-08T11:50:00Z",
+            head: { sha: shaD },
+            base: { ref: "main" },
+            draft: false,
+          },
+        ]);
+      }
+      if (target.endsWith("/graphql")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          readonly query: string;
+        };
+        if (String(body.query).includes("MonitorOpenPrs")) {
+          return Response.json({
+            data: {
+              repository: {
+                pullRequests: {
+                  pageInfo: { hasNextPage: false },
+                  nodes: [
+                    {
+                      number: 11,
+                      headRefOid: shaB,
+                      mergeable: "MERGEABLE",
+                      reviewDecision: "APPROVED",
+                      ...(cycle === 1
+                        ? {
+                            commits: {
+                              nodes: [
+                                {
+                                  commit: {
+                                    oid: shaA,
+                                    statusCheckRollup: { state: "SUCCESS" },
+                                  },
+                                },
+                                {
+                                  commit: {
+                                    oid: shaB,
+                                    statusCheckRollup: { state: "FAILURE" },
+                                  },
+                                },
+                              ],
+                            },
+                          }
+                        : {}),
+                      reviewThreads: {
+                        pageInfo: { hasNextPage: false },
+                        nodes: [],
+                      },
+                    },
+                    {
+                      number: 12,
+                      headRefOid: shaC,
+                      mergeable: "MERGEABLE",
+                      reviewDecision: "APPROVED",
+                      reviewThreads: {
+                        pageInfo: { hasNextPage: false },
+                        nodes: [],
+                      },
+                    },
+                    {
+                      number: 13,
+                      headRefOid: shaD,
+                      mergeable: "MERGEABLE",
+                      reviewDecision: "APPROVED",
+                      reviewThreads: {
+                        pageInfo: { hasNextPage: false },
+                        nodes: [],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          });
+        }
+        return Response.json({
+          data: {
+            repository: {
+              issues: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [],
+              },
+            },
+          },
+        });
+      }
+      if (target.includes(`/commits/${shaB}/check-runs`)) {
+        return Response.json({
+          total_count: 1,
+          check_runs: [
+            { name: "CI Status", status: "completed", conclusion: "failure" },
+          ],
+        });
+      }
+      if (target.includes(`/commits/${shaC}/check-runs`)) {
+        return Response.json({
+          total_count: 1,
+          check_runs: [
+            {
+              name: "CI Status",
+              status: "completed",
+              conclusion: cycle === 1 ? "success" : "failure",
+            },
+          ],
+        });
+      }
+      if (target.includes(`/commits/${shaD}/check-runs`)) {
+        return Response.json({
+          total_count: 1,
+          check_runs: [
+            { name: "CI Status", status: "completed", conclusion: "failure" },
+          ],
+        });
+      }
+      if (target.includes("/actions/workflows/")) {
+        return new Response("Not Found", { status: 404 });
+      }
+      if (target.includes("/actions/runs")) {
+        return Response.json({ workflow_runs: [] });
+      }
+      if (target.includes("/actions/artifacts?")) {
+        return Response.json({ artifacts: [] });
+      }
+      return Response.json([]);
+    },
+  });
+
+  try {
+    cycle = 1;
+    const first = await daemon.runCycle();
+    const firstPr11 = first.snapshots[0]?.prs.find((p) => p.number === 11);
+    const firstPr12 = first.snapshots[0]?.prs.find((p) => p.number === 12);
+    const firstPr13 = first.snapshots[0]?.prs.find((p) => p.number === 13);
+    assert.equal(firstPr11?.hadPreviousPassingCi, true);
+    assert.equal(firstPr12?.hadPreviousPassingCi, false);
+    assert.equal(firstPr13?.hadPreviousPassingCi, false);
+    assert.equal(
+      first.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold,
+      1,
+    );
+
+    cycle = 2;
+    const second = await daemon.runCycle();
+    const secondPr11 = second.snapshots[0]?.prs.find((p) => p.number === 11);
+    const secondPr12 = second.snapshots[0]?.prs.find((p) => p.number === 12);
+    const secondPr13 = second.snapshots[0]?.prs.find((p) => p.number === 13);
+    assert.equal(secondPr11?.hadPreviousPassingCi, true);
+    assert.equal(secondPr12?.hadPreviousPassingCi, true);
+    assert.equal(secondPr13?.hadPreviousPassingCi, false);
+    assert.equal(
+      second.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold,
+      2,
+    );
+  } finally {
+    daemon.stop();
+  }
+});
