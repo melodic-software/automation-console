@@ -845,3 +845,92 @@ test("extractZipEntries safely skips entries whose inflated size exceeds maxEntr
     ["ok.jsonl"],
   );
 });
+
+test("extractZipEntries bounds failed inflate CPU work, rejects overlapping/duplicate headers, caps entry count, and continues past oversize declared entries", () => {
+  // 1. Aborted/failed inflates accumulate against maxTotalBytes so many bombs cannot run unchecked.
+  const zipWithManyBombs = Buffer.from(
+    buildTestZip([
+      { name: "bomb1.jsonl", content: "x".repeat(2048), method: 8 },
+      { name: "bomb2.jsonl", content: "y".repeat(2048), method: 8 },
+      { name: "bomb3.jsonl", content: "z".repeat(2048), method: 8 },
+      { name: "after.jsonl", content: '{"ok":true}\n', method: 8 },
+    ]),
+  );
+  // Reset declared uncompressed sizes of bomb1..bomb3 below maxEntryBytes (512).
+  let cdCursor = zipWithManyBombs.readUInt32LE(zipWithManyBombs.length - 6);
+  for (let i = 0; i < 3; i += 1) {
+    const nameLen = zipWithManyBombs.readUInt16LE(cdCursor + 28);
+    const extraLen = zipWithManyBombs.readUInt16LE(cdCursor + 30);
+    const commentLen = zipWithManyBombs.readUInt16LE(cdCursor + 32);
+    zipWithManyBombs.writeUInt32LE(100, cdCursor + 24);
+    cdCursor += 46 + nameLen + extraLen + commentLen;
+  }
+  // maxEntryBytes = 512, maxTotalBytes = 1024 -> two aborted bombs spend 1024 budget and halt before bomb3/after.
+  const boundedBombs = extractZipEntries(zipWithManyBombs, {
+    maxEntryBytes: 512,
+    maxTotalBytes: 1024,
+  });
+  assert.deepEqual(boundedBombs, []);
+
+  // 2. Duplicate local header offsets pointing at the same entry are rejected.
+  const twoValid = Buffer.from(
+    buildTestZip([
+      { name: "first.jsonl", content: '{"n":1}\n', method: 8 },
+      { name: "second.jsonl", content: '{"n":2}\n', method: 8 },
+    ]),
+  );
+  const firstCd = twoValid.readUInt32LE(twoValid.length - 6);
+  const firstOffset = twoValid.readUInt32LE(firstCd + 42);
+  const secondCd =
+    firstCd +
+    46 +
+    twoValid.readUInt16LE(firstCd + 28) +
+    twoValid.readUInt16LE(firstCd + 30) +
+    twoValid.readUInt16LE(firstCd + 32);
+  twoValid.writeUInt32LE(firstOffset, secondCd + 42);
+  assert.throws(
+    () => extractZipEntries(twoValid),
+    /duplicate Local File Header offset/u,
+  );
+
+  // 3. Overlapping local header/payload range pointing inside another entry is rejected.
+  const overlapZip = Buffer.from(
+    buildTestZip([
+      { name: "first.jsonl", content: "a".repeat(200), method: 0 },
+      { name: "second.jsonl", content: "b".repeat(200), method: 0 },
+    ]),
+  );
+  const ovCd = overlapZip.readUInt32LE(overlapZip.length - 6);
+  const ovFirst = overlapZip.readUInt32LE(ovCd + 42);
+  const ovSecondCd =
+    ovCd +
+    46 +
+    overlapZip.readUInt16LE(ovCd + 28) +
+    overlapZip.readUInt16LE(ovCd + 30) +
+    overlapZip.readUInt16LE(ovCd + 32);
+  overlapZip.writeUInt32LE(ovFirst + 10, ovSecondCd + 42);
+  overlapZip.writeUInt32LE(0x04034b50, ovFirst + 10);
+  overlapZip.writeUInt16LE(0, ovFirst + 10 + 26);
+  overlapZip.writeUInt16LE(0, ovFirst + 10 + 28);
+  assert.throws(
+    () => extractZipEntries(overlapZip),
+    /overlapping entry ranges/u,
+  );
+
+  // 4. Declared entry size exceeding maxTotalBytes skips only that entry and still extracts later siblings.
+  const partialZip = Buffer.from(
+    buildTestZip([
+      { name: "lead.jsonl", content: "a".repeat(400), method: 0 },
+      { name: "oversize-decl.jsonl", content: "b".repeat(450), method: 0 },
+      { name: "tail.jsonl", content: '{"ok":2}\n', method: 0 },
+    ]),
+  );
+  const partialExtracted = extractZipEntries(partialZip, {
+    maxEntryBytes: 500,
+    maxTotalBytes: 600,
+  });
+  assert.deepEqual(
+    partialExtracted.map((e) => e.name),
+    ["lead.jsonl", "tail.jsonl"],
+  );
+});

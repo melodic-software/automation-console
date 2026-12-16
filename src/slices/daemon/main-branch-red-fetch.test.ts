@@ -498,3 +498,31 @@ test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow b
   assert.equal(cappedCrossingResult.fallbackUrls.length, 5);
   assert.equal(cappedCrossingResult.state.mainRedDurationMs, null);
 });
+
+test("fetchMainBranchRuns fails closed when page > 1 returns HTTP 404 after full earlier pages", async () => {
+  const observedAt = "2026-12-07T12:00:00Z";
+  const observedMs = Date.parse(observedAt);
+  const hourMs = 3_600_000;
+  const page1 = buildRunPage({
+    startId: 9400,
+    count: 100,
+    startMs: observedMs,
+    stepMs: hourMs,
+  });
+
+  const midStream404 = await runMainFetchCycle({
+    observedAt,
+    repo: "deleted-mid-pagination",
+    onPrimaryPage: (page) => {
+      if (page === 1) {
+        return new Response(JSON.stringify({ workflow_runs: page1 }), {
+          status: 200,
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    },
+  });
+
+  assert.equal(midStream404.primaryUrls.length, 2);
+  assert.equal(midStream404.state.mainRedDurationMs, null);
+});

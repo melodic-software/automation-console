@@ -22,6 +22,8 @@ const METHOD_STORED = 0;
 const METHOD_DEFLATED = 8;
 
 const MAX_ZIP_ENTRIES = 64;
+const MAX_CENTRAL_DIR_RECORDS = 512;
+const MAX_ZIP_ARCHIVE_BYTES = 10 * 1024 * 1024;
 const MAX_ENTRY_UNCOMPRESSED_BYTES = 4 * 1024 * 1024;
 const MAX_TOTAL_UNCOMPRESSED_BYTES = 8 * 1024 * 1024;
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: false });
@@ -35,6 +37,7 @@ export interface ExtractZipOptions {
   readonly maxEntries?: number;
   readonly maxEntryBytes?: number;
   readonly maxTotalBytes?: number;
+  readonly maxArchiveBytes?: number;
 }
 
 function readUint16LE(buf: Uint8Array, offset: number): number {
@@ -85,6 +88,16 @@ export function extractZipEntries(
     maxEntryBytes,
     options.maxTotalBytes ?? MAX_TOTAL_UNCOMPRESSED_BYTES,
   );
+  const maxArchiveBytes = Math.max(
+    1,
+    options.maxArchiveBytes ?? MAX_ZIP_ARCHIVE_BYTES,
+  );
+  if (zipBytes.byteLength > maxArchiveBytes) {
+    throw new Error(
+      `Invalid ZIP archive: size ${zipBytes.byteLength} exceeds maximum ${maxArchiveBytes} bytes`,
+    );
+  }
+  const maxScannedEntries = Math.max(maxEntries * 4, MAX_CENTRAL_DIR_RECORDS);
 
   const eocdOffset = findEndOfCentralDirectory(zipBytes);
   if (eocdOffset < 0) {
@@ -92,6 +105,11 @@ export function extractZipEntries(
   }
 
   const totalEntries = readUint16LE(zipBytes, eocdOffset + 10);
+  if (totalEntries > maxScannedEntries) {
+    throw new Error(
+      `Invalid ZIP archive: entry count ${totalEntries} exceeds maximum ${maxScannedEntries}`,
+    );
+  }
   const centralDirSize = readUint32LE(zipBytes, eocdOffset + 12);
   const centralDirOffset = readUint32LE(zipBytes, eocdOffset + 16);
 
@@ -100,10 +118,21 @@ export function extractZipEntries(
   }
 
   const entries: ExtractedZipEntry[] = [];
+  const seenLocalOffsets = new Set<number>();
+  const usedPayloadRanges: [number, number][] = [];
   let cursor = centralDirOffset;
   let totalUncompressed = 0;
+  let totalDecompressionWork = 0;
+  let scannedEntries = 0;
 
-  for (let i = 0; i < totalEntries && entries.length < maxEntries; i += 1) {
+  for (
+    let i = 0;
+    i < totalEntries &&
+    scannedEntries < maxScannedEntries &&
+    entries.length < maxEntries;
+    i += 1
+  ) {
+    scannedEntries += 1;
     if (cursor + CENTRAL_DIR_FIXED_SIZE > centralDirOffset + centralDirSize) {
       break;
     }
@@ -128,11 +157,17 @@ export function extractZipEntries(
     if (name.endsWith("/") || name === "") continue;
     if (method !== METHOD_STORED && method !== METHOD_DEFLATED) continue;
     if (uncompressedSize > maxEntryBytes) continue;
-    if (totalUncompressed + uncompressedSize > maxTotalBytes) break;
+    if (totalUncompressed + uncompressedSize > maxTotalBytes) continue;
 
-    if (localHeaderOffset + LOCAL_HEADER_FIXED_SIZE > zipBytes.length) {
+    if (localHeaderOffset + LOCAL_HEADER_FIXED_SIZE > centralDirOffset) {
       throw new Error("Invalid ZIP archive: Local File Header out of bounds");
     }
+    if (seenLocalOffsets.has(localHeaderOffset)) {
+      throw new Error(
+        `Invalid ZIP archive: duplicate Local File Header offset ${localHeaderOffset}`,
+      );
+    }
+    seenLocalOffsets.add(localHeaderOffset);
     if (readUint32LE(zipBytes, localHeaderOffset) !== LOCAL_FILE_SIGNATURE) {
       throw new Error("Invalid ZIP archive: corrupt Local File Header");
     }
@@ -145,9 +180,17 @@ export function extractZipEntries(
       localNameLen +
       localExtraLen;
     const dataEnd = dataStart + compressedSize;
-    if (dataEnd > zipBytes.length) {
+    if (dataEnd > centralDirOffset) {
       throw new Error("Invalid ZIP archive: compressed payload out of bounds");
     }
+    if (
+      usedPayloadRanges.some(
+        ([start, end]) => localHeaderOffset < end && dataEnd > start,
+      )
+    ) {
+      throw new Error("Invalid ZIP archive: overlapping entry ranges");
+    }
+    usedPayloadRanges.push([localHeaderOffset, dataEnd]);
 
     const compressedSlice = zipBytes.subarray(dataStart, dataEnd);
     let data: Uint8Array;
@@ -165,11 +208,17 @@ export function extractZipEntries(
           inflated.byteLength,
         );
       } catch {
+        // Account failed/aborted inflates against the decompression budget so crafted
+        // archives cannot trigger repeated maxEntryBytes inflates on the event loop.
+        totalDecompressionWork += maxEntryBytes;
+        if (totalDecompressionWork >= maxTotalBytes) break;
         continue;
       }
     }
 
-    if (totalUncompressed + data.byteLength > maxTotalBytes) break;
+    totalDecompressionWork += data.byteLength;
+    if (totalDecompressionWork > maxTotalBytes) break;
+    if (totalUncompressed + data.byteLength > maxTotalBytes) continue;
     totalUncompressed += data.byteLength;
     entries.push(Object.freeze({ name, data }));
   }

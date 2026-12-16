@@ -151,7 +151,7 @@ async function paginateMainBranchRuns(
         }
         return {
           runs: mergeAndDedupeRuns(pageLists),
-          incompleteCoverage: false,
+          incompleteCoverage: page > 1,
         };
       }
       onWarning?.(

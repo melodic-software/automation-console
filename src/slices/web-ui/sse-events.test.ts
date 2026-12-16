@@ -378,3 +378,64 @@ test("SSE tailer decodes multibyte UTF-8 characters split across 64 KiB read chu
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("SSE hub disconnects slow subscribers exceeding pending write budget on broadcast and replay", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { Writable } = await import("node:stream");
+
+  const createBlockedResponse = () => {
+    const stream = new Writable({
+      highWaterMark: 16,
+      write(_chunk, _enc, _cb) {
+        // Deliberately never invoke callback so writes back up in `writableLength`.
+      },
+    }) as unknown as import("node:http").ServerResponse & {
+      writeHead: (code: number, headers?: Record<string, string>) => void;
+    };
+    stream.writeHead = () => stream;
+    return stream;
+  };
+
+  const makeMockReq = (headers: Record<string, string> = {}) => {
+    const req = new EventEmitter() as import("node:http").IncomingMessage & {
+      setTimeout: () => unknown;
+    };
+    req.headers = headers;
+    req.setTimeout = () => req;
+    return req;
+  };
+
+  const hub = createSseEventHub({
+    maxPendingBytes: 1024,
+    heartbeatIntervalMs: 0,
+    tailPollIntervalMs: 0,
+  });
+  try {
+    const slowRes = createBlockedResponse();
+    hub.handleRequest(makeMockReq(), slowRes);
+    assert.equal(hub.getSubscriberCount(), 1);
+
+    const payload = "x".repeat(400);
+    for (let i = 1; i <= 20; i += 1) {
+      hub.publishEvent({
+        schemaVersion: 1,
+        eventId: `slow-${i}`,
+        eventType: "stage.progressed",
+        timestamp: "2026-12-16T00:00:00Z",
+        note: payload,
+      });
+    }
+    assert.equal(hub.getSubscriberCount(), 0);
+    assert.equal(slowRes.destroyed, true);
+    assert.ok(slowRes.writableLength <= 1024);
+
+    // Slow subscriber during Last-Event-ID replay is evicted before registration.
+    const replayRes = createBlockedResponse();
+    hub.handleRequest(makeMockReq({ "last-event-id": "slow-1" }), replayRes);
+    assert.equal(hub.getSubscriberCount(), 0);
+    assert.equal(replayRes.destroyed, true);
+    assert.ok(replayRes.writableLength <= 1024);
+  } finally {
+    hub.close();
+  }
+});

@@ -182,3 +182,56 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
   assert.equal(rollup.tokenUsage.totalInputTokens, 5000);
   assert.equal(rollup.perfBudget.maxDurationMs, 45_000);
 });
+
+test("filterRecordsSince filters OTLP resourceSpans per individual span regardless of span ordering and drops empty containers", async () => {
+  const { filterRecordsSince } = await import("./index.ts");
+  const cutoffMs = Date.parse("2026-12-05T10:00:00Z");
+  const oldNano = String(
+    BigInt(Date.parse("2026-12-04T09:00:00Z")) * 1_000_000n,
+  );
+  const newNano = String(
+    BigInt(Date.parse("2026-12-05T11:00:00Z")) * 1_000_000n,
+  );
+
+  const makeOtlp = (spans: readonly Record<string, unknown>[]) => ({
+    resourceSpans: [
+      {
+        resource: { attributes: [] },
+        scopeSpans: [{ scope: { name: "runner" }, spans }],
+      },
+    ],
+  });
+
+  const oldSpan = {
+    traceId: "a".repeat(32),
+    spanId: "1".repeat(16),
+    endTimeUnixNano: oldNano,
+  };
+  const newSpan = {
+    traceId: "b".repeat(32),
+    spanId: "2".repeat(16),
+    endTimeUnixNano: newNano,
+  };
+
+  for (const order of [
+    [oldSpan, newSpan],
+    [newSpan, oldSpan],
+  ]) {
+    const filtered = filterRecordsSince([makeOtlp(order)], cutoffMs);
+    assert.equal(filtered.length, 1);
+    const rs = filtered[0]?.resourceSpans as Array<{
+      readonly scopeSpans: Array<{
+        readonly spans: Array<{ readonly spanId: string }>;
+      }>;
+    }>;
+    assert.equal(rs.length, 1);
+    assert.equal(rs[0]?.scopeSpans.length, 1);
+    assert.deepEqual(
+      rs[0]?.scopeSpans[0]?.spans.map((s) => s.spanId),
+      ["2".repeat(16)],
+    );
+  }
+
+  const dropped = filterRecordsSince([makeOtlp([oldSpan])], cutoffMs);
+  assert.deepEqual(dropped, []);
+});

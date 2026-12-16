@@ -22,7 +22,28 @@ export function parseSinceCutoff(since?: string): SinceCutoff | null {
   return Object.freeze({ iso: new Date(ms).toISOString(), ms });
 }
 
-export function extractRecordTimestampMs(
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseUnixNanoMs(raw: unknown): number | null {
+  if (typeof raw === "string" && /^\d+$/u.test(raw)) {
+    const ms = Number(BigInt(raw) / 1_000_000n);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const ms = Math.floor(raw / 1_000_000);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+}
+
+function extractOtlpSpanTimestampMs(span: unknown): number | null {
+  if (!isPlainObject(span)) return null;
+  return parseUnixNanoMs(span.endTimeUnixNano ?? span.startTimeUnixNano);
+}
+
+function extractTopLevelTimestampMs(
   record: Record<string, unknown>,
 ): number | null {
   for (const field of [record.recordedAt, record.timestamp]) {
@@ -31,30 +52,34 @@ export function extractRecordTimestampMs(
       if (Number.isFinite(ms)) return ms;
     }
   }
+  return null;
+}
+
+export function extractRecordTimestampMs(
+  record: Record<string, unknown>,
+): number | null {
+  const direct = extractTopLevelTimestampMs(record);
+  if (direct !== null) return direct;
+
   const resourceSpans = Array.isArray(record.resourceSpans)
     ? record.resourceSpans
     : null;
-  if (resourceSpans && resourceSpans.length > 0) {
-    const scopeSpans = Array.isArray(
-      (resourceSpans[0] as Record<string, unknown>)?.scopeSpans,
-    )
-      ? ((resourceSpans[0] as Record<string, unknown>).scopeSpans as unknown[])
-      : [];
-    const spans = Array.isArray(
-      (scopeSpans[0] as Record<string, unknown>)?.spans,
-    )
-      ? ((scopeSpans[0] as Record<string, unknown>).spans as Record<
-          string,
-          unknown
-        >[])
-      : [];
-    const endNano = spans[0]?.endTimeUnixNano ?? spans[0]?.startTimeUnixNano;
-    if (typeof endNano === "string" && /^\d+$/u.test(endNano)) {
-      const ms = Number(BigInt(endNano) / 1_000_000n);
-      if (Number.isFinite(ms)) return ms;
+  if (!resourceSpans) return null;
+
+  let latestMs: number | null = null;
+  for (const rs of resourceSpans) {
+    if (!isPlainObject(rs) || !Array.isArray(rs.scopeSpans)) continue;
+    for (const ss of rs.scopeSpans) {
+      if (!isPlainObject(ss) || !Array.isArray(ss.spans)) continue;
+      for (const span of ss.spans) {
+        const ms = extractOtlpSpanTimestampMs(span);
+        if (ms !== null && (latestMs === null || ms > latestMs)) {
+          latestMs = ms;
+        }
+      }
     }
   }
-  return null;
+  return latestMs;
 }
 
 export function isRecordAtOrAfterCutoff(
@@ -71,13 +96,81 @@ export function isIsoAtOrAfterCutoff(raw: unknown, cutoffMs: number): boolean {
   return !Number.isFinite(ts) || ts >= cutoffMs;
 }
 
+function filterOtlpResourceSpansSince(
+  record: Record<string, unknown>,
+  cutoffMs: number,
+): Record<string, unknown> | null {
+  if (!Array.isArray(record.resourceSpans)) return record;
+  let recordChanged = false;
+  const keptResources: unknown[] = [];
+
+  for (const rs of record.resourceSpans) {
+    if (!isPlainObject(rs) || !Array.isArray(rs.scopeSpans)) {
+      recordChanged = true;
+      continue;
+    }
+    let resourceChanged = false;
+    const keptScopes: unknown[] = [];
+
+    for (const ss of rs.scopeSpans) {
+      if (!isPlainObject(ss) || !Array.isArray(ss.spans)) {
+        resourceChanged = true;
+        continue;
+      }
+      const keptSpans = ss.spans.filter((span) => {
+        const ms = extractOtlpSpanTimestampMs(span);
+        return ms === null || ms >= cutoffMs;
+      });
+      if (keptSpans.length === 0) {
+        resourceChanged = true;
+        continue;
+      }
+      if (keptSpans.length !== ss.spans.length) {
+        resourceChanged = true;
+        keptScopes.push({ ...ss, spans: keptSpans });
+      } else {
+        keptScopes.push(ss);
+      }
+    }
+
+    if (keptScopes.length === 0) {
+      recordChanged = true;
+      continue;
+    }
+    if (resourceChanged) {
+      recordChanged = true;
+      keptResources.push({ ...rs, scopeSpans: keptScopes });
+    } else {
+      keptResources.push(rs);
+    }
+  }
+
+  if (keptResources.length === 0) return null;
+  return recordChanged ? { ...record, resourceSpans: keptResources } : record;
+}
+
 export function filterRecordsSince(
   records: readonly Record<string, unknown>[],
   cutoffMs: number | null,
 ): readonly Record<string, unknown>[] {
-  return cutoffMs === null
-    ? records
-    : records.filter((rec) => isRecordAtOrAfterCutoff(rec, cutoffMs));
+  if (cutoffMs === null) return records;
+  const out: Record<string, unknown>[] = [];
+  for (const rec of records) {
+    const directTs = extractTopLevelTimestampMs(rec);
+    if (directTs !== null) {
+      if (directTs >= cutoffMs) out.push(rec);
+      continue;
+    }
+    if (Array.isArray(rec.resourceSpans)) {
+      const filtered = filterOtlpResourceSpansSince(rec, cutoffMs);
+      if (filtered !== null) out.push(filtered);
+      continue;
+    }
+    if (isRecordAtOrAfterCutoff(rec, cutoffMs)) {
+      out.push(rec);
+    }
+  }
+  return out;
 }
 
 export function filterMergedPrsSince(

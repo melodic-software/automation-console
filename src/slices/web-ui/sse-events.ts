@@ -16,6 +16,7 @@ import { createJsonlFileTailer } from "./sse-tail.ts";
 
 export const MAX_SSE_SUBSCRIBERS = 32;
 export const MAX_EVENT_RING_BUFFER = 200;
+export const MAX_SSE_SUBSCRIBER_PENDING_BYTES = 1_048_576;
 export const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
 export const DEFAULT_TAIL_POLL_INTERVAL_MS = 250;
 const MAX_SEEN_EVENT_IDS = 1000;
@@ -24,6 +25,7 @@ export interface SseHubOptions {
   readonly lifecycleEventsPath?: string | undefined;
   readonly maxSubscribers?: number | undefined;
   readonly maxRingBuffer?: number | undefined;
+  readonly maxPendingBytes?: number | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
   readonly tailPollIntervalMs?: number | undefined;
   readonly nowIso?: (() => string) | undefined;
@@ -45,6 +47,57 @@ export interface SseEventHub extends SseEventPublisher {
 interface SubscriberEntry {
   readonly res: http.ServerResponse;
   readonly cleanup: () => void;
+}
+
+function getPendingWriteBytes(res: http.ServerResponse): number {
+  const resLen =
+    typeof res.writableLength === "number" && res.writableLength > 0
+      ? res.writableLength
+      : 0;
+  const sock = (
+    res as { readonly socket?: { readonly writableLength?: unknown } }
+  ).socket;
+  const sockLen =
+    sock && typeof sock.writableLength === "number" && sock.writableLength > 0
+      ? sock.writableLength
+      : 0;
+  return Math.max(resLen, sockLen);
+}
+
+function evictBackpressuredSubscriber(sub: SubscriberEntry): void {
+  sub.cleanup();
+  try {
+    sub.res.destroy?.();
+  } catch {
+    void 0;
+  }
+}
+
+function writeBoundedSseChunk(
+  sub: SubscriberEntry,
+  chunk: string,
+  maxPendingBytes: number,
+): boolean {
+  try {
+    if (sub.res.writableEnded || sub.res.destroyed) {
+      sub.cleanup();
+      return false;
+    }
+    const pendingBefore = getPendingWriteBytes(sub.res);
+    if (pendingBefore + Buffer.byteLength(chunk, "utf8") > maxPendingBytes) {
+      evictBackpressuredSubscriber(sub);
+      return false;
+    }
+    sub.res.write(chunk);
+    if (getPendingWriteBytes(sub.res) > maxPendingBytes) {
+      evictBackpressuredSubscriber(sub);
+      return false;
+    }
+    return true;
+  } catch {
+    sub.cleanup();
+    return false;
+  }
 }
 
 function sanitizeSseField(raw: string, fallback: string): string {
@@ -73,6 +126,10 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
   const maxRingBuffer = Math.max(
     1,
     options.maxRingBuffer ?? MAX_EVENT_RING_BUFFER,
+  );
+  const maxPendingBytes = Math.max(
+    1024,
+    options.maxPendingBytes ?? MAX_SSE_SUBSCRIBER_PENDING_BYTES,
   );
   const heartbeatIntervalMs =
     options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
@@ -146,12 +203,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     if (broadcast) {
       const frame = formatSseFrame(envelope);
       for (const sub of [...subscribers]) {
-        try {
-          if (!sub.res.writableEnded) sub.res.write(frame);
-          else sub.cleanup();
-        } catch {
-          sub.cleanup();
-        }
+        writeBoundedSseChunk(sub, frame, maxPendingBytes);
       }
     }
     return envelope;
@@ -171,12 +223,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
           if (closed || subscribers.size === 0) return;
           const comment = `: heartbeat ${nowIso()}\n\n`;
           for (const sub of [...subscribers]) {
-            try {
-              if (!sub.res.writableEnded) sub.res.write(comment);
-              else sub.cleanup();
-            } catch {
-              sub.cleanup();
-            }
+            writeBoundedSseChunk(sub, comment, maxPendingBytes);
           }
         }, heartbeatIntervalMs)
       : null;
@@ -246,14 +293,6 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     if (options.cspHeader)
       headers["content-security-policy"] = options.cspHeader;
     res.writeHead(200, headers);
-    res.write(`: connected ${nowIso()}\n\n`);
-
-    const rawLastId = req.headers["last-event-id"];
-    if (typeof rawLastId === "string" && rawLastId.trim()) {
-      for (const item of resolveReplayEvents(rawLastId)) {
-        res.write(formatSseFrame(item));
-      }
-    }
 
     let cleaned = false;
     const cleanup = (): void => {
@@ -274,13 +313,40 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     };
 
     const entry: SubscriberEntry = { res, cleanup };
-    subscribers.add(entry);
     req.on("close", cleanup);
     res.on("close", cleanup);
     res.on("error", cleanup);
     if (signal) {
-      if (signal.aborted) cleanup();
-      else signal.addEventListener("abort", cleanup, { once: true });
+      if (signal.aborted) {
+        cleanup();
+        return;
+      }
+      signal.addEventListener("abort", cleanup, { once: true });
+    }
+
+    if (
+      !writeBoundedSseChunk(
+        entry,
+        `: connected ${nowIso()}\n\n`,
+        maxPendingBytes,
+      )
+    ) {
+      return;
+    }
+
+    const rawLastId = req.headers["last-event-id"];
+    if (typeof rawLastId === "string" && rawLastId.trim()) {
+      for (const item of resolveReplayEvents(rawLastId)) {
+        if (
+          !writeBoundedSseChunk(entry, formatSseFrame(item), maxPendingBytes)
+        ) {
+          return;
+        }
+      }
+    }
+
+    if (!cleaned) {
+      subscribers.add(entry);
     }
   };
 
