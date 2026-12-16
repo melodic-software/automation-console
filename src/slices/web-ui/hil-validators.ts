@@ -251,7 +251,7 @@ export function buildDispatchLifecycleEvent(params: {
     workItemRef: {
       provider: "github",
       id:
-        prNum ?? issueNum ?? params.inputs["work-item-id"] ?? params.repository,
+        prNum || issueNum || params.inputs["work-item-id"] || params.repository,
       url: `https://github.com/${params.repository}/${itemPath}`,
     },
     runRef: { id: eventId, url: wfUrl, runner: "hil-console", attempt: 1 },

@@ -16,6 +16,7 @@ import {
   COST_SOURCES,
   ConfigValidationError,
   calculateBackoffMs,
+  DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_CONFIG_PATH,
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   deriveTraceContext,
@@ -394,6 +395,11 @@ test("loadConfig validates repo automation.json and rejects divergent payloads",
       }),
     ConfigValidationError,
   );
+
+  const fromJsonTextOpt = loadConfigStrict({
+    jsonText: JSON.stringify({ schemaVersion: 1 }),
+  });
+  assert.deepEqual(fromJsonTextOpt.stages, DEFAULT_AUTOMATION_CONFIG.stages);
 });
 
 test("PR readiness, stack frontier, and HTTP retry helpers behave deterministically", () => {
@@ -477,4 +483,17 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
     assert.equal(failedVerdict.tier, "merge-gate");
     assert.deepEqual(failedVerdict.reasons, ["Review Gate failed"]);
   }
+
+  const completedNoConclusion = parseGitHubPrSnapshot({
+    number: 14,
+    headSha: "8".repeat(40),
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: "APPROVED",
+    checks: [{ name: "CI Status", status: "COMPLETED", conclusion: null }],
+    unresolvedThreads: [],
+  });
+  assert.equal(evaluatePrReadiness(completedNoConclusion).status, "BLOCKED");
 });

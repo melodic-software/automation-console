@@ -88,6 +88,27 @@ export function normalizeResponseHeaders(
   return out;
 }
 
+export function resolveTrustedApiUrl(
+  apiBaseUrl: string,
+  routePath: string,
+  label = "request",
+): string {
+  const baseOrigin = new URL(apiBaseUrl).origin;
+  const isAbsolute =
+    /^[a-z][a-z0-9+.-]*:/iu.test(routePath) || routePath.startsWith("//");
+  const resolvedUrl = isAbsolute
+    ? new URL(routePath, `${apiBaseUrl}/`)
+    : new URL(
+        `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`,
+      );
+  if (resolvedUrl.origin !== baseOrigin) {
+    throw new Error(
+      `Refused ${label} for untrusted origin "${resolvedUrl.origin}"`,
+    );
+  }
+  return resolvedUrl.toString();
+}
+
 export async function downloadGitHubBinary(params: {
   readonly apiBaseUrl: string;
   readonly routePath: string;
@@ -109,20 +130,7 @@ export async function downloadGitHubBinary(params: {
     onRequestSent,
   } = params;
   const MAX_BINARY_BYTES = 10 * 1024 * 1024;
-  const baseOrigin = new URL(apiBaseUrl).origin;
-  const isAbsolute =
-    /^[a-z][a-z0-9+.-]*:/iu.test(routePath) || routePath.startsWith("//");
-  const resolvedUrl = isAbsolute
-    ? new URL(routePath, `${apiBaseUrl}/`)
-    : new URL(
-        `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`,
-      );
-  if (resolvedUrl.origin !== baseOrigin) {
-    throw new Error(
-      `Refused binary download for untrusted origin "${resolvedUrl.origin}"`,
-    );
-  }
-  const url = resolvedUrl.toString();
+  const url = resolveTrustedApiUrl(apiBaseUrl, routePath, "binary download");
   const reqHeaders: Record<string, string> = {
     accept: "application/vnd.github+json",
     "user-agent": "automation-console/0.1.0",
@@ -151,11 +159,40 @@ export async function downloadGitHubBinary(params: {
         `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
       );
     }
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_BINARY_BYTES) {
-      throw new Error(
-        `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
-      );
+    if (!response.body) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength > MAX_BINARY_BYTES) {
+        throw new Error(
+          `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
+        );
+      }
+      return bytes;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_BINARY_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw new Error(
+            `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
+          );
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
     }
     return bytes;
   }

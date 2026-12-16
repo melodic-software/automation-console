@@ -150,6 +150,25 @@ export function parseDashboardPort(raw: string | undefined): number {
   return port;
 }
 
+export function parsePositiveIntFlag(
+  raw: string | undefined,
+  flagName: string,
+): number | undefined {
+  if (raw === undefined) return undefined;
+  if (!/^\d+$/u.test(raw)) {
+    throw new RangeError(
+      `${flagName} must be a positive integer (got "${raw}")`,
+    );
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new RangeError(
+      `${flagName} must be a positive integer (got "${raw}")`,
+    );
+  }
+  return value;
+}
+
 export async function loadDashboardInputPayload(
   inputPath: string,
   observedAt: string,
@@ -183,10 +202,14 @@ export async function loadDashboardInputPayload(
 
   if (Array.isArray(parsed)) {
     if (parsed.length > 0 && parsed.every(isKpiRollupRecord)) {
-      const latest = parsed[parsed.length - 1];
+      const filteredRollups = filterRecordsSince(
+        parsed as unknown as Record<string, unknown>[],
+        sinceCutoffMs,
+      ) as unknown as KpiRollup[];
+      const latest = filteredRollups[filteredRollups.length - 1];
       return {
         ...(latest ? { kpiRollup: latest } : {}),
-        history: parsed,
+        history: filteredRollups,
       };
     }
     if (parsed.length > 0 && parsed.some(isTelemetryRecord)) {

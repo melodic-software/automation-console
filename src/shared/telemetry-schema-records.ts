@@ -176,6 +176,17 @@ export function normalizeRunResultRecord(
   const category = inferSpendCategory(rec, lane);
   const workItemRef = asObj(rec.workItemRef);
   const changeRef = asObj(rec.changeRef);
+  const partition = asObj(rec.partition);
+  const legId = readTrimmedStr(rec.legId);
+  const shardId = readTrimmedStr(
+    partition?.id,
+    typeof partition?.index === "number" && Number.isInteger(partition.index)
+      ? String(partition.index)
+      : undefined,
+    rec.shardId,
+    rec.shard,
+  );
+  const outcome = normalizeOutcomeToken(rec.status);
   const entityKind = changeRef ? "pr" : workItemRef ? "issue" : undefined;
   const entityId = readTrimmedStr(changeRef?.id, workItemRef?.id);
   const traceId = readTrimmedStr(rec.traceId, traceIds.traceId);
@@ -201,8 +212,10 @@ export function normalizeRunResultRecord(
     ...(parentSpanId ? { parentSpanId } : {}),
     lane,
     stage,
-    outcome: normalizeOutcomeToken(rec.status),
-    ...(rec.status === "skip" ? { skipped: true } : {}),
+    outcome,
+    ...(outcome === "skip" ? { skipped: true } : {}),
+    ...(legId ? { legId } : {}),
+    ...(shardId ? { shardId } : {}),
     ...(credential !== undefined ? { credential } : {}),
     ...(failureClass ? { failureClass } : {}),
     ...(stopReason ? { stopReason } : {}),
@@ -294,18 +307,15 @@ export function normalizeLifecycleEventRecord(
     });
   }
 
+  const isHandoff = rawOutcomeLower === "handed-off" || meta.handoff === true;
   return Object.freeze({
     ...sharedFields,
     kind: "lane-outcome",
     outcome,
     ...(outcome === "skip" ? { skipped: true } : {}),
     ...(failureClass ? { failureClass } : {}),
-    ...(typeof meta.handoff === "boolean" || rec.status === "handed-off"
-      ? {
-          handoff:
-            (typeof meta.handoff === "boolean" && meta.handoff) ||
-            rec.status === "handed-off",
-        }
+    ...(typeof meta.handoff === "boolean" || isHandoff
+      ? { handoff: isHandoff }
       : {}),
     ...(handoffReason ? { handoffReason } : {}),
     ...(fallbackReason ? { fallbackReason } : {}),

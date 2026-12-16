@@ -368,7 +368,7 @@ test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package
           assert.ok(
             resolved === PKG_ROOT ||
               resolved.startsWith(`${PKG_ROOT}${path.sep}`),
-            `${rel} must not use relative import "${spec}" escaping packages/automation-console`,
+            `${rel} must not use relative import "${spec}" escaping automation-console package root`,
           );
         }
       }

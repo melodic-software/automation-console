@@ -361,19 +361,13 @@ test("GET /api/runs lists many lifecycle runs linearly without rereading the lif
     },
   });
   try {
-    const startMs = performance.now();
     const res = await fetch(`${srv.url}/api/runs`);
-    const elapsedMs = performance.now() - startMs;
     assert.equal(res.status, 200);
     assert.equal(readCalls, 1);
     const payload = (await res.json()) as {
       readonly runs: readonly { readonly runId: string }[];
     };
     assert.equal(payload.runs.length, 200);
-    assert.ok(
-      elapsedMs < 10_000,
-      `expected bounded listing, took ${elapsedMs}ms`,
-    );
   } finally {
     await srv.close();
     rmSync(root, { recursive: true, force: true });

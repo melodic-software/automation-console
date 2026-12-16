@@ -30,6 +30,7 @@ import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimClosedPulls } from "./github-payload-slim.ts";
 import { estimateJsonBytes } from "./lru-cache.ts";
+import { dedupeAndMergeOutcomeRecords } from "./outcome-dedupe.ts";
 import { createRepoPartitionedCache } from "./repo-partitioned-cache.ts";
 import {
   buildSnapshotPrCiHoldEvents,
@@ -89,22 +90,7 @@ export {
 };
 
 function distinctOutcomes(records: Record<string, unknown>[]) {
-  const seen = new Set<string>();
-  return records.filter((r) => {
-    if (r.kind !== "lane-outcome" || !r.repository || !r.runId || !r.spanId)
-      return true;
-    const key = JSON.stringify([
-      r.repository,
-      r.runId,
-      r.runAttempt,
-      r.lane,
-      r.legId,
-      r.spanId,
-    ]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return dedupeAndMergeOutcomeRecords(records);
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   handleHilSignalPost,
   handleSessionGet,
 } from "./hil-routes.ts";
+import { buildDispatchLifecycleEvent } from "./hil-validators.ts";
 import {
   assertLoopbackHost,
   generateBootCsrfToken,
@@ -447,6 +448,15 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
     assert.equal(events.length, 2);
     assert.equal(events[0]?.eventName, "signal.applied");
     assert.equal(events[1]?.eventName, "signal.removed");
+
+    const emptyPrEvent = buildDispatchLifecycleEvent({
+      repository: "acme/web",
+      workflow: "explore.yml",
+      ref: "main",
+      inputs: { "pr-number": "" },
+      nowIso: "2026-12-16T00:00:00Z",
+    });
+    assert.equal(emptyPrEvent.workItemRef.id, "acme/web");
   } finally {
     await srv.close();
   }

@@ -152,16 +152,21 @@ export function extractZipEntries(
     const compressedSlice = zipBytes.subarray(dataStart, dataEnd);
     let data: Uint8Array;
     if (method === METHOD_STORED) {
+      if (compressedSlice.byteLength > maxEntryBytes) continue;
       data = compressedSlice.slice();
     } else {
-      const inflated = inflateRawSync(compressedSlice, {
-        maxOutputLength: maxEntryBytes,
-      });
-      data = new Uint8Array(
-        inflated.buffer,
-        inflated.byteOffset,
-        inflated.byteLength,
-      );
+      try {
+        const inflated = inflateRawSync(compressedSlice, {
+          maxOutputLength: maxEntryBytes,
+        });
+        data = new Uint8Array(
+          inflated.buffer,
+          inflated.byteOffset,
+          inflated.byteLength,
+        );
+      } catch {
+        continue;
+      }
     }
 
     if (totalUncompressed + data.byteLength > maxTotalBytes) break;

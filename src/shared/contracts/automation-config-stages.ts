@@ -205,6 +205,7 @@ export function parseExecutionAndStages(
   let defaultHarness = dExec.defaultHarness;
   let harnesses = dExec.harnesses;
   const promptOverrides: Record<string, string> = {};
+  const explicitExecStages = new Set<string>();
 
   if (rawExec !== undefined) {
     if (!isPlainObject(rawExec)) {
@@ -266,6 +267,7 @@ export function parseExecutionAndStages(
         }
         for (const [id, val] of Object.entries(mapVal)) {
           const cid = normalizeStageKey(id);
+          explicitExecStages.add(cid);
           executionStages[cid] = parseSingleStage(
             id,
             val,
@@ -289,9 +291,17 @@ export function parseExecutionAndStages(
     const cid = normalizeStageKey(id);
     const prev = policyStages[cid] ?? { enabled: true };
     const nextMode = execCfg.mode ?? prev.mode;
+    const nextEscalateOn = explicitExecStages.has(cid)
+      ? (execCfg.escalateOn ?? prev.escalateOn)
+      : prev.escalateOn;
+    const nextSkipPaths = explicitExecStages.has(cid)
+      ? (execCfg.skipPaths ?? prev.skipPaths)
+      : prev.skipPaths;
     policyStages[cid] = {
       enabled: execCfg.enabled ?? prev.enabled,
       ...(nextMode !== undefined ? { mode: nextMode } : {}),
+      ...(nextEscalateOn !== undefined ? { escalateOn: nextEscalateOn } : {}),
+      ...(nextSkipPaths !== undefined ? { skipPaths: nextSkipPaths } : {}),
     };
   }
   if (rawStages !== undefined) {
@@ -313,9 +323,15 @@ export function parseExecutionAndStages(
         executionStages[cid] = parsed;
         const prev = policyStages[cid] ?? { enabled: true };
         const nextMode = parsed.mode ?? prev.mode;
+        const nextEscalateOn = parsed.escalateOn ?? prev.escalateOn;
+        const nextSkipPaths = parsed.skipPaths ?? prev.skipPaths;
         policyStages[cid] = {
           enabled: parsed.enabled ?? prev.enabled,
           ...(nextMode !== undefined ? { mode: nextMode } : {}),
+          ...(nextEscalateOn !== undefined
+            ? { escalateOn: nextEscalateOn }
+            : {}),
+          ...(nextSkipPaths !== undefined ? { skipPaths: nextSkipPaths } : {}),
         };
       }
     }

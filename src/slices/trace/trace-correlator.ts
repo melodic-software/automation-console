@@ -15,20 +15,21 @@ import type {
 } from "../../shared/types.ts";
 
 const NANOS_PER_MS = 1_000_000n;
+const MAX_ECMA_TIME_MS = 8.64e15;
 const OTLP_ERROR_STATUS_CODE = 2;
 
 function parseUnixNanoMs(raw: unknown): number | null {
   if (typeof raw === "number") {
-    return Number.isSafeInteger(raw) && raw >= 0
-      ? Number(BigInt(raw) / NANOS_PER_MS)
-      : null;
+    if (!Number.isFinite(raw) || raw < 0) return null;
+    const ms = Math.floor(raw / 1e6);
+    return Math.abs(ms) <= MAX_ECMA_TIME_MS ? ms : null;
   }
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!/^\d{1,25}$/u.test(trimmed)) return null;
   try {
     const ms = Number(BigInt(trimmed) / NANOS_PER_MS);
-    return Number.isFinite(ms) ? ms : null;
+    return Number.isFinite(ms) && Math.abs(ms) <= MAX_ECMA_TIME_MS ? ms : null;
   } catch {
     return null;
   }

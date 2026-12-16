@@ -34,7 +34,6 @@ function normalizeCheckState(rawState: unknown): CheckRunIR["state"] {
     typeof rawState === "string" ? rawState.trim().toUpperCase() : "";
   switch (upper) {
     case "SUCCESS":
-    case "COMPLETED":
       return "SUCCESS";
     case "SKIPPED":
       return "SKIPPED";

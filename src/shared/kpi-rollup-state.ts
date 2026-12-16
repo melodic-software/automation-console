@@ -203,7 +203,7 @@ export function recordAuxiliaryEvent(
     }
   } else if (kind === "concurrency-sample") {
     const active = nonNegNum(ev.activeSlots);
-    const maxC = Math.max(1, nonNegNum(ev.maxConcurrent || 1));
+    const maxC = Math.max(1, nonNegNum(ev.maxConcurrent) || 1);
     if (active > state.maxActiveSlots) state.maxActiveSlots = active;
     if (maxC > state.maxConcurrentSeen) state.maxConcurrentSeen = maxC;
     state.slotUtilizations.push(Math.min(1, active / maxC));
@@ -239,7 +239,7 @@ export function recordPerfBudgets(
     if (kind === "perf-check") {
       const duration = nonNegNum(ev.durationMs);
       state.perfDurationsMs.push(duration);
-      if (duration > nonNegNum(ev.budgetMs || perfBudgetMs)) {
+      if (duration > (nonNegNum(ev.budgetMs) || perfBudgetMs)) {
         state.perfBudgetBreaches += 1;
       }
     } else if (typeof ev.durationMs === "number" && ev.durationMs >= 0) {

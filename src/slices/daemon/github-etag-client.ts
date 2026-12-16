@@ -14,6 +14,7 @@ import {
   isRetryableGitHubResponse,
   normalizeResponseHeaders,
   resolveGitHubRetryPlan,
+  resolveTrustedApiUrl,
 } from "./github-binary-download.ts";
 import {
   cancelResponseBody,
@@ -318,9 +319,7 @@ export function createGitHubEtagClient(
     routePath: string,
     getOpts?: GetJsonOptions<T>,
   ) {
-    const url = routePath.startsWith("https://")
-      ? routePath
-      : `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`;
+    const url = resolveTrustedApiUrl(apiBaseUrl, routePath, "API request");
     return sendRequest<T>({
       url,
       routeLabel: routePath,

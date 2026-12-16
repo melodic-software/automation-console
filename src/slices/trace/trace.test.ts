@@ -243,4 +243,47 @@ test("queryTraces skips malformed non-integer span nanosecond timestamps without
   );
   assert.equal(report.traces.length, 1);
   assert.equal(report.traces[0]?.spans[0]?.durationMs, null);
+
+  const numericAndOversized = queryTraces(
+    [
+      {
+        resourceSpans: [
+          {
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+                    spanId: "00f067aa012902b8",
+                    name: "automation.num",
+                    startTimeUnixNano: 1_700_000_000_000_000_000,
+                    endTimeUnixNano: 1_700_000_002_000_000_000,
+                    status: { code: 1 },
+                  },
+                  {
+                    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+                    spanId: "00f067aa012902b9",
+                    name: "automation.huge",
+                    startTimeUnixNano: "9999999999999999999999999",
+                    endTimeUnixNano: "9999999999999999999999999",
+                    status: { code: 1 },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    { observedAt: "2026-12-16T01:00:00Z" },
+  );
+  assert.equal(numericAndOversized.traces[0]?.spans.length, 2);
+  const numSpan = numericAndOversized.traces[0]?.spans.find(
+    (s) => s.spanId === "00f067aa012902b8",
+  );
+  assert.equal(numSpan?.durationMs, 2000);
+  const hugeSpan = numericAndOversized.traces[0]?.spans.find(
+    (s) => s.spanId === "00f067aa012902b9",
+  );
+  assert.equal(hugeSpan?.recordedAt, "");
 });

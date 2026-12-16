@@ -4,28 +4,20 @@
  * credential keys so untrusted JSON can never leak secrets or `NaN`/`undefined`.
  */
 
-import type {
-  ComputedKpiRollup,
-  KpiCategorySpend,
-  KpiCredentialSpend,
-  KpiLaneSpend,
-  KpiModelSpend,
-  KpiSpendByCategory,
-  KpiSpendCategory,
-  KpiWasteSummary,
+import {
+  type ComputedKpiRollup,
+  type KpiCategorySpend,
+  type KpiCredentialSpend,
+  type KpiLaneSpend,
+  type KpiModelSpend,
+  type KpiSpendByCategory,
+  type KpiSpendCategory,
+  type KpiWasteSummary,
+  sanitizeCredentialToken,
 } from "../../shared/kpi-types.ts";
 import type { SpendBreakdownSummary } from "../../shared/types.ts";
 import { toFiniteNumber } from "./formatters.ts";
 
-const SAFE_CREDENTIAL_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/u;
-const SECRET_VALUE_PREFIXES = [
-  /^sk-/iu,
-  /^gh[pousr]_/u,
-  /^github_pat_/u,
-  /^AIza/u,
-  /^xox[baprs]-/u,
-  /^eyJ/u,
-];
 const VALID_CATEGORIES = new Set<KpiSpendCategory>([
   "automation",
   "evals",
@@ -47,10 +39,7 @@ function roundUsd(value: unknown): number {
 }
 
 function sanitizeCredentialKey(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!SAFE_CREDENTIAL_PATTERN.test(trimmed)) return null;
-  if (SECRET_VALUE_PREFIXES.some((re) => re.test(trimmed))) return null;
-  return trimmed;
+  return sanitizeCredentialToken(raw);
 }
 
 function sanitizeCategorySpend(raw: unknown): KpiCategorySpend {

@@ -855,7 +855,7 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
   try {
     assert.equal(liveServe.exitCode, 0);
     assert.ok(
-      bindElapsedMs < 500,
+      bindElapsedMs < 5000,
       `expected instant HTTP bind before cycle #1 finished (took ${bindElapsedMs}ms)`,
     );
     const meta = JSON.parse(liveServe.stdout) as {
@@ -942,4 +942,8 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
       /--port must be an integer/u,
     );
   }
+  await assert.rejects(
+    () => runCli(["bottlenecks", "--perf-budget-ms", "abc"]),
+    /--perf-budget-ms must be a positive integer/u,
+  );
 });

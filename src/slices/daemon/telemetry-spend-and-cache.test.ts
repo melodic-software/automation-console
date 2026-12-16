@@ -435,7 +435,7 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
   }
 });
 
-test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/failure totals, counts hyphenated max-turns, and strips secret-like credentials", () => {
+test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/failure totals, counts hyphenated max-turns, and strips secret-like credentials", async () => {
   const ctx = deriveTraceContext({
     runId: "9501",
     runAttempt: 1,
@@ -531,4 +531,179 @@ test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/fai
   );
   assert.equal(maxTurnsRollup.wasteSummary.maxTurnsCount, 1);
   assert.equal(maxTurnsRollup.wasteSummary.maxTurnsCostUsd, 1.75);
+
+  const parallelPartitionsRollup = computeKpiRollup(
+    [
+      {
+        schemaVersion: 1,
+        runId: "9601",
+        stage: "review",
+        partition: { index: 0, count: 2, id: "part-0" },
+        status: "pass",
+        usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0 },
+        cost: { amountUsd: 0.25, source: "api" },
+      },
+      {
+        schemaVersion: 1,
+        runId: "9601",
+        stage: "review",
+        partition: { index: 1, count: 2, id: "part-1" },
+        status: "pass",
+        usage: { inputTokens: 200, outputTokens: 20, cacheReadTokens: 0 },
+        cost: { amountUsd: 0.5, source: "api" },
+      },
+    ],
+    { generatedAt: "2026-12-16T01:02:00Z" },
+  );
+  assert.equal(parallelPartitionsRollup.workflowSkipRepeat.totalRuns, 1);
+  assert.equal(parallelPartitionsRollup.workflowSkipRepeat.repeatRuns, 0);
+  assert.equal(parallelPartitionsRollup.tokenUsage.totalCostUsd, 0.75);
+
+  for (const [label, filesFirst] of [
+    ["lifecycle before run-result", true],
+    ["run-result before lifecycle", false],
+  ] as const) {
+    const artZip = buildTestZip(
+      filesFirst
+        ? [
+            {
+              name: "a-lifecycle.jsonl",
+              content: `${JSON.stringify({
+                schemaVersion: 1,
+                eventId: "lc-term",
+                eventType: "stage.completed",
+                timestamp: "2026-12-16T02:00:00Z",
+                traceparent: ctx.traceparent,
+                repository: "acme/service",
+                stage: "work",
+                status: "completed",
+                runRef: sharedRef,
+                dispatchMetadata: { capability: "work-implementation" },
+              })}\n`,
+            },
+            {
+              name: "b-run-result.json",
+              content: JSON.stringify({
+                schemaVersion: 1,
+                runId: "9501",
+                runAttempt: 1,
+                traceId: ctx.traceId,
+                spanId: ctx.spanId,
+                capability: "work-implementation",
+                stage: "work",
+                status: "pass",
+                harness: "claude-code",
+                provider: "anthropic",
+                model: "claude-sonnet-4-6",
+                routing: {
+                  workType: "coding",
+                  capabilityTier: "balanced",
+                  enforcement: "catalog-enforced",
+                },
+                stopReason: "completed",
+                usage: {
+                  inputTokens: 1200,
+                  outputTokens: 300,
+                  cacheReadTokens: 100,
+                  cacheWriteTokens: 0,
+                  reasoningTokens: 0,
+                  contextWindowTokens: 200_000,
+                },
+                cost: { amountUsd: 0.85, source: "api" },
+                durationMs: 4200,
+                turnsUsed: 3,
+                recordedAt: "2026-12-16T02:00:00Z",
+              }),
+            },
+          ]
+        : [
+            {
+              name: "a-run-result.json",
+              content: JSON.stringify({
+                schemaVersion: 1,
+                runId: "9501",
+                runAttempt: 1,
+                traceId: ctx.traceId,
+                spanId: ctx.spanId,
+                capability: "work-implementation",
+                stage: "work",
+                status: "pass",
+                harness: "claude-code",
+                provider: "anthropic",
+                model: "claude-sonnet-4-6",
+                routing: {
+                  workType: "coding",
+                  capabilityTier: "balanced",
+                  enforcement: "catalog-enforced",
+                },
+                stopReason: "completed",
+                usage: {
+                  inputTokens: 1200,
+                  outputTokens: 300,
+                  cacheReadTokens: 100,
+                  cacheWriteTokens: 0,
+                  reasoningTokens: 0,
+                  contextWindowTokens: 200_000,
+                },
+                cost: { amountUsd: 0.85, source: "api" },
+                durationMs: 4200,
+                turnsUsed: 3,
+                recordedAt: "2026-12-16T02:00:00Z",
+              }),
+            },
+            {
+              name: "b-lifecycle.jsonl",
+              content: `${JSON.stringify({
+                schemaVersion: 1,
+                eventId: "lc-term",
+                eventType: "stage.completed",
+                timestamp: "2026-12-16T02:00:00Z",
+                traceparent: ctx.traceparent,
+                repository: "acme/service",
+                stage: "work",
+                status: "completed",
+                runRef: sharedRef,
+                dispatchMetadata: { capability: "work-implementation" },
+              })}\n`,
+            },
+          ],
+    );
+    const collector = createTelemetryCollector({
+      cacheFilePath: null,
+      client: createGitHubEtagClient({
+        token: "ghs_test_token",
+        fetchImpl: async (url) => {
+          const u = String(url);
+          if (u.includes("/actions/artifacts?")) {
+            return Response.json({
+              artifacts: [
+                {
+                  id: 7771,
+                  name: "automation-telemetry-1",
+                  expired: false,
+                  created_at: "2026-12-16T02:00:00Z",
+                  archive_download_url:
+                    "https://api.github.com/repos/acme/service/actions/artifacts/7771/zip",
+                },
+              ],
+            });
+          }
+          if (u.endsWith("/7771/zip")) {
+            return new Response(Buffer.from(artZip), { status: 200 });
+          }
+          return Response.json({ workflow_runs: [], pulls: [] });
+        },
+      }),
+    });
+    const out = await collector.collectCycle({
+      targets: [{ owner: "acme", repo: "service" }],
+      snapshots: [],
+      observedAt: "2026-12-16T02:01:00Z",
+    });
+    const outcomeRollup = computeKpiRollup(out, {
+      generatedAt: "2026-12-16T02:01:00Z",
+    });
+    assert.equal(outcomeRollup.tokenUsage.totalInputTokens, 1200, label);
+    assert.equal(outcomeRollup.tokenUsage.totalCostUsd, 0.85, label);
+  }
 });

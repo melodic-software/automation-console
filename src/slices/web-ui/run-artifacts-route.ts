@@ -161,12 +161,16 @@ export function handleRunArtifactsRoute(
           options.maxTranscriptBytes ?? DEFAULT_MAX_TRANSCRIPT_BYTES;
         const maxLines =
           options.maxTranscriptLines ?? DEFAULT_MAX_TRANSCRIPT_LINES;
-        const readRes = readBoundedUtf8(txCheck.realPath, maxBytes, false);
-        const parsed = parseJsonlRecords(readRes.text, maxLines, {
-          dropPartialTail: readRes.truncated,
-        });
-        transcript = parsed.records;
-        truncated = readRes.truncated || parsed.truncatedByLines;
+        try {
+          const readRes = readBoundedUtf8(txCheck.realPath, maxBytes, false);
+          const parsed = parseJsonlRecords(readRes.text, maxLines, {
+            dropPartialTail: readRes.truncated,
+          });
+          transcript = parsed.records;
+          truncated = readRes.truncated || parsed.truncatedByLines;
+        } catch {
+          return { status: 404, body: { error: "Run transcript unreadable" } };
+        }
       } else if (
         resolveContainedFile(runDir, "run-result.v1.json").kind !== "ok" &&
         lifecycleEvents.length === 0
@@ -201,7 +205,12 @@ export function handleRunArtifactsRoute(
     }
     if (resCheck.kind === "ok") {
       const maxBytes = options.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES;
-      const readRes = readBoundedUtf8(resCheck.realPath, maxBytes, false);
+      let readRes: ReturnType<typeof readBoundedUtf8>;
+      try {
+        readRes = readBoundedUtf8(resCheck.realPath, maxBytes, false);
+      } catch {
+        return { status: 404, body: { error: "Run result unreadable" } };
+      }
       if (readRes.truncated) {
         return {
           status: 413,

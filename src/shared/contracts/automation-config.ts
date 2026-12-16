@@ -231,10 +231,17 @@ export function loadConfig(
 export function loadConfigStrict(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string,
 ): ResolvedAutomationConfig {
+  const isLoadInput =
+    isPlainObject(input) &&
+    ("raw" in input ||
+      "jsonText" in input ||
+      "sourcePath" in input ||
+      "env" in input ||
+      "strict" in input);
   const options: LoadConfigInput =
     typeof input === "string"
       ? { jsonText: input, strict: true }
-      : isPlainObject(input) && "raw" in input
+      : isLoadInput
         ? { ...(input as LoadConfigInput), strict: true }
         : { raw: input, strict: true };
   return loadConfig(options);

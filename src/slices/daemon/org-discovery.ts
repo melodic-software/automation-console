@@ -236,9 +236,7 @@ export async function refreshMonitoredTargets(
     (input.cycleCount - 1) % input.discoveryIntervalCycles === 0;
   const shouldDiscover =
     Boolean(input.org) &&
-    (isPeriodicCadence ||
-      !input.state.lastDiscoverySucceeded ||
-      input.state.discoveredRepos.length === 0);
+    (isPeriodicCadence || !input.state.lastDiscoverySucceeded);
 
   if (input.org && shouldDiscover) {
     try {

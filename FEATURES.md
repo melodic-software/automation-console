@@ -4,13 +4,18 @@ Living contract for `@melodic-software/automation-console` HTTP endpoints, UI se
 
 ## HTTP Endpoints
 
-All routes are served exclusively over IPv4 loopback (`127.0.0.1`) with `Cache-Control: no-store`, strict CSP (`default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and Host-header DNS rebinding validation (`421` on mismatch). Routes accept `GET` / `HEAD` only (other methods return `405`), except `POST /settings` on a live server (see [Collection controls](#collection-controls)).
+All routes are served exclusively over loopback (`127.0.0.1` or `::1`) with `Cache-Control: no-store`, strict CSP (`default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and Host-header DNS rebinding validation (`421` on mismatch). Routes accept `GET` / `HEAD` only (other methods return `405`), except `POST /settings` (see [Collection controls](#collection-controls)) and opt-in allowlisted `POST /api/hil/dispatch` / `POST /api/hil/signal` on a live server.
 
 | Route | Content-Type | Purpose |
 | --- | --- | --- |
 | `/` | `text/html; charset=utf-8` | Primary self-contained Repository automation dashboard |
+| `/app.js` | `application/javascript; charset=utf-8` | Live console client script driving SSE event updates and HIL controls |
 | `/index.html` | `text/html; charset=utf-8` | Alias for `/` |
 | `/trends.html` | `text/html; charset=utf-8` | Canonical trends alias rendering the same live dashboard |
+| `/api/events` | `text/event-stream; charset=utf-8` | SSE stream of live lifecycle transitions, tailing, and replay (`Last-Event-ID`) |
+| `/api/session` | `application/json; charset=utf-8` | CSRF token, HIL capability flags, and allowed repositories/workflows |
+| `/api/runs`, `/api/runs/:id/{transcript,result}` | `application/json; charset=utf-8` | Secret-scrubbed run summaries, bounded transcripts, and run results |
+| `POST /api/hil/{dispatch,signal}` | `application/json; charset=utf-8` | Allowlisted workflow dispatch and issue/PR label signals (`X-Console-Token`) |
 | `/api/state` | `application/json; charset=utf-8` | Full `DashboardViewModel` (`schemaVersion: 1`, `collection` (live collection state, `null` offline), `stages`, `dodScorecard`, `kpiCards`, `validationChecks`, `repoConventions`, `spendBreakdown`, `wasteSummary`, `snapshot` including `mainRedDurationMs`, `mainRedByRepo`, and `bottlenecks.kpiRollup` with `totalCacheCreationTokens`, `spendByCategory`, `spendByLane`, `spendByCredential`, `spendByModel`, and `wasteSummary`) |
 | `/api/bottlenecks` | `application/json; charset=utf-8` | `BottlenecksReport` (`schemaVersion: 1`, `kpiRollup`, `bottlenecks`, `mainRedDurationMs`, `mainRedByRepo`, `runnerQueueWait`, `spendBreakdown`, `wasteSummary`) |
 | `/api/status` | `application/json; charset=utf-8` | `FleetStatusReport` with per-repository coverage, PRs and limits |
@@ -90,7 +95,7 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 - **Size budgets**: Every `src/` module stays strictly `< 400 LOC`; every file in the package stays `<= 1000` lines.
 - **Rendering safety & CSP**: Strict HTML escaping on all dynamic fields, sanitized URL schemes (`https:`, `http:`, single-leading-slash relative paths), zero `<script>` tags on static reports, external `<script src="/app.js" defer>` (`script-src 'self'`) on the live loopback UI, zero `NaN` or `undefined` strings, zero em-dashes (`U+2014`).
 - **Live SSE, Artifacts & HIL routes**: Loopback-only (`127.0.0.1` / `::1`) server with strict `Host`/`Origin` + per-session `X-Console-Token` CSRF guards, `GET /api/events` SSE live updates + heartbeats, `/api/runs/:id/{transcript,result}` secret-scrubbed artifact inspection, and opt-in allowlisted `POST /api/hil/{dispatch,signal}` via `execFile('gh', ..., { shell: false })`.
-- **Live verification gate**: Run `npm --workspace=@melodic-software/automation-console run verify -- --url http://127.0.0.1:8775` (or `node scripts/verify-live.ts --url http://127.0.0.1:8775`) to verify HTTP 200, valid JSON schemas, `Pending: 0`, zero `NaN`/`undefined`, and bounded response latency across `/`, `/trends.html`, `/api/state`, and `/api/bottlenecks`.
+- **Live verification gate**: Run `npm run verify -- --url http://127.0.0.1:8775` (or `node scripts/verify-live.ts --url http://127.0.0.1:8775`) to verify HTTP 200, valid JSON schemas, `Pending: 0`, zero `NaN`/`undefined`, and bounded response latency across `/`, `/trends.html`, `/api/state`, and `/api/bottlenecks`.
 
 ## Interpreting coverage
 

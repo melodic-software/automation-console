@@ -14,7 +14,10 @@ import {
   VERSION,
 } from "./cli-args.ts";
 import { runDashboardCommand } from "./cli-dashboard.ts";
-import { parseDashboardPort } from "./cli-dashboard-input.ts";
+import {
+  parseDashboardPort,
+  parsePositiveIntFlag,
+} from "./cli-dashboard-input.ts";
 import {
   bridgeDaemonEventsToSse,
   buildLiveServerExtensions,
@@ -150,6 +153,11 @@ export async function runCli(
     };
   }
 
+  const perfBudgetMs = parsePositiveIntFlag(
+    values["perf-budget-ms"],
+    "--perf-budget-ms",
+  );
+
   if (command === "bottlenecks") {
     const events = values.telemetry
       ? filterRecordsSince(
@@ -168,9 +176,7 @@ export async function runCli(
         ...(tokenCmd ? { tokenCmd } : {}),
         ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
         ...(since ? { since } : {}),
-        ...(values["perf-budget-ms"]
-          ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
-          : {}),
+        ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
         ...(Number.isFinite(parsedObservedAtMs)
           ? { nowMs: () => parsedObservedAtMs }
           : {}),
@@ -192,9 +198,7 @@ export async function runCli(
       observedAt,
       mainRedDurationMs: mainRed.mainRedDurationMs,
       mainRedByRepo: mainRed.mainRedByRepo,
-      ...(values["perf-budget-ms"]
-        ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
-        : {}),
+      ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
     });
     return {
       exitCode: 0,
@@ -261,9 +265,7 @@ export async function runCli(
       ndjson,
       ...(values.title ? { title: values.title } : {}),
       ...(values.theme ? { themeRaw: values.theme } : {}),
-      ...(values["perf-budget-ms"]
-        ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
-        : {}),
+      ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
       observedAt,
       ...(org ? { org } : {}),
       ...(since ? { since } : {}),

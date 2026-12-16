@@ -204,21 +204,21 @@ export function readLifecycleEventsFromFile(
   if (!filePath || !existsSync(filePath)) return [];
   try {
     if (!statSync(filePath).isFile()) return [];
+    const { text, truncated } = readBoundedUtf8(
+      filePath,
+      MAX_LIFECYCLE_READ_BYTES,
+      true,
+    );
+    const { records } = parseJsonlRecords(text, MAX_LIFECYCLE_READ_LINES, {
+      dropPartialHead: truncated,
+    });
+    return records.filter(
+      (rec) =>
+        !("kind" in rec && Object.keys(rec).length === 2 && rec.kind === "log"),
+    );
   } catch {
     return [];
   }
-  const { text, truncated } = readBoundedUtf8(
-    filePath,
-    MAX_LIFECYCLE_READ_BYTES,
-    true,
-  );
-  const { records } = parseJsonlRecords(text, MAX_LIFECYCLE_READ_LINES, {
-    dropPartialHead: truncated,
-  });
-  return records.filter(
-    (rec) =>
-      !("kind" in rec && Object.keys(rec).length === 2 && rec.kind === "log"),
-  );
 }
 
 export function collectLifecycleEventsForRun(

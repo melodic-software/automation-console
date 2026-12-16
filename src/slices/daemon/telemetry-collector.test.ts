@@ -820,3 +820,28 @@ test("createTelemetryCollector applies snapshot pr-ci-hold fallback per (reposit
   assert.equal(beta42.length, 1);
   assert.equal(beta42[0]?.holdCount, 1);
 });
+
+test("extractZipEntries safely skips entries whose inflated size exceeds maxEntryBytes despite small headers while preserving valid siblings", () => {
+  const big = "x".repeat(4096);
+  const raw = Buffer.from(big, "utf8");
+  const baseZip = Buffer.from(
+    buildTestZip([
+      { name: "bomb.jsonl", content: big, method: 8 },
+      {
+        name: "ok.jsonl",
+        content: '{"kind":"perf-check","durationMs":10}\n',
+        method: 8,
+      },
+    ]),
+  );
+  // Corrupt the central-directory uncompressed size of bomb.jsonl to 10 bytes.
+  const cdOffset = baseZip.readUInt32LE(baseZip.length - 6);
+  assert.equal(baseZip.readUInt32LE(cdOffset + 24), raw.length);
+  baseZip.writeUInt32LE(10, cdOffset + 24);
+
+  const entries = extractZipEntries(baseZip, { maxEntryBytes: 512 });
+  assert.deepEqual(
+    entries.map((e) => e.name),
+    ["ok.jsonl"],
+  );
+});
