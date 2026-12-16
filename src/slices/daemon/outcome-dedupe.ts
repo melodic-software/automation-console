@@ -81,24 +81,38 @@ function mergeOutcomeRecords(
   return Object.freeze(merged);
 }
 
+function normalizeIdentityToken(value: unknown): string | undefined {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : undefined;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" ? undefined : trimmed;
+  }
+  return undefined;
+}
+
 export function dedupeAndMergeOutcomeRecords(
   records: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   const indexByKey = new Map<string, number>();
   for (const r of records) {
-    if (r.kind !== "lane-outcome" || !r.repository || !r.runId || !r.spanId) {
+    const repository = normalizeIdentityToken(r.repository);
+    const runId = normalizeIdentityToken(r.runId);
+    const spanId = normalizeIdentityToken(r.spanId);
+    if (r.kind !== "lane-outcome" || !repository || !runId || !spanId) {
       out.push(r);
       continue;
     }
     const key = JSON.stringify([
-      r.repository,
-      r.runId,
-      r.runAttempt,
-      r.lane,
-      r.legId,
-      r.shardId,
-      r.spanId,
+      repository,
+      runId,
+      normalizeIdentityToken(r.runAttempt),
+      normalizeIdentityToken(r.lane),
+      normalizeIdentityToken(r.legId),
+      normalizeIdentityToken(r.shardId),
+      spanId,
     ]);
     const existingIdx = indexByKey.get(key);
     if (existingIdx === undefined) {

@@ -707,3 +707,136 @@ test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/fai
     assert.equal(outcomeRollup.tokenUsage.totalCostUsd, 0.85, label);
   }
 });
+
+test("dedupeAndMergeOutcomeRecords merges numeric and string runId representations across console outcomes and run-results", async () => {
+  const { buildConsoleOutcomeEvent } = await import(
+    "../../shared/telemetry-events.ts"
+  );
+  const { deriveTraceContext } = await import(
+    "../../shared/contracts/index.ts"
+  );
+  const { dedupeAndMergeOutcomeRecords } = await import("./outcome-dedupe.ts");
+
+  const ctx = deriveTraceContext({
+    stage: "work",
+    runId: "123",
+    runAttempt: 1,
+  });
+  const consoleOutcome = buildConsoleOutcomeEvent({
+    lane: "work-implementation",
+    stage: "work",
+    outcome: "success",
+    traceId: ctx.traceId,
+    spanId: ctx.spanId,
+    runId: "123",
+    costUsd: 2,
+    durationMs: 4000,
+    recordedAt: "2026-12-16T03:00:00Z",
+  });
+  assert.equal(typeof consoleOutcome.runId, "number");
+
+  const runResultRecord = {
+    schemaVersion: 1,
+    kind: "lane-outcome",
+    repository: "acme/service",
+    runId: "123",
+    runAttempt: 1,
+    lane: "work-implementation",
+    stage: "work",
+    outcome: "success",
+    traceId: ctx.traceId,
+    spanId: ctx.spanId,
+    costUsd: 2,
+    usage: { input: 500, output: 100, cacheRead: 0 },
+    recordedAt: "2026-12-16T03:00:00Z",
+  };
+
+  // Same artifact ZIP containing both numeric-runId console outcome and string-runId run-result
+  const artZip = buildTestZip([
+    {
+      name: "a-console-outcome.jsonl",
+      content: `${JSON.stringify(consoleOutcome)}\n`,
+    },
+    {
+      name: "b-run-result.json",
+      content: JSON.stringify({
+        schemaVersion: 1,
+        runId: "123",
+        runAttempt: 1,
+        traceId: ctx.traceId,
+        spanId: ctx.spanId,
+        capability: "work-implementation",
+        stage: "work",
+        status: "pass",
+        harness: "claude-code",
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        routing: {
+          workType: "coding",
+          capabilityTier: "balanced",
+          enforcement: "catalog-enforced",
+        },
+        stopReason: "completed",
+        usage: {
+          inputTokens: 500,
+          outputTokens: 100,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          reasoningTokens: 0,
+          contextWindowTokens: 200_000,
+        },
+        cost: { amountUsd: 2, source: "api" },
+        durationMs: 4000,
+        turnsUsed: 2,
+        recordedAt: "2026-12-16T03:00:00Z",
+      }),
+    },
+  ]);
+
+  const directMerged = dedupeAndMergeOutcomeRecords([
+    { ...consoleOutcome, repository: "acme/service", runAttempt: 1 },
+    runResultRecord,
+  ]);
+  assert.equal(directMerged.length, 1);
+
+  const collector = createTelemetryCollector({
+    cacheFilePath: null,
+    client: createGitHubEtagClient({
+      token: "ghs_test_token",
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.includes("/actions/artifacts?")) {
+          return Response.json({
+            artifacts: [
+              {
+                id: 7772,
+                name: "automation-telemetry-123-1",
+                expired: false,
+                created_at: "2026-12-16T03:00:00Z",
+                workflow_run: { id: 123, run_attempt: 1 },
+                archive_download_url:
+                  "https://api.github.com/repos/acme/service/actions/artifacts/7772/zip",
+              },
+            ],
+          });
+        }
+        if (u.endsWith("/7772/zip")) {
+          return new Response(Buffer.from(artZip), { status: 200 });
+        }
+        return Response.json({ workflow_runs: [], pulls: [] });
+      },
+    }),
+  });
+  const out = await collector.collectCycle({
+    targets: [{ owner: "acme", repo: "service" }],
+    snapshots: [],
+    observedAt: "2026-12-16T03:01:00Z",
+  });
+  const rollup = computeKpiRollup(out, {
+    generatedAt: "2026-12-16T03:01:00Z",
+  });
+  assert.equal(rollup.workflowSkipRepeat.totalRuns, 1);
+  assert.equal(rollup.workflowSkipRepeat.repeatRuns, 0);
+  assert.equal(rollup.tokenUsage.totalInputTokens, 500);
+  assert.equal(rollup.tokenUsage.totalCostUsd, 2);
+});
