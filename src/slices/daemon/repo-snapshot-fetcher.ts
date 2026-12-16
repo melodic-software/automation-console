@@ -12,6 +12,10 @@ import type {
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import { deduplicateLatestCheckRuns } from "./check-run-dedupe.ts";
+import {
+  extractCommitRollupSignals,
+  mergeCommitStatusChecks,
+} from "./commit-status-contexts.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import {
   slimCheckRunsResponse,
@@ -40,6 +44,17 @@ query MonitorOpenPrs($owner: String!, $repo: String!) {
               oid
               statusCheckRollup {
                 state
+                contexts(first: 100) {
+                  pageInfo { hasNextPage }
+                  nodes {
+                    __typename
+                    ... on StatusContext {
+                      context
+                      state
+                      targetUrl
+                    }
+                  }
+                }
               }
             }
           }
@@ -104,35 +119,6 @@ function deriveRestReviewDecision(
   if (reqReviewers > 0 || reqTeams > 0) return "REVIEW_REQUIRED";
   if (states.includes("APPROVED")) return "APPROVED";
   return "";
-}
-
-/**
- * Extract `statusCheckRollup.state` strings from GraphQL PR commit history excluding the current head SHA.
- */
-function extractPriorCommitRollups(
-  record: Record<string, unknown> | undefined,
-  headSha: string,
-): string[] {
-  const commits = record?.commits;
-  if (!commits || typeof commits !== "object") return [];
-  const nodes = (commits as { nodes?: unknown }).nodes;
-  if (!Array.isArray(nodes)) return [];
-  const rollups: string[] = [];
-  for (const entry of nodes) {
-    if (!entry || typeof entry !== "object") continue;
-    const commit = (entry as { commit?: unknown }).commit;
-    if (!commit || typeof commit !== "object") continue;
-    const oid = (commit as { oid?: unknown }).oid;
-    if (typeof oid === "string" && oid === headSha) continue;
-    const rollup = (commit as { statusCheckRollup?: unknown })
-      .statusCheckRollup;
-    if (!rollup || typeof rollup !== "object") continue;
-    const state = (rollup as { state?: unknown }).state;
-    if (typeof state === "string" && state.trim() !== "") {
-      rollups.push(state.trim().toUpperCase());
-    }
-  }
-  return rollups;
 }
 
 /**
@@ -322,6 +308,21 @@ export async function fetchRepoSnapshot(
       } else reviewDecision = deriveRestReviewDecision(detail, rawReviews);
     }
 
+    const rollupSignals = extractCommitRollupSignals(record, sha);
+    const liveChecks = await mergeCommitStatusChecks({
+      client,
+      owner,
+      repo,
+      sha,
+      existingChecks: checkRuns.map((c) => ({
+        name: c.name,
+        status: c.status,
+        conclusion: c.conclusion,
+      })),
+      rollupSignals,
+      onIncompleteChecks: (reason) => incomplete("Checks", reason),
+    });
+
     prs.push(
       parseGitHubPrSnapshot(
         prepareRawPrSnapshotPayload({
@@ -335,13 +336,9 @@ export async function fetchRepoSnapshot(
           isDraft: Boolean(pr.draft),
           mergeable,
           reviewDecision,
-          checks: checkRuns.map((c) => ({
-            name: c.name,
-            status: c.status,
-            conclusion: c.conclusion,
-          })),
+          checks: liveChecks,
           reviewThreads,
-          priorCommitRollups: extractPriorCommitRollups(record, sha),
+          priorCommitRollups: rollupSignals.priorCommitRollups,
         }),
       ),
     );

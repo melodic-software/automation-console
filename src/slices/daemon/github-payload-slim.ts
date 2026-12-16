@@ -253,3 +253,29 @@ export function slimArtifactsResponse(raw: unknown): {
     artifacts,
   };
 }
+
+export function slimCommitStatusResponse(raw: unknown): {
+  state?: string;
+  statuses?: Record<string, unknown>[];
+} {
+  const rec = asObj(raw);
+  if (!rec) return {};
+  const statuses: Record<string, unknown>[] = [];
+  if (Array.isArray(rec.statuses)) {
+    for (const entry of rec.statuses) {
+      const st = asObj(entry);
+      if (!st) continue;
+      statuses.push({
+        context: st.context,
+        state: st.state,
+        ...(typeof st.target_url === "string"
+          ? { target_url: st.target_url }
+          : {}),
+      });
+    }
+  }
+  return {
+    ...(typeof rec.state === "string" ? { state: rec.state } : {}),
+    ...(Array.isArray(rec.statuses) ? { statuses } : {}),
+  };
+}

@@ -1218,3 +1218,177 @@ test("createMonitorDaemon populates hadPreviousPassingCi from GraphQL commits an
     daemon.stop();
   }
 });
+
+test("createMonitorDaemon includes commit status contexts and head statusCheckRollup in live CI readiness and regressions", async () => {
+  const shaPrev = "e".repeat(40);
+  const sha1 = "1".repeat(40);
+  const sha2 = "2".repeat(40);
+  let cycle = 0;
+
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "acme", repo: "commit-statuses", defaultBranch: "main" }],
+    token: "ghs_commit_status_test_token",
+    pollIntervalMs: 60_000,
+    nowMs: () => Date.parse("2026-12-08T12:00:00Z") + cycle * 60_000,
+    fetchImpl: async (url, init) => {
+      const target = String(url);
+      if (target.includes("/pulls?state=open")) {
+        return Response.json([
+          {
+            number: 21,
+            created_at: "2026-12-08T10:00:00Z",
+            updated_at: "2026-12-08T11:50:00Z",
+            head: { sha: sha1 },
+            base: { ref: "main" },
+            draft: false,
+          },
+          {
+            number: 22,
+            created_at: "2026-12-08T10:00:00Z",
+            updated_at: "2026-12-08T11:50:00Z",
+            head: { sha: sha2 },
+            base: { ref: "main" },
+            draft: false,
+          },
+        ]);
+      }
+      if (target.endsWith("/graphql")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          readonly query: string;
+        };
+        if (String(body.query).includes("MonitorOpenPrs")) {
+          return Response.json({
+            data: {
+              repository: {
+                pullRequests: {
+                  pageInfo: { hasNextPage: false },
+                  nodes: [
+                    {
+                      number: 21,
+                      headRefOid: sha1,
+                      mergeable: "MERGEABLE",
+                      reviewDecision: "APPROVED",
+                      // Rollup FAILURE without inline contexts while check-run passes: must NOT report READY.
+                      commits: {
+                        nodes: [
+                          {
+                            commit: {
+                              oid: shaPrev,
+                              statusCheckRollup: { state: "SUCCESS" },
+                            },
+                          },
+                          {
+                            commit: {
+                              oid: sha1,
+                              statusCheckRollup: { state: "FAILURE" },
+                            },
+                          },
+                        ],
+                      },
+                      reviewThreads: {
+                        pageInfo: { hasNextPage: false },
+                        nodes: [],
+                      },
+                    },
+                    {
+                      number: 22,
+                      headRefOid: sha2,
+                      mergeable: "MERGEABLE",
+                      reviewDecision: "APPROVED",
+                      reviewThreads: {
+                        pageInfo: { hasNextPage: false },
+                        nodes: [],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          });
+        }
+        return Response.json({
+          data: {
+            repository: {
+              issues: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [],
+              },
+            },
+          },
+        });
+      }
+      if (target.includes(`/commits/${sha1}/check-runs`)) {
+        return Response.json({
+          total_count: 1,
+          check_runs: [
+            { name: "CI Status", status: "completed", conclusion: "success" },
+          ],
+        });
+      }
+      if (target.includes(`/commits/${sha2}/check-runs`)) {
+        return Response.json({ total_count: 0, check_runs: [] });
+      }
+      if (target.includes(`/commits/${sha2}/status`)) {
+        return Response.json({
+          state: cycle === 1 ? "success" : "failure",
+          statuses: [
+            {
+              context: "ci-lanes",
+              state: cycle === 1 ? "success" : "failure",
+              target_url: "https://ci.example/runs/22",
+            },
+          ],
+        });
+      }
+      if (target.includes("/actions/workflows/")) {
+        return new Response("Not Found", { status: 404 });
+      }
+      if (target.includes("/actions/runs")) {
+        return Response.json({ workflow_runs: [] });
+      }
+      if (target.includes("/actions/artifacts?")) {
+        return Response.json({ artifacts: [] });
+      }
+      return Response.json([]);
+    },
+  });
+
+  try {
+    cycle = 1;
+    const first = await daemon.runCycle();
+    const repoStatus1 = first.status.repositories[0];
+    assert.ok(repoStatus1);
+    const v21Cycle1 = repoStatus1.verdicts.find((v) => v.number === 21);
+    const v22Cycle1 = repoStatus1.verdicts.find((v) => v.number === 22);
+    assert.equal(v21Cycle1?.status, "BLOCKED");
+    if (v21Cycle1?.status === "BLOCKED") {
+      assert.equal(v21Cycle1.tier, "ci");
+      assert.equal(v21Cycle1.hadPreviousPassingCi, true);
+    }
+    assert.equal(v22Cycle1?.status, "READY");
+    assert.equal(
+      first.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold,
+      1,
+    );
+
+    cycle = 2;
+    const second = await daemon.runCycle();
+    const v22Cycle2 = second.status.repositories[0]?.verdicts.find(
+      (v) => v.number === 22,
+    );
+    assert.equal(v22Cycle2?.status, "BLOCKED");
+    if (v22Cycle2?.status === "BLOCKED") {
+      assert.equal(v22Cycle2.tier, "ci");
+      assert.equal(v22Cycle2.hadPreviousPassingCi, true);
+      assert.ok(
+        v22Cycle2.reasons.some((reason) => reason.includes("ci-lanes")),
+      );
+    }
+    assert.equal(
+      second.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold,
+      2,
+    );
+  } finally {
+    daemon.stop();
+  }
+});
