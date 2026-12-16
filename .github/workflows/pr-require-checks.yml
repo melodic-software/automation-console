@@ -14,16 +14,35 @@ permissions:
 concurrency:
   group: >-
     ${{ (github.event.pull_request.head.repo.full_name == github.repository &&
-    (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
+    (github.event.action == 'labeled' || github.event.action == 'unlabeled' ||
     (github.event.action == 'edited' && !github.event.changes.base)))
     && format('ci-contract-{0}-{1}', github.event.pull_request.number, github.run_id)
     || format('{0}-{1}', github.workflow, github.event.pull_request.number || github.run_id) }}
   cancel-in-progress: true
 
 jobs:
+  classify-event:
+    name: Classify Event
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      run-full: ${{ steps.decide.outputs['run-full'] }}
+    steps:
+      - name: Classify pull request event
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          BASE_CHANGED: ${{ github.event.changes.base != null }}
+        run: >-
+          if [[ "$EVENT_NAME" == "pull_request" && "$SAME_REPO" == "true" && ( "$EVENT_ACTION" == "labeled" || "$EVENT_ACTION" == "unlabeled" || ( "$EVENT_ACTION" == "edited" && "$BASE_CHANGED" != "true" ) ) ]]; then echo "run-full=false" >>"$GITHUB_OUTPUT"; else echo "run-full=true" >>"$GITHUB_OUTPUT"; fi
+
   run-checks:
     name: Run Checks
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
+    needs: [classify-event]
+    if: ${{ needs.classify-event.outputs['run-full'] == 'true' }}
     permissions:
       contents: read
       pull-requests: read
@@ -31,7 +50,7 @@ jobs:
     with:
       runner: ubuntu-24.04
       config-path: automation.json
-      biome-mode: advisory
+      biome-mode: enforcing
       ruff: false
       golangci: false
       vulture: false
@@ -103,7 +122,8 @@ jobs:
 
   check-package:
     name: Check Package
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
+    needs: [classify-event]
+    if: ${{ needs.classify-event.outputs['run-full'] == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -141,7 +161,8 @@ jobs:
 
   check-workflow-naming:
     name: Check Workflow Naming
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
+    needs: [classify-event]
+    if: ${{ needs.classify-event.outputs['run-full'] == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -156,7 +177,8 @@ jobs:
 
   pr-audit-workflows:
     name: PR Audit Workflows
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
+    needs: [classify-event]
+    if: ${{ needs.classify-event.outputs['run-full'] == 'true' }}
     permissions:
       contents: read
     uses: melodic-software/ci-workflows/.github/workflows/pr-audit-workflows.yml@main
@@ -169,6 +191,7 @@ jobs:
     name: CI Status
     if: ${{ always() }}
     needs:
+      - classify-event
       - run-checks
       - check-package
       - check-workflow-naming
