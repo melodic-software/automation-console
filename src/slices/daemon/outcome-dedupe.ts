@@ -108,7 +108,7 @@ export function dedupeAndMergeOutcomeRecords(
     const key = JSON.stringify([
       repository,
       runId,
-      normalizeIdentityToken(r.runAttempt),
+      normalizeIdentityToken(r.runAttempt) ?? "1",
       normalizeIdentityToken(r.lane),
       normalizeIdentityToken(r.legId),
       normalizeIdentityToken(r.shardId),

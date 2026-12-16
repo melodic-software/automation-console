@@ -840,3 +840,111 @@ test("dedupeAndMergeOutcomeRecords merges numeric and string runId representatio
   assert.equal(rollup.tokenUsage.totalInputTokens, 500);
   assert.equal(rollup.tokenUsage.totalCostUsd, 2);
 });
+
+test("collectCycle normalizes canonical file telemetry before deduplicating with artifact outcomes", async () => {
+  const { deriveTraceContext } = await import(
+    "../../shared/contracts/index.ts"
+  );
+  const ctx = deriveTraceContext({
+    stage: "work",
+    runId: "456",
+    runAttempt: 1,
+  });
+  const canonicalRunResult = {
+    schemaVersion: 1,
+    repository: "acme/service",
+    runId: "456",
+    traceId: ctx.traceId,
+    spanId: ctx.spanId,
+    capability: "work-implementation",
+    stage: "work",
+    status: "pass",
+    harness: "claude-code",
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+    routing: {
+      workType: "coding",
+      capabilityTier: "balanced",
+      enforcement: "catalog-enforced",
+    },
+    stopReason: "completed",
+    usage: {
+      inputTokens: 500,
+      outputTokens: 100,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+      contextWindowTokens: 200_000,
+    },
+    cost: { amountUsd: 2, source: "api" },
+    durationMs: 4000,
+    turnsUsed: 2,
+    recordedAt: "2026-12-16T04:00:00Z",
+  };
+  const canonicalLifecycle = {
+    schemaVersion: 1,
+    eventId: "lc-file-456",
+    eventType: "stage.completed",
+    timestamp: "2026-12-16T04:00:00Z",
+    traceparent: ctx.traceparent,
+    repository: "acme/service",
+    stage: "work",
+    status: "completed",
+    runRef: {
+      id: "456",
+      url: "https://github.com/acme/service/actions/runs/456",
+      runner: "ubuntu-24.04",
+      attempt: 1,
+    },
+    dispatchMetadata: { capability: "work-implementation" },
+  };
+  const artZip = buildTestZip([
+    {
+      name: "run-result.json",
+      content: JSON.stringify(canonicalRunResult),
+    },
+  ]);
+
+  const collector = createTelemetryCollector({
+    cacheFilePath: null,
+    client: createGitHubEtagClient({
+      token: "ghs_test_token",
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.includes("/actions/artifacts?")) {
+          return Response.json({
+            artifacts: [
+              {
+                id: 7773,
+                name: "automation-telemetry-456-1",
+                expired: false,
+                created_at: "2026-12-16T04:00:00Z",
+                workflow_run: { id: 456, run_attempt: 1 },
+                archive_download_url:
+                  "https://api.github.com/repos/acme/service/actions/artifacts/7773/zip",
+              },
+            ],
+          });
+        }
+        if (u.endsWith("/7773/zip")) {
+          return new Response(Buffer.from(artZip), { status: 200 });
+        }
+        return Response.json({ workflow_runs: [], pulls: [] });
+      },
+    }),
+  });
+
+  const out = await collector.collectCycle({
+    targets: [{ owner: "acme", repo: "service" }],
+    snapshots: [],
+    fileEvents: [canonicalRunResult, canonicalLifecycle],
+    observedAt: "2026-12-16T04:01:00Z",
+  });
+  const rollup = computeKpiRollup(out, {
+    generatedAt: "2026-12-16T04:01:00Z",
+  });
+  assert.equal(rollup.workflowSkipRepeat.totalRuns, 1);
+  assert.equal(rollup.workflowSkipRepeat.repeatRuns, 0);
+  assert.equal(rollup.tokenUsage.totalInputTokens, 500);
+  assert.equal(rollup.tokenUsage.totalCostUsd, 2);
+});

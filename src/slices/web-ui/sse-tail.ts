@@ -6,6 +6,7 @@ import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
 const TAIL_READ_CHUNK_BYTES = 64 * 1024;
+export const MAX_TAIL_LINE_CHARS = 256 * 1024;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -17,7 +18,7 @@ export interface JsonlFileTailer {
 
 /**
  * Create an incremental JSONL tailer that tracks byte offset, handles truncation/rotation,
- * buffers incomplete trailing lines, and forwards parsed objects to `onRecord`.
+ * bounds incomplete trailing lines, and forwards parsed objects to `onRecord`.
  */
 export function createJsonlFileTailer(
   filePath: string | undefined,
@@ -26,21 +27,48 @@ export function createJsonlFileTailer(
   let fileOffset = 0;
   let fileIdentity: string | null = null;
   let partialLine = "";
+  let discardingOversizedLine = false;
   let decoder = new StringDecoder("utf8");
 
+  const processCompleteLine = (rawLine: string, broadcast: boolean): void => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) return;
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (isPlainObject(parsed)) onRecord(parsed, broadcast);
+    } catch {
+      void 0;
+    }
+  };
+
   const ingestLines = (text: string, broadcast: boolean): void => {
-    const combined = partialLine + text;
-    const lines = combined.split("\n");
-    partialLine = lines.pop() ?? "";
-    for (const rawLine of lines) {
-      const trimmed = rawLine.trim();
-      if (!trimmed) continue;
-      try {
-        const parsed = JSON.parse(trimmed) as unknown;
-        if (isPlainObject(parsed)) onRecord(parsed, broadcast);
-      } catch {
-        void 0;
+    let start = 0;
+    while (start < text.length) {
+      const nlIdx = text.indexOf("\n", start);
+      if (nlIdx === -1) {
+        if (!discardingOversizedLine) {
+          const tail = start === 0 ? text : text.slice(start);
+          if (partialLine.length + tail.length > MAX_TAIL_LINE_CHARS) {
+            partialLine = "";
+            discardingOversizedLine = true;
+          } else {
+            partialLine += tail;
+          }
+        }
+        return;
       }
+
+      if (discardingOversizedLine) {
+        discardingOversizedLine = false;
+        partialLine = "";
+      } else {
+        const segment = text.slice(start, nlIdx);
+        if (partialLine.length + segment.length <= MAX_TAIL_LINE_CHARS) {
+          processCompleteLine(partialLine + segment, broadcast);
+        }
+        partialLine = "";
+      }
+      start = nlIdx + 1;
     }
   };
 
@@ -93,6 +121,7 @@ export function createJsonlFileTailer(
     ) {
       fileOffset = 0;
       partialLine = "";
+      discardingOversizedLine = false;
       decoder = new StringDecoder("utf8");
     }
     fileIdentity = nextIdentity;
