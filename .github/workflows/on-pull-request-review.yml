@@ -73,7 +73,7 @@ jobs:
         if: always()
         continue-on-error: true
         timeout-minutes: 1
-        uses: melodic-software/ci-workflows/.github/actions/report-api-budget@main
+        uses: melodic-software/ci-workflows/.github/actions/report-api-budget@afd2312dd00a51a178b295cb212185cf79e0fc14
         with:
           tokens: github-token
 
