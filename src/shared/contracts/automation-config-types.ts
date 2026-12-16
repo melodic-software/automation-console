@@ -121,6 +121,12 @@ export interface ResolvedAutomationConfig {
       readonly bidiUnicodeExclude: readonly string[];
       readonly noDeepParentTraversal: RatchetMode;
       readonly cantFailTests: RatchetMode;
+      readonly banEnvScripts?: RatchetMode | undefined;
+      readonly maxIfOperators?: number | undefined;
+      readonly maxWorkflowInputs?: number | undefined;
+      readonly maxActionInputs?: number | undefined;
+      readonly zeroWorkflowComments?: RatchetMode | undefined;
+      readonly maxWorkflowLines?: number | undefined;
       readonly contextBudgetsKb: Readonly<Record<string, number>>;
     };
   };

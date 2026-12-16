@@ -188,7 +188,15 @@ export function startDashboardServer(
       }
     }
 
-    const url = new URL(req.url ?? "/", formatLoopbackUrl(host, listeningPort));
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", formatLoopbackUrl(host, listeningPort));
+    } catch {
+      sendScrubbedJson(res, 400, {
+        error: "Bad Request (malformed request target)",
+      });
+      return;
+    }
     const headOnly = method === "HEAD";
 
     if (url.pathname === "/app.js") {

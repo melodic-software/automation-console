@@ -930,6 +930,21 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
     assert.match(sseBuf, /event: stage\.queued/u);
     assert.match(sseBuf, /explore\.yml/u);
     await reader.cancel();
+
+    const rawPort = Number(new URL(server.url).port);
+    const badReqStatus = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        { host: "127.0.0.1", port: rawPort, method: "GET", path: "//[" },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(badReqStatus, 400);
+    assert.equal((await fetch(`${server.url}/healthz`)).status, 200);
   } finally {
     sseAbort.abort();
     await server.close();

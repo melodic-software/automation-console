@@ -102,7 +102,8 @@ function readEventFlags(
   const isMaxTurns =
     failureClass === "max-turns" ||
     stopReason === "error_max_turns" ||
-    stopReason === "max_turns";
+    stopReason === "max_turns" ||
+    stopReason === "max-turns";
   const rawHandoffReason = sanitizeClosedTokenKey(ev.handoffReason);
   const handoffBool = typeof ev.handoff === "boolean" ? ev.handoff : null;
   const isHandoff =

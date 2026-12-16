@@ -297,7 +297,10 @@ export function sanitizeBottlenecksReport(
   const mainRedDurationMs = toNullableFiniteNumber(r.mainRedDurationMs);
   const mainRedByRepo = sanitizeMainRedByRepo(r.mainRedByRepo);
   const runnerQueueWait = sanitizeRunnerQueueWait(r.runnerQueueWait);
-  const kpiRollup = sanitizeKpiRollup(raw.kpiRollup, fallbackObservedAt);
+  const kpiRollup = sanitizeKpiRollup(
+    r.kpiRollup as KpiRollup,
+    fallbackObservedAt,
+  );
 
   return Object.freeze({
     schemaVersion: 1 as const,

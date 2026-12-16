@@ -4,13 +4,19 @@ import type {
 } from "../../shared/types.ts";
 import { extractRecordTimestampMs } from "./telemetry-since.ts";
 
+const SYNTHETIC_COLLECTION_KINDS = new Set([
+  "concurrency-sample",
+  "main-branch-ci-coverage",
+  "main-branch-coverage",
+  "pr-ci-hold",
+]);
+
 function latestSourceEvent(records: readonly Record<string, unknown>[]) {
   let latest: number | null = null;
   for (const record of records) {
     if (
-      record.kind === "concurrency-sample" ||
-      record.kind === "main-branch-coverage" ||
-      record.kind === "pr-ci-hold"
+      typeof record.kind === "string" &&
+      SYNTHETIC_COLLECTION_KINDS.has(record.kind)
     )
       continue;
     const time = extractRecordTimestampMs(record);
@@ -58,7 +64,7 @@ export function startCollection(startedAt: string) {
         : {}),
       cacheEntries,
       historyLimits: Object.freeze(
-        limits.sort(
+        [...limits].sort(
           (a, b) =>
             a.repository.localeCompare(b.repository) ||
             a.message.localeCompare(b.message),

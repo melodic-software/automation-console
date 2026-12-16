@@ -20,6 +20,7 @@ import {
   resolveLifecycleStageId,
   summarizeLifecycleStages,
 } from "./index.ts";
+import { sanitizeBottlenecksReport } from "./sanitize.ts";
 
 const SHA = "f".repeat(40);
 const RETIRED_LEGACY_LANE_NAMES = [
@@ -974,4 +975,11 @@ test("renderAutomationDashboardHtml renders Program DoD Scorecard and Micro Perf
   assert.doesNotMatch(html, /javascript:alert/u);
   assert.doesNotMatch(html, /<script>bad<\/script>/u);
   assert.doesNotMatch(html, /\u2014/u);
+
+  const sanitizedNull = sanitizeBottlenecksReport(
+    null as unknown as Parameters<typeof sanitizeBottlenecksReport>[0],
+    observedAt,
+  );
+  assert.equal(sanitizedNull.schemaVersion, 1);
+  assert.equal(sanitizedNull.observedAt, observedAt);
 });

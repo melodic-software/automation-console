@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deflateRawSync } from "node:zlib";
 
 import {
   buildAutomationSpanAttributes,
@@ -26,57 +25,9 @@ import {
   hasCompleteMainWindowCoverage,
   mapClosedPrsToEvents,
 } from "./index.ts";
+import { buildTestZip } from "./test-zip.ts";
 
 const SHA = "a".repeat(40);
-
-/**
- * Build a minimal valid ZIP archive for OTel telemetry artifact tests.
- */
-function buildTestZip(
-  entries: readonly { readonly name: string; readonly content: string }[],
-): Uint8Array {
-  const localParts: Buffer[] = [];
-  const centralParts: Buffer[] = [];
-  let offset = 0;
-
-  for (const item of entries) {
-    const nameBuf = Buffer.from(item.name, "utf8");
-    const rawBuf = Buffer.from(item.content, "utf8");
-    const compBuf = deflateRawSync(rawBuf);
-
-    const localHeader = Buffer.alloc(30);
-    localHeader.writeUInt32LE(0x04034b50, 0);
-    localHeader.writeUInt16LE(20, 4);
-    localHeader.writeUInt16LE(8, 8);
-    localHeader.writeUInt32LE(compBuf.length, 18);
-    localHeader.writeUInt32LE(rawBuf.length, 22);
-    localHeader.writeUInt16LE(nameBuf.length, 26);
-
-    const centralHeader = Buffer.alloc(46);
-    centralHeader.writeUInt32LE(0x02014b50, 0);
-    centralHeader.writeUInt16LE(20, 4);
-    centralHeader.writeUInt16LE(20, 6);
-    centralHeader.writeUInt16LE(8, 10);
-    centralHeader.writeUInt32LE(compBuf.length, 20);
-    centralHeader.writeUInt32LE(rawBuf.length, 24);
-    centralHeader.writeUInt16LE(nameBuf.length, 28);
-    centralHeader.writeUInt32LE(offset, 42);
-
-    localParts.push(localHeader, nameBuf, compBuf);
-    centralParts.push(centralHeader, nameBuf);
-    offset += localHeader.length + nameBuf.length + compBuf.length;
-  }
-
-  const centralDir = Buffer.concat(centralParts);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(centralDir.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-
-  return new Uint8Array(Buffer.concat([...localParts, centralDir, eocd]));
-}
 
 test("buildSnapshotPrCiHoldEvents does not flag green PRs with hadPreviousPassingCi as CI holds", () => {
   const events = buildSnapshotPrCiHoldEvents(
@@ -953,4 +904,46 @@ test("fetchMainBranchRuns fails closed to null (pending) when 5-page cap is exce
   });
   assert.deepEqual(failedPage2.requestedPages, [1, 2]);
   assert.equal(failedPage2.state.mainRedDurationMs, null);
+});
+
+test("createTelemetryCollector retains main-branch CI events when general /actions/runs fails", async () => {
+  const warnings: string[] = [];
+  const collector = createTelemetryCollector({
+    onWarning: (_repo, msg) => warnings.push(msg),
+    client: createGitHubEtagClient({
+      token: null,
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.includes("branch=main")) {
+          return Response.json({
+            workflow_runs: [
+              {
+                id: 801,
+                name: "CI Status",
+                event: "push",
+                head_branch: "main",
+                status: "completed",
+                conclusion: "failure",
+                run_started_at: "2026-12-06T11:30:00Z",
+                updated_at: "2026-12-06T11:35:00Z",
+              },
+            ],
+          });
+        }
+        if (u.includes("/actions/runs") && !u.includes("/workflows/")) {
+          return new Response("upstream error", { status: 500 });
+        }
+        return Response.json({ artifacts: [], pulls: [], check_runs: [] });
+      },
+    }),
+  });
+  const records = await collector.collectCycle({
+    targets: [{ owner: "acme", repo: "app", defaultBranch: "main" }],
+    snapshots: [],
+    observedAt: "2026-12-06T12:00:00Z",
+  });
+  const mainEvents = records.filter((r) => r.kind === "main-branch-ci");
+  assert.equal(mainEvents.length, 1);
+  assert.equal(mainEvents[0]?.conclusion, "failure");
+  assert.ok(warnings.some((w) => w.includes("HTTP 500")));
 });

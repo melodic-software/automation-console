@@ -59,8 +59,8 @@ export { sha256Hex };
 const TRACEPARENT_PATTERN =
   /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
 const CREDENTIAL_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
-const SECRET_LIKE_PATTERN =
-  /^(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|AIza|AKIA|[0-9a-f]{64}$)/iu;
+export const SECRET_LIKE_PATTERN =
+  /^(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|AIza|AKIA|xox[baprs]-|eyJ|[0-9a-f]{64}$)/iu;
 
 /** Parses a lowercase W3C `traceparent` header into components, returning `null` if invalid. */
 export function parseTraceparent(raw: unknown): TraceContext | null {

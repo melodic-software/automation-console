@@ -282,8 +282,28 @@ export async function collectRepoWorkflowRunsWithTiming(
     }),
   ]);
 
+  if (mainBranchResult.incompleteCoverage)
+    params.onLimit?.(repoKey, "Main branch · incomplete history");
+
+  const mainCoverageComplete = !mainBranchResult.incompleteCoverage;
+  const mainCiEvents = mainCoverageComplete
+    ? extractMainBranchCiEvents(
+        mainBranchResult.runs,
+        repoKey,
+        resolvedBranch,
+        observedAt,
+      )
+    : [
+        buildMainBranchCoverageEvent(
+          repoKey,
+          resolvedBranch,
+          false,
+          observedAt,
+        ),
+      ];
+
   if (!generalResult.ok) {
-    return { events: [], runTimingById: new Map() };
+    return { events: mainCiEvents, runTimingById: new Map() };
   }
   const generalRuns = generalResult.runs;
   if (
@@ -292,8 +312,6 @@ export async function collectRepoWorkflowRunsWithTiming(
       generalRuns.length >= GENERAL_RUNS_PER_PAGE)
   )
     params.onLimit?.(repoKey, `Workflows · ${generalRuns.length} recent runs`);
-  if (mainBranchResult.incompleteCoverage)
-    params.onLimit?.(repoKey, "Main branch · incomplete history");
 
   const neededStages = DEDICATED_STAGE_WORKFLOWS.filter((item) =>
     shouldFetchStageWorkflow(item, generalRuns, snapshot, convention),
@@ -329,22 +347,6 @@ export async function collectRepoWorkflowRunsWithTiming(
     artifactLaneOutcomeRunIds,
     observedAt,
   );
-  const mainCoverageComplete = !mainBranchResult.incompleteCoverage;
-  const mainCiEvents = mainCoverageComplete
-    ? extractMainBranchCiEvents(
-        mainBranchResult.runs,
-        repoKey,
-        resolvedBranch,
-        observedAt,
-      )
-    : [
-        buildMainBranchCoverageEvent(
-          repoKey,
-          resolvedBranch,
-          false,
-          observedAt,
-        ),
-      ];
   return {
     events: [...runEvents, ...mainCiEvents],
     runTimingById: collectPositiveRunTimings(mergedRuns),

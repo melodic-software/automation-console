@@ -191,6 +191,60 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
         new RegExp(oldRoot.traceId.slice(0, 12), "u"),
       );
     }
+
+    const lifecyclePath = path.join(dir, "lifecycle.jsonl");
+    writeFileSync(
+      lifecyclePath,
+      `${[
+        JSON.stringify({
+          schemaVersion: 1,
+          eventId: "lc-old",
+          eventType: "stage.completed",
+          timestamp: "2026-12-04T09:00:00Z",
+          traceparent: oldRoot.traceparent,
+          repository: "org/demo",
+          stage: "work",
+          status: "completed",
+          runRef: {
+            id: "101",
+            url: "https://github.com/org/demo/actions/runs/101",
+            runner: "ubuntu-24.04",
+            attempt: 1,
+          },
+          deepLinks: [],
+          dispatchMetadata: {},
+        }),
+        JSON.stringify({
+          schemaVersion: 1,
+          eventId: "lc-new",
+          eventType: "stage.completed",
+          timestamp: "2026-12-05T11:00:00Z",
+          traceparent: newRoot.traceparent,
+          repository: "org/demo",
+          stage: "work",
+          status: "completed",
+          runRef: {
+            id: "202",
+            url: "https://github.com/org/demo/actions/runs/202",
+            runner: "ubuntu-24.04",
+            attempt: 1,
+          },
+          deepLinks: [],
+          dispatchMetadata: {},
+        }),
+      ].join("\n")}\n`,
+      "utf8",
+    );
+    const lcTraceRes = await runCli(
+      ["trace", "--telemetry", lifecyclePath, "--since", cutoff, "--json"],
+      { observedAt: "2026-12-05T12:00:00Z" },
+    );
+    assert.equal(lcTraceRes.exitCode, 0);
+    const lcPayload = JSON.parse(lcTraceRes.stdout) as {
+      readonly traces: readonly { readonly traceId: string }[];
+    };
+    assert.equal(lcPayload.traces.length, 1);
+    assert.equal(lcPayload.traces[0]?.traceId, newRoot.traceId);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -295,16 +295,14 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
 
 test("loadConfig validates repo automation.json and rejects divergent payloads", () => {
   assert.equal(DEFAULT_CONFIG_PATH, "automation.json");
-  const repoRoot = findUpContaining(path.dirname(PKG_ROOT), "automation.json");
-  if (repoRoot !== null) {
-    const repoJson = readFileSync(
-      path.join(repoRoot, "automation.json"),
-      "utf8",
-    );
-    const parsedRepo = loadConfigStrict(repoJson);
-    assert.deepEqual(parsedRepo.execution.blockedCapabilityTiers, ["fast"]);
-    assert.equal(parsedRepo.stages["code-review"]?.enabled, true);
-  }
+  const repoAutomationPath = path.join(PKG_ROOT, "automation.json");
+  assert.equal(existsSync(repoAutomationPath), true);
+  const repoJson = readFileSync(repoAutomationPath, "utf8");
+  const parsedRepo = loadConfigStrict(repoJson);
+  assert.deepEqual(parsedRepo.execution.blockedCapabilityTiers, ["fast"]);
+  assert.equal(parsedRepo.stages["code-review"]?.enabled, true);
+  assert.equal(parsedRepo.checks.ratchets.contextBudgetsKb["AGENTS.md"], 8);
+  assert.equal(parsedRepo.checks.ratchets.banEnvScripts, "error");
 
   const valid = loadConfig({
     jsonText: JSON.stringify({
@@ -340,6 +338,59 @@ test("loadConfig validates repo automation.json and rejects divergent payloads",
       loadConfig({
         jsonText: JSON.stringify({ schemaVersion: 1, unknownField: true }),
         strict: true,
+      }),
+    ConfigValidationError,
+  );
+  const customRatchets = loadConfigStrict({
+    schemaVersion: 1,
+    checks: { ratchets: { contextBudgetsKb: { "CUSTOM.md": 12 } } },
+    investigation: { enabled: false, branchPrefix: "investigate/case-" },
+    implementation: { inlineRefine: { enabled: false } },
+    simplification: {
+      cadence: { kind: "commit-count", threshold: 10 },
+      trigger: "pre-review",
+      everyMerges: 10,
+      intervalHours: 12,
+    },
+    dependabot: {
+      autoTierEnabled: false,
+      reviewOnlyDependencies: ["typescript"],
+      protectedPathPrefixes: [".github/"],
+    },
+    capabilities: {
+      review: {
+        enabled: true,
+        activities: { comment: { enabled: true, effect: "comment" } },
+      },
+    },
+  });
+  assert.equal(
+    customRatchets.checks.ratchets.contextBudgetsKb["CUSTOM.md"],
+    12,
+  );
+  assert.equal(customRatchets.investigation.branchPrefix, "investigate/case-");
+  assert.equal(customRatchets.implementation.inlineRefine.enabled, false);
+  assert.equal(customRatchets.simplification.everyMerges, 10);
+  assert.deepEqual(customRatchets.dependabot.protectedPathPrefixes, [
+    ".github/",
+  ]);
+  assert.equal(
+    customRatchets.capabilities.review?.activities?.comment?.effect,
+    "comment",
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: { ratchets: { unknownRatchet: true } },
+      }),
+    ConfigValidationError,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: { ratchets: { contextBudgetsKb: { bad: 0 } } },
       }),
     ConfigValidationError,
   );
@@ -388,4 +439,42 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
     }),
     1000,
   );
+
+  const pendingGatePr = parseGitHubPrSnapshot({
+    number: 12,
+    headSha: "f".repeat(40),
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: "APPROVED",
+    ownerGatePending: false,
+    checks: [
+      { name: "Review Gate", kind: "code-review-gate", state: "PENDING" },
+    ],
+    unresolvedThreads: [],
+  });
+  const pendingVerdict = evaluatePrReadiness(pendingGatePr);
+  assert.equal(pendingVerdict.status, "WAITING");
+  assert.equal(pendingVerdict.ownerGatePending, true);
+
+  const failedGatePr = parseGitHubPrSnapshot({
+    number: 13,
+    headSha: "9".repeat(40),
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: "APPROVED",
+    checks: [
+      { name: "Review Gate", kind: "code-review-gate", state: "FAILURE" },
+    ],
+    unresolvedThreads: [],
+  });
+  const failedVerdict = evaluatePrReadiness(failedGatePr);
+  assert.equal(failedVerdict.status, "BLOCKED");
+  if (failedVerdict.status === "BLOCKED") {
+    assert.equal(failedVerdict.tier, "merge-gate");
+    assert.deepEqual(failedVerdict.reasons, ["Review Gate failed"]);
+  }
 });

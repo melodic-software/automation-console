@@ -3,6 +3,8 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { SECRET_LIKE_PATTERN } from "./contracts/telemetry.ts";
+
 export type KpiSpendCategory = "automation" | "evals" | "maintenance";
 
 export interface KpiCategorySpend {
@@ -169,14 +171,6 @@ export interface ComputedKpiRollup extends KpiRollup {
 }
 
 const SAFE_CREDENTIAL_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/u;
-const SECRET_VALUE_PREFIXES = [
-  /^sk-/iu,
-  /^gh[pousr]_/u,
-  /^github_pat_/u,
-  /^AIza/u,
-  /^xox[baprs]-/u,
-  /^eyJ/u,
-];
 const CLOSED_TOKEN_PATTERN = /^[a-z0-9][a-z0-9_:-]{0,63}$/iu;
 
 const EVAL_PATTERN =
@@ -195,7 +189,7 @@ export function sanitizeCredentialToken(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!SAFE_CREDENTIAL_PATTERN.test(trimmed)) return null;
-  if (SECRET_VALUE_PREFIXES.some((pattern) => pattern.test(trimmed))) {
+  if (SECRET_LIKE_PATTERN.test(trimmed)) {
     return null;
   }
   return trimmed;

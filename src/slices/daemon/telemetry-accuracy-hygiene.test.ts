@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deflateRawSync } from "node:zlib";
 
 import {
   buildAutomationSpanAttributes,
@@ -19,6 +18,7 @@ import {
   isMergeQueueGateWorkflow,
   mapWorkflowRunsToEvents,
 } from "./index.ts";
+import { buildTestZip } from "./test-zip.ts";
 
 const SHA = "e".repeat(40);
 
@@ -27,57 +27,6 @@ function readAppSlug(run: Record<string, unknown>): unknown {
   return app !== null && typeof app === "object"
     ? (app as Record<string, unknown>).slug
     : undefined;
-}
-
-/**
- * Build a minimal valid uncompressed/deflated ZIP archive for testing artifact ingestion.
- */
-function buildTestZip(
-  files: readonly { readonly name: string; readonly content: string }[],
-): Uint8Array {
-  const localParts: Buffer[] = [];
-  const centralParts: Buffer[] = [];
-  let offset = 0;
-
-  for (const file of files) {
-    const nameBuf = Buffer.from(file.name, "utf8");
-    const rawBuf = Buffer.from(file.content, "utf8");
-    const compBuf = deflateRawSync(rawBuf);
-
-    const local = Buffer.alloc(30 + nameBuf.length);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(8, 8);
-    local.writeUInt32LE(compBuf.length, 18);
-    local.writeUInt32LE(rawBuf.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    nameBuf.copy(local, 30);
-    localParts.push(local, compBuf);
-
-    const central = Buffer.alloc(46 + nameBuf.length);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(8, 10);
-    central.writeUInt32LE(compBuf.length, 20);
-    central.writeUInt32LE(rawBuf.length, 24);
-    central.writeUInt16LE(nameBuf.length, 28);
-    central.writeUInt32LE(offset, 42);
-    nameBuf.copy(central, 46);
-    centralParts.push(central);
-
-    offset += local.length + compBuf.length;
-  }
-
-  const centralSize = centralParts.reduce((sum, b) => sum + b.length, 0);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(files.length, 8);
-  eocd.writeUInt16LE(files.length, 10);
-  eocd.writeUInt32LE(centralSize, 12);
-  eocd.writeUInt32LE(offset, 16);
-
-  return new Uint8Array(Buffer.concat([...localParts, ...centralParts, eocd]));
 }
 
 test("deduplicateLatestCheckRuns and fetchRepoSnapshot drop superseded cancelled check runs regardless of response order", async () => {

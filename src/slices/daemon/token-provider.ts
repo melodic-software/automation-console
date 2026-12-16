@@ -148,7 +148,7 @@ export function resolveGitHubToken(
     return Object.freeze({ token: null, source: "token-cmd-failed" });
   }
 
-  const direct = (env.GH_TOKEN ?? env.GITHUB_TOKEN ?? "").trim();
+  const direct = env.GH_TOKEN?.trim() || env.GITHUB_TOKEN?.trim() || "";
   if (direct !== "" && !/\s/u.test(direct)) {
     return Object.freeze({ token: direct, source: "env" });
   }

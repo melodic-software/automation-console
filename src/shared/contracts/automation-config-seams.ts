@@ -4,14 +4,13 @@
  */
 
 import { DEFAULT_AUTOMATION_CONFIG } from "./automation-config-defaults.ts";
+import { parseRatchetsSection } from "./automation-config-ratchets.ts";
 import {
   isPlainObject,
-  type RatchetMode,
   type Rejection,
   type ResolvedAutomationConfig,
   readOptBool,
   readOptEnum,
-  readOptInt,
   readOptStr,
   readOptStrArr,
 } from "./automation-config-types.ts";
@@ -21,7 +20,6 @@ import {
   SECRET_PROVIDERS,
 } from "./domain-values.ts";
 
-const RATCHET_MODES: readonly RatchetMode[] = ["off", "warn", "error"];
 const WORK_TRACKING_PROVIDERS = [
   "github-issues",
   "linear",
@@ -209,29 +207,6 @@ export function parseTelemetrySeam(
   };
 }
 
-function parseRatchetModeVal(
-  raw: Readonly<Record<string, unknown>>,
-  key: string,
-  fallback: RatchetMode,
-  rejections: Rejection[],
-): RatchetMode {
-  if (!(key in raw) || raw[key] === undefined) return fallback;
-  const v = raw[key];
-  if (typeof v === "boolean") return v ? "error" : "off";
-  if (typeof v === "string") {
-    return (
-      readOptEnum(v, RATCHET_MODES, `checks.ratchets.${key}`, rejections) ??
-      fallback
-    );
-  }
-  rejections.push({
-    path: `checks.ratchets.${key}`,
-    message: "Invalid ratchet mode",
-    code: "invalid-enum",
-  });
-  return fallback;
-}
-
 export function parseChecksSection(
   raw: unknown,
   rejections: Rejection[],
@@ -272,65 +247,7 @@ export function parseChecksSection(
       });
     }
   }
-  const r = raw.ratchets;
-  let ratchets = d.ratchets;
-  if (r !== undefined) {
-    if (!isPlainObject(r)) {
-      rejections.push({
-        path: "checks.ratchets",
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    } else {
-      ratchets = {
-        maxInlineRunLines:
-          readOptInt(
-            r,
-            "maxInlineRunLines",
-            "checks.ratchets",
-            rejections,
-            1,
-          ) ?? d.ratchets.maxInlineRunLines,
-        maxInlineScriptLines:
-          readOptInt(
-            r,
-            "maxInlineScriptLines",
-            "checks.ratchets",
-            rejections,
-            1,
-          ) ?? d.ratchets.maxInlineScriptLines,
-        maxParams:
-          readOptInt(r, "maxParams", "checks.ratchets", rejections, 1) ??
-          d.ratchets.maxParams,
-        bidiUnicode: parseRatchetModeVal(
-          r,
-          "bidiUnicode",
-          d.ratchets.bidiUnicode,
-          rejections,
-        ),
-        bidiUnicodeExclude:
-          readOptStrArr(
-            r,
-            "bidiUnicodeExclude",
-            "checks.ratchets",
-            rejections,
-          ) ?? d.ratchets.bidiUnicodeExclude,
-        noDeepParentTraversal: parseRatchetModeVal(
-          r,
-          "noDeepParentTraversal",
-          d.ratchets.noDeepParentTraversal,
-          rejections,
-        ),
-        cantFailTests: parseRatchetModeVal(
-          r,
-          "cantFailTests",
-          d.ratchets.cantFailTests,
-          rejections,
-        ),
-        contextBudgetsKb: d.ratchets.contextBudgetsKb,
-      };
-    }
-  }
+  const ratchets = parseRatchetsSection(raw.ratchets, d.ratchets, rejections);
   const affectedTestCommand = readOptStr(
     raw,
     "affectedTestCommand",

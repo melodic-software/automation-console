@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deflateRawSync } from "node:zlib";
 
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
 import {
@@ -8,36 +7,10 @@ import {
   createTelemetryCollector,
   parseSinceCutoff,
 } from "./index.ts";
+import { buildTestZip } from "./test-zip.ts";
 
 function buildZip(name: string, content: string): Uint8Array {
-  const nameBuf = Buffer.from(name, "utf8");
-  const rawBuf = Buffer.from(content, "utf8");
-  const compBuf = deflateRawSync(rawBuf);
-  const local = Buffer.alloc(30);
-  local.writeUInt32LE(0x04034b50, 0);
-  local.writeUInt16LE(20, 4);
-  local.writeUInt16LE(8, 8);
-  local.writeUInt32LE(compBuf.length, 18);
-  local.writeUInt32LE(rawBuf.length, 22);
-  local.writeUInt16LE(nameBuf.length, 26);
-  const central = Buffer.alloc(46);
-  central.writeUInt32LE(0x02014b50, 0);
-  central.writeUInt16LE(20, 4);
-  central.writeUInt16LE(20, 6);
-  central.writeUInt16LE(8, 10);
-  central.writeUInt32LE(compBuf.length, 20);
-  central.writeUInt32LE(rawBuf.length, 24);
-  central.writeUInt16LE(nameBuf.length, 28);
-  const offset = local.length + nameBuf.length + compBuf.length;
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(1, 8);
-  eocd.writeUInt16LE(1, 10);
-  eocd.writeUInt32LE(central.length + nameBuf.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-  return new Uint8Array(
-    Buffer.concat([local, nameBuf, compBuf, central, nameBuf, eocd]),
-  );
+  return buildTestZip([{ name, content }]);
 }
 
 test("parseSinceCutoff normalizes valid ISO timestamps and rejects invalid input", () => {

@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { deflateRawSync } from "node:zlib";
 
+import { deriveTraceContext } from "../../shared/contracts/index.ts";
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
 import {
   AUTOMATION_LIFECYCLE_STAGES,
@@ -26,57 +26,7 @@ import {
   resolveDefaultArtifactCachePath,
   saveArtifactDiskCache,
 } from "./index.ts";
-
-/**
- * Build a minimal valid ZIP archive containing UTF-8 files.
- */
-function buildTestZip(
-  entries: readonly { readonly name: string; readonly content: string }[],
-): Uint8Array {
-  const localParts: Buffer[] = [];
-  const centralParts: Buffer[] = [];
-  let offset = 0;
-
-  for (const item of entries) {
-    const nameBuf = Buffer.from(item.name, "utf8");
-    const rawBuf = Buffer.from(item.content, "utf8");
-    const compBuf = deflateRawSync(rawBuf);
-
-    const local = Buffer.alloc(30 + nameBuf.length);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(8, 8);
-    local.writeUInt32LE(compBuf.length, 18);
-    local.writeUInt32LE(rawBuf.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    nameBuf.copy(local, 30);
-    localParts.push(local, compBuf);
-
-    const central = Buffer.alloc(46 + nameBuf.length);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(8, 10);
-    central.writeUInt32LE(compBuf.length, 20);
-    central.writeUInt32LE(rawBuf.length, 24);
-    central.writeUInt16LE(nameBuf.length, 28);
-    central.writeUInt32LE(offset, 42);
-    nameBuf.copy(central, 46);
-    centralParts.push(central);
-
-    offset += local.length + compBuf.length;
-  }
-
-  const centralSize = centralParts.reduce((sum, b) => sum + b.length, 0);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(centralSize, 12);
-  eocd.writeUInt32LE(offset, 16);
-
-  return new Uint8Array(Buffer.concat([...localParts, ...centralParts, eocd]));
-}
+import { buildTestZip } from "./test-zip.ts";
 
 test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to maxArtifactPages and stops early on expired/pre-cutoff pages", async () => {
   assert.equal(DEFAULT_MAX_ARTIFACT_PAGES, 10);
@@ -483,4 +433,102 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
       `auxiliary AI workflows must not pollute core stage ${stage.id}`,
     );
   }
+});
+
+test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/failure totals, counts hyphenated max-turns, and strips secret-like credentials", () => {
+  const ctx = deriveTraceContext({
+    runId: "9501",
+    runAttempt: 1,
+    stage: "work",
+  });
+  const sharedRef = {
+    id: "9501",
+    url: "https://github.com/acme/service/actions/runs/9501",
+    runner: "ubuntu-24.04",
+    attempt: 1,
+  };
+  const lifecycleEvents = [
+    {
+      schemaVersion: 1,
+      eventId: "lc-1",
+      eventType: "stage.queued",
+      timestamp: "2026-12-16T01:00:00Z",
+      traceparent: ctx.traceparent,
+      repository: "acme/service",
+      stage: "work",
+      status: "queued",
+      runRef: sharedRef,
+      dispatchMetadata: {},
+    },
+    {
+      schemaVersion: 1,
+      eventId: "lc-2",
+      eventType: "stage.started",
+      timestamp: "2026-12-16T01:00:05Z",
+      traceparent: ctx.traceparent,
+      repository: "acme/service",
+      stage: "work",
+      status: "running",
+      runRef: sharedRef,
+      dispatchMetadata: {},
+    },
+    {
+      schemaVersion: 1,
+      eventId: "lc-3",
+      eventType: "stage.completed",
+      timestamp: "2026-12-16T01:01:05Z",
+      traceparent: ctx.traceparent,
+      repository: "acme/service",
+      stage: "work",
+      status: "completed",
+      runRef: sharedRef,
+      dispatchMetadata: {},
+    },
+  ];
+
+  const lcRollup = computeKpiRollup(lifecycleEvents, {
+    generatedAt: "2026-12-16T01:02:00Z",
+  });
+  assert.equal(lcRollup.workflowSkipRepeat.totalRuns, 1);
+  assert.equal(lcRollup.workflowSkipRepeat.repeatRuns, 0);
+  assert.equal(lcRollup.wasteSummary.failedRunCostUsd, 0);
+  assert.equal(lcRollup.spendByLane[0]?.failedRuns, 0);
+
+  const traces = queryTraces(lifecycleEvents, {
+    observedAt: "2026-12-16T01:02:00Z",
+  });
+  assert.equal(traces.traces.length, 1);
+  assert.equal(traces.traces[0]?.spans.length, 1);
+  assert.equal(traces.traces[0]?.spans[0]?.status, "success");
+
+  for (const leak of [
+    "AKIAIOSFODNN7EXAMPLE",
+    "a".repeat(64),
+    "Bearer secretToken",
+  ]) {
+    const scrubbed = normalizeArtifactRecord({
+      kind: "lane-outcome",
+      lane: "work",
+      credential: leak,
+    });
+    assert.equal("credential" in scrubbed, false);
+  }
+
+  const maxTurnsRollup = computeKpiRollup(
+    [
+      {
+        schemaVersion: 1,
+        runId: "9502",
+        stage: "work",
+        status: "fail",
+        failureClass: "incomplete",
+        stopReason: "max-turns",
+        usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0 },
+        cost: { amountUsd: 1.75, source: "api" },
+      },
+    ],
+    { generatedAt: "2026-12-16T01:02:00Z" },
+  );
+  assert.equal(maxTurnsRollup.wasteSummary.maxTurnsCount, 1);
+  assert.equal(maxTurnsRollup.wasteSummary.maxTurnsCostUsd, 1.75);
 });

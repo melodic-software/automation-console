@@ -214,3 +214,33 @@ test("queryTraces merges missing duration or metadata across OTLP span and lane-
     assert.equal(sp?.entityId, "601");
   }
 });
+
+test("queryTraces skips malformed non-integer span nanosecond timestamps without throwing", () => {
+  const report = queryTraces(
+    [
+      {
+        resourceSpans: [
+          {
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+                    spanId: "00f067aa012902b7",
+                    name: "automation.work",
+                    startTimeUnixNano: "1.7e18",
+                    endTimeUnixNano: "not-a-number",
+                    status: { code: 1 },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    { observedAt: "2026-12-16T01:00:00Z" },
+  );
+  assert.equal(report.traces.length, 1);
+  assert.equal(report.traces[0]?.spans[0]?.durationMs, null);
+});

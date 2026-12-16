@@ -19,6 +19,7 @@ import {
 export { normalizeOutcomeToken };
 
 const NON_OUTCOME_EVENT_KINDS = new Set([
+  "lifecycle-event",
   "e2e-lead-time",
   "pr-ci-hold",
   "merge-queue",

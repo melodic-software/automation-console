@@ -14,6 +14,7 @@ import {
   VERSION,
 } from "./cli-args.ts";
 import { runDashboardCommand } from "./cli-dashboard.ts";
+import { parseDashboardPort } from "./cli-dashboard-input.ts";
 import {
   bridgeDaemonEventsToSse,
   buildLiveServerExtensions,
@@ -289,7 +290,7 @@ export async function runCli(
 
   if (command === "serve" || command === "daemon") {
     const collection = resolveCollection();
-    const port = Number.parseInt(values.port ?? "0", 10);
+    const port = parseDashboardPort(values.port ?? "0");
     const host = values.bind ?? values.host ?? "127.0.0.1";
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
     const cacheFilePath =
@@ -329,7 +330,7 @@ export async function runCli(
     };
     const server = await startDashboardServer({
       host,
-      port: Number.isFinite(port) ? port : 0,
+      port,
       getSnapshot: () => ({ ...daemon.getState(), worktrees: getWorktrees() }),
       renderOptions: {
         refreshIntervalSec: Math.max(

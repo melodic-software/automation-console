@@ -226,13 +226,28 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
   if (pr.reviewDecision === "REVIEW_REQUIRED") {
     return blockedVerdict(pr, "merge-gate", ["review approval required"]);
   }
+  const failingGates = pr.checks.filter(
+    (c) => c.kind === "code-review-gate" && c.state === "FAILURE",
+  );
+  if (failingGates.length > 0) {
+    return blockedVerdict(
+      pr,
+      "merge-gate",
+      failingGates.map((c) => `${c.name} failed`),
+    );
+  }
 
   const pendingChecks = pr.checks
     .filter((c) => c.kind === "check" && c.state === "PENDING")
     .map((c) => c.name);
+  const ownerGatePending =
+    pr.ownerGatePending ||
+    pr.checks.some(
+      (c) => c.kind === "code-review-gate" && c.state === "PENDING",
+    );
   if (
     pendingChecks.length > 0 ||
-    pr.ownerGatePending ||
+    ownerGatePending ||
     pr.mergeable === "UNKNOWN"
   ) {
     return Object.freeze({
@@ -241,7 +256,7 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
       number: pr.number,
       headSha: pr.headSha,
       pendingChecks: Object.freeze(pendingChecks),
-      ownerGatePending: pr.ownerGatePending,
+      ownerGatePending,
     });
   }
 

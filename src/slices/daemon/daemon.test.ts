@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -256,8 +257,9 @@ test("createMonitorDaemon preserves UNKNOWN mergeability, detects GraphQL blocke
     cycleErrors.push(err);
   });
   failCycle = true;
+  const cycleErrorPromise = once(daemon.events, "cycle-error");
   daemon.triggerEvent("test-failure");
-  await new Promise((resolve) => setTimeout(resolve, 25));
+  await cycleErrorPromise;
   assert.equal(cycleErrors.length, 1);
   assert.match(daemon.getState().lastError ?? "", /GitHub API HTTP 404/u);
   assert.equal(daemon.getState().status.summary.blockedPrs, 1);
@@ -427,6 +429,15 @@ test("resolveGitHubToken enforces --token-cmd failure, gh-token-exec policy refu
   });
   assert.equal(fromGhFallback.source, "gh-auth-token");
   assert.equal(fromGhFallback.token, cliToken);
+
+  const fromEmptyGhFallback = resolveGitHubToken({
+    env: { GH_TOKEN: "   ", GITHUB_TOKEN: "ghp_fallbackToken123" },
+    execFile: () => {
+      throw new Error("should not invoke fallback command");
+    },
+  });
+  assert.equal(fromEmptyGhFallback.source, "env");
+  assert.equal(fromEmptyGhFallback.token, "ghp_fallbackToken123");
 
   const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-cfg-"));
   try {

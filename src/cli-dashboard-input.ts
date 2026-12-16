@@ -23,6 +23,7 @@ const MAX_TCP_PORT = 65535;
 const VALID_THEMES = new Set<DashboardTheme>(["auto", "dark", "light"]);
 const TELEMETRY_EVENT_KINDS = new Set([
   "lane-outcome",
+  "lifecycle-event",
   "workflow-run",
   "e2e-lead-time",
   "pr-ci-hold",

@@ -22,6 +22,27 @@ const AI_MAINTENANCE_LANES = new Set([
 
 const AI_EVAL_LANES = new Set(["pr-run-plugin-evals"]);
 
+const TERMINAL_LIFECYCLE_TOKENS = new Set([
+  "pass",
+  "passed",
+  "success",
+  "ok",
+  "completed",
+  "fail",
+  "failed",
+  "error",
+  "errored",
+  "failure",
+  "handed-off",
+  "timeout",
+  "timed_out",
+  "skip",
+  "skipped",
+  "cancelled",
+  "cancellation",
+  "canceled",
+]);
+
 const TRACEPARENT_HEX_PATTERN =
   /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/iu;
 
@@ -215,9 +236,14 @@ export function normalizeLifecycleEventRecord(
   const traceIds = parseTraceIds(rec.traceparent);
   const lane = readTrimmedStr(meta.capability, rec.stage) ?? "unknown";
   const stage = readTrimmedStr(rec.stage) ?? lane;
+  const eventType = readTrimmedStr(rec.eventType);
   const rawOutcome = readTrimmedStr(meta.outcome, rec.status);
+  const rawOutcomeLower = rawOutcome?.toLowerCase() ?? "";
+  const isTerminal = TERMINAL_LIFECYCLE_TOKENS.has(rawOutcomeLower);
   const outcome =
-    rawOutcome === "handed-off" ? "failure" : normalizeOutcomeToken(rawOutcome);
+    rawOutcomeLower === "handed-off"
+      ? "failure"
+      : normalizeOutcomeToken(rawOutcome);
   const category = inferSpendCategory(rec, lane);
   const entityKind = readTrimmedStr(
     meta.entityKind,
@@ -235,10 +261,8 @@ export function normalizeLifecycleEventRecord(
   const fallbackReason = readTrimmedStr(meta.fallbackReason);
   const stopReason = readTrimmedStr(meta.stopReason);
   const repository = readTrimmedStr(rec.repository);
-
-  return Object.freeze({
+  const sharedFields = {
     schemaVersion: 1 as const,
-    kind: "lane-outcome",
     ...(repository ? { repository } : {}),
     ...(traceIds.traceId ? { traceId: traceIds.traceId } : {}),
     ...(traceIds.spanId ? { spanId: traceIds.spanId } : {}),
@@ -253,10 +277,28 @@ export function normalizeLifecycleEventRecord(
       : {}),
     lane,
     stage,
-    outcome,
-    ...(outcome === "skip" ? { skipped: true } : {}),
     ...(legId ? { legId } : {}),
     ...(shardId ? { shardId } : {}),
+    ...(entityKind ? { entityKind } : {}),
+    ...(entityId ? { entityId } : {}),
+    ...(category ? { spendCategory: category } : {}),
+    recordedAt: readTrimmedStr(rec.timestamp) ?? "",
+  };
+
+  if (!isTerminal) {
+    return Object.freeze({
+      ...sharedFields,
+      kind: "lifecycle-event",
+      ...(eventType ? { eventType } : {}),
+      status: rawOutcome ?? "unknown",
+    });
+  }
+
+  return Object.freeze({
+    ...sharedFields,
+    kind: "lane-outcome",
+    outcome,
+    ...(outcome === "skip" ? { skipped: true } : {}),
     ...(failureClass ? { failureClass } : {}),
     ...(typeof meta.handoff === "boolean" || rec.status === "handed-off"
       ? {
@@ -268,9 +310,5 @@ export function normalizeLifecycleEventRecord(
     ...(handoffReason ? { handoffReason } : {}),
     ...(fallbackReason ? { fallbackReason } : {}),
     ...(stopReason ? { stopReason } : {}),
-    ...(entityKind ? { entityKind } : {}),
-    ...(entityId ? { entityId } : {}),
-    ...(category ? { spendCategory: category } : {}),
-    recordedAt: readTrimmedStr(rec.timestamp) ?? "",
   });
 }

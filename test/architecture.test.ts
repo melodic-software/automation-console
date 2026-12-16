@@ -244,7 +244,7 @@ test("Rule 4: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero f
   for (const file of walkFiles(SRC_ROOT)) {
     const rel = path.relative(SRC_ROOT, file);
     const text = readFileSync(file, "utf8");
-    const lineCount = text.split("\n").length;
+    const lineCount = text.replace(/\n$/u, "").split("\n").length;
     assert.ok(
       lineCount < MAX_MODULE_LINES,
       `${rel} is ${lineCount} lines, must stay strictly < ${MAX_MODULE_LINES} LOC`,

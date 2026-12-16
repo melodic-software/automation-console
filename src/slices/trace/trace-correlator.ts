@@ -17,6 +17,23 @@ import type {
 const NANOS_PER_MS = 1_000_000n;
 const OTLP_ERROR_STATUS_CODE = 2;
 
+function parseUnixNanoMs(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isSafeInteger(raw) && raw >= 0
+      ? Number(BigInt(raw) / NANOS_PER_MS)
+      : null;
+  }
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^\d{1,25}$/u.test(trimmed)) return null;
+  try {
+    const ms = Number(BigInt(trimmed) / NANOS_PER_MS);
+    return Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface QueryTracesOptions {
   readonly traceId?: string;
   readonly entityKind?: string;
@@ -155,12 +172,8 @@ function collectSpansByTrace(
               continue;
             }
             const attrs = readOtlpAttributes(sp.attributes);
-            const startMs = sp.startTimeUnixNano
-              ? Number(BigInt(String(sp.startTimeUnixNano)) / NANOS_PER_MS)
-              : null;
-            const endMs = sp.endTimeUnixNano
-              ? Number(BigInt(String(sp.endTimeUnixNano)) / NANOS_PER_MS)
-              : null;
+            const startMs = parseUnixNanoMs(sp.startTimeUnixNano);
+            const endMs = parseUnixNanoMs(sp.endTimeUnixNano);
             const durationMs =
               startMs !== null && endMs !== null && endMs >= startMs
                 ? endMs - startMs

@@ -25,6 +25,7 @@ export const DEFAULT_MAX_TRANSCRIPT_BYTES = 1024 * 1024;
 export const DEFAULT_MAX_TRANSCRIPT_LINES = 2000;
 export const DEFAULT_MAX_RESULT_BYTES = 512 * 1024;
 const MAX_LIFECYCLE_READ_BYTES = 2 * 1024 * 1024;
+const MAX_LIFECYCLE_READ_LINES = 100_000;
 
 export interface RunArtifactsOptions {
   readonly runArtifactsDir?: string | undefined;
@@ -33,6 +34,9 @@ export interface RunArtifactsOptions {
   readonly maxTranscriptLines?: number | undefined;
   readonly maxResultBytes?: number | undefined;
   readonly getBufferedEvents?: (() => readonly SseEventEnvelope[]) | undefined;
+  readonly readLifecycleEvents?:
+    | ((filePath: string | undefined) => Record<string, unknown>[])
+    | undefined;
 }
 
 export type ContainedPathResult =
@@ -208,7 +212,7 @@ export function readLifecycleEventsFromFile(
     MAX_LIFECYCLE_READ_BYTES,
     true,
   );
-  const { records } = parseJsonlRecords(text, MAX_LIFECYCLE_READ_BYTES, {
+  const { records } = parseJsonlRecords(text, MAX_LIFECYCLE_READ_LINES, {
     dropPartialHead: truncated,
   });
   return records.filter(

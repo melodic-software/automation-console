@@ -25,9 +25,11 @@ export function parseSinceCutoff(since?: string): SinceCutoff | null {
 export function extractRecordTimestampMs(
   record: Record<string, unknown>,
 ): number | null {
-  if (typeof record.recordedAt === "string" && record.recordedAt !== "") {
-    const ms = Date.parse(record.recordedAt);
-    if (Number.isFinite(ms)) return ms;
+  for (const field of [record.recordedAt, record.timestamp]) {
+    if (typeof field === "string" && field !== "") {
+      const ms = Date.parse(field);
+      if (Number.isFinite(ms)) return ms;
+    }
   }
   const resourceSpans = Array.isArray(record.resourceSpans)
     ? record.resourceSpans

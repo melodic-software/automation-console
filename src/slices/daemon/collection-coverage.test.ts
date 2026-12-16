@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { computeFleetStatus } from "../status/index.ts";
+import { startCollection } from "./collection-time.ts";
 import {
   createGitHubEtagClient,
   createMonitorDaemon,
@@ -320,4 +321,38 @@ test("identical outcomes count once and separate attempts and legs survive", asy
     ],
   });
   assert.equal(records.length, 3);
+});
+
+test("startCollection ignores main-branch-ci-coverage for latestEventAt and avoids mutating caller limits array", () => {
+  const tracker = startCollection("2026-12-16T10:00:00Z");
+  const limits = [
+    { repository: "z/repo", message: "limit z" },
+    { repository: "a/repo", message: "limit a" },
+  ];
+  const meta = tracker.finish({
+    completedAt: "2026-12-16T10:00:05Z",
+    lastSuccessAt: "2026-12-16T10:00:05Z",
+    sinceCutoffMs: null,
+    cacheEntries: 0,
+    limits,
+    records: [
+      {
+        kind: "lane-outcome",
+        recordedAt: "2026-12-10T08:00:00Z",
+      },
+      {
+        kind: "main-branch-ci-coverage",
+        recordedAt: "2026-12-16T10:00:00Z",
+      },
+    ],
+  });
+  assert.equal(meta.latestEventAt, "2026-12-10T08:00:00.000Z");
+  assert.deepEqual(
+    limits.map((l) => l.repository),
+    ["z/repo", "a/repo"],
+  );
+  assert.deepEqual(
+    meta.historyLimits?.map((l) => l.repository),
+    ["a/repo", "z/repo"],
+  );
 });

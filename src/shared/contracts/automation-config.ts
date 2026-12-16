@@ -7,6 +7,7 @@ import {
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_STAGE_ROUTING,
 } from "./automation-config-defaults.ts";
+import { parseExtendedSections } from "./automation-config-policies.ts";
 import {
   parseChecksSection,
   parseComputeSeam,
@@ -176,6 +177,12 @@ export function parseAutomationConfig(
   );
   const { workAdmission, pipeline, reviewers, capabilities } =
     parseSimpleSections(root, rejections);
+  const { policy, investigation, implementation, simplification, dependabot } =
+    parseExtendedSections(
+      root,
+      decoded.options.sourcePath ?? DEFAULT_CONFIG_PATH,
+      rejections,
+    );
 
   if (rejections.length > 0) {
     return { ok: false, rejections };
@@ -185,7 +192,7 @@ export function parseAutomationConfig(
     ok: true,
     config: {
       ...DEFAULT_AUTOMATION_CONFIG,
-      policy: { path: decoded.options.sourcePath ?? DEFAULT_CONFIG_PATH },
+      policy,
       secrets,
       workTracking,
       compute,
@@ -196,6 +203,10 @@ export function parseAutomationConfig(
       pipeline,
       capabilities,
       workAdmission,
+      investigation,
+      implementation,
+      simplification,
+      dependabot,
       reviewers,
       extensions,
     },

@@ -3,6 +3,7 @@
  */
 
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 
 const TAIL_READ_CHUNK_BYTES = 64 * 1024;
 
@@ -25,6 +26,7 @@ export function createJsonlFileTailer(
   let fileOffset = 0;
   let fileIdentity: string | null = null;
   let partialLine = "";
+  let decoder = new StringDecoder("utf8");
 
   const ingestLines = (text: string, broadcast: boolean): void => {
     const combined = partialLine + text;
@@ -58,7 +60,7 @@ export function createJsonlFileTailer(
         const bytesRead = readSync(fd, buf, 0, toRead, cursor);
         if (bytesRead <= 0) break;
         cursor += bytesRead;
-        ingestLines(buf.subarray(0, bytesRead).toString("utf8"), broadcast);
+        ingestLines(decoder.write(buf.subarray(0, bytesRead)), broadcast);
       }
       fileOffset = cursor;
     } catch {
@@ -91,6 +93,7 @@ export function createJsonlFileTailer(
     ) {
       fileOffset = 0;
       partialLine = "";
+      decoder = new StringDecoder("utf8");
     }
     fileIdentity = nextIdentity;
     if (size > fileOffset) {

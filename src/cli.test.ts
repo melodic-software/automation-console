@@ -935,4 +935,11 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
   assert.equal(onceMeta.initializing, false);
   assert.equal(onceMeta.cycleCount, 1);
   assert.equal(onceMeta.repoCount, 1);
+
+  for (const badPort of ["abc", "8775x", "70000"]) {
+    await assert.rejects(
+      () => runCli(["serve", "--port", badPort]),
+      /--port must be an integer/u,
+    );
+  }
 });

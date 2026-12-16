@@ -341,3 +341,40 @@ test("console client script parses cleanly and contains EventSource('/api/events
   assert.doesNotMatch(CONSOLE_CLIENT_SCRIPT, /\u2014/u);
   assert.doesNotThrow(() => new Function(CONSOLE_CLIENT_SCRIPT));
 });
+
+test("SSE tailer decodes multibyte UTF-8 characters split across 64 KiB read chunks without U+FFFD", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "sse-utf8-split-"));
+  const eventsPath = path.join(dir, "lifecycle-event.v1.jsonl");
+  try {
+    const padding = "x".repeat(65_500);
+    const line = `${JSON.stringify({
+      schemaVersion: 1,
+      eventId: "utf8-split-1",
+      eventType: "stage.progressed",
+      timestamp: "2026-12-16T00:00:00Z",
+      repository: "acme/web",
+      stage: "work",
+      status: "running",
+      dispatchMetadata: { summary: `${padding}🚀_after_boundary` },
+    })}\n`;
+    writeFileSync(eventsPath, line, "utf8");
+    const hub = createSseEventHub({
+      lifecycleEventsPath: eventsPath,
+      heartbeatIntervalMs: 0,
+      tailPollIntervalMs: 0,
+    });
+    try {
+      const buffered = hub.getBufferedEvents();
+      assert.equal(buffered.length, 1);
+      const summary = (
+        buffered[0]?.data.dispatchMetadata as { readonly summary?: string }
+      )?.summary;
+      assert.ok(summary?.includes("🚀_after_boundary"));
+      assert.equal(summary?.includes("\uFFFD"), false);
+    } finally {
+      hub.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

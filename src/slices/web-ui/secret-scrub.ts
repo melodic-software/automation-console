@@ -28,7 +28,7 @@ const TEXT_SECRET_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/\bya29\.[A-Za-z0-9._-]{12,}/gu, REDACTED_VALUE],
   [/\bx(?:ox[abeoprs]|app)-[A-Za-z0-9-]{10,}/gu, REDACTED_VALUE],
   [
-    /([a-z][a-z0-9+.-]*:\/\/[^:\s/@"']+:)[^\s/@"']+@/giu,
+    /((?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^:\s/@"']+:)[^\s/@"']+@/giu,
     `$1${REDACTED_VALUE}@`,
   ],
 ];

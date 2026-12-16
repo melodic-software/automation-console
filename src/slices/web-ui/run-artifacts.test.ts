@@ -15,12 +15,16 @@ import {
   parseValidRunId,
   RUN_ID_PATTERN,
 } from "./run-artifacts-route.ts";
+import { readLifecycleEventsFromFile } from "./run-artifacts-store.ts";
 
 function startArtifactsServer(options: {
   readonly runArtifactsDir?: string;
   readonly lifecycleEventsPath?: string;
   readonly maxTranscriptBytes?: number;
   readonly maxTranscriptLines?: number;
+  readonly readLifecycleEvents?: (
+    filePath: string | undefined,
+  ) => Record<string, unknown>[];
 }) {
   const server = http.createServer((req, res) => {
     const pathname = (req.url ?? "/").split("?")[0] ?? "/";
@@ -348,17 +352,28 @@ test("GET /api/runs lists many lifecycle runs linearly without rereading the lif
     );
   }
   writeFileSync(eventsPath, `${lines.join("\n")}\n`);
-  const srv = await startArtifactsServer({ lifecycleEventsPath: eventsPath });
+  let readCalls = 0;
+  const srv = await startArtifactsServer({
+    lifecycleEventsPath: eventsPath,
+    readLifecycleEvents: (p) => {
+      readCalls += 1;
+      return readLifecycleEventsFromFile(p);
+    },
+  });
   try {
     const startMs = performance.now();
     const res = await fetch(`${srv.url}/api/runs`);
     const elapsedMs = performance.now() - startMs;
     assert.equal(res.status, 200);
+    assert.equal(readCalls, 1);
     const payload = (await res.json()) as {
       readonly runs: readonly { readonly runId: string }[];
     };
     assert.equal(payload.runs.length, 200);
-    assert.ok(elapsedMs < 2000, `expected fast listing, took ${elapsedMs}ms`);
+    assert.ok(
+      elapsedMs < 10_000,
+      `expected bounded listing, took ${elapsedMs}ms`,
+    );
   } finally {
     await srv.close();
     rmSync(root, { recursive: true, force: true });

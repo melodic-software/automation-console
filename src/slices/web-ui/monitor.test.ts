@@ -305,6 +305,19 @@ test("coverage gaps survive normalization, remain inspectable and prevent a fals
     ).text();
     assert.match(history, /50 recent runs/u);
     assert.doesNotMatch(page, /Automation Monitor|Work enabled/u);
+
+    const manyIncomplete = renderDashboardHtml({
+      ...snapshot,
+      collector: {
+        ...collector,
+        errors: [
+          { repository: "org/a", message: "err" },
+          { repository: "org/b", message: "err" },
+          { repository: "org/c", message: "err" },
+        ],
+      },
+    });
+    assert.match(manyIncomplete, /\+2 more/u);
   } finally {
     await server.close();
   }

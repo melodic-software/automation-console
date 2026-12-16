@@ -176,9 +176,72 @@ export function parseSimpleSections(
           `capabilities.${capKey}`,
           rejections,
         );
+        let activities: CapabilityGrantPolicy["activities"];
+        if (capVal.activities !== undefined) {
+          if (!isPlainObject(capVal.activities)) {
+            rejections.push({
+              path: `capabilities.${capKey}.activities`,
+              message: "Expected object",
+              code: "invalid-object",
+            });
+          } else {
+            const parsedActs: Record<
+              string,
+              {
+                readonly enabled?: boolean | undefined;
+                readonly effect: AllowedEffect;
+              }
+            > = {};
+            for (const [actKey, actVal] of Object.entries(capVal.activities)) {
+              if (!isPlainObject(actVal)) {
+                rejections.push({
+                  path: `capabilities.${capKey}.activities.${actKey}`,
+                  message: "Expected object",
+                  code: "invalid-object",
+                });
+                continue;
+              }
+              const actPath = `capabilities.${capKey}.activities.${actKey}`;
+              const actEnabled = readOptBool(
+                actVal,
+                "enabled",
+                actPath,
+                rejections,
+              );
+              const rawEffect = readOptStr(
+                actVal,
+                "effect",
+                actPath,
+                rejections,
+              );
+              const effect = readOptEnum(
+                rawEffect,
+                ALLOWED_EFFECTS,
+                `${actPath}.effect`,
+                rejections,
+              );
+              if (rawEffect === undefined) {
+                rejections.push({
+                  path: `${actPath}.effect`,
+                  message: 'Missing required "effect"',
+                  code: "missing-required-field",
+                });
+                continue;
+              }
+              if (effect !== undefined) {
+                parsedActs[actKey] = {
+                  ...(actEnabled === undefined ? {} : { enabled: actEnabled }),
+                  effect,
+                };
+              }
+            }
+            activities = parsedActs;
+          }
+        }
         capabilities[capKey] = {
           ...(enabled === undefined ? {} : { enabled }),
           ...(effects === undefined ? {} : { allowedEffects: effects }),
+          ...(activities === undefined ? {} : { activities }),
         };
       }
     }

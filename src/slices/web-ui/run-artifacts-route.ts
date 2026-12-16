@@ -46,7 +46,9 @@ function listAllRuns(options: RunArtifactsOptions): RouteJsonResponse {
     list.push(ev);
     eventsByRun.set(runId, list);
   };
-  for (const ev of readLifecycleEventsFromFile(options.lifecycleEventsPath)) {
+  const readLifecycle =
+    options.readLifecycleEvents ?? readLifecycleEventsFromFile;
+  for (const ev of readLifecycle(options.lifecycleEventsPath)) {
     addEvent(ev);
   }
   for (const env of options.getBufferedEvents?.() ?? []) {
