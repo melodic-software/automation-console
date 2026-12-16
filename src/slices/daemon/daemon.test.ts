@@ -1392,3 +1392,105 @@ test("createMonitorDaemon includes commit status contexts and head statusCheckRo
     daemon.stop();
   }
 });
+
+test("createMonitorDaemon ignores empty REST commit status state=pending so check-runs-only PRs remain READY", async () => {
+  const sha = "f".repeat(40);
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "acme", repo: "checks-only", defaultBranch: "main" }],
+    token: "ghs_checks_only_token",
+    pollIntervalMs: 60_000,
+    nowMs: () => Date.parse("2026-12-08T12:00:00Z"),
+    fetchImpl: async (url, init) => {
+      const target = String(url);
+      if (target.includes("/pulls?state=open")) {
+        return Response.json([
+          {
+            number: 31,
+            created_at: "2026-12-08T10:00:00Z",
+            updated_at: "2026-12-08T11:50:00Z",
+            head: { sha },
+            base: { ref: "main" },
+            draft: false,
+          },
+        ]);
+      }
+      if (target.endsWith("/graphql")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          readonly query: string;
+        };
+        if (String(body.query).includes("MonitorOpenPrs")) {
+          return Response.json({
+            data: {
+              repository: {
+                pullRequests: {
+                  pageInfo: { hasNextPage: false },
+                  nodes: [
+                    {
+                      number: 31,
+                      headRefOid: sha,
+                      mergeable: "MERGEABLE",
+                      reviewDecision: "APPROVED",
+                      commits: {
+                        nodes: [
+                          { commit: { oid: sha, statusCheckRollup: null } },
+                        ],
+                      },
+                      reviewThreads: {
+                        pageInfo: { hasNextPage: false },
+                        nodes: [],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          });
+        }
+        return Response.json({
+          data: {
+            repository: {
+              issues: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [],
+              },
+            },
+          },
+        });
+      }
+      if (target.includes(`/commits/${sha}/check-runs`)) {
+        return Response.json({
+          total_count: 1,
+          check_runs: [
+            { name: "CI Status", status: "completed", conclusion: "success" },
+          ],
+        });
+      }
+      if (target.includes(`/commits/${sha}/status`)) {
+        return Response.json({ state: "pending", statuses: [] });
+      }
+      if (target.includes("/actions/workflows/")) {
+        return new Response("Not Found", { status: 404 });
+      }
+      if (target.includes("/actions/runs")) {
+        return Response.json({ workflow_runs: [] });
+      }
+      if (target.includes("/actions/artifacts?")) {
+        return Response.json({ artifacts: [] });
+      }
+      return Response.json([]);
+    },
+  });
+
+  try {
+    const state = await daemon.runCycle();
+    const pr31 = state.snapshots[0]?.prs.find((p) => p.number === 31);
+    assert.equal(pr31?.checks.length, 1);
+    assert.equal(pr31?.checks[0]?.name, "CI Status");
+    const verdict = state.status.repositories[0]?.verdicts.find(
+      (v) => v.number === 31,
+    );
+    assert.equal(verdict?.status, "READY");
+  } finally {
+    daemon.stop();
+  }
+});

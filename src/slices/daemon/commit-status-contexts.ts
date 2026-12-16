@@ -242,12 +242,17 @@ export async function mergeCommitStatusChecks(
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/status?per_page=100`,
         { project: slimCommitStatusResponse },
       );
-      if (typeof statusRes.data?.state === "string" && statusRes.data.state) {
-        restCombinedState = statusRes.data.state.trim().toUpperCase();
-      }
       const rawStatuses = Array.isArray(statusRes.data?.statuses)
         ? statusRes.data.statuses
         : [];
+      // GitHub returns `state: "pending"` with `statuses: []` when no commit statuses exist.
+      if (
+        rawStatuses.length > 0 &&
+        typeof statusRes.data?.state === "string" &&
+        statusRes.data.state
+      ) {
+        restCombinedState = statusRes.data.state.trim().toUpperCase();
+      }
       if (
         statusRes.hasNextPage ||
         (statusRes.hasNextPage === undefined && rawStatuses.length >= 100)

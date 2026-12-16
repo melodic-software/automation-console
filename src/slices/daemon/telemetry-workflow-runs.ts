@@ -125,13 +125,26 @@ interface FetchMainBranchRunsResult {
   readonly incompleteCoverage: boolean;
 }
 
+interface PaginateMainBranchRunsParams {
+  readonly client: GitHubEtagClient;
+  readonly basePath: string;
+  readonly defaultBranch: string;
+  readonly observedAt: string;
+  readonly singleWorkflow: boolean;
+  readonly onWarning?: ((message: string) => void) | undefined;
+}
+
 async function paginateMainBranchRuns(
-  client: GitHubEtagClient,
-  basePath: string,
-  observedAt: string,
-  singleWorkflow: boolean,
-  onWarning?: (message: string) => void,
+  params: PaginateMainBranchRunsParams,
 ): Promise<FetchMainBranchRunsResult & { readonly missingWorkflow?: boolean }> {
+  const {
+    client,
+    basePath,
+    defaultBranch,
+    observedAt,
+    singleWorkflow,
+    onWarning,
+  } = params;
   const pageLists: Record<string, unknown>[][] = [];
 
   for (let page = 1; page <= MAIN_BRANCH_RUNS_MAX_PAGES; page += 1) {
@@ -169,6 +182,7 @@ async function paginateMainBranchRuns(
           pageRuns,
           observedAt,
           MAIN_BRANCH_RUNS_PER_PAGE,
+          defaultBranch,
         )
       : pageRuns.length < MAIN_BRANCH_RUNS_PER_PAGE;
     if (pageComplete) {
@@ -198,13 +212,14 @@ async function fetchMainBranchRuns(params: {
   const branchParam = encodeURIComponent(defaultBranch);
   const primaryPath = `${repoPrefix}/actions/workflows/${encodeURIComponent(PRIMARY_MAIN_CI_WORKFLOW_FILE)}/runs?branch=${branchParam}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
 
-  const primary = await paginateMainBranchRuns(
+  const primary = await paginateMainBranchRuns({
     client,
-    primaryPath,
+    basePath: primaryPath,
+    defaultBranch,
     observedAt,
-    true,
+    singleWorkflow: true,
     onWarning,
-  );
+  });
   if (!primary.missingWorkflow) {
     return {
       runs: primary.runs,
@@ -213,13 +228,14 @@ async function fetchMainBranchRuns(params: {
   }
 
   const fallbackPath = `${repoPrefix}/actions/runs?branch=${branchParam}&event=push&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
-  return paginateMainBranchRuns(
+  return paginateMainBranchRuns({
     client,
-    fallbackPath,
+    basePath: fallbackPath,
+    defaultBranch,
     observedAt,
-    false,
+    singleWorkflow: false,
     onWarning,
-  );
+  });
 }
 
 export interface CollectedWorkflowRunsResult {

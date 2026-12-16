@@ -526,3 +526,69 @@ test("fetchMainBranchRuns fails closed when page > 1 returns HTTP 404 after full
   assert.equal(midStream404.primaryUrls.length, 2);
   assert.equal(midStream404.state.mainRedDurationMs, null);
 });
+
+test("fetchMainBranchRuns keeps paging past cancelled boundary runs until a qualifying pre-window conclusion is found", async () => {
+  const observedAt = "2026-12-07T12:00:00Z";
+  const observedMs = Date.parse(observedAt);
+  const hourMs = 3_600_000;
+  const sixDaysMs = 6 * 86_400_000;
+
+  // Page 1 has a recent success at -1d followed by 99 cancelled runs spanning past -7d;
+  // page 2 has an older failure at -8d. Paging must continue to page 2 -> 6 days red.
+  const recentSuccess = {
+    id: 9600,
+    path: ".github/workflows/pr-require-checks.yml",
+    head_branch: "main",
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+    updated_at: new Date(observedMs - 24 * hourMs).toISOString(),
+  };
+  const cancelledCrossing = Array.from({ length: 99 }, (_, idx) => ({
+    id: 9599 - idx,
+    path: ".github/workflows/pr-require-checks.yml",
+    head_branch: "main",
+    event: "push",
+    status: "completed",
+    conclusion: "cancelled",
+    updated_at: new Date(observedMs - (25 + idx * 2) * hourMs).toISOString(),
+  }));
+  const olderFailurePage2 = [
+    {
+      id: 9400,
+      path: ".github/workflows/pr-require-checks.yml",
+      head_branch: "main",
+      event: "push",
+      status: "completed",
+      conclusion: "failure",
+      updated_at: new Date(observedMs - 8 * 86_400_000).toISOString(),
+    },
+  ];
+
+  const cancelledBoundary = await runMainFetchCycle({
+    observedAt,
+    repo: "cancelled-boundary",
+    onPrimaryPage: (page) => {
+      if (page === 1) {
+        return new Response(
+          JSON.stringify({
+            workflow_runs: [recentSuccess, ...cancelledCrossing],
+          }),
+          { status: 200 },
+        );
+      }
+      if (page === 2) {
+        return new Response(
+          JSON.stringify({ workflow_runs: olderFailurePage2 }),
+          {
+            status: 200,
+          },
+        );
+      }
+      throw new Error(`unexpected primary page ${page}`);
+    },
+  });
+
+  assert.equal(cancelledBoundary.primaryUrls.length, 2);
+  assert.equal(cancelledBoundary.state.mainRedDurationMs, sixDaysMs);
+});

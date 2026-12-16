@@ -66,28 +66,37 @@ function resolveRunRecordedAt(
 
 /**
  * Determine whether a single page of completed default-branch runs reaches back
- * to or beyond the 7-day window boundary. A full page (`>= pageSize`) whose oldest
- * run is still newer than `windowStartMs` has incomplete 7-day coverage.
+ * to a qualifying pre-window CI conclusion (`success`, `failure`, `timed_out`) at or
+ * before `windowStartMs`. Excluded/cancelled/skipped runs crossing the boundary cannot
+ * establish pre-window baseline state, so full pages without a qualifying pre-window
+ * conclusion require continued pagination.
  */
 export function hasCompleteMainWindowCoverage(
   runs: readonly Record<string, unknown>[],
   observedAt: string,
   pageSize = MAIN_BRANCH_RUNS_PER_PAGE,
+  defaultBranch = "main",
 ): boolean {
   if (runs.length < pageSize) return true;
   const observedAtMs = parseIsoMs(observedAt) ?? Date.now();
   const windowStartMs = observedAtMs - MAIN_RED_WINDOW_MS;
-  let oldestMs: number | null = null;
-  for (const run of runs) {
-    if (!run || typeof run !== "object") continue;
-    const ts = parseIsoMs(
-      run.updated_at ?? run.run_started_at ?? run.created_at,
-    );
-    if (ts !== null && (oldestMs === null || ts < oldestMs)) {
-      oldestMs = ts;
+  const qualifying = extractMainBranchCiEvents(
+    runs,
+    "default",
+    defaultBranch,
+    observedAt,
+  );
+  let oldestQualifyingMs: number | null = null;
+  for (const ev of qualifying) {
+    const ts = parseIsoMs(ev.recordedAt);
+    if (
+      ts !== null &&
+      (oldestQualifyingMs === null || ts < oldestQualifyingMs)
+    ) {
+      oldestQualifyingMs = ts;
     }
   }
-  return oldestMs !== null && oldestMs <= windowStartMs;
+  return oldestQualifyingMs !== null && oldestQualifyingMs <= windowStartMs;
 }
 
 /**
