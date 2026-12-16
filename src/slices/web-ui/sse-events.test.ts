@@ -439,3 +439,52 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
     hub.close();
   }
 });
+
+test("SSE tailer bounds oversized incomplete lines and recovers on next newline or truncation", async () => {
+  const { appendFileSync, mkdtempSync, rmSync, writeFileSync } = await import(
+    "node:fs"
+  );
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createJsonlFileTailer, MAX_TAIL_LINE_CHARS } = await import(
+    "./sse-tail.ts"
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), "sse-tail-bound-"));
+  const filePath = join(dir, "lifecycle.jsonl");
+  const seen: Record<string, unknown>[] = [];
+  try {
+    const tailer = createJsonlFileTailer(filePath, (rec) => seen.push(rec));
+    // Write an oversized unterminated line across two polls.
+    writeFileSync(
+      filePath,
+      `{"eventId":"huge","pad":"${"a".repeat(MAX_TAIL_LINE_CHARS)}`,
+    );
+    tailer.poll(false);
+    appendFileSync(filePath, `${"b".repeat(128 * 1024)}`);
+    tailer.poll(true);
+    assert.equal(seen.length, 0);
+
+    // Finish the oversized line with a newline followed by a valid line.
+    appendFileSync(
+      filePath,
+      `"}\n${JSON.stringify({ eventId: "recovered-1", ok: true })}\n`,
+    );
+    tailer.poll(true);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.eventId, "recovered-1");
+
+    // Enter discarding state again, then truncate file and verify recovery.
+    appendFileSync(filePath, "x".repeat(MAX_TAIL_LINE_CHARS + 1024));
+    tailer.poll(true);
+    writeFileSync(
+      filePath,
+      `${JSON.stringify({ eventId: "after-truncate", ok: true })}\n`,
+    );
+    tailer.poll(true);
+    assert.equal(seen.length, 2);
+    assert.equal(seen[1]?.eventId, "after-truncate");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

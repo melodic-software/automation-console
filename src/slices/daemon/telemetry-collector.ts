@@ -17,6 +17,7 @@ import {
   MAX_ARTIFACT_CACHE_SIZE,
   saveArtifactDiskCache,
 } from "./artifact-disk-cache.ts";
+import { normalizeArtifactRecord } from "./artifact-normalizer.ts";
 import {
   collectRepoArtifactsBatch,
   DEFAULT_MAX_ARTIFACT_PAGES,
@@ -245,9 +246,10 @@ export function createTelemetryCollector(
     const cutoff =
       input.since !== undefined ? parseSinceCutoff(input.since) : defaultCutoff;
     const cutoffMs = cutoff?.ms ?? null;
-    const combined: Record<string, unknown>[] = [
-      ...filterRecordsSince(input.fileEvents ?? [], cutoffMs),
-    ];
+    const combined: Record<string, unknown>[] = filterRecordsSince(
+      input.fileEvents ?? [],
+      cutoffMs,
+    ).map(normalizeArtifactRecord);
     const snapshotByRepo = new Map<string, RepoSnapshotInput>();
     for (const snap of input.snapshots) {
       snapshotByRepo.set(`${snap.owner}/${snap.repo}`, snap);
