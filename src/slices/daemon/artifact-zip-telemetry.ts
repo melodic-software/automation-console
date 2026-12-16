@@ -137,6 +137,7 @@ export function parseTelemetryArtifactZip(
   readonly spanRunIds: readonly string[];
   readonly laneOutcomeRunIds: readonly string[];
 } {
+  const { runId, attempt } = extractRunRefFromArtifactMeta(art);
   const parsedRecords: Record<string, unknown>[] = [];
   for (const entry of extractZipEntries(zipBytes)) {
     const lowerName = entry.name.toLowerCase();
@@ -156,21 +157,30 @@ export function parseTelemetryArtifactZip(
       ) {
         continue;
       }
-      if (
-        !Array.isArray(normalized.resourceSpans) &&
-        (typeof normalized.repository !== "string" ||
-          normalized.repository.trim() === "" ||
-          normalized.repository.trim().toLowerCase() === "unknown")
-      ) {
+      if (Array.isArray(normalized.resourceSpans)) {
+        parsedRecords.push(normalized);
+        continue;
+      }
+      const needsRepo =
+        typeof normalized.repository !== "string" ||
+        normalized.repository.trim() === "" ||
+        normalized.repository.trim().toLowerCase() === "unknown";
+      const needsAttempt =
+        normalized.kind === "lane-outcome" &&
+        parsePositiveIntAttempt(normalized.runAttempt) === null;
+      if (needsRepo || needsAttempt) {
         parsedRecords.push(
-          Object.freeze({ ...normalized, repository: repoKey }),
+          Object.freeze({
+            ...normalized,
+            ...(needsRepo ? { repository: repoKey } : {}),
+            ...(needsAttempt ? { runAttempt: attempt } : {}),
+          }),
         );
       } else {
         parsedRecords.push(normalized);
       }
     }
   }
-  const { runId, attempt } = extractRunRefFromArtifactMeta(art);
   const runIds = collectRunIdsFromRecords(parsedRecords, runId, attempt);
   return Object.freeze({
     records: Object.freeze(parsedRecords),

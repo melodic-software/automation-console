@@ -105,6 +105,7 @@ function mergeSpanNodes(
       : secondary.status;
   const entityKind = primary.entityKind ?? secondary.entityKind;
   const entityId = primary.entityId ?? secondary.entityId;
+  const repository = primary.repository ?? secondary.repository;
 
   return {
     source:
@@ -120,6 +121,7 @@ function mergeSpanNodes(
       status,
       durationMs,
       recordedAt: primary.recordedAt || secondary.recordedAt,
+      ...(repository ? { repository } : {}),
       ...(entityKind ? { entityKind } : {}),
       ...(entityId ? { entityId } : {}),
     }),
@@ -159,6 +161,7 @@ function collectSpansByTrace(
     if (Array.isArray(rec.resourceSpans)) {
       for (const rsEntry of rec.resourceSpans) {
         const rs = asRecord(rsEntry);
+        const rsAttrs = readOtlpAttributes(asRecord(rs?.resource)?.attributes);
         const scopes = Array.isArray(rs?.scopeSpans) ? rs.scopeSpans : [];
         for (const ssEntry of scopes) {
           const ss = asRecord(ssEntry);
@@ -173,6 +176,15 @@ function collectSpansByTrace(
               continue;
             }
             const attrs = readOtlpAttributes(sp.attributes);
+            const repoAttr =
+              attrs["automation.repository"] ??
+              attrs["vcs.repository.name"] ??
+              rsAttrs["automation.repository"] ??
+              rsAttrs["vcs.repository.name"];
+            const otlpRepo =
+              typeof repoAttr === "string" && repoAttr.trim() !== ""
+                ? repoAttr.trim()
+                : undefined;
             const startMs = parseUnixNanoMs(sp.startTimeUnixNano);
             const endMs = parseUnixNanoMs(sp.endTimeUnixNano);
             const durationMs =
@@ -209,6 +221,7 @@ function collectSpansByTrace(
                   endMs !== null && Number.isFinite(endMs)
                     ? new Date(endMs).toISOString()
                     : "",
+                ...(otlpRepo ? { repository: otlpRepo } : {}),
                 ...(attrs["automation.entity.kind"]
                   ? { entityKind: attrs["automation.entity.kind"] }
                   : {}),
@@ -229,6 +242,11 @@ function collectSpansByTrace(
       typeof normalized.traceId === "string" &&
       typeof normalized.spanId === "string"
     ) {
+      const outcomeRepo =
+        typeof normalized.repository === "string" &&
+        normalized.repository.trim() !== ""
+          ? normalized.repository.trim()
+          : undefined;
       pushSpan(
         normalized.traceId,
         "lane-outcome",
@@ -254,6 +272,7 @@ function collectSpansByTrace(
             typeof normalized.recordedAt === "string"
               ? normalized.recordedAt
               : "",
+          ...(outcomeRepo ? { repository: outcomeRepo } : {}),
           ...(typeof normalized.entityKind === "string"
             ? { entityKind: normalized.entityKind }
             : {}),

@@ -287,3 +287,81 @@ test("queryTraces skips malformed non-integer span nanosecond timestamps without
   );
   assert.equal(hugeSpan?.recordedAt, "");
 });
+
+test("queryTraces preserves repository attribution on canonical lifecycle events and OTLP spans", () => {
+  const traceId = "7bf92f3577b34da6a3ce929d0e0e4736";
+  const spanId = "10f067aa012902b7";
+  const report = queryTraces(
+    [
+      {
+        schemaVersion: 1,
+        eventId: "lc-1",
+        eventType: "stage.completed",
+        timestamp: "2026-12-16T02:00:00Z",
+        repository: "acme/app",
+        stage: "work",
+        status: "completed",
+        traceparent: `00-${traceId}-${spanId}-01`,
+        runRef: { id: "run-lc-1", runner: "github-actions", attempt: 1 },
+        changeRef: { kind: "pull-request", id: "42" },
+        dispatchMetadata: {
+          capability: "work-implementation",
+          outcome: "success",
+        },
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/cli",
+        stage: "checks",
+        lane: "checks",
+        outcome: "success",
+        traceId: "9bf92f3577b34da6a3ce929d0e0e4736",
+        spanId: "30f067aa012902b7",
+        entityKind: "pr",
+        entityId: "7",
+        durationMs: 4200,
+        recordedAt: "2026-12-16T02:01:00Z",
+      },
+      {
+        resourceSpans: [
+          {
+            resource: {
+              attributes: [
+                {
+                  key: "automation.repository",
+                  value: { stringValue: "acme/other" },
+                },
+              ],
+            },
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    traceId: "8bf92f3577b34da6a3ce929d0e0e4736",
+                    spanId: "20f067aa012902b8",
+                    name: "automation.review.agent",
+                    startTimeUnixNano: "1700000000000000000",
+                    endTimeUnixNano: "1700000005000000000",
+                    status: { code: 1 },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    { observedAt: "2026-12-16T02:05:00Z" },
+  );
+
+  const lcTrace = report.traces.find((t) => t.traceId === traceId);
+  assert.equal(lcTrace?.spans[0]?.repository, "acme/app");
+  const loTrace = report.traces.find(
+    (t) => t.traceId === "9bf92f3577b34da6a3ce929d0e0e4736",
+  );
+  assert.equal(loTrace?.spans[0]?.repository, "acme/cli");
+  const otlpTrace = report.traces.find(
+    (t) => t.traceId === "8bf92f3577b34da6a3ce929d0e0e4736",
+  );
+  assert.equal(otlpTrace?.spans[0]?.repository, "acme/other");
+});

@@ -280,6 +280,7 @@ export interface TraceSpanNode {
   readonly status: string;
   readonly durationMs: number | null;
   readonly recordedAt: string;
+  readonly repository?: string;
   readonly entityKind?: string;
   readonly entityId?: string;
 }

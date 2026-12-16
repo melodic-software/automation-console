@@ -499,3 +499,104 @@ test("attempt-1 artifact failure never masks successful attempt-2 fallback outco
     "attempt 2 synthetic span must not be suppressed by attempt 1 artifact span",
   );
 });
+
+test("enrichArtifactRecordsWithRunTiming matches runAttempt and never applies attempt-2 durations to attempt-1 artifacts", async () => {
+  const {
+    buildAutomationSpanAttributes,
+    buildOtlpSpanRecord,
+    deriveTraceContext,
+  } = await import("../../shared/contracts/index.ts");
+  const { collectPositiveRunTimings, enrichArtifactRecordsWithRunTiming } =
+    await import("./index.ts");
+
+  const runAttempt2 = {
+    id: 600,
+    run_attempt: 2,
+    status: "completed",
+    conclusion: "success",
+    created_at: "2026-12-09T11:00:00Z",
+    run_started_at: "2026-12-09T11:00:00Z",
+    updated_at: "2026-12-09T12:00:00Z",
+  };
+  const timingsOnlyAttempt2 = collectPositiveRunTimings([runAttempt2]);
+
+  const ctx1 = deriveTraceContext({
+    stage: "work",
+    runId: "600",
+    runAttempt: 1,
+  });
+  const zeroNs = String(
+    BigInt(Date.parse("2026-12-09T10:00:00Z")) * 1_000_000n,
+  );
+  const attempt1Otlp = buildOtlpSpanRecord({
+    traceparent: ctx1.traceparent,
+    spanName: "automation.work",
+    startTimeUnixNano: zeroNs,
+    endTimeUnixNano: zeroNs,
+    statusCode: "ERROR",
+    attributes: buildAutomationSpanAttributes({
+      capability: "work-implementation",
+      stage: "work",
+      harness: "claude-code",
+      provider: "anthropic",
+      workType: "coding",
+      capabilityTier: "balanced",
+      routingEnforcement: "catalog-enforced",
+      stopReason: "unknown-error",
+      status: "fail",
+      runId: "600",
+      model: "claude-sonnet-4-6",
+      turnsUsed: 1,
+      durationMs: 0,
+      inputTokens: 100,
+      outputTokens: 50,
+    }),
+  });
+  const attempt1Outcome = {
+    v: 1,
+    kind: "lane-outcome",
+    lane: "work-implementation",
+    stage: "work",
+    outcome: "failure",
+    repository: "acme/app",
+    runId: 600,
+    runAttempt: 1,
+    durationMs: 0,
+    recordedAt: "2026-12-09T10:00:00Z",
+  };
+
+  const untouched = enrichArtifactRecordsWithRunTiming(
+    [attempt1Otlp as unknown as Record<string, unknown>, attempt1Outcome],
+    timingsOnlyAttempt2,
+  );
+  assert.equal(untouched[1]?.durationMs, 0);
+  const untouchedSpan = (
+    untouched[0]?.resourceSpans as Array<{
+      readonly scopeSpans: Array<{
+        readonly spans: Array<{
+          readonly startTimeUnixNano: string;
+          readonly endTimeUnixNano: string;
+        }>;
+      }>;
+    }>
+  )?.[0]?.scopeSpans?.[0]?.spans?.[0];
+  assert.equal(untouchedSpan?.startTimeUnixNano, zeroNs);
+  assert.equal(untouchedSpan?.endTimeUnixNano, zeroNs);
+
+  // When attempt-1 run timing IS available alongside attempt-2, attempt-1 receives ONLY attempt-1 timing.
+  const runAttempt1 = {
+    id: 600,
+    run_attempt: 1,
+    status: "completed",
+    conclusion: "failure",
+    created_at: "2026-12-09T10:00:00Z",
+    run_started_at: "2026-12-09T10:00:00Z",
+    updated_at: "2026-12-09T10:01:30Z",
+  };
+  const bothTimings = collectPositiveRunTimings([runAttempt1, runAttempt2]);
+  const matched = enrichArtifactRecordsWithRunTiming(
+    [attempt1Outcome],
+    bothTimings,
+  );
+  assert.equal(matched[0]?.durationMs, 90_000);
+});

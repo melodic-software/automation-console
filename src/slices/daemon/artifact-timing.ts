@@ -90,8 +90,19 @@ export function extractQueueWaitMs(
   return Math.max(0, startedMs - createdMs);
 }
 
+function parsePositiveRunAttempt(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 1) {
+    return Math.floor(raw);
+  }
+  if (typeof raw === "string" && /^\d+$/u.test(raw.trim())) {
+    const parsed = Number(raw.trim());
+    if (Number.isSafeInteger(parsed) && parsed >= 1) return parsed;
+  }
+  return null;
+}
+
 /**
- * Build a map of positive workflow run timings keyed by stringified `run.id`.
+ * Build a map of positive workflow run timings keyed by `<runId>:<attempt>`.
  */
 export function collectPositiveRunTimings(
   runs: readonly Record<string, unknown>[],
@@ -116,7 +127,8 @@ export function collectPositiveRunTimings(
       timing.durationMs !== null &&
       timing.durationMs > 0
     ) {
-      out.set(String(run.id), {
+      const attempt = parsePositiveRunAttempt(run.run_attempt) ?? 1;
+      out.set(`${run.id}:${attempt}`, {
         startMs: timing.startMs,
         endMs: timing.endMs,
         durationMs: timing.durationMs,
@@ -129,18 +141,38 @@ export function collectPositiveRunTimings(
   return out;
 }
 
-function readSpanRunId(attrs: unknown): string | null {
+function readSpanRunRef(attrs: unknown): {
+  readonly runId: string;
+  readonly attempt: number;
+} | null {
   if (!Array.isArray(attrs)) return null;
+  let runId: string | null = null;
+  let attempt: number | null = null;
   for (const entry of attrs) {
     const attr = asObj(entry);
-    if (attr?.key !== "cicd.pipeline.run.id") continue;
-    const val = asObj(attr.value);
+    const val = asObj(attr?.value);
     const raw = val?.stringValue ?? val?.intValue;
-    if (raw !== undefined && String(raw).trim() !== "") {
-      return String(raw).trim();
+    if (attr?.key === "cicd.pipeline.run.id") {
+      if (raw !== undefined && String(raw).trim() !== "") {
+        runId = String(raw).trim();
+      }
+    } else if (
+      attr?.key === "cicd.pipeline.run.attempt" ||
+      attr?.key === "automation.run.attempt"
+    ) {
+      const parsed = parsePositiveRunAttempt(raw);
+      if (parsed !== null) attempt = parsed;
     }
   }
-  return null;
+  return runId ? { runId, attempt: attempt ?? 1 } : null;
+}
+
+function lookupRunTiming(
+  runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
+  runId: string,
+  attempt: number,
+): WorkflowRunTiming | undefined {
+  return runTimingById.get(`${runId}:${attempt}`) ?? runTimingById.get(runId);
 }
 
 function spanNeedsDurationBackfill(span: Record<string, unknown>): boolean {
@@ -174,9 +206,13 @@ function enrichResourceSpansRecord(
       const nextSpans = ss.spans.map((spEntry) => {
         const sp = asObj(spEntry);
         if (!sp || !spanNeedsDurationBackfill(sp)) return spEntry;
-        const runId = readSpanRunId(sp.attributes);
-        if (!runId) return spEntry;
-        const timing = runTimingById.get(runId);
+        const runRef = readSpanRunRef(sp.attributes);
+        if (!runRef) return spEntry;
+        const timing = lookupRunTiming(
+          runTimingById,
+          runRef.runId,
+          runRef.attempt,
+        );
         if (!timing) return spEntry;
         const backfillStartMs =
           timing.execDurationMs !== undefined
@@ -232,7 +268,12 @@ export function enrichArtifactRecordsWithRunTiming(
       return enrichResourceSpansRecord(rec, runTimingById);
     }
     if (rec.kind === "lane-outcome" && rec.runId != null) {
-      const timing = runTimingById.get(String(rec.runId).trim());
+      const attempt = parsePositiveRunAttempt(rec.runAttempt) ?? 1;
+      const timing = lookupRunTiming(
+        runTimingById,
+        String(rec.runId).trim(),
+        attempt,
+      );
       if (timing) {
         const currentDur =
           typeof rec.durationMs === "number" ? rec.durationMs : 0;

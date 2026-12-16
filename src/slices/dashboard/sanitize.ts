@@ -342,6 +342,9 @@ export function sanitizeTraceReport(
             status: toStr(sp.status, "unknown"),
             durationMs: toNullableFiniteNumber(sp.durationMs),
             recordedAt: toStr(sp.recordedAt),
+            ...(typeof sp.repository === "string" && sp.repository.trim() !== ""
+              ? { repository: sp.repository.trim() }
+              : {}),
             ...(typeof sp.entityKind === "string"
               ? { entityKind: sp.entityKind }
               : {}),

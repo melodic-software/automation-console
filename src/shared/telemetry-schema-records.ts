@@ -199,10 +199,12 @@ export function normalizeRunResultRecord(
   const turns = readNonNegNum(rec.turnsUsed);
   const maxTurns = readNonNegNum(rec.maxTurns);
   const recordedAt = readTrimmedStr(rec.recordedAt);
+  const repository = readTrimmedStr(rec.repository);
 
   return Object.freeze({
     schemaVersion: 1 as const,
     kind: "lane-outcome",
+    ...(repository ? { repository } : {}),
     runId: rec.runId,
     ...(typeof rec.runAttempt === "number"
       ? { runAttempt: rec.runAttempt }

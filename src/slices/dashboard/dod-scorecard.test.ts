@@ -237,3 +237,66 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
     /all-PR 0\.0% \(0\/2, 2 human-authored excluded\)/u,
   );
 });
+
+test("dashboard repository scoping attributes canonical lifecycle spans by explicit repository", async () => {
+  const { computeFleetStatus } = await import("../status/index.ts");
+  const { attributedRepository, repositorySpans } = await import(
+    "./evidence.ts"
+  );
+  const { renderMonitor } = await import("./index.ts");
+  const observedAt = "2026-12-16T02:05:00Z";
+  const traceReport = queryTraces(
+    [
+      {
+        schemaVersion: 1,
+        eventId: "lc-repo-attr-1",
+        eventType: "stage.completed",
+        timestamp: "2026-12-16T02:00:00Z",
+        repository: "acme/app",
+        stage: "work",
+        status: "completed",
+        traceparent: "00-9bf92f3577b34da6a3ce929d0e0e4736-30f067aa012902b7-01",
+        runRef: { id: "run-lc-repo-1", runner: "github-actions", attempt: 1 },
+        changeRef: { kind: "pull-request", id: "42" },
+        dispatchMetadata: {
+          capability: "work-implementation",
+          outcome: "success",
+        },
+      },
+    ],
+    { observedAt },
+  );
+
+  const vm = buildDashboardViewModel(
+    {
+      traces: traceReport,
+      status: computeFleetStatus(
+        [
+          {
+            owner: "acme",
+            repo: "app",
+            observedAt,
+            prs: [],
+            openReadyIssues: 0,
+            activeWipSlots: 0,
+            maxConcurrent: 4,
+          },
+        ],
+        { observedAt },
+      ),
+    },
+    { generatedAt: observedAt },
+  );
+
+  const trace = vm.snapshot.traces.traces[0];
+  const span = trace?.spans[0];
+  assert.ok(trace && span);
+  assert.equal(attributedRepository(vm, trace, span), "acme/app");
+  assert.equal(repositorySpans(vm, "acme/app").length, 1);
+  const html = renderMonitor(
+    vm,
+    new URLSearchParams({ view: "traces", repo: "acme/app" }),
+  );
+  assert.match(html, /lane-outcome\.work-implementation/u);
+  assert.match(html, /1 spans explicitly name this repository/u);
+});
