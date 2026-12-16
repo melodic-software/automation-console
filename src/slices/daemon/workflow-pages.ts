@@ -38,19 +38,15 @@ export async function fetchWorkflowFileRuns(params: {
   readonly owner: string;
   readonly repo: string;
   readonly workflowFile: string;
-  readonly sinceIso?: string;
   readonly onLimit?: (message: string) => void;
   readonly onWarning?: (message: string) => void;
 }): Promise<Record<string, unknown>[]> {
-  const { client, owner, repo, workflowFile, sinceIso, onWarning } = params;
-  const createdQuery = sinceIso
-    ? `&created=${encodeURIComponent(`>=${sinceIso}`)}`
-    : "";
+  const { client, owner, repo, workflowFile, onWarning } = params;
   try {
     const res = await client.getJson<{
       workflow_runs?: Record<string, unknown>[];
     }>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?per_page=${STAGE_RUNS_PER_PAGE}${createdQuery}`,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?per_page=${STAGE_RUNS_PER_PAGE}`,
       { project: slimWorkflowRunsResponse },
     );
     const runs = Array.isArray(res.data?.workflow_runs)

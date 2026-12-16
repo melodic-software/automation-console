@@ -152,10 +152,10 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
     u.includes("/actions/runs?per_page="),
   );
   assert.equal(runsUrls.length, 1);
-  assert.match(
-    runsUrls[0] ?? "",
-    /created=%3E%3D2026-12-05T10%3A00%3A00\.000Z/u,
-    "workflow runs query must include GitHub created>= cutover filter",
+  assert.equal(
+    (runsUrls[0] ?? "").includes("created="),
+    false,
+    "workflow runs query must not exclude pre-cutover created runs that finish after cutover",
   );
   const mainRunsUrls = requestedUrls.filter((u) =>
     u.includes("/actions/workflows/pr-require-checks.yml/runs?branch="),
@@ -234,4 +234,78 @@ test("filterRecordsSince filters OTLP resourceSpans per individual span regardle
 
   const dropped = filterRecordsSince([makeOtlp([oldSpan])], cutoffMs);
   assert.deepEqual(dropped, []);
+});
+
+test("collectCycle retains workflows created before --since when updated_at completes at or after cutover", async () => {
+  const { createGitHubEtagClient, createTelemetryCollector } = await import(
+    "./index.ts"
+  );
+  const { queryTraces } = await import("../trace/index.ts");
+  const requested: string[] = [];
+
+  const client = createGitHubEtagClient({
+    token: "ghs_since_boundary_crossing",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      requested.push(target);
+      if (target.includes("/actions/runs?per_page=50")) {
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 3001,
+              path: ".github/workflows/implement-work-item.yml",
+              status: "completed",
+              conclusion: "failure",
+              created_at: "2026-12-05T09:00:00Z",
+              updated_at: "2026-12-05T09:05:00Z",
+            },
+            {
+              id: 3002,
+              path: ".github/workflows/implement-work-item.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-05T09:50:00Z",
+              updated_at: "2026-12-05T10:15:00Z",
+              pull_requests: [{ number: 55 }],
+            },
+          ],
+        });
+      }
+      if (target.includes("/actions/workflows/")) {
+        return Response.json({ workflow_runs: [] });
+      }
+      if (target.includes("/actions/artifacts?")) {
+        return Response.json({ artifacts: [] });
+      }
+      if (target.includes("/pulls?state=closed")) {
+        return Response.json([]);
+      }
+      return Response.json({});
+    },
+  });
+
+  const collector = createTelemetryCollector({
+    client,
+    since: "2026-12-05T10:00:00Z",
+  });
+  const records = await collector.collectCycle({
+    targets: [{ owner: "acme", repo: "app", defaultBranch: "main" }],
+    snapshots: [],
+    observedAt: "2026-12-05T12:00:00Z",
+  });
+
+  assert.equal(
+    requested.some((u) => u.includes("created=")),
+    false,
+    "neither general nor dedicated stage queries should pass created= filter",
+  );
+  const outcomes = records.filter((r) => r.kind === "workflow-run");
+  assert.deepEqual(
+    outcomes.map((r) => r.runId),
+    [3002],
+  );
+  const spans = queryTraces(records, {
+    observedAt: "2026-12-05T12:00:00Z",
+  }).traces.flatMap((t) => t.spans);
+  assert.ok(spans.some((s) => s.status === "pass" && s.entityId === "55"));
 });

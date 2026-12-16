@@ -267,15 +267,12 @@ export async function collectRepoWorkflowRunsWithTiming(
   } = params;
   const convention = params.convention ?? snapshot?.convention;
   const cutoff = parseSinceCutoff(since);
-  const createdQuery = cutoff
-    ? `&created=${encodeURIComponent(`>=${cutoff.iso}`)}`
-    : "";
 
   const resolvedBranch = defaultBranch?.trim() || "main";
   const [generalResult, mainBranchResult] = await Promise.all([
     client
       .getJson<{ workflow_runs?: Record<string, unknown>[] }>(
-        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}${createdQuery}`,
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}`,
         { project: slimWorkflowRunsResponse },
       )
       .then((res) => ({
@@ -347,7 +344,6 @@ export async function collectRepoWorkflowRunsWithTiming(
               repo,
               workflowFile: item.workflowFile,
               onLimit: (msg) => params.onLimit?.(repoKey, msg),
-              ...(cutoff ? { sinceIso: cutoff.iso } : {}),
               ...(onWarning
                 ? { onWarning: (msg) => onWarning(repoKey, msg) }
                 : {}),
