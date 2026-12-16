@@ -1,0 +1,170 @@
+{
+  "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
+  "schemaVersion": 1,
+  "workTracking": {
+    "provider": "github-issues"
+  },
+  "compute": {
+    "agentRunner": "ubuntu-24.04",
+    "controlRunner": "ubuntu-slim",
+    "tokenBrokerRunner": "ubuntu-slim"
+  },
+  "checks": {
+    "languages": [
+      "typescript",
+      "javascript",
+      "markdown",
+      "yaml"
+    ],
+    "tools": [
+      "typos",
+      "gitleaks",
+      "markdownlint-cli2",
+      "biome",
+      "ast-grep",
+      "osv-scanner",
+      "actionlint",
+      "zizmor"
+    ],
+    "affectedTestCommand": "npm test && npm run typecheck",
+    "ratchets": {
+      "maxInlineRunLines": 25,
+      "maxInlineScriptLines": 15,
+      "maxParams": 5,
+      "bidiUnicode": "error",
+      "noDeepParentTraversal": "error",
+      "cantFailTests": "error",
+      "banEnvScripts": "error",
+      "contextBudgetsKb": {
+        "AGENTS.md": 8
+      }
+    }
+  },
+  "reviewers": {
+    "trustedBots": [
+      "claude",
+      "chatgpt-codex-connector"
+    ]
+  },
+  "execution": {
+    "policy": {
+      "blockedCapabilityTiers": [
+        "fast"
+      ]
+    },
+    "defaultHarness": "claude-code",
+    "harnesses": [
+      "claude-code"
+    ],
+    "stages": {
+      "code-review": {
+        "enabled": true,
+        "harness": "claude-code",
+        "profile": {
+          "workType": "review",
+          "capabilityTier": "frontier"
+        },
+        "effort": "medium",
+        "mode": "enforcing",
+        "escalateOn": [
+          "findings"
+        ],
+        "maxTurns": 25
+      },
+      "security-review": {
+        "enabled": true,
+        "harness": "claude-code",
+        "profile": {
+          "workType": "security",
+          "capabilityTier": "frontier"
+        },
+        "effort": "high",
+        "mode": "enforcing",
+        "escalateOn": [
+          "findings"
+        ],
+        "maxTurns": 25
+      },
+      "spec-verify": {
+        "enabled": false,
+        "mode": "off"
+      },
+      "pull-request-unblocking": {
+        "enabled": false
+      },
+      "pull-request-merging": {
+        "enabled": false
+      }
+    }
+  },
+  "stages": {
+    "checks": {
+      "enabled": true
+    },
+    "code-review": {
+      "enabled": true
+    },
+    "security-review": {
+      "enabled": true
+    },
+    "merge-risk": {
+      "enabled": true
+    },
+    "specVerify": {
+      "enabled": false,
+      "mode": "off"
+    },
+    "pull-request-unblocking": {
+      "enabled": false
+    },
+    "pull-request-merging": {
+      "enabled": false
+    }
+  },
+  "capabilities": {
+    "run-checks": {
+      "enabled": true,
+      "allowedEffects": [
+        "read-only"
+      ]
+    },
+    "verify-trigger": {
+      "enabled": true,
+      "allowedEffects": [
+        "read-only"
+      ]
+    },
+    "review-pull-request": {
+      "enabled": true,
+      "allowedEffects": [
+        "read-only",
+        "comment",
+        "label",
+        "issue-write",
+        "pull-request-write"
+      ]
+    },
+    "unblock-pull-request": {
+      "enabled": false,
+      "allowedEffects": [
+        "read-only",
+        "comment",
+        "label",
+        "branch-push",
+        "pull-request-write"
+      ]
+    },
+    "merge-pull-request": {
+      "enabled": false,
+      "allowedEffects": [
+        "read-only",
+        "merge-queue"
+      ]
+    }
+  },
+  "telemetry": {
+    "otel": true,
+    "stepSummary": true,
+    "sink": "jsonl-artifact"
+  }
+}

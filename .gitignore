@@ -1,0 +1,19 @@
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vs/
+.vscode/*
+!.vscode/extensions.json
+
+# Worktrees and scratch
+.claude/worktrees/
+.work/
+
+# Node
+node_modules/
+*.tsbuildinfo
+
+# Link checking cache
+.lycheecache
