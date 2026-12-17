@@ -27,7 +27,18 @@
       "zizmor"
     ],
     "affectedTestCommand": "npm test && npm run typecheck",
+    "runChecks": {
+      "shellcheck": false,
+      "checkJsonschema": true,
+      "checkJsonschemaFiles": ".github/dependabot.yml",
+      "checkJsonschemaBuiltinSchema": "vendor.dependabot",
+      "biomeMode": "auto",
+      "ruff": false,
+      "golangci": false,
+      "vulture": false
+    },
     "ratchets": {
+      "mode": "auto",
       "maxInlineRunLines": 3,
       "maxInlineScriptLines": 3,
       "maxParams": 5,

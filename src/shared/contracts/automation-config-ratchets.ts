@@ -5,6 +5,7 @@
 
 import {
   isPlainObject,
+  type RatchetEnforcementMode,
   type RatchetMode,
   type Rejection,
   type ResolvedAutomationConfig,
@@ -13,8 +14,15 @@ import {
   readOptStrArr,
 } from "./automation-config-types.ts";
 
+const RATCHET_ENFORCEMENT_MODES: readonly RatchetEnforcementMode[] = [
+  "auto",
+  "enforcing",
+  "advisory",
+];
 const RATCHET_MODES: readonly RatchetMode[] = ["off", "warn", "error"];
+const WORKFLOW_PATH_RE = /^\.github\/workflows\/[^/\\]+\.ya?ml$/u;
 const KNOWN_RATCHET_KEYS = new Set([
+  "mode",
   "maxInlineRunLines",
   "maxInlineScriptLines",
   "maxParams",
@@ -25,9 +33,13 @@ const KNOWN_RATCHET_KEYS = new Set([
   "banEnvScripts",
   "maxIfOperators",
   "maxWorkflowInputs",
+  "maxWorkflowInputsByFile",
   "maxActionInputs",
   "zeroWorkflowComments",
   "maxWorkflowLines",
+  "requireJobTimeout",
+  "requireShaPins",
+  "banLegacyGithubJs",
   "contextBudgetsKb",
 ]);
 
@@ -86,6 +98,42 @@ function parseContextBudgetsKb(
   return parsed;
 }
 
+function parseMaxWorkflowInputsByFile(
+  raw: unknown,
+  rejections: Rejection[],
+): Readonly<Record<string, number>> | undefined {
+  if (raw === undefined) return undefined;
+  if (!isPlainObject(raw)) {
+    rejections.push({
+      path: "checks.ratchets.maxWorkflowInputsByFile",
+      message: "Expected object",
+      code: "invalid-object",
+    });
+    return undefined;
+  }
+  const parsed: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!WORKFLOW_PATH_RE.test(key)) {
+      rejections.push({
+        path: `checks.ratchets.maxWorkflowInputsByFile.${key}`,
+        message: "Expected repo-relative workflow path under .github/workflows/",
+        code: "invalid-path",
+      });
+      continue;
+    }
+    if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 50) {
+      parsed[key] = value;
+    } else {
+      rejections.push({
+        path: `checks.ratchets.maxWorkflowInputsByFile.${key}`,
+        message: "Expected integer in [1, 50]",
+        code: "invalid-integer",
+      });
+    }
+  }
+  return parsed;
+}
+
 export function parseRatchetsSection(
   raw: unknown,
   fallback: ResolvedAutomationConfig["checks"]["ratchets"],
@@ -109,12 +157,43 @@ export function parseRatchetsSection(
       });
     }
   }
-  const extraModes: Partial<Record<"banEnvScripts" | "zeroWorkflowComments", RatchetMode>> = {};
-  for (const k of ["banEnvScripts", "zeroWorkflowComments"] as const) {
+  let mode: RatchetEnforcementMode | undefined;
+  if (raw.mode !== undefined) {
+    if (typeof raw.mode === "string") {
+      mode = readOptEnum(raw.mode, RATCHET_ENFORCEMENT_MODES, "checks.ratchets.mode", rejections);
+    } else {
+      rejections.push({
+        path: "checks.ratchets.mode",
+        message: 'Expected "auto", "enforcing", or "advisory"',
+        code: "invalid-enum",
+      });
+    }
+  }
+  const extraModes: Partial<
+    Record<
+      | "banEnvScripts"
+      | "zeroWorkflowComments"
+      | "requireJobTimeout"
+      | "requireShaPins"
+      | "banLegacyGithubJs",
+      RatchetMode
+    >
+  > = {};
+  for (const k of [
+    "banEnvScripts",
+    "zeroWorkflowComments",
+    "requireJobTimeout",
+    "requireShaPins",
+    "banLegacyGithubJs",
+  ] as const) {
     if (raw[k] !== undefined) {
       extraModes[k] = parseRatchetModeVal(raw, k, "error", rejections);
     }
   }
+  const maxWorkflowInputsByFile = parseMaxWorkflowInputsByFile(
+    raw.maxWorkflowInputsByFile,
+    rejections,
+  );
   const extraInts: Partial<
     Record<"maxIfOperators" | "maxWorkflowInputs" | "maxActionInputs" | "maxWorkflowLines", number>
   > = {};
@@ -138,6 +217,7 @@ export function parseRatchetsSection(
     }
   }
   return {
+    ...(mode === undefined ? {} : { mode }),
     maxInlineRunLines:
       readOptInt(raw, "maxInlineRunLines", "checks.ratchets", rejections, 1) ??
       fallback.maxInlineRunLines,
@@ -158,6 +238,7 @@ export function parseRatchetsSection(
     cantFailTests: parseRatchetModeVal(raw, "cantFailTests", fallback.cantFailTests, rejections),
     ...extraModes,
     ...extraInts,
+    ...(maxWorkflowInputsByFile === undefined ? {} : { maxWorkflowInputsByFile }),
     contextBudgetsKb: parseContextBudgetsKb(
       raw.contextBudgetsKb,
       fallback.contextBudgetsKb,

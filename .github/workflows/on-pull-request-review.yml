@@ -40,7 +40,6 @@ jobs:
     uses: melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main
     with:
       runner: ubuntu-24.04
-      config-path: automation.json
 
   resolve-trigger:
     name: Resolve Review Trigger
@@ -62,7 +61,7 @@ jobs:
     steps:
       - name: Evaluate review trigger and resolve head SHA
         id: resolve
-        uses: melodic-software/ci-workflows/.github/actions/resolve-pr-review-trigger@afd2312dd00a51a178b295cb212185cf79e0fc14
+        uses: melodic-software/ci-workflows/.github/actions/resolve-pr-review-trigger@main
         with:
           event-name: ${{ github.event_name }}
           verify-proceed: ${{ needs.verify-trigger.outputs.proceed }}
@@ -73,7 +72,7 @@ jobs:
         if: always()
         continue-on-error: true
         timeout-minutes: 1
-        uses: melodic-software/ci-workflows/.github/actions/report-api-budget@afd2312dd00a51a178b295cb212185cf79e0fc14
+        uses: melodic-software/ci-workflows/.github/actions/report-api-budget@main
         with:
           tokens: github-token
 
@@ -100,10 +99,7 @@ jobs:
       control-runner: ubuntu-slim
       pr-number: ${{ needs.resolve-trigger.outputs['pr-number'] }}
       head-sha: ${{ needs.resolve-trigger.outputs['head-sha'] }}
-      stage: ${{ inputs.stage || 'all' }}
-      role: reviews
-      config-path: automation.json
-      traceparent: ${{ needs.verify-trigger.outputs.traceparent }}
+      options-json: ${{ format('{{"stage":{0},"role":"reviews","config-path":"automation.json","traceparent":{1}}}', toJSON(inputs.stage || 'all'), toJSON(needs.verify-trigger.outputs.traceparent || '')) }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.REVIEWS_CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.REVIEWS_CLAUDE_CODE_OAUTH_TOKEN }}
