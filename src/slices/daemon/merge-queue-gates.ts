@@ -28,7 +28,6 @@ export function isMergeQueueGateWorkflow(stem: string): boolean {
 }
 
 export function isMergeQueueEvictionConclusion(conclusion: unknown): boolean {
-  const norm =
-    typeof conclusion === "string" ? conclusion.trim().toLowerCase() : "";
+  const norm = typeof conclusion === "string" ? conclusion.trim().toLowerCase() : "";
   return MERGE_QUEUE_EVICTION_CONCLUSIONS.has(norm);
 }

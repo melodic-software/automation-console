@@ -17,8 +17,7 @@ import type {
 export const DEFAULT_CONFIG_PATH = "automation.json";
 export type PipelineExecutionMode = "parallel" | "sync";
 export type RatchetMode = "off" | "warn" | "error";
-export type StageMode =
-  "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
+export type StageMode = "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
 
 export interface Rejection {
   readonly path: string;
@@ -94,12 +93,7 @@ export interface ResolvedAutomationConfig {
     readonly envMapping: Readonly<Record<string, string>>;
   };
   readonly workTracking: {
-    readonly provider:
-      | "github-issues"
-      | "linear"
-      | "jira"
-      | "azure-devops"
-      | "custom";
+    readonly provider: "github-issues" | "linear" | "jira" | "azure-devops" | "custom";
     readonly statusField: string;
     readonly project?: string | undefined;
   };
@@ -183,9 +177,7 @@ export interface ResolvedAutomationConfig {
   readonly extensions: Readonly<Record<string, unknown>>;
 }
 
-export function isPlainObject(
-  value: unknown,
-): value is Readonly<Record<string, unknown>> {
+export function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

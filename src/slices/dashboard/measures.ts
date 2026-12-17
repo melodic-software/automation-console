@@ -94,9 +94,7 @@ export function activity(vm: Model, q: Query): Listing {
   };
 }
 export function metrics(vm: Model, q: Query): Listing {
-  const repo = vm.snapshot.status.repositories.find(
-    (r) => r.repository === q.repo,
-  );
+  const repo = vm.snapshot.status.repositories.find((r) => r.repository === q.repo);
   if (repo) {
     const values: Record<string, string | number> = {
       "Open PRs": repo.prCount,
@@ -153,19 +151,10 @@ export function limits(vm: Model, q: Query): Listing {
 export function workflows(vm: Model): Listing {
   const spend = vm.spendBreakdown;
   return {
-    columns: [
-      "Workflow",
-      "Category",
-      "Runs",
-      "Failed",
-      "At limit",
-      "Cost (USD)",
-    ],
+    columns: ["Workflow", "Category", "Runs", "Failed", "At limit", "Cost (USD)"],
     filter: "Category",
     group: "Activity",
-    note:
-      usd(spend.totalCostUsd) +
-      " in reported usage. Select a workflow for token counts.",
+    note: usd(spend.totalCostUsd) + " in reported usage. Select a workflow for token counts.",
     rows: [...spend.spendByLane]
       .sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs)
       .map((l) => ({
@@ -208,9 +197,7 @@ export function costBy(vm: Model, q: Query): Listing {
           [label]: id,
           Runs: v.runs,
           "Cost (USD)": v.costUsd,
-          ...(isModel
-            ? {}
-            : { Handoffs: spend.spendByCredential[id]?.handoffs ?? "Unknown" }),
+          ...(isModel ? {} : { Handoffs: spend.spendByCredential[id]?.handoffs ?? "Unknown" }),
         },
       })),
   };

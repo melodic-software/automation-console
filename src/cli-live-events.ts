@@ -5,11 +5,9 @@
 
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
+
 import type { FleetStatusReport } from "./shared/types.ts";
-import type {
-  DashboardServerHandle,
-  HilRouteOptions,
-} from "./slices/web-ui/index.ts";
+import type { DashboardServerHandle, HilRouteOptions } from "./slices/web-ui/index.ts";
 
 export interface LiveServerExtensionInputs {
   readonly lifecycleEventsPath?: string | undefined;
@@ -24,19 +22,13 @@ export interface LiveServerExtensions {
 }
 
 /** Build optional SSE/artifact/HIL server options from CLI inputs without enabling HIL by default. */
-export function buildLiveServerExtensions(
-  inputs: LiveServerExtensionInputs,
-): LiveServerExtensions {
+export function buildLiveServerExtensions(inputs: LiveServerExtensionInputs): LiveServerExtensions {
   const repos = (inputs.hilRepos ?? [])
     .map((repo) => repo.trim())
     .filter((repo) => repo.length > 0);
   return {
-    ...(inputs.lifecycleEventsPath
-      ? { lifecycleEventsPath: inputs.lifecycleEventsPath }
-      : {}),
-    ...(inputs.runArtifactsDir
-      ? { runArtifactsDir: inputs.runArtifactsDir }
-      : {}),
+    ...(inputs.lifecycleEventsPath ? { lifecycleEventsPath: inputs.lifecycleEventsPath } : {}),
+    ...(inputs.runArtifactsDir ? { runArtifactsDir: inputs.runArtifactsDir } : {}),
     ...(repos.length > 0 ? { hil: { allowedRepositories: repos } } : {}),
   };
 }

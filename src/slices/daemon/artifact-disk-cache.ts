@@ -44,9 +44,7 @@ export function resolveDefaultArtifactCachePath(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
   const xdgState = env.XDG_STATE_HOME?.trim();
-  const stateBase = xdgState
-    ? xdgState
-    : path.join(homedir(), ".local", "state");
+  const stateBase = xdgState ? xdgState : path.join(homedir(), ".local", "state");
   return path.join(stateBase, "automation-console", "artifact-cache.jsonl");
 }
 
@@ -114,15 +112,10 @@ export function loadArtifactDiskCache(
       continue;
     }
     if (!isPlainRecord(parsed)) continue;
-    const id =
-      typeof parsed.id === "number" && Number.isFinite(parsed.id)
-        ? parsed.id
-        : null;
-    const repository =
-      typeof parsed.repository === "string" ? parsed.repository.trim() : "";
+    const id = typeof parsed.id === "number" && Number.isFinite(parsed.id) ? parsed.id : null;
+    const repository = typeof parsed.repository === "string" ? parsed.repository.trim() : "";
     const cachedAtMs =
-      typeof parsed.cachedAtMs === "number" &&
-      Number.isFinite(parsed.cachedAtMs)
+      typeof parsed.cachedAtMs === "number" && Number.isFinite(parsed.cachedAtMs)
         ? parsed.cachedAtMs
         : null;
     if (
@@ -150,10 +143,7 @@ export function loadArtifactDiskCache(
   }
 
   const values = [...byId.values()];
-  const bounded =
-    values.length > maxEntries
-      ? values.slice(values.length - maxEntries)
-      : values;
+  const bounded = values.length > maxEntries ? values.slice(values.length - maxEntries) : values;
   return Object.freeze(bounded);
 }
 
@@ -178,8 +168,7 @@ export function saveArtifactDiskCache(
       now - entry.cachedAtMs <= ttlMs &&
       entry.records.length > 0,
   );
-  const bounded =
-    fresh.length > maxEntries ? fresh.slice(fresh.length - maxEntries) : fresh;
+  const bounded = fresh.length > maxEntries ? fresh.slice(fresh.length - maxEntries) : fresh;
 
   const body =
     bounded

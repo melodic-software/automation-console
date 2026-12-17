@@ -41,10 +41,7 @@ function parseRatchetModeVal(
   const v = raw[key];
   if (typeof v === "boolean") return v ? "error" : "off";
   if (typeof v === "string") {
-    return (
-      readOptEnum(v, RATCHET_MODES, `checks.ratchets.${key}`, rejections) ??
-      fallback
-    );
+    return readOptEnum(v, RATCHET_MODES, `checks.ratchets.${key}`, rejections) ?? fallback;
   }
   rejections.push({
     path: `checks.ratchets.${key}`,
@@ -112,22 +109,14 @@ export function parseRatchetsSection(
       });
     }
   }
-  const extraModes: Partial<
-    Record<"banEnvScripts" | "zeroWorkflowComments", RatchetMode>
-  > = {};
+  const extraModes: Partial<Record<"banEnvScripts" | "zeroWorkflowComments", RatchetMode>> = {};
   for (const k of ["banEnvScripts", "zeroWorkflowComments"] as const) {
     if (raw[k] !== undefined) {
       extraModes[k] = parseRatchetModeVal(raw, k, "error", rejections);
     }
   }
   const extraInts: Partial<
-    Record<
-      | "maxIfOperators"
-      | "maxWorkflowInputs"
-      | "maxActionInputs"
-      | "maxWorkflowLines",
-      number
-    >
+    Record<"maxIfOperators" | "maxWorkflowInputs" | "maxActionInputs" | "maxWorkflowLines", number>
   > = {};
   for (const [k, max] of [
     ["maxIfOperators", 50],
@@ -153,22 +142,10 @@ export function parseRatchetsSection(
       readOptInt(raw, "maxInlineRunLines", "checks.ratchets", rejections, 1) ??
       fallback.maxInlineRunLines,
     maxInlineScriptLines:
-      readOptInt(
-        raw,
-        "maxInlineScriptLines",
-        "checks.ratchets",
-        rejections,
-        1,
-      ) ?? fallback.maxInlineScriptLines,
-    maxParams:
-      readOptInt(raw, "maxParams", "checks.ratchets", rejections, 1) ??
-      fallback.maxParams,
-    bidiUnicode: parseRatchetModeVal(
-      raw,
-      "bidiUnicode",
-      fallback.bidiUnicode,
-      rejections,
-    ),
+      readOptInt(raw, "maxInlineScriptLines", "checks.ratchets", rejections, 1) ??
+      fallback.maxInlineScriptLines,
+    maxParams: readOptInt(raw, "maxParams", "checks.ratchets", rejections, 1) ?? fallback.maxParams,
+    bidiUnicode: parseRatchetModeVal(raw, "bidiUnicode", fallback.bidiUnicode, rejections),
     bidiUnicodeExclude:
       readOptStrArr(raw, "bidiUnicodeExclude", "checks.ratchets", rejections) ??
       fallback.bidiUnicodeExclude,
@@ -178,12 +155,7 @@ export function parseRatchetsSection(
       fallback.noDeepParentTraversal,
       rejections,
     ),
-    cantFailTests: parseRatchetModeVal(
-      raw,
-      "cantFailTests",
-      fallback.cantFailTests,
-      rejections,
-    ),
+    cantFailTests: parseRatchetModeVal(raw, "cantFailTests", fallback.cantFailTests, rejections),
     ...extraModes,
     ...extraInts,
     contextBudgetsKb: parseContextBudgetsKb(

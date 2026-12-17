@@ -122,11 +122,7 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
     token: null,
     fetchImpl: async (url) => {
       const target = String(url);
-      if (
-        target.endsWith(
-          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-        )
-      ) {
+      if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(
           JSON.stringify([
             {
@@ -152,16 +148,13 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
         });
       }
       if (target.endsWith("/pulls/88/reviews?per_page=100")) {
-        return new Response(
-          JSON.stringify([{ user: { login: "owner" }, state: "APPROVED" }]),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify([{ user: { login: "owner" }, state: "APPROVED" }]), {
+          status: 200,
+        });
       }
       return new Response(
         JSON.stringify({
-          check_runs: [
-            { name: "CI Status", status: "completed", conclusion: "success" },
-          ],
+          check_runs: [{ name: "CI Status", status: "completed", conclusion: "success" }],
         }),
         { status: 200 },
       );
@@ -171,9 +164,7 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
   const state = await daemon.runCycle();
   assert.equal(state.status.summary.repoCount, 1);
   assert.equal(state.status.summary.waitingPrs, 1);
-  assert.ok(
-    state.status.repositories[0]?.gaps?.some((g) => g.source === "Threads"),
-  );
+  assert.ok(state.status.repositories[0]?.gaps?.some((g) => g.source === "Threads"));
   daemon.stop();
 });
 
@@ -189,11 +180,7 @@ test("createMonitorDaemon preserves UNKNOWN mergeability, detects GraphQL blocke
         return new Response("down", { status: 404 });
       }
       const target = String(url);
-      if (
-        target.endsWith(
-          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-        )
-      ) {
+      if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(
           JSON.stringify([
             {
@@ -239,9 +226,7 @@ test("createMonitorDaemon preserves UNKNOWN mergeability, detects GraphQL blocke
       }
       return new Response(
         JSON.stringify({
-          check_runs: [
-            { name: "CI Status", status: "completed", conclusion: "success" },
-          ],
+          check_runs: [{ name: "CI Status", status: "completed", conclusion: "success" }],
         }),
         { status: 200 },
       );
@@ -314,11 +299,7 @@ test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rat
     token: null,
     fetchImpl: async (url) => {
       const target = String(url);
-      if (
-        target.endsWith(
-          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-        )
-      ) {
+      if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(
           JSON.stringify([
             {
@@ -341,9 +322,7 @@ test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rat
       }
       return new Response(
         JSON.stringify({
-          check_runs: [
-            { name: "CI Status", status: "completed", conclusion: "success" },
-          ],
+          check_runs: [{ name: "CI Status", status: "completed", conclusion: "success" }],
         }),
         { status: 200 },
       );
@@ -357,11 +336,7 @@ test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rat
 });
 
 test("resolveGitHubToken enforces --token-cmd failure, gh-token-exec policy refusal, ENOENT/opt-in gh fallback, and config-file tokenCmd rejection", () => {
-  assert.deepEqual(parseTokenCommand('gh auth "token"'), [
-    "gh",
-    "auth",
-    "token",
-  ]);
+  assert.deepEqual(parseTokenCommand('gh auth "token"'), ["gh", "auth", "token"]);
   assert.throws(() => parseTokenCommand('gh "unterminated'), RangeError);
 
   const cmdToken = ["ghs", "fromcmdtoken1234567890"].join("_");
@@ -442,10 +417,7 @@ test("resolveGitHubToken enforces --token-cmd failure, gh-token-exec policy refu
   const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-cfg-"));
   try {
     const badCfgPath = path.join(dir, "monitor.json");
-    writeFileSync(
-      badCfgPath,
-      JSON.stringify({ org: "acme", tokenCmd: "echo nope" }),
-    );
+    writeFileSync(badCfgPath, JSON.stringify({ org: "acme", tokenCmd: "echo nope" }));
     assert.throws(
       () => loadMonitorConfig(badCfgPath),
       /tokenCmd is not allowed in monitor config files/u,
@@ -489,10 +461,7 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
     workAdmission: { enabled: true, lowWater: 1, highWater: 3 },
   });
 
-  const validSummary = summarizeAutomationConfig(
-    "acme/alpha",
-    validConfig,
-  ).summary;
+  const validSummary = summarizeAutomationConfig("acme/alpha", validConfig).summary;
   assert.equal(validSummary.hasAutomationConfig, true);
   assert.equal(validSummary.configValid, true);
   assert.equal(validSummary.conwipEnabled, true);
@@ -500,16 +469,9 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
   assert.equal(validSummary.conwipHighWater, 6);
   assert.equal(validSummary.defaultAdapter, "claude-code");
   assert.ok(validSummary.enabledStages.includes("work-implementation"));
-  assert.ok(
-    validSummary.configuredReviewers.includes(
-      "security-review:codex-cli/gpt-5",
-    ),
-  );
+  assert.ok(validSummary.configuredReviewers.includes("security-review:codex-cli/gpt-5"));
 
-  const divergentSummary = summarizeAutomationConfig(
-    "acme/beta",
-    divergentConfig,
-  ).summary;
+  const divergentSummary = summarizeAutomationConfig("acme/beta", divergentConfig).summary;
   assert.equal(divergentSummary.hasAutomationConfig, true);
   assert.equal(divergentSummary.configValid, false);
   assert.ok(divergentSummary.configError !== null);
@@ -687,11 +649,7 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
           { status: 200 },
         );
       }
-      if (
-        target.endsWith(
-          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-        )
-      ) {
+      if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(
           JSON.stringify([
             {
@@ -766,9 +724,7 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
                     {
                       number: 3,
                       issueFieldValues: {
-                        nodes: [
-                          { name: "backlog", field: { name: "Work status" } },
-                        ],
+                        nodes: [{ name: "backlog", field: { name: "Work status" } }],
                       },
                     },
                   ],
@@ -784,9 +740,7 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
       }
       return new Response(
         JSON.stringify({
-          check_runs: [
-            { name: "CI Status", status: "completed", conclusion: "success" },
-          ],
+          check_runs: [{ name: "CI Status", status: "completed", conclusion: "success" }],
         }),
         { status: 200 },
       );
@@ -803,9 +757,7 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
   assert.equal(state.collector.discoveryMode, "org");
   assert.equal(state.collector.org, "acme");
   assert.equal(
-    state.bottlenecks.bottlenecks.some(
-      (b) => b.category === "pr-age" && b.severity === "high",
-    ),
+    state.bottlenecks.bottlenecks.some((b) => b.category === "pr-age" && b.severity === "high"),
     true,
   );
   daemon.stop();
@@ -877,10 +829,9 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
         return new Response(
           JSON.stringify({
             encoding: "base64",
-            content: Buffer.from(
-              baseCfg(explicitConfigReads === 1 ? 3 : 7),
-              "utf8",
-            ).toString("base64"),
+            content: Buffer.from(baseCfg(explicitConfigReads === 1 ? 3 : 7), "utf8").toString(
+              "base64",
+            ),
           }),
           { status: 200 },
         );
@@ -892,10 +843,9 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
         if (body.variables?.repo === "pinned") {
           return new Response("issues unavailable", { status: 422 });
         }
-        return new Response(
-          JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }), {
+          status: 200,
+        });
       }
       return new Response(JSON.stringify([]), { status: 200 });
     },
@@ -905,16 +855,8 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
   assert.equal(orgCalls, 1);
   assert.equal(c1.status.summary.repoCount, 1);
   assert.equal(c1.status.repositories[0]?.maxConcurrent, 4);
-  assert.equal(
-    c1.repoConventions.find((c) => c.repository === "acme/pinned")
-      ?.conwipHighWater,
-    3,
-  );
-  assert.ok(
-    c1.errors.some((e) =>
-      e.message.includes("agent-ready issues fetch failed"),
-    ),
-  );
+  assert.equal(c1.repoConventions.find((c) => c.repository === "acme/pinned")?.conwipHighWater, 3);
+  assert.ok(c1.errors.some((e) => e.message.includes("agent-ready issues fetch failed")));
 
   orgDown = false;
   const c2 = await daemon.runCycle();
@@ -932,15 +874,9 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
     c3.status.repositories.map((r) => r.repository),
     ["acme/alpha", "acme/pinned"],
   );
-  const pinnedRepo = c3.status.repositories.find(
-    (r) => r.repository === "acme/pinned",
-  );
+  const pinnedRepo = c3.status.repositories.find((r) => r.repository === "acme/pinned");
   assert.equal(pinnedRepo?.maxConcurrent, 4);
-  assert.equal(
-    c3.repoConventions.find((c) => c.repository === "acme/pinned")
-      ?.conwipHighWater,
-    7,
-  );
+  assert.equal(c3.repoConventions.find((c) => c.repository === "acme/pinned")?.conwipHighWater, 7);
   assert.ok(c3.errors.some((e) => e.repository === "acme/alpha"));
   daemon.stop();
 });
@@ -1150,9 +1086,7 @@ test("createMonitorDaemon populates hadPreviousPassingCi from GraphQL commits an
       if (target.includes(`/commits/${shaB}/check-runs`)) {
         return Response.json({
           total_count: 1,
-          check_runs: [
-            { name: "CI Status", status: "completed", conclusion: "failure" },
-          ],
+          check_runs: [{ name: "CI Status", status: "completed", conclusion: "failure" }],
         });
       }
       if (target.includes(`/commits/${shaC}/check-runs`)) {
@@ -1170,9 +1104,7 @@ test("createMonitorDaemon populates hadPreviousPassingCi from GraphQL commits an
       if (target.includes(`/commits/${shaD}/check-runs`)) {
         return Response.json({
           total_count: 1,
-          check_runs: [
-            { name: "CI Status", status: "completed", conclusion: "failure" },
-          ],
+          check_runs: [{ name: "CI Status", status: "completed", conclusion: "failure" }],
         });
       }
       if (target.includes("/actions/workflows/")) {
@@ -1197,10 +1129,7 @@ test("createMonitorDaemon populates hadPreviousPassingCi from GraphQL commits an
     assert.equal(firstPr11?.hadPreviousPassingCi, true);
     assert.equal(firstPr12?.hadPreviousPassingCi, false);
     assert.equal(firstPr13?.hadPreviousPassingCi, false);
-    assert.equal(
-      first.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold,
-      1,
-    );
+    assert.equal(first.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold, 1);
 
     cycle = 2;
     const second = await daemon.runCycle();
@@ -1210,10 +1139,7 @@ test("createMonitorDaemon populates hadPreviousPassingCi from GraphQL commits an
     assert.equal(secondPr11?.hadPreviousPassingCi, true);
     assert.equal(secondPr12?.hadPreviousPassingCi, true);
     assert.equal(secondPr13?.hadPreviousPassingCi, false);
-    assert.equal(
-      second.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold,
-      2,
-    );
+    assert.equal(second.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold, 2);
   } finally {
     daemon.stop();
   }
@@ -1320,9 +1246,7 @@ test("createMonitorDaemon includes commit status contexts and head statusCheckRo
       if (target.includes(`/commits/${sha1}/check-runs`)) {
         return Response.json({
           total_count: 1,
-          check_runs: [
-            { name: "CI Status", status: "completed", conclusion: "success" },
-          ],
+          check_runs: [{ name: "CI Status", status: "completed", conclusion: "success" }],
         });
       }
       if (target.includes(`/commits/${sha2}/check-runs`)) {
@@ -1366,28 +1290,18 @@ test("createMonitorDaemon includes commit status contexts and head statusCheckRo
       assert.equal(v21Cycle1.hadPreviousPassingCi, true);
     }
     assert.equal(v22Cycle1?.status, "READY");
-    assert.equal(
-      first.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold,
-      1,
-    );
+    assert.equal(first.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold, 1);
 
     cycle = 2;
     const second = await daemon.runCycle();
-    const v22Cycle2 = second.status.repositories[0]?.verdicts.find(
-      (v) => v.number === 22,
-    );
+    const v22Cycle2 = second.status.repositories[0]?.verdicts.find((v) => v.number === 22);
     assert.equal(v22Cycle2?.status, "BLOCKED");
     if (v22Cycle2?.status === "BLOCKED") {
       assert.equal(v22Cycle2.tier, "ci");
       assert.equal(v22Cycle2.hadPreviousPassingCi, true);
-      assert.ok(
-        v22Cycle2.reasons.some((reason) => reason.includes("ci-lanes")),
-      );
+      assert.ok(v22Cycle2.reasons.some((reason) => reason.includes("ci-lanes")));
     }
-    assert.equal(
-      second.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold,
-      2,
-    );
+    assert.equal(second.bottlenecks.kpiRollup.prCiHoldChurn.rechecksAfterHold, 2);
   } finally {
     daemon.stop();
   }
@@ -1431,9 +1345,7 @@ test("createMonitorDaemon ignores empty REST commit status state=pending so chec
                       mergeable: "MERGEABLE",
                       reviewDecision: "APPROVED",
                       commits: {
-                        nodes: [
-                          { commit: { oid: sha, statusCheckRollup: null } },
-                        ],
+                        nodes: [{ commit: { oid: sha, statusCheckRollup: null } }],
                       },
                       reviewThreads: {
                         pageInfo: { hasNextPage: false },
@@ -1460,9 +1372,7 @@ test("createMonitorDaemon ignores empty REST commit status state=pending so chec
       if (target.includes(`/commits/${sha}/check-runs`)) {
         return Response.json({
           total_count: 1,
-          check_runs: [
-            { name: "CI Status", status: "completed", conclusion: "success" },
-          ],
+          check_runs: [{ name: "CI Status", status: "completed", conclusion: "success" }],
         });
       }
       if (target.includes(`/commits/${sha}/status`)) {
@@ -1486,9 +1396,7 @@ test("createMonitorDaemon ignores empty REST commit status state=pending so chec
     const pr31 = state.snapshots[0]?.prs.find((p) => p.number === 31);
     assert.equal(pr31?.checks.length, 1);
     assert.equal(pr31?.checks[0]?.name, "CI Status");
-    const verdict = state.status.repositories[0]?.verdicts.find(
-      (v) => v.number === 31,
-    );
+    const verdict = state.status.repositories[0]?.verdicts.find((v) => v.number === 31);
     assert.equal(verdict?.status, "READY");
   } finally {
     daemon.stop();

@@ -14,11 +14,7 @@ import {
   readOptStr,
   readOptStrArr,
 } from "./automation-config-types.ts";
-import {
-  AUTH_MODES,
-  type AuthMode,
-  SECRET_PROVIDERS,
-} from "./domain-values.ts";
+import { AUTH_MODES, type AuthMode, SECRET_PROVIDERS } from "./domain-values.ts";
 
 const WORK_TRACKING_PROVIDERS = [
   "github-issues",
@@ -27,11 +23,7 @@ const WORK_TRACKING_PROVIDERS = [
   "azure-devops",
   "custom",
 ] as const;
-const TELEMETRY_SINKS = [
-  "step-summary",
-  "jsonl-artifact",
-  "otlp-http",
-] as const;
+const TELEMETRY_SINKS = ["step-summary", "jsonl-artifact", "otlp-http"] as const;
 
 function readStringMap(
   raw: unknown,
@@ -84,13 +76,7 @@ export function parseSecretsSeam(
     ) ?? d.provider;
   const credentialModes: Record<string, AuthMode> = { ...d.credentialModes };
   if (raw.credentialModes !== undefined) {
-    if (!isPlainObject(raw.credentialModes)) {
-      rejections.push({
-        path: "secrets.credentialModes",
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    } else {
+    if (isPlainObject(raw.credentialModes)) {
       for (const [k, v] of Object.entries(raw.credentialModes)) {
         const mode = readOptEnum(
           typeof v === "string" ? v : String(v),
@@ -100,6 +86,12 @@ export function parseSecretsSeam(
         );
         if (mode !== undefined) credentialModes[k] = mode;
       }
+    } else {
+      rejections.push({
+        path: "secrets.credentialModes",
+        message: "Expected object",
+        code: "invalid-object",
+      });
     }
   }
   const command = readOptStrArr(raw, "command", "secrets", rejections);
@@ -107,12 +99,7 @@ export function parseSecretsSeam(
     provider,
     credentialModes,
     ...(command === undefined ? {} : { command }),
-    envMapping: readStringMap(
-      raw.envMapping,
-      d.envMapping,
-      "secrets.envMapping",
-      rejections,
-    ),
+    envMapping: readStringMap(raw.envMapping, d.envMapping, "secrets.envMapping", rejections),
   };
 }
 
@@ -131,14 +118,10 @@ export function parseComputeSeam(
     return d;
   }
   return {
-    agentRunner:
-      readOptStr(raw, "agentRunner", "compute", rejections) ?? d.agentRunner,
-    controlRunner:
-      readOptStr(raw, "controlRunner", "compute", rejections) ??
-      d.controlRunner,
+    agentRunner: readOptStr(raw, "agentRunner", "compute", rejections) ?? d.agentRunner,
+    controlRunner: readOptStr(raw, "controlRunner", "compute", rejections) ?? d.controlRunner,
     tokenBrokerRunner:
-      readOptStr(raw, "tokenBrokerRunner", "compute", rejections) ??
-      d.tokenBrokerRunner,
+      readOptStr(raw, "tokenBrokerRunner", "compute", rejections) ?? d.tokenBrokerRunner,
     harnessRunners: readStringMap(
       raw.harnessRunners,
       d.harnessRunners,
@@ -169,8 +152,7 @@ export function parseWorkTrackingSeam(
       "workTracking.provider",
       rejections,
     ) ?? d.provider;
-  const statusField =
-    readOptStr(raw, "statusField", "workTracking", rejections) ?? d.statusField;
+  const statusField = readOptStr(raw, "statusField", "workTracking", rejections) ?? d.statusField;
   const project = readOptStr(raw, "project", "workTracking", rejections);
   return {
     provider,
@@ -195,8 +177,7 @@ export function parseTelemetrySeam(
   }
   return {
     otel: readOptBool(raw, "otel", "telemetry", rejections) ?? d.otel,
-    stepSummary:
-      readOptBool(raw, "stepSummary", "telemetry", rejections) ?? d.stepSummary,
+    stepSummary: readOptBool(raw, "stepSummary", "telemetry", rejections) ?? d.stepSummary,
     sink:
       readOptEnum(
         readOptStr(raw, "sink", "telemetry", rejections),
@@ -221,8 +202,7 @@ export function parseChecksSection(
     });
     return d;
   }
-  const languages =
-    readOptStrArr(raw, "languages", "checks", rejections) ?? d.languages;
+  const languages = readOptStrArr(raw, "languages", "checks", rejections) ?? d.languages;
   let tools: ResolvedAutomationConfig["checks"]["tools"] = d.tools;
   if (raw.tools !== undefined) {
     if (Array.isArray(raw.tools)) {
@@ -248,12 +228,7 @@ export function parseChecksSection(
     }
   }
   const ratchets = parseRatchetsSection(raw.ratchets, d.ratchets, rejections);
-  const affectedTestCommand = readOptStr(
-    raw,
-    "affectedTestCommand",
-    "checks",
-    rejections,
-  );
+  const affectedTestCommand = readOptStr(raw, "affectedTestCommand", "checks", rejections);
   return {
     languages,
     tools,

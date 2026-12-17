@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
-import {
-  buildDashboardViewModel,
-  renderAutomationDashboardHtml,
-} from "./index.ts";
+import { buildDashboardViewModel, renderAutomationDashboardHtml } from "./index.ts";
 
 test("dashboard sanitizes untrusted spend/waste rollups, strips secret-like credential keys, and escapes XSS in spend tables", () => {
   const observedAt = "2026-12-10T12:00:00Z";
@@ -88,19 +85,14 @@ test("dashboard sanitizes untrusted spend/waste rollups, strips secret-like cred
 
   assert.equal(vm.spendBreakdown.totalCacheCreationTokens, 3_000);
   assert.equal(vm.spendBreakdown.spendByCategory.maintenance.costUsd, 0);
-  assert.deepEqual(Object.keys(vm.spendBreakdown.spendByCredential), [
-    "CLAUDE_MAIN_KEY",
-  ]);
+  assert.deepEqual(Object.keys(vm.spendBreakdown.spendByCredential), ["CLAUDE_MAIN_KEY"]);
   assert.equal(vm.wasteSummary.maxTurnsCount, 1);
 
   const tokenCard = vm.kpiCards.find((c) => c.id === "token-usage");
   assert.ok(tokenCard);
   assert.equal(tokenCard.tone, "warn");
   assert.match(tokenCard.detail, /CacheCreate 3\.0k/u);
-  assert.match(
-    tokenCard.detail,
-    /Automation \$1\.50 \/ Evals \$0\.50 \/ Maint \$0\.00/u,
-  );
+  assert.match(tokenCard.detail, /Automation \$1\.50 \/ Evals \$0\.50 \/ Maint \$0\.00/u);
 
   const html = renderAutomationDashboardHtml(taintedRollup, {
     generatedAt: observedAt,
@@ -110,10 +102,7 @@ test("dashboard sanitizes untrusted spend/waste rollups, strips secret-like cred
   assert.equal(html.includes("sk-ant-raw-secret-key-999"), false);
   assert.equal(html.includes("ghp_leakedTokenValue12345"), false);
   assert.doesNotMatch(html, /<script>alert\("spend"\)<\/script>/u);
-  assert.match(
-    html,
-    /&lt;script&gt;alert\(&quot;spend&quot;\)&lt;\/script&gt;/u,
-  );
+  assert.match(html, /&lt;script&gt;alert\(&quot;spend&quot;\)&lt;\/script&gt;/u);
   assert.doesNotMatch(html, /\bNaN\b/u);
   assert.doesNotMatch(html, /\bundefined\b/u);
   assert.doesNotMatch(html, /\u2014/u);
@@ -234,8 +223,7 @@ test("dashboard surfaces unattended-merge demotions, main-red roll-off state, co
             openReadyIssues: 0,
             activeWipSlots: 1,
             maxConcurrent: 4,
-            unattendedMergeDemotions:
-              repoSnapshots[0]?.unattendedMergeDemotions ?? [],
+            unattendedMergeDemotions: repoSnapshots[0]?.unattendedMergeDemotions ?? [],
             verdicts: [],
           },
         ],
@@ -266,15 +254,11 @@ test("dashboard surfaces unattended-merge demotions, main-red roll-off state, co
     0.02,
     "perf-budget meter ratio must represent breach rate (1/50 = 0.02), not inverted pass rate",
   );
-  const demotionCheck = vm.validationChecks.find(
-    (c) => c.id === "unattended-merge",
-  );
+  const demotionCheck = vm.validationChecks.find((c) => c.id === "unattended-merge");
   assert.equal(demotionCheck?.status, "warn");
   assert.match(demotionCheck?.detail ?? "", /#404/u);
 
-  const mqDod = vm.dodScorecard.items.find(
-    (i) => i.id === "merge-queue-health",
-  );
+  const mqDod = vm.dodScorecard.items.find((i) => i.id === "merge-queue-health");
   assert.match(mqDod?.detail ?? "", /all currently green; rolling off/u);
 
   const html = renderAutomationDashboardHtml(vm.snapshot, {

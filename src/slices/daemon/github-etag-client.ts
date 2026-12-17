@@ -4,11 +4,7 @@
  */
 
 import type { RateLimitBudgetState } from "../../shared/types.ts";
-import {
-  createEtagDiskStore,
-  type EtagCacheEntry,
-  etagEntryBytes,
-} from "./etag-disk-cache.ts";
+import { createEtagDiskStore, type EtagCacheEntry, etagEntryBytes } from "./etag-disk-cache.ts";
 import {
   downloadGitHubBinary,
   isRetryableGitHubResponse,
@@ -16,11 +12,7 @@ import {
   resolveGitHubRetryPlan,
   resolveTrustedApiUrl,
 } from "./github-binary-download.ts";
-import {
-  cancelResponseBody,
-  createLruCache,
-  withManagedTimeout,
-} from "./lru-cache.ts";
+import { cancelResponseBody, createLruCache, withManagedTimeout } from "./lru-cache.ts";
 import {
   type BudgetReserveBreach,
   createRateLimitTracker,
@@ -84,13 +76,8 @@ export interface GitHubEtagClient {
  * Create a conditional ETag GitHub REST client that reuses cached bodies on `304 Not Modified`
  * and enforces rate-limit reset backoff.
  */
-export function createGitHubEtagClient(
-  options: GitHubEtagClientOptions = {},
-): GitHubEtagClient {
-  const apiBaseUrl = (options.apiBaseUrl ?? "https://api.github.com").replace(
-    /\/+$/u,
-    "",
-  );
+export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): GitHubEtagClient {
+  const apiBaseUrl = (options.apiBaseUrl ?? "https://api.github.com").replace(/\/+$/u, "");
   const token = options.token ?? null;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const nowMs = options.nowMs ?? Date.now;
@@ -116,8 +103,7 @@ export function createGitHubEtagClient(
       : 15_000;
   const rawMaxCacheEntries = options.maxEtagCacheEntries;
   const maxEtagCacheEntries =
-    typeof rawMaxCacheEntries === "number" &&
-    Number.isFinite(rawMaxCacheEntries)
+    typeof rawMaxCacheEntries === "number" && Number.isFinite(rawMaxCacheEntries)
       ? Math.max(1, Math.trunc(rawMaxCacheEntries))
       : DEFAULT_MAX_ETAG_CACHE_ENTRIES;
 
@@ -127,10 +113,7 @@ export function createGitHubEtagClient(
       ? Math.max(1024, Math.trunc(rawMaxCacheBytes))
       : DEFAULT_MAX_ETAG_CACHE_BYTES;
 
-  const etagCache = createLruCache<string, EtagCacheEntry>(
-    maxEtagCacheEntries,
-    maxEtagCacheBytes,
-  );
+  const etagCache = createLruCache<string, EtagCacheEntry>(maxEtagCacheEntries, maxEtagCacheBytes);
   const etagStore = createEtagDiskStore(
     options.etagCacheFilePath?.trim() || null,
     options.onWarning,
@@ -214,15 +197,11 @@ export function createGitHubEtagClient(
           const response = await fetchImpl(req.url, {
             method: req.method,
             headers: reqHeaders,
-            ...(req.body !== undefined ? { body: req.body } : {}),
+            ...(req.body === undefined ? {} : { body: req.body }),
             signal,
           });
           const hdrs = normalizeResponseHeaders(response.headers);
-          quotaTracker.update(
-            resolveQuotaPool(req.routeLabel, req.url, hdrs),
-            hdrs,
-            nowMs(),
-          );
+          quotaTracker.update(resolveQuotaPool(req.routeLabel, req.url, hdrs), hdrs, nowMs());
           if (response.status === 304 && cached) {
             cancelResponseBody(response);
             return { kind: "304" as const, hdrs, cached };
@@ -239,10 +218,7 @@ export function createGitHubEtagClient(
       } catch (error) {
         if (attempt > maxRetries) {
           throw new Error(
-            scrubToken(
-              error instanceof Error ? error.message : String(error),
-              token,
-            ),
+            scrubToken(error instanceof Error ? error.message : String(error), token),
           );
         }
         await sleep(Math.min(maxRetryDelayMs, 1000 * 2 ** (attempt - 1)));
@@ -281,16 +257,8 @@ export function createGitHubEtagClient(
         };
       }
 
-      if (
-        isRetryableGitHubResponse(outcome.status, hdrs) &&
-        attempt <= maxRetries
-      ) {
-        const plan = resolveGitHubRetryPlan(
-          hdrs,
-          attempt,
-          nowMs(),
-          maxRetryDelayMs,
-        );
+      if (isRetryableGitHubResponse(outcome.status, hdrs) && attempt <= maxRetries) {
+        const plan = resolveGitHubRetryPlan(hdrs, attempt, nowMs(), maxRetryDelayMs);
         if (plan.exceedsBudget) {
           blockedUntilMs = nowMs() + plan.delayMs;
           throw new Error(
@@ -302,23 +270,13 @@ export function createGitHubEtagClient(
         continue;
       }
 
-      throw new Error(
-        scrubToken(
-          `GitHub API HTTP ${outcome.status} on ${req.routeLabel}`,
-          token,
-        ),
-      );
+      throw new Error(scrubToken(`GitHub API HTTP ${outcome.status} on ${req.routeLabel}`, token));
     }
 
-    throw new Error(
-      `GitHub API request exhausted retries on ${req.routeLabel}`,
-    );
+    throw new Error(`GitHub API request exhausted retries on ${req.routeLabel}`);
   }
 
-  async function getJson<T = unknown>(
-    routePath: string,
-    getOpts?: GetJsonOptions<T>,
-  ) {
+  async function getJson<T = unknown>(routePath: string, getOpts?: GetJsonOptions<T>) {
     const url = resolveTrustedApiUrl(apiBaseUrl, routePath, "API request");
     return sendRequest<T>({
       url,

@@ -4,20 +4,11 @@
  * timer, and the budget-reserve gate that skips a scheduled cycle before the limit.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import type {
-  CollectionStatus,
-  RateLimitBudgetState,
-} from "../../shared/types.ts";
+
+import type { CollectionStatus, RateLimitBudgetState } from "../../shared/types.ts";
 import {
   type BudgetReserveBreach,
   describeReserveBreach,
@@ -60,29 +51,21 @@ export interface CollectionControlOptions {
 function loadPersisted(filePath: string | null): PersistedSettings | null {
   if (filePath === null || !existsSync(filePath)) return null;
   try {
-    const raw = JSON.parse(readFileSync(filePath, "utf8")) as Record<
-      string,
-      unknown
-    >;
+    const raw = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
     const interval = raw?.pollIntervalMs;
     return Object.freeze({
       ...(typeof raw?.enabled === "boolean" ? { enabled: raw.enabled } : {}),
       ...(typeof interval === "number" && isAppPollIntervalMs(interval)
         ? { pollIntervalMs: interval }
         : {}),
-      ...(typeof raw?.updatedAt === "string"
-        ? { updatedAt: raw.updatedAt }
-        : {}),
+      ...(typeof raw?.updatedAt === "string" ? { updatedAt: raw.updatedAt } : {}),
     });
   } catch {
     return null;
   }
 }
 
-function writePersisted(
-  filePath: string,
-  value: PersistedSettings | null,
-): string | null {
+function writePersisted(filePath: string, value: PersistedSettings | null): string | null {
   const tmpPath = `${filePath}.${process.pid}.tmp`;
   try {
     if (value === null) {
@@ -90,14 +73,10 @@ function writePersisted(
       return null;
     }
     mkdirSync(path.dirname(filePath), { recursive: true });
-    writeFileSync(
-      tmpPath,
-      `${JSON.stringify({ schemaVersion: 1, ...value })}\n`,
-      {
-        encoding: "utf8",
-        mode: 0o600,
-      },
-    );
+    writeFileSync(tmpPath, `${JSON.stringify({ schemaVersion: 1, ...value })}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
     renameSync(tmpPath, filePath);
     return null;
   } catch (error) {
@@ -126,10 +105,7 @@ export function formatLogLine(
   return `automation-console: ${event} v1 ${pairs.join(" ")}`;
 }
 
-type RequestCounts = Pick<
-  RateLimitBudgetState,
-  "requestsSent" | "notModifiedHits"
->;
+type RequestCounts = Pick<RateLimitBudgetState, "requestsSent" | "notModifiedHits">;
 
 export interface CycleLogInput {
   readonly cycle: number;
@@ -170,10 +146,7 @@ export function formatCycleLog(input: CycleLogInput): string {
 export function createCollectionControl(options: CollectionControlOptions) {
   const configured: CollectionSettings = Object.freeze({
     enabled: options.enabled ?? true,
-    pollIntervalMs: Math.max(
-      1000,
-      options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
-    ),
+    pollIntervalMs: Math.max(1000, options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS),
   });
   let override = loadPersisted(options.settingsFilePath);
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -267,10 +240,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
   }
 
   function update(change: CollectionSettingsUpdate): CollectionStatus {
-    if (
-      change.pollIntervalMs !== undefined &&
-      !isAppPollIntervalMs(change.pollIntervalMs)
-    ) {
+    if (change.pollIntervalMs !== undefined && !isAppPollIntervalMs(change.pollIntervalMs)) {
       throw new RangeError(
         `poll interval must be whole seconds from ${MIN_APP_POLL_INTERVAL_MS / 1000} to ${MAX_APP_POLL_INTERVAL_MS / 1000}`,
       );
@@ -281,14 +251,12 @@ export function createCollectionControl(options: CollectionControlOptions) {
     override = change.reset
       ? null
       : Object.freeze({
-          ...(enabled !== undefined ? { enabled } : {}),
-          ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {}),
+          ...(enabled === undefined ? {} : { enabled }),
+          ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
           updatedAt: new Date(options.nowMs()).toISOString(),
         });
     const writeError =
-      options.settingsFilePath === null
-        ? null
-        : writePersisted(options.settingsFilePath, override);
+      options.settingsFilePath === null ? null : writePersisted(options.settingsFilePath, override);
     const after = settings();
     options.log?.(
       formatLogLine("settings", {

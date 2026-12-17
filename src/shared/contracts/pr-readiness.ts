@@ -30,8 +30,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 function normalizeCheckState(rawState: unknown): CheckRunIR["state"] {
-  const upper =
-    typeof rawState === "string" ? rawState.trim().toUpperCase() : "";
+  const upper = typeof rawState === "string" ? rawState.trim().toUpperCase() : "";
   switch (upper) {
     case "SUCCESS":
       return "SUCCESS";
@@ -56,9 +55,7 @@ function parseChecks(rawChecks: unknown): readonly CheckRunIR[] {
     if (!isRecord(item) || typeof item.name !== "string") continue;
     const kind: CheckRunIR["kind"] =
       item.kind === "code-review-gate" ? "code-review-gate" : "check";
-    const state = normalizeCheckState(
-      item.state ?? item.conclusion ?? item.status,
-    );
+    const state = normalizeCheckState(item.state ?? item.conclusion ?? item.status);
     const url = typeof item.url === "string" ? item.url : undefined;
     result.push({
       name: item.name,
@@ -96,21 +93,13 @@ function normalizePrState(rawState: unknown): PrSnapshotIR["state"] {
 }
 
 function normalizeMergeable(rawMergeable: unknown): PrSnapshotIR["mergeable"] {
-  const upper =
-    typeof rawMergeable === "string" ? rawMergeable.toUpperCase() : "UNKNOWN";
+  const upper = typeof rawMergeable === "string" ? rawMergeable.toUpperCase() : "UNKNOWN";
   return upper === "MERGEABLE" || upper === "CONFLICTING" ? upper : "UNKNOWN";
 }
 
-function normalizeReviewDecision(
-  rawDecision: unknown,
-): PrSnapshotIR["reviewDecision"] {
-  const upper =
-    typeof rawDecision === "string" ? rawDecision.toUpperCase() : null;
-  if (
-    upper === "APPROVED" ||
-    upper === "REVIEW_REQUIRED" ||
-    upper === "CHANGES_REQUESTED"
-  ) {
+function normalizeReviewDecision(rawDecision: unknown): PrSnapshotIR["reviewDecision"] {
+  const upper = typeof rawDecision === "string" ? rawDecision.toUpperCase() : null;
+  if (upper === "APPROVED" || upper === "REVIEW_REQUIRED" || upper === "CHANGES_REQUESTED") {
     return upper;
   }
   return null;
@@ -126,9 +115,7 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
   }
   const number = raw.number;
   if (typeof number !== "number" || !Number.isInteger(number) || number < 1) {
-    throw new BoundaryParseError(
-      "Pull request payload requires positive integer number",
-    );
+    throw new BoundaryParseError("Pull request payload requires positive integer number");
   }
   const headSha =
     typeof raw.headSha === "string"
@@ -157,13 +144,9 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
     state: normalizePrState(raw.state),
     isDraft: Boolean(raw.isDraft ?? raw.draft),
     mergeable: normalizeMergeable(raw.mergeable),
-    reviewDecision: normalizeReviewDecision(
-      raw.reviewDecision ?? raw.review_decision,
-    ),
+    reviewDecision: normalizeReviewDecision(raw.reviewDecision ?? raw.review_decision),
     checks: parseChecks(raw.checks),
-    unresolvedThreads: parseReviewThreads(
-      raw.unresolvedThreads ?? raw.reviewThreads,
-    ),
+    unresolvedThreads: parseReviewThreads(raw.unresolvedThreads ?? raw.reviewThreads),
     hadPreviousPassingCi: Boolean(raw.hadPreviousPassingCi),
     ownerGatePending: Boolean(raw.ownerGatePending),
   };
@@ -200,15 +183,11 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
       pr,
       "threads",
       pr.unresolvedThreads.map((t) =>
-        t.path
-          ? `unresolved thread ${t.id} on ${t.path}`
-          : `unresolved thread ${t.id}`,
+        t.path ? `unresolved thread ${t.id} on ${t.path}` : `unresolved thread ${t.id}`,
       ),
     );
   }
-  const failingChecks = pr.checks.filter(
-    (c) => c.kind === "check" && c.state === "FAILURE",
-  );
+  const failingChecks = pr.checks.filter((c) => c.kind === "check" && c.state === "FAILURE");
   if (failingChecks.length > 0) {
     return blockedVerdict(
       pr,
@@ -241,14 +220,8 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
     .map((c) => c.name);
   const ownerGatePending =
     pr.ownerGatePending ||
-    pr.checks.some(
-      (c) => c.kind === "code-review-gate" && c.state === "PENDING",
-    );
-  if (
-    pendingChecks.length > 0 ||
-    ownerGatePending ||
-    pr.mergeable === "UNKNOWN"
-  ) {
+    pr.checks.some((c) => c.kind === "code-review-gate" && c.state === "PENDING");
+  if (pendingChecks.length > 0 || ownerGatePending || pr.mergeable === "UNKNOWN") {
     return Object.freeze({
       status: "WAITING" as const,
       exitCode: 6 as const,
@@ -298,9 +271,7 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
  * Evaluate an ordered stack of PRs (base-most first) and identify the lowest
  * unmerged frontier PR so upstack noise never masks the bottleneck.
  */
-export function evaluateStackFrontier(
-  stack: readonly PrSnapshotIR[],
-): StackFrontierVerdict {
+export function evaluateStackFrontier(stack: readonly PrSnapshotIR[]): StackFrontierVerdict {
   const verdicts = stack.map(evaluatePrReadiness);
   let frontierPr: number | null = null;
   for (const verdict of verdicts) {

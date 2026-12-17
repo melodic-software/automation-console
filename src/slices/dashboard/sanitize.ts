@@ -21,10 +21,7 @@ import {
   sanitizeUnattendedMergeDemotions,
   sanitizeWorktreeReport,
 } from "./sanitize-conventions.ts";
-import {
-  buildSanitizedSpendBreakdown,
-  sanitizeSpendBreakdowns,
-} from "./sanitize-spend.ts";
+import { buildSanitizedSpendBreakdown, sanitizeSpendBreakdowns } from "./sanitize-spend.ts";
 
 export { sanitizeBudgetState, sanitizeWorktreeReport };
 
@@ -41,16 +38,11 @@ function toStr(value: unknown, fallback = ""): string {
 function toFiniteNumberArray(value: unknown): readonly number[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   return Object.freeze(
-    value.filter(
-      (v): v is number => typeof v === "number" && Number.isFinite(v),
-    ),
+    value.filter((v): v is number => typeof v === "number" && Number.isFinite(v)),
   );
 }
 
-export function sanitizeKpiRollup(
-  raw: KpiRollup,
-  fallbackObservedAt: string,
-): ComputedKpiRollup {
+export function sanitizeKpiRollup(raw: KpiRollup, fallbackObservedAt: string): ComputedKpiRollup {
   const r = asRecord(raw);
   const lead = asRecord(r.e2eLeadTime);
   const skip = asRecord(r.workflowSkipRepeat);
@@ -119,10 +111,7 @@ export function sanitizeKpiRollup(
           Math.max(0, totalMerges - autonomousMerges),
         );
         const autonomousMergeShare = toFiniteNumber(auto.autonomousMergeShare);
-        const laneEligibleMerges = toFiniteNumber(
-          auto.laneEligibleMerges,
-          totalMerges,
-        );
+        const laneEligibleMerges = toFiniteNumber(auto.laneEligibleMerges, totalMerges);
         const laneEligibleAutonomousMerges = toFiniteNumber(
           auto.laneEligibleAutonomousMerges,
           autonomousMerges,
@@ -179,9 +168,7 @@ export function sanitizeFleetStatus(
   const repositories: readonly RepoFleetStatus[] = Object.freeze(
     rawRepos.map((entry) => {
       const repo = asRecord(entry);
-      const demotions = sanitizeUnattendedMergeDemotions(
-        repo.unattendedMergeDemotions,
-      );
+      const demotions = sanitizeUnattendedMergeDemotions(repo.unattendedMergeDemotions);
       return Object.freeze({
         repository: toStr(repo.repository, "unknown"),
         observedAt: toStr(repo.observedAt, fallbackObservedAt),
@@ -196,9 +183,9 @@ export function sanitizeFleetStatus(
         openReadyIssues: toFiniteNumber(repo.openReadyIssues),
         activeWipSlots: toFiniteNumber(repo.activeWipSlots),
         maxConcurrent: toFiniteNumber(repo.maxConcurrent),
-        ...(toNullableFiniteNumber(repo.oldestPrAgeMs) !== null
-          ? { oldestPrAgeMs: toNullableFiniteNumber(repo.oldestPrAgeMs) }
-          : {}),
+        ...(toNullableFiniteNumber(repo.oldestPrAgeMs) === null
+          ? {}
+          : { oldestPrAgeMs: toNullableFiniteNumber(repo.oldestPrAgeMs) }),
         ...(toFiniteNumber(repo.stalePrCount) > 0
           ? { stalePrCount: toFiniteNumber(repo.stalePrCount) }
           : {}),
@@ -224,15 +211,9 @@ export function sanitizeFleetStatus(
   });
 }
 
-const VALID_SEVERITIES = new Set<BottleneckFinding["severity"]>([
-  "high",
-  "medium",
-  "low",
-]);
+const VALID_SEVERITIES = new Set<BottleneckFinding["severity"]>(["high", "medium", "low"]);
 
-function sanitizePerfOffenders(
-  raw: unknown,
-): readonly PerfBudgetOffender[] | undefined {
+function sanitizePerfOffenders(raw: unknown): readonly PerfBudgetOffender[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const out: PerfBudgetOffender[] = [];
   for (const entry of raw) {
@@ -240,17 +221,14 @@ function sanitizePerfOffenders(
     const budgetMs = toNullableFiniteNumber(rec.budgetMs);
     const durationMs = toNullableFiniteNumber(rec.durationMs);
     if (durationMs === null || durationMs < 0) continue;
-    const url =
-      typeof rec.url === "string" && rec.url.trim() !== ""
-        ? rec.url.trim()
-        : undefined;
+    const url = typeof rec.url === "string" && rec.url.trim() !== "" ? rec.url.trim() : undefined;
     out.push(
       Object.freeze({
         job: toStr(rec.job, "unknown-check") || "unknown-check",
         repository: toStr(rec.repository, "unknown") || "unknown",
         durationMs,
         ...(budgetMs !== null && budgetMs > 0 ? { budgetMs } : {}),
-        ...(url !== undefined ? { url } : {}),
+        ...(url === undefined ? {} : { url }),
       }),
     );
   }
@@ -266,30 +244,23 @@ export function sanitizeBottlenecksReport(
   const bottlenecks = Object.freeze(
     rawItems.map((entry) => {
       const item = asRecord(entry);
-      const sev = VALID_SEVERITIES.has(
-        item.severity as BottleneckFinding["severity"],
-      )
+      const sev = VALID_SEVERITIES.has(item.severity as BottleneckFinding["severity"])
         ? (item.severity as BottleneckFinding["severity"])
         : "low";
-      const repoStr =
-        typeof item.repository === "string" ? item.repository : undefined;
-      const metricStr =
-        typeof item.metric === "string" ? item.metric : undefined;
+      const repoStr = typeof item.repository === "string" ? item.repository : undefined;
+      const metricStr = typeof item.metric === "string" ? item.metric : undefined;
       const thresholdNum = toNullableFiniteNumber(item.threshold);
       const topOffenders = sanitizePerfOffenders(item.topOffenders);
       return Object.freeze({
         id: toStr(item.id, "finding"),
-        category: toStr(
-          item.category,
-          "pr-blocker",
-        ) as BottleneckFinding["category"],
+        category: toStr(item.category, "pr-blocker") as BottleneckFinding["category"],
         severity: sev,
         summary: toStr(item.summary),
         metricValue: toFiniteNumber(item.metricValue),
-        ...(repoStr !== undefined ? { repository: repoStr } : {}),
-        ...(metricStr !== undefined ? { metric: metricStr } : {}),
-        ...(thresholdNum !== null ? { threshold: thresholdNum } : {}),
-        ...(topOffenders !== undefined ? { topOffenders } : {}),
+        ...(repoStr === undefined ? {} : { repository: repoStr }),
+        ...(metricStr === undefined ? {} : { metric: metricStr }),
+        ...(thresholdNum === null ? {} : { threshold: thresholdNum }),
+        ...(topOffenders === undefined ? {} : { topOffenders }),
       });
     }),
   );
@@ -297,10 +268,7 @@ export function sanitizeBottlenecksReport(
   const mainRedDurationMs = toNullableFiniteNumber(r.mainRedDurationMs);
   const mainRedByRepo = sanitizeMainRedByRepo(r.mainRedByRepo);
   const runnerQueueWait = sanitizeRunnerQueueWait(r.runnerQueueWait);
-  const kpiRollup = sanitizeKpiRollup(
-    r.kpiRollup as KpiRollup,
-    fallbackObservedAt,
-  );
+  const kpiRollup = sanitizeKpiRollup(r.kpiRollup as KpiRollup, fallbackObservedAt);
 
   return Object.freeze({
     schemaVersion: 1 as const,
@@ -313,7 +281,7 @@ export function sanitizeBottlenecksReport(
         ? { mainRedDurationMs: null }
         : {}),
     ...(Array.isArray(r.mainRedByRepo) ? { mainRedByRepo } : {}),
-    ...(runnerQueueWait !== undefined ? { runnerQueueWait } : {}),
+    ...(runnerQueueWait === undefined ? {} : { runnerQueueWait }),
     spendBreakdown: buildSanitizedSpendBreakdown(kpiRollup),
     wasteSummary: kpiRollup.wasteSummary,
   });
@@ -334,8 +302,7 @@ export function sanitizeTraceReport(
           const sp = asRecord(spEntry);
           return Object.freeze({
             spanId: toStr(sp.spanId),
-            parentSpanId:
-              typeof sp.parentSpanId === "string" ? sp.parentSpanId : null,
+            parentSpanId: typeof sp.parentSpanId === "string" ? sp.parentSpanId : null,
             name: toStr(sp.name, "span"),
             stage: toStr(sp.stage),
             lane: toStr(sp.lane),
@@ -345,12 +312,8 @@ export function sanitizeTraceReport(
             ...(typeof sp.repository === "string" && sp.repository.trim() !== ""
               ? { repository: sp.repository.trim() }
               : {}),
-            ...(typeof sp.entityKind === "string"
-              ? { entityKind: sp.entityKind }
-              : {}),
-            ...(typeof sp.entityId === "string"
-              ? { entityId: sp.entityId }
-              : {}),
+            ...(typeof sp.entityKind === "string" ? { entityKind: sp.entityKind } : {}),
+            ...(typeof sp.entityId === "string" ? { entityId: sp.entityId } : {}),
           });
         }),
       );

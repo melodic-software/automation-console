@@ -42,9 +42,7 @@ test("bottlenecks slice ranks KPI anomalies and PR blockers and formats --json /
   assert.ok(report.bottlenecks.length >= 4);
   assert.equal(report.bottlenecks[0]?.severity, "high");
 
-  const json = JSON.parse(
-    renderBottlenecksOutput(report, { ndjson: true }),
-  ) as {
+  const json = JSON.parse(renderBottlenecksOutput(report, { ndjson: true })) as {
     readonly kind: string;
     readonly kpiRollup: {
       readonly mergeQueue: { readonly evictedCount: number };
@@ -153,10 +151,7 @@ test("bottlenecks collapses duplicate failing check names and downgrades draft P
   const readyPr = byId.get("pr-blocked-acme/api-21");
   assert.equal(readyPr?.category, "pr-blocker");
   assert.equal(readyPr?.severity, "high");
-  assert.equal(
-    readyPr?.summary,
-    "PR #21 blocked on ci: CI Status failed (x4); Lint failed",
-  );
+  assert.equal(readyPr?.summary, "PR #21 blocked on ci: CI Status failed (x4); Lint failed");
 
   const draftCiPr = byId.get("pr-blocked-acme/api-22");
   assert.equal(draftCiPr?.category, "draft-pr");
@@ -193,9 +188,7 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
       repository: idx % 3 === 0 ? "acme/api" : "acme/web",
       job: `job-slow-${String(idx + 1).padStart(2, "0")}`,
       durationMs: 310_000 + idx * 15_000,
-      ...(idx === 11
-        ? { url: "https://github.com/acme/web/actions/runs/9012" }
-        : {}),
+      ...(idx === 11 ? { url: "https://github.com/acme/web/actions/runs/9012" } : {}),
     })),
   ];
 
@@ -204,9 +197,7 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
     events,
   });
 
-  const perfFinding = report.bottlenecks.find(
-    (b) => b.id === "kpi-perf-budget",
-  );
+  const perfFinding = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
   assert.ok(perfFinding, "expected kpi-perf-budget finding");
   assert.equal(perfFinding.repository, "fleet");
   assert.equal(perfFinding.metric, "perfBudget.durationMs");
@@ -215,10 +206,7 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
   assert.equal(perfFinding.topOffenders?.[0]?.job, "job-slow-12");
   assert.equal(perfFinding.topOffenders?.[0]?.repository, "acme/web");
   assert.equal(perfFinding.topOffenders?.[0]?.durationMs, 475_000);
-  assert.equal(
-    perfFinding.topOffenders?.[0]?.url,
-    "https://github.com/acme/web/actions/runs/9012",
-  );
+  assert.equal(perfFinding.topOffenders?.[0]?.url, "https://github.com/acme/web/actions/runs/9012");
   assert.equal(perfFinding.topOffenders?.[9]?.job, "job-slow-03");
   assert.equal(perfFinding.topOffenders?.[9]?.durationMs, 340_000);
   assert.equal("url" in (perfFinding.topOffenders?.[9] ?? {}), false);
@@ -234,9 +222,7 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
       },
     ],
   });
-  const soloPerf = singleRepoReport.bottlenecks.find(
-    (b) => b.id === "kpi-perf-budget",
-  );
+  const soloPerf = singleRepoReport.bottlenecks.find((b) => b.id === "kpi-perf-budget");
   assert.equal(soloPerf?.repository, "acme/solo");
   assert.equal(soloPerf?.topOffenders?.length, 1);
 
@@ -271,18 +257,13 @@ test("bottlenecks deduplicates OTel checks lane-outcomes missing repository agai
 
   assert.equal(report.kpiRollup.perfBudget.checksCount, 1);
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
-  const perfFinding = report.bottlenecks.find(
-    (b) => b.id === "kpi-perf-budget",
-  );
+  const perfFinding = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
   assert.ok(perfFinding);
   assert.equal(perfFinding.repository, "acme/api");
   assert.equal(perfFinding.topOffenders?.length, 1);
   assert.equal(perfFinding.topOffenders?.[0]?.job, "PR Require Checks");
   assert.equal(perfFinding.topOffenders?.[0]?.repository, "acme/api");
-  assert.equal(
-    perfFinding.topOffenders?.[0]?.url,
-    "https://github.com/acme/api/actions/runs/9001",
-  );
+  assert.equal(perfFinding.topOffenders?.[0]?.url, "https://github.com/acme/api/actions/runs/9001");
 });
 
 test("bottlenecks preserves distinct multi-shard agent-leg spans so breaching shards surface as offenders", () => {
@@ -315,9 +296,7 @@ test("bottlenecks preserves distinct multi-shard agent-leg spans so breaching sh
   assert.equal(report.kpiRollup.perfBudget.checksCount, 2);
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
   assert.equal(report.kpiRollup.perfBudget.maxDurationMs, 600_000);
-  const perfFinding = report.bottlenecks.find(
-    (b) => b.id === "kpi-perf-budget",
-  );
+  const perfFinding = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
   assert.ok(perfFinding);
   assert.equal(perfFinding.repository, "acme/api");
   assert.equal(perfFinding.topOffenders?.length, 1);
@@ -417,9 +396,7 @@ test("bottlenecks distinguishes sustained (>5m) from transient runner queue wait
 
   assert.equal(sustainedReport.runnerQueueWait?.sustained, true);
   assert.equal(sustainedReport.runnerQueueWait?.breachCount, 2);
-  const queueFinding = sustainedReport.bottlenecks.find(
-    (b) => b.id === "kpi-runner-queue-wait",
-  );
+  const queueFinding = sustainedReport.bottlenecks.find((b) => b.id === "kpi-runner-queue-wait");
   assert.ok(queueFinding);
   assert.equal(queueFinding.category, "runner-queue-wait");
   assert.equal(queueFinding.repository, "acme/api");
@@ -428,9 +405,7 @@ test("bottlenecks distinguishes sustained (>5m) from transient runner queue wait
   assert.equal(sustainedReport.mainRedDurationMs, 1_500_000);
   assert.equal(sustainedReport.mainRedByRepo?.[0]?.repository, "acme/api");
   assert.equal(sustainedReport.mainRedByRepo?.[1]?.repository, "acme/web");
-  const mainRedFinding = sustainedReport.bottlenecks.find(
-    (b) => b.id === "kpi-main-red",
-  );
+  const mainRedFinding = sustainedReport.bottlenecks.find((b) => b.id === "kpi-main-red");
   assert.ok(mainRedFinding);
   assert.match(mainRedFinding.summary, /acme\/api 20\.0m/u);
 });
@@ -481,9 +456,7 @@ test("bottlenecks surfaces max-turns and fallback-handoff spikes and exposes spe
     ],
   });
 
-  const maxTurnsFinding = report.bottlenecks.find(
-    (b) => b.id === "kpi-max-turns",
-  );
+  const maxTurnsFinding = report.bottlenecks.find((b) => b.id === "kpi-max-turns");
   assert.ok(maxTurnsFinding);
   assert.equal(maxTurnsFinding.category, "tokens");
   assert.equal(maxTurnsFinding.severity, "high");
@@ -491,9 +464,7 @@ test("bottlenecks surfaces max-turns and fallback-handoff spikes and exposes spe
   assert.match(maxTurnsFinding.summary, /2 run\(s\) hit max-turns/u);
   assert.match(maxTurnsFinding.summary, /\$5\.50 wasted/u);
 
-  const handoffFinding = report.bottlenecks.find(
-    (b) => b.id === "kpi-fallback-handoffs",
-  );
+  const handoffFinding = report.bottlenecks.find((b) => b.id === "kpi-fallback-handoffs");
   assert.ok(handoffFinding);
   assert.equal(handoffFinding.category, "tokens");
   assert.equal(handoffFinding.severity, "high");

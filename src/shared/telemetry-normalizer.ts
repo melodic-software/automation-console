@@ -88,7 +88,7 @@ function readNormalizedUsage(
         input: input ?? 0,
         output: output ?? 0,
         cacheRead: cacheRead ?? 0,
-        ...(cacheCreation !== undefined ? { cacheCreation } : {}),
+        ...(cacheCreation === undefined ? {} : { cacheCreation }),
       })
     : undefined;
 }
@@ -134,15 +134,8 @@ export function normalizeConsoleTelemetryRecord(
   const costUsd = readNonNegNum(rec.costUsd, rec.cost_usd, tokenUsage?.costUsd);
   const credential = normalizeCredentialField(rec);
   const stopReason = readTrimmedStr(rec.stopReason, rec.stop_reason);
-  const fallbackReason = readTrimmedStr(
-    rec.fallbackReason,
-    rec.fallback_reason,
-  );
-  const failureClass = readTrimmedStr(
-    rec.failureClass,
-    rec.failure_class,
-    rec.class,
-  );
+  const fallbackReason = readTrimmedStr(rec.fallbackReason, rec.fallback_reason);
+  const failureClass = readTrimmedStr(rec.failureClass, rec.failure_class, rec.class);
   const handoffReason = readTrimmedStr(rec.handoffReason, rec.handoff_reason);
   const turns = readNonNegNum(rec.turns, rec.num_turns, rec.turnsUsed);
   const maxTurns = readNonNegNum(rec.maxTurns, rec.max_turns);

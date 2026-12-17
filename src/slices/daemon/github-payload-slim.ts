@@ -110,9 +110,7 @@ export function slimPullDetail(raw: unknown): Record<string, unknown> {
     requested_reviewers: Array.isArray(pr.requested_reviewers)
       ? pr.requested_reviewers.map(() => null)
       : [],
-    requested_teams: Array.isArray(pr.requested_teams)
-      ? pr.requested_teams.map(() => null)
-      : [],
+    requested_teams: Array.isArray(pr.requested_teams) ? pr.requested_teams.map(() => null) : [],
   };
 }
 
@@ -154,9 +152,7 @@ export function slimCheckRunsResponse(raw: unknown): {
   }
   return {
     check_runs,
-    ...(typeof rec.total_count === "number"
-      ? { total_count: rec.total_count }
-      : {}),
+    ...(typeof rec.total_count === "number" ? { total_count: rec.total_count } : {}),
   };
 }
 
@@ -256,9 +252,7 @@ export function slimArtifactsResponse(raw: unknown): {
     }
   }
   return {
-    ...(typeof rec.total_count === "number"
-      ? { total_count: rec.total_count }
-      : {}),
+    ...(typeof rec.total_count === "number" ? { total_count: rec.total_count } : {}),
     artifacts,
   };
 }
@@ -277,9 +271,7 @@ export function slimCommitStatusResponse(raw: unknown): {
       statuses.push({
         context: st.context,
         state: st.state,
-        ...(typeof st.target_url === "string"
-          ? { target_url: st.target_url }
-          : {}),
+        ...(typeof st.target_url === "string" ? { target_url: st.target_url } : {}),
       });
     }
   }

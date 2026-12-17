@@ -73,16 +73,10 @@ export function mapClosedPrsToEvents(
       );
     }
     const headRef =
-      typeof asRecord(pr.head)?.ref === "string"
-        ? String(asRecord(pr.head)?.ref)
-        : "";
+      typeof asRecord(pr.head)?.ref === "string" ? String(asRecord(pr.head)?.ref) : "";
     const author = asRecord(pr.user);
-    const authorType =
-      typeof author?.type === "string" ? String(author.type) : "";
-    const authorLogin =
-      typeof author?.login === "string"
-        ? String(author.login).toLowerCase()
-        : "";
+    const authorType = typeof author?.type === "string" ? String(author.type) : "";
+    const authorLogin = typeof author?.login === "string" ? String(author.login).toLowerCase() : "";
     const labelNames = extractLabelNames(pr.labels);
     const hasHumanAuthoredLabel = labelNames.includes("human-authored");
     const hasManualIntervention =
@@ -125,15 +119,10 @@ export function buildSnapshotPrCiHoldEvents(
   for (const snap of snapshots) {
     const repoKey = `${snap.owner}/${snap.repo}`;
     for (const pr of snap.prs) {
-      if (
-        coveredKeys?.has(`${repoKey}#${pr.number}`) ||
-        coveredKeys?.has(`*#${pr.number}`)
-      ) {
+      if (coveredKeys?.has(`${repoKey}#${pr.number}`) || coveredKeys?.has(`*#${pr.number}`)) {
         continue;
       }
-      const failingChecks = pr.checks.filter(
-        (c) => c.state === "FAILURE",
-      ).length;
+      const failingChecks = pr.checks.filter((c) => c.state === "FAILURE").length;
       const held = failingChecks > 0;
       out.push(
         Object.freeze({

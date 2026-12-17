@@ -22,10 +22,7 @@ test("createLocalWorktreeCollector runs on cycle 1 and interval cadence, bounds 
   const porcelainLines: string[] = [];
 
   for (let i = 1; i <= 30; i += 1) {
-    const wtPath = path.join(
-      "/virtual/worktrees",
-      `wt-${String(i).padStart(2, "0")}`,
-    );
+    const wtPath = path.join("/virtual/worktrees", `wt-${String(i).padStart(2, "0")}`);
     const isPrunable = i === 29;
     const isLocked = i === 28;
     const isStale = i <= 5;
@@ -38,9 +35,7 @@ test("createLocalWorktreeCollector runs on cycle 1 and interval cadence, bounds 
       `HEAD ${"a".repeat(40)}`,
       `branch refs/heads/feat/wt-${i}`,
       ...(isLocked ? ["locked"] : []),
-      ...(isPrunable
-        ? ["prunable gitdir file points to non-existent location"]
-        : []),
+      ...(isPrunable ? ["prunable gitdir file points to non-existent location"] : []),
       "",
     );
   }
@@ -88,9 +83,7 @@ test("createLocalWorktreeCollector runs on cycle 1 and interval cadence, bounds 
   assert.ok(r1.entries[1]?.path.endsWith("wt-28"));
   assert.equal(r1.entries[1]?.locked, true);
   assert.ok(r1.entries[2]?.path.endsWith("wt-29"));
-  assert.ok(
-    r1.entries[2]?.reasons.some((reason) => reason.includes("prunable")),
-  );
+  assert.ok(r1.entries[2]?.reasons.some((reason) => reason.includes("prunable")));
 
   for (const cycleCount of [2, 3, 4, 5]) {
     const cached = collector.auditIfDue({
@@ -121,31 +114,19 @@ test("resolveLocalRepoCloneDir discovers ghq layout and refuses path traversal",
   );
   assert.equal(found, expected);
   assert.equal(
-    resolveLocalRepoCloneDir(
-      root,
-      { owner: "../evil", repo: "demo" },
-      () => true,
-    ),
+    resolveLocalRepoCloneDir(root, { owner: "../evil", repo: "demo" }, () => true),
     null,
   );
 });
 
 test("createMonitorDaemon wires live read-only local worktrees into MonitorDaemonState", async () => {
-  const dir = mkdtempSync(
-    path.join(os.tmpdir(), "automation-console-wt-live-"),
-  );
+  const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-wt-live-"));
   try {
     const repoDir = path.join(dir, "github.com", "acme", "local-svc");
     mkdirSync(repoDir, { recursive: true });
     execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
     execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
-    execFileSync("git", [
-      "-C",
-      repoDir,
-      "config",
-      "user.email",
-      "test@example.invalid",
-    ]);
+    execFileSync("git", ["-C", repoDir, "config", "user.email", "test@example.invalid"]);
     execFileSync("git", ["-C", repoDir, "config", "commit.gpgsign", "false"]);
     writeFileSync(path.join(repoDir, "README.md"), "# local\n");
     execFileSync("git", ["-C", repoDir, "add", "README.md"]);

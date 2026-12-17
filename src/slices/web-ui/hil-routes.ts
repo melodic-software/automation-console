@@ -7,6 +7,7 @@
 
 import { execFile } from "node:child_process";
 import type http from "node:http";
+
 import type { SseEventPublisher } from "./console-types.ts";
 import {
   ALLOWED_DISPATCH_INPUT_KEYS,
@@ -47,10 +48,7 @@ export interface HilHandlerContext {
   readonly port: number;
   readonly csrfToken: string;
   readonly sseHub: SseEventPublisher;
-  readonly sendJson: (
-    statusCode: number,
-    payload: Record<string, unknown>,
-  ) => void;
+  readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
   readonly hil?: HilRouteOptions | undefined;
 }
 
@@ -75,10 +73,7 @@ function defaultExecFile(
   });
 }
 
-export function handleSessionGet(
-  req: http.IncomingMessage,
-  ctx: HilHandlerContext,
-): void {
+export function handleSessionGet(req: http.IncomingMessage, ctx: HilHandlerContext): void {
   if (!isSameOriginRequest(req.headers, ctx.port)) {
     ctx.sendJson(403, { error: "Forbidden (cross-origin session request)" });
     return;
@@ -98,10 +93,7 @@ async function readHilJsonBody(
   req: http.IncomingMessage,
   ctx: HilHandlerContext,
 ): Promise<Record<string, unknown> | null> {
-  const contentType = (req.headers["content-type"] ?? "")
-    .split(";")[0]
-    ?.trim()
-    .toLowerCase();
+  const contentType = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
   if (contentType !== "application/json") {
     req.resume();
     ctx.sendJson(415, {
@@ -155,10 +147,7 @@ export async function handleHilDispatchPost(
     return;
   }
   const workflow = body.workflow;
-  if (
-    typeof workflow !== "string" ||
-    !new Set(caps.allowedWorkflows).has(workflow)
-  ) {
+  if (typeof workflow !== "string" || !new Set(caps.allowedWorkflows).has(workflow)) {
     ctx.sendJson(400, {
       error: "Workflow is not in the HIL dispatch allowlist",
     });
@@ -171,25 +160,14 @@ export async function handleHilDispatchPost(
   }
   const inputsCheck = validateDispatchInputs(
     body.inputs,
-    resolveAllowedSet(
-      ALLOWED_DISPATCH_INPUT_KEYS,
-      ctx.hil?.allowedDispatchInputs,
-    ),
+    resolveAllowedSet(ALLOWED_DISPATCH_INPUT_KEYS, ctx.hil?.allowedDispatchInputs),
   );
   if (!inputsCheck.ok) {
     ctx.sendJson(400, { error: inputsCheck.error });
     return;
   }
 
-  const args: string[] = [
-    "workflow",
-    "run",
-    workflow,
-    "--repo",
-    repository,
-    "--ref",
-    ref,
-  ];
+  const args: string[] = ["workflow", "run", workflow, "--repo", repository, "--ref", ref];
   for (const [key, value] of Object.entries(inputsCheck.inputs)) {
     args.push("-f", `${key}=${value}`);
   }
@@ -281,25 +259,14 @@ export async function handleHilSignalPost(
     return;
   }
   const label = body.label;
-  if (
-    typeof label !== "string" ||
-    !(ALLOWED_HIL_LABELS as readonly string[]).includes(label)
-  ) {
+  if (typeof label !== "string" || !(ALLOWED_HIL_LABELS as readonly string[]).includes(label)) {
     ctx.sendJson(400, { error: "label is not in the HIL signal allowlist" });
     return;
   }
 
   const ghCommand = targetKind === "issue" ? "issue" : "pr";
   const labelFlag = action === "add-label" ? "--add-label" : "--remove-label";
-  const args = [
-    ghCommand,
-    "edit",
-    String(targetNumber),
-    "--repo",
-    repository,
-    labelFlag,
-    label,
-  ];
+  const args = [ghCommand, "edit", String(targetNumber), "--repo", repository, labelFlag, label];
   const execImpl = ctx.hil?.execFileImpl ?? defaultExecFile;
   try {
     await execImpl("gh", args, { shell: false, timeout: GH_EXEC_TIMEOUT_MS });

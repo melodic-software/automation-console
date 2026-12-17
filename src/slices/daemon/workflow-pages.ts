@@ -18,10 +18,7 @@ export function mergeAndDedupeRuns(
       if (id !== null) {
         const index = seenIds.get(id);
         if (index !== undefined) {
-          if (
-            Number(run.run_attempt ?? 1) >
-            Number(merged[index]?.run_attempt ?? 1)
-          )
+          if (Number(run.run_attempt ?? 1) > Number(merged[index]?.run_attempt ?? 1))
             merged[index] = run;
           continue;
         }
@@ -49,13 +46,8 @@ export async function fetchWorkflowFileRuns(params: {
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?per_page=${STAGE_RUNS_PER_PAGE}`,
       { project: slimWorkflowRunsResponse },
     );
-    const runs = Array.isArray(res.data?.workflow_runs)
-      ? res.data.workflow_runs
-      : [];
-    if (
-      res.hasNextPage ||
-      (res.hasNextPage === undefined && runs.length >= STAGE_RUNS_PER_PAGE)
-    )
+    const runs = Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [];
+    if (res.hasNextPage || (res.hasNextPage === undefined && runs.length >= STAGE_RUNS_PER_PAGE))
       params.onLimit?.(`${workflowFile} · ${runs.length} recent runs`);
     return runs;
   } catch (error) {

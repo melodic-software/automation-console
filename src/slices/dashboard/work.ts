@@ -22,23 +22,17 @@ export function shortName(vm: Model, repo: string) {
     : leaf;
 }
 function focus(q: Query, repo: string) {
-  return q.repo
-    ? ""
-    : `<a href="${target(q, "overview", { repo })}">Focus repository</a>`;
+  return q.repo ? "" : `<a href="${target(q, "overview", { repo })}">Focus repository</a>`;
 }
 function configType(c: RepoConventionSummary) {
   if (!c.hasAutomationConfig) return "Not configured";
   if (!c.configValid) return "Invalid";
-  if (
-    c.enabledStages.includes("work") ||
-    c.enabledStages.includes("work-implementation")
-  ) {
+  if (c.enabledStages.includes("work") || c.enabledStages.includes("work-implementation")) {
     return "Work configured";
   }
   if (
     c.enabledStages.length === 1 &&
-    (c.enabledStages[0] === "checks" ||
-      c.enabledStages[0] === "repository-checks")
+    (c.enabledStages[0] === "checks" || c.enabledStages[0] === "repository-checks")
   ) {
     return "Checks only";
   }
@@ -51,8 +45,8 @@ export function issueCount(r: RepoFleetStatus) {
   return r.openReadyIssues;
 }
 function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
-  const repo = r.repository,
-    config = vm.repoConventions.find((c) => c.repository === repo);
+  const repo = r.repository;
+  const config = vm.repoConventions.find((c) => c.repository === repo);
   const wip = `${r.activeWipSlots}/${r.maxConcurrent}`;
   const over = r.activeWipSlots > r.maxConcurrent;
   const filters = [r.prCount ? "Open PRs" : "No PRs"];
@@ -63,8 +57,7 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
   return {
     id: repo,
     cells: [
-      shortName(vm, repo) +
-        (r.stale ? " (stale)" : r.gaps?.length ? " (partial)" : ""),
+      shortName(vm, repo) + (r.stale ? " (stale)" : r.gaps?.length ? " (partial)" : ""),
       r.prCount,
       r.readyCount,
       r.waitingCount,
@@ -79,9 +72,7 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
       "Open PRs": r.prCount,
       "Ready / waiting / blocked": `${r.readyCount} / ${r.waitingCount} / ${r.blockedCount}`,
       "PRs / limit": wip + (r.defaultLimit ? " (default limit)" : ""),
-      Coverage: r.stale
-        ? "Stale"
-        : r.gaps?.map((g) => g.reason).join(" · ") || "No gaps reported",
+      Coverage: r.stale ? "Stale" : r.gaps?.map((g) => g.reason).join(" · ") || "No gaps reported",
       "Last complete read": r.lastSuccessAt ?? "Unknown",
       "Claimed / available": "Unknown · open PRs include drafts",
       "Ready issues": issueCount(r),
@@ -89,8 +80,7 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
       "Oldest PR": duration(r.oldestPrAgeMs ?? null),
       "CI regressions": r.ciRegressions.join(", ") || "None",
       "Unattended merge disabled":
-        r.unattendedMergeDemotions?.map((x) => `#${x.number}`).join(", ") ||
-        "None",
+        r.unattendedMergeDemotions?.map((x) => `#${x.number}`).join(", ") || "None",
       Observed: r.observedAt,
     },
     links:
@@ -108,15 +98,7 @@ export function repositories(vm: Model, q: Query): Listing {
         a.repository.localeCompare(b.repository),
     );
   return {
-    columns: [
-      "Repository",
-      "PRs",
-      "Ready",
-      "Wait",
-      "Blocked",
-      "PRs / limit",
-      "Issues",
-    ],
+    columns: ["Repository", "PRs", "Ready", "Wait", "Blocked", "PRs / limit", "Issues"],
     rows: rows.map((r) => repoRow(vm, q, r)),
     filter: "Activity",
     group: "Workflow",
@@ -139,11 +121,7 @@ export function configuration(vm: Model, q: Query): Listing {
       .filter((c) => inScope(q, c.repository))
       .map((c) => {
         const valid = c.hasAutomationConfig && c.configValid;
-        const status = !c.hasAutomationConfig
-          ? "Missing"
-          : valid
-            ? "Valid"
-            : "Invalid";
+        const status = c.hasAutomationConfig ? (valid ? "Valid" : "Invalid") : "Missing";
         return {
           id: c.repository,
           filter: configType(c),
@@ -178,7 +156,7 @@ export function configuration(vm: Model, q: Query): Listing {
   };
 }
 function numberOf(a: BottleneckFinding) {
-  return a.summary.match(/\bPR\s+#(\d+)\b/iu)?.[1];
+  return /\bPR\s+#(\d+)\b/iu.exec(a.summary)?.[1];
 }
 export function alertsFor(vm: Model, q: Query) {
   const rank = { high: 0, medium: 1, low: 2 };
@@ -208,10 +186,7 @@ export function alerts(vm: Model, q: Query): Listing {
     group: "Category",
     note:
       ["high", "medium", "low"]
-        .map(
-          (level) =>
-            `${rows.filter((a) => a.severity === level).length} ${level}`,
-        )
+        .map((level) => `${rows.filter((a) => a.severity === level).length} ${level}`)
         .join(" · ") + (q.repo ? " · Directly attributed alerts only" : ""),
     empty: "No alerts assigned to this scope.",
     rows: rows.map((a) => {
@@ -222,19 +197,14 @@ export function alerts(vm: Model, q: Query): Listing {
         links += `<a href="${target(q, "pulls", { repo, open: `${repo}#${pr}`, q: `#${pr}` })}">Inspect PR</a>`;
       if (a.id === "kpi-max-turns")
         links += `<a href="${target(q, "limits")}">Turn limit costs</a>`;
-      if (a.category === "perf-budget")
-        links += `<a href="${target(q, "slow")}">Slow checks</a>`;
+      if (a.category === "perf-budget") links += `<a href="${target(q, "slow")}">Slow checks</a>`;
       return {
         id: a.id,
         cells: [
           alertTitle(a),
           badge(
             a.severity,
-            a.severity === "high"
-              ? "danger"
-              : a.severity === "medium"
-                ? "warn"
-                : "neutral",
+            a.severity === "high" ? "danger" : a.severity === "medium" ? "warn" : "neutral",
           ),
           repo ? shortName(vm, repo) : "Combined",
           categoryName(a.category),
@@ -255,22 +225,14 @@ export function alerts(vm: Model, q: Query): Listing {
 export function pulls(vm: Model, q: Query): Listing {
   const rows: Row[] = [];
   const findings = alertsFor(vm, q);
-  for (const r of vm.snapshot.status.repositories.filter((x) =>
-    inScope(q, x.repository),
-  )) {
+  for (const r of vm.snapshot.status.repositories.filter((x) => inScope(q, x.repository))) {
     const repo = r.repository;
     for (const v of r.verdicts) {
       if (!v || !Number.isInteger(v.number)) continue;
       const pr = `#${v.number}`;
-      const a = findings.find(
-        (x) => x.repository === repo && numberOf(x) === String(v.number),
-      );
+      const a = findings.find((x) => x.repository === repo && numberOf(x) === String(v.number));
       const status =
-        v.status === "BLOCKED"
-          ? "Blocked"
-          : v.status === "READY"
-            ? "Ready"
-            : "Waiting";
+        v.status === "BLOCKED" ? "Blocked" : v.status === "READY" ? "Ready" : "Waiting";
       const reason =
         v.status === "BLOCKED"
           ? (v.reasons ?? []).join(" · ")
@@ -287,8 +249,7 @@ export function pulls(vm: Model, q: Query): Listing {
                 ? `${v.pendingChecks.length} pending checks`
                 : "Waiting"
             : "Ready";
-      const tone =
-        status === "Blocked" ? "danger" : status === "Ready" ? "ok" : "warn";
+      const tone = status === "Blocked" ? "danger" : status === "Ready" ? "ok" : "warn";
       rows.push({
         id: repo + pr,
         filter: status,
@@ -317,24 +278,15 @@ export function pulls(vm: Model, q: Query): Listing {
         },
         links:
           focus(q, repo) +
-          (a
-            ? `<a href="${target(q, "alerts", { repo, open: a.id, q: a.id })}">PR alert</a>`
-            : ""),
+          (a ? `<a href="${target(q, "alerts", { repo, open: a.id, q: a.id })}">PR alert</a>` : ""),
       });
     }
   }
   return {
-    columns: [
-      "PR",
-      "Status",
-      q.repo ? "Reason" : "Repository",
-      q.repo ? "Alert" : "Reason",
-    ],
+    columns: ["PR", "Status", q.repo ? "Reason" : "Repository", q.repo ? "Alert" : "Reason"],
     filter: "Status",
     group: q.repo ? "Alert" : "Repository",
-    rows: rows.sort(
-      (a, b) => Number(b.filter === "Blocked") - Number(a.filter === "Blocked"),
-    ),
+    rows: rows.sort((a, b) => Number(b.filter === "Blocked") - Number(a.filter === "Blocked")),
     empty: "No open PR details reported.",
   };
 }

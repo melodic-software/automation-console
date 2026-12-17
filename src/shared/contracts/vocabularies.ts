@@ -23,24 +23,16 @@ export const PROVIDER_IDS = Object.freeze([
 ] as const);
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
-export const CAPABILITY_TIERS = Object.freeze([
-  "frontier",
-  "balanced",
-  "fast",
-] as const);
+export const CAPABILITY_TIERS = Object.freeze(["frontier", "balanced", "fast"] as const);
 export type CapabilityTier = (typeof CAPABILITY_TIERS)[number];
-export const DEFAULT_CAPABILITY_TIER: Exclude<CapabilityTier, "fast"> =
-  "balanced";
-export const CAPABILITY_TIER_RANK: Readonly<Record<CapabilityTier, number>> =
-  Object.freeze({ fast: 1, balanced: 2, frontier: 3 });
+export const DEFAULT_CAPABILITY_TIER: Exclude<CapabilityTier, "fast"> = "balanced";
+export const CAPABILITY_TIER_RANK: Readonly<Record<CapabilityTier, number>> = Object.freeze({
+  fast: 1,
+  balanced: 2,
+  frontier: 3,
+});
 
-export const EFFORT_LEVELS = Object.freeze([
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const);
+export const EFFORT_LEVELS = Object.freeze(["low", "medium", "high", "xhigh", "max"] as const);
 export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
 export const WORK_TYPES = Object.freeze([
@@ -195,8 +187,7 @@ export const CANONICAL_TRANSCRIPT_KINDS = Object.freeze([
   "log",
   "session.result",
 ] as const);
-export type CanonicalTranscriptKind =
-  (typeof CANONICAL_TRANSCRIPT_KINDS)[number];
+export type CanonicalTranscriptKind = (typeof CANONICAL_TRANSCRIPT_KINDS)[number];
 
 export const AUTONOMY_TIERS = Object.freeze([1, 2, 3] as const);
 export type AutonomyTier = (typeof AUTONOMY_TIERS)[number];

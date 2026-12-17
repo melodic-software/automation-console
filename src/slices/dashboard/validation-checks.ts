@@ -45,8 +45,7 @@ function makeCheck(
 export function buildValidationChecks(
   snapshot: NormalizedDashboardSnapshot,
 ): readonly ValidationCheckItem[] {
-  const { status, bottlenecks, traces, budget, collector, repoConventions } =
-    snapshot;
+  const { status, bottlenecks, traces, budget, collector, repoConventions } = snapshot;
 
   const tokenSource = collector?.tokenSource ?? null;
   const authCheck =
@@ -85,12 +84,9 @@ export function buildValidationChecks(
   const discoveryMode = collector?.discoveryMode ?? "offline";
   const errorCount = collector?.errors.length ?? 0;
   const cycleCount = collector?.cycleCount ?? 0;
-  const isInitializing =
-    collector !== null && discoveryMode !== "offline" && cycleCount === 0;
+  const isInitializing = collector !== null && discoveryMode !== "offline" && cycleCount === 0;
   const orgLabel = collector?.org ? `org:${collector.org}` : discoveryMode;
-  const withConfig = repoConventions.filter(
-    (c) => c.hasAutomationConfig,
-  ).length;
+  const withConfig = repoConventions.filter((c) => c.hasAutomationConfig).length;
   const discoveryStatus: ValidationCheckItem["status"] =
     status.summary.repoCount > 0 ? "pass" : "info";
   const discoveryCheck = makeCheck(
@@ -116,11 +112,7 @@ export function buildValidationChecks(
       "offline",
       "No live GitHub API budget telemetry attached",
     );
-  } else if (
-    budget.limit !== null &&
-    budget.limit > 0 &&
-    budget.remaining !== null
-  ) {
+  } else if (budget.limit !== null && budget.limit > 0 && budget.remaining !== null) {
     const headroom = Math.max(0, Math.min(1, budget.remaining / budget.limit));
     const totalCalls = budget.requestsSent + budget.notModifiedHits;
     const cacheRate = totalCalls > 0 ? budget.notModifiedHits / totalCalls : 0;
@@ -181,12 +173,8 @@ export function buildValidationChecks(
               "Rendered from static input snapshot",
             );
 
-  const invalidConventions = repoConventions.filter(
-    (c) => c.hasAutomationConfig && !c.configValid,
-  );
-  const validConventions = repoConventions.filter(
-    (c) => c.hasAutomationConfig && c.configValid,
-  );
+  const invalidConventions = repoConventions.filter((c) => c.hasAutomationConfig && !c.configValid);
+  const validConventions = repoConventions.filter((c) => c.hasAutomationConfig && c.configValid);
   const configCheck =
     repoConventions.length === 0
       ? makeCheck(
@@ -223,10 +211,7 @@ export function buildValidationChecks(
   let oldestAgeMs: number | null = null;
   let totalStalePrs = 0;
   for (const repo of status.repositories) {
-    if (
-      typeof repo.oldestPrAgeMs === "number" &&
-      Number.isFinite(repo.oldestPrAgeMs)
-    ) {
+    if (typeof repo.oldestPrAgeMs === "number" && Number.isFinite(repo.oldestPrAgeMs)) {
       if (oldestAgeMs === null || repo.oldestPrAgeMs > oldestAgeMs) {
         oldestAgeMs = repo.oldestPrAgeMs;
       }
@@ -268,10 +253,7 @@ export function buildValidationChecks(
               `All ${status.summary.totalPrs} open PR(s) within 24h age threshold`,
             );
 
-  const totalSpans = traces.traces.reduce(
-    (sum, tr) => sum + tr.spans.length,
-    0,
-  );
+  const totalSpans = traces.traces.reduce((sum, tr) => sum + tr.spans.length, 0);
   const totalRuns = bottlenecks.kpiRollup.workflowSkipRepeat.totalRuns;
   const totalMerges = bottlenecks.kpiRollup.autonomousMerge.totalMerges;
   const telemetryCheck =
@@ -305,9 +287,7 @@ export function buildValidationChecks(
   const demotionCheck =
     !demotedRepos.length &&
     (errorCount ||
-      status.repositories.some(
-        (r) => r.stale || r.gaps?.some((g) => g.source === "Issues"),
-      ))
+      status.repositories.some((r) => r.stale || r.gaps?.some((g) => g.source === "Issues")))
       ? makeCheck(
           "unattended-merge",
           "Unattended Merge",

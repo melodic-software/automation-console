@@ -41,16 +41,11 @@ test("extractZipEntries unpacks stored (method 0) and deflated (method 8) entrie
 
   const extracted = extractZipEntries(zip);
   assert.equal(extracted.length, 2);
-  const byName = new Map(
-    extracted.map((e) => [e.name, Buffer.from(e.data).toString("utf8")]),
-  );
+  const byName = new Map(extracted.map((e) => [e.name, Buffer.from(e.data).toString("utf8")]));
   assert.equal(parseJsonlText(byName.get("stored.jsonl") ?? "").length, 1);
   assert.equal(parseJsonlText(byName.get("deflated.jsonl") ?? "").length, 2);
 
-  assert.throws(
-    () => extractZipEntries(new Uint8Array([1, 2, 3, 4])),
-    /Invalid ZIP archive/u,
-  );
+  assert.throws(() => extractZipEntries(new Uint8Array([1, 2, 3, 4])), /Invalid ZIP archive/u);
 });
 
 test("GitHubEtagClient.downloadBinary follows 302 redirect WITHOUT leaking Authorization header", async () => {
@@ -77,8 +72,7 @@ test("GitHubEtagClient.downloadBinary follows 302 redirect WITHOUT leaking Autho
         return new Response(null, {
           status: 302,
           headers: {
-            location:
-              "https://pipelines.blob.example.test/artifacts/555.zip?sig=abc",
+            location: "https://pipelines.blob.example.test/artifacts/555.zip?sig=abc",
             "x-ratelimit-limit": "5000",
             "x-ratelimit-remaining": "4990",
           },
@@ -88,20 +82,12 @@ test("GitHubEtagClient.downloadBinary follows 302 redirect WITHOUT leaking Autho
     },
   });
 
-  const downloaded = await client.downloadBinary?.(
-    "/repos/acme/app/actions/artifacts/555/zip",
-  );
+  const downloaded = await client.downloadBinary?.("/repos/acme/app/actions/artifacts/555/zip");
   assert.ok(downloaded instanceof Uint8Array);
   assert.equal(calls.length, 2);
   assert.equal(calls[0]?.redirect, "manual");
-  assert.equal(
-    calls[0]?.headers.authorization,
-    "Bearer ghs_secret_redirect_token_999",
-  );
-  assert.equal(
-    calls[1]?.url,
-    "https://pipelines.blob.example.test/artifacts/555.zip?sig=abc",
-  );
+  assert.equal(calls[0]?.headers.authorization, "Bearer ghs_secret_redirect_token_999");
+  assert.equal(calls[1]?.url, "https://pipelines.blob.example.test/artifacts/555.zip?sig=abc");
   assert.equal(calls[1]?.headers.authorization, undefined);
   assert.equal(extractZipEntries(downloaded).length, 1);
 
@@ -135,12 +121,8 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
   const artifactSpan = buildOtlpSpanRecord({
     traceparent: artCtx.traceparent,
     spanName: "automation.work.artifact",
-    startTimeUnixNano: String(
-      BigInt(Date.parse("2026-12-05T11:00:00Z")) * 1_000_000n,
-    ),
-    endTimeUnixNano: String(
-      BigInt(Date.parse("2026-12-05T11:01:30Z")) * 1_000_000n,
-    ),
+    startTimeUnixNano: String(BigInt(Date.parse("2026-12-05T11:00:00Z")) * 1_000_000n),
+    endTimeUnixNano: String(BigInt(Date.parse("2026-12-05T11:01:30Z")) * 1_000_000n),
     statusCode: "OK",
     attributes: {
       ...buildAutomationSpanAttributes({
@@ -490,16 +472,12 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
   const stages = summarizeLifecycleStages(traces, status, rollup1);
   assert.equal(stages.length, 7);
   for (const stage of stages) {
-    assert.ok(
-      stage.spanCount >= 1,
-      `expected live span for lifecycle stage ${stage.id}`,
-    );
+    assert.ok(stage.spanCount >= 1, `expected live span for lifecycle stage ${stage.id}`);
   }
   const workStage = stages.find((s) => s.id === "work");
   assert.equal(
-    traces.traces
-      .flatMap((t) => t.spans)
-      .filter((s) => s.name === "work-implementation (acme/app)").length,
+    traces.traces.flatMap((t) => t.spans).filter((s) => s.name === "work-implementation (acme/app)")
+      .length,
     0,
   );
   assert.ok((workStage?.spanCount ?? 0) >= 1);
@@ -524,11 +502,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
     token: "ghs_native_field_token",
     fetchImpl: async (url, init) => {
       const target = String(url);
-      if (
-        target.endsWith(
-          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-        )
-      ) {
+      if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
       if (target.endsWith("/graphql")) {
@@ -562,9 +536,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
                     {
                       number: 3,
                       issueFieldValues: {
-                        nodes: [
-                          { name: "backlog", field: { name: "Work status" } },
-                        ],
+                        nodes: [{ name: "backlog", field: { name: "Work status" } }],
                       },
                     },
                   ],
@@ -619,11 +591,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
     token: "ghs_failing_token",
     fetchImpl: async (url) => {
       const target = String(url);
-      if (
-        target.endsWith(
-          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-        )
-      ) {
+      if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
       if (target.endsWith("/graphql")) {
@@ -699,12 +667,8 @@ test("mapWorkflowRunsToEvents scopes synthetic traceId by repository so identica
 
   const report = queryTraces([...repoAEvents, ...repoBEvents], { observedAt });
   assert.equal(report.traces.length, 2);
-  const alphaTrace = report.traces.find((t) =>
-    t.spans.some((s) => s.name.includes("acme/alpha")),
-  );
-  const betaTrace = report.traces.find((t) =>
-    t.spans.some((s) => s.name.includes("acme/beta")),
-  );
+  const alphaTrace = report.traces.find((t) => t.spans.some((s) => s.name.includes("acme/alpha")));
+  const betaTrace = report.traces.find((t) => t.spans.some((s) => s.name.includes("acme/beta")));
   assert.ok(alphaTrace && betaTrace);
   assert.notEqual(alphaTrace.traceId, betaTrace.traceId);
   assert.equal(alphaTrace.spanCount, 2);
@@ -804,15 +768,9 @@ test("createTelemetryCollector applies snapshot pr-ci-hold fallback per (reposit
 
   const ciHolds = events.filter((e) => e.kind === "pr-ci-hold");
   assert.equal(ciHolds.length, 3);
-  const alpha42 = ciHolds.filter(
-    (e) => e.repository === "acme/alpha" && e.prNumber === 42,
-  );
-  const alpha43 = ciHolds.filter(
-    (e) => e.repository === "acme/alpha" && e.prNumber === 43,
-  );
-  const beta42 = ciHolds.filter(
-    (e) => e.repository === "acme/beta" && e.prNumber === 42,
-  );
+  const alpha42 = ciHolds.filter((e) => e.repository === "acme/alpha" && e.prNumber === 42);
+  const alpha43 = ciHolds.filter((e) => e.repository === "acme/alpha" && e.prNumber === 43);
+  const beta42 = ciHolds.filter((e) => e.repository === "acme/beta" && e.prNumber === 42);
   assert.equal(alpha42.length, 1);
   assert.equal(alpha42[0]?.holdCount, 2);
   assert.equal(alpha43.length, 1);
@@ -888,10 +846,7 @@ test("extractZipEntries bounds failed inflate CPU work, rejects overlapping/dupl
     twoValid.readUInt16LE(firstCd + 30) +
     twoValid.readUInt16LE(firstCd + 32);
   twoValid.writeUInt32LE(firstOffset, secondCd + 42);
-  assert.throws(
-    () => extractZipEntries(twoValid),
-    /duplicate Local File Header offset/u,
-  );
+  assert.throws(() => extractZipEntries(twoValid), /duplicate Local File Header offset/u);
 
   // 3. Overlapping local header/payload range pointing inside another entry is rejected.
   const overlapZip = Buffer.from(
@@ -912,10 +867,7 @@ test("extractZipEntries bounds failed inflate CPU work, rejects overlapping/dupl
   overlapZip.writeUInt32LE(0x04034b50, ovFirst + 10);
   overlapZip.writeUInt16LE(0, ovFirst + 10 + 26);
   overlapZip.writeUInt16LE(0, ovFirst + 10 + 28);
-  assert.throws(
-    () => extractZipEntries(overlapZip),
-    /overlapping entry ranges/u,
-  );
+  assert.throws(() => extractZipEntries(overlapZip), /overlapping entry ranges/u);
 
   // 4. Declared entry size exceeding maxTotalBytes skips only that entry and still extracts later siblings.
   const partialZip = Buffer.from(

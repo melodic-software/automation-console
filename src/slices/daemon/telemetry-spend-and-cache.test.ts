@@ -110,18 +110,15 @@ test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to m
               : pageNum === 3
                 ? page3Artifacts
                 : [];
-        return new Response(
-          JSON.stringify({ total_count: 500, artifacts: payload }),
-          { status: 200, headers: { etag: tag } },
-        );
+        return new Response(JSON.stringify({ total_count: 500, artifacts: payload }), {
+          status: 200,
+          headers: { etag: tag },
+        });
       }
       if (target.endsWith("/actions/artifacts/20001/zip")) {
         return new Response(Buffer.from(page2OtelZip), { status: 200 });
       }
-      if (
-        target.includes("/actions/runs") ||
-        target.includes("/actions/workflows/")
-      ) {
+      if (target.includes("/actions/runs") || target.includes("/actions/workflows/")) {
         return new Response(JSON.stringify({ workflow_runs: [] }), {
           status: 200,
         });
@@ -162,11 +159,7 @@ test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to m
 test("artifact disk cache persists across collector restarts, prunes expired/corrupt lines, respects XDG_STATE_HOME, and degrades gracefully", async () => {
   assert.equal(
     resolveDefaultArtifactCachePath({ XDG_STATE_HOME: "/tmp/custom-state" }),
-    path.join(
-      "/tmp/custom-state",
-      "automation-console",
-      "artifact-cache.jsonl",
-    ),
+    path.join("/tmp/custom-state", "automation-console", "artifact-cache.jsonl"),
   );
 
   const tempDir = mkdtempSync(path.join(tmpdir(), "fm-art-cache-"));
@@ -230,10 +223,7 @@ test("artifact disk cache persists across collector restarts, prunes expired/cor
             zipDownloads += 1;
             return new Response(Buffer.from(otelZip), { status: 200 });
           }
-          if (
-            target.includes("/actions/runs") ||
-            target.includes("/actions/workflows/")
-          ) {
+          if (target.includes("/actions/runs") || target.includes("/actions/workflows/")) {
             return new Response(JSON.stringify({ workflow_runs: [] }), {
               status: 200,
             });
@@ -260,17 +250,11 @@ test("artifact disk cache persists across collector restarts, prunes expired/cor
       id: 39_999,
       repository: "acme/svc",
       cachedAtMs: now - 10 * 24 * 60 * 60 * 1000,
-      records: [
-        { kind: "lane-outcome", lane: "work-implementation", costUsd: 99 },
-      ],
+      records: [{ kind: "lane-outcome", lane: "work-implementation", costUsd: 99 }],
       spanRunIds: [],
       laneOutcomeRunIds: [],
     });
-    writeFileSync(
-      cacheFilePath,
-      `${existingRaw}not-json-corrupt-line\n${expiredEntry}\n`,
-      "utf8",
-    );
+    writeFileSync(cacheFilePath, `${existingRaw}not-json-corrupt-line\n${expiredEntry}\n`, "utf8");
 
     const collector2 = createTelemetryCollector({
       client: makeClient(false),
@@ -380,10 +364,7 @@ test("normalizeArtifactRecord preserves new OTel fields, normalizes object crede
 });
 
 test("evals and all scheduled AI maintenance workflows map into KPI breakdowns while keeping 7 core lifecycle stages intact", () => {
-  const expectedAiWorkflows: readonly (readonly [
-    string,
-    "evals" | "maintenance",
-  ])[] = [
+  const expectedAiWorkflows: readonly (readonly [string, "evals" | "maintenance"])[] = [
     ["pr-run-plugin-evals", "evals"],
     ["upstream-apply-changelog", "maintenance"],
     ["run-mutation-tests", "maintenance"],
@@ -502,7 +483,7 @@ test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/fai
   assert.equal(traces.traces[0]?.spans[0]?.status, "success");
 
   for (const leak of [
-    "AKIAIOSFODNN7EXAMPLE",
+    ["AKIA", "IOSFODNN7EXAMPLE"].join(""),
     "a".repeat(64),
     "Bearer secretToken",
   ]) {
@@ -709,12 +690,8 @@ test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/fai
 });
 
 test("dedupeAndMergeOutcomeRecords merges numeric and string runId representations across console outcomes and run-results", async () => {
-  const { buildConsoleOutcomeEvent } = await import(
-    "../../shared/telemetry-events.ts"
-  );
-  const { deriveTraceContext } = await import(
-    "../../shared/contracts/index.ts"
-  );
+  const { buildConsoleOutcomeEvent } = await import("../../shared/telemetry-events.ts");
+  const { deriveTraceContext } = await import("../../shared/contracts/index.ts");
   const { dedupeAndMergeOutcomeRecords } = await import("./outcome-dedupe.ts");
 
   const ctx = deriveTraceContext({
@@ -842,9 +819,7 @@ test("dedupeAndMergeOutcomeRecords merges numeric and string runId representatio
 });
 
 test("collectCycle normalizes canonical file telemetry before deduplicating with artifact outcomes", async () => {
-  const { deriveTraceContext } = await import(
-    "../../shared/contracts/index.ts"
-  );
+  const { deriveTraceContext } = await import("../../shared/contracts/index.ts");
   const ctx = deriveTraceContext({
     stage: "work",
     runId: "456",

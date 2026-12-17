@@ -81,15 +81,12 @@ export function renderDodScorecardSection(scorecard: DodScorecard): string {
     </section>`;
 }
 
-export function renderPerfOffendersSection(
-  bottlenecks: BottlenecksReport,
-): string {
+export function renderPerfOffendersSection(bottlenecks: BottlenecksReport): string {
   const perfFinding = bottlenecks.bottlenecks.find(
     (item) => item.id === "kpi-perf-budget" || item.category === "perf-budget",
   );
   const offenders = perfFinding?.topOffenders ?? [];
-  const thresholdMs =
-    perfFinding?.threshold ?? bottlenecks.kpiRollup.perfBudget.budgetMs;
+  const thresholdMs = perfFinding?.threshold ?? bottlenecks.kpiRollup.perfBudget.budgetMs;
   const thresholdSec = Math.round(thresholdMs / 1000);
   const totalBreaches = bottlenecks.kpiRollup.perfBudget.budgetBreaches;
 
@@ -102,10 +99,7 @@ export function renderPerfOffendersSection(
 
   const rows = offenders
     .map((offender, idx) => {
-      const overMs = Math.max(
-        0,
-        offender.durationMs - (offender.budgetMs ?? thresholdMs),
-      );
+      const overMs = Math.max(0, offender.durationMs - (offender.budgetMs ?? thresholdMs));
       const safeUrl = sanitizeExternalHref(offender.url);
       const linkCell = safeUrl
         ? `<a class="action-link" href="${escapeHtml(safeUrl)}" rel="noopener noreferrer" target="_blank">View run</a>`
@@ -128,9 +122,7 @@ export function renderPerfOffendersSection(
     </section>`;
 }
 
-export function renderBottlenecksSection(
-  bottlenecks: BottlenecksReport,
-): string {
+export function renderBottlenecksSection(bottlenecks: BottlenecksReport): string {
   let highCount = 0;
   let mediumCount = 0;
   let lowCount = 0;
@@ -152,11 +144,7 @@ export function renderBottlenecksSection(
   const rows = bottlenecks.bottlenecks
     .map((item) => {
       const sevTone: MetricTone =
-        item.severity === "high"
-          ? "danger"
-          : item.severity === "medium"
-            ? "warn"
-            : "neutral";
+        item.severity === "high" ? "danger" : item.severity === "medium" ? "warn" : "neutral";
       return `<tr><td><span class="${tonePillClass(sevTone)}">${escapeHtml(item.severity)}</span></td><td><code>${escapeHtml(item.category)}</code></td><td>${escapeHtml(item.repository ?? "fleet")}</td><td>${escapeHtml(item.summary)}</td></tr>`;
     })
     .join("");
@@ -175,17 +163,11 @@ export function renderBottlenecksSection(
     </section>`;
 }
 
-export function renderTracesSection(
-  traces: TraceQueryReport,
-  safeApiUrl: string | null,
-): string {
+export function renderTracesSection(traces: TraceQueryReport, safeApiUrl: string | null): string {
   const flatSpans = traces.traces.flatMap((tr) =>
     tr.spans.map((sp, idx) => ({
       traceId: tr.traceId,
-      entity:
-        tr.entityKind && tr.entityId
-          ? `${tr.entityKind}#${tr.entityId}`
-          : "n/a",
+      entity: tr.entityKind && tr.entityId ? `${tr.entityKind}#${tr.entityId}` : "n/a",
       span: sp,
       order: idx,
     })),
@@ -201,8 +183,7 @@ export function renderTracesSection(
 
   const traceRows = displayed
     .map(({ traceId, entity, span }) => {
-      const dur =
-        span.durationMs === null ? "n/a" : formatDurationMs(span.durationMs);
+      const dur = span.durationMs === null ? "n/a" : formatDurationMs(span.durationMs);
       return `<tr><td><code>${escapeHtml(traceId.slice(0, 12))}</code></td><td>${escapeHtml(entity)}</td><td><code>${escapeHtml(span.stage || "-")}</code></td><td>${escapeHtml(span.name)}</td><td>${escapeHtml(span.status)}</td><td>${escapeHtml(dur)}</td></tr>`;
     })
     .join("");
@@ -235,9 +216,7 @@ function worktreePriority(entry: WorktreeAuditEntry): number {
   let score = 0;
   if (entry.dirty) score += 100;
   if (entry.locked) score += 50;
-  if (
-    entry.reasons.some((r) => r.includes("prunable") || r.includes("missing"))
-  ) {
+  if (entry.reasons.some((r) => r.includes("prunable") || r.includes("missing"))) {
     score += 30;
   }
   if (entry.stale) score += 20;
@@ -251,8 +230,7 @@ export function renderWorktreesSection(
 ): string {
   const entries = worktrees?.entries ?? [];
   const sorted = [...entries].sort(
-    (a, b) =>
-      worktreePriority(b) - worktreePriority(a) || a.path.localeCompare(b.path),
+    (a, b) => worktreePriority(b) - worktreePriority(a) || a.path.localeCompare(b.path),
   );
   const displayed = sorted.slice(0, MAX_WORKTREE_HTML_ROWS);
 

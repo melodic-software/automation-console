@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -98,24 +91,11 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
       `${JSON.stringify(span)}\n${JSON.stringify({ kind: "e2e-lead-time", leadTimeMs: 600_000 })}\n`,
     );
 
-    const statusJson = await runCli([
-      "status",
-      "--snapshot",
-      snapshotPath,
-      "--json",
-    ]);
+    const statusJson = await runCli(["status", "--snapshot", snapshotPath, "--json"]);
     assert.equal(statusJson.exitCode, 0);
-    assert.equal(
-      (JSON.parse(statusJson.stdout) as { readonly kind: string }).kind,
-      "status",
-    );
+    assert.equal((JSON.parse(statusJson.stdout) as { readonly kind: string }).kind, "status");
 
-    const statusPretty = await runCli([
-      "status",
-      "--snapshot",
-      snapshotPath,
-      "--pretty",
-    ]);
+    const statusPretty = await runCli(["status", "--snapshot", snapshotPath, "--pretty"]);
     assert.match(statusPretty.stdout, /Repository status/u);
 
     const bottlenecksJson = await runCli([
@@ -138,47 +118,25 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
       600_000,
     );
 
-    const traceJson = await runCli([
-      "trace",
-      "--telemetry",
-      telemetryPath,
-      "--pr",
-      "12",
-      "--json",
-    ]);
+    const traceJson = await runCli(["trace", "--telemetry", telemetryPath, "--pr", "12", "--json"]);
     assert.equal(traceJson.exitCode, 0);
     assert.equal(
-      (JSON.parse(traceJson.stdout) as { readonly traces: readonly unknown[] })
-        .traces.length,
+      (JSON.parse(traceJson.stdout) as { readonly traces: readonly unknown[] }).traces.length,
       1,
     );
 
     const repoDir = path.join(dir, "repo");
     execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
     execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
-    execFileSync("git", [
-      "-C",
-      repoDir,
-      "config",
-      "user.email",
-      "test@example.invalid",
-    ]);
+    execFileSync("git", ["-C", repoDir, "config", "user.email", "test@example.invalid"]);
     execFileSync("git", ["-C", repoDir, "config", "commit.gpgsign", "false"]);
     writeFileSync(path.join(repoDir, "a.txt"), "ok\n");
     execFileSync("git", ["-C", repoDir, "add", "a.txt"]);
     execFileSync("git", ["-C", repoDir, "commit", "-q", "-m", "init"]);
 
-    const wtJson = await runCli([
-      "worktree-audit",
-      "--repo-dir",
-      repoDir,
-      "--json",
-    ]);
+    const wtJson = await runCli(["worktree-audit", "--repo-dir", repoDir, "--json"]);
     assert.equal(wtJson.exitCode, 0);
-    assert.equal(
-      (JSON.parse(wtJson.stdout) as { readonly readOnly: boolean }).readOnly,
-      true,
-    );
+    assert.equal((JSON.parse(wtJson.stdout) as { readonly readOnly: boolean }).readOnly, true);
 
     const serveOnce = await runCli([
       "serve",
@@ -195,53 +153,43 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
       /^http:\/\/127\.0\.0\.1:\d+$/u,
     );
 
-    const liveBottlenecks = await runCli(
-      ["bottlenecks", "--repo", "org/app", "--json"],
-      {
-        token: null,
-        fetchImpl: async (url) => {
-          const target = String(url);
-          if (
-            target.endsWith(
-              "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-            )
-          ) {
-            return new Response(
-              JSON.stringify([
-                {
-                  number: 77,
-                  head: { sha: SHA },
-                  base: { ref: "main" },
-                  draft: false,
-                },
-              ]),
-              { status: 200 },
-            );
-          }
-          if (target.endsWith("/pulls/77")) {
-            return new Response(
-              JSON.stringify({ number: 77, mergeable: true }),
-              { status: 200 },
-            );
-          }
-          if (target.endsWith("/pulls/77/reviews?per_page=100")) {
-            return new Response(JSON.stringify([]), { status: 200 });
-          }
+    const liveBottlenecks = await runCli(["bottlenecks", "--repo", "org/app", "--json"], {
+      token: null,
+      fetchImpl: async (url) => {
+        const target = String(url);
+        if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
           return new Response(
-            JSON.stringify({
-              check_runs: [
-                {
-                  name: "CI Status",
-                  status: "completed",
-                  conclusion: "failure",
-                },
-              ],
-            }),
+            JSON.stringify([
+              {
+                number: 77,
+                head: { sha: SHA },
+                base: { ref: "main" },
+                draft: false,
+              },
+            ]),
             { status: 200 },
           );
-        },
+        }
+        if (target.endsWith("/pulls/77")) {
+          return new Response(JSON.stringify({ number: 77, mergeable: true }), { status: 200 });
+        }
+        if (target.endsWith("/pulls/77/reviews?per_page=100")) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            check_runs: [
+              {
+                name: "CI Status",
+                status: "completed",
+                conclusion: "failure",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
       },
-    );
+    });
     assert.equal(liveBottlenecks.exitCode, 0);
     const livePayload = JSON.parse(liveBottlenecks.stdout) as {
       readonly bottlenecks: readonly { readonly category: string }[];
@@ -296,21 +244,13 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
       singleEventPath,
       `${JSON.stringify({ kind: "e2e-lead-time", leadTimeMs: 900_000 })}\n`,
     );
-    const dashSingleEvent = await runCli([
-      "dashboard",
-      "--input",
-      singleEventPath,
-    ]);
+    const dashSingleEvent = await runCli(["dashboard", "--input", singleEventPath]);
     assert.equal(dashSingleEvent.exitCode, 0);
     assert.match(dashSingleEvent.stdout, /15\.0m \/ 15\.0m/u);
 
     const singleSpanPath = path.join(dir, "single-span.jsonl");
     writeFileSync(singleSpanPath, `${JSON.stringify(span)}\n`);
-    const dashSingleSpan = await runCli([
-      "dashboard",
-      "--input",
-      singleSpanPath,
-    ]);
+    const dashSingleSpan = await runCli(["dashboard", "--input", singleSpanPath]);
     assert.equal(dashSingleSpan.exitCode, 0);
     assert.match(dashSingleSpan.stdout, /automation\.pr-pipeline/u);
     assert.match(dashSingleSpan.stdout, /1 spans/u);
@@ -322,11 +262,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
         token: null,
         fetchImpl: async (url) => {
           const target = String(url);
-          if (
-            target.endsWith(
-              "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-            )
-          ) {
+          if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
             return new Response(
               JSON.stringify([
                 {
@@ -340,10 +276,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
             );
           }
           if (target.endsWith("/pulls/77")) {
-            return new Response(
-              JSON.stringify({ number: 77, mergeable: true }),
-              { status: 200 },
-            );
+            return new Response(JSON.stringify({ number: 77, mergeable: true }), { status: 200 });
           }
           if (target.endsWith("/pulls/77/reviews?per_page=100")) {
             return new Response(JSON.stringify([]), { status: 200 });
@@ -367,10 +300,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
     assert.match(dashLiveRepoWithTelemetry.stdout, /org\/app/u);
     assert.match(dashLiveRepoWithTelemetry.stdout, /PR #77 blocked/u);
     assert.match(dashLiveRepoWithTelemetry.stdout, /10\.0m \/ 10\.0m/u);
-    assert.match(
-      dashLiveRepoWithTelemetry.stdout,
-      /Observed: 2026-12-05T14:30:00\.000Z/u,
-    );
+    assert.match(dashLiveRepoWithTelemetry.stdout, /Observed: 2026-12-05T14:30:00\.000Z/u);
 
     const dashServe = await runCli([
       "dashboard",
@@ -393,10 +323,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
       assert.match(serveInfo.url, /^http:\/\/127\.0\.0\.1:\d+$/u);
       const res = await fetch(`${serveInfo.url}/`);
       assert.equal(res.status, 200);
-      assert.match(
-        res.headers.get("content-security-policy") ?? "",
-        /default-src 'none'/u,
-      );
+      assert.match(res.headers.get("content-security-policy") ?? "", /default-src 'none'/u);
       const servedHtml = await res.text();
       assert.match(servedHtml, /7\.0m \/ 7\.0m/u);
     } finally {
@@ -489,11 +416,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
         },
       }),
     );
-    const dashPoisoned = await runCli([
-      "dashboard",
-      "--input",
-      poisonedInputPath,
-    ]);
+    const dashPoisoned = await runCli(["dashboard", "--input", poisonedInputPath]);
     assert.equal(dashPoisoned.exitCode, 0);
     assert.doesNotMatch(dashPoisoned.stdout, /<script\b/iu);
     assert.doesNotMatch(dashPoisoned.stdout, /<img src=x/iu);
@@ -516,17 +439,7 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
   });
 
   const liveServe = await runCli(
-    [
-      "dashboard",
-      "--serve",
-      "--org",
-      "acme",
-      "--interval",
-      "1",
-      "--port",
-      "0",
-      "--json",
-    ],
+    ["dashboard", "--serve", "--org", "acme", "--interval", "1", "--port", "0", "--json"],
     {
       token: null,
       fetchImpl: async (url) => {
@@ -560,11 +473,7 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
             { status: 200, headers: { etag: '"cfg-live"' } },
           );
         }
-        if (
-          target.endsWith(
-            "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-          )
-        ) {
+        if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
           prPullCount += 1;
           const prs =
             prPullCount === 1
@@ -607,10 +516,9 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
           });
         }
         if (/\/pulls\/\d+\/reviews/u.test(target)) {
-          return new Response(
-            JSON.stringify([{ user: { login: "rev" }, state: "APPROVED" }]),
-            { status: 200 },
-          );
+          return new Response(JSON.stringify([{ user: { login: "rev" }, state: "APPROVED" }]), {
+            status: 200,
+          });
         }
         return new Response(
           JSON.stringify({
@@ -654,15 +562,11 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
       }[];
     }
 
-    let state1 = (await (
-      await fetch(`${meta.url}/api/state`)
-    ).json()) as ApiStatePayload;
+    let state1 = (await (await fetch(`${meta.url}/api/state`)).json()) as ApiStatePayload;
     for (let i = 0; i < 40; i += 1) {
       if ((state1.snapshot.collector?.cycleCount ?? 0) >= 1) break;
       await new Promise((r) => setTimeout(r, 25));
-      state1 = (await (
-        await fetch(`${meta.url}/api/state`)
-      ).json()) as ApiStatePayload;
+      state1 = (await (await fetch(`${meta.url}/api/state`)).json()) as ApiStatePayload;
     }
     assert.equal(state1.snapshot.status.summary.totalPrs, 1);
     assert.equal(state1.repoConventions[0]?.repository, "acme/live-app");
@@ -686,9 +590,7 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
     let state2 = state1;
     for (let i = 0; i < 20; i += 1) {
       await new Promise((r) => setTimeout(r, 150));
-      state2 = (await (
-        await fetch(`${meta.url}/api/state`)
-      ).json()) as ApiStatePayload;
+      state2 = (await (await fetch(`${meta.url}/api/state`)).json()) as ApiStatePayload;
       if (state2.snapshot.status.summary.totalPrs === 2) break;
     }
     assert.equal(state2.snapshot.status.summary.totalPrs, 2);
@@ -703,9 +605,7 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
 });
 
 test("bin/automation-console.mjs runs 100% standalone without node_modules", () => {
-  const dir = mkdtempSync(
-    path.join(os.tmpdir(), "automation-console-zero-install-"),
-  );
+  const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-zero-install-"));
   try {
     const pkgRoot = path.resolve(import.meta.dirname, "..");
     const consoleDest = path.join(dir, "automation-console");
@@ -758,13 +658,7 @@ test("automation-console dashboard --serve --repos-root serves live local worktr
     mkdirSync(repoDir, { recursive: true });
     execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
     execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
-    execFileSync("git", [
-      "-C",
-      repoDir,
-      "config",
-      "user.email",
-      "test@example.invalid",
-    ]);
+    execFileSync("git", ["-C", repoDir, "config", "user.email", "test@example.invalid"]);
     execFileSync("git", ["-C", repoDir, "config", "commit.gpgsign", "false"]);
     writeFileSync(path.join(repoDir, "README.md"), "# local\n");
     execFileSync("git", ["-C", repoDir, "add", "README.md"]);
@@ -785,8 +679,7 @@ test("automation-console dashboard --serve --repos-root serves live local worktr
       ],
       {
         token: null,
-        fetchImpl: async () =>
-          new Response(JSON.stringify([]), { status: 200 }),
+        fetchImpl: async () => new Response(JSON.stringify([]), { status: 200 }),
       },
     );
     try {
@@ -801,15 +694,11 @@ test("automation-console dashboard --serve --repos-root serves live local worktr
           };
         };
       }
-      let apiState = (await (
-        await fetch(`${meta.url}/api/state`)
-      ).json()) as WorktreeState;
+      let apiState = (await (await fetch(`${meta.url}/api/state`)).json()) as WorktreeState;
       for (let i = 0; i < 40; i += 1) {
         if ((apiState.snapshot.collector?.cycleCount ?? 0) >= 1) break;
         await new Promise((r) => setTimeout(r, 25));
-        apiState = (await (
-          await fetch(`${meta.url}/api/state`)
-        ).json()) as WorktreeState;
+        apiState = (await (await fetch(`${meta.url}/api/state`)).json()) as WorktreeState;
       }
       assert.equal(apiState.snapshot.worktrees.totalWorktrees, 1);
       assert.equal(apiState.snapshot.worktrees.dirtyCount, 1);
@@ -833,15 +722,7 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
 
   const startedAt = Date.now();
   const liveServe = await runCli(
-    [
-      "dashboard",
-      "--serve",
-      "--repo",
-      "acme/slow-repo",
-      "--port",
-      "0",
-      "--json",
-    ],
+    ["dashboard", "--serve", "--repo", "acme/slow-repo", "--port", "0", "--json"],
     {
       token: null,
       fetchImpl: async () => {
@@ -877,9 +758,7 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
       readonly repoCount: number;
       readonly collector: { readonly cycleCount: number };
     }
-    const healthInit = (await (
-      await fetch(`${meta.url}/healthz`)
-    ).json()) as HealthPayload;
+    const healthInit = (await (await fetch(`${meta.url}/healthz`)).json()) as HealthPayload;
     assert.equal(healthInit.ok, true);
     assert.equal(healthInit.initializing, true);
     assert.equal(healthInit.cycleCount, 0);
@@ -893,9 +772,7 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
     let healthReady = healthInit;
     for (let i = 0; i < 40; i += 1) {
       await new Promise((r) => setTimeout(r, 25));
-      healthReady = (await (
-        await fetch(`${meta.url}/healthz`)
-      ).json()) as HealthPayload;
+      healthReady = (await (await fetch(`${meta.url}/healthz`)).json()) as HealthPayload;
       if (healthReady.cycleCount >= 1) break;
     }
     assert.equal(healthReady.ok, true);
@@ -908,16 +785,7 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
   }
 
   const onceServe = await runCli(
-    [
-      "dashboard",
-      "--serve",
-      "--once",
-      "--repo",
-      "acme/once-repo",
-      "--port",
-      "0",
-      "--json",
-    ],
+    ["dashboard", "--serve", "--once", "--repo", "acme/once-repo", "--port", "0", "--json"],
     {
       token: null,
       fetchImpl: async () => {
@@ -937,10 +805,7 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
   assert.equal(onceMeta.repoCount, 1);
 
   for (const badPort of ["abc", "8775x", "70000"]) {
-    await assert.rejects(
-      () => runCli(["serve", "--port", badPort]),
-      /--port must be an integer/u,
-    );
+    await assert.rejects(() => runCli(["serve", "--port", badPort]), /--port must be an integer/u);
   }
   await assert.rejects(
     () => runCli(["bottlenecks", "--perf-budget-ms", "abc"]),

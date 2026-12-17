@@ -28,10 +28,9 @@ function positiveInt(value: number | undefined, fallback: number): number {
  * Create a repository-partitioned LRU cache with the same surface as `createLruCache`.
  * `entries()` yields each repository's entries oldest first.
  */
-export function createRepoPartitionedCache<
-  K,
-  V extends { readonly repository: string },
->(limits: RepoPartitionedCacheLimits): BoundedLruCache<K, V> {
+export function createRepoPartitionedCache<K, V extends { readonly repository: string }>(
+  limits: RepoPartitionedCacheLimits,
+): BoundedLruCache<K, V> {
   const perRepoCap = positiveInt(limits.maxEntriesPerRepo, 1);
   const totalCap = positiveInt(limits.maxEntries, 1);
   const byteCap = positiveInt(limits.maxBytes, Number.POSITIVE_INFINITY);
@@ -75,8 +74,7 @@ export function createRepoPartitionedCache<
   }
 
   function set(key: K, value: V, bytes = 0): boolean {
-    const entryBytes =
-      Number.isFinite(bytes) && bytes > 0 ? Math.trunc(bytes) : 0;
+    const entryBytes = Number.isFinite(bytes) && bytes > 0 ? Math.trunc(bytes) : 0;
     removeKey(key);
     if (entryBytes > byteCap) return false;
     let partition = partitions.get(value.repository);
@@ -88,10 +86,7 @@ export function createRepoPartitionedCache<
     repoByKey.set(key, value.repository);
     totalBytes += entryBytes;
     while (partition.size > perRepoCap) evictOldest(partition);
-    while (
-      repoByKey.size > 0 &&
-      (repoByKey.size > totalCap || totalBytes > byteCap)
-    ) {
+    while (repoByKey.size > 0 && (repoByKey.size > totalCap || totalBytes > byteCap)) {
       evictOldest(largestPartition());
     }
     return true;

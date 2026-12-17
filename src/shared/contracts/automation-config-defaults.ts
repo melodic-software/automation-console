@@ -10,9 +10,9 @@ import {
 } from "./automation-config-types.ts";
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER } from "./domain-values.ts";
 
-export const DEFAULT_STAGE_ROUTING: Readonly<
-  Record<string, StageExecutionConfig>
-> = Object.freeze<Readonly<Record<string, StageExecutionConfig>>>({
+export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig>> = Object.freeze<
+  Readonly<Record<string, StageExecutionConfig>>
+>({
   "work-triage": Object.freeze<StageExecutionConfig>({
     enabled: true,
     profile: { capabilityTier: "balanced" },
@@ -168,11 +168,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig =
       protectedPathPrefixes: [".github/workflows/", "schemas/"],
     },
     reviewers: {
-      trustedBots: [
-        "github-actions[bot]",
-        "dependabot[bot]",
-        "chatgpt-codex-connector[bot]",
-      ],
+      trustedBots: ["github-actions[bot]", "dependabot[bot]", "chatgpt-codex-connector[bot]"],
     },
     extensions: {},
   });

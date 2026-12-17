@@ -4,6 +4,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 
 export const VERSION = "0.1.0";
@@ -74,9 +75,7 @@ export interface CollectionConfig {
 function parseWholeNumber(raw: string, name: string, min: number): number {
   const value = Number(raw);
   if (!/^\d+$/u.test(raw.trim()) || value < min) {
-    throw new RangeError(
-      `${name} must be a whole number >= ${min} (got "${raw}")`,
-    );
+    throw new RangeError(`${name} must be a whole number >= ${min} (got "${raw}")`);
   }
   return value;
 }
@@ -104,33 +103,21 @@ export function resolveCollectionConfig(
     values["interval-ms"] === undefined &&
     envInterval !== undefined
       ? parseWholeNumber(envInterval, "AUTOMATION_CONSOLE_INTERVAL", 1) * 1000
-      : parsePollIntervalMs(
-          values.interval,
-          values["interval-ms"],
-          file.pollIntervalMs,
-        );
+      : parsePollIntervalMs(values.interval, values["interval-ms"], file.pollIntervalMs);
   const envEnabled = env.AUTOMATION_CONSOLE_ENABLED?.trim().toLowerCase() || "";
-  if (
-    envEnabled &&
-    !["on", "off", "true", "false", "1", "0"].includes(envEnabled)
-  ) {
-    throw new RangeError(
-      `AUTOMATION_CONSOLE_ENABLED must be on or off (got "${envEnabled}")`,
-    );
+  if (envEnabled && !["on", "off", "true", "false", "1", "0"].includes(envEnabled)) {
+    throw new RangeError(`AUTOMATION_CONSOLE_ENABLED must be on or off (got "${envEnabled}")`);
   }
   const reserveRaw =
-    values["budget-reserve"] ??
-    (env.AUTOMATION_CONSOLE_BUDGET_RESERVE?.trim() || undefined);
+    values["budget-reserve"] ?? (env.AUTOMATION_CONSOLE_BUDGET_RESERVE?.trim() || undefined);
   const budgetReserve =
-    reserveRaw !== undefined
-      ? parseWholeNumber(reserveRaw, "--budget-reserve", 0)
-      : file.budgetReserve;
+    reserveRaw === undefined
+      ? file.budgetReserve
+      : parseWholeNumber(reserveRaw, "--budget-reserve", 0);
   return Object.freeze({
-    enabled: envEnabled
-      ? ["on", "true", "1"].includes(envEnabled)
-      : (file.enabled ?? true),
+    enabled: envEnabled ? ["on", "true", "1"].includes(envEnabled) : (file.enabled ?? true),
     pollIntervalMs,
-    ...(budgetReserve !== undefined ? { budgetReserve } : {}),
+    ...(budgetReserve === undefined ? {} : { budgetReserve }),
   });
 }
 
@@ -180,9 +167,7 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
   });
 }
 
-export function parseRepoFlags(
-  rawRepos: readonly string[] | undefined,
-): MonitoredRepoConfig[] {
+export function parseRepoFlags(rawRepos: readonly string[] | undefined): MonitoredRepoConfig[] {
   const out: MonitoredRepoConfig[] = [];
   for (const item of rawRepos ?? []) {
     const [owner, repo] = item.split("/");
@@ -227,9 +212,7 @@ export function parsePollIntervalMs(
   return DEFAULT_INTERVAL_MS;
 }
 
-export function loadSnapshotFile(
-  snapshotPath: string | undefined,
-): RepoSnapshotInput[] {
+export function loadSnapshotFile(snapshotPath: string | undefined): RepoSnapshotInput[] {
   if (!snapshotPath) return [];
   if (!existsSync(snapshotPath)) {
     throw new Error(`snapshot file not found: ${snapshotPath}`);
@@ -243,7 +226,5 @@ export function loadSnapshotFile(
   ) {
     return (parsed as { repositories: RepoSnapshotInput[] }).repositories;
   }
-  throw new Error(
-    "snapshot file must contain an array of repository snapshots",
-  );
+  throw new Error("snapshot file must contain an array of repository snapshots");
 }

@@ -20,9 +20,7 @@ function hasVerifiedPassingCiChecks(pr: PrSnapshotIR): boolean {
     ciChecks.some((check) => check.state === "SUCCESS") &&
     ciChecks.every(
       (check) =>
-        check.state === "SUCCESS" ||
-        check.state === "SKIPPED" ||
-        check.state === "NEUTRAL",
+        check.state === "SUCCESS" || check.state === "SKIPPED" || check.state === "NEUTRAL",
     )
   );
 }
@@ -51,9 +49,7 @@ function carryForwardPriorPassingCi(
     changed = true;
     return Object.freeze({ ...pr, hadPreviousPassingCi: true });
   });
-  return changed
-    ? Object.freeze({ ...snapshot, prs: Object.freeze(prs) })
-    : snapshot;
+  return changed ? Object.freeze({ ...snapshot, prs: Object.freeze(prs) }) : snapshot;
 }
 
 export interface CollectRepoSnapshotsBatchInput {
@@ -85,53 +81,38 @@ export async function collectRepoSnapshotsBatch(
       if (!targetKeys.has(key)) input.snapshotByRepo.delete(key);
     }
   }
-  const outcomes = await runWithConcurrency(
-    input.targets,
-    input.concurrency,
-    async (target) => {
-      const repoKey = `${target.owner}/${target.repo}`;
-      const convention = input.conventionByRepo.get(repoKey);
-      const warnings: CollectorErrorEntry[] = [];
-      try {
-        const snap = input.fetchRepo
-          ? await input.fetchRepo(target, input.observedAt)
-          : await fetchRepoSnapshot(
-              input.client,
-              target,
-              input.observedAt,
-              convention,
-              (warning) =>
-                warnings.push(
-                  Object.freeze({
-                    repository: repoKey,
-                    message: scrubToken(warning, input.token),
-                  }),
-                ),
-            );
-        return { repoKey, snap, warnings, error: null as string | null };
-      } catch (error) {
-        return {
-          repoKey,
-          snap: null,
-          warnings,
-          error: scrubToken(
-            error instanceof Error ? error.message : String(error),
-            input.token,
-          ),
-        };
-      }
-    },
-  );
+  const outcomes = await runWithConcurrency(input.targets, input.concurrency, async (target) => {
+    const repoKey = `${target.owner}/${target.repo}`;
+    const convention = input.conventionByRepo.get(repoKey);
+    const warnings: CollectorErrorEntry[] = [];
+    try {
+      const snap = input.fetchRepo
+        ? await input.fetchRepo(target, input.observedAt)
+        : await fetchRepoSnapshot(input.client, target, input.observedAt, convention, (warning) =>
+            warnings.push(
+              Object.freeze({
+                repository: repoKey,
+                message: scrubToken(warning, input.token),
+              }),
+            ),
+          );
+      return { repoKey, snap, warnings, error: null as string | null };
+    } catch (error) {
+      return {
+        repoKey,
+        snap: null,
+        warnings,
+        error: scrubToken(error instanceof Error ? error.message : String(error), input.token),
+      };
+    }
+  });
 
   const snapshots: RepoSnapshotInput[] = [];
   for (const outcome of outcomes) {
     input.cycleErrors.push(...outcome.warnings);
     if (outcome.snap !== null) {
       const previousSnapshot = input.snapshotByRepo.get(outcome.repoKey);
-      const enrichedSnap = carryForwardPriorPassingCi(
-        outcome.snap,
-        previousSnapshot,
-      );
+      const enrichedSnap = carryForwardPriorPassingCi(outcome.snap, previousSnapshot);
       const lastSuccessAt =
         enrichedSnap.gaps?.length || outcome.warnings.length
           ? previousSnapshot?.lastSuccessAt

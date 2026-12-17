@@ -20,10 +20,8 @@ export function normalizeRawPrCheckState(
   rawStatus: unknown,
   rawConclusion: unknown,
 ): "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE" {
-  const conclusion =
-    typeof rawConclusion === "string" ? rawConclusion.trim().toUpperCase() : "";
-  const status =
-    typeof rawStatus === "string" ? rawStatus.trim().toUpperCase() : "";
+  const conclusion = typeof rawConclusion === "string" ? rawConclusion.trim().toUpperCase() : "";
+  const status = typeof rawStatus === "string" ? rawStatus.trim().toUpperCase() : "";
 
   if (conclusion === "SUCCESS") return "SUCCESS";
   if (conclusion === "SKIPPED") return "SKIPPED";
@@ -56,9 +54,7 @@ export function normalizeRawPrCheckState(
  * Prepare a raw GitHub PR payload for `parseGitHubPrSnapshot` so owner approval gates,
  * pending check states (`WAITING`/`REQUESTED`), and `priorCommitRollups` are preserved.
  */
-export function prepareRawPrSnapshotPayload(
-  raw: Record<string, unknown>,
-): Record<string, unknown> {
+export function prepareRawPrSnapshotPayload(raw: Record<string, unknown>): Record<string, unknown> {
   const rawChecks = Array.isArray(raw.checks) ? raw.checks : [];
   let derivedOwnerGatePending = false;
   const normalizedChecks = rawChecks.map((entry) => {
@@ -73,10 +69,7 @@ export function prepareRawPrSnapshotPayload(
       entry.kind === "code-review-gate" || OWNER_GATE_NAMES.has(name)
         ? "code-review-gate"
         : "check";
-    const state = normalizeRawPrCheckState(
-      entry.status ?? entry.state,
-      entry.conclusion,
-    );
+    const state = normalizeRawPrCheckState(entry.status ?? entry.state, entry.conclusion);
     if (kind === "code-review-gate" && state === "PENDING") {
       derivedOwnerGatePending = true;
     }
@@ -88,20 +81,14 @@ export function prepareRawPrSnapshotPayload(
     };
   });
 
-  const priorRollups = Array.isArray(raw.priorCommitRollups)
-    ? raw.priorCommitRollups
-    : [];
+  const priorRollups = Array.isArray(raw.priorCommitRollups) ? raw.priorCommitRollups : [];
   const hadPreviousPassingCi =
-    (typeof raw.hadPreviousPassingCi === "boolean" &&
-      raw.hadPreviousPassingCi) ||
+    (typeof raw.hadPreviousPassingCi === "boolean" && raw.hadPreviousPassingCi) ||
     priorRollups.some(
-      (item) =>
-        typeof item === "string" && item.trim().toUpperCase() === "SUCCESS",
+      (item) => typeof item === "string" && item.trim().toUpperCase() === "SUCCESS",
     );
   const ownerGatePending =
-    typeof raw.ownerGatePending === "boolean"
-      ? raw.ownerGatePending
-      : derivedOwnerGatePending;
+    typeof raw.ownerGatePending === "boolean" ? raw.ownerGatePending : derivedOwnerGatePending;
 
   return {
     ...raw,

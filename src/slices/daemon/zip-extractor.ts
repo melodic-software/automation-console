@@ -55,10 +55,7 @@ function readUint32LE(buf: Uint8Array, offset: number): number {
 
 function findEndOfCentralDirectory(buf: Uint8Array): number {
   if (buf.length < EOCD_MIN_SIZE) return -1;
-  const minOffset = Math.max(
-    0,
-    buf.length - EOCD_MIN_SIZE - MAX_EOCD_COMMENT_BYTES,
-  );
+  const minOffset = Math.max(0, buf.length - EOCD_MIN_SIZE - MAX_EOCD_COMMENT_BYTES);
   for (let i = buf.length - EOCD_MIN_SIZE; i >= minOffset; i -= 1) {
     if (readUint32LE(buf, i) === EOCD_SIGNATURE) {
       const commentLen = readUint16LE(buf, i + 20);
@@ -79,18 +76,12 @@ export function extractZipEntries(
   options: ExtractZipOptions = {},
 ): readonly ExtractedZipEntry[] {
   const maxEntries = Math.max(1, options.maxEntries ?? MAX_ZIP_ENTRIES);
-  const maxEntryBytes = Math.max(
-    1,
-    options.maxEntryBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES,
-  );
+  const maxEntryBytes = Math.max(1, options.maxEntryBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES);
   const maxTotalBytes = Math.max(
     maxEntryBytes,
     options.maxTotalBytes ?? MAX_TOTAL_UNCOMPRESSED_BYTES,
   );
-  const maxArchiveBytes = Math.max(
-    1,
-    options.maxArchiveBytes ?? MAX_ZIP_ARCHIVE_BYTES,
-  );
+  const maxArchiveBytes = Math.max(1, options.maxArchiveBytes ?? MAX_ZIP_ARCHIVE_BYTES);
   if (zipBytes.byteLength > maxArchiveBytes) {
     throw new Error(
       `Invalid ZIP archive: size ${zipBytes.byteLength} exceeds maximum ${maxArchiveBytes} bytes`,
@@ -126,9 +117,7 @@ export function extractZipEntries(
 
   for (
     let i = 0;
-    i < totalEntries &&
-    scannedEntries < maxScannedEntries &&
-    entries.length < maxEntries;
+    i < totalEntries && scannedEntries < maxScannedEntries && entries.length < maxEntries;
     i += 1
   ) {
     scannedEntries += 1;
@@ -173,20 +162,12 @@ export function extractZipEntries(
 
     const localNameLen = readUint16LE(zipBytes, localHeaderOffset + 26);
     const localExtraLen = readUint16LE(zipBytes, localHeaderOffset + 28);
-    const dataStart =
-      localHeaderOffset +
-      LOCAL_HEADER_FIXED_SIZE +
-      localNameLen +
-      localExtraLen;
+    const dataStart = localHeaderOffset + LOCAL_HEADER_FIXED_SIZE + localNameLen + localExtraLen;
     const dataEnd = dataStart + compressedSize;
     if (dataEnd > centralDirOffset) {
       throw new Error("Invalid ZIP archive: compressed payload out of bounds");
     }
-    if (
-      usedPayloadRanges.some(
-        ([start, end]) => localHeaderOffset < end && dataEnd > start,
-      )
-    ) {
+    if (usedPayloadRanges.some(([start, end]) => localHeaderOffset < end && dataEnd > start)) {
       throw new Error("Invalid ZIP archive: overlapping entry ranges");
     }
     usedPayloadRanges.push([localHeaderOffset, dataEnd]);
@@ -201,11 +182,7 @@ export function extractZipEntries(
         const inflated = inflateRawSync(compressedSlice, {
           maxOutputLength: maxEntryBytes,
         });
-        data = new Uint8Array(
-          inflated.buffer,
-          inflated.byteOffset,
-          inflated.byteLength,
-        );
+        data = new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength);
       } catch {
         // Account failed/aborted inflates against the decompression budget so crafted
         // archives cannot trigger repeated maxEntryBytes inflates on the event loop.
@@ -235,11 +212,7 @@ export function parseJsonlText(text: string): Record<string, unknown>[] {
     if (!trimmed) continue;
     try {
       const parsed = JSON.parse(trimmed) as unknown;
-      if (
-        parsed !== null &&
-        typeof parsed === "object" &&
-        !Array.isArray(parsed)
-      ) {
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
         out.push(parsed as Record<string, unknown>);
       }
     } catch {}

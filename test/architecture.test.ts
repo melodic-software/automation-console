@@ -8,18 +8,11 @@ const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
 const SLICES_ROOT = path.join(SRC_ROOT, "slices");
 const SHARED_ROOT = path.join(SRC_ROOT, "shared");
-const FORBIDDEN_CORE_PACKAGE = ["@melodic-software", "automation-core"].join(
-  "/",
-);
-const FORBIDDEN_LOADER_HOOK_RE = new RegExp(
-  `\\b${["register", "Hooks"].join("")}\\b`,
-  "u",
-);
+const FORBIDDEN_CORE_PACKAGE = ["@melodic-software", "automation-core"].join("/");
+const FORBIDDEN_LOADER_HOOK_RE = new RegExp(`\\b${["register", "Hooks"].join("")}\\b`, "u");
 const MAX_MODULE_LINES = 400;
 const MAX_README_BYTES = 5120;
-const BUILTIN_SET = new Set(
-  builtinModules.map((name) => name.replace(/^node:/u, "")),
-);
+const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
 
 const EXPECTED_SLICES = [
   "bottlenecks",
@@ -46,7 +39,7 @@ function walkFiles(
       out.push(full);
     }
   }
-  return out.sort();
+  return out.sort((a, b) => a.localeCompare(b));
 }
 
 function listMjsFiles(dir: string): string[] {
@@ -61,20 +54,16 @@ function listMjsFiles(dir: string): string[] {
       out.push(path.relative(PKG_ROOT, full).replaceAll("\\", "/"));
     }
   }
-  return out.sort();
+  return out.sort((a, b) => a.localeCompare(b));
 }
 
 function extractImports(source: string): string[] {
   const staticMatches = [
-    ...source.matchAll(
-      /\b(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gu,
-    ),
+    ...source.matchAll(/\b(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gu),
   ]
     .map((m) => m[1])
     .filter((spec): spec is string => typeof spec === "string");
-  const dynamicMatches = [
-    ...source.matchAll(/\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/gu),
-  ]
+  const dynamicMatches = [...source.matchAll(/\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/gu)]
     .map((m) => m[1])
     .filter((spec): spec is string => typeof spec === "string");
   return [...staticMatches, ...dynamicMatches];
@@ -118,13 +107,7 @@ test("Rule 1: shared/ never imports from slices/, and pure slices stay zero-I/O"
   }
 
   const ioSlices = new Set(["daemon", "web-ui", "worktree-audit"]);
-  for (const pureSlice of [
-    "watch-pr",
-    "status",
-    "bottlenecks",
-    "dashboard",
-    "trace",
-  ]) {
+  for (const pureSlice of ["watch-pr", "status", "bottlenecks", "dashboard", "trace"]) {
     for (const file of walkFiles(path.join(SLICES_ROOT, pureSlice))) {
       const text = readFileSync(file, "utf8");
       assert.doesNotMatch(
@@ -162,13 +145,8 @@ test("Rule 2: vertical slice isolation — slices/<A> may only import shared/ or
     for (const file of walkFiles(sliceDir, { includeTests: true })) {
       for (const spec of extractImports(readFileSync(file, "utf8"))) {
         if (isNodeBuiltin(spec)) continue;
-        if (
-          spec === FORBIDDEN_CORE_PACKAGE ||
-          spec.startsWith(`${FORBIDDEN_CORE_PACKAGE}/`)
-        ) {
-          violations.push(
-            `${path.relative(SRC_ROOT, file)} imported forbidden package ${spec}`,
-          );
+        if (spec === FORBIDDEN_CORE_PACKAGE || spec.startsWith(`${FORBIDDEN_CORE_PACKAGE}/`)) {
+          violations.push(`${path.relative(SRC_ROOT, file)} imported forbidden package ${spec}`);
           continue;
         }
         const resolved = resolveRelativeImport(file, spec);
@@ -222,9 +200,7 @@ test("Rule 3: zero circular imports across all automation-console modules", () =
       if (nextState === 1) {
         const start = stack.indexOf(next);
         cycles.push(
-          [...stack.slice(start), next]
-            .map((p) => path.relative(SRC_ROOT, p))
-            .join(" -> "),
+          [...stack.slice(start), next].map((p) => path.relative(SRC_ROOT, p)).join(" -> "),
         );
       } else if (nextState === 0) {
         visit(next);
@@ -259,11 +235,7 @@ test("Rule 4: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero f
       /\b(?:MediatR|IMediator|IRequestHandler|sendCommand)\b/u,
       `${rel} must not embed MediatR single-handler indirection`,
     );
-    assert.doesNotMatch(
-      text,
-      /\bfactory\b/iu,
-      `${rel} must not use factory naming`,
-    );
+    assert.doesNotMatch(text, /\bfactory\b/iu, `${rel} must not use factory naming`);
     assert.doesNotMatch(
       text,
       /\b(?:melodic-software|claude-code-plugins)\b/u,
@@ -308,17 +280,15 @@ test("Rule 5: every vertical slice provides index.ts, unit tests, and keeps any 
       );
     }
     const tests = readdirSync(sliceDir).filter((f) => /\.test\.ts$/u.test(f));
-    assert.ok(
-      tests.length > 0,
-      `slices/${sliceName} must co-locate at least one *.test.ts file`,
-    );
+    assert.ok(tests.length > 0, `slices/${sliceName} must co-locate at least one *.test.ts file`);
   }
 });
 
 test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package imports anywhere in automation-console", () => {
-  const pkgJson = JSON.parse(
-    readFileSync(path.join(PKG_ROOT, "package.json"), "utf8"),
-  ) as Record<string, unknown>;
+  const pkgJson = JSON.parse(readFileSync(path.join(PKG_ROOT, "package.json"), "utf8")) as Record<
+    string,
+    unknown
+  >;
   for (const depField of [
     "dependencies",
     "devDependencies",
@@ -353,8 +323,7 @@ test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package
       const rel = path.relative(PKG_ROOT, file).replaceAll("\\", "/");
       for (const spec of extractImports(readFileSync(file, "utf8"))) {
         assert.equal(
-          spec === FORBIDDEN_CORE_PACKAGE ||
-            spec.startsWith(`${FORBIDDEN_CORE_PACKAGE}/`),
+          spec === FORBIDDEN_CORE_PACKAGE || spec.startsWith(`${FORBIDDEN_CORE_PACKAGE}/`),
           false,
           `${rel} must not import ${FORBIDDEN_CORE_PACKAGE} (${spec})`,
         );
@@ -366,8 +335,7 @@ test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package
         const resolved = resolveRelativeImport(file, spec);
         if (resolved !== null) {
           assert.ok(
-            resolved === PKG_ROOT ||
-              resolved.startsWith(`${PKG_ROOT}${path.sep}`),
+            resolved === PKG_ROOT || resolved.startsWith(`${PKG_ROOT}${path.sep}`),
             `${rel} must not use relative import "${spec}" escaping automation-console package root`,
           );
         }

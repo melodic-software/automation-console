@@ -3,15 +3,9 @@
  * for `/api/runs`, `/api/runs/:id/transcript`, and `/api/runs/:id/result`.
  */
 
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readSync,
-  realpathSync,
-  statSync,
-} from "node:fs";
+import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+
 import type {
   ChangeRef,
   DeepLinkRef,
@@ -44,16 +38,12 @@ export type ContainedPathResult =
   | { readonly kind: "missing" }
   | { readonly kind: "escape" };
 
-export function isPlainObject(
-  value: unknown,
-): value is Record<string, unknown> {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isInsideBase(baseReal: string, targetReal: string): boolean {
-  const prefix = baseReal.endsWith(path.sep)
-    ? baseReal
-    : `${baseReal}${path.sep}`;
+  const prefix = baseReal.endsWith(path.sep) ? baseReal : `${baseReal}${path.sep}`;
   return targetReal.startsWith(prefix);
 }
 
@@ -83,8 +73,7 @@ export function resolveContainedRunDir(
   runArtifactsDir: string | undefined,
   runId: string,
 ): ContainedPathResult {
-  if (!runArtifactsDir || !existsSync(runArtifactsDir))
-    return { kind: "missing" };
+  if (!runArtifactsDir || !existsSync(runArtifactsDir)) return { kind: "missing" };
   let baseReal: string;
   let runReal: string;
   try {
@@ -105,10 +94,7 @@ export function resolveContainedRunDir(
   }
 }
 
-export function resolveContainedFile(
-  runRealDir: string,
-  fileName: string,
-): ContainedPathResult {
+export function resolveContainedFile(runRealDir: string, fileName: string): ContainedPathResult {
   const candidate = path.join(runRealDir, fileName);
   if (!existsSync(candidate)) return { kind: "missing" };
   let fileReal: string;
@@ -119,9 +105,7 @@ export function resolveContainedFile(
   }
   if (!isInsideBase(runRealDir, fileReal)) return { kind: "escape" };
   try {
-    return statSync(fileReal).isFile()
-      ? { kind: "ok", realPath: fileReal }
-      : { kind: "missing" };
+    return statSync(fileReal).isFile() ? { kind: "ok", realPath: fileReal } : { kind: "missing" };
   } catch {
     return { kind: "missing" };
   }
@@ -143,13 +127,7 @@ export function readBoundedUtf8(
     fd = openSync(filePath, "r");
     let offset = 0;
     while (offset < toRead) {
-      const readBytes = readSync(
-        fd,
-        buf,
-        offset,
-        toRead - offset,
-        startOffset + offset,
-      );
+      const readBytes = readSync(fd, buf, offset, toRead - offset, startOffset + offset);
       if (readBytes <= 0) break;
       offset += readBytes;
     }
@@ -204,17 +182,12 @@ export function readLifecycleEventsFromFile(
   if (!filePath || !existsSync(filePath)) return [];
   try {
     if (!statSync(filePath).isFile()) return [];
-    const { text, truncated } = readBoundedUtf8(
-      filePath,
-      MAX_LIFECYCLE_READ_BYTES,
-      true,
-    );
+    const { text, truncated } = readBoundedUtf8(filePath, MAX_LIFECYCLE_READ_BYTES, true);
     const { records } = parseJsonlRecords(text, MAX_LIFECYCLE_READ_LINES, {
       dropPartialHead: truncated,
     });
     return records.filter(
-      (rec) =>
-        !("kind" in rec && Object.keys(rec).length === 2 && rec.kind === "log"),
+      (rec) => !("kind" in rec && Object.keys(rec).length === 2 && rec.kind === "log"),
     );
   } catch {
     return [];
@@ -229,10 +202,7 @@ export function collectLifecycleEventsForRun(
 ): Record<string, unknown>[] {
   const collected: Record<string, unknown>[] = [];
   const seenEventIds = new Set<string>();
-  const appendIfMatching = (
-    ev: Record<string, unknown>,
-    checkRunId: boolean,
-  ): void => {
+  const appendIfMatching = (ev: Record<string, unknown>, checkRunId: boolean): void => {
     if (checkRunId) {
       const runRef = isPlainObject(ev.runRef) ? ev.runRef : null;
       if ((typeof runRef?.id === "string" ? runRef.id : null) !== runId) return;
@@ -278,26 +248,19 @@ export function buildRunSummary(
     const resFile = resolveContainedFile(runDir, "run-result.v1.json");
     if (resFile.kind === "ok") {
       try {
-        const { text } = readBoundedUtf8(
-          resFile.realPath,
-          DEFAULT_MAX_RESULT_BYTES,
-        );
+        const { text } = readBoundedUtf8(resFile.realPath, DEFAULT_MAX_RESULT_BYTES);
         const parsed = JSON.parse(text) as unknown;
         if (isPlainObject(parsed)) resultObj = parsed;
       } catch {
         resultObj = null;
       }
     }
-    hasTranscript =
-      resolveContainedFile(runDir, "canonical-transcript.v1.jsonl").kind ===
-      "ok";
+    hasTranscript = resolveContainedFile(runDir, "canonical-transcript.v1.jsonl").kind === "ok";
   }
   if (!resultObj && !hasTranscript && events.length === 0) return null;
 
   const latestEvent = events.at(-1);
-  const latestRunRef = isPlainObject(latestEvent?.runRef)
-    ? latestEvent.runRef
-    : null;
+  const latestRunRef = isPlainObject(latestEvent?.runRef) ? latestEvent.runRef : null;
   const costObj = isPlainObject(resultObj?.cost) ? resultObj.cost : null;
   const workItemRef =
     (isPlainObject(resultObj?.workItemRef)
@@ -318,10 +281,7 @@ export function buildRunSummary(
 
   return {
     runId,
-    repository:
-      typeof latestEvent?.repository === "string"
-        ? latestEvent.repository
-        : null,
+    repository: typeof latestEvent?.repository === "string" ? latestEvent.repository : null,
     stage:
       typeof resultObj?.stage === "string"
         ? resultObj.stage
@@ -342,8 +302,7 @@ export function buildRunSummary(
         : typeof latestEvent?.timestamp === "string"
           ? latestEvent.timestamp
           : null,
-    durationMs:
-      typeof resultObj?.durationMs === "number" ? resultObj.durationMs : null,
+    durationMs: typeof resultObj?.durationMs === "number" ? resultObj.durationMs : null,
     costUsd: typeof costObj?.amountUsd === "number" ? costObj.amountUsd : null,
     hasResult: resultObj !== null,
     hasTranscript,

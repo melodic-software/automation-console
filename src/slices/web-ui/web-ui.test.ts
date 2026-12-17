@@ -87,10 +87,7 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
 
     const appJsRes = await fetch(`${server.url}/app.js`);
     assert.equal(appJsRes.status, 200);
-    assert.equal(
-      appJsRes.headers.get("content-type"),
-      "application/javascript; charset=utf-8",
-    );
+    assert.equal(appJsRes.headers.get("content-type"), "application/javascript; charset=utf-8");
     const appJs = await appJsRes.text();
     assert.match(appJs, /EventSource\('\/api\/events'\)/u);
     assert.doesNotMatch(appJs, /\bNaN\b/u);
@@ -106,25 +103,23 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
     assert.equal(postRes.status, 405);
 
     const parsedUrl = new URL(server.url);
-    const rebindStatus = await new Promise<number | undefined>(
-      (resolve, reject) => {
-        const req = http.request(
-          {
-            host: "127.0.0.1",
-            port: Number(parsedUrl.port),
-            path: "/api/status",
-            method: "GET",
-            headers: { Host: `attacker.example:${parsedUrl.port}` },
-          },
-          (incoming) => {
-            incoming.resume();
-            resolve(incoming.statusCode);
-          },
-        );
-        req.on("error", reject);
-        req.end();
-      },
-    );
+    const rebindStatus = await new Promise<number | undefined>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port: Number(parsedUrl.port),
+          path: "/api/status",
+          method: "GET",
+          headers: { Host: `attacker.example:${parsedUrl.port}` },
+        },
+        (incoming) => {
+          incoming.resume();
+          resolve(incoming.statusCode);
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
     assert.equal(rebindStatus, 421);
   } finally {
     await server.close();
@@ -235,22 +230,14 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
 
     const stateRes1 = await fetch(`${server.url}/api/state`);
     assert.equal(stateRes1.status, 200);
-    assert.equal(
-      stateRes1.headers.get("content-type"),
-      "application/json; charset=utf-8",
-    );
+    assert.equal(stateRes1.headers.get("content-type"), "application/json; charset=utf-8");
     assert.equal(stateRes1.headers.get("cache-control"), "no-store");
     const state1 = (await stateRes1.json()) as LiveStatePayload;
     assert.equal(state1.schemaVersion, 1);
     assert.equal(state1.observedAt, "2026-12-05T15:00:00Z");
     assert.equal(state1.snapshot.status.summary.totalPrs, 1);
     const kpiIds = new Set(state1.kpiCards.map((c) => c.id));
-    for (const id of [
-      "open-prs-blockers",
-      "rate-limit-headroom",
-      "wip-conwip",
-      "e2e-lead-time",
-    ]) {
+    for (const id of ["open-prs-blockers", "rate-limit-headroom", "wip-conwip", "e2e-lead-time"]) {
       assert.ok(kpiIds.has(id), `missing KPI card ${id} in /api/state`);
     }
     assert.equal(state1.repoConventions.length, 1);
@@ -429,10 +416,7 @@ test("web-ui exposes dodScorecard on /api/state and renders DoD scorecard + micr
       assert.match(body, /data-section="dod-scorecard"/u);
       assert.match(body, /data-section="perf-offenders"/u);
       assert.match(body, /slow-e2e-matrix/u);
-      assert.match(
-        body,
-        /https:\/\/github\.com\/acme\/core\/actions\/runs\/7771/u,
-      );
+      assert.match(body, /https:\/\/github\.com\/acme\/core\/actions\/runs\/7771/u);
       assert.doesNotMatch(body, /\u2014/u);
     }
   } finally {
@@ -505,9 +489,7 @@ test("web-ui exposes per-repo mainRedByRepo and runnerQueueWait on /api/state, /
     assert.equal(state.snapshot.mainRedDurationMs, 1_200_000);
     assert.equal(state.snapshot.mainRedByRepo.length, 1);
     assert.equal(state.snapshot.mainRedByRepo[0]?.repository, "acme/core");
-    const mqCard = state.dodScorecard.items.find(
-      (i) => i.id === "merge-queue-health",
-    );
+    const mqCard = state.dodScorecard.items.find((i) => i.id === "merge-queue-health");
     assert.equal(mqCard?.status, "fail");
     assert.match(mqCard?.detail ?? "", /acme\/core 20\.0m \(1\)/u);
 
@@ -623,12 +605,8 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
           readonly maintenance: { readonly costUsd: number };
         };
         readonly spendByLane: readonly unknown[];
-        readonly spendByCredential: Readonly<
-          Record<string, { readonly costUsd: number }>
-        >;
-        readonly spendByModel: Readonly<
-          Record<string, { readonly costUsd: number }>
-        >;
+        readonly spendByCredential: Readonly<Record<string, { readonly costUsd: number }>>;
+        readonly spendByModel: Readonly<Record<string, { readonly costUsd: number }>>;
       };
       readonly wasteSummary: {
         readonly maxTurnsCount: number;
@@ -639,32 +617,17 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
     const stateRes = await fetch(`${server.url}/api/state`);
     assert.equal(stateRes.status, 200);
     const state = (await stateRes.json()) as SpendState;
-    assert.equal(
-      state.snapshot.bottlenecks.kpiRollup.tokenUsage.totalCacheCreationTokens,
-      4_000,
-    );
+    assert.equal(state.snapshot.bottlenecks.kpiRollup.tokenUsage.totalCacheCreationTokens, 4_000);
     assert.equal(state.spendBreakdown.totalCacheCreationTokens, 4_000);
     assert.equal(state.spendBreakdown.spendByCategory.automation.costUsd, 1.75);
     assert.equal(state.spendBreakdown.spendByCategory.evals.costUsd, 0.65);
-    assert.equal(
-      state.spendBreakdown.spendByCategory.maintenance.costUsd,
-      0.25,
-    );
+    assert.equal(state.spendBreakdown.spendByCategory.maintenance.costUsd, 0.25);
     assert.equal(state.spendBreakdown.spendByLane.length, 3);
-    assert.equal(
-      state.spendBreakdown.spendByCredential.CLAUDE_PRIMARY_OAUTH?.costUsd,
-      1.75,
-    );
-    assert.equal(
-      state.spendBreakdown.spendByModel["claude-opus-4-6"]?.costUsd,
-      1.75,
-    );
+    assert.equal(state.spendBreakdown.spendByCredential.CLAUDE_PRIMARY_OAUTH?.costUsd, 1.75);
+    assert.equal(state.spendBreakdown.spendByModel["claude-opus-4-6"]?.costUsd, 1.75);
     assert.equal(state.wasteSummary.maxTurnsCount, 1);
     assert.equal(state.wasteSummary.fallbackHandoffCount, 1);
-    assert.equal(
-      JSON.stringify(state).includes("sk-ant-should-never-appear"),
-      false,
-    );
+    assert.equal(JSON.stringify(state).includes("sk-ant-should-never-appear"), false);
 
     const bRes = await fetch(`${server.url}/api/bottlenecks`);
     assert.equal(bRes.status, 200);
@@ -682,10 +645,7 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
     assert.equal(bJson.kpiRollup.tokenUsage.totalCacheCreationTokens, 4_000);
     assert.equal(bJson.spendBreakdown.spendByCategory.evals.costUsd, 0.65);
     assert.equal(bJson.wasteSummary.maxTurnsCount, 1);
-    assert.equal(
-      JSON.stringify(bJson).includes("sk-ant-should-never-appear"),
-      false,
-    );
+    assert.equal(JSON.stringify(bJson).includes("sk-ant-should-never-appear"), false);
 
     const htmlRes = await fetch(`${server.url}/`);
     assert.equal(htmlRes.status, 200);
@@ -859,9 +819,7 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
     assert.match(html, /id="hil-signal-btn"/u);
     assert.equal(html.includes("secretToken1234"), false);
 
-    const collectionHtml = await (
-      await fetch(`${server.url}/?view=collection`)
-    ).text();
+    const collectionHtml = await (await fetch(`${server.url}/?view=collection`)).text();
     assert.equal(collectionHtml.includes("secretToken1234"), false);
     assert.match(collectionHtml, /\[REDACTED\]/u);
 
@@ -879,17 +837,10 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
     assert.equal(runsJson.runs.length, 1);
     assert.equal(runsJson.runs[0]?.runId, "run-501");
 
-    const txJson = await (
-      await fetch(`${server.url}/api/runs/run-501/transcript`)
-    ).json();
-    assert.equal(
-      JSON.stringify(txJson).includes("ghp_hiddenSecret9999"),
-      false,
-    );
+    const txJson = await (await fetch(`${server.url}/api/runs/run-501/transcript`)).json();
+    assert.equal(JSON.stringify(txJson).includes("ghp_hiddenSecret9999"), false);
 
-    const resJson = (await (
-      await fetch(`${server.url}/api/runs/run-501/result`)
-    ).json()) as {
+    const resJson = (await (await fetch(`${server.url}/api/runs/run-501/result`)).json()) as {
       readonly result: { readonly usage: { readonly inputTokens: number } };
     };
     assert.equal(resJson.result.usage.inputTokens, 100);
@@ -901,9 +852,9 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
     assert.ok(sseRes.body);
     const reader = sseRes.body.getReader();
 
-    const session = (await (
-      await fetch(`${server.url}/api/session`)
-    ).json()) as { readonly csrfToken: string };
+    const session = (await (await fetch(`${server.url}/api/session`)).json()) as {
+      readonly csrfToken: string;
+    };
     const dispatchRes = await fetch(`${server.url}/api/hil/dispatch`, {
       method: "POST",
       headers: {

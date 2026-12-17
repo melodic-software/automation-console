@@ -18,9 +18,7 @@ import type { WatchPrState, WatchPrTransition } from "../../shared/types.ts";
  */
 export function isCiRegression(verdict: PrVerdict): boolean {
   return (
-    verdict.status === "BLOCKED" &&
-    verdict.tier === "ci" &&
-    Boolean(verdict.hadPreviousPassingCi)
+    verdict.status === "BLOCKED" && verdict.tier === "ci" && Boolean(verdict.hadPreviousPassingCi)
   );
 }
 
@@ -100,8 +98,7 @@ export function reduceWatchPrState(
   }
 
   const terminal =
-    frontier.verdicts.length > 0 &&
-    frontier.verdicts.every((v) => v.status !== "WAITING");
+    frontier.verdicts.length > 0 && frontier.verdicts.every((v) => v.status !== "WAITING");
 
   return Object.freeze({
     schemaVersion: 1 as const,

@@ -72,20 +72,8 @@ test("deduplicateLatestCheckRuns and fetchRepoSnapshot drop superseded cancelled
   };
 
   for (const order of [
-    [
-      olderCancelled,
-      newerSuccess,
-      olderLintCancelled,
-      newerInProgress,
-      realUnsupersededCancel,
-    ],
-    [
-      newerSuccess,
-      olderCancelled,
-      newerInProgress,
-      olderLintCancelled,
-      realUnsupersededCancel,
-    ],
+    [olderCancelled, newerSuccess, olderLintCancelled, newerInProgress, realUnsupersededCancel],
+    [newerSuccess, olderCancelled, newerInProgress, olderLintCancelled, realUnsupersededCancel],
   ]) {
     const deduped = deduplicateLatestCheckRuns(order);
     const byName = new Map(deduped.map((c) => [c.name, c]));
@@ -145,11 +133,7 @@ test("deduplicateLatestCheckRuns and fetchRepoSnapshot drop superseded cancelled
     token: "ghs_dedupe_checks_token",
     fetchImpl: async (url) => {
       const target = String(url);
-      if (
-        target.endsWith(
-          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-        )
-      ) {
+      if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(
           JSON.stringify([
             {
@@ -190,10 +174,9 @@ test("deduplicateLatestCheckRuns and fetchRepoSnapshot drop superseded cancelled
         );
       }
       if (target.includes(`/commits/${SHA}/check-runs`)) {
-        return new Response(
-          JSON.stringify({ check_runs: [newerSuccess, olderCancelled] }),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify({ check_runs: [newerSuccess, olderCancelled] }), {
+          status: 200,
+        });
       }
       return new Response(JSON.stringify([]), { status: 200 });
     },
@@ -363,25 +346,14 @@ test("mapWorkflowRunsToEvents tracks all merge_group CI gate workflows via denyl
   assert.equal(isMergeQueueGateWorkflow(""), false);
   assert.equal(isMergeQueueGateWorkflow(".github/workflows/"), false);
   assert.equal(isMergeQueueGateWorkflow(".github/workflows/.yml"), false);
+  assert.equal(isMergeQueueGateWorkflow("pr-automerge-dependabot-queue"), false);
+  assert.equal(isMergeQueueGateWorkflow("pr-automerge-dependabot-queue.yml"), false);
   assert.equal(
-    isMergeQueueGateWorkflow("pr-automerge-dependabot-queue"),
-    false,
-  );
-  assert.equal(
-    isMergeQueueGateWorkflow("pr-automerge-dependabot-queue.yml"),
-    false,
-  );
-  assert.equal(
-    isMergeQueueGateWorkflow(
-      ".github/workflows/pr-automerge-dependabot-queue.yml",
-    ),
+    isMergeQueueGateWorkflow(".github/workflows/pr-automerge-dependabot-queue.yml"),
     false,
   );
   assert.equal(isMergeQueueGateWorkflow("pr-automerge-dependabot"), false);
-  assert.equal(
-    isMergeQueueGateWorkflow(".github/workflows/pr-automerge-dependabot.yaml"),
-    false,
-  );
+  assert.equal(isMergeQueueGateWorkflow(".github/workflows/pr-automerge-dependabot.yaml"), false);
   assert.equal(isMergeQueueGateWorkflow("automerge-dependabot-queue"), false);
   assert.equal(isMergeQueueGateWorkflow("automerge-dependabot"), false);
 
@@ -540,9 +512,7 @@ test("extractExecutionDurationMs and telemetry collection measure run_started_at
     runId: "8002",
     runAttempt: 1,
   });
-  const zeroNs = String(
-    BigInt(Date.parse("2026-12-09T10:13:00Z")) * 1_000_000n,
-  );
+  const zeroNs = String(BigInt(Date.parse("2026-12-09T10:13:00Z")) * 1_000_000n);
   const fastZip = buildTestZip([
     {
       name: "telemetry.jsonl",
@@ -729,10 +699,7 @@ test("extractExecutionDurationMs and telemetry collection measure run_started_at
   const fastSpan = fastSpanRec?.resourceSpans?.[0]?.scopeSpans?.[0]?.spans?.[0];
   assert.ok(fastSpan);
   assert.equal(
-    Number(
-      (BigInt(fastSpan.endTimeUnixNano) - BigInt(fastSpan.startTimeUnixNano)) /
-        1_000_000n,
-    ),
+    Number((BigInt(fastSpan.endTimeUnixNano) - BigInt(fastSpan.startTimeUnixNano)) / 1_000_000n),
     90_000,
   );
 
@@ -744,9 +711,7 @@ test("extractExecutionDurationMs and telemetry collection measure run_started_at
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
   assert.equal(report.kpiRollup.perfBudget.maxDurationMs, 360_000);
 
-  const perfFinding = report.bottlenecks.find(
-    (b) => b.id === "kpi-perf-budget",
-  );
+  const perfFinding = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
   assert.ok(perfFinding);
   assert.equal(perfFinding.repository, "acme/app");
   assert.equal(perfFinding.topOffenders?.length, 1);

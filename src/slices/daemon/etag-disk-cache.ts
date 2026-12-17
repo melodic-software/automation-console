@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+
 import { type BoundedLruCache, estimateJsonBytes } from "./lru-cache.ts";
 
 export interface EtagCacheEntry {
@@ -25,11 +26,7 @@ export interface EtagCacheEntry {
 
 /** Estimate the retained size of one cached response keyed by `url`. */
 export function etagEntryBytes(url: string, etag: string, body: unknown) {
-  return (
-    estimateJsonBytes(body) +
-    Buffer.byteLength(url, "utf8") +
-    Buffer.byteLength(etag, "utf8")
-  );
+  return estimateJsonBytes(body) + Buffer.byteLength(url, "utf8") + Buffer.byteLength(etag, "utf8");
 }
 
 /**

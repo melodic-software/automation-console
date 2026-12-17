@@ -18,11 +18,7 @@ import {
 import type { SpendBreakdownSummary } from "../../shared/types.ts";
 import { toFiniteNumber } from "./formatters.ts";
 
-const VALID_CATEGORIES = new Set<KpiSpendCategory>([
-  "automation",
-  "evals",
-  "maintenance",
-]);
+const VALID_CATEGORIES = new Set<KpiSpendCategory>(["automation", "evals", "maintenance"]);
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -71,12 +67,8 @@ function sanitizeSpendByLane(raw: unknown): readonly KpiLaneSpend[] {
     const lane = typeof r.lane === "string" ? r.lane.trim() : "";
     if (!lane) continue;
     const rawCat =
-      typeof r.category === "string"
-        ? (r.category.trim() as KpiSpendCategory)
-        : "automation";
-    const category: KpiSpendCategory = VALID_CATEGORIES.has(rawCat)
-      ? rawCat
-      : "automation";
+      typeof r.category === "string" ? (r.category.trim() as KpiSpendCategory) : "automation";
+    const category: KpiSpendCategory = VALID_CATEGORIES.has(rawCat) ? rawCat : "automation";
     out.push(
       Object.freeze({
         lane,
@@ -92,16 +84,11 @@ function sanitizeSpendByLane(raw: unknown): readonly KpiLaneSpend[] {
       }),
     );
   }
-  out.sort(
-    (a, b) =>
-      b.costUsd - a.costUsd || b.runs - a.runs || a.lane.localeCompare(b.lane),
-  );
+  out.sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs || a.lane.localeCompare(b.lane));
   return Object.freeze(out);
 }
 
-function sanitizeSpendByCredential(
-  raw: unknown,
-): Readonly<Record<string, KpiCredentialSpend>> {
+function sanitizeSpendByCredential(raw: unknown): Readonly<Record<string, KpiCredentialSpend>> {
   const obj = asRecord(raw);
   const entries: [string, KpiCredentialSpend][] = [];
   for (const [key, val] of Object.entries(obj)) {
@@ -121,9 +108,7 @@ function sanitizeSpendByCredential(
   return Object.freeze(Object.fromEntries(entries));
 }
 
-function sanitizeSpendByModel(
-  raw: unknown,
-): Readonly<Record<string, KpiModelSpend>> {
+function sanitizeSpendByModel(raw: unknown): Readonly<Record<string, KpiModelSpend>> {
   const obj = asRecord(raw);
   const entries: [string, KpiModelSpend][] = [];
   for (const [key, val] of Object.entries(obj)) {
@@ -155,27 +140,18 @@ export function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
   reasonEntries.sort(([a], [b]) => a.localeCompare(b));
 
   const rawByRepo = asRecord(w.maxTurnsByRepo);
-  const repoEntries: [
-    string,
-    { readonly count: number; readonly costUsd: number },
-  ][] = [];
+  const repoEntries: [string, { readonly count: number; readonly costUsd: number }][] = [];
   for (const [repoKey, val] of Object.entries(rawByRepo)) {
     const cleanRepo = repoKey.trim();
     if (!cleanRepo) continue;
     const rec = asRecord(val);
     const count = Math.round(nonNeg(rec.count));
     if (count > 0) {
-      repoEntries.push([
-        cleanRepo,
-        Object.freeze({ count, costUsd: roundUsd(rec.costUsd) }),
-      ]);
+      repoEntries.push([cleanRepo, Object.freeze({ count, costUsd: roundUsd(rec.costUsd) })]);
     }
   }
   repoEntries.sort(
-    (a, b) =>
-      b[1].count - a[1].count ||
-      b[1].costUsd - a[1].costUsd ||
-      a[0].localeCompare(b[0]),
+    (a, b) => b[1].count - a[1].count || b[1].costUsd - a[1].costUsd || a[0].localeCompare(b[0]),
   );
 
   return Object.freeze({
@@ -201,9 +177,7 @@ export function sanitizeSpendBreakdowns(rawRollup: Record<string, unknown>) {
   });
 }
 
-export function buildSanitizedSpendBreakdown(
-  rollup: ComputedKpiRollup,
-): SpendBreakdownSummary {
+export function buildSanitizedSpendBreakdown(rollup: ComputedKpiRollup): SpendBreakdownSummary {
   return Object.freeze({
     totalCostUsd: rollup.tokenUsage.totalCostUsd,
     totalInputTokens: rollup.tokenUsage.totalInputTokens,

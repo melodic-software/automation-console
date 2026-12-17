@@ -44,9 +44,7 @@ export function estimateJsonBytes(value: unknown): number {
  * Drain or cancel an unconsumed Fetch `Response` body so undici releases
  * underlying stream/socket buffers immediately.
  */
-export function cancelResponseBody(
-  response: Response | null | undefined,
-): void {
+export function cancelResponseBody(response: Response | null | undefined): void {
   const body = response?.body;
   if (body && typeof body.cancel === "function") {
     void Promise.resolve(body.cancel()).catch(() => {});
@@ -63,12 +61,7 @@ export async function withManagedTimeout<T>(
 ): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
-    controller.abort(
-      new DOMException(
-        "The operation was aborted due to timeout",
-        "TimeoutError",
-      ),
-    );
+    controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
   }, timeoutMs);
   if (typeof timer.unref === "function") timer.unref();
   try {
@@ -83,13 +76,8 @@ export async function withManagedTimeout<T>(
  * least-recently-used keys once `maxEntries` or optional `maxBytes` is exceeded.
  * Returns `false` from `set` when a single entry exceeds `maxBytes`.
  */
-export function createLruCache<K, V>(
-  maxEntries: number,
-  maxBytes?: number,
-): BoundedLruCache<K, V> {
-  const cap = Number.isFinite(maxEntries)
-    ? Math.max(1, Math.trunc(maxEntries))
-    : 1;
+export function createLruCache<K, V>(maxEntries: number, maxBytes?: number): BoundedLruCache<K, V> {
+  const cap = Number.isFinite(maxEntries) ? Math.max(1, Math.trunc(maxEntries)) : 1;
   const byteCap =
     typeof maxBytes === "number" && Number.isFinite(maxBytes) && maxBytes > 0
       ? Math.max(1, Math.trunc(maxBytes))
@@ -116,9 +104,7 @@ export function createLruCache<K, V>(
 
   function set(key: K, value: V, bytes = 0): boolean {
     const entryBytes =
-      typeof bytes === "number" && Number.isFinite(bytes) && bytes > 0
-        ? Math.trunc(bytes)
-        : 0;
+      typeof bytes === "number" && Number.isFinite(bytes) && bytes > 0 ? Math.trunc(bytes) : 0;
     if (byteCap !== null && entryBytes > byteCap) {
       removeKey(key);
       return false;
@@ -126,10 +112,7 @@ export function createLruCache<K, V>(
     removeKey(key);
     store.set(key, { value, bytes: entryBytes });
     totalBytes += entryBytes;
-    while (
-      store.size > cap ||
-      (byteCap !== null && totalBytes > byteCap && store.size > 0)
-    ) {
+    while (store.size > cap || (byteCap !== null && totalBytes > byteCap && store.size > 0)) {
       const oldest = store.keys().next();
       if (oldest.done) break;
       removeKey(oldest.value);

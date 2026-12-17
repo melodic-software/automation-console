@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+
 import {
   AGENT_RUN_STATUSES,
   ALLOWED_EFFECTS,
@@ -125,9 +126,7 @@ test("contract domain enums match mirrored v1 JSON schemas 1:1", () => {
   assert.deepEqual([...REMEDIATION_KINDS], sumDefs.remediationKind?.enum);
 
   const otel = readMirroredSchema("otel-span.schema.json");
-  assert.ok(
-    Array.isArray(otel.required) && otel.required.includes("resourceSpans"),
-  );
+  assert.ok(Array.isArray(otel.required) && otel.required.includes("resourceSpans"));
   assert.equal(DEFAULT_PR_PIPELINE_STAGE_ORDER.length, 4);
   assert.equal(inferWorkTypeForStage("pull-request-review"), "review");
   assert.ok("work-implementation" in CAPABILITY_METADATA);
@@ -177,13 +176,9 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
       kind: "approval",
       summary: "Approve architectural shift",
       options: ["approve", "reject"],
-      deepLinks: [
-        { label: "PR #77", url: "https://github.com/acme/app/pull/77" },
-      ],
+      deepLinks: [{ label: "PR #77", url: "https://github.com/acme/app/pull/77" }],
     },
-    deepLinks: [
-      { label: "Run", url: "https://github.com/acme/app/actions/runs/1001" },
-    ],
+    deepLinks: [{ label: "Run", url: "https://github.com/acme/app/actions/runs/1001" }],
     dispatchMetadata: { triggeredBy: "console" },
   });
   assert.equal(validLifecycle.eventType, "human.action_required");
@@ -288,10 +283,7 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
       outputTokens: 50,
     }),
   });
-  assert.equal(
-    otlp.resourceSpans[0].scopeSpans[0].spans[0].traceId,
-    ctx.traceId,
-  );
+  assert.equal(otlp.resourceSpans[0].scopeSpans[0].spans[0].traceId, ctx.traceId);
 });
 
 test("loadConfig validates repo automation.json and rejects divergent payloads", () => {
@@ -365,20 +357,12 @@ test("loadConfig validates repo automation.json and rejects divergent payloads",
       },
     },
   });
-  assert.equal(
-    customRatchets.checks.ratchets.contextBudgetsKb["CUSTOM.md"],
-    12,
-  );
+  assert.equal(customRatchets.checks.ratchets.contextBudgetsKb["CUSTOM.md"], 12);
   assert.equal(customRatchets.investigation.branchPrefix, "investigate/case-");
   assert.equal(customRatchets.implementation.inlineRefine.enabled, false);
   assert.equal(customRatchets.simplification.everyMerges, 10);
-  assert.deepEqual(customRatchets.dependabot.protectedPathPrefixes, [
-    ".github/",
-  ]);
-  assert.equal(
-    customRatchets.capabilities.review?.activities?.comment?.effect,
-    "comment",
-  );
+  assert.deepEqual(customRatchets.dependabot.protectedPathPrefixes, [".github/"]);
+  assert.equal(customRatchets.capabilities.review?.activities?.comment?.effect, "comment");
   assert.throws(
     () =>
       loadConfigStrict({
@@ -433,10 +417,7 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
   assert.equal(isRetryableHttpStatus(429), true);
   assert.equal(isRetryableHttpStatus(404), false);
   assert.equal(parseRetryAfterMs({ "retry-after": "5" }, 1000), 5000);
-  assert.equal(
-    parseRateLimitResetMs({ "x-ratelimit-reset": "100" }, 90_000),
-    11_000,
-  );
+  assert.equal(parseRateLimitResetMs({ "x-ratelimit-reset": "100" }, 90_000), 11_000);
   assert.equal(
     calculateBackoffMs(2, {
       baseDelayMs: 500,
@@ -455,9 +436,7 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
     mergeable: "MERGEABLE",
     reviewDecision: "APPROVED",
     ownerGatePending: false,
-    checks: [
-      { name: "Review Gate", kind: "code-review-gate", state: "PENDING" },
-    ],
+    checks: [{ name: "Review Gate", kind: "code-review-gate", state: "PENDING" }],
     unresolvedThreads: [],
   });
   const pendingVerdict = evaluatePrReadiness(pendingGatePr);
@@ -472,9 +451,7 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
     isDraft: false,
     mergeable: "MERGEABLE",
     reviewDecision: "APPROVED",
-    checks: [
-      { name: "Review Gate", kind: "code-review-gate", state: "FAILURE" },
-    ],
+    checks: [{ name: "Review Gate", kind: "code-review-gate", state: "FAILURE" }],
     unresolvedThreads: [],
   });
   const failedVerdict = evaluatePrReadiness(failedGatePr);

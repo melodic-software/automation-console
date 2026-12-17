@@ -58,11 +58,7 @@ const defaults = {
 };
 export type Query = typeof defaults;
 
-function pick(
-  value: string | null,
-  states: readonly string[],
-  fallback: string,
-) {
+function pick(value: string | null, states: readonly string[], fallback: string) {
   return value && states.includes(value) ? value : fallback;
 }
 export function parseQuery(params: URLSearchParams, theme: string): Query {
@@ -86,9 +82,7 @@ export function parseQuery(params: URLSearchParams, theme: string): Query {
   };
 }
 export function entries(q: Query) {
-  return Object.entries(q).filter(
-    ([k, v]) => v !== defaults[k as keyof Query] || k === "theme",
-  );
+  return Object.entries(q).filter(([k, v]) => v !== defaults[k as keyof Query] || k === "theme");
 }
 export function url(q: Query, patch: Partial<Query> = {}) {
   const data = new URLSearchParams(entries({ ...q, ...patch }));
@@ -134,9 +128,7 @@ export function select(
   const options = items
     .map((item) => {
       const value =
-        key in settings
-          ? (labels[item] ?? (item[0]?.toUpperCase() ?? "") + item.slice(1))
-          : item;
+        key in settings ? (labels[item] ?? (item[0]?.toUpperCase() ?? "") + item.slice(1)) : item;
       return `<option value="${esc(item)}"${q[key] === item ? " selected" : ""}>${esc(value)}</option>`;
     })
     .join("");

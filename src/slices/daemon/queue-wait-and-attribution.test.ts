@@ -108,14 +108,8 @@ test("computeMainRedBreakdown attributes per-repo durations and merged intervals
   assert.equal(breakdown.mainRedByRepo[0]?.repository, "acme/beta");
   assert.equal(breakdown.mainRedByRepo[0]?.durationMs, 1_800_000);
   assert.equal(breakdown.mainRedByRepo[0]?.currentlyRed, false);
-  assert.equal(
-    breakdown.mainRedByRepo[0]?.rollsOffAt,
-    "2026-12-15T09:10:00.000Z",
-  );
-  assert.equal(
-    breakdown.mainRedByRepo[0]?.nextRollOffAt,
-    "2026-12-15T08:20:00.000Z",
-  );
+  assert.equal(breakdown.mainRedByRepo[0]?.rollsOffAt, "2026-12-15T09:10:00.000Z");
+  assert.equal(breakdown.mainRedByRepo[0]?.nextRollOffAt, "2026-12-15T08:20:00.000Z");
   assert.equal(breakdown.mainRedByRepo[0]?.intervals.length, 2);
   assert.deepEqual(breakdown.mainRedByRepo[0]?.intervals[0], {
     startAt: "2026-12-08T08:00:00.000Z",
@@ -127,10 +121,7 @@ test("computeMainRedBreakdown attributes per-repo durations and merged intervals
   assert.equal(breakdown.mainRedByRepo[1]?.intervals.length, 1);
 
   const incomplete = computeMainRedBreakdown(
-    [
-      ...events,
-      buildMainBranchCoverageEvent("acme/beta", "main", false, observedAt),
-    ],
+    [...events, buildMainBranchCoverageEvent("acme/beta", "main", false, observedAt)],
     observedAt,
   );
   assert.equal(incomplete.mainRedDurationMs, null);
@@ -306,8 +297,7 @@ test("fetchRepoSnapshot parses unattended-merge demotion issues and bottlenecks 
                   nodes: [
                     {
                       number: 21683,
-                      title:
-                        "Restore unattended merging after revert of #21665",
+                      title: "Restore unattended merging after revert of #21665",
                       url: "https://github.com/acme/plugins/issues/21683",
                       createdAt: "2026-12-11T23:21:10Z",
                       body: "<!-- babysit-merge-demotion sha=021e4fb57e40e36b740ef1471e32f487bdecfa88 signal=revert -->\n\nDetails...",
@@ -378,15 +368,11 @@ test("fetchRepoSnapshot parses unattended-merge demotion issues and bottlenecks 
   assert.equal(demotionFinding.severity, "medium");
   assert.match(demotionFinding.summary, /#21683 \[revert\]/u);
 
-  const draftAgeFinding = report.bottlenecks.find(
-    (b) => b.id === "pr-age-acme/plugins-12",
-  );
+  const draftAgeFinding = report.bottlenecks.find((b) => b.id === "pr-age-acme/plugins-12");
   assert.equal(draftAgeFinding?.severity, "low");
   assert.match(draftAgeFinding?.summary ?? "", /\(draft\)/u);
 
-  const perfFinding = report.bottlenecks.find(
-    (b) => b.id === "kpi-perf-budget",
-  );
+  const perfFinding = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
   assert.equal(
     perfFinding?.topOffenders?.[0]?.url,
     "https://github.com/acme/plugins/actions/runs/48642334702",

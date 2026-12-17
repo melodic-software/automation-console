@@ -93,26 +93,21 @@ const PR_PIPELINE_SUB_STAGES: ReadonlySet<string> = new Set([
   "diff-partitioning",
 ]);
 
-const WORKFLOW_LANE_TO_STAGE: ReadonlyMap<string, AutomationLifecycleStageId> =
-  new Map([
-    ...AUTOMATION_LIFECYCLE_STAGES.map(
-      (def) => [def.workflowLane, def.id] as const,
-    ),
-    ["triage-work-item", "intake"],
-    ["explore", "dossier"],
-    ["research", "dossier"],
-    ["implement-work-item", "work"],
-    ["review-pull-request", "pr-pipeline"],
-    ["unblock-pull-request", "unblock"],
-    ["merge-pull-request", "merge"],
-    ["admit-work-items", "sweep"],
-    ["simplify-code", "sweep"],
-    ["code-simplification", "sweep"],
-  ]);
+const WORKFLOW_LANE_TO_STAGE: ReadonlyMap<string, AutomationLifecycleStageId> = new Map([
+  ...AUTOMATION_LIFECYCLE_STAGES.map((def) => [def.workflowLane, def.id] as const),
+  ["triage-work-item", "intake"],
+  ["explore", "dossier"],
+  ["research", "dossier"],
+  ["implement-work-item", "work"],
+  ["review-pull-request", "pr-pipeline"],
+  ["unblock-pull-request", "unblock"],
+  ["merge-pull-request", "merge"],
+  ["admit-work-items", "sweep"],
+  ["simplify-code", "sweep"],
+  ["code-simplification", "sweep"],
+]);
 
-const STAGE_IDS: ReadonlySet<string> = new Set(
-  AUTOMATION_LIFECYCLE_STAGES.map((def) => def.id),
-);
+const STAGE_IDS: ReadonlySet<string> = new Set(AUTOMATION_LIFECYCLE_STAGES.map((def) => def.id));
 
 const SUCCESS_STATUSES: ReadonlySet<string> = new Set([
   "success",
@@ -130,11 +125,7 @@ const FAILURE_STATUSES: ReadonlySet<string> = new Set([
   "timed_out",
   "timed-out",
 ]);
-const CANCELLED_STATUSES: ReadonlySet<string> = new Set([
-  "cancellation",
-  "cancelled",
-  "canceled",
-]);
+const CANCELLED_STATUSES: ReadonlySet<string> = new Set(["cancellation", "cancelled", "canceled"]);
 const SKIP_STATUSES: ReadonlySet<string> = new Set(["skip", "skipped"]);
 
 /**
@@ -158,10 +149,7 @@ export function resolveLifecycleStageId(
   if (STAGE_IDS.has(normLane)) {
     return normLane as AutomationLifecycleStageId;
   }
-  if (
-    PR_PIPELINE_SUB_STAGES.has(normStage) ||
-    PR_PIPELINE_SUB_STAGES.has(normLane)
-  ) {
+  if (PR_PIPELINE_SUB_STAGES.has(normStage) || PR_PIPELINE_SUB_STAGES.has(normLane)) {
     return "pr-pipeline";
   }
   if (normStage === "triage" || normLane === "triage") return "intake";
@@ -169,11 +157,7 @@ export function resolveLifecycleStageId(
     return "dossier";
   }
   if (normStage === "implement" || normLane === "resolve-issue") return "work";
-  if (
-    normStage === "simplify" ||
-    normLane === "simplify" ||
-    normLane === "replenish"
-  ) {
+  if (normStage === "simplify" || normLane === "simplify" || normLane === "replenish") {
     return "sweep";
   }
   return null;
@@ -219,21 +203,10 @@ function buildFleetSignal(
   kpiRollup: KpiRollup,
   conventions: readonly RepoConventionSummary[] = [],
 ): string {
-  const totalOpenReadyIssues = status.repositories.reduce(
-    (sum, r) => sum + r.openReadyIssues,
-    0,
-  );
-  const activeWip = status.repositories.reduce(
-    (sum, r) => sum + r.activeWipSlots,
-    0,
-  );
-  const maxWip = status.repositories.reduce(
-    (sum, r) => sum + r.maxConcurrent,
-    0,
-  );
-  const configuredCount = conventions.filter(
-    (c) => c.hasAutomationConfig,
-  ).length;
+  const totalOpenReadyIssues = status.repositories.reduce((sum, r) => sum + r.openReadyIssues, 0);
+  const activeWip = status.repositories.reduce((sum, r) => sum + r.activeWipSlots, 0);
+  const maxWip = status.repositories.reduce((sum, r) => sum + r.maxConcurrent, 0);
+  const configuredCount = conventions.filter((c) => c.hasAutomationConfig).length;
   const coverage =
     configuredCount > 0
       ? ` (${countReposEnablingStage(stageId, conventions)}/${configuredCount} repos)`
@@ -334,9 +307,7 @@ export function summarizeLifecycleStages(
       const durations = bucket?.durationsMs ?? [];
       const avgDurationMs =
         durations.length > 0
-          ? Math.round(
-              durations.reduce((sum, val) => sum + val, 0) / durations.length,
-            )
+          ? Math.round(durations.reduce((sum, val) => sum + val, 0) / durations.length)
           : null;
       const p90DurationMs = computePercentile(durations, 90);
 
@@ -347,8 +318,7 @@ export function summarizeLifecycleStages(
       } else if (
         failureCount > 0 ||
         (def.id === "unblock" &&
-          (status.summary.blockedPrs > 0 ||
-            status.summary.ciRegressions > 0)) ||
+          (status.summary.blockedPrs > 0 || status.summary.ciRegressions > 0)) ||
         cancelledCount > 0 ||
         skipCount > 0 ||
         otherNonSuccessCount > 0
@@ -371,12 +341,7 @@ export function summarizeLifecycleStages(
         avgDurationMs,
         p90DurationMs,
         durationsMs: Object.freeze([...durations]),
-        fleetSignal: buildFleetSignal(
-          def.id,
-          status,
-          kpiRollup,
-          repoConventions,
-        ),
+        fleetSignal: buildFleetSignal(def.id, status, kpiRollup, repoConventions),
         tone,
       });
     }),

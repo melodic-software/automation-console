@@ -6,10 +6,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type http from "node:http";
 
-export const ALLOWED_LOOPBACK_HOSTS = Object.freeze([
-  "127.0.0.1",
-  "::1",
-] as const);
+export const ALLOWED_LOOPBACK_HOSTS = Object.freeze(["127.0.0.1", "::1"] as const);
 export const CONSOLE_TOKEN_HEADER = "x-console-token";
 
 /**
@@ -17,9 +14,7 @@ export const CONSOLE_TOKEN_HEADER = "x-console-token";
  */
 export function assertLoopbackHost(host: string): void {
   if (host !== "127.0.0.1" && host !== "::1") {
-    throw new RangeError(
-      `Web UI must bind strictly to 127.0.0.1 or ::1 (refused host "${host}")`,
-    );
+    throw new RangeError(`Web UI must bind strictly to 127.0.0.1 or ::1 (refused host "${host}")`);
   }
 }
 
@@ -55,10 +50,7 @@ export function isExpectedLoopbackHost(
  * Validate `Origin` and `Sec-Fetch-Site` headers for same-origin loopback access.
  * Non-browser local callers that omit both headers pass; browser cross-site requests fail closed.
  */
-export function isSameOriginRequest(
-  headers: http.IncomingHttpHeaders,
-  port: number,
-): boolean {
+export function isSameOriginRequest(headers: http.IncomingHttpHeaders, port: number): boolean {
   const rawOrigin = headers.origin;
   if (Array.isArray(rawOrigin)) return false;
   if (typeof rawOrigin === "string") {
@@ -95,11 +87,7 @@ function sha256Digest(value: string): Buffer {
  * Constant-time comparison of a candidate CSRF token against the per-boot expected token.
  */
 export function verifyCsrfToken(expected: string, candidate: unknown): boolean {
-  if (
-    typeof candidate !== "string" ||
-    candidate.length === 0 ||
-    expected.length === 0
-  ) {
+  if (typeof candidate !== "string" || candidate.length === 0 || expected.length === 0) {
     return false;
   }
   return timingSafeEqual(sha256Digest(expected), sha256Digest(candidate));
@@ -131,9 +119,7 @@ export function validateCsrfAndOrigin(
   port: number,
   expectedToken: string,
   fallbackToken?: string | null,
-):
-  | { readonly ok: true }
-  | { readonly ok: false; readonly status: 403; readonly error: string } {
+): { readonly ok: true } | { readonly ok: false; readonly status: 403; readonly error: string } {
   if (!isSameOriginRequest(headers, port)) {
     return {
       ok: false,
@@ -143,10 +129,7 @@ export function validateCsrfAndOrigin(
   }
   const headerToken = readConsoleTokenHeader(headers);
   if (headerToken.present) {
-    if (
-      !headerToken.validShape ||
-      !verifyCsrfToken(expectedToken, headerToken.value)
-    ) {
+    if (!headerToken.validShape || !verifyCsrfToken(expectedToken, headerToken.value)) {
       return {
         ok: false,
         status: 403,

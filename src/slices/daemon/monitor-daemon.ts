@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { existsSync, watch } from "node:fs";
+
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   CollectorErrorEntry,
@@ -20,14 +21,8 @@ import { startCollection } from "./collection-time.ts";
 import { buildCycleReports, buildInitialReports } from "./cycle-reports.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
 import { readJsonlRecords } from "./jsonl-io.ts";
-import type {
-  MonitorDaemonOptions,
-  MonitorDaemonState,
-} from "./monitor-config.ts";
-import {
-  type RefreshTargetsState,
-  refreshMonitoredTargets,
-} from "./org-discovery.ts";
+import type { MonitorDaemonOptions, MonitorDaemonState } from "./monitor-config.ts";
+import { type RefreshTargetsState, refreshMonitoredTargets } from "./org-discovery.ts";
 import { createGitHubRepoConfigProvider } from "./repo-config-provider.ts";
 import { collectRepoSnapshotsBatch } from "./repo-snapshot-batch.ts";
 import { createTelemetryCollector } from "./telemetry-collector.ts";
@@ -53,11 +48,11 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     options.repoFetchConcurrency ?? DEFAULT_REPO_FETCH_CONCURRENCY,
   );
   const resolved =
-    options.token !== undefined
-      ? { token: options.token, source: "explicit" }
-      : resolveGitHubToken({
+    options.token === undefined
+      ? resolveGitHubToken({
           ...(options.tokenCmd ? { tokenCmd: options.tokenCmd } : {}),
-        });
+        })
+      : { token: options.token, source: "explicit" };
   let activeLimits: CollectorErrorEntry[] = [];
   let activeCycleErrors: CollectorErrorEntry[] = [];
   const warn = (repository: string, message: string) => {
@@ -81,8 +76,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     ),
     onWarning: warn,
   });
-  const configProvider =
-    options.configProvider ?? createGitHubRepoConfigProvider(client);
+  const configProvider = options.configProvider ?? createGitHubRepoConfigProvider(client);
   const enableLiveTelemetry =
     (options.enableLiveTelemetry ?? true) && options.fetchRepo === undefined;
   const auditCycle = createWorktreeCycle(options);
@@ -108,24 +102,18 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     client,
     nowMs,
     ...(options.since ? { since: options.since } : {}),
-    ...(options.cacheFilePath !== undefined
-      ? { cacheFilePath: options.cacheFilePath }
-      : {}),
-    ...(options.maxColdArtifactsPerRepo !== undefined
-      ? { maxColdArtifactsPerRepo: options.maxColdArtifactsPerRepo }
-      : {}),
-    ...(options.maxArtifactPages !== undefined
-      ? { maxArtifactPages: options.maxArtifactPages }
-      : {}),
-    onLimit: (repository, message) =>
-      activeLimits.push({ repository, message }),
+    ...(options.cacheFilePath === undefined ? {} : { cacheFilePath: options.cacheFilePath }),
+    ...(options.maxColdArtifactsPerRepo === undefined
+      ? {}
+      : { maxColdArtifactsPerRepo: options.maxColdArtifactsPerRepo }),
+    ...(options.maxArtifactPages === undefined
+      ? {}
+      : { maxArtifactPages: options.maxArtifactPages }),
+    onLimit: (repository, message) => activeLimits.push({ repository, message }),
     onWarning: warn,
   });
 
-  const initial = buildInitialReports(
-    new Date(nowMs()).toISOString(),
-    options.perfBudgetMs,
-  );
+  const initial = buildInitialReports(new Date(nowMs()).toISOString(), options.perfBudgetMs);
   let statusReport = initial.status;
   let bottlenecksReport = initial.bottlenecks;
   let traceReport = initial.traces;
@@ -169,12 +157,11 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         state: discoveryState,
         cycleCount: nextCycle,
         discoveryIntervalCycles,
-        ...(options.discoveryConcurrency !== undefined
-          ? { discoveryConcurrency: options.discoveryConcurrency }
-          : {}),
+        ...(options.discoveryConcurrency === undefined
+          ? {}
+          : { discoveryConcurrency: options.discoveryConcurrency }),
         shouldLoadExplicitConfig:
-          options.configProvider !== undefined ||
-          options.fetchRepo === undefined,
+          options.configProvider !== undefined || options.fetchRepo === undefined,
         token: resolved.token,
         cycleErrors,
       });
@@ -202,9 +189,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       const fileTelemetryRecords =
         options.telemetryFile && existsSync(options.telemetryFile)
           ? filterRecordsSince(
-              await readJsonlRecords<Record<string, unknown>>(
-                options.telemetryFile,
-              ),
+              await readJsonlRecords<Record<string, unknown>>(options.telemetryFile),
               sinceCutoffMs,
             )
           : [];
@@ -219,10 +204,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         : fileTelemetryRecords;
 
       mark("History");
-      lastWorktrees = await auditCycle(
-        { targets, cycleCount: nextCycle, observedAt },
-        cycleErrors,
-      );
+      lastWorktrees = await auditCycle({ targets, cycleCount: nextCycle, observedAt }, cycleErrors);
       mark("Worktrees");
       client.persistEtagCache?.();
       cycleCount = nextCycle;
@@ -239,9 +221,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         records: telemetryRecords,
         observedAt,
         history: rollupHistory,
-        ...(options.perfBudgetMs !== undefined
-          ? { perfBudgetMs: options.perfBudgetMs }
-          : {}),
+        ...(options.perfBudgetMs === undefined ? {} : { perfBudgetMs: options.perfBudgetMs }),
       });
       statusReport = reports.status;
       lastMainRedDurationMs = reports.mainRed.mainRedDurationMs;
@@ -277,9 +257,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       events.emit("update", state);
       if (cycleErrors.length > 0) {
         events.emit("cycle-error", {
-          message: cycleErrors
-            .map((e) => `${e.repository}: ${e.message}`)
-            .join("; "),
+          message: cycleErrors.map((e) => `${e.repository}: ${e.message}`).join("; "),
           errors: lastErrors,
           observedAt,
         });
@@ -357,9 +335,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   }
 
   /** Apply and persist an app change to the on/off switch or poll interval. */
-  function updateSettings(
-    change: CollectionSettingsUpdate,
-  ): MonitorDaemonState {
+  function updateSettings(change: CollectionSettingsUpdate): MonitorDaemonState {
     control.update(change);
     return getState();
   }

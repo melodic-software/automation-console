@@ -13,11 +13,7 @@ test("collection defaults resolve option, then environment, then config file, th
   };
 
   assert.deepEqual(
-    resolveCollectionConfig(
-      { interval: "120", "budget-reserve": "100" },
-      env,
-      file,
-    ),
+    resolveCollectionConfig({ interval: "120", "budget-reserve": "100" }, env, file),
     { enabled: false, pollIntervalMs: 120_000, budgetReserve: 100 },
   );
   assert.deepEqual(resolveCollectionConfig({}, env, file), {
@@ -34,10 +30,10 @@ test("collection defaults resolve option, then environment, then config file, th
     enabled: false,
     pollIntervalMs: 60_000,
   });
-  assert.deepEqual(
-    resolveCollectionConfig({}, { AUTOMATION_CONSOLE_ENABLED: "ON" }, {}),
-    { enabled: true, pollIntervalMs: 60_000 },
-  );
+  assert.deepEqual(resolveCollectionConfig({}, { AUTOMATION_CONSOLE_ENABLED: "ON" }, {}), {
+    enabled: true,
+    pollIntervalMs: 60_000,
+  });
 });
 
 test("invalid collection environment values fail at startup", () => {
@@ -54,16 +50,7 @@ test("invalid collection environment values fail at startup", () => {
 test("dashboard --serve started with collection off sends no GitHub requests and reports paused", async () => {
   let requests = 0;
   const result = await runCli(
-    [
-      "dashboard",
-      "--serve",
-      "--org",
-      "acme",
-      "--port",
-      "0",
-      "--once",
-      "--json",
-    ],
+    ["dashboard", "--serve", "--org", "acme", "--port", "0", "--once", "--json"],
     {
       token: null,
       env: { AUTOMATION_CONSOLE_ENABLED: "off" },

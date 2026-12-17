@@ -3,10 +3,7 @@
  * Zero Node builtins, zero I/O.
  */
 
-import {
-  DEFAULT_AUTOMATION_CONFIG,
-  DEFAULT_STAGE_ROUTING,
-} from "./automation-config-defaults.ts";
+import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./automation-config-defaults.ts";
 import { parseExtendedSections } from "./automation-config-policies.ts";
 import {
   parseChecksSection,
@@ -170,19 +167,13 @@ export function parseAutomationConfig(
   const compute = parseComputeSeam(root.compute, rejections);
   const checks = parseChecksSection(root.checks, rejections);
   const telemetry = parseTelemetrySeam(root.telemetry, rejections);
-  const { execution, stages } = parseExecutionAndStages(
-    root.execution,
-    root.stages,
+  const { execution, stages } = parseExecutionAndStages(root.execution, root.stages, rejections);
+  const { workAdmission, pipeline, reviewers, capabilities } = parseSimpleSections(
+    root,
     rejections,
   );
-  const { workAdmission, pipeline, reviewers, capabilities } =
-    parseSimpleSections(root, rejections);
   const { policy, investigation, implementation, simplification, dependabot } =
-    parseExtendedSections(
-      root,
-      decoded.options.sourcePath ?? DEFAULT_CONFIG_PATH,
-      rejections,
-    );
+    parseExtendedSections(root, decoded.options.sourcePath ?? DEFAULT_CONFIG_PATH, rejections);
 
   if (rejections.length > 0) {
     return { ok: false, rejections };

@@ -5,9 +5,7 @@
 import { readFile } from "node:fs/promises";
 
 /** Read non-empty JSONL lines from disk, skipping blank lines cleanly. */
-export async function readJsonlRecords<T = unknown>(
-  filePath: string,
-): Promise<readonly T[]> {
+export async function readJsonlRecords<T = unknown>(filePath: string): Promise<readonly T[]> {
   try {
     const content = await readFile(filePath, "utf8");
     return content

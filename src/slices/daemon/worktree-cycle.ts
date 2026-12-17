@@ -1,8 +1,6 @@
 import { Worker } from "node:worker_threads";
-import type {
-  CollectorErrorEntry,
-  WorktreeAuditReport,
-} from "../../shared/types.ts";
+
+import type { CollectorErrorEntry, WorktreeAuditReport } from "../../shared/types.ts";
 import {
   createLocalWorktreeCollector,
   type LocalWorktreeAuditInput,
@@ -10,15 +8,11 @@ import {
 } from "./local-worktree-collector.ts";
 import type { MonitorDaemonOptions } from "./monitor-config.ts";
 
-function auditWorktrees(
-  options: LocalWorktreeCollectorOptions,
-  input: LocalWorktreeAuditInput,
-) {
+function auditWorktrees(options: LocalWorktreeCollectorOptions, input: LocalWorktreeAuditInput) {
   return new Promise<WorktreeAuditReport | null>((resolve, reject) => {
-    const worker = new Worker(
-      new URL("./worktree-worker.ts", import.meta.url),
-      { workerData: { options, input } },
-    );
+    const worker = new Worker(new URL("./worktree-worker.ts", import.meta.url), {
+      workerData: { options, input },
+    });
     worker.once("message", resolve);
     worker.once("error", reject);
     worker.once("exit", (code) =>
@@ -28,32 +22,22 @@ function auditWorktrees(
 }
 
 export function createWorktreeCycle(options: MonitorDaemonOptions) {
-  const worktreeIntervalCycles = Math.max(
-    1,
-    options.worktreeAuditIntervalCycles ?? 15,
-  );
+  const worktreeIntervalCycles = Math.max(1, options.worktreeAuditIntervalCycles ?? 15);
   const nowMs = options.nowMs ?? Date.now;
   const auditOptions = {
     ...(options.reposRoot ? { reposRoot: options.reposRoot } : {}),
-    ...(options.staleDays !== undefined
-      ? { staleDays: options.staleDays }
-      : {}),
+    ...(options.staleDays === undefined ? {} : { staleDays: options.staleDays }),
     auditIntervalCycles: worktreeIntervalCycles,
   };
   const worktreeCollector = createLocalWorktreeCollector({
     ...auditOptions,
     nowMs,
     ...(options.runGit ? { runGit: options.runGit } : {}),
-    ...(options.resolveGhqRoot
-      ? { resolveGhqRoot: options.resolveGhqRoot }
-      : {}),
+    ...(options.resolveGhqRoot ? { resolveGhqRoot: options.resolveGhqRoot } : {}),
   });
 
   let report: WorktreeAuditReport | null = null;
-  return async (
-    input: LocalWorktreeAuditInput,
-    errors: CollectorErrorEntry[],
-  ) => {
+  return async (input: LocalWorktreeAuditInput, errors: CollectorErrorEntry[]) => {
     if ((input.cycleCount - 1) % worktreeIntervalCycles !== 0) return report;
     try {
       report =

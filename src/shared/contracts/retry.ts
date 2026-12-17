@@ -12,13 +12,9 @@ const DEFAULT_JITTER_RATIO = 0.25;
 const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 export type HeaderSource =
-  | { get(name: string): string | null | undefined }
-  | Readonly<Record<string, string | undefined>>;
+  { get(name: string): string | null | undefined } | Readonly<Record<string, string | undefined>>;
 
-function readHeader(
-  headers: HeaderSource | undefined,
-  targetName: string,
-): string | undefined {
+function readHeader(headers: HeaderSource | undefined, targetName: string): string | undefined {
   if (headers === undefined) {
     return undefined;
   }
@@ -81,14 +77,8 @@ export function calculateBackoffMs(
   } = {},
 ): number {
   const baseDelayMs = Math.max(0, options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS);
-  const maxDelayMs = Math.max(
-    baseDelayMs,
-    options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS,
-  );
-  const jitterRatio = Math.max(
-    0,
-    Math.min(1, options.jitterRatio ?? DEFAULT_JITTER_RATIO),
-  );
+  const maxDelayMs = Math.max(baseDelayMs, options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS);
+  const jitterRatio = Math.max(0, Math.min(1, options.jitterRatio ?? DEFAULT_JITTER_RATIO));
   const randomFn = options.random ?? Math.random;
 
   const exponent = Math.max(0, attempt - 1);

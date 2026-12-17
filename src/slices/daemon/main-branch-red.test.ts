@@ -9,10 +9,7 @@ import {
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
 import { buildConsoleOutcomeEvent } from "../../shared/telemetry-events.ts";
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
-import {
-  buildDashboardViewModel,
-  summarizeLifecycleStages,
-} from "../dashboard/index.ts";
+import { buildDashboardViewModel, summarizeLifecycleStages } from "../dashboard/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
 import {
@@ -107,9 +104,7 @@ test("createTelemetryCollector backfills 0ms pr-pipeline artifact spans from rea
     runId: "4001",
     runAttempt: 1,
   });
-  const zeroNs = String(
-    BigInt(Date.parse("2026-12-06T11:02:00Z")) * 1_000_000n,
-  );
+  const zeroNs = String(BigInt(Date.parse("2026-12-06T11:02:00Z")) * 1_000_000n);
   const zeroSpan = buildOtlpSpanRecord({
     traceparent: ctx.traceparent,
     spanName: "automation.pr-pipeline.pr-pipeline",
@@ -356,10 +351,7 @@ test("computeMainRedDurationMs preserves pre-window failure state across the 7d 
     "main",
     observedAt,
   );
-  assert.equal(
-    computeMainRedDurationMs(greenAfterRecoveredPreWindow, observedAt),
-    0,
-  );
+  assert.equal(computeMainRedDurationMs(greenAfterRecoveredPreWindow, observedAt), 0);
 
   const boundaryCrossingEvents = extractMainBranchCiEvents(
     [
@@ -386,10 +378,7 @@ test("computeMainRedDurationMs preserves pre-window failure state across the 7d 
     "main",
     observedAt,
   );
-  assert.equal(
-    computeMainRedDurationMs(boundaryCrossingEvents, observedAt),
-    3_600_000,
-  );
+  assert.equal(computeMainRedDurationMs(boundaryCrossingEvents, observedAt), 3_600_000);
 
   const ongoingPreWindowEvents = extractMainBranchCiEvents(
     [
@@ -407,10 +396,7 @@ test("computeMainRedDurationMs preserves pre-window failure state across the 7d 
     "main",
     observedAt,
   );
-  assert.equal(
-    computeMainRedDurationMs(ongoingPreWindowEvents, observedAt),
-    7 * 86_400_000,
-  );
+  assert.equal(computeMainRedDurationMs(ongoingPreWindowEvents, observedAt), 7 * 86_400_000);
 
   const shortRedEvents = extractMainBranchCiEvents(
     [
@@ -491,10 +477,7 @@ test("computeMainRedDurationMs preserves pre-window failure state across the 7d 
     "main",
     observedAt,
   );
-  assert.equal(
-    computeMainRedDurationMs(ongoingInWindowEvents, observedAt),
-    900_000,
-  );
+  assert.equal(computeMainRedDurationMs(ongoingInWindowEvents, observedAt), 900_000);
 });
 
 test("createMonitorDaemon fetches dedicated branch=main completed runs and fails closed (null) when 7d coverage is incomplete", async () => {
@@ -506,14 +489,9 @@ test("createMonitorDaemon fetches dedicated branch=main completed runs and fails
     event: "push",
     status: "completed",
     conclusion: "success",
-    updated_at: new Date(
-      Date.parse(observedAt) - idx * 30 * 60_000,
-    ).toISOString(),
+    updated_at: new Date(Date.parse(observedAt) - idx * 30 * 60_000).toISOString(),
   }));
-  assert.equal(
-    hasCompleteMainWindowCoverage(incompleteRuns, observedAt, 100),
-    false,
-  );
+  assert.equal(hasCompleteMainWindowCoverage(incompleteRuns, observedAt, 100), false);
 
   const completeRuns = [
     ...incompleteRuns.slice(0, 99),
@@ -527,10 +505,7 @@ test("createMonitorDaemon fetches dedicated branch=main completed runs and fails
       updated_at: "2026-11-30T11:00:00Z",
     },
   ];
-  assert.equal(
-    hasCompleteMainWindowCoverage(completeRuns, observedAt, 100),
-    true,
-  );
+  assert.equal(hasCompleteMainWindowCoverage(completeRuns, observedAt, 100), true);
 
   let mode = "complete-red";
   const mainRunUrls: string[] = [];
@@ -548,10 +523,7 @@ test("createMonitorDaemon fetches dedicated branch=main completed runs and fails
       ) {
         mainRunUrls.push(target);
         if (mode === "incomplete") {
-          return new Response(
-            JSON.stringify({ workflow_runs: incompleteRuns }),
-            { status: 200 },
-          );
+          return new Response(JSON.stringify({ workflow_runs: incompleteRuns }), { status: 200 });
         }
         return new Response(
           JSON.stringify({
@@ -588,10 +560,9 @@ test("createMonitorDaemon fetches dedicated branch=main completed runs and fails
         return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
       }
       if (target.endsWith("/graphql")) {
-        return new Response(
-          JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }), {
+          status: 200,
+        });
       }
       if (target.includes("/contents/automation.json")) {
         return new Response("not found", { status: 404 });
@@ -608,9 +579,7 @@ test("createMonitorDaemon fetches dedicated branch=main completed runs and fails
   const incompleteState = await daemon.runCycle();
   assert.equal(mainRunUrls.length, 6);
   assert.deepEqual(
-    mainRunUrls
-      .slice(1)
-      .map((u) => Number(new URL(u).searchParams.get("page"))),
+    mainRunUrls.slice(1).map((u) => Number(new URL(u).searchParams.get("page"))),
     [1, 2, 3, 4, 5],
   );
   assert.equal(incompleteState.mainRedDurationMs, null);
@@ -628,9 +597,7 @@ interface BuildMainRunPageOpts {
 /**
  * Build a synthetic page of completed default-branch push CI runs ordered newest-first.
  */
-function buildMainRunPage(
-  opts: BuildMainRunPageOpts,
-): Record<string, unknown>[] {
+function buildMainRunPage(opts: BuildMainRunPageOpts): Record<string, unknown>[] {
   return Array.from({ length: opts.count }, (_, idx) => {
     const id = opts.startId - idx;
     return {
@@ -679,10 +646,9 @@ async function runPaginatedMainCycle(opts: RunPaginatedMainCycleOpts) {
         return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
       }
       if (target.endsWith("/graphql")) {
-        return new Response(
-          JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }), {
+          status: 200,
+        });
       }
       if (target.includes("/contents/automation.json")) {
         return new Response("not found", { status: 404 });
@@ -745,8 +711,7 @@ test("fetchMainBranchRuns paginates page 1+2 to cover 7d, deduplicates overlappi
     { generatedAt: observedAt },
   );
   assert.equal(
-    greenVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")
-      ?.status,
+    greenVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status,
     "pass",
   );
 
@@ -790,10 +755,7 @@ test("fetchMainBranchRuns paginates page 1+2 to cover 7d, deduplicates overlappi
     },
     { generatedAt: observedAt },
   );
-  assert.equal(
-    redVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status,
-    "fail",
-  );
+  assert.equal(redVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status, "fail");
 
   const shortPage2 = buildMainRunPage({
     startId: 5100,
@@ -857,8 +819,7 @@ test("fetchMainBranchRuns fails closed to null (pending) when 5-page cap is exce
     { generatedAt: observedAt },
   );
   assert.equal(
-    pendingVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")
-      ?.status,
+    pendingVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status,
     "pending",
   );
 

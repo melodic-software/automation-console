@@ -85,11 +85,7 @@ function isCheckRunNewer(
 ): boolean {
   const candidateId = readCheckRunId(candidate);
   const existingId = readCheckRunId(existing);
-  if (
-    candidateId !== null &&
-    existingId !== null &&
-    candidateId !== existingId
-  ) {
+  if (candidateId !== null && existingId !== null && candidateId !== existingId) {
     return candidateId > existingId;
   }
   const candidateStarted = parseCheckRunMs(candidate.started_at);
@@ -101,14 +97,9 @@ function isCheckRunNewer(
   ) {
     return candidateStarted > existingStarted;
   }
-  const candidateTs =
-    parseCheckRunMs(candidate.completed_at) ?? candidateStarted;
+  const candidateTs = parseCheckRunMs(candidate.completed_at) ?? candidateStarted;
   const existingTs = parseCheckRunMs(existing.completed_at) ?? existingStarted;
-  if (
-    candidateTs !== null &&
-    existingTs !== null &&
-    candidateTs !== existingTs
-  ) {
+  if (candidateTs !== null && existingTs !== null && candidateTs !== existingTs) {
     return candidateTs > existingTs;
   }
   if (candidateTs !== null && existingTs === null) return true;
@@ -149,10 +140,7 @@ export function deduplicateLatestCheckRuns(
       latest.push(run);
       continue;
     }
-    const appKey = resolveCheckRunAppKey(
-      readCheckRunAppIdentity(run),
-      slugToId,
-    );
+    const appKey = resolveCheckRunAppKey(readCheckRunAppIdentity(run), slugToId);
     const dedupeKey = JSON.stringify([appKey, name]);
     const existingIdx = indexByKey.get(dedupeKey);
     if (existingIdx === undefined) {

@@ -33,12 +33,9 @@ function extractRunRefFromArtifactMeta(art: Record<string, unknown>): {
   const wfRun = asObj(art.workflow_run);
   const name = typeof art.name === "string" ? art.name.trim() : "";
   const nameMatch = name ? ARTIFACT_NAME_RUN_ATTEMPT_RE.exec(name) : null;
-  const runId =
-    typeof wfRun?.id === "number" ? String(wfRun.id) : (nameMatch?.[1] ?? null);
+  const runId = typeof wfRun?.id === "number" ? String(wfRun.id) : (nameMatch?.[1] ?? null);
   const attempt =
-    parsePositiveIntAttempt(wfRun?.run_attempt) ??
-    parsePositiveIntAttempt(nameMatch?.[2]) ??
-    1;
+    parsePositiveIntAttempt(wfRun?.run_attempt) ?? parsePositiveIntAttempt(nameMatch?.[2]) ?? 1;
   return { runId, attempt };
 }
 
@@ -46,9 +43,7 @@ function parseJsonEntryRecords(text: string): Record<string, unknown>[] {
   try {
     const parsed = JSON.parse(text) as unknown;
     const list = Array.isArray(parsed) ? parsed : [parsed];
-    return list.filter(
-      (item): item is Record<string, unknown> => asObj(item) !== null,
-    );
+    return list.filter((item): item is Record<string, unknown> => asObj(item) !== null);
   } catch {
     return [];
   }

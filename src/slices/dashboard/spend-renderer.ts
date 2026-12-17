@@ -3,16 +3,9 @@
  * Zero I/O, zero external assets, strict XSS escaping, zero em-dashes.
  */
 
-import type {
-  KpiCategorySpend,
-  KpiWasteSummary,
-} from "../../shared/kpi-types.ts";
+import type { KpiCategorySpend, KpiWasteSummary } from "../../shared/kpi-types.ts";
 import type { SpendBreakdownSummary } from "../../shared/types.ts";
-import {
-  formatCompactCount,
-  formatPercent,
-  type MetricTone,
-} from "./formatters.ts";
+import { formatCompactCount, formatPercent, type MetricTone } from "./formatters.ts";
 import { escapeHtml, tonePillClass } from "./section-renderers.ts";
 
 export function formatUsd(value: number): string {
@@ -26,10 +19,8 @@ function renderCategoryCard(
   spend: KpiCategorySpend,
   totalCostUsd: number,
 ): string {
-  const share =
-    totalCostUsd > 0 ? formatPercent(spend.costUsd / totalCostUsd) : "0.0%";
-  const tone: MetricTone =
-    spend.runs > 0 || spend.costUsd > 0 ? "ok" : "neutral";
+  const share = totalCostUsd > 0 ? formatPercent(spend.costUsd / totalCostUsd) : "0.0%";
+  const tone: MetricTone = spend.runs > 0 || spend.costUsd > 0 ? "ok" : "neutral";
   return `<article class="check-card tone-${tone}" data-spend-category="${escapeHtml(id)}">
     <div class="kpi-label">
       <span>${escapeHtml(label)}</span>
@@ -53,19 +44,10 @@ export function renderSpendWasteSection(
   waste: KpiWasteSummary,
 ): string {
   const maxTurnsTone: MetricTone =
-    waste.maxTurnsCount >= 3
-      ? "danger"
-      : waste.maxTurnsCount > 0
-        ? "warn"
-        : "ok";
+    waste.maxTurnsCount >= 3 ? "danger" : waste.maxTurnsCount > 0 ? "warn" : "ok";
   const handoffTone: MetricTone =
-    waste.fallbackHandoffCount >= 3
-      ? "danger"
-      : waste.fallbackHandoffCount > 0
-        ? "warn"
-        : "ok";
-  const failedSpendTone: MetricTone =
-    waste.failedRunCostUsd > 0 ? "warn" : "ok";
+    waste.fallbackHandoffCount >= 3 ? "danger" : waste.fallbackHandoffCount > 0 ? "warn" : "ok";
+  const failedSpendTone: MetricTone = waste.failedRunCostUsd > 0 ? "warn" : "ok";
 
   const reasonEntries = Object.entries(waste.handoffReasons).sort(
     (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
@@ -95,12 +77,7 @@ export function renderSpendWasteSection(
       spend.spendByCategory.automation,
       spend.totalCostUsd,
     ),
-    renderCategoryCard(
-      "evals",
-      "Evals",
-      spend.spendByCategory.evals,
-      spend.totalCostUsd,
-    ),
+    renderCategoryCard("evals", "Evals", spend.spendByCategory.evals, spend.totalCostUsd),
     renderCategoryCard(
       "maintenance",
       "Maintenance",
@@ -116,19 +93,11 @@ export function renderSpendWasteSection(
     maxTurnsRepos.length > 0
       ? `Repos: ${maxTurnsRepos
           .slice(0, 3)
-          .map(
-            ([repo, stats]) =>
-              `${repo} (${stats.count}, ${formatUsd(stats.costUsd)})`,
-          )
-          .join(
-            ", ",
-          )}${maxTurnsRepos.length > 3 ? `, +${maxTurnsRepos.length - 3} more` : ""}`
+          .map(([repo, stats]) => `${repo} (${stats.count}, ${formatUsd(stats.costUsd)})`)
+          .join(", ")}${maxTurnsRepos.length > 3 ? `, +${maxTurnsRepos.length - 3} more` : ""}`
       : "Runs stopped by max-turns budget ceiling";
 
-  const nonMaxTurnsFailedUsd = Math.max(
-    0,
-    waste.failedRunCostUsd - waste.maxTurnsCostUsd,
-  );
+  const nonMaxTurnsFailedUsd = Math.max(0, waste.failedRunCostUsd - waste.maxTurnsCostUsd);
   const failedSpendDetail =
     waste.failedRunCostUsd > 0 && waste.maxTurnsCostUsd > 0
       ? nonMaxTurnsFailedUsd < 0.005

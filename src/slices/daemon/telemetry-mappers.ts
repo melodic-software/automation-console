@@ -19,14 +19,8 @@ import {
   isMergeQueueGateWorkflow,
   MERGE_QUEUE_NON_GATING_WORKFLOWS,
 } from "./merge-queue-gates.ts";
-import {
-  buildSnapshotPrCiHoldEvents,
-  mapClosedPrsToEvents,
-} from "./pr-event-mappers.ts";
-import {
-  AI_WORKFLOW_MAP,
-  AUTOMATION_WORKFLOW_MAP,
-} from "./workflow-taxonomy.ts";
+import { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
+import { AI_WORKFLOW_MAP, AUTOMATION_WORKFLOW_MAP } from "./workflow-taxonomy.ts";
 
 export {
   AI_WORKFLOW_MAP,
@@ -68,24 +62,17 @@ function mapConclusion(conclusion: unknown): {
   readonly taskResult: "success" | "failure" | "skipped" | "cancelled";
   readonly skipped: boolean;
 } {
-  const norm =
-    typeof conclusion === "string" ? conclusion.trim().toLowerCase() : "";
-  if (norm === "success")
-    return { outcome: "success", taskResult: "success", skipped: false };
+  const norm = typeof conclusion === "string" ? conclusion.trim().toLowerCase() : "";
+  if (norm === "success") return { outcome: "success", taskResult: "success", skipped: false };
   if (norm === "skipped" || norm === "neutral")
     return { outcome: "skip", taskResult: "skipped", skipped: true };
   if (norm === "cancelled")
     return { outcome: "cancellation", taskResult: "cancelled", skipped: false };
-  if (norm === "timed_out")
-    return { outcome: "timeout", taskResult: "failure", skipped: false };
+  if (norm === "timed_out") return { outcome: "timeout", taskResult: "failure", skipped: false };
   return { outcome: "failure", taskResult: "failure", skipped: false };
 }
 
-function extractEntityFromRun(
-  run: Record<string, unknown>,
-  stage: string,
-  repoKey: string,
-) {
+function extractEntityFromRun(run: Record<string, unknown>, stage: string, repoKey: string) {
   const prs = Array.isArray(run.pull_requests) ? run.pull_requests : [];
   for (const prEntry of prs) {
     const pr = asRecord(prEntry);
@@ -99,13 +86,10 @@ function extractEntityFromRun(
   }
   const branch = typeof run.head_branch === "string" ? run.head_branch : "";
   const title = typeof run.display_title === "string" ? run.display_title : "";
-  const match =
-    /(?:issue[-/]|#)(\d+)\b/iu.exec(branch) ?? /#(\d+)\b/u.exec(title);
+  const match = /(?:issue[-/]|#)(\d+)\b/iu.exec(branch) ?? /#(\d+)\b/u.exec(title);
   if (match?.[1]) {
     const kind =
-      stage === "pr-pipeline" || stage === "unblock" || stage === "merge"
-        ? "pr"
-        : "issue";
+      stage === "pr-pipeline" || stage === "unblock" || stage === "merge" ? "pr" : "issue";
     return { entityKind: kind, entityId: match[1], correlateEntity: true };
   }
   return {
@@ -142,10 +126,7 @@ function buildSyntheticRunSpan(input: SyntheticRunSpanInput) {
   const { run, mapped, repoKey, result, startMs, endMs, observedAt } = input;
   const runId = run.id as number;
   const entity = extractEntityFromRun(run, mapped.stage, repoKey);
-  const attempt =
-    typeof run.run_attempt === "number" && run.run_attempt >= 1
-      ? run.run_attempt
-      : 1;
+  const attempt = typeof run.run_attempt === "number" && run.run_attempt >= 1 ? run.run_attempt : 1;
   const spanCtx = deriveTraceContext({
     runId: `${repoKey}:${runId}`,
     runAttempt: attempt,
@@ -160,8 +141,7 @@ function buildSyntheticRunSpan(input: SyntheticRunSpanInput) {
     : spanCtx.traceId;
   const traceparent = `00-${traceId}-${spanCtx.spanId}-${spanCtx.traceFlags}`;
   const effEndMs = endMs ?? Date.parse(observedAt);
-  const effStartMs =
-    startMs !== null && startMs <= effEndMs ? startMs : effEndMs;
+  const effStartMs = startMs !== null && startMs <= effEndMs ? startMs : effEndMs;
   const durationMs = Math.max(0, Math.round(effEndMs - effStartMs));
   const capability = mapped.capability ?? mapped.lane;
   const baseAttrs = buildAutomationSpanAttributes({
@@ -173,9 +153,7 @@ function buildSyntheticRunSpan(input: SyntheticRunSpanInput) {
     capabilityTier: "balanced",
     routingEnforcement: "catalog-enforced",
     stopReason:
-      result.outcome === "failure" || result.outcome === "timeout"
-        ? "unknown-error"
-        : "completed",
+      result.outcome === "failure" || result.outcome === "timeout" ? "unknown-error" : "completed",
     status: mapOutcomeToSpanStatus(result.outcome),
     runId: String(runId),
     model: "unknown",
@@ -187,16 +165,9 @@ function buildSyntheticRunSpan(input: SyntheticRunSpanInput) {
   return buildOtlpSpanRecord({
     traceparent,
     spanName: `${mapped.lane} (${repoKey})`,
-    startTimeUnixNano: String(
-      BigInt(Math.max(0, Math.round(effStartMs))) * NANOS_PER_MS,
-    ),
-    endTimeUnixNano: String(
-      BigInt(Math.max(0, Math.round(effEndMs))) * NANOS_PER_MS,
-    ),
-    statusCode:
-      result.outcome === "failure" || result.outcome === "timeout"
-        ? "ERROR"
-        : "OK",
+    startTimeUnixNano: String(BigInt(Math.max(0, Math.round(effStartMs))) * NANOS_PER_MS),
+    endTimeUnixNano: String(BigInt(Math.max(0, Math.round(effEndMs))) * NANOS_PER_MS),
+    statusCode: result.outcome === "failure" || result.outcome === "timeout" ? "ERROR" : "OK",
     attributes: Object.freeze({
       ...baseAttrs,
       "cicd.pipeline.run.attempt": attempt,
@@ -222,20 +193,15 @@ export function mapWorkflowRunsToEvents(
     if (!run || typeof run !== "object") continue;
     const runId = typeof run.id === "number" ? run.id : null;
     if (runId === null) continue;
-    const status =
-      typeof run.status === "string" ? run.status.toLowerCase() : "";
+    const status = typeof run.status === "string" ? run.status.toLowerCase() : "";
     const { startMs, endMs, durationMs } = extractWorkflowRunTiming(run);
     const execDurationMs = extractExecutionDurationMs(run);
     const queueWaitMs = extractQueueWaitMs(run);
     const recordedAt =
-      typeof run.updated_at === "string" && run.updated_at
-        ? run.updated_at
-        : observedAt;
+      typeof run.updated_at === "string" && run.updated_at ? run.updated_at : observedAt;
     const stem = extractWorkflowStem(run);
     const attempt =
-      typeof run.run_attempt === "number" && run.run_attempt >= 1
-        ? Math.floor(run.run_attempt)
-        : 1;
+      typeof run.run_attempt === "number" && run.run_attempt >= 1 ? Math.floor(run.run_attempt) : 1;
 
     if (run.event === "merge_group" && isMergeQueueGateWorkflow(stem)) {
       out.push(
@@ -247,20 +213,14 @@ export function mapWorkflowRunsToEvents(
           workflow: stem,
           enqueued: true,
           evicted: isMergeQueueEvictionConclusion(run.conclusion),
-          ...(durationMs !== null && status === "completed"
-            ? { residencyMs: durationMs }
-            : {}),
+          ...(durationMs !== null && status === "completed" ? { residencyMs: durationMs } : {}),
           recordedAt,
         }),
       );
     }
 
-    const htmlUrl =
-      typeof run.html_url === "string"
-        ? run.html_url.trim() || undefined
-        : undefined;
-    const runName =
-      typeof run.name === "string" ? run.name.trim() || undefined : undefined;
+    const htmlUrl = typeof run.html_url === "string" ? run.html_url.trim() || undefined : undefined;
+    const runName = typeof run.name === "string" ? run.name.trim() || undefined : undefined;
 
     if (status !== "completed") continue;
     const result = mapConclusion(run.conclusion);
@@ -275,7 +235,7 @@ export function mapWorkflowRunsToEvents(
           ...(runName ? { name: runName } : {}),
           ...(htmlUrl ? { url: htmlUrl } : {}),
           queueWaitMs,
-          ...(execDurationMs !== null ? { execDurationMs } : {}),
+          ...(execDurationMs === null ? {} : { execDurationMs }),
           recordedAt,
         }),
       );
@@ -296,7 +256,7 @@ export function mapWorkflowRunsToEvents(
           ...(htmlUrl ? { url: htmlUrl } : {}),
           durationMs: execDurationMs,
           execDurationMs,
-          ...(queueWaitMs !== null ? { queueWaitMs } : {}),
+          ...(queueWaitMs === null ? {} : { queueWaitMs }),
           recordedAt,
         }),
       );
@@ -307,10 +267,8 @@ export function mapWorkflowRunsToEvents(
     const runIdStr = String(runId);
     const attemptKey = `${runIdStr}:${attempt}`;
     const hasOutcomeCoverage =
-      artifactLaneOutcomeRunIds.has(attemptKey) ||
-      artifactLaneOutcomeRunIds.has(runIdStr);
-    const hasSpanCoverage =
-      artifactSpanRunIds.has(attemptKey) || artifactSpanRunIds.has(runIdStr);
+      artifactLaneOutcomeRunIds.has(attemptKey) || artifactLaneOutcomeRunIds.has(runIdStr);
+    const hasSpanCoverage = artifactSpanRunIds.has(attemptKey) || artifactSpanRunIds.has(runIdStr);
 
     if (!hasOutcomeCoverage) {
       out.push(
@@ -329,7 +287,7 @@ export function mapWorkflowRunsToEvents(
           ...(execDurationMs !== null && (execDurationMs > 0 || !result.skipped)
             ? { durationMs: execDurationMs, execDurationMs }
             : {}),
-          ...(queueWaitMs !== null ? { queueWaitMs } : {}),
+          ...(queueWaitMs === null ? {} : { queueWaitMs }),
           recordedAt,
         }),
       );

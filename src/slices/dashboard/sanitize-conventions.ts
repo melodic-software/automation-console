@@ -57,9 +57,7 @@ export function sanitizeRepoConventions(
         hasAutomationConfig: isExplicitTrue(r.hasAutomationConfig),
         configValid: isExplicitTrue(r.configValid),
         configError:
-          typeof r.configError === "string" && r.configError.trim() !== ""
-            ? r.configError
-            : null,
+          typeof r.configError === "string" && r.configError.trim() !== "" ? r.configError : null,
         enabledStages: toStrArray(r.enabledStages),
         disabledStages: toStrArray(r.disabledStages),
         conwipEnabled: isExplicitTrue(r.conwipEnabled),
@@ -95,9 +93,7 @@ function sanitizeCollection(raw: unknown): CollectionStatus | null {
   });
 }
 
-export function sanitizeCollectorMetadata(
-  raw: CollectorMetadata,
-): CollectorMetadata {
+export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMetadata {
   const r = asRecord(raw);
   const mode = VALID_DISCOVERY_MODES.has(String(r.discoveryMode))
     ? (r.discoveryMode as CollectorMetadata["discoveryMode"])
@@ -120,19 +116,11 @@ export function sanitizeCollectorMetadata(
     discoveryMode: mode,
     ...(collection ? { collection } : {}),
     ...(typeof r.startedAt === "string" ? { startedAt: r.startedAt } : {}),
-    ...(typeof r.latestEventAt === "string"
-      ? { latestEventAt: r.latestEventAt }
-      : {}),
-    ...(typeof r.completedAt === "string"
-      ? { completedAt: r.completedAt }
-      : {}),
-    ...(typeof r.lastSuccessAt === "string"
-      ? { lastSuccessAt: r.lastSuccessAt }
-      : {}),
+    ...(typeof r.latestEventAt === "string" ? { latestEventAt: r.latestEventAt } : {}),
+    ...(typeof r.completedAt === "string" ? { completedAt: r.completedAt } : {}),
+    ...(typeof r.lastSuccessAt === "string" ? { lastSuccessAt: r.lastSuccessAt } : {}),
     ...(typeof r.since === "string" ? { since: r.since } : {}),
-    ...(typeof r.cacheEntries === "number"
-      ? { cacheEntries: toFiniteNumber(r.cacheEntries) }
-      : {}),
+    ...(typeof r.cacheEntries === "number" ? { cacheEntries: toFiniteNumber(r.cacheEntries) } : {}),
     ...(Array.isArray(r.historyLimits)
       ? {
           historyLimits: r.historyLimits.map((entry) => {
@@ -147,30 +135,21 @@ export function sanitizeCollectorMetadata(
     ...(r.durationsMs
       ? {
           durationsMs: Object.fromEntries(
-            Object.entries(asRecord(r.durationsMs)).map(([k, v]) => [
-              k,
-              toFiniteNumber(v),
-            ]),
+            Object.entries(asRecord(r.durationsMs)).map(([k, v]) => [k, toFiniteNumber(v)]),
           ),
         }
       : {}),
-    ...(typeof r.org === "string" && r.org.trim() !== ""
-      ? { org: r.org.trim() }
-      : {}),
-    ...(pollIntervalMs !== null && pollIntervalMs > 0
-      ? { pollIntervalMs }
-      : {}),
+    ...(typeof r.org === "string" && r.org.trim() !== "" ? { org: r.org.trim() } : {}),
+    ...(pollIntervalMs !== null && pollIntervalMs > 0 ? { pollIntervalMs } : {}),
     ...(typeof r.tokenSource === "string" && r.tokenSource.trim() !== ""
       ? { tokenSource: r.tokenSource.trim() }
       : {}),
-    ...(cycleCount !== null ? { cycleCount: toFiniteNumber(cycleCount) } : {}),
+    ...(cycleCount === null ? {} : { cycleCount: toFiniteNumber(cycleCount) }),
     errors,
   });
 }
 
-export function sanitizeMainRedByRepo(
-  raw: unknown,
-): readonly RepoMainRedBreakdown[] {
+export function sanitizeMainRedByRepo(raw: unknown): readonly RepoMainRedBreakdown[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
   const out: RepoMainRedBreakdown[] = [];
   for (const entry of raw) {
@@ -186,12 +165,9 @@ export function sanitizeMainRedByRepo(
       const endAt = toStr(ivRec.endAt).trim();
       const spanMs = toNullableFiniteNumber(ivRec.durationMs);
       if (!startAt || !endAt || spanMs === null || spanMs < 0) continue;
-      intervals.push(
-        Object.freeze({ startAt, endAt, durationMs: Math.round(spanMs) }),
-      );
+      intervals.push(Object.freeze({ startAt, endAt, durationMs: Math.round(spanMs) }));
     }
-    const currentlyRed =
-      typeof rec.currentlyRed === "boolean" ? rec.currentlyRed : undefined;
+    const currentlyRed = typeof rec.currentlyRed === "boolean" ? rec.currentlyRed : undefined;
     const rollsOffAt =
       typeof rec.rollsOffAt === "string" && rec.rollsOffAt.trim() !== ""
         ? rec.rollsOffAt.trim()
@@ -209,22 +185,17 @@ export function sanitizeMainRedByRepo(
         repository,
         durationMs: Math.round(durationMs),
         intervals: Object.freeze(intervals),
-        ...(currentlyRed !== undefined ? { currentlyRed } : {}),
-        ...(rollsOffAt !== undefined ? { rollsOffAt } : {}),
-        ...(nextRollOffAt !== undefined ? { nextRollOffAt } : {}),
+        ...(currentlyRed === undefined ? {} : { currentlyRed }),
+        ...(rollsOffAt === undefined ? {} : { rollsOffAt }),
+        ...(nextRollOffAt === undefined ? {} : { nextRollOffAt }),
       }),
     );
   }
-  out.sort(
-    (a, b) =>
-      b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
-  );
+  out.sort((a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository));
   return Object.freeze(out);
 }
 
-export function sanitizeRunnerQueueWait(
-  raw: unknown,
-): RunnerQueueWaitSummary | undefined {
+export function sanitizeRunnerQueueWait(raw: unknown): RunnerQueueWaitSummary | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const rec = asRecord(raw);
   const sampleCount = toNullableFiniteNumber(rec.sampleCount);
@@ -240,9 +211,7 @@ export function sanitizeRunnerQueueWait(
   });
 }
 
-export function sanitizeBudgetState(
-  raw: RateLimitBudgetState,
-): RateLimitBudgetState {
+export function sanitizeBudgetState(raw: RateLimitBudgetState): RateLimitBudgetState {
   const r = asRecord(raw);
   return Object.freeze({
     requestsSent: toFiniteNumber(r.requestsSent),
@@ -294,17 +263,11 @@ export function sanitizeWorktreeReport(
   const entries = Object.freeze(
     rawEntries.map((entry) => {
       const wt = asRecord(entry);
-      const reasons = Array.isArray(wt.reasons)
-        ? wt.reasons.map((item) => String(item ?? ""))
-        : [];
+      const reasons = Array.isArray(wt.reasons) ? wt.reasons.map((item) => String(item ?? "")) : [];
       return Object.freeze({
         path: toStr(wt.path),
-        ...(typeof wt.repository === "string"
-          ? { repository: wt.repository }
-          : {}),
-        ...(typeof wt.statusChecked === "boolean"
-          ? { statusChecked: wt.statusChecked }
-          : {}),
+        ...(typeof wt.repository === "string" ? { repository: wt.repository } : {}),
+        ...(typeof wt.statusChecked === "boolean" ? { statusChecked: wt.statusChecked } : {}),
         branch: toStr(wt.branch),
         headSha: toStr(wt.headSha),
         dirty: isExplicitTrue(wt.dirty),
@@ -332,9 +295,7 @@ export function sanitizeEvidence(repo: Record<string, unknown>) {
   return {
     ...(isExplicitTrue(repo.stale) ? { stale: true } : {}),
     ...(isExplicitTrue(repo.defaultLimit) ? { defaultLimit: true } : {}),
-    ...(typeof repo.lastSuccessAt === "string"
-      ? { lastSuccessAt: repo.lastSuccessAt }
-      : {}),
+    ...(typeof repo.lastSuccessAt === "string" ? { lastSuccessAt: repo.lastSuccessAt } : {}),
     ...(Array.isArray(repo.gaps)
       ? {
           gaps: repo.gaps.map((entry) => {
@@ -342,9 +303,7 @@ export function sanitizeEvidence(repo: Record<string, unknown>) {
             return {
               source: toStr(g.source),
               reason: toStr(g.reason),
-              ...(typeof g.pr === "number" && Number.isSafeInteger(g.pr)
-                ? { pr: g.pr }
-                : {}),
+              ...(typeof g.pr === "number" && Number.isSafeInteger(g.pr) ? { pr: g.pr } : {}),
             };
           }),
         }

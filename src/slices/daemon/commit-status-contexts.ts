@@ -89,8 +89,7 @@ function parseGraphqlStatusContexts(
     const state = typeof node.state === "string" ? node.state.trim() : "";
     if (!name || !state) continue;
     const url =
-      typeof node.targetUrl === "string" &&
-      /^https?:\/\//iu.test(node.targetUrl)
+      typeof node.targetUrl === "string" && /^https?:\/\//iu.test(node.targetUrl)
         ? node.targetUrl
         : undefined;
     if (!seen.has(name)) {
@@ -121,9 +120,7 @@ export function extractCommitRollupSignals(
 
   const commits = record?.commits;
   const nodes =
-    commits && typeof commits === "object"
-      ? (commits as { nodes?: unknown }).nodes
-      : undefined;
+    commits && typeof commits === "object" ? (commits as { nodes?: unknown }).nodes : undefined;
 
   if (Array.isArray(nodes)) {
     for (const entry of nodes) {
@@ -131,8 +128,7 @@ export function extractCommitRollupSignals(
       const commit = (entry as { commit?: unknown }).commit;
       if (!commit || typeof commit !== "object") continue;
       const oid = (commit as { oid?: unknown }).oid;
-      const rollup = (commit as { statusCheckRollup?: unknown })
-        .statusCheckRollup;
+      const rollup = (commit as { statusCheckRollup?: unknown }).statusCheckRollup;
       if (!rollup || typeof rollup !== "object") continue;
       const rollupObj = rollup as Record<string, unknown>;
       const rawState = rollupObj.state;
@@ -164,14 +160,9 @@ export function extractCommitRollupSignals(
   };
 }
 
-function applyRollupStateFallback(
-  checks: LiveCheckEntry[],
-  rollupState: string | null,
-): void {
+function applyRollupStateFallback(checks: LiveCheckEntry[], rollupState: string | null): void {
   if (!rollupState) return;
-  const states = checks.map((check) =>
-    normalizeRawPrCheckState(check.status, check.conclusion),
-  );
+  const states = checks.map((check) => normalizeRawPrCheckState(check.status, check.conclusion));
   const hasFailure = states.includes("FAILURE");
   const hasPending = states.includes("PENDING");
 
@@ -216,15 +207,7 @@ export interface CollectLiveStatusChecksParams {
 export async function mergeCommitStatusChecks(
   params: CollectLiveStatusChecksParams,
 ): Promise<LiveCheckEntry[]> {
-  const {
-    client,
-    owner,
-    repo,
-    sha,
-    existingChecks,
-    rollupSignals,
-    onIncompleteChecks,
-  } = params;
+  const { client, owner, repo, sha, existingChecks, rollupSignals, onIncompleteChecks } = params;
   const combined: LiveCheckEntry[] = [...existingChecks];
   let restCombinedState: string | null = null;
 
@@ -242,9 +225,7 @@ export async function mergeCommitStatusChecks(
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/status?per_page=100`,
         { project: slimCommitStatusResponse },
       );
-      const rawStatuses = Array.isArray(statusRes.data?.statuses)
-        ? statusRes.data.statuses
-        : [];
+      const rawStatuses = Array.isArray(statusRes.data?.statuses) ? statusRes.data.statuses : [];
       // GitHub returns `state: "pending"` with `statuses: []` when no commit statuses exist.
       if (
         rawStatuses.length > 0 &&
@@ -261,15 +242,12 @@ export async function mergeCommitStatusChecks(
       }
       const seenContexts = new Set<string>();
       for (const entry of rawStatuses) {
-        const context =
-          typeof entry?.context === "string" ? entry.context.trim() : "";
-        const state =
-          typeof entry?.state === "string" ? entry.state.trim() : "";
+        const context = typeof entry?.context === "string" ? entry.context.trim() : "";
+        const state = typeof entry?.state === "string" ? entry.state.trim() : "";
         if (!context || !state || seenContexts.has(context)) continue;
         seenContexts.add(context);
         const url =
-          typeof entry.target_url === "string" &&
-          /^https?:\/\//iu.test(entry.target_url)
+          typeof entry.target_url === "string" && /^https?:\/\//iu.test(entry.target_url)
             ? entry.target_url
             : undefined;
         combined.push(normalizeCommitStatusToCheck(context, state, url));
@@ -282,9 +260,6 @@ export async function mergeCommitStatusChecks(
     }
   }
 
-  applyRollupStateFallback(
-    combined,
-    rollupSignals.headRollupState ?? restCombinedState,
-  );
+  applyRollupStateFallback(combined, rollupSignals.headRollupState ?? restCombinedState);
   return combined;
 }

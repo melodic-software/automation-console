@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
-import {
-  type DashboardSnapshot,
-  renderDashboardHtml,
-  startDashboardServer,
-} from "./index.ts";
+import { type DashboardSnapshot, renderDashboardHtml, startDashboardServer } from "./index.ts";
 
 const observedAt = "2026-12-08T01:23:45Z";
 function fixture(): DashboardSnapshot {
@@ -32,8 +29,7 @@ function fixture(): DashboardSnapshot {
                   {
                     name: "CI Status",
                     kind: "check" as const,
-                    state:
-                      i === 0 ? ("SUCCESS" as const) : ("FAILURE" as const),
+                    state: i === 0 ? ("SUCCESS" as const) : ("FAILURE" as const),
                   },
                 ],
                 unresolvedThreads: [],
@@ -59,11 +55,7 @@ function fixture(): DashboardSnapshot {
   return { status, bottlenecks, traces: queryTraces([], { observedAt }) };
 }
 function render(query = ""): string {
-  return renderDashboardHtml(
-    fixture(),
-    { refreshIntervalSec: 60 },
-    new URLSearchParams(query),
-  );
+  return renderDashboardHtml(fixture(), { refreshIntervalSec: 60 }, new URLSearchParams(query));
 }
 function main(html: string): string {
   return html.split("<main ")[1]?.split("<footer>")[0] ?? "";
@@ -79,22 +71,15 @@ test("the overview uses scoped counts and links, including duplicate repository 
   assert.match(one, /Blocked PRs<\/span><strong class="">0</u);
   assert.doesNotMatch(one, /two\/common|Requires action|Full report/u);
   assert.match(one, /repo=one%2Fcommon/u);
-  const pulls = main(
-    render("view=pulls&repo=two%2Fcommon&open=two%2Fcommon%2317"),
-  );
+  const pulls = main(render("view=pulls&repo=two%2Fcommon&open=two%2Fcommon%2317"));
   assert.match(pulls, /Head commit/u);
   assert.match(pulls, /1{40}/u);
   assert.doesNotMatch(pulls, /0{40}|one\/common/u);
-  assert.match(
-    main(render("view=models&repo=one%2Fcommon")),
-    /View combined report/u,
-  );
+  assert.match(main(render("view=models&repo=one%2Fcommon")), /View combined report/u);
   assert.match(main(render("repo=missing")), /Repository unavailable/u);
 });
 test("all topic links render without scripts and retain preferences, search, page boundaries and pause", () => {
-  const html = render(
-    "theme=dark&type=mono&spacing=compact&accent=blue&signals=semantic&pause=1",
-  );
+  const html = render("theme=dark&type=mono&spacing=compact&accent=blue&signals=semantic&pause=1");
   assert.doesNotMatch(html, /http-equiv="refresh"/u);
   const nav = html.split("<nav ")[1]?.split("</nav>")[0] ?? "";
   const matches = [...nav.matchAll(/href="\/\?([^"]+)"/gu)];
@@ -106,23 +91,12 @@ test("all topic links render without scripts and retain preferences, search, pag
       page,
       /data-theme="dark" data-type="mono" data-accent="blue" data-spacing="compact" data-signals="semantic"/u,
     );
-    assert.doesNotMatch(
-      page,
-      /http-equiv="refresh"|<script\b|\bundefined\b|\bNaN\b/iu,
-    );
+    assert.doesNotMatch(page, /http-equiv="refresh"|<script\b|\bundefined\b|\bNaN\b/iu);
   }
   assert.match(main(render("view=repositories&page=200")), /7–9 of 9/u);
-  assert.match(
-    main(render("view=repositories&filter=Open+PRs&q=one%2Fcommon")),
-    /1–1 of 1/u,
-  );
-  assert.match(
-    main(render("view=repositories&q=missing")),
-    /No matching records/u,
-  );
-  const input = render(
-    "view=repositories&accent=bad&size=9999&q=%22%3E%3Cscript%3E",
-  );
+  assert.match(main(render("view=repositories&filter=Open+PRs&q=one%2Fcommon")), /1–1 of 1/u);
+  assert.match(main(render("view=repositories&q=missing")), /No matching records/u);
+  const input = render("view=repositories&accent=bad&size=9999&q=%22%3E%3Cscript%3E");
   assert.match(input, /data-accent="green"/u);
   assert.match(input, /&quot;&gt;&lt;script&gt;/u);
   assert.doesNotMatch(input, /<script>/u);
@@ -142,10 +116,7 @@ test("status colors follow the palette by default and can be changed independent
   const semantic = render("view=repositories&accent=blue&signals=semantic");
   assert.match(semantic, /value="semantic" selected>Red, yellow and green/u);
   for (const form of semantic.matchAll(/<form[^>]*>([\s\S]*?)<\/form>/gu)) {
-    assert.match(
-      form[1] ?? "",
-      /name="signals" value="semantic"|name="signals"><option/u,
-    );
+    assert.match(form[1] ?? "", /name="signals" value="semantic"|name="signals"><option/u);
   }
   assert.match(semantic, /href="[^"]*page=2[^"]*signals=semantic/u);
   assert.match(semantic, /href="[^"]*signals=semantic[^"]*">Refresh now/u);
@@ -186,10 +157,7 @@ test("filtered requests cannot replace the default page, and cache follows histo
     const base = await get("/");
     assert.match(base, /data-accent="green"/u);
     assert.match(base, /Repository health/u);
-    assert.match(
-      await get("/index.html?view=repositories&repo=two%2Fcommon"),
-      /two\/common/u,
-    );
+    assert.match(await get("/index.html?view=repositories&repo=two%2Fcommon"), /two\/common/u);
     assert.equal(await get("/"), base);
     assert.match(await get("/api/state"), /prior/u);
     snapshot = {
@@ -229,10 +197,7 @@ test("inspection stays manual and automatic display mode has an exit and no form
   }
   const live = render("live=1&accent=blue&repo=one%2Fcommon");
   assert.match(live, /<meta http-equiv="refresh" content="60">/u);
-  assert.match(
-    live,
-    /href="[^"]*repo=one%2Fcommon[^"]*accent=blue[^"]*">Stop auto-refresh/u,
-  );
+  assert.match(live, /href="[^"]*repo=one%2Fcommon[^"]*accent=blue[^"]*">Stop auto-refresh/u);
   assert.doesNotMatch(live, /<form|<details|live=1/u);
   assert.match(main(render()), /view=repositories[^"]*open=two%2Fcommon/u);
 });
@@ -256,9 +221,7 @@ test("coverage gaps survive normalization, remain inspectable and prevent a fals
     startedAt: observedAt,
     completedAt: observedAt,
     durationsMs: { Total: 802 },
-    historyLimits: [
-      { repository: "one/common", message: "Workflows · 50 recent runs" },
-    ],
+    historyLimits: [{ repository: "one/common", message: "Workflows · 50 recent runs" }],
   };
   const snapshot: DashboardSnapshot = {
     ...sample,
@@ -267,9 +230,7 @@ test("coverage gaps survive normalization, remain inspectable and prevent a fals
   };
   const server = await startDashboardServer({ getSnapshot: () => snapshot });
   try {
-    const page = await (
-      await fetch(`${server.url}/?view=repositories&repo=one%2Fcommon`)
-    ).text();
+    const page = await (await fetch(`${server.url}/?view=repositories&repo=one%2Fcommon`)).text();
     assert.match(page, /Inspect collection/u);
     assert.match(page, /Ready issues<\/dt><dd>Unknown/u);
     assert.match(page, /default limit/u);
@@ -292,17 +253,9 @@ test("coverage gaps survive normalization, remain inspectable and prevent a fals
       };
     };
     assert.equal(json.snapshot.collector.durationsMs.Total, 802);
-    assert.equal(
-      json.snapshot.status.repositories[0]?.gaps?.[0]?.source,
-      "Issues",
-    );
-    assert.equal(
-      json.dodScorecard.items.find((i) => i.id === "issue-burndown")?.status,
-      "pending",
-    );
-    const history = await (
-      await fetch(`${server.url}/?view=collection&filter=History`)
-    ).text();
+    assert.equal(json.snapshot.status.repositories[0]?.gaps?.[0]?.source, "Issues");
+    assert.equal(json.dodScorecard.items.find((i) => i.id === "issue-burndown")?.status, "pending");
+    const history = await (await fetch(`${server.url}/?view=collection&filter=History`)).text();
     assert.match(history, /50 recent runs/u);
     assert.doesNotMatch(page, /Automation Monitor|Work enabled/u);
 

@@ -43,8 +43,7 @@ const TERMINAL_LIFECYCLE_TOKENS = new Set([
   "canceled",
 ]);
 
-const TRACEPARENT_HEX_PATTERN =
-  /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/iu;
+const TRACEPARENT_HEX_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/iu;
 
 export function asObj(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -97,9 +96,7 @@ function parseTraceIds(traceparent: unknown): {
   return { traceId: match[2], spanId: match[3] };
 }
 
-export function normalizeCredentialField(
-  rec: Record<string, unknown>,
-): string | undefined {
+export function normalizeCredentialField(rec: Record<string, unknown>): string | undefined {
   const raw = rec.credential;
   if (typeof raw === "string") {
     return sanitizeCredentialToken(raw) ?? undefined;
@@ -121,9 +118,7 @@ export function normalizeCredentialField(
   );
 }
 
-export function normalizeModelsField(
-  rec: Record<string, unknown>,
-): readonly string[] | undefined {
+export function normalizeModelsField(rec: Record<string, unknown>): readonly string[] | undefined {
   const seen = new Set<string>();
   const source = Array.isArray(rec.models)
     ? rec.models
@@ -153,9 +148,7 @@ export function inferSpendCategory(
   return undefined;
 }
 
-export function normalizeRunResultRecord(
-  rec: Record<string, unknown>,
-): Record<string, unknown> {
+export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<string, unknown> {
   const usage = asObj(rec.usage);
   const cost = asObj(rec.cost);
   const traceIds = parseTraceIds(rec.traceparent);
@@ -163,8 +156,7 @@ export function normalizeRunResultRecord(
   const stage = readTrimmedStr(rec.stage) ?? lane;
   const input = readNonNegNum(usage?.inputTokens, usage?.input) ?? 0;
   const output = readNonNegNum(usage?.outputTokens, usage?.output) ?? 0;
-  const cacheRead =
-    readNonNegNum(usage?.cacheReadTokens, usage?.cacheRead) ?? 0;
+  const cacheRead = readNonNegNum(usage?.cacheReadTokens, usage?.cacheRead) ?? 0;
   const cacheCreation = readNonNegNum(
     usage?.cacheWriteTokens,
     usage?.cacheCreation,
@@ -206,9 +198,7 @@ export function normalizeRunResultRecord(
     kind: "lane-outcome",
     ...(repository ? { repository } : {}),
     runId: rec.runId,
-    ...(typeof rec.runAttempt === "number"
-      ? { runAttempt: rec.runAttempt }
-      : {}),
+    ...(typeof rec.runAttempt === "number" ? { runAttempt: rec.runAttempt } : {}),
     ...(traceId ? { traceId } : {}),
     ...(spanId ? { spanId } : {}),
     ...(parentSpanId ? { parentSpanId } : {}),
@@ -218,16 +208,16 @@ export function normalizeRunResultRecord(
     ...(outcome === "skip" ? { skipped: true } : {}),
     ...(legId ? { legId } : {}),
     ...(shardId ? { shardId } : {}),
-    ...(credential !== undefined ? { credential } : {}),
+    ...(credential === undefined ? {} : { credential }),
     ...(failureClass ? { failureClass } : {}),
     ...(stopReason ? { stopReason } : {}),
     ...(typeof rec.handoff === "boolean" ? { handoff: rec.handoff } : {}),
     ...(handoffReason ? { handoffReason } : {}),
-    ...(durationMs !== undefined ? { durationMs } : {}),
-    ...(turns !== undefined ? { turns } : {}),
-    ...(maxTurns !== undefined ? { maxTurns } : {}),
+    ...(durationMs === undefined ? {} : { durationMs }),
+    ...(turns === undefined ? {} : { turns }),
+    ...(maxTurns === undefined ? {} : { maxTurns }),
     ...(models ? { models } : {}),
-    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(costUsd === undefined ? {} : { costUsd }),
     ...(entityKind ? { entityKind } : {}),
     ...(entityId ? { entityId } : {}),
     ...(category ? { spendCategory: category } : {}),
@@ -235,7 +225,7 @@ export function normalizeRunResultRecord(
       input,
       output,
       cacheRead,
-      ...(cacheCreation !== undefined ? { cacheCreation } : {}),
+      ...(cacheCreation === undefined ? {} : { cacheCreation }),
     }),
     ...(recordedAt ? { recordedAt } : {}),
   });
@@ -255,20 +245,13 @@ export function normalizeLifecycleEventRecord(
   const rawOutcome = readTrimmedStr(meta.outcome, rec.status);
   const rawOutcomeLower = rawOutcome?.toLowerCase() ?? "";
   const isTerminal = TERMINAL_LIFECYCLE_TOKENS.has(rawOutcomeLower);
-  const outcome =
-    rawOutcomeLower === "handed-off"
-      ? "failure"
-      : normalizeOutcomeToken(rawOutcome);
+  const outcome = rawOutcomeLower === "handed-off" ? "failure" : normalizeOutcomeToken(rawOutcome);
   const category = inferSpendCategory(rec, lane);
   const entityKind = readTrimmedStr(
     meta.entityKind,
     changeRef ? "pr" : workItemRef ? "issue" : undefined,
   );
-  const entityId = readTrimmedStr(
-    meta.entityId,
-    changeRef?.id,
-    workItemRef?.id,
-  );
+  const entityId = readTrimmedStr(meta.entityId, changeRef?.id, workItemRef?.id);
   const legId = readTrimmedStr(meta.legId);
   const shardId = readTrimmedStr(meta.partitionId);
   const failureClass = readTrimmedStr(meta.failureClass);
@@ -287,9 +270,7 @@ export function normalizeLifecycleEventRecord(
     ...(runRef?.id !== undefined || meta.runId !== undefined
       ? { runId: meta.runId ?? runRef?.id }
       : {}),
-    ...(typeof runRef?.attempt === "number"
-      ? { runAttempt: runRef.attempt }
-      : {}),
+    ...(typeof runRef?.attempt === "number" ? { runAttempt: runRef.attempt } : {}),
     lane,
     stage,
     ...(legId ? { legId } : {}),
@@ -310,17 +291,14 @@ export function normalizeLifecycleEventRecord(
   }
 
   const isHandoff =
-    rawOutcomeLower === "handed-off" ||
-    (typeof meta.handoff === "boolean" && meta.handoff);
+    rawOutcomeLower === "handed-off" || (typeof meta.handoff === "boolean" && meta.handoff);
   return Object.freeze({
     ...sharedFields,
     kind: "lane-outcome",
     outcome,
     ...(outcome === "skip" ? { skipped: true } : {}),
     ...(failureClass ? { failureClass } : {}),
-    ...(typeof meta.handoff === "boolean" || isHandoff
-      ? { handoff: isHandoff }
-      : {}),
+    ...(typeof meta.handoff === "boolean" || isHandoff ? { handoff: isHandoff } : {}),
     ...(handoffReason ? { handoffReason } : {}),
     ...(fallbackReason ? { fallbackReason } : {}),
     ...(stopReason ? { stopReason } : {}),

@@ -52,15 +52,12 @@ export function resolveQuotaPool(
   return "rest";
 }
 
-function snapshotPool(
-  pool: QuotaPoolState,
-  nowMs: number,
-): PoolSnapshot | null {
+function snapshotPool(pool: QuotaPoolState, nowMs: number): PoolSnapshot | null {
   if (!pool.hasData) return null;
   const expired = pool.resetAtMs !== null && nowMs >= pool.resetAtMs;
   if (expired) {
     return {
-      remaining: pool.limit !== null ? pool.limit : pool.remaining,
+      remaining: pool.limit === null ? pool.remaining : pool.limit,
       limit: pool.limit,
       resetAtIso: null,
       peakUtilizationRatio: 0,
@@ -70,8 +67,7 @@ function snapshotPool(
   return {
     remaining: pool.remaining,
     limit: pool.limit,
-    resetAtIso:
-      pool.resetAtMs !== null ? new Date(pool.resetAtMs).toISOString() : null,
+    resetAtIso: pool.resetAtMs === null ? null : new Date(pool.resetAtMs).toISOString(),
     peakUtilizationRatio: pool.peakUtilizationRatio,
     active: true,
   };
@@ -100,10 +96,7 @@ export interface RateLimitTracker {
     requestsSent: number,
     notModifiedHits: number,
   ) => RateLimitBudgetState;
-  readonly getPoolBudget: (
-    poolName: QuotaPoolName,
-    nowMs: number,
-  ) => PoolBudget;
+  readonly getPoolBudget: (poolName: QuotaPoolName, nowMs: number) => PoolBudget;
   readonly findReserveBreach: (
     poolName: QuotaPoolName,
     nowMs: number,
@@ -115,9 +108,7 @@ export interface RateLimitTracker {
  * Describe a reserve breach for logs, warnings, and the dashboard banner.
  */
 export function describeReserveBreach(breach: BudgetReserveBreach): string {
-  const resume = breach.resetAtIso
-    ? ` Collection resumes after ${breach.resetAtIso}.`
-    : "";
+  const resume = breach.resetAtIso ? ` Collection resumes after ${breach.resetAtIso}.` : "";
   return `GitHub API budget reserve: ${breach.remaining} of ${breach.limit ?? "unknown"} ${breach.pool} requests left, below the reserve of ${breach.reserve}.${resume}`;
 }
 
@@ -141,23 +132,17 @@ export function createRateLimitTracker(): RateLimitTracker {
     const limRaw = hdrs["x-ratelimit-limit"];
     const rstRaw = hdrs["x-ratelimit-reset"];
 
-    const nextRem =
-      remRaw !== undefined && /^\d+$/u.test(remRaw) ? Number(remRaw) : null;
-    const nextLim =
-      limRaw !== undefined && /^\d+$/u.test(limRaw) ? Number(limRaw) : null;
+    const nextRem = remRaw !== undefined && /^\d+$/u.test(remRaw) ? Number(remRaw) : null;
+    const nextLim = limRaw !== undefined && /^\d+$/u.test(limRaw) ? Number(limRaw) : null;
     const nextResetAtMs =
-      rstRaw !== undefined && /^\d+$/u.test(rstRaw)
-        ? Number(rstRaw) * 1000
-        : null;
+      rstRaw !== undefined && /^\d+$/u.test(rstRaw) ? Number(rstRaw) * 1000 : null;
 
     if (nextRem === null && nextLim === null && nextResetAtMs === null) {
       return;
     }
 
     const rolledByHeader =
-      nextResetAtMs !== null &&
-      pool.resetAtMs !== null &&
-      nextResetAtMs > pool.resetAtMs;
+      nextResetAtMs !== null && pool.resetAtMs !== null && nextResetAtMs > pool.resetAtMs;
     const rolledByClock =
       pool.resetAtMs !== null &&
       nowMs >= pool.resetAtMs &&
@@ -176,13 +161,8 @@ export function createRateLimitTracker(): RateLimitTracker {
     pool.hasData = true;
 
     if (pool.limit !== null && pool.limit > 0 && pool.remaining !== null) {
-      const clampedRemaining = Math.max(
-        0,
-        Math.min(pool.limit, pool.remaining),
-      );
-      const ratio =
-        Math.round(((pool.limit - clampedRemaining) / pool.limit) * 10_000) /
-        10_000;
+      const clampedRemaining = Math.max(0, Math.min(pool.limit, pool.remaining));
+      const ratio = Math.round(((pool.limit - clampedRemaining) / pool.limit) * 10_000) / 10_000;
       if (ratio > pool.peakUtilizationRatio) {
         pool.peakUtilizationRatio = ratio;
       }
@@ -204,10 +184,7 @@ export function createRateLimitTracker(): RateLimitTracker {
       } else if (!restSnap.active && gqlSnap.active) {
         chosen = gqlSnap;
       } else {
-        chosen =
-          gqlSnap.peakUtilizationRatio > restSnap.peakUtilizationRatio
-            ? gqlSnap
-            : restSnap;
+        chosen = gqlSnap.peakUtilizationRatio > restSnap.peakUtilizationRatio ? gqlSnap : restSnap;
       }
     } else {
       chosen = restSnap ?? gqlSnap;
@@ -240,10 +217,7 @@ export function createRateLimitTracker(): RateLimitTracker {
   ): BudgetReserveBreach | null {
     const budget = getPoolBudget(poolName, nowMs);
     if (budget.remaining === null || reserve <= 0) return null;
-    const floor =
-      budget.limit !== null
-        ? Math.min(reserve, Math.floor(budget.limit / 2))
-        : reserve;
+    const floor = budget.limit === null ? reserve : Math.min(reserve, Math.floor(budget.limit / 2));
     return budget.remaining < floor
       ? Object.freeze({
           ...budget,

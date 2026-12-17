@@ -1,7 +1,4 @@
-import type {
-  CoverageGap,
-  UnattendedMergeDemotion,
-} from "../../shared/types.ts";
+import type { CoverageGap, UnattendedMergeDemotion } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { extractUnattendedMergeDemotion } from "./github-payload-slim.ts";
 
@@ -67,10 +64,11 @@ export async function fetchOpenIssueSignals(
   try {
     for (let page = 0; page < MAX_READY_ISSUE_PAGES; page += 1) {
       const gqlIssues: GraphqlIssuesPageResponse =
-        await client.postGraphql<GraphqlIssuesPageResponse>(
-          GRAPHQL_OPEN_READY_ISSUES_QUERY,
-          { owner, repo, endCursor },
-        );
+        await client.postGraphql<GraphqlIssuesPageResponse>(GRAPHQL_OPEN_READY_ISSUES_QUERY, {
+          owner,
+          repo,
+          endCursor,
+        });
       const issues = gqlIssues?.repository?.issues;
       const nodes = issues?.nodes;
       if (!Array.isArray(nodes)) {
@@ -86,8 +84,7 @@ export async function fetchOpenIssueSignals(
           seen.add(node.number);
         } else reasons.add("Missing issue identity");
         const fields = node?.issueFieldValues;
-        if (!Array.isArray(fields?.nodes))
-          reasons.add("Issue fields unavailable");
+        if (!Array.isArray(fields?.nodes)) reasons.add("Issue fields unavailable");
         else if (
           typeof fields.pageInfo?.hasNextPage === "boolean"
             ? fields.pageInfo.hasNextPage
@@ -99,8 +96,7 @@ export async function fetchOpenIssueSignals(
         if (demotion) demotions.push(demotion);
       }
       const pageInfo = issues?.pageInfo;
-      const hasNextPage =
-        typeof pageInfo?.hasNextPage === "boolean" && pageInfo.hasNextPage;
+      const hasNextPage = typeof pageInfo?.hasNextPage === "boolean" && pageInfo.hasNextPage;
       const nextCursor =
         typeof pageInfo?.endCursor === "string" && pageInfo.endCursor !== ""
           ? pageInfo.endCursor
@@ -114,8 +110,7 @@ export async function fetchOpenIssueSignals(
         reasons.add("Missing or repeated issue cursor");
         break;
       }
-      if (page + 1 === MAX_READY_ISSUE_PAGES)
-        reasons.add("Issue limit reached (500)");
+      if (page + 1 === MAX_READY_ISSUE_PAGES) reasons.add("Issue limit reached (500)");
       cursors.add(nextCursor);
       endCursor = nextCursor;
     }
@@ -154,13 +149,8 @@ function isGraphqlIssueAgentReady(node: GraphqlIssueNode | null): boolean {
   const fields = node.issueFieldValues?.nodes ?? [];
   for (const fieldVal of fields) {
     const fieldName =
-      typeof fieldVal?.field?.name === "string"
-        ? fieldVal.field.name.trim().toLowerCase()
-        : "";
-    const optionName =
-      typeof fieldVal?.name === "string"
-        ? fieldVal.name.trim().toLowerCase()
-        : "";
+      typeof fieldVal?.field?.name === "string" ? fieldVal.field.name.trim().toLowerCase() : "";
+    const optionName = typeof fieldVal?.name === "string" ? fieldVal.name.trim().toLowerCase() : "";
     if (fieldName === "work status" && optionName === "agent-ready") {
       return true;
     }

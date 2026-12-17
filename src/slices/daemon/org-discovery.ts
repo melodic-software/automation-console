@@ -55,9 +55,7 @@ export async function discoverOrgRepositories(
 ): Promise<OrgDiscoveryResult> {
   const org = options.org.trim();
   if (!org || /[\s/]/u.test(org)) {
-    throw new RangeError(
-      `--org must be a valid organization name (got "${options.org}")`,
-    );
+    throw new RangeError(`--org must be a valid organization name (got "${options.org}")`);
   }
 
   const concurrency = Math.max(
@@ -93,8 +91,7 @@ export async function discoverOrgRepositories(
         ? item.owner.login.trim()
         : org;
     const defaultBranch =
-      typeof item?.default_branch === "string" &&
-      item.default_branch.trim() !== ""
+      typeof item?.default_branch === "string" && item.default_branch.trim() !== ""
         ? item.default_branch.trim()
         : undefined;
     activeTargets.push(
@@ -111,29 +108,23 @@ export async function discoverOrgRepositories(
   const errors: CollectorErrorEntry[] = [];
   let skippedWithoutConfig = 0;
 
-  const outcomes = await runWithConcurrency(
-    activeTargets,
-    concurrency,
-    async (target) => {
-      try {
-        const result = await options.configProvider.loadRepoConfig(target);
-        return { target, result, error: null as string | null };
-      } catch (error) {
-        return {
-          target,
-          result: null,
-          error: error instanceof Error ? error.message : String(error),
-        };
-      }
-    },
-  );
+  const outcomes = await runWithConcurrency(activeTargets, concurrency, async (target) => {
+    try {
+      const result = await options.configProvider.loadRepoConfig(target);
+      return { target, result, error: null as string | null };
+    } catch (error) {
+      return {
+        target,
+        result: null,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  });
 
   for (const outcome of outcomes) {
     const repoKey = `${outcome.target.owner}/${outcome.target.repo}`;
     if (outcome.error !== null) {
-      errors.push(
-        Object.freeze({ repository: repoKey, message: outcome.error }),
-      );
+      errors.push(Object.freeze({ repository: repoKey, message: outcome.error }));
       continue;
     }
     const summary = outcome.result?.summary;
@@ -148,9 +139,7 @@ export async function discoverOrgRepositories(
     conventions.push(summary);
   }
 
-  repositories.sort((a, b) =>
-    `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`),
-  );
+  repositories.sort((a, b) => `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`));
   conventions.sort((a, b) => a.repository.localeCompare(b.repository));
 
   return Object.freeze({
@@ -198,9 +187,7 @@ export function mergeRediscoveredRepos(
 ): readonly MonitoredRepoConfig[] {
   if (previous.length === 0 || errors.length === 0) return discovered;
   const erroredKeys = new Set(errors.map((e) => e.repository));
-  const preserved = previous.filter((repo) =>
-    erroredKeys.has(`${repo.owner}/${repo.repo}`),
-  );
+  const preserved = previous.filter((repo) => erroredKeys.has(`${repo.owner}/${repo.repo}`));
   if (preserved.length === 0) return discovered;
   return mergeRepoTargets(preserved, discovered);
 }
@@ -232,11 +219,9 @@ export async function refreshMonitoredTargets(
   input: RefreshTargetsInput,
 ): Promise<readonly MonitoredRepoConfig[]> {
   const isPeriodicCadence =
-    input.cycleCount === 1 ||
-    (input.cycleCount - 1) % input.discoveryIntervalCycles === 0;
+    input.cycleCount === 1 || (input.cycleCount - 1) % input.discoveryIntervalCycles === 0;
   const shouldDiscover =
-    Boolean(input.org) &&
-    (isPeriodicCadence || !input.state.lastDiscoverySucceeded);
+    Boolean(input.org) && (isPeriodicCadence || !input.state.lastDiscoverySucceeded);
 
   if (input.org && shouldDiscover) {
     try {
@@ -244,9 +229,9 @@ export async function refreshMonitoredTargets(
         client: input.client,
         org: input.org,
         configProvider: input.configProvider,
-        ...(input.discoveryConcurrency !== undefined
-          ? { concurrency: input.discoveryConcurrency }
-          : {}),
+        ...(input.discoveryConcurrency === undefined
+          ? {}
+          : { concurrency: input.discoveryConcurrency }),
       });
       input.state.lastDiscoverySucceeded = true;
       input.state.discoveredRepos = mergeRediscoveredRepos(
@@ -277,10 +262,7 @@ export async function refreshMonitoredTargets(
     }
   }
 
-  const targets = mergeRepoTargets(
-    input.state.discoveredRepos,
-    input.explicitRepos,
-  );
+  const targets = mergeRepoTargets(input.state.discoveredRepos, input.explicitRepos);
   if (input.shouldLoadExplicitConfig) {
     for (const target of input.explicitRepos) {
       const key = `${target.owner}/${target.repo}`;

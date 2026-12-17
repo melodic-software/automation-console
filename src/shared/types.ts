@@ -1,8 +1,4 @@
-import type {
-  PrSnapshotIR,
-  PrVerdict,
-  StackFrontierVerdict,
-} from "./contracts/index.ts";
+import type { PrSnapshotIR, PrVerdict, StackFrontierVerdict } from "./contracts/index.ts";
 import type {
   KpiCredentialSpend,
   KpiLaneSpend,

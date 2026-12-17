@@ -12,10 +12,7 @@ import type {
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import { deduplicateLatestCheckRuns } from "./check-run-dedupe.ts";
-import {
-  extractCommitRollupSignals,
-  mergeCommitStatusChecks,
-} from "./commit-status-contexts.ts";
+import { extractCommitRollupSignals, mergeCommitStatusChecks } from "./commit-status-contexts.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import {
   slimCheckRunsResponse,
@@ -23,7 +20,6 @@ import {
   slimPullDetail,
   slimPullReviews,
 } from "./github-payload-slim.ts";
-
 import { fetchOpenIssueSignals } from "./issue-signals.ts";
 
 export { deduplicateLatestCheckRuns };
@@ -78,9 +74,7 @@ function normalizeRestMergeable(
 ): "MERGEABLE" | "CONFLICTING" | "UNKNOWN" {
   if (!prDetail || typeof prDetail !== "object") return "UNKNOWN";
   const mergeableState =
-    typeof prDetail.mergeable_state === "string"
-      ? prDetail.mergeable_state.toLowerCase()
-      : "";
+    typeof prDetail.mergeable_state === "string" ? prDetail.mergeable_state.toLowerCase() : "";
   if (mergeableState === "dirty") return "CONFLICTING";
   if (typeof prDetail.mergeable === "boolean") {
     return prDetail.mergeable ? "MERGEABLE" : "CONFLICTING";
@@ -101,9 +95,7 @@ function deriveRestReviewDecision(
     const state = typeof rev?.state === "string" ? rev.state.toUpperCase() : "";
     if (
       typeof login === "string" &&
-      (state === "APPROVED" ||
-        state === "CHANGES_REQUESTED" ||
-        state === "DISMISSED")
+      (state === "APPROVED" || state === "CHANGES_REQUESTED" || state === "DISMISSED")
     ) {
       latestByUser.set(login, state);
     }
@@ -113,9 +105,7 @@ function deriveRestReviewDecision(
   const reqReviewers = Array.isArray(prDetail?.requested_reviewers)
     ? prDetail.requested_reviewers.length
     : 0;
-  const reqTeams = Array.isArray(prDetail?.requested_teams)
-    ? prDetail.requested_teams.length
-    : 0;
+  const reqTeams = Array.isArray(prDetail?.requested_teams) ? prDetail.requested_teams.length : 0;
   if (reqReviewers > 0 || reqTeams > 0) return "REVIEW_REQUIRED";
   if (states.includes("APPROVED")) return "APPROVED";
   return "";
@@ -140,20 +130,13 @@ export async function fetchRepoSnapshot(
   const rawPulls = Array.isArray(pullsRes.data) ? pullsRes.data : [];
 
   const gaps: CoverageGap[] = [];
-  if (
-    pullsRes.hasNextPage ||
-    (pullsRes.hasNextPage === undefined && rawPulls.length >= 50)
-  )
+  if (pullsRes.hasNextPage || (pullsRes.hasNextPage === undefined && rawPulls.length >= 50))
     gaps.push({
       source: "Pull requests",
       reason: "Only the first 50 updated PRs were read",
     });
   const graphqlByNumber = new Map<number, Record<string, unknown>>();
-  if (
-    rawPulls.length > 0 &&
-    client.hasToken &&
-    typeof client.postGraphql === "function"
-  ) {
+  if (rawPulls.length > 0 && client.hasToken && typeof client.postGraphql === "function") {
     try {
       const gql = await client.postGraphql<{
         repository?: {
@@ -211,19 +194,12 @@ export async function fetchRepoSnapshot(
     const number = pr.number;
     const incomplete = (source: string, reason: string) =>
       gaps.push({ source, pr: number, reason });
-    if (
-      typeof pr.created_at === "string" ||
-      typeof pr.updated_at === "string"
-    ) {
+    if (typeof pr.created_at === "string" || typeof pr.updated_at === "string") {
       prTimestamps.push(
         Object.freeze({
           number: pr.number,
-          ...(typeof pr.created_at === "string"
-            ? { createdAt: pr.created_at }
-            : {}),
-          ...(typeof pr.updated_at === "string"
-            ? { updatedAt: pr.updated_at }
-            : {}),
+          ...(typeof pr.created_at === "string" ? { createdAt: pr.created_at } : {}),
+          ...(typeof pr.updated_at === "string" ? { updatedAt: pr.updated_at } : {}),
         }),
       );
     }
@@ -234,9 +210,7 @@ export async function fetchRepoSnapshot(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/check-runs?per_page=100`,
       { project: slimCheckRunsResponse },
     );
-    const rawCheckRuns = Array.isArray(checksRes.data?.check_runs)
-      ? checksRes.data.check_runs
-      : [];
+    const rawCheckRuns = Array.isArray(checksRes.data?.check_runs) ? checksRes.data.check_runs : [];
     const total = checksRes.data?.total_count;
     if (
       !Array.isArray(checksRes.data?.check_runs) ||
@@ -250,19 +224,13 @@ export async function fetchRepoSnapshot(
 
     const record = graphqlByNumber.get(pr.number);
     const sameHead = record?.headRefOid === sha;
-    if (record && !sameHead)
-      incomplete("Reviews", "PR head changed or could not be verified");
+    if (record && !sameHead) incomplete("Reviews", "PR head changed or could not be verified");
     const gqlNode = sameHead ? record : undefined;
     let mergeable =
-      typeof gqlNode?.mergeable === "string"
-        ? gqlNode.mergeable
-        : normalizeRestMergeable(pr);
-    let reviewDecision =
-      typeof gqlNode?.reviewDecision === "string" ? gqlNode.reviewDecision : "";
+      typeof gqlNode?.mergeable === "string" ? gqlNode.mergeable : normalizeRestMergeable(pr);
+    let reviewDecision = typeof gqlNode?.reviewDecision === "string" ? gqlNode.reviewDecision : "";
     const gqlThreads = (
-      gqlNode as
-        | { reviewThreads?: { nodes?: Record<string, unknown>[] } }
-        | undefined
+      gqlNode as { reviewThreads?: { nodes?: Record<string, unknown>[] } } | undefined
     )?.reviewThreads?.nodes;
     const reviewThreads = Array.isArray(gqlThreads) ? gqlThreads : [];
 
@@ -276,10 +244,7 @@ export async function fetchRepoSnapshot(
         connection.pageInfo.hasNextPage ||
         reviewThreads.some((thread) => !thread)
       )
-        incomplete(
-          "Threads",
-          `Review threads incomplete (${reviewThreads.length} read)`,
-        );
+        incomplete("Threads", `Review threads incomplete (${reviewThreads.length} read)`);
     }
     if (!record) {
       incomplete("Threads", "Review threads unavailable · REST fallback");
@@ -288,9 +253,7 @@ export async function fetchRepoSnapshot(
         { project: slimPullDetail },
       );
       const detail =
-        detailRes.data &&
-        typeof detailRes.data === "object" &&
-        !Array.isArray(detailRes.data)
+        detailRes.data && typeof detailRes.data === "object" && !Array.isArray(detailRes.data)
           ? detailRes.data
           : null;
       mergeable = normalizeRestMergeable(detail);
@@ -344,8 +307,13 @@ export async function fetchRepoSnapshot(
     );
   }
 
-  const { openReadyIssues, unattendedMergeDemotions } =
-    await fetchOpenIssueSignals(client, owner, repo, gaps, onWarning);
+  const { openReadyIssues, unattendedMergeDemotions } = await fetchOpenIssueSignals(
+    client,
+    owner,
+    repo,
+    gaps,
+    onWarning,
+  );
 
   const maxConcurrent = target.maxConcurrent ?? 4;
 
@@ -354,17 +322,13 @@ export async function fetchRepoSnapshot(
     repo,
     observedAt,
     prs: Object.freeze(prs),
-    ...(prTimestamps.length > 0
-      ? { prTimestamps: Object.freeze(prTimestamps) }
-      : {}),
+    ...(prTimestamps.length > 0 ? { prTimestamps: Object.freeze(prTimestamps) } : {}),
     openReadyIssues,
     activeWipSlots: prs.length,
     maxConcurrent,
     ...(target.maxConcurrent === undefined ? { defaultLimit: true } : {}),
     ...(gaps.length ? { gaps: Object.freeze(gaps) } : {}),
     ...(convention ? { convention } : {}),
-    ...(unattendedMergeDemotions.length > 0
-      ? { unattendedMergeDemotions }
-      : {}),
+    ...(unattendedMergeDemotions.length > 0 ? { unattendedMergeDemotions } : {}),
   });
 }

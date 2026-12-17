@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
+
 import {
   ALLOWED_HIL_LABELS,
   ALLOWED_HIL_WORKFLOWS,
@@ -198,19 +199,13 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
     assert.equal((await post({}, { pad: "x".repeat(9000) })).status, 413);
 
     assert.equal(
-      (await post({}, { repository: "other/repo", workflow: "explore.yml" }))
-        .status,
+      (await post({}, { repository: "other/repo", workflow: "explore.yml" })).status,
       403,
     );
-    assert.equal(
-      (await post({}, { repository: "../evil", workflow: "explore.yml" }))
-        .status,
-      400,
-    );
+    assert.equal((await post({}, { repository: "../evil", workflow: "explore.yml" })).status, 400);
 
     assert.equal(
-      (await post({}, { repository: "acme/web", workflow: "arbitrary.yml" }))
-        .status,
+      (await post({}, { repository: "acme/web", workflow: "arbitrary.yml" })).status,
       400,
     );
     assert.equal(
@@ -241,29 +236,27 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
     );
     assert.equal(calls.length, 0);
 
-    const rebindStatus = await new Promise<number | undefined>(
-      (resolve, reject) => {
-        const req = http.request(
-          {
-            host: "127.0.0.1",
-            port: srv.port,
-            path: "/api/hil/dispatch",
-            method: "POST",
-            headers: {
-              Host: `evil.example:${srv.port}`,
-              "content-type": "application/json",
-              "x-console-token": token,
-            },
+    const rebindStatus = await new Promise<number | undefined>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port: srv.port,
+          path: "/api/hil/dispatch",
+          method: "POST",
+          headers: {
+            Host: `evil.example:${srv.port}`,
+            "content-type": "application/json",
+            "x-console-token": token,
           },
-          (res) => {
-            res.resume();
-            resolve(res.statusCode);
-          },
-        );
-        req.on("error", reject);
-        req.end("{}");
-      },
-    );
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      );
+      req.on("error", reject);
+      req.end("{}");
+    });
     assert.equal(rebindStatus, 421);
 
     assert.ok(ALLOWED_HIL_WORKFLOWS.includes("implement-work-item.yml"));
@@ -398,15 +391,7 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
     assert.equal(applyRes.status, 200);
     assert.deepEqual(calls[0], {
       file: "gh",
-      args: [
-        "pr",
-        "edit",
-        "88",
-        "--repo",
-        "acme/web",
-        "--add-label",
-        "do-not-merge",
-      ],
+      args: ["pr", "edit", "88", "--repo", "acme/web", "--add-label", "do-not-merge"],
       shell: false,
     });
 
@@ -420,15 +405,7 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
     assert.equal(removeRes.status, 200);
     assert.deepEqual(calls[1], {
       file: "gh",
-      args: [
-        "issue",
-        "edit",
-        "19",
-        "--repo",
-        "acme/web",
-        "--remove-label",
-        "agent-ready",
-      ],
+      args: ["issue", "edit", "19", "--repo", "acme/web", "--remove-label", "agent-ready"],
       shell: false,
     });
 

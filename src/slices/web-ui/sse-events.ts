@@ -6,11 +6,8 @@
  */
 
 import type http from "node:http";
-import type {
-  LifecycleEvent,
-  SseEventEnvelope,
-  SseEventPublisher,
-} from "./console-types.ts";
+
+import type { LifecycleEvent, SseEventEnvelope, SseEventPublisher } from "./console-types.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 import { createJsonlFileTailer } from "./sse-tail.ts";
 
@@ -51,12 +48,8 @@ interface SubscriberEntry {
 
 function getPendingWriteBytes(res: http.ServerResponse): number {
   const resLen =
-    typeof res.writableLength === "number" && res.writableLength > 0
-      ? res.writableLength
-      : 0;
-  const sock = (
-    res as { readonly socket?: { readonly writableLength?: unknown } }
-  ).socket;
+    typeof res.writableLength === "number" && res.writableLength > 0 ? res.writableLength : 0;
+  const sock = (res as { readonly socket?: { readonly writableLength?: unknown } }).socket;
   const sockLen =
     sock && typeof sock.writableLength === "number" && sock.writableLength > 0
       ? sock.writableLength
@@ -119,22 +112,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * Create a bounded SSE event hub with `Last-Event-ID` ring buffer and optional JSONL file tailing.
  */
 export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
-  const maxSubscribers = Math.max(
-    1,
-    options.maxSubscribers ?? MAX_SSE_SUBSCRIBERS,
-  );
-  const maxRingBuffer = Math.max(
-    1,
-    options.maxRingBuffer ?? MAX_EVENT_RING_BUFFER,
-  );
+  const maxSubscribers = Math.max(1, options.maxSubscribers ?? MAX_SSE_SUBSCRIBERS);
+  const maxRingBuffer = Math.max(1, options.maxRingBuffer ?? MAX_EVENT_RING_BUFFER);
   const maxPendingBytes = Math.max(
     1024,
     options.maxPendingBytes ?? MAX_SSE_SUBSCRIBER_PENDING_BYTES,
   );
-  const heartbeatIntervalMs =
-    options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
-  const tailPollIntervalMs =
-    options.tailPollIntervalMs ?? DEFAULT_TAIL_POLL_INTERVAL_MS;
+  const heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
+  const tailPollIntervalMs = options.tailPollIntervalMs ?? DEFAULT_TAIL_POLL_INTERVAL_MS;
   const nowIso = options.nowIso ?? (() => new Date().toISOString());
 
   const subscribers = new Set<SubscriberEntry>();
@@ -209,12 +194,9 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     return envelope;
   };
 
-  const tailer = createJsonlFileTailer(
-    options.lifecycleEventsPath,
-    (record, broadcast) => {
-      recordEnvelope(record, undefined, broadcast);
-    },
-  );
+  const tailer = createJsonlFileTailer(options.lifecycleEventsPath, (record, broadcast) => {
+    recordEnvelope(record, undefined, broadcast);
+  });
   tailer.poll(false);
 
   const heartbeatTimer =
@@ -237,9 +219,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
       : null;
   tailTimer?.unref?.();
 
-  const resolveReplayEvents = (
-    lastEventId: string,
-  ): readonly SseEventEnvelope[] => {
+  const resolveReplayEvents = (lastEventId: string): readonly SseEventEnvelope[] => {
     const trimmed = lastEventId.trim();
     if (!trimmed) return [];
     const idx = ringBuffer.findIndex((entry) => entry.id === trimmed);
@@ -290,8 +270,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
       "x-accel-buffering": "no",
       "x-frame-options": "DENY",
     };
-    if (options.cspHeader)
-      headers["content-security-policy"] = options.cspHeader;
+    if (options.cspHeader) headers["content-security-policy"] = options.cspHeader;
     res.writeHead(200, headers);
 
     let cleaned = false;
@@ -324,22 +303,14 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
       signal.addEventListener("abort", cleanup, { once: true });
     }
 
-    if (
-      !writeBoundedSseChunk(
-        entry,
-        `: connected ${nowIso()}\n\n`,
-        maxPendingBytes,
-      )
-    ) {
+    if (!writeBoundedSseChunk(entry, `: connected ${nowIso()}\n\n`, maxPendingBytes)) {
       return;
     }
 
     const rawLastId = req.headers["last-event-id"];
     if (typeof rawLastId === "string" && rawLastId.trim()) {
       for (const item of resolveReplayEvents(rawLastId)) {
-        if (
-          !writeBoundedSseChunk(entry, formatSseFrame(item), maxPendingBytes)
-        ) {
+        if (!writeBoundedSseChunk(entry, formatSseFrame(item), maxPendingBytes)) {
           return;
         }
       }

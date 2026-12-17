@@ -5,10 +5,7 @@
 
 import { computePercentile } from "../../shared/kpi-rollup.ts";
 import { selectPerfBudgetEvents } from "../../shared/perf-budget-dedupe.ts";
-import type {
-  PerfBudgetOffender,
-  RunnerQueueWaitSummary,
-} from "../../shared/types.ts";
+import type { PerfBudgetOffender, RunnerQueueWaitSummary } from "../../shared/types.ts";
 
 export const MAX_PERF_BUDGET_OFFENDERS = 10;
 export const RUNNER_QUEUE_WAIT_THRESHOLD_MS = 300_000;
@@ -44,10 +41,7 @@ export function collapseDuplicateReasons(reasons: readonly string[]): string {
 
 const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 
-function synthesizeGitHubRunUrl(
-  repository: string,
-  runId: unknown,
-): string | undefined {
+function synthesizeGitHubRunUrl(repository: string, runId: unknown): string | undefined {
   if (!REPO_SLUG_PATTERN.test(repository)) return undefined;
   const idStr =
     typeof runId === "number" && Number.isFinite(runId) && runId > 0
@@ -55,9 +49,7 @@ function synthesizeGitHubRunUrl(
       : typeof runId === "string" && /^\d+$/u.test(runId.trim())
         ? runId.trim()
         : null;
-  return idStr
-    ? `https://github.com/${repository}/actions/runs/${idStr}`
-    : undefined;
+  return idStr ? `https://github.com/${repository}/actions/runs/${idStr}` : undefined;
 }
 
 /**
@@ -78,9 +70,7 @@ export function extractPerfBudgetOffenders(
   for (const ev of selectPerfBudgetEvents(events)) {
     const kind = typeof ev.kind === "string" ? ev.kind : "";
     const durationMs =
-      typeof ev.durationMs === "number" &&
-      Number.isFinite(ev.durationMs) &&
-      ev.durationMs >= 0
+      typeof ev.durationMs === "number" && Number.isFinite(ev.durationMs) && ev.durationMs >= 0
         ? ev.durationMs
         : null;
     if (durationMs === null) continue;
@@ -104,8 +94,7 @@ export function extractPerfBudgetOffenders(
         "lane",
         "stage",
       ]) ?? "unknown-check";
-    const repository =
-      firstNonEmptyString(ev, ["repository", "repo"]) ?? "unknown";
+    const repository = firstNonEmptyString(ev, ["repository", "repo"]) ?? "unknown";
     const explicitUrl = firstNonEmptyString(ev, [
       "url",
       "htmlUrl",
@@ -123,10 +112,8 @@ export function extractPerfBudgetOffenders(
         job,
         repository,
         durationMs,
-        ...(eventBudgetMs !== defaultBudgetMs
-          ? { budgetMs: eventBudgetMs }
-          : {}),
-        ...(url !== undefined ? { url } : {}),
+        ...(eventBudgetMs === defaultBudgetMs ? {} : { budgetMs: eventBudgetMs }),
+        ...(url === undefined ? {} : { url }),
       }),
     );
   }
@@ -138,8 +125,7 @@ export function extractPerfBudgetOffenders(
       a.job.localeCompare(b.job),
   );
 
-  const repository =
-    breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
+  const repository = breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
 
   return Object.freeze({
     repository,
@@ -147,11 +133,7 @@ export function extractPerfBudgetOffenders(
   });
 }
 
-const QUEUE_WAIT_EVENT_KINDS = new Set([
-  "runner-queue-wait",
-  "perf-check",
-  "workflow-run",
-]);
+const QUEUE_WAIT_EVENT_KINDS = new Set(["runner-queue-wait", "perf-check", "workflow-run"]);
 
 interface QueueWaitSample {
   readonly job: string;
@@ -182,58 +164,46 @@ export function analyzeRunnerQueueWait(
     const kind = typeof ev.kind === "string" ? ev.kind : "";
     if (!QUEUE_WAIT_EVENT_KINDS.has(kind)) continue;
     const queueWaitMs =
-      typeof ev.queueWaitMs === "number" &&
-      Number.isFinite(ev.queueWaitMs) &&
-      ev.queueWaitMs >= 0
+      typeof ev.queueWaitMs === "number" && Number.isFinite(ev.queueWaitMs) && ev.queueWaitMs >= 0
         ? ev.queueWaitMs
         : null;
     if (queueWaitMs === null) continue;
 
     const job =
-      firstNonEmptyString(ev, ["name", "workflow", "job", "lane", "stage"]) ??
-      "workflow-run";
-    const repository =
-      firstNonEmptyString(ev, ["repository", "repo"]) ?? "unknown";
-    const url = firstNonEmptyString(ev, [
-      "url",
-      "htmlUrl",
-      "html_url",
-      "runUrl",
-    ]);
+      firstNonEmptyString(ev, ["name", "workflow", "job", "lane", "stage"]) ?? "workflow-run";
+    const repository = firstNonEmptyString(ev, ["repository", "repo"]) ?? "unknown";
+    const url = firstNonEmptyString(ev, ["url", "htmlUrl", "html_url", "runUrl"]);
     const priority =
       (kind === "runner-queue-wait" ? 4 : 0) +
-      (repository !== "unknown" ? 2 : 0) +
-      (url !== undefined ? 1 : 0);
+      (repository === "unknown" ? 0 : 2) +
+      (url === undefined ? 0 : 1);
     const sample: QueueWaitSample = {
       job,
       repository,
       queueWaitMs,
-      ...(url !== undefined ? { url } : {}),
+      ...(url === undefined ? {} : { url }),
       priority,
     };
 
     const rawRunId = ev.runId;
     const rawAttempt = ev.runAttempt ?? ev.attempt ?? ev.run_attempt;
     const attempt =
-      typeof rawAttempt === "number" &&
-      Number.isFinite(rawAttempt) &&
-      rawAttempt >= 1
+      typeof rawAttempt === "number" && Number.isFinite(rawAttempt) && rawAttempt >= 1
         ? String(Math.floor(rawAttempt))
         : typeof rawAttempt === "string" && rawAttempt.trim() !== ""
           ? rawAttempt.trim()
           : "1";
     const runKey =
-      typeof rawRunId === "number" ||
-      (typeof rawRunId === "string" && rawRunId.trim() !== "")
+      typeof rawRunId === "number" || (typeof rawRunId === "string" && rawRunId.trim() !== "")
         ? `${repository}:${String(rawRunId).trim()}:${attempt}`
         : null;
-    if (runKey !== null) {
+    if (runKey === null) {
+      unkeyed.push(sample);
+    } else {
       const prev = dedupedByRun.get(runKey);
       if (!prev || sample.priority > prev.priority) {
         dedupedByRun.set(runKey, sample);
       }
-    } else {
-      unkeyed.push(sample);
     }
   }
 
@@ -253,7 +223,7 @@ export function analyzeRunnerQueueWait(
         job: s.job,
         repository: s.repository,
         durationMs: s.queueWaitMs,
-        ...(s.url !== undefined ? { url: s.url } : {}),
+        ...(s.url === undefined ? {} : { url: s.url }),
       }),
     );
   }
@@ -267,11 +237,9 @@ export function analyzeRunnerQueueWait(
   const breachCount = breaching.length;
   const breachRate = samples.length > 0 ? breachCount / samples.length : 0;
   const sustained =
-    (breachCount >= 2 &&
-      ((p95Ms !== null && p95Ms > thresholdMs) || breachRate >= 0.02)) ||
+    (breachCount >= 2 && ((p95Ms !== null && p95Ms > thresholdMs) || breachRate >= 0.02)) ||
     (samples.length > 0 && p50Ms !== null && p50Ms > thresholdMs);
-  const repository =
-    breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
+  const repository = breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
 
   return Object.freeze({
     summary: Object.freeze({
