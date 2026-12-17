@@ -3,10 +3,7 @@ import { attributedRepository } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, target } from "./query.ts";
 import { badge, type Listing, type Row } from "./records.ts";
-import {
-  escapeHtml as esc,
-  sanitizeExternalHref,
-} from "./section-renderers.ts";
+import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
 import { inScope, shortName } from "./work.ts";
 
 export function slowChecks(vm: Model, q: Query): Listing {
@@ -44,9 +41,7 @@ export function slowChecks(vm: Model, q: Query): Listing {
             "Execution (ms)": o.durationMs,
             "Limit (ms)": limit,
           },
-          links: url
-            ? `<a href="${esc(url)}" rel="noreferrer">View run</a>`
-            : "",
+          links: url ? `<a href="${esc(url)}" rel="noreferrer">View run</a>` : "",
         };
       }),
   };
@@ -62,11 +57,7 @@ export function mainBranch(vm: Model, q: Query): Listing {
       .filter((r) => inScope(q, r.repository))
       .map((r) => {
         const status =
-          r.currentlyRed === undefined
-            ? "Unknown"
-            : r.currentlyRed
-              ? "Failing"
-              : "Passing";
+          r.currentlyRed === undefined ? "Unknown" : r.currentlyRed ? "Failing" : "Passing";
         return {
           id: r.repository,
           filter: status,
@@ -74,11 +65,7 @@ export function mainBranch(vm: Model, q: Query): Listing {
             shortName(vm, r.repository),
             badge(
               status,
-              r.currentlyRed === undefined
-                ? "neutral"
-                : r.currentlyRed
-                  ? "danger"
-                  : "ok",
+              r.currentlyRed === undefined ? "neutral" : r.currentlyRed ? "danger" : "ok",
             ),
             duration(r.durationMs),
             r.intervals.length,
@@ -89,10 +76,7 @@ export function mainBranch(vm: Model, q: Query): Listing {
             "Time failing": duration(r.durationMs),
             "Next expiration": r.nextRollOffAt ?? "Not reported",
             ...Object.fromEntries(
-              r.intervals.map((a, i) => [
-                `Interval ${i + 1}`,
-                `${a.startAt} to ${a.endAt}`,
-              ]),
+              r.intervals.map((a, i) => [`Interval ${i + 1}`, `${a.startAt} to ${a.endAt}`]),
             ),
           },
         };
@@ -113,16 +97,11 @@ export function traces(vm: Model, q: Query): Listing {
         [s.entityKind ?? trace.entityKind, s.entityId ?? trace.entityId]
           .filter(Boolean)
           .join(" #") || "Not reported";
-      const tone =
-        s.status === "failure"
-          ? "danger"
-          : s.status === "success"
-            ? "ok"
-            : "neutral";
+      const tone = s.status === "failure" ? "danger" : s.status === "success" ? "ok" : "neutral";
       rows.push({
         id,
         filter: s.status,
-        group: [s.lane, ...(!assigned ? ["Unattributed"] : [])],
+        group: [s.lane, ...(assigned ? [] : ["Unattributed"])],
         cells: [s.name, badge(s.status, tone), entity, duration(s.durationMs)],
         fields: {
           Recorded: s.recordedAt,
@@ -140,9 +119,7 @@ export function traces(vm: Model, q: Query): Listing {
       });
     }
   }
-  rows.sort((a, b) =>
-    String(b.fields.Recorded).localeCompare(String(a.fields.Recorded)),
-  );
+  rows.sort((a, b) => String(b.fields.Recorded).localeCompare(String(a.fields.Recorded)));
   return {
     columns: ["Span", "Outcome", "Entity", "Elapsed"],
     filter: "Outcome",
@@ -177,17 +154,11 @@ export function worktrees(vm: Model, q: Query): Listing {
     rows: entries
       .filter(
         (t) =>
-          !q.repo ||
-          (t.repository
-            ? t.repository === q.repo
-            : matchesPath(vm, t.path, q.repo)),
+          !q.repo || (t.repository ? t.repository === q.repo : matchesPath(vm, t.path, q.repo)),
       )
       .map((t) => {
-        const flags = (
-          ["dirty", "locked", "stale", "detached"] as const
-        ).filter((k) => t[k]);
-        const statusUnchecked =
-          typeof t.statusChecked === "boolean" && !t.statusChecked;
+        const flags = (["dirty", "locked", "stale", "detached"] as const).filter((k) => t[k]);
+        const statusUnchecked = typeof t.statusChecked === "boolean" && !t.statusChecked;
         const fallback = statusUnchecked ? "Unchecked" : "clean";
         const path = t.path.replaceAll("\\", "/");
         return {
@@ -197,13 +168,7 @@ export function worktrees(vm: Model, q: Query): Listing {
             t.branch || "Detached",
             badge(
               flags[0] ?? fallback,
-              t.dirty
-                ? "danger"
-                : flags.length
-                  ? "warn"
-                  : statusUnchecked
-                    ? "neutral"
-                    : "ok",
+              t.dirty ? "danger" : flags.length ? "warn" : statusUnchecked ? "neutral" : "ok",
             ),
             path.split("/").at(-1) ?? path,
             t.headSha.slice(0, 8),
@@ -214,11 +179,7 @@ export function worktrees(vm: Model, q: Query): Listing {
             Commit: t.headSha,
             State: flags.join(", ") || fallback,
             Repository: t.repository ?? "Unreported",
-            "Git status": statusUnchecked
-              ? "Unknown"
-              : t.dirty
-                ? "Dirty"
-                : "Clean",
+            "Git status": statusUnchecked ? "Unknown" : t.dirty ? "Dirty" : "Clean",
             Details: t.reasons.join(" · ") || "None",
           },
         };
@@ -247,10 +208,7 @@ export function collection(vm: Model): Listing {
         Completed: c.completedAt,
         "Last successful collection": c.lastSuccessAt ?? "Unknown",
         ...Object.fromEntries(
-          Object.entries(c.durationsMs ?? {}).map(([key, n]) => [
-            `${key} (ms)`,
-            n,
-          ]),
+          Object.entries(c.durationsMs ?? {}).map(([key, n]) => [`${key} (ms)`, n]),
         ),
       },
     });
@@ -296,10 +254,7 @@ export function collection(vm: Model): Listing {
       filter: "History",
       cells: [
         "Local history",
-        badge(
-          limits.length ? "Limited" : "Local",
-          limits.length ? "warn" : "neutral",
-        ),
+        badge(limits.length ? "Limited" : "Local", limits.length ? "warn" : "neutral"),
         `${c?.cacheEntries ?? "Unknown"} cached artifacts`,
         `Latest span · ${times.at(-1) ?? "Unknown"}`,
       ],
@@ -310,9 +265,7 @@ export function collection(vm: Model): Listing {
         "Latest span": times.at(-1) ?? "Unknown",
         "Reported costs":
           "Usage from this collector. Histories can overlap on other machines. Verify invoices separately.",
-        Coverage: limits.length
-          ? `${limits.length} limits reached`
-          : "No limits reported",
+        Coverage: limits.length ? `${limits.length} limits reached` : "No limits reported",
       },
     });
   const history = new Map<string, string[]>();
@@ -351,10 +304,7 @@ export function collection(vm: Model): Listing {
 }
 export function sources(): Listing {
   const endpoints = [
-    [
-      "/api/state",
-      "All reports, scores, credential labels, trace IDs and local paths",
-    ],
+    ["/api/state", "All reports, scores, credential labels, trace IDs and local paths"],
     ["/api/status", "Repository and pull request status"],
     ["/api/bottlenecks", "Alerts and costs"],
     ["/api/traces", "Trace spans and outcomes"],

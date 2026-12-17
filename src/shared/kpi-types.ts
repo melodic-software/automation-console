@@ -58,9 +58,7 @@ export interface KpiWasteSummary {
   readonly fallbackCostUsd: number;
   readonly failedRunCostUsd: number;
   readonly handoffReasons: Readonly<Record<string, number>>;
-  readonly maxTurnsByRepo?:
-    | Readonly<Record<string, KpiRepoWasteEntry>>
-    | undefined;
+  readonly maxTurnsByRepo?: Readonly<Record<string, KpiRepoWasteEntry>> | undefined;
 }
 
 export interface KpiSpendBreakdowns {
@@ -152,9 +150,7 @@ export interface KpiRollup {
   };
   readonly spendByCategory?: KpiSpendByCategory | undefined;
   readonly spendByLane?: readonly KpiLaneSpend[] | undefined;
-  readonly spendByCredential?:
-    | Readonly<Record<string, KpiCredentialSpend>>
-    | undefined;
+  readonly spendByCredential?: Readonly<Record<string, KpiCredentialSpend>> | undefined;
   readonly spendByModel?: Readonly<Record<string, KpiModelSpend>> | undefined;
   readonly wasteSummary?: KpiWasteSummary | undefined;
 }
@@ -173,8 +169,7 @@ export interface ComputedKpiRollup extends KpiRollup {
 const SAFE_CREDENTIAL_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/u;
 const CLOSED_TOKEN_PATTERN = /^[a-z0-9][a-z0-9_:-]{0,63}$/iu;
 
-const EVAL_PATTERN =
-  /(?:^|[-_\s])(?:eval|evals|benchmark|ablation|harness)(?:$|[-_\s])/u;
+const EVAL_PATTERN = /(?:^|[-_\s])(?:eval|evals|benchmark|ablation|harness)(?:$|[-_\s])/u;
 const MAINTENANCE_PATTERN =
   /(?:^|[-_\s])(?:maintenance|dependabot|repin|bump|sync-standards|check-links|audit-workflows|hygiene|janitor|housekeeping|docs-sync|release|upstream-apply-changelog|run-mutation-tests|mutation-testing|tidy-code|code-tidying|scan-architecture|architecture-scanning|measure-skill-edit|file-demotion-issues)(?:$|[-_\s])/u;
 
@@ -230,11 +225,7 @@ export function readCredentialName(ev: Record<string, unknown>): string | null {
   if (typeof rawCred === "string") {
     const safe = sanitizeCredentialToken(rawCred);
     if (safe) return safe;
-  } else if (
-    rawCred !== null &&
-    typeof rawCred === "object" &&
-    !Array.isArray(rawCred)
-  ) {
+  } else if (rawCred !== null && typeof rawCred === "object" && !Array.isArray(rawCred)) {
     const obj = rawCred as Record<string, unknown>;
     const safe =
       sanitizeCredentialToken(obj.secret) ??

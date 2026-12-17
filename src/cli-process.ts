@@ -3,12 +3,11 @@
  */
 
 import process from "node:process";
+
 import { runCli } from "./cli.ts";
 
 /** Run the `automation-console` CLI entrypoint process and bind shutdown signals. */
-export async function runConsoleCliProcess(
-  argv: readonly string[],
-): Promise<void> {
+export async function runConsoleCliProcess(argv: readonly string[]): Promise<void> {
   try {
     const result = await runCli(argv);
     if (result.stdout) process.stdout.write(result.stdout);

@@ -10,15 +10,9 @@ import { execFileSync } from "node:child_process";
 /**
  * Scrub known credential strings and GitHub token shapes from error messages.
  */
-export function scrubToken(
-  text: string,
-  token?: string | null | undefined,
-): string {
+export function scrubToken(text: string, token?: string | null | undefined): string {
   let clean = text
-    .replace(
-      /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/gu,
-      "[REDACTED]",
-    )
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/gu, "[REDACTED]")
     .replace(/Bearer\s+\S+/giu, "Bearer [REDACTED]");
   if (typeof token === "string" && token.length >= 6) {
     clean = clean.replaceAll(token, "[REDACTED]");
@@ -96,11 +90,7 @@ function isMissingBinaryError(error: unknown): boolean {
 }
 
 function tryExecToken(
-  runExec: (
-    file: string,
-    args: readonly string[],
-    options: Record<string, unknown>,
-  ) => string,
+  runExec: (file: string, args: readonly string[], options: Record<string, unknown>) => string,
   file: string,
   args: readonly string[],
 ): ExecTokenAttempt {
@@ -125,9 +115,7 @@ function tryExecToken(
  * Resolve an optional GitHub token using `--token-cmd`, `GH_TOKEN` / `GITHUB_TOKEN`,
  * `gh-token-exec`, or `gh auth token` (when `gh-token-exec` is missing or explicitly allowed).
  */
-export function resolveGitHubToken(
-  options: ResolveGitHubTokenOptions = {},
-): ResolvedGitHubToken {
+export function resolveGitHubToken(options: ResolveGitHubTokenOptions = {}): ResolvedGitHubToken {
   const env = options.env ?? process.env;
   const runExec =
     options.execFile ??
@@ -155,17 +143,16 @@ export function resolveGitHubToken(
 
   const providerMode = (env.GH_TOKEN_PROVIDER ?? "").trim();
   const brokerArgs =
-    providerMode !== ""
-      ? ["--provider", providerMode, "--optional", "--", "gh", "auth", "token"]
-      : ["--optional", "--", "gh", "auth", "token"];
+    providerMode === ""
+      ? ["--optional", "--", "gh", "auth", "token"]
+      : ["--provider", providerMode, "--optional", "--", "gh", "auth", "token"];
   const fromBroker = tryExecToken(runExec, "gh-token-exec", brokerArgs);
   if (fromBroker.token !== null) {
     return Object.freeze({ token: fromBroker.token, source: "gh-token-exec" });
   }
 
   const allowGhFallback =
-    fromBroker.missingBinary ||
-    env.AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK === "1";
+    fromBroker.missingBinary || env.AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK === "1";
   if (allowGhFallback) {
     const fromGhCli = tryExecToken(runExec, "gh", ["auth", "token"]);
     if (fromGhCli.token !== null) {

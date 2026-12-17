@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+
 import { createMonitorDaemon } from "./index.ts";
 
 test("daemon snapshots reuse immutable KPI history until the next cycle", async () => {
@@ -24,10 +25,7 @@ test("daemon snapshots reuse immutable KPI history until the next cycle", async 
     assert.equal(first.history.length, 1);
     assert.notEqual(second.history, first.history);
     assert.equal(daemon.getState().history, second.history);
-    assert.deepEqual(second.history, [
-      first.bottlenecks.kpiRollup,
-      second.bottlenecks.kpiRollup,
-    ]);
+    assert.deepEqual(second.history, [first.bottlenecks.kpiRollup, second.bottlenecks.kpiRollup]);
   } finally {
     daemon.stop();
   }

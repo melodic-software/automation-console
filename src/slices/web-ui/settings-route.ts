@@ -5,6 +5,7 @@
  */
 
 import type http from "node:http";
+
 import {
   isSameOriginRequest,
   readBoundedBody,
@@ -37,16 +38,14 @@ export function parseSettingsForm(body: string): CollectionSettingsChange {
     throw new RangeError("no collection setting given");
   }
   return Object.freeze({
-    ...(enabled !== null ? { enabled: enabled === "on" } : {}),
-    ...(interval !== null ? { pollIntervalMs: Number(interval) * 1000 } : {}),
+    ...(enabled === null ? {} : { enabled: enabled === "on" }),
+    ...(interval === null ? {} : { pollIntervalMs: Number(interval) * 1000 }),
   });
 }
 
 /** Keep redirects on this server: a single-slash relative path of visible ASCII. */
 export function safeReturnPath(raw: string | null): string {
-  return raw && /^\/(?![/\\])[\x21-\x7e]*$/u.test(raw) && !raw.includes("\\")
-    ? raw
-    : "/";
+  return raw && /^\/(?![/\\])[\x21-\x7e]*$/u.test(raw) && !raw.includes("\\") ? raw : "/";
 }
 
 /**
@@ -54,10 +53,7 @@ export function safeReturnPath(raw: string | null): string {
  * POST, so a page on another origin cannot pass. Clients that send neither header
  * are local processes, which already share this machine's trust boundary.
  */
-export function isSameOriginPost(
-  headers: http.IncomingHttpHeaders,
-  port: number,
-): boolean {
+export function isSameOriginPost(headers: http.IncomingHttpHeaders, port: number): boolean {
   return isSameOriginRequest(headers, port);
 }
 
@@ -70,10 +66,7 @@ export interface SettingsPostOptions {
 }
 
 /** Handle one `POST /settings` request end to end. */
-export function handleSettingsPost(
-  req: http.IncomingMessage,
-  options: SettingsPostOptions,
-): void {
+export function handleSettingsPost(req: http.IncomingMessage, options: SettingsPostOptions): void {
   if (!isSameOriginRequest(req.headers, options.port)) {
     req.resume();
     options.sendJson(403, "Forbidden (cross-origin settings change)");
@@ -82,8 +75,7 @@ export function handleSettingsPost(
   const headerToken = readConsoleTokenHeader(req.headers);
   if (
     headerToken.present &&
-    (!headerToken.validShape ||
-      !verifyCsrfToken(options.csrfToken, headerToken.value))
+    (!headerToken.validShape || !verifyCsrfToken(options.csrfToken, headerToken.value))
   ) {
     req.resume();
     options.sendJson(403, "Forbidden (invalid CSRF token)");
@@ -101,10 +93,7 @@ export function handleSettingsPost(
       return;
     }
     const form = new URLSearchParams(result.body);
-    if (
-      !headerToken.present &&
-      !verifyCsrfToken(options.csrfToken, form.get("_csrf"))
-    ) {
+    if (!headerToken.present && !verifyCsrfToken(options.csrfToken, form.get("_csrf"))) {
       options.sendJson(403, "Forbidden (missing or invalid CSRF token)");
       return;
     }

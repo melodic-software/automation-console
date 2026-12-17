@@ -57,10 +57,7 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
   const server = await startDashboardServer({
     getSnapshot: () => snapshot(PAUSED),
     updateCollection: (change) => {
-      if (
-        change.pollIntervalMs !== undefined &&
-        change.pollIntervalMs < 30_000
-      ) {
+      if (change.pollIntervalMs !== undefined && change.pollIntervalMs < 30_000) {
         throw new RangeError("interval must be 30 s to 1 h");
       }
       applied.push(change);
@@ -102,10 +99,7 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
     );
     assert.equal(badHeaderCsrf.status, 403);
 
-    const badFormCsrf = await post(
-      { origin: server.url },
-      "enabled=off&_csrf=wrong-token",
-    );
+    const badFormCsrf = await post({ origin: server.url }, "enabled=off&_csrf=wrong-token");
     assert.equal(badFormCsrf.status, 403);
 
     const okViaHeader = await post(
@@ -126,16 +120,9 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
     assert.equal(intervalViaFormCsrf.status, 303);
     assert.equal(intervalViaFormCsrf.headers.get("location"), "/");
 
-    const reset = await post(
-      { origin: server.url, "x-console-token": token },
-      "reset=1",
-    );
+    const reset = await post({ origin: server.url, "x-console-token": token }, "reset=1");
     assert.equal(reset.status, 303);
-    assert.deepEqual(applied, [
-      { enabled: false },
-      { pollIntervalMs: 300_000 },
-      { reset: true },
-    ]);
+    assert.deepEqual(applied, [{ enabled: false }, { pollIntervalMs: 300_000 }, { reset: true }]);
 
     const crossOrigin = await post(
       { origin: "http://evil.example", "x-console-token": token },
@@ -156,22 +143,10 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
       body: JSON.stringify({ enabled: "off" }),
     });
     assert.equal(json.status, 415);
-    assert.equal(
-      (await post({ "x-console-token": token }, "interval=abc")).status,
-      400,
-    );
-    assert.equal(
-      (await post({ "x-console-token": token }, "interval=5")).status,
-      400,
-    );
-    assert.equal(
-      (await post({ "x-console-token": token }, "enabled=maybe")).status,
-      400,
-    );
-    assert.equal(
-      (await post({ "x-console-token": token }, "x".repeat(4096))).status,
-      413,
-    );
+    assert.equal((await post({ "x-console-token": token }, "interval=abc")).status, 400);
+    assert.equal((await post({ "x-console-token": token }, "interval=5")).status, 400);
+    assert.equal((await post({ "x-console-token": token }, "enabled=maybe")).status, 400);
+    assert.equal((await post({ "x-console-token": token }, "x".repeat(4096))).status, 413);
     assert.equal(applied.length, 3);
   } finally {
     await server.close();
@@ -190,14 +165,8 @@ test("a paused monitor shows a disconnected banner in HTML, /api/state, and /hea
       html,
       /<section class="collection-banner" role="status" data-collection="paused"><strong>Disconnected: collection is off<\/strong>/u,
     );
-    assert.match(
-      html,
-      /The data shown was collected 2026-12-13 19:00:00 UTC\./u,
-    );
-    assert.match(
-      html,
-      /<button name="enabled" value="on">Turn collection on<\/button>/u,
-    );
+    assert.match(html, /The data shown was collected 2026-12-13 19:00:00 UTC\./u);
+    assert.match(html, /<button name="enabled" value="on">Turn collection on<\/button>/u);
     assert.match(html, /<button name="reset" value="1"/u);
     assert.match(html, /<option value="300" selected>5 min<\/option>/u);
     assert.match(html, /Auto-refresh every 300s/u);
@@ -237,10 +206,7 @@ test("an active monitor shows no banner, and a budget-reserve pause names when c
   try {
     const active = await (await fetch(`${server.url}/`)).text();
     assert.doesNotMatch(active, /<section class="collection-banner"/u);
-    assert.match(
-      active,
-      /<button name="enabled" value="off">Turn collection off<\/button>/u,
-    );
+    assert.match(active, /<button name="enabled" value="off">Turn collection off<\/button>/u);
     assert.doesNotMatch(active, /name="reset"/u);
 
     collection = {

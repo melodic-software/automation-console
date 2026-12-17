@@ -28,11 +28,7 @@ import {
   reqStr,
   SHA256_RE,
 } from "./telemetry-record-helpers.ts";
-import type {
-  AgentExecutionResult,
-  AgentUsage,
-  JudgeProvenance,
-} from "./telemetry-types.ts";
+import type { AgentExecutionResult, AgentUsage, JudgeProvenance } from "./telemetry-types.ts";
 
 const HANDOFF_REASONS = new Set(["credit-stop", "limit-stop", "auth"]);
 
@@ -56,10 +52,7 @@ function parseJudgeProvenance(raw: unknown, b: string): JudgeProvenance {
 function parseRunUsage(raw: unknown, b: string): AgentUsage {
   if (!isRecord(raw)) failParse(b, "usage", "expected object");
   const cw = raw.contextWindowTokens;
-  if (
-    cw !== null &&
-    (typeof cw !== "number" || !Number.isInteger(cw) || cw < 0)
-  ) {
+  if (cw !== null && (typeof cw !== "number" || !Number.isInteger(cw) || cw < 0)) {
     failParse(b, "usage.contextWindowTokens", "expected integer >= 0 or null");
   }
   return Object.freeze({
@@ -80,29 +73,18 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
   const amountUsd = raw.cost.amountUsd;
   if (
     amountUsd !== null &&
-    (typeof amountUsd !== "number" ||
-      !Number.isFinite(amountUsd) ||
-      amountUsd < 0)
+    (typeof amountUsd !== "number" || !Number.isFinite(amountUsd) || amountUsd < 0)
   ) {
     failParse(b, "cost.amountUsd", "expected non-negative number or null");
   }
-  if (
-    isJudgedStageId(stage) &&
-    status !== "skip" &&
-    raw.judgeProvenance === undefined
-  ) {
+  if (isJudgedStageId(stage) && status !== "skip" && raw.judgeProvenance === undefined) {
     failParse(b, "judgeProvenance", `required for judged stage "${stage}"`);
   }
   const judgeProvenance =
-    raw.judgeProvenance !== undefined
-      ? parseJudgeProvenance(raw.judgeProvenance, b)
-      : undefined;
+    raw.judgeProvenance === undefined ? undefined : parseJudgeProvenance(raw.judgeProvenance, b);
   let handoffReason: AgentExecutionResult["handoffReason"];
   if (raw.handoffReason !== undefined) {
-    if (
-      typeof raw.handoffReason !== "string" ||
-      !HANDOFF_REASONS.has(raw.handoffReason)
-    ) {
+    if (typeof raw.handoffReason !== "string" || !HANDOFF_REASONS.has(raw.handoffReason)) {
       failParse(b, "handoffReason", "invalid handoffReason");
     }
     handoffReason = raw.handoffReason as AgentExecutionResult["handoffReason"];
@@ -111,64 +93,36 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
   return Object.freeze({
     schemaVersion: 1 as const,
     runId: reqStr(raw, "runId", b),
-    ...(typeof raw.runAttempt === "number"
-      ? { runAttempt: raw.runAttempt }
-      : {}),
+    ...(typeof raw.runAttempt === "number" ? { runAttempt: raw.runAttempt } : {}),
     ...(typeof raw.traceId === "string" ? { traceId: raw.traceId } : {}),
     ...(typeof raw.spanId === "string" ? { spanId: raw.spanId } : {}),
-    ...(typeof raw.traceparent === "string"
-      ? { traceparent: raw.traceparent }
-      : {}),
-    ...(typeof raw.capability === "string"
-      ? { capability: raw.capability }
-      : {}),
+    ...(typeof raw.traceparent === "string" ? { traceparent: raw.traceparent } : {}),
+    ...(typeof raw.capability === "string" ? { capability: raw.capability } : {}),
     stage,
     status,
-    ...(raw.failureClass !== undefined
-      ? {
-          failureClass: reqEnum(
-            raw.failureClass,
-            FAILURE_CLASSES,
-            b,
-            "failureClass",
-          ),
-        }
-      : {}),
+    ...(raw.failureClass === undefined
+      ? {}
+      : {
+          failureClass: reqEnum(raw.failureClass, FAILURE_CLASSES, b, "failureClass"),
+        }),
     harness: reqEnum(raw.harness, HARNESS_IDS, b, "harness"),
     provider: reqStr(raw, "provider", b),
     model: reqStr(raw, "model", b, true),
     routing: Object.freeze({
-      workType: reqEnum(
-        raw.routing.workType,
-        WORK_TYPES,
-        b,
-        "routing.workType",
-      ),
+      workType: reqEnum(raw.routing.workType, WORK_TYPES, b, "routing.workType"),
       capabilityTier: reqEnum(
         raw.routing.capabilityTier,
         CAPABILITY_TIERS,
         b,
         "routing.capabilityTier",
       ),
-      ...(raw.routing.effort !== undefined
-        ? {
-            effort: reqEnum(
-              raw.routing.effort,
-              EFFORT_LEVELS,
-              b,
-              "routing.effort",
-            ),
-          }
-        : {}),
-      enforcement: reqEnum(
-        raw.routing.enforcement,
-        ROUTING_ENFORCEMENTS,
-        b,
-        "routing.enforcement",
-      ),
-      ...(typeof raw.routing.catalogSha === "string"
-        ? { catalogSha: raw.routing.catalogSha }
-        : {}),
+      ...(raw.routing.effort === undefined
+        ? {}
+        : {
+            effort: reqEnum(raw.routing.effort, EFFORT_LEVELS, b, "routing.effort"),
+          }),
+      enforcement: reqEnum(raw.routing.enforcement, ROUTING_ENFORCEMENTS, b, "routing.enforcement"),
+      ...(typeof raw.routing.catalogSha === "string" ? { catalogSha: raw.routing.catalogSha } : {}),
     }),
     stopReason: reqEnum(raw.stopReason, STOP_REASONS, b, "stopReason"),
     usage: parseRunUsage(raw.usage, b),
@@ -179,37 +133,26 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
     durationMs: reqInt(raw, "durationMs", b, 0),
     turnsUsed: reqInt(raw, "turnsUsed", b, 0),
     ...(typeof raw.maxTurns === "number" ? { maxTurns: raw.maxTurns } : {}),
-    ...(raw.resetsAt !== undefined
-      ? { resetsAt: raw.resetsAt === null ? null : String(raw.resetsAt) }
-      : {}),
+    ...(raw.resetsAt === undefined
+      ? {}
+      : { resetsAt: raw.resetsAt === null ? null : String(raw.resetsAt) }),
     ...(typeof raw.handoff === "boolean" ? { handoff: raw.handoff } : {}),
-    ...(handoffReason !== undefined ? { handoffReason } : {}),
+    ...(handoffReason === undefined ? {} : { handoffReason }),
     ...(Array.isArray(raw.harnessProblems)
       ? {
           harnessProblems: Object.freeze(
-            raw.harnessProblems.filter(
-              (p): p is string => typeof p === "string",
-            ),
+            raw.harnessProblems.filter((p): p is string => typeof p === "string"),
           ),
         }
       : {}),
-    ...(raw.remediationKind !== undefined
-      ? {
-          remediationKind: reqEnum(
-            raw.remediationKind,
-            REMEDIATION_KINDS,
-            b,
-            "remediationKind",
-          ),
-        }
-      : {}),
-    ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
-    ...(raw.workItemRef !== undefined
-      ? { workItemRef: parseWorkItemRef(raw.workItemRef, b) }
-      : {}),
-    ...(raw.changeRef !== undefined
-      ? { changeRef: parseChangeRef(raw.changeRef, b) }
-      : {}),
+    ...(raw.remediationKind === undefined
+      ? {}
+      : {
+          remediationKind: reqEnum(raw.remediationKind, REMEDIATION_KINDS, b, "remediationKind"),
+        }),
+    ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
+    ...(raw.workItemRef === undefined ? {} : { workItemRef: parseWorkItemRef(raw.workItemRef, b) }),
+    ...(raw.changeRef === undefined ? {} : { changeRef: parseChangeRef(raw.changeRef, b) }),
     recordedAt: reqStr(raw, "recordedAt", b),
   });
 }

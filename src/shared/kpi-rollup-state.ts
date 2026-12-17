@@ -12,9 +12,7 @@ export function ratio(numerator: number, denominator: number): number {
 }
 
 export function nonNegNum(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : 0;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 function readCleanId(value: unknown): string {
@@ -22,10 +20,7 @@ function readCleanId(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function readFirstId(
-  ev: Record<string, unknown>,
-  keys: readonly string[],
-): string {
+function readFirstId(ev: Record<string, unknown>, keys: readonly string[]): string {
   for (const key of keys) {
     const id = readCleanId(ev[key]);
     if (id !== "") return id;
@@ -107,42 +102,32 @@ export function createRollupState() {
 
 export type RollupState = ReturnType<typeof createRollupState>;
 
-export function recordOutcomeRun(
-  state: RollupState,
-  ev: Record<string, unknown>,
-): void {
+export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>): void {
   const runId = readCleanId(ev.runId);
   const repoPrefix = readRepoPrefix(ev);
-  const workflowRunKey = runId !== "" ? `${repoPrefix}:${runId}` : null;
-  const isSkipped =
-    ev.outcome === "skip" || (typeof ev.skipped === "boolean" && ev.skipped);
+  const workflowRunKey = runId === "" ? null : `${repoPrefix}:${runId}`;
+  const isSkipped = ev.outcome === "skip" || (typeof ev.skipped === "boolean" && ev.skipped);
 
-  if (workflowRunKey !== null) {
+  if (workflowRunKey === null) {
+    state.anonymousRuns += 1;
+    if (isSkipped) state.anonymousSkippedRuns += 1;
+  } else {
     state.seenRunKeys.add(workflowRunKey);
     if (isSkipped) state.runHasSkip.add(workflowRunKey);
     else state.runHasNonSkip.add(workflowRunKey);
-  } else {
-    state.anonymousRuns += 1;
-    if (isSkipped) state.anonymousSkippedRuns += 1;
   }
 
   if (typeof ev.repeated === "boolean" && ev.repeated) {
-    if (workflowRunKey !== null) state.repeatedRunKeys.add(workflowRunKey);
-    else state.anonymousRepeatRuns += 1;
+    if (workflowRunKey === null) state.anonymousRepeatRuns += 1;
+    else state.repeatedRunKeys.add(workflowRunKey);
   }
 
   if (workflowRunKey !== null) {
     const lane = readCleanId(ev.lane);
     const stage = readCleanId(ev.stage);
     const legOrSpan =
-      readFirstId(ev, [
-        "legId",
-        "leg_id",
-        "leg",
-        "shard",
-        "shardId",
-        "shard_id",
-      ]) || readFirstId(ev, ["spanId", "span_id"]);
+      readFirstId(ev, ["legId", "leg_id", "leg", "shard", "shardId", "shard_id"]) ||
+      readFirstId(ev, ["spanId", "span_id"]);
     const executionKey = `${repoPrefix}:${lane}:${runId}:${legOrSpan}:${stage}`;
     if (state.seenExecutionKeys.has(executionKey)) {
       state.repeatedRunKeys.add(workflowRunKey);
@@ -181,10 +166,7 @@ export function recordOutcomeRun(
   });
 }
 
-export function recordAuxiliaryEvent(
-  state: RollupState,
-  ev: Record<string, unknown>,
-): void {
+export function recordAuxiliaryEvent(state: RollupState, ev: Record<string, unknown>): void {
   const kind = typeof ev.kind === "string" ? ev.kind : "";
   if (kind === "e2e-lead-time") {
     if (typeof ev.leadTimeMs === "number" && ev.leadTimeMs >= 0) {
@@ -224,8 +206,7 @@ export function recordAuxiliaryEvent(
       state.laneEligibleMerges += 1;
       if (isAutonomous) state.laneEligibleAutonomousMerges += 1;
     }
-    if (typeof ev.reverted === "boolean" && ev.reverted)
-      state.revertedMerges += 1;
+    if (typeof ev.reverted === "boolean" && ev.reverted) state.revertedMerges += 1;
   }
 }
 

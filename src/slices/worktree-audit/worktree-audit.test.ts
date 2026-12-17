@@ -1,22 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import {
-  auditWorktrees,
-  parseWorktreeListPorcelain,
-  renderWorktreeAuditOutput,
-} from "./index.ts";
+import { auditWorktrees, parseWorktreeListPorcelain, renderWorktreeAuditOutput } from "./index.ts";
 
 test("parseWorktreeListPorcelain parses main, feature, detached, locked, and prunable entries", () => {
   const sample = [
@@ -56,32 +45,15 @@ test("auditWorktrees operates strictly read-only on real git repository and work
     const wtDir = path.join(root, "wt-dirty");
     execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
     execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
-    execFileSync("git", [
-      "-C",
-      repoDir,
-      "config",
-      "user.email",
-      "test@example.invalid",
-    ]);
+    execFileSync("git", ["-C", repoDir, "config", "user.email", "test@example.invalid"]);
     execFileSync("git", ["-C", repoDir, "config", "commit.gpgsign", "false"]);
     writeFileSync(path.join(repoDir, "README.md"), "hello\n");
     execFileSync("git", ["-C", repoDir, "add", "README.md"]);
     execFileSync("git", ["-C", repoDir, "commit", "-q", "-m", "init"]);
-    execFileSync("git", [
-      "-C",
-      repoDir,
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "feat/dirty",
-      wtDir,
-    ]);
+    execFileSync("git", ["-C", repoDir, "worktree", "add", "-q", "-b", "feat/dirty", wtDir]);
     writeFileSync(path.join(wtDir, "untracked.txt"), "dirty\n");
     writeFileSync(path.join(repoDir, ".git", "index.lock"), "held-by-peer\n");
-    const indexMtimeBefore = statSync(
-      path.join(repoDir, ".git", "index"),
-    ).mtimeMs;
+    const indexMtimeBefore = statSync(path.join(repoDir, ".git", "index")).mtimeMs;
 
     const report = auditWorktrees({
       repoDir,
@@ -89,14 +61,8 @@ test("auditWorktrees operates strictly read-only on real git repository and work
       observedAt: "2026-12-03T12:00:00Z",
     });
     assert.equal(report.readOnly, true);
-    assert.equal(
-      readFileSync(path.join(repoDir, ".git", "index.lock"), "utf8"),
-      "held-by-peer\n",
-    );
-    assert.equal(
-      statSync(path.join(repoDir, ".git", "index")).mtimeMs,
-      indexMtimeBefore,
-    );
+    assert.equal(readFileSync(path.join(repoDir, ".git", "index.lock"), "utf8"), "held-by-peer\n");
+    assert.equal(statSync(path.join(repoDir, ".git", "index")).mtimeMs, indexMtimeBefore);
     assert.equal(report.totalWorktrees, 2);
     assert.equal(report.dirtyCount, 1);
     const dirtyEntry = report.entries.find(
@@ -106,9 +72,7 @@ test("auditWorktrees operates strictly read-only on real git repository and work
     assert.equal(dirtyEntry.dirty, true);
     assert.equal(dirtyEntry.branch, "feat/dirty");
 
-    const json = JSON.parse(
-      renderWorktreeAuditOutput(report, { ndjson: true }),
-    ) as {
+    const json = JSON.parse(renderWorktreeAuditOutput(report, { ndjson: true })) as {
       readonly readOnly: boolean;
       readonly kind: string;
     };

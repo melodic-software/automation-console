@@ -4,14 +4,7 @@
  * `--source <dir>` (for example a `ci-workflows` checkout) or parent workspace.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -65,27 +58,23 @@ export function runSchemaSync(options: {
   readonly repoRoot?: string | undefined;
   readonly sourceDir?: string | undefined;
 }): SyncSchemasResult {
-  const pkgRoot = path.resolve(
-    options.packageRoot ?? path.resolve(import.meta.dirname, ".."),
-  );
+  const pkgRoot = path.resolve(options.packageRoot ?? path.resolve(import.meta.dirname, ".."));
   let sourceDir: string;
-  if (options.sourceDir !== undefined) {
-    const resolved = path.resolve(options.sourceDir);
-    const nested = path.join(resolved, "schemas", "v1");
-    sourceDir = existsSync(path.join(nested, "automation.schema.json"))
-      ? nested
-      : resolved;
-  } else {
+  if (options.sourceDir === undefined) {
     const resolvedRepoRoot =
-      options.repoRoot !== undefined
-        ? path.resolve(options.repoRoot)
-        : findMonorepoRoot(path.dirname(pkgRoot));
+      options.repoRoot === undefined
+        ? findMonorepoRoot(path.dirname(pkgRoot))
+        : path.resolve(options.repoRoot);
     if (resolvedRepoRoot === null) {
       throw new Error(
         "No --source <dir> provided and no parent checkout containing schemas/v1/automation.schema.json found",
       );
     }
     sourceDir = path.join(resolvedRepoRoot, "schemas", "v1");
+  } else {
+    const resolved = path.resolve(options.sourceDir);
+    const nested = path.join(resolved, "schemas", "v1");
+    sourceDir = existsSync(path.join(nested, "automation.schema.json")) ? nested : resolved;
   }
   const targetDir = path.join(pkgRoot, "schemas", "v1");
   const sourceFiles = listSchemaFiles(sourceDir);
@@ -107,9 +96,7 @@ export function runSchemaSync(options: {
   for (const name of sourceFiles) {
     const srcContent = readFileSync(path.join(sourceDir, name), "utf8");
     const dstPath = path.join(targetDir, name);
-    const dstContent = existsSync(dstPath)
-      ? readFileSync(dstPath, "utf8")
-      : null;
+    const dstContent = existsSync(dstPath) ? readFileSync(dstPath, "utf8") : null;
     if (dstContent === srcContent) {
       unchanged.push(name);
       continue;
@@ -167,8 +154,7 @@ function parseCliOptions(argv: readonly string[]): {
       i += 1;
     } else if (arg?.startsWith("--source=")) {
       sourceDir = arg.slice("--source=".length);
-      if (!sourceDir)
-        throw new RangeError("--source requires a directory path");
+      if (!sourceDir) throw new RangeError("--source requires a directory path");
     } else {
       throw new RangeError(`Unknown option: ${arg}`);
     }
@@ -182,13 +168,9 @@ function parseCliOptions(argv: readonly string[]): {
   return { mode: hasSync ? "sync" : "check", sourceDir };
 }
 
-const HELP_TEXT =
-  "Usage: node scripts/sync-schemas.ts (--check | --sync) [--source <dir>]\n";
+const HELP_TEXT = "Usage: node scripts/sync-schemas.ts (--check | --sync) [--source <dir>]\n";
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   let parsed: {
     readonly mode: "check" | "sync" | "help";
     readonly sourceDir?: string | undefined;
@@ -214,13 +196,9 @@ if (
       });
       if (parsed.mode === "check") {
         if (result.ok) {
-          process.stdout.write(
-            `schemas/v1 in sync (${result.unchanged.length} file(s))\n`,
-          );
+          process.stdout.write(`schemas/v1 in sync (${result.unchanged.length} file(s))\n`);
         } else {
-          process.stderr.write(
-            `schemas/v1 out of sync: ${result.drifted.join(", ")}\n`,
-          );
+          process.stderr.write(`schemas/v1 out of sync: ${result.drifted.join(", ")}\n`);
           process.exitCode = 1;
         }
       } else {

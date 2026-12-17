@@ -1,20 +1,11 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import {
-  handleRunArtifactsRoute,
-  parseValidRunId,
-  RUN_ID_PATTERN,
-} from "./run-artifacts-route.ts";
+
+import { handleRunArtifactsRoute, parseValidRunId, RUN_ID_PATTERN } from "./run-artifacts-route.ts";
 import { readLifecycleEventsFromFile } from "./run-artifacts-store.ts";
 
 function startArtifactsServer(options: {
@@ -22,9 +13,7 @@ function startArtifactsServer(options: {
   readonly lifecycleEventsPath?: string;
   readonly maxTranscriptBytes?: number;
   readonly maxTranscriptLines?: number;
-  readonly readLifecycleEvents?: (
-    filePath: string | undefined,
-  ) => Record<string, unknown>[];
+  readonly readLifecycleEvents?: (filePath: string | undefined) => Record<string, unknown>[];
 }) {
   const server = http.createServer((req, res) => {
     const pathname = (req.url ?? "/").split("?")[0] ?? "/";
@@ -130,9 +119,7 @@ test("run-artifacts routes return 400 on invalid IDs, 404 on missing runs, and 4
       assert.equal(status, 400, `expected 400 for ${badPath}`);
     }
 
-    const missingTx = await fetch(
-      `${srv.url}/api/runs/nonexistent-99/transcript`,
-    );
+    const missingTx = await fetch(`${srv.url}/api/runs/nonexistent-99/transcript`);
     assert.equal(missingTx.status, 404);
     const missingRes = await fetch(`${srv.url}/api/runs/nonexistent-99/result`);
     assert.equal(missingRes.status, 404);
@@ -140,9 +127,7 @@ test("run-artifacts routes return 400 on invalid IDs, 404 on missing runs, and 4
     const escapeDirRes = await fetch(`${srv.url}/api/runs/escape-dir/result`);
     assert.equal(escapeDirRes.status, 403);
 
-    const innerEscapeRes = await fetch(
-      `${srv.url}/api/runs/inner-escape/result`,
-    );
+    const innerEscapeRes = await fetch(`${srv.url}/api/runs/inner-escape/result`);
     assert.equal(innerEscapeRes.status, 403);
 
     const listRes = await fetch(`${srv.url}/api/runs`);
@@ -301,10 +286,7 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
     assert.equal(tx.transcript.length, 2);
     assert.equal(tx.lifecycleEvents.length, 1);
     const txSerialized = JSON.stringify(tx);
-    assert.equal(
-      txSerialized.includes("github_pat_secretTranscript9999"),
-      false,
-    );
+    assert.equal(txSerialized.includes("github_pat_secretTranscript9999"), false);
     assert.equal(txSerialized.includes("AIzaSySecretGoogleKey123456"), false);
     assert.equal(txSerialized.includes("secretDispatchToken"), false);
 
@@ -316,10 +298,7 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
     assert.equal(resJson.result.delivery.outcome, "success");
     assert.equal(resJson.result.recovery.restoredAt, "2026-12-16T00:20:00Z");
     assert.equal(resJson.result.rework.revisionCount, 1);
-    assert.equal(
-      resJson.result.judgeProvenance.resolvedModelId,
-      "claude-sonnet-4-6",
-    );
+    assert.equal(resJson.result.judgeProvenance.resolvedModelId, "claude-sonnet-4-6");
     assert.equal(resJson.result.workItemRef.id, "42");
     assert.equal(resJson.result.changeRef.id, "77");
     assert.equal(resJson.result.apiKey, "[REDACTED]");

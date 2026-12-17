@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+
 import { computeFleetStatus } from "../status/index.ts";
 import { startCollection } from "./collection-time.ts";
 import {
@@ -130,10 +131,7 @@ test("open PR order matches by identity and head and only a real next page is tr
   const repeated = await sample({ count: 2, duplicate: true });
   assert.equal(repeated?.prCount, 2);
   assert.ok(repeated?.gaps?.some((g) => g.reason.includes("duplicate")));
-  for (const r of [
-    await sample({ changed: true }),
-    await sample({ partial: true }),
-  ]) {
+  for (const r of [await sample({ changed: true }), await sample({ partial: true })]) {
     assert.equal(r?.readyCount, 0);
     assert.ok(r?.gaps?.length);
   }
@@ -193,12 +191,7 @@ test("incomplete fields and repeated cursors preserve verified distinct issues",
   const snapshot = await fetchRepoSnapshot(client, repo, at);
   assert.equal(snapshot.openReadyIssues, 1);
   assert.equal(pages, 2);
-  for (const reason of [
-    "Duplicate",
-    "cursor",
-    "10 issue fields",
-    "unavailable",
-  ])
+  for (const reason of ["Duplicate", "cursor", "10 issue fields", "unavailable"])
     assert.ok(
       snapshot.gaps?.some((g) => g.reason.includes(reason)),
       reason,
@@ -240,20 +233,14 @@ test("the last successful snapshot remains dated during an outage and recovers",
   fail = true;
   const stale = await daemon.runCycle();
   assert.equal(stale.status.repositories[0]?.stale, true);
-  assert.equal(
-    stale.status.repositories[0]?.lastSuccessAt,
-    first.status.observedAt,
-  );
+  assert.equal(stale.status.repositories[0]?.lastSuccessAt, first.status.observedAt);
   assert.equal(stale.collector.lastSuccessAt, first.collector.completedAt);
   assert.notEqual(stale.collector.completedAt, first.collector.completedAt);
   fail = false;
   const recovered = await daemon.runCycle();
   assert.ok(!recovered.status.repositories[0]?.stale);
   assert.ok(recovered.collector.durationsMs);
-  assert.equal(
-    recovered.collector.lastSuccessAt,
-    recovered.collector.completedAt,
-  );
+  assert.equal(recovered.collector.lastSuccessAt, recovered.collector.completedAt);
   daemon.stop();
 });
 test("hosted work uses the latest attempt and never duplicates richer evidence", () => {
@@ -270,25 +257,9 @@ test("hosted work uses the latest attempt and never duplicates richer evidence",
   const retry = { ...run, run_attempt: 2, conclusion: "success" };
   const data = mergeAndDedupeRuns([[run], [retry, run]]);
   assert.deepEqual(data, [retry]);
-  const events = mapWorkflowRunsToEvents(
-    data,
-    "org/project",
-    new Set(),
-    new Set(),
-    at,
-  );
-  assert.equal(
-    events.filter((e) => e.kind === "workflow-run" && e.stage === "work")
-      .length,
-    1,
-  );
-  const richer = mapWorkflowRunsToEvents(
-    data,
-    "org/project",
-    new Set(["7"]),
-    new Set(["7"]),
-    at,
-  );
+  const events = mapWorkflowRunsToEvents(data, "org/project", new Set(), new Set(), at);
+  assert.equal(events.filter((e) => e.kind === "workflow-run" && e.stage === "work").length, 1);
+  const richer = mapWorkflowRunsToEvents(data, "org/project", new Set(["7"]), new Set(["7"]), at);
   assert.deepEqual(
     richer.map((e) => e.kind),
     ["runner-queue-wait"],
@@ -313,12 +284,7 @@ test("identical outcomes count once and separate attempts and legs survive", asy
     targets: [],
     snapshots: [],
     observedAt: at,
-    fileEvents: [
-      e,
-      { ...e },
-      { ...e, runAttempt: 2 },
-      { ...e, legId: "second" },
-    ],
+    fileEvents: [e, { ...e }, { ...e, runAttempt: 2 }, { ...e, legId: "second" }],
   });
   assert.equal(records.length, 3);
 });
@@ -358,16 +324,12 @@ test("startCollection ignores main-branch-ci-coverage for latestEventAt and avoi
 });
 
 test("attempt-1 artifact failure never masks successful attempt-2 fallback outcome or synthetic trace span", async () => {
-  const {
-    buildAutomationSpanAttributes,
-    buildOtlpSpanRecord,
-    deriveTraceContext,
-  } = await import("../../shared/contracts/index.ts");
+  const { buildAutomationSpanAttributes, buildOtlpSpanRecord, deriveTraceContext } = await import(
+    "../../shared/contracts/index.ts"
+  );
   const { queryTraces } = await import("../trace/index.ts");
   const { buildTestZip } = await import("./test-zip.ts");
-  const { createGitHubEtagClient, createTelemetryCollector } = await import(
-    "./index.ts"
-  );
+  const { createGitHubEtagClient, createTelemetryCollector } = await import("./index.ts");
 
   const attempt1Ctx = deriveTraceContext({
     stage: "work",
@@ -377,12 +339,8 @@ test("attempt-1 artifact failure never masks successful attempt-2 fallback outco
   const attempt1Span = buildOtlpSpanRecord({
     traceparent: attempt1Ctx.traceparent,
     spanName: "work-implementation (acme/app)",
-    startTimeUnixNano: String(
-      BigInt(Date.parse("2026-12-09T10:00:00Z")) * 1_000_000n,
-    ),
-    endTimeUnixNano: String(
-      BigInt(Date.parse("2026-12-09T10:01:00Z")) * 1_000_000n,
-    ),
+    startTimeUnixNano: String(BigInt(Date.parse("2026-12-09T10:00:00Z")) * 1_000_000n),
+    endTimeUnixNano: String(BigInt(Date.parse("2026-12-09T10:01:00Z")) * 1_000_000n),
     statusCode: "ERROR",
     attributes: {
       ...buildAutomationSpanAttributes({
@@ -480,15 +438,9 @@ test("attempt-1 artifact failure never masks successful attempt-2 fallback outco
 
   const attempt2Outcome = records.find(
     (r) =>
-      r.kind === "workflow-run" &&
-      r.runId === 500 &&
-      r.runAttempt === 2 &&
-      r.outcome === "success",
+      r.kind === "workflow-run" && r.runId === 500 && r.runAttempt === 2 && r.outcome === "success",
   );
-  assert.ok(
-    attempt2Outcome,
-    "attempt 2 workflow-run must not be suppressed by attempt 1 artifact",
-  );
+  assert.ok(attempt2Outcome, "attempt 2 workflow-run must not be suppressed by attempt 1 artifact");
 
   const traceReport = queryTraces(records, {
     observedAt: "2026-12-09T10:10:00Z",
@@ -501,13 +453,12 @@ test("attempt-1 artifact failure never masks successful attempt-2 fallback outco
 });
 
 test("enrichArtifactRecordsWithRunTiming matches runAttempt and never applies attempt-2 durations to attempt-1 artifacts", async () => {
-  const {
-    buildAutomationSpanAttributes,
-    buildOtlpSpanRecord,
-    deriveTraceContext,
-  } = await import("../../shared/contracts/index.ts");
-  const { collectPositiveRunTimings, enrichArtifactRecordsWithRunTiming } =
-    await import("./index.ts");
+  const { buildAutomationSpanAttributes, buildOtlpSpanRecord, deriveTraceContext } = await import(
+    "../../shared/contracts/index.ts"
+  );
+  const { collectPositiveRunTimings, enrichArtifactRecordsWithRunTiming } = await import(
+    "./index.ts"
+  );
 
   const runAttempt2 = {
     id: 600,
@@ -525,9 +476,7 @@ test("enrichArtifactRecordsWithRunTiming matches runAttempt and never applies at
     runId: "600",
     runAttempt: 1,
   });
-  const zeroNs = String(
-    BigInt(Date.parse("2026-12-09T10:00:00Z")) * 1_000_000n,
-  );
+  const zeroNs = String(BigInt(Date.parse("2026-12-09T10:00:00Z")) * 1_000_000n);
   const attempt1Otlp = buildOtlpSpanRecord({
     traceparent: ctx1.traceparent,
     spanName: "automation.work",
@@ -594,9 +543,6 @@ test("enrichArtifactRecordsWithRunTiming matches runAttempt and never applies at
     updated_at: "2026-12-09T10:01:30Z",
   };
   const bothTimings = collectPositiveRunTimings([runAttempt1, runAttempt2]);
-  const matched = enrichArtifactRecordsWithRunTiming(
-    [attempt1Outcome],
-    bothTimings,
-  );
+  const matched = enrichArtifactRecordsWithRunTiming([attempt1Outcome], bothTimings);
   assert.equal(matched[0]?.durationMs, 90_000);
 });

@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  createGitHubEtagClient,
-  createMonitorDaemon,
-  createTelemetryCollector,
-} from "./index.ts";
+import { createGitHubEtagClient, createMonitorDaemon, createTelemetryCollector } from "./index.ts";
 
 function makeTrackableBody() {
   let cancelled = false;
@@ -50,9 +46,7 @@ function makeStoredZip(filename: string, content: string): Uint8Array {
   eocd.writeUInt32LE(centralHeader.length, 12);
   eocd.writeUInt32LE(centralDirOffset, 16);
 
-  return new Uint8Array(
-    Buffer.concat([localHeader, dataBytes, centralHeader, eocd]),
-  );
+  return new Uint8Array(Buffer.concat([localHeader, dataBytes, centralHeader, eocd]));
 }
 
 test("GitHubEtagClient enforces maxEtagCacheBytes, skips oversized payloads, supports projection, and cancels unconsumed bodies", async () => {
@@ -105,13 +99,10 @@ test("GitHubEtagClient enforces maxEtagCacheBytes, skips oversized payloads, sup
       });
     }
     if (reqUrl.includes("/projected")) {
-      return new Response(
-        JSON.stringify({ id: 42, keep: "yes", bloatedBody: bigBlob }),
-        {
-          status: 200,
-          headers: { etag: '"etag-keep"' },
-        },
-      );
+      return new Response(JSON.stringify({ id: 42, keep: "yes", bloatedBody: bigBlob }), {
+        status: 200,
+        headers: { etag: '"etag-keep"' },
+      });
     }
     return new Response(JSON.stringify({ url: reqUrl, blob: bigBlob }), {
       status: 200,
@@ -159,10 +150,7 @@ test("GitHubEtagClient enforces maxEtagCacheBytes, skips oversized payloads, sup
   });
   assert.deepEqual(projected1.data, { id: 42, keep: "yes" });
   const bytesAfterProjected = client.getEtagCacheBytes?.() ?? 0;
-  assert.ok(
-    bytesAfterProjected <= maxBytes,
-    "projected payload stays within budget",
-  );
+  assert.ok(bytesAfterProjected <= maxBytes, "projected payload stays within budget");
   const projected2 = await client.getJson("/repos/acme/app/projected", {
     project: (raw) => {
       const r = raw as Record<string, unknown>;
@@ -178,11 +166,7 @@ test("GitHubEtagClient enforces maxEtagCacheBytes, skips oversized payloads, sup
 
   assert.equal(cancelledBodies.length, 3);
   for (const item of cancelledBodies) {
-    assert.equal(
-      item.body.cancelled,
-      true,
-      `expected ${item.kind} response body to be cancelled`,
-    );
+    assert.equal(item.body.cancelled, true, `expected ${item.kind} response body to be cancelled`);
   }
 });
 
@@ -279,8 +263,7 @@ test("createTelemetryCollector actively evicts expired TTL entries and enforces 
     observedAt: new Date(clockMs).toISOString(),
   });
   assert.ok(
-    (collector.getArtifactCacheBytes?.() ?? Number.POSITIVE_INFINITY) <=
-      maxArtifactBytes,
+    (collector.getArtifactCacheBytes?.() ?? Number.POSITIVE_INFINITY) <= maxArtifactBytes,
     `artifact cache bytes (${collector.getArtifactCacheBytes?.()}) exceeded budget (${maxArtifactBytes})`,
   );
   assert.ok(

@@ -66,10 +66,9 @@ export function parseVerifyArgs(argv: readonly string[]): VerifyArgs {
       else maxLatencyMs = Number(next);
       i += 1;
     } else if (arg.startsWith("--url=")) url = arg.slice(6);
-    else if (arg.startsWith("--max-latency-ms="))
-      maxLatencyMs = Number(arg.slice(17));
-    else if (!arg.startsWith("-")) url = arg;
-    else throw new RangeError(`Unknown option: ${arg}`);
+    else if (arg.startsWith("--max-latency-ms=")) maxLatencyMs = Number(arg.slice(17));
+    else if (arg.startsWith("-")) throw new RangeError(`Unknown option: ${arg}`);
+    else url = arg;
   }
 
   let parsedUrl: URL;
@@ -116,23 +115,14 @@ function reqObj(
 
 function collectProbeBaseErrors(probe: VerifyProbe): string[] {
   const errors: string[] = [];
-  if (probe.status !== 200)
-    errors.push(`expected HTTP 200, got ${probe.status}`);
-  if (
-    !Number.isFinite(probe.latencyMs) ||
-    probe.latencyMs > probe.maxLatencyMs
-  ) {
-    errors.push(
-      `latency ${Math.round(probe.latencyMs)}ms exceeded budget ${probe.maxLatencyMs}ms`,
-    );
+  if (probe.status !== 200) errors.push(`expected HTTP 200, got ${probe.status}`);
+  if (!Number.isFinite(probe.latencyMs) || probe.latencyMs > probe.maxLatencyMs) {
+    errors.push(`latency ${Math.round(probe.latencyMs)}ms exceeded budget ${probe.maxLatencyMs}ms`);
   }
   return errors;
 }
 
-function parseJsonProbeRoot(
-  probe: VerifyProbe,
-  errors: string[],
-): Record<string, unknown> | null {
+function parseJsonProbeRoot(probe: VerifyProbe, errors: string[]): Record<string, unknown> | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(probe.body);
@@ -145,9 +135,7 @@ function parseJsonProbeRoot(
     return null;
   }
   if (parsed.schemaVersion !== 1)
-    errors.push(
-      `expected schemaVersion 1, got ${String(parsed.schemaVersion)}`,
-    );
+    errors.push(`expected schemaVersion 1, got ${String(parsed.schemaVersion)}`);
   if (typeof parsed.observedAt !== "string" || !parsed.observedAt.trim())
     errors.push("missing observedAt timestamp");
   return parsed;
@@ -180,10 +168,8 @@ function validateSpendRollupFields(
     for (const k of ["automation", "evals", "maintenance"])
       reqObj(cat, k, errs, `${p}.spendByCategory.${k}`);
   }
-  if (!Array.isArray(rollup.spendByLane))
-    errs.push(`${p}.spendByLane must be an array`);
-  for (const k of ["spendByCredential", "spendByModel"])
-    reqObj(rollup, k, errs, `${p}.${k}`);
+  if (!Array.isArray(rollup.spendByLane)) errs.push(`${p}.spendByLane must be an array`);
+  for (const k of ["spendByCredential", "spendByModel"]) reqObj(rollup, k, errs, `${p}.${k}`);
   const w = reqObj(rollup, "wasteSummary", errs, `${p}.wasteSummary`);
   if (w) {
     for (const k of [
@@ -200,13 +186,9 @@ function validateSpendRollupFields(
 }
 
 /** Validate rendered HTML response from `/` or `/trends.html`. */
-export function validateHtmlEndpoint(
-  route: string,
-  probe: VerifyProbe,
-): VerifyCheckResult {
+export function validateHtmlEndpoint(route: string, probe: VerifyProbe): VerifyCheckResult {
   const errs = collectProbeBaseErrors(probe);
-  if (!/^\s*<!doctype html>/iu.test(probe.body))
-    errs.push("missing <!doctype html> preamble");
+  if (!/^\s*<!doctype html>/iu.test(probe.body)) errs.push("missing <!doctype html> preamble");
   if (!probe.body.includes('data-section="dod-scorecard"'))
     errs.push("missing DoD scorecard section");
   if (!probe.body.includes('data-section="spend-waste"'))
@@ -214,10 +196,8 @@ export function validateHtmlEndpoint(
   if (!/Pending:\s*0\b/u.test(probe.body))
     errs.push("expected Pending: 0 in rendered DoD scorecard");
   if (/\bNaN\b/u.test(probe.body)) errs.push("found NaN in rendered HTML");
-  if (/\bundefined\b/u.test(probe.body))
-    errs.push("found undefined in rendered HTML");
-  if (/\u2014/u.test(probe.body))
-    errs.push("found em-dash character in rendered HTML");
+  if (/\bundefined\b/u.test(probe.body)) errs.push("found undefined in rendered HTML");
+  if (/\u2014/u.test(probe.body)) errs.push("found em-dash character in rendered HTML");
   return buildVerifyCheckResult(route, probe, errs);
 }
 
@@ -242,19 +222,14 @@ export function validateStateJson(probe: VerifyProbe): VerifyCheckResult {
   return validateJsonEndpoint("/api/state", probe, (parsed, errs) => {
     for (const k of ["stages", "kpiCards"]) {
       const val = parsed[k];
-      if (!Array.isArray(val) || val.length === 0)
-        errs.push(`${k} must be a non-empty array`);
+      if (!Array.isArray(val) || val.length === 0) errs.push(`${k} must be a non-empty array`);
     }
     const dod = reqObj(parsed, "dodScorecard", errs, "dodScorecard object");
     if (dod && dod.totalCount !== 6) {
-      errs.push(
-        `expected dodScorecard.totalCount 6, got ${String(dod.totalCount)}`,
-      );
+      errs.push(`expected dodScorecard.totalCount 6, got ${String(dod.totalCount)}`);
     }
     if (dod && dod.pendingCount !== 0) {
-      errs.push(
-        `expected dodScorecard.pendingCount 0, got ${String(dod.pendingCount)}`,
-      );
+      errs.push(`expected dodScorecard.pendingCount 0, got ${String(dod.pendingCount)}`);
     }
     const snap = reqObj(parsed, "snapshot", errs, "snapshot object");
     if (!snap) return;
@@ -263,8 +238,7 @@ export function validateStateJson(probe: VerifyProbe): VerifyCheckResult {
     const rollupPath = "snapshot.bottlenecks.kpiRollup";
     const rollup = bn ? reqObj(bn, "kpiRollup", errs, rollupPath) : null;
     if (rollup) validateSpendRollupFields(rollup, rollupPath, errs);
-    if (!Array.isArray(snap.mainRedByRepo))
-      errs.push("snapshot.mainRedByRepo must be an array");
+    if (!Array.isArray(snap.mainRedByRepo)) errs.push("snapshot.mainRedByRepo must be an array");
   });
 }
 
@@ -276,38 +250,24 @@ export function validateBottlenecksJson(probe: VerifyProbe): VerifyCheckResult {
     }
     const rollup = reqObj(parsed, "kpiRollup", errs, "kpiRollup object");
     if (!rollup) return;
-    for (const k of [
-      "e2eLeadTime",
-      "mergeQueue",
-      "autonomousMerge",
-      "perfBudget",
-    ]) {
+    for (const k of ["e2eLeadTime", "mergeQueue", "autonomousMerge", "perfBudget"]) {
       reqObj(rollup, k, errs, `kpiRollup.${k}`);
     }
     const autoMerge = rollup.autonomousMerge;
-    if (
-      isRecord(autoMerge) &&
-      typeof autoMerge.laneEligibleAutonomousMergeShare !== "number"
-    ) {
-      errs.push(
-        "missing kpiRollup.autonomousMerge.laneEligibleAutonomousMergeShare",
-      );
+    if (isRecord(autoMerge) && typeof autoMerge.laneEligibleAutonomousMergeShare !== "number") {
+      errs.push("missing kpiRollup.autonomousMerge.laneEligibleAutonomousMergeShare");
     }
     validateSpendRollupFields(rollup, "kpiRollup", errs);
   });
 }
 
 /** Probe all 4 canonical endpoints of a live `automation-console` server. */
-export async function verifyLiveMonitor(
-  options: VerifyMonitorOptions = {},
-): Promise<VerifyReport> {
+export async function verifyLiveMonitor(options: VerifyMonitorOptions = {}): Promise<VerifyReport> {
   const baseUrl = (options.url ?? DEFAULT_VERIFY_URL).replace(/\/+$/u, "");
   const maxLatencyMs = options.maxLatencyMs ?? DEFAULT_MAX_LATENCY_MS;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const nowMs = options.nowMs ?? (() => performance.now());
-  const routeChecks: ReadonlyArray<
-    readonly [string, (p: VerifyProbe) => VerifyCheckResult]
-  > = [
+  const routeChecks: ReadonlyArray<readonly [string, (p: VerifyProbe) => VerifyCheckResult]> = [
     ["/", (p) => validateHtmlEndpoint("/", p)],
     ["/trends.html", (p) => validateHtmlEndpoint("/trends.html", p)],
     ["/api/state", validateStateJson],
@@ -336,11 +296,7 @@ export async function verifyLiveMonitor(
         latencyMs: Math.max(0, nowMs() - start),
         maxLatencyMs,
       };
-      checks.push(
-        buildVerifyCheckResult(route, failed, [
-          `request failed: ${errorMessage(err)}`,
-        ]),
-      );
+      checks.push(buildVerifyCheckResult(route, failed, [`request failed: ${errorMessage(err)}`]));
     }
   }
   const passed = checks.filter((c) => c.ok).length;
@@ -393,5 +349,4 @@ async function main(): Promise<void> {
   process.exitCode = report.ok ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

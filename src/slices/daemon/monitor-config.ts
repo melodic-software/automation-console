@@ -4,6 +4,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
+
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   BottlenecksReport,
@@ -94,10 +95,7 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   if (!configPath || !existsSync(configPath)) {
     return Object.freeze({ repositories: Object.freeze([]) });
   }
-  const raw = JSON.parse(readFileSync(configPath, "utf8")) as Record<
-    string,
-    unknown
-  >;
+  const raw = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
   if (raw && typeof raw === "object" && "tokenCmd" in raw) {
     throw new RangeError(
       "tokenCmd is not allowed in monitor config files; pass --token-cmd on the CLI",
@@ -117,9 +115,7 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
           Object.freeze({
             owner: entry.owner.trim(),
             repo: entry.repo.trim(),
-            ...(typeof entry.configPath === "string"
-              ? { configPath: entry.configPath }
-              : {}),
+            ...(typeof entry.configPath === "string" ? { configPath: entry.configPath } : {}),
             ...(typeof entry.defaultBranch === "string"
               ? { defaultBranch: entry.defaultBranch }
               : {}),
@@ -131,13 +127,9 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
       }
     }
   }
-  const org =
-    typeof raw?.org === "string" && raw.org.trim() !== ""
-      ? raw.org.trim()
-      : undefined;
+  const org = typeof raw?.org === "string" && raw.org.trim() !== "" ? raw.org.trim() : undefined;
   const pollIntervalMs =
-    typeof raw?.pollIntervalMs === "number" &&
-    Number.isFinite(raw.pollIntervalMs)
+    typeof raw?.pollIntervalMs === "number" && Number.isFinite(raw.pollIntervalMs)
       ? raw.pollIntervalMs
       : undefined;
   const budgetReserve =
@@ -147,21 +139,17 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
       ? raw.budgetReserve
       : undefined;
   const since =
-    typeof raw?.since === "string" && raw.since.trim() !== ""
-      ? raw.since.trim()
-      : undefined;
+    typeof raw?.since === "string" && raw.since.trim() !== "" ? raw.since.trim() : undefined;
   if (since !== undefined && !Number.isFinite(Date.parse(since))) {
-    throw new RangeError(
-      `Invalid since cutover timestamp in monitor config: "${since}"`,
-    );
+    throw new RangeError(`Invalid since cutover timestamp in monitor config: "${since}"`);
   }
 
   return Object.freeze({
     ...(org ? { org } : {}),
     repositories: Object.freeze(repositories),
-    ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {}),
+    ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
     ...(typeof raw?.enabled === "boolean" ? { enabled: raw.enabled } : {}),
-    ...(budgetReserve !== undefined ? { budgetReserve } : {}),
+    ...(budgetReserve === undefined ? {} : { budgetReserve }),
     ...(since ? { since } : {}),
   });
 }
@@ -169,8 +157,6 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
 /**
  * Load multi-repo monitor configuration from a JSON file.
  */
-export function loadMonitoredRepos(
-  configPath?: string,
-): readonly MonitoredRepoConfig[] {
+export function loadMonitoredRepos(configPath?: string): readonly MonitoredRepoConfig[] {
   return loadMonitorConfig(configPath).repositories;
 }

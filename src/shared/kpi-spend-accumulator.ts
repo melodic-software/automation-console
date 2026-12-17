@@ -58,19 +58,16 @@ function emptyCategoryBucket(): MutableCategoryBucket {
   };
 }
 
-function addMetricsToBucket(
-  bucket: MutableCategoryBucket,
-  metrics: SpendRecordMetrics,
-): void {
+function addMetricsToBucket(bucket: MutableCategoryBucket, metrics: SpendRecordMetrics): void {
   bucket.costUsd += metrics.costUsd;
   bucket.inputTokens += metrics.inputTokens;
   bucket.outputTokens += metrics.outputTokens;
   bucket.cacheReadTokens += metrics.cacheReadTokens;
   bucket.cacheCreationTokens += metrics.cacheCreationTokens;
-  if (metrics.workflowRunKey !== null) {
-    bucket.runKeys.add(metrics.workflowRunKey);
-  } else {
+  if (metrics.workflowRunKey === null) {
     bucket.anonymousRuns += 1;
+  } else {
+    bucket.runKeys.add(metrics.workflowRunKey);
   }
 }
 
@@ -85,20 +82,15 @@ function resolveSpendLane(ev: Record<string, unknown>): {
   if (typeof ev.capability === "string" && ev.capability.trim() !== "") {
     return { lane: ev.capability.trim(), stage };
   }
-  return { lane: stage !== "" ? stage : "unknown", stage };
+  return { lane: stage === "" ? "unknown" : stage, stage };
 }
 
-function readEventFlags(
-  ev: Record<string, unknown>,
-  metrics: SpendRecordMetrics,
-): EventFlags {
+function readEventFlags(ev: Record<string, unknown>, metrics: SpendRecordMetrics): EventFlags {
   const outcome = readLowerToken(ev.outcome);
   const failureClass = readLowerToken(ev.failureClass ?? ev.class);
   const stopReason = readLowerToken(ev.stopReason ?? ev.stop_reason);
-  const isSkipped =
-    outcome === "skip" || (typeof ev.skipped === "boolean" && ev.skipped);
-  const isFailed =
-    outcome === "failure" || outcome === "timeout" || outcome === "error";
+  const isSkipped = outcome === "skip" || (typeof ev.skipped === "boolean" && ev.skipped);
+  const isFailed = outcome === "failure" || outcome === "timeout" || outcome === "error";
   const isMaxTurns =
     failureClass === "max-turns" ||
     stopReason === "error_max_turns" ||
@@ -106,8 +98,7 @@ function readEventFlags(
     stopReason === "max-turns";
   const rawHandoffReason = sanitizeClosedTokenKey(ev.handoffReason);
   const handoffBool = typeof ev.handoff === "boolean" ? ev.handoff : null;
-  const isHandoff =
-    handoffBool === null ? rawHandoffReason !== null : handoffBool;
+  const isHandoff = handoffBool === null ? rawHandoffReason !== null : handoffBool;
   const hasMetrics =
     metrics.costUsd > 0 ||
     metrics.inputTokens > 0 ||
@@ -145,9 +136,7 @@ function freezeCategory(bucket: MutableCategoryBucket): KpiCategorySpend {
   });
 }
 
-function freezeLanes(
-  lanes: Map<string, MutableLaneBucket>,
-): readonly KpiLaneSpend[] {
+function freezeLanes(lanes: Map<string, MutableLaneBucket>): readonly KpiLaneSpend[] {
   const items: KpiLaneSpend[] = [...lanes.values()]
     .map((bucket) =>
       Object.freeze({
@@ -163,12 +152,7 @@ function freezeLanes(
         cacheCreationTokens: bucket.cacheCreationTokens,
       }),
     )
-    .sort(
-      (a, b) =>
-        b.costUsd - a.costUsd ||
-        b.runs - a.runs ||
-        a.lane.localeCompare(b.lane),
-    );
+    .sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs || a.lane.localeCompare(b.lane));
   return Object.freeze(items);
 }
 
@@ -190,10 +174,7 @@ function freezeMaxTurnsByRepo(
   if (maxTurnsByRepo.size === 0) return undefined;
   const entries = [...maxTurnsByRepo.entries()]
     .sort(
-      (a, b) =>
-        b[1].count - a[1].count ||
-        b[1].costUsd - a[1].costUsd ||
-        a[0].localeCompare(b[0]),
+      (a, b) => b[1].count - a[1].count || b[1].costUsd - a[1].costUsd || a[0].localeCompare(b[0]),
     )
     .map(
       ([repo, stats]) =>
@@ -219,10 +200,7 @@ export function createSpendBreakdownAccumulator() {
     maintenance: emptyCategoryBucket(),
   };
   const lanes = new Map<string, MutableLaneBucket>();
-  const credentials = new Map<
-    string,
-    { costUsd: number; runs: number; handoffs: number }
-  >();
+  const credentials = new Map<string, { costUsd: number; runs: number; handoffs: number }>();
   const models = new Map<string, { costUsd: number; runs: number }>();
   const handoffReasons = new Map<string, number>();
   const maxTurnsByRepo = new Map<string, { count: number; costUsd: number }>();
@@ -240,8 +218,7 @@ export function createSpendBreakdownAccumulator() {
   ): void {
     const emptySkip = flags.isSkipped && !flags.hasMetrics && !flags.isHandoff;
     if (emptySkip) return;
-    const credName =
-      readCredentialName(ev) ?? (flags.hasMetrics ? "unattributed" : null);
+    const credName = readCredentialName(ev) ?? (flags.hasMetrics ? "unattributed" : null);
     if (credName === null) return;
     const bucket = credentials.get(credName) ?? {
       costUsd: 0,
@@ -271,16 +248,9 @@ export function createSpendBreakdownAccumulator() {
     }
   }
 
-  function record(
-    ev: Record<string, unknown>,
-    metrics: SpendRecordMetrics,
-  ): void {
+  function record(ev: Record<string, unknown>, metrics: SpendRecordMetrics): void {
     const { lane, stage } = resolveSpendLane(ev);
-    const category = classifySpendCategory(
-      lane,
-      stage,
-      ev.spendCategory ?? ev.category,
-    );
+    const category = classifySpendCategory(lane, stage, ev.spendCategory ?? ev.category);
     addMetricsToBucket(categories[category], metrics);
 
     let laneBucket = lanes.get(lane);
@@ -324,26 +294,22 @@ export function createSpendBreakdownAccumulator() {
   }
 
   function finalize(): KpiSpendBreakdowns {
-    const sortedCreds: [string, KpiCredentialSpend][] = [
-      ...credentials.entries(),
-    ].map(([key, value]) => [
-      key,
-      {
-        costUsd: roundUsd(value.costUsd),
-        runs: value.runs,
-        handoffs: value.handoffs,
-      },
-    ]);
-    const sortedModels: [string, KpiModelSpend][] = [...models.entries()].map(
+    const sortedCreds: [string, KpiCredentialSpend][] = [...credentials.entries()].map(
       ([key, value]) => [
         key,
-        { costUsd: roundUsd(value.costUsd), runs: value.runs },
+        {
+          costUsd: roundUsd(value.costUsd),
+          runs: value.runs,
+          handoffs: value.handoffs,
+        },
       ],
     );
+    const sortedModels: [string, KpiModelSpend][] = [...models.entries()].map(([key, value]) => [
+      key,
+      { costUsd: roundUsd(value.costUsd), runs: value.runs },
+    ]);
     const sortedReasons = Object.freeze(
-      Object.fromEntries(
-        [...handoffReasons.entries()].sort(([a], [b]) => a.localeCompare(b)),
-      ),
+      Object.fromEntries([...handoffReasons.entries()].sort(([a], [b]) => a.localeCompare(b))),
     );
     const sortedMaxTurnsByRepo = freezeMaxTurnsByRepo(maxTurnsByRepo);
 
@@ -363,9 +329,7 @@ export function createSpendBreakdownAccumulator() {
         fallbackCostUsd: roundUsd(fallbackCostUsd),
         failedRunCostUsd: roundUsd(failedRunCostUsd),
         handoffReasons: sortedReasons,
-        ...(sortedMaxTurnsByRepo
-          ? { maxTurnsByRepo: sortedMaxTurnsByRepo }
-          : {}),
+        ...(sortedMaxTurnsByRepo ? { maxTurnsByRepo: sortedMaxTurnsByRepo } : {}),
       }),
     });
   }

@@ -9,10 +9,7 @@ import {
   loadConfig,
   type ResolvedAutomationConfig,
 } from "../../shared/contracts/index.ts";
-import type {
-  MonitoredRepoConfig,
-  RepoConventionSummary,
-} from "../../shared/types.ts";
+import type { MonitoredRepoConfig, RepoConventionSummary } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimRepoContents } from "./github-payload-slim.ts";
 
@@ -31,9 +28,7 @@ export interface RepoConfigResult {
 }
 
 export interface RepoConfigProvider {
-  readonly loadRepoConfig: (
-    target: MonitoredRepoConfig,
-  ) => Promise<RepoConfigResult>;
+  readonly loadRepoConfig: (target: MonitoredRepoConfig) => Promise<RepoConfigResult>;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -42,9 +37,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function extractExplicitReviewers(
-  raw: Record<string, unknown> | null,
-): string[] {
+function extractExplicitReviewers(raw: Record<string, unknown> | null): string[] {
   if (!raw) return [];
   const reviewersRec = asRecord(raw.reviewers);
   const rawReviewers = Array.isArray(raw.reviewers)
@@ -66,10 +59,7 @@ function deriveReviewersFromResolved(
     ...resolved.reviewers.trustedBots,
     ...extractExplicitReviewers(raw),
   ]);
-  const ordered = [
-    ...resolved.pipeline.stageOrder,
-    ...Object.keys(resolved.stages),
-  ];
+  const ordered = [...resolved.pipeline.stageOrder, ...Object.keys(resolved.stages)];
   const seen = new Set<string>();
   for (const stage of ordered) {
     if (seen.has(stage) || !REVIEW_STAGE_NAMES.has(stage)) continue;
@@ -81,12 +71,8 @@ function deriveReviewersFromResolved(
     const provider =
       execStage?.mode === "deterministic"
         ? "deterministic"
-        : (execStage?.provider ??
-          execStage?.harness ??
-          resolved.execution.defaultHarness);
-    const suffix = execStage?.model
-      ? `${provider}/${execStage.model}`
-      : provider;
+        : (execStage?.provider ?? execStage?.harness ?? resolved.execution.defaultHarness);
+    const suffix = execStage?.model ? `${provider}/${execStage.model}` : provider;
     reviewers.add(`${stage}:${suffix}`);
   }
   return Object.freeze([...reviewers]);
@@ -112,9 +98,7 @@ function extractLenientSummary(
   const pipeline = asRecord(raw?.pipeline);
   const compute = asRecord(raw?.compute);
   const defaultAdapter =
-    typeof execution?.defaultHarness === "string"
-      ? execution.defaultHarness
-      : "unknown";
+    typeof execution?.defaultHarness === "string" ? execution.defaultHarness : "unknown";
   const reviewers = new Set<string>(extractExplicitReviewers(raw));
   const execStages = asRecord(execution?.stages) ?? {};
   for (const stage of enabledStages) {
@@ -136,28 +120,19 @@ function extractLenientSummary(
     configError,
     enabledStages: Object.freeze(enabledStages),
     disabledStages: Object.freeze(disabledStages),
-    conwipEnabled:
-      typeof workAdmission?.enabled === "boolean" && workAdmission.enabled,
+    conwipEnabled: typeof workAdmission?.enabled === "boolean" && workAdmission.enabled,
     conwipLowWater:
-      typeof workAdmission?.lowWater === "number" &&
-      Number.isFinite(workAdmission.lowWater)
+      typeof workAdmission?.lowWater === "number" && Number.isFinite(workAdmission.lowWater)
         ? workAdmission.lowWater
         : null,
     conwipHighWater:
-      typeof workAdmission?.highWater === "number" &&
-      Number.isFinite(workAdmission.highWater)
+      typeof workAdmission?.highWater === "number" && Number.isFinite(workAdmission.highWater)
         ? workAdmission.highWater
         : null,
     defaultAdapter,
     configuredReviewers: Object.freeze([...reviewers]),
-    executionMode:
-      typeof pipeline?.executionMode === "string"
-        ? pipeline.executionMode
-        : "unknown",
-    runnerDefault:
-      typeof compute?.agentRunner === "string"
-        ? compute.agentRunner
-        : "unknown",
+    executionMode: typeof pipeline?.executionMode === "string" ? pipeline.executionMode : "unknown",
+    runnerDefault: typeof compute?.agentRunner === "string" ? compute.agentRunner : "unknown",
   });
 }
 
@@ -197,11 +172,7 @@ export function summarizeAutomationConfig(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return Object.freeze({
-      summary: extractLenientSummary(
-        repository,
-        null,
-        `Invalid JSON: ${message}`,
-      ),
+      summary: extractLenientSummary(repository, null, `Invalid JSON: ${message}`),
       rawConfig: null,
       resolvedConfig: null,
     });
@@ -252,12 +223,9 @@ export function summarizeAutomationConfig(
 function decodeContentsPayload(data: unknown): string | null {
   const rec = asRecord(data);
   if (!rec || typeof rec.content !== "string") return null;
-  const encoding =
-    typeof rec.encoding === "string" ? rec.encoding.toLowerCase() : "base64";
+  const encoding = typeof rec.encoding === "string" ? rec.encoding.toLowerCase() : "base64";
   if (encoding === "base64") {
-    return Buffer.from(rec.content.replace(/\s+/gu, ""), "base64").toString(
-      "utf8",
-    );
+    return Buffer.from(rec.content.replace(/\s+/gu, ""), "base64").toString("utf8");
   }
   return rec.content;
 }
@@ -265,13 +233,9 @@ function decodeContentsPayload(data: unknown): string | null {
 /**
  * Create a GitHub Contents API `RepoConfigProvider` backed by the conditional ETag client.
  */
-export function createGitHubRepoConfigProvider(
-  client: GitHubEtagClient,
-): RepoConfigProvider {
+export function createGitHubRepoConfigProvider(client: GitHubEtagClient): RepoConfigProvider {
   return Object.freeze({
-    async loadRepoConfig(
-      target: MonitoredRepoConfig,
-    ): Promise<RepoConfigResult> {
+    async loadRepoConfig(target: MonitoredRepoConfig): Promise<RepoConfigResult> {
       const configPath = target.configPath ?? DEFAULT_CONFIG_PATH;
       const repository = `${target.owner}/${target.repo}`;
       const encodedPath = configPath

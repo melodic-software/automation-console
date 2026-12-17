@@ -63,8 +63,10 @@ export function createSnapshotRenderCache() {
   let renderCache: CachedRenderState | null = null;
   return (snap: DashboardSnapshot): CachedRenderState => {
     const collectorKey = JSON.stringify(snap.collector);
-    const history: DashboardSnapshot["history"] =
-      Object.getOwnPropertyDescriptor(snap, "history")?.value;
+    const history: DashboardSnapshot["history"] = Object.getOwnPropertyDescriptor(
+      snap,
+      "history",
+    )?.value;
     if (
       renderCache &&
       renderCache.status === snap.status &&

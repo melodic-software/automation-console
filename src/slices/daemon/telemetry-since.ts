@@ -43,9 +43,7 @@ function extractOtlpSpanTimestampMs(span: unknown): number | null {
   return parseUnixNanoMs(span.endTimeUnixNano ?? span.startTimeUnixNano);
 }
 
-function extractTopLevelTimestampMs(
-  record: Record<string, unknown>,
-): number | null {
+function extractTopLevelTimestampMs(record: Record<string, unknown>): number | null {
   for (const field of [record.recordedAt, record.timestamp]) {
     if (typeof field === "string" && field !== "") {
       const ms = Date.parse(field);
@@ -55,15 +53,11 @@ function extractTopLevelTimestampMs(
   return null;
 }
 
-export function extractRecordTimestampMs(
-  record: Record<string, unknown>,
-): number | null {
+export function extractRecordTimestampMs(record: Record<string, unknown>): number | null {
   const direct = extractTopLevelTimestampMs(record);
   if (direct !== null) return direct;
 
-  const resourceSpans = Array.isArray(record.resourceSpans)
-    ? record.resourceSpans
-    : null;
+  const resourceSpans = Array.isArray(record.resourceSpans) ? record.resourceSpans : null;
   if (!resourceSpans) return null;
 
   let latestMs: number | null = null;
@@ -125,11 +119,11 @@ function filterOtlpResourceSpansSince(
         resourceChanged = true;
         continue;
       }
-      if (keptSpans.length !== ss.spans.length) {
+      if (keptSpans.length === ss.spans.length) {
+        keptScopes.push(ss);
+      } else {
         resourceChanged = true;
         keptScopes.push({ ...ss, spans: keptSpans });
-      } else {
-        keptScopes.push(ss);
       }
     }
 

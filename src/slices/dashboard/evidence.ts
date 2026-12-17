@@ -1,22 +1,14 @@
-import type {
-  CorrelatedTraceTimeline,
-  TraceSpanNode,
-} from "../../shared/types.ts";
+import type { CorrelatedTraceTimeline, TraceSpanNode } from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 
-export function attributedRepository(
-  vm: Model,
-  t: CorrelatedTraceTimeline,
-  s: TraceSpanNode,
-) {
+export function attributedRepository(vm: Model, t: CorrelatedTraceTimeline, s: TraceSpanNode) {
   if (typeof s.repository === "string" && s.repository.trim() !== "") {
     return s.repository.trim();
   }
   if (s.entityKind === "repo" && s.entityId) return s.entityId;
   if (t.entityKind === "repo" && t.entityId) return t.entityId;
-  return vm.snapshot.status.repositories.find((r) =>
-    s.name.endsWith(`(${r.repository})`),
-  )?.repository;
+  return vm.snapshot.status.repositories.find((r) => s.name.endsWith(`(${r.repository})`))
+    ?.repository;
 }
 
 export function repositorySpans(vm: Model, repo: string) {
@@ -36,7 +28,5 @@ const categories: Record<string, string> = {
 };
 
 export function categoryName(id: string) {
-  return Object.hasOwn(categories, id)
-    ? (categories[id] ?? id)
-    : id.replaceAll("-", " ");
+  return Object.hasOwn(categories, id) ? (categories[id] ?? id) : id.replaceAll("-", " ");
 }

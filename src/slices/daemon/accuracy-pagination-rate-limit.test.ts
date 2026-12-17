@@ -25,11 +25,7 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
     token: "ghs_paginated_issues_token",
     fetchImpl: async (url, init) => {
       const target = String(url);
-      if (
-        target.endsWith(
-          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-        )
-      ) {
+      if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
       if (target.endsWith("/graphql")) {
@@ -102,11 +98,7 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
     token: "ghs_capped_issues_token",
     fetchImpl: async (url) => {
       const target = String(url);
-      if (
-        target.endsWith(
-          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
-        )
-      ) {
+      if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
       if (target.endsWith("/graphql")) {

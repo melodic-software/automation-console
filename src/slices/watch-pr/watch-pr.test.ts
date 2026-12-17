@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  isCiRegression,
-  isOwnerGateIsolated,
-  reduceWatchPrState,
-} from "./index.ts";
+import { isCiRegression, isOwnerGateIsolated, reduceWatchPrState } from "./index.ts";
 
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 
-function rawPr(
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+function rawPr(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     number: 10,
     headSha: SHA_A,
@@ -46,9 +40,7 @@ test("watch-pr pure reducer isolates owner gate, flags hadPreviousPassingCi regr
         headSha: SHA_B,
         mergeable: "CONFLICTING",
         reviewThreads: [{ id: "t1", isResolved: false }],
-        checks: [
-          { name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" },
-        ],
+        checks: [{ name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" }],
       }),
     ],
     "2026-12-03T12:00:00Z",

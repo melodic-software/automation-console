@@ -4,8 +4,7 @@
  */
 
 export type CheckKind = "check" | "code-review-gate";
-export type CheckState =
-  "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
+export type CheckState = "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
 
 export interface CheckRunIR {
   readonly name: string;
@@ -15,8 +14,7 @@ export interface CheckRunIR {
 }
 
 export type MergeableState = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
-export type ReviewDecision =
-  "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
+export type ReviewDecision = "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
 
 export interface ReviewThreadIR {
   readonly id: string;
@@ -54,10 +52,7 @@ export interface ReadyPrProof {
     readonly state: "OPEN";
     readonly isDraft: false;
     readonly ownerGatePending: false;
-    readonly reviewDecision: Exclude<
-      ReviewDecision,
-      "CHANGES_REQUESTED" | "REVIEW_REQUIRED"
-    >;
+    readonly reviewDecision: Exclude<ReviewDecision, "CHANGES_REQUESTED" | "REVIEW_REQUIRED">;
   };
 }
 
@@ -102,12 +97,10 @@ export class BoundaryParseError extends Error {
   readonly field: string;
 
   constructor(boundaryOrMessage: string, field?: string, message?: string) {
-    const resolvedBoundary = field !== undefined ? boundaryOrMessage : "input";
+    const resolvedBoundary = field === undefined ? "input" : boundaryOrMessage;
     const resolvedField = field ?? "payload";
     const resolvedMessage = message ?? boundaryOrMessage;
-    super(
-      `boundary parse failure [${resolvedBoundary}:${resolvedField}]: ${resolvedMessage}`,
-    );
+    super(`boundary parse failure [${resolvedBoundary}:${resolvedField}]: ${resolvedMessage}`);
     this.name = "BoundaryParseError";
     this.boundary = resolvedBoundary;
     this.field = resolvedField;

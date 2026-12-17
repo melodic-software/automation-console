@@ -1,26 +1,13 @@
 import assert from "node:assert/strict";
-import {
-  appendFileSync,
-  mkdtempSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+
 import { CONSOLE_CLIENT_SCRIPT } from "./console-client.ts";
-import {
-  REDACTED_VALUE,
-  scrubSecrets,
-  scrubSecretText,
-} from "./secret-scrub.ts";
-import {
-  createSseEventHub,
-  MAX_EVENT_RING_BUFFER,
-  MAX_SSE_SUBSCRIBERS,
-} from "./sse-events.ts";
+import { REDACTED_VALUE, scrubSecrets, scrubSecretText } from "./secret-scrub.ts";
+import { createSseEventHub, MAX_EVENT_RING_BUFFER, MAX_SSE_SUBSCRIBERS } from "./sse-events.ts";
 
 function startHubServer(hub: ReturnType<typeof createSseEventHub>): Promise<{
   readonly url: string;
@@ -149,10 +136,7 @@ test("SSE hub emits required headers, heartbeats, scrubbed live events, and tail
       signal: abortCtrl.signal,
     });
     assert.equal(res.status, 200);
-    assert.equal(
-      res.headers.get("content-type"),
-      "text/event-stream; charset=utf-8",
-    );
+    assert.equal(res.headers.get("content-type"), "text/event-stream; charset=utf-8");
     assert.equal(res.headers.get("cache-control"), "no-cache");
     assert.equal(res.headers.get("connection"), "keep-alive");
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
@@ -190,9 +174,7 @@ test("SSE hub emits required headers, heartbeats, scrubbed live events, and tail
     const text = await readChunksUntil(
       reader,
       (buf) =>
-        buf.includes(": heartbeat ") &&
-        buf.includes("id: live-1") &&
-        buf.includes("id: tail-2"),
+        buf.includes(": heartbeat ") && buf.includes("id: live-1") && buf.includes("id: tail-2"),
     );
     assert.match(text, /: connected /u);
     assert.match(text, /: heartbeat /u);
@@ -241,9 +223,7 @@ test("SSE hub enforces Last-Event-ID replay from bounded 200-event ring buffer a
     assert.equal(replayRes.status, 200);
     assert.ok(replayRes.body);
     const replayReader = replayRes.body.getReader();
-    const replayed = await readChunksUntil(replayReader, (buf) =>
-      buf.includes("id: evt-205"),
-    );
+    const replayed = await readChunksUntil(replayReader, (buf) => buf.includes("id: evt-205"));
     assert.match(replayed, /id: evt-204/u);
     assert.match(replayed, /id: evt-205/u);
     assert.equal(replayed.includes("id: evt-203\n"), false);
@@ -366,9 +346,8 @@ test("SSE tailer decodes multibyte UTF-8 characters split across 64 KiB read chu
     try {
       const buffered = hub.getBufferedEvents();
       assert.equal(buffered.length, 1);
-      const summary = (
-        buffered[0]?.data.dispatchMetadata as { readonly summary?: string }
-      )?.summary;
+      const summary = (buffered[0]?.data.dispatchMetadata as { readonly summary?: string })
+        ?.summary;
       assert.ok(summary?.includes("🚀_after_boundary"));
       assert.equal(summary?.includes("\uFFFD"), false);
     } finally {
@@ -441,14 +420,10 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
 });
 
 test("SSE tailer bounds oversized incomplete lines and recovers on next newline or truncation", async () => {
-  const { appendFileSync, mkdtempSync, rmSync, writeFileSync } = await import(
-    "node:fs"
-  );
+  const { appendFileSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { createJsonlFileTailer, MAX_TAIL_LINE_CHARS } = await import(
-    "./sse-tail.ts"
-  );
+  const { createJsonlFileTailer, MAX_TAIL_LINE_CHARS } = await import("./sse-tail.ts");
 
   const dir = mkdtempSync(join(tmpdir(), "sse-tail-bound-"));
   const filePath = join(dir, "lifecycle.jsonl");
@@ -456,20 +431,14 @@ test("SSE tailer bounds oversized incomplete lines and recovers on next newline 
   try {
     const tailer = createJsonlFileTailer(filePath, (rec) => seen.push(rec));
     // Write an oversized unterminated line across two polls.
-    writeFileSync(
-      filePath,
-      `{"eventId":"huge","pad":"${"a".repeat(MAX_TAIL_LINE_CHARS)}`,
-    );
+    writeFileSync(filePath, `{"eventId":"huge","pad":"${"a".repeat(MAX_TAIL_LINE_CHARS)}`);
     tailer.poll(false);
     appendFileSync(filePath, `${"b".repeat(128 * 1024)}`);
     tailer.poll(true);
     assert.equal(seen.length, 0);
 
     // Finish the oversized line with a newline followed by a valid line.
-    appendFileSync(
-      filePath,
-      `"}\n${JSON.stringify({ eventId: "recovered-1", ok: true })}\n`,
-    );
+    appendFileSync(filePath, `"}\n${JSON.stringify({ eventId: "recovered-1", ok: true })}\n`);
     tailer.poll(true);
     assert.equal(seen.length, 1);
     assert.equal(seen[0]?.eventId, "recovered-1");
@@ -477,10 +446,7 @@ test("SSE tailer bounds oversized incomplete lines and recovers on next newline 
     // Enter discarding state again, then truncate file and verify recovery.
     appendFileSync(filePath, "x".repeat(MAX_TAIL_LINE_CHARS + 1024));
     tailer.poll(true);
-    writeFileSync(
-      filePath,
-      `${JSON.stringify({ eventId: "after-truncate", ok: true })}\n`,
-    );
+    writeFileSync(filePath, `${JSON.stringify({ eventId: "after-truncate", ok: true })}\n`);
     tailer.poll(true);
     assert.equal(seen.length, 2);
     assert.equal(seen[1]?.eventId, "after-truncate");

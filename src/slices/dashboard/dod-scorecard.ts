@@ -3,11 +3,7 @@
  * Zero I/O. Derives pass / fail / pending status from normalized dashboard telemetry.
  */
 
-import type {
-  DodKpiItem,
-  DodScorecard,
-  DodStatus,
-} from "../../shared/types.ts";
+import type { DodKpiItem, DodScorecard, DodStatus } from "../../shared/types.ts";
 import {
   formatDurationMs,
   formatPercent,
@@ -46,9 +42,7 @@ function makeItem(input: MakeDodItemInput): DodKpiItem {
   });
 }
 
-function evaluateE2eLeadTime(
-  snapshot: NormalizedDashboardSnapshot,
-): DodKpiItem {
+function evaluateE2eLeadTime(snapshot: NormalizedDashboardSnapshot): DodKpiItem {
   const lead = snapshot.bottlenecks.kpiRollup.e2eLeadTime;
   const target = "p50 < 45m / p90 < 3h";
   if (lead.count === 0 || lead.p50Ms === null || lead.p90Ms === null) {
@@ -61,8 +55,7 @@ function evaluateE2eLeadTime(
       detail: "Awaiting merged PR lead-time telemetry",
     });
   }
-  const pass =
-    lead.p50Ms < DOD_E2E_P50_TARGET_MS && lead.p90Ms < DOD_E2E_P90_TARGET_MS;
+  const pass = lead.p50Ms < DOD_E2E_P50_TARGET_MS && lead.p90Ms < DOD_E2E_P90_TARGET_MS;
   return makeItem({
     id: "e2e-lead-time",
     label: "End-to-end lead time",
@@ -82,9 +75,7 @@ function evaluatePrCiReliability(
   const target = "raw fail < 15% & circular holds 0";
 
   const hasRunTelemetry = prStage !== undefined && prStage.spanCount > 0;
-  const rawFailRate = hasRunTelemetry
-    ? prStage.failureCount / prStage.spanCount
-    : null;
+  const rawFailRate = hasRunTelemetry ? prStage.failureCount / prStage.spanCount : null;
   const hasHoldTelemetry =
     churn.totalPrs > 0 || churn.ciHoldEvents > 0 || churn.rechecksAfterHold > 0;
   const circularHolds = churn.rechecksAfterHold;
@@ -100,8 +91,7 @@ function evaluatePrCiReliability(
     });
   }
 
-  const rawFailViolated =
-    rawFailRate !== null && rawFailRate >= DOD_PR_CI_FAIL_MAX;
+  const rawFailViolated = rawFailRate !== null && rawFailRate >= DOD_PR_CI_FAIL_MAX;
   const circularViolated = circularHolds > 0;
   const status: DodStatus =
     rawFailViolated || circularViolated
@@ -110,13 +100,8 @@ function evaluatePrCiReliability(
         ? "pending"
         : "pass";
 
-  const failLabel =
-    rawFailRate !== null
-      ? `${formatPercent(rawFailRate)} fail`
-      : "runs pending";
-  const holdLabel = hasHoldTelemetry
-    ? `${circularHolds} circular holds`
-    : "holds pending";
+  const failLabel = rawFailRate === null ? "runs pending" : `${formatPercent(rawFailRate)} fail`;
+  const holdLabel = hasHoldTelemetry ? `${circularHolds} circular holds` : "holds pending";
   const runDetail = hasRunTelemetry
     ? `${prStage.failureCount}/${prStage.spanCount} pipeline runs failed`
     : "PR-pipeline run telemetry unavailable";
@@ -134,9 +119,7 @@ function evaluatePrCiReliability(
   });
 }
 
-function evaluateMergeQueueHealth(
-  snapshot: NormalizedDashboardSnapshot,
-): DodKpiItem {
+function evaluateMergeQueueHealth(snapshot: NormalizedDashboardSnapshot): DodKpiItem {
   const mq = snapshot.bottlenecks.kpiRollup.mergeQueue;
   const mainRedMs = snapshot.mainRedDurationMs;
   const target = "MQ eviction < 5% & main red < 15m/7d";
@@ -156,8 +139,7 @@ function evaluateMergeQueueHealth(
   }
 
   const mqViolated = hasMqTelemetry && mq.evictionRate >= DOD_MQ_EVICTION_MAX;
-  const mainRedViolated =
-    hasMainRedTelemetry && mainRedMs >= DOD_MAIN_RED_MAX_MS;
+  const mainRedViolated = hasMainRedTelemetry && mainRedMs >= DOD_MAIN_RED_MAX_MS;
   const status: DodStatus =
     mqViolated || mainRedViolated
       ? "fail"
@@ -165,12 +147,8 @@ function evaluateMergeQueueHealth(
         ? "pending"
         : "pass";
 
-  const mqLabel = hasMqTelemetry
-    ? `${formatPercent(mq.evictionRate)} evict`
-    : "MQ pending";
-  const redLabel = hasMainRedTelemetry
-    ? `${formatDurationMs(mainRedMs)} red`
-    : "main red pending";
+  const mqLabel = hasMqTelemetry ? `${formatPercent(mq.evictionRate)} evict` : "MQ pending";
+  const redLabel = hasMainRedTelemetry ? `${formatDurationMs(mainRedMs)} red` : "main red pending";
   const mqDetail = hasMqTelemetry
     ? `${mq.evictedCount}/${mq.enqueuedCount} MQ evicted (target < 5%)`
     : "merge-queue telemetry unavailable";
@@ -183,17 +161,13 @@ function evaluateMergeQueueHealth(
           `${item.repository} ${formatDurationMs(item.durationMs)} (${item.intervals.length}${item.currentlyRed ? ", RED NOW" : ""})`,
       );
     const extra =
-      snapshot.mainRedByRepo.length > 3
-        ? `, +${snapshot.mainRedByRepo.length - 3} more`
-        : "";
+      snapshot.mainRedByRepo.length > 3 ? `, +${snapshot.mainRedByRepo.length - 3} more` : "";
     return ` [${top.join(", ")}${extra}]`;
   };
   const hasLiveMainState = snapshot.mainRedByRepo.some(
     (item) => typeof item.currentlyRed === "boolean",
   );
-  const activeRedRepos = snapshot.mainRedByRepo.filter((item) =>
-    Boolean(item.currentlyRed),
-  ).length;
+  const activeRedRepos = snapshot.mainRedByRepo.filter((item) => Boolean(item.currentlyRed)).length;
   const mainStateNote = hasLiveMainState
     ? activeRedRepos > 0
       ? ` (${activeRedRepos} currently red)`
@@ -213,16 +187,12 @@ function evaluateMergeQueueHealth(
   });
 }
 
-function evaluateGithubTokenPeak(
-  snapshot: NormalizedDashboardSnapshot,
-): DodKpiItem {
+function evaluateGithubTokenPeak(snapshot: NormalizedDashboardSnapshot): DodKpiItem {
   const budget = snapshot.budget;
   const target = "peak < 50%";
   const hasBudgetData =
     budget !== null &&
-    (budget.requestsSent > 0 ||
-      budget.limit !== null ||
-      budget.peakUtilizationRatio > 0);
+    (budget.requestsSent > 0 || budget.limit !== null || budget.peakUtilizationRatio > 0);
   if (!hasBudgetData) {
     return makeItem({
       id: "github-token-peak",
@@ -244,9 +214,7 @@ function evaluateGithubTokenPeak(
   });
 }
 
-function evaluateAutonomousMerge(
-  snapshot: NormalizedDashboardSnapshot,
-): DodKpiItem {
+function evaluateAutonomousMerge(snapshot: NormalizedDashboardSnapshot): DodKpiItem {
   const auto = snapshot.bottlenecks.kpiRollup.autonomousMerge;
   const target = ">= 98% (lane-eligible)";
   if (auto.totalMerges === 0) {
@@ -269,8 +237,7 @@ function evaluateAutonomousMerge(
       detail: `0 lane-eligible merges; all-PR ${formatPercent(auto.autonomousMergeShare)} (${auto.autonomousMerges}/${auto.totalMerges}, ${auto.humanAuthoredMerges} human-authored excluded)`,
     });
   }
-  const pass =
-    auto.laneEligibleAutonomousMergeShare >= DOD_AUTONOMOUS_MERGE_MIN;
+  const pass = auto.laneEligibleAutonomousMergeShare >= DOD_AUTONOMOUS_MERGE_MIN;
   return makeItem({
     id: "autonomous-merge-share",
     label: "Autonomous Merge Share",
@@ -281,9 +248,7 @@ function evaluateAutonomousMerge(
   });
 }
 
-function evaluateIssueBurndown(
-  snapshot: NormalizedDashboardSnapshot,
-): DodKpiItem {
+function evaluateIssueBurndown(snapshot: NormalizedDashboardSnapshot): DodKpiItem {
   const { status, bottlenecks } = snapshot;
   const measure = {
     id: "issue-burndown",
@@ -299,17 +264,9 @@ function evaluateIssueBurndown(
     });
   }
 
-  const totalReadyIssues = status.repositories.reduce(
-    (sum, r) => sum + r.openReadyIssues,
-    0,
-  );
-  const totalActiveWip = status.repositories.reduce(
-    (sum, r) => sum + r.activeWipSlots,
-    0,
-  );
-  const highAlerts = bottlenecks.bottlenecks.filter(
-    (b) => b.severity === "high",
-  ).length;
+  const totalReadyIssues = status.repositories.reduce((sum, r) => sum + r.openReadyIssues, 0);
+  const totalActiveWip = status.repositories.reduce((sum, r) => sum + r.activeWipSlots, 0);
+  const highAlerts = bottlenecks.bottlenecks.filter((b) => b.severity === "high").length;
 
   if (
     !totalReadyIssues &&
@@ -335,9 +292,7 @@ function evaluateIssueBurndown(
 
   if (
     highAlerts > 0 ||
-    (totalReadyIssues > 0 &&
-      totalActiveWip === 0 &&
-      status.summary.totalPrs === 0)
+    (totalReadyIssues > 0 && totalActiveWip === 0 && status.summary.totalPrs === 0)
   ) {
     return makeItem({
       ...measure,
@@ -379,8 +334,7 @@ export function buildDodScorecard(
     else if (item.status === "fail") failedCount += 1;
     else pendingCount += 1;
   }
-  const overallStatus: DodStatus =
-    failedCount > 0 ? "fail" : pendingCount > 0 ? "pending" : "pass";
+  const overallStatus: DodStatus = failedCount > 0 ? "fail" : pendingCount > 0 ? "pending" : "pass";
 
   return Object.freeze({
     programRef: "control-hub#39",

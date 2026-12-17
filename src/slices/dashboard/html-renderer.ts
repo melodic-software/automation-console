@@ -43,17 +43,13 @@ function sanitizeRelativeHref(url: string | null): string | null {
 
 function renderStageCard(stage: StageMetricsSummary): string {
   const durationSummary =
-    stage.p90DurationMs !== null
-      ? `p90 ${formatDurationMs(stage.p90DurationMs)}`
-      : "No spans yet";
+    stage.p90DurationMs === null ? "No spans yet" : `p90 ${formatDurationMs(stage.p90DurationMs)}`;
   const statusDetail =
     stage.spanCount > 0
       ? [
           `${stage.successCount} ok`,
           `${stage.failureCount} fail`,
-          ...(stage.cancelledCount > 0
-            ? [`${stage.cancelledCount} cancel`]
-            : []),
+          ...(stage.cancelledCount > 0 ? [`${stage.cancelledCount} cancel`] : []),
           `${stage.skipCount} skip`,
         ].join(" / ")
       : "idle";
@@ -125,24 +121,20 @@ function renderValidationCheck(check: ValidationCheckItem): string {
 }
 
 function renderConventionRow(conv: RepoConventionSummary): string {
-  const configTone: MetricTone = !conv.hasAutomationConfig
-    ? "neutral"
-    : conv.configValid
+  const configTone: MetricTone = conv.hasAutomationConfig
+    ? conv.configValid
       ? "ok"
-      : "warn";
-  const configLabel = !conv.hasAutomationConfig
-    ? "missing"
-    : conv.configValid
+      : "warn"
+    : "neutral";
+  const configLabel = conv.hasAutomationConfig
+    ? conv.configValid
       ? "valid"
-      : "divergent";
-  const configDetail = conv.configError
-    ? ` (${escapeHtml(conv.configError)})`
-    : "";
+      : "divergent"
+    : "missing";
+  const configDetail = conv.configError ? ` (${escapeHtml(conv.configError)})` : "";
   const stagesText =
     conv.enabledStages.length > 0
-      ? conv.enabledStages
-          .map((stage) => `<code>${escapeHtml(stage)}</code>`)
-          .join(" ")
+      ? conv.enabledStages.map((stage) => `<code>${escapeHtml(stage)}</code>`).join(" ")
       : '<span class="empty">none</span>';
   const conwipText =
     conv.conwipLowWater !== null || conv.conwipHighWater !== null
@@ -150,9 +142,7 @@ function renderConventionRow(conv: RepoConventionSummary): string {
       : "No config";
   const reviewersText =
     conv.configuredReviewers.length > 0
-      ? conv.configuredReviewers
-          .map((rev) => `<code>${escapeHtml(rev)}</code>`)
-          .join(" ")
+      ? conv.configuredReviewers.map((rev) => `<code>${escapeHtml(rev)}</code>`).join(" ")
       : '<span class="empty">none</span>';
 
   return `<tr>
@@ -172,20 +162,14 @@ export function renderReportSections(vm: DashboardViewModel): string {
   const stageCardsHtml = vm.stages.map(renderStageCard).join("\n");
   const stageChartSvg = renderStagePipelineSvg(vm.stages);
   const kpiCardsHtml = vm.kpiCards.map(renderKpiCard).join("\n");
-  const validationHtml = vm.validationChecks
-    .map(renderValidationCheck)
-    .join("\n");
+  const validationHtml = vm.validationChecks.map(renderValidationCheck).join("\n");
   const conventionRows = vm.repoConventions.map(renderConventionRow).join("");
 
   const repoRows = status.repositories
     .map((repo) => {
-      const frontier =
-        repo.frontierPr === null
-          ? "Unknown"
-          : `#${escapeHtml(repo.frontierPr)}`;
+      const frontier = repo.frontierPr === null ? "Unknown" : `#${escapeHtml(repo.frontierPr)}`;
       const oldestAge =
-        typeof repo.oldestPrAgeMs === "number" &&
-        Number.isFinite(repo.oldestPrAgeMs)
+        typeof repo.oldestPrAgeMs === "number" && Number.isFinite(repo.oldestPrAgeMs)
           ? formatDurationMs(repo.oldestPrAgeMs)
           : repo.prCount === 0
             ? "clear"
@@ -206,10 +190,7 @@ export function renderReportSections(vm: DashboardViewModel): string {
 
   const safeApiUrl = sanitizeRelativeHref(vm.apiStateUrl);
   const dodSectionHtml = renderDodScorecardSection(vm.dodScorecard);
-  const spendWasteSectionHtml = renderSpendWasteSection(
-    vm.spendBreakdown,
-    vm.wasteSummary,
-  );
+  const spendWasteSectionHtml = renderSpendWasteSection(vm.spendBreakdown, vm.wasteSummary);
   const bottlenecksSectionHtml = renderBottlenecksSection(bottlenecks);
   const perfOffendersSectionHtml = renderPerfOffendersSection(bottlenecks);
   const tracesSectionHtml = renderTracesSection(traces, safeApiUrl);
@@ -283,13 +264,13 @@ export function renderAutomationDashboardHtml(
   const vm = buildDashboardViewModel(snapshot, options);
   const { status } = vm.snapshot;
   const refreshMeta =
-    vm.refreshIntervalSec !== null
-      ? `\n  <meta http-equiv="refresh" content="${escapeHtml(vm.refreshIntervalSec)}">`
-      : "";
+    vm.refreshIntervalSec === null
+      ? ""
+      : `\n  <meta http-equiv="refresh" content="${escapeHtml(vm.refreshIntervalSec)}">`;
   const safeApiUrl = sanitizeRelativeHref(vm.apiStateUrl);
   const liveControls =
     vm.refreshIntervalSec !== null || safeApiUrl !== null
-      ? `<div class="live-bar" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${vm.refreshIntervalSec !== null ? `<span class="pill pill-ok">Auto-refresh: ${escapeHtml(vm.refreshIntervalSec)}s</span>` : ""}<a class="action-link" href="/">Refresh now</a>${safeApiUrl ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>` : ""}<a class="action-link" href="/healthz">Health</a></div>`
+      ? `<div class="live-bar" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${vm.refreshIntervalSec === null ? "" : `<span class="pill pill-ok">Auto-refresh: ${escapeHtml(vm.refreshIntervalSec)}s</span>`}<a class="action-link" href="/">Refresh now</a>${safeApiUrl ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>` : ""}<a class="action-link" href="/healthz">Health</a></div>`
       : "";
 
   return `<!doctype html>

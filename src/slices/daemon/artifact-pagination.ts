@@ -31,8 +31,7 @@ export interface FetchPaginatedArtifactsParams {
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
-export interface CollectRepoArtifactsParams
-  extends FetchPaginatedArtifactsParams {
+export interface CollectRepoArtifactsParams extends FetchPaginatedArtifactsParams {
   readonly artifactConcurrency: number;
   readonly getCachedArtifact: (id: number) => CachedArtifactEntry | undefined;
   readonly setCachedArtifact: (id: number, entry: CachedArtifactEntry) => void;
@@ -76,13 +75,8 @@ export async function fetchPaginatedEligibleArtifacts(
       }>(`${basePath}?per_page=${ARTIFACTS_PER_PAGE}&page=${page}`, {
         project: slimArtifactsResponse,
       });
-      pageArtifacts = Array.isArray(res.data?.artifacts)
-        ? res.data.artifacts
-        : [];
-      if (
-        typeof res.data?.total_count === "number" &&
-        Number.isFinite(res.data.total_count)
-      ) {
+      pageArtifacts = Array.isArray(res.data?.artifacts) ? res.data.artifacts : [];
+      if (typeof res.data?.total_count === "number" && Number.isFinite(res.data.total_count)) {
         totalCount = res.data.total_count;
       }
     } catch (error) {
@@ -100,10 +94,7 @@ export async function fetchPaginatedEligibleArtifacts(
       if (typeof art?.expired === "boolean" && art.expired) continue;
       if (
         cutoffMs !== null &&
-        !isIsoAtOrAfterCutoff(
-          art?.updated_at || art?.created_at || "",
-          cutoffMs,
-        )
+        !isIsoAtOrAfterCutoff(art?.updated_at || art?.created_at || "", cutoffMs)
       ) {
         continue;
       }
@@ -113,8 +104,7 @@ export async function fetchPaginatedEligibleArtifacts(
       if (
         id === null ||
         seenIds.has(id) ||
-        (!name.startsWith("automation-telemetry-") &&
-          !name.startsWith("automation-otel-"))
+        (!name.startsWith("automation-telemetry-") && !name.startsWith("automation-otel-"))
       ) {
         continue;
       }
@@ -132,8 +122,7 @@ export async function fetchPaginatedEligibleArtifacts(
     if (!hasFreshNonExpiredOnPage) break;
     if (pageArtifacts.length < ARTIFACTS_PER_PAGE) break;
     if (totalCount !== null && page * ARTIFACTS_PER_PAGE >= totalCount) break;
-    if (page === maxArtifactPages)
-      params.onLimit?.(repoKey, `Artifacts · ${page} pages searched`);
+    if (page === maxArtifactPages) params.onLimit?.(repoKey, `Artifacts · ${page} pages searched`);
   }
 
   return eligible;
@@ -144,8 +133,7 @@ async function downloadSingleArtifact(
   art: Record<string, unknown>,
   id: number,
 ): Promise<CachedArtifactEntry | null> {
-  const { client, owner, repo, repoKey, nowMs, setCachedArtifact, onWarning } =
-    params;
+  const { client, owner, repo, repoKey, nowMs, setCachedArtifact, onWarning } = params;
   try {
     const zipBytes = await client.downloadBinary?.(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts/${id}/zip`,
@@ -187,9 +175,7 @@ async function downloadSingleArtifact(
  * Collect, download, cache, and filter telemetry artifact records for one repository,
  * preserving rolling-window disk-cached records across restarts.
  */
-export async function collectRepoArtifactsBatch(
-  params: CollectRepoArtifactsParams,
-): Promise<{
+export async function collectRepoArtifactsBatch(params: CollectRepoArtifactsParams): Promise<{
   readonly records: Record<string, unknown>[];
   readonly spanRunIds: Set<string>;
   readonly laneOutcomeRunIds: Set<string>;
@@ -222,14 +208,10 @@ export async function collectRepoArtifactsBatch(
   }
 
   if (unseen.length > 0) {
-    const downloaded = await runWithConcurrency(
-      unseen,
-      artifactConcurrency,
-      async (item) => ({
-        id: item.id,
-        entry: await downloadSingleArtifact(params, item.art, item.id),
-      }),
-    );
+    const downloaded = await runWithConcurrency(unseen, artifactConcurrency, async (item) => ({
+      id: item.id,
+      entry: await downloadSingleArtifact(params, item.art, item.id),
+    }));
     for (const item of downloaded) {
       if (item.entry) resolvedById.set(item.id, item.entry);
     }

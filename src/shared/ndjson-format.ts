@@ -14,9 +14,7 @@ export function formatSchemaJson(
   options: FormatSchemaJsonOptions = {},
 ): string {
   const stamped = { schemaVersion: 1, ...payload };
-  return options.ndjson
-    ? `${JSON.stringify(stamped)}\n`
-    : `${JSON.stringify(stamped, null, 2)}\n`;
+  return options.ndjson ? `${JSON.stringify(stamped)}\n` : `${JSON.stringify(stamped, null, 2)}\n`;
 }
 
 /**

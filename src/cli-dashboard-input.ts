@@ -3,6 +3,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
+
 import type { KpiRollup } from "./shared/kpi-types.ts";
 import type {
   AutomationDashboardInput,
@@ -58,9 +59,7 @@ function isTelemetryRecord(value: unknown): value is Record<string, unknown> {
   ) {
     return true;
   }
-  return (
-    typeof value.kind === "string" && TELEMETRY_EVENT_KINDS.has(value.kind)
-  );
+  return typeof value.kind === "string" && TELEMETRY_EVENT_KINDS.has(value.kind);
 }
 
 function isKpiRollupRecord(value: unknown): value is KpiRollup {
@@ -77,11 +76,7 @@ function isRepoSnapshotArray(value: unknown): value is RepoSnapshotInput[] {
   if (!Array.isArray(value)) return false;
   if (value.length === 0) return true;
   const first = value[0];
-  return (
-    isRecord(first) &&
-    typeof first.owner === "string" &&
-    typeof first.repo === "string"
-  );
+  return isRecord(first) && typeof first.owner === "string" && typeof first.repo === "string";
 }
 
 function buildTelemetryDashboardInput(
@@ -114,7 +109,7 @@ function buildTelemetryDashboardInput(
       observedAt,
       mainRedDurationMs: mainRed.mainRedDurationMs,
       mainRedByRepo: mainRed.mainRedByRepo,
-      ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
+      ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
     }),
     traces: queryTraces(filteredRecords, { observedAt }),
     mainRedDurationMs: mainRed.mainRedDurationMs,
@@ -122,14 +117,10 @@ function buildTelemetryDashboardInput(
   };
 }
 
-export function parseDashboardTheme(
-  raw: string | undefined,
-): DashboardTheme | undefined {
+export function parseDashboardTheme(raw: string | undefined): DashboardTheme | undefined {
   if (raw === undefined) return undefined;
   if (!VALID_THEMES.has(raw as DashboardTheme)) {
-    throw new RangeError(
-      `--theme must be one of auto, dark, light (got "${raw}")`,
-    );
+    throw new RangeError(`--theme must be one of auto, dark, light (got "${raw}")`);
   }
   return raw as DashboardTheme;
 }
@@ -137,15 +128,11 @@ export function parseDashboardTheme(
 export function parseDashboardPort(raw: string | undefined): number {
   if (raw === undefined) return DEFAULT_DASHBOARD_SERVE_PORT;
   if (!/^\d+$/u.test(raw)) {
-    throw new RangeError(
-      `--port must be an integer between 0 and ${MAX_TCP_PORT} (got "${raw}")`,
-    );
+    throw new RangeError(`--port must be an integer between 0 and ${MAX_TCP_PORT} (got "${raw}")`);
   }
   const port = Number(raw);
   if (!Number.isSafeInteger(port) || port < 0 || port > MAX_TCP_PORT) {
-    throw new RangeError(
-      `--port must be an integer between 0 and ${MAX_TCP_PORT} (got "${raw}")`,
-    );
+    throw new RangeError(`--port must be an integer between 0 and ${MAX_TCP_PORT} (got "${raw}")`);
   }
   return port;
 }
@@ -156,15 +143,11 @@ export function parsePositiveIntFlag(
 ): number | undefined {
   if (raw === undefined) return undefined;
   if (!/^\d+$/u.test(raw)) {
-    throw new RangeError(
-      `${flagName} must be a positive integer (got "${raw}")`,
-    );
+    throw new RangeError(`${flagName} must be a positive integer (got "${raw}")`);
   }
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new RangeError(
-      `${flagName} must be a positive integer (got "${raw}")`,
-    );
+    throw new RangeError(`${flagName} must be a positive integer (got "${raw}")`);
   }
   return value;
 }
@@ -192,12 +175,7 @@ export async function loadDashboardInputPayload(
 
   if (!parsedAsJson) {
     const records = await readJsonlRecords<Record<string, unknown>>(inputPath);
-    return buildTelemetryDashboardInput(
-      records,
-      observedAt,
-      perfBudgetMs,
-      sinceCutoffMs,
-    );
+    return buildTelemetryDashboardInput(records, observedAt, perfBudgetMs, sinceCutoffMs);
   }
 
   if (Array.isArray(parsed)) {
@@ -226,36 +204,27 @@ export async function loadDashboardInputPayload(
         bottlenecks: analyzeBottlenecks({
           repoSnapshots: parsed,
           observedAt,
-          ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
+          ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
         }),
         traces: queryTraces([], { observedAt }),
       };
     }
     throw new Error("unsupported JSON array in --input file");
   }
-  if (
-    isRecord(parsed) &&
-    Array.isArray(parsed.repositories) &&
-    !isRecord(parsed.summary)
-  ) {
+  if (isRecord(parsed) && Array.isArray(parsed.repositories) && !isRecord(parsed.summary)) {
     const repos = parsed.repositories as RepoSnapshotInput[];
     return {
       status: computeFleetStatus(repos, { observedAt }),
       bottlenecks: analyzeBottlenecks({
         repoSnapshots: repos,
         observedAt,
-        ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
+        ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
       }),
       traces: queryTraces([], { observedAt }),
     };
   }
   if (isTelemetryRecord(parsed)) {
-    return buildTelemetryDashboardInput(
-      [parsed],
-      observedAt,
-      perfBudgetMs,
-      sinceCutoffMs,
-    );
+    return buildTelemetryDashboardInput([parsed], observedAt, perfBudgetMs, sinceCutoffMs);
   }
   return parsed as AutomationDashboardInput;
 }

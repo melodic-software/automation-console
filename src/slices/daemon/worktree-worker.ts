@@ -1,4 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
+
 import {
   createLocalWorktreeCollector,
   type LocalWorktreeAuditInput,
@@ -9,6 +10,4 @@ const { options, input } = workerData as {
   options: LocalWorktreeCollectorOptions;
   input: LocalWorktreeAuditInput;
 };
-parentPort?.postMessage(
-  createLocalWorktreeCollector(options).auditIfDue(input),
-);
+parentPort?.postMessage(createLocalWorktreeCollector(options).auditIfDue(input));

@@ -82,10 +82,9 @@ async function runMainFetchCycle(opts: RunMainFetchCycleOpts) {
         return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
       }
       if (target.endsWith("/graphql")) {
-        return new Response(
-          JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }), {
+          status: 200,
+        });
       }
       if (target.includes("/contents/automation.json")) {
         return new Response("not found", { status: 404 });
@@ -384,8 +383,7 @@ test("createMonitorDaemon produces live pass/fail mainRedDurationMs for a repo r
     { generatedAt: observedAt },
   );
   assert.equal(
-    greenVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")
-      ?.status,
+    greenVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status,
     "pass",
   );
 
@@ -414,10 +412,7 @@ test("createMonitorDaemon produces live pass/fail mainRedDurationMs for a repo r
     },
     { generatedAt: observedAt },
   );
-  assert.equal(
-    redVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status,
-    "fail",
-  );
+  assert.equal(redVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status, "fail");
 });
 
 test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow boundary page to surface older workflow failures and fails closed when capped", async () => {
@@ -458,19 +453,14 @@ test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow b
         });
       }
       if (page === 2) {
-        return new Response(
-          JSON.stringify({ workflow_runs: testFailurePage2 }),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify({ workflow_runs: testFailurePage2 }), { status: 200 });
       }
       throw new Error(`unexpected fallback page ${page}`);
     },
   });
 
   assert.deepEqual(
-    mixedResult.fallbackUrls.map((u) =>
-      Number(new URL(u).searchParams.get("page")),
-    ),
+    mixedResult.fallbackUrls.map((u) => Number(new URL(u).searchParams.get("page"))),
     [1, 2],
   );
   assert.equal(mixedResult.state.mainRedDurationMs, sevenDaysMs);
@@ -578,12 +568,9 @@ test("fetchMainBranchRuns keeps paging past cancelled boundary runs until a qual
         );
       }
       if (page === 2) {
-        return new Response(
-          JSON.stringify({ workflow_runs: olderFailurePage2 }),
-          {
-            status: 200,
-          },
-        );
+        return new Response(JSON.stringify({ workflow_runs: olderFailurePage2 }), {
+          status: 200,
+        });
       }
       throw new Error(`unexpected primary page ${page}`);
     },

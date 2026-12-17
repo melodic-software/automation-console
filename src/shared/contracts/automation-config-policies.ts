@@ -17,16 +17,8 @@ import {
 } from "./automation-config-types.ts";
 
 const BRANCH_PREFIX_RE = /^[a-z0-9][a-z0-9/_-]{0,63}$/u;
-const SIMPLIFY_CADENCE_KINDS = [
-  "commit-count",
-  "merge-count",
-  "interval-hours",
-] as const;
-const SIMPLIFY_TRIGGERS = [
-  "pre-review",
-  "post-merge-count",
-  "post-merge-interval",
-] as const;
+const SIMPLIFY_CADENCE_KINDS = ["commit-count", "merge-count", "interval-hours"] as const;
+const SIMPLIFY_TRIGGERS = ["pre-review", "post-merge-count", "post-merge-interval"] as const;
 
 export function parseExtendedSections(
   root: Readonly<Record<string, unknown>>,
@@ -34,36 +26,26 @@ export function parseExtendedSections(
   rejections: Rejection[],
 ): Pick<
   ResolvedAutomationConfig,
-  | "policy"
-  | "investigation"
-  | "implementation"
-  | "simplification"
-  | "dependabot"
+  "policy" | "investigation" | "implementation" | "simplification" | "dependabot"
 > {
   let policy: ResolvedAutomationConfig["policy"] = { path: fallbackPolicyPath };
   if (root.policy !== undefined) {
-    if (!isPlainObject(root.policy)) {
+    if (isPlainObject(root.policy)) {
+      const customPath = readOptStr(root.policy, "path", "policy", rejections);
+      if (customPath !== undefined) policy = { path: customPath };
+    } else {
       rejections.push({
         path: "policy",
         message: "Expected object",
         code: "invalid-object",
       });
-    } else {
-      const customPath = readOptStr(root.policy, "path", "policy", rejections);
-      if (customPath !== undefined) policy = { path: customPath };
     }
   }
 
   const dInv = DEFAULT_AUTOMATION_CONFIG.investigation;
   let investigation = dInv;
   if (root.investigation !== undefined) {
-    if (!isPlainObject(root.investigation)) {
-      rejections.push({
-        path: "investigation",
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    } else {
+    if (isPlainObject(root.investigation)) {
       const branchPrefix = readOptStr(
         root.investigation,
         "branchPrefix",
@@ -79,14 +61,15 @@ export function parseExtendedSections(
       }
       investigation = {
         enabled:
-          readOptBool(
-            root.investigation,
-            "enabled",
-            "investigation",
-            rejections,
-          ) ?? dInv.enabled,
+          readOptBool(root.investigation, "enabled", "investigation", rejections) ?? dInv.enabled,
         branchPrefix: branchPrefix ?? dInv.branchPrefix,
       };
+    } else {
+      rejections.push({
+        path: "investigation",
+        message: "Expected object",
+        code: "invalid-object",
+      });
     }
   }
 
@@ -100,13 +83,7 @@ export function parseExtendedSections(
         code: "invalid-object",
       });
     } else if (root.implementation.inlineRefine !== undefined) {
-      if (!isPlainObject(root.implementation.inlineRefine)) {
-        rejections.push({
-          path: "implementation.inlineRefine",
-          message: "Expected object",
-          code: "invalid-object",
-        });
-      } else {
+      if (isPlainObject(root.implementation.inlineRefine)) {
         implementation = {
           inlineRefine: {
             enabled:
@@ -118,6 +95,12 @@ export function parseExtendedSections(
               ) ?? dImpl.inlineRefine.enabled,
           },
         };
+      } else {
+        rejections.push({
+          path: "implementation.inlineRefine",
+          message: "Expected object",
+          code: "invalid-object",
+        });
       }
     }
   }
@@ -125,22 +108,10 @@ export function parseExtendedSections(
   const dSimp = DEFAULT_AUTOMATION_CONFIG.simplification;
   let simplification = dSimp;
   if (root.simplification !== undefined) {
-    if (!isPlainObject(root.simplification)) {
-      rejections.push({
-        path: "simplification",
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    } else {
+    if (isPlainObject(root.simplification)) {
       let cadence = dSimp.cadence;
       if (root.simplification.cadence !== undefined) {
-        if (!isPlainObject(root.simplification.cadence)) {
-          rejections.push({
-            path: "simplification.cadence",
-            message: "Expected object",
-            code: "invalid-object",
-          });
-        } else {
+        if (isPlainObject(root.simplification.cadence)) {
           cadence = {
             kind:
               readOptEnum(
@@ -163,75 +134,60 @@ export function parseExtendedSections(
                 1,
               ) ?? dSimp.cadence.threshold,
           };
+        } else {
+          rejections.push({
+            path: "simplification.cadence",
+            message: "Expected object",
+            code: "invalid-object",
+          });
         }
       }
       simplification = {
         cadence,
         trigger:
           readOptEnum(
-            readOptStr(
-              root.simplification,
-              "trigger",
-              "simplification",
-              rejections,
-            ),
+            readOptStr(root.simplification, "trigger", "simplification", rejections),
             SIMPLIFY_TRIGGERS,
             "simplification.trigger",
             rejections,
           ) ?? dSimp.trigger,
         everyMerges:
-          readOptInt(
-            root.simplification,
-            "everyMerges",
-            "simplification",
-            rejections,
-            1,
-          ) ?? dSimp.everyMerges,
+          readOptInt(root.simplification, "everyMerges", "simplification", rejections, 1) ??
+          dSimp.everyMerges,
         intervalHours:
-          readOptInt(
-            root.simplification,
-            "intervalHours",
-            "simplification",
-            rejections,
-            1,
-          ) ?? dSimp.intervalHours,
+          readOptInt(root.simplification, "intervalHours", "simplification", rejections, 1) ??
+          dSimp.intervalHours,
       };
+    } else {
+      rejections.push({
+        path: "simplification",
+        message: "Expected object",
+        code: "invalid-object",
+      });
     }
   }
 
   const dDep = DEFAULT_AUTOMATION_CONFIG.dependabot;
   let dependabot = dDep;
   if (root.dependabot !== undefined) {
-    if (!isPlainObject(root.dependabot)) {
+    if (isPlainObject(root.dependabot)) {
+      dependabot = {
+        autoTierEnabled:
+          readOptBool(root.dependabot, "autoTierEnabled", "dependabot", rejections) ??
+          dDep.autoTierEnabled,
+        reviewOnlyDependencies:
+          readOptStrArr(root.dependabot, "reviewOnlyDependencies", "dependabot", rejections) ??
+          dDep.reviewOnlyDependencies,
+        protectedPathPrefixes:
+          readOptStrArr(root.dependabot, "protectedPathPrefixes", "dependabot", rejections) ??
+          dDep.protectedPathPrefixes,
+      };
+    } else {
       rejections.push({
         path: "dependabot",
         message: "Expected object",
         code: "invalid-object",
       });
-    } else {
-      dependabot = {
-        autoTierEnabled:
-          readOptBool(
-            root.dependabot,
-            "autoTierEnabled",
-            "dependabot",
-            rejections,
-          ) ?? dDep.autoTierEnabled,
-        reviewOnlyDependencies:
-          readOptStrArr(
-            root.dependabot,
-            "reviewOnlyDependencies",
-            "dependabot",
-            rejections,
-          ) ?? dDep.reviewOnlyDependencies,
-        protectedPathPrefixes:
-          readOptStrArr(
-            root.dependabot,
-            "protectedPathPrefixes",
-            "dependabot",
-            rejections,
-          ) ?? dDep.protectedPathPrefixes,
-      };
     }
   }
 

@@ -3,15 +3,8 @@
  * Zero I/O.
  */
 
-import {
-  escapeTableCell,
-  formatSchemaJson,
-} from "../../shared/ndjson-format.ts";
-import type {
-  FleetStatusReport,
-  RepoFleetStatus,
-  RepoSnapshotInput,
-} from "../../shared/types.ts";
+import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
+import type { FleetStatusReport, RepoFleetStatus, RepoSnapshotInput } from "../../shared/types.ts";
 import { reduceWatchPrState } from "../watch-pr/index.ts";
 
 const DEFAULT_MAX_CONCURRENT = 4;
@@ -29,9 +22,7 @@ function computePrAgeStats(
   if (!Number.isFinite(refMs)) {
     return { oldestPrAgeMs: null, stalePrCount: 0 };
   }
-  const draftNumbers = new Set(
-    snap.prs.filter((pr) => Boolean(pr.isDraft)).map((pr) => pr.number),
-  );
+  const draftNumbers = new Set(snap.prs.filter((pr) => Boolean(pr.isDraft)).map((pr) => pr.number));
   let oldestPrAgeMs: number | null = null;
   let stalePrCount = 0;
   for (const item of timestamps) {
@@ -67,10 +58,7 @@ export function computeFleetStatus(
   repoSnapshots: readonly RepoSnapshotInput[],
   options: ComputeFleetStatusOptions = {},
 ): FleetStatusReport {
-  const observedAt =
-    options.observedAt ??
-    repoSnapshots[0]?.observedAt ??
-    new Date().toISOString();
+  const observedAt = options.observedAt ?? repoSnapshots[0]?.observedAt ?? new Date().toISOString();
 
   const repositories: RepoFleetStatus[] = [];
   let totalPrs = 0;
@@ -94,9 +82,7 @@ export function computeFleetStatus(
         headSha: v.headSha,
         status: "WAITING" as const,
         exitCode: 6 as const,
-        pendingChecks: snap.stale
-          ? ["Snapshot out of date"]
-          : (missing ?? []).map((g) => g.reason),
+        pendingChecks: snap.stale ? ["Snapshot out of date"] : (missing ?? []).map((g) => g.reason),
         ownerGatePending: false,
       });
     });
@@ -124,10 +110,7 @@ export function computeFleetStatus(
         waitingCount,
         blockedCount,
         frontierPr:
-          snap.stale ||
-          snap.gaps?.some(
-            (g) => g.source === "Pull requests" || g.pr !== undefined,
-          )
+          snap.stale || snap.gaps?.some((g) => g.source === "Pull requests" || g.pr !== undefined)
             ? null
             : state.frontier.frontierPr,
         ciRegressions: state.ciRegressions,
@@ -135,14 +118,9 @@ export function computeFleetStatus(
         openReadyIssues: snap.openReadyIssues ?? 0,
         activeWipSlots: snap.activeWipSlots ?? 0,
         maxConcurrent: snap.maxConcurrent ?? DEFAULT_MAX_CONCURRENT,
-        ...(ageStats.oldestPrAgeMs !== null
-          ? { oldestPrAgeMs: ageStats.oldestPrAgeMs }
-          : {}),
-        ...(ageStats.stalePrCount > 0
-          ? { stalePrCount: ageStats.stalePrCount }
-          : {}),
-        ...(snap.unattendedMergeDemotions &&
-        snap.unattendedMergeDemotions.length > 0
+        ...(ageStats.oldestPrAgeMs === null ? {} : { oldestPrAgeMs: ageStats.oldestPrAgeMs }),
+        ...(ageStats.stalePrCount > 0 ? { stalePrCount: ageStats.stalePrCount } : {}),
+        ...(snap.unattendedMergeDemotions && snap.unattendedMergeDemotions.length > 0
           ? { unattendedMergeDemotions: snap.unattendedMergeDemotions }
           : {}),
         verdicts,
@@ -174,10 +152,7 @@ export function renderStatusOutput(
   options: RenderStatusOptions = {},
 ): string {
   if (!options.pretty) {
-    return formatSchemaJson(
-      { kind: "status", ...report },
-      { ndjson: Boolean(options.ndjson) },
-    );
+    return formatSchemaJson({ kind: "status", ...report }, { ndjson: Boolean(options.ndjson) });
   }
   const lines = [
     "### Repository status",
@@ -188,8 +163,7 @@ export function renderStatusOutput(
     "| --- | --- | --- | --- | --- | --- |",
   ];
   for (const repo of report.repositories) {
-    const frontier =
-      repo.frontierPr === null ? "Unknown" : `#${repo.frontierPr}`;
+    const frontier = repo.frontierPr === null ? "Unknown" : `#${repo.frontierPr}`;
     lines.push(
       `| ${escapeTableCell(repo.repository)} | ${repo.prCount} | ${frontier} | ${repo.readyCount} / ${repo.waitingCount} / ${repo.blockedCount} | ${repo.ciRegressions.length} | ${repo.activeWipSlots}/${repo.maxConcurrent} |`,
     );

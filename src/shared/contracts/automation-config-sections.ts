@@ -27,29 +27,12 @@ export function parseSimpleSections(
   const dAdm = DEFAULT_AUTOMATION_CONFIG.workAdmission;
   let workAdmission = dAdm;
   if (root.workAdmission !== undefined) {
-    if (!isPlainObject(root.workAdmission)) {
-      rejections.push({
-        path: "workAdmission",
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    } else {
+    if (isPlainObject(root.workAdmission)) {
       const lowWater =
-        readOptInt(
-          root.workAdmission,
-          "lowWater",
-          "workAdmission",
-          rejections,
-          0,
-        ) ?? dAdm.lowWater;
+        readOptInt(root.workAdmission, "lowWater", "workAdmission", rejections, 0) ?? dAdm.lowWater;
       const highWater =
-        readOptInt(
-          root.workAdmission,
-          "highWater",
-          "workAdmission",
-          rejections,
-          1,
-        ) ?? dAdm.highWater;
+        readOptInt(root.workAdmission, "highWater", "workAdmission", rejections, 1) ??
+        dAdm.highWater;
       if (highWater < lowWater) {
         rejections.push({
           path: "workAdmission.highWater",
@@ -59,42 +42,29 @@ export function parseSimpleSections(
       }
       workAdmission = {
         enabled:
-          readOptBool(
-            root.workAdmission,
-            "enabled",
-            "workAdmission",
-            rejections,
-          ) ?? dAdm.enabled,
+          readOptBool(root.workAdmission, "enabled", "workAdmission", rejections) ?? dAdm.enabled,
         lowWater,
         highWater,
         bypassTags:
-          readOptStrArr(
-            root.workAdmission,
-            "bypassTags",
-            "workAdmission",
-            rejections,
-          ) ?? dAdm.bypassTags,
+          readOptStrArr(root.workAdmission, "bypassTags", "workAdmission", rejections) ??
+          dAdm.bypassTags,
         scopeMemoryPaths:
-          readOptStrArr(
-            root.workAdmission,
-            "scopeMemoryPaths",
-            "workAdmission",
-            rejections,
-          ) ?? dAdm.scopeMemoryPaths,
+          readOptStrArr(root.workAdmission, "scopeMemoryPaths", "workAdmission", rejections) ??
+          dAdm.scopeMemoryPaths,
       };
+    } else {
+      rejections.push({
+        path: "workAdmission",
+        message: "Expected object",
+        code: "invalid-object",
+      });
     }
   }
 
   const dPipe = DEFAULT_AUTOMATION_CONFIG.pipeline;
   let pipeline = dPipe;
   if (root.pipeline !== undefined) {
-    if (!isPlainObject(root.pipeline)) {
-      rejections.push({
-        path: "pipeline",
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    } else {
+    if (isPlainObject(root.pipeline)) {
       pipeline = {
         executionMode:
           readOptEnum(
@@ -104,25 +74,23 @@ export function parseSimpleSections(
             rejections,
           ) ?? dPipe.executionMode,
         stageOrder:
-          readOptStrArr(root.pipeline, "stageOrder", "pipeline", rejections) ??
-          dPipe.stageOrder,
+          readOptStrArr(root.pipeline, "stageOrder", "pipeline", rejections) ?? dPipe.stageOrder,
       };
+    } else {
+      rejections.push({
+        path: "pipeline",
+        message: "Expected object",
+        code: "invalid-object",
+      });
     }
   }
 
   const dRev = DEFAULT_AUTOMATION_CONFIG.reviewers;
   let reviewers = dRev;
   if (root.reviewers !== undefined) {
-    if (!isPlainObject(root.reviewers)) {
-      rejections.push({
-        path: "reviewers",
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    } else {
+    if (isPlainObject(root.reviewers)) {
       const bots =
-        readOptStrArr(root.reviewers, "trustedBots", "reviewers", rejections) ??
-        dRev.trustedBots;
+        readOptStrArr(root.reviewers, "trustedBots", "reviewers", rejections) ?? dRev.trustedBots;
       for (const bot of bots) {
         if (!TRUSTED_BOT_RE.test(bot)) {
           rejections.push({
@@ -133,18 +101,18 @@ export function parseSimpleSections(
         }
       }
       reviewers = { trustedBots: bots };
+    } else {
+      rejections.push({
+        path: "reviewers",
+        message: "Expected object",
+        code: "invalid-object",
+      });
     }
   }
 
   const capabilities: Record<string, CapabilityGrantPolicy> = {};
   if (root.capabilities !== undefined) {
-    if (!isPlainObject(root.capabilities)) {
-      rejections.push({
-        path: "capabilities",
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    } else {
+    if (isPlainObject(root.capabilities)) {
       for (const [capKey, capVal] of Object.entries(root.capabilities)) {
         if (!isPlainObject(capVal)) {
           rejections.push({
@@ -162,29 +130,13 @@ export function parseSimpleSections(
         );
         const effects = allowed
           ?.map((e) =>
-            readOptEnum(
-              e,
-              ALLOWED_EFFECTS,
-              `capabilities.${capKey}.allowedEffects`,
-              rejections,
-            ),
+            readOptEnum(e, ALLOWED_EFFECTS, `capabilities.${capKey}.allowedEffects`, rejections),
           )
           .filter((e): e is AllowedEffect => e !== undefined);
-        const enabled = readOptBool(
-          capVal,
-          "enabled",
-          `capabilities.${capKey}`,
-          rejections,
-        );
+        const enabled = readOptBool(capVal, "enabled", `capabilities.${capKey}`, rejections);
         let activities: CapabilityGrantPolicy["activities"];
         if (capVal.activities !== undefined) {
-          if (!isPlainObject(capVal.activities)) {
-            rejections.push({
-              path: `capabilities.${capKey}.activities`,
-              message: "Expected object",
-              code: "invalid-object",
-            });
-          } else {
+          if (isPlainObject(capVal.activities)) {
             const parsedActs: Record<
               string,
               {
@@ -202,18 +154,8 @@ export function parseSimpleSections(
                 continue;
               }
               const actPath = `capabilities.${capKey}.activities.${actKey}`;
-              const actEnabled = readOptBool(
-                actVal,
-                "enabled",
-                actPath,
-                rejections,
-              );
-              const rawEffect = readOptStr(
-                actVal,
-                "effect",
-                actPath,
-                rejections,
-              );
+              const actEnabled = readOptBool(actVal, "enabled", actPath, rejections);
+              const rawEffect = readOptStr(actVal, "effect", actPath, rejections);
               const effect = readOptEnum(
                 rawEffect,
                 ALLOWED_EFFECTS,
@@ -236,6 +178,12 @@ export function parseSimpleSections(
               }
             }
             activities = parsedActs;
+          } else {
+            rejections.push({
+              path: `capabilities.${capKey}.activities`,
+              message: "Expected object",
+              code: "invalid-object",
+            });
           }
         }
         capabilities[capKey] = {
@@ -244,6 +192,12 @@ export function parseSimpleSections(
           ...(activities === undefined ? {} : { activities }),
         };
       }
+    } else {
+      rejections.push({
+        path: "capabilities",
+        message: "Expected object",
+        code: "invalid-object",
+      });
     }
   }
 

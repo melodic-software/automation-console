@@ -3,10 +3,7 @@
  * Zero Node builtins, zero I/O.
  */
 
-import {
-  formatKpiRollupNdjson,
-  renderKpiRollupMarkdown,
-} from "./kpi-rollup-format.ts";
+import { formatKpiRollupNdjson, renderKpiRollupMarkdown } from "./kpi-rollup-format.ts";
 import {
   createRollupState,
   ratio,
@@ -25,10 +22,7 @@ const DEFAULT_PERF_BUDGET_MS = 300_000;
 /**
  * Compute deterministic nearest-rank percentile on non-negative finite numbers.
  */
-export function computePercentile(
-  values: readonly number[],
-  p: number,
-): number | null {
+export function computePercentile(values: readonly number[], p: number): number | null {
   const clean = values
     .filter((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)
     .sort((a, b) => a - b);
@@ -75,8 +69,7 @@ export function computeKpiRollup(
     state.slotUtilizations.length === 0
       ? 0
       : Math.round(
-          (state.slotUtilizations.reduce((a, b) => a + b, 0) /
-            state.slotUtilizations.length) *
+          (state.slotUtilizations.reduce((a, b) => a + b, 0) / state.slotUtilizations.length) *
             10_000,
         ) / 10_000;
 
@@ -95,10 +88,8 @@ export function computeKpiRollup(
       count: state.leadTimesMs.length,
       p50Ms: computePercentile(state.leadTimesMs, 50),
       p90Ms: computePercentile(state.leadTimesMs, 90),
-      minMs:
-        state.leadTimesMs.length > 0 ? Math.min(...state.leadTimesMs) : null,
-      maxMs:
-        state.leadTimesMs.length > 0 ? Math.max(...state.leadTimesMs) : null,
+      minMs: state.leadTimesMs.length > 0 ? Math.min(...state.leadTimesMs) : null,
+      maxMs: state.leadTimesMs.length > 0 ? Math.max(...state.leadTimesMs) : null,
     }),
     workflowSkipRepeat: Object.freeze({
       totalRuns,
@@ -111,10 +102,7 @@ export function computeKpiRollup(
       totalPrs: state.totalPrs,
       ciHoldEvents: state.ciHoldEvents,
       rechecksAfterHold: state.rechecksAfterHold,
-      churnRate: ratio(
-        state.ciHoldEvents + state.rechecksAfterHold,
-        Math.max(1, state.totalPrs),
-      ),
+      churnRate: ratio(state.ciHoldEvents + state.rechecksAfterHold, Math.max(1, state.totalPrs)),
     }),
     mergeQueue: Object.freeze({
       enqueuedCount: state.enqueuedCount,
@@ -129,10 +117,7 @@ export function computeKpiRollup(
       maxConcurrent: state.maxConcurrentSeen,
       avgUtilization,
       saturatedCount: state.saturatedCount,
-      saturationRate: ratio(
-        state.saturatedCount,
-        state.slotUtilizations.length,
-      ),
+      saturationRate: ratio(state.saturatedCount, state.slotUtilizations.length),
     }),
     tokenUsage: Object.freeze({
       totalInputTokens: state.totalInputTokens,
@@ -150,8 +135,7 @@ export function computeKpiRollup(
       autonomousMergeShare: ratio(state.autonomousMerges, state.totalMerges),
       laneEligibleMerges: state.laneEligibleMerges,
       laneEligibleAutonomousMerges: state.laneEligibleAutonomousMerges,
-      laneEligibleManualMerges:
-        state.laneEligibleMerges - state.laneEligibleAutonomousMerges,
+      laneEligibleManualMerges: state.laneEligibleMerges - state.laneEligibleAutonomousMerges,
       humanAuthoredMerges: state.humanAuthoredMerges,
       laneEligibleAutonomousMergeShare: ratio(
         state.laneEligibleAutonomousMerges,
@@ -166,10 +150,7 @@ export function computeKpiRollup(
     perfBudget: Object.freeze({
       checksCount: state.perfDurationsMs.length,
       budgetBreaches: state.perfBudgetBreaches,
-      maxDurationMs:
-        state.perfDurationsMs.length > 0
-          ? Math.max(...state.perfDurationsMs)
-          : null,
+      maxDurationMs: state.perfDurationsMs.length > 0 ? Math.max(...state.perfDurationsMs) : null,
       p95DurationMs: computePercentile(state.perfDurationsMs, 95),
       budgetMs: perfBudgetMs,
     }),

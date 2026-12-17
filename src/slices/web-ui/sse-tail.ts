@@ -115,10 +115,7 @@ export function createJsonlFileTailer(
     } catch {
       return;
     }
-    if (
-      (fileIdentity !== null && fileIdentity !== nextIdentity) ||
-      size < fileOffset
-    ) {
+    if ((fileIdentity !== null && fileIdentity !== nextIdentity) || size < fileOffset) {
       fileOffset = 0;
       partialLine = "";
       discardingOversizedLine = false;

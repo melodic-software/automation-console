@@ -20,9 +20,7 @@ function utc(iso: string): string {
 }
 
 function settingsForm(q: Query, body: string, csrfToken?: string): string {
-  const csrfField = csrfToken
-    ? `<input type="hidden" name="_csrf" value="${esc(csrfToken)}">`
-    : "";
+  const csrfField = csrfToken ? `<input type="hidden" name="_csrf" value="${esc(csrfToken)}">` : "";
   return `<form method="post" action="/settings"><input type="hidden" name="return" value="${url(q)}">${csrfField}${body}</form>`;
 }
 
@@ -30,12 +28,7 @@ function settingsForm(q: Query, body: string, csrfToken?: string): string {
  * Render the always-visible banner shown while collection is switched off or waiting
  * for the GitHub API budget; returns an empty string while collection is active.
  */
-export function collectionBanner(
-  vm: Model,
-  q: Query,
-  live: boolean,
-  csrfToken?: string,
-): string {
+export function collectionBanner(vm: Model, q: Query, live: boolean, csrfToken?: string): string {
   const c = vm.collection;
   if (!c || c.state === "active") return "";
   const collected = vm.snapshot.collector?.completedAt;
@@ -43,16 +36,10 @@ export function collectionBanner(
     ? ` The data shown was collected ${esc(utc(collected))}.`
     : " No data has been collected yet.";
   const title =
-    c.state === "paused"
-      ? "Disconnected: collection is off"
-      : "Paused: GitHub API budget reserve";
+    c.state === "paused" ? "Disconnected: collection is off" : "Paused: GitHub API budget reserve";
   const action =
     c.state === "paused" && !live
-      ? settingsForm(
-          q,
-          `<button name="enabled" value="on">Turn collection on</button>`,
-          csrfToken,
-        )
+      ? settingsForm(q, `<button name="enabled" value="on">Turn collection on</button>`, csrfToken)
       : "";
   return `<section class="collection-banner" role="status" data-collection="${c.state}"><strong>${title}</strong><p>${esc(c.message)}${age}</p>${action}</section>`;
 }
@@ -61,11 +48,7 @@ export function collectionBanner(
  * Render the on/off switch, poll interval choice, and a return to configured defaults
  * when the current values were set in the app.
  */
-export function collectionControls(
-  vm: Model,
-  q: Query,
-  csrfToken?: string,
-): string {
+export function collectionControls(vm: Model, q: Query, csrfToken?: string): string {
   const c = vm.collection;
   if (!c) return "";
   const current = Math.round(c.pollIntervalMs / 1000);

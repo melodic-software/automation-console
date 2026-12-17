@@ -165,9 +165,7 @@ test("queryTraces deduplicates OTLP resourceSpans and lane-outcome records shari
     2,
     "expected 1 deduplicated span per (traceId, spanId), not paired duplicates",
   );
-  const durations = allSpans
-    .map((s) => s.durationMs)
-    .sort((a, b) => (b ?? 0) - (a ?? 0));
+  const durations = allSpans.map((s) => s.durationMs).sort((a, b) => (b ?? 0) - (a ?? 0));
   assert.deepEqual(durations, [98_000, 41_000]);
   assert.equal(allSpans[0]?.name, "automation.code-review.pull-request-review");
 });
@@ -278,9 +276,7 @@ test("queryTraces skips malformed non-integer span nanosecond timestamps without
     { observedAt: "2026-12-16T01:00:00Z" },
   );
   assert.equal(numericAndOversized.traces[0]?.spans.length, 2);
-  const numSpan = numericAndOversized.traces[0]?.spans.find(
-    (s) => s.spanId === "00f067aa012902b8",
-  );
+  const numSpan = numericAndOversized.traces[0]?.spans.find((s) => s.spanId === "00f067aa012902b8");
   assert.equal(numSpan?.durationMs, 2000);
   const hugeSpan = numericAndOversized.traces[0]?.spans.find(
     (s) => s.spanId === "00f067aa012902b9",
@@ -356,12 +352,8 @@ test("queryTraces preserves repository attribution on canonical lifecycle events
 
   const lcTrace = report.traces.find((t) => t.traceId === traceId);
   assert.equal(lcTrace?.spans[0]?.repository, "acme/app");
-  const loTrace = report.traces.find(
-    (t) => t.traceId === "9bf92f3577b34da6a3ce929d0e0e4736",
-  );
+  const loTrace = report.traces.find((t) => t.traceId === "9bf92f3577b34da6a3ce929d0e0e4736");
   assert.equal(loTrace?.spans[0]?.repository, "acme/cli");
-  const otlpTrace = report.traces.find(
-    (t) => t.traceId === "8bf92f3577b34da6a3ce929d0e0e4736",
-  );
+  const otlpTrace = report.traces.find((t) => t.traceId === "8bf92f3577b34da6a3ce929d0e0e4736");
   assert.equal(otlpTrace?.spans[0]?.repository, "acme/other");
 });

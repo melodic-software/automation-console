@@ -149,10 +149,7 @@ test("parseVerifyArgs parses defaults, flags, and rejects invalid URLs or latenc
   assert.equal(custom.json, true);
 
   assert.throws(() => parseVerifyArgs(["--url", "not-a-url"]), RangeError);
-  assert.throws(
-    () => parseVerifyArgs(["--url", "ftp://127.0.0.1"]),
-    RangeError,
-  );
+  assert.throws(() => parseVerifyArgs(["--url", "ftp://127.0.0.1"]), RangeError);
   assert.throws(() => parseVerifyArgs(["--max-latency-ms", "0"]), RangeError);
   assert.throws(() => parseVerifyArgs(["--unknown"]), RangeError);
 });
@@ -204,9 +201,7 @@ test("validateStateJson and validateBottlenecksJson enforce schema contracts and
     maxLatencyMs: 1000,
   });
   assert.equal(pendingState.ok, false);
-  assert.ok(
-    pendingState.errors.some((e) => e.includes("dodScorecard.pendingCount 0")),
-  );
+  assert.ok(pendingState.errors.some((e) => e.includes("dodScorecard.pendingCount 0")));
 
   const invalidJson = validateStateJson({
     status: 200,
@@ -225,11 +220,7 @@ test("validateStateJson and validateBottlenecksJson enforce schema contracts and
       maxLatencyMs: 1000,
     });
     assert.equal(stateNonObj.ok, false);
-    assert.ok(
-      stateNonObj.errors.some((e) =>
-        e.includes("root payload must be a JSON object"),
-      ),
-    );
+    assert.ok(stateNonObj.errors.some((e) => e.includes("root payload must be a JSON object")));
 
     const bottlenecksNonObj = validateBottlenecksJson({
       status: 200,
@@ -239,9 +230,7 @@ test("validateStateJson and validateBottlenecksJson enforce schema contracts and
     });
     assert.equal(bottlenecksNonObj.ok, false);
     assert.ok(
-      bottlenecksNonObj.errors.some((e) =>
-        e.includes("root payload must be a JSON object"),
-      ),
+      bottlenecksNonObj.errors.some((e) => e.includes("root payload must be a JSON object")),
     );
   }
 
@@ -273,11 +262,7 @@ test("validateStateJson and validateBottlenecksJson enforce schema contracts and
   });
   assert.equal(badBottlenecks.ok, false);
   assert.ok(badBottlenecks.errors.some((e) => e.includes("mainRedByRepo")));
-  assert.ok(
-    badBottlenecks.errors.some((e) =>
-      e.includes("laneEligibleAutonomousMergeShare"),
-    ),
-  );
+  assert.ok(badBottlenecks.errors.some((e) => e.includes("laneEligibleAutonomousMergeShare")));
   assert.ok(badBottlenecks.errors.some((e) => e.includes("spendByCategory")));
   assert.ok(badBottlenecks.errors.some((e) => e.includes("wasteSummary")));
 });
@@ -305,12 +290,7 @@ test("verifyLiveMonitor probes all 4 routes with injected fetchImpl and formats 
     },
   });
 
-  assert.deepEqual(requested, [
-    "/",
-    "/trends.html",
-    "/api/state",
-    "/api/bottlenecks",
-  ]);
+  assert.deepEqual(requested, ["/", "/trends.html", "/api/state", "/api/bottlenecks"]);
   assert.equal(passReport.ok, true);
   assert.equal(passReport.summary.passed, 4);
   assert.equal(passReport.summary.failed, 0);

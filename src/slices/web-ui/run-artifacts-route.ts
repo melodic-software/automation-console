@@ -3,6 +3,7 @@
  */
 
 import { existsSync, readdirSync } from "node:fs";
+
 import type { RunSummary } from "./console-types.ts";
 import {
   buildRunSummary,
@@ -46,8 +47,7 @@ function listAllRuns(options: RunArtifactsOptions): RouteJsonResponse {
     list.push(ev);
     eventsByRun.set(runId, list);
   };
-  const readLifecycle =
-    options.readLifecycleEvents ?? readLifecycleEventsFromFile;
+  const readLifecycle = options.readLifecycleEvents ?? readLifecycleEventsFromFile;
   for (const ev of readLifecycle(options.lifecycleEventsPath)) {
     addEvent(ev);
   }
@@ -63,10 +63,7 @@ function listAllRuns(options: RunArtifactsOptions): RouteJsonResponse {
         withFileTypes: true,
       })) {
         if (!RUN_ID_PATTERN.test(entry.name)) continue;
-        const resolved = resolveContainedRunDir(
-          options.runArtifactsDir,
-          entry.name,
-        );
+        const resolved = resolveContainedRunDir(options.runArtifactsDir, entry.name);
         if (resolved.kind === "ok") {
           discoveredIds.add(entry.name);
           dirMap.set(entry.name, resolved.realPath);
@@ -91,8 +88,7 @@ function listAllRuns(options: RunArtifactsOptions): RouteJsonResponse {
   }
   summaries.sort(
     (a, b) =>
-      (b.recordedAt ?? "").localeCompare(a.recordedAt ?? "") ||
-      a.runId.localeCompare(b.runId),
+      (b.recordedAt ?? "").localeCompare(a.recordedAt ?? "") || a.runId.localeCompare(b.runId),
   );
   return {
     status: 200,
@@ -111,9 +107,7 @@ export function handleRunArtifactsRoute(
   if (pathname === "/api/runs") return listAllRuns(options);
   if (!pathname.startsWith("/api/runs/")) return null;
 
-  const suffixMatch = pathname.match(
-    /^\/api\/runs\/(.+)\/(transcript|result)$/u,
-  );
+  const suffixMatch = /^\/api\/runs\/(.+)\/(transcript|result)$/u.exec(pathname);
   if (!suffixMatch) {
     const rest = pathname.slice("/api/runs/".length);
     if (rest && !rest.includes("/") && !parseValidRunId(rest)) {
@@ -124,8 +118,7 @@ export function handleRunArtifactsRoute(
 
   const rawId = suffixMatch[1] ?? "";
   const kind = suffixMatch[2];
-  if (rawId.includes("/"))
-    return { status: 400, body: { error: "Invalid run ID" } };
+  if (rawId.includes("/")) return { status: 400, body: { error: "Invalid run ID" } };
   const runId = parseValidRunId(rawId);
   if (!runId) return { status: 400, body: { error: "Invalid run ID" } };
 
@@ -146,10 +139,7 @@ export function handleRunArtifactsRoute(
     let transcript: Record<string, unknown>[] = [];
     let truncated = false;
     if (runDir) {
-      const txCheck = resolveContainedFile(
-        runDir,
-        "canonical-transcript.v1.jsonl",
-      );
+      const txCheck = resolveContainedFile(runDir, "canonical-transcript.v1.jsonl");
       if (txCheck.kind === "escape") {
         return {
           status: 403,
@@ -157,10 +147,8 @@ export function handleRunArtifactsRoute(
         };
       }
       if (txCheck.kind === "ok") {
-        const maxBytes =
-          options.maxTranscriptBytes ?? DEFAULT_MAX_TRANSCRIPT_BYTES;
-        const maxLines =
-          options.maxTranscriptLines ?? DEFAULT_MAX_TRANSCRIPT_LINES;
+        const maxBytes = options.maxTranscriptBytes ?? DEFAULT_MAX_TRANSCRIPT_BYTES;
+        const maxLines = options.maxTranscriptLines ?? DEFAULT_MAX_TRANSCRIPT_LINES;
         try {
           const readRes = readBoundedUtf8(txCheck.realPath, maxBytes, false);
           const parsed = parseJsonlRecords(readRes.text, maxLines, {

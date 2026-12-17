@@ -1,20 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import {
-  createGitHubEtagClient,
-  createMonitorDaemon,
-  loadMonitorConfig,
-} from "./index.ts";
+
+import { createGitHubEtagClient, createMonitorDaemon, loadMonitorConfig } from "./index.ts";
 import { createRepoPartitionedCache } from "./repo-partitioned-cache.ts";
 
 const RESET_ISO = "2026-12-13T20:00:00.000Z";
@@ -24,9 +15,7 @@ const RESET_SEC = String(Date.parse(RESET_ISO) / 1000);
  * GitHub stand-in that answers every list with an ETag, honors If-None-Match with
  * `304`, and counts what it served so tests can compare against the monitor's view.
  */
-function createGitHub(
-  budget: { readonly remaining?: string; readonly limit?: string } = {},
-) {
+function createGitHub(budget: { readonly remaining?: string; readonly limit?: string } = {}) {
   const served = { full: 0, notModified: 0, conditional: 0 };
   const fetchImpl: typeof fetch = async (url, init) => {
     const target = String(url);
@@ -130,10 +119,7 @@ test("the ETag cache survives a restart, so the first cycle after it sends If-No
     await restarted.runCycle();
     restarted.stop();
     assert.ok(after.served.notModified > 0);
-    assert.equal(
-      restarted.getState().budget.notModifiedHits,
-      after.served.notModified,
-    );
+    assert.equal(restarted.getState().budget.notModifiedHits, after.served.notModified);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -156,9 +142,7 @@ test("an unwritable ETag cache file is reported as a cycle error instead of fail
 
     assert.equal(state.collector.cycleCount, 1);
     assert.ok(
-      state.collector.errors.some((e) =>
-        e.message.startsWith("ETag disk cache write failed:"),
-      ),
+      state.collector.errors.some((e) => e.message.startsWith("ETag disk cache write failed:")),
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -191,9 +175,7 @@ test("the client refuses requests below the budget reserve until the rate-limit 
     /GitHub API budget reserve: 1999 of 5000 rest requests left, below the reserve of 2000\. Collection resumes after 2026-12-13T20:00:00\.000Z\./u,
   );
   await assert.rejects(
-    () =>
-      client.downloadBinary?.("/repos/acme/app/actions/artifacts/1/zip") ??
-      Promise.resolve(),
+    () => client.downloadBinary?.("/repos/acme/app/actions/artifacts/1/zip") ?? Promise.resolve(),
     /budget reserve/u,
   );
   assert.equal(calls, 1);
@@ -237,19 +219,14 @@ test("a scheduled cycle below the reserve is skipped, logged, and shown as budge
   });
 
   const throttled = await daemon.runCycle();
-  assert.ok(
-    throttled.errors.some((e) => /GitHub API budget reserve/u.test(e.message)),
-  );
+  assert.ok(throttled.errors.some((e) => /GitHub API budget reserve/u.test(e.message)));
   const collection = daemon.getState().collector.collection;
   assert.equal(collection?.state, "budget-reserve");
   assert.equal(collection?.resumeAt, RESET_ISO);
 
   const callsBeforeStart = github.served.full + github.served.notModified;
   await daemon.start();
-  assert.equal(
-    github.served.full + github.served.notModified,
-    callsBeforeStart,
-  );
+  assert.equal(github.served.full + github.served.notModified, callsBeforeStart);
   assert.equal(daemon.getState().collector.cycleCount, 1);
   assert.match(
     lines.at(-1) ?? "",
@@ -309,10 +286,7 @@ test("switching collection off persists, stops event cycles, and survives a rest
     await resumed;
     assert.equal(restarted.getState().collector.cycleCount, 1);
     assert.equal(restarted.getState().collector.pollIntervalMs, 300_000);
-    assert.throws(
-      () => restarted.updateSettings({ pollIntervalMs: 5000 }),
-      RangeError,
-    );
+    assert.throws(() => restarted.updateSettings({ pollIntervalMs: 5000 }), RangeError);
 
     const reset = restarted.updateSettings({ reset: true });
     assert.equal(reset.collector.collection?.source, "config");

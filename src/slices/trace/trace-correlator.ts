@@ -3,10 +3,7 @@
  * Zero I/O.
  */
 
-import {
-  escapeTableCell,
-  formatSchemaJson,
-} from "../../shared/ndjson-format.ts";
+import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
 import { normalizeConsoleTelemetryRecord } from "../../shared/telemetry-normalizer.ts";
 import type {
   CorrelatedTraceTimeline,
@@ -48,9 +45,7 @@ export interface RenderTraceOptions {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : null;
+  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
 /**
@@ -89,8 +84,7 @@ function mergeSpanNodes(
   incomingSource: SpanSourceKind,
   incoming: TraceSpanNode,
 ): DedupedSpanEntry {
-  const preferIncoming =
-    existing.source === "lane-outcome" && incomingSource === "otlp";
+  const preferIncoming = existing.source === "lane-outcome" && incomingSource === "otlp";
   const primary = preferIncoming ? incoming : existing.node;
   const secondary = preferIncoming ? existing.node : incoming;
 
@@ -99,19 +93,13 @@ function mergeSpanNodes(
     : isPositiveDuration(secondary.durationMs)
       ? secondary.durationMs
       : (primary.durationMs ?? secondary.durationMs);
-  const status =
-    primary.status && primary.status !== "unknown"
-      ? primary.status
-      : secondary.status;
+  const status = primary.status && primary.status !== "unknown" ? primary.status : secondary.status;
   const entityKind = primary.entityKind ?? secondary.entityKind;
   const entityId = primary.entityId ?? secondary.entityId;
   const repository = primary.repository ?? secondary.repository;
 
   return {
-    source:
-      existing.source === "otlp" || incomingSource === "otlp"
-        ? "otlp"
-        : "lane-outcome",
+    source: existing.source === "otlp" || incomingSource === "otlp" ? "otlp" : "lane-outcome",
     node: Object.freeze({
       spanId: primary.spanId,
       parentSpanId: primary.parentSpanId ?? secondary.parentSpanId,
@@ -132,16 +120,10 @@ function mergeSpanNodes(
  * Extract normalized `TraceSpanNode` records from OTLP `resourceSpans` or `lane-outcome` JSONL records,
  * deduplicating paired records that share `(traceId, spanId)`.
  */
-function collectSpansByTrace(
-  records: readonly object[],
-): Map<string, TraceSpanNode[]> {
+function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanNode[]> {
   const byTrace = new Map<string, Map<string, DedupedSpanEntry>>();
 
-  const pushSpan = (
-    traceId: string,
-    source: SpanSourceKind,
-    node: TraceSpanNode,
-  ): void => {
+  const pushSpan = (traceId: string, source: SpanSourceKind, node: TraceSpanNode): void => {
     let traceSpans = byTrace.get(traceId);
     if (!traceSpans) {
       traceSpans = new Map<string, DedupedSpanEntry>();
@@ -168,11 +150,7 @@ function collectSpansByTrace(
           const spans = Array.isArray(ss?.spans) ? ss.spans : [];
           for (const spEntry of spans) {
             const sp = asRecord(spEntry);
-            if (
-              !sp ||
-              typeof sp.traceId !== "string" ||
-              typeof sp.spanId !== "string"
-            ) {
+            if (!sp || typeof sp.traceId !== "string" || typeof sp.spanId !== "string") {
               continue;
             }
             const attrs = readOtlpAttributes(sp.attributes);
@@ -182,15 +160,11 @@ function collectSpansByTrace(
               rsAttrs["automation.repository"] ??
               rsAttrs["vcs.repository.name"];
             const otlpRepo =
-              typeof repoAttr === "string" && repoAttr.trim() !== ""
-                ? repoAttr.trim()
-                : undefined;
+              typeof repoAttr === "string" && repoAttr.trim() !== "" ? repoAttr.trim() : undefined;
             const startMs = parseUnixNanoMs(sp.startTimeUnixNano);
             const endMs = parseUnixNanoMs(sp.endTimeUnixNano);
             const durationMs =
-              startMs !== null && endMs !== null && endMs >= startMs
-                ? endMs - startMs
-                : null;
+              startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : null;
             const spStatus = asRecord(sp.status);
             pushSpan(
               sp.traceId,
@@ -202,25 +176,15 @@ function collectSpansByTrace(
                     ? sp.parentSpanId
                     : null,
                 name: typeof sp.name === "string" ? sp.name : "span",
-                stage:
-                  attrs["automation.stage"] ??
-                  attrs["cicd.pipeline.stage"] ??
-                  "",
-                lane:
-                  attrs["automation.capability"] ??
-                  attrs["cicd.pipeline.task.name"] ??
-                  "",
+                stage: attrs["automation.stage"] ?? attrs["cicd.pipeline.stage"] ?? "",
+                lane: attrs["automation.capability"] ?? attrs["cicd.pipeline.task.name"] ?? "",
                 status:
                   attrs["automation.status"] ??
                   attrs["cicd.pipeline.task.run.result"] ??
-                  (spStatus?.code === OTLP_ERROR_STATUS_CODE
-                    ? "failure"
-                    : "success"),
+                  (spStatus?.code === OTLP_ERROR_STATUS_CODE ? "failure" : "success"),
                 durationMs,
                 recordedAt:
-                  endMs !== null && Number.isFinite(endMs)
-                    ? new Date(endMs).toISOString()
-                    : "",
+                  endMs !== null && Number.isFinite(endMs) ? new Date(endMs).toISOString() : "",
                 ...(otlpRepo ? { repository: otlpRepo } : {}),
                 ...(attrs["automation.entity.kind"]
                   ? { entityKind: attrs["automation.entity.kind"] }
@@ -243,8 +207,7 @@ function collectSpansByTrace(
       typeof normalized.spanId === "string"
     ) {
       const outcomeRepo =
-        typeof normalized.repository === "string" &&
-        normalized.repository.trim() !== ""
+        typeof normalized.repository === "string" && normalized.repository.trim() !== ""
           ? normalized.repository.trim()
           : undefined;
       pushSpan(
@@ -253,32 +216,20 @@ function collectSpansByTrace(
         Object.freeze({
           spanId: normalized.spanId,
           parentSpanId:
-            typeof normalized.parentSpanId === "string" &&
-            normalized.parentSpanId !== ""
+            typeof normalized.parentSpanId === "string" && normalized.parentSpanId !== ""
               ? normalized.parentSpanId
               : null,
           name: `lane-outcome.${String(normalized.lane ?? "unknown")}`,
           stage: typeof normalized.stage === "string" ? normalized.stage : "",
           lane: typeof normalized.lane === "string" ? normalized.lane : "",
-          status:
-            typeof normalized.outcome === "string"
-              ? normalized.outcome
-              : "unknown",
-          durationMs:
-            typeof normalized.durationMs === "number"
-              ? normalized.durationMs
-              : null,
-          recordedAt:
-            typeof normalized.recordedAt === "string"
-              ? normalized.recordedAt
-              : "",
+          status: typeof normalized.outcome === "string" ? normalized.outcome : "unknown",
+          durationMs: typeof normalized.durationMs === "number" ? normalized.durationMs : null,
+          recordedAt: typeof normalized.recordedAt === "string" ? normalized.recordedAt : "",
           ...(outcomeRepo ? { repository: outcomeRepo } : {}),
           ...(typeof normalized.entityKind === "string"
             ? { entityKind: normalized.entityKind }
             : {}),
-          ...(typeof normalized.entityId === "string"
-            ? { entityId: normalized.entityId }
-            : {}),
+          ...(typeof normalized.entityId === "string" ? { entityId: normalized.entityId } : {}),
         }),
       );
     }
@@ -322,10 +273,7 @@ export function queryTraces(
     const entityKind = firstWithEntity?.entityKind ?? null;
     const entityId = firstWithEntity?.entityId ?? null;
 
-    if (
-      options.entityKind &&
-      !spans.some((s) => s.entityKind === options.entityKind)
-    ) {
+    if (options.entityKind && !spans.some((s) => s.entityKind === options.entityKind)) {
       continue;
     }
     if (
@@ -362,10 +310,7 @@ export function renderTraceOutput(
   options: RenderTraceOptions = {},
 ): string {
   if (!options.pretty) {
-    return formatSchemaJson(
-      { kind: "trace", ...report },
-      { ndjson: Boolean(options.ndjson) },
-    );
+    return formatSchemaJson({ kind: "trace", ...report }, { ndjson: Boolean(options.ndjson) });
   }
   const lines = [
     "### Correlated OTel Traces",
@@ -376,8 +321,7 @@ export function renderTraceOutput(
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const tr of report.traces) {
-    const entity =
-      tr.entityKind && tr.entityId ? `${tr.entityKind}#${tr.entityId}` : "n/a";
+    const entity = tr.entityKind && tr.entityId ? `${tr.entityKind}#${tr.entityId}` : "n/a";
     for (const sp of tr.spans) {
       const dur = sp.durationMs === null ? "n/a" : `${sp.durationMs} ms`;
       lines.push(

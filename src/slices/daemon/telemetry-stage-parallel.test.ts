@@ -24,8 +24,7 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
   let maxZipInFlight = 0;
   const downloadedArtifactIds: number[] = [];
   const workflowStageCalls: string[] = [];
-  const warnings: { readonly repository: string; readonly message: string }[] =
-    [];
+  const warnings: { readonly repository: string; readonly message: string }[] = [];
 
   const manyArtifacts = Array.from({ length: 26 }, (_, idx) => ({
     id: 9000 + idx,
@@ -272,11 +271,7 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
     observedAt: "2026-12-05T12:00:00Z",
   });
 
-  assert.equal(
-    warnings.length,
-    0,
-    "404 on missing stage workflow must not warn",
-  );
+  assert.equal(warnings.length, 0, "404 on missing stage workflow must not warn");
   assert.ok(
     maxRepoInFlight > 1 && maxRepoInFlight <= 4,
     `expected per-repo telemetry concurrency in (1..4], got ${maxRepoInFlight}`,
@@ -313,16 +308,12 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
   );
   assert.ok(
     workflowStageCalls.some((u) =>
-      u.includes(
-        "/repos/acme/busy/actions/workflows/triage-work-item.yml/runs?per_page=10",
-      ),
+      u.includes("/repos/acme/busy/actions/workflows/triage-work-item.yml/runs?per_page=10"),
     ),
   );
   assert.ok(
     workflowStageCalls.some((u) =>
-      u.includes(
-        "/repos/acme/busy/actions/workflows/explore.yml/runs?per_page=10",
-      ),
+      u.includes("/repos/acme/busy/actions/workflows/explore.yml/runs?per_page=10"),
     ),
   );
 
@@ -333,15 +324,10 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
   const rollup = computeKpiRollup(events1, {
     generatedAt: "2026-12-05T12:00:00Z",
   });
-  const stages = summarizeLifecycleStages(traces, status, rollup, [
-    busyConvention,
-  ]);
+  const stages = summarizeLifecycleStages(traces, status, rollup, [busyConvention]);
   assert.equal(stages.length, 7);
   for (const stage of stages) {
-    assert.ok(
-      stage.spanCount >= 1,
-      `expected populated span count for stage ${stage.id}`,
-    );
+    assert.ok(stage.spanCount >= 1, `expected populated span count for stage ${stage.id}`);
   }
 
   const hitsBeforeCycle2 = client.getBudgetState().notModifiedHits;

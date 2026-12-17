@@ -111,10 +111,7 @@ test("AUTOMATION_LIFECYCLE_STAGES derives all 7 active stages in canonical order
       `missing capability metadata ${stage.workflowLane}`,
     );
   }
-  assert.equal(
-    resolveLifecycleStageId("security-review", "pull-request-review"),
-    "pr-pipeline",
-  );
+  assert.equal(resolveLifecycleStageId("security-review", "pull-request-review"), "pr-pipeline");
   assert.equal(resolveLifecycleStageId("implement", "work"), "work");
   assert.equal(resolveLifecycleStageId("unknown-stage", "unknown-lane"), null);
 });
@@ -250,10 +247,7 @@ test("renderAutomationDashboardHtml renders all 7 active stages, 10 KPI cards, i
     "rate-limit-headroom",
     "skip-repeat",
   ]) {
-    assert.ok(
-      html.includes(`data-kpi="${kpiId}"`),
-      `missing KPI card ${kpiId}`,
-    );
+    assert.ok(html.includes(`data-kpi="${kpiId}"`), `missing KPI card ${kpiId}`);
   }
   assert.match(html, /<svg class="stage-chart"/u);
   assert.match(html, /<svg class="sparkline"/u);
@@ -368,10 +362,9 @@ test("renderAutomationDashboardHtml handles empty inputs and standalone KpiRollu
     assert.ok(emptyHtml.includes(`data-stage="${stage.id}"`));
   }
 
-  const rollup = computeKpiRollup(
-    [{ kind: "e2e-lead-time", leadTimeMs: 300_000 }],
-    { generatedAt: "2026-12-05T15:00:00Z" },
-  );
+  const rollup = computeKpiRollup([{ kind: "e2e-lead-time", leadTimeMs: 300_000 }], {
+    generatedAt: "2026-12-05T15:00:00Z",
+  });
   const fromRollup = renderAutomationDashboardHtml(rollup);
   assert.match(fromRollup, /5\.0m \/ 5\.0m/u);
 
@@ -611,15 +604,9 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
   assert.equal(byId.get("merge-queue")?.primaryValue, "No data yet");
   assert.equal(byId.get("token-usage")?.primaryValue, "No data yet");
   assert.equal(byId.get("perf-budget")?.primaryValue, "No data yet");
-  assert.match(
-    byId.get("open-prs-blockers")?.primaryValue ?? "",
-    /2 PRs \/ 1 findings/u,
-  );
+  assert.match(byId.get("open-prs-blockers")?.primaryValue ?? "", /2 PRs \/ 1 findings/u);
   assert.match(byId.get("open-prs-blockers")?.detail ?? "", /oldest 4\.0d/u);
-  assert.equal(
-    byId.get("rate-limit-headroom")?.primaryValue,
-    "90.0% (4500/5000)",
-  );
+  assert.equal(byId.get("rate-limit-headroom")?.primaryValue, "90.0% (4500/5000)");
   assert.equal(byId.get("skip-repeat")?.primaryValue, "No data yet");
 
   const checksById = new Map(vm.validationChecks.map((c) => [c.id, c]));
@@ -656,9 +643,7 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
       errors: [],
     },
   });
-  const failedAuthCheck = failedTokenVm.validationChecks.find(
-    (c) => c.id === "auth-token",
-  );
+  const failedAuthCheck = failedTokenVm.validationChecks.find((c) => c.id === "auth-token");
   assert.equal(failedAuthCheck?.status, "fail");
   assert.equal(failedAuthCheck?.value, "token-cmd-failed");
   assert.equal(failedTokenVm.overallTone, "danger");
@@ -737,9 +722,7 @@ test("html-renderer displays section badges, caps traces at 60 newest spans, cap
     { traces, worktrees: manyWorktrees },
     { generatedAt: "2026-12-05T15:00:00Z", apiStateUrl: "/api/state" },
   );
-  const telemetryCheck = vm.validationChecks.find(
-    (c) => c.id === "telemetry-freshness",
-  );
+  const telemetryCheck = vm.validationChecks.find((c) => c.id === "telemetry-freshness");
   assert.equal(telemetryCheck?.status, "pass");
   assert.equal(telemetryCheck?.value, "65 traces / 65 spans");
 
@@ -914,9 +897,7 @@ test("buildDashboardViewModel computes 6-KPI Program DoD Scorecard across pendin
     },
     { generatedAt: observedAt },
   );
-  const partialById = new Map(
-    partialVm.dodScorecard.items.map((item) => [item.id, item]),
-  );
+  const partialById = new Map(partialVm.dodScorecard.items.map((item) => [item.id, item]));
   assert.equal(partialById.get("pr-ci-reliability")?.status, "pending");
   assert.equal(partialById.get("merge-queue-health")?.status, "pending");
 
@@ -933,9 +914,7 @@ test("buildDashboardViewModel computes 6-KPI Program DoD Scorecard across pendin
     },
     { generatedAt: observedAt },
   );
-  const redMainItem = redMainVm.dodScorecard.items.find(
-    (item) => item.id === "merge-queue-health",
-  );
+  const redMainItem = redMainVm.dodScorecard.items.find((item) => item.id === "merge-queue-health");
   assert.equal(redMainItem?.status, "fail");
 });
 
@@ -961,10 +940,7 @@ test("renderAutomationDashboardHtml renders Program DoD Scorecard and Micro Perf
     ],
   });
 
-  const html = renderAutomationDashboardHtml(
-    { bottlenecks },
-    { generatedAt: observedAt },
-  );
+  const html = renderAutomationDashboardHtml({ bottlenecks }, { generatedAt: observedAt });
 
   assert.match(html, /data-section="dod-scorecard"/u);
   assert.match(html, /data-dod-kpi="e2e-lead-time"/u);

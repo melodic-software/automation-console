@@ -37,19 +37,14 @@ export interface SparklineOptions {
 /**
  * Render an accessible inline SVG sparkline polyline with subtle area fill.
  */
-export function renderSparklineSvg(
-  values: readonly number[],
-  options: SparklineOptions,
-): string {
+export function renderSparklineSvg(values: readonly number[], options: SparklineOptions): string {
   const width = options.width ?? 160;
   const height = options.height ?? 32;
   const pad = 3;
   const toneColor = TONE_COLOR_VAR[options.tone ?? "neutral"];
   const label = escapeAttr(options.ariaLabel);
 
-  const clean = values.filter(
-    (v) => typeof v === "number" && Number.isFinite(v),
-  );
+  const clean = values.filter((v) => typeof v === "number" && Number.isFinite(v));
   if (clean.length < 2) {
     const midY = (height / 2).toFixed(1);
     return `<svg class="sparkline" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${label}"><line x1="${pad}" y1="${midY}" x2="${width - pad}" y2="${midY}" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="3 3" /></svg>`;
@@ -73,9 +68,7 @@ export function renderSparklineSvg(
   const last = coords[coords.length - 1];
   const baselineY = (height - pad).toFixed(1);
   const areaPoints =
-    first && last
-      ? `${first.x},${baselineY} ${pointsAttr} ${last.x},${baselineY}`
-      : pointsAttr;
+    first && last ? `${first.x},${baselineY} ${pointsAttr} ${last.x},${baselineY}` : pointsAttr;
 
   return `<svg class="sparkline" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${label}"><polygon points="${areaPoints}" fill="${toneColor}" fill-opacity="0.14" /><polyline fill="none" stroke="${toneColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pointsAttr}" />${last ? `<circle cx="${last.x}" cy="${last.y}" r="2.5" fill="${toneColor}" />` : ""}</svg>`;
 }
@@ -90,10 +83,7 @@ export interface MeterBarOptions {
 /**
  * Render an accessible inline SVG horizontal meter bar for ratios in `[0, 1]`.
  */
-export function renderMeterBarSvg(
-  ratio: number | null,
-  options: MeterBarOptions,
-): string {
+export function renderMeterBarSvg(ratio: number | null, options: MeterBarOptions): string {
   const width = options.width ?? 160;
   const height = options.height ?? 10;
   const clamped = ratio === null ? 0 : clamp01(ratio);
@@ -124,10 +114,7 @@ export function renderStackedBarSvg(
   const width = options.width ?? 160;
   const height = options.height ?? 10;
   const label = escapeAttr(options.ariaLabel);
-  const total = segments.reduce(
-    (sum, s) => sum + Math.max(0, toFiniteNumber(s.value)),
-    0,
-  );
+  const total = segments.reduce((sum, s) => sum + Math.max(0, toFiniteNumber(s.value)), 0);
 
   if (total <= 0) {
     return `<svg class="meter-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${label}"><rect x="0" y="0" width="${width}" height="${height}" rx="5" fill="var(--surface-track)" /></svg>`;
@@ -152,9 +139,7 @@ export function renderStackedBarSvg(
 /**
  * Render an inline SVG horizontal activity bar chart covering all 7 active automation lifecycle stages.
  */
-export function renderStagePipelineSvg(
-  stages: readonly StageMetricsSummary[],
-): string {
+export function renderStagePipelineSvg(stages: readonly StageMetricsSummary[]): string {
   const rowHeight = 26;
   const topPad = 8;
   const labelW = 110;
@@ -163,17 +148,11 @@ export function renderStagePipelineSvg(
   const width = labelW + barMaxW + countW + 16;
   const height = topPad * 2 + stages.length * rowHeight;
 
-  const maxSpans = Math.max(
-    1,
-    ...stages.map((s) => Math.max(0, toFiniteNumber(s.spanCount))),
-  );
+  const maxSpans = Math.max(1, ...stages.map((s) => Math.max(0, toFiniteNumber(s.spanCount))));
   const rows = stages.map((stage, idx) => {
     const y = topPad + idx * rowHeight;
     const spanCount = Math.max(0, toFiniteNumber(stage.spanCount));
-    const barW =
-      spanCount > 0
-        ? Math.max(6, Math.round((spanCount / maxSpans) * barMaxW))
-        : 0;
+    const barW = spanCount > 0 ? Math.max(6, Math.round((spanCount / maxSpans) * barMaxW)) : 0;
     const color = TONE_COLOR_VAR[stage.tone];
     const stageLabel = escapeAttr(stage.id);
     const countLabel = escapeAttr(`${spanCount} spans`);

@@ -5,6 +5,7 @@
  */
 
 import process from "node:process";
+
 import {
   HELP_TEXT,
   loadSnapshotFile,
@@ -14,20 +15,11 @@ import {
   VERSION,
 } from "./cli-args.ts";
 import { runDashboardCommand } from "./cli-dashboard.ts";
-import {
-  parseDashboardPort,
-  parsePositiveIntFlag,
-} from "./cli-dashboard-input.ts";
-import {
-  bridgeDaemonEventsToSse,
-  buildLiveServerExtensions,
-} from "./cli-live-events.ts";
+import { parseDashboardPort, parsePositiveIntFlag } from "./cli-dashboard-input.ts";
+import { bridgeDaemonEventsToSse, buildLiveServerExtensions } from "./cli-live-events.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type { RepoSnapshotInput } from "./shared/types.ts";
-import {
-  analyzeBottlenecks,
-  renderBottlenecksOutput,
-} from "./slices/bottlenecks/index.ts";
+import { analyzeBottlenecks, renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";
 import {
   computeMainRedBreakdown,
   createMonitorDaemon,
@@ -37,16 +29,10 @@ import {
   readJsonlRecords,
   resolveDefaultArtifactCachePath,
 } from "./slices/daemon/index.ts";
-import {
-  computeFleetStatus,
-  renderStatusOutput,
-} from "./slices/status/index.ts";
+import { computeFleetStatus, renderStatusOutput } from "./slices/status/index.ts";
 import { queryTraces, renderTraceOutput } from "./slices/trace/index.ts";
 import { startDashboardServer } from "./slices/web-ui/index.ts";
-import {
-  auditWorktrees,
-  renderWorktreeAuditOutput,
-} from "./slices/worktree-audit/index.ts";
+import { auditWorktrees, renderWorktreeAuditOutput } from "./slices/worktree-audit/index.ts";
 
 export interface RunCliRuntime {
   readonly cwd?: string;
@@ -92,10 +78,7 @@ export async function runCli(
   const observedAt = runtime.observedAt ?? new Date().toISOString();
 
   const fileConfig = loadMonitorConfig(values.config);
-  const configuredRepos = [
-    ...fileConfig.repositories,
-    ...parseRepoFlags(values.repo),
-  ];
+  const configuredRepos = [...fileConfig.repositories, ...parseRepoFlags(values.repo)];
   const org = values.org?.trim() || fileConfig.org;
   const since = values.since?.trim() || fileConfig.since;
   let sinceCutoffMs: number | null = null;
@@ -103,20 +86,14 @@ export async function runCli(
     try {
       sinceCutoffMs = parseSinceCutoff(since)?.ms ?? null;
     } catch {
-      throw new RangeError(
-        `--since must be a valid ISO-8601 timestamp (got "${since}")`,
-      );
+      throw new RangeError(`--since must be a valid ISO-8601 timestamp (got "${since}")`);
     }
   }
   const tokenCmd = values["token-cmd"]?.trim() || undefined;
   const reposRoot = values["repos-root"]?.trim() || undefined;
-  const parsedStaleDays = values["stale-days"]
-    ? Number(values["stale-days"])
-    : undefined;
+  const parsedStaleDays = values["stale-days"] ? Number(values["stale-days"]) : undefined;
   const staleDays =
-    parsedStaleDays !== undefined && Number.isFinite(parsedStaleDays)
-      ? parsedStaleDays
-      : undefined;
+    parsedStaleDays !== undefined && Number.isFinite(parsedStaleDays) ? parsedStaleDays : undefined;
   const resolveCollection = () =>
     resolveCollectionConfig(values, runtime.env ?? process.env, fileConfig);
   const log =
@@ -142,7 +119,7 @@ export async function runCli(
       ...(since ? { since } : {}),
       ...(tokenCmd ? { tokenCmd } : {}),
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
-      ...(runtime.token !== undefined ? { token: runtime.token } : {}),
+      ...(runtime.token === undefined ? {} : { token: runtime.token }),
     });
     const state = await daemon.runCycle();
     daemon.stop();
@@ -153,10 +130,7 @@ export async function runCli(
     };
   }
 
-  const perfBudgetMs = parsePositiveIntFlag(
-    values["perf-budget-ms"],
-    "--perf-budget-ms",
-  );
+  const perfBudgetMs = parsePositiveIntFlag(values["perf-budget-ms"], "--perf-budget-ms");
 
   if (command === "bottlenecks") {
     const events = values.telemetry
@@ -176,12 +150,10 @@ export async function runCli(
         ...(tokenCmd ? { tokenCmd } : {}),
         ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
         ...(since ? { since } : {}),
-        ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
-        ...(Number.isFinite(parsedObservedAtMs)
-          ? { nowMs: () => parsedObservedAtMs }
-          : {}),
+        ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
+        ...(Number.isFinite(parsedObservedAtMs) ? { nowMs: () => parsedObservedAtMs } : {}),
         ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
-        ...(runtime.token !== undefined ? { token: runtime.token } : {}),
+        ...(runtime.token === undefined ? {} : { token: runtime.token }),
       });
       const state = await daemon.runCycle();
       daemon.stop();
@@ -198,7 +170,7 @@ export async function runCli(
       observedAt,
       mainRedDurationMs: mainRed.mainRedDurationMs,
       mainRedByRepo: mainRed.mainRedByRepo,
-      ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
+      ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
     });
     return {
       exitCode: 0,
@@ -214,11 +186,7 @@ export async function runCli(
           sinceCutoffMs,
         )
       : [];
-    const entityKind = values.pr
-      ? "pr"
-      : values.issue
-        ? "issue"
-        : values["entity-kind"];
+    const entityKind = values.pr ? "pr" : values.issue ? "issue" : values["entity-kind"];
     const entityId = values.pr ?? values.issue ?? values["entity-id"];
     const report = queryTraces(records, {
       ...(values["trace-id"] ? { traceId: values["trace-id"] } : {}),
@@ -237,7 +205,7 @@ export async function runCli(
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
     const report = auditWorktrees({
       repoDir,
-      ...(staleDays !== undefined ? { staleDays } : {}),
+      ...(staleDays === undefined ? {} : { staleDays }),
       ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
       observedAt,
     });
@@ -257,7 +225,7 @@ export async function runCli(
       ...(values.output ? { outputPath: values.output } : {}),
       serve: Boolean(values.serve),
       host: values.bind ?? values.host ?? "127.0.0.1",
-      ...(values.port !== undefined ? { portRaw: values.port } : {}),
+      ...(values.port === undefined ? {} : { portRaw: values.port }),
       collection,
       log,
       once: Boolean(values.once),
@@ -265,27 +233,21 @@ export async function runCli(
       ndjson,
       ...(values.title ? { title: values.title } : {}),
       ...(values.theme ? { themeRaw: values.theme } : {}),
-      ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
+      ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
       observedAt,
       ...(org ? { org } : {}),
       ...(since ? { since } : {}),
       ...(tokenCmd ? { tokenCmd } : {}),
       ...(reposRoot ? { reposRoot } : {}),
-      ...(staleDays !== undefined ? { staleDays } : {}),
+      ...(staleDays === undefined ? {} : { staleDays }),
       ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
       configuredRepos,
       loadSnapshotFile,
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
-      ...(runtime.token !== undefined ? { token: runtime.token } : {}),
-      ...(runtime.cacheFilePath !== undefined
-        ? { cacheFilePath: runtime.cacheFilePath }
-        : {}),
-      ...(values["events-file"]
-        ? { lifecycleEventsPath: values["events-file"] }
-        : {}),
-      ...(values["artifacts-dir"]
-        ? { runArtifactsDir: values["artifacts-dir"] }
-        : {}),
+      ...(runtime.token === undefined ? {} : { token: runtime.token }),
+      ...(runtime.cacheFilePath === undefined ? {} : { cacheFilePath: runtime.cacheFilePath }),
+      ...(values["events-file"] ? { lifecycleEventsPath: values["events-file"] } : {}),
+      ...(values["artifacts-dir"] ? { runArtifactsDir: values["artifacts-dir"] } : {}),
       ...(values["hil-repo"] ? { hilRepos: values["hil-repo"] } : {}),
     });
   }
@@ -296,11 +258,11 @@ export async function runCli(
     const host = values.bind ?? values.host ?? "127.0.0.1";
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
     const cacheFilePath =
-      runtime.cacheFilePath !== undefined
-        ? runtime.cacheFilePath
-        : runtime.fetchImpl || process.env.NODE_TEST_CONTEXT
+      runtime.cacheFilePath === undefined
+        ? runtime.fetchImpl || process.env.NODE_TEST_CONTEXT
           ? null
-          : resolveDefaultArtifactCachePath();
+          : resolveDefaultArtifactCachePath()
+        : runtime.cacheFilePath;
     const daemon = createMonitorDaemon({
       repos: configuredRepos,
       ...(org ? { org } : {}),
@@ -308,13 +270,13 @@ export async function runCli(
       ...(tokenCmd ? { tokenCmd } : {}),
       ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
       ...(reposRoot ? { reposRoot } : {}),
-      ...(staleDays !== undefined ? { staleDays } : {}),
+      ...(staleDays === undefined ? {} : { staleDays }),
       ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
       ...collection,
       cacheFilePath,
       log,
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
-      ...(runtime.token !== undefined ? { token: runtime.token } : {}),
+      ...(runtime.token === undefined ? {} : { token: runtime.token }),
     });
     await daemon.start();
     const getWorktrees = () => {
@@ -323,7 +285,7 @@ export async function runCli(
       try {
         return auditWorktrees({
           repoDir,
-          ...(staleDays !== undefined ? { staleDays } : {}),
+          ...(staleDays === undefined ? {} : { staleDays }),
           ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
         });
       } catch {
@@ -335,10 +297,7 @@ export async function runCli(
       port,
       getSnapshot: () => ({ ...daemon.getState(), worktrees: getWorktrees() }),
       renderOptions: {
-        refreshIntervalSec: Math.max(
-          1,
-          Math.round(collection.pollIntervalMs / 1000),
-        ),
+        refreshIntervalSec: Math.max(1, Math.round(collection.pollIntervalMs / 1000)),
         apiStateUrl: "/api/state",
       },
       updateCollection: (change) => {
@@ -351,10 +310,7 @@ export async function runCli(
       }),
     });
 
-    const unbridgeEvents = bridgeDaemonEventsToSse(
-      daemon.events,
-      server.publishEvent,
-    );
+    const unbridgeEvents = bridgeDaemonEventsToSse(daemon.events, server.publishEvent);
     const payload = {
       kind: "serve",
       url: server.url,

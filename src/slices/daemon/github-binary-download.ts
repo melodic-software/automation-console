@@ -17,10 +17,7 @@ export function isRetryableGitHubResponse(
 ): boolean {
   if (isRetryableHttpStatus(status)) return true;
   if (status !== 403) return false;
-  return (
-    headers["retry-after"] !== undefined ||
-    headers["x-ratelimit-remaining"]?.trim() === "0"
-  );
+  return headers["retry-after"] !== undefined || headers["x-ratelimit-remaining"]?.trim() === "0";
 }
 
 export function resolveGitHubRetryPlan(
@@ -64,10 +61,7 @@ export function resolveGitHubRetryPlan(
   };
 }
 
-import {
-  type RateLimitTracker,
-  resolveQuotaPool,
-} from "./rate-limit-tracker.ts";
+import { type RateLimitTracker, resolveQuotaPool } from "./rate-limit-tracker.ts";
 import { scrubToken } from "./token-provider.ts";
 
 export function normalizeResponseHeaders(
@@ -94,17 +88,12 @@ export function resolveTrustedApiUrl(
   label = "request",
 ): string {
   const baseOrigin = new URL(apiBaseUrl).origin;
-  const isAbsolute =
-    /^[a-z][a-z0-9+.-]*:/iu.test(routePath) || routePath.startsWith("//");
+  const isAbsolute = /^[a-z][a-z0-9+.-]*:/iu.test(routePath) || routePath.startsWith("//");
   const resolvedUrl = isAbsolute
     ? new URL(routePath, `${apiBaseUrl}/`)
-    : new URL(
-        `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`,
-      );
+    : new URL(`${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`);
   if (resolvedUrl.origin !== baseOrigin) {
-    throw new Error(
-      `Refused ${label} for untrusted origin "${resolvedUrl.origin}"`,
-    );
+    throw new Error(`Refused ${label} for untrusted origin "${resolvedUrl.origin}"`);
   }
   return resolvedUrl.toString();
 }
@@ -142,29 +131,21 @@ export async function downloadGitHubBinary(params: {
   async function readBoundedBinary(response: Response): Promise<Uint8Array> {
     if (!response.ok) {
       cancelResponseBody(response);
-      throw new Error(
-        scrubToken(`GitHub API HTTP ${response.status} on ${routePath}`, token),
-      );
+      throw new Error(scrubToken(`GitHub API HTTP ${response.status} on ${routePath}`, token));
     }
-    const lenHeader = normalizeResponseHeaders(response.headers)[
-      "content-length"
-    ];
+    const lenHeader = normalizeResponseHeaders(response.headers)["content-length"];
     if (
       lenHeader !== undefined &&
       /^\d+$/u.test(lenHeader) &&
       Number(lenHeader) > MAX_BINARY_BYTES
     ) {
       cancelResponseBody(response);
-      throw new Error(
-        `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
-      );
+      throw new Error(`Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`);
     }
     if (!response.body) {
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (bytes.byteLength > MAX_BINARY_BYTES) {
-        throw new Error(
-          `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
-        );
+        throw new Error(`Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`);
       }
       return bytes;
     }
@@ -179,9 +160,7 @@ export async function downloadGitHubBinary(params: {
         totalBytes += value.byteLength;
         if (totalBytes > MAX_BINARY_BYTES) {
           await reader.cancel().catch(() => {});
-          throw new Error(
-            `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
-          );
+          throw new Error(`Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`);
         }
         chunks.push(value);
       }
@@ -209,11 +188,7 @@ export async function downloadGitHubBinary(params: {
         signal,
       });
       const hdrs = normalizeResponseHeaders(response.headers);
-      quotaTracker.update(
-        resolveQuotaPool(routePath, url, hdrs),
-        hdrs,
-        nowMs(),
-      );
+      quotaTracker.update(resolveQuotaPool(routePath, url, hdrs), hdrs, nowMs());
       onRequestSent();
       if (response.status >= 300 && response.status < 400) {
         cancelResponseBody(response);
@@ -234,9 +209,7 @@ export async function downloadGitHubBinary(params: {
       };
     });
   } catch (error) {
-    throw new Error(
-      scrubToken(error instanceof Error ? error.message : String(error), token),
-    );
+    throw new Error(scrubToken(error instanceof Error ? error.message : String(error), token));
   }
 
   if (initialResult.kind === "bytes") {
@@ -246,12 +219,9 @@ export async function downloadGitHubBinary(params: {
   const redirectUrl = new URL(initialResult.location, url);
   const isLoopbackHttp =
     redirectUrl.protocol === "http:" &&
-    (redirectUrl.hostname === "127.0.0.1" ||
-      redirectUrl.hostname === "localhost");
+    (redirectUrl.hostname === "127.0.0.1" || redirectUrl.hostname === "localhost");
   if (redirectUrl.protocol !== "https:" && !isLoopbackHttp) {
-    throw new Error(
-      `Refused artifact redirect to unsupported protocol "${redirectUrl.protocol}"`,
-    );
+    throw new Error(`Refused artifact redirect to unsupported protocol "${redirectUrl.protocol}"`);
   }
   try {
     return await withManagedTimeout(timeoutMs, async (signal) => {
@@ -264,8 +234,6 @@ export async function downloadGitHubBinary(params: {
       return readBoundedBinary(finalResponse);
     });
   } catch (error) {
-    throw new Error(
-      scrubToken(error instanceof Error ? error.message : String(error), token),
-    );
+    throw new Error(scrubToken(error instanceof Error ? error.message : String(error), token));
   }
 }

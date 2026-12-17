@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
+
 import type {
   MonitoredRepoConfig,
   WorktreeAuditEntry,
@@ -39,9 +40,7 @@ export interface LocalWorktreeAuditInput {
 }
 
 export interface LocalWorktreeCollector {
-  readonly auditIfDue: (
-    input: LocalWorktreeAuditInput,
-  ) => WorktreeAuditReport | null;
+  readonly auditIfDue: (input: LocalWorktreeAuditInput) => WorktreeAuditReport | null;
   readonly getLastReport: () => WorktreeAuditReport | null;
   readonly getResolvedReposRoot: () => string | null;
 }
@@ -78,7 +77,7 @@ function defaultResolveGhqRoot(): string | null {
         timeout: GIT_TIMEOUT_MS,
       },
     ).trim();
-    return out !== "" ? out : null;
+    return out === "" ? null : out;
   } catch {
     return null;
   }
@@ -126,10 +125,7 @@ export function resolveLocalRepoCloneDir(
   return null;
 }
 
-function entryIssuePriority(
-  entry: WorktreeAuditEntry,
-  prunable: boolean,
-): number {
+function entryIssuePriority(entry: WorktreeAuditEntry, prunable: boolean): number {
   let score = 0;
   if (entry.dirty) score += 100;
   if (entry.locked) score += 50;
@@ -209,9 +205,7 @@ export function createLocalWorktreeCollector(
           a.row.item.path.localeCompare(b.row.item.path),
       )
       .slice(0, maxStatusChecksPerRepo);
-    const statusCheckIndexSet = new Set(
-      statusEligibleIndices.map(({ idx }) => idx),
-    );
+    const statusCheckIndexSet = new Set(statusEligibleIndices.map(({ idx }) => idx));
 
     const items: {
       readonly entry: WorktreeAuditEntry;
@@ -246,10 +240,7 @@ export function createLocalWorktreeCollector(
         }
       }
 
-      const ageDays =
-        mtimeMs !== null
-          ? Math.floor((currentNowMs - mtimeMs) / MS_PER_DAY)
-          : 0;
+      const ageDays = mtimeMs === null ? 0 : Math.floor((currentNowMs - mtimeMs) / MS_PER_DAY);
       const stale = missingOrPrunable || ageDays >= staleDays;
       if (stale) reasons.push(`stale (>=${staleDays}d or missing)`);
       if (item.detached) reasons.push("detached HEAD");
@@ -279,12 +270,8 @@ export function createLocalWorktreeCollector(
     return { items, dirtyCount, staleCount, lockedCount };
   }
 
-  function auditIfDue(
-    input: LocalWorktreeAuditInput,
-  ): WorktreeAuditReport | null {
-    const isDue =
-      input.cycleCount === 1 ||
-      (input.cycleCount - 1) % auditIntervalCycles === 0;
+  function auditIfDue(input: LocalWorktreeAuditInput): WorktreeAuditReport | null {
+    const isDue = input.cycleCount === 1 || (input.cycleCount - 1) % auditIntervalCycles === 0;
     if (!isDue) return lastReport;
 
     const reposRoot = getReposRoot();
@@ -309,11 +296,7 @@ export function createLocalWorktreeCollector(
       if (!repoDir || seenRepoDirs.has(repoDir)) continue;
       seenRepoDirs.add(repoDir);
       try {
-        const result = auditSingleRepo(
-          repoDir,
-          currentNowMs,
-          `${target.owner}/${target.repo}`,
-        );
+        const result = auditSingleRepo(repoDir, currentNowMs, `${target.owner}/${target.repo}`);
         auditedRepoCount += 1;
         dirtyCount += result.dirtyCount;
         staleCount += result.staleCount;
@@ -329,8 +312,7 @@ export function createLocalWorktreeCollector(
 
     allItems.sort(
       (a, b) =>
-        entryIssuePriority(b.entry, b.prunable) -
-          entryIssuePriority(a.entry, a.prunable) ||
+        entryIssuePriority(b.entry, b.prunable) - entryIssuePriority(a.entry, a.prunable) ||
         a.entry.path.localeCompare(b.entry.path),
     );
 

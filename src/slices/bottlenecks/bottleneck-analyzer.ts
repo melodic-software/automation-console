@@ -3,14 +3,8 @@
  * Zero I/O.
  */
 
-import {
-  computeKpiRollup,
-  renderKpiRollupMarkdown,
-} from "../../shared/kpi-rollup.ts";
-import {
-  escapeTableCell,
-  formatSchemaJson,
-} from "../../shared/ndjson-format.ts";
+import { computeKpiRollup, renderKpiRollupMarkdown } from "../../shared/kpi-rollup.ts";
+import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
 import type {
   BottleneckFinding,
   BottlenecksReport,
@@ -30,8 +24,11 @@ import {
   buildWasteBottlenecks,
 } from "./spend-bottlenecks.ts";
 
-const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> =
-  Object.freeze({ high: 3, medium: 2, low: 1 });
+const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> = Object.freeze({
+  high: 3,
+  medium: 2,
+  low: 1,
+});
 
 const LEAD_TIME_MEDIUM_MS = 14_400_000;
 const LEAD_TIME_HIGH_MS = 86_400_000;
@@ -59,33 +56,24 @@ export interface RenderBottlenecksOptions {
 /**
  * Analyze telemetry events and repository snapshots into ranked bottlenecks + KPI rollup.
  */
-export function analyzeBottlenecks(
-  input: AnalyzeBottlenecksInput = {},
-): BottlenecksReport {
+export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): BottlenecksReport {
   const observedAt = input.observedAt ?? new Date().toISOString();
   const events = input.events ?? [];
   const kpiRollup = computeKpiRollup(events, {
     generatedAt: observedAt,
-    ...(typeof input.perfBudgetMs === "number"
-      ? { perfBudgetMs: input.perfBudgetMs }
-      : {}),
+    ...(typeof input.perfBudgetMs === "number" ? { perfBudgetMs: input.perfBudgetMs } : {}),
   });
   const fleet = computeFleetStatus(input.repoSnapshots ?? [], { observedAt });
 
   const findings: BottleneckFinding[] = [];
 
-  if (
-    kpiRollup.e2eLeadTime.p90Ms !== null &&
-    kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_MEDIUM_MS
-  ) {
+  if (kpiRollup.e2eLeadTime.p90Ms !== null && kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_MEDIUM_MS) {
     findings.push(
       Object.freeze({
         id: "kpi-e2e-lead-time",
         category: "lead-time" as const,
         severity:
-          kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_HIGH_MS
-            ? ("high" as const)
-            : ("medium" as const),
+          kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_HIGH_MS ? ("high" as const) : ("medium" as const),
         summary: `E2E lead time p90 is ${Math.round(kpiRollup.e2eLeadTime.p90Ms / MS_PER_MINUTE)}m`,
         metricValue: kpiRollup.e2eLeadTime.p90Ms,
       }),
@@ -107,10 +95,7 @@ export function analyzeBottlenecks(
       Object.freeze({
         id: "kpi-ci-hold-churn",
         category: "ci-hold-churn" as const,
-        severity:
-          kpiRollup.prCiHoldChurn.churnRate >= 1
-            ? ("high" as const)
-            : ("medium" as const),
+        severity: kpiRollup.prCiHoldChurn.churnRate >= 1 ? ("high" as const) : ("medium" as const),
         summary: `${kpiRollup.prCiHoldChurn.ciHoldEvents} CI hold(s), ${kpiRollup.prCiHoldChurn.rechecksAfterHold} recheck(s)`,
         metricValue: kpiRollup.prCiHoldChurn.churnRate,
       }),
@@ -122,9 +107,7 @@ export function analyzeBottlenecks(
         id: "kpi-mq-evictions",
         category: "merge-queue" as const,
         severity:
-          kpiRollup.mergeQueue.evictionRate > 0.25
-            ? ("high" as const)
-            : ("medium" as const),
+          kpiRollup.mergeQueue.evictionRate > 0.25 ? ("high" as const) : ("medium" as const),
         summary: `Merge queue evictions ${(kpiRollup.mergeQueue.evictionRate * 100).toFixed(1)}%`,
         metricValue: kpiRollup.mergeQueue.evictionRate,
       }),
@@ -154,10 +137,7 @@ export function analyzeBottlenecks(
   }
   if (kpiRollup.perfBudget.budgetBreaches > 0) {
     const threshold = kpiRollup.perfBudget.budgetMs;
-    const { repository, topOffenders } = extractPerfBudgetOffenders(
-      events,
-      threshold,
-    );
+    const { repository, topOffenders } = extractPerfBudgetOffenders(events, threshold);
     const top = topOffenders[0];
     const slowestDetail = top
       ? ` (slowest: ${top.job} in ${top.repository} at ${Math.round(top.durationMs / 1000)}s)`
@@ -190,8 +170,7 @@ export function analyzeBottlenecks(
     const p95Sec = Math.round((q.p95Ms ?? 0) / 1000);
     const maxSec = Math.round((q.maxMs ?? 0) / 1000);
     const limitMin = Math.round(q.thresholdMs / MS_PER_MINUTE);
-    const metricVal =
-      q.p95Ms !== null && q.p95Ms > 0 ? q.p95Ms : (q.maxMs ?? 0);
+    const metricVal = q.p95Ms !== null && q.p95Ms > 0 ? q.p95Ms : (q.maxMs ?? 0);
     findings.push(
       Object.freeze({
         id: "kpi-runner-queue-wait",
@@ -208,8 +187,7 @@ export function analyzeBottlenecks(
   }
 
   const mainRedByRepo = [...(input.mainRedByRepo ?? [])].sort(
-    (a, b) =>
-      b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
+    (a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
   );
   const mainRedDurationMs =
     typeof input.mainRedDurationMs === "number" &&
@@ -218,11 +196,7 @@ export function analyzeBottlenecks(
       ? Math.round(input.mainRedDurationMs)
       : null;
   findings.push(
-    ...buildMainRedAndDemotionFindings(
-      mainRedDurationMs,
-      mainRedByRepo,
-      input.repoSnapshots ?? [],
-    ),
+    ...buildMainRedAndDemotionFindings(mainRedDurationMs, mainRedByRepo, input.repoSnapshots ?? []),
   );
 
   const draftPrKeys = new Set<string>();
@@ -244,8 +218,7 @@ export function analyzeBottlenecks(
       if (ageMs >= PR_AGE_LOW_MS) {
         const isDraft = draftPrKeys.has(`${repoKey}#${ts.number}`);
         const hours = Math.round(ageMs / MS_PER_HOUR);
-        const ageText =
-          hours >= 48 ? `${(hours / 24).toFixed(1)}d` : `${hours}h`;
+        const ageText = hours >= 48 ? `${(hours / 24).toFixed(1)}d` : `${hours}h`;
         const severity: BottleneckFinding["severity"] = isDraft
           ? "low"
           : ageMs >= PR_AGE_HIGH_MS
@@ -253,9 +226,7 @@ export function analyzeBottlenecks(
             : ageMs >= PR_AGE_MEDIUM_MS
               ? "medium"
               : "low";
-        const prLabel = isDraft
-          ? `PR #${ts.number} (draft)`
-          : `PR #${ts.number}`;
+        const prLabel = isDraft ? `PR #${ts.number} (draft)` : `PR #${ts.number}`;
         findings.push(
           Object.freeze({
             id: `pr-age-${repoKey}-${ts.number}`,
@@ -277,17 +248,13 @@ export function analyzeBottlenecks(
           draftPrKeys.has(`${repo.repository}#${verdict.number}`) ||
           verdict.reasons.includes("PR is still a draft");
         const reasonText = collapseDuplicateReasons(verdict.reasons);
-        const category = isDraft
-          ? ("draft-pr" as const)
-          : ("pr-blocker" as const);
+        const category = isDraft ? ("draft-pr" as const) : ("pr-blocker" as const);
         const severity: BottleneckFinding["severity"] = isDraft
           ? "low"
           : verdict.tier === "conflicts" || verdict.tier === "ci"
             ? "high"
             : "medium";
-        const prLabel = isDraft
-          ? `PR #${verdict.number} (draft)`
-          : `PR #${verdict.number}`;
+        const prLabel = isDraft ? `PR #${verdict.number} (draft)` : `PR #${verdict.number}`;
         findings.push(
           Object.freeze({
             id: `pr-blocked-${repo.repository}-${verdict.number}`,

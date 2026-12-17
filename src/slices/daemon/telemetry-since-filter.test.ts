@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
-import {
-  createGitHubEtagClient,
-  createTelemetryCollector,
-  parseSinceCutoff,
-} from "./index.ts";
+import { createGitHubEtagClient, createTelemetryCollector, parseSinceCutoff } from "./index.ts";
 import { buildTestZip } from "./test-zip.ts";
 
 function buildZip(name: string, content: string): Uint8Array {
@@ -148,9 +144,7 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
     observedAt: "2026-12-05T12:00:00Z",
   });
 
-  const runsUrls = requestedUrls.filter((u) =>
-    u.includes("/actions/runs?per_page="),
-  );
+  const runsUrls = requestedUrls.filter((u) => u.includes("/actions/runs?per_page="));
   assert.equal(runsUrls.length, 1);
   assert.equal(
     (runsUrls[0] ?? "").includes("created="),
@@ -186,12 +180,8 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
 test("filterRecordsSince filters OTLP resourceSpans per individual span regardless of span ordering and drops empty containers", async () => {
   const { filterRecordsSince } = await import("./index.ts");
   const cutoffMs = Date.parse("2026-12-05T10:00:00Z");
-  const oldNano = String(
-    BigInt(Date.parse("2026-12-04T09:00:00Z")) * 1_000_000n,
-  );
-  const newNano = String(
-    BigInt(Date.parse("2026-12-05T11:00:00Z")) * 1_000_000n,
-  );
+  const oldNano = String(BigInt(Date.parse("2026-12-04T09:00:00Z")) * 1_000_000n);
+  const newNano = String(BigInt(Date.parse("2026-12-05T11:00:00Z")) * 1_000_000n);
 
   const makeOtlp = (spans: readonly Record<string, unknown>[]) => ({
     resourceSpans: [
@@ -237,9 +227,7 @@ test("filterRecordsSince filters OTLP resourceSpans per individual span regardle
 });
 
 test("collectCycle retains workflows created before --since when updated_at completes at or after cutover", async () => {
-  const { createGitHubEtagClient, createTelemetryCollector } = await import(
-    "./index.ts"
-  );
+  const { createGitHubEtagClient, createTelemetryCollector } = await import("./index.ts");
   const { queryTraces } = await import("../trace/index.ts");
   const requested: string[] = [];
 

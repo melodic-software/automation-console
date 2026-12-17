@@ -23,9 +23,7 @@ import {
 } from "../dashboard/index.ts";
 
 export { buildDashboardViewModel, escapeHtml, renderAutomationDashboardHtml };
-export type RenderMonitorExtras = NonNullable<
-  Parameters<typeof renderMonitor>[2]
->;
+export type RenderMonitorExtras = NonNullable<Parameters<typeof renderMonitor>[2]>;
 
 export interface DashboardRenderData {
   readonly status: FleetStatusReport;

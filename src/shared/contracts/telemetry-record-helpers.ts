@@ -12,22 +12,15 @@ import type {
   WorkItemRef,
 } from "./telemetry-types.ts";
 
-export const TRACEPARENT_RE =
-  /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
+export const TRACEPARENT_RE = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
 export const GIT_SHA_RE = /^[0-9a-f]{40}$/u;
 export const SHA256_RE = /^[0-9a-f]{64}$/u;
 
-export function isRecord(
-  value: unknown,
-): value is Readonly<Record<string, unknown>> {
+export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function failParse(
-  boundary: string,
-  field: string,
-  message: string,
-): never {
+export function failParse(boundary: string, field: string, message: string): never {
   throw new BoundaryParseError(boundary, field, message);
 }
 
@@ -63,10 +56,7 @@ export function reqEnum<T extends string>(
   boundary: string,
   field: string,
 ): T {
-  if (
-    typeof raw !== "string" ||
-    !(allowed as readonly string[]).includes(raw)
-  ) {
+  if (typeof raw !== "string" || !(allowed as readonly string[]).includes(raw)) {
     failParse(boundary, field, `invalid value ${JSON.stringify(raw)}`);
   }
   return raw as T;
@@ -86,11 +76,7 @@ export function parseChangeRef(raw: unknown, boundary: string): ChangeRef {
   if (!isRecord(raw)) failParse(boundary, "changeRef", "expected object");
   const headSha = reqStr(raw, "headSha", boundary);
   if (!GIT_SHA_RE.test(headSha)) {
-    failParse(
-      boundary,
-      "changeRef.headSha",
-      "expected 40-char lowercase git SHA",
-    );
+    failParse(boundary, "changeRef.headSha", "expected 40-char lowercase git SHA");
   }
   return Object.freeze({
     provider: reqStr(raw, "provider", boundary),
@@ -110,11 +96,7 @@ export function parseRunRef(raw: unknown, boundary: string): RunRef {
   });
 }
 
-export function parseDeepLinks(
-  raw: unknown,
-  boundary: string,
-  field: string,
-): readonly DeepLink[] {
+export function parseDeepLinks(raw: unknown, boundary: string, field: string): readonly DeepLink[] {
   if (!Array.isArray(raw)) failParse(boundary, field, "expected array");
   return Object.freeze(
     raw.map((entry, idx) => {
@@ -129,10 +111,7 @@ export function parseDeepLinks(
   );
 }
 
-export function parseUsageCounts(
-  raw: unknown,
-  boundary: string,
-): CanonicalTranscriptUsage {
+export function parseUsageCounts(raw: unknown, boundary: string): CanonicalTranscriptUsage {
   if (!isRecord(raw)) failParse(boundary, "usage", "expected object");
   return Object.freeze({
     inputTokens: reqInt(raw, "inputTokens", boundary, 0),

@@ -5,14 +5,9 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import {
-  escapeTableCell,
-  formatSchemaJson,
-} from "../../shared/ndjson-format.ts";
-import type {
-  WorktreeAuditEntry,
-  WorktreeAuditReport,
-} from "../../shared/types.ts";
+
+import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
+import type { WorktreeAuditEntry, WorktreeAuditReport } from "../../shared/types.ts";
 
 const DEFAULT_STALE_DAYS = 7;
 const MS_PER_DAY = 86_400_000;
@@ -30,9 +25,7 @@ export interface RawWorktreeRecord {
 /**
  * Parse `git worktree list --porcelain` output into raw worktree records.
  */
-export function parseWorktreeListPorcelain(
-  porcelainText: string,
-): RawWorktreeRecord[] {
+export function parseWorktreeListPorcelain(porcelainText: string): RawWorktreeRecord[] {
   const entries: RawWorktreeRecord[] = [];
   let current: RawWorktreeRecord | null = null;
 
@@ -102,9 +95,7 @@ export interface AuditWorktreesOptions {
 /**
  * Audit worktrees in read-only mode (`readOnly: true`). Never mutates git state or disk.
  */
-export function auditWorktrees(
-  options: AuditWorktreesOptions,
-): WorktreeAuditReport {
+export function auditWorktrees(options: AuditWorktreesOptions): WorktreeAuditReport {
   const staleDays = Math.max(1, options.staleDays ?? DEFAULT_STALE_DAYS);
   const nowMs = options.nowMs ?? Date.now();
   const observedAt = options.observedAt ?? new Date(nowMs).toISOString();
@@ -119,11 +110,7 @@ export function auditWorktrees(
       }
     });
 
-  const rawPorcelain = runGit(options.repoDir, [
-    "worktree",
-    "list",
-    "--porcelain",
-  ]);
+  const rawPorcelain = runGit(options.repoDir, ["worktree", "list", "--porcelain"]);
   const parsed = parseWorktreeListPorcelain(rawPorcelain);
 
   const entries: WorktreeAuditEntry[] = [];
@@ -148,8 +135,7 @@ export function auditWorktrees(
     }
 
     const mtimeMs = getMtimeMs(item.path);
-    const ageDays =
-      mtimeMs !== null ? Math.floor((nowMs - mtimeMs) / MS_PER_DAY) : 0;
+    const ageDays = mtimeMs === null ? 0 : Math.floor((nowMs - mtimeMs) / MS_PER_DAY);
     const stale = item.prunable || !exists || ageDays >= staleDays;
     if (stale) reasons.push(`stale (>=${staleDays}d or missing)`);
     if (item.detached) reasons.push("detached HEAD");

@@ -4,14 +4,8 @@
  * so high-volume PR pipelines never crowd out Intake/Context stage telemetry.
  */
 
-import type {
-  RepoConventionSummary,
-  RepoSnapshotInput,
-} from "../../shared/types.ts";
-import {
-  collectPositiveRunTimings,
-  type WorkflowRunTiming,
-} from "./artifact-timing.ts";
+import type { RepoConventionSummary, RepoSnapshotInput } from "../../shared/types.ts";
+import { collectPositiveRunTimings, type WorkflowRunTiming } from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
 import {
@@ -20,15 +14,8 @@ import {
   hasCompleteMainWindowCoverage,
   MAIN_BRANCH_RUNS_PER_PAGE,
 } from "./main-branch-red.ts";
-import {
-  extractWorkflowStem,
-  mapWorkflowRunsToEvents,
-} from "./telemetry-mappers.ts";
-import {
-  isIsoAtOrAfterCutoff,
-  parseSinceCutoff,
-  type SinceCutoff,
-} from "./telemetry-since.ts";
+import { extractWorkflowStem, mapWorkflowRunsToEvents } from "./telemetry-mappers.ts";
+import { isIsoAtOrAfterCutoff, parseSinceCutoff, type SinceCutoff } from "./telemetry-since.ts";
 
 export { parseSinceCutoff, type SinceCutoff };
 
@@ -77,10 +64,7 @@ export interface CollectRepoWorkflowRunsParams {
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
-function hasCompletedStageRun(
-  runs: readonly Record<string, unknown>[],
-  stem: string,
-): boolean {
+function hasCompletedStageRun(runs: readonly Record<string, unknown>[], stem: string): boolean {
   return runs.some(
     (run) =>
       typeof run?.status === "string" &&
@@ -95,11 +79,7 @@ function shouldFetchStageWorkflow(
   snapshot: RepoSnapshotInput | undefined,
   convention: RepoConventionSummary | undefined,
 ): boolean {
-  const candidates: readonly string[] = [
-    item.stage,
-    item.stem,
-    item.capability,
-  ];
+  const candidates: readonly string[] = [item.stage, item.stem, item.capability];
   if (convention?.enabledStages.some((name) => candidates.includes(name))) {
     return true;
   }
@@ -107,15 +87,10 @@ function shouldFetchStageWorkflow(
   if (convention?.disabledStages.some((name) => candidates.includes(name))) {
     return false;
   }
-  return (
-    (snapshot?.prs.length ?? 0) > 0 || Boolean(convention?.hasAutomationConfig)
-  );
+  return (snapshot?.prs.length ?? 0) > 0 || Boolean(convention?.hasAutomationConfig);
 }
 
-function isRunAtOrAfterCutoff(
-  run: Record<string, unknown>,
-  cutoffMs: number,
-): boolean {
+function isRunAtOrAfterCutoff(run: Record<string, unknown>, cutoffMs: number): boolean {
   const raw = run.updated_at || run.run_started_at || run.created_at || "";
   return isIsoAtOrAfterCutoff(raw, cutoffMs);
 }
@@ -137,14 +112,7 @@ interface PaginateMainBranchRunsParams {
 async function paginateMainBranchRuns(
   params: PaginateMainBranchRunsParams,
 ): Promise<FetchMainBranchRunsResult & { readonly missingWorkflow?: boolean }> {
-  const {
-    client,
-    basePath,
-    defaultBranch,
-    observedAt,
-    singleWorkflow,
-    onWarning,
-  } = params;
+  const { client, basePath, defaultBranch, observedAt, singleWorkflow, onWarning } = params;
   const pageLists: Record<string, unknown>[][] = [];
 
   for (let page = 1; page <= MAIN_BRANCH_RUNS_MAX_PAGES; page += 1) {
@@ -153,9 +121,7 @@ async function paginateMainBranchRuns(
       const res = await client.getJson<{
         workflow_runs?: Record<string, unknown>[];
       }>(`${basePath}&page=${page}`, { project: slimWorkflowRunsResponse });
-      pageRuns = Array.isArray(res.data?.workflow_runs)
-        ? res.data.workflow_runs
-        : [];
+      pageRuns = Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [];
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes("HTTP 404")) {
@@ -167,9 +133,7 @@ async function paginateMainBranchRuns(
           incompleteCoverage: page > 1,
         };
       }
-      onWarning?.(
-        `main-branch workflow runs fetch failed (page ${page}): ${msg}`,
-      );
+      onWarning?.(`main-branch workflow runs fetch failed (page ${page}): ${msg}`);
       return { runs: [], incompleteCoverage: true };
     }
 
@@ -278,9 +242,7 @@ export async function collectRepoWorkflowRunsWithTiming(
       .then((res) => ({
         ok: true as const,
         more: res.hasNextPage,
-        runs: Array.isArray(res.data?.workflow_runs)
-          ? res.data.workflow_runs
-          : [],
+        runs: Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [],
       }))
       .catch((error: unknown) => {
         const msg = error instanceof Error ? error.message : String(error);
@@ -304,20 +266,8 @@ export async function collectRepoWorkflowRunsWithTiming(
 
   const mainCoverageComplete = !mainBranchResult.incompleteCoverage;
   const mainCiEvents = mainCoverageComplete
-    ? extractMainBranchCiEvents(
-        mainBranchResult.runs,
-        repoKey,
-        resolvedBranch,
-        observedAt,
-      )
-    : [
-        buildMainBranchCoverageEvent(
-          repoKey,
-          resolvedBranch,
-          false,
-          observedAt,
-        ),
-      ];
+    ? extractMainBranchCiEvents(mainBranchResult.runs, repoKey, resolvedBranch, observedAt)
+    : [buildMainBranchCoverageEvent(repoKey, resolvedBranch, false, observedAt)];
 
   if (!generalResult.ok) {
     return { events: mainCiEvents, runTimingById: new Map() };
@@ -325,8 +275,7 @@ export async function collectRepoWorkflowRunsWithTiming(
   const generalRuns = generalResult.runs;
   if (
     generalResult.more ||
-    (generalResult.more === undefined &&
-      generalRuns.length >= GENERAL_RUNS_PER_PAGE)
+    (generalResult.more === undefined && generalRuns.length >= GENERAL_RUNS_PER_PAGE)
   )
     params.onLimit?.(repoKey, `Workflows · ${generalRuns.length} recent runs`);
 
@@ -344,9 +293,7 @@ export async function collectRepoWorkflowRunsWithTiming(
               repo,
               workflowFile: item.workflowFile,
               onLimit: (msg) => params.onLimit?.(repoKey, msg),
-              ...(onWarning
-                ? { onWarning: (msg) => onWarning(repoKey, msg) }
-                : {}),
+              ...(onWarning ? { onWarning: (msg) => onWarning(repoKey, msg) } : {}),
             }),
           ),
         )

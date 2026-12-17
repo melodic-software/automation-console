@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+
 import { runCli } from "./cli.ts";
 import { bridgeDaemonEventsToSse } from "./cli-live-events.ts";
 
@@ -53,9 +54,9 @@ test("CLI --events-file, --artifacts-dir, and --hil-repo wire live SSE, run arti
       readonly capabilities: { readonly dispatch: boolean };
     };
     assert.equal(sess.capabilities.dispatch, false);
-    const tx = (await (
-      await fetch(`${meta.url}/api/runs/run-77/transcript`)
-    ).json()) as { readonly transcript: readonly unknown[] };
+    const tx = (await (await fetch(`${meta.url}/api/runs/run-77/transcript`)).json()) as {
+      readonly transcript: readonly unknown[];
+    };
     assert.equal(tx.transcript.length, 1);
   } finally {
     await defaultRes.close?.();

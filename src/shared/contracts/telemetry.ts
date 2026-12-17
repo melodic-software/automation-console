@@ -56,8 +56,7 @@ export type {
 } from "./telemetry-types.ts";
 export { sha256Hex };
 
-const TRACEPARENT_PATTERN =
-  /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
+const TRACEPARENT_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
 const CREDENTIAL_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
 export const SECRET_LIKE_PATTERN =
   /^(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|glpat-|npm_|hf_|AIza|AKIA|xox[baprs]-|eyJ|[0-9a-f]{40}$|[0-9a-f]{64}$)/iu;
@@ -134,9 +133,7 @@ export function sanitizeClosedToken<T extends string>(
 ): T {
   if (typeof raw !== "string") return fallback;
   const trimmed = raw.trim();
-  return (allowed as readonly string[]).includes(trimmed)
-    ? (trimmed as T)
-    : fallback;
+  return (allowed as readonly string[]).includes(trimmed) ? (trimmed as T) : fallback;
 }
 
 function sanitizeAttributeText(raw: string, fallback = "redacted"): string {
@@ -157,15 +154,11 @@ export function buildAutomationSpanAttributes(
     ROUTING_ENFORCEMENTS,
     "catalog-enforced",
   );
-  const stopReason = sanitizeClosedToken(
-    input.stopReason,
-    STOP_REASONS,
-    "unknown-error",
-  );
+  const stopReason = sanitizeClosedToken(input.stopReason, STOP_REASONS, "unknown-error");
   const failureClass =
-    input.failureClass !== undefined
-      ? sanitizeClosedToken(input.failureClass, FAILURE_CLASSES, "other")
-      : undefined;
+    input.failureClass === undefined
+      ? undefined
+      : sanitizeClosedToken(input.failureClass, FAILURE_CLASSES, "other");
 
   const attrs: Record<string, TelemetryPrimitive> = {
     "automation.stage": sanitizeAttributeText(input.stage, "unknown"),
@@ -179,34 +172,23 @@ export function buildAutomationSpanAttributes(
     "automation.turns_used": Math.max(0, Math.trunc(input.turnsUsed)),
     "automation.duration_ms": Math.max(0, Math.trunc(input.durationMs)),
     "cicd.pipeline.run.id": sanitizeAttributeText(input.runId, "run-unknown"),
-    "gen_ai.system": sanitizeAttributeText(
-      input.genAiSystem ?? input.provider,
-      "unknown",
-    ),
+    "gen_ai.system": sanitizeAttributeText(input.genAiSystem ?? input.provider, "unknown"),
     "gen_ai.request.model": sanitizeAttributeText(input.model, "unknown"),
     "gen_ai.usage.input_tokens": Math.max(0, Math.trunc(input.inputTokens)),
     "gen_ai.usage.output_tokens": Math.max(0, Math.trunc(input.outputTokens)),
   };
 
   if (input.capability !== undefined && input.capability.trim() !== "") {
-    attrs["automation.capability"] = sanitizeAttributeText(
-      input.capability,
-      "unknown",
-    );
+    attrs["automation.capability"] = sanitizeAttributeText(input.capability, "unknown");
   }
   if (failureClass !== undefined) {
     attrs["automation.failure_class"] = failureClass;
   }
   if (input.credentialRef !== undefined) {
-    attrs["automation.credential_ref"] = sanitizeCredentialName(
-      input.credentialRef,
-    );
+    attrs["automation.credential_ref"] = sanitizeCredentialName(input.credentialRef);
   }
   if (input.cacheReadTokens !== undefined) {
-    attrs["gen_ai.usage.cache_read_input_tokens"] = Math.max(
-      0,
-      Math.trunc(input.cacheReadTokens),
-    );
+    attrs["gen_ai.usage.cache_read_input_tokens"] = Math.max(0, Math.trunc(input.cacheReadTokens));
   }
   if (input.cacheWriteTokens !== undefined) {
     attrs["gen_ai.usage.cache_creation_input_tokens"] = Math.max(
@@ -215,17 +197,12 @@ export function buildAutomationSpanAttributes(
     );
   }
   if (input.reasoningTokens !== undefined) {
-    attrs["gen_ai.usage.reasoning_tokens"] = Math.max(
-      0,
-      Math.trunc(input.reasoningTokens),
-    );
+    attrs["gen_ai.usage.reasoning_tokens"] = Math.max(0, Math.trunc(input.reasoningTokens));
   }
   return Object.freeze(attrs);
 }
 
-function toOtlpAttributeValue(
-  value: TelemetryPrimitive,
-): OtlpKeyValue["value"] {
+function toOtlpAttributeValue(value: TelemetryPrimitive): OtlpKeyValue["value"] {
   if (typeof value === "boolean") {
     return Object.freeze({ boolValue: value });
   }
@@ -238,9 +215,7 @@ function toOtlpAttributeValue(
 }
 
 /** Converts flat span attributes into canonical OTLP KeyValue pairs. */
-export function toOtlpAttributes(
-  attrs: OtlpSpanAttributes,
-): readonly OtlpKeyValue[] {
+export function toOtlpAttributes(attrs: OtlpSpanAttributes): readonly OtlpKeyValue[] {
   const result: OtlpKeyValue[] = [];
   for (const [key, value] of Object.entries(attrs)) {
     result.push(Object.freeze({ key, value: toOtlpAttributeValue(value) }));
@@ -276,9 +251,7 @@ export function buildOtlpSpanRecord(params: {
   const span: OtlpSpanEntry = Object.freeze({
     traceId: ctx.traceId,
     spanId: ctx.spanId,
-    ...(params.parentSpanId !== undefined
-      ? { parentSpanId: params.parentSpanId }
-      : {}),
+    ...(params.parentSpanId === undefined ? {} : { parentSpanId: params.parentSpanId }),
     name: params.spanName,
     kind: 3,
     startTimeUnixNano: String(params.startTimeUnixNano),
@@ -286,9 +259,7 @@ export function buildOtlpSpanRecord(params: {
     attributes: toOtlpAttributes(params.attributes),
     status: Object.freeze({
       code: mapStatusCode(params.statusCode),
-      ...(params.statusMessage !== undefined
-        ? { message: params.statusMessage }
-        : {}),
+      ...(params.statusMessage === undefined ? {} : { message: params.statusMessage }),
     }),
   });
 

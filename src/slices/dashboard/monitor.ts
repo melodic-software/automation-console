@@ -1,23 +1,9 @@
 import { collectionBanner, collectionControls } from "./collection-banner.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import {
-  collection,
-  mainBranch,
-  slowChecks,
-  sources,
-  traces,
-  worktrees,
-} from "./diagnostics.ts";
+import { collection, mainBranch, slowChecks, sources, traces, worktrees } from "./diagnostics.ts";
 import { renderReportSections } from "./html-renderer.ts";
 import { renderLiveConsoleSection } from "./live-panel.ts";
-import {
-  activity,
-  costBy,
-  limits,
-  metrics,
-  targets,
-  workflows,
-} from "./measures.ts";
+import { activity, costBy, limits, metrics, targets, workflows } from "./measures.ts";
 import { MONITOR_CSS } from "./monitor-styles.ts";
 import { overview } from "./overview.ts";
 import {
@@ -35,13 +21,7 @@ import {
 import { type Listing, renderListing } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { REPORT_CSS } from "./styles.ts";
-import {
-  alerts,
-  alertsFor,
-  configuration,
-  pulls,
-  repositories,
-} from "./work.ts";
+import { alerts, alertsFor, configuration, pulls, repositories } from "./work.ts";
 
 interface Page {
   list: (vm: Model, q: Query) => Listing;
@@ -75,8 +55,7 @@ function menu(vm: Model, q: Query) {
       const items = topics
         .map((view) => {
           const current = view === q.view ? ' aria-current="page"' : "";
-          const mark =
-            view === "alerts" && count ? `<span>${count}</span>` : "";
+          const mark = view === "alerts" && count ? `<span>${count}</span>` : "";
           return `<a href="${target(q, view)}"${current}>${titles[view]}${mark}</a>`;
         })
         .join("");
@@ -91,13 +70,7 @@ function preferences(q: Query) {
  <form method="get">${hidden(q, keys)}${keys.map((k) => select(q, k, settings[k])).join("")}
  <button>Apply appearance</button><small>Bookmark this view to keep these settings.</small></form></details>`;
 }
-function header(
-  vm: Model,
-  q: Query,
-  repos: string[],
-  live: boolean,
-  csrfToken?: string,
-) {
+function header(vm: Model, q: Query, repos: string[], live: boolean, csrfToken?: string) {
   const sec = vm.refreshIntervalSec;
   const refresh =
     sec && q.view === "overview"
@@ -176,13 +149,9 @@ export function renderMonitor(
     !q.open &&
     !q.filter &&
     !q.group;
-  const refresh = live
-    ? `<meta http-equiv="refresh" content="${vm.refreshIntervalSec}">`
-    : "";
-  const clientScript =
-    extras.liveConsole && !live ? '<script src="/app.js" defer></script>' : "";
-  const liveSection =
-    extras.liveConsole && !live ? renderLiveConsoleSection(repos) : "";
+  const refresh = live ? `<meta http-equiv="refresh" content="${vm.refreshIntervalSec}">` : "";
+  const clientScript = extras.liveConsole && !live ? '<script src="/app.js" defer></script>' : "";
+  const liveSection = extras.liveConsole && !live ? renderLiveConsoleSection(repos) : "";
   const errors =
     vm.snapshot.collector?.errors.filter(
       (e) => !q.repo || e.repository === "*" || e.repository === q.repo,
@@ -196,8 +165,7 @@ export function renderMonitor(
       ...errors.map((e) => (e.repository === "*" ? "Collector" : e.repository)),
     ]),
   ];
-  const incompleteExtra =
-    incompleteRepos.length > 2 ? `, +${incompleteRepos.length - 2} more` : "";
+  const incompleteExtra = incompleteRepos.length > 2 ? `, +${incompleteRepos.length - 2} more` : "";
   const warning =
     errors.length || partial.length
       ? `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${incompleteExtra}. Counts may be partial or stale. <a href="${target(q, "collection", { repo: "", filter: "Incomplete" })}">Inspect collection</a></p>`

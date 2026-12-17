@@ -6,16 +6,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+
 import type { CollectionConfig } from "./cli-args.ts";
 import {
   loadDashboardInputPayload,
   parseDashboardPort,
   parseDashboardTheme,
 } from "./cli-dashboard-input.ts";
-import {
-  bridgeDaemonEventsToSse,
-  buildLiveServerExtensions,
-} from "./cli-live-events.ts";
+import { bridgeDaemonEventsToSse, buildLiveServerExtensions } from "./cli-live-events.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type {
   AutomationDashboardInput,
@@ -65,9 +63,7 @@ export interface RunDashboardCliOptions {
   readonly staleDays?: number;
   readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly configuredRepos: readonly MonitoredRepoConfig[];
-  readonly loadSnapshotFile: (
-    snapshotPath: string | undefined,
-  ) => RepoSnapshotInput[];
+  readonly loadSnapshotFile: (snapshotPath: string | undefined) => RepoSnapshotInput[];
   readonly fetchImpl?: typeof fetch;
   readonly token?: string | null;
   readonly cacheFilePath?: string | null;
@@ -104,17 +100,16 @@ export async function runDashboardCommand(
   const theme = parseDashboardTheme(opts.themeRaw);
   const sinceCutoffMs = parseSinceCutoff(opts.since)?.ms ?? null;
   const hasLiveTarget = Boolean(opts.org) || opts.configuredRepos.length > 0;
-  const isLiveServe =
-    opts.serve && !opts.inputPath && !opts.snapshotPath && hasLiveTarget;
+  const isLiveServe = opts.serve && !opts.inputPath && !opts.snapshotPath && hasLiveTarget;
 
   if (isLiveServe) {
     const port = parseDashboardPort(opts.portRaw);
     const cacheFilePath =
-      opts.cacheFilePath !== undefined
-        ? opts.cacheFilePath
-        : opts.fetchImpl || process.env.NODE_TEST_CONTEXT
+      opts.cacheFilePath === undefined
+        ? opts.fetchImpl || process.env.NODE_TEST_CONTEXT
           ? null
-          : resolveDefaultArtifactCachePath();
+          : resolveDefaultArtifactCachePath()
+        : opts.cacheFilePath;
     const daemon = createMonitorDaemon({
       repos: opts.configuredRepos,
       ...(opts.org ? { org: opts.org } : {}),
@@ -123,14 +118,12 @@ export async function runDashboardCommand(
       ...opts.collection,
       cacheFilePath,
       log: opts.log,
-      ...(opts.perfBudgetMs !== undefined
-        ? { perfBudgetMs: opts.perfBudgetMs }
-        : {}),
+      ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
       ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-      ...(opts.token !== undefined ? { token: opts.token } : {}),
+      ...(opts.token === undefined ? {} : { token: opts.token }),
       ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
       ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
-      ...(opts.staleDays !== undefined ? { staleDays: opts.staleDays } : {}),
+      ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
       ...(opts.runGit ? { runGit: opts.runGit } : {}),
     });
 
@@ -140,10 +133,7 @@ export async function runDashboardCommand(
     const liveRenderOptions: AutomationDashboardOptions = {
       ...(opts.title ? { title: opts.title } : {}),
       ...(theme ? { theme } : {}),
-      refreshIntervalSec: Math.max(
-        1,
-        Math.round(opts.collection.pollIntervalMs / 1000),
-      ),
+      refreshIntervalSec: Math.max(1, Math.round(opts.collection.pollIntervalMs / 1000)),
       apiStateUrl: "/api/state",
     };
 
@@ -178,16 +168,11 @@ export async function runDashboardCommand(
       throw error;
     }
 
-    const unbridgeEvents = bridgeDaemonEventsToSse(
-      daemon.events,
-      server.publishEvent,
-    );
+    const unbridgeEvents = bridgeDaemonEventsToSse(daemon.events, server.publishEvent);
     if (!opts.once) {
       void daemon.start().catch((error: unknown) => {
         const message = daemon.recordError(error);
-        process.stderr.write(
-          `automation-console daemon startup error: ${message}\n`,
-        );
+        process.stderr.write(`automation-console daemon startup error: ${message}\n`);
       });
     }
 
@@ -202,8 +187,7 @@ export async function runDashboardCommand(
 
     const initialState = daemon.getState();
     const initialCycleCount = initialState.collector.cycleCount ?? 0;
-    const pollIntervalMs =
-      initialState.collector.pollIntervalMs ?? opts.collection.pollIntervalMs;
+    const pollIntervalMs = initialState.collector.pollIntervalMs ?? opts.collection.pollIntervalMs;
     const payload = {
       kind: "dashboard-serve",
       live: true,
@@ -259,9 +243,7 @@ export async function runDashboardCommand(
         observedAt: opts.observedAt,
         mainRedDurationMs: mainRed.mainRedDurationMs,
         mainRedByRepo: mainRed.mainRedByRepo,
-        ...(opts.perfBudgetMs !== undefined
-          ? { perfBudgetMs: opts.perfBudgetMs }
-          : {}),
+        ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
       }),
       traces: queryTraces(events, { observedAt: opts.observedAt }),
       mainRedDurationMs: mainRed.mainRedDurationMs,
@@ -274,17 +256,13 @@ export async function runDashboardCommand(
       ...(opts.org ? { org: opts.org } : {}),
       ...(opts.since ? { since: opts.since } : {}),
       ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
-      ...(opts.perfBudgetMs !== undefined
-        ? { perfBudgetMs: opts.perfBudgetMs }
-        : {}),
-      ...(Number.isFinite(parsedObservedAtMs)
-        ? { nowMs: () => parsedObservedAtMs }
-        : {}),
+      ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
+      ...(Number.isFinite(parsedObservedAtMs) ? { nowMs: () => parsedObservedAtMs } : {}),
       ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-      ...(opts.token !== undefined ? { token: opts.token } : {}),
+      ...(opts.token === undefined ? {} : { token: opts.token }),
       ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
       ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
-      ...(opts.staleDays !== undefined ? { staleDays: opts.staleDays } : {}),
+      ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
       ...(opts.runGit ? { runGit: opts.runGit } : {}),
     });
     const state = await daemon.runCycle();
@@ -317,9 +295,7 @@ export async function runDashboardCommand(
         observedAt: opts.observedAt,
         mainRedDurationMs: mainRed.mainRedDurationMs,
         mainRedByRepo: mainRed.mainRedByRepo,
-        ...(opts.perfBudgetMs !== undefined
-          ? { perfBudgetMs: opts.perfBudgetMs }
-          : {}),
+        ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
       }),
       traces: queryTraces(events, { observedAt: opts.observedAt }),
       mainRedDurationMs: mainRed.mainRedDurationMs,

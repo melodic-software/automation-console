@@ -3,14 +3,8 @@
  * Zero Node builtins, zero I/O.
  */
 
-import {
-  sanitizeClosedTokenKey,
-  sanitizeCredentialToken,
-} from "./kpi-types.ts";
-import {
-  normalizeConsoleTelemetryRecord,
-  normalizeOutcomeToken,
-} from "./telemetry-normalizer.ts";
+import { sanitizeClosedTokenKey, sanitizeCredentialToken } from "./kpi-types.ts";
+import { normalizeConsoleTelemetryRecord, normalizeOutcomeToken } from "./telemetry-normalizer.ts";
 
 export { normalizeConsoleTelemetryRecord };
 
@@ -91,9 +85,7 @@ export interface ConsoleOutcomeEventInput {
   readonly recordedAt: string;
 }
 
-function normalizeRunIdValue(
-  raw: number | string | null | undefined,
-): number | string | undefined {
+function normalizeRunIdValue(raw: number | string | null | undefined): number | string | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw === "number") return raw;
   return /^\d+$/u.test(raw) ? Number(raw) : raw;
@@ -102,9 +94,7 @@ function normalizeRunIdValue(
 /**
  * Build a redacted console `lane-outcome` telemetry record.
  */
-export function buildConsoleOutcomeEvent(
-  input: ConsoleOutcomeEventInput,
-): ConsoleOutcomeEvent {
+export function buildConsoleOutcomeEvent(input: ConsoleOutcomeEventInput): ConsoleOutcomeEvent {
   const outcome = normalizeOutcomeToken(input.outcome);
   const legId = typeof input.legId === "string" ? input.legId.trim() : "";
   const handoffReason = sanitizeClosedTokenKey(input.handoffReason);
@@ -136,7 +126,7 @@ export function buildConsoleOutcomeEvent(
     traceId: input.traceId,
     spanId: input.spanId,
     ...(input.parentSpanId ? { parentSpanId: input.parentSpanId } : {}),
-    ...(runId !== undefined ? { runId } : {}),
+    ...(runId === undefined ? {} : { runId }),
     ...(input.runAttempt !== undefined && input.runAttempt !== null
       ? { runAttempt: Number(input.runAttempt) }
       : {}),
@@ -144,9 +134,7 @@ export function buildConsoleOutcomeEvent(
     ...(input.entityId !== undefined && input.entityId !== null
       ? { entityId: String(input.entityId) }
       : {}),
-    ...(typeof input.durationMs === "number"
-      ? { durationMs: input.durationMs }
-      : {}),
+    ...(typeof input.durationMs === "number" ? { durationMs: input.durationMs } : {}),
     ...(typeof input.turns === "number" ? { turns: input.turns } : {}),
     ...(typeof input.maxTurns === "number" ? { maxTurns: input.maxTurns } : {}),
     ...(effort ? { effort } : {}),
@@ -166,8 +154,7 @@ export function buildConsoleOutcomeEvent(
         }
       : {}),
     ...(typeof input.costUsd === "number" ? { costUsd: input.costUsd } : {}),
-    ...(Number.isSafeInteger(input.harnessProblems) &&
-    (input.harnessProblems as number) >= 0
+    ...(Number.isSafeInteger(input.harnessProblems) && (input.harnessProblems as number) >= 0
       ? { harnessProblems: input.harnessProblems as number }
       : {}),
   });

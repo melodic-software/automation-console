@@ -1,23 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  escapeTableCell,
-  formatSchemaJson,
-} from "../src/shared/ndjson-format.ts";
+
+import { escapeTableCell, formatSchemaJson } from "../src/shared/ndjson-format.ts";
 import {
   analyzeBottlenecks,
   renderBottlenecksOutput,
 } from "../src/slices/bottlenecks/bottleneck-analyzer.ts";
 import { renderAutomationDashboardHtml } from "../src/slices/dashboard/html-renderer.ts";
 import { AUTOMATION_LIFECYCLE_STAGES } from "../src/slices/dashboard/stage-taxonomy.ts";
-import {
-  computeFleetStatus,
-  renderStatusOutput,
-} from "../src/slices/status/status-projection.ts";
-import {
-  queryTraces,
-  renderTraceOutput,
-} from "../src/slices/trace/trace-correlator.ts";
+import { computeFleetStatus, renderStatusOutput } from "../src/slices/status/status-projection.ts";
+import { queryTraces, renderTraceOutput } from "../src/slices/trace/trace-correlator.ts";
 
 test("Node 24 native TypeScript strips types across automation-console shared and pure slices", () => {
   assert.equal(escapeTableCell("x|y\nz"), "x\\|y z");

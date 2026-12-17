@@ -55,9 +55,7 @@ function rowHtml(q: Query, row: Row, columns: string[]) {
   return `<tr${open ? ' class="chosen"' : ""}>${cells}</tr>${open ? `<tr class="detail-row"><td colspan="${columns.length}">${details(row)}</td></tr>` : ""}`;
 }
 export function table(q: Query, list: Listing, rows: Row[]) {
-  const headers = list.columns
-    .map((c) => `<th scope="col">${esc(c)}</th>`)
-    .join("");
+  const headers = list.columns.map((c) => `<th scope="col">${esc(c)}</th>`).join("");
   return `<table class="matrix${list.columns.length === 7 ? " counts" : ""}" id="results" tabindex="-1" aria-label="${esc(list.columns[0])}"><thead><tr>${headers}</tr></thead><tbody>${rows.map((r) => rowHtml(q, r, list.columns)).join("")}</tbody></table>`;
 }
 function values(v: string | string[] | undefined) {
@@ -85,12 +83,10 @@ function filters(q: Query, list: Listing) {
   const active = [q.filter, q.group].filter(Boolean).length;
   const menus = (["filter", "group"] as const)
     .map((k) => {
-      const choices = [
-        ...new Set(list.rows.flatMap((row) => values(row[k])).filter(Boolean)),
-      ].sort();
-      return list[k] && (choices.length > 1 || q[k])
-        ? select(q, k, choices, list[k], "All")
-        : "";
+      const choices = [...new Set(list.rows.flatMap((row) => values(row[k])).filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b),
+      );
+      return list[k] && (choices.length > 1 || q[k]) ? select(q, k, choices, list[k], "All") : "";
     })
     .join("");
   return `<form class="filters" method="get">${hidden(q, ["filter", "group", "page", "open", "q", "size"])}
@@ -111,10 +107,7 @@ function pagination(q: Query, total: number, page: number, size: number) {
 export function renderListing(q: Query, list: Listing) {
   const note = list.note ? `<p class="note">${esc(list.note)}</p>` : "";
   if (!list.rows.length)
-    return (
-      note +
-      `<p class="empty-state">${esc(list.empty ?? "No records in this snapshot.")}</p>`
-    );
+    return note + `<p class="empty-state">${esc(list.empty ?? "No records in this snapshot.")}</p>`;
   if (
     q.repo &&
     !q.q &&
@@ -141,11 +134,7 @@ export function renderListing(q: Query, list: Listing) {
   return (
     note +
     form +
-    table(
-      { ...q, page: String(page) },
-      list,
-      matches.slice((page - 1) * size, page * size),
-    ) +
+    table({ ...q, page: String(page) }, list, matches.slice((page - 1) * size, page * size)) +
     pagination(q, matches.length, page, size)
   );
 }

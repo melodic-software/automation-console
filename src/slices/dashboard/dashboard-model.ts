@@ -3,11 +3,7 @@
  * Zero I/O. Reuses canonical `automation-console` reports and local KPI rollups.
  */
 
-import type {
-  ComputedKpiRollup,
-  KpiRollup,
-  KpiWasteSummary,
-} from "../../shared/kpi-types.ts";
+import type { ComputedKpiRollup, KpiRollup, KpiWasteSummary } from "../../shared/kpi-types.ts";
 import type {
   AutomationDashboardInput,
   AutomationDashboardOptions,
@@ -55,10 +51,7 @@ import {
   sanitizeRepoConventions,
 } from "./sanitize-conventions.ts";
 import { buildSanitizedSpendBreakdown } from "./sanitize-spend.ts";
-import {
-  type StageMetricsSummary,
-  summarizeLifecycleStages,
-} from "./stage-taxonomy.ts";
+import { type StageMetricsSummary, summarizeLifecycleStages } from "./stage-taxonomy.ts";
 import { buildValidationChecks } from "./validation-checks.ts";
 
 export type {
@@ -74,12 +67,7 @@ export type {
   NormalizedDashboardSnapshot,
   ValidationCheckItem,
 };
-export {
-  buildDodScorecard,
-  formatCompactCount,
-  formatDurationMs,
-  formatPercent,
-};
+export { buildDodScorecard, formatCompactCount, formatDurationMs, formatPercent };
 
 export interface DashboardViewModel {
   readonly schemaVersion: 1;
@@ -118,19 +106,11 @@ function isKpiRollup(value: unknown): value is KpiRollup {
 }
 
 function isBottlenecksReport(value: unknown): value is BottlenecksReport {
-  return (
-    isRecord(value) &&
-    isKpiRollup(value.kpiRollup) &&
-    Array.isArray(value.bottlenecks)
-  );
+  return isRecord(value) && isKpiRollup(value.kpiRollup) && Array.isArray(value.bottlenecks);
 }
 
 function isFleetStatusReport(value: unknown): value is FleetStatusReport {
-  return (
-    isRecord(value) &&
-    isRecord(value.summary) &&
-    Array.isArray(value.repositories)
-  );
+  return isRecord(value) && isRecord(value.summary) && Array.isArray(value.repositories);
 }
 
 /**
@@ -192,10 +172,7 @@ export function normalizeDashboardSnapshot(
       if (isRecord(snap.worktrees) && Array.isArray(snap.worktrees.entries)) {
         worktrees = snap.worktrees as WorktreeAuditReport;
       }
-      if (
-        isRecord(snap.budget) &&
-        typeof snap.budget.requestsSent === "number"
-      ) {
+      if (isRecord(snap.budget) && typeof snap.budget.requestsSent === "number") {
         budget = snap.budget as RateLimitBudgetState;
       }
       if (Array.isArray(snap.history)) {
@@ -222,15 +199,11 @@ export function normalizeDashboardSnapshot(
 
   const observedAt =
     options.generatedAt ??
-    (typeof status?.observedAt === "string" && status.observedAt
-      ? status.observedAt
-      : undefined) ??
+    (typeof status?.observedAt === "string" && status.observedAt ? status.observedAt : undefined) ??
     (typeof bottlenecks?.observedAt === "string" && bottlenecks.observedAt
       ? bottlenecks.observedAt
       : undefined) ??
-    (typeof traces?.observedAt === "string" && traces.observedAt
-      ? traces.observedAt
-      : undefined) ??
+    (typeof traces?.observedAt === "string" && traces.observedAt ? traces.observedAt : undefined) ??
     fallbackNow;
 
   const resolvedStatus = status
@@ -246,25 +219,21 @@ export function normalizeDashboardSnapshot(
   const resolvedTraces = traces
     ? sanitizeTraceReport(traces, observedAt)
     : queryTraces([], { observedAt });
-  const resolvedWorktrees = worktrees
-    ? sanitizeWorktreeReport(worktrees, observedAt)
-    : null;
+  const resolvedWorktrees = worktrees ? sanitizeWorktreeReport(worktrees, observedAt) : null;
   const resolvedBudget = budget ? sanitizeBudgetState(budget) : null;
   const resolvedHistory =
     history.length > 0
       ? history.map((item) => sanitizeKpiRollup(item, observedAt))
       : [resolvedBottlenecks.kpiRollup];
   const resolvedConventions = sanitizeRepoConventions(repoConventions);
-  const resolvedCollector = collector
-    ? sanitizeCollectorMetadata(collector)
-    : null;
+  const resolvedCollector = collector ? sanitizeCollectorMetadata(collector) : null;
 
   const resolvedMainRedDurationMs =
-    mainRedDurationMs !== null
-      ? mainRedDurationMs
-      : typeof resolvedBottlenecks.mainRedDurationMs === "number"
+    mainRedDurationMs === null
+      ? typeof resolvedBottlenecks.mainRedDurationMs === "number"
         ? resolvedBottlenecks.mainRedDurationMs
-        : null;
+        : null
+      : mainRedDurationMs;
   const resolvedMainRedByRepo =
     mainRedByRepo.length > 0
       ? mainRedByRepo
@@ -355,10 +324,8 @@ export function buildDashboardViewModel(
     snapshot.observedAt,
   ) as ComputedKpiRollup;
   const spendBreakdown =
-    snapshot.bottlenecks.spendBreakdown ??
-    buildSanitizedSpendBreakdown(sanitizedRollup);
-  const wasteSummary =
-    snapshot.bottlenecks.wasteSummary ?? sanitizedRollup.wasteSummary;
+    snapshot.bottlenecks.spendBreakdown ?? buildSanitizedSpendBreakdown(sanitizedRollup);
+  const wasteSummary = snapshot.bottlenecks.wasteSummary ?? sanitizedRollup.wasteSummary;
 
   return Object.freeze({
     schemaVersion: 1 as const,

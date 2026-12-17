@@ -90,9 +90,7 @@ test("dashboard accuracy: 0ms spans do not collapse stage p90DurationMs, green P
     { generatedAt: observedAt },
   );
   assert.equal(
-    underThresholdVm.dodScorecard.items.find(
-      (item) => item.id === "merge-queue-health",
-    )?.status,
+    underThresholdVm.dodScorecard.items.find((item) => item.id === "merge-queue-health")?.status,
     "pass",
   );
 
@@ -104,9 +102,7 @@ test("dashboard accuracy: 0ms spans do not collapse stage p90DurationMs, green P
     { generatedAt: observedAt },
   );
   assert.equal(
-    atThresholdVm.dodScorecard.items.find(
-      (item) => item.id === "merge-queue-health",
-    )?.status,
+    atThresholdVm.dodScorecard.items.find((item) => item.id === "merge-queue-health")?.status,
     "fail",
   );
 
@@ -118,9 +114,7 @@ test("dashboard accuracy: 0ms spans do not collapse stage p90DurationMs, green P
     { generatedAt: observedAt },
   );
   assert.equal(
-    pendingVm.dodScorecard.items.find(
-      (item) => item.id === "merge-queue-health",
-    )?.status,
+    pendingVm.dodScorecard.items.find((item) => item.id === "merge-queue-health")?.status,
     "pending",
   );
 });
@@ -158,19 +152,11 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
     },
     { generatedAt: observedAt },
   );
-  const passCard = passVm.dodScorecard.items.find(
-    (item) => item.id === "autonomous-merge-share",
-  );
+  const passCard = passVm.dodScorecard.items.find((item) => item.id === "autonomous-merge-share");
   assert.equal(passCard?.status, "pass");
   assert.equal(passCard?.currentValue, "98.0%");
-  assert.match(
-    passCard?.detail ?? "",
-    /49\/50 lane-eligible auto \(1 manual\)/u,
-  );
-  assert.match(
-    passCard?.detail ?? "",
-    /all-PR 70\.0% \(49\/70, 20 human-authored excluded\)/u,
-  );
+  assert.match(passCard?.detail ?? "", /49\/50 lane-eligible auto \(1 manual\)/u);
+  assert.match(passCard?.detail ?? "", /all-PR 70\.0% \(49\/70, 20 human-authored excluded\)/u);
 
   const failEvents = [
     ...Array.from({ length: 48 }, () => ({
@@ -195,15 +181,10 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
     },
     { generatedAt: observedAt },
   );
-  const failCard = failVm.dodScorecard.items.find(
-    (item) => item.id === "autonomous-merge-share",
-  );
+  const failCard = failVm.dodScorecard.items.find((item) => item.id === "autonomous-merge-share");
   assert.equal(failCard?.status, "fail");
   assert.equal(failCard?.currentValue, "96.0%");
-  assert.match(
-    failCard?.detail ?? "",
-    /48\/50 lane-eligible auto \(2 manual\)/u,
-  );
+  assert.match(failCard?.detail ?? "", /48\/50 lane-eligible auto \(2 manual\)/u);
 
   const humanOnlyVm = buildDashboardViewModel(
     {
@@ -232,17 +213,12 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
   );
   assert.equal(humanOnlyCard?.status, "pending");
   assert.equal(humanOnlyCard?.currentValue, "Pending (0 lane-eligible)");
-  assert.match(
-    humanOnlyCard?.detail ?? "",
-    /all-PR 0\.0% \(0\/2, 2 human-authored excluded\)/u,
-  );
+  assert.match(humanOnlyCard?.detail ?? "", /all-PR 0\.0% \(0\/2, 2 human-authored excluded\)/u);
 });
 
 test("dashboard repository scoping attributes canonical lifecycle spans by explicit repository", async () => {
   const { computeFleetStatus } = await import("../status/index.ts");
-  const { attributedRepository, repositorySpans } = await import(
-    "./evidence.ts"
-  );
+  const { attributedRepository, repositorySpans } = await import("./evidence.ts");
   const { renderMonitor } = await import("./index.ts");
   const observedAt = "2026-12-16T02:05:00Z";
   const traceReport = queryTraces(
@@ -293,10 +269,7 @@ test("dashboard repository scoping attributes canonical lifecycle spans by expli
   assert.ok(trace && span);
   assert.equal(attributedRepository(vm, trace, span), "acme/app");
   assert.equal(repositorySpans(vm, "acme/app").length, 1);
-  const html = renderMonitor(
-    vm,
-    new URLSearchParams({ view: "traces", repo: "acme/app" }),
-  );
+  const html = renderMonitor(vm, new URLSearchParams({ view: "traces", repo: "acme/app" }));
   assert.match(html, /lane-outcome\.work-implementation/u);
   assert.match(html, /1 spans explicitly name this repository/u);
 });

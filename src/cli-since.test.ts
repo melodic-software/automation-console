@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+
 import { runCli } from "./cli.ts";
 import {
   buildAutomationSpanAttributes,
@@ -131,14 +132,7 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
     );
 
     const bottlenecksRes = await runCli(
-      [
-        "bottlenecks",
-        "--telemetry",
-        telemetryPath,
-        "--since",
-        cutoff,
-        "--json",
-      ],
+      ["bottlenecks", "--telemetry", telemetryPath, "--since", cutoff, "--json"],
       { observedAt: "2026-12-05T12:00:00Z" },
     );
     assert.equal(bottlenecksRes.exitCode, 0);
@@ -166,15 +160,7 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
 
     for (const args of [
       ["dashboard", "--telemetry", telemetryPath, "--since", cutoff],
-      [
-        "dashboard",
-        "--snapshot",
-        snapshotPath,
-        "--telemetry",
-        telemetryPath,
-        "--since",
-        cutoff,
-      ],
+      ["dashboard", "--snapshot", snapshotPath, "--telemetry", telemetryPath, "--since", cutoff],
       ["dashboard", "--input", telemetryPath, "--since", cutoff],
     ]) {
       const dashRes = await runCli(args, {
@@ -182,14 +168,8 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
       });
       assert.equal(dashRes.exitCode, 0);
       assert.match(dashRes.stdout, /1 traces \/ 1 spans/u);
-      assert.match(
-        dashRes.stdout,
-        new RegExp(newRoot.traceId.slice(0, 12), "u"),
-      );
-      assert.doesNotMatch(
-        dashRes.stdout,
-        new RegExp(oldRoot.traceId.slice(0, 12), "u"),
-      );
+      assert.match(dashRes.stdout, new RegExp(newRoot.traceId.slice(0, 12), "u"));
+      assert.doesNotMatch(dashRes.stdout, new RegExp(oldRoot.traceId.slice(0, 12), "u"));
     }
 
     const lifecyclePath = path.join(dir, "lifecycle.jsonl");

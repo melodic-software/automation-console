@@ -4,15 +4,9 @@
  * when 7-day run history coverage is incomplete.
  */
 
-import type {
-  MainRedInterval,
-  RepoMainRedBreakdown,
-} from "../../shared/types.ts";
+import type { MainRedInterval, RepoMainRedBreakdown } from "../../shared/types.ts";
 import { parseIsoMs } from "./artifact-timing.ts";
-import {
-  AUTOMATION_WORKFLOW_MAP,
-  extractWorkflowStem,
-} from "./telemetry-mappers.ts";
+import { AUTOMATION_WORKFLOW_MAP, extractWorkflowStem } from "./telemetry-mappers.ts";
 
 export const MAIN_RED_WINDOW_MS = 7 * 86_400_000;
 export const MAIN_BRANCH_RUNS_PER_PAGE = 100;
@@ -42,21 +36,12 @@ function isExcludedWorkflowStem(stem: string): boolean {
   if (!stem) return false;
   if (stem in AUTOMATION_WORKFLOW_MAP) return true;
   return (
-    stem.startsWith("maintenance-") ||
-    stem.startsWith("release-") ||
-    stem.startsWith("dependabot")
+    stem.startsWith("maintenance-") || stem.startsWith("release-") || stem.startsWith("dependabot")
   );
 }
 
-function resolveRunRecordedAt(
-  run: Record<string, unknown>,
-  fallbackIso: string,
-): string {
-  for (const candidate of [
-    run.updated_at,
-    run.run_started_at,
-    run.created_at,
-  ]) {
+function resolveRunRecordedAt(run: Record<string, unknown>, fallbackIso: string): string {
+  for (const candidate of [run.updated_at, run.run_started_at, run.created_at]) {
     if (typeof candidate === "string" && candidate.trim() !== "") {
       return candidate.trim();
     }
@@ -80,19 +65,11 @@ export function hasCompleteMainWindowCoverage(
   if (runs.length < pageSize) return true;
   const observedAtMs = parseIsoMs(observedAt) ?? Date.now();
   const windowStartMs = observedAtMs - MAIN_RED_WINDOW_MS;
-  const qualifying = extractMainBranchCiEvents(
-    runs,
-    "default",
-    defaultBranch,
-    observedAt,
-  );
+  const qualifying = extractMainBranchCiEvents(runs, "default", defaultBranch, observedAt);
   let oldestQualifyingMs: number | null = null;
   for (const ev of qualifying) {
     const ts = parseIsoMs(ev.recordedAt);
-    if (
-      ts !== null &&
-      (oldestQualifyingMs === null || ts < oldestQualifyingMs)
-    ) {
+    if (ts !== null && (oldestQualifyingMs === null || ts < oldestQualifyingMs)) {
       oldestQualifyingMs = ts;
     }
   }
@@ -132,29 +109,23 @@ export function extractMainBranchCiEvents(
 
   for (const run of runs) {
     if (!run || typeof run !== "object") continue;
-    const status =
-      typeof run.status === "string" ? run.status.trim().toLowerCase() : "";
+    const status = typeof run.status === "string" ? run.status.trim().toLowerCase() : "";
     if (status !== "completed") continue;
 
-    const headBranch =
-      typeof run.head_branch === "string" ? run.head_branch.trim() : "";
+    const headBranch = typeof run.head_branch === "string" ? run.head_branch.trim() : "";
     if (headBranch !== targetBranch) continue;
 
     const conclusion =
-      typeof run.conclusion === "string"
-        ? run.conclusion.trim().toLowerCase()
-        : "";
+      typeof run.conclusion === "string" ? run.conclusion.trim().toLowerCase() : "";
     if (!QUALIFYING_CONCLUSIONS.has(conclusion)) continue;
 
     const stem = extractWorkflowStem(run);
     if (isExcludedWorkflowStem(stem)) continue;
 
-    const event =
-      typeof run.event === "string" ? run.event.trim().toLowerCase() : "";
+    const event = typeof run.event === "string" ? run.event.trim().toLowerCase() : "";
     const isPushCi = event === "push";
     const isNamedMainCi =
-      MAIN_CI_WORKFLOW_STEMS.has(stem) &&
-      (event === "" || !NON_MAIN_CI_EVENTS.has(event));
+      MAIN_CI_WORKFLOW_STEMS.has(stem) && (event === "" || !NON_MAIN_CI_EVENTS.has(event));
     if (!isPushCi && !isNamedMainCi) continue;
 
     out.push(
@@ -249,21 +220,14 @@ export function computeMainRedBreakdown(
 
   for (const ev of events) {
     if (!ev || typeof ev !== "object") continue;
-    if (
-      ev.kind === "main-branch-ci-coverage" &&
-      typeof ev.complete === "boolean" &&
-      !ev.complete
-    ) {
+    if (ev.kind === "main-branch-ci-coverage" && typeof ev.complete === "boolean" && !ev.complete) {
       return Object.freeze({
         mainRedDurationMs: null,
         mainRedByRepo: Object.freeze([]),
       });
     }
     if (ev.kind !== "main-branch-ci") continue;
-    const conclusion =
-      typeof ev.conclusion === "string"
-        ? ev.conclusion.trim().toLowerCase()
-        : "";
+    const conclusion = typeof ev.conclusion === "string" ? ev.conclusion.trim().toLowerCase() : "";
     if (!QUALIFYING_CONCLUSIONS.has(conclusion)) continue;
     const ts = parseIsoMs(ev.recordedAt);
     if (ts === null) continue;
@@ -273,9 +237,7 @@ export function computeMainRedBreakdown(
         ? ev.repository.trim()
         : "default";
     const workflow =
-      typeof ev.workflow === "string" && ev.workflow.trim() !== ""
-        ? ev.workflow.trim()
-        : "default";
+      typeof ev.workflow === "string" && ev.workflow.trim() !== "" ? ev.workflow.trim() : "default";
     const runId = typeof ev.runId === "number" ? ev.runId : 0;
 
     let workflows = byRepoWorkflow.get(repoKey);
@@ -325,10 +287,7 @@ export function computeMainRedBreakdown(
       if (redStart !== null) {
         repoCurrentlyRed = true;
         const clippedStart = Math.max(windowStartMs, redStart);
-        repoIntervals.push([
-          clippedStart,
-          Math.max(clippedStart, observedAtMs),
-        ]);
+        repoIntervals.push([clippedStart, Math.max(clippedStart, observedAtMs)]);
         hasOverlappingOutage = true;
       }
     }
@@ -336,9 +295,7 @@ export function computeMainRedBreakdown(
     if (merged.durationMs > 0) {
       totalRedMs += merged.durationMs;
       const firstEndMs = parseIsoMs(merged.intervals[0]?.endAt);
-      const lastEndMs = parseIsoMs(
-        merged.intervals[merged.intervals.length - 1]?.endAt,
-      );
+      const lastEndMs = parseIsoMs(merged.intervals[merged.intervals.length - 1]?.endAt);
       perRepo.push(
         Object.freeze({
           repository,
@@ -350,9 +307,7 @@ export function computeMainRedBreakdown(
               ? new Date(lastEndMs + MAIN_RED_WINDOW_MS).toISOString()
               : null,
           nextRollOffAt:
-            firstEndMs !== null
-              ? new Date(firstEndMs + MAIN_RED_WINDOW_MS).toISOString()
-              : null,
+            firstEndMs === null ? null : new Date(firstEndMs + MAIN_RED_WINDOW_MS).toISOString(),
         }),
       );
     }
@@ -365,10 +320,7 @@ export function computeMainRedBreakdown(
     });
   }
 
-  perRepo.sort(
-    (a, b) =>
-      b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
-  );
+  perRepo.sort((a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository));
 
   return Object.freeze({
     mainRedDurationMs: Math.round(totalRedMs),

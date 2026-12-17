@@ -5,6 +5,7 @@
  */
 
 import http from "node:http";
+
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import { CONSOLE_CLIENT_SCRIPT } from "./console-client.ts";
 import {
@@ -13,26 +14,17 @@ import {
   handleHilSignalPost,
   handleSessionGet,
 } from "./hil-routes.ts";
-import {
-  buildDashboardViewModel,
-  renderDashboardHtml,
-} from "./html-renderer.ts";
+import { buildDashboardViewModel, renderDashboardHtml } from "./html-renderer.ts";
 import {
   assertLoopbackHost,
   formatLoopbackUrl,
   generateBootCsrfToken,
   isExpectedLoopbackHost,
 } from "./loopback-security.ts";
-import {
-  createSnapshotRenderCache,
-  type DashboardSnapshot,
-} from "./render-cache.ts";
+import { createSnapshotRenderCache, type DashboardSnapshot } from "./render-cache.ts";
 import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
-import {
-  type CollectionSettingsChange,
-  handleSettingsPost,
-} from "./settings-route.ts";
+import { type CollectionSettingsChange, handleSettingsPost } from "./settings-route.ts";
 import { createSseEventHub, type SseEventHub } from "./sse-events.ts";
 
 export { assertLoopbackHost, type DashboardSnapshot };
@@ -51,9 +43,7 @@ export interface StartDashboardServerOptions {
   readonly createServer?: typeof http.createServer | undefined;
   readonly renderOptions?: AutomationDashboardOptions | undefined;
   /** Enables `POST /settings`; throws `RangeError` to reject a change. */
-  readonly updateCollection?:
-    | ((change: CollectionSettingsChange) => void)
-    | undefined;
+  readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
@@ -118,13 +108,7 @@ export function startDashboardServer(
     payload: unknown,
     headOnly = false,
   ): void => {
-    sendResponse(
-      res,
-      statusCode,
-      JSON_TYPE,
-      JSON.stringify(scrubSecrets(payload)),
-      headOnly,
-    );
+    sendResponse(res, statusCode, JSON_TYPE, JSON.stringify(scrubSecrets(payload)), headOnly);
   };
 
   const server = createServer((req, res) => {
@@ -146,10 +130,7 @@ export function startDashboardServer(
 
     const addr = server.address();
     const listeningPort = typeof addr === "object" && addr ? addr.port : null;
-    if (
-      listeningPort === null ||
-      !isExpectedLoopbackHost(req.headers.host, listeningPort)
-    ) {
+    if (listeningPort === null || !isExpectedLoopbackHost(req.headers.host, listeningPort)) {
       sendScrubbedJson(res, 421, {
         error: "Misdirected Request (invalid Host header)",
       });
@@ -276,10 +257,7 @@ export function startDashboardServer(
             extras,
           ));
       if (!url.search) cache.html = html;
-      res.setHeader(
-        "Server-Timing",
-        `render;dur=${(performance.now() - renderStart).toFixed(2)}`,
-      );
+      res.setHeader("Server-Timing", `render;dur=${(performance.now() - renderStart).toFixed(2)}`);
       sendResponse(res, 200, "text/html; charset=utf-8", html, headOnly);
       return;
     }
@@ -307,12 +285,9 @@ export function startDashboardServer(
         const payload = {
           ...sanitizedBottlenecks,
           mainRedDurationMs:
-            sanitizedBottlenecks.mainRedDurationMs ??
-            viewModel.snapshot.mainRedDurationMs ??
-            null,
+            sanitizedBottlenecks.mainRedDurationMs ?? viewModel.snapshot.mainRedDurationMs ?? null,
           mainRedByRepo:
-            sanitizedBottlenecks.mainRedByRepo &&
-            sanitizedBottlenecks.mainRedByRepo.length > 0
+            sanitizedBottlenecks.mainRedByRepo && sanitizedBottlenecks.mainRedByRepo.length > 0
               ? sanitizedBottlenecks.mainRedByRepo
               : viewModel.snapshot.mainRedByRepo,
           spendBreakdown: viewModel.spendBreakdown,

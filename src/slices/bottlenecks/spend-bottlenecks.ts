@@ -37,9 +37,7 @@ export function buildMainRedAndDemotionFindings(
     mainRedByRepo.length > 0
   ) {
     const repoScope =
-      mainRedByRepo.length === 1
-        ? (mainRedByRepo[0]?.repository ?? "fleet")
-        : "fleet";
+      mainRedByRepo.length === 1 ? (mainRedByRepo[0]?.repository ?? "fleet") : "fleet";
     const repoDetail = mainRedByRepo
       .slice(0, 3)
       .map(
@@ -47,14 +45,9 @@ export function buildMainRedAndDemotionFindings(
           `${r.repository} ${formatRedDuration(r.durationMs)} (${r.intervals.length}${r.currentlyRed ? ", RED NOW" : ""})`,
       )
       .join(", ");
-    const extraRepos =
-      mainRedByRepo.length > 3 ? `, +${mainRedByRepo.length - 3} more` : "";
-    const activeRedCount = mainRedByRepo.filter((r) =>
-      Boolean(r.currentlyRed),
-    ).length;
-    const hasLiveStatus = mainRedByRepo.some(
-      (r) => typeof r.currentlyRed === "boolean",
-    );
+    const extraRepos = mainRedByRepo.length > 3 ? `, +${mainRedByRepo.length - 3} more` : "";
+    const activeRedCount = mainRedByRepo.filter((r) => Boolean(r.currentlyRed)).length;
+    const hasLiveStatus = mainRedByRepo.some((r) => typeof r.currentlyRed === "boolean");
     const liveNote = hasLiveStatus
       ? activeRedCount > 0
         ? ` [${activeRedCount} currently red]`
@@ -100,9 +93,7 @@ export function buildMainRedAndDemotionFindings(
 /**
  * Project canonical spend breakdown fields from a computed KPI rollup.
  */
-export function buildSpendBreakdownSummary(
-  kpiRollup: ComputedKpiRollup,
-): SpendBreakdownSummary {
+export function buildSpendBreakdownSummary(kpiRollup: ComputedKpiRollup): SpendBreakdownSummary {
   return Object.freeze({
     totalCostUsd: kpiRollup.tokenUsage.totalCostUsd,
     totalInputTokens: kpiRollup.tokenUsage.totalInputTokens,
@@ -143,20 +134,12 @@ function extractMaxTurnsOffenders(
       typeof ev.repository === "string" && ev.repository.trim() !== ""
         ? ev.repository.trim()
         : "unknown";
-    const job =
-      typeof ev.lane === "string" && ev.lane.trim() !== ""
-        ? ev.lane.trim()
-        : "unknown";
+    const job = typeof ev.lane === "string" && ev.lane.trim() !== "" ? ev.lane.trim() : "unknown";
     const durationMs =
-      typeof ev.durationMs === "number" &&
-      Number.isFinite(ev.durationMs) &&
-      ev.durationMs >= 0
+      typeof ev.durationMs === "number" && Number.isFinite(ev.durationMs) && ev.durationMs >= 0
         ? ev.durationMs
         : 0;
-    const rawUrl =
-      typeof ev.url === "string" && ev.url.trim() !== ""
-        ? ev.url.trim()
-        : undefined;
+    const rawUrl = typeof ev.url === "string" && ev.url.trim() !== "" ? ev.url.trim() : undefined;
     const runId =
       typeof ev.runId === "number" && Number.isFinite(ev.runId) && ev.runId > 0
         ? String(Math.trunc(ev.runId))
@@ -201,8 +184,7 @@ export function buildWasteBottlenecks(
     const repoEntries = Object.entries(waste.maxTurnsByRepo ?? {}).sort(
       (a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]),
     );
-    const repoScope =
-      repoEntries.length === 1 ? (repoEntries[0]?.[0] ?? "fleet") : "fleet";
+    const repoScope = repoEntries.length === 1 ? (repoEntries[0]?.[0] ?? "fleet") : "fleet";
     const topRepos = repoEntries
       .slice(0, 3)
       .map(([repo, stats]) => `${repo} (${stats.count})`)

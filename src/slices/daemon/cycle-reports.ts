@@ -26,7 +26,7 @@ export function buildInitialReports(observedAt: string, perfBudgetMs?: number) {
     status: computeFleetStatus([], { observedAt }),
     bottlenecks: analyzeBottlenecks({
       observedAt,
-      ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
+      ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
     }),
     traces: queryTraces([], { observedAt }),
   };
@@ -42,17 +42,13 @@ export function buildCycleReports(input: CycleReportsInput) {
     observedAt,
     mainRedDurationMs: mainRed.mainRedDurationMs,
     mainRedByRepo: mainRed.mainRedByRepo,
-    ...(input.perfBudgetMs !== undefined
-      ? { perfBudgetMs: input.perfBudgetMs }
-      : {}),
+    ...(input.perfBudgetMs === undefined ? {} : { perfBudgetMs: input.perfBudgetMs }),
   });
   return {
     status: computeFleetStatus(snapshots, { observedAt }),
     mainRed,
     bottlenecks,
     traces: queryTraces(records, { observedAt }),
-    history: Object.freeze(
-      [...input.history, bottlenecks.kpiRollup].slice(-MAX_HISTORY_ROLLUPS),
-    ),
+    history: Object.freeze([...input.history, bottlenecks.kpiRollup].slice(-MAX_HISTORY_ROLLUPS)),
   };
 }

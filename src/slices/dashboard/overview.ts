@@ -3,22 +3,13 @@ import { categoryName } from "./evidence.ts";
 import { type Query, type Topic, target } from "./query.ts";
 import { badge, show, table } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
-import {
-  alertsFor,
-  alertTitle,
-  inScope,
-  pulls,
-  repositories,
-  shortName,
-} from "./work.ts";
+import { alertsFor, alertTitle, inScope, pulls, repositories, shortName } from "./work.ts";
 
 function section(title: string, link: string, label: string, body: string) {
   return `<section class="block"><div class="between"><h2>${esc(title)}</h2><a href="${link}">${esc(label)} →</a></div>${body}</section>`;
 }
 function summary(vm: Model, q: Query) {
-  const rows = vm.snapshot.status.repositories.filter((r) =>
-    inScope(q, r.repository),
-  );
+  const rows = vm.snapshot.status.repositories.filter((r) => inScope(q, r.repository));
   const sum = (
     key:
       | "prCount"
@@ -31,8 +22,7 @@ function summary(vm: Model, q: Query) {
   ) => rows.reduce((n, r) => n + r[key], 0);
   const n = rows.length;
   const over = rows.filter((r) => r.activeWipSlots > r.maxConcurrent).length;
-  const count = (value: number) =>
-    `${value} ${value === 1 ? "repository" : "repositories"}`;
+  const count = (value: number) => `${value} ${value === 1 ? "repository" : "repositories"}`;
   const metric = (
     label: string,
     value: number | string,
@@ -42,9 +32,9 @@ function summary(vm: Model, q: Query) {
     tone = "",
   ) =>
     `<a href="${target(q, view, { filter })}"><span>${label}</span><strong class="${tone}">${value}</strong><small>${detail}</small></a>`;
-  const blocked = sum("blockedCount"),
-    used = sum("activeWipSlots"),
-    max = sum("maxConcurrent");
+  const blocked = sum("blockedCount");
+  const used = sum("activeWipSlots");
+  const max = sum("maxConcurrent");
   const defaults = rows.filter((r) => r.defaultLimit).length;
   const limit = defaults
     ? `Includes drafts · ${defaults} default ${defaults === 1 ? "limit" : "limits"}`
@@ -72,16 +62,9 @@ function priorities(vm: Model, q: Query) {
   const list = all.filter((a) => q.repo || a.severity === "high").slice(0, 3);
   const body = list
     .map((a) => {
-      const tone =
-        a.severity === "high"
-          ? "danger"
-          : a.severity === "medium"
-            ? "warn"
-            : "neutral";
+      const tone = a.severity === "high" ? "danger" : a.severity === "medium" ? "warn" : "neutral";
       const scope =
-        a.repository && a.repository !== "fleet"
-          ? shortName(vm, a.repository)
-          : "Combined";
+        a.repository && a.repository !== "fleet" ? shortName(vm, a.repository) : "Combined";
       return `<a class="finding" href="${target(q, "alerts", { open: a.id, q: a.id })}#results">${show(badge(a.severity, tone))}
  <span><b>${esc(alertTitle(a))}</b><small>${esc(scope)} · ${esc(categoryName(a.category))}</small></span><span aria-hidden="true">›</span></a>`;
     })
@@ -116,9 +99,7 @@ export function overview(vm: Model, q: Query) {
   if (!vm.snapshot.status.repositories.length)
     return `<h1>Repository health</h1><p class="empty-state">${vm.snapshot.collector?.cycleCount === 0 ? "Initializing. Refresh after the first collection." : "No repository data yet."} <a href="${target(q, "collection")}">Check data collection</a></p>`;
   const listing = q.repo ? pulls(vm, q) : repositories(vm, q);
-  const active = listing.rows.filter(
-    (r) => q.repo || r.filter?.includes("Open PRs"),
-  );
+  const active = listing.rows.filter((r) => q.repo || r.filter?.includes("Open PRs"));
   const body = active.length
     ? table(q, listing, active.slice(0, 5))
     : '<p class="note">No open pull requests.</p>';
@@ -128,10 +109,7 @@ export function overview(vm: Model, q: Query) {
     section(
       q.repo ? "Pull requests" : "Active repositories",
       target(q, q.repo ? "pulls" : "repositories"),
-      (q.repo ? "All pull requests" : "All repositories") +
-        " (" +
-        listing.rows.length +
-        ")",
+      (q.repo ? "All pull requests" : "All repositories") + " (" + listing.rows.length + ")",
       body,
     ) +
     (q.repo ? "" : delivery(vm, q))

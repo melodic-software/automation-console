@@ -23,10 +23,7 @@ import {
   DEFAULT_MAX_ARTIFACT_PAGES,
   DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
 } from "./artifact-pagination.ts";
-import {
-  collectCoveredCiHoldKeys,
-  enrichArtifactRecordsWithRunTiming,
-} from "./artifact-timing.ts";
+import { collectCoveredCiHoldKeys, enrichArtifactRecordsWithRunTiming } from "./artifact-timing.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimClosedPulls } from "./github-payload-slim.ts";
@@ -38,11 +35,7 @@ import {
   mapClosedPrsToEvents,
   mapWorkflowRunsToEvents,
 } from "./telemetry-mappers.ts";
-import {
-  filterMergedPrsSince,
-  filterRecordsSince,
-  parseSinceCutoff,
-} from "./telemetry-since.ts";
+import { filterMergedPrsSince, filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts";
 
 const MAX_CONCURRENCY_HISTORY = 24;
@@ -77,18 +70,12 @@ export interface CollectCycleInput {
 }
 
 export interface TelemetryCollector {
-  readonly collectCycle: (
-    input: CollectCycleInput,
-  ) => Promise<readonly Record<string, unknown>[]>;
+  readonly collectCycle: (input: CollectCycleInput) => Promise<readonly Record<string, unknown>[]>;
   readonly getArtifactCacheSize: () => number;
   readonly getArtifactCacheBytes: () => number;
 }
 
-export {
-  buildSnapshotPrCiHoldEvents,
-  mapClosedPrsToEvents,
-  mapWorkflowRunsToEvents,
-};
+export { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents, mapWorkflowRunsToEvents };
 
 function distinctOutcomes(records: Record<string, unknown>[]) {
   return dedupeAndMergeOutcomeRecords(records);
@@ -99,34 +86,22 @@ function distinctOutcomes(records: Record<string, unknown>[]) {
  * paginated artifact discovery, optional on-disk JSONL persistence, `since` cutover
  * filtering, and dedicated Intake/Dossier workflow stage coverage.
  */
-export function createTelemetryCollector(
-  options: TelemetryCollectorOptions,
-): TelemetryCollector {
+export function createTelemetryCollector(options: TelemetryCollectorOptions): TelemetryCollector {
   const { client, onWarning, onLimit } = options;
   const nowMs = options.nowMs ?? Date.now;
   const defaultCutoff = parseSinceCutoff(options.since);
-  const maxCacheSize = Math.max(
-    1,
-    options.maxArtifactCacheSize ?? MAX_ARTIFACT_CACHE_SIZE,
-  );
+  const maxCacheSize = Math.max(1, options.maxArtifactCacheSize ?? MAX_ARTIFACT_CACHE_SIZE);
   const rawMaxCacheBytes = options.maxArtifactCacheBytes;
   const maxCacheBytes =
     typeof rawMaxCacheBytes === "number" && Number.isFinite(rawMaxCacheBytes)
       ? Math.max(1024, Math.trunc(rawMaxCacheBytes))
       : DEFAULT_MAX_ARTIFACT_CACHE_BYTES;
-  const cacheTtlMs = Math.max(
-    1,
-    options.artifactCacheTtlMs ?? ARTIFACT_CACHE_TTL_MS,
-  );
+  const cacheTtlMs = Math.max(1, options.artifactCacheTtlMs ?? ARTIFACT_CACHE_TTL_MS);
   const cacheFilePath =
-    typeof options.cacheFilePath === "string" &&
-    options.cacheFilePath.trim() !== ""
+    typeof options.cacheFilePath === "string" && options.cacheFilePath.trim() !== ""
       ? options.cacheFilePath.trim()
       : null;
-  const repoConcurrency = Math.max(
-    1,
-    options.repoConcurrency ?? DEFAULT_REPO_CONCURRENCY,
-  );
+  const repoConcurrency = Math.max(1, options.repoConcurrency ?? DEFAULT_REPO_CONCURRENCY);
   const artifactConcurrency = Math.max(
     1,
     options.artifactConcurrency ?? DEFAULT_ARTIFACT_CONCURRENCY,
@@ -135,21 +110,15 @@ export function createTelemetryCollector(
     1,
     options.maxColdArtifactsPerRepo ?? DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
   );
-  const maxArtifactPages = Math.max(
-    1,
-    options.maxArtifactPages ?? DEFAULT_MAX_ARTIFACT_PAGES,
-  );
-  const artifactCache = createRepoPartitionedCache<number, CachedArtifactEntry>(
-    {
-      maxEntries: maxCacheSize,
-      maxEntriesPerRepo: Math.max(
-        maxColdArtifactsPerRepo,
-        options.maxArtifactCacheEntriesPerRepo ??
-          MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
-      ),
-      maxBytes: maxCacheBytes,
-    },
-  );
+  const maxArtifactPages = Math.max(1, options.maxArtifactPages ?? DEFAULT_MAX_ARTIFACT_PAGES);
+  const artifactCache = createRepoPartitionedCache<number, CachedArtifactEntry>({
+    maxEntries: maxCacheSize,
+    maxEntriesPerRepo: Math.max(
+      maxColdArtifactsPerRepo,
+      options.maxArtifactCacheEntriesPerRepo ?? MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
+    ),
+    maxBytes: maxCacheBytes,
+  });
   const concurrencyHistory: Record<string, unknown>[] = [];
   let cacheDirty = false;
 
@@ -210,15 +179,9 @@ export function createTelemetryCollector(
         { project: slimClosedPulls },
       );
       const rawPulls = Array.isArray(res.data) ? res.data : [];
-      if (
-        res.hasNextPage ||
-        (res.hasNextPage === undefined && rawPulls.length >= 30)
-      )
+      if (res.hasNextPage || (res.hasNextPage === undefined && rawPulls.length >= 30))
         onLimit?.(repoKey, `Closed PRs · ${rawPulls.length} latest updates`);
-      return mapClosedPrsToEvents(
-        filterMergedPrsSince(rawPulls, cutoffMs),
-        repoKey,
-      );
+      return mapClosedPrsToEvents(filterMergedPrsSince(rawPulls, cutoffMs), repoKey);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (!msg.includes("HTTP 404")) {
@@ -243,8 +206,7 @@ export function createTelemetryCollector(
         bucket.push(entry);
       }
     }
-    const cutoff =
-      input.since !== undefined ? parseSinceCutoff(input.since) : defaultCutoff;
+    const cutoff = input.since === undefined ? defaultCutoff : parseSinceCutoff(input.since);
     const cutoffMs = cutoff?.ms ?? null;
     const combined: Record<string, unknown>[] = filterRecordsSince(
       input.fileEvents ?? [],
@@ -261,8 +223,7 @@ export function createTelemetryCollector(
       async (target) => {
         const repoKey = `${target.owner}/${target.repo}`;
         const snapshot = snapshotByRepo.get(repoKey);
-        const convention =
-          input.conventions?.get(repoKey) ?? snapshot?.convention;
+        const convention = input.conventions?.get(repoKey) ?? snapshot?.convention;
 
         const [artifactData, prEvents] = await Promise.all([
           collectRepoArtifactsBatch({
@@ -286,24 +247,21 @@ export function createTelemetryCollector(
           collectRepoClosedPrs(target.owner, target.repo, repoKey, cutoffMs),
         ]);
 
-        const { events: runEvents, runTimingById } =
-          await collectRepoWorkflowRunsWithTiming({
-            client,
-            owner: target.owner,
-            repo: target.repo,
-            repoKey,
-            ...(target.defaultBranch
-              ? { defaultBranch: target.defaultBranch }
-              : {}),
-            ...(snapshot ? { snapshot } : {}),
-            ...(convention ? { convention } : {}),
-            artifactSpanRunIds: artifactData.spanRunIds,
-            artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
-            observedAt: input.observedAt,
-            ...(cutoff ? { since: cutoff.iso } : {}),
-            ...(onWarning ? { onWarning } : {}),
-            ...(onLimit ? { onLimit } : {}),
-          });
+        const { events: runEvents, runTimingById } = await collectRepoWorkflowRunsWithTiming({
+          client,
+          owner: target.owner,
+          repo: target.repo,
+          repoKey,
+          ...(target.defaultBranch ? { defaultBranch: target.defaultBranch } : {}),
+          ...(snapshot ? { snapshot } : {}),
+          ...(convention ? { convention } : {}),
+          artifactSpanRunIds: artifactData.spanRunIds,
+          artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
+          observedAt: input.observedAt,
+          ...(cutoff ? { since: cutoff.iso } : {}),
+          ...(onWarning ? { onWarning } : {}),
+          ...(onLimit ? { onLimit } : {}),
+        });
 
         const enrichedArtifacts = enrichArtifactRecordsWithRunTiming(
           artifactData.records,
@@ -332,21 +290,14 @@ export function createTelemetryCollector(
     const coveredCiHoldKeys = collectCoveredCiHoldKeys(combined);
     if (input.snapshots.length > 0) {
       combined.push(
-        ...buildSnapshotPrCiHoldEvents(
-          input.snapshots,
-          input.observedAt,
-          coveredCiHoldKeys,
-        ),
+        ...buildSnapshotPrCiHoldEvents(input.snapshots, input.observedAt, coveredCiHoldKeys),
       );
 
       const activeSlots = input.snapshots.reduce(
         (sum, s) => sum + (s.activeWipSlots ?? s.prs.length),
         0,
       );
-      const maxConcurrent = input.snapshots.reduce(
-        (sum, s) => sum + (s.maxConcurrent ?? 4),
-        0,
-      );
+      const maxConcurrent = input.snapshots.reduce((sum, s) => sum + (s.maxConcurrent ?? 4), 0);
       concurrencyHistory.push(
         Object.freeze({
           kind: "concurrency-sample",

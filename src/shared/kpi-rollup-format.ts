@@ -10,8 +10,7 @@ export function formatKpiRollupNdjson(rollup: KpiRollup): string {
 }
 
 export function renderKpiRollupMarkdown(rollup: KpiRollup): string {
-  const fmtMs = (v: number | null) =>
-    v === null ? "n/a" : `${Math.round(v)} ms`;
+  const fmtMs = (v: number | null) => (v === null ? "n/a" : `${Math.round(v)} ms`);
   const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
   return [
     "### Automation KPI Scorecard",
