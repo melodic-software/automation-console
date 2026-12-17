@@ -16,6 +16,7 @@ import type {
 
 export const DEFAULT_CONFIG_PATH = "automation.json";
 export type PipelineExecutionMode = "parallel" | "sync";
+export type RatchetEnforcementMode = "auto" | "enforcing" | "advisory";
 export type RatchetMode = "off" | "warn" | "error";
 export type StageMode = "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
 
@@ -108,6 +109,7 @@ export interface ResolvedAutomationConfig {
     readonly tools: readonly string[] | Readonly<Record<string, boolean>>;
     readonly affectedTestCommand?: string | undefined;
     readonly ratchets: {
+      readonly mode?: RatchetEnforcementMode | undefined;
       readonly maxInlineRunLines: number;
       readonly maxInlineScriptLines: number;
       readonly maxParams: number;
@@ -118,9 +120,13 @@ export interface ResolvedAutomationConfig {
       readonly banEnvScripts?: RatchetMode | undefined;
       readonly maxIfOperators?: number | undefined;
       readonly maxWorkflowInputs?: number | undefined;
+      readonly maxWorkflowInputsByFile?: Readonly<Record<string, number>> | undefined;
       readonly maxActionInputs?: number | undefined;
       readonly zeroWorkflowComments?: RatchetMode | undefined;
       readonly maxWorkflowLines?: number | undefined;
+      readonly requireJobTimeout?: RatchetMode | undefined;
+      readonly requireShaPins?: RatchetMode | undefined;
+      readonly banLegacyGithubJs?: RatchetMode | undefined;
       readonly contextBudgetsKb: Readonly<Record<string, number>>;
     };
   };
