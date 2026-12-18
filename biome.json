@@ -11,12 +11,5 @@
       "test/**/*.ts",
       "!**/node_modules"
     ]
-  },
-  "linter": {
-    "rules": {
-      "suspicious": {
-        "noUnnecessaryConditions": "off"
-      }
-    }
   }
 }

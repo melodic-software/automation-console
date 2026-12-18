@@ -38,7 +38,7 @@
       "vulture": false
     },
     "ratchets": {
-      "mode": "auto",
+      "mode": "enforcing",
       "maxInlineRunLines": 3,
       "maxInlineScriptLines": 3,
       "maxParams": 5,
