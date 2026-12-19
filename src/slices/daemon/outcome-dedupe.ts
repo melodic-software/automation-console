@@ -20,6 +20,8 @@ function usageScore(usage: unknown): number {
     "cacheCreation",
     "inputTokens",
     "outputTokens",
+    "cacheReadTokens",
+    "cacheCreationTokens",
   ]) {
     if (typeof u[key] === "number" && Number.isFinite(u[key]) && u[key] > 0) {
       total += u[key];
@@ -33,11 +35,18 @@ function mergeOutcomeRecords(
   incoming: Record<string, unknown>,
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...existing, ...incoming };
+  for (const key of ["costUsd", "durationMs", "turns", "maxTurns"]) {
+    const mergedVal =
+      typeof merged[key] === "number" && Number.isFinite(merged[key]) ? merged[key] : 0;
+    const existingVal =
+      typeof existing[key] === "number" && Number.isFinite(existing[key]) ? existing[key] : 0;
+    if (existingVal > 0 && mergedVal <= 0) {
+      merged[key] = existingVal;
+    } else if (merged[key] === undefined && existing[key] !== undefined) {
+      merged[key] = existing[key];
+    }
+  }
   for (const key of [
-    "costUsd",
-    "durationMs",
-    "turns",
-    "maxTurns",
     "credential",
     "failureClass",
     "stopReason",

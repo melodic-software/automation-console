@@ -13,7 +13,7 @@ import {
 } from "./kpi-rollup-state.ts";
 import type { ComputedKpiRollup } from "./kpi-types.ts";
 import { roundUsd } from "./kpi-types.ts";
-import { normalizeConsoleTelemetryRecord } from "./telemetry-normalizer.ts";
+import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
 
 export { formatKpiRollupNdjson, renderKpiRollupMarkdown };
 
@@ -49,12 +49,9 @@ export function computeKpiRollup(
   const perfBudgetMs = options.perfBudgetMs ?? DEFAULT_PERF_BUDGET_MS;
   const generatedAt = options.generatedAt ?? new Date().toISOString();
   const state = createRollupState();
-  const normalizedEvents: Record<string, unknown>[] = [];
+  const normalizedEvents = reconcileTelemetryEvents(events);
 
-  for (const rawEv of events) {
-    if (!rawEv || typeof rawEv !== "object") continue;
-    const ev = normalizeConsoleTelemetryRecord(rawEv);
-    normalizedEvents.push(ev);
+  for (const ev of normalizedEvents) {
     const kind = typeof ev.kind === "string" ? ev.kind : "";
     if (kind === "lane-outcome" || kind === "workflow-run") {
       recordOutcomeRun(state, ev);

@@ -14,6 +14,7 @@ import {
   normalizeRunResultRecord,
   readNonNegNum,
   readTrimmedStr,
+  readUsageFromSources,
 } from "./telemetry-schema-records.ts";
 
 export { normalizeOutcomeToken };
@@ -38,59 +39,11 @@ function readNormalizedUsage(
   existingUsage: Record<string, unknown> | null,
   tokenUsage: Record<string, unknown> | null,
 ) {
-  const input = readNonNegNum(
-    existingUsage?.input,
-    existingUsage?.inputTokens,
-    existingUsage?.input_tokens,
-    tokenUsage?.input,
-    tokenUsage?.inputTokens,
-    tokenUsage?.input_tokens,
-    rec.inputTokens,
+  return readUsageFromSources(
+    [existingUsage, tokenUsage],
+    rec,
+    existingUsage === null && tokenUsage === null,
   );
-  const output = readNonNegNum(
-    existingUsage?.output,
-    existingUsage?.outputTokens,
-    existingUsage?.output_tokens,
-    tokenUsage?.output,
-    tokenUsage?.outputTokens,
-    tokenUsage?.output_tokens,
-    rec.outputTokens,
-  );
-  const cacheRead = readNonNegNum(
-    existingUsage?.cacheRead,
-    existingUsage?.cacheReadTokens,
-    existingUsage?.cache_read_input_tokens,
-    tokenUsage?.cacheRead,
-    tokenUsage?.cacheReadTokens,
-    tokenUsage?.cache_read_input_tokens,
-    rec.cacheReadTokens,
-  );
-  const cacheCreation = readNonNegNum(
-    existingUsage?.cacheCreation,
-    existingUsage?.cacheCreationTokens,
-    existingUsage?.cacheWriteTokens,
-    existingUsage?.cache_creation_input_tokens,
-    tokenUsage?.cacheCreation,
-    tokenUsage?.cacheCreationTokens,
-    tokenUsage?.cache_creation_input_tokens,
-    rec.cacheCreationTokens,
-    rec.cache_creation_input_tokens,
-  );
-  const hasUsage =
-    existingUsage !== null ||
-    tokenUsage !== null ||
-    input !== undefined ||
-    output !== undefined ||
-    cacheRead !== undefined ||
-    cacheCreation !== undefined;
-  return hasUsage
-    ? Object.freeze({
-        input: input ?? 0,
-        output: output ?? 0,
-        cacheRead: cacheRead ?? 0,
-        ...(cacheCreation === undefined ? {} : { cacheCreation }),
-      })
-    : undefined;
 }
 
 /**
