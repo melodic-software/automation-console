@@ -178,16 +178,14 @@ export function enrichOutcomeFromSpan(
 function isRunLaneEligible(
   ev: Record<string, unknown>,
   span: OtlpSpanOutcomeCandidate,
-  spanRunId: string,
-  spanAttempt: string,
-  idx: number,
-  pass2Enriched: ReadonlySet<number>,
+  runKey: { readonly runId: string; readonly attempt: string },
+  alreadyEnriched: boolean,
 ): boolean {
-  if (readCleanId(ev.runId) !== spanRunId) return false;
-  if (readAttemptStr(ev) !== spanAttempt) return false;
+  if (readCleanId(ev.runId) !== runKey.runId) return false;
+  if (readAttemptStr(ev) !== runKey.attempt) return false;
   if (!areReposCompatible(ev, span.record)) return false;
   if (!areSubIdsCompatible(ev, span.record)) return false;
-  return !(span.hasTelemetryMetrics && pass2Enriched.has(idx));
+  return !(span.hasTelemetryMetrics && alreadyEnriched);
 }
 
 function canUseStageFallback(
@@ -211,7 +209,7 @@ function findRunLaneMatch(
 ): number | null {
   const spanRunId = readCleanId(span.record.runId);
   if (spanRunId === "") return null;
-  const spanAttempt = readAttemptStr(span.record);
+  const runKey = { runId: spanRunId, attempt: readAttemptStr(span.record) };
   const spanLane = readCleanId(span.record.lane).toLowerCase();
   const spanStage = readCleanId(span.record.stage).toLowerCase();
   const hasKnownLane = spanLane !== "" && spanLane !== "unknown";
@@ -219,7 +217,7 @@ function findRunLaneMatch(
   let stageFallbackIdx: number | null = null;
   for (const idx of outcomes) {
     const ev = events[idx];
-    if (!ev || !isRunLaneEligible(ev, span, spanRunId, spanAttempt, idx, pass2Enriched)) continue;
+    if (!ev || !isRunLaneEligible(ev, span, runKey, pass2Enriched.has(idx))) continue;
     if (hasKnownLane && readCleanId(ev.lane).toLowerCase() === spanLane) return idx;
     if (stageFallbackIdx === null && canUseStageFallback(ev, span, spanStage)) {
       stageFallbackIdx = idx;
