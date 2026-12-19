@@ -638,3 +638,113 @@ test("offline computeKpiRollup with paired resourceSpans, metric-less lifecycle-
     handoffs: 0,
   });
 });
+
+test("paired metric-bearing lifecycle-event and run-result sharing (traceId, spanId) merge without double-counting", () => {
+  const ctx = deriveTraceContext({ stage: "work", runId: "9870", runAttempt: 1 });
+  const metricLifecycle = {
+    schemaVersion: 1,
+    eventId: "lc-9870",
+    eventType: "stage.completed",
+    timestamp: "2026-12-18T10:02:00Z",
+    traceparent: ctx.traceparent,
+    repository: "acme/service",
+    stage: "work",
+    status: "completed",
+    runRef: {
+      id: "9870",
+      url: "https://github.com/acme/service/actions/runs/9870",
+      runner: "ubuntu-24.04",
+      attempt: 1,
+    },
+    dispatchMetadata: {
+      capability: "work-implementation",
+      usage: { inputTokens: 10_000, outputTokens: 2_000, cacheReadTokens: 0 },
+      costUsd: 0.4,
+      turns: 6,
+      models: ["claude-sonnet-4-6"],
+      credential: "CLAUDE_WORK_KEY",
+    },
+  };
+  const runResult = {
+    schemaVersion: 1,
+    repository: "acme/service",
+    runId: "9870",
+    runAttempt: 1,
+    traceId: ctx.traceId,
+    spanId: ctx.spanId,
+    capability: "work-implementation",
+    stage: "work",
+    status: "pass",
+    model: "claude-sonnet-4-6",
+    usage: { inputTokens: 10_000, outputTokens: 2_000, cacheReadTokens: 0 },
+    cost: { amountUsd: 0.4, source: "api" },
+    turnsUsed: 6,
+    recordedAt: "2026-12-18T10:02:00Z",
+  };
+
+  const rollup = computeKpiRollup([metricLifecycle, runResult], {
+    generatedAt: "2026-12-18T10:10:00Z",
+  });
+  assert.equal(rollup.tokenUsage.totalInputTokens, 10_000);
+  assert.equal(rollup.tokenUsage.totalOutputTokens, 2_000);
+  assert.equal(rollup.tokenUsage.totalCostUsd, 0.4);
+  assert.equal(rollup.spendByLane[0]?.runs, 1);
+});
+
+test("exact-span enrichment excludes that outcome from absorbing a second distinct span on the same run/lane", () => {
+  const ctx1 = deriveTraceContext({ stage: "work", runId: "9880", runAttempt: 1 });
+  const ctx2 = deriveTraceContext({ stage: "work", runId: "9880", runAttempt: 2 });
+  const lifecycle = {
+    schemaVersion: 1,
+    eventId: "lc-9880",
+    eventType: "stage.completed",
+    timestamp: "2026-12-18T10:02:00Z",
+    traceparent: ctx1.traceparent,
+    repository: "acme/service",
+    stage: "work",
+    status: "completed",
+    runRef: {
+      id: "9880",
+      url: "https://github.com/acme/service/actions/runs/9880",
+      runner: "ubuntu-24.04",
+      attempt: 1,
+    },
+    dispatchMetadata: { capability: "work-implementation" },
+  };
+  const span1 = buildRawOtlpRecord({
+    traceId: ctx1.traceId,
+    spanId: ctx1.spanId,
+    name: "automation.work.1",
+    resourceAttrs: [otlpStr("automation.repository", "acme/service")],
+    spanAttrs: [
+      otlpStr("automation.lane", "work-implementation"),
+      otlpStr("automation.stage", "work"),
+      otlpStr("automation.run_id", "9880"),
+      otlpInt("automation.run_attempt", 1),
+      otlpInt("gen_ai.usage.input_tokens", 10_000),
+      otlpDouble("automation.cost_usd", 0.4),
+    ],
+  });
+  const span2 = buildRawOtlpRecord({
+    traceId: ctx2.traceId,
+    spanId: ctx2.spanId,
+    name: "automation.work.2",
+    resourceAttrs: [otlpStr("automation.repository", "acme/service")],
+    spanAttrs: [
+      otlpStr("automation.lane", "work-implementation"),
+      otlpStr("automation.stage", "work"),
+      otlpStr("automation.run_id", "9880"),
+      otlpInt("automation.run_attempt", 1),
+      otlpInt("gen_ai.usage.input_tokens", 10_000),
+      otlpDouble("automation.cost_usd", 0.4),
+    ],
+  });
+
+  const rollup = computeKpiRollup([lifecycle, span1, span2], {
+    generatedAt: "2026-12-18T10:10:00Z",
+  });
+  assert.equal(rollup.tokenUsage.totalInputTokens, 20_000);
+  assert.equal(rollup.tokenUsage.totalCostUsd, 0.8);
+  assert.equal(rollup.spendByLane[0]?.costUsd, 0.8);
+  assert.equal(rollup.spendByLane[0]?.runs, 1);
+});
