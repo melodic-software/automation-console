@@ -231,6 +231,63 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
   });
 }
 
+export function readUsageFromSources(
+  usageObjects: readonly (Record<string, unknown> | null)[],
+  flatSource: Record<string, unknown> | null = null,
+  requireNumeric = false,
+): Record<string, number> | undefined {
+  const pick = (nestedKeys: readonly string[], flatKeys: readonly string[]): number | undefined => {
+    for (const src of usageObjects) {
+      if (!src) continue;
+      for (const key of nestedKeys) {
+        const val = readNonNegNum(src[key]);
+        if (val !== undefined) return val;
+      }
+    }
+    if (flatSource) {
+      for (const key of flatKeys) {
+        const val = readNonNegNum(flatSource[key]);
+        if (val !== undefined) return val;
+      }
+    }
+    return undefined;
+  };
+  const input = pick(["input", "inputTokens", "input_tokens"], ["inputTokens", "input_tokens"]);
+  const output = pick(
+    ["output", "outputTokens", "output_tokens"],
+    ["outputTokens", "output_tokens"],
+  );
+  const cacheRead = pick(
+    ["cacheRead", "cacheReadTokens", "cache_read_input_tokens"],
+    ["cacheReadTokens", "cache_read_input_tokens"],
+  );
+  const cacheCreation = pick(
+    ["cacheCreation", "cacheCreationTokens", "cacheWriteTokens", "cache_creation_input_tokens"],
+    ["cacheCreationTokens", "cacheWriteTokens", "cache_creation_input_tokens"],
+  );
+  const hasNumeric =
+    input !== undefined ||
+    output !== undefined ||
+    cacheRead !== undefined ||
+    cacheCreation !== undefined;
+  if (!hasNumeric && (requireNumeric || usageObjects.every((s) => s === null))) return undefined;
+  return Object.freeze({
+    input: input ?? 0,
+    output: output ?? 0,
+    cacheRead: cacheRead ?? 0,
+    ...(cacheCreation === undefined ? {} : { cacheCreation }),
+  });
+}
+
+function readExplicitSpendCategory(
+  ...values: unknown[]
+): "automation" | "evals" | "maintenance" | undefined {
+  for (const val of values) {
+    if (val === "automation" || val === "evals" || val === "maintenance") return val;
+  }
+  return undefined;
+}
+
 export function normalizeLifecycleEventRecord(
   rec: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -239,25 +296,27 @@ export function normalizeLifecycleEventRecord(
   const workItemRef = asObj(rec.workItemRef);
   const changeRef = asObj(rec.changeRef);
   const traceIds = parseTraceIds(rec.traceparent);
-  const lane = readTrimmedStr(meta.capability, rec.stage) ?? "unknown";
+  const lane = readTrimmedStr(meta.capability, meta.lane, rec.stage) ?? "unknown";
   const stage = readTrimmedStr(rec.stage) ?? lane;
   const eventType = readTrimmedStr(rec.eventType);
   const rawOutcome = readTrimmedStr(meta.outcome, rec.status);
   const rawOutcomeLower = rawOutcome?.toLowerCase() ?? "";
   const isTerminal = TERMINAL_LIFECYCLE_TOKENS.has(rawOutcomeLower);
   const outcome = rawOutcomeLower === "handed-off" ? "failure" : normalizeOutcomeToken(rawOutcome);
-  const category = inferSpendCategory(rec, lane);
+  const category =
+    readExplicitSpendCategory(meta.spendCategory, meta.category, rec.spendCategory, rec.category) ??
+    inferSpendCategory(rec, lane);
   const entityKind = readTrimmedStr(
     meta.entityKind,
     changeRef ? "pr" : workItemRef ? "issue" : undefined,
   );
   const entityId = readTrimmedStr(meta.entityId, changeRef?.id, workItemRef?.id);
   const legId = readTrimmedStr(meta.legId);
-  const shardId = readTrimmedStr(meta.partitionId);
-  const failureClass = readTrimmedStr(meta.failureClass);
-  const handoffReason = readTrimmedStr(meta.handoffReason);
-  const fallbackReason = readTrimmedStr(meta.fallbackReason);
-  const stopReason = readTrimmedStr(meta.stopReason);
+  const shardId = readTrimmedStr(meta.partitionId, meta.shardId);
+  const failureClass = readTrimmedStr(meta.failureClass, meta.failure_class);
+  const handoffReason = readTrimmedStr(meta.handoffReason, meta.handoff_reason);
+  const fallbackReason = readTrimmedStr(meta.fallbackReason, meta.fallback_reason);
+  const stopReason = readTrimmedStr(meta.stopReason, meta.stop_reason);
   const repository = readTrimmedStr(rec.repository);
   const sharedFields = {
     schemaVersion: 1 as const,
@@ -292,15 +351,37 @@ export function normalizeLifecycleEventRecord(
 
   const isHandoff =
     rawOutcomeLower === "handed-off" || (typeof meta.handoff === "boolean" && meta.handoff);
+  const usage = readUsageFromSources([asObj(meta.usage), asObj(meta.tokenUsage)], meta, true);
+  const costUsd = readNonNegNum(
+    meta.costUsd,
+    meta.cost_usd,
+    asObj(meta.cost)?.amountUsd,
+    asObj(meta.tokenUsage)?.costUsd,
+    asObj(meta.usage)?.costUsd,
+    rec.costUsd,
+  );
+  const turns = readNonNegNum(meta.turns, meta.turnsUsed, meta.turns_used, meta.num_turns);
+  const maxTurns = readNonNegNum(meta.maxTurns, meta.max_turns);
+  const durationMs = readNonNegNum(meta.durationMs, meta.duration_ms);
+  const models = normalizeModelsField(meta) ?? normalizeModelsField(rec);
+  const credential = normalizeCredentialField(meta) ?? normalizeCredentialField(rec);
+
   return Object.freeze({
     ...sharedFields,
     kind: "lane-outcome",
     outcome,
     ...(outcome === "skip" ? { skipped: true } : {}),
+    ...(credential === undefined ? {} : { credential }),
     ...(failureClass ? { failureClass } : {}),
     ...(typeof meta.handoff === "boolean" || isHandoff ? { handoff: isHandoff } : {}),
     ...(handoffReason ? { handoffReason } : {}),
     ...(fallbackReason ? { fallbackReason } : {}),
     ...(stopReason ? { stopReason } : {}),
+    ...(durationMs === undefined ? {} : { durationMs }),
+    ...(turns === undefined ? {} : { turns }),
+    ...(maxTurns === undefined ? {} : { maxTurns }),
+    ...(models ? { models } : {}),
+    ...(costUsd === undefined ? {} : { costUsd }),
+    ...(usage ? { usage } : {}),
   });
 }

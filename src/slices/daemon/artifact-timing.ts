@@ -145,13 +145,14 @@ function readSpanRunRef(attrs: unknown): {
     const attr = asObj(entry);
     const val = asObj(attr?.value);
     const raw = val?.stringValue ?? val?.intValue;
-    if (attr?.key === "cicd.pipeline.run.id") {
+    if (attr?.key === "cicd.pipeline.run.id" || attr?.key === "automation.run_id") {
       if (raw !== undefined && String(raw).trim() !== "") {
         runId = String(raw).trim();
       }
     } else if (
       attr?.key === "cicd.pipeline.run.attempt" ||
-      attr?.key === "automation.run.attempt"
+      attr?.key === "automation.run.attempt" ||
+      attr?.key === "automation.run_attempt"
     ) {
       const parsed = parsePositiveRunAttempt(raw);
       if (parsed !== null) attempt = parsed;

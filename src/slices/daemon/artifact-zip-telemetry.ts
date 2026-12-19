@@ -81,13 +81,14 @@ export function collectRunIdsFromRecords(
               const attr = asObj(attrEntry);
               const val = asObj(attr?.value);
               const rawVal = val?.stringValue ?? val?.intValue;
-              if (attr?.key === "cicd.pipeline.run.id") {
+              if (attr?.key === "cicd.pipeline.run.id" || attr?.key === "automation.run_id") {
                 if (rawVal !== undefined && String(rawVal).trim() !== "") {
                   spanRunId = String(rawVal).trim();
                 }
               } else if (
                 attr?.key === "cicd.pipeline.run.attempt" ||
-                attr?.key === "automation.run.attempt"
+                attr?.key === "automation.run.attempt" ||
+                attr?.key === "automation.run_attempt"
               ) {
                 const parsed = parsePositiveIntAttempt(rawVal);
                 if (parsed !== null) spanAttempt = parsed;
@@ -120,6 +121,106 @@ export function collectRunIdsFromRecords(
   return { spanRunIds: [...spanIds], laneOutcomeRunIds: [...outcomeIds] };
 }
 
+function readPositiveUsd(...values: unknown[]): number | null {
+  for (const val of values) {
+    if (typeof val === "number" && Number.isFinite(val) && val > 0) return val;
+    if (typeof val === "string" && val.trim() !== "") {
+      const parsed = Number(val.trim());
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return null;
+}
+
+function readKpiRollupCostUsd(rec: Record<string, unknown>): number | null {
+  const rollupObj = asObj(rec.rollup);
+  const nestedTokenUsage = asObj(rollupObj?.tokenUsage);
+  const tokenUsage = asObj(rec.tokenUsage);
+  return readPositiveUsd(
+    nestedTokenUsage?.totalCostUsd,
+    tokenUsage?.totalCostUsd,
+    rollupObj?.totalCostUsd,
+    rec.totalCostUsd,
+  );
+}
+
+function resourceSpansHasPositiveCost(rec: Record<string, unknown>): boolean {
+  if (!Array.isArray(rec.resourceSpans)) return false;
+  for (const rs of rec.resourceSpans) {
+    const scopes = asObj(rs)?.scopeSpans;
+    if (!Array.isArray(scopes)) continue;
+    for (const ss of scopes) {
+      const spans = asObj(ss)?.spans;
+      if (!Array.isArray(spans)) continue;
+      for (const sp of spans) {
+        const attrs = asObj(sp)?.attributes;
+        if (!Array.isArray(attrs)) continue;
+        for (const attrEntry of attrs) {
+          const attr = asObj(attrEntry);
+          if (attr?.key !== "automation.cost_usd" && attr?.key !== "gen_ai.usage.cost_usd") {
+            continue;
+          }
+          const val = asObj(attr.value);
+          if (readPositiveUsd(val?.doubleValue, val?.intValue, val?.stringValue) !== null) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function backfillSingleSpanCost(records: Record<string, unknown>[], costUsd: number): void {
+  const spanLocations: { rsIdx: number; rIdx: number; sIdx: number; spIdx: number }[] = [];
+  for (let rsIdx = 0; rsIdx < records.length; rsIdx += 1) {
+    const rec = records[rsIdx];
+    if (!rec || !Array.isArray(rec.resourceSpans)) continue;
+    for (let rIdx = 0; rIdx < rec.resourceSpans.length; rIdx += 1) {
+      const scopes = asObj(rec.resourceSpans[rIdx])?.scopeSpans;
+      if (!Array.isArray(scopes)) continue;
+      for (let sIdx = 0; sIdx < scopes.length; sIdx += 1) {
+        const spans = asObj(scopes[sIdx])?.spans;
+        if (!Array.isArray(spans)) continue;
+        for (let spIdx = 0; spIdx < spans.length; spIdx += 1) {
+          if (asObj(spans[spIdx])) spanLocations.push({ rsIdx, rIdx, sIdx, spIdx });
+        }
+      }
+    }
+  }
+  if (spanLocations.length !== 1) return;
+  const loc = spanLocations[0];
+  if (!loc) return;
+  const rec = records[loc.rsIdx];
+  if (!rec || !Array.isArray(rec.resourceSpans)) return;
+  const nextResourceSpans = rec.resourceSpans.map((rsEntry, rIdx) => {
+    const rs = asObj(rsEntry);
+    if (rIdx !== loc.rIdx || !rs || !Array.isArray(rs.scopeSpans)) return rsEntry;
+    const nextScopeSpans = rs.scopeSpans.map((ssEntry, sIdx) => {
+      const ss = asObj(ssEntry);
+      if (sIdx !== loc.sIdx || !ss || !Array.isArray(ss.spans)) return ssEntry;
+      const nextSpans = ss.spans.map((spEntry, spIdx) => {
+        const sp = asObj(spEntry);
+        if (spIdx !== loc.spIdx || !sp) return spEntry;
+        const attrs = Array.isArray(sp.attributes) ? sp.attributes : [];
+        return Object.freeze({
+          ...sp,
+          attributes: Object.freeze([
+            ...attrs,
+            Object.freeze({
+              key: "automation.cost_usd",
+              value: Object.freeze({ doubleValue: costUsd }),
+            }),
+          ]),
+        });
+      });
+      return Object.freeze({ ...ss, spans: Object.freeze(nextSpans) });
+    });
+    return Object.freeze({ ...rs, scopeSpans: Object.freeze(nextScopeSpans) });
+  });
+  records[loc.rsIdx] = Object.freeze({ ...rec, resourceSpans: Object.freeze(nextResourceSpans) });
+}
+
 /**
  * Unpack a downloaded telemetry artifact ZIP into normalized JSONL/JSON records and covered run keys.
  */
@@ -134,6 +235,7 @@ export function parseTelemetryArtifactZip(
 } {
   const { runId, attempt } = extractRunRefFromArtifactMeta(art);
   const parsedRecords: Record<string, unknown>[] = [];
+  let rollupCostUsd: number | null = null;
   for (const entry of extractZipEntries(zipBytes)) {
     const lowerName = entry.name.toLowerCase();
     const rawRecords = lowerName.endsWith(".jsonl")
@@ -143,8 +245,21 @@ export function parseTelemetryArtifactZip(
         : null;
     if (!rawRecords) continue;
     for (const rec of rawRecords) {
-      if (rec.kind === "kpi-rollup") continue;
+      if (rec.kind === "kpi-rollup") {
+        const cost = readKpiRollupCostUsd(rec);
+        if (cost !== null && rollupCostUsd === null) rollupCostUsd = cost;
+        continue;
+      }
       const normalized = normalizeArtifactRecord(rec);
+      if (
+        lowerName.endsWith("rollup.jsonl") &&
+        !Array.isArray(normalized.resourceSpans) &&
+        normalized.kind !== "lane-outcome"
+      ) {
+        const cost = readKpiRollupCostUsd(rec);
+        if (cost !== null && rollupCostUsd === null) rollupCostUsd = cost;
+        continue;
+      }
       if (
         lowerName.endsWith(".json") &&
         !Array.isArray(normalized.resourceSpans) &&
@@ -174,6 +289,29 @@ export function parseTelemetryArtifactZip(
       } else {
         parsedRecords.push(normalized);
       }
+    }
+  }
+  if (rollupCostUsd !== null) {
+    const outcomeIndices: number[] = [];
+    let hasExistingCost = false;
+    for (let i = 0; i < parsedRecords.length; i += 1) {
+      const rec = parsedRecords[i];
+      if (!rec) continue;
+      if (Array.isArray(rec.resourceSpans)) {
+        if (resourceSpansHasPositiveCost(rec)) hasExistingCost = true;
+      } else if (rec.kind === "lane-outcome") {
+        outcomeIndices.push(i);
+        if (readPositiveUsd(rec.costUsd) !== null) hasExistingCost = true;
+      }
+    }
+    if (!hasExistingCost && outcomeIndices.length === 1) {
+      const targetIdx = outcomeIndices[0];
+      const target = targetIdx === undefined ? undefined : parsedRecords[targetIdx];
+      if (targetIdx !== undefined && target) {
+        parsedRecords[targetIdx] = Object.freeze({ ...target, costUsd: rollupCostUsd });
+      }
+    } else if (!hasExistingCost && outcomeIndices.length === 0) {
+      backfillSingleSpanCost(parsedRecords, rollupCostUsd);
     }
   }
   const runIds = collectRunIdsFromRecords(parsedRecords, runId, attempt);
