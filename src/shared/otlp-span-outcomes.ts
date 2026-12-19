@@ -6,6 +6,7 @@
 import { sanitizeCredentialToken } from "./kpi-types.ts";
 import {
   asObj,
+  freezeCompactRecord,
   inferSpendCategory,
   normalizeOutcomeToken,
   readTrimmedStr,
@@ -42,22 +43,25 @@ function parseUnixNanoMs(raw: unknown): number | null {
   }
 }
 
+function readOtlpAttrValue(raw: unknown): OtlpAttrValue | undefined {
+  const val = asObj(raw);
+  if (!val) return undefined;
+  if (typeof val.stringValue === "string") return val.stringValue;
+  if (typeof val.intValue === "number" || typeof val.intValue === "string") return val.intValue;
+  if (typeof val.doubleValue === "number" || typeof val.doubleValue === "string") {
+    return val.doubleValue;
+  }
+  return typeof val.boolValue === "boolean" ? val.boolValue : undefined;
+}
+
 function readOtlpAttrMap(attrs: unknown): Map<string, OtlpAttrValue> {
   const out = new Map<string, OtlpAttrValue>();
   if (!Array.isArray(attrs)) return out;
   for (const entry of attrs) {
     const rec = asObj(entry);
     if (!rec || typeof rec.key !== "string" || rec.key === "") continue;
-    const val = asObj(rec.value);
-    if (!val) continue;
-    if (typeof val.stringValue === "string") out.set(rec.key, val.stringValue);
-    else if (typeof val.intValue === "number" || typeof val.intValue === "string") {
-      out.set(rec.key, val.intValue);
-    } else if (typeof val.doubleValue === "number" || typeof val.doubleValue === "string") {
-      out.set(rec.key, val.doubleValue);
-    } else if (typeof val.boolValue === "boolean") {
-      out.set(rec.key, val.boolValue);
-    }
+    const value = readOtlpAttrValue(rec.value);
+    if (value !== undefined) out.set(rec.key, value);
   }
   return out;
 }
@@ -128,35 +132,11 @@ function readAttrBool(
   return undefined;
 }
 
-function buildCandidateFromSpan(
-  sp: Record<string, unknown>,
-  resAttrs: ReadonlyMap<string, OtlpAttrValue>,
-): OtlpSpanOutcomeCandidate {
-  const attrs = readOtlpAttrMap(sp.attributes);
-  const traceId = readTrimmedStr(sp.traceId);
-  const spanId = readTrimmedStr(sp.spanId);
-  const parentSpanId = readTrimmedStr(sp.parentSpanId);
-  const repository =
-    readNonPlaceholderStr(attrs, "automation.repository", "vcs.repository.name") ??
-    readNonPlaceholderStr(resAttrs, "automation.repository", "vcs.repository.name");
-  const runId = readNonPlaceholderStr(attrs, "automation.run_id", "cicd.pipeline.run.id");
-  const runAttempt = readAttrPositiveInt(
-    attrs,
-    "automation.run_attempt",
-    "automation.run.attempt",
-    "cicd.pipeline.run.attempt",
-  );
-  const rawStage = readAttrStr(attrs, "automation.stage", "cicd.pipeline.stage");
-  const lane =
-    readAttrStr(attrs, "automation.lane", "automation.capability", "cicd.pipeline.task.name") ??
-    rawStage ??
-    "unknown";
-  const stage = rawStage ?? lane;
-  const legId = readAttrStr(attrs, "automation.leg_id");
-  const shardId = readAttrStr(attrs, "automation.shard_id", "automation.partition_id");
-  const entityKind = readAttrStr(attrs, "automation.entity.kind");
-  const entityId = readAttrStr(attrs, "automation.entity.id");
-
+function extractSpanUsage(attrs: ReadonlyMap<string, OtlpAttrValue>): {
+  readonly usage: Record<string, number> | undefined;
+  readonly hasAnyGenAiUsage: boolean;
+  readonly hasPositiveTokens: boolean;
+} {
   const input = readAttrNonNegNum(attrs, "gen_ai.usage.input_tokens");
   const output = readAttrNonNegNum(attrs, "gen_ai.usage.output_tokens");
   const cacheRead = readAttrNonNegNum(attrs, "gen_ai.usage.cache_read_input_tokens");
@@ -169,14 +149,66 @@ function buildCandidateFromSpan(
   const hasPositiveTokens =
     (input ?? 0) > 0 || (output ?? 0) > 0 || (cacheRead ?? 0) > 0 || (cacheCreation ?? 0) > 0;
   const usage = hasAnyGenAiUsage
-    ? Object.freeze({
+    ? (freezeCompactRecord({
         input: input ?? 0,
         output: output ?? 0,
         cacheRead: cacheRead ?? 0,
-        ...(cacheCreation === undefined ? {} : { cacheCreation }),
-      })
+        cacheCreation,
+      }) as Record<string, number>)
     : undefined;
+  return { usage, hasAnyGenAiUsage, hasPositiveTokens };
+}
 
+function resolveSpanOutcome(
+  sp: Record<string, unknown>,
+  attrs: ReadonlyMap<string, OtlpAttrValue>,
+): "success" | "failure" | "timeout" | "skip" | "cancellation" {
+  const rawStatus = readAttrStr(attrs, "automation.status", "cicd.pipeline.task.run.result");
+  if (rawStatus) return normalizeOutcomeToken(rawStatus);
+  return asObj(sp.status)?.code === OTLP_ERROR_STATUS_CODE ? "failure" : "success";
+}
+
+function resolveSpanTiming(
+  sp: Record<string, unknown>,
+  attrs: ReadonlyMap<string, OtlpAttrValue>,
+): { readonly durationMs: number | undefined; readonly recordedAt: string | undefined } {
+  const startMs = parseUnixNanoMs(sp.startTimeUnixNano);
+  const endMs = parseUnixNanoMs(sp.endTimeUnixNano);
+  const spanDurationMs =
+    startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : undefined;
+  const durationMs = readAttrNonNegNum(attrs, "automation.duration_ms") ?? spanDurationMs;
+  const recordedAt =
+    endMs !== null && Number.isFinite(endMs) ? new Date(endMs).toISOString() : undefined;
+  return { durationMs, recordedAt };
+}
+
+function resolveSpanSpendCategory(
+  attrs: ReadonlyMap<string, OtlpAttrValue>,
+  lane: string,
+): "automation" | "evals" | "maintenance" | undefined {
+  const explicit = readAttrStr(attrs, "automation.spend_category");
+  if (explicit === "automation" || explicit === "evals" || explicit === "maintenance") {
+    return explicit;
+  }
+  return inferSpendCategory({}, lane);
+}
+
+function hasPositiveValue(value: number | undefined): boolean {
+  return value !== undefined && value > 0;
+}
+
+function buildCandidateFromSpan(
+  sp: Record<string, unknown>,
+  resAttrs: ReadonlyMap<string, OtlpAttrValue>,
+): OtlpSpanOutcomeCandidate {
+  const attrs = readOtlpAttrMap(sp.attributes);
+  const rawStage = readAttrStr(attrs, "automation.stage", "cicd.pipeline.stage");
+  const lane =
+    readAttrStr(attrs, "automation.lane", "automation.capability", "cicd.pipeline.task.name") ??
+    rawStage ??
+    "unknown";
+  const stage = rawStage ?? lane;
+  const { usage, hasAnyGenAiUsage, hasPositiveTokens } = extractSpanUsage(attrs);
   const costUsd = readAttrNonNegNum(attrs, "automation.cost_usd", "gen_ai.usage.cost_usd");
   const turns = readAttrNonNegNum(attrs, "automation.turns_used");
   const maxTurns = readAttrNonNegNum(attrs, "automation.max_turns");
@@ -188,41 +220,15 @@ function buildCandidateFromSpan(
     "automation.credential_ref",
     "automation.credential",
   );
-  const credential = rawCred ? (sanitizeCredentialToken(rawCred) ?? undefined) : undefined;
-
-  const rawStatus = readAttrStr(attrs, "automation.status", "cicd.pipeline.task.run.result");
-  const spStatus = asObj(sp.status);
-  const outcome = rawStatus
-    ? normalizeOutcomeToken(rawStatus)
-    : spStatus?.code === OTLP_ERROR_STATUS_CODE
-      ? "failure"
-      : "success";
-  const stopReason = readAttrStr(attrs, "automation.stop_reason");
-  const failureClass = readAttrStr(attrs, "automation.failure_class");
-  const handoff = readAttrBool(attrs, "automation.handoff");
-  const handoffReason = readAttrStr(attrs, "automation.handoff_reason");
-  const fallbackReason = readAttrStr(attrs, "automation.fallback_reason");
-
-  const startMs = parseUnixNanoMs(sp.startTimeUnixNano);
-  const endMs = parseUnixNanoMs(sp.endTimeUnixNano);
-  const spanDurationMs =
-    startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : undefined;
-  const durationMs = readAttrNonNegNum(attrs, "automation.duration_ms") ?? spanDurationMs;
-  const recordedAt = endMs !== null && Number.isFinite(endMs) ? new Date(endMs).toISOString() : "";
-
-  const explicitCategory = readAttrStr(attrs, "automation.spend_category");
-  const spendCategory =
-    explicitCategory === "automation" ||
-    explicitCategory === "evals" ||
-    explicitCategory === "maintenance"
-      ? explicitCategory
-      : inferSpendCategory({}, lane);
+  const credential = rawCred ? sanitizeCredentialToken(rawCred) || undefined : undefined;
+  const outcome = resolveSpanOutcome(sp, attrs);
+  const { durationMs, recordedAt } = resolveSpanTiming(sp, attrs);
 
   const hasTelemetryMetrics =
     hasPositiveTokens ||
-    (costUsd !== undefined && costUsd > 0) ||
-    (turns !== undefined && turns > 0) ||
-    (maxTurns !== undefined && maxTurns > 0) ||
+    hasPositiveValue(costUsd) ||
+    hasPositiveValue(turns) ||
+    hasPositiveValue(maxTurns) ||
     models !== undefined ||
     credential !== undefined;
   const isSyntheticFallback =
@@ -230,40 +236,60 @@ function buildCandidateFromSpan(
     rawModel !== undefined &&
     PLACEHOLDER_TOKENS.has(rawModel.toLowerCase());
 
-  const record: Record<string, unknown> = Object.freeze({
+  const record = freezeCompactRecord({
     schemaVersion: 1 as const,
     kind: "lane-outcome",
-    ...(repository ? { repository } : {}),
-    ...(runId ? { runId } : {}),
-    ...(runAttempt === undefined ? {} : { runAttempt }),
-    ...(traceId ? { traceId } : {}),
-    ...(spanId ? { spanId } : {}),
-    ...(parentSpanId ? { parentSpanId } : {}),
+    repository:
+      readNonPlaceholderStr(attrs, "automation.repository", "vcs.repository.name") ??
+      readNonPlaceholderStr(resAttrs, "automation.repository", "vcs.repository.name"),
+    runId: readNonPlaceholderStr(attrs, "automation.run_id", "cicd.pipeline.run.id"),
+    runAttempt: readAttrPositiveInt(
+      attrs,
+      "automation.run_attempt",
+      "automation.run.attempt",
+      "cicd.pipeline.run.attempt",
+    ),
+    traceId: readTrimmedStr(sp.traceId),
+    spanId: readTrimmedStr(sp.spanId),
+    parentSpanId: readTrimmedStr(sp.parentSpanId),
     lane,
     stage,
     outcome,
-    ...(outcome === "skip" ? { skipped: true } : {}),
-    ...(legId ? { legId } : {}),
-    ...(shardId ? { shardId } : {}),
-    ...(credential ? { credential } : {}),
-    ...(failureClass ? { failureClass } : {}),
-    ...(stopReason ? { stopReason } : {}),
-    ...(handoff === undefined ? {} : { handoff }),
-    ...(handoffReason ? { handoffReason } : {}),
-    ...(fallbackReason ? { fallbackReason } : {}),
-    ...(durationMs === undefined ? {} : { durationMs }),
-    ...(turns === undefined ? {} : { turns }),
-    ...(maxTurns === undefined ? {} : { maxTurns }),
-    ...(models ? { models } : {}),
-    ...(costUsd === undefined ? {} : { costUsd }),
-    ...(entityKind ? { entityKind } : {}),
-    ...(entityId ? { entityId } : {}),
-    ...(spendCategory ? { spendCategory } : {}),
-    ...(usage ? { usage } : {}),
-    ...(recordedAt ? { recordedAt } : {}),
+    skipped: outcome === "skip" ? true : undefined,
+    legId: readAttrStr(attrs, "automation.leg_id"),
+    shardId: readAttrStr(attrs, "automation.shard_id", "automation.partition_id"),
+    credential,
+    failureClass: readAttrStr(attrs, "automation.failure_class"),
+    stopReason: readAttrStr(attrs, "automation.stop_reason"),
+    handoff: readAttrBool(attrs, "automation.handoff"),
+    handoffReason: readAttrStr(attrs, "automation.handoff_reason"),
+    fallbackReason: readAttrStr(attrs, "automation.fallback_reason"),
+    durationMs,
+    turns,
+    maxTurns,
+    models,
+    costUsd,
+    entityKind: readAttrStr(attrs, "automation.entity.kind"),
+    entityId: readAttrStr(attrs, "automation.entity.id"),
+    spendCategory: resolveSpanSpendCategory(attrs, lane),
+    usage,
+    recordedAt,
   });
 
   return { record, hasTelemetryMetrics, hasAnyGenAiUsage, isSyntheticFallback };
+}
+
+function collectSpansFromScope(
+  scopeEntry: unknown,
+  resAttrs: ReadonlyMap<string, OtlpAttrValue>,
+  out: OtlpSpanOutcomeCandidate[],
+): void {
+  const spans = asObj(scopeEntry)?.spans;
+  if (!Array.isArray(spans)) return;
+  for (const spEntry of spans) {
+    const sp = asObj(spEntry);
+    if (sp) out.push(buildCandidateFromSpan(sp, resAttrs));
+  }
 }
 
 /**
@@ -279,13 +305,7 @@ export function extractOtlpSpanOutcomes(
     if (!rs || !Array.isArray(rs.scopeSpans)) continue;
     const resAttrs = readOtlpAttrMap(asObj(rs.resource)?.attributes);
     for (const ssEntry of rs.scopeSpans) {
-      const ss = asObj(ssEntry);
-      if (!ss || !Array.isArray(ss.spans)) continue;
-      for (const spEntry of ss.spans) {
-        const sp = asObj(spEntry);
-        if (!sp) continue;
-        out.push(buildCandidateFromSpan(sp, resAttrs));
-      }
+      collectSpansFromScope(ssEntry, resAttrs, out);
     }
   }
   return out;
