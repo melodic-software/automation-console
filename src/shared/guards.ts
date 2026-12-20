@@ -2,6 +2,17 @@
  * Shared pure zero-I/O type guards and bounded integer parsers.
  */
 
+export type DefinedProps<T> = { [K in keyof T]?: Exclude<T[K], undefined> };
+
+/** Return a shallow copy omitting keys whose value is `undefined`. */
+export function compactObject<T extends Record<string, unknown>>(source: T): DefinedProps<T> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value !== undefined) out[key] = value;
+  }
+  return out as DefinedProps<T>;
+}
+
 /** Return `true` when `value` is a non-null, non-array plain object record. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

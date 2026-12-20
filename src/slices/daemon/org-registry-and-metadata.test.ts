@@ -261,3 +261,30 @@ test("summarizeAutomationConfig excludes non-review pipeline stages like diff-pa
     true,
   );
 });
+
+test("summarizeAutomationConfig filters work-triage and non-review pipeline stages out of configuredReviewers", () => {
+  const res = summarizeAutomationConfig(
+    "acme/service",
+    JSON.stringify({
+      schemaVersion: 1,
+      pipeline: {
+        stageOrder: ["work-triage", "work-implementation", "code-review", "security-review"],
+      },
+      stages: {
+        "work-triage": { enabled: true },
+        "work-implementation": { enabled: true },
+        "code-review": { enabled: true },
+        "security-review": { enabled: true },
+      },
+      execution: {
+        defaultHarness: "claude-code",
+      },
+    }),
+  );
+  assert.equal(res.summary.configValid, true);
+  const reviewerNames = res.summary.configuredReviewers.map((r) => r.split(":")[0]);
+  assert.equal(reviewerNames.includes("work-triage"), false);
+  assert.equal(reviewerNames.includes("work-implementation"), false);
+  assert.equal(reviewerNames.includes("code-review"), true);
+  assert.equal(reviewerNames.includes("security-review"), true);
+});

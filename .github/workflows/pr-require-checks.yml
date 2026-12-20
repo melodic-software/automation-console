@@ -117,6 +117,8 @@ jobs:
         run: npm test
       - name: Run tsc typecheck
         run: npm run typecheck
+      - name: Lint and format-check with Biome
+        run: npx --no-install biome ci --config-path=biome.json --error-on-warnings
       - name: Verify standalone CLI help
         run: node bin/automation-console.mjs --help >/dev/null
       - name: Validate automation configuration

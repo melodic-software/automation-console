@@ -26,6 +26,7 @@ import {
   parsePositiveIntFlag,
 } from "./cli-dashboard-input.ts";
 import { type StartLiveMonitorServerOptions, startLiveMonitorServer } from "./cli-serve.ts";
+import { compactObject } from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import { analyzeBottlenecks, renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";
 import {
@@ -78,16 +79,6 @@ interface CliExecutionContext {
   readonly perfBudgetMs: number | undefined;
   readonly resolveCollection: () => ReturnType<typeof resolveCollectionConfig>;
   readonly log: (line: string) => void;
-}
-
-type DefinedProps<T> = { [K in keyof T]?: Exclude<T[K], undefined> };
-
-function compactObject<T extends Record<string, unknown>>(source: T): DefinedProps<T> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined) out[key] = value;
-  }
-  return out as DefinedProps<T>;
 }
 
 function parseSinceOrThrow(since: string | undefined): number | null {

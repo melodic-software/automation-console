@@ -14,6 +14,7 @@ import {
 import { loadDemoDashboardInput } from "./cli-demo.ts";
 import { buildLiveServerExtensions } from "./cli-live-events.ts";
 import { type StartLiveMonitorServerOptions, startLiveMonitorServer } from "./cli-serve.ts";
+import { compactObject } from "./shared/guards.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type {
   AutomationDashboardInput,
@@ -88,16 +89,6 @@ interface ResolvedDashboardInput {
   readonly observedAt: string;
   readonly demoEventsPath?: string;
   readonly demoArtifactsDir?: string;
-}
-
-type DefinedProps<T> = { [K in keyof T]?: Exclude<T[K], undefined> };
-
-function compactObject<T extends Record<string, unknown>>(source: T): DefinedProps<T> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined) out[key] = value;
-  }
-  return out as DefinedProps<T>;
 }
 
 async function finalizeServeResult(
