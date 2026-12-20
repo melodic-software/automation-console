@@ -45,8 +45,9 @@ export function extractWorkflowStem(run: Record<string, unknown>): string {
     return run.name
       .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9]+/gu, "-")
-      .replace(/^-+|-+$/gu, "");
+      .split(/[^a-z0-9]+/u)
+      .filter(Boolean)
+      .join("-");
   }
   return "";
 }

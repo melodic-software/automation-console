@@ -475,89 +475,108 @@ function buildGqlPrPageResponse(isP2: boolean): Response {
   );
 }
 
-function buildD8SnapshotClient(state: {
+interface D8SnapshotState {
   cycle: number;
   graphqlPrCalls: number;
   graphqlIssueCalls: number;
   activeChecks: number;
   peakActiveChecks: number;
-}) {
-  const makePr = (n: number) => ({
+}
+
+function makeD8Pr(n: number) {
+  return {
     number: n,
     draft: false,
     head: { sha: `sha-${n}`.padEnd(40, "0") },
     base: { ref: "main" },
     created_at: "2026-12-20T01:00:00Z",
     updated_at: "2026-12-20T02:00:00Z",
+  };
+}
+
+function handleD8PullsRoute(target: string, headers: Headers, cycle: number): Response {
+  const ifNoneMatch = headers.get("if-none-match");
+  if (cycle === 2 && ifNoneMatch) {
+    return new Response(null, { status: 304, headers: { etag: ifNoneMatch } });
+  }
+  if (target.includes("&page=2")) {
+    return new Response(JSON.stringify([makeD8Pr(51), makeD8Pr(52)]), {
+      status: 200,
+      headers: { etag: '"pulls-p2"' },
+    });
+  }
+  return new Response(JSON.stringify(Array.from({ length: 50 }, (_, i) => makeD8Pr(i + 1))), {
+    status: 200,
+    headers: {
+      etag: '"pulls-p1"',
+      link: '<https://api.github.com/repos/acme/big/pulls?state=open&page=2>; rel="next"',
+    },
   });
+}
+
+function handleD8IssuesRoute(headers: Headers, cycle: number): Response {
+  if (cycle === 2 && headers.get("if-none-match") === '"issues-p1"') {
+    return new Response(null, { status: 304, headers: { etag: '"issues-p1"' } });
+  }
+  return new Response(JSON.stringify([{ number: 1 }]), {
+    status: 200,
+    headers: { etag: '"issues-p1"' },
+  });
+}
+
+async function handleD8CheckRunsRoute(target: string, state: D8SnapshotState): Promise<Response> {
+  state.activeChecks += 1;
+  state.peakActiveChecks = Math.max(state.peakActiveChecks, state.activeChecks);
+  await new Promise((r) => setTimeout(r, 5));
+  state.activeChecks -= 1;
+  return new Response(
+    JSON.stringify({
+      total_count: 1,
+      check_runs: [{ name: "CI", status: "completed", conclusion: "success" }],
+    }),
+    { status: 200, headers: { etag: `"cr-${target}"` } },
+  );
+}
+
+function handleD8GraphqlRoute(init: RequestInit | undefined, state: D8SnapshotState): Response {
+  const body = JSON.parse(String(init?.body ?? "{}")) as {
+    query?: string;
+    variables?: { endCursor?: string | null };
+  };
+  if (body.query?.includes("MonitorOpenPrs")) {
+    state.graphqlPrCalls += 1;
+    return buildGqlPrPageResponse(body.variables?.endCursor === "pr-cursor-2");
+  }
+  state.graphqlIssueCalls += 1;
+  return new Response(
+    JSON.stringify({
+      data: {
+        repository: {
+          issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+        },
+      },
+    }),
+    { status: 200 },
+  );
+}
+
+function buildD8SnapshotClient(state: D8SnapshotState) {
   return createGitHubEtagClient({
     token: "ghs_d8_snapshot",
     fetchImpl: async (url, init) => {
       const target = String(url);
       const headers = new Headers(init?.headers);
       if (target.includes("/pulls?state=open")) {
-        if (state.cycle === 2 && headers.get("if-none-match")) {
-          return new Response(null, {
-            status: 304,
-            headers: { etag: headers.get("if-none-match") ?? "" },
-          });
-        }
-        if (target.includes("&page=2")) {
-          return new Response(JSON.stringify([makePr(51), makePr(52)]), {
-            status: 200,
-            headers: { etag: '"pulls-p2"' },
-          });
-        }
-        return new Response(JSON.stringify(Array.from({ length: 50 }, (_, i) => makePr(i + 1))), {
-          status: 200,
-          headers: {
-            etag: '"pulls-p1"',
-            link: '<https://api.github.com/repos/acme/big/pulls?state=open&page=2>; rel="next"',
-          },
-        });
+        return handleD8PullsRoute(target, headers, state.cycle);
       }
       if (target.includes("/issues?state=open") && target.includes("per_page=1")) {
-        if (state.cycle === 2 && headers.get("if-none-match") === '"issues-p1"') {
-          return new Response(null, { status: 304, headers: { etag: '"issues-p1"' } });
-        }
-        return new Response(JSON.stringify([{ number: 1 }]), {
-          status: 200,
-          headers: { etag: '"issues-p1"' },
-        });
+        return handleD8IssuesRoute(headers, state.cycle);
       }
       if (target.includes("/check-runs?")) {
-        state.activeChecks += 1;
-        state.peakActiveChecks = Math.max(state.peakActiveChecks, state.activeChecks);
-        await new Promise((r) => setTimeout(r, 5));
-        state.activeChecks -= 1;
-        return new Response(
-          JSON.stringify({
-            total_count: 1,
-            check_runs: [{ name: "CI", status: "completed", conclusion: "success" }],
-          }),
-          { status: 200, headers: { etag: `"cr-${target}"` } },
-        );
+        return handleD8CheckRunsRoute(target, state);
       }
       if (target.endsWith("/graphql")) {
-        const body = JSON.parse(String(init?.body ?? "{}")) as {
-          query?: string;
-          variables?: { endCursor?: string | null };
-        };
-        if (body.query?.includes("MonitorOpenPrs")) {
-          state.graphqlPrCalls += 1;
-          return buildGqlPrPageResponse(body.variables?.endCursor === "pr-cursor-2");
-        }
-        state.graphqlIssueCalls += 1;
-        return new Response(
-          JSON.stringify({
-            data: {
-              repository: {
-                issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
-              },
-            },
-          }),
-          { status: 200 },
-        );
+        return handleD8GraphqlRoute(init, state);
       }
       return new Response(JSON.stringify([]), { status: 200 });
     },

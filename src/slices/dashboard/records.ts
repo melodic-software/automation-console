@@ -61,6 +61,14 @@ export function table(q: Query, list: Listing, rows: Row[]) {
 function values(v: string | string[] | undefined) {
   return v === undefined ? [] : [v].flat();
 }
+const HTML_ENTITY_MAP: Readonly<Record<string, string>> = {
+  amp: "&",
+  quot: '"',
+  "#39": "'",
+  lt: "<",
+  gt: ">",
+};
+
 function extractSearchableLinkHrefs(linksHtml: string | undefined): string[] {
   if (!linksHtml) return [];
   const hrefs: string[] = [];
@@ -68,12 +76,10 @@ function extractSearchableLinkHrefs(linksHtml: string | undefined): string[] {
     const raw = match[1]?.trim();
     if (!raw) continue;
     hrefs.push(
-      raw
-        .replaceAll("&amp;", "&")
-        .replaceAll("&quot;", '"')
-        .replaceAll("&#39;", "'")
-        .replaceAll("&lt;", "<")
-        .replaceAll("&gt;", ">"),
+      raw.replace(
+        /&(amp|quot|#39|lt|gt);/gu,
+        (token, entity: string) => HTML_ENTITY_MAP[entity] ?? token,
+      ),
     );
   }
   return hrefs;

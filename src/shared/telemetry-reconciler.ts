@@ -139,6 +139,34 @@ interface SpanMatchState {
   readonly metricEnriched: Set<number>;
 }
 
+function isSpanCandidateCompatible(
+  ev: Record<string, unknown> | undefined,
+  candidateRecord: Record<string, unknown>,
+): boolean {
+  return (
+    ev !== undefined &&
+    areReposCompatible(ev, candidateRecord) &&
+    areLanesCompatible(ev, candidateRecord) &&
+    areSubIdsCompatible(ev, candidateRecord)
+  );
+}
+
+function findSpanKeyMatch(
+  candidateRecord: Record<string, unknown>,
+  normalized: readonly Record<string, unknown>[],
+  outcomeIndexByIdentityKey: ReadonlyMap<string, number>,
+  outcomeIndicesBySpanKey: ReadonlyMap<string, readonly number[]>,
+): number | undefined {
+  const identityKey = buildOutcomeIdentityKey(candidateRecord);
+  const directMatch = identityKey ? outcomeIndexByIdentityKey.get(identityKey) : undefined;
+  if (directMatch !== undefined) return directMatch;
+  const spanKey = readSpanKey(candidateRecord);
+  const candidatesForSpan = spanKey ? outcomeIndicesBySpanKey.get(spanKey) : undefined;
+  return candidatesForSpan?.find((idx) =>
+    isSpanCandidateCompatible(normalized[idx], candidateRecord),
+  );
+}
+
 function matchSpansBySpanKey(
   spanCandidates: readonly OtlpSpanOutcomeCandidate[],
   normalized: Record<string, unknown>[],
@@ -149,23 +177,12 @@ function matchSpansBySpanKey(
   for (let i = 0; i < spanCandidates.length; i += 1) {
     const candidate = spanCandidates[i];
     if (!candidate) continue;
-    const identityKey = buildOutcomeIdentityKey(candidate.record);
-    let matchedIdx = identityKey ? outcomeIndexByIdentityKey.get(identityKey) : undefined;
-    if (matchedIdx === undefined) {
-      const spanKey = readSpanKey(candidate.record);
-      const candidatesForSpan = spanKey ? outcomeIndicesBySpanKey.get(spanKey) : undefined;
-      if (candidatesForSpan) {
-        matchedIdx = candidatesForSpan.find((idx) => {
-          const ev = normalized[idx];
-          return (
-            ev !== undefined &&
-            areReposCompatible(ev, candidate.record) &&
-            areLanesCompatible(ev, candidate.record) &&
-            areSubIdsCompatible(ev, candidate.record)
-          );
-        });
-      }
-    }
+    const matchedIdx = findSpanKeyMatch(
+      candidate.record,
+      normalized,
+      outcomeIndexByIdentityKey,
+      outcomeIndicesBySpanKey,
+    );
     const target = matchedIdx === undefined ? undefined : normalized[matchedIdx];
     if (matchedIdx !== undefined && target) {
       normalized[matchedIdx] = enrichOutcomeFromSpan(target, candidate.record);

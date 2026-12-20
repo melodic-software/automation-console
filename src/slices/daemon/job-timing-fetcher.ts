@@ -48,22 +48,29 @@ function parseIsoMs(raw: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+function readTrimmedString(raw: unknown): string {
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+function diffNonNegMs(startMs: number | null, endMs: number | null): number {
+  return startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : 0;
+}
+
 function parseSingleJobTiming(
   job: Record<string, unknown>,
   fallbackId: number,
 ): ParsedJobTiming | null {
   if (!job || typeof job !== "object") return null;
-  const conclusion = typeof job.conclusion === "string" ? job.conclusion.trim().toLowerCase() : "";
+  const conclusion = readTrimmedString(job.conclusion).toLowerCase();
   if (conclusion === "skipped" || conclusion === "cancelled") return null;
   const createdMs = parseIsoMs(job.created_at);
   const startedMs = parseIsoMs(job.started_at);
   if (createdMs === null || startedMs === null) return null;
-  const status = typeof job.status === "string" ? job.status.trim().toLowerCase() : "";
+  const status = readTrimmedString(job.status).toLowerCase();
   const completedMs = status === "completed" ? parseIsoMs(job.completed_at) : null;
   const id = typeof job.id === "number" && Number.isFinite(job.id) ? job.id : fallbackId;
-  const name = typeof job.name === "string" && job.name.trim() ? job.name.trim() : `job-${id}`;
-  const url =
-    typeof job.html_url === "string" && job.html_url.trim() ? job.html_url.trim() : undefined;
+  const name = readTrimmedString(job.name) || `job-${id}`;
+  const url = readTrimmedString(job.html_url);
   return {
     id,
     name,
@@ -71,7 +78,7 @@ function parseSingleJobTiming(
     startedMs,
     completedMs,
     queueWaitMs: Math.max(0, startedMs - createdMs),
-    execDurationMs: completedMs !== null && completedMs >= startedMs ? completedMs - startedMs : 0,
+    execDurationMs: diffNonNegMs(startedMs, completedMs),
     ...(url ? { url } : {}),
   };
 }
@@ -189,15 +196,19 @@ export function computeJobLevelRunTiming(
   });
 }
 
+interface CollectRunsParams {
+  readonly owner: string;
+  readonly repo: string;
+  readonly repoKey: string;
+  readonly runs: readonly Record<string, unknown>[];
+  readonly observedAtMs: number;
+  readonly slowThresholdMs?: number;
+}
+
 export interface JobTimingFetcher {
-  readonly collectForRuns: (params: {
-    readonly owner: string;
-    readonly repo: string;
-    readonly repoKey: string;
-    readonly runs: readonly Record<string, unknown>[];
-    readonly observedAtMs: number;
-    readonly slowThresholdMs?: number;
-  }) => Promise<ReadonlyMap<string, JobLevelTimingSummary>>;
+  readonly collectForRuns: (
+    params: CollectRunsParams,
+  ) => Promise<ReadonlyMap<string, JobLevelTimingSummary>>;
   readonly size: () => number;
 }
 
@@ -205,17 +216,13 @@ function parseRunAttempt(raw: unknown): number {
   return typeof raw === "number" && Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
 }
 
-function diffNonNegMs(startMs: number | null, endMs: number | null): number {
-  return startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : 0;
-}
-
 function shouldInspectRunJobs(
   run: Record<string, unknown>,
   observedAtMs: number,
   slowThresholdMs: number,
 ): { readonly inspect: boolean; readonly cachePermanently: boolean } {
-  const status = typeof run.status === "string" ? run.status.trim().toLowerCase() : "";
-  const conclusion = typeof run.conclusion === "string" ? run.conclusion.trim().toLowerCase() : "";
+  const status = readTrimmedString(run.status).toLowerCase();
+  const conclusion = readTrimmedString(run.conclusion).toLowerCase();
   const startedMs = parseIsoMs(run.run_started_at);
   const createdMs = parseIsoMs(run.created_at);
 
@@ -284,6 +291,40 @@ interface PendingJobFetchItem {
   readonly cachePermanently: boolean;
 }
 
+type CompletedJobCache = ReturnType<typeof createLruCache<string, JobLevelTimingSummary | null>>;
+
+function planRunJobFetches(
+  params: CollectRunsParams,
+  out: Map<string, JobLevelTimingSummary>,
+  completedCache: CompletedJobCache,
+  maxColdFetches: number,
+): PendingJobFetchItem[] {
+  const threshold = params.slowThresholdMs ?? DEFAULT_SLOW_THRESHOLD_MS;
+  const toFetch: PendingJobFetchItem[] = [];
+  for (const run of params.runs) {
+    if (!run || typeof run !== "object" || typeof run.id !== "number") continue;
+    const attempt = parseRunAttempt(run.run_attempt);
+    const runKey = `${run.id}:${attempt}`;
+    const cacheKey = `${params.repoKey}:${runKey}`;
+    const cached = completedCache.get(cacheKey);
+    if (cached !== undefined) {
+      if (cached !== null) out.set(runKey, cached);
+      continue;
+    }
+    if (toFetch.length >= maxColdFetches) continue;
+    const decision = shouldInspectRunJobs(run, params.observedAtMs, threshold);
+    if (!decision.inspect) continue;
+    toFetch.push({
+      runId: run.id,
+      attempt,
+      runKey,
+      cacheKey,
+      cachePermanently: decision.cachePermanently,
+    });
+  }
+  return toFetch;
+}
+
 /**
  * Create a selective, permanently-cached `/actions/runs/{id}/jobs` fetcher.
  */
@@ -306,54 +347,11 @@ export function createJobTimingFetcher(
   const maxJobPages = Math.max(1, options.maxJobPages ?? DEFAULT_MAX_JOB_PAGES);
   const onLimit = options.onLimit;
 
-  function planRunJobFetches(params: {
-    readonly repoKey: string;
-    readonly runs: readonly Record<string, unknown>[];
-    readonly observedAtMs: number;
-    readonly threshold: number;
-    readonly out: Map<string, JobLevelTimingSummary>;
-  }): PendingJobFetchItem[] {
-    const toFetch: PendingJobFetchItem[] = [];
-    for (const run of params.runs) {
-      if (!run || typeof run !== "object" || typeof run.id !== "number") continue;
-      const attempt = parseRunAttempt(run.run_attempt);
-      const runKey = `${run.id}:${attempt}`;
-      const cacheKey = `${params.repoKey}:${runKey}`;
-      const cached = completedCache.get(cacheKey);
-      if (cached !== undefined) {
-        if (cached !== null) params.out.set(runKey, cached);
-        continue;
-      }
-      if (toFetch.length >= maxColdFetches) continue;
-      const decision = shouldInspectRunJobs(run, params.observedAtMs, params.threshold);
-      if (!decision.inspect) continue;
-      toFetch.push({
-        runId: run.id,
-        attempt,
-        runKey,
-        cacheKey,
-        cachePermanently: decision.cachePermanently,
-      });
-    }
-    return toFetch;
-  }
-
-  async function collectForRuns(params: {
-    readonly owner: string;
-    readonly repo: string;
-    readonly repoKey: string;
-    readonly runs: readonly Record<string, unknown>[];
-    readonly observedAtMs: number;
-    readonly slowThresholdMs?: number;
-  }): Promise<ReadonlyMap<string, JobLevelTimingSummary>> {
+  async function collectForRuns(
+    params: CollectRunsParams,
+  ): Promise<ReadonlyMap<string, JobLevelTimingSummary>> {
     const out = new Map<string, JobLevelTimingSummary>();
-    const toFetch = planRunJobFetches({
-      repoKey: params.repoKey,
-      runs: params.runs,
-      observedAtMs: params.observedAtMs,
-      threshold: params.slowThresholdMs ?? DEFAULT_SLOW_THRESHOLD_MS,
-      out,
-    });
+    const toFetch = planRunJobFetches(params, out, completedCache, maxColdFetches);
     if (toFetch.length === 0) return out;
 
     const repoPrefix = `/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}`;
