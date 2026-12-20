@@ -36,12 +36,6 @@ export {
 
 const PERF_CHECK_WORKFLOWS = new Set(["pr-require-checks", "run-checks"]);
 
-export function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 export function extractWorkflowStem(run: Record<string, unknown>): string {
   if (typeof run.path === "string" && run.path.trim() !== "") {
     const base = run.path.trim().split("/").pop() ?? "";
@@ -308,8 +302,8 @@ function recordMergeQueueEntry(
 ): void {
   if (run.event !== "merge_group" || !isMergeQueueGateWorkflow(entryMeta.stem)) return;
   const rawSha = typeof run.head_sha === "string" ? run.head_sha.trim() : "";
-  const headSha = rawSha || `run:${entryMeta.runId}`;
-  const bucket = mqGroups.get(headSha) ?? [];
+  const groupKey = `${rawSha || `run:${entryMeta.runId}`}:${entryMeta.attempt}`;
+  const bucket = mqGroups.get(groupKey) ?? [];
   bucket.push({
     runId: entryMeta.runId,
     attempt: entryMeta.attempt,
@@ -319,7 +313,7 @@ function recordMergeQueueEntry(
     durationMs: entryMeta.completed ? entryMeta.durationMs : null,
     recordedAt: entryMeta.recordedAt,
   });
-  mqGroups.set(headSha, bucket);
+  mqGroups.set(groupKey, bucket);
 }
 
 function mapSingleWorkflowRun(

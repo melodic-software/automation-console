@@ -9,20 +9,30 @@ import { DEFAULT_MAX_CONCURRENT, PR_AGE_WARN_MS } from "../../shared/thresholds.
 import type { FleetStatusReport, RepoFleetStatus, RepoSnapshotInput } from "../../shared/types.ts";
 import { reduceWatchPrState } from "../watch-pr/index.ts";
 
-function isDefaultBaseRef(baseRef: string): boolean {
+function isDefaultBaseRef(baseRef: string, defaultBranch?: string): boolean {
   const lower = baseRef.trim().toLowerCase();
+  const explicitDefault = defaultBranch?.trim().toLowerCase();
+  if (explicitDefault) return lower === explicitDefault;
   return lower === "main" || lower === "master" || lower === "develop";
 }
 
-function orderPrsForFrontier(prs: readonly PrSnapshotIR[]): readonly PrSnapshotIR[] {
+function comparePrOrder(a: PrSnapshotIR, b: PrSnapshotIR): number {
+  return Number(a.isDraft) - Number(b.isDraft) || a.number - b.number;
+}
+
+function orderPrsForFrontier(
+  prs: readonly PrSnapshotIR[],
+  defaultBranch?: string,
+): readonly PrSnapshotIR[] {
   if (prs.length <= 1) return prs;
   const distinctBases = new Set(prs.map((pr) => pr.baseRef.trim().toLowerCase()));
   if (distinctBases.size <= 1) {
-    return [...prs].sort((a, b) => Number(a.isDraft) - Number(b.isDraft) || a.number - b.number);
+    return [...prs].sort(comparePrOrder);
   }
-  const basePrs = prs.filter((pr) => isDefaultBaseRef(pr.baseRef));
-  const stackedPrs = prs.filter((pr) => !isDefaultBaseRef(pr.baseRef));
-  basePrs.sort((a, b) => Number(a.isDraft) - Number(b.isDraft) || a.number - b.number);
+  const basePrs = prs.filter((pr) => isDefaultBaseRef(pr.baseRef, defaultBranch));
+  const stackedPrs = prs.filter((pr) => !isDefaultBaseRef(pr.baseRef, defaultBranch));
+  basePrs.sort(comparePrOrder);
+  stackedPrs.sort(comparePrOrder);
   return [...basePrs, ...stackedPrs];
 }
 
@@ -76,7 +86,11 @@ function resolveRepoFrontierPr(snap: RepoSnapshotInput, frontierPr: number | nul
 }
 
 function projectSingleRepoStatus(snap: RepoSnapshotInput, observedAt: string): RepoFleetStatus {
-  const state = reduceWatchPrState(null, orderPrsForFrontier(snap.prs), snap.observedAt);
+  const state = reduceWatchPrState(
+    null,
+    orderPrsForFrontier(snap.prs, snap.defaultBranch),
+    snap.observedAt,
+  );
   const verdicts = state.frontier.verdicts.map((v) => {
     const missing = snap.gaps?.filter((gap) => gap.pr === v.number);
     if (v.status !== "READY" || (!snap.stale && !missing?.length)) return v;

@@ -108,7 +108,7 @@ test("DX-03: dashboard --serve --demo boots offline preview passing verifyLiveMo
       true,
       `verifyLiveMonitor failed on --demo: ${JSON.stringify(report.checks)}`,
     );
-    assert.equal(report.summary.passed, 4);
+    assert.equal(report.summary.passed, 11);
 
     const state = (await (await fetch(`${meta.url}/api/state`)).json()) as {
       readonly dodScorecard: {

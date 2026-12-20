@@ -1,0 +1,52 @@
+# Configuration Reference
+
+Configuration precedence for live server settings is CLI flags, then environment variables, then `--config <file>`, then built-in defaults. Runtime settings saved via `POST /settings` persist in `settings.json` beside the artifact cache and override startup defaults until reset.
+
+## CLI Config File (`--config <path>`)
+
+Pass a JSON object with any subset of these keys:
+
+```json
+{
+  "org": "acme-org",
+  "repos": ["acme-org/api", "acme-org/web"],
+  "pollIntervalMs": 60000,
+  "enabled": true,
+  "budgetReserve": 2000,
+  "host": "127.0.0.1",
+  "port": 8775,
+  "theme": "auto"
+}
+```
+
+Security note: `tokenCmd` is rejected in `--config` files and must be passed explicitly on the command line via `--token-cmd` to prevent untrusted config files from executing arbitrary commands.
+
+## Environment Variables
+
+| Variable | Effect | Default |
+| --- | --- | --- |
+| `GH_TOKEN` / `GITHUB_TOKEN` | GitHub API token (highest priority after `--token-cmd`) | unset |
+| `AUTOMATION_CONSOLE_INTERVAL` | Default poll interval in seconds (`30` to `3600`) | `60` |
+| `AUTOMATION_CONSOLE_ENABLED` | Initial collection state (`on` or `off`) | `on` |
+| `AUTOMATION_CONSOLE_BUDGET_RESERVE` | Minimum remaining REST/GraphQL quota kept in reserve | `2000` |
+| `XDG_STATE_HOME` | Base directory for `automation-console/{etag-cache.json,artifact-cache.jsonl,settings.json}` | `~/.local/state` |
+
+## Token Resolution Order
+
+1. Explicit `--token-cmd <cmd>` (argv only, never from `--config`).
+2. `GH_TOKEN` environment variable.
+3. `GITHUB_TOKEN` environment variable.
+4. `gh auth token` only when `--allow-gh-fallback` is explicitly set.
+
+## Safe Human-in-the-Loop (HIL) Opt-In
+
+Write endpoints (`POST /api/hil/dispatch` and `POST /api/hil/signal`) fail closed unless repositories are explicitly allowlisted with `--hil-repo <owner/repo>` (repeatable). Every mutation requires same-origin loopback headers plus the per-session `X-Console-Token` from `GET /api/session`.
+
+## Vendored JSON Schemas
+
+Upstream schemas live in `schemas/v1/*.schema.json`. Check or synchronize them against a local `ci-workflows` checkout:
+
+```bash
+npm run schemas:check -- --source /path/to/ci-workflows
+npm run schemas:sync -- --source /path/to/ci-workflows
+```

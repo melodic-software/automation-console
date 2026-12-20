@@ -873,6 +873,7 @@ test("createTelemetryCollector retains main-branch CI events when general /actio
     onWarning: (_repo, msg) => warnings.push(msg),
     client: createGitHubEtagClient({
       token: null,
+      sleep: async () => {},
       fetchImpl: async (url) => {
         const u = String(url);
         if (u.includes("branch=main")) {

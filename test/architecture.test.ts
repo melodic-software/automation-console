@@ -4,15 +4,20 @@ import { builtinModules } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 
+import { PACKAGE_VERSION } from "../src/shared/version.ts";
+
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
 const SLICES_ROOT = path.join(SRC_ROOT, "slices");
 const SHARED_ROOT = path.join(SRC_ROOT, "shared");
+const TEST_ROOT = path.join(PKG_ROOT, "test");
 const FORBIDDEN_CORE_PACKAGE = ["@melodic-software", "automation-core"].join("/");
 const FORBIDDEN_LOADER_HOOK_RE = new RegExp(`\\b${["register", "Hooks"].join("")}\\b`, "u");
 const MAX_MODULE_LINES = 400;
+const MAX_PACKAGE_FILE_LINES = 1000;
 const MAX_README_BYTES = 5120;
 const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
+const IO_SLICES = new Set(["daemon", "web-ui", "worktree-audit"]);
 
 const EXPECTED_SLICES = [
   "bottlenecks",
@@ -34,8 +39,8 @@ function walkFiles(
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       out.push(...walkFiles(full, { includeTests }));
-    } else if (/\.(?:mjs|ts)$/u.test(entry.name)) {
-      if (!includeTests && /\.test\.(?:mjs|ts)$/u.test(entry.name)) continue;
+    } else if (/\.(?:mjs|ts|js)$/u.test(entry.name)) {
+      if (!includeTests && /\.test\.(?:mjs|ts|js)$/u.test(entry.name)) continue;
       out.push(full);
     }
   }
@@ -86,89 +91,148 @@ function resolveRelativeImport(fromFile: string, spec: string): string | null {
   return candidate;
 }
 
+function countLines(text: string): number {
+  return text.replace(/\n$/u, "").split("\n").length;
+}
+
+function checkPureSliceFile(file: string): void {
+  const text = readFileSync(file, "utf8");
+  const relFile = path.relative(SRC_ROOT, file);
+  assert.doesNotMatch(text, /\bfetch\s*\(/u, `${relFile} must not call fetch()`);
+  for (const spec of extractImports(text)) {
+    assert.equal(isNodeBuiltin(spec), false, `${relFile} must remain zero-I/O (imported ${spec})`);
+    const resolved = resolveRelativeImport(file, spec);
+    if (resolved === null) continue;
+    const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
+    if (!rel.startsWith("slices/")) continue;
+    const targetSlice = rel.split("/")[1] ?? "";
+    assert.equal(
+      IO_SLICES.has(targetSlice),
+      false,
+      `${relFile} must not import I/O slice ${targetSlice} (${spec})`,
+    );
+  }
+}
+
+function checkOneSliceImport(
+  sliceName: string,
+  file: string,
+  spec: string,
+  violations: string[],
+): void {
+  if (isNodeBuiltin(spec)) return;
+  const relFile = path.relative(SRC_ROOT, file);
+  if (spec === FORBIDDEN_CORE_PACKAGE || spec.startsWith(`${FORBIDDEN_CORE_PACKAGE}/`)) {
+    violations.push(`${relFile} imported forbidden package ${spec}`);
+    return;
+  }
+  const resolved = resolveRelativeImport(file, spec);
+  if (resolved === null) return;
+  const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
+  if (!rel.startsWith("slices/")) {
+    if (!rel.startsWith("shared/")) {
+      violations.push(`${relFile} may only import shared/ or slice barrels (got ${spec})`);
+    }
+    return;
+  }
+  const parts = rel.split("/");
+  const targetSlice = parts[1];
+  if (targetSlice !== sliceName && parts.slice(2).join("/") !== "index.ts") {
+    violations.push(
+      `${relFile} imported internal file ${rel}; cross-slice imports must target slices/${targetSlice}/index.ts`,
+    );
+  }
+}
+
+function collectSliceImportViolations(sliceName: string, file: string, violations: string[]): void {
+  for (const spec of extractImports(readFileSync(file, "utf8"))) {
+    checkOneSliceImport(sliceName, file, spec, violations);
+  }
+}
+
+function checkTestBarrelImport(file: string, spec: string, violations: string[]): void {
+  if (isNodeBuiltin(spec)) return;
+  const resolved = resolveRelativeImport(file, spec);
+  if (resolved === null) return;
+  const relPkg = path.relative(PKG_ROOT, resolved).replaceAll("\\", "/");
+  if (!relPkg.startsWith("src/slices/")) return;
+  const parts = relPkg.split("/");
+  const leaf = parts.slice(3).join("/");
+  if (leaf !== "index.ts" && !/^test-[a-z0-9-]+\.ts$/u.test(leaf)) {
+    const relTest = path.relative(PKG_ROOT, file).replaceAll("\\", "/");
+    violations.push(
+      `${relTest} imported internal slice file ${relPkg}; test/ suites must target src/slices/${parts[2]}/index.ts`,
+    );
+  }
+}
+
+function checkCrossPackageImports(dir: string): void {
+  for (const file of walkFiles(dir, { includeTests: true })) {
+    const rel = path.relative(PKG_ROOT, file).replaceAll("\\", "/");
+    for (const spec of extractImports(readFileSync(file, "utf8"))) {
+      assert.equal(
+        spec === FORBIDDEN_CORE_PACKAGE || spec.startsWith(`${FORBIDDEN_CORE_PACKAGE}/`),
+        false,
+        `${rel} must not import ${FORBIDDEN_CORE_PACKAGE} (${spec})`,
+      );
+      assert.doesNotMatch(
+        spec,
+        /(?:\.\.\/)+automation-core(?:\/|$)/u,
+        `${rel} must not use relative automation-core path "${spec}"`,
+      );
+      const resolved = resolveRelativeImport(file, spec);
+      if (resolved !== null) {
+        assert.ok(
+          resolved === PKG_ROOT || resolved.startsWith(`${PKG_ROOT}${path.sep}`),
+          `${rel} must not use relative import "${spec}" escaping automation-console package root`,
+        );
+      }
+    }
+  }
+}
+
 test("Rule 1: shared/ never imports from slices/, and pure slices stay zero-I/O", () => {
   for (const file of walkFiles(SHARED_ROOT)) {
-    const imports = extractImports(readFileSync(file, "utf8"));
-    for (const spec of imports) {
+    const relFile = path.relative(SRC_ROOT, file);
+    for (const spec of extractImports(readFileSync(file, "utf8"))) {
       const resolved = resolveRelativeImport(file, spec);
       if (resolved !== null) {
         assert.equal(
           resolved.startsWith(`${SLICES_ROOT}${path.sep}`),
           false,
-          `${path.relative(SRC_ROOT, file)} violated shared->slices rule by importing ${spec}`,
+          `${relFile} violated shared->slices rule by importing ${spec}`,
         );
       }
       assert.equal(
         isNodeBuiltin(spec),
         false,
-        `${path.relative(SRC_ROOT, file)} must remain zero-I/O (imported ${spec})`,
+        `${relFile} must remain zero-I/O (imported ${spec})`,
       );
     }
   }
 
-  const ioSlices = new Set(["daemon", "web-ui", "worktree-audit"]);
   for (const pureSlice of ["watch-pr", "status", "bottlenecks", "dashboard", "trace"]) {
     for (const file of walkFiles(path.join(SLICES_ROOT, pureSlice))) {
-      const text = readFileSync(file, "utf8");
-      assert.doesNotMatch(
-        text,
-        /\bfetch\s*\(/u,
-        `${path.relative(SRC_ROOT, file)} must not call fetch()`,
-      );
-      for (const spec of extractImports(text)) {
-        assert.equal(
-          isNodeBuiltin(spec),
-          false,
-          `${path.relative(SRC_ROOT, file)} must remain zero-I/O (imported ${spec})`,
-        );
-        const resolved = resolveRelativeImport(file, spec);
-        if (resolved !== null) {
-          const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
-          if (rel.startsWith("slices/")) {
-            const targetSlice = rel.split("/")[1] ?? "";
-            assert.equal(
-              ioSlices.has(targetSlice),
-              false,
-              `${path.relative(SRC_ROOT, file)} must not import I/O slice ${targetSlice} (${spec})`,
-            );
-          }
-        }
-      }
+      checkPureSliceFile(file);
     }
   }
 });
 
-test("Rule 2: vertical slice isolation — slices/<A> may only import shared/ or slices/<B>/index.ts", () => {
+test("Rule 2: vertical slice isolation - slices/<A> may only import shared/ or slices/<B>/index.ts", () => {
   const violations: string[] = [];
   for (const sliceName of EXPECTED_SLICES) {
-    const sliceDir = path.join(SLICES_ROOT, sliceName);
-    for (const file of walkFiles(sliceDir, { includeTests: true })) {
-      for (const spec of extractImports(readFileSync(file, "utf8"))) {
-        if (isNodeBuiltin(spec)) continue;
-        if (spec === FORBIDDEN_CORE_PACKAGE || spec.startsWith(`${FORBIDDEN_CORE_PACKAGE}/`)) {
-          violations.push(`${path.relative(SRC_ROOT, file)} imported forbidden package ${spec}`);
-          continue;
-        }
-        const resolved = resolveRelativeImport(file, spec);
-        if (resolved === null) continue;
-        const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
-        if (rel.startsWith("slices/")) {
-          const parts = rel.split("/");
-          const targetSlice = parts[1];
-          if (targetSlice !== sliceName) {
-            const targetLeaf = parts.slice(2).join("/");
-            if (targetLeaf !== "index.ts") {
-              violations.push(
-                `${path.relative(SRC_ROOT, file)} imported internal file ${rel}; cross-slice imports must target slices/${targetSlice}/index.ts`,
-              );
-            }
-          }
-        } else if (!rel.startsWith("shared/")) {
-          violations.push(
-            `${path.relative(SRC_ROOT, file)} may only import shared/ or slice barrels (got ${spec})`,
-          );
-        }
-      }
+    for (const file of walkFiles(path.join(SLICES_ROOT, sliceName), { includeTests: true })) {
+      collectSliceImportViolations(sliceName, file, violations);
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test("Rule 2b: top-level test/*.test.ts files import slices only via index.ts barrels", () => {
+  const violations: string[] = [];
+  for (const file of walkFiles(TEST_ROOT, { includeTests: true })) {
+    for (const spec of extractImports(readFileSync(file, "utf8"))) {
+      checkTestBarrelImport(file, spec, violations);
     }
   }
   assert.deepEqual(violations, []);
@@ -220,7 +284,7 @@ test("Rule 4: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero f
   for (const file of walkFiles(SRC_ROOT)) {
     const rel = path.relative(SRC_ROOT, file);
     const text = readFileSync(file, "utf8");
-    const lineCount = text.replace(/\n$/u, "").split("\n").length;
+    const lineCount = countLines(text);
     assert.ok(
       lineCount < MAX_MODULE_LINES,
       `${rel} is ${lineCount} lines, must stay strictly < ${MAX_MODULE_LINES} LOC`,
@@ -252,6 +316,23 @@ test("Rule 4: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero f
       `${rel} must not embed bare magic GitHub numeric IDs`,
     );
   }
+});
+
+test("Rule 4b: every source, test, script, and bin file stays <= 1000 LOC", () => {
+  const oversized: string[] = [];
+  for (const dirName of ["src", "test", "scripts", "bin"]) {
+    const dir = path.join(PKG_ROOT, dirName);
+    if (!existsSync(dir)) continue;
+    for (const file of walkFiles(dir, { includeTests: true })) {
+      const lines = countLines(readFileSync(file, "utf8"));
+      if (lines > MAX_PACKAGE_FILE_LINES) {
+        oversized.push(
+          `${path.relative(PKG_ROOT, file)} (${lines} LOC > ${MAX_PACKAGE_FILE_LINES})`,
+        );
+      }
+    }
+  }
+  assert.deepEqual(oversized, []);
 });
 
 test("Rule 5: every vertical slice provides index.ts, unit tests, and keeps any optional README.md <5KB", () => {
@@ -312,35 +393,8 @@ test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package
     "bin/automation-console.mjs must not install module loader hooks",
   );
 
-  const dirs = [
-    SRC_ROOT,
-    path.join(PKG_ROOT, "bin"),
-    path.join(PKG_ROOT, "scripts"),
-    path.join(PKG_ROOT, "test"),
-  ];
-  for (const dir of dirs) {
-    for (const file of walkFiles(dir, { includeTests: true })) {
-      const rel = path.relative(PKG_ROOT, file).replaceAll("\\", "/");
-      for (const spec of extractImports(readFileSync(file, "utf8"))) {
-        assert.equal(
-          spec === FORBIDDEN_CORE_PACKAGE || spec.startsWith(`${FORBIDDEN_CORE_PACKAGE}/`),
-          false,
-          `${rel} must not import ${FORBIDDEN_CORE_PACKAGE} (${spec})`,
-        );
-        assert.doesNotMatch(
-          spec,
-          /(?:\.\.\/)+automation-core(?:\/|$)/u,
-          `${rel} must not use relative automation-core path "${spec}"`,
-        );
-        const resolved = resolveRelativeImport(file, spec);
-        if (resolved !== null) {
-          assert.ok(
-            resolved === PKG_ROOT || resolved.startsWith(`${PKG_ROOT}${path.sep}`),
-            `${rel} must not use relative import "${spec}" escaping automation-console package root`,
-          );
-        }
-      }
-    }
+  for (const dirName of ["src", "bin", "scripts", "test"]) {
+    checkCrossPackageImports(path.join(PKG_ROOT, dirName));
   }
 });
 
@@ -354,4 +408,11 @@ test("Rule 7: zero .mjs files exist under src/, scripts/, or test/ (only bin/aut
     );
   }
   assert.deepEqual(listMjsFiles(PKG_ROOT), ["bin/automation-console.mjs"]);
+});
+
+test("Rule 8: src/shared/version.ts PACKAGE_VERSION matches package.json version", () => {
+  const pkgJson = JSON.parse(readFileSync(path.join(PKG_ROOT, "package.json"), "utf8")) as {
+    readonly version?: string;
+  };
+  assert.equal(PACKAGE_VERSION, pkgJson.version);
 });

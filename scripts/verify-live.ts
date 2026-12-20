@@ -1,31 +1,33 @@
 #!/usr/bin/env node
 /**
- * Live verification harness for `automation-console`: probes `/`, `/trends.html`,
- * `/api/state`, and `/api/bottlenecks` for HTTP 200, JSON contracts, `Pending: 0`,
- * zero `NaN`/`undefined`, and bounded response latency.
+ * Live verification harness for `automation-console`: probes `/healthz`, HTML pages,
+ * static assets, and JSON APIs for HTTP 200, contracts, `Pending: 0`, and bounded latency.
  */
 
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { isPlainObject } from "../src/shared/guards.ts";
+
 export const DEFAULT_VERIFY_URL = "http://127.0.0.1:8775";
 export const DEFAULT_MAX_LATENCY_MS = 5_000;
 
-export interface VerifyArgs {
+interface VerifyArgs {
   readonly url: string;
   readonly maxLatencyMs: number;
+  readonly waitReadyMs: number;
   readonly json: boolean;
   readonly help: boolean;
 }
 
-export interface VerifyProbe {
+interface VerifyProbe {
   readonly status: number;
   readonly body: string;
   readonly latencyMs: number;
   readonly maxLatencyMs: number;
 }
 
-export interface VerifyCheckResult {
+interface VerifyCheckResult {
   readonly route: string;
   readonly ok: boolean;
   readonly status: number;
@@ -33,7 +35,7 @@ export interface VerifyCheckResult {
   readonly errors: readonly string[];
 }
 
-export interface VerifyReport {
+interface VerifyReport {
   readonly ok: boolean;
   readonly url: string;
   readonly maxLatencyMs: number;
@@ -41,64 +43,110 @@ export interface VerifyReport {
   readonly summary: Readonly<Record<"passed" | "failed" | "total", number>>;
 }
 
-export interface VerifyMonitorOptions {
+interface VerifyMonitorOptions {
   readonly url?: string;
   readonly maxLatencyMs?: number;
+  readonly waitReadyMs?: number;
   readonly fetchImpl?: typeof fetch;
   readonly nowMs?: () => number;
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+const HELP_TEXT =
+  "Usage: node scripts/verify-live.ts [--url http://127.0.0.1:8775] [--max-latency-ms 5000] [--wait-ready-ms 0] [--json]\n\n" +
+  "Probes /healthz, /, /trends.html, /report, /styles.css, /app.js, /api/state, /api/bottlenecks, /api/status, /api/runs, and /api/session.";
+
+function readFlagValue(argv: readonly string[], index: number, flag: string): string {
+  const next = argv[index + 1];
+  if (!next) throw new RangeError(`${flag} requires a value`);
+  return next;
+}
+
+function parsePositiveMs(value: number, flag: string, allowZero: boolean): number {
+  const valid = Number.isFinite(value) && (allowZero ? value >= 0 : value > 0);
+  if (!valid) {
+    const qualifier = allowZero ? "non-negative" : "positive";
+    throw new RangeError(`${flag} must be a ${qualifier} number (got "${String(value)}")`);
+  }
+  return Math.round(value);
+}
+
+function parseTargetOrigin(rawUrl: string): string {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    throw new RangeError(`Invalid --url: "${rawUrl}"`);
+  }
+  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+    throw new RangeError(`Unsupported protocol in --url: "${rawUrl}"`);
+  }
+  return parsedUrl.origin;
+}
+
+interface MutableVerifyArgs {
+  url: string;
+  maxLatencyMs: number;
+  waitReadyMs: number;
+  json: boolean;
+  help: boolean;
+}
+
+function assignFlagValue(flag: string, val: string, state: MutableVerifyArgs): void {
+  if (flag === "--url") state.url = val;
+  else if (flag === "--max-latency-ms") state.maxLatencyMs = Number(val);
+  else state.waitReadyMs = Number(val);
+}
+
+function applyVerifyFlag(argv: readonly string[], i: number, state: MutableVerifyArgs): number {
+  const arg = argv[i] ?? "";
+  if (arg === "--help" || arg === "-h") {
+    state.help = true;
+    return i;
+  }
+  if (arg === "--json") {
+    state.json = true;
+    return i;
+  }
+  if (arg === "--url" || arg === "--max-latency-ms" || arg === "--wait-ready-ms") {
+    assignFlagValue(arg, readFlagValue(argv, i, arg), state);
+    return i + 1;
+  }
+  const eqIdx = arg.indexOf("=");
+  const flag = eqIdx > 0 ? arg.slice(0, eqIdx) : "";
+  if (flag === "--url" || flag === "--max-latency-ms" || flag === "--wait-ready-ms") {
+    assignFlagValue(flag, arg.slice(eqIdx + 1), state);
+  } else if (arg.startsWith("-")) {
+    throw new RangeError(`Unknown option: ${arg}`);
+  } else {
+    state.url = arg;
+  }
+  return i;
 }
 
 /** Parse CLI arguments for `verify-live.ts`. */
 export function parseVerifyArgs(argv: readonly string[]): VerifyArgs {
-  let url = DEFAULT_VERIFY_URL;
-  let maxLatencyMs = DEFAULT_MAX_LATENCY_MS;
-  let json = false;
-  let help = false;
-
+  const state: MutableVerifyArgs = {
+    url: DEFAULT_VERIFY_URL,
+    maxLatencyMs: DEFAULT_MAX_LATENCY_MS,
+    waitReadyMs: 0,
+    json: false,
+    help: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i] ?? "";
-    if (arg === "--help" || arg === "-h") help = true;
-    else if (arg === "--json") json = true;
-    else if (arg === "--url" || arg === "--max-latency-ms") {
-      const next = argv[i + 1];
-      if (!next) throw new RangeError(`${arg} requires a value`);
-      if (arg === "--url") url = next;
-      else maxLatencyMs = Number(next);
-      i += 1;
-    } else if (arg.startsWith("--url=")) url = arg.slice(6);
-    else if (arg.startsWith("--max-latency-ms=")) maxLatencyMs = Number(arg.slice(17));
-    else if (arg.startsWith("-")) throw new RangeError(`Unknown option: ${arg}`);
-    else url = arg;
-  }
-
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(url);
-  } catch {
-    throw new RangeError(`Invalid --url: "${url}"`);
-  }
-  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-    throw new RangeError(`Unsupported protocol in --url: "${url}"`);
-  }
-  if (!Number.isFinite(maxLatencyMs) || maxLatencyMs <= 0) {
-    throw new RangeError(
-      `--max-latency-ms must be a positive number (got "${String(maxLatencyMs)}")`,
-    );
+    i = applyVerifyFlag(argv, i, state);
   }
   return Object.freeze({
-    url: parsedUrl.origin,
-    maxLatencyMs: Math.round(maxLatencyMs),
-    json,
-    help,
+    url: parseTargetOrigin(state.url),
+    maxLatencyMs: parsePositiveMs(state.maxLatencyMs, "--max-latency-ms", false),
+    waitReadyMs: parsePositiveMs(state.waitReadyMs, "--wait-ready-ms", true),
+    json: state.json,
+    help: state.help,
   });
 }
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function reqObj(
@@ -108,7 +156,7 @@ function reqObj(
   label = key,
 ): Record<string, unknown> | null {
   const val = obj[key];
-  if (isRecord(val)) return val;
+  if (isPlainObject(val)) return val;
   errs.push(`missing ${label}`);
   return null;
 }
@@ -122,7 +170,11 @@ function collectProbeBaseErrors(probe: VerifyProbe): string[] {
   return errors;
 }
 
-function parseJsonProbeRoot(probe: VerifyProbe, errors: string[]): Record<string, unknown> | null {
+function parseJsonObject(
+  probe: VerifyProbe,
+  errors: string[],
+  requireObservedAt: boolean,
+): Record<string, unknown> | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(probe.body);
@@ -130,14 +182,16 @@ function parseJsonProbeRoot(probe: VerifyProbe, errors: string[]): Record<string
     errors.push(`invalid JSON: ${errorMessage(err)}`);
     return null;
   }
-  if (!isRecord(parsed)) {
+  if (!isPlainObject(parsed)) {
     errors.push("root payload must be a JSON object");
     return null;
   }
-  if (parsed.schemaVersion !== 1)
+  if (parsed.schemaVersion !== 1) {
     errors.push(`expected schemaVersion 1, got ${String(parsed.schemaVersion)}`);
-  if (typeof parsed.observedAt !== "string" || !parsed.observedAt.trim())
+  }
+  if (requireObservedAt && (typeof parsed.observedAt !== "string" || !parsed.observedAt.trim())) {
     errors.push("missing observedAt timestamp");
+  }
   return parsed;
 }
 
@@ -161,43 +215,96 @@ function validateSpendRollupFields(
   errs: string[],
 ): void {
   const tu = reqObj(rollup, "tokenUsage", errs, `${p}.tokenUsage`);
-  if (tu && typeof tu.totalCacheCreationTokens !== "number")
+  if (tu && typeof tu.totalCacheCreationTokens !== "number") {
     errs.push(`missing ${p}.tokenUsage.totalCacheCreationTokens`);
+  }
   const cat = reqObj(rollup, "spendByCategory", errs, `${p}.spendByCategory`);
   if (cat) {
-    for (const k of ["automation", "evals", "maintenance"])
+    for (const k of ["automation", "evals", "maintenance"]) {
       reqObj(cat, k, errs, `${p}.spendByCategory.${k}`);
+    }
   }
   if (!Array.isArray(rollup.spendByLane)) errs.push(`${p}.spendByLane must be an array`);
   for (const k of ["spendByCredential", "spendByModel"]) reqObj(rollup, k, errs, `${p}.${k}`);
   const w = reqObj(rollup, "wasteSummary", errs, `${p}.wasteSummary`);
-  if (w) {
-    for (const k of [
-      "maxTurnsCount",
-      "maxTurnsCostUsd",
-      "fallbackHandoffCount",
-      "fallbackCostUsd",
-      "failedRunCostUsd",
-    ]) {
-      if (typeof w[k] !== "number") errs.push(`missing ${p}.wasteSummary.${k}`);
-    }
-    reqObj(w, "handoffReasons", errs, `${p}.wasteSummary.handoffReasons`);
+  if (!w) return;
+  for (const k of [
+    "maxTurnsCount",
+    "maxTurnsCostUsd",
+    "fallbackHandoffCount",
+    "fallbackCostUsd",
+    "failedRunCostUsd",
+  ]) {
+    if (typeof w[k] !== "number") errs.push(`missing ${p}.wasteSummary.${k}`);
   }
+  reqObj(w, "handoffReasons", errs, `${p}.wasteSummary.handoffReasons`);
+}
+
+function formatPendingItems(dod: Record<string, unknown>): string {
+  if (!Array.isArray(dod.items)) return "";
+  const pending: string[] = [];
+  for (const item of dod.items) {
+    if (!isPlainObject(item) || item.status !== "pending") continue;
+    const id = typeof item.id === "string" ? item.id : "unknown";
+    const detail = typeof item.detail === "string" && item.detail ? ` (${item.detail})` : "";
+    pending.push(`${id}${detail}`);
+  }
+  return pending.length > 0 ? `: ${pending.join(", ")}` : "";
+}
+
+/** Validate `/healthz` JSON readiness payload. */
+export function validateHealthJson(probe: VerifyProbe): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  const parsed = parseJsonObject(probe, errs, true);
+  if (parsed !== null) {
+    if (typeof parsed.ok !== "boolean" || !parsed.ok) errs.push("expected healthz ok=true");
+    if (parsed.initializing) {
+      errs.push(
+        "server is still initializing cycle #1 (wait for first cycle or pass --wait-ready-ms <ms>)",
+      );
+    }
+  }
+  return buildVerifyCheckResult("/healthz", probe, errs);
 }
 
 /** Validate rendered HTML response from `/` or `/trends.html`. */
 export function validateHtmlEndpoint(route: string, probe: VerifyProbe): VerifyCheckResult {
   const errs = collectProbeBaseErrors(probe);
   if (!/^\s*<!doctype html>/iu.test(probe.body)) errs.push("missing <!doctype html> preamble");
-  if (!probe.body.includes('data-section="dod-scorecard"'))
+  if (!probe.body.includes('data-section="dod-scorecard"')) {
     errs.push("missing DoD scorecard section");
-  if (!probe.body.includes('data-section="spend-waste"'))
+  }
+  if (!probe.body.includes('data-section="spend-waste"')) {
     errs.push("missing spend-waste breakdown section");
-  if (!/Pending:\s*0\b/u.test(probe.body))
+  }
+  if (!/Pending:\s*0\b/u.test(probe.body)) {
     errs.push("expected Pending: 0 in rendered DoD scorecard");
+  }
   if (/\bNaN\b/u.test(probe.body)) errs.push("found NaN in rendered HTML");
   if (/\bundefined\b/u.test(probe.body)) errs.push("found undefined in rendered HTML");
   if (/\u2014/u.test(probe.body)) errs.push("found em-dash character in rendered HTML");
+  return buildVerifyCheckResult(route, probe, errs);
+}
+
+function validateReportHtml(probe: VerifyProbe): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  if (!/^\s*<!doctype html>/iu.test(probe.body)) errs.push("missing <!doctype html> preamble");
+  if (/\bNaN\b/u.test(probe.body)) errs.push("found NaN in rendered /report");
+  if (/\bundefined\b/u.test(probe.body)) errs.push("found undefined in rendered /report");
+  if (/\u2014/u.test(probe.body)) errs.push("found em-dash character in rendered /report");
+  return buildVerifyCheckResult("/report", probe, errs);
+}
+
+function validateAssetEndpoint(
+  route: string,
+  marker: RegExp,
+  label: string,
+  probe: VerifyProbe,
+): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  if (probe.body.trim().length < 20 || !marker.test(probe.body)) {
+    errs.push(`unexpected or empty ${label} payload`);
+  }
   return buildVerifyCheckResult(route, probe, errs);
 }
 
@@ -207,7 +314,7 @@ function validateJsonEndpoint(
   validateBody: (parsed: Record<string, unknown>, errs: string[]) => void,
 ): VerifyCheckResult {
   const errs = collectProbeBaseErrors(probe);
-  const parsed = parseJsonProbeRoot(probe, errs);
+  const parsed = parseJsonObject(probe, errs, true);
   if (parsed !== null) {
     validateBody(parsed, errs);
     for (const k of ["spendBreakdown", "wasteSummary"]) {
@@ -217,6 +324,30 @@ function validateJsonEndpoint(
   return buildVerifyCheckResult(route, probe, errs);
 }
 
+function validateDodScorecard(parsed: Record<string, unknown>, errs: string[]): void {
+  const dod = reqObj(parsed, "dodScorecard", errs, "dodScorecard object");
+  if (!dod) return;
+  if (dod.totalCount !== 6) {
+    errs.push(`expected dodScorecard.totalCount 6, got ${String(dod.totalCount)}`);
+  }
+  if (dod.pendingCount !== 0) {
+    errs.push(
+      `expected dodScorecard.pendingCount 0, got ${String(dod.pendingCount)}${formatPendingItems(dod)}`,
+    );
+  }
+}
+
+function validateStateSnapshot(parsed: Record<string, unknown>, errs: string[]): void {
+  const snap = reqObj(parsed, "snapshot", errs, "snapshot object");
+  if (!snap) return;
+  reqObj(snap, "status", errs, "snapshot.status");
+  const bn = reqObj(snap, "bottlenecks", errs, "snapshot.bottlenecks");
+  const rollupPath = "snapshot.bottlenecks.kpiRollup";
+  const rollup = bn ? reqObj(bn, "kpiRollup", errs, rollupPath) : null;
+  if (rollup) validateSpendRollupFields(rollup, rollupPath, errs);
+  if (!Array.isArray(snap.mainRedByRepo)) errs.push("snapshot.mainRedByRepo must be an array");
+}
+
 /** Validate `/api/state` JSON response schema and `pendingCount === 0`. */
 export function validateStateJson(probe: VerifyProbe): VerifyCheckResult {
   return validateJsonEndpoint("/api/state", probe, (parsed, errs) => {
@@ -224,21 +355,8 @@ export function validateStateJson(probe: VerifyProbe): VerifyCheckResult {
       const val = parsed[k];
       if (!Array.isArray(val) || val.length === 0) errs.push(`${k} must be a non-empty array`);
     }
-    const dod = reqObj(parsed, "dodScorecard", errs, "dodScorecard object");
-    if (dod && dod.totalCount !== 6) {
-      errs.push(`expected dodScorecard.totalCount 6, got ${String(dod.totalCount)}`);
-    }
-    if (dod && dod.pendingCount !== 0) {
-      errs.push(`expected dodScorecard.pendingCount 0, got ${String(dod.pendingCount)}`);
-    }
-    const snap = reqObj(parsed, "snapshot", errs, "snapshot object");
-    if (!snap) return;
-    reqObj(snap, "status", errs, "snapshot.status");
-    const bn = reqObj(snap, "bottlenecks", errs, "snapshot.bottlenecks");
-    const rollupPath = "snapshot.bottlenecks.kpiRollup";
-    const rollup = bn ? reqObj(bn, "kpiRollup", errs, rollupPath) : null;
-    if (rollup) validateSpendRollupFields(rollup, rollupPath, errs);
-    if (!Array.isArray(snap.mainRedByRepo)) errs.push("snapshot.mainRedByRepo must be an array");
+    validateDodScorecard(parsed, errs);
+    validateStateSnapshot(parsed, errs);
   });
 }
 
@@ -254,50 +372,150 @@ export function validateBottlenecksJson(probe: VerifyProbe): VerifyCheckResult {
       reqObj(rollup, k, errs, `kpiRollup.${k}`);
     }
     const autoMerge = rollup.autonomousMerge;
-    if (isRecord(autoMerge) && typeof autoMerge.laneEligibleAutonomousMergeShare !== "number") {
+    if (
+      isPlainObject(autoMerge) &&
+      typeof autoMerge.laneEligibleAutonomousMergeShare !== "number"
+    ) {
       errs.push("missing kpiRollup.autonomousMerge.laneEligibleAutonomousMergeShare");
     }
     validateSpendRollupFields(rollup, "kpiRollup", errs);
   });
 }
 
-/** Probe all 4 canonical endpoints of a live `automation-console` server. */
+function validateStatusJson(probe: VerifyProbe): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  const parsed = parseJsonObject(probe, errs, true);
+  if (parsed !== null) {
+    reqObj(parsed, "summary", errs, "summary object");
+    if (!Array.isArray(parsed.repositories)) errs.push("repositories must be an array");
+  }
+  return buildVerifyCheckResult("/api/status", probe, errs);
+}
+
+function validateRunsJson(probe: VerifyProbe): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  const parsed = parseJsonObject(probe, errs, false);
+  if (parsed !== null && !Array.isArray(parsed.runs)) {
+    errs.push("runs must be an array");
+  }
+  return buildVerifyCheckResult("/api/runs", probe, errs);
+}
+
+function validateSessionJson(probe: VerifyProbe): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  const parsed = parseJsonObject(probe, errs, false);
+  if (parsed !== null) {
+    if (typeof parsed.csrfToken !== "string" || !parsed.csrfToken.trim()) {
+      errs.push("missing csrfToken string");
+    }
+    if (!Array.isArray(parsed.allowedRepositories)) {
+      errs.push("allowedRepositories must be an array");
+    }
+  }
+  return buildVerifyCheckResult("/api/session", probe, errs);
+}
+
+async function fetchProbe(
+  url: string,
+  maxLatencyMs: number,
+  fetchImpl: typeof fetch,
+  nowMs: () => number,
+): Promise<{ readonly probe: VerifyProbe; readonly requestError?: string }> {
+  const start = nowMs();
+  try {
+    const res = await fetchImpl(url, {
+      method: "GET",
+      signal: AbortSignal.timeout(Math.max(1000, maxLatencyMs * 2)),
+    });
+    return {
+      probe: {
+        status: res.status,
+        body: await res.text(),
+        latencyMs: Math.max(0, nowMs() - start),
+        maxLatencyMs,
+      },
+    };
+  } catch (err) {
+    return {
+      probe: { status: 0, body: "", latencyMs: Math.max(0, nowMs() - start), maxLatencyMs },
+      requestError: `request failed: ${errorMessage(err)}`,
+    };
+  }
+}
+
+function isHealthInitializing(probe: VerifyProbe): boolean {
+  if (probe.status !== 200) return false;
+  try {
+    const parsed = JSON.parse(probe.body) as unknown;
+    return isPlainObject(parsed) && Boolean(parsed.initializing);
+  } catch {
+    return false;
+  }
+}
+
+async function probeHealthWithWait(ctx: {
+  readonly baseUrl: string;
+  readonly maxLatencyMs: number;
+  readonly waitReadyMs: number;
+  readonly fetchImpl: typeof fetch;
+  readonly nowMs: () => number;
+  readonly sleep: (ms: number) => Promise<void>;
+}): Promise<VerifyCheckResult> {
+  const deadline = ctx.nowMs() + ctx.waitReadyMs;
+  const stepMs = Math.min(250, Math.max(25, Math.floor(ctx.waitReadyMs / 10) || 25));
+  while (true) {
+    const fetched = await fetchProbe(
+      `${ctx.baseUrl}/healthz`,
+      ctx.maxLatencyMs,
+      ctx.fetchImpl,
+      ctx.nowMs,
+    );
+    if (fetched.requestError) {
+      return buildVerifyCheckResult("/healthz", fetched.probe, [fetched.requestError]);
+    }
+    if (!isHealthInitializing(fetched.probe) || ctx.nowMs() >= deadline) {
+      return validateHealthJson(fetched.probe);
+    }
+    await ctx.sleep(stepMs);
+  }
+}
+
+/** Probe all canonical live endpoints of an `automation-console` server. */
 export async function verifyLiveMonitor(options: VerifyMonitorOptions = {}): Promise<VerifyReport> {
   const baseUrl = (options.url ?? DEFAULT_VERIFY_URL).replace(/\/+$/u, "");
   const maxLatencyMs = options.maxLatencyMs ?? DEFAULT_MAX_LATENCY_MS;
+  const waitReadyMs = options.waitReadyMs ?? 0;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const nowMs = options.nowMs ?? (() => performance.now());
+  const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+
+  const checks: VerifyCheckResult[] = [
+    await probeHealthWithWait({ baseUrl, maxLatencyMs, waitReadyMs, fetchImpl, nowMs, sleep }),
+  ];
+
   const routeChecks: ReadonlyArray<readonly [string, (p: VerifyProbe) => VerifyCheckResult]> = [
     ["/", (p) => validateHtmlEndpoint("/", p)],
     ["/trends.html", (p) => validateHtmlEndpoint("/trends.html", p)],
+    ["/report", validateReportHtml],
+    ["/styles.css", (p) => validateAssetEndpoint("/styles.css", /\{/u, "CSS", p)],
+    [
+      "/app.js",
+      (p) => validateAssetEndpoint("/app.js", /\b(?:import|function|export)\b/u, "JS", p),
+    ],
     ["/api/state", validateStateJson],
     ["/api/bottlenecks", validateBottlenecksJson],
+    ["/api/status", validateStatusJson],
+    ["/api/runs", validateRunsJson],
+    ["/api/session", validateSessionJson],
   ];
-  const checks: VerifyCheckResult[] = [];
+
   for (const [route, validate] of routeChecks) {
-    const start = nowMs();
-    try {
-      const res = await fetchImpl(`${baseUrl}${route}`, {
-        method: "GET",
-        signal: AbortSignal.timeout(Math.max(1000, maxLatencyMs * 2)),
-      });
-      checks.push(
-        validate({
-          status: res.status,
-          body: await res.text(),
-          latencyMs: Math.max(0, nowMs() - start),
-          maxLatencyMs,
-        }),
-      );
-    } catch (err) {
-      const failed: VerifyProbe = {
-        status: 0,
-        body: "",
-        latencyMs: Math.max(0, nowMs() - start),
-        maxLatencyMs,
-      };
-      checks.push(buildVerifyCheckResult(route, failed, [`request failed: ${errorMessage(err)}`]));
-    }
+    const fetched = await fetchProbe(`${baseUrl}${route}`, maxLatencyMs, fetchImpl, nowMs);
+    checks.push(
+      fetched.requestError
+        ? buildVerifyCheckResult(route, fetched.probe, [fetched.requestError])
+        : validate(fetched.probe),
+    );
   }
   const passed = checks.filter((c) => c.ok).length;
   const total = checks.length;
@@ -327,9 +545,6 @@ export function formatVerifySummary(
   ];
   return `${lines.join("\n")}\n`;
 }
-
-const HELP_TEXT =
-  "Usage: node scripts/verify-live.ts [--url http://127.0.0.1:8775] [--max-latency-ms 5000] [--json]\n\nProbes /, /trends.html, /api/state, and /api/bottlenecks.";
 
 async function main(): Promise<void> {
   let parsed: VerifyArgs;

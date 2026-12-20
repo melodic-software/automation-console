@@ -8,11 +8,17 @@ import { createEtagDiskStore, type EtagCacheEntry, etagEntryBytes } from "./etag
 import {
   downloadGitHubBinary,
   isRetryableGitHubResponse,
-  normalizeResponseHeaders,
   resolveGitHubRetryPlan,
   resolveTrustedApiUrl,
 } from "./github-binary-download.ts";
-import { cancelResponseBody, createLruCache, withManagedTimeout } from "./lru-cache.ts";
+import {
+  buildGitHubHeaders,
+  type FetchAttemptOutcome,
+  normalizeEtagClientConfig,
+  recordNegative404,
+  runTimedFetchAttempt,
+} from "./github-etag-helpers.ts";
+import { createLruCache } from "./lru-cache.ts";
 import {
   type BudgetReserveBreach,
   createRateLimitTracker,
@@ -23,10 +29,6 @@ import {
 } from "./rate-limit-tracker.ts";
 import { scrubToken } from "./token-provider.ts";
 
-const DEFAULT_MAX_ETAG_CACHE_ENTRIES = 4096;
-const DEFAULT_MAX_ETAG_CACHE_BYTES = 64 * 1024 * 1024;
-const DEFAULT_NEGATIVE_404_TTL_MS = 3_600_000;
-const MAX_NEGATIVE_404_ENTRIES = 4096;
 const WORKFLOW_404_ROUTE_RE = /\/actions\/workflows\//u;
 
 export interface GitHubEtagClientOptions {
@@ -48,7 +50,7 @@ export interface GitHubEtagClientOptions {
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
-export interface GetJsonOptions<T> {
+interface GetJsonOptions<T> {
   readonly project?: (raw: unknown) => T;
 }
 
@@ -76,55 +78,31 @@ export interface GitHubEtagClient {
   readonly getEtagCacheBytes?: () => number;
 }
 
+interface SendRequestInput<T> {
+  readonly url: string;
+  readonly routeLabel: string;
+  readonly method: "GET" | "POST";
+  readonly body?: string;
+  readonly useEtagCache: boolean;
+  readonly project?: (raw: unknown) => T;
+}
+
+interface SendRequestResult<T> {
+  readonly data: T;
+  readonly hasNextPage?: boolean;
+  readonly fromCache: boolean;
+  readonly status: number;
+}
+
 /**
  * Create a conditional ETag GitHub REST client that reuses cached bodies on `304 Not Modified`
  * and enforces rate-limit reset backoff.
  */
 export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): GitHubEtagClient {
-  let base = options.apiBaseUrl ?? "https://api.github.com";
-  while (base.endsWith("/")) {
-    base = base.slice(0, -1);
-  }
-  const apiBaseUrl = base;
-  const token = options.token ?? null;
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const nowMs = options.nowMs ?? Date.now;
-  const sleep =
-    options.sleep ??
-    ((ms: number) =>
-      new Promise<void>((resolve) => {
-        setTimeout(resolve, ms);
-      }));
-  const maxRetries = Math.max(0, options.maxRetries ?? 2);
-  const maxRetryDelayMs = Math.max(1000, options.maxRetryDelayMs ?? 60_000);
-  const requestTimeoutMs =
-    typeof options.requestTimeoutMs === "number" &&
-    Number.isFinite(options.requestTimeoutMs) &&
-    options.requestTimeoutMs > 0
-      ? Math.trunc(options.requestTimeoutMs)
-      : 10_000;
-  const binaryTimeoutMs =
-    typeof options.binaryTimeoutMs === "number" &&
-    Number.isFinite(options.binaryTimeoutMs) &&
-    options.binaryTimeoutMs > 0
-      ? Math.trunc(options.binaryTimeoutMs)
-      : 15_000;
-  const rawMaxCacheEntries = options.maxEtagCacheEntries;
-  const maxEtagCacheEntries =
-    typeof rawMaxCacheEntries === "number" && Number.isFinite(rawMaxCacheEntries)
-      ? Math.max(1, Math.trunc(rawMaxCacheEntries))
-      : DEFAULT_MAX_ETAG_CACHE_ENTRIES;
-
-  const rawMaxCacheBytes = options.maxEtagCacheBytes;
-  const maxEtagCacheBytes =
-    typeof rawMaxCacheBytes === "number" && Number.isFinite(rawMaxCacheBytes)
-      ? Math.max(1024, Math.trunc(rawMaxCacheBytes))
-      : DEFAULT_MAX_ETAG_CACHE_BYTES;
-
-  const etagCache = createLruCache<string, EtagCacheEntry>(maxEtagCacheEntries, maxEtagCacheBytes);
-  const negative404TtlMs = Math.max(
-    0,
-    Math.trunc(options.negative404TtlMs ?? DEFAULT_NEGATIVE_404_TTL_MS),
+  const cfg = normalizeEtagClientConfig(options);
+  const etagCache = createLruCache<string, EtagCacheEntry>(
+    cfg.maxEtagCacheEntries,
+    cfg.maxEtagCacheBytes,
   );
   const negative404Cache = new Map<string, number>();
   const etagStore = createEtagDiskStore(
@@ -132,184 +110,153 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     options.onWarning,
   );
   etagStore.hydrate(etagCache);
-  const budgetReserve = Math.max(0, Math.trunc(options.budgetReserve ?? 0));
   const quotaTracker = createRateLimitTracker();
   const findBreach = (pool: QuotaPoolName) =>
-    quotaTracker.findReserveBreach(pool, nowMs(), budgetReserve);
+    quotaTracker.findReserveBreach(pool, cfg.nowMs(), cfg.budgetReserve);
   let requestsSent = 0;
   let notModifiedHits = 0;
   let blockedUntilMs = 0;
 
-  async function sendRequest<T>(req: {
-    readonly url: string;
-    readonly routeLabel: string;
-    readonly method: "GET" | "POST";
-    readonly body?: string;
-    readonly useEtagCache: boolean;
-    readonly project?: (raw: unknown) => T;
-  }): Promise<{
-    readonly data: T;
-    readonly hasNextPage?: boolean;
-    readonly fromCache: boolean;
-    readonly status: number;
-  }> {
+  function checkNegative404Cache(url: string, routeLabel: string): void {
+    const expiresAt = negative404Cache.get(url);
+    if (expiresAt === undefined) return;
+    if (expiresAt > cfg.nowMs()) {
+      throw new Error(scrubToken(`GitHub API HTTP 404 on ${routeLabel}`, cfg.token));
+    }
+    negative404Cache.delete(url);
+  }
+
+  async function waitForBackoffIfBlocked(): Promise<void> {
+    const now = cfg.nowMs();
+    if (blockedUntilMs <= now) return;
+    const waitMs = blockedUntilMs - now;
+    if (waitMs > cfg.maxRetryDelayMs) {
+      throw new Error(
+        `GitHub rate-limit backoff (${waitMs}ms) exceeds maxRetryDelayMs (${cfg.maxRetryDelayMs}ms)`,
+      );
+    }
+    await cfg.sleep(waitMs);
+  }
+
+  function finalizeSuccessOutcome<T>(
+    req: SendRequestInput<T>,
+    outcome: Exclude<FetchAttemptOutcome<T>, { readonly kind: "err" }>,
+  ): SendRequestResult<T> {
+    if (outcome.kind === "304") {
+      notModifiedHits += 1;
+      etagCache.set(req.url, outcome.cached, outcome.cached.bytes);
+      return {
+        data: outcome.cached.body as T,
+        hasNextPage: outcome.cached.hasNextPage,
+        fromCache: true,
+        status: 304,
+      };
+    }
+    const hasNextPage = /\brel="next"/iu.test(outcome.hdrs.link ?? "");
+    if (req.useEtagCache && outcome.hdrs.etag) {
+      const bytes = etagEntryBytes(req.url, outcome.hdrs.etag, outcome.body);
+      etagCache.set(
+        req.url,
+        { etag: outcome.hdrs.etag, body: outcome.body, bytes, hasNextPage },
+        bytes,
+      );
+      etagStore.markDirty();
+    }
+    return { data: outcome.body, hasNextPage, fromCache: false, status: outcome.status };
+  }
+
+  async function handleErrorOutcome<T>(
+    req: SendRequestInput<T>,
+    outcome: Extract<FetchAttemptOutcome<T>, { readonly kind: "err" }>,
+    attempt: number,
+    isNegativeCacheable: boolean,
+  ): Promise<boolean> {
+    if (isRetryableGitHubResponse(outcome.status, outcome.hdrs) && attempt <= cfg.maxRetries) {
+      const plan = resolveGitHubRetryPlan(outcome.hdrs, attempt, cfg.nowMs(), cfg.maxRetryDelayMs);
+      blockedUntilMs = cfg.nowMs() + plan.delayMs;
+      if (plan.exceedsBudget) {
+        throw new Error(
+          `GitHub API throttled (${outcome.status}, ${plan.source}); wait ${plan.delayMs}ms exceeds budget`,
+        );
+      }
+      await cfg.sleep(plan.delayMs);
+      return true;
+    }
+    if (outcome.status === 404 && isNegativeCacheable) {
+      recordNegative404(negative404Cache, req.url, cfg.nowMs() + cfg.negative404TtlMs);
+    }
+    throw new Error(
+      scrubToken(`GitHub API HTTP ${outcome.status} on ${req.routeLabel}`, cfg.token),
+    );
+  }
+
+  async function executeAttemptWithRetry<T>(
+    req: SendRequestInput<T>,
+    cached: EtagCacheEntry | undefined,
+    attempt: number,
+  ): Promise<FetchAttemptOutcome<T> | null> {
+    try {
+      return await runTimedFetchAttempt<T>({
+        url: req.url,
+        routeLabel: req.routeLabel,
+        method: req.method,
+        headers: buildGitHubHeaders(cfg.token, req.body, cached?.etag),
+        ...(req.body === undefined ? {} : { body: req.body }),
+        ...(cached ? { cached } : {}),
+        ...(req.project ? { project: req.project } : {}),
+        timeoutMs: cfg.requestTimeoutMs,
+        fetchImpl: cfg.fetchImpl,
+        quotaTracker,
+        nowMs: cfg.nowMs,
+        onRequestSent: () => {
+          requestsSent += 1;
+        },
+      });
+    } catch (error) {
+      if (attempt > cfg.maxRetries) {
+        throw new Error(
+          scrubToken(error instanceof Error ? error.message : String(error), cfg.token),
+        );
+      }
+      await cfg.sleep(Math.min(cfg.maxRetryDelayMs, 1000 * 2 ** (attempt - 1)));
+      return null;
+    }
+  }
+
+  async function trySendAttempt<T>(
+    req: SendRequestInput<T>,
+    cached: EtagCacheEntry | undefined,
+    attempt: number,
+    isNegativeCacheable: boolean,
+  ): Promise<SendRequestResult<T> | null> {
+    await waitForBackoffIfBlocked();
+    const breach = findBreach(resolveQuotaPool(req.routeLabel, req.url, {}));
+    if (breach) throw new Error(describeReserveBreach(breach));
+    const outcome = await executeAttemptWithRetry(req, cached, attempt);
+    if (outcome === null) return null;
+    if (outcome.kind !== "err") return finalizeSuccessOutcome(req, outcome);
+    await handleErrorOutcome(req, outcome, attempt, isNegativeCacheable);
+    return null;
+  }
+
+  async function sendRequest<T>(req: SendRequestInput<T>): Promise<SendRequestResult<T>> {
     const cached = req.useEtagCache ? etagCache.get(req.url) : undefined;
     const isNegativeCacheable =
-      req.method === "GET" && negative404TtlMs > 0 && WORKFLOW_404_ROUTE_RE.test(req.routeLabel);
-    if (isNegativeCacheable) {
-      const expiresAt = negative404Cache.get(req.url);
-      if (expiresAt !== undefined) {
-        if (expiresAt > nowMs()) {
-          throw new Error(scrubToken(`GitHub API HTTP 404 on ${req.routeLabel}`, token));
-        }
-        negative404Cache.delete(req.url);
-      }
-    }
+      req.method === "GET" &&
+      cfg.negative404TtlMs > 0 &&
+      WORKFLOW_404_ROUTE_RE.test(req.routeLabel);
+    if (isNegativeCacheable) checkNegative404Cache(req.url, req.routeLabel);
 
-    for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
-      const now = nowMs();
-      if (blockedUntilMs > now) {
-        const waitMs = blockedUntilMs - now;
-        if (waitMs > maxRetryDelayMs) {
-          throw new Error(
-            `GitHub rate-limit backoff (${waitMs}ms) exceeds maxRetryDelayMs (${maxRetryDelayMs}ms)`,
-          );
-        }
-        await sleep(waitMs);
-      }
-      const breach = findBreach(resolveQuotaPool(req.routeLabel, req.url, {}));
-      if (breach) throw new Error(describeReserveBreach(breach));
-
-      const reqHeaders: Record<string, string> = {
-        accept: "application/vnd.github+json",
-        "user-agent": "automation-console/0.1.0",
-      };
-      if (req.body !== undefined) {
-        reqHeaders["content-type"] = "application/json";
-      }
-      if (token) {
-        reqHeaders.authorization = `Bearer ${token}`;
-      }
-      if (cached?.etag) {
-        reqHeaders["if-none-match"] = cached.etag;
-      }
-
-      let outcome:
-        | {
-            readonly kind: "ok";
-            readonly body: T;
-            readonly status: number;
-            readonly hdrs: Record<string, string>;
-          }
-        | {
-            readonly kind: "304";
-            readonly hdrs: Record<string, string>;
-            readonly cached: {
-              etag: string;
-              body: unknown;
-              bytes: number;
-              hasNextPage: boolean;
-            };
-          }
-        | {
-            readonly kind: "err";
-            readonly status: number;
-            readonly hdrs: Record<string, string>;
-          };
-      try {
-        outcome = await withManagedTimeout(requestTimeoutMs, async (signal) => {
-          const response = await fetchImpl(req.url, {
-            method: req.method,
-            headers: reqHeaders,
-            ...(req.body === undefined ? {} : { body: req.body }),
-            signal,
-          });
-          const hdrs = normalizeResponseHeaders(response.headers);
-          quotaTracker.update(resolveQuotaPool(req.routeLabel, req.url, hdrs), hdrs, nowMs());
-          if (response.status === 304 && cached) {
-            cancelResponseBody(response);
-            return { kind: "304" as const, hdrs, cached };
-          }
-          requestsSent += 1;
-          if (response.ok) {
-            const rawBody = await response.json();
-            const body = req.project ? req.project(rawBody) : (rawBody as T);
-            return { kind: "ok" as const, body, status: response.status, hdrs };
-          }
-          cancelResponseBody(response);
-          return { kind: "err" as const, status: response.status, hdrs };
-        });
-      } catch (error) {
-        if (attempt > maxRetries) {
-          throw new Error(
-            scrubToken(error instanceof Error ? error.message : String(error), token),
-          );
-        }
-        await sleep(Math.min(maxRetryDelayMs, 1000 * 2 ** (attempt - 1)));
-        continue;
-      }
-
-      const { hdrs } = outcome;
-
-      if (outcome.kind === "304") {
-        notModifiedHits += 1;
-        etagCache.set(req.url, outcome.cached, outcome.cached.bytes);
-        return {
-          data: outcome.cached.body as T,
-          hasNextPage: outcome.cached.hasNextPage,
-          fromCache: true,
-          status: 304,
-        };
-      }
-
-      if (outcome.kind === "ok") {
-        const hasNextPage = /\brel="next"/iu.test(hdrs.link ?? "");
-        if (req.useEtagCache && hdrs.etag) {
-          const bytes = etagEntryBytes(req.url, hdrs.etag, outcome.body);
-          etagCache.set(
-            req.url,
-            { etag: hdrs.etag, body: outcome.body, bytes, hasNextPage },
-            bytes,
-          );
-          etagStore.markDirty();
-        }
-        return {
-          data: outcome.body,
-          hasNextPage,
-          fromCache: false,
-          status: outcome.status,
-        };
-      }
-
-      if (isRetryableGitHubResponse(outcome.status, hdrs) && attempt <= maxRetries) {
-        const plan = resolveGitHubRetryPlan(hdrs, attempt, nowMs(), maxRetryDelayMs);
-        if (plan.exceedsBudget) {
-          blockedUntilMs = nowMs() + plan.delayMs;
-          throw new Error(
-            `GitHub API throttled (${outcome.status}, ${plan.source}); wait ${plan.delayMs}ms exceeds budget`,
-          );
-        }
-        blockedUntilMs = nowMs() + plan.delayMs;
-        await sleep(plan.delayMs);
-        continue;
-      }
-
-      if (outcome.status === 404 && isNegativeCacheable) {
-        if (negative404Cache.size >= MAX_NEGATIVE_404_ENTRIES) {
-          const oldestKey = negative404Cache.keys().next().value;
-          if (oldestKey !== undefined) negative404Cache.delete(oldestKey);
-        }
-        negative404Cache.set(req.url, nowMs() + negative404TtlMs);
-      }
-
-      throw new Error(scrubToken(`GitHub API HTTP ${outcome.status} on ${req.routeLabel}`, token));
+    for (let attempt = 1; attempt <= cfg.maxRetries + 1; attempt += 1) {
+      const result = await trySendAttempt(req, cached, attempt, isNegativeCacheable);
+      if (result !== null) return result;
     }
 
     throw new Error(`GitHub API request exhausted retries on ${req.routeLabel}`);
   }
 
   async function getJson<T = unknown>(routePath: string, getOpts?: GetJsonOptions<T>) {
-    const url = resolveTrustedApiUrl(apiBaseUrl, routePath, "API request");
+    const url = resolveTrustedApiUrl(cfg.apiBaseUrl, routePath, "API request");
     return sendRequest<T>({
       url,
       routeLabel: routePath,
@@ -323,11 +270,8 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     query: string,
     variables: Record<string, unknown>,
   ): Promise<T> {
-    const res = await sendRequest<{
-      data?: T;
-      errors?: { message?: string }[];
-    }>({
-      url: `${apiBaseUrl}/graphql`,
+    const res = await sendRequest<{ data?: T; errors?: { message?: string }[] }>({
+      url: `${cfg.apiBaseUrl}/graphql`,
       routeLabel: "/graphql",
       method: "POST",
       body: JSON.stringify({ query, variables }),
@@ -338,7 +282,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
       throw new Error(
         scrubToken(
           `GitHub GraphQL error: ${payload.errors.map((e) => e.message ?? "unknown").join("; ")}`,
-          token,
+          cfg.token,
         ),
       );
     }
@@ -349,33 +293,29 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     const breach = findBreach("rest");
     if (breach) throw new Error(describeReserveBreach(breach));
     return downloadGitHubBinary({
-      apiBaseUrl,
+      apiBaseUrl: cfg.apiBaseUrl,
       routePath,
-      token,
-      fetchImpl,
+      token: cfg.token,
+      fetchImpl: cfg.fetchImpl,
       quotaTracker,
-      nowMs,
-      timeoutMs: binaryTimeoutMs,
+      nowMs: cfg.nowMs,
+      timeoutMs: cfg.binaryTimeoutMs,
       onRequestSent: () => {
         requestsSent += 1;
       },
     });
   }
 
-  function getBudgetState(): RateLimitBudgetState {
-    return quotaTracker.getBudgetState(nowMs(), requestsSent, notModifiedHits);
-  }
-
   return Object.freeze({
-    hasToken: Boolean(token),
+    hasToken: Boolean(cfg.token),
     getJson,
     postGraphql,
     downloadBinary,
-    getBudgetState,
+    getBudgetState: () => quotaTracker.getBudgetState(cfg.nowMs(), requestsSent, notModifiedHits),
     getPoolBudgets: () =>
       Object.freeze([
-        quotaTracker.getPoolBudget("rest", nowMs()),
-        quotaTracker.getPoolBudget("graphql", nowMs()),
+        quotaTracker.getPoolBudget("rest", cfg.nowMs()),
+        quotaTracker.getPoolBudget("graphql", cfg.nowMs()),
       ]),
     getReserveBreach: () => findBreach("rest") ?? findBreach("graphql"),
     persistEtagCache: () => etagStore.persist(etagCache),

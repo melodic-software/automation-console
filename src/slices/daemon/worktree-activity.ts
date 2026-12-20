@@ -1,14 +1,14 @@
 /**
- * Strictly read-only worktree activity timestamp resolver (`max(git index/HEAD mtime, last commit)`),
- * avoiding false staleness from unchanged worktree root directory mtimes.
+ * Strictly read-only worktree activity timestamp resolver (`max(last commit, git index/HEAD mtime, directory mtime)`),
+ * preventing false staleness from either unchanged directory mtimes or recent uncommitted edits.
  */
 
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 
 /**
- * Resolve the last meaningful git activity timestamp for a worktree path in epoch milliseconds.
- * Falls back to `fallbackGetMtimeMs(worktreePath)` only when git metadata cannot be inspected.
+ * Resolve the latest worktree activity timestamp in epoch milliseconds by taking the maximum
+ * across the latest git commit, git `index`/`HEAD` mtimes, and `fallbackGetMtimeMs(worktreePath)`.
  */
 export function resolveWorktreeActivityMs(
   worktreePath: string,

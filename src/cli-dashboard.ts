@@ -13,11 +13,13 @@ import {
 } from "./cli-dashboard-input.ts";
 import { loadDemoDashboardInput } from "./cli-demo.ts";
 import { buildLiveServerExtensions } from "./cli-live-events.ts";
-import { startLiveMonitorServer } from "./cli-serve.ts";
+import { type StartLiveMonitorServerOptions, startLiveMonitorServer } from "./cli-serve.ts";
+import { compactObject } from "./shared/guards.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type {
   AutomationDashboardInput,
   AutomationDashboardOptions,
+  DashboardTheme,
   MonitoredRepoConfig,
   RepoConventionSummary,
   RepoSnapshotInput,
@@ -79,6 +81,14 @@ export interface DashboardCliResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly close?: () => Promise<void>;
+  readonly triggerCycle?: () => void;
+}
+
+interface ResolvedDashboardInput {
+  readonly input: AutomationDashboardInput;
+  readonly observedAt: string;
+  readonly demoEventsPath?: string;
+  readonly demoArtifactsDir?: string;
 }
 
 async function finalizeServeResult(
@@ -91,6 +101,251 @@ async function finalizeServeResult(
     return { exitCode: 0, stdout, stderr: "" };
   }
   return { exitCode: 0, stdout, stderr: "", close };
+}
+
+function buildLiveDashboardServerOptions(
+  opts: RunDashboardCliOptions,
+  theme: DashboardTheme | undefined,
+): StartLiveMonitorServerOptions {
+  const optional = compactObject({
+    org: opts.org || undefined,
+    registryRepo: opts.registryRepo || undefined,
+    since: opts.since || undefined,
+    tokenCmd: opts.tokenCmd || undefined,
+    telemetryPath: opts.telemetryPath || undefined,
+    perfBudgetMs: opts.perfBudgetMs,
+    reposRoot: opts.reposRoot || undefined,
+    staleDays: opts.staleDays,
+    runGit: opts.runGit,
+    fetchImpl: opts.fetchImpl,
+    token: opts.token,
+    cacheFilePath: opts.cacheFilePath,
+    lifecycleEventsPath: opts.lifecycleEventsPath || undefined,
+    runArtifactsDir: opts.runArtifactsDir || undefined,
+    hilRepos: opts.hilRepos,
+  });
+  return {
+    kind: "dashboard-serve",
+    host: opts.host,
+    port: parseDashboardPort(opts.portRaw),
+    once: opts.once,
+    pretty: opts.pretty,
+    ndjson: opts.ndjson,
+    collection: opts.collection,
+    log: opts.log,
+    renderOptions: compactObject({ title: opts.title || undefined, theme }),
+    configuredRepos: opts.configuredRepos,
+    ...optional,
+  };
+}
+
+async function loadSnapshotDashboardInput(
+  opts: RunDashboardCliOptions,
+  sinceCutoffMs: number | null,
+): Promise<AutomationDashboardInput> {
+  const repoSnapshots = opts.loadSnapshotFile(opts.snapshotPath);
+  const events = opts.telemetryPath
+    ? filterRecordsSince(
+        await readJsonlRecords<Record<string, unknown>>(opts.telemetryPath),
+        sinceCutoffMs,
+      )
+    : [];
+  const mainRed = computeMainRedBreakdown(events, opts.observedAt);
+  const repoConventions = repoSnapshots
+    .map((repo) => repo.convention)
+    .filter((conv): conv is RepoConventionSummary => conv !== undefined);
+  return {
+    status: computeFleetStatus(repoSnapshots, { observedAt: opts.observedAt }),
+    bottlenecks: analyzeBottlenecks({
+      events,
+      repoSnapshots,
+      observedAt: opts.observedAt,
+      mainRedDurationMs: mainRed.mainRedDurationMs,
+      mainRedByRepo: mainRed.mainRedByRepo,
+      ...compactObject({ perfBudgetMs: opts.perfBudgetMs }),
+    }),
+    traces: queryTraces(events, { observedAt: opts.observedAt }),
+    repoConventions,
+    mainRedDurationMs: mainRed.mainRedDurationMs,
+    mainRedByRepo: mainRed.mainRedByRepo,
+  };
+}
+
+async function loadLiveOnceDashboardInput(
+  opts: RunDashboardCliOptions,
+): Promise<AutomationDashboardInput> {
+  const parsedObservedAtMs = Date.parse(opts.observedAt);
+  const daemonOpts: Parameters<typeof createMonitorDaemon>[0] = {
+    repos: opts.configuredRepos,
+    ...compactObject({
+      org: opts.org || undefined,
+      registryRepo: opts.registryRepo || undefined,
+      since: opts.since || undefined,
+      telemetryFile: opts.telemetryPath || undefined,
+      perfBudgetMs: opts.perfBudgetMs,
+      nowMs: Number.isFinite(parsedObservedAtMs) ? () => parsedObservedAtMs : undefined,
+      fetchImpl: opts.fetchImpl,
+      token: opts.token,
+      tokenCmd: opts.tokenCmd || undefined,
+      reposRoot: opts.reposRoot || undefined,
+      staleDays: opts.staleDays,
+      runGit: opts.runGit,
+    }),
+  };
+  const daemon = createMonitorDaemon(daemonOpts);
+  const state = await daemon.runCycle();
+  daemon.stop();
+  return {
+    status: state.status,
+    bottlenecks: state.bottlenecks,
+    traces: state.traces,
+    worktrees: state.worktrees,
+    budget: state.budget,
+    history: state.history,
+    repoConventions: state.repoConventions,
+    collector: state.collector,
+    mainRedDurationMs: state.mainRedDurationMs,
+    mainRedByRepo: state.mainRedByRepo,
+  };
+}
+
+async function loadTelemetryOnlyDashboardInput(
+  opts: RunDashboardCliOptions,
+  sinceCutoffMs: number | null,
+): Promise<AutomationDashboardInput> {
+  const events = filterRecordsSince(
+    await readJsonlRecords<Record<string, unknown>>(opts.telemetryPath ?? ""),
+    sinceCutoffMs,
+  );
+  const mainRed = computeMainRedBreakdown(events, opts.observedAt);
+  return {
+    status: computeFleetStatus([], { observedAt: opts.observedAt }),
+    bottlenecks: analyzeBottlenecks({
+      events,
+      repoSnapshots: [],
+      observedAt: opts.observedAt,
+      mainRedDurationMs: mainRed.mainRedDurationMs,
+      mainRedByRepo: mainRed.mainRedByRepo,
+      ...compactObject({ perfBudgetMs: opts.perfBudgetMs }),
+    }),
+    traces: queryTraces(events, { observedAt: opts.observedAt }),
+    mainRedDurationMs: mainRed.mainRedDurationMs,
+    mainRedByRepo: mainRed.mainRedByRepo,
+  };
+}
+
+async function resolveDashboardInput(
+  opts: RunDashboardCliOptions,
+  sinceCutoffMs: number | null,
+  hasLiveTarget: boolean,
+): Promise<ResolvedDashboardInput> {
+  if (opts.demo) {
+    const demo = await loadDemoDashboardInput({
+      ...compactObject({ perfBudgetMs: opts.perfBudgetMs }),
+      sinceCutoffMs,
+    });
+    return {
+      input: demo.input,
+      observedAt: demo.observedAt,
+      demoEventsPath: demo.paths.eventsPath,
+      demoArtifactsDir: demo.paths.artifactsDir,
+    };
+  }
+  if (opts.inputPath) {
+    const input = await loadDashboardInputPayload(
+      opts.inputPath,
+      opts.observedAt,
+      opts.perfBudgetMs,
+      sinceCutoffMs,
+    );
+    return { input, observedAt: opts.observedAt };
+  }
+  if (opts.snapshotPath) {
+    return {
+      input: await loadSnapshotDashboardInput(opts, sinceCutoffMs),
+      observedAt: opts.observedAt,
+    };
+  }
+  if (hasLiveTarget) {
+    return { input: await loadLiveOnceDashboardInput(opts), observedAt: opts.observedAt };
+  }
+  if (opts.telemetryPath) {
+    return {
+      input: await loadTelemetryOnlyDashboardInput(opts, sinceCutoffMs),
+      observedAt: opts.observedAt,
+    };
+  }
+  return { input: null, observedAt: opts.observedAt };
+}
+
+async function serveStaticDashboard(
+  opts: RunDashboardCliOptions,
+  normalized: ReturnType<typeof normalizeDashboardSnapshot>,
+  renderOptions: AutomationDashboardOptions,
+  resolved: ResolvedDashboardInput,
+): Promise<DashboardCliResult> {
+  const port = parseDashboardPort(opts.portRaw);
+  const server = await startDashboardServer({
+    host: opts.host,
+    port,
+    log: opts.log,
+    getSnapshot: () => ({
+      status: normalized.status,
+      bottlenecks: normalized.bottlenecks,
+      traces: normalized.traces,
+      worktrees: normalized.worktrees,
+      ...compactObject({ budget: normalized.budget ?? undefined }),
+      history: normalized.history,
+      repoConventions: normalized.repoConventions,
+      collector: normalized.collector,
+      mainRedDurationMs: normalized.mainRedDurationMs,
+      mainRedByRepo: normalized.mainRedByRepo,
+    }),
+    renderOptions: { ...renderOptions, apiStateUrl: "/api/state" },
+    ...buildLiveServerExtensions({
+      lifecycleEventsPath: opts.lifecycleEventsPath ?? resolved.demoEventsPath,
+      runArtifactsDir: opts.runArtifactsDir ?? resolved.demoArtifactsDir,
+      hilRepos: opts.hilRepos,
+    }),
+  });
+  const payload = {
+    kind: "dashboard-serve",
+    live: false,
+    ...(opts.demo ? { demo: true } : {}),
+    url: server.url,
+    host: server.host,
+    port: server.port,
+    observedAt: normalized.observedAt,
+    stageCount: AUTOMATION_LIFECYCLE_STAGES.length,
+  };
+  const stdout = opts.pretty
+    ? `Repository automation dashboard preview at ${escapeTableCell(server.url)}\n`
+    : formatSchemaJson(payload, { ndjson: opts.ndjson });
+  return finalizeServeResult(opts.once, stdout, () => server.close());
+}
+
+function writeDashboardOutputFile(
+  opts: RunDashboardCliOptions,
+  normalized: ReturnType<typeof normalizeDashboardSnapshot>,
+  html: string,
+): DashboardCliResult {
+  const outputPath = opts.outputPath ?? "";
+  mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });
+  writeFileSync(outputPath, html, "utf8");
+  const payload = {
+    kind: "dashboard",
+    outputPath,
+    bytes: Buffer.byteLength(html, "utf8"),
+    observedAt: normalized.observedAt,
+    stageCount: AUTOMATION_LIFECYCLE_STAGES.length,
+    repoCount: normalized.status.summary.repoCount,
+    prCount: normalized.status.summary.totalPrs,
+    bottleneckCount: normalized.bottlenecks.bottlenecks.length,
+  };
+  const stdout = opts.pretty
+    ? `Wrote automation dashboard HTML (${payload.bytes} bytes) to ${escapeTableCell(outputPath)}\n`
+    : formatSchemaJson(payload, { ndjson: opts.ndjson });
+  return { exitCode: 0, stdout, stderr: "" };
 }
 
 /**
@@ -107,210 +362,23 @@ export async function runDashboardCommand(
     opts.serve && !opts.demo && !opts.inputPath && !opts.snapshotPath && hasLiveTarget;
 
   if (isLiveServe) {
-    const port = parseDashboardPort(opts.portRaw);
-    return startLiveMonitorServer({
-      kind: "dashboard-serve",
-      host: opts.host,
-      port,
-      once: opts.once,
-      pretty: opts.pretty,
-      ndjson: opts.ndjson,
-      collection: opts.collection,
-      log: opts.log,
-      renderOptions: {
-        ...(opts.title ? { title: opts.title } : {}),
-        ...(theme ? { theme } : {}),
-      },
-      configuredRepos: opts.configuredRepos,
-      ...(opts.org ? { org: opts.org } : {}),
-      ...(opts.registryRepo ? { registryRepo: opts.registryRepo } : {}),
-      ...(opts.since ? { since: opts.since } : {}),
-      ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
-      ...(opts.telemetryPath ? { telemetryPath: opts.telemetryPath } : {}),
-      ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
-      ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
-      ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
-      ...(opts.runGit ? { runGit: opts.runGit } : {}),
-      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-      ...(opts.token === undefined ? {} : { token: opts.token }),
-      ...(opts.cacheFilePath === undefined ? {} : { cacheFilePath: opts.cacheFilePath }),
-      ...(opts.lifecycleEventsPath ? { lifecycleEventsPath: opts.lifecycleEventsPath } : {}),
-      ...(opts.runArtifactsDir ? { runArtifactsDir: opts.runArtifactsDir } : {}),
-      ...(opts.hilRepos ? { hilRepos: opts.hilRepos } : {}),
-    });
+    return startLiveMonitorServer(buildLiveDashboardServerOptions(opts, theme));
   }
 
-  let effectiveObservedAt = opts.observedAt;
-  let demoEventsPath: string | undefined;
-  let demoArtifactsDir: string | undefined;
-  let dashboardInput: AutomationDashboardInput = null;
-
-  if (opts.demo) {
-    const demo = await loadDemoDashboardInput({
-      ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
-      sinceCutoffMs,
-    });
-    dashboardInput = demo.input;
-    effectiveObservedAt = demo.observedAt;
-    demoEventsPath = demo.paths.eventsPath;
-    demoArtifactsDir = demo.paths.artifactsDir;
-  } else if (opts.inputPath) {
-    dashboardInput = await loadDashboardInputPayload(
-      opts.inputPath,
-      opts.observedAt,
-      opts.perfBudgetMs,
-      sinceCutoffMs,
-    );
-  } else if (opts.snapshotPath) {
-    const repoSnapshots = opts.loadSnapshotFile(opts.snapshotPath);
-    const events = opts.telemetryPath
-      ? filterRecordsSince(
-          await readJsonlRecords<Record<string, unknown>>(opts.telemetryPath),
-          sinceCutoffMs,
-        )
-      : [];
-    const mainRed = computeMainRedBreakdown(events, opts.observedAt);
-    const repoConventions = repoSnapshots
-      .map((repo) => repo.convention)
-      .filter((conv): conv is RepoConventionSummary => conv !== undefined);
-    dashboardInput = {
-      status: computeFleetStatus(repoSnapshots, { observedAt: opts.observedAt }),
-      bottlenecks: analyzeBottlenecks({
-        events,
-        repoSnapshots,
-        observedAt: opts.observedAt,
-        mainRedDurationMs: mainRed.mainRedDurationMs,
-        mainRedByRepo: mainRed.mainRedByRepo,
-        ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
-      }),
-      traces: queryTraces(events, { observedAt: opts.observedAt }),
-      repoConventions,
-      mainRedDurationMs: mainRed.mainRedDurationMs,
-      mainRedByRepo: mainRed.mainRedByRepo,
-    };
-  } else if (hasLiveTarget) {
-    const parsedObservedAtMs = Date.parse(opts.observedAt);
-    const daemon = createMonitorDaemon({
-      repos: opts.configuredRepos,
-      ...(opts.org ? { org: opts.org } : {}),
-      ...(opts.registryRepo ? { registryRepo: opts.registryRepo } : {}),
-      ...(opts.since ? { since: opts.since } : {}),
-      ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
-      ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
-      ...(Number.isFinite(parsedObservedAtMs) ? { nowMs: () => parsedObservedAtMs } : {}),
-      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-      ...(opts.token === undefined ? {} : { token: opts.token }),
-      ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
-      ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
-      ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
-      ...(opts.runGit ? { runGit: opts.runGit } : {}),
-    });
-    const state = await daemon.runCycle();
-    daemon.stop();
-    dashboardInput = {
-      status: state.status,
-      bottlenecks: state.bottlenecks,
-      traces: state.traces,
-      worktrees: state.worktrees,
-      budget: state.budget,
-      history: state.history,
-      repoConventions: state.repoConventions,
-      collector: state.collector,
-      mainRedDurationMs: state.mainRedDurationMs,
-      mainRedByRepo: state.mainRedByRepo,
-    };
-  } else if (opts.telemetryPath) {
-    const events = filterRecordsSince(
-      await readJsonlRecords<Record<string, unknown>>(opts.telemetryPath),
-      sinceCutoffMs,
-    );
-    const mainRed = computeMainRedBreakdown(events, opts.observedAt);
-    dashboardInput = {
-      status: computeFleetStatus([], { observedAt: opts.observedAt }),
-      bottlenecks: analyzeBottlenecks({
-        events,
-        repoSnapshots: [],
-        observedAt: opts.observedAt,
-        mainRedDurationMs: mainRed.mainRedDurationMs,
-        mainRedByRepo: mainRed.mainRedByRepo,
-        ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
-      }),
-      traces: queryTraces(events, { observedAt: opts.observedAt }),
-      mainRedDurationMs: mainRed.mainRedDurationMs,
-      mainRedByRepo: mainRed.mainRedByRepo,
-    };
-  }
-
+  const resolved = await resolveDashboardInput(opts, sinceCutoffMs, hasLiveTarget);
   const renderOptions: AutomationDashboardOptions = {
-    ...(opts.title ? { title: opts.title } : {}),
-    ...(theme ? { theme } : {}),
-    generatedAt: effectiveObservedAt,
+    ...compactObject({ title: opts.title || undefined, theme }),
+    generatedAt: resolved.observedAt,
   };
-  const normalized = normalizeDashboardSnapshot(dashboardInput, renderOptions);
+  const normalized = normalizeDashboardSnapshot(resolved.input, renderOptions);
 
   if (opts.serve) {
-    const port = parseDashboardPort(opts.portRaw);
-    const server = await startDashboardServer({
-      host: opts.host,
-      port,
-      log: opts.log,
-      getSnapshot: () => ({
-        status: normalized.status,
-        bottlenecks: normalized.bottlenecks,
-        traces: normalized.traces,
-        worktrees: normalized.worktrees,
-        ...(normalized.budget ? { budget: normalized.budget } : {}),
-        history: normalized.history,
-        repoConventions: normalized.repoConventions,
-        collector: normalized.collector,
-        mainRedDurationMs: normalized.mainRedDurationMs,
-        mainRedByRepo: normalized.mainRedByRepo,
-      }),
-      renderOptions: {
-        ...renderOptions,
-        apiStateUrl: "/api/state",
-      },
-      ...buildLiveServerExtensions({
-        lifecycleEventsPath: opts.lifecycleEventsPath ?? demoEventsPath,
-        runArtifactsDir: opts.runArtifactsDir ?? demoArtifactsDir,
-        hilRepos: opts.hilRepos,
-      }),
-    });
-    const payload = {
-      kind: "dashboard-serve",
-      live: false,
-      ...(opts.demo ? { demo: true } : {}),
-      url: server.url,
-      host: server.host,
-      port: server.port,
-      observedAt: normalized.observedAt,
-      stageCount: AUTOMATION_LIFECYCLE_STAGES.length,
-    };
-    const stdout = opts.pretty
-      ? `Repository automation dashboard preview at ${escapeTableCell(server.url)}\n`
-      : formatSchemaJson(payload, { ndjson: opts.ndjson });
-    return finalizeServeResult(opts.once, stdout, () => server.close());
+    return serveStaticDashboard(opts, normalized, renderOptions, resolved);
   }
 
   const html = renderAutomationDashboardHtml(normalized, renderOptions);
   if (opts.outputPath) {
-    mkdirSync(path.dirname(path.resolve(opts.outputPath)), { recursive: true });
-    writeFileSync(opts.outputPath, html, "utf8");
-    const payload = {
-      kind: "dashboard",
-      outputPath: opts.outputPath,
-      bytes: Buffer.byteLength(html, "utf8"),
-      observedAt: normalized.observedAt,
-      stageCount: AUTOMATION_LIFECYCLE_STAGES.length,
-      repoCount: normalized.status.summary.repoCount,
-      prCount: normalized.status.summary.totalPrs,
-      bottleneckCount: normalized.bottlenecks.bottlenecks.length,
-    };
-    const stdout = opts.pretty
-      ? `Wrote automation dashboard HTML (${payload.bytes} bytes) to ${escapeTableCell(opts.outputPath)}\n`
-      : formatSchemaJson(payload, { ndjson: opts.ndjson });
-    return { exitCode: 0, stdout, stderr: "" };
+    return writeDashboardOutputFile(opts, normalized, html);
   }
-
   return { exitCode: 0, stdout: html, stderr: "" };
 }

@@ -71,12 +71,14 @@ jobs:
           bin/**/*.mjs
           scripts/**/*.ts
           src/**/*.ts
+          src/**/*.js
           test/**/*.ts
           .github/**
         ast-grep:
           bin/**/*.mjs
           scripts/**/*.ts
           src/**/*.ts
+          src/**/*.js
           test/**/*.ts
           .github/**
         knip:
@@ -133,7 +135,7 @@ jobs:
   check-workflow-naming:
     name: Check Workflow Naming
     if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       contents: read

@@ -29,9 +29,17 @@
   },
   "scripts": {
     "dev": "node --watch bin/automation-console.mjs dashboard --serve --demo --pretty",
+    "check": "npm test && npm run typecheck && npm run lint",
+    "check:diff": "node scripts/check-diff.ts",
     "test": "node --test 'test/*.test.ts' 'src/*.test.ts' 'src/shared/*.test.ts' 'src/shared/*/*.test.ts' 'src/slices/*/*.test.ts'",
+    "test:arch": "node --test test/architecture.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check --config-path=biome.json",
+    "lint:fix": "biome check --write --config-path=biome.json",
+    "lint:complexity": "biome lint --config-path=.github/standards/biome/biome-complexity.json",
+    "deadcode": "knip",
+    "schemas:check": "node scripts/sync-schemas.ts --check",
+    "schemas:sync": "node scripts/sync-schemas.ts --sync",
     "verify": "node scripts/verify-live.ts"
   }
 }

@@ -14,8 +14,8 @@ import type { MonitoredRepoConfig, RepoConventionSummary } from "../../shared/ty
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimRepoContents } from "./github-payload-slim.ts";
 
-function isReviewStageName(stage: string, pipelineStageOrder: readonly string[]): boolean {
-  if (pipelineStageOrder.includes(stage) || stage === "merge-risk") return true;
+function isReviewStageName(stage: string): boolean {
+  if (stage === "merge-risk") return true;
   const workType = inferWorkTypeForStage(stage);
   return workType === "review" || workType === "security";
 }
@@ -61,7 +61,7 @@ function deriveReviewersFromResolved(
   const ordered = [...resolved.pipeline.stageOrder, ...Object.keys(resolved.stages)];
   const seen = new Set<string>();
   for (const stage of ordered) {
-    if (seen.has(stage) || !isReviewStageName(stage, resolved.pipeline.stageOrder)) continue;
+    if (seen.has(stage) || !isReviewStageName(stage)) continue;
     seen.add(stage);
     const toggle = resolved.stages[stage];
     if (toggle && !toggle.enabled) continue;
@@ -77,79 +77,94 @@ function deriveReviewersFromResolved(
   return Object.freeze([...reviewers]);
 }
 
-function extractLenientSummary(
-  repository: string,
-  raw: Record<string, unknown> | null,
-  configError: string,
-): RepoConventionSummary {
+function readOptionalString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function readNullableFinite(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function parseLenientStages(raw: Record<string, unknown> | null): {
+  readonly enabledStages: readonly string[];
+  readonly disabledStages: readonly string[];
+} {
   const stagesObj = asRecord(raw?.stages) ?? {};
   const enabledStages: string[] = [];
   const disabledStages: string[] = [];
   for (const [stage, val] of Object.entries(stagesObj)) {
     const rec = asRecord(val);
-    if (typeof rec?.enabled === "boolean") {
-      if (rec.enabled) enabledStages.push(stage);
-      else disabledStages.push(stage);
-    }
+    if (typeof rec?.enabled !== "boolean") continue;
+    if (rec.enabled) enabledStages.push(stage);
+    else disabledStages.push(stage);
   }
+  return {
+    enabledStages: Object.freeze(enabledStages),
+    disabledStages: Object.freeze(disabledStages),
+  };
+}
+
+function collectLenientReviewers(
+  raw: Record<string, unknown> | null,
+  enabledStages: readonly string[],
+  defaultAdapter: string,
+): readonly string[] {
+  const reviewers = new Set<string>(extractExplicitReviewers(raw));
+  const execution = asRecord(raw?.execution);
+  const execStages = asRecord(execution?.stages) ?? {};
+  for (const stage of enabledStages) {
+    if (!isReviewStageName(stage)) continue;
+    const execStage = asRecord(execStages[stage]);
+    const adapter =
+      readOptionalString(execStage?.provider) ??
+      readOptionalString(execStage?.harness) ??
+      defaultAdapter;
+    reviewers.add(`${stage}:${adapter}`);
+  }
+  return Object.freeze([...reviewers]);
+}
+
+function extractLenientSummary(
+  repository: string,
+  raw: Record<string, unknown> | null,
+  configError: string,
+): RepoConventionSummary {
+  const { enabledStages, disabledStages } = parseLenientStages(raw);
   const workAdmission = asRecord(raw?.workAdmission);
   const execution = asRecord(raw?.execution);
   const pipeline = asRecord(raw?.pipeline);
   const compute = asRecord(raw?.compute);
-  const defaultAdapter =
-    typeof execution?.defaultHarness === "string" ? execution.defaultHarness : "unknown";
-  const reviewers = new Set<string>(extractExplicitReviewers(raw));
-  const execStages = asRecord(execution?.stages) ?? {};
-  const pipelineOrder = Array.isArray(pipeline?.stageOrder)
-    ? pipeline.stageOrder.filter((s): s is string => typeof s === "string")
-    : [];
-  for (const stage of enabledStages) {
-    if (!isReviewStageName(stage, pipelineOrder)) continue;
-    const execStage = asRecord(execStages[stage]);
-    const adapter =
-      typeof execStage?.provider === "string"
-        ? execStage.provider
-        : typeof execStage?.harness === "string"
-          ? execStage.harness
-          : defaultAdapter;
-    reviewers.add(`${stage}:${adapter}`);
-  }
   const workTracking = asRecord(raw?.workTracking);
   const investigation = asRecord(raw?.investigation);
+  const defaultAdapter = readOptionalString(execution?.defaultHarness) ?? "unknown";
   const capabilitiesObj = asRecord(raw?.capabilities) ?? {};
   const declaredCapabilities = Object.keys(capabilitiesObj).filter((k) => k.trim() !== "");
+  const workStatusField = readOptionalString(workTracking?.statusField);
+  const investigationBranchPrefix = readOptionalString(investigation?.branchPrefix);
 
   return Object.freeze({
     repository,
     hasAutomationConfig: true,
     configValid: false,
     configError,
-    enabledStages: Object.freeze(enabledStages),
-    disabledStages: Object.freeze(disabledStages),
-    explicitEnabledStages: Object.freeze(enabledStages),
-    explicitDisabledStages: Object.freeze(disabledStages),
+    enabledStages,
+    disabledStages,
+    explicitEnabledStages: enabledStages,
+    explicitDisabledStages: disabledStages,
     ...(declaredCapabilities.length > 0
       ? { declaredCapabilities: Object.freeze(declaredCapabilities) }
       : {}),
-    ...(typeof workTracking?.statusField === "string" && workTracking.statusField.trim() !== ""
-      ? { workStatusField: workTracking.statusField.trim() }
-      : {}),
-    ...(typeof investigation?.branchPrefix === "string" && investigation.branchPrefix.trim() !== ""
-      ? { investigationBranchPrefix: investigation.branchPrefix.trim() }
-      : {}),
+    ...(workStatusField ? { workStatusField } : {}),
+    ...(investigationBranchPrefix ? { investigationBranchPrefix } : {}),
     conwipEnabled: typeof workAdmission?.enabled === "boolean" && workAdmission.enabled,
-    conwipLowWater:
-      typeof workAdmission?.lowWater === "number" && Number.isFinite(workAdmission.lowWater)
-        ? workAdmission.lowWater
-        : null,
-    conwipHighWater:
-      typeof workAdmission?.highWater === "number" && Number.isFinite(workAdmission.highWater)
-        ? workAdmission.highWater
-        : null,
+    conwipLowWater: readNullableFinite(workAdmission?.lowWater),
+    conwipHighWater: readNullableFinite(workAdmission?.highWater),
     defaultAdapter,
-    configuredReviewers: Object.freeze([...reviewers]),
-    executionMode: typeof pipeline?.executionMode === "string" ? pipeline.executionMode : "unknown",
-    runnerDefault: typeof compute?.agentRunner === "string" ? compute.agentRunner : "unknown",
+    configuredReviewers: collectLenientReviewers(raw, enabledStages, defaultAdapter),
+    executionMode: readOptionalString(pipeline?.executionMode) ?? "unknown",
+    runnerDefault: readOptionalString(compute?.agentRunner) ?? "unknown",
   });
 }
 
