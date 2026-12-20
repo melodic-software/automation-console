@@ -743,3 +743,55 @@ test("mapWorkflowRunsToEvents falls back to run htmlUrl when job.url is empty an
   const repoHtml = renderMonitor(vm, new URLSearchParams("view=overview&repo=acme/idle"));
   assert.match(repoHtml, /No open pull requests\./u);
 });
+
+test("collection view summarizes repeated coverage gaps in table cells while keeping full details in the drawer", () => {
+  const observedAt = "2026-12-20T11:14:04Z";
+  const gaps = Array.from({ length: 51 }, (_, index) => ({
+    source: "Threads",
+    pr: 22600 + index,
+    reason: "Review threads unavailable (REST fallback)",
+  }));
+  const vm = buildDashboardViewModel(
+    {
+      status: {
+        schemaVersion: 1,
+        observedAt,
+        summary: {
+          repoCount: 1,
+          totalPrs: 51,
+          readyPrs: 0,
+          waitingPrs: 30,
+          blockedPrs: 21,
+          ciRegressions: 0,
+          ownerGatePendingPrs: 0,
+        },
+        repositories: [
+          {
+            repository: "melodic-software/claude-code-plugins",
+            observedAt,
+            prCount: 51,
+            readyCount: 0,
+            waitingCount: 30,
+            blockedCount: 21,
+            frontierPr: null,
+            ciRegressions: [],
+            ownerGatePendingPrs: [],
+            openReadyIssues: 12,
+            activeWipSlots: 0,
+            maxConcurrent: 25,
+            verdicts: [],
+            gaps,
+          },
+        ],
+      },
+    },
+    { generatedAt: observedAt },
+  );
+  const html = renderMonitor(vm, new URLSearchParams("view=collection"));
+  assert.match(html, /Threads \(51 PRs\) · Review threads unavailable \(REST fallback\)/u);
+  assert.ok(
+    !html.includes(
+      "Threads #22600 · Review threads unavailable (REST fallback) · Threads #22601 · Review threads unavailable (REST fallback) · Threads #22602",
+    ),
+  );
+});
