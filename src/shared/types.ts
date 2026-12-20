@@ -7,6 +7,29 @@ import type {
   KpiSpendByCategory,
   KpiWasteSummary,
 } from "./kpi-types.ts";
+import type {
+  CollectorErrorEntry,
+  RepoConventionSummary,
+  RepositoryEvidence,
+} from "./registry-types.ts";
+
+export type {
+  CollectorErrorEntry,
+  CoverageGap,
+  DiscoveredLabel,
+  DiscoveredWorkflow,
+  ModelCatalogEntry,
+  ModelProviderTransport,
+  MonitoredRepoConfig,
+  OrgRegistrySnapshot,
+  RepoConventionSummary,
+  RepoLiveMetadata,
+  RepositoryEvidence,
+  TrustedActorEntry,
+  VocabularyFunctionEntry,
+  VocabularyStageEntry,
+  WorkflowVocabulary,
+} from "./registry-types.ts";
 
 export interface SnapshotRunRecord {
   readonly runId: string;
@@ -38,14 +61,6 @@ export interface SpendBreakdownSummary {
   readonly spendByModel: Readonly<Record<string, KpiModelSpend>>;
 }
 
-export interface MonitoredRepoConfig {
-  readonly owner: string;
-  readonly repo: string;
-  readonly configPath?: string;
-  readonly defaultBranch?: string;
-  readonly maxConcurrent?: number;
-}
-
 export interface WatchPrTransition {
   readonly prNumber: number;
   readonly previousStatus: PrVerdict["status"] | null;
@@ -69,56 +84,35 @@ export interface PrTimestampInput {
   readonly number: number;
   readonly createdAt?: string;
   readonly updatedAt?: string;
+  readonly title?: string;
+  readonly url?: string;
 }
 
-export interface RepoConventionSummary {
-  readonly repository: string;
-  readonly hasAutomationConfig: boolean;
-  readonly configValid: boolean;
-  readonly configError: string | null;
-  readonly enabledStages: readonly string[];
-  readonly disabledStages: readonly string[];
-  readonly conwipEnabled: boolean;
-  readonly conwipLowWater: number | null;
-  readonly conwipHighWater: number | null;
-  readonly defaultAdapter: string;
-  readonly configuredReviewers: readonly string[];
-  readonly executionMode: string;
-  readonly runnerDefault: string;
-}
-
-export interface CollectorErrorEntry {
-  readonly repository: string;
+interface CollectionStatusBase {
+  readonly pollIntervalMs: number;
+  readonly budgetReserve: number;
+  readonly source: "app" | "config";
   readonly message: string;
-}
-
-export interface CoverageGap {
-  readonly source: string;
-  readonly reason: string;
-  readonly pr?: number;
-}
-
-export interface RepositoryEvidence {
-  readonly gaps?: readonly CoverageGap[];
-  readonly stale?: boolean;
-  readonly lastSuccessAt?: string;
-  readonly defaultLimit?: boolean;
+  readonly updatedAt?: string;
 }
 
 /**
  * Live collection state: `active` polls on schedule, `paused` was switched off,
  * and `budget-reserve` waits for the GitHub API rate-limit window to reset.
  */
-export interface CollectionStatus {
-  readonly state: "active" | "paused" | "budget-reserve";
-  readonly enabled: boolean;
-  readonly pollIntervalMs: number;
-  readonly budgetReserve: number;
-  readonly source: "app" | "config";
-  readonly message: string;
-  readonly updatedAt?: string;
-  readonly resumeAt?: string;
-}
+export type CollectionStatus =
+  | (CollectionStatusBase & { readonly state: "active"; readonly enabled: true })
+  | (CollectionStatusBase & { readonly state: "paused"; readonly enabled: false })
+  | (CollectionStatusBase & {
+      readonly state: "budget-reserve";
+      readonly enabled: true;
+      readonly resumeAt?: string;
+    });
+
+export type CollectionSettingsUpdate =
+  | { readonly kind: "reset" }
+  | { readonly kind: "patch"; readonly enabled: boolean; readonly pollIntervalMs?: number }
+  | { readonly kind: "patch"; readonly enabled?: boolean; readonly pollIntervalMs: number };
 
 export interface CollectorMetadata {
   readonly collection?: CollectionStatus;
@@ -203,6 +197,7 @@ export interface PerfBudgetOffender {
   readonly recordKind?: "job" | "run";
   readonly queueWaitMs?: number;
   readonly interJobHopWaitMs?: number;
+  readonly recordedAt?: string;
 }
 
 export interface MainRedInterval {
@@ -287,6 +282,8 @@ export interface BottlenecksReport {
   readonly bottlenecks: readonly BottleneckFinding[];
   readonly mainRedDurationMs?: number | null;
   readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
+  readonly mainRedIncompleteRepos?: readonly string[];
+  readonly incompleteRepos?: readonly string[];
   readonly runnerQueueWait?: RunnerQueueWaitSummary;
   readonly spendBreakdown?: SpendBreakdownSummary;
   readonly wasteSummary?: KpiWasteSummary;
@@ -377,6 +374,8 @@ export interface AutomationDashboardSnapshotInput {
   readonly collector?: CollectorMetadata | null;
   readonly mainRedDurationMs?: number | null;
   readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
+  readonly mainRedIncompleteRepos?: readonly string[];
+  readonly incompleteRepos?: readonly string[];
 }
 
 export type AutomationDashboardInput =

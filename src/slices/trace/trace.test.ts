@@ -357,3 +357,51 @@ test("queryTraces preserves repository attribution on canonical lifecycle events
   const otlpTrace = report.traces.find((t) => t.traceId === "8bf92f3577b34da6a3ce929d0e0e4736");
   assert.equal(otlpTrace?.spans[0]?.repository, "acme/other");
 });
+
+test("queryTraces preserves runId across merged spans and reads automation.lane + automation.duration_ms", () => {
+  const traceId = "4bf92f3577b34da6a3ce929d0e0e4799";
+  const spanId = "00f067aa01290299";
+  const report = queryTraces(
+    [
+      {
+        resourceSpans: [
+          {
+            resource: { attributes: [] },
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    traceId,
+                    spanId,
+                    name: "automation.work",
+                    status: { code: 1 },
+                    attributes: [
+                      { key: "automation.stage", value: { stringValue: "work" } },
+                      { key: "automation.lane", value: { stringValue: "work-implementation" } },
+                      { key: "automation.duration_ms", value: { intValue: 4500 } },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        kind: "lane-outcome",
+        traceId,
+        spanId,
+        runId: 8842,
+        stage: "work",
+        lane: "work-implementation",
+        outcome: "success",
+        recordedAt: "2026-12-16T03:00:00Z",
+      },
+    ],
+    { observedAt: "2026-12-16T03:05:00Z" },
+  );
+  const sp = report.traces[0]?.spans[0];
+  assert.equal(sp?.lane, "work-implementation");
+  assert.equal(sp?.durationMs, 4500);
+  assert.equal(sp?.runId, "8842");
+});

@@ -3,12 +3,28 @@
  * Zero I/O.
  */
 
+import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
+import { DEFAULT_MAX_CONCURRENT, PR_AGE_WARN_MS } from "../../shared/thresholds.ts";
 import type { FleetStatusReport, RepoFleetStatus, RepoSnapshotInput } from "../../shared/types.ts";
 import { reduceWatchPrState } from "../watch-pr/index.ts";
 
-const DEFAULT_MAX_CONCURRENT = 4;
-const PR_STALE_AGE_MS = 86_400_000;
+function isDefaultBaseRef(baseRef: string): boolean {
+  const lower = baseRef.trim().toLowerCase();
+  return lower === "main" || lower === "master" || lower === "develop";
+}
+
+function orderPrsForFrontier(prs: readonly PrSnapshotIR[]): readonly PrSnapshotIR[] {
+  if (prs.length <= 1) return prs;
+  const distinctBases = new Set(prs.map((pr) => pr.baseRef.trim().toLowerCase()));
+  if (distinctBases.size <= 1) {
+    return [...prs].sort((a, b) => Number(a.isDraft) - Number(b.isDraft) || a.number - b.number);
+  }
+  const basePrs = prs.filter((pr) => isDefaultBaseRef(pr.baseRef));
+  const stackedPrs = prs.filter((pr) => !isDefaultBaseRef(pr.baseRef));
+  basePrs.sort((a, b) => Number(a.isDraft) - Number(b.isDraft) || a.number - b.number);
+  return [...basePrs, ...stackedPrs];
+}
 
 function computePrAgeStats(
   snap: RepoSnapshotInput,
@@ -35,7 +51,7 @@ function computePrAgeStats(
     if (oldestPrAgeMs === null || ageMs > oldestPrAgeMs) {
       oldestPrAgeMs = ageMs;
     }
-    if (ageMs >= PR_STALE_AGE_MS) {
+    if (ageMs >= PR_AGE_WARN_MS) {
       stalePrCount += 1;
     }
   }
@@ -73,7 +89,7 @@ export function computeFleetStatus(
   );
 
   for (const snap of sorted) {
-    const state = reduceWatchPrState(null, snap.prs, snap.observedAt);
+    const state = reduceWatchPrState(null, orderPrsForFrontier(snap.prs), snap.observedAt);
     const verdicts = state.frontier.verdicts.map((v) => {
       const missing = snap.gaps?.filter((gap) => gap.pr === v.number);
       if (v.status !== "READY" || (!snap.stale && !missing?.length)) return v;

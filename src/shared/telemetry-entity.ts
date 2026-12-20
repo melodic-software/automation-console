@@ -7,6 +7,8 @@ const GITHUB_ACTIONS_RUN_URL_RE = /\/actions\/runs\/\d+/iu;
 const GITHUB_PULL_URL_RE = /\/pull\/(\d+)(?:[/?#]|$)/iu;
 const GITHUB_ISSUE_URL_RE = /\/issues\/(\d+)(?:[/?#]|$)/iu;
 const SUBSCRIPTION_COST_SOURCES = new Set(["subscription-included", "subscription", "oauth"]);
+const SUBSCRIPTION_CREDENTIAL_KINDS = new Set(["oauth-token", "oauth", "subscription"]);
+const METERED_CREDENTIAL_KINDS = new Set(["api-key", "metered"]);
 const OAUTH_CREDENTIAL_RE = /oauth/iu;
 
 function readEntityIdToken(...values: unknown[]): string | undefined {
@@ -102,10 +104,28 @@ export function resolveEntityFromRefs(params: {
  * Determine whether reported USD usage represents OAuth / subscription-included capacity
  * rather than direct metered API spend.
  */
-export function isSubscriptionIncludedCost(costSource: unknown, credential: unknown): boolean {
+export function isSubscriptionIncludedCost(
+  costSource: unknown,
+  credential: unknown,
+  credentialKind?: unknown,
+): boolean {
   const source = typeof costSource === "string" ? costSource.trim().toLowerCase() : "";
   if (source !== "") {
     return SUBSCRIPTION_COST_SOURCES.has(source);
+  }
+  const objKind =
+    credential !== null && typeof credential === "object" && !Array.isArray(credential)
+      ? (credential as Record<string, unknown>).kind
+      : undefined;
+  const kind =
+    typeof credentialKind === "string" && credentialKind.trim() !== ""
+      ? credentialKind.trim().toLowerCase()
+      : typeof objKind === "string"
+        ? objKind.trim().toLowerCase()
+        : "";
+  if (kind !== "") {
+    if (SUBSCRIPTION_CREDENTIAL_KINDS.has(kind)) return true;
+    if (METERED_CREDENTIAL_KINDS.has(kind)) return false;
   }
   const cred = typeof credential === "string" ? credential.trim() : "";
   return cred !== "" && OAUTH_CREDENTIAL_RE.test(cred);

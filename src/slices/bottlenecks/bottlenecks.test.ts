@@ -553,3 +553,113 @@ test("bottlenecks scopes perf-event deduplication to (runId, runAttempt) so atte
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
   assert.equal(report.kpiRollup.perfBudget.maxDurationMs, 600_000);
 });
+
+test("bottlenecks reconciles OTLP spans for max-turns/perf offenders, handles hyphenated max-turns, and detects single-repo saturation", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-16T05:00:00Z",
+    mainRedIncompleteRepos: ["acme/truncated"],
+    events: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/app",
+        lane: "work-implementation",
+        stage: "work",
+        outcome: "failure",
+        stopReason: "max-turns",
+        runId: 5001,
+        durationMs: 90_000,
+        recordedAt: "2026-12-16T04:50:00Z",
+      },
+      {
+        resourceSpans: [
+          {
+            resource: { attributes: [] },
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    traceId: "a".repeat(32),
+                    spanId: "b".repeat(16),
+                    status: { code: 1 },
+                    attributes: [
+                      { key: "automation.repository", value: { stringValue: "acme/api" } },
+                      { key: "automation.lane", value: { stringValue: "pr-require-checks" } },
+                      { key: "automation.stage", value: { stringValue: "checks" } },
+                      { key: "automation.run_id", value: { stringValue: "5002" } },
+                      { key: "automation.duration_ms", value: { intValue: 420_000 } },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      { kind: "concurrency-sample", repository: "acme/busy", activeSlots: 3, maxConcurrent: 3 },
+      { kind: "concurrency-sample", repository: "acme/idle-1", activeSlots: 0, maxConcurrent: 3 },
+      { kind: "concurrency-sample", repository: "acme/idle-2", activeSlots: 0, maxConcurrent: 3 },
+      { kind: "concurrency-sample", repository: "acme/idle-3", activeSlots: 0, maxConcurrent: 3 },
+    ],
+  });
+
+  const maxTurns = report.bottlenecks.find((b) => b.id === "kpi-max-turns");
+  assert.ok(maxTurns);
+  assert.equal(maxTurns.topOffenders?.length, 1);
+  assert.equal(maxTurns.topOffenders?.[0]?.recordedAt, "2026-12-16T04:50:00Z");
+
+  const perf = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
+  assert.ok(perf);
+  assert.equal(perf.topOffenders?.length, 1);
+
+  const conc = report.bottlenecks.find((b) => b.id === "kpi-concurrency-saturation");
+  assert.ok(conc);
+  assert.equal(conc.repository, "acme/busy");
+  assert.deepEqual(report.mainRedIncompleteRepos, ["acme/truncated"]);
+});
+
+test("repo-scoped concurrency samples detect per-repo saturation without distorting fleet utilization", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-20T12:00:00Z",
+    events: [
+      { kind: "concurrency-sample", activeSlots: 3, maxConcurrent: 12 },
+      {
+        kind: "concurrency-sample",
+        scope: "repo",
+        repository: "acme/busy",
+        activeSlots: 3,
+        maxConcurrent: 3,
+      },
+    ],
+  });
+
+  assert.equal(report.kpiRollup.concurrencySaturation.avgUtilization, 0.25);
+  assert.equal(report.kpiRollup.concurrencySaturation.saturationRate, 0);
+  const conc = report.bottlenecks.find((b) => b.id === "kpi-concurrency-saturation");
+  assert.ok(conc, "expected per-repo saturation finding for acme/busy");
+  assert.equal(conc.repository, "acme/busy");
+
+  const partialRedReport = analyzeBottlenecks({
+    observedAt: "2026-12-20T12:00:00Z",
+    mainRedDurationMs: null,
+    knownMainRedDurationMs: 25 * 60_000,
+    mainRedIncompleteRepos: ["acme/truncated"],
+    mainRedByRepo: [
+      {
+        repository: "acme/red-now",
+        durationMs: 25 * 60_000,
+        currentlyRed: true,
+        intervals: [
+          {
+            startAt: "2026-12-20T11:35:00Z",
+            endAt: "2026-12-20T12:00:00Z",
+            durationMs: 25 * 60_000,
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(partialRedReport.mainRedDurationMs, null);
+  const mainRedAlert = partialRedReport.bottlenecks.find((b) => b.id === "kpi-main-red");
+  assert.ok(mainRedAlert, "complete-repo main red outage must still trigger bottleneck alert");
+  assert.equal(mainRedAlert.repository, "acme/red-now");
+});

@@ -37,6 +37,30 @@ const TELEMETRY_EVENT_KINDS = new Set([
   "main-branch-ci-coverage",
 ]);
 
+const RECOGNIZED_DASHBOARD_OBJECT_KEYS = new Set([
+  "status",
+  "bottlenecks",
+  "traces",
+  "worktrees",
+  "budget",
+  "kpiRollup",
+  "history",
+  "repoConventions",
+  "collector",
+  "mainRedDurationMs",
+  "mainRedByRepo",
+  "summary",
+  "repositories",
+  "rollup",
+]);
+
+function isRecognizedDashboardObject(value: unknown): value is AutomationDashboardInput {
+  if (!isRecord(value)) return false;
+  if (value.kind === "kpi-rollup" && isKpiRollupRecord(value.rollup)) return true;
+  if (isKpiRollupRecord(value)) return true;
+  return Object.keys(value).some((key) => RECOGNIZED_DASHBOARD_OBJECT_KEYS.has(key));
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -226,5 +250,10 @@ export async function loadDashboardInputPayload(
   if (isTelemetryRecord(parsed)) {
     return buildTelemetryDashboardInput([parsed], observedAt, perfBudgetMs, sinceCutoffMs);
   }
-  return parsed as AutomationDashboardInput;
+  if (isRecognizedDashboardObject(parsed)) {
+    return parsed;
+  }
+  throw new RangeError(
+    "unsupported JSON object in --input file (expected snapshot, KPI rollup, bottlenecks/status report, or telemetry record)",
+  );
 }

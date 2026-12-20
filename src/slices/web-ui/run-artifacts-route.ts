@@ -5,6 +5,7 @@
 import { existsSync, readdirSync } from "node:fs";
 
 import type { RunSummary } from "./console-types.ts";
+import { buildHttpErrorPayload, type HttpErrorCode } from "./http-errors.ts";
 import {
   buildRunSummary,
   collectLifecycleEventsForRun,
@@ -36,6 +37,21 @@ export {
 export interface RouteJsonResponse {
   readonly status: number;
   readonly body: Record<string, unknown>;
+}
+
+function errorResponse(
+  status: number,
+  code: HttpErrorCode,
+  message: string,
+  hint?: string,
+): RouteJsonResponse {
+  return {
+    status,
+    body: buildHttpErrorPayload({ code, message, ...(hint ? { hint } : {}) }) as unknown as Record<
+      string,
+      unknown
+    >,
+  };
 }
 
 function listAllRuns(options: RunArtifactsOptions): RouteJsonResponse {
@@ -138,40 +154,48 @@ export function handleRunArtifactsRoute(
   if (!suffixMatch) {
     const rest = pathname.slice("/api/runs/".length);
     if (rest && !rest.includes("/") && !parseValidRunId(rest)) {
-      return { status: 400, body: { error: "Invalid run ID" } };
+      return errorResponse(
+        400,
+        "BAD_REQUEST",
+        "Invalid run ID",
+        "Use GET /api/runs/:id/transcript or GET /api/runs/:id/result with an alphanumeric run ID.",
+      );
     }
-    return { status: 404, body: { error: "Not Found" } };
+    return errorResponse(
+      404,
+      "NOT_FOUND",
+      "Not Found",
+      "Use GET /api/runs, GET /api/runs/:id/transcript, or GET /api/runs/:id/result.",
+    );
   }
 
   const rawId = suffixMatch[1] ?? "";
   const kind = suffixMatch[2];
-  if (rawId.includes("/")) return { status: 400, body: { error: "Invalid run ID" } };
+  if (rawId.includes("/")) return errorResponse(400, "BAD_REQUEST", "Invalid run ID");
   const runId = parseValidRunId(rawId);
-  if (!runId) return { status: 400, body: { error: "Invalid run ID" } };
+  if (!runId) return errorResponse(400, "BAD_REQUEST", "Invalid run ID");
 
   const dirCheck = resolveContainedRunDir(options.runArtifactsDir, runId);
   if (dirCheck.kind === "escape") {
-    return {
-      status: 403,
-      body: { error: "Forbidden (run path escapes artifacts root)" },
-    };
+    return errorResponse(403, "FORBIDDEN_POLICY", "Forbidden (run path escapes artifacts root)");
   }
   const runDir = dirCheck.kind === "ok" ? dirCheck.realPath : null;
   const lifecycleEvents = collectLifecycleEventsForRun(runId, runDir, options);
 
   if (kind === "transcript") {
     if (!runDir && lifecycleEvents.length === 0) {
-      return { status: 404, body: { error: "Run not found" } };
+      return errorResponse(404, "NOT_FOUND", "Run not found");
     }
     let transcript: Record<string, unknown>[] = [];
     let truncated = false;
     if (runDir) {
       const txCheck = resolveContainedFile(runDir, "canonical-transcript.v1.jsonl");
       if (txCheck.kind === "escape") {
-        return {
-          status: 403,
-          body: { error: "Forbidden (transcript path escapes run directory)" },
-        };
+        return errorResponse(
+          403,
+          "FORBIDDEN_POLICY",
+          "Forbidden (transcript path escapes run directory)",
+        );
       }
       if (txCheck.kind === "ok") {
         const maxBytes = options.maxTranscriptBytes ?? DEFAULT_MAX_TRANSCRIPT_BYTES;
@@ -184,13 +208,13 @@ export function handleRunArtifactsRoute(
           transcript = parsed.records;
           truncated = readRes.truncated || parsed.truncatedByLines;
         } catch {
-          return { status: 404, body: { error: "Run transcript unreadable" } };
+          return errorResponse(404, "NOT_FOUND", "Run transcript unreadable");
         }
       } else if (
         resolveContainedFile(runDir, "run-result.v1.json").kind !== "ok" &&
         lifecycleEvents.length === 0
       ) {
-        return { status: 404, body: { error: "Run transcript not found" } };
+        return errorResponse(404, "NOT_FOUND", "Run transcript not found");
       }
     }
     return {
@@ -207,16 +231,17 @@ export function handleRunArtifactsRoute(
   }
 
   if (!runDir && lifecycleEvents.length === 0) {
-    return { status: 404, body: { error: "Run not found" } };
+    return errorResponse(404, "NOT_FOUND", "Run not found");
   }
   let result: Record<string, unknown> | null = null;
   if (runDir) {
     const resCheck = resolveContainedFile(runDir, "run-result.v1.json");
     if (resCheck.kind === "escape") {
-      return {
-        status: 403,
-        body: { error: "Forbidden (result path escapes run directory)" },
-      };
+      return errorResponse(
+        403,
+        "FORBIDDEN_POLICY",
+        "Forbidden (result path escapes run directory)",
+      );
     }
     if (resCheck.kind === "ok") {
       const maxBytes = options.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES;
@@ -224,25 +249,22 @@ export function handleRunArtifactsRoute(
       try {
         readRes = readBoundedUtf8(resCheck.realPath, maxBytes, false);
       } catch {
-        return { status: 404, body: { error: "Run result unreadable" } };
+        return errorResponse(404, "NOT_FOUND", "Run result unreadable");
       }
       if (readRes.truncated) {
-        return {
-          status: 413,
-          body: { error: "Run result exceeds maximum size" },
-        };
+        return errorResponse(413, "PAYLOAD_TOO_LARGE", "Run result exceeds maximum size");
       }
       try {
         const parsed = JSON.parse(readRes.text) as unknown;
         if (!isPlainObject(parsed)) {
-          return { status: 422, body: { error: "Invalid run result payload" } };
+          return errorResponse(422, "UNPROCESSABLE_ENTITY", "Invalid run result payload");
         }
         result = parsed;
       } catch {
-        return { status: 422, body: { error: "Malformed run result JSON" } };
+        return errorResponse(422, "UNPROCESSABLE_ENTITY", "Malformed run result JSON");
       }
     } else if (lifecycleEvents.length === 0) {
-      return { status: 404, body: { error: "Run result not found" } };
+      return errorResponse(404, "NOT_FOUND", "Run result not found");
     }
   }
 

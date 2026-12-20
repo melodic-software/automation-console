@@ -54,7 +54,10 @@ export function normalizeRawPrCheckState(
  * Prepare a raw GitHub PR payload for `parseGitHubPrSnapshot` so owner approval gates,
  * pending check states (`WAITING`/`REQUESTED`), and `priorCommitRollups` are preserved.
  */
-export function prepareRawPrSnapshotPayload(raw: Record<string, unknown>): Record<string, unknown> {
+export function prepareRawPrSnapshotPayload(
+  raw: Record<string, unknown>,
+  ownerGateNames: ReadonlySet<string> = OWNER_GATE_NAMES,
+): Record<string, unknown> {
   const rawChecks = Array.isArray(raw.checks) ? raw.checks : [];
   let derivedOwnerGatePending = false;
   const normalizedChecks = rawChecks.map((entry) => {
@@ -66,9 +69,7 @@ export function prepareRawPrSnapshotPayload(raw: Record<string, unknown>): Recor
           ? entry.context
           : "";
     const kind =
-      entry.kind === "code-review-gate" || OWNER_GATE_NAMES.has(name)
-        ? "code-review-gate"
-        : "check";
+      entry.kind === "code-review-gate" || ownerGateNames.has(name) ? "code-review-gate" : "check";
     const state = normalizeRawPrCheckState(entry.status ?? entry.state, entry.conclusion);
     if (kind === "code-review-gate" && state === "PENDING") {
       derivedOwnerGatePending = true;

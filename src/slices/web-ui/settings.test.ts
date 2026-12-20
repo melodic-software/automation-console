@@ -57,7 +57,11 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
   const server = await startDashboardServer({
     getSnapshot: () => snapshot(PAUSED),
     updateCollection: (change) => {
-      if (change.pollIntervalMs !== undefined && change.pollIntervalMs < 30_000) {
+      if (
+        change.kind === "patch" &&
+        change.pollIntervalMs !== undefined &&
+        change.pollIntervalMs < 30_000
+      ) {
         throw new RangeError("interval must be 30 s to 1 h");
       }
       applied.push(change);
@@ -122,7 +126,11 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
 
     const reset = await post({ origin: server.url, "x-console-token": token }, "reset=1");
     assert.equal(reset.status, 303);
-    assert.deepEqual(applied, [{ enabled: false }, { pollIntervalMs: 300_000 }, { reset: true }]);
+    assert.deepEqual(applied, [
+      { kind: "patch", enabled: false },
+      { kind: "patch", pollIntervalMs: 300_000 },
+      { kind: "reset" },
+    ]);
 
     const crossOrigin = await post(
       { origin: "http://evil.example", "x-console-token": token },

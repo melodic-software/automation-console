@@ -908,3 +908,43 @@ test("createTelemetryCollector retains main-branch CI events when general /actio
   assert.equal(mainEvents[0]?.conclusion, "failure");
   assert.ok(warnings.some((w) => w.includes("HTTP 500")));
 });
+
+test("extractMainBranchCiEvents excludes AI maintenance, post-merge, and eval workflows on main pushes", () => {
+  const observedAt = "2026-12-20T12:00:00Z";
+  const events = extractMainBranchCiEvents(
+    [
+      {
+        id: 1,
+        path: ".github/workflows/post-merge-detect-silent-revert.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-12-20T10:00:00Z",
+      },
+      {
+        id: 2,
+        path: ".github/workflows/tidy-code.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-12-20T10:05:00Z",
+      },
+      {
+        id: 3,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "success",
+        updated_at: "2026-12-20T10:10:00Z",
+      },
+    ],
+    "acme/app",
+    "main",
+    observedAt,
+  );
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.workflow, "pr-require-checks");
+});

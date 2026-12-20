@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
 
+import type { LifecycleEventStatus, LifecycleEventType } from "./shared/contracts/index.ts";
 import type { FleetStatusReport } from "./shared/types.ts";
 import type { DashboardServerHandle, HilRouteOptions } from "./slices/web-ui/index.ts";
 
@@ -52,8 +53,8 @@ function toRouteSafeRepoSlug(repository: string): string {
 }
 
 function eventTypeForPrStatus(status: string): {
-  readonly eventType: string;
-  readonly lifecycleStatus: string;
+  readonly eventType: LifecycleEventType;
+  readonly lifecycleStatus: LifecycleEventStatus;
 } {
   if (status === "READY") {
     return { eventType: "stage.completed", lifecycleStatus: "completed" };

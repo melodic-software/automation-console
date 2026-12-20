@@ -20,6 +20,13 @@ export {
   renderDashboardHtml,
 } from "./html-renderer.ts";
 export {
+  buildHttpErrorPayload,
+  formatHttpErrorLog,
+  type HttpErrorCode,
+  type HttpErrorPayload,
+  resolveAllowedMethods,
+} from "./http-errors.ts";
+export {
   formatLoopbackUrl,
   generateBootCsrfToken,
   isExpectedLoopbackHost,

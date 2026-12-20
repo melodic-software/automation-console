@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
 
+import type { RepoConventionSummary } from "../../shared/types.ts";
 import {
   ALLOWED_HIL_LABELS,
   ALLOWED_HIL_WORKFLOWS,
@@ -18,9 +19,13 @@ import {
   isExpectedLoopbackHost,
 } from "./loopback-security.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
+import { collectRunsFromSnapshot } from "./snapshot-runs.ts";
 import { createSseEventHub } from "./sse-events.ts";
 
-function startHilTestServer(hil?: HilRouteOptions) {
+function startHilTestServer(
+  hil?: HilRouteOptions,
+  getRepoConventions?: () => readonly RepoConventionSummary[],
+) {
   const csrfToken = generateBootCsrfToken();
   const sseHub = createSseEventHub({ heartbeatIntervalMs: 0 });
   const server = http.createServer((req, res) => {
@@ -39,7 +44,7 @@ function startHilTestServer(hil?: HilRouteOptions) {
       });
       res.end(JSON.stringify(payload));
     };
-    const ctx = { port, csrfToken, sseHub, hil, sendJson };
+    const ctx = { port, csrfToken, sseHub, hil, getRepoConventions, sendJson };
     if (req.method === "GET" && pathname === "/api/session") {
       handleSessionGet(req, ctx);
       return;
@@ -338,7 +343,7 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
           targetKind: "commit",
           targetNumber: 1,
           action: "add-label",
-          label: "agent-ready",
+          label: "needs-exploration",
         })
       ).status,
       400,
@@ -350,7 +355,7 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
           targetKind: "issue",
           targetNumber: 0,
           action: "add-label",
-          label: "agent-ready",
+          label: "needs-exploration",
         })
       ).status,
       400,
@@ -362,7 +367,7 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
           targetKind: "issue",
           targetNumber: 12,
           action: "delete-branch",
-          label: "agent-ready",
+          label: "needs-exploration",
         })
       ).status,
       400,
@@ -375,6 +380,42 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
           targetNumber: 12,
           action: "add-label",
           label: "arbitrary-label",
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await postSignal({
+          repository: "acme/web",
+          targetKind: "issue",
+          targetNumber: 12,
+          action: "add-label",
+          label: "needs-owner-decision",
+        })
+      ).status,
+      400,
+    );
+    const agentReadyLabelRes = await postSignal({
+      repository: "acme/web",
+      targetKind: "issue",
+      targetNumber: 12,
+      action: "add-label",
+      label: "agent-ready",
+    });
+    assert.equal(agentReadyLabelRes.status, 400);
+    const agentReadyLabelJson = await agentReadyLabelRes.json();
+    assert.equal(agentReadyLabelJson.code, "BAD_REQUEST");
+    assert.match(agentReadyLabelJson.hint ?? "", /set-field/u);
+
+    assert.equal(
+      (
+        await postSignal({
+          repository: "acme/web",
+          targetKind: "issue",
+          targetNumber: 12,
+          action: "add-label",
+          label: "needs-human",
         })
       ).status,
       400,
@@ -400,18 +441,18 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
       targetKind: "issue",
       targetNumber: 19,
       action: "remove-label",
-      label: "agent-ready",
+      label: "needs-exploration",
     });
     assert.equal(removeRes.status, 200);
     assert.deepEqual(calls[1], {
       file: "gh",
-      args: ["issue", "edit", "19", "--repo", "acme/web", "--remove-label", "agent-ready"],
+      args: ["issue", "edit", "19", "--repo", "acme/web", "--remove-label", "needs-exploration"],
       shell: false,
     });
 
     const errRes = await postSignal({
       repository: "acme/web",
-      targetKind: "issue",
+      targetKind: "pull_request",
       targetNumber: 19,
       action: "add-label",
       label: "needs-human",
@@ -433,8 +474,292 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
       inputs: { "pr-number": "" },
       nowIso: "2026-12-16T00:00:00Z",
     });
-    assert.equal(emptyPrEvent.workItemRef.id, "acme/web");
+    assert.equal(emptyPrEvent.workItemRef?.id, "acme/web");
   } finally {
     await srv.close();
   }
+});
+
+test("HIL routes support discovered consumer on-* workflows, set-field issue signals, and snapshot-runs preserves offender recordedAt", async () => {
+  const calls: Array<{ file: string; args: readonly string[] }> = [];
+  const execFileImpl: HilExecFileImpl = async (file, args) => {
+    calls.push({ file, args });
+    if (args.includes("graphql") && args.some((a) => a.includes("issueFields"))) {
+      return {
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              issue: { id: "I_kwDO123" },
+              issueFields: {
+                nodes: [
+                  {
+                    id: "IF_ws1",
+                    name: "Work status",
+                    options: [{ id: "OPT_ready", name: "agent-ready" }],
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      };
+    }
+    if (args.includes("graphql") && args.some((a) => a.includes("setIssueFieldValue"))) {
+      return {
+        stdout: JSON.stringify({
+          data: { setIssueFieldValue: { issue: { id: "I_kwDO123" } } },
+        }),
+        stderr: "",
+      };
+    }
+    return { stdout: "{}", stderr: "" };
+  };
+
+  const conventions: readonly RepoConventionSummary[] = [
+    {
+      repository: "acme/web",
+      hasAutomationConfig: true,
+      configValid: true,
+      configError: null,
+      enabledStages: ["pull-request-review"],
+      disabledStages: [],
+      discoveredWorkflows: [
+        {
+          path: ".github/workflows/on-pull-request-review.yml",
+          fileName: "on-pull-request-review.yml",
+          stem: "on-pull-request-review",
+          name: "PR Review",
+          state: "active",
+        },
+        {
+          path: ".github/workflows/on-issue-triage.yml",
+          fileName: "on-issue-triage.yml",
+          stem: "on-issue-triage",
+          name: "Issue Triage",
+          state: "active",
+        },
+        {
+          path: ".github/workflows/deploy.yml",
+          fileName: "deploy.yml",
+          stem: "deploy",
+          name: "Deploy Production",
+          state: "active",
+        },
+        {
+          path: ".github/workflows/publish-release.yml",
+          fileName: "publish-release.yml",
+          stem: "publish-release",
+          name: "Publish Release",
+          state: "active",
+        },
+        {
+          path: ".github/workflows/rotate-secrets.yml",
+          fileName: "rotate-secrets.yml",
+          stem: "rotate-secrets",
+          name: "Rotate Secrets",
+          state: "active",
+        },
+      ],
+      conwipEnabled: true,
+      conwipLowWater: 1,
+      conwipHighWater: 3,
+      defaultAdapter: "claude",
+      configuredReviewers: [],
+      executionMode: "auto",
+      runnerDefault: "ubuntu-24.04",
+    },
+  ];
+
+  const srv = await startHilTestServer(
+    { allowedRepositories: ["acme/web"], execFileImpl },
+    () => conventions,
+  );
+  try {
+    const session = await (await fetch(`${srv.url}/api/session`)).json();
+    assert.ok(session.allowedWorkflowsByRepo["acme/web"].includes("on-pull-request-review.yml"));
+    assert.ok(session.allowedWorkflowsByRepo["acme/web"].includes("on-issue-triage.yml"));
+    for (const dangerousWf of ["deploy.yml", "publish-release.yml", "rotate-secrets.yml"]) {
+      assert.equal(session.allowedWorkflowsByRepo["acme/web"].includes(dangerousWf), false);
+      const blockedRes = await fetch(`${srv.url}/api/hil/dispatch`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-console-token": session.csrfToken,
+          origin: srv.url,
+          "sec-fetch-site": "same-origin",
+        },
+        body: JSON.stringify({ repository: "acme/web", workflow: dangerousWf, ref: "main" }),
+      });
+      assert.equal(blockedRes.status, 400);
+    }
+    assert.ok(session.allowedIssueFields["Work status"].includes("agent-ready"));
+
+    const dispatchRes = await fetch(`${srv.url}/api/hil/dispatch`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-console-token": session.csrfToken,
+        origin: srv.url,
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({
+        repository: "acme/web",
+        workflow: "on-pull-request-review.yml",
+        ref: "main",
+      }),
+    });
+    assert.equal(dispatchRes.status, 202);
+    const dispatchJson = await dispatchRes.json();
+    assert.equal(dispatchJson.event.stage, "pr-pipeline");
+
+    const fieldRes = await fetch(`${srv.url}/api/hil/signal`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-console-token": session.csrfToken,
+        origin: srv.url,
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({
+        repository: "acme/web",
+        targetKind: "issue",
+        targetNumber: 42,
+        action: "set-field",
+        field: "Work status",
+        value: "agent-ready",
+      }),
+    });
+    assert.equal(fieldRes.status, 200);
+    const gqlCalls = calls.filter((c) => c.args.includes("graphql"));
+    assert.equal(gqlCalls.length, 2);
+    const lookupArgs = gqlCalls[0]?.args ?? [];
+    assert.ok(lookupArgs.includes("-f") && lookupArgs.includes("owner=acme"));
+    assert.equal(lookupArgs[lookupArgs.indexOf("owner=acme") - 1], "-f");
+    assert.equal(lookupArgs[lookupArgs.indexOf("repo=web") - 1], "-f");
+    assert.equal(lookupArgs[lookupArgs.indexOf("number=42") - 1], "-F");
+    const mutationArgs = gqlCalls[1]?.args ?? [];
+    assert.equal(mutationArgs[mutationArgs.indexOf("issueId=I_kwDO123") - 1], "-f");
+    assert.equal(mutationArgs[mutationArgs.indexOf("fieldId=IF_ws1") - 1], "-f");
+    assert.equal(mutationArgs[mutationArgs.indexOf("optionId=OPT_ready") - 1], "-f");
+
+    for (const protoField of ["toString", "constructor", "__proto__"]) {
+      const protoRes = await fetch(`${srv.url}/api/hil/signal`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-console-token": session.csrfToken,
+          origin: srv.url,
+          "sec-fetch-site": "same-origin",
+        },
+        body: JSON.stringify({
+          repository: "acme/web",
+          targetKind: "issue",
+          targetNumber: 42,
+          action: "set-field",
+          field: protoField,
+          value: "agent-ready",
+        }),
+      });
+      assert.equal(protoRes.status, 400);
+      const protoJson = await protoRes.json();
+      assert.equal(protoJson.code, "BAD_REQUEST");
+    }
+  } finally {
+    await srv.close();
+  }
+
+  const gqlErrSrv = await startHilTestServer({
+    allowedRepositories: ["acme/web"],
+    allowedLabels: ["custom-triage", { name: "needs-human", allowedTargets: ["pull_request"] }],
+    execFileImpl: async (_file, args) => {
+      if (args.some((a) => a.includes("issueFields"))) {
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: {
+                issue: { id: "I_kwDO123" },
+                issueFields: {
+                  nodes: [
+                    {
+                      id: "IF_ws1",
+                      name: "Work status",
+                      options: [{ id: "OPT_ready", name: "agent-ready" }],
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+        };
+      }
+      return {
+        stdout: JSON.stringify({ errors: [{ message: "Field mutation denied" }] }),
+        stderr: "",
+      };
+    },
+  });
+  try {
+    const customSession = await (await fetch(`${gqlErrSrv.url}/api/session`)).json();
+    assert.deepEqual(customSession.allowedLabels, ["custom-triage", "needs-human"]);
+
+    const errFieldRes = await fetch(`${gqlErrSrv.url}/api/hil/signal`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-console-token": customSession.csrfToken,
+        origin: gqlErrSrv.url,
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({
+        repository: "acme/web",
+        targetKind: "issue",
+        targetNumber: 42,
+        action: "set-field",
+        field: "Work status",
+        value: "agent-ready",
+      }),
+    });
+    assert.equal(errFieldRes.status, 502);
+    const errFieldJson = await errFieldRes.json();
+    assert.equal(errFieldJson.code, "UPSTREAM_FAILED");
+    assert.match(errFieldJson.error, /Field mutation denied/u);
+  } finally {
+    await gqlErrSrv.close();
+  }
+
+  const runs = collectRunsFromSnapshot({
+    bottlenecks: {
+      schemaVersion: 1,
+      observedAt: "2026-12-20T12:00:00Z",
+      kpiRollup: {} as never,
+      bottlenecks: [
+        {
+          id: "kpi-perf-budget",
+          category: "perf-budget",
+          severity: "medium",
+          summary: "breach",
+          metricValue: 1,
+          topOffenders: [
+            {
+              job: "checks",
+              repository: "acme/web",
+              durationMs: 360_000,
+              url: "https://github.com/acme/web/actions/runs/5551",
+              recordedAt: "2026-12-19T08:00:00Z",
+            },
+            {
+              job: "checks-no-ts",
+              repository: "acme/web",
+              durationMs: 370_000,
+              url: "https://github.com/acme/web/actions/runs/5552",
+            },
+          ],
+        },
+      ],
+    },
+    traces: { schemaVersion: 1, observedAt: "2026-12-20T12:00:00Z", traces: [] },
+    recentRuns: [],
+  } as never);
+  assert.equal(runs.get("5551")?.recordedAt, "2026-12-19T08:00:00Z");
+  assert.equal(runs.get("5552")?.recordedAt, null);
 });

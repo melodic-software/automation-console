@@ -217,19 +217,65 @@ function matchSpansByRunLane(
   }
 }
 
+function isFailureOutcome(outcome: unknown): boolean {
+  const token = readCleanId(outcome).toLowerCase();
+  return token === "failure" || token === "timeout" || token === "error";
+}
+
+function normalizeFailureSpanLane(record: Record<string, unknown>): Record<string, unknown> {
+  const rawLane = typeof record.lane === "string" ? record.lane.trim() : "";
+  if (!rawLane.toLowerCase().endsWith(":run-failure")) return record;
+  return { ...record, lane: rawLane.slice(0, -":run-failure".length) };
+}
+
+function hasNonSyntheticFailedOutcomeForRun(
+  failedOutcomes: readonly Record<string, unknown>[],
+  spanRecord: Record<string, unknown>,
+): boolean {
+  const spanRunId = readCleanId(spanRecord.runId);
+  if (spanRunId === "") return false;
+  const spanAttempt = readAttemptStr(spanRecord);
+  const comparableSpan = normalizeFailureSpanLane(spanRecord);
+  return failedOutcomes.some(
+    (ev) =>
+      readCleanId(ev.runId) === spanRunId &&
+      readAttemptStr(ev) === spanAttempt &&
+      areReposCompatible(ev, comparableSpan) &&
+      areLanesCompatible(ev, comparableSpan),
+  );
+}
+
 function appendUnmatchedSpans(
   spanCandidates: readonly OtlpSpanOutcomeCandidate[],
   normalized: Record<string, unknown>[],
   consumed: ReadonlySet<number>,
 ): void {
+  const nonSyntheticFailedOutcomes = normalized.filter((ev) => {
+    const kind = typeof ev.kind === "string" ? ev.kind : "";
+    return (
+      (kind === "lane-outcome" || kind === "workflow-run") &&
+      !ev.synthetic &&
+      isFailureOutcome(ev.outcome)
+    );
+  });
   for (let i = 0; i < spanCandidates.length; i += 1) {
     if (consumed.has(i)) continue;
     const candidate = spanCandidates[i];
     if (!candidate) continue;
-    const outcome = readCleanId(candidate.record.outcome).toLowerCase();
-    const isFailedSpan = outcome === "failure" || outcome === "timeout";
+    const isFailedSpan = isFailureOutcome(candidate.record.outcome);
+    if (
+      !candidate.hasTelemetryMetrics &&
+      candidate.isSyntheticFallback &&
+      isFailedSpan &&
+      hasNonSyntheticFailedOutcomeForRun(nonSyntheticFailedOutcomes, candidate.record)
+    ) {
+      continue;
+    }
     if (candidate.hasTelemetryMetrics || !candidate.isSyntheticFallback || isFailedSpan) {
       normalized.push(candidate.record);
+      if (!candidate.isSyntheticFallback && isFailedSpan) {
+        nonSyntheticFailedOutcomes.push(candidate.record);
+      }
     }
   }
 }

@@ -204,7 +204,6 @@ function toOffenderRunSummary(
   offender: NonNullable<
     DashboardSnapshot["bottlenecks"]["bottlenecks"][number]["topOffenders"]
   >[number],
-  observedAt: string,
 ): RunSummary | null {
   const url = readTrimmedOrNull(offender.url) ?? "";
   const runId = RUN_URL_ID_RE.exec(url)?.[1];
@@ -216,7 +215,7 @@ function toOffenderRunSummary(
     repository: repo,
     stage: null,
     status: null,
-    recordedAt: observedAt || null,
+    recordedAt: readTrimmedOrNull(offender.recordedAt),
     durationMs: offender.durationMs,
     runUrl: url || synthesizeRunUrl(repo, runId),
   });
@@ -226,10 +225,9 @@ function collectOffenderRunSummaries(
   snapshot: DashboardSnapshot,
   upsert: (summary: RunSummary) => void,
 ): void {
-  const observedAt = snapshot.bottlenecks?.observedAt ?? "";
   for (const finding of snapshot.bottlenecks?.bottlenecks ?? []) {
     for (const offender of finding.topOffenders ?? []) {
-      const summary = toOffenderRunSummary(offender, observedAt);
+      const summary = toOffenderRunSummary(offender);
       if (summary) upsert(summary);
     }
   }

@@ -64,12 +64,13 @@ export function computeKpiRollup(
   options: {
     readonly perfBudgetMs?: number | undefined;
     readonly generatedAt?: string | undefined;
+    readonly preReconciled?: boolean | undefined;
   } = {},
 ): ComputedKpiRollup {
   const perfBudgetMs = options.perfBudgetMs ?? DEFAULT_PERF_BUDGET_MS;
   const generatedAt = options.generatedAt ?? new Date().toISOString();
   const state = createRollupState();
-  const normalizedEvents = reconcileTelemetryEvents(events);
+  const normalizedEvents = options.preReconciled ? events : reconcileTelemetryEvents(events);
 
   for (const ev of normalizedEvents) {
     const kind = typeof ev.kind === "string" ? ev.kind : "";
@@ -144,6 +145,7 @@ export function computeKpiRollup(
       totalReasoningTokens: state.totalReasoningTokens,
       peakLegTokens: state.peakLegTokens,
       peakRunTokens: state.peakRunTokens,
+      peakContextTokens: state.peakContextTokens,
       totalCostUsd: roundUsd(state.totalCostUsd),
       meteredCostUsd: roundUsd(state.meteredCostUsd),
       subscriptionIncludedCostUsd: roundUsd(state.subscriptionIncludedCostUsd),

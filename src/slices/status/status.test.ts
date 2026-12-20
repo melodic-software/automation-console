@@ -77,3 +77,46 @@ test("status slice projects sorted multi-repo fleet status and formats --json an
   assert.match(pretty, /org\/repo-a/u);
   assert.match(pretty, /#5/u);
 });
+
+test("status slice sorts non-stacked PRs deterministically (non-draft first) and defaults maxConcurrent to 3", () => {
+  const report = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "app",
+        observedAt: "2026-12-03T12:00:00Z",
+        prs: [
+          {
+            number: 99,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: true,
+            mergeable: "MERGEABLE",
+            reviewDecision: null,
+            checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+          {
+            number: 12,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    { observedAt: "2026-12-03T12:00:00Z" },
+  );
+  assert.equal(report.repositories[0]?.maxConcurrent, 3);
+  assert.equal(report.repositories[0]?.frontierPr, 12);
+});

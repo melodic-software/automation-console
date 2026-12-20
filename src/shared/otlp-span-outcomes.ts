@@ -174,7 +174,7 @@ function extractSpanUsage(attrs: ReadonlyMap<string, OtlpAttrValue>): {
 function resolveSpanOutcome(
   sp: Record<string, unknown>,
   attrs: ReadonlyMap<string, OtlpAttrValue>,
-): "success" | "failure" | "timeout" | "skip" | "cancellation" {
+): "success" | "failure" | "timeout" | "skip" | "cancellation" | "hold" {
   const rawStatus = readAttrStr(attrs, "automation.status", "cicd.pipeline.task.run.result");
   if (rawStatus) return normalizeOutcomeToken(rawStatus);
   return asObj(sp.status)?.code === OTLP_ERROR_STATUS_CODE ? "failure" : "success";
@@ -239,6 +239,10 @@ function buildCandidateFromSpan(
     "automation.credential",
   );
   const credential = rawCred ? sanitizeCredentialToken(rawCred) || undefined : undefined;
+  const credentialKind = readAttrStr(attrs, "automation.credential_kind")?.toLowerCase();
+  const harness = readAttrStr(attrs, "automation.harness");
+  const syntheticAttr = readAttrBool(attrs, "automation.synthetic");
+  const fallbackReason = readAttrStr(attrs, "automation.fallback_reason");
   const outcome = resolveSpanOutcome(sp, attrs);
   const { durationMs, recordedAt } = resolveSpanTiming(sp, attrs);
 
@@ -250,9 +254,10 @@ function buildCandidateFromSpan(
     models !== undefined ||
     credential !== undefined;
   const isSyntheticFallback =
-    !hasTelemetryMetrics &&
-    rawModel !== undefined &&
-    PLACEHOLDER_TOKENS.has(rawModel.toLowerCase());
+    Boolean(syntheticAttr) ||
+    (!hasTelemetryMetrics &&
+      rawModel !== undefined &&
+      PLACEHOLDER_TOKENS.has(rawModel.toLowerCase()));
 
   const runId = readNonPlaceholderStr(attrs, "automation.run_id", "cicd.pipeline.run.id");
   const entity = sanitizeEntityPair(
@@ -278,22 +283,27 @@ function buildCandidateFromSpan(
     parentSpanId: readTrimmedStr(sp.parentSpanId),
     lane,
     stage,
+    harness,
+    synthetic: syntheticAttr ? true : undefined,
     outcome,
     skipped: outcome === "skip" ? true : undefined,
     legId: readAttrStr(attrs, "automation.leg_id"),
     shardId: readAttrStr(attrs, "automation.shard_id", "automation.partition_id"),
     credential,
+    credentialKind,
     failureClass: readAttrStr(attrs, "automation.failure_class"),
     stopReason: readAttrStr(attrs, "automation.stop_reason"),
     handoff: readAttrBool(attrs, "automation.handoff"),
-    handoffReason: readAttrStr(attrs, "automation.handoff_reason"),
-    fallbackReason: readAttrStr(attrs, "automation.fallback_reason"),
+    handoffReason: readAttrStr(attrs, "automation.handoff_reason") ?? fallbackReason,
+    fallbackReason,
     durationMs,
     turns,
     maxTurns,
     models,
     costUsd,
-    costSource: readAttrStr(attrs, "automation.cost_source", "gen_ai.usage.cost_source"),
+    costSource:
+      readAttrStr(attrs, "automation.cost_source", "gen_ai.usage.cost_source") ??
+      (credentialKind === "oauth-token" ? "subscription-included" : undefined),
     entityKind: entity.entityKind,
     entityId: entity.entityId,
     headSha: readAttrStr(attrs, "automation.head_sha", "vcs.change.head_sha"),

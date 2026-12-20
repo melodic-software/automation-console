@@ -90,7 +90,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig =
         google: "GEMINI_API_KEY",
       },
     },
-    workTracking: { provider: "github-issues", statusField: "Status" },
+    workTracking: { provider: "github-issues", statusField: "Work status" },
     compute: {
       agentRunner: "ubuntu-24.04",
       controlRunner: "ubuntu-slim",
@@ -141,6 +141,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig =
       },
       "pull-request-unblocking": { enabled: true },
     },
+    explicitStages: {},
     pipeline: {
       executionMode: "parallel",
       stageOrder: DEFAULT_PR_PIPELINE_STAGE_ORDER,
@@ -168,7 +169,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig =
       protectedPathPrefixes: [".github/workflows/", "schemas/"],
     },
     reviewers: {
-      trustedBots: ["github-actions[bot]", "dependabot[bot]", "chatgpt-codex-connector[bot]"],
+      trustedBots: ["claude", "chatgpt-codex-connector", "dependabot[bot]"],
     },
     extensions: {},
   });

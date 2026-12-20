@@ -33,6 +33,8 @@ const STAGE_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   specVerify: "spec-verify",
   mutationTesting: "mutation-testing",
   scanArchitecture: "architecture-scanning",
+  implementation: "work-implementation",
+  simplification: "code-simplification",
 });
 
 const STAGE_MODES: readonly StageMode[] = [
@@ -162,6 +164,7 @@ export function parseExecutionAndStages(
 ): {
   readonly execution: ResolvedAutomationConfig["execution"];
   readonly stages: Readonly<Record<string, StagePolicyEntry>>;
+  readonly explicitStages: Readonly<Record<string, StagePolicyEntry>>;
 } {
   const dExec = DEFAULT_AUTOMATION_CONFIG.execution;
   const executionStages: Record<string, StageExecutionConfig> = {
@@ -233,6 +236,7 @@ export function parseExecutionAndStages(
   const policyStages: Record<string, StagePolicyEntry> = {
     ...DEFAULT_AUTOMATION_CONFIG.stages,
   };
+  const explicitPolicyStages: Record<string, StagePolicyEntry> = {};
   for (const [id, execCfg] of Object.entries(executionStages)) {
     const cid = normalizeStageKey(id);
     const prev = policyStages[cid] ?? { enabled: true };
@@ -243,12 +247,16 @@ export function parseExecutionAndStages(
     const nextSkipPaths = explicitExecStages.has(cid)
       ? (execCfg.skipPaths ?? prev.skipPaths)
       : prev.skipPaths;
-    policyStages[cid] = {
+    const entry: StagePolicyEntry = {
       enabled: execCfg.enabled ?? prev.enabled,
       ...(nextMode === undefined ? {} : { mode: nextMode }),
       ...(nextEscalateOn === undefined ? {} : { escalateOn: nextEscalateOn }),
       ...(nextSkipPaths === undefined ? {} : { skipPaths: nextSkipPaths }),
     };
+    policyStages[cid] = entry;
+    if (explicitExecStages.has(cid)) {
+      explicitPolicyStages[cid] = entry;
+    }
   }
   if (rawStages !== undefined) {
     if (isPlainObject(rawStages)) {
@@ -260,12 +268,14 @@ export function parseExecutionAndStages(
         const nextMode = parsed.mode ?? prev.mode;
         const nextEscalateOn = parsed.escalateOn ?? prev.escalateOn;
         const nextSkipPaths = parsed.skipPaths ?? prev.skipPaths;
-        policyStages[cid] = {
+        const entry: StagePolicyEntry = {
           enabled: parsed.enabled ?? prev.enabled,
           ...(nextMode === undefined ? {} : { mode: nextMode }),
           ...(nextEscalateOn === undefined ? {} : { escalateOn: nextEscalateOn }),
           ...(nextSkipPaths === undefined ? {} : { skipPaths: nextSkipPaths }),
         };
+        policyStages[cid] = entry;
+        explicitPolicyStages[cid] = entry;
       }
     } else {
       rejections.push({
@@ -286,5 +296,6 @@ export function parseExecutionAndStages(
       promptOverrides,
     },
     stages: policyStages,
+    explicitStages: explicitPolicyStages,
   };
 }

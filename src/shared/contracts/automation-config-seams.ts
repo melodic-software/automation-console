@@ -188,9 +188,58 @@ export function parseTelemetrySeam(
   };
 }
 
+function parseRunChecksMap(
+  raw: unknown,
+  rejections: Rejection[],
+): Readonly<Record<string, string | number | boolean>> | undefined {
+  if (raw === undefined) return undefined;
+  if (!isPlainObject(raw)) {
+    rejections.push({
+      path: "checks.runChecks",
+      message: "Expected object",
+      code: "invalid-object",
+    });
+    return undefined;
+  }
+  const out: Record<string, string | number | boolean> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (
+      typeof v === "boolean" ||
+      typeof v === "string" ||
+      (typeof v === "number" && Number.isFinite(v))
+    ) {
+      out[k] = v;
+    } else {
+      rejections.push({
+        path: `checks.runChecks.${k}`,
+        message: "Expected boolean, string, or finite number",
+        code: "invalid-type",
+      });
+    }
+  }
+  return Object.freeze(out);
+}
+
+function parseStaticAnalysisObj(
+  raw: unknown,
+  rejections: Rejection[],
+): Readonly<Record<string, unknown>> | undefined {
+  if (raw === undefined) return undefined;
+  if (!isPlainObject(raw)) {
+    rejections.push({
+      path: "checks.staticAnalysis",
+      message: "Expected object",
+      code: "invalid-object",
+    });
+    return undefined;
+  }
+  return Object.freeze({ ...raw });
+}
+
 export function parseChecksSection(
   raw: unknown,
   rejections: Rejection[],
+  strict = true,
 ): ResolvedAutomationConfig["checks"] {
   const d = DEFAULT_AUTOMATION_CONFIG.checks;
   if (raw === undefined) return d;
@@ -227,12 +276,16 @@ export function parseChecksSection(
       });
     }
   }
-  const ratchets = parseRatchetsSection(raw.ratchets, d.ratchets, rejections);
+  const ratchets = parseRatchetsSection(raw.ratchets, d.ratchets, rejections, strict);
   const affectedTestCommand = readOptStr(raw, "affectedTestCommand", "checks", rejections);
+  const runChecks = parseRunChecksMap(raw.runChecks, rejections);
+  const staticAnalysis = parseStaticAnalysisObj(raw.staticAnalysis, rejections);
   return {
     languages,
     tools,
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
     ratchets,
+    ...(runChecks === undefined ? {} : { runChecks }),
+    ...(staticAnalysis === undefined ? {} : { staticAnalysis }),
   };
 }

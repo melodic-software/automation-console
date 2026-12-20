@@ -7,17 +7,25 @@
 import process from "node:process";
 
 import {
-  HELP_TEXT,
   loadSnapshotFile,
   parseMonitorCliArgs,
   parseRepoFlags,
   resolveCollectionConfig,
   VERSION,
 } from "./cli-args.ts";
+import {
+  renderCommandHelp,
+  renderRootHelp,
+  resolveCommandSpec,
+  validateCommandFlags,
+} from "./cli-commands.ts";
 import { runDashboardCommand } from "./cli-dashboard.ts";
-import { parseDashboardPort, parsePositiveIntFlag } from "./cli-dashboard-input.ts";
-import { bridgeDaemonEventsToSse, buildLiveServerExtensions } from "./cli-live-events.ts";
-import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
+import {
+  parseDashboardPort,
+  parseDashboardTheme,
+  parsePositiveIntFlag,
+} from "./cli-dashboard-input.ts";
+import { startLiveMonitorServer } from "./cli-serve.ts";
 import type { RepoSnapshotInput } from "./shared/types.ts";
 import { analyzeBottlenecks, renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";
 import {
@@ -27,11 +35,9 @@ import {
   loadMonitorConfig,
   parseSinceCutoff,
   readJsonlRecords,
-  resolveDefaultArtifactCachePath,
 } from "./slices/daemon/index.ts";
 import { computeFleetStatus, renderStatusOutput } from "./slices/status/index.ts";
 import { queryTraces, renderTraceOutput } from "./slices/trace/index.ts";
-import { startDashboardServer } from "./slices/web-ui/index.ts";
 import { auditWorktrees, renderWorktreeAuditOutput } from "./slices/worktree-audit/index.ts";
 
 export interface RunCliRuntime {
@@ -61,17 +67,30 @@ export async function runCli(
 ): Promise<RunCliResult> {
   const { values, positionals } = parseMonitorCliArgs(argv);
 
-  if (values.help) {
-    return { exitCode: 0, stdout: HELP_TEXT, stderr: "" };
-  }
   if (values.version) {
     return { exitCode: 0, stdout: `${VERSION}\n`, stderr: "" };
   }
 
   const command = positionals[0];
   if (!command) {
-    return { exitCode: 2, stdout: "", stderr: HELP_TEXT };
+    const help = renderRootHelp();
+    return values.help
+      ? { exitCode: 0, stdout: help, stderr: "" }
+      : { exitCode: 2, stdout: "", stderr: help };
   }
+
+  const spec = resolveCommandSpec(command);
+  if (!spec) {
+    return {
+      exitCode: 2,
+      stdout: "",
+      stderr: `Unknown command: ${command}\n\n${renderRootHelp()}`,
+    };
+  }
+  if (values.help) {
+    return { exitCode: 0, stdout: renderCommandHelp(spec), stderr: "" };
+  }
+  validateCommandFlags(spec, argv);
 
   const pretty = Boolean(values.pretty) && !values.json;
   const ndjson = Boolean(values.ndjson);
@@ -80,6 +99,7 @@ export async function runCli(
   const fileConfig = loadMonitorConfig(values.config);
   const configuredRepos = [...fileConfig.repositories, ...parseRepoFlags(values.repo)];
   const org = values.org?.trim() || fileConfig.org;
+  const registryRepo = fileConfig.registryRepo;
   const since = values.since?.trim() || fileConfig.since;
   let sinceCutoffMs: number | null = null;
   if (since !== undefined) {
@@ -91,9 +111,8 @@ export async function runCli(
   }
   const tokenCmd = values["token-cmd"]?.trim() || undefined;
   const reposRoot = values["repos-root"]?.trim() || undefined;
-  const parsedStaleDays = values["stale-days"] ? Number(values["stale-days"]) : undefined;
-  const staleDays =
-    parsedStaleDays !== undefined && Number.isFinite(parsedStaleDays) ? parsedStaleDays : undefined;
+  const staleDays = parsePositiveIntFlag(values["stale-days"], "--stale-days");
+  const perfBudgetMs = parsePositiveIntFlag(values["perf-budget-ms"], "--perf-budget-ms");
   const resolveCollection = () =>
     resolveCollectionConfig(values, runtime.env ?? process.env, fileConfig);
   const log =
@@ -102,20 +121,15 @@ export async function runCli(
       process.stderr.write(`${line}\n`);
     });
 
-  if (command === "status") {
+  if (spec.name === "status") {
     if (values.snapshot) {
-      const report = computeFleetStatus(loadSnapshotFile(values.snapshot), {
-        observedAt,
-      });
-      return {
-        exitCode: 0,
-        stdout: renderStatusOutput(report, { pretty, ndjson }),
-        stderr: "",
-      };
+      const report = computeFleetStatus(loadSnapshotFile(values.snapshot), { observedAt });
+      return { exitCode: 0, stdout: renderStatusOutput(report, { pretty, ndjson }), stderr: "" };
     }
     const daemon = createMonitorDaemon({
       repos: configuredRepos,
       ...(org ? { org } : {}),
+      ...(registryRepo ? { registryRepo } : {}),
       ...(since ? { since } : {}),
       ...(tokenCmd ? { tokenCmd } : {}),
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
@@ -130,9 +144,7 @@ export async function runCli(
     };
   }
 
-  const perfBudgetMs = parsePositiveIntFlag(values["perf-budget-ms"], "--perf-budget-ms");
-
-  if (command === "bottlenecks") {
+  if (spec.name === "bottlenecks") {
     const events = values.telemetry
       ? filterRecordsSince(
           await readJsonlRecords<Record<string, unknown>>(values.telemetry),
@@ -147,6 +159,7 @@ export async function runCli(
       const daemon = createMonitorDaemon({
         repos: configuredRepos,
         ...(org ? { org } : {}),
+        ...(registryRepo ? { registryRepo } : {}),
         ...(tokenCmd ? { tokenCmd } : {}),
         ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
         ...(since ? { since } : {}),
@@ -179,7 +192,7 @@ export async function runCli(
     };
   }
 
-  if (command === "trace") {
+  if (spec.name === "trace") {
     const records = values.telemetry
       ? filterRecordsSince(
           await readJsonlRecords<Record<string, unknown>>(values.telemetry),
@@ -194,14 +207,10 @@ export async function runCli(
       ...(entityId ? { entityId } : {}),
       observedAt,
     });
-    return {
-      exitCode: 0,
-      stdout: renderTraceOutput(report, { pretty, ndjson }),
-      stderr: "",
-    };
+    return { exitCode: 0, stdout: renderTraceOutput(report, { pretty, ndjson }), stderr: "" };
   }
 
-  if (command === "worktree-audit") {
+  if (spec.name === "worktree-audit") {
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
     const report = auditWorktrees({
       repoDir,
@@ -216,16 +225,19 @@ export async function runCli(
     };
   }
 
-  if (command === "dashboard") {
+  if (spec.name === "dashboard" || (spec.name === "serve" && values.demo)) {
     const collection = resolveCollection();
+    const serveFlag = spec.name === "serve" ? true : Boolean(values.serve);
+    const portRaw = spec.name === "serve" && values.port === undefined ? "0" : values.port;
     return runDashboardCommand({
+      demo: Boolean(values.demo),
       ...(values.input ? { inputPath: values.input } : {}),
       ...(values.snapshot ? { snapshotPath: values.snapshot } : {}),
       ...(values.telemetry ? { telemetryPath: values.telemetry } : {}),
       ...(values.output ? { outputPath: values.output } : {}),
-      serve: Boolean(values.serve),
+      serve: serveFlag,
       host: values.bind ?? values.host ?? "127.0.0.1",
-      ...(values.port === undefined ? {} : { portRaw: values.port }),
+      ...(portRaw === undefined ? {} : { portRaw }),
       collection,
       log,
       once: Boolean(values.once),
@@ -236,6 +248,7 @@ export async function runCli(
       ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
       observedAt,
       ...(org ? { org } : {}),
+      ...(registryRepo ? { registryRepo } : {}),
       ...(since ? { since } : {}),
       ...(tokenCmd ? { tokenCmd } : {}),
       ...(reposRoot ? { reposRoot } : {}),
@@ -252,97 +265,40 @@ export async function runCli(
     });
   }
 
-  if (command === "serve" || command === "daemon") {
-    const collection = resolveCollection();
-    const port = parseDashboardPort(values.port ?? "0");
-    const host = values.bind ?? values.host ?? "127.0.0.1";
-    const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
-    const cacheFilePath =
-      runtime.cacheFilePath === undefined
-        ? runtime.fetchImpl || process.env.NODE_TEST_CONTEXT
-          ? null
-          : resolveDefaultArtifactCachePath()
-        : runtime.cacheFilePath;
-    const daemon = createMonitorDaemon({
-      repos: configuredRepos,
-      ...(org ? { org } : {}),
-      ...(since ? { since } : {}),
-      ...(tokenCmd ? { tokenCmd } : {}),
-      ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
-      ...(reposRoot ? { reposRoot } : {}),
-      ...(staleDays === undefined ? {} : { staleDays }),
-      ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
-      ...collection,
-      cacheFilePath,
-      log,
-      ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
-      ...(runtime.token === undefined ? {} : { token: runtime.token }),
-    });
-    await daemon.start();
-    const getWorktrees = () => {
-      const liveWorktrees = daemon.getState().worktrees;
-      if (liveWorktrees) return liveWorktrees;
-      try {
-        return auditWorktrees({
-          repoDir,
-          ...(staleDays === undefined ? {} : { staleDays }),
-          ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
-        });
-      } catch {
-        return null;
-      }
-    };
-    const server = await startDashboardServer({
-      host,
-      port,
-      getSnapshot: () => ({ ...daemon.getState(), worktrees: getWorktrees() }),
-      renderOptions: {
-        refreshIntervalSec: Math.max(1, Math.round(collection.pollIntervalMs / 1000)),
-        apiStateUrl: "/api/state",
-      },
-      updateCollection: (change) => {
-        daemon.updateSettings(change);
-      },
-      ...buildLiveServerExtensions({
-        lifecycleEventsPath: values["events-file"],
-        runArtifactsDir: values["artifacts-dir"],
-        hilRepos: values["hil-repo"],
-      }),
-    });
-
-    const unbridgeEvents = bridgeDaemonEventsToSse(daemon.events, server.publishEvent);
-    const payload = {
-      kind: "serve",
-      url: server.url,
-      host: server.host,
-      port: server.port,
-      ...(org ? { org } : {}),
-      pollIntervalMs: daemon.getState().collector.pollIntervalMs,
-      status: daemon.getState().status,
-      budget: daemon.getState().budget,
-    };
-    const stdout = pretty
-      ? `Repository automation serving at ${escapeTableCell(server.url)}\n`
-      : formatSchemaJson(payload, { ndjson });
-
-    let closed = false;
-    const close = async (): Promise<void> => {
-      if (closed) return;
-      closed = true;
-      unbridgeEvents();
-      await server.close();
-      daemon.stop();
-    };
-    if (values.once) {
-      await close();
-      return { exitCode: 0, stdout, stderr: "" };
-    }
-    return { exitCode: 0, stdout, stderr: "", close };
-  }
-
-  return {
-    exitCode: 2,
-    stdout: "",
-    stderr: `Unknown command: ${command}\n\n${HELP_TEXT}`,
-  };
+  const collection = resolveCollection();
+  const theme = parseDashboardTheme(values.theme);
+  const port = parseDashboardPort(values.port ?? "0");
+  const host = values.bind ?? values.host ?? "127.0.0.1";
+  const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
+  return startLiveMonitorServer({
+    kind: "serve",
+    host,
+    port,
+    once: Boolean(values.once),
+    pretty,
+    ndjson,
+    collection,
+    log,
+    renderOptions: {
+      ...(values.title ? { title: values.title } : {}),
+      ...(theme ? { theme } : {}),
+    },
+    configuredRepos,
+    ...(org ? { org } : {}),
+    ...(registryRepo ? { registryRepo } : {}),
+    ...(since ? { since } : {}),
+    ...(tokenCmd ? { tokenCmd } : {}),
+    ...(values.telemetry ? { telemetryPath: values.telemetry } : {}),
+    ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
+    ...(reposRoot ? { reposRoot } : {}),
+    fallbackWorktreeRepoDir: repoDir,
+    ...(staleDays === undefined ? {} : { staleDays }),
+    ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
+    ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
+    ...(runtime.token === undefined ? {} : { token: runtime.token }),
+    ...(runtime.cacheFilePath === undefined ? {} : { cacheFilePath: runtime.cacheFilePath }),
+    ...(values["events-file"] ? { lifecycleEventsPath: values["events-file"] } : {}),
+    ...(values["artifacts-dir"] ? { runArtifactsDir: values["artifacts-dir"] } : {}),
+    ...(values["hil-repo"] ? { hilRepos: values["hil-repo"] } : {}),
+  });
 }

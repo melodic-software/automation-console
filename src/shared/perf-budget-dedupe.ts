@@ -5,6 +5,8 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { isDeterministicCheckWorkflow } from "./taxonomy-resolver.ts";
+
 const PERF_BUDGET_EVENT_KINDS = new Set(["perf-check", "workflow-run", "lane-outcome"]);
 
 function normalizeRunIdKey(raw: unknown): string | null {
@@ -26,30 +28,15 @@ function readEventRepository(ev: Record<string, unknown>): string | null {
   return null;
 }
 
-const DETERMINISTIC_CHECK_LANES = new Set([
-  "checks",
-  "checks-repo-code",
-  "run-checks",
-  "repository-checks",
-  "pr-require-checks",
-  "ci-status",
-  "ci",
-  "lint",
-  "test",
-  "build",
-]);
-
 function isChecksLaneOutcome(ev: Record<string, unknown>): boolean {
   if (ev.kind !== "lane-outcome") return false;
-  const lane = typeof ev.lane === "string" ? ev.lane.trim().toLowerCase() : "";
-  const stage = typeof ev.stage === "string" ? ev.stage.trim().toLowerCase() : "";
-  const name = typeof ev.name === "string" ? ev.name.trim().toLowerCase() : "";
+  const lane = readNormalizedString(ev.lane);
+  const stage = readNormalizedString(ev.stage);
+  const name = readNormalizedString(ev.name);
   return (
-    DETERMINISTIC_CHECK_LANES.has(lane) ||
-    DETERMINISTIC_CHECK_LANES.has(stage) ||
-    lane.startsWith("checks-") ||
-    stage.startsWith("checks-") ||
-    name.startsWith("automation.checks.")
+    isDeterministicCheckWorkflow(lane) ||
+    isDeterministicCheckWorkflow(stage) ||
+    isDeterministicCheckWorkflow(name)
   );
 }
 
@@ -59,11 +46,9 @@ function isDeterministicWorkflowRun(ev: Record<string, unknown>): boolean {
   const lane = readNormalizedString(ev.lane);
   const stage = readNormalizedString(ev.stage);
   return (
-    DETERMINISTIC_CHECK_LANES.has(workflow) ||
-    DETERMINISTIC_CHECK_LANES.has(lane) ||
-    DETERMINISTIC_CHECK_LANES.has(stage) ||
-    workflow.startsWith("checks-") ||
-    lane.startsWith("checks-")
+    isDeterministicCheckWorkflow(workflow) ||
+    isDeterministicCheckWorkflow(lane) ||
+    isDeterministicCheckWorkflow(stage)
   );
 }
 
@@ -304,14 +289,13 @@ function shouldKeepLaneOutcome(
   if (indexed.bestLaneOutcomeIndexByKey.get(buildLaneOutcomeDedupeKey(runId, ev)) !== index) {
     return false;
   }
-  if (isChecksLaneOutcome(ev) && indexed.perfCheckRunKeys.has(runAttemptKey)) {
+  if (indexed.perfCheckRunKeys.has(runAttemptKey)) {
     return false;
   }
-  if (readEventRepository(ev) !== null) return true;
-  if (indexed.perfCheckRunKeys.has(runAttemptKey)) return false;
   if (isChecksLaneOutcome(ev) && indexed.repoWorkflowRunKeys.has(runAttemptKey)) {
     return false;
   }
+  if (readEventRepository(ev) !== null) return true;
   const lane = readNormalizedString(ev.lane);
   const stage = readNormalizedString(ev.stage);
   const matchesLane =

@@ -92,7 +92,9 @@ export function areLanesCompatible(
 const POSITIVE_METRIC_KEYS = ["costUsd", "turns", "maxTurns", "durationMs"] as const;
 const BACKFILL_STRING_KEYS = [
   "credential",
+  "credentialKind",
   "costSource",
+  "harness",
   "stopReason",
   "failureClass",
   "handoffReason",

@@ -158,9 +158,17 @@ export const CONSOLE_CLIENT_SCRIPT = `(function () {
   }
   function loadRuns() {
     fetch("/api/runs", { credentials: "same-origin" })
-      .then(function (res) { return res.json(); })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
       .then(function (payload) { if (payload && Array.isArray(payload.runs)) renderRuns(payload.runs); })
-      .catch(function () {});
+      .catch(function (err) {
+        var list = byId("runs-list");
+        if (!list) return;
+        clearNode(list);
+        list.appendChild(makeEl("p", "note", "Failed to load runs (/api/runs: " + String(err) + "). Click Refresh runs to retry."));
+      });
   }
   function scheduleLoadRuns() {
     if (runsRefreshTimer !== null) return;
@@ -218,7 +226,10 @@ export const CONSOLE_CLIENT_SCRIPT = `(function () {
             : "Read-only mode (no repositories in HIL allowlist)";
         }
       })
-      .catch(function () {});
+      .catch(function (err) {
+        var statusEl = byId("hil-session-status");
+        if (statusEl) statusEl.textContent = "Session check failed (" + String(err) + ") - HIL controls disabled";
+      });
   }
   function postHil(path, payload) {
     var feedback = byId("hil-feedback");
@@ -297,7 +308,12 @@ export const CONSOLE_CLIENT_SCRIPT = `(function () {
       if (statusEl) { statusEl.textContent = "SSE Reconnecting..."; statusEl.className = "live-badge warn"; }
     });
     var onEvent = function (ev) {
-      try { appendLiveEvent(JSON.parse(ev.data)); scheduleLoadRuns(); } catch (_) {}
+      try {
+        appendLiveEvent(JSON.parse(ev.data));
+        scheduleLoadRuns();
+      } catch (_) {
+        if (statusEl) { statusEl.textContent = "SSE Malformed Event"; statusEl.className = "live-badge warn"; }
+      }
     };
     source.addEventListener("message", onEvent);
     for (var i = 0; i < LIFECYCLE_EVENTS.length; i += 1) {

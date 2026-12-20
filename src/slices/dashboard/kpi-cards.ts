@@ -4,6 +4,11 @@
  */
 
 import {
+  DOD_AUTONOMOUS_MERGE_MIN,
+  LEAD_TIME_HIGH_MS,
+  LEAD_TIME_WARN_MS,
+} from "../../shared/thresholds.ts";
+import {
   formatCompactCount,
   formatDurationMs,
   formatPercent,
@@ -11,9 +16,6 @@ import {
   type MetricTone,
   type NormalizedDashboardSnapshot,
 } from "./formatters.ts";
-
-const LEAD_TIME_WARN_MS = 14_400_000;
-const LEAD_TIME_HIGH_MS = 86_400_000;
 
 /**
  * Build ordered KPI cards covering E2E lead time, autonomous merge share, WIP/CONWIP,
@@ -113,7 +115,7 @@ export function buildKpiCards(snapshot: NormalizedDashboardSnapshot): readonly K
       ? "neutral"
       : kpi.postMergeRevert.revertRate >= 0.02
         ? "danger"
-        : kpi.autonomousMerge.laneEligibleAutonomousMergeShare >= 0.98
+        : kpi.autonomousMerge.laneEligibleAutonomousMergeShare >= DOD_AUTONOMOUS_MERGE_MIN
           ? kpi.postMergeRevert.revertedMerges > 0
             ? "warn"
             : "ok"

@@ -7,6 +7,8 @@ import type {
   CollectionStatus,
   CollectorErrorEntry,
   CollectorMetadata,
+  DiscoveredLabel,
+  DiscoveredWorkflow,
   MainRedInterval,
   RateLimitBudgetState,
   RepoConventionSummary,
@@ -31,10 +33,6 @@ function isExplicitTrue(value: unknown): boolean {
   return typeof value === "boolean" && value;
 }
 
-function isExplicitFalse(value: unknown): boolean {
-  return typeof value === "boolean" && !value;
-}
-
 function toStrArray(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   return Object.freeze(
@@ -45,52 +43,143 @@ function toStrArray(value: unknown): readonly string[] {
   );
 }
 
+function sanitizeDiscoveredWorkflows(raw: unknown): readonly DiscoveredWorkflow[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: DiscoveredWorkflow[] = [];
+  for (const entry of raw) {
+    const w = asRecord(entry);
+    const fileName = toStr(w.fileName).trim();
+    const stem = toStr(w.stem).trim();
+    if (!fileName || !stem) continue;
+    const p = toStr(w.path).trim();
+    out.push(
+      Object.freeze({
+        path: p || `.github/workflows/${fileName}`,
+        fileName,
+        stem,
+        name: toStr(w.name, stem),
+        state: toStr(w.state, "active"),
+      }),
+    );
+  }
+  return Object.freeze(out);
+}
+
+function sanitizeDiscoveredLabels(raw: unknown): readonly DiscoveredLabel[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: DiscoveredLabel[] = [];
+  for (const entry of raw) {
+    const l = asRecord(entry);
+    const name = toStr(l.name).trim();
+    if (!name) continue;
+    const description = toStr(l.description).trim();
+    out.push(Object.freeze({ name, ...(description ? { description } : {}) }));
+  }
+  return Object.freeze(out);
+}
+
+function optTrimmed(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function optNullableTrimmed(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return optTrimmed(value);
+}
+
+function optStrArray(value: unknown): readonly string[] | undefined {
+  return Array.isArray(value) ? toStrArray(value) : undefined;
+}
+
+function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
+  const r = asRecord(entry);
+  const explicitEnabledStages = optStrArray(r.explicitEnabledStages);
+  const explicitDisabledStages = optStrArray(r.explicitDisabledStages);
+  const declaredCapabilities = optStrArray(r.declaredCapabilities);
+  const discoveredWorkflows = sanitizeDiscoveredWorkflows(r.discoveredWorkflows);
+  const discoveredLabels = sanitizeDiscoveredLabels(r.discoveredLabels);
+  const workStatusField = optTrimmed(r.workStatusField);
+  const investigationBranchPrefix = optTrimmed(r.investigationBranchPrefix);
+  return Object.freeze({
+    repository: toStr(r.repository, "unknown"),
+    hasAutomationConfig: isExplicitTrue(r.hasAutomationConfig),
+    configValid: isExplicitTrue(r.configValid),
+    configError: optTrimmed(r.configError) ?? null,
+    enabledStages: toStrArray(r.enabledStages),
+    disabledStages: toStrArray(r.disabledStages),
+    ...(explicitEnabledStages ? { explicitEnabledStages } : {}),
+    ...(explicitDisabledStages ? { explicitDisabledStages } : {}),
+    ...(declaredCapabilities ? { declaredCapabilities } : {}),
+    ...(workStatusField ? { workStatusField } : {}),
+    ...(investigationBranchPrefix ? { investigationBranchPrefix } : {}),
+    ...(discoveredWorkflows ? { discoveredWorkflows } : {}),
+    ...(discoveredLabels ? { discoveredLabels } : {}),
+    conwipEnabled: isExplicitTrue(r.conwipEnabled),
+    conwipLowWater: toNullableFiniteNumber(r.conwipLowWater),
+    conwipHighWater: toNullableFiniteNumber(r.conwipHighWater),
+    defaultAdapter: toStr(r.defaultAdapter, "none") || "none",
+    configuredReviewers: toStrArray(r.configuredReviewers),
+    executionMode: toStr(r.executionMode, "none") || "none",
+    runnerDefault: toStr(r.runnerDefault, "none") || "none",
+  });
+}
+
 export function sanitizeRepoConventions(
   raw: readonly RepoConventionSummary[],
 ): readonly RepoConventionSummary[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
-  return Object.freeze(
-    raw.map((entry) => {
-      const r = asRecord(entry);
-      return Object.freeze({
-        repository: toStr(r.repository, "unknown"),
-        hasAutomationConfig: isExplicitTrue(r.hasAutomationConfig),
-        configValid: isExplicitTrue(r.configValid),
-        configError:
-          typeof r.configError === "string" && r.configError.trim() !== "" ? r.configError : null,
-        enabledStages: toStrArray(r.enabledStages),
-        disabledStages: toStrArray(r.disabledStages),
-        conwipEnabled: isExplicitTrue(r.conwipEnabled),
-        conwipLowWater: toNullableFiniteNumber(r.conwipLowWater),
-        conwipHighWater: toNullableFiniteNumber(r.conwipHighWater),
-        defaultAdapter: toStr(r.defaultAdapter, "none") || "none",
-        configuredReviewers: toStrArray(r.configuredReviewers),
-        executionMode: toStr(r.executionMode, "none") || "none",
-        runnerDefault: toStr(r.runnerDefault, "none") || "none",
-      });
-    }),
-  );
+  return Object.freeze(raw.map(sanitizeSingleRepoConvention));
 }
 
 const VALID_DISCOVERY_MODES = new Set(["org", "configured", "offline"]);
-const COLLECTION_STATES = new Set(["active", "paused", "budget-reserve"]);
 
 function sanitizeCollection(raw: unknown): CollectionStatus | null {
   const r = asRecord(raw);
   const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
-  if (!COLLECTION_STATES.has(String(r.state)) || pollIntervalMs === null) {
-    return null;
-  }
-  return Object.freeze({
-    state: r.state as CollectionStatus["state"],
-    enabled: !isExplicitFalse(r.enabled),
+  if (pollIntervalMs === null) return null;
+  const base = {
     pollIntervalMs,
     budgetReserve: toFiniteNumber(r.budgetReserve),
-    source: r.source === "app" ? "app" : "config",
+    source: r.source === "app" ? ("app" as const) : ("config" as const),
     message: toStr(r.message),
     ...(typeof r.updatedAt === "string" ? { updatedAt: r.updatedAt } : {}),
-    ...(typeof r.resumeAt === "string" ? { resumeAt: r.resumeAt } : {}),
-  });
+  };
+  if (r.state === "paused") {
+    return Object.freeze({ ...base, state: "paused" as const, enabled: false as const });
+  }
+  if (r.state === "budget-reserve") {
+    return Object.freeze({
+      ...base,
+      state: "budget-reserve" as const,
+      enabled: true as const,
+      ...(typeof r.resumeAt === "string" ? { resumeAt: r.resumeAt } : {}),
+    });
+  }
+  if (r.state === "active") {
+    return Object.freeze({ ...base, state: "active" as const, enabled: true as const });
+  }
+  return null;
+}
+
+function sanitizeCollectorExtras(r: Record<string, unknown>): Partial<CollectorMetadata> {
+  const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
+  const cycleCount = toNullableFiniteNumber(r.cycleCount);
+  const org = optTrimmed(r.org);
+  const tokenSource = optTrimmed(r.tokenSource);
+  return {
+    ...(typeof r.startedAt === "string" ? { startedAt: r.startedAt } : {}),
+    ...(typeof r.latestEventAt === "string" ? { latestEventAt: r.latestEventAt } : {}),
+    ...(typeof r.completedAt === "string" ? { completedAt: r.completedAt } : {}),
+    ...(typeof r.lastSuccessAt === "string" ? { lastSuccessAt: r.lastSuccessAt } : {}),
+    ...(typeof r.since === "string" ? { since: r.since } : {}),
+    ...(typeof r.cacheEntries === "number" ? { cacheEntries: toFiniteNumber(r.cacheEntries) } : {}),
+    ...(org ? { org } : {}),
+    ...(pollIntervalMs !== null && pollIntervalMs > 0 ? { pollIntervalMs } : {}),
+    ...(tokenSource ? { tokenSource } : {}),
+    ...(cycleCount === null ? {} : { cycleCount: toFiniteNumber(cycleCount) }),
+  };
 }
 
 export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMetadata {
@@ -108,27 +197,16 @@ export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMeta
       });
     }),
   );
-  const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
-  const cycleCount = toNullableFiniteNumber(r.cycleCount);
   const collection = sanitizeCollection(r.collection);
-
   return Object.freeze({
     discoveryMode: mode,
     ...(collection ? { collection } : {}),
-    ...(typeof r.startedAt === "string" ? { startedAt: r.startedAt } : {}),
-    ...(typeof r.latestEventAt === "string" ? { latestEventAt: r.latestEventAt } : {}),
-    ...(typeof r.completedAt === "string" ? { completedAt: r.completedAt } : {}),
-    ...(typeof r.lastSuccessAt === "string" ? { lastSuccessAt: r.lastSuccessAt } : {}),
-    ...(typeof r.since === "string" ? { since: r.since } : {}),
-    ...(typeof r.cacheEntries === "number" ? { cacheEntries: toFiniteNumber(r.cacheEntries) } : {}),
+    ...sanitizeCollectorExtras(r),
     ...(Array.isArray(r.historyLimits)
       ? {
           historyLimits: r.historyLimits.map((entry) => {
             const e = asRecord(entry);
-            return {
-              repository: toStr(e.repository),
-              message: toStr(e.message),
-            };
+            return { repository: toStr(e.repository), message: toStr(e.message) };
           }),
         }
       : {}),
@@ -139,13 +217,39 @@ export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMeta
           ),
         }
       : {}),
-    ...(typeof r.org === "string" && r.org.trim() !== "" ? { org: r.org.trim() } : {}),
-    ...(pollIntervalMs !== null && pollIntervalMs > 0 ? { pollIntervalMs } : {}),
-    ...(typeof r.tokenSource === "string" && r.tokenSource.trim() !== ""
-      ? { tokenSource: r.tokenSource.trim() }
-      : {}),
-    ...(cycleCount === null ? {} : { cycleCount: toFiniteNumber(cycleCount) }),
     errors,
+  });
+}
+
+function sanitizeMainRedIntervals(raw: unknown): readonly MainRedInterval[] {
+  if (!Array.isArray(raw)) return Object.freeze([]);
+  const intervals: MainRedInterval[] = [];
+  for (const iv of raw) {
+    const ivRec = asRecord(iv);
+    const startAt = toStr(ivRec.startAt).trim();
+    const endAt = toStr(ivRec.endAt).trim();
+    const spanMs = toNullableFiniteNumber(ivRec.durationMs);
+    if (!startAt || !endAt || spanMs === null || spanMs < 0) continue;
+    intervals.push(Object.freeze({ startAt, endAt, durationMs: Math.round(spanMs) }));
+  }
+  return Object.freeze(intervals);
+}
+
+function sanitizeSingleMainRedRepo(entry: unknown): RepoMainRedBreakdown | null {
+  const rec = asRecord(entry);
+  const repository = toStr(rec.repository).trim();
+  const durationMs = toNullableFiniteNumber(rec.durationMs);
+  if (!repository || durationMs === null || durationMs < 0) return null;
+  const currentlyRed = typeof rec.currentlyRed === "boolean" ? rec.currentlyRed : undefined;
+  const rollsOffAt = optNullableTrimmed(rec.rollsOffAt);
+  const nextRollOffAt = optNullableTrimmed(rec.nextRollOffAt);
+  return Object.freeze({
+    repository,
+    durationMs: Math.round(durationMs),
+    intervals: sanitizeMainRedIntervals(rec.intervals),
+    ...(currentlyRed === undefined ? {} : { currentlyRed }),
+    ...(rollsOffAt === undefined ? {} : { rollsOffAt }),
+    ...(nextRollOffAt === undefined ? {} : { nextRollOffAt }),
   });
 }
 
@@ -153,43 +257,8 @@ export function sanitizeMainRedByRepo(raw: unknown): readonly RepoMainRedBreakdo
   if (!Array.isArray(raw)) return Object.freeze([]);
   const out: RepoMainRedBreakdown[] = [];
   for (const entry of raw) {
-    const rec = asRecord(entry);
-    const repository = toStr(rec.repository).trim();
-    const durationMs = toNullableFiniteNumber(rec.durationMs);
-    if (!repository || durationMs === null || durationMs < 0) continue;
-    const rawIntervals = Array.isArray(rec.intervals) ? rec.intervals : [];
-    const intervals: MainRedInterval[] = [];
-    for (const iv of rawIntervals) {
-      const ivRec = asRecord(iv);
-      const startAt = toStr(ivRec.startAt).trim();
-      const endAt = toStr(ivRec.endAt).trim();
-      const spanMs = toNullableFiniteNumber(ivRec.durationMs);
-      if (!startAt || !endAt || spanMs === null || spanMs < 0) continue;
-      intervals.push(Object.freeze({ startAt, endAt, durationMs: Math.round(spanMs) }));
-    }
-    const currentlyRed = typeof rec.currentlyRed === "boolean" ? rec.currentlyRed : undefined;
-    const rollsOffAt =
-      typeof rec.rollsOffAt === "string" && rec.rollsOffAt.trim() !== ""
-        ? rec.rollsOffAt.trim()
-        : rec.rollsOffAt === null
-          ? null
-          : undefined;
-    const nextRollOffAt =
-      typeof rec.nextRollOffAt === "string" && rec.nextRollOffAt.trim() !== ""
-        ? rec.nextRollOffAt.trim()
-        : rec.nextRollOffAt === null
-          ? null
-          : undefined;
-    out.push(
-      Object.freeze({
-        repository,
-        durationMs: Math.round(durationMs),
-        intervals: Object.freeze(intervals),
-        ...(currentlyRed === undefined ? {} : { currentlyRed }),
-        ...(rollsOffAt === undefined ? {} : { rollsOffAt }),
-        ...(nextRollOffAt === undefined ? {} : { nextRollOffAt }),
-      }),
-    );
+    const sanitized = sanitizeSingleMainRedRepo(entry);
+    if (sanitized) out.push(sanitized);
   }
   out.sort((a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository));
   return Object.freeze(out);
@@ -232,33 +301,31 @@ export function sanitizeBudgetState(raw: RateLimitBudgetState): RateLimitBudgetS
   });
 }
 
+function sanitizeSingleDemotion(entry: unknown): UnattendedMergeDemotion | null {
+  const rec = asRecord(entry);
+  const num = toNullableFiniteNumber(rec.number);
+  if (num === null || num <= 0) return null;
+  const rawUrl = optTrimmed(rec.url);
+  const url = rawUrl && /^https?:\/\//iu.test(rawUrl) ? rawUrl : undefined;
+  const createdAt = optTrimmed(rec.createdAt);
+  return Object.freeze({
+    number: Math.trunc(num),
+    signal: toStr(rec.signal, "unknown").trim() || "unknown",
+    sha: toStr(rec.sha).trim(),
+    title: toStr(rec.title, `Demotion #${Math.trunc(num)}`),
+    ...(url ? { url } : {}),
+    ...(createdAt ? { createdAt } : {}),
+  });
+}
+
 export function sanitizeUnattendedMergeDemotions(
   raw: unknown,
 ): readonly UnattendedMergeDemotion[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
   const out: UnattendedMergeDemotion[] = [];
   for (const entry of raw) {
-    const rec = asRecord(entry);
-    const num = toNullableFiniteNumber(rec.number);
-    if (num === null || num <= 0) continue;
-    const url =
-      typeof rec.url === "string" && /^https?:\/\//iu.test(rec.url.trim())
-        ? rec.url.trim()
-        : undefined;
-    const createdAt =
-      typeof rec.createdAt === "string" && rec.createdAt.trim() !== ""
-        ? rec.createdAt.trim()
-        : undefined;
-    out.push(
-      Object.freeze({
-        number: Math.trunc(num),
-        signal: toStr(rec.signal, "unknown").trim() || "unknown",
-        sha: toStr(rec.sha).trim(),
-        title: toStr(rec.title, `Demotion #${Math.trunc(num)}`),
-        ...(url ? { url } : {}),
-        ...(createdAt ? { createdAt } : {}),
-      }),
-    );
+    const item = sanitizeSingleDemotion(entry);
+    if (item) out.push(item);
   }
   return out.length > 0 ? Object.freeze(out) : undefined;
 }
