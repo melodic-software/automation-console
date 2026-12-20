@@ -48,12 +48,28 @@ export function parseSettingsForm(body: string): CollectionSettingsUpdate {
   throw new RangeError("no collection setting given");
 }
 
-/** Keep redirects on this server: a single-slash relative path of visible ASCII. */
 function safeReturnPath(raw: string | null): string {
   return raw && /^\/(?![/\\])[\x21-\x7e]*$/u.test(raw) && !raw.includes("\\") ? raw : "/";
 }
 
-export interface SettingsPostOptions {
+function acceptsHtml(headers: http.IncomingHttpHeaders): boolean {
+  const accept = typeof headers.accept === "string" ? headers.accept : "";
+  return /(?:^|,)\s*text\/html\b/iu.test(accept);
+}
+
+function appendFlashParam(returnPath: string, flash: string): string {
+  const safe = safeReturnPath(returnPath);
+  const hashIdx = safe.indexOf("#");
+  const base = hashIdx >= 0 ? safe.slice(0, hashIdx) : safe;
+  const hash = hashIdx >= 0 ? safe.slice(hashIdx) : "";
+  const qIdx = base.indexOf("?");
+  const pathname = qIdx >= 0 ? base.slice(0, qIdx) : base;
+  const params = new URLSearchParams(qIdx >= 0 ? base.slice(qIdx + 1) : "");
+  params.set("flash", flash);
+  return `${pathname}?${params.toString()}${hash}`;
+}
+
+interface SettingsPostOptions {
   readonly port: number;
   readonly csrfToken: string;
   readonly apply: (change: CollectionSettingsUpdate) => void;
@@ -66,13 +82,19 @@ export interface SettingsPostOptions {
   readonly redirect: (location: string) => void;
 }
 
-function applySettingsBody(
+function processSettingsBody(
   body: string,
-  hasHeaderToken: boolean,
+  headerTokenPresent: boolean,
+  wantsHtml: boolean,
   options: SettingsPostOptions,
 ): void {
   const form = new URLSearchParams(body);
-  if (!hasHeaderToken && !verifyCsrfToken(options.csrfToken, form.get("_csrf"))) {
+  const returnPath = safeReturnPath(form.get("return"));
+  if (!headerTokenPresent && !verifyCsrfToken(options.csrfToken, form.get("_csrf"))) {
+    if (wantsHtml) {
+      options.redirect(appendFlashParam(returnPath, "csrf-expired"));
+      return;
+    }
     options.sendError(
       403,
       "FORBIDDEN_CSRF",
@@ -85,6 +107,10 @@ function applySettingsBody(
     options.apply(parseSettingsForm(body));
   } catch (error) {
     const isValidation = error instanceof RangeError;
+    if (wantsHtml && isValidation) {
+      options.redirect(appendFlashParam(returnPath, "settings-error"));
+      return;
+    }
     options.sendError(
       isValidation ? 400 : 500,
       isValidation ? "BAD_REQUEST" : "INTERNAL_ERROR",
@@ -92,7 +118,7 @@ function applySettingsBody(
     );
     return;
   }
-  options.redirect(safeReturnPath(form.get("return")));
+  options.redirect(wantsHtml ? appendFlashParam(returnPath, "settings-saved") : returnPath);
 }
 
 /** Handle one `POST /settings` request end to end. */
@@ -102,12 +128,17 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
     options.sendError(403, "FORBIDDEN_ORIGIN", "Forbidden (cross-origin settings change)");
     return;
   }
+  const wantsHtml = acceptsHtml(req.headers);
   const headerToken = readConsoleTokenHeader(req.headers);
   if (
     headerToken.present &&
     (!headerToken.validShape || !verifyCsrfToken(options.csrfToken, headerToken.value))
   ) {
     req.resume();
+    if (wantsHtml) {
+      options.redirect(appendFlashParam("/", "csrf-expired"));
+      return;
+    }
     options.sendError(
       403,
       "FORBIDDEN_CSRF",
@@ -124,10 +155,14 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
   }
   void readBoundedBody(req, MAX_BODY_BYTES).then((result) => {
     if (!result.ok) {
+      if (wantsHtml) {
+        options.redirect(appendFlashParam("/", "settings-error"));
+        return;
+      }
       const code: HttpErrorCode = result.status === 413 ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST";
       options.sendError(result.status, code, result.error);
       return;
     }
-    applySettingsBody(result.body, headerToken.present, options);
+    processSettingsBody(result.body, headerToken.present, wantsHtml, options);
   });
 }

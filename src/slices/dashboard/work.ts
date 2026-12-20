@@ -1,170 +1,36 @@
-import type {
-  BottleneckFinding,
-  RepoConventionSummary,
-  RepoFleetStatus,
-} from "../../shared/types.ts";
-import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { categoryName, repositorySpans } from "./evidence.ts";
-import { formatDurationMs as duration } from "./formatters.ts";
-import { type Query, target } from "./query.ts";
-import { badge, type Listing, type Row } from "./records.ts";
-import { resolveLifecycleStageId } from "./stage-taxonomy.ts";
+/**
+ * Hub 2 (PRs & Checks): Pull Requests and Alerts pure SSR renderers.
+ */
 
-export function inScope(q: Query, repo?: string) {
-  return !q.repo || repo === q.repo;
-}
-export function shortName(vm: Model, repo: string) {
-  const leaf = repo.split("/").at(-1) ?? repo;
-  return vm.snapshot.status.repositories.some(
-    (r) => r.repository !== repo && r.repository.endsWith(`/${leaf}`),
-  )
-    ? repo
-    : leaf;
-}
-function focus(q: Query, repo: string) {
+import type { BottleneckFinding, PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
+import { mainBranch, slowChecks } from "./checks-view.ts";
+import { categoryLabel } from "./copy-vocabulary.ts";
+import type { DashboardViewModel as Model } from "./dashboard-model.ts";
+import { inScope, repositorySpans, shortName } from "./evidence.ts";
+import { formatDurationMs as duration } from "./formatters.ts";
+import { type Query, rawTarget, target } from "./query.ts";
+import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
+import { issueCount, renderReposHub, repositories } from "./repos-view.ts";
+import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
+
+export { inScope, issueCount, renderReposHub, repositories, shortName };
+
+function focusLink(q: Query, repo: string): string {
   return q.repo ? "" : `<a href="${target(q, "overview", { repo })}">Focus repository</a>`;
 }
-function configType(c: RepoConventionSummary) {
-  if (!c.hasAutomationConfig) return "Not configured";
-  if (!c.configValid) return "Invalid";
-  if (c.enabledStages.includes("work") || c.enabledStages.includes("work-implementation")) {
-    return "Work configured";
-  }
-  if (
-    c.enabledStages.length === 1 &&
-    (c.enabledStages[0] === "checks" || c.enabledStages[0] === "repository-checks")
-  ) {
-    return "Checks only";
-  }
-  return "Other stages";
-}
-export function issueCount(r: RepoFleetStatus) {
-  if (r.stale) return `${r.openReadyIssues} (stale)`;
-  if (r.gaps?.some((g) => g.source === "Issues"))
-    return r.openReadyIssues ? `≥${r.openReadyIssues}` : "Unknown";
-  return r.openReadyIssues;
-}
-function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
-  const repo = r.repository;
-  const config = vm.repoConventions.find((c) => c.repository === repo);
-  const wip = `${r.activeWipSlots}/${r.maxConcurrent}`;
-  const over = r.activeWipSlots > r.maxConcurrent;
-  const filters = [r.prCount ? "Open PRs" : "No PRs"];
-  if (r.gaps?.length || r.stale) filters.push("Incomplete");
-  if (over) filters.push("Over limit");
-  if (r.blockedCount) filters.push("Blocked");
-  if (r.openReadyIssues) filters.push("Ready issues");
-  return {
-    id: repo,
-    cells: [
-      shortName(vm, repo) + (r.stale ? " (stale)" : r.gaps?.length ? " (partial)" : ""),
-      r.prCount,
-      r.readyCount,
-      r.waitingCount,
-      r.blockedCount ? badge(r.blockedCount, "danger") : 0,
-      over ? badge(wip, "warn") : wip,
-      issueCount(r),
-    ],
-    filter: filters,
-    group: config ? configType(config) : "Unknown",
-    fields: {
-      Repository: repo,
-      "Open PRs": r.prCount,
-      "Ready / waiting / blocked": `${r.readyCount} / ${r.waitingCount} / ${r.blockedCount}`,
-      "PRs / limit": wip + (r.defaultLimit ? " (default limit)" : ""),
-      Coverage: r.stale ? "Stale" : r.gaps?.map((g) => g.reason).join(" · ") || "No gaps reported",
-      "Last complete read": r.lastSuccessAt ?? "Unknown",
-      "Claimed / available": `${r.activeWipSlots} active / ${Math.max(0, r.maxConcurrent - r.activeWipSlots)} available${r.defaultLimit ? " (default limit)" : ""}`,
-      "Ready issues": issueCount(r),
-      "Next PR": r.frontierPr ? `#${r.frontierPr}` : "Not reported",
-      "Oldest PR": duration(r.oldestPrAgeMs ?? null),
-      "CI regressions": r.ciRegressions.join(", ") || "None",
-      "Unattended merge disabled":
-        r.unattendedMergeDemotions?.map((x) => `#${x.number}`).join(", ") || "None",
-      Observed: r.observedAt,
-    },
-    links:
-      focus(q, repo) +
-      `<a href="${target(q, "pulls", { repo })}">Pull requests</a><a href="${target(q, "configuration", { repo })}">Configuration</a><a href="${target(q, "alerts", { repo })}">Alerts</a>`,
-  };
-}
-export function repositories(vm: Model, q: Query): Listing {
-  const rows = vm.snapshot.status.repositories
-    .filter((r) => inScope(q, r.repository))
-    .sort(
-      (a, b) =>
-        b.blockedCount - a.blockedCount ||
-        b.prCount - a.prCount ||
-        a.repository.localeCompare(b.repository),
-    );
-  return {
-    columns: ["Repository", "PRs", "Ready", "Wait", "Blocked", "PRs / limit", "Issues"],
-    rows: rows.map((r) => repoRow(vm, q, r)),
-    filter: "Activity",
-    group: "Workflow",
-  };
-}
-function latestWork(vm: Model, repo: string) {
-  const dates = repositorySpans(vm, repo)
-    .filter((s) => resolveLifecycleStageId(s.stage, s.lane) === "work")
-    .map((s) => s.recordedAt);
-  return dates.sort().at(-1) ?? "No attributed work in this history";
-}
-export function configuration(vm: Model, q: Query): Listing {
-  return {
-    columns: ["Repository", "Config", "Workflow", "Stages", "Runner"],
-    filter: "Workflow",
-    group: "Enabled stage",
-    note: "Configuration describes requested stages. Organization and repository permissions are not collected.",
-    empty: "No configuration was reported for this scope.",
-    rows: vm.repoConventions
-      .filter((c) => inScope(q, c.repository))
-      .map((c) => {
-        const valid = c.hasAutomationConfig && c.configValid;
-        const status = c.hasAutomationConfig ? (valid ? "Valid" : "Invalid") : "Missing";
-        return {
-          id: c.repository,
-          filter: configType(c),
-          group: [...c.enabledStages],
-          cells: [
-            shortName(vm, c.repository),
-            badge(status, valid ? "ok" : "warn"),
-            configType(c),
-            c.enabledStages.length,
-            c.runnerDefault,
-          ],
-          fields: {
-            Repository: c.repository,
-            Configuration: c.configError || status,
-            "Organization switch": "Unknown",
-            "Repository switch": "Unknown",
-            "Eligible to run": "Unknown",
-            "Last work span": latestWork(vm, c.repository),
-            "Enabled stages": c.enabledStages.join(" · ") || "None",
-            "Disabled stages": c.disabledStages.join(" · ") || "None",
-            CONWIP: `${c.conwipEnabled ? "On" : "Off"} · low ${c.conwipLowWater ?? "n/a"} · high ${c.conwipHighWater ?? "n/a"}`,
-            Adapter: c.defaultAdapter,
-            Reviewers: c.configuredReviewers.join(" · ") || "None",
-            Mode: c.executionMode,
-            Runner: c.runnerDefault,
-          },
-          links:
-            focus(q, c.repository) +
-            `<a href="${target(q, "activity", { repo: c.repository })}">View activity</a>`,
-        };
-      }),
-  };
-}
-function numberOf(a: BottleneckFinding) {
+
+function numberOf(a: BottleneckFinding): string | undefined {
   return /\bPR\s+#(\d+)\b/iu.exec(a.summary)?.[1];
 }
-export function alertsFor(vm: Model, q: Query) {
+
+export function alertsFor(vm: Model, q: Query): BottleneckFinding[] {
   const rank = { high: 0, medium: 1, low: 2 };
   return vm.snapshot.bottlenecks.bottlenecks
     .filter((a) => inScope(q, a.repository))
     .sort((a, b) => rank[a.severity] - rank[b.severity]);
 }
-export function alertTitle(a: BottleneckFinding) {
+
+export function alertTitle(a: BottleneckFinding): string {
   const pr = numberOf(a);
   if (a.category === "draft-pr" && pr) return `Draft PR #${pr}`;
   if (
@@ -172,15 +38,58 @@ export function alertTitle(a: BottleneckFinding) {
     pr &&
     a.summary.includes("blocked on ci:") &&
     /failed/iu.test(a.summary)
-  )
+  ) {
     return `PR #${pr} failed CI`;
-  if (a.category === "tokens" && a.id === "kpi-max-turns")
+  }
+  if (a.category === "tokens" && a.id === "kpi-max-turns") {
     return `${a.metricValue} runs reached the turn limit`;
+  }
   return a.summary.length > 90 ? `${a.summary.slice(0, 87)}…` : a.summary;
 }
-export function alerts(vm: Model, q: Query): Listing {
+
+function buildAlertLinks(q: Query, a: BottleneckFinding, repo: string): string {
+  const pr = numberOf(a);
+  const parts: string[] = [];
+  if (repo) parts.push(focusLink(q, repo));
+  if (pr && repo) {
+    parts.push(`<a href="${target(q, "pulls", { repo, open: `${repo}#${pr}` })}">Inspect PR</a>`);
+  }
+  if (a.id === "kpi-max-turns") {
+    parts.push(`<a href="${target(q, "spend", { tab: "limits" })}">Turn limit costs</a>`);
+  }
+  if (a.category === "perf-budget") {
+    parts.push(`<a href="${target(q, "pulls", { tab: "slow" })}">Slow checks</a>`);
+  }
+  return parts.join("");
+}
+
+function buildAlertRow(vm: Model, q: Query, a: BottleneckFinding): Row {
+  const repo = a.repository && a.repository !== "fleet" ? a.repository : "";
+  const sevTone = a.severity === "high" ? "danger" : a.severity === "medium" ? "warn" : "neutral";
+  return {
+    id: a.id,
+    cells: [
+      alertTitle(a),
+      badge(a.severity, sevTone),
+      repo ? shortName(vm, repo) : "Fleet",
+      categoryLabel(a.category),
+    ],
+    filter: a.severity,
+    group: categoryLabel(a.category),
+    fields: {
+      Finding: a.summary,
+      Scope: repo || "Fleet",
+      "Category ID": a.category,
+      ID: a.id,
+    },
+    links: buildAlertLinks(q, a, repo),
+  };
+}
+
+function alerts(vm: Model, q: Query): Listing {
   const rows = alertsFor(vm, q);
   return {
+    title: "Alerts",
     columns: ["Finding", "Severity", "Scope", "Category"],
     filter: "Severity",
     group: "Category",
@@ -189,104 +98,268 @@ export function alerts(vm: Model, q: Query): Listing {
         .map((level) => `${rows.filter((a) => a.severity === level).length} ${level}`)
         .join(" · ") + (q.repo ? " · Directly attributed alerts only" : ""),
     empty: "No alerts assigned to this scope.",
-    rows: rows.map((a) => {
-      const repo = a.repository && a.repository !== "fleet" ? a.repository : "";
-      const pr = numberOf(a);
-      let links = repo ? focus(q, repo) : "";
-      if (pr && repo)
-        links += `<a href="${target(q, "pulls", { repo, open: `${repo}#${pr}`, q: `#${pr}` })}">Inspect PR</a>`;
-      if (a.id === "kpi-max-turns")
-        links += `<a href="${target(q, "limits")}">Turn limit costs</a>`;
-      if (a.category === "perf-budget") links += `<a href="${target(q, "slow")}">Slow checks</a>`;
-      return {
-        id: a.id,
-        cells: [
-          alertTitle(a),
-          badge(
-            a.severity,
-            a.severity === "high" ? "danger" : a.severity === "medium" ? "warn" : "neutral",
-          ),
-          repo ? shortName(vm, repo) : "Combined",
-          categoryName(a.category),
-        ],
-        filter: a.severity,
-        group: categoryName(a.category),
-        fields: {
-          Finding: a.summary,
-          Scope: repo || "Combined",
-          "Category ID": a.category,
-          ID: a.id,
-        },
-        links,
-      };
-    }),
+    rows: rows.map((a) => buildAlertRow(vm, q, a)),
   };
 }
+
+const TIER_HUMAN_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  conflicts: "Merge conflicts",
+  threads: "Unresolved review threads",
+  ci: "CI check failure",
+  "merge-gate": "Merge gate policy",
+});
+
+function buildPrUrl(repo: string, prNumber: number): string | null {
+  if (!/^[^/\s]+\/[^/\s]+$/u.test(repo)) return null;
+  return sanitizeExternalHref(`https://github.com/${repo}/pull/${prNumber}`);
+}
+
+function findPrRunId(vm: Model, repo: string, prNumber: number): string | null {
+  const idText = String(prNumber);
+  for (const span of repositorySpans(vm, repo)) {
+    if (span.runId && span.entityId === idText) return span.runId;
+  }
+  return null;
+}
+
+function prPriorityRank(status: string, hasRegression: boolean, ownerGate: boolean): number {
+  if (status === "Blocked" && hasRegression) return 0;
+  if (status === "Blocked") return 1;
+  if (status === "Waiting" && ownerGate) return 2;
+  if (status === "Waiting") return 3;
+  return 4;
+}
+
+function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
+  readonly status: "Blocked" | "Ready" | "Waiting";
+  readonly tone: "ok" | "warn" | "danger";
+  readonly reason: string;
+  readonly concise: string;
+} {
+  if (v.status === "BLOCKED") {
+    const reasons = v.reasons ?? [];
+    return {
+      status: "Blocked",
+      tone: "danger",
+      reason: reasons.join(" · "),
+      concise: reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier,
+    };
+  }
+  if (v.status === "READY") {
+    return { status: "Ready", tone: "ok", reason: "Ready", concise: "All checks passing" };
+  }
+  const concise = v.ownerGatePending
+    ? "Owner approval pending"
+    : v.pendingChecks.length > 0
+      ? `${v.pendingChecks.length} pending checks`
+      : "Waiting on checks";
+  return {
+    status: "Waiting",
+    tone: "warn",
+    reason: (v.pendingChecks ?? []).join(" · "),
+    concise,
+  };
+}
+
+function buildPrActionsHtml(
+  repo: string,
+  prNumber: number,
+  ghUrl: string | null,
+  runId: string | null,
+): string {
+  const pr = `#${prNumber}`;
+  const ghLink = ghUrl
+    ? `<a class="action-link" href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open <span aria-hidden="true">↗</span></a>`
+    : "";
+  const inspectBtn = runId
+    ? `<button type="button" class="btn-secondary btn-sm" data-inspect-run="${esc(runId)}" data-inspect-mode="transcript" aria-label="Inspect run ${esc(runId)} for ${pr}">Inspect Run</button>`
+    : "";
+  const hilBtn = `<button type="button" class="btn-secondary btn-sm" data-hil-prefill data-hil-repo="${esc(repo)}" data-hil-kind="pull_request" data-hil-number="${prNumber}" aria-label="Open HIL controls for ${esc(repo)} ${pr}">HIL</button>`;
+  return `<div class="pr-actions">${ghLink}${inspectBtn}${hilBtn}</div>`;
+}
+
+function buildPrLabel(
+  prNumber: number,
+  ts: PrTimestampInput | undefined,
+  primaryAlert: BottleneckFinding | undefined,
+): string {
+  const pr = `#${prNumber}`;
+  const rawTitle = ts?.title?.trim();
+  if (rawTitle) {
+    const cleaned = rawTitle
+      .replace(new RegExp(`^(?:PR\\s*)?#${prNumber}\\b[:\\s-]*`, "iu"), "")
+      .trim();
+    return cleaned ? `${pr} ${cleaned}` : pr;
+  }
+  if (!primaryAlert) return pr;
+  const title = alertTitle(primaryAlert);
+  if (new RegExp(`\\bPR\\s+#${prNumber}\\b`, "iu").test(title)) return title;
+  return `${pr} ${title}`;
+}
+
+function computePrAgeMs(ts: PrTimestampInput | undefined, observedAtIso: string): number | null {
+  if (!ts?.createdAt) return null;
+  const created = Date.parse(ts.createdAt);
+  const observed = Date.parse(observedAtIso);
+  if (!Number.isFinite(created) || !Number.isFinite(observed)) return null;
+  return Math.max(0, observed - created);
+}
+
+interface PrRowInput {
+  readonly vm: Model;
+  readonly q: Query;
+  readonly repoStatus: RepoFleetStatus;
+  readonly verdict: RepoFleetStatus["verdicts"][number];
+  readonly findings: readonly BottleneckFinding[];
+  readonly showAgeColumn: boolean;
+}
+
+function buildPrLinks(
+  q: Query,
+  repo: string,
+  ghUrl: string | null,
+  primaryAlert: BottleneckFinding | undefined,
+): string {
+  const gh = ghUrl
+    ? `<a href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub <span aria-hidden="true">↗</span></a>`
+    : "";
+  const alert = primaryAlert
+    ? `<a href="${target(q, "pulls", { tab: "alerts", repo, open: primaryAlert.id })}">PR alert</a>`
+    : "";
+  return focusLink(q, repo) + gh + alert;
+}
+
+function resolvePrAgeText(ts: PrTimestampInput | undefined, r: RepoFleetStatus, vm: Model): string {
+  return duration(computePrAgeMs(ts, r.observedAt || vm.observedAt));
+}
+
+function buildPrMiddleCells(
+  scopedRepo: boolean,
+  showAgeColumn: boolean,
+  repoShort: string,
+  ageText: string,
+): readonly string[] {
+  if (scopedRepo) return [ageText];
+  return showAgeColumn ? [repoShort, ageText] : [repoShort];
+}
+
+function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: Row } {
+  const { vm, q, repoStatus: r, verdict: v, findings, showAgeColumn } = input;
+  const repo = r.repository;
+  const pr = `#${v.number}`;
+  const ts = (r.prTimestamps ?? []).find((item) => item.number === v.number);
+  const prAlerts = findings.filter(
+    (x) => x.repository === repo && numberOf(x) === String(v.number),
+  );
+  const primaryAlert = prAlerts[0];
+  const info = prReasonDetails(v);
+  const ghUrl = (ts?.url ? sanitizeExternalHref(ts.url) : null) ?? buildPrUrl(repo, v.number);
+  const hasRegression = r.ciRegressions.includes(v.number);
+  const prLabel = buildPrLabel(v.number, ts, primaryAlert);
+  const ageText = resolvePrAgeText(ts, r, vm);
+  const actions = rawCell(
+    buildPrActionsHtml(repo, v.number, ghUrl, findPrRunId(vm, repo, v.number)),
+    `${repo} ${pr}`,
+  );
+  const repoShort = shortName(vm, repo);
+  const middle = buildPrMiddleCells(Boolean(q.repo), showAgeColumn, repoShort, ageText);
+
+  return {
+    rank: prPriorityRank(info.status, hasRegression, v.status === "WAITING" && v.ownerGatePending),
+    row: {
+      id: repo + pr,
+      filter: info.status,
+      group: q.repo ? (primaryAlert?.severity ?? "None") : repoShort,
+      prCommandItem: {
+        label: `${repoShort} ${prLabel}`,
+        href: rawTarget(q, "pulls", { tab: "pulls", open: repo + pr }),
+      },
+      cells: [prLabel, badge(info.status, info.tone), ...middle, info.concise, actions],
+      fields: {
+        Repository: repo,
+        Status: info.status,
+        Age: ageText,
+        "GitHub PR": ghUrl ?? pr,
+        "Reported details": info.reason || "None reported",
+        Alerts: prAlerts.map((a) => a.summary).join(" · ") || "None",
+        "Head commit": v.headSha,
+        "Next PR": v.number === r.frontierPr ? "Yes" : "No",
+        "CI regression": hasRegression ? "Yes" : "No",
+        Observed: r.observedAt,
+      },
+      links: buildPrLinks(q, repo, ghUrl, primaryAlert),
+    },
+  };
+}
+
 export function pulls(vm: Model, q: Query): Listing {
-  const rows: Row[] = [];
   const findings = alertsFor(vm, q);
-  for (const r of vm.snapshot.status.repositories.filter((x) => inScope(q, x.repository))) {
-    const repo = r.repository;
+  const scopedRepos = vm.snapshot.status.repositories.filter((x) => inScope(q, x.repository));
+  const showAgeColumn = scopedRepos.some((r) =>
+    (r.prTimestamps ?? []).some((ts) => Boolean(ts.createdAt)),
+  );
+  const scored: { readonly rank: number; readonly row: Row }[] = [];
+  for (const r of scopedRepos) {
     for (const v of r.verdicts) {
       if (!v || !Number.isInteger(v.number)) continue;
-      const pr = `#${v.number}`;
-      const a = findings.find((x) => x.repository === repo && numberOf(x) === String(v.number));
-      const status =
-        v.status === "BLOCKED" ? "Blocked" : v.status === "READY" ? "Ready" : "Waiting";
-      const reason =
-        v.status === "BLOCKED"
-          ? (v.reasons ?? []).join(" · ")
-          : v.status === "WAITING"
-            ? (v.pendingChecks ?? []).join(" · ")
-            : "Ready";
-      const concise =
-        v.status === "BLOCKED"
-          ? v.tier
-          : v.status === "WAITING"
-            ? v.ownerGatePending
-              ? "Owner approval"
-              : v.pendingChecks?.length
-                ? `${v.pendingChecks.length} pending checks`
-                : "Waiting"
-            : "Ready";
-      const tone = status === "Blocked" ? "danger" : status === "Ready" ? "ok" : "warn";
-      rows.push({
-        id: repo + pr,
-        filter: status,
-        group: q.repo ? (a?.severity ?? "None") : shortName(vm, repo),
-        cells: [
-          pr,
-          badge(status, tone),
-          q.repo ? concise : shortName(vm, repo),
-          q.repo ? (a?.severity ?? "None") : concise,
-        ],
-        fields: {
-          Repository: repo,
-          Status: status,
-          Evidence: r.stale
-            ? "Stale"
-            : r.gaps
-                ?.filter((g) => g.pr === v.number)
-                .map((g) => g.reason)
-                .join(" · ") || "No gaps reported",
-          Observed: r.observedAt,
-          "Reported details": reason || "None reported",
-          Alert: a?.summary ?? "None",
-          "Head commit": v.headSha,
-          "Next PR": v.number === r.frontierPr ? "Yes" : "No",
-          "CI regression": r.ciRegressions.includes(v.number) ? "Yes" : "No",
-        },
-        links:
-          focus(q, repo) +
-          (a ? `<a href="${target(q, "alerts", { repo, open: a.id, q: a.id })}">PR alert</a>` : ""),
-      });
+      scored.push(buildPrRow({ vm, q, repoStatus: r, verdict: v, findings, showAgeColumn }));
     }
   }
+  scored.sort((a, b) => a.rank - b.rank || a.row.id.localeCompare(b.row.id));
+  const columns = q.repo
+    ? [
+        "Pull request",
+        "Status",
+        { label: "Age", align: "end" as const },
+        "Reason",
+        { label: "Actions", align: "end" as const },
+      ]
+    : showAgeColumn
+      ? [
+          "Pull request",
+          "Status",
+          "Repository",
+          { label: "Age", align: "end" as const },
+          "Reason",
+          { label: "Actions", align: "end" as const },
+        ]
+      : [
+          "Pull request",
+          "Status",
+          "Repository",
+          "Reason",
+          { label: "Actions", align: "end" as const },
+        ];
   return {
-    columns: ["PR", "Status", q.repo ? "Reason" : "Repository", q.repo ? "Alert" : "Reason"],
+    title: "Pull requests",
+    columns,
     filter: "Status",
     group: q.repo ? "Alert" : "Repository",
-    rows: rows.sort((a, b) => Number(b.filter === "Blocked") - Number(a.filter === "Blocked")),
-    empty: "No open PR details reported.",
+    rows: scored.map((s) => s.row),
+    empty: "No open pull requests reported.",
   };
+}
+
+export function renderPullsHub(vm: Model, q: Query): string {
+  const tabs = [
+    { id: "pulls", label: "Pull requests" },
+    { id: "alerts", label: `Alerts (${alertsFor(vm, q).length})` },
+    { id: "slow", label: "Slow checks" },
+    { id: "main", label: "Main branch" },
+  ];
+  const tabBar = `<div class="tabs" role="tablist" aria-label="Section tabs">${tabs
+    .map(
+      (t) =>
+        `<a class="tab-btn" role="tab" href="${target(q, "pulls", { tab: t.id })}" aria-selected="${q.tab === t.id}">${esc(t.label)}</a>`,
+    )
+    .join("")}</div>`;
+  const listing =
+    q.tab === "alerts"
+      ? alerts(vm, q)
+      : q.tab === "slow"
+        ? slowChecks(vm, q)
+        : q.tab === "main"
+          ? mainBranch(vm, q)
+          : pulls(vm, q);
+  return `<div class="between"><div><h1>PRs &amp; Checks</h1><p class="muted">Pull request triage, active alerts, slow checks, and 7-day main branch stability</p></div>${tabBar}</div>${renderListing(q, listing)}`;
 }

@@ -75,24 +75,52 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
     assert.equal(res.headers.get("x-frame-options"), "DENY");
     const body = await res.text();
     assert.doesNotMatch(body, /<img src=x/u);
-    assert.match(body, /<script src="\/app\.js" defer><\/script>/u);
+    assert.match(body, /<script type="module" src="\/app\.js"><\/script>/u);
     const scriptTags = body.match(/<script\b[^>]*>[\s\S]*?<\/script>/giu) ?? [];
-    assert.deepEqual(scriptTags, ['<script src="/app.js" defer></script>']);
+    assert.deepEqual(scriptTags, ['<script type="module" src="/app.js"></script>']);
+    assert.match(body, /<link rel="stylesheet" href="\/styles\.css">/u);
     assert.doesNotMatch(body, /\bNaN\b/u);
     assert.doesNotMatch(body, /\bundefined\b/u);
     assert.doesNotMatch(body, /\u2014/u);
     assert.match(body, /data-stage="intake"/u);
     assert.match(body, /data-stage="sweep"/u);
-    assert.match(body, /data-kpi="rate-limit-headroom"/u);
+
+    const cssRes = await fetch(`${server.url}/styles.css`);
+    assert.equal(cssRes.status, 200);
+    assert.equal(cssRes.headers.get("content-type"), "text/css; charset=utf-8");
+    assert.match(await cssRes.text(), /@layer/u);
 
     const appJsRes = await fetch(`${server.url}/app.js`);
     assert.equal(appJsRes.status, 200);
     assert.equal(appJsRes.headers.get("content-type"), "application/javascript; charset=utf-8");
     const appJs = await appJsRes.text();
-    assert.match(appJs, /EventSource\('\/api\/events'\)/u);
+    assert.match(appJs, /bootConsole/u);
     assert.doesNotMatch(appJs, /\bNaN\b/u);
     assert.doesNotMatch(appJs, /\bundefined\b/u);
     assert.doesNotMatch(appJs, /\u2014/u);
+
+    const mainJsRes = await fetch(`${server.url}/app/main.js`);
+    assert.equal(mainJsRes.status, 200);
+    assert.equal(mainJsRes.headers.get("content-type"), "application/javascript; charset=utf-8");
+
+    const fragRes = await fetch(`${server.url}/api/fragment?view=pulls`);
+    assert.equal(fragRes.status, 200);
+    const fragJson = (await fragRes.json()) as {
+      readonly schemaVersion: number;
+      readonly hub: string;
+      readonly hubLabel: string;
+      readonly html: string;
+    };
+    assert.equal(fragJson.schemaVersion, 1);
+    assert.equal(fragJson.hub, "pulls");
+    assert.equal(fragJson.hubLabel, "PRs & Checks");
+    assert.match(fragJson.html, /Pull requests/u);
+
+    const reportRes = await fetch(`${server.url}/report`);
+    assert.equal(reportRes.status, 200);
+    const reportHtml = await reportRes.text();
+    assert.doesNotMatch(reportHtml, /<script\b/iu);
+    assert.match(reportHtml, /data-kpi="rate-limit-headroom"/u);
 
     const api = await fetch(`${server.url}/api/status`);
     assert.equal(api.status, 200);
@@ -213,9 +241,17 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
     assert.equal(aliasRes.headers.get("cache-control"), "no-store");
     const aliasHtml = await aliasRes.text();
     assert.doesNotMatch(aliasHtml, /http-equiv="refresh"/u);
+    assert.match(aliasHtml, /Delivery &amp; Trends/u);
     assert.match(aliasHtml, /acme\/web/u);
-    assert.match(aliasHtml, /code-review:claude/u);
     assert.equal(aliasHtml.includes("/trends.html"), false);
+
+    const reportHtml = await (await fetch(`${server.url}/report`)).text();
+    assert.match(reportHtml, /code-review:claude/u);
+    assert.match(reportHtml, /<meta http-equiv="refresh" content="30">/u);
+
+    const pausedReportHtml = await (await fetch(`${server.url}/report?pause=1`)).text();
+    assert.match(pausedReportHtml, /code-review:claude/u);
+    assert.doesNotMatch(pausedReportHtml, /http-equiv="refresh"/u);
 
     interface LiveStatePayload {
       readonly schemaVersion: number;
@@ -276,7 +312,7 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
     const rootRes2 = await fetch(`${server.url}/`);
     const rootHtml2 = await rootRes2.text();
     assert.match(rootHtml2, /2026-12-05T15:01:00Z/u);
-    assert.match(rootHtml2, /3 PRs/u);
+    assert.match(rootHtml2, /Open PRs[\s\S]*?<strong[^>]*>3<\/strong>/u);
   } finally {
     await server.close();
   }
@@ -315,7 +351,8 @@ test("web-ui renders Initializing cycle #1... and /healthz reports initializing:
     const htmlRes = await fetch(`${server.url}/`);
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
-    assert.match(html, /Initializing cycle #1\.\.\./u);
+    assert.match(html, /data-initializing="true"/u);
+    assert.match(html, /Starting first collection cycle/u);
     assert.doesNotMatch(html, /\u2014/u);
   } finally {
     await server.close();
@@ -414,11 +451,15 @@ test("web-ui exposes dodScorecard on /api/state and renders DoD scorecard + micr
       assert.equal(res.status, 200);
       const body = await res.text();
       assert.match(body, /data-section="dod-scorecard"/u);
-      assert.match(body, /data-section="perf-offenders"/u);
-      assert.match(body, /slow-e2e-matrix/u);
-      assert.match(body, /https:\/\/github\.com\/acme\/core\/actions\/runs\/7771/u);
+      assert.match(body, /data-section="spend-waste"/u);
       assert.doesNotMatch(body, /\u2014/u);
     }
+    const reportBody = await (await fetch(`${server.url}/report`)).text();
+    assert.match(reportBody, /data-section="dod-scorecard"/u);
+    assert.match(reportBody, /data-section="perf-offenders"/u);
+    assert.match(reportBody, /slow-e2e-matrix/u);
+    assert.match(reportBody, /https:\/\/github\.com\/acme\/core\/actions\/runs\/7771/u);
+    assert.doesNotMatch(reportBody, /\u2014/u);
   } finally {
     await server.close();
   }
@@ -509,14 +550,14 @@ test("web-ui exposes per-repo mainRedByRepo and runnerQueueWait on /api/state, /
     assert.equal(bJson.runnerQueueWait.sustained, true);
     assert.equal(bJson.runnerQueueWait.breachCount, 2);
 
-    const htmlRes = await fetch(`${server.url}/`);
-    assert.equal(htmlRes.status, 200);
-    const html = await htmlRes.text();
-    assert.match(html, /acme\/core 20\.0m \(1\)/u);
-    assert.match(html, /Sustained runner queue wait/u);
-    assert.doesNotMatch(html, /\bNaN\b/u);
-    assert.doesNotMatch(html, /\bundefined\b/u);
-    assert.doesNotMatch(html, /\u2014/u);
+    const reportRes = await fetch(`${server.url}/report`);
+    assert.equal(reportRes.status, 200);
+    const reportHtml = await reportRes.text();
+    assert.match(reportHtml, /acme\/core 20\.0m \(1\)/u);
+    assert.match(reportHtml, /Sustained runner queue wait/u);
+    assert.doesNotMatch(reportHtml, /\bNaN\b/u);
+    assert.doesNotMatch(reportHtml, /\bundefined\b/u);
+    assert.doesNotMatch(reportHtml, /\u2014/u);
   } finally {
     await server.close();
   }
@@ -651,16 +692,30 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
     assert.match(html, /data-section="spend-waste"/u);
-    assert.match(html, /Quota, Spend &amp; Waste Breakdown/u);
-    assert.match(html, /CacheCreate 4\.0k/u);
-    assert.match(html, /Automation \$1\.75 \/ Evals \$0\.65 \/ Maint \$0\.25/u);
-    assert.match(html, /CLAUDE_PRIMARY_OAUTH/u);
-    assert.match(html, /claude-opus-4-6/u);
-    assert.match(html, /quota-exhausted: 1/u);
     assert.equal(html.includes("sk-ant-should-never-appear"), false);
     assert.doesNotMatch(html, /\bNaN\b/u);
     assert.doesNotMatch(html, /\bundefined\b/u);
     assert.doesNotMatch(html, /\u2014/u);
+
+    const spendHtml = await (await fetch(`${server.url}/?view=spend`)).text();
+    assert.match(spendHtml, /data-section="spend-waste"/u);
+    assert.match(spendHtml, /CacheCreate: 4\.0k/u);
+    assert.match(spendHtml, /quota-exhausted: 1/u);
+    assert.equal(spendHtml.includes("sk-ant-should-never-appear"), false);
+
+    const credHtml = await (await fetch(`${server.url}/?view=spend&tab=credentials`)).text();
+    assert.match(credHtml, /CLAUDE_PRIMARY_OAUTH/u);
+    const modelHtml = await (await fetch(`${server.url}/?view=spend&tab=models`)).text();
+    assert.match(modelHtml, /claude-opus-4-6/u);
+
+    const reportHtml = await (await fetch(`${server.url}/report`)).text();
+    assert.match(reportHtml, /data-section="spend-waste"/u);
+    assert.match(reportHtml, /Quota, Spend &amp; Waste Breakdown/u);
+    assert.match(reportHtml, /CacheCreate: 4\.0k/u);
+    assert.match(reportHtml, /CLAUDE_PRIMARY_OAUTH/u);
+    assert.match(reportHtml, /claude-opus-4-6/u);
+    assert.match(reportHtml, /quota-exhausted: 1/u);
+    assert.equal(reportHtml.includes("sk-ant-should-never-appear"), false);
   } finally {
     await server.close();
   }
@@ -815,13 +870,16 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
   const sseAbort = new AbortController();
   try {
     const html = await (await fetch(`${server.url}/`)).text();
-    assert.match(html, /data-section="live-console"/u);
-    assert.match(html, /id="sse-status"/u);
-    assert.match(html, /id="runs-list"/u);
     assert.match(html, /id="run-inspector-drawer"/u);
-    assert.match(html, /id="hil-dispatch-btn"/u);
-    assert.match(html, /id="hil-signal-btn"/u);
     assert.equal(html.includes("secretToken1234"), false);
+
+    const liveHtml = await (await fetch(`${server.url}/?view=live`)).text();
+    assert.match(liveHtml, /data-section="live-console"/u);
+    assert.match(liveHtml, /id="sse-status"/u);
+    assert.match(liveHtml, /id="runs-list"/u);
+    assert.match(liveHtml, /id="hil-dispatch-btn"/u);
+    assert.match(liveHtml, /id="hil-signal-btn"/u);
+    assert.equal(liveHtml.includes("secretToken1234"), false);
 
     const collectionHtml = await (await fetch(`${server.url}/?view=collection`)).text();
     assert.equal(collectionHtml.includes("secretToken1234"), false);

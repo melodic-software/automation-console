@@ -198,7 +198,7 @@ test("renderAutomationDashboardHtml renders all 7 active stages, 10 KPI cards, i
   );
 
   assert.match(html, /^<!doctype html>/u);
-  assert.match(html, /<html lang="en" data-theme="light">/u);
+  assert.match(html, /<html lang="en" data-theme="light"/u);
   assert.match(html, /prefers-color-scheme: light/u);
 
   assert.doesNotMatch(html, /<script\b/iu);
@@ -487,8 +487,8 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
     status,
     traces: cancelOnlyTraces,
   });
-  assert.match(cancelHtml, /Degraded/u);
-  assert.doesNotMatch(cancelHtml, />Healthy</u);
+  assert.match(cancelHtml, /<header class="hero">[\s\S]*Degraded[\s\S]*<\/header>/u);
+  assert.doesNotMatch(cancelHtml, /<header class="hero">[\s\S]*>Healthy<[\s\S]*<\/header>/u);
 });
 
 test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and decoupled repo conventions render cleanly with zero NaN/undefined", () => {

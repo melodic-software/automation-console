@@ -14,13 +14,13 @@ import type {
 } from "../../shared/types.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 import {
-  sanitizeBudgetState,
   sanitizeEvidence,
   sanitizeMainRedByRepo,
+  sanitizePrTimestamps,
   sanitizeRunnerQueueWait,
   sanitizeUnattendedMergeDemotions,
-  sanitizeWorktreeReport,
 } from "./sanitize-conventions.ts";
+import { sanitizeBudgetState, sanitizeWorktreeReport } from "./sanitize-reports.ts";
 import { buildSanitizedSpendBreakdown, sanitizeSpendBreakdowns } from "./sanitize-spend.ts";
 
 export { sanitizeBudgetState, sanitizeWorktreeReport };
@@ -175,6 +175,7 @@ export function sanitizeFleetStatus(
     rawRepos.map((entry) => {
       const repo = asRecord(entry);
       const demotions = sanitizeUnattendedMergeDemotions(repo.unattendedMergeDemotions);
+      const prTimestamps = sanitizePrTimestamps(repo.prTimestamps);
       return Object.freeze({
         repository: toStr(repo.repository, "unknown"),
         observedAt: toStr(repo.observedAt, fallbackObservedAt),
@@ -196,6 +197,7 @@ export function sanitizeFleetStatus(
           ? { stalePrCount: toFiniteNumber(repo.stalePrCount) }
           : {}),
         ...(demotions ? { unattendedMergeDemotions: demotions } : {}),
+        ...(prTimestamps ? { prTimestamps } : {}),
         verdicts: Array.isArray(repo.verdicts) ? repo.verdicts : [],
       });
     }),

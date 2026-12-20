@@ -127,7 +127,7 @@ function sanitizeSpendByModel(raw: unknown): Readonly<Record<string, KpiModelSpe
   return Object.freeze(Object.fromEntries(entries));
 }
 
-export function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
+function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
   const w = asRecord(raw);
   const rawReasons = asRecord(w.handoffReasons);
   const reasonEntries: [string, number][] = [];

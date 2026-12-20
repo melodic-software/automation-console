@@ -87,3 +87,20 @@ export function formatCompactCount(value: number): string {
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
   return String(Math.round(value));
 }
+
+const INTEGER_FORMATTER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const USD_FORMATTER = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatInteger(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  return INTEGER_FORMATTER.format(Math.round(value));
+}
+
+export function formatUsd(value: number): string {
+  const safe = Number.isFinite(value) && value >= 0 ? value : 0;
+  if (safe > 0 && safe < 0.01) return "<$0.01";
+  return `$${USD_FORMATTER.format(safe)}`;
+}

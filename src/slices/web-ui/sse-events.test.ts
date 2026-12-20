@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import process from "node:process";
 import { test } from "node:test";
 
-import { CONSOLE_CLIENT_SCRIPT } from "./console-client.ts";
+import { createClientAssetRouter } from "./client-assets.ts";
 import { REDACTED_VALUE, scrubSecrets, scrubSecretText } from "./secret-scrub.ts";
 import { createSseEventHub, MAX_EVENT_RING_BUFFER, MAX_SSE_SUBSCRIBERS } from "./sse-events.ts";
 
@@ -314,12 +316,84 @@ test("SSE tailer resets offset and partial line when file is replaced with an eq
   }
 });
 
-test("console client script parses cleanly and contains EventSource('/api/events') with zero NaN/undefined/em-dash", () => {
-  assert.match(CONSOLE_CLIENT_SCRIPT, /EventSource\('\/api\/events'\)/u);
-  assert.doesNotMatch(CONSOLE_CLIENT_SCRIPT, /\bNaN\b/u);
-  assert.doesNotMatch(CONSOLE_CLIENT_SCRIPT, /\bundefined\b/u);
-  assert.doesNotMatch(CONSOLE_CLIENT_SCRIPT, /\u2014/u);
-  assert.doesNotThrow(() => new Function(CONSOLE_CLIENT_SCRIPT));
+test("modular client SSE module passes node --check and contains EventSource('/api/events') with zero NaN/undefined/em-dash", () => {
+  const router = createClientAssetRouter();
+  const sseAsset = router.resolveAsset("/app/live-sse.js");
+  assert.ok(sseAsset);
+  assert.equal(sseAsset.status, 200);
+  const ssePath = router.listClientModulePaths().find((p) => p.endsWith(`${path.sep}live-sse.js`));
+  assert.ok(ssePath);
+  execFileSync(process.execPath, ["--check", ssePath], { stdio: "pipe" });
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), "sse-syntax-"));
+  try {
+    const broken = path.join(dir, "broken.mjs");
+    writeFileSync(broken, "export const x = (;\n", "utf8");
+    assert.throws(() => execFileSync(process.execPath, ["--check", broken], { stdio: "pipe" }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  assert.match(sseAsset.body, /EventSource\("\/api\/events\?replay=50"\)/u);
+  assert.doesNotMatch(sseAsset.body, /\bNaN\b/u);
+  assert.doesNotMatch(sseAsset.body, /\bundefined\b/u);
+  assert.doesNotMatch(sseAsset.body, /\u2014/u);
+});
+
+test("ephemeral snapshot.updated omits SSE id line and Last-Event-ID replays events after intervening numeric IDs", async () => {
+  const hub = createSseEventHub({ heartbeatIntervalMs: 0 });
+  const srv = await startHubServer(hub);
+  const liveCtrl = new AbortController();
+  const replayCtrl = new AbortController();
+  const gapCtrl = new AbortController();
+  try {
+    const liveRes = await fetch(`${srv.url}/api/events`, { signal: liveCtrl.signal });
+    assert.equal(liveRes.status, 200);
+    assert.ok(liveRes.body);
+    const liveReader = liveRes.body.getReader();
+
+    const first = hub.publishEvent({ eventType: "stage.started", status: "running" });
+    assert.equal(first?.id, "1");
+    hub.publishSnapshotUpdated("2026-12-20T22:00:00Z", 5);
+    const second = hub.publishEvent({ eventType: "stage.completed", status: "completed" });
+    assert.equal(second?.id, "2");
+
+    const liveText = await readChunksUntil(liveReader, (buf) => buf.includes("id: 2\n"));
+    assert.match(liveText, /id: 1\nevent: stage\.started/u);
+    assert.match(liveText, /\n\nevent: snapshot\.updated\ndata: /u);
+    assert.doesNotMatch(liveText, /id:[^\n]*\nevent: snapshot\.updated/u);
+    await liveReader.cancel();
+    liveCtrl.abort();
+
+    const replayRes = await fetch(`${srv.url}/api/events`, {
+      headers: { "Last-Event-ID": "1" },
+      signal: replayCtrl.signal,
+    });
+    assert.ok(replayRes.body);
+    const replayText = await readChunksUntil(replayRes.body.getReader(), (buf) =>
+      buf.includes("id: 2\n"),
+    );
+    assert.match(replayText, /id: 2\nevent: stage\.completed/u);
+    assert.equal(replayText.includes("id: 1\n"), false);
+    assert.equal(replayText.includes("snapshot.updated"), false);
+
+    hub.publishEvent({ eventType: "stage.progressed", status: "running" }, { id: "10" });
+    const gapRes = await fetch(`${srv.url}/api/events`, {
+      headers: { "Last-Event-ID": "5" },
+      signal: gapCtrl.signal,
+    });
+    assert.ok(gapRes.body);
+    const gapText = await readChunksUntil(gapRes.body.getReader(), (buf) =>
+      buf.includes("id: 10\n"),
+    );
+    assert.match(gapText, /id: 10\nevent: stage\.progressed/u);
+    assert.equal(gapText.includes("id: 2\n"), false);
+  } finally {
+    liveCtrl.abort();
+    replayCtrl.abort();
+    gapCtrl.abort();
+    await srv.close();
+  }
 });
 
 test("SSE tailer decodes multibyte UTF-8 characters split across 64 KiB read chunks without U+FFFD", () => {

@@ -1,0 +1,338 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { analyzeBottlenecks } from "../bottlenecks/index.ts";
+import { computeFleetStatus } from "../status/index.ts";
+import { queryTraces } from "../trace/index.ts";
+import {
+  buildDashboardViewModel,
+  buildMonitorStylesheet,
+  HUB_REGISTRY,
+  renderAutomationDashboardHtml,
+  renderMonitor,
+  renderMonitorFragment,
+  resolveHubRoute,
+} from "./index.ts";
+
+const SHA = "abcdef0123456789abcdef0123456789abcdef01";
+
+function buildHealthyViewModel() {
+  const observedAt = "2026-12-20T12:00:00Z";
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "alpha",
+        observedAt,
+        openReadyIssues: 0,
+        activeWipSlots: 1,
+        maxConcurrent: 4,
+        prs: [
+          {
+            number: 42,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    { observedAt },
+  );
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      { kind: "e2e-lead-time", leadTimeMs: 1_200_000 },
+      { kind: "pr-ci-hold", held: false, holdCount: 0, recheckCount: 0 },
+      { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
+      { kind: "pr-merge", autonomous: true, reverted: false },
+    ],
+  });
+  const traces = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "1".repeat(32),
+        spanId: "2".repeat(16),
+        repository: "acme/alpha",
+        lane: "pull-request-review",
+        stage: "pr-pipeline",
+        outcome: "success",
+        durationMs: 30_000,
+        recordedAt: observedAt,
+      },
+    ],
+    { observedAt },
+  );
+  return buildDashboardViewModel(
+    {
+      status,
+      bottlenecks,
+      traces,
+      mainRedDurationMs: 0,
+      budget: {
+        requestsSent: 20,
+        notModifiedHits: 15,
+        remaining: 4500,
+        limit: 5000,
+        resetAtIso: "2026-12-20T13:00:00Z",
+        peakUtilizationRatio: 0.1,
+      },
+    },
+    { generatedAt: observedAt },
+  );
+}
+
+test("HUB_REGISTRY exposes all 7 hubs and resolveHubRoute maps all 18 legacy ?view= aliases cleanly", () => {
+  assert.deepEqual(
+    HUB_REGISTRY.map((h) => h.id),
+    ["overview", "pulls", "repositories", "delivery", "spend", "live", "diagnostics"],
+  );
+
+  const legacyCases: readonly [string, string, string][] = [
+    ["overview", "overview", ""],
+    ["pulls", "pulls", "pulls"],
+    ["alerts", "pulls", "alerts"],
+    ["slow", "pulls", "slow"],
+    ["main", "pulls", "main"],
+    ["repositories", "repositories", "repositories"],
+    ["configuration", "repositories", "configuration"],
+    ["targets", "delivery", "targets"],
+    ["activity", "delivery", "activity"],
+    ["metrics", "delivery", "metrics"],
+    ["workflows", "spend", "workflows"],
+    ["limits", "spend", "limits"],
+    ["models", "spend", "models"],
+    ["credentials", "spend", "credentials"],
+    ["collection", "diagnostics", "collection"],
+    ["traces", "diagnostics", "traces"],
+    ["worktrees", "diagnostics", "worktrees"],
+    ["sources", "diagnostics", "sources"],
+  ];
+
+  for (const [legacy, expectedHub, expectedTab] of legacyCases) {
+    const resolved = resolveHubRoute(legacy);
+    assert.equal(resolved.hub, expectedHub, `legacy view ${legacy} hub mismatch`);
+    assert.equal(resolved.tab, expectedTab, `legacy view ${legacy} tab mismatch`);
+  }
+});
+
+test("renderMonitor renders all 7 hubs with proper landmarks, client hooks, and verify-live contracts", () => {
+  const vm = buildHealthyViewModel();
+
+  for (const hub of HUB_REGISTRY) {
+    const html = renderMonitor(vm, new URLSearchParams(`view=${hub.id}`), { liveConsole: true });
+    assert.match(html, /^<!doctype html>/u, hub.id);
+    assert.match(html, /data-signals="semantic"/u, hub.id);
+    assert.match(html, /<a class="skip" href="#main">/u, hub.id);
+    assert.match(html, /<main id="main" tabindex="-1">/u, hub.id);
+    assert.match(
+      html,
+      /<\/main>\s*<footer class="shell-footer">/u,
+      `${hub.id} footer outside main`,
+    );
+    assert.match(html, /Local console \(HIL controls enabled\)/u, hub.id);
+    assert.match(html, /id="run-inspector-drawer"/u, hub.id);
+    assert.match(html, /id="cmdk-dialog"/u, hub.id);
+    assert.match(html, /id="hil-confirm-dialog"/u, hub.id);
+    assert.match(html, /<link rel="stylesheet" href="\/styles\.css">/u, hub.id);
+    assert.match(html, /<script type="module" src="\/app\.js"><\/script>/u, hub.id);
+    assert.doesNotMatch(html, /\bNaN\b/u, hub.id);
+    assert.doesNotMatch(html, /\bundefined\b/u, hub.id);
+    assert.doesNotMatch(html, /\u2014/u, hub.id);
+    const navMatch = /<nav id="topics"[\s\S]*?<\/nav>/u.exec(html);
+    assert.ok(navMatch, `${hub.id} missing nav`);
+    assert.doesNotMatch(navMatch[0], /<h2\b/u, `${hub.id} nav must not contain h2 before h1`);
+  }
+
+  for (const view of ["overview", "delivery"] as const) {
+    const html = renderMonitor(vm, new URLSearchParams(`view=${view}`));
+    assert.match(html, /data-section="dod-scorecard"/u, view);
+    assert.match(html, /Pending: 0/u, view);
+    assert.match(html, /data-section="spend-waste"/u, view);
+  }
+});
+
+test("renderMonitorFragment and standalone /report expose accessible landmarks and valid fragment shells", () => {
+  const vm = buildHealthyViewModel();
+  const frag = renderMonitorFragment(vm, new URLSearchParams("view=pulls&repo=acme/alpha"));
+  assert.equal(frag.hub, "pulls");
+  assert.equal(frag.repo, "acme/alpha");
+  assert.match(frag.title, /PRs & Checks \(alpha\)/u);
+  assert.match(frag.html, /<title>PRs &amp; Checks \(alpha\)/u);
+  assert.match(frag.html, /<main id="main" tabindex="-1">/u);
+  assert.match(frag.html, /https:\/\/github\.com\/acme\/alpha\/pull\/42/u);
+  assert.match(frag.html, /data-hil-prefill/u);
+
+  const report = renderAutomationDashboardHtml(vm.snapshot, {
+    generatedAt: vm.observedAt,
+    apiStateUrl: "/api/state",
+  });
+  assert.match(report, /<a class="skip" href="#main">/u);
+  assert.match(report, /<nav class="report-toc" aria-label="Report sections">/u);
+  assert.match(report, /<main id="main" tabindex="-1">/u);
+  assert.match(report, /<\/main>\s*<footer>/u);
+  assert.match(report, /<ol class="stage-bars"/u);
+  assert.doesNotMatch(report, /<script\b/iu);
+});
+
+test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spend grid, mobile table reflow, and PR button symmetry", () => {
+  const vm = buildHealthyViewModel();
+  const overviewHtml = renderMonitor(vm, new URLSearchParams("view=overview"), {
+    liveConsole: true,
+  });
+  assert.match(overviewHtml, /id="topbar-hub-label" class="crumb-hub topbar-crumb"/u);
+  assert.match(overviewHtml, /id="cmdk-trigger"[\s\S]*?<svg\b/u);
+  assert.match(overviewHtml, /id="customize-toggle"[\s\S]*?<svg\b/u);
+  assert.match(overviewHtml, /id="collection-toggle"/u);
+  assert.match(overviewHtml, /class="dod-card-head"/u);
+
+  const pullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls"), { liveConsole: true });
+  assert.match(pullsHtml, /class="btn-secondary btn-sm" data-hil-prefill/u);
+  assert.match(pullsHtml, /class="btn-secondary btn-sm" data-save-preset/u);
+  assert.match(pullsHtml, /data-pr-href="\/\?view=pulls&amp;open=acme%2Falpha%2342"/u);
+  assert.doesNotMatch(pullsHtml, /&amp;amp;/u);
+
+  const scopedPullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls&repo=acme/alpha"), {
+    liveConsole: true,
+  });
+  assert.match(
+    scopedPullsHtml,
+    /data-pr-href="\/\?view=pulls&amp;repo=acme%2Falpha&amp;open=acme%2Falpha%2342"/u,
+  );
+  assert.doesNotMatch(scopedPullsHtml, /&amp;amp;/u);
+
+  const css = buildMonitorStylesheet();
+  assert.match(css, /@media \(min-width: 60\.01rem\)[\s\S]*?\.menu-toggle, \.rail-close/u);
+  assert.match(css, /\.spend-category-grid\s*\{/u);
+  assert.match(css, /\.spend-waste-grid\s*\{/u);
+  assert.match(
+    css,
+    /@container workspace \(max-width: 44rem\)[\s\S]*?content: attr\(data-label\)/u,
+  );
+  assert.match(css, /@media \(max-width: 48rem\)[\s\S]*?content: attr\(data-label\)/u);
+  assert.match(css, /\.scope-pill select \{ border: 0; background: transparent;/u);
+  assert.match(css, /\.hil-row\s*\{[^}]*align-items: start/u);
+  assert.match(css, /@layer overlays[\s\S]*?height: 2\.75rem/u);
+
+  const statusWithTimestamps = {
+    ...vm.snapshot.status,
+    repositories: vm.snapshot.status.repositories.map((repo) => ({
+      ...repo,
+      prTimestamps: [
+        {
+          number: 42,
+          createdAt: "2026-12-20T09:00:00Z",
+          title: "feat(auth): validate token audience",
+        },
+      ],
+    })),
+  };
+  const vmWithTs = buildDashboardViewModel(
+    { ...vm.snapshot, status: statusWithTimestamps },
+    { generatedAt: vm.observedAt },
+  );
+  const agedPullsHtml = renderMonitor(vmWithTs, new URLSearchParams("view=pulls"));
+  assert.match(agedPullsHtml, /<th scope="col" class="num">Age<\/th>/u);
+  assert.match(agedPullsHtml, /#42 feat\(auth\): validate token audience/u);
+  assert.match(agedPullsHtml, /3\.0h/u);
+});
+
+test("PR 35 review regressions: prototype-safe query resolution, historyLimits visibility, and /report served vs static controls", () => {
+  for (const dangerous of ["__proto__", "constructor", "toString", "valueOf", "hasOwnProperty"]) {
+    assert.deepEqual(resolveHubRoute(dangerous, "x"), { hub: "overview", tab: "" });
+  }
+  const vm = buildHealthyViewModel();
+  const protoHtml = renderMonitor(
+    vm,
+    new URLSearchParams("view=__proto__&tab=x&accent=constructor&density=toString"),
+  );
+  assert.match(protoHtml, /data-accent="emerald"/u);
+  assert.match(protoHtml, /data-density="comfortable"/u);
+  assert.doesNotMatch(protoHtml, /view=undefined/u);
+
+  const truncatedVm = buildDashboardViewModel(
+    {
+      ...vm.snapshot,
+      collector: {
+        discoveryMode: "configured",
+        cycleCount: 2,
+        completedAt: vm.observedAt,
+        cacheEntries: 14,
+        errors: [],
+        historyLimits: [
+          {
+            repository: "acme/alpha",
+            message: "Artifact history capped at 100 runs (truncated)",
+          },
+        ],
+      },
+    },
+    { generatedAt: vm.observedAt },
+  );
+  const collectionHtml = renderMonitor(truncatedVm, new URLSearchParams("view=collection"));
+  assert.match(collectionHtml, /Local history/u);
+  assert.match(collectionHtml, /Limited/u);
+  assert.match(collectionHtml, /Artifact history capped at 100 runs \(truncated\)/u);
+
+  const staticExport = renderAutomationDashboardHtml(vm.snapshot, {
+    generatedAt: vm.observedAt,
+    apiStateUrl: "/api/state",
+  });
+  assert.doesNotMatch(staticExport, /Pause refresh/u);
+  assert.doesNotMatch(staticExport, /href="\/"/u);
+  assert.doesNotMatch(staticExport, /href="\/healthz"/u);
+
+  const servedActive = renderAutomationDashboardHtml(vm.snapshot, {
+    generatedAt: vm.observedAt,
+    apiStateUrl: "/api/state",
+    refreshIntervalSec: 30,
+    served: true,
+  });
+  assert.match(servedActive, /<meta http-equiv="refresh" content="30">/u);
+  assert.match(servedActive, /href="\/report\?pause=1">Pause refresh<\/a>/u);
+  assert.match(servedActive, /href="\/">Live console<\/a>/u);
+
+  const servedPaused = renderAutomationDashboardHtml(vm.snapshot, {
+    generatedAt: vm.observedAt,
+    apiStateUrl: "/api/state",
+    refreshIntervalSec: null,
+    served: true,
+  });
+  assert.doesNotMatch(servedPaused, /<meta http-equiv="refresh"/u);
+  assert.match(servedPaused, /Refresh paused/u);
+  assert.match(servedPaused, /href="\/report">Resume refresh<\/a>/u);
+
+  const untimestampedVm = buildDashboardViewModel(
+    {
+      ...vm.snapshot,
+      status: {
+        ...vm.snapshot.status,
+        repositories: vm.snapshot.status.repositories.map((repo) => ({
+          ...repo,
+          oldestPrAgeMs: 4 * 86_400_000,
+          gaps: [{ source: "Threads", pr: 42, reason: "REST fallback" }],
+        })),
+      },
+    },
+    { generatedAt: vm.observedAt },
+  );
+  const scopedUntimestampedPulls = renderMonitor(
+    untimestampedVm,
+    new URLSearchParams("view=pulls&repo=acme/alpha"),
+  );
+  assert.doesNotMatch(scopedUntimestampedPulls, /4\.0d/u);
+
+  const coverageDrawerHtml = renderMonitor(
+    untimestampedVm,
+    new URLSearchParams("view=collection&open=coverage/acme/alpha"),
+  );
+  assert.match(coverageDrawerHtml, /Threads #42 · REST fallback/u);
+});

@@ -13,10 +13,11 @@ import { createJsonlFileTailer } from "./sse-tail.ts";
 
 export const MAX_SSE_SUBSCRIBERS = 32;
 export const MAX_EVENT_RING_BUFFER = 200;
-export const MAX_SSE_SUBSCRIBER_PENDING_BYTES = 1_048_576;
-export const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
-export const DEFAULT_TAIL_POLL_INTERVAL_MS = 250;
+const MAX_SSE_SUBSCRIBER_PENDING_BYTES = 1_048_576;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
+const DEFAULT_TAIL_POLL_INTERVAL_MS = 250;
 const MAX_SEEN_EVENT_IDS = 1000;
+const MAX_INITIAL_REPLAY = 50;
 
 export interface SseHubOptions {
   readonly lifecycleEventsPath?: string | undefined;
@@ -35,6 +36,10 @@ export interface SseEventHub extends SseEventPublisher {
     res: http.ServerResponse,
     signal?: AbortSignal,
   ) => void;
+  readonly publishSnapshotUpdated: (
+    observedAt: string,
+    cycleCount?: number,
+  ) => SseEventEnvelope | null;
   readonly pollNow: () => void;
   readonly getSubscriberCount: () => number;
   readonly getBufferedEvents: () => readonly SseEventEnvelope[];
@@ -98,14 +103,120 @@ function sanitizeSseField(raw: string, fallback: string): string {
   return cleaned || fallback;
 }
 
-function formatSseFrame(envelope: SseEventEnvelope): string {
-  const safeId = sanitizeSseField(envelope.id, "0");
+function formatSseFrame(envelope: SseEventEnvelope, includeId = true): string {
   const safeEvent = sanitizeSseField(envelope.eventName, "message");
-  return `id: ${safeId}\nevent: ${safeEvent}\ndata: ${JSON.stringify(envelope.data)}\n\n`;
+  const idLine = includeId && envelope.id ? `id: ${sanitizeSseField(envelope.id, "0")}\n` : "";
+  return `${idLine}event: ${safeEvent}\ndata: ${JSON.stringify(envelope.data)}\n\n`;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function broadcastChunk(
+  subscribers: ReadonlySet<SubscriberEntry>,
+  chunk: string,
+  maxPendingBytes: number,
+): void {
+  for (const sub of [...subscribers]) {
+    writeBoundedSseChunk(sub, chunk, maxPendingBytes);
+  }
+}
+
+function parsePositiveNumericId(raw: string): number | null {
+  if (!/^\d+$/u.test(raw)) return null;
+  const numericId = Number(raw);
+  return Number.isSafeInteger(numericId) && numericId >= 0 ? numericId : null;
+}
+
+function replayAfterNumericId(
+  trimmed: string,
+  ringBuffer: readonly SseEventEnvelope[],
+): readonly SseEventEnvelope[] {
+  const numericId = parsePositiveNumericId(trimmed);
+  if (numericId === null) return [];
+  const firstNumeric = ringBuffer.find((e) => parsePositiveNumericId(e.id) !== null);
+  if (firstNumeric && numericId < Number(firstNumeric.id)) return [...ringBuffer];
+  return ringBuffer.filter((e) => {
+    const entryNum = parsePositiveNumericId(e.id);
+    return entryNum !== null && entryNum > numericId;
+  });
+}
+
+function writeSseError(
+  res: http.ServerResponse,
+  error: string,
+  extraHeaders?: Readonly<Record<string, string>>,
+): void {
+  res.writeHead(503, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    ...extraHeaders,
+  });
+  res.end(JSON.stringify({ error }));
+}
+
+function buildSseHeaders(cspHeader: string | undefined): Record<string, string> {
+  const headers: Record<string, string> = {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+    "x-content-type-options": "nosniff",
+    "x-accel-buffering": "no",
+    "x-frame-options": "DENY",
+  };
+  if (cspHeader) headers["content-security-policy"] = cspHeader;
+  return headers;
+}
+
+function attachSubscriberLifecycle(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  subscribers: Set<SubscriberEntry>,
+  signal?: AbortSignal,
+): { readonly entry: SubscriberEntry; readonly isCleaned: () => boolean } {
+  let cleaned = false;
+  const cleanup = (): void => {
+    if (cleaned) return;
+    cleaned = true;
+    subscribers.delete(entry);
+    req.off("close", cleanup);
+    res.off("close", cleanup);
+    res.off("error", cleanup);
+    signal?.removeEventListener("abort", cleanup);
+    if (res.writableEnded) return;
+    try {
+      res.end();
+    } catch {
+      void 0;
+    }
+  };
+  const entry: SubscriberEntry = { res, cleanup };
+  req.on("close", cleanup);
+  res.on("close", cleanup);
+  res.on("error", cleanup);
+  if (signal?.aborted) {
+    cleanup();
+  } else {
+    signal?.addEventListener("abort", cleanup, { once: true });
+  }
+  return { entry, isCleaned: () => cleaned };
+}
+
+function resolveInitialReplayCount(reqUrl: string | undefined): number {
+  if (!reqUrl) return 0;
+  const qIdx = reqUrl.indexOf("?");
+  if (qIdx < 0) return 0;
+  const raw = new URLSearchParams(reqUrl.slice(qIdx + 1)).get("replay");
+  if (!raw || !/^\d{1,3}$/u.test(raw.trim())) return 0;
+  const count = Number(raw.trim());
+  return Number.isSafeInteger(count) && count > 0 ? Math.min(count, MAX_INITIAL_REPLAY) : 0;
 }
 
 /**
@@ -156,41 +267,32 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     }
   };
 
+  const assignPersistedId = (rawEventId: string | undefined): string | null => {
+    nextSeq += 1;
+    const id = sanitizeSseField(rawEventId ?? String(nextSeq), String(nextSeq));
+    return rawEventId !== undefined && !trackSeenId(id) ? null : id;
+  };
+
   const recordEnvelope = (
     rawEvent: Record<string, unknown> | LifecycleEvent,
-    opts?: { readonly eventName?: string; readonly id?: string },
+    opts?: { readonly eventName?: string; readonly id?: string; readonly persist?: boolean },
     broadcast = true,
   ): SseEventEnvelope | null => {
     if (closed || !isPlainObject(rawEvent)) return null;
     const scrubbed = scrubSecrets({ ...rawEvent }) as Record<string, unknown>;
-    nextSeq += 1;
+    const persist = opts?.persist ?? true;
+    const id = persist ? assignPersistedId(opts?.id ?? nonEmptyString(scrubbed.eventId)) : "";
+    if (id === null) return null;
 
-    const rawEventId =
-      opts?.id ??
-      (typeof scrubbed.eventId === "string" && scrubbed.eventId.trim()
-        ? scrubbed.eventId.trim()
-        : undefined);
-    const id = sanitizeSseField(rawEventId ?? String(nextSeq), String(nextSeq));
-    if (rawEventId !== undefined && !trackSeenId(id)) return null;
-
-    const rawEventName =
-      opts?.eventName ??
-      (typeof scrubbed.eventType === "string" && scrubbed.eventType.trim()
-        ? scrubbed.eventType.trim()
-        : "message");
+    const rawEventName = opts?.eventName ?? nonEmptyString(scrubbed.eventType) ?? "message";
     const envelope: SseEventEnvelope = Object.freeze({
       id,
       eventName: sanitizeSseField(rawEventName, "message"),
       data: Object.freeze(scrubbed),
     });
 
-    pushToRingBuffer(envelope);
-    if (broadcast) {
-      const frame = formatSseFrame(envelope);
-      for (const sub of [...subscribers]) {
-        writeBoundedSseChunk(sub, frame, maxPendingBytes);
-      }
-    }
+    if (persist) pushToRingBuffer(envelope);
+    if (broadcast) broadcastChunk(subscribers, formatSseFrame(envelope, persist), maxPendingBytes);
     return envelope;
   };
 
@@ -203,10 +305,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     heartbeatIntervalMs > 0
       ? setInterval(() => {
           if (closed || subscribers.size === 0) return;
-          const comment = `: heartbeat ${nowIso()}\n\n`;
-          for (const sub of [...subscribers]) {
-            writeBoundedSseChunk(sub, comment, maxPendingBytes);
-          }
+          broadcastChunk(subscribers, `: heartbeat ${nowIso()}\n\n`, maxPendingBytes);
         }, heartbeatIntervalMs)
       : null;
   heartbeatTimer?.unref?.();
@@ -225,16 +324,14 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     const idx = ringBuffer.findIndex((entry) => entry.id === trimmed);
     if (idx >= 0) return ringBuffer.slice(idx + 1);
     if (evictedIds.has(trimmed)) return [...ringBuffer];
-    if (/^\d+$/u.test(trimmed)) {
-      const numericId = Number(trimmed);
-      if (Number.isSafeInteger(numericId) && numericId >= 0) {
-        const firstNumeric = ringBuffer.find((e) => /^\d+$/u.test(e.id));
-        if (firstNumeric && numericId < Number(firstNumeric.id)) {
-          return [...ringBuffer];
-        }
-      }
-    }
-    return [];
+    return replayAfterNumericId(trimmed, ringBuffer);
+  };
+
+  const selectReplayItems = (req: http.IncomingMessage): readonly SseEventEnvelope[] => {
+    const rawLastId = nonEmptyString(req.headers["last-event-id"]);
+    if (rawLastId) return resolveReplayEvents(rawLastId);
+    const count = resolveInitialReplayCount(req.url);
+    return count > 0 ? ringBuffer.slice(-count) : [];
   };
 
   const handleRequest = (
@@ -243,82 +340,26 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     signal?: AbortSignal,
   ): void => {
     if (closed) {
-      res.writeHead(503, {
-        "content-type": "application/json; charset=utf-8",
-        "cache-control": "no-store",
-      });
-      res.end(JSON.stringify({ error: "SSE hub is closed" }));
+      writeSseError(res, "SSE hub is closed");
       return;
     }
     if (subscribers.size >= maxSubscribers) {
-      res.writeHead(503, {
-        "content-type": "application/json; charset=utf-8",
-        "cache-control": "no-store",
-        "retry-after": "5",
-      });
-      res.end(JSON.stringify({ error: "Too Many Subscribers" }));
+      writeSseError(res, "Too Many Subscribers", { "retry-after": "5" });
       return;
     }
 
     req.setTimeout?.(0);
     res.setTimeout?.(0);
-    const headers: Record<string, string> = {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-      "x-content-type-options": "nosniff",
-      "x-accel-buffering": "no",
-      "x-frame-options": "DENY",
-    };
-    if (options.cspHeader) headers["content-security-policy"] = options.cspHeader;
-    res.writeHead(200, headers);
+    res.writeHead(200, buildSseHeaders(options.cspHeader));
 
-    let cleaned = false;
-    const cleanup = (): void => {
-      if (cleaned) return;
-      cleaned = true;
-      subscribers.delete(entry);
-      req.off("close", cleanup);
-      res.off("close", cleanup);
-      res.off("error", cleanup);
-      signal?.removeEventListener("abort", cleanup);
-      if (!res.writableEnded) {
-        try {
-          res.end();
-        } catch {
-          void 0;
-        }
-      }
-    };
+    const { entry, isCleaned } = attachSubscriberLifecycle(req, res, subscribers, signal);
+    if (isCleaned()) return;
+    if (!writeBoundedSseChunk(entry, `: connected ${nowIso()}\n\n`, maxPendingBytes)) return;
 
-    const entry: SubscriberEntry = { res, cleanup };
-    req.on("close", cleanup);
-    res.on("close", cleanup);
-    res.on("error", cleanup);
-    if (signal) {
-      if (signal.aborted) {
-        cleanup();
-        return;
-      }
-      signal.addEventListener("abort", cleanup, { once: true });
+    for (const item of selectReplayItems(req)) {
+      if (!writeBoundedSseChunk(entry, formatSseFrame(item), maxPendingBytes)) return;
     }
-
-    if (!writeBoundedSseChunk(entry, `: connected ${nowIso()}\n\n`, maxPendingBytes)) {
-      return;
-    }
-
-    const rawLastId = req.headers["last-event-id"];
-    if (typeof rawLastId === "string" && rawLastId.trim()) {
-      for (const item of resolveReplayEvents(rawLastId)) {
-        if (!writeBoundedSseChunk(entry, formatSseFrame(item), maxPendingBytes)) {
-          return;
-        }
-      }
-    }
-
-    if (!cleaned) {
-      subscribers.add(entry);
-    }
+    if (!isCleaned()) subscribers.add(entry);
   };
 
   const close = (): void => {
@@ -336,6 +377,17 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
       event: Record<string, unknown> | LifecycleEvent,
       opts?: { readonly eventName?: string; readonly id?: string },
     ) => recordEnvelope(event, opts, true),
+    publishSnapshotUpdated: (observedAt: string, cycleCount?: number) =>
+      recordEnvelope(
+        {
+          schemaVersion: 1,
+          eventType: "snapshot.updated",
+          observedAt,
+          ...(cycleCount === undefined ? {} : { cycleCount }),
+        },
+        { eventName: "snapshot.updated", persist: false },
+        true,
+      ),
     pollNow: () => {
       if (!closed) tailer.poll(true);
     },
