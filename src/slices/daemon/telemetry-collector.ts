@@ -26,6 +26,7 @@ import { normalizeArtifactRecord } from "./artifact-normalizer.ts";
 import {
   collectRepoArtifactsBatch,
   DEFAULT_MAX_ARTIFACT_PAGES,
+  DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE,
   DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
 } from "./artifact-pagination.ts";
 import { collectCoveredCiHoldKeys, enrichArtifactRecordsWithRunTiming } from "./artifact-timing.ts";
@@ -57,6 +58,7 @@ export interface TelemetryCollectorOptions {
   readonly repoConcurrency?: number;
   readonly artifactConcurrency?: number;
   readonly maxColdArtifactsPerRepo?: number;
+  readonly maxColdArtifactsPerCycle?: number;
   readonly maxArtifactPages?: number;
   readonly cacheFilePath?: string | null;
   readonly artifactCacheTtlMs?: number;
@@ -84,10 +86,6 @@ export interface TelemetryCollector {
 }
 
 export { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents, mapWorkflowRunsToEvents };
-
-function distinctOutcomes(records: Record<string, unknown>[]) {
-  return dedupeAndMergeOutcomeRecords(records);
-}
 
 function collectFailedSpanRunIds(records: readonly Record<string, unknown>[]): Set<string> {
   const failed = new Set<string>();
@@ -141,13 +139,19 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     1,
     options.maxColdArtifactsPerRepo ?? DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
   );
+  const maxColdArtifactsPerCycle = Math.max(
+    1,
+    options.maxColdArtifactsPerCycle ??
+      Math.max(DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE, maxColdArtifactsPerRepo),
+  );
   const maxArtifactPages = Math.max(1, options.maxArtifactPages ?? DEFAULT_MAX_ARTIFACT_PAGES);
+  const maxEntriesPerRepo = Math.max(
+    maxColdArtifactsPerRepo,
+    options.maxArtifactCacheEntriesPerRepo ?? MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
+  );
   const artifactCache = createRepoPartitionedCache<number, CachedArtifactEntry>({
     maxEntries: maxCacheSize,
-    maxEntriesPerRepo: Math.max(
-      maxColdArtifactsPerRepo,
-      options.maxArtifactCacheEntriesPerRepo ?? MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
-    ),
+    maxEntriesPerRepo,
     maxBytes: maxCacheBytes,
   });
   const concurrencyHistory: Record<string, unknown>[] = [];
@@ -155,6 +159,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     ...(onLimit ? { onLimit } : {}),
   });
   let cacheDirty = false;
+  let targetRotationOffset = 0;
 
   if (cacheFilePath !== null) {
     const hydrated = loadArtifactDiskCache({
@@ -254,10 +259,19 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     for (const snap of input.snapshots) {
       snapshotByRepo.set(`${snap.owner}/${snap.repo}`, snap);
     }
+    const coldBudget = { remaining: maxColdArtifactsPerCycle };
+    const orderedTargets =
+      input.targets.length > 1
+        ? [
+            ...input.targets.slice(targetRotationOffset % input.targets.length),
+            ...input.targets.slice(0, targetRotationOffset % input.targets.length),
+          ]
+        : input.targets;
+    targetRotationOffset += 1;
 
     const registry = input.registry ?? DEFAULT_ORG_REGISTRY;
     const perRepoRecords = await runWithConcurrency(
-      input.targets,
+      orderedTargets,
       repoConcurrency,
       async (target) => {
         const repoKey = `${target.owner}/${target.repo}`;
@@ -274,6 +288,8 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
             cutoffMs,
             maxColdArtifactsPerRepo,
             maxArtifactPages,
+            maxEligibleArtifacts: maxEntriesPerRepo,
+            coldBudget,
             artifactConcurrency,
             getCachedArtifact,
             setCachedArtifact,
@@ -340,31 +356,15 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       combined.push(
         ...buildSnapshotPrCiHoldEvents(input.snapshots, input.observedAt, coveredCiHoldKeys),
       );
-
-      const activeSlots = input.snapshots.reduce(
-        (sum, s) => sum + (s.activeWipSlots ?? s.prs.filter((p) => !p.isDraft).length),
-        0,
-      );
-      const maxConcurrent = input.snapshots.reduce(
-        (sum, s) => sum + (s.maxConcurrent ?? DEFAULT_MAX_CONCURRENT),
-        0,
-      );
-      concurrencyHistory.push(
-        Object.freeze({
-          kind: "concurrency-sample",
-          activeSlots,
-          maxConcurrent: Math.max(1, maxConcurrent),
-          recordedAt: input.observedAt,
-        }),
-      );
-      if (concurrencyHistory.length > MAX_CONCURRENCY_HISTORY) {
-        concurrencyHistory.shift();
-      }
-      combined.push(...concurrencyHistory);
+      let activeSlots = 0;
+      let maxConcurrent = 0;
+      const repoSamples: Record<string, unknown>[] = [];
       for (const snap of input.snapshots) {
         const snapMax = snap.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
         const snapActive = snap.activeWipSlots ?? snap.prs.filter((p) => !p.isDraft).length;
-        combined.push(
+        activeSlots += snapActive;
+        maxConcurrent += snapMax;
+        repoSamples.push(
           Object.freeze({
             kind: "concurrency-sample",
             scope: "repo",
@@ -375,9 +375,19 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
           }),
         );
       }
+      concurrencyHistory.push(
+        Object.freeze({
+          kind: "concurrency-sample",
+          activeSlots,
+          maxConcurrent: Math.max(1, maxConcurrent),
+          recordedAt: input.observedAt,
+        }),
+      );
+      if (concurrencyHistory.length > MAX_CONCURRENCY_HISTORY) concurrencyHistory.shift();
+      combined.push(...concurrencyHistory, ...repoSamples);
     }
 
-    return Object.freeze(distinctOutcomes(combined));
+    return Object.freeze(dedupeAndMergeOutcomeRecords(combined));
   }
 
   return Object.freeze({
