@@ -133,13 +133,14 @@ export function parseAutomationConfig(
   }
 
   const root = decoded.raw;
+  const isStrict = decoded.options.strict ?? true;
   if (root.schemaVersion !== undefined && root.schemaVersion !== 1) {
     rejections.push({
       path: "schemaVersion",
       message: "Expected schemaVersion to equal 1",
       code: "invalid-schema-version",
     });
-  } else if (decoded.options.strict && root.schemaVersion !== 1) {
+  } else if (isStrict && root.schemaVersion !== 1) {
     rejections.push({
       path: "schemaVersion",
       message: "Strict mode requires schemaVersion: 1",
@@ -165,7 +166,7 @@ export function parseAutomationConfig(
   const secrets = parseSecretsSeam(root.secrets, rejections);
   const workTracking = parseWorkTrackingSeam(root.workTracking, rejections);
   const compute = parseComputeSeam(root.compute, rejections);
-  const checks = parseChecksSection(root.checks, rejections, Boolean(decoded.options.strict));
+  const checks = parseChecksSection(root.checks, rejections, isStrict);
   const telemetry = parseTelemetrySeam(root.telemetry, rejections);
   const { execution, stages, explicitStages } = parseExecutionAndStages(
     root.execution,

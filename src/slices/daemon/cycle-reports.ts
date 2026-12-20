@@ -191,6 +191,7 @@ export function buildCycleReports(input: CycleReportsInput) {
     repoSnapshots: snapshots,
     observedAt,
     mainRedDurationMs: mainRed.mainRedDurationMs,
+    knownMainRedDurationMs: mainRed.knownRedDurationMs,
     mainRedByRepo: mainRed.mainRedByRepo,
     mainRedIncompleteRepos: mainRed.incompleteRepos,
     ...(input.perfBudgetMs === undefined ? {} : { perfBudgetMs: input.perfBudgetMs }),

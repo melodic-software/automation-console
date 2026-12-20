@@ -179,4 +179,45 @@ test("RepoMetadataProvider discovers /actions/workflows + /labels and drives zer
     "must not 404 on reusable triage-work-item.yml when active workflows are discovered",
   );
   assert.ok(result.events.some((ev) => ev.kind === "workflow-run" && ev.stage === "intake"));
+
+  const disabledRequestedPaths: string[] = [];
+  const disabledClient = createGitHubEtagClient({
+    token: "tok",
+    fetchImpl: async (url) => {
+      const pathname = new URL(String(url)).pathname;
+      disabledRequestedPaths.push(pathname);
+      return Response.json({ workflow_runs: [] });
+    },
+  });
+  await collectRepoWorkflowRunsWithTiming({
+    client: disabledClient,
+    owner: "acme",
+    repo: "consumer",
+    repoKey: "acme/consumer",
+    repoMetadata: meta,
+    convention: {
+      repository: "acme/consumer",
+      hasAutomationConfig: true,
+      configValid: true,
+      configError: null,
+      enabledStages: ["work-implementation"],
+      disabledStages: ["work-triage"],
+      explicitEnabledStages: [],
+      conwipEnabled: false,
+      conwipLowWater: null,
+      conwipHighWater: null,
+      defaultAdapter: "claude-code",
+      configuredReviewers: [],
+      executionMode: "auto",
+      runnerDefault: "ubuntu-24.04",
+    },
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-20T12:00:00Z",
+  });
+  assert.equal(
+    disabledRequestedPaths.some((p) => p.includes("on-issue-triage.yml")),
+    false,
+    "disabledStages must suppress polling discovered stage workflow",
+  );
 });

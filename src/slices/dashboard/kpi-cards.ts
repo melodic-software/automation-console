@@ -5,8 +5,8 @@
 
 import {
   DOD_AUTONOMOUS_MERGE_MIN,
-  DOD_E2E_P90_TARGET_MS,
-  PR_AGE_WARN_MS,
+  LEAD_TIME_HIGH_MS,
+  LEAD_TIME_WARN_MS,
 } from "../../shared/thresholds.ts";
 import {
   formatCompactCount,
@@ -16,9 +16,6 @@ import {
   type MetricTone,
   type NormalizedDashboardSnapshot,
 } from "./formatters.ts";
-
-const LEAD_TIME_WARN_MS = DOD_E2E_P90_TARGET_MS;
-const LEAD_TIME_HIGH_MS = PR_AGE_WARN_MS;
 
 /**
  * Build ordered KPI cards covering E2E lead time, autonomous merge share, WIP/CONWIP,

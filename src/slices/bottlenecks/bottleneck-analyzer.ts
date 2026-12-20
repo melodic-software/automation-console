@@ -6,7 +6,13 @@
 import { computeKpiRollup, renderKpiRollupMarkdown } from "../../shared/kpi-rollup.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
 import { reconcileTelemetryEvents } from "../../shared/telemetry-reconciler.ts";
-import { PR_AGE_HIGH_MS, PR_AGE_LOW_MS, PR_AGE_WARN_MS } from "../../shared/thresholds.ts";
+import {
+  LEAD_TIME_HIGH_MS,
+  LEAD_TIME_WARN_MS,
+  PR_AGE_HIGH_MS,
+  PR_AGE_LOW_MS,
+  PR_AGE_WARN_MS,
+} from "../../shared/thresholds.ts";
 import type {
   BottleneckFinding,
   BottlenecksReport,
@@ -33,8 +39,6 @@ const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> = O
   low: 1,
 });
 
-const LEAD_TIME_MEDIUM_MS = 14_400_000;
-const LEAD_TIME_HIGH_MS = 86_400_000;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 
@@ -46,6 +50,7 @@ export interface AnalyzeBottlenecksInput {
   readonly perfBudgetMs?: number;
   readonly queueWaitThresholdMs?: number;
   readonly mainRedDurationMs?: number | null;
+  readonly knownMainRedDurationMs?: number | null;
   readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
   readonly mainRedIncompleteRepos?: readonly string[];
 }
@@ -71,7 +76,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
 
   const findings: BottleneckFinding[] = [];
 
-  if (kpiRollup.e2eLeadTime.p90Ms !== null && kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_MEDIUM_MS) {
+  if (kpiRollup.e2eLeadTime.p90Ms !== null && kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_WARN_MS) {
     findings.push(
       Object.freeze({
         id: "kpi-e2e-lead-time",
@@ -208,8 +213,19 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
     input.mainRedDurationMs >= 0
       ? Math.round(input.mainRedDurationMs)
       : null;
+  const knownMainRedDurationMs =
+    typeof input.knownMainRedDurationMs === "number" &&
+    Number.isFinite(input.knownMainRedDurationMs) &&
+    input.knownMainRedDurationMs >= 0
+      ? Math.round(input.knownMainRedDurationMs)
+      : null;
   findings.push(
-    ...buildMainRedAndDemotionFindings(mainRedDurationMs, mainRedByRepo, input.repoSnapshots ?? []),
+    ...buildMainRedAndDemotionFindings(
+      mainRedDurationMs,
+      mainRedByRepo,
+      input.repoSnapshots ?? [],
+      knownMainRedDurationMs,
+    ),
   );
 
   const draftPrKeys = new Set<string>();

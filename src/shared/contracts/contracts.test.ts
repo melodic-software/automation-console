@@ -489,12 +489,12 @@ test("synced schemas, optional workItemRef, explicitStages, and rich run-result 
       simplification: { enabled: false },
     },
     checks: {
-      runChecks: { enabled: true },
+      runChecks: { pyright: true, dotnetFormat: true },
       staticAnalysis: { mode: "enforcing" },
       ratchets: { requireShaPinsStrict: true },
     },
   });
-  assert.deepEqual(config.checks.runChecks, { enabled: true });
+  assert.deepEqual(config.checks.runChecks, { pyright: true, dotnetFormat: true });
   assert.deepEqual(config.checks.staticAnalysis, { mode: "enforcing" });
   assert.equal(config.checks.ratchets.requireShaPinsStrict, true);
   assert.deepEqual(
@@ -504,8 +504,15 @@ test("synced schemas, optional workItemRef, explicitStages, and rich run-result 
   assert.equal(config.explicitStages["work-implementation"]?.enabled, true);
   assert.equal(config.explicitStages["code-simplification"]?.enabled, false);
 
+  assert.throws(
+    () =>
+      loadConfig({
+        raw: { schemaVersion: 1, checks: { ratchets: { requireShaPin: true } } },
+      }),
+    ConfigValidationError,
+  );
   const tolerantConfig = loadConfig({
-    raw: { schemaVersion: 1, checks: { ratchets: { futureRatchetKey: true } } },
+    raw: { schemaVersion: 1, checks: { ratchets: { requireShaPin: true } } },
     strict: false,
   });
   assert.equal(tolerantConfig.checks.ratchets.requireShaPinsStrict, undefined);

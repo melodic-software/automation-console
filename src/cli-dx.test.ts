@@ -241,16 +241,28 @@ test("DX-08: web-ui emits structured HTTP errors, Allow header, stderr logs, and
     assert.equal(missingRun.status, 404);
     const missingRunBody = (await missingRun.json()) as {
       readonly code: string;
+      readonly requestId: string;
       readonly hint?: string;
     };
     assert.equal(missingRunBody.code, "NOT_FOUND");
+    assert.ok(missingRunBody.requestId.length >= 8);
     assert.match(missingRunBody.hint ?? "", /\/api\/runs\/:id\/transcript/u);
 
     assert.ok(
-      logs.some((l) => l.includes("automation-console: http v1") && l.includes("status=405")),
+      logs.some(
+        (l) =>
+          l.includes("automation-console: http v1") &&
+          l.includes("status=405") &&
+          l.includes(`request_id=${postRootBody.requestId}`),
+      ),
     );
     assert.ok(
-      logs.some((l) => l.includes("automation-console: http v1") && l.includes("status=404")),
+      logs.some(
+        (l) =>
+          l.includes("automation-console: http v1") &&
+          l.includes("status=404") &&
+          l.includes(`request_id=${missingRunBody.requestId}`),
+      ),
     );
   } finally {
     await server.close();

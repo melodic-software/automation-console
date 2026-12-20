@@ -188,6 +188,16 @@ function buildWorkflowRunEvent(
   return Object.freeze(record);
 }
 
+function hasRunMatch(
+  ids: ReadonlySet<string> | undefined,
+  attemptKey: string,
+  runIdStr: string,
+  allowBareRunId: boolean,
+): boolean {
+  if (!ids) return false;
+  return ids.has(attemptKey) || (allowBareRunId && ids.has(runIdStr));
+}
+
 function appendAutomationRunEvents(
   ctx: MappedRunContext,
   input: MapWorkflowRunsInput,
@@ -204,15 +214,14 @@ function appendAutomationRunEvents(
   };
   const runIdStr = String(ctx.runId);
   const attemptKey = `${runIdStr}:${ctx.attempt}`;
-  const hasOutcome =
-    input.artifactLaneOutcomeRunIds.has(attemptKey) ||
-    input.artifactLaneOutcomeRunIds.has(runIdStr);
-  const hasSpan =
-    input.artifactSpanRunIds.has(attemptKey) || input.artifactSpanRunIds.has(runIdStr);
-  const hasFailedSpan =
-    input.artifactFailedSpanRunIds?.has(attemptKey) ||
-    input.artifactFailedSpanRunIds?.has(runIdStr) ||
-    false;
+  const hasOutcome = hasRunMatch(input.artifactLaneOutcomeRunIds, attemptKey, runIdStr, true);
+  const hasSpan = hasRunMatch(input.artifactSpanRunIds, attemptKey, runIdStr, true);
+  const hasFailedSpan = hasRunMatch(
+    input.artifactFailedSpanRunIds,
+    attemptKey,
+    runIdStr,
+    ctx.attempt === 1,
+  );
   const isFailed = ctx.result.outcome === "failure" || ctx.result.outcome === "timeout";
 
   if (!hasOutcome) out.push(buildWorkflowRunEvent(ctx, mapped));
@@ -285,6 +294,34 @@ function buildMappedRunContext(
   };
 }
 
+function recordMergeQueueEntry(
+  run: Record<string, unknown>,
+  entryMeta: {
+    readonly runId: number;
+    readonly attempt: number;
+    readonly stem: string;
+    readonly completed: boolean;
+    readonly durationMs: number | null;
+    readonly recordedAt: string;
+  },
+  mqGroups: Map<string, MergeQueueRunEntry[]>,
+): void {
+  if (run.event !== "merge_group" || !isMergeQueueGateWorkflow(entryMeta.stem)) return;
+  const rawSha = typeof run.head_sha === "string" ? run.head_sha.trim() : "";
+  const headSha = rawSha || `run:${entryMeta.runId}`;
+  const bucket = mqGroups.get(headSha) ?? [];
+  bucket.push({
+    runId: entryMeta.runId,
+    attempt: entryMeta.attempt,
+    workflow: entryMeta.stem,
+    completed: entryMeta.completed,
+    conclusion: run.conclusion,
+    durationMs: entryMeta.completed ? entryMeta.durationMs : null,
+    recordedAt: entryMeta.recordedAt,
+  });
+  mqGroups.set(headSha, bucket);
+}
+
 function mapSingleWorkflowRun(
   run: Record<string, unknown>,
   input: MapWorkflowRunsInput,
@@ -301,23 +338,11 @@ function mapSingleWorkflowRun(
     typeof run.updated_at === "string" && run.updated_at ? run.updated_at : input.observedAt;
   const stem = extractWorkflowStem(run);
 
-  if (run.event === "merge_group" && isMergeQueueGateWorkflow(stem)) {
-    const headSha =
-      typeof run.head_sha === "string" && run.head_sha.trim() !== ""
-        ? run.head_sha.trim()
-        : `run:${runId}`;
-    const bucket = mqGroups.get(headSha) ?? [];
-    bucket.push({
-      runId,
-      attempt,
-      workflow: stem,
-      completed: status === "completed",
-      conclusion: run.conclusion,
-      durationMs: status === "completed" ? durationMs : null,
-      recordedAt,
-    });
-    mqGroups.set(headSha, bucket);
-  }
+  recordMergeQueueEntry(
+    run,
+    { runId, attempt, stem, completed: status === "completed", durationMs, recordedAt },
+    mqGroups,
+  );
   if (status !== "completed") return;
 
   const ctx = buildMappedRunContext(run, input, {

@@ -49,17 +49,8 @@ export function parseSettingsForm(body: string): CollectionSettingsUpdate {
 }
 
 /** Keep redirects on this server: a single-slash relative path of visible ASCII. */
-export function safeReturnPath(raw: string | null): string {
+function safeReturnPath(raw: string | null): string {
   return raw && /^\/(?![/\\])[\x21-\x7e]*$/u.test(raw) && !raw.includes("\\") ? raw : "/";
-}
-
-/**
- * Refuse cross-site posts: browsers send `Origin` (and `Sec-Fetch-Site`) on every
- * POST, so a page on another origin cannot pass. Clients that send neither header
- * are local processes, which already share this machine's trust boundary.
- */
-export function isSameOriginPost(headers: http.IncomingHttpHeaders, port: number): boolean {
-  return isSameOriginRequest(headers, port);
 }
 
 export interface SettingsPostOptions {
@@ -73,6 +64,35 @@ export interface SettingsPostOptions {
     hint?: string,
   ) => void;
   readonly redirect: (location: string) => void;
+}
+
+function applySettingsBody(
+  body: string,
+  hasHeaderToken: boolean,
+  options: SettingsPostOptions,
+): void {
+  const form = new URLSearchParams(body);
+  if (!hasHeaderToken && !verifyCsrfToken(options.csrfToken, form.get("_csrf"))) {
+    options.sendError(
+      403,
+      "FORBIDDEN_CSRF",
+      "Forbidden (missing or invalid CSRF token)",
+      "Include _csrf form field or X-Console-Token header from GET /api/session.",
+    );
+    return;
+  }
+  try {
+    options.apply(parseSettingsForm(body));
+  } catch (error) {
+    const isValidation = error instanceof RangeError;
+    options.sendError(
+      isValidation ? 400 : 500,
+      isValidation ? "BAD_REQUEST" : "INTERNAL_ERROR",
+      error instanceof Error ? error.message : String(error),
+    );
+    return;
+  }
+  options.redirect(safeReturnPath(form.get("return")));
 }
 
 /** Handle one `POST /settings` request end to end. */
@@ -108,27 +128,6 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
       options.sendError(result.status, code, result.error);
       return;
     }
-    const form = new URLSearchParams(result.body);
-    if (!headerToken.present && !verifyCsrfToken(options.csrfToken, form.get("_csrf"))) {
-      options.sendError(
-        403,
-        "FORBIDDEN_CSRF",
-        "Forbidden (missing or invalid CSRF token)",
-        "Include _csrf form field or X-Console-Token header from GET /api/session.",
-      );
-      return;
-    }
-    try {
-      options.apply(parseSettingsForm(result.body));
-    } catch (error) {
-      const isValidation = error instanceof RangeError;
-      options.sendError(
-        isValidation ? 400 : 500,
-        isValidation ? "BAD_REQUEST" : "INTERNAL_ERROR",
-        error instanceof Error ? error.message : String(error),
-      );
-      return;
-    }
-    options.redirect(safeReturnPath(form.get("return")));
+    applySettingsBody(result.body, headerToken.present, options);
   });
 }

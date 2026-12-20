@@ -5,12 +5,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { renderRootHelp } from "./cli-commands.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 
 export const VERSION = "0.1.0";
-export const DEFAULT_INTERVAL_MS = 60_000;
-export const HELP_TEXT = renderRootHelp();
+const DEFAULT_INTERVAL_MS = 60_000;
 
 export interface CollectionConfig {
   readonly enabled: boolean;
@@ -126,7 +124,7 @@ export function parseRepoFlags(rawRepos: readonly string[] | undefined): Monitor
   return out;
 }
 
-export function parsePollIntervalMs(
+function parsePollIntervalMs(
   intervalSecRaw: string | undefined,
   intervalMsRaw: string | undefined,
   configPollIntervalMs: number | undefined,

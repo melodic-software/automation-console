@@ -254,7 +254,7 @@ function buildCandidateFromSpan(
     models !== undefined ||
     credential !== undefined;
   const isSyntheticFallback =
-    syntheticAttr === true ||
+    Boolean(syntheticAttr) ||
     (!hasTelemetryMetrics &&
       rawModel !== undefined &&
       PLACEHOLDER_TOKENS.has(rawModel.toLowerCase()));
@@ -284,7 +284,7 @@ function buildCandidateFromSpan(
     lane,
     stage,
     harness,
-    synthetic: syntheticAttr === true ? true : undefined,
+    synthetic: syntheticAttr ? true : undefined,
     outcome,
     skipped: outcome === "skip" ? true : undefined,
     legId: readAttrStr(attrs, "automation.leg_id"),

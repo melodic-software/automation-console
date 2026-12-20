@@ -67,6 +67,15 @@ function evaluateE2eLeadTime(snapshot: NormalizedDashboardSnapshot): DodKpiItem 
   });
 }
 
+function hasCleanZeroPrSnapshot(snapshot: NormalizedDashboardSnapshot): boolean {
+  if (snapshot.status.summary.repoCount <= 0 || snapshot.status.summary.totalPrs !== 0) {
+    return false;
+  }
+  return !snapshot.status.repositories.some(
+    (r) => r.stale || r.gaps?.some((g) => g.source === "Pull requests"),
+  );
+}
+
 function evaluatePrCiReliability(
   snapshot: NormalizedDashboardSnapshot,
   stages: readonly StageMetricsSummary[],
@@ -77,17 +86,11 @@ function evaluatePrCiReliability(
 
   const hasRunTelemetry = prStage !== undefined && prStage.spanCount > 0;
   const rawFailRate = hasRunTelemetry ? prStage.failureCount / prStage.spanCount : null;
-  const hasCleanZeroPrSnapshot =
-    snapshot.status.summary.repoCount > 0 &&
-    snapshot.status.summary.totalPrs === 0 &&
-    !snapshot.status.repositories.some(
-      (r) => r.stale || r.gaps?.some((g) => g.source === "Pull requests"),
-    );
   const hasHoldTelemetry =
     churn.totalPrs > 0 ||
     churn.ciHoldEvents > 0 ||
     churn.rechecksAfterHold > 0 ||
-    hasCleanZeroPrSnapshot;
+    hasCleanZeroPrSnapshot(snapshot);
   const circularHolds = churn.rechecksAfterHold;
 
   if (!hasRunTelemetry && !hasHoldTelemetry) {
@@ -101,15 +104,12 @@ function evaluatePrCiReliability(
     });
   }
 
-  const rawFailViolated = rawFailRate !== null && rawFailRate >= DOD_PR_CI_FAIL_MAX;
-  const circularViolated = circularHolds > 0;
-  const status: DodStatus =
-    rawFailViolated || circularViolated
-      ? "fail"
-      : !hasRunTelemetry || !hasHoldTelemetry
-        ? "pending"
-        : "pass";
-
+  const failed = (rawFailRate !== null && rawFailRate >= DOD_PR_CI_FAIL_MAX) || circularHolds > 0;
+  const status: DodStatus = failed
+    ? "fail"
+    : !hasRunTelemetry || !hasHoldTelemetry
+      ? "pending"
+      : "pass";
   const failLabel = rawFailRate === null ? "runs pending" : `${formatPercent(rawFailRate)} fail`;
   const holdLabel = hasHoldTelemetry ? `${circularHolds} circular holds` : "holds pending";
   const runDetail = hasRunTelemetry
@@ -129,6 +129,56 @@ function evaluatePrCiReliability(
   });
 }
 
+function formatIncompleteReposNote(incompleteRepos: readonly string[], prefix: string): string {
+  if (incompleteRepos.length === 0) return "";
+  const extra = incompleteRepos.length > 3 ? `, +${incompleteRepos.length - 3} more` : "";
+  return ` (${prefix}: ${incompleteRepos.slice(0, 3).join(", ")}${extra})`;
+}
+
+function formatMainRedNotes(snapshot: NormalizedDashboardSnapshot): string {
+  const byRepo = snapshot.mainRedByRepo;
+  let stateNote = "";
+  if (byRepo.some((item) => typeof item.currentlyRed === "boolean")) {
+    const active = byRepo.filter((item) => Boolean(item.currentlyRed)).length;
+    stateNote = active > 0 ? ` (${active} currently red)` : " (all currently green; rolling off)";
+  }
+  if (byRepo.length === 0) return stateNote;
+  const top = byRepo
+    .slice(0, 3)
+    .map(
+      (item) =>
+        `${item.repository} ${formatDurationMs(item.durationMs)} (${item.intervals.length}${item.currentlyRed ? ", RED NOW" : ""})`,
+    );
+  const extra = byRepo.length > 3 ? `, +${byRepo.length - 3} more` : "";
+  return `${stateNote} [${top.join(", ")}${extra}]`;
+}
+
+function formatMainRedLabels(
+  snapshot: NormalizedDashboardSnapshot,
+  incompleteRepos: readonly string[],
+  knownRedMs: number,
+): { readonly redLabel: string; readonly redDetail: string } {
+  const mainRedMs = snapshot.mainRedDurationMs;
+  const redNotes = formatMainRedNotes(snapshot);
+  const incompleteSuffix = formatIncompleteReposNote(incompleteRepos, "incomplete");
+  if (mainRedMs !== null) {
+    return {
+      redLabel: `${formatDurationMs(mainRedMs)} red`,
+      redDetail: `main red ${formatDurationMs(mainRedMs)}/7d${redNotes} (target < 15m/7d)`,
+    };
+  }
+  if (knownRedMs >= DOD_MAIN_RED_MAX_MS) {
+    return {
+      redLabel: `>=${formatDurationMs(knownRedMs)} red`,
+      redDetail: `known main red >=${formatDurationMs(knownRedMs)}/7d${redNotes}${incompleteSuffix} (target < 15m/7d)`,
+    };
+  }
+  return {
+    redLabel: "main red pending",
+    redDetail: `main-branch 7d red duration telemetry incomplete${incompleteSuffix}`,
+  };
+}
+
 function evaluateMergeQueueHealth(snapshot: NormalizedDashboardSnapshot): DodKpiItem {
   const mq = snapshot.bottlenecks.kpiRollup.mergeQueue;
   const mainRedMs = snapshot.mainRedDurationMs;
@@ -139,20 +189,16 @@ function evaluateMergeQueueHealth(snapshot: NormalizedDashboardSnapshot): DodKpi
 
   const hasMqTelemetry = mq.enqueuedCount > 0;
   const hasMainRedTelemetry = mainRedMs !== null;
-  const knownRedBreached = mainRedMs === null && knownRedMs >= DOD_MAIN_RED_MAX_MS;
+  const knownRedBreached = !hasMainRedTelemetry && knownRedMs >= DOD_MAIN_RED_MAX_MS;
 
   if (!hasMqTelemetry && !hasMainRedTelemetry && !knownRedBreached) {
-    const incompleteNote =
-      incompleteRepos.length > 0
-        ? ` (incomplete coverage: ${incompleteRepos.slice(0, 3).join(", ")}${incompleteRepos.length > 3 ? `, +${incompleteRepos.length - 3} more` : ""})`
-        : "";
     return makeItem({
       id: "merge-queue-health",
       label: "Queue removals and main branch failures",
       target,
       currentValue: "Pending (n=0)",
       status: "pending",
-      detail: `Awaiting merge-queue and main-branch 7d red duration telemetry${incompleteNote}`,
+      detail: `Awaiting merge-queue and main-branch 7d red duration telemetry${formatIncompleteReposNote(incompleteRepos, "incomplete coverage")}`,
     });
   }
 
@@ -165,46 +211,11 @@ function evaluateMergeQueueHealth(snapshot: NormalizedDashboardSnapshot): DodKpi
       : !hasMqTelemetry || !hasMainRedTelemetry
         ? "pending"
         : "pass";
-
   const mqLabel = hasMqTelemetry ? `${formatPercent(mq.evictionRate)} evict` : "MQ pending";
-  const redLabel = hasMainRedTelemetry
-    ? `${formatDurationMs(mainRedMs)} red`
-    : knownRedBreached
-      ? `>=${formatDurationMs(knownRedMs)} red`
-      : "main red pending";
   const mqDetail = hasMqTelemetry
     ? `${mq.evictedCount}/${mq.enqueuedCount} MQ evicted (target < 5%)`
     : "merge-queue telemetry unavailable";
-  const formatRedAttribution = (): string => {
-    if (snapshot.mainRedByRepo.length === 0) return "";
-    const top = snapshot.mainRedByRepo
-      .slice(0, 3)
-      .map(
-        (item) =>
-          `${item.repository} ${formatDurationMs(item.durationMs)} (${item.intervals.length}${item.currentlyRed ? ", RED NOW" : ""})`,
-      );
-    const extra =
-      snapshot.mainRedByRepo.length > 3 ? `, +${snapshot.mainRedByRepo.length - 3} more` : "";
-    return ` [${top.join(", ")}${extra}]`;
-  };
-  const hasLiveMainState = snapshot.mainRedByRepo.some(
-    (item) => typeof item.currentlyRed === "boolean",
-  );
-  const activeRedRepos = snapshot.mainRedByRepo.filter((item) => Boolean(item.currentlyRed)).length;
-  const mainStateNote = hasLiveMainState
-    ? activeRedRepos > 0
-      ? ` (${activeRedRepos} currently red)`
-      : " (all currently green; rolling off)"
-    : "";
-  const incompleteSuffix =
-    incompleteRepos.length > 0
-      ? ` (incomplete: ${incompleteRepos.slice(0, 3).join(", ")}${incompleteRepos.length > 3 ? `, +${incompleteRepos.length - 3} more` : ""})`
-      : "";
-  const redDetail = hasMainRedTelemetry
-    ? `main red ${formatDurationMs(mainRedMs)}/7d${mainStateNote}${formatRedAttribution()} (target < 15m/7d)`
-    : knownRedBreached
-      ? `known main red >=${formatDurationMs(knownRedMs)}/7d${mainStateNote}${formatRedAttribution()}${incompleteSuffix} (target < 15m/7d)`
-      : `main-branch 7d red duration telemetry incomplete${incompleteSuffix}`;
+  const { redLabel, redDetail } = formatMainRedLabels(snapshot, incompleteRepos, knownRedMs);
 
   return makeItem({
     id: "merge-queue-health",

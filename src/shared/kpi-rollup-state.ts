@@ -196,48 +196,62 @@ export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>
   });
 }
 
+function recordConcurrencySample(state: RollupState, ev: Record<string, unknown>): void {
+  if (ev.scope === "repo") return;
+  const active = nonNegNum(ev.activeSlots);
+  const maxC = Math.max(1, nonNegNum(ev.maxConcurrent) || 1);
+  if (active > state.maxActiveSlots) state.maxActiveSlots = active;
+  if (maxC > state.maxConcurrentSeen) state.maxConcurrentSeen = maxC;
+  state.slotUtilizations.push(Math.min(1, active / maxC));
+  if (active >= maxC) state.saturatedCount += 1;
+}
+
+function recordPrMerge(state: RollupState, ev: Record<string, unknown>): void {
+  state.totalMerges += 1;
+  const isHumanAuthored =
+    (typeof ev.humanAuthored === "boolean" && ev.humanAuthored) ||
+    (typeof ev.laneEligible === "boolean" && !ev.laneEligible);
+  const isAutonomous =
+    typeof ev.autonomous === "boolean" &&
+    ev.autonomous &&
+    (typeof ev.manualIntervention !== "boolean" || !ev.manualIntervention);
+  if (isAutonomous) state.autonomousMerges += 1;
+  if (isHumanAuthored) {
+    state.humanAuthoredMerges += 1;
+  } else {
+    state.laneEligibleMerges += 1;
+    if (isAutonomous) state.laneEligibleAutonomousMerges += 1;
+  }
+  if (typeof ev.reverted === "boolean" && ev.reverted) state.revertedMerges += 1;
+}
+
+function recordPrCiHold(state: RollupState, ev: Record<string, unknown>): void {
+  state.totalPrs += 1;
+  const heldFallback = typeof ev.held === "boolean" && ev.held ? 1 : 0;
+  state.ciHoldEvents += nonNegNum(ev.holdCount ?? heldFallback);
+  state.rechecksAfterHold += nonNegNum(ev.recheckCount);
+}
+
+function recordMergeQueueEvent(state: RollupState, ev: Record<string, unknown>): void {
+  state.enqueuedCount += 1;
+  if (typeof ev.evicted === "boolean" && ev.evicted) state.evictedCount += 1;
+  if (typeof ev.residencyMs === "number" && ev.residencyMs >= 0) {
+    state.mqResidencyMs.push(ev.residencyMs);
+  }
+}
+
 export function recordAuxiliaryEvent(state: RollupState, ev: Record<string, unknown>): void {
   const kind = typeof ev.kind === "string" ? ev.kind : "";
   if (kind === "e2e-lead-time") {
     if (typeof ev.leadTimeMs === "number" && ev.leadTimeMs >= 0) {
       state.leadTimesMs.push(ev.leadTimeMs);
     }
-  } else if (kind === "pr-ci-hold") {
-    state.totalPrs += 1;
-    const heldFallback = typeof ev.held === "boolean" && ev.held ? 1 : 0;
-    state.ciHoldEvents += nonNegNum(ev.holdCount ?? heldFallback);
-    state.rechecksAfterHold += nonNegNum(ev.recheckCount);
-  } else if (kind === "merge-queue") {
-    state.enqueuedCount += 1;
-    if (typeof ev.evicted === "boolean" && ev.evicted) state.evictedCount += 1;
-    if (typeof ev.residencyMs === "number" && ev.residencyMs >= 0) {
-      state.mqResidencyMs.push(ev.residencyMs);
-    }
-  } else if (kind === "concurrency-sample") {
-    const active = nonNegNum(ev.activeSlots);
-    const maxC = Math.max(1, nonNegNum(ev.maxConcurrent) || 1);
-    if (active > state.maxActiveSlots) state.maxActiveSlots = active;
-    if (maxC > state.maxConcurrentSeen) state.maxConcurrentSeen = maxC;
-    state.slotUtilizations.push(Math.min(1, active / maxC));
-    if (active >= maxC) state.saturatedCount += 1;
-  } else if (kind === "pr-merge") {
-    state.totalMerges += 1;
-    const isHumanAuthored =
-      (typeof ev.humanAuthored === "boolean" && ev.humanAuthored) ||
-      (typeof ev.laneEligible === "boolean" && !ev.laneEligible);
-    const isAutonomous =
-      typeof ev.autonomous === "boolean" &&
-      ev.autonomous &&
-      (typeof ev.manualIntervention !== "boolean" || !ev.manualIntervention);
-    if (isAutonomous) state.autonomousMerges += 1;
-    if (isHumanAuthored) {
-      state.humanAuthoredMerges += 1;
-    } else {
-      state.laneEligibleMerges += 1;
-      if (isAutonomous) state.laneEligibleAutonomousMerges += 1;
-    }
-    if (typeof ev.reverted === "boolean" && ev.reverted) state.revertedMerges += 1;
+    return;
   }
+  if (kind === "pr-ci-hold") recordPrCiHold(state, ev);
+  else if (kind === "merge-queue") recordMergeQueueEvent(state, ev);
+  else if (kind === "concurrency-sample") recordConcurrencySample(state, ev);
+  else if (kind === "pr-merge") recordPrMerge(state, ev);
 }
 
 export function recordPerfBudgets(

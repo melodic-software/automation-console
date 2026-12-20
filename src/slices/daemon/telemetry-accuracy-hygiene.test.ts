@@ -889,4 +889,30 @@ test("DATA-07/DATA-11: merge_group groups by head_sha, skips in-progress, and fa
   );
   assert.equal(detSpanJson.includes("automation.repository"), true);
   assert.equal(detSpanJson.includes("claude-code"), false);
+
+  const rerunEvents = mapWorkflowRunsToEvents({
+    runs: [
+      {
+        id: 9504,
+        path: ".github/workflows/review-pull-request.yml",
+        status: "completed",
+        conclusion: "failure",
+        event: "pull_request",
+        run_attempt: 2,
+        run_started_at: "2026-12-20T10:08:00Z",
+        updated_at: "2026-12-20T10:09:00Z",
+      },
+    ],
+    repoKey: "acme/app",
+    artifactSpanRunIds: new Set(["9504:1", "9504:2"]),
+    artifactFailedSpanRunIds: new Set(["9504:1"]),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-20T10:10:00Z",
+  });
+  const rerunSyntheticSpans = rerunEvents.filter((e) => Array.isArray(e.resourceSpans));
+  assert.equal(
+    rerunSyntheticSpans.some((s) => JSON.stringify(s).includes(":run-failure")),
+    true,
+    "attempt 1 failure must not suppress synthetic :run-failure span on attempt 2 rerun",
+  );
 });

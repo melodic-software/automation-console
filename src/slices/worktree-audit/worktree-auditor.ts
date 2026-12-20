@@ -84,6 +84,14 @@ function defaultGitRunner(cwd: string, args: readonly string[]): string {
   });
 }
 
+function maxNullableMs(a: number | null, b: number | null): number | null {
+  const aValid = a !== null && Number.isFinite(a);
+  const bValid = b !== null && Number.isFinite(b);
+  if (aValid && bValid) return Math.max(a, b);
+  if (aValid) return a;
+  return bValid ? b : null;
+}
+
 function readGitMetadataActivityMs(
   worktreePath: string,
   runGit: (cwd: string, args: readonly string[]) => string,
@@ -97,18 +105,14 @@ function readGitMetadataActivityMs(
   try {
     const rawSec = runGit(worktreePath, ["log", "-1", "--format=%ct"]).trim();
     if (/^\d+$/u.test(rawSec)) note(Number(rawSec) * 1000);
-  } catch {
-    // Unborn or unreadable HEAD; fall through to git index/HEAD mtime or directory mtime.
-  }
+  } catch {}
   for (const gitFile of ["index", "HEAD"] as const) {
     try {
       const relOrAbs = runGit(worktreePath, ["rev-parse", "--git-path", gitFile]).trim();
       if (!relOrAbs) continue;
       const fullPath = path.isAbsolute(relOrAbs) ? relOrAbs : path.resolve(worktreePath, relOrAbs);
       if (existsSync(fullPath)) note(statSync(fullPath).mtimeMs);
-    } catch {
-      // Ignore unreadable git-path probes.
-    }
+    } catch {}
   }
   return latest;
 }
@@ -165,7 +169,7 @@ export function auditWorktrees(options: AuditWorktreesOptions): WorktreeAuditRep
     }
 
     const gitActivityMs = exists ? readGitMetadataActivityMs(item.path, runGit) : null;
-    const mtimeMs = gitActivityMs ?? getMtimeMs(item.path);
+    const mtimeMs = maxNullableMs(gitActivityMs, getMtimeMs(item.path));
     const ageDays = mtimeMs === null ? 0 : Math.floor((nowMs - mtimeMs) / MS_PER_DAY);
     const stale = item.prunable || !exists || ageDays >= staleDays;
     if (stale) reasons.push(`stale (>=${staleDays}d or missing)`);

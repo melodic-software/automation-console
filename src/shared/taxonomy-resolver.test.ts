@@ -174,7 +174,23 @@ test("telemetry normalization, reconciliation, and KPI rollup accuracy regressio
                   { key: "automation.repository", value: { stringValue: "acme/app" } },
                   { key: "automation.run_id", value: { stringValue: "7003" } },
                   { key: "automation.run_attempt", value: { intValue: 1 } },
-                  { key: "automation.lane", value: { stringValue: "unmatched-synthetic-lane" } },
+                  {
+                    key: "automation.lane",
+                    value: { stringValue: "pull-request-review:run-failure" },
+                  },
+                  { key: "automation.synthetic", value: { boolValue: true } },
+                  { key: "automation.status", value: { stringValue: "error" } },
+                ],
+              },
+              {
+                traceId: "c".repeat(32),
+                spanId: "d".repeat(16),
+                status: { code: 2 },
+                attributes: [
+                  { key: "automation.repository", value: { stringValue: "acme/app" } },
+                  { key: "automation.run_id", value: { stringValue: "7003" } },
+                  { key: "automation.run_attempt", value: { intValue: 1 } },
+                  { key: "automation.lane", value: { stringValue: "distinct-other-lane" } },
                   { key: "automation.synthetic", value: { boolValue: true } },
                   { key: "automation.status", value: { stringValue: "error" } },
                 ],
@@ -194,9 +210,14 @@ test("telemetry normalization, reconciliation, and KPI rollup accuracy regressio
     syntheticDupOtlp,
   ]);
   assert.equal(
-    reconciled.some((ev) => ev.lane === "unmatched-synthetic-lane"),
+    reconciled.some((ev) => ev.lane === "pull-request-review:run-failure"),
     false,
-    "synthetic failed OTLP span must be suppressed when a non-synthetic failed outcome exists for the run",
+    "synthetic failed OTLP span must be suppressed when a non-synthetic failed outcome exists for the same run and lane",
+  );
+  assert.equal(
+    reconciled.some((ev) => ev.lane === "distinct-other-lane"),
+    true,
+    "failed outcome in lane A must not hide a synthetic failure span in distinct lane B",
   );
 
   const rollup = computeKpiRollup(reconciled, { preReconciled: true });

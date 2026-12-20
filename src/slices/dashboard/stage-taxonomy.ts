@@ -137,7 +137,10 @@ function countReposEnablingStage(
   let count = 0;
   for (const repo of conventions) {
     if (!repo.hasAutomationConfig) continue;
-    const activeStages = repo.explicitEnabledStages ?? repo.enabledStages;
+    const activeStages =
+      repo.explicitEnabledStages && repo.explicitEnabledStages.length > 0
+        ? repo.explicitEnabledStages
+        : repo.enabledStages;
     const matchesStage = activeStages.some(
       (enabledName) => resolveLifecycleStageId(enabledName, "") === stageId,
     );

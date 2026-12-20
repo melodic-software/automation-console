@@ -4,7 +4,10 @@
 
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { resolveLifecycleStage } from "../../shared/taxonomy-resolver.ts";
+import {
+  resolveLifecycleStage,
+  resolveWorkflowClassification,
+} from "../../shared/taxonomy-resolver.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { LifecycleEvent } from "./console-types.ts";
 
@@ -12,7 +15,6 @@ export const REPOSITORY_PATTERN =
   /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
 export const GIT_REF_PATTERN = /^(?:refs\/heads\/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
 const WORKFLOW_FILE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}\.ya?ml$/iu;
-const EXCLUDED_DISCOVERED_WORKFLOW_RE = /^(?:_|release-|maintenance-delete-)/iu;
 const MAX_DISPATCH_INPUTS = 20;
 const MAX_INPUT_VALUE_LEN = 1000;
 
@@ -157,13 +159,12 @@ export function resolveWorkflowsForRepo(
     );
   }
   const merged = new Set<string>(ALLOWED_HIL_WORKFLOWS);
+  const canonicalSet = new Set<string>(ALLOWED_HIL_WORKFLOWS);
   const match = conventions.find((c) => c.repository.toLowerCase() === repository.toLowerCase());
   for (const wf of match?.discoveredWorkflows ?? []) {
-    if (
-      wf.state === "active" &&
-      isValidWorkflowFileName(wf.fileName) &&
-      !EXCLUDED_DISCOVERED_WORKFLOW_RE.test(wf.fileName)
-    ) {
+    if (wf.state !== "active" || !isValidWorkflowFileName(wf.fileName)) continue;
+    const classified = resolveWorkflowClassification({ stem: wf.stem });
+    if (canonicalSet.has(wf.fileName) || classified?.lifecycleStage) {
       merged.add(wf.fileName);
     }
   }

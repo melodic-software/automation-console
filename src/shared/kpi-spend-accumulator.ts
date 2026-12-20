@@ -249,11 +249,7 @@ export function createSpendBreakdownAccumulator() {
     }
   }
 
-  function record(ev: Record<string, unknown>, metrics: SpendRecordMetrics): void {
-    const { lane, stage } = resolveSpendLane(ev);
-    const category = classifySpendCategory(lane, stage, ev.spendCategory ?? ev.category);
-    addMetricsToBucket(categories[category], metrics);
-
+  function getOrCreateLaneBucket(lane: string, category: KpiSpendCategory): MutableLaneBucket {
     let laneBucket = lanes.get(lane);
     if (!laneBucket) {
       laneBucket = {
@@ -266,29 +262,40 @@ export function createSpendBreakdownAccumulator() {
       };
       lanes.set(lane, laneBucket);
     }
+    return laneBucket;
+  }
+
+  function recordMaxTurnsWaste(
+    ev: Record<string, unknown>,
+    laneBucket: MutableLaneBucket,
+    costUsd: number,
+  ): void {
+    laneBucket.maxTurnsCount += 1;
+    maxTurnsCount += 1;
+    maxTurnsCostUsd += costUsd;
+    const repo = readEventRepository(ev);
+    if (repo === "") return;
+    const repoBucket = maxTurnsByRepo.get(repo) ?? { count: 0, costUsd: 0 };
+    repoBucket.count += 1;
+    repoBucket.costUsd += costUsd;
+    maxTurnsByRepo.set(repo, repoBucket);
+  }
+
+  function record(ev: Record<string, unknown>, metrics: SpendRecordMetrics): void {
+    const { lane, stage } = resolveSpendLane(ev);
+    const category = classifySpendCategory(lane, stage, ev.spendCategory ?? ev.category);
+    addMetricsToBucket(categories[category], metrics);
+
+    const laneBucket = getOrCreateLaneBucket(lane, category);
     addMetricsToBucket(laneBucket, metrics);
 
     const flags = readEventFlags(ev, metrics);
     if (flags.isFailed) {
-      if (metrics.workflowRunKey === null) {
-        laneBucket.anonymousFailedRuns += 1;
-      } else {
-        laneBucket.failedRunKeys.add(metrics.workflowRunKey);
-      }
+      if (metrics.workflowRunKey === null) laneBucket.anonymousFailedRuns += 1;
+      else laneBucket.failedRunKeys.add(metrics.workflowRunKey);
       failedRunCostUsd += metrics.costUsd;
     }
-    if (flags.isMaxTurns) {
-      laneBucket.maxTurnsCount += 1;
-      maxTurnsCount += 1;
-      maxTurnsCostUsd += metrics.costUsd;
-      const repo = readEventRepository(ev);
-      if (repo !== "") {
-        const repoBucket = maxTurnsByRepo.get(repo) ?? { count: 0, costUsd: 0 };
-        repoBucket.count += 1;
-        repoBucket.costUsd += metrics.costUsd;
-        maxTurnsByRepo.set(repo, repoBucket);
-      }
-    }
+    if (flags.isMaxTurns) recordMaxTurnsWaste(ev, laneBucket, metrics.costUsd);
     if (flags.isHandoff) {
       fallbackHandoffCount += 1;
       fallbackCostUsd += metrics.costUsd;

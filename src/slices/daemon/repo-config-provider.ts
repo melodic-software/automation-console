@@ -199,7 +199,7 @@ export function summarizeAutomationConfig(
     const resolved = loadConfig({
       jsonText: rawText,
       sourcePath: configPath,
-      strict: true,
+      strict: false,
     });
     const enabledStages = Object.entries(resolved.stages)
       .filter(([, cfg]) => cfg.enabled)

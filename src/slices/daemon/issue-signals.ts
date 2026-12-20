@@ -1,6 +1,9 @@
 import type { CoverageGap, UnattendedMergeDemotion } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
-import { extractUnattendedMergeDemotion } from "./github-payload-slim.ts";
+import {
+  extractUnattendedMergeDemotion,
+  type TrustedDemotionActors,
+} from "./github-payload-slim.ts";
 
 const MAX_READY_ISSUE_PAGES = 5;
 const ISSUE_GRAPHQL_REFRESH_MAX_CYCLES = 6;
@@ -34,7 +37,7 @@ query MonitorOpenReadyIssues($owner: String!, $repo: String!, $endCursor: String
         url
         createdAt
         body
-        author { login }
+        author { __typename login }
         issueFieldValues(first: 10) {
           pageInfo { hasNextPage }
           nodes {
@@ -63,7 +66,7 @@ interface GraphqlIssuesPageResponse {
 
 export interface FetchOpenIssueSignalsOptions {
   readonly statusField?: string | undefined;
-  readonly trustedAuthors?: ReadonlySet<string> | undefined;
+  readonly trustedActors?: TrustedDemotionActors | undefined;
   readonly onWarning?: ((message: string) => void) | undefined;
 }
 
@@ -142,7 +145,7 @@ export async function fetchOpenIssueSignals(
         )
           reasons.add("Only the first 10 issue fields were read");
         if (isGraphqlIssueAgentReady(node, statusField)) count += 1;
-        const demotion = extractUnattendedMergeDemotion(node, opts.trustedAuthors);
+        const demotion = extractUnattendedMergeDemotion(node, opts.trustedActors);
         if (demotion) demotions.push(demotion);
       }
       const pageInfo = issues?.pageInfo;
@@ -199,7 +202,7 @@ interface GraphqlIssueNode {
   readonly url?: unknown;
   readonly createdAt?: unknown;
   readonly body?: unknown;
-  readonly author?: { readonly login?: unknown } | null;
+  readonly author?: { readonly __typename?: unknown; readonly login?: unknown } | null;
   readonly issueFieldValues?: {
     readonly nodes?: readonly ({
       readonly name?: unknown;

@@ -197,6 +197,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         concurrency: repoFetchConcurrency,
         conventionByRepo,
         snapshotByRepo,
+        ...(registryProvider ? { registry: registryProvider.getCached() } : {}),
         token: resolved.token,
         ...(options.fetchRepo ? { fetchRepo: options.fetchRepo } : {}),
         cycleErrors,

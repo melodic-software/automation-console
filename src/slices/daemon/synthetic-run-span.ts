@@ -108,7 +108,7 @@ export function buildSyntheticRunSpan(input: {
   const capability = mapped.capability ?? mapped.lane;
   const isError = outcome === "failure" || outcome === "timeout";
   const isDeterministic =
-    mapped.usesAgentInference === false ||
+    !(mapped.usesAgentInference ?? true) ||
     isDeterministicCheckWorkflow(capability) ||
     isDeterministicCheckWorkflow(mapped.lane);
   const spanStatus = mapOutcomeToSpanStatus(outcome);

@@ -36,14 +36,63 @@ export function isMergeQueueGateWorkflow(stem: string): boolean {
   );
 }
 
-export function isPrimaryMergeQueueFailure(conclusion: unknown): boolean {
+function isPrimaryMergeQueueFailure(conclusion: unknown): boolean {
   const norm = typeof conclusion === "string" ? conclusion.trim().toLowerCase() : "";
   return PRIMARY_MERGE_QUEUE_FAILURE_CONCLUSIONS.has(norm);
 }
 
-export function isMergeQueueEvictionConclusion(conclusion: unknown): boolean {
+function isMergeQueueEvictionConclusion(conclusion: unknown): boolean {
   const norm = typeof conclusion === "string" ? conclusion.trim().toLowerCase() : "";
   return MERGE_QUEUE_EVICTION_CONCLUSIONS.has(norm);
+}
+
+function isCancelledConclusion(conclusion: unknown): boolean {
+  return typeof conclusion === "string" && conclusion.trim().toLowerCase() === "cancelled";
+}
+
+function summarizeGroupTiming(entries: readonly MergeQueueRunEntry[]): {
+  readonly maxResidency: number | null;
+  readonly latestRecordedAt: string;
+} {
+  let maxResidency: number | null = null;
+  let latestRecordedAt = entries[0]?.recordedAt ?? "";
+  for (const entry of entries) {
+    if (entry.durationMs !== null && (maxResidency === null || entry.durationMs > maxResidency)) {
+      maxResidency = entry.durationMs;
+    }
+    if (entry.recordedAt > latestRecordedAt) latestRecordedAt = entry.recordedAt;
+  }
+  return { maxResidency, latestRecordedAt };
+}
+
+function buildMergeQueueGroupEvent(
+  entries: readonly MergeQueueRunEntry[],
+  repoKey: string,
+): Record<string, unknown> | null {
+  const lead = entries[0];
+  if (!lead) return null;
+  const allCompleted = entries.every((e) => e.completed);
+  const hasPrimaryFailure = entries.some((e) => isPrimaryMergeQueueFailure(e.conclusion));
+  if (!allCompleted && !hasPrimaryFailure) return null;
+  const cascadeCancelled =
+    !hasPrimaryFailure && entries.some((e) => isCancelledConclusion(e.conclusion));
+  const evicted =
+    hasPrimaryFailure ||
+    cascadeCancelled ||
+    entries.some((e) => isMergeQueueEvictionConclusion(e.conclusion));
+  const { maxResidency, latestRecordedAt } = summarizeGroupTiming(entries);
+  return Object.freeze({
+    kind: "merge-queue",
+    repository: repoKey,
+    runId: lead.runId,
+    runAttempt: lead.attempt,
+    workflow: lead.workflow,
+    enqueued: true,
+    evicted,
+    ...(cascadeCancelled ? { cascadeCancelled: true } : {}),
+    ...(maxResidency === null ? {} : { residencyMs: maxResidency }),
+    recordedAt: latestRecordedAt,
+  });
 }
 
 export interface MergeQueueRunEntry {
@@ -62,42 +111,7 @@ export function flushMergeQueueGroups(
   out: Record<string, unknown>[],
 ): void {
   for (const entries of groups.values()) {
-    if (entries.length === 0) continue;
-    const allCompleted = entries.every((e) => e.completed);
-    const hasPrimaryFailure = entries.some((e) => isPrimaryMergeQueueFailure(e.conclusion));
-    if (!allCompleted && !hasPrimaryFailure) continue;
-    const cascadeCancelled =
-      !hasPrimaryFailure &&
-      entries.some(
-        (e) =>
-          typeof e.conclusion === "string" && e.conclusion.trim().toLowerCase() === "cancelled",
-      );
-    const evicted =
-      hasPrimaryFailure ||
-      cascadeCancelled ||
-      entries.some((e) => isMergeQueueEvictionConclusion(e.conclusion));
-    let maxResidency: number | null = null;
-    let latestRecordedAt = entries[0]?.recordedAt ?? "";
-    for (const entry of entries) {
-      if (entry.durationMs !== null && (maxResidency === null || entry.durationMs > maxResidency)) {
-        maxResidency = entry.durationMs;
-      }
-      if (entry.recordedAt > latestRecordedAt) latestRecordedAt = entry.recordedAt;
-    }
-    const lead = entries[0] as MergeQueueRunEntry;
-    out.push(
-      Object.freeze({
-        kind: "merge-queue",
-        repository: repoKey,
-        runId: lead.runId,
-        runAttempt: lead.attempt,
-        workflow: lead.workflow,
-        enqueued: true,
-        evicted,
-        ...(cascadeCancelled ? { cascadeCancelled: true } : {}),
-        ...(maxResidency === null ? {} : { residencyMs: maxResidency }),
-        recordedAt: latestRecordedAt,
-      }),
-    );
+    const event = buildMergeQueueGroupEvent(entries, repoKey);
+    if (event) out.push(event);
   }
 }

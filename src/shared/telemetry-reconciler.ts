@@ -222,6 +222,12 @@ function isFailureOutcome(outcome: unknown): boolean {
   return token === "failure" || token === "timeout" || token === "error";
 }
 
+function normalizeFailureSpanLane(record: Record<string, unknown>): Record<string, unknown> {
+  const rawLane = typeof record.lane === "string" ? record.lane.trim() : "";
+  if (!rawLane.toLowerCase().endsWith(":run-failure")) return record;
+  return { ...record, lane: rawLane.slice(0, -":run-failure".length) };
+}
+
 function hasNonSyntheticFailedOutcomeForRun(
   failedOutcomes: readonly Record<string, unknown>[],
   spanRecord: Record<string, unknown>,
@@ -229,11 +235,13 @@ function hasNonSyntheticFailedOutcomeForRun(
   const spanRunId = readCleanId(spanRecord.runId);
   if (spanRunId === "") return false;
   const spanAttempt = readAttemptStr(spanRecord);
+  const comparableSpan = normalizeFailureSpanLane(spanRecord);
   return failedOutcomes.some(
     (ev) =>
       readCleanId(ev.runId) === spanRunId &&
       readAttemptStr(ev) === spanAttempt &&
-      areReposCompatible(ev, spanRecord),
+      areReposCompatible(ev, comparableSpan) &&
+      areLanesCompatible(ev, comparableSpan),
   );
 }
 
@@ -246,7 +254,7 @@ function appendUnmatchedSpans(
     const kind = typeof ev.kind === "string" ? ev.kind : "";
     return (
       (kind === "lane-outcome" || kind === "workflow-run") &&
-      ev.synthetic !== true &&
+      !ev.synthetic &&
       isFailureOutcome(ev.outcome)
     );
   });
@@ -256,6 +264,7 @@ function appendUnmatchedSpans(
     if (!candidate) continue;
     const isFailedSpan = isFailureOutcome(candidate.record.outcome);
     if (
+      !candidate.hasTelemetryMetrics &&
       candidate.isSyntheticFallback &&
       isFailedSpan &&
       hasNonSyntheticFailedOutcomeForRun(nonSyntheticFailedOutcomes, candidate.record)

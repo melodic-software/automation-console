@@ -9,8 +9,6 @@ import {
 } from "../../shared/taxonomy-resolver.ts";
 import type { OrgRegistrySnapshot } from "../../shared/types.ts";
 
-export { type ResolvedWorkflowClassification, resolveWorkflowClassification };
-
 export const AUTOMATION_WORKFLOW_MAP: Readonly<
   Record<
     string,

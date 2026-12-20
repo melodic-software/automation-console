@@ -6,6 +6,7 @@ import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import type {
   CollectorErrorEntry,
   MonitoredRepoConfig,
+  OrgRegistrySnapshot,
   RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
@@ -59,12 +60,59 @@ export interface CollectRepoSnapshotsBatchInput {
   readonly concurrency: number;
   readonly conventionByRepo: ReadonlyMap<string, RepoConventionSummary>;
   readonly snapshotByRepo: Map<string, RepoSnapshotInput>;
+  readonly registry?: OrgRegistrySnapshot;
   readonly token: string | null;
   readonly fetchRepo?: (
     target: MonitoredRepoConfig,
     observedAt: string,
   ) => Promise<RepoSnapshotInput>;
   readonly cycleErrors: CollectorErrorEntry[];
+}
+
+interface RepoFetchOutcome {
+  readonly repoKey: string;
+  readonly snap: RepoSnapshotInput | null;
+  readonly warnings: readonly CollectorErrorEntry[];
+  readonly error: string | null;
+}
+
+function pruneStaleSnapshotCache(
+  targets: readonly MonitoredRepoConfig[],
+  snapshotByRepo: Map<string, RepoSnapshotInput>,
+): void {
+  const targetKeys = new Set(targets.map((t) => `${t.owner}/${t.repo}`));
+  if (targetKeys.size === 0) return;
+  for (const key of snapshotByRepo.keys()) {
+    if (!targetKeys.has(key)) snapshotByRepo.delete(key);
+  }
+}
+
+function applyBatchOutcome(
+  outcome: RepoFetchOutcome,
+  snapshotByRepo: Map<string, RepoSnapshotInput>,
+  cycleErrors: CollectorErrorEntry[],
+  snapshots: RepoSnapshotInput[],
+): void {
+  cycleErrors.push(...outcome.warnings);
+  if (outcome.snap !== null) {
+    const previousSnapshot = snapshotByRepo.get(outcome.repoKey);
+    const enrichedSnap = carryForwardPriorPassingCi(outcome.snap, previousSnapshot);
+    const lastSuccessAt =
+      enrichedSnap.gaps?.length || outcome.warnings.length
+        ? previousSnapshot?.lastSuccessAt
+        : enrichedSnap.observedAt;
+    const snapshot = Object.freeze({
+      ...enrichedSnap,
+      ...(lastSuccessAt ? { lastSuccessAt } : {}),
+    });
+    snapshotByRepo.set(outcome.repoKey, snapshot);
+    snapshots.push(snapshot);
+    return;
+  }
+  if (outcome.error === null) return;
+  cycleErrors.push(Object.freeze({ repository: outcome.repoKey, message: outcome.error }));
+  const previous = snapshotByRepo.get(outcome.repoKey);
+  if (previous) snapshots.push(Object.freeze({ ...previous, stale: true }));
 }
 
 /**
@@ -75,64 +123,42 @@ export interface CollectRepoSnapshotsBatchInput {
 export async function collectRepoSnapshotsBatch(
   input: CollectRepoSnapshotsBatchInput,
 ): Promise<RepoSnapshotInput[]> {
-  const targetKeys = new Set(input.targets.map((t) => `${t.owner}/${t.repo}`));
-  if (targetKeys.size > 0) {
-    for (const key of input.snapshotByRepo.keys()) {
-      if (!targetKeys.has(key)) input.snapshotByRepo.delete(key);
-    }
-  }
-  const outcomes = await runWithConcurrency(input.targets, input.concurrency, async (target) => {
-    const repoKey = `${target.owner}/${target.repo}`;
-    const convention = input.conventionByRepo.get(repoKey);
-    const warnings: CollectorErrorEntry[] = [];
-    try {
-      const snap = input.fetchRepo
-        ? await input.fetchRepo(target, input.observedAt)
-        : await fetchRepoSnapshot(input.client, target, input.observedAt, convention, (warning) =>
-            warnings.push(
-              Object.freeze({
-                repository: repoKey,
-                message: scrubToken(warning, input.token),
-              }),
-            ),
-          );
-      return { repoKey, snap, warnings, error: null as string | null };
-    } catch (error) {
-      return {
-        repoKey,
-        snap: null,
-        warnings,
-        error: scrubToken(error instanceof Error ? error.message : String(error), input.token),
-      };
-    }
-  });
+  pruneStaleSnapshotCache(input.targets, input.snapshotByRepo);
+  const outcomes = await runWithConcurrency(
+    input.targets,
+    input.concurrency,
+    async (target): Promise<RepoFetchOutcome> => {
+      const repoKey = `${target.owner}/${target.repo}`;
+      const convention = input.conventionByRepo.get(repoKey);
+      const warnings: CollectorErrorEntry[] = [];
+      try {
+        const snap = input.fetchRepo
+          ? await input.fetchRepo(target, input.observedAt)
+          : await fetchRepoSnapshot(input.client, target, input.observedAt, convention, {
+              onWarning: (warning) =>
+                warnings.push(
+                  Object.freeze({
+                    repository: repoKey,
+                    message: scrubToken(warning, input.token),
+                  }),
+                ),
+              registry: input.registry,
+            });
+        return { repoKey, snap, warnings, error: null };
+      } catch (error) {
+        return {
+          repoKey,
+          snap: null,
+          warnings,
+          error: scrubToken(error instanceof Error ? error.message : String(error), input.token),
+        };
+      }
+    },
+  );
 
   const snapshots: RepoSnapshotInput[] = [];
   for (const outcome of outcomes) {
-    input.cycleErrors.push(...outcome.warnings);
-    if (outcome.snap !== null) {
-      const previousSnapshot = input.snapshotByRepo.get(outcome.repoKey);
-      const enrichedSnap = carryForwardPriorPassingCi(outcome.snap, previousSnapshot);
-      const lastSuccessAt =
-        enrichedSnap.gaps?.length || outcome.warnings.length
-          ? previousSnapshot?.lastSuccessAt
-          : enrichedSnap.observedAt;
-      const snapshot = Object.freeze({
-        ...enrichedSnap,
-        ...(lastSuccessAt ? { lastSuccessAt } : {}),
-      });
-      input.snapshotByRepo.set(outcome.repoKey, snapshot);
-      snapshots.push(snapshot);
-    } else if (outcome.error !== null) {
-      input.cycleErrors.push(
-        Object.freeze({
-          repository: outcome.repoKey,
-          message: outcome.error,
-        }),
-      );
-      const previous = input.snapshotByRepo.get(outcome.repoKey);
-      if (previous) snapshots.push(Object.freeze({ ...previous, stale: true }));
-    }
+    applyBatchOutcome(outcome, input.snapshotByRepo, input.cycleErrors, snapshots);
   }
   return snapshots;
 }

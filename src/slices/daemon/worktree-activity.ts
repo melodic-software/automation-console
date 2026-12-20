@@ -28,9 +28,7 @@ export function resolveWorktreeActivityMs(
     if (/^\d+$/u.test(rawSec)) {
       note(Number(rawSec) * 1000);
     }
-  } catch {
-    // Unborn or unreadable HEAD; inspect git index/HEAD or fallback mtime.
-  }
+  } catch {}
 
   for (const gitFile of ["index", "HEAD"] as const) {
     try {
@@ -40,10 +38,9 @@ export function resolveWorktreeActivityMs(
       if (pathExists(fullPath)) {
         note(statSync(fullPath).mtimeMs);
       }
-    } catch {
-      // Ignore inaccessible git-path metadata.
-    }
+    } catch {}
   }
 
-  return latest ?? fallbackGetMtimeMs(worktreePath);
+  note(fallbackGetMtimeMs(worktreePath));
+  return latest;
 }

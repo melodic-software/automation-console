@@ -162,9 +162,13 @@ export function createRequestResponder(input: {
   const logIfError: RequestResponder["logIfError"] = (statusCode, payload) => {
     if (statusCode < 400 || !input.log) return;
     const code = typeof payload.code === "string" ? (payload.code as HttpErrorCode) : "BAD_REQUEST";
+    const loggedRequestId =
+      typeof payload.requestId === "string" && payload.requestId.trim() !== ""
+        ? payload.requestId
+        : requestId;
     input.log(
       formatHttpErrorLog({
-        requestId,
+        requestId: loggedRequestId,
         method,
         pathname: input.pathname,
         status: statusCode,

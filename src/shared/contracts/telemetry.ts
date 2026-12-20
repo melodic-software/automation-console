@@ -144,6 +144,47 @@ function sanitizeAttributeText(raw: string, fallback = "redacted"): string {
   return trimmed;
 }
 
+function applyOptionalSpanAttributes(
+  attrs: Record<string, TelemetryPrimitive>,
+  input: AutomationSpanAttributeInput,
+  failureClass: string | undefined,
+): void {
+  if (input.maxTurns !== undefined && Number.isFinite(input.maxTurns) && input.maxTurns >= 0) {
+    attrs["automation.max_turns"] = Math.trunc(input.maxTurns);
+  }
+  if (input.costUsd !== undefined && Number.isFinite(input.costUsd) && input.costUsd >= 0) {
+    attrs["automation.cost_usd"] = input.costUsd;
+  }
+  if (input.capability?.trim()) {
+    attrs["automation.capability"] = sanitizeAttributeText(input.capability, "unknown");
+  }
+  if (failureClass !== undefined) attrs["automation.failure_class"] = failureClass;
+  if (input.credentialRef !== undefined) {
+    attrs["automation.credential_ref"] = sanitizeCredentialName(input.credentialRef);
+  }
+  if (input.cacheReadTokens !== undefined) {
+    attrs["gen_ai.usage.cache_read_input_tokens"] = Math.max(0, Math.trunc(input.cacheReadTokens));
+  }
+  if (input.cacheWriteTokens !== undefined) {
+    attrs["gen_ai.usage.cache_creation_input_tokens"] = Math.max(
+      0,
+      Math.trunc(input.cacheWriteTokens),
+    );
+  }
+  if (input.reasoningTokens !== undefined) {
+    attrs["gen_ai.usage.reasoning_tokens"] = Math.max(0, Math.trunc(input.reasoningTokens));
+  }
+  if (input.entityKind?.trim()) {
+    attrs["automation.entity.kind"] = sanitizeAttributeText(input.entityKind, "unknown");
+  }
+  if (input.entityId?.trim()) {
+    attrs["automation.entity.id"] = sanitizeAttributeText(input.entityId, "unknown");
+  }
+  if (input.repository?.trim()) {
+    attrs["automation.repository"] = sanitizeAttributeText(input.repository, "unknown");
+  }
+}
+
 /** Builds clean `automation.*`, `cicd.*`, and `gen_ai.*` OTLP span attributes. */
 export function buildAutomationSpanAttributes(
   input: AutomationSpanAttributeInput,
@@ -178,42 +219,7 @@ export function buildAutomationSpanAttributes(
     "gen_ai.usage.output_tokens": Math.max(0, Math.trunc(input.outputTokens)),
   };
 
-  if (input.maxTurns !== undefined && Number.isFinite(input.maxTurns) && input.maxTurns >= 0) {
-    attrs["automation.max_turns"] = Math.trunc(input.maxTurns);
-  }
-  if (input.costUsd !== undefined && Number.isFinite(input.costUsd) && input.costUsd >= 0) {
-    attrs["automation.cost_usd"] = input.costUsd;
-  }
-  if (input.capability !== undefined && input.capability.trim() !== "") {
-    attrs["automation.capability"] = sanitizeAttributeText(input.capability, "unknown");
-  }
-  if (failureClass !== undefined) {
-    attrs["automation.failure_class"] = failureClass;
-  }
-  if (input.credentialRef !== undefined) {
-    attrs["automation.credential_ref"] = sanitizeCredentialName(input.credentialRef);
-  }
-  if (input.cacheReadTokens !== undefined) {
-    attrs["gen_ai.usage.cache_read_input_tokens"] = Math.max(0, Math.trunc(input.cacheReadTokens));
-  }
-  if (input.cacheWriteTokens !== undefined) {
-    attrs["gen_ai.usage.cache_creation_input_tokens"] = Math.max(
-      0,
-      Math.trunc(input.cacheWriteTokens),
-    );
-  }
-  if (input.reasoningTokens !== undefined) {
-    attrs["gen_ai.usage.reasoning_tokens"] = Math.max(0, Math.trunc(input.reasoningTokens));
-  }
-  if (input.entityKind !== undefined && input.entityKind.trim() !== "") {
-    attrs["automation.entity.kind"] = sanitizeAttributeText(input.entityKind, "unknown");
-  }
-  if (input.entityId !== undefined && input.entityId.trim() !== "") {
-    attrs["automation.entity.id"] = sanitizeAttributeText(input.entityId, "unknown");
-  }
-  if (input.repository !== undefined && input.repository.trim() !== "") {
-    attrs["automation.repository"] = sanitizeAttributeText(input.repository, "unknown");
-  }
+  applyOptionalSpanAttributes(attrs, input, failureClass);
   return Object.freeze(attrs);
 }
 

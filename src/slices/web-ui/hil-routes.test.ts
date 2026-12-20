@@ -531,6 +531,34 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
           name: "PR Review",
           state: "active",
         },
+        {
+          path: ".github/workflows/on-issue-triage.yml",
+          fileName: "on-issue-triage.yml",
+          stem: "on-issue-triage",
+          name: "Issue Triage",
+          state: "active",
+        },
+        {
+          path: ".github/workflows/deploy.yml",
+          fileName: "deploy.yml",
+          stem: "deploy",
+          name: "Deploy Production",
+          state: "active",
+        },
+        {
+          path: ".github/workflows/publish-release.yml",
+          fileName: "publish-release.yml",
+          stem: "publish-release",
+          name: "Publish Release",
+          state: "active",
+        },
+        {
+          path: ".github/workflows/rotate-secrets.yml",
+          fileName: "rotate-secrets.yml",
+          stem: "rotate-secrets",
+          name: "Rotate Secrets",
+          state: "active",
+        },
       ],
       conwipEnabled: true,
       conwipLowWater: 1,
@@ -549,6 +577,21 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
   try {
     const session = await (await fetch(`${srv.url}/api/session`)).json();
     assert.ok(session.allowedWorkflowsByRepo["acme/web"].includes("on-pull-request-review.yml"));
+    assert.ok(session.allowedWorkflowsByRepo["acme/web"].includes("on-issue-triage.yml"));
+    for (const dangerousWf of ["deploy.yml", "publish-release.yml", "rotate-secrets.yml"]) {
+      assert.equal(session.allowedWorkflowsByRepo["acme/web"].includes(dangerousWf), false);
+      const blockedRes = await fetch(`${srv.url}/api/hil/dispatch`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-console-token": session.csrfToken,
+          origin: srv.url,
+          "sec-fetch-site": "same-origin",
+        },
+        body: JSON.stringify({ repository: "acme/web", workflow: dangerousWf, ref: "main" }),
+      });
+      assert.equal(blockedRes.status, 400);
+    }
     assert.ok(session.allowedIssueFields["Work status"].includes("agent-ready"));
 
     const dispatchRes = await fetch(`${srv.url}/api/hil/dispatch`, {

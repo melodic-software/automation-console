@@ -98,7 +98,6 @@ function collectFailedSpanRunIds(records: readonly Record<string, unknown>[]): S
     if (!runId) return;
     const attempt =
       typeof rec.runAttempt === "number" && rec.runAttempt >= 1 ? Math.floor(rec.runAttempt) : 1;
-    failed.add(runId);
     failed.add(`${runId}:${attempt}`);
   };
   for (const rec of records) {
@@ -365,17 +364,16 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       for (const snap of input.snapshots) {
         const snapMax = snap.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
         const snapActive = snap.activeWipSlots ?? snap.prs.filter((p) => !p.isDraft).length;
-        if (snap.convention?.conwipEnabled || snapActive >= snapMax) {
-          combined.push(
-            Object.freeze({
-              kind: "concurrency-sample",
-              repository: `${snap.owner}/${snap.repo}`,
-              activeSlots: snapActive,
-              maxConcurrent: Math.max(1, snapMax),
-              recordedAt: input.observedAt,
-            }),
-          );
-        }
+        combined.push(
+          Object.freeze({
+            kind: "concurrency-sample",
+            scope: "repo",
+            repository: `${snap.owner}/${snap.repo}`,
+            activeSlots: snapActive,
+            maxConcurrent: Math.max(1, snapMax),
+            recordedAt: input.observedAt,
+          }),
+        );
       }
     }
 

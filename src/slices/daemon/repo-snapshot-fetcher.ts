@@ -8,6 +8,7 @@ import { DEFAULT_MAX_CONCURRENT } from "../../shared/thresholds.ts";
 import type {
   CoverageGap,
   MonitoredRepoConfig,
+  OrgRegistrySnapshot,
   PrTimestampInput,
   RepoConventionSummary,
   RepoSnapshotInput,
@@ -299,6 +300,11 @@ function resolveConcurrencyLimit(
   };
 }
 
+export interface FetchRepoSnapshotOptions {
+  readonly onWarning?: ((message: string) => void) | undefined;
+  readonly registry?: OrgRegistrySnapshot | undefined;
+}
+
 /**
  * Fetch open PR snapshots for one repository via conditional ETag GitHub REST calls
  * enriched with GraphQL mergeability, review decision, and unresolved threads.
@@ -308,8 +314,13 @@ export async function fetchRepoSnapshot(
   target: MonitoredRepoConfig,
   observedAt: string,
   convention?: RepoConventionSummary,
-  onWarning?: (message: string) => void,
+  onWarningOrOptions?: ((message: string) => void) | FetchRepoSnapshotOptions,
 ): Promise<RepoSnapshotInput> {
+  const opts: FetchRepoSnapshotOptions =
+    typeof onWarningOrOptions === "function"
+      ? { onWarning: onWarningOrOptions }
+      : (onWarningOrOptions ?? {});
+  const { onWarning, registry } = opts;
   const { owner, repo } = target;
   const gaps: CoverageGap[] = [];
   const { pulls: rawPulls, allFromCache: allPullsFromCache } = await fetchPaginatedOpenPulls(
@@ -354,6 +365,14 @@ export async function fetchRepoSnapshot(
     {
       onWarning,
       statusField: convention?.workStatusField,
+      ...(registry
+        ? {
+            trustedActors: {
+              bots: registry.trustedBotLogins,
+              humans: registry.trustedHumanLogins,
+            },
+          }
+        : {}),
     },
   );
   const { maxConcurrent, usesDefaultLimit } = resolveConcurrencyLimit(target, convention);

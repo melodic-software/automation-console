@@ -108,4 +108,23 @@ test("auditWorktrees uses git commit/index activity rather than stale root direc
   assert.equal(report.totalWorktrees, 1);
   assert.equal(report.staleCount, 0);
   assert.equal(report.entries[0]?.stale, false);
+
+  const thirtyDaysAgoSec = Math.floor(thirtyDaysAgoMs / 1000);
+  const oneDayAgoMs = nowMs - 86_400_000;
+  const recentDirReport = auditWorktrees({
+    repoDir: "/tmp/fake-repo",
+    staleDays: 7,
+    nowMs,
+    getMtimeMs: () => oneDayAgoMs,
+    runGit: (_cwd, args) => {
+      if (args[0] === "worktree") {
+        return "worktree /tmp/fake-wt-dirty\nHEAD bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nbranch refs/heads/feat/wip\n\n";
+      }
+      if (args[0] === "status") return " M README.md\n";
+      if (args[0] === "log") return `${thirtyDaysAgoSec}\n`;
+      throw new Error("not found");
+    },
+  });
+  assert.equal(recentDirReport.staleCount, 0);
+  assert.equal(recentDirReport.entries[0]?.stale, false);
 });
