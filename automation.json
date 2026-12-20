@@ -10,12 +10,7 @@
     "tokenBrokerRunner": "ubuntu-slim"
   },
   "checks": {
-    "languages": [
-      "typescript",
-      "javascript",
-      "markdown",
-      "yaml"
-    ],
+    "languages": ["typescript", "javascript", "markdown", "yaml"],
     "tools": [
       "typos",
       "gitleaks",
@@ -37,6 +32,17 @@
       "golangci": false,
       "vulture": false
     },
+    "staticAnalysis": {
+      "mode": "enforcing",
+      "tools": {
+        "biome": {
+          "mode": "auto"
+        },
+        "knip": {
+          "mode": "auto"
+        }
+      }
+    },
     "ratchets": {
       "mode": "enforcing",
       "maxInlineRunLines": 3,
@@ -57,21 +63,14 @@
     }
   },
   "reviewers": {
-    "trustedBots": [
-      "claude",
-      "chatgpt-codex-connector"
-    ]
+    "trustedBots": ["claude", "chatgpt-codex-connector"]
   },
   "execution": {
     "policy": {
-      "blockedCapabilityTiers": [
-        "fast"
-      ]
+      "blockedCapabilityTiers": ["fast"]
     },
     "defaultHarness": "claude-code",
-    "harnesses": [
-      "claude-code"
-    ],
+    "harnesses": ["claude-code"],
     "stages": {
       "code-review": {
         "enabled": true,
@@ -82,9 +81,7 @@
         },
         "effort": "medium",
         "mode": "enforcing",
-        "escalateOn": [
-          "findings"
-        ],
+        "escalateOn": ["findings"],
         "maxTurns": 25
       },
       "security-review": {
@@ -96,9 +93,7 @@
         },
         "effort": "high",
         "mode": "enforcing",
-        "escalateOn": [
-          "findings"
-        ],
+        "escalateOn": ["findings"],
         "maxTurns": 25
       },
       "spec-verify": {
@@ -140,42 +135,23 @@
   "capabilities": {
     "run-checks": {
       "enabled": true,
-      "allowedEffects": [
-        "read-only"
-      ]
+      "allowedEffects": ["read-only"]
     },
     "verify-trigger": {
       "enabled": true,
-      "allowedEffects": [
-        "read-only"
-      ]
+      "allowedEffects": ["read-only"]
     },
     "review-pull-request": {
       "enabled": true,
-      "allowedEffects": [
-        "read-only",
-        "comment",
-        "label",
-        "issue-write",
-        "pull-request-write"
-      ]
+      "allowedEffects": ["read-only", "comment", "label", "issue-write", "pull-request-write"]
     },
     "unblock-pull-request": {
       "enabled": false,
-      "allowedEffects": [
-        "read-only",
-        "comment",
-        "label",
-        "branch-push",
-        "pull-request-write"
-      ]
+      "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"]
     },
     "merge-pull-request": {
       "enabled": true,
-      "allowedEffects": [
-        "read-only",
-        "merge-queue"
-      ],
+      "allowedEffects": ["read-only", "merge-queue"],
       "activities": {
         "merge": {
           "enabled": true,

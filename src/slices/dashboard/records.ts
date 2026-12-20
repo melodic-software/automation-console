@@ -107,7 +107,7 @@ function pagination(q: Query, total: number, page: number, size: number) {
 export function renderListing(q: Query, list: Listing) {
   const note = list.note ? `<p class="note">${esc(list.note)}</p>` : "";
   if (!list.rows.length)
-    return note + `<p class="empty-state">${esc(list.empty ?? "No records in this snapshot.")}</p>`;
+    return `${note}<p class="empty-state">${esc(list.empty ?? "No records in this snapshot.")}</p>`;
   if (
     q.repo &&
     !q.q &&

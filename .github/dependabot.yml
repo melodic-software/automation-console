@@ -9,14 +9,25 @@ updates:
     cooldown:
       default-days: 3
       semver-major-days: 7
-      semver-minor-days: 3
-      semver-patch-days: 3
+      exclude:
+        - "actions/*"
+        - "github/*"
+        - "dependabot/*"
+        - "anthropics/*"
     groups:
       vendor-actions:
         patterns:
           - "actions/*"
           - "github/*"
+          - "dependabot/*"
           - "anthropics/*"
+        update-types: ["minor", "patch"]
+      ecosystem-actions:
+        patterns:
+          - "astral-sh/*"
+          - "docker/*"
+          - "pulumi/*"
+          - "tailscale/*"
         update-types: ["minor", "patch"]
       github-actions:
         patterns:
@@ -30,10 +41,20 @@ updates:
     cooldown:
       default-days: 3
       semver-major-days: 7
-      semver-minor-days: 3
-      semver-patch-days: 3
+      exclude:
+        - "typescript"
+        - "@types/*"
     groups:
-      npm-minor-patch:
-        update-types:
-          - "minor"
-          - "patch"
+      npm-platform-ecosystem:
+        patterns:
+          - "typescript"
+          - "@types/*"
+          - "@biomejs/*"
+        update-types: ["minor", "patch"]
+      npm-community:
+        patterns:
+          - "*"
+        update-types: ["minor", "patch"]
+      npm-major:
+        patterns:
+          - "*"

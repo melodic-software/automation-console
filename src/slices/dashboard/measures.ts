@@ -154,7 +154,7 @@ export function workflows(vm: Model): Listing {
     columns: ["Workflow", "Category", "Runs", "Failed", "At limit", "Cost (USD)"],
     filter: "Category",
     group: "Activity",
-    note: usd(spend.totalCostUsd) + " in reported usage. Select a workflow for token counts.",
+    note: `${usd(spend.totalCostUsd)} in reported usage. Select a workflow for token counts.`,
     rows: [...spend.spendByLane]
       .sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs)
       .map((l) => ({

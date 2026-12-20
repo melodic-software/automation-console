@@ -8,53 +8,132 @@ import { alertsFor, alertTitle, inScope, pulls, repositories, shortName } from "
 function section(title: string, link: string, label: string, body: string) {
   return `<section class="block"><div class="between"><h2>${esc(title)}</h2><a href="${link}">${esc(label)} →</a></div>${body}</section>`;
 }
-function summary(vm: Model, q: Query) {
-  const rows = vm.snapshot.status.repositories.filter((r) => inScope(q, r.repository));
-  const sum = (
-    key:
-      | "prCount"
-      | "readyCount"
-      | "waitingCount"
-      | "blockedCount"
-      | "openReadyIssues"
-      | "activeWipSlots"
-      | "maxConcurrent",
-  ) => rows.reduce((n, r) => n + r[key], 0);
-  const n = rows.length;
-  const over = rows.filter((r) => r.activeWipSlots > r.maxConcurrent).length;
-  const count = (value: number) => `${value} ${value === 1 ? "repository" : "repositories"}`;
-  const metric = (
-    label: string,
-    value: number | string,
-    detail: string,
-    view: Topic,
-    filter = "",
-    tone = "",
-  ) =>
-    `<a href="${target(q, view, { filter })}"><span>${label}</span><strong class="${tone}">${value}</strong><small>${detail}</small></a>`;
-  const blocked = sum("blockedCount");
-  const used = sum("activeWipSlots");
-  const max = sum("maxConcurrent");
-  const defaults = rows.filter((r) => r.defaultLimit).length;
-  const limit = defaults
-    ? `Includes drafts · ${defaults} default ${defaults === 1 ? "limit" : "limits"}`
-    : "Open PRs include drafts";
-  const incomplete =
-    rows.some((r) => r.stale || r.gaps?.some((g) => g.source === "Issues")) ||
+interface MetricCard {
+  readonly label: string;
+  readonly value: number | string;
+  readonly detail: string;
+  readonly view: Topic;
+  readonly filter?: string;
+  readonly tone?: string;
+}
+
+function renderMetric(q: Query, card: MetricCard) {
+  return `<a href="${target(q, card.view, { filter: card.filter ?? "" })}"><span>${card.label}</span><strong class="${card.tone ?? ""}">${card.value}</strong><small>${card.detail}</small></a>`;
+}
+
+function repoCount(value: number) {
+  return `${value} ${value === 1 ? "repository" : "repositories"}`;
+}
+
+type RepoMetricKey =
+  | "prCount"
+  | "readyCount"
+  | "waitingCount"
+  | "blockedCount"
+  | "openReadyIssues"
+  | "activeWipSlots"
+  | "maxConcurrent";
+
+function sumRepoMetric(
+  rows: readonly Model["snapshot"]["status"]["repositories"][number][],
+  key: RepoMetricKey,
+) {
+  return rows.reduce((n, r) => n + r[key], 0);
+}
+
+function hasIncompleteCoverage(
+  vm: Model,
+  q: Query,
+  rows: readonly Model["snapshot"]["status"]["repositories"][number][],
+): boolean {
+  const rowGap = rows.some((r) => r.stale || r.gaps?.some((g) => g.source === "Issues"));
+  if (rowGap) return true;
+  return Boolean(
     vm.snapshot.collector?.errors.some(
       (e) => !q.repo || e.repository === q.repo || e.repository === "*",
-    );
-  const ready = sum("openReadyIssues");
+    ),
+  );
+}
+
+function blockedCardDetail(
+  q: Query,
+  rows: readonly Model["snapshot"]["status"]["repositories"][number][],
+  blocked: number,
+): string {
+  if (!q.repo) return `Across ${repoCount(rows.filter((r) => r.blockedCount).length)}`;
+  return blocked ? "Requires action" : "None blocked";
+}
+
+function readyCardDetail(
+  q: Query,
+  rows: readonly Model["snapshot"]["status"]["repositories"][number][],
+  incomplete: boolean,
+): string {
+  if (incomplete) return "Incomplete coverage";
+  if (q.repo) return "Open and ready";
+  return repoCount(rows.filter((r) => r.openReadyIssues).length);
+}
+
+function limitCardDetail(
+  rows: readonly Model["snapshot"]["status"]["repositories"][number][],
+): string {
+  const defaults = rows.filter((r) => r.defaultLimit).length;
+  if (!defaults) return "Open PRs include drafts";
+  return `Includes drafts · ${defaults} default ${defaults === 1 ? "limit" : "limits"}`;
+}
+
+function buildMetricCards(
+  vm: Model,
+  q: Query,
+  rows: readonly Model["snapshot"]["status"]["repositories"][number][],
+): MetricCard[] {
+  const over = rows.filter((r) => r.activeWipSlots > r.maxConcurrent).length;
+  const blocked = sumRepoMetric(rows, "blockedCount");
+  const incomplete = hasIncompleteCoverage(vm, q, rows);
+  const ready = sumRepoMetric(rows, "openReadyIssues");
+  return [
+    {
+      label: "Open PRs",
+      value: sumRepoMetric(rows, "prCount"),
+      detail: `${sumRepoMetric(rows, "readyCount")} ready · ${sumRepoMetric(rows, "waitingCount")} waiting`,
+      view: "pulls",
+    },
+    {
+      label: "Blocked PRs",
+      value: blocked,
+      detail: blockedCardDetail(q, rows, blocked),
+      view: "pulls",
+      filter: blocked ? "Blocked" : "",
+      tone: blocked ? "danger" : "",
+    },
+    {
+      label: "Ready issues",
+      value: incomplete ? ready || "Unknown" : ready,
+      detail: readyCardDetail(q, rows, incomplete),
+      view: "repositories",
+      filter: !q.repo && ready ? "Ready issues" : "",
+    },
+    {
+      label: "PRs / limit",
+      value: `${sumRepoMetric(rows, "activeWipSlots")} / ${sumRepoMetric(rows, "maxConcurrent")}`,
+      detail: limitCardDetail(rows),
+      view: "repositories",
+      filter: over && !q.repo ? "Over limit" : "",
+      tone: over ? "warn" : "",
+    },
+  ];
+}
+
+function summary(vm: Model, q: Query) {
+  const rows = vm.snapshot.status.repositories.filter((r) => inScope(q, r.repository));
   const title = q.repo ? shortName(vm, q.repo) : "Repository health";
   const subtitle =
     q.repo ||
-    `${rows.filter((r) => r.prCount).length} of ${n} repositories have open pull requests`;
+    `${rows.filter((r) => r.prCount).length} of ${rows.length} repositories have open pull requests`;
+  const cards = buildMetricCards(vm, q, rows);
   return `<div class="between intro"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div><a href="${target(q, "configuration")}">Configuration →</a></div>
  <div class="totals">
- ${metric("Open PRs", sum("prCount"), `${sum("readyCount")} ready · ${sum("waitingCount")} waiting`, "pulls")}
- ${metric("Blocked PRs", blocked, q.repo ? (blocked ? "Requires action" : "None blocked") : `Across ${count(rows.filter((r) => r.blockedCount).length)}`, "pulls", blocked ? "Blocked" : "", blocked ? "danger" : "")}
- ${metric("Ready issues", incomplete ? ready || "Unknown" : ready, incomplete ? "Incomplete coverage" : q.repo ? "Open and ready" : count(rows.filter((r) => r.openReadyIssues).length), "repositories", !q.repo && sum("openReadyIssues") ? "Ready issues" : "")}
- ${metric("PRs / limit", `${used} / ${max}`, limit, "repositories", over && !q.repo ? "Over limit" : "", over ? "warn" : "")}
+ ${cards.map((card) => renderMetric(q, card)).join("\n ")}
  </div>`;
 }
 function priorities(vm: Model, q: Query) {
@@ -109,7 +188,7 @@ export function overview(vm: Model, q: Query) {
     section(
       q.repo ? "Pull requests" : "Active repositories",
       target(q, q.repo ? "pulls" : "repositories"),
-      (q.repo ? "All pull requests" : "All repositories") + " (" + listing.rows.length + ")",
+      `${q.repo ? "All pull requests" : "All repositories"} (${listing.rows.length})`,
       body,
     ) +
     (q.repo ? "" : delivery(vm, q))
