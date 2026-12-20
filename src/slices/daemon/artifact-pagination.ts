@@ -13,6 +13,11 @@ import { filterRecordsSince, isIsoAtOrAfterCutoff } from "./telemetry-since.ts";
 export const ARTIFACTS_PER_PAGE = 100;
 export const DEFAULT_MAX_ARTIFACT_PAGES = 10;
 export const DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO = 200;
+export const DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE = 200;
+
+export interface CycleColdArtifactBudget {
+  remaining: number;
+}
 
 interface EligibleArtifactItem {
   readonly id: number;
@@ -27,6 +32,8 @@ interface FetchPaginatedArtifactsParams {
   readonly cutoffMs: number | null;
   readonly maxColdArtifactsPerRepo: number;
   readonly maxArtifactPages: number;
+  readonly maxEligibleArtifacts?: number;
+  readonly coldBudget?: CycleColdArtifactBudget;
   readonly isArtifactCached?: (id: number) => boolean;
   readonly canStopOnAllCachedPage?: boolean;
   readonly onLimit?: (repository: string, message: string) => void;
@@ -45,15 +52,6 @@ export interface CollectRepoArtifactsParams extends FetchPaginatedArtifactsParam
 
 const drainedCutoffByClient = new WeakMap<GitHubEtagClient, Map<string, number | null>>();
 
-function getDrainedCutoffMap(client: GitHubEtagClient): Map<string, number | null> {
-  let map = drainedCutoffByClient.get(client);
-  if (!map) {
-    map = new Map<string, number | null>();
-    drainedCutoffByClient.set(client, map);
-  }
-  return map;
-}
-
 function isRepoBacklogDrained(
   client: GitHubEtagClient,
   repoKey: string,
@@ -62,8 +60,10 @@ function isRepoBacklogDrained(
   const map = drainedCutoffByClient.get(client);
   if (!map?.has(repoKey)) return false;
   const drainedCutoff = map.get(repoKey);
-  if (drainedCutoff === null) return true;
-  return cutoffMs !== null && drainedCutoff !== undefined && drainedCutoff <= cutoffMs;
+  return (
+    drainedCutoff === null ||
+    (cutoffMs !== null && drainedCutoff !== undefined && drainedCutoff <= cutoffMs)
+  );
 }
 
 function markRepoBacklogDrained(
@@ -71,13 +71,17 @@ function markRepoBacklogDrained(
   repoKey: string,
   cutoffMs: number | null,
 ): void {
-  const map = getDrainedCutoffMap(client);
-  if (!map.has(repoKey) || cutoffMs === null) {
-    map.set(repoKey, cutoffMs);
-    return;
+  let map = drainedCutoffByClient.get(client);
+  if (!map) {
+    map = new Map<string, number | null>();
+    drainedCutoffByClient.set(client, map);
   }
   const prev = map.get(repoKey);
-  if (prev !== null && (prev === undefined || cutoffMs < prev)) {
+  if (
+    !map.has(repoKey) ||
+    cutoffMs === null ||
+    (prev !== null && (prev === undefined || cutoffMs < prev))
+  ) {
     map.set(repoKey, cutoffMs);
   }
 }
@@ -92,61 +96,79 @@ interface ArtifactPageScanState {
   coldEligibleCount: number;
 }
 
-function isEligibleTelemetryArtifactName(name: string): boolean {
-  return name.startsWith("automation-telemetry-") || name.startsWith("automation-otel-");
-}
-
-function isFreshNonExpiredArtifact(art: Record<string, unknown>, cutoffMs: number | null): boolean {
+function isEligibleFreshArtifact(art: Record<string, unknown>, cutoffMs: number | null): boolean {
   if (typeof art?.expired === "boolean" && art.expired) return false;
-  if (cutoffMs === null) return true;
-  return isIsoAtOrAfterCutoff(art?.updated_at || art?.created_at || "", cutoffMs);
+  return (
+    cutoffMs === null || isIsoAtOrAfterCutoff(art?.updated_at || art?.created_at || "", cutoffMs)
+  );
 }
 
 function scanArtifactPage(
   pageArtifacts: readonly Record<string, unknown>[],
   params: FetchPaginatedArtifactsParams,
   state: ArtifactPageScanState,
-): {
-  readonly hasFreshNonExpiredOnPage: boolean;
-  readonly pageEligibleCount: number;
-  readonly pageColdCount: number;
-  readonly hitColdLimit: boolean;
-} {
+) {
   let hasFreshNonExpiredOnPage = false;
   let pageEligibleCount = 0;
   let pageColdCount = 0;
+  let hitColdLimit = false;
+  let hitCacheCapacity = false;
 
   for (const art of pageArtifacts) {
-    if (!isFreshNonExpiredArtifact(art, params.cutoffMs)) continue;
+    if (!isEligibleFreshArtifact(art, params.cutoffMs)) continue;
     hasFreshNonExpiredOnPage = true;
     const id = typeof art?.id === "number" ? art.id : null;
     const name = typeof art?.name === "string" ? art.name : "";
-    if (id === null || state.seenIds.has(id) || !isEligibleTelemetryArtifactName(name)) continue;
+    const isTelemetry =
+      name.startsWith("automation-telemetry-") || name.startsWith("automation-otel-");
+    if (id === null || state.seenIds.has(id) || !isTelemetry) continue;
+    const cached = Boolean(params.isArtifactCached?.(id));
+    if (!cached && params.coldBudget && params.coldBudget.remaining <= 0) {
+      params.onLimit?.(
+        params.repoKey,
+        "Artifacts · per-cycle cold download budget reached; remaining backlog deferred to next cycle",
+      );
+      hitColdLimit = true;
+      break;
+    }
     state.seenIds.add(id);
     state.eligible.push({ id, art });
     pageEligibleCount += 1;
-    if (params.isArtifactCached?.(id)) continue;
-    pageColdCount += 1;
-    state.coldEligibleCount += 1;
-    if (state.coldEligibleCount >= params.maxColdArtifactsPerRepo) {
-      params.onLimit?.(
-        params.repoKey,
-        `Artifacts · ${state.coldEligibleCount} uncached entries reached the download limit`,
-      );
-      return { hasFreshNonExpiredOnPage, pageEligibleCount, pageColdCount, hitColdLimit: true };
+    const reachedCacheCap =
+      params.maxEligibleArtifacts !== undefined &&
+      state.eligible.length >= params.maxEligibleArtifacts;
+    if (!cached) {
+      pageColdCount += 1;
+      state.coldEligibleCount += 1;
+      if (params.coldBudget) params.coldBudget.remaining -= 1;
+      if (!reachedCacheCap && state.coldEligibleCount >= params.maxColdArtifactsPerRepo) {
+        params.onLimit?.(
+          params.repoKey,
+          `Artifacts · ${state.coldEligibleCount} uncached entries reached the download limit`,
+        );
+        hitColdLimit = true;
+        break;
+      }
+    }
+    if (reachedCacheCap) {
+      hitCacheCapacity = true;
+      break;
     }
   }
-  return { hasFreshNonExpiredOnPage, pageEligibleCount, pageColdCount, hitColdLimit: false };
+  return {
+    hasFreshNonExpiredOnPage,
+    pageEligibleCount,
+    pageColdCount,
+    hitColdLimit,
+    hitCacheCapacity,
+  };
 }
 
 async function fetchArtifactPage(
   params: FetchPaginatedArtifactsParams,
   basePath: string,
   page: number,
-): Promise<{
-  readonly artifacts: Record<string, unknown>[];
-  readonly totalCount: number | null;
-} | null> {
+) {
   try {
     const res = await params.client.getJson<{
       total_count?: number;
@@ -208,6 +230,7 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
 
     const scan = scanArtifactPage(fetched.artifacts, params, state);
     if (scan.hitColdLimit) return { items: state.eligible, completedFullScan: false };
+    if (scan.hitCacheCapacity) return { items: state.eligible, completedFullScan: true };
 
     const decision = shouldStopAfterArtifactPage(
       params,
@@ -250,15 +273,16 @@ async function downloadSingleArtifact(
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (msg.includes("HTTP 404") || msg.includes("HTTP 410")) {
+      const empty = Object.freeze([]);
       setCachedArtifact(
         id,
         Object.freeze({
           id,
           repository: repoKey,
           cachedAtMs: nowMs(),
-          records: Object.freeze([]),
-          spanRunIds: Object.freeze([]),
-          laneOutcomeRunIds: Object.freeze([]),
+          records: empty,
+          spanRunIds: empty,
+          laneOutcomeRunIds: empty,
         }),
       );
     } else if (!msg.includes("HTTP 403")) {
@@ -268,14 +292,16 @@ async function downloadSingleArtifact(
   }
 }
 
+interface ArtifactBatchOut {
+  readonly records: Record<string, unknown>[];
+  readonly spanRunIds: Set<string>;
+  readonly laneOutcomeRunIds: Set<string>;
+}
+
 function appendFilteredEntry(
   entry: CachedArtifactEntry,
   cutoffMs: number | null,
-  out: {
-    readonly records: Record<string, unknown>[];
-    readonly spanRunIds: Set<string>;
-    readonly laneOutcomeRunIds: Set<string>;
-  },
+  out: ArtifactBatchOut,
 ): void {
   const filteredRecords = filterRecordsSince(entry.records, cutoffMs);
   out.records.push(...filteredRecords);
@@ -288,11 +314,7 @@ function appendFilteredEntry(
 function appendDiskCachedEntries(
   params: CollectRepoArtifactsParams,
   emittedIds: Set<number>,
-  out: {
-    readonly records: Record<string, unknown>[];
-    readonly spanRunIds: Set<string>;
-    readonly laneOutcomeRunIds: Set<string>;
-  },
+  out: ArtifactBatchOut,
 ): void {
   if (!params.diskCacheEnabled) return;
   const now = params.nowMs();
@@ -307,10 +329,7 @@ function appendDiskCachedEntries(
 async function resolveArtifactEntries(
   params: CollectRepoArtifactsParams,
   eligible: readonly EligibleArtifactItem[],
-): Promise<{
-  readonly resolvedById: Map<number, CachedArtifactEntry>;
-  readonly allDownloadsCached: boolean;
-}> {
+) {
   const { client, artifactConcurrency, getCachedArtifact } = params;
   const resolvedById = new Map<number, CachedArtifactEntry>();
   const unseen: EligibleArtifactItem[] = [];
@@ -338,11 +357,9 @@ async function resolveArtifactEntries(
  * Collect, download, cache, and filter telemetry artifact records for one repository,
  * preserving rolling-window disk-cached records across restarts.
  */
-export async function collectRepoArtifactsBatch(params: CollectRepoArtifactsParams): Promise<{
-  readonly records: Record<string, unknown>[];
-  readonly spanRunIds: Set<string>;
-  readonly laneOutcomeRunIds: Set<string>;
-}> {
+export async function collectRepoArtifactsBatch(
+  params: CollectRepoArtifactsParams,
+): Promise<ArtifactBatchOut> {
   const { client, repoKey, cutoffMs, getCachedArtifact } = params;
   const out = {
     records: [] as Record<string, unknown>[],

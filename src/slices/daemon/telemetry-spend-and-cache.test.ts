@@ -923,3 +923,128 @@ test("collectCycle normalizes canonical file telemetry before deduplicating with
   assert.equal(rollup.tokenUsage.totalInputTokens, 500);
   assert.equal(rollup.tokenUsage.totalCostUsd, 2);
 });
+
+test("artifact collector stops at per-repo cache capacity instead of thrashing the LRU across cycles", async () => {
+  const zip = buildTestZip([
+    {
+      name: "lane-outcome.json",
+      content: JSON.stringify({
+        kind: "lane-outcome",
+        lane: "pr-review",
+        stage: "review",
+        outcome: "success",
+        recordedAt: "2026-12-16T04:00:00Z",
+      }),
+    },
+  ]);
+  const downloadedIds: number[] = [];
+  const artifacts = [9001, 9002, 9003, 9004, 9005, 9006].map((id, idx) => ({
+    id,
+    name: `automation-telemetry-${id}-1`,
+    expired: false,
+    created_at: `2026-12-16T04:0${6 - idx}:00Z`,
+    workflow_run: { id, run_attempt: 1 },
+    archive_download_url: `https://api.github.com/repos/acme/busy/actions/artifacts/${id}/zip`,
+  }));
+
+  const collector = createTelemetryCollector({
+    cacheFilePath: null,
+    maxArtifactCacheEntriesPerRepo: 4,
+    maxColdArtifactsPerRepo: 2,
+    client: createGitHubEtagClient({
+      token: "ghs_test_token",
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.includes("/actions/artifacts?")) {
+          return Response.json({ total_count: artifacts.length, artifacts });
+        }
+        const m = /\/actions\/artifacts\/(\d+)\/zip$/u.exec(u);
+        if (m) {
+          downloadedIds.push(Number(m[1]));
+          return new Response(Buffer.from(zip), { status: 200 });
+        }
+        return Response.json({ workflow_runs: [], pulls: [] });
+      },
+    }),
+  });
+
+  const target = [{ owner: "acme", repo: "busy" }];
+  for (let cycle = 1; cycle <= 4; cycle += 1) {
+    await collector.collectCycle({
+      targets: target,
+      snapshots: [],
+      observedAt: `2026-12-16T04:1${cycle}:00Z`,
+    });
+  }
+
+  assert.deepEqual(
+    downloadedIds.slice().sort((a, b) => a - b),
+    [9001, 9002, 9003, 9004],
+  );
+});
+
+test("artifact collector enforces a shared per-cycle cold download cap across repositories", async () => {
+  const zip = buildTestZip([
+    {
+      name: "lane-outcome.json",
+      content: JSON.stringify({
+        kind: "lane-outcome",
+        lane: "pr-review",
+        stage: "review",
+        outcome: "success",
+        recordedAt: "2026-12-16T04:00:00Z",
+      }),
+    },
+  ]);
+  const downloadsPerCycle: number[] = [];
+  let cycleDownloads = 0;
+
+  const collector = createTelemetryCollector({
+    cacheFilePath: null,
+    repoConcurrency: 1,
+    maxColdArtifactsPerRepo: 5,
+    maxColdArtifactsPerCycle: 3,
+    client: createGitHubEtagClient({
+      token: "ghs_test_token",
+      fetchImpl: async (url) => {
+        const u = String(url);
+        const listMatch = /\/repos\/acme\/(r1|r2)\/actions\/artifacts\?/u.exec(u);
+        if (listMatch) {
+          const base = listMatch[1] === "r1" ? 1000 : 2000;
+          return Response.json({
+            total_count: 3,
+            artifacts: [1, 2, 3].map((n) => ({
+              id: base + n,
+              name: `automation-telemetry-${base + n}-1`,
+              expired: false,
+              created_at: `2026-12-16T04:0${4 - n}:00Z`,
+              workflow_run: { id: base + n, run_attempt: 1 },
+              archive_download_url: `https://api.github.com/repos/acme/${listMatch[1]}/actions/artifacts/${base + n}/zip`,
+            })),
+          });
+        }
+        if (/\/actions\/artifacts\/\d+\/zip$/u.test(u)) {
+          cycleDownloads += 1;
+          return new Response(Buffer.from(zip), { status: 200 });
+        }
+        return Response.json({ workflow_runs: [], pulls: [] });
+      },
+    }),
+  });
+
+  const targets = [
+    { owner: "acme", repo: "r1" },
+    { owner: "acme", repo: "r2" },
+  ];
+  for (let cycle = 1; cycle <= 3; cycle += 1) {
+    cycleDownloads = 0;
+    await collector.collectCycle({
+      targets,
+      snapshots: [],
+      observedAt: `2026-12-16T04:1${cycle}:00Z`,
+    });
+    downloadsPerCycle.push(cycleDownloads);
+  }
+
+  assert.deepEqual(downloadsPerCycle, [3, 3, 0]);
+});

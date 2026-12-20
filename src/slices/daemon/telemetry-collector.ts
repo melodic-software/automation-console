@@ -21,6 +21,7 @@ import { normalizeArtifactRecord } from "./artifact-normalizer.ts";
 import {
   collectRepoArtifactsBatch,
   DEFAULT_MAX_ARTIFACT_PAGES,
+  DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE,
   DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
 } from "./artifact-pagination.ts";
 import { collectCoveredCiHoldKeys, enrichArtifactRecordsWithRunTiming } from "./artifact-timing.ts";
@@ -52,6 +53,7 @@ export interface TelemetryCollectorOptions {
   readonly repoConcurrency?: number;
   readonly artifactConcurrency?: number;
   readonly maxColdArtifactsPerRepo?: number;
+  readonly maxColdArtifactsPerCycle?: number;
   readonly maxArtifactPages?: number;
   readonly cacheFilePath?: string | null;
   readonly artifactCacheTtlMs?: number;
@@ -111,13 +113,19 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     1,
     options.maxColdArtifactsPerRepo ?? DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
   );
+  const maxColdArtifactsPerCycle = Math.max(
+    1,
+    options.maxColdArtifactsPerCycle ??
+      Math.max(DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE, maxColdArtifactsPerRepo),
+  );
   const maxArtifactPages = Math.max(1, options.maxArtifactPages ?? DEFAULT_MAX_ARTIFACT_PAGES);
+  const maxEntriesPerRepo = Math.max(
+    maxColdArtifactsPerRepo,
+    options.maxArtifactCacheEntriesPerRepo ?? MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
+  );
   const artifactCache = createRepoPartitionedCache<number, CachedArtifactEntry>({
     maxEntries: maxCacheSize,
-    maxEntriesPerRepo: Math.max(
-      maxColdArtifactsPerRepo,
-      options.maxArtifactCacheEntriesPerRepo ?? MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
-    ),
+    maxEntriesPerRepo,
     maxBytes: maxCacheBytes,
   });
   const concurrencyHistory: Record<string, unknown>[] = [];
@@ -220,6 +228,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     for (const snap of input.snapshots) {
       snapshotByRepo.set(`${snap.owner}/${snap.repo}`, snap);
     }
+    const coldBudget = { remaining: maxColdArtifactsPerCycle };
 
     const perRepoRecords = await runWithConcurrency(
       input.targets,
@@ -238,6 +247,8 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
             cutoffMs,
             maxColdArtifactsPerRepo,
             maxArtifactPages,
+            maxEligibleArtifacts: maxEntriesPerRepo,
+            coldBudget,
             artifactConcurrency,
             getCachedArtifact,
             setCachedArtifact,
