@@ -168,7 +168,7 @@ export function renderMonitor(
   const incompleteExtra = incompleteRepos.length > 2 ? `, +${incompleteRepos.length - 2} more` : "";
   const warning =
     errors.length || partial.length
-      ? `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${incompleteExtra}. Counts may be partial or stale. <a href="${target(q, "collection", { repo: "", filter: "Incomplete" })}">Inspect collection</a></p>`
+      ? `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${incompleteExtra}. Counts may be partial or stale. <a href="${target(q, "collection", { repo: "" })}">Inspect collection</a></p>`
       : "";
   return `<!doctype html>
 <html lang="en" data-theme="${esc(q.theme)}" data-type="${q.type}" data-accent="${q.accent}" data-spacing="${q.spacing}" data-signals="${q.signals}">

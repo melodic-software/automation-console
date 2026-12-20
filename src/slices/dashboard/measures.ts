@@ -4,6 +4,7 @@ import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, target } from "./query.ts";
 import { badge, type Listing } from "./records.ts";
 import { formatUsd as usd } from "./spend-renderer.ts";
+import { resolveLifecycleStageId } from "./stage-taxonomy.ts";
 import { inScope, issueCount, shortName } from "./work.ts";
 
 export function targets(vm: Model): Listing {
@@ -42,7 +43,12 @@ export function activity(vm: Model, q: Query): Listing {
       note: "Only spans attributed to this repository are counted. Configuration does not grant permission.",
       empty: "No stages reported for this repository.",
       rows: ids.map((id) => {
-        const matches = spans.filter((s) => s.stage === id);
+        const targetStage = resolveLifecycleStageId(id, "");
+        const matches = spans.filter(
+          (s) =>
+            s.stage === id ||
+            (targetStage !== null && resolveLifecycleStageId(s.stage, s.lane) === targetStage),
+        );
         const latest =
           matches
             .map((s) => s.recordedAt)
@@ -104,7 +110,7 @@ export function metrics(vm: Model, q: Query): Listing {
       "CI regressions": repo.ciRegressions.length,
       "Ready issues": issueCount(repo),
       "PR limit": `${repo.maxConcurrent}${repo.defaultLimit ? " (default)" : ""}`,
-      "Claimed / available": "Unknown",
+      "Claimed / available": `${repo.activeWipSlots} active / ${Math.max(0, repo.maxConcurrent - repo.activeWipSlots)} available`,
       "Oldest PR": duration(repo.oldestPrAgeMs ?? null),
     };
     return {

@@ -8,12 +8,30 @@ import type {
   KpiWasteSummary,
 } from "./kpi-types.ts";
 
+export interface SnapshotRunRecord {
+  readonly runId: string;
+  readonly repository?: string;
+  readonly stage?: string;
+  readonly status?: string;
+  readonly harness?: string;
+  readonly model?: string;
+  readonly recordedAt?: string;
+  readonly durationMs?: number;
+  readonly costUsd?: number;
+  readonly runUrl?: string;
+  readonly entityKind?: string;
+  readonly entityId?: string;
+}
+
 export interface SpendBreakdownSummary {
   readonly totalCostUsd: number;
+  readonly meteredCostUsd?: number;
+  readonly subscriptionIncludedCostUsd?: number;
   readonly totalInputTokens: number;
   readonly totalOutputTokens: number;
   readonly totalCacheReadTokens: number;
   readonly totalCacheCreationTokens: number;
+  readonly totalReasoningTokens?: number;
   readonly spendByCategory: KpiSpendByCategory;
   readonly spendByLane: readonly KpiLaneSpend[];
   readonly spendByCredential: Readonly<Record<string, KpiCredentialSpend>>;
@@ -182,6 +200,9 @@ export interface PerfBudgetOffender {
   readonly repository: string;
   readonly durationMs: number;
   readonly url?: string;
+  readonly recordKind?: "job" | "run";
+  readonly queueWaitMs?: number;
+  readonly interJobHopWaitMs?: number;
 }
 
 export interface MainRedInterval {
@@ -207,6 +228,10 @@ export interface RunnerQueueWaitSummary {
   readonly maxMs: number | null;
   readonly thresholdMs: number;
   readonly sustained: boolean;
+  readonly hopSampleCount?: number;
+  readonly p50HopWaitMs?: number | null;
+  readonly p95HopWaitMs?: number | null;
+  readonly maxHopWaitMs?: number | null;
 }
 
 export interface BottleneckFinding {
@@ -277,6 +302,7 @@ export interface TraceSpanNode {
   readonly durationMs: number | null;
   readonly recordedAt: string;
   readonly repository?: string;
+  readonly runId?: string;
   readonly entityKind?: string;
   readonly entityId?: string;
 }

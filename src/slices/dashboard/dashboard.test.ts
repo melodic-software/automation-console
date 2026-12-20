@@ -594,8 +594,9 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
     { refreshIntervalSec: 60, apiStateUrl: "/api/state" },
   );
 
-  assert.equal(vm.kpiCards.length, 10);
+  assert.equal(vm.kpiCards.length, 11);
   const byId = new Map(vm.kpiCards.map((c) => [c.id, c]));
+  assert.equal(byId.get("runner-queue-wait")?.primaryValue, "No data yet");
   assert.equal(byId.get("e2e-lead-time")?.primaryValue, "No data yet");
   assert.equal(byId.get("autonomous-merge")?.primaryValue, "No data yet");
   assert.equal(byId.get("wip-conwip")?.primaryValue, "33.3%");

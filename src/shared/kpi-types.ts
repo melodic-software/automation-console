@@ -121,9 +121,12 @@ export interface KpiRollup {
     readonly totalOutputTokens: number;
     readonly totalCacheReadTokens: number;
     readonly totalCacheCreationTokens?: number | undefined;
+    readonly totalReasoningTokens?: number | undefined;
     readonly peakLegTokens: number;
     readonly peakRunTokens: number;
     readonly totalCostUsd: number;
+    readonly meteredCostUsd?: number | undefined;
+    readonly subscriptionIncludedCostUsd?: number | undefined;
   };
   readonly autonomousMerge: {
     readonly totalMerges: number;
@@ -158,6 +161,9 @@ export interface KpiRollup {
 export interface ComputedKpiRollup extends KpiRollup {
   readonly tokenUsage: KpiRollup["tokenUsage"] & {
     readonly totalCacheCreationTokens: number;
+    readonly totalReasoningTokens: number;
+    readonly meteredCostUsd: number;
+    readonly subscriptionIncludedCostUsd: number;
   };
   readonly spendByCategory: KpiSpendByCategory;
   readonly spendByLane: readonly KpiLaneSpend[];

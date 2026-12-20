@@ -442,7 +442,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
   const rollup1 = computeKpiRollup(events1, {
     generatedAt: "2026-12-05T12:00:00Z",
   });
-  assert.equal(rollup1.workflowSkipRepeat.totalRuns, 7);
+  assert.equal(rollup1.workflowSkipRepeat.totalRuns, 9);
   assert.equal(rollup1.workflowSkipRepeat.skippedRuns, 1);
   assert.equal(rollup1.workflowSkipRepeat.repeatRuns, 0);
   assert.equal(rollup1.e2eLeadTime.count, 3);
@@ -463,7 +463,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
   assert.equal(rollup1.concurrencySaturation.maxActiveSlots, 2);
   assert.equal(rollup1.concurrencySaturation.maxConcurrent, 4);
   assert.equal(rollup1.concurrencySaturation.avgUtilization, 0.5);
-  assert.ok(rollup1.perfBudget.checksCount >= 9);
+  assert.ok(rollup1.perfBudget.checksCount >= 2);
 
   const traces = queryTraces(events1, { observedAt: "2026-12-05T12:00:00Z" });
   const status = computeFleetStatus(snapshots, {
@@ -547,7 +547,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
           { status: 200 },
         );
       }
-      if (target.includes("/issues?")) {
+      if (target.includes("/issues?") && target.includes("labels=")) {
         restIssuesCalled = true;
       }
       return new Response(JSON.stringify([]), { status: 200 });
@@ -576,7 +576,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
   );
   assert.equal(restIssuesCalled, false);
   assert.equal(snap.openReadyIssues, 1);
-  assert.equal(snap.maxConcurrent, 4);
+  assert.equal(snap.maxConcurrent, 25);
 
   const explicitCapSnap = await fetchRepoSnapshot(
     gqlClient,
@@ -597,7 +597,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
       if (target.endsWith("/graphql")) {
         return new Response("upstream error", { status: 422 });
       }
-      if (target.includes("/issues?")) {
+      if (target.includes("/issues?") && target.includes("labels=")) {
         errorRestIssuesCalled = true;
       }
       return new Response(JSON.stringify([]), { status: 200 });

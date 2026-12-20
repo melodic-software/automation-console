@@ -4,6 +4,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { sanitizeEntityPair } from "./telemetry-entity.ts";
 import {
   asObj,
   inferSpendCategory,
@@ -85,6 +86,12 @@ export function normalizeConsoleTelemetryRecord(
 
   const usage = readNormalizedUsage(rec, existingUsage, tokenUsage);
   const costUsd = readNonNegNum(rec.costUsd, rec.cost_usd, tokenUsage?.costUsd);
+  const costSource = readTrimmedStr(
+    rec.costSource,
+    rec.cost_source,
+    asObj(rec.cost)?.source,
+    tokenUsage?.costSource,
+  );
   const credential = normalizeCredentialField(rec);
   const stopReason = readTrimmedStr(rec.stopReason, rec.stop_reason);
   const fallbackReason = readTrimmedStr(rec.fallbackReason, rec.fallback_reason);
@@ -95,12 +102,21 @@ export function normalizeConsoleTelemetryRecord(
   const models = normalizeModelsField(rec);
   const laneStr = readTrimmedStr(rec.lane, rec.capability, rec.stage) ?? "";
   const inferredCategory = inferSpendCategory(rec, laneStr);
+  const sanitizedEntity = sanitizeEntityPair(
+    readTrimmedStr(rec.entityKind),
+    readTrimmedStr(rec.entityId) ??
+      (typeof rec.entityId === "number" ? String(rec.entityId) : undefined),
+    rec.runId,
+  );
 
   const next: Record<string, unknown> = { ...rec };
   delete next.credential;
+  delete next.entityKind;
+  delete next.entityId;
   next.kind = typeof rec.kind === "string" ? rec.kind : "lane-outcome";
   if (usage !== undefined) next.usage = usage;
   if (costUsd !== undefined) next.costUsd = costUsd;
+  if (costSource !== undefined) next.costSource = costSource;
   if (credential !== undefined) next.credential = credential;
   if (stopReason !== undefined) next.stopReason = stopReason;
   if (fallbackReason !== undefined) next.fallbackReason = fallbackReason;
@@ -111,5 +127,7 @@ export function normalizeConsoleTelemetryRecord(
   if (maxTurns !== undefined) next.maxTurns = maxTurns;
   if (models !== undefined) next.models = models;
   if (inferredCategory !== undefined) next.spendCategory = inferredCategory;
+  if (sanitizedEntity.entityKind !== undefined) next.entityKind = sanitizedEntity.entityKind;
+  if (sanitizedEntity.entityId !== undefined) next.entityId = sanitizedEntity.entityId;
   return Object.freeze(next);
 }

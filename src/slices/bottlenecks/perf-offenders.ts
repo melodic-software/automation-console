@@ -7,7 +7,8 @@ import { computePercentile } from "../../shared/kpi-rollup.ts";
 import { selectPerfBudgetEvents } from "../../shared/perf-budget-dedupe.ts";
 import type { PerfBudgetOffender, RunnerQueueWaitSummary } from "../../shared/types.ts";
 
-export const MAX_PERF_BUDGET_OFFENDERS = 10;
+export const MAX_PERF_BUDGET_OFFENDERS = 100;
+export const MAX_PERF_OFFENDERS_PER_REPO = 10;
 export const RUNNER_QUEUE_WAIT_THRESHOLD_MS = 300_000;
 
 function firstNonEmptyString(
@@ -103,6 +104,22 @@ export function extractPerfBudgetOffenders(
       "checkUrl",
     ]);
     const url = explicitUrl ?? synthesizeGitHubRunUrl(repository, ev.runId);
+    const hasJobIdentity =
+      ev.recordKind === "job" ||
+      ev.jobId !== undefined ||
+      typeof ev.jobName === "string" ||
+      typeof ev.job === "string";
+    const recordKind: "job" | "run" = hasJobIdentity ? "job" : "run";
+    const queueWaitMs =
+      typeof ev.queueWaitMs === "number" && Number.isFinite(ev.queueWaitMs) && ev.queueWaitMs >= 0
+        ? ev.queueWaitMs
+        : undefined;
+    const interJobHopWaitMs =
+      typeof ev.interJobHopWaitMs === "number" &&
+      Number.isFinite(ev.interJobHopWaitMs) &&
+      ev.interJobHopWaitMs >= 0
+        ? ev.interJobHopWaitMs
+        : undefined;
 
     if (repository !== "unknown") {
       breachRepos.add(repository);
@@ -112,8 +129,11 @@ export function extractPerfBudgetOffenders(
         job,
         repository,
         durationMs,
+        recordKind,
         ...(eventBudgetMs === defaultBudgetMs ? {} : { budgetMs: eventBudgetMs }),
         ...(url === undefined ? {} : { url }),
+        ...(queueWaitMs === undefined ? {} : { queueWaitMs }),
+        ...(interJobHopWaitMs === undefined ? {} : { interJobHopWaitMs }),
       }),
     );
   }
@@ -125,11 +145,32 @@ export function extractPerfBudgetOffenders(
       a.job.localeCompare(b.job),
   );
 
+  const cap = Math.max(0, maxOffenders);
+  const selectedIndices = new Set<number>();
+  const perRepoCount = new Map<string, number>();
+  // Guarantee per-repo top-10 representation before filling remaining fleet slots
+  for (let i = 0; i < candidates.length && selectedIndices.size < cap; i += 1) {
+    const item = candidates[i];
+    if (!item) continue;
+    const count = perRepoCount.get(item.repository) ?? 0;
+    if (count < MAX_PERF_OFFENDERS_PER_REPO) {
+      selectedIndices.add(i);
+      perRepoCount.set(item.repository, count + 1);
+    }
+  }
+  for (let i = 0; i < candidates.length && selectedIndices.size < cap; i += 1) {
+    selectedIndices.add(i);
+  }
+  const topOffenders = [...selectedIndices]
+    .sort((a, b) => a - b)
+    .map((idx) => candidates[idx])
+    .filter((item): item is PerfBudgetOffender => item !== undefined);
+
   const repository = breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
 
   return Object.freeze({
     repository,
-    topOffenders: Object.freeze(candidates.slice(0, Math.max(0, maxOffenders))),
+    topOffenders: Object.freeze(topOffenders),
   });
 }
 
@@ -139,6 +180,7 @@ interface QueueWaitSample {
   readonly job: string;
   readonly repository: string;
   readonly queueWaitMs: number;
+  readonly interJobHopWaitMs?: number;
   readonly url?: string;
   readonly priority: number;
 }
@@ -177,10 +219,17 @@ export function analyzeRunnerQueueWait(
       (kind === "runner-queue-wait" ? 4 : 0) +
       (repository === "unknown" ? 0 : 2) +
       (url === undefined ? 0 : 1);
+    const interJobHopWaitMs =
+      typeof ev.interJobHopWaitMs === "number" &&
+      Number.isFinite(ev.interJobHopWaitMs) &&
+      ev.interJobHopWaitMs >= 0
+        ? ev.interJobHopWaitMs
+        : undefined;
     const sample: QueueWaitSample = {
       job,
       repository,
       queueWaitMs,
+      ...(interJobHopWaitMs === undefined ? {} : { interJobHopWaitMs }),
       ...(url === undefined ? {} : { url }),
       priority,
     };
@@ -209,9 +258,21 @@ export function analyzeRunnerQueueWait(
 
   const samples = [...dedupedByRun.values(), ...unkeyed];
   const waits = samples.map((s) => s.queueWaitMs);
+  const hopWaits = samples
+    .map((s) => s.interJobHopWaitMs)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0);
   const p50Ms = computePercentile(waits, 50);
   const p95Ms = computePercentile(waits, 95);
-  const maxMs = waits.length > 0 ? Math.max(...waits) : null;
+  let maxMs: number | null = null;
+  for (const w of waits) {
+    if (maxMs === null || w > maxMs) maxMs = w;
+  }
+  const p50HopWaitMs = computePercentile(hopWaits, 50);
+  const p95HopWaitMs = computePercentile(hopWaits, 95);
+  let maxHopWaitMs: number | null = null;
+  for (const h of hopWaits) {
+    if (maxHopWaitMs === null || h > maxHopWaitMs) maxHopWaitMs = h;
+  }
 
   const breaching: PerfBudgetOffender[] = [];
   const breachRepos = new Set<string>();
@@ -250,6 +311,14 @@ export function analyzeRunnerQueueWait(
       maxMs,
       thresholdMs,
       sustained,
+      ...(hopWaits.length > 0
+        ? {
+            hopSampleCount: hopWaits.length,
+            p50HopWaitMs,
+            p95HopWaitMs,
+            maxHopWaitMs,
+          }
+        : {}),
     }),
     repository,
     topOffenders: Object.freeze(breaching.slice(0, Math.max(0, maxOffenders))),

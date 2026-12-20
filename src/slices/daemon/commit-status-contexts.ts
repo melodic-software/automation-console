@@ -218,27 +218,33 @@ export async function mergeCommitStatusChecks(
     combined.push(...rollupSignals.headStatusContexts);
   } else {
     try {
-      const statusRes = await client.getJson<{
-        state?: string;
-        statuses?: Record<string, unknown>[];
-      }>(
-        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/status?per_page=100`,
-        { project: slimCommitStatusResponse },
-      );
-      const rawStatuses = Array.isArray(statusRes.data?.statuses) ? statusRes.data.statuses : [];
-      // GitHub returns `state: "pending"` with `statuses: []` when no commit statuses exist.
-      if (
-        rawStatuses.length > 0 &&
-        typeof statusRes.data?.state === "string" &&
-        statusRes.data.state
-      ) {
-        restCombinedState = statusRes.data.state.trim().toUpperCase();
-      }
-      if (
-        statusRes.hasNextPage ||
-        (statusRes.hasNextPage === undefined && rawStatuses.length >= 100)
-      ) {
-        onIncompleteChecks(`Only ${rawStatuses.length} commit statuses read`);
+      const basePath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/status?per_page=100`;
+      const rawStatuses: Record<string, unknown>[] = [];
+      for (let page = 1; page <= 3; page += 1) {
+        const route = page === 1 ? basePath : `${basePath}&page=${page}`;
+        const statusRes = await client.getJson<{
+          state?: string;
+          statuses?: Record<string, unknown>[];
+        }>(route, { project: slimCommitStatusResponse });
+        const pageStatuses = Array.isArray(statusRes.data?.statuses) ? statusRes.data.statuses : [];
+        rawStatuses.push(...pageStatuses);
+        // GitHub returns `state: "pending"` with `statuses: []` when no commit statuses exist.
+        if (
+          page === 1 &&
+          pageStatuses.length > 0 &&
+          typeof statusRes.data?.state === "string" &&
+          statusRes.data.state
+        ) {
+          restCombinedState = statusRes.data.state.trim().toUpperCase();
+        }
+        const hasMore =
+          statusRes.hasNextPage === true ||
+          (statusRes.hasNextPage === undefined && pageStatuses.length >= 100);
+        if (!hasMore) break;
+        if (page === 3 || statusRes.hasNextPage !== true) {
+          onIncompleteChecks(`Only ${rawStatuses.length} commit statuses read`);
+          break;
+        }
       }
       const seenContexts = new Set<string>();
       for (const entry of rawStatuses) {

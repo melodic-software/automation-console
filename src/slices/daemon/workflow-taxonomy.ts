@@ -42,6 +42,11 @@ export const AUTOMATION_WORKFLOW_MAP: Readonly<
     lane: "work-implementation",
     capability: "work-implementation",
   }),
+  "on-work-implement": Object.freeze({
+    stage: "work",
+    lane: "work-implementation",
+    capability: "work-implementation",
+  }),
   "work-implementation": Object.freeze({
     stage: "work",
     lane: "work-implementation",
@@ -51,6 +56,21 @@ export const AUTOMATION_WORKFLOW_MAP: Readonly<
     stage: "pr-pipeline",
     lane: "pull-request-review",
     capability: "pull-request-review",
+  }),
+  "on-pull-request-review": Object.freeze({
+    stage: "pr-pipeline",
+    lane: "pull-request-review",
+    capability: "pull-request-review",
+  }),
+  "pr-require-checks": Object.freeze({
+    stage: "pr-pipeline",
+    lane: "pr-require-checks",
+    capability: "repository-checks",
+  }),
+  "run-checks": Object.freeze({
+    stage: "pr-pipeline",
+    lane: "run-checks",
+    capability: "repository-checks",
   }),
   "pull-request-review": Object.freeze({
     stage: "pr-pipeline",
@@ -62,12 +82,22 @@ export const AUTOMATION_WORKFLOW_MAP: Readonly<
     lane: "pull-request-unblocking",
     capability: "pull-request-unblocking",
   }),
+  "on-pull-request-unblock": Object.freeze({
+    stage: "unblock",
+    lane: "pull-request-unblocking",
+    capability: "pull-request-unblocking",
+  }),
   "pull-request-unblocking": Object.freeze({
     stage: "unblock",
     lane: "pull-request-unblocking",
     capability: "pull-request-unblocking",
   }),
   "merge-pull-request": Object.freeze({
+    stage: "merge",
+    lane: "pull-request-merging",
+    capability: "pull-request-merging",
+  }),
+  "on-pull-request-merge": Object.freeze({
     stage: "merge",
     lane: "pull-request-merging",
     capability: "pull-request-merging",

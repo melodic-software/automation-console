@@ -13,6 +13,7 @@ import {
   extractExecutionDurationMs,
   extractQueueWaitMs,
   extractWorkflowRunTiming,
+  type JobLevelTimingSummary,
 } from "./artifact-timing.ts";
 import {
   isMergeQueueEvictionConclusion,
@@ -187,6 +188,7 @@ export function mapWorkflowRunsToEvents(
   artifactSpanRunIds: ReadonlySet<string>,
   artifactLaneOutcomeRunIds: ReadonlySet<string>,
   observedAt: string,
+  jobTimingsByRunKey?: ReadonlyMap<string, JobLevelTimingSummary>,
 ): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   for (const run of runs) {
@@ -195,13 +197,15 @@ export function mapWorkflowRunsToEvents(
     if (runId === null) continue;
     const status = typeof run.status === "string" ? run.status.toLowerCase() : "";
     const { startMs, endMs, durationMs } = extractWorkflowRunTiming(run);
-    const execDurationMs = extractExecutionDurationMs(run);
-    const queueWaitMs = extractQueueWaitMs(run);
+    const attempt =
+      typeof run.run_attempt === "number" && run.run_attempt >= 1 ? Math.floor(run.run_attempt) : 1;
+    const runAttemptKey = `${runId}:${attempt}`;
+    const jobTiming = jobTimingsByRunKey?.get(runAttemptKey);
+    const execDurationMs = jobTiming ? jobTiming.trueJobExecMs : extractExecutionDurationMs(run);
+    const queueWaitMs = jobTiming ? jobTiming.totalQueueWaitMs : extractQueueWaitMs(run);
     const recordedAt =
       typeof run.updated_at === "string" && run.updated_at ? run.updated_at : observedAt;
     const stem = extractWorkflowStem(run);
-    const attempt =
-      typeof run.run_attempt === "number" && run.run_attempt >= 1 ? Math.floor(run.run_attempt) : 1;
 
     if (run.event === "merge_group" && isMergeQueueGateWorkflow(stem)) {
       out.push(
@@ -235,6 +239,13 @@ export function mapWorkflowRunsToEvents(
           ...(runName ? { name: runName } : {}),
           ...(htmlUrl ? { url: htmlUrl } : {}),
           queueWaitMs,
+          ...(jobTiming
+            ? {
+                initialQueueWaitMs: jobTiming.initialQueueWaitMs,
+                interJobHopWaitMs: jobTiming.interJobHopWaitMs,
+                trueJobExecMs: jobTiming.trueJobExecMs,
+              }
+            : {}),
           ...(execDurationMs === null ? {} : { execDurationMs }),
           recordedAt,
         }),
@@ -245,21 +256,45 @@ export function mapWorkflowRunsToEvents(
       execDurationMs !== null &&
       (execDurationMs > 0 || !result.skipped)
     ) {
-      out.push(
-        Object.freeze({
-          kind: "perf-check",
-          repository: repoKey,
-          runId,
-          runAttempt: attempt,
-          workflow: stem,
-          ...(runName ? { name: runName } : {}),
-          ...(htmlUrl ? { url: htmlUrl } : {}),
-          durationMs: execDurationMs,
-          execDurationMs,
-          ...(queueWaitMs === null ? {} : { queueWaitMs }),
-          recordedAt,
-        }),
-      );
+      if (jobTiming && jobTiming.jobs.length > 0) {
+        for (const job of jobTiming.jobs) {
+          out.push(
+            Object.freeze({
+              kind: "perf-check",
+              recordKind: "job" as const,
+              repository: repoKey,
+              runId,
+              runAttempt: attempt,
+              jobId: job.id,
+              jobName: job.name,
+              workflow: stem,
+              ...(job.url || htmlUrl ? { url: job.url ?? htmlUrl } : {}),
+              durationMs: job.execDurationMs,
+              execDurationMs: job.execDurationMs,
+              queueWaitMs: job.queueWaitMs,
+              interJobHopWaitMs: jobTiming.interJobHopWaitMs,
+              recordedAt,
+            }),
+          );
+        }
+      } else {
+        out.push(
+          Object.freeze({
+            kind: "perf-check",
+            recordKind: "run" as const,
+            repository: repoKey,
+            runId,
+            runAttempt: attempt,
+            workflow: stem,
+            ...(runName ? { name: runName } : {}),
+            ...(htmlUrl ? { url: htmlUrl } : {}),
+            durationMs: execDurationMs,
+            execDurationMs,
+            ...(queueWaitMs === null ? {} : { queueWaitMs }),
+            recordedAt,
+          }),
+        );
+      }
     }
     const mapped = AUTOMATION_WORKFLOW_MAP[stem] ?? AI_WORKFLOW_MAP[stem];
     if (!mapped) continue;
@@ -269,6 +304,7 @@ export function mapWorkflowRunsToEvents(
     const hasOutcomeCoverage =
       artifactLaneOutcomeRunIds.has(attemptKey) || artifactLaneOutcomeRunIds.has(runIdStr);
     const hasSpanCoverage = artifactSpanRunIds.has(attemptKey) || artifactSpanRunIds.has(runIdStr);
+    const isFailedRun = result.outcome === "failure" || result.outcome === "timeout";
 
     if (!hasOutcomeCoverage) {
       out.push(
@@ -292,11 +328,14 @@ export function mapWorkflowRunsToEvents(
         }),
       );
     }
-    if (!hasSpanCoverage) {
+    if (!hasSpanCoverage || isFailedRun) {
       out.push(
         buildSyntheticRunSpan({
           run,
-          mapped,
+          mapped:
+            hasSpanCoverage && isFailedRun
+              ? { ...mapped, lane: `${mapped.lane}:run-failure` }
+              : mapped,
           repoKey,
           result,
           startMs,

@@ -3,6 +3,25 @@ import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { extractUnattendedMergeDemotion } from "./github-payload-slim.ts";
 
 const MAX_READY_ISSUE_PAGES = 5;
+const ISSUE_GRAPHQL_REFRESH_MAX_CYCLES = 6;
+
+interface CachedIssueSignals {
+  readonly openReadyIssues: number;
+  readonly unattendedMergeDemotions: readonly UnattendedMergeDemotion[];
+  readonly gaps: readonly CoverageGap[];
+  cyclesSinceRefresh: number;
+}
+
+const issueSignalsCacheByClient = new WeakMap<GitHubEtagClient, Map<string, CachedIssueSignals>>();
+
+function getIssueCache(client: GitHubEtagClient): Map<string, CachedIssueSignals> {
+  let map = issueSignalsCacheByClient.get(client);
+  if (!map) {
+    map = new Map<string, CachedIssueSignals>();
+    issueSignalsCacheByClient.set(client, map);
+  }
+  return map;
+}
 
 const GRAPHQL_OPEN_READY_ISSUES_QUERY = `
 query MonitorOpenReadyIssues($owner: String!, $repo: String!, $endCursor: String) {
@@ -55,6 +74,24 @@ export async function fetchOpenIssueSignals(
   if (!client.hasToken || typeof client.postGraphql !== "function") {
     gaps.push({ source: "Issues", reason: "Issue fields unavailable" });
     return { openReadyIssues: 0, unattendedMergeDemotions: Object.freeze([]) };
+  }
+  const repoKey = `${owner}/${repo}`;
+  const cache = getIssueCache(client);
+  const cached = cache.get(repoKey);
+  try {
+    const probe = await client.getJson<unknown>(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&sort=updated&direction=desc&per_page=1`,
+    );
+    if (probe.fromCache && cached && cached.cyclesSinceRefresh < ISSUE_GRAPHQL_REFRESH_MAX_CYCLES) {
+      cached.cyclesSinceRefresh += 1;
+      for (const gap of cached.gaps) gaps.push(gap);
+      return {
+        openReadyIssues: cached.openReadyIssues,
+        unattendedMergeDemotions: cached.unattendedMergeDemotions,
+      };
+    }
+  } catch {
+    // Probe is an optimization only; proceed to GraphQL if unsupported or 404.
   }
   let count = 0;
   const seen = new Set<number>();
@@ -119,14 +156,27 @@ export async function fetchOpenIssueSignals(
     onWarning?.(`agent-ready issues fetch failed: ${msg}`);
     reasons.add("Issue request failed");
   }
-  for (const reason of reasons)
-    gaps.push({
+  const issueGaps: CoverageGap[] = [];
+  for (const reason of reasons) {
+    const entry = {
       source: "Issues",
       reason: `${reason} · ${seen.size} issues read`,
+    };
+    issueGaps.push(entry);
+    gaps.push(entry);
+  }
+  const frozenDemotions = Object.freeze(demotions);
+  if (!reasons.has("Issue request failed")) {
+    cache.set(repoKey, {
+      openReadyIssues: count,
+      unattendedMergeDemotions: frozenDemotions,
+      gaps: Object.freeze(issueGaps),
+      cyclesSinceRefresh: 0,
     });
+  }
   return {
     openReadyIssues: count,
-    unattendedMergeDemotions: Object.freeze(demotions),
+    unattendedMergeDemotions: frozenDemotions,
   };
 }
 

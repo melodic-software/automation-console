@@ -11,21 +11,33 @@ export function slowChecks(vm: Model, q: Query): Listing {
   const finding = report.bottlenecks.find((a) => a.category === "perf-budget");
   const top = finding?.topOffenders ?? [];
   const budget = report.kpiRollup.perfBudget;
+  const queueWait = report.runnerQueueWait;
+  const hasJobLevel = top.some((o) => o.recordKind === "job");
+  const hasRunLevel = top.some((o) => o.recordKind !== "job");
+  const queueSuffix =
+    queueWait && queueWait.sampleCount > 0
+      ? ` Runner queue p50 ${duration(queueWait.p50Ms)} / p95 ${duration(queueWait.p95Ms)}${(queueWait.hopSampleCount ?? 0) > 0 ? ` (inter-job hop p95 ${duration(queueWait.p95HopWaitMs ?? null)})` : ""}.`
+      : "";
+  const timingNote =
+    hasJobLevel && !hasRunLevel
+      ? "Job execution time excludes queue wait."
+      : "Run-level timings may include inter-job waits unless job breakdown is present.";
   return {
-    columns: ["Job", "Elapsed", "Repository", "Over limit"],
+    columns: ["Check / Run", "Elapsed", "Repository", "Over limit"],
     filter: "Repository",
     note: q.repo
-      ? "Only jobs in the combined slowest checks list can be attributed."
-      : `${budget.budgetBreaches} breaches across ${budget.checksCount} checks. ${top.length} job records available. Queue time is excluded.`,
+      ? `Only checks in the combined slowest checks list can be attributed.${queueSuffix}`
+      : `${budget.budgetBreaches} breaches across ${budget.checksCount} checks. ${top.length} check records available. ${timingNote}${queueSuffix}`,
     empty:
       budget.budgetBreaches > 0
-        ? "No matching job details were reported."
+        ? "No matching check details were reported."
         : "No budget breaches reported.",
     rows: top
       .filter((o) => inScope(q, o.repository))
       .map((o, index) => {
         const limit = o.budgetMs ?? finding?.threshold ?? budget.budgetMs;
         const url = sanitizeExternalHref(o.url);
+        const scopeLabel = o.recordKind === "job" ? "Job" : "Run";
         return {
           id: [o.repository, o.job, o.durationMs, index].join(":"),
           filter: o.repository,
@@ -36,9 +48,14 @@ export function slowChecks(vm: Model, q: Query): Listing {
             duration(Math.max(0, o.durationMs - limit)),
           ],
           fields: {
-            Job: o.job,
+            [scopeLabel]: o.job,
+            Scope: scopeLabel,
             Repository: o.repository,
-            "Execution (ms)": o.durationMs,
+            [o.recordKind === "job" ? "Job Execution (ms)" : "Run Duration (ms)"]: o.durationMs,
+            ...(typeof o.queueWaitMs === "number" ? { "Queue Wait": duration(o.queueWaitMs) } : {}),
+            ...(typeof o.interJobHopWaitMs === "number"
+              ? { "Inter-job Hop Wait": duration(o.interJobHopWaitMs) }
+              : {}),
             "Limit (ms)": limit,
           },
           links: url ? `<a href="${esc(url)}" rel="noreferrer">View run</a>` : "",
@@ -93,11 +110,27 @@ export function traces(vm: Model, q: Query): Listing {
       if (!assigned) unattributed++;
       if (q.repo && assigned !== q.repo) continue;
       const id = `${trace.traceId}/${s.spanId}`;
-      const entity =
-        [s.entityKind ?? trace.entityKind, s.entityId ?? trace.entityId]
-          .filter(Boolean)
-          .join(" #") || "Not reported";
-      const tone = s.status === "failure" ? "danger" : s.status === "success" ? "ok" : "neutral";
+      const entityKind = s.entityKind && s.entityId ? s.entityKind : trace.entityKind;
+      const entityId = s.entityKind && s.entityId ? s.entityId : trace.entityId;
+      const entity = entityKind && entityId ? `${entityKind} #${entityId}` : "Not reported";
+      const statusLower = s.status.trim().toLowerCase();
+      const tone =
+        statusLower === "failure" ||
+        statusLower === "fail" ||
+        statusLower === "failed" ||
+        statusLower === "error" ||
+        statusLower === "errored" ||
+        statusLower === "timeout" ||
+        statusLower === "timed_out" ||
+        statusLower === "timed-out"
+          ? "danger"
+          : statusLower === "success" ||
+              statusLower === "pass" ||
+              statusLower === "passed" ||
+              statusLower === "ok" ||
+              statusLower === "completed"
+            ? "ok"
+            : "neutral";
       rows.push({
         id,
         filter: s.status,

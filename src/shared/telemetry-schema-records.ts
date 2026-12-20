@@ -5,6 +5,24 @@
  */
 
 import { sanitizeCredentialToken } from "./kpi-types.ts";
+import { resolveEntityFromRefs } from "./telemetry-entity.ts";
+import {
+  asObj,
+  buildCompactRecord,
+  freezeCompactRecord,
+  readNonNegNum,
+  readTrimmedStr,
+  readUsageFromSources,
+} from "./telemetry-usage.ts";
+
+export {
+  asObj,
+  buildCompactRecord,
+  freezeCompactRecord,
+  readNonNegNum,
+  readTrimmedStr,
+  readUsageFromSources,
+};
 
 const AI_MAINTENANCE_LANES = new Set([
   "upstream-apply-changelog",
@@ -44,26 +62,6 @@ const TERMINAL_LIFECYCLE_TOKENS = new Set([
 ]);
 
 const TRACEPARENT_HEX_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/iu;
-
-export function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-export function readNonNegNum(...values: unknown[]): number | undefined {
-  for (const val of values) {
-    if (typeof val === "number" && Number.isFinite(val) && val >= 0) return val;
-  }
-  return undefined;
-}
-
-export function readTrimmedStr(...values: unknown[]): string | undefined {
-  for (const val of values) {
-    if (typeof val === "string" && val.trim() !== "") return val.trim();
-  }
-  return undefined;
-}
 
 export function normalizeOutcomeToken(
   raw: unknown,
@@ -148,18 +146,6 @@ export function inferSpendCategory(
   return undefined;
 }
 
-export function buildCompactRecord(fields: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(fields)) {
-    if (value !== undefined) out[key] = value;
-  }
-  return out;
-}
-
-export function freezeCompactRecord(fields: Record<string, unknown>): Record<string, unknown> {
-  return Object.freeze(buildCompactRecord(fields));
-}
-
 function readPartitionShardId(rec: Record<string, unknown>): string | undefined {
   const partition = asObj(rec.partition);
   const idx =
@@ -179,6 +165,7 @@ function buildRunResultUsage(usage: Record<string, unknown> | null): Record<stri
       usage?.cacheCreation,
       usage?.cacheCreationTokens,
     ),
+    reasoning: readNonNegNum(usage?.reasoningTokens, usage?.reasoning, usage?.reasoning_tokens),
   }) as Record<string, number>;
 }
 
@@ -189,6 +176,7 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
   const stage = readTrimmedStr(rec.stage) ?? lane;
   const workItemRef = asObj(rec.workItemRef);
   const changeRef = asObj(rec.changeRef);
+  const entity = resolveEntityFromRefs({ changeRef, workItemRef, runId: rec.runId });
   const outcome = normalizeOutcomeToken(rec.status);
 
   const out = buildCompactRecord({
@@ -215,74 +203,16 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
     maxTurns: readNonNegNum(rec.maxTurns),
     models: normalizeModelsField(rec),
     costUsd: readNonNegNum(cost?.amountUsd, rec.costUsd),
-    entityKind: changeRef ? "pr" : workItemRef ? "issue" : undefined,
-    entityId: readTrimmedStr(changeRef?.id, workItemRef?.id),
+    costSource: readTrimmedStr(cost?.source, rec.costSource, rec.cost_source),
+    entityKind: entity.entityKind,
+    entityId: entity.entityId,
+    headSha: readTrimmedStr(changeRef?.headSha, rec.headSha),
     spendCategory: inferSpendCategory(rec, lane),
     usage: buildRunResultUsage(asObj(rec.usage)),
     recordedAt: readTrimmedStr(rec.recordedAt),
   });
   out.runId = rec.runId;
   return Object.freeze(out);
-}
-
-function readFirstNonNegKey(
-  obj: Record<string, unknown> | null,
-  keys: readonly string[],
-): number | undefined {
-  if (!obj) return undefined;
-  for (const key of keys) {
-    const val = readNonNegNum(obj[key]);
-    if (val !== undefined) return val;
-  }
-  return undefined;
-}
-
-function pickUsageField(
-  usageObjects: readonly (Record<string, unknown> | null)[],
-  flatSource: Record<string, unknown> | null,
-  nestedKeys: readonly string[],
-): number | undefined {
-  for (const src of usageObjects) {
-    const val = readFirstNonNegKey(src, nestedKeys);
-    if (val !== undefined) return val;
-  }
-  return readFirstNonNegKey(flatSource, nestedKeys.slice(1));
-}
-
-export function readUsageFromSources(
-  usageObjects: readonly (Record<string, unknown> | null)[],
-  flatSource: Record<string, unknown> | null = null,
-  requireNumeric = false,
-): Record<string, number> | undefined {
-  const input = pickUsageField(usageObjects, flatSource, ["input", "inputTokens", "input_tokens"]);
-  const output = pickUsageField(usageObjects, flatSource, [
-    "output",
-    "outputTokens",
-    "output_tokens",
-  ]);
-  const cacheRead = pickUsageField(usageObjects, flatSource, [
-    "cacheRead",
-    "cacheReadTokens",
-    "cache_read_input_tokens",
-  ]);
-  const cacheCreation = pickUsageField(usageObjects, flatSource, [
-    "cacheCreation",
-    "cacheCreationTokens",
-    "cacheWriteTokens",
-    "cache_creation_input_tokens",
-  ]);
-  const hasNumeric =
-    input !== undefined ||
-    output !== undefined ||
-    cacheRead !== undefined ||
-    cacheCreation !== undefined;
-  if (!hasNumeric && (requireNumeric || usageObjects.every((s) => s === null))) return undefined;
-  return freezeCompactRecord({
-    input: input ?? 0,
-    output: output ?? 0,
-    cacheRead: cacheRead ?? 0,
-    cacheCreation,
-  }) as Record<string, number>;
 }
 
 function readExplicitSpendCategory(
@@ -307,6 +237,14 @@ function buildLifecycleSharedFields(
   const category =
     readExplicitSpendCategory(meta.spendCategory, meta.category, rec.spendCategory, rec.category) ??
     inferSpendCategory(rec, lane);
+  const resolvedRunId = meta.runId ?? runRef?.id;
+  const entity = resolveEntityFromRefs({
+    metaKind: meta.entityKind,
+    metaId: meta.entityId,
+    changeRef,
+    workItemRef,
+    runId: resolvedRunId,
+  });
   const shared = buildCompactRecord({
     schemaVersion: 1 as const,
     repository: readTrimmedStr(rec.repository),
@@ -319,16 +257,14 @@ function buildLifecycleSharedFields(
     stage,
     legId: readTrimmedStr(meta.legId),
     shardId: readTrimmedStr(meta.partitionId, meta.shardId),
-    entityKind: readTrimmedStr(
-      meta.entityKind,
-      changeRef ? "pr" : workItemRef ? "issue" : undefined,
-    ),
-    entityId: readTrimmedStr(meta.entityId, changeRef?.id, workItemRef?.id),
+    entityKind: entity.entityKind,
+    entityId: entity.entityId,
+    headSha: readTrimmedStr(changeRef?.headSha, meta.headSha, meta.head_sha),
     spendCategory: category,
     recordedAt: readTrimmedStr(rec.timestamp) ?? "",
   });
-  if (runRef?.id !== undefined || meta.runId !== undefined) {
-    shared.runId = meta.runId ?? runRef?.id;
+  if (resolvedRunId !== undefined) {
+    shared.runId = resolvedRunId;
   }
   return shared;
 }
@@ -369,6 +305,13 @@ function buildTerminalLifecycleOutcome(
       asObj(meta.tokenUsage)?.costUsd,
       asObj(meta.usage)?.costUsd,
       rec.costUsd,
+    ),
+    costSource: readTrimmedStr(
+      meta.costSource,
+      meta.cost_source,
+      asObj(meta.cost)?.source,
+      rec.costSource,
+      rec.cost_source,
     ),
     usage: readUsageFromSources([asObj(meta.usage), asObj(meta.tokenUsage)], meta, true),
   });

@@ -26,16 +26,44 @@ function readEventRepository(ev: Record<string, unknown>): string | null {
   return null;
 }
 
+const DETERMINISTIC_CHECK_LANES = new Set([
+  "checks",
+  "checks-repo-code",
+  "run-checks",
+  "repository-checks",
+  "pr-require-checks",
+  "ci-status",
+  "ci",
+  "lint",
+  "test",
+  "build",
+]);
+
 function isChecksLaneOutcome(ev: Record<string, unknown>): boolean {
   if (ev.kind !== "lane-outcome") return false;
   const lane = typeof ev.lane === "string" ? ev.lane.trim().toLowerCase() : "";
   const stage = typeof ev.stage === "string" ? ev.stage.trim().toLowerCase() : "";
+  const name = typeof ev.name === "string" ? ev.name.trim().toLowerCase() : "";
   return (
-    lane === "checks" ||
-    stage === "checks" ||
-    lane === "run-checks" ||
-    lane === "repository-checks" ||
-    lane === "pr-require-checks"
+    DETERMINISTIC_CHECK_LANES.has(lane) ||
+    DETERMINISTIC_CHECK_LANES.has(stage) ||
+    lane.startsWith("checks-") ||
+    stage.startsWith("checks-") ||
+    name.startsWith("automation.checks.")
+  );
+}
+
+function isDeterministicWorkflowRun(ev: Record<string, unknown>): boolean {
+  if (ev.kind !== "workflow-run") return false;
+  const workflow = readNormalizedString(ev.workflow);
+  const lane = readNormalizedString(ev.lane);
+  const stage = readNormalizedString(ev.stage);
+  return (
+    DETERMINISTIC_CHECK_LANES.has(workflow) ||
+    DETERMINISTIC_CHECK_LANES.has(lane) ||
+    DETERMINISTIC_CHECK_LANES.has(stage) ||
+    workflow.startsWith("checks-") ||
+    lane.startsWith("checks-")
   );
 }
 
@@ -105,6 +133,11 @@ function buildRunAttemptKey(runId: string, ev: Record<string, unknown>): string 
   return `${runId}:${readRunAttemptKey(ev)}`;
 }
 
+function buildPerfCheckDedupeKey(runId: string, ev: Record<string, unknown>): string {
+  const jobKey = readFirstNormalizedId(ev, ["jobId", "job_id", "jobName", "job", "checkName"]);
+  return jobKey ? `${buildRunAttemptKey(runId, ev)}:${jobKey}` : buildRunAttemptKey(runId, ev);
+}
+
 function buildLaneOutcomeDedupeKey(runId: string, ev: Record<string, unknown>): string {
   return JSON.stringify([
     runId,
@@ -132,16 +165,39 @@ function scorePerfEvent(ev: Record<string, unknown> | undefined): number {
   );
 }
 
+function isBetterPerfCandidate(
+  incoming: Record<string, unknown>,
+  existing: Record<string, unknown> | undefined,
+): boolean {
+  const incomingScore = scorePerfEvent(incoming);
+  const existingScore = scorePerfEvent(existing);
+  if (incomingScore !== existingScore) return incomingScore > existingScore;
+  const inDur = typeof incoming.durationMs === "number" ? incoming.durationMs : -1;
+  const exDur = typeof existing?.durationMs === "number" ? existing.durationMs : -1;
+  return inDur > exDur;
+}
+
+function isSkippedOrCancelledEvent(ev: Record<string, unknown>): boolean {
+  if (ev.skipped === true) return true;
+  const outcome = readNormalizedString(ev.outcome);
+  return (
+    outcome === "skip" ||
+    outcome === "skipped" ||
+    outcome === "cancellation" ||
+    outcome === "cancelled"
+  );
+}
+
 function indexRunCandidates(events: readonly Record<string, unknown>[]) {
   const perfCheckRunKeys = new Set<string>();
   const repoWorkflowRunKeys = new Set<string>();
   const repoWorkflowRunStageKeys = new Set<string>();
-  const bestPerfCheckIndexByRunKey = new Map<string, number>();
+  const bestPerfCheckIndexByKey = new Map<string, number>();
   const bestLaneOutcomeIndexByKey = new Map<string, number>();
 
   for (let i = 0; i < events.length; i += 1) {
     const ev = events[i];
-    if (!ev || typeof ev !== "object") continue;
+    if (!ev || typeof ev !== "object" || isSkippedOrCancelledEvent(ev)) continue;
     const runId = normalizeRunIdKey(ev.runId);
     if (runId === null) continue;
     const runAttemptKey = buildRunAttemptKey(runId, ev);
@@ -151,20 +207,21 @@ function indexRunCandidates(events: readonly Record<string, unknown>[]) {
     if (kind === "perf-check") {
       perfCheckRunKeys.add(runAttemptKey);
       if (repo !== null) repoWorkflowRunKeys.add(runAttemptKey);
-      const prevIdx = bestPerfCheckIndexByRunKey.get(runAttemptKey);
-      if (prevIdx === undefined || scorePerfEvent(ev) > scorePerfEvent(events[prevIdx])) {
-        bestPerfCheckIndexByRunKey.set(runAttemptKey, i);
+      const perfKey = buildPerfCheckDedupeKey(runId, ev);
+      const prevIdx = bestPerfCheckIndexByKey.get(perfKey);
+      if (prevIdx === undefined || isBetterPerfCandidate(ev, events[prevIdx])) {
+        bestPerfCheckIndexByKey.set(perfKey, i);
       }
-    } else if (kind === "workflow-run" && repo !== null) {
+    } else if (isDeterministicWorkflowRun(ev) && repo !== null) {
       repoWorkflowRunKeys.add(runAttemptKey);
       const lane = readNormalizedString(ev.lane);
       const stage = readNormalizedString(ev.stage);
       if (lane) repoWorkflowRunStageKeys.add(`${runAttemptKey}:${lane}`);
       if (stage) repoWorkflowRunStageKeys.add(`${runAttemptKey}:${stage}`);
-    } else if (kind === "lane-outcome") {
+    } else if (isChecksLaneOutcome(ev)) {
       const dedupeKey = buildLaneOutcomeDedupeKey(runId, ev);
       const prevIdx = bestLaneOutcomeIndexByKey.get(dedupeKey);
-      if (prevIdx === undefined || scorePerfEvent(ev) > scorePerfEvent(events[prevIdx])) {
+      if (prevIdx === undefined || isBetterPerfCandidate(ev, events[prevIdx])) {
         bestLaneOutcomeIndexByKey.set(dedupeKey, i);
       }
     }
@@ -174,7 +231,7 @@ function indexRunCandidates(events: readonly Record<string, unknown>[]) {
     perfCheckRunKeys,
     repoWorkflowRunKeys,
     repoWorkflowRunStageKeys,
-    bestPerfCheckIndexByRunKey,
+    bestPerfCheckIndexByKey,
     bestLaneOutcomeIndexByKey,
   };
 }
@@ -218,16 +275,26 @@ export function selectPerfBudgetEvents(
 
   for (let i = 0; i < events.length; i += 1) {
     const ev = events[i];
-    if (!ev || typeof ev !== "object") continue;
+    if (!ev || typeof ev !== "object" || isSkippedOrCancelledEvent(ev)) continue;
     const kind = typeof ev.kind === "string" ? ev.kind : "";
     if (!PERF_BUDGET_EVENT_KINDS.has(kind)) continue;
+    if (kind === "lane-outcome" && !isChecksLaneOutcome(ev)) continue;
+    if (kind === "workflow-run" && !isDeterministicWorkflowRun(ev)) continue;
+
     const runId = normalizeRunIdKey(ev.runId);
     const runAttemptKey = runId === null ? null : buildRunAttemptKey(runId, ev);
 
     if (
       kind === "perf-check" &&
+      runId !== null &&
+      indexed.bestPerfCheckIndexByKey.get(buildPerfCheckDedupeKey(runId, ev)) !== i
+    ) {
+      continue;
+    }
+    if (
+      kind === "workflow-run" &&
       runAttemptKey !== null &&
-      indexed.bestPerfCheckIndexByRunKey.get(runAttemptKey) !== i
+      indexed.perfCheckRunKeys.has(runAttemptKey)
     ) {
       continue;
     }

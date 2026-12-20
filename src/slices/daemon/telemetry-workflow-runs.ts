@@ -8,6 +8,7 @@ import type { RepoConventionSummary, RepoSnapshotInput } from "../../shared/type
 import { collectPositiveRunTimings, type WorkflowRunTiming } from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
+import type { JobTimingFetcher } from "./job-timing-fetcher.ts";
 import {
   buildMainBranchCoverageEvent,
   extractMainBranchCiEvents,
@@ -60,6 +61,7 @@ export interface CollectRepoWorkflowRunsParams {
   readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
   readonly observedAt: string;
   readonly since?: string;
+  readonly jobTimingFetcher?: JobTimingFetcher;
   readonly onLimit?: (repository: string, message: string) => void;
   readonly onWarning?: (repository: string, message: string) => void;
 }
@@ -303,12 +305,23 @@ export async function collectRepoWorkflowRunsWithTiming(
   const mergedRuns = cutoff
     ? dedupedRuns.filter((run) => isRunAtOrAfterCutoff(run, cutoff.ms))
     : dedupedRuns;
+  const observedAtMs = Date.parse(observedAt);
+  const jobTimingsByRunKey = params.jobTimingFetcher
+    ? await params.jobTimingFetcher.collectForRuns({
+        owner,
+        repo,
+        repoKey,
+        runs: mergedRuns,
+        observedAtMs: Number.isFinite(observedAtMs) ? observedAtMs : Date.now(),
+      })
+    : undefined;
   const runEvents = mapWorkflowRunsToEvents(
     mergedRuns,
     repoKey,
     artifactSpanRunIds,
     artifactLaneOutcomeRunIds,
     observedAt,
+    jobTimingsByRunKey,
   );
   return {
     events: [...runEvents, ...mainCiEvents],

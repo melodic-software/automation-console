@@ -73,6 +73,7 @@ export function filterRows(rows: Row[], q: Query) {
       ...Object.values(row.fields),
       ...values(row.filter),
       ...values(row.group),
+      row.links ?? "",
     ]
       .join(" ")
       .toLowerCase();

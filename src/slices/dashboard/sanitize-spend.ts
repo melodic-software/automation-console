@@ -180,10 +180,13 @@ export function sanitizeSpendBreakdowns(rawRollup: Record<string, unknown>) {
 export function buildSanitizedSpendBreakdown(rollup: ComputedKpiRollup): SpendBreakdownSummary {
   return Object.freeze({
     totalCostUsd: rollup.tokenUsage.totalCostUsd,
+    meteredCostUsd: rollup.tokenUsage.meteredCostUsd,
+    subscriptionIncludedCostUsd: rollup.tokenUsage.subscriptionIncludedCostUsd,
     totalInputTokens: rollup.tokenUsage.totalInputTokens,
     totalOutputTokens: rollup.tokenUsage.totalOutputTokens,
     totalCacheReadTokens: rollup.tokenUsage.totalCacheReadTokens,
     totalCacheCreationTokens: rollup.tokenUsage.totalCacheCreationTokens,
+    totalReasoningTokens: rollup.tokenUsage.totalReasoningTokens,
     spendByCategory: rollup.spendByCategory,
     spendByLane: rollup.spendByLane,
     spendByCredential: rollup.spendByCredential,

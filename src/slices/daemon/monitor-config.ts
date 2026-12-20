@@ -16,6 +16,7 @@ import type {
   RepoConventionSummary,
   RepoMainRedBreakdown,
   RepoSnapshotInput,
+  SnapshotRunRecord,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
@@ -73,6 +74,7 @@ export interface MonitorDaemonState {
   readonly collector: CollectorMetadata;
   readonly mainRedDurationMs: number | null;
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
+  readonly recentRuns?: readonly SnapshotRunRecord[];
   readonly tokenSource: string;
   readonly errors: readonly CollectorErrorEntry[];
   readonly lastError: string | null;

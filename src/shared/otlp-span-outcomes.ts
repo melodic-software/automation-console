@@ -4,6 +4,7 @@
  */
 
 import { sanitizeCredentialToken } from "./kpi-types.ts";
+import { sanitizeEntityPair } from "./telemetry-entity.ts";
 import {
   asObj,
   freezeCompactRecord,
@@ -141,19 +142,30 @@ function extractSpanUsage(attrs: ReadonlyMap<string, OtlpAttrValue>): {
   const output = readAttrNonNegNum(attrs, "gen_ai.usage.output_tokens");
   const cacheRead = readAttrNonNegNum(attrs, "gen_ai.usage.cache_read_input_tokens");
   const cacheCreation = readAttrNonNegNum(attrs, "gen_ai.usage.cache_creation_input_tokens");
+  const reasoning = readAttrNonNegNum(
+    attrs,
+    "gen_ai.usage.reasoning_tokens",
+    "automation.reasoning_tokens",
+  );
   const hasAnyGenAiUsage =
     input !== undefined ||
     output !== undefined ||
     cacheRead !== undefined ||
-    cacheCreation !== undefined;
+    cacheCreation !== undefined ||
+    reasoning !== undefined;
   const hasPositiveTokens =
-    (input ?? 0) > 0 || (output ?? 0) > 0 || (cacheRead ?? 0) > 0 || (cacheCreation ?? 0) > 0;
+    (input ?? 0) > 0 ||
+    (output ?? 0) > 0 ||
+    (cacheRead ?? 0) > 0 ||
+    (cacheCreation ?? 0) > 0 ||
+    (reasoning ?? 0) > 0;
   const usage = hasAnyGenAiUsage
     ? (freezeCompactRecord({
         input: input ?? 0,
         output: output ?? 0,
         cacheRead: cacheRead ?? 0,
         cacheCreation,
+        reasoning,
       }) as Record<string, number>)
     : undefined;
   return { usage, hasAnyGenAiUsage, hasPositiveTokens };
@@ -176,7 +188,13 @@ function resolveSpanTiming(
   const endMs = parseUnixNanoMs(sp.endTimeUnixNano);
   const spanDurationMs =
     startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : undefined;
-  const durationMs = readAttrNonNegNum(attrs, "automation.duration_ms") ?? spanDurationMs;
+  const attrDurationMs = readAttrNonNegNum(attrs, "automation.duration_ms");
+  const durationMs =
+    attrDurationMs !== undefined && attrDurationMs > 0
+      ? attrDurationMs
+      : spanDurationMs !== undefined && spanDurationMs > 0
+        ? spanDurationMs
+        : (attrDurationMs ?? spanDurationMs);
   const recordedAt =
     endMs !== null && Number.isFinite(endMs) ? new Date(endMs).toISOString() : undefined;
   return { durationMs, recordedAt };
@@ -236,13 +254,19 @@ function buildCandidateFromSpan(
     rawModel !== undefined &&
     PLACEHOLDER_TOKENS.has(rawModel.toLowerCase());
 
+  const runId = readNonPlaceholderStr(attrs, "automation.run_id", "cicd.pipeline.run.id");
+  const entity = sanitizeEntityPair(
+    readAttrStr(attrs, "automation.entity.kind"),
+    readAttrStr(attrs, "automation.entity.id"),
+    runId,
+  );
   const record = freezeCompactRecord({
     schemaVersion: 1 as const,
     kind: "lane-outcome",
     repository:
       readNonPlaceholderStr(attrs, "automation.repository", "vcs.repository.name") ??
       readNonPlaceholderStr(resAttrs, "automation.repository", "vcs.repository.name"),
-    runId: readNonPlaceholderStr(attrs, "automation.run_id", "cicd.pipeline.run.id"),
+    runId,
     runAttempt: readAttrPositiveInt(
       attrs,
       "automation.run_attempt",
@@ -269,8 +293,10 @@ function buildCandidateFromSpan(
     maxTurns,
     models,
     costUsd,
-    entityKind: readAttrStr(attrs, "automation.entity.kind"),
-    entityId: readAttrStr(attrs, "automation.entity.id"),
+    costSource: readAttrStr(attrs, "automation.cost_source", "gen_ai.usage.cost_source"),
+    entityKind: entity.entityKind,
+    entityId: entity.entityId,
+    headSha: readAttrStr(attrs, "automation.head_sha", "vcs.change.head_sha"),
     spendCategory: resolveSpanSpendCategory(attrs, lane),
     usage,
     recordedAt,

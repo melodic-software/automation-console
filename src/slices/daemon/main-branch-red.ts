@@ -34,6 +34,7 @@ const QUALIFYING_CONCLUSIONS = new Set(["success", "failure", "timed_out"]);
 
 function isExcludedWorkflowStem(stem: string): boolean {
   if (!stem) return false;
+  if (MAIN_CI_WORKFLOW_STEMS.has(stem)) return false;
   if (stem in AUTOMATION_WORKFLOW_MAP) return true;
   return (
     stem.startsWith("maintenance-") || stem.startsWith("release-") || stem.startsWith("dependabot")
@@ -217,14 +218,17 @@ export function computeMainRedBreakdown(
   const windowStartMs = observedAtMs - MAIN_RED_WINDOW_MS;
 
   const byRepoWorkflow = new Map<string, Map<string, MainCiPoint[]>>();
+  const incompleteRepos = new Set<string>();
 
   for (const ev of events) {
     if (!ev || typeof ev !== "object") continue;
     if (ev.kind === "main-branch-ci-coverage" && typeof ev.complete === "boolean" && !ev.complete) {
-      return Object.freeze({
-        mainRedDurationMs: null,
-        mainRedByRepo: Object.freeze([]),
-      });
+      const repoKey =
+        typeof ev.repository === "string" && ev.repository.trim() !== ""
+          ? ev.repository.trim()
+          : "default";
+      incompleteRepos.add(repoKey);
+      continue;
     }
     if (ev.kind !== "main-branch-ci") continue;
     const conclusion = typeof ev.conclusion === "string" ? ev.conclusion.trim().toLowerCase() : "";
@@ -260,6 +264,7 @@ export function computeMainRedBreakdown(
   const perRepo: RepoMainRedBreakdown[] = [];
 
   for (const [repository, workflows] of byRepoWorkflow.entries()) {
+    if (incompleteRepos.has(repository)) continue;
     const repoIntervals: [number, number][] = [];
     let repoCurrentlyRed = false;
     for (const points of workflows.values()) {

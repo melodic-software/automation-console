@@ -98,9 +98,15 @@ export function sanitizeKpiRollup(raw: KpiRollup, fallbackObservedAt: string): C
       totalOutputTokens: toFiniteNumber(tok.totalOutputTokens),
       totalCacheReadTokens: toFiniteNumber(tok.totalCacheReadTokens),
       totalCacheCreationTokens: toFiniteNumber(tok.totalCacheCreationTokens),
+      totalReasoningTokens: toFiniteNumber(tok.totalReasoningTokens),
       peakLegTokens: toFiniteNumber(tok.peakLegTokens),
       peakRunTokens: toFiniteNumber(tok.peakRunTokens),
-      totalCostUsd: toFiniteNumber(tok.totalCostUsd),
+      totalCostUsd: Math.max(0, toFiniteNumber(tok.totalCostUsd)),
+      meteredCostUsd: Math.max(
+        0,
+        toFiniteNumber(tok.meteredCostUsd, Math.max(0, toFiniteNumber(tok.totalCostUsd))),
+      ),
+      subscriptionIncludedCostUsd: Math.max(0, toFiniteNumber(tok.subscriptionIncludedCostUsd)),
     }),
     autonomousMerge: Object.freeze(
       (() => {
@@ -222,6 +228,10 @@ function sanitizePerfOffenders(raw: unknown): readonly PerfBudgetOffender[] | un
     const durationMs = toNullableFiniteNumber(rec.durationMs);
     if (durationMs === null || durationMs < 0) continue;
     const url = typeof rec.url === "string" && rec.url.trim() !== "" ? rec.url.trim() : undefined;
+    const recordKind =
+      rec.recordKind === "job" || rec.recordKind === "run" ? rec.recordKind : undefined;
+    const queueWaitMs = toNullableFiniteNumber(rec.queueWaitMs);
+    const interJobHopWaitMs = toNullableFiniteNumber(rec.interJobHopWaitMs);
     out.push(
       Object.freeze({
         job: toStr(rec.job, "unknown-check") || "unknown-check",
@@ -229,6 +239,9 @@ function sanitizePerfOffenders(raw: unknown): readonly PerfBudgetOffender[] | un
         durationMs,
         ...(budgetMs !== null && budgetMs > 0 ? { budgetMs } : {}),
         ...(url === undefined ? {} : { url }),
+        ...(recordKind === undefined ? {} : { recordKind }),
+        ...(queueWaitMs !== null && queueWaitMs >= 0 ? { queueWaitMs } : {}),
+        ...(interJobHopWaitMs !== null && interJobHopWaitMs >= 0 ? { interJobHopWaitMs } : {}),
       }),
     );
   }
@@ -311,6 +324,9 @@ export function sanitizeTraceReport(
             recordedAt: toStr(sp.recordedAt),
             ...(typeof sp.repository === "string" && sp.repository.trim() !== ""
               ? { repository: sp.repository.trim() }
+              : {}),
+            ...(typeof sp.runId === "string" && sp.runId.trim() !== ""
+              ? { runId: sp.runId.trim() }
               : {}),
             ...(typeof sp.entityKind === "string" ? { entityKind: sp.entityKind } : {}),
             ...(typeof sp.entityId === "string" ? { entityId: sp.entityId } : {}),

@@ -27,6 +27,7 @@ export interface FetchPaginatedArtifactsParams {
   readonly cutoffMs: number | null;
   readonly maxColdArtifactsPerRepo: number;
   readonly maxArtifactPages: number;
+  readonly isArtifactCached?: (id: number) => boolean;
   readonly onLimit?: (repository: string, message: string) => void;
   readonly onWarning?: (repository: string, message: string) => void;
 }
@@ -58,11 +59,13 @@ export async function fetchPaginatedEligibleArtifacts(
     cutoffMs,
     maxColdArtifactsPerRepo,
     maxArtifactPages,
+    isArtifactCached,
     onWarning,
   } = params;
 
   const eligible: EligibleArtifactItem[] = [];
   const seenIds = new Set<number>();
+  let coldEligibleCount = 0;
   const basePath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts`;
 
   for (let page = 1; page <= maxArtifactPages; page += 1) {
@@ -90,6 +93,8 @@ export async function fetchPaginatedEligibleArtifacts(
     if (pageArtifacts.length === 0) break;
 
     let hasFreshNonExpiredOnPage = false;
+    let pageEligibleCount = 0;
+    let pageColdCount = 0;
     for (const art of pageArtifacts) {
       if (typeof art?.expired === "boolean" && art.expired) continue;
       if (
@@ -110,16 +115,23 @@ export async function fetchPaginatedEligibleArtifacts(
       }
       seenIds.add(id);
       eligible.push({ id, art });
-      if (eligible.length >= maxColdArtifactsPerRepo) {
-        params.onLimit?.(
-          repoKey,
-          `Artifacts · ${eligible.length} matching entries reached the download limit`,
-        );
-        return eligible;
+      pageEligibleCount += 1;
+      const alreadyCached = Boolean(isArtifactCached?.(id));
+      if (!alreadyCached) {
+        pageColdCount += 1;
+        coldEligibleCount += 1;
+        if (coldEligibleCount >= maxColdArtifactsPerRepo) {
+          params.onLimit?.(
+            repoKey,
+            `Artifacts · ${coldEligibleCount} uncached entries reached the download limit`,
+          );
+          return eligible;
+        }
       }
     }
 
     if (!hasFreshNonExpiredOnPage) break;
+    if (isArtifactCached && pageEligibleCount > 0 && pageColdCount === 0) break;
     if (pageArtifacts.length < ARTIFACTS_PER_PAGE) break;
     if (totalCount !== null && page * ARTIFACTS_PER_PAGE >= totalCount) break;
     if (page === maxArtifactPages) params.onLimit?.(repoKey, `Artifacts · ${page} pages searched`);
@@ -195,7 +207,10 @@ export async function collectRepoArtifactsBatch(params: CollectRepoArtifactsPara
   const spanRunIds = new Set<string>();
   const laneOutcomeRunIds = new Set<string>();
 
-  const eligible = await fetchPaginatedEligibleArtifacts(params);
+  const eligible = await fetchPaginatedEligibleArtifacts({
+    ...params,
+    isArtifactCached: (id) => getCachedArtifact(id) !== undefined,
+  });
   const resolvedById = new Map<number, CachedArtifactEntry>();
   const unseen: EligibleArtifactItem[] = [];
   for (const item of eligible) {

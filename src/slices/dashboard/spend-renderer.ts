@@ -63,8 +63,12 @@ export function renderSpendWasteSection(
           .join(" ")
       : '<span class="empty">none</span>';
 
+  const meteredUsd = spend.meteredCostUsd ?? spend.totalCostUsd;
+  const subUsd = spend.subscriptionIncludedCostUsd ?? 0;
   const badges = [
     `<span class="pill pill-neutral">Total: ${escapeHtml(formatUsd(spend.totalCostUsd))} USD</span>`,
+    `<span class="pill pill-neutral">Metered: ${escapeHtml(formatUsd(meteredUsd))}</span>`,
+    `<span class="pill pill-ok">OAuth Subscription: ${escapeHtml(formatUsd(subUsd))}</span>`,
     `<span class="pill pill-neutral">CacheCreate: ${escapeHtml(formatCompactCount(spend.totalCacheCreationTokens))}</span>`,
     `<span class="${tonePillClass(maxTurnsTone)}">max-turns: ${escapeHtml(waste.maxTurnsCount)}</span>`,
     `<span class="${tonePillClass(handoffTone)}">handoffs: ${escapeHtml(waste.fallbackHandoffCount)}</span>`,

@@ -27,6 +27,7 @@ import { collectCoveredCiHoldKeys, enrichArtifactRecordsWithRunTiming } from "./
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimClosedPulls } from "./github-payload-slim.ts";
+import { createJobTimingFetcher } from "./job-timing-fetcher.ts";
 import { estimateJsonBytes } from "./lru-cache.ts";
 import { dedupeAndMergeOutcomeRecords } from "./outcome-dedupe.ts";
 import { createRepoPartitionedCache } from "./repo-partitioned-cache.ts";
@@ -120,6 +121,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     maxBytes: maxCacheBytes,
   });
   const concurrencyHistory: Record<string, unknown>[] = [];
+  const jobTimingFetcher = createJobTimingFetcher(client);
   let cacheDirty = false;
 
   if (cacheFilePath !== null) {
@@ -258,6 +260,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
           artifactSpanRunIds: artifactData.spanRunIds,
           artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
           observedAt: input.observedAt,
+          jobTimingFetcher,
           ...(cutoff ? { since: cutoff.iso } : {}),
           ...(onWarning ? { onWarning } : {}),
           ...(onLimit ? { onLimit } : {}),

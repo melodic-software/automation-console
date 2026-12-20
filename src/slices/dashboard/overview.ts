@@ -178,9 +178,15 @@ export function overview(vm: Model, q: Query) {
   if (!vm.snapshot.status.repositories.length)
     return `<h1>Repository health</h1><p class="empty-state">${vm.snapshot.collector?.cycleCount === 0 ? "Initializing. Refresh after the first collection." : "No repository data yet."} <a href="${target(q, "collection")}">Check data collection</a></p>`;
   const listing = q.repo ? pulls(vm, q) : repositories(vm, q);
-  const active = listing.rows.filter((r) => q.repo || r.filter?.includes("Open PRs"));
+  const active = listing.rows.filter(
+    (r) =>
+      q.repo ||
+      r.filter?.includes("Open PRs") ||
+      r.filter?.includes("Ready issues") ||
+      r.filter?.includes("Blocked"),
+  );
   const body = active.length
-    ? table(q, listing, active.slice(0, 5))
+    ? table(q, listing, active)
     : '<p class="note">No open pull requests.</p>';
   return (
     summary(vm, q) +

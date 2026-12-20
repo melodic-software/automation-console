@@ -338,11 +338,21 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
   });
   assert.equal(
     downloadedArtifactIds.length,
-    20,
-    "cycle 2 must perform zero additional artifact ZIP downloads",
+    26,
+    "cycle 2 downloads remaining 6 uncached artifacts since cached items do not consume cold cap",
+  );
+  await collector.collectCycle({
+    targets,
+    snapshots,
+    observedAt: "2026-12-05T12:02:00Z",
+  });
+  assert.equal(
+    downloadedArtifactIds.length,
+    26,
+    "cycle 3 must perform zero additional artifact ZIP downloads once all artifacts are cached",
   );
   assert.ok(
     client.getBudgetState().notModifiedHits >= hitsBeforeCycle2 + 3,
-    "cycle 2 must get ETag 304 hits on artifacts and dedicated intake/dossier endpoints",
+    "cycle 2+ must get ETag 304 hits on artifacts and dedicated intake/dossier endpoints",
   );
 });

@@ -672,17 +672,21 @@ test("web-ui render cache compares budget fields by value across fresh snapshot 
   const bottlenecks = analyzeBottlenecks({ observedAt, events: [] });
   const traces = queryTraces([], { observedAt });
   let remaining = 4800;
-  let historyReads = 0;
+  let statusSummaryReads = 0;
+  const spiedStatus = {
+    ...status,
+    get summary() {
+      statusSummaryReads += 1;
+      return status.summary;
+    },
+  };
 
   const server = await startDashboardServer({
     getSnapshot: () => ({
-      status,
+      status: spiedStatus,
       bottlenecks,
       traces,
-      get history() {
-        historyReads += 1;
-        return [];
-      },
+      history: [],
       budget: Object.freeze({
         requestsSent: 10,
         notModifiedHits: 5,
@@ -701,7 +705,7 @@ test("web-ui render cache compares budget fields by value across fresh snapshot 
     assert.equal(r1.status, 200);
     const s1 = (await r1.json()) as BudgetStatePayload;
     assert.equal(s1.snapshot.budget.remaining, 4800);
-    const readsAfterFirst = historyReads;
+    const readsAfterFirst = statusSummaryReads;
     assert.ok(readsAfterFirst > 0);
 
     const r2 = await fetch(`${server.url}/api/state`);
@@ -709,7 +713,7 @@ test("web-ui render cache compares budget fields by value across fresh snapshot 
     const s2 = (await r2.json()) as BudgetStatePayload;
     assert.equal(s2.snapshot.budget.remaining, 4800);
     assert.equal(
-      historyReads,
+      statusSummaryReads,
       readsAfterFirst,
       "second request with fresh equal budget object must hit render cache",
     );
@@ -720,7 +724,7 @@ test("web-ui render cache compares budget fields by value across fresh snapshot 
     const s3 = (await r3.json()) as BudgetStatePayload;
     assert.equal(s3.snapshot.budget.remaining, 4750);
     assert.ok(
-      historyReads > readsAfterFirst,
+      statusSummaryReads > readsAfterFirst,
       "changing budget field value must invalidate render cache",
     );
   } finally {
