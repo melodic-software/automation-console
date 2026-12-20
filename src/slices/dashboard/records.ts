@@ -1,73 +1,148 @@
+/**
+ * Pure accessible data table, inline filter bar, saved presets strip, and pagination renderer.
+ */
+
 import type { MetricTone } from "./formatters.ts";
-import { hidden, type Query, select, target, titles, url } from "./query.ts";
+import { HUB_TITLES, hidden, PAGE_SIZES, type Query, select, target, url } from "./query.ts";
+import type { BadgeCell } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 
-export type Value = string | number;
-export interface Cell {
-  readonly text: Value;
-  readonly tone: MetricTone;
+type Value = string | number;
+
+interface RawCell {
+  readonly html: string;
+  readonly searchText?: string | undefined;
 }
+
+type ColumnSpec =
+  | string
+  | {
+      readonly label: string;
+      readonly align?: "start" | "end" | undefined;
+    };
+
 export interface Row {
-  id: string;
-  cells: (Value | Cell)[];
-  fields: Record<string, Value>;
-  filter?: string | string[];
-  group?: string | string[];
-  links?: string;
+  readonly id: string;
+  readonly cells: readonly (Value | BadgeCell | RawCell)[];
+  readonly fields: Readonly<Record<string, Value>>;
+  readonly filter?: string | readonly string[] | undefined;
+  readonly group?: string | readonly string[] | undefined;
+  readonly links?: string | undefined;
+  readonly prCommandItem?: { readonly label: string; readonly href: string } | undefined;
 }
+
 export interface Listing {
-  columns: string[];
-  rows: Row[];
-  filter?: string;
-  group?: string;
-  note?: string;
-  empty?: string;
+  readonly title?: string | undefined;
+  readonly columns: readonly ColumnSpec[];
+  readonly rows: readonly Row[];
+  readonly layout?: "standard" | "counts" | undefined;
+  readonly filter?: string | undefined;
+  readonly group?: string | undefined;
+  readonly note?: string | undefined;
+  readonly empty?: string | undefined;
 }
-export function badge(text: Value, tone: MetricTone = "neutral"): Cell {
+
+export function badge(text: Value, tone: MetricTone = "neutral"): BadgeCell {
   return { text, tone };
 }
-export function show(cell: Value | Cell) {
+
+export function rawCell(html: string, searchText?: string): RawCell {
+  return searchText === undefined ? { html } : { html, searchText };
+}
+
+function isRawCell(cell: Value | BadgeCell | RawCell): cell is RawCell {
+  return typeof cell === "object" && "html" in cell;
+}
+
+export function show(cell: Value | BadgeCell | RawCell): string {
   if (typeof cell !== "object") return esc(cell);
+  if (isRawCell(cell)) return cell.html;
   return `<span class="signal ${cell.tone}">${esc(cell.text)}</span>`;
 }
-export function details(row: Row) {
+
+function columnLabel(col: ColumnSpec): string {
+  return typeof col === "string" ? col : col.label;
+}
+
+function columnClass(col: ColumnSpec): string {
+  return typeof col !== "string" && col.align === "end" ? ' class="num"' : "";
+}
+
+function safeAnchorId(raw: string): string {
+  return `record-${raw.replaceAll(/[^a-zA-Z0-9_-]+/gu, "-").slice(0, 64)}`;
+}
+
+function details(row: Row): string {
   const fields = Object.entries(row.fields)
-    .map(([name, val]) => `<dt>${esc(name)}</dt><dd>${esc(val)}</dd>`)
+    .map(([name, val]) => `<div><dt>${esc(name)}</dt><dd>${esc(val)}</dd></div>`)
     .join("");
-  return `<div class="record"><dl>${fields}</dl>${row.links ? `<div class="actions">${row.links}</div>` : ""}</div>`;
+  return `<div class="record" id="${safeAnchorId(row.id)}" tabindex="-1"><dl>${fields}</dl>${row.links ? `<div class="actions">${row.links}</div>` : ""}</div>`;
 }
-function rowHtml(q: Query, row: Row, columns: string[]) {
-  const open = !!q.open && q.open === row.id;
-  const link =
-    q.view === "overview"
-      ? target(q, q.repo ? "pulls" : "repositories", {
-          open: row.id,
-          q: row.id,
-        })
-      : url(q, { open: open ? "" : row.id });
+
+function renderFirstCell(
+  q: Query,
+  row: Row,
+  cell: Value | BadgeCell | RawCell,
+  open: boolean,
+): string {
+  const isOverview = q.hub === "overview";
+  if (isOverview) {
+    const dest = target(q, q.repo ? "pulls" : "repositories", { open: row.id });
+    return `<th scope="row"><a href="${dest}#${safeAnchorId(row.id)}">${show(cell)} <span aria-hidden="true">›</span></a></th>`;
+  }
+  const expandHref = `${url(q, { open: open ? "" : row.id })}${open ? "" : `#${safeAnchorId(row.id)}`}`;
+  return `<th scope="row"><a href="${expandHref}" aria-expanded="${open}"><span aria-hidden="true">${open ? "▾" : "▸"}</span> ${show(cell)}</a></th>`;
+}
+
+function rowHtml(q: Query, row: Row, columns: readonly ColumnSpec[]): string {
+  const open = Boolean(q.open) && q.open === row.id;
+  const isOverview = q.hub === "overview";
+  const expandHref = isOverview
+    ? `${target(q, q.repo ? "pulls" : "repositories", { open: row.id })}#${safeAnchorId(row.id)}`
+    : `${url(q, { open: open ? "" : row.id })}${open ? "" : `#${safeAnchorId(row.id)}`}`;
+  const prAttrs = row.prCommandItem
+    ? ` data-pr-item data-pr-label="${esc(row.prCommandItem.label)}" data-pr-href="${esc(row.prCommandItem.href)}"`
+    : "";
   const cells = row.cells
-    .map((cell, i) =>
-      i === 0
-        ? `<th scope="row"><a href="${link}#results" aria-expanded="${open}"><span aria-hidden="true">${open ? "▾" : "▸"}</span> ${show(cell)}</a></th>`
-        : `<td data-label="${esc(columns[i])}">${show(cell)}</td>`,
-    )
+    .map((cell, i) => {
+      const spec = columns[i] ?? "";
+      if (i === 0) return renderFirstCell(q, row, cell, open);
+      return `<td${columnClass(spec)} data-label="${esc(columnLabel(spec))}">${show(cell)}</td>`;
+    })
     .join("");
-  return `<tr${open ? ' class="chosen"' : ""}>${cells}</tr>${open ? `<tr class="detail-row"><td colspan="${columns.length}">${details(row)}</td></tr>` : ""}`;
+  const detailRow = open
+    ? `<tr class="detail-row"><td colspan="${columns.length}">${details(row)}</td></tr>`
+    : "";
+  return `<tr${open ? ' class="chosen"' : ""} data-row-expand-href="${expandHref}"${prAttrs}>${cells}</tr>${detailRow}`;
 }
-export function table(q: Query, list: Listing, rows: Row[]) {
-  const headers = list.columns.map((c) => `<th scope="col">${esc(c)}</th>`).join("");
-  return `<table class="matrix${list.columns.length === 7 ? " counts" : ""}" id="results" tabindex="-1" aria-label="${esc(list.columns[0])}"><thead><tr>${headers}</tr></thead><tbody>${rows.map((r) => rowHtml(q, r, list.columns)).join("")}</tbody></table>`;
+
+export function table(q: Query, list: Listing, rows: readonly Row[]): string {
+  const caption = list.title ?? HUB_TITLES[q.hub];
+  const headers = list.columns
+    .map((c) => `<th scope="col"${columnClass(c)}>${esc(columnLabel(c))}</th>`)
+    .join("");
+  const layoutClass = list.layout === "counts" ? " counts" : "";
+  return `<div class="table-shell" tabindex="0" role="region" aria-label="${esc(caption)}"><table class="matrix${layoutClass}" id="results"><caption class="sr-only">${esc(caption)}</caption><thead><tr>${headers}</tr></thead><tbody>${rows.map((r) => rowHtml(q, r, list.columns)).join("")}</tbody></table></div>`;
 }
-function values(v: string | string[] | undefined) {
-  return v === undefined ? [] : [v].flat();
+
+function values(v: string | readonly string[] | undefined): readonly string[] {
+  if (v === undefined) return [];
+  return typeof v === "string" ? [v] : v;
 }
-const HTML_ENTITY_MAP: Readonly<Record<string, string>> = {
+
+function cellSearchText(cell: Value | BadgeCell | RawCell): string {
+  if (typeof cell !== "object") return String(cell);
+  if (isRawCell(cell)) return cell.searchText ?? "";
+  return String(cell.text);
+}
+
+const HTML_ENTITY_MAP: Readonly<Record<string, string>> = Object.freeze({
   amp: "&",
   quot: '"',
   "#39": "'",
   lt: "<",
   gt: ">",
-};
+});
 
 function extractSearchableLinkHrefs(linksHtml: string | undefined): string[] {
   if (!linksHtml) return [];
@@ -84,15 +159,16 @@ function extractSearchableLinkHrefs(linksHtml: string | undefined): string[] {
   }
   return hrefs;
 }
-export function filterRows(rows: Row[], q: Query) {
+
+export function filterRows(rows: readonly Row[], q: Query): Row[] {
   const terms = q.q.toLowerCase().split(/\s+/u).filter(Boolean);
   return rows.filter((row) => {
     if (q.filter && !values(row.filter).includes(q.filter)) return false;
     if (q.group && !values(row.group).includes(q.group)) return false;
-    if (!terms.length) return true;
-    const content = [
+    if (terms.length === 0) return true;
+    const haystack = [
       row.id,
-      ...row.cells.map((c) => (typeof c === "object" ? c.text : c)),
+      ...row.cells.map(cellSearchText),
       ...Object.values(row.fields),
       ...values(row.filter),
       ...values(row.group),
@@ -100,55 +176,49 @@ export function filterRows(rows: Row[], q: Query) {
     ]
       .join(" ")
       .toLowerCase();
-    return terms.every((term) => content.includes(term));
+    return terms.every((term) => haystack.includes(term));
   });
 }
-function filters(q: Query, list: Listing) {
-  const active = [q.filter, q.group].filter(Boolean).length;
+
+function renderFilterBar(q: Query, list: Listing): string {
   const menus = (["filter", "group"] as const)
     .map((k) => {
       const choices = [...new Set(list.rows.flatMap((row) => values(row[k])).filter(Boolean))].sort(
         (a, b) => a.localeCompare(b),
       );
-      return list[k] && (choices.length > 1 || q[k]) ? select(q, k, choices, list[k], "All") : "";
+      const label = list[k];
+      return label && (choices.length > 1 || q[k]) ? select(q, k, choices, label, "All") : "";
     })
     .join("");
-  return `<form class="filters" method="get">${hidden(q, ["filter", "group", "page", "open", "q", "size"])}
- <label class="search">Search ${esc(titles[q.view].toLowerCase())}<input name="q" type="search" maxlength="240" value="${esc(q.q)}" placeholder="Search words or IDs"></label>
- <details${q.filter || q.group || q.size !== "6" ? " open" : ""}><summary>${menus ? "Filters and rows" : "Rows"}${active ? ` (${active})` : ""}</summary>
- <div class="choices">${menus}${select(q, "size", ["6", "12", "24", "48"], "Rows")}</div></details>
- <button aria-label="Apply ${esc(titles[q.view].toLowerCase())} filters">Apply</button><a href="${target(q, q.view)}">Clear</a></form>`;
+  const titleLower = (list.title ?? HUB_TITLES[q.hub]).toLowerCase();
+  const clearHref = target(q, q.hub, { tab: q.tab });
+  return `<form class="filters" method="get">${hidden(q, ["filter", "group", "page", "open", "q", "size"])}<label class="search">Search ${esc(titleLower)}<input name="q" type="search" maxlength="240" value="${esc(q.q)}" placeholder="Filter by keyword, repo, or ID"></label>${menus}${select(q, "size", PAGE_SIZES, "Rows")}<button class="btn-secondary" aria-label="Apply ${esc(titleLower)} filters">Apply</button><a href="${clearHref}">Clear</a></form><div class="flex-between"><div class="chip-group" data-preset-list></div><div class="flex-row"><label class="sr-only" for="preset-label-input">Preset name</label><input id="preset-label-input" data-preset-label type="text" maxlength="48" placeholder="Save filter preset name"><button type="button" class="btn-secondary btn-sm" data-save-preset>Save preset</button></div></div>`;
 }
-function pagination(q: Query, total: number, page: number, size: number) {
+
+function pagination(q: Query, total: number, page: number, size: number): string {
   const pages = Math.ceil(total / size);
   const link = (label: string, n: number) =>
     n < 1 || n > pages
       ? ""
-      : `<a href="${url(q, { page: String(n), open: "" })}#results">${label}</a>`;
-  const info = `${(page - 1) * size + 1}–${Math.min(total, page * size)} of ${total}`;
-  return `<div class="paging"><span>${info}</span>${pages > 1 ? `<form method="get">${hidden(q, ["page", "open"])}${link("Previous", page - 1)}<label>Page <input name="page" type="number" min="1" max="${pages}" value="${page}"></label> of ${pages} <button aria-label="Go to page">Go</button>${link("Next", page + 1)}</form>` : ""}</div>`;
+      : `<a class="btn btn-sm" href="${url(q, { page: String(n), open: "" })}">${label}</a>`;
+  const info = `${(page - 1) * size + 1}-${Math.min(total, page * size)} of ${total}`;
+  const nav =
+    pages > 1
+      ? `<form class="flex-row" method="get">${hidden(q, ["page", "open"])}${link("Previous", page - 1)}<label class="flex-row">Page <input name="page" type="number" min="1" max="${pages}" value="${page}" style="width:4.5rem"></label><span>of ${pages}</span><button class="btn-secondary btn-sm" aria-label="Go to page">Go</button>${link("Next", page + 1)}</form>`
+      : "";
+  return `<div class="between paging"><span>${info}</span>${nav}</div>`;
 }
-export function renderListing(q: Query, list: Listing) {
+
+export function renderListing(q: Query, list: Listing): string {
   const note = list.note ? `<p class="note">${esc(list.note)}</p>` : "";
-  if (!list.rows.length)
+  if (list.rows.length === 0) {
     return `${note}<p class="empty-state">${esc(list.empty ?? "No records in this snapshot.")}</p>`;
-  if (
-    q.repo &&
-    !q.q &&
-    !q.filter &&
-    !q.group &&
-    list.rows.length === 1 &&
-    ["configuration", "repositories", "limits", "main"].includes(q.view)
-  )
-    return note + details(list.rows[0] as Row);
+  }
   const matches = filterRows(list.rows, q);
-  const form = filters(q, list);
-  if (!matches.length)
-    return (
-      note +
-      form +
-      `<p class="empty-state">No matching records. <a href="${target(q, q.view)}">Clear filters</a></p>`
-    );
+  const form = renderFilterBar(q, list);
+  if (matches.length === 0) {
+    return `${note}${form}<p class="empty-state">No matching records. <a href="${target(q, q.hub, { tab: q.tab })}">Clear filters</a></p>`;
+  }
   const size = Number(q.size);
   const selected = q.open ? matches.findIndex((r) => r.id === q.open) : -1;
   const page =

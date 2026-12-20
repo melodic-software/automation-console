@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import { test } from "node:test";
+
+import { createClientAssetRouter } from "./client-assets.ts";
+import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
+import { handleSettingsPost } from "./settings-route.ts";
+import { createSseEventHub } from "./sse-events.ts";
+
+test("client-assets serves /styles.css, /app.js, and allowlisted /app/*.js modules and blocks traversal", () => {
+  const router = createClientAssetRouter({
+    getStylesheet: () => ":root { color-scheme: dark light; }",
+  });
+
+  const css = router.resolveAsset("/styles.css");
+  assert.ok(css);
+  assert.equal(css.status, 200);
+  assert.equal(css.contentType, "text/css; charset=utf-8");
+  assert.match(css.body, /color-scheme/u);
+
+  const entry = router.resolveAsset("/app.js");
+  assert.ok(entry);
+  assert.equal(entry.status, 200);
+  assert.equal(entry.contentType, "application/javascript; charset=utf-8");
+  assert.match(entry.body, /bootConsole/u);
+
+  const expectedModules = [
+    "main.js",
+    "prefs.js",
+    "navigation.js",
+    "live-sse.js",
+    "inspector.js",
+    "hil.js",
+    "command-palette.js",
+  ];
+  for (const name of expectedModules) {
+    const res = router.resolveAsset(`/app/${name}`);
+    assert.ok(res, `expected response for /app/${name}`);
+    assert.equal(res.status, 200, `expected 200 for /app/${name}`);
+    assert.equal(res.contentType, "application/javascript; charset=utf-8");
+    assert.ok(res.body.length > 50);
+  }
+
+  for (const badPath of [
+    "/app/../index.ts",
+    "/app/%2e%2e/index.ts",
+    "/app/unknown.js",
+    "/app/sub/main.js",
+  ]) {
+    const res = router.resolveAsset(badPath);
+    assert.ok(res);
+    assert.equal(res.status, 404, `expected 404 for ${badPath}`);
+  }
+
+  assert.equal(router.resolveAsset("/api/state"), null);
+});
+
+test("every client ESM module passes node --check with zero innerHTML and zero em-dashes", () => {
+  const router = createClientAssetRouter();
+  const files = router.listClientModulePaths();
+  assert.equal(files.length, 7);
+
+  for (const filePath of files) {
+    execFileSync(process.execPath, ["--check", filePath], { stdio: "pipe" });
+    const src = readFileSync(filePath, "utf8");
+    assert.doesNotMatch(src, /\.innerHTML\b/u, `${filePath} must not use innerHTML`);
+    assert.doesNotMatch(src, /\u2014/u, `${filePath} must not contain em-dash characters`);
+  }
+});
+
+test("SSE hub replays buffered events on ?replay=N and publishes snapshot.updated", async () => {
+  const hub = createSseEventHub({ heartbeatIntervalMs: 0 });
+  hub.publishEvent({ eventId: "ev-1", eventType: "stage.started", status: "running" });
+  hub.publishEvent({ eventId: "ev-2", eventType: "stage.completed", status: "completed" });
+  const snapEnv = hub.publishSnapshotUpdated("2026-12-20T19:00:00Z", 3);
+  assert.equal(snapEnv?.eventName, "snapshot.updated");
+
+  const server = http.createServer((req, res) => {
+    hub.handleRequest(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === "object");
+
+  const ctrl = new AbortController();
+  try {
+    const res = await fetch(`http://127.0.0.1:${addr.port}/api/events?replay=2`, {
+      signal: ctrl.signal,
+    });
+    assert.equal(res.status, 200);
+    const reader = res.body?.getReader();
+    assert.ok(reader);
+    const dec = new TextDecoder();
+    let text = "";
+    while (!text.includes("event: snapshot.updated")) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      text += dec.decode(chunk.value, { stream: true });
+    }
+    assert.doesNotMatch(text, /id: ev-1\n/u);
+    assert.match(text, /id: ev-2\n/u);
+    assert.match(text, /event: snapshot\.updated\n/u);
+  } finally {
+    ctrl.abort();
+    hub.close();
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("run-artifacts transcript supports ?tail=1 returning latest lines and truncation metadata", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ac-tx-tail-"));
+  try {
+    const runDir = path.join(root, "run-tail-1");
+    mkdirSync(runDir, { recursive: true });
+    const lines = Array.from({ length: 10 }, (_, idx) =>
+      JSON.stringify({
+        sequence: idx + 1,
+        kind: idx === 9 ? "error" : "message",
+        text: `line-${idx + 1}`,
+      }),
+    );
+    writeFileSync(path.join(runDir, "canonical-transcript.v1.jsonl"), `${lines.join("\n")}\n`);
+
+    const headResp = handleRunArtifactsRoute("/api/runs/run-tail-1/transcript", {
+      runArtifactsDir: root,
+      maxTranscriptLines: 3,
+    });
+    assert.ok(headResp);
+    assert.equal(headResp.status, 200);
+    assert.equal(headResp.body.truncated, true);
+    assert.equal(headResp.body.truncatedDirection, "tail");
+    assert.equal(headResp.body.returnedLines, 3);
+    const headSeqs = (headResp.body.transcript as { sequence: number }[]).map((r) => r.sequence);
+    assert.deepEqual(headSeqs, [1, 2, 3]);
+
+    const tailResp = handleRunArtifactsRoute(
+      "/api/runs/run-tail-1/transcript",
+      { runArtifactsDir: root, maxTranscriptLines: 3 },
+      new URLSearchParams("tail=1"),
+    );
+    assert.ok(tailResp);
+    assert.equal(tailResp.status, 200);
+    assert.equal(tailResp.body.truncated, true);
+    assert.equal(tailResp.body.truncatedDirection, "head");
+    assert.equal(tailResp.body.returnedLines, 3);
+    assert.ok(Number(tailResp.body.totalBytes) > 0);
+    const tailSeqs = (tailResp.body.transcript as { sequence: number }[]).map((r) => r.sequence);
+    assert.deepEqual(tailSeqs, [8, 9, 10]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("POST /settings redirects with flash query param for browser HTML accepts on save and errors", async () => {
+  const csrfToken = "valid-test-csrf-token-123456";
+  const server = http.createServer((req, res) => {
+    const addr = server.address();
+    const port = addr && typeof addr === "object" ? addr.port : 0;
+    handleSettingsPost(req, {
+      port,
+      csrfToken,
+      apply: (change) => {
+        if (change.kind === "patch" && change.pollIntervalMs === 5000) {
+          throw new RangeError("too fast");
+        }
+      },
+      sendError: (status, code, error) => {
+        res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ code, error }));
+      },
+      redirect: (location) => {
+        res.writeHead(303, { location });
+        res.end();
+      },
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === "object");
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const expiredHtml = await fetch(`${baseUrl}/settings`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        accept: "text/html,application/xhtml+xml",
+        "content-type": "application/x-www-form-urlencoded",
+        origin: baseUrl,
+      },
+      body: "enabled=off&return=%2F%3Fview%3Dpulls&_csrf=stale",
+    });
+    assert.equal(expiredHtml.status, 303);
+    assert.equal(expiredHtml.headers.get("location"), "/?view=pulls&flash=csrf-expired");
+
+    const invalidHtml = await fetch(`${baseUrl}/settings`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        accept: "text/html",
+        "content-type": "application/x-www-form-urlencoded",
+        origin: baseUrl,
+      },
+      body: `interval=5&return=%2F&_csrf=${encodeURIComponent(csrfToken)}`,
+    });
+    assert.equal(invalidHtml.status, 303);
+    assert.equal(invalidHtml.headers.get("location"), "/?flash=settings-error");
+
+    const savedHtml = await fetch(`${baseUrl}/settings`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        accept: "text/html",
+        "content-type": "application/x-www-form-urlencoded",
+        origin: baseUrl,
+      },
+      body: `enabled=on&return=%2F%3Frepo%3Dacme%252Fapp&_csrf=${encodeURIComponent(csrfToken)}`,
+    });
+    assert.equal(savedHtml.status, 303);
+    assert.equal(savedHtml.headers.get("location"), "/?repo=acme%2Fapp&flash=settings-saved");
+
+    const jsonBadCsrf = await fetch(`${baseUrl}/settings`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/x-www-form-urlencoded",
+        origin: baseUrl,
+      },
+      body: "enabled=off&_csrf=stale",
+    });
+    assert.equal(jsonBadCsrf.status, 403);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});

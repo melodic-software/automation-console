@@ -4,6 +4,7 @@
  * `automation.json` convention validity, and PR staleness checks.
  */
 
+import { pluralize } from "./copy-vocabulary.ts";
 import {
   formatDurationMs,
   formatPercent,
@@ -29,313 +30,353 @@ function makeCheck(
   value: string,
   detail: string,
 ): ValidationCheckItem {
-  return Object.freeze({
-    id,
-    label,
-    status,
-    tone: checkTone(status),
-    value,
-    detail,
-  });
+  return Object.freeze({ id, label, status, tone: checkTone(status), value, detail });
 }
 
-/**
- * Build deterministic validation and health checks from the normalized dashboard snapshot.
- */
-export function buildValidationChecks(
+function buildAuthCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckItem {
+  const tokenSource = snapshot.collector?.tokenSource ?? null;
+  if (tokenSource === null) {
+    return makeCheck(
+      "auth-token",
+      "GitHub Auth",
+      "info",
+      "offline",
+      "Static snapshot input (no live API polling)",
+    );
+  }
+  if (tokenSource === "token-cmd-failed") {
+    return makeCheck(
+      "auth-token",
+      "GitHub Auth",
+      "fail",
+      "token-cmd-failed",
+      "Explicit --token-cmd failed to produce a valid token",
+    );
+  }
+  if (tokenSource === "unauthenticated") {
+    return makeCheck(
+      "auth-token",
+      "GitHub Auth",
+      "warn",
+      "unauthenticated",
+      "Unauthenticated mode (60 req/hr limit); configure --token-cmd or GH_TOKEN",
+    );
+  }
+  return makeCheck(
+    "auth-token",
+    "GitHub Auth",
+    "pass",
+    tokenSource,
+    "Authentication available through the configured provider",
+  );
+}
+
+function buildDiscoveryCheck(
   snapshot: NormalizedDashboardSnapshot,
-): readonly ValidationCheckItem[] {
-  const { status, bottlenecks, traces, budget, collector, repoConventions } = snapshot;
-
-  const tokenSource = collector?.tokenSource ?? null;
-  const authCheck =
-    tokenSource === null
-      ? makeCheck(
-          "auth-token",
-          "GitHub Auth",
-          "info",
-          "offline",
-          "Static snapshot input (no live API polling)",
-        )
-      : tokenSource === "token-cmd-failed"
-        ? makeCheck(
-            "auth-token",
-            "GitHub Auth",
-            "fail",
-            "token-cmd-failed",
-            "Explicit --token-cmd failed to produce a valid token",
-          )
-        : tokenSource === "unauthenticated"
-          ? makeCheck(
-              "auth-token",
-              "GitHub Auth",
-              "warn",
-              "unauthenticated",
-              "Unauthenticated mode (60 req/hr limit); configure --token-cmd or GH_TOKEN",
-            )
-          : makeCheck(
-              "auth-token",
-              "GitHub Auth",
-              "pass",
-              tokenSource,
-              "Authentication available through the configured provider",
-            );
-
-  const discoveryMode = collector?.discoveryMode ?? "offline";
-  const errorCount = collector?.errors.length ?? 0;
-  const cycleCount = collector?.cycleCount ?? 0;
-  const isInitializing = collector !== null && discoveryMode !== "offline" && cycleCount === 0;
-  const orgLabel = collector?.org ? `org:${collector.org}` : discoveryMode;
+  isInitializing: boolean,
+): ValidationCheckItem {
+  const { status, collector, repoConventions } = snapshot;
+  const orgLabel = collector?.org
+    ? `org:${collector.org}`
+    : (collector?.discoveryMode ?? "offline");
   const withConfig = repoConventions.filter((c) => c.hasAutomationConfig).length;
   const discoveryStatus: ValidationCheckItem["status"] =
     status.summary.repoCount > 0 ? "pass" : "info";
-  const discoveryCheck = makeCheck(
-    "repo-discovery",
-    "Repo Discovery",
-    discoveryStatus,
-    `${status.summary.repoCount} repos (${orgLabel})`,
+  const detail =
     withConfig > 0
-      ? `${withConfig} repo(s) with automation.json conventions loaded`
+      ? `${pluralize(withConfig, "repo")} with automation.json conventions loaded`
       : status.summary.repoCount > 0
         ? "Repositories monitored (no automation.json conventions attached)"
         : isInitializing
           ? "Initializing cycle #1... discovering monitored repositories"
-          : "No repositories discovered or configured yet",
+          : "No repositories discovered or configured yet";
+  return makeCheck(
+    "repo-discovery",
+    "Repo Discovery",
+    discoveryStatus,
+    `${status.summary.repoCount} repos (${orgLabel})`,
+    detail,
   );
+}
 
-  let rateCheck: ValidationCheckItem;
+function buildRateCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckItem {
+  const budget = snapshot.budget;
   if (!budget) {
-    rateCheck = makeCheck(
+    return makeCheck(
       "rate-limit",
       "Rate-Limit Budget",
       "info",
       "offline",
       "No live GitHub API budget telemetry attached",
     );
-  } else if (budget.limit !== null && budget.limit > 0 && budget.remaining !== null) {
+  }
+  if (budget.limit !== null && budget.limit > 0 && budget.remaining !== null) {
     const headroom = Math.max(0, Math.min(1, budget.remaining / budget.limit));
     const totalCalls = budget.requestsSent + budget.notModifiedHits;
     const cacheRate = totalCalls > 0 ? budget.notModifiedHits / totalCalls : 0;
     const rateStatus: ValidationCheckItem["status"] =
       headroom < 0.15 ? "fail" : headroom < 0.35 ? "warn" : "pass";
-    rateCheck = makeCheck(
+    return makeCheck(
       "rate-limit",
       "Rate-Limit Budget",
       rateStatus,
       `${budget.remaining}/${budget.limit} (${formatPercent(headroom)})`,
       `ETag 304 hit rate ${formatPercent(cacheRate)} (${budget.notModifiedHits}/${totalCalls} calls), reset ${budget.resetAtIso ?? "n/a"}`,
     );
-  } else {
-    rateCheck = makeCheck(
-      "rate-limit",
-      "Rate-Limit Budget",
-      "info",
-      `${budget.requestsSent} reqs / ${budget.notModifiedHits} 304s`,
-      "Live client active; awaiting x-ratelimit headers from GitHub API",
+  }
+  return makeCheck(
+    "rate-limit",
+    "Rate-Limit Budget",
+    "info",
+    `${budget.requestsSent} reqs / ${budget.notModifiedHits} 304s`,
+    "Live client active; awaiting x-ratelimit headers from GitHub API",
+  );
+}
+
+function buildCollectorCheck(
+  snapshot: NormalizedDashboardSnapshot,
+  isInitializing: boolean,
+): ValidationCheckItem {
+  const collector = snapshot.collector;
+  const errorCount = collector?.errors.length ?? 0;
+  const cycleCount = collector?.cycleCount ?? 0;
+  if (errorCount > 0) {
+    const detail =
+      collector?.errors
+        .slice(0, 2)
+        .map((e) => `${e.repository}: ${e.message}`)
+        .join("; ") ?? "Cycle error";
+    return makeCheck(
+      "collector-health",
+      "Collector Cycle",
+      "fail",
+      pluralize(errorCount, "error"),
+      detail,
     );
   }
+  if (cycleCount > 0) {
+    const detail = collector?.pollIntervalMs
+      ? `Polling every ${Math.round(collector.pollIntervalMs / 1000)}s with zero errors`
+      : "Zero collector errors";
+    return makeCheck("collector-health", "Collector Cycle", "pass", `cycle #${cycleCount}`, detail);
+  }
+  if (isInitializing) {
+    return makeCheck(
+      "collector-health",
+      "Collector Cycle",
+      "info",
+      "Initializing cycle #1...",
+      "First collection in progress. Waiting for first cycle.",
+    );
+  }
+  return makeCheck(
+    "collector-health",
+    "Collector Cycle",
+    "info",
+    "static",
+    "Rendered from static input snapshot",
+  );
+}
 
-  const collectorCheck =
-    errorCount > 0
-      ? makeCheck(
-          "collector-health",
-          "Collector Cycle",
-          "fail",
-          `${errorCount} error(s)`,
-          collector?.errors
-            .slice(0, 2)
-            .map((e) => `${e.repository}: ${e.message}`)
-            .join("; ") ?? "Cycle error",
-        )
-      : cycleCount > 0
-        ? makeCheck(
-            "collector-health",
-            "Collector Cycle",
-            "pass",
-            `cycle #${cycleCount}`,
-            collector?.pollIntervalMs
-              ? `Polling every ${Math.round(collector.pollIntervalMs / 1000)}s with zero errors`
-              : "Zero collector errors",
-          )
-        : isInitializing
-          ? makeCheck(
-              "collector-health",
-              "Collector Cycle",
-              "info",
-              "Initializing cycle #1...",
-              "First collection in progress. Refresh to see results.",
-            )
-          : makeCheck(
-              "collector-health",
-              "Collector Cycle",
-              "info",
-              "static",
-              "Rendered from static input snapshot",
-            );
+function buildConfigCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckItem {
+  const conventions = snapshot.repoConventions;
+  if (conventions.length === 0) {
+    return makeCheck(
+      "config-conventions",
+      "automation.json Schema",
+      "info",
+      "No data yet",
+      "No repository convention files inspected yet",
+    );
+  }
+  const withConfig = conventions.filter((c) => c.hasAutomationConfig).length;
+  if (withConfig === 0) {
+    return makeCheck(
+      "config-conventions",
+      "automation.json Schema",
+      "info",
+      `0/${conventions.length} configured`,
+      "No automation.json files present in monitored repositories",
+    );
+  }
+  const invalidCount = conventions.filter((c) => c.hasAutomationConfig && !c.configValid).length;
+  const validCount = withConfig - invalidCount;
+  if (invalidCount > 0) {
+    return makeCheck(
+      "config-conventions",
+      "automation.json Schema",
+      "warn",
+      `${validCount}/${withConfig} valid`,
+      `${pluralize(invalidCount, "invalid config")} loaded via lenient fallback`,
+    );
+  }
+  return makeCheck(
+    "config-conventions",
+    "automation.json Schema",
+    "pass",
+    `${validCount}/${withConfig} valid`,
+    `All ${pluralize(validCount, "discovered automation.json config")} passed schema validation`,
+  );
+}
 
-  const invalidConventions = repoConventions.filter((c) => c.hasAutomationConfig && !c.configValid);
-  const validConventions = repoConventions.filter((c) => c.hasAutomationConfig && c.configValid);
-  const configCheck =
-    repoConventions.length === 0
-      ? makeCheck(
-          "config-conventions",
-          "automation.json Schema",
-          "info",
-          "No data yet",
-          "No repository convention files inspected yet",
-        )
-      : withConfig === 0
-        ? makeCheck(
-            "config-conventions",
-            "automation.json Schema",
-            "info",
-            `0/${repoConventions.length} configured`,
-            "No automation.json files present in monitored repositories",
-          )
-        : invalidConventions.length > 0
-          ? makeCheck(
-              "config-conventions",
-              "automation.json Schema",
-              "warn",
-              `${validConventions.length}/${withConfig} valid`,
-              `${invalidConventions.length} divergent/invalid config(s) loaded via lenient fallback`,
-            )
-          : makeCheck(
-              "config-conventions",
-              "automation.json Schema",
-              "pass",
-              `${validConventions.length}/${withConfig} valid`,
-              `All ${validConventions.length} discovered automation.json config(s) passed schema validation`,
-            );
-
+function computeOldestPrStats(snapshot: NormalizedDashboardSnapshot): {
+  readonly oldestAgeMs: number | null;
+  readonly totalStalePrs: number;
+} {
   let oldestAgeMs: number | null = null;
   let totalStalePrs = 0;
-  for (const repo of status.repositories) {
+  for (const repo of snapshot.status.repositories) {
     if (typeof repo.oldestPrAgeMs === "number" && Number.isFinite(repo.oldestPrAgeMs)) {
-      if (oldestAgeMs === null || repo.oldestPrAgeMs > oldestAgeMs) {
-        oldestAgeMs = repo.oldestPrAgeMs;
-      }
+      oldestAgeMs =
+        oldestAgeMs === null ? repo.oldestPrAgeMs : Math.max(oldestAgeMs, repo.oldestPrAgeMs);
     }
     totalStalePrs += repo.stalePrCount ?? 0;
   }
-  const prAgeCheck =
-    oldestAgeMs === null
-      ? makeCheck(
-          "pr-age",
-          "Open PR Age",
-          status.summary.totalPrs === 0 ? "pass" : "info",
-          status.summary.totalPrs === 0 ? "0 open PRs" : "No timestamps",
-          status.summary.totalPrs === 0
-            ? "No aging pull requests in queue"
-            : "PR timestamps not attached to snapshot",
-        )
-      : oldestAgeMs >= PR_AGE_FAIL_MS
-        ? makeCheck(
-            "pr-age",
-            "Open PR Age",
-            "fail",
-            `oldest ${formatDurationMs(oldestAgeMs)}`,
-            `${totalStalePrs} stale PR(s) open over 24h (critical threshold 72h exceeded)`,
-          )
-        : oldestAgeMs >= PR_AGE_WARN_MS
-          ? makeCheck(
-              "pr-age",
-              "Open PR Age",
-              "warn",
-              `oldest ${formatDurationMs(oldestAgeMs)}`,
-              `${totalStalePrs} stale PR(s) open over 24h`,
-            )
-          : makeCheck(
-              "pr-age",
-              "Open PR Age",
-              "pass",
-              `oldest ${formatDurationMs(oldestAgeMs)}`,
-              `All ${status.summary.totalPrs} open PR(s) within 24h age threshold`,
-            );
+  return { oldestAgeMs, totalStalePrs };
+}
 
-  const totalSpans = traces.traces.reduce((sum, tr) => sum + tr.spans.length, 0);
-  const totalRuns = bottlenecks.kpiRollup.workflowSkipRepeat.totalRuns;
-  const totalMerges = bottlenecks.kpiRollup.autonomousMerge.totalMerges;
-  const telemetryCheck =
-    totalSpans > 0
-      ? makeCheck(
-          "telemetry-freshness",
-          "Telemetry coverage",
-          "pass",
-          `${traces.traces.length} traces / ${totalSpans} spans`,
-          `${totalRuns} workflow runs, ${totalMerges} merged PRs tracked`,
-        )
-      : totalRuns > 0 || totalMerges > 0
-        ? makeCheck(
-            "telemetry-freshness",
-            "Telemetry coverage",
-            "pass",
-            `${totalRuns} runs / ${totalMerges} merges`,
-            "KPI telemetry available (0 correlated trace spans yet)",
-          )
-        : makeCheck(
-            "telemetry-freshness",
-            "Telemetry coverage",
-            "info",
-            "No spans yet",
-            "Awaiting workflow runs, OTel artifacts, or --telemetry JSONL",
-          );
+function buildPrAgeCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckItem {
+  const { oldestAgeMs, totalStalePrs } = computeOldestPrStats(snapshot);
+  const totalPrs = snapshot.status.summary.totalPrs;
+  if (oldestAgeMs === null) {
+    return makeCheck(
+      "pr-age",
+      "Open PR Age",
+      totalPrs === 0 ? "pass" : "info",
+      totalPrs === 0 ? "0 open PRs" : "No timestamps",
+      totalPrs === 0 ? "No aging pull requests in queue" : "PR timestamps not attached to snapshot",
+    );
+  }
+  if (oldestAgeMs >= PR_AGE_FAIL_MS) {
+    return makeCheck(
+      "pr-age",
+      "Open PR Age",
+      "fail",
+      `oldest ${formatDurationMs(oldestAgeMs)}`,
+      `${pluralize(totalStalePrs, "stale PR")} open over 24h (critical threshold 72h exceeded)`,
+    );
+  }
+  if (oldestAgeMs >= PR_AGE_WARN_MS) {
+    return makeCheck(
+      "pr-age",
+      "Open PR Age",
+      "warn",
+      `oldest ${formatDurationMs(oldestAgeMs)}`,
+      `${pluralize(totalStalePrs, "stale PR")} open over 24h`,
+    );
+  }
+  return makeCheck(
+    "pr-age",
+    "Open PR Age",
+    "pass",
+    `oldest ${formatDurationMs(oldestAgeMs)}`,
+    `All ${pluralize(totalPrs, "open PR")} within 24h age threshold`,
+  );
+}
 
+function buildTelemetryCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckItem {
+  const totalSpans = snapshot.traces.traces.reduce((sum, tr) => sum + tr.spans.length, 0);
+  const totalRuns = snapshot.bottlenecks.kpiRollup.workflowSkipRepeat.totalRuns;
+  const totalMerges = snapshot.bottlenecks.kpiRollup.autonomousMerge.totalMerges;
+  if (totalSpans > 0) {
+    return makeCheck(
+      "telemetry-freshness",
+      "Telemetry coverage",
+      "pass",
+      `${snapshot.traces.traces.length} traces / ${totalSpans} spans`,
+      `${totalRuns} workflow runs, ${totalMerges} merged PRs tracked`,
+    );
+  }
+  if (totalRuns > 0 || totalMerges > 0) {
+    return makeCheck(
+      "telemetry-freshness",
+      "Telemetry coverage",
+      "pass",
+      `${totalRuns} runs / ${totalMerges} merges`,
+      "KPI telemetry available (0 correlated trace spans yet)",
+    );
+  }
+  return makeCheck(
+    "telemetry-freshness",
+    "Telemetry coverage",
+    "info",
+    "No spans yet",
+    "Awaiting workflow runs, OTel artifacts, or --telemetry JSONL",
+  );
+}
+
+function buildDemotionCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckItem {
+  const { status, collector } = snapshot;
+  const errorCount = collector?.errors.length ?? 0;
   const demotedRepos = status.repositories.filter(
     (repo) => (repo.unattendedMergeDemotions?.length ?? 0) > 0,
   );
-  const demotionCheck =
-    !demotedRepos.length &&
-    (errorCount ||
-      status.repositories.some((r) => r.stale || r.gaps?.some((g) => g.source === "Issues")))
-      ? makeCheck(
-          "unattended-merge",
-          "Unattended Merge",
-          "info",
-          "Unknown",
-          "Issue coverage is incomplete",
-        )
-      : status.summary.repoCount === 0
-        ? makeCheck(
-            "unattended-merge",
-            "Unattended Merge",
-            "info",
-            "No repos",
-            "No monitored repositories attached yet",
-          )
-        : demotedRepos.length > 0
-          ? makeCheck(
-              "unattended-merge",
-              "Unattended Merge",
-              "warn",
-              `${demotedRepos.length} repo(s) demoted`,
-              demotedRepos
-                .slice(0, 3)
-                .map(
-                  (r) =>
-                    `${r.repository} (${(r.unattendedMergeDemotions ?? [])
-                      .slice(0, 3)
-                      .map((d) => `#${d.number}`)
-                      .join(", ")})`,
-                )
-                .join("; "),
-            )
-          : makeCheck(
-              "unattended-merge",
-              "Unattended Merge",
-              "pass",
-              "No demotions observed",
-              `0 open demotion records across ${status.summary.repoCount} repos`,
-            );
+  const hasIssueGap = status.repositories.some(
+    (r) => r.stale || r.gaps?.some((g) => g.source === "Issues"),
+  );
+  if (demotedRepos.length === 0 && (errorCount > 0 || hasIssueGap)) {
+    return makeCheck(
+      "unattended-merge",
+      "Unattended Merge",
+      "info",
+      "Unknown",
+      "Issue coverage is incomplete",
+    );
+  }
+  if (status.summary.repoCount === 0) {
+    return makeCheck(
+      "unattended-merge",
+      "Unattended Merge",
+      "info",
+      "No repos",
+      "No monitored repositories attached yet",
+    );
+  }
+  if (demotedRepos.length > 0) {
+    const summary = demotedRepos
+      .slice(0, 3)
+      .map(
+        (r) =>
+          `${r.repository} (${(r.unattendedMergeDemotions ?? [])
+            .slice(0, 3)
+            .map((d) => `#${d.number}`)
+            .join(", ")})`,
+      )
+      .join("; ");
+    return makeCheck(
+      "unattended-merge",
+      "Unattended Merge",
+      "warn",
+      `${pluralize(demotedRepos.length, "repo")} demoted`,
+      summary,
+    );
+  }
+  return makeCheck(
+    "unattended-merge",
+    "Unattended Merge",
+    "pass",
+    "No demotions observed",
+    `0 open demotion records across ${pluralize(status.summary.repoCount, "repo")}`,
+  );
+}
+
+export function buildValidationChecks(
+  snapshot: NormalizedDashboardSnapshot,
+): readonly ValidationCheckItem[] {
+  const collector = snapshot.collector;
+  const isInitializing =
+    collector !== null &&
+    collector.discoveryMode !== "offline" &&
+    (collector.cycleCount ?? 0) === 0;
 
   return Object.freeze([
-    authCheck,
-    discoveryCheck,
-    rateCheck,
-    collectorCheck,
-    configCheck,
-    demotionCheck,
-    prAgeCheck,
-    telemetryCheck,
+    buildAuthCheck(snapshot),
+    buildDiscoveryCheck(snapshot, isInitializing),
+    buildRateCheck(snapshot),
+    buildCollectorCheck(snapshot, isInitializing),
+    buildConfigCheck(snapshot),
+    buildDemotionCheck(snapshot),
+    buildPrAgeCheck(snapshot),
+    buildTelemetryCheck(snapshot),
   ]);
 }

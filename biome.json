@@ -8,6 +8,7 @@
       "scripts/**/*.ts",
       "src/**/*.ts",
       "src/**/*.d.ts",
+      "src/slices/web-ui/client/**/*.js",
       "test/**/*.ts",
       "!**/node_modules"
     ]

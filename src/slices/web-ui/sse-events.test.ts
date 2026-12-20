@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { CONSOLE_CLIENT_SCRIPT } from "./console-client.ts";
+import { createClientAssetRouter } from "./client-assets.ts";
 import { REDACTED_VALUE, scrubSecrets, scrubSecretText } from "./secret-scrub.ts";
 import { createSseEventHub, MAX_EVENT_RING_BUFFER, MAX_SSE_SUBSCRIBERS } from "./sse-events.ts";
 
@@ -314,12 +314,15 @@ test("SSE tailer resets offset and partial line when file is replaced with an eq
   }
 });
 
-test("console client script parses cleanly and contains EventSource('/api/events') with zero NaN/undefined/em-dash", () => {
-  assert.match(CONSOLE_CLIENT_SCRIPT, /EventSource\('\/api\/events'\)/u);
-  assert.doesNotMatch(CONSOLE_CLIENT_SCRIPT, /\bNaN\b/u);
-  assert.doesNotMatch(CONSOLE_CLIENT_SCRIPT, /\bundefined\b/u);
-  assert.doesNotMatch(CONSOLE_CLIENT_SCRIPT, /\u2014/u);
-  assert.doesNotThrow(() => new Function(CONSOLE_CLIENT_SCRIPT));
+test("modular client SSE module parses cleanly and contains EventSource('/api/events') with zero NaN/undefined/em-dash", () => {
+  const router = createClientAssetRouter();
+  const sseAsset = router.resolveAsset("/app/live-sse.js");
+  assert.ok(sseAsset);
+  assert.equal(sseAsset.status, 200);
+  assert.match(sseAsset.body, /EventSource\("\/api\/events\?replay=50"\)/u);
+  assert.doesNotMatch(sseAsset.body, /\bNaN\b/u);
+  assert.doesNotMatch(sseAsset.body, /\bundefined\b/u);
+  assert.doesNotMatch(sseAsset.body, /\u2014/u);
 });
 
 test("SSE tailer decodes multibyte UTF-8 characters split across 64 KiB read chunks without U+FFFD", () => {

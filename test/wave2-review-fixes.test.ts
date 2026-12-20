@@ -25,20 +25,21 @@ import { collectRunsFromSnapshot } from "../src/slices/web-ui/snapshot-runs.ts";
 
 function makeBaseQuery(q: string) {
   return {
-    view: "slow" as const,
+    hub: "pulls" as const,
+    tab: "slow",
+    view: "slow",
     repo: "",
     q,
     filter: "",
     group: "",
     open: "",
     page: "1",
-    size: "6",
+    size: "24",
     theme: "auto" as const,
-    type: "sans" as const,
-    accent: "green" as const,
-    spacing: "normal" as const,
+    accent: "emerald" as const,
     signals: "semantic" as const,
-    pause: "",
+    density: "comfortable" as const,
+    flash: "",
   };
 }
 

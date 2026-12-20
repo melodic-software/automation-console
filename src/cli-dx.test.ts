@@ -10,7 +10,6 @@ import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
 import { loadMonitorConfig } from "./slices/daemon/index.ts";
 import { computeFleetStatus } from "./slices/status/index.ts";
 import { queryTraces } from "./slices/trace/index.ts";
-import { CONSOLE_CLIENT_SCRIPT } from "./slices/web-ui/console-client.ts";
 import { resolveAllowedMethods, startDashboardServer } from "./slices/web-ui/index.ts";
 import { parseSettingsForm } from "./slices/web-ui/settings-route.ts";
 
@@ -264,6 +263,19 @@ test("DX-08: web-ui emits structured HTTP errors, Allow header, stderr logs, and
           l.includes(`request_id=${missingRunBody.requestId}`),
       ),
     );
+    const liveSseRes = await fetch(`${server.url}/app/live-sse.js`);
+    assert.equal(liveSseRes.status, 200);
+    const liveSseJs = await liveSseRes.text();
+    assert.doesNotMatch(liveSseJs, /\.catch\(function \(\) \{\}\)/u);
+    assert.match(liveSseJs, /live-error/u);
+    assert.match(liveSseJs, /Retry/u);
+
+    const hilRes = await fetch(`${server.url}/app/hil.js`);
+    assert.equal(hilRes.status, 200);
+    const hilJs = await hilRes.text();
+    assert.doesNotMatch(hilJs, /\.catch\(function \(\) \{\}\)/u);
+    assert.match(hilJs, /Session error/u);
+    assert.match(hilJs, /Retry/u);
   } finally {
     await server.close();
   }
@@ -272,7 +284,4 @@ test("DX-08: web-ui emits structured HTTP errors, Allow header, stderr logs, and
   assert.equal(resolveAllowedMethods("/api/hil/signal", false), "POST");
   assert.equal(resolveAllowedMethods("/settings", true), "POST");
   assert.equal(resolveAllowedMethods("/settings", false), "GET, HEAD");
-  assert.doesNotMatch(CONSOLE_CLIENT_SCRIPT, /\.catch\(function \(\) \{\}\)/u);
-  assert.match(CONSOLE_CLIENT_SCRIPT, /Failed to load runs/u);
-  assert.match(CONSOLE_CLIENT_SCRIPT, /Session check failed/u);
 });

@@ -169,6 +169,7 @@ export interface RepoFleetStatus extends RepositoryEvidence {
   readonly maxConcurrent: number;
   readonly oldestPrAgeMs?: number | null;
   readonly stalePrCount?: number;
+  readonly prTimestamps?: readonly PrTimestampInput[];
   readonly unattendedMergeDemotions?: readonly UnattendedMergeDemotion[];
   readonly verdicts: readonly PrVerdict[];
 }

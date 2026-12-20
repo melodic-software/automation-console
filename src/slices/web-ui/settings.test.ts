@@ -161,7 +161,7 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
   }
 });
 
-test("a paused monitor shows a disconnected banner in HTML, /api/state, and /healthz", async () => {
+test("a paused monitor shows a calm paused banner in HTML, /api/state, and /healthz", async () => {
   const server = await startDashboardServer({
     getSnapshot: () => snapshot(PAUSED),
     renderOptions: { refreshIntervalSec: 60 },
@@ -171,17 +171,13 @@ test("a paused monitor shows a disconnected banner in HTML, /api/state, and /hea
     const html = await (await fetch(`${server.url}/`)).text();
     assert.match(
       html,
-      /<section class="collection-banner" role="status" data-collection="paused"><strong>Disconnected: collection is off<\/strong>/u,
+      /<section class="collection-banner" role="status" aria-label="Collection paused" data-collection="paused">/u,
     );
-    assert.match(html, /The data shown was collected 2026-12-13 19:00:00 UTC\./u);
-    assert.match(html, /<button name="enabled" value="on">Turn collection on<\/button>/u);
-    assert.match(html, /<button name="reset" value="1"/u);
+    assert.match(html, /2026-12-13 19:00:00 UTC/u);
+    assert.match(html, /name="enabled" value="on">Resume collection<\/button>/u);
+    assert.match(html, /name="reset" value="1">Reset to configured defaults<\/button>/u);
     assert.match(html, /<option value="300" selected>5 min<\/option>/u);
-    assert.match(html, /Auto-refresh every 300s/u);
-    const liveHtml = await (await fetch(`${server.url}/?live=1`)).text();
-    assert.match(liveHtml, /<meta http-equiv="refresh" content="300">/u);
-    assert.match(liveHtml, /Disconnected: collection is off/u);
-    assert.doesNotMatch(liveHtml, /<form method="post"/u);
+    assert.doesNotMatch(html, /http-equiv="refresh"/u);
 
     const state = (await (await fetch(`${server.url}/api/state`)).json()) as {
       readonly collection: {
@@ -214,7 +210,7 @@ test("an active monitor shows no banner, and a budget-reserve pause names when c
   try {
     const active = await (await fetch(`${server.url}/`)).text();
     assert.doesNotMatch(active, /<section class="collection-banner"/u);
-    assert.match(active, /<button name="enabled" value="off">Turn collection off<\/button>/u);
+    assert.match(active, /name="enabled" value="off">Pause collection<\/button>/u);
     assert.doesNotMatch(active, /name="reset"/u);
 
     collection = {
@@ -226,7 +222,7 @@ test("an active monitor shows no banner, and a budget-reserve pause names when c
     const reserve = await (await fetch(`${server.url}/`)).text();
     assert.match(
       reserve,
-      /data-collection="budget-reserve"><strong>Paused: GitHub API budget reserve<\/strong><p>GitHub API budget reserve: 1500 of 5000 rest requests left\./u,
+      /data-collection="budget-reserve"><span class="badge badge-danger">Paused: GitHub API budget reserve<\/span><p class="prose">GitHub API budget reserve: 1500 of 5000 rest requests left\./u,
     );
     const state = (await (await fetch(`${server.url}/api/state`)).json()) as {
       readonly collection: { readonly resumeAt?: string };

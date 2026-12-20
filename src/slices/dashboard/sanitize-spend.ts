@@ -15,8 +15,8 @@ import {
   type KpiWasteSummary,
   sanitizeCredentialToken,
 } from "../../shared/kpi-types.ts";
-import type { SpendBreakdownSummary } from "../../shared/types.ts";
-import { toFiniteNumber } from "./formatters.ts";
+import type { PrTimestampInput, SpendBreakdownSummary } from "../../shared/types.ts";
+import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 
 const VALID_CATEGORIES = new Set<KpiSpendCategory>(["automation", "evals", "maintenance"]);
 
@@ -192,4 +192,33 @@ export function buildSanitizedSpendBreakdown(rollup: ComputedKpiRollup): SpendBr
     spendByCredential: rollup.spendByCredential,
     spendByModel: rollup.spendByModel,
   });
+}
+
+function trimmedString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+}
+
+function sanitizePrTimestampEntry(item: unknown): PrTimestampInput | null {
+  const rec = asRecord(item);
+  const num = toNullableFiniteNumber(rec.number);
+  if (num === null || num <= 0) return null;
+  const createdAt = trimmedString(rec.createdAt);
+  const updatedAt = trimmedString(rec.updatedAt);
+  const title = trimmedString(rec.title);
+  const url = trimmedString(rec.url);
+  return Object.freeze({
+    number: Math.trunc(num),
+    ...(createdAt ? { createdAt } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(title ? { title } : {}),
+    ...(url && /^https?:\/\//iu.test(url) ? { url } : {}),
+  });
+}
+
+export function sanitizePrTimestamps(raw: unknown): readonly PrTimestampInput[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out = raw
+    .map(sanitizePrTimestampEntry)
+    .filter((entry): entry is PrTimestampInput => entry !== null);
+  return out.length > 0 ? Object.freeze(out) : undefined;
 }

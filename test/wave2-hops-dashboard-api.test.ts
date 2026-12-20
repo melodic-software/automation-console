@@ -12,7 +12,6 @@ import { createGitHubEtagClient, fetchRepoSnapshot } from "../src/slices/daemon/
 import { AUTOMATION_WORKFLOW_MAP } from "../src/slices/daemon/workflow-taxonomy.ts";
 import { buildDashboardViewModel, renderMonitor } from "../src/slices/dashboard/index.ts";
 import { filterRows } from "../src/slices/dashboard/records.ts";
-import { CONSOLE_CLIENT_SCRIPT } from "../src/slices/web-ui/console-client.ts";
 import { startDashboardServer } from "../src/slices/web-ui/dashboard-server.ts";
 import { createSnapshotRenderCache } from "../src/slices/web-ui/render-cache.ts";
 
@@ -94,6 +93,8 @@ test("D3: MAX_PERF_BUDGET_OFFENDERS is 100 with per-repo top-10 retention and re
       },
     ],
     {
+      hub: "pulls",
+      tab: "slow",
       view: "slow",
       repo: "",
       q: "50570376267",
@@ -101,13 +102,12 @@ test("D3: MAX_PERF_BUDGET_OFFENDERS is 100 with per-repo top-10 retention and re
       group: "",
       open: "",
       page: "1",
-      size: "6",
+      size: "24",
       theme: "auto",
-      type: "sans",
-      accent: "green",
-      spacing: "normal",
+      accent: "emerald",
+      density: "comfortable",
       signals: "semantic",
-      pause: "",
+      flash: "",
     },
   );
   assert.equal(matched.length, 1);
@@ -281,11 +281,12 @@ test("D5: render-cache invalidates getter-backed history, /api/runs serves real 
     assert.ok(realRun, "expected real GitHub Actions run from DashboardSnapshot in /api/runs");
     assert.equal(realRun.runUrl, "https://github.com/acme/repo/actions/runs/50570376267");
     assert.equal(realRun.durationMs, 16_000);
+    const liveSseRes = await fetch(`${srv.url}/app/live-sse.js`);
+    assert.equal(liveSseRes.status, 200);
+    assert.match(await liveSseRes.text(), /scheduleLoadRuns|setTimeout/u);
   } finally {
     await srv.close();
   }
-
-  assert.match(CONSOLE_CLIENT_SCRIPT, /scheduleLoadRuns|setTimeout/u);
 });
 
 test("D8: negative-caches workflow 404s for 1h, ETag LRU exceeds 512 entries, and artifact-pagination excludes cached items from cold cap and stops on all-cached page", async () => {

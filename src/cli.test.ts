@@ -300,7 +300,10 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
     assert.match(dashLiveRepoWithTelemetry.stdout, /org\/app/u);
     assert.match(dashLiveRepoWithTelemetry.stdout, /PR #77 blocked/u);
     assert.match(dashLiveRepoWithTelemetry.stdout, /10\.0m \/ 10\.0m/u);
-    assert.match(dashLiveRepoWithTelemetry.stdout, /Observed: 2026-12-05T14:30:00\.000Z/u);
+    assert.match(
+      dashLiveRepoWithTelemetry.stdout,
+      /Observed:\s*<time datetime="2026-12-05T14:30:00\.000Z"/u,
+    );
 
     const dashServe = await runCli([
       "dashboard",
@@ -598,7 +601,9 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
     assert.ok(state2.snapshot.history.length >= 2);
 
     const refreshedHtml = await (await fetch(`${meta.url}/`)).text();
-    assert.match(refreshedHtml, /2 PRs/u);
+    assert.match(refreshedHtml, /Open PRs[\s\S]*?<strong[^>]*>2<\/strong>/u);
+    const reportHtml = await (await fetch(`${meta.url}/report`)).text();
+    assert.match(reportHtml, /PRs: 2/u);
   } finally {
     await liveServe.close?.();
   }
@@ -703,9 +708,12 @@ test("automation-console dashboard --serve --repos-root serves live local worktr
       assert.equal(apiState.snapshot.worktrees.totalWorktrees, 1);
       assert.equal(apiState.snapshot.worktrees.dirtyCount, 1);
 
-      const html = await (await fetch(`${meta.url}/`)).text();
-      assert.match(html, /Total: 1/u);
-      assert.match(html, /Dirty: 1/u);
+      const reportHtml = await (await fetch(`${meta.url}/report`)).text();
+      assert.match(reportHtml, /Total: 1/u);
+      assert.match(reportHtml, /Dirty: 1/u);
+      const wtHtml = await (await fetch(`${meta.url}/?view=worktrees`)).text();
+      assert.match(wtHtml, /Local worktrees/u);
+      assert.match(wtHtml, /local-svc/u);
     } finally {
       await serveRes.close?.();
     }
@@ -765,7 +773,8 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
     assert.equal(healthInit.collector.cycleCount, 0);
 
     const htmlInit = await (await fetch(`${meta.url}/`)).text();
-    assert.match(htmlInit, /Initializing cycle #1\.\.\./u);
+    assert.match(htmlInit, /data-initializing="true"/u);
+    assert.match(htmlInit, /Cycle #0/u);
 
     releaseCycle1();
 

@@ -15,6 +15,7 @@ test("status slice projects sorted multi-repo fleet status and formats --json an
         openReadyIssues: 3,
         activeWipSlots: 1,
         maxConcurrent: 4,
+        prTimestamps: [{ number: 7, createdAt: "2026-12-03T09:00:00Z", title: "feat: demo pr" }],
         prs: [
           {
             number: 7,
@@ -62,6 +63,7 @@ test("status slice projects sorted multi-repo fleet status and formats --json an
   assert.equal(report.summary.ciRegressions, 1);
   assert.equal(report.repositories[0]?.repository, "org/repo-a");
   assert.equal(report.repositories[1]?.repository, "org/repo-b");
+  assert.equal(report.repositories[1]?.prTimestamps?.[0]?.title, "feat: demo pr");
 
   const json = JSON.parse(renderStatusOutput(report, { ndjson: true })) as {
     readonly schemaVersion: number;
