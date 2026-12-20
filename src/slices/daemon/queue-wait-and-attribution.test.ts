@@ -428,3 +428,58 @@ test("fetchRepoSnapshot parses unattended-merge demotion issues and bottlenecks 
     "https://github.com/acme/plugins/actions/runs/48642334702",
   );
 });
+
+test("merge_group runs are grouped by (head_sha, attempt) with deterministic lowest runId so a passing rerun is not marked evicted", () => {
+  const events = mapWorkflowRunsToEvents({
+    runs: [
+      {
+        id: 8102,
+        path: ".github/workflows/pr-require-checks.yml",
+        status: "completed",
+        conclusion: "failure",
+        event: "merge_group",
+        head_sha: "abc123",
+        run_attempt: 1,
+        run_started_at: "2026-12-20T10:00:00Z",
+        updated_at: "2026-12-20T10:02:00Z",
+      },
+      {
+        id: 8101,
+        path: ".github/workflows/run-checks.yml",
+        status: "completed",
+        conclusion: "cancelled",
+        event: "merge_group",
+        head_sha: "abc123",
+        run_attempt: 1,
+        run_started_at: "2026-12-20T10:00:00Z",
+        updated_at: "2026-12-20T10:01:00Z",
+      },
+      {
+        id: 8201,
+        path: ".github/workflows/pr-require-checks.yml",
+        status: "completed",
+        conclusion: "success",
+        event: "merge_group",
+        head_sha: "abc123",
+        run_attempt: 2,
+        run_started_at: "2026-12-20T10:05:00Z",
+        updated_at: "2026-12-20T10:07:00Z",
+      },
+    ],
+    repoKey: "acme/app",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-20T10:10:00Z",
+  });
+
+  const mqEvents = events
+    .filter((ev) => ev.kind === "merge-queue")
+    .sort((a, b) => Number(a.runAttempt) - Number(b.runAttempt));
+  assert.equal(mqEvents.length, 2);
+  assert.equal(mqEvents[0]?.runAttempt, 1);
+  assert.equal(mqEvents[0]?.runId, 8101);
+  assert.equal(mqEvents[0]?.evicted, true);
+  assert.equal(mqEvents[1]?.runAttempt, 2);
+  assert.equal(mqEvents[1]?.runId, 8201);
+  assert.equal(mqEvents[1]?.evicted, false);
+});

@@ -590,9 +590,10 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
     assert.doesNotMatch(trendsHtml, /http-equiv="refresh"/u);
     assert.match(trendsHtml, /acme\/live-app/u);
 
+    liveServe.triggerCycle?.();
     let state2 = state1;
-    for (let i = 0; i < 20; i += 1) {
-      await new Promise((r) => setTimeout(r, 150));
+    for (let i = 0; i < 40; i += 1) {
+      await new Promise((r) => setTimeout(r, 20));
       state2 = (await (await fetch(`${meta.url}/api/state`)).json()) as ApiStatePayload;
       if (state2.snapshot.status.summary.totalPrs === 2) break;
     }

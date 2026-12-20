@@ -96,6 +96,65 @@ test("perf-budget-dedupe deduplicates repo-attributed checks lane-outcomes again
   const selected = selectPerfBudgetEvents(events);
   assert.equal(selected.length, 1);
   assert.equal(selected[0]?.kind, "workflow-run");
+
+  const withPerfCheck = selectPerfBudgetEvents([
+    {
+      kind: "perf-check",
+      repository: "acme/service",
+      runId: 5002,
+      runAttempt: 1,
+      workflow: "pr-require-checks",
+      durationMs: 30_000,
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/service",
+      runId: 5002,
+      runAttempt: 1,
+      lane: "pr-require-checks",
+      stage: "checks",
+      durationMs: 29_000,
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/service",
+      runId: 5002,
+      runAttempt: 1,
+      lane: "pull-request-review",
+      stage: "pr-pipeline",
+      durationMs: 420_000,
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/service",
+      runId: 5002,
+      runAttempt: 2,
+      lane: "pr-require-checks",
+      stage: "checks",
+      durationMs: 31_000,
+    },
+  ]);
+  assert.equal(withPerfCheck.length, 2);
+  assert.equal(withPerfCheck[0]?.kind, "perf-check");
+  assert.equal(withPerfCheck[1]?.kind, "lane-outcome");
+  assert.equal(withPerfCheck[1]?.runAttempt, 2);
+
+  for (const token of [
+    "release",
+    "bump",
+    "repin",
+    "hygiene",
+    "janitor",
+    "housekeeping",
+    "audit-workflows",
+    "pr-bump-deps",
+  ]) {
+    assert.equal(
+      classifySpendCategory(token),
+      "maintenance",
+      `expected "${token}" to classify as maintenance`,
+    );
+  }
 });
 
 test("telemetry normalization, reconciliation, and KPI rollup accuracy regressions", () => {

@@ -4,6 +4,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 
+import { isPlainObject, parseBoundedInt } from "./shared/guards.ts";
 import type { KpiRollup } from "./shared/kpi-types.ts";
 import type {
   AutomationDashboardInput,
@@ -62,7 +63,7 @@ function isRecognizedDashboardObject(value: unknown): value is AutomationDashboa
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return isPlainObject(value);
 }
 
 function isTelemetryRecord(value: unknown): value is Record<string, unknown> {
@@ -150,30 +151,71 @@ export function parseDashboardTheme(raw: string | undefined): DashboardTheme | u
 }
 
 export function parseDashboardPort(raw: string | undefined): number {
-  if (raw === undefined) return DEFAULT_DASHBOARD_SERVE_PORT;
-  if (!/^\d+$/u.test(raw)) {
-    throw new RangeError(`--port must be an integer between 0 and ${MAX_TCP_PORT} (got "${raw}")`);
-  }
-  const port = Number(raw);
-  if (!Number.isSafeInteger(port) || port < 0 || port > MAX_TCP_PORT) {
-    throw new RangeError(`--port must be an integer between 0 and ${MAX_TCP_PORT} (got "${raw}")`);
-  }
-  return port;
+  return (
+    parseBoundedInt(raw, "--port", { min: 0, max: MAX_TCP_PORT }) ?? DEFAULT_DASHBOARD_SERVE_PORT
+  );
 }
 
 export function parsePositiveIntFlag(
   raw: string | undefined,
   flagName: string,
 ): number | undefined {
-  if (raw === undefined) return undefined;
-  if (!/^\d+$/u.test(raw)) {
-    throw new RangeError(`${flagName} must be a positive integer (got "${raw}")`);
+  return parseBoundedInt(raw, flagName, { min: 1 });
+}
+
+function tryParseJson(raw: string): { readonly ok: boolean; readonly value: unknown } {
+  try {
+    return { ok: true, value: JSON.parse(raw) as unknown };
+  } catch {
+    return { ok: false, value: undefined };
   }
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new RangeError(`${flagName} must be a positive integer (got "${raw}")`);
+}
+
+function buildRepoSnapshotsInput(
+  repos: RepoSnapshotInput[],
+  observedAt: string,
+  perfBudgetMs: number | undefined,
+): AutomationDashboardInput {
+  return {
+    status: computeFleetStatus(repos, { observedAt }),
+    bottlenecks: analyzeBottlenecks({
+      repoSnapshots: repos,
+      observedAt,
+      ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
+    }),
+    traces: queryTraces([], { observedAt }),
+  };
+}
+
+function parseDashboardInputArray(
+  parsed: unknown[],
+  observedAt: string,
+  perfBudgetMs: number | undefined,
+  sinceCutoffMs: number | null,
+): AutomationDashboardInput {
+  if (parsed.length > 0 && parsed.every(isKpiRollupRecord)) {
+    const filteredRollups = filterRecordsSince(
+      parsed as unknown as Record<string, unknown>[],
+      sinceCutoffMs,
+    ) as unknown as KpiRollup[];
+    const latest = filteredRollups[filteredRollups.length - 1];
+    return {
+      ...(latest ? { kpiRollup: latest } : {}),
+      history: filteredRollups,
+    };
   }
-  return value;
+  if (parsed.length > 0 && parsed.some(isTelemetryRecord)) {
+    return buildTelemetryDashboardInput(
+      parsed.filter(isRecord),
+      observedAt,
+      perfBudgetMs,
+      sinceCutoffMs,
+    );
+  }
+  if (isRepoSnapshotArray(parsed)) {
+    return buildRepoSnapshotsInput(parsed, observedAt, perfBudgetMs);
+  }
+  throw new Error("unsupported JSON array in --input file");
 }
 
 export async function loadDashboardInputPayload(
@@ -188,64 +230,22 @@ export async function loadDashboardInputPayload(
   const raw = readFileSync(inputPath, "utf8").trim();
   if (!raw) return null;
 
-  let parsed: unknown;
-  let parsedAsJson = false;
-  try {
-    parsed = JSON.parse(raw) as unknown;
-    parsedAsJson = true;
-  } catch {
-    parsedAsJson = false;
-  }
-
-  if (!parsedAsJson) {
+  const jsonResult = tryParseJson(raw);
+  if (!jsonResult.ok) {
     const records = await readJsonlRecords<Record<string, unknown>>(inputPath);
     return buildTelemetryDashboardInput(records, observedAt, perfBudgetMs, sinceCutoffMs);
   }
 
+  const parsed = jsonResult.value;
   if (Array.isArray(parsed)) {
-    if (parsed.length > 0 && parsed.every(isKpiRollupRecord)) {
-      const filteredRollups = filterRecordsSince(
-        parsed as unknown as Record<string, unknown>[],
-        sinceCutoffMs,
-      ) as unknown as KpiRollup[];
-      const latest = filteredRollups[filteredRollups.length - 1];
-      return {
-        ...(latest ? { kpiRollup: latest } : {}),
-        history: filteredRollups,
-      };
-    }
-    if (parsed.length > 0 && parsed.some(isTelemetryRecord)) {
-      return buildTelemetryDashboardInput(
-        parsed.filter(isRecord),
-        observedAt,
-        perfBudgetMs,
-        sinceCutoffMs,
-      );
-    }
-    if (isRepoSnapshotArray(parsed)) {
-      return {
-        status: computeFleetStatus(parsed, { observedAt }),
-        bottlenecks: analyzeBottlenecks({
-          repoSnapshots: parsed,
-          observedAt,
-          ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
-        }),
-        traces: queryTraces([], { observedAt }),
-      };
-    }
-    throw new Error("unsupported JSON array in --input file");
+    return parseDashboardInputArray(parsed, observedAt, perfBudgetMs, sinceCutoffMs);
   }
   if (isRecord(parsed) && Array.isArray(parsed.repositories) && !isRecord(parsed.summary)) {
-    const repos = parsed.repositories as RepoSnapshotInput[];
-    return {
-      status: computeFleetStatus(repos, { observedAt }),
-      bottlenecks: analyzeBottlenecks({
-        repoSnapshots: repos,
-        observedAt,
-        ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
-      }),
-      traces: queryTraces([], { observedAt }),
-    };
+    return buildRepoSnapshotsInput(
+      parsed.repositories as RepoSnapshotInput[],
+      observedAt,
+      perfBudgetMs,
+    );
   }
   if (isTelemetryRecord(parsed)) {
     return buildTelemetryDashboardInput([parsed], observedAt, perfBudgetMs, sinceCutoffMs);

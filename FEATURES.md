@@ -4,14 +4,17 @@ Living contract for `@melodic-software/automation-console` HTTP endpoints, UI se
 
 ## HTTP Endpoints
 
-All routes are served exclusively over loopback (`127.0.0.1` or `::1`) with `Cache-Control: no-store`, strict CSP (`default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and Host-header DNS rebinding validation (`421` on mismatch). Routes accept `GET` / `HEAD` only (other methods return `405`), except `POST /settings` (see [Collection controls](#collection-controls)) and opt-in allowlisted `POST /api/hil/dispatch` / `POST /api/hil/signal` on a live server.
+All routes are served exclusively over loopback (`127.0.0.1` or `::1`) with `Cache-Control: no-store`, strict CSP (`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and Host-header DNS rebinding validation (`421` on mismatch). Routes accept `GET` / `HEAD` only (other methods return `405`), except `POST /settings` (see [Collection controls](#collection-controls)) and opt-in allowlisted `POST /api/hil/dispatch` / `POST /api/hil/signal` on a live server.
 
 | Route | Content-Type | Purpose |
 | --- | --- | --- |
-| `/` | `text/html; charset=utf-8` | Primary self-contained Repository automation dashboard |
-| `/app.js` | `application/javascript; charset=utf-8` | Live console client script driving SSE event updates and HIL controls |
+| `/` | `text/html; charset=utf-8` | Primary live monitor Web UI across 7 workspace hubs (Overview, Work Queue, Pull Requests, Runs & Logs, Trends & KPIs, Spend & Waste, System & Health) |
 | `/index.html` | `text/html; charset=utf-8` | Alias for `/` |
-| `/trends.html` | `text/html; charset=utf-8` | Canonical trends alias rendering the same live dashboard |
+| `/trends.html` | `text/html; charset=utf-8` | Canonical trends alias rendering the live dashboard |
+| `/report` | `text/html; charset=utf-8` | Full static-style report view with all sections rendered inline |
+| `/styles.css` | `text/css; charset=utf-8` | External stylesheet for the live loopback UI |
+| `/app.js`, `/app/*.js` | `application/javascript; charset=utf-8` | Allowlisted native browser ESM client modules driving live SSE updates, drawer inspection, and HIL controls |
+| `/api/fragment` | `text/html; charset=utf-8` | Server-rendered HTML fragment for partial live updates |
 | `/api/events` | `text/event-stream; charset=utf-8` | SSE stream of live lifecycle transitions, tailing, and replay (`Last-Event-ID`) |
 | `/api/session` | `application/json; charset=utf-8` | CSRF token, HIL capability flags, and allowed repositories/workflows |
 | `/api/runs`, `/api/runs/:id/{transcript,result}` | `application/json; charset=utf-8` | Secret-scrubbed run summaries, bounded transcripts, and run results |
@@ -22,14 +25,14 @@ All routes are served exclusively over loopback (`127.0.0.1` or `::1`) with `Cac
 | `/api/traces` | `application/json; charset=utf-8` | `TraceQueryReport` correlated OTLP spans and lane outcomes |
 | `/api/worktrees` | `application/json; charset=utf-8` | `WorktreeAuditReport` read-only local git worktree audit (or `null`) |
 | `/healthz`, `/api/health` | `application/json; charset=utf-8` | Liveness, initialization state (`initializing`, `cycleCount`), `collection` state, rate-limit budget, and collector metadata |
-| `POST /settings` | `303` redirect | Live servers only: switch collection on or off, set the poll interval, or return to configured defaults |
+| `POST /settings` | `303` redirect | Live servers only: switch collection on or off, set the poll interval, or return to configured defaults (requires same-origin headers and `_csrf` form field or `X-Console-Token`) |
 
 ## Collection controls
 
 A live server collects on a timer that can be switched off or slowed down without a restart.
 
 - **Configured defaults**: `--interval` / `--interval-ms`, then `AUTOMATION_CONSOLE_INTERVAL` (seconds), then the `--config` file's `pollIntervalMs`, then 60 s. `AUTOMATION_CONSOLE_ENABLED` (`on` / `off`) or the config file's `enabled` sets whether collection starts on. `--budget-reserve`, `AUTOMATION_CONSOLE_BUDGET_RESERVE`, or the config file's `budgetReserve` sets the reserve (default 2000).
-- **App changes**: The overview's controls post to `/settings`: turn collection off or on, choose an interval from 30 s to 1 h, or **Use configured defaults**. Changes take effect at once and persist in `settings.json` beside the artifact cache, overriding configured defaults across restarts until reset. `POST /settings` accepts only `application/x-www-form-urlencoded` bodies up to 2 KB, refuses a foreign `Origin` or a `Sec-Fetch-Site` other than `same-origin` with `403`, and redirects only to paths on this server.
+- **App changes**: The overview's controls post to `/settings`: turn collection off or on, choose an interval from 30 s to 1 h, or **Use configured defaults**. Changes take effect at once and persist in `settings.json` beside the artifact cache, overriding configured defaults across restarts until reset. `POST /settings` accepts only `application/x-www-form-urlencoded` bodies up to 2 KB, requires a valid `_csrf` field or `X-Console-Token` header from `GET /api/session`, refuses a foreign `Origin` or a `Sec-Fetch-Site` other than `same-origin` with `403`, and redirects only to paths on this server.
 - **Paused banner**: While collection is off (`paused`) or waiting for the budget reserve (`budget-reserve`), every page shows a banner under the toolbar with the reason and the age of the data shown, and `/api/state` and `/healthz` report the same `collection` object (`state`, `enabled`, `pollIntervalMs`, `budgetReserve`, `source`, `message`, optional `resumeAt`).
 - **Budget reserve**: Before each request, the client refuses to spend the REST or GraphQL pool below the reserve (capped at half the window's limit) until the window resets. A cycle that starts below the reserve is skipped and logged.
 - **Cycle log**: Each live cycle writes one line to stderr: `automation-console: cycle v1 cycle=<n> outcome=ok|partial requests=<sent this cycle> not_modified=<304 hits this cycle> rest_remaining= rest_limit= rest_reset= graphql_remaining= graphql_limit= graphql_reset= errors= duration_ms= interval_s=`. Skipped and failed cycles and settings changes write `cycle v1 outcome=skipped|failed ...` and `settings v1 ...` lines.
@@ -39,6 +42,7 @@ A live server collects on a timer that can be switched off or slowed down withou
 
 The overview lists active repositories, high priority alerts, and failed delivery targets. Select a repository to apply that scope across topics. A combined report requires an explicit return to all repositories. Collection errors appear above the selected view.
 
+- Start locally with realistic offline fixture data via `npm run dev` (`dashboard --serve --demo --pretty` under `node --watch`).
 - Historical totals include this collector's eligible cached artifacts. Two machines can report identical open PRs and different historical costs or check counts. Compare each total with its own snapshot and avoid adding overlapping histories together.
 - GET forms and links carry `view`, `repo`, `q`, `filter`, `group`, `open`, `page`, and `size` (6, 12, 24 or 48 rows). Searches match all words across visible cells and record details. The API is unfiltered.
 - Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), `signals` (palette, semantic), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. The palette covers backgrounds, text, controls, and charts. Status colors match it by default. Choose **Red, yellow and green** for failures, warnings, and successes. Labels and shapes distinguish states in both modes. Bookmark a URL to retain preferences. Inspection is manual. `live=1` opts into automatic reloads only on the overview without editable controls. `pause=1` always disables reloads. Collector polling continues independently unless collection is switched off.
@@ -90,12 +94,13 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 ## Architectural & Runtime Invariants
 
 - **Pure vs I/O slices**: `shared/` and pure slices (`watch-pr`, `status`, `bottlenecks`, `dashboard`, `trace`) stay strictly zero-I/O (zero Node builtins, zero `fetch()`).
-- **Vertical slice isolation**: Cross-slice imports target only `shared/` or `slices/<target>/index.ts`; zero external workspace or relative cross-package imports; zero circular imports.
+- **Vertical slice isolation**: Cross-slice imports target only `shared/` or `slices/<target>/index.ts`; top-level `test/*.test.ts` suites also import slices only via `index.ts` barrels; zero external workspace or relative cross-package imports; zero circular imports.
 - **Standalone execution**: Mirrored `schemas/v1/*.schema.json` + pure `src/shared/contracts/` keep runtime and tests 100% self-contained with zero `node_modules` dependency; keep `bin/automation-console.mjs` as a 5-line ESM entrypoint shim into native `.ts`.
 - **Size budgets**: Every `src/` module stays strictly `< 400 LOC`; every file in the package stays `<= 1000` lines.
-- **Rendering safety & CSP**: Strict HTML escaping on all dynamic fields, sanitized URL schemes (`https:`, `http:`, single-leading-slash relative paths), zero `<script>` tags on static reports, external `<script src="/app.js" defer>` (`script-src 'self'`) on the live loopback UI, zero `NaN` or `undefined` strings, zero em-dashes (`U+2014`).
+- **Rendering safety & CSP**: Strict HTML escaping on all dynamic fields, sanitized URL schemes (`https:`, `http:`, single-leading-slash relative paths), zero `<script>` tags on static reports, external `<script type="module" src="/app.js"></script>` (`script-src 'self'`) and `<link rel="stylesheet" href="/styles.css">` on the live loopback UI, zero `NaN` or `undefined` strings, zero em-dashes (`U+2014`).
 - **Live SSE, Artifacts & HIL routes**: Loopback-only (`127.0.0.1` / `::1`) server with strict `Host`/`Origin` + per-session `X-Console-Token` CSRF guards, `GET /api/events` SSE live updates + heartbeats, `/api/runs/:id/{transcript,result}` secret-scrubbed artifact inspection, and opt-in allowlisted `POST /api/hil/{dispatch,signal}` via `execFile('gh', ..., { shell: false })`.
-- **Live verification gate**: Run `npm run verify -- --url http://127.0.0.1:8775` (or `node scripts/verify-live.ts --url http://127.0.0.1:8775`) to verify HTTP 200, valid JSON schemas, `Pending: 0`, zero `NaN`/`undefined`, and bounded response latency across `/`, `/trends.html`, `/api/state`, and `/api/bottlenecks`.
+- **Live verification gate**: Run `npm run verify -- --url http://127.0.0.1:8775 --wait-ready-ms 15000` (or `node scripts/verify-live.ts`) to verify HTTP 200, valid JSON schemas, `Pending: 0`, zero `NaN`/`undefined`, and bounded response latency across `/healthz`, `/`, `/trends.html`, `/report`, `/styles.css`, `/app.js`, `/api/state`, `/api/bottlenecks`, `/api/status`, `/api/runs`, and `/api/session`.
+- **Fast local CI parity**: Run `npm run check:diff` to run Biome formatting/lint, Biome complexity, strict boolean/comment checks, workflow comment checks, and Knip dead-code filtering against changed files before pushing.
 
 ## Interpreting coverage
 

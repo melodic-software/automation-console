@@ -121,4 +121,73 @@ test("status slice sorts non-stacked PRs deterministically (non-draft first) and
   );
   assert.equal(report.repositories[0]?.maxConcurrent, 3);
   assert.equal(report.repositories[0]?.frontierPr, 12);
+
+  const stackedReport = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "trunk-app",
+        defaultBranch: "trunk",
+        observedAt: "2026-12-03T12:00:00Z",
+        prs: [
+          {
+            number: 30,
+            headSha: SHA,
+            baseRef: "feat/base",
+            state: "OPEN",
+            isDraft: true,
+            mergeable: "MERGEABLE",
+            reviewDecision: null,
+            checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+          {
+            number: 25,
+            headSha: SHA,
+            baseRef: "feat/base",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+          {
+            number: 20,
+            headSha: SHA,
+            baseRef: "feat/base",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+          {
+            number: 10,
+            headSha: SHA,
+            baseRef: "trunk",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    { observedAt: "2026-12-03T12:00:00Z" },
+  );
+  const verdictNums = stackedReport.repositories[0]?.verdicts.map((v) => v.number);
+  assert.deepEqual(verdictNums, [10, 20, 25, 30]);
+  assert.equal(stackedReport.repositories[0]?.frontierPr, 20);
 });

@@ -289,10 +289,10 @@ function shouldKeepLaneOutcome(
   if (indexed.bestLaneOutcomeIndexByKey.get(buildLaneOutcomeDedupeKey(runId, ev)) !== index) {
     return false;
   }
-  if (indexed.perfCheckRunKeys.has(runAttemptKey)) {
-    return false;
-  }
-  if (isChecksLaneOutcome(ev) && indexed.repoWorkflowRunKeys.has(runAttemptKey)) {
+  if (
+    isChecksLaneOutcome(ev) &&
+    (indexed.perfCheckRunKeys.has(runAttemptKey) || indexed.repoWorkflowRunKeys.has(runAttemptKey))
+  ) {
     return false;
   }
   if (readEventRepository(ev) !== null) return true;

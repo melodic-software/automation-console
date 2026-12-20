@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
 import { createOrgRegistryProvider } from "./org-registry-provider.ts";
+import { summarizeAutomationConfig } from "./repo-config-provider.ts";
 import { createRepoMetadataProvider } from "./repo-metadata-provider.ts";
 import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts";
 
@@ -219,5 +220,44 @@ test("RepoMetadataProvider discovers /actions/workflows + /labels and drives zer
     disabledRequestedPaths.some((p) => p.includes("on-issue-triage.yml")),
     false,
     "disabledStages must suppress polling discovered stage workflow",
+  );
+});
+
+test("summarizeAutomationConfig excludes non-review pipeline stages like diff-partitioning from configuredReviewers", () => {
+  const res = summarizeAutomationConfig(
+    "acme/service",
+    JSON.stringify({
+      schemaVersion: 1,
+      pipeline: {
+        stageOrder: ["diff-partitioning", "code-review", "security-review", "merge-risk"],
+      },
+      stages: {
+        "diff-partitioning": { enabled: true },
+        "code-review": { enabled: true },
+        "security-review": { enabled: true },
+        "merge-risk": { enabled: true },
+      },
+      execution: {
+        defaultHarness: "claude-code",
+      },
+    }),
+  );
+  assert.equal(res.summary.configValid, true);
+  assert.equal(
+    res.summary.configuredReviewers.some((r) => r.startsWith("diff-partitioning:")),
+    false,
+    "diff-partitioning must not be treated as a reviewer",
+  );
+  assert.equal(
+    res.summary.configuredReviewers.some((r) => r.startsWith("code-review:")),
+    true,
+  );
+  assert.equal(
+    res.summary.configuredReviewers.some((r) => r.startsWith("security-review:")),
+    true,
+  );
+  assert.equal(
+    res.summary.configuredReviewers.some((r) => r.startsWith("merge-risk:")),
+    true,
   );
 });

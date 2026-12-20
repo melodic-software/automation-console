@@ -1,27 +1,28 @@
 # automation-console
 
-Local-first real-time automation console and human-in-the-loop dashboard for `melodic-software` repositories (SSE events, live transcript inspection, DORA/Rework trends, and safe local HIL actions).
+Local-first real-time automation console and human-in-the-loop dashboard for GitHub repositories (SSE events, live transcript inspection, DORA/Rework trends, and safe local HIL actions).
 
 ## Overview
 
 - **Zero runtime dependencies:** Runs directly on Node.js `>=24.0.0` via native erasable TypeScript (`bin/automation-console.mjs`) without installing `node_modules`.
 - **Loopback Web UI & SSE:** Serves `127.0.0.1` / `::1` only with strict Host/Origin + `X-Console-Token` CSRF guards, `GET /api/events` SSE streaming, secret-scrubbed `/api/runs` inspection, and opt-in allowlisted `POST /api/hil/{dispatch,signal}` routes.
-- **Contracts & invariants:** See [`FEATURES.md`](FEATURES.md) for endpoints and KPI definitions, [`automation.json`](automation.json) for automation policy, and [`AGENTS.md`](AGENTS.md) for contributor workflow rules.
+- **Documentation:** See [`docs/quickstart.md`](docs/quickstart.md), [`docs/configuration.md`](docs/configuration.md), [`docs/architecture.md`](docs/architecture.md), [`FEATURES.md`](FEATURES.md), and [`AGENTS.md`](AGENTS.md).
 
 ## Quick Start
 
 ```bash
+npm run dev
 node bin/automation-console.mjs --help
-node bin/automation-console.mjs status --org melodic-software --pretty
-node bin/automation-console.mjs dashboard --serve --org melodic-software
+node bin/automation-console.mjs status --org <org> --pretty
+node bin/automation-console.mjs dashboard --serve --org <org>
 ```
 
 ## Development Checks
 
 ```bash
-npm test
 npm ci --ignore-scripts
-npm run typecheck
-npm run lint
-npm run verify
+npm run check
+npm run check:diff
+npm run test:arch
+npm run verify -- --url http://127.0.0.1:8775 --wait-ready-ms 15000
 ```

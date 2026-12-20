@@ -143,6 +143,7 @@ export interface UnattendedMergeDemotion {
 export interface RepoSnapshotInput extends RepositoryEvidence {
   readonly owner: string;
   readonly repo: string;
+  readonly defaultBranch?: string;
   readonly observedAt: string;
   readonly prs: readonly PrSnapshotIR[];
   readonly prTimestamps?: readonly PrTimestampInput[];

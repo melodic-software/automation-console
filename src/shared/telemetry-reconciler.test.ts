@@ -1,28 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  buildAutomationSpanAttributes,
-  buildOtlpSpanRecord,
-} from "../src/shared/contracts/index.ts";
-import { computeKpiRollup } from "../src/shared/kpi-rollup.ts";
-import { extractOtlpSpanOutcomes } from "../src/shared/otlp-span-outcomes.ts";
-import { reconcileTelemetryEvents } from "../src/shared/telemetry-reconciler.ts";
+import { renderAutomationDashboardHtml } from "../slices/dashboard/index.ts";
+import { queryTraces } from "../slices/trace/index.ts";
+import { buildAutomationSpanAttributes, buildOtlpSpanRecord } from "./contracts/index.ts";
+import { computeKpiRollup } from "./kpi-rollup.ts";
+import { extractOtlpSpanOutcomes } from "./otlp-span-outcomes.ts";
+import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
 import {
   normalizeLifecycleEventRecord,
   normalizeRunResultRecord,
-} from "../src/shared/telemetry-schema-records.ts";
-import { analyzeBottlenecks } from "../src/slices/bottlenecks/index.ts";
-import { computeMainRedBreakdown } from "../src/slices/daemon/main-branch-red.ts";
-import { mapWorkflowRunsToEvents } from "../src/slices/daemon/telemetry-mappers.ts";
-import {
-  buildDashboardViewModel,
-  renderAutomationDashboardHtml,
-  renderMonitor,
-} from "../src/slices/dashboard/index.ts";
-import { queryTraces } from "../src/slices/trace/index.ts";
+} from "./telemetry-schema-records.ts";
 
-test("D7: reconciler preserves sibling lanes and multi-partition legs sharing (traceId, spanId) while deduping exact duplicates", () => {
+test("reconciler preserves sibling lanes and multi-partition legs sharing (traceId, spanId) while deduping exact duplicates", () => {
   const sharedTrace = "0b699b05d11ae902eb3f4afc2fcf0c6e";
   const sharedSpan = "6615a86106bc0d2f";
   const base = {
@@ -78,7 +68,7 @@ test("D7: reconciler preserves sibling lanes and multi-partition legs sharing (t
   assert.equal(rollup.tokenUsage.totalCostUsd, 0.66);
 });
 
-test("D7: reconciler retains unmatched deterministic and failed CI OTLP spans lacking AI token metrics", () => {
+test("reconciler retains unmatched deterministic and failed CI OTLP spans lacking AI token metrics", () => {
   const startNs = String(BigInt(Date.parse("2026-12-20T02:00:00Z")) * 1_000_000n);
   const endNs = String(BigInt(Date.parse("2026-12-20T02:00:15Z")) * 1_000_000n);
   const ciFailSpan = {
@@ -117,7 +107,7 @@ test("D7: reconciler retains unmatched deterministic and failed CI OTLP spans la
   assert.equal(reconciled[0]?.durationMs, 15_000);
 });
 
-test("D7: cost.source distinguishes subscription-included OAuth vs metered USD and preserves reasoningTokens", () => {
+test("cost.source distinguishes subscription-included OAuth vs metered USD and preserves reasoningTokens", () => {
   const oauthResult = normalizeRunResultRecord({
     schemaVersion: 1,
     repository: "acme/repo",
@@ -166,7 +156,7 @@ test("D7: cost.source distinguishes subscription-included OAuth vs metered USD a
   assert.match(html, /OAuth|Subscription/iu);
 });
 
-test("D7: executionKey detects repeated workflow runs across distinct runIds on same entity/headSha without flagging sibling partitions", () => {
+test("executionKey detects repeated workflow runs across distinct runIds on same entity/headSha without flagging sibling partitions", () => {
   const events = [
     {
       kind: "lane-outcome",
@@ -214,88 +204,7 @@ test("D7: executionKey detects repeated workflow runs across distinct runIds on 
   assert.equal(rollup.workflowSkipRepeat.repeatRate, 0.5);
 });
 
-test("D7: perfBudget scores deterministic check jobs only, excluding AI agent lanes", () => {
-  const events = [
-    {
-      kind: "perf-check",
-      repository: "acme/repo",
-      runId: 8001,
-      workflow: "pr-require-checks",
-      jobName: "unit-tests",
-      durationMs: 120_000,
-    },
-    {
-      kind: "lane-outcome",
-      repository: "acme/repo",
-      runId: 8002,
-      lane: "code-review",
-      stage: "agent-leg",
-      outcome: "success",
-      durationMs: 900_000,
-    },
-    {
-      kind: "workflow-run",
-      repository: "acme/repo",
-      runId: 8003,
-      lane: "work-implementation",
-      stage: "work",
-      outcome: "success",
-      durationMs: 1_200_000,
-    },
-  ];
-  const report = analyzeBottlenecks({ events, observedAt: "2026-12-20T02:00:00Z" });
-  assert.equal(report.kpiRollup.perfBudget.checksCount, 1);
-  assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 0);
-});
-
-test("D7: main-branch-red isolates incomplete coverage per repo so 1 truncated repo never wipes healthy repos", () => {
-  const observedAt = "2026-12-20T12:00:00Z";
-  const events = [
-    {
-      kind: "main-branch-ci-coverage",
-      repository: "acme/truncated",
-      branch: "main",
-      complete: false,
-      recordedAt: observedAt,
-    },
-    {
-      kind: "main-branch-ci",
-      repository: "acme/healthy-red",
-      workflow: "pr-require-checks",
-      branch: "main",
-      conclusion: "failure",
-      runId: 101,
-      recordedAt: "2026-12-20T10:00:00Z",
-    },
-    {
-      kind: "main-branch-ci",
-      repository: "acme/healthy-red",
-      workflow: "pr-require-checks",
-      branch: "main",
-      conclusion: "success",
-      runId: 102,
-      recordedAt: "2026-12-20T10:30:00Z",
-    },
-    {
-      kind: "main-branch-ci",
-      repository: "acme/healthy-green",
-      workflow: "pr-require-checks",
-      branch: "main",
-      conclusion: "success",
-      runId: 201,
-      recordedAt: "2026-12-20T11:00:00Z",
-    },
-  ];
-
-  const breakdown = computeMainRedBreakdown(events, observedAt);
-  assert.equal(breakdown.mainRedDurationMs, null);
-  assert.equal(breakdown.knownRedDurationMs, 1_800_000);
-  assert.deepEqual(breakdown.incompleteRepos, ["acme/truncated"]);
-  assert.equal(breakdown.mainRedByRepo.length, 1);
-  assert.equal(breakdown.mainRedByRepo[0]?.repository, "acme/healthy-red");
-});
-
-test("D1: workItemRef matching runId or /actions/runs/ URL is never mislabeled as issue #<runId>", () => {
+test("workItemRef matching runId or /actions/runs/ URL is never mislabeled as issue #<runId>", () => {
   const lifecycle = normalizeLifecycleEventRecord({
     schemaVersion: 1,
     eventId: "ev-d1",
@@ -365,7 +274,7 @@ test("D1: workItemRef matching runId or /actions/runs/ URL is never mislabeled a
   assert.equal(traces.traces[0]?.entityId, null);
 });
 
-test("D2: automation.duration_ms: 0 never overrides positive endTimeUnixNano - startTimeUnixNano", () => {
+test("automation.duration_ms: 0 never overrides positive endTimeUnixNano - startTimeUnixNano", () => {
   const startNs = String(BigInt(Date.parse("2026-12-20T03:00:00Z")) * 1_000_000n);
   const endNs = String(BigInt(Date.parse("2026-12-20T03:00:16Z")) * 1_000_000n);
   const otlp = buildOtlpSpanRecord({
@@ -396,81 +305,4 @@ test("D2: automation.duration_ms: 0 never overrides positive endTimeUnixNano - s
   const candidates = extractOtlpSpanOutcomes(otlp);
   assert.equal(candidates.length, 1);
   assert.equal(candidates[0]?.record.durationMs, 16_000);
-});
-
-test("D2: failed workflow run still emits synthetic CI failure span even when an earlier job uploaded a passing span", () => {
-  const events = mapWorkflowRunsToEvents({
-    runs: [
-      {
-        id: 90077,
-        run_attempt: 1,
-        name: "PR Require Checks",
-        path: ".github/workflows/pr-require-checks.yml",
-        status: "completed",
-        conclusion: "failure",
-        event: "pull_request",
-        pull_requests: [{ number: 22639 }],
-        created_at: "2026-12-20T03:00:00Z",
-        run_started_at: "2026-12-20T03:00:05Z",
-        updated_at: "2026-12-20T03:02:05Z",
-      },
-    ],
-    repoKey: "acme/repo",
-    artifactSpanRunIds: new Set(["90077:1"]),
-    artifactLaneOutcomeRunIds: new Set(["90077:1"]),
-    observedAt: "2026-12-20T03:05:00Z",
-  });
-  const otlpSpans = events.filter((e) => Array.isArray(e.resourceSpans));
-  assert.equal(otlpSpans.length, 1, "expected synthetic failure span for failed workflow run");
-});
-
-test("D2: diagnostics styles pass/fail/error/timeout badges properly and html-renderer avoids '2 spans (No spans yet)'", () => {
-  const traces = {
-    schemaVersion: 1 as const,
-    observedAt: "2026-12-20T03:05:00Z",
-    traces: [
-      {
-        traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        entityKind: "pr",
-        entityId: "22639",
-        spanCount: 2,
-        spans: [
-          {
-            spanId: "1111111111111111",
-            parentSpanId: null,
-            name: "automation.checks.run-checks",
-            stage: "pr-pipeline",
-            lane: "checks",
-            status: "pass",
-            durationMs: 0,
-            recordedAt: "2026-12-20T03:01:00Z",
-            repository: "acme/repo",
-          },
-          {
-            spanId: "2222222222222222",
-            parentSpanId: null,
-            name: "automation.checks.ci-status",
-            stage: "pr-pipeline",
-            lane: "checks",
-            status: "fail",
-            durationMs: 0,
-            recordedAt: "2026-12-20T03:02:00Z",
-            repository: "acme/repo",
-          },
-        ],
-      },
-    ],
-  };
-
-  const vm = buildDashboardViewModel({ traces }, { generatedAt: "2026-12-20T03:05:00Z" });
-  const traceHtml = renderMonitor(vm, new URLSearchParams("view=traces"));
-  assert.match(traceHtml, /class="signal ok">pass</u);
-  assert.match(traceHtml, /class="signal danger">fail</u);
-
-  const reportHtml = renderAutomationDashboardHtml(
-    { traces },
-    { generatedAt: "2026-12-20T03:05:00Z" },
-  );
-  assert.doesNotMatch(reportHtml, /2 spans \(No spans yet\)/u);
-  assert.match(reportHtml, /2 spans \(unmeasured\)/u);
 });

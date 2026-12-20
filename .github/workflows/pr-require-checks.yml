@@ -71,12 +71,14 @@ jobs:
           bin/**/*.mjs
           scripts/**/*.ts
           src/**/*.ts
+          src/**/*.js
           test/**/*.ts
           .github/**
         ast-grep:
           bin/**/*.mjs
           scripts/**/*.ts
           src/**/*.ts
+          src/**/*.js
           test/**/*.ts
           .github/**
         knip:
@@ -115,8 +117,6 @@ jobs:
         run: npm test
       - name: Run tsc typecheck
         run: npm run typecheck
-      - name: Lint and format-check with Biome
-        run: npx --no-install biome ci --config-path=biome.json --error-on-warnings
       - name: Verify standalone CLI help
         run: node bin/automation-console.mjs --help >/dev/null
       - name: Validate automation configuration
@@ -133,7 +133,7 @@ jobs:
   check-workflow-naming:
     name: Check Workflow Naming
     if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       contents: read

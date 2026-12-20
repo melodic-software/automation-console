@@ -6,6 +6,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 
+import { isPlainObject } from "../../shared/guards.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   BottlenecksReport,
@@ -77,6 +78,7 @@ export interface MonitorDaemonState {
   readonly mainRedDurationMs: number | null;
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
   readonly recentRuns?: readonly SnapshotRunRecord[];
+  readonly revision?: number;
   readonly tokenSource: string;
   readonly errors: readonly CollectorErrorEntry[];
   readonly lastError: string | null;
@@ -101,10 +103,6 @@ const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "budgetReserve",
   "since",
 ]);
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function readOptionalNonEmptyString(raw: Record<string, unknown>, key: string): string | undefined {
   if (!(key in raw) || raw[key] === undefined) return undefined;

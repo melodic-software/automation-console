@@ -51,26 +51,28 @@ function isCancelledConclusion(conclusion: unknown): boolean {
 }
 
 function summarizeGroupTiming(entries: readonly MergeQueueRunEntry[]): {
+  readonly lead: MergeQueueRunEntry;
   readonly maxResidency: number | null;
   readonly latestRecordedAt: string;
 } {
+  let lead = entries[0] as MergeQueueRunEntry;
   let maxResidency: number | null = null;
-  let latestRecordedAt = entries[0]?.recordedAt ?? "";
+  let latestRecordedAt = lead.recordedAt;
   for (const entry of entries) {
+    if (entry.runId < lead.runId) lead = entry;
     if (entry.durationMs !== null && (maxResidency === null || entry.durationMs > maxResidency)) {
       maxResidency = entry.durationMs;
     }
     if (entry.recordedAt > latestRecordedAt) latestRecordedAt = entry.recordedAt;
   }
-  return { maxResidency, latestRecordedAt };
+  return { lead, maxResidency, latestRecordedAt };
 }
 
 function buildMergeQueueGroupEvent(
   entries: readonly MergeQueueRunEntry[],
   repoKey: string,
 ): Record<string, unknown> | null {
-  const lead = entries[0];
-  if (!lead) return null;
+  if (entries.length === 0) return null;
   const allCompleted = entries.every((e) => e.completed);
   const hasPrimaryFailure = entries.some((e) => isPrimaryMergeQueueFailure(e.conclusion));
   if (!allCompleted && !hasPrimaryFailure) return null;
@@ -80,7 +82,7 @@ function buildMergeQueueGroupEvent(
     hasPrimaryFailure ||
     cascadeCancelled ||
     entries.some((e) => isMergeQueueEvictionConclusion(e.conclusion));
-  const { maxResidency, latestRecordedAt } = summarizeGroupTiming(entries);
+  const { lead, maxResidency, latestRecordedAt } = summarizeGroupTiming(entries);
   return Object.freeze({
     kind: "merge-queue",
     repository: repoKey,

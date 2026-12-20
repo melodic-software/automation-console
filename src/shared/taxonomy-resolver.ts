@@ -33,6 +33,8 @@ export interface ResolvedWorkflowClassification {
 
 const EVAL_TOKEN_RE = /(?:^|[-_\s])(?:eval|evals|benchmark|ablation)(?:$|[-_\s])/u;
 const AUTOMERGE_PREFIX_RE = /^(?:pr-)?automerge(?:-|$)/u;
+const MAINTENANCE_BOUNDED_RE =
+  /(?:^|[-_\s])(?:release|bump|repin|hygiene|janitor|housekeeping|audit-workflows|dependabot|check-links|docs-sync|mutation|telemetry|tidy-code|scan-architecture)(?:$|[-_\s])/u;
 
 function normalizeStem(raw: string): string {
   const base = raw.trim().replaceAll("\\", "/").split("/").pop() ?? "";
@@ -63,19 +65,12 @@ function isMaintenanceToken(raw: string, registry: OrgRegistrySnapshot): boolean
   const stripped = stripCallerPrefix(stem);
   if (MAINTENANCE_EXACT.has(stem) || MAINTENANCE_EXACT.has(stripped)) return true;
   if (MAINTENANCE_PREFIXES.some((p) => stem.startsWith(p) || stripped.startsWith(p))) return true;
-  if (
+  if (MAINTENANCE_BOUNDED_RE.test(stem) || MAINTENANCE_BOUNDED_RE.test(stripped)) return true;
+  return (
     matchesVocabStage(stripped, "maintenance", registry) ||
     matchesVocabStage(stripped, "upstream", registry) ||
     matchesVocabStage(stripped, "post-merge", registry) ||
     matchesVocabStage(stripped, "release", registry)
-  ) {
-    return true;
-  }
-  return (
-    stripped.includes("mutation") ||
-    stripped.includes("telemetry") ||
-    stripped.includes("tidy-code") ||
-    stripped.includes("scan-architecture")
   );
 }
 

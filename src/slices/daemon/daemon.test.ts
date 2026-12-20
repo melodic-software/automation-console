@@ -1,120 +1,50 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { test } from "node:test";
 
-import {
-  createGitHubEtagClient,
-  createGitHubRepoConfigProvider,
-  createMonitorDaemon,
-  discoverOrgRepositories,
-  loadMonitorConfig,
-  parseTokenCommand,
-  resolveGitHubToken,
-  scrubToken,
-  summarizeAutomationConfig,
-} from "./index.ts";
+import { createMonitorDaemon } from "./index.ts";
 
 const SHA = "c".repeat(40);
 
-test("ETag client sends If-None-Match, reuses body on 304 Not Modified, and backs off on x-ratelimit-reset", async () => {
-  const seenHeaders: Record<string, string>[] = [];
-  const sleeps: number[] = [];
-  let now = 1_700_000_000_000;
-  let step = 0;
-
-  const client = createGitHubEtagClient({
-    token: "ghs_supersecret1234567890",
-    nowMs: () => now,
-    sleep: async (ms) => {
-      sleeps.push(ms);
-      now += ms;
-    },
-    fetchImpl: async (_url, init) => {
-      seenHeaders.push((init?.headers ?? {}) as Record<string, string>);
-      step += 1;
-      if (step === 1) {
-        return new Response(JSON.stringify([{ number: 42 }]), {
-          status: 200,
-          headers: {
-            etag: '"abc-123"',
-            "x-ratelimit-limit": "5000",
-            "x-ratelimit-remaining": "4999",
-          },
-        });
-      }
-      if (step === 2) {
-        return new Response(null, {
-          status: 304,
-          headers: {
-            etag: '"abc-123"',
-            "x-ratelimit-limit": "5000",
-            "x-ratelimit-remaining": "4999",
-          },
-        });
-      }
-      if (step === 3) {
-        return new Response("{}", {
-          status: 403,
-          headers: {
-            "x-ratelimit-remaining": "0",
-            "x-ratelimit-reset": String(Math.floor((now + 4000) / 1000)),
-          },
-        });
-      }
-      return new Response(JSON.stringify([{ number: 43 }]), {
-        status: 200,
-        headers: {
-          etag: '"def-456"',
-          "x-ratelimit-limit": "5000",
-          "x-ratelimit-remaining": "4998",
-        },
-      });
-    },
-  });
-
-  const first = await client.getJson("/repos/org/demo/pulls");
-  assert.equal(first.status, 200);
-  assert.equal(first.fromCache, false);
-  assert.deepEqual(first.data, [{ number: 42 }]);
-
-  const second = await client.getJson("/repos/org/demo/pulls");
-  assert.equal(second.status, 304);
-  assert.equal(second.fromCache, true);
-  assert.deepEqual(second.data, [{ number: 42 }]);
-  assert.equal(seenHeaders[1]?.["if-none-match"], '"abc-123"');
-  assert.equal(client.getBudgetState().peakUtilizationRatio < 0.5, true);
-
-  const third = await client.getJson("/repos/org/demo/pulls");
-  assert.equal(third.status, 200);
-  assert.deepEqual(third.data, [{ number: 43 }]);
-  assert.equal(sleeps.length, 1);
-  assert.equal(sleeps[0], 5000);
-
-  const budget = client.getBudgetState();
-  assert.equal(budget.notModifiedHits, 1);
-  assert.equal(budget.remaining, 4998);
-});
-
-test("resolveGitHubToken honors GH_TOKEN and gh-token-exec seam, and scrubToken redacts secrets", () => {
-  const fromEnv = resolveGitHubToken({
-    env: { GH_TOKEN: "ghp_secret999999999999999999" },
-  });
-  assert.equal(fromEnv.source, "env");
-  assert.equal(
-    scrubToken("failed with ghp_secret999999999999999999", fromEnv.token),
-    "failed with [REDACTED]",
+function encodeContentsJson(jsonText: string): Response {
+  return new Response(
+    JSON.stringify({
+      encoding: "base64",
+      content: Buffer.from(jsonText, "utf8").toString("base64"),
+    }),
+    { status: 200 },
   );
+}
 
-  const fromSeam = resolveGitHubToken({
-    env: {},
-    execFile: () => "ghs_seamtoken1234567890\n",
+function mockCommonActionsRoute(target: string): Response | null {
+  if (target.includes("/actions/workflows/")) return new Response("Not Found", { status: 404 });
+  if (target.includes("/actions/runs")) return Response.json({ workflow_runs: [] });
+  if (target.includes("/actions/artifacts?")) return Response.json({ artifacts: [] });
+  return null;
+}
+
+function mockGraphqlPrsOrEmptyIssues(
+  init: RequestInit | undefined,
+  prNodes: readonly Record<string, unknown>[],
+): Response {
+  const body = JSON.parse(String(init?.body ?? "{}")) as { readonly query?: string };
+  if (String(body.query).includes("MonitorOpenPrs")) {
+    return Response.json({
+      data: {
+        repository: {
+          pullRequests: { pageInfo: { hasNextPage: false }, nodes: prNodes },
+        },
+      },
+    });
+  }
+  return Response.json({
+    data: {
+      repository: {
+        issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+      },
+    },
   });
-  assert.equal(fromSeam.source, "gh-token-exec");
-  assert.equal(fromSeam.token, "ghs_seamtoken1234567890");
-});
+}
 
 test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", async () => {
   const daemon = createMonitorDaemon({
@@ -335,274 +265,6 @@ test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rat
   daemon.stop();
 });
 
-test("resolveGitHubToken enforces --token-cmd failure, gh-token-exec policy refusal, ENOENT/opt-in gh fallback, and config-file tokenCmd rejection", () => {
-  assert.deepEqual(parseTokenCommand('gh auth "token"'), ["gh", "auth", "token"]);
-  assert.throws(() => parseTokenCommand('gh "unterminated'), RangeError);
-
-  const cmdToken = ["ghs", "fromcmdtoken1234567890"].join("_");
-  const fromCmd = resolveGitHubToken({
-    env: {},
-    tokenCmd: "custom-vault read github-token",
-    execFile: (file, args) => {
-      assert.equal(file, "custom-vault");
-      assert.deepEqual(args, ["read", "github-token"]);
-      return `${cmdToken}\n`;
-    },
-  });
-  assert.equal(fromCmd.source, "token-cmd");
-  assert.equal(fromCmd.token, cmdToken);
-
-  const envFallbackToken = ["ghp", "shouldnotuse9999999999"].join("_");
-  const cmdFailed = resolveGitHubToken({
-    env: { GH_TOKEN: envFallbackToken },
-    tokenCmd: "custom-vault read github-token",
-    execFile: () => {
-      throw new Error("vault exit 1");
-    },
-  });
-  assert.equal(cmdFailed.source, "token-cmd-failed");
-  assert.equal(cmdFailed.token, null);
-
-  let ghCalledOnPolicyRefusal = false;
-  const refusedByBroker = resolveGitHubToken({
-    env: {},
-    execFile: (file) => {
-      if (file === "gh-token-exec") return "";
-      ghCalledOnPolicyRefusal = true;
-      return ["gho", "unexpected9999999999"].join("_");
-    },
-  });
-  assert.equal(ghCalledOnPolicyRefusal, false);
-  assert.equal(refusedByBroker.source, "unauthenticated");
-  assert.equal(refusedByBroker.token, null);
-
-  const cliToken = ["gho", "directcli1234567890"].join("_");
-  const fromGhOptIn = resolveGitHubToken({
-    env: { AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK: "1" },
-    execFile: (file, args) => {
-      if (file === "gh-token-exec") return "";
-      assert.equal(file, "gh");
-      assert.deepEqual(args, ["auth", "token"]);
-      return `${cliToken}\n`;
-    },
-  });
-  assert.equal(fromGhOptIn.source, "gh-auth-token");
-  assert.equal(fromGhOptIn.token, cliToken);
-
-  const fromGhFallback = resolveGitHubToken({
-    env: {},
-    execFile: (file, args) => {
-      if (file === "gh-token-exec") {
-        const err = new Error("spawn gh-token-exec ENOENT");
-        Object.assign(err, { code: "ENOENT" });
-        throw err;
-      }
-      assert.equal(file, "gh");
-      assert.deepEqual(args, ["auth", "token"]);
-      return `${cliToken}\n`;
-    },
-  });
-  assert.equal(fromGhFallback.source, "gh-auth-token");
-  assert.equal(fromGhFallback.token, cliToken);
-
-  const fromEmptyGhFallback = resolveGitHubToken({
-    env: { GH_TOKEN: "   ", GITHUB_TOKEN: "ghp_fallbackToken123" },
-    execFile: () => {
-      throw new Error("should not invoke fallback command");
-    },
-  });
-  assert.equal(fromEmptyGhFallback.source, "env");
-  assert.equal(fromEmptyGhFallback.token, "ghp_fallbackToken123");
-
-  const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-cfg-"));
-  try {
-    const badCfgPath = path.join(dir, "monitor.json");
-    writeFileSync(badCfgPath, JSON.stringify({ org: "acme", tokenCmd: "echo nope" }));
-    assert.throws(
-      () => loadMonitorConfig(badCfgPath),
-      /tokenCmd is not allowed in monitor config files/u,
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, divergent, and missing automation.json with ETag caching", async () => {
-  const validConfig = JSON.stringify({
-    schemaVersion: 1,
-    compute: { agentRunner: "ubuntu-24.04" },
-    stages: {
-      "work-triage": { enabled: true },
-      "work-implementation": { enabled: true },
-      "code-review": { enabled: true },
-      "security-review": { enabled: true },
-      "merge-risk": { enabled: false },
-    },
-    execution: {
-      defaultHarness: "claude-code",
-      stages: {
-        "security-review": { harness: "codex-cli", model: "gpt-5" },
-      },
-    },
-    workAdmission: {
-      enabled: true,
-      lowWater: 2,
-      highWater: 6,
-    },
-  });
-  const divergentConfig = JSON.stringify({
-    schemaVersion: 1,
-    reviewers: ["platform-team", "sec-bot"],
-    stages: {
-      "work-implementation": { enabled: true },
-      "code-review": { enabled: true },
-    },
-    execution: { defaultHarness: "gemini-cli" },
-    workAdmission: { enabled: true, lowWater: 1, highWater: 3 },
-  });
-
-  const validSummary = summarizeAutomationConfig("acme/alpha", validConfig).summary;
-  assert.equal(validSummary.hasAutomationConfig, true);
-  assert.equal(validSummary.configValid, true);
-  assert.equal(validSummary.conwipEnabled, true);
-  assert.equal(validSummary.conwipLowWater, 2);
-  assert.equal(validSummary.conwipHighWater, 6);
-  assert.equal(validSummary.defaultAdapter, "claude-code");
-  assert.ok(validSummary.enabledStages.includes("work-implementation"));
-  assert.ok(validSummary.configuredReviewers.includes("security-review:codex-cli/gpt-5"));
-
-  const divergentSummary = summarizeAutomationConfig("acme/beta", divergentConfig).summary;
-  assert.equal(divergentSummary.hasAutomationConfig, true);
-  assert.equal(divergentSummary.configValid, false);
-  assert.ok(divergentSummary.configError !== null);
-  assert.equal(divergentSummary.conwipHighWater, 3);
-  assert.equal(divergentSummary.defaultAdapter, "gemini-cli");
-  assert.ok(divergentSummary.configuredReviewers.includes("platform-team"));
-
-  let inFlight = 0;
-  let maxInFlight = 0;
-  let orgCalls = 0;
-
-  const client = createGitHubEtagClient({
-    token: "test-token",
-    fetchImpl: async (url, init) => {
-      const target = String(url);
-      const headers = (init?.headers ?? {}) as Record<string, string>;
-      inFlight += 1;
-      if (inFlight > maxInFlight) maxInFlight = inFlight;
-      await new Promise((r) => setTimeout(r, 5));
-      inFlight -= 1;
-
-      if (target.includes("/orgs/acme/repos")) {
-        orgCalls += 1;
-        if (headers["if-none-match"] === '"org-v1"') {
-          return new Response(null, {
-            status: 304,
-            headers: {
-              etag: '"org-v1"',
-              "x-ratelimit-limit": "5000",
-              "x-ratelimit-remaining": "4995",
-            },
-          });
-        }
-        return new Response(
-          JSON.stringify([
-            {
-              name: "alpha",
-              owner: { login: "acme" },
-              archived: false,
-              disabled: false,
-              default_branch: "main",
-            },
-            {
-              name: "beta",
-              owner: { login: "acme" },
-              archived: false,
-              disabled: false,
-              default_branch: "main",
-            },
-            {
-              name: "no-automation",
-              owner: { login: "acme" },
-              archived: false,
-              disabled: false,
-              default_branch: "main",
-            },
-            {
-              name: "legacy-archived",
-              owner: { login: "acme" },
-              archived: true,
-              disabled: false,
-              default_branch: "main",
-            },
-          ]),
-          {
-            status: 200,
-            headers: {
-              etag: '"org-v1"',
-              "x-ratelimit-limit": "5000",
-              "x-ratelimit-remaining": "4995",
-            },
-          },
-        );
-      }
-      if (target.endsWith("/repos/acme/alpha/contents/automation.json")) {
-        return new Response(
-          JSON.stringify({
-            encoding: "base64",
-            content: Buffer.from(validConfig, "utf8").toString("base64"),
-          }),
-          { status: 200, headers: { etag: '"alpha-cfg"' } },
-        );
-      }
-      if (target.endsWith("/repos/acme/beta/contents/automation.json")) {
-        return new Response(
-          JSON.stringify({
-            encoding: "base64",
-            content: Buffer.from(divergentConfig, "utf8").toString("base64"),
-          }),
-          { status: 200, headers: { etag: '"beta-cfg"' } },
-        );
-      }
-      return new Response(JSON.stringify({ message: "Not Found" }), {
-        status: 404,
-      });
-    },
-  });
-
-  const provider = createGitHubRepoConfigProvider(client);
-  const first = await discoverOrgRepositories({
-    client,
-    org: "acme",
-    configProvider: provider,
-    concurrency: 2,
-  });
-
-  assert.equal(first.scannedRepoCount, 4);
-  assert.equal(first.activeRepoCount, 3);
-  assert.equal(first.skippedWithoutConfig, 1);
-  assert.deepEqual(
-    first.repositories.map((r) => `${r.owner}/${r.repo}`),
-    ["acme/alpha", "acme/beta"],
-  );
-  assert.equal(first.repositories[0]?.maxConcurrent, undefined);
-  assert.equal(first.repositories[1]?.maxConcurrent, undefined);
-  assert.equal(first.conventions[0]?.conwipHighWater, 6);
-  assert.equal(first.conventions[1]?.conwipHighWater, 3);
-  assert.equal(first.conventions.length, 2);
-  assert.ok(maxInFlight <= 2);
-
-  const second = await discoverOrgRepositories({
-    client,
-    org: "acme",
-    configProvider: provider,
-    concurrency: 2,
-  });
-  assert.equal(orgCalls, 2);
-  assert.equal(second.repositories.length, 2);
-  assert.ok(client.getBudgetState().notModifiedHits >= 1);
-});
-
 test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and conventions", async () => {
   const cfg = JSON.stringify({
     schemaVersion: 1,
@@ -779,6 +441,34 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
       workAdmission: { enabled: true, lowWater: 1, highWater },
     });
 
+  const handleOrgRepos = () => {
+    orgCalls += 1;
+    if (orgDown) return new Response("upstream rejected", { status: 422 });
+    return new Response(
+      JSON.stringify([
+        { name: "alpha", owner: { login: "acme" }, archived: false },
+        { name: "pruned", owner: { login: "acme" }, archived: prunedArchived },
+      ]),
+      { status: 200 },
+    );
+  };
+
+  const handleConfigRoute = (target: string): Response | null => {
+    if (target.endsWith("/repos/acme/alpha/contents/automation.json")) {
+      return alphaConfigBroken
+        ? new Response("transient failure", { status: 422 })
+        : encodeContentsJson(baseCfg(5));
+    }
+    if (target.endsWith("/repos/acme/pruned/contents/automation.json")) {
+      return encodeContentsJson(baseCfg(4));
+    }
+    if (target.endsWith("/repos/acme/pinned/contents/automation.json")) {
+      explicitConfigReads += 1;
+      return encodeContentsJson(baseCfg(explicitConfigReads === 1 ? 3 : 7));
+    }
+    return null;
+  };
+
   const daemon = createMonitorDaemon({
     repos: [{ owner: "acme", repo: "pinned" }],
     org: "acme",
@@ -786,56 +476,9 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
     discoveryIntervalCycles: 2,
     fetchImpl: async (url, init) => {
       const target = String(url);
-      if (target.includes("/orgs/acme/repos")) {
-        orgCalls += 1;
-        if (orgDown) {
-          return new Response("upstream rejected", { status: 422 });
-        }
-        return new Response(
-          JSON.stringify([
-            { name: "alpha", owner: { login: "acme" }, archived: false },
-            {
-              name: "pruned",
-              owner: { login: "acme" },
-              archived: prunedArchived,
-            },
-          ]),
-          { status: 200 },
-        );
-      }
-      if (target.endsWith("/repos/acme/alpha/contents/automation.json")) {
-        if (alphaConfigBroken) {
-          return new Response("transient failure", { status: 422 });
-        }
-        return new Response(
-          JSON.stringify({
-            encoding: "base64",
-            content: Buffer.from(baseCfg(5), "utf8").toString("base64"),
-          }),
-          { status: 200 },
-        );
-      }
-      if (target.endsWith("/repos/acme/pruned/contents/automation.json")) {
-        return new Response(
-          JSON.stringify({
-            encoding: "base64",
-            content: Buffer.from(baseCfg(4), "utf8").toString("base64"),
-          }),
-          { status: 200 },
-        );
-      }
-      if (target.endsWith("/repos/acme/pinned/contents/automation.json")) {
-        explicitConfigReads += 1;
-        return new Response(
-          JSON.stringify({
-            encoding: "base64",
-            content: Buffer.from(baseCfg(explicitConfigReads === 1 ? 3 : 7), "utf8").toString(
-              "base64",
-            ),
-          }),
-          { status: 200 },
-        );
-      }
+      if (target.includes("/orgs/acme/repos")) return handleOrgRepos();
+      const cfgRes = handleConfigRoute(target);
+      if (cfgRes) return cfgRes;
       if (target.endsWith("/graphql")) {
         const body = JSON.parse(String(init?.body ?? "{}")) as {
           readonly variables?: { readonly repo?: string };
@@ -926,49 +569,60 @@ test("createMonitorDaemon fetches repo snapshots with bounded concurrency (defau
   daemon.stop();
 });
 
-test("GitHubEtagClient refuses cross-origin Bearer leaks and aborts streaming binary downloads exceeding 10 MiB without Content-Length", async () => {
-  const seenAuth: string[] = [];
-  const client = createGitHubEtagClient({
-    token: "ghs_secretToken123",
-    fetchImpl: async (_url, init) => {
-      const headers = new Headers(init?.headers);
-      const auth = headers.get("authorization");
-      if (auth) seenAuth.push(auth);
-      let chunksEmitted = 0;
-      const body = new ReadableStream<Uint8Array>({
-        pull(controller) {
-          chunksEmitted += 1;
-          if (chunksEmitted <= 12) {
-            controller.enqueue(new Uint8Array(1024 * 1024));
-          } else {
-            controller.close();
-          }
-        },
-      });
-      return new Response(body, { status: 200 });
-    },
-  });
-
-  await assert.rejects(
-    () => client.getJson("https://evil.example/exfiltrate"),
-    /untrusted origin/u,
-  );
-  assert.equal(seenAuth.length, 0);
-
-  const downloadBinary = client.downloadBinary;
-  assert.ok(downloadBinary);
-  await assert.rejects(
-    () => downloadBinary("/repos/org/project/actions/artifacts/9/zip"),
-    /exceeds maximum size/u,
-  );
-});
-
 test("createMonitorDaemon populates hadPreviousPassingCi from GraphQL commits and preserves verified passing CI across cycles", async () => {
   const shaA = "a".repeat(40);
   const shaB = "b".repeat(40);
   const shaC = "c".repeat(40);
   const shaD = "d".repeat(40);
   let cycle = 0;
+
+  const buildPriorCiPrNodes = () => [
+    {
+      number: 11,
+      headRefOid: shaB,
+      mergeable: "MERGEABLE",
+      reviewDecision: "APPROVED",
+      ...(cycle === 1
+        ? {
+            commits: {
+              nodes: [
+                { commit: { oid: shaA, statusCheckRollup: { state: "SUCCESS" } } },
+                { commit: { oid: shaB, statusCheckRollup: { state: "FAILURE" } } },
+              ],
+            },
+          }
+        : {}),
+      reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+    },
+    {
+      number: 12,
+      headRefOid: shaC,
+      mergeable: "MERGEABLE",
+      reviewDecision: "APPROVED",
+      reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+    },
+    {
+      number: 13,
+      headRefOid: shaD,
+      mergeable: "MERGEABLE",
+      reviewDecision: "APPROVED",
+      reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+    },
+  ];
+
+  const handlePriorCiChecks = (target: string): Response | null => {
+    const checkRun = (conclusion: string) =>
+      Response.json({
+        total_count: 1,
+        check_runs: [{ name: "CI Status", status: "completed", conclusion }],
+      });
+    if (target.includes(`/commits/${shaB}/check-runs`)) return checkRun("failure");
+    if (target.includes(`/commits/${shaC}/check-runs`)) {
+      return checkRun(cycle === 1 ? "success" : "failure");
+    }
+    if (target.includes(`/commits/${shaD}/check-runs`)) return checkRun("failure");
+    return null;
+  };
 
   const daemon = createMonitorDaemon({
     repos: [{ owner: "acme", repo: "regressions", defaultBranch: "main" }],
@@ -1005,118 +659,9 @@ test("createMonitorDaemon populates hadPreviousPassingCi from GraphQL commits an
           },
         ]);
       }
-      if (target.endsWith("/graphql")) {
-        const body = JSON.parse(String(init?.body ?? "{}")) as {
-          readonly query: string;
-        };
-        if (String(body.query).includes("MonitorOpenPrs")) {
-          return Response.json({
-            data: {
-              repository: {
-                pullRequests: {
-                  pageInfo: { hasNextPage: false },
-                  nodes: [
-                    {
-                      number: 11,
-                      headRefOid: shaB,
-                      mergeable: "MERGEABLE",
-                      reviewDecision: "APPROVED",
-                      ...(cycle === 1
-                        ? {
-                            commits: {
-                              nodes: [
-                                {
-                                  commit: {
-                                    oid: shaA,
-                                    statusCheckRollup: { state: "SUCCESS" },
-                                  },
-                                },
-                                {
-                                  commit: {
-                                    oid: shaB,
-                                    statusCheckRollup: { state: "FAILURE" },
-                                  },
-                                },
-                              ],
-                            },
-                          }
-                        : {}),
-                      reviewThreads: {
-                        pageInfo: { hasNextPage: false },
-                        nodes: [],
-                      },
-                    },
-                    {
-                      number: 12,
-                      headRefOid: shaC,
-                      mergeable: "MERGEABLE",
-                      reviewDecision: "APPROVED",
-                      reviewThreads: {
-                        pageInfo: { hasNextPage: false },
-                        nodes: [],
-                      },
-                    },
-                    {
-                      number: 13,
-                      headRefOid: shaD,
-                      mergeable: "MERGEABLE",
-                      reviewDecision: "APPROVED",
-                      reviewThreads: {
-                        pageInfo: { hasNextPage: false },
-                        nodes: [],
-                      },
-                    },
-                  ],
-                },
-              },
-            },
-          });
-        }
-        return Response.json({
-          data: {
-            repository: {
-              issues: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [],
-              },
-            },
-          },
-        });
-      }
-      if (target.includes(`/commits/${shaB}/check-runs`)) {
-        return Response.json({
-          total_count: 1,
-          check_runs: [{ name: "CI Status", status: "completed", conclusion: "failure" }],
-        });
-      }
-      if (target.includes(`/commits/${shaC}/check-runs`)) {
-        return Response.json({
-          total_count: 1,
-          check_runs: [
-            {
-              name: "CI Status",
-              status: "completed",
-              conclusion: cycle === 1 ? "success" : "failure",
-            },
-          ],
-        });
-      }
-      if (target.includes(`/commits/${shaD}/check-runs`)) {
-        return Response.json({
-          total_count: 1,
-          check_runs: [{ name: "CI Status", status: "completed", conclusion: "failure" }],
-        });
-      }
-      if (target.includes("/actions/workflows/")) {
-        return new Response("Not Found", { status: 404 });
-      }
-      if (target.includes("/actions/runs")) {
-        return Response.json({ workflow_runs: [] });
-      }
-      if (target.includes("/actions/artifacts?")) {
-        return Response.json({ artifacts: [] });
-      }
-      return Response.json([]);
+      if (target.endsWith("/graphql"))
+        return mockGraphqlPrsOrEmptyIssues(init, buildPriorCiPrNodes());
+      return handlePriorCiChecks(target) ?? mockCommonActionsRoute(target) ?? Response.json([]);
     },
   });
 
@@ -1151,6 +696,49 @@ test("createMonitorDaemon includes commit status contexts and head statusCheckRo
   const sha2 = "2".repeat(40);
   let cycle = 0;
 
+  const commitStatusPrNodes = [
+    {
+      number: 21,
+      headRefOid: sha1,
+      mergeable: "MERGEABLE",
+      reviewDecision: "APPROVED",
+      commits: {
+        nodes: [
+          { commit: { oid: shaPrev, statusCheckRollup: { state: "SUCCESS" } } },
+          { commit: { oid: sha1, statusCheckRollup: { state: "FAILURE" } } },
+        ],
+      },
+      reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+    },
+    {
+      number: 22,
+      headRefOid: sha2,
+      mergeable: "MERGEABLE",
+      reviewDecision: "APPROVED",
+      reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+    },
+  ];
+
+  const handleCommitStatusRoute = (target: string): Response | null => {
+    if (target.includes(`/commits/${sha1}/check-runs`)) {
+      return Response.json({
+        total_count: 1,
+        check_runs: [{ name: "CI Status", status: "completed", conclusion: "success" }],
+      });
+    }
+    if (target.includes(`/commits/${sha2}/check-runs`)) {
+      return Response.json({ total_count: 0, check_runs: [] });
+    }
+    if (target.includes(`/commits/${sha2}/status`)) {
+      const state = cycle === 1 ? "success" : "failure";
+      return Response.json({
+        state,
+        statuses: [{ context: "ci-lanes", state, target_url: "https://ci.example/runs/22" }],
+      });
+    }
+    return null;
+  };
+
   const daemon = createMonitorDaemon({
     repos: [{ owner: "acme", repo: "commit-statuses", defaultBranch: "main" }],
     token: "ghs_commit_status_test_token",
@@ -1178,102 +766,9 @@ test("createMonitorDaemon includes commit status contexts and head statusCheckRo
           },
         ]);
       }
-      if (target.endsWith("/graphql")) {
-        const body = JSON.parse(String(init?.body ?? "{}")) as {
-          readonly query: string;
-        };
-        if (String(body.query).includes("MonitorOpenPrs")) {
-          return Response.json({
-            data: {
-              repository: {
-                pullRequests: {
-                  pageInfo: { hasNextPage: false },
-                  nodes: [
-                    {
-                      number: 21,
-                      headRefOid: sha1,
-                      mergeable: "MERGEABLE",
-                      reviewDecision: "APPROVED",
-                      // Rollup FAILURE without inline contexts while check-run passes: must NOT report READY.
-                      commits: {
-                        nodes: [
-                          {
-                            commit: {
-                              oid: shaPrev,
-                              statusCheckRollup: { state: "SUCCESS" },
-                            },
-                          },
-                          {
-                            commit: {
-                              oid: sha1,
-                              statusCheckRollup: { state: "FAILURE" },
-                            },
-                          },
-                        ],
-                      },
-                      reviewThreads: {
-                        pageInfo: { hasNextPage: false },
-                        nodes: [],
-                      },
-                    },
-                    {
-                      number: 22,
-                      headRefOid: sha2,
-                      mergeable: "MERGEABLE",
-                      reviewDecision: "APPROVED",
-                      reviewThreads: {
-                        pageInfo: { hasNextPage: false },
-                        nodes: [],
-                      },
-                    },
-                  ],
-                },
-              },
-            },
-          });
-        }
-        return Response.json({
-          data: {
-            repository: {
-              issues: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [],
-              },
-            },
-          },
-        });
-      }
-      if (target.includes(`/commits/${sha1}/check-runs`)) {
-        return Response.json({
-          total_count: 1,
-          check_runs: [{ name: "CI Status", status: "completed", conclusion: "success" }],
-        });
-      }
-      if (target.includes(`/commits/${sha2}/check-runs`)) {
-        return Response.json({ total_count: 0, check_runs: [] });
-      }
-      if (target.includes(`/commits/${sha2}/status`)) {
-        return Response.json({
-          state: cycle === 1 ? "success" : "failure",
-          statuses: [
-            {
-              context: "ci-lanes",
-              state: cycle === 1 ? "success" : "failure",
-              target_url: "https://ci.example/runs/22",
-            },
-          ],
-        });
-      }
-      if (target.includes("/actions/workflows/")) {
-        return new Response("Not Found", { status: 404 });
-      }
-      if (target.includes("/actions/runs")) {
-        return Response.json({ workflow_runs: [] });
-      }
-      if (target.includes("/actions/artifacts?")) {
-        return Response.json({ artifacts: [] });
-      }
-      return Response.json([]);
+      if (target.endsWith("/graphql"))
+        return mockGraphqlPrsOrEmptyIssues(init, commitStatusPrNodes);
+      return handleCommitStatusRoute(target) ?? mockCommonActionsRoute(target) ?? Response.json([]);
     },
   });
 
@@ -1309,6 +804,16 @@ test("createMonitorDaemon includes commit status contexts and head statusCheckRo
 
 test("createMonitorDaemon ignores empty REST commit status state=pending so check-runs-only PRs remain READY", async () => {
   const sha = "f".repeat(40);
+  const checksOnlyPrNodes = [
+    {
+      number: 31,
+      headRefOid: sha,
+      mergeable: "MERGEABLE",
+      reviewDecision: "APPROVED",
+      commits: { nodes: [{ commit: { oid: sha, statusCheckRollup: null } }] },
+      reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+    },
+  ];
   const daemon = createMonitorDaemon({
     repos: [{ owner: "acme", repo: "checks-only", defaultBranch: "main" }],
     token: "ghs_checks_only_token",
@@ -1328,47 +833,7 @@ test("createMonitorDaemon ignores empty REST commit status state=pending so chec
           },
         ]);
       }
-      if (target.endsWith("/graphql")) {
-        const body = JSON.parse(String(init?.body ?? "{}")) as {
-          readonly query: string;
-        };
-        if (String(body.query).includes("MonitorOpenPrs")) {
-          return Response.json({
-            data: {
-              repository: {
-                pullRequests: {
-                  pageInfo: { hasNextPage: false },
-                  nodes: [
-                    {
-                      number: 31,
-                      headRefOid: sha,
-                      mergeable: "MERGEABLE",
-                      reviewDecision: "APPROVED",
-                      commits: {
-                        nodes: [{ commit: { oid: sha, statusCheckRollup: null } }],
-                      },
-                      reviewThreads: {
-                        pageInfo: { hasNextPage: false },
-                        nodes: [],
-                      },
-                    },
-                  ],
-                },
-              },
-            },
-          });
-        }
-        return Response.json({
-          data: {
-            repository: {
-              issues: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [],
-              },
-            },
-          },
-        });
-      }
+      if (target.endsWith("/graphql")) return mockGraphqlPrsOrEmptyIssues(init, checksOnlyPrNodes);
       if (target.includes(`/commits/${sha}/check-runs`)) {
         return Response.json({
           total_count: 1,
@@ -1378,16 +843,7 @@ test("createMonitorDaemon ignores empty REST commit status state=pending so chec
       if (target.includes(`/commits/${sha}/status`)) {
         return Response.json({ state: "pending", statuses: [] });
       }
-      if (target.includes("/actions/workflows/")) {
-        return new Response("Not Found", { status: 404 });
-      }
-      if (target.includes("/actions/runs")) {
-        return Response.json({ workflow_runs: [] });
-      }
-      if (target.includes("/actions/artifacts?")) {
-        return Response.json({ artifacts: [] });
-      }
-      return Response.json([]);
+      return mockCommonActionsRoute(target) ?? Response.json([]);
     },
   });
 

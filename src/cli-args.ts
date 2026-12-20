@@ -5,9 +5,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
+import { parseBoundedInt } from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
+import { PACKAGE_VERSION } from "./shared/version.ts";
 
-export const VERSION = "0.1.0";
+export const VERSION = PACKAGE_VERSION;
 const DEFAULT_INTERVAL_MS = 60_000;
 
 export interface CollectionConfig {
@@ -17,11 +19,7 @@ export interface CollectionConfig {
 }
 
 function parseWholeNumber(raw: string, name: string, min: number): number {
-  const value = Number(raw);
-  if (!/^\d+$/u.test(raw.trim()) || value < min) {
-    throw new RangeError(`${name} must be a whole number >= ${min} (got "${raw}")`);
-  }
-  return value;
+  return parseBoundedInt(raw, name, { min }) ?? min;
 }
 
 /**

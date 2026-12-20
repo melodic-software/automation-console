@@ -58,6 +58,7 @@ interface LiveMonitorServerResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly close?: () => Promise<void>;
+  readonly triggerCycle?: () => void;
 }
 
 function resolveCachePath(opts: StartLiveMonitorServerOptions): string | null {
@@ -118,6 +119,7 @@ function toDashboardSnapshot(
     mainRedDurationMs: live.mainRedDurationMs,
     mainRedByRepo: live.mainRedByRepo,
     ...(live.recentRuns ? { recentRuns: live.recentRuns } : {}),
+    ...(live.revision === undefined ? {} : { revision: live.revision }),
   };
 }
 
@@ -222,5 +224,11 @@ export async function startLiveMonitorServer(
     await close();
     return { exitCode: 0, stdout, stderr: "" };
   }
-  return { exitCode: 0, stdout, stderr: "", close };
+  return {
+    exitCode: 0,
+    stdout,
+    stderr: "",
+    close,
+    triggerCycle: () => daemon.triggerEvent("manual-refresh"),
+  };
 }

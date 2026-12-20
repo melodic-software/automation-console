@@ -20,7 +20,11 @@ import {
   renderStaticReportHtml,
 } from "./html-renderer.ts";
 import type { createRequestResponder } from "./http-errors.ts";
-import type { createSnapshotRenderCache, DashboardSnapshot } from "./render-cache.ts";
+import {
+  type createSnapshotRenderCache,
+  type DashboardSnapshot,
+  getScrubbedSnapshot,
+} from "./render-cache.ts";
 import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 import { type CollectionSettingsChange, handleSettingsPost } from "./settings-route.ts";
@@ -158,6 +162,7 @@ function renderHtmlOrFragment(
 ): boolean {
   const { res, rt, responder } = ctx;
   const extras = { liveConsole: true, csrfToken: rt.csrfToken };
+  const cache = rt.ensureRenderCache(snap);
   if (url.pathname === "/report") {
     const paused = url.searchParams.get("pause") === "1";
     const reportOpts: AutomationDashboardOptions = {
@@ -168,13 +173,13 @@ function renderHtmlOrFragment(
     responder.sendResponse(
       200,
       HTML_TYPE,
-      renderStaticReportHtml(scrubSecrets(snap) as DashboardSnapshot, reportOpts),
+      renderStaticReportHtml(getScrubbedSnapshot(cache, snap), reportOpts),
     );
     return true;
   }
   if (url.pathname === "/api/fragment") {
     const fragment = renderDashboardFragment(
-      scrubSecrets(snap) as DashboardSnapshot,
+      getScrubbedSnapshot(cache, snap),
       renderOpts,
       url.searchParams,
       extras,
@@ -193,17 +198,30 @@ function renderHtmlOrFragment(
   const params = new URLSearchParams(url.searchParams);
   if (isTrends && !params.has("view")) params.set("view", "delivery");
 
-  const cache = rt.ensureRenderCache(snap);
   const renderStart = performance.now();
   const canCacheRoot = !isTrends && !url.search;
   const html =
     canCacheRoot && cache.html !== undefined
       ? cache.html
-      : renderDashboardHtml(scrubSecrets(snap) as DashboardSnapshot, renderOpts, params, extras);
+      : renderDashboardHtml(getScrubbedSnapshot(cache, snap), renderOpts, params, extras);
   if (canCacheRoot) cache.html = html;
   res.setHeader("Server-Timing", `render;dur=${(performance.now() - renderStart).toFixed(2)}`);
   responder.sendResponse(200, HTML_TYPE, html);
   return true;
+}
+
+function getCachedViewModel(
+  cache: ReturnType<ReturnType<typeof createSnapshotRenderCache>>,
+  snap: DashboardSnapshot,
+  renderOpts: AutomationDashboardOptions,
+) {
+  if (cache.viewModel === undefined) {
+    cache.viewModel = buildDashboardViewModel(getScrubbedSnapshot(cache, snap), {
+      title: "Repository automation",
+      ...renderOpts,
+    });
+  }
+  return cache.viewModel;
 }
 
 function handleBottlenecksRoute(
@@ -213,7 +231,7 @@ function handleBottlenecksRoute(
 ): void {
   const cache = ctx.rt.ensureRenderCache(snap);
   if (cache.bottlenecksJson === undefined) {
-    const vm = buildDashboardViewModel(snap, renderOpts);
+    const vm = getCachedViewModel(cache, snap, renderOpts);
     const bn = vm.snapshot.bottlenecks;
     const payload = {
       ...bn,
@@ -260,7 +278,7 @@ function handleJsonReadRoute(
   if (url.pathname === "/api/state") {
     const cache = rt.ensureRenderCache(snap);
     if (cache.stateJson === undefined) {
-      const vm = buildDashboardViewModel(snap, { title: "Repository automation", ...renderOpts });
+      const vm = getCachedViewModel(cache, snap, renderOpts);
       cache.stateJson = JSON.stringify(scrubSecrets(vm));
     }
     responder.sendResponse(200, JSON_TYPE, cache.stateJson);

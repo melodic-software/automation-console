@@ -7,6 +7,7 @@ import {
   formatVerifySummary,
   parseVerifyArgs,
   validateBottlenecksJson,
+  validateHealthJson,
   validateHtmlEndpoint,
   validateStateJson,
   verifyLiveMonitor,
@@ -14,6 +15,10 @@ import {
 
 const CLEAN_HTML =
   '<!doctype html><html lang="en"><body><section data-section="dod-scorecard"><span class="pill">Pending: 0</span></section><section data-section="spend-waste"></section></body></html>';
+
+const CLEAN_REPORT = '<!doctype html><html lang="en"><body><h1>Report</h1></body></html>';
+const CLEAN_CSS = ":root { --bg: #0f172a; } body { color: #f8fafc; }";
+const CLEAN_JS = 'import { boot } from "./app/boot.js"; boot();';
 
 const SAMPLE_SPEND_FIELDS = {
   tokenUsage: {
@@ -63,6 +68,22 @@ const SAMPLE_SPEND_FIELDS = {
     handoffReasons: {},
   },
 };
+
+const VALID_HEALTH = JSON.stringify({
+  schemaVersion: 1,
+  ok: true,
+  initializing: false,
+  cycleCount: 1,
+  observedAt: "2026-12-09T12:00:00Z",
+});
+
+const INITIALIZING_HEALTH = JSON.stringify({
+  schemaVersion: 1,
+  ok: true,
+  initializing: true,
+  cycleCount: 0,
+  observedAt: "2026-12-09T12:00:00Z",
+});
 
 const VALID_STATE = JSON.stringify({
   schemaVersion: 1,
@@ -132,26 +153,96 @@ const VALID_BOTTLENECKS = JSON.stringify({
   mainRedByRepo: [],
 });
 
-test("parseVerifyArgs parses defaults, flags, and rejects invalid URLs or latency budgets", () => {
+const VALID_STATUS = JSON.stringify({
+  schemaVersion: 1,
+  observedAt: "2026-12-09T12:00:00Z",
+  summary: { repoCount: 1 },
+  repositories: [],
+});
+
+const VALID_RUNS = JSON.stringify({ schemaVersion: 1, runs: [] });
+
+const VALID_SESSION = JSON.stringify({
+  schemaVersion: 1,
+  csrfToken: "tok_test_123",
+  allowedRepositories: [],
+});
+
+const CANONICAL_ROUTES = [
+  "/healthz",
+  "/",
+  "/trends.html",
+  "/report",
+  "/styles.css",
+  "/app.js",
+  "/api/state",
+  "/api/bottlenecks",
+  "/api/status",
+  "/api/runs",
+  "/api/session",
+];
+
+function respondRoute(pathname: string, healthPayload = VALID_HEALTH): Response {
+  const table: Record<string, string> = {
+    "/healthz": healthPayload,
+    "/": CLEAN_HTML,
+    "/trends.html": CLEAN_HTML,
+    "/report": CLEAN_REPORT,
+    "/styles.css": CLEAN_CSS,
+    "/app.js": CLEAN_JS,
+    "/api/state": VALID_STATE,
+    "/api/bottlenecks": VALID_BOTTLENECKS,
+    "/api/status": VALID_STATUS,
+    "/api/runs": VALID_RUNS,
+    "/api/session": VALID_SESSION,
+  };
+  return new Response(table[pathname] ?? "", { status: pathname in table ? 200 : 404 });
+}
+
+test("parseVerifyArgs parses defaults, --wait-ready-ms, and rejects invalid flags", () => {
   const defaults = parseVerifyArgs([]);
   assert.equal(defaults.url, DEFAULT_VERIFY_URL);
   assert.equal(defaults.maxLatencyMs, DEFAULT_MAX_LATENCY_MS);
+  assert.equal(defaults.waitReadyMs, 0);
   assert.equal(defaults.json, false);
 
   const custom = parseVerifyArgs([
     "--url",
     "http://127.0.0.1:9999/ignored-path",
     "--max-latency-ms=1200",
+    "--wait-ready-ms",
+    "3000",
     "--json",
   ]);
   assert.equal(custom.url, "http://127.0.0.1:9999");
   assert.equal(custom.maxLatencyMs, 1200);
+  assert.equal(custom.waitReadyMs, 3000);
   assert.equal(custom.json, true);
 
   assert.throws(() => parseVerifyArgs(["--url", "not-a-url"]), RangeError);
   assert.throws(() => parseVerifyArgs(["--url", "ftp://127.0.0.1"]), RangeError);
   assert.throws(() => parseVerifyArgs(["--max-latency-ms", "0"]), RangeError);
+  assert.throws(() => parseVerifyArgs(["--wait-ready-ms", "-1"]), RangeError);
   assert.throws(() => parseVerifyArgs(["--unknown"]), RangeError);
+});
+
+test("validateHealthJson flags initializing server with actionable message", () => {
+  const ready = validateHealthJson({
+    status: 200,
+    body: VALID_HEALTH,
+    latencyMs: 12,
+    maxLatencyMs: 1000,
+  });
+  assert.equal(ready.ok, true);
+
+  const init = validateHealthJson({
+    status: 200,
+    body: INITIALIZING_HEALTH,
+    latencyMs: 12,
+    maxLatencyMs: 1000,
+  });
+  assert.equal(init.ok, false);
+  assert.ok(init.errors.some((e) => e.includes("--wait-ready-ms")));
 });
 
 test("validateHtmlEndpoint enforces HTTP 200, bounded latency, Pending: 0, and zero NaN/undefined/em-dash", () => {
@@ -180,7 +271,7 @@ test("validateHtmlEndpoint enforces HTTP 200, bounded latency, Pending: 0, and z
   assert.ok(bad.errors.some((e) => e.includes("spend-waste")));
 });
 
-test("validateStateJson and validateBottlenecksJson enforce schema contracts and pendingCount === 0", () => {
+test("validateStateJson and validateBottlenecksJson enforce contracts and list pending KPI ids", () => {
   assert.equal(
     validateStateJson({
       status: 200,
@@ -195,13 +286,24 @@ test("validateStateJson and validateBottlenecksJson enforce schema contracts and
     status: 200,
     body: JSON.stringify({
       ...(JSON.parse(VALID_STATE) as Record<string, unknown>),
-      dodScorecard: { totalCount: 6, pendingCount: 1 },
+      dodScorecard: {
+        totalCount: 6,
+        pendingCount: 1,
+        items: [{ id: "merge-queue-health", status: "pending", detail: "no merge_group runs yet" }],
+      },
     }),
     latencyMs: 15,
     maxLatencyMs: 1000,
   });
   assert.equal(pendingState.ok, false);
-  assert.ok(pendingState.errors.some((e) => e.includes("dodScorecard.pendingCount 0")));
+  assert.ok(
+    pendingState.errors.some(
+      (e) =>
+        e.includes("dodScorecard.pendingCount 0") &&
+        e.includes("merge-queue-health") &&
+        e.includes("no merge_group runs yet"),
+    ),
+  );
 
   const invalidJson = validateStateJson({
     status: 200,
@@ -267,37 +369,41 @@ test("validateStateJson and validateBottlenecksJson enforce schema contracts and
   assert.ok(badBottlenecks.errors.some((e) => e.includes("wasteSummary")));
 });
 
-test("verifyLiveMonitor probes all 4 routes with injected fetchImpl and formats PASS/FAIL summary", async () => {
+test("verifyLiveMonitor probes all 11 canonical routes, waits for readiness, and formats PASS/FAIL", async () => {
   const requested: string[] = [];
+  let healthCalls = 0;
   let clock = 1000;
   const passReport = await verifyLiveMonitor({
     url: "http://127.0.0.1:8775",
     maxLatencyMs: 500,
+    waitReadyMs: 500,
     nowMs: () => {
-      clock += 25;
+      clock += 20;
       return clock;
+    },
+    sleep: async () => {
+      clock += 50;
     },
     fetchImpl: async (target) => {
       const u = new URL(String(target));
       requested.push(u.pathname);
-      if (u.pathname === "/api/state") {
-        return new Response(VALID_STATE, { status: 200 });
+      if (u.pathname === "/healthz") {
+        healthCalls += 1;
+        return respondRoute("/healthz", healthCalls === 1 ? INITIALIZING_HEALTH : VALID_HEALTH);
       }
-      if (u.pathname === "/api/bottlenecks") {
-        return new Response(VALID_BOTTLENECKS, { status: 200 });
-      }
-      return new Response(CLEAN_HTML, { status: 200 });
+      return respondRoute(u.pathname);
     },
   });
 
-  assert.deepEqual(requested, ["/", "/trends.html", "/api/state", "/api/bottlenecks"]);
+  assert.equal(healthCalls, 2);
+  assert.deepEqual(requested, ["/healthz", ...CANONICAL_ROUTES]);
   assert.equal(passReport.ok, true);
-  assert.equal(passReport.summary.passed, 4);
+  assert.equal(passReport.summary.passed, 11);
   assert.equal(passReport.summary.failed, 0);
 
   const textSummary = formatVerifySummary(passReport);
-  assert.match(textSummary, /Live Verification: PASS \(4\/4 checks\)/u);
-  assert.match(textSummary, /\[PASS\] \/api\/bottlenecks/u);
+  assert.match(textSummary, /Live Verification: PASS \(11\/11 checks\)/u);
+  assert.match(textSummary, /\[PASS\] \/api\/session/u);
   assert.doesNotMatch(textSummary, /\u2014/u);
 
   const failReport = await verifyLiveMonitor({
@@ -308,8 +414,8 @@ test("verifyLiveMonitor probes all 4 routes with injected fetchImpl and formats 
     },
   });
   assert.equal(failReport.ok, false);
-  assert.equal(failReport.summary.failed, 4);
+  assert.equal(failReport.summary.failed, 11);
   const failSummary = formatVerifySummary(failReport);
-  assert.match(failSummary, /Live Verification: FAIL \(0\/4 checks\)/u);
+  assert.match(failSummary, /Live Verification: FAIL \(0\/11 checks\)/u);
   assert.match(failSummary, /ECONNREFUSED/u);
 });
