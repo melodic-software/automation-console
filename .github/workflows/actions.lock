@@ -3,6 +3,7 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/maintenance-scan-codeql.yml': []
     '.github/workflows/on-pull-request-review.yml':
         - 'melodic-software/ci-workflows@main'
     '.github/workflows/pr-automerge-dependabot-hosted.yml': []
