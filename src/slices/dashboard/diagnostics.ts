@@ -219,6 +219,35 @@ export function worktrees(vm: Model, q: Query): Listing {
       }),
   };
 }
+function summarizeCoverageGaps(
+  gaps: ReadonlyArray<{ readonly source: string; readonly pr?: number; readonly reason: string }>,
+): string {
+  if (gaps.length <= 2) {
+    return gaps.map((g) => `${g.source}${g.pr ? ` #${g.pr}` : ""} · ${g.reason}`).join(" · ");
+  }
+  const grouped = new Map<
+    string,
+    { source: string; reason: string; prCount: number; count: number }
+  >();
+  for (const g of gaps) {
+    const key = `${g.source}\0${g.reason}`;
+    const entry = grouped.get(key) ?? { source: g.source, reason: g.reason, prCount: 0, count: 0 };
+    entry.count++;
+    if (g.pr !== undefined) entry.prCount++;
+    grouped.set(key, entry);
+  }
+  const summaries = [...grouped.values()].map((entry) => {
+    const scope =
+      entry.prCount > 0
+        ? `${entry.prCount} PR${entry.prCount === 1 ? "" : "s"}`
+        : `${entry.count}x`;
+    return `${entry.source} (${scope}) · ${entry.reason}`;
+  });
+  return summaries.length <= 2
+    ? summaries.join(" · ")
+    : `${summaries.slice(0, 2).join(" · ")} · +${summaries.length - 2} more`;
+}
+
 export function collection(vm: Model): Listing {
   const c = vm.snapshot.collector;
   const records: Row[] = [];
@@ -250,6 +279,11 @@ export function collection(vm: Model): Listing {
     const reasons = r.gaps
       ?.map((g) => `${g.source}${g.pr ? ` #${g.pr}` : ""} · ${g.reason}`)
       .join(" · ");
+    const cellEvidence = r.stale
+      ? "Using saved data"
+      : r.gaps?.length
+        ? summarizeCoverageGaps(r.gaps)
+        : "Incomplete";
     records.push({
       id: `coverage/${r.repository}`,
       filter: "Incomplete",
@@ -257,7 +291,7 @@ export function collection(vm: Model): Listing {
         r.repository,
         badge(r.stale ? "Stale" : "Partial", "warn"),
         `${r.prCount} PRs`,
-        r.stale ? "Using saved data" : (reasons ?? "Incomplete"),
+        cellEvidence,
       ],
       fields: {
         Repository: r.repository,
