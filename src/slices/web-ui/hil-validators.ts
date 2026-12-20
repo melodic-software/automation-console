@@ -1,14 +1,20 @@
 /**
- * Strict allowlists, input validators, and capability resolution for local HIL routes.
+ * Strict allowlists, input validators, and dynamic per-repo capability resolution for local HIL routes.
  */
 
 import { randomBytes, randomUUID } from "node:crypto";
 
+import {
+  resolveLifecycleStage,
+  resolveWorkflowClassification,
+} from "../../shared/taxonomy-resolver.ts";
+import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { LifecycleEvent } from "./console-types.ts";
 
 export const REPOSITORY_PATTERN =
   /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
 export const GIT_REF_PATTERN = /^(?:refs\/heads\/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
+const WORKFLOW_FILE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}\.ya?ml$/iu;
 const MAX_DISPATCH_INPUTS = 20;
 const MAX_INPUT_VALUE_LEN = 1000;
 
@@ -29,15 +35,29 @@ export const ALLOWED_HIL_WORKFLOWS = Object.freeze([
   "run-checks.yml",
 ] as const);
 
-export const ALLOWED_HIL_LABELS = Object.freeze([
-  "needs-exploration",
-  "needs-research",
-  "needs-simplification",
-  "needs-owner-decision",
-  "needs-human",
-  "agent-ready",
-  "do-not-merge",
-] as const);
+interface HilLabelPolicy {
+  readonly name: string;
+  readonly allowedTargets: readonly ("issue" | "pull_request")[];
+}
+
+const BOTH_TARGETS = Object.freeze(["issue", "pull_request"] as const);
+const PR_ONLY_TARGETS = Object.freeze(["pull_request"] as const);
+const lp = (name: string, allowedTargets: readonly ("issue" | "pull_request")[]): HilLabelPolicy =>
+  Object.freeze({ name, allowedTargets });
+
+const DEFAULT_HIL_LABEL_POLICIES: readonly HilLabelPolicy[] = Object.freeze([
+  lp("needs-exploration", BOTH_TARGETS),
+  lp("needs-research", BOTH_TARGETS),
+  lp("needs-prototype", BOTH_TARGETS),
+  lp("needs-simplification", BOTH_TARGETS),
+  lp("session-owned", BOTH_TARGETS),
+  lp("needs-human", PR_ONLY_TARGETS),
+  lp("do-not-merge", PR_ONLY_TARGETS),
+]);
+
+export const ALLOWED_HIL_LABELS = Object.freeze(
+  DEFAULT_HIL_LABEL_POLICIES.map((p) => p.name),
+) as readonly string[];
 
 export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
   "issue-number",
@@ -65,18 +85,6 @@ export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
   "reason",
 ] as const);
 
-export const WORKFLOW_STAGE_MAP: Readonly<Record<string, string>> = Object.freeze({
-  "explore.yml": "dossier",
-  "research.yml": "dossier",
-  "triage-work-item.yml": "intake",
-  "implement-work-item.yml": "work",
-  "review-pull-request.yml": "pr-pipeline",
-  "run-checks.yml": "pr-pipeline",
-  "unblock-pull-request.yml": "unblock",
-  "merge-pull-request.yml": "merge",
-  "admit-work-items.yml": "sweep",
-});
-
 export interface HilExecFileResult {
   readonly stdout?: string | undefined;
   readonly stderr?: string | undefined;
@@ -94,8 +102,11 @@ export interface HilRouteOptions {
   readonly allowSignal?: boolean | undefined;
   readonly allowedRepositories?: readonly string[] | undefined;
   readonly allowedWorkflows?: readonly string[] | undefined;
+  readonly allowedLabels?: readonly (string | HilLabelPolicy)[] | undefined;
+  readonly allowedIssueFields?: Readonly<Record<string, readonly string[]>> | undefined;
   readonly allowedRefs?: readonly string[] | undefined;
   readonly allowedDispatchInputs?: readonly string[] | undefined;
+  readonly getRepoConventions?: (() => readonly RepoConventionSummary[]) | undefined;
   readonly execFileImpl?: HilExecFileImpl | undefined;
   readonly nowIso?: (() => string) | undefined;
 }
@@ -108,36 +119,125 @@ export function isValidRepositoryName(value: unknown): value is string {
   return typeof value === "string" && REPOSITORY_PATTERN.test(value) && !value.includes("..");
 }
 
+function isValidWorkflowFileName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    !value.includes("..") &&
+    !/[/\\]/u.test(value) &&
+    WORKFLOW_FILE_PATTERN.test(value)
+  );
+}
+
 export function isValidGitRef(
   value: unknown,
   allowedRefs: readonly string[] | undefined,
 ): value is string {
-  if (typeof value !== "string") return false;
-  if (
-    value.startsWith("-") ||
-    value.includes("..") ||
-    value.includes("//") ||
-    value.endsWith("/") ||
-    value.endsWith(".lock")
-  ) {
-    return false;
-  }
-  if (!GIT_REF_PATTERN.test(value)) return false;
-  if (allowedRefs && allowedRefs.length > 0 && !allowedRefs.includes(value)) {
-    return false;
-  }
-  return true;
+  if (typeof value !== "string" || !GIT_REF_PATTERN.test(value)) return false;
+  if (/^-|\.\.|\/\/|\/$|\.lock$/u.test(value)) return false;
+  return !allowedRefs?.length || allowedRefs.includes(value);
 }
 
 export function resolveAllowedSet(
   canonical: readonly string[],
   override: readonly string[] | undefined,
 ): ReadonlySet<string> {
-  if (!override || override.length === 0) {
-    return new Set(canonical);
-  }
+  if (!override?.length) return new Set(canonical);
   const canonicalSet = new Set(canonical);
   return new Set(override.filter((item) => canonicalSet.has(item)));
+}
+
+export function resolveWorkflowsForRepo(
+  repository: string,
+  hil: HilRouteOptions | undefined,
+  conventions: readonly RepoConventionSummary[] = [],
+): readonly string[] {
+  if (hil?.allowedWorkflows && hil.allowedWorkflows.length > 0) {
+    return Object.freeze(
+      [...new Set(hil.allowedWorkflows.filter(isValidWorkflowFileName))].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    );
+  }
+  const merged = new Set<string>(ALLOWED_HIL_WORKFLOWS);
+  const canonicalSet = new Set<string>(ALLOWED_HIL_WORKFLOWS);
+  const match = conventions.find((c) => c.repository.toLowerCase() === repository.toLowerCase());
+  for (const wf of match?.discoveredWorkflows ?? []) {
+    if (wf.state !== "active" || !isValidWorkflowFileName(wf.fileName)) continue;
+    const classified = resolveWorkflowClassification({ stem: wf.stem });
+    if (canonicalSet.has(wf.fileName) || classified?.lifecycleStage) {
+      merged.add(wf.fileName);
+    }
+  }
+  return Object.freeze([...merged].sort((a, b) => a.localeCompare(b)));
+}
+
+function parseCustomLabelPolicy(
+  entry: string | HilLabelPolicy,
+  defaultByName: ReadonlyMap<string, HilLabelPolicy>,
+): HilLabelPolicy | null {
+  if (typeof entry === "string") {
+    const clean = entry.trim();
+    if (!clean) return null;
+    return defaultByName.get(clean) ?? { name: clean, allowedTargets: ["issue", "pull_request"] };
+  }
+  const clean = entry.name.trim();
+  return clean ? { name: clean, allowedTargets: [...entry.allowedTargets] } : null;
+}
+
+export function resolveLabelPoliciesForRepo(
+  repository: string,
+  hil: HilRouteOptions | undefined,
+  conventions: readonly RepoConventionSummary[] = [],
+): readonly HilLabelPolicy[] {
+  if (hil?.allowedLabels && hil.allowedLabels.length > 0) {
+    const defaultByName = new Map(DEFAULT_HIL_LABEL_POLICIES.map((p) => [p.name, p] as const));
+    const out: HilLabelPolicy[] = [];
+    for (const entry of hil.allowedLabels) {
+      const parsed = parseCustomLabelPolicy(entry, defaultByName);
+      if (parsed) out.push(parsed);
+    }
+    return Object.freeze(out);
+  }
+  const match = conventions.find((c) => c.repository.toLowerCase() === repository.toLowerCase());
+  const discovered = match?.discoveredLabels;
+  if (discovered && discovered.length > 0) {
+    const liveNames = new Set(discovered.map((l) => l.name.toLowerCase()));
+    const filtered = DEFAULT_HIL_LABEL_POLICIES.filter((p) => liveNames.has(p.name.toLowerCase()));
+    if (filtered.length > 0) return Object.freeze(filtered);
+  }
+  return DEFAULT_HIL_LABEL_POLICIES;
+}
+
+function validateSingleDispatchInput(
+  key: string,
+  val: unknown,
+  allowedKeys: ReadonlySet<string>,
+): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+  if (!allowedKeys.has(key)) {
+    return { ok: false, error: `Input key "${key}" is not allowlisted` };
+  }
+  const isScalar =
+    typeof val === "string" ||
+    typeof val === "boolean" ||
+    (typeof val === "number" && Number.isFinite(val));
+  if (!isScalar) {
+    return { ok: false, error: `Input "${key}" must be a scalar value` };
+  }
+  const strVal = String(val);
+  if (strVal.length > MAX_INPUT_VALUE_LEN || /[\0\r\n]/u.test(strVal)) {
+    return { ok: false, error: `Input "${key}" contains invalid characters or length` };
+  }
+  if (
+    (key === "issue-number" || key === "pr-number") &&
+    strVal !== "" &&
+    !/^[1-9]\d{0,7}$/u.test(strVal)
+  ) {
+    return { ok: false, error: `Input "${key}" must be a positive integer` };
+  }
+  if (key === "head-sha" && strVal !== "" && !/^[0-9a-f]{40}$/u.test(strVal)) {
+    return { ok: false, error: 'Input "head-sha" must be a 40-hex commit SHA' };
+  }
+  return { ok: true, value: strVal };
 }
 
 export function validateDispatchInputs(
@@ -156,49 +256,56 @@ export function validateDispatchInputs(
   }
   const out: Record<string, string> = {};
   for (const [key, val] of entries) {
-    if (!allowedKeys.has(key)) {
-      return { ok: false, error: `Input key "${key}" is not allowlisted` };
-    }
-    if (
-      typeof val !== "string" &&
-      !(typeof val === "number" && Number.isFinite(val)) &&
-      typeof val !== "boolean"
-    ) {
-      return { ok: false, error: `Input "${key}" must be a scalar value` };
-    }
-    const strVal = String(val);
-    if (strVal.length > MAX_INPUT_VALUE_LEN || /[\0\r\n]/u.test(strVal)) {
-      return {
-        ok: false,
-        error: `Input "${key}" contains invalid characters or length`,
-      };
-    }
-    if (
-      (key === "issue-number" || key === "pr-number") &&
-      strVal !== "" &&
-      !/^[1-9]\d{0,7}$/u.test(strVal)
-    ) {
-      return { ok: false, error: `Input "${key}" must be a positive integer` };
-    }
-    if (key === "head-sha" && strVal !== "" && !/^[0-9a-f]{40}$/u.test(strVal)) {
-      return {
-        ok: false,
-        error: 'Input "head-sha" must be a 40-hex commit SHA',
-      };
-    }
-    out[key] = strVal;
+    const check = validateSingleDispatchInput(key, val, allowedKeys);
+    if (!check.ok) return check;
+    out[key] = check.value;
   }
   return { ok: true, inputs: out };
 }
 
-export function buildHilCapabilities(hil: HilRouteOptions | undefined) {
+function collectAllowedLabelsUnion(
+  allowedLabelsByRepo: Readonly<Record<string, readonly HilLabelPolicy[]>>,
+  hil: HilRouteOptions | undefined,
+  conventions: readonly RepoConventionSummary[],
+): readonly string[] {
+  const unionLabels = new Set<string>();
+  for (const policies of Object.values(allowedLabelsByRepo)) {
+    for (const policy of policies) unionLabels.add(policy.name);
+  }
+  if (unionLabels.size === 0) {
+    for (const policy of resolveLabelPoliciesForRepo("", hil, conventions)) {
+      unionLabels.add(policy.name);
+    }
+  }
+  return [...unionLabels];
+}
+
+export function buildHilCapabilities(
+  hil: HilRouteOptions | undefined,
+  conventions: readonly RepoConventionSummary[] = [],
+) {
   const allowedRepos = (hil?.allowedRepositories ?? []).filter(isValidRepositoryName);
   const enabled = (hil?.enabled ?? true) && allowedRepos.length > 0;
+  const allowedWorkflowsByRepo: Record<string, readonly string[]> = {};
+  const allowedLabelsByRepo: Record<string, readonly HilLabelPolicy[]> = {};
+  const baseWorkflows = hil?.allowedWorkflows?.length
+    ? hil.allowedWorkflows.filter(isValidWorkflowFileName)
+    : ALLOWED_HIL_WORKFLOWS;
+  const unionWorkflows = new Set<string>(baseWorkflows);
+  for (const repo of allowedRepos) {
+    const repoWfs = resolveWorkflowsForRepo(repo, hil, conventions);
+    allowedWorkflowsByRepo[repo] = repoWfs;
+    for (const wf of repoWfs) unionWorkflows.add(wf);
+    allowedLabelsByRepo[repo] = resolveLabelPoliciesForRepo(repo, hil, conventions);
+  }
   return {
     dispatch: enabled && (hil?.allowDispatch ?? true),
     signal: enabled && (hil?.allowSignal ?? true),
     allowedRepos,
-    allowedWorkflows: [...resolveAllowedSet(ALLOWED_HIL_WORKFLOWS, hil?.allowedWorkflows)],
+    allowedWorkflows: [...unionWorkflows].sort((a, b) => a.localeCompare(b)),
+    allowedWorkflowsByRepo,
+    allowedLabels: collectAllowedLabelsUnion(allowedLabelsByRepo, hil, conventions),
+    allowedLabelsByRepo,
   };
 }
 
@@ -218,6 +325,8 @@ export function buildDispatchLifecycleEvent(params: {
   const issueNum = params.inputs["issue-number"];
   const itemPath = prNum ? `pull/${prNum}` : issueNum ? `issues/${issueNum}` : "actions";
   const wfUrl = `https://github.com/${params.repository}/actions/workflows/${params.workflow}`;
+  const resolvedStage =
+    resolveLifecycleStage("", params.workflow) ?? params.workflow.replace(/\.ya?ml$/iu, "");
   return {
     schemaVersion: 1,
     eventId,
@@ -225,7 +334,7 @@ export function buildDispatchLifecycleEvent(params: {
     timestamp: params.nowIso,
     traceparent: createTraceparent(),
     repository: params.repository,
-    stage: WORKFLOW_STAGE_MAP[params.workflow] ?? params.workflow.replace(/\.ya?ml$/u, ""),
+    stage: resolvedStage,
     status: "queued",
     workItemRef: {
       provider: "github",
@@ -247,8 +356,10 @@ export function buildSignalLifecycleEvent(params: {
   readonly repository: string;
   readonly targetKind: "issue" | "pull_request";
   readonly targetNumber: number;
-  readonly action: "add-label" | "remove-label";
-  readonly label: string;
+  readonly action: "add-label" | "remove-label" | "set-field";
+  readonly label?: string;
+  readonly field?: string;
+  readonly value?: string;
   readonly nowIso: string;
 }): LifecycleEvent {
   const eventId = `signal-${randomUUID()}`;
@@ -257,7 +368,7 @@ export function buildSignalLifecycleEvent(params: {
   return {
     schemaVersion: 1,
     eventId,
-    eventType: params.action === "add-label" ? "signal.applied" : "signal.removed",
+    eventType: params.action === "remove-label" ? "signal.removed" : "signal.applied",
     timestamp: params.nowIso,
     traceparent: createTraceparent(),
     repository: params.repository,
@@ -275,7 +386,8 @@ export function buildSignalLifecycleEvent(params: {
       targetKind: params.targetKind,
       targetNumber: params.targetNumber,
       action: params.action,
-      label: params.label,
+      ...(params.label ? { label: params.label } : {}),
+      ...(params.field ? { field: params.field, value: params.value } : {}),
     },
   };
 }

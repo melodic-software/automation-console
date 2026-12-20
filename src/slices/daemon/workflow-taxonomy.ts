@@ -1,6 +1,13 @@
 /**
- * Wave 1-2 workflow stem to canonical lifecycle stage and auxiliary eval/maintenance mappings.
+ * Backward-compatible workflow taxonomy adapter over `src/shared/taxonomy-resolver.ts`.
  */
+
+import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import {
+  type ResolvedWorkflowClassification,
+  resolveWorkflowClassification,
+} from "../../shared/taxonomy-resolver.ts";
+import type { OrgRegistrySnapshot } from "../../shared/types.ts";
 
 export const AUTOMATION_WORKFLOW_MAP: Readonly<
   Record<
@@ -17,26 +24,10 @@ export const AUTOMATION_WORKFLOW_MAP: Readonly<
     lane: "work-triage",
     capability: "work-triage",
   }),
-  "work-triage": Object.freeze({
-    stage: "intake",
-    lane: "work-triage",
-    capability: "work-triage",
-  }),
-  explore: Object.freeze({
-    stage: "dossier",
-    lane: "exploration",
-    capability: "exploration",
-  }),
-  exploration: Object.freeze({
-    stage: "dossier",
-    lane: "exploration",
-    capability: "exploration",
-  }),
-  research: Object.freeze({
-    stage: "dossier",
-    lane: "research",
-    capability: "research",
-  }),
+  "work-triage": Object.freeze({ stage: "intake", lane: "work-triage", capability: "work-triage" }),
+  explore: Object.freeze({ stage: "dossier", lane: "exploration", capability: "exploration" }),
+  exploration: Object.freeze({ stage: "dossier", lane: "exploration", capability: "exploration" }),
+  research: Object.freeze({ stage: "dossier", lane: "research", capability: "research" }),
   "implement-work-item": Object.freeze({
     stage: "work",
     lane: "work-implementation",
@@ -203,3 +194,11 @@ export const AI_WORKFLOW_MAP: Readonly<
     category: "maintenance" as const,
   }),
 });
+
+/** Classify any workflow path or stem against explicit rules and the live org vocabulary. */
+export function classifyWorkflowStem(
+  stem: string,
+  registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
+): ResolvedWorkflowClassification | null {
+  return resolveWorkflowClassification({ stem }, registry);
+}

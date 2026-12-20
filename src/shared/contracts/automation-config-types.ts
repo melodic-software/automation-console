@@ -126,9 +126,12 @@ export interface ResolvedAutomationConfig {
       readonly maxWorkflowLines?: number | undefined;
       readonly requireJobTimeout?: RatchetMode | undefined;
       readonly requireShaPins?: RatchetMode | undefined;
+      readonly requireShaPinsStrict?: boolean | undefined;
       readonly banLegacyGithubJs?: RatchetMode | undefined;
       readonly contextBudgetsKb: Readonly<Record<string, number>>;
     };
+    readonly runChecks?: Readonly<Record<string, string | number | boolean>> | undefined;
+    readonly staticAnalysis?: Readonly<Record<string, unknown>> | undefined;
   };
   readonly execution: {
     readonly catalogRef: string;
@@ -139,6 +142,7 @@ export interface ResolvedAutomationConfig {
     readonly promptOverrides: Readonly<Record<string, string>>;
   };
   readonly stages: Readonly<Record<string, StagePolicyEntry>>;
+  readonly explicitStages: Readonly<Record<string, StagePolicyEntry>>;
   readonly pipeline: {
     readonly executionMode: PipelineExecutionMode;
     readonly stageOrder: readonly string[];

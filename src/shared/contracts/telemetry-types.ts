@@ -43,12 +43,17 @@ export interface AutomationSpanAttributeInput {
   readonly model: string;
   readonly genAiSystem?: string | undefined;
   readonly turnsUsed: number;
+  readonly maxTurns?: number | undefined;
+  readonly costUsd?: number | undefined;
   readonly durationMs: number;
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheReadTokens?: number | undefined;
   readonly cacheWriteTokens?: number | undefined;
   readonly reasoningTokens?: number | undefined;
+  readonly entityKind?: string | undefined;
+  readonly entityId?: string | undefined;
+  readonly repository?: string | undefined;
 }
 
 export type TelemetryPrimitive = string | number | boolean;
@@ -246,7 +251,7 @@ export interface LifecycleEvent {
   readonly repository: string;
   readonly stage: string;
   readonly status: LifecycleEventStatus;
-  readonly workItemRef: WorkItemRef;
+  readonly workItemRef?: WorkItemRef | undefined;
   readonly changeRef?: ChangeRef | undefined;
   readonly runRef: RunRef;
   readonly humanActionRequired?: HumanActionRequired | undefined;

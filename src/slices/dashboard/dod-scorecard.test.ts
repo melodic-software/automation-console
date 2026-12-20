@@ -273,3 +273,123 @@ test("dashboard repository scoping attributes canonical lifecycle spans by expli
   assert.match(html, /lane-outcome\.work-implementation/u);
   assert.match(html, /1 spans explicitly name this repository/u);
 });
+
+test("DoD scorecard handles clean 0-PR pr-ci-reliability, per-repo stalled ready issues, and incomplete main-red", async () => {
+  const { computeFleetStatus } = await import("../status/index.ts");
+  const observedAt = "2026-12-16T06:00:00Z";
+  const prSpanTrace = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "a".repeat(32),
+        spanId: "b".repeat(16),
+        lane: "pull-request-review",
+        stage: "pr-pipeline",
+        outcome: "success",
+        durationMs: 12_000,
+        recordedAt: observedAt,
+      },
+    ],
+    { observedAt },
+  );
+
+  const zeroPrCleanVm = buildDashboardViewModel(
+    {
+      status: computeFleetStatus(
+        [
+          {
+            owner: "acme",
+            repo: "clean",
+            observedAt,
+            prs: [],
+            openReadyIssues: 0,
+            activeWipSlots: 0,
+          },
+        ],
+        { observedAt },
+      ),
+      traces: prSpanTrace,
+      bottlenecks: analyzeBottlenecks({ observedAt, events: [] }),
+    },
+    { generatedAt: observedAt },
+  );
+  assert.equal(
+    zeroPrCleanVm.dodScorecard.items.find((i) => i.id === "pr-ci-reliability")?.status,
+    "pass",
+  );
+
+  const stalledOneRepoVm = buildDashboardViewModel(
+    {
+      status: computeFleetStatus(
+        [
+          {
+            owner: "acme",
+            repo: "stalled",
+            observedAt,
+            prs: [],
+            openReadyIssues: 2,
+            activeWipSlots: 0,
+          },
+          {
+            owner: "acme",
+            repo: "busy",
+            observedAt,
+            openReadyIssues: 0,
+            activeWipSlots: 1,
+            prs: [
+              {
+                number: 1,
+                headSha: "a".repeat(40),
+                baseRef: "main",
+                state: "OPEN",
+                isDraft: false,
+                mergeable: "MERGEABLE",
+                reviewDecision: "APPROVED",
+                checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
+                unresolvedThreads: [],
+                hadPreviousPassingCi: true,
+                ownerGatePending: false,
+              },
+            ],
+          },
+        ],
+        { observedAt },
+      ),
+      bottlenecks: analyzeBottlenecks({ observedAt, events: [] }),
+    },
+    { generatedAt: observedAt },
+  );
+  const burndown = stalledOneRepoVm.dodScorecard.items.find((i) => i.id === "issue-burndown");
+  assert.equal(burndown?.status, "fail");
+  assert.match(burndown?.detail ?? "", /stalled: acme\/stalled/u);
+
+  const incompleteRedVm = buildDashboardViewModel(
+    {
+      bottlenecks: analyzeBottlenecks({
+        observedAt,
+        events: [{ kind: "merge-queue", evicted: false, residencyMs: 10_000 }],
+        mainRedDurationMs: null,
+        mainRedIncompleteRepos: ["acme/truncated"],
+        mainRedByRepo: [
+          {
+            repository: "acme/red",
+            durationMs: 1_200_000,
+            intervals: [{ startAt: observedAt, endAt: observedAt, durationMs: 1_200_000 }],
+          },
+        ],
+      }),
+      mainRedDurationMs: null,
+      mainRedByRepo: [
+        {
+          repository: "acme/red",
+          durationMs: 1_200_000,
+          intervals: [{ startAt: observedAt, endAt: observedAt, durationMs: 1_200_000 }],
+        },
+      ],
+    },
+    { generatedAt: observedAt },
+  );
+  const mqCard = incompleteRedVm.dodScorecard.items.find((i) => i.id === "merge-queue-health");
+  assert.equal(mqCard?.status, "fail");
+  assert.match(mqCard?.detail ?? "", /acme\/truncated/u);
+});

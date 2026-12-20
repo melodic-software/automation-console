@@ -98,6 +98,7 @@ function mergeSpanNodes(
   const entityKind = primary.entityKind ?? secondary.entityKind;
   const entityId = primary.entityId ?? secondary.entityId;
   const repository = primary.repository ?? secondary.repository;
+  const runId = primary.runId ?? secondary.runId;
 
   return {
     source: existing.source === "otlp" || incomingSource === "otlp" ? "otlp" : "lane-outcome",
@@ -111,6 +112,7 @@ function mergeSpanNodes(
       durationMs,
       recordedAt: primary.recordedAt || secondary.recordedAt,
       ...(repository ? { repository } : {}),
+      ...(runId ? { runId } : {}),
       ...(entityKind ? { entityKind } : {}),
       ...(entityId ? { entityId } : {}),
     }),
@@ -164,8 +166,15 @@ function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanN
               typeof repoAttr === "string" && repoAttr.trim() !== "" ? repoAttr.trim() : undefined;
             const startMs = parseUnixNanoMs(sp.startTimeUnixNano);
             const endMs = parseUnixNanoMs(sp.endTimeUnixNano);
-            const durationMs =
+            const spanDurationMs =
               startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : null;
+            const rawAttrDur =
+              attrs["automation.duration_ms"] === undefined
+                ? Number.NaN
+                : Number(attrs["automation.duration_ms"]);
+            const attrDurationMs =
+              Number.isFinite(rawAttrDur) && rawAttrDur >= 0 ? rawAttrDur : null;
+            const durationMs = spanDurationMs ?? attrDurationMs;
             const spStatus = asRecord(sp.status);
             const runIdAttr = attrs["automation.run_id"] ?? attrs["cicd.pipeline.run.id"];
             const entity = sanitizeEntityPair(
@@ -184,7 +193,11 @@ function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanN
                     : null,
                 name: typeof sp.name === "string" ? sp.name : "span",
                 stage: attrs["automation.stage"] ?? attrs["cicd.pipeline.stage"] ?? "",
-                lane: attrs["automation.capability"] ?? attrs["cicd.pipeline.task.name"] ?? "",
+                lane:
+                  attrs["automation.lane"] ??
+                  attrs["automation.capability"] ??
+                  attrs["cicd.pipeline.task.name"] ??
+                  "",
                 status:
                   attrs["automation.status"] ??
                   attrs["cicd.pipeline.task.run.result"] ??

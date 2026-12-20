@@ -253,7 +253,7 @@ test("switching collection off persists, stops event cycles, and survives a rest
       cacheFilePath: files.cacheFilePath,
     });
     await first.start();
-    const paused = first.updateSettings({ enabled: false });
+    const paused = first.updateSettings({ kind: "patch", enabled: false });
     assert.equal(paused.collector.collection?.state, "paused");
     assert.equal(paused.collector.collection?.source, "app");
     const saved = JSON.parse(readFileSync(files.settings, "utf8")) as {
@@ -282,13 +282,16 @@ test("switching collection off persists, stops event cycles, and survives a rest
     assert.equal(startState.collector.pollIntervalMs, 120_000);
 
     const resumed = once(restarted.events, "update");
-    restarted.updateSettings({ enabled: true, pollIntervalMs: 300_000 });
+    restarted.updateSettings({ kind: "patch", enabled: true, pollIntervalMs: 300_000 });
     await resumed;
     assert.equal(restarted.getState().collector.cycleCount, 1);
     assert.equal(restarted.getState().collector.pollIntervalMs, 300_000);
-    assert.throws(() => restarted.updateSettings({ pollIntervalMs: 5000 }), RangeError);
+    assert.throws(
+      () => restarted.updateSettings({ kind: "patch", pollIntervalMs: 5000 }),
+      RangeError,
+    );
 
-    const reset = restarted.updateSettings({ reset: true });
+    const reset = restarted.updateSettings({ kind: "reset" });
     assert.equal(reset.collector.collection?.source, "config");
     assert.equal(reset.collector.pollIntervalMs, 120_000);
     assert.equal(existsSync(files.settings), false);

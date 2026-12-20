@@ -1,11 +1,9 @@
 /**
- * CLI I/O adapter for `automation-console dashboard` (file input/output + live auto-refreshing loopback server).
- * Keeps `src/cli.ts` strictly <400 LOC and keeps `src/slices/dashboard/` strictly zero-I/O.
+ * CLI I/O adapter for `automation-console dashboard` (file input/output, `--demo`, and live loopback server).
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import process from "node:process";
 
 import type { CollectionConfig } from "./cli-args.ts";
 import {
@@ -13,12 +11,15 @@ import {
   parseDashboardPort,
   parseDashboardTheme,
 } from "./cli-dashboard-input.ts";
-import { bridgeDaemonEventsToSse, buildLiveServerExtensions } from "./cli-live-events.ts";
+import { loadDemoDashboardInput } from "./cli-demo.ts";
+import { buildLiveServerExtensions } from "./cli-live-events.ts";
+import { startLiveMonitorServer } from "./cli-serve.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type {
   AutomationDashboardInput,
   AutomationDashboardOptions,
   MonitoredRepoConfig,
+  RepoConventionSummary,
   RepoSnapshotInput,
 } from "./shared/types.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
@@ -28,7 +29,6 @@ import {
   filterRecordsSince,
   parseSinceCutoff,
   readJsonlRecords,
-  resolveDefaultArtifactCachePath,
 } from "./slices/daemon/index.ts";
 import {
   AUTOMATION_LIFECYCLE_STAGES,
@@ -37,9 +37,10 @@ import {
 } from "./slices/dashboard/index.ts";
 import { computeFleetStatus } from "./slices/status/index.ts";
 import { queryTraces } from "./slices/trace/index.ts";
-import { startDashboardServer } from "./slices/web-ui/index.ts";
+import { assertLoopbackHost, startDashboardServer } from "./slices/web-ui/index.ts";
 
 export interface RunDashboardCliOptions {
+  readonly demo?: boolean;
   readonly inputPath?: string;
   readonly snapshotPath?: string;
   readonly telemetryPath?: string;
@@ -57,6 +58,7 @@ export interface RunDashboardCliOptions {
   readonly perfBudgetMs?: number;
   readonly observedAt: string;
   readonly org?: string;
+  readonly registryRepo?: string;
   readonly since?: string;
   readonly tokenCmd?: string;
   readonly reposRoot?: string;
@@ -98,126 +100,61 @@ export async function runDashboardCommand(
   opts: RunDashboardCliOptions,
 ): Promise<DashboardCliResult> {
   const theme = parseDashboardTheme(opts.themeRaw);
+  if (opts.serve) assertLoopbackHost(opts.host);
   const sinceCutoffMs = parseSinceCutoff(opts.since)?.ms ?? null;
   const hasLiveTarget = Boolean(opts.org) || opts.configuredRepos.length > 0;
-  const isLiveServe = opts.serve && !opts.inputPath && !opts.snapshotPath && hasLiveTarget;
+  const isLiveServe =
+    opts.serve && !opts.demo && !opts.inputPath && !opts.snapshotPath && hasLiveTarget;
 
   if (isLiveServe) {
     const port = parseDashboardPort(opts.portRaw);
-    const cacheFilePath =
-      opts.cacheFilePath === undefined
-        ? opts.fetchImpl || process.env.NODE_TEST_CONTEXT
-          ? null
-          : resolveDefaultArtifactCachePath()
-        : opts.cacheFilePath;
-    const daemon = createMonitorDaemon({
-      repos: opts.configuredRepos,
-      ...(opts.org ? { org: opts.org } : {}),
-      ...(opts.since ? { since: opts.since } : {}),
-      ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
-      ...opts.collection,
-      cacheFilePath,
+    return startLiveMonitorServer({
+      kind: "dashboard-serve",
+      host: opts.host,
+      port,
+      once: opts.once,
+      pretty: opts.pretty,
+      ndjson: opts.ndjson,
+      collection: opts.collection,
       log: opts.log,
-      ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
-      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-      ...(opts.token === undefined ? {} : { token: opts.token }),
+      renderOptions: {
+        ...(opts.title ? { title: opts.title } : {}),
+        ...(theme ? { theme } : {}),
+      },
+      configuredRepos: opts.configuredRepos,
+      ...(opts.org ? { org: opts.org } : {}),
+      ...(opts.registryRepo ? { registryRepo: opts.registryRepo } : {}),
+      ...(opts.since ? { since: opts.since } : {}),
       ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
+      ...(opts.telemetryPath ? { telemetryPath: opts.telemetryPath } : {}),
+      ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
       ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
       ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
       ...(opts.runGit ? { runGit: opts.runGit } : {}),
+      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      ...(opts.token === undefined ? {} : { token: opts.token }),
+      ...(opts.cacheFilePath === undefined ? {} : { cacheFilePath: opts.cacheFilePath }),
+      ...(opts.lifecycleEventsPath ? { lifecycleEventsPath: opts.lifecycleEventsPath } : {}),
+      ...(opts.runArtifactsDir ? { runArtifactsDir: opts.runArtifactsDir } : {}),
+      ...(opts.hilRepos ? { hilRepos: opts.hilRepos } : {}),
     });
-
-    if (opts.once) {
-      await daemon.start();
-    }
-    const liveRenderOptions: AutomationDashboardOptions = {
-      ...(opts.title ? { title: opts.title } : {}),
-      ...(theme ? { theme } : {}),
-      refreshIntervalSec: Math.max(1, Math.round(opts.collection.pollIntervalMs / 1000)),
-      apiStateUrl: "/api/state",
-    };
-
-    let server: Awaited<ReturnType<typeof startDashboardServer>>;
-    try {
-      server = await startDashboardServer({
-        host: opts.host,
-        port,
-        getSnapshot: () => {
-          const live = daemon.getState();
-          return {
-            status: live.status,
-            bottlenecks: live.bottlenecks,
-            traces: live.traces,
-            worktrees: live.worktrees,
-            budget: live.budget,
-            history: live.history,
-            repoConventions: live.repoConventions,
-            collector: live.collector,
-            mainRedDurationMs: live.mainRedDurationMs,
-            mainRedByRepo: live.mainRedByRepo,
-          };
-        },
-        renderOptions: liveRenderOptions,
-        updateCollection: (change) => {
-          daemon.updateSettings(change);
-        },
-        ...buildLiveServerExtensions(opts),
-      });
-    } catch (error) {
-      daemon.stop();
-      throw error;
-    }
-
-    const unbridgeEvents = bridgeDaemonEventsToSse(daemon.events, server.publishEvent);
-    if (!opts.once) {
-      void daemon.start().catch((error: unknown) => {
-        const message = daemon.recordError(error);
-        process.stderr.write(`automation-console daemon startup error: ${message}\n`);
-      });
-    }
-
-    let closed = false;
-    const close = async (): Promise<void> => {
-      if (closed) return;
-      closed = true;
-      unbridgeEvents();
-      await server.close();
-      daemon.stop();
-    };
-
-    const initialState = daemon.getState();
-    const initialCycleCount = initialState.collector.cycleCount ?? 0;
-    const pollIntervalMs = initialState.collector.pollIntervalMs ?? opts.collection.pollIntervalMs;
-    const payload = {
-      kind: "dashboard-serve",
-      live: true,
-      initializing: initialCycleCount === 0,
-      cycleCount: initialCycleCount,
-      url: server.url,
-      host: server.host,
-      port: server.port,
-      pollIntervalMs,
-      collection: initialState.collector.collection?.state ?? "active",
-      ...(opts.org ? { org: opts.org } : {}),
-      observedAt: initialState.status.observedAt,
-      repoCount: initialState.status.summary.repoCount,
-      stageCount: AUTOMATION_LIFECYCLE_STAGES.length,
-    };
-    const stdout = opts.pretty
-      ? `Repository automation live dashboard at ${escapeTableCell(server.url)} (refresh ${Math.round(pollIntervalMs / 1000)}s)\n`
-      : formatSchemaJson(payload, { ndjson: opts.ndjson });
-
-    return finalizeServeResult(opts.once, stdout, close);
   }
 
-  const renderOptions: AutomationDashboardOptions = {
-    ...(opts.title ? { title: opts.title } : {}),
-    ...(theme ? { theme } : {}),
-    generatedAt: opts.observedAt,
-  };
-
+  let effectiveObservedAt = opts.observedAt;
+  let demoEventsPath: string | undefined;
+  let demoArtifactsDir: string | undefined;
   let dashboardInput: AutomationDashboardInput = null;
-  if (opts.inputPath) {
+
+  if (opts.demo) {
+    const demo = await loadDemoDashboardInput({
+      ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
+      sinceCutoffMs,
+    });
+    dashboardInput = demo.input;
+    effectiveObservedAt = demo.observedAt;
+    demoEventsPath = demo.paths.eventsPath;
+    demoArtifactsDir = demo.paths.artifactsDir;
+  } else if (opts.inputPath) {
     dashboardInput = await loadDashboardInputPayload(
       opts.inputPath,
       opts.observedAt,
@@ -233,10 +170,11 @@ export async function runDashboardCommand(
         )
       : [];
     const mainRed = computeMainRedBreakdown(events, opts.observedAt);
+    const repoConventions = repoSnapshots
+      .map((repo) => repo.convention)
+      .filter((conv): conv is RepoConventionSummary => conv !== undefined);
     dashboardInput = {
-      status: computeFleetStatus(repoSnapshots, {
-        observedAt: opts.observedAt,
-      }),
+      status: computeFleetStatus(repoSnapshots, { observedAt: opts.observedAt }),
       bottlenecks: analyzeBottlenecks({
         events,
         repoSnapshots,
@@ -246,6 +184,7 @@ export async function runDashboardCommand(
         ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
       }),
       traces: queryTraces(events, { observedAt: opts.observedAt }),
+      repoConventions,
       mainRedDurationMs: mainRed.mainRedDurationMs,
       mainRedByRepo: mainRed.mainRedByRepo,
     };
@@ -254,6 +193,7 @@ export async function runDashboardCommand(
     const daemon = createMonitorDaemon({
       repos: opts.configuredRepos,
       ...(opts.org ? { org: opts.org } : {}),
+      ...(opts.registryRepo ? { registryRepo: opts.registryRepo } : {}),
       ...(opts.since ? { since: opts.since } : {}),
       ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
       ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
@@ -286,9 +226,7 @@ export async function runDashboardCommand(
     );
     const mainRed = computeMainRedBreakdown(events, opts.observedAt);
     dashboardInput = {
-      status: computeFleetStatus([], {
-        observedAt: opts.observedAt,
-      }),
+      status: computeFleetStatus([], { observedAt: opts.observedAt }),
       bottlenecks: analyzeBottlenecks({
         events,
         repoSnapshots: [],
@@ -303,6 +241,11 @@ export async function runDashboardCommand(
     };
   }
 
+  const renderOptions: AutomationDashboardOptions = {
+    ...(opts.title ? { title: opts.title } : {}),
+    ...(theme ? { theme } : {}),
+    generatedAt: effectiveObservedAt,
+  };
   const normalized = normalizeDashboardSnapshot(dashboardInput, renderOptions);
 
   if (opts.serve) {
@@ -310,6 +253,7 @@ export async function runDashboardCommand(
     const server = await startDashboardServer({
       host: opts.host,
       port,
+      log: opts.log,
       getSnapshot: () => ({
         status: normalized.status,
         bottlenecks: normalized.bottlenecks,
@@ -326,11 +270,16 @@ export async function runDashboardCommand(
         ...renderOptions,
         apiStateUrl: "/api/state",
       },
-      ...buildLiveServerExtensions(opts),
+      ...buildLiveServerExtensions({
+        lifecycleEventsPath: opts.lifecycleEventsPath ?? demoEventsPath,
+        runArtifactsDir: opts.runArtifactsDir ?? demoArtifactsDir,
+        hilRepos: opts.hilRepos,
+      }),
     });
     const payload = {
       kind: "dashboard-serve",
       live: false,
+      ...(opts.demo ? { demo: true } : {}),
       url: server.url,
       host: server.host,
       port: server.port,

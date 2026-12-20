@@ -3,6 +3,8 @@
  * event mappers for `slices/daemon/telemetry-collector.ts`.
  */
 
+import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import type { OrgRegistrySnapshot } from "../../shared/types.ts";
 import {
   extractExecutionDurationMs,
   extractQueueWaitMs,
@@ -10,13 +12,18 @@ import {
   type JobLevelTimingSummary,
 } from "./artifact-timing.ts";
 import {
-  isMergeQueueEvictionConclusion,
+  flushMergeQueueGroups,
   isMergeQueueGateWorkflow,
   MERGE_QUEUE_NON_GATING_WORKFLOWS,
+  type MergeQueueRunEntry,
 } from "./merge-queue-gates.ts";
 import { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
 import { buildSyntheticRunSpan } from "./synthetic-run-span.ts";
-import { AI_WORKFLOW_MAP, AUTOMATION_WORKFLOW_MAP } from "./workflow-taxonomy.ts";
+import {
+  AI_WORKFLOW_MAP,
+  AUTOMATION_WORKFLOW_MAP,
+  classifyWorkflowStem,
+} from "./workflow-taxonomy.ts";
 
 export {
   AI_WORKFLOW_MAP,
@@ -72,8 +79,11 @@ interface MapWorkflowRunsInput {
   readonly repoKey: string;
   readonly artifactSpanRunIds: ReadonlySet<string>;
   readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
+  readonly artifactFailedSpanRunIds?: ReadonlySet<string>;
   readonly observedAt: string;
   readonly jobTimingsByRunKey?: ReadonlyMap<string, JobLevelTimingSummary>;
+  readonly registry?: OrgRegistrySnapshot;
+  readonly defaultHarness?: string;
 }
 
 interface MappedRunContext {
@@ -94,11 +104,16 @@ interface MappedRunContext {
   readonly result: ReturnType<typeof mapConclusion>;
 }
 
+function isPerfCheckStem(stem: string): boolean {
+  const stripped = stem.startsWith("on-") ? stem.slice(3) : stem;
+  return PERF_CHECK_WORKFLOWS.has(stem) || PERF_CHECK_WORKFLOWS.has(stripped);
+}
+
 function appendPerfCheckEvents(ctx: MappedRunContext, out: Record<string, unknown>[]): void {
   const { execDurationMs, result, stem, jobTiming, repoKey, runId, attempt, htmlUrl, runName } =
     ctx;
   if (
-    !PERF_CHECK_WORKFLOWS.has(stem) ||
+    !isPerfCheckStem(stem) ||
     execDurationMs === null ||
     (execDurationMs <= 0 && result.skipped)
   ) {
@@ -173,23 +188,44 @@ function buildWorkflowRunEvent(
   return Object.freeze(record);
 }
 
+function hasRunMatch(
+  ids: ReadonlySet<string> | undefined,
+  attemptKey: string,
+  runIdStr: string,
+  allowBareRunId: boolean,
+): boolean {
+  if (!ids) return false;
+  return ids.has(attemptKey) || (allowBareRunId && ids.has(runIdStr));
+}
+
 function appendAutomationRunEvents(
   ctx: MappedRunContext,
-  artifactSpanRunIds: ReadonlySet<string>,
-  artifactLaneOutcomeRunIds: ReadonlySet<string>,
+  input: MapWorkflowRunsInput,
   out: Record<string, unknown>[],
 ): void {
-  const mapped = AUTOMATION_WORKFLOW_MAP[ctx.stem] ?? AI_WORKFLOW_MAP[ctx.stem];
-  if (!mapped) return;
+  const classified = classifyWorkflowStem(ctx.stem, input.registry ?? DEFAULT_ORG_REGISTRY);
+  if (!classified) return;
+  const mapped = {
+    stage: classified.rawStage,
+    lane: classified.lane,
+    capability: classified.capability,
+    usesAgentInference: classified.usesAgentInference,
+    ...(classified.spendCategory === "automation" ? {} : { category: classified.spendCategory }),
+  };
   const runIdStr = String(ctx.runId);
   const attemptKey = `${runIdStr}:${ctx.attempt}`;
-  const hasOutcome =
-    artifactLaneOutcomeRunIds.has(attemptKey) || artifactLaneOutcomeRunIds.has(runIdStr);
-  const hasSpan = artifactSpanRunIds.has(attemptKey) || artifactSpanRunIds.has(runIdStr);
+  const hasOutcome = hasRunMatch(input.artifactLaneOutcomeRunIds, attemptKey, runIdStr, true);
+  const hasSpan = hasRunMatch(input.artifactSpanRunIds, attemptKey, runIdStr, true);
+  const hasFailedSpan = hasRunMatch(
+    input.artifactFailedSpanRunIds,
+    attemptKey,
+    runIdStr,
+    ctx.attempt === 1,
+  );
   const isFailed = ctx.result.outcome === "failure" || ctx.result.outcome === "timeout";
 
   if (!hasOutcome) out.push(buildWorkflowRunEvent(ctx, mapped));
-  if (!hasSpan || isFailed) {
+  if (!hasSpan || (isFailed && !hasFailedSpan)) {
     const spanMapped =
       hasSpan && isFailed ? { ...mapped, lane: `${mapped.lane}:run-failure` } : mapped;
     out.push(
@@ -201,6 +237,7 @@ function appendAutomationRunEvents(
         startMs: ctx.startMs,
         endMs: ctx.endMs,
         observedAt: ctx.observedAt,
+        ...(input.defaultHarness ? { defaultHarness: input.defaultHarness } : {}),
       }) as unknown as Record<string, unknown>,
     );
   }
@@ -257,9 +294,38 @@ function buildMappedRunContext(
   };
 }
 
+function recordMergeQueueEntry(
+  run: Record<string, unknown>,
+  entryMeta: {
+    readonly runId: number;
+    readonly attempt: number;
+    readonly stem: string;
+    readonly completed: boolean;
+    readonly durationMs: number | null;
+    readonly recordedAt: string;
+  },
+  mqGroups: Map<string, MergeQueueRunEntry[]>,
+): void {
+  if (run.event !== "merge_group" || !isMergeQueueGateWorkflow(entryMeta.stem)) return;
+  const rawSha = typeof run.head_sha === "string" ? run.head_sha.trim() : "";
+  const headSha = rawSha || `run:${entryMeta.runId}`;
+  const bucket = mqGroups.get(headSha) ?? [];
+  bucket.push({
+    runId: entryMeta.runId,
+    attempt: entryMeta.attempt,
+    workflow: entryMeta.stem,
+    completed: entryMeta.completed,
+    conclusion: run.conclusion,
+    durationMs: entryMeta.completed ? entryMeta.durationMs : null,
+    recordedAt: entryMeta.recordedAt,
+  });
+  mqGroups.set(headSha, bucket);
+}
+
 function mapSingleWorkflowRun(
   run: Record<string, unknown>,
   input: MapWorkflowRunsInput,
+  mqGroups: Map<string, MergeQueueRunEntry[]>,
   out: Record<string, unknown>[],
 ): void {
   if (!run || typeof run !== "object" || typeof run.id !== "number") return;
@@ -272,21 +338,11 @@ function mapSingleWorkflowRun(
     typeof run.updated_at === "string" && run.updated_at ? run.updated_at : input.observedAt;
   const stem = extractWorkflowStem(run);
 
-  if (run.event === "merge_group" && isMergeQueueGateWorkflow(stem)) {
-    out.push(
-      Object.freeze({
-        kind: "merge-queue",
-        repository: input.repoKey,
-        runId,
-        runAttempt: attempt,
-        workflow: stem,
-        enqueued: true,
-        evicted: isMergeQueueEvictionConclusion(run.conclusion),
-        ...(durationMs !== null && status === "completed" ? { residencyMs: durationMs } : {}),
-        recordedAt,
-      }),
-    );
-  }
+  recordMergeQueueEntry(
+    run,
+    { runId, attempt, stem, completed: status === "completed", durationMs, recordedAt },
+    mqGroups,
+  );
   if (status !== "completed") return;
 
   const ctx = buildMappedRunContext(run, input, {
@@ -299,7 +355,7 @@ function mapSingleWorkflowRun(
   });
   appendRunnerQueueWaitEvent(ctx, out);
   appendPerfCheckEvents(ctx, out);
-  appendAutomationRunEvents(ctx, input.artifactSpanRunIds, input.artifactLaneOutcomeRunIds, out);
+  appendAutomationRunEvents(ctx, input, out);
 }
 
 /**
@@ -308,8 +364,10 @@ function mapSingleWorkflowRun(
  */
 export function mapWorkflowRunsToEvents(input: MapWorkflowRunsInput): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
+  const mqGroups = new Map<string, MergeQueueRunEntry[]>();
   for (const run of input.runs) {
-    mapSingleWorkflowRun(run, input, out);
+    mapSingleWorkflowRun(run, input, mqGroups, out);
   }
+  flushMergeQueueGroups(mqGroups, input.repoKey, out);
   return out;
 }

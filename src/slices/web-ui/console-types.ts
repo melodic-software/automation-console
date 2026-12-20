@@ -1,79 +1,30 @@
 /**
- * Local standalone contracts for `web-ui` SSE events, run-artifact inspection, and HIL routes.
- * Deliberately independent of external workspace packages so `web-ui` tests run standalone.
+ * Web-UI SSE envelope, publisher, and run-summary types.
+ * Canonical lifecycle-event contracts are re-exported directly from `shared/contracts`.
  */
 
-export type LifecycleEventType =
-  | "stage.queued"
-  | "stage.started"
-  | "stage.progressed"
-  | "stage.completed"
-  | "stage.failed"
-  | "human.action_required"
-  | "signal.applied"
-  | "signal.removed";
+import type {
+  ChangeRef,
+  DeepLink,
+  HumanActionRequired,
+  LifecycleEvent,
+  LifecycleEventStatus,
+  LifecycleEventType,
+  RunRef,
+  WorkItemRef,
+} from "../../shared/contracts/index.ts";
 
-export type LifecycleEventStatus =
-  | "queued"
-  | "preparing"
-  | "running"
-  | "validating"
-  | "completed"
-  | "failed"
-  | "handed-off"
-  | "cancelled"
-  | "waiting-human";
+export type DeepLinkRef = DeepLink;
 
-export interface DeepLinkRef {
-  readonly label: string;
-  readonly url: string;
-}
-
-export interface WorkItemRef {
-  readonly provider: string;
-  readonly id: string;
-  readonly url: string;
-  readonly title?: string | undefined;
-}
-
-export interface ChangeRef {
-  readonly provider: string;
-  readonly id: string;
-  readonly url: string;
-  readonly headSha: string;
-}
-
-export interface RunRef {
-  readonly id: string;
-  readonly url: string;
-  readonly runner: string;
-  readonly attempt: number;
-}
-
-export interface HumanActionRequired {
-  readonly tier: 2 | 3;
-  readonly kind: string;
-  readonly summary: string;
-  readonly options?: readonly string[] | undefined;
-  readonly deepLinks: readonly DeepLinkRef[];
-}
-
-export interface LifecycleEvent {
-  readonly schemaVersion: 1;
-  readonly eventId: string;
-  readonly eventType: LifecycleEventType | string;
-  readonly timestamp: string;
-  readonly traceparent: string;
-  readonly repository: string;
-  readonly stage: string;
-  readonly status: LifecycleEventStatus | string;
-  readonly workItemRef: WorkItemRef;
-  readonly changeRef?: ChangeRef | undefined;
-  readonly runRef: RunRef;
-  readonly humanActionRequired?: HumanActionRequired | undefined;
-  readonly deepLinks: readonly DeepLinkRef[];
-  readonly dispatchMetadata: Readonly<Record<string, unknown>>;
-}
+export type {
+  ChangeRef,
+  HumanActionRequired,
+  LifecycleEvent,
+  LifecycleEventStatus,
+  LifecycleEventType,
+  RunRef,
+  WorkItemRef,
+};
 
 export interface SseEventEnvelope {
   readonly id: string;

@@ -1,0 +1,376 @@
+[
+  {
+    "owner": "acme",
+    "repo": "platform-api",
+    "observedAt": "2026-12-20T12:00:00.000Z",
+    "openReadyIssues": 1,
+    "activeWipSlots": 2,
+    "maxConcurrent": 3,
+    "convention": {
+      "repository": "acme/platform-api",
+      "hasAutomationConfig": true,
+      "configValid": true,
+      "configError": null,
+      "enabledStages": [
+        "checks",
+        "code-review",
+        "security-review",
+        "merge-risk",
+        "pull-request-merging"
+      ],
+      "disabledStages": ["spec-verify", "pull-request-unblocking"],
+      "conwipEnabled": true,
+      "conwipLowWater": 1,
+      "conwipHighWater": 3,
+      "defaultAdapter": "claude-code",
+      "configuredReviewers": ["claude", "chatgpt-codex-connector"],
+      "executionMode": "parallel",
+      "runnerDefault": "ubuntu-24.04"
+    },
+    "prTimestamps": [
+      {
+        "number": 104,
+        "createdAt": "2026-12-20T09:15:00.000Z",
+        "updatedAt": "2026-12-20T11:45:00.000Z",
+        "title": "feat(auth): validate short-lived token audience claims",
+        "url": "https://github.com/acme/platform-api/pull/104"
+      },
+      {
+        "number": 108,
+        "createdAt": "2026-12-19T14:20:00.000Z",
+        "updatedAt": "2026-12-20T11:30:00.000Z",
+        "title": "fix(rate-limit): tighten sliding-window burst accounting",
+        "url": "https://github.com/acme/platform-api/pull/108"
+      },
+      {
+        "number": 112,
+        "createdAt": "2026-12-20T11:10:00.000Z",
+        "updatedAt": "2026-12-20T11:58:00.000Z",
+        "title": "refactor(storage): stream cursor pagination rows",
+        "url": "https://github.com/acme/platform-api/pull/112"
+      }
+    ],
+    "prs": [
+      {
+        "number": 104,
+        "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "baseRef": "main",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": "APPROVED",
+        "checks": [
+          {
+            "name": "CI Status",
+            "kind": "check",
+            "state": "SUCCESS",
+            "url": "https://github.com/acme/platform-api/actions/runs/5001"
+          },
+          {
+            "name": "Review Gate",
+            "kind": "code-review-gate",
+            "state": "SUCCESS",
+            "url": "https://github.com/acme/platform-api/actions/runs/5002"
+          }
+        ],
+        "unresolvedThreads": [],
+        "hadPreviousPassingCi": true,
+        "ownerGatePending": false
+      },
+      {
+        "number": 108,
+        "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "baseRef": "main",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": "APPROVED",
+        "checks": [
+          {
+            "name": "unit-tests",
+            "kind": "check",
+            "state": "FAILURE",
+            "url": "https://github.com/acme/platform-api/actions/runs/5003"
+          }
+        ],
+        "unresolvedThreads": [],
+        "hadPreviousPassingCi": true,
+        "ownerGatePending": false
+      },
+      {
+        "number": 112,
+        "headSha": "cccccccccccccccccccccccccccccccccccccccc",
+        "baseRef": "main",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": "APPROVED",
+        "checks": [
+          {
+            "name": "integration-tests",
+            "kind": "check",
+            "state": "PENDING",
+            "url": "https://github.com/acme/platform-api/actions/runs/5004"
+          }
+        ],
+        "unresolvedThreads": [],
+        "hadPreviousPassingCi": false,
+        "ownerGatePending": false
+      }
+    ]
+  },
+  {
+    "owner": "acme",
+    "repo": "web-console",
+    "observedAt": "2026-12-20T12:00:00.000Z",
+    "openReadyIssues": 1,
+    "activeWipSlots": 2,
+    "maxConcurrent": 3,
+    "convention": {
+      "repository": "acme/web-console",
+      "hasAutomationConfig": true,
+      "configValid": true,
+      "configError": null,
+      "enabledStages": ["checks", "code-review", "security-review", "pull-request-merging"],
+      "disabledStages": ["spec-verify"],
+      "conwipEnabled": true,
+      "conwipLowWater": 1,
+      "conwipHighWater": 3,
+      "defaultAdapter": "claude-code",
+      "configuredReviewers": ["claude"],
+      "executionMode": "parallel",
+      "runnerDefault": "ubuntu-24.04"
+    },
+    "prTimestamps": [
+      {
+        "number": 205,
+        "createdAt": "2026-12-20T08:40:00.000Z",
+        "updatedAt": "2026-12-20T11:20:00.000Z",
+        "title": "feat(ui): add keyboard shortcut help dialog",
+        "url": "https://github.com/acme/web-console/pull/205"
+      },
+      {
+        "number": 209,
+        "createdAt": "2026-12-19T22:10:00.000Z",
+        "updatedAt": "2026-12-20T10:50:00.000Z",
+        "title": "fix(table): align tabular numerals in cost summary",
+        "url": "https://github.com/acme/web-console/pull/209"
+      }
+    ],
+    "prs": [
+      {
+        "number": 205,
+        "headSha": "dddddddddddddddddddddddddddddddddddddddd",
+        "baseRef": "main",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": "APPROVED",
+        "checks": [
+          {
+            "name": "CI Status",
+            "kind": "check",
+            "state": "SUCCESS",
+            "url": "https://github.com/acme/web-console/actions/runs/5101"
+          }
+        ],
+        "unresolvedThreads": [],
+        "hadPreviousPassingCi": true,
+        "ownerGatePending": false
+      },
+      {
+        "number": 209,
+        "headSha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "baseRef": "main",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": "CHANGES_REQUESTED",
+        "checks": [
+          {
+            "name": "CI Status",
+            "kind": "check",
+            "state": "SUCCESS",
+            "url": "https://github.com/acme/web-console/actions/runs/5102"
+          }
+        ],
+        "unresolvedThreads": [
+          {
+            "id": "thread-209-1",
+            "resolved": false,
+            "outdated": false,
+            "path": "src/ui/table.ts"
+          }
+        ],
+        "hadPreviousPassingCi": true,
+        "ownerGatePending": false
+      }
+    ]
+  },
+  {
+    "owner": "acme",
+    "repo": "data-pipeline",
+    "observedAt": "2026-12-20T12:00:00.000Z",
+    "openReadyIssues": 0,
+    "activeWipSlots": 2,
+    "maxConcurrent": 2,
+    "convention": {
+      "repository": "acme/data-pipeline",
+      "hasAutomationConfig": true,
+      "configValid": true,
+      "configError": null,
+      "enabledStages": ["checks", "code-review", "merge-risk", "pull-request-merging"],
+      "disabledStages": ["pull-request-unblocking"],
+      "conwipEnabled": true,
+      "conwipLowWater": 1,
+      "conwipHighWater": 2,
+      "defaultAdapter": "claude-code",
+      "configuredReviewers": ["claude", "chatgpt-codex-connector"],
+      "executionMode": "parallel",
+      "runnerDefault": "ubuntu-24.04"
+    },
+    "prTimestamps": [
+      {
+        "number": 301,
+        "createdAt": "2026-12-20T07:30:00.000Z",
+        "updatedAt": "2026-12-20T11:40:00.000Z",
+        "title": "feat(ingest): partition backfill shards by UTC hour",
+        "url": "https://github.com/acme/data-pipeline/pull/301"
+      },
+      {
+        "number": 304,
+        "createdAt": "2026-12-20T10:00:00.000Z",
+        "updatedAt": "2026-12-20T11:15:00.000Z",
+        "title": "wip(compactor): benchmark parquet row-group sizing",
+        "url": "https://github.com/acme/data-pipeline/pull/304"
+      }
+    ],
+    "prs": [
+      {
+        "number": 301,
+        "headSha": "1111111111111111111111111111111111111111",
+        "baseRef": "main",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": "APPROVED",
+        "checks": [
+          {
+            "name": "CI Status",
+            "kind": "check",
+            "state": "SUCCESS",
+            "url": "https://github.com/acme/data-pipeline/actions/runs/5201"
+          }
+        ],
+        "unresolvedThreads": [],
+        "hadPreviousPassingCi": true,
+        "ownerGatePending": true
+      },
+      {
+        "number": 304,
+        "headSha": "2222222222222222222222222222222222222222",
+        "baseRef": "main",
+        "state": "OPEN",
+        "isDraft": true,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": null,
+        "checks": [
+          {
+            "name": "CI Status",
+            "kind": "check",
+            "state": "SUCCESS",
+            "url": "https://github.com/acme/data-pipeline/actions/runs/5202"
+          }
+        ],
+        "unresolvedThreads": [],
+        "hadPreviousPassingCi": false,
+        "ownerGatePending": false
+      }
+    ]
+  },
+  {
+    "owner": "acme",
+    "repo": "infra-config",
+    "observedAt": "2026-12-20T12:00:00.000Z",
+    "openReadyIssues": 0,
+    "activeWipSlots": 1,
+    "maxConcurrent": 2,
+    "convention": {
+      "repository": "acme/infra-config",
+      "hasAutomationConfig": true,
+      "configValid": true,
+      "configError": null,
+      "enabledStages": ["checks", "code-review", "security-review"],
+      "disabledStages": ["pull-request-merging"],
+      "conwipEnabled": true,
+      "conwipLowWater": 1,
+      "conwipHighWater": 2,
+      "defaultAdapter": "claude-code",
+      "configuredReviewers": ["claude"],
+      "executionMode": "sync",
+      "runnerDefault": "ubuntu-24.04"
+    },
+    "prTimestamps": [
+      {
+        "number": 402,
+        "createdAt": "2026-12-19T18:00:00.000Z",
+        "updatedAt": "2026-12-20T09:00:00.000Z",
+        "title": "chore(runners): bump runner image digest for arm64 pool",
+        "url": "https://github.com/acme/infra-config/pull/402"
+      }
+    ],
+    "prs": [
+      {
+        "number": 402,
+        "headSha": "3333333333333333333333333333333333333333",
+        "baseRef": "main",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "CONFLICTING",
+        "reviewDecision": "APPROVED",
+        "checks": [
+          {
+            "name": "CI Status",
+            "kind": "check",
+            "state": "SUCCESS",
+            "url": "https://github.com/acme/infra-config/actions/runs/5301"
+          }
+        ],
+        "unresolvedThreads": [],
+        "hadPreviousPassingCi": true,
+        "ownerGatePending": false
+      }
+    ]
+  },
+  {
+    "owner": "acme",
+    "repo": "shared-sdk",
+    "observedAt": "2026-12-20T12:00:00.000Z",
+    "openReadyIssues": 0,
+    "activeWipSlots": 0,
+    "maxConcurrent": 3,
+    "convention": {
+      "repository": "acme/shared-sdk",
+      "hasAutomationConfig": true,
+      "configValid": true,
+      "configError": null,
+      "enabledStages": [
+        "checks",
+        "code-review",
+        "security-review",
+        "merge-risk",
+        "pull-request-merging"
+      ],
+      "disabledStages": [],
+      "conwipEnabled": true,
+      "conwipLowWater": 1,
+      "conwipHighWater": 3,
+      "defaultAdapter": "claude-code",
+      "configuredReviewers": ["claude", "chatgpt-codex-connector"],
+      "executionMode": "parallel",
+      "runnerDefault": "ubuntu-24.04"
+    },
+    "prTimestamps": [],
+    "prs": []
+  }
+]

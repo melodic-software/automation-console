@@ -6,6 +6,8 @@
 
 import type http from "node:http";
 
+import type { CollectionSettingsUpdate } from "../../shared/types.ts";
+import type { HttpErrorCode } from "./http-errors.ts";
 import {
   isSameOriginRequest,
   readBoundedBody,
@@ -13,19 +15,15 @@ import {
   verifyCsrfToken,
 } from "./loopback-security.ts";
 
-export interface CollectionSettingsChange {
-  readonly enabled?: boolean;
-  readonly pollIntervalMs?: number;
-  readonly reset?: boolean;
-}
+export type CollectionSettingsChange = CollectionSettingsUpdate;
 
 const MAX_BODY_BYTES = 2048;
 const FORM_TYPE = "application/x-www-form-urlencoded";
 
 /** Parse the dashboard's collection form; throws `RangeError` on an invalid field. */
-export function parseSettingsForm(body: string): CollectionSettingsChange {
+export function parseSettingsForm(body: string): CollectionSettingsUpdate {
   const form = new URLSearchParams(body);
-  if (form.get("reset") === "1") return Object.freeze({ reset: true });
+  if (form.get("reset") === "1") return Object.freeze({ kind: "reset" as const });
   const enabled = form.get("enabled");
   const interval = form.get("interval");
   if (enabled !== null && enabled !== "on" && enabled !== "off") {
@@ -34,42 +32,74 @@ export function parseSettingsForm(body: string): CollectionSettingsChange {
   if (interval !== null && !/^\d{1,5}$/u.test(interval)) {
     throw new RangeError("interval must be whole seconds");
   }
-  if (enabled === null && interval === null) {
-    throw new RangeError("no collection setting given");
+  if (enabled !== null && interval !== null) {
+    return Object.freeze({
+      kind: "patch" as const,
+      enabled: enabled === "on",
+      pollIntervalMs: Number(interval) * 1000,
+    });
   }
-  return Object.freeze({
-    ...(enabled === null ? {} : { enabled: enabled === "on" }),
-    ...(interval === null ? {} : { pollIntervalMs: Number(interval) * 1000 }),
-  });
+  if (enabled !== null) {
+    return Object.freeze({ kind: "patch" as const, enabled: enabled === "on" });
+  }
+  if (interval !== null) {
+    return Object.freeze({ kind: "patch" as const, pollIntervalMs: Number(interval) * 1000 });
+  }
+  throw new RangeError("no collection setting given");
 }
 
 /** Keep redirects on this server: a single-slash relative path of visible ASCII. */
-export function safeReturnPath(raw: string | null): string {
+function safeReturnPath(raw: string | null): string {
   return raw && /^\/(?![/\\])[\x21-\x7e]*$/u.test(raw) && !raw.includes("\\") ? raw : "/";
-}
-
-/**
- * Refuse cross-site posts: browsers send `Origin` (and `Sec-Fetch-Site`) on every
- * POST, so a page on another origin cannot pass. Clients that send neither header
- * are local processes, which already share this machine's trust boundary.
- */
-export function isSameOriginPost(headers: http.IncomingHttpHeaders, port: number): boolean {
-  return isSameOriginRequest(headers, port);
 }
 
 export interface SettingsPostOptions {
   readonly port: number;
   readonly csrfToken: string;
-  readonly apply: (change: CollectionSettingsChange) => void;
-  readonly sendJson: (statusCode: number, error: string) => void;
+  readonly apply: (change: CollectionSettingsUpdate) => void;
+  readonly sendError: (
+    statusCode: number,
+    code: HttpErrorCode,
+    message: string,
+    hint?: string,
+  ) => void;
   readonly redirect: (location: string) => void;
+}
+
+function applySettingsBody(
+  body: string,
+  hasHeaderToken: boolean,
+  options: SettingsPostOptions,
+): void {
+  const form = new URLSearchParams(body);
+  if (!hasHeaderToken && !verifyCsrfToken(options.csrfToken, form.get("_csrf"))) {
+    options.sendError(
+      403,
+      "FORBIDDEN_CSRF",
+      "Forbidden (missing or invalid CSRF token)",
+      "Include _csrf form field or X-Console-Token header from GET /api/session.",
+    );
+    return;
+  }
+  try {
+    options.apply(parseSettingsForm(body));
+  } catch (error) {
+    const isValidation = error instanceof RangeError;
+    options.sendError(
+      isValidation ? 400 : 500,
+      isValidation ? "BAD_REQUEST" : "INTERNAL_ERROR",
+      error instanceof Error ? error.message : String(error),
+    );
+    return;
+  }
+  options.redirect(safeReturnPath(form.get("return")));
 }
 
 /** Handle one `POST /settings` request end to end. */
 export function handleSettingsPost(req: http.IncomingMessage, options: SettingsPostOptions): void {
   if (!isSameOriginRequest(req.headers, options.port)) {
     req.resume();
-    options.sendJson(403, "Forbidden (cross-origin settings change)");
+    options.sendError(403, "FORBIDDEN_ORIGIN", "Forbidden (cross-origin settings change)");
     return;
   }
   const headerToken = readConsoleTokenHeader(req.headers);
@@ -78,34 +108,26 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
     (!headerToken.validShape || !verifyCsrfToken(options.csrfToken, headerToken.value))
   ) {
     req.resume();
-    options.sendJson(403, "Forbidden (invalid CSRF token)");
+    options.sendError(
+      403,
+      "FORBIDDEN_CSRF",
+      "Forbidden (invalid CSRF token)",
+      "Fetch a valid token from GET /api/session and pass X-Console-Token or _csrf.",
+    );
     return;
   }
   const type = (req.headers["content-type"] ?? "").split(";")[0]?.trim();
   if (type?.toLowerCase() !== FORM_TYPE) {
     req.resume();
-    options.sendJson(415, `Unsupported Media Type (use ${FORM_TYPE})`);
+    options.sendError(415, "UNSUPPORTED_MEDIA_TYPE", `Unsupported Media Type (use ${FORM_TYPE})`);
     return;
   }
   void readBoundedBody(req, MAX_BODY_BYTES).then((result) => {
     if (!result.ok) {
-      options.sendJson(result.status, result.error);
+      const code: HttpErrorCode = result.status === 413 ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST";
+      options.sendError(result.status, code, result.error);
       return;
     }
-    const form = new URLSearchParams(result.body);
-    if (!headerToken.present && !verifyCsrfToken(options.csrfToken, form.get("_csrf"))) {
-      options.sendJson(403, "Forbidden (missing or invalid CSRF token)");
-      return;
-    }
-    try {
-      options.apply(parseSettingsForm(result.body));
-    } catch (error) {
-      options.sendJson(
-        error instanceof RangeError ? 400 : 500,
-        error instanceof Error ? error.message : String(error),
-      );
-      return;
-    }
-    options.redirect(safeReturnPath(form.get("return")));
+    applySettingsBody(result.body, headerToken.present, options);
   });
 }

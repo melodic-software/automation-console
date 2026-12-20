@@ -8,7 +8,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from "node:path";
 import process from "node:process";
 
-import type { CollectionStatus, RateLimitBudgetState } from "../../shared/types.ts";
+import type {
+  CollectionSettingsUpdate,
+  CollectionStatus,
+  RateLimitBudgetState,
+} from "../../shared/types.ts";
 import {
   type BudgetReserveBreach,
   describeReserveBreach,
@@ -24,11 +28,7 @@ export interface CollectionSettings {
   readonly pollIntervalMs: number;
 }
 
-export interface CollectionSettingsUpdate {
-  readonly enabled?: boolean;
-  readonly pollIntervalMs?: number;
-  readonly reset?: boolean;
-}
+export type { CollectionSettingsUpdate };
 
 interface PersistedSettings extends Partial<CollectionSettings> {
   readonly updatedAt?: string;
@@ -164,7 +164,6 @@ export function createCollectionControl(options: CollectionControlOptions) {
     const breach = enabled ? options.getReserveBreach() : null;
     const seconds = Math.round(pollIntervalMs / 1000);
     const base = {
-      enabled,
       pollIntervalMs,
       budgetReserve: Math.max(0, Math.trunc(options.budgetReserve) || 0),
       source: override ? ("app" as const) : ("config" as const),
@@ -174,6 +173,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
       return Object.freeze({
         ...base,
         state: "paused" as const,
+        enabled: false as const,
         message:
           "Collection is switched off. The data shown is not updating until collection is switched back on.",
       });
@@ -182,6 +182,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
       return Object.freeze({
         ...base,
         state: "budget-reserve" as const,
+        enabled: true as const,
         message: describeReserveBreach(breach),
         ...(breach.resetAtIso ? { resumeAt: breach.resetAtIso } : {}),
       });
@@ -189,6 +190,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
     return Object.freeze({
       ...base,
       state: "active" as const,
+      enabled: true as const,
       message: `Collecting every ${seconds} s.`,
     });
   }
@@ -240,21 +242,23 @@ export function createCollectionControl(options: CollectionControlOptions) {
   }
 
   function update(change: CollectionSettingsUpdate): CollectionStatus {
-    if (change.pollIntervalMs !== undefined && !isAppPollIntervalMs(change.pollIntervalMs)) {
-      throw new RangeError(
-        `poll interval must be whole seconds from ${MIN_APP_POLL_INTERVAL_MS / 1000} to ${MAX_APP_POLL_INTERVAL_MS / 1000}`,
-      );
-    }
     const before = settings();
-    const enabled = change.enabled ?? override?.enabled;
-    const pollIntervalMs = change.pollIntervalMs ?? override?.pollIntervalMs;
-    override = change.reset
-      ? null
-      : Object.freeze({
-          ...(enabled === undefined ? {} : { enabled }),
-          ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
-          updatedAt: new Date(options.nowMs()).toISOString(),
-        });
+    if (change.kind === "reset") {
+      override = null;
+    } else {
+      if (change.pollIntervalMs !== undefined && !isAppPollIntervalMs(change.pollIntervalMs)) {
+        throw new RangeError(
+          `poll interval must be whole seconds from ${MIN_APP_POLL_INTERVAL_MS / 1000} to ${MAX_APP_POLL_INTERVAL_MS / 1000}`,
+        );
+      }
+      const enabled = change.enabled ?? override?.enabled;
+      const pollIntervalMs = change.pollIntervalMs ?? override?.pollIntervalMs;
+      override = Object.freeze({
+        ...(enabled === undefined ? {} : { enabled }),
+        ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
+        updatedAt: new Date(options.nowMs()).toISOString(),
+      });
+    }
     const writeError =
       options.settingsFilePath === null ? null : writePersisted(options.settingsFilePath, override);
     const after = settings();

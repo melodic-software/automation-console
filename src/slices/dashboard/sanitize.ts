@@ -243,6 +243,7 @@ function sanitizeSinglePerfOffender(entry: unknown): PerfBudgetOffender | null {
     rec.recordKind === "job" || rec.recordKind === "run" ? rec.recordKind : undefined;
   const queueWaitMs = toOptionalNonNegative(rec.queueWaitMs);
   const interJobHopWaitMs = toOptionalNonNegative(rec.interJobHopWaitMs);
+  const recordedAt = toTrimmedOptional(rec.recordedAt);
   return Object.freeze({
     job: toStr(rec.job, "unknown-check") || "unknown-check",
     repository: toStr(rec.repository, "unknown") || "unknown",
@@ -252,6 +253,7 @@ function sanitizeSinglePerfOffender(entry: unknown): PerfBudgetOffender | null {
     ...(recordKind === undefined ? {} : { recordKind }),
     ...(queueWaitMs === undefined ? {} : { queueWaitMs }),
     ...(interJobHopWaitMs === undefined ? {} : { interJobHopWaitMs }),
+    ...(recordedAt === undefined ? {} : { recordedAt }),
   });
 }
 
@@ -297,6 +299,17 @@ export function sanitizeBottlenecksReport(
 
   const mainRedDurationMs = toNullableFiniteNumber(r.mainRedDurationMs);
   const mainRedByRepo = sanitizeMainRedByRepo(r.mainRedByRepo);
+  const rawIncomplete = Array.isArray(r.mainRedIncompleteRepos)
+    ? r.mainRedIncompleteRepos
+    : Array.isArray(r.incompleteRepos)
+      ? r.incompleteRepos
+      : [];
+  const incompleteRepos = Object.freeze(
+    rawIncomplete
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0),
+  );
   const runnerQueueWait = sanitizeRunnerQueueWait(r.runnerQueueWait);
   const kpiRollup = sanitizeKpiRollup(r.kpiRollup as KpiRollup, fallbackObservedAt);
 
@@ -311,6 +324,9 @@ export function sanitizeBottlenecksReport(
         ? { mainRedDurationMs: null }
         : {}),
     ...(Array.isArray(r.mainRedByRepo) ? { mainRedByRepo } : {}),
+    ...(incompleteRepos.length > 0
+      ? { mainRedIncompleteRepos: incompleteRepos, incompleteRepos }
+      : {}),
     ...(runnerQueueWait === undefined ? {} : { runnerQueueWait }),
     spendBreakdown: buildSanitizedSpendBreakdown(kpiRollup),
     wasteSummary: kpiRollup.wasteSummary,

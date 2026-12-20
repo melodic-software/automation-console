@@ -1,0 +1,326 @@
+/**
+ * Declarative CLI command registry, per-command `--help` renderer, and command-scoped
+ * flag validation for `automation-console`.
+ */
+
+type CliCommandName = "status" | "bottlenecks" | "trace" | "worktree-audit" | "dashboard" | "serve";
+
+interface CliOptionDoc {
+  readonly flag: string;
+  readonly arg?: string;
+  readonly summary: string;
+  readonly hidden?: boolean;
+}
+
+interface CliCommandSpec {
+  readonly name: CliCommandName;
+  readonly aliases?: readonly string[];
+  readonly summary: string;
+  readonly usage: string;
+  readonly options: readonly string[];
+  readonly showEnv?: boolean;
+  readonly examples: readonly string[];
+}
+
+const GLOBAL_OPTION_KEYS: readonly string[] = Object.freeze([
+  "json",
+  "ndjson",
+  "pretty",
+  "help",
+  "version",
+]);
+
+function opt(flag: string, summary: string, arg?: string, hidden?: boolean): CliOptionDoc {
+  return Object.freeze({
+    flag,
+    summary,
+    ...(arg ? { arg } : {}),
+    ...(hidden ? { hidden } : {}),
+  });
+}
+
+const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
+  json: opt("--json", "Schema-versioned JSON output (default)"),
+  ndjson: opt("--ndjson", "Schema-versioned single-line NDJSON output"),
+  pretty: opt("--pretty", "Human-readable Markdown table or summary output"),
+  config: opt(
+    "--config",
+    "Monitor config JSON ({ org?, registryRepo?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since? })",
+    "<path>",
+  ),
+  org: opt(
+    "--org",
+    "Discover active non-archived repos with automation.json in GitHub org",
+    "<org>",
+  ),
+  "token-cmd": opt("--token-cmd", "Command returning a GitHub token on stdout (no shell)", "<cmd>"),
+  input: opt("--input", "Canonical snapshot, KPI rollup, or JSONL input for dashboard", "<path>"),
+  output: opt("--output", "Output HTML file path for dashboard (default: stdout)", "<path>"),
+  serve: opt("--serve", "Serve live dashboard on loopback (127.0.0.1 or ::1 only)"),
+  demo: opt("--demo", "Load bundled offline acme/* fixtures (zero GitHub credentials required)"),
+  bind: opt("--bind", "Deprecated alias for --host (127.0.0.1 or ::1)", "<addr>", true),
+  host: opt("--host", "Loopback bind host (127.0.0.1 or ::1 only; default: 127.0.0.1)", "<addr>"),
+  port: opt(
+    "--port",
+    "HTTP port (serve default: 0 ephemeral; dashboard --serve default: 8775)",
+    "<n>",
+  ),
+  title: opt("--title", "Custom title for rendered HTML dashboard", "<text>"),
+  theme: opt("--theme", "Dashboard theme: auto, dark, or light (default: auto)", "<mode>"),
+  snapshot: opt("--snapshot", "Pre-recorded RepoSnapshotInput[] JSON file (offline)", "<path>"),
+  telemetry: opt("--telemetry", "OTel spans / lane-outcome JSONL file", "<path>"),
+  repo: opt("--repo", "Target repository (repeatable)", "<owner/repo>"),
+  "repo-dir": opt("--repo-dir", "Git repository root for worktree-audit (default: cwd)", "<path>"),
+  "repos-root": opt(
+    "--repos-root",
+    "Root directory of local repo clones for live worktree audit (default: ghq.root)",
+    "<dir>",
+  ),
+  "stale-days": opt(
+    "--stale-days",
+    "Stale threshold in days (positive integer, default: 7)",
+    "<n>",
+  ),
+  "trace-id": opt("--trace-id", "Filter trace command by 32-hex traceId", "<hex>"),
+  "entity-kind": opt(
+    "--entity-kind",
+    "Filter trace by entity kind (issue, pr, repo, sweep)",
+    "<kind>",
+  ),
+  "entity-id": opt("--entity-id", "Filter trace command by entity id", "<id>"),
+  pr: opt("--pr", "Shorthand for --entity-kind pr --entity-id <number>", "<number>"),
+  issue: opt("--issue", "Shorthand for --entity-kind issue --entity-id <number>", "<number>"),
+  interval: opt("--interval", "Live refresh poll interval in seconds (default: 60)", "<sec>"),
+  "interval-ms": opt("--interval-ms", "Live refresh poll interval in milliseconds", "<n>"),
+  "budget-reserve": opt(
+    "--budget-reserve",
+    "Skip collection while fewer GitHub API requests remain this hour (default: 2000)",
+    "<n>",
+  ),
+  "perf-budget-ms": opt(
+    "--perf-budget-ms",
+    "Check duration budget threshold in milliseconds (positive integer, default: 300000)",
+    "<n>",
+  ),
+  since: opt(
+    "--since",
+    "Ignore runs, artifacts, and merged PRs before ISO-8601 timestamp",
+    "<iso>",
+  ),
+  "events-file": opt(
+    "--events-file",
+    "Tail lifecycle-event JSONL onto /api/events and /api/runs",
+    "<path>",
+  ),
+  "artifacts-dir": opt(
+    "--artifacts-dir",
+    "Directory of per-run transcripts and run-result JSONs",
+    "<dir>",
+  ),
+  "hil-repo": opt(
+    "--hil-repo",
+    "Allow HIL dispatch/signal routes for repository (repeatable)",
+    "<owner/repo>",
+  ),
+  once: opt("--once", "Run one monitor cycle and exit (for serve/daemon/dashboard --serve)"),
+  help: opt("-h, --help", "Show help for root or a specific command"),
+  version: opt("-v, --version", "Show version"),
+});
+
+const LIVE_SERVER_OPTIONS = [
+  "config",
+  "org",
+  "repo",
+  "token-cmd",
+  "telemetry",
+  "repos-root",
+  "repo-dir",
+  "stale-days",
+  "host",
+  "bind",
+  "port",
+  "title",
+  "theme",
+  "interval",
+  "interval-ms",
+  "budget-reserve",
+  "perf-budget-ms",
+  "since",
+  "events-file",
+  "artifacts-dir",
+  "hil-repo",
+  "once",
+] as const;
+
+const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
+  {
+    name: "status",
+    summary: "Multi-repo PR readiness, next PR, and open PR counts",
+    usage: "automation-console status [options]",
+    options: ["config", "org", "repo", "token-cmd", "snapshot", "since"],
+    examples: [
+      "automation-console status --org <org> --pretty",
+      "automation-console status --snapshot fixtures/demo-snapshot.json --json",
+    ],
+  },
+  {
+    name: "bottlenecks",
+    summary: "KPI scorecard and ranked automation bottlenecks",
+    usage: "automation-console bottlenecks [options]",
+    options: [
+      "config",
+      "org",
+      "repo",
+      "token-cmd",
+      "snapshot",
+      "telemetry",
+      "perf-budget-ms",
+      "since",
+    ],
+    examples: [
+      "automation-console bottlenecks --snapshot fixtures/demo-snapshot.json --telemetry fixtures/demo-telemetry.jsonl --pretty",
+      "automation-console bottlenecks --org <org> --perf-budget-ms 180000",
+    ],
+  },
+  {
+    name: "trace",
+    summary: "Correlated W3C trace timeline query (Issue -> Lane -> PR -> Merge)",
+    usage: "automation-console trace [options]",
+    options: ["telemetry", "since", "trace-id", "entity-kind", "entity-id", "pr", "issue"],
+    examples: [
+      "automation-console trace --telemetry fixtures/demo-telemetry.jsonl --pr 104 --pretty",
+      "automation-console trace --telemetry fixtures/demo-telemetry.jsonl --trace-id <32-hex>",
+    ],
+  },
+  {
+    name: "worktree-audit",
+    summary: "Strictly read-only git worktree audit",
+    usage: "automation-console worktree-audit [options]",
+    options: ["repo-dir", "stale-days"],
+    examples: [
+      "automation-console worktree-audit --pretty",
+      "automation-console worktree-audit --repo-dir /path/to/repo --stale-days 14",
+    ],
+  },
+  {
+    name: "dashboard",
+    summary: "Render self-contained HTML dashboard (file, stdout, --demo, or --serve)",
+    usage: "automation-console dashboard [options]",
+    options: ["demo", "input", "snapshot", "output", "serve", ...LIVE_SERVER_OPTIONS],
+    showEnv: true,
+    examples: [
+      "automation-console dashboard --serve --demo --pretty",
+      "automation-console dashboard --serve --org <org> --port 8775",
+      "automation-console dashboard --demo --output report.html",
+    ],
+  },
+  {
+    name: "serve",
+    aliases: ["daemon"],
+    summary: "Run event-driven multi-repo daemon + loopback (127.0.0.1 / ::1) Web UI",
+    usage: "automation-console serve [options]",
+    options: ["demo", ...LIVE_SERVER_OPTIONS],
+    showEnv: true,
+    examples: [
+      "automation-console serve --org <org> --port 8775 --pretty",
+      "automation-console serve --config monitor.json --once",
+    ],
+  },
+]);
+
+const ENV_HELP_BLOCK = `Environment (used when the matching option is absent; overrides --config):
+  AUTOMATION_CONSOLE_ENABLED         on or off: start with live collection switched on or off
+  AUTOMATION_CONSOLE_INTERVAL        Live poll interval in seconds
+  AUTOMATION_CONSOLE_BUDGET_RESERVE  Same as --budget-reserve
+
+Changes made in the live dashboard's collection controls are saved beside the artifact
+cache and override these defaults until "Use configured defaults" is chosen.`;
+
+function formatOptionLine(key: string): string | null {
+  const doc = OPTION_DOCS[key];
+  if (!doc || doc.hidden) return null;
+  const label = doc.arg ? `${doc.flag} ${doc.arg}` : doc.flag;
+  return `  ${label.padEnd(23)} ${doc.summary}`;
+}
+
+/** Resolve a CLI command name or alias (`daemon` -> `serve`) into its declarative spec. */
+export function resolveCommandSpec(rawCommand: string | undefined): CliCommandSpec | null {
+  if (!rawCommand) return null;
+  for (const spec of COMMAND_SPECS) {
+    if (spec.name === rawCommand || spec.aliases?.includes(rawCommand)) {
+      return spec;
+    }
+  }
+  return null;
+}
+
+/** Render concise root `--help` overview with progressive disclosure pointer to `<command> --help`. */
+export function renderRootHelp(): string {
+  const commandLines = COMMAND_SPECS.map((spec) => {
+    const label = spec.aliases?.length ? `${spec.name} | ${spec.aliases.join(" | ")}` : spec.name;
+    return `  ${label.padEnd(16)} ${spec.summary}`;
+  });
+  const globalLines = GLOBAL_OPTION_KEYS.map(formatOptionLine).filter(
+    (line): line is string => line !== null,
+  );
+  return [
+    "Usage: automation-console <command> [options]",
+    "",
+    "Commands:",
+    ...commandLines,
+    "",
+    "Global Options:",
+    ...globalLines,
+    "",
+    "Run `automation-console <command> --help` for command-specific options and examples.",
+    "",
+    ENV_HELP_BLOCK,
+    "",
+  ].join("\n");
+}
+
+/** Render focused `--help` for one specific subcommand. */
+export function renderCommandHelp(spec: CliCommandSpec): string {
+  const optionLines = [...new Set([...spec.options, ...GLOBAL_OPTION_KEYS])]
+    .map(formatOptionLine)
+    .filter((line): line is string => line !== null);
+  const sections: string[] = [
+    `Usage: ${spec.usage}`,
+    "",
+    spec.summary,
+    "",
+    "Options:",
+    ...optionLines,
+    "",
+    "Examples:",
+    ...spec.examples.map((ex) => `  ${ex}`),
+  ];
+  if (spec.showEnv) sections.push("", ENV_HELP_BLOCK);
+  sections.push("");
+  return sections.join("\n");
+}
+
+function collectPassedLongFlags(argv: readonly string[]): string[] {
+  const passed: string[] = [];
+  for (const arg of argv) {
+    if (arg === "--") break;
+    if (!arg.startsWith("--") || arg.length <= 2) continue;
+    const eqIndex = arg.indexOf("=");
+    const key = eqIndex >= 0 ? arg.slice(2, eqIndex) : arg.slice(2);
+    if (key in OPTION_DOCS) passed.push(key);
+  }
+  return passed;
+}
+
+/** Reject explicitly passed CLI options that are not valid for the resolved subcommand. */
+export function validateCommandFlags(spec: CliCommandSpec, argv: readonly string[]): void {
+  const allowed = new Set<string>([...spec.options, ...GLOBAL_OPTION_KEYS]);
+  for (const key of collectPassedLongFlags(argv)) {
+    if (allowed.has(key)) continue;
+    const validFor = COMMAND_SPECS.filter((s) => s.options.includes(key)).map((s) => s.name);
+    const scopeHint = validFor.length > 0 ? ` (valid for: ${validFor.join(", ")})` : "";
+    throw new RangeError(
+      `Option "--${key}" is not supported by "${spec.name}"${scopeHint}. Run "automation-console ${spec.name} --help".`,
+    );
+  }
+}

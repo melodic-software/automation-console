@@ -33,7 +33,8 @@ interface MutableCategoryBucket {
 interface MutableLaneBucket extends MutableCategoryBucket {
   readonly lane: string;
   readonly category: KpiSpendCategory;
-  failedRuns: number;
+  failedRunKeys: Set<string>;
+  anonymousFailedRuns: number;
   maxTurnsCount: number;
 }
 
@@ -96,7 +97,7 @@ function readEventFlags(ev: Record<string, unknown>, metrics: SpendRecordMetrics
     stopReason === "error_max_turns" ||
     stopReason === "max_turns" ||
     stopReason === "max-turns";
-  const rawHandoffReason = sanitizeClosedTokenKey(ev.handoffReason);
+  const rawHandoffReason = sanitizeClosedTokenKey(ev.handoffReason ?? ev.fallbackReason);
   const handoffBool = typeof ev.handoff === "boolean" ? ev.handoff : null;
   const isHandoff = handoffBool === null ? rawHandoffReason !== null : handoffBool;
   const hasMetrics =
@@ -144,7 +145,7 @@ function freezeLanes(lanes: Map<string, MutableLaneBucket>): readonly KpiLaneSpe
         category: bucket.category,
         costUsd: roundUsd(bucket.costUsd),
         runs: bucket.runKeys.size + bucket.anonymousRuns,
-        failedRuns: bucket.failedRuns,
+        failedRuns: bucket.failedRunKeys.size + bucket.anonymousFailedRuns,
         maxTurnsCount: bucket.maxTurnsCount,
         inputTokens: bucket.inputTokens,
         outputTokens: bucket.outputTokens,
@@ -248,41 +249,53 @@ export function createSpendBreakdownAccumulator() {
     }
   }
 
-  function record(ev: Record<string, unknown>, metrics: SpendRecordMetrics): void {
-    const { lane, stage } = resolveSpendLane(ev);
-    const category = classifySpendCategory(lane, stage, ev.spendCategory ?? ev.category);
-    addMetricsToBucket(categories[category], metrics);
-
+  function getOrCreateLaneBucket(lane: string, category: KpiSpendCategory): MutableLaneBucket {
     let laneBucket = lanes.get(lane);
     if (!laneBucket) {
       laneBucket = {
         ...emptyCategoryBucket(),
         lane,
         category,
-        failedRuns: 0,
+        failedRunKeys: new Set<string>(),
+        anonymousFailedRuns: 0,
         maxTurnsCount: 0,
       };
       lanes.set(lane, laneBucket);
     }
+    return laneBucket;
+  }
+
+  function recordMaxTurnsWaste(
+    ev: Record<string, unknown>,
+    laneBucket: MutableLaneBucket,
+    costUsd: number,
+  ): void {
+    laneBucket.maxTurnsCount += 1;
+    maxTurnsCount += 1;
+    maxTurnsCostUsd += costUsd;
+    const repo = readEventRepository(ev);
+    if (repo === "") return;
+    const repoBucket = maxTurnsByRepo.get(repo) ?? { count: 0, costUsd: 0 };
+    repoBucket.count += 1;
+    repoBucket.costUsd += costUsd;
+    maxTurnsByRepo.set(repo, repoBucket);
+  }
+
+  function record(ev: Record<string, unknown>, metrics: SpendRecordMetrics): void {
+    const { lane, stage } = resolveSpendLane(ev);
+    const category = classifySpendCategory(lane, stage, ev.spendCategory ?? ev.category);
+    addMetricsToBucket(categories[category], metrics);
+
+    const laneBucket = getOrCreateLaneBucket(lane, category);
     addMetricsToBucket(laneBucket, metrics);
 
     const flags = readEventFlags(ev, metrics);
     if (flags.isFailed) {
-      laneBucket.failedRuns += 1;
+      if (metrics.workflowRunKey === null) laneBucket.anonymousFailedRuns += 1;
+      else laneBucket.failedRunKeys.add(metrics.workflowRunKey);
       failedRunCostUsd += metrics.costUsd;
     }
-    if (flags.isMaxTurns) {
-      laneBucket.maxTurnsCount += 1;
-      maxTurnsCount += 1;
-      maxTurnsCostUsd += metrics.costUsd;
-      const repo = readEventRepository(ev);
-      if (repo !== "") {
-        const repoBucket = maxTurnsByRepo.get(repo) ?? { count: 0, costUsd: 0 };
-        repoBucket.count += 1;
-        repoBucket.costUsd += metrics.costUsd;
-        maxTurnsByRepo.set(repo, repoBucket);
-      }
-    }
+    if (flags.isMaxTurns) recordMaxTurnsWaste(ev, laneBucket, metrics.costUsd);
     if (flags.isHandoff) {
       fallbackHandoffCount += 1;
       fallbackCostUsd += metrics.costUsd;

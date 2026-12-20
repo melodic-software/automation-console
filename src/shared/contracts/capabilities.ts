@@ -264,9 +264,31 @@ export function isJudgedStageId(value: string): value is JudgedStageId {
   return JUDGED_STAGE_SET.has(value);
 }
 
+const CAPABILITY_VERB_ALIASES: Readonly<Record<string, CapabilityId>> = Object.freeze({
+  "run-checks": "repository-checks",
+  "triage-work-item": "work-triage",
+  explore: "exploration",
+  "implement-work-item": "work-implementation",
+  "review-pull-request": "pull-request-review",
+  "unblock-pull-request": "pull-request-unblocking",
+  "merge-pull-request": "pull-request-merging",
+  "admit-work-items": "work-admission",
+  "simplify-code": "code-simplification",
+  "tidy-code": "code-tidying",
+  "scan-architecture": "architecture-scanning",
+  "run-mutation-tests": "mutation-testing",
+  "analyze-telemetry": "telemetry-analysis",
+});
+
+export function normalizeCapabilityId(value: string): CapabilityId | null {
+  const key = value.trim().toLowerCase();
+  if (isCapabilityId(key)) return key;
+  return CAPABILITY_VERB_ALIASES[key] ?? null;
+}
+
 const STAGE_WORK_TYPE_ALIASES: Readonly<Record<string, WorkType>> = Object.freeze({
   "code-review": "review",
-  "security-review": "review",
+  "security-review": "security",
   "spec-verify": "review",
   "review-pull-request": "review",
   review: "review",
@@ -297,8 +319,9 @@ export function inferWorkTypeForStage(
     if (matched) return matched;
   }
   const key = stageOrCapability.trim();
-  if (isCapabilityId(key) && CAPABILITY_METADATA[key].workType !== null) {
-    return CAPABILITY_METADATA[key].workType;
+  const normalizedCap = normalizeCapabilityId(key);
+  if (normalizedCap !== null && CAPABILITY_METADATA[normalizedCap].workType !== null) {
+    return CAPABILITY_METADATA[normalizedCap].workType;
   }
   return STAGE_WORK_TYPE_ALIASES[key] ?? fallback;
 }

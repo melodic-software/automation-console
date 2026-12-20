@@ -4,8 +4,10 @@
  */
 
 import { SECRET_LIKE_PATTERN } from "./contracts/telemetry.ts";
+import type { KpiSpendCategory } from "./registry-types.ts";
+import { resolveSpendCategory } from "./taxonomy-resolver.ts";
 
-export type KpiSpendCategory = "automation" | "evals" | "maintenance";
+export type { KpiSpendCategory };
 
 export interface KpiCategorySpend {
   readonly costUsd: number;
@@ -124,6 +126,7 @@ export interface KpiRollup {
     readonly totalReasoningTokens?: number | undefined;
     readonly peakLegTokens: number;
     readonly peakRunTokens: number;
+    readonly peakContextTokens?: number | undefined;
     readonly totalCostUsd: number;
     readonly meteredCostUsd?: number | undefined;
     readonly subscriptionIncludedCostUsd?: number | undefined;
@@ -175,10 +178,6 @@ export interface ComputedKpiRollup extends KpiRollup {
 const SAFE_CREDENTIAL_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/u;
 const CLOSED_TOKEN_PATTERN = /^[a-z0-9][a-z0-9_:-]{0,63}$/iu;
 
-const EVAL_PATTERN = /(?:^|[-_\s])(?:eval|evals|benchmark|ablation|harness)(?:$|[-_\s])/u;
-const MAINTENANCE_PATTERN =
-  /(?:^|[-_\s])(?:maintenance|dependabot|repin|bump|sync-standards|check-links|audit-workflows|hygiene|janitor|housekeeping|docs-sync|release|upstream-apply-changelog|run-mutation-tests|mutation-testing|tidy-code|code-tidying|scan-architecture|architecture-scanning|measure-skill-edit|file-demotion-issues)(?:$|[-_\s])/u;
-
 export function roundUsd(value: number): number {
   return Math.round(value * 1_000_000) / 1_000_000;
 }
@@ -213,17 +212,7 @@ export function classifySpendCategory(
   stage = "",
   explicitCategory?: unknown,
 ): KpiSpendCategory {
-  if (
-    explicitCategory === "automation" ||
-    explicitCategory === "evals" ||
-    explicitCategory === "maintenance"
-  ) {
-    return explicitCategory;
-  }
-  const combined = `${lane.toLowerCase()} ${stage.toLowerCase()}`;
-  if (EVAL_PATTERN.test(combined)) return "evals";
-  if (MAINTENANCE_PATTERN.test(combined)) return "maintenance";
-  return "automation";
+  return resolveSpendCategory({ lane, stage, explicitCategory });
 }
 
 export function readCredentialName(ev: Record<string, unknown>): string | null {

@@ -2,6 +2,7 @@
  * Pure closed-PR and open-PR CI-hold event mappers for `slices/daemon`.
  */
 
+import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
 import { parseIsoMs } from "./artifact-timing.ts";
 
@@ -18,10 +19,20 @@ const AUTONOMOUS_BRANCH_PREFIXES: readonly string[] = Object.freeze([
 
 const MANUAL_INTERVENTION_LABELS = new Set([
   "needs-human",
+  "do-not-merge",
+  "provenance: signal",
+  "provenance: untrusted",
   "needs-owner-decision",
   "manual-merge",
   "human-assisted",
 ]);
+
+const REVERT_TITLE_RE = /(?:^|:\s*)revert\b/iu;
+
+export interface MapClosedPrsOptions {
+  readonly investigationBranchPrefix?: string | undefined;
+  readonly trustedBotLogins?: ReadonlySet<string> | undefined;
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -54,7 +65,13 @@ function extractLabelNames(labels: unknown): string[] {
 export function mapClosedPrsToEvents(
   pulls: readonly Record<string, unknown>[],
   repoKey: string,
+  options: MapClosedPrsOptions = {},
 ): Record<string, unknown>[] {
+  const trustedBots = options.trustedBotLogins ?? DEFAULT_ORG_REGISTRY.trustedBotLogins;
+  const customPrefix = options.investigationBranchPrefix?.trim();
+  const branchPrefixes = customPrefix
+    ? [...AUTONOMOUS_BRANCH_PREFIXES, customPrefix]
+    : AUTONOMOUS_BRANCH_PREFIXES;
   const out: Record<string, unknown>[] = [];
   for (const pr of pulls) {
     const mergedMs = parseIsoMs(pr?.merged_at);
@@ -83,9 +100,10 @@ export function mapClosedPrsToEvents(
       (typeof pr.manual_intervention === "boolean" && pr.manual_intervention) ||
       labelNames.some((name) => MANUAL_INTERVENTION_LABELS.has(name));
     const isAutomationOrBotPr =
-      AUTONOMOUS_BRANCH_PREFIXES.some((prefix) => headRef.startsWith(prefix)) ||
+      branchPrefixes.some((prefix) => headRef.startsWith(prefix)) ||
       authorType === "Bot" ||
-      authorLogin.endsWith("[bot]");
+      authorLogin.endsWith("[bot]") ||
+      trustedBots.has(authorLogin);
     const laneEligible = isAutomationOrBotPr && !hasHumanAuthoredLabel;
     const humanAuthored = !laneEligible;
     const autonomous = laneEligible && !hasManualIntervention;
@@ -99,7 +117,7 @@ export function mapClosedPrsToEvents(
         laneEligible,
         humanAuthored,
         ...(hasManualIntervention ? { manualIntervention: true } : {}),
-        reverted: /^revert\b/iu.test(title),
+        reverted: REVERT_TITLE_RE.test(title),
         recordedAt: mergedAt,
       }),
     );

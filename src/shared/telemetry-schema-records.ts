@@ -5,6 +5,7 @@
  */
 
 import { sanitizeCredentialToken } from "./kpi-types.ts";
+import { resolveSpendCategory } from "./taxonomy-resolver.ts";
 import { resolveEntityFromRefs } from "./telemetry-entity.ts";
 import {
   asObj,
@@ -24,22 +25,6 @@ export {
   readUsageFromSources,
 };
 
-const AI_MAINTENANCE_LANES = new Set([
-  "upstream-apply-changelog",
-  "run-mutation-tests",
-  "mutation-testing",
-  "tidy-code",
-  "code-tidying",
-  "scan-architecture",
-  "architecture-scanning",
-  "measure-skill-edit",
-  "file-demotion-issues",
-  "analyze-telemetry",
-  "telemetry-analysis",
-]);
-
-const AI_EVAL_LANES = new Set(["pr-run-plugin-evals"]);
-
 const TERMINAL_LIFECYCLE_TOKENS = new Set([
   "pass",
   "passed",
@@ -52,6 +37,7 @@ const TERMINAL_LIFECYCLE_TOKENS = new Set([
   "errored",
   "failure",
   "handed-off",
+  "hold",
   "timeout",
   "timed_out",
   "skip",
@@ -64,8 +50,14 @@ const TERMINAL_LIFECYCLE_TOKENS = new Set([
 const TRACEPARENT_HEX_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/iu;
 
 export function normalizeOutcomeToken(
+  raw: "success" | "failure" | "timeout" | "skip" | "skipped" | "cancellation" | "cancelled",
+): "success" | "failure" | "timeout" | "skip" | "cancellation";
+export function normalizeOutcomeToken(
   raw: unknown,
-): "success" | "failure" | "timeout" | "skip" | "cancellation" {
+): "success" | "failure" | "timeout" | "skip" | "cancellation" | "hold";
+export function normalizeOutcomeToken(
+  raw: unknown,
+): "success" | "failure" | "timeout" | "skip" | "cancellation" | "hold" {
   const norm = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (
     norm === "pass" ||
@@ -77,6 +69,7 @@ export function normalizeOutcomeToken(
     return "success";
   }
   if (norm === "skip" || norm === "skipped") return "skip";
+  if (norm === "hold") return "hold";
   if (norm === "cancelled" || norm === "cancellation" || norm === "canceled") {
     return "cancellation";
   }
@@ -116,6 +109,11 @@ export function normalizeCredentialField(rec: Record<string, unknown>): string |
   );
 }
 
+export function normalizeCredentialKindField(rec: Record<string, unknown>): string | undefined {
+  const obj = asObj(rec.credential);
+  return readTrimmedStr(rec.credentialKind, rec.credential_kind, obj?.kind)?.toLowerCase();
+}
+
 export function normalizeModelsField(rec: Record<string, unknown>): readonly string[] | undefined {
   const seen = new Set<string>();
   const source = Array.isArray(rec.models)
@@ -140,10 +138,8 @@ export function inferSpendCategory(
   if (rec.spendCategory !== undefined || rec.category !== undefined) {
     return undefined;
   }
-  const lower = lane.trim().toLowerCase();
-  if (AI_EVAL_LANES.has(lower)) return "evals";
-  if (AI_MAINTENANCE_LANES.has(lower)) return "maintenance";
-  return undefined;
+  const cat = resolveSpendCategory({ lane });
+  return cat === "automation" ? undefined : cat;
 }
 
 function readPartitionShardId(rec: Record<string, unknown>): string | undefined {
@@ -178,6 +174,9 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
   const changeRef = asObj(rec.changeRef);
   const entity = resolveEntityFromRefs({ changeRef, workItemRef, runId: rec.runId });
   const outcome = normalizeOutcomeToken(rec.status);
+  const credentialKind = normalizeCredentialKindField(rec);
+  const explicitCostSource = readTrimmedStr(cost?.source, rec.costSource, rec.cost_source);
+  const fallbackReason = readTrimmedStr(rec.fallbackReason, asObj(rec.fallback)?.reason);
 
   const out = buildCompactRecord({
     schemaVersion: 1 as const,
@@ -189,21 +188,26 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
     parentSpanId: readTrimmedStr(rec.parentSpanId),
     lane,
     stage,
+    harness: readTrimmedStr(rec.harness),
     outcome,
     skipped: outcome === "skip" ? true : undefined,
     legId: readTrimmedStr(rec.legId),
     shardId: readPartitionShardId(rec),
     credential: normalizeCredentialField(rec),
+    credentialKind,
     failureClass: readTrimmedStr(rec.failureClass),
     stopReason: readTrimmedStr(rec.stopReason),
     handoff: typeof rec.handoff === "boolean" ? rec.handoff : undefined,
-    handoffReason: readTrimmedStr(rec.handoffReason),
+    handoffReason: readTrimmedStr(rec.handoffReason, fallbackReason),
+    fallbackReason,
     durationMs: readNonNegNum(rec.durationMs),
     turns: readNonNegNum(rec.turnsUsed),
     maxTurns: readNonNegNum(rec.maxTurns),
     models: normalizeModelsField(rec),
     costUsd: readNonNegNum(cost?.amountUsd, rec.costUsd),
-    costSource: readTrimmedStr(cost?.source, rec.costSource, rec.cost_source),
+    costSource:
+      explicitCostSource ??
+      (credentialKind === "oauth-token" ? "subscription-included" : undefined),
     entityKind: entity.entityKind,
     entityId: entity.entityId,
     headSha: readTrimmedStr(changeRef?.headSha, rec.headSha),
@@ -255,6 +259,7 @@ function buildLifecycleSharedFields(
     runAttempt: typeof runRef?.attempt === "number" ? runRef.attempt : undefined,
     lane,
     stage,
+    harness: readTrimmedStr(meta.harness, rec.harness),
     legId: readTrimmedStr(meta.legId),
     shardId: readTrimmedStr(meta.partitionId, meta.shardId),
     entityKind: entity.entityKind,
@@ -283,16 +288,31 @@ function buildTerminalLifecycleOutcome(
       : typeof meta.handoff === "boolean"
         ? meta.handoff
         : undefined;
+  const credentialKind = normalizeCredentialKindField(meta) ?? normalizeCredentialKindField(rec);
+  const explicitCostSource = readTrimmedStr(
+    meta.costSource,
+    meta.cost_source,
+    asObj(meta.cost)?.source,
+    rec.costSource,
+    rec.cost_source,
+  );
+  const fallbackReason = readTrimmedStr(
+    meta.fallbackReason,
+    meta.fallback_reason,
+    asObj(meta.fallback)?.reason,
+    asObj(rec.fallback)?.reason,
+  );
   return freezeCompactRecord({
     ...sharedFields,
     kind: "lane-outcome",
     outcome,
     skipped: outcome === "skip" ? true : undefined,
     credential: normalizeCredentialField(meta) ?? normalizeCredentialField(rec),
+    credentialKind,
     failureClass: readTrimmedStr(meta.failureClass, meta.failure_class),
     handoff,
-    handoffReason: readTrimmedStr(meta.handoffReason, meta.handoff_reason),
-    fallbackReason: readTrimmedStr(meta.fallbackReason, meta.fallback_reason),
+    handoffReason: readTrimmedStr(meta.handoffReason, meta.handoff_reason, fallbackReason),
+    fallbackReason,
     stopReason: readTrimmedStr(meta.stopReason, meta.stop_reason),
     durationMs: readNonNegNum(meta.durationMs, meta.duration_ms),
     turns: readNonNegNum(meta.turns, meta.turnsUsed, meta.turns_used, meta.num_turns),
@@ -306,13 +326,9 @@ function buildTerminalLifecycleOutcome(
       asObj(meta.usage)?.costUsd,
       rec.costUsd,
     ),
-    costSource: readTrimmedStr(
-      meta.costSource,
-      meta.cost_source,
-      asObj(meta.cost)?.source,
-      rec.costSource,
-      rec.cost_source,
-    ),
+    costSource:
+      explicitCostSource ??
+      (credentialKind === "oauth-token" ? "subscription-included" : undefined),
     usage: readUsageFromSources([asObj(meta.usage), asObj(meta.tokenUsage)], meta, true),
   });
 }

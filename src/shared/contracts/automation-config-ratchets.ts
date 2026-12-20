@@ -9,6 +9,7 @@ import {
   type RatchetMode,
   type Rejection,
   type ResolvedAutomationConfig,
+  readOptBool,
   readOptEnum,
   readOptInt,
   readOptStrArr,
@@ -39,6 +40,7 @@ const KNOWN_RATCHET_KEYS = new Set([
   "maxWorkflowLines",
   "requireJobTimeout",
   "requireShaPins",
+  "requireShaPinsStrict",
   "banLegacyGithubJs",
   "contextBudgetsKb",
 ]);
@@ -138,6 +140,7 @@ export function parseRatchetsSection(
   raw: unknown,
   fallback: ResolvedAutomationConfig["checks"]["ratchets"],
   rejections: Rejection[],
+  strict = true,
 ): ResolvedAutomationConfig["checks"]["ratchets"] {
   if (raw === undefined) return fallback;
   if (!isPlainObject(raw)) {
@@ -148,13 +151,15 @@ export function parseRatchetsSection(
     });
     return fallback;
   }
-  for (const k of Object.keys(raw)) {
-    if (!KNOWN_RATCHET_KEYS.has(k)) {
-      rejections.push({
-        path: `checks.ratchets.${k}`,
-        message: `Unknown ratchet key "${k}"`,
-        code: "unknown-ratchet-key",
-      });
+  if (strict) {
+    for (const k of Object.keys(raw)) {
+      if (!KNOWN_RATCHET_KEYS.has(k)) {
+        rejections.push({
+          path: `checks.ratchets.${k}`,
+          message: `Unknown ratchet key "${k}"`,
+          code: "unknown-ratchet-key",
+        });
+      }
     }
   }
   let mode: RatchetEnforcementMode | undefined;
@@ -216,6 +221,12 @@ export function parseRatchetsSection(
       }
     }
   }
+  const requireShaPinsStrict = readOptBool(
+    raw,
+    "requireShaPinsStrict",
+    "checks.ratchets",
+    rejections,
+  );
   return {
     ...(mode === undefined ? {} : { mode }),
     maxInlineRunLines:
@@ -237,6 +248,7 @@ export function parseRatchetsSection(
     ),
     cantFailTests: parseRatchetModeVal(raw, "cantFailTests", fallback.cantFailTests, rejections),
     ...extraModes,
+    ...(requireShaPinsStrict === undefined ? {} : { requireShaPinsStrict }),
     ...extraInts,
     ...(maxWorkflowInputsByFile === undefined ? {} : { maxWorkflowInputsByFile }),
     contextBudgetsKb: parseContextBudgetsKb(

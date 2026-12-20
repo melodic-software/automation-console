@@ -37,10 +37,12 @@ export {
   DEFAULT_BUDGET_RESERVE,
 } from "./monitor-daemon.ts";
 export { discoverOrgRepositories } from "./org-discovery.ts";
+export { createOrgRegistryProvider } from "./org-registry-provider.ts";
 export {
   createGitHubRepoConfigProvider,
   summarizeAutomationConfig,
 } from "./repo-config-provider.ts";
+export { createRepoMetadataProvider } from "./repo-metadata-provider.ts";
 export {
   deduplicateLatestCheckRuns,
   fetchRepoSnapshot,
@@ -63,6 +65,8 @@ export {
   resolveGitHubToken,
   scrubToken,
 } from "./token-provider.ts";
+export { classifyWorkflowStem } from "./workflow-taxonomy.ts";
+export { resolveWorktreeActivityMs } from "./worktree-activity.ts";
 export {
   extractZipEntries,
   normalizeArtifactRecord,

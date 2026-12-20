@@ -288,7 +288,9 @@ test("D7: main-branch-red isolates incomplete coverage per repo so 1 truncated r
   ];
 
   const breakdown = computeMainRedBreakdown(events, observedAt);
-  assert.equal(breakdown.mainRedDurationMs, 1_800_000);
+  assert.equal(breakdown.mainRedDurationMs, null);
+  assert.equal(breakdown.knownRedDurationMs, 1_800_000);
+  assert.deepEqual(breakdown.incompleteRepos, ["acme/truncated"]);
   assert.equal(breakdown.mainRedByRepo.length, 1);
   assert.equal(breakdown.mainRedByRepo[0]?.repository, "acme/healthy-red");
 });

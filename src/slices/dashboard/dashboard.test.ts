@@ -426,7 +426,26 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
     generatedAt: "2026-12-05T15:00:00Z",
   });
 
-  const stages = summarizeLifecycleStages(traces, status, kpiRollup);
+  const stages = summarizeLifecycleStages(traces, status, kpiRollup, [
+    {
+      repository: "acme/defaults-only",
+      hasAutomationConfig: true,
+      configValid: true,
+      configError: null,
+      enabledStages: ["work-triage", "work-implementation"],
+      disabledStages: [],
+      explicitEnabledStages: [],
+      conwipEnabled: false,
+      conwipLowWater: null,
+      conwipHighWater: null,
+      defaultAdapter: "claude-code",
+      configuredReviewers: [],
+      executionMode: "auto",
+      runnerDefault: "ubuntu-24.04",
+    },
+  ]);
+  const intake = stages.find((s) => s.id === "intake");
+  assert.match(intake?.fleetSignal ?? "", /\(1\/1 repos\)/u);
   const work = stages.find((s) => s.id === "work");
   const dossier = stages.find((s) => s.id === "dossier");
   const sweep = stages.find((s) => s.id === "sweep");

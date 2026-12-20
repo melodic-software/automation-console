@@ -3,10 +3,53 @@
  * storing conditional-ETag payloads in memory (reducing retained heap by >90%).
  */
 
+import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { ALLOWED_DEMOTION_SIGNALS } from "../../shared/thresholds.ts";
 import type { UnattendedMergeDemotion } from "../../shared/types.ts";
 
 const DEMOTION_MARKER_RE =
   /^<!--\s*(?:babysit-merge-demotion|post-merge-failure)\s+sha=([0-9a-f]{40})\s+signal=([a-z-]+)\s*-->/iu;
+
+export interface TrustedDemotionActors {
+  readonly bots: ReadonlySet<string>;
+  readonly humans: ReadonlySet<string>;
+}
+
+function isTrustedDemotionAuthor(
+  rawAuthor: unknown,
+  trustedActors?: TrustedDemotionActors,
+): boolean {
+  const authorObj = asObj(rawAuthor);
+  const login = typeof authorObj?.login === "string" ? authorObj.login.trim().toLowerCase() : "";
+  const typename = typeof authorObj?.__typename === "string" ? authorObj.__typename.trim() : "";
+  if (!login || !typename) return false;
+  const bots = trustedActors?.bots ?? DEFAULT_ORG_REGISTRY.trustedBotLogins;
+  const humans = trustedActors?.humans ?? DEFAULT_ORG_REGISTRY.trustedHumanLogins;
+  if (typename === "Bot") {
+    return (
+      login === "github-actions" ||
+      login === "github-actions[bot]" ||
+      bots.has(login) ||
+      bots.has(`${login}[bot]`)
+    );
+  }
+  if (typename === "User") {
+    return humans.has(login);
+  }
+  return false;
+}
+
+function readOptionalHttpUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return /^https?:\/\//iu.test(trimmed) ? trimmed : undefined;
+}
+
+function readOptionalTrimmed(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
 
 export function extractUnattendedMergeDemotion(
   node: {
@@ -15,30 +58,23 @@ export function extractUnattendedMergeDemotion(
     readonly url?: unknown;
     readonly createdAt?: unknown;
     readonly body?: unknown;
+    readonly author?: unknown;
   } | null,
+  trustedActors?: TrustedDemotionActors,
 ): UnattendedMergeDemotion | null {
-  if (!node || typeof node !== "object" || typeof node.number !== "number") {
-    return null;
-  }
+  if (!node || typeof node !== "object" || typeof node.number !== "number") return null;
+  if (!isTrustedDemotionAuthor(node.author, trustedActors)) return null;
   const body = typeof node.body === "string" ? node.body : "";
   const firstLine = body.trimStart().split(/\r?\n/u, 1)[0]?.trim() ?? "";
   const match = DEMOTION_MARKER_RE.exec(firstLine);
-  if (!match?.[1] || !match[2]) return null;
-  const title =
-    typeof node.title === "string" && node.title.trim() !== ""
-      ? node.title.trim()
-      : `Demotion record #${node.number}`;
-  const url =
-    typeof node.url === "string" && /^https?:\/\//iu.test(node.url.trim())
-      ? node.url.trim()
-      : undefined;
-  const createdAt =
-    typeof node.createdAt === "string" && node.createdAt.trim() !== ""
-      ? node.createdAt.trim()
-      : undefined;
+  const signal = match?.[2]?.toLowerCase() ?? "";
+  if (!match?.[1] || !ALLOWED_DEMOTION_SIGNALS.has(signal)) return null;
+  const title = readOptionalTrimmed(node.title) ?? `Demotion record #${node.number}`;
+  const url = readOptionalHttpUrl(node.url);
+  const createdAt = readOptionalTrimmed(node.createdAt);
   return Object.freeze({
     number: node.number,
-    signal: match[2].toLowerCase(),
+    signal,
     sha: match[1].slice(0, 12).toLowerCase(),
     title,
     ...(url ? { url } : {}),
@@ -89,6 +125,8 @@ export function slimOpenPulls(raw: unknown): Record<string, unknown>[] {
     const base = asObj(pr.base);
     out.push({
       number: pr.number,
+      title: pr.title,
+      html_url: pr.html_url,
       draft: pr.draft,
       mergeable: pr.mergeable,
       mergeable_state: pr.mergeable_state,
@@ -208,6 +246,7 @@ export function slimWorkflowRunsResponse(raw: unknown): {
       conclusion: run.conclusion,
       event: run.event,
       head_branch: run.head_branch,
+      head_sha: run.head_sha,
       display_title: run.display_title,
       html_url: run.html_url,
       run_attempt: run.run_attempt,

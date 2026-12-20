@@ -1,6 +1,7 @@
 /**
- * JSON monitor configuration loader for `slices/daemon`.
- * Never accepts executable commands (like `tokenCmd`) from config files.
+ * Strict JSON monitor configuration loader for `slices/daemon`.
+ * Fails fast on missing config files, unknown keys, or invalid field values,
+ * and never accepts executable commands (like `tokenCmd`) from config files.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -25,6 +26,7 @@ import type { RepoConfigProvider } from "./repo-config-provider.ts";
 export interface MonitorDaemonOptions {
   readonly repos: readonly MonitoredRepoConfig[];
   readonly org?: string;
+  readonly registryRepo?: string;
   readonly telemetryFile?: string;
   readonly pollIntervalMs?: number;
   readonly perfBudgetMs?: number;
@@ -82,6 +84,7 @@ export interface MonitorDaemonState {
 
 export interface LoadedMonitorConfig {
   readonly org?: string;
+  readonly registryRepo?: string;
   readonly repositories: readonly MonitoredRepoConfig[];
   readonly pollIntervalMs?: number;
   readonly enabled?: boolean;
@@ -89,70 +92,145 @@ export interface LoadedMonitorConfig {
   readonly since?: string;
 }
 
-/**
- * Load monitor configuration JSON
- * (`{ org?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since? }`).
- */
-export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
-  if (!configPath || !existsSync(configPath)) {
-    return Object.freeze({ repositories: Object.freeze([]) });
+const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
+  "org",
+  "registryRepo",
+  "repositories",
+  "pollIntervalMs",
+  "enabled",
+  "budgetReserve",
+  "since",
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readOptionalNonEmptyString(raw: Record<string, unknown>, key: string): string | undefined {
+  if (!(key in raw) || raw[key] === undefined) return undefined;
+  const val = raw[key];
+  if (typeof val !== "string" || val.trim() === "") {
+    throw new RangeError(`monitor config "${key}" must be a non-empty string`);
   }
-  const raw = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
-  if (raw && typeof raw === "object" && "tokenCmd" in raw) {
+  return val.trim();
+}
+
+function readOptionalInt(
+  raw: Record<string, unknown>,
+  key: string,
+  min: number,
+  prefix = "",
+): number | undefined {
+  if (!(key in raw) || raw[key] === undefined) return undefined;
+  const val = raw[key];
+  if (typeof val !== "number" || !Number.isInteger(val) || val < min) {
+    const label = prefix ? `${prefix}.${key}` : key;
+    throw new RangeError(`monitor config "${label}" must be an integer >= ${min}`);
+  }
+  return val;
+}
+
+function readOptionalBool(raw: Record<string, unknown>, key: string): boolean | undefined {
+  if (!(key in raw) || raw[key] === undefined) return undefined;
+  if (typeof raw[key] !== "boolean") {
+    throw new RangeError(`monitor config "${key}" must be a boolean`);
+  }
+  return raw[key];
+}
+
+function parseRepoEntry(entry: unknown, index: number): MonitoredRepoConfig {
+  const prefix = `repositories[${index}]`;
+  if (!isPlainObject(entry)) {
+    throw new RangeError(`monitor config "${prefix}" must be an object`);
+  }
+  const owner = readOptionalNonEmptyString(entry, "owner");
+  const repo = readOptionalNonEmptyString(entry, "repo");
+  if (!owner || !repo) {
+    throw new RangeError(`monitor config "${prefix}" requires non-empty "owner" and "repo"`);
+  }
+  const configPath = readOptionalNonEmptyString(entry, "configPath");
+  const defaultBranch = readOptionalNonEmptyString(entry, "defaultBranch");
+  const maxConcurrent = readOptionalInt(entry, "maxConcurrent", 1, prefix);
+  return Object.freeze({
+    owner,
+    repo,
+    ...(configPath === undefined ? {} : { configPath }),
+    ...(defaultBranch === undefined ? {} : { defaultBranch }),
+    ...(maxConcurrent === undefined ? {} : { maxConcurrent }),
+  });
+}
+
+function parseRepositoriesField(raw: Record<string, unknown>): readonly MonitoredRepoConfig[] {
+  if (!("repositories" in raw) || raw.repositories === undefined) {
+    return Object.freeze([]);
+  }
+  if (!Array.isArray(raw.repositories)) {
+    throw new RangeError('monitor config "repositories" must be an array');
+  }
+  return Object.freeze(raw.repositories.map((entry, idx) => parseRepoEntry(entry, idx)));
+}
+
+function readConfigObject(configPath: string): Record<string, unknown> {
+  if (configPath.trim() === "") {
+    throw new RangeError("--config path must not be empty");
+  }
+  if (!existsSync(configPath)) {
+    throw new Error(`monitor config file not found: ${configPath}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(configPath, "utf8")) as unknown;
+  } catch (error) {
+    throw new RangeError(
+      `Invalid monitor config JSON in ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!isPlainObject(parsed)) {
+    throw new RangeError(`monitor config root must be a JSON object: ${configPath}`);
+  }
+  if ("tokenCmd" in parsed) {
     throw new RangeError(
       "tokenCmd is not allowed in monitor config files; pass --token-cmd on the CLI",
     );
   }
-  const repositories: MonitoredRepoConfig[] = [];
-  if (Array.isArray(raw?.repositories)) {
-    for (const entry of raw.repositories as Record<string, unknown>[]) {
-      if (
-        entry &&
-        typeof entry.owner === "string" &&
-        typeof entry.repo === "string" &&
-        entry.owner.trim() !== "" &&
-        entry.repo.trim() !== ""
-      ) {
-        repositories.push(
-          Object.freeze({
-            owner: entry.owner.trim(),
-            repo: entry.repo.trim(),
-            ...(typeof entry.configPath === "string" ? { configPath: entry.configPath } : {}),
-            ...(typeof entry.defaultBranch === "string"
-              ? { defaultBranch: entry.defaultBranch }
-              : {}),
-            ...(typeof entry.maxConcurrent === "number"
-              ? { maxConcurrent: entry.maxConcurrent }
-              : {}),
-          }),
-        );
-      }
+  for (const key of Object.keys(parsed)) {
+    if (!KNOWN_MONITOR_CONFIG_KEYS.has(key)) {
+      throw new RangeError(
+        `Unknown key "${key}" in monitor config (allowed: ${[...KNOWN_MONITOR_CONFIG_KEYS].join(", ")})`,
+      );
     }
   }
-  const org = typeof raw?.org === "string" && raw.org.trim() !== "" ? raw.org.trim() : undefined;
-  const pollIntervalMs =
-    typeof raw?.pollIntervalMs === "number" && Number.isFinite(raw.pollIntervalMs)
-      ? raw.pollIntervalMs
-      : undefined;
-  const budgetReserve =
-    typeof raw?.budgetReserve === "number" &&
-    Number.isInteger(raw.budgetReserve) &&
-    raw.budgetReserve >= 0
-      ? raw.budgetReserve
-      : undefined;
-  const since =
-    typeof raw?.since === "string" && raw.since.trim() !== "" ? raw.since.trim() : undefined;
+  return parsed;
+}
+
+/**
+ * Load monitor configuration JSON
+ * (`{ org?, registryRepo?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since? }`).
+ */
+export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
+  if (configPath === undefined) {
+    return Object.freeze({ repositories: Object.freeze([]) });
+  }
+  const parsed = readConfigObject(configPath);
+  const org = readOptionalNonEmptyString(parsed, "org");
+  const registryRepo = readOptionalNonEmptyString(parsed, "registryRepo");
+  const repositories = parseRepositoriesField(parsed);
+  const pollIntervalMs = readOptionalInt(parsed, "pollIntervalMs", 1000);
+  const enabled = readOptionalBool(parsed, "enabled");
+  const budgetReserve = readOptionalInt(parsed, "budgetReserve", 0);
+  const since = readOptionalNonEmptyString(parsed, "since");
   if (since !== undefined && !Number.isFinite(Date.parse(since))) {
     throw new RangeError(`Invalid since cutover timestamp in monitor config: "${since}"`);
   }
 
   return Object.freeze({
-    ...(org ? { org } : {}),
-    repositories: Object.freeze(repositories),
+    ...(org === undefined ? {} : { org }),
+    ...(registryRepo === undefined ? {} : { registryRepo }),
+    repositories,
     ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
-    ...(typeof raw?.enabled === "boolean" ? { enabled: raw.enabled } : {}),
+    ...(enabled === undefined ? {} : { enabled }),
     ...(budgetReserve === undefined ? {} : { budgetReserve }),
-    ...(since ? { since } : {}),
+    ...(since === undefined ? {} : { since }),
   });
 }
 

@@ -811,3 +811,108 @@ test("createGitHubEtagClient strips trailing slashes from apiBaseUrl", async () 
   await client.getJson("/repos/acme/app");
   assert.deepEqual(requestedUrls, ["https://api.github.com/repos/acme/app"]);
 });
+
+test("DATA-07/DATA-11: merge_group groups by head_sha, skips in-progress, and failed runs with existing failed span do not emit duplicate :run-failure", () => {
+  const events = mapWorkflowRunsToEvents({
+    runs: [
+      {
+        id: 9501,
+        path: ".github/workflows/pr-require-checks.yml",
+        status: "completed",
+        conclusion: "success",
+        event: "merge_group",
+        head_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        run_started_at: "2026-12-20T10:00:00Z",
+        updated_at: "2026-12-20T10:02:00Z",
+      },
+      {
+        id: 9502,
+        path: ".github/workflows/lint.yml",
+        status: "completed",
+        conclusion: "success",
+        event: "merge_group",
+        head_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        run_started_at: "2026-12-20T10:00:00Z",
+        updated_at: "2026-12-20T10:03:00Z",
+      },
+      {
+        id: 9503,
+        path: ".github/workflows/pr-require-checks.yml",
+        status: "in_progress",
+        conclusion: null,
+        event: "merge_group",
+        head_sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        run_started_at: "2026-12-20T10:04:00Z",
+        updated_at: "2026-12-20T10:04:30Z",
+      },
+      {
+        id: 9504,
+        path: ".github/workflows/review-pull-request.yml",
+        status: "completed",
+        conclusion: "failure",
+        event: "pull_request",
+        run_attempt: 1,
+        run_started_at: "2026-12-20T10:05:00Z",
+        updated_at: "2026-12-20T10:06:00Z",
+      },
+      {
+        id: 9505,
+        path: ".github/workflows/pr-require-checks.yml",
+        status: "completed",
+        conclusion: "success",
+        event: "pull_request",
+        run_attempt: 1,
+        run_started_at: "2026-12-20T10:07:00Z",
+        updated_at: "2026-12-20T10:08:00Z",
+      },
+    ],
+    repoKey: "acme/app",
+    artifactSpanRunIds: new Set(["9504:1"]),
+    artifactFailedSpanRunIds: new Set(["9504:1"]),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-20T10:10:00Z",
+  });
+
+  const mqEvents = events.filter((e) => e.kind === "merge-queue");
+  assert.equal(mqEvents.length, 1);
+  assert.equal(mqEvents[0]?.evicted, false);
+  assert.equal(mqEvents[0]?.residencyMs, 180_000);
+
+  const syntheticSpans = events.filter((e) => Array.isArray(e.resourceSpans));
+  assert.equal(
+    syntheticSpans.some((s) => JSON.stringify(s).includes(":run-failure")),
+    false,
+    "must not emit duplicate :run-failure when artifactFailedSpanRunIds already contains the run",
+  );
+  const detSpanJson = JSON.stringify(
+    syntheticSpans.find((s) => JSON.stringify(s).includes("9505")),
+  );
+  assert.equal(detSpanJson.includes("automation.repository"), true);
+  assert.equal(detSpanJson.includes("claude-code"), false);
+
+  const rerunEvents = mapWorkflowRunsToEvents({
+    runs: [
+      {
+        id: 9504,
+        path: ".github/workflows/review-pull-request.yml",
+        status: "completed",
+        conclusion: "failure",
+        event: "pull_request",
+        run_attempt: 2,
+        run_started_at: "2026-12-20T10:08:00Z",
+        updated_at: "2026-12-20T10:09:00Z",
+      },
+    ],
+    repoKey: "acme/app",
+    artifactSpanRunIds: new Set(["9504:1", "9504:2"]),
+    artifactFailedSpanRunIds: new Set(["9504:1"]),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-20T10:10:00Z",
+  });
+  const rerunSyntheticSpans = rerunEvents.filter((e) => Array.isArray(e.resourceSpans));
+  assert.equal(
+    rerunSyntheticSpans.some((s) => JSON.stringify(s).includes(":run-failure")),
+    true,
+    "attempt 1 failure must not suppress synthetic :run-failure span on attempt 2 rerun",
+  );
+});

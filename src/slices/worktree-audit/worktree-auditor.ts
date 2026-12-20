@@ -5,6 +5,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import path from "node:path";
 
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
 import type { WorktreeAuditEntry, WorktreeAuditReport } from "../../shared/types.ts";
@@ -83,6 +84,39 @@ function defaultGitRunner(cwd: string, args: readonly string[]): string {
   });
 }
 
+function maxNullableMs(a: number | null, b: number | null): number | null {
+  const aValid = a !== null && Number.isFinite(a);
+  const bValid = b !== null && Number.isFinite(b);
+  if (aValid && bValid) return Math.max(a, b);
+  if (aValid) return a;
+  return bValid ? b : null;
+}
+
+function readGitMetadataActivityMs(
+  worktreePath: string,
+  runGit: (cwd: string, args: readonly string[]) => string,
+): number | null {
+  let latest: number | null = null;
+  const note = (ms: number | null): void => {
+    if (ms !== null && Number.isFinite(ms) && (latest === null || ms > latest)) {
+      latest = ms;
+    }
+  };
+  try {
+    const rawSec = runGit(worktreePath, ["log", "-1", "--format=%ct"]).trim();
+    if (/^\d+$/u.test(rawSec)) note(Number(rawSec) * 1000);
+  } catch {}
+  for (const gitFile of ["index", "HEAD"] as const) {
+    try {
+      const relOrAbs = runGit(worktreePath, ["rev-parse", "--git-path", gitFile]).trim();
+      if (!relOrAbs) continue;
+      const fullPath = path.isAbsolute(relOrAbs) ? relOrAbs : path.resolve(worktreePath, relOrAbs);
+      if (existsSync(fullPath)) note(statSync(fullPath).mtimeMs);
+    } catch {}
+  }
+  return latest;
+}
+
 export interface AuditWorktreesOptions {
   readonly repoDir: string;
   readonly staleDays?: number;
@@ -134,7 +168,8 @@ export function auditWorktrees(options: AuditWorktreesOptions): WorktreeAuditRep
       }
     }
 
-    const mtimeMs = getMtimeMs(item.path);
+    const gitActivityMs = exists ? readGitMetadataActivityMs(item.path, runGit) : null;
+    const mtimeMs = maxNullableMs(gitActivityMs, getMtimeMs(item.path));
     const ageDays = mtimeMs === null ? 0 : Math.floor((nowMs - mtimeMs) / MS_PER_DAY);
     const stale = item.prunable || !exists || ageDays >= staleDays;
     if (stale) reasons.push(`stale (>=${staleDays}d or missing)`);

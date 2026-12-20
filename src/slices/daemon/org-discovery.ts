@@ -7,11 +7,14 @@ import type {
   CollectorErrorEntry,
   MonitoredRepoConfig,
   RepoConventionSummary,
+  RepoLiveMetadata,
 } from "../../shared/types.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimOrgRepos } from "./github-payload-slim.ts";
+import type { OrgRegistryProvider } from "./org-registry-provider.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
+import type { RepoMetadataProvider } from "./repo-metadata-provider.ts";
 import { scrubToken } from "./token-provider.ts";
 
 const DEFAULT_CONCURRENCY = 6;
@@ -200,6 +203,9 @@ export interface RefreshTargetsState {
 export interface RefreshTargetsInput {
   readonly client: GitHubEtagClient;
   readonly configProvider: RepoConfigProvider;
+  readonly registryProvider?: OrgRegistryProvider;
+  readonly metadataProvider?: RepoMetadataProvider;
+  readonly metadataByRepo?: Map<string, RepoLiveMetadata>;
   readonly org?: string;
   readonly explicitRepos: readonly MonitoredRepoConfig[];
   readonly conventionByRepo: Map<string, RepoConventionSummary>;
@@ -210,6 +216,23 @@ export interface RefreshTargetsInput {
   readonly shouldLoadExplicitConfig: boolean;
   readonly token: string | null;
   readonly cycleErrors: CollectorErrorEntry[];
+}
+
+function attachLiveMetadataToConvention(
+  conventionByRepo: Map<string, RepoConventionSummary>,
+  repoKey: string,
+  meta: RepoLiveMetadata,
+): void {
+  const existing = conventionByRepo.get(repoKey);
+  if (!existing) return;
+  conventionByRepo.set(
+    repoKey,
+    Object.freeze({
+      ...existing,
+      ...(meta.workflows.length > 0 ? { discoveredWorkflows: meta.workflows } : {}),
+      ...(meta.labels.length > 0 ? { discoveredLabels: meta.labels } : {}),
+    }),
+  );
 }
 
 /**
@@ -262,6 +285,10 @@ export async function refreshMonitoredTargets(
     }
   }
 
+  if (isPeriodicCadence && input.registryProvider) {
+    await input.registryProvider.loadRegistry().catch(() => undefined);
+  }
+
   const targets = mergeRepoTargets(input.state.discoveredRepos, input.explicitRepos);
   if (input.shouldLoadExplicitConfig) {
     for (const target of input.explicitRepos) {
@@ -280,6 +307,25 @@ export async function refreshMonitoredTargets(
         );
       }
     }
+  }
+  if (input.metadataProvider && input.metadataByRepo && targets.length > 0) {
+    const metadataConcurrency = Math.max(
+      1,
+      Math.min(MAX_CONCURRENCY, input.discoveryConcurrency ?? DEFAULT_CONCURRENCY),
+    );
+    await runWithConcurrency(targets, metadataConcurrency, async (target) => {
+      const key = `${target.owner}/${target.repo}`;
+      if (!isPeriodicCadence && input.metadataByRepo?.has(key)) {
+        const cachedMeta = input.metadataByRepo.get(key);
+        if (cachedMeta) attachLiveMetadataToConvention(input.conventionByRepo, key, cachedMeta);
+        return;
+      }
+      const meta = await input.metadataProvider?.loadRepoMetadata(target);
+      if (meta) {
+        input.metadataByRepo?.set(key, meta);
+        attachLiveMetadataToConvention(input.conventionByRepo, key, meta);
+      }
+    });
   }
   return targets;
 }

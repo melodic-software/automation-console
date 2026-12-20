@@ -1,0 +1,281 @@
+{
+  "observedAt": "2026-12-20T12:00:00.000Z",
+  "budget": {
+    "requestsSent": 184,
+    "notModifiedHits": 142,
+    "remaining": 4720,
+    "limit": 5000,
+    "resetAtIso": "2026-12-20T13:00:00.000Z",
+    "peakUtilizationRatio": 0.056
+  },
+  "collector": {
+    "discoveryMode": "offline",
+    "cycleCount": 1,
+    "startedAt": "2026-12-20T11:59:58.000Z",
+    "completedAt": "2026-12-20T12:00:00.000Z",
+    "lastSuccessAt": "2026-12-20T12:00:00.000Z",
+    "latestEventAt": "2026-12-20T11:45:00.000Z",
+    "cacheEntries": 48,
+    "durationsMs": {
+      "Discovery": 12,
+      "Pull requests and issues": 44,
+      "History": 61,
+      "Worktrees": 18,
+      "Total": 135
+    },
+    "errors": []
+  },
+  "worktrees": {
+    "schemaVersion": 1,
+    "observedAt": "2026-12-20T12:00:00.000Z",
+    "readOnly": true,
+    "totalWorktrees": 4,
+    "dirtyCount": 1,
+    "staleCount": 1,
+    "lockedCount": 0,
+    "entries": [
+      {
+        "repository": "acme/platform-api",
+        "statusChecked": true,
+        "path": "/worktrees/platform-api-rate-limit",
+        "branch": "fix/rate-limit-window",
+        "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dirty": true,
+        "detached": false,
+        "locked": false,
+        "stale": false,
+        "reasons": ["uncommitted changes"]
+      },
+      {
+        "repository": "acme/data-pipeline",
+        "statusChecked": true,
+        "path": "/worktrees/data-pipeline-backfill",
+        "branch": "feat/hourly-shards",
+        "headSha": "1111111111111111111111111111111111111111",
+        "dirty": false,
+        "detached": false,
+        "locked": false,
+        "stale": true,
+        "reasons": ["stale (>7d inactive)"]
+      },
+      {
+        "repository": "acme/web-console",
+        "statusChecked": true,
+        "path": "/worktrees/web-console-shortcuts",
+        "branch": "feat/shortcut-dialog",
+        "headSha": "dddddddddddddddddddddddddddddddddddddddd",
+        "dirty": false,
+        "detached": false,
+        "locked": false,
+        "stale": false,
+        "reasons": []
+      },
+      {
+        "repository": "acme/shared-sdk",
+        "statusChecked": true,
+        "path": "/worktrees/shared-sdk-release",
+        "branch": "HEAD",
+        "headSha": "4444444444444444444444444444444444444444",
+        "dirty": false,
+        "detached": true,
+        "locked": false,
+        "stale": false,
+        "reasons": ["detached HEAD"]
+      }
+    ]
+  },
+  "history": [
+    {
+      "schemaVersion": 1,
+      "generatedAt": "2026-12-20T06:00:00.000Z",
+      "e2eLeadTime": {
+        "count": 4,
+        "p50Ms": 1920000,
+        "p90Ms": 3100000,
+        "minMs": 1200000,
+        "maxMs": 3300000
+      },
+      "workflowSkipRepeat": {
+        "totalRuns": 14,
+        "skippedRuns": 1,
+        "skipRate": 0.0714,
+        "repeatRuns": 0,
+        "repeatRate": 0
+      },
+      "prCiHoldChurn": { "totalPrs": 2, "ciHoldEvents": 2, "rechecksAfterHold": 0, "churnRate": 0 },
+      "mergeQueue": {
+        "enqueuedCount": 6,
+        "evictedCount": 0,
+        "evictionRate": 0,
+        "residencyP50Ms": 150000,
+        "residencyP90Ms": 190000
+      },
+      "concurrencySaturation": {
+        "samples": 2,
+        "maxActiveSlots": 2,
+        "maxConcurrent": 3,
+        "avgUtilization": 0.67,
+        "saturatedCount": 0,
+        "saturationRate": 0
+      },
+      "tokenUsage": {
+        "totalInputTokens": 320000,
+        "totalOutputTokens": 48000,
+        "totalCacheReadTokens": 540000,
+        "totalCacheCreationTokens": 82000,
+        "peakLegTokens": 78000,
+        "peakRunTokens": 92000,
+        "totalCostUsd": 6.4,
+        "meteredCostUsd": 4.2,
+        "subscriptionIncludedCostUsd": 2.2
+      },
+      "autonomousMerge": {
+        "totalMerges": 6,
+        "autonomousMerges": 6,
+        "humanAssistedMerges": 0,
+        "autonomousMergeShare": 1,
+        "laneEligibleMerges": 6,
+        "laneEligibleAutonomousMerges": 6,
+        "laneEligibleManualMerges": 0,
+        "humanAuthoredMerges": 0,
+        "laneEligibleAutonomousMergeShare": 1
+      },
+      "postMergeRevert": { "totalMerges": 6, "revertedMerges": 0, "revertRate": 0 },
+      "perfBudget": {
+        "checksCount": 3,
+        "budgetBreaches": 1,
+        "maxDurationMs": 350000,
+        "p95DurationMs": 350000,
+        "budgetMs": 300000
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "generatedAt": "2026-12-20T08:00:00.000Z",
+      "e2eLeadTime": {
+        "count": 5,
+        "p50Ms": 1860000,
+        "p90Ms": 3200000,
+        "minMs": 1150000,
+        "maxMs": 3400000
+      },
+      "workflowSkipRepeat": {
+        "totalRuns": 16,
+        "skippedRuns": 1,
+        "skipRate": 0.0625,
+        "repeatRuns": 0,
+        "repeatRate": 0
+      },
+      "prCiHoldChurn": { "totalPrs": 3, "ciHoldEvents": 3, "rechecksAfterHold": 0, "churnRate": 0 },
+      "mergeQueue": {
+        "enqueuedCount": 8,
+        "evictedCount": 0,
+        "evictionRate": 0,
+        "residencyP50Ms": 148000,
+        "residencyP90Ms": 192000
+      },
+      "concurrencySaturation": {
+        "samples": 3,
+        "maxActiveSlots": 2,
+        "maxConcurrent": 3,
+        "avgUtilization": 0.72,
+        "saturatedCount": 1,
+        "saturationRate": 0.3333
+      },
+      "tokenUsage": {
+        "totalInputTokens": 410000,
+        "totalOutputTokens": 61000,
+        "totalCacheReadTokens": 690000,
+        "totalCacheCreationTokens": 98000,
+        "peakLegTokens": 98000,
+        "peakRunTokens": 112000,
+        "totalCostUsd": 8.1,
+        "meteredCostUsd": 5.6,
+        "subscriptionIncludedCostUsd": 2.5
+      },
+      "autonomousMerge": {
+        "totalMerges": 8,
+        "autonomousMerges": 8,
+        "humanAssistedMerges": 0,
+        "autonomousMergeShare": 1,
+        "laneEligibleMerges": 8,
+        "laneEligibleAutonomousMerges": 8,
+        "laneEligibleManualMerges": 0,
+        "humanAuthoredMerges": 0,
+        "laneEligibleAutonomousMergeShare": 1
+      },
+      "postMergeRevert": { "totalMerges": 8, "revertedMerges": 0, "revertRate": 0 },
+      "perfBudget": {
+        "checksCount": 3,
+        "budgetBreaches": 1,
+        "maxDurationMs": 360000,
+        "p95DurationMs": 360000,
+        "budgetMs": 300000
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "generatedAt": "2026-12-20T10:00:00.000Z",
+      "e2eLeadTime": {
+        "count": 5,
+        "p50Ms": 1780000,
+        "p90Ms": 3350000,
+        "minMs": 1100000,
+        "maxMs": 3450000
+      },
+      "workflowSkipRepeat": {
+        "totalRuns": 18,
+        "skippedRuns": 0,
+        "skipRate": 0,
+        "repeatRuns": 0,
+        "repeatRate": 0
+      },
+      "prCiHoldChurn": { "totalPrs": 3, "ciHoldEvents": 3, "rechecksAfterHold": 0, "churnRate": 0 },
+      "mergeQueue": {
+        "enqueuedCount": 9,
+        "evictedCount": 0,
+        "evictionRate": 0,
+        "residencyP50Ms": 152000,
+        "residencyP90Ms": 195000
+      },
+      "concurrencySaturation": {
+        "samples": 3,
+        "maxActiveSlots": 2,
+        "maxConcurrent": 3,
+        "avgUtilization": 0.78,
+        "saturatedCount": 1,
+        "saturationRate": 0.3333
+      },
+      "tokenUsage": {
+        "totalInputTokens": 480000,
+        "totalOutputTokens": 71000,
+        "totalCacheReadTokens": 810000,
+        "totalCacheCreationTokens": 110000,
+        "peakLegTokens": 106800,
+        "peakRunTokens": 146800,
+        "totalCostUsd": 9.4,
+        "meteredCostUsd": 6.8,
+        "subscriptionIncludedCostUsd": 2.6
+      },
+      "autonomousMerge": {
+        "totalMerges": 9,
+        "autonomousMerges": 8,
+        "humanAssistedMerges": 1,
+        "autonomousMergeShare": 0.8889,
+        "laneEligibleMerges": 8,
+        "laneEligibleAutonomousMerges": 8,
+        "laneEligibleManualMerges": 0,
+        "humanAuthoredMerges": 1,
+        "laneEligibleAutonomousMergeShare": 1
+      },
+      "postMergeRevert": { "totalMerges": 9, "revertedMerges": 0, "revertRate": 0 },
+      "perfBudget": {
+        "checksCount": 3,
+        "budgetBreaches": 2,
+        "maxDurationMs": 385000,
+        "p95DurationMs": 385000,
+        "budgetMs": 300000
+      }
+    }
+  ]
+}
