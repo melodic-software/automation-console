@@ -15,11 +15,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": [
-    "bin/**/*.mjs",
-    "scripts/**/*.ts",
-    "src/**/*.ts",
-    "src/**/*.d.ts",
-    "test/**/*.ts"
-  ]
+  "include": ["bin/**/*.mjs", "scripts/**/*.ts", "src/**/*.ts", "src/**/*.d.ts", "test/**/*.ts"]
 }
