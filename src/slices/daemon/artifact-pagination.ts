@@ -113,6 +113,7 @@ function scanArtifactPage(
   let pageColdCount = 0;
   let hitColdLimit = false;
   let hitCacheCapacity = false;
+  let notifiedCycleBudget = false;
 
   for (const art of pageArtifacts) {
     if (!isEligibleFreshArtifact(art, params.cutoffMs)) continue;
@@ -124,12 +125,12 @@ function scanArtifactPage(
     if (id === null || state.seenIds.has(id) || !isTelemetry) continue;
     const cached = Boolean(params.isArtifactCached?.(id));
     if (!cached && params.coldBudget && params.coldBudget.remaining <= 0) {
-      params.onLimit?.(
-        params.repoKey,
-        "Artifacts · per-cycle cold download budget reached; remaining backlog deferred to next cycle",
-      );
       hitColdLimit = true;
-      break;
+      if (!notifiedCycleBudget) {
+        notifiedCycleBudget = true;
+        params.onLimit?.(params.repoKey, "Artifacts · per-cycle cold download budget reached");
+      }
+      continue;
     }
     state.seenIds.add(id);
     state.eligible.push({ id, art });

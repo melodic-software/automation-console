@@ -133,6 +133,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     ...(onLimit ? { onLimit } : {}),
   });
   let cacheDirty = false;
+  let targetRotationOffset = 0;
 
   if (cacheFilePath !== null) {
     const hydrated = loadArtifactDiskCache({
@@ -229,9 +230,17 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       snapshotByRepo.set(`${snap.owner}/${snap.repo}`, snap);
     }
     const coldBudget = { remaining: maxColdArtifactsPerCycle };
+    const orderedTargets =
+      input.targets.length > 1
+        ? [
+            ...input.targets.slice(targetRotationOffset % input.targets.length),
+            ...input.targets.slice(0, targetRotationOffset % input.targets.length),
+          ]
+        : input.targets;
+    targetRotationOffset += 1;
 
     const perRepoRecords = await runWithConcurrency(
-      input.targets,
+      orderedTargets,
       repoConcurrency,
       async (target) => {
         const repoKey = `${target.owner}/${target.repo}`;

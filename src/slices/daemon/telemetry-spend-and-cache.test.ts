@@ -1048,3 +1048,110 @@ test("artifact collector enforces a shared per-cycle cold download cap across re
 
   assert.deepEqual(downloadsPerCycle, [3, 3, 0]);
 });
+
+test("artifact collector rotates repo order across cycles and still emits cached entries when cycle cold budget is exhausted", async () => {
+  const zip = buildTestZip([
+    {
+      name: "lane-outcome.json",
+      content: JSON.stringify({
+        kind: "lane-outcome",
+        lane: "pr-review",
+        stage: "review",
+        outcome: "success",
+        recordedAt: "2026-12-16T04:00:00Z",
+      }),
+    },
+  ]);
+  const downloadedByRepo: Record<string, number> = { bad: 0, good: 0 };
+  let goodHasNewArtifact = false;
+
+  const collector = createTelemetryCollector({
+    cacheFilePath: null,
+    repoConcurrency: 1,
+    maxColdArtifactsPerRepo: 5,
+    maxColdArtifactsPerCycle: 1,
+    client: createGitHubEtagClient({
+      token: "ghs_test_token",
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.includes("/repos/acme/bad/actions/artifacts?")) {
+          return Response.json({
+            total_count: 1,
+            artifacts: [
+              {
+                id: 3001,
+                name: "automation-telemetry-3001-1",
+                expired: false,
+                created_at: "2026-12-16T04:05:00Z",
+                workflow_run: { id: 3001, run_attempt: 1 },
+                archive_download_url:
+                  "https://api.github.com/repos/acme/bad/actions/artifacts/3001/zip",
+              },
+            ],
+          });
+        }
+        if (u.includes("/repos/acme/good/actions/artifacts?")) {
+          const list = [
+            ...(goodHasNewArtifact
+              ? [
+                  {
+                    id: 4002,
+                    name: "automation-telemetry-4002-1",
+                    expired: false,
+                    created_at: "2026-12-16T04:06:00Z",
+                    workflow_run: { id: 4002, run_attempt: 1 },
+                    archive_download_url:
+                      "https://api.github.com/repos/acme/good/actions/artifacts/4002/zip",
+                  },
+                ]
+              : []),
+            {
+              id: 4001,
+              name: "automation-telemetry-4001-1",
+              expired: false,
+              created_at: "2026-12-16T04:05:00Z",
+              workflow_run: { id: 4001, run_attempt: 1 },
+              archive_download_url:
+                "https://api.github.com/repos/acme/good/actions/artifacts/4001/zip",
+            },
+          ];
+          return Response.json({ total_count: list.length, artifacts: list });
+        }
+        if (u.endsWith("/3001/zip")) {
+          downloadedByRepo.bad += 1;
+          return new Response("forbidden", { status: 403 });
+        }
+        if (u.endsWith("/4001/zip") || u.endsWith("/4002/zip")) {
+          downloadedByRepo.good += 1;
+          return new Response(Buffer.from(zip), { status: 200 });
+        }
+        return Response.json({ workflow_runs: [], pulls: [] });
+      },
+    }),
+  });
+
+  const targets = [
+    { owner: "acme", repo: "bad" },
+    { owner: "acme", repo: "good" },
+  ];
+  // Cycle 1: bad goes first, exhausts cycle budget (403); good cannot download yet.
+  await collector.collectCycle({ targets, snapshots: [], observedAt: "2026-12-16T04:10:00Z" });
+  assert.equal(downloadedByRepo.good, 0);
+
+  // Cycle 2: rotation puts good first, so good downloads 4001 even though bad keeps failing.
+  await collector.collectCycle({ targets, snapshots: [], observedAt: "2026-12-16T04:11:00Z" });
+  assert.equal(downloadedByRepo.good, 1);
+
+  // Cycle 3: bad goes first and exhausts budget again; good has a new uncached 4002 ahead of cached 4001.
+  // Cached 4001 must still be emitted even with cacheFilePath: null and remaining budget === 0.
+  goodHasNewArtifact = true;
+  const out = await collector.collectCycle({
+    targets,
+    snapshots: [],
+    observedAt: "2026-12-16T04:12:00Z",
+  });
+  assert.ok(
+    out.some((r) => r.repository === "acme/good" && r.lane === "pr-review"),
+    "expected cached artifact record for acme/good to remain emitted when cycle cold budget is exhausted",
+  );
+});
