@@ -159,8 +159,8 @@ test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait 
     null,
   );
 
-  const events = mapWorkflowRunsToEvents(
-    [
+  const events = mapWorkflowRunsToEvents({
+    runs: [
       {
         id: 7001,
         name: "PR Require Checks",
@@ -200,11 +200,11 @@ test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait 
         updated_at: "2026-12-09T10:19:00Z",
       },
     ],
-    "acme/api",
-    new Set(),
-    new Set(),
-    "2026-12-09T10:30:00Z",
-  );
+    repoKey: "acme/api",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-09T10:30:00Z",
+  });
 
   const perfEvents = events.filter((e) => e.kind === "perf-check");
   assert.equal(perfEvents.length, 3);

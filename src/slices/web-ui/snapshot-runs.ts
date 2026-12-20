@@ -19,11 +19,25 @@ function synthesizeRunUrl(repository: string | null, runId: string): string | nu
   return `https://github.com/${repository}/actions/runs/${runId}`;
 }
 
+function mergeDurationMs(existing: number | null, incoming: number | null): number | null {
+  if (existing === null) return incoming;
+  if (incoming === null) return existing;
+  return Math.max(existing, incoming);
+}
+
+function mergeCostUsd(existing: number | null, incoming: number | null): number | null {
+  if (existing === null && incoming === null) return null;
+  const total = (existing ?? 0) + (incoming ?? 0);
+  return Math.round(total * 1_000_000) / 1_000_000;
+}
+
+function mergeRecordedAt(existing: string | null, incoming: string | null): string | null {
+  if (existing === null) return incoming;
+  if (incoming === null) return existing;
+  return existing >= incoming ? existing : incoming;
+}
+
 function mergeRunSummary(existing: RunSummary, incoming: RunSummary): RunSummary {
-  const existingDur = existing.durationMs ?? 0;
-  const incomingDur = incoming.durationMs ?? 0;
-  const existingCost = existing.costUsd ?? 0;
-  const incomingCost = incoming.costUsd ?? 0;
   return {
     runId: existing.runId,
     repository: existing.repository ?? incoming.repository,
@@ -31,15 +45,9 @@ function mergeRunSummary(existing: RunSummary, incoming: RunSummary): RunSummary
     status: existing.status ?? incoming.status,
     harness: existing.harness ?? incoming.harness,
     model: existing.model ?? incoming.model,
-    recordedAt:
-      (existing.recordedAt ?? "") >= (incoming.recordedAt ?? "")
-        ? (existing.recordedAt ?? incoming.recordedAt)
-        : incoming.recordedAt,
-    durationMs: incomingDur > existingDur ? incoming.durationMs : existing.durationMs,
-    costUsd:
-      existingCost > 0 || incomingCost > 0
-        ? Math.round((existingCost + incomingCost) * 1_000_000) / 1_000_000
-        : (existing.costUsd ?? incoming.costUsd),
+    recordedAt: mergeRecordedAt(existing.recordedAt, incoming.recordedAt),
+    durationMs: mergeDurationMs(existing.durationMs, incoming.durationMs),
+    costUsd: mergeCostUsd(existing.costUsd, incoming.costUsd),
     hasResult: existing.hasResult || incoming.hasResult,
     hasTranscript: existing.hasTranscript || incoming.hasTranscript,
     eventCount: Math.max(existing.eventCount, incoming.eventCount),
@@ -88,6 +96,145 @@ function entityRefsFromSpan(
   return { workItemRef: null, changeRef: null };
 }
 
+function readTrimmedOrNull(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+function buildRunSummaryBase(input: {
+  readonly runId: string;
+  readonly repository: string | null;
+  readonly stage: string | null;
+  readonly status: string | null;
+  readonly harness?: string | null;
+  readonly model?: string | null;
+  readonly recordedAt: string | null;
+  readonly durationMs: number | null;
+  readonly costUsd?: number | null;
+  readonly refs?: Pick<RunSummary, "workItemRef" | "changeRef">;
+  readonly runUrl: string | null;
+}): RunSummary {
+  return {
+    runId: input.runId,
+    repository: input.repository,
+    stage: input.stage,
+    status: input.status,
+    harness: input.harness ?? null,
+    model: input.model ?? null,
+    recordedAt: input.recordedAt,
+    durationMs: input.durationMs,
+    costUsd: input.costUsd ?? null,
+    hasResult: false,
+    hasTranscript: false,
+    eventCount: 1,
+    workItemRef: input.refs?.workItemRef ?? null,
+    changeRef: input.refs?.changeRef ?? null,
+    runUrl: input.runUrl,
+    deepLinks: input.runUrl ? [{ label: "GitHub Run", url: input.runUrl }] : [],
+  };
+}
+
+function toRecentRunSummary(
+  rec: NonNullable<DashboardSnapshot["recentRuns"]>[number],
+): RunSummary | null {
+  if (!rec || typeof rec !== "object") return null;
+  const runId = readTrimmedOrNull(rec.runId);
+  if (!runId) return null;
+  const repo = readTrimmedOrNull(rec.repository);
+  return buildRunSummaryBase({
+    runId,
+    repository: repo,
+    stage: rec.stage ?? null,
+    status: rec.status ?? null,
+    harness: rec.harness ?? null,
+    model: rec.model ?? null,
+    recordedAt: rec.recordedAt ?? null,
+    durationMs: typeof rec.durationMs === "number" ? rec.durationMs : null,
+    costUsd: typeof rec.costUsd === "number" ? rec.costUsd : null,
+    refs: entityRefsFromSpan(repo, rec.entityKind, rec.entityId),
+    runUrl: readTrimmedOrNull(rec.runUrl) ?? synthesizeRunUrl(repo, runId),
+  });
+}
+
+function collectRecentRunSummaries(
+  snapshot: DashboardSnapshot,
+  upsert: (summary: RunSummary) => void,
+): void {
+  for (const rec of snapshot.recentRuns ?? []) {
+    const summary = toRecentRunSummary(rec);
+    if (summary) upsert(summary);
+  }
+}
+
+function toTraceSpanSummary(
+  trace: DashboardSnapshot["traces"]["traces"][number],
+  sp: DashboardSnapshot["traces"]["traces"][number]["spans"][number],
+): RunSummary | null {
+  const runId = readTrimmedOrNull(sp.runId);
+  if (!runId) return null;
+  const repo = readTrimmedOrNull(sp.repository);
+  return buildRunSummaryBase({
+    runId,
+    repository: repo,
+    stage: sp.stage || sp.lane || null,
+    status: sp.status || null,
+    recordedAt: sp.recordedAt || null,
+    durationMs: typeof sp.durationMs === "number" ? sp.durationMs : null,
+    refs: entityRefsFromSpan(
+      repo,
+      sp.entityKind ?? trace.entityKind,
+      sp.entityId ?? trace.entityId,
+    ),
+    runUrl: synthesizeRunUrl(repo, runId),
+  });
+}
+
+function collectTraceRunSummaries(
+  snapshot: DashboardSnapshot,
+  upsert: (summary: RunSummary) => void,
+): void {
+  for (const trace of snapshot.traces?.traces ?? []) {
+    for (const sp of trace.spans ?? []) {
+      const summary = toTraceSpanSummary(trace, sp);
+      if (summary) upsert(summary);
+    }
+  }
+}
+
+function toOffenderRunSummary(
+  offender: NonNullable<
+    DashboardSnapshot["bottlenecks"]["bottlenecks"][number]["topOffenders"]
+  >[number],
+  observedAt: string,
+): RunSummary | null {
+  const url = readTrimmedOrNull(offender.url) ?? "";
+  const runId = RUN_URL_ID_RE.exec(url)?.[1];
+  if (!runId) return null;
+  const repo =
+    offender.repository && offender.repository !== "unknown" ? offender.repository : null;
+  return buildRunSummaryBase({
+    runId,
+    repository: repo,
+    stage: null,
+    status: null,
+    recordedAt: observedAt || null,
+    durationMs: offender.durationMs,
+    runUrl: url || synthesizeRunUrl(repo, runId),
+  });
+}
+
+function collectOffenderRunSummaries(
+  snapshot: DashboardSnapshot,
+  upsert: (summary: RunSummary) => void,
+): void {
+  const observedAt = snapshot.bottlenecks?.observedAt ?? "";
+  for (const finding of snapshot.bottlenecks?.bottlenecks ?? []) {
+    for (const offender of finding.topOffenders ?? []) {
+      const summary = toOffenderRunSummary(offender, observedAt);
+      if (summary) upsert(summary);
+    }
+  }
+}
+
 /**
  * Extract real GitHub Actions run summaries from `DashboardSnapshot` so `/api/runs`
  * surfaces live daemon-collected runs (with `runUrl`, `durationMs`, `model`, `costUsd`).
@@ -104,98 +251,9 @@ export function collectRunsFromSnapshot(
     byRunId.set(summary.runId, prev ? mergeRunSummary(prev, summary) : summary);
   };
 
-  for (const rec of snapshot.recentRuns ?? []) {
-    if (!rec || typeof rec !== "object") continue;
-    const runId = typeof rec.runId === "string" ? rec.runId.trim() : "";
-    if (!runId) continue;
-    const repo =
-      typeof rec.repository === "string" && rec.repository.trim() ? rec.repository.trim() : null;
-    const runUrl =
-      typeof rec.runUrl === "string" && rec.runUrl.trim()
-        ? rec.runUrl.trim()
-        : synthesizeRunUrl(repo, runId);
-    const refs = entityRefsFromSpan(repo, rec.entityKind, rec.entityId);
-    upsert({
-      runId,
-      repository: repo,
-      stage: rec.stage ?? null,
-      status: rec.status ?? null,
-      harness: rec.harness ?? null,
-      model: rec.model ?? null,
-      recordedAt: rec.recordedAt ?? null,
-      durationMs: typeof rec.durationMs === "number" ? rec.durationMs : null,
-      costUsd: typeof rec.costUsd === "number" ? rec.costUsd : null,
-      hasResult: false,
-      hasTranscript: false,
-      eventCount: 1,
-      workItemRef: refs.workItemRef,
-      changeRef: refs.changeRef,
-      runUrl,
-      deepLinks: runUrl ? [{ label: "GitHub Run", url: runUrl }] : [],
-    });
-  }
-
-  for (const trace of snapshot.traces?.traces ?? []) {
-    for (const sp of trace.spans ?? []) {
-      const runId = typeof sp.runId === "string" ? sp.runId.trim() : "";
-      if (!runId) continue;
-      const repo =
-        typeof sp.repository === "string" && sp.repository.trim() ? sp.repository.trim() : null;
-      const runUrl = synthesizeRunUrl(repo, runId);
-      const refs = entityRefsFromSpan(
-        repo,
-        sp.entityKind ?? trace.entityKind,
-        sp.entityId ?? trace.entityId,
-      );
-      upsert({
-        runId,
-        repository: repo,
-        stage: sp.stage || sp.lane || null,
-        status: sp.status || null,
-        harness: null,
-        model: null,
-        recordedAt: sp.recordedAt || null,
-        durationMs: typeof sp.durationMs === "number" ? sp.durationMs : null,
-        costUsd: null,
-        hasResult: false,
-        hasTranscript: false,
-        eventCount: 1,
-        workItemRef: refs.workItemRef,
-        changeRef: refs.changeRef,
-        runUrl,
-        deepLinks: runUrl ? [{ label: "GitHub Run", url: runUrl }] : [],
-      });
-    }
-  }
-
-  for (const finding of snapshot.bottlenecks?.bottlenecks ?? []) {
-    for (const offender of finding.topOffenders ?? []) {
-      const url = typeof offender.url === "string" ? offender.url.trim() : "";
-      const match = RUN_URL_ID_RE.exec(url);
-      const runId = match?.[1];
-      if (!runId) continue;
-      const repo =
-        offender.repository && offender.repository !== "unknown" ? offender.repository : null;
-      upsert({
-        runId,
-        repository: repo,
-        stage: offender.job || null,
-        status: "completed",
-        harness: null,
-        model: null,
-        recordedAt: snapshot.bottlenecks.observedAt || null,
-        durationMs: offender.durationMs,
-        costUsd: null,
-        hasResult: false,
-        hasTranscript: false,
-        eventCount: 1,
-        workItemRef: null,
-        changeRef: null,
-        runUrl: url || synthesizeRunUrl(repo, runId),
-        deepLinks: url ? [{ label: "GitHub Run", url }] : [],
-      });
-    }
-  }
+  collectRecentRunSummaries(snapshot, upsert);
+  collectTraceRunSummaries(snapshot, upsert);
+  collectOffenderRunSummaries(snapshot, upsert);
 
   return byRunId;
 }

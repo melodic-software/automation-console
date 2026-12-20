@@ -387,13 +387,13 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
     run_started_at: "2026-12-10T09:00:00Z",
     updated_at: "2026-12-10T09:01:00Z",
   }));
-  const events = mapWorkflowRunsToEvents(
+  const events = mapWorkflowRunsToEvents({
     runs,
-    "acme/plugins",
-    new Set(),
-    new Set(),
-    "2026-12-10T10:00:00Z",
-  );
+    repoKey: "acme/plugins",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-10T10:00:00Z",
+  });
 
   const rollup = computeKpiRollup(events, {
     generatedAt: "2026-12-10T10:00:00Z",

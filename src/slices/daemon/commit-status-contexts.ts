@@ -53,6 +53,28 @@ function normalizeCommitStatusToCheck(
   };
 }
 
+function parseStatusContextNode(rawNode: unknown): LiveCheckEntry | null {
+  if (!rawNode || typeof rawNode !== "object") return null;
+  const node = rawNode as {
+    __typename?: unknown;
+    context?: unknown;
+    state?: unknown;
+    targetUrl?: unknown;
+  };
+  const isStatusContext =
+    node.__typename === "StatusContext" ||
+    (typeof node.context === "string" && typeof node.state === "string");
+  if (!isStatusContext) return null;
+  const name = typeof node.context === "string" ? node.context.trim() : "";
+  const state = typeof node.state === "string" ? node.state.trim() : "";
+  if (!name || !state) return null;
+  const url =
+    typeof node.targetUrl === "string" && /^https?:\/\//iu.test(node.targetUrl)
+      ? node.targetUrl
+      : undefined;
+  return normalizeCommitStatusToCheck(name, state, url);
+}
+
 function parseGraphqlStatusContexts(
   rollup: Record<string, unknown>,
   sameHead: boolean,
@@ -65,35 +87,15 @@ function parseGraphqlStatusContexts(
     return { contexts: [], hasContexts: false, truncated: false };
   }
   const conn = rollup.contexts;
-  if (!conn || typeof conn !== "object") {
-    return { contexts: [], hasContexts: false, truncated: false };
-  }
-  const nodes = (conn as { nodes?: unknown }).nodes;
+  const nodes = conn && typeof conn === "object" ? (conn as { nodes?: unknown }).nodes : undefined;
   if (!Array.isArray(nodes)) {
     return { contexts: [], hasContexts: false, truncated: false };
   }
   const seen = new Map<string, LiveCheckEntry>();
   for (const rawNode of nodes) {
-    if (!rawNode || typeof rawNode !== "object") continue;
-    const node = rawNode as {
-      __typename?: unknown;
-      context?: unknown;
-      state?: unknown;
-      targetUrl?: unknown;
-    };
-    const isStatusContext =
-      node.__typename === "StatusContext" ||
-      (typeof node.context === "string" && typeof node.state === "string");
-    if (!isStatusContext) continue;
-    const name = typeof node.context === "string" ? node.context.trim() : "";
-    const state = typeof node.state === "string" ? node.state.trim() : "";
-    if (!name || !state) continue;
-    const url =
-      typeof node.targetUrl === "string" && /^https?:\/\//iu.test(node.targetUrl)
-        ? node.targetUrl
-        : undefined;
-    if (!seen.has(name)) {
-      seen.set(name, normalizeCommitStatusToCheck(name, state, url));
+    const entry = parseStatusContextNode(rawNode);
+    if (entry && typeof entry.name === "string" && !seen.has(entry.name)) {
+      seen.set(entry.name, entry);
     }
   }
   const pageInfo = (conn as { pageInfo?: { hasNextPage?: unknown } }).pageInfo;
@@ -104,6 +106,50 @@ function parseGraphqlStatusContexts(
   };
 }
 
+function readCommitRollupEntry(entry: unknown): {
+  readonly oid: unknown;
+  readonly rollupObj: Record<string, unknown>;
+  readonly upperState: string | null;
+} | null {
+  if (!entry || typeof entry !== "object") return null;
+  const commit = (entry as { commit?: unknown }).commit;
+  if (!commit || typeof commit !== "object") return null;
+  const oid = (commit as { oid?: unknown }).oid;
+  const rollup = (commit as { statusCheckRollup?: unknown }).statusCheckRollup;
+  if (!rollup || typeof rollup !== "object") return null;
+  const rollupObj = rollup as Record<string, unknown>;
+  const rawState = rollupObj.state;
+  const upperState =
+    typeof rawState === "string" && rawState.trim() !== "" ? rawState.trim().toUpperCase() : null;
+  return { oid, rollupObj, upperState };
+}
+
+interface RollupSignalsBuilder {
+  readonly priorCommitRollups: string[];
+  headRollupState: string | null;
+  headStatusContexts: LiveCheckEntry[];
+  hasHeadContexts: boolean;
+  headContextsTruncated: boolean;
+}
+
+function applyCommitRollupEntry(entry: unknown, headSha: string, acc: RollupSignalsBuilder): void {
+  const parsedEntry = readCommitRollupEntry(entry);
+  if (!parsedEntry) return;
+  if (typeof parsedEntry.oid === "string" && parsedEntry.oid === headSha) {
+    if (parsedEntry.upperState) acc.headRollupState = parsedEntry.upperState;
+    const parsed = parseGraphqlStatusContexts(parsedEntry.rollupObj, true);
+    if (parsed.hasContexts) {
+      acc.hasHeadContexts = true;
+      acc.headStatusContexts = parsed.contexts;
+      acc.headContextsTruncated = parsed.truncated;
+    }
+    return;
+  }
+  if (parsedEntry.upperState) {
+    acc.priorCommitRollups.push(parsedEntry.upperState);
+  }
+}
+
 /**
  * Extract prior-commit `statusCheckRollup.state` strings and current-head commit status
  * rollup metadata from a GraphQL PR node (`MonitorOpenPrs`).
@@ -112,11 +158,13 @@ export function extractCommitRollupSignals(
   record: Record<string, unknown> | undefined,
   headSha: string,
 ): CommitRollupSignals {
-  const priorCommitRollups: string[] = [];
-  let headRollupState: string | null = null;
-  let headStatusContexts: LiveCheckEntry[] = [];
-  let hasHeadContexts = false;
-  let headContextsTruncated = false;
+  const acc: RollupSignalsBuilder = {
+    priorCommitRollups: [],
+    headRollupState: null,
+    headStatusContexts: [],
+    hasHeadContexts: false,
+    headContextsTruncated: false,
+  };
 
   const commits = record?.commits;
   const nodes =
@@ -124,40 +172,11 @@ export function extractCommitRollupSignals(
 
   if (Array.isArray(nodes)) {
     for (const entry of nodes) {
-      if (!entry || typeof entry !== "object") continue;
-      const commit = (entry as { commit?: unknown }).commit;
-      if (!commit || typeof commit !== "object") continue;
-      const oid = (commit as { oid?: unknown }).oid;
-      const rollup = (commit as { statusCheckRollup?: unknown }).statusCheckRollup;
-      if (!rollup || typeof rollup !== "object") continue;
-      const rollupObj = rollup as Record<string, unknown>;
-      const rawState = rollupObj.state;
-      const upperState =
-        typeof rawState === "string" && rawState.trim() !== ""
-          ? rawState.trim().toUpperCase()
-          : null;
-
-      if (typeof oid === "string" && oid === headSha) {
-        if (upperState) headRollupState = upperState;
-        const parsed = parseGraphqlStatusContexts(rollupObj, true);
-        if (parsed.hasContexts) {
-          hasHeadContexts = true;
-          headStatusContexts = parsed.contexts;
-          headContextsTruncated = parsed.truncated;
-        }
-      } else if (upperState) {
-        priorCommitRollups.push(upperState);
-      }
+      applyCommitRollupEntry(entry, headSha, acc);
     }
   }
 
-  return {
-    priorCommitRollups,
-    headRollupState,
-    headStatusContexts,
-    hasHeadContexts,
-    headContextsTruncated,
-  };
+  return acc;
 }
 
 function applyRollupStateFallback(checks: LiveCheckEntry[], rollupState: string | null): void {
@@ -201,13 +220,67 @@ export interface CollectLiveStatusChecksParams {
   readonly onIncompleteChecks: (reason: string) => void;
 }
 
+function appendNormalizedRestStatuses(
+  rawStatuses: readonly Record<string, unknown>[],
+  combined: LiveCheckEntry[],
+): void {
+  const seenContexts = new Set<string>();
+  for (const entry of rawStatuses) {
+    const context = typeof entry?.context === "string" ? entry.context.trim() : "";
+    const state = typeof entry?.state === "string" ? entry.state.trim() : "";
+    if (!context || !state || seenContexts.has(context)) continue;
+    seenContexts.add(context);
+    const url =
+      typeof entry.target_url === "string" && /^https?:\/\//iu.test(entry.target_url)
+        ? entry.target_url
+        : undefined;
+    combined.push(normalizeCommitStatusToCheck(context, state, url));
+  }
+}
+
+async function fetchRestCommitStatuses(params: CollectLiveStatusChecksParams): Promise<{
+  readonly rawStatuses: Record<string, unknown>[];
+  readonly combinedState: string | null;
+}> {
+  const { client, owner, repo, sha, onIncompleteChecks } = params;
+  const basePath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/status?per_page=100`;
+  const rawStatuses: Record<string, unknown>[] = [];
+  let combinedState: string | null = null;
+
+  for (let page = 1; page <= 3; page += 1) {
+    const route = page === 1 ? basePath : `${basePath}&page=${page}`;
+    const statusRes = await client.getJson<{
+      state?: string;
+      statuses?: Record<string, unknown>[];
+    }>(route, { project: slimCommitStatusResponse });
+    const pageStatuses = Array.isArray(statusRes.data?.statuses) ? statusRes.data.statuses : [];
+    rawStatuses.push(...pageStatuses);
+    if (
+      page === 1 &&
+      pageStatuses.length > 0 &&
+      typeof statusRes.data?.state === "string" &&
+      statusRes.data.state
+    ) {
+      combinedState = statusRes.data.state.trim().toUpperCase();
+    }
+    const hasNext = Boolean(statusRes.hasNextPage);
+    const hasMore = hasNext || (statusRes.hasNextPage === undefined && pageStatuses.length >= 100);
+    if (!hasMore) break;
+    if (page === 3 || !hasNext) {
+      onIncompleteChecks(`Only ${rawStatuses.length} commit statuses read`);
+      break;
+    }
+  }
+  return { rawStatuses, combinedState };
+}
+
 /**
  * Merge REST `/check-runs` with GraphQL/REST Commit Status contexts (`statuses`) and head rollup state.
  */
 export async function mergeCommitStatusChecks(
   params: CollectLiveStatusChecksParams,
 ): Promise<LiveCheckEntry[]> {
-  const { client, owner, repo, sha, existingChecks, rollupSignals, onIncompleteChecks } = params;
+  const { existingChecks, rollupSignals, onIncompleteChecks } = params;
   const combined: LiveCheckEntry[] = [...existingChecks];
   let restCombinedState: string | null = null;
 
@@ -218,46 +291,9 @@ export async function mergeCommitStatusChecks(
     combined.push(...rollupSignals.headStatusContexts);
   } else {
     try {
-      const basePath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/status?per_page=100`;
-      const rawStatuses: Record<string, unknown>[] = [];
-      for (let page = 1; page <= 3; page += 1) {
-        const route = page === 1 ? basePath : `${basePath}&page=${page}`;
-        const statusRes = await client.getJson<{
-          state?: string;
-          statuses?: Record<string, unknown>[];
-        }>(route, { project: slimCommitStatusResponse });
-        const pageStatuses = Array.isArray(statusRes.data?.statuses) ? statusRes.data.statuses : [];
-        rawStatuses.push(...pageStatuses);
-        // GitHub returns `state: "pending"` with `statuses: []` when no commit statuses exist.
-        if (
-          page === 1 &&
-          pageStatuses.length > 0 &&
-          typeof statusRes.data?.state === "string" &&
-          statusRes.data.state
-        ) {
-          restCombinedState = statusRes.data.state.trim().toUpperCase();
-        }
-        const hasMore =
-          statusRes.hasNextPage === true ||
-          (statusRes.hasNextPage === undefined && pageStatuses.length >= 100);
-        if (!hasMore) break;
-        if (page === 3 || statusRes.hasNextPage !== true) {
-          onIncompleteChecks(`Only ${rawStatuses.length} commit statuses read`);
-          break;
-        }
-      }
-      const seenContexts = new Set<string>();
-      for (const entry of rawStatuses) {
-        const context = typeof entry?.context === "string" ? entry.context.trim() : "";
-        const state = typeof entry?.state === "string" ? entry.state.trim() : "";
-        if (!context || !state || seenContexts.has(context)) continue;
-        seenContexts.add(context);
-        const url =
-          typeof entry.target_url === "string" && /^https?:\/\//iu.test(entry.target_url)
-            ? entry.target_url
-            : undefined;
-        combined.push(normalizeCommitStatusToCheck(context, state, url));
-      }
+      const rest = await fetchRestCommitStatuses(params);
+      restCombinedState = rest.combinedState;
+      appendNormalizedRestStatuses(rest.rawStatuses, combined);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (!msg.includes("HTTP 404")) {

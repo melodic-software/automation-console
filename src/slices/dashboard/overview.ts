@@ -185,9 +185,10 @@ export function overview(vm: Model, q: Query) {
       r.filter?.includes("Ready issues") ||
       r.filter?.includes("Blocked"),
   );
-  const body = active.length
-    ? table(q, listing, active)
-    : '<p class="note">No open pull requests.</p>';
+  const emptyText = q.repo
+    ? "No open pull requests."
+    : "No open pull requests, ready issues, or blocked items.";
+  const body = active.length ? table(q, listing, active) : `<p class="note">${emptyText}</p>`;
   return (
     summary(vm, q) +
     priorities(vm, q) +

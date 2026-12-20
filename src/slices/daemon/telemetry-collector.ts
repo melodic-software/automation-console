@@ -121,7 +121,9 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     maxBytes: maxCacheBytes,
   });
   const concurrencyHistory: Record<string, unknown>[] = [];
-  const jobTimingFetcher = createJobTimingFetcher(client);
+  const jobTimingFetcher = createJobTimingFetcher(client, {
+    ...(onLimit ? { onLimit } : {}),
+  });
   let cacheDirty = false;
 
   if (cacheFilePath !== null) {

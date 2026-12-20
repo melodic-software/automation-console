@@ -5,7 +5,6 @@
 export {
   computeJobLevelRunTiming,
   type JobLevelTimingSummary,
-  type PerJobTiming,
 } from "./job-timing-fetcher.ts";
 
 const NANOS_PER_MS = 1_000_000n;

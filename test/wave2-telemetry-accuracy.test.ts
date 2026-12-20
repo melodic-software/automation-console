@@ -46,7 +46,6 @@ test("D7: reconciler preserves sibling lanes and multi-partition legs sharing (t
       shardId: "p01-primary",
       costUsd: 0.11,
     },
-    // Exact duplicate copy (as stored twice in artifact-cache.jsonl)
     {
       ...base,
       lane: "security-review",
@@ -55,7 +54,6 @@ test("D7: reconciler preserves sibling lanes and multi-partition legs sharing (t
       shardId: "p01-primary",
       costUsd: 0.11,
     },
-    // Sibling review lane sharing exact same traceId:spanId
     {
       ...base,
       lane: "code-review",
@@ -64,7 +62,6 @@ test("D7: reconciler preserves sibling lanes and multi-partition legs sharing (t
       shardId: "p01-primary",
       costUsd: 0.22,
     },
-    // Second partition leg sharing exact same traceId:spanId and lane
     {
       ...base,
       lane: "code-review",
@@ -184,7 +181,6 @@ test("D7: executionKey detects repeated workflow runs across distinct runIds on 
       outcome: "success",
       recordedAt: "2026-12-20T01:00:00Z",
     },
-    // Sibling partition within same runId=7001 -> NOT a repeat
     {
       kind: "lane-outcome",
       repository: "acme/repo",
@@ -198,7 +194,6 @@ test("D7: executionKey detects repeated workflow runs across distinct runIds on 
       outcome: "success",
       recordedAt: "2026-12-20T01:01:00Z",
     },
-    // Separate runId=7002 repeating the exact same (repo, lane, entity, headSha) -> IS a repeat
     {
       kind: "lane-outcome",
       repository: "acme/repo",
@@ -349,7 +344,6 @@ test("D1: workItemRef matching runId or /actions/runs/ URL is never mislabeled a
   assert.equal(prUrlLifecycle.entityKind, "pr");
   assert.equal(prUrlLifecycle.entityId, "22639");
 
-  // Also ensure already-cached polluted lane-outcome records are scrubbed in trace correlation
   const cachedPolluted = {
     schemaVersion: 1,
     kind: "lane-outcome",
@@ -403,8 +397,8 @@ test("D2: automation.duration_ms: 0 never overrides positive endTimeUnixNano - s
 });
 
 test("D2: failed workflow run still emits synthetic CI failure span even when an earlier job uploaded a passing span", () => {
-  const events = mapWorkflowRunsToEvents(
-    [
+  const events = mapWorkflowRunsToEvents({
+    runs: [
       {
         id: 90077,
         run_attempt: 1,
@@ -419,11 +413,11 @@ test("D2: failed workflow run still emits synthetic CI failure span even when an
         updated_at: "2026-12-20T03:02:05Z",
       },
     ],
-    "acme/repo",
-    new Set(["90077:1"]),
-    new Set(["90077:1"]),
-    "2026-12-20T03:05:00Z",
-  );
+    repoKey: "acme/repo",
+    artifactSpanRunIds: new Set(["90077:1"]),
+    artifactLaneOutcomeRunIds: new Set(["90077:1"]),
+    observedAt: "2026-12-20T03:05:00Z",
+  });
   const otlpSpans = events.filter((e) => Array.isArray(e.resourceSpans));
   assert.equal(otlpSpans.length, 1, "expected synthetic failure span for failed workflow run");
 });

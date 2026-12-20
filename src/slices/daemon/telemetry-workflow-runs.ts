@@ -315,14 +315,14 @@ export async function collectRepoWorkflowRunsWithTiming(
         observedAtMs: Number.isFinite(observedAtMs) ? observedAtMs : Date.now(),
       })
     : undefined;
-  const runEvents = mapWorkflowRunsToEvents(
-    mergedRuns,
+  const runEvents = mapWorkflowRunsToEvents({
+    runs: mergedRuns,
     repoKey,
     artifactSpanRunIds,
     artifactLaneOutcomeRunIds,
     observedAt,
-    jobTimingsByRunKey,
-  );
+    ...(jobTimingsByRunKey ? { jobTimingsByRunKey } : {}),
+  });
   return {
     events: [...runEvents, ...mainCiEvents],
     runTimingById: collectPositiveRunTimings(mergedRuns),

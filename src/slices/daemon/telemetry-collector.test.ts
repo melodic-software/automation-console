@@ -621,8 +621,8 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
 test("mapWorkflowRunsToEvents scopes synthetic traceId by repository so identical PR/issue numbers across repos never collide", () => {
   const empty = new Set<string>();
   const observedAt = "2026-12-05T12:00:00Z";
-  const repoAEvents = mapWorkflowRunsToEvents(
-    [
+  const repoAEvents = mapWorkflowRunsToEvents({
+    runs: [
       {
         id: 2001,
         path: ".github/workflows/implement-work-item.yml",
@@ -642,13 +642,13 @@ test("mapWorkflowRunsToEvents scopes synthetic traceId by repository so identica
         pull_requests: [{ number: 42 }],
       },
     ],
-    "acme/alpha",
-    empty,
-    empty,
+    repoKey: "acme/alpha",
+    artifactSpanRunIds: empty,
+    artifactLaneOutcomeRunIds: empty,
     observedAt,
-  );
-  const repoBEvents = mapWorkflowRunsToEvents(
-    [
+  });
+  const repoBEvents = mapWorkflowRunsToEvents({
+    runs: [
       {
         id: 3001,
         path: ".github/workflows/implement-work-item.yml",
@@ -659,11 +659,11 @@ test("mapWorkflowRunsToEvents scopes synthetic traceId by repository so identica
         pull_requests: [{ number: 42 }],
       },
     ],
-    "acme/beta",
-    empty,
-    empty,
+    repoKey: "acme/beta",
+    artifactSpanRunIds: empty,
+    artifactLaneOutcomeRunIds: empty,
     observedAt,
-  );
+  });
 
   const report = queryTraces([...repoAEvents, ...repoBEvents], { observedAt });
   assert.equal(report.traces.length, 2);

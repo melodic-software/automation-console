@@ -9,7 +9,7 @@ const GITHUB_ISSUE_URL_RE = /\/issues\/(\d+)(?:[/?#]|$)/iu;
 const SUBSCRIPTION_COST_SOURCES = new Set(["subscription-included", "subscription", "oauth"]);
 const OAUTH_CREDENTIAL_RE = /oauth/iu;
 
-export function readEntityIdToken(...values: unknown[]): string | undefined {
+function readEntityIdToken(...values: unknown[]): string | undefined {
   for (const val of values) {
     if (typeof val === "number" && Number.isFinite(val)) return String(Math.trunc(val));
     if (typeof val === "string" && val.trim() !== "") return val.trim();
@@ -46,6 +46,27 @@ export function sanitizeEntityPair(
   };
 }
 
+function resolveWorkItemRefEntity(
+  workItemRef: Record<string, unknown>,
+  metaKind: string | undefined,
+  runIdStr: string,
+): { readonly entityKind?: string; readonly entityId?: string } | null {
+  const refUrl = readStr(workItemRef.url) ?? "";
+  const refId = readEntityIdToken(workItemRef.id);
+  if (GITHUB_ACTIONS_RUN_URL_RE.test(refUrl) || (refId && runIdStr && refId === runIdStr)) {
+    return {};
+  }
+  const pullMatch = GITHUB_PULL_URL_RE.exec(refUrl);
+  if (pullMatch?.[1]) {
+    return { entityKind: "pr", entityId: refId ?? pullMatch[1] };
+  }
+  const issueMatch = GITHUB_ISSUE_URL_RE.exec(refUrl);
+  if (issueMatch?.[1]) {
+    return { entityKind: "issue", entityId: refId ?? issueMatch[1] };
+  }
+  return refId ? sanitizeEntityPair(metaKind ?? "issue", refId, runIdStr) : null;
+}
+
 /**
  * Resolve canonical `(entityKind, entityId)` from `dispatchMetadata`, `changeRef`,
  * and `workItemRef` while rejecting workflow run IDs and `/actions/runs/` URLs as issues.
@@ -70,22 +91,8 @@ export function resolveEntityFromRefs(params: {
   }
 
   if (params.workItemRef) {
-    const refUrl = readStr(params.workItemRef.url) ?? "";
-    const refId = readEntityIdToken(params.workItemRef.id);
-    if (GITHUB_ACTIONS_RUN_URL_RE.test(refUrl) || (refId && runIdStr && refId === runIdStr)) {
-      return {};
-    }
-    const pullMatch = GITHUB_PULL_URL_RE.exec(refUrl);
-    if (pullMatch?.[1]) {
-      return { entityKind: "pr", entityId: refId ?? pullMatch[1] };
-    }
-    const issueMatch = GITHUB_ISSUE_URL_RE.exec(refUrl);
-    if (issueMatch?.[1]) {
-      return { entityKind: "issue", entityId: refId ?? issueMatch[1] };
-    }
-    if (refId) {
-      return sanitizeEntityPair(metaKind ?? "issue", refId, runIdStr);
-    }
+    const resolved = resolveWorkItemRefEntity(params.workItemRef, metaKind, runIdStr);
+    if (resolved !== null) return resolved;
   }
 
   return sanitizeEntityPair(metaKind, metaId, runIdStr);

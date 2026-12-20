@@ -15,8 +15,6 @@ import type {
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 
-export type { SnapshotRunRecord };
-
 export interface DashboardSnapshot {
   readonly status: FleetStatusReport;
   readonly bottlenecks: BottlenecksReport;

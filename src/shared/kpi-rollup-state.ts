@@ -12,7 +12,7 @@ export function ratio(numerator: number, denominator: number): number {
   return Math.round((numerator / denominator) * 10_000) / 10_000;
 }
 
-export function nonNegNum(value: unknown): number {
+function nonNegNum(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 

@@ -33,8 +33,8 @@ test("D6: extractQueueWaitMs returns null for run_attempt >= 2 and computeJobLev
       status: "completed",
       conclusion: "success",
       created_at: "2026-12-20T02:26:46Z",
-      started_at: "2026-12-20T02:27:06Z", // 20s initial queue wait
-      completed_at: "2026-12-20T02:27:46Z", // 40s exec
+      started_at: "2026-12-20T02:27:06Z",
+      completed_at: "2026-12-20T02:27:46Z",
     },
     {
       id: 2,
@@ -42,8 +42,8 @@ test("D6: extractQueueWaitMs returns null for run_attempt >= 2 and computeJobLev
       status: "completed",
       conclusion: "success",
       created_at: "2026-12-20T02:27:46Z",
-      started_at: "2026-12-20T02:50:46Z", // 23m (1380s) inter-job hop wait
-      completed_at: "2026-12-20T02:52:46Z", // 120s exec
+      started_at: "2026-12-20T02:50:46Z",
+      completed_at: "2026-12-20T02:52:46Z",
     },
   ]);
   assert.ok(jobTiming);
@@ -58,7 +58,6 @@ test("D3: MAX_PERF_BUDGET_OFFENDERS is 100 with per-repo top-10 retention and re
   assert.equal(MAX_PERF_BUDGET_OFFENDERS, 100);
 
   const events = [
-    // 105 slow checks in repo A
     ...Array.from({ length: 105 }, (_, i) => ({
       kind: "perf-check",
       repository: "acme/repo-a",
@@ -68,7 +67,6 @@ test("D3: MAX_PERF_BUDGET_OFFENDERS is 100 with per-repo top-10 retention and re
       durationMs: 600_000 + i * 1_000,
       recordKind: "job",
     })),
-    // 12 slower-than-budget (but faster than repo A) checks in repo B
     ...Array.from({ length: 12 }, (_, i) => ({
       kind: "perf-check",
       repository: "acme/repo-b",
@@ -326,14 +324,13 @@ test("D8: negative-caches workflow 404s for 1h, ETag LRU exceeds 512 entries, an
   );
   assert.equal(workflow404Fetches, 2, "404 negative cache must expire after 1h");
 
-  // Default ETag cache > 512 entries
   for (let i = 0; i < 600; i += 1) {
     await client.getJson(`/repos/acme/app/commits/sha-${i}/check-runs?per_page=100`);
   }
   assert.equal(client.getEtagCacheSize?.(), 600, "default ETag cache must hold >512 entries");
 
-  // Artifact pagination: cached items do not count against cold cap, and stops on first all-cached page
   let pagesFetched = 0;
+  let newestArtifactId = 1001;
   const artClient = createGitHubEtagClient({
     token: "ghs_art_test",
     fetchImpl: async (url) => {
@@ -344,10 +341,9 @@ test("D8: negative-caches workflow 404s for 1h, ETag LRU exceeds 512 entries, an
           JSON.stringify({
             total_count: 300,
             artifacts: [
-              // 1 new uncached + 99 cached on page 1
               {
-                id: 1001,
-                name: "automation-otel-1001",
+                id: newestArtifactId,
+                name: `automation-otel-${newestArtifactId}`,
                 expired: false,
                 created_at: "2026-12-20T03:00:00Z",
               },
@@ -407,40 +403,85 @@ test("D8: negative-caches workflow 404s for 1h, ETag LRU exceeds 512 entries, an
     });
   }
   const limits: string[] = [];
-  await collectRepoArtifactsBatch({
-    client: artClient,
-    owner: "acme",
-    repo: "app",
-    repoKey: "acme/app",
-    cutoffMs: null,
-    maxColdArtifactsPerRepo: 5,
-    maxArtifactPages: 10,
-    artifactConcurrency: 4,
-    getCachedArtifact: (id) => cachedMap.get(id),
-    setCachedArtifact: (id, entry) => {
-      cachedMap.set(id, entry);
-    },
-    allCachedEntries: () => cachedMap.values(),
-    diskCacheEnabled: true,
-    cacheTtlMs: 86_400_000,
-    nowMs: () => now,
-    onLimit: (_repo, msg) => limits.push(msg),
-  });
+  const runBatch = () =>
+    collectRepoArtifactsBatch({
+      client: artClient,
+      owner: "acme",
+      repo: "app",
+      repoKey: "acme/app",
+      cutoffMs: null,
+      maxColdArtifactsPerRepo: 5,
+      maxArtifactPages: 10,
+      artifactConcurrency: 4,
+      getCachedArtifact: (id) => cachedMap.get(id),
+      setCachedArtifact: (id, entry) => {
+        cachedMap.set(id, entry);
+      },
+      allCachedEntries: () => cachedMap.values(),
+      diskCacheEnabled: true,
+      cacheTtlMs: 86_400_000,
+      nowMs: () => now,
+      onLimit: (_repo, msg) => limits.push(msg),
+    });
+  await runBatch();
   assert.equal(limits.length, 0, "cached artifacts must not trigger cold download limit");
+  assert.equal(pagesFetched, 3, "initial scan must drain through end before enabling early stop");
+
+  pagesFetched = 0;
+  newestArtifactId = 1002;
+  await runBatch();
   assert.equal(
     pagesFetched,
     2,
-    "pagination must stop on page 2 once an entire page is already cached",
+    "after draining backlog, pagination must stop on page 2 once an entire page is already cached",
   );
 });
 
-test("D8 & D4: fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, paginates >50 PRs, and parallelizes per-PR check fetches", async () => {
-  let graphqlPrCalls = 0;
-  let graphqlIssueCalls = 0;
-  let activeChecks = 0;
-  let peakActiveChecks = 0;
-  let cycle = 1;
+function buildGqlPrPageResponse(isP2: boolean): Response {
+  const list = isP2 ? [51, 52] : Array.from({ length: 50 }, (_, i) => i + 1);
+  return new Response(
+    JSON.stringify({
+      data: {
+        repository: {
+          pullRequests: {
+            pageInfo: isP2
+              ? { hasNextPage: false, endCursor: null }
+              : { hasNextPage: true, endCursor: "pr-cursor-2" },
+            nodes: list.map((n) => ({
+              number: n,
+              headRefOid: `sha-${n}`.padEnd(40, "0"),
+              mergeable: "MERGEABLE",
+              reviewDecision: "APPROVED",
+              commits: {
+                nodes: [
+                  {
+                    commit: {
+                      oid: `sha-${n}`.padEnd(40, "0"),
+                      statusCheckRollup: {
+                        state: "SUCCESS",
+                        contexts: { pageInfo: { hasNextPage: false }, nodes: [] },
+                      },
+                    },
+                  },
+                ],
+              },
+              reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+            })),
+          },
+        },
+      },
+    }),
+    { status: 200 },
+  );
+}
 
+function buildD8SnapshotClient(state: {
+  cycle: number;
+  graphqlPrCalls: number;
+  graphqlIssueCalls: number;
+  activeChecks: number;
+  peakActiveChecks: number;
+}) {
   const makePr = (n: number) => ({
     number: n,
     draft: false,
@@ -449,14 +490,13 @@ test("D8 & D4: fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, pag
     created_at: "2026-12-20T01:00:00Z",
     updated_at: "2026-12-20T02:00:00Z",
   });
-
-  const client = createGitHubEtagClient({
+  return createGitHubEtagClient({
     token: "ghs_d8_snapshot",
     fetchImpl: async (url, init) => {
       const target = String(url);
       const headers = new Headers(init?.headers);
       if (target.includes("/pulls?state=open")) {
-        if (cycle === 2 && headers.get("if-none-match")) {
+        if (state.cycle === 2 && headers.get("if-none-match")) {
           return new Response(null, {
             status: 304,
             headers: { etag: headers.get("if-none-match") ?? "" },
@@ -477,7 +517,7 @@ test("D8 & D4: fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, pag
         });
       }
       if (target.includes("/issues?state=open") && target.includes("per_page=1")) {
-        if (cycle === 2 && headers.get("if-none-match") === '"issues-p1"') {
+        if (state.cycle === 2 && headers.get("if-none-match") === '"issues-p1"') {
           return new Response(null, { status: 304, headers: { etag: '"issues-p1"' } });
         }
         return new Response(JSON.stringify([{ number: 1 }]), {
@@ -486,19 +526,16 @@ test("D8 & D4: fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, pag
         });
       }
       if (target.includes("/check-runs?")) {
-        activeChecks += 1;
-        if (activeChecks > peakActiveChecks) peakActiveChecks = activeChecks;
+        state.activeChecks += 1;
+        state.peakActiveChecks = Math.max(state.peakActiveChecks, state.activeChecks);
         await new Promise((r) => setTimeout(r, 5));
-        activeChecks -= 1;
+        state.activeChecks -= 1;
         return new Response(
           JSON.stringify({
             total_count: 1,
             check_runs: [{ name: "CI", status: "completed", conclusion: "success" }],
           }),
-          {
-            status: 200,
-            headers: { etag: `"cr-${target}"` },
-          },
+          { status: 200, headers: { etag: `"cr-${target}"` } },
         );
       }
       if (target.endsWith("/graphql")) {
@@ -507,53 +544,15 @@ test("D8 & D4: fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, pag
           variables?: { endCursor?: string | null };
         };
         if (body.query?.includes("MonitorOpenPrs")) {
-          graphqlPrCalls += 1;
-          const isP2 = body.variables?.endCursor === "pr-cursor-2";
-          const list = isP2 ? [51, 52] : Array.from({ length: 50 }, (_, i) => i + 1);
-          return new Response(
-            JSON.stringify({
-              data: {
-                repository: {
-                  pullRequests: {
-                    pageInfo: isP2
-                      ? { hasNextPage: false, endCursor: null }
-                      : { hasNextPage: true, endCursor: "pr-cursor-2" },
-                    nodes: list.map((n) => ({
-                      number: n,
-                      headRefOid: `sha-${n}`.padEnd(40, "0"),
-                      mergeable: "MERGEABLE",
-                      reviewDecision: "APPROVED",
-                      commits: {
-                        nodes: [
-                          {
-                            commit: {
-                              oid: `sha-${n}`.padEnd(40, "0"),
-                              statusCheckRollup: {
-                                state: "SUCCESS",
-                                contexts: { pageInfo: { hasNextPage: false }, nodes: [] },
-                              },
-                            },
-                          },
-                        ],
-                      },
-                      reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
-                    })),
-                  },
-                },
-              },
-            }),
-            { status: 200 },
-          );
+          state.graphqlPrCalls += 1;
+          return buildGqlPrPageResponse(body.variables?.endCursor === "pr-cursor-2");
         }
-        graphqlIssueCalls += 1;
+        state.graphqlIssueCalls += 1;
         return new Response(
           JSON.stringify({
             data: {
               repository: {
-                issues: {
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [],
-                },
+                issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
               },
             },
           }),
@@ -563,6 +562,17 @@ test("D8 & D4: fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, pag
       return new Response(JSON.stringify([]), { status: 200 });
     },
   });
+}
+
+test("D8 & D4: fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, paginates >50 PRs, and parallelizes per-PR check fetches", async () => {
+  const state = {
+    cycle: 1,
+    graphqlPrCalls: 0,
+    graphqlIssueCalls: 0,
+    activeChecks: 0,
+    peakActiveChecks: 0,
+  };
+  const client = buildD8SnapshotClient(state);
 
   const convention = {
     repository: "acme/big",
@@ -590,13 +600,13 @@ test("D8 & D4: fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, pag
   assert.equal(snap1.maxConcurrent, 12, "must read maxConcurrent from convention.conwipHighWater");
   assert.equal(snap1.defaultLimit, undefined);
   assert.ok(
-    peakActiveChecks > 1,
-    `expected parallel check-runs fetches, saw peak=${peakActiveChecks}`,
+    state.peakActiveChecks > 1,
+    `expected parallel check-runs fetches, saw peak=${state.peakActiveChecks}`,
   );
-  const prGqlAfterC1 = graphqlPrCalls;
-  const issueGqlAfterC1 = graphqlIssueCalls;
+  const prGqlAfterC1 = state.graphqlPrCalls;
+  const issueGqlAfterC1 = state.graphqlIssueCalls;
 
-  cycle = 2;
+  state.cycle = 2;
   const snap2 = await fetchRepoSnapshot(
     client,
     { owner: "acme", repo: "big" },
@@ -604,9 +614,13 @@ test("D8 & D4: fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, pag
     convention,
   );
   assert.equal(snap2.prs.length, 52);
-  assert.equal(graphqlPrCalls, prGqlAfterC1, "MonitorOpenPrs GraphQL must be skipped on REST 304");
   assert.equal(
-    graphqlIssueCalls,
+    state.graphqlPrCalls,
+    prGqlAfterC1,
+    "MonitorOpenPrs GraphQL must be skipped on REST 304",
+  );
+  assert.equal(
+    state.graphqlIssueCalls,
     issueGqlAfterC1,
     "MonitorOpenReadyIssues GraphQL must be skipped on REST 304",
   );
@@ -653,7 +667,6 @@ test("D6: createJobTimingFetcher selectively fetches and permanently caches /job
 
   const fetcher = createJobTimingFetcher(client);
   const runs = [
-    // Slow completed run (>5m wall clock) -> fetched & permanently cached
     {
       id: 5001,
       run_attempt: 1,
@@ -663,7 +676,6 @@ test("D6: createJobTimingFetcher selectively fetches and permanently caches /job
       run_started_at: "2026-12-20T02:00:10Z",
       updated_at: "2026-12-20T02:12:40Z",
     },
-    // Fast completed run (30s) -> skipped (0 /jobs calls)
     {
       id: 5002,
       run_attempt: 1,
@@ -689,7 +701,6 @@ test("D6: createJobTimingFetcher selectively fetches and permanently caches /job
   assert.equal(timing.interJobHopWaitMs, 600_000);
   assert.equal(timing.trueJobExecMs, 150_000);
 
-  // Cycle 2: permanently cached -> 0 additional /jobs calls
   const m2 = await fetcher.collectForRuns({
     owner: "acme",
     repo: "repo",
@@ -700,7 +711,6 @@ test("D6: createJobTimingFetcher selectively fetches and permanently caches /job
   assert.equal(jobApiCalls, 1, "completed run job timing must be permanently cached");
   assert.equal(m2.get("5001:1")?.interJobHopWaitMs, 600_000);
 
-  // Surface runnerQueueWait & hop waits in dashboard KPI cards and Slow Checks
   const bottlenecks = analyzeBottlenecks({
     observedAt: "2026-12-20T02:15:00Z",
     events: [

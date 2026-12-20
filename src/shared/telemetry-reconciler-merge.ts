@@ -5,7 +5,7 @@
 
 import { asObj, readTrimmedStr } from "./telemetry-schema-records.ts";
 
-export function usageTotal(usage: unknown): number {
+function usageTotal(usage: unknown): number {
   const u = asObj(usage);
   if (!u) return 0;
   let sum = 0;
@@ -27,7 +27,7 @@ export function usageTotal(usage: unknown): number {
   return sum;
 }
 
-export function readPositiveNum(value: unknown): number {
+function readPositiveNum(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 

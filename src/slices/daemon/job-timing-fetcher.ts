@@ -12,8 +12,10 @@ const MAX_CACHED_JOB_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MAX_COLD_JOB_FETCHES_PER_CYCLE = 8;
 const ACTIVE_RUN_LONG_THRESHOLD_MS = 600_000;
 const DEFAULT_SLOW_THRESHOLD_MS = 300_000;
+const JOBS_PER_PAGE = 100;
+const DEFAULT_MAX_JOB_PAGES = 10;
 
-export interface PerJobTiming {
+interface PerJobTiming {
   readonly id: number;
   readonly name: string;
   readonly queueWaitMs: number;
@@ -29,85 +31,154 @@ export interface JobLevelTimingSummary {
   readonly jobs: readonly PerJobTiming[];
 }
 
+interface ParsedJobTiming {
+  readonly id: number;
+  readonly name: string;
+  readonly createdMs: number;
+  readonly startedMs: number;
+  readonly completedMs: number | null;
+  readonly queueWaitMs: number;
+  readonly execDurationMs: number;
+  readonly url?: string;
+}
+
 function parseIsoMs(raw: unknown): number | null {
   if (typeof raw !== "string" || raw.trim() === "") return null;
   const ms = Date.parse(raw);
   return Number.isFinite(ms) ? ms : null;
 }
 
+function parseSingleJobTiming(
+  job: Record<string, unknown>,
+  fallbackId: number,
+): ParsedJobTiming | null {
+  if (!job || typeof job !== "object") return null;
+  const conclusion = typeof job.conclusion === "string" ? job.conclusion.trim().toLowerCase() : "";
+  if (conclusion === "skipped" || conclusion === "cancelled") return null;
+  const createdMs = parseIsoMs(job.created_at);
+  const startedMs = parseIsoMs(job.started_at);
+  if (createdMs === null || startedMs === null) return null;
+  const status = typeof job.status === "string" ? job.status.trim().toLowerCase() : "";
+  const completedMs = status === "completed" ? parseIsoMs(job.completed_at) : null;
+  const id = typeof job.id === "number" && Number.isFinite(job.id) ? job.id : fallbackId;
+  const name = typeof job.name === "string" && job.name.trim() ? job.name.trim() : `job-${id}`;
+  const url =
+    typeof job.html_url === "string" && job.html_url.trim() ? job.html_url.trim() : undefined;
+  return {
+    id,
+    name,
+    createdMs,
+    startedMs,
+    completedMs,
+    queueWaitMs: Math.max(0, startedMs - createdMs),
+    execDurationMs: completedMs !== null && completedMs >= startedMs ? completedMs - startedMs : 0,
+    ...(url ? { url } : {}),
+  };
+}
+
+function computeUnionCompletedExecMs(parsed: readonly ParsedJobTiming[]): number {
+  let unionMs = 0;
+  let curStart: number | null = null;
+  let curEnd = 0;
+  for (const item of parsed) {
+    if (item.completedMs === null || item.completedMs <= item.startedMs) continue;
+    if (curStart === null) {
+      curStart = item.startedMs;
+      curEnd = item.completedMs;
+    } else if (item.startedMs <= curEnd) {
+      curEnd = Math.max(curEnd, item.completedMs);
+    } else {
+      unionMs += curEnd - curStart;
+      curStart = item.startedMs;
+      curEnd = item.completedMs;
+    }
+  }
+  return curStart === null ? unionMs : unionMs + (curEnd - curStart);
+}
+
+interface ActiveJobCluster {
+  readonly startMs: number;
+  endMs: number;
+  earliestCreatedMs: number;
+  earliestCompletedMs: number | null;
+}
+
+function minNullable(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.min(a, b);
+}
+
+function buildActiveJobClusters(parsed: readonly ParsedJobTiming[]): ActiveJobCluster[] {
+  const clusters: ActiveJobCluster[] = [];
+  for (const item of parsed) {
+    const itemEnd = item.completedMs ?? item.startedMs;
+    const prev = clusters.at(-1);
+    if (!prev || item.startedMs > prev.endMs) {
+      clusters.push({
+        startMs: item.startedMs,
+        endMs: itemEnd,
+        earliestCreatedMs: item.createdMs,
+        earliestCompletedMs: item.completedMs,
+      });
+    } else {
+      prev.endMs = Math.max(prev.endMs, itemEnd);
+      prev.earliestCreatedMs = Math.min(prev.earliestCreatedMs, item.createdMs);
+      prev.earliestCompletedMs = minNullable(prev.earliestCompletedMs, item.completedMs);
+    }
+  }
+  return clusters;
+}
+
+function computeSerialHopWaitMs(parsed: readonly ParsedJobTiming[]): number {
+  const clusters = buildActiveJobClusters(parsed);
+  let hopWaitMs = 0;
+  let earliestPriorCompletedMs: number | null = null;
+  for (let i = 0; i < clusters.length; i += 1) {
+    const cur = clusters[i];
+    const prev = i > 0 ? clusters[i - 1] : undefined;
+    if (!cur) continue;
+    if (
+      prev &&
+      earliestPriorCompletedMs !== null &&
+      cur.earliestCreatedMs >= earliestPriorCompletedMs &&
+      cur.startMs > prev.endMs
+    ) {
+      hopWaitMs += cur.startMs - prev.endMs;
+    }
+    earliestPriorCompletedMs = minNullable(earliestPriorCompletedMs, cur.earliestCompletedMs);
+  }
+  return hopWaitMs;
+}
+
 /**
- * Compute exact initial queue wait, inter-job hop wait, and true job execution time
- * from a GitHub Actions `/actions/runs/{id}/jobs` payload.
+ * Compute initial queue wait, serial inter-job hop wait (excluding parallel siblings
+ * queued together), and union wall-clock job execution time from `/actions/runs/{id}/jobs`.
  */
 export function computeJobLevelRunTiming(
   rawJobs: readonly Record<string, unknown>[],
 ): JobLevelTimingSummary | null {
-  const parsed: Array<{
-    readonly id: number;
-    readonly name: string;
-    readonly createdMs: number;
-    readonly startedMs: number;
-    readonly completedMs: number | null;
-    readonly queueWaitMs: number;
-    readonly execDurationMs: number;
-    readonly url?: string;
-  }> = [];
-
+  const parsed: ParsedJobTiming[] = [];
   for (const job of rawJobs) {
-    if (!job || typeof job !== "object") continue;
-    const status = typeof job.status === "string" ? job.status.trim().toLowerCase() : "";
-    const conclusion =
-      typeof job.conclusion === "string" ? job.conclusion.trim().toLowerCase() : "";
-    if (conclusion === "skipped" || conclusion === "cancelled") continue;
-    const createdMs = parseIsoMs(job.created_at);
-    const startedMs = parseIsoMs(job.started_at);
-    if (createdMs === null || startedMs === null) continue;
-    const completedMs = status === "completed" ? parseIsoMs(job.completed_at) : null;
-    const queueWaitMs = Math.max(0, startedMs - createdMs);
-    const execDurationMs =
-      completedMs !== null && completedMs >= startedMs ? completedMs - startedMs : 0;
-    const id = typeof job.id === "number" && Number.isFinite(job.id) ? job.id : parsed.length + 1;
-    const name =
-      typeof job.name === "string" && job.name.trim() !== "" ? job.name.trim() : `job-${id}`;
-    const url =
-      typeof job.html_url === "string" && job.html_url.trim() !== ""
-        ? job.html_url.trim()
-        : undefined;
-    parsed.push({
-      id,
-      name,
-      createdMs,
-      startedMs,
-      completedMs,
-      queueWaitMs,
-      execDurationMs,
-      ...(url ? { url } : {}),
-    });
+    const entry = parseSingleJobTiming(job, parsed.length + 1);
+    if (entry) parsed.push(entry);
   }
 
   if (parsed.length === 0) return null;
   parsed.sort((a, b) => a.startedMs - b.startedMs || a.createdMs - b.createdMs || a.id - b.id);
 
   const initialQueueWaitMs = parsed[0]?.queueWaitMs ?? 0;
-  let interJobHopWaitMs = 0;
-  let trueJobExecMs = 0;
-  const jobs: PerJobTiming[] = [];
-
-  for (let i = 0; i < parsed.length; i += 1) {
-    const item = parsed[i];
-    if (!item) continue;
-    if (i > 0) interJobHopWaitMs += item.queueWaitMs;
-    trueJobExecMs += item.execDurationMs;
-    jobs.push(
-      Object.freeze({
-        id: item.id,
-        name: item.name,
-        queueWaitMs: item.queueWaitMs,
-        execDurationMs: item.execDurationMs,
-        ...(item.url ? { url: item.url } : {}),
-      }),
-    );
-  }
+  const interJobHopWaitMs = computeSerialHopWaitMs(parsed);
+  const trueJobExecMs = computeUnionCompletedExecMs(parsed);
+  const jobs: PerJobTiming[] = parsed.map((item) =>
+    Object.freeze({
+      id: item.id,
+      name: item.name,
+      queueWaitMs: item.queueWaitMs,
+      execDurationMs: item.execDurationMs,
+      ...(item.url ? { url: item.url } : {}),
+    }),
+  );
 
   return Object.freeze({
     initialQueueWaitMs,
@@ -130,6 +201,14 @@ export interface JobTimingFetcher {
   readonly size: () => number;
 }
 
+function parseRunAttempt(raw: unknown): number {
+  return typeof raw === "number" && Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
+}
+
+function diffNonNegMs(startMs: number | null, endMs: number | null): number {
+  return startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : 0;
+}
+
 function shouldInspectRunJobs(
   run: Record<string, unknown>,
   observedAtMs: number,
@@ -139,36 +218,70 @@ function shouldInspectRunJobs(
   const conclusion = typeof run.conclusion === "string" ? run.conclusion.trim().toLowerCase() : "";
   const startedMs = parseIsoMs(run.run_started_at);
   const createdMs = parseIsoMs(run.created_at);
-  const updatedMs = parseIsoMs(run.updated_at);
-  const attempt =
-    typeof run.run_attempt === "number" && Number.isFinite(run.run_attempt) && run.run_attempt >= 1
-      ? Math.floor(run.run_attempt)
-      : 1;
 
   if (status === "completed") {
     if (conclusion === "skipped" || conclusion === "cancelled") {
       return { inspect: false, cachePermanently: false };
     }
-    const wallExecMs =
-      startedMs !== null && updatedMs !== null && updatedMs >= startedMs
-        ? updatedMs - startedMs
-        : 0;
-    const queueMs =
-      attempt === 1 && createdMs !== null && startedMs !== null && startedMs >= createdMs
-        ? startedMs - createdMs
-        : 0;
+    const attempt = parseRunAttempt(run.run_attempt);
+    const wallExecMs = diffNonNegMs(startedMs, parseIsoMs(run.updated_at));
+    const queueMs = attempt === 1 ? diffNonNegMs(createdMs, startedMs) : 0;
     const flagged =
       wallExecMs > slowThresholdMs || queueMs > slowThresholdMs || (attempt >= 2 && wallExecMs > 0);
     return { inspect: flagged, cachePermanently: true };
   }
 
-  if (status === "in_progress" || status === "queued") {
-    const startRef = startedMs ?? createdMs;
-    if (startRef !== null && observedAtMs - startRef > ACTIVE_RUN_LONG_THRESHOLD_MS) {
-      return { inspect: true, cachePermanently: false };
+  const startRef = startedMs ?? createdMs;
+  const activeLong =
+    (status === "in_progress" || status === "queued") &&
+    startRef !== null &&
+    observedAtMs - startRef > ACTIVE_RUN_LONG_THRESHOLD_MS;
+  return { inspect: activeLong, cachePermanently: false };
+}
+
+function hasMoreJobPages(
+  hasNextPage: boolean | undefined,
+  pageLen: number,
+  totalObserved: number,
+  totalCount: number | null,
+): boolean {
+  if (hasNextPage) return true;
+  if (hasNextPage !== undefined || pageLen < JOBS_PER_PAGE) return false;
+  return totalCount === null || totalObserved < totalCount;
+}
+
+async function fetchPaginatedRunJobs(
+  client: GitHubEtagClient,
+  baseRoute: string,
+  maxJobPages: number,
+): Promise<{ readonly rawJobs: Record<string, unknown>[]; readonly truncated: boolean }> {
+  const rawJobs: Record<string, unknown>[] = [];
+  for (let page = 1; page <= maxJobPages; page += 1) {
+    const route = page === 1 ? baseRoute : `${baseRoute}&page=${page}`;
+    const res = await client.getJson<{ total_count?: number; jobs?: Record<string, unknown>[] }>(
+      route,
+    );
+    const pageJobs = Array.isArray(res.data?.jobs) ? res.data.jobs : [];
+    rawJobs.push(...pageJobs);
+    const totalCount =
+      typeof res.data?.total_count === "number" && Number.isFinite(res.data.total_count)
+        ? res.data.total_count
+        : null;
+    if (hasMoreJobPages(res.hasNextPage, pageJobs.length, rawJobs.length, totalCount)) {
+      if (page === maxJobPages) return { rawJobs, truncated: true };
+      continue;
     }
+    return { rawJobs, truncated: totalCount !== null && totalCount > rawJobs.length };
   }
-  return { inspect: false, cachePermanently: false };
+  return { rawJobs, truncated: false };
+}
+
+interface PendingJobFetchItem {
+  readonly runId: number;
+  readonly attempt: number;
+  readonly runKey: string;
+  readonly cacheKey: string;
+  readonly cachePermanently: boolean;
 }
 
 /**
@@ -176,7 +289,11 @@ function shouldInspectRunJobs(
  */
 export function createJobTimingFetcher(
   client: GitHubEtagClient,
-  options: { readonly maxColdFetchesPerCycle?: number } = {},
+  options: {
+    readonly maxColdFetchesPerCycle?: number;
+    readonly maxJobPages?: number;
+    readonly onLimit?: (repository: string, message: string) => void;
+  } = {},
 ): JobTimingFetcher {
   const completedCache = createLruCache<string, JobLevelTimingSummary | null>(
     MAX_CACHED_JOB_TIMINGS,
@@ -186,6 +303,40 @@ export function createJobTimingFetcher(
     1,
     options.maxColdFetchesPerCycle ?? DEFAULT_MAX_COLD_JOB_FETCHES_PER_CYCLE,
   );
+  const maxJobPages = Math.max(1, options.maxJobPages ?? DEFAULT_MAX_JOB_PAGES);
+  const onLimit = options.onLimit;
+
+  function planRunJobFetches(params: {
+    readonly repoKey: string;
+    readonly runs: readonly Record<string, unknown>[];
+    readonly observedAtMs: number;
+    readonly threshold: number;
+    readonly out: Map<string, JobLevelTimingSummary>;
+  }): PendingJobFetchItem[] {
+    const toFetch: PendingJobFetchItem[] = [];
+    for (const run of params.runs) {
+      if (!run || typeof run !== "object" || typeof run.id !== "number") continue;
+      const attempt = parseRunAttempt(run.run_attempt);
+      const runKey = `${run.id}:${attempt}`;
+      const cacheKey = `${params.repoKey}:${runKey}`;
+      const cached = completedCache.get(cacheKey);
+      if (cached !== undefined) {
+        if (cached !== null) params.out.set(runKey, cached);
+        continue;
+      }
+      if (toFetch.length >= maxColdFetches) continue;
+      const decision = shouldInspectRunJobs(run, params.observedAtMs, params.threshold);
+      if (!decision.inspect) continue;
+      toFetch.push({
+        runId: run.id,
+        attempt,
+        runKey,
+        cacheKey,
+        cachePermanently: decision.cachePermanently,
+      });
+    }
+    return toFetch;
+  }
 
   async function collectForRuns(params: {
     readonly owner: string;
@@ -195,55 +346,31 @@ export function createJobTimingFetcher(
     readonly observedAtMs: number;
     readonly slowThresholdMs?: number;
   }): Promise<ReadonlyMap<string, JobLevelTimingSummary>> {
-    const threshold = params.slowThresholdMs ?? DEFAULT_SLOW_THRESHOLD_MS;
     const out = new Map<string, JobLevelTimingSummary>();
-    const toFetch: Array<{
-      readonly runId: number;
-      readonly attempt: number;
-      readonly runKey: string;
-      readonly cacheKey: string;
-      readonly cachePermanently: boolean;
-    }> = [];
-
-    for (const run of params.runs) {
-      if (!run || typeof run !== "object" || typeof run.id !== "number") continue;
-      const attempt =
-        typeof run.run_attempt === "number" &&
-        Number.isFinite(run.run_attempt) &&
-        run.run_attempt >= 1
-          ? Math.floor(run.run_attempt)
-          : 1;
-      const runKey = `${run.id}:${attempt}`;
-      const cacheKey = `${params.repoKey}:${runKey}`;
-      const cached = completedCache.get(cacheKey);
-      if (cached !== undefined) {
-        if (cached !== null) out.set(runKey, cached);
-        continue;
-      }
-      if (toFetch.length >= maxColdFetches) continue;
-      const decision = shouldInspectRunJobs(run, params.observedAtMs, threshold);
-      if (decision.inspect) {
-        toFetch.push({
-          runId: run.id,
-          attempt,
-          runKey,
-          cacheKey,
-          cachePermanently: decision.cachePermanently,
-        });
-      }
-    }
-
+    const toFetch = planRunJobFetches({
+      repoKey: params.repoKey,
+      runs: params.runs,
+      observedAtMs: params.observedAtMs,
+      threshold: params.slowThresholdMs ?? DEFAULT_SLOW_THRESHOLD_MS,
+      out,
+    });
     if (toFetch.length === 0) return out;
 
     const repoPrefix = `/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}`;
     const fetched = await runWithConcurrency(toFetch, 4, async (item) => {
-      const route =
+      const baseRoute =
         item.attempt >= 2
-          ? `${repoPrefix}/actions/runs/${item.runId}/attempts/${item.attempt}/jobs?per_page=100`
-          : `${repoPrefix}/actions/runs/${item.runId}/jobs?per_page=100`;
+          ? `${repoPrefix}/actions/runs/${item.runId}/attempts/${item.attempt}/jobs?per_page=${JOBS_PER_PAGE}`
+          : `${repoPrefix}/actions/runs/${item.runId}/jobs?per_page=${JOBS_PER_PAGE}`;
       try {
-        const res = await client.getJson<{ jobs?: Record<string, unknown>[] }>(route);
-        const rawJobs = Array.isArray(res.data?.jobs) ? res.data.jobs : [];
+        const { rawJobs, truncated } = await fetchPaginatedRunJobs(client, baseRoute, maxJobPages);
+        if (truncated) {
+          onLimit?.(
+            params.repoKey,
+            `Jobs · run ${item.runId} truncated after ${rawJobs.length} jobs`,
+          );
+          return { runKey: item.runKey, summary: null };
+        }
         const summary = computeJobLevelRunTiming(rawJobs);
         if (item.cachePermanently) {
           completedCache.set(item.cacheKey, summary, estimateJsonBytes(summary ?? {}));

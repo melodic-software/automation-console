@@ -100,7 +100,7 @@ export async function fetchPaginatedOpenPulls(
     pulls.push(...pagePulls);
 
     const hasMore =
-      res.hasNextPage === true ||
+      Boolean(res.hasNextPage) ||
       (res.hasNextPage === undefined && pagePulls.length >= OPEN_PRS_PER_PAGE);
     if (!hasMore) break;
     if (page === MAX_OPEN_PR_PAGES || res.hasNextPage === undefined) {
@@ -115,9 +115,121 @@ export async function fetchPaginatedOpenPulls(
   return { pulls, allFromCache };
 }
 
+interface OpenPrsGraphqlPage {
+  readonly repository?: {
+    readonly pullRequests?: {
+      readonly nodes?: Record<string, unknown>[];
+      readonly pageInfo?: { readonly hasNextPage?: boolean; readonly endCursor?: string | null };
+    };
+  };
+}
+
+function cachedGraphqlMatchesRawPulls(
+  cached: CachedPrGraphqlEntry,
+  rawPulls: readonly Record<string, unknown>[],
+): boolean {
+  for (const pr of rawPulls) {
+    if (typeof pr?.number !== "number") continue;
+    const node = cached.byNumber.get(pr.number);
+    if (!node) return false;
+    const head = pr.head as { sha?: unknown } | undefined;
+    if (
+      typeof head?.sha === "string" &&
+      typeof node.headRefOid === "string" &&
+      head.sha !== node.headRefOid
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function applyCachedGraphqlEntry(
+  cached: CachedPrGraphqlEntry,
+  gaps: CoverageGap[],
+  graphqlByNumber: Map<number, Record<string, unknown>>,
+): void {
+  cached.cyclesSinceRefresh += 1;
+  if (cached.truncated && !gaps.length) {
+    gaps.push({ source: "Pull requests", reason: "More PRs than this page contains" });
+  }
+  for (const dup of cached.duplicateNumbers) {
+    gaps.push({ source: "Pull requests", pr: dup, reason: "Duplicate PR in review data" });
+  }
+  for (const [num, node] of cached.byNumber) {
+    graphqlByNumber.set(num, node);
+  }
+}
+
+function collectGraphqlPageNodes(
+  nodes: readonly Record<string, unknown>[],
+  allNodes: Record<string, unknown>[],
+  duplicateNumbers: number[],
+  gaps: CoverageGap[],
+  graphqlByNumber: Map<number, Record<string, unknown>>,
+): void {
+  allNodes.push(...nodes);
+  for (const node of nodes) {
+    if (typeof node?.number !== "number") continue;
+    if (graphqlByNumber.has(node.number)) {
+      duplicateNumbers.push(node.number);
+      gaps.push({
+        source: "Pull requests",
+        pr: node.number,
+        reason: "Duplicate PR in review data",
+      });
+    }
+    graphqlByNumber.set(node.number, node);
+  }
+}
+
+async function fetchAllGraphqlOpenPrPages(params: {
+  readonly client: GitHubEtagClient;
+  readonly owner: string;
+  readonly repo: string;
+  readonly gaps: CoverageGap[];
+  readonly graphqlByNumber: Map<number, Record<string, unknown>>;
+}): Promise<{
+  readonly allNodes: Record<string, unknown>[];
+  readonly duplicateNumbers: number[];
+  readonly truncated: boolean;
+}> {
+  const { client, owner, repo, gaps, graphqlByNumber } = params;
+  const duplicateNumbers: number[] = [];
+  const seenCursors = new Set<string>();
+  const allNodes: Record<string, unknown>[] = [];
+  let truncated = false;
+  let endCursor: string | null = null;
+
+  for (let page = 0; page < MAX_OPEN_PR_PAGES; page += 1) {
+    const gql: OpenPrsGraphqlPage = await client.postGraphql<OpenPrsGraphqlPage>(
+      GRAPHQL_OPEN_PRS_QUERY,
+      { owner, repo, ...(endCursor ? { endCursor } : {}) },
+    );
+    const prPage = gql?.repository?.pullRequests;
+    collectGraphqlPageNodes(prPage?.nodes ?? [], allNodes, duplicateNumbers, gaps, graphqlByNumber);
+
+    if (!prPage?.pageInfo?.hasNextPage) break;
+    const rawCursor = prPage.pageInfo.endCursor;
+    const nextCursor = typeof rawCursor === "string" && rawCursor !== "" ? rawCursor : null;
+    if (!nextCursor || seenCursors.has(nextCursor) || page + 1 === MAX_OPEN_PR_PAGES) {
+      truncated = true;
+      if (!gaps.length) {
+        gaps.push({ source: "Pull requests", reason: "More PRs than this page contains" });
+      }
+      break;
+    }
+    seenCursors.add(nextCursor);
+    endCursor = nextCursor;
+  }
+  return { allNodes, duplicateNumbers, truncated };
+}
+
 /**
- * Fetch paginated GraphQL open PR metadata (`MonitorOpenPrs`), skipping the uncached
- * GraphQL POST when REST `/pulls` returned `304 Not Modified` and cached state is fresh.
+ * Fetch paginated GraphQL open PR metadata (`MonitorOpenPrs`), reusing cached GraphQL
+ * nodes when REST `/pulls` returned `304 Not Modified` and PR numbers/head SHAs match,
+ * for at most 6 cycles (`GRAPHQL_REFRESH_MAX_CYCLES`) before forcing a refresh so
+ * review/mergeability changes that do not change REST `/pulls` ETags stay bounded.
  */
 export async function fetchGatedOpenPrsGraphql(params: {
   readonly client: GitHubEtagClient;
@@ -136,81 +248,27 @@ export async function fetchGatedOpenPrsGraphql(params: {
   const repoKey = `${owner}/${repo}`;
   const cache = getClientPrCache(client);
   const cached = cache.get(repoKey);
-  if (allPullsFromCache && cached && cached.cyclesSinceRefresh < GRAPHQL_REFRESH_MAX_CYCLES) {
-    cached.cyclesSinceRefresh += 1;
-    if (cached.truncated && !gaps.length) {
-      gaps.push({ source: "Pull requests", reason: "More PRs than this page contains" });
-    }
-    for (const dup of cached.duplicateNumbers) {
-      gaps.push({ source: "Pull requests", pr: dup, reason: "Duplicate PR in review data" });
-    }
-    for (const [num, node] of cached.byNumber) {
-      graphqlByNumber.set(num, node);
-    }
+  if (
+    allPullsFromCache &&
+    cached &&
+    cached.cyclesSinceRefresh < GRAPHQL_REFRESH_MAX_CYCLES &&
+    cachedGraphqlMatchesRawPulls(cached, rawPulls)
+  ) {
+    applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);
     return graphqlByNumber;
   }
 
-  const duplicateNumbers: number[] = [];
-  let truncated = false;
-  let endCursor: string | null = null;
-  const seenCursors = new Set<string>();
-  const allNodes: Record<string, unknown>[] = [];
-
-  interface OpenPrsGraphqlPage {
-    readonly repository?: {
-      readonly pullRequests?: {
-        readonly nodes?: Record<string, unknown>[];
-        readonly pageInfo?: { readonly hasNextPage?: boolean; readonly endCursor?: string | null };
-      };
-    };
-  }
-
   try {
-    for (let page = 0; page < MAX_OPEN_PR_PAGES; page += 1) {
-      const gql: OpenPrsGraphqlPage = await client.postGraphql<OpenPrsGraphqlPage>(
-        GRAPHQL_OPEN_PRS_QUERY,
-        { owner, repo, ...(endCursor ? { endCursor } : {}) },
-      );
-      const prPage = gql?.repository?.pullRequests;
-      const nodes = prPage?.nodes ?? [];
-      allNodes.push(...nodes);
-
-      for (const node of nodes) {
-        if (typeof node?.number === "number") {
-          if (graphqlByNumber.has(node.number)) {
-            duplicateNumbers.push(node.number);
-            gaps.push({
-              source: "Pull requests",
-              pr: node.number,
-              reason: "Duplicate PR in review data",
-            });
-          }
-          graphqlByNumber.set(node.number, node);
-        }
-      }
-
-      const hasNext = Boolean(prPage?.pageInfo?.hasNextPage);
-      const nextCursor =
-        typeof prPage?.pageInfo?.endCursor === "string" && prPage.pageInfo.endCursor !== ""
-          ? prPage.pageInfo.endCursor
-          : null;
-      if (!hasNext) break;
-      if (!nextCursor || seenCursors.has(nextCursor) || page + 1 === MAX_OPEN_PR_PAGES) {
-        truncated = true;
-        if (!gaps.length) {
-          gaps.push({ source: "Pull requests", reason: "More PRs than this page contains" });
-        }
-        break;
-      }
-      seenCursors.add(nextCursor);
-      endCursor = nextCursor;
-    }
-
+    const { allNodes, duplicateNumbers, truncated } = await fetchAllGraphqlOpenPrPages({
+      client,
+      owner,
+      repo,
+      gaps,
+      graphqlByNumber,
+    });
     if (allNodes.some((n) => !rawPulls.some((pr) => pr.number === n?.number))) {
-      gaps.push({
-        source: "Pull requests",
-        reason: "PR lists changed during collection",
-      });
+      cache.delete(repoKey);
+      gaps.push({ source: "Pull requests", reason: "PR lists changed during collection" });
     } else {
       cache.set(repoKey, {
         byNumber: new Map(graphqlByNumber),
@@ -220,10 +278,21 @@ export async function fetchGatedOpenPrsGraphql(params: {
       });
     }
   } catch {
+    cache.delete(repoKey);
     graphqlByNumber.clear();
   }
 
   return graphqlByNumber;
+}
+
+function isCheckRunsPageIncomplete(
+  total: number | undefined,
+  totalObserved: number,
+  pageCount: number,
+  hasNextPage: boolean | undefined,
+): boolean {
+  if (typeof total === "number") return total > totalObserved;
+  return hasNextPage === undefined && pageCount >= CHECK_RUNS_PER_PAGE;
 }
 
 /**
@@ -245,16 +314,13 @@ export async function fetchPaginatedCheckRuns(
       total_count?: number;
       check_runs?: Record<string, unknown>[];
     }>(route, { project: slimCheckRunsResponse });
-    const isArray = Array.isArray(res.data?.check_runs);
-    const pageRuns = isArray ? (res.data.check_runs as Record<string, unknown>[]) : [];
-    runs.push(...pageRuns);
-    const total = res.data?.total_count;
-
-    if (!isArray) {
+    if (!Array.isArray(res.data?.check_runs)) {
       onIncomplete(`Only ${runs.length} check runs observed`);
       break;
     }
-    if (res.hasNextPage === true) {
+    const pageRuns = res.data.check_runs;
+    runs.push(...pageRuns);
+    if (res.hasNextPage) {
       if (page === MAX_CHECK_RUN_PAGES) {
         onIncomplete(`Only ${runs.length} check runs observed`);
         break;
@@ -262,9 +328,7 @@ export async function fetchPaginatedCheckRuns(
       continue;
     }
     if (
-      typeof total === "number"
-        ? total > runs.length
-        : res.hasNextPage === undefined && pageRuns.length >= CHECK_RUNS_PER_PAGE
+      isCheckRunsPageIncomplete(res.data.total_count, runs.length, pageRuns.length, res.hasNextPage)
     ) {
       onIncomplete(`Only ${runs.length} check runs observed`);
     }

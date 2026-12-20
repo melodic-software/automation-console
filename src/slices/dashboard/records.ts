@@ -61,6 +61,23 @@ export function table(q: Query, list: Listing, rows: Row[]) {
 function values(v: string | string[] | undefined) {
   return v === undefined ? [] : [v].flat();
 }
+function extractSearchableLinkHrefs(linksHtml: string | undefined): string[] {
+  if (!linksHtml) return [];
+  const hrefs: string[] = [];
+  for (const match of linksHtml.matchAll(/\bhref="([^"]+)"/giu)) {
+    const raw = match[1]?.trim();
+    if (!raw) continue;
+    hrefs.push(
+      raw
+        .replaceAll("&amp;", "&")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&#39;", "'")
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">"),
+    );
+  }
+  return hrefs;
+}
 export function filterRows(rows: Row[], q: Query) {
   const terms = q.q.toLowerCase().split(/\s+/u).filter(Boolean);
   return rows.filter((row) => {
@@ -73,7 +90,7 @@ export function filterRows(rows: Row[], q: Query) {
       ...Object.values(row.fields),
       ...values(row.filter),
       ...values(row.group),
-      row.links ?? "",
+      ...extractSearchableLinkHrefs(row.links),
     ]
       .join(" ")
       .toLowerCase();

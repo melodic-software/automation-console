@@ -91,7 +91,7 @@ export async function fetchOpenIssueSignals(
       };
     }
   } catch {
-    // Probe is an optimization only; proceed to GraphQL if unsupported or 404.
+    void 0;
   }
   let count = 0;
   const seen = new Set<number>();
