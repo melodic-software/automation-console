@@ -1,0 +1,226 @@
+/**
+ * Unified live monitor server bootstrap shared by `serve`/`daemon` and `dashboard --serve`.
+ * Validates loopback host synchronously before daemon creation and guarantees `daemon.stop()`
+ * cleanup if HTTP server binding fails.
+ */
+
+import process from "node:process";
+
+import type { CollectionConfig } from "./cli-args.ts";
+import {
+  bridgeDaemonEventsToSse,
+  buildLiveServerExtensions,
+  type LiveServerExtensionInputs,
+} from "./cli-live-events.ts";
+import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
+import type { AutomationDashboardOptions, MonitoredRepoConfig } from "./shared/types.ts";
+import { createMonitorDaemon, resolveDefaultArtifactCachePath } from "./slices/daemon/index.ts";
+import { AUTOMATION_LIFECYCLE_STAGES } from "./slices/dashboard/index.ts";
+import {
+  assertLoopbackHost,
+  type DashboardServerHandle,
+  type DashboardSnapshot,
+  startDashboardServer,
+} from "./slices/web-ui/index.ts";
+import { auditWorktrees } from "./slices/worktree-audit/index.ts";
+
+type MonitorDaemonOptions = Parameters<typeof createMonitorDaemon>[0];
+type MonitorDaemonState = ReturnType<ReturnType<typeof createMonitorDaemon>["getState"]>;
+
+export interface StartLiveMonitorServerOptions extends LiveServerExtensionInputs {
+  readonly kind: "serve" | "dashboard-serve";
+  readonly host: string;
+  readonly port: number;
+  readonly once: boolean;
+  readonly pretty: boolean;
+  readonly ndjson: boolean;
+  readonly collection: CollectionConfig;
+  readonly log: (line: string) => void;
+  readonly renderOptions: AutomationDashboardOptions;
+  readonly configuredRepos: readonly MonitoredRepoConfig[];
+  readonly org?: string;
+  readonly registryRepo?: string;
+  readonly since?: string;
+  readonly tokenCmd?: string;
+  readonly telemetryPath?: string;
+  readonly perfBudgetMs?: number;
+  readonly reposRoot?: string;
+  readonly fallbackWorktreeRepoDir?: string;
+  readonly staleDays?: number;
+  readonly runGit?: (cwd: string, args: readonly string[]) => string;
+  readonly fetchImpl?: typeof fetch;
+  readonly token?: string | null;
+  readonly cacheFilePath?: string | null;
+}
+
+interface LiveMonitorServerResult {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly close?: () => Promise<void>;
+}
+
+function resolveCachePath(opts: StartLiveMonitorServerOptions): string | null {
+  if (opts.cacheFilePath !== undefined) return opts.cacheFilePath;
+  if (opts.fetchImpl || process.env.NODE_TEST_CONTEXT) return null;
+  return resolveDefaultArtifactCachePath();
+}
+
+function buildDaemonOptions(opts: StartLiveMonitorServerOptions): MonitorDaemonOptions {
+  return {
+    repos: opts.configuredRepos,
+    ...opts.collection,
+    cacheFilePath: resolveCachePath(opts),
+    log: opts.log,
+    ...(opts.org ? { org: opts.org } : {}),
+    ...(opts.registryRepo ? { registryRepo: opts.registryRepo } : {}),
+    ...(opts.since ? { since: opts.since } : {}),
+    ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
+    ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
+    ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+    ...(opts.token === undefined ? {} : { token: opts.token }),
+    ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
+    ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
+    ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
+    ...(opts.runGit ? { runGit: opts.runGit } : {}),
+  };
+}
+
+function readWorktreesWithFallback(
+  liveWorktrees: MonitorDaemonState["worktrees"],
+  opts: StartLiveMonitorServerOptions,
+): MonitorDaemonState["worktrees"] {
+  if (liveWorktrees || !opts.fallbackWorktreeRepoDir) return liveWorktrees;
+  try {
+    return auditWorktrees({
+      repoDir: opts.fallbackWorktreeRepoDir,
+      ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
+      ...(opts.runGit ? { runGit: opts.runGit } : {}),
+    });
+  } catch {
+    return null;
+  }
+}
+
+function toDashboardSnapshot(
+  live: MonitorDaemonState,
+  opts: StartLiveMonitorServerOptions,
+): DashboardSnapshot {
+  return {
+    status: live.status,
+    bottlenecks: live.bottlenecks,
+    traces: live.traces,
+    worktrees: readWorktreesWithFallback(live.worktrees, opts),
+    budget: live.budget,
+    history: live.history,
+    repoConventions: live.repoConventions,
+    collector: live.collector,
+    mainRedDurationMs: live.mainRedDurationMs,
+    mainRedByRepo: live.mainRedByRepo,
+    ...(live.recentRuns ? { recentRuns: live.recentRuns } : {}),
+  };
+}
+
+function formatStartupOutput(
+  opts: StartLiveMonitorServerOptions,
+  server: DashboardServerHandle,
+  initialState: MonitorDaemonState,
+): string {
+  const initialCycleCount = initialState.collector.cycleCount ?? 0;
+  const pollIntervalMs = initialState.collector.pollIntervalMs ?? opts.collection.pollIntervalMs;
+
+  if (opts.kind === "serve") {
+    const payload = {
+      kind: "serve",
+      url: server.url,
+      host: server.host,
+      port: server.port,
+      ...(opts.org ? { org: opts.org } : {}),
+      pollIntervalMs,
+      status: initialState.status,
+      budget: initialState.budget,
+    };
+    return opts.pretty
+      ? `Repository automation serving at ${escapeTableCell(server.url)}\n`
+      : formatSchemaJson(payload, { ndjson: opts.ndjson });
+  }
+
+  const payload = {
+    kind: "dashboard-serve",
+    live: true,
+    initializing: initialCycleCount === 0,
+    cycleCount: initialCycleCount,
+    url: server.url,
+    host: server.host,
+    port: server.port,
+    pollIntervalMs,
+    collection: initialState.collector.collection?.state ?? "active",
+    ...(opts.org ? { org: opts.org } : {}),
+    observedAt: initialState.status.observedAt,
+    repoCount: initialState.status.summary.repoCount,
+    stageCount: AUTOMATION_LIFECYCLE_STAGES.length,
+  };
+  return opts.pretty
+    ? `Repository automation live dashboard at ${escapeTableCell(server.url)} (refresh ${Math.round(pollIntervalMs / 1000)}s)\n`
+    : formatSchemaJson(payload, { ndjson: opts.ndjson });
+}
+
+/**
+ * Start a live `automation-console` monitor daemon and loopback Web UI server.
+ */
+export async function startLiveMonitorServer(
+  opts: StartLiveMonitorServerOptions,
+): Promise<LiveMonitorServerResult> {
+  assertLoopbackHost(opts.host);
+
+  const daemon = createMonitorDaemon(buildDaemonOptions(opts));
+  if (opts.once) {
+    await daemon.start();
+  }
+
+  let server: DashboardServerHandle;
+  try {
+    server = await startDashboardServer({
+      host: opts.host,
+      port: opts.port,
+      log: opts.log,
+      getSnapshot: () => toDashboardSnapshot(daemon.getState(), opts),
+      renderOptions: {
+        ...opts.renderOptions,
+        refreshIntervalSec: Math.max(1, Math.round(opts.collection.pollIntervalMs / 1000)),
+        apiStateUrl: "/api/state",
+      },
+      updateCollection: (change) => {
+        daemon.updateSettings(change);
+      },
+      ...buildLiveServerExtensions(opts),
+    });
+  } catch (error) {
+    daemon.stop();
+    throw error;
+  }
+
+  const unbridgeEvents = bridgeDaemonEventsToSse(daemon.events, server.publishEvent);
+  if (!opts.once) {
+    void daemon.start().catch((error: unknown) => {
+      const message = daemon.recordError(error);
+      opts.log(`automation-console daemon startup error: ${message}`);
+    });
+  }
+
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    unbridgeEvents();
+    await server.close();
+    daemon.stop();
+  };
+
+  const stdout = formatStartupOutput(opts, server, daemon.getState());
+  if (opts.once) {
+    await close();
+    return { exitCode: 0, stdout, stderr: "" };
+  }
+  return { exitCode: 0, stdout, stderr: "", close };
+}

@@ -1,0 +1,266 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { verifyLiveMonitor } from "../scripts/verify-live.ts";
+import { runCli } from "./cli.ts";
+import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
+import { loadMonitorConfig } from "./slices/daemon/index.ts";
+import { computeFleetStatus } from "./slices/status/index.ts";
+import { queryTraces } from "./slices/trace/index.ts";
+import { CONSOLE_CLIENT_SCRIPT } from "./slices/web-ui/console-client.ts";
+import { resolveAllowedMethods, startDashboardServer } from "./slices/web-ui/index.ts";
+import { parseSettingsForm } from "./slices/web-ui/settings-route.ts";
+
+test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unknown keys, and invalid values", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-dx01-"));
+  try {
+    assert.throws(() => loadMonitorConfig(path.join(dir, "missing.json")), /not found/u);
+    assert.throws(() => loadMonitorConfig(""), /must not be empty/u);
+
+    const writeCfg = (name: string, obj: unknown): string => {
+      const file = path.join(dir, name);
+      writeFileSync(file, JSON.stringify(obj), "utf8");
+      return file;
+    };
+
+    const validPath = writeCfg("valid.json", {
+      org: "acme",
+      registryRepo: "org-standards",
+      pollIntervalMs: 30_000,
+      enabled: true,
+      budgetReserve: 1500,
+      since: "2026-12-01T00:00:00Z",
+      repositories: [{ owner: "acme", repo: "api", maxConcurrent: 4 }],
+    });
+    const valid = loadMonitorConfig(validPath);
+    assert.equal(valid.org, "acme");
+    assert.equal(valid.registryRepo, "org-standards");
+    assert.equal(valid.repositories.length, 1);
+
+    assert.throws(
+      () => loadMonitorConfig(writeCfg("unknown.json", { orgName: "acme" })),
+      /Unknown key "orgName"/u,
+    );
+    assert.throws(
+      () => loadMonitorConfig(writeCfg("bad-poll.json", { pollIntervalMs: 500 })),
+      /pollIntervalMs/u,
+    );
+    assert.throws(
+      () => loadMonitorConfig(writeCfg("bad-enabled.json", { enabled: "yes" })),
+      /enabled/u,
+    );
+    assert.throws(
+      () => loadMonitorConfig(writeCfg("bad-reserve.json", { budgetReserve: -1 })),
+      /budgetReserve/u,
+    );
+    assert.throws(
+      () => loadMonitorConfig(writeCfg("bad-repo.json", { repositories: [{ owner: "acme" }] })),
+      /repositories\[0\]/u,
+    );
+
+    await assert.rejects(
+      () => runCli(["dashboard", "--config", path.join(dir, "missing.json")]),
+      /not found/u,
+    );
+    for (const bad of ["notanumber", "0", "-5", "3.5"]) {
+      await assert.rejects(() => runCli(["worktree-audit", `--stale-days=${bad}`]), RangeError);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("DX-02: serve validates loopback --host before starting any daemon cycle", async () => {
+  let fetchCalls = 0;
+  const logs: string[] = [];
+  await assert.rejects(
+    () =>
+      runCli(["serve", "--host", "0.0.0.0", "--org", "acme"], {
+        token: null,
+        log: (line) => logs.push(line),
+        fetchImpl: async () => {
+          fetchCalls += 1;
+          return Response.json([]);
+        },
+      }),
+    /must bind strictly to 127\.0\.0\.1 or ::1/u,
+  );
+  assert.equal(fetchCalls, 0);
+  assert.equal(logs.length, 0);
+});
+
+test("DX-03: dashboard --serve --demo boots offline preview passing verifyLiveMonitor with Pending: 0", async () => {
+  const res = await runCli(["dashboard", "--serve", "--demo", "--port", "0", "--json"]);
+  assert.equal(res.exitCode, 0);
+  const meta = JSON.parse(res.stdout) as {
+    readonly kind: string;
+    readonly demo: boolean;
+    readonly url: string;
+  };
+  assert.equal(meta.kind, "dashboard-serve");
+  assert.equal(meta.demo, true);
+  try {
+    const report = await verifyLiveMonitor({ url: meta.url, maxLatencyMs: 5000 });
+    assert.equal(
+      report.ok,
+      true,
+      `verifyLiveMonitor failed on --demo: ${JSON.stringify(report.checks)}`,
+    );
+    assert.equal(report.summary.passed, 4);
+
+    const state = (await (await fetch(`${meta.url}/api/state`)).json()) as {
+      readonly dodScorecard: {
+        readonly totalCount: number;
+        readonly passedCount: number;
+        readonly failedCount: number;
+        readonly pendingCount: number;
+      };
+    };
+    assert.equal(state.dodScorecard.totalCount, 6);
+    assert.equal(state.dodScorecard.passedCount, 5);
+    assert.equal(state.dodScorecard.failedCount, 1);
+    assert.equal(state.dodScorecard.pendingCount, 0);
+
+    const runs = (await (await fetch(`${meta.url}/api/runs`)).json()) as {
+      readonly runs: readonly { readonly runId: string }[];
+    };
+    assert.ok(runs.runs.some((r) => r.runId === "demo-run-101"));
+
+    const txRes = await fetch(`${meta.url}/api/runs/demo-run-101/transcript`);
+    assert.equal(txRes.status, 200);
+    const txPayload = (await txRes.json()) as { readonly transcript: readonly unknown[] };
+    assert.equal(txPayload.transcript.length, 6);
+
+    const resultRes = await fetch(`${meta.url}/api/runs/demo-run-101/result`);
+    assert.equal(resultRes.status, 200);
+
+    const sess = (await (await fetch(`${meta.url}/api/session`)).json()) as {
+      readonly capabilities: { readonly dispatch: boolean; readonly signal: boolean };
+    };
+    assert.equal(sess.capabilities.dispatch, false);
+    assert.equal(sess.capabilities.signal, false);
+
+    const wt = (await (await fetch(`${meta.url}/api/worktrees`)).json()) as {
+      readonly totalWorktrees: number;
+    };
+    assert.equal(wt.totalWorktrees, 4);
+  } finally {
+    await res.close?.();
+  }
+});
+
+test("DX-04: CLI provides per-command --help, rejects unknown command --help, and validates command-scoped flags", async () => {
+  const rootHelp = await runCli(["--help"]);
+  assert.equal(rootHelp.exitCode, 0);
+  assert.match(rootHelp.stdout, /<command> --help/u);
+  assert.doesNotMatch(rootHelp.stdout, /Master Plan/u);
+
+  const dashHelp = await runCli(["dashboard", "--help"]);
+  assert.equal(dashHelp.exitCode, 0);
+  assert.match(dashHelp.stdout, /Usage: automation-console dashboard/u);
+  assert.match(dashHelp.stdout, /--demo/u);
+  assert.match(dashHelp.stdout, /--perf-budget-ms/u);
+  assert.doesNotMatch(dashHelp.stdout, /--bind\b/u);
+
+  const bottlenecksHelp = await runCli(["bottlenecks", "--help"]);
+  assert.equal(bottlenecksHelp.exitCode, 0);
+  assert.match(bottlenecksHelp.stdout, /--perf-budget-ms/u);
+  assert.doesNotMatch(bottlenecksHelp.stdout, /--hil-repo/u);
+
+  const unknownHelp = await runCli(["nonexistent", "--help"]);
+  assert.equal(unknownHelp.exitCode, 2);
+  assert.match(unknownHelp.stderr, /Unknown command: nonexistent/u);
+
+  await assert.rejects(
+    () => runCli(["status", "--theme", "dark"]),
+    /Option "--theme" is not supported by "status"/u,
+  );
+  await assert.rejects(
+    () => runCli(["worktree-audit", "--trace-id", "deadbeef"]),
+    /Option "--trace-id" is not supported by "worktree-audit"/u,
+  );
+});
+
+test("DX-07: unrecognized --input JSON object fails fast and parseSettingsForm emits discriminated unions", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-dx07-"));
+  try {
+    const badPath = path.join(dir, "bogus.json");
+    writeFileSync(badPath, JSON.stringify({ hello: "world" }), "utf8");
+    await assert.rejects(
+      () => runCli(["dashboard", "--input", badPath]),
+      /unsupported JSON object in --input file/u,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  assert.deepEqual(parseSettingsForm("reset=1"), { kind: "reset" });
+  assert.deepEqual(parseSettingsForm("enabled=off"), { kind: "patch", enabled: false });
+  assert.deepEqual(parseSettingsForm("interval=120"), { kind: "patch", pollIntervalMs: 120_000 });
+  assert.deepEqual(parseSettingsForm("enabled=on&interval=60"), {
+    kind: "patch",
+    enabled: true,
+    pollIntervalMs: 60_000,
+  });
+});
+
+test("DX-08: web-ui emits structured HTTP errors, Allow header, stderr logs, and visible client catch diagnostics", async () => {
+  const logs: string[] = [];
+  const server = await startDashboardServer({
+    log: (line) => logs.push(line),
+    getSnapshot: () => ({
+      status: computeFleetStatus([], { observedAt: "2026-12-20T12:00:00Z" }),
+      bottlenecks: analyzeBottlenecks({ observedAt: "2026-12-20T12:00:00Z" }),
+      traces: queryTraces([], { observedAt: "2026-12-20T12:00:00Z" }),
+    }),
+  });
+  try {
+    const postRoot = await fetch(`${server.url}/`, { method: "POST" });
+    assert.equal(postRoot.status, 405);
+    assert.equal(postRoot.headers.get("allow"), "GET, HEAD");
+    const postRootBody = (await postRoot.json()) as {
+      readonly schemaVersion: number;
+      readonly code: string;
+      readonly error: string;
+      readonly requestId: string;
+    };
+    assert.equal(postRootBody.schemaVersion, 1);
+    assert.equal(postRootBody.code, "METHOD_NOT_ALLOWED");
+    assert.match(postRootBody.error, /supported: GET, HEAD/u);
+    assert.ok(postRootBody.requestId.length >= 8);
+
+    const postSettings = await fetch(`${server.url}/settings`, { method: "POST" });
+    assert.equal(postSettings.status, 405);
+    const postSettingsBody = (await postSettings.json()) as { readonly hint?: string };
+    assert.match(postSettingsBody.hint ?? "", /live daemon/u);
+
+    const missingRun = await fetch(`${server.url}/api/runs/demo-run-101`);
+    assert.equal(missingRun.status, 404);
+    const missingRunBody = (await missingRun.json()) as {
+      readonly code: string;
+      readonly hint?: string;
+    };
+    assert.equal(missingRunBody.code, "NOT_FOUND");
+    assert.match(missingRunBody.hint ?? "", /\/api\/runs\/:id\/transcript/u);
+
+    assert.ok(
+      logs.some((l) => l.includes("automation-console: http v1") && l.includes("status=405")),
+    );
+    assert.ok(
+      logs.some((l) => l.includes("automation-console: http v1") && l.includes("status=404")),
+    );
+  } finally {
+    await server.close();
+  }
+
+  assert.equal(resolveAllowedMethods("/api/hil/dispatch", false), "POST");
+  assert.equal(resolveAllowedMethods("/api/hil/signal", false), "POST");
+  assert.equal(resolveAllowedMethods("/settings", true), "POST");
+  assert.equal(resolveAllowedMethods("/settings", false), "GET, HEAD");
+  assert.doesNotMatch(CONSOLE_CLIENT_SCRIPT, /\.catch\(function \(\) \{\}\)/u);
+  assert.match(CONSOLE_CLIENT_SCRIPT, /Failed to load runs/u);
+  assert.match(CONSOLE_CLIENT_SCRIPT, /Session check failed/u);
+});

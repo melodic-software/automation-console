@@ -28,7 +28,8 @@
     "./web-ui": "./src/slices/web-ui/index.ts"
   },
   "scripts": {
-    "test": "node --test 'test/*.test.ts' 'src/*.test.ts' 'src/shared/*/*.test.ts' 'src/slices/*/*.test.ts'",
+    "dev": "node --watch bin/automation-console.mjs dashboard --serve --demo --pretty",
+    "test": "node --test 'test/*.test.ts' 'src/*.test.ts' 'src/shared/*.test.ts' 'src/shared/*/*.test.ts' 'src/slices/*/*.test.ts'",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check --config-path=biome.json",
     "verify": "node scripts/verify-live.ts"

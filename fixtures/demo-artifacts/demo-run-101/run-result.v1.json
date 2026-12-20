@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "runId": "demo-run-101",
+  "runAttempt": 1,
+  "traceId": "10000000000000000000000000000001",
+  "spanId": "1000000000000004",
+  "traceparent": "00-10000000000000000000000000000001-1000000000000004-01",
+  "capability": "review-pull-request",
+  "stage": "code-review",
+  "status": "failed",
+  "failureClass": "budget",
+  "harness": "claude-code",
+  "provider": "anthropic",
+  "model": "claude-sonnet-4-6",
+  "routing": {
+    "workType": "review",
+    "capabilityTier": "frontier",
+    "effort": "medium",
+    "enforcement": "strict"
+  },
+  "stopReason": "max-turns",
+  "usage": {
+    "inputTokens": 84000,
+    "outputTokens": 11200,
+    "cacheReadTokens": 125000,
+    "cacheWriteTokens": 19000,
+    "reasoningTokens": 2400,
+    "contextWindowTokens": 200000
+  },
+  "cost": {
+    "amountUsd": 1.42,
+    "source": "metered"
+  },
+  "durationMs": 195000,
+  "turnsUsed": 25,
+  "maxTurns": 25,
+  "workItemRef": {
+    "provider": "github",
+    "id": "108",
+    "url": "https://github.com/acme/platform-api/pull/108",
+    "title": "fix(rate-limit): tighten sliding-window burst accounting"
+  },
+  "changeRef": {
+    "provider": "github",
+    "id": "108",
+    "url": "https://github.com/acme/platform-api/pull/108",
+    "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "recordedAt": "2026-12-20T10:15:00.000Z"
+}

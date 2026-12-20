@@ -15,6 +15,7 @@ import {
   handleSessionGet,
 } from "./hil-routes.ts";
 import { buildDashboardViewModel, renderDashboardHtml } from "./html-renderer.ts";
+import { createRequestResponder, resolveAllowedMethods } from "./http-errors.ts";
 import {
   assertLoopbackHost,
   formatLoopbackUrl,
@@ -44,6 +45,7 @@ export interface StartDashboardServerOptions {
   readonly renderOptions?: AutomationDashboardOptions | undefined;
   /** Enables `POST /settings`; throws `RangeError` to reject a change. */
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
+  readonly log?: ((line: string) => void) | undefined;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
@@ -84,36 +86,16 @@ export function startDashboardServer(
     cspHeader: CSP_HEADER,
   });
 
-  const sendResponse = (
-    res: http.ServerResponse,
-    statusCode: number,
-    contentType: string,
-    body: string,
-    headOnly: boolean,
-  ): void => {
-    res.writeHead(statusCode, {
-      "content-type": contentType,
-      "content-length": String(Buffer.byteLength(body)),
-      "content-security-policy": CSP_HEADER,
-      "x-content-type-options": "nosniff",
-      "x-frame-options": "DENY",
-      "cache-control": "no-store",
-    });
-    res.end(headOnly ? "" : body);
-  };
-
-  const sendScrubbedJson = (
-    res: http.ServerResponse,
-    statusCode: number,
-    payload: unknown,
-    headOnly = false,
-  ): void => {
-    sendResponse(res, statusCode, JSON_TYPE, JSON.stringify(scrubSecrets(payload)), headOnly);
-  };
-
   const server = createServer((req, res) => {
     const method = (req.method ?? "GET").toUpperCase();
     const pathname = (req.url ?? "/").split("?")[0] ?? "/";
+    const responder = createRequestResponder({
+      req,
+      res,
+      pathname,
+      cspHeader: CSP_HEADER,
+      log: options.log,
+    });
     const updateCollection = options.updateCollection;
     const isAllowedPost =
       method === "POST" &&
@@ -122,8 +104,14 @@ export function startDashboardServer(
         pathname === "/api/hil/signal");
 
     if (method !== "GET" && method !== "HEAD" && !isAllowedPost) {
-      sendScrubbedJson(res, 405, {
-        error: "Method Not Allowed (read-only dashboard)",
+      const allow = resolveAllowedMethods(pathname, updateCollection !== undefined);
+      const hint =
+        pathname === "/settings" && updateCollection === undefined
+          ? "Live collection controls require a live daemon server."
+          : undefined;
+      responder.sendError(405, "METHOD_NOT_ALLOWED", `Method Not Allowed (supported: ${allow})`, {
+        ...(hint ? { hint } : {}),
+        headers: { allow },
       });
       return;
     }
@@ -131,11 +119,26 @@ export function startDashboardServer(
     const addr = server.address();
     const listeningPort = typeof addr === "object" && addr ? addr.port : null;
     if (listeningPort === null || !isExpectedLoopbackHost(req.headers.host, listeningPort)) {
-      sendScrubbedJson(res, 421, {
-        error: "Misdirected Request (invalid Host header)",
-      });
+      responder.sendError(421, "INVALID_HOST", "Misdirected Request (invalid Host header)");
       return;
     }
+
+    const getRepoConventions = () => options.getSnapshot().repoConventions ?? [];
+    const buildHilCtx = (rawSession = false) => ({
+      port: listeningPort,
+      csrfToken,
+      sseHub,
+      hil: options.hil,
+      getRepoConventions,
+      sendJson: (code: number, payload: Record<string, unknown>) => {
+        responder.logIfError(code, payload);
+        if (rawSession) {
+          responder.sendResponse(code, JSON_TYPE, JSON.stringify(payload));
+        } else {
+          responder.sendJson(code, payload);
+        }
+      },
+    });
 
     if (method === "POST") {
       if (pathname === "/settings" && updateCollection) {
@@ -143,7 +146,8 @@ export function startDashboardServer(
           port: listeningPort,
           csrfToken,
           apply: updateCollection,
-          sendJson: (code, error) => sendScrubbedJson(res, code, { error }),
+          sendError: (status, code, msg, hint) =>
+            responder.sendError(status, code, msg, hint ? { hint } : undefined),
           redirect: (location) => {
             res.writeHead(303, { location, "cache-control": "no-store" });
             res.end();
@@ -151,20 +155,18 @@ export function startDashboardServer(
         });
         return;
       }
-      const hilCtx = {
-        port: listeningPort,
-        csrfToken,
-        sseHub,
-        hil: options.hil,
-        sendJson: (code: number, payload: Record<string, unknown>) =>
-          sendScrubbedJson(res, code, payload),
-      };
       if (pathname === "/api/hil/dispatch") {
-        void handleHilDispatchPost(req, hilCtx);
+        void handleHilDispatchPost(req, buildHilCtx()).catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!res.headersSent) responder.sendError(500, "INTERNAL_ERROR", msg);
+        });
         return;
       }
       if (pathname === "/api/hil/signal") {
-        void handleHilSignalPost(req, hilCtx);
+        void handleHilSignalPost(req, buildHilCtx()).catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!res.headersSent) responder.sendError(500, "INTERNAL_ERROR", msg);
+        });
         return;
       }
     }
@@ -173,15 +175,13 @@ export function startDashboardServer(
     try {
       url = new URL(req.url ?? "/", formatLoopbackUrl(host, listeningPort));
     } catch {
-      sendScrubbedJson(res, 400, {
-        error: "Bad Request (malformed request target)",
-      });
+      responder.sendError(400, "BAD_REQUEST", "Bad Request (malformed request target)");
       return;
     }
     const headOnly = method === "HEAD";
 
     if (url.pathname === "/app.js") {
-      sendResponse(res, 200, JS_TYPE, CONSOLE_CLIENT_SCRIPT, headOnly);
+      responder.sendResponse(200, JS_TYPE, CONSOLE_CLIENT_SCRIPT);
       return;
     }
     if (url.pathname === "/api/events") {
@@ -201,14 +201,7 @@ export function startDashboardServer(
       return;
     }
     if (url.pathname === "/api/session") {
-      handleSessionGet(req, {
-        port: listeningPort,
-        csrfToken,
-        sseHub,
-        hil: options.hil,
-        sendJson: (code, payload) =>
-          sendResponse(res, code, JSON_TYPE, JSON.stringify(payload), headOnly),
-      });
+      handleSessionGet(req, buildHilCtx(true));
       return;
     }
 
@@ -219,13 +212,8 @@ export function startDashboardServer(
       getSnapshot: options.getSnapshot,
     });
     if (artifactsResp) {
-      sendResponse(
-        res,
-        artifactsResp.status,
-        JSON_TYPE,
-        JSON.stringify(artifactsResp.body),
-        headOnly,
-      );
+      responder.logIfError(artifactsResp.status, artifactsResp.body);
+      responder.sendResponse(artifactsResp.status, JSON_TYPE, JSON.stringify(artifactsResp.body));
       return;
     }
 
@@ -259,7 +247,7 @@ export function startDashboardServer(
           ));
       if (!url.search) cache.html = html;
       res.setHeader("Server-Timing", `render;dur=${(performance.now() - renderStart).toFixed(2)}`);
-      sendResponse(res, 200, "text/html; charset=utf-8", html, headOnly);
+      responder.sendResponse(200, "text/html; charset=utf-8", html);
       return;
     }
     if (url.pathname === "/api/state") {
@@ -271,11 +259,11 @@ export function startDashboardServer(
         });
         cache.stateJson = JSON.stringify(scrubSecrets(viewModel));
       }
-      sendResponse(res, 200, JSON_TYPE, cache.stateJson, headOnly);
+      responder.sendResponse(200, JSON_TYPE, cache.stateJson);
       return;
     }
     if (url.pathname === "/api/status") {
-      sendScrubbedJson(res, 200, snap.status, headOnly);
+      responder.sendJson(200, snap.status);
       return;
     }
     if (url.pathname === "/api/bottlenecks") {
@@ -296,15 +284,15 @@ export function startDashboardServer(
         };
         cache.bottlenecksJson = JSON.stringify(scrubSecrets(payload));
       }
-      sendResponse(res, 200, JSON_TYPE, cache.bottlenecksJson, headOnly);
+      responder.sendResponse(200, JSON_TYPE, cache.bottlenecksJson);
       return;
     }
     if (url.pathname === "/api/traces") {
-      sendScrubbedJson(res, 200, snap.traces, headOnly);
+      responder.sendJson(200, snap.traces);
       return;
     }
     if (url.pathname === "/api/worktrees") {
-      sendScrubbedJson(res, 200, snap.worktrees ?? null, headOnly);
+      responder.sendJson(200, snap.worktrees ?? null);
       return;
     }
     if (url.pathname === "/healthz" || url.pathname === "/api/health") {
@@ -314,28 +302,23 @@ export function startDashboardServer(
         snap.collector !== undefined &&
         snap.collector.discoveryMode !== "offline" &&
         cycleCount === 0;
-      sendScrubbedJson(
-        res,
-        200,
-        {
-          schemaVersion: 1,
-          ok: true,
-          initializing,
-          cycleCount,
-          host,
-          port: listeningPort,
-          observedAt: snap.status.observedAt,
-          repoCount: snap.status.summary.repoCount,
-          budget: snap.budget ?? null,
-          collection: snap.collector?.collection ?? null,
-          collector: snap.collector ?? null,
-        },
-        headOnly,
-      );
+      responder.sendJson(200, {
+        schemaVersion: 1,
+        ok: true,
+        initializing,
+        cycleCount,
+        host,
+        port: listeningPort,
+        observedAt: snap.status.observedAt,
+        repoCount: snap.status.summary.repoCount,
+        budget: snap.budget ?? null,
+        collection: snap.collector?.collection ?? null,
+        collector: snap.collector ?? null,
+      });
       return;
     }
 
-    sendScrubbedJson(res, 404, { error: "Not Found" }, headOnly);
+    responder.sendError(404, "NOT_FOUND", "Not Found");
   });
 
   return new Promise((resolve, reject) => {
