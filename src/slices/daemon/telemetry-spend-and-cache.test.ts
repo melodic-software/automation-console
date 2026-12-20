@@ -1062,7 +1062,7 @@ test("artifact collector rotates repo order across cycles and still emits cached
       }),
     },
   ]);
-  const downloadedByRepo: Record<string, number> = { bad: 0, good: 0 };
+  const downloadedByRepo = { bad: 0, good: 0 };
   let goodHasNewArtifact = false;
 
   const collector = createTelemetryCollector({
@@ -1134,16 +1134,12 @@ test("artifact collector rotates repo order across cycles and still emits cached
     { owner: "acme", repo: "bad" },
     { owner: "acme", repo: "good" },
   ];
-  // Cycle 1: bad goes first, exhausts cycle budget (403); good cannot download yet.
   await collector.collectCycle({ targets, snapshots: [], observedAt: "2026-12-16T04:10:00Z" });
   assert.equal(downloadedByRepo.good, 0);
 
-  // Cycle 2: rotation puts good first, so good downloads 4001 even though bad keeps failing.
   await collector.collectCycle({ targets, snapshots: [], observedAt: "2026-12-16T04:11:00Z" });
   assert.equal(downloadedByRepo.good, 1);
 
-  // Cycle 3: bad goes first and exhausts budget again; good has a new uncached 4002 ahead of cached 4001.
-  // Cached 4001 must still be emitted even with cacheFilePath: null and remaining budget === 0.
   goodHasNewArtifact = true;
   const out = await collector.collectCycle({
     targets,

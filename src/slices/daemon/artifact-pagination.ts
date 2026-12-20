@@ -15,7 +15,7 @@ export const DEFAULT_MAX_ARTIFACT_PAGES = 10;
 export const DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO = 200;
 export const DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE = 200;
 
-export interface CycleColdArtifactBudget {
+interface CycleColdArtifactBudget {
   remaining: number;
 }
 
@@ -52,42 +52,29 @@ export interface CollectRepoArtifactsParams extends FetchPaginatedArtifactsParam
 
 const drainedCutoffByClient = new WeakMap<GitHubEtagClient, Map<string, number | null>>();
 
-function isRepoBacklogDrained(
-  client: GitHubEtagClient,
-  repoKey: string,
-  cutoffMs: number | null,
-): boolean {
+function isRepoBacklogDrained(client: GitHubEtagClient, repoKey: string, cutoffMs: number | null) {
   const map = drainedCutoffByClient.get(client);
   if (!map?.has(repoKey)) return false;
-  const drainedCutoff = map.get(repoKey);
-  return (
-    drainedCutoff === null ||
-    (cutoffMs !== null && drainedCutoff !== undefined && drainedCutoff <= cutoffMs)
-  );
+  const drained = map.get(repoKey);
+  return drained === null || (cutoffMs !== null && drained !== undefined && drained <= cutoffMs);
 }
 
-function markRepoBacklogDrained(
+function setRepoBacklogDrained(
   client: GitHubEtagClient,
   repoKey: string,
   cutoffMs: number | null,
-): void {
-  let map = drainedCutoffByClient.get(client);
-  if (!map) {
-    map = new Map<string, number | null>();
-    drainedCutoffByClient.set(client, map);
+  drained: boolean,
+) {
+  if (!drained) {
+    drainedCutoffByClient.get(client)?.delete(repoKey);
+    return;
   }
+  const map = drainedCutoffByClient.get(client) ?? new Map<string, number | null>();
+  drainedCutoffByClient.set(client, map);
   const prev = map.get(repoKey);
-  if (
-    !map.has(repoKey) ||
-    cutoffMs === null ||
-    (prev !== null && (prev === undefined || cutoffMs < prev))
-  ) {
+  if (!map.has(repoKey) || cutoffMs === null || (prev != null && cutoffMs < prev)) {
     map.set(repoKey, cutoffMs);
   }
-}
-
-function clearRepoBacklogDrained(client: GitHubEtagClient, repoKey: string): void {
-  drainedCutoffByClient.get(client)?.delete(repoKey);
 }
 
 interface ArtifactPageScanState {
@@ -101,6 +88,32 @@ function isEligibleFreshArtifact(art: Record<string, unknown>, cutoffMs: number 
   return (
     cutoffMs === null || isIsoAtOrAfterCutoff(art?.updated_at || art?.created_at || "", cutoffMs)
   );
+}
+
+function getTelemetryArtifactId(
+  art: Record<string, unknown>,
+  seenIds: ReadonlySet<number>,
+): number | null {
+  const id = typeof art?.id === "number" ? art.id : null;
+  const name = typeof art?.name === "string" ? art.name : "";
+  const isTelemetry =
+    name.startsWith("automation-telemetry-") || name.startsWith("automation-otel-");
+  return id === null || seenIds.has(id) || !isTelemetry ? null : id;
+}
+
+function consumeColdArtifactSlot(
+  params: FetchPaginatedArtifactsParams,
+  state: ArtifactPageScanState,
+  reachedCacheCap: boolean,
+): boolean {
+  state.coldEligibleCount += 1;
+  if (params.coldBudget) params.coldBudget.remaining -= 1;
+  if (reachedCacheCap || state.coldEligibleCount < params.maxColdArtifactsPerRepo) return false;
+  params.onLimit?.(
+    params.repoKey,
+    `Artifacts · ${state.coldEligibleCount} uncached entries reached the download limit`,
+  );
+  return true;
 }
 
 function scanArtifactPage(
@@ -118,11 +131,8 @@ function scanArtifactPage(
   for (const art of pageArtifacts) {
     if (!isEligibleFreshArtifact(art, params.cutoffMs)) continue;
     hasFreshNonExpiredOnPage = true;
-    const id = typeof art?.id === "number" ? art.id : null;
-    const name = typeof art?.name === "string" ? art.name : "";
-    const isTelemetry =
-      name.startsWith("automation-telemetry-") || name.startsWith("automation-otel-");
-    if (id === null || state.seenIds.has(id) || !isTelemetry) continue;
+    const id = getTelemetryArtifactId(art, state.seenIds);
+    if (id === null) continue;
     const cached = Boolean(params.isArtifactCached?.(id));
     if (!cached && params.coldBudget && params.coldBudget.remaining <= 0) {
       hitColdLimit = true;
@@ -140,13 +150,7 @@ function scanArtifactPage(
       state.eligible.length >= params.maxEligibleArtifacts;
     if (!cached) {
       pageColdCount += 1;
-      state.coldEligibleCount += 1;
-      if (params.coldBudget) params.coldBudget.remaining -= 1;
-      if (!reachedCacheCap && state.coldEligibleCount >= params.maxColdArtifactsPerRepo) {
-        params.onLimit?.(
-          params.repoKey,
-          `Artifacts · ${state.coldEligibleCount} uncached entries reached the download limit`,
-        );
+      if (consumeColdArtifactSlot(params, state, reachedCacheCap)) {
         hitColdLimit = true;
         break;
       }
@@ -376,9 +380,9 @@ export async function collectRepoArtifactsBatch(
 
   const { resolvedById, allDownloadsCached } = await resolveArtifactEntries(params, eligible);
   if (completedFullScan && allDownloadsCached) {
-    markRepoBacklogDrained(client, repoKey, cutoffMs);
+    setRepoBacklogDrained(client, repoKey, cutoffMs, true);
   } else if (!completedFullScan) {
-    clearRepoBacklogDrained(client, repoKey);
+    setRepoBacklogDrained(client, repoKey, cutoffMs, false);
   }
 
   const emittedIds = new Set<number>();
