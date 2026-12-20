@@ -3,7 +3,15 @@
  * for `/api/runs`, `/api/runs/:id/transcript`, and `/api/runs/:id/result`.
  */
 
-import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
 
 import type {
@@ -120,13 +128,13 @@ export function readBoundedUtf8(
 ): { readonly text: string; readonly truncated: boolean } {
   let fd: number | null = null;
   try {
-    const totalSize = statSync(filePath).size;
+    fd = openSync(filePath, "r");
+    const totalSize = fstatSync(fd).size;
     if (totalSize === 0) return { text: "", truncated: false };
     const truncated = totalSize > maxBytes;
     const toRead = Math.min(totalSize, maxBytes);
     const startOffset = fromTail && truncated ? totalSize - toRead : 0;
     const buf = Buffer.allocUnsafe(toRead);
-    fd = openSync(filePath, "r");
     let offset = 0;
     while (offset < toRead) {
       const readBytes = readSync(fd, buf, offset, toRead - offset, startOffset + offset);
