@@ -81,7 +81,11 @@ export interface GitHubEtagClient {
  * and enforces rate-limit reset backoff.
  */
 export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): GitHubEtagClient {
-  const apiBaseUrl = (options.apiBaseUrl ?? "https://api.github.com").replace(/\/+$/u, "");
+  let base = options.apiBaseUrl ?? "https://api.github.com";
+  while (base.endsWith("/")) {
+    base = base.slice(0, -1);
+  }
+  const apiBaseUrl = base;
   const token = options.token ?? null;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const nowMs = options.nowMs ?? Date.now;

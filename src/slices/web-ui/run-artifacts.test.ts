@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { handleRunArtifactsRoute, parseValidRunId, RUN_ID_PATTERN } from "./run-artifacts-route.ts";
-import { readLifecycleEventsFromFile } from "./run-artifacts-store.ts";
+import { readBoundedUtf8, readLifecycleEventsFromFile } from "./run-artifacts-store.ts";
 
 function startArtifactsServer(options: {
   readonly runArtifactsDir?: string;
@@ -349,6 +349,29 @@ test("GET /api/runs lists many lifecycle runs linearly without rereading the lif
     assert.equal(payload.runs.length, 200);
   } finally {
     await srv.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("readBoundedUtf8 reads empty, full, head-truncated, and tail-truncated files cleanly", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "run-artifacts-bounded-"));
+  const emptyPath = path.join(root, "empty.txt");
+  const samplePath = path.join(root, "sample.txt");
+  try {
+    writeFileSync(emptyPath, "");
+    writeFileSync(samplePath, "0123456789");
+
+    assert.deepEqual(readBoundedUtf8(emptyPath, 4, false), { text: "", truncated: false });
+    assert.deepEqual(readBoundedUtf8(samplePath, 10, false), {
+      text: "0123456789",
+      truncated: false,
+    });
+    assert.deepEqual(readBoundedUtf8(samplePath, 4, false), { text: "0123", truncated: true });
+    assert.deepEqual(readBoundedUtf8(samplePath, 4, true), { text: "6789", truncated: true });
+    assert.throws(() => readBoundedUtf8(path.join(root, "missing.txt"), 4, false), {
+      code: "ENOENT",
+    });
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

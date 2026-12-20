@@ -797,3 +797,17 @@ test("createGitHubEtagClient bounds etagCache with LRU eviction and promotes 304
   await clampedClient.getJson("/two");
   assert.equal(clampedClient.getEtagCacheSize?.(), 1);
 });
+
+test("createGitHubEtagClient strips trailing slashes from apiBaseUrl", async () => {
+  const requestedUrls: string[] = [];
+  const client = createGitHubEtagClient({
+    apiBaseUrl: "https://api.github.com///",
+    fetchImpl: async (url) => {
+      requestedUrls.push(String(url));
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  });
+
+  await client.getJson("/repos/acme/app");
+  assert.deepEqual(requestedUrls, ["https://api.github.com/repos/acme/app"]);
+});
