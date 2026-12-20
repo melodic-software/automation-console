@@ -5,6 +5,7 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/on-pull-request-review.yml':
         - 'melodic-software/ci-workflows@main'
+    '.github/workflows/pr-automerge-dependabot-hosted.yml': []
     '.github/workflows/pr-check-managed-files-hosted.yml':
         - 'melodic-software/ci-workflows@main'
     '.github/workflows/pr-require-checks.yml':
@@ -34,7 +35,7 @@ dependencies:
         repo_id: 846733598
     'melodic-software/ci-workflows@main':
         ref: 'main'
-        commit: 'sha1-5e6492e1e5aeecd2e5b4f088bd0f7504b7d1ba7a'
+        commit: 'sha1-ee8b669bad0c6866b2c96bcddc956e8657da7d07'
         owner_id: 58273638
         repo_id: 1277198087
         uses:
