@@ -179,6 +179,9 @@ test("a paused monitor shows a calm paused banner in HTML, /api/state, and /heal
     assert.match(html, /<option value="300" selected>5 min<\/option>/u);
     assert.doesNotMatch(html, /http-equiv="refresh"/u);
 
+    const reportHtml = await (await fetch(`${server.url}/report`)).text();
+    assert.match(reportHtml, /<meta http-equiv="refresh" content="300">/u);
+
     const state = (await (await fetch(`${server.url}/api/state`)).json()) as {
       readonly collection: {
         readonly state: string;
@@ -228,6 +231,37 @@ test("an active monitor shows no banner, and a budget-reserve pause names when c
       readonly collection: { readonly resumeAt?: string };
     };
     assert.equal(state.collection.resumeAt, "2026-12-13T20:00:00.000Z");
+  } finally {
+    await server.close();
+  }
+});
+
+test("POST /settings returns HTTP 500 for unexpected non-RangeError failures even when Accept includes text/html", async () => {
+  const logs: string[] = [];
+  const server = await startDashboardServer({
+    getSnapshot: () => snapshot(PAUSED),
+    log: (line) => logs.push(line),
+    updateCollection: () => {
+      throw new Error("disk full writing settings");
+    },
+  });
+  try {
+    const res = await fetch(`${server.url}/settings`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        ...FORM,
+        accept: "text/html",
+        origin: server.url,
+      },
+      body: `enabled=on&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
+    });
+    assert.equal(res.status, 500);
+    assert.equal(res.headers.get("location"), null);
+    const body = (await res.json()) as { readonly code: string; readonly error: string };
+    assert.equal(body.code, "INTERNAL_ERROR");
+    assert.match(body.error, /disk full writing settings/u);
+    assert.ok(logs.some((line) => line.includes("status=500")));
   } finally {
     await server.close();
   }

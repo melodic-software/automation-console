@@ -281,10 +281,20 @@ export const TOKENS_CSS = `
       --accent-soft: color-mix(in oklch, var(--accent) 11%, transparent);
       --accent-ring: color-mix(in oklch, var(--accent) 34%, transparent);
     }
+    @media (prefers-color-scheme: light) {
+      :root[data-theme="auto"] {
+        --bg-glow: radial-gradient(80% 40% at 50% -12%, oklch(74% 0.06 var(--accent-h) / 0.14), transparent 70%);
+        --accent-soft: color-mix(in oklch, var(--accent) 11%, transparent);
+        --accent-ring: color-mix(in oklch, var(--accent) 34%, transparent);
+      }
+    }
   }
   @supports not (color: oklch(50% 0.1 160)) {
     :root { --bg-glow: none; --accent-soft: rgba(94, 234, 212, 0.14); --accent-ring: rgba(94, 234, 212, 0.38); }
     :root[data-theme="light"] { --accent-soft: rgba(15, 106, 82, 0.11); --accent-ring: rgba(15, 106, 82, 0.32); }
+    @media (prefers-color-scheme: light) {
+      :root[data-theme="auto"] { --bg-glow: none; --accent-soft: rgba(15, 106, 82, 0.11); --accent-ring: rgba(15, 106, 82, 0.32); }
+    }
   }
   :root[data-density="compact"] { --step: 0.42rem; --gap: 0.9rem; --row-py: 0.42rem; --card-p: 0.78rem; --control-h: 2rem; }
   :root[data-density="spacious"] { --step: 0.88rem; --gap: 1.65rem; --row-py: 0.84rem; --card-p: 1.35rem; --control-h: 2.5rem; }

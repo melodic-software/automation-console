@@ -27,8 +27,17 @@ function normalizeStringList(raw) {
   return [...new Set(raw.filter((v) => typeof v === "string" && v.trim() !== ""))];
 }
 
+const SAFE_RELATIVE_HREF_RE = /^\/(?![/\\])[\x21-\x7e]*$/u;
+
 function isSafeRelativeHref(href) {
-  return typeof href === "string" && href.startsWith("/") && !href.startsWith("//");
+  if (typeof href !== "string" || !SAFE_RELATIVE_HREF_RE.test(href)) return false;
+  const origin = typeof window === "undefined" ? undefined : window.location?.origin;
+  if (!origin) return true;
+  try {
+    return new URL(href, origin).origin === origin;
+  } catch {
+    return false;
+  }
 }
 
 function normalizePresets(raw) {

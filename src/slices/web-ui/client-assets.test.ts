@@ -274,7 +274,11 @@ test("navigation.js, prefs.js, hil.js, and live-sse.js enforce URL guards, prefi
   assert.match(nav.body, /resolveSafeSameOriginUrl/u);
   assert.doesNotMatch(nav.body, /window\.location\.assign\(rawHref\)/u);
 
-  assert.match(prefs.body, /href\.startsWith\("\/"\) && !href\.startsWith\("\/\/"\)/u);
+  assert.match(
+    nav.body,
+    /href === "\/trends\.html" \|\|\s*href\.startsWith\("\/trends\.html\?"\)/u,
+  );
+  assert.match(prefs.body, /SAFE_RELATIVE_HREF_RE/u);
 
   assert.match(hil.body, /pendingPrefill/u);
   assert.match(hil.body, /PENDING_PREFILL_KEY/u);
@@ -304,6 +308,8 @@ test("navigation.js and prefs.js reject javascript: and protocol-relative //evil
       savedPresets: [
         { label: "XSS", href: "javascript:alert(1)" },
         { label: "Evil", href: "//evil.test/phish" },
+        { label: "Backslash", href: "/\\evil.example" },
+        { label: "TabCtrl", href: "/\t/evil.example" },
         { label: "Safe", href: "/?view=pulls&filter=Blocked" },
       ],
     }),
@@ -345,5 +351,97 @@ test("navigation.js and prefs.js reject javascript: and protocol-relative //evil
     else (globalThis as unknown as Record<string, unknown>).window = prevWin;
     if (prevDoc === undefined) delete (globalThis as unknown as Record<string, unknown>).document;
     else (globalThis as unknown as Record<string, unknown>).document = prevDoc;
+  }
+});
+
+test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via SPA fragment fetch", async () => {
+  const clientDir = path.resolve(import.meta.dirname, "client");
+  const navMod = (await import(pathToFileURL(path.join(clientDir, "navigation.js")).href)) as {
+    readonly initNavigation: () => void;
+  };
+  const listeners = new Map<string, (ev: unknown) => void>();
+  const fetchedUrls: string[] = [];
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  const prevElement = globalThis.Element;
+  const prevAnchor = globalThis.HTMLAnchorElement;
+
+  class FakeElement {
+    private readonly attrs: Readonly<Record<string, string>>;
+    readonly href: string;
+    readonly target = "";
+    constructor(attrs: Readonly<Record<string, string>>) {
+      this.attrs = attrs;
+      this.href = `http://127.0.0.1:8775${attrs.href ?? "/"}`;
+    }
+    hasAttribute(name: string): boolean {
+      return Object.hasOwn(this.attrs, name);
+    }
+    getAttribute(name: string): string | null {
+      return Object.hasOwn(this.attrs, name) ? (this.attrs[name] ?? null) : null;
+    }
+    closest(selector: string): FakeElement | null {
+      return selector === "a[href]" ? this : null;
+    }
+  }
+
+  try {
+    (globalThis as unknown as Record<string, unknown>).Element = FakeElement;
+    (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement = FakeElement;
+    (globalThis as unknown as Record<string, unknown>).window = {
+      location: {
+        origin: "http://127.0.0.1:8775",
+        search: "",
+        href: "http://127.0.0.1:8775/",
+        assign: () => void 0,
+      },
+      addEventListener: () => void 0,
+    };
+    (globalThis as unknown as Record<string, unknown>).document = {
+      querySelectorAll: () => [],
+      addEventListener: (type: string, fn: (ev: unknown) => void) => listeners.set(type, fn),
+    };
+    (globalThis as unknown as Record<string, unknown>).fetch = (url: string) => {
+      fetchedUrls.push(url);
+      return Promise.resolve({
+        ok: true,
+        headers: { get: () => "application/json" },
+        json: () => Promise.resolve({ html: "" }),
+      });
+    };
+
+    navMod.initNavigation();
+    const onClick = listeners.get("click");
+    assert.ok(onClick);
+    let prevented = false;
+    onClick({
+      target: new FakeElement({ href: "/trends.html?repo=foo/bar" }),
+      defaultPrevented: false,
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, true);
+    assert.equal(fetchedUrls.length, 1);
+    assert.equal(fetchedUrls[0], "http://127.0.0.1:8775/api/fragment?repo=foo%2Fbar&view=delivery");
+    await new Promise((r) => setTimeout(r, 10));
+  } finally {
+    if (prevWin === undefined) delete (globalThis as unknown as Record<string, unknown>).window;
+    else (globalThis as unknown as Record<string, unknown>).window = prevWin;
+    if (prevDoc === undefined) delete (globalThis as unknown as Record<string, unknown>).document;
+    else (globalThis as unknown as Record<string, unknown>).document = prevDoc;
+    globalThis.fetch = prevFetch;
+    if (prevElement === undefined)
+      delete (globalThis as unknown as Record<string, unknown>).Element;
+    else (globalThis as unknown as Record<string, unknown>).Element = prevElement;
+    if (prevAnchor === undefined)
+      delete (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement;
+    else (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement = prevAnchor;
   }
 });

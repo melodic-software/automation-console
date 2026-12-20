@@ -162,6 +162,16 @@ test("Monitor and standalone stylesheets enforce required @layer, @container, a1
     assert.match(css, /@media print/u, name);
     assert.match(css, /@supports not \(color: oklch\(/u, name);
     assert.doesNotMatch(css, /@supports not \(color: light-dark\(/u, name);
+    assert.match(
+      css,
+      /@supports \(color: oklch\([\s\S]*?@media \(prefers-color-scheme: light\)\s*\{\s*:root\[data-theme="auto"\]\s*\{[\s\S]*?--bg-glow:[\s\S]*?--accent-soft:[\s\S]*?--accent-ring:/u,
+      `${name} must mirror light oklch glow/accent tokens for data-theme="auto"`,
+    );
+    assert.match(
+      css,
+      /@supports not \(color: oklch\([\s\S]*?@media \(prefers-color-scheme: light\)\s*\{\s*:root\[data-theme="auto"\]\s*\{[\s\S]*?--accent-soft:/u,
+      `${name} must mirror light fallback tokens for data-theme="auto"`,
+    );
     assert.match(css, /@media \(pointer: coarse\)/u, name);
     assert.match(css, /min-height: 2\.75rem/u, name);
     assert.match(css, /\.menu-toggle, \.rail-close, \.rail-backdrop \{ display: none; \}/u, name);

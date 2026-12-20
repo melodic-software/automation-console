@@ -271,7 +271,12 @@ function shouldInterceptLink(link, ev) {
     return false;
   }
   const href = link.getAttribute("href") ?? "";
-  return href === "/" || href.startsWith("/?") || href === "/trends.html";
+  return (
+    href === "/" ||
+    href.startsWith("/?") ||
+    href === "/trends.html" ||
+    href.startsWith("/trends.html?")
+  );
 }
 
 function handlePopoverOrMobileClick(target, ev) {

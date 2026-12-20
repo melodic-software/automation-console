@@ -3,6 +3,7 @@
  * Eliminates raw enum leakage, dual-surface terminology drift, and `(s)` plural hacks.
  */
 
+import { escapeHtml } from "./escape.ts";
 import { formatInteger, formatUsd } from "./formatters.ts";
 import type { ToneKind } from "./registry-types.ts";
 
@@ -68,15 +69,6 @@ const SIGNAL_LABEL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freez
   "blocked:upstream": "Mark blocked on an external or upstream dependency.",
 });
 
-function escapeHtmlText(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
 function sentenceCase(raw: string): string {
   const cleaned = raw.trim().replaceAll(/[-_.]+/gu, " ");
   if (!cleaned) return "";
@@ -134,7 +126,7 @@ function formatUtcDisplay(iso: string): string {
 
 export function renderTimeTag(iso: string | null | undefined, fallback = "Not reported"): string {
   const trimmed = typeof iso === "string" ? iso.trim() : "";
-  if (!trimmed) return escapeHtmlText(fallback);
+  if (!trimmed) return escapeHtml(fallback);
   const display = formatUtcDisplay(trimmed);
-  return `<time datetime="${escapeHtmlText(trimmed)}" title="${escapeHtmlText(trimmed)}">${escapeHtmlText(display)}</time>`;
+  return `<time datetime="${escapeHtml(trimmed)}" title="${escapeHtml(trimmed)}">${escapeHtml(display)}</time>`;
 }

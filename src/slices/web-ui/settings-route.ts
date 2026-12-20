@@ -106,11 +106,11 @@ function processSettingsBody(
   try {
     options.apply(parseSettingsForm(body));
   } catch (error) {
-    if (wantsHtml) {
+    const isValidation = error instanceof RangeError;
+    if (wantsHtml && isValidation) {
       options.redirect(appendFlashParam(returnPath, "settings-error"));
       return;
     }
-    const isValidation = error instanceof RangeError;
     options.sendError(
       isValidation ? 400 : 500,
       isValidation ? "BAD_REQUEST" : "INTERNAL_ERROR",

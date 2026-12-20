@@ -51,12 +51,21 @@ function buildFailedSpendDetail(waste: KpiWasteSummary): string {
   return `${formatUsd(waste.maxTurnsCostUsd)} turn-limit + ${formatUsd(nonMaxTurnsFailedUsd)} other failed runs`;
 }
 
+function wasteTones(waste: KpiWasteSummary): {
+  readonly maxTurnsTone: MetricTone;
+  readonly handoffTone: MetricTone;
+  readonly failedSpendTone: MetricTone;
+} {
+  return {
+    maxTurnsTone: waste.maxTurnsCount >= 3 ? "danger" : waste.maxTurnsCount > 0 ? "warn" : "ok",
+    handoffTone:
+      waste.fallbackHandoffCount >= 3 ? "danger" : waste.fallbackHandoffCount > 0 ? "warn" : "ok",
+    failedSpendTone: waste.failedRunCostUsd > 0 ? "warn" : "ok",
+  };
+}
+
 function renderWasteCards(waste: KpiWasteSummary): string {
-  const maxTurnsTone: MetricTone =
-    waste.maxTurnsCount >= 3 ? "danger" : waste.maxTurnsCount > 0 ? "warn" : "ok";
-  const handoffTone: MetricTone =
-    waste.fallbackHandoffCount >= 3 ? "danger" : waste.fallbackHandoffCount > 0 ? "warn" : "ok";
-  const failedSpendTone: MetricTone = waste.failedRunCostUsd > 0 ? "warn" : "ok";
+  const { maxTurnsTone, handoffTone, failedSpendTone } = wasteTones(waste);
 
   const reasonEntries = Object.entries(waste.handoffReasons).sort(
     (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
@@ -159,10 +168,7 @@ export function renderSpendSummaryBento(
 }
 
 export function renderSpendBadges(spend: SpendBreakdownSummary, waste: KpiWasteSummary): string {
-  const maxTurnsTone: MetricTone =
-    waste.maxTurnsCount >= 3 ? "danger" : waste.maxTurnsCount > 0 ? "warn" : "ok";
-  const handoffTone: MetricTone =
-    waste.fallbackHandoffCount >= 3 ? "danger" : waste.fallbackHandoffCount > 0 ? "warn" : "ok";
+  const { maxTurnsTone, handoffTone } = wasteTones(waste);
   const meteredUsd = spend.meteredCostUsd ?? spend.totalCostUsd;
   const subUsd = spend.subscriptionIncludedCostUsd ?? 0;
   return [

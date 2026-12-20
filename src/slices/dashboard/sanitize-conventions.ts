@@ -10,12 +10,11 @@ import type {
   DiscoveredLabel,
   DiscoveredWorkflow,
   MainRedInterval,
-  RateLimitBudgetState,
+  PrTimestampInput,
   RepoConventionSummary,
   RepoMainRedBreakdown,
   RunnerQueueWaitSummary,
   UnattendedMergeDemotion,
-  WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 
@@ -289,18 +288,6 @@ export function sanitizeRunnerQueueWait(raw: unknown): RunnerQueueWaitSummary | 
   });
 }
 
-export function sanitizeBudgetState(raw: RateLimitBudgetState): RateLimitBudgetState {
-  const r = asRecord(raw);
-  return Object.freeze({
-    requestsSent: toFiniteNumber(r.requestsSent),
-    notModifiedHits: toFiniteNumber(r.notModifiedHits),
-    remaining: toNullableFiniteNumber(r.remaining),
-    limit: toNullableFiniteNumber(r.limit),
-    resetAtIso: typeof r.resetAtIso === "string" ? r.resetAtIso : null,
-    peakUtilizationRatio: toFiniteNumber(r.peakUtilizationRatio),
-  });
-}
-
 function sanitizeSingleDemotion(entry: unknown): UnattendedMergeDemotion | null {
   const rec = asRecord(entry);
   const num = toNullableFiniteNumber(rec.number);
@@ -330,41 +317,29 @@ export function sanitizeUnattendedMergeDemotions(
   return out.length > 0 ? Object.freeze(out) : undefined;
 }
 
-export function sanitizeWorktreeReport(
-  raw: WorktreeAuditReport,
-  fallbackObservedAt: string,
-): WorktreeAuditReport {
-  const r = asRecord(raw);
-  const rawEntries = Array.isArray(r.entries) ? r.entries : [];
-  const entries = Object.freeze(
-    rawEntries.map((entry) => {
-      const wt = asRecord(entry);
-      const reasons = Array.isArray(wt.reasons) ? wt.reasons.map((item) => String(item ?? "")) : [];
-      return Object.freeze({
-        path: toStr(wt.path),
-        ...(typeof wt.repository === "string" ? { repository: wt.repository } : {}),
-        ...(typeof wt.statusChecked === "boolean" ? { statusChecked: wt.statusChecked } : {}),
-        branch: toStr(wt.branch),
-        headSha: toStr(wt.headSha),
-        dirty: isExplicitTrue(wt.dirty),
-        detached: isExplicitTrue(wt.detached),
-        locked: isExplicitTrue(wt.locked),
-        stale: isExplicitTrue(wt.stale),
-        reasons: Object.freeze(reasons),
-      });
-    }),
-  );
-
+function sanitizePrTimestampEntry(item: unknown): PrTimestampInput | null {
+  const rec = asRecord(item);
+  const num = toNullableFiniteNumber(rec.number);
+  if (num === null || num <= 0) return null;
+  const createdAt = optTrimmed(rec.createdAt);
+  const updatedAt = optTrimmed(rec.updatedAt);
+  const title = optTrimmed(rec.title);
+  const rawUrl = optTrimmed(rec.url);
   return Object.freeze({
-    schemaVersion: 1 as const,
-    observedAt: toStr(r.observedAt, fallbackObservedAt) || fallbackObservedAt,
-    readOnly: true as const,
-    totalWorktrees: toFiniteNumber(r.totalWorktrees, entries.length),
-    dirtyCount: toFiniteNumber(r.dirtyCount),
-    staleCount: toFiniteNumber(r.staleCount),
-    lockedCount: toFiniteNumber(r.lockedCount),
-    entries,
+    number: Math.trunc(num),
+    ...(createdAt ? { createdAt } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(title ? { title } : {}),
+    ...(rawUrl && /^https?:\/\//iu.test(rawUrl) ? { url: rawUrl } : {}),
   });
+}
+
+export function sanitizePrTimestamps(raw: unknown): readonly PrTimestampInput[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out = raw
+    .map(sanitizePrTimestampEntry)
+    .filter((entry): entry is PrTimestampInput => entry !== null);
+  return out.length > 0 ? Object.freeze(out) : undefined;
 }
 
 export function sanitizeEvidence(repo: Record<string, unknown>) {

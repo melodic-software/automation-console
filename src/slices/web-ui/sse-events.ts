@@ -103,10 +103,10 @@ function sanitizeSseField(raw: string, fallback: string): string {
   return cleaned || fallback;
 }
 
-function formatSseFrame(envelope: SseEventEnvelope): string {
-  const safeId = sanitizeSseField(envelope.id, "0");
+function formatSseFrame(envelope: SseEventEnvelope, includeId = true): string {
   const safeEvent = sanitizeSseField(envelope.eventName, "message");
-  return `id: ${safeId}\nevent: ${safeEvent}\ndata: ${JSON.stringify(envelope.data)}\n\n`;
+  const idLine = includeId && envelope.id ? `id: ${sanitizeSseField(envelope.id, "0")}\n` : "";
+  return `${idLine}event: ${safeEvent}\ndata: ${JSON.stringify(envelope.data)}\n\n`;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -129,12 +129,24 @@ function broadcastChunk(
   }
 }
 
-function isOlderNumericId(trimmed: string, ringBuffer: readonly SseEventEnvelope[]): boolean {
-  if (!/^\d+$/u.test(trimmed)) return false;
-  const numericId = Number(trimmed);
-  if (!Number.isSafeInteger(numericId) || numericId < 0) return false;
-  const firstNumeric = ringBuffer.find((e) => /^\d+$/u.test(e.id));
-  return Boolean(firstNumeric && numericId < Number(firstNumeric.id));
+function parsePositiveNumericId(raw: string): number | null {
+  if (!/^\d+$/u.test(raw)) return null;
+  const numericId = Number(raw);
+  return Number.isSafeInteger(numericId) && numericId >= 0 ? numericId : null;
+}
+
+function replayAfterNumericId(
+  trimmed: string,
+  ringBuffer: readonly SseEventEnvelope[],
+): readonly SseEventEnvelope[] {
+  const numericId = parsePositiveNumericId(trimmed);
+  if (numericId === null) return [];
+  const firstNumeric = ringBuffer.find((e) => parsePositiveNumericId(e.id) !== null);
+  if (firstNumeric && numericId < Number(firstNumeric.id)) return [...ringBuffer];
+  return ringBuffer.filter((e) => {
+    const entryNum = parsePositiveNumericId(e.id);
+    return entryNum !== null && entryNum > numericId;
+  });
 }
 
 function writeSseError(
@@ -255,6 +267,12 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     }
   };
 
+  const assignPersistedId = (rawEventId: string | undefined): string | null => {
+    nextSeq += 1;
+    const id = sanitizeSseField(rawEventId ?? String(nextSeq), String(nextSeq));
+    return rawEventId !== undefined && !trackSeenId(id) ? null : id;
+  };
+
   const recordEnvelope = (
     rawEvent: Record<string, unknown> | LifecycleEvent,
     opts?: { readonly eventName?: string; readonly id?: string; readonly persist?: boolean },
@@ -262,11 +280,9 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
   ): SseEventEnvelope | null => {
     if (closed || !isPlainObject(rawEvent)) return null;
     const scrubbed = scrubSecrets({ ...rawEvent }) as Record<string, unknown>;
-    nextSeq += 1;
-
-    const rawEventId = opts?.id ?? nonEmptyString(scrubbed.eventId);
-    const id = sanitizeSseField(rawEventId ?? String(nextSeq), String(nextSeq));
-    if (rawEventId !== undefined && !trackSeenId(id)) return null;
+    const persist = opts?.persist ?? true;
+    const id = persist ? assignPersistedId(opts?.id ?? nonEmptyString(scrubbed.eventId)) : "";
+    if (id === null) return null;
 
     const rawEventName = opts?.eventName ?? nonEmptyString(scrubbed.eventType) ?? "message";
     const envelope: SseEventEnvelope = Object.freeze({
@@ -275,8 +291,8 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
       data: Object.freeze(scrubbed),
     });
 
-    if (opts?.persist ?? true) pushToRingBuffer(envelope);
-    if (broadcast) broadcastChunk(subscribers, formatSseFrame(envelope), maxPendingBytes);
+    if (persist) pushToRingBuffer(envelope);
+    if (broadcast) broadcastChunk(subscribers, formatSseFrame(envelope, persist), maxPendingBytes);
     return envelope;
   };
 
@@ -307,8 +323,8 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     if (!trimmed) return [];
     const idx = ringBuffer.findIndex((entry) => entry.id === trimmed);
     if (idx >= 0) return ringBuffer.slice(idx + 1);
-    if (evictedIds.has(trimmed) || isOlderNumericId(trimmed, ringBuffer)) return [...ringBuffer];
-    return [];
+    if (evictedIds.has(trimmed)) return [...ringBuffer];
+    return replayAfterNumericId(trimmed, ringBuffer);
   };
 
   const selectReplayItems = (req: http.IncomingMessage): readonly SseEventEnvelope[] => {

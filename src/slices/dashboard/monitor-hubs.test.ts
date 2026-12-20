@@ -309,4 +309,30 @@ test("PR 35 review regressions: prototype-safe query resolution, historyLimits v
   assert.doesNotMatch(servedPaused, /<meta http-equiv="refresh"/u);
   assert.match(servedPaused, /Refresh paused/u);
   assert.match(servedPaused, /href="\/report">Resume refresh<\/a>/u);
+
+  const untimestampedVm = buildDashboardViewModel(
+    {
+      ...vm.snapshot,
+      status: {
+        ...vm.snapshot.status,
+        repositories: vm.snapshot.status.repositories.map((repo) => ({
+          ...repo,
+          oldestPrAgeMs: 4 * 86_400_000,
+          gaps: [{ source: "Threads", pr: 42, reason: "REST fallback" }],
+        })),
+      },
+    },
+    { generatedAt: vm.observedAt },
+  );
+  const scopedUntimestampedPulls = renderMonitor(
+    untimestampedVm,
+    new URLSearchParams("view=pulls&repo=acme/alpha"),
+  );
+  assert.doesNotMatch(scopedUntimestampedPulls, /4\.0d/u);
+
+  const coverageDrawerHtml = renderMonitor(
+    untimestampedVm,
+    new URLSearchParams("view=collection&open=coverage/acme/alpha"),
+  );
+  assert.match(coverageDrawerHtml, /Threads #42 · REST fallback/u);
 });

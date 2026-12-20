@@ -11,19 +11,13 @@ import type {
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { categoryLabel, pluralize } from "./copy-vocabulary.ts";
+import { escapeHtml } from "./escape.ts";
 import { formatDurationMs, type MetricTone } from "./formatters.ts";
 
 const MAX_TRACE_HTML_ROWS = 60;
 const MAX_WORKTREE_HTML_ROWS = 50;
 
-export function escapeHtml(value: unknown): string {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
+export { escapeHtml };
 
 export function tonePillClass(tone: MetricTone): string {
   return `badge badge-${tone}`;

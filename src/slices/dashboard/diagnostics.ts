@@ -79,7 +79,10 @@ function buildCoverageRecord(r: Model["snapshot"]["status"]["repositories"][numb
       Repository: r.repository,
       Observed: r.observedAt,
       "Last complete read": r.lastSuccessAt ?? "Unknown",
-      Details: r.gaps?.map((g) => `${g.source}: ${g.reason}`).join(" · ") || "Request failed",
+      Details:
+        r.gaps
+          ?.map((g) => `${g.source}${g.pr == null ? "" : ` #${g.pr}`} · ${g.reason}`)
+          .join(" · ") || "Request failed",
     },
   };
 }

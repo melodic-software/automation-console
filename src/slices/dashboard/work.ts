@@ -137,11 +137,12 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
   readonly concise: string;
 } {
   if (v.status === "BLOCKED") {
+    const reasons = v.reasons ?? [];
     return {
       status: "Blocked",
       tone: "danger",
-      reason: (v.reasons ?? []).join(" · "),
-      concise: v.reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier,
+      reason: reasons.join(" · "),
+      concise: reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier,
     };
   }
   if (v.status === "READY") {
@@ -228,14 +229,8 @@ function buildPrLinks(
   return focusLink(q, repo) + gh + alert;
 }
 
-function resolvePrAgeText(
-  ts: PrTimestampInput | undefined,
-  r: RepoFleetStatus,
-  vm: Model,
-  scopedRepo: boolean,
-): string {
-  const ageMs = computePrAgeMs(ts, r.observedAt || vm.observedAt);
-  return duration(ageMs ?? (scopedRepo ? (r.oldestPrAgeMs ?? null) : null));
+function resolvePrAgeText(ts: PrTimestampInput | undefined, r: RepoFleetStatus, vm: Model): string {
+  return duration(computePrAgeMs(ts, r.observedAt || vm.observedAt));
 }
 
 function buildPrMiddleCells(
@@ -261,7 +256,7 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
   const ghUrl = (ts?.url ? sanitizeExternalHref(ts.url) : null) ?? buildPrUrl(repo, v.number);
   const hasRegression = r.ciRegressions.includes(v.number);
   const prLabel = buildPrLabel(v.number, ts, primaryAlert);
-  const ageText = resolvePrAgeText(ts, r, vm, Boolean(q.repo));
+  const ageText = resolvePrAgeText(ts, r, vm);
   const actions = rawCell(
     buildPrActionsHtml(repo, v.number, ghUrl, findPrRunId(vm, repo, v.number)),
     `${repo} ${pr}`,
