@@ -247,6 +247,11 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
 
     const reportHtml = await (await fetch(`${server.url}/report`)).text();
     assert.match(reportHtml, /code-review:claude/u);
+    assert.match(reportHtml, /<meta http-equiv="refresh" content="30">/u);
+
+    const pausedReportHtml = await (await fetch(`${server.url}/report?pause=1`)).text();
+    assert.match(pausedReportHtml, /code-review:claude/u);
+    assert.doesNotMatch(pausedReportHtml, /http-equiv="refresh"/u);
 
     interface LiveStatePayload {
       readonly schemaVersion: number;

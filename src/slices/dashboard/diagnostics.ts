@@ -1,185 +1,27 @@
 /**
- * Hub 7 (Diagnostics): collection health, correlated traces, local worktrees, and data sources.
+ * Hub 7 (Diagnostics): collection health, history limits, correlated traces,
+ * local worktrees, and data sources.
  */
 
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { attributedRepository, shortName } from "./evidence.ts";
+import { tracesListing, worktreesListing } from "./diagnostics-listings.ts";
+import { shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, target } from "./query.ts";
-import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
+import { badge, type Listing, type Row, renderListing } from "./records.ts";
 import { escapeHtml as esc, tonePillClass } from "./section-renderers.ts";
 
-const FAIL_SPAN_STATUSES = new Set([
-  "failure",
-  "fail",
-  "failed",
-  "error",
-  "errored",
-  "timeout",
-  "timed_out",
-  "timed-out",
-]);
-const OK_SPAN_STATUSES = new Set(["success", "pass", "passed", "ok", "completed"]);
-
-function spanTone(status: string): "ok" | "danger" | "neutral" {
-  const lower = status.trim().toLowerCase();
-  if (FAIL_SPAN_STATUSES.has(lower)) return "danger";
-  return OK_SPAN_STATUSES.has(lower) ? "ok" : "neutral";
-}
-
-function buildTraceSpanRow(
-  q: Query,
-  trace: Model["snapshot"]["traces"]["traces"][number],
-  s: Model["snapshot"]["traces"]["traces"][number]["spans"][number],
-  assigned: string | undefined,
-): Row {
-  const entityKind = s.entityKind && s.entityId ? s.entityKind : trace.entityKind;
-  const entityId = s.entityKind && s.entityId ? s.entityId : trace.entityId;
-  const entity = entityKind && entityId ? `${entityKind} #${entityId}` : "Not reported";
-  const inspectBtn = s.runId
-    ? `<button type="button" class="btn-secondary btn-sm" data-inspect-run="${esc(s.runId)}" data-inspect-mode="transcript">Inspect</button>`
-    : '<span class="muted">-</span>';
-  return {
-    id: `${trace.traceId}/${s.spanId}`,
-    filter: s.status,
-    group: [s.lane, ...(assigned ? [] : ["Unattributed"])],
-    cells: [
-      s.name,
-      badge(s.status, spanTone(s.status)),
-      entity,
-      duration(s.durationMs),
-      rawCell(inspectBtn, s.runId ?? ""),
-    ],
-    fields: {
-      Recorded: s.recordedAt,
-      Repository: assigned ?? "Unattributed",
-      Entity: entity,
-      Stage: s.stage,
-      Workflow: s.lane,
-      Outcome: s.status,
-      Duration: duration(s.durationMs),
-      "Trace ID": trace.traceId,
-      "Span ID": s.spanId,
-      Parent: s.parentSpanId ?? "Root",
-    },
-    links: `<a href="${target(q, "diagnostics", { tab: "traces", q: trace.traceId })}">Same trace</a>`,
-  };
-}
-
-function traces(vm: Model, q: Query): Listing {
-  const rows: Row[] = [];
-  const data = vm.snapshot.traces.traces;
-  let unattributed = 0;
-  for (const trace of data) {
-    for (const s of trace.spans) {
-      const assigned = attributedRepository(vm, trace, s);
-      if (!assigned) unattributed++;
-      if (!q.repo || assigned === q.repo) {
-        rows.push(buildTraceSpanRow(q, trace, s, assigned));
-      }
-    }
-  }
-  rows.sort((a, b) => String(b.fields.Recorded).localeCompare(String(a.fields.Recorded)));
-  return {
-    title: "Correlated traces",
-    columns: [
-      "Span",
-      "Outcome",
-      "Entity",
-      { label: "Elapsed", align: "end" },
-      { label: "Run", align: "end" },
-    ],
-    filter: "Outcome",
-    group: "Workflow or attribution",
-    rows,
-    note: q.repo
-      ? `${rows.length} spans explicitly name this repository. Unattributed spans are excluded.`
-      : `${data.length} traces · ${rows.length} spans · ${unattributed} unattributed · newest first`,
-    empty: "No matching trace spans were reported.",
-  };
-}
-
-function matchesPath(vm: Model, rawPath: string, repo: string): boolean {
-  const p = rawPath.replaceAll("\\", "/");
-  const short = shortName(vm, repo);
-  return (
-    p.endsWith(`/${repo}`) ||
-    p.includes(`/worktrees/${short}/`) ||
-    p.includes(`/worktrees/${repo.replaceAll("/", "-")}-`)
-  );
-}
-
-function detectWorktreeFlags(
-  t: NonNullable<Model["snapshot"]["worktrees"]>["entries"][number],
-): string[] {
-  const flags: string[] = [];
-  if (t.dirty) flags.push("dirty");
-  if (t.locked) flags.push("locked");
-  if (t.reasons.some((r) => r.includes("prunable") || r.includes("missing"))) {
-    flags.push("prunable");
-  }
-  if (t.stale) flags.push("stale");
-  if (t.detached) flags.push("detached");
-  return flags;
-}
-
-function worktreeTone(
-  dirty: boolean,
-  hasFlags: boolean,
-  unchecked: boolean,
-): "ok" | "warn" | "danger" | "neutral" {
-  if (dirty) return "danger";
-  if (hasFlags) return "warn";
-  return unchecked ? "neutral" : "ok";
-}
-
-function buildWorktreeRow(t: NonNullable<Model["snapshot"]["worktrees"]>["entries"][number]): Row {
-  const flags = detectWorktreeFlags(t);
-  const statusUnchecked = typeof t.statusChecked === "boolean" && !t.statusChecked;
-  const fallback = statusUnchecked ? "Unchecked" : "Clean";
-  const normalizedPath = t.path.replaceAll("\\", "/");
-  const tone = worktreeTone(t.dirty, flags.length > 0, statusUnchecked);
-  return {
-    id: t.path,
-    filter: flags.length > 0 ? flags : [fallback],
-    cells: [
-      t.branch || "Detached",
-      badge(flags[0] ?? fallback, tone),
-      normalizedPath.split("/").at(-1) ?? normalizedPath,
-      t.headSha.slice(0, 8),
-    ],
-    fields: {
-      Path: t.path,
-      Branch: t.branch || "Detached",
-      Commit: t.headSha,
-      State: flags.join(", ") || fallback,
-      Repository: t.repository ?? "Unreported",
-      "Git status": statusUnchecked ? "Unknown" : t.dirty ? "Dirty" : "Clean",
-      Details: t.reasons.join(" · ") || "None",
-    },
-  };
-}
-
-function worktrees(vm: Model, q: Query): Listing {
-  const entries = vm.snapshot.worktrees?.entries ?? [];
-  return {
-    title: "Local worktrees",
-    columns: ["Branch", "State", "Directory", { label: "Commit", align: "end" }],
-    filter: "State",
-    note: q.repo
-      ? "Worktrees matching this repository."
-      : "Local worktree paths reported by this machine.",
-    empty: vm.snapshot.worktrees
-      ? "No matching worktrees."
-      : "The collector did not provide a worktree report.",
-    rows: entries
-      .filter(
-        (t) =>
-          !q.repo || (t.repository ? t.repository === q.repo : matchesPath(vm, t.path, q.repo)),
-      )
-      .map(buildWorktreeRow),
-  };
-}
+const DATA_SOURCE_ENDPOINTS: readonly [string, string][] = [
+  ["/api/state", "All reports, scores, credential labels, trace IDs and local paths"],
+  ["/api/status", "Repository and pull request status"],
+  ["/api/bottlenecks", "Alerts and costs"],
+  ["/api/traces", "Trace spans and outcomes"],
+  ["/api/worktrees", "Local worktree paths, branches and commits"],
+  ["/api/events", "Real-time SSE lifecycle stream with replay"],
+  ["/api/runs", "Discovered run artifacts and transcripts"],
+  ["/report", "Standalone self-contained HTML export"],
+  ["/healthz", "Collector health, timings and budget"],
+];
 
 function summarizeCoverageGaps(
   gaps: ReadonlyArray<{ readonly source: string; readonly pr?: number; readonly reason: string }>,
@@ -242,6 +84,56 @@ function buildCoverageRecord(r: Model["snapshot"]["status"]["repositories"][numb
   };
 }
 
+function buildHistorySummaryRow(vm: Model, times: readonly string[], limitCount: number): Row {
+  const c = vm.snapshot.collector;
+  return {
+    id: "history",
+    filter: "History",
+    cells: [
+      "Local history",
+      badge(limitCount > 0 ? "Limited" : "Local", limitCount > 0 ? "warn" : "neutral"),
+      `${c?.cacheEntries ?? "Unknown"} cached artifacts`,
+      `Latest span · ${times.at(-1) ?? "Unknown"}`,
+    ],
+    fields: {
+      "Requested since": c?.since ?? "No cutoff supplied",
+      "Latest event": c?.latestEventAt ?? "Unknown",
+      "First span": times[0] ?? "Unknown",
+      "Latest span": times.at(-1) ?? "Unknown",
+      Coverage: limitCount > 0 ? `${limitCount} limits reached` : "No limits reported",
+    },
+  };
+}
+
+function buildHistoryRecords(vm: Model): Row[] {
+  const c = vm.snapshot.collector;
+  const times = vm.snapshot.traces.traces
+    .flatMap((t) => t.spans.map((s) => s.recordedAt))
+    .filter((t) => Number.isFinite(Date.parse(t)))
+    .sort((a, b) => a.localeCompare(b));
+  const limits = c?.historyLimits ?? [];
+  const rows: Row[] =
+    c?.completedAt || times.length > 0 || limits.length > 0
+      ? [buildHistorySummaryRow(vm, times, limits.length)]
+      : [];
+  const byRepo = new Map<string, string[]>();
+  for (const item of limits) {
+    const list = byRepo.get(item.repository) ?? [];
+    list.push(item.message);
+    byRepo.set(item.repository, list);
+  }
+  for (const [repo, messages] of byRepo) {
+    const joined = messages.join(" · ");
+    rows.push({
+      id: `history/${repo}`,
+      filter: "History",
+      cells: [repo, badge("Limited", "warn"), "History", joined],
+      fields: { Repository: repo, Limits: joined },
+    });
+  }
+  return rows;
+}
+
 function collection(vm: Model): Listing {
   const c = vm.snapshot.collector;
   const records: Row[] = [];
@@ -274,6 +166,7 @@ function collection(vm: Model): Listing {
       fields: { Repository: e.repository, Details: e.message },
     });
   }
+  records.push(...buildHistoryRecords(vm));
   return {
     title: "Collection health",
     columns: ["Check", "Result", "Value", "Evidence"],
@@ -297,22 +190,11 @@ function collection(vm: Model): Listing {
 }
 
 function sources(): Listing {
-  const endpoints = [
-    ["/api/state", "All reports, scores, credential labels, trace IDs and local paths"],
-    ["/api/status", "Repository and pull request status"],
-    ["/api/bottlenecks", "Alerts and costs"],
-    ["/api/traces", "Trace spans and outcomes"],
-    ["/api/worktrees", "Local worktree paths, branches and commits"],
-    ["/api/events", "Real-time SSE lifecycle stream with replay"],
-    ["/api/runs", "Discovered run artifacts and transcripts"],
-    ["/report", "Standalone self-contained HTML export"],
-    ["/healthz", "Collector health, timings and budget"],
-  ];
   return {
     title: "Data sources",
     columns: ["Endpoint", "Format", "Contents"],
     note: "Opening a JSON endpoint displays its unfiltered payload.",
-    rows: endpoints.map(([route = "", label = ""]) => ({
+    rows: DATA_SOURCE_ENDPOINTS.map(([route, label]) => ({
       id: route,
       cells: [
         route,
@@ -355,9 +237,9 @@ export function renderDiagnosticsHub(vm: Model, q: Query): string {
       : "";
   const listing =
     q.tab === "traces"
-      ? traces(vm, q)
+      ? tracesListing(vm, q)
       : q.tab === "worktrees"
-        ? worktrees(vm, q)
+        ? worktreesListing(vm, q)
         : q.tab === "sources"
           ? sources()
           : collection(vm);

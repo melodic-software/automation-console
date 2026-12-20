@@ -201,31 +201,37 @@ async function parseFragmentResponse(res) {
   return { html: await res.text(), title: "", hub: "", hubLabel: "", repo: "" };
 }
 
-export async function navigateTo(rawHref, options = {}) {
-  const { pushState = true } = options;
-  let targetUrl;
+function resolveSafeSameOriginUrl(rawHref) {
   try {
-    targetUrl = new URL(rawHref, window.location.origin);
+    const parsed = new URL(rawHref, window.location.origin);
+    const isHttp = parsed.protocol === "http:" || parsed.protocol === "https:";
+    return isHttp && parsed.origin === window.location.origin ? parsed : null;
   } catch {
-    return;
+    return null;
   }
-  if (targetUrl.origin !== window.location.origin) {
-    window.location.assign(rawHref);
-    return;
-  }
-  cancelActiveTransition();
-  activeController?.abort();
-  const controller = new AbortController();
-  activeController = controller;
+}
 
+function buildFragmentUrl(targetUrl) {
   const fragmentUrl = new URL("/api/fragment", window.location.origin);
   fragmentUrl.search = targetUrl.search;
   if (targetUrl.pathname === "/trends.html" && !fragmentUrl.searchParams.has("view")) {
     fragmentUrl.searchParams.set("view", "delivery");
   }
+  return fragmentUrl;
+}
+
+export async function navigateTo(rawHref, options = {}) {
+  const { pushState = true } = options;
+  const targetUrl = resolveSafeSameOriginUrl(rawHref);
+  if (!targetUrl) return;
+
+  cancelActiveTransition();
+  activeController?.abort();
+  const controller = new AbortController();
+  activeController = controller;
 
   try {
-    const res = await fetch(fragmentUrl.href, {
+    const res = await fetch(buildFragmentUrl(targetUrl).href, {
       credentials: "same-origin",
       signal: controller.signal,
       headers: { Accept: "application/json, text/html" },

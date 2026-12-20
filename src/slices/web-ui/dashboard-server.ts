@@ -12,6 +12,7 @@ import {
   type DashboardServerRuntime,
   handleGetOrHeadRoute,
   handlePostRoute,
+  maybeNotifySnapshotUpdate,
   type RouteRequestContext,
 } from "./dashboard-routes.ts";
 import type { HilRouteOptions } from "./hil-routes.ts";
@@ -30,6 +31,7 @@ import { createSseEventHub, type SseEventHub } from "./sse-events.ts";
 export { assertLoopbackHost, type DashboardSnapshot };
 
 const LOOPBACK_HOST = "127.0.0.1";
+const DEFAULT_SNAPSHOT_WATCH_INTERVAL_MS = 1000;
 const CSP_HEADER =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
@@ -47,6 +49,7 @@ export interface StartDashboardServerOptions {
   readonly tailPollIntervalMs?: number | undefined;
   readonly maxSseSubscribers?: number | undefined;
   readonly maxEventRingBuffer?: number | undefined;
+  readonly snapshotWatchIntervalMs?: number | undefined;
   readonly hil?: HilRouteOptions | undefined;
 }
 
@@ -163,10 +166,25 @@ export function startDashboardServer(
   };
 
   const server = createServer((req, res) => dispatchHttpRequest(req, res, server, rt, options.log));
+  const watchMs = options.snapshotWatchIntervalMs ?? DEFAULT_SNAPSHOT_WATCH_INTERVAL_MS;
+  const pollSnapshotUpdate = (): void => {
+    try {
+      maybeNotifySnapshotUpdate(rt, rt.getSnapshot());
+    } catch {
+      void 0;
+    }
+  };
+  pollSnapshotUpdate();
+  const snapshotWatchTimer = watchMs > 0 ? setInterval(pollSnapshotUpdate, watchMs) : null;
+  snapshotWatchTimer?.unref?.();
+  const stopRuntime = (): void => {
+    if (snapshotWatchTimer) clearInterval(snapshotWatchTimer);
+    rt.sseHub.close();
+  };
 
   return new Promise((resolve, reject) => {
     const onListenError = (err: Error): void => {
-      rt.sseHub.close();
+      stopRuntime();
       reject(err);
     };
     server.once("error", onListenError);
@@ -174,7 +192,7 @@ export function startDashboardServer(
       server.removeListener("error", onListenError);
       const addr = server.address();
       if (!addr || typeof addr === "string" || addr.address !== host) {
-        rt.sseHub.close();
+        stopRuntime();
         server.close();
         reject(new Error(`Server did not bind to ${host}`));
         return;
@@ -187,7 +205,7 @@ export function startDashboardServer(
         publishEvent: rt.sseHub.publishEvent,
         close: () =>
           new Promise<void>((done) => {
-            rt.sseHub.close();
+            stopRuntime();
             server.close(() => done());
             server.closeAllConnections();
           }),

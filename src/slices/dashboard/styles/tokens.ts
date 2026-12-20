@@ -282,9 +282,6 @@ export const TOKENS_CSS = `
       --accent-ring: color-mix(in oklch, var(--accent) 34%, transparent);
     }
   }
-  @supports not (color: light-dark(white, black)) {
-    :root { --accent-soft: rgba(15, 106, 82, 0.14); --accent-ring: rgba(15, 106, 82, 0.36); }
-  }
   @supports not (color: oklch(50% 0.1 160)) {
     :root { --bg-glow: none; --accent-soft: rgba(94, 234, 212, 0.14); --accent-ring: rgba(94, 234, 212, 0.38); }
     :root[data-theme="light"] { --accent-soft: rgba(15, 106, 82, 0.11); --accent-ring: rgba(15, 106, 82, 0.32); }

@@ -1,5 +1,4 @@
 const MAX_EVENTS = 50;
-const LAST_EVENT_KEY = "automation-console.last-event-id";
 const LIFECYCLE_EVENTS = [
   "stage.queued",
   "stage.started",
@@ -371,13 +370,6 @@ export function initLiveSse(hooks = {}) {
   });
 
   const onEvent = (ev) => {
-    if (ev.lastEventId) {
-      try {
-        window.sessionStorage.setItem(LAST_EVENT_KEY, ev.lastEventId);
-      } catch {
-        void 0;
-      }
-    }
     try {
       appendLiveEvent(JSON.parse(ev.data));
       scheduleLoadRuns();

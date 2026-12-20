@@ -24,7 +24,6 @@ export type {
   OrgRegistrySnapshot,
   RepoConventionSummary,
   RepoLiveMetadata,
-  RepositoryEvidence,
   TrustedActorEntry,
   VocabularyFunctionEntry,
   VocabularyStageEntry,
@@ -359,8 +358,9 @@ export interface AutomationDashboardOptions {
   readonly subtitle?: string;
   readonly theme?: DashboardTheme;
   readonly generatedAt?: string;
-  readonly refreshIntervalSec?: number;
+  readonly refreshIntervalSec?: number | null;
   readonly apiStateUrl?: string;
+  readonly served?: boolean;
 }
 
 export interface AutomationDashboardSnapshotInput {

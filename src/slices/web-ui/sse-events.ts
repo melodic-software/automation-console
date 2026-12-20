@@ -13,9 +13,9 @@ import { createJsonlFileTailer } from "./sse-tail.ts";
 
 export const MAX_SSE_SUBSCRIBERS = 32;
 export const MAX_EVENT_RING_BUFFER = 200;
-export const MAX_SSE_SUBSCRIBER_PENDING_BYTES = 1_048_576;
-export const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
-export const DEFAULT_TAIL_POLL_INTERVAL_MS = 250;
+const MAX_SSE_SUBSCRIBER_PENDING_BYTES = 1_048_576;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
+const DEFAULT_TAIL_POLL_INTERVAL_MS = 250;
 const MAX_SEEN_EVENT_IDS = 1000;
 const MAX_INITIAL_REPLAY = 50;
 
@@ -257,7 +257,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
 
   const recordEnvelope = (
     rawEvent: Record<string, unknown> | LifecycleEvent,
-    opts?: { readonly eventName?: string; readonly id?: string },
+    opts?: { readonly eventName?: string; readonly id?: string; readonly persist?: boolean },
     broadcast = true,
   ): SseEventEnvelope | null => {
     if (closed || !isPlainObject(rawEvent)) return null;
@@ -275,7 +275,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
       data: Object.freeze(scrubbed),
     });
 
-    pushToRingBuffer(envelope);
+    if (opts?.persist ?? true) pushToRingBuffer(envelope);
     if (broadcast) broadcastChunk(subscribers, formatSseFrame(envelope), maxPendingBytes);
     return envelope;
   };
@@ -369,7 +369,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
           observedAt,
           ...(cycleCount === undefined ? {} : { cycleCount }),
         },
-        { eventName: "snapshot.updated" },
+        { eventName: "snapshot.updated", persist: false },
         true,
       ),
     pollNow: () => {

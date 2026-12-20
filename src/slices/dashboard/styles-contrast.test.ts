@@ -161,7 +161,7 @@ test("Monitor and standalone stylesheets enforce required @layer, @container, a1
     assert.match(css, /@media \(prefers-reduced-motion: reduce\)/u, name);
     assert.match(css, /@media print/u, name);
     assert.match(css, /@supports not \(color: oklch\(/u, name);
-    assert.match(css, /@supports not \(color: light-dark\(/u, name);
+    assert.doesNotMatch(css, /@supports not \(color: light-dark\(/u, name);
     assert.match(css, /@media \(pointer: coarse\)/u, name);
     assert.match(css, /min-height: 2\.75rem/u, name);
     assert.match(css, /\.menu-toggle, \.rail-close, \.rail-backdrop \{ display: none; \}/u, name);

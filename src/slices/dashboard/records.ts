@@ -79,34 +79,36 @@ function details(row: Row): string {
   return `<div class="record" id="${safeAnchorId(row.id)}" tabindex="-1"><dl>${fields}</dl>${row.links ? `<div class="actions">${row.links}</div>` : ""}</div>`;
 }
 
+function buildRowExpandHref(q: Query, row: Row, open: boolean): string {
+  if (q.hub === "overview") {
+    return `${target(q, q.repo ? "pulls" : "repositories", { open: row.id })}#${safeAnchorId(row.id)}`;
+  }
+  return `${url(q, { open: open ? "" : row.id })}${open ? "" : `#${safeAnchorId(row.id)}`}`;
+}
+
 function renderFirstCell(
-  q: Query,
-  row: Row,
+  isOverview: boolean,
+  expandHref: string,
   cell: Value | BadgeCell | RawCell,
   open: boolean,
 ): string {
-  const isOverview = q.hub === "overview";
   if (isOverview) {
-    const dest = target(q, q.repo ? "pulls" : "repositories", { open: row.id });
-    return `<th scope="row"><a href="${dest}#${safeAnchorId(row.id)}">${show(cell)} <span aria-hidden="true">›</span></a></th>`;
+    return `<th scope="row"><a href="${expandHref}">${show(cell)} <span aria-hidden="true">›</span></a></th>`;
   }
-  const expandHref = `${url(q, { open: open ? "" : row.id })}${open ? "" : `#${safeAnchorId(row.id)}`}`;
   return `<th scope="row"><a href="${expandHref}" aria-expanded="${open}"><span aria-hidden="true">${open ? "▾" : "▸"}</span> ${show(cell)}</a></th>`;
 }
 
 function rowHtml(q: Query, row: Row, columns: readonly ColumnSpec[]): string {
   const open = Boolean(q.open) && q.open === row.id;
   const isOverview = q.hub === "overview";
-  const expandHref = isOverview
-    ? `${target(q, q.repo ? "pulls" : "repositories", { open: row.id })}#${safeAnchorId(row.id)}`
-    : `${url(q, { open: open ? "" : row.id })}${open ? "" : `#${safeAnchorId(row.id)}`}`;
+  const expandHref = buildRowExpandHref(q, row, open);
   const prAttrs = row.prCommandItem
     ? ` data-pr-item data-pr-label="${esc(row.prCommandItem.label)}" data-pr-href="${esc(row.prCommandItem.href)}"`
     : "";
   const cells = row.cells
     .map((cell, i) => {
       const spec = columns[i] ?? "";
-      if (i === 0) return renderFirstCell(q, row, cell, open);
+      if (i === 0) return renderFirstCell(isOverview, expandHref, cell, open);
       return `<td${columnClass(spec)} data-label="${esc(columnLabel(spec))}">${show(cell)}</td>`;
     })
     .join("");

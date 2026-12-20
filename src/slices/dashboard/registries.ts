@@ -144,7 +144,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
       },
       { id: "configuration", label: "Configuration", legacyView: "configuration" },
     ]),
-    render: (vm, q) => renderReposHub(vm, q),
+    render: (vm, q) => renderReposHub(vm, q, findHubDefinition("repositories").subTabs),
   }),
   defineHub({
     id: "delivery",

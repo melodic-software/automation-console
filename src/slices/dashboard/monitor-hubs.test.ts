@@ -244,3 +244,69 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   assert.match(agedPullsHtml, /#42 feat\(auth\): validate token audience/u);
   assert.match(agedPullsHtml, /3\.0h/u);
 });
+
+test("PR 35 review regressions: prototype-safe query resolution, historyLimits visibility, and /report served vs static controls", () => {
+  for (const dangerous of ["__proto__", "constructor", "toString", "valueOf", "hasOwnProperty"]) {
+    assert.deepEqual(resolveHubRoute(dangerous, "x"), { hub: "overview", tab: "" });
+  }
+  const vm = buildHealthyViewModel();
+  const protoHtml = renderMonitor(
+    vm,
+    new URLSearchParams("view=__proto__&tab=x&accent=constructor&density=toString"),
+  );
+  assert.match(protoHtml, /data-accent="emerald"/u);
+  assert.match(protoHtml, /data-density="comfortable"/u);
+  assert.doesNotMatch(protoHtml, /view=undefined/u);
+
+  const truncatedVm = buildDashboardViewModel(
+    {
+      ...vm.snapshot,
+      collector: {
+        discoveryMode: "configured",
+        cycleCount: 2,
+        completedAt: vm.observedAt,
+        cacheEntries: 14,
+        errors: [],
+        historyLimits: [
+          {
+            repository: "acme/alpha",
+            message: "Artifact history capped at 100 runs (truncated)",
+          },
+        ],
+      },
+    },
+    { generatedAt: vm.observedAt },
+  );
+  const collectionHtml = renderMonitor(truncatedVm, new URLSearchParams("view=collection"));
+  assert.match(collectionHtml, /Local history/u);
+  assert.match(collectionHtml, /Limited/u);
+  assert.match(collectionHtml, /Artifact history capped at 100 runs \(truncated\)/u);
+
+  const staticExport = renderAutomationDashboardHtml(vm.snapshot, {
+    generatedAt: vm.observedAt,
+    apiStateUrl: "/api/state",
+  });
+  assert.doesNotMatch(staticExport, /Pause refresh/u);
+  assert.doesNotMatch(staticExport, /href="\/"/u);
+  assert.doesNotMatch(staticExport, /href="\/healthz"/u);
+
+  const servedActive = renderAutomationDashboardHtml(vm.snapshot, {
+    generatedAt: vm.observedAt,
+    apiStateUrl: "/api/state",
+    refreshIntervalSec: 30,
+    served: true,
+  });
+  assert.match(servedActive, /<meta http-equiv="refresh" content="30">/u);
+  assert.match(servedActive, /href="\/report\?pause=1">Pause refresh<\/a>/u);
+  assert.match(servedActive, /href="\/">Live console<\/a>/u);
+
+  const servedPaused = renderAutomationDashboardHtml(vm.snapshot, {
+    generatedAt: vm.observedAt,
+    apiStateUrl: "/api/state",
+    refreshIntervalSec: null,
+    served: true,
+  });
+  assert.doesNotMatch(servedPaused, /<meta http-equiv="refresh"/u);
+  assert.match(servedPaused, /Refresh paused/u);
+  assert.match(servedPaused, /href="\/report">Resume refresh<\/a>/u);
+});

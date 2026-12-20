@@ -79,7 +79,10 @@ function buildEffectiveRenderOptions(
   };
 }
 
-function maybeNotifySnapshotUpdate(rt: DashboardServerRuntime, snap: DashboardSnapshot): void {
+export function maybeNotifySnapshotUpdate(
+  rt: DashboardServerRuntime,
+  snap: DashboardSnapshot,
+): void {
   const cycleCount = snap.collector?.cycleCount ?? 0;
   const key = `${snap.status.observedAt}|${cycleCount}`;
   if (rt.lastSnapshotKey && rt.lastSnapshotKey !== key) {
@@ -156,10 +159,16 @@ function renderHtmlOrFragment(
   const { res, rt, responder } = ctx;
   const extras = { liveConsole: true, csrfToken: rt.csrfToken };
   if (url.pathname === "/report") {
+    const paused = url.searchParams.get("pause") === "1";
+    const reportOpts: AutomationDashboardOptions = {
+      ...renderOpts,
+      ...(paused ? { refreshIntervalSec: null } : {}),
+      served: true,
+    };
     responder.sendResponse(
       200,
       HTML_TYPE,
-      renderStaticReportHtml(scrubSecrets(snap) as DashboardSnapshot, renderOpts),
+      renderStaticReportHtml(scrubSecrets(snap) as DashboardSnapshot, reportOpts),
     );
     return true;
   }

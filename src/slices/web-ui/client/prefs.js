@@ -27,12 +27,16 @@ function normalizeStringList(raw) {
   return [...new Set(raw.filter((v) => typeof v === "string" && v.trim() !== ""))];
 }
 
+function isSafeRelativeHref(href) {
+  return typeof href === "string" && href.startsWith("/") && !href.startsWith("//");
+}
+
 function normalizePresets(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter(
       (p) =>
-        p && typeof p === "object" && typeof p.label === "string" && typeof p.href === "string",
+        p && typeof p === "object" && typeof p.label === "string" && isSafeRelativeHref(p.href),
     )
     .slice(0, 12)
     .map((p) => ({ label: p.label.trim().slice(0, 48), href: p.href }));

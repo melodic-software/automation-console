@@ -186,11 +186,14 @@ function configuration(vm: Model, q: Query): Listing {
   };
 }
 
-export function renderReposHub(vm: Model, q: Query): string {
-  const tabs = [
+export function renderReposHub(
+  vm: Model,
+  q: Query,
+  tabs: readonly { readonly id: string; readonly label: string }[] = [
     { id: "repositories", label: "Repositories" },
     { id: "configuration", label: "Configuration" },
-  ];
+  ],
+): string {
   const tabBar = `<div class="tabs" role="tablist" aria-label="Section tabs">${tabs
     .map(
       (t) =>

@@ -25,14 +25,7 @@ import {
 import { scrubSecrets } from "./secret-scrub.ts";
 import { collectRunsFromSnapshot, isSyntheticCycleRunId } from "./snapshot-runs.ts";
 
-export {
-  DEFAULT_MAX_RESULT_BYTES,
-  DEFAULT_MAX_TRANSCRIPT_BYTES,
-  DEFAULT_MAX_TRANSCRIPT_LINES,
-  parseValidRunId,
-  RUN_ID_PATTERN,
-  type RunArtifactsOptions,
-};
+export { parseValidRunId, RUN_ID_PATTERN, type RunArtifactsOptions };
 
 export interface RouteJsonResponse {
   readonly status: number;
@@ -270,7 +263,6 @@ function handleTranscriptRequest(
       transcript: loaded.records,
       lifecycleEvents,
       truncated: loaded.truncated,
-      totalLines: loaded.records.length,
       returnedLines: loaded.records.length,
       totalBytes: loaded.totalBytes,
       truncatedDirection: loaded.truncatedDirection,

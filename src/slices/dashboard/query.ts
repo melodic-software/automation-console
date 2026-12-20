@@ -110,6 +110,10 @@ const DEFAULTS: Query = Object.freeze({
   flash: "",
 });
 
+function ownValue<T>(table: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 function pick<T extends string>(value: string | null, states: readonly T[], fallback: T): T {
   return value && (states as readonly string[]).includes(value) ? (value as T) : fallback;
 }
@@ -119,22 +123,25 @@ export function resolveHubRoute(
   tabParam?: string | null,
 ): ResolvedHubRoute {
   const key = (viewParam ?? "overview").trim().toLowerCase();
-  const mapped = LEGACY_VIEW_MAP[key] ?? { hub: "overview", tab: "" };
-  const validTabs = HUB_VALID_TABS[mapped.hub];
+  const mapped = ownValue(LEGACY_VIEW_MAP, key) ?? { hub: "overview", tab: "" };
+  const validTabs = ownValue(HUB_VALID_TABS, mapped.hub) ?? [];
+  const defaultTab = ownValue(HUB_DEFAULT_TABS, mapped.hub) ?? "";
   const explicitTab = (tabParam ?? "").trim().toLowerCase();
   if (explicitTab && validTabs.includes(explicitTab)) {
     return { hub: mapped.hub, tab: explicitTab };
   }
-  return { hub: mapped.hub, tab: mapped.tab || HUB_DEFAULT_TABS[mapped.hub] };
+  return { hub: mapped.hub, tab: mapped.tab || defaultTab };
 }
 
 export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "auto"): Query {
   const route = resolveHubRoute(params.get("view"), params.get("tab"));
   const pageRaw = Number(params.get("page"));
   const rawAccent = params.get("accent");
-  const mappedAccent = rawAccent ? (LEGACY_ACCENT_MAP[rawAccent] ?? rawAccent) : null;
+  const mappedAccent = rawAccent ? (ownValue(LEGACY_ACCENT_MAP, rawAccent) ?? rawAccent) : null;
   const rawDensity = params.get("density") ?? params.get("spacing");
-  const mappedDensity = rawDensity ? (LEGACY_DENSITY_MAP[rawDensity] ?? rawDensity) : null;
+  const mappedDensity = rawDensity
+    ? (ownValue(LEGACY_DENSITY_MAP, rawDensity) ?? rawDensity)
+    : null;
   const rawSignals = params.get("signals");
   const mappedSignals = rawSignals === "palette" ? "monochrome" : rawSignals;
 
@@ -160,7 +167,8 @@ export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "
 function serializeEntries(q: Query): [string, string][] {
   const out: [string, string][] = [];
   if (q.hub !== DEFAULTS.hub) out.push(["view", q.hub]);
-  if (q.tab && q.tab !== HUB_DEFAULT_TABS[q.hub]) out.push(["tab", q.tab]);
+  const defaultTab = ownValue(HUB_DEFAULT_TABS, q.hub) ?? "";
+  if (q.tab && q.tab !== defaultTab) out.push(["tab", q.tab]);
   if (q.repo) out.push(["repo", q.repo]);
   if (q.q) out.push(["q", q.q]);
   if (q.filter) out.push(["filter", q.filter]);
@@ -186,7 +194,7 @@ export function url(q: Query, patch: Partial<Query> = {}): string {
 }
 
 export function rawTarget(q: Query, hub: HubId, patch: Partial<Query> = {}): string {
-  const tab = patch.tab ?? HUB_DEFAULT_TABS[hub];
+  const tab = patch.tab ?? ownValue(HUB_DEFAULT_TABS, hub) ?? "";
   return rawUrl(q, {
     hub,
     view: hub,

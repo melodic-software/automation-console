@@ -270,3 +270,44 @@ test("coverage gaps survive normalization, remain inspectable and prevent a fals
     await server.close();
   }
 });
+
+test("startDashboardServer proactively pushes snapshot.updated over SSE without any HTTP GET request", async () => {
+  const data = fixture();
+  let snapshot: DashboardSnapshot = {
+    ...data,
+    collector: { discoveryMode: "configured", errors: [], cycleCount: 1 },
+  };
+  const server = await startDashboardServer({
+    getSnapshot: () => snapshot,
+    snapshotWatchIntervalMs: 25,
+    heartbeatIntervalMs: 0,
+  });
+  const sseAbort = new AbortController();
+  try {
+    const sseRes = await fetch(`${server.url}/api/events`, { signal: sseAbort.signal });
+    assert.equal(sseRes.status, 200);
+    const reader = sseRes.body?.getReader();
+    assert.ok(reader);
+
+    const dec = new TextDecoder();
+    let sseChunk = "";
+    const first = await reader.read();
+    if (!first.done) sseChunk += dec.decode(first.value, { stream: true });
+
+    snapshot = {
+      ...snapshot,
+      collector: { discoveryMode: "configured", errors: [], cycleCount: 2 },
+    };
+
+    while (!sseChunk.includes("event: snapshot.updated")) {
+      const next = await reader.read();
+      if (next.done) break;
+      sseChunk += dec.decode(next.value, { stream: true });
+    }
+    assert.match(sseChunk, /event: snapshot\.updated/u);
+    assert.match(sseChunk, /"cycleCount":2/u);
+  } finally {
+    sseAbort.abort();
+    await server.close();
+  }
+});

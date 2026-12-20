@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { createClientAssetRouter } from "./client-assets.ts";
 import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
@@ -73,12 +74,13 @@ test("every client ESM module passes node --check with zero innerHTML and zero e
   }
 });
 
-test("SSE hub replays buffered events on ?replay=N and publishes snapshot.updated", async () => {
+test("SSE hub replays buffered events on ?replay=N and broadcasts snapshot.updated without polluting ring buffer", async () => {
   const hub = createSseEventHub({ heartbeatIntervalMs: 0 });
   hub.publishEvent({ eventId: "ev-1", eventType: "stage.started", status: "running" });
   hub.publishEvent({ eventId: "ev-2", eventType: "stage.completed", status: "completed" });
-  const snapEnv = hub.publishSnapshotUpdated("2026-12-20T19:00:00Z", 3);
-  assert.equal(snapEnv?.eventName, "snapshot.updated");
+  hub.publishEvent({ eventId: "ev-3", eventType: "stage.completed", status: "completed" });
+  const beforeCount = hub.getBufferedEvents().length;
+  assert.equal(beforeCount, 3);
 
   const server = http.createServer((req, res) => {
     hub.handleRequest(req, res);
@@ -97,14 +99,30 @@ test("SSE hub replays buffered events on ?replay=N and publishes snapshot.update
     assert.ok(reader);
     const dec = new TextDecoder();
     let text = "";
-    while (!text.includes("event: snapshot.updated")) {
+    while (!text.includes("id: ev-3\n")) {
       const chunk = await reader.read();
       if (chunk.done) break;
       text += dec.decode(chunk.value, { stream: true });
     }
     assert.doesNotMatch(text, /id: ev-1\n/u);
     assert.match(text, /id: ev-2\n/u);
+    assert.match(text, /id: ev-3\n/u);
+
+    const snapEnv = hub.publishSnapshotUpdated("2026-12-20T19:00:00Z", 3);
+    assert.equal(snapEnv?.eventName, "snapshot.updated");
+    assert.equal(hub.getBufferedEvents().length, beforeCount);
+    assert.equal(
+      hub.getBufferedEvents().some((e) => e.eventName === "snapshot.updated"),
+      false,
+    );
+
+    while (!text.includes("event: snapshot.updated")) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      text += dec.decode(chunk.value, { stream: true });
+    }
     assert.match(text, /event: snapshot\.updated\n/u);
+    assert.match(text, /"cycleCount":3/u);
   } finally {
     ctrl.abort();
     hub.close();
@@ -136,6 +154,7 @@ test("run-artifacts transcript supports ?tail=1 returning latest lines and trunc
     assert.equal(headResp.body.truncated, true);
     assert.equal(headResp.body.truncatedDirection, "tail");
     assert.equal(headResp.body.returnedLines, 3);
+    assert.equal("totalLines" in headResp.body, false);
     const headSeqs = (headResp.body.transcript as { sequence: number }[]).map((r) => r.sequence);
     assert.deepEqual(headSeqs, [1, 2, 3]);
 
@@ -242,14 +261,89 @@ test("POST /settings redirects with flash query param for browser HTML accepts o
   }
 });
 
-test("navigation.js syncs persistent nav repo links and hil.js navigates to Live & HIL before prefilling", () => {
+test("navigation.js, prefs.js, hil.js, and live-sse.js enforce URL guards, prefill persistence, and dead-code hygiene", () => {
   const router = createClientAssetRouter();
   const nav = router.resolveAsset("/app/navigation.js");
+  const prefs = router.resolveAsset("/app/prefs.js");
   const hil = router.resolveAsset("/app/hil.js");
-  assert.ok(nav && hil);
+  const live = router.resolveAsset("/app/live-sse.js");
+  assert.ok(nav && prefs && hil && live);
+
   assert.match(nav.body, /#topics a\[href\].*\.brand.*footer a\[href\]/u);
   assert.match(nav.body, /addEventListener\("ac:navigate"/u);
+  assert.match(nav.body, /resolveSafeSameOriginUrl/u);
+  assert.doesNotMatch(nav.body, /window\.location\.assign\(rawHref\)/u);
+
+  assert.match(prefs.body, /href\.startsWith\("\/"\) && !href\.startsWith\("\/\/"\)/u);
+
   assert.match(hil.body, /pendingPrefill/u);
+  assert.match(hil.body, /PENDING_PREFILL_KEY/u);
+  assert.match(hil.body, /sessionStorage\.setItem/u);
   assert.match(hil.body, /new URL\("\/\?view=live"/u);
   assert.match(hil.body, /new CustomEvent\("ac:navigate"/u);
+
+  assert.doesNotMatch(live.body, /LAST_EVENT_KEY|sessionStorage/u);
+});
+
+test("navigation.js and prefs.js reject javascript: and protocol-relative //evil.test hrefs at runtime", async () => {
+  const clientDir = path.resolve(import.meta.dirname, "client");
+  const navMod = (await import(pathToFileURL(path.join(clientDir, "navigation.js")).href)) as {
+    readonly navigateTo: (rawHref: string) => Promise<void>;
+  };
+  const prefsMod = (await import(pathToFileURL(path.join(clientDir, "prefs.js")).href)) as {
+    readonly initPrefs: () => void;
+    readonly getPrefs: () => {
+      readonly savedPresets: readonly { readonly label: string; readonly href: string }[];
+    };
+  };
+  const assigned: string[] = [];
+  const storedMap = new Map<string, string>();
+  storedMap.set(
+    "automation-console.prefs",
+    JSON.stringify({
+      savedPresets: [
+        { label: "XSS", href: "javascript:alert(1)" },
+        { label: "Evil", href: "//evil.test/phish" },
+        { label: "Safe", href: "/?view=pulls&filter=Blocked" },
+      ],
+    }),
+  );
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  try {
+    (globalThis as unknown as Record<string, unknown>).window = {
+      location: {
+        origin: "http://127.0.0.1:8775",
+        search: "",
+        href: "http://127.0.0.1:8775/",
+        assign: (u: string) => assigned.push(u),
+      },
+      localStorage: {
+        getItem: (k: string) => storedMap.get(k) ?? null,
+        setItem: (k: string, v: string) => storedMap.set(k, v),
+      },
+      addEventListener: () => void 0,
+    };
+    (globalThis as unknown as Record<string, unknown>).document = {
+      documentElement: { dataset: {} },
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener: () => void 0,
+    };
+
+    prefsMod.initPrefs();
+    assert.deepEqual(prefsMod.getPrefs().savedPresets, [
+      { label: "Safe", href: "/?view=pulls&filter=Blocked" },
+    ]);
+
+    await navMod.navigateTo("javascript:alert(1)");
+    await navMod.navigateTo("//evil.test/phish");
+    await navMod.navigateTo("https://evil.test/other");
+    assert.deepEqual(assigned, []);
+  } finally {
+    if (prevWin === undefined) delete (globalThis as unknown as Record<string, unknown>).window;
+    else (globalThis as unknown as Record<string, unknown>).window = prevWin;
+    if (prevDoc === undefined) delete (globalThis as unknown as Record<string, unknown>).document;
+    else (globalThis as unknown as Record<string, unknown>).document = prevDoc;
+  }
 });

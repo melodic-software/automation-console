@@ -1,3 +1,10 @@
+const PENDING_PREFILL_KEY = "automation-console.hil.pending-prefill";
+const SIGNAL_CHANGE_IDS = new Set([
+  "hil-signal-repo",
+  "hil-signal-kind",
+  "hil-signal-action",
+  "hil-signal-field",
+]);
 let hilHooks = {};
 let sessionState = {
   csrfToken: "",
@@ -13,6 +20,30 @@ let pendingAction = null;
 let pendingPrefill = null;
 let sessionLoaded = false;
 
+function savePendingPrefill(opts) {
+  pendingPrefill = { ...opts };
+  try {
+    window.sessionStorage.setItem(PENDING_PREFILL_KEY, JSON.stringify(pendingPrefill));
+  } catch {
+    void 0;
+  }
+}
+
+function consumePendingPrefill() {
+  const queued = pendingPrefill;
+  pendingPrefill = null;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_PREFILL_KEY);
+    if (!raw) return queued;
+    window.sessionStorage.removeItem(PENDING_PREFILL_KEY);
+    if (queued) return queued;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return queued;
+  }
+}
+
 function byId(id) {
   return document.getElementById(id);
 }
@@ -21,29 +52,22 @@ function normalizePositiveInt(raw) {
   const cleaned = String(raw ?? "")
     .trim()
     .replace(/^#/u, "");
-  if (!/^[1-9]\d{0,6}$/u.test(cleaned)) return null;
-  const num = Number(cleaned);
-  return Number.isSafeInteger(num) ? num : null;
+  return /^[1-9]\d{0,6}$/u.test(cleaned) && Number.isSafeInteger(Number(cleaned))
+    ? Number(cleaned)
+    : null;
 }
 
 function setSelectOptions(selectEl, items, emptyText) {
   if (!(selectEl instanceof HTMLSelectElement)) return;
   const prev = selectEl.value;
   selectEl.replaceChildren();
-  if (!Array.isArray(items) || items.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = emptyText;
-    selectEl.appendChild(opt);
-    return;
-  }
-  for (const item of items) {
+  const list = Array.isArray(items) && items.length > 0 ? items : [{ value: "", label: emptyText }];
+  for (const item of list) {
     const val = typeof item === "string" ? item : item.value;
     const lbl = typeof item === "string" ? item : item.label;
-    const opt = document.createElement("option");
-    opt.value = val;
-    opt.textContent = lbl;
-    selectEl.appendChild(opt);
+    selectEl.appendChild(
+      Object.assign(document.createElement("option"), { value: val, textContent: lbl }),
+    );
   }
   if (prev && [...selectEl.options].some((o) => o.value === prev)) selectEl.value = prev;
 }
@@ -107,12 +131,13 @@ function setFeedback(text, tone, linkUrl = null) {
     el.className = `hil-feedback ${tone}`;
     el.replaceChildren(document.createTextNode(text));
     if (linkUrl) {
-      const a = document.createElement("a");
-      a.href = linkUrl;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      a.className = "action-link";
-      a.textContent = "View on GitHub";
+      const a = Object.assign(document.createElement("a"), {
+        href: linkUrl,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        className: "action-link",
+        textContent: "View on GitHub",
+      });
       el.append(" ", a);
     }
   }
@@ -179,17 +204,20 @@ function toggleHilFormsVisibility(active) {
   for (const fs of document.querySelectorAll("#hil-controls fieldset")) {
     if (fs instanceof HTMLFieldSetElement) fs.disabled = !active;
   }
-  const grid = byId("hil-forms-body") ?? document.querySelector("#hil-controls .hil-grid");
-  if (grid instanceof HTMLElement) {
-    grid.hidden = !active;
-    grid.style.display = active ? "" : "none";
-    return;
-  }
-  for (const form of document.querySelectorAll("#hil-controls form")) {
-    if (form instanceof HTMLElement) {
-      form.hidden = !active;
-      form.style.display = active ? "" : "none";
+  const targets = byId("hil-forms-body")
+    ? [byId("hil-forms-body")]
+    : [...document.querySelectorAll("#hil-controls .hil-grid, #hil-controls form")];
+  for (const el of targets) {
+    if (el instanceof HTMLElement) {
+      el.hidden = !active;
+      el.style.display = active ? "" : "none";
     }
+  }
+}
+
+function setRepoOptions() {
+  for (const id of ["hil-dispatch-repo", "hil-signal-repo"]) {
+    setSelectOptions(byId(id), sessionState.allowedRepositories, "No allowlisted repositories");
   }
 }
 
@@ -207,25 +235,13 @@ function hydrateHilControls() {
       : "Read-only mode (configure --hil-repo to enable actions)";
   }
   toggleHilFormsVisibility(active);
-  setSelectOptions(
-    byId("hil-dispatch-repo"),
-    sessionState.allowedRepositories,
-    "No allowlisted repositories",
-  );
-  setSelectOptions(
-    byId("hil-signal-repo"),
-    sessionState.allowedRepositories,
-    "No allowlisted repositories",
-  );
+  setRepoOptions();
   syncHilRepoScope(hilHooks.getActiveRepoScope?.() ?? "");
   syncWorkflowsForSelectedRepo();
   syncSignalChoices();
   syncValidationState();
-  if (pendingPrefill) {
-    const queued = pendingPrefill;
-    pendingPrefill = null;
-    prefillHil(queued);
-  }
+  const queued = consumePendingPrefill();
+  if (queued) prefillHil(queued);
 }
 
 function applySessionPayload(data) {
@@ -252,10 +268,11 @@ async function loadSession() {
   } catch (err) {
     if (!statusEl) return;
     statusEl.replaceChildren(document.createTextNode(`Session error (${String(err)}). `));
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.className = "btn-secondary";
-    retry.textContent = "Retry";
+    const retry = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "btn-secondary",
+      textContent: "Retry",
+    });
     retry.addEventListener("click", () => void loadSession());
     statusEl.appendChild(retry);
   }
@@ -275,7 +292,7 @@ export function syncHilRepoScope(repo) {
 export function prefillHil(opts = {}) {
   const panel = byId("hil-controls");
   if (!(panel instanceof HTMLElement)) {
-    pendingPrefill = { ...opts };
+    savePendingPrefill(opts);
     const next = new URL("/?view=live", window.location.origin);
     const repo = opts.repository || (hilHooks.getActiveRepoScope?.() ?? "");
     if (repo) next.searchParams.set("repo", repo);
@@ -318,30 +335,20 @@ function handleSignalSubmit() {
   const targetNumber = normalizePositiveInt(byId("hil-signal-number")?.value);
   const action = byId("hil-signal-action")?.value ?? "add-label";
   if (targetNumber === null) return;
-  const payload =
+  const extra =
     action === "set-field"
       ? {
-          repository: repo,
-          targetKind,
-          targetNumber,
-          action,
           field: byId("hil-signal-field")?.value ?? "",
           value: byId("hil-signal-value")?.value ?? "",
         }
-      : {
-          repository: repo,
-          targetKind,
-          targetNumber,
-          action,
-          label: byId("hil-signal-label")?.value ?? "",
-        };
+      : { label: byId("hil-signal-label")?.value ?? "" };
+  const payload = { repository: repo, targetKind, targetNumber, action, ...extra };
   requestConfirmation(`Run ${action} on ${repo} ${targetKind} #${targetNumber}?`, () => {
     void submitHilRequest("/api/hil/signal", payload, "hil-signal-btn");
   });
 }
 
-export function initHil(hooks = {}) {
-  hilHooks = hooks;
+function bindHilConfirmDialog() {
   byId("hil-confirm-cancel")?.addEventListener("click", () => {
     pendingAction = null;
     byId("hil-confirm-dialog")?.close();
@@ -352,7 +359,11 @@ export function initHil(hooks = {}) {
     byId("hil-confirm-dialog")?.close();
     run?.();
   });
+}
 
+export function initHil(hooks = {}) {
+  hilHooks = hooks;
+  bindHilConfirmDialog();
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
     if (!(form instanceof HTMLFormElement)) return;
@@ -364,18 +375,10 @@ export function initHil(hooks = {}) {
       handleSignalSubmit();
     }
   });
-
   document.addEventListener("change", (ev) => {
     const id = ev.target instanceof HTMLElement ? ev.target.id : "";
     if (id === "hil-dispatch-repo") syncWorkflowsForSelectedRepo();
-    if (
-      id === "hil-signal-repo" ||
-      id === "hil-signal-kind" ||
-      id === "hil-signal-action" ||
-      id === "hil-signal-field"
-    ) {
-      syncSignalChoices();
-    }
+    if (SIGNAL_CHANGE_IDS.has(id)) syncSignalChoices();
     syncValidationState();
   });
   document.addEventListener("input", (ev) => {
@@ -391,7 +394,6 @@ export function initHil(hooks = {}) {
       targetNumber: btn.getAttribute("data-hil-number") ?? "",
     });
   });
-
   window.addEventListener("ac:fragment-swapped", () => hydrateHilControls());
   void loadSession();
 }

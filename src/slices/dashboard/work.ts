@@ -228,11 +228,6 @@ function buildPrLinks(
   return focusLink(q, repo) + gh + alert;
 }
 
-function readPrTimestamps(r: RepoFleetStatus): readonly PrTimestampInput[] {
-  const candidate = (r as { readonly prTimestamps?: readonly PrTimestampInput[] }).prTimestamps;
-  return Array.isArray(candidate) ? candidate : [];
-}
-
 function resolvePrAgeText(
   ts: PrTimestampInput | undefined,
   r: RepoFleetStatus,
@@ -257,7 +252,7 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
   const { vm, q, repoStatus: r, verdict: v, findings, showAgeColumn } = input;
   const repo = r.repository;
   const pr = `#${v.number}`;
-  const ts = readPrTimestamps(r).find((item) => item.number === v.number);
+  const ts = (r.prTimestamps ?? []).find((item) => item.number === v.number);
   const prAlerts = findings.filter(
     (x) => x.repository === repo && numberOf(x) === String(v.number),
   );
@@ -306,7 +301,7 @@ export function pulls(vm: Model, q: Query): Listing {
   const findings = alertsFor(vm, q);
   const scopedRepos = vm.snapshot.status.repositories.filter((x) => inScope(q, x.repository));
   const showAgeColumn = scopedRepos.some((r) =>
-    readPrTimestamps(r).some((ts) => Boolean(ts.createdAt)),
+    (r.prTimestamps ?? []).some((ts) => Boolean(ts.createdAt)),
   );
   const scored: { readonly rank: number; readonly row: Row }[] = [];
   for (const r of scopedRepos) {

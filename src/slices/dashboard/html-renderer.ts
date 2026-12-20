@@ -260,6 +260,26 @@ function renderReportToc(): string {
   return `<nav class="report-toc" aria-label="Report sections">${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}</nav>`;
 }
 
+function renderReportLiveControls(
+  vm: DashboardViewModel,
+  safeApiUrl: string | null,
+  served: boolean,
+): string {
+  if (!served) {
+    return safeApiUrl
+      ? `<div class="flex-row"><a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a></div>`
+      : "";
+  }
+  const refreshPart =
+    vm.refreshIntervalSec === null
+      ? '<span class="badge badge-neutral">Refresh paused</span><a class="action-link" href="/report">Resume refresh</a>'
+      : `<span class="badge badge-ok">Auto-refresh: ${escapeHtml(vm.refreshIntervalSec)}s</span><a class="action-link" href="/report?pause=1">Pause refresh</a>`;
+  const apiLink = safeApiUrl
+    ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>`
+    : "";
+  return `<div class="flex-row" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${refreshPart}<a class="action-link" href="/">Live console</a>${apiLink}<a class="action-link" href="/healthz">Health</a></div>`;
+}
+
 /**
  * Render a self-contained, zero-CDN, XSS-safe standalone HTML report for `/report` or static CLI export.
  */
@@ -274,10 +294,7 @@ export function renderAutomationDashboardHtml(
     vm.refreshIntervalSec === null
       ? ""
       : `\n  <meta http-equiv="refresh" content="${escapeHtml(vm.refreshIntervalSec)}">`;
-  const liveControls =
-    vm.refreshIntervalSec !== null || safeApiUrl !== null
-      ? `<div class="flex-row" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${vm.refreshIntervalSec === null ? "" : `<span class="badge badge-ok">Auto-refresh: ${escapeHtml(vm.refreshIntervalSec)}s</span><a class="action-link" href="/report">Pause refresh</a>`}<a class="action-link" href="/">Live console</a>${safeApiUrl ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>` : ""}<a class="action-link" href="/healthz">Health</a></div>`
-      : "";
+  const liveControls = renderReportLiveControls(vm, safeApiUrl, Boolean(options.served));
 
   return `<!doctype html>
 <html lang="en" data-theme="${escapeHtml(vm.theme)}" data-accent="emerald" data-signals="semantic" data-density="comfortable">
