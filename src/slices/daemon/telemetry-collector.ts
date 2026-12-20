@@ -87,10 +87,6 @@ export interface TelemetryCollector {
 
 export { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents, mapWorkflowRunsToEvents };
 
-function distinctOutcomes(records: Record<string, unknown>[]) {
-  return dedupeAndMergeOutcomeRecords(records);
-}
-
 function collectFailedSpanRunIds(records: readonly Record<string, unknown>[]): Set<string> {
   const failed = new Set<string>();
   const addRecord = (rec: Record<string, unknown>) => {
@@ -360,31 +356,15 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       combined.push(
         ...buildSnapshotPrCiHoldEvents(input.snapshots, input.observedAt, coveredCiHoldKeys),
       );
-
-      const activeSlots = input.snapshots.reduce(
-        (sum, s) => sum + (s.activeWipSlots ?? s.prs.filter((p) => !p.isDraft).length),
-        0,
-      );
-      const maxConcurrent = input.snapshots.reduce(
-        (sum, s) => sum + (s.maxConcurrent ?? DEFAULT_MAX_CONCURRENT),
-        0,
-      );
-      concurrencyHistory.push(
-        Object.freeze({
-          kind: "concurrency-sample",
-          activeSlots,
-          maxConcurrent: Math.max(1, maxConcurrent),
-          recordedAt: input.observedAt,
-        }),
-      );
-      if (concurrencyHistory.length > MAX_CONCURRENCY_HISTORY) {
-        concurrencyHistory.shift();
-      }
-      combined.push(...concurrencyHistory);
+      let activeSlots = 0;
+      let maxConcurrent = 0;
+      const repoSamples: Record<string, unknown>[] = [];
       for (const snap of input.snapshots) {
         const snapMax = snap.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
         const snapActive = snap.activeWipSlots ?? snap.prs.filter((p) => !p.isDraft).length;
-        combined.push(
+        activeSlots += snapActive;
+        maxConcurrent += snapMax;
+        repoSamples.push(
           Object.freeze({
             kind: "concurrency-sample",
             scope: "repo",
@@ -395,9 +375,19 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
           }),
         );
       }
+      concurrencyHistory.push(
+        Object.freeze({
+          kind: "concurrency-sample",
+          activeSlots,
+          maxConcurrent: Math.max(1, maxConcurrent),
+          recordedAt: input.observedAt,
+        }),
+      );
+      if (concurrencyHistory.length > MAX_CONCURRENCY_HISTORY) concurrencyHistory.shift();
+      combined.push(...concurrencyHistory, ...repoSamples);
     }
 
-    return Object.freeze(distinctOutcomes(combined));
+    return Object.freeze(dedupeAndMergeOutcomeRecords(combined));
   }
 
   return Object.freeze({

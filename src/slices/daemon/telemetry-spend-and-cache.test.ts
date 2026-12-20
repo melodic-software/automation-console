@@ -1062,6 +1062,18 @@ test("artifact collector rotates repo order across cycles and still emits cached
       }),
     },
   ]);
+  const zip2 = buildTestZip([
+    {
+      name: "lane-outcome.json",
+      content: JSON.stringify({
+        kind: "lane-outcome",
+        lane: "pr-security",
+        stage: "security",
+        outcome: "success",
+        recordedAt: "2026-12-16T04:01:00Z",
+      }),
+    },
+  ]);
   const downloadedByRepo = { bad: 0, good: 0 };
   let goodHasNewArtifact = false;
 
@@ -1069,14 +1081,14 @@ test("artifact collector rotates repo order across cycles and still emits cached
     cacheFilePath: null,
     repoConcurrency: 1,
     maxColdArtifactsPerRepo: 5,
-    maxColdArtifactsPerCycle: 1,
+    maxColdArtifactsPerCycle: 2,
     client: createGitHubEtagClient({
       token: "ghs_test_token",
       fetchImpl: async (url) => {
         const u = String(url);
         if (u.includes("/repos/acme/bad/actions/artifacts?")) {
           return Response.json({
-            total_count: 1,
+            total_count: 2,
             artifacts: [
               {
                 id: 3001,
@@ -1087,6 +1099,15 @@ test("artifact collector rotates repo order across cycles and still emits cached
                 archive_download_url:
                   "https://api.github.com/repos/acme/bad/actions/artifacts/3001/zip",
               },
+              {
+                id: 3002,
+                name: "automation-telemetry-3002-1",
+                expired: false,
+                created_at: "2026-12-16T04:04:00Z",
+                workflow_run: { id: 3002, run_attempt: 1 },
+                archive_download_url:
+                  "https://api.github.com/repos/acme/bad/actions/artifacts/3002/zip",
+              },
             ],
           });
         }
@@ -1095,13 +1116,13 @@ test("artifact collector rotates repo order across cycles and still emits cached
             ...(goodHasNewArtifact
               ? [
                   {
-                    id: 4002,
-                    name: "automation-telemetry-4002-1",
+                    id: 4003,
+                    name: "automation-telemetry-4003-1",
                     expired: false,
-                    created_at: "2026-12-16T04:06:00Z",
-                    workflow_run: { id: 4002, run_attempt: 1 },
+                    created_at: "2026-12-16T04:07:00Z",
+                    workflow_run: { id: 4003, run_attempt: 1 },
                     archive_download_url:
-                      "https://api.github.com/repos/acme/good/actions/artifacts/4002/zip",
+                      "https://api.github.com/repos/acme/good/actions/artifacts/4003/zip",
                   },
                 ]
               : []),
@@ -1114,16 +1135,29 @@ test("artifact collector rotates repo order across cycles and still emits cached
               archive_download_url:
                 "https://api.github.com/repos/acme/good/actions/artifacts/4001/zip",
             },
+            {
+              id: 4002,
+              name: "automation-telemetry-4002-1",
+              expired: false,
+              created_at: "2026-12-16T04:04:00Z",
+              workflow_run: { id: 4002, run_attempt: 1 },
+              archive_download_url:
+                "https://api.github.com/repos/acme/good/actions/artifacts/4002/zip",
+            },
           ];
           return Response.json({ total_count: list.length, artifacts: list });
         }
-        if (u.endsWith("/3001/zip")) {
+        if (u.endsWith("/3001/zip") || u.endsWith("/3002/zip")) {
           downloadedByRepo.bad += 1;
           return new Response("forbidden", { status: 403 });
         }
-        if (u.endsWith("/4001/zip") || u.endsWith("/4002/zip")) {
+        if (u.endsWith("/4001/zip")) {
           downloadedByRepo.good += 1;
           return new Response(Buffer.from(zip), { status: 200 });
+        }
+        if (u.endsWith("/4002/zip") || u.endsWith("/4003/zip")) {
+          downloadedByRepo.good += 1;
+          return new Response(Buffer.from(zip2), { status: 200 });
         }
         return Response.json({ workflow_runs: [], pulls: [] });
       },
@@ -1138,7 +1172,7 @@ test("artifact collector rotates repo order across cycles and still emits cached
   assert.equal(downloadedByRepo.good, 0);
 
   await collector.collectCycle({ targets, snapshots: [], observedAt: "2026-12-16T04:11:00Z" });
-  assert.equal(downloadedByRepo.good, 1);
+  assert.equal(downloadedByRepo.good, 2);
 
   goodHasNewArtifact = true;
   const out = await collector.collectCycle({
@@ -1148,6 +1182,10 @@ test("artifact collector rotates repo order across cycles and still emits cached
   });
   assert.ok(
     out.some((r) => r.repository === "acme/good" && r.lane === "pr-review"),
-    "expected cached artifact record for acme/good to remain emitted when cycle cold budget is exhausted",
+    "expected first cached artifact record for acme/good to remain emitted when cycle cold budget is exhausted",
+  );
+  assert.ok(
+    out.some((r) => r.repository === "acme/good" && r.lane === "pr-security"),
+    "expected subsequent cached artifact records after the first cached item to remain emitted when cycle cold budget is exhausted",
   );
 });

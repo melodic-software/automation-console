@@ -116,13 +116,9 @@ function consumeColdArtifactSlot(
   return true;
 }
 
-function handleColdBudgetExhausted(
-  params: FetchPaginatedArtifactsParams,
-  notified: boolean,
-): boolean {
-  if (!notified) {
+function handleColdBudgetExhausted(params: FetchPaginatedArtifactsParams, notified: boolean) {
+  if (!notified)
     params.onLimit?.(params.repoKey, "Artifacts · per-cycle cold download budget reached");
-  }
   return true;
 }
 
@@ -136,7 +132,7 @@ function scanArtifactPage(
   let pageColdCount = 0;
   let hitColdLimit = false;
   let hitCacheCapacity = false;
-  let notifiedCycleBudget = false;
+  let hitCycleBudget = false;
   const maxEligible = params.maxEligibleArtifacts ?? Number.POSITIVE_INFINITY;
 
   for (const art of pageArtifacts) {
@@ -146,8 +142,7 @@ function scanArtifactPage(
     if (id === null) continue;
     const cached = Boolean(params.isArtifactCached?.(id));
     if (!cached && (params.coldBudget?.remaining ?? 1) <= 0) {
-      hitColdLimit = true;
-      notifiedCycleBudget = handleColdBudgetExhausted(params, notifiedCycleBudget);
+      hitCycleBudget = handleColdBudgetExhausted(params, hitCycleBudget);
       continue;
     }
     state.seenIds.add(id);
@@ -166,6 +161,7 @@ function scanArtifactPage(
     pageEligibleCount,
     pageColdCount,
     hitColdLimit,
+    hitCycleBudget,
     hitCacheCapacity,
   };
 }
@@ -208,7 +204,8 @@ function shouldStopAfterArtifactPage(
     params.canStopOnAllCachedPage &&
     Boolean(params.isArtifactCached) &&
     scan.pageEligibleCount > 0 &&
-    scan.pageColdCount === 0;
+    scan.pageColdCount === 0 &&
+    !scan.hitCycleBudget;
   const reachedEnd =
     !scan.hasFreshNonExpiredOnPage ||
     allCachedStop ||
@@ -229,15 +226,19 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
   };
   const basePath = `/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}/actions/artifacts`;
 
+  let anyCycleBudgetHit = false;
   for (let page = 1; page <= params.maxArtifactPages; page += 1) {
     const fetched = await fetchArtifactPage(params, basePath, page);
     if (!fetched) return { items: state.eligible, completedFullScan: false };
-    if (fetched.artifacts.length === 0) return { items: state.eligible, completedFullScan: true };
-
+    if (fetched.artifacts.length === 0) {
+      return { items: state.eligible, completedFullScan: !anyCycleBudgetHit };
+    }
     const scan = scanArtifactPage(fetched.artifacts, params, state);
+    if (scan.hitCycleBudget) anyCycleBudgetHit = true;
     if (scan.hitColdLimit) return { items: state.eligible, completedFullScan: false };
-    if (scan.hitCacheCapacity) return { items: state.eligible, completedFullScan: true };
-
+    if (scan.hitCacheCapacity) {
+      return { items: state.eligible, completedFullScan: !anyCycleBudgetHit };
+    }
     const decision = shouldStopAfterArtifactPage(
       params,
       scan,
@@ -245,13 +246,15 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
       fetched.artifacts.length,
       fetched.totalCount,
     );
-    if (decision === "complete") return { items: state.eligible, completedFullScan: true };
+    if (decision === "complete") {
+      return { items: state.eligible, completedFullScan: !anyCycleBudgetHit };
+    }
     if (decision === "limit") {
       params.onLimit?.(params.repoKey, `Artifacts · ${page} pages searched`);
       return { items: state.eligible, completedFullScan: false };
     }
   }
-  return { items: state.eligible, completedFullScan: true };
+  return { items: state.eligible, completedFullScan: !anyCycleBudgetHit };
 }
 
 async function downloadSingleArtifact(
@@ -373,20 +376,15 @@ export async function collectRepoArtifactsBatch(
     spanRunIds: new Set<string>(),
     laneOutcomeRunIds: new Set<string>(),
   };
-
   const { items: eligible, completedFullScan } = await fetchPaginatedEligibleArtifacts({
     ...params,
     canStopOnAllCachedPage: isRepoBacklogDrained(client, repoKey, cutoffMs),
     isArtifactCached: (id) => getCachedArtifact(id) !== undefined,
   });
-
   const { resolvedById, allDownloadsCached } = await resolveArtifactEntries(params, eligible);
-  if (completedFullScan && allDownloadsCached) {
+  if (completedFullScan && allDownloadsCached)
     setRepoBacklogDrained(client, repoKey, cutoffMs, true);
-  } else if (!completedFullScan) {
-    setRepoBacklogDrained(client, repoKey, cutoffMs, false);
-  }
-
+  else if (!completedFullScan) setRepoBacklogDrained(client, repoKey, cutoffMs, false);
   const emittedIds = new Set<number>();
   for (const item of eligible) {
     const entry = resolvedById.get(item.id);
