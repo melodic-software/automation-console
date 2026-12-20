@@ -754,7 +754,6 @@ test("collection view summarizes repeated coverage gaps in table cells while kee
   const vm = buildDashboardViewModel(
     {
       status: {
-        kind: "fleet-status",
         observedAt,
         summary: {
           repoCount: 1,
