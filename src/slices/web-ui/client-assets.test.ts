@@ -241,3 +241,15 @@ test("POST /settings redirects with flash query param for browser HTML accepts o
     server.closeAllConnections();
   }
 });
+
+test("navigation.js syncs persistent nav repo links and hil.js navigates to Live & HIL before prefilling", () => {
+  const router = createClientAssetRouter();
+  const nav = router.resolveAsset("/app/navigation.js");
+  const hil = router.resolveAsset("/app/hil.js");
+  assert.ok(nav && hil);
+  assert.match(nav.body, /#topics a\[href\].*\.brand.*footer a\[href\]/u);
+  assert.match(nav.body, /addEventListener\("ac:navigate"/u);
+  assert.match(hil.body, /pendingPrefill/u);
+  assert.match(hil.body, /new URL\("\/\?view=live"/u);
+  assert.match(hil.body, /new CustomEvent\("ac:navigate"/u);
+});

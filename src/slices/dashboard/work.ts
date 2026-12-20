@@ -8,7 +8,7 @@ import { categoryLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { inScope, repositorySpans, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
-import { type Query, target } from "./query.ts";
+import { type Query, rawTarget, target } from "./query.ts";
 import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
 import { issueCount, renderReposHub, repositories } from "./repos-view.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
@@ -282,7 +282,7 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
       group: q.repo ? (primaryAlert?.severity ?? "None") : repoShort,
       prCommandItem: {
         label: `${repoShort} ${prLabel}`,
-        href: target(q, "pulls", { tab: "pulls", open: repo + pr }),
+        href: rawTarget(q, "pulls", { tab: "pulls", open: repo + pr }),
       },
       cells: [prLabel, badge(info.status, info.tone), ...middle, info.concise, actions],
       fields: {

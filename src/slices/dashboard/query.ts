@@ -175,15 +175,19 @@ function serializeEntries(q: Query): [string, string][] {
   return out;
 }
 
-export function url(q: Query, patch: Partial<Query> = {}): string {
+function rawUrl(q: Query, patch: Partial<Query> = {}): string {
   const merged: Query = { ...q, ...patch };
   const qs = new URLSearchParams(serializeEntries(merged)).toString();
-  return esc(qs ? `/?${qs}` : "/");
+  return qs ? `/?${qs}` : "/";
 }
 
-export function target(q: Query, hub: HubId, patch: Partial<Query> = {}): string {
+export function url(q: Query, patch: Partial<Query> = {}): string {
+  return esc(rawUrl(q, patch));
+}
+
+export function rawTarget(q: Query, hub: HubId, patch: Partial<Query> = {}): string {
   const tab = patch.tab ?? HUB_DEFAULT_TABS[hub];
-  return url(q, {
+  return rawUrl(q, {
     hub,
     view: hub,
     tab,
@@ -195,6 +199,10 @@ export function target(q: Query, hub: HubId, patch: Partial<Query> = {}): string
     flash: "",
     ...patch,
   });
+}
+
+export function target(q: Query, hub: HubId, patch: Partial<Query> = {}): string {
+  return esc(rawTarget(q, hub, patch));
 }
 
 export function hidden(q: Query, exclude: readonly (keyof Query)[]): string {

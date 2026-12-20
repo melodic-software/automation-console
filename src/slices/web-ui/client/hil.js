@@ -10,6 +10,7 @@ let sessionState = {
   allowedIssueFields: {},
 };
 let pendingAction = null;
+let pendingPrefill = null;
 let sessionLoaded = false;
 
 function byId(id) {
@@ -220,6 +221,11 @@ function hydrateHilControls() {
   syncWorkflowsForSelectedRepo();
   syncSignalChoices();
   syncValidationState();
+  if (pendingPrefill) {
+    const queued = pendingPrefill;
+    pendingPrefill = null;
+    prefillHil(queued);
+  }
 }
 
 function applySessionPayload(data) {
@@ -267,6 +273,16 @@ export function syncHilRepoScope(repo) {
 }
 
 export function prefillHil(opts = {}) {
+  const panel = byId("hil-controls");
+  if (!(panel instanceof HTMLElement)) {
+    pendingPrefill = { ...opts };
+    const next = new URL("/?view=live", window.location.origin);
+    const repo = opts.repository || (hilHooks.getActiveRepoScope?.() ?? "");
+    if (repo) next.searchParams.set("repo", repo);
+    const navEv = new CustomEvent("ac:navigate", { cancelable: true, detail: { href: next.href } });
+    if (window.dispatchEvent(navEv)) window.location.assign(next.href);
+    return;
+  }
   if (opts.repository) syncHilRepoScope(opts.repository);
   const kind = byId("hil-signal-kind");
   if (kind instanceof HTMLSelectElement && opts.targetKind) kind.value = opts.targetKind;
@@ -275,8 +291,7 @@ export function prefillHil(opts = {}) {
   if (num instanceof HTMLInputElement && cleanNum !== null) num.value = String(cleanNum);
   syncSignalChoices();
   syncValidationState();
-  const panel = byId("hil-controls");
-  if (panel instanceof HTMLElement) panel.scrollIntoView({ block: "nearest" });
+  panel.scrollIntoView({ block: "nearest" });
 }
 
 function handleDispatchSubmit() {

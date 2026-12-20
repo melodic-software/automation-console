@@ -82,6 +82,27 @@ function updateActiveNavLink(activeHub) {
   }
 }
 
+function syncScopedNavLinks(repo) {
+  for (const el of document.querySelectorAll(
+    "#topics a[href], a.brand[href], .brand a[href], footer a[href]",
+  )) {
+    if (
+      !(el instanceof HTMLAnchorElement) ||
+      el.hasAttribute("data-clear-scope") ||
+      el.hasAttribute("data-scope-clear") ||
+      el.hasAttribute("data-no-spa")
+    ) {
+      continue;
+    }
+    const raw = el.getAttribute("href") ?? "";
+    if (!(raw === "/" || raw.startsWith("/?") || raw.startsWith("/trends.html"))) continue;
+    const next = new URL(raw, window.location.origin);
+    if (repo) next.searchParams.set("repo", repo);
+    else next.searchParams.delete("repo");
+    el.setAttribute("href", `${next.pathname}${next.search}${next.hash}`);
+  }
+}
+
 function syncScopeControls(repo) {
   document.body.dataset.scopeRepo = repo;
   for (const sel of document.querySelectorAll("[data-scope-select]")) {
@@ -89,6 +110,7 @@ function syncScopeControls(repo) {
   }
   const clearBtn = document.querySelector("[data-scope-clear]");
   if (clearBtn instanceof HTMLElement) clearBtn.hidden = !repo;
+  syncScopedNavLinks(repo);
 }
 
 function focusUrlHash(hash) {
@@ -326,5 +348,12 @@ export function initNavigation(onSwap) {
 
   window.addEventListener("popstate", () => {
     void navigateTo(window.location.href, { pushState: false });
+  });
+
+  window.addEventListener("ac:navigate", (ev) => {
+    const href = ev instanceof CustomEvent ? ev.detail?.href : "";
+    if (typeof href !== "string" || !href) return;
+    ev.preventDefault();
+    void navigateTo(href);
   });
 }

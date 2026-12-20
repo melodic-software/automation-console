@@ -197,6 +197,17 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   const pullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls"), { liveConsole: true });
   assert.match(pullsHtml, /class="btn-secondary btn-sm" data-hil-prefill/u);
   assert.match(pullsHtml, /class="btn-secondary btn-sm" data-save-preset/u);
+  assert.match(pullsHtml, /data-pr-href="\/\?view=pulls&amp;open=acme%2Falpha%2342"/u);
+  assert.doesNotMatch(pullsHtml, /&amp;amp;/u);
+
+  const scopedPullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls&repo=acme/alpha"), {
+    liveConsole: true,
+  });
+  assert.match(
+    scopedPullsHtml,
+    /data-pr-href="\/\?view=pulls&amp;repo=acme%2Falpha&amp;open=acme%2Falpha%2342"/u,
+  );
+  assert.doesNotMatch(scopedPullsHtml, /&amp;amp;/u);
 
   const css = buildMonitorStylesheet();
   assert.match(css, /@media \(min-width: 60\.01rem\)[\s\S]*?\.menu-toggle, \.rail-close/u);

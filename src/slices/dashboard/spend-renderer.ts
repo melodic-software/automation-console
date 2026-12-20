@@ -9,8 +9,6 @@ import { categoryLabel, formatUsd, pluralize, toneLabel } from "./copy-vocabular
 import { formatCompactCount, formatPercent, type MetricTone } from "./formatters.ts";
 import { escapeHtml, tonePillClass } from "./section-renderers.ts";
 
-export { formatUsd };
-
 function renderCategoryCard(
   id: string,
   label: string,
