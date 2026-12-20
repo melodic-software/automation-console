@@ -116,6 +116,16 @@ function consumeColdArtifactSlot(
   return true;
 }
 
+function handleColdBudgetExhausted(
+  params: FetchPaginatedArtifactsParams,
+  notified: boolean,
+): boolean {
+  if (!notified) {
+    params.onLimit?.(params.repoKey, "Artifacts · per-cycle cold download budget reached");
+  }
+  return true;
+}
+
 function scanArtifactPage(
   pageArtifacts: readonly Record<string, unknown>[],
   params: FetchPaginatedArtifactsParams,
@@ -127,6 +137,7 @@ function scanArtifactPage(
   let hitColdLimit = false;
   let hitCacheCapacity = false;
   let notifiedCycleBudget = false;
+  const maxEligible = params.maxEligibleArtifacts ?? Number.POSITIVE_INFINITY;
 
   for (const art of pageArtifacts) {
     if (!isEligibleFreshArtifact(art, params.cutoffMs)) continue;
@@ -134,31 +145,21 @@ function scanArtifactPage(
     const id = getTelemetryArtifactId(art, state.seenIds);
     if (id === null) continue;
     const cached = Boolean(params.isArtifactCached?.(id));
-    if (!cached && params.coldBudget && params.coldBudget.remaining <= 0) {
+    if (!cached && (params.coldBudget?.remaining ?? 1) <= 0) {
       hitColdLimit = true;
-      if (!notifiedCycleBudget) {
-        notifiedCycleBudget = true;
-        params.onLimit?.(params.repoKey, "Artifacts · per-cycle cold download budget reached");
-      }
+      notifiedCycleBudget = handleColdBudgetExhausted(params, notifiedCycleBudget);
       continue;
     }
     state.seenIds.add(id);
     state.eligible.push({ id, art });
     pageEligibleCount += 1;
-    const reachedCacheCap =
-      params.maxEligibleArtifacts !== undefined &&
-      state.eligible.length >= params.maxEligibleArtifacts;
+    const reachedCacheCap = state.eligible.length >= maxEligible;
     if (!cached) {
       pageColdCount += 1;
-      if (consumeColdArtifactSlot(params, state, reachedCacheCap)) {
-        hitColdLimit = true;
-        break;
-      }
+      hitColdLimit = consumeColdArtifactSlot(params, state, reachedCacheCap);
     }
-    if (reachedCacheCap) {
-      hitCacheCapacity = true;
-      break;
-    }
+    hitCacheCapacity = reachedCacheCap;
+    if (hitColdLimit || hitCacheCapacity) break;
   }
   return {
     hasFreshNonExpiredOnPage,
@@ -338,22 +339,23 @@ async function resolveArtifactEntries(
   const { client, artifactConcurrency, getCachedArtifact } = params;
   const resolvedById = new Map<number, CachedArtifactEntry>();
   const unseen: EligibleArtifactItem[] = [];
+  const canDownload = client.hasToken && typeof client.downloadBinary === "function";
   let allDownloadsCached = true;
   for (const item of eligible) {
     const cached = getCachedArtifact(item.id);
     if (cached) resolvedById.set(item.id, cached);
-    else if (client.hasToken && typeof client.downloadBinary === "function") unseen.push(item);
+    else if (canDownload) unseen.push(item);
     else allDownloadsCached = false;
   }
-  if (unseen.length > 0) {
-    const downloaded = await runWithConcurrency(unseen, artifactConcurrency, async (item) => ({
-      id: item.id,
-      entry: await downloadSingleArtifact(params, item.art, item.id),
-    }));
-    for (const item of downloaded) {
-      if (item.entry) resolvedById.set(item.id, item.entry);
-      else if (getCachedArtifact(item.id) === undefined) allDownloadsCached = false;
-    }
+  const downloaded = unseen.length
+    ? await runWithConcurrency(unseen, artifactConcurrency, async (item) => ({
+        id: item.id,
+        entry: await downloadSingleArtifact(params, item.art, item.id),
+      }))
+    : [];
+  for (const item of downloaded) {
+    if (item.entry) resolvedById.set(item.id, item.entry);
+    else if (getCachedArtifact(item.id) === undefined) allDownloadsCached = false;
   }
   return { resolvedById, allDownloadsCached };
 }
