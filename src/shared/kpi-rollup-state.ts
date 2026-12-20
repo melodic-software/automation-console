@@ -5,13 +5,14 @@
 
 import { createSpendBreakdownAccumulator } from "./kpi-spend-accumulator.ts";
 import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
+import { isSubscriptionIncludedCost } from "./telemetry-entity.ts";
 
 export function ratio(numerator: number, denominator: number): number {
   if (denominator <= 0) return 0;
   return Math.round((numerator / denominator) * 10_000) / 10_000;
 }
 
-export function nonNegNum(value: unknown): number {
+function nonNegNum(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
@@ -42,6 +43,7 @@ function readEventUsage(ev: Record<string, unknown>) {
       output: 0,
       cacheRead: 0,
       cacheCreation: nonNegNum(ev.cacheCreationTokens),
+      reasoning: nonNegNum(ev.reasoningTokens),
     };
   }
   return {
@@ -56,6 +58,9 @@ function readEventUsage(ev: Record<string, unknown>) {
         usage.cache_creation_input_tokens ??
         ev.cacheCreationTokens,
     ),
+    reasoning: nonNegNum(
+      usage.reasoning ?? usage.reasoningTokens ?? usage.reasoning_tokens ?? ev.reasoningTokens,
+    ),
   };
 }
 
@@ -68,7 +73,7 @@ export function createRollupState() {
     seenRunKeys: new Set<string>(),
     runHasSkip: new Set<string>(),
     runHasNonSkip: new Set<string>(),
-    seenExecutionKeys: new Set<string>(),
+    seenExecutionRunByKey: new Map<string, string>(),
     repeatedRunKeys: new Set<string>(),
     tokensByRun: new Map<string, number>(),
     spendAcc: createSpendBreakdownAccumulator(),
@@ -87,9 +92,12 @@ export function createRollupState() {
     totalOutputTokens: 0,
     totalCacheReadTokens: 0,
     totalCacheCreationTokens: 0,
+    totalReasoningTokens: 0,
     peakLegTokens: 0,
     peakRunTokens: 0,
     totalCostUsd: 0,
+    meteredCostUsd: 0,
+    subscriptionIncludedCostUsd: 0,
     totalMerges: 0,
     autonomousMerges: 0,
     laneEligibleMerges: 0,
@@ -123,16 +131,26 @@ export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>
   }
 
   if (workflowRunKey !== null) {
-    const lane = readCleanId(ev.lane);
+    const lane = readCleanId(ev.lane) || readCleanId(ev.workflow);
     const stage = readCleanId(ev.stage);
-    const legOrSpan =
-      readFirstId(ev, ["legId", "leg_id", "leg", "shard", "shardId", "shard_id"]) ||
-      readFirstId(ev, ["spanId", "span_id"]);
-    const executionKey = `${repoPrefix}:${lane}:${runId}:${legOrSpan}:${stage}`;
-    if (state.seenExecutionKeys.has(executionKey)) {
-      state.repeatedRunKeys.add(workflowRunKey);
+    const entityKind = readCleanId(ev.entityKind);
+    const entityId = readCleanId(ev.entityId);
+    const headSha = readFirstId(ev, ["headSha", "head_sha"]);
+    if (entityId !== "" || headSha !== "") {
+      const executionKey = JSON.stringify([
+        repoPrefix,
+        lane || stage,
+        entityKind,
+        entityId,
+        headSha,
+      ]);
+      const firstRunKey = state.seenExecutionRunByKey.get(executionKey);
+      if (firstRunKey !== undefined && firstRunKey !== workflowRunKey) {
+        state.repeatedRunKeys.add(workflowRunKey);
+      } else if (firstRunKey === undefined) {
+        state.seenExecutionRunByKey.set(executionKey, workflowRunKey);
+      }
     }
-    state.seenExecutionKeys.add(executionKey);
   }
 
   const u = readEventUsage(ev);
@@ -141,6 +159,7 @@ export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>
     state.totalOutputTokens += u.output;
     state.totalCacheReadTokens += u.cacheRead;
     state.totalCacheCreationTokens += u.cacheCreation;
+    state.totalReasoningTokens += u.reasoning;
     const legTokens = u.input + u.output;
     if (legTokens > state.peakLegTokens) state.peakLegTokens = legTokens;
     if (workflowRunKey !== null) {
@@ -150,12 +169,20 @@ export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>
     } else if (legTokens > state.peakRunTokens) {
       state.peakRunTokens = legTokens;
     }
-  } else if (u.cacheCreation > 0) {
-    state.totalCacheCreationTokens += u.cacheCreation;
+  } else {
+    if (u.cacheCreation > 0) state.totalCacheCreationTokens += u.cacheCreation;
+    if (u.reasoning > 0) state.totalReasoningTokens += u.reasoning;
   }
 
   const costUsd = nonNegNum(ev.costUsd);
   state.totalCostUsd += costUsd;
+  if (costUsd > 0) {
+    if (isSubscriptionIncludedCost(ev.costSource, ev.credential)) {
+      state.subscriptionIncludedCostUsd += costUsd;
+    } else {
+      state.meteredCostUsd += costUsd;
+    }
+  }
   state.spendAcc.record(ev, {
     workflowRunKey,
     inputTokens: u.input,

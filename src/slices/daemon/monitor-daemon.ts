@@ -8,6 +8,7 @@ import type {
   RepoConventionSummary,
   RepoMainRedBreakdown,
   RepoSnapshotInput,
+  SnapshotRunRecord,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { resolveSiblingStatePath } from "./artifact-disk-cache.ts";
@@ -93,6 +94,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let lastWorktrees: WorktreeAuditReport | null = null;
   let lastMainRedDurationMs: number | null = null;
   let lastMainRedByRepo: readonly RepoMainRedBreakdown[] = Object.freeze([]);
+  let lastRecentRuns: readonly SnapshotRunRecord[] = Object.freeze([]);
   let cycleCount = 0;
   let timing: Partial<CollectorMetadata> = {};
   let rollupHistory: readonly KpiRollup[] = Object.freeze([]);
@@ -228,6 +230,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       lastMainRedByRepo = reports.mainRed.mainRedByRepo;
       bottlenecksReport = reports.bottlenecks;
       traceReport = reports.traces;
+      lastRecentRuns = reports.recentRuns;
       rollupHistory = reports.history;
       const completedAt = new Date(nowMs()).toISOString();
       const lastSuccessAt =
@@ -314,6 +317,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       collector,
       mainRedDurationMs: lastMainRedDurationMs,
       mainRedByRepo: lastMainRedByRepo,
+      recentRuns: lastRecentRuns,
       tokenSource: resolved.source,
       errors: lastErrors,
       lastError,

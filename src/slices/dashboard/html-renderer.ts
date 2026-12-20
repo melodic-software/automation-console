@@ -43,7 +43,11 @@ function sanitizeRelativeHref(url: string | null): string | null {
 
 function renderStageCard(stage: StageMetricsSummary): string {
   const durationSummary =
-    stage.p90DurationMs === null ? "No spans yet" : `p90 ${formatDurationMs(stage.p90DurationMs)}`;
+    stage.p90DurationMs === null
+      ? stage.spanCount > 0
+        ? "unmeasured"
+        : "No spans yet"
+      : `p90 ${formatDurationMs(stage.p90DurationMs)}`;
   const statusDetail =
     stage.spanCount > 0
       ? [

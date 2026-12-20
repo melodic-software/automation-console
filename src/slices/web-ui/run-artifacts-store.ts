@@ -13,6 +13,7 @@ import type {
   SseEventEnvelope,
   WorkItemRef,
 } from "./console-types.ts";
+import type { DashboardSnapshot } from "./render-cache.ts";
 
 export const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 export const DEFAULT_MAX_TRANSCRIPT_BYTES = 1024 * 1024;
@@ -28,6 +29,7 @@ export interface RunArtifactsOptions {
   readonly maxTranscriptLines?: number | undefined;
   readonly maxResultBytes?: number | undefined;
   readonly getBufferedEvents?: (() => readonly SseEventEnvelope[]) | undefined;
+  readonly getSnapshot?: (() => DashboardSnapshot | null | undefined) | undefined;
   readonly readLifecycleEvents?:
     | ((filePath: string | undefined) => Record<string, unknown>[])
     | undefined;
@@ -261,7 +263,32 @@ export function buildRunSummary(
 
   const latestEvent = events.at(-1);
   const latestRunRef = isPlainObject(latestEvent?.runRef) ? latestEvent.runRef : null;
+  const latestMeta = isPlainObject(latestEvent?.dispatchMetadata)
+    ? latestEvent.dispatchMetadata
+    : null;
   const costObj = isPlainObject(resultObj?.cost) ? resultObj.cost : null;
+  const metaCostObj = isPlainObject(latestMeta?.cost) ? latestMeta.cost : null;
+  const metaModels = Array.isArray(latestMeta?.models) ? latestMeta.models : null;
+  const fallbackModel =
+    typeof latestMeta?.model === "string"
+      ? latestMeta.model
+      : typeof metaModels?.[0] === "string"
+        ? metaModels[0]
+        : null;
+  const fallbackDurationMs =
+    typeof latestMeta?.durationMs === "number"
+      ? latestMeta.durationMs
+      : typeof latestMeta?.duration_ms === "number"
+        ? latestMeta.duration_ms
+        : null;
+  const fallbackCostUsd =
+    typeof latestMeta?.costUsd === "number"
+      ? latestMeta.costUsd
+      : typeof latestMeta?.cost_usd === "number"
+        ? latestMeta.cost_usd
+        : typeof metaCostObj?.amountUsd === "number"
+          ? metaCostObj.amountUsd
+          : null;
   const workItemRef =
     (isPlainObject(resultObj?.workItemRef)
       ? (resultObj.workItemRef as unknown as WorkItemRef)
@@ -294,16 +321,22 @@ export function buildRunSummary(
         : typeof latestEvent?.status === "string"
           ? latestEvent.status
           : null,
-    harness: typeof resultObj?.harness === "string" ? resultObj.harness : null,
-    model: typeof resultObj?.model === "string" ? resultObj.model : null,
+    harness:
+      typeof resultObj?.harness === "string"
+        ? resultObj.harness
+        : typeof latestMeta?.harness === "string"
+          ? latestMeta.harness
+          : null,
+    model: typeof resultObj?.model === "string" ? resultObj.model : fallbackModel,
     recordedAt:
       typeof resultObj?.recordedAt === "string"
         ? resultObj.recordedAt
         : typeof latestEvent?.timestamp === "string"
           ? latestEvent.timestamp
           : null,
-    durationMs: typeof resultObj?.durationMs === "number" ? resultObj.durationMs : null,
-    costUsd: typeof costObj?.amountUsd === "number" ? costObj.amountUsd : null,
+    durationMs:
+      typeof resultObj?.durationMs === "number" ? resultObj.durationMs : fallbackDurationMs,
+    costUsd: typeof costObj?.amountUsd === "number" ? costObj.amountUsd : fallbackCostUsd,
     hasResult: resultObj !== null,
     hasTranscript,
     eventCount: events.length,

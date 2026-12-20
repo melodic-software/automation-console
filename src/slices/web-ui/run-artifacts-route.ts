@@ -22,6 +22,7 @@ import {
   resolveContainedRunDir,
 } from "./run-artifacts-store.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
+import { collectRunsFromSnapshot, isSyntheticCycleRunId } from "./snapshot-runs.ts";
 
 export {
   DEFAULT_MAX_RESULT_BYTES,
@@ -42,7 +43,7 @@ function listAllRuns(options: RunArtifactsOptions): RouteJsonResponse {
   const addEvent = (ev: Record<string, unknown>): void => {
     const runRef = isPlainObject(ev.runRef) ? ev.runRef : null;
     const runId = typeof runRef?.id === "string" ? runRef.id : "";
-    if (!RUN_ID_PATTERN.test(runId)) return;
+    if (!RUN_ID_PATTERN.test(runId) || isSyntheticCycleRunId(runId)) return;
     const list = eventsByRun.get(runId) ?? [];
     list.push(ev);
     eventsByRun.set(runId, list);
@@ -55,7 +56,8 @@ function listAllRuns(options: RunArtifactsOptions): RouteJsonResponse {
     addEvent(env.data);
   }
 
-  const discoveredIds = new Set<string>(eventsByRun.keys());
+  const snapshotRuns = collectRunsFromSnapshot(options.getSnapshot?.());
+  const discoveredIds = new Set<string>([...eventsByRun.keys(), ...snapshotRuns.keys()]);
   const dirMap = new Map<string, string>();
   if (options.runArtifactsDir && existsSync(options.runArtifactsDir)) {
     try {
@@ -83,8 +85,33 @@ function listAllRuns(options: RunArtifactsOptions): RouteJsonResponse {
       options,
       eventsByRun.get(runId) ?? [],
     );
-    const summary = buildRunSummary(runId, runDir, events);
-    if (summary) summaries.push(summary);
+    const localSummary = buildRunSummary(runId, runDir, events);
+    const snapSummary = snapshotRuns.get(runId);
+    if (localSummary && snapSummary) {
+      summaries.push({
+        ...snapSummary,
+        ...localSummary,
+        repository: localSummary.repository ?? snapSummary.repository,
+        stage: localSummary.stage ?? snapSummary.stage,
+        status: localSummary.status ?? snapSummary.status,
+        harness: localSummary.harness ?? snapSummary.harness,
+        model: localSummary.model ?? snapSummary.model,
+        recordedAt: localSummary.recordedAt ?? snapSummary.recordedAt,
+        durationMs: localSummary.durationMs ?? snapSummary.durationMs,
+        costUsd: localSummary.costUsd ?? snapSummary.costUsd,
+        runUrl: localSummary.runUrl ?? snapSummary.runUrl,
+        workItemRef: localSummary.workItemRef ?? snapSummary.workItemRef,
+        changeRef: localSummary.changeRef ?? snapSummary.changeRef,
+        deepLinks:
+          localSummary.deepLinks && localSummary.deepLinks.length > 0
+            ? localSummary.deepLinks
+            : snapSummary.deepLinks,
+      });
+    } else if (localSummary) {
+      summaries.push(localSummary);
+    } else if (snapSummary) {
+      summaries.push(snapSummary);
+    }
   }
   summaries.sort(
     (a, b) =>

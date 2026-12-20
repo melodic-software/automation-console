@@ -19,6 +19,7 @@ export const CONSOLE_CLIENT_SCRIPT = `(function () {
   ];
   var sessionToken = "";
   var sessionCaps = { dispatch: false, signal: false };
+  var runsRefreshTimer = null;
 
   function byId(id) { return document.getElementById(id); }
   function clearNode(node) { while (node.firstChild) node.removeChild(node.firstChild); }
@@ -118,9 +119,10 @@ export const CONSOLE_CLIENT_SCRIPT = `(function () {
         showInspector("Run " + runId, "Request failed", function (body) { body.appendChild(makeEl("p", "", String(err))); });
       });
   }
-  function makeInspectBtn(id, mode, label) {
+  function makeInspectBtn(id, mode, label, disabled) {
     var btn = makeEl("button", "", label);
     btn.type = "button";
+    if (disabled) btn.disabled = true;
     btn.addEventListener("click", function () { inspectRun(id, mode); });
     return btn;
   }
@@ -137,11 +139,16 @@ export const CONSOLE_CLIENT_SCRIPT = `(function () {
       var card = makeEl("div", "live-event-item");
       var head = makeEl("div", "live-event-head");
       head.appendChild(makeEl("strong", "", run.runId + " (" + (run.stage || "unknown") + " / " + (run.status || "unknown") + ")"));
-      if (run.repository) head.appendChild(makeEl("span", "note", run.repository));
+      var metaParts = [];
+      if (run.repository) metaParts.push(run.repository);
+      if (run.model) metaParts.push(run.model);
+      if (typeof run.durationMs === "number") metaParts.push((run.durationMs / 1000).toFixed(1) + "s");
+      if (typeof run.costUsd === "number") metaParts.push("$" + run.costUsd.toFixed(2));
+      if (metaParts.length > 0) head.appendChild(makeEl("span", "note", metaParts.join(" · ")));
       card.appendChild(head);
       var actions = makeEl("div", "live-links");
-      actions.appendChild(makeInspectBtn(run.runId, "transcript", "Transcript"));
-      actions.appendChild(makeInspectBtn(run.runId, "result", "Result"));
+      actions.appendChild(makeInspectBtn(run.runId, "transcript", "Transcript", !run.hasTranscript));
+      actions.appendChild(makeInspectBtn(run.runId, "result", "Result", !run.hasResult));
       if (run.runUrl) appendDeepLink(actions, "GitHub Run", run.runUrl);
       if (run.workItemRef && run.workItemRef.url) appendDeepLink(actions, "Work Item", run.workItemRef.url);
       if (run.changeRef && run.changeRef.url) appendDeepLink(actions, "PR", run.changeRef.url);
@@ -154,6 +161,13 @@ export const CONSOLE_CLIENT_SCRIPT = `(function () {
       .then(function (res) { return res.json(); })
       .then(function (payload) { if (payload && Array.isArray(payload.runs)) renderRuns(payload.runs); })
       .catch(function () {});
+  }
+  function scheduleLoadRuns() {
+    if (runsRefreshTimer !== null) return;
+    runsRefreshTimer = setTimeout(function () {
+      runsRefreshTimer = null;
+      loadRuns();
+    }, 500);
   }
   function appendLiveEvent(ev) {
     var list = byId("live-events-list");
@@ -283,7 +297,7 @@ export const CONSOLE_CLIENT_SCRIPT = `(function () {
       if (statusEl) { statusEl.textContent = "SSE Reconnecting..."; statusEl.className = "live-badge warn"; }
     });
     var onEvent = function (ev) {
-      try { appendLiveEvent(JSON.parse(ev.data)); loadRuns(); } catch (_) {}
+      try { appendLiveEvent(JSON.parse(ev.data)); scheduleLoadRuns(); } catch (_) {}
     };
     source.addEventListener("message", onEvent);
     for (var i = 0; i < LIFECYCLE_EVENTS.length; i += 1) {

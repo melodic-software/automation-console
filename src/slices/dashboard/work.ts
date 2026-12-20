@@ -74,7 +74,7 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
       "PRs / limit": wip + (r.defaultLimit ? " (default limit)" : ""),
       Coverage: r.stale ? "Stale" : r.gaps?.map((g) => g.reason).join(" · ") || "No gaps reported",
       "Last complete read": r.lastSuccessAt ?? "Unknown",
-      "Claimed / available": "Unknown · open PRs include drafts",
+      "Claimed / available": `${r.activeWipSlots} active / ${Math.max(0, r.maxConcurrent - r.activeWipSlots)} available${r.defaultLimit ? " (default limit)" : ""}`,
       "Ready issues": issueCount(r),
       "Next PR": r.frontierPr ? `#${r.frontierPr}` : "Not reported",
       "Oldest PR": duration(r.oldestPrAgeMs ?? null),

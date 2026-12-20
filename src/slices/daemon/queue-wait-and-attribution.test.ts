@@ -124,8 +124,16 @@ test("computeMainRedBreakdown attributes per-repo durations and merged intervals
     [...events, buildMainBranchCoverageEvent("acme/beta", "main", false, observedAt)],
     observedAt,
   );
-  assert.equal(incomplete.mainRedDurationMs, null);
-  assert.deepEqual(incomplete.mainRedByRepo, []);
+  assert.equal(incomplete.mainRedDurationMs, 600_000);
+  assert.equal(incomplete.mainRedByRepo.length, 1);
+  assert.equal(incomplete.mainRedByRepo[0]?.repository, "acme/alpha");
+
+  const allIncomplete = computeMainRedBreakdown(
+    [buildMainBranchCoverageEvent("acme/beta", "main", false, observedAt)],
+    observedAt,
+  );
+  assert.equal(allIncomplete.mainRedDurationMs, null);
+  assert.deepEqual(allIncomplete.mainRedByRepo, []);
 });
 
 test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait from job execution time", () => {
@@ -151,8 +159,8 @@ test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait 
     null,
   );
 
-  const events = mapWorkflowRunsToEvents(
-    [
+  const events = mapWorkflowRunsToEvents({
+    runs: [
       {
         id: 7001,
         name: "PR Require Checks",
@@ -167,7 +175,7 @@ test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait 
       },
       {
         id: 7002,
-        run_attempt: 2,
+        run_attempt: 1,
         name: "PR Require Checks",
         path: ".github/workflows/pr-require-checks.yml",
         html_url: "https://github.com/acme/api/actions/runs/7002",
@@ -178,33 +186,47 @@ test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait 
         run_started_at: "2026-12-09T10:17:00Z",
         updated_at: "2026-12-09T10:19:00Z",
       },
+      {
+        id: 7003,
+        run_attempt: 2,
+        name: "PR Require Checks",
+        path: ".github/workflows/pr-require-checks.yml",
+        html_url: "https://github.com/acme/api/actions/runs/7003",
+        status: "completed",
+        conclusion: "success",
+        event: "pull_request",
+        created_at: "2026-12-09T04:00:00Z",
+        run_started_at: "2026-12-09T10:17:00Z",
+        updated_at: "2026-12-09T10:19:00Z",
+      },
     ],
-    "acme/api",
-    new Set(),
-    new Set(),
-    "2026-12-09T10:30:00Z",
-  );
+    repoKey: "acme/api",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-09T10:30:00Z",
+  });
 
   const perfEvents = events.filter((e) => e.kind === "perf-check");
-  assert.equal(perfEvents.length, 2);
+  assert.equal(perfEvents.length, 3);
   assert.equal(perfEvents[0]?.durationMs, 90_000);
   assert.equal(perfEvents[0]?.execDurationMs, 90_000);
   assert.equal(perfEvents[0]?.queueWaitMs, 480_000);
   assert.equal(perfEvents[0]?.runAttempt, 1);
-  assert.equal(perfEvents[1]?.runAttempt, 2);
+  assert.equal(perfEvents[2]?.runAttempt, 2);
+  assert.equal(perfEvents[2]?.queueWaitMs, undefined);
 
   const queueEvents = events.filter((e) => e.kind === "runner-queue-wait");
   assert.equal(queueEvents.length, 2);
   assert.equal(queueEvents[0]?.queueWaitMs, 480_000);
   assert.equal(queueEvents[0]?.runAttempt, 1);
   assert.equal(queueEvents[1]?.queueWaitMs, 420_000);
-  assert.equal(queueEvents[1]?.runAttempt, 2);
+  assert.equal(queueEvents[1]?.runAttempt, 1);
 
   const report = analyzeBottlenecks({
     events,
     observedAt: "2026-12-09T10:30:00Z",
   });
-  assert.equal(report.kpiRollup.perfBudget.checksCount, 2);
+  assert.equal(report.kpiRollup.perfBudget.checksCount, 3);
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 0);
   assert.equal(report.runnerQueueWait?.sampleCount, 2);
   assert.equal(report.runnerQueueWait?.breachCount, 2);
@@ -350,11 +372,9 @@ test("fetchRepoSnapshot parses unattended-merge demotion issues and bottlenecks 
     ],
     events: [
       {
-        kind: "lane-outcome",
+        kind: "perf-check",
         repository: "acme/plugins",
-        lane: "eval-browser-dispatch",
-        stage: "evals",
-        outcome: "success",
+        workflow: "pr-require-checks",
         runId: 48642334702,
         durationMs: 1_200_000,
       },

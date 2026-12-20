@@ -19,6 +19,26 @@ export { formatKpiRollupNdjson, renderKpiRollupMarkdown };
 
 const DEFAULT_PERF_BUDGET_MS = 300_000;
 
+function minOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let best = values[0] as number;
+  for (let i = 1; i < values.length; i += 1) {
+    const v = values[i] as number;
+    if (v < best) best = v;
+  }
+  return best;
+}
+
+function maxOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let best = values[0] as number;
+  for (let i = 1; i < values.length; i += 1) {
+    const v = values[i] as number;
+    if (v > best) best = v;
+  }
+  return best;
+}
+
 /**
  * Compute deterministic nearest-rank percentile on non-negative finite numbers.
  */
@@ -85,8 +105,8 @@ export function computeKpiRollup(
       count: state.leadTimesMs.length,
       p50Ms: computePercentile(state.leadTimesMs, 50),
       p90Ms: computePercentile(state.leadTimesMs, 90),
-      minMs: state.leadTimesMs.length > 0 ? Math.min(...state.leadTimesMs) : null,
-      maxMs: state.leadTimesMs.length > 0 ? Math.max(...state.leadTimesMs) : null,
+      minMs: minOf(state.leadTimesMs),
+      maxMs: maxOf(state.leadTimesMs),
     }),
     workflowSkipRepeat: Object.freeze({
       totalRuns,
@@ -121,9 +141,12 @@ export function computeKpiRollup(
       totalOutputTokens: state.totalOutputTokens,
       totalCacheReadTokens: state.totalCacheReadTokens,
       totalCacheCreationTokens: state.totalCacheCreationTokens,
+      totalReasoningTokens: state.totalReasoningTokens,
       peakLegTokens: state.peakLegTokens,
       peakRunTokens: state.peakRunTokens,
       totalCostUsd: roundUsd(state.totalCostUsd),
+      meteredCostUsd: roundUsd(state.meteredCostUsd),
+      subscriptionIncludedCostUsd: roundUsd(state.subscriptionIncludedCostUsd),
     }),
     autonomousMerge: Object.freeze({
       totalMerges: state.totalMerges,
@@ -147,7 +170,7 @@ export function computeKpiRollup(
     perfBudget: Object.freeze({
       checksCount: state.perfDurationsMs.length,
       budgetBreaches: state.perfBudgetBreaches,
-      maxDurationMs: state.perfDurationsMs.length > 0 ? Math.max(...state.perfDurationsMs) : null,
+      maxDurationMs: maxOf(state.perfDurationsMs),
       p95DurationMs: computePercentile(state.perfDurationsMs, 95),
       budgetMs: perfBudgetMs,
     }),

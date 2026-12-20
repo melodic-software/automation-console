@@ -169,7 +169,7 @@ test("bottlenecks collapses duplicate failing check names and downgrades draft P
   );
 });
 
-test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, and top 10 slowest offenders", () => {
+test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, and up to 100 slowest deterministic offenders", () => {
   const events = [
     {
       kind: "perf-check",
@@ -184,7 +184,7 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
       durationMs: 300_000,
     },
     ...Array.from({ length: 12 }, (_, idx) => ({
-      kind: idx % 2 === 0 ? "perf-check" : "workflow-run",
+      kind: "perf-check",
       repository: idx % 3 === 0 ? "acme/api" : "acme/web",
       job: `job-slow-${String(idx + 1).padStart(2, "0")}`,
       durationMs: 310_000 + idx * 15_000,
@@ -202,7 +202,7 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
   assert.equal(perfFinding.repository, "fleet");
   assert.equal(perfFinding.metric, "perfBudget.durationMs");
   assert.equal(perfFinding.threshold, 300_000);
-  assert.equal(perfFinding.topOffenders?.length, 10);
+  assert.equal(perfFinding.topOffenders?.length, 12);
   assert.equal(perfFinding.topOffenders?.[0]?.job, "job-slow-12");
   assert.equal(perfFinding.topOffenders?.[0]?.repository, "acme/web");
   assert.equal(perfFinding.topOffenders?.[0]?.durationMs, 475_000);
@@ -266,14 +266,14 @@ test("bottlenecks deduplicates OTel checks lane-outcomes missing repository agai
   assert.equal(perfFinding.topOffenders?.[0]?.url, "https://github.com/acme/api/actions/runs/9001");
 });
 
-test("bottlenecks preserves distinct multi-shard agent-leg spans so breaching shards surface as offenders", () => {
+test("bottlenecks preserves distinct multi-shard deterministic check spans while excluding AI agent lanes from 5m check budget", () => {
   const report = analyzeBottlenecks({
     observedAt: "2026-12-09T12:00:00Z",
     events: [
       {
         kind: "lane-outcome",
-        lane: "code-review",
-        stage: "agent-leg",
+        lane: "checks-repo-code",
+        stage: "checks",
         outcome: "success",
         repository: "acme/api",
         runId: 9100,
@@ -282,13 +282,23 @@ test("bottlenecks preserves distinct multi-shard agent-leg spans so breaching sh
       },
       {
         kind: "lane-outcome",
-        lane: "code-review",
-        stage: "agent-leg",
+        lane: "checks-repo-code",
+        stage: "checks",
         outcome: "success",
         repository: "acme/api",
         runId: 9100,
         spanId: "aaaa000000000002",
         durationMs: 600_000,
+      },
+      {
+        kind: "lane-outcome",
+        lane: "code-review",
+        stage: "agent-leg",
+        outcome: "success",
+        repository: "acme/api",
+        runId: 9101,
+        spanId: "bbbb000000000001",
+        durationMs: 900_000,
       },
     ],
   });

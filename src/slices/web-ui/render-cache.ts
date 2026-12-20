@@ -10,6 +10,7 @@ import type {
   RateLimitBudgetState,
   RepoConventionSummary,
   RepoMainRedBreakdown,
+  SnapshotRunRecord,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
@@ -25,6 +26,7 @@ export interface DashboardSnapshot {
   readonly collector?: CollectorMetadata | null;
   readonly mainRedDurationMs?: number | null;
   readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
+  readonly recentRuns?: readonly SnapshotRunRecord[];
 }
 
 export interface CachedRenderState {
@@ -59,14 +61,20 @@ function isSameBudget(
   );
 }
 
+function isSameHistory(a: DashboardSnapshot["history"], b: DashboardSnapshot["history"]): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function createSnapshotRenderCache() {
   let renderCache: CachedRenderState | null = null;
   return (snap: DashboardSnapshot): CachedRenderState => {
     const collectorKey = JSON.stringify(snap.collector);
-    const history: DashboardSnapshot["history"] = Object.getOwnPropertyDescriptor(
-      snap,
-      "history",
-    )?.value;
+    const history: DashboardSnapshot["history"] = snap.history;
     if (
       renderCache &&
       renderCache.status === snap.status &&
@@ -75,7 +83,7 @@ export function createSnapshotRenderCache() {
       renderCache.worktrees === snap.worktrees &&
       isSameBudget(renderCache.budget, snap.budget) &&
       renderCache.repoConventions === snap.repoConventions &&
-      renderCache.history === history &&
+      isSameHistory(renderCache.history, history) &&
       renderCache.collectorKey === collectorKey &&
       renderCache.mainRedDurationMs === snap.mainRedDurationMs &&
       renderCache.mainRedByRepo === snap.mainRedByRepo

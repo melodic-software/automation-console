@@ -98,9 +98,15 @@ export function sanitizeKpiRollup(raw: KpiRollup, fallbackObservedAt: string): C
       totalOutputTokens: toFiniteNumber(tok.totalOutputTokens),
       totalCacheReadTokens: toFiniteNumber(tok.totalCacheReadTokens),
       totalCacheCreationTokens: toFiniteNumber(tok.totalCacheCreationTokens),
+      totalReasoningTokens: toFiniteNumber(tok.totalReasoningTokens),
       peakLegTokens: toFiniteNumber(tok.peakLegTokens),
       peakRunTokens: toFiniteNumber(tok.peakRunTokens),
-      totalCostUsd: toFiniteNumber(tok.totalCostUsd),
+      totalCostUsd: Math.max(0, toFiniteNumber(tok.totalCostUsd)),
+      meteredCostUsd: Math.max(
+        0,
+        toFiniteNumber(tok.meteredCostUsd, Math.max(0, toFiniteNumber(tok.totalCostUsd))),
+      ),
+      subscriptionIncludedCostUsd: Math.max(0, toFiniteNumber(tok.subscriptionIncludedCostUsd)),
     }),
     autonomousMerge: Object.freeze(
       (() => {
@@ -213,24 +219,48 @@ export function sanitizeFleetStatus(
 
 const VALID_SEVERITIES = new Set<BottleneckFinding["severity"]>(["high", "medium", "low"]);
 
+function toTrimmedOptional(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+}
+
+function toOptionalPositive(value: unknown): number | undefined {
+  const num = toNullableFiniteNumber(value);
+  return num !== null && num > 0 ? num : undefined;
+}
+
+function toOptionalNonNegative(value: unknown): number | undefined {
+  const num = toNullableFiniteNumber(value);
+  return num !== null && num >= 0 ? num : undefined;
+}
+
+function sanitizeSinglePerfOffender(entry: unknown): PerfBudgetOffender | null {
+  const rec = asRecord(entry);
+  const durationMs = toOptionalNonNegative(rec.durationMs);
+  if (durationMs === undefined) return null;
+  const budgetMs = toOptionalPositive(rec.budgetMs);
+  const url = toTrimmedOptional(rec.url);
+  const recordKind =
+    rec.recordKind === "job" || rec.recordKind === "run" ? rec.recordKind : undefined;
+  const queueWaitMs = toOptionalNonNegative(rec.queueWaitMs);
+  const interJobHopWaitMs = toOptionalNonNegative(rec.interJobHopWaitMs);
+  return Object.freeze({
+    job: toStr(rec.job, "unknown-check") || "unknown-check",
+    repository: toStr(rec.repository, "unknown") || "unknown",
+    durationMs,
+    ...(budgetMs === undefined ? {} : { budgetMs }),
+    ...(url === undefined ? {} : { url }),
+    ...(recordKind === undefined ? {} : { recordKind }),
+    ...(queueWaitMs === undefined ? {} : { queueWaitMs }),
+    ...(interJobHopWaitMs === undefined ? {} : { interJobHopWaitMs }),
+  });
+}
+
 function sanitizePerfOffenders(raw: unknown): readonly PerfBudgetOffender[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const out: PerfBudgetOffender[] = [];
   for (const entry of raw) {
-    const rec = asRecord(entry);
-    const budgetMs = toNullableFiniteNumber(rec.budgetMs);
-    const durationMs = toNullableFiniteNumber(rec.durationMs);
-    if (durationMs === null || durationMs < 0) continue;
-    const url = typeof rec.url === "string" && rec.url.trim() !== "" ? rec.url.trim() : undefined;
-    out.push(
-      Object.freeze({
-        job: toStr(rec.job, "unknown-check") || "unknown-check",
-        repository: toStr(rec.repository, "unknown") || "unknown",
-        durationMs,
-        ...(budgetMs !== null && budgetMs > 0 ? { budgetMs } : {}),
-        ...(url === undefined ? {} : { url }),
-      }),
-    );
+    const offender = sanitizeSinglePerfOffender(entry);
+    if (offender) out.push(offender);
   }
   return Object.freeze(out);
 }
@@ -287,6 +317,26 @@ export function sanitizeBottlenecksReport(
   });
 }
 
+function sanitizeTraceSpan(spEntry: unknown) {
+  const sp = asRecord(spEntry);
+  const repository = toTrimmedOptional(sp.repository);
+  const runId = toTrimmedOptional(sp.runId);
+  return Object.freeze({
+    spanId: toStr(sp.spanId),
+    parentSpanId: typeof sp.parentSpanId === "string" ? sp.parentSpanId : null,
+    name: toStr(sp.name, "span"),
+    stage: toStr(sp.stage),
+    lane: toStr(sp.lane),
+    status: toStr(sp.status, "unknown"),
+    durationMs: toNullableFiniteNumber(sp.durationMs),
+    recordedAt: toStr(sp.recordedAt),
+    ...(repository === undefined ? {} : { repository }),
+    ...(runId === undefined ? {} : { runId }),
+    ...(typeof sp.entityKind === "string" ? { entityKind: sp.entityKind } : {}),
+    ...(typeof sp.entityId === "string" ? { entityId: sp.entityId } : {}),
+  });
+}
+
 export function sanitizeTraceReport(
   raw: TraceQueryReport,
   fallbackObservedAt: string,
@@ -297,26 +347,7 @@ export function sanitizeTraceReport(
     rawTraces.map((entry) => {
       const tr = asRecord(entry);
       const rawSpans = Array.isArray(tr.spans) ? tr.spans : [];
-      const spans = Object.freeze(
-        rawSpans.map((spEntry) => {
-          const sp = asRecord(spEntry);
-          return Object.freeze({
-            spanId: toStr(sp.spanId),
-            parentSpanId: typeof sp.parentSpanId === "string" ? sp.parentSpanId : null,
-            name: toStr(sp.name, "span"),
-            stage: toStr(sp.stage),
-            lane: toStr(sp.lane),
-            status: toStr(sp.status, "unknown"),
-            durationMs: toNullableFiniteNumber(sp.durationMs),
-            recordedAt: toStr(sp.recordedAt),
-            ...(typeof sp.repository === "string" && sp.repository.trim() !== ""
-              ? { repository: sp.repository.trim() }
-              : {}),
-            ...(typeof sp.entityKind === "string" ? { entityKind: sp.entityKind } : {}),
-            ...(typeof sp.entityId === "string" ? { entityId: sp.entityId } : {}),
-          });
-        }),
-      );
+      const spans = Object.freeze(rawSpans.map(sanitizeTraceSpan));
       return Object.freeze({
         traceId: toStr(tr.traceId),
         entityKind: typeof tr.entityKind === "string" ? tr.entityKind : null,

@@ -23,8 +23,11 @@ import {
 } from "./rate-limit-tracker.ts";
 import { scrubToken } from "./token-provider.ts";
 
-const DEFAULT_MAX_ETAG_CACHE_ENTRIES = 512;
-const DEFAULT_MAX_ETAG_CACHE_BYTES = 16 * 1024 * 1024;
+const DEFAULT_MAX_ETAG_CACHE_ENTRIES = 4096;
+const DEFAULT_MAX_ETAG_CACHE_BYTES = 64 * 1024 * 1024;
+const DEFAULT_NEGATIVE_404_TTL_MS = 3_600_000;
+const MAX_NEGATIVE_404_ENTRIES = 4096;
+const WORKFLOW_404_ROUTE_RE = /\/actions\/workflows\//u;
 
 export interface GitHubEtagClientOptions {
   readonly apiBaseUrl?: string;
@@ -36,6 +39,7 @@ export interface GitHubEtagClientOptions {
   readonly maxRetryDelayMs?: number;
   readonly maxEtagCacheEntries?: number;
   readonly maxEtagCacheBytes?: number;
+  readonly negative404TtlMs?: number;
   readonly requestTimeoutMs?: number;
   readonly binaryTimeoutMs?: number;
   /** Refuse requests while a pool's known remaining budget is below this count (0 disables). */
@@ -114,6 +118,11 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
       : DEFAULT_MAX_ETAG_CACHE_BYTES;
 
   const etagCache = createLruCache<string, EtagCacheEntry>(maxEtagCacheEntries, maxEtagCacheBytes);
+  const negative404TtlMs = Math.max(
+    0,
+    Math.trunc(options.negative404TtlMs ?? DEFAULT_NEGATIVE_404_TTL_MS),
+  );
+  const negative404Cache = new Map<string, number>();
   const etagStore = createEtagDiskStore(
     options.etagCacheFilePath?.trim() || null,
     options.onWarning,
@@ -141,6 +150,17 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     readonly status: number;
   }> {
     const cached = req.useEtagCache ? etagCache.get(req.url) : undefined;
+    const isNegativeCacheable =
+      req.method === "GET" && negative404TtlMs > 0 && WORKFLOW_404_ROUTE_RE.test(req.routeLabel);
+    if (isNegativeCacheable) {
+      const expiresAt = negative404Cache.get(req.url);
+      if (expiresAt !== undefined) {
+        if (expiresAt > nowMs()) {
+          throw new Error(scrubToken(`GitHub API HTTP 404 on ${req.routeLabel}`, token));
+        }
+        negative404Cache.delete(req.url);
+      }
+    }
 
     for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
       const now = nowMs();
@@ -268,6 +288,14 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
         blockedUntilMs = nowMs() + plan.delayMs;
         await sleep(plan.delayMs);
         continue;
+      }
+
+      if (outcome.status === 404 && isNegativeCacheable) {
+        if (negative404Cache.size >= MAX_NEGATIVE_404_ENTRIES) {
+          const oldestKey = negative404Cache.keys().next().value;
+          if (oldestKey !== undefined) negative404Cache.delete(oldestKey);
+        }
+        negative404Cache.set(req.url, nowMs() + negative404TtlMs);
       }
 
       throw new Error(scrubToken(`GitHub API HTTP ${outcome.status} on ${req.routeLabel}`, token));

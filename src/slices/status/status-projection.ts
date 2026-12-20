@@ -110,7 +110,12 @@ export function computeFleetStatus(
         waitingCount,
         blockedCount,
         frontierPr:
-          snap.stale || snap.gaps?.some((g) => g.source === "Pull requests" || g.pr !== undefined)
+          snap.stale ||
+          snap.gaps?.some(
+            (g) =>
+              g.source === "Pull requests" ||
+              (state.frontier.frontierPr !== null && g.pr === state.frontier.frontierPr),
+          )
             ? null
             : state.frontier.frontierPr,
         ciRegressions: state.ciRegressions,

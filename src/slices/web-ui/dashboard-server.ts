@@ -216,6 +216,7 @@ export function startDashboardServer(
       runArtifactsDir: options.runArtifactsDir,
       lifecycleEventsPath: options.lifecycleEventsPath,
       getBufferedEvents: sseHub.getBufferedEvents,
+      getSnapshot: options.getSnapshot,
     });
     if (artifactsResp) {
       sendResponse(

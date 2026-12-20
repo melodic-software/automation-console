@@ -174,7 +174,7 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
   assert.equal(rollup.autonomousMerge.autonomousMerges, 1);
   assert.equal(rollup.postMergeRevert.revertedMerges, 0);
   assert.equal(rollup.tokenUsage.totalInputTokens, 5000);
-  assert.equal(rollup.perfBudget.maxDurationMs, 45_000);
+  assert.equal(rollup.perfBudget.maxDurationMs, 12_000);
 });
 
 test("filterRecordsSince filters OTLP resourceSpans per individual span regardless of span ordering and drops empty containers", async () => {

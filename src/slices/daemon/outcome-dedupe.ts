@@ -22,6 +22,8 @@ function usageScore(usage: unknown): number {
     "outputTokens",
     "cacheReadTokens",
     "cacheCreationTokens",
+    "reasoning",
+    "reasoningTokens",
   ]) {
     if (typeof u[key] === "number" && Number.isFinite(u[key]) && u[key] > 0) {
       total += u[key];
@@ -48,10 +50,12 @@ function mergeOutcomeRecords(
   }
   for (const key of [
     "credential",
+    "costSource",
     "failureClass",
     "stopReason",
     "handoffReason",
     "fallbackReason",
+    "headSha",
     "spendCategory",
     "entityKind",
     "entityId",

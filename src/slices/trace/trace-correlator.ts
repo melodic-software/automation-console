@@ -4,6 +4,7 @@
  */
 
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
+import { sanitizeEntityPair } from "../../shared/telemetry-entity.ts";
 import { normalizeConsoleTelemetryRecord } from "../../shared/telemetry-normalizer.ts";
 import type {
   CorrelatedTraceTimeline,
@@ -166,6 +167,12 @@ function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanN
             const durationMs =
               startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : null;
             const spStatus = asRecord(sp.status);
+            const runIdAttr = attrs["automation.run_id"] ?? attrs["cicd.pipeline.run.id"];
+            const entity = sanitizeEntityPair(
+              attrs["automation.entity.kind"],
+              attrs["automation.entity.id"],
+              runIdAttr,
+            );
             pushSpan(
               sp.traceId,
               "otlp",
@@ -186,12 +193,9 @@ function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanN
                 recordedAt:
                   endMs !== null && Number.isFinite(endMs) ? new Date(endMs).toISOString() : "",
                 ...(otlpRepo ? { repository: otlpRepo } : {}),
-                ...(attrs["automation.entity.kind"]
-                  ? { entityKind: attrs["automation.entity.kind"] }
-                  : {}),
-                ...(attrs["automation.entity.id"]
-                  ? { entityId: attrs["automation.entity.id"] }
-                  : {}),
+                ...(runIdAttr ? { runId: runIdAttr } : {}),
+                ...(entity.entityKind ? { entityKind: entity.entityKind } : {}),
+                ...(entity.entityId ? { entityId: entity.entityId } : {}),
               }),
             );
           }
@@ -226,6 +230,9 @@ function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanN
           durationMs: typeof normalized.durationMs === "number" ? normalized.durationMs : null,
           recordedAt: typeof normalized.recordedAt === "string" ? normalized.recordedAt : "",
           ...(outcomeRepo ? { repository: outcomeRepo } : {}),
+          ...(normalized.runId !== undefined && normalized.runId !== null
+            ? { runId: String(normalized.runId) }
+            : {}),
           ...(typeof normalized.entityKind === "string"
             ? { entityKind: normalized.entityKind }
             : {}),

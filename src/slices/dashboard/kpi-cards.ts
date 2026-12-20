@@ -56,16 +56,29 @@ export function buildKpiCards(snapshot: NormalizedDashboardSnapshot): readonly K
 
   const totalTokens = kpi.tokenUsage.totalInputTokens + kpi.tokenUsage.totalOutputTokens;
   const cacheCreateTokens = kpi.tokenUsage.totalCacheCreationTokens ?? 0;
+  const reasoningTokens = kpi.tokenUsage.totalReasoningTokens ?? 0;
+  const meteredCost = kpi.tokenUsage.meteredCostUsd ?? kpi.tokenUsage.totalCostUsd;
+  const oauthSubCost = kpi.tokenUsage.subscriptionIncludedCostUsd ?? 0;
   const hasTokenData =
     totalTokens > 0 ||
     kpi.tokenUsage.totalCacheReadTokens > 0 ||
     cacheCreateTokens > 0 ||
+    reasoningTokens > 0 ||
     kpi.tokenUsage.totalCostUsd > 0;
   const automationCost = kpi.spendByCategory?.automation.costUsd ?? 0;
   const evalsCost = kpi.spendByCategory?.evals.costUsd ?? 0;
   const maintCost = kpi.spendByCategory?.maintenance.costUsd ?? 0;
   const hasWaste =
     (kpi.wasteSummary?.maxTurnsCount ?? 0) > 0 || (kpi.wasteSummary?.fallbackHandoffCount ?? 0) > 0;
+  const queueWait = snapshot.bottlenecks.runnerQueueWait;
+  const hasQueueData = (queueWait?.sampleCount ?? 0) > 0;
+  const queueTone: MetricTone = hasQueueData
+    ? queueWait?.sustained
+      ? "danger"
+      : (queueWait?.breachCount ?? 0) > 0
+        ? "warn"
+        : "ok"
+    : "neutral";
 
   const hasChurnData = kpi.prCiHoldChurn.totalPrs > 0 || kpi.prCiHoldChurn.ciHoldEvents > 0;
 
@@ -255,7 +268,7 @@ export function buildKpiCards(snapshot: NormalizedDashboardSnapshot): readonly K
       label: "Token Usage",
       primaryValue: hasTokenData ? `${formatCompactCount(totalTokens)} tokens` : "No data yet",
       detail: hasTokenData
-        ? `In ${formatCompactCount(kpi.tokenUsage.totalInputTokens)} / Out ${formatCompactCount(kpi.tokenUsage.totalOutputTokens)} / CacheRead ${formatCompactCount(kpi.tokenUsage.totalCacheReadTokens)} / CacheCreate ${formatCompactCount(cacheCreateTokens)} ($${kpi.tokenUsage.totalCostUsd.toFixed(4)} USD; Automation $${automationCost.toFixed(2)} / Evals $${evalsCost.toFixed(2)} / Maint $${maintCost.toFixed(2)}; peak ${formatCompactCount(kpi.tokenUsage.peakLegTokens)}/${formatCompactCount(kpi.tokenUsage.peakRunTokens)} tokens)`
+        ? `In ${formatCompactCount(kpi.tokenUsage.totalInputTokens)} / Out ${formatCompactCount(kpi.tokenUsage.totalOutputTokens)}${reasoningTokens > 0 ? ` / Reasoning ${formatCompactCount(reasoningTokens)}` : ""} / CacheRead ${formatCompactCount(kpi.tokenUsage.totalCacheReadTokens)} / CacheCreate ${formatCompactCount(cacheCreateTokens)} ($${kpi.tokenUsage.totalCostUsd.toFixed(4)} USD; Metered $${meteredCost.toFixed(2)} / OAuth Sub $${oauthSubCost.toFixed(2)}; Automation $${automationCost.toFixed(2)} / Evals $${evalsCost.toFixed(2)} / Maint $${maintCost.toFixed(2)}; peak ${formatCompactCount(kpi.tokenUsage.peakLegTokens)}/${formatCompactCount(kpi.tokenUsage.peakRunTokens)} tokens)`
         : "0 token events recorded (n=0; units: tokens / USD)",
       tone: hasTokenData ? (hasWaste ? "warn" : "ok") : "neutral",
       ratio:
@@ -343,5 +356,25 @@ export function buildKpiCards(snapshot: NormalizedDashboardSnapshot): readonly K
           : null,
       sparkline: Object.freeze([]),
     }),
+    ...(queueWait
+      ? [
+          Object.freeze({
+            id: "runner-queue-wait",
+            label: "Runner Queue & Hop Wait",
+            primaryValue: hasQueueData
+              ? `${formatDurationMs(queueWait.p50Ms)} / ${formatDurationMs(queueWait.p95Ms)}`
+              : "No data yet",
+            detail: hasQueueData
+              ? `${queueWait.breachCount}/${queueWait.sampleCount} >${formatDurationMs(queueWait.thresholdMs)} (max ${formatDurationMs(queueWait.maxMs)}${(queueWait.hopSampleCount ?? 0) > 0 ? `; hop p50 ${formatDurationMs(queueWait.p50HopWaitMs ?? null)} / p95 ${formatDurationMs(queueWait.p95HopWaitMs ?? null)}` : ""})`
+              : "0 runner queue samples (n=0; units: ms/s/m/h)",
+            tone: queueTone,
+            ratio:
+              hasQueueData && queueWait.sampleCount > 0
+                ? Math.min(1, queueWait.breachCount / queueWait.sampleCount)
+                : null,
+            sparkline: Object.freeze([]),
+          }),
+        ]
+      : []),
   ]);
 }

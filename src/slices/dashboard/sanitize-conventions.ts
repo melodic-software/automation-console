@@ -200,6 +200,7 @@ export function sanitizeRunnerQueueWait(raw: unknown): RunnerQueueWaitSummary | 
   const rec = asRecord(raw);
   const sampleCount = toNullableFiniteNumber(rec.sampleCount);
   if (sampleCount === null || sampleCount < 0) return undefined;
+  const hopSampleCount = toNullableFiniteNumber(rec.hopSampleCount);
   return Object.freeze({
     sampleCount: Math.round(sampleCount),
     breachCount: Math.max(0, Math.round(toFiniteNumber(rec.breachCount))),
@@ -208,6 +209,14 @@ export function sanitizeRunnerQueueWait(raw: unknown): RunnerQueueWaitSummary | 
     maxMs: toNullableFiniteNumber(rec.maxMs),
     thresholdMs: toFiniteNumber(rec.thresholdMs, 300_000),
     sustained: isExplicitTrue(rec.sustained),
+    ...(hopSampleCount !== null && hopSampleCount >= 0
+      ? {
+          hopSampleCount: Math.round(hopSampleCount),
+          p50HopWaitMs: toNullableFiniteNumber(rec.p50HopWaitMs),
+          p95HopWaitMs: toNullableFiniteNumber(rec.p95HopWaitMs),
+          maxHopWaitMs: toNullableFiniteNumber(rec.maxHopWaitMs),
+        }
+      : {}),
   });
 }
 

@@ -257,12 +257,24 @@ test("hosted work uses the latest attempt and never duplicates richer evidence",
   const retry = { ...run, run_attempt: 2, conclusion: "success" };
   const data = mergeAndDedupeRuns([[run], [retry, run]]);
   assert.deepEqual(data, [retry]);
-  const events = mapWorkflowRunsToEvents(data, "org/project", new Set(), new Set(), at);
+  const events = mapWorkflowRunsToEvents({
+    runs: data,
+    repoKey: "org/project",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: at,
+  });
   assert.equal(events.filter((e) => e.kind === "workflow-run" && e.stage === "work").length, 1);
-  const richer = mapWorkflowRunsToEvents(data, "org/project", new Set(["7"]), new Set(["7"]), at);
+  const richer = mapWorkflowRunsToEvents({
+    runs: data,
+    repoKey: "org/project",
+    artifactSpanRunIds: new Set(["7"]),
+    artifactLaneOutcomeRunIds: new Set(["7"]),
+    observedAt: at,
+  });
   assert.deepEqual(
     richer.map((e) => e.kind),
-    ["runner-queue-wait"],
+    [],
   );
 });
 

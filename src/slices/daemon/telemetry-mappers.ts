@@ -4,15 +4,10 @@
  */
 
 import {
-  buildAutomationSpanAttributes,
-  buildOtlpSpanRecord,
-  deriveTraceContext,
-  inferWorkTypeForStage,
-} from "../../shared/contracts/index.ts";
-import {
   extractExecutionDurationMs,
   extractQueueWaitMs,
   extractWorkflowRunTiming,
+  type JobLevelTimingSummary,
 } from "./artifact-timing.ts";
 import {
   isMergeQueueEvictionConclusion,
@@ -20,6 +15,7 @@ import {
   MERGE_QUEUE_NON_GATING_WORKFLOWS,
 } from "./merge-queue-gates.ts";
 import { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
+import { buildSyntheticRunSpan } from "./synthetic-run-span.ts";
 import { AI_WORKFLOW_MAP, AUTOMATION_WORKFLOW_MAP } from "./workflow-taxonomy.ts";
 
 export {
@@ -30,8 +26,6 @@ export {
   MERGE_QUEUE_NON_GATING_WORKFLOWS,
   mapClosedPrsToEvents,
 };
-
-const NANOS_PER_MS = 1_000_000n;
 
 const PERF_CHECK_WORKFLOWS = new Set(["pr-require-checks", "run-checks"]);
 
@@ -51,8 +45,9 @@ export function extractWorkflowStem(run: Record<string, unknown>): string {
     return run.name
       .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9]+/gu, "-")
-      .replace(/^-+|-+$/gu, "");
+      .split(/[^a-z0-9]+/u)
+      .filter(Boolean)
+      .join("-");
   }
   return "";
 }
@@ -72,239 +67,249 @@ function mapConclusion(conclusion: unknown): {
   return { outcome: "failure", taskResult: "failure", skipped: false };
 }
 
-function extractEntityFromRun(run: Record<string, unknown>, stage: string, repoKey: string) {
-  const prs = Array.isArray(run.pull_requests) ? run.pull_requests : [];
-  for (const prEntry of prs) {
-    const pr = asRecord(prEntry);
-    if (typeof pr?.number === "number" && Number.isFinite(pr.number)) {
-      return {
-        entityKind: "pr",
-        entityId: String(pr.number),
-        correlateEntity: true,
-      };
-    }
-  }
-  const branch = typeof run.head_branch === "string" ? run.head_branch : "";
-  const title = typeof run.display_title === "string" ? run.display_title : "";
-  const match = /(?:issue[-/]|#)(\d+)\b/iu.exec(branch) ?? /#(\d+)\b/u.exec(title);
-  if (match?.[1]) {
-    const kind =
-      stage === "pr-pipeline" || stage === "unblock" || stage === "merge" ? "pr" : "issue";
-    return { entityKind: kind, entityId: match[1], correlateEntity: true };
-  }
-  return {
-    entityKind: stage === "sweep" ? "sweep" : "repo",
-    entityId: repoKey,
-    correlateEntity: false,
-  };
+interface MapWorkflowRunsInput {
+  readonly runs: readonly Record<string, unknown>[];
+  readonly repoKey: string;
+  readonly artifactSpanRunIds: ReadonlySet<string>;
+  readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
+  readonly observedAt: string;
+  readonly jobTimingsByRunKey?: ReadonlyMap<string, JobLevelTimingSummary>;
 }
 
-interface SyntheticRunSpanInput {
+interface MappedRunContext {
   readonly run: Record<string, unknown>;
-  readonly mapped: {
-    readonly stage: string;
-    readonly lane: string;
-    readonly capability?: string;
-  };
   readonly repoKey: string;
-  readonly result: ReturnType<typeof mapConclusion>;
+  readonly runId: number;
+  readonly attempt: number;
+  readonly stem: string;
+  readonly runName?: string;
+  readonly htmlUrl?: string;
   readonly startMs: number | null;
   readonly endMs: number | null;
+  readonly execDurationMs: number | null;
+  readonly queueWaitMs: number | null;
+  readonly jobTiming?: JobLevelTimingSummary;
+  readonly recordedAt: string;
   readonly observedAt: string;
+  readonly result: ReturnType<typeof mapConclusion>;
 }
 
-function mapOutcomeToSpanStatus(
-  outcome: ReturnType<typeof mapConclusion>["outcome"],
-): "pass" | "fail" | "skip" | "cancelled" {
-  if (outcome === "success") return "pass";
-  if (outcome === "skip") return "skip";
-  if (outcome === "cancellation") return "cancelled";
-  return "fail";
-}
-
-function buildSyntheticRunSpan(input: SyntheticRunSpanInput) {
-  const { run, mapped, repoKey, result, startMs, endMs, observedAt } = input;
-  const runId = run.id as number;
-  const entity = extractEntityFromRun(run, mapped.stage, repoKey);
-  const attempt = typeof run.run_attempt === "number" && run.run_attempt >= 1 ? run.run_attempt : 1;
-  const spanCtx = deriveTraceContext({
-    runId: `${repoKey}:${runId}`,
-    runAttempt: attempt,
-    stage: `${mapped.stage}:${mapped.lane}`,
-  });
-  const traceId = entity.correlateEntity
-    ? deriveTraceContext({
-        runId: `${repoKey}#${entity.entityKind}#${entity.entityId}`,
-        runAttempt: 1,
-        stage: "lifecycle",
-      }).traceId
-    : spanCtx.traceId;
-  const traceparent = `00-${traceId}-${spanCtx.spanId}-${spanCtx.traceFlags}`;
-  const effEndMs = endMs ?? Date.parse(observedAt);
-  const effStartMs = startMs !== null && startMs <= effEndMs ? startMs : effEndMs;
-  const durationMs = Math.max(0, Math.round(effEndMs - effStartMs));
-  const capability = mapped.capability ?? mapped.lane;
-  const baseAttrs = buildAutomationSpanAttributes({
-    capability,
-    stage: mapped.stage,
-    harness: "claude-code",
-    provider: "anthropic",
-    workType: inferWorkTypeForStage(capability),
-    capabilityTier: "balanced",
-    routingEnforcement: "catalog-enforced",
-    stopReason:
-      result.outcome === "failure" || result.outcome === "timeout" ? "unknown-error" : "completed",
-    status: mapOutcomeToSpanStatus(result.outcome),
-    runId: String(runId),
-    model: "unknown",
-    turnsUsed: 0,
-    durationMs,
-    inputTokens: 0,
-    outputTokens: 0,
-  });
-  return buildOtlpSpanRecord({
-    traceparent,
-    spanName: `${mapped.lane} (${repoKey})`,
-    startTimeUnixNano: String(BigInt(Math.max(0, Math.round(effStartMs))) * NANOS_PER_MS),
-    endTimeUnixNano: String(BigInt(Math.max(0, Math.round(effEndMs))) * NANOS_PER_MS),
-    statusCode: result.outcome === "failure" || result.outcome === "timeout" ? "ERROR" : "OK",
-    attributes: Object.freeze({
-      ...baseAttrs,
-      "cicd.pipeline.run.attempt": attempt,
-      "automation.entity.kind": entity.entityKind,
-      "automation.entity.id": entity.entityId,
+function appendPerfCheckEvents(ctx: MappedRunContext, out: Record<string, unknown>[]): void {
+  const { execDurationMs, result, stem, jobTiming, repoKey, runId, attempt, htmlUrl, runName } =
+    ctx;
+  if (
+    !PERF_CHECK_WORKFLOWS.has(stem) ||
+    execDurationMs === null ||
+    (execDurationMs <= 0 && result.skipped)
+  ) {
+    return;
+  }
+  if (jobTiming && jobTiming.jobs.length > 0) {
+    for (const job of jobTiming.jobs) {
+      const resolvedUrl = job.url || htmlUrl;
+      out.push(
+        Object.freeze({
+          kind: "perf-check",
+          recordKind: "job" as const,
+          repository: repoKey,
+          runId,
+          runAttempt: attempt,
+          jobId: job.id,
+          jobName: job.name,
+          workflow: stem,
+          ...(resolvedUrl ? { url: resolvedUrl } : {}),
+          durationMs: job.execDurationMs,
+          execDurationMs: job.execDurationMs,
+          queueWaitMs: job.queueWaitMs,
+          interJobHopWaitMs: jobTiming.interJobHopWaitMs,
+          recordedAt: ctx.recordedAt,
+        }),
+      );
+    }
+    return;
+  }
+  out.push(
+    Object.freeze({
+      kind: "perf-check",
+      recordKind: "run" as const,
+      repository: repoKey,
+      runId,
+      runAttempt: attempt,
+      workflow: stem,
+      ...(runName ? { name: runName } : {}),
+      ...(htmlUrl ? { url: htmlUrl } : {}),
+      durationMs: execDurationMs,
+      execDurationMs,
+      ...(ctx.queueWaitMs === null ? {} : { queueWaitMs: ctx.queueWaitMs }),
+      recordedAt: ctx.recordedAt,
     }),
+  );
+}
+
+function buildWorkflowRunEvent(
+  ctx: MappedRunContext,
+  mapped: { readonly lane: string; readonly stage: string; readonly category?: string },
+): Record<string, unknown> {
+  const includeDur = ctx.execDurationMs !== null && (ctx.execDurationMs > 0 || !ctx.result.skipped);
+  const record: Record<string, unknown> = {
+    kind: "workflow-run",
+    repository: ctx.repoKey,
+    lane: mapped.lane,
+    stage: mapped.stage,
+    outcome: ctx.result.outcome,
+    skipped: ctx.result.skipped,
+    runId: ctx.runId,
+    runAttempt: ctx.attempt,
+    recordedAt: ctx.recordedAt,
+  };
+  if (mapped.category) record.spendCategory = mapped.category;
+  if (ctx.runName) record.name = ctx.runName;
+  if (ctx.htmlUrl) record.url = ctx.htmlUrl;
+  if (includeDur) {
+    record.durationMs = ctx.execDurationMs;
+    record.execDurationMs = ctx.execDurationMs;
+  }
+  if (ctx.queueWaitMs !== null) record.queueWaitMs = ctx.queueWaitMs;
+  return Object.freeze(record);
+}
+
+function appendAutomationRunEvents(
+  ctx: MappedRunContext,
+  artifactSpanRunIds: ReadonlySet<string>,
+  artifactLaneOutcomeRunIds: ReadonlySet<string>,
+  out: Record<string, unknown>[],
+): void {
+  const mapped = AUTOMATION_WORKFLOW_MAP[ctx.stem] ?? AI_WORKFLOW_MAP[ctx.stem];
+  if (!mapped) return;
+  const runIdStr = String(ctx.runId);
+  const attemptKey = `${runIdStr}:${ctx.attempt}`;
+  const hasOutcome =
+    artifactLaneOutcomeRunIds.has(attemptKey) || artifactLaneOutcomeRunIds.has(runIdStr);
+  const hasSpan = artifactSpanRunIds.has(attemptKey) || artifactSpanRunIds.has(runIdStr);
+  const isFailed = ctx.result.outcome === "failure" || ctx.result.outcome === "timeout";
+
+  if (!hasOutcome) out.push(buildWorkflowRunEvent(ctx, mapped));
+  if (!hasSpan || isFailed) {
+    const spanMapped =
+      hasSpan && isFailed ? { ...mapped, lane: `${mapped.lane}:run-failure` } : mapped;
+    out.push(
+      buildSyntheticRunSpan({
+        run: ctx.run,
+        mapped: spanMapped,
+        repoKey: ctx.repoKey,
+        outcome: ctx.result.outcome,
+        startMs: ctx.startMs,
+        endMs: ctx.endMs,
+        observedAt: ctx.observedAt,
+      }) as unknown as Record<string, unknown>,
+    );
+  }
+}
+
+function appendRunnerQueueWaitEvent(ctx: MappedRunContext, out: Record<string, unknown>[]): void {
+  if (ctx.result.skipped || ctx.queueWaitMs === null) return;
+  const record: Record<string, unknown> = {
+    kind: "runner-queue-wait",
+    repository: ctx.repoKey,
+    runId: ctx.runId,
+    runAttempt: ctx.attempt,
+    workflow: ctx.stem || "default",
+    queueWaitMs: ctx.queueWaitMs,
+    recordedAt: ctx.recordedAt,
+  };
+  if (ctx.runName) record.name = ctx.runName;
+  if (ctx.htmlUrl) record.url = ctx.htmlUrl;
+  if (ctx.jobTiming) {
+    record.initialQueueWaitMs = ctx.jobTiming.initialQueueWaitMs;
+    record.interJobHopWaitMs = ctx.jobTiming.interJobHopWaitMs;
+    record.trueJobExecMs = ctx.jobTiming.trueJobExecMs;
+  }
+  if (ctx.execDurationMs !== null) record.execDurationMs = ctx.execDurationMs;
+  out.push(Object.freeze(record));
+}
+
+function buildMappedRunContext(
+  run: Record<string, unknown>,
+  input: MapWorkflowRunsInput,
+  base: {
+    readonly runId: number;
+    readonly attempt: number;
+    readonly stem: string;
+    readonly startMs: number | null;
+    readonly endMs: number | null;
+    readonly recordedAt: string;
+  },
+): MappedRunContext {
+  const jobTiming = input.jobTimingsByRunKey?.get(`${base.runId}:${base.attempt}`);
+  const htmlUrl = typeof run.html_url === "string" ? run.html_url.trim() || undefined : undefined;
+  const runName = typeof run.name === "string" ? run.name.trim() || undefined : undefined;
+  return {
+    run,
+    repoKey: input.repoKey,
+    ...base,
+    ...(runName ? { runName } : {}),
+    ...(htmlUrl ? { htmlUrl } : {}),
+    execDurationMs: jobTiming ? jobTiming.trueJobExecMs : extractExecutionDurationMs(run),
+    queueWaitMs: jobTiming ? jobTiming.totalQueueWaitMs : extractQueueWaitMs(run),
+    ...(jobTiming ? { jobTiming } : {}),
+    observedAt: input.observedAt,
+    result: mapConclusion(run.conclusion),
+  };
+}
+
+function mapSingleWorkflowRun(
+  run: Record<string, unknown>,
+  input: MapWorkflowRunsInput,
+  out: Record<string, unknown>[],
+): void {
+  if (!run || typeof run !== "object" || typeof run.id !== "number") return;
+  const runId = run.id;
+  const status = typeof run.status === "string" ? run.status.toLowerCase() : "";
+  const { startMs, endMs, durationMs } = extractWorkflowRunTiming(run);
+  const attempt =
+    typeof run.run_attempt === "number" && run.run_attempt >= 1 ? Math.floor(run.run_attempt) : 1;
+  const recordedAt =
+    typeof run.updated_at === "string" && run.updated_at ? run.updated_at : input.observedAt;
+  const stem = extractWorkflowStem(run);
+
+  if (run.event === "merge_group" && isMergeQueueGateWorkflow(stem)) {
+    out.push(
+      Object.freeze({
+        kind: "merge-queue",
+        repository: input.repoKey,
+        runId,
+        runAttempt: attempt,
+        workflow: stem,
+        enqueued: true,
+        evicted: isMergeQueueEvictionConclusion(run.conclusion),
+        ...(durationMs !== null && status === "completed" ? { residencyMs: durationMs } : {}),
+        recordedAt,
+      }),
+    );
+  }
+  if (status !== "completed") return;
+
+  const ctx = buildMappedRunContext(run, input, {
+    runId,
+    attempt,
+    stem,
+    startMs,
+    endMs,
+    recordedAt,
   });
+  appendRunnerQueueWaitEvent(ctx, out);
+  appendPerfCheckEvents(ctx, out);
+  appendAutomationRunEvents(ctx, input.artifactSpanRunIds, input.artifactLaneOutcomeRunIds, out);
 }
 
 /**
  * Map GitHub Actions workflow runs into canonical KPI events and synthetic OTLP spans
  * when no richer OTel artifact exists for a given `runId`.
  */
-export function mapWorkflowRunsToEvents(
-  runs: readonly Record<string, unknown>[],
-  repoKey: string,
-  artifactSpanRunIds: ReadonlySet<string>,
-  artifactLaneOutcomeRunIds: ReadonlySet<string>,
-  observedAt: string,
-): Record<string, unknown>[] {
+export function mapWorkflowRunsToEvents(input: MapWorkflowRunsInput): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
-  for (const run of runs) {
-    if (!run || typeof run !== "object") continue;
-    const runId = typeof run.id === "number" ? run.id : null;
-    if (runId === null) continue;
-    const status = typeof run.status === "string" ? run.status.toLowerCase() : "";
-    const { startMs, endMs, durationMs } = extractWorkflowRunTiming(run);
-    const execDurationMs = extractExecutionDurationMs(run);
-    const queueWaitMs = extractQueueWaitMs(run);
-    const recordedAt =
-      typeof run.updated_at === "string" && run.updated_at ? run.updated_at : observedAt;
-    const stem = extractWorkflowStem(run);
-    const attempt =
-      typeof run.run_attempt === "number" && run.run_attempt >= 1 ? Math.floor(run.run_attempt) : 1;
-
-    if (run.event === "merge_group" && isMergeQueueGateWorkflow(stem)) {
-      out.push(
-        Object.freeze({
-          kind: "merge-queue",
-          repository: repoKey,
-          runId,
-          runAttempt: attempt,
-          workflow: stem,
-          enqueued: true,
-          evicted: isMergeQueueEvictionConclusion(run.conclusion),
-          ...(durationMs !== null && status === "completed" ? { residencyMs: durationMs } : {}),
-          recordedAt,
-        }),
-      );
-    }
-
-    const htmlUrl = typeof run.html_url === "string" ? run.html_url.trim() || undefined : undefined;
-    const runName = typeof run.name === "string" ? run.name.trim() || undefined : undefined;
-
-    if (status !== "completed") continue;
-    const result = mapConclusion(run.conclusion);
-    if (!result.skipped && queueWaitMs !== null) {
-      out.push(
-        Object.freeze({
-          kind: "runner-queue-wait",
-          repository: repoKey,
-          runId,
-          runAttempt: attempt,
-          workflow: stem || "default",
-          ...(runName ? { name: runName } : {}),
-          ...(htmlUrl ? { url: htmlUrl } : {}),
-          queueWaitMs,
-          ...(execDurationMs === null ? {} : { execDurationMs }),
-          recordedAt,
-        }),
-      );
-    }
-    if (
-      PERF_CHECK_WORKFLOWS.has(stem) &&
-      execDurationMs !== null &&
-      (execDurationMs > 0 || !result.skipped)
-    ) {
-      out.push(
-        Object.freeze({
-          kind: "perf-check",
-          repository: repoKey,
-          runId,
-          runAttempt: attempt,
-          workflow: stem,
-          ...(runName ? { name: runName } : {}),
-          ...(htmlUrl ? { url: htmlUrl } : {}),
-          durationMs: execDurationMs,
-          execDurationMs,
-          ...(queueWaitMs === null ? {} : { queueWaitMs }),
-          recordedAt,
-        }),
-      );
-    }
-    const mapped = AUTOMATION_WORKFLOW_MAP[stem] ?? AI_WORKFLOW_MAP[stem];
-    if (!mapped) continue;
-    const spendCategory = "category" in mapped ? mapped.category : undefined;
-    const runIdStr = String(runId);
-    const attemptKey = `${runIdStr}:${attempt}`;
-    const hasOutcomeCoverage =
-      artifactLaneOutcomeRunIds.has(attemptKey) || artifactLaneOutcomeRunIds.has(runIdStr);
-    const hasSpanCoverage = artifactSpanRunIds.has(attemptKey) || artifactSpanRunIds.has(runIdStr);
-
-    if (!hasOutcomeCoverage) {
-      out.push(
-        Object.freeze({
-          kind: "workflow-run",
-          repository: repoKey,
-          lane: mapped.lane,
-          stage: mapped.stage,
-          ...(spendCategory ? { spendCategory } : {}),
-          ...(runName ? { name: runName } : {}),
-          ...(htmlUrl ? { url: htmlUrl } : {}),
-          outcome: result.outcome,
-          skipped: result.skipped,
-          runId,
-          runAttempt: attempt,
-          ...(execDurationMs !== null && (execDurationMs > 0 || !result.skipped)
-            ? { durationMs: execDurationMs, execDurationMs }
-            : {}),
-          ...(queueWaitMs === null ? {} : { queueWaitMs }),
-          recordedAt,
-        }),
-      );
-    }
-    if (!hasSpanCoverage) {
-      out.push(
-        buildSyntheticRunSpan({
-          run,
-          mapped,
-          repoKey,
-          result,
-          startMs,
-          endMs,
-          observedAt,
-        }) as unknown as Record<string, unknown>,
-      );
-    }
+  for (const run of input.runs) {
+    mapSingleWorkflowRun(run, input, out);
   }
   return out;
 }

@@ -96,10 +96,13 @@ export function buildMainRedAndDemotionFindings(
 export function buildSpendBreakdownSummary(kpiRollup: ComputedKpiRollup): SpendBreakdownSummary {
   return Object.freeze({
     totalCostUsd: kpiRollup.tokenUsage.totalCostUsd,
+    meteredCostUsd: kpiRollup.tokenUsage.meteredCostUsd,
+    subscriptionIncludedCostUsd: kpiRollup.tokenUsage.subscriptionIncludedCostUsd,
     totalInputTokens: kpiRollup.tokenUsage.totalInputTokens,
     totalOutputTokens: kpiRollup.tokenUsage.totalOutputTokens,
     totalCacheReadTokens: kpiRollup.tokenUsage.totalCacheReadTokens,
     totalCacheCreationTokens: kpiRollup.tokenUsage.totalCacheCreationTokens,
+    totalReasoningTokens: kpiRollup.tokenUsage.totalReasoningTokens,
     spendByCategory: kpiRollup.spendByCategory,
     spendByLane: kpiRollup.spendByLane,
     spendByCredential: kpiRollup.spendByCredential,

@@ -2,6 +2,11 @@
  * Workflow run timing extraction and 0ms OTel artifact duration backfill helpers.
  */
 
+export {
+  computeJobLevelRunTiming,
+  type JobLevelTimingSummary,
+} from "./job-timing-fetcher.ts";
+
 const NANOS_PER_MS = 1_000_000n;
 
 export interface WorkflowRunTiming {
@@ -73,9 +78,14 @@ export function extractExecutionDurationMs(run: Record<string, unknown>): number
 
 /**
  * Extract runner queue wait duration (`created_at -> run_started_at`), clamped at `>= 0`.
- * Returns `null` if either timestamp is missing.
+ * Returns `null` when timestamps are missing or when `run_attempt >= 2` (GitHub retains
+ * attempt-1 `created_at` on re-runs, which would fabricate multi-hour queue waits).
  */
 export function extractQueueWaitMs(run: Record<string, unknown>): number | null {
+  const attempt = parsePositiveRunAttempt(run.run_attempt);
+  if (attempt !== null && attempt >= 2) {
+    return null;
+  }
   const createdMs = parseIsoMs(run.created_at);
   const startedMs = parseIsoMs(run.run_started_at);
   if (createdMs === null || startedMs === null) {

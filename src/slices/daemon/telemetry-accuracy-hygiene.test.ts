@@ -357,8 +357,8 @@ test("mapWorkflowRunsToEvents tracks all merge_group CI gate workflows via denyl
   assert.equal(isMergeQueueGateWorkflow("automerge-dependabot-queue"), false);
   assert.equal(isMergeQueueGateWorkflow("automerge-dependabot"), false);
 
-  const events = mapWorkflowRunsToEvents(
-    [
+  const events = mapWorkflowRunsToEvents({
+    runs: [
       {
         id: 2001,
         path: ".github/workflows/pr-require-checks.yml",
@@ -423,11 +423,11 @@ test("mapWorkflowRunsToEvents tracks all merge_group CI gate workflows via denyl
         updated_at: "2026-12-09T10:19:30Z",
       },
     ],
-    "acme/app",
-    new Set(),
-    new Set(),
-    "2026-12-09T10:20:00Z",
-  );
+    repoKey: "acme/app",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-09T10:20:00Z",
+  });
 
   const mqEvents = events.filter((e) => e.kind === "merge-queue");
   assert.equal(mqEvents.length, 5);
@@ -442,8 +442,8 @@ test("mapWorkflowRunsToEvents tracks all merge_group CI gate workflows via denyl
     ],
   );
 
-  const cleanEvents = mapWorkflowRunsToEvents(
-    [
+  const cleanEvents = mapWorkflowRunsToEvents({
+    runs: [
       {
         id: 2010,
         path: ".github/workflows/pr-require-checks.yml",
@@ -463,11 +463,11 @@ test("mapWorkflowRunsToEvents tracks all merge_group CI gate workflows via denyl
         updated_at: "2026-12-09T10:01:10Z",
       },
     ],
-    "acme/app",
-    new Set(),
-    new Set(),
-    "2026-12-09T10:20:00Z",
-  );
+    repoKey: "acme/app",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-09T10:20:00Z",
+  });
   const rollup = computeKpiRollup(cleanEvents, {
     generatedAt: "2026-12-09T10:20:00Z",
   });
