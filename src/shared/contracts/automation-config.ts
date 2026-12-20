@@ -165,9 +165,13 @@ export function parseAutomationConfig(
   const secrets = parseSecretsSeam(root.secrets, rejections);
   const workTracking = parseWorkTrackingSeam(root.workTracking, rejections);
   const compute = parseComputeSeam(root.compute, rejections);
-  const checks = parseChecksSection(root.checks, rejections);
+  const checks = parseChecksSection(root.checks, rejections, Boolean(decoded.options.strict));
   const telemetry = parseTelemetrySeam(root.telemetry, rejections);
-  const { execution, stages } = parseExecutionAndStages(root.execution, root.stages, rejections);
+  const { execution, stages, explicitStages } = parseExecutionAndStages(
+    root.execution,
+    root.stages,
+    rejections,
+  );
   const { workAdmission, pipeline, reviewers, capabilities } = parseSimpleSections(
     root,
     rejections,
@@ -191,6 +195,7 @@ export function parseAutomationConfig(
       telemetry,
       execution,
       stages,
+      explicitStages,
       pipeline,
       capabilities,
       workAdmission,

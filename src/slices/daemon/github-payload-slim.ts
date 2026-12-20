@@ -3,10 +3,31 @@
  * storing conditional-ETag payloads in memory (reducing retained heap by >90%).
  */
 
+import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { ALLOWED_DEMOTION_SIGNALS } from "../../shared/thresholds.ts";
 import type { UnattendedMergeDemotion } from "../../shared/types.ts";
 
 const DEMOTION_MARKER_RE =
   /^<!--\s*(?:babysit-merge-demotion|post-merge-failure)\s+sha=([0-9a-f]{40})\s+signal=([a-z-]+)\s*-->/iu;
+
+function isTrustedDemotionAuthor(
+  rawAuthor: unknown,
+  trustedAuthors?: ReadonlySet<string>,
+): boolean {
+  const authorObj = asObj(rawAuthor);
+  const login = typeof authorObj?.login === "string" ? authorObj.login.trim().toLowerCase() : "";
+  if (!login) return false;
+  if (login === "github-actions" || login === "github-actions[bot]") return true;
+  if (trustedAuthors) {
+    return trustedAuthors.has(login) || trustedAuthors.has(`${login}[bot]`);
+  }
+  return (
+    DEFAULT_ORG_REGISTRY.trustedBotLogins.has(login) ||
+    DEFAULT_ORG_REGISTRY.trustedBotLogins.has(`${login}[bot]`) ||
+    DEFAULT_ORG_REGISTRY.trustedHumanLogins.has(login) ||
+    login.endsWith("[bot]")
+  );
+}
 
 export function extractUnattendedMergeDemotion(
   node: {
@@ -15,15 +36,20 @@ export function extractUnattendedMergeDemotion(
     readonly url?: unknown;
     readonly createdAt?: unknown;
     readonly body?: unknown;
+    readonly author?: unknown;
   } | null,
+  trustedAuthors?: ReadonlySet<string>,
 ): UnattendedMergeDemotion | null {
   if (!node || typeof node !== "object" || typeof node.number !== "number") {
     return null;
   }
+  if (!isTrustedDemotionAuthor(node.author, trustedAuthors)) return null;
   const body = typeof node.body === "string" ? node.body : "";
   const firstLine = body.trimStart().split(/\r?\n/u, 1)[0]?.trim() ?? "";
   const match = DEMOTION_MARKER_RE.exec(firstLine);
   if (!match?.[1] || !match[2]) return null;
+  const signal = match[2].toLowerCase();
+  if (!ALLOWED_DEMOTION_SIGNALS.has(signal)) return null;
   const title =
     typeof node.title === "string" && node.title.trim() !== ""
       ? node.title.trim()
@@ -38,7 +64,7 @@ export function extractUnattendedMergeDemotion(
       : undefined;
   return Object.freeze({
     number: node.number,
-    signal: match[2].toLowerCase(),
+    signal,
     sha: match[1].slice(0, 12).toLowerCase(),
     title,
     ...(url ? { url } : {}),
@@ -89,6 +115,8 @@ export function slimOpenPulls(raw: unknown): Record<string, unknown>[] {
     const base = asObj(pr.base);
     out.push({
       number: pr.number,
+      title: pr.title,
+      html_url: pr.html_url,
       draft: pr.draft,
       mergeable: pr.mergeable,
       mergeable_state: pr.mergeable_state,
@@ -208,6 +236,7 @@ export function slimWorkflowRunsResponse(raw: unknown): {
       conclusion: run.conclusion,
       event: run.event,
       head_branch: run.head_branch,
+      head_sha: run.head_sha,
       display_title: run.display_title,
       html_url: run.html_url,
       run_attempt: run.run_attempt,

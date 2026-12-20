@@ -4,6 +4,7 @@
  */
 
 import type { ComputedKpiRollup } from "../../shared/kpi-types.ts";
+import { DOD_MAIN_RED_MAX_MS } from "../../shared/thresholds.ts";
 import type {
   BottleneckFinding,
   PerfBudgetOffender,
@@ -17,7 +18,7 @@ const WASTE_HIGH_COST_USD = 5;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
-const MAIN_RED_DOD_LIMIT_MS = 15 * MS_PER_MINUTE;
+const MAIN_RED_DOD_LIMIT_MS = DOD_MAIN_RED_MAX_MS;
 
 function formatRedDuration(ms: number): string {
   if (ms >= 2 * MS_PER_DAY) return `${(ms / MS_PER_DAY).toFixed(1)}d`;
@@ -130,7 +131,12 @@ function extractMaxTurnsOffenders(
         : typeof ev.stop_reason === "string"
           ? ev.stop_reason.trim().toLowerCase()
           : "";
-    if (fc !== "max-turns" && sr !== "error_max_turns" && sr !== "max_turns") {
+    if (
+      fc !== "max-turns" &&
+      sr !== "error_max_turns" &&
+      sr !== "max_turns" &&
+      sr !== "max-turns"
+    ) {
       continue;
     }
     const repository =
@@ -154,12 +160,17 @@ function extractMaxTurnsOffenders(
       (runId !== null && REPO_SLUG_PATTERN.test(repository)
         ? `https://github.com/${repository}/actions/runs/${runId}`
         : undefined);
+    const recordedAt =
+      typeof ev.recordedAt === "string" && ev.recordedAt.trim() !== ""
+        ? ev.recordedAt.trim()
+        : undefined;
     offenders.push(
       Object.freeze({
         job,
         repository,
         durationMs,
         ...(url ? { url } : {}),
+        ...(recordedAt ? { recordedAt } : {}),
       }),
     );
   }
@@ -244,4 +255,41 @@ export function buildWasteBottlenecks(
   }
 
   return Object.freeze(findings);
+}
+
+export function findSaturatedRepos(events: readonly Record<string, unknown>[]): {
+  readonly repos: readonly string[];
+  readonly peakRate: number;
+} {
+  const byRepo = new Map<string, { samples: number; saturated: number }>();
+  for (const ev of events) {
+    if (ev.kind !== "concurrency-sample") continue;
+    const repo =
+      typeof ev.repository === "string" && ev.repository.trim() !== ""
+        ? ev.repository.trim()
+        : typeof ev.repo === "string" && ev.repo.trim() !== ""
+          ? ev.repo.trim()
+          : "";
+    if (!repo) continue;
+    const active = typeof ev.activeSlots === "number" && ev.activeSlots >= 0 ? ev.activeSlots : 0;
+    const maxC = Math.max(
+      1,
+      typeof ev.maxConcurrent === "number" && ev.maxConcurrent > 0 ? ev.maxConcurrent : 1,
+    );
+    const bucket = byRepo.get(repo) ?? { samples: 0, saturated: 0 };
+    bucket.samples += 1;
+    if (active >= maxC) bucket.saturated += 1;
+    byRepo.set(repo, bucket);
+  }
+  const repos: string[] = [];
+  let peakRate = 0;
+  for (const [repo, b] of byRepo) {
+    const rate = b.samples > 0 ? b.saturated / b.samples : 0;
+    if (rate > 0.5) {
+      repos.push(repo);
+      if (rate > peakRate) peakRate = rate;
+    }
+  }
+  repos.sort((a, b) => a.localeCompare(b));
+  return { repos, peakRate };
 }

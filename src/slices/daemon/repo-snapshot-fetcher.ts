@@ -4,6 +4,7 @@
 
 import { parseGitHubPrSnapshot } from "../../shared/contracts/index.ts";
 import { prepareRawPrSnapshotPayload } from "../../shared/pr-normalization.ts";
+import { DEFAULT_MAX_CONCURRENT } from "../../shared/thresholds.ts";
 import type {
   CoverageGap,
   MonitoredRepoConfig,
@@ -85,10 +86,18 @@ function buildPrTimestamp(pr: Record<string, unknown>, number: number): PrTimest
   const createdAt = typeof pr.created_at === "string" ? pr.created_at : undefined;
   const updatedAt = typeof pr.updated_at === "string" ? pr.updated_at : undefined;
   if (createdAt === undefined && updatedAt === undefined) return null;
+  const title =
+    typeof pr.title === "string" && pr.title.trim() !== "" ? pr.title.trim() : undefined;
+  const url =
+    typeof pr.html_url === "string" && /^https?:\/\//iu.test(pr.html_url.trim())
+      ? pr.html_url.trim()
+      : undefined;
   return Object.freeze({
     number,
     ...(createdAt === undefined ? {} : { createdAt }),
     ...(updatedAt === undefined ? {} : { updatedAt }),
+    ...(title === undefined ? {} : { title }),
+    ...(url === undefined ? {} : { url }),
   });
 }
 
@@ -285,7 +294,7 @@ function resolveConcurrencyLimit(
       ? Math.trunc(convention.conwipHighWater)
       : undefined;
   return {
-    maxConcurrent: target.maxConcurrent ?? conventionMax ?? 4,
+    maxConcurrent: target.maxConcurrent ?? conventionMax ?? DEFAULT_MAX_CONCURRENT,
     usesDefaultLimit: target.maxConcurrent === undefined && conventionMax === undefined,
   };
 }
@@ -342,9 +351,13 @@ export async function fetchRepoSnapshot(
     owner,
     repo,
     gaps,
-    onWarning,
+    {
+      onWarning,
+      statusField: convention?.workStatusField,
+    },
   );
   const { maxConcurrent, usesDefaultLimit } = resolveConcurrencyLimit(target, convention);
+  const activeWipSlots = prs.filter((pr) => !pr.isDraft).length;
 
   return Object.freeze({
     owner,
@@ -353,7 +366,7 @@ export async function fetchRepoSnapshot(
     prs: Object.freeze(prs),
     ...(prTimestamps.length > 0 ? { prTimestamps: Object.freeze(prTimestamps) } : {}),
     openReadyIssues,
-    activeWipSlots: prs.length,
+    activeWipSlots,
     maxConcurrent,
     ...(usesDefaultLimit ? { defaultLimit: true } : {}),
     ...(gaps.length ? { gaps: Object.freeze(gaps) } : {}),

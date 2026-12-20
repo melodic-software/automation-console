@@ -1,0 +1,226 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { computeKpiRollup } from "./kpi-rollup.ts";
+import { classifySpendCategory } from "./kpi-types.ts";
+import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
+import { prepareRawPrSnapshotPayload } from "./pr-normalization.ts";
+import { buildOrgRegistrySnapshot, DEFAULT_ORG_REGISTRY } from "./registry-defaults.ts";
+import {
+  isDeterministicCheckWorkflow,
+  isExcludedFromMainBranchCi,
+  isNonGatingMergeQueueWorkflow,
+  resolveLifecycleStage,
+  resolveSpendCategory,
+  resolveWorkflowClassification,
+} from "./taxonomy-resolver.ts";
+import { normalizeConsoleTelemetryRecord } from "./telemetry-normalizer.ts";
+import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
+
+test("taxonomy-resolver classifies on-* consumer callers, new stages, and vocabulary entries", () => {
+  assert.equal(resolveLifecycleStage("", "on-issue-triage"), "intake");
+  assert.equal(resolveLifecycleStage("", "on-pr-review"), "pr-pipeline");
+  assert.equal(resolveLifecycleStage("", "on-pr-require-checks"), "pr-pipeline");
+  assert.equal(resolveLifecycleStage("", "on-pr-unblock"), "unblock");
+  assert.equal(resolveLifecycleStage("", "on-pr-merge"), "merge");
+  assert.equal(resolveLifecycleStage("", "implementation"), "work");
+  assert.equal(resolveLifecycleStage("", "simplification"), "sweep");
+  assert.equal(resolveLifecycleStage("", "investigation"), "dossier");
+
+  const customRegistry = buildOrgRegistrySnapshot({
+    source: "remote",
+    loadedAt: "2026-04-15T00:00:00Z",
+    vocabulary: {
+      stages: [{ name: "intake" }, { name: "maintenance" }],
+      functions: {
+        intake: [{ name: "custom-intake-fn" }],
+        maintenance: [{ name: "custom-janitor-fn" }],
+      },
+      capabilities: [],
+      engines: ["claude"],
+    },
+  });
+  assert.equal(resolveLifecycleStage("", "custom-intake-fn", customRegistry), "intake");
+  assert.equal(resolveSpendCategory({ lane: "custom-janitor-fn" }, customRegistry), "maintenance");
+  assert.equal(resolveLifecycleStage("", "custom-janitor-fn", customRegistry), null);
+});
+
+test("taxonomy-resolver prevents harness eval false positive and honors explicit spendCategory", () => {
+  assert.equal(classifySpendCategory("harness-fix"), "automation");
+  assert.equal(resolveSpendCategory({ lane: "harness-fix", stage: "work" }), "automation");
+  assert.equal(resolveSpendCategory({ lane: "pr-run-plugin-evals" }), "evals");
+  assert.equal(
+    resolveSpendCategory({ lane: "pr-run-plugin-evals", explicitCategory: "automation" }),
+    "automation",
+  );
+
+  const detCheck = resolveWorkflowClassification({ stem: "pr-require-checks.yml" });
+  assert.equal(detCheck?.lifecycleStage, "pr-pipeline");
+  assert.equal(detCheck?.isDeterministicCheck, true);
+  assert.equal(detCheck?.usesAgentInference, false);
+  assert.equal(isDeterministicCheckWorkflow("on-pr-check-managed-files.yml"), true);
+
+  assert.equal(isNonGatingMergeQueueWorkflow("pr-automerge-enqueue.yml"), true);
+  assert.equal(isNonGatingMergeQueueWorkflow("on-automerge.yml"), true);
+  assert.equal(isNonGatingMergeQueueWorkflow("pr-require-checks.yml"), false);
+
+  assert.equal(isExcludedFromMainBranchCi("pr-require-checks.yml"), false);
+  assert.equal(isExcludedFromMainBranchCi("checks.yml"), false);
+  assert.equal(isExcludedFromMainBranchCi("pr-run-plugin-evals.yml"), true);
+  assert.equal(isExcludedFromMainBranchCi("upstream-apply-changelog.yml"), true);
+  assert.equal(isExcludedFromMainBranchCi("pr-automerge-gate.yml"), true);
+  assert.equal(isExcludedFromMainBranchCi("work-implement.yml"), true);
+  assert.equal(DEFAULT_ORG_REGISTRY.trustedBotLogins.has("github-actions[bot]"), true);
+});
+
+test("perf-budget-dedupe deduplicates repo-attributed checks lane-outcomes against workflow-runs", () => {
+  const events: Record<string, unknown>[] = [
+    {
+      kind: "workflow-run",
+      repository: "acme/service",
+      runId: 5001,
+      runAttempt: 1,
+      workflow: "pr-require-checks",
+      durationMs: 42_000,
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/service",
+      runId: 5001,
+      runAttempt: 1,
+      lane: "pr-require-checks",
+      stage: "checks",
+      durationMs: 41_500,
+    },
+  ];
+  const selected = selectPerfBudgetEvents(events);
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0]?.kind, "workflow-run");
+});
+
+test("telemetry normalization, reconciliation, and KPI rollup accuracy regressions", () => {
+  const oauthOutcome = normalizeConsoleTelemetryRecord({
+    kind: "lane-outcome",
+    repository: "acme/app",
+    runId: 7001,
+    runAttempt: 1,
+    lane: "work-implementation",
+    stage: "work",
+    harness: "claude-code",
+    outcome: "success",
+    credential: { secret: "CLAUDE_TOKEN_PRIMARY", kind: "oauth-token", role: "primary" },
+    fallback: { reason: "credit-stop" },
+    handoff: true,
+    costUsd: 1.25,
+    githubCalls: 14,
+    shellFailed: 2,
+    windows: [{ start: "2026-04-15T00:00:00Z" }],
+    usage: { input: 1000, output: 500, cacheRead: 8000, cacheCreation: 500 },
+  });
+  assert.equal(oauthOutcome.credentialKind, "oauth-token");
+  assert.equal(oauthOutcome.costSource, "subscription-included");
+  assert.equal(oauthOutcome.handoffReason, "credit-stop");
+  assert.equal(oauthOutcome.harness, "claude-code");
+  assert.equal(oauthOutcome.githubCalls, 14);
+  assert.equal(oauthOutcome.shellFailed, 2);
+  assert.ok(Array.isArray(oauthOutcome.windows));
+
+  const holdRunResult = normalizeConsoleTelemetryRecord({
+    schemaVersion: 1,
+    runId: "7002",
+    repository: "acme/app",
+    stage: "pr-review",
+    capability: "pull-request-review",
+    status: "hold",
+    usage: { inputTokens: 200, outputTokens: 100, cacheReadTokens: 0 },
+    cost: { amountUsd: 0.4, source: "metered" },
+  });
+  assert.equal(holdRunResult.outcome, "hold");
+
+  const multiLegFailA: Record<string, unknown> = {
+    kind: "lane-outcome",
+    repository: "acme/app",
+    runId: 7003,
+    runAttempt: 1,
+    lane: "pull-request-review",
+    stage: "pr-pipeline",
+    legId: "leg-a",
+    outcome: "failure",
+    costUsd: 0.3,
+  };
+  const multiLegFailB: Record<string, unknown> = {
+    kind: "lane-outcome",
+    repository: "acme/app",
+    runId: 7003,
+    runAttempt: 1,
+    lane: "pull-request-review",
+    stage: "pr-pipeline",
+    legId: "leg-b",
+    outcome: "failure",
+    costUsd: 0.2,
+  };
+  const syntheticDupOtlp: Record<string, unknown> = {
+    resourceSpans: [
+      {
+        resource: { attributes: [] },
+        scopeSpans: [
+          {
+            spans: [
+              {
+                traceId: "a".repeat(32),
+                spanId: "b".repeat(16),
+                status: { code: 2 },
+                attributes: [
+                  { key: "automation.repository", value: { stringValue: "acme/app" } },
+                  { key: "automation.run_id", value: { stringValue: "7003" } },
+                  { key: "automation.run_attempt", value: { intValue: 1 } },
+                  { key: "automation.lane", value: { stringValue: "unmatched-synthetic-lane" } },
+                  { key: "automation.synthetic", value: { boolValue: true } },
+                  { key: "automation.status", value: { stringValue: "error" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const reconciled = reconcileTelemetryEvents([
+    oauthOutcome,
+    holdRunResult,
+    multiLegFailA,
+    multiLegFailB,
+    syntheticDupOtlp,
+  ]);
+  assert.equal(
+    reconciled.some((ev) => ev.lane === "unmatched-synthetic-lane"),
+    false,
+    "synthetic failed OTLP span must be suppressed when a non-synthetic failed outcome exists for the run",
+  );
+
+  const rollup = computeKpiRollup(reconciled, { preReconciled: true });
+  assert.equal(rollup.tokenUsage.subscriptionIncludedCostUsd, 1.25);
+  assert.equal(rollup.tokenUsage.meteredCostUsd, 0.9);
+  assert.equal(rollup.tokenUsage.peakContextTokens, 10_000);
+  assert.equal(rollup.wasteSummary.handoffReasons["credit-stop"], 1);
+  assert.equal(rollup.wasteSummary.failedRunCostUsd, 0.5);
+
+  const reviewLane = rollup.spendByLane.find((l) => l.lane === "pull-request-review");
+  assert.ok(reviewLane);
+  assert.equal(reviewLane.runs, 2);
+  assert.equal(reviewLane.failedRuns, 1);
+  assert.ok(reviewLane.failedRuns <= reviewLane.runs);
+});
+
+test("prepareRawPrSnapshotPayload supports custom ownerGateNames", () => {
+  const payload = prepareRawPrSnapshotPayload(
+    {
+      checks: [{ name: "Custom Org Gate", status: "IN_PROGRESS", conclusion: null }],
+    },
+    new Set(["Custom Org Gate"]),
+  );
+  assert.equal(payload.ownerGatePending, true);
+  const checks = payload.checks as Array<Record<string, unknown>>;
+  assert.equal(checks[0]?.kind, "code-review-gate");
+});

@@ -4,7 +4,13 @@
  * so high-volume PR pipelines never crowd out Intake/Context stage telemetry.
  */
 
-import type { RepoConventionSummary, RepoSnapshotInput } from "../../shared/types.ts";
+import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import type {
+  OrgRegistrySnapshot,
+  RepoConventionSummary,
+  RepoLiveMetadata,
+  RepoSnapshotInput,
+} from "../../shared/types.ts";
 import { collectPositiveRunTimings, type WorkflowRunTiming } from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
@@ -17,6 +23,7 @@ import {
 } from "./main-branch-red.ts";
 import { extractWorkflowStem, mapWorkflowRunsToEvents } from "./telemetry-mappers.ts";
 import { isIsoAtOrAfterCutoff, parseSinceCutoff, type SinceCutoff } from "./telemetry-since.ts";
+import { classifyWorkflowStem } from "./workflow-taxonomy.ts";
 
 export { parseSinceCutoff, type SinceCutoff };
 
@@ -57,8 +64,11 @@ export interface CollectRepoWorkflowRunsParams {
   readonly defaultBranch?: string;
   readonly snapshot?: RepoSnapshotInput;
   readonly convention?: RepoConventionSummary;
+  readonly registry?: OrgRegistrySnapshot;
+  readonly repoMetadata?: RepoLiveMetadata;
   readonly artifactSpanRunIds: ReadonlySet<string>;
   readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
+  readonly artifactFailedSpanRunIds?: ReadonlySet<string>;
   readonly observedAt: string;
   readonly since?: string;
   readonly jobTimingFetcher?: JobTimingFetcher;
@@ -82,14 +92,43 @@ function shouldFetchStageWorkflow(
   convention: RepoConventionSummary | undefined,
 ): boolean {
   const candidates: readonly string[] = [item.stage, item.stem, item.capability];
-  if (convention?.enabledStages.some((name) => candidates.includes(name))) {
+  const explicitEnabled = convention?.explicitEnabledStages;
+  const activeEnabled = explicitEnabled ?? convention?.enabledStages;
+  if (activeEnabled?.some((name) => candidates.includes(name))) {
     return true;
   }
   if (hasCompletedStageRun(generalRuns, item.stem)) return false;
   if (convention?.disabledStages.some((name) => candidates.includes(name))) {
     return false;
   }
+  if (explicitEnabled !== undefined && explicitEnabled.length > 0) {
+    return false;
+  }
   return (snapshot?.prs.length ?? 0) > 0 || Boolean(convention?.hasAutomationConfig);
+}
+
+function resolveDedicatedWorkflowFiles(
+  generalRuns: readonly Record<string, unknown>[],
+  snapshot: RepoSnapshotInput | undefined,
+  convention: RepoConventionSummary | undefined,
+  repoMetadata: RepoLiveMetadata | undefined,
+  registry: OrgRegistrySnapshot,
+): readonly string[] {
+  const discovered = repoMetadata?.workflows ?? convention?.discoveredWorkflows;
+  if (discovered && discovered.length > 0) {
+    const out: string[] = [];
+    for (const wf of discovered) {
+      if (wf.state !== "active") continue;
+      const cls = classifyWorkflowStem(wf.stem, registry);
+      if (cls?.lifecycleStage !== "intake" && cls?.lifecycleStage !== "dossier") continue;
+      if (hasCompletedStageRun(generalRuns, wf.stem)) continue;
+      out.push(wf.fileName);
+    }
+    return out;
+  }
+  return DEDICATED_STAGE_WORKFLOWS.filter((item) =>
+    shouldFetchStageWorkflow(item, generalRuns, snapshot, convention),
+  ).map((item) => item.workflowFile);
 }
 
 function isRunAtOrAfterCutoff(run: Record<string, unknown>, cutoffMs: number): boolean {
@@ -231,6 +270,7 @@ export async function collectRepoWorkflowRunsWithTiming(
     since,
     onWarning,
   } = params;
+  const registry = params.registry ?? DEFAULT_ORG_REGISTRY;
   const convention = params.convention ?? snapshot?.convention;
   const cutoff = parseSinceCutoff(since);
 
@@ -268,7 +308,13 @@ export async function collectRepoWorkflowRunsWithTiming(
 
   const mainCoverageComplete = !mainBranchResult.incompleteCoverage;
   const mainCiEvents = mainCoverageComplete
-    ? extractMainBranchCiEvents(mainBranchResult.runs, repoKey, resolvedBranch, observedAt)
+    ? extractMainBranchCiEvents(
+        mainBranchResult.runs,
+        repoKey,
+        resolvedBranch,
+        observedAt,
+        registry,
+      )
     : [buildMainBranchCoverageEvent(repoKey, resolvedBranch, false, observedAt)];
 
   if (!generalResult.ok) {
@@ -281,19 +327,23 @@ export async function collectRepoWorkflowRunsWithTiming(
   )
     params.onLimit?.(repoKey, `Workflows · ${generalRuns.length} recent runs`);
 
-  const neededStages = DEDICATED_STAGE_WORKFLOWS.filter((item) =>
-    shouldFetchStageWorkflow(item, generalRuns, snapshot, convention),
+  const neededWorkflowFiles = resolveDedicatedWorkflowFiles(
+    generalRuns,
+    snapshot,
+    convention,
+    params.repoMetadata,
+    registry,
   );
 
   const stageRunLists =
-    neededStages.length > 0
+    neededWorkflowFiles.length > 0
       ? await Promise.all(
-          neededStages.map((item) =>
+          neededWorkflowFiles.map((workflowFile) =>
             fetchWorkflowFileRuns({
               client,
               owner,
               repo,
-              workflowFile: item.workflowFile,
+              workflowFile,
               onLimit: (msg) => params.onLimit?.(repoKey, msg),
               ...(onWarning ? { onWarning: (msg) => onWarning(repoKey, msg) } : {}),
             }),
@@ -320,7 +370,12 @@ export async function collectRepoWorkflowRunsWithTiming(
     repoKey,
     artifactSpanRunIds,
     artifactLaneOutcomeRunIds,
+    ...(params.artifactFailedSpanRunIds
+      ? { artifactFailedSpanRunIds: params.artifactFailedSpanRunIds }
+      : {}),
     observedAt,
+    registry,
+    ...(convention?.defaultAdapter ? { defaultHarness: convention.defaultAdapter } : {}),
     ...(jobTimingsByRunKey ? { jobTimingsByRunKey } : {}),
   });
   return {

@@ -80,7 +80,7 @@ export function parseLifecycleEvent(raw: unknown): LifecycleEvent {
     repository: reqStr(raw, "repository", b),
     stage: reqStr(raw, "stage", b),
     status: reqEnum(raw.status, LIFECYCLE_EVENT_STATUSES, b, "status"),
-    workItemRef: parseWorkItemRef(raw.workItemRef, b),
+    ...(raw.workItemRef === undefined ? {} : { workItemRef: parseWorkItemRef(raw.workItemRef, b) }),
     ...(raw.changeRef === undefined ? {} : { changeRef: parseChangeRef(raw.changeRef, b) }),
     runRef: parseRunRef(raw.runRef, b),
     ...(humanActionRequired === undefined ? {} : { humanActionRequired }),

@@ -1,7 +1,10 @@
 /**
  * Auxiliary AI eval and scheduled maintenance workflow classification for `slices/dashboard`.
- * Kept separate from the 7 core automation lifecycle stages so stage-count invariants stay intact.
+ * Delegates to `src/shared/taxonomy-resolver.ts` while keeping auxiliary categories separate
+ * from the 7 core automation lifecycle stages.
  */
+
+import { resolveSpendCategory } from "../../shared/taxonomy-resolver.ts";
 
 export const AI_AUXILIARY_WORKFLOW_CATEGORIES: Readonly<Record<string, "evals" | "maintenance">> =
   Object.freeze({
@@ -27,15 +30,6 @@ export function resolveAiWorkflowCategory(
   stage: string,
   lane: string,
 ): "evals" | "maintenance" | null {
-  const normLane = lane.trim().toLowerCase();
-  const normStage = stage.trim().toLowerCase();
-  const byLane = AI_AUXILIARY_WORKFLOW_CATEGORIES[normLane];
-  if (byLane) return byLane;
-  const byStage = AI_AUXILIARY_WORKFLOW_CATEGORIES[normStage];
-  if (byStage) return byStage;
-  if (normStage === "evals" || normLane === "evals") return "evals";
-  if (normStage === "maintenance" || normLane === "maintenance") {
-    return "maintenance";
-  }
-  return null;
+  const category = resolveSpendCategory({ lane, stage });
+  return category === "automation" ? null : category;
 }

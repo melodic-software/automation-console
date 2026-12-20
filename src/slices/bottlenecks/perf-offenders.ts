@@ -5,11 +5,12 @@
 
 import { computePercentile } from "../../shared/kpi-rollup.ts";
 import { selectPerfBudgetEvents } from "../../shared/perf-budget-dedupe.ts";
+import { RUNNER_QUEUE_WAIT_THRESHOLD_MS } from "../../shared/thresholds.ts";
 import type { PerfBudgetOffender, RunnerQueueWaitSummary } from "../../shared/types.ts";
 
+export { RUNNER_QUEUE_WAIT_THRESHOLD_MS };
 export const MAX_PERF_BUDGET_OFFENDERS = 100;
 const MAX_PERF_OFFENDERS_PER_REPO = 10;
-export const RUNNER_QUEUE_WAIT_THRESHOLD_MS = 300_000;
 
 function firstNonEmptyString(
   record: Record<string, unknown>,
@@ -86,6 +87,7 @@ function toPerfOffenderCandidate(
   const recordKind: "job" | "run" = hasJobIdentity ? "job" : "run";
   const queueWaitMs = readNonNegNumber(ev.queueWaitMs);
   const interJobHopWaitMs = readNonNegNumber(ev.interJobHopWaitMs);
+  const recordedAt = firstNonEmptyString(ev, ["recordedAt", "timestamp", "completedAt"]);
 
   return Object.freeze({
     job,
@@ -96,6 +98,7 @@ function toPerfOffenderCandidate(
     ...(url === undefined ? {} : { url }),
     ...(queueWaitMs === undefined ? {} : { queueWaitMs }),
     ...(interJobHopWaitMs === undefined ? {} : { interJobHopWaitMs }),
+    ...(recordedAt === undefined ? {} : { recordedAt }),
   });
 }
 

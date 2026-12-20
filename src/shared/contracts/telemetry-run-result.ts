@@ -28,9 +28,125 @@ import {
   reqStr,
   SHA256_RE,
 } from "./telemetry-record-helpers.ts";
-import type { AgentExecutionResult, AgentUsage, JudgeProvenance } from "./telemetry-types.ts";
+import type {
+  AgentExecutionArtifacts,
+  AgentExecutionPartition,
+  AgentExecutionResult,
+  AgentUsage,
+  DeliveryMetrics,
+  DiscloseLimitsConfig,
+  JudgeProvenance,
+  RecoveryMetrics,
+  ReworkMetrics,
+} from "./telemetry-types.ts";
 
 const HANDOFF_REASONS = new Set(["credit-stop", "limit-stop", "auth"]);
+const DELIVERY_OUTCOMES = new Set(["success", "failure", "rolled-back", "aborted"]);
+
+function optStr(obj: Readonly<Record<string, unknown>>, key: string): string | undefined {
+  return typeof obj[key] === "string" && obj[key].trim() !== "" ? obj[key] : undefined;
+}
+
+function parseOptionalPartition(raw: unknown): AgentExecutionPartition | undefined {
+  if (!isRecord(raw)) return undefined;
+  const { index, count } = raw;
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0) return undefined;
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1) return undefined;
+  const id = optStr(raw, "id");
+  return Object.freeze({ index, count, ...(id === undefined ? {} : { id }) });
+}
+
+function parseOptionalDiscloseLimits(raw: unknown): DiscloseLimitsConfig | undefined {
+  if (!isRecord(raw)) return undefined;
+  const maxTurns = typeof raw.maxTurns === "boolean" ? raw.maxTurns : undefined;
+  const timeoutMs =
+    typeof raw.timeoutMs === "number" && Number.isFinite(raw.timeoutMs) && raw.timeoutMs >= 0
+      ? raw.timeoutMs
+      : undefined;
+  const notice = optStr(raw, "notice");
+  return Object.freeze({
+    ...(maxTurns === undefined ? {} : { maxTurns }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(notice === undefined ? {} : { notice }),
+  });
+}
+
+function parseOptionalDelivery(raw: unknown): DeliveryMetrics | undefined {
+  if (!isRecord(raw)) return undefined;
+  const outcome =
+    typeof raw.outcome === "string" && DELIVERY_OUTCOMES.has(raw.outcome)
+      ? (raw.outcome as DeliveryMetrics["outcome"])
+      : undefined;
+  const out: Record<string, unknown> = {};
+  for (const k of [
+    "firstCommitAt",
+    "workItemAdmittedAt",
+    "mergedAt",
+    "releasedAt",
+    "headSha",
+    "target",
+    "revertsSha",
+    "fixesSha",
+  ] as const) {
+    const val = optStr(raw, k);
+    if (val !== undefined) out[k] = val;
+  }
+  if (outcome !== undefined) out.outcome = outcome;
+  return Object.keys(out).length > 0 ? Object.freeze(out as DeliveryMetrics) : undefined;
+}
+
+function parseOptionalRecovery(raw: unknown): RecoveryMetrics | undefined {
+  if (!isRecord(raw)) return undefined;
+  const incidentDetectedAt = optStr(raw, "incidentDetectedAt");
+  const restoredAt = optStr(raw, "restoredAt");
+  if (incidentDetectedAt === undefined && restoredAt === undefined) return undefined;
+  return Object.freeze({
+    ...(incidentDetectedAt === undefined ? {} : { incidentDetectedAt }),
+    ...(restoredAt === undefined ? {} : { restoredAt }),
+  });
+}
+
+function parseOptionalRework(raw: unknown): ReworkMetrics | undefined {
+  if (!isRecord(raw)) return undefined;
+  const revisionCount =
+    typeof raw.revisionCount === "number" &&
+    Number.isInteger(raw.revisionCount) &&
+    raw.revisionCount >= 0
+      ? raw.revisionCount
+      : undefined;
+  const unblockRounds =
+    typeof raw.unblockRounds === "number" &&
+    Number.isInteger(raw.unblockRounds) &&
+    raw.unblockRounds >= 0
+      ? raw.unblockRounds
+      : undefined;
+  const reverted = typeof raw.reverted === "boolean" ? raw.reverted : undefined;
+  if (revisionCount === undefined && unblockRounds === undefined && reverted === undefined) {
+    return undefined;
+  }
+  return Object.freeze({
+    ...(revisionCount === undefined ? {} : { revisionCount }),
+    ...(unblockRounds === undefined ? {} : { unblockRounds }),
+    ...(reverted === undefined ? {} : { reverted }),
+  });
+}
+
+function parseOptionalArtifacts(raw: unknown): AgentExecutionArtifacts | undefined {
+  if (!isRecord(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const k of [
+    "structuredOutputPath",
+    "transcriptPath",
+    "sealedTranscriptPath",
+    "otelPath",
+    "sealedOtelPath",
+    "patchPath",
+  ] as const) {
+    const val = optStr(raw, k);
+    if (val !== undefined) out[k] = val;
+  }
+  return Object.keys(out).length > 0 ? Object.freeze(out as AgentExecutionArtifacts) : undefined;
+}
 
 function parseJudgeProvenance(raw: unknown, b: string): JudgeProvenance {
   if (!isRecord(raw)) failParse(b, "judgeProvenance", "expected object");
@@ -90,6 +206,18 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
     handoffReason = raw.handoffReason as AgentExecutionResult["handoffReason"];
   }
 
+  const partition = parseOptionalPartition(raw.partition);
+  const modelsUsed = Array.isArray(raw.modelsUsed)
+    ? Object.freeze(
+        raw.modelsUsed.filter((m): m is string => typeof m === "string" && m.trim() !== ""),
+      )
+    : undefined;
+  const discloseLimits = parseOptionalDiscloseLimits(raw.discloseLimits);
+  const delivery = parseOptionalDelivery(raw.delivery);
+  const recovery = parseOptionalRecovery(raw.recovery);
+  const rework = parseOptionalRework(raw.rework);
+  const artifacts = parseOptionalArtifacts(raw.artifacts);
+
   return Object.freeze({
     schemaVersion: 1 as const,
     runId: reqStr(raw, "runId", b),
@@ -99,6 +227,7 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
     ...(typeof raw.traceparent === "string" ? { traceparent: raw.traceparent } : {}),
     ...(typeof raw.capability === "string" ? { capability: raw.capability } : {}),
     stage,
+    ...(partition === undefined ? {} : { partition }),
     status,
     ...(raw.failureClass === undefined
       ? {}
@@ -108,6 +237,7 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
     harness: reqEnum(raw.harness, HARNESS_IDS, b, "harness"),
     provider: reqStr(raw, "provider", b),
     model: reqStr(raw, "model", b, true),
+    ...(modelsUsed && modelsUsed.length > 0 ? { modelsUsed } : {}),
     routing: Object.freeze({
       workType: reqEnum(raw.routing.workType, WORK_TYPES, b, "routing.workType"),
       capabilityTier: reqEnum(
@@ -145,6 +275,7 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
           ),
         }
       : {}),
+    ...(discloseLimits === undefined ? {} : { discloseLimits }),
     ...(raw.remediationKind === undefined
       ? {}
       : {
@@ -153,6 +284,10 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
     ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
     ...(raw.workItemRef === undefined ? {} : { workItemRef: parseWorkItemRef(raw.workItemRef, b) }),
     ...(raw.changeRef === undefined ? {} : { changeRef: parseChangeRef(raw.changeRef, b) }),
+    ...(delivery === undefined ? {} : { delivery }),
+    ...(recovery === undefined ? {} : { recovery }),
+    ...(rework === undefined ? {} : { rework }),
+    ...(artifacts === undefined ? {} : { artifacts }),
     recordedAt: reqStr(raw, "recordedAt", b),
   });
 }

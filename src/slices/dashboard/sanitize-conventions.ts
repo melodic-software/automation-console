@@ -7,6 +7,8 @@ import type {
   CollectionStatus,
   CollectorErrorEntry,
   CollectorMetadata,
+  DiscoveredLabel,
+  DiscoveredWorkflow,
   MainRedInterval,
   RateLimitBudgetState,
   RepoConventionSummary,
@@ -31,10 +33,6 @@ function isExplicitTrue(value: unknown): boolean {
   return typeof value === "boolean" && value;
 }
 
-function isExplicitFalse(value: unknown): boolean {
-  return typeof value === "boolean" && !value;
-}
-
 function toStrArray(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   return Object.freeze(
@@ -45,6 +43,41 @@ function toStrArray(value: unknown): readonly string[] {
   );
 }
 
+function sanitizeDiscoveredWorkflows(raw: unknown): readonly DiscoveredWorkflow[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: DiscoveredWorkflow[] = [];
+  for (const entry of raw) {
+    const w = asRecord(entry);
+    const fileName = toStr(w.fileName).trim();
+    const stem = toStr(w.stem).trim();
+    if (!fileName || !stem) continue;
+    const p = toStr(w.path).trim();
+    out.push(
+      Object.freeze({
+        path: p || `.github/workflows/${fileName}`,
+        fileName,
+        stem,
+        name: toStr(w.name, stem),
+        state: toStr(w.state, "active"),
+      }),
+    );
+  }
+  return Object.freeze(out);
+}
+
+function sanitizeDiscoveredLabels(raw: unknown): readonly DiscoveredLabel[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: DiscoveredLabel[] = [];
+  for (const entry of raw) {
+    const l = asRecord(entry);
+    const name = toStr(l.name).trim();
+    if (!name) continue;
+    const description = toStr(l.description).trim();
+    out.push(Object.freeze({ name, ...(description ? { description } : {}) }));
+  }
+  return Object.freeze(out);
+}
+
 export function sanitizeRepoConventions(
   raw: readonly RepoConventionSummary[],
 ): readonly RepoConventionSummary[] {
@@ -52,6 +85,17 @@ export function sanitizeRepoConventions(
   return Object.freeze(
     raw.map((entry) => {
       const r = asRecord(entry);
+      const explicitEnabledStages = Array.isArray(r.explicitEnabledStages)
+        ? toStrArray(r.explicitEnabledStages)
+        : undefined;
+      const explicitDisabledStages = Array.isArray(r.explicitDisabledStages)
+        ? toStrArray(r.explicitDisabledStages)
+        : undefined;
+      const declaredCapabilities = Array.isArray(r.declaredCapabilities)
+        ? toStrArray(r.declaredCapabilities)
+        : undefined;
+      const discoveredWorkflows = sanitizeDiscoveredWorkflows(r.discoveredWorkflows);
+      const discoveredLabels = sanitizeDiscoveredLabels(r.discoveredLabels);
       return Object.freeze({
         repository: toStr(r.repository, "unknown"),
         hasAutomationConfig: isExplicitTrue(r.hasAutomationConfig),
@@ -60,6 +104,18 @@ export function sanitizeRepoConventions(
           typeof r.configError === "string" && r.configError.trim() !== "" ? r.configError : null,
         enabledStages: toStrArray(r.enabledStages),
         disabledStages: toStrArray(r.disabledStages),
+        ...(explicitEnabledStages ? { explicitEnabledStages } : {}),
+        ...(explicitDisabledStages ? { explicitDisabledStages } : {}),
+        ...(declaredCapabilities ? { declaredCapabilities } : {}),
+        ...(typeof r.workStatusField === "string" && r.workStatusField.trim() !== ""
+          ? { workStatusField: r.workStatusField.trim() }
+          : {}),
+        ...(typeof r.investigationBranchPrefix === "string" &&
+        r.investigationBranchPrefix.trim() !== ""
+          ? { investigationBranchPrefix: r.investigationBranchPrefix.trim() }
+          : {}),
+        ...(discoveredWorkflows ? { discoveredWorkflows } : {}),
+        ...(discoveredLabels ? { discoveredLabels } : {}),
         conwipEnabled: isExplicitTrue(r.conwipEnabled),
         conwipLowWater: toNullableFiniteNumber(r.conwipLowWater),
         conwipHighWater: toNullableFiniteNumber(r.conwipHighWater),
@@ -73,24 +129,33 @@ export function sanitizeRepoConventions(
 }
 
 const VALID_DISCOVERY_MODES = new Set(["org", "configured", "offline"]);
-const COLLECTION_STATES = new Set(["active", "paused", "budget-reserve"]);
 
 function sanitizeCollection(raw: unknown): CollectionStatus | null {
   const r = asRecord(raw);
   const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
-  if (!COLLECTION_STATES.has(String(r.state)) || pollIntervalMs === null) {
-    return null;
-  }
-  return Object.freeze({
-    state: r.state as CollectionStatus["state"],
-    enabled: !isExplicitFalse(r.enabled),
+  if (pollIntervalMs === null) return null;
+  const base = {
     pollIntervalMs,
     budgetReserve: toFiniteNumber(r.budgetReserve),
-    source: r.source === "app" ? "app" : "config",
+    source: r.source === "app" ? ("app" as const) : ("config" as const),
     message: toStr(r.message),
     ...(typeof r.updatedAt === "string" ? { updatedAt: r.updatedAt } : {}),
-    ...(typeof r.resumeAt === "string" ? { resumeAt: r.resumeAt } : {}),
-  });
+  };
+  if (r.state === "paused") {
+    return Object.freeze({ ...base, state: "paused" as const, enabled: false as const });
+  }
+  if (r.state === "budget-reserve") {
+    return Object.freeze({
+      ...base,
+      state: "budget-reserve" as const,
+      enabled: true as const,
+      ...(typeof r.resumeAt === "string" ? { resumeAt: r.resumeAt } : {}),
+    });
+  }
+  if (r.state === "active") {
+    return Object.freeze({ ...base, state: "active" as const, enabled: true as const });
+  }
+  return null;
 }
 
 export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMetadata {

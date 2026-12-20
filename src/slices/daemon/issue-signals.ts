@@ -34,6 +34,7 @@ query MonitorOpenReadyIssues($owner: String!, $repo: String!, $endCursor: String
         url
         createdAt
         body
+        author { login }
         issueFieldValues(first: 10) {
           pageInfo { hasNextPage }
           nodes {
@@ -60,16 +61,28 @@ interface GraphqlIssuesPageResponse {
   } | null;
 }
 
+export interface FetchOpenIssueSignalsOptions {
+  readonly statusField?: string | undefined;
+  readonly trustedAuthors?: ReadonlySet<string> | undefined;
+  readonly onWarning?: ((message: string) => void) | undefined;
+}
+
 export async function fetchOpenIssueSignals(
   client: GitHubEtagClient,
   owner: string,
   repo: string,
   gaps: CoverageGap[],
-  onWarning?: (message: string) => void,
+  onWarningOrOptions?: ((message: string) => void) | FetchOpenIssueSignalsOptions,
 ): Promise<{
   readonly openReadyIssues: number;
   readonly unattendedMergeDemotions: readonly UnattendedMergeDemotion[];
 }> {
+  const opts: FetchOpenIssueSignalsOptions =
+    typeof onWarningOrOptions === "function"
+      ? { onWarning: onWarningOrOptions }
+      : (onWarningOrOptions ?? {});
+  const onWarning = opts.onWarning;
+  const statusField = opts.statusField ?? "Work status";
   const reasons = new Set<string>();
   if (!client.hasToken || typeof client.postGraphql !== "function") {
     gaps.push({ source: "Issues", reason: "Issue fields unavailable" });
@@ -80,7 +93,7 @@ export async function fetchOpenIssueSignals(
   const cached = cache.get(repoKey);
   try {
     const probe = await client.getJson<unknown>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&sort=updated&direction=desc&per_page=1`,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=all&sort=updated&direction=desc&per_page=1`,
     );
     if (probe.fromCache && cached && cached.cyclesSinceRefresh < ISSUE_GRAPHQL_REFRESH_MAX_CYCLES) {
       cached.cyclesSinceRefresh += 1;
@@ -128,8 +141,8 @@ export async function fetchOpenIssueSignals(
             : fields.nodes.length >= 10
         )
           reasons.add("Only the first 10 issue fields were read");
-        if (isGraphqlIssueAgentReady(node)) count += 1;
-        const demotion = extractUnattendedMergeDemotion(node);
+        if (isGraphqlIssueAgentReady(node, statusField)) count += 1;
+        const demotion = extractUnattendedMergeDemotion(node, opts.trustedAuthors);
         if (demotion) demotions.push(demotion);
       }
       const pageInfo = issues?.pageInfo;
@@ -186,6 +199,7 @@ interface GraphqlIssueNode {
   readonly url?: unknown;
   readonly createdAt?: unknown;
   readonly body?: unknown;
+  readonly author?: { readonly login?: unknown } | null;
   readonly issueFieldValues?: {
     readonly nodes?: readonly ({
       readonly name?: unknown;
@@ -194,14 +208,18 @@ interface GraphqlIssueNode {
   } | null;
 }
 
-function isGraphqlIssueAgentReady(node: GraphqlIssueNode | null): boolean {
+function isGraphqlIssueAgentReady(
+  node: GraphqlIssueNode | null,
+  statusField = "Work status",
+): boolean {
   if (!node || typeof node !== "object") return false;
+  const wantedField = statusField.trim().toLowerCase() || "work status";
   const fields = node.issueFieldValues?.nodes ?? [];
   for (const fieldVal of fields) {
     const fieldName =
       typeof fieldVal?.field?.name === "string" ? fieldVal.field.name.trim().toLowerCase() : "";
     const optionName = typeof fieldVal?.name === "string" ? fieldVal.name.trim().toLowerCase() : "";
-    if (fieldName === "work status" && optionName === "agent-ready") {
+    if (fieldName === wantedField && optionName === "agent-ready") {
       return true;
     }
   }

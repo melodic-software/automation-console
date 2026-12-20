@@ -52,6 +52,7 @@ function buildSnapshotRunRecord(fields: {
   readonly repository?: string | undefined;
   readonly stage?: string | undefined;
   readonly status?: string | undefined;
+  readonly harness?: string | undefined;
   readonly model?: string | undefined;
   readonly recordedAt?: string | undefined;
   readonly durationMs?: number | undefined;
@@ -80,6 +81,7 @@ function parseRecentRunEvent(ev: Record<string, unknown>): RecentRunAccumulator 
     repository: readTrimmed(ev.repository),
     stage: readTrimmed(ev.lane) ?? readTrimmed(ev.stage),
     status: readTrimmed(ev.outcome),
+    harness: readTrimmed(ev.harness),
     model: readTrimmed(models[0]),
     recordedAt,
     durationMs: readNonNegFinite(ev.durationMs),
@@ -127,6 +129,7 @@ function mergeRecentRunEntry(
       repository: primary.repository ?? fallback.repository,
       stage: primary.stage ?? fallback.stage,
       status: primary.status ?? fallback.status,
+      harness: primary.harness ?? fallback.harness,
       model: primary.model ?? fallback.model,
       recordedAt: primary.recordedAt ?? fallback.recordedAt,
       durationMs: maxOptionalDuration(prev.summary.durationMs, next.summary.durationMs),
@@ -139,10 +142,10 @@ function mergeRecentRunEntry(
 }
 
 function extractRecentRuns(
-  records: readonly Record<string, unknown>[],
+  reconciledRecords: readonly Record<string, unknown>[],
 ): readonly SnapshotRunRecord[] {
   const byRunId = new Map<string, RecentRunAccumulator>();
-  for (const ev of reconcileTelemetryEvents(records)) {
+  for (const ev of reconciledRecords) {
     const parsed = parseRecentRunEvent(ev);
     if (!parsed) continue;
     const prev = byRunId.get(parsed.summary.runId);
@@ -180,13 +183,16 @@ export function buildInitialReports(observedAt: string, perfBudgetMs?: number) {
 /** Build every report one completed collection cycle publishes. */
 export function buildCycleReports(input: CycleReportsInput) {
   const { snapshots, records, observedAt } = input;
+  const reconciled = reconcileTelemetryEvents(records);
   const mainRed = computeMainRedBreakdown(records, observedAt);
   const bottlenecks = analyzeBottlenecks({
-    events: records,
+    events: reconciled,
+    preReconciled: true,
     repoSnapshots: snapshots,
     observedAt,
     mainRedDurationMs: mainRed.mainRedDurationMs,
     mainRedByRepo: mainRed.mainRedByRepo,
+    mainRedIncompleteRepos: mainRed.incompleteRepos,
     ...(input.perfBudgetMs === undefined ? {} : { perfBudgetMs: input.perfBudgetMs }),
   });
   return {
@@ -194,7 +200,7 @@ export function buildCycleReports(input: CycleReportsInput) {
     mainRed,
     bottlenecks,
     traces: queryTraces(records, { observedAt }),
-    recentRuns: extractRecentRuns(records),
+    recentRuns: extractRecentRuns(reconciled),
     history: Object.freeze([...input.history, bottlenecks.kpiRollup].slice(-MAX_HISTORY_ROLLUPS)),
   };
 }

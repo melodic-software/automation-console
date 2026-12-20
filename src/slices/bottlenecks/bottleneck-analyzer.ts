@@ -5,6 +5,8 @@
 
 import { computeKpiRollup, renderKpiRollupMarkdown } from "../../shared/kpi-rollup.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
+import { reconcileTelemetryEvents } from "../../shared/telemetry-reconciler.ts";
+import { PR_AGE_HIGH_MS, PR_AGE_LOW_MS, PR_AGE_WARN_MS } from "../../shared/thresholds.ts";
 import type {
   BottleneckFinding,
   BottlenecksReport,
@@ -22,6 +24,7 @@ import {
   buildMainRedAndDemotionFindings,
   buildSpendBreakdownSummary,
   buildWasteBottlenecks,
+  findSaturatedRepos,
 } from "./spend-bottlenecks.ts";
 
 const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> = Object.freeze({
@@ -32,20 +35,19 @@ const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> = O
 
 const LEAD_TIME_MEDIUM_MS = 14_400_000;
 const LEAD_TIME_HIGH_MS = 86_400_000;
-const PR_AGE_LOW_MS = 14_400_000;
-const PR_AGE_MEDIUM_MS = 86_400_000;
-const PR_AGE_HIGH_MS = 259_200_000;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 
 export interface AnalyzeBottlenecksInput {
   readonly events?: readonly Record<string, unknown>[];
+  readonly preReconciled?: boolean;
   readonly repoSnapshots?: readonly RepoSnapshotInput[];
   readonly observedAt?: string;
   readonly perfBudgetMs?: number;
   readonly queueWaitThresholdMs?: number;
   readonly mainRedDurationMs?: number | null;
   readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
+  readonly mainRedIncompleteRepos?: readonly string[];
 }
 
 export interface RenderBottlenecksOptions {
@@ -58,9 +60,11 @@ export interface RenderBottlenecksOptions {
  */
 export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): BottlenecksReport {
   const observedAt = input.observedAt ?? new Date().toISOString();
-  const events = input.events ?? [];
+  const rawEvents = input.events ?? [];
+  const events = input.preReconciled ? rawEvents : reconcileTelemetryEvents(rawEvents);
   const kpiRollup = computeKpiRollup(events, {
     generatedAt: observedAt,
+    preReconciled: true,
     ...(typeof input.perfBudgetMs === "number" ? { perfBudgetMs: input.perfBudgetMs } : {}),
   });
   const fleet = computeFleetStatus(input.repoSnapshots ?? [], { observedAt });
@@ -113,14 +117,23 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
       }),
     );
   }
-  if (kpiRollup.concurrencySaturation.saturationRate > 0.5) {
+  const saturatedRepos = findSaturatedRepos(events);
+  if (kpiRollup.concurrencySaturation.saturationRate > 0.5 || saturatedRepos.repos.length > 0) {
+    const rate =
+      kpiRollup.concurrencySaturation.saturationRate > 0.5
+        ? kpiRollup.concurrencySaturation.saturationRate
+        : saturatedRepos.peakRate;
+    const repoScope = saturatedRepos.repos.length === 1 ? saturatedRepos.repos[0] : undefined;
+    const repoSuffix =
+      saturatedRepos.repos.length > 0 ? ` (${saturatedRepos.repos.slice(0, 3).join(", ")})` : "";
     findings.push(
       Object.freeze({
         id: "kpi-concurrency-saturation",
         category: "concurrency" as const,
         severity: "high" as const,
-        summary: `Concurrency saturated ${(kpiRollup.concurrencySaturation.saturationRate * 100).toFixed(1)}% of samples`,
-        metricValue: kpiRollup.concurrencySaturation.saturationRate,
+        ...(repoScope ? { repository: repoScope } : {}),
+        summary: `Concurrency saturated ${(rate * 100).toFixed(1)}% of samples${repoSuffix}`,
+        metricValue: rate,
       }),
     );
   }
@@ -223,7 +236,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
           ? "low"
           : ageMs >= PR_AGE_HIGH_MS
             ? "high"
-            : ageMs >= PR_AGE_MEDIUM_MS
+            : ageMs >= PR_AGE_WARN_MS
               ? "medium"
               : "low";
         const prLabel = isDraft ? `PR #${ts.number} (draft)` : `PR #${ts.number}`;
@@ -278,6 +291,11 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
       a.id.localeCompare(b.id),
   );
 
+  const incompleteRepos =
+    input.mainRedIncompleteRepos && input.mainRedIncompleteRepos.length > 0
+      ? Object.freeze([...input.mainRedIncompleteRepos])
+      : undefined;
+
   return Object.freeze({
     schemaVersion: 1 as const,
     observedAt,
@@ -285,6 +303,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
     bottlenecks: Object.freeze(findings),
     mainRedDurationMs,
     mainRedByRepo: Object.freeze(mainRedByRepo),
+    ...(incompleteRepos ? { mainRedIncompleteRepos: incompleteRepos, incompleteRepos } : {}),
     runnerQueueWait: queueWait.summary,
     spendBreakdown: buildSpendBreakdownSummary(kpiRollup),
     wasteSummary: kpiRollup.wasteSummary,

@@ -3,6 +3,15 @@
  * Zero I/O. Derives pass / fail / pending status from normalized dashboard telemetry.
  */
 
+import {
+  DOD_AUTONOMOUS_MERGE_MIN,
+  DOD_E2E_P50_TARGET_MS,
+  DOD_E2E_P90_TARGET_MS,
+  DOD_MAIN_RED_MAX_MS,
+  DOD_MQ_EVICTION_MAX,
+  DOD_PR_CI_FAIL_MAX,
+  DOD_TOKEN_PEAK_MAX,
+} from "../../shared/thresholds.ts";
 import type { DodKpiItem, DodScorecard, DodStatus } from "../../shared/types.ts";
 import {
   formatDurationMs,
@@ -11,14 +20,6 @@ import {
   type NormalizedDashboardSnapshot,
 } from "./formatters.ts";
 import type { StageMetricsSummary } from "./stage-taxonomy.ts";
-
-const DOD_E2E_P50_TARGET_MS = 45 * 60_000;
-const DOD_E2E_P90_TARGET_MS = 3 * 3_600_000;
-const DOD_PR_CI_FAIL_MAX = 0.15;
-const DOD_MQ_EVICTION_MAX = 0.05;
-const DOD_MAIN_RED_MAX_MS = 15 * 60_000;
-const DOD_TOKEN_PEAK_MAX = 0.5;
-const DOD_AUTONOMOUS_MERGE_MIN = 0.98;
 
 interface MakeDodItemInput {
   readonly id: string;
@@ -76,8 +77,17 @@ function evaluatePrCiReliability(
 
   const hasRunTelemetry = prStage !== undefined && prStage.spanCount > 0;
   const rawFailRate = hasRunTelemetry ? prStage.failureCount / prStage.spanCount : null;
+  const hasCleanZeroPrSnapshot =
+    snapshot.status.summary.repoCount > 0 &&
+    snapshot.status.summary.totalPrs === 0 &&
+    !snapshot.status.repositories.some(
+      (r) => r.stale || r.gaps?.some((g) => g.source === "Pull requests"),
+    );
   const hasHoldTelemetry =
-    churn.totalPrs > 0 || churn.ciHoldEvents > 0 || churn.rechecksAfterHold > 0;
+    churn.totalPrs > 0 ||
+    churn.ciHoldEvents > 0 ||
+    churn.rechecksAfterHold > 0 ||
+    hasCleanZeroPrSnapshot;
   const circularHolds = churn.rechecksAfterHold;
 
   if (!hasRunTelemetry && !hasHoldTelemetry) {
@@ -122,24 +132,33 @@ function evaluatePrCiReliability(
 function evaluateMergeQueueHealth(snapshot: NormalizedDashboardSnapshot): DodKpiItem {
   const mq = snapshot.bottlenecks.kpiRollup.mergeQueue;
   const mainRedMs = snapshot.mainRedDurationMs;
+  const incompleteRepos =
+    snapshot.bottlenecks.mainRedIncompleteRepos ?? snapshot.bottlenecks.incompleteRepos ?? [];
+  const knownRedMs = snapshot.mainRedByRepo.reduce((sum, item) => sum + item.durationMs, 0);
   const target = "MQ eviction < 5% & main red < 15m/7d";
 
   const hasMqTelemetry = mq.enqueuedCount > 0;
   const hasMainRedTelemetry = mainRedMs !== null;
+  const knownRedBreached = mainRedMs === null && knownRedMs >= DOD_MAIN_RED_MAX_MS;
 
-  if (!hasMqTelemetry && !hasMainRedTelemetry) {
+  if (!hasMqTelemetry && !hasMainRedTelemetry && !knownRedBreached) {
+    const incompleteNote =
+      incompleteRepos.length > 0
+        ? ` (incomplete coverage: ${incompleteRepos.slice(0, 3).join(", ")}${incompleteRepos.length > 3 ? `, +${incompleteRepos.length - 3} more` : ""})`
+        : "";
     return makeItem({
       id: "merge-queue-health",
       label: "Queue removals and main branch failures",
       target,
       currentValue: "Pending (n=0)",
       status: "pending",
-      detail: "Awaiting merge-queue and main-branch 7d red duration telemetry",
+      detail: `Awaiting merge-queue and main-branch 7d red duration telemetry${incompleteNote}`,
     });
   }
 
   const mqViolated = hasMqTelemetry && mq.evictionRate >= DOD_MQ_EVICTION_MAX;
-  const mainRedViolated = hasMainRedTelemetry && mainRedMs >= DOD_MAIN_RED_MAX_MS;
+  const mainRedViolated =
+    (hasMainRedTelemetry && mainRedMs >= DOD_MAIN_RED_MAX_MS) || knownRedBreached;
   const status: DodStatus =
     mqViolated || mainRedViolated
       ? "fail"
@@ -148,7 +167,11 @@ function evaluateMergeQueueHealth(snapshot: NormalizedDashboardSnapshot): DodKpi
         : "pass";
 
   const mqLabel = hasMqTelemetry ? `${formatPercent(mq.evictionRate)} evict` : "MQ pending";
-  const redLabel = hasMainRedTelemetry ? `${formatDurationMs(mainRedMs)} red` : "main red pending";
+  const redLabel = hasMainRedTelemetry
+    ? `${formatDurationMs(mainRedMs)} red`
+    : knownRedBreached
+      ? `>=${formatDurationMs(knownRedMs)} red`
+      : "main red pending";
   const mqDetail = hasMqTelemetry
     ? `${mq.evictedCount}/${mq.enqueuedCount} MQ evicted (target < 5%)`
     : "merge-queue telemetry unavailable";
@@ -173,9 +196,15 @@ function evaluateMergeQueueHealth(snapshot: NormalizedDashboardSnapshot): DodKpi
       ? ` (${activeRedRepos} currently red)`
       : " (all currently green; rolling off)"
     : "";
+  const incompleteSuffix =
+    incompleteRepos.length > 0
+      ? ` (incomplete: ${incompleteRepos.slice(0, 3).join(", ")}${incompleteRepos.length > 3 ? `, +${incompleteRepos.length - 3} more` : ""})`
+      : "";
   const redDetail = hasMainRedTelemetry
     ? `main red ${formatDurationMs(mainRedMs)}/7d${mainStateNote}${formatRedAttribution()} (target < 15m/7d)`
-    : "main-branch 7d red duration telemetry unavailable";
+    : knownRedBreached
+      ? `known main red >=${formatDurationMs(knownRedMs)}/7d${mainStateNote}${formatRedAttribution()}${incompleteSuffix} (target < 15m/7d)`
+      : `main-branch 7d red duration telemetry incomplete${incompleteSuffix}`;
 
   return makeItem({
     id: "merge-queue-health",
@@ -290,15 +319,22 @@ function evaluateIssueBurndown(snapshot: NormalizedDashboardSnapshot): DodKpiIte
     });
   }
 
-  if (
-    highAlerts > 0 ||
-    (totalReadyIssues > 0 && totalActiveWip === 0 && status.summary.totalPrs === 0)
-  ) {
+  const stalledRepos = status.repositories.filter(
+    (r) => r.openReadyIssues > 0 && r.activeWipSlots === 0 && r.prCount === 0,
+  );
+  if (highAlerts > 0 || stalledRepos.length > 0) {
+    const stalledNote =
+      stalledRepos.length > 0
+        ? `; stalled: ${stalledRepos
+            .slice(0, 3)
+            .map((r) => r.repository)
+            .join(", ")}`
+        : "";
     return makeItem({
       ...measure,
       currentValue: `${totalReadyIssues} ready / ${highAlerts} high alerts`,
       status: "fail",
-      detail: `${status.summary.repoCount} repos, ${totalActiveWip} reported active slots, ${status.summary.totalPrs} open PRs`,
+      detail: `${status.summary.repoCount} repos, ${totalActiveWip} reported active slots, ${status.summary.totalPrs} open PRs${stalledNote}`,
     });
   }
 

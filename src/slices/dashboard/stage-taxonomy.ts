@@ -3,13 +3,10 @@
  * Zero I/O, zero dual lane taxonomies, zero legacy retired lane names.
  */
 
-import {
-  CAPABILITY_METADATA,
-  type CapabilityId,
-  DEFAULT_PR_PIPELINE_STAGE_ORDER,
-} from "../../shared/contracts/index.ts";
+import { CAPABILITY_METADATA, type CapabilityId } from "../../shared/contracts/index.ts";
 import { computePercentile } from "../../shared/kpi-rollup.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
+import { resolveLifecycleStage } from "../../shared/taxonomy-resolver.ts";
 import type {
   FleetStatusReport,
   RepoConventionSummary,
@@ -87,37 +84,6 @@ for (const stageDef of RAW_LIFECYCLE_STAGES) {
 export const AUTOMATION_LIFECYCLE_STAGES: readonly AutomationLifecycleStageDef[] =
   Object.freeze(RAW_LIFECYCLE_STAGES);
 
-const PR_PIPELINE_SUB_STAGES: ReadonlySet<string> = new Set([
-  ...DEFAULT_PR_PIPELINE_STAGE_ORDER,
-  "merge-risk",
-  "diff-partitioning",
-]);
-
-const WORKFLOW_LANE_TO_STAGE: ReadonlyMap<string, AutomationLifecycleStageId> = new Map([
-  ...AUTOMATION_LIFECYCLE_STAGES.map((def) => [def.workflowLane, def.id] as const),
-  ["triage-work-item", "intake"],
-  ["explore", "dossier"],
-  ["research", "dossier"],
-  ["implement-work-item", "work"],
-  ["on-work-implement", "work"],
-  ["review-pull-request", "pr-pipeline"],
-  ["on-pull-request-review", "pr-pipeline"],
-  ["pr-require-checks", "pr-pipeline"],
-  ["run-checks", "pr-pipeline"],
-  ["checks", "pr-pipeline"],
-  ["checks-repo-code", "pr-pipeline"],
-  ["repository-checks", "pr-pipeline"],
-  ["unblock-pull-request", "unblock"],
-  ["on-pull-request-unblock", "unblock"],
-  ["merge-pull-request", "merge"],
-  ["on-pull-request-merge", "merge"],
-  ["admit-work-items", "sweep"],
-  ["simplify-code", "sweep"],
-  ["code-simplification", "sweep"],
-]);
-
-const STAGE_IDS: ReadonlySet<string> = new Set(AUTOMATION_LIFECYCLE_STAGES.map((def) => def.id));
-
 const SUCCESS_STATUSES: ReadonlySet<string> = new Set([
   "success",
   "ok",
@@ -144,32 +110,7 @@ export function resolveLifecycleStageId(
   stage: string,
   lane: string,
 ): AutomationLifecycleStageId | null {
-  const normStage = stage.trim().toLowerCase();
-  const normLane = lane.trim().toLowerCase();
-
-  if (STAGE_IDS.has(normStage)) {
-    return normStage as AutomationLifecycleStageId;
-  }
-  const byLaneWorkflow = WORKFLOW_LANE_TO_STAGE.get(normLane);
-  if (byLaneWorkflow) return byLaneWorkflow;
-  const byStageWorkflow = WORKFLOW_LANE_TO_STAGE.get(normStage);
-  if (byStageWorkflow) return byStageWorkflow;
-
-  if (STAGE_IDS.has(normLane)) {
-    return normLane as AutomationLifecycleStageId;
-  }
-  if (PR_PIPELINE_SUB_STAGES.has(normStage) || PR_PIPELINE_SUB_STAGES.has(normLane)) {
-    return "pr-pipeline";
-  }
-  if (normStage === "triage" || normLane === "triage") return "intake";
-  if (normStage.startsWith("dossier") || normLane.startsWith("dossier")) {
-    return "dossier";
-  }
-  if (normStage === "implement" || normLane === "resolve-issue") return "work";
-  if (normStage === "simplify" || normLane === "simplify" || normLane === "replenish") {
-    return "sweep";
-  }
-  return null;
+  return resolveLifecycleStage(stage, lane);
 }
 
 export interface StageMetricsSummary {
@@ -196,7 +137,8 @@ function countReposEnablingStage(
   let count = 0;
   for (const repo of conventions) {
     if (!repo.hasAutomationConfig) continue;
-    const matchesStage = repo.enabledStages.some(
+    const activeStages = repo.explicitEnabledStages ?? repo.enabledStages;
+    const matchesStage = activeStages.some(
       (enabledName) => resolveLifecycleStageId(enabledName, "") === stageId,
     );
     if (matchesStage) {

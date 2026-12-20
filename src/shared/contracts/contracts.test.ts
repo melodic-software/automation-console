@@ -34,6 +34,7 @@ import {
   LIFECYCLE_EVENT_TYPES,
   loadConfig,
   loadConfigStrict,
+  normalizeCapabilityId,
   parseAgentExecutionResult,
   parseCanonicalTranscriptEvent,
   parseGitHubPrSnapshot,
@@ -473,4 +474,122 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
     unresolvedThreads: [],
   });
   assert.equal(evaluatePrReadiness(completedNoConclusion).status, "BLOCKED");
+});
+
+test("synced schemas, optional workItemRef, explicitStages, and rich run-result fields", () => {
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.workTracking.statusField, "Work status");
+  assert.equal(inferWorkTypeForStage("security-review"), "security");
+  assert.equal(normalizeCapabilityId("implement-work-item"), "work-implementation");
+  assert.equal(normalizeCapabilityId("work-implementation"), "work-implementation");
+
+  const config = loadConfigStrict({
+    schemaVersion: 1,
+    stages: {
+      implementation: { enabled: true },
+      simplification: { enabled: false },
+    },
+    checks: {
+      runChecks: { enabled: true },
+      staticAnalysis: { mode: "enforcing" },
+      ratchets: { requireShaPinsStrict: true },
+    },
+  });
+  assert.deepEqual(config.checks.runChecks, { enabled: true });
+  assert.deepEqual(config.checks.staticAnalysis, { mode: "enforcing" });
+  assert.equal(config.checks.ratchets.requireShaPinsStrict, true);
+  assert.deepEqual(
+    Object.keys(config.explicitStages).sort((a, b) => a.localeCompare(b)),
+    ["code-simplification", "work-implementation"],
+  );
+  assert.equal(config.explicitStages["work-implementation"]?.enabled, true);
+  assert.equal(config.explicitStages["code-simplification"]?.enabled, false);
+
+  const tolerantConfig = loadConfig({
+    raw: { schemaVersion: 1, checks: { ratchets: { futureRatchetKey: true } } },
+    strict: false,
+  });
+  assert.equal(tolerantConfig.checks.ratchets.requireShaPinsStrict, undefined);
+
+  const lifecycleNoWorkItem = parseLifecycleEvent({
+    schemaVersion: 1,
+    eventId: "evt-no-work-item",
+    eventType: "stage.completed",
+    timestamp: "2026-04-15T00:00:00Z",
+    repository: "acme/repo",
+    stage: "work-implementation",
+    status: "completed",
+    traceparent: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
+    runRef: { id: "99", url: "https://example.com/runs/99", runner: "ubuntu-24.04", attempt: 1 },
+    deepLinks: [],
+    dispatchMetadata: {},
+  });
+  assert.equal(lifecycleNoWorkItem.workItemRef, undefined);
+  assert.equal(lifecycleNoWorkItem.status, "completed");
+
+  const richRunResult = parseAgentExecutionResult({
+    schemaVersion: 1,
+    runId: "100",
+    stage: "pull-request-review",
+    capability: "pull-request-review",
+    harness: "claude-code",
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+    modelsUsed: ["claude-sonnet-4-6"],
+    routing: { workType: "review", capabilityTier: "balanced", enforcement: "catalog-enforced" },
+    stopReason: "completed",
+    status: "hold",
+    durationMs: 1200,
+    turnsUsed: 4,
+    usage: {
+      inputTokens: 10,
+      outputTokens: 5,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+      contextWindowTokens: 200_000,
+    },
+    cost: { amountUsd: 0.01, source: "cli-reported" },
+    partition: { id: "shard-1", index: 0, count: 2 },
+    discloseLimits: { maxTurns: true, timeoutMs: 60_000 },
+    delivery: { headSha: "a".repeat(40), outcome: "success" },
+    recovery: { restoredAt: "2026-04-15T00:05:00Z" },
+    rework: { revisionCount: 1, unblockRounds: 0, reverted: false },
+    artifacts: { otelPath: "otel.json" },
+    recordedAt: "2026-04-15T00:06:00Z",
+  });
+  assert.equal(richRunResult.status, "hold");
+  assert.deepEqual(richRunResult.modelsUsed, ["claude-sonnet-4-6"]);
+  assert.equal(richRunResult.partition?.id, "shard-1");
+  assert.equal(richRunResult.discloseLimits?.maxTurns, true);
+  assert.equal(richRunResult.delivery?.headSha, "a".repeat(40));
+  assert.equal(richRunResult.recovery?.restoredAt, "2026-04-15T00:05:00Z");
+  assert.equal(richRunResult.rework?.revisionCount, 1);
+  assert.equal(richRunResult.artifacts?.otelPath, "otel.json");
+
+  const attrs = buildAutomationSpanAttributes({
+    stage: "work-implementation",
+    harness: "claude-code",
+    provider: "anthropic",
+    workType: "coding",
+    capabilityTier: "balanced",
+    routingEnforcement: "catalog-enforced",
+    stopReason: "completed",
+    status: "pass",
+    runId: "100",
+    model: "claude-sonnet-4-6",
+    turnsUsed: 4,
+    maxTurns: 25,
+    costUsd: 0.42,
+    durationMs: 1200,
+    inputTokens: 10,
+    outputTokens: 5,
+    entityKind: "pr",
+    entityId: "42",
+    repository: "acme/repo",
+  });
+  assert.equal(attrs["automation.max_turns"], 25);
+  assert.equal(attrs["automation.cost_usd"], 0.42);
+  assert.equal(attrs["automation.entity.kind"], "pr");
+  assert.equal(attrs["automation.entity.id"], "42");
+  assert.equal(attrs["automation.repository"], "acme/repo");
 });

@@ -14,6 +14,7 @@ import type {
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { parseWorktreeListPorcelain } from "../worktree-audit/index.ts";
+import { resolveWorktreeActivityMs } from "./worktree-activity.ts";
 
 const DEFAULT_STALE_DAYS = 7;
 const DEFAULT_AUDIT_INTERVAL_CYCLES = 5;
@@ -190,9 +191,11 @@ export function createLocalWorktreeCollector(
     const parsed = parseWorktreeListPorcelain(rawPorcelain);
 
     const inspected = parsed.map((item) => {
-      const mtimeMs = getMtimeMs(item.path);
-      const exists = pathExists(item.path) || mtimeMs !== null;
+      const exists = pathExists(item.path) || getMtimeMs(item.path) !== null;
       const missingOrPrunable = item.prunable || !exists;
+      const mtimeMs = missingOrPrunable
+        ? getMtimeMs(item.path)
+        : resolveWorktreeActivityMs(item.path, runGit, getMtimeMs, pathExists);
       return { item, mtimeMs, exists, missingOrPrunable };
     });
 

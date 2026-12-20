@@ -6,6 +6,7 @@
 
 import {
   DEFAULT_CONFIG_PATH,
+  inferWorkTypeForStage,
   loadConfig,
   type ResolvedAutomationConfig,
 } from "../../shared/contracts/index.ts";
@@ -13,13 +14,11 @@ import type { MonitoredRepoConfig, RepoConventionSummary } from "../../shared/ty
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimRepoContents } from "./github-payload-slim.ts";
 
-const REVIEW_STAGE_NAMES = new Set([
-  "code-review",
-  "security-review",
-  "merge-risk",
-  "spec-verify",
-  "bugbot-triage",
-]);
+function isReviewStageName(stage: string, pipelineStageOrder: readonly string[]): boolean {
+  if (pipelineStageOrder.includes(stage) || stage === "merge-risk") return true;
+  const workType = inferWorkTypeForStage(stage);
+  return workType === "review" || workType === "security";
+}
 
 export interface RepoConfigResult {
   readonly summary: RepoConventionSummary;
@@ -62,7 +61,7 @@ function deriveReviewersFromResolved(
   const ordered = [...resolved.pipeline.stageOrder, ...Object.keys(resolved.stages)];
   const seen = new Set<string>();
   for (const stage of ordered) {
-    if (seen.has(stage) || !REVIEW_STAGE_NAMES.has(stage)) continue;
+    if (seen.has(stage) || !isReviewStageName(stage, resolved.pipeline.stageOrder)) continue;
     seen.add(stage);
     const toggle = resolved.stages[stage];
     if (toggle && !toggle.enabled) continue;
@@ -101,8 +100,11 @@ function extractLenientSummary(
     typeof execution?.defaultHarness === "string" ? execution.defaultHarness : "unknown";
   const reviewers = new Set<string>(extractExplicitReviewers(raw));
   const execStages = asRecord(execution?.stages) ?? {};
+  const pipelineOrder = Array.isArray(pipeline?.stageOrder)
+    ? pipeline.stageOrder.filter((s): s is string => typeof s === "string")
+    : [];
   for (const stage of enabledStages) {
-    if (!REVIEW_STAGE_NAMES.has(stage)) continue;
+    if (!isReviewStageName(stage, pipelineOrder)) continue;
     const execStage = asRecord(execStages[stage]);
     const adapter =
       typeof execStage?.provider === "string"
@@ -112,6 +114,10 @@ function extractLenientSummary(
           : defaultAdapter;
     reviewers.add(`${stage}:${adapter}`);
   }
+  const workTracking = asRecord(raw?.workTracking);
+  const investigation = asRecord(raw?.investigation);
+  const capabilitiesObj = asRecord(raw?.capabilities) ?? {};
+  const declaredCapabilities = Object.keys(capabilitiesObj).filter((k) => k.trim() !== "");
 
   return Object.freeze({
     repository,
@@ -120,6 +126,17 @@ function extractLenientSummary(
     configError,
     enabledStages: Object.freeze(enabledStages),
     disabledStages: Object.freeze(disabledStages),
+    explicitEnabledStages: Object.freeze(enabledStages),
+    explicitDisabledStages: Object.freeze(disabledStages),
+    ...(declaredCapabilities.length > 0
+      ? { declaredCapabilities: Object.freeze(declaredCapabilities) }
+      : {}),
+    ...(typeof workTracking?.statusField === "string" && workTracking.statusField.trim() !== ""
+      ? { workStatusField: workTracking.statusField.trim() }
+      : {}),
+    ...(typeof investigation?.branchPrefix === "string" && investigation.branchPrefix.trim() !== ""
+      ? { investigationBranchPrefix: investigation.branchPrefix.trim() }
+      : {}),
     conwipEnabled: typeof workAdmission?.enabled === "boolean" && workAdmission.enabled,
     conwipLowWater:
       typeof workAdmission?.lowWater === "number" && Number.isFinite(workAdmission.lowWater)
@@ -190,6 +207,13 @@ export function summarizeAutomationConfig(
     const disabledStages = Object.entries(resolved.stages)
       .filter(([, cfg]) => !cfg.enabled)
       .map(([name]) => name);
+    const explicitEnabledStages = Object.entries(resolved.explicitStages)
+      .filter(([, cfg]) => cfg.enabled)
+      .map(([name]) => name);
+    const explicitDisabledStages = Object.entries(resolved.explicitStages)
+      .filter(([, cfg]) => !cfg.enabled)
+      .map(([name]) => name);
+    const declaredCapabilities = Object.keys(resolved.capabilities);
 
     return Object.freeze({
       summary: Object.freeze({
@@ -199,6 +223,13 @@ export function summarizeAutomationConfig(
         configError: null,
         enabledStages: Object.freeze(enabledStages),
         disabledStages: Object.freeze(disabledStages),
+        explicitEnabledStages: Object.freeze(explicitEnabledStages),
+        explicitDisabledStages: Object.freeze(explicitDisabledStages),
+        ...(declaredCapabilities.length > 0
+          ? { declaredCapabilities: Object.freeze(declaredCapabilities) }
+          : {}),
+        workStatusField: resolved.workTracking.statusField,
+        investigationBranchPrefix: resolved.investigation.branchPrefix,
         conwipEnabled: resolved.workAdmission.enabled,
         conwipLowWater: resolved.workAdmission.lowWater,
         conwipHighWater: resolved.workAdmission.highWater,

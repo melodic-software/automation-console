@@ -86,3 +86,26 @@ test("auditWorktrees operates strictly read-only on real git repository and work
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("auditWorktrees uses git commit/index activity rather than stale root directory mtime", () => {
+  const nowMs = Date.parse("2026-12-20T12:00:00Z");
+  const thirtyDaysAgoMs = nowMs - 30 * 86_400_000;
+  const oneDayAgoSec = Math.floor((nowMs - 86_400_000) / 1000);
+  const report = auditWorktrees({
+    repoDir: "/tmp/fake-repo",
+    staleDays: 7,
+    nowMs,
+    getMtimeMs: () => thirtyDaysAgoMs,
+    runGit: (_cwd, args) => {
+      if (args[0] === "worktree") {
+        return "worktree /tmp/fake-wt\nHEAD aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nbranch refs/heads/feat/active\n\n";
+      }
+      if (args[0] === "status") return "";
+      if (args[0] === "log") return `${oneDayAgoSec}\n`;
+      throw new Error("not found");
+    },
+  });
+  assert.equal(report.totalWorktrees, 1);
+  assert.equal(report.staleCount, 0);
+  assert.equal(report.entries[0]?.stale, false);
+});

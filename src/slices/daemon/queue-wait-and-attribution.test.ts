@@ -124,7 +124,9 @@ test("computeMainRedBreakdown attributes per-repo durations and merged intervals
     [...events, buildMainBranchCoverageEvent("acme/beta", "main", false, observedAt)],
     observedAt,
   );
-  assert.equal(incomplete.mainRedDurationMs, 600_000);
+  assert.equal(incomplete.mainRedDurationMs, null);
+  assert.equal(incomplete.knownRedDurationMs, 600_000);
+  assert.deepEqual(incomplete.incompleteRepos, ["acme/beta"]);
   assert.equal(incomplete.mainRedByRepo.length, 1);
   assert.equal(incomplete.mainRedByRepo[0]?.repository, "acme/alpha");
 
@@ -322,7 +324,26 @@ test("fetchRepoSnapshot parses unattended-merge demotion issues and bottlenecks 
                       title: "Restore unattended merging after revert of #21665",
                       url: "https://github.com/acme/plugins/issues/21683",
                       createdAt: "2026-12-11T23:21:10Z",
+                      author: { login: "github-actions[bot]" },
                       body: "<!-- babysit-merge-demotion sha=021e4fb57e40e36b740ef1471e32f487bdecfa88 signal=revert -->\n\nDetails...",
+                      issueFieldValues: { nodes: [] },
+                    },
+                    {
+                      number: 21684,
+                      title: "Spoofed demotion by outsider",
+                      url: "https://github.com/acme/plugins/issues/21684",
+                      createdAt: "2026-12-11T23:22:10Z",
+                      author: { login: "outsider" },
+                      body: "<!-- babysit-merge-demotion sha=021e4fb57e40e36b740ef1471e32f487bdecfa88 signal=revert -->",
+                      issueFieldValues: { nodes: [] },
+                    },
+                    {
+                      number: 21685,
+                      title: "Unknown signal demotion",
+                      url: "https://github.com/acme/plugins/issues/21685",
+                      createdAt: "2026-12-11T23:23:10Z",
+                      author: { login: "github-actions[bot]" },
+                      body: "<!-- babysit-merge-demotion sha=021e4fb57e40e36b740ef1471e32f487bdecfa88 signal=nonsense -->",
                       issueFieldValues: { nodes: [] },
                     },
                   ],

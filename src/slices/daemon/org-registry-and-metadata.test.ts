@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { createGitHubEtagClient } from "./github-etag-client.ts";
+import { createOrgRegistryProvider } from "./org-registry-provider.ts";
+import { createRepoMetadataProvider } from "./repo-metadata-provider.ts";
+import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts";
+
+function encodeJsonBase64(obj: unknown): string {
+  return Buffer.from(JSON.stringify(obj), "utf8").toString("base64");
+}
+
+test("OrgRegistryProvider hydrates vocabulary, trusted-actors, and catalog via ETag 304 and degrades to defaults offline", async () => {
+  const seenIfNoneMatch: Record<string, string[]> = {};
+  const vocabPayload = {
+    stages: [{ name: "intake" }, { name: "maintenance" }],
+    functions: {
+      intake: [{ name: "custom-intake-caller" }],
+      maintenance: [{ name: "custom-janitor" }],
+    },
+    capabilities: [{ name: "work-triage" }],
+    engines: ["claude"],
+  };
+  const actorsPayload = {
+    bots: ["github-actions[bot]", "cursoragent", "custom-ci-bot"],
+    humans: ["alice"],
+  };
+  const catalogPayload = {
+    providers: { anthropic: { transport: "cloud-subscription" } },
+    models: [
+      {
+        id: "claude-sonnet-4-6",
+        provider: "anthropic",
+        capabilityTier: "balanced",
+        status: "active",
+      },
+    ],
+  };
+
+  const client = createGitHubEtagClient({
+    token: "tok",
+    fetchImpl: async (url, init) => {
+      const pathname = new URL(String(url)).pathname;
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const inm = headers["if-none-match"] ?? "";
+      seenIfNoneMatch[pathname] = [...(seenIfNoneMatch[pathname] ?? []), inm];
+      const etag = `"etag-${pathname}"`;
+      if (inm === etag) {
+        return new Response(null, { status: 304, headers: { etag } });
+      }
+      if (pathname.endsWith("/vocabulary.json")) {
+        return Response.json(
+          { encoding: "base64", content: encodeJsonBase64(vocabPayload) },
+          { headers: { etag } },
+        );
+      }
+      if (pathname.endsWith("/trusted-actors.json")) {
+        return Response.json(
+          { encoding: "base64", content: encodeJsonBase64(actorsPayload) },
+          { headers: { etag } },
+        );
+      }
+      if (pathname.endsWith("/catalog.json")) {
+        return Response.json(
+          { encoding: "base64", content: encodeJsonBase64(catalogPayload) },
+          { headers: { etag } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const provider = createOrgRegistryProvider({
+    client,
+    org: "acme",
+    nowIso: () => "2026-12-20T12:00:00Z",
+  });
+  const first = await provider.loadRegistry();
+  assert.equal(first.source, "remote");
+  assert.equal(first.trustedBotLogins.has("custom-ci-bot"), true);
+  assert.equal(first.trustedHumanLogins.has("alice"), true);
+  assert.equal(first.modelsById["claude-sonnet-4-6"]?.provider, "anthropic");
+
+  const second = await provider.loadRegistry();
+  assert.equal(second.source, "remote");
+  for (const etags of Object.values(seenIfNoneMatch)) {
+    assert.equal(etags.length, 2);
+    assert.notEqual(etags[1], "");
+  }
+
+  const offlineClient = createGitHubEtagClient({
+    token: null,
+    fetchImpl: async () => new Response("not found", { status: 404 }),
+  });
+  const offlineProvider = createOrgRegistryProvider({ client: offlineClient, org: "acme" });
+  const fallback = await offlineProvider.loadRegistry();
+  assert.equal(fallback, DEFAULT_ORG_REGISTRY);
+  assert.equal(fallback.source, "default");
+});
+
+test("RepoMetadataProvider discovers /actions/workflows + /labels and drives zero-404 dedicated stage polling", async () => {
+  const requestedPaths: string[] = [];
+  const client = createGitHubEtagClient({
+    token: "tok",
+    fetchImpl: async (url) => {
+      const pathname = new URL(String(url)).pathname;
+      requestedPaths.push(pathname);
+      if (pathname.endsWith("/actions/workflows")) {
+        return Response.json({
+          workflows: [
+            {
+              path: ".github/workflows/on-issue-triage.yml",
+              name: "Issue Triage",
+              state: "active",
+            },
+            {
+              path: ".github/workflows/pr-require-checks.yml",
+              name: "PR Checks",
+              state: "active",
+            },
+          ],
+        });
+      }
+      if (pathname.endsWith("/labels")) {
+        return Response.json([
+          { name: "needs-human", description: "Needs human review" },
+          { name: "do-not-merge", description: "Hold merge" },
+        ]);
+      }
+      if (pathname.includes("/actions/workflows/on-issue-triage.yml/runs")) {
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 3001,
+              path: ".github/workflows/on-issue-triage.yml",
+              status: "completed",
+              conclusion: "success",
+              event: "issues",
+              run_started_at: "2026-12-20T11:00:00Z",
+              updated_at: "2026-12-20T11:01:00Z",
+            },
+          ],
+        });
+      }
+      if (pathname.includes("/actions/workflows/pr-require-checks.yml/runs")) {
+        return Response.json({ workflow_runs: [] });
+      }
+      if (pathname.endsWith("/actions/runs")) {
+        return Response.json({ workflow_runs: [] });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const metaProvider = createRepoMetadataProvider(client);
+  const meta = await metaProvider.loadRepoMetadata({ owner: "acme", repo: "consumer" });
+  assert.equal(meta.workflows.length, 2);
+  assert.equal(meta.labels.length, 2);
+
+  const result = await collectRepoWorkflowRunsWithTiming({
+    client,
+    owner: "acme",
+    repo: "consumer",
+    repoKey: "acme/consumer",
+    repoMetadata: meta,
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-20T12:00:00Z",
+  });
+  assert.equal(
+    requestedPaths.some((p) => p.includes("on-issue-triage.yml")),
+    true,
+    "must poll discovered consumer caller workflow",
+  );
+  assert.equal(
+    requestedPaths.some((p) => p.includes("triage-work-item.yml")),
+    false,
+    "must not 404 on reusable triage-work-item.yml when active workflows are discovered",
+  );
+  assert.ok(result.events.some((ev) => ev.kind === "workflow-run" && ev.stage === "intake"));
+});

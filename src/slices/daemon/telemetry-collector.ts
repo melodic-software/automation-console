@@ -4,9 +4,14 @@
  * collector for `slices/daemon`.
  */
 
+import { extractOtlpSpanOutcomes } from "../../shared/otlp-span-outcomes.ts";
+import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { DEFAULT_MAX_CONCURRENT } from "../../shared/thresholds.ts";
 import type {
   MonitoredRepoConfig,
+  OrgRegistrySnapshot,
   RepoConventionSummary,
+  RepoLiveMetadata,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import {
@@ -65,6 +70,8 @@ export interface CollectCycleInput {
   readonly targets: readonly MonitoredRepoConfig[];
   readonly snapshots: readonly RepoSnapshotInput[];
   readonly conventions?: ReadonlyMap<string, RepoConventionSummary>;
+  readonly registry?: OrgRegistrySnapshot;
+  readonly repoMetadata?: ReadonlyMap<string, RepoLiveMetadata>;
   readonly fileEvents?: readonly Record<string, unknown>[];
   readonly observedAt: string;
   readonly since?: string;
@@ -80,6 +87,30 @@ export { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents, mapWorkflowRunsToEve
 
 function distinctOutcomes(records: Record<string, unknown>[]) {
   return dedupeAndMergeOutcomeRecords(records);
+}
+
+function collectFailedSpanRunIds(records: readonly Record<string, unknown>[]): Set<string> {
+  const failed = new Set<string>();
+  const addRecord = (rec: Record<string, unknown>) => {
+    const outcome = typeof rec.outcome === "string" ? rec.outcome.toLowerCase() : "";
+    if (outcome !== "failure" && outcome !== "timeout" && outcome !== "error") return;
+    const runId = rec.runId === undefined || rec.runId === null ? "" : String(rec.runId).trim();
+    if (!runId) return;
+    const attempt =
+      typeof rec.runAttempt === "number" && rec.runAttempt >= 1 ? Math.floor(rec.runAttempt) : 1;
+    failed.add(runId);
+    failed.add(`${runId}:${attempt}`);
+  };
+  for (const rec of records) {
+    if (Array.isArray(rec.resourceSpans)) {
+      for (const candidate of extractOtlpSpanOutcomes(rec)) {
+        if (!candidate.isSyntheticFallback) addRecord(candidate.record);
+      }
+    } else if (rec.kind === "lane-outcome") {
+      addRecord(rec);
+    }
+  }
+  return failed;
 }
 
 /**
@@ -176,6 +207,10 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     repo: string,
     repoKey: string,
     cutoffMs: number | null,
+    prOptions?: {
+      readonly investigationBranchPrefix?: string | undefined;
+      readonly trustedBotLogins?: ReadonlySet<string> | undefined;
+    },
   ): Promise<Record<string, unknown>[]> {
     try {
       const res = await client.getJson<Record<string, unknown>[]>(
@@ -185,7 +220,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       const rawPulls = Array.isArray(res.data) ? res.data : [];
       if (res.hasNextPage || (res.hasNextPage === undefined && rawPulls.length >= 30))
         onLimit?.(repoKey, `Closed PRs · ${rawPulls.length} latest updates`);
-      return mapClosedPrsToEvents(filterMergedPrsSince(rawPulls, cutoffMs), repoKey);
+      return mapClosedPrsToEvents(filterMergedPrsSince(rawPulls, cutoffMs), repoKey, prOptions);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (!msg.includes("HTTP 404")) {
@@ -221,6 +256,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       snapshotByRepo.set(`${snap.owner}/${snap.repo}`, snap);
     }
 
+    const registry = input.registry ?? DEFAULT_ORG_REGISTRY;
     const perRepoRecords = await runWithConcurrency(
       input.targets,
       repoConcurrency,
@@ -228,6 +264,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         const repoKey = `${target.owner}/${target.repo}`;
         const snapshot = snapshotByRepo.get(repoKey);
         const convention = input.conventions?.get(repoKey) ?? snapshot?.convention;
+        const repoMetadata = input.repoMetadata?.get(repoKey);
 
         const [artifactData, prEvents] = await Promise.all([
           collectRepoArtifactsBatch({
@@ -248,9 +285,13 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
             ...(onWarning ? { onWarning } : {}),
             ...(onLimit ? { onLimit } : {}),
           }),
-          collectRepoClosedPrs(target.owner, target.repo, repoKey, cutoffMs),
+          collectRepoClosedPrs(target.owner, target.repo, repoKey, cutoffMs, {
+            investigationBranchPrefix: convention?.investigationBranchPrefix,
+            trustedBotLogins: registry.trustedBotLogins,
+          }),
         ]);
 
+        const artifactFailedSpanRunIds = collectFailedSpanRunIds(artifactData.records);
         const { events: runEvents, runTimingById } = await collectRepoWorkflowRunsWithTiming({
           client,
           owner: target.owner,
@@ -259,8 +300,11 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
           ...(target.defaultBranch ? { defaultBranch: target.defaultBranch } : {}),
           ...(snapshot ? { snapshot } : {}),
           ...(convention ? { convention } : {}),
+          registry,
+          ...(repoMetadata ? { repoMetadata } : {}),
           artifactSpanRunIds: artifactData.spanRunIds,
           artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
+          artifactFailedSpanRunIds,
           observedAt: input.observedAt,
           jobTimingFetcher,
           ...(cutoff ? { since: cutoff.iso } : {}),
@@ -299,10 +343,13 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       );
 
       const activeSlots = input.snapshots.reduce(
-        (sum, s) => sum + (s.activeWipSlots ?? s.prs.length),
+        (sum, s) => sum + (s.activeWipSlots ?? s.prs.filter((p) => !p.isDraft).length),
         0,
       );
-      const maxConcurrent = input.snapshots.reduce((sum, s) => sum + (s.maxConcurrent ?? 4), 0);
+      const maxConcurrent = input.snapshots.reduce(
+        (sum, s) => sum + (s.maxConcurrent ?? DEFAULT_MAX_CONCURRENT),
+        0,
+      );
       concurrencyHistory.push(
         Object.freeze({
           kind: "concurrency-sample",
@@ -315,6 +362,21 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         concurrencyHistory.shift();
       }
       combined.push(...concurrencyHistory);
+      for (const snap of input.snapshots) {
+        const snapMax = snap.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
+        const snapActive = snap.activeWipSlots ?? snap.prs.filter((p) => !p.isDraft).length;
+        if (snap.convention?.conwipEnabled || snapActive >= snapMax) {
+          combined.push(
+            Object.freeze({
+              kind: "concurrency-sample",
+              repository: `${snap.owner}/${snap.repo}`,
+              activeSlots: snapActive,
+              maxConcurrent: Math.max(1, snapMax),
+              recordedAt: input.observedAt,
+            }),
+          );
+        }
+      }
     }
 
     return Object.freeze(distinctOutcomes(combined));

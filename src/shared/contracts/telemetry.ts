@@ -178,6 +178,12 @@ export function buildAutomationSpanAttributes(
     "gen_ai.usage.output_tokens": Math.max(0, Math.trunc(input.outputTokens)),
   };
 
+  if (input.maxTurns !== undefined && Number.isFinite(input.maxTurns) && input.maxTurns >= 0) {
+    attrs["automation.max_turns"] = Math.trunc(input.maxTurns);
+  }
+  if (input.costUsd !== undefined && Number.isFinite(input.costUsd) && input.costUsd >= 0) {
+    attrs["automation.cost_usd"] = input.costUsd;
+  }
   if (input.capability !== undefined && input.capability.trim() !== "") {
     attrs["automation.capability"] = sanitizeAttributeText(input.capability, "unknown");
   }
@@ -198,6 +204,15 @@ export function buildAutomationSpanAttributes(
   }
   if (input.reasoningTokens !== undefined) {
     attrs["gen_ai.usage.reasoning_tokens"] = Math.max(0, Math.trunc(input.reasoningTokens));
+  }
+  if (input.entityKind !== undefined && input.entityKind.trim() !== "") {
+    attrs["automation.entity.kind"] = sanitizeAttributeText(input.entityKind, "unknown");
+  }
+  if (input.entityId !== undefined && input.entityId.trim() !== "") {
+    attrs["automation.entity.id"] = sanitizeAttributeText(input.entityId, "unknown");
+  }
+  if (input.repository !== undefined && input.repository.trim() !== "") {
+    attrs["automation.repository"] = sanitizeAttributeText(input.repository, "unknown");
   }
   return Object.freeze(attrs);
 }

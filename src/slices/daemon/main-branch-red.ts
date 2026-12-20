@@ -4,9 +4,15 @@
  * when 7-day run history coverage is incomplete.
  */
 
-import type { MainRedInterval, RepoMainRedBreakdown } from "../../shared/types.ts";
+import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { isExcludedFromMainBranchCi } from "../../shared/taxonomy-resolver.ts";
+import type {
+  MainRedInterval,
+  OrgRegistrySnapshot,
+  RepoMainRedBreakdown,
+} from "../../shared/types.ts";
 import { parseIsoMs } from "./artifact-timing.ts";
-import { AUTOMATION_WORKFLOW_MAP, extractWorkflowStem } from "./telemetry-mappers.ts";
+import { extractWorkflowStem } from "./telemetry-mappers.ts";
 
 export const MAIN_RED_WINDOW_MS = 7 * 86_400_000;
 export const MAIN_BRANCH_RUNS_PER_PAGE = 100;
@@ -32,13 +38,12 @@ const NON_MAIN_CI_EVENTS = new Set([
 
 const QUALIFYING_CONCLUSIONS = new Set(["success", "failure", "timed_out"]);
 
-function isExcludedWorkflowStem(stem: string): boolean {
-  if (!stem) return false;
-  if (MAIN_CI_WORKFLOW_STEMS.has(stem)) return false;
-  if (stem in AUTOMATION_WORKFLOW_MAP) return true;
-  return (
-    stem.startsWith("maintenance-") || stem.startsWith("release-") || stem.startsWith("dependabot")
-  );
+function isExcludedWorkflowStem(
+  stem: string,
+  registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
+): boolean {
+  if (!stem || MAIN_CI_WORKFLOW_STEMS.has(stem)) return false;
+  return isExcludedFromMainBranchCi(stem, registry);
 }
 
 function resolveRunRecordedAt(run: Record<string, unknown>, fallbackIso: string): string {
@@ -62,11 +67,18 @@ export function hasCompleteMainWindowCoverage(
   observedAt: string,
   pageSize = MAIN_BRANCH_RUNS_PER_PAGE,
   defaultBranch = "main",
+  registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
 ): boolean {
   if (runs.length < pageSize) return true;
   const observedAtMs = parseIsoMs(observedAt) ?? Date.now();
   const windowStartMs = observedAtMs - MAIN_RED_WINDOW_MS;
-  const qualifying = extractMainBranchCiEvents(runs, "default", defaultBranch, observedAt);
+  const qualifying = extractMainBranchCiEvents(
+    runs,
+    "default",
+    defaultBranch,
+    observedAt,
+    registry,
+  );
   let oldestQualifyingMs: number | null = null;
   for (const ev of qualifying) {
     const ts = parseIsoMs(ev.recordedAt);
@@ -104,6 +116,7 @@ export function extractMainBranchCiEvents(
   repoKey: string,
   defaultBranch: string,
   observedAt: string,
+  registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
 ): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   const targetBranch = defaultBranch.trim() || "main";
@@ -121,7 +134,7 @@ export function extractMainBranchCiEvents(
     if (!QUALIFYING_CONCLUSIONS.has(conclusion)) continue;
 
     const stem = extractWorkflowStem(run);
-    if (isExcludedWorkflowStem(stem)) continue;
+    if (isExcludedWorkflowStem(stem, registry)) continue;
 
     const event = typeof run.event === "string" ? run.event.trim().toLowerCase() : "";
     const isPushCi = event === "push";
@@ -152,6 +165,8 @@ interface MainCiPoint {
 
 export interface MainRedBreakdownResult {
   readonly mainRedDurationMs: number | null;
+  readonly knownRedDurationMs: number;
+  readonly incompleteRepos: readonly string[];
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
 }
 
@@ -318,9 +333,14 @@ export function computeMainRedBreakdown(
     }
   }
 
+  const sortedIncomplete = Object.freeze([...incompleteRepos].sort((a, b) => a.localeCompare(b)));
+  const knownRedDurationMs = Math.round(totalRedMs);
+
   if (inWindowRuns === 0 && !hasOverlappingOutage) {
     return Object.freeze({
       mainRedDurationMs: null,
+      knownRedDurationMs: 0,
+      incompleteRepos: sortedIncomplete,
       mainRedByRepo: Object.freeze([]),
     });
   }
@@ -328,7 +348,9 @@ export function computeMainRedBreakdown(
   perRepo.sort((a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository));
 
   return Object.freeze({
-    mainRedDurationMs: Math.round(totalRedMs),
+    mainRedDurationMs: sortedIncomplete.length > 0 ? null : knownRedDurationMs,
+    knownRedDurationMs,
+    incompleteRepos: sortedIncomplete,
     mainRedByRepo: Object.freeze(perRepo),
   });
 }

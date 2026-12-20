@@ -569,7 +569,7 @@ function buildD8SnapshotClient(state: D8SnapshotState) {
       if (target.includes("/pulls?state=open")) {
         return handleD8PullsRoute(target, headers, state.cycle);
       }
-      if (target.includes("/issues?state=open") && target.includes("per_page=1")) {
+      if (target.includes("/issues?state=all") && target.includes("per_page=1")) {
         return handleD8IssuesRoute(headers, state.cycle);
       }
       if (target.includes("/check-runs?")) {

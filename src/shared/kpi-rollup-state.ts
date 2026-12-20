@@ -95,6 +95,7 @@ export function createRollupState() {
     totalReasoningTokens: 0,
     peakLegTokens: 0,
     peakRunTokens: 0,
+    peakContextTokens: 0,
     totalCostUsd: 0,
     meteredCostUsd: 0,
     subscriptionIncludedCostUsd: 0,
@@ -162,6 +163,8 @@ export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>
     state.totalReasoningTokens += u.reasoning;
     const legTokens = u.input + u.output;
     if (legTokens > state.peakLegTokens) state.peakLegTokens = legTokens;
+    const contextTokens = u.input + u.output + u.cacheRead + u.cacheCreation + u.reasoning;
+    if (contextTokens > state.peakContextTokens) state.peakContextTokens = contextTokens;
     if (workflowRunKey !== null) {
       const nextRun = (state.tokensByRun.get(workflowRunKey) ?? 0) + legTokens;
       state.tokensByRun.set(workflowRunKey, nextRun);
@@ -177,7 +180,7 @@ export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>
   const costUsd = nonNegNum(ev.costUsd);
   state.totalCostUsd += costUsd;
   if (costUsd > 0) {
-    if (isSubscriptionIncludedCost(ev.costSource, ev.credential)) {
+    if (isSubscriptionIncludedCost(ev.costSource, ev.credential, ev.credentialKind)) {
       state.subscriptionIncludedCostUsd += costUsd;
     } else {
       state.meteredCostUsd += costUsd;

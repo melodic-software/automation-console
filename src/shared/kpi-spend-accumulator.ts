@@ -33,7 +33,8 @@ interface MutableCategoryBucket {
 interface MutableLaneBucket extends MutableCategoryBucket {
   readonly lane: string;
   readonly category: KpiSpendCategory;
-  failedRuns: number;
+  failedRunKeys: Set<string>;
+  anonymousFailedRuns: number;
   maxTurnsCount: number;
 }
 
@@ -96,7 +97,7 @@ function readEventFlags(ev: Record<string, unknown>, metrics: SpendRecordMetrics
     stopReason === "error_max_turns" ||
     stopReason === "max_turns" ||
     stopReason === "max-turns";
-  const rawHandoffReason = sanitizeClosedTokenKey(ev.handoffReason);
+  const rawHandoffReason = sanitizeClosedTokenKey(ev.handoffReason ?? ev.fallbackReason);
   const handoffBool = typeof ev.handoff === "boolean" ? ev.handoff : null;
   const isHandoff = handoffBool === null ? rawHandoffReason !== null : handoffBool;
   const hasMetrics =
@@ -144,7 +145,7 @@ function freezeLanes(lanes: Map<string, MutableLaneBucket>): readonly KpiLaneSpe
         category: bucket.category,
         costUsd: roundUsd(bucket.costUsd),
         runs: bucket.runKeys.size + bucket.anonymousRuns,
-        failedRuns: bucket.failedRuns,
+        failedRuns: bucket.failedRunKeys.size + bucket.anonymousFailedRuns,
         maxTurnsCount: bucket.maxTurnsCount,
         inputTokens: bucket.inputTokens,
         outputTokens: bucket.outputTokens,
@@ -259,7 +260,8 @@ export function createSpendBreakdownAccumulator() {
         ...emptyCategoryBucket(),
         lane,
         category,
-        failedRuns: 0,
+        failedRunKeys: new Set<string>(),
+        anonymousFailedRuns: 0,
         maxTurnsCount: 0,
       };
       lanes.set(lane, laneBucket);
@@ -268,7 +270,11 @@ export function createSpendBreakdownAccumulator() {
 
     const flags = readEventFlags(ev, metrics);
     if (flags.isFailed) {
-      laneBucket.failedRuns += 1;
+      if (metrics.workflowRunKey === null) {
+        laneBucket.anonymousFailedRuns += 1;
+      } else {
+        laneBucket.failedRunKeys.add(metrics.workflowRunKey);
+      }
       failedRunCostUsd += metrics.costUsd;
     }
     if (flags.isMaxTurns) {

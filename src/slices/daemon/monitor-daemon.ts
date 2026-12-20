@@ -6,6 +6,7 @@ import type {
   CollectorErrorEntry,
   CollectorMetadata,
   RepoConventionSummary,
+  RepoLiveMetadata,
   RepoMainRedBreakdown,
   RepoSnapshotInput,
   SnapshotRunRecord,
@@ -24,7 +25,9 @@ import { createGitHubEtagClient } from "./github-etag-client.ts";
 import { readJsonlRecords } from "./jsonl-io.ts";
 import type { MonitorDaemonOptions, MonitorDaemonState } from "./monitor-config.ts";
 import { type RefreshTargetsState, refreshMonitoredTargets } from "./org-discovery.ts";
+import { createOrgRegistryProvider } from "./org-registry-provider.ts";
 import { createGitHubRepoConfigProvider } from "./repo-config-provider.ts";
+import { createRepoMetadataProvider } from "./repo-metadata-provider.ts";
 import { collectRepoSnapshotsBatch } from "./repo-snapshot-batch.ts";
 import { createTelemetryCollector } from "./telemetry-collector.ts";
 import { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
@@ -80,9 +83,19 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const configProvider = options.configProvider ?? createGitHubRepoConfigProvider(client);
   const enableLiveTelemetry =
     (options.enableLiveTelemetry ?? true) && options.fetchRepo === undefined;
+  const registryProvider = enableLiveTelemetry
+    ? createOrgRegistryProvider({
+        client,
+        org: options.org,
+        registryRepo: options.registryRepo,
+        nowIso: () => new Date(nowMs()).toISOString(),
+      })
+    : undefined;
+  const metadataProvider = enableLiveTelemetry ? createRepoMetadataProvider(client) : undefined;
   const auditCycle = createWorktreeCycle(options);
   const snapshotByRepo = new Map<string, RepoSnapshotInput>();
   const conventionByRepo = new Map<string, RepoConventionSummary>();
+  const metadataByRepo = new Map<string, RepoLiveMetadata>();
   const discoveryState: RefreshTargetsState = {
     discoveredRepos: Object.freeze([]),
     lastDiscoverySucceeded: false,
@@ -153,6 +166,8 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       const targets = await refreshMonitoredTargets({
         client,
         configProvider,
+        ...(registryProvider ? { registryProvider } : {}),
+        ...(metadataProvider ? { metadataProvider, metadataByRepo } : {}),
         ...(options.org ? { org: options.org } : {}),
         explicitRepos: options.repos,
         conventionByRepo,
@@ -200,6 +215,8 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
             targets,
             snapshots,
             conventions: conventionByRepo,
+            ...(registryProvider ? { registry: registryProvider.getCached() } : {}),
+            repoMetadata: metadataByRepo,
             fileEvents: fileTelemetryRecords,
             observedAt,
           })

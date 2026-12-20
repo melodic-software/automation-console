@@ -9,6 +9,7 @@ import {
   asObj,
   inferSpendCategory,
   normalizeCredentialField,
+  normalizeCredentialKindField,
   normalizeLifecycleEventRecord,
   normalizeModelsField,
   normalizeOutcomeToken,
@@ -86,17 +87,26 @@ export function normalizeConsoleTelemetryRecord(
 
   const usage = readNormalizedUsage(rec, existingUsage, tokenUsage);
   const costUsd = readNonNegNum(rec.costUsd, rec.cost_usd, tokenUsage?.costUsd);
-  const costSource = readTrimmedStr(
-    rec.costSource,
-    rec.cost_source,
-    asObj(rec.cost)?.source,
-    tokenUsage?.costSource,
-  );
+  const credentialKind = normalizeCredentialKindField(rec);
+  const costSource =
+    readTrimmedStr(
+      rec.costSource,
+      rec.cost_source,
+      asObj(rec.cost)?.source,
+      tokenUsage?.costSource,
+    ) ?? (credentialKind === "oauth-token" ? "subscription-included" : undefined);
   const credential = normalizeCredentialField(rec);
+  const harness = readTrimmedStr(rec.harness);
   const stopReason = readTrimmedStr(rec.stopReason, rec.stop_reason);
-  const fallbackReason = readTrimmedStr(rec.fallbackReason, rec.fallback_reason);
+  const fallbackReason = readTrimmedStr(
+    rec.fallbackReason,
+    rec.fallback_reason,
+    asObj(rec.fallback)?.reason,
+  );
   const failureClass = readTrimmedStr(rec.failureClass, rec.failure_class, rec.class);
-  const handoffReason = readTrimmedStr(rec.handoffReason, rec.handoff_reason);
+  const handoffReason = readTrimmedStr(rec.handoffReason, rec.handoff_reason, fallbackReason);
+  const githubCalls = readNonNegNum(rec.githubCalls, rec.github_calls);
+  const shellFailed = readNonNegNum(rec.shellFailed, rec.shell_failed);
   const turns = readNonNegNum(rec.turns, rec.num_turns, rec.turnsUsed);
   const maxTurns = readNonNegNum(rec.maxTurns, rec.max_turns);
   const models = normalizeModelsField(rec);
@@ -118,11 +128,16 @@ export function normalizeConsoleTelemetryRecord(
   if (costUsd !== undefined) next.costUsd = costUsd;
   if (costSource !== undefined) next.costSource = costSource;
   if (credential !== undefined) next.credential = credential;
+  if (credentialKind !== undefined) next.credentialKind = credentialKind;
+  if (harness !== undefined) next.harness = harness;
   if (stopReason !== undefined) next.stopReason = stopReason;
   if (fallbackReason !== undefined) next.fallbackReason = fallbackReason;
   if (failureClass !== undefined) next.failureClass = failureClass;
   if (typeof rec.handoff === "boolean") next.handoff = rec.handoff;
   if (handoffReason !== undefined) next.handoffReason = handoffReason;
+  if (githubCalls !== undefined) next.githubCalls = githubCalls;
+  if (shellFailed !== undefined) next.shellFailed = shellFailed;
+  if (rec.windows !== undefined) next.windows = rec.windows;
   if (turns !== undefined) next.turns = turns;
   if (maxTurns !== undefined) next.maxTurns = maxTurns;
   if (models !== undefined) next.models = models;
