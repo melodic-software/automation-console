@@ -188,7 +188,7 @@ function removePresetWithUndo(globalIndex) {
       onClick: () => {
         const next = [...currentPrefs.savedPresets];
         next.splice(Math.min(globalIndex, next.length), 0, removed);
-        currentPrefs.savedPresets = next.slice(0, 24);
+        currentPrefs.savedPresets = next.slice(-24);
         writeStoredPrefs(currentPrefs);
         renderPresetList();
       },

@@ -4,6 +4,7 @@ import {
   parseHilSession,
   renderFeedbackBanner,
   renderSessionError,
+  setFieldError,
   setFormSummaryError,
   setSelectOptions,
   signalLabelDescription,
@@ -126,7 +127,7 @@ function syncValidationState() {
   if (numInput instanceof HTMLInputElement && signalBtn instanceof HTMLButtonElement) {
     const hasRaw = numInput.value.trim().length > 0;
     const check = hasRaw ? validateRequiredIntInput(numInput, "Target number") : { ok: false };
-    if (!hasRaw) numInput.setAttribute("aria-invalid", "false");
+    if (!hasRaw) setFieldError(numInput, "");
     signalBtn.disabled = !sessionState.signal || !byId("hil-signal-repo")?.value || !check.ok;
   }
 }

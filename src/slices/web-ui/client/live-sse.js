@@ -110,7 +110,19 @@ function filterVisibleRuns(runs) {
 }
 
 function upsertRunCard(list, existing, run, idx) {
-  const sig = `${run.status}|${run.stage}|${run.durationMs}|${run.costUsd}|${run.hasTranscript}|${run.hasResult}`;
+  const sig = JSON.stringify([
+    run.status,
+    run.stage,
+    run.repository,
+    run.model,
+    run.durationMs,
+    run.costUsd,
+    run.hasTranscript,
+    run.hasResult,
+    run.runUrl,
+    run.workItemRef?.url,
+    run.changeRef?.url,
+  ]);
   const card = existing.get(run.runId) ?? makeEl("div", "live-event-item");
   if (!card.hasAttribute("data-run-card")) card.setAttribute("data-run-card", run.runId);
   if (card.dataset.runSig !== sig) {
@@ -374,6 +386,10 @@ export function initLiveSse(hooks = {}) {
       allReposOverride = t.checked;
       syncLiveRepoScope(activeRepoScope);
     }
+  });
+  window.addEventListener("ac:chrome-refreshed", () => {
+    savedTopbarPill = null;
+    setConnectionState(connectionState);
   });
   window.addEventListener("ac:fragment-swapped", hydrateLiveView);
   hydrateLiveView();

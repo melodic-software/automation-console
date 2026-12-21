@@ -222,6 +222,32 @@ export function openCommandPalette(trigger = null) {
   });
 }
 
+function flushPendingSearch(input) {
+  if (searchDebounce === null) return;
+  window.clearTimeout(searchDebounce);
+  searchDebounce = null;
+  activeIndex = 0;
+  renderList(input.value);
+}
+
+function handlePaletteKeydown(ev, input) {
+  if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    return moveSelection(1);
+  }
+  if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    return moveSelection(-1);
+  }
+  if (ev.key !== "Enter") return;
+  flushPendingSearch(input);
+  const chosen = visibleItems[activeIndex];
+  if (!chosen) return;
+  ev.preventDefault();
+  closePalette();
+  chosen.run();
+}
+
 export function initCommandPalette(hooks = {}) {
   paletteHooks = hooks;
   const input = byId("cmdk-input");
@@ -238,20 +264,7 @@ export function initCommandPalette(hooks = {}) {
         renderList(input.value);
       }, 80);
     });
-    input.addEventListener("keydown", (ev) => {
-      if (ev.key === "ArrowDown") {
-        ev.preventDefault();
-        moveSelection(1);
-      } else if (ev.key === "ArrowUp") {
-        ev.preventDefault();
-        moveSelection(-1);
-      } else if (ev.key === "Enter" && visibleItems[activeIndex]) {
-        ev.preventDefault();
-        const chosen = visibleItems[activeIndex];
-        closePalette();
-        chosen.run();
-      }
-    });
+    input.addEventListener("keydown", (ev) => handlePaletteKeydown(ev, input));
   }
 
   byId("cmdk-trigger")?.addEventListener("click", (ev) => openCommandPalette(ev.currentTarget));

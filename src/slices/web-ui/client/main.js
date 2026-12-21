@@ -197,6 +197,7 @@ async function refreshCollectionChrome() {
     if (nextToggle && curToggle) {
       curToggle.setAttribute("aria-label", nextToggle.getAttribute("aria-label") ?? "");
       curToggle.replaceChildren(...[...nextToggle.childNodes].map((n) => document.adoptNode(n)));
+      window.dispatchEvent(new CustomEvent("ac:chrome-refreshed"));
     }
     const nextPop = doc.getElementById("live-popover");
     const curPop = document.getElementById("live-popover");
@@ -256,6 +257,8 @@ function startColdStartWatcher() {
       ) {
         window.clearInterval(timer);
         delete document.body.dataset.initializing;
+        window.dispatchEvent(new CustomEvent("ac:snapshot-updated"));
+        await refreshCollectionChrome();
         void navigateTo(window.location.href, { pushState: false });
       }
     } catch {
