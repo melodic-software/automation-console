@@ -12,6 +12,7 @@ import {
   formatShortDuration,
   isFailureOutcome,
   type RemoteRunJobInfo,
+  reconcileRunStatus,
 } from "./snapshot-run-inspector.ts";
 
 function readStringList(value: unknown): string[] {
@@ -152,7 +153,7 @@ export function synthesizeTranscriptLines(input: {
   const lines: Record<string, unknown>[] = [];
   const { runId, repository, summary, spans, lifecycleEvents, remoteJobs } = input;
   if (summary) {
-    const effectiveStatus = deriveJobsStatus(remoteJobs ?? []) ?? summary.status;
+    const effectiveStatus = reconcileRunStatus(summary.status, deriveJobsStatus(remoteJobs ?? []));
     const headerParts = [
       repository,
       summary.stage,
