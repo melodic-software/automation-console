@@ -246,13 +246,16 @@ function renderRunnerBillingCard(spend: SpendBreakdownSummary): string {
   const detail = osParts.length > 0 ? osParts.join(" · ") : "Self-hosted or unbilled runners";
   const avgMs = billing.runCount > 0 ? Math.round(billing.totalBillableMs / billing.runCount) : 0;
   const subDetail =
-    billing.runCount > 0
-      ? `Avg ${formatDurationMs(avgMs)}/run · GitHub-hosted timing`
-      : "GitHub-hosted runner timing";
+    billing.totalBillableMs <= 0
+      ? "0 billable min sampled · GitHub Actions timing"
+      : billing.runCount > 0
+        ? `Avg ${formatDurationMs(avgMs)}/run · GitHub-hosted timing`
+        : "GitHub-hosted runner timing";
+  const badgeTone: MetricTone = billing.totalBillableMs <= 0 ? "ok" : "info";
   return `<article class="check-card" data-spend-category="runner-minutes">
     <div class="card-head">
       <span class="card-title">GitHub Actions Runner Minutes</span>
-      ${renderBadge(pluralize(billing.runCount, "run"), "info")}
+      ${renderBadge(pluralize(billing.runCount, "run"), badgeTone)}
     </div>
     <div class="check-value">${escapeHtml(totalMin)} min (${escapeHtml(formatDurationMs(billing.totalBillableMs))})</div>
     <div class="muted">${escapeHtml(detail)}</div>
