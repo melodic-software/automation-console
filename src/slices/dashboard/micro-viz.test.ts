@@ -686,4 +686,15 @@ test("/report tables include accessible captions, narrow-viewport data-label att
     4,
     "runner-minutes card must have 4 child blocks to match .spend-category-grid 4-row subgrid",
   );
+  const { CARDS_CSS } = await import("./styles/cards.ts");
+  assert.match(
+    CARDS_CSS,
+    /\.spend-category-grid\s*\{[\s\S]*minmax\(min\(100%, 13\.5rem\), 1fr\)/u,
+    "4-card .spend-category-grid must fit 4 columns at 1280px desktop without orphan wrap",
+  );
+  assert.match(
+    CARDS_CSS,
+    /\.spend-category-grid:has\(> :nth-child\(4\)\)\s*\{\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/u,
+    "4-card .spend-category-grid must collapse cleanly to 2x2 at medium container widths",
+  );
 });

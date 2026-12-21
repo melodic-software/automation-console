@@ -36,7 +36,7 @@ export const CARDS_CSS = `
   }
   .spend-category-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
     gap: var(--step);
   }
   .spend-split-grid {
@@ -289,6 +289,12 @@ export const CARDS_CSS = `
   @container workspace (max-width: 58rem) {
     .cards-grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container workspace (max-width: 56rem) {
+    .spend-category-grid:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container workspace (max-width: 28rem) {
+    .spend-category-grid:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); }
   }
   @container workspace (max-width: 24rem) {
     .bento-grid, .cards-grid-6 { grid-template-columns: minmax(0, 1fr); }

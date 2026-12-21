@@ -144,16 +144,22 @@ export function createRequestResponder(input: {
     body,
     extraHeaders = {},
   ) => {
-    input.res.writeHead(statusCode, {
-      "content-type": contentType,
-      "content-length": String(Buffer.byteLength(body)),
+    const isNoContent = statusCode === 204;
+    const headers: Record<string, string> = {
+      ...(isNoContent
+        ? {}
+        : {
+            "content-type": contentType,
+            "content-length": String(Buffer.byteLength(body)),
+          }),
       "content-security-policy": input.cspHeader,
       "x-content-type-options": "nosniff",
       "x-frame-options": "DENY",
       "cache-control": "no-store",
       ...extraHeaders,
-    });
-    input.res.end(isHead ? "" : body);
+    };
+    input.res.writeHead(statusCode, headers);
+    input.res.end(isHead || isNoContent ? undefined : body);
   };
 
   const sendJson: RequestResponder["sendJson"] = (statusCode, payload, extraHeaders) => {
