@@ -57,6 +57,11 @@ function acceptsHtml(headers: http.IncomingHttpHeaders): boolean {
   return /(?:^|,)\s*text\/html\b/iu.test(accept);
 }
 
+function acceptsJson(headers: http.IncomingHttpHeaders): boolean {
+  const accept = typeof headers.accept === "string" ? headers.accept : "";
+  return /(?:^|,)\s*application\/json\b/iu.test(accept);
+}
+
 function appendFlashParam(returnPath: string, flash: string): string {
   const safe = safeReturnPath(returnPath);
   const hashIdx = safe.indexOf("#");
@@ -80,12 +85,38 @@ interface SettingsPostOptions {
     hint?: string,
   ) => void;
   readonly redirect: (location: string) => void;
+  readonly sendJson?: ((statusCode: number, payload: Record<string, unknown>) => void) | undefined;
+}
+
+function applySettingsChange(
+  body: string,
+  returnPath: string,
+  wantsHtml: boolean,
+  options: SettingsPostOptions,
+): boolean {
+  try {
+    options.apply(parseSettingsForm(body));
+    return true;
+  } catch (error) {
+    const isValidation = error instanceof RangeError;
+    if (wantsHtml && isValidation) {
+      options.redirect(appendFlashParam(returnPath, "settings-error"));
+      return false;
+    }
+    options.sendError(
+      isValidation ? 400 : 500,
+      isValidation ? "BAD_REQUEST" : "INTERNAL_ERROR",
+      error instanceof Error ? error.message : String(error),
+    );
+    return false;
+  }
 }
 
 function processSettingsBody(
   body: string,
   headerTokenPresent: boolean,
   wantsHtml: boolean,
+  wantsJson: boolean,
   options: SettingsPostOptions,
 ): void {
   const form = new URLSearchParams(body);
@@ -103,19 +134,9 @@ function processSettingsBody(
     );
     return;
   }
-  try {
-    options.apply(parseSettingsForm(body));
-  } catch (error) {
-    const isValidation = error instanceof RangeError;
-    if (wantsHtml && isValidation) {
-      options.redirect(appendFlashParam(returnPath, "settings-error"));
-      return;
-    }
-    options.sendError(
-      isValidation ? 400 : 500,
-      isValidation ? "BAD_REQUEST" : "INTERNAL_ERROR",
-      error instanceof Error ? error.message : String(error),
-    );
+  if (!applySettingsChange(body, returnPath, wantsHtml, options)) return;
+  if (wantsJson && options.sendJson) {
+    options.sendJson(200, { ok: true, returnPath });
     return;
   }
   options.redirect(wantsHtml ? appendFlashParam(returnPath, "settings-saved") : returnPath);
@@ -129,6 +150,7 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
     return;
   }
   const wantsHtml = acceptsHtml(req.headers);
+  const wantsJson = !wantsHtml && acceptsJson(req.headers);
   const headerToken = readConsoleTokenHeader(req.headers);
   if (
     headerToken.present &&
@@ -163,6 +185,6 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
       options.sendError(result.status, code, result.error);
       return;
     }
-    processSettingsBody(result.body, headerToken.present, wantsHtml, options);
+    processSettingsBody(result.body, headerToken.present, wantsHtml, wantsJson, options);
   });
 }

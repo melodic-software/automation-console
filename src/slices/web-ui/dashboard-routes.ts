@@ -14,6 +14,7 @@ import {
   handleHilSignalPost,
   handleSessionGet,
 } from "./hil-routes.ts";
+import { buildHilCapabilities } from "./hil-validators.ts";
 import {
   buildDashboardViewModel,
   renderDashboardFragment,
@@ -87,6 +88,42 @@ export function maybeNotifySnapshotUpdate(
   rt.lastSnapshotKey = key;
 }
 
+function buildPrCommandIndex(snap: DashboardSnapshot) {
+  const counts = new Map<string, number>();
+  for (const r of snap.status.repositories) {
+    const s = r.repository.split("/").at(-1) ?? r.repository;
+    counts.set(s, (counts.get(s) ?? 0) + 1);
+  }
+  return scrubSecrets(
+    snap.status.repositories.flatMap((r) => {
+      const s = r.repository.split("/").at(-1) ?? r.repository;
+      const repoLabel = (counts.get(s) ?? 0) > 1 ? r.repository : s;
+      return r.verdicts
+        .filter((v) => v && Number.isInteger(v.number))
+        .map((v) => {
+          const raw = (r.prTimestamps ?? []).find((t) => t.number === v.number)?.title?.trim();
+          const title = raw
+            ?.replace(new RegExp(`^(?:PR\\s*)?#${v.number}\\b[:\\s-]*`, "iu"), "")
+            .trim();
+          const status =
+            v.status === "BLOCKED" ? "Blocked" : v.status === "READY" ? "Ready" : "Waiting";
+          const q = new URLSearchParams({
+            view: "pulls",
+            repo: r.repository,
+            open: `${r.repository}#${v.number}`,
+          });
+          return {
+            label: title ? `#${v.number} ${title}` : `#${v.number}`,
+            sub: `${repoLabel} · ${status}`,
+            href: `/?${q.toString()}`,
+            repo: r.repository,
+            status,
+          };
+        });
+    }),
+  );
+}
+
 function buildHilCtx(ctx: RouteRequestContext, rawSession = false) {
   const { listeningPort, rt, responder } = ctx;
   return {
@@ -97,8 +134,15 @@ function buildHilCtx(ctx: RouteRequestContext, rawSession = false) {
     getRepoConventions: () => rt.getSnapshot().repoConventions ?? [],
     sendJson: (code: number, payload: Record<string, unknown>) => {
       responder.logIfError(code, payload);
-      if (rawSession) responder.sendResponse(code, JSON_TYPE, JSON.stringify(payload));
-      else responder.sendJson(code, payload);
+      if (rawSession) {
+        const body =
+          code === 200
+            ? { ...payload, commandIndex: { prs: buildPrCommandIndex(rt.getSnapshot()) } }
+            : payload;
+        responder.sendResponse(code, JSON_TYPE, JSON.stringify(body));
+      } else {
+        responder.sendJson(code, payload);
+      }
     },
   };
 }
@@ -116,6 +160,11 @@ export function handlePostRoute(ctx: RouteRequestContext, pathname: string): voi
         res.writeHead(303, { location, "cache-control": "no-store" });
         res.end();
       },
+      sendJson: (status, payload) =>
+        responder.sendJson(status, {
+          ...payload,
+          collection: rt.getSnapshot().collector?.collection ?? null,
+        }),
     });
     return;
   }
@@ -156,10 +205,9 @@ function buildReportRenderOptions(
 }
 
 function resolveHubLabel(hub: string, title: string): string {
-  if (Object.hasOwn(HUB_LABELS, hub)) {
-    return HUB_LABELS[hub as keyof typeof HUB_LABELS];
-  }
-  return title.split("·")[0]?.trim() || "Overview";
+  return Object.hasOwn(HUB_LABELS, hub)
+    ? HUB_LABELS[hub as keyof typeof HUB_LABELS]
+    : title.split("·")[0]?.trim() || "Overview";
 }
 
 function renderHtmlOrFragment(
@@ -169,30 +217,31 @@ function renderHtmlOrFragment(
   renderOpts: AutomationDashboardOptions,
 ): boolean {
   const { res, rt, responder } = ctx;
-  const extras = { liveConsole: true, csrfToken: rt.csrfToken };
+  const caps = buildHilCapabilities(rt.hil, snap.repoConventions ?? []);
+  const extras = {
+    liveConsole: true,
+    hilEnabled: caps.dispatch || caps.signal,
+    csrfToken: rt.csrfToken,
+  };
   const cache = rt.ensureRenderCache(snap);
   if (url.pathname === "/report") {
-    const reportOpts = buildReportRenderOptions(renderOpts, url.searchParams.get("pause") === "1");
+    const opts = buildReportRenderOptions(renderOpts, url.searchParams.get("pause") === "1");
     responder.sendResponse(
       200,
       HTML_TYPE,
-      renderStaticReportHtml(getScrubbedSnapshot(cache, snap), reportOpts),
+      renderStaticReportHtml(getScrubbedSnapshot(cache, snap), opts),
     );
     return true;
   }
   if (url.pathname === "/api/fragment") {
-    const fragment = renderDashboardFragment(
+    const frag = renderDashboardFragment(
       getScrubbedSnapshot(cache, snap),
       renderOpts,
       url.searchParams,
       extras,
     );
-    const hubLabel = resolveHubLabel(fragment.hub, fragment.title);
-    responder.sendResponse(
-      200,
-      JSON_TYPE,
-      JSON.stringify({ schemaVersion: 1, ...fragment, hubLabel }),
-    );
+    const hubLabel = resolveHubLabel(frag.hub, frag.title);
+    responder.sendResponse(200, JSON_TYPE, JSON.stringify({ schemaVersion: 1, ...frag, hubLabel }));
     return true;
   }
   if (!HTML_ROUTES.has(url.pathname)) return false;
@@ -280,34 +329,26 @@ function handleJsonReadRoute(
   const { rt, responder } = ctx;
   if (url.pathname === "/api/state") {
     const cache = rt.ensureRenderCache(snap);
-    if (cache.stateJson === undefined) {
-      const vm = getCachedViewModel(cache, snap, renderOpts);
-      cache.stateJson = JSON.stringify(scrubSecrets(vm));
-    }
+    cache.stateJson ??= JSON.stringify(scrubSecrets(getCachedViewModel(cache, snap, renderOpts)));
     responder.sendResponse(200, JSON_TYPE, cache.stateJson);
-    return true;
-  }
-  if (url.pathname === "/api/status") {
-    responder.sendJson(200, snap.status);
     return true;
   }
   if (url.pathname === "/api/bottlenecks") {
     handleBottlenecksRoute(ctx, snap, renderOpts);
     return true;
   }
-  if (url.pathname === "/api/traces") {
-    responder.sendJson(200, snap.traces);
-    return true;
-  }
-  if (url.pathname === "/api/worktrees") {
-    responder.sendJson(200, snap.worktrees ?? null);
-    return true;
-  }
   if (url.pathname === "/healthz" || url.pathname === "/api/health") {
     handleHealthRoute(ctx, snap);
     return true;
   }
-  return false;
+  const simple: Readonly<Record<string, unknown>> = {
+    "/api/status": snap.status,
+    "/api/traces": snap.traces,
+    "/api/worktrees": snap.worktrees ?? null,
+  };
+  if (!Object.hasOwn(simple, url.pathname)) return false;
+  responder.sendJson(200, simple[url.pathname]);
+  return true;
 }
 
 export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {

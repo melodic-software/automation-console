@@ -342,8 +342,20 @@ test("Delivery, Spend, Live, and Diagnostics hubs eliminate duplication, enforce
   assert.match(spendMain, /Cache write/u);
   assert.doesNotMatch(spendMain, /\bCacheCreate\b|\bCacheRead\b|\sstyle="/iu);
 
+  const liveReadOnlyMain = mainOf(
+    renderDashboardHtml(fixture(), {}, new URLSearchParams("view=live"), {
+      liveConsole: true,
+      hilEnabled: false,
+    }),
+  );
+  assert.match(liveReadOnlyMain, /data-hil-readonly="true"/u);
+  assert.doesNotMatch(liveReadOnlyMain, /id="hil-dispatch-form"|\sstyle="/iu);
+
   const liveMain = mainOf(
-    renderDashboardHtml(fixture(), {}, new URLSearchParams("view=live"), { liveConsole: true }),
+    renderDashboardHtml(fixture(), {}, new URLSearchParams("view=live"), {
+      liveConsole: true,
+      hilEnabled: true,
+    }),
   );
   assert.match(liveMain, /id="live-outcome-strip"/u);
   assert.match(liveMain, /role="switch"/u);

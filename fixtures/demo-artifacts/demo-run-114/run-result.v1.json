@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "runId": "demo-run-114",
+  "runAttempt": 1,
+  "traceId": "1000000000000000000000000000000e",
+  "spanId": "e000000000000001",
+  "traceparent": "00-1000000000000000000000000000000e-e000000000000001-01",
+  "capability": "merge-pull-request",
+  "stage": "merge",
+  "status": "completed",
+  "harness": "claude-code",
+  "provider": "anthropic",
+  "model": "claude-sonnet-4-6",
+  "routing": {
+    "workType": "merge",
+    "capabilityTier": "standard",
+    "effort": "low",
+    "enforcement": "strict"
+  },
+  "stopReason": "end-turn",
+  "usage": {
+    "inputTokens": 24100,
+    "outputTokens": 3100,
+    "cacheReadTokens": 51000,
+    "cacheWriteTokens": 4200,
+    "reasoningTokens": 600,
+    "contextWindowTokens": 200000
+  },
+  "cost": {
+    "amountUsd": 0.38,
+    "source": "subscription"
+  },
+  "durationMs": 140000,
+  "turnsUsed": 3,
+  "maxTurns": 15,
+  "workItemRef": {
+    "provider": "github",
+    "id": "501",
+    "url": "https://github.com/acme/shared-sdk/pull/501",
+    "title": "feat(sdk): expose retry budget header parser"
+  },
+  "changeRef": {
+    "provider": "github",
+    "id": "501",
+    "url": "https://github.com/acme/shared-sdk/pull/501",
+    "headSha": "4444444444444444444444444444444444444444"
+  },
+  "recordedAt": "2026-12-20T11:30:00.000Z"
+}

@@ -1,9 +1,33 @@
+import { closeOverlay, isOverlayOpen, openOverlay } from "./overlays.js";
+
 let paletteHooks = {};
 let activeIndex = 0;
 let visibleItems = [];
+let globalPrIndex = [];
+let prIndexLoaded = false;
+let searchDebounce = null;
 
 function byId(id) {
   return document.getElementById(id);
+}
+
+async function ensureGlobalPrIndex(force = false) {
+  if (prIndexLoaded && !force) return;
+  try {
+    const res = await fetch("/api/session", { credentials: "same-origin" });
+    if (!res.ok) return;
+    const data = await res.json().catch(() => null);
+    const prs = data?.commandIndex?.prs;
+    if (Array.isArray(prs)) {
+      globalPrIndex = prs.filter(
+        (p) =>
+          p && typeof p.label === "string" && typeof p.href === "string" && p.href.startsWith("/"),
+      );
+      prIndexLoaded = true;
+    }
+  } catch {
+    void 0;
+  }
 }
 
 function collectRepoScopeItems() {
@@ -26,21 +50,42 @@ function collectRepoScopeItems() {
   });
 }
 
-function collectItems() {
-  const items = [];
-  for (const link of document.querySelectorAll("#topics a[href]")) {
-    const label = link.textContent?.trim();
-    const href = link.getAttribute("href");
-    if (label && href)
-      items.push({ group: "Hubs", label, run: () => paletteHooks.navigateTo?.(href) });
+function collectPullRequestItems() {
+  const seen = new Set();
+  const out = [];
+  for (const pr of globalPrIndex) {
+    if (seen.has(pr.href)) continue;
+    seen.add(pr.href);
+    const label = pr.sub ? `${pr.label} (${pr.sub})` : pr.label;
+    out.push({
+      group: "Pull requests",
+      label,
+      run: () => paletteHooks.navigateTo?.(pr.href),
+    });
   }
-  items.push(...collectRepoScopeItems());
   for (const pr of document.querySelectorAll("[data-pr-item]")) {
     const label = pr.getAttribute("data-pr-label") ?? "";
     const href = pr.getAttribute("data-pr-href") ?? "";
-    if (label && href)
-      items.push({ group: "Pull requests", label, run: () => paletteHooks.navigateTo?.(href) });
+    if (!label || !href || seen.has(href)) continue;
+    seen.add(href);
+    out.push({ group: "Pull requests", label, run: () => paletteHooks.navigateTo?.(href) });
   }
+  return out;
+}
+
+function collectItems() {
+  const items = [];
+  for (const link of document.querySelectorAll("#topics a[href]")) {
+    const label =
+      (link instanceof HTMLElement ? link.dataset.hubLabel : "") ||
+      link.querySelector(".rail-link-label")?.textContent?.trim() ||
+      link.textContent?.trim();
+    const href = link.getAttribute("href");
+    if (label && href) {
+      items.push({ group: "Hubs", label, run: () => paletteHooks.navigateTo?.(href) });
+    }
+  }
+  items.push(...collectRepoScopeItems(), ...collectPullRequestItems());
   items.push(
     {
       group: "Actions",
@@ -61,18 +106,32 @@ function collectItems() {
     {
       group: "Actions",
       label: "Open standalone static report (/report)",
-      run: () => {
-        window.location.assign("/report");
-      },
+      run: () => window.location.assign("/report"),
     },
   );
   return items;
 }
 
-function closePalette() {
-  const dialog = byId("cmdk-dialog");
-  if (dialog instanceof HTMLDialogElement && dialog.open) {
-    dialog.close();
+function syncActiveOption() {
+  const list = byId("cmdk-results");
+  const input = byId("cmdk-input");
+  if (!list) return;
+  const options = [...list.querySelectorAll('[role="option"]')];
+  let activeId = "";
+  for (let i = 0; i < options.length; i += 1) {
+    const opt = options[i];
+    const selected = i === activeIndex;
+    opt.classList.toggle("is-active", selected);
+    opt.classList.toggle("selected", selected);
+    opt.setAttribute("aria-selected", String(selected));
+    if (selected) {
+      activeId = opt.id;
+      opt.scrollIntoView({ block: "nearest" });
+    }
+  }
+  if (input instanceof HTMLInputElement) {
+    if (activeId) input.setAttribute("aria-activedescendant", activeId);
+    else input.removeAttribute("aria-activedescendant");
   }
 }
 
@@ -83,7 +142,7 @@ function renderList(query) {
   const all = collectItems();
   visibleItems = q
     ? all.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(q))
-    : all.slice(0, 18);
+    : all.slice(0, 20);
   activeIndex = Math.min(activeIndex, Math.max(0, visibleItems.length - 1));
   list.replaceChildren();
 
@@ -92,98 +151,132 @@ function renderList(query) {
     empty.className = "note";
     empty.textContent = "No matching commands or destinations.";
     list.appendChild(empty);
+    syncActiveOption();
     return;
   }
 
+  const frag = document.createDocumentFragment();
   for (let i = 0; i < visibleItems.length; i += 1) {
     const item = visibleItems[i];
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = i === activeIndex ? "cmdk-item is-active" : "cmdk-item";
+    btn.id = `cmdk-opt-${i}`;
+    btn.className =
+      i === activeIndex ? "cmd-row cmdk-item is-active selected" : "cmd-row cmdk-item";
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", String(i === activeIndex));
-    const grp = document.createElement("span");
-    grp.className = "cmdk-group";
-    grp.textContent = item.group;
+
     const lbl = document.createElement("span");
+    lbl.className = "cmd-row-title";
     lbl.textContent = item.label;
-    btn.append(grp, lbl);
+
+    const grp = document.createElement("span");
+    grp.className = "cmd-category";
+    grp.textContent = item.group;
+
+    btn.append(lbl, grp);
     btn.addEventListener("click", () => {
       closePalette();
       item.run();
     });
-    list.appendChild(btn);
+    frag.appendChild(btn);
   }
+  list.appendChild(frag);
+  syncActiveOption();
 }
 
-function updateSelection(delta) {
+function moveSelection(delta) {
   if (visibleItems.length === 0) return;
   activeIndex = (activeIndex + delta + visibleItems.length) % visibleItems.length;
-  const input = byId("cmdk-input");
-  renderList(input instanceof HTMLInputElement ? input.value : "");
+  syncActiveOption();
 }
 
-export function openCommandPalette() {
+function closePalette() {
+  const input = byId("cmdk-input");
+  if (input) input.setAttribute("aria-expanded", "false");
+  closeOverlay("cmdk");
+}
+
+export function openCommandPalette(trigger = null) {
   const dialog = byId("cmdk-dialog");
   const input = byId("cmdk-input");
   if (!(dialog instanceof HTMLDialogElement)) return;
-  if (!dialog.open) dialog.showModal();
+  openOverlay({
+    id: "cmdk",
+    el: dialog,
+    modal: true,
+    trigger,
+    initialFocus: input instanceof HTMLInputElement ? input : null,
+    onClose: () => input?.setAttribute("aria-expanded", "false"),
+  });
   activeIndex = 0;
   if (input instanceof HTMLInputElement) {
     input.value = "";
-    renderList("");
-    input.focus();
+    input.setAttribute("aria-expanded", "true");
   }
+  renderList("");
+  void ensureGlobalPrIndex().then(() => {
+    if (isOverlayOpen("cmdk")) {
+      renderList(input instanceof HTMLInputElement ? input.value : "");
+    }
+  });
+}
+
+function flushPendingSearch(input) {
+  if (searchDebounce === null) return;
+  window.clearTimeout(searchDebounce);
+  searchDebounce = null;
+  activeIndex = 0;
+  renderList(input.value);
+}
+
+function handlePaletteKeydown(ev, input) {
+  if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    return moveSelection(1);
+  }
+  if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    return moveSelection(-1);
+  }
+  if (ev.key !== "Enter") return;
+  flushPendingSearch(input);
+  const chosen = visibleItems[activeIndex];
+  if (!chosen) return;
+  ev.preventDefault();
+  closePalette();
+  chosen.run();
 }
 
 export function initCommandPalette(hooks = {}) {
   paletteHooks = hooks;
-  const dialog = byId("cmdk-dialog");
   const input = byId("cmdk-input");
-  byId("cmdk-trigger")?.addEventListener("click", openCommandPalette);
-  byId("cmdk-close")?.addEventListener("click", closePalette);
-
-  if (dialog instanceof HTMLDialogElement) {
-    dialog.addEventListener("click", (ev) => {
-      if (ev.target === dialog) closePalette();
-    });
-    dialog.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        closePalette();
-      }
-    });
-  }
-
   if (input instanceof HTMLInputElement) {
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", "cmdk-results");
+    input.setAttribute("aria-expanded", "false");
     input.addEventListener("input", () => {
-      activeIndex = 0;
-      renderList(input.value);
+      if (searchDebounce !== null) window.clearTimeout(searchDebounce);
+      searchDebounce = window.setTimeout(() => {
+        searchDebounce = null;
+        activeIndex = 0;
+        renderList(input.value);
+      }, 80);
     });
-    input.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        closePalette();
-      } else if (ev.key === "ArrowDown") {
-        ev.preventDefault();
-        updateSelection(1);
-      } else if (ev.key === "ArrowUp") {
-        ev.preventDefault();
-        updateSelection(-1);
-      } else if (ev.key === "Enter" && visibleItems[activeIndex]) {
-        ev.preventDefault();
-        const chosen = visibleItems[activeIndex];
-        closePalette();
-        chosen.run();
-      }
-    });
+    input.addEventListener("keydown", (ev) => handlePaletteKeydown(ev, input));
   }
 
+  byId("cmdk-trigger")?.addEventListener("click", (ev) => openCommandPalette(ev.currentTarget));
+  byId("cmdk-close")?.addEventListener("click", closePalette);
+  window.addEventListener("ac:snapshot-updated", () => {
+    prIndexLoaded = false;
+  });
   document.addEventListener("keydown", (ev) => {
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
       ev.preventDefault();
-      if (dialog instanceof HTMLDialogElement && dialog.open) closePalette();
-      else openCommandPalette();
+      if (isOverlayOpen("cmdk")) closePalette();
+      else openCommandPalette(document.activeElement);
     }
   });
 }

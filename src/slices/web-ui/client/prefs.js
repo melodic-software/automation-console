@@ -16,6 +16,7 @@ const DEFAULT_PREFS = Object.freeze({
   savedPresets: [],
 });
 
+let prefsHooks = {};
 let currentPrefs = { ...DEFAULT_PREFS, hiddenWidgets: [], widgetOrder: [], savedPresets: [] };
 
 function pickAllowed(value, allowed, fallback) {
@@ -40,6 +41,13 @@ function isSafeRelativeHref(href) {
   }
 }
 
+function resolveCurrentHub() {
+  const activeLink = document.querySelector('#topics a[aria-current="page"]');
+  const fromNav = activeLink?.getAttribute("data-hub");
+  if (fromNav) return fromNav;
+  return new URLSearchParams(window.location.search).get("view") ?? "overview";
+}
+
 function normalizePresets(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -47,8 +55,12 @@ function normalizePresets(raw) {
       (p) =>
         p && typeof p === "object" && typeof p.label === "string" && isSafeRelativeHref(p.href),
     )
-    .slice(0, 12)
-    .map((p) => ({ label: p.label.trim().slice(0, 48), href: p.href }));
+    .slice(0, 24)
+    .map((p) => ({
+      label: p.label.trim().slice(0, 48),
+      href: p.href,
+      hub: typeof p.hub === "string" ? p.hub.trim() : "",
+    }));
 }
 
 function readStoredPrefs() {
@@ -110,57 +122,109 @@ function syncControls(prefs) {
   }
 }
 
-export function applyOverviewWidgetPrefs(root = document) {
+function isMotionSuppressed() {
+  return (
+    document.documentElement.dataset.frozenMotion === "true" ||
+    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+  );
+}
+
+function captureWidgetTops(widgets, animateFlip) {
+  const tops = new Map();
+  if (!animateFlip || isMotionSuppressed()) return tops;
+  for (const w of widgets) tops.set(w, w.getBoundingClientRect().top);
+  return tops;
+}
+
+function animateWidgetFlip(beforeTops) {
+  for (const [node, prevTop] of beforeTops) {
+    if (node.hidden || typeof node.animate !== "function") continue;
+    const deltaY = prevTop - node.getBoundingClientRect().top;
+    if (Math.abs(deltaY) < 1) continue;
+    node.animate([{ transform: `translateY(${deltaY}px)` }, { transform: "translateY(0)" }], {
+      duration: 200,
+      easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+    });
+  }
+}
+
+function syncWidgetToggles(hiddenSet) {
+  for (const cb of document.querySelectorAll("[data-widget-toggle]")) {
+    const checked = !hiddenSet.has(cb.getAttribute("data-widget-toggle") ?? "");
+    if (cb instanceof HTMLInputElement) cb.checked = checked;
+    else cb.setAttribute("aria-checked", String(checked));
+  }
+}
+
+export function applyOverviewWidgetPrefs(root = document, animateFlip = false) {
   const container = root.querySelector("[data-overview-widgets]");
   if (!container) return;
   const hiddenSet = new Set(currentPrefs.hiddenWidgets);
   const widgets = [...container.querySelectorAll("[data-widget-id]")];
-  const byId = new Map(widgets.map((w) => [w.getAttribute("data-widget-id"), w]));
+  const beforeTops = captureWidgetTops(widgets, animateFlip);
 
+  const byId = new Map(widgets.map((w) => [w.getAttribute("data-widget-id"), w]));
   for (const id of currentPrefs.widgetOrder) {
     const node = byId.get(id);
     if (node) container.appendChild(node);
   }
   for (const w of widgets) {
-    const id = w.getAttribute("data-widget-id") ?? "";
-    w.hidden = hiddenSet.has(id);
+    w.hidden = hiddenSet.has(w.getAttribute("data-widget-id") ?? "");
   }
-  for (const cb of document.querySelectorAll("[data-widget-toggle]")) {
-    const id = cb.getAttribute("data-widget-toggle") ?? "";
-    if (cb instanceof HTMLInputElement) cb.checked = !hiddenSet.has(id);
-  }
+  syncWidgetToggles(hiddenSet);
+  animateWidgetFlip(beforeTops);
+}
+
+function removePresetWithUndo(globalIndex) {
+  const removed = currentPrefs.savedPresets[globalIndex];
+  if (!removed) return;
+  currentPrefs.savedPresets = currentPrefs.savedPresets.filter((_, idx) => idx !== globalIndex);
+  writeStoredPrefs(currentPrefs);
+  renderPresetList();
+  prefsHooks.showToast?.(`Removed preset "${removed.label}".`, "info", {
+    durationMs: 8500,
+    action: {
+      label: "Undo",
+      onClick: () => {
+        const next = [...currentPrefs.savedPresets];
+        next.splice(Math.min(globalIndex, next.length), 0, removed);
+        currentPrefs.savedPresets = next.slice(-24);
+        writeStoredPrefs(currentPrefs);
+        renderPresetList();
+      },
+    },
+  });
 }
 
 function renderPresetList() {
-  const list = document.querySelector("[data-preset-list]");
-  if (!list) return;
-  list.replaceChildren();
-  if (currentPrefs.savedPresets.length === 0) {
-    const empty = document.createElement("span");
-    empty.className = "note";
-    empty.textContent = "No saved presets yet.";
-    list.appendChild(empty);
-    return;
-  }
-  for (let i = 0; i < currentPrefs.savedPresets.length; i += 1) {
-    const preset = currentPrefs.savedPresets[i];
-    const chip = document.createElement("span");
-    chip.className = "preset-chip";
-    const link = document.createElement("a");
-    link.href = preset.href;
-    link.textContent = preset.label;
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "btn-ghost";
-    del.setAttribute("aria-label", `Remove preset ${preset.label}`);
-    del.textContent = "x";
-    del.addEventListener("click", () => {
-      currentPrefs.savedPresets = currentPrefs.savedPresets.filter((_, idx) => idx !== i);
-      writeStoredPrefs(currentPrefs);
-      renderPresetList();
-    });
-    chip.append(link, del);
-    list.appendChild(chip);
+  const hub = resolveCurrentHub();
+  for (const list of document.querySelectorAll("[data-preset-list]")) {
+    list.replaceChildren();
+    const scoped = currentPrefs.savedPresets
+      .map((preset, index) => ({ preset, index }))
+      .filter(({ preset }) => !preset.hub || preset.hub === hub);
+    if (scoped.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "note";
+      empty.textContent = "No saved presets for this view.";
+      list.appendChild(empty);
+      continue;
+    }
+    for (const { preset, index } of scoped) {
+      const chip = document.createElement("span");
+      chip.className = "preset-chip";
+      const link = document.createElement("a");
+      link.href = preset.href;
+      link.textContent = preset.label;
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn btn-ghost btn-sm";
+      del.setAttribute("aria-label", `Remove preset ${preset.label}`);
+      del.textContent = "×";
+      del.addEventListener("click", () => removePresetWithUndo(index));
+      chip.append(link, del);
+      list.appendChild(chip);
+    }
   }
 }
 
@@ -176,11 +240,7 @@ function moveWidget(id, delta) {
   [order[idx], order[next]] = [order[next], order[idx]];
   currentPrefs.widgetOrder = order;
   writeStoredPrefs(currentPrefs);
-  applyOverviewWidgetPrefs(document);
-}
-
-export function getPrefs() {
-  return { ...currentPrefs };
+  applyOverviewWidgetPrefs(document, true);
 }
 
 export function updatePref(key, value) {
@@ -197,17 +257,20 @@ export function updatePref(key, value) {
   syncControls(currentPrefs);
 }
 
-function saveCurrentPreset() {
-  const labelInput = document.querySelector("[data-preset-label]");
+function saveCurrentPreset(triggerBtn) {
+  const scope = triggerBtn.closest(".preset-popover") ?? document;
+  const labelInput = scope.querySelector("[data-preset-label]");
   const label =
     labelInput instanceof HTMLInputElement && labelInput.value.trim()
       ? labelInput.value.trim().slice(0, 48)
       : document.title.split("·")[0]?.trim() || "Saved view";
   const href = `${window.location.pathname}${window.location.search}`;
-  currentPrefs.savedPresets = [...currentPrefs.savedPresets.slice(-11), { label, href }];
+  const hub = resolveCurrentHub();
+  currentPrefs.savedPresets = [...currentPrefs.savedPresets.slice(-23), { label, href, hub }];
   writeStoredPrefs(currentPrefs);
   if (labelInput instanceof HTMLInputElement) labelInput.value = "";
   renderPresetList();
+  prefsHooks.showToast?.(`Saved preset "${label}".`, "ok");
 }
 
 function handleCustomizeClick(ev) {
@@ -225,9 +288,8 @@ function handleCustomizeClick(ev) {
     moveWidget(id, dir);
     return;
   }
-  if (target.closest("button[data-save-preset]")) {
-    saveCurrentPreset();
-  }
+  const saveBtn = target.closest("button[data-save-preset]");
+  if (saveBtn) saveCurrentPreset(saveBtn);
 }
 
 function handleCustomizeChange(ev) {
@@ -243,21 +305,12 @@ function handleCustomizeChange(ev) {
     else set.add(id);
     currentPrefs.hiddenWidgets = [...set];
     writeStoredPrefs(currentPrefs);
-    applyOverviewWidgetPrefs(document);
+    applyOverviewWidgetPrefs(document, false);
   }
 }
 
-function bindCustomizeListeners() {
-  document.addEventListener("click", handleCustomizeClick);
-  document.addEventListener("change", handleCustomizeChange);
-  window.addEventListener("ac:fragment-swapped", (ev) => {
-    const hub = ev instanceof CustomEvent ? ev.detail?.hub : "";
-    if (!hub || hub === "overview") applyOverviewWidgetPrefs(document);
-    renderPresetList();
-  });
-}
-
-export function initPrefs() {
+export function initPrefs(hooks = {}) {
+  prefsHooks = hooks;
   const stored = readStoredPrefs();
   const overrides = readUrlOverrides();
   currentPrefs = {
@@ -276,7 +329,13 @@ export function initPrefs() {
   };
   applyDataset(currentPrefs);
   syncControls(currentPrefs);
-  applyOverviewWidgetPrefs(document);
+  applyOverviewWidgetPrefs(document, false);
   renderPresetList();
-  bindCustomizeListeners();
+  document.addEventListener("click", handleCustomizeClick);
+  document.addEventListener("change", handleCustomizeChange);
+  window.addEventListener("ac:fragment-swapped", (ev) => {
+    const hub = ev instanceof CustomEvent ? ev.detail?.hub : "";
+    if (!hub || hub === "overview") applyOverviewWidgetPrefs(document, false);
+    renderPresetList();
+  });
 }

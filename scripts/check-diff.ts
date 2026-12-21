@@ -6,7 +6,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -82,6 +82,15 @@ function readRatchets(): StaticAnalysisRatchets {
   return JSON.parse(readFileSync(RATCHETS_PATH, "utf8")) as StaticAnalysisRatchets;
 }
 
+function isRegularFile(rel: string): boolean {
+  const full = path.join(PKG_ROOT, rel);
+  try {
+    return existsSync(full) && statSync(full).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function collectChangedFiles(explicitBase: string | null): string[] {
   const files = new Set<string>();
   const baseRef =
@@ -95,16 +104,13 @@ function collectChangedFiles(explicitBase: string | null): string[] {
     const trimmed = line.trim();
     if (trimmed) files.add(trimmed);
   }
-  for (const target of parsePorcelainPaths(runProcess("git", ["status", "--porcelain"]).output)) {
+  for (const target of parsePorcelainPaths(
+    runProcess("git", ["status", "--porcelain", "-uall"]).output,
+  )) {
     files.add(target);
   }
   return [...files]
-    .filter(
-      (f) =>
-        !f.startsWith("node_modules/") &&
-        !f.startsWith(".tmp") &&
-        existsSync(path.join(PKG_ROOT, f)),
-    )
+    .filter((f) => !f.startsWith("node_modules/") && !f.startsWith(".tmp") && isRegularFile(f))
     .sort((a, b) => a.localeCompare(b));
 }
 
@@ -184,6 +190,7 @@ function scanWorkflowLines(rel: string, lines: readonly string[], findings: stri
 function scanCodeStylePatterns(files: readonly string[]): CheckStepResult {
   const findings: string[] = [];
   for (const rel of files) {
+    if (!isRegularFile(rel)) continue;
     const lines = readFileSync(path.join(PKG_ROOT, rel), "utf8").split("\n");
     if (/\.(?:ts|mjs|js)$/u.test(rel)) scanJsTsLines(rel, lines, findings);
     else if (/^\.github\/workflows\/.*\.ya?ml$/u.test(rel)) scanWorkflowLines(rel, lines, findings);

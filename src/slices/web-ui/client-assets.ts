@@ -30,6 +30,10 @@ const ALLOWED_CLIENT_MODULES: ReadonlySet<string> = new Set([
   "inspector.js",
   "hil.js",
   "command-palette.js",
+  "overlays.js",
+  "hil-validation.js",
+  "sparkline-tooltip.js",
+  "shortcuts.js",
 ]);
 
 interface ClientAssetResponse {

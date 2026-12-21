@@ -128,7 +128,10 @@ test("renderMonitor renders all 7 hubs with proper landmarks, client hooks, and 
   const vm = buildHealthyViewModel();
 
   for (const hub of HUB_REGISTRY) {
-    const html = renderMonitor(vm, new URLSearchParams(`view=${hub.id}`), { liveConsole: true });
+    const html = renderMonitor(vm, new URLSearchParams(`view=${hub.id}`), {
+      liveConsole: true,
+      hilEnabled: true,
+    });
     assert.match(html, /^<!doctype html>/u, hub.id);
     assert.match(html, /data-signals="semantic"/u, hub.id);
     assert.match(html, /<a class="skip" href="#main">/u, hub.id);
@@ -138,7 +141,8 @@ test("renderMonitor renders all 7 hubs with proper landmarks, client hooks, and 
       /<\/main>\s*<footer class="shell-footer">/u,
       `${hub.id} footer outside main`,
     );
-    assert.match(html, /Local console \(HIL controls enabled\)/u, hub.id);
+    assert.match(html, /Local console \(HIL enabled\)/u, hub.id);
+    assert.match(html, /data-hil-enabled="true"/u, hub.id);
     assert.match(html, /id="run-inspector-drawer"/u, hub.id);
     assert.match(html, /id="cmdk-dialog"/u, hub.id);
     assert.match(html, /id="hil-confirm-dialog"/u, hub.id);
@@ -166,11 +170,29 @@ test("renderMonitor renders all 7 hubs with proper landmarks, client hooks, and 
     assert.match(html, /Pending: 0/u, view);
     assert.match(html, /data-section="spend-waste"/u, view);
   }
+
+  const roPulls = renderMonitor(vm, new URLSearchParams("view=pulls"), {
+    liveConsole: true,
+    hilEnabled: false,
+  });
+  assert.match(roPulls, /Local console \(read-only\)/u);
+  assert.match(roPulls, /data-hil-enabled="false"/u);
+  assert.doesNotMatch(roPulls, /data-hil-prefill/u);
+
+  const roLive = renderMonitor(vm, new URLSearchParams("view=live"), {
+    liveConsole: true,
+    hilEnabled: false,
+  });
+  assert.match(roLive, /data-hil-readonly="true"/u);
+  assert.doesNotMatch(roLive, /id="hil-dispatch-form"/u);
 });
 
 test("renderMonitorFragment and standalone /report expose accessible landmarks and valid fragment shells", () => {
   const vm = buildHealthyViewModel();
-  const frag = renderMonitorFragment(vm, new URLSearchParams("view=pulls&repo=acme/alpha"));
+  const frag = renderMonitorFragment(vm, new URLSearchParams("view=pulls&repo=acme/alpha"), {
+    liveConsole: true,
+    hilEnabled: true,
+  });
   assert.equal(frag.hub, "pulls");
   assert.equal(frag.repo, "acme/alpha");
   assert.match(frag.title, /PRs & Checks \(alpha\)/u);
@@ -178,6 +200,12 @@ test("renderMonitorFragment and standalone /report expose accessible landmarks a
   assert.match(frag.html, /<main id="main" tabindex="-1">/u);
   assert.match(frag.html, /https:\/\/github\.com\/acme\/alpha\/pull\/42/u);
   assert.match(frag.html, /data-hil-prefill/u);
+
+  const roFrag = renderMonitorFragment(vm, new URLSearchParams("view=pulls&repo=acme/alpha"), {
+    liveConsole: true,
+    hilEnabled: false,
+  });
+  assert.doesNotMatch(roFrag.html, /data-hil-prefill/u);
 
   const report = renderAutomationDashboardHtml(vm.snapshot, {
     generatedAt: vm.observedAt,
@@ -204,12 +232,12 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   assert.match(overviewHtml, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/u);
   assert.match(overviewHtml, /id="drawer-backdrop" class="drawer-backdrop" hidden/u);
   assert.match(overviewHtml, /<div id="run-inspector-drawer" class="drawer" role="dialog"/u);
-  assert.match(
-    overviewHtml,
-    /<div id="toast-stack" class="toast-stack" role="status" aria-live="polite"><\/div>/u,
-  );
+  assert.match(overviewHtml, /<div id="toast-stack" class="toast-stack"><\/div>/u);
 
-  const pullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls"), { liveConsole: true });
+  const pullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls"), {
+    liveConsole: true,
+    hilEnabled: true,
+  });
   assert.match(pullsHtml, /class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill/u);
   assert.match(pullsHtml, /class="btn btn-secondary btn-sm" data-save-preset/u);
   assert.match(pullsHtml, /data-pr-href="\/\?view=pulls&amp;open=acme%2Falpha%2342"/u);
@@ -237,6 +265,13 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
     /@container workspace \(max-width: 44rem\)[\s\S]*?content: attr\(data-label\)/u,
   );
   assert.match(css, /\.scope-pill select/u);
+  assert.match(css, /\.rail-backdrop\.open,\s*\.rail-backdrop\[data-open="true"\]/u);
+  assert.match(
+    css,
+    /\.cmd-results\s*\{[^}]*overflow-x:\s*hidden;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/u,
+  );
+  assert.match(css, /\.inspector-summary \.kv-pair\s*\{/u);
+  assert.doesNotMatch(css, /\.btn[^{]*text-box-trim:\s*trim-both/u);
   assert.match(css, /\.hil-row\s*\{[^}]*align-items: start/u);
   assert.match(css, /@layer overrides/u);
 

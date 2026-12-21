@@ -236,7 +236,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
       { id: "slow", label: "Slow checks", legacyView: "slow" },
       { id: "main", label: "Main branch", legacyView: "main" },
     ]),
-    render: (vm, q) => renderPullsHub(vm, q),
+    render: (vm, q, extras) => renderPullsHub(vm, q, extras),
   }),
   defineHub({
     id: "repositories",
@@ -297,7 +297,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
         .sort((a, b) => a.localeCompare(b));
       return renderLiveConsoleSection(
         repos,
-        Boolean(extras.liveConsole),
+        Boolean(extras.hilEnabled),
         summarizeLiveOutcomes(vm, q),
       );
     },

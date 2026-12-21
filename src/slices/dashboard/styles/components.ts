@@ -113,8 +113,9 @@ export const COMPONENTS_CSS = `
   .hil-form input:hover:not(:disabled), .hil-form select:hover:not(:disabled), summary:hover { border-color: var(--accent); }
   .scope-pill .field-select, .scope-pill select { border: 0; background: transparent; box-shadow: none; min-height: 0; height: 100%; padding: 0 var(--space-2) 0 var(--space-1); }
   .scope-pill .field-select:hover:not(:disabled), .scope-pill select:hover:not(:disabled) { border-color: transparent; }
-  input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--tone-danger); }
+  input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--tone-danger); box-shadow: 0 0 0 1px var(--tone-danger); }
   .field-error { font-size: var(--text-xs); font-weight: var(--fw-medium); color: var(--tone-danger); }
+  .form-error-summary { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); border: var(--border-w) solid var(--tone-danger); background: var(--tone-danger-bg); color: var(--tone-danger); font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .field-hint { font-size: var(--text-xs); color: var(--text-muted); }
   form label, .field label { display: grid; gap: var(--space-1); font-size: var(--text-xs); font-weight: var(--fw-semibold); color: var(--text-secondary); min-width: 0; }
   .hil-form { display: grid; gap: var(--space-3); }
@@ -234,6 +235,7 @@ export const COMPONENTS_CSS = `
     border-radius: var(--radius-xs);
     background: var(--surface);
     border: var(--border-w) solid var(--edge);
+    box-shadow: var(--elevation-1);
     color: var(--text-primary);
     font: var(--fw-medium) var(--text-xs)/1.3 var(--font-mono);
     white-space: nowrap;
@@ -241,6 +243,55 @@ export const COMPONENTS_CSS = `
     z-index: var(--z-sticky);
   }
   .sparkline, .meter-bar, .stage-chart { width: 100%; height: auto; display: block; }
+  .sparkline[data-points] { cursor: crosshair; }
+
+  main, main.workspace { view-transition-name: workspace-main; }
+  ::view-transition-old(workspace-main) { animation: vt-out var(--dur-exit) var(--motion-in) both; }
+  ::view-transition-new(workspace-main) { animation: vt-in var(--dur-enter) var(--motion-out) both; }
+  @keyframes vt-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-4px); } }
+  @keyframes vt-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes counter-punch { 0% { transform: scale(1); } 40% { transform: scale(1.04); } 100% { transform: scale(1); } }
+  .counter-punch { display: inline-block; animation: counter-punch 180ms var(--motion-spring); }
+
+  .nav-progress-bar {
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline: 0;
+    height: 2px;
+    z-index: var(--z-toast);
+    pointer-events: none;
+    overflow: hidden;
+    background: var(--accent-soft);
+  }
+  .nav-progress-bar::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 38%;
+    background: var(--accent);
+    animation: nav-progress-slide 1.1s var(--motion-linear) infinite;
+  }
+  @keyframes nav-progress-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(320%); } }
+
+  .skeleton-stack { display: grid; gap: var(--space-2); }
+  .skeleton-line {
+    position: relative;
+    height: 0.9rem;
+    border-radius: var(--radius-xs);
+    background: var(--surface-elevated);
+    overflow: hidden;
+  }
+  .skeleton-line-short { width: 55%; }
+  .skeleton-line-tall { height: 2.25rem; }
+  .skeleton-line::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, var(--state-hover), transparent);
+    animation: skeleton-shimmer 1.3s var(--motion-linear) infinite;
+  }
+  @keyframes skeleton-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 
   .live-console, .live-grid, .hil-grid { display: grid; gap: var(--step); }
   .live-grid, .hil-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); align-items: start; }

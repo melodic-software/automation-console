@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "runId": "demo-run-105",
+  "runAttempt": 1,
+  "traceId": "10000000000000000000000000000005",
+  "spanId": "5000000000000001",
+  "traceparent": "00-10000000000000000000000000000005-5000000000000001-01",
+  "capability": "review-pull-request",
+  "stage": "pr-pipeline",
+  "status": "waiting-human",
+  "harness": "claude-code",
+  "provider": "anthropic",
+  "model": "claude-sonnet-4-6",
+  "routing": {
+    "workType": "review",
+    "capabilityTier": "frontier",
+    "effort": "medium",
+    "enforcement": "strict"
+  },
+  "stopReason": "owner-approval-required",
+  "usage": {
+    "inputTokens": 46200,
+    "outputTokens": 6400,
+    "cacheReadTokens": 82000,
+    "cacheWriteTokens": 9500,
+    "reasoningTokens": 1200,
+    "contextWindowTokens": 200000
+  },
+  "cost": {
+    "amountUsd": 0.74,
+    "source": "metered"
+  },
+  "durationMs": 230000,
+  "turnsUsed": 6,
+  "maxTurns": 25,
+  "workItemRef": {
+    "provider": "github",
+    "id": "301",
+    "url": "https://github.com/acme/data-pipeline/pull/301",
+    "title": "feat(ingest): partition backfill shards by UTC hour"
+  },
+  "changeRef": {
+    "provider": "github",
+    "id": "301",
+    "url": "https://github.com/acme/data-pipeline/pull/301",
+    "headSha": "1111111111111111111111111111111111111111"
+  },
+  "recordedAt": "2026-12-20T11:40:00.000Z"
+}
