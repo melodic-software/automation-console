@@ -57,11 +57,12 @@ function readRequiredStr(
   rejections: Rejection[],
   pattern?: RegExp,
 ): string | undefined {
-  const val = readOptStr(obj, key, pathPrefix, rejections);
-  if (val === undefined) {
+  if (!(key in obj) || obj[key] === undefined) {
     pushMissing(rejections, `${pathPrefix}.${key}`, key);
     return undefined;
   }
+  const val = readOptStr(obj, key, pathPrefix, rejections);
+  if (val === undefined) return undefined;
   if (pattern && !pattern.test(val)) {
     rejections.push({
       path: `${pathPrefix}.${key}`,
@@ -100,8 +101,13 @@ function parseMutationPartitionRule(
     rejections.push({ path: pathPrefix, message: "Expected object", code: "invalid-object" });
     return null;
   }
+  if (!("paths" in raw) || raw.paths === undefined) {
+    pushMissing(rejections, `${pathPrefix}.paths`, "paths");
+    return null;
+  }
   const paths = readOptStrArr(raw, "paths", pathPrefix, rejections);
-  if (!paths || paths.length === 0) {
+  if (!paths) return null;
+  if (paths.length === 0) {
     pushMissing(rejections, `${pathPrefix}.paths`, "paths");
     return null;
   }

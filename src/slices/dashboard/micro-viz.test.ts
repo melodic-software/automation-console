@@ -605,6 +605,14 @@ test("/report tables include accessible captions, narrow-viewport data-label att
         costUsd: 0.05,
         outcome: "success",
       },
+      {
+        kind: "runner-billing",
+        repository: "acme/alpha",
+        runId: 501,
+        runAttempt: 1,
+        totalBillableMs: 180_000,
+        byOs: { UBUNTU: 180_000 },
+      },
     ],
   });
   const traces = queryTraces(
@@ -661,5 +669,21 @@ test("/report tables include accessible captions, narrow-viewport data-label att
     assert.match(m[1] ?? "", /data-label="[^"]+"/u, `missing data-label on <td${m[1] ?? ""}>`);
   }
   assert.match(REPORT_LAYER_CSS, /@container workspace \(max-width: 44rem\)/u);
+  assert.match(
+    REPORT_LAYER_CSS,
+    /\.report-doc tr:last-child th\[scope="row"\]\s*\{[\s\S]*border-block-end:\s*var\(--border-w\) solid var\(--border\)/u,
+  );
   assert.match(TABLES_CSS, /content: attr\(data-label\)/u);
+  assert.match(TABLES_CSS, /\.matrix tbody td > \.cell-group \{ justify-content: flex-end; \}/u);
+  assert.match(html, /data-label="Enabled Stages"><span class="cell-group">/u);
+  const runnerCard = html.match(
+    /<article class="check-card" data-spend-category="runner-minutes">([\s\S]*?)<\/article>/u,
+  );
+  assert.ok(runnerCard, "expected runner-minutes spend card in /report");
+  const runnerDirectDivs = [...(runnerCard[1] ?? "").matchAll(/<div\b/gu)];
+  assert.equal(
+    runnerDirectDivs.length,
+    4,
+    "runner-minutes card must have 4 child blocks to match .spend-category-grid 4-row subgrid",
+  );
 });

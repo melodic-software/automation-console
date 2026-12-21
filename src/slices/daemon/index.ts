@@ -60,8 +60,6 @@ export {
   mapWorkflowRunsToEvents,
 } from "./telemetry-collector.ts";
 export {
-  AI_WORKFLOW_MAP,
-  AUTOMATION_WORKFLOW_MAP,
   isMergeQueueGateWorkflow,
   MERGE_QUEUE_NON_GATING_WORKFLOWS,
 } from "./telemetry-mappers.ts";

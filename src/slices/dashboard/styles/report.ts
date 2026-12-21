@@ -87,7 +87,11 @@ export const REPORT_LAYER_CSS = `
   }
   @container workspace (max-width: 44rem) {
     .report-doc .table-wrap { overflow-x: visible; }
-    .report-doc tbody th[scope="row"] { padding: 0 0 var(--space-2); }
+    .report-doc tbody th[scope="row"],
+    .report-doc tr:last-child th[scope="row"] {
+      padding: 0 0 var(--space-2);
+      border-block-end: var(--border-w) solid var(--border);
+    }
     .report-doc tbody td { padding: var(--space-1) 0; border: 0; text-align: end; }
     .report-doc tbody td[colspan] { text-align: start; }
   }

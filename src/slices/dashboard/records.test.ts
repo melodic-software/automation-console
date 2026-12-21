@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { AUTOMATION_WORKFLOW_MAP } from "../daemon/index.ts";
+import { classifyWorkflowStem } from "../daemon/index.ts";
 import { buildDashboardViewModel, renderAutomationDashboardHtml, renderMonitor } from "./index.ts";
 import { filterRows } from "./records.ts";
 
@@ -57,9 +57,9 @@ test("records.filterRows searches row.links href targets", () => {
 });
 
 test("overview shows all 7 active repos (no slice(0,5)), taxonomy maps live workflows, Claimed/available & maxConcurrent are real, Inspect collection shows History", () => {
-  assert.equal(AUTOMATION_WORKFLOW_MAP["on-work-implement"]?.stage, "work");
-  assert.equal(AUTOMATION_WORKFLOW_MAP["on-pull-request-review"]?.stage, "pr-pipeline");
-  assert.equal(AUTOMATION_WORKFLOW_MAP["pr-require-checks"]?.stage, "pr-pipeline");
+  assert.equal(classifyWorkflowStem("on-work-implement")?.lifecycleStage, "work");
+  assert.equal(classifyWorkflowStem("on-pull-request-review")?.lifecycleStage, "pr-pipeline");
+  assert.equal(classifyWorkflowStem("pr-require-checks")?.lifecycleStage, "pr-pipeline");
 
   const observedAt = "2026-12-20T04:00:00Z";
   const repos = Array.from({ length: 7 }, (_, idx) => ({

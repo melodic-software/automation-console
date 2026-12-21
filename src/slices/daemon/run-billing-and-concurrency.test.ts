@@ -292,3 +292,30 @@ test("runBillingFetcher refreshes on rerun attempts, includes cancelled runs, an
   assert.equal(rerunRollup.runnerBilling?.runCount, 1);
   assert.equal(rerunRollup.runnerBilling?.totalBillableMs, 150_000);
 });
+
+test("runBillingFetcher surfaces non-404 errors via onWarning and caches permanent 410 misses", async () => {
+  const warnings: string[] = [];
+  let calls = 0;
+  const errClient = createGitHubEtagClient({
+    token: "ghs_test_warn",
+    fetchImpl: async (url) => {
+      calls += 1;
+      if (String(url).endsWith("/901/timing")) return new Response("Gone", { status: 410 });
+      return new Response("Forbidden", { status: 403 });
+    },
+  });
+  const fetcher = createRunBillingFetcher(errClient, {
+    onWarning: (repo, msg) => warnings.push(`${repo}: ${msg}`),
+  });
+  const runs = [
+    { id: 901, status: "completed", conclusion: "success" },
+    { id: 902, status: "completed", conclusion: "success" },
+  ];
+  await fetcher.collectForRuns({ owner: "acme", repo: "api", repoKey: "acme/api", runs });
+  assert.equal(calls, 2);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0] ?? "", /acme\/api:.*902.*403/u);
+
+  await fetcher.collectForRuns({ owner: "acme", repo: "api", repoKey: "acme/api", runs });
+  assert.equal(calls, 3, "HTTP 410 must stay cached while transient/403 errors remain observable");
+});

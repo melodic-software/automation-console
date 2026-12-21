@@ -207,7 +207,7 @@ function readConfigObject(configPath: string): Record<string, unknown> {
 
 /**
  * Load monitor configuration JSON
- * (`{ org?, registryRepo?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since? }`).
+ * (`{ org?, registryRepo?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since?, collectRunnerBilling? }`).
  */
 export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   if (configPath === undefined) {

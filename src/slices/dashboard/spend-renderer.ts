@@ -244,6 +244,11 @@ function renderRunnerBillingCard(spend: SpendBreakdownSummary): string {
     .sort((a, b) => b[1].totalMs - a[1].totalMs || a[0].localeCompare(b[0]))
     .map(([osKey, stats]) => `${osKey}: ${formatDurationMs(stats.totalMs)} (${stats.runs})`);
   const detail = osParts.length > 0 ? osParts.join(" · ") : "Self-hosted or unbilled runners";
+  const avgMs = billing.runCount > 0 ? Math.round(billing.totalBillableMs / billing.runCount) : 0;
+  const subDetail =
+    billing.runCount > 0
+      ? `Avg ${formatDurationMs(avgMs)}/run · GitHub-hosted timing`
+      : "GitHub-hosted runner timing";
   return `<article class="check-card" data-spend-category="runner-minutes">
     <div class="card-head">
       <span class="card-title">GitHub Actions Runner Minutes</span>
@@ -251,6 +256,7 @@ function renderRunnerBillingCard(spend: SpendBreakdownSummary): string {
     </div>
     <div class="check-value">${escapeHtml(totalMin)} min (${escapeHtml(formatDurationMs(billing.totalBillableMs))})</div>
     <div class="muted">${escapeHtml(detail)}</div>
+    <div class="muted">${escapeHtml(subDetail)}</div>
   </article>`;
 }
 

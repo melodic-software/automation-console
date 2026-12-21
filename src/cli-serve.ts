@@ -95,31 +95,48 @@ function buildDaemonOptions(opts: StartLiveMonitorServerOptions): MonitorDaemonO
   };
 }
 
-function readWorktreesWithFallback(
-  liveWorktrees: MonitorDaemonState["worktrees"],
+const FALLBACK_WORKTREE_CACHE_TTL_MS = 15_000;
+
+function createFallbackWorktreeReader(
   opts: StartLiveMonitorServerOptions,
-): MonitorDaemonState["worktrees"] {
-  if (liveWorktrees || !opts.fallbackWorktreeRepoDir) return liveWorktrees;
-  try {
-    return auditWorktrees({
-      repoDir: opts.fallbackWorktreeRepoDir,
-      ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
-      ...(opts.runGit ? { runGit: opts.runGit } : {}),
-    });
-  } catch {
-    return null;
-  }
+): (live: MonitorDaemonState) => MonitorDaemonState["worktrees"] {
+  let hasCached = false;
+  let cached: MonitorDaemonState["worktrees"] = null;
+  let cachedKey = "";
+  let cachedAtMs = 0;
+
+  return (live) => {
+    if (live.worktrees || !opts.fallbackWorktreeRepoDir) return live.worktrees;
+    const key = `${live.revision ?? ""}|${live.status.observedAt}`;
+    const now = Date.now();
+    if (hasCached && cachedKey === key && now - cachedAtMs < FALLBACK_WORKTREE_CACHE_TTL_MS) {
+      return cached;
+    }
+    try {
+      cached = auditWorktrees({
+        repoDir: opts.fallbackWorktreeRepoDir,
+        ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
+        ...(opts.runGit ? { runGit: opts.runGit } : {}),
+      });
+    } catch {
+      cached = null;
+    }
+    hasCached = true;
+    cachedKey = key;
+    cachedAtMs = now;
+    return cached;
+  };
 }
 
 function toDashboardSnapshot(
   live: MonitorDaemonState,
-  opts: StartLiveMonitorServerOptions,
+  readWorktrees: (live: MonitorDaemonState) => MonitorDaemonState["worktrees"],
 ): DashboardSnapshot {
   return {
     status: live.status,
     bottlenecks: live.bottlenecks,
     traces: live.traces,
-    worktrees: readWorktreesWithFallback(live.worktrees, opts),
+    worktrees: readWorktrees(live),
     budget: live.budget,
     history: live.history,
     repoConventions: live.repoConventions,
@@ -188,13 +205,14 @@ export async function startLiveMonitorServer(
     await daemon.start();
   }
 
+  const readWorktrees = createFallbackWorktreeReader(opts);
   let server: DashboardServerHandle;
   try {
     server = await startDashboardServer({
       host: opts.host,
       port: opts.port,
       log: opts.log,
-      getSnapshot: () => toDashboardSnapshot(daemon.getState(), opts),
+      getSnapshot: () => toDashboardSnapshot(daemon.getState(), readWorktrees),
       renderOptions: {
         ...opts.renderOptions,
         refreshIntervalSec: Math.max(1, Math.round(opts.collection.pollIntervalMs / 1000)),

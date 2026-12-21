@@ -14,7 +14,7 @@ import {
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
 import {
-  AI_WORKFLOW_MAP,
+  classifyWorkflowStem,
   createGitHubEtagClient,
   createTelemetryCollector,
   DEFAULT_MAX_ARTIFACT_PAGES,
@@ -372,7 +372,7 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
   ];
 
   for (const [stem, category] of expectedAiWorkflows) {
-    assert.equal(AI_WORKFLOW_MAP[stem]?.category, category);
+    assert.equal(classifyWorkflowStem(stem)?.spendCategory, category);
     assert.equal(resolveAiWorkflowCategory("", stem), category);
   }
 

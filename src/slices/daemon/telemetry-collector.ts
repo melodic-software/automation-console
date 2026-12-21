@@ -190,7 +190,10 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
   const runBillingFetcher = options.collectRunnerBilling
     ? createRunBillingFetcher(
         client,
-        compactObject({ maxColdFetchesPerCycle: options.maxColdBillingFetchesPerCycle }),
+        compactObject({
+          maxColdFetchesPerCycle: options.maxColdBillingFetchesPerCycle,
+          onWarning,
+        }),
       )
     : undefined;
   let cacheDirty = false;
