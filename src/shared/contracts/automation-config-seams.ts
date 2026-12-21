@@ -4,6 +4,11 @@
  */
 
 import { DEFAULT_AUTOMATION_CONFIG } from "./automation-config-defaults.ts";
+import {
+  parseCustomChecks,
+  parseMutationCheckConfig,
+  parseStatefulVerification,
+} from "./automation-config-extensions.ts";
 import { parseRatchetsSection } from "./automation-config-ratchets.ts";
 import {
   isPlainObject,
@@ -301,6 +306,12 @@ export function parseChecksSection(
   const affectedTestCommand = readOptStr(raw, "affectedTestCommand", "checks", rejections);
   const runChecks = parseRunChecksMap(raw.runChecks, rejections);
   const staticAnalysis = parseStaticAnalysisObj(raw.staticAnalysis, rejections);
+  const mutation =
+    raw.mutation === undefined
+      ? parseMutationCheckConfig(raw.mutationTesting, "checks.mutationTesting", rejections)
+      : parseMutationCheckConfig(raw.mutation, "checks.mutation", rejections);
+  const customChecks = parseCustomChecks(raw.customChecks, rejections);
+  const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
   return {
     languages,
     tools,
@@ -308,5 +319,8 @@ export function parseChecksSection(
     ratchets,
     ...(runChecks === undefined ? {} : { runChecks }),
     ...(staticAnalysis === undefined ? {} : { staticAnalysis }),
+    ...(mutation === undefined ? {} : { mutation }),
+    ...(customChecks === undefined ? {} : { customChecks }),
+    ...(statefulVerification === undefined ? {} : { statefulVerification }),
   };
 }

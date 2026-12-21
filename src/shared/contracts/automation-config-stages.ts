@@ -3,9 +3,12 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { compactObject } from "../guards.ts";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./automation-config-defaults.ts";
+import { parseMcpServers, parseSpecializedStageFields } from "./automation-config-extensions.ts";
 import {
   isPlainObject,
+  type McpServerConfig,
   type Rejection,
   type ResolvedAutomationConfig,
   readOptBool,
@@ -46,27 +49,18 @@ const STAGE_MODES: readonly StageMode[] = [
   "llm",
 ];
 
-export function normalizeStageKey(stageId: string): string {
+function normalizeStageKey(stageId: string): string {
   return Object.hasOwn(STAGE_KEY_ALIASES, stageId)
     ? (STAGE_KEY_ALIASES[stageId] ?? stageId)
     : stageId;
 }
 
-export function parseSingleStage(
-  stageId: string,
-  rawStage: unknown,
+function resolveStageEnablement(
+  rawStage: Readonly<Record<string, unknown>>,
   base: StageExecutionConfig,
+  path: string,
   rejections: Rejection[],
-): StageExecutionConfig {
-  const path = `stages.${stageId}`;
-  if (!isPlainObject(rawStage)) {
-    rejections.push({
-      path,
-      message: "Expected stage object",
-      code: "invalid-object",
-    });
-    return base;
-  }
+): { readonly enabled: boolean | undefined; readonly mode: StageMode | undefined } {
   const explicitEnabled = readOptBool(rawStage, "enabled", path, rejections);
   const explicitMode = readOptEnum(
     readOptStr(rawStage, "mode", path, rejections),
@@ -76,11 +70,63 @@ export function parseSingleStage(
   );
   let enabled = explicitEnabled ?? base.enabled;
   if (explicitEnabled === undefined && explicitMode === "off") enabled = false;
-  else if (explicitEnabled === undefined && explicitMode !== undefined && base.mode === "off")
+  else if (explicitEnabled === undefined && explicitMode !== undefined && base.mode === "off") {
     enabled = true;
+  }
   const clearedOff = Boolean(explicitEnabled) && explicitMode === undefined && base.mode === "off";
-  const mode = clearedOff ? undefined : (explicitMode ?? base.mode);
+  return { enabled, mode: clearedOff ? undefined : (explicitMode ?? base.mode) };
+}
 
+function parseStageProfile(
+  rawProfile: unknown,
+  baseProfile: StageProfileConfig | undefined,
+  path: string,
+  rejections: Rejection[],
+): StageProfileConfig | undefined {
+  if (rawProfile === undefined) return baseProfile;
+  if (!isPlainObject(rawProfile)) {
+    rejections.push({
+      path: `${path}.profile`,
+      message: "Expected object",
+      code: "invalid-object",
+    });
+    return baseProfile;
+  }
+  const capTier =
+    readOptEnum(
+      readOptStr(rawProfile, "capabilityTier", `${path}.profile`, rejections),
+      CAPABILITY_TIERS,
+      `${path}.profile.capabilityTier`,
+      rejections,
+    ) ?? baseProfile?.capabilityTier;
+  const workType =
+    readOptEnum(
+      readOptStr(rawProfile, "workType", `${path}.profile`, rejections),
+      WORK_TYPES,
+      `${path}.profile.workType`,
+      rejections,
+    ) ?? baseProfile?.workType;
+  const workload =
+    readOptStr(rawProfile, "workload", `${path}.profile`, rejections) ?? baseProfile?.workload;
+  return {
+    ...(capTier === undefined ? {} : { capabilityTier: capTier as CapabilityTier }),
+    ...(workType === undefined ? {} : { workType: workType as WorkType }),
+    ...(workload === undefined ? {} : { workload }),
+  };
+}
+
+function parseSingleStage(
+  stageId: string,
+  rawStage: unknown,
+  base: StageExecutionConfig,
+  rejections: Rejection[],
+): StageExecutionConfig {
+  const path = `stages.${stageId}`;
+  if (!isPlainObject(rawStage)) {
+    rejections.push({ path, message: "Expected stage object", code: "invalid-object" });
+    return base;
+  }
+  const { enabled, mode } = resolveStageEnablement(rawStage, base, path, rejections);
   const harness =
     readOptEnum(
       readOptStr(rawStage, "harness", path, rejections),
@@ -95,41 +141,7 @@ export function parseSingleStage(
       `${path}.effort`,
       rejections,
     ) ?? base.effort;
-
-  let profile: StageProfileConfig | undefined = base.profile;
-  if (rawStage.profile !== undefined) {
-    if (isPlainObject(rawStage.profile)) {
-      const capTier =
-        readOptEnum(
-          readOptStr(rawStage.profile, "capabilityTier", `${path}.profile`, rejections),
-          CAPABILITY_TIERS,
-          `${path}.profile.capabilityTier`,
-          rejections,
-        ) ?? base.profile?.capabilityTier;
-      const workType =
-        readOptEnum(
-          readOptStr(rawStage.profile, "workType", `${path}.profile`, rejections),
-          WORK_TYPES,
-          `${path}.profile.workType`,
-          rejections,
-        ) ?? base.profile?.workType;
-      const workload =
-        readOptStr(rawStage.profile, "workload", `${path}.profile`, rejections) ??
-        base.profile?.workload;
-      profile = {
-        ...(capTier === undefined ? {} : { capabilityTier: capTier as CapabilityTier }),
-        ...(workType === undefined ? {} : { workType: workType as WorkType }),
-        ...(workload === undefined ? {} : { workload }),
-      };
-    } else {
-      rejections.push({
-        path: `${path}.profile`,
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    }
-  }
-
+  const profile = parseStageProfile(rawStage.profile, base.profile, path, rejections);
   const provider = readOptStr(rawStage, "provider", path, rejections) ?? base.provider;
   const command = readOptStrArr(rawStage, "command", path, rejections) ?? base.command;
   const model = readOptStr(rawStage, "model", path, rejections) ?? base.model;
@@ -139,22 +151,151 @@ export function parseSingleStage(
   const escalateOn = readOptStrArr(rawStage, "escalateOn", path, rejections) ?? base.escalateOn;
   const prePushSimplify =
     readOptBool(rawStage, "prePushSimplify", path, rejections) ?? base.prePushSimplify;
+  const specialized = parseSpecializedStageFields(
+    normalizeStageKey(stageId),
+    rawStage,
+    base,
+    path,
+    rejections,
+  );
 
+  return compactObject({
+    enabled,
+    harness: harness as HarnessId | undefined,
+    provider,
+    profile,
+    command,
+    model,
+    effort: effort as EffortLevel | undefined,
+    maxTurns,
+    prompt,
+    mode,
+    escalateOn,
+    skipPaths,
+    prePushSimplify,
+    ...specialized,
+  });
+}
+
+interface ParsedExecutionFields {
+  readonly catalogRef: string;
+  readonly blockedCapabilityTiers: readonly CapabilityTier[];
+  readonly defaultHarness: HarnessId;
+  readonly harnesses: readonly HarnessId[];
+  readonly mcpServers?: readonly McpServerConfig[] | undefined;
+  readonly promptOverrides: Readonly<Record<string, string>>;
+}
+
+function mergeStageMapEntries(
+  mapVal: unknown,
+  executionStages: Record<string, StageExecutionConfig>,
+  explicitExecStages: Set<string>,
+  rejections: Rejection[],
+): void {
+  if (mapVal === undefined) return;
+  if (!isPlainObject(mapVal)) {
+    rejections.push({
+      path: "execution.stages",
+      message: "Expected object",
+      code: "invalid-object",
+    });
+    return;
+  }
+  for (const [id, val] of Object.entries(mapVal)) {
+    const cid = normalizeStageKey(id);
+    explicitExecStages.add(cid);
+    executionStages[cid] = parseSingleStage(id, val, executionStages[cid] ?? {}, rejections);
+  }
+}
+
+function parseExecutionObject(
+  rawExec: Readonly<Record<string, unknown>>,
+  executionStages: Record<string, StageExecutionConfig>,
+  explicitExecStages: Set<string>,
+  rejections: Rejection[],
+): ParsedExecutionFields {
+  const dExec = DEFAULT_AUTOMATION_CONFIG.execution;
+  const catalogRef = readOptStr(rawExec, "catalogRef", "execution", rejections) ?? dExec.catalogRef;
+  const defaultHarness =
+    readOptEnum(
+      readOptStr(rawExec, "defaultHarness", "execution", rejections),
+      HARNESS_IDS,
+      "execution.defaultHarness",
+      rejections,
+    ) ?? dExec.defaultHarness;
+  const hRaw = readOptStrArr(rawExec, "harnesses", "execution", rejections);
+  const harnesses =
+    hRaw === undefined
+      ? dExec.harnesses
+      : hRaw
+          .map((h) => readOptEnum(h, HARNESS_IDS, "execution.harnesses", rejections))
+          .filter((h): h is HarnessId => h !== undefined);
+  const tiersObj = isPlainObject(rawExec.policy) ? rawExec.policy : rawExec;
+  const tierPath = isPlainObject(rawExec.policy) ? "execution.policy" : "execution";
+  const tiersRaw = readOptStrArr(tiersObj, "blockedCapabilityTiers", tierPath, rejections);
+  const blockedCapabilityTiers =
+    tiersRaw === undefined
+      ? dExec.blockedCapabilityTiers
+      : tiersRaw
+          .map((t) =>
+            readOptEnum(t, CAPABILITY_TIERS, `${tierPath}.blockedCapabilityTiers`, rejections),
+          )
+          .filter((t): t is CapabilityTier => t !== undefined);
+  const mcpServers = parseMcpServers(rawExec.mcpServers, rejections);
+  mergeStageMapEntries(rawExec.stageOverrides, executionStages, explicitExecStages, rejections);
+  mergeStageMapEntries(rawExec.stages, executionStages, explicitExecStages, rejections);
+  const promptOverrides: Record<string, string> = {};
+  if (isPlainObject(rawExec.promptOverrides)) {
+    for (const [k, v] of Object.entries(rawExec.promptOverrides)) {
+      if (typeof v === "string") promptOverrides[k] = v;
+    }
+  }
   return {
-    ...(enabled === undefined ? {} : { enabled }),
-    ...(harness === undefined ? {} : { harness: harness as HarnessId }),
-    ...(provider === undefined ? {} : { provider }),
-    ...(profile === undefined ? {} : { profile }),
-    ...(command === undefined ? {} : { command }),
-    ...(model === undefined ? {} : { model }),
-    ...(effort === undefined ? {} : { effort: effort as EffortLevel }),
-    ...(maxTurns === undefined ? {} : { maxTurns }),
-    ...(prompt === undefined ? {} : { prompt }),
-    ...(mode === undefined ? {} : { mode }),
-    ...(escalateOn === undefined ? {} : { escalateOn }),
-    ...(skipPaths === undefined ? {} : { skipPaths }),
-    ...(prePushSimplify === undefined ? {} : { prePushSimplify }),
+    catalogRef,
+    blockedCapabilityTiers,
+    defaultHarness,
+    harnesses,
+    ...(mcpServers === undefined ? {} : { mcpServers }),
+    promptOverrides,
   };
+}
+
+function buildPolicyEntry(
+  prev: StagePolicyEntry,
+  cfg: StageExecutionConfig,
+  useStageLists: boolean,
+): StagePolicyEntry {
+  const nextMode = cfg.mode ?? prev.mode;
+  const nextEscalateOn = useStageLists ? (cfg.escalateOn ?? prev.escalateOn) : prev.escalateOn;
+  const nextSkipPaths = useStageLists ? (cfg.skipPaths ?? prev.skipPaths) : prev.skipPaths;
+  return {
+    enabled: cfg.enabled ?? prev.enabled,
+    ...(nextMode === undefined ? {} : { mode: nextMode }),
+    ...(nextEscalateOn === undefined ? {} : { escalateOn: nextEscalateOn }),
+    ...(nextSkipPaths === undefined ? {} : { skipPaths: nextSkipPaths }),
+  };
+}
+
+function applyTopLevelStages(
+  rawStages: unknown,
+  executionStages: Record<string, StageExecutionConfig>,
+  policyStages: Record<string, StagePolicyEntry>,
+  explicitPolicyStages: Record<string, StagePolicyEntry>,
+  rejections: Rejection[],
+): void {
+  if (rawStages === undefined) return;
+  if (!isPlainObject(rawStages)) {
+    rejections.push({ path: "stages", message: "Expected object", code: "invalid-object" });
+    return;
+  }
+  for (const [id, val] of Object.entries(rawStages)) {
+    const cid = normalizeStageKey(id);
+    const parsed = parseSingleStage(id, val, executionStages[cid] ?? {}, rejections);
+    executionStages[cid] = parsed;
+    const entry = buildPolicyEntry(policyStages[cid] ?? { enabled: true }, parsed, true);
+    policyStages[cid] = entry;
+    explicitPolicyStages[cid] = entry;
+  }
 }
 
 export function parseExecutionAndStages(
@@ -167,134 +308,41 @@ export function parseExecutionAndStages(
   readonly explicitStages: Readonly<Record<string, StagePolicyEntry>>;
 } {
   const dExec = DEFAULT_AUTOMATION_CONFIG.execution;
-  const executionStages: Record<string, StageExecutionConfig> = {
-    ...DEFAULT_STAGE_ROUTING,
-  };
-  let catalogRef = dExec.catalogRef;
-  let blockedCapabilityTiers = dExec.blockedCapabilityTiers;
-  let defaultHarness = dExec.defaultHarness;
-  let harnesses = dExec.harnesses;
-  const promptOverrides: Record<string, string> = {};
+  const executionStages: Record<string, StageExecutionConfig> = { ...DEFAULT_STAGE_ROUTING };
   const explicitExecStages = new Set<string>();
+  let execFields: ParsedExecutionFields = {
+    catalogRef: dExec.catalogRef,
+    blockedCapabilityTiers: dExec.blockedCapabilityTiers,
+    defaultHarness: dExec.defaultHarness,
+    harnesses: dExec.harnesses,
+    promptOverrides: {},
+  };
 
   if (rawExec !== undefined) {
     if (isPlainObject(rawExec)) {
-      catalogRef = readOptStr(rawExec, "catalogRef", "execution", rejections) ?? dExec.catalogRef;
-      defaultHarness =
-        readOptEnum(
-          readOptStr(rawExec, "defaultHarness", "execution", rejections),
-          HARNESS_IDS,
-          "execution.defaultHarness",
-          rejections,
-        ) ?? dExec.defaultHarness;
-      const hRaw = readOptStrArr(rawExec, "harnesses", "execution", rejections);
-      if (hRaw !== undefined) {
-        harnesses = hRaw
-          .map((h) => readOptEnum(h, HARNESS_IDS, "execution.harnesses", rejections))
-          .filter((h): h is HarnessId => h !== undefined);
-      }
-      const tiersObj = isPlainObject(rawExec.policy) ? rawExec.policy : rawExec;
-      const tierPath = isPlainObject(rawExec.policy) ? "execution.policy" : "execution";
-      const tiersRaw = readOptStrArr(tiersObj, "blockedCapabilityTiers", tierPath, rejections);
-      if (tiersRaw !== undefined) {
-        blockedCapabilityTiers = tiersRaw
-          .map((t) =>
-            readOptEnum(t, CAPABILITY_TIERS, `${tierPath}.blockedCapabilityTiers`, rejections),
-          )
-          .filter((t): t is CapabilityTier => t !== undefined);
-      }
-      for (const mapVal of [rawExec.stageOverrides, rawExec.stages]) {
-        if (mapVal === undefined) continue;
-        if (!isPlainObject(mapVal)) {
-          rejections.push({
-            path: "execution.stages",
-            message: "Expected object",
-            code: "invalid-object",
-          });
-          continue;
-        }
-        for (const [id, val] of Object.entries(mapVal)) {
-          const cid = normalizeStageKey(id);
-          explicitExecStages.add(cid);
-          executionStages[cid] = parseSingleStage(id, val, executionStages[cid] ?? {}, rejections);
-        }
-      }
-      if (isPlainObject(rawExec.promptOverrides)) {
-        for (const [k, v] of Object.entries(rawExec.promptOverrides)) {
-          if (typeof v === "string") promptOverrides[k] = v;
-        }
-      }
+      execFields = parseExecutionObject(rawExec, executionStages, explicitExecStages, rejections);
     } else {
-      rejections.push({
-        path: "execution",
-        message: "Expected object",
-        code: "invalid-object",
-      });
+      rejections.push({ path: "execution", message: "Expected object", code: "invalid-object" });
     }
   }
 
-  const policyStages: Record<string, StagePolicyEntry> = {
-    ...DEFAULT_AUTOMATION_CONFIG.stages,
-  };
+  const policyStages: Record<string, StagePolicyEntry> = { ...DEFAULT_AUTOMATION_CONFIG.stages };
   const explicitPolicyStages: Record<string, StagePolicyEntry> = {};
   for (const [id, execCfg] of Object.entries(executionStages)) {
     const cid = normalizeStageKey(id);
-    const prev = policyStages[cid] ?? { enabled: true };
-    const nextMode = execCfg.mode ?? prev.mode;
-    const nextEscalateOn = explicitExecStages.has(cid)
-      ? (execCfg.escalateOn ?? prev.escalateOn)
-      : prev.escalateOn;
-    const nextSkipPaths = explicitExecStages.has(cid)
-      ? (execCfg.skipPaths ?? prev.skipPaths)
-      : prev.skipPaths;
-    const entry: StagePolicyEntry = {
-      enabled: execCfg.enabled ?? prev.enabled,
-      ...(nextMode === undefined ? {} : { mode: nextMode }),
-      ...(nextEscalateOn === undefined ? {} : { escalateOn: nextEscalateOn }),
-      ...(nextSkipPaths === undefined ? {} : { skipPaths: nextSkipPaths }),
-    };
+    const entry = buildPolicyEntry(
+      policyStages[cid] ?? { enabled: true },
+      execCfg,
+      explicitExecStages.has(cid),
+    );
     policyStages[cid] = entry;
-    if (explicitExecStages.has(cid)) {
-      explicitPolicyStages[cid] = entry;
-    }
-  }
-  if (rawStages !== undefined) {
-    if (isPlainObject(rawStages)) {
-      for (const [id, val] of Object.entries(rawStages)) {
-        const cid = normalizeStageKey(id);
-        const parsed = parseSingleStage(id, val, executionStages[cid] ?? {}, rejections);
-        executionStages[cid] = parsed;
-        const prev = policyStages[cid] ?? { enabled: true };
-        const nextMode = parsed.mode ?? prev.mode;
-        const nextEscalateOn = parsed.escalateOn ?? prev.escalateOn;
-        const nextSkipPaths = parsed.skipPaths ?? prev.skipPaths;
-        const entry: StagePolicyEntry = {
-          enabled: parsed.enabled ?? prev.enabled,
-          ...(nextMode === undefined ? {} : { mode: nextMode }),
-          ...(nextEscalateOn === undefined ? {} : { escalateOn: nextEscalateOn }),
-          ...(nextSkipPaths === undefined ? {} : { skipPaths: nextSkipPaths }),
-        };
-        policyStages[cid] = entry;
-        explicitPolicyStages[cid] = entry;
-      }
-    } else {
-      rejections.push({
-        path: "stages",
-        message: "Expected object",
-        code: "invalid-object",
-      });
-    }
+    if (explicitExecStages.has(cid)) explicitPolicyStages[cid] = entry;
   }
 
+  applyTopLevelStages(rawStages, executionStages, policyStages, explicitPolicyStages, rejections);
+
   return {
-    execution: {
-      catalogRef,
-      blockedCapabilityTiers,
-      defaultHarness,
-      harnesses,
-      stages: executionStages,
-      promptOverrides,
-    },
+    execution: { ...execFields, stages: executionStages },
     stages: policyStages,
     explicitStages: explicitPolicyStages,
   };
