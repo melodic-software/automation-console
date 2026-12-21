@@ -30,6 +30,7 @@ import {
 } from "./monitor-daemon-helpers.ts";
 import { type RefreshTargetsState, refreshMonitoredTargets } from "./org-discovery.ts";
 import { collectRepoSnapshotsBatch } from "./repo-snapshot-batch.ts";
+import { createGitHubRunJobsFetcher } from "./run-jobs-fetcher.ts";
 import { parseSinceCutoff } from "./telemetry-since.ts";
 import { scrubToken } from "./token-provider.ts";
 import { createWorktreeCycle } from "./worktree-cycle.ts";
@@ -69,6 +70,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   tokenForScrub = deps.resolved.token;
   const { client, configProvider, enableLiveTelemetry, registryProvider, metadataProvider } = deps;
   const { resolved, telemetryCollector } = deps;
+  const fetchRunJobs = createGitHubRunJobsFetcher(client, nowMs);
 
   const auditCycle = createWorktreeCycle(options);
   const snapshotByRepo = new Map<string, RepoSnapshotInput>();
@@ -373,6 +375,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     start,
     stop,
     getState,
+    fetchRunJobs,
     getMemoryStats: () =>
       Object.freeze({
         etagCacheSize: client.getEtagCacheSize?.() ?? 0,

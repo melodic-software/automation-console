@@ -26,6 +26,7 @@ import {
 } from "./loopback-security.ts";
 import { createSnapshotRenderCache, type DashboardSnapshot } from "./render-cache.ts";
 import type { CollectionSettingsChange } from "./settings-route.ts";
+import type { RemoteRunJobInfo } from "./snapshot-run-inspector.ts";
 import { createSseEventHub, type SseEventHub } from "./sse-events.ts";
 
 export { assertLoopbackHost, type DashboardSnapshot };
@@ -42,6 +43,10 @@ export interface StartDashboardServerOptions {
   readonly createServer?: typeof http.createServer | undefined;
   readonly renderOptions?: AutomationDashboardOptions | undefined;
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
+  readonly triggerRefresh?: (() => void) | undefined;
+  readonly fetchRunJobs?:
+    | ((repository: string, runId: string) => Promise<readonly RemoteRunJobInfo[] | null>)
+    | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
@@ -149,6 +154,8 @@ export function startDashboardServer(
     getSnapshot: options.getSnapshot,
     renderOptions: options.renderOptions,
     updateCollection: options.updateCollection,
+    triggerRefresh: options.triggerRefresh,
+    fetchRunJobs: options.fetchRunJobs,
     lifecycleEventsPath: options.lifecycleEventsPath,
     runArtifactsDir: options.runArtifactsDir,
     hil: options.hil,

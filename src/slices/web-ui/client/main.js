@@ -11,6 +11,7 @@ import { hydrateSparklines, initSparklineTooltips } from "./sparkline-tooltip.js
 const MAX_TOASTS = 3;
 const FLASH_MESSAGES = Object.freeze({
   "settings-saved": { text: "Collection settings updated.", tone: "ok" },
+  "refresh-started": { text: "Live refresh triggered.", tone: "ok" },
   "csrf-expired": {
     text: "Session refreshed after server restart. Retry your collection change.",
     tone: "warn",
@@ -234,6 +235,12 @@ async function submitSettingsAjax(form, submitter, retried = false) {
     const payload = await res.json().catch(() => null);
     if (!res.ok) {
       showToast(payload?.error || "Could not update collection settings.", "danger");
+      return;
+    }
+    if (payload?.refreshed) {
+      showToast("Refresh triggered. Live telemetry will update shortly.", "ok");
+      await refreshCollectionChrome();
+      void navigateTo(window.location.href, { pushState: false });
       return;
     }
     showToast("Collection settings updated.", "ok");

@@ -27,9 +27,10 @@ import {
   type DashboardSnapshot,
   getScrubbedSnapshot,
 } from "./render-cache.ts";
-import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
+import { serveRunArtifactsHttp } from "./run-artifacts-route.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 import { type CollectionSettingsChange, handleSettingsPost } from "./settings-route.ts";
+import type { RemoteRunJobInfo } from "./snapshot-run-inspector.ts";
 import type { SseEventHub } from "./sse-events.ts";
 
 const HTML_ROUTES = new Set(["/", "/index.html", "/trends.html"]);
@@ -45,6 +46,10 @@ export interface DashboardServerRuntime {
   readonly getSnapshot: () => DashboardSnapshot;
   readonly renderOptions?: AutomationDashboardOptions | undefined;
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
+  readonly triggerRefresh?: (() => void) | undefined;
+  readonly fetchRunJobs?:
+    | ((repository: string, runId: string) => Promise<readonly RemoteRunJobInfo[] | null>)
+    | undefined;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hil?: HilRouteOptions | undefined;
@@ -154,6 +159,7 @@ export function handlePostRoute(ctx: RouteRequestContext, pathname: string): voi
       port: listeningPort,
       csrfToken: rt.csrfToken,
       apply: rt.updateCollection,
+      onRefresh: rt.triggerRefresh,
       sendError: (status, code, msg, hint) =>
         responder.sendError(status, code, msg, hint ? { hint } : undefined),
       redirect: (location) => {
@@ -366,21 +372,14 @@ export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
     handleSessionGet(req, buildHilCtx(ctx, true));
     return;
   }
-  const artifactsResp = handleRunArtifactsRoute(
-    url.pathname,
-    {
-      runArtifactsDir: rt.runArtifactsDir,
-      lifecycleEventsPath: rt.lifecycleEventsPath,
-      getBufferedEvents: rt.sseHub.getBufferedEvents,
-      getSnapshot: rt.getSnapshot,
-    },
-    url.searchParams,
-  );
-  if (artifactsResp) {
-    responder.logIfError(artifactsResp.status, artifactsResp.body);
-    responder.sendResponse(artifactsResp.status, JSON_TYPE, JSON.stringify(artifactsResp.body));
-    return;
-  }
+  const runOpts = {
+    runArtifactsDir: rt.runArtifactsDir,
+    lifecycleEventsPath: rt.lifecycleEventsPath,
+    getBufferedEvents: rt.sseHub.getBufferedEvents,
+    getSnapshot: rt.getSnapshot,
+    fetchRunJobs: rt.fetchRunJobs,
+  };
+  if (serveRunArtifactsHttp(url, runOpts, ctx.res, responder)) return;
 
   const snap = rt.getSnapshot();
   maybeNotifySnapshotUpdate(rt, snap);

@@ -1,10 +1,11 @@
-import { byId, closeOverlay, makeEl, openOverlay, safeHttpsUrl } from "./overlays.js";
+import { buildInspectorResultSummary, RUN_SOURCE_LABELS } from "./live-cards.js";
+import { byId, closeOverlay, makeEl, openOverlay } from "./overlays.js";
 
 let inspectorHooks = {};
 let activeAbort = null;
 let skeletonTimer = null;
 let searchDebounce = null;
-let state = { status: "idle", runId: "", tab: "transcript" };
+let state = { status: "idle", runId: "", repo: "", tab: "transcript" };
 let currentLines = [];
 let currentResult = null;
 let currentKindFilter = "all";
@@ -103,7 +104,13 @@ function renderFilteredTranscript() {
   const matched = getFilteredTranscript();
   if (matched.length === 0) {
     state = { ...state, status: "empty" };
-    body.appendChild(makeEl("p", "note", "No transcript lines match the current filter."));
+    const msg =
+      currentLines.length === 0
+        ? "No transcript lines recorded for this run yet."
+        : currentKindFilter === "error" && !currentSearch.trim()
+          ? "No error lines in this run."
+          : "No transcript lines match the current filter.";
+    body.appendChild(makeEl("p", "note", msg));
     return;
   }
   state = { ...state, status: "ready" };
@@ -125,46 +132,9 @@ function renderResultBody(resObj) {
     return;
   }
   state = { ...state, status: "ready" };
-  const summary = makeEl("dl", "inspector-summary");
-  const facts = [
-    ["Status", resObj.status ?? "Unknown"],
-    ["Stage", resObj.stage ?? "Unknown"],
-    ["Model", resObj.model ?? "Not reported"],
-    [
-      "Duration",
-      typeof resObj.durationMs === "number"
-        ? `${(resObj.durationMs / 1000).toFixed(1)}s`
-        : "Not reported",
-    ],
-    [
-      "Cost",
-      typeof resObj.cost?.amountUsd === "number"
-        ? `$${resObj.cost.amountUsd.toFixed(2)}`
-        : "Not reported",
-    ],
-  ];
-  for (const [k, v] of facts) {
-    const pair = makeEl("div", "kv-pair");
-    pair.append(makeEl("dt", "", k), makeEl("dd", "", v));
-    summary.appendChild(pair);
-  }
+  const { summary, links } = buildInspectorResultSummary(resObj);
   body.appendChild(summary);
-
-  const links = makeEl("div", "live-links");
-  for (const [label, ref] of [
-    ["Work Item", resObj.workItemRef],
-    ["Change / PR", resObj.changeRef],
-  ]) {
-    const safe = safeHttpsUrl(ref?.url);
-    if (!safe) continue;
-    const a = makeEl("a", "action-link", label);
-    a.href = safe;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    links.appendChild(a);
-  }
   if (links.childNodes.length > 0) body.appendChild(links);
-
   const rawWrap = document.createElement("details");
   rawWrap.append(
     makeEl("summary", "", "Raw JSON"),
@@ -189,6 +159,25 @@ function buildCopyText() {
     .join("\n");
 }
 
+function extractTranscriptLines(data) {
+  const rawTx = Array.isArray(data?.transcript) ? data.transcript : [];
+  if (rawTx.length > 0) return rawTx;
+  const rawEv = Array.isArray(data?.lifecycleEvents) ? data.lifecycleEvents : [];
+  return rawEv.map((ev, idx) => ({
+    sequence: idx + 1,
+    kind: ev?.status === "failed" ? "error" : "message",
+    text: `${ev?.eventType ?? "event"} (${ev?.repository ?? ""} ${ev?.stage ?? ""} · ${ev?.status ?? ""})`,
+  }));
+}
+
+function buildRunEndpointSuffix(mode, tail, repo) {
+  const params = new URLSearchParams();
+  if (mode !== "result") params.set("tail", tail ? "1" : "0");
+  if (repo) params.set("repo", repo);
+  const qs = params.toString();
+  return `${mode === "result" ? "result" : "transcript"}${qs ? `?${qs}` : ""}`;
+}
+
 function renderRunFetchOutcome(res, data, mode, tail, body) {
   if (!res.ok) {
     state = { ...state, status: "error" };
@@ -198,13 +187,15 @@ function renderRunFetchOutcome(res, data, mode, tail, body) {
     );
     return;
   }
+  const sourceChip = data?.source ? (RUN_SOURCE_LABELS[data.source] ?? data.source) : "";
   if (mode === "result") {
-    renderMetaBadges(["Structured result"]);
-    renderResultBody(data?.result);
+    renderMetaBadges(["Structured result", sourceChip]);
+    const events = Array.isArray(data?.lifecycleEvents) ? data.lifecycleEvents : [];
+    renderResultBody(data?.result ?? events.at(-1) ?? null);
     return;
   }
-  currentLines = Array.isArray(data?.transcript) ? data.transcript : [];
-  const badges = [`${currentLines.length} lines`];
+  currentLines = extractTranscriptLines(data);
+  const badges = [`${currentLines.length} lines`, sourceChip];
   if (data?.truncated) badges.push(tail ? "Showing tail (truncated)" : "Showing head (truncated)");
   renderMetaBadges(badges);
   const earlierBtn = byId("inspector-load-head-btn");
@@ -212,7 +203,7 @@ function renderRunFetchOutcome(res, data, mode, tail, body) {
   renderFilteredTranscript();
 }
 
-async function fetchRunData(runId, mode, tail = true) {
+async function fetchRunData(runId, mode, tail = true, repo = "") {
   const drawer = byId("run-inspector-drawer");
   const title = byId("inspector-title");
   const body = byId("inspector-body");
@@ -223,8 +214,9 @@ async function fetchRunData(runId, mode, tail = true) {
   activeAbort = controller;
   clearSkeletonTimer();
 
+  const effectiveRepo = repo || (runId === state.runId ? state.repo : "");
   if (runId !== state.runId) resetFilters();
-  state = { status: "loading", runId, tab: mode };
+  state = { status: "loading", runId, repo: effectiveRepo, tab: mode };
   syncTabButtons();
   markChosenRun(runId);
 
@@ -236,7 +228,7 @@ async function fetchRunData(runId, mode, tail = true) {
     if (state.status === "loading" && !controller.signal.aborted) renderSkeleton();
   }, 150);
 
-  const suffix = mode === "result" ? "result" : `transcript?tail=${tail ? "1" : "0"}`;
+  const suffix = buildRunEndpointSuffix(mode, tail, effectiveRepo);
   try {
     const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/${suffix}`, {
       credentials: "same-origin",
@@ -257,7 +249,7 @@ async function fetchRunData(runId, mode, tail = true) {
   }
 }
 
-export function openRunInspector(runId, mode = "transcript", triggerEl = null) {
+export function openRunInspector(runId, mode = "transcript", triggerEl = null, repo = "") {
   const drawer = byId("run-inspector-drawer");
   const title = byId("inspector-title");
   if (!runId || !(drawer instanceof HTMLElement)) return;
@@ -273,10 +265,10 @@ export function openRunInspector(runId, mode = "transcript", triggerEl = null) {
       activeAbort?.abort();
       clearSkeletonTimer();
       markChosenRun("");
-      state = { status: "idle", runId: "", tab: "transcript" };
+      state = { status: "idle", runId: "", repo: "", tab: "transcript" };
     },
   });
-  void fetchRunData(runId, mode, true);
+  void fetchRunData(runId, mode, true, repo);
 }
 
 function handleTabKeydown(ev) {
@@ -312,6 +304,7 @@ function handleInspectorClick(ev) {
       inspectBtn.getAttribute("data-inspect-run") ?? "",
       inspectBtn.getAttribute("data-inspect-mode") || "transcript",
       inspectBtn,
+      inspectBtn.getAttribute("data-inspect-repo") ?? "",
     );
     return;
   }
@@ -325,15 +318,15 @@ export function initInspector(hooks = {}) {
   const txTab = byId("inspector-tab-transcript");
   const resTab = byId("inspector-tab-result");
   txTab?.addEventListener("click", () => {
-    if (state.runId) void fetchRunData(state.runId, "transcript", true);
+    if (state.runId) void fetchRunData(state.runId, "transcript", true, state.repo);
   });
   resTab?.addEventListener("click", () => {
-    if (state.runId) void fetchRunData(state.runId, "result", true);
+    if (state.runId) void fetchRunData(state.runId, "result", true, state.repo);
   });
   txTab?.addEventListener("keydown", handleTabKeydown);
   resTab?.addEventListener("keydown", handleTabKeydown);
   byId("inspector-load-head-btn")?.addEventListener("click", () => {
-    if (state.runId) void fetchRunData(state.runId, "transcript", false);
+    if (state.runId) void fetchRunData(state.runId, "transcript", false, state.repo);
   });
   byId("inspector-copy-btn")?.addEventListener("click", async () => {
     const text = buildCopyText();

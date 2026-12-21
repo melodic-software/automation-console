@@ -336,6 +336,55 @@ test("POST /settings returns HTTP 200 JSON when Accept is application/json while
   }
 });
 
+test("POST /settings action=refresh triggers manual refresh callback without mutating collection settings", async () => {
+  let refreshes = 0;
+  let updates = 0;
+  const server = await startDashboardServer({
+    getSnapshot: () => snapshot(PAUSED),
+    updateCollection: () => {
+      updates += 1;
+    },
+    triggerRefresh: () => {
+      refreshes += 1;
+    },
+  });
+  try {
+    const jsonRes = await fetch(`${server.url}/settings`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        ...FORM,
+        accept: "application/json",
+        origin: server.url,
+        "x-console-token": server.csrfToken,
+      },
+      body: "action=refresh&return=%2F",
+    });
+    assert.equal(jsonRes.status, 200);
+    const payload = (await jsonRes.json()) as { readonly ok: boolean; readonly refreshed: boolean };
+    assert.equal(payload.ok, true);
+    assert.equal(payload.refreshed, true);
+    assert.equal(refreshes, 1);
+    assert.equal(updates, 0);
+
+    const htmlRes = await fetch(`${server.url}/settings`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        ...FORM,
+        accept: "text/html",
+        origin: server.url,
+      },
+      body: `action=refresh&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
+    });
+    assert.equal(htmlRes.status, 303);
+    assert.equal(htmlRes.headers.get("location"), "/?flash=refresh-started");
+    assert.equal(refreshes, 2);
+  } finally {
+    await server.close();
+  }
+});
+
 test("server-truthful hilEnabled decouples read-only live console from HIL mode and /api/session exposes commandIndex.prs", async () => {
   const status = computeFleetStatus(
     [

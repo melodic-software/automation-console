@@ -180,7 +180,7 @@ function buildPrActionsHtml(
     ? `<a class="action-link action-slot-item" href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open <span class="glyph-arrow" aria-hidden="true">↗</span></a>`
     : '<span class="action-slot-item" aria-hidden="true"></span>';
   const inspectBtn = runId
-    ? `<button type="button" class="btn btn-ghost btn-sm action-slot-item" data-inspect-run="${esc(runId)}" data-inspect-mode="transcript" aria-label="Inspect run ${esc(runId)} for ${pr}">Inspect</button>`
+    ? `<button type="button" class="btn btn-ghost btn-sm action-slot-item" data-inspect-run="${esc(runId)}" data-inspect-repo="${esc(repo)}" data-inspect-mode="transcript" aria-label="Inspect run ${esc(runId)} for ${pr}">Inspect</button>`
     : '<span class="action-slot-item" aria-hidden="true"></span>';
   const hilBtn = hilEnabled
     ? `<button type="button" class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill data-hil-repo="${esc(repo)}" data-hil-kind="pull_request" data-hil-number="${prNumber}" aria-label="Open HIL controls for ${esc(repo)} ${pr}">HIL</button>`

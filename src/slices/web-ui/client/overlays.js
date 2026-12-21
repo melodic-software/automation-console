@@ -143,6 +143,7 @@ export function openOverlay(entry) {
   };
 
   cancelExitTransition(record.el);
+  record.el.removeAttribute?.("aria-hidden");
   if (record.el instanceof HTMLDialogElement) {
     if (!record.el.open) record.el.showModal();
   } else {
@@ -169,11 +170,22 @@ export function closeOverlay(id, options = {}) {
   if (!record.keepMounted) {
     if (record.el instanceof HTMLDialogElement) {
       if (record.el.open) record.el.close();
+    } else if (options.immediate) {
+      cancelExitTransition(record.el);
+      record.el.hidden = true;
     } else {
+      record.el.setAttribute("aria-hidden", "true");
       hideWithTransition(record.el);
     }
   }
-  if (record.backdrop) hideWithTransition(record.backdrop);
+  if (record.backdrop) {
+    if (options.immediate) {
+      cancelExitTransition(record.backdrop);
+      record.backdrop.hidden = true;
+    } else {
+      hideWithTransition(record.backdrop);
+    }
+  }
 
   syncBackgroundInert();
   record.onClose?.();
@@ -182,10 +194,10 @@ export function closeOverlay(id, options = {}) {
   return true;
 }
 
-export function closeTopOverlay() {
+export function closeTopOverlay(options = {}) {
   const top = overlayStack.at(-1);
   if (!top) return false;
-  return closeOverlay(top.id);
+  return closeOverlay(top.id, options);
 }
 
 export function isOverlayOpen(id) {
@@ -278,7 +290,7 @@ function handleOverlayKeydown(ev) {
   if (ev.key !== "Escape") return;
   if (overlayStack.length > 0) {
     ev.preventDefault();
-    closeTopOverlay();
+    closeTopOverlay({ immediate: true });
     return;
   }
   closeAllPopovers();
@@ -338,7 +350,7 @@ export function handleOverlayTriggerClick(target, ev) {
 export function initOverlays() {
   if (initialized) return;
   initialized = true;
-  document.addEventListener("keydown", handleOverlayKeydown);
+  window.addEventListener("keydown", handleOverlayKeydown, true);
   document.addEventListener("click", handleBackdropClick);
   for (const dialog of document.querySelectorAll("dialog.modal")) {
     dialog.addEventListener("cancel", (ev) => {

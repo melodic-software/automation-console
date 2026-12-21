@@ -1,7 +1,87 @@
-import { appendUniqueLinks, makeBtn, makeEl } from "./overlays.js";
+import { appendUniqueLinks, makeBtn, makeEl, safeHttpsUrl } from "./overlays.js";
+
+export const RUN_SOURCE_LABELS = Object.freeze({
+  "local-artifact": "Local artifact",
+  "github-actions": "GitHub Actions + telemetry",
+  "snapshot-telemetry": "Telemetry snapshot",
+  "lifecycle-event": "Lifecycle event",
+});
+
+export function buildInspectorResultSummary(resObj) {
+  const dur =
+    typeof resObj.durationMs === "number"
+      ? `${(resObj.durationMs / 1000).toFixed(1)}s`
+      : "Not reported";
+  const cost =
+    typeof resObj.cost?.amountUsd === "number"
+      ? `$${resObj.cost.amountUsd.toFixed(2)}`
+      : "Not reported";
+  const facts = [
+    ["Status", resObj.status ?? "Unknown"],
+    ["Stage", resObj.stage ?? "Unknown"],
+  ];
+  if (resObj.repository) facts.push(["Repository", resObj.repository]);
+  if (resObj.source) facts.push(["Source", RUN_SOURCE_LABELS[resObj.source] ?? resObj.source]);
+  facts.push(["Model", resObj.model ?? "Not reported"], ["Duration", dur], ["Cost", cost]);
+  if (typeof resObj.jobCount === "number") facts.push(["GitHub Jobs", String(resObj.jobCount)]);
+  if (typeof resObj.spanCount === "number") facts.push(["Trace Spans", String(resObj.spanCount)]);
+  const summary = makeEl("dl", "inspector-summary");
+  for (const [k, v] of facts) {
+    const pair = makeEl("div", "kv-pair");
+    pair.append(makeEl("dt", "", k), makeEl("dd", "", v));
+    summary.appendChild(pair);
+  }
+  const links = makeEl("div", "live-links");
+  for (const [label, url] of [
+    ["GitHub Run", resObj.runUrl],
+    ["Work Item", resObj.workItemRef?.url],
+    ["Change / PR", resObj.changeRef?.url],
+  ]) {
+    const safe = safeHttpsUrl(url);
+    if (!safe) continue;
+    links.appendChild(
+      Object.assign(makeEl("a", "action-link", label), {
+        href: safe,
+        target: "_blank",
+        rel: "noopener noreferrer",
+      }),
+    );
+  }
+  return { summary, links };
+}
 
 const LABEL_OVERRIDES = { "stage.progressed": "Stage progress", ok: "Healthy" };
 const STALE_TRANSITION_MS = 300_000;
+const FAILED_STATUSES = new Set([
+  "failed",
+  "failure",
+  "fail",
+  "error",
+  "errored",
+  "timeout",
+  "timed_out",
+  "timed-out",
+  "startup_failure",
+  "action_required",
+]);
+const COMPLETED_STATUSES = new Set(["completed", "success", "ok", "pass", "passed"]);
+const RUNNING_STATUSES = new Set(["running", "in_progress", "queued", "pending", "waiting"]);
+const WAITING_HUMAN_STATUSES = new Set(["waiting-human", "waiting_human", "blocked", "hold"]);
+const SKIPPED_STATUSES = new Set(["skip", "skipped"]);
+const CANCELLED_STATUSES = new Set(["cancelled", "canceled", "cancellation"]);
+
+export function normalizeRunStatusBucket(status) {
+  const key = String(status ?? "")
+    .trim()
+    .toLowerCase();
+  if (FAILED_STATUSES.has(key)) return "failed";
+  if (WAITING_HUMAN_STATUSES.has(key)) return "waiting-human";
+  if (COMPLETED_STATUSES.has(key)) return "completed";
+  if (RUNNING_STATUSES.has(key)) return "running";
+  if (SKIPPED_STATUSES.has(key)) return "skipped";
+  if (CANCELLED_STATUSES.has(key)) return "cancelled";
+  return key;
+}
 
 export function humanLabel(raw, fallback) {
   const key = String(raw ?? "")
@@ -13,9 +93,12 @@ export function humanLabel(raw, fallback) {
 }
 
 export function statusTone(status) {
-  if (status === "failed" || status === "error") return "danger";
-  if (status === "waiting-human") return "warn";
-  return status === "completed" || status === "ok" || status === "pass" ? "ok" : "info";
+  const bucket = normalizeRunStatusBucket(status);
+  if (bucket === "failed") return "danger";
+  if (bucket === "waiting-human") return "warn";
+  if (bucket === "completed") return "ok";
+  if (bucket === "skipped" || bucket === "cancelled") return "neutral";
+  return "info";
 }
 
 export function isStaleActiveTransition(ev, nowMs = Date.now()) {
@@ -32,6 +115,32 @@ export function describeTransitionBadge(ev, nowMs = Date.now()) {
     label: ev.status === "waiting-human" ? "Held (past)" : "Started (past)",
     stale,
   };
+}
+
+function appendRunArtifactButtons(actions, run) {
+  for (const [mode, label, ok] of [
+    ["transcript", "Transcript", Boolean(run.hasTranscript)],
+    ["result", "Result", Boolean(run.hasResult)],
+  ]) {
+    const attrs = { "aria-label": `${label} for ${run.runId}` };
+    if (ok) {
+      Object.assign(attrs, {
+        "data-inspect-run": run.runId,
+        "data-inspect-mode": mode,
+        ...(run.repository ? { "data-inspect-repo": run.repository } : {}),
+      });
+    }
+    const btn = makeBtn(label, "btn btn-secondary btn-sm", attrs);
+    btn.disabled = !ok;
+    if (ok) {
+      actions.appendChild(btn);
+    } else {
+      const wrap = makeEl("span", "", "");
+      wrap.title = `Local ${mode} unavailable (start server with --artifacts-dir)`;
+      wrap.appendChild(btn);
+      actions.appendChild(wrap);
+    }
+  }
 }
 
 export function populateRunCard(card, run, formatTimes) {
@@ -55,24 +164,7 @@ export function populateRunCard(card, run, formatTimes) {
   if (meta.childNodes.length > 0) head.appendChild(meta);
   card.appendChild(head);
   const actions = makeEl("div", "live-links");
-  for (const [mode, label, ok] of [
-    ["transcript", "Transcript", Boolean(run.hasTranscript)],
-    ["result", "Result", Boolean(run.hasResult)],
-  ]) {
-    const tip = `Local ${mode} unavailable (start server with --artifacts-dir)`;
-    const attrs = { "aria-label": `${label} for ${run.runId}` };
-    if (ok) Object.assign(attrs, { "data-inspect-run": run.runId, "data-inspect-mode": mode });
-    const btn = makeBtn(label, "btn btn-secondary btn-sm", attrs);
-    btn.disabled = !ok;
-    if (ok) {
-      actions.appendChild(btn);
-    } else {
-      const wrap = makeEl("span", "", "");
-      wrap.title = tip;
-      wrap.appendChild(btn);
-      actions.appendChild(wrap);
-    }
-  }
+  appendRunArtifactButtons(actions, run);
   appendUniqueLinks(actions, [
     ["GitHub Run", run.runUrl, `GitHub Run for ${run.runId}`],
     ["Work Item", run.workItemRef?.url, `Work Item for ${run.runId}`],
@@ -90,6 +182,7 @@ function buildEventLinks(ev, onPrefillHil) {
     const attrs = {
       "data-inspect-run": runId,
       "data-inspect-mode": "transcript",
+      ...(ev.repository ? { "data-inspect-repo": ev.repository } : {}),
       "aria-label": `Inspect run ${runId}`,
       title: `Inspect ${runId}`,
     };
