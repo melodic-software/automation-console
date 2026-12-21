@@ -7,6 +7,7 @@ import type { RunSummary } from "./console-types.ts";
 import { isPlainObject } from "./run-artifacts-store.ts";
 import {
   type CorrelatedRunSpan,
+  deriveJobsStatus,
   durationBetweenMs,
   formatShortDuration,
   isFailureOutcome,
@@ -151,10 +152,11 @@ export function synthesizeTranscriptLines(input: {
   const lines: Record<string, unknown>[] = [];
   const { runId, repository, summary, spans, lifecycleEvents, remoteJobs } = input;
   if (summary) {
+    const effectiveStatus = deriveJobsStatus(remoteJobs ?? []) ?? summary.status;
     const headerParts = [
       repository,
       summary.stage,
-      summary.status ? `status=${summary.status}` : "",
+      effectiveStatus ? `status=${effectiveStatus}` : "",
       summary.model ? `model=${summary.model}` : "",
       formatShortDuration(summary.durationMs),
       typeof summary.costUsd === "number" ? `$${summary.costUsd.toFixed(2)}` : "",
@@ -162,7 +164,7 @@ export function synthesizeTranscriptLines(input: {
     lines.push({
       sequence: 1,
       timestamp: summary.recordedAt ?? undefined,
-      kind: isFailureOutcome(summary.status) ? "error" : "message",
+      kind: isFailureOutcome(effectiveStatus) ? "error" : "message",
       text: `Run ${runId}: ${headerParts.join(" · ")}`,
     });
   }

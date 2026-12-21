@@ -58,15 +58,17 @@ const FAIL_WORDS = new Set([
   "timeout",
   "timed_out",
   "timed-out",
-  "cancelled",
-  "canceled",
-  "cancellation",
   "startup_failure",
   "action_required",
 ]);
+const CANCELLED_WORDS = new Set(["cancelled", "canceled", "cancellation"]);
 
 export function isFailureOutcome(status: string | null | undefined): boolean {
   return Boolean(status && FAIL_WORDS.has(status.trim().toLowerCase()));
+}
+
+function isCancelledOutcome(status: string | null | undefined): boolean {
+  return Boolean(status && CANCELLED_WORDS.has(status.trim().toLowerCase()));
 }
 
 export function durationBetweenMs(startIso: string | null, endIso: string | null): number | null {
@@ -201,9 +203,10 @@ export function collectSpansForRun(
   return chosen.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
 }
 
-function deriveJobsStatus(jobs: readonly RemoteRunJobInfo[]): string | null {
+export function deriveJobsStatus(jobs: readonly RemoteRunJobInfo[]): string | null {
   if (jobs.length === 0) return null;
   if (jobs.some((j) => isFailureOutcome(j.conclusion))) return "failure";
+  if (jobs.some((j) => isCancelledOutcome(j.conclusion))) return "cancelled";
   if (jobs.some((j) => j.status !== "completed")) return "running";
   if (jobs.every((j) => j.conclusion === "skipped")) return "skipped";
   return "completed";
@@ -324,8 +327,8 @@ export function synthesizeRunResult(input: {
   const latestEv = lifecycleEvents.at(-1);
   const latestMeta = isPlainObject(latestEv?.dispatchMetadata) ? latestEv.dispatchMetadata : null;
   const status =
-    summary?.status ??
     deriveJobsStatus(jobs) ??
+    summary?.status ??
     readEventStr(latestEv, "status") ??
     spans.at(-1)?.status ??
     "unknown";
@@ -336,7 +339,7 @@ export function synthesizeRunResult(input: {
     jobs[0]?.name ??
     "unknown";
   const durationMs =
-    summary?.durationMs ?? deriveJobsDurationMs(jobs) ?? spans[0]?.durationMs ?? null;
+    deriveJobsDurationMs(jobs) ?? summary?.durationMs ?? spans[0]?.durationMs ?? null;
   const recordedAt =
     summary?.recordedAt ??
     readEventStr(latestEv, "timestamp") ??

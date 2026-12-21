@@ -1,3 +1,4 @@
+import { getSessionCsrfToken } from "./hil.js";
 import { buildInspectorResultSummary, RUN_SOURCE_LABELS } from "./live-cards.js";
 import { byId, closeOverlay, makeEl, openOverlay } from "./overlays.js";
 
@@ -229,9 +230,11 @@ async function fetchRunData(runId, mode, tail = true, repo = "") {
   }, 150);
 
   const suffix = buildRunEndpointSuffix(mode, tail, effectiveRepo);
+  const csrf = getSessionCsrfToken();
   try {
     const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/${suffix}`, {
       credentials: "same-origin",
+      headers: csrf ? { "X-Console-Token": csrf } : undefined,
       signal: controller.signal,
     });
     const data = await res.json().catch(() => null);

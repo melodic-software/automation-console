@@ -113,6 +113,28 @@ function applySettingsChange(
   }
 }
 
+function handleRefreshAction(
+  returnPath: string,
+  wantsHtml: boolean,
+  wantsJson: boolean,
+  options: SettingsPostOptions,
+): void {
+  if (!options.onRefresh) {
+    if (wantsJson && options.sendJson) {
+      options.sendError(405, "METHOD_NOT_ALLOWED", "Live refresh is unavailable on this server");
+      return;
+    }
+    options.redirect(returnPath);
+    return;
+  }
+  options.onRefresh();
+  if (wantsJson && options.sendJson) {
+    options.sendJson(200, { ok: true, refreshed: true, returnPath });
+    return;
+  }
+  options.redirect(wantsHtml ? appendFlashParam(returnPath, "refresh-started") : returnPath);
+}
+
 function processSettingsBody(
   body: string,
   headerTokenPresent: boolean,
@@ -136,12 +158,7 @@ function processSettingsBody(
     return;
   }
   if (form.get("action") === "refresh") {
-    options.onRefresh?.();
-    if (wantsJson && options.sendJson) {
-      options.sendJson(200, { ok: true, refreshed: true, returnPath });
-      return;
-    }
-    options.redirect(wantsHtml ? appendFlashParam(returnPath, "refresh-started") : returnPath);
+    handleRefreshAction(returnPath, wantsHtml, wantsJson, options);
     return;
   }
   if (!applySettingsChange(body, returnPath, wantsHtml, options)) return;

@@ -22,6 +22,7 @@ import {
   renderStaticReportHtml,
 } from "./html-renderer.ts";
 import type { createRequestResponder } from "./http-errors.ts";
+import { readConsoleTokenHeader, verifyCsrfToken } from "./loopback-security.ts";
 import {
   type createSnapshotRenderCache,
   type DashboardSnapshot,
@@ -372,12 +373,20 @@ export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
     handleSessionGet(req, buildHilCtx(ctx, true));
     return;
   }
+  const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
+  const headerToken = readConsoleTokenHeader(req.headers);
+  const allowRemoteFetch =
+    secFetchSite === "same-origin" ||
+    (headerToken.present &&
+      headerToken.validShape &&
+      verifyCsrfToken(rt.csrfToken, headerToken.value));
   const runOpts = {
     runArtifactsDir: rt.runArtifactsDir,
     lifecycleEventsPath: rt.lifecycleEventsPath,
     getBufferedEvents: rt.sseHub.getBufferedEvents,
     getSnapshot: rt.getSnapshot,
     fetchRunJobs: rt.fetchRunJobs,
+    allowRemoteFetch,
   };
   if (serveRunArtifactsHttp(url, runOpts, ctx.res, responder)) return;
 

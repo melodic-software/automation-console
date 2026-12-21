@@ -130,7 +130,9 @@ export interface ResolvedAutomationConfig {
       readonly banLegacyGithubJs?: RatchetMode | undefined;
       readonly contextBudgetsKb: Readonly<Record<string, number>>;
     };
-    readonly runChecks?: Readonly<Record<string, string | number | boolean>> | undefined;
+    readonly runChecks?:
+      | Readonly<Record<string, string | number | boolean | readonly string[]>>
+      | undefined;
     readonly staticAnalysis?: Readonly<Record<string, unknown>> | undefined;
   };
   readonly execution: {

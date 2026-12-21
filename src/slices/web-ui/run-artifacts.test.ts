@@ -567,6 +567,112 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   assert.ok(remoteLines.some((l) => l.kind === "error" && l.text?.includes("Unit tests")));
   assert.ok(remoteLines.some((l) => l.kind === "message" && l.text?.includes("Set up job")));
 
+  const staleSnap = {
+    ...snapshot,
+    recentRuns: [
+      {
+        runId: "50821117749",
+        repository: "acme/web",
+        stage: "pull-request-review",
+        status: "in_progress",
+        recordedAt: observedAt,
+        durationMs: 10_000,
+      },
+    ],
+  };
+  const reconciledRes = await handleRunArtifactsRouteAsync(
+    "/api/runs/50821117749/result",
+    {
+      getSnapshot: () => staleSnap,
+      fetchRunJobs: async () => [
+        {
+          id: 88,
+          name: "CI Checks",
+          status: "completed",
+          conclusion: "failure",
+          startedAt: "2026-12-21T09:00:00Z",
+          completedAt: "2026-12-21T09:02:00Z",
+          runnerName: "melo-desk-001",
+          htmlUrl: "https://github.com/acme/web/actions/runs/50821117749/job/88",
+          steps: [],
+        },
+      ],
+    },
+    new URLSearchParams("repo=acme/web"),
+  );
+  assert.ok(reconciledRes);
+  assert.equal(reconciledRes.status, 200);
+  const reconciled = reconciledRes.body.result as {
+    readonly status: string;
+    readonly durationMs: number;
+  };
+  assert.equal(reconciled.status, "failure");
+  assert.equal(reconciled.durationMs, 120_000);
+
+  let blockedCalls = 0;
+  const blockedRes = await handleRunArtifactsRouteAsync(
+    "/api/runs/50821117750/result",
+    {
+      getSnapshot: () => ({
+        ...snapshot,
+        status: computeFleetStatus([{ owner: "acme", repo: "web", observedAt, prs: [] }], {
+          observedAt,
+        }),
+      }),
+      allowRemoteFetch: false,
+      fetchRunJobs: async () => {
+        blockedCalls += 1;
+        return null;
+      },
+    },
+    new URLSearchParams("repo=acme/web"),
+  );
+  assert.equal(blockedRes?.status, 404);
+  assert.equal(blockedCalls, 0);
+
+  const unmonitoredRes = await handleRunArtifactsRouteAsync(
+    "/api/runs/50821117751/result",
+    {
+      getSnapshot: () => ({
+        ...snapshot,
+        status: computeFleetStatus([{ owner: "acme", repo: "web", observedAt, prs: [] }], {
+          observedAt,
+        }),
+      }),
+      fetchRunJobs: async () => {
+        blockedCalls += 1;
+        return null;
+      },
+    },
+    new URLSearchParams("repo=evil/other"),
+  );
+  assert.equal(unmonitoredRes?.status, 404);
+  assert.equal(blockedCalls, 0);
+
+  const cancelledRes = await handleRunArtifactsRouteAsync(
+    "/api/runs/50821117752/result",
+    {
+      getSnapshot: () => snapshot,
+      fetchRunJobs: async () => [
+        {
+          id: 91,
+          name: "CI Checks",
+          status: "completed",
+          conclusion: "cancelled",
+          startedAt: "2026-12-21T09:00:00Z",
+          completedAt: "2026-12-21T09:00:10Z",
+          runnerName: "melo-desk-001",
+          htmlUrl: "https://github.com/acme/web/actions/runs/50821117752/job/91",
+          steps: [],
+        },
+      ],
+    },
+    new URLSearchParams("repo=acme/web"),
+  );
+  assert.ok(cancelledRes);
+  assert.equal(cancelledRes.status, 200);
+  assert.equal((cancelledRes.body.result as { readonly status: string }).status, "cancelled");
+
   const stillMissing = await handleRunArtifactsRouteAsync("/api/runs/nonexistent-99/transcript", {
     getSnapshot: () => snapshot,
   });
