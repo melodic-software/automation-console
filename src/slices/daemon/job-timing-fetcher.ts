@@ -264,7 +264,7 @@ async function fetchPaginatedRunJobs(
 ): Promise<{ readonly rawJobs: Record<string, unknown>[]; readonly truncated: boolean }> {
   const rawJobs: Record<string, unknown>[] = [];
   for (let page = 1; page <= maxJobPages; page += 1) {
-    const route = page === 1 ? baseRoute : `${baseRoute}&page=${page}`;
+    const route = `${baseRoute}&page=${page}`;
     const res = await client.getJson<{ total_count?: number; jobs?: Record<string, unknown>[] }>(
       route,
     );

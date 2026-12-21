@@ -20,6 +20,7 @@ export type HttpErrorCode =
   | "PAYLOAD_TOO_LARGE"
   | "UNPROCESSABLE_ENTITY"
   | "UPSTREAM_FAILED"
+  | "SERVICE_UNAVAILABLE"
   | "INTERNAL_ERROR";
 
 export interface HttpErrorPayload {

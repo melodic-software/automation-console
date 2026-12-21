@@ -219,7 +219,9 @@ export const COMPONENTS_CSS = `
   .stage-bars { display: grid; gap: var(--space-2); }
   .stage-bar-row { display: grid; grid-template-columns: minmax(9.5rem, 13rem) minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); border: var(--border-w) solid transparent; }
   .stage-bar-row:hover { background: var(--surface-hover); border-color: var(--border); }
+  .tab-count { display: inline-flex; align-items: center; padding: 0 0.35rem; margin-inline-start: var(--space-1); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
   .stage-bar-track, .meter-track { height: 11px; border-radius: var(--radius-pill); background: var(--surface-track); border: var(--border-w) solid var(--edge); overflow: hidden; }
+  svg.stage-bar-track { width: 100%; height: auto; display: block; border: 0; background: transparent; border-radius: 0; }
   .stage-bar-fill, .meter-fill { height: 100%; border-radius: var(--radius-pill); background: var(--tone-ok); }
   .stage-bar-fill.warn, .meter-fill.warn { background: var(--tone-warn); }
   .stage-bar-fill.danger, .meter-fill.danger { background: var(--tone-danger); }
@@ -242,7 +244,8 @@ export const COMPONENTS_CSS = `
     pointer-events: none;
     z-index: var(--z-sticky);
   }
-  .sparkline, .meter-bar, .stage-chart { width: 100%; height: auto; display: block; }
+  .sparkline, .meter-bar, .stage-chart, .micro-viz { max-width: 100%; height: auto; display: block; }
+  .sparkline, .meter-bar, .stage-chart { width: 100%; }
   .sparkline[data-points] { cursor: crosshair; }
 
   main, main.workspace { view-transition-name: workspace-main; }

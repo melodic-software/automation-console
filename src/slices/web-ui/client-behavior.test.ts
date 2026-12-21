@@ -21,6 +21,7 @@ interface OverlaysModule {
   readonly closeOverlay: (id: string) => boolean;
   readonly closeTopOverlay: () => boolean;
   readonly isOverlayOpen: (id: string) => boolean;
+  readonly hasModalOverlay: () => boolean;
   readonly setMobileNavOpen: (open: boolean) => void;
 }
 
@@ -196,10 +197,12 @@ test("hil-validation helpers normalize integers, describe workflows/labels, and 
   assert.equal(normalizePositiveInt(""), null);
 
   assert.match(workflowDescription(".github/workflows/on-pull-request-review.yml"), /verdict/iu);
+  assert.match(workflowDescription(".github/workflows/research.yml"), /research/iu);
   assert.equal(workflowDescription("custom.yml"), "Dispatch custom.yml via GitHub Actions.");
   assert.equal(workflowDescription(""), "");
 
   assert.match(signalLabelDescription("owner-approved"), /owner approval/iu);
+  assert.match(signalLabelDescription("needs-human"), /human intervenes/iu);
   assert.equal(signalLabelDescription("custom-tag"), "Apply or remove label custom-tag.");
   assert.equal(signalLabelDescription(""), "");
 
@@ -231,6 +234,7 @@ test("overlays stack restores trigger focus, keeps mobile nav mounted on Escape,
 
     openOverlay({ id: "drawer-test", el: drawer, modal: true, trigger });
     assert.equal(isOverlayOpen("drawer-test"), true);
+    assert.equal(overlaysMod.hasModalOverlay(), true);
     assert.equal(drawer.hidden, false);
     assert.equal(shell.inert, true);
 

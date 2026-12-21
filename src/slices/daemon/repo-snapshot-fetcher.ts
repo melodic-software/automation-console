@@ -213,7 +213,7 @@ async function resolvePrReviewState(
   if (gqlNode) {
     checkGraphqlThreadsCompleteness(gqlNode, gqlThreads, reviewThreads, incomplete);
   }
-  if (!record) {
+  if (!gqlNode) {
     const restFallback = await fetchRestPrFallback(
       ctx.client,
       ctx.repoPath,

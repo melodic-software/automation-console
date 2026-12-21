@@ -1,13 +1,11 @@
 /**
- * Bounded real-time SSE hub for `/api/events`.
- * Streams secret-scrubbed `lifecycle-event.v1.jsonl` records and programmatic transitions,
- * supports `Last-Event-ID` replay from a 200-event ring buffer, enforces a 32-subscriber cap,
- * emits periodic heartbeat comments, and cleans up on every disconnect path.
+ * Bounded real-time SSE hub for `/api/events` (200-event replay buffer, 32-subscriber cap, secret scrubbing).
  */
 
 import type http from "node:http";
 
 import type { LifecycleEvent, SseEventEnvelope, SseEventPublisher } from "./console-types.ts";
+import { buildHttpErrorPayload } from "./http-errors.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 import { createJsonlFileTailer } from "./sse-tail.ts";
 
@@ -154,25 +152,27 @@ function writeSseError(
   error: string,
   extraHeaders?: Readonly<Record<string, string>>,
 ): void {
-  res.writeHead(503, {
+  const hdrs = {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
     ...extraHeaders,
-  });
-  res.end(JSON.stringify({ error }));
+  };
+  res.writeHead(503, hdrs);
+  res.end(JSON.stringify(buildHttpErrorPayload({ code: "SERVICE_UNAVAILABLE", message: error })));
 }
 
 function buildSseHeaders(cspHeader: string | undefined): Record<string, string> {
-  const headers: Record<string, string> = {
+  return {
     "content-type": "text/event-stream; charset=utf-8",
     "cache-control": "no-cache",
     connection: "keep-alive",
     "x-content-type-options": "nosniff",
     "x-accel-buffering": "no",
     "x-frame-options": "DENY",
+    ...(cspHeader ? { "content-security-policy": cspHeader } : {}),
   };
-  if (cspHeader) headers["content-security-policy"] = cspHeader;
-  return headers;
 }
 
 function attachSubscriberLifecycle(

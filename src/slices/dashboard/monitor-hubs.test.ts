@@ -530,4 +530,11 @@ test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, 
 
   const targetsHtml = renderMonitor(vmNoRuns, new URLSearchParams("view=delivery&tab=targets"));
   assert.match(targetsHtml, /id="dod-e2e-lead-time"/u);
+
+  assert.deepEqual(resolveHubRoute("repos"), { hub: "repositories", tab: "repositories" });
+  assert.deepEqual(resolveHubRoute("prs"), { hub: "pulls", tab: "pulls" });
+  assert.deepEqual(resolveHubRoute("config"), { hub: "repositories", tab: "configuration" });
+  assert.deepEqual(resolveHubRoute("checks"), { hub: "pulls", tab: "slow" });
+  assert.deepEqual(resolveHubRoute("hil"), { hub: "live", tab: "stream" });
+  assert.deepEqual(resolveHubRoute("health"), { hub: "diagnostics", tab: "collection" });
 });

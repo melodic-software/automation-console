@@ -63,6 +63,7 @@ function renderStageDurationCard(stage: StageMetricsSummary): string {
     tone: stage.tone,
     ariaLabel: `${stage.label} duration trend`,
     showMinMax: true,
+    formatValue: duration,
   });
   const cancelPart =
     stage.cancelledCount > 0 ? ` / ${formatGroupedInt(stage.cancelledCount)} cancel` : "";
@@ -109,11 +110,12 @@ function activity(vm: Model, q: Query): Listing {
           : config?.disabledStages.includes(id)
             ? "Disabled"
             : "Unknown";
+        const stageLabel = vm.stages.find((s) => s.id === targetStage)?.label ?? id;
         return {
           id,
           filter: status,
           cells: [
-            id,
+            stageLabel,
             rawCell(
               renderBadge(status, status === "Enabled" ? "ok" : "neutral"),
               statusBadgeLabel(status),
@@ -122,7 +124,8 @@ function activity(vm: Model, q: Query): Listing {
             rawCell(renderTimeTag(latestIso, "Not recorded"), latestIso ?? "Not recorded"),
           ],
           fields: {
-            Stage: id,
+            Stage: stageLabel,
+            "Stage ID": id,
             Mode: config?.executionMode ?? "Not recorded",
             Runner: config?.runnerDefault ?? "Not recorded",
             Reviewers: config?.configuredReviewers.join(", ") || "None",

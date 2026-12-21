@@ -232,7 +232,13 @@ export function listAllRuns(options: RunArtifactsOptions): {
       eventsByRun.get(runId) ?? [],
     );
     const merged = mergeRunSummary(buildRunSummary(runId, runDir, events), snapshotRuns.get(runId));
-    if (merged) summaries.push(merged);
+    if (merged) {
+      summaries.push({
+        ...merged,
+        hasResult: merged.hasResult || merged.eventCount > 0,
+        hasTranscript: merged.hasTranscript || merged.eventCount > 0,
+      });
+    }
   }
   summaries.sort(
     (a, b) =>
@@ -240,6 +246,11 @@ export function listAllRuns(options: RunArtifactsOptions): {
   );
   return {
     status: 200,
-    body: scrubSecrets({ schemaVersion: 1, runs: summaries.slice(0, 200) }),
+    body: scrubSecrets({
+      schemaVersion: 1,
+      totalCount: summaries.length,
+      truncated: summaries.length > 200,
+      runs: summaries.slice(0, 200),
+    }),
   };
 }
