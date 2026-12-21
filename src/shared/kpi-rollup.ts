@@ -3,9 +3,10 @@
  * Zero Node builtins, zero I/O.
  */
 
-import { formatKpiRollupNdjson, renderKpiRollupMarkdown } from "./kpi-rollup-format.ts";
+import { renderKpiRollupMarkdown } from "./kpi-rollup-format.ts";
 import {
   createRollupState,
+  finalizeRunnerBilling,
   ratio,
   recordAuxiliaryEvent,
   recordOutcomeRun,
@@ -15,7 +16,7 @@ import type { ComputedKpiRollup } from "./kpi-types.ts";
 import { roundUsd } from "./kpi-types.ts";
 import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
 
-export { formatKpiRollupNdjson, renderKpiRollupMarkdown };
+export { renderKpiRollupMarkdown };
 
 const DEFAULT_PERF_BUDGET_MS = 300_000;
 
@@ -98,6 +99,7 @@ export function computeKpiRollup(
     if (!state.runHasNonSkip.has(key)) skippedRuns += 1;
   }
   const breakdowns = state.spendAcc.finalize();
+  const runnerBilling = finalizeRunnerBilling(state);
 
   return Object.freeze({
     schemaVersion: 1 as const,
@@ -181,5 +183,6 @@ export function computeKpiRollup(
     spendByCredential: breakdowns.spendByCredential,
     spendByModel: breakdowns.spendByModel,
     wasteSummary: breakdowns.wasteSummary,
+    ...(runnerBilling === undefined ? {} : { runnerBilling }),
   });
 }

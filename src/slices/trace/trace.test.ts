@@ -405,3 +405,39 @@ test("queryTraces preserves runId across merged spans and reads automation.lane 
   assert.equal(sp?.durationMs, 4500);
   assert.equal(sp?.runId, "8842");
 });
+
+test("queryTraces requires entityKind and entityId to match on the same span when both are specified", () => {
+  const traceId = "5bf92f3577b34da6a3ce929d0e0e4701";
+  const records = [
+    buildConsoleOutcomeEvent({
+      lane: "work-triage",
+      stage: "intake",
+      outcome: "success",
+      traceId,
+      spanId: "11f067aa01290201",
+      entityKind: "issue",
+      entityId: 42,
+      durationMs: 1000,
+      recordedAt: "2026-12-21T10:00:00Z",
+    }),
+    buildConsoleOutcomeEvent({
+      lane: "pull-request-review",
+      stage: "pr-pipeline",
+      outcome: "success",
+      traceId,
+      spanId: "11f067aa01290202",
+      parentSpanId: "11f067aa01290201",
+      entityKind: "pr",
+      entityId: 99,
+      durationMs: 2000,
+      recordedAt: "2026-12-21T10:01:00Z",
+    }),
+  ];
+
+  assert.equal(queryTraces(records, { entityKind: "pr", entityId: 42 }).traces.length, 0);
+  assert.equal(queryTraces(records, { entityKind: "issue", entityId: 99 }).traces.length, 0);
+  assert.equal(queryTraces(records, { entityKind: "issue", entityId: 42 }).traces.length, 1);
+  assert.equal(queryTraces(records, { entityKind: "pr", entityId: 99 }).traces.length, 1);
+  assert.equal(queryTraces(records, { entityKind: "pr" }).traces.length, 1);
+  assert.equal(queryTraces(records, { entityId: 42 }).traces.length, 1);
+});

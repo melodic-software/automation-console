@@ -12,6 +12,10 @@ import {
   validateStateJson,
   verifyLiveMonitor,
 } from "../scripts/verify-live.ts";
+import { analyzeBottlenecks } from "../src/slices/bottlenecks/index.ts";
+import { computeFleetStatus } from "../src/slices/status/index.ts";
+import { queryTraces } from "../src/slices/trace/index.ts";
+import { startDashboardServer } from "../src/slices/web-ui/index.ts";
 
 const CLEAN_HTML =
   '<!doctype html><html lang="en"><body><section data-section="dod-scorecard"><span class="pill">Pending: 0</span></section><section data-section="spend-waste"></section></body></html>';
@@ -162,6 +166,30 @@ const VALID_STATUS = JSON.stringify({
 
 const VALID_RUNS = JSON.stringify({ schemaVersion: 1, runs: [] });
 
+const VALID_TRACES = JSON.stringify({
+  schemaVersion: 1,
+  observedAt: "2026-12-09T12:00:00Z",
+  traces: [],
+});
+
+const VALID_WORKTREES = JSON.stringify({
+  schemaVersion: 1,
+  observedAt: "2026-12-09T12:00:00Z",
+  available: false,
+  readOnly: true,
+  totalWorktrees: 0,
+  entries: [],
+});
+
+const VALID_FRAGMENT = JSON.stringify({
+  schemaVersion: 1,
+  hub: "overview",
+  hubLabel: "Overview",
+  html: '<main id="workspace-main">ok</main>',
+});
+
+const CLEAN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"></svg>';
+
 const VALID_SESSION = JSON.stringify({
   schemaVersion: 1,
   csrfToken: "tok_test_123",
@@ -174,29 +202,65 @@ const CANONICAL_ROUTES = [
   "/trends.html",
   "/report",
   "/styles.css",
+  "/report.css",
+  "/favicon.svg",
   "/app.js",
   "/api/state",
   "/api/bottlenecks",
   "/api/status",
+  "/api/traces",
+  "/api/worktrees",
+  "/api/fragment",
   "/api/runs",
   "/api/session",
+  "/api/events",
 ];
 
-function respondRoute(pathname: string, healthPayload = VALID_HEALTH): Response {
+function respondRoute(
+  pathname: string,
+  healthPayload = VALID_HEALTH,
+  init?: RequestInit,
+): Response {
+  const hostHeader = new Headers(init?.headers).get("host");
+  if (pathname === "/healthz" && hostHeader === "evil.example.test") {
+    return new Response(JSON.stringify({ error: "Invalid Host header" }), { status: 421 });
+  }
+  if (pathname === "/api/events" && (init?.method ?? "GET").toUpperCase() === "HEAD") {
+    return new Response("", {
+      status: 200,
+      headers: { "content-type": "text/event-stream; charset=utf-8" },
+    });
+  }
   const table: Record<string, string> = {
     "/healthz": healthPayload,
     "/": CLEAN_HTML,
     "/trends.html": CLEAN_HTML,
     "/report": CLEAN_REPORT,
     "/styles.css": CLEAN_CSS,
+    "/report.css": CLEAN_CSS,
+    "/favicon.svg": CLEAN_SVG,
     "/app.js": CLEAN_JS,
     "/api/state": VALID_STATE,
     "/api/bottlenecks": VALID_BOTTLENECKS,
     "/api/status": VALID_STATUS,
+    "/api/traces": VALID_TRACES,
+    "/api/worktrees": VALID_WORKTREES,
     "/api/runs": VALID_RUNS,
     "/api/session": VALID_SESSION,
+    "/api/fragment": VALID_FRAGMENT,
   };
-  return new Response(table[pathname] ?? "", { status: pathname in table ? 200 : 404 });
+  const headers: Record<string, string> =
+    pathname === "/"
+      ? {
+          "content-security-policy": "default-src 'none'; style-src 'self'",
+          "x-frame-options": "DENY",
+          "x-content-type-options": "nosniff",
+        }
+      : {};
+  return new Response(table[pathname] ?? "", {
+    status: pathname in table ? 200 : 404,
+    headers,
+  });
 }
 
 test("parseVerifyArgs parses defaults, --wait-ready-ms, and rejects invalid flags", () => {
@@ -369,7 +433,7 @@ test("validateStateJson and validateBottlenecksJson enforce contracts and list p
   assert.ok(badBottlenecks.errors.some((e) => e.includes("wasteSummary")));
 });
 
-test("verifyLiveMonitor probes all 11 canonical routes, waits for readiness, and formats PASS/FAIL", async () => {
+test("verifyLiveMonitor probes all 18 canonical routes and security checks, waits for readiness, and formats PASS/FAIL", async () => {
   const requested: string[] = [];
   let healthCalls = 0;
   let clock = 1000;
@@ -384,27 +448,69 @@ test("verifyLiveMonitor probes all 11 canonical routes, waits for readiness, and
     sleep: async () => {
       clock += 50;
     },
-    fetchImpl: async (target) => {
+    fetchImpl: async (target, init) => {
       const u = new URL(String(target));
+      const hostHeader = new Headers(init?.headers).get("host");
+      if (hostHeader === "evil.example.test") {
+        return respondRoute(u.pathname, VALID_HEALTH, init);
+      }
       requested.push(u.pathname);
       if (u.pathname === "/healthz") {
         healthCalls += 1;
-        return respondRoute("/healthz", healthCalls === 1 ? INITIALIZING_HEALTH : VALID_HEALTH);
+        return respondRoute(
+          "/healthz",
+          healthCalls === 1 ? INITIALIZING_HEALTH : VALID_HEALTH,
+          init,
+        );
       }
-      return respondRoute(u.pathname);
+      return respondRoute(u.pathname, VALID_HEALTH, init);
     },
   });
 
   assert.equal(healthCalls, 2);
   assert.deepEqual(requested, ["/healthz", ...CANONICAL_ROUTES]);
   assert.equal(passReport.ok, true);
-  assert.equal(passReport.summary.passed, 11);
+  assert.equal(passReport.summary.passed, 18);
   assert.equal(passReport.summary.failed, 0);
 
   const textSummary = formatVerifySummary(passReport);
-  assert.match(textSummary, /Live Verification: PASS \(11\/11 checks\)/u);
+  assert.match(textSummary, /Live Verification: PASS \(18\/18 checks\)/u);
   assert.match(textSummary, /\[PASS\] \/api\/session/u);
+  assert.match(textSummary, /\[PASS\] security:invalid-host/u);
   assert.doesNotMatch(textSummary, /\u2014/u);
+
+  const omittedHeaders = validateHtmlEndpoint("/", {
+    status: 200,
+    body: CLEAN_HTML,
+    latencyMs: 10,
+    maxLatencyMs: 1000,
+  });
+  assert.equal(omittedHeaders.ok, true);
+
+  const missingSecHeaders = validateHtmlEndpoint("/", {
+    status: 200,
+    body: CLEAN_HTML,
+    latencyMs: 10,
+    maxLatencyMs: 1000,
+    headers: {},
+  });
+  assert.equal(missingSecHeaders.ok, false);
+  assert.ok(missingSecHeaders.errors.some((e) => e.includes("Content-Security-Policy")));
+  assert.ok(missingSecHeaders.errors.some((e) => e.includes("X-Frame-Options")));
+  assert.ok(missingSecHeaders.errors.some((e) => e.includes("X-Content-Type-Options")));
+
+  const badHostReport = await verifyLiveMonitor({
+    url: "http://127.0.0.1:8775",
+    maxLatencyMs: 500,
+    fetchImpl: async (target, init) => {
+      const u = new URL(String(target));
+      return respondRoute(u.pathname, VALID_HEALTH, { ...init, headers: {} });
+    },
+  });
+  assert.equal(badHostReport.ok, false);
+  const hostCheck = badHostReport.checks.find((c) => c.route === "security:invalid-host");
+  assert.equal(hostCheck?.ok, false);
+  assert.ok(hostCheck?.errors.some((e) => e.includes("421")));
 
   const failReport = await verifyLiveMonitor({
     url: "http://127.0.0.1:8775",
@@ -414,8 +520,47 @@ test("verifyLiveMonitor probes all 11 canonical routes, waits for readiness, and
     },
   });
   assert.equal(failReport.ok, false);
-  assert.equal(failReport.summary.failed, 11);
+  assert.equal(failReport.summary.failed, 18);
   const failSummary = formatVerifySummary(failReport);
-  assert.match(failSummary, /Live Verification: FAIL \(0\/11 checks\)/u);
+  assert.match(failSummary, /Live Verification: FAIL \(0\/18 checks\)/u);
   assert.match(failSummary, /ECONNREFUSED/u);
+});
+
+test("verifyLiveMonitor exercises real node:http invalid-Host 421 guard against live server", async () => {
+  const observedAt = "2026-12-21T10:00:00Z";
+  const server = await startDashboardServer({
+    getSnapshot: () => ({
+      status: computeFleetStatus(
+        [{ owner: "acme", repo: "web", observedAt, openReadyIssues: 0, prs: [] }],
+        { observedAt },
+      ),
+      bottlenecks: analyzeBottlenecks({
+        observedAt,
+        events: [
+          { kind: "e2e-lead-time", leadTimeMs: 1_000_000 },
+          { kind: "pr-ci-hold", held: false, holdCount: 0, recheckCount: 0 },
+          { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
+          { kind: "pr-merge", autonomous: true, reverted: false },
+        ],
+      }),
+      traces: queryTraces([], { observedAt }),
+      mainRedDurationMs: 0,
+      budget: {
+        requestsSent: 1,
+        notModifiedHits: 0,
+        remaining: 4900,
+        limit: 5000,
+        resetAtIso: "2026-12-21T11:00:00Z",
+        peakUtilizationRatio: 0.02,
+      },
+    }),
+  });
+  try {
+    const report = await verifyLiveMonitor({ url: server.url, maxLatencyMs: 5000 });
+    const hostCheck = report.checks.find((c) => c.route === "security:invalid-host");
+    assert.equal(hostCheck?.ok, true);
+    assert.equal(hostCheck?.status, 421);
+  } finally {
+    await server.close();
+  }
 });

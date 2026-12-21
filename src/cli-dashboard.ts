@@ -13,7 +13,11 @@ import {
 } from "./cli-dashboard-input.ts";
 import { loadDemoDashboardInput } from "./cli-demo.ts";
 import { buildLiveServerExtensions } from "./cli-live-events.ts";
-import { type StartLiveMonitorServerOptions, startLiveMonitorServer } from "./cli-serve.ts";
+import {
+  resolveCliCachePath,
+  type StartLiveMonitorServerOptions,
+  startLiveMonitorServer,
+} from "./cli-serve.ts";
 import { compactObject } from "./shared/guards.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type {
@@ -64,12 +68,14 @@ export interface RunDashboardCliOptions {
   readonly since?: string;
   readonly tokenCmd?: string;
   readonly reposRoot?: string;
+  readonly repoDir?: string;
   readonly staleDays?: number;
   readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly configuredRepos: readonly MonitoredRepoConfig[];
   readonly loadSnapshotFile: (snapshotPath: string | undefined) => RepoSnapshotInput[];
   readonly fetchImpl?: typeof fetch;
   readonly token?: string | null;
+  readonly collectRunnerBilling?: boolean;
   readonly cacheFilePath?: string | null;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
@@ -115,10 +121,12 @@ function buildLiveDashboardServerOptions(
     telemetryPath: opts.telemetryPath || undefined,
     perfBudgetMs: opts.perfBudgetMs,
     reposRoot: opts.reposRoot || undefined,
+    fallbackWorktreeRepoDir: opts.repoDir || undefined,
     staleDays: opts.staleDays,
     runGit: opts.runGit,
     fetchImpl: opts.fetchImpl,
     token: opts.token,
+    collectRunnerBilling: opts.collectRunnerBilling,
     cacheFilePath: opts.cacheFilePath,
     lifecycleEventsPath: opts.lifecycleEventsPath || undefined,
     runArtifactsDir: opts.runArtifactsDir || undefined,
@@ -177,6 +185,7 @@ async function loadLiveOnceDashboardInput(
   const parsedObservedAtMs = Date.parse(opts.observedAt);
   const daemonOpts: Parameters<typeof createMonitorDaemon>[0] = {
     repos: opts.configuredRepos,
+    cacheFilePath: resolveCliCachePath(opts),
     ...compactObject({
       org: opts.org || undefined,
       registryRepo: opts.registryRepo || undefined,
@@ -190,6 +199,7 @@ async function loadLiveOnceDashboardInput(
       reposRoot: opts.reposRoot || undefined,
       staleDays: opts.staleDays,
       runGit: opts.runGit,
+      collectRunnerBilling: opts.collectRunnerBilling,
     }),
   };
   const daemon = createMonitorDaemon(daemonOpts);

@@ -604,3 +604,139 @@ test("synced schemas, optional workItemRef, explicitStages, and rich run-result 
   assert.equal(attrs["automation.entity.id"], "42");
   assert.equal(attrs["automation.repository"], "acme/repo");
 });
+
+test("automation-config parser parity covers mutation, customChecks, statefulVerification, mcpServers, specialized stages, and transcript error", () => {
+  const full = loadConfigStrict({
+    schemaVersion: 1,
+    checks: {
+      mutation: {
+        setupCommand: "npm ci",
+        coveringTestCommand: "npm test",
+        mutateGlobs: ["src/**/*.ts"],
+        excludePaths: ["src/**/*.test.ts"],
+        partitionRules: [
+          {
+            name: "core",
+            paths: ["src/shared/**"],
+            excludePaths: ["src/shared/*.test.ts"],
+            maxMutants: 25,
+          },
+        ],
+        maxMutants: 100,
+        maxMutantsPerPartition: 25,
+        timeoutMs: 60_000,
+      },
+      customChecks: [
+        { id: "arch-check", command: "npm run test:arch", mode: "enforcing", paths: ["src/**"] },
+      ],
+      statefulVerification: { command: "npm run verify", mode: "web", seedFlag: "--seed" },
+    },
+    execution: {
+      mcpServers: [
+        {
+          name: "github-mcp",
+          transport: "stdio",
+          command: "npx",
+          args: ["-y", "github-mcp"],
+          envSecretRefs: ["GH_TOKEN"],
+          allowedStages: ["code-review"],
+        },
+      ],
+    },
+    stages: {
+      mutationTesting: {
+        enabled: true,
+        mutateGlobs: ["src/slices/**"],
+        maxMutants: 40,
+        timeoutMs: 120_000,
+      },
+      scanArchitecture: {
+        enabled: true,
+        maxOpenIssues: 10,
+        maxProposalsPerRun: 3,
+        cadenceDays: 14,
+        labels: ["architecture"],
+        telemetrySummaryEnabled: true,
+        telemetrySummaryPath: "artifacts/summary.json",
+        sealPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA",
+      },
+    },
+  });
+
+  assert.equal(full.checks.mutation?.maxMutants, 100);
+  assert.equal(full.checks.mutation?.partitionRules?.[0]?.name, "core");
+  assert.equal(full.checks.customChecks?.[0]?.id, "arch-check");
+  assert.equal(full.checks.customChecks?.[0]?.mode, "enforcing");
+  assert.equal(full.checks.statefulVerification?.mode, "web");
+  assert.equal(full.checks.statefulVerification?.seedFlag, "--seed");
+  assert.equal(full.execution.mcpServers?.[0]?.name, "github-mcp");
+  assert.deepEqual(full.execution.mcpServers?.[0]?.envSecretRefs, ["GH_TOKEN"]);
+  assert.equal(full.execution.stages["mutation-testing"]?.maxMutants, 40);
+  assert.deepEqual(full.execution.stages["mutation-testing"]?.mutateGlobs, ["src/slices/**"]);
+  assert.equal(full.execution.stages["architecture-scanning"]?.maxOpenIssues, 10);
+  assert.equal(full.execution.stages["architecture-scanning"]?.cadenceDays, 14);
+  assert.equal(full.execution.stages["architecture-scanning"]?.telemetrySummaryEnabled, true);
+  assert.deepEqual(full.execution.stages["architecture-scanning"]?.labels, ["architecture"]);
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: { customChecks: [{ id: "Bad_Id", command: "echo hi" }] },
+      }),
+    ConfigValidationError,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: { statefulVerification: { command: "npm run verify", mode: "desktop" } },
+      }),
+    ConfigValidationError,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        execution: {
+          mcpServers: [{ name: "srv", transport: "stdio", envSecretRefs: ["lowercase_bad"] }],
+        },
+      }),
+    ConfigValidationError,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        stages: { scanArchitecture: { maxOpenIssues: 500 } },
+      }),
+    ConfigValidationError,
+  );
+
+  const errTranscript = parseCanonicalTranscriptEvent({
+    schemaVersion: 1,
+    sequence: 4,
+    timestamp: "2026-12-21T00:00:00Z",
+    kind: "error",
+    harness: "claude-code",
+    isError: true,
+    error: { code: "rate_limit", status: 429, message: "Too many requests" },
+  });
+  assert.deepEqual(errTranscript.error, {
+    code: "rate_limit",
+    status: 429,
+    message: "Too many requests",
+  });
+  assert.throws(
+    () =>
+      parseCanonicalTranscriptEvent({
+        schemaVersion: 1,
+        sequence: 5,
+        timestamp: "2026-12-21T00:00:00Z",
+        kind: "error",
+        harness: "claude-code",
+        error: { status: 429.5 },
+      }),
+    BoundaryParseError,
+  );
+});

@@ -4,6 +4,7 @@
  * so high-volume PR pipelines never crowd out Intake/Context stage telemetry.
  */
 
+import { compactObject } from "../../shared/guards.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type {
   OrgRegistrySnapshot,
@@ -21,17 +22,13 @@ import {
   hasCompleteMainWindowCoverage,
   MAIN_BRANCH_RUNS_PER_PAGE,
 } from "./main-branch-red.ts";
+import type { RunBillingFetcher } from "./run-billing-fetcher.ts";
 import { extractWorkflowStem, mapWorkflowRunsToEvents } from "./telemetry-mappers.ts";
-import { isIsoAtOrAfterCutoff, parseSinceCutoff, type SinceCutoff } from "./telemetry-since.ts";
+import { isIsoAtOrAfterCutoff, parseSinceCutoff } from "./telemetry-since.ts";
+import { fetchWorkflowFileRuns, mergeAndDedupeRuns } from "./workflow-pages.ts";
 import { classifyWorkflowStem } from "./workflow-taxonomy.ts";
 
-export { parseSinceCutoff, type SinceCutoff };
-
 const GENERAL_RUNS_PER_PAGE = 50;
-
-import { fetchWorkflowFileRuns, mergeAndDedupeRuns } from "./workflow-pages.ts";
-
-export { mergeAndDedupeRuns };
 
 const MAIN_BRANCH_RUNS_MAX_PAGES = 5;
 const PRIMARY_MAIN_CI_WORKFLOW_FILE = "pr-require-checks.yml";
@@ -57,6 +54,8 @@ export interface CollectRepoWorkflowRunsParams {
   readonly observedAt: string;
   readonly since?: string;
   readonly jobTimingFetcher?: JobTimingFetcher;
+  readonly runBillingFetcher?: RunBillingFetcher;
+  readonly billingColdBudget?: { remaining: number };
   readonly onLimit?: (repository: string, message: string) => void;
   readonly onWarning?: (repository: string, message: string) => void;
 }
@@ -349,38 +348,38 @@ export async function collectRepoWorkflowRunsWithTiming(
     ? dedupedRuns.filter((run) => isRunAtOrAfterCutoff(run, cutoff.ms))
     : dedupedRuns;
   const observedAtMs = Date.parse(observedAt);
-  const jobTimingsByRunKey = await params.jobTimingFetcher?.collectForRuns({
-    owner,
-    repo,
-    repoKey,
-    runs: mergedRuns,
-    observedAtMs: Number.isFinite(observedAtMs) ? observedAtMs : Date.now(),
-  });
+  const [jobTimingsByRunKey, billingByRunId] = await Promise.all([
+    params.jobTimingFetcher?.collectForRuns({
+      owner,
+      repo,
+      repoKey,
+      runs: mergedRuns,
+      observedAtMs: Number.isFinite(observedAtMs) ? observedAtMs : Date.now(),
+    }),
+    params.runBillingFetcher?.collectForRuns({
+      owner,
+      repo,
+      repoKey,
+      runs: mergedRuns,
+      ...compactObject({ coldBudget: params.billingColdBudget }),
+    }),
+  ]);
   const runEvents = mapWorkflowRunsToEvents({
     runs: mergedRuns,
     repoKey,
     artifactSpanRunIds: params.artifactSpanRunIds,
     artifactLaneOutcomeRunIds: params.artifactLaneOutcomeRunIds,
-    ...(params.artifactFailedSpanRunIds
-      ? { artifactFailedSpanRunIds: params.artifactFailedSpanRunIds }
-      : {}),
     observedAt,
     registry,
-    ...(convention?.defaultAdapter ? { defaultHarness: convention.defaultAdapter } : {}),
-    ...(jobTimingsByRunKey ? { jobTimingsByRunKey } : {}),
+    ...compactObject({
+      artifactFailedSpanRunIds: params.artifactFailedSpanRunIds,
+      defaultHarness: convention?.defaultAdapter || undefined,
+      jobTimingsByRunKey,
+      billingByRunId: billingByRunId && billingByRunId.size > 0 ? billingByRunId : undefined,
+    }),
   });
   return {
     events: [...runEvents, ...mainCiEvents],
     runTimingById: collectPositiveRunTimings(mergedRuns),
   };
-}
-
-/**
- * Fetch recent general and dedicated stage workflow runs and map into canonical telemetry events.
- */
-export async function collectRepoWorkflowRuns(
-  params: CollectRepoWorkflowRunsParams,
-): Promise<Record<string, unknown>[]> {
-  const result = await collectRepoWorkflowRunsWithTiming(params);
-  return result.events;
 }

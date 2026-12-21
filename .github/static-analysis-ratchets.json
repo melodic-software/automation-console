@@ -1,10 +1,10 @@
 {
   "tools": {
     "biome": {
-      "maxFindings": 61
+      "maxFindings": 43
     },
     "knip": {
-      "maxFindings": 92
+      "maxFindings": 77
     }
   }
 }

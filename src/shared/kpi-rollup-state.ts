@@ -4,6 +4,7 @@
  */
 
 import { createSpendBreakdownAccumulator } from "./kpi-spend-accumulator.ts";
+import type { KpiRunnerBillingSummary, KpiRunnerOsBilling } from "./kpi-types.ts";
 import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
 import { isSubscriptionIncludedCost } from "./telemetry-entity.ts";
 
@@ -76,6 +77,14 @@ export function createRollupState() {
     seenExecutionRunByKey: new Map<string, string>(),
     repeatedRunKeys: new Set<string>(),
     tokensByRun: new Map<string, number>(),
+    runnerBillingRuns: new Map<
+      string,
+      {
+        readonly runAttempt: number;
+        readonly totalBillableMs: number;
+        readonly byOs: Readonly<Record<string, number>>;
+      }
+    >(),
     spendAcc: createSpendBreakdownAccumulator(),
     anonymousRuns: 0,
     anonymousSkippedRuns: 0,
@@ -111,12 +120,34 @@ export function createRollupState() {
 
 export type RollupState = ReturnType<typeof createRollupState>;
 
-export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>): void {
-  const runId = readCleanId(ev.runId);
-  const repoPrefix = readRepoPrefix(ev);
-  const workflowRunKey = runId === "" ? null : `${repoPrefix}:${runId}`;
-  const isSkipped = ev.outcome === "skip" || (typeof ev.skipped === "boolean" && ev.skipped);
+function recordExecutionRepeat(
+  state: RollupState,
+  ev: Record<string, unknown>,
+  repoPrefix: string,
+  workflowRunKey: string,
+): void {
+  const lane = readCleanId(ev.lane) || readCleanId(ev.workflow);
+  const stage = readCleanId(ev.stage);
+  const entityKind = readCleanId(ev.entityKind);
+  const entityId = readCleanId(ev.entityId);
+  const headSha = readFirstId(ev, ["headSha", "head_sha"]);
+  if (entityId === "" && headSha === "") return;
+  const executionKey = JSON.stringify([repoPrefix, lane || stage, entityKind, entityId, headSha]);
+  const firstRunKey = state.seenExecutionRunByKey.get(executionKey);
+  if (firstRunKey !== undefined && firstRunKey !== workflowRunKey) {
+    state.repeatedRunKeys.add(workflowRunKey);
+  } else if (firstRunKey === undefined) {
+    state.seenExecutionRunByKey.set(executionKey, workflowRunKey);
+  }
+}
 
+function recordRunKeysAndRepeats(
+  state: RollupState,
+  ev: Record<string, unknown>,
+  repoPrefix: string,
+  workflowRunKey: string | null,
+): void {
+  const isSkipped = ev.outcome === "skip" || (typeof ev.skipped === "boolean" && ev.skipped);
   if (workflowRunKey === null) {
     state.anonymousRuns += 1;
     if (isSkipped) state.anonymousSkippedRuns += 1;
@@ -125,58 +156,47 @@ export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>
     if (isSkipped) state.runHasSkip.add(workflowRunKey);
     else state.runHasNonSkip.add(workflowRunKey);
   }
-
   if (typeof ev.repeated === "boolean" && ev.repeated) {
     if (workflowRunKey === null) state.anonymousRepeatRuns += 1;
     else state.repeatedRunKeys.add(workflowRunKey);
   }
+  if (workflowRunKey !== null) recordExecutionRepeat(state, ev, repoPrefix, workflowRunKey);
+}
 
-  if (workflowRunKey !== null) {
-    const lane = readCleanId(ev.lane) || readCleanId(ev.workflow);
-    const stage = readCleanId(ev.stage);
-    const entityKind = readCleanId(ev.entityKind);
-    const entityId = readCleanId(ev.entityId);
-    const headSha = readFirstId(ev, ["headSha", "head_sha"]);
-    if (entityId !== "" || headSha !== "") {
-      const executionKey = JSON.stringify([
-        repoPrefix,
-        lane || stage,
-        entityKind,
-        entityId,
-        headSha,
-      ]);
-      const firstRunKey = state.seenExecutionRunByKey.get(executionKey);
-      if (firstRunKey !== undefined && firstRunKey !== workflowRunKey) {
-        state.repeatedRunKeys.add(workflowRunKey);
-      } else if (firstRunKey === undefined) {
-        state.seenExecutionRunByKey.set(executionKey, workflowRunKey);
-      }
-    }
-  }
-
-  const u = readEventUsage(ev);
-  if (u.hasUsage) {
-    state.totalInputTokens += u.input;
-    state.totalOutputTokens += u.output;
-    state.totalCacheReadTokens += u.cacheRead;
-    state.totalCacheCreationTokens += u.cacheCreation;
-    state.totalReasoningTokens += u.reasoning;
-    const legTokens = u.input + u.output;
-    if (legTokens > state.peakLegTokens) state.peakLegTokens = legTokens;
-    const contextTokens = u.input + u.output + u.cacheRead + u.cacheCreation + u.reasoning;
-    if (contextTokens > state.peakContextTokens) state.peakContextTokens = contextTokens;
-    if (workflowRunKey !== null) {
-      const nextRun = (state.tokensByRun.get(workflowRunKey) ?? 0) + legTokens;
-      state.tokensByRun.set(workflowRunKey, nextRun);
-      if (nextRun > state.peakRunTokens) state.peakRunTokens = nextRun;
-    } else if (legTokens > state.peakRunTokens) {
-      state.peakRunTokens = legTokens;
-    }
-  } else {
+function recordRunTokenUsage(
+  state: RollupState,
+  u: ReturnType<typeof readEventUsage>,
+  workflowRunKey: string | null,
+): void {
+  if (!u.hasUsage) {
     if (u.cacheCreation > 0) state.totalCacheCreationTokens += u.cacheCreation;
     if (u.reasoning > 0) state.totalReasoningTokens += u.reasoning;
+    return;
   }
+  state.totalInputTokens += u.input;
+  state.totalOutputTokens += u.output;
+  state.totalCacheReadTokens += u.cacheRead;
+  state.totalCacheCreationTokens += u.cacheCreation;
+  state.totalReasoningTokens += u.reasoning;
+  const legTokens = u.input + u.output;
+  if (legTokens > state.peakLegTokens) state.peakLegTokens = legTokens;
+  const contextTokens = u.input + u.output + u.cacheRead + u.cacheCreation + u.reasoning;
+  if (contextTokens > state.peakContextTokens) state.peakContextTokens = contextTokens;
+  if (workflowRunKey !== null) {
+    const nextRun = (state.tokensByRun.get(workflowRunKey) ?? 0) + legTokens;
+    state.tokensByRun.set(workflowRunKey, nextRun);
+    if (nextRun > state.peakRunTokens) state.peakRunTokens = nextRun;
+  } else if (legTokens > state.peakRunTokens) {
+    state.peakRunTokens = legTokens;
+  }
+}
 
+function recordRunCost(
+  state: RollupState,
+  ev: Record<string, unknown>,
+  u: ReturnType<typeof readEventUsage>,
+  workflowRunKey: string | null,
+): void {
   const costUsd = nonNegNum(ev.costUsd);
   state.totalCostUsd += costUsd;
   if (costUsd > 0) {
@@ -194,6 +214,16 @@ export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>
     cacheCreationTokens: u.cacheCreation,
     costUsd,
   });
+}
+
+export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>): void {
+  const runId = readCleanId(ev.runId);
+  const repoPrefix = readRepoPrefix(ev);
+  const workflowRunKey = runId === "" ? null : `${repoPrefix}:${runId}`;
+  recordRunKeysAndRepeats(state, ev, repoPrefix, workflowRunKey);
+  const u = readEventUsage(ev);
+  recordRunTokenUsage(state, u, workflowRunKey);
+  recordRunCost(state, ev, u, workflowRunKey);
 }
 
 function recordConcurrencySample(state: RollupState, ev: Record<string, unknown>): void {
@@ -240,6 +270,60 @@ function recordMergeQueueEvent(state: RollupState, ev: Record<string, unknown>):
   }
 }
 
+/**
+ * GitHub `/actions/runs/{id}/timing` returns cumulative billable milliseconds across all
+ * attempts of a run, so keep the highest `runAttempt` per `(repo, runId)` without summing.
+ */
+function recordRunnerBillingEvent(state: RollupState, ev: Record<string, unknown>): void {
+  const rawByOs = ev.byOs;
+  const byOs: Record<string, number> = {};
+  let sumOsMs = 0;
+  if (rawByOs && typeof rawByOs === "object" && !Array.isArray(rawByOs)) {
+    for (const [rawKey, rawVal] of Object.entries(rawByOs as Record<string, unknown>)) {
+      const osKey = rawKey.trim().toUpperCase();
+      const ms = nonNegNum(rawVal);
+      if (osKey && ms > 0) {
+        byOs[osKey] = Math.round(ms);
+        sumOsMs += Math.round(ms);
+      }
+    }
+  }
+  const totalBillableMs = Math.max(sumOsMs, Math.round(nonNegNum(ev.totalBillableMs)));
+  if (totalBillableMs <= 0 && Object.keys(byOs).length === 0) return;
+  const runId = readCleanId(ev.runId);
+  const runAttempt =
+    typeof ev.runAttempt === "number" && Number.isFinite(ev.runAttempt) && ev.runAttempt >= 1
+      ? Math.floor(ev.runAttempt)
+      : 1;
+  const key = runId ? `${readRepoPrefix(ev)}:${runId}` : `anon:${state.runnerBillingRuns.size}`;
+  const existing = state.runnerBillingRuns.get(key);
+  if (existing && runAttempt <= existing.runAttempt) return;
+  state.runnerBillingRuns.set(key, { runAttempt, totalBillableMs, byOs });
+}
+
+export function finalizeRunnerBilling(state: RollupState): KpiRunnerBillingSummary | undefined {
+  if (state.runnerBillingRuns.size === 0) return undefined;
+  let totalBillableMs = 0;
+  const byOsTotals = new Map<string, { totalMs: number; runs: number }>();
+  for (const entry of state.runnerBillingRuns.values()) {
+    totalBillableMs += entry.totalBillableMs;
+    for (const [osKey, ms] of Object.entries(entry.byOs)) {
+      const bucket = byOsTotals.get(osKey) ?? { totalMs: 0, runs: 0 };
+      bucket.totalMs += ms;
+      bucket.runs += 1;
+      byOsTotals.set(osKey, bucket);
+    }
+  }
+  const sortedEntries: [string, KpiRunnerOsBilling][] = [...byOsTotals.entries()]
+    .sort((a, b) => b[1].totalMs - a[1].totalMs || a[0].localeCompare(b[0]))
+    .map(([k, v]) => [k, Object.freeze({ totalMs: v.totalMs, runs: v.runs })]);
+  return Object.freeze({
+    totalBillableMs,
+    runCount: state.runnerBillingRuns.size,
+    byOs: Object.freeze(Object.fromEntries(sortedEntries)),
+  });
+}
+
 export function recordAuxiliaryEvent(state: RollupState, ev: Record<string, unknown>): void {
   const kind = typeof ev.kind === "string" ? ev.kind : "";
   if (kind === "e2e-lead-time") {
@@ -252,6 +336,7 @@ export function recordAuxiliaryEvent(state: RollupState, ev: Record<string, unkn
   else if (kind === "merge-queue") recordMergeQueueEvent(state, ev);
   else if (kind === "concurrency-sample") recordConcurrencySample(state, ev);
   else if (kind === "pr-merge") recordPrMerge(state, ev);
+  else if (kind === "runner-billing") recordRunnerBillingEvent(state, ev);
 }
 
 export function recordPerfBudgets(

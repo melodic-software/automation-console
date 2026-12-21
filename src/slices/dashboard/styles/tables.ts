@@ -237,6 +237,8 @@ export const TABLES_CSS = `
     .matrix tbody tr.detail-row { padding: 0; border: 0; background: transparent; }
     .matrix tbody tr.detail-row td { display: block; padding: 0; text-align: start; }
     .matrix tbody tr.detail-row td::before { display: none; }
+    .matrix tbody td[colspan] { display: block; text-align: start; }
+    .matrix tbody td[colspan]::before { display: none; }
     .pr-actions, .action-slot { flex-wrap: wrap; justify-content: flex-end; }
   }
 }

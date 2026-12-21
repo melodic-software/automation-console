@@ -108,9 +108,10 @@ test("DX-03: dashboard --serve --demo boots offline preview passing verifyLiveMo
       true,
       `verifyLiveMonitor failed on --demo: ${JSON.stringify(report.checks)}`,
     );
-    assert.equal(report.summary.passed, 11);
+    assert.equal(report.summary.passed, 18);
 
     const state = (await (await fetch(`${meta.url}/api/state`)).json()) as {
+      readonly schemaVersion: number;
       readonly dodScorecard: {
         readonly totalCount: number;
         readonly passedCount: number;
@@ -118,6 +119,7 @@ test("DX-03: dashboard --serve --demo boots offline preview passing verifyLiveMo
         readonly pendingCount: number;
       };
     };
+    assert.equal(state.schemaVersion, 1);
     assert.equal(state.dodScorecard.totalCount, 6);
     assert.equal(state.dodScorecard.passedCount, 5);
     assert.equal(state.dodScorecard.failedCount, 1);
@@ -143,8 +145,12 @@ test("DX-03: dashboard --serve --demo boots offline preview passing verifyLiveMo
     assert.equal(sess.capabilities.signal, false);
 
     const wt = (await (await fetch(`${meta.url}/api/worktrees`)).json()) as {
+      readonly schemaVersion: number;
+      readonly available: boolean;
       readonly totalWorktrees: number;
     };
+    assert.equal(wt.schemaVersion, 1);
+    assert.equal(wt.available, true);
     assert.equal(wt.totalWorktrees, 4);
   } finally {
     await res.close?.();

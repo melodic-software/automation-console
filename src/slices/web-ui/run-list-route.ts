@@ -10,6 +10,9 @@ import { buildHttpErrorPayload, type HttpErrorCode } from "./http-errors.ts";
 import {
   buildRunSummary,
   collectLifecycleEventsForRun,
+  DEFAULT_MAX_RESULT_BYTES,
+  DEFAULT_MAX_TRANSCRIPT_BYTES,
+  DEFAULT_MAX_TRANSCRIPT_LINES,
   isPlainObject,
   parseJsonlRecords,
   parseValidRunId,
@@ -17,6 +20,7 @@ import {
   type RunArtifactsOptions,
   readBoundedUtf8,
   readLifecycleEventsFromFile,
+  resolveContainedFile,
   resolveContainedRunDir,
 } from "./run-artifacts-store.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
@@ -109,7 +113,7 @@ export function readTranscriptFile(
   };
 }
 
-export function parseRunResultFile(
+function parseRunResultFile(
   realPath: string,
   maxBytes: number,
 ):
@@ -142,6 +146,74 @@ export function parseRunResultFile(
       response: errorResponse(422, "UNPROCESSABLE_ENTITY", "Malformed run result JSON"),
     };
   }
+}
+
+export function loadLocalTranscript(
+  runDir: string,
+  options: RunArtifactsOptions,
+  fromTail: boolean,
+):
+  | { readonly kind: "ok"; readonly loaded: ReturnType<typeof readTranscriptFile> }
+  | { readonly kind: "missing"; readonly hasResultFile: boolean }
+  | { readonly kind: "error"; readonly response: RouteJsonResponse } {
+  const txCheck = resolveContainedFile(runDir, "canonical-transcript.v1.jsonl");
+  if (txCheck.kind === "escape") {
+    return {
+      kind: "error",
+      response: errorResponse(
+        403,
+        "FORBIDDEN_POLICY",
+        "Forbidden (transcript path escapes run directory)",
+      ),
+    };
+  }
+  if (txCheck.kind !== "ok") {
+    return {
+      kind: "missing",
+      hasResultFile: resolveContainedFile(runDir, "run-result.v1.json").kind === "ok",
+    };
+  }
+  try {
+    const maxBytes = options.maxTranscriptBytes ?? DEFAULT_MAX_TRANSCRIPT_BYTES;
+    const maxLines = options.maxTranscriptLines ?? DEFAULT_MAX_TRANSCRIPT_LINES;
+    return {
+      kind: "ok",
+      loaded: readTranscriptFile(txCheck.realPath, maxBytes, maxLines, fromTail),
+    };
+  } catch {
+    return {
+      kind: "error",
+      response: errorResponse(404, "NOT_FOUND", "Run transcript unreadable"),
+    };
+  }
+}
+
+export function loadLocalResult(
+  runDir: string,
+  options: RunArtifactsOptions,
+):
+  | { readonly kind: "ok"; readonly result: Record<string, unknown> }
+  | { readonly kind: "missing" }
+  | { readonly kind: "error"; readonly response: RouteJsonResponse } {
+  const resCheck = resolveContainedFile(runDir, "run-result.v1.json");
+  if (resCheck.kind === "escape") {
+    return {
+      kind: "error",
+      response: errorResponse(
+        403,
+        "FORBIDDEN_POLICY",
+        "Forbidden (result path escapes run directory)",
+      ),
+    };
+  }
+  if (resCheck.kind !== "ok") return { kind: "missing" };
+  const parsed = parseRunResultFile(
+    resCheck.realPath,
+    options.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES,
+  );
+  return parsed.ok
+    ? { kind: "ok", result: parsed.result }
+    : { kind: "error", response: parsed.response };
 }
 
 function collectEventsByRun(options: RunArtifactsOptions): Map<string, Record<string, unknown>[]> {

@@ -4,6 +4,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { compactObject } from "./guards.ts";
 import { sanitizeEntityPair } from "./telemetry-entity.ts";
 import {
   asObj,
@@ -30,6 +31,7 @@ const NON_OUTCOME_EVENT_KINDS = new Set([
   "pr-merge",
   "perf-check",
   "runner-queue-wait",
+  "runner-billing",
   "main-branch-ci",
   "main-branch-ci-coverage",
   "main-branch-coverage",
@@ -48,45 +50,29 @@ function readNormalizedUsage(
   );
 }
 
-/**
- * Normalize schema JSON/JSONL records (`run-result`, `lifecycle-event`, `otel`)
- * and artifact telemetry into canonical console records.
- */
-export function normalizeConsoleTelemetryRecord(
-  rec: Record<string, unknown>,
-): Record<string, unknown> {
-  if (Array.isArray(rec.resourceSpans)) return rec;
-  if (typeof rec.kind === "string" && NON_OUTCOME_EVENT_KINDS.has(rec.kind)) {
-    return rec;
-  }
-  if (
+function isRunResultPayload(rec: Record<string, unknown>): boolean {
+  return (
     rec.schemaVersion === 1 &&
     typeof rec.runId === "string" &&
     typeof rec.stage === "string" &&
     asObj(rec.usage) !== null &&
     asObj(rec.cost) !== null
-  ) {
-    return normalizeRunResultRecord(rec);
-  }
-  if (
+  );
+}
+
+function isLifecycleEventPayload(rec: Record<string, unknown>): boolean {
+  return (
     typeof rec.eventType === "string" &&
     typeof rec.traceparent === "string" &&
     asObj(rec.runRef) !== null
-  ) {
-    return normalizeLifecycleEventRecord(rec);
-  }
+  );
+}
 
-  const tokenUsage = asObj(rec.tokenUsage);
-  const existingUsage = asObj(rec.usage);
-  const isOutcomeLike =
-    rec.kind === "lane-outcome" ||
-    tokenUsage !== null ||
-    existingUsage !== null ||
-    rec.credential !== undefined;
-  if (!isOutcomeLike) return rec;
-
-  const usage = readNormalizedUsage(rec, existingUsage, tokenUsage);
-  const costUsd = readNonNegNum(rec.costUsd, rec.cost_usd, tokenUsage?.costUsd);
+function normalizeOutcomeLikeRecord(
+  rec: Record<string, unknown>,
+  existingUsage: Record<string, unknown> | null,
+  tokenUsage: Record<string, unknown> | null,
+): Record<string, unknown> {
   const credentialKind = normalizeCredentialKindField(rec);
   const costSource =
     readTrimmedStr(
@@ -95,23 +81,12 @@ export function normalizeConsoleTelemetryRecord(
       asObj(rec.cost)?.source,
       tokenUsage?.costSource,
     ) ?? (credentialKind === "oauth-token" ? "subscription-included" : undefined);
-  const credential = normalizeCredentialField(rec);
-  const harness = readTrimmedStr(rec.harness);
-  const stopReason = readTrimmedStr(rec.stopReason, rec.stop_reason);
   const fallbackReason = readTrimmedStr(
     rec.fallbackReason,
     rec.fallback_reason,
     asObj(rec.fallback)?.reason,
   );
-  const failureClass = readTrimmedStr(rec.failureClass, rec.failure_class, rec.class);
-  const handoffReason = readTrimmedStr(rec.handoffReason, rec.handoff_reason, fallbackReason);
-  const githubCalls = readNonNegNum(rec.githubCalls, rec.github_calls);
-  const shellFailed = readNonNegNum(rec.shellFailed, rec.shell_failed);
-  const turns = readNonNegNum(rec.turns, rec.num_turns, rec.turnsUsed);
-  const maxTurns = readNonNegNum(rec.maxTurns, rec.max_turns);
-  const models = normalizeModelsField(rec);
   const laneStr = readTrimmedStr(rec.lane, rec.capability, rec.stage) ?? "";
-  const inferredCategory = inferSpendCategory(rec, laneStr);
   const sanitizedEntity = sanitizeEntityPair(
     readTrimmedStr(rec.entityKind),
     readTrimmedStr(rec.entityId) ??
@@ -123,26 +98,52 @@ export function normalizeConsoleTelemetryRecord(
   delete next.credential;
   delete next.entityKind;
   delete next.entityId;
-  next.kind = typeof rec.kind === "string" ? rec.kind : "lane-outcome";
-  if (usage !== undefined) next.usage = usage;
-  if (costUsd !== undefined) next.costUsd = costUsd;
-  if (costSource !== undefined) next.costSource = costSource;
-  if (credential !== undefined) next.credential = credential;
-  if (credentialKind !== undefined) next.credentialKind = credentialKind;
-  if (harness !== undefined) next.harness = harness;
-  if (stopReason !== undefined) next.stopReason = stopReason;
-  if (fallbackReason !== undefined) next.fallbackReason = fallbackReason;
-  if (failureClass !== undefined) next.failureClass = failureClass;
-  if (typeof rec.handoff === "boolean") next.handoff = rec.handoff;
-  if (handoffReason !== undefined) next.handoffReason = handoffReason;
-  if (githubCalls !== undefined) next.githubCalls = githubCalls;
-  if (shellFailed !== undefined) next.shellFailed = shellFailed;
-  if (rec.windows !== undefined) next.windows = rec.windows;
-  if (turns !== undefined) next.turns = turns;
-  if (maxTurns !== undefined) next.maxTurns = maxTurns;
-  if (models !== undefined) next.models = models;
-  if (inferredCategory !== undefined) next.spendCategory = inferredCategory;
-  if (sanitizedEntity.entityKind !== undefined) next.entityKind = sanitizedEntity.entityKind;
-  if (sanitizedEntity.entityId !== undefined) next.entityId = sanitizedEntity.entityId;
-  return Object.freeze(next);
+  return Object.freeze({
+    ...next,
+    kind: typeof rec.kind === "string" ? rec.kind : "lane-outcome",
+    ...compactObject({
+      usage: readNormalizedUsage(rec, existingUsage, tokenUsage),
+      costUsd: readNonNegNum(rec.costUsd, rec.cost_usd, tokenUsage?.costUsd),
+      costSource,
+      credential: normalizeCredentialField(rec),
+      credentialKind,
+      harness: readTrimmedStr(rec.harness),
+      stopReason: readTrimmedStr(rec.stopReason, rec.stop_reason),
+      fallbackReason,
+      failureClass: readTrimmedStr(rec.failureClass, rec.failure_class, rec.class),
+      handoff: typeof rec.handoff === "boolean" ? rec.handoff : undefined,
+      handoffReason: readTrimmedStr(rec.handoffReason, rec.handoff_reason, fallbackReason),
+      githubCalls: readNonNegNum(rec.githubCalls, rec.github_calls),
+      shellFailed: readNonNegNum(rec.shellFailed, rec.shell_failed),
+      windows: rec.windows,
+      turns: readNonNegNum(rec.turns, rec.num_turns, rec.turnsUsed),
+      maxTurns: readNonNegNum(rec.maxTurns, rec.max_turns),
+      models: normalizeModelsField(rec),
+      spendCategory: inferSpendCategory(rec, laneStr),
+      entityKind: sanitizedEntity.entityKind,
+      entityId: sanitizedEntity.entityId,
+    }),
+  });
+}
+
+/**
+ * Normalize schema JSON/JSONL records (`run-result`, `lifecycle-event`, `otel`)
+ * and artifact telemetry into canonical console records.
+ */
+export function normalizeConsoleTelemetryRecord(
+  rec: Record<string, unknown>,
+): Record<string, unknown> {
+  if (Array.isArray(rec.resourceSpans)) return rec;
+  if (typeof rec.kind === "string" && NON_OUTCOME_EVENT_KINDS.has(rec.kind)) return rec;
+  if (isRunResultPayload(rec)) return normalizeRunResultRecord(rec);
+  if (isLifecycleEventPayload(rec)) return normalizeLifecycleEventRecord(rec);
+
+  const tokenUsage = asObj(rec.tokenUsage);
+  const existingUsage = asObj(rec.usage);
+  const isOutcomeLike =
+    rec.kind === "lane-outcome" ||
+    tokenUsage !== null ||
+    existingUsage !== null ||
+    rec.credential !== undefined;
+  return isOutcomeLike ? normalizeOutcomeLikeRecord(rec, existingUsage, tokenUsage) : rec;
 }

@@ -3,6 +3,7 @@
  * Zero I/O.
  */
 
+import { compactObject } from "../../shared/guards.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
 import { sanitizeEntityPair } from "../../shared/telemetry-entity.ts";
 import { normalizeConsoleTelemetryRecord } from "../../shared/telemetry-normalizer.ts";
@@ -15,6 +16,31 @@ import type {
 const NANOS_PER_MS = 1_000_000n;
 const MAX_ECMA_TIME_MS = 8.64e15;
 const OTLP_ERROR_STATUS_CODE = 2;
+
+export interface QueryTracesOptions {
+  readonly traceId?: string;
+  readonly entityKind?: string;
+  readonly entityId?: string | number;
+  readonly observedAt?: string;
+}
+
+export interface RenderTraceOptions {
+  readonly pretty?: boolean;
+  readonly ndjson?: boolean;
+}
+
+type SpanSourceKind = "otlp" | "lane-outcome";
+
+interface DedupedSpanEntry {
+  readonly source: SpanSourceKind;
+  readonly node: TraceSpanNode;
+}
+
+type TraceSpanMap = Map<string, Map<string, DedupedSpanEntry>>;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
 
 function parseUnixNanoMs(raw: unknown): number | null {
   if (typeof raw === "number") {
@@ -33,20 +59,12 @@ function parseUnixNanoMs(raw: unknown): number | null {
   }
 }
 
-export interface QueryTracesOptions {
-  readonly traceId?: string;
-  readonly entityKind?: string;
-  readonly entityId?: string | number;
-  readonly observedAt?: string;
-}
-
-export interface RenderTraceOptions {
-  readonly pretty?: boolean;
-  readonly ndjson?: boolean;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
+function readOtlpAttrValue(val: Record<string, unknown>): string | null {
+  if (typeof val.stringValue === "string") return val.stringValue;
+  if (val.intValue !== undefined) return String(val.intValue);
+  if (val.doubleValue !== undefined) return String(val.doubleValue);
+  if (val.boolValue !== undefined) return String(val.boolValue);
+  return null;
 }
 
 /**
@@ -57,27 +75,23 @@ function readOtlpAttributes(attrs: unknown): Record<string, string> {
   if (!Array.isArray(attrs)) return out;
   for (const entry of attrs) {
     const rec = asRecord(entry);
-    if (!rec) continue;
-    const key = typeof rec.key === "string" ? rec.key : "";
-    const val = asRecord(rec.value);
+    const key = typeof rec?.key === "string" ? rec.key : "";
+    const val = asRecord(rec?.value);
     if (!key || !val) continue;
-    if (typeof val.stringValue === "string") out[key] = val.stringValue;
-    else if (val.intValue !== undefined) out[key] = String(val.intValue);
-    else if (val.doubleValue !== undefined) out[key] = String(val.doubleValue);
-    else if (val.boolValue !== undefined) out[key] = String(val.boolValue);
+    const parsed = readOtlpAttrValue(val);
+    if (parsed !== null) out[key] = parsed;
   }
   return out;
 }
 
-type SpanSourceKind = "otlp" | "lane-outcome";
-
-interface DedupedSpanEntry {
-  readonly source: SpanSourceKind;
-  readonly node: TraceSpanNode;
-}
-
 function isPositiveDuration(value: number | null): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function pickMergedDuration(primary: number | null, secondary: number | null): number | null {
+  if (isPositiveDuration(primary)) return primary;
+  if (isPositiveDuration(secondary)) return secondary;
+  return primary ?? secondary;
 }
 
 function mergeSpanNodes(
@@ -88,17 +102,7 @@ function mergeSpanNodes(
   const preferIncoming = existing.source === "lane-outcome" && incomingSource === "otlp";
   const primary = preferIncoming ? incoming : existing.node;
   const secondary = preferIncoming ? existing.node : incoming;
-
-  const durationMs = isPositiveDuration(primary.durationMs)
-    ? primary.durationMs
-    : isPositiveDuration(secondary.durationMs)
-      ? secondary.durationMs
-      : (primary.durationMs ?? secondary.durationMs);
   const status = primary.status && primary.status !== "unknown" ? primary.status : secondary.status;
-  const entityKind = primary.entityKind ?? secondary.entityKind;
-  const entityId = primary.entityId ?? secondary.entityId;
-  const repository = primary.repository ?? secondary.repository;
-  const runId = primary.runId ?? secondary.runId;
 
   return {
     source: existing.source === "otlp" || incomingSource === "otlp" ? "otlp" : "lane-outcome",
@@ -109,14 +113,167 @@ function mergeSpanNodes(
       stage: primary.stage || secondary.stage,
       lane: primary.lane || secondary.lane,
       status,
-      durationMs,
+      durationMs: pickMergedDuration(primary.durationMs, secondary.durationMs),
       recordedAt: primary.recordedAt || secondary.recordedAt,
-      ...(repository ? { repository } : {}),
-      ...(runId ? { runId } : {}),
-      ...(entityKind ? { entityKind } : {}),
-      ...(entityId ? { entityId } : {}),
+      ...compactObject({
+        repository: primary.repository ?? secondary.repository,
+        runId: primary.runId ?? secondary.runId,
+        entityKind: primary.entityKind ?? secondary.entityKind,
+        entityId: primary.entityId ?? secondary.entityId,
+      }),
     }),
   };
+}
+
+function recordDedupedSpan(
+  byTrace: TraceSpanMap,
+  traceId: string,
+  source: SpanSourceKind,
+  node: TraceSpanNode,
+): void {
+  let traceSpans = byTrace.get(traceId);
+  if (!traceSpans) {
+    traceSpans = new Map<string, DedupedSpanEntry>();
+    byTrace.set(traceId, traceSpans);
+  }
+  const existing = traceSpans.get(node.spanId);
+  traceSpans.set(node.spanId, existing ? mergeSpanNodes(existing, source, node) : { source, node });
+}
+
+function readOtlpSpanDurationMs(
+  attrs: Readonly<Record<string, string>>,
+  startMs: number | null,
+  endMs: number | null,
+): number | null {
+  if (startMs !== null && endMs !== null && endMs >= startMs) return endMs - startMs;
+  const raw = attrs["automation.duration_ms"];
+  if (raw === undefined) return null;
+  const num = Number(raw);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+function readOtlpRepository(
+  attrs: Readonly<Record<string, string>>,
+  rsAttrs: Readonly<Record<string, string>>,
+): string | undefined {
+  const repoAttr =
+    attrs["automation.repository"] ??
+    attrs["vcs.repository.name"] ??
+    rsAttrs["automation.repository"] ??
+    rsAttrs["vcs.repository.name"];
+  const trimmed = typeof repoAttr === "string" ? repoAttr.trim() : "";
+  return trimmed || undefined;
+}
+
+function readNonEmptyStr(val: unknown): string | undefined {
+  return typeof val === "string" && val.trim() !== "" ? val.trim() : undefined;
+}
+
+function buildOtlpSpanEntry(
+  sp: Record<string, unknown>,
+  rsAttrs: Readonly<Record<string, string>>,
+): { readonly traceId: string; readonly node: TraceSpanNode } | null {
+  if (typeof sp.traceId !== "string" || typeof sp.spanId !== "string") return null;
+  const attrs = readOtlpAttributes(sp.attributes);
+  const startMs = parseUnixNanoMs(sp.startTimeUnixNano);
+  const endMs = parseUnixNanoMs(sp.endTimeUnixNano);
+  const spStatus = asRecord(sp.status);
+  const runIdAttr = attrs["automation.run_id"] ?? attrs["cicd.pipeline.run.id"];
+  const entity = sanitizeEntityPair(
+    attrs["automation.entity.kind"],
+    attrs["automation.entity.id"],
+    runIdAttr,
+  );
+  const status =
+    attrs["automation.status"] ??
+    attrs["cicd.pipeline.task.run.result"] ??
+    (spStatus?.code === OTLP_ERROR_STATUS_CODE ? "failure" : "success");
+
+  return {
+    traceId: sp.traceId,
+    node: Object.freeze({
+      spanId: sp.spanId,
+      parentSpanId: readNonEmptyStr(sp.parentSpanId) ?? null,
+      name: typeof sp.name === "string" ? sp.name : "span",
+      stage: attrs["automation.stage"] ?? attrs["cicd.pipeline.stage"] ?? "",
+      lane:
+        attrs["automation.lane"] ??
+        attrs["automation.capability"] ??
+        attrs["cicd.pipeline.task.name"] ??
+        "",
+      status,
+      durationMs: readOtlpSpanDurationMs(attrs, startMs, endMs),
+      recordedAt: endMs !== null && Number.isFinite(endMs) ? new Date(endMs).toISOString() : "",
+      ...compactObject({
+        repository: readOtlpRepository(attrs, rsAttrs),
+        runId: runIdAttr || undefined,
+        entityKind: entity.entityKind || undefined,
+        entityId: entity.entityId || undefined,
+      }),
+    }),
+  };
+}
+
+function collectOtlpScopeSpans(
+  scopes: readonly unknown[],
+  rsAttrs: Readonly<Record<string, string>>,
+  byTrace: TraceSpanMap,
+): void {
+  for (const ssEntry of scopes) {
+    const ss = asRecord(ssEntry);
+    const spans = Array.isArray(ss?.spans) ? ss.spans : [];
+    for (const spEntry of spans) {
+      const sp = asRecord(spEntry);
+      const built = sp ? buildOtlpSpanEntry(sp, rsAttrs) : null;
+      if (built) recordDedupedSpan(byTrace, built.traceId, "otlp", built.node);
+    }
+  }
+}
+
+function collectOtlpResourceSpans(resourceSpans: readonly unknown[], byTrace: TraceSpanMap): void {
+  for (const rsEntry of resourceSpans) {
+    const rs = asRecord(rsEntry);
+    const rsAttrs = readOtlpAttributes(asRecord(rs?.resource)?.attributes);
+    if (Array.isArray(rs?.scopeSpans)) {
+      collectOtlpScopeSpans(rs.scopeSpans, rsAttrs, byTrace);
+    }
+  }
+}
+
+function collectLaneOutcomeSpan(rec: Record<string, unknown>, byTrace: TraceSpanMap): void {
+  const normalized = normalizeConsoleTelemetryRecord(rec);
+  if (
+    normalized.kind !== "lane-outcome" ||
+    typeof normalized.traceId !== "string" ||
+    typeof normalized.spanId !== "string"
+  ) {
+    return;
+  }
+  const runId =
+    normalized.runId !== undefined && normalized.runId !== null
+      ? String(normalized.runId)
+      : undefined;
+  recordDedupedSpan(
+    byTrace,
+    normalized.traceId,
+    "lane-outcome",
+    Object.freeze({
+      spanId: normalized.spanId,
+      parentSpanId: readNonEmptyStr(normalized.parentSpanId) ?? null,
+      name: `lane-outcome.${String(normalized.lane ?? "unknown")}`,
+      stage: typeof normalized.stage === "string" ? normalized.stage : "",
+      lane: typeof normalized.lane === "string" ? normalized.lane : "",
+      status: typeof normalized.outcome === "string" ? normalized.outcome : "unknown",
+      durationMs: typeof normalized.durationMs === "number" ? normalized.durationMs : null,
+      recordedAt: typeof normalized.recordedAt === "string" ? normalized.recordedAt : "",
+      ...compactObject({
+        repository: readNonEmptyStr(normalized.repository),
+        runId,
+        entityKind: typeof normalized.entityKind === "string" ? normalized.entityKind : undefined,
+        entityId: typeof normalized.entityId === "string" ? normalized.entityId : undefined,
+      }),
+    }),
+  );
 }
 
 /**
@@ -124,137 +281,16 @@ function mergeSpanNodes(
  * deduplicating paired records that share `(traceId, spanId)`.
  */
 function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanNode[]> {
-  const byTrace = new Map<string, Map<string, DedupedSpanEntry>>();
-
-  const pushSpan = (traceId: string, source: SpanSourceKind, node: TraceSpanNode): void => {
-    let traceSpans = byTrace.get(traceId);
-    if (!traceSpans) {
-      traceSpans = new Map<string, DedupedSpanEntry>();
-      byTrace.set(traceId, traceSpans);
-    }
-    const existing = traceSpans.get(node.spanId);
-    if (existing) {
-      traceSpans.set(node.spanId, mergeSpanNodes(existing, source, node));
-    } else {
-      traceSpans.set(node.spanId, { source, node });
-    }
-  };
-
+  const byTrace: TraceSpanMap = new Map();
   for (const rawRec of records) {
     const rec = asRecord(rawRec);
     if (!rec) continue;
     if (Array.isArray(rec.resourceSpans)) {
-      for (const rsEntry of rec.resourceSpans) {
-        const rs = asRecord(rsEntry);
-        const rsAttrs = readOtlpAttributes(asRecord(rs?.resource)?.attributes);
-        const scopes = Array.isArray(rs?.scopeSpans) ? rs.scopeSpans : [];
-        for (const ssEntry of scopes) {
-          const ss = asRecord(ssEntry);
-          const spans = Array.isArray(ss?.spans) ? ss.spans : [];
-          for (const spEntry of spans) {
-            const sp = asRecord(spEntry);
-            if (!sp || typeof sp.traceId !== "string" || typeof sp.spanId !== "string") {
-              continue;
-            }
-            const attrs = readOtlpAttributes(sp.attributes);
-            const repoAttr =
-              attrs["automation.repository"] ??
-              attrs["vcs.repository.name"] ??
-              rsAttrs["automation.repository"] ??
-              rsAttrs["vcs.repository.name"];
-            const otlpRepo =
-              typeof repoAttr === "string" && repoAttr.trim() !== "" ? repoAttr.trim() : undefined;
-            const startMs = parseUnixNanoMs(sp.startTimeUnixNano);
-            const endMs = parseUnixNanoMs(sp.endTimeUnixNano);
-            const spanDurationMs =
-              startMs !== null && endMs !== null && endMs >= startMs ? endMs - startMs : null;
-            const rawAttrDur =
-              attrs["automation.duration_ms"] === undefined
-                ? Number.NaN
-                : Number(attrs["automation.duration_ms"]);
-            const attrDurationMs =
-              Number.isFinite(rawAttrDur) && rawAttrDur >= 0 ? rawAttrDur : null;
-            const durationMs = spanDurationMs ?? attrDurationMs;
-            const spStatus = asRecord(sp.status);
-            const runIdAttr = attrs["automation.run_id"] ?? attrs["cicd.pipeline.run.id"];
-            const entity = sanitizeEntityPair(
-              attrs["automation.entity.kind"],
-              attrs["automation.entity.id"],
-              runIdAttr,
-            );
-            pushSpan(
-              sp.traceId,
-              "otlp",
-              Object.freeze({
-                spanId: sp.spanId,
-                parentSpanId:
-                  typeof sp.parentSpanId === "string" && sp.parentSpanId !== ""
-                    ? sp.parentSpanId
-                    : null,
-                name: typeof sp.name === "string" ? sp.name : "span",
-                stage: attrs["automation.stage"] ?? attrs["cicd.pipeline.stage"] ?? "",
-                lane:
-                  attrs["automation.lane"] ??
-                  attrs["automation.capability"] ??
-                  attrs["cicd.pipeline.task.name"] ??
-                  "",
-                status:
-                  attrs["automation.status"] ??
-                  attrs["cicd.pipeline.task.run.result"] ??
-                  (spStatus?.code === OTLP_ERROR_STATUS_CODE ? "failure" : "success"),
-                durationMs,
-                recordedAt:
-                  endMs !== null && Number.isFinite(endMs) ? new Date(endMs).toISOString() : "",
-                ...(otlpRepo ? { repository: otlpRepo } : {}),
-                ...(runIdAttr ? { runId: runIdAttr } : {}),
-                ...(entity.entityKind ? { entityKind: entity.entityKind } : {}),
-                ...(entity.entityId ? { entityId: entity.entityId } : {}),
-              }),
-            );
-          }
-        }
-      }
-      continue;
-    }
-
-    const normalized = normalizeConsoleTelemetryRecord(rec);
-    if (
-      normalized.kind === "lane-outcome" &&
-      typeof normalized.traceId === "string" &&
-      typeof normalized.spanId === "string"
-    ) {
-      const outcomeRepo =
-        typeof normalized.repository === "string" && normalized.repository.trim() !== ""
-          ? normalized.repository.trim()
-          : undefined;
-      pushSpan(
-        normalized.traceId,
-        "lane-outcome",
-        Object.freeze({
-          spanId: normalized.spanId,
-          parentSpanId:
-            typeof normalized.parentSpanId === "string" && normalized.parentSpanId !== ""
-              ? normalized.parentSpanId
-              : null,
-          name: `lane-outcome.${String(normalized.lane ?? "unknown")}`,
-          stage: typeof normalized.stage === "string" ? normalized.stage : "",
-          lane: typeof normalized.lane === "string" ? normalized.lane : "",
-          status: typeof normalized.outcome === "string" ? normalized.outcome : "unknown",
-          durationMs: typeof normalized.durationMs === "number" ? normalized.durationMs : null,
-          recordedAt: typeof normalized.recordedAt === "string" ? normalized.recordedAt : "",
-          ...(outcomeRepo ? { repository: outcomeRepo } : {}),
-          ...(normalized.runId !== undefined && normalized.runId !== null
-            ? { runId: String(normalized.runId) }
-            : {}),
-          ...(typeof normalized.entityKind === "string"
-            ? { entityKind: normalized.entityKind }
-            : {}),
-          ...(typeof normalized.entityId === "string" ? { entityId: normalized.entityId } : {}),
-        }),
-      );
+      collectOtlpResourceSpans(rec.resourceSpans, byTrace);
+    } else {
+      collectLaneOutcomeSpan(rec, byTrace);
     }
   }
-
   const out = new Map<string, TraceSpanNode[]>();
   for (const [traceId, spanMap] of byTrace.entries()) {
     out.set(
@@ -263,6 +299,25 @@ function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanN
     );
   }
   return out;
+}
+
+function matchesEntityFilter(
+  spans: readonly TraceSpanNode[],
+  entityKind: string | undefined,
+  entityId: string | number | undefined,
+): boolean {
+  const targetKind = entityKind || null;
+  const targetId = entityId !== undefined && String(entityId) !== "" ? String(entityId) : null;
+  if (targetKind !== null && targetId !== null) {
+    return spans.some((s) => s.entityKind === targetKind && s.entityId === targetId);
+  }
+  if (targetKind !== null) {
+    return spans.some((s) => s.entityKind === targetKind);
+  }
+  if (targetId !== null) {
+    return spans.some((s) => s.entityId === targetId);
+  }
+  return true;
 }
 
 /**
@@ -287,28 +342,16 @@ export function queryTraces(
         a.recordedAt.localeCompare(b.recordedAt) ||
         a.spanId.localeCompare(b.spanId),
     );
+    if (!matchesEntityFilter(spans, options.entityKind, options.entityId)) continue;
+
     const firstWithEntity = spans.find(
       (s) => s.entityKind !== undefined && s.entityId !== undefined,
     );
-    const entityKind = firstWithEntity?.entityKind ?? null;
-    const entityId = firstWithEntity?.entityId ?? null;
-
-    if (options.entityKind && !spans.some((s) => s.entityKind === options.entityKind)) {
-      continue;
-    }
-    if (
-      options.entityId !== undefined &&
-      String(options.entityId) !== "" &&
-      !spans.some((s) => s.entityId === String(options.entityId))
-    ) {
-      continue;
-    }
-
     traces.push(
       Object.freeze({
         traceId,
-        entityKind,
-        entityId,
+        entityKind: firstWithEntity?.entityKind ?? null,
+        entityId: firstWithEntity?.entityId ?? null,
         spanCount: spans.length,
         spans: Object.freeze(spans),
       }),

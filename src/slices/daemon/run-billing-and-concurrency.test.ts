@@ -1,0 +1,294 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
+import { analyzeBottlenecks } from "../bottlenecks/index.ts";
+import { buildDashboardViewModel, renderAutomationDashboardHtml } from "../dashboard/index.ts";
+import { createConcurrencyWindowTracker } from "./concurrency-window.ts";
+import { createGitHubEtagClient, createTelemetryCollector } from "./index.ts";
+import { createRunBillingFetcher, parseRunTimingBilling } from "./run-billing-fetcher.ts";
+
+test("concurrency window tracks rolling multi-cycle per-repo samples so one busy cycle does not alert 100%", () => {
+  const tracker = createConcurrencyWindowTracker(4);
+  const busySnap = [
+    {
+      owner: "acme",
+      repo: "api",
+      observedAt: "2026-12-21T10:00:00Z",
+      prs: [],
+      activeWipSlots: 3,
+      maxConcurrent: 3,
+    },
+  ];
+  const idleSnap = [
+    {
+      owner: "acme",
+      repo: "api",
+      observedAt: "2026-12-21T10:05:00Z",
+      prs: [],
+      activeWipSlots: 0,
+      maxConcurrent: 3,
+    },
+  ];
+
+  const cycle1 = tracker.record(busySnap, "2026-12-21T10:00:00Z");
+  const bn1 = analyzeBottlenecks({ events: cycle1, observedAt: "2026-12-21T10:00:00Z" });
+  assert.ok(bn1.bottlenecks.some((b) => b.id === "kpi-concurrency-saturation"));
+
+  const cycle2 = tracker.record(idleSnap, "2026-12-21T10:05:00Z");
+  const bn2 = analyzeBottlenecks({ events: cycle2, observedAt: "2026-12-21T10:05:00Z" });
+  assert.equal(
+    bn2.bottlenecks.some((b) => b.id === "kpi-concurrency-saturation"),
+    false,
+    "1 busy cycle followed by 1 idle cycle is 50%, must not alert sustained saturation",
+  );
+
+  const cycle3 = tracker.record(idleSnap, "2026-12-21T10:10:00Z");
+  const repoSamples = cycle3.filter(
+    (e) => e.kind === "concurrency-sample" && e.scope === "repo" && e.repository === "acme/api",
+  );
+  assert.equal(repoSamples.length, 3);
+});
+
+test("parseRunTimingBilling and createRunBillingFetcher cache completed run timings and roll up into KPI spend", async () => {
+  assert.equal(parseRunTimingBilling(null), null);
+  assert.equal(parseRunTimingBilling({ billable: {} }), null);
+  const parsed = parseRunTimingBilling({
+    billable: {
+      UBUNTU: { total_ms: 180_000, jobs: 2 },
+      MACOS: { total_ms: 60_000, jobs: 1 },
+    },
+    run_duration_ms: 210_000,
+  });
+  assert.equal(parsed?.totalBillableMs, 240_000);
+  assert.deepEqual(parsed?.byOs, { UBUNTU: 180_000, MACOS: 60_000 });
+
+  let timingFetches = 0;
+  const client = createGitHubEtagClient({
+    token: "ghs_test_billing",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.endsWith("/actions/runs/701/timing")) {
+        timingFetches += 1;
+        return Response.json({
+          billable: { UBUNTU: { total_ms: 120_000, jobs: 1 } },
+          run_duration_ms: 125_000,
+        });
+      }
+      if (target.endsWith("/actions/runs/702/timing")) {
+        timingFetches += 1;
+        return new Response("Not Found", { status: 404 });
+      }
+      if (target.includes("/actions/runs?per_page=")) {
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 701,
+              name: "Checks",
+              path: ".github/workflows/pr-require-checks.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              run_started_at: "2026-12-21T10:00:05Z",
+              updated_at: "2026-12-21T10:02:05Z",
+            },
+            {
+              id: 702,
+              name: "Other",
+              path: ".github/workflows/pr-require-checks.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              run_started_at: "2026-12-21T10:00:05Z",
+              updated_at: "2026-12-21T10:01:05Z",
+            },
+          ],
+        });
+      }
+      if (target.includes("/actions/artifacts")) return Response.json({ artifacts: [] });
+      if (target.includes("/pulls?state=closed")) return Response.json([]);
+      return new Response("Not Found", { status: 404 });
+    },
+  });
+
+  const fetcher = createRunBillingFetcher(client);
+  const runs = [
+    { id: 701, status: "completed", conclusion: "success" },
+    { id: 702, status: "completed", conclusion: "success" },
+    { id: 703, status: "completed", conclusion: "skipped" },
+  ];
+  const first = await fetcher.collectForRuns({
+    owner: "acme",
+    repo: "api",
+    repoKey: "acme/api",
+    runs,
+  });
+  assert.equal(first.get(701)?.totalBillableMs, 120_000);
+  assert.equal(first.has(702), false);
+  assert.equal(timingFetches, 2);
+
+  const second = await fetcher.collectForRuns({
+    owner: "acme",
+    repo: "api",
+    repoKey: "acme/api",
+    runs,
+  });
+  assert.equal(second.get(701)?.totalBillableMs, 120_000);
+  assert.equal(timingFetches, 2, "completed run timings must stay permanently cached");
+
+  const collector = createTelemetryCollector({ client, collectRunnerBilling: true });
+  const events = await collector.collectCycle({
+    targets: [{ owner: "acme", repo: "api" }],
+    snapshots: [],
+    observedAt: "2026-12-21T10:05:00Z",
+  });
+  const rollup = computeKpiRollup([...events, ...events], {
+    generatedAt: "2026-12-21T10:05:00Z",
+  });
+  assert.equal(rollup.runnerBilling?.runCount, 1);
+  assert.equal(rollup.runnerBilling?.totalBillableMs, 120_000);
+  assert.deepEqual(rollup.runnerBilling?.byOs, { UBUNTU: { totalMs: 120_000, runs: 1 } });
+
+  const vm = buildDashboardViewModel(rollup, { generatedAt: "2026-12-21T10:05:00Z" });
+  assert.equal(vm.spendBreakdown.runnerBilling?.totalBillableMs, 120_000);
+  const html = renderAutomationDashboardHtml(rollup, { generatedAt: "2026-12-21T10:05:00Z" });
+  assert.match(html, /GitHub Actions Runner Minutes/u);
+  assert.match(html, /2\.0 min/u);
+});
+
+function buildRepoRunsFixture(repoName: string): { readonly workflow_runs: readonly unknown[] } {
+  const base = repoName === "r1" ? 910 : repoName === "r2" ? 920 : 930;
+  return {
+    workflow_runs: [
+      {
+        id: base + 1,
+        run_attempt: 1,
+        name: "Checks",
+        path: ".github/workflows/pr-require-checks.yml",
+        status: "completed",
+        conclusion: "success",
+        created_at: "2026-12-21T10:00:00Z",
+        run_started_at: "2026-12-21T10:00:05Z",
+        updated_at: "2026-12-21T10:01:05Z",
+      },
+      {
+        id: base + 2,
+        run_attempt: 1,
+        name: "Checks",
+        path: ".github/workflows/pr-require-checks.yml",
+        status: "completed",
+        conclusion: "cancelled",
+        created_at: "2026-12-21T10:00:00Z",
+        run_started_at: "2026-12-21T10:00:05Z",
+        updated_at: "2026-12-21T10:01:05Z",
+      },
+    ],
+  };
+}
+
+function resolveTimingMs(target: string, billingMs: number): number {
+  if (target.endsWith("/801/timing")) return billingMs;
+  if (target.endsWith("/802/timing")) return 45_000;
+  return 30_000;
+}
+
+test("runBillingFetcher refreshes on rerun attempts, includes cancelled runs, and shares cycle budget across repos", async () => {
+  let attemptFetches = 0;
+  let billingMs = 60_000;
+  const client = createGitHubEtagClient({
+    token: "ghs_test_rerun",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/actions/runs/") && target.endsWith("/timing")) {
+        attemptFetches += 1;
+        return Response.json({
+          billable: { UBUNTU: { total_ms: resolveTimingMs(target, billingMs), jobs: 1 } },
+        });
+      }
+      if (target.includes("/actions/runs?per_page=")) {
+        const repoMatch = /\/repos\/acme\/([^/]+)\//u.exec(target);
+        return Response.json(buildRepoRunsFixture(repoMatch?.[1] ?? "r3"));
+      }
+      if (target.includes("/actions/artifacts")) return Response.json({ artifacts: [] });
+      if (target.includes("/pulls?state=closed")) return Response.json([]);
+      return new Response("Not Found", { status: 404 });
+    },
+  });
+
+  const fetcher = createRunBillingFetcher(client);
+  const first = await fetcher.collectForRuns({
+    owner: "acme",
+    repo: "api",
+    repoKey: "acme/api",
+    runs: [
+      { id: 801, run_attempt: 1, status: "completed", conclusion: "success" },
+      { id: 802, run_attempt: 1, status: "completed", conclusion: "cancelled" },
+    ],
+  });
+  assert.equal(first.get(801)?.totalBillableMs, 60_000);
+  assert.equal(first.get(802)?.totalBillableMs, 45_000);
+  assert.equal(attemptFetches, 2);
+
+  billingMs = 150_000;
+  const rerun = await fetcher.collectForRuns({
+    owner: "acme",
+    repo: "api",
+    repoKey: "acme/api",
+    runs: [{ id: 801, run_attempt: 2, status: "completed", conclusion: "success" }],
+  });
+  assert.equal(rerun.get(801)?.totalBillableMs, 150_000);
+  assert.equal(attemptFetches, 3);
+
+  attemptFetches = 0;
+  const multiRepoCollector = createTelemetryCollector({
+    client,
+    collectRunnerBilling: true,
+    maxColdBillingFetchesPerCycle: 2,
+  });
+  await multiRepoCollector.collectCycle({
+    targets: [
+      { owner: "acme", repo: "r1" },
+      { owner: "acme", repo: "r2" },
+      { owner: "acme", repo: "r3" },
+    ],
+    snapshots: [],
+    observedAt: "2026-12-21T10:05:00Z",
+  });
+  assert.equal(
+    attemptFetches,
+    2,
+    "cycle-level cold billing budget must cap fetches across all repos",
+  );
+
+  const rerunRollup = computeKpiRollup(
+    [
+      {
+        kind: "runner-billing",
+        repository: "acme/api",
+        runId: 801,
+        runAttempt: 1,
+        totalBillableMs: 60_000,
+        byOs: { UBUNTU: 60_000 },
+      },
+      {
+        kind: "runner-billing",
+        repository: "acme/api",
+        runId: 801,
+        runAttempt: 2,
+        totalBillableMs: 150_000,
+        byOs: { UBUNTU: 150_000 },
+      },
+      {
+        kind: "runner-billing",
+        repository: "acme/api",
+        runId: 801,
+        runAttempt: 1,
+        totalBillableMs: 60_000,
+        byOs: { UBUNTU: 60_000 },
+      },
+    ],
+    { generatedAt: "2026-12-21T10:05:00Z" },
+  );
+  assert.equal(rerunRollup.runnerBilling?.runCount, 1);
+  assert.equal(rerunRollup.runnerBilling?.totalBillableMs, 150_000);
+});

@@ -22,6 +22,22 @@ function parseWholeNumber(raw: string, name: string, min: number): number {
   return parseBoundedInt(raw, name, { min }) ?? min;
 }
 
+export function resolveRunnerBillingFlag(
+  cliFlag: boolean | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+  fileFlag: boolean | undefined,
+): boolean {
+  if (cliFlag) return true;
+  const rawEnv = env.AUTOMATION_CONSOLE_RUNNER_BILLING?.trim().toLowerCase() || "";
+  if (rawEnv) {
+    if (!["on", "off", "true", "false", "1", "0"].includes(rawEnv)) {
+      throw new RangeError(`AUTOMATION_CONSOLE_RUNNER_BILLING must be on or off (got "${rawEnv}")`);
+    }
+    return ["on", "true", "1"].includes(rawEnv);
+  }
+  return Boolean(fileFlag);
+}
+
 /**
  * Resolve live collection defaults: command-line option, then environment, then the
  * `--config` file (`enabled`, `pollIntervalMs`, `budgetReserve`), then built-in defaults.
@@ -103,6 +119,7 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       "events-file": { type: "string" },
       "artifacts-dir": { type: "string" },
       "hil-repo": { type: "string", multiple: true },
+      "runner-billing": { type: "boolean", default: false },
       once: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },

@@ -13,7 +13,12 @@ import {
   spendCategoryTone,
   toneLabel,
 } from "./copy-vocabulary.ts";
-import { formatCompactCount, formatPercent, type MetricTone } from "./formatters.ts";
+import {
+  formatCompactCount,
+  formatDurationMs,
+  formatPercent,
+  type MetricTone,
+} from "./formatters.ts";
 import { renderDistributionBarSvg, renderProportionalBarSvg } from "./micro-viz.ts";
 import { escapeHtml } from "./section-renderers.ts";
 import { renderBadge } from "./ui-primitives.ts";
@@ -220,7 +225,7 @@ function renderLaneSpendTable(spend: SpendBreakdownSummary): string {
     .map((lane) => {
       const failPill = lane.failedRuns > 0 ? renderBadge(lane.failedRuns, "danger") : "0";
       const mtPill = lane.maxTurnsCount > 0 ? renderBadge(lane.maxTurnsCount, "warn") : "0";
-      return `<tr><th scope="row"><code>${escapeHtml(lane.lane)}</code></th><td>${renderBadge(categoryLabel(lane.category), "neutral")}</td><td class="num">${escapeHtml(lane.runs)}</td><td class="num">${failPill}</td><td class="num">${mtPill}</td><td class="num">${escapeHtml(formatCompactCount(lane.inputTokens))} / ${escapeHtml(formatCompactCount(lane.outputTokens))}</td><td class="num">${escapeHtml(formatCompactCount(lane.cacheReadTokens))} / ${escapeHtml(formatCompactCount(lane.cacheCreationTokens))}</td><td class="num">${renderSpendBar(lane.costUsd, maxCost, lane.lane)}</td></tr>`;
+      return `<tr><th scope="row"><code>${escapeHtml(lane.lane)}</code></th><td data-label="Category">${renderBadge(categoryLabel(lane.category), "neutral")}</td><td class="num" data-label="Runs">${escapeHtml(lane.runs)}</td><td class="num" data-label="Failed">${failPill}</td><td class="num" data-label="Turn limits">${mtPill}</td><td class="num" data-label="In / Out">${escapeHtml(formatCompactCount(lane.inputTokens))} / ${escapeHtml(formatCompactCount(lane.outputTokens))}</td><td class="num" data-label="Cache read / Cache write">${escapeHtml(formatCompactCount(lane.cacheReadTokens))} / ${escapeHtml(formatCompactCount(lane.cacheCreationTokens))}</td><td class="num" data-label="Spend (USD)">${renderSpendBar(lane.costUsd, maxCost, lane.lane)}</td></tr>`;
     })
     .join("");
 
@@ -228,7 +233,25 @@ function renderLaneSpendTable(spend: SpendBreakdownSummary): string {
     omitted > 0
       ? `<p class="section-note">${escapeHtml(pluralize(omitted, "zero-spend workflow lane"))} with 0 failures omitted from spend table.</p>`
       : "";
-  return `<div class="table-wrap table-shell" tabindex="0"><table class="matrix"><thead><tr><th scope="col">Lane</th><th scope="col">Category</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Failed</th><th scope="col" class="num">Turn limits</th><th scope="col" class="num">In / Out</th><th scope="col" class="num">Cache read / Cache write</th><th scope="col" class="num">Spend (USD)</th></tr></thead><tbody>${laneRows || '<tr><td colspan="8" class="muted">No lane spend recorded yet</td></tr>'}</tbody></table></div>${note}`;
+  return `<div class="table-wrap table-shell" tabindex="0"><table class="matrix"><caption class="sr-only">Spend by Lane</caption><thead><tr><th scope="col">Lane</th><th scope="col">Category</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Failed</th><th scope="col" class="num">Turn limits</th><th scope="col" class="num">In / Out</th><th scope="col" class="num">Cache read / Cache write</th><th scope="col" class="num">Spend (USD)</th></tr></thead><tbody>${laneRows || '<tr><td colspan="8" class="muted">No lane spend recorded yet</td></tr>'}</tbody></table></div>${note}`;
+}
+
+function renderRunnerBillingCard(spend: SpendBreakdownSummary): string {
+  const billing = spend.runnerBilling;
+  if (!billing || (billing.runCount <= 0 && billing.totalBillableMs <= 0)) return "";
+  const totalMin = (billing.totalBillableMs / 60_000).toFixed(1);
+  const osParts = Object.entries(billing.byOs)
+    .sort((a, b) => b[1].totalMs - a[1].totalMs || a[0].localeCompare(b[0]))
+    .map(([osKey, stats]) => `${osKey}: ${formatDurationMs(stats.totalMs)} (${stats.runs})`);
+  const detail = osParts.length > 0 ? osParts.join(" · ") : "Self-hosted or unbilled runners";
+  return `<article class="check-card" data-spend-category="runner-minutes">
+    <div class="card-head">
+      <span class="card-title">GitHub Actions Runner Minutes</span>
+      ${renderBadge(pluralize(billing.runCount, "run"), "info")}
+    </div>
+    <div class="check-value">${escapeHtml(totalMin)} min (${escapeHtml(formatDurationMs(billing.totalBillableMs))})</div>
+    <div class="muted">${escapeHtml(detail)}</div>
+  </article>`;
 }
 
 export function renderSpendSummaryBento(
@@ -249,7 +272,10 @@ export function renderSpendSummaryBento(
       spend.spendByCategory.maintenance,
       spend.totalCostUsd,
     ),
-  ].join("\n");
+    renderRunnerBillingCard(spend),
+  ]
+    .filter(Boolean)
+    .join("\n");
   return `${renderSpendSplitVisuals(spend)}<div class="spend-category-grid">${categoryCards}</div><div class="spend-waste-grid checks-grid">${renderWasteCards(waste)}</div>`;
 }
 
@@ -274,7 +300,7 @@ export function renderSpendWasteSection(
   const credRows = credEntries
     .map(
       ([cred, stats]) =>
-        `<tr><th scope="row"><code>${escapeHtml(cred)}</code></th><td class="num">${escapeHtml(stats.runs)}</td><td class="num">${escapeHtml(stats.handoffs)}</td><td class="num">${renderSpendBar(stats.costUsd, maxCredCost, cred)}</td></tr>`,
+        `<tr><th scope="row"><code>${escapeHtml(cred)}</code></th><td class="num" data-label="Runs">${escapeHtml(stats.runs)}</td><td class="num" data-label="Handoffs">${escapeHtml(stats.handoffs)}</td><td class="num" data-label="Spend (USD)">${renderSpendBar(stats.costUsd, maxCredCost, cred)}</td></tr>`,
     )
     .join("");
 
@@ -285,7 +311,7 @@ export function renderSpendWasteSection(
   const modelRows = modelEntries
     .map(
       ([model, stats]) =>
-        `<tr><th scope="row"><code>${escapeHtml(model)}</code></th><td class="num">${escapeHtml(stats.runs)}</td><td class="num">${renderSpendBar(stats.costUsd, maxModelCost, model)}</td></tr>`,
+        `<tr><th scope="row"><code>${escapeHtml(model)}</code></th><td class="num" data-label="Runs">${escapeHtml(stats.runs)}</td><td class="num" data-label="Spend (USD)">${renderSpendBar(stats.costUsd, maxModelCost, model)}</td></tr>`,
     )
     .join("");
 
@@ -299,12 +325,14 @@ export function renderSpendWasteSection(
       <div class="spend-split-grid">
         <div class="table-wrap table-shell" tabindex="0">
           <table class="matrix">
+            <caption class="sr-only">Spend by Credential</caption>
             <thead><tr><th scope="col">Credential</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Handoffs</th><th scope="col" class="num">Spend (USD)</th></tr></thead>
             <tbody>${credRows || '<tr><td colspan="4" class="muted">No credential spend recorded yet</td></tr>'}</tbody>
           </table>
         </div>
         <div class="table-wrap table-shell" tabindex="0">
           <table class="matrix">
+            <caption class="sr-only">Spend by Model</caption>
             <thead><tr><th scope="col">Model</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Spend (USD)</th></tr></thead>
             <tbody>${modelRows || '<tr><td colspan="3" class="muted">No model spend recorded yet</td></tr>'}</tbody>
           </table>

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 import { runCli } from "./cli.ts";
-import { resolveCollectionConfig } from "./cli-args.ts";
+import { resolveCollectionConfig, resolveRunnerBillingFlag } from "./cli-args.ts";
 
 test("collection defaults resolve option, then environment, then config file, then built-in default", () => {
   const file = { enabled: true, pollIntervalMs: 90_000, budgetReserve: 300 };
@@ -69,4 +72,115 @@ test("dashboard --serve started with collection off sends no GitHub requests and
   };
   assert.equal(payload.collection, "paused");
   assert.equal(payload.cycleCount, 0);
+});
+
+test("runner billing flag resolves option, env, then config", () => {
+  assert.equal(
+    resolveRunnerBillingFlag(true, { AUTOMATION_CONSOLE_RUNNER_BILLING: "off" }, false),
+    true,
+  );
+  assert.equal(
+    resolveRunnerBillingFlag(false, { AUTOMATION_CONSOLE_RUNNER_BILLING: "on" }, false),
+    true,
+  );
+  assert.equal(resolveRunnerBillingFlag(false, {}, true), true);
+  assert.equal(resolveRunnerBillingFlag(false, {}, false), false);
+  assert.throws(
+    () => resolveRunnerBillingFlag(false, { AUTOMATION_CONSOLE_RUNNER_BILLING: "maybe" }, false),
+    RangeError,
+  );
+});
+
+test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath, and dashboard --serve honors --repo-dir", async () => {
+  const requestedUrls: string[] = [];
+  let gitCalls = 0;
+  const mockFetch: typeof fetch = async (url) => {
+    const target = String(url);
+    requestedUrls.push(target);
+    if (target.includes("/pulls?state=open")) {
+      return new Response("[]", {
+        status: 200,
+        headers: { "content-type": "application/json", etag: '"pulls-etag-1"' },
+      });
+    }
+    if (target.includes("/actions/runs") || target.includes("/actions/artifacts")) {
+      return Response.json({ workflow_runs: [], artifacts: [] });
+    }
+    if (target.includes("/pulls?state=closed")) return Response.json([]);
+    return new Response("Not Found", { status: 404 });
+  };
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-cli-cache-"));
+  const cacheFilePath = path.join(dir, "artifact-cache.jsonl");
+  try {
+    const statusRes = await runCli(["status", "--repo", "acme/api", "--json"], {
+      token: null,
+      fetchImpl: mockFetch,
+      cacheFilePath,
+      runGit: () => {
+        gitCalls += 1;
+        return "";
+      },
+    });
+    assert.equal(statusRes.exitCode, 0);
+    assert.equal(gitCalls, 0, "status subcommand must not audit git worktrees");
+    assert.equal(
+      requestedUrls.some((u) => u.includes("/actions/runs") || u.includes("/actions/artifacts")),
+      false,
+      "status subcommand must not collect live workflow runs or artifacts",
+    );
+    assert.equal(
+      existsSync(path.join(dir, "etag-cache.json")),
+      true,
+      "status subcommand must persist sibling etag-cache.json when cacheFilePath is provided",
+    );
+
+    requestedUrls.length = 0;
+    const bnRes = await runCli(["bottlenecks", "--repo", "acme/api", "--json"], {
+      token: null,
+      fetchImpl: mockFetch,
+      cacheFilePath,
+      runGit: () => {
+        gitCalls += 1;
+        return "";
+      },
+    });
+    assert.equal(bnRes.exitCode, 0);
+    assert.equal(gitCalls, 0, "bottlenecks subcommand must not audit git worktrees");
+    assert.equal(
+      requestedUrls.some((u) => u.includes("/actions/runs")),
+      true,
+      "bottlenecks subcommand should still collect workflow telemetry",
+    );
+
+    const serveRes = await runCli(
+      ["dashboard", "--serve", "--repo", "acme/api", "--repo-dir", dir, "--port", "0", "--json"],
+      {
+        token: null,
+        fetchImpl: mockFetch,
+        env: { AUTOMATION_CONSOLE_ENABLED: "off" },
+        log: () => {},
+        runGit: (_cwd, args) => {
+          if (args[0] === "worktree") {
+            return `worktree ${dir}\nHEAD ${"a".repeat(40)}\nbranch refs/heads/main\n`;
+          }
+          return "";
+        },
+      },
+    );
+    assert.equal(serveRes.exitCode, 0);
+    const meta = JSON.parse(serveRes.stdout) as { readonly url: string };
+    try {
+      const wt = (await (await fetch(`${meta.url}/api/worktrees`)).json()) as {
+        readonly totalWorktrees: number;
+        readonly entries: readonly { readonly path: string }[];
+      };
+      assert.equal(wt.totalWorktrees, 1);
+      assert.equal(wt.entries[0]?.path, dir);
+    } finally {
+      await serveRes.close?.();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

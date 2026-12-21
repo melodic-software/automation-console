@@ -45,6 +45,49 @@ export interface StageProfileConfig {
   readonly workload?: string | undefined;
 }
 
+export interface MutationPartitionRule {
+  readonly name?: string | undefined;
+  readonly paths: readonly string[];
+  readonly excludePaths?: readonly string[] | undefined;
+  readonly setupCommand?: string | undefined;
+  readonly coveringTestCommand?: string | undefined;
+  readonly maxMutants?: number | undefined;
+}
+
+export interface MutationCheckConfig {
+  readonly setupCommand?: string | undefined;
+  readonly coveringTestCommand?: string | undefined;
+  readonly mutateGlobs?: readonly string[] | undefined;
+  readonly excludePaths?: readonly string[] | undefined;
+  readonly partitionRules?: readonly MutationPartitionRule[] | undefined;
+  readonly maxMutants?: number | undefined;
+  readonly maxMutantsPerPartition?: number | undefined;
+  readonly timeoutMs?: number | undefined;
+}
+
+export interface CustomCheckConfig {
+  readonly id: string;
+  readonly command: string;
+  readonly mode?: "advisory" | "enforcing" | undefined;
+  readonly paths?: readonly string[] | undefined;
+}
+
+export interface StatefulVerificationConfig {
+  readonly command: string;
+  readonly mode: "tui" | "web" | "api";
+  readonly seedFlag?: string | undefined;
+}
+
+export interface McpServerConfig {
+  readonly name: string;
+  readonly transport: "stdio" | "http" | "sse";
+  readonly command?: string | undefined;
+  readonly args?: readonly string[] | undefined;
+  readonly url?: string | undefined;
+  readonly envSecretRefs?: readonly string[] | undefined;
+  readonly allowedStages?: readonly string[] | undefined;
+}
+
 export interface StageExecutionConfig {
   readonly enabled?: boolean | undefined;
   readonly harness?: HarnessId | undefined;
@@ -59,6 +102,21 @@ export interface StageExecutionConfig {
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
   readonly prePushSimplify?: boolean | undefined;
+  readonly setupCommand?: string | undefined;
+  readonly coveringTestCommand?: string | undefined;
+  readonly mutateGlobs?: readonly string[] | undefined;
+  readonly excludePaths?: readonly string[] | undefined;
+  readonly partitionRules?: readonly MutationPartitionRule[] | undefined;
+  readonly maxMutants?: number | undefined;
+  readonly maxMutantsPerPartition?: number | undefined;
+  readonly timeoutMs?: number | undefined;
+  readonly maxOpenIssues?: number | undefined;
+  readonly maxProposalsPerRun?: number | undefined;
+  readonly cadenceDays?: number | undefined;
+  readonly labels?: readonly string[] | undefined;
+  readonly telemetrySummaryEnabled?: boolean | undefined;
+  readonly telemetrySummaryPath?: string | undefined;
+  readonly sealPublicKey?: string | undefined;
 }
 
 export interface StagePolicyEntry {
@@ -134,12 +192,16 @@ export interface ResolvedAutomationConfig {
       | Readonly<Record<string, string | number | boolean | readonly string[]>>
       | undefined;
     readonly staticAnalysis?: Readonly<Record<string, unknown>> | undefined;
+    readonly mutation?: MutationCheckConfig | undefined;
+    readonly customChecks?: readonly CustomCheckConfig[] | undefined;
+    readonly statefulVerification?: StatefulVerificationConfig | undefined;
   };
   readonly execution: {
     readonly catalogRef: string;
     readonly blockedCapabilityTiers: readonly CapabilityTier[];
     readonly defaultHarness: HarnessId;
     readonly harnesses: readonly HarnessId[];
+    readonly mcpServers?: readonly McpServerConfig[] | undefined;
     readonly stages: Readonly<Record<string, StageExecutionConfig>>;
     readonly promptOverrides: Readonly<Record<string, string>>;
   };

@@ -38,7 +38,7 @@ GH_TOKEN="$(gh auth token)" node bin/automation-console.mjs status --org <org-na
 
 ## 3. Verify a Running Server
 
-Check all 11 canonical endpoints (`/healthz`, HTML views, assets, and JSON APIs), waiting up to 15 seconds for cycle #1 to finish:
+Check all 18 live checks (`/healthz`, HTML views, stylesheets/assets, `schemaVersion: 1` JSON APIs, `HEAD /api/events`, security headers, and `421` invalid `Host` rejection), waiting up to 15 seconds for cycle #1 to finish:
 
 ```bash
 npm run verify -- --url http://127.0.0.1:8775 --wait-ready-ms 15000

@@ -50,6 +50,7 @@ export interface StartLiveMonitorServerOptions extends LiveServerExtensionInputs
   readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly fetchImpl?: typeof fetch;
   readonly token?: string | null;
+  readonly collectRunnerBilling?: boolean;
   readonly cacheFilePath?: string | null;
 }
 
@@ -61,7 +62,11 @@ interface LiveMonitorServerResult {
   readonly triggerCycle?: () => void;
 }
 
-function resolveCachePath(opts: StartLiveMonitorServerOptions): string | null {
+/** Resolve artifact/ETag disk cache path, disabling disk I/O in test or mocked-fetch runs unless explicit. */
+export function resolveCliCachePath(opts: {
+  readonly cacheFilePath?: string | null | undefined;
+  readonly fetchImpl?: typeof fetch | undefined;
+}): string | null {
   if (opts.cacheFilePath !== undefined) return opts.cacheFilePath;
   if (opts.fetchImpl || process.env.NODE_TEST_CONTEXT) return null;
   return resolveDefaultArtifactCachePath();
@@ -71,7 +76,7 @@ function buildDaemonOptions(opts: StartLiveMonitorServerOptions): MonitorDaemonO
   return {
     repos: opts.configuredRepos,
     ...opts.collection,
-    cacheFilePath: resolveCachePath(opts),
+    cacheFilePath: resolveCliCachePath(opts),
     log: opts.log,
     ...(opts.org ? { org: opts.org } : {}),
     ...(opts.registryRepo ? { registryRepo: opts.registryRepo } : {}),
@@ -84,6 +89,9 @@ function buildDaemonOptions(opts: StartLiveMonitorServerOptions): MonitorDaemonO
     ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
     ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
     ...(opts.runGit ? { runGit: opts.runGit } : {}),
+    ...(opts.collectRunnerBilling === undefined
+      ? {}
+      : { collectRunnerBilling: opts.collectRunnerBilling }),
   };
 }
 

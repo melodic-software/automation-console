@@ -8,6 +8,7 @@ import type http from "node:http";
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import { HUB_LABELS } from "../dashboard/index.ts";
 import type { createClientAssetRouter } from "./client-assets.ts";
+import { buildPrCommandIndex, handleJsonReadRoute } from "./dashboard-json-routes.ts";
 import {
   type HilRouteOptions,
   handleHilDispatchPost,
@@ -16,7 +17,6 @@ import {
 } from "./hil-routes.ts";
 import { buildHilCapabilities } from "./hil-validators.ts";
 import {
-  buildDashboardViewModel,
   renderDashboardFragment,
   renderDashboardHtml,
   renderStaticReportHtml,
@@ -29,7 +29,6 @@ import {
   getScrubbedSnapshot,
 } from "./render-cache.ts";
 import { serveRunArtifactsHttp } from "./run-artifacts-route.ts";
-import { scrubSecrets } from "./secret-scrub.ts";
 import { type CollectionSettingsChange, handleSettingsPost } from "./settings-route.ts";
 import type { RemoteRunJobInfo } from "./snapshot-run-inspector.ts";
 import type { SseEventHub } from "./sse-events.ts";
@@ -92,42 +91,6 @@ export function maybeNotifySnapshotUpdate(
     rt.sseHub.publishSnapshotUpdated(snap.status.observedAt, cycleCount);
   }
   rt.lastSnapshotKey = key;
-}
-
-function buildPrCommandIndex(snap: DashboardSnapshot) {
-  const counts = new Map<string, number>();
-  for (const r of snap.status.repositories) {
-    const s = r.repository.split("/").at(-1) ?? r.repository;
-    counts.set(s, (counts.get(s) ?? 0) + 1);
-  }
-  return scrubSecrets(
-    snap.status.repositories.flatMap((r) => {
-      const s = r.repository.split("/").at(-1) ?? r.repository;
-      const repoLabel = (counts.get(s) ?? 0) > 1 ? r.repository : s;
-      return r.verdicts
-        .filter((v) => v && Number.isInteger(v.number))
-        .map((v) => {
-          const raw = (r.prTimestamps ?? []).find((t) => t.number === v.number)?.title?.trim();
-          const title = raw
-            ?.replace(new RegExp(`^(?:PR\\s*)?#${v.number}\\b[:\\s-]*`, "iu"), "")
-            .trim();
-          const status =
-            v.status === "BLOCKED" ? "Blocked" : v.status === "READY" ? "Ready" : "Waiting";
-          const q = new URLSearchParams({
-            view: "pulls",
-            repo: r.repository,
-            open: `${r.repository}#${v.number}`,
-          });
-          return {
-            label: title ? `#${v.number} ${title}` : `#${v.number}`,
-            sub: `${repoLabel} · ${status}`,
-            href: `/?${q.toString()}`,
-            repo: r.repository,
-            status,
-          };
-        });
-    }),
-  );
 }
 
 function buildHilCtx(ctx: RouteRequestContext, rawSession = false) {
@@ -269,95 +232,6 @@ function renderHtmlOrFragment(
   return true;
 }
 
-function getCachedViewModel(
-  cache: ReturnType<ReturnType<typeof createSnapshotRenderCache>>,
-  snap: DashboardSnapshot,
-  renderOpts: AutomationDashboardOptions,
-) {
-  if (cache.viewModel === undefined) {
-    cache.viewModel = buildDashboardViewModel(getScrubbedSnapshot(cache, snap), {
-      title: "Repository automation",
-      ...renderOpts,
-    });
-  }
-  return cache.viewModel;
-}
-
-function handleBottlenecksRoute(
-  ctx: RouteRequestContext,
-  snap: DashboardSnapshot,
-  renderOpts: AutomationDashboardOptions,
-): void {
-  const cache = ctx.rt.ensureRenderCache(snap);
-  if (cache.bottlenecksJson === undefined) {
-    const vm = getCachedViewModel(cache, snap, renderOpts);
-    const bn = vm.snapshot.bottlenecks;
-    const payload = {
-      ...bn,
-      mainRedDurationMs: bn.mainRedDurationMs ?? vm.snapshot.mainRedDurationMs ?? null,
-      mainRedByRepo:
-        bn.mainRedByRepo && bn.mainRedByRepo.length > 0
-          ? bn.mainRedByRepo
-          : vm.snapshot.mainRedByRepo,
-      spendBreakdown: vm.spendBreakdown,
-      wasteSummary: vm.wasteSummary,
-    };
-    cache.bottlenecksJson = JSON.stringify(scrubSecrets(payload));
-  }
-  ctx.responder.sendResponse(200, JSON_TYPE, cache.bottlenecksJson);
-}
-
-function handleHealthRoute(ctx: RouteRequestContext, snap: DashboardSnapshot): void {
-  const cycleCount = snap.collector?.cycleCount ?? 0;
-  const initializing = Boolean(
-    snap.collector && snap.collector.discoveryMode !== "offline" && cycleCount === 0,
-  );
-  ctx.responder.sendJson(200, {
-    schemaVersion: 1,
-    ok: true,
-    initializing,
-    cycleCount,
-    host: ctx.rt.host,
-    port: ctx.listeningPort,
-    observedAt: snap.status.observedAt,
-    repoCount: snap.status.summary.repoCount,
-    budget: snap.budget ?? null,
-    collection: snap.collector?.collection ?? null,
-    collector: snap.collector ?? null,
-  });
-}
-
-function handleJsonReadRoute(
-  ctx: RouteRequestContext,
-  url: URL,
-  snap: DashboardSnapshot,
-  renderOpts: AutomationDashboardOptions,
-): boolean {
-  const { rt, responder } = ctx;
-  if (url.pathname === "/api/state") {
-    const cache = rt.ensureRenderCache(snap);
-    cache.stateJson ??= JSON.stringify(scrubSecrets(getCachedViewModel(cache, snap, renderOpts)));
-    responder.sendResponse(200, JSON_TYPE, cache.stateJson);
-    return true;
-  }
-  if (url.pathname === "/api/bottlenecks") {
-    handleBottlenecksRoute(ctx, snap, renderOpts);
-    return true;
-  }
-  if (url.pathname === "/healthz" || url.pathname === "/api/health") {
-    handleHealthRoute(ctx, snap);
-    return true;
-  }
-  const simple: Readonly<Record<string, unknown>> = {
-    "/api/status": snap.status,
-    "/api/traces": snap.traces,
-    "/api/worktrees": snap.worktrees ?? null,
-  };
-  if (!Object.hasOwn(simple, url.pathname)) return false;
-  responder.sendJson(200, simple[url.pathname]);
-  return true;
-}
-
 export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
   const { req, rt, responder } = ctx;
   const asset = rt.assets.resolveAsset(url.pathname);
@@ -394,6 +268,12 @@ export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
   maybeNotifySnapshotUpdate(rt, snap);
   const renderOpts = buildEffectiveRenderOptions(snap, rt.renderOptions);
   if (renderHtmlOrFragment(ctx, url, snap, renderOpts)) return;
-  if (handleJsonReadRoute(ctx, url, snap, renderOpts)) return;
+  const jsonCtx = {
+    host: rt.host,
+    listeningPort: ctx.listeningPort,
+    ensureRenderCache: rt.ensureRenderCache,
+    responder,
+  };
+  if (handleJsonReadRoute(jsonCtx, url.pathname, snap, renderOpts)) return;
   responder.sendError(404, "NOT_FOUND", "Not Found");
 }

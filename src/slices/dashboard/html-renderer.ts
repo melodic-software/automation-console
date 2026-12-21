@@ -173,12 +173,12 @@ function renderConventionRow(conv: RepoConventionSummary): string {
 
   return `<tr>
     <th scope="row"><span class="repo-cell">${escapeHtml(conv.repository)}</span></th>
-    <td>${renderBadge(cfg.label, cfg.tone)}${configDetail}</td>
-    <td>${stagesText}</td>
-    <td>${escapeHtml(conwipText)}</td>
-    <td><code>${escapeHtml(conv.defaultAdapter)}</code></td>
-    <td>${reviewersText}</td>
-    <td><code>${escapeHtml(conv.executionMode)}</code></td>
+    <td data-label="Config">${renderBadge(cfg.label, cfg.tone)}${configDetail}</td>
+    <td data-label="Enabled Stages">${stagesText}</td>
+    <td data-label="Work Admission (Low / High)">${escapeHtml(conwipText)}</td>
+    <td data-label="Default Harness"><code>${escapeHtml(conv.defaultAdapter)}</code></td>
+    <td data-label="Configured Reviewers">${reviewersText}</td>
+    <td data-label="Mode"><code>${escapeHtml(conv.executionMode)}</code></td>
   </tr>`;
 }
 
@@ -209,7 +209,7 @@ function renderFleetRepoRow(
   const frontier = repo.frontierPr === null ? "Unknown" : `#${escapeHtml(repo.frontierPr)}`;
   const coverageSuffix = repo.stale ? " (stale)" : repo.gaps?.length ? " (partial)" : "";
   const limitSuffix = repo.defaultLimit ? " (default)" : "";
-  return `<tr><th scope="row"><span class="repo-cell">${escapeHtml(repo.repository)}</span>${coverageSuffix}${renderDemotionBadge(repo)}</th><td class="num">${escapeHtml(repo.prCount)}</td><td class="num">${frontier}</td><td class="num">${escapeHtml(repo.readyCount)} / ${escapeHtml(repo.waitingCount)} / ${escapeHtml(repo.blockedCount)}</td><td class="num">${escapeHtml(repo.ciRegressions.length)}</td><td class="num">${escapeHtml(repo.activeWipSlots)}/${escapeHtml(repo.maxConcurrent)}${limitSuffix}</td><td class="num">${escapeHtml(issueCount(repo))}</td><td class="num">${escapeHtml(formatOldestAge(repo))}</td></tr>`;
+  return `<tr><th scope="row"><span class="repo-cell">${escapeHtml(repo.repository)}</span>${coverageSuffix}${renderDemotionBadge(repo)}</th><td class="num" data-label="PRs">${escapeHtml(repo.prCount)}</td><td class="num" data-label="Next PR">${frontier}</td><td class="num" data-label="Ready / Wait / Blocked">${escapeHtml(repo.readyCount)} / ${escapeHtml(repo.waitingCount)} / ${escapeHtml(repo.blockedCount)}</td><td class="num" data-label="CI Regressions">${escapeHtml(repo.ciRegressions.length)}</td><td class="num" data-label="PRs / Limit">${escapeHtml(repo.activeWipSlots)}/${escapeHtml(repo.maxConcurrent)}${limitSuffix}</td><td class="num" data-label="Ready Issues">${escapeHtml(issueCount(repo))}</td><td class="num" data-label="Oldest PR age">${escapeHtml(formatOldestAge(repo))}</td></tr>`;
 }
 
 function renderFleetTable(vm: DashboardViewModel): string {
@@ -219,6 +219,7 @@ function renderFleetTable(vm: DashboardViewModel): string {
       <h2 id="fleet-heading">Fleet Repository Status</h2>
       <div class="table-wrap table-shell" tabindex="0">
         <table class="matrix">
+          <caption class="sr-only">Fleet Repository Status</caption>
           <thead><tr><th scope="col">Repository</th><th scope="col" class="num">PRs</th><th scope="col" class="num">Next PR</th><th scope="col" class="num">Ready / Wait / Blocked</th><th scope="col" class="num">CI Regressions</th><th scope="col" class="num">PRs / Limit</th><th scope="col" class="num">Ready Issues</th><th scope="col" class="num">Oldest PR age</th></tr></thead>
           <tbody>${repoRows || '<tr><td colspan="8" class="muted">No repositories</td></tr>'}</tbody>
         </table>
@@ -255,6 +256,7 @@ function renderReportSections(vm: DashboardViewModel): string {
       <h2 id="conventions-heading">Repo Conventions &amp; Stage Coverage (automation.json)</h2>
       <div class="table-wrap table-shell" tabindex="0">
         <table class="matrix">
+          <caption class="sr-only">Repo Conventions and Stage Coverage</caption>
           <thead><tr><th scope="col">Repository</th><th scope="col">Config</th><th scope="col">Enabled Stages</th><th scope="col">Work Admission (Low / High)</th><th scope="col">Default Harness</th><th scope="col">Configured Reviewers</th><th scope="col">Mode</th></tr></thead>
           <tbody>${vm.repoConventions.map(renderConventionRow).join("") || '<tr><td colspan="7" class="muted">No automation.json repo conventions loaded yet</td></tr>'}</tbody>
         </table>

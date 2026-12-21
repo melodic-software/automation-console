@@ -34,6 +34,7 @@ const TELEMETRY_EVENT_KINDS = new Set([
   "pr-merge",
   "perf-check",
   "runner-queue-wait",
+  "runner-billing",
   "main-branch-ci",
   "main-branch-ci-coverage",
 ]);

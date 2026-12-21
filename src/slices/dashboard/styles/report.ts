@@ -85,6 +85,12 @@ export const REPORT_LAYER_CSS = `
   .report-doc tr:last-child td {
     border-block-end: 0;
   }
+  @container workspace (max-width: 44rem) {
+    .report-doc .table-wrap { overflow-x: visible; }
+    .report-doc tbody th[scope="row"] { padding: 0 0 var(--space-2); }
+    .report-doc tbody td { padding: var(--space-1) 0; border: 0; text-align: end; }
+    .report-doc tbody td[colspan] { text-align: start; }
+  }
   .report-doc footer {
     padding-block-start: var(--space-3);
     border-block-start: var(--border-w) solid var(--border);

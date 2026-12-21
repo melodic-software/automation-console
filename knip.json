@@ -1,7 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["bin/automation-console.mjs", "scripts/*.ts", "test/*.test.ts", "src/**/*.test.ts"],
+  "entry": ["scripts/*.ts", "test/*.test.ts", "src/**/*.test.ts"],
   "project": ["bin/**/*.mjs", "scripts/**/*.ts", "src/**/*.ts", "test/**/*.ts"],
-  "ignoreBinaries": ["biome", "knip", "tsc"],
-  "ignoreDependencies": ["@biomejs/biome"]
+  "ignoreBinaries": ["knip"]
 }

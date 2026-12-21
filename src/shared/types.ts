@@ -4,6 +4,7 @@ import type {
   KpiLaneSpend,
   KpiModelSpend,
   KpiRollup,
+  KpiRunnerBillingSummary,
   KpiSpendByCategory,
   KpiWasteSummary,
 } from "./kpi-types.ts";
@@ -58,6 +59,7 @@ export interface SpendBreakdownSummary {
   readonly spendByLane: readonly KpiLaneSpend[];
   readonly spendByCredential: Readonly<Record<string, KpiCredentialSpend>>;
   readonly spendByModel: Readonly<Record<string, KpiModelSpend>>;
+  readonly runnerBilling?: KpiRunnerBillingSummary | undefined;
 }
 
 export interface WatchPrTransition {
