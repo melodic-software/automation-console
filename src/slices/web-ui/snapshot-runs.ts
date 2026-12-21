@@ -10,13 +10,24 @@ const SYNTHETIC_CYCLE_RUN_RE = /^cycle-(?:error-|\d+-)/u;
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 const RUN_URL_ID_RE = /\/actions\/runs\/(\d+)/u;
 
+const DEFAULT_WEB_BASE_URL = "https://github.com";
+
+export function normalizeWebBaseUrl(raw?: string | null): string {
+  const trimmed = raw?.trim() || DEFAULT_WEB_BASE_URL;
+  return trimmed.replace(/\/+$/u, "") || DEFAULT_WEB_BASE_URL;
+}
+
 export function isSyntheticCycleRunId(runId: string): boolean {
   return SYNTHETIC_CYCLE_RUN_RE.test(runId);
 }
 
-function synthesizeRunUrl(repository: string | null, runId: string): string | null {
+function synthesizeRunUrl(
+  repository: string | null,
+  runId: string,
+  webBaseUrl = DEFAULT_WEB_BASE_URL,
+): string | null {
   if (!repository || !REPO_SLUG_RE.test(repository) || !/^\d+$/u.test(runId)) return null;
-  return `https://github.com/${repository}/actions/runs/${runId}`;
+  return `${webBaseUrl}/${repository}/actions/runs/${runId}`;
 }
 
 function mergeDurationMs(existing: number | null, incoming: number | null): number | null {
@@ -65,6 +76,7 @@ function entityRefsFromSpan(
   repository: string | null,
   entityKind: string | null | undefined,
   entityId: string | null | undefined,
+  webBaseUrl = DEFAULT_WEB_BASE_URL,
 ): Pick<RunSummary, "workItemRef" | "changeRef"> {
   if (!repository || !REPO_SLUG_RE.test(repository) || !entityKind || !entityId) {
     return { workItemRef: null, changeRef: null };
@@ -78,7 +90,7 @@ function entityRefsFromSpan(
       changeRef: {
         provider: "github",
         id,
-        url: `https://github.com/${repository}/pull/${id}`,
+        url: `${webBaseUrl}/${repository}/pull/${id}`,
         headSha: "",
       },
     };
@@ -88,7 +100,7 @@ function entityRefsFromSpan(
       workItemRef: {
         provider: "github",
         id,
-        url: `https://github.com/${repository}/issues/${id}`,
+        url: `${webBaseUrl}/${repository}/issues/${id}`,
       },
       changeRef: null,
     };
@@ -135,6 +147,7 @@ function buildRunSummaryBase(input: {
 
 function toRecentRunSummary(
   rec: NonNullable<DashboardSnapshot["recentRuns"]>[number],
+  webBaseUrl: string,
 ): RunSummary | null {
   if (!rec || typeof rec !== "object") return null;
   const runId = readTrimmedOrNull(rec.runId);
@@ -150,17 +163,18 @@ function toRecentRunSummary(
     recordedAt: rec.recordedAt ?? null,
     durationMs: typeof rec.durationMs === "number" ? rec.durationMs : null,
     costUsd: typeof rec.costUsd === "number" ? rec.costUsd : null,
-    refs: entityRefsFromSpan(repo, rec.entityKind, rec.entityId),
-    runUrl: readTrimmedOrNull(rec.runUrl) ?? synthesizeRunUrl(repo, runId),
+    refs: entityRefsFromSpan(repo, rec.entityKind, rec.entityId, webBaseUrl),
+    runUrl: readTrimmedOrNull(rec.runUrl) ?? synthesizeRunUrl(repo, runId, webBaseUrl),
   });
 }
 
 function collectRecentRunSummaries(
   snapshot: DashboardSnapshot,
   upsert: (summary: RunSummary) => void,
+  webBaseUrl: string,
 ): void {
   for (const rec of snapshot.recentRuns ?? []) {
-    const summary = toRecentRunSummary(rec);
+    const summary = toRecentRunSummary(rec, webBaseUrl);
     if (summary) upsert(summary);
   }
 }
@@ -168,6 +182,7 @@ function collectRecentRunSummaries(
 function toTraceSpanSummary(
   trace: DashboardSnapshot["traces"]["traces"][number],
   sp: DashboardSnapshot["traces"]["traces"][number]["spans"][number],
+  webBaseUrl: string,
 ): RunSummary | null {
   const runId = readTrimmedOrNull(sp.runId);
   if (!runId) return null;
@@ -183,18 +198,20 @@ function toTraceSpanSummary(
       repo,
       sp.entityKind ?? trace.entityKind,
       sp.entityId ?? trace.entityId,
+      webBaseUrl,
     ),
-    runUrl: synthesizeRunUrl(repo, runId),
+    runUrl: synthesizeRunUrl(repo, runId, webBaseUrl),
   });
 }
 
 function collectTraceRunSummaries(
   snapshot: DashboardSnapshot,
   upsert: (summary: RunSummary) => void,
+  webBaseUrl: string,
 ): void {
   for (const trace of snapshot.traces?.traces ?? []) {
     for (const sp of trace.spans ?? []) {
-      const summary = toTraceSpanSummary(trace, sp);
+      const summary = toTraceSpanSummary(trace, sp, webBaseUrl);
       if (summary) upsert(summary);
     }
   }
@@ -204,6 +221,7 @@ function toOffenderRunSummary(
   offender: NonNullable<
     DashboardSnapshot["bottlenecks"]["bottlenecks"][number]["topOffenders"]
   >[number],
+  webBaseUrl: string,
 ): RunSummary | null {
   const url = readTrimmedOrNull(offender.url) ?? "";
   const runId = RUN_URL_ID_RE.exec(url)?.[1];
@@ -217,17 +235,18 @@ function toOffenderRunSummary(
     status: null,
     recordedAt: readTrimmedOrNull(offender.recordedAt),
     durationMs: offender.durationMs,
-    runUrl: url || synthesizeRunUrl(repo, runId),
+    runUrl: url || synthesizeRunUrl(repo, runId, webBaseUrl),
   });
 }
 
 function collectOffenderRunSummaries(
   snapshot: DashboardSnapshot,
   upsert: (summary: RunSummary) => void,
+  webBaseUrl: string,
 ): void {
   for (const finding of snapshot.bottlenecks?.bottlenecks ?? []) {
     for (const offender of finding.topOffenders ?? []) {
-      const summary = toOffenderRunSummary(offender);
+      const summary = toOffenderRunSummary(offender, webBaseUrl);
       if (summary) upsert(summary);
     }
   }
@@ -239,9 +258,11 @@ function collectOffenderRunSummaries(
  */
 export function collectRunsFromSnapshot(
   snapshot: DashboardSnapshot | null | undefined,
+  webBaseUrl?: string,
 ): Map<string, RunSummary> {
   const byRunId = new Map<string, RunSummary>();
   if (!snapshot) return byRunId;
+  const baseUrl = normalizeWebBaseUrl(webBaseUrl ?? snapshot.collector?.webBaseUrl);
 
   const upsert = (summary: RunSummary): void => {
     if (!summary.runId || isSyntheticCycleRunId(summary.runId)) return;
@@ -249,9 +270,9 @@ export function collectRunsFromSnapshot(
     byRunId.set(summary.runId, prev ? mergeRunSummary(prev, summary) : summary);
   };
 
-  collectRecentRunSummaries(snapshot, upsert);
-  collectTraceRunSummaries(snapshot, upsert);
-  collectOffenderRunSummaries(snapshot, upsert);
+  collectRecentRunSummaries(snapshot, upsert, baseUrl);
+  collectTraceRunSummaries(snapshot, upsert, baseUrl);
+  collectOffenderRunSummaries(snapshot, upsert, baseUrl);
 
   return byRunId;
 }

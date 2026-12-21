@@ -1,4 +1,11 @@
 export {
+  type AccountDiscoveryResult,
+  type DiscoverAccountRepositoriesOptions,
+  type DiscoverySource,
+  discoverAccountRepositories,
+  resolveDiscoveryMode,
+} from "./account-discovery.ts";
+export {
   ARTIFACT_CACHE_TTL_MS,
   loadArtifactDiskCache,
   MAX_ARTIFACT_CACHE_SIZE,
@@ -19,6 +26,22 @@ export {
 } from "./artifact-timing.ts";
 export { parseTelemetryArtifactZip } from "./artifact-zip-telemetry.ts";
 export { createGitHubEtagClient } from "./github-etag-client.ts";
+export {
+  type CredentialRouter,
+  type CredentialRouterOptions,
+  type CredentialScope,
+  createCredentialRouter,
+  createGitHubInstanceTransport,
+  DEFAULT_GITHUB_API_VERSION,
+  DEFAULT_GITHUB_HOST,
+  type GitHubHostConfig,
+  type GitHubHostConfigInput,
+  type GitHubInstanceTransport,
+  type GitHubInstanceTransportOptions,
+  type GitHubTransportRequestParams,
+  resolveGitHubHostConfig,
+  resolveGraphqlUrl,
+} from "./github-transport.ts";
 export { readJsonlRecords } from "./jsonl-io.ts";
 export {
   createLocalWorktreeCollector,
@@ -31,13 +54,24 @@ export {
   extractMainBranchCiEvents,
   hasCompleteMainWindowCoverage,
 } from "./main-branch-red.ts";
+export { isMergeQueueExpectedFromCapabilities } from "./merge-queue-gates.ts";
 export { loadMonitorConfig, loadMonitoredRepos } from "./monitor-config.ts";
 export {
   createMonitorDaemon,
   DEFAULT_BUDGET_RESERVE,
 } from "./monitor-daemon.ts";
 export { discoverOrgRepositories } from "./org-discovery.ts";
-export { createOrgRegistryProvider } from "./org-registry-provider.ts";
+export {
+  createOrgRegistryProvider,
+  createOwnerRegistryProviderMap,
+  type OwnerRegistryProviderMap,
+  type OwnerRegistryProviderMapOptions,
+} from "./org-registry-provider.ts";
+export {
+  createRepoCapabilityProvider,
+  type RepoCapabilityProvider,
+  slimBranchRules,
+} from "./repo-capability-provider.ts";
 export {
   createGitHubRepoConfigProvider,
   summarizeAutomationConfig,

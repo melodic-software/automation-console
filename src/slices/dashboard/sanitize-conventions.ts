@@ -132,7 +132,14 @@ export function sanitizeRepoConventions(
   return Object.freeze(raw.map(sanitizeSingleRepoConvention));
 }
 
-const VALID_DISCOVERY_MODES = new Set(["org", "configured", "offline"]);
+const VALID_DISCOVERY_MODES = new Set([
+  "org",
+  "user",
+  "enterprise",
+  "multi",
+  "configured",
+  "offline",
+]);
 
 function sanitizeCollection(raw: unknown): CollectionStatus | null {
   const r = asRecord(raw);
@@ -166,6 +173,11 @@ function sanitizeCollectorExtras(r: Record<string, unknown>): Partial<CollectorM
   const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
   const cycleCount = toNullableFiniteNumber(r.cycleCount);
   const org = optTrimmed(r.org);
+  const rawWebBaseUrl = optTrimmed(r.webBaseUrl);
+  const webBaseUrl =
+    rawWebBaseUrl && /^https?:\/\//iu.test(rawWebBaseUrl)
+      ? rawWebBaseUrl.replace(/\/+$/u, "")
+      : undefined;
   const tokenSource = optTrimmed(r.tokenSource);
   return {
     ...(typeof r.startedAt === "string" ? { startedAt: r.startedAt } : {}),
@@ -175,6 +187,7 @@ function sanitizeCollectorExtras(r: Record<string, unknown>): Partial<CollectorM
     ...(typeof r.since === "string" ? { since: r.since } : {}),
     ...(typeof r.cacheEntries === "number" ? { cacheEntries: toFiniteNumber(r.cacheEntries) } : {}),
     ...(org ? { org } : {}),
+    ...(webBaseUrl ? { webBaseUrl } : {}),
     ...(pollIntervalMs !== null && pollIntervalMs > 0 ? { pollIntervalMs } : {}),
     ...(tokenSource ? { tokenSource } : {}),
     ...(cycleCount === null ? {} : { cycleCount: toFiniteNumber(cycleCount) }),

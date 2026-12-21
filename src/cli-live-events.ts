@@ -8,12 +8,18 @@ import type { EventEmitter } from "node:events";
 
 import type { LifecycleEventStatus, LifecycleEventType } from "./shared/contracts/index.ts";
 import type { FleetStatusReport } from "./shared/types.ts";
-import type { DashboardServerHandle, HilRouteOptions } from "./slices/web-ui/index.ts";
+import type {
+  DashboardServerHandle,
+  HilMutationClient,
+  HilRouteOptions,
+} from "./slices/web-ui/index.ts";
 
 export interface LiveServerExtensionInputs {
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hilRepos?: readonly string[] | undefined;
+  readonly hilMutationClient?: HilMutationClient | undefined;
+  readonly webBaseUrl?: string | undefined;
 }
 
 export interface LiveServerExtensions {
@@ -30,13 +36,23 @@ export function buildLiveServerExtensions(inputs: LiveServerExtensionInputs): Li
   return {
     ...(inputs.lifecycleEventsPath ? { lifecycleEventsPath: inputs.lifecycleEventsPath } : {}),
     ...(inputs.runArtifactsDir ? { runArtifactsDir: inputs.runArtifactsDir } : {}),
-    ...(repos.length > 0 ? { hil: { allowedRepositories: repos } } : {}),
+    ...(repos.length > 0
+      ? {
+          hil: {
+            allowedRepositories: repos,
+            ...(inputs.hilMutationClient ? { mutationClient: inputs.hilMutationClient } : {}),
+            ...(inputs.webBaseUrl ? { webBaseUrl: inputs.webBaseUrl } : {}),
+          },
+        }
+      : {}),
   };
 }
 
 interface DaemonUpdateEvent {
   readonly status: FleetStatusReport;
-  readonly collector?: { readonly cycleCount?: number | undefined } | undefined;
+  readonly collector?:
+    | { readonly cycleCount?: number | undefined; readonly webBaseUrl?: string | undefined }
+    | undefined;
 }
 
 interface DaemonErrorEvent {
@@ -102,10 +118,11 @@ function buildPrTransitionEvent(
   verdict: FleetStatusReport["repositories"][number]["verdicts"][number],
   sequence: number,
   cycleCount: number,
+  webBaseUrl = "https://github.com",
 ) {
   const repoSlug = toRouteSafeRepoSlug(repoStatus.repository);
   const mapped = eventTypeForPrStatus(verdict.status);
-  const prUrl = `https://github.com/${repoStatus.repository}/pull/${verdict.number}`;
+  const prUrl = `${webBaseUrl}/${repoStatus.repository}/pull/${verdict.number}`;
   return {
     eventName: mapped.eventType,
     payload: {
@@ -135,6 +152,10 @@ function buildPrTransitionEvent(
   };
 }
 
+function normalizeBaseUrl(raw: string | undefined, fallback: string): string {
+  return (raw?.trim() || fallback).replace(/\/+$/u, "");
+}
+
 /**
  * Subscribe to daemon `update` and `cycle-error` events and emit normalized SSE
  * transitions whenever repository PR states change or a cycle error occurs.
@@ -142,12 +163,15 @@ function buildPrTransitionEvent(
 export function bridgeDaemonEventsToSse(
   daemonEvents: EventEmitter,
   publishEvent: DashboardServerHandle["publishEvent"],
+  options?: { readonly webBaseUrl?: string | undefined },
 ): () => void {
+  const defaultWebBaseUrl = normalizeBaseUrl(options?.webBaseUrl, "https://github.com");
   const lastVerdictState = new Map<string, string>();
   let sequence = 0;
 
   const onUpdate = (state: DaemonUpdateEvent): void => {
     const cycleCount = state.collector?.cycleCount ?? 0;
+    const baseUrl = normalizeBaseUrl(state.collector?.webBaseUrl, defaultWebBaseUrl);
     const activeKeys = new Set<string>();
     for (const repoStatus of state.status.repositories) {
       for (const verdict of repoStatus.verdicts) {
@@ -157,7 +181,13 @@ export function bridgeDaemonEventsToSse(
         if (lastVerdictState.get(key) === signature) continue;
         lastVerdictState.set(key, signature);
         sequence += 1;
-        const transition = buildPrTransitionEvent(repoStatus, verdict, sequence, cycleCount);
+        const transition = buildPrTransitionEvent(
+          repoStatus,
+          verdict,
+          sequence,
+          cycleCount,
+          baseUrl,
+        );
         publishEvent(transition.payload, { eventName: transition.eventName });
       }
     }
@@ -180,7 +210,7 @@ export function bridgeDaemonEventsToSse(
         status: "failed",
         runRef: {
           id: `cycle-error-${sequence}`,
-          url: "https://github.com",
+          url: defaultWebBaseUrl,
           runner: "github-actions",
           attempt: 1,
         },

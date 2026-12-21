@@ -5,7 +5,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import type { CollectionConfig } from "./cli-args.ts";
+import {
+  type CollectionConfig,
+  extractScopeOptions,
+  hasAnyLiveScopeTarget,
+  type ScopeOptionsInput,
+} from "./cli-args.ts";
 import {
   loadDashboardInputPayload,
   parseDashboardPort,
@@ -45,7 +50,7 @@ import { computeFleetStatus } from "./slices/status/index.ts";
 import { queryTraces } from "./slices/trace/index.ts";
 import { assertLoopbackHost, startDashboardServer } from "./slices/web-ui/index.ts";
 
-export interface RunDashboardCliOptions {
+export interface RunDashboardCliOptions extends ScopeOptionsInput {
   readonly demo?: boolean;
   readonly inputPath?: string;
   readonly snapshotPath?: string;
@@ -63,8 +68,6 @@ export interface RunDashboardCliOptions {
   readonly themeRaw?: string;
   readonly perfBudgetMs?: number;
   readonly observedAt: string;
-  readonly org?: string;
-  readonly registryRepo?: string;
   readonly since?: string;
   readonly tokenCmd?: string;
   readonly reposRoot?: string;
@@ -113,25 +116,26 @@ function buildLiveDashboardServerOptions(
   opts: RunDashboardCliOptions,
   theme: DashboardTheme | undefined,
 ): StartLiveMonitorServerOptions {
-  const optional = compactObject({
-    org: opts.org || undefined,
-    registryRepo: opts.registryRepo || undefined,
-    since: opts.since || undefined,
-    tokenCmd: opts.tokenCmd || undefined,
-    telemetryPath: opts.telemetryPath || undefined,
-    perfBudgetMs: opts.perfBudgetMs,
-    reposRoot: opts.reposRoot || undefined,
-    fallbackWorktreeRepoDir: opts.repoDir || undefined,
-    staleDays: opts.staleDays,
-    runGit: opts.runGit,
-    fetchImpl: opts.fetchImpl,
-    token: opts.token,
-    collectRunnerBilling: opts.collectRunnerBilling,
-    cacheFilePath: opts.cacheFilePath,
-    lifecycleEventsPath: opts.lifecycleEventsPath || undefined,
-    runArtifactsDir: opts.runArtifactsDir || undefined,
-    hilRepos: opts.hilRepos,
-  });
+  const optional = {
+    ...extractScopeOptions(opts),
+    ...compactObject({
+      since: opts.since || undefined,
+      tokenCmd: opts.tokenCmd || undefined,
+      telemetryPath: opts.telemetryPath || undefined,
+      perfBudgetMs: opts.perfBudgetMs,
+      reposRoot: opts.reposRoot || undefined,
+      fallbackWorktreeRepoDir: opts.repoDir || undefined,
+      staleDays: opts.staleDays,
+      runGit: opts.runGit,
+      fetchImpl: opts.fetchImpl,
+      token: opts.token,
+      collectRunnerBilling: opts.collectRunnerBilling,
+      cacheFilePath: opts.cacheFilePath,
+      lifecycleEventsPath: opts.lifecycleEventsPath || undefined,
+      runArtifactsDir: opts.runArtifactsDir || undefined,
+      hilRepos: opts.hilRepos,
+    }),
+  };
   return {
     kind: "dashboard-serve",
     host: opts.host,
@@ -186,9 +190,8 @@ async function loadLiveOnceDashboardInput(
   const daemonOpts: Parameters<typeof createMonitorDaemon>[0] = {
     repos: opts.configuredRepos,
     cacheFilePath: resolveCliCachePath(opts),
+    ...extractScopeOptions(opts),
     ...compactObject({
-      org: opts.org || undefined,
-      registryRepo: opts.registryRepo || undefined,
       since: opts.since || undefined,
       telemetryFile: opts.telemetryPath || undefined,
       perfBudgetMs: opts.perfBudgetMs,
@@ -367,7 +370,7 @@ export async function runDashboardCommand(
   const theme = parseDashboardTheme(opts.themeRaw);
   if (opts.serve) assertLoopbackHost(opts.host);
   const sinceCutoffMs = parseSinceCutoff(opts.since)?.ms ?? null;
-  const hasLiveTarget = Boolean(opts.org) || opts.configuredRepos.length > 0;
+  const hasLiveTarget = hasAnyLiveScopeTarget(opts);
   const isLiveServe =
     opts.serve && !opts.demo && !opts.inputPath && !opts.snapshotPath && hasLiveTarget;
 

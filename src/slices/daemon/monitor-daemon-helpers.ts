@@ -2,17 +2,34 @@ import { existsSync } from "node:fs";
 
 import { compactObject } from "../../shared/guards.ts";
 import type {
+  CollectionStatus,
   CollectorErrorEntry,
+  CollectorMetadata,
   MonitoredRepoConfig,
+  RepoCapabilities,
   RepoConventionSummary,
   RepoLiveMetadata,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
+import type { DiscoverySource } from "./account-discovery.ts";
 import { resolveSiblingStatePath } from "./artifact-disk-cache.ts";
 import { createGitHubEtagClient, type GitHubEtagClient } from "./github-etag-client.ts";
+import {
+  createCredentialRouter,
+  createGitHubInstanceTransport,
+  type GitHubInstanceTransport,
+} from "./github-transport.ts";
 import { readJsonlRecords } from "./jsonl-io.ts";
 import type { MonitorDaemonOptions } from "./monitor-config.ts";
-import { createOrgRegistryProvider, type OrgRegistryProvider } from "./org-registry-provider.ts";
+import {
+  createOwnerRegistryProviderMap,
+  type OrgRegistryProvider,
+  type OwnerRegistryProviderMap,
+} from "./org-registry-provider.ts";
+import {
+  createRepoCapabilityProvider,
+  type RepoCapabilityProvider,
+} from "./repo-capability-provider.ts";
 import { createGitHubRepoConfigProvider, type RepoConfigProvider } from "./repo-config-provider.ts";
 import { createRepoMetadataProvider, type RepoMetadataProvider } from "./repo-metadata-provider.ts";
 import { createTelemetryCollector, type TelemetryCollector } from "./telemetry-collector.ts";
@@ -21,12 +38,104 @@ import { resolveGitHubToken } from "./token-provider.ts";
 
 export interface InitializedDaemonDeps {
   readonly resolved: { readonly token: string | null; readonly source: string };
+  readonly transport: GitHubInstanceTransport;
   readonly client: GitHubEtagClient;
   readonly configProvider: RepoConfigProvider;
   readonly enableLiveTelemetry: boolean;
-  readonly registryProvider?: OrgRegistryProvider;
+  readonly registryMap?: OwnerRegistryProviderMap;
   readonly metadataProvider?: RepoMetadataProvider;
+  readonly capabilityProvider?: RepoCapabilityProvider;
   readonly telemetryCollector: TelemetryCollector;
+}
+
+export function resolveDaemonDiscoverySources(
+  options: MonitorDaemonOptions,
+): readonly DiscoverySource[] {
+  if (options.discoverySources && options.discoverySources.length > 0) {
+    return options.discoverySources;
+  }
+  const out: DiscoverySource[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (source: DiscoverySource, key: string) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(source);
+  };
+  for (const org of [options.org, ...(options.orgs ?? [])]) {
+    const clean = org?.trim();
+    if (clean) pushUnique({ kind: "org", login: clean }, `org:${clean.toLowerCase()}`);
+  }
+  for (const user of [options.user, ...(options.users ?? [])]) {
+    const clean = user?.trim();
+    if (clean) pushUnique({ kind: "user", login: clean }, `user:${clean.toLowerCase()}`);
+  }
+  for (const ent of [options.enterprise, ...(options.enterprises ?? [])]) {
+    const clean = ent?.trim();
+    if (clean) pushUnique({ kind: "enterprise", slug: clean }, `ent:${clean.toLowerCase()}`);
+  }
+  return Object.freeze(out);
+}
+
+export function buildCollectorMetadata(params: {
+  readonly discoveryMode: CollectorMetadata["discoveryMode"];
+  readonly primaryOrg?: string | undefined;
+  readonly webBaseUrl: string;
+  readonly collection: CollectionStatus;
+  readonly tokenSource: string;
+  readonly cycleCount: number;
+  readonly errors: readonly CollectorErrorEntry[];
+  readonly timing: Partial<CollectorMetadata>;
+}): CollectorMetadata {
+  return Object.freeze({
+    discoveryMode: params.discoveryMode,
+    ...(params.primaryOrg ? { org: params.primaryOrg } : {}),
+    ...(params.webBaseUrl === "https://github.com" ? {} : { webBaseUrl: params.webBaseUrl }),
+    pollIntervalMs: params.collection.pollIntervalMs,
+    collection: params.collection,
+    tokenSource: params.tokenSource,
+    cycleCount: params.cycleCount,
+    errors: params.errors,
+    ...params.timing,
+  });
+}
+
+function createDaemonTransportAndClient(params: {
+  readonly options: MonitorDaemonOptions;
+  readonly resolved: { readonly token: string | null; readonly source: string };
+  readonly nowMs: () => number;
+  readonly budgetReserve: number;
+  readonly onWarning: (repository: string, message: string) => void;
+}) {
+  const { options, resolved, nowMs, budgetReserve, onWarning } = params;
+  const credentials =
+    options.credentialRouter ?? createCredentialRouter({ defaultToken: resolved });
+  const transport = createGitHubInstanceTransport({
+    host: options.githubHost,
+    apiBaseUrl: options.apiBaseUrl,
+    webBaseUrl: options.webBaseUrl,
+    apiVersion: options.apiVersion,
+    credentials,
+    fetchImpl: options.fetchImpl,
+  });
+  const client = createGitHubEtagClient({
+    host: transport.config.host,
+    apiBaseUrl: transport.config.apiBaseUrl,
+    apiVersion: transport.config.apiVersion,
+    token: resolved.token,
+    ...compactObject({
+      credentialRouter: options.credentialRouter,
+      fetchImpl: options.fetchImpl,
+    }),
+    nowMs,
+    budgetReserve,
+    etagCacheFilePath: resolveSiblingStatePath(
+      options.cacheFilePath,
+      options.etagCacheFilePath,
+      "etag-cache.json",
+    ),
+    onWarning,
+  });
+  return { transport, client };
 }
 
 export function initializeDaemonDeps(params: {
@@ -41,30 +150,29 @@ export function initializeDaemonDeps(params: {
     options.token === undefined
       ? resolveGitHubToken(compactObject({ tokenCmd: options.tokenCmd }))
       : { token: options.token, source: "explicit" };
-  const client = createGitHubEtagClient({
-    token: resolved.token,
-    ...compactObject({ fetchImpl: options.fetchImpl }),
+  const { transport, client } = createDaemonTransportAndClient({
+    options,
+    resolved,
     nowMs,
     budgetReserve,
-    etagCacheFilePath: resolveSiblingStatePath(
-      options.cacheFilePath,
-      options.etagCacheFilePath,
-      "etag-cache.json",
-    ),
     onWarning,
   });
   const configProvider = options.configProvider ?? createGitHubRepoConfigProvider(client);
   const enableLiveTelemetry =
     (options.enableLiveTelemetry ?? true) && options.fetchRepo === undefined;
-  const registryProvider = enableLiveTelemetry
-    ? createOrgRegistryProvider({
+  const registryMap = enableLiveTelemetry
+    ? createOwnerRegistryProviderMap({
         client,
-        org: options.org,
+        defaultOrg: options.org ?? options.orgs?.[0],
         registryRepo: options.registryRepo,
+        registryReposByOwner: options.registryReposByOwner,
         nowIso: () => new Date(nowMs()).toISOString(),
       })
     : undefined;
   const metadataProvider = enableLiveTelemetry ? createRepoMetadataProvider(client) : undefined;
+  const capabilityProvider = enableLiveTelemetry
+    ? createRepoCapabilityProvider({ client, nowMs })
+    : undefined;
   const telemetryCollector = createTelemetryCollector({
     client,
     nowMs,
@@ -80,10 +188,11 @@ export function initializeDaemonDeps(params: {
   });
   return {
     resolved,
+    transport,
     client,
     configProvider,
     enableLiveTelemetry,
-    ...compactObject({ registryProvider, metadataProvider }),
+    ...compactObject({ registryMap, metadataProvider, capabilityProvider }),
     telemetryCollector,
   };
 }
@@ -108,7 +217,9 @@ export async function collectDaemonTelemetryRecords(params: {
   readonly snapshots: readonly RepoSnapshotInput[];
   readonly conventionByRepo: ReadonlyMap<string, RepoConventionSummary>;
   readonly registryProvider?: OrgRegistryProvider;
+  readonly registryMap?: OwnerRegistryProviderMap;
   readonly metadataByRepo: ReadonlyMap<string, RepoLiveMetadata>;
+  readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
   readonly observedAt: string;
 }): Promise<readonly Record<string, unknown>[]> {
   const fileTelemetryRecords =
@@ -124,7 +235,9 @@ export async function collectDaemonTelemetryRecords(params: {
     snapshots: params.snapshots,
     conventions: params.conventionByRepo,
     ...(params.registryProvider ? { registry: params.registryProvider.getCached() } : {}),
+    ...(params.registryMap ? { registryMap: params.registryMap } : {}),
     repoMetadata: params.metadataByRepo,
+    ...(params.capabilitiesByRepo ? { capabilitiesByRepo: params.capabilitiesByRepo } : {}),
     fileEvents: fileTelemetryRecords,
     observedAt: params.observedAt,
   });

@@ -1,4 +1,4 @@
-import type { CoverageGap, UnattendedMergeDemotion } from "../../shared/types.ts";
+import type { CoverageGap, RepoOwnerType, UnattendedMergeDemotion } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import {
   extractUnattendedMergeDemotion,
@@ -52,6 +52,23 @@ query MonitorOpenReadyIssues($owner: String!, $repo: String!, $endCursor: String
   }
 }`;
 
+const GRAPHQL_OPEN_ISSUES_WITHOUT_FIELDS_QUERY = `
+query MonitorOpenIssuesBasic($owner: String!, $repo: String!, $endCursor: String) {
+  repository(owner: $owner, name: $repo) {
+    issues(states: OPEN, first: 100, after: $endCursor, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        title
+        url
+        createdAt
+        body
+        author { __typename login }
+      }
+    }
+  }
+}`;
+
 interface GraphqlIssuesPageResponse {
   readonly repository?: {
     readonly issues?: {
@@ -67,6 +84,8 @@ interface GraphqlIssuesPageResponse {
 export interface FetchOpenIssueSignalsOptions {
   readonly statusField?: string | undefined;
   readonly trustedActors?: TrustedDemotionActors | undefined;
+  readonly ownerType?: RepoOwnerType | "unknown" | undefined;
+  readonly supportsIssueFields?: boolean | undefined;
   readonly onWarning?: ((message: string) => void) | undefined;
 }
 
@@ -86,9 +105,12 @@ export async function fetchOpenIssueSignals(
       : (onWarningOrOptions ?? {});
   const onWarning = opts.onWarning;
   const statusField = opts.statusField ?? "Work status";
+  const supportsIssueFields = opts.supportsIssueFields ?? opts.ownerType !== "User";
   const reasons = new Set<string>();
   if (!client.hasToken || typeof client.postGraphql !== "function") {
-    gaps.push({ source: "Issues", reason: "Issue fields unavailable" });
+    if (supportsIssueFields) {
+      gaps.push({ source: "Issues", reason: "Issue fields unavailable" });
+    }
     return { openReadyIssues: 0, unattendedMergeDemotions: Object.freeze([]) };
   }
   const repoKey = `${owner}/${repo}`;
@@ -115,9 +137,12 @@ export async function fetchOpenIssueSignals(
   const demotions: UnattendedMergeDemotion[] = [];
   let endCursor: string | null = null;
   try {
+    const gqlQuery = supportsIssueFields
+      ? GRAPHQL_OPEN_READY_ISSUES_QUERY
+      : GRAPHQL_OPEN_ISSUES_WITHOUT_FIELDS_QUERY;
     for (let page = 0; page < MAX_READY_ISSUE_PAGES; page += 1) {
       const gqlIssues: GraphqlIssuesPageResponse =
-        await client.postGraphql<GraphqlIssuesPageResponse>(GRAPHQL_OPEN_READY_ISSUES_QUERY, {
+        await client.postGraphql<GraphqlIssuesPageResponse>(gqlQuery, {
           owner,
           repo,
           endCursor,
@@ -136,15 +161,17 @@ export async function fetchOpenIssueSignals(
           }
           seen.add(node.number);
         } else reasons.add("Missing issue identity");
-        const fields = node?.issueFieldValues;
-        if (!Array.isArray(fields?.nodes)) reasons.add("Issue fields unavailable");
-        else if (
-          typeof fields.pageInfo?.hasNextPage === "boolean"
-            ? fields.pageInfo.hasNextPage
-            : fields.nodes.length >= 10
-        )
-          reasons.add("Only the first 10 issue fields were read");
-        if (isGraphqlIssueAgentReady(node, statusField)) count += 1;
+        if (supportsIssueFields) {
+          const fields = node?.issueFieldValues;
+          if (!Array.isArray(fields?.nodes)) reasons.add("Issue fields unavailable");
+          else if (
+            typeof fields.pageInfo?.hasNextPage === "boolean"
+              ? fields.pageInfo.hasNextPage
+              : fields.nodes.length >= 10
+          )
+            reasons.add("Only the first 10 issue fields were read");
+          if (isGraphqlIssueAgentReady(node, statusField)) count += 1;
+        }
         const demotion = extractUnattendedMergeDemotion(node, opts.trustedActors);
         if (demotion) demotions.push(demotion);
       }

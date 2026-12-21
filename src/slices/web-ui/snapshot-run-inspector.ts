@@ -7,7 +7,7 @@
 import type { RunSummary } from "./console-types.ts";
 import type { DashboardSnapshot } from "./render-cache.ts";
 import { isPlainObject } from "./run-artifacts-store.ts";
-import { collectRunsFromSnapshot } from "./snapshot-runs.ts";
+import { collectRunsFromSnapshot, normalizeWebBaseUrl } from "./snapshot-runs.ts";
 
 interface RemoteRunStepInfo {
   readonly number: number;
@@ -252,10 +252,11 @@ function buildSynthesizedRunUrl(
   runId: string,
   summary: RunSummary | null,
   remoteJobs: readonly RemoteRunJobInfo[] | null,
+  webBaseUrl = "https://github.com",
 ): string | null {
   if (summary?.runUrl) return summary.runUrl;
   if (repository && NUMERIC_RUN_ID_RE.test(runId)) {
-    return `https://github.com/${repository}/actions/runs/${runId}`;
+    return `${webBaseUrl}/${repository}/actions/runs/${runId}`;
   }
   return remoteJobs?.[0]?.htmlUrl ?? null;
 }
@@ -263,6 +264,7 @@ function buildSynthesizedRunUrl(
 function extractEventChangeRef(
   latestEv: Record<string, unknown> | undefined,
   repository: string | null,
+  webBaseUrl = "https://github.com",
 ): Record<string, unknown> | null {
   const ref = isPlainObject(latestEv?.changeRef) ? latestEv.changeRef : null;
   if (!ref) return null;
@@ -271,7 +273,7 @@ function extractEventChangeRef(
     typeof ref.url === "string"
       ? ref.url
       : repository && /^\d+$/u.test(id)
-        ? `https://github.com/${repository}/pull/${id}`
+        ? `${webBaseUrl}/${repository}/pull/${id}`
         : undefined;
   return { ...ref, ...(url ? { url } : {}) };
 }
@@ -337,13 +339,14 @@ export function synthesizeRunResult(input: {
   readonly spans: readonly CorrelatedRunSpan[];
   readonly lifecycleEvents: readonly Record<string, unknown>[];
   readonly remoteJobs: readonly RemoteRunJobInfo[] | null;
+  readonly webBaseUrl?: string | undefined;
 }): Record<string, unknown> | null {
   const { runId, repository, summary, spans, lifecycleEvents, remoteJobs } = input;
+  const webBaseUrl = normalizeWebBaseUrl(input.webBaseUrl);
   const jobs = remoteJobs ?? [];
   if (!summary && spans.length === 0 && lifecycleEvents.length === 0 && jobs.length === 0) {
     return null;
   }
-
   const latestEv = lifecycleEvents.at(-1);
   const latestMeta = isPlainObject(latestEv?.dispatchMetadata) ? latestEv.dispatchMetadata : null;
   const status =
@@ -357,9 +360,8 @@ export function synthesizeRunResult(input: {
     spans[0]?.stage ??
     jobs[0]?.name ??
     "unknown";
-  const jobsDurationMs = deriveJobsDurationMs(jobs);
   const spanDurationMs = summary?.durationMs ?? deriveSpansDurationMs(spans);
-  const durationMs = jobsDurationMs ?? spanDurationMs ?? null;
+  const durationMs = deriveJobsDurationMs(jobs) ?? spanDurationMs ?? null;
   const recordedAt =
     summary?.recordedAt ??
     readEventStr(latestEv, "timestamp") ??
@@ -367,11 +369,10 @@ export function synthesizeRunResult(input: {
     spans.at(-1)?.recordedAt ??
     null;
   const source = resolveRunDataSource({ hasLocalFile: false, remoteJobs, summary, spans });
-  const changeRef = summary?.changeRef ?? extractEventChangeRef(latestEv, repository);
+  const changeRef = summary?.changeRef ?? extractEventChangeRef(latestEv, repository, webBaseUrl);
   const workItemRef =
     summary?.workItemRef ?? (isPlainObject(latestEv?.workItemRef) ? latestEv.workItemRef : null);
-  const runUrl = buildSynthesizedRunUrl(repository, runId, summary, remoteJobs);
-
+  const runUrl = buildSynthesizedRunUrl(repository, runId, summary, remoteJobs, webBaseUrl);
   return {
     schemaVersion: 1,
     runId,

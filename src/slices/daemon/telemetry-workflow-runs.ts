@@ -8,6 +8,7 @@ import { compactObject } from "../../shared/guards.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type {
   OrgRegistrySnapshot,
+  RepoCapabilities,
   RepoConventionSummary,
   RepoLiveMetadata,
   RepoSnapshotInput,
@@ -22,6 +23,7 @@ import {
   hasCompleteMainWindowCoverage,
   MAIN_BRANCH_RUNS_PER_PAGE,
 } from "./main-branch-red.ts";
+import { resolvePrimaryCiWorkflowFile } from "./repo-capability-provider.ts";
 import type { RunBillingFetcher } from "./run-billing-fetcher.ts";
 import { extractWorkflowStem, mapWorkflowRunsToEvents } from "./telemetry-mappers.ts";
 import { isIsoAtOrAfterCutoff, parseSinceCutoff } from "./telemetry-since.ts";
@@ -48,6 +50,7 @@ export interface CollectRepoWorkflowRunsParams {
   readonly convention?: RepoConventionSummary;
   readonly registry?: OrgRegistrySnapshot;
   readonly repoMetadata?: RepoLiveMetadata;
+  readonly capabilities?: RepoCapabilities;
   readonly artifactSpanRunIds: ReadonlySet<string>;
   readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
   readonly artifactFailedSpanRunIds?: ReadonlySet<string>;
@@ -207,12 +210,14 @@ async function fetchMainBranchRuns(params: {
   readonly repo: string;
   readonly defaultBranch: string;
   readonly observedAt: string;
+  readonly primaryWorkflowFile?: string;
   readonly onWarning?: (message: string) => void;
 }): Promise<FetchMainBranchRunsResult> {
   const { client, owner, repo, defaultBranch, observedAt, onWarning } = params;
+  const primaryFile = params.primaryWorkflowFile ?? PRIMARY_MAIN_CI_WORKFLOW_FILE;
   const repoPrefix = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   const branchParam = encodeURIComponent(defaultBranch);
-  const primaryPath = `${repoPrefix}/actions/workflows/${encodeURIComponent(PRIMARY_MAIN_CI_WORKFLOW_FILE)}/runs?branch=${branchParam}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
+  const primaryPath = `${repoPrefix}/actions/workflows/${encodeURIComponent(primaryFile)}/runs?branch=${branchParam}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
 
   const primary = await paginateMainBranchRuns({
     client,
@@ -302,6 +307,11 @@ export async function collectRepoWorkflowRunsWithTiming(
   const cutoff = parseSinceCutoff(params.since);
   const resolvedBranch = params.defaultBranch?.trim() || "main";
 
+  const primaryWorkflowFile = resolvePrimaryCiWorkflowFile(
+    params.capabilities,
+    params.repoMetadata,
+    PRIMARY_MAIN_CI_WORKFLOW_FILE,
+  );
   const [generalResult, mainBranchResult] = await Promise.all([
     fetchGeneralRuns(params),
     fetchMainBranchRuns({
@@ -310,6 +320,7 @@ export async function collectRepoWorkflowRunsWithTiming(
       repo,
       defaultBranch: resolvedBranch,
       observedAt,
+      primaryWorkflowFile,
       ...(onWarning ? { onWarning: (msg) => onWarning(repoKey, msg) } : {}),
     }),
   ]);

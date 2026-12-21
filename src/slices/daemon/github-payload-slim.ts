@@ -97,7 +97,14 @@ export function slimOrgRepos(raw: unknown): Record<string, unknown>[] {
     const owner = asObj(rec.owner);
     out.push({
       name: rec.name,
-      owner: owner ? { login: owner.login } : null,
+      owner: owner
+        ? {
+            login: owner.login,
+            ...(typeof owner.type === "string" ? { type: owner.type } : {}),
+          }
+        : null,
+      private: rec.private,
+      visibility: rec.visibility,
       archived: rec.archived,
       disabled: rec.disabled,
       default_branch: rec.default_branch,

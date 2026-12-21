@@ -6,7 +6,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 
-import { isPlainObject } from "../../shared/guards.ts";
+import { compactObject, isPlainObject } from "../../shared/guards.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   BottlenecksReport,
@@ -22,12 +22,26 @@ import type {
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
+import type { DiscoverySource } from "./account-discovery.ts";
+import type { CredentialRouter } from "./github-transport.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
 
 export interface MonitorDaemonOptions {
   readonly repos: readonly MonitoredRepoConfig[];
   readonly org?: string;
+  readonly orgs?: readonly string[];
+  readonly user?: string;
+  readonly users?: readonly string[];
+  readonly enterprise?: string;
+  readonly enterprises?: readonly string[];
+  readonly discoverySources?: readonly DiscoverySource[];
+  readonly githubHost?: string;
+  readonly apiBaseUrl?: string;
+  readonly webBaseUrl?: string;
+  readonly apiVersion?: string;
+  readonly credentialRouter?: CredentialRouter;
   readonly registryRepo?: string;
+  readonly registryReposByOwner?: Readonly<Record<string, string>>;
   readonly telemetryFile?: string;
   readonly pollIntervalMs?: number;
   readonly perfBudgetMs?: number;
@@ -88,7 +102,15 @@ export interface MonitorDaemonState {
 
 export interface LoadedMonitorConfig {
   readonly org?: string;
+  readonly orgs?: readonly string[];
+  readonly user?: string;
+  readonly users?: readonly string[];
+  readonly enterprise?: string;
+  readonly enterprises?: readonly string[];
+  readonly githubHost?: string;
+  readonly apiVersion?: string;
   readonly registryRepo?: string;
+  readonly registryReposByOwner?: Readonly<Record<string, string>>;
   readonly repositories: readonly MonitoredRepoConfig[];
   readonly pollIntervalMs?: number;
   readonly enabled?: boolean;
@@ -99,7 +121,15 @@ export interface LoadedMonitorConfig {
 
 const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "org",
+  "orgs",
+  "user",
+  "users",
+  "enterprise",
+  "enterprises",
+  "githubHost",
+  "apiVersion",
   "registryRepo",
+  "registryReposByOwner",
   "repositories",
   "pollIntervalMs",
   "enabled",
@@ -107,6 +137,45 @@ const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "since",
   "collectRunnerBilling",
 ]);
+
+function readOptionalStringList(
+  raw: Record<string, unknown>,
+  key: string,
+): readonly string[] | undefined {
+  if (!(key in raw) || raw[key] === undefined) return undefined;
+  const val = raw[key];
+  if (!Array.isArray(val)) {
+    throw new RangeError(`monitor config "${key}" must be an array of non-empty strings`);
+  }
+  const out: string[] = [];
+  for (let i = 0; i < val.length; i += 1) {
+    const item = val[i];
+    if (typeof item !== "string" || item.trim() === "") {
+      throw new RangeError(`monitor config "${key}[${i}]" must be a non-empty string`);
+    }
+    out.push(item.trim());
+  }
+  return Object.freeze(out);
+}
+
+function readOptionalStringRecord(
+  raw: Record<string, unknown>,
+  key: string,
+): Readonly<Record<string, string>> | undefined {
+  if (!(key in raw) || raw[key] === undefined) return undefined;
+  const val = raw[key];
+  if (!isPlainObject(val)) {
+    throw new RangeError(`monitor config "${key}" must be an object mapping strings to strings`);
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (typeof v !== "string" || v.trim() === "") {
+      throw new RangeError(`monitor config "${key}.${k}" must be a non-empty string`);
+    }
+    out[k.trim()] = v.trim();
+  }
+  return Object.freeze(out);
+}
 
 function readOptionalNonEmptyString(raw: Record<string, unknown>, key: string): string | undefined {
   if (!(key in raw) || raw[key] === undefined) return undefined;
@@ -215,7 +284,15 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   }
   const parsed = readConfigObject(configPath);
   const org = readOptionalNonEmptyString(parsed, "org");
+  const orgs = readOptionalStringList(parsed, "orgs");
+  const user = readOptionalNonEmptyString(parsed, "user");
+  const users = readOptionalStringList(parsed, "users");
+  const enterprise = readOptionalNonEmptyString(parsed, "enterprise");
+  const enterprises = readOptionalStringList(parsed, "enterprises");
+  const githubHost = readOptionalNonEmptyString(parsed, "githubHost");
+  const apiVersion = readOptionalNonEmptyString(parsed, "apiVersion");
   const registryRepo = readOptionalNonEmptyString(parsed, "registryRepo");
+  const registryReposByOwner = readOptionalStringRecord(parsed, "registryReposByOwner");
   const repositories = parseRepositoriesField(parsed);
   const pollIntervalMs = readOptionalInt(parsed, "pollIntervalMs", 1000);
   const enabled = readOptionalBool(parsed, "enabled");
@@ -227,14 +304,24 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   }
 
   return Object.freeze({
-    ...(org === undefined ? {} : { org }),
-    ...(registryRepo === undefined ? {} : { registryRepo }),
     repositories,
-    ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
-    ...(enabled === undefined ? {} : { enabled }),
-    ...(budgetReserve === undefined ? {} : { budgetReserve }),
-    ...(since === undefined ? {} : { since }),
-    ...(collectRunnerBilling === undefined ? {} : { collectRunnerBilling }),
+    ...compactObject({
+      org,
+      orgs,
+      user,
+      users,
+      enterprise,
+      enterprises,
+      githubHost,
+      apiVersion,
+      registryRepo,
+      registryReposByOwner,
+      pollIntervalMs,
+      enabled,
+      budgetReserve,
+      since,
+      collectRunnerBilling,
+    }),
   });
 }
 

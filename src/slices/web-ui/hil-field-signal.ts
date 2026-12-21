@@ -273,16 +273,26 @@ export async function handleSetFieldSignal(
     );
     return;
   }
+  const mutationClient = ctx.hil?.mutationClient;
   const execImpl = ctx.hil?.execFileImpl ?? defaultHilExecFile;
   try {
-    await executeIssueFieldSignal({
-      repository: params.repository,
-      targetNumber: params.targetNumber,
-      field,
-      value,
-      execImpl,
-      timeoutMs: GH_EXEC_TIMEOUT_MS,
-    });
+    if (mutationClient) {
+      await mutationClient.setIssueField({
+        repository: params.repository,
+        targetNumber: params.targetNumber,
+        field,
+        value,
+      });
+    } else {
+      await executeIssueFieldSignal({
+        repository: params.repository,
+        targetNumber: params.targetNumber,
+        field,
+        value,
+        execImpl,
+        timeoutMs: GH_EXEC_TIMEOUT_MS,
+      });
+    }
   } catch (error) {
     sendHilJsonError(
       ctx.sendJson,
@@ -301,6 +311,7 @@ export async function handleSetFieldSignal(
     field,
     value,
     nowIso,
+    webBaseUrl: ctx.hil?.webBaseUrl,
   });
   const published = ctx.sseHub.publishEvent(event);
   ctx.sendJson(
