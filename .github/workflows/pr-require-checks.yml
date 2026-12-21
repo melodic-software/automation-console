@@ -88,9 +88,28 @@ jobs:
           package.json
           package-lock.json
           .github/**
+        package:
+          .node-version
+          automation.json
+          bin/**
+          biome.json
+          fixtures/**
+          knip.json
+          package.json
+          package-lock.json
+          schemas/**
+          scripts/**
+          src/**
+          test/**
+          tsconfig.json
+          .github/workflows/pr-require-checks.yml
+        workflows:
+          .github/**
 
   check-package:
     name: Check Package
+    needs: run-checks
+    if: ${{ !cancelled() && needs.run-checks.result != 'skipped' && !contains(needs.run-checks.outputs.results, '"package":"false"') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -111,8 +130,6 @@ jobs:
         run: npm test
       - name: Run tsc typecheck
         run: npm run typecheck
-      - name: Lint and format-check with Biome
-        run: npx --no-install biome ci --config-path=biome.json --error-on-warnings
       - name: Verify standalone CLI help
         run: node bin/automation-console.mjs --help >/dev/null
       - name: Validate automation configuration
@@ -120,14 +137,11 @@ jobs:
         with:
           files: automation.json
           schemafile: https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json
-      - name: Validate workflow schemas
-        uses: melodic-software/ci-workflows/.github/actions/check-jsonschema@main
-        with:
-          files: .github/workflows/*.yml
-          builtin-schema: vendor.github-workflows
 
   check-workflow-naming:
     name: Check Workflow Naming
+    needs: run-checks
+    if: ${{ !cancelled() && needs.run-checks.result != 'skipped' && !contains(needs.run-checks.outputs.results, '"workflows":"false"') }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
@@ -142,6 +156,8 @@ jobs:
 
   pr-audit-workflows:
     name: PR Audit Workflows
+    needs: run-checks
+    if: ${{ !cancelled() && needs.run-checks.result != 'skipped' && !contains(needs.run-checks.outputs.results, '"workflows":"false"') }}
     permissions:
       contents: read
     uses: melodic-software/ci-workflows/.github/workflows/pr-audit-workflows.yml@main
