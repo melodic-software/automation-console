@@ -12,6 +12,10 @@ import {
   validateStateJson,
   verifyLiveMonitor,
 } from "../scripts/verify-live.ts";
+import { analyzeBottlenecks } from "../src/slices/bottlenecks/index.ts";
+import { computeFleetStatus } from "../src/slices/status/index.ts";
+import { queryTraces } from "../src/slices/trace/index.ts";
+import { startDashboardServer } from "../src/slices/web-ui/index.ts";
 
 const CLEAN_HTML =
   '<!doctype html><html lang="en"><body><section data-section="dod-scorecard"><span class="pill">Pending: 0</span></section><section data-section="spend-waste"></section></body></html>';
@@ -481,6 +485,14 @@ test("verifyLiveMonitor probes all 18 canonical routes and security checks, wait
   assert.match(textSummary, /\[PASS\] security:invalid-host/u);
   assert.doesNotMatch(textSummary, /\u2014/u);
 
+  const omittedHeaders = validateHtmlEndpoint("/", {
+    status: 200,
+    body: CLEAN_HTML,
+    latencyMs: 10,
+    maxLatencyMs: 1000,
+  });
+  assert.equal(omittedHeaders.ok, true);
+
   const missingSecHeaders = validateHtmlEndpoint("/", {
     status: 200,
     body: CLEAN_HTML,
@@ -518,4 +530,43 @@ test("verifyLiveMonitor probes all 18 canonical routes and security checks, wait
   const failSummary = formatVerifySummary(failReport);
   assert.match(failSummary, /Live Verification: FAIL \(0\/18 checks\)/u);
   assert.match(failSummary, /ECONNREFUSED/u);
+});
+
+test("verifyLiveMonitor exercises real node:http invalid-Host 421 guard against live server", async () => {
+  const observedAt = "2026-12-21T10:00:00Z";
+  const server = await startDashboardServer({
+    getSnapshot: () => ({
+      status: computeFleetStatus(
+        [{ owner: "acme", repo: "web", observedAt, openReadyIssues: 0, prs: [] }],
+        { observedAt },
+      ),
+      bottlenecks: analyzeBottlenecks({
+        observedAt,
+        events: [
+          { kind: "e2e-lead-time", leadTimeMs: 1_000_000 },
+          { kind: "pr-ci-hold", held: false, holdCount: 0, recheckCount: 0 },
+          { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
+          { kind: "pr-merge", autonomous: true, reverted: false },
+        ],
+      }),
+      traces: queryTraces([], { observedAt }),
+      mainRedDurationMs: 0,
+      budget: {
+        requestsSent: 1,
+        notModifiedHits: 0,
+        remaining: 4900,
+        limit: 5000,
+        resetAtIso: "2026-12-21T11:00:00Z",
+        peakUtilizationRatio: 0.02,
+      },
+    }),
+  });
+  try {
+    const report = await verifyLiveMonitor({ url: server.url, maxLatencyMs: 5000 });
+    const hostCheck = report.checks.find((c) => c.route === "security:invalid-host");
+    assert.equal(hostCheck?.ok, true);
+    assert.equal(hostCheck?.status, 421);
+  } finally {
+    await server.close();
+  }
 });

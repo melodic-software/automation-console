@@ -74,7 +74,7 @@ test("dashboard --serve started with collection off sends no GitHub requests and
   assert.equal(payload.cycleCount, 0);
 });
 
-test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath, and dashboard --serve honors --repo-dir", async () => {
+test("runner billing flag resolves option, env, then config", () => {
   assert.equal(
     resolveRunnerBillingFlag(true, { AUTOMATION_CONSOLE_RUNNER_BILLING: "off" }, false),
     true,
@@ -89,7 +89,9 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
     () => resolveRunnerBillingFlag(false, { AUTOMATION_CONSOLE_RUNNER_BILLING: "maybe" }, false),
     RangeError,
   );
+});
 
+test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath, and dashboard --serve honors --repo-dir", async () => {
   const requestedUrls: string[] = [];
   let gitCalls = 0;
   const mockFetch: typeof fetch = async (url) => {

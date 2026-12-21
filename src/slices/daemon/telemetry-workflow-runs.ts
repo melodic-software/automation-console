@@ -55,6 +55,7 @@ export interface CollectRepoWorkflowRunsParams {
   readonly since?: string;
   readonly jobTimingFetcher?: JobTimingFetcher;
   readonly runBillingFetcher?: RunBillingFetcher;
+  readonly billingColdBudget?: { remaining: number };
   readonly onLimit?: (repository: string, message: string) => void;
   readonly onWarning?: (repository: string, message: string) => void;
 }
@@ -360,6 +361,7 @@ export async function collectRepoWorkflowRunsWithTiming(
       repo,
       repoKey,
       runs: mergedRuns,
+      ...compactObject({ coldBudget: params.billingColdBudget }),
     }),
   ]);
   const runEvents = mapWorkflowRunsToEvents({

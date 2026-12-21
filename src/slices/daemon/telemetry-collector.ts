@@ -270,6 +270,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       readonly cachedByRepo: ReadonlyMap<string, CachedArtifactEntry[]>;
       readonly cutoff: ReturnType<typeof parseSinceCutoff>;
       readonly coldBudget: { remaining: number };
+      readonly billingColdBudget?: { remaining: number } | undefined;
       readonly registry: OrgRegistrySnapshot;
     },
   ): Promise<Record<string, unknown>[]> {
@@ -322,6 +323,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         convention,
         repoMetadata,
         runBillingFetcher,
+        billingColdBudget: ctx.billingColdBudget,
         since: ctx.cutoff?.iso,
         onWarning,
         onLimit,
@@ -344,6 +346,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     ).map(normalizeArtifactRecord);
     const snapshotByRepo = new Map(input.snapshots.map((s) => [`${s.owner}/${s.repo}`, s]));
     const coldBudget = { remaining: cfg.maxColdArtifactsPerCycle };
+    const billingColdBudget = runBillingFetcher?.createCycleBudget();
     const orderedTargets = rotateTargets(input.targets, targetRotationOffset);
     targetRotationOffset += 1;
     const registry = input.registry ?? DEFAULT_ORG_REGISTRY;
@@ -355,6 +358,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         cachedByRepo,
         cutoff,
         coldBudget,
+        billingColdBudget,
         registry,
       }),
     );

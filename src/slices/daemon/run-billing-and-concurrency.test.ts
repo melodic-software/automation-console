@@ -155,3 +155,108 @@ test("parseRunTimingBilling and createRunBillingFetcher cache completed run timi
   assert.match(html, /GitHub Actions Runner Minutes/u);
   assert.match(html, /2\.0 min/u);
 });
+
+function buildRepoRunsFixture(repoName: string): { readonly workflow_runs: readonly unknown[] } {
+  const base = repoName === "r1" ? 910 : repoName === "r2" ? 920 : 930;
+  return {
+    workflow_runs: [
+      {
+        id: base + 1,
+        run_attempt: 1,
+        name: "Checks",
+        path: ".github/workflows/pr-require-checks.yml",
+        status: "completed",
+        conclusion: "success",
+        created_at: "2026-12-21T10:00:00Z",
+        run_started_at: "2026-12-21T10:00:05Z",
+        updated_at: "2026-12-21T10:01:05Z",
+      },
+      {
+        id: base + 2,
+        run_attempt: 1,
+        name: "Checks",
+        path: ".github/workflows/pr-require-checks.yml",
+        status: "completed",
+        conclusion: "cancelled",
+        created_at: "2026-12-21T10:00:00Z",
+        run_started_at: "2026-12-21T10:00:05Z",
+        updated_at: "2026-12-21T10:01:05Z",
+      },
+    ],
+  };
+}
+
+function resolveTimingMs(target: string, billingMs: number): number {
+  if (target.endsWith("/801/timing")) return billingMs;
+  if (target.endsWith("/802/timing")) return 45_000;
+  return 30_000;
+}
+
+test("runBillingFetcher refreshes on rerun attempts, includes cancelled runs, and shares cycle budget across repos", async () => {
+  let attemptFetches = 0;
+  let billingMs = 60_000;
+  const client = createGitHubEtagClient({
+    token: "ghs_test_rerun",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/actions/runs/") && target.endsWith("/timing")) {
+        attemptFetches += 1;
+        return Response.json({
+          billable: { UBUNTU: { total_ms: resolveTimingMs(target, billingMs), jobs: 1 } },
+        });
+      }
+      if (target.includes("/actions/runs?per_page=")) {
+        const repoMatch = /\/repos\/acme\/([^/]+)\//u.exec(target);
+        return Response.json(buildRepoRunsFixture(repoMatch?.[1] ?? "r3"));
+      }
+      if (target.includes("/actions/artifacts")) return Response.json({ artifacts: [] });
+      if (target.includes("/pulls?state=closed")) return Response.json([]);
+      return new Response("Not Found", { status: 404 });
+    },
+  });
+
+  const fetcher = createRunBillingFetcher(client);
+  const first = await fetcher.collectForRuns({
+    owner: "acme",
+    repo: "api",
+    repoKey: "acme/api",
+    runs: [
+      { id: 801, run_attempt: 1, status: "completed", conclusion: "success" },
+      { id: 802, run_attempt: 1, status: "completed", conclusion: "cancelled" },
+    ],
+  });
+  assert.equal(first.get(801)?.totalBillableMs, 60_000);
+  assert.equal(first.get(802)?.totalBillableMs, 45_000);
+  assert.equal(attemptFetches, 2);
+
+  billingMs = 150_000;
+  const rerun = await fetcher.collectForRuns({
+    owner: "acme",
+    repo: "api",
+    repoKey: "acme/api",
+    runs: [{ id: 801, run_attempt: 2, status: "completed", conclusion: "success" }],
+  });
+  assert.equal(rerun.get(801)?.totalBillableMs, 150_000);
+  assert.equal(attemptFetches, 3);
+
+  attemptFetches = 0;
+  const multiRepoCollector = createTelemetryCollector({
+    client,
+    collectRunnerBilling: true,
+    maxColdBillingFetchesPerCycle: 2,
+  });
+  await multiRepoCollector.collectCycle({
+    targets: [
+      { owner: "acme", repo: "r1" },
+      { owner: "acme", repo: "r2" },
+      { owner: "acme", repo: "r3" },
+    ],
+    snapshots: [],
+    observedAt: "2026-12-21T10:05:00Z",
+  });
+  assert.equal(
+    attemptFetches,
+    2,
+    "cycle-level cold billing budget must cap fetches across all repos",
+  );
+});

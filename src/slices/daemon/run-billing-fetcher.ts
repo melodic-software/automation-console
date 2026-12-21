@@ -23,12 +23,14 @@ interface CollectRunBillingParams {
   readonly repo: string;
   readonly repoKey: string;
   readonly runs: readonly Record<string, unknown>[];
+  readonly coldBudget?: { remaining: number };
 }
 
 export interface RunBillingFetcher {
   readonly collectForRuns: (
     params: CollectRunBillingParams,
   ) => Promise<ReadonlyMap<number, RunBillingSummary>>;
+  readonly createCycleBudget: () => { remaining: number };
   readonly size: () => number;
 }
 
@@ -81,27 +83,37 @@ export function parseRunTimingBilling(raw: unknown): RunBillingSummary | null {
 function isEligibleCompletedRun(run: Record<string, unknown>): boolean {
   if (!run || typeof run !== "object" || typeof run.id !== "number") return false;
   if (readTrimmed(run.status) !== "completed") return false;
-  const conclusion = readTrimmed(run.conclusion);
-  return conclusion !== "skipped" && conclusion !== "cancelled";
+  return readTrimmed(run.conclusion) !== "skipped";
+}
+
+function resolveRunAttempt(run: Record<string, unknown>): number {
+  return typeof run.run_attempt === "number" &&
+    Number.isFinite(run.run_attempt) &&
+    run.run_attempt >= 1
+    ? Math.floor(run.run_attempt)
+    : 1;
 }
 
 function planBillingFetches(
   params: CollectRunBillingParams,
   out: Map<number, RunBillingSummary>,
   completedCache: BillingCache,
-  maxColdFetches: number,
+  coldBudget: { remaining: number },
 ): PendingBillingFetch[] {
   const toFetch: PendingBillingFetch[] = [];
   for (const run of params.runs) {
     if (!isEligibleCompletedRun(run)) continue;
     const runId = run.id as number;
-    const cacheKey = `${params.repoKey}:${runId}`;
+    const cacheKey = `${params.repoKey}:${runId}:${resolveRunAttempt(run)}`;
     const cached = completedCache.get(cacheKey);
     if (cached !== undefined) {
       if (cached !== null) out.set(runId, cached);
       continue;
     }
-    if (toFetch.length < maxColdFetches) toFetch.push({ runId, cacheKey });
+    if (coldBudget.remaining > 0) {
+      coldBudget.remaining -= 1;
+      toFetch.push({ runId, cacheKey });
+    }
   }
   return toFetch;
 }
@@ -146,7 +158,8 @@ export function createRunBillingFetcher(
     params: CollectRunBillingParams,
   ): Promise<ReadonlyMap<number, RunBillingSummary>> {
     const out = new Map<number, RunBillingSummary>();
-    const toFetch = planBillingFetches(params, out, completedCache, maxColdFetches);
+    const coldBudget = params.coldBudget ?? { remaining: maxColdFetches };
+    const toFetch = planBillingFetches(params, out, completedCache, coldBudget);
     if (toFetch.length === 0) return out;
     const repoPrefix = `/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}`;
     const fetched = await runWithConcurrency(toFetch, 4, (item) =>
@@ -160,6 +173,7 @@ export function createRunBillingFetcher(
 
   return Object.freeze({
     collectForRuns,
+    createCycleBudget: () => ({ remaining: maxColdFetches }),
     size: () => completedCache.size(),
   });
 }

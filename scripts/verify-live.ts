@@ -5,6 +5,7 @@
  */
 
 import http from "node:http";
+import https from "node:https";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
@@ -539,12 +540,21 @@ function probeInvalidHostOverHttp(
   readonly requestError?: string;
 }> {
   const parsed = new URL(baseUrl);
+  const isHttps = parsed.protocol === "https:";
+  if (parsed.protocol !== "http:" && !isHttps) {
+    return Promise.resolve({
+      status: 0,
+      latencyMs: 0,
+      requestError: `unsupported protocol for invalid-host probe: ${parsed.protocol}`,
+    });
+  }
   const start = nowMs();
+  const requester = isHttps ? https.request : http.request;
   return new Promise((resolve) => {
-    const req = http.request(
+    const req = requester(
       {
         hostname: parsed.hostname,
-        port: parsed.port ? Number(parsed.port) : 80,
+        port: parsed.port ? Number(parsed.port) : isHttps ? 443 : 80,
         path: "/healthz",
         method: "GET",
         headers: { host: "evil.example.test" },

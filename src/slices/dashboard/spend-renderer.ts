@@ -238,7 +238,7 @@ function renderLaneSpendTable(spend: SpendBreakdownSummary): string {
 
 function renderRunnerBillingCard(spend: SpendBreakdownSummary): string {
   const billing = spend.runnerBilling;
-  if (!billing || billing.runCount <= 0) return "";
+  if (!billing || (billing.runCount <= 0 && billing.totalBillableMs <= 0)) return "";
   const totalMin = (billing.totalBillableMs / 60_000).toFixed(1);
   const osParts = Object.entries(billing.byOs)
     .sort((a, b) => b[1].totalMs - a[1].totalMs || a[0].localeCompare(b[0]))

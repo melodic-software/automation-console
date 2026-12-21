@@ -160,12 +160,12 @@ export function handleJsonReadRoute(
     handleHealthRoute(ctx, snap);
     return true;
   }
-  const simple: Readonly<Record<string, unknown>> = {
-    "/api/status": { ...snap.status, schemaVersion: 1 },
-    "/api/traces": { ...snap.traces, schemaVersion: 1 },
-    "/api/worktrees": buildWorktreesEnvelope(snap),
+  const simple: Readonly<Record<string, () => unknown>> = {
+    "/api/status": () => ({ ...snap.status, schemaVersion: 1 }),
+    "/api/traces": () => ({ ...snap.traces, schemaVersion: 1 }),
+    "/api/worktrees": () => buildWorktreesEnvelope(snap),
   };
   if (!Object.hasOwn(simple, pathname)) return false;
-  ctx.responder.sendJson(200, simple[pathname]);
+  ctx.responder.sendJson(200, simple[pathname]?.());
   return true;
 }
