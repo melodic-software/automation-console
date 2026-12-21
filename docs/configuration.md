@@ -4,29 +4,32 @@ Configuration precedence for live server settings is CLI flags, then environment
 
 ## CLI Config File (`--config <path>`)
 
-Pass a JSON object with any subset of these keys:
+Pass a JSON object with any subset of these validated keys (unknown keys fail fast with `RangeError`):
 
 ```json
 {
   "org": "acme-org",
-  "repos": ["acme-org/api", "acme-org/web"],
+  "registryRepo": "acme-org/ci-workflows",
+  "repositories": [
+    { "owner": "acme-org", "repo": "api", "defaultBranch": "main", "maxConcurrent": 3 }
+  ],
   "pollIntervalMs": 60000,
   "enabled": true,
   "budgetReserve": 2000,
-  "host": "127.0.0.1",
-  "port": 8775,
-  "theme": "auto"
+  "since": "2026-12-01T00:00:00Z"
 }
 ```
 
-Security note: `tokenCmd` is rejected in `--config` files and must be passed explicitly on the command line via `--token-cmd` to prevent untrusted config files from executing arbitrary commands.
+Pass network bind and display options on the command line (`--host`, `--port`, `--theme`). Security note: `tokenCmd` is rejected in `--config` files and must be passed explicitly on the command line via `--token-cmd` to prevent untrusted config files from executing arbitrary commands.
 
 ## Environment Variables
 
 | Variable | Effect | Default |
 | --- | --- | --- |
 | `GH_TOKEN` / `GITHUB_TOKEN` | GitHub API token (highest priority after `--token-cmd`) | unset |
-| `AUTOMATION_CONSOLE_INTERVAL` | Default poll interval in seconds (`30` to `3600`) | `60` |
+| `GH_TOKEN_PROVIDER` | Provider forwarded to `gh-token-exec` when resolving tokens | unset |
+| `AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK` | Set to `1` to allow `gh auth token` fallback when `gh-token-exec` is unavailable or fails | unset |
+| `AUTOMATION_CONSOLE_INTERVAL` | Default poll interval in seconds (positive integer; runtime `POST /settings` clamps `30` to `3600`) | `60` |
 | `AUTOMATION_CONSOLE_ENABLED` | Initial collection state (`on` or `off`) | `on` |
 | `AUTOMATION_CONSOLE_BUDGET_RESERVE` | Minimum remaining REST/GraphQL quota kept in reserve | `2000` |
 | `XDG_STATE_HOME` | Base directory for `automation-console/{etag-cache.json,artifact-cache.jsonl,settings.json}` | `~/.local/state` |
@@ -36,7 +39,8 @@ Security note: `tokenCmd` is rejected in `--config` files and must be passed exp
 1. Explicit `--token-cmd <cmd>` (argv only, never from `--config`).
 2. `GH_TOKEN` environment variable.
 3. `GITHUB_TOKEN` environment variable.
-4. `gh auth token` only when `--allow-gh-fallback` is explicitly set.
+4. `gh-token-exec` (honoring `GH_TOKEN_PROVIDER`).
+5. `gh auth token` when `gh-token-exec` is not installed (`ENOENT`) or `AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK=1`.
 
 ## Safe Human-in-the-Loop (HIL) Opt-In
 

@@ -4,28 +4,29 @@ Living contract for `@melodic-software/automation-console` HTTP endpoints, UI se
 
 ## HTTP Endpoints
 
-All routes are served exclusively over loopback (`127.0.0.1` or `::1`) with `Cache-Control: no-store`, strict CSP (`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and Host-header DNS rebinding validation (`421` on mismatch). Routes accept `GET` / `HEAD` only (other methods return `405`), except `POST /settings` (see [Collection controls](#collection-controls)) and opt-in allowlisted `POST /api/hil/dispatch` / `POST /api/hil/signal` on a live server.
+All routes are served exclusively over loopback (`127.0.0.1` or `::1`) with `Cache-Control: no-store`, strict CSP (`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and Host-header DNS rebinding validation (`421` on mismatch). Routes accept `GET` / `HEAD` only (other methods return `405`), except `POST /settings` (see [Collection controls](#collection-controls)) and opt-in allowlisted `POST /api/hil/dispatch` / `POST /api/hil/signal` on a live server.
 
 | Route | Content-Type | Purpose |
 | --- | --- | --- |
-| `/` | `text/html; charset=utf-8` | Primary live monitor Web UI across 7 workspace hubs (Overview, Work Queue, Pull Requests, Runs & Logs, Trends & KPIs, Spend & Waste, System & Health) |
+| `/` | `text/html; charset=utf-8` | Primary live monitor Web UI across 7 workspace hubs (Overview, PRs & Checks, Repos & Config, Delivery & Trends, Spend & Waste, Live & HIL, Diagnostics) |
 | `/index.html` | `text/html; charset=utf-8` | Alias for `/` |
 | `/trends.html` | `text/html; charset=utf-8` | Canonical trends alias rendering the live dashboard |
 | `/report` | `text/html; charset=utf-8` | Full static-style report view with all sections rendered inline |
-| `/styles.css` | `text/css; charset=utf-8` | External stylesheet for the live loopback UI |
+| `/styles.css`, `/report.css` | `text/css; charset=utf-8` | External stylesheets for the live loopback UI and `/report` |
+| `/favicon.svg`, `/noise.svg` | `image/svg+xml` | Static vector assets served over loopback |
 | `/app.js`, `/app/*.js` | `application/javascript; charset=utf-8` | Allowlisted native browser ESM client modules driving live SSE updates, drawer inspection, and HIL controls |
-| `/api/fragment` | `text/html; charset=utf-8` | Server-rendered HTML fragment for partial live updates |
+| `/api/fragment` | `application/json; charset=utf-8` | JSON partial update envelope (`{ schemaVersion: 1, html, title, hub, repo, hubLabel }`) for SPA View Transitions |
 | `/api/events` | `text/event-stream; charset=utf-8` | SSE stream of live lifecycle transitions, tailing, and replay (`Last-Event-ID`) |
-| `/api/session` | `application/json; charset=utf-8` | CSRF token, HIL capability flags, and allowed repositories/workflows |
-| `/api/runs`, `/api/runs/:id/{transcript,result}` | `application/json; charset=utf-8` | Secret-scrubbed run summaries, bounded transcripts, and run results |
-| `POST /api/hil/{dispatch,signal}` | `application/json; charset=utf-8` | Allowlisted workflow dispatch and issue/PR label signals (`X-Console-Token`) |
-| `/api/state` | `application/json; charset=utf-8` | Full `DashboardViewModel` (`schemaVersion: 1`, `collection` (live collection state, `null` offline), `stages`, `dodScorecard`, `kpiCards`, `validationChecks`, `repoConventions`, `spendBreakdown`, `wasteSummary`, `snapshot` including `mainRedDurationMs`, `mainRedByRepo`, and `bottlenecks.kpiRollup` with `totalCacheCreationTokens`, `spendByCategory`, `spendByLane`, `spendByCredential`, `spendByModel`, and `wasteSummary`) |
+| `/api/session` | `application/json; charset=utf-8` | CSRF token, HIL capability flags, allowed repositories/workflows, and `commandIndex.prs` |
+| `/api/runs`, `/api/runs/:id/{transcript,result}` | `application/json; charset=utf-8` | Secret-scrubbed run summaries (`totalCount`, `truncated`, `runs`), bounded transcripts, and run results (local artifacts, on-demand GitHub Actions jobs/steps via `?repo=`, snapshot telemetry, or lifecycle fallback) |
+| `POST /api/hil/{dispatch,signal}` | `application/json; charset=utf-8` | Allowlisted workflow dispatch and issue/PR label/field signals (`X-Console-Token`) |
+| `/api/state` | `application/json; charset=utf-8` | Full `DashboardViewModel` (`collection` live state or `null` offline, `stages`, `dodScorecard`, `kpiCards`, `validationChecks`, `repoConventions`, `spendBreakdown`, `wasteSummary`, `snapshot` including `mainRedDurationMs`, `mainRedByRepo`, and `bottlenecks.kpiRollup` with `totalCacheCreationTokens`, `spendByCategory`, `spendByLane`, `spendByCredential`, `spendByModel`, and `wasteSummary`) |
 | `/api/bottlenecks` | `application/json; charset=utf-8` | `BottlenecksReport` (`schemaVersion: 1`, `kpiRollup`, `bottlenecks`, `mainRedDurationMs`, `mainRedByRepo`, `runnerQueueWait`, `spendBreakdown`, `wasteSummary`) |
 | `/api/status` | `application/json; charset=utf-8` | `FleetStatusReport` with per-repository coverage, PRs and limits |
 | `/api/traces` | `application/json; charset=utf-8` | `TraceQueryReport` correlated OTLP spans and lane outcomes |
 | `/api/worktrees` | `application/json; charset=utf-8` | `WorktreeAuditReport` read-only local git worktree audit (or `null`) |
 | `/healthz`, `/api/health` | `application/json; charset=utf-8` | Liveness, initialization state (`initializing`, `cycleCount`), `collection` state, rate-limit budget, and collector metadata |
-| `POST /settings` | `303` redirect | Live servers only: switch collection on or off, set the poll interval, or return to configured defaults (requires same-origin headers and `_csrf` form field or `X-Console-Token`) |
+| `POST /settings` | `303` redirect or `200` JSON | Live servers only: trigger manual refresh (`action=refresh`), switch collection on or off, set the poll interval, or reset to configured defaults (requires same-origin headers and `_csrf` form field or `X-Console-Token`; returns `200` JSON when `Accept: application/json`) |
 
 ## Collection controls
 
@@ -44,30 +45,30 @@ The overview lists active repositories, high priority alerts, and failed deliver
 
 - Start locally with realistic offline fixture data via `npm run dev` (`dashboard --serve --demo --pretty` under `node --watch`).
 - Historical totals include this collector's eligible cached artifacts. Two machines can report identical open PRs and different historical costs or check counts. Compare each total with its own snapshot and avoid adding overlapping histories together.
-- GET forms and links carry `view`, `repo`, `q`, `filter`, `group`, `open`, `page`, and `size` (6, 12, 24 or 48 rows). Searches match all words across visible cells and record details. The API is unfiltered.
-- Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), `signals` (palette, semantic), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. The palette covers backgrounds, text, controls, and charts. Status colors match it by default. Choose **Red, yellow and green** for failures, warnings, and successes. Labels and shapes distinguish states in both modes. Bookmark a URL to retain preferences. Inspection is manual. `live=1` opts into automatic reloads only on the overview without editable controls. `pause=1` always disables reloads. Collector polling continues independently unless collection is switched off.
-- Add a topic to `dashboard/query.ts` and register its listing in `dashboard/monitor.ts`. A listing reads the normalized view model and declares whether it requires combined data. Source adapters and collection stay outside the renderer.
+- GET forms and links carry `view`, `tab`, `repo`, `q`, `filter`, `group`, `open`, `page`, `size` (`12`, `24`, `50`, or `100` rows), and `flash`. Searches match all words across visible cells and record details. The JSON API is unfiltered.
+- Appearance uses `theme` (`auto`, `dark`, `light`), `accent` (`emerald`, `cyan`, `amber`, `slate`; legacy `green`/`blue`/`orange`/`gray` mapped), `signals` (`semantic`, `monochrome`), and `density` (`compact`, `comfortable`, `spacious`; legacy `regular`/`relaxed` mapped). Labels and shapes distinguish states in both signal modes. `pause=1` disables `<meta http-equiv="refresh">` on `/report`. Collector polling continues independently unless collection is switched off.
+- Add a hub or view alias in `src/slices/dashboard/query.ts` and register hubs/widgets in `src/slices/dashboard/registries.ts`. Renderers read the normalized view model; source adapters and collection stay outside the renderer.
 
 ## Full report and static export
 
-Rendered in deterministic top-to-bottom order with zero external scripts, zero CDNs, and inline SVG visualizations:
+Rendered in deterministic triage-first order with zero external scripts, zero CDNs, a `<nav class="report-toc">` table of contents, and inline SVG visualizations:
 
 1. **Header & Live Controls**: Title, subtitle, observed timestamp, fleet totals, overall tone badge, optional `<meta http-equiv="refresh">`, and links to `/`, `/api/state`, and `/healthz`.
-2. **Live Validation & Health Checks**: 8 checks (`auth-token`, `repo-discovery`, `rate-limit`, `collector-health`, `config-conventions`, `pr-age`, `telemetry-freshness`, `unattended-merge`).
-3. **Program DoD Scorecard (`control-hub#39`)** (`data-section="dod-scorecard"`): 6 exit-criteria KPI cards with overall `Pass`, `Fail`, and `Pending` counters.
-4. **Automation stages**: All 7 active stages in canonical order (`intake`, `dossier`, `work`, `pr-pipeline`, `unblock`, `merge`, `sweep`) plus inline SVG pipeline chart.
-5. **KPI Scorecard**: 10 metric cards with inline SVG meter bars, stacked PR distribution bar, and history sparklines (`token-usage` includes `In / Out / CacheRead / CacheCreate`, USD, and `Automation / Evals / Maint` split).
-6. **Quota, Spend & Waste Breakdown** (`data-section="spend-waste"`): Category split (`Automation`, `Evals`, `Maintenance`), waste and loop diagnostics (`max-turns` hits/cost, fallback handoffs/cost, failed-run spend, top `handoffReasons`), Spend by Lane table, and Spend by Credential / Spend by Model tables.
-7. **Repo Conventions & Stage Coverage (`automation.json`)** (`data-section="repo-conventions"`): Per-repo config validity, enabled stages, work admission watermarks, default harness, configured reviewers, and execution mode.
-8. **Repository status**: Per-repo open PR count, next PR, ready/wait/blocked counts, CI regressions, open PRs relative to limits, open ready issues, and oldest PR age.
-9. **Active Bottlenecks & PR-Age Alerts** (`data-section="bottlenecks"`): Severity-ranked findings (`high`, `medium`, `low`) covering KPI breaches, `max-turns` and fallback-handoff waste spikes, sustained runner queue wait, `main`-red attribution, aging PRs, and blocked/draft PRs.
+2. **Active Bottlenecks & PR-Age Alerts** (`data-section="bottlenecks"`): Severity-ranked findings (`high`, `medium`, `low`) covering KPI breaches, `max-turns` and fallback-handoff waste spikes, sustained runner queue wait, `main`-red attribution, aging PRs, and blocked/draft PRs.
+3. **Repository Status**: Per-repo open PR count, next PR, ready/wait/blocked counts, CI regressions, open PRs relative to limits, open ready issues, and oldest PR age.
+4. **Delivery Exit Scorecard** (`data-section="dod-scorecard"`): 6 exit-criteria KPI cards with overall `Pass`, `Fail`, and `Pending` counters.
+5. **Automation Stages**: All 7 active stages in canonical order (`intake`, `dossier`, `work`, `pr-pipeline`, `unblock`, `merge`, `sweep`) plus inline SVG pipeline chart.
+6. **KPI Scorecard**: 11 metric cards (10 core + `runner-queue-wait` when queue samples exist) with inline SVG meter bars, stacked PR distribution bar, and history sparklines (`token-usage` displays `In / Out / [Reasoning] / Cache read / Cache write` and USD `Metered / OAuth`).
+7. **Quota, Spend & Waste Breakdown** (`data-section="spend-waste"`): Category split (`Automation`, `Evals`, `Maintenance`), `Metered vs OAuth Subscription` (`API-equiv`), waste and loop diagnostics (`max-turns` hits/cost, fallback handoffs/pre-handoff spend, failed-run spend, top `handoffReasons`), Spend by Lane table, and Spend by Credential / Spend by Model tables.
+8. **Live Validation & Health Checks**: 8 checks (`auth-token`, `repo-discovery`, `rate-limit`, `collector-health`, `config-conventions`, `unattended-merge`, `pr-age`, `telemetry-freshness`).
+9. **Repo Conventions & Stage Coverage (`automation.json`)** (`data-section="repo-conventions"`): Per-repo config validity, enabled stages, work admission watermarks, default harness, configured reviewers, and execution mode.
 10. **Micro Perf-Budget Top Offenders** (`data-section="perf-offenders"`): Top 10 slowest checks/jobs exceeding execution `perfBudget.budgetMs`, with duration, overage, and sanitized external run link.
 11. **Correlated Traces** (`data-section="traces"`): Newest 60 correlated spans deduplicated by `(traceId, spanId)` (with full dataset pointer to `/api/state`).
 12. **Worktree Audit (Read-Only)** (`data-section="worktrees"`): Top 50 actionable-first local worktrees (`dirty`, `locked`, `prunable`, `stale`, `detached`).
 
 ## KPI Definitions
 
-### Program DoD Scorecard (6 Exit KPIs)
+### Delivery Exit Scorecard (6 Exit KPIs)
 
 - **End-to-end lead time (`e2e-lead-time`)**: Target `p50 < 45m / p90 < 3h` over merged PRs (`created_at -> merged_at`).
 - **Failed and repeated PR checks (`pr-ci-reliability`)**: Target `raw fail < 15% & circular holds 0` combining `pr-pipeline` stage run failure rate and `prCiHoldChurn.rechecksAfterHold`.
@@ -87,15 +88,15 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 - **AI Eval & Maintenance Workflows**: Maps `pr-run-plugin-evals`, `upstream-apply-changelog`, `run-mutation-tests`, `tidy-code`, `scan-architecture`, `measure-skill-edit`, `file-demotion-issues`, and `analyze-telemetry` into `spendByCategory` (`evals`, `maintenance`) and `spendByLane` without altering the 7 core automation lifecycle stages.
 - **Span Deduplication**: Correlated traces deduplicate paired OTLP `resourceSpans` and `lane-outcome` records sharing `(traceId, spanId)` so stage duration samples never double.
 
-### KPI Scorecard Cards (10 Cards)
+### KPI Scorecard Cards (11 Cards)
 
-`e2e-lead-time`, `autonomous-merge`, `wip-conwip`, `ci-hold-churn`, `merge-queue`, `token-usage`, `perf-budget`, `open-prs-blockers`, `rate-limit-headroom`, and `skip-repeat`.
+`e2e-lead-time`, `autonomous-merge`, `wip-conwip`, `ci-hold-churn`, `merge-queue`, `token-usage`, `perf-budget`, `open-prs-blockers`, `rate-limit-headroom`, `skip-repeat`, and `runner-queue-wait` (when runner queue wait samples are present).
 
 ## Architectural & Runtime Invariants
 
 - **Pure vs I/O slices**: `shared/` and pure slices (`watch-pr`, `status`, `bottlenecks`, `dashboard`, `trace`) stay strictly zero-I/O (zero Node builtins, zero `fetch()`).
 - **Vertical slice isolation**: Cross-slice imports target only `shared/` or `slices/<target>/index.ts`; top-level `test/*.test.ts` suites also import slices only via `index.ts` barrels; zero external workspace or relative cross-package imports; zero circular imports.
-- **Standalone execution**: Mirrored `schemas/v1/*.schema.json` + pure `src/shared/contracts/` keep runtime and tests 100% self-contained with zero `node_modules` dependency; keep `bin/automation-console.mjs` as a 5-line ESM entrypoint shim into native `.ts`.
+- **Standalone execution**: Mirrored `schemas/v1/*.schema.json` + pure `src/shared/contracts/` keep runtime and tests 100% self-contained with zero `node_modules` dependency; keep `bin/automation-console.mjs` as a minimal ESM entrypoint shim into native `.ts`.
 - **Size budgets**: Every `src/` module stays strictly `< 400 LOC`; every file in the package stays `<= 1000` lines.
 - **Rendering safety & CSP**: Strict HTML escaping on all dynamic fields, sanitized URL schemes (`https:`, `http:`, single-leading-slash relative paths), zero `<script>` tags on static reports, external `<script type="module" src="/app.js"></script>` (`script-src 'self'`) and `<link rel="stylesheet" href="/styles.css">` on the live loopback UI, zero `NaN` or `undefined` strings, zero em-dashes (`U+2014`).
 - **Live SSE, Artifacts & HIL routes**: Loopback-only (`127.0.0.1` / `::1`) server with strict `Host`/`Origin` + per-session `X-Console-Token` CSRF guards, `GET /api/events` SSE live updates + heartbeats, `/api/runs/:id/{transcript,result}` secret-scrubbed artifact inspection, and opt-in allowlisted `POST /api/hil/{dispatch,signal}` via `execFile('gh', ..., { shell: false })`.
