@@ -633,6 +633,13 @@ function isHealthInitializing(probe: VerifyProbe): boolean {
   }
 }
 
+function shouldRetryHealthProbe(fetched: {
+  readonly probe: VerifyProbe;
+  readonly requestError?: string;
+}): boolean {
+  return Boolean(fetched.requestError) || isHealthInitializing(fetched.probe);
+}
+
 async function probeHealthWithWait(ctx: {
   readonly baseUrl: string;
   readonly maxLatencyMs: number;
@@ -650,13 +657,16 @@ async function probeHealthWithWait(ctx: {
       ctx.fetchImpl,
       ctx.nowMs,
     );
+    const remainingMs =
+      ctx.waitReadyMs > 0 && shouldRetryHealthProbe(fetched) ? deadline - ctx.nowMs() : 0;
+    if (remainingMs > 0) {
+      await ctx.sleep(Math.min(stepMs, remainingMs));
+      continue;
+    }
     if (fetched.requestError) {
       return buildVerifyCheckResult("/healthz", fetched.probe, [fetched.requestError]);
     }
-    if (!isHealthInitializing(fetched.probe) || ctx.nowMs() >= deadline) {
-      return validateHealthJson(fetched.probe);
-    }
-    await ctx.sleep(stepMs);
+    return validateHealthJson(fetched.probe);
   }
 }
 

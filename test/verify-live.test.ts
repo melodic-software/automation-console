@@ -526,6 +526,136 @@ test("verifyLiveMonitor probes all 18 canonical routes and security checks, wait
   assert.match(failSummary, /ECONNREFUSED/u);
 });
 
+function isInvalidHostProbe(init?: RequestInit): boolean {
+  return new Headers(init?.headers).get("host") === "evil.example.test";
+}
+
+test("verifyLiveMonitor retries transient /healthz request errors until ready within waitReadyMs", async () => {
+  let healthCalls = 0;
+  let clock = 1000;
+  const sleeps: number[] = [];
+  const report = await verifyLiveMonitor({
+    url: "http://127.0.0.1:8775",
+    maxLatencyMs: 500,
+    waitReadyMs: 500,
+    nowMs: () => {
+      clock += 10;
+      return clock;
+    },
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms;
+    },
+    fetchImpl: async (target, init) => {
+      const u = new URL(String(target));
+      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
+      if (u.pathname === "/healthz") {
+        healthCalls += 1;
+        if (healthCalls <= 2) throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
+        if (healthCalls === 3) return respondRoute("/healthz", INITIALIZING_HEALTH, init);
+      }
+      return respondRoute(u.pathname, VALID_HEALTH, init);
+    },
+  });
+
+  assert.equal(healthCalls, 4);
+  assert.equal(sleeps.length, 3);
+  assert.equal(report.ok, true);
+  assert.equal(report.summary.passed, 18);
+  assert.equal(report.summary.failed, 0);
+});
+
+test("verifyLiveMonitor fails /healthz once waitReadyMs expires on persistent request errors", async () => {
+  let healthCalls = 0;
+  let clock = 1000;
+  const sleeps: number[] = [];
+  const report = await verifyLiveMonitor({
+    url: "http://127.0.0.1:8775",
+    maxLatencyMs: 500,
+    waitReadyMs: 65,
+    nowMs: () => clock,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms;
+    },
+    fetchImpl: async (target, init) => {
+      const u = new URL(String(target));
+      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
+      if (u.pathname === "/healthz") {
+        healthCalls += 1;
+        throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
+      }
+      return respondRoute(u.pathname, VALID_HEALTH, init);
+    },
+  });
+
+  assert.equal(healthCalls, 4);
+  assert.deepEqual(sleeps, [25, 25, 15]);
+  const healthCheck = report.checks.find((c) => c.route === "/healthz");
+  assert.equal(healthCheck?.ok, false);
+  assert.equal(healthCheck?.status, 0);
+  assert.ok(healthCheck?.errors.some((e) => e.includes("ECONNREFUSED")));
+});
+
+test("verifyLiveMonitor fails immediately without sleeping on request error when waitReadyMs is 0", async () => {
+  let healthCalls = 0;
+  let sleepCalls = 0;
+  const report = await verifyLiveMonitor({
+    url: "http://127.0.0.1:8775",
+    maxLatencyMs: 500,
+    waitReadyMs: 0,
+    nowMs: () => 1000,
+    sleep: async () => {
+      sleepCalls += 1;
+    },
+    fetchImpl: async (target, init) => {
+      const u = new URL(String(target));
+      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
+      if (u.pathname === "/healthz") {
+        healthCalls += 1;
+        throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
+      }
+      return respondRoute(u.pathname, VALID_HEALTH, init);
+    },
+  });
+
+  assert.equal(healthCalls, 1);
+  assert.equal(sleepCalls, 0);
+  const healthCheck = report.checks.find((c) => c.route === "/healthz");
+  assert.equal(healthCheck?.ok, false);
+  assert.equal(healthCheck?.status, 0);
+  assert.ok(healthCheck?.errors.some((e) => e.includes("ECONNREFUSED")));
+});
+
+test("verifyLiveMonitor fails immediately without sleeping on non-initializing HTTP 500 even when waitReadyMs > 0", async () => {
+  let healthCalls = 0;
+  let sleepCalls = 0;
+  const report = await verifyLiveMonitor({
+    url: "http://127.0.0.1:8775",
+    maxLatencyMs: 500,
+    waitReadyMs: 500,
+    nowMs: () => 1000,
+    sleep: async () => {
+      sleepCalls += 1;
+    },
+    fetchImpl: async (target, init) => {
+      const u = new URL(String(target));
+      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
+      if (u.pathname === "/healthz") {
+        healthCalls += 1;
+        return new Response("internal error", { status: 500 });
+      }
+      return respondRoute(u.pathname, VALID_HEALTH, init);
+    },
+  });
+
+  assert.equal(healthCalls, 1);
+  assert.equal(sleepCalls, 0);
+  const healthCheck = report.checks.find((c) => c.route === "/healthz");
+  assert.equal(healthCheck?.ok, false);
+  assert.equal(healthCheck?.status, 500);
+});
+
 test("verifyLiveMonitor exercises real node:http invalid-Host 421 guard against live server", async () => {
   const observedAt = "2026-12-21T10:00:00Z";
   const server = await startDashboardServer({
