@@ -512,10 +512,12 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
     getBufferedEvents: () => cycleEvents,
   });
   assert.equal(cycleRes?.status, 200);
-  assert.equal(
-    (cycleRes?.body.result as { readonly changeRef?: { readonly url?: string } })?.changeRef?.url,
-    "https://github.com/acme/web/pull/42",
-  );
+  const cyclePayload = cycleRes?.body.result as {
+    readonly durationMs?: number;
+    readonly changeRef?: { readonly url?: string };
+  };
+  assert.equal(cyclePayload?.changeRef?.url, "https://github.com/acme/web/pull/42");
+  assert.equal(cyclePayload?.durationMs, 42_000);
 
   const remoteTx = await handleRunArtifactsRouteAsync(
     "/api/runs/50821117742/transcript",

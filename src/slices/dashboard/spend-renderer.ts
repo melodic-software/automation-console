@@ -138,7 +138,7 @@ function renderSpendSplitVisuals(spend: SpendBreakdownSummary): string {
     <div class="card stack-sm">
       <div class="card-head">
         <span class="card-title"><strong>Metered vs OAuth Subscription</strong></span>
-        <span class="muted">${formatUsdSpan(meteredUsd)} metered · ${formatUsdSpan(subUsd)} OAuth</span>
+        <span class="muted">${formatUsdSpan(meteredUsd)} metered · ${formatUsdSpan(subUsd)} OAuth${meteredUsd === 0 && subUsd > 0 ? " (API-equiv)" : ""}</span>
       </div>
       ${billingBar}
     </div>
@@ -168,8 +168,8 @@ function renderWasteCards(waste: KpiWasteSummary): string {
     </article>`,
     `<article class="check-card" data-waste-metric="fallback-handoffs">
       <div class="card-head"><span class="card-title">Fallback Handoffs</span>${renderBadge(waste.fallbackHandoffCount, handoffTone)}</div>
-      <div class="check-value">${formatUsdSpan(waste.fallbackCostUsd)} fallback spend</div>
-      <div class="muted">Runs routed across fallback credentials or lanes</div>
+      <div class="check-value">${formatUsdSpan(waste.fallbackCostUsd)} pre-handoff spend</div>
+      <div class="muted">Stopped primary attempts before credential fallback (fallback token runs listed in By credential)</div>
     </article>`,
     `<article class="check-card" data-waste-metric="failed-spend">
       <div class="card-head"><span class="card-title">Failed-Run Spend</span>${renderBadge(toneLabel(failedSpendTone), failedSpendTone)}</div>

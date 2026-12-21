@@ -235,6 +235,14 @@ export function readCredentialName(ev: Record<string, unknown>): string | null {
   );
 }
 
+const SYNTHETIC_MODEL_NAMES = new Set(["<synthetic>", "synthetic"]);
+
+function addRealModel(out: Set<string>, raw: unknown): void {
+  if (typeof raw !== "string") return;
+  const trimmed = raw.trim();
+  if (trimmed !== "" && !SYNTHETIC_MODEL_NAMES.has(trimmed.toLowerCase())) out.add(trimmed);
+}
+
 export function readModels(ev: Record<string, unknown>): string[] {
   const out = new Set<string>();
   const source = Array.isArray(ev.models)
@@ -242,14 +250,10 @@ export function readModels(ev: Record<string, unknown>): string[] {
     : Array.isArray(ev.modelsUsed)
       ? ev.modelsUsed
       : null;
-  if (source !== null) {
-    for (const item of source) {
-      if (typeof item === "string" && item.trim() !== "") {
-        out.add(item.trim());
-      }
-    }
-  } else if (typeof ev.model === "string" && ev.model.trim() !== "") {
-    out.add(ev.model.trim());
+  if (source === null) {
+    addRealModel(out, ev.model);
+  } else {
+    for (const item of source) addRealModel(out, item);
   }
   return [...out];
 }

@@ -7,22 +7,41 @@ export const RUN_SOURCE_LABELS = Object.freeze({
   "lifecycle-event": "Lifecycle event",
 });
 
-export function buildInspectorResultSummary(resObj) {
+function formatInspectorDuration(ms) {
+  return typeof ms === "number" ? `${(ms / 1000).toFixed(1)}s` : "Not reported";
+}
+
+function appendInspectorDurationFacts(facts, resObj) {
+  const durBase = formatInspectorDuration(resObj.durationMs);
+  const hasJobs = typeof resObj.jobCount === "number" && resObj.jobCount > 0;
   const dur =
-    typeof resObj.durationMs === "number"
-      ? `${(resObj.durationMs / 1000).toFixed(1)}s`
-      : "Not reported";
+    typeof resObj.durationMs === "number" && hasJobs
+      ? `${durBase} (${resObj.jobCount} jobs)`
+      : durBase;
+  facts.push(["Duration", dur]);
+  if (
+    typeof resObj.spanDurationMs === "number" &&
+    typeof resObj.durationMs === "number" &&
+    Math.abs(resObj.spanDurationMs - resObj.durationMs) >= 1000
+  ) {
+    facts.push(["Trace Span Duration", formatInspectorDuration(resObj.spanDurationMs)]);
+  }
+}
+
+export function buildInspectorResultSummary(resObj) {
   const cost =
     typeof resObj.cost?.amountUsd === "number"
       ? `$${resObj.cost.amountUsd.toFixed(2)}`
       : "Not reported";
   const facts = [
-    ["Status", resObj.status ?? "Unknown"],
+    ["Status", humanLabel(resObj.status, "Unknown")],
     ["Stage", resObj.stage ?? "Unknown"],
   ];
   if (resObj.repository) facts.push(["Repository", resObj.repository]);
   if (resObj.source) facts.push(["Source", RUN_SOURCE_LABELS[resObj.source] ?? resObj.source]);
-  facts.push(["Model", resObj.model ?? "Not reported"], ["Duration", dur], ["Cost", cost]);
+  facts.push(["Model", resObj.model ?? "Not reported"]);
+  appendInspectorDurationFacts(facts, resObj);
+  facts.push(["Cost", cost]);
   if (typeof resObj.jobCount === "number") facts.push(["GitHub Jobs", String(resObj.jobCount)]);
   if (typeof resObj.spanCount === "number") facts.push(["Trace Spans", String(resObj.spanCount)]);
   const summary = makeEl("dl", "inspector-summary");
@@ -154,10 +173,13 @@ export function populateRunCard(card, run, formatTimes) {
   const cost = typeof run.costUsd === "number" ? `$${run.costUsd.toFixed(2)}` : "";
   const parts = [run.stage, run.repository, run.model, dur, cost].filter(Boolean);
   const meta = makeEl("span", "note");
-  if (parts.length > 0) meta.appendChild(document.createTextNode(parts.join(" · ")));
+  for (let i = 0; i < parts.length; i += 1) {
+    if (i > 0) meta.appendChild(document.createTextNode(" · "));
+    meta.appendChild(makeEl("span", "live-meta-token", parts[i]));
+  }
   if (run.recordedAt) {
     if (parts.length > 0) meta.appendChild(document.createTextNode(" · "));
-    const timeEl = makeEl("time", "note", run.recordedAt);
+    const timeEl = makeEl("time", "note live-meta-token", run.recordedAt);
     timeEl.setAttribute("datetime", run.recordedAt);
     meta.appendChild(timeEl);
   }
@@ -226,7 +248,7 @@ export function buildEventCard(ev, { visible, onPrefillHil }) {
   const meta = makeEl("span", "note");
   const parts = [ev.repository, ev.stage].filter(Boolean);
   if (parts.length > 0) meta.appendChild(document.createTextNode(`${parts.join(" · ")} · `));
-  const time = makeEl("time", "note", ev.timestamp || "");
+  const time = makeEl("time", "note live-meta-token", ev.timestamp || "");
   if (ev.timestamp) time.setAttribute("datetime", ev.timestamp);
   meta.appendChild(time);
   head.appendChild(meta);

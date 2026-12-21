@@ -34,48 +34,52 @@ const DOD_PCT_METER: Readonly<Record<string, readonly [number, number, "below" |
   "autonomous-merge-share": [100, 98, "above"],
 };
 
-/**
- * Render an inline SVG bullet meter for a Program DoD Scorecard item.
- */
+function parseDurationMinutes(text: string): number | null {
+  const m = /(\d+(?:\.\d+)?)\s*(ms|s|m|h|d|y)\b/iu.exec(text);
+  return m?.[1] && m[2] ? Number(m[1]) * (UNIT_MIN[m[2].toLowerCase()] ?? 1) : null;
+}
+
+function resolveCompositePctValue(item: DodKpiItem, max: number, target: number): number | null {
+  const pctVal = /(\d+(?:\.\d+)?)%/u.exec(item.currentValue)?.[1];
+  let val = pctVal ? Number(pctVal) : null;
+  if (item.id === "merge-queue-health") {
+    const redMin = parseDurationMinutes(item.currentValue.split("/")[1] ?? "");
+    if (redMin !== null) val = Math.max(val ?? 0, Math.min(max, (redMin / 15) * target));
+  } else if (item.id === "pr-ci-reliability") {
+    const holds = /(\d+)\s+circular\s+holds?/iu.exec(item.currentValue)?.[1];
+    if (holds && Number(holds) > 0)
+      val = Math.max(val ?? 0, Math.min(max, target + Number(holds) * 10));
+  }
+  return val;
+}
+
 export function renderDodBulletMeter(item: DodKpiItem): string {
   const ariaLabel = `${item.label} vs target (${item.target})`;
-  if (item.id === "e2e-lead-time") {
-    const m = /(\d+(?:\.\d+)?)\s*(ms|s|m|h|d|y)\b/iu.exec(
-      item.currentValue.split("/")[1] ?? item.currentValue,
-    );
-    const val = m?.[1] && m[2] ? Number(m[1]) * (UNIT_MIN[m[2].toLowerCase()] ?? 1) : null;
-    return renderBulletMeterSvg({
-      value: val,
-      max: 360,
-      target: 180,
-      targetDirection: "below",
-      tone: item.tone,
-      ariaLabel,
-    });
-  }
   const pct = DOD_PCT_METER[item.id];
-  if (pct) {
-    const m = /(\d+(?:\.\d+)?)%/u.exec(item.currentValue);
-    return renderBulletMeterSvg({
-      value: m?.[1] ? Number(m[1]) : null,
-      max: pct[0],
-      target: pct[1],
-      targetDirection: pct[2],
-      tone: item.tone,
-      ariaLabel,
-    });
+  let cfg: readonly [number | null, number, number, "below" | "above"];
+  if (item.id === "e2e-lead-time") {
+    cfg = [
+      parseDurationMinutes(item.currentValue.split("/")[1] ?? item.currentValue),
+      360,
+      180,
+      "below",
+    ];
+  } else if (pct) {
+    cfg = [resolveCompositePctValue(item, pct[0], pct[1]), pct[0], pct[1], pct[2]];
+  } else {
+    const ready = /(\d+)\s+ready/iu.exec(item.currentValue);
+    const alert = /(\d+)\s+high\s+alerts?/iu.exec(item.currentValue);
+    const val =
+      item.status === "pending" && !ready && !alert
+        ? null
+        : Number(ready?.[1] ?? 0) + Number(alert?.[1] ?? 0);
+    cfg = [val, 10, 0.5, "below"];
   }
-  const readyMatch = /(\d+)\s+ready/iu.exec(item.currentValue);
-  const alertMatch = /(\d+)\s+high\s+alerts?/iu.exec(item.currentValue);
-  const val =
-    item.status === "pending" && !readyMatch && !alertMatch
-      ? null
-      : Number(readyMatch?.[1] ?? 0) + Number(alertMatch?.[1] ?? 0);
   return renderBulletMeterSvg({
-    value: val,
-    max: 10,
-    target: 0.5,
-    targetDirection: "below",
+    value: cfg[0],
+    max: cfg[1],
+    target: cfg[2],
+    targetDirection: cfg[3],
     tone: item.tone,
     ariaLabel,
   });
@@ -187,7 +191,7 @@ function formatMainRedNotes(snapshot: NormalizedDashboardSnapshot): string {
         `${item.repository} ${formatDurationMs(item.durationMs)} (${item.intervals.length}${item.currentlyRed ? ", red now" : ""})`,
     );
   const extra = byRepo.length > 3 ? `, +${byRepo.length - 3} more` : "";
-  return `${stateNote} [${top.join(", ")}${extra}]`;
+  return `${stateNote} · Top: ${top.join(", ")}${extra}`;
 }
 
 function formatMainRedLabels(

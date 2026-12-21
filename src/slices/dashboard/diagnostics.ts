@@ -97,7 +97,7 @@ function buildHistorySummaryRow(vm: Model, times: readonly string[], limitCount:
   const latest = times.at(-1);
   return {
     id: "history",
-    filter: "History",
+    filter: label,
     cells: [
       "Local history",
       rawCell(renderBadge(label, limitCount > 0 ? "warn" : "neutral"), label),
@@ -135,7 +135,7 @@ function buildHistoryRecords(vm: Model): Row[] {
     const joined = messages.join(" · ");
     rows.push({
       id: `history/${repo}`,
-      filter: "History",
+      filter: "Limited",
       cells: [repo, rawCell(renderBadge("Limited", "warn"), "Limited"), "History", joined],
       fields: { Repository: repo, Limits: joined },
     });
@@ -282,14 +282,15 @@ function renderApiHeadroomCard(vm: Model): string {
     height: 12,
   });
   const reset = renderTimeTag(budget.resetAtIso, "Not recorded");
+  const usedRatio = used / budget.limit;
   return `<section class="card stack-sm" aria-labelledby="diag-headroom-heading">
     <div class="card-head">
       <h2 id="diag-headroom-heading">GitHub API headroom</h2>
       ${renderBadge(`${formatPercent(headroomRatio)} remaining`, tone)}
     </div>
-    <div class="check-value">${formatGroupedInt(budget.remaining)} / ${formatGroupedInt(budget.limit)}</div>
+    <div class="check-value">${formatGroupedInt(budget.remaining)} / ${formatGroupedInt(budget.limit)} <span class="muted">(${formatPercent(usedRatio)} used)</span></div>
     ${meter}
-    <div class="muted">${formatGroupedInt(budget.notModifiedHits)} ETag 304 cache hits · Resets ${reset}</div>
+    <div class="muted">${formatGroupedInt(used)} used · ${formatGroupedInt(budget.notModifiedHits)} ETag 304 cache hits · Resets ${reset}</div>
   </section>`;
 }
 

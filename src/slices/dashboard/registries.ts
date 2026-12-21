@@ -119,24 +119,28 @@ const RUN_ACTIVE_STATUSES = new Set([
   "waiting",
 ]);
 const RUN_CANCEL_STATUSES = new Set(["cancellation", "cancelled", "canceled"]);
+const RUN_SKIP_STATUSES = new Set(["skip", "skipped"]);
 
 function classifyRunStatus(
   rawStatus: string | undefined,
-): "ok" | "wait" | "active" | "fail" | "cancel" | "other" {
+): "ok" | "wait" | "active" | "fail" | "skip" | "cancel" | "other" {
   const st = (rawStatus ?? "").trim().toLowerCase();
   if (RUN_OK_STATUSES.has(st)) return "ok";
   if (RUN_WAIT_STATUSES.has(st)) return "wait";
   if (RUN_ACTIVE_STATUSES.has(st)) return "active";
   if (RUN_FAIL_STATUSES.has(st)) return "fail";
+  if (RUN_SKIP_STATUSES.has(st)) return "skip";
   if (RUN_CANCEL_STATUSES.has(st)) return "cancel";
   return "other";
 }
 
 function summarizeRecentRuns(runs: readonly SnapshotRunRecord[], repo: string): LiveOutcomeSummary {
-  const counts = { ok: 0, active: 0, wait: 0, fail: 0, cancel: 0, other: 0 };
+  const counts = { ok: 0, active: 0, wait: 0, fail: 0, skip: 0, cancel: 0, other: 0 };
+  let total = 0;
   for (const run of runs) {
     if (repo && run.repository !== repo) continue;
     counts[classifyRunStatus(run.status)] += 1;
+    total += 1;
   }
   const segments: LiveOutcomeSegment[] = [
     { label: "Succeeded", value: counts.ok, tone: "ok" },
@@ -144,9 +148,11 @@ function summarizeRecentRuns(runs: readonly SnapshotRunRecord[], repo: string): 
     { label: "Waiting human", value: counts.wait, tone: "warn" },
     { label: "Failed", value: counts.fail, tone: "danger" },
   ];
+  if (counts.skip > 0) segments.push({ label: "Skipped", value: counts.skip, tone: "neutral" });
   if (counts.cancel > 0)
     segments.push({ label: "Cancelled", value: counts.cancel, tone: "neutral" });
   return {
+    scopeLabel: total > 0 ? `Recent ${total} discovered runs` : undefined,
     ariaLabel: repo ? `Recent run outcomes for ${repo}` : "Recent run outcome distribution",
     segments,
   };
@@ -155,38 +161,47 @@ function summarizeRecentRuns(runs: readonly SnapshotRunRecord[], repo: string): 
 function countRepoSpanOutcomes(
   vm: Model,
   repo: string,
-): { readonly passed: number; readonly failed: number; readonly cancelled: number } {
-  const counts = { ok: 0, fail: 0, cancel: 0, wait: 0, active: 0, other: 0 };
+): {
+  readonly passed: number;
+  readonly failed: number;
+  readonly skipped: number;
+  readonly cancelled: number;
+} {
+  const counts = { ok: 0, fail: 0, skip: 0, cancel: 0, wait: 0, active: 0, other: 0 };
   for (const span of repositorySpans(vm, repo)) {
     counts[classifyRunStatus(span.status)] += 1;
   }
-  return { passed: counts.ok, failed: counts.fail, cancelled: counts.cancel };
+  return { passed: counts.ok, failed: counts.fail, skipped: counts.skip, cancelled: counts.cancel };
 }
 
 function countFleetStageOutcomes(vm: Model): {
   readonly passed: number;
   readonly failed: number;
+  readonly skipped: number;
   readonly cancelled: number;
 } {
   let passed = 0;
   let failed = 0;
+  let skipped = 0;
   let cancelled = 0;
   for (const st of vm.stages) {
     passed += st.successCount;
     failed += st.failureCount;
+    skipped += st.skipCount;
     cancelled += st.cancelledCount;
   }
-  return { passed, failed, cancelled };
+  return { passed, failed, skipped, cancelled };
 }
 
 function summarizeStageSpanOutcomes(vm: Model, repo: string): LiveOutcomeSummary {
-  const { passed, failed, cancelled } = repo
+  const { passed, failed, skipped, cancelled } = repo
     ? countRepoSpanOutcomes(vm, repo)
     : countFleetStageOutcomes(vm);
   const segments: LiveOutcomeSegment[] = [
     { label: "Passed", value: passed, tone: "ok" },
     { label: "Failed", value: failed, tone: "danger" },
   ];
+  if (skipped > 0) segments.push({ label: "Skipped", value: skipped, tone: "neutral" });
   if (cancelled > 0) segments.push({ label: "Cancelled", value: cancelled, tone: "neutral" });
   return {
     ariaLabel: repo ? `Stage span outcomes for ${repo}` : "Stage span outcome distribution",

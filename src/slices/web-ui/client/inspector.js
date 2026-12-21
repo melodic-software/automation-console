@@ -27,7 +27,8 @@ function formatTranscriptLine(line, idx) {
   if (line?.toolName) {
     const rest = line.arguments ?? line.input ?? line.output ?? "";
     const detail = rest ? ` ${typeof rest === "string" ? rest : JSON.stringify(rest)}` : "";
-    return `${prefix}: tool ${line.toolName}${detail}`;
+    const label = kind === "tool" ? line.toolName : `tool ${line.toolName}`;
+    return `${prefix}: ${label}${detail}`;
   }
   return `${prefix}: ${JSON.stringify(line)}`;
 }

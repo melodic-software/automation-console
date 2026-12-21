@@ -16,6 +16,7 @@ export interface LiveOutcomeSegment {
 }
 
 export interface LiveOutcomeSummary {
+  readonly scopeLabel?: string | undefined;
   readonly ariaLabel: string;
   readonly segments: readonly LiveOutcomeSegment[];
 }
@@ -42,9 +43,11 @@ function renderOutcomeSummaryStrip(repoCount: number, outcomes?: LiveOutcomeSumm
         `<span class="viz-legend-item"><span class="viz-swatch ${esc(seg.tone)}" aria-hidden="true"></span>${esc(seg.label)} ${seg.value}</span>`,
     )
     .join("");
+  const repoLabel = pluralize(repoCount, "monitored repository", "monitored repositories");
+  const leftLabel = summary.scopeLabel ? `${summary.scopeLabel} · ${repoLabel}` : repoLabel;
   return `<div id="live-outcome-strip" class="viz-strip" aria-label="Live stream summary">
     <div class="between">
-      <span class="muted">${esc(pluralize(repoCount, "monitored repository", "monitored repositories"))}</span>
+      <span class="muted">${esc(leftLabel)}</span>
       <div class="viz-legend">${legendItems}</div>
     </div>
     ${bar}
