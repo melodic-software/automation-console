@@ -5,7 +5,10 @@
  */
 
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
-import { isExcludedFromMainBranchCi } from "../../shared/taxonomy-resolver.ts";
+import {
+  CANONICAL_MAIN_CI_STEMS,
+  isExcludedFromMainBranchCi,
+} from "../../shared/taxonomy-resolver.ts";
 import type {
   MainRedInterval,
   OrgRegistrySnapshot,
@@ -14,17 +17,8 @@ import type {
 import { parseIsoMs } from "./artifact-timing.ts";
 import { extractWorkflowStem } from "./telemetry-mappers.ts";
 
-export const MAIN_RED_WINDOW_MS = 7 * 86_400_000;
+const MAIN_RED_WINDOW_MS = 7 * 86_400_000;
 export const MAIN_BRANCH_RUNS_PER_PAGE = 100;
-
-const MAIN_CI_WORKFLOW_STEMS = new Set([
-  "pr-require-checks",
-  "run-checks",
-  "ci",
-  "ci-status",
-  "build",
-  "test",
-]);
 
 const NON_MAIN_CI_EVENTS = new Set([
   "pull_request",
@@ -42,17 +36,56 @@ function isExcludedWorkflowStem(
   stem: string,
   registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
 ): boolean {
-  if (!stem || MAIN_CI_WORKFLOW_STEMS.has(stem)) return false;
+  if (!stem || CANONICAL_MAIN_CI_STEMS.has(stem)) return false;
   return isExcludedFromMainBranchCi(stem, registry);
 }
 
 function resolveRunRecordedAt(run: Record<string, unknown>, fallbackIso: string): string {
   for (const candidate of [run.updated_at, run.run_started_at, run.created_at]) {
-    if (typeof candidate === "string" && candidate.trim() !== "") {
-      return candidate.trim();
-    }
+    if (typeof candidate === "string" && candidate.trim() !== "") return candidate.trim();
   }
   return fallbackIso;
+}
+
+function normalizeLowerString(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function normalizeRepoOrWorkflow(value: unknown): string {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : "default";
+}
+
+function toMainBranchCiEvent(
+  run: Record<string, unknown>,
+  repoKey: string,
+  targetBranch: string,
+  observedAt: string,
+  registry: OrgRegistrySnapshot,
+): Record<string, unknown> | null {
+  if (!run || typeof run !== "object" || normalizeLowerString(run.status) !== "completed") {
+    return null;
+  }
+  const headBranch = typeof run.head_branch === "string" ? run.head_branch.trim() : "";
+  const conclusion = normalizeLowerString(run.conclusion);
+  if (headBranch !== targetBranch || !QUALIFYING_CONCLUSIONS.has(conclusion)) return null;
+
+  const stem = extractWorkflowStem(run);
+  if (isExcludedWorkflowStem(stem, registry)) return null;
+
+  const event = normalizeLowerString(run.event);
+  const isNamedMainCi =
+    CANONICAL_MAIN_CI_STEMS.has(stem) && (event === "" || !NON_MAIN_CI_EVENTS.has(event));
+  if (event !== "push" && !isNamedMainCi) return null;
+
+  return Object.freeze({
+    kind: "main-branch-ci",
+    repository: repoKey,
+    workflow: stem || "default",
+    branch: targetBranch,
+    conclusion,
+    ...(typeof run.id === "number" ? { runId: run.id } : {}),
+    recordedAt: resolveRunRecordedAt(run, observedAt),
+  });
 }
 
 /**
@@ -120,39 +153,9 @@ export function extractMainBranchCiEvents(
 ): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   const targetBranch = defaultBranch.trim() || "main";
-
   for (const run of runs) {
-    if (!run || typeof run !== "object") continue;
-    const status = typeof run.status === "string" ? run.status.trim().toLowerCase() : "";
-    if (status !== "completed") continue;
-
-    const headBranch = typeof run.head_branch === "string" ? run.head_branch.trim() : "";
-    if (headBranch !== targetBranch) continue;
-
-    const conclusion =
-      typeof run.conclusion === "string" ? run.conclusion.trim().toLowerCase() : "";
-    if (!QUALIFYING_CONCLUSIONS.has(conclusion)) continue;
-
-    const stem = extractWorkflowStem(run);
-    if (isExcludedWorkflowStem(stem, registry)) continue;
-
-    const event = typeof run.event === "string" ? run.event.trim().toLowerCase() : "";
-    const isPushCi = event === "push";
-    const isNamedMainCi =
-      MAIN_CI_WORKFLOW_STEMS.has(stem) && (event === "" || !NON_MAIN_CI_EVENTS.has(event));
-    if (!isPushCi && !isNamedMainCi) continue;
-
-    out.push(
-      Object.freeze({
-        kind: "main-branch-ci",
-        repository: repoKey,
-        workflow: stem || "default",
-        branch: targetBranch,
-        conclusion,
-        ...(typeof run.id === "number" ? { runId: run.id } : {}),
-        recordedAt: resolveRunRecordedAt(run, observedAt),
-      }),
-    );
+    const event = toMainBranchCiEvent(run, repoKey, targetBranch, observedAt, registry);
+    if (event) out.push(event);
   }
   return out;
 }
@@ -170,51 +173,161 @@ export interface MainRedBreakdownResult {
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
 }
 
+function appendMergedSpan(merged: MainRedInterval[], startMs: number, endMs: number): number {
+  const spanMs = Math.round(Math.max(0, endMs - startMs));
+  if (spanMs <= 0) return 0;
+  merged.push(
+    Object.freeze({
+      startAt: new Date(startMs).toISOString(),
+      endAt: new Date(endMs).toISOString(),
+      durationMs: spanMs,
+    }),
+  );
+  return spanMs;
+}
+
 function mergeRedIntervals(intervals: readonly (readonly [number, number])[]): {
   readonly durationMs: number;
   readonly intervals: readonly MainRedInterval[];
 } {
-  if (intervals.length === 0) {
-    return { durationMs: 0, intervals: Object.freeze([]) };
-  }
+  if (intervals.length === 0) return { durationMs: 0, intervals: Object.freeze([]) };
   const sorted = [...intervals].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const merged: MainRedInterval[] = [];
   let total = 0;
-  let curStart = sorted[0]?.[0] ?? 0;
-  let curEnd = sorted[0]?.[1] ?? 0;
+  let [curStart, curEnd] = sorted[0] ?? [0, 0];
   for (let i = 1; i < sorted.length; i += 1) {
-    const next = sorted[i];
-    if (!next) continue;
-    if (next[0] <= curEnd) {
-      if (next[1] > curEnd) curEnd = next[1];
-    } else {
-      const spanMs = Math.round(Math.max(0, curEnd - curStart));
-      if (spanMs > 0) {
-        total += spanMs;
-        merged.push(
-          Object.freeze({
-            startAt: new Date(curStart).toISOString(),
-            endAt: new Date(curEnd).toISOString(),
-            durationMs: spanMs,
-          }),
-        );
-      }
-      curStart = next[0];
-      curEnd = next[1];
+    const [nextStart, nextEnd] = sorted[i] ?? [curStart, curEnd];
+    if (nextStart <= curEnd) {
+      curEnd = Math.max(curEnd, nextEnd);
+      continue;
+    }
+    total += appendMergedSpan(merged, curStart, curEnd);
+    curStart = nextStart;
+    curEnd = nextEnd;
+  }
+  total += appendMergedSpan(merged, curStart, curEnd);
+  return { durationMs: total, intervals: Object.freeze(merged) };
+}
+
+function parseMainCiPoint(ev: Record<string, unknown>): MainCiPoint | null {
+  const conclusion = normalizeLowerString(ev.conclusion);
+  if (!QUALIFYING_CONCLUSIONS.has(conclusion)) return null;
+  const ts = parseIsoMs(ev.recordedAt);
+  if (ts === null) return null;
+  return {
+    ts,
+    runId: typeof ev.runId === "number" ? ev.runId : 0,
+    failed: conclusion === "failure" || conclusion === "timed_out",
+  };
+}
+
+function indexMainCiEvents(events: readonly Record<string, unknown>[]): {
+  readonly byRepoWorkflow: Map<string, Map<string, MainCiPoint[]>>;
+  readonly incompleteRepos: Set<string>;
+} {
+  const byRepoWorkflow = new Map<string, Map<string, MainCiPoint[]>>();
+  const incompleteRepos = new Set<string>();
+
+  for (const ev of events) {
+    if (!ev || typeof ev !== "object") continue;
+    if (ev.kind === "main-branch-ci-coverage" && typeof ev.complete === "boolean" && !ev.complete) {
+      incompleteRepos.add(normalizeRepoOrWorkflow(ev.repository));
+      continue;
+    }
+    if (ev.kind !== "main-branch-ci") continue;
+    const point = parseMainCiPoint(ev);
+    if (!point) continue;
+
+    const repoKey = normalizeRepoOrWorkflow(ev.repository);
+    const workflow = normalizeRepoOrWorkflow(ev.workflow);
+    const workflows = byRepoWorkflow.get(repoKey) ?? new Map<string, MainCiPoint[]>();
+    byRepoWorkflow.set(repoKey, workflows);
+    const list = workflows.get(workflow) ?? [];
+    list.push(point);
+    workflows.set(workflow, list);
+  }
+
+  return { byRepoWorkflow, incompleteRepos };
+}
+
+function collectWorkflowRedIntervals(
+  points: MainCiPoint[],
+  windowStartMs: number,
+  observedAtMs: number,
+): {
+  readonly intervals: readonly (readonly [number, number])[];
+  readonly inWindowRuns: number;
+  readonly currentlyRed: boolean;
+} {
+  points.sort((a, b) => a.ts - b.ts || a.runId - b.runId);
+  const intervals: [number, number][] = [];
+  let inWindowRuns = 0;
+  let redStart: number | null = null;
+
+  for (const point of points) {
+    if (point.ts < windowStartMs) {
+      redStart = point.failed ? (redStart ?? point.ts) : null;
+      continue;
+    }
+    inWindowRuns += 1;
+    if (point.failed) {
+      redStart ??= point.ts;
+    } else if (redStart !== null) {
+      const clippedStart = Math.max(windowStartMs, redStart);
+      intervals.push([clippedStart, Math.max(clippedStart, point.ts)]);
+      redStart = null;
     }
   }
-  const finalSpanMs = Math.round(Math.max(0, curEnd - curStart));
-  if (finalSpanMs > 0) {
-    total += finalSpanMs;
-    merged.push(
-      Object.freeze({
-        startAt: new Date(curStart).toISOString(),
-        endAt: new Date(curEnd).toISOString(),
-        durationMs: finalSpanMs,
-      }),
-    );
+  if (redStart !== null) {
+    const clippedStart = Math.max(windowStartMs, redStart);
+    intervals.push([clippedStart, Math.max(clippedStart, observedAtMs)]);
   }
-  return { durationMs: total, intervals: Object.freeze(merged) };
+  return { intervals, inWindowRuns, currentlyRed: redStart !== null };
+}
+
+function buildRepoBreakdown(
+  repository: string,
+  workflows: Map<string, MainCiPoint[]>,
+  windowStartMs: number,
+  observedAtMs: number,
+): {
+  readonly breakdown: RepoMainRedBreakdown | null;
+  readonly inWindowRuns: number;
+  readonly hasOverlappingOutage: boolean;
+} {
+  const repoIntervals: [number, number][] = [];
+  let inWindowRuns = 0;
+  let repoCurrentlyRed = false;
+
+  for (const points of workflows.values()) {
+    const result = collectWorkflowRedIntervals(points, windowStartMs, observedAtMs);
+    inWindowRuns += result.inWindowRuns;
+    repoCurrentlyRed ||= result.currentlyRed;
+    for (const span of result.intervals) repoIntervals.push([span[0], span[1]]);
+  }
+
+  const merged = mergeRedIntervals(repoIntervals);
+  if (merged.durationMs <= 0) {
+    return { breakdown: null, inWindowRuns, hasOverlappingOutage: repoIntervals.length > 0 };
+  }
+  const firstEndMs = parseIsoMs(merged.intervals[0]?.endAt);
+  const lastEndMs = parseIsoMs(merged.intervals[merged.intervals.length - 1]?.endAt);
+  return {
+    inWindowRuns,
+    hasOverlappingOutage: true,
+    breakdown: Object.freeze({
+      repository,
+      durationMs: merged.durationMs,
+      intervals: merged.intervals,
+      currentlyRed: repoCurrentlyRed,
+      rollsOffAt:
+        !repoCurrentlyRed && lastEndMs !== null
+          ? new Date(lastEndMs + MAIN_RED_WINDOW_MS).toISOString()
+          : null,
+      nextRollOffAt:
+        firstEndMs === null ? null : new Date(firstEndMs + MAIN_RED_WINDOW_MS).toISOString(),
+    }),
+  };
 }
 
 /**
@@ -228,50 +341,9 @@ export function computeMainRedBreakdown(
   events: readonly Record<string, unknown>[],
   observedAt: string,
 ): MainRedBreakdownResult {
-  const parsedObservedMs = parseIsoMs(observedAt);
-  const observedAtMs = parsedObservedMs ?? Date.now();
+  const observedAtMs = parseIsoMs(observedAt) ?? Date.now();
   const windowStartMs = observedAtMs - MAIN_RED_WINDOW_MS;
-
-  const byRepoWorkflow = new Map<string, Map<string, MainCiPoint[]>>();
-  const incompleteRepos = new Set<string>();
-
-  for (const ev of events) {
-    if (!ev || typeof ev !== "object") continue;
-    if (ev.kind === "main-branch-ci-coverage" && typeof ev.complete === "boolean" && !ev.complete) {
-      const repoKey =
-        typeof ev.repository === "string" && ev.repository.trim() !== ""
-          ? ev.repository.trim()
-          : "default";
-      incompleteRepos.add(repoKey);
-      continue;
-    }
-    if (ev.kind !== "main-branch-ci") continue;
-    const conclusion = typeof ev.conclusion === "string" ? ev.conclusion.trim().toLowerCase() : "";
-    if (!QUALIFYING_CONCLUSIONS.has(conclusion)) continue;
-    const ts = parseIsoMs(ev.recordedAt);
-    if (ts === null) continue;
-
-    const repoKey =
-      typeof ev.repository === "string" && ev.repository.trim() !== ""
-        ? ev.repository.trim()
-        : "default";
-    const workflow =
-      typeof ev.workflow === "string" && ev.workflow.trim() !== "" ? ev.workflow.trim() : "default";
-    const runId = typeof ev.runId === "number" ? ev.runId : 0;
-
-    let workflows = byRepoWorkflow.get(repoKey);
-    if (!workflows) {
-      workflows = new Map<string, MainCiPoint[]>();
-      byRepoWorkflow.set(repoKey, workflows);
-    }
-    const list = workflows.get(workflow) ?? [];
-    list.push({
-      ts,
-      runId,
-      failed: conclusion === "failure" || conclusion === "timed_out",
-    });
-    workflows.set(workflow, list);
-  }
+  const { byRepoWorkflow, incompleteRepos } = indexMainCiEvents(events);
 
   let inWindowRuns = 0;
   let hasOverlappingOutage = false;
@@ -280,56 +352,12 @@ export function computeMainRedBreakdown(
 
   for (const [repository, workflows] of byRepoWorkflow.entries()) {
     if (incompleteRepos.has(repository)) continue;
-    const repoIntervals: [number, number][] = [];
-    let repoCurrentlyRed = false;
-    for (const points of workflows.values()) {
-      points.sort((a, b) => a.ts - b.ts || a.runId - b.runId);
-      let redStart: number | null = null;
-      for (const point of points) {
-        if (point.ts < windowStartMs) {
-          if (point.failed) {
-            if (redStart === null) redStart = point.ts;
-          } else {
-            redStart = null;
-          }
-          continue;
-        }
-        inWindowRuns += 1;
-        if (point.failed) {
-          if (redStart === null) redStart = point.ts;
-        } else if (redStart !== null) {
-          const clippedStart = Math.max(windowStartMs, redStart);
-          repoIntervals.push([clippedStart, Math.max(clippedStart, point.ts)]);
-          hasOverlappingOutage = true;
-          redStart = null;
-        }
-      }
-      if (redStart !== null) {
-        repoCurrentlyRed = true;
-        const clippedStart = Math.max(windowStartMs, redStart);
-        repoIntervals.push([clippedStart, Math.max(clippedStart, observedAtMs)]);
-        hasOverlappingOutage = true;
-      }
-    }
-    const merged = mergeRedIntervals(repoIntervals);
-    if (merged.durationMs > 0) {
-      totalRedMs += merged.durationMs;
-      const firstEndMs = parseIsoMs(merged.intervals[0]?.endAt);
-      const lastEndMs = parseIsoMs(merged.intervals[merged.intervals.length - 1]?.endAt);
-      perRepo.push(
-        Object.freeze({
-          repository,
-          durationMs: merged.durationMs,
-          intervals: merged.intervals,
-          currentlyRed: repoCurrentlyRed,
-          rollsOffAt:
-            !repoCurrentlyRed && lastEndMs !== null
-              ? new Date(lastEndMs + MAIN_RED_WINDOW_MS).toISOString()
-              : null,
-          nextRollOffAt:
-            firstEndMs === null ? null : new Date(firstEndMs + MAIN_RED_WINDOW_MS).toISOString(),
-        }),
-      );
+    const repoResult = buildRepoBreakdown(repository, workflows, windowStartMs, observedAtMs);
+    inWindowRuns += repoResult.inWindowRuns;
+    hasOverlappingOutage ||= repoResult.hasOverlappingOutage;
+    if (repoResult.breakdown) {
+      totalRedMs += repoResult.breakdown.durationMs;
+      perRepo.push(repoResult.breakdown);
     }
   }
 

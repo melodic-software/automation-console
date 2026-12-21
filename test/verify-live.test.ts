@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 
 import {
@@ -654,6 +656,75 @@ test("verifyLiveMonitor fails immediately without sleeping on non-initializing H
   const healthCheck = report.checks.find((c) => c.route === "/healthz");
   assert.equal(healthCheck?.ok, false);
   assert.equal(healthCheck?.status, 500);
+});
+
+test("verifyLiveMonitor retries cleanly with fractional performance.now() timestamps inside remaining waitReadyMs window", async () => {
+  let healthCalls = 0;
+  let clock = 1000.37;
+  const sleeps: number[] = [];
+  const report = await verifyLiveMonitor({
+    url: "http://127.0.0.1:8775",
+    maxLatencyMs: 5000,
+    waitReadyMs: 3500,
+    nowMs: () => {
+      clock += 0.13;
+      return clock;
+    },
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms + 0.43;
+    },
+    fetchImpl: async (target, init) => {
+      const u = new URL(String(target));
+      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
+      if (u.pathname === "/healthz") {
+        healthCalls += 1;
+        if (healthCalls === 1) throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
+        if (healthCalls === 2) return respondRoute("/healthz", INITIALIZING_HEALTH, init);
+      }
+      return respondRoute(u.pathname, VALID_HEALTH, init);
+    },
+  });
+
+  assert.equal(healthCalls, 3);
+  assert.equal(sleeps.length, 2);
+  assert.equal(report.ok, true);
+  assert.equal(report.summary.passed, 18);
+});
+
+test("verifyLiveMonitor bounds per-attempt /healthz timeout to waitReadyMs on hanging sockets", async () => {
+  const hangingSockets = new Set<import("node:net").Socket>();
+  const server = http.createServer((req, res) => {
+    if (req.url === "/healthz") {
+      if (req.socket) hangingSockets.add(req.socket);
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end("ok");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const startedAt = performance.now();
+  try {
+    const report = await verifyLiveMonitor({
+      url: `http://127.0.0.1:${port}`,
+      maxLatencyMs: 5000,
+      waitReadyMs: 150,
+      probeInvalidHost: async () => ({ status: 421, latencyMs: 1 }),
+    });
+    const elapsedMs = performance.now() - startedAt;
+    const healthCheck = report.checks.find((c) => c.route === "/healthz");
+    assert.equal(healthCheck?.ok, false);
+    assert.equal(healthCheck?.status, 0);
+    assert.ok(healthCheck?.errors.some((e) => /timeout|abort/iu.test(e)));
+    assert.ok(
+      elapsedMs < 1500,
+      `expected hanging /healthz to abort near waitReadyMs (150ms), took ${Math.round(elapsedMs)}ms`,
+    );
+  } finally {
+    for (const sock of hangingSockets) sock.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test("verifyLiveMonitor exercises real node:http invalid-Host 421 guard against live server", async () => {

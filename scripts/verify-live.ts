@@ -499,18 +499,21 @@ function readHeadersMap(headers: Headers): Readonly<Record<string, string>> {
   return out;
 }
 
-async function fetchProbe(
-  url: string,
-  maxLatencyMs: number,
-  fetchImpl: typeof fetch,
-  nowMs: () => number,
-  method: "GET" | "HEAD" = "GET",
-): Promise<{ readonly probe: VerifyProbe; readonly requestError?: string }> {
+async function fetchProbe(params: {
+  readonly url: string;
+  readonly maxLatencyMs: number;
+  readonly fetchImpl: typeof fetch;
+  readonly nowMs: () => number;
+  readonly method?: "GET" | "HEAD";
+  readonly timeoutMs?: number;
+}): Promise<{ readonly probe: VerifyProbe; readonly requestError?: string }> {
+  const { url, maxLatencyMs, fetchImpl, nowMs, method = "GET", timeoutMs } = params;
   const start = nowMs();
+  const effectiveTimeoutMs = Math.max(1, Math.ceil(timeoutMs ?? Math.max(1000, maxLatencyMs * 2)));
   try {
     const res = await fetchImpl(url, {
       method,
-      signal: AbortSignal.timeout(Math.max(1000, maxLatencyMs * 2)),
+      signal: AbortSignal.timeout(effectiveTimeoutMs),
     });
     const body = method === "HEAD" ? "" : await res.text();
     return {
@@ -640,6 +643,19 @@ function shouldRetryHealthProbe(fetched: {
   return Boolean(fetched.requestError) || isHealthInitializing(fetched.probe);
 }
 
+function resolveHealthAttemptTimeoutMs(
+  waitReadyMs: number,
+  defaultTimeoutMs: number,
+  remainingBeforeAttemptMs: number,
+): number {
+  if (waitReadyMs <= 0) return Math.max(1, Math.ceil(defaultTimeoutMs));
+  const minAttemptTimeoutMs = Math.max(1, Math.min(defaultTimeoutMs, waitReadyMs, 1000));
+  return Math.max(
+    1,
+    Math.ceil(Math.min(defaultTimeoutMs, Math.max(minAttemptTimeoutMs, remainingBeforeAttemptMs))),
+  );
+}
+
 async function probeHealthWithWait(ctx: {
   readonly baseUrl: string;
   readonly maxLatencyMs: number;
@@ -650,13 +666,22 @@ async function probeHealthWithWait(ctx: {
 }): Promise<VerifyCheckResult> {
   const deadline = ctx.nowMs() + ctx.waitReadyMs;
   const stepMs = Math.min(250, Math.max(25, Math.floor(ctx.waitReadyMs / 10) || 25));
+  const defaultTimeoutMs = Math.max(1000, ctx.maxLatencyMs * 2);
+  let attempt = 0;
   while (true) {
-    const fetched = await fetchProbe(
-      `${ctx.baseUrl}/healthz`,
-      ctx.maxLatencyMs,
-      ctx.fetchImpl,
-      ctx.nowMs,
-    );
+    const remainingBeforeAttemptMs = attempt === 0 ? ctx.waitReadyMs : deadline - ctx.nowMs();
+    attempt += 1;
+    const fetched = await fetchProbe({
+      url: `${ctx.baseUrl}/healthz`,
+      maxLatencyMs: ctx.maxLatencyMs,
+      fetchImpl: ctx.fetchImpl,
+      nowMs: ctx.nowMs,
+      timeoutMs: resolveHealthAttemptTimeoutMs(
+        ctx.waitReadyMs,
+        defaultTimeoutMs,
+        remainingBeforeAttemptMs,
+      ),
+    });
     const remainingMs =
       ctx.waitReadyMs > 0 && shouldRetryHealthProbe(fetched) ? deadline - ctx.nowMs() : 0;
     if (remainingMs > 0) {
@@ -709,7 +734,13 @@ export async function verifyLiveMonitor(options: VerifyMonitorOptions = {}): Pro
 
   for (const [route, validate, method = "GET"] of routeChecks) {
     const label = method === "HEAD" ? `HEAD ${route}` : route;
-    const fetched = await fetchProbe(`${baseUrl}${route}`, maxLatencyMs, fetchImpl, nowMs, method);
+    const fetched = await fetchProbe({
+      url: `${baseUrl}${route}`,
+      maxLatencyMs,
+      fetchImpl,
+      nowMs,
+      method,
+    });
     checks.push(
       fetched.requestError
         ? buildVerifyCheckResult(label, fetched.probe, [fetched.requestError])
