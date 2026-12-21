@@ -7,11 +7,13 @@ import type {
   CollectorErrorEntry,
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
+  RepoCapabilities,
   RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import type { OwnerRegistryProviderMap } from "./org-registry-provider.ts";
 import { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
 import { scrubToken } from "./token-provider.ts";
 
@@ -61,6 +63,8 @@ export interface CollectRepoSnapshotsBatchInput {
   readonly conventionByRepo: ReadonlyMap<string, RepoConventionSummary>;
   readonly snapshotByRepo: Map<string, RepoSnapshotInput>;
   readonly registry?: OrgRegistrySnapshot;
+  readonly registryMap?: OwnerRegistryProviderMap;
+  readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
   readonly token: string | null;
   readonly fetchRepo?: (
     target: MonitoredRepoConfig,
@@ -132,6 +136,8 @@ export async function collectRepoSnapshotsBatch(
       const convention = input.conventionByRepo.get(repoKey);
       const warnings: CollectorErrorEntry[] = [];
       try {
+        const registryForRepo = input.registryMap?.getForOwner(target.owner) ?? input.registry;
+        const capabilities = input.capabilitiesByRepo?.get(repoKey);
         const snap = input.fetchRepo
           ? await input.fetchRepo(target, input.observedAt)
           : await fetchRepoSnapshot(input.client, target, input.observedAt, convention, {
@@ -142,7 +148,8 @@ export async function collectRepoSnapshotsBatch(
                     message: scrubToken(warning, input.token),
                   }),
                 ),
-              registry: input.registry,
+              registry: registryForRepo,
+              capabilities,
             });
         return { repoKey, snap, warnings, error: null };
       } catch (error) {

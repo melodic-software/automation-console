@@ -24,6 +24,7 @@ const GIT_TIMEOUT_MS = 5_000;
 
 export interface LocalWorktreeCollectorOptions {
   readonly reposRoot?: string;
+  readonly host?: string;
   readonly staleDays?: number;
   readonly auditIntervalCycles?: number;
   readonly maxStatusChecksPerRepo?: number;
@@ -109,12 +110,16 @@ export function resolveLocalRepoCloneDir(
   reposRoot: string,
   target: MonitoredRepoConfig,
   pathExists: (targetPath: string) => boolean = existsSync,
+  host = "github.com",
 ): string | null {
   if (!isSafePathSegment(target.owner) || !isSafePathSegment(target.repo)) {
     return null;
   }
+  const resolvedHost = (target.host ?? host).trim() || "github.com";
   const candidates = [
-    path.join(reposRoot, "github.com", target.owner, target.repo),
+    ...(isSafePathSegment(resolvedHost)
+      ? [path.join(reposRoot, resolvedHost, target.owner, target.repo)]
+      : []),
     path.join(reposRoot, target.owner, target.repo),
     path.join(reposRoot, target.repo),
   ];
@@ -157,6 +162,7 @@ export function createLocalWorktreeCollector(
   const resolveGhqRoot = options.resolveGhqRoot ?? defaultResolveGhqRoot;
   const getMtimeMs = options.getMtimeMs ?? defaultGetMtimeMs;
   const pathExists = options.pathExists ?? existsSync;
+  const host = options.host?.trim() || "github.com";
 
   let reposRootResolved = false;
   let cachedReposRoot: string | null = null;
@@ -295,7 +301,7 @@ export function createLocalWorktreeCollector(
     let auditedRepoCount = 0;
 
     for (const target of input.targets) {
-      const repoDir = resolveLocalRepoCloneDir(reposRoot, target, pathExists);
+      const repoDir = resolveLocalRepoCloneDir(reposRoot, target, pathExists, host);
       if (!repoDir || seenRepoDirs.has(repoDir)) continue;
       seenRepoDirs.add(repoDir);
       try {

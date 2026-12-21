@@ -16,6 +16,7 @@ import {
   resolveAllowedIssueFields,
   sendHilJsonError,
 } from "./hil-field-signal.ts";
+import { executeHilLabelUpdate, executeHilWorkflowDispatch } from "./hil-github-client.ts";
 import {
   ALLOWED_DISPATCH_INPUT_KEYS,
   ALLOWED_HIL_LABELS,
@@ -50,9 +51,7 @@ export {
   type HilExecFileResult,
   type HilRouteOptions,
 };
-
 export const MAX_HIL_BODY_BYTES = 8 * 1024;
-
 export interface HilHandlerContext {
   readonly port: number;
   readonly csrfToken: string;
@@ -61,11 +60,9 @@ export interface HilHandlerContext {
   readonly hil?: HilRouteOptions | undefined;
   readonly getRepoConventions?: (() => readonly RepoConventionSummary[]) | undefined;
 }
-
 function readConventions(ctx: HilHandlerContext): readonly RepoConventionSummary[] {
   return ctx.getRepoConventions?.() ?? ctx.hil?.getRepoConventions?.() ?? [];
 }
-
 export function handleSessionGet(req: http.IncomingMessage, ctx: HilHandlerContext): void {
   if (!isSameOriginRequest(req.headers, ctx.port)) {
     sendHilJsonError(
@@ -171,20 +168,32 @@ function parseAuthorizedRepository(
   return repository;
 }
 
-async function runGhCommand(
+async function runHilMutation(
   ctx: HilHandlerContext,
-  args: readonly string[],
   actionLabel: string,
+  run: () => Promise<void>,
 ): Promise<boolean> {
-  const execImpl = ctx.hil?.execFileImpl ?? defaultHilExecFile;
   try {
-    await execImpl("gh", args, { shell: false, timeout: GH_EXEC_TIMEOUT_MS });
+    await run();
     return true;
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     sendHilJsonError(ctx.sendJson, 502, "UPSTREAM_FAILED", `gh ${actionLabel} failed: ${detail}`);
     return false;
   }
+}
+
+function publishHilResponse(
+  ctx: HilHandlerContext,
+  statusCode: number,
+  event: ReturnType<typeof buildDispatchLifecycleEvent>,
+  fields: Record<string, unknown>,
+): void {
+  const published = ctx.sseHub.publishEvent(event);
+  ctx.sendJson(
+    statusCode,
+    scrubSecrets({ schemaVersion: 1, ok: true, ...fields, event: published?.data ?? event }),
+  );
 }
 
 export async function handleHilDispatchPost(
@@ -224,12 +233,18 @@ export async function handleHilDispatchPost(
     return;
   }
 
-  const args: string[] = ["workflow", "run", workflow, "--repo", repository, "--ref", ref];
-  for (const [key, value] of Object.entries(inputsCheck.inputs)) {
-    args.push("-f", `${key}=${value}`);
-  }
-  if (!(await runGhCommand(ctx, args, "workflow dispatch"))) return;
-
+  const ok = await runHilMutation(ctx, "workflow dispatch", () =>
+    executeHilWorkflowDispatch({
+      repository,
+      workflow,
+      ref,
+      inputs: inputsCheck.inputs,
+      mutationClient: ctx.hil?.mutationClient,
+      execImpl: ctx.hil?.execFileImpl ?? defaultHilExecFile,
+      timeoutMs: GH_EXEC_TIMEOUT_MS,
+    }),
+  );
+  if (!ok) return;
   const nowIso = (ctx.hil?.nowIso ?? (() => new Date().toISOString()))();
   const event = buildDispatchLifecycleEvent({
     repository,
@@ -237,20 +252,9 @@ export async function handleHilDispatchPost(
     ref,
     inputs: inputsCheck.inputs,
     nowIso,
+    webBaseUrl: ctx.hil?.webBaseUrl,
   });
-  const published = ctx.sseHub.publishEvent(event);
-  ctx.sendJson(
-    202,
-    scrubSecrets({
-      schemaVersion: 1,
-      ok: true,
-      dispatched: true,
-      repository,
-      workflow,
-      ref,
-      event: published?.data ?? event,
-    }),
-  );
+  publishHilResponse(ctx, 202, event, { dispatched: true, repository, workflow, ref });
 }
 
 function parseSignalTarget(
@@ -359,17 +363,19 @@ export async function handleHilSignalPost(
   );
   if (!labelName) return;
 
-  const args = [
-    target.targetKind === "issue" ? "issue" : "pr",
-    "edit",
-    String(target.targetNumber),
-    "--repo",
-    repository,
-    action === "add-label" ? "--add-label" : "--remove-label",
-    labelName,
-  ];
-  if (!(await runGhCommand(ctx, args, "signal update"))) return;
-
+  const ok = await runHilMutation(ctx, "signal update", () =>
+    executeHilLabelUpdate({
+      repository,
+      targetKind: target.targetKind,
+      targetNumber: target.targetNumber,
+      action,
+      label: labelName,
+      mutationClient: ctx.hil?.mutationClient,
+      execImpl: ctx.hil?.execFileImpl ?? defaultHilExecFile,
+      timeoutMs: GH_EXEC_TIMEOUT_MS,
+    }),
+  );
+  if (!ok) return;
   const nowIso = (ctx.hil?.nowIso ?? (() => new Date().toISOString()))();
   const event = buildSignalLifecycleEvent({
     repository,
@@ -378,19 +384,13 @@ export async function handleHilSignalPost(
     action,
     label: labelName,
     nowIso,
+    webBaseUrl: ctx.hil?.webBaseUrl,
   });
-  const published = ctx.sseHub.publishEvent(event);
-  ctx.sendJson(
-    200,
-    scrubSecrets({
-      schemaVersion: 1,
-      ok: true,
-      repository,
-      targetKind: target.targetKind,
-      targetNumber: target.targetNumber,
-      action,
-      label: labelName,
-      event: published?.data ?? event,
-    }),
-  );
+  publishHilResponse(ctx, 200, event, {
+    repository,
+    targetKind: target.targetKind,
+    targetNumber: target.targetNumber,
+    action,
+    label: labelName,
+  });
 }

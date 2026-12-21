@@ -8,7 +8,9 @@ import { buildOrgRegistrySnapshot, DEFAULT_ORG_REGISTRY } from "../../shared/reg
 import type {
   ModelCatalogEntry,
   ModelProviderTransport,
+  MonitoredRepoConfig,
   OrgRegistrySnapshot,
+  RepoOwnerType,
   TrustedActorEntry,
   VocabularyFunctionEntry,
   VocabularyStageEntry,
@@ -261,23 +263,133 @@ export function createOrgRegistryProvider(
       const vocabulary = parseVocabularyJson(rawVocab);
       const trustedActors = parseTrustedActorsJson(rawActors);
       const catalog = parseCatalogJson(rawCatalog);
-      if (!vocabulary && !trustedActors && !catalog) {
-        return cached;
-      }
+      if (!vocabulary && !trustedActors && !catalog) return cached;
       cached = buildOrgRegistrySnapshot({
         source: "remote",
         loadedAt: nowIso(),
         ...(vocabulary ? { vocabulary } : {}),
         ...(trustedActors ? { trustedActors } : {}),
         ...(catalog
-          ? {
-              providerTransports: catalog.providerTransports,
-              modelsById: catalog.modelsById,
-            }
+          ? { providerTransports: catalog.providerTransports, modelsById: catalog.modelsById }
           : {}),
       });
       return cached;
     },
     getCached: () => cached,
+  });
+}
+
+export interface OwnerRegistryProviderMapOptions {
+  readonly client: GitHubEtagClient;
+  readonly defaultOrg?: string | undefined;
+  readonly registryRepo?: string | undefined;
+  readonly registryReposByOwner?: Readonly<Record<string, string>> | undefined;
+  readonly nowIso?: (() => string) | undefined;
+  readonly onWarning?: ((repository: string, message: string) => void) | undefined;
+}
+
+export interface OwnerRegistryProviderMap {
+  readonly getProviderForOwner: (
+    owner: string,
+    ownerType?: RepoOwnerType,
+  ) => OrgRegistryProvider | null;
+  readonly loadForTargets: (targets: readonly MonitoredRepoConfig[]) => Promise<void>;
+  readonly getForOwner: (owner: string) => OrgRegistrySnapshot;
+  readonly getCached: () => OrgRegistrySnapshot;
+}
+
+function normalizeOwnerRegistryOverrides(
+  raw: Readonly<Record<string, string>> | undefined,
+): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  if (!raw) return out;
+  for (const [owner, slug] of Object.entries(raw)) {
+    const cleanOwner = owner.trim().toLowerCase();
+    const cleanSlug = slug.trim();
+    if (cleanOwner && REPO_SLUG_RE.test(cleanSlug)) out.set(cleanOwner, cleanSlug);
+  }
+  return out;
+}
+
+function collectUniqueOwnerTargets(
+  targets: readonly MonitoredRepoConfig[],
+  defaultOrg: string | undefined,
+  defaultOrgKey: string,
+): readonly { readonly owner: string; readonly type?: RepoOwnerType }[] {
+  const uniqueOwners = new Map<string, { readonly owner: string; readonly type?: RepoOwnerType }>();
+  for (const target of targets) {
+    const key = target.owner.trim().toLowerCase();
+    if (!key) continue;
+    const prev = uniqueOwners.get(key);
+    if (!prev || (!prev.type && target.ownerType)) {
+      uniqueOwners.set(key, {
+        owner: target.owner,
+        ...(target.ownerType ? { type: target.ownerType } : {}),
+      });
+    }
+  }
+  if (uniqueOwners.size === 0 && defaultOrg) {
+    uniqueOwners.set(defaultOrgKey, { owner: defaultOrg, type: "Organization" });
+  }
+  return [...uniqueOwners.values()];
+}
+
+/**
+ * Create a per-owner map of `OrgRegistryProvider` instances, skipping `${owner}/standards`
+ * for `User` accounts unless explicitly configured and falling back to `DEFAULT_ORG_REGISTRY`.
+ */
+export function createOwnerRegistryProviderMap(
+  options: OwnerRegistryProviderMapOptions,
+): OwnerRegistryProviderMap {
+  const overrides = normalizeOwnerRegistryOverrides(options.registryReposByOwner);
+  const providers = new Map<string, OrgRegistryProvider>();
+  const defaultOrgKey = options.defaultOrg?.trim().toLowerCase() ?? "";
+
+  function getProviderForOwner(
+    owner: string,
+    ownerType?: RepoOwnerType,
+  ): OrgRegistryProvider | null {
+    const cleanOwner = owner.trim();
+    const key = cleanOwner.toLowerCase();
+    if (!key) return null;
+    const existing = providers.get(key);
+    if (existing) return existing;
+    const explicitRepo =
+      overrides.get(key) ??
+      (!defaultOrgKey || key === defaultOrgKey ? options.registryRepo : undefined);
+    if (ownerType === "User" && !explicitRepo) return null;
+    const provider = createOrgRegistryProvider({
+      client: options.client,
+      org: cleanOwner,
+      registryRepo: explicitRepo,
+      nowIso: options.nowIso,
+      onWarning: options.onWarning,
+    });
+    providers.set(key, provider);
+    return provider;
+  }
+
+  return Object.freeze({
+    getProviderForOwner,
+    async loadForTargets(targets: readonly MonitoredRepoConfig[]): Promise<void> {
+      const owners = collectUniqueOwnerTargets(targets, options.defaultOrg, defaultOrgKey);
+      await Promise.all(
+        owners.map(async ({ owner, type }) => {
+          const provider = getProviderForOwner(owner, type);
+          if (provider) await provider.loadRegistry().catch(() => undefined);
+        }),
+      );
+    },
+    getForOwner(owner: string): OrgRegistrySnapshot {
+      const key = owner.trim().toLowerCase();
+      return providers.get(key)?.getCached() ?? DEFAULT_ORG_REGISTRY;
+    },
+    getCached(): OrgRegistrySnapshot {
+      if (defaultOrgKey && providers.has(defaultOrgKey)) {
+        return providers.get(defaultOrgKey)?.getCached() ?? DEFAULT_ORG_REGISTRY;
+      }
+      const first = providers.values().next().value;
+      return first ? first.getCached() : DEFAULT_ORG_REGISTRY;
+    },
   });
 }

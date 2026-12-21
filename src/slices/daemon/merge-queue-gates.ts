@@ -4,6 +4,7 @@
  */
 
 import { isNonGatingMergeQueueWorkflow } from "../../shared/taxonomy-resolver.ts";
+import type { RepoCapabilities } from "../../shared/types.ts";
 
 export const MERGE_QUEUE_NON_GATING_WORKFLOWS: ReadonlySet<string> = new Set([
   "pr-automerge-dependabot-queue",
@@ -34,6 +35,17 @@ export function isMergeQueueGateWorkflow(stem: string): boolean {
   return (
     !MERGE_QUEUE_NON_GATING_WORKFLOWS.has(normalized) && !isNonGatingMergeQueueWorkflow(normalized)
   );
+}
+
+/**
+ * Return authoritative merge-queue presence from probed branch rulesets, or `null`
+ * when rulesets were unreadable and callers should rely on workflow-run heuristics.
+ */
+export function isMergeQueueExpectedFromCapabilities(
+  capabilities: RepoCapabilities | undefined,
+): boolean | null {
+  if (!capabilities?.rulesetProbed) return null;
+  return capabilities.hasMergeQueue;
 }
 
 function isPrimaryMergeQueueFailure(conclusion: unknown): boolean {

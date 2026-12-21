@@ -88,12 +88,29 @@ export interface RepoLiveMetadata {
   readonly labels: readonly DiscoveredLabel[];
 }
 
+export type RepoVisibility = "public" | "private" | "internal";
+
+export type RepoOwnerType = "Organization" | "User";
+
+export interface RepoCapabilities {
+  readonly repository: string;
+  readonly visibility: RepoVisibility | "unknown";
+  readonly ownerType: RepoOwnerType | "unknown";
+  readonly hasMergeQueue: boolean;
+  readonly requiredStatusChecks: readonly string[];
+  readonly supportsIssueFields: boolean;
+  readonly rulesetProbed: boolean;
+}
+
 export interface MonitoredRepoConfig {
   readonly owner: string;
   readonly repo: string;
   readonly configPath?: string;
   readonly defaultBranch?: string;
   readonly maxConcurrent?: number;
+  readonly visibility?: RepoVisibility;
+  readonly ownerType?: RepoOwnerType;
+  readonly host?: string;
 }
 
 export interface RepoConventionSummary {

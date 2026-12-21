@@ -3,6 +3,7 @@
  * `x-ratelimit-reset` and `retry-after` backoff tracking.
  */
 
+import { compactObject } from "../../shared/guards.ts";
 import type { RateLimitBudgetState } from "../../shared/types.ts";
 import { createEtagDiskStore, type EtagCacheEntry, etagEntryBytes } from "./etag-disk-cache.ts";
 import {
@@ -18,6 +19,7 @@ import {
   recordNegative404,
   runTimedFetchAttempt,
 } from "./github-etag-helpers.ts";
+import { type CredentialRouter, resolveGraphqlUrl } from "./github-transport.ts";
 import { createLruCache } from "./lru-cache.ts";
 import {
   type BudgetReserveBreach,
@@ -32,8 +34,11 @@ import { scrubToken } from "./token-provider.ts";
 const WORKFLOW_404_ROUTE_RE = /\/actions\/workflows\//u;
 
 export interface GitHubEtagClientOptions {
+  readonly host?: string;
   readonly apiBaseUrl?: string;
+  readonly apiVersion?: string;
   readonly token?: string | null;
+  readonly credentialRouter?: CredentialRouter;
   readonly fetchImpl?: typeof fetch;
   readonly nowMs?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -52,6 +57,11 @@ export interface GitHubEtagClientOptions {
 
 interface GetJsonOptions<T> {
   readonly project?: (raw: unknown) => T;
+  readonly apiVersion?: string;
+}
+
+interface PostGraphqlOptions {
+  readonly apiVersion?: string;
 }
 
 export interface GitHubEtagClient {
@@ -68,6 +78,7 @@ export interface GitHubEtagClient {
   readonly postGraphql: <T = unknown>(
     query: string,
     variables: Record<string, unknown>,
+    options?: PostGraphqlOptions,
   ) => Promise<T>;
   readonly downloadBinary?: (routePath: string) => Promise<Uint8Array>;
   readonly getBudgetState: () => RateLimitBudgetState;
@@ -83,8 +94,20 @@ interface SendRequestInput<T> {
   readonly routeLabel: string;
   readonly method: "GET" | "POST";
   readonly body?: string;
+  readonly apiVersion?: string;
+  readonly owner?: string;
   readonly useEtagCache: boolean;
   readonly project?: (raw: unknown) => T;
+}
+
+function inferOwnerFromRoute(routePath: string): string | undefined {
+  const match = /^\/(?:repos|orgs|users)\/([^/?#]+)/u.exec(routePath);
+  if (!match?.[1]) return undefined;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
 }
 
 interface SendRequestResult<T> {
@@ -116,6 +139,13 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
   let requestsSent = 0;
   let notModifiedHits = 0;
   let blockedUntilMs = 0;
+  const hostName = options.host?.trim() || "github.com";
+
+  async function resolveTokenForOwner(owner: string | undefined): Promise<string | null> {
+    if (!options.credentialRouter) return cfg.token;
+    const resolved = await options.credentialRouter.resolveFor({ host: hostName, owner });
+    return resolved.token;
+  }
 
   function checkNegative404Cache(url: string, routeLabel: string): void {
     const expiresAt = negative404Cache.get(url);
@@ -195,15 +225,20 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     cached: EtagCacheEntry | undefined,
     attempt: number,
   ): Promise<FetchAttemptOutcome<T> | null> {
+    const reqToken = await resolveTokenForOwner(req.owner);
+    const headers = buildGitHubHeaders(
+      reqToken,
+      req.body,
+      cached?.etag,
+      req.apiVersion ?? cfg.apiVersion,
+    );
     try {
       return await runTimedFetchAttempt<T>({
         url: req.url,
         routeLabel: req.routeLabel,
         method: req.method,
-        headers: buildGitHubHeaders(cfg.token, req.body, cached?.etag),
-        ...(req.body === undefined ? {} : { body: req.body }),
-        ...(cached ? { cached } : {}),
-        ...(req.project ? { project: req.project } : {}),
+        headers,
+        ...compactObject({ body: req.body, cached, project: req.project }),
         timeoutMs: cfg.requestTimeoutMs,
         fetchImpl: cfg.fetchImpl,
         quotaTracker,
@@ -215,7 +250,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     } catch (error) {
       if (attempt > cfg.maxRetries) {
         throw new Error(
-          scrubToken(error instanceof Error ? error.message : String(error), cfg.token),
+          scrubToken(error instanceof Error ? error.message : String(error), reqToken),
         );
       }
       await cfg.sleep(Math.min(cfg.maxRetryDelayMs, 1000 * 2 ** (attempt - 1)));
@@ -257,11 +292,14 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
 
   async function getJson<T = unknown>(routePath: string, getOpts?: GetJsonOptions<T>) {
     const url = resolveTrustedApiUrl(cfg.apiBaseUrl, routePath, "API request");
+    const owner = inferOwnerFromRoute(routePath);
     return sendRequest<T>({
       url,
       routeLabel: routePath,
       method: "GET",
       useEtagCache: true,
+      ...(owner ? { owner } : {}),
+      ...(getOpts?.apiVersion ? { apiVersion: getOpts.apiVersion } : {}),
       ...(getOpts?.project ? { project: getOpts.project } : {}),
     });
   }
@@ -269,20 +307,26 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
   async function postGraphql<T = unknown>(
     query: string,
     variables: Record<string, unknown>,
+    gqlOpts?: PostGraphqlOptions,
   ): Promise<T> {
+    const owner = typeof variables.owner === "string" ? variables.owner : undefined;
+    const graphqlUrl = resolveGraphqlUrl(cfg.apiBaseUrl);
     const res = await sendRequest<{ data?: T; errors?: { message?: string }[] }>({
-      url: `${cfg.apiBaseUrl}/graphql`,
+      url: graphqlUrl,
       routeLabel: "/graphql",
       method: "POST",
       body: JSON.stringify({ query, variables }),
       useEtagCache: false,
+      ...(owner ? { owner } : {}),
+      ...(gqlOpts?.apiVersion ? { apiVersion: gqlOpts.apiVersion } : {}),
     });
     const payload = res.data;
     if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
+      const errToken = await resolveTokenForOwner(owner);
       throw new Error(
         scrubToken(
           `GitHub GraphQL error: ${payload.errors.map((e) => e.message ?? "unknown").join("; ")}`,
-          cfg.token,
+          errToken,
         ),
       );
     }
@@ -292,10 +336,12 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
   async function downloadBinary(routePath: string): Promise<Uint8Array> {
     const breach = findBreach("rest");
     if (breach) throw new Error(describeReserveBreach(breach));
+    const reqToken = await resolveTokenForOwner(inferOwnerFromRoute(routePath));
     return downloadGitHubBinary({
       apiBaseUrl: cfg.apiBaseUrl,
+      apiVersion: cfg.apiVersion,
       routePath,
-      token: cfg.token,
+      token: reqToken,
       fetchImpl: cfg.fetchImpl,
       quotaTracker,
       nowMs: cfg.nowMs,
@@ -307,7 +353,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
   }
 
   return Object.freeze({
-    hasToken: Boolean(cfg.token),
+    hasToken: Boolean(cfg.token || options.credentialRouter),
     getJson,
     postGraphql,
     downloadBinary,

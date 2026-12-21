@@ -7,6 +7,9 @@
 import process from "node:process";
 
 import {
+  collectUniqueStrings,
+  extractScopeOptions,
+  hasAnyLiveScopeTarget,
   loadSnapshotFile,
   parseMonitorCliArgs,
   parseRepoFlags,
@@ -75,7 +78,13 @@ interface CliExecutionContext {
   readonly observedAt: string;
   readonly configuredRepos: readonly MonitoredRepoConfig[];
   readonly org: string | undefined;
+  readonly orgs: readonly string[];
+  readonly users: readonly string[];
+  readonly enterprises: readonly string[];
+  readonly githubHost: string | undefined;
+  readonly apiVersion: string | undefined;
   readonly registryRepo: string | undefined;
+  readonly registryReposByOwner: Readonly<Record<string, string>> | undefined;
   readonly since: string | undefined;
   readonly sinceCutoffMs: number | null;
   readonly tokenCmd: string | undefined;
@@ -99,6 +108,13 @@ function parseSinceOrThrow(since: string | undefined): number | null {
 function buildCliContext(values: ParsedCliValues, runtime: RunCliRuntime): CliExecutionContext {
   const fileConfig = loadMonitorConfig(values.config);
   const since = values.since?.trim() || fileConfig.since;
+  const orgs = collectUniqueStrings(values.org, fileConfig.org, fileConfig.orgs);
+  const users = collectUniqueStrings(values.user, fileConfig.user, fileConfig.users);
+  const enterprises = collectUniqueStrings(
+    values.enterprise,
+    fileConfig.enterprise,
+    fileConfig.enterprises,
+  );
   const log =
     runtime.log ??
     ((line: string) => {
@@ -111,8 +127,14 @@ function buildCliContext(values: ParsedCliValues, runtime: RunCliRuntime): CliEx
     ndjson: Boolean(values.ndjson),
     observedAt: runtime.observedAt ?? new Date().toISOString(),
     configuredRepos: [...fileConfig.repositories, ...parseRepoFlags(values.repo)],
-    org: values.org?.trim() || fileConfig.org,
+    org: orgs.length === 1 && users.length === 0 && enterprises.length === 0 ? orgs[0] : undefined,
+    orgs,
+    users,
+    enterprises,
+    githubHost: values["github-host"]?.trim() || fileConfig.githubHost,
+    apiVersion: values["api-version"]?.trim() || fileConfig.apiVersion,
     registryRepo: fileConfig.registryRepo,
+    registryReposByOwner: fileConfig.registryReposByOwner,
     since,
     sinceCutoffMs: parseSinceOrThrow(since),
     tokenCmd: values["token-cmd"]?.trim() || undefined,
@@ -136,9 +158,8 @@ function buildBaseDaemonOptions(
   return {
     repos: ctx.configuredRepos,
     cacheFilePath: resolveCliCachePath(ctx.runtime),
+    ...extractScopeOptions(ctx),
     ...compactObject({
-      org: ctx.org,
-      registryRepo: ctx.registryRepo,
       since: ctx.since,
       tokenCmd: ctx.tokenCmd,
       fetchImpl: ctx.runtime.fetchImpl,
@@ -183,7 +204,7 @@ async function runBottlenecksSubcommand(ctx: CliExecutionContext): Promise<RunCl
   let repoSnapshots: RepoSnapshotInput[] = [];
   if (ctx.values.snapshot) {
     repoSnapshots = loadSnapshotFile(ctx.values.snapshot);
-  } else if (ctx.org || ctx.configuredRepos.length > 0) {
+  } else if (hasAnyLiveScopeTarget(ctx)) {
     const parsedObservedAtMs = Date.parse(ctx.observedAt);
     const daemon = createMonitorDaemon({
       ...buildBaseDaemonOptions(ctx),
@@ -259,6 +280,28 @@ function runWorktreeAuditSubcommand(ctx: CliExecutionContext): RunCliResult {
   };
 }
 
+function buildLiveServerSharedOptions(ctx: CliExecutionContext) {
+  return {
+    ...extractScopeOptions(ctx),
+    ...compactObject({
+      since: ctx.since,
+      tokenCmd: ctx.tokenCmd,
+      telemetryPath: ctx.values.telemetry || undefined,
+      perfBudgetMs: ctx.perfBudgetMs,
+      reposRoot: ctx.reposRoot,
+      staleDays: ctx.staleDays,
+      runGit: ctx.runtime.runGit,
+      fetchImpl: ctx.runtime.fetchImpl,
+      token: ctx.runtime.token,
+      collectRunnerBilling: ctx.collectRunnerBilling || undefined,
+      cacheFilePath: ctx.runtime.cacheFilePath,
+      lifecycleEventsPath: ctx.values["events-file"] || undefined,
+      runArtifactsDir: ctx.values["artifacts-dir"] || undefined,
+      hilRepos: ctx.values["hil-repo"],
+    }),
+  };
+}
+
 function runDashboardSubcommand(
   ctx: CliExecutionContext,
   fromServeDemo: boolean,
@@ -276,30 +319,15 @@ function runDashboardSubcommand(
     observedAt: ctx.observedAt,
     configuredRepos: ctx.configuredRepos,
     loadSnapshotFile,
+    ...buildLiveServerSharedOptions(ctx),
     ...compactObject({
       inputPath: ctx.values.input || undefined,
       snapshotPath: ctx.values.snapshot || undefined,
-      telemetryPath: ctx.values.telemetry || undefined,
       outputPath: ctx.values.output || undefined,
       portRaw,
       title: ctx.values.title || undefined,
       themeRaw: ctx.values.theme || undefined,
-      perfBudgetMs: ctx.perfBudgetMs,
-      org: ctx.org,
-      registryRepo: ctx.registryRepo,
-      since: ctx.since,
-      tokenCmd: ctx.tokenCmd,
-      reposRoot: ctx.reposRoot,
       repoDir: ctx.values["repo-dir"]?.trim() || undefined,
-      staleDays: ctx.staleDays,
-      runGit: ctx.runtime.runGit,
-      fetchImpl: ctx.runtime.fetchImpl,
-      token: ctx.runtime.token,
-      collectRunnerBilling: ctx.collectRunnerBilling || undefined,
-      cacheFilePath: ctx.runtime.cacheFilePath,
-      lifecycleEventsPath: ctx.values["events-file"] || undefined,
-      runArtifactsDir: ctx.values["artifacts-dir"] || undefined,
-      hilRepos: ctx.values["hil-repo"],
     }),
   };
   return runDashboardCommand(opts);
@@ -319,24 +347,7 @@ function runServeSubcommand(ctx: CliExecutionContext): Promise<RunCliResult> {
     renderOptions: compactObject({ title: ctx.values.title || undefined, theme }),
     configuredRepos: ctx.configuredRepos,
     fallbackWorktreeRepoDir: ctx.values["repo-dir"] ?? ctx.runtime.cwd ?? process.cwd(),
-    ...compactObject({
-      org: ctx.org,
-      registryRepo: ctx.registryRepo,
-      since: ctx.since,
-      tokenCmd: ctx.tokenCmd,
-      telemetryPath: ctx.values.telemetry || undefined,
-      perfBudgetMs: ctx.perfBudgetMs,
-      reposRoot: ctx.reposRoot,
-      staleDays: ctx.staleDays,
-      runGit: ctx.runtime.runGit,
-      fetchImpl: ctx.runtime.fetchImpl,
-      token: ctx.runtime.token,
-      collectRunnerBilling: ctx.collectRunnerBilling || undefined,
-      cacheFilePath: ctx.runtime.cacheFilePath,
-      lifecycleEventsPath: ctx.values["events-file"] || undefined,
-      runArtifactsDir: ctx.values["artifacts-dir"] || undefined,
-      hilRepos: ctx.values["hil-repo"],
-    }),
+    ...buildLiveServerSharedOptions(ctx),
   };
   return startLiveMonitorServer(opts);
 }

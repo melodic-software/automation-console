@@ -6,6 +6,11 @@ export {
   startDashboardServer,
 } from "./dashboard-server.ts";
 export {
+  createTransportHilMutationClient,
+  type GitHubMutationTransport,
+  type HilMutationClient,
+} from "./hil-github-client.ts";
+export {
   ALLOWED_DISPATCH_INPUT_KEYS,
   ALLOWED_HIL_LABELS,
   ALLOWED_HIL_WORKFLOWS,

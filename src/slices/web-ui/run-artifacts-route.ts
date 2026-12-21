@@ -193,6 +193,7 @@ function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
       spans,
       lifecycleEvents: ctx.lifecycleEvents,
       remoteJobs: ctx.remoteJobs,
+      webBaseUrl: ctx.options.getSnapshot?.()?.collector?.webBaseUrl,
     });
   }
   const source = resolveRunDataSource({

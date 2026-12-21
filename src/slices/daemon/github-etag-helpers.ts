@@ -1,6 +1,7 @@
 import { PACKAGE_VERSION } from "../../shared/version.ts";
 import type { EtagCacheEntry } from "./etag-disk-cache.ts";
 import { normalizeResponseHeaders } from "./github-binary-download.ts";
+import { DEFAULT_GITHUB_API_VERSION } from "./github-transport.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
 import { type RateLimitTracker, resolveQuotaPool } from "./rate-limit-tracker.ts";
 
@@ -11,6 +12,7 @@ const MAX_NEGATIVE_404_ENTRIES = 4096;
 
 export interface NormalizedEtagClientConfig {
   readonly apiBaseUrl: string;
+  readonly apiVersion: string;
   readonly token: string | null;
   readonly fetchImpl: typeof fetch;
   readonly nowMs: () => number;
@@ -39,6 +41,7 @@ function readClampedInt(value: number | undefined, fallback: number, minVal: num
 
 export function normalizeEtagClientConfig(options: {
   readonly apiBaseUrl?: string;
+  readonly apiVersion?: string;
   readonly token?: string | null;
   readonly fetchImpl?: typeof fetch;
   readonly nowMs?: () => number;
@@ -56,6 +59,7 @@ export function normalizeEtagClientConfig(options: {
   while (base.endsWith("/")) base = base.slice(0, -1);
   return {
     apiBaseUrl: base,
+    apiVersion: options.apiVersion?.trim() || DEFAULT_GITHUB_API_VERSION,
     token: options.token ?? null,
     fetchImpl: options.fetchImpl ?? globalThis.fetch,
     nowMs: options.nowMs ?? Date.now,
@@ -91,10 +95,12 @@ export function buildGitHubHeaders(
   token: string | null,
   body: string | undefined,
   etag: string | undefined,
+  apiVersion: string = DEFAULT_GITHUB_API_VERSION,
 ): Record<string, string> {
   const reqHeaders: Record<string, string> = {
     accept: "application/vnd.github+json",
     "user-agent": `automation-console/${PACKAGE_VERSION}`,
+    "x-github-api-version": apiVersion.trim() || DEFAULT_GITHUB_API_VERSION,
   };
   if (body !== undefined) reqHeaders["content-type"] = "application/json";
   if (token) reqHeaders.authorization = `Bearer ${token}`;

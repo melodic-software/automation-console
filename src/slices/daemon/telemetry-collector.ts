@@ -10,6 +10,7 @@ import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type {
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
+  RepoCapabilities,
   RepoConventionSummary,
   RepoLiveMetadata,
   RepoSnapshotInput,
@@ -36,6 +37,7 @@ import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimClosedPulls } from "./github-payload-slim.ts";
 import { createJobTimingFetcher } from "./job-timing-fetcher.ts";
 import { estimateJsonBytes } from "./lru-cache.ts";
+import type { OwnerRegistryProviderMap } from "./org-registry-provider.ts";
 import { dedupeAndMergeOutcomeRecords } from "./outcome-dedupe.ts";
 import { createRepoPartitionedCache } from "./repo-partitioned-cache.ts";
 import { createRunBillingFetcher } from "./run-billing-fetcher.ts";
@@ -76,7 +78,9 @@ interface CollectCycleInput {
   readonly snapshots: readonly RepoSnapshotInput[];
   readonly conventions?: ReadonlyMap<string, RepoConventionSummary>;
   readonly registry?: OrgRegistrySnapshot;
+  readonly registryMap?: OwnerRegistryProviderMap;
   readonly repoMetadata?: ReadonlyMap<string, RepoLiveMetadata>;
+  readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
   readonly fileEvents?: readonly Record<string, unknown>[];
   readonly observedAt: string;
   readonly since?: string;
@@ -174,8 +178,7 @@ function rotateTargets(
 
 /**
  * Create a live GitHub telemetry collector with ETag caching, bounded concurrency,
- * paginated artifact discovery, optional on-disk JSONL persistence, `since` cutover
- * filtering, and dedicated Intake/Dossier workflow stage coverage.
+ * paginated artifact discovery, optional disk cache, and `since` cutover filtering.
  */
 export function createTelemetryCollector(options: TelemetryCollectorOptions): TelemetryCollector {
   const { client, onWarning, onLimit } = options;
@@ -187,14 +190,12 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
   });
   const concurrencyWindow = createConcurrencyWindowTracker();
   const jobTimingFetcher = createJobTimingFetcher(client, compactObject({ onLimit }));
+  const billingOpts = compactObject({
+    maxColdFetchesPerCycle: options.maxColdBillingFetchesPerCycle,
+    onWarning,
+  });
   const runBillingFetcher = options.collectRunnerBilling
-    ? createRunBillingFetcher(
-        client,
-        compactObject({
-          maxColdFetchesPerCycle: options.maxColdBillingFetchesPerCycle,
-          onWarning,
-        }),
-      )
+    ? createRunBillingFetcher(client, billingOpts)
     : undefined;
   let cacheDirty = false;
   let targetRotationOffset = 0;
@@ -221,7 +222,6 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       }
     }
   }
-
   function getCachedArtifact(id: number): CachedArtifactEntry | undefined {
     const hit = artifactCache.get(id);
     if (!hit) return undefined;
@@ -232,7 +232,6 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     }
     return hit;
   }
-
   function setCachedArtifact(id: number, entry: CachedArtifactEntry): void {
     const stored = artifactCache.set(id, entry, estimateJsonBytes(entry));
     if (stored && entry.records.length > 0) cacheDirty = true;
@@ -249,10 +248,10 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     },
   ): Promise<Record<string, unknown>[]> {
     try {
-      const res = await client.getJson<Record<string, unknown>[]>(
-        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=closed&sort=updated&direction=desc&per_page=30`,
-        { project: slimClosedPulls },
-      );
+      const url = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=closed&sort=updated&direction=desc&per_page=30`;
+      const res = await client.getJson<Record<string, unknown>[]>(url, {
+        project: slimClosedPulls,
+      });
       const rawPulls = Array.isArray(res.data) ? res.data : [];
       if (res.hasNextPage || (res.hasNextPage === undefined && rawPulls.length >= 30)) {
         onLimit?.(repoKey, `Closed PRs · ${rawPulls.length} latest updates`);
@@ -281,6 +280,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     const snapshot = ctx.snapshotByRepo.get(repoKey);
     const convention = ctx.input.conventions?.get(repoKey) ?? snapshot?.convention;
     const repoMetadata = ctx.input.repoMetadata?.get(repoKey);
+    const capabilities = ctx.input.capabilitiesByRepo?.get(repoKey);
     const cutoffMs = ctx.cutoff?.ms ?? null;
 
     const [artifactData, prEvents] = await Promise.all([
@@ -325,6 +325,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         snapshot,
         convention,
         repoMetadata,
+        capabilities,
         runBillingFetcher,
         billingColdBudget: ctx.billingColdBudget,
         since: ctx.cutoff?.iso,
@@ -352,7 +353,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     const billingColdBudget = runBillingFetcher?.createCycleBudget();
     const orderedTargets = rotateTargets(input.targets, targetRotationOffset);
     targetRotationOffset += 1;
-    const registry = input.registry ?? DEFAULT_ORG_REGISTRY;
+    const defaultRegistry = input.registry ?? DEFAULT_ORG_REGISTRY;
 
     const perRepoRecords = await runWithConcurrency(orderedTargets, cfg.repoConcurrency, (target) =>
       collectSingleRepo(target, {
@@ -362,7 +363,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         cutoff,
         coldBudget,
         billingColdBudget,
-        registry,
+        registry: input.registryMap?.getForOwner(target.owner) ?? defaultRegistry,
       }),
     );
     for (const batch of perRepoRecords) combined.push(...batch);

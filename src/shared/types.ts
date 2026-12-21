@@ -23,8 +23,11 @@ export type {
   ModelProviderTransport,
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
+  RepoCapabilities,
   RepoConventionSummary,
   RepoLiveMetadata,
+  RepoOwnerType,
+  RepoVisibility,
   TrustedActorEntry,
   VocabularyFunctionEntry,
   VocabularyStageEntry,
@@ -125,8 +128,9 @@ export interface CollectorMetadata {
   readonly cacheEntries?: number;
   readonly historyLimits?: readonly CollectorErrorEntry[];
   readonly durationsMs?: Readonly<Record<string, number>>;
-  readonly discoveryMode: "org" | "configured" | "offline";
+  readonly discoveryMode: "org" | "user" | "enterprise" | "multi" | "configured" | "offline";
   readonly org?: string;
+  readonly webBaseUrl?: string;
   readonly pollIntervalMs?: number;
   readonly tokenSource?: string;
   readonly cycleCount?: number;
@@ -363,6 +367,7 @@ export interface AutomationDashboardOptions {
   readonly generatedAt?: string;
   readonly refreshIntervalSec?: number | null;
   readonly apiStateUrl?: string;
+  readonly webBaseUrl?: string;
   readonly served?: boolean;
 }
 

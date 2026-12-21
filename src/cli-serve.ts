@@ -6,18 +6,20 @@
 
 import process from "node:process";
 
-import type { CollectionConfig } from "./cli-args.ts";
+import { type CollectionConfig, extractScopeOptions } from "./cli-args.ts";
 import {
   bridgeDaemonEventsToSse,
   buildLiveServerExtensions,
   type LiveServerExtensionInputs,
 } from "./cli-live-events.ts";
+import { compactObject } from "./shared/guards.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type { AutomationDashboardOptions, MonitoredRepoConfig } from "./shared/types.ts";
 import { createMonitorDaemon, resolveDefaultArtifactCachePath } from "./slices/daemon/index.ts";
 import { AUTOMATION_LIFECYCLE_STAGES } from "./slices/dashboard/index.ts";
 import {
   assertLoopbackHost,
+  createTransportHilMutationClient,
   type DashboardServerHandle,
   type DashboardSnapshot,
   startDashboardServer,
@@ -39,7 +41,13 @@ export interface StartLiveMonitorServerOptions extends LiveServerExtensionInputs
   readonly renderOptions: AutomationDashboardOptions;
   readonly configuredRepos: readonly MonitoredRepoConfig[];
   readonly org?: string;
+  readonly orgs?: readonly string[];
+  readonly users?: readonly string[];
+  readonly enterprises?: readonly string[];
+  readonly githubHost?: string;
+  readonly apiVersion?: string;
   readonly registryRepo?: string;
+  readonly registryReposByOwner?: Readonly<Record<string, string>>;
   readonly since?: string;
   readonly tokenCmd?: string;
   readonly telemetryPath?: string;
@@ -78,20 +86,19 @@ function buildDaemonOptions(opts: StartLiveMonitorServerOptions): MonitorDaemonO
     ...opts.collection,
     cacheFilePath: resolveCliCachePath(opts),
     log: opts.log,
-    ...(opts.org ? { org: opts.org } : {}),
-    ...(opts.registryRepo ? { registryRepo: opts.registryRepo } : {}),
-    ...(opts.since ? { since: opts.since } : {}),
-    ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
-    ...(opts.perfBudgetMs === undefined ? {} : { perfBudgetMs: opts.perfBudgetMs }),
-    ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-    ...(opts.token === undefined ? {} : { token: opts.token }),
-    ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
-    ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
-    ...(opts.staleDays === undefined ? {} : { staleDays: opts.staleDays }),
-    ...(opts.runGit ? { runGit: opts.runGit } : {}),
-    ...(opts.collectRunnerBilling === undefined
-      ? {}
-      : { collectRunnerBilling: opts.collectRunnerBilling }),
+    ...extractScopeOptions(opts),
+    ...compactObject({
+      since: opts.since || undefined,
+      telemetryFile: opts.telemetryPath || undefined,
+      perfBudgetMs: opts.perfBudgetMs,
+      fetchImpl: opts.fetchImpl,
+      token: opts.token,
+      tokenCmd: opts.tokenCmd || undefined,
+      reposRoot: opts.reposRoot || undefined,
+      staleDays: opts.staleDays,
+      runGit: opts.runGit,
+      collectRunnerBilling: opts.collectRunnerBilling,
+    }),
   };
 }
 
@@ -206,6 +213,9 @@ export async function startLiveMonitorServer(
   }
 
   const readWorktrees = createFallbackWorktreeReader(opts);
+  const hilMutationClient =
+    opts.hilMutationClient ?? createTransportHilMutationClient(daemon.transport);
+  const webBaseUrl = opts.webBaseUrl ?? daemon.transport.config.webBaseUrl;
   let server: DashboardServerHandle;
   try {
     server = await startDashboardServer({
@@ -217,6 +227,7 @@ export async function startLiveMonitorServer(
         ...opts.renderOptions,
         refreshIntervalSec: Math.max(1, Math.round(opts.collection.pollIntervalMs / 1000)),
         apiStateUrl: "/api/state",
+        webBaseUrl,
       },
       updateCollection: (change) => {
         daemon.updateSettings(change);
@@ -225,14 +236,16 @@ export async function startLiveMonitorServer(
         daemon.triggerEvent("manual-refresh");
       },
       fetchRunJobs: daemon.fetchRunJobs,
-      ...buildLiveServerExtensions(opts),
+      ...buildLiveServerExtensions({ ...opts, hilMutationClient, webBaseUrl }),
     });
   } catch (error) {
     daemon.stop();
     throw error;
   }
 
-  const unbridgeEvents = bridgeDaemonEventsToSse(daemon.events, server.publishEvent);
+  const unbridgeEvents = bridgeDaemonEventsToSse(daemon.events, server.publishEvent, {
+    webBaseUrl,
+  });
   if (!opts.once) {
     void daemon.start().catch((error: unknown) => {
       const message = daemon.recordError(error);

@@ -1,10 +1,12 @@
 import { EventEmitter } from "node:events";
 import { existsSync, watch } from "node:fs";
 
+import { compactObject } from "../../shared/guards.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   CollectorErrorEntry,
   CollectorMetadata,
+  RepoCapabilities,
   RepoConventionSummary,
   RepoLiveMetadata,
   RepoMainRedBreakdown,
@@ -12,6 +14,7 @@ import type {
   SnapshotRunRecord,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
+import { resolveDiscoveryMode } from "./account-discovery.ts";
 import { resolveSiblingStatePath } from "./artifact-disk-cache.ts";
 import {
   type CollectionSettingsUpdate,
@@ -23,10 +26,12 @@ import { startCollection } from "./collection-time.ts";
 import { buildCycleReports, buildInitialReports } from "./cycle-reports.ts";
 import type { MonitorDaemonOptions, MonitorDaemonState } from "./monitor-config.ts";
 import {
+  buildCollectorMetadata,
   collectDaemonTelemetryRecords,
   initializeDaemonDeps,
   pruneRemovedConventions,
   resolveCycleLastSuccessAt,
+  resolveDaemonDiscoverySources,
 } from "./monitor-daemon-helpers.ts";
 import { type RefreshTargetsState, refreshMonitoredTargets } from "./org-discovery.ts";
 import { collectRepoSnapshotsBatch } from "./repo-snapshot-batch.ts";
@@ -55,28 +60,29 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let activeLimits: CollectorErrorEntry[] = [];
   let activeCycleErrors: CollectorErrorEntry[] = [];
   let tokenForScrub: string | null = null;
-  const warn = (repository: string, message: string) => {
-    activeCycleErrors.push(
-      Object.freeze({ repository, message: scrubToken(message, tokenForScrub) }),
-    );
-  };
   const deps = initializeDaemonDeps({
     options,
     nowMs,
     budgetReserve,
-    onWarning: warn,
+    onWarning: (repository, message) =>
+      activeCycleErrors.push(
+        Object.freeze({ repository, message: scrubToken(message, tokenForScrub) }),
+      ),
     onLimit: (repository, message) => activeLimits.push({ repository, message }),
   });
+  const discoverySources = resolveDaemonDiscoverySources(options);
+  const discoveryMode = resolveDiscoveryMode(discoverySources);
+  const primaryOrg = options.org ?? options.orgs?.[0];
   tokenForScrub = deps.resolved.token;
-  const { client, configProvider, enableLiveTelemetry, registryProvider, metadataProvider } = deps;
-  const { resolved, telemetryCollector } = deps;
+  const { transport, client, configProvider, enableLiveTelemetry, registryMap } = deps;
+  const { metadataProvider, capabilityProvider, resolved, telemetryCollector } = deps;
   const fetchRunJobs = createGitHubRunJobsFetcher(client, nowMs);
-
   const enableWorktreeAudit = options.enableWorktreeAudit ?? true;
   const auditCycle = enableWorktreeAudit ? createWorktreeCycle(options) : null;
   const snapshotByRepo = new Map<string, RepoSnapshotInput>();
   const conventionByRepo = new Map<string, RepoConventionSummary>();
   const metadataByRepo = new Map<string, RepoLiveMetadata>();
+  const capabilitiesByRepo = new Map<string, RepoCapabilities>();
   const discoveryState: RefreshTargetsState = {
     discoveredRepos: Object.freeze([]),
     lastDiscoverySucceeded: false,
@@ -199,17 +205,20 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     return refreshMonitoredTargets({
       client,
       configProvider,
-      ...(registryProvider ? { registryProvider } : {}),
+      ...compactObject({
+        registryMap,
+        org: primaryOrg,
+        sources: discoverySources.length > 0 ? discoverySources : undefined,
+        host: options.githubHost ? transport.config.host : undefined,
+        discoveryConcurrency: options.discoveryConcurrency,
+      }),
       ...(metadataProvider ? { metadataProvider, metadataByRepo } : {}),
-      ...(options.org ? { org: options.org } : {}),
+      ...(capabilityProvider ? { capabilityProvider, capabilitiesByRepo } : {}),
       explicitRepos: options.repos,
       conventionByRepo,
       state: discoveryState,
       cycleCount: nextCycle,
       discoveryIntervalCycles,
-      ...(options.discoveryConcurrency === undefined
-        ? {}
-        : { discoveryConcurrency: options.discoveryConcurrency }),
       shouldLoadExplicitConfig:
         options.configProvider !== undefined || options.fetchRepo === undefined,
       token: resolved.token,
@@ -234,7 +243,8 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       concurrency: repoFetchConcurrency,
       conventionByRepo,
       snapshotByRepo,
-      ...(registryProvider ? { registry: registryProvider.getCached() } : {}),
+      ...(registryMap ? { registryMap } : {}),
+      capabilitiesByRepo,
       token: resolved.token,
       ...(options.fetchRepo ? { fetchRepo: options.fetchRepo } : {}),
       cycleErrors,
@@ -249,8 +259,9 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       targets,
       snapshots,
       conventionByRepo,
-      ...(registryProvider ? { registryProvider } : {}),
+      ...(registryMap ? { registryMap } : {}),
       metadataByRepo,
+      capabilitiesByRepo,
       observedAt,
     });
     mark("History");
@@ -307,16 +318,15 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   }
 
   function getState(): MonitorDaemonState {
-    const collection = control.describe();
-    const collector: CollectorMetadata = Object.freeze({
-      discoveryMode: options.org ? "org" : "configured",
-      ...(options.org ? { org: options.org } : {}),
-      pollIntervalMs: collection.pollIntervalMs,
-      collection,
+    const collector = buildCollectorMetadata({
+      discoveryMode,
+      primaryOrg,
+      webBaseUrl: transport.config.webBaseUrl,
+      collection: control.describe(),
       tokenSource: resolved.source,
       cycleCount,
       errors: lastErrors,
-      ...timing,
+      timing,
     });
     return Object.freeze({
       snapshots: lastSnapshots,
@@ -347,30 +357,24 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     events.on("wake", control.wake);
     return getState();
   }
-
   function triggerEvent(reason = "external-event"): void {
     events.emit("wake", reason);
   }
-
-  /** Apply and persist an app change to the on/off switch or poll interval. */
   function updateSettings(change: CollectionSettingsUpdate): MonitorDaemonState {
     control.update(change);
     revision += 1;
     return getState();
   }
-
   function stop(): void {
     control.stop();
-    if (watcher) {
-      watcher.close();
-      watcher = null;
-    }
+    watcher?.close();
+    watcher = null;
     client.persistEtagCache?.();
     events.removeAllListeners();
   }
-
   return Object.freeze({
     events,
+    transport,
     runCycle,
     triggerEvent,
     updateSettings,

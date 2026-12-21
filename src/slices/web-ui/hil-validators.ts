@@ -10,6 +10,9 @@ import {
 } from "../../shared/taxonomy-resolver.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { LifecycleEvent } from "./console-types.ts";
+import type { HilExecFileImpl, HilExecFileResult, HilMutationClient } from "./hil-github-client.ts";
+
+export type { HilExecFileImpl, HilExecFileResult };
 
 export const REPOSITORY_PATTERN =
   /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
@@ -85,17 +88,6 @@ export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
   "reason",
 ] as const);
 
-export interface HilExecFileResult {
-  readonly stdout?: string | undefined;
-  readonly stderr?: string | undefined;
-}
-
-export type HilExecFileImpl = (
-  file: string,
-  args: readonly string[],
-  options: { readonly shell: false; readonly timeout?: number | undefined },
-) => Promise<HilExecFileResult | undefined>;
-
 export interface HilRouteOptions {
   readonly enabled?: boolean | undefined;
   readonly allowDispatch?: boolean | undefined;
@@ -107,6 +99,8 @@ export interface HilRouteOptions {
   readonly allowedRefs?: readonly string[] | undefined;
   readonly allowedDispatchInputs?: readonly string[] | undefined;
   readonly getRepoConventions?: (() => readonly RepoConventionSummary[]) | undefined;
+  readonly mutationClient?: HilMutationClient | undefined;
+  readonly webBaseUrl?: string | undefined;
   readonly execFileImpl?: HilExecFileImpl | undefined;
   readonly nowIso?: (() => string) | undefined;
 }
@@ -319,12 +313,14 @@ export function buildDispatchLifecycleEvent(params: {
   readonly ref: string;
   readonly inputs: Record<string, string>;
   readonly nowIso: string;
+  readonly webBaseUrl?: string | undefined;
 }): LifecycleEvent {
   const eventId = `dispatch-${randomUUID()}`;
+  const baseUrl = (params.webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
   const prNum = params.inputs["pr-number"];
   const issueNum = params.inputs["issue-number"];
   const itemPath = prNum ? `pull/${prNum}` : issueNum ? `issues/${issueNum}` : "actions";
-  const wfUrl = `https://github.com/${params.repository}/actions/workflows/${params.workflow}`;
+  const wfUrl = `${baseUrl}/${params.repository}/actions/workflows/${params.workflow}`;
   const resolvedStage =
     resolveLifecycleStage("", params.workflow) ?? params.workflow.replace(/\.ya?ml$/iu, "");
   return {
@@ -339,7 +335,7 @@ export function buildDispatchLifecycleEvent(params: {
     workItemRef: {
       provider: "github",
       id: prNum || issueNum || params.inputs["work-item-id"] || params.repository,
-      url: `https://github.com/${params.repository}/${itemPath}`,
+      url: `${baseUrl}/${params.repository}/${itemPath}`,
     },
     runRef: { id: eventId, url: wfUrl, runner: "hil-console", attempt: 1 },
     deepLinks: [{ label: `Workflow ${params.workflow}`, url: wfUrl }],
@@ -361,10 +357,12 @@ export function buildSignalLifecycleEvent(params: {
   readonly field?: string;
   readonly value?: string;
   readonly nowIso: string;
+  readonly webBaseUrl?: string | undefined;
 }): LifecycleEvent {
   const eventId = `signal-${randomUUID()}`;
+  const baseUrl = (params.webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
   const pathKind = params.targetKind === "issue" ? "issues" : "pull";
-  const targetUrl = `https://github.com/${params.repository}/${pathKind}/${params.targetNumber}`;
+  const targetUrl = `${baseUrl}/${params.repository}/${pathKind}/${params.targetNumber}`;
   return {
     schemaVersion: 1,
     eventId,

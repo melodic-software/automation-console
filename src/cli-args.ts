@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { parseBoundedInt } from "./shared/guards.ts";
+import { compactObject, parseBoundedInt } from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import { PACKAGE_VERSION } from "./shared/version.ts";
 
@@ -89,7 +89,11 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       ndjson: { type: "boolean", default: false },
       pretty: { type: "boolean", default: false },
       config: { type: "string" },
-      org: { type: "string" },
+      org: { type: "string", multiple: true },
+      user: { type: "string", multiple: true },
+      enterprise: { type: "string", multiple: true },
+      "github-host": { type: "string" },
+      "api-version": { type: "string" },
       "token-cmd": { type: "string" },
       input: { type: "string" },
       output: { type: "string" },
@@ -170,6 +174,60 @@ function parsePollIntervalMs(
     return Math.max(1000, Math.round(configPollIntervalMs));
   }
   return DEFAULT_INTERVAL_MS;
+}
+
+export function collectUniqueStrings(
+  ...groups: readonly (readonly string[] | string | undefined)[]
+): readonly string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const group of groups) {
+    const list = typeof group === "string" ? [group] : (group ?? []);
+    for (const item of list) {
+      const clean = item.trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        out.push(clean);
+      }
+    }
+  }
+  return Object.freeze(out);
+}
+
+export interface ScopeOptionsInput {
+  readonly org?: string | undefined;
+  readonly orgs?: readonly string[] | undefined;
+  readonly users?: readonly string[] | undefined;
+  readonly enterprises?: readonly string[] | undefined;
+  readonly githubHost?: string | undefined;
+  readonly apiVersion?: string | undefined;
+  readonly registryRepo?: string | undefined;
+  readonly registryReposByOwner?: Readonly<Record<string, string>> | undefined;
+}
+
+export function extractScopeOptions(input: ScopeOptionsInput) {
+  return compactObject({
+    org: input.org || undefined,
+    orgs: input.orgs?.length ? input.orgs : undefined,
+    users: input.users?.length ? input.users : undefined,
+    enterprises: input.enterprises?.length ? input.enterprises : undefined,
+    githubHost: input.githubHost || undefined,
+    apiVersion: input.apiVersion || undefined,
+    registryRepo: input.registryRepo || undefined,
+    registryReposByOwner: input.registryReposByOwner,
+  });
+}
+
+export function hasAnyLiveScopeTarget(
+  input: ScopeOptionsInput & { readonly configuredRepos: readonly MonitoredRepoConfig[] },
+): boolean {
+  return (
+    Boolean(input.org) ||
+    Boolean(input.orgs?.length) ||
+    Boolean(input.users?.length) ||
+    Boolean(input.enterprises?.length) ||
+    input.configuredRepos.length > 0
+  );
 }
 
 export function loadSnapshotFile(snapshotPath: string | undefined): RepoSnapshotInput[] {

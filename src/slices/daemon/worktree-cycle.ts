@@ -26,6 +26,7 @@ export function createWorktreeCycle(options: MonitorDaemonOptions) {
   const nowMs = options.nowMs ?? Date.now;
   const auditOptions = {
     ...(options.reposRoot ? { reposRoot: options.reposRoot } : {}),
+    ...(options.githubHost ? { host: options.githubHost } : {}),
     ...(options.staleDays === undefined ? {} : { staleDays: options.staleDays }),
     auditIntervalCycles: worktreeIntervalCycles,
   };
@@ -45,9 +46,10 @@ export function createWorktreeCycle(options: MonitorDaemonOptions) {
           ? worktreeCollector.auditIfDue(input)
           : await auditWorktrees(auditOptions, {
               ...input,
-              targets: input.targets.map(({ owner, repo }) => ({
+              targets: input.targets.map(({ owner, repo, host }) => ({
                 owner,
                 repo,
+                ...(host ? { host } : {}),
               })),
             });
     } catch {

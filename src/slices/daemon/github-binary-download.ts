@@ -9,6 +9,7 @@ import {
   parseRateLimitResetMs,
   parseRetryAfterMs,
 } from "../../shared/contracts/index.ts";
+import { PACKAGE_VERSION } from "../../shared/version.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
 
 export function isRetryableGitHubResponse(
@@ -100,6 +101,7 @@ export function resolveTrustedApiUrl(
 
 export async function downloadGitHubBinary(params: {
   readonly apiBaseUrl: string;
+  readonly apiVersion?: string;
   readonly routePath: string;
   readonly token: string | null;
   readonly fetchImpl: typeof fetch;
@@ -110,6 +112,7 @@ export async function downloadGitHubBinary(params: {
 }): Promise<Uint8Array> {
   const {
     apiBaseUrl,
+    apiVersion = "2022-11-28",
     routePath,
     token,
     fetchImpl,
@@ -122,7 +125,8 @@ export async function downloadGitHubBinary(params: {
   const url = resolveTrustedApiUrl(apiBaseUrl, routePath, "binary download");
   const reqHeaders: Record<string, string> = {
     accept: "application/vnd.github+json",
-    "user-agent": "automation-console/0.1.0",
+    "user-agent": `automation-console/${PACKAGE_VERSION}`,
+    "x-github-api-version": apiVersion,
   };
   if (token) {
     reqHeaders.authorization = `Bearer ${token}`;
@@ -227,7 +231,7 @@ export async function downloadGitHubBinary(params: {
     return await withManagedTimeout(timeoutMs, async (signal) => {
       const finalResponse = await fetchImpl(redirectUrl.toString(), {
         method: "GET",
-        headers: { "user-agent": "automation-console/0.1.0" },
+        headers: { "user-agent": `automation-console/${PACKAGE_VERSION}` },
         redirect: "follow",
         signal,
       });

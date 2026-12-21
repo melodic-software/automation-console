@@ -116,9 +116,10 @@ const TIER_HUMAN_LABELS: Readonly<Record<string, string>> = Object.freeze({
   "merge-gate": "Merge gate policy",
 });
 
-function buildPrUrl(repo: string, prNumber: number): string | null {
+function buildPrUrl(repo: string, prNumber: number, webBaseUrl?: string): string | null {
   if (!/^[^/\s]+\/[^/\s]+$/u.test(repo)) return null;
-  return sanitizeExternalHref(`https://github.com/${repo}/pull/${prNumber}`);
+  const base = (webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
+  return sanitizeExternalHref(`${base}/${repo}/pull/${prNumber}`);
 }
 
 function findPrRunId(vm: Model, repo: string, prNumber: number): string | null {
@@ -250,7 +251,9 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
   );
   const primaryAlert = prAlerts[0];
   const info = prReasonDetails(v);
-  const ghUrl = (ts?.url ? sanitizeExternalHref(ts.url) : null) ?? buildPrUrl(repo, v.number);
+  const ghUrl =
+    (ts?.url ? sanitizeExternalHref(ts.url) : null) ??
+    buildPrUrl(repo, v.number, vm.snapshot.collector?.webBaseUrl);
   const hasRegression = r.ciRegressions.includes(v.number);
   const prLabel = buildPrLabel(v.number, ts, primaryAlert);
   const ageText = duration(computePrAgeMs(ts, r.observedAt || vm.observedAt));
