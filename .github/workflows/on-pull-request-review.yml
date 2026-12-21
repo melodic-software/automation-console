@@ -39,7 +39,7 @@ jobs:
     cache-mode: none
     uses: melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main
     with:
-      runner: ubuntu-24.04
+      runner: ubuntu-slim
 
   resolve-trigger:
     name: Resolve Review Trigger
@@ -51,6 +51,7 @@ jobs:
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
     runs-on: ubuntu-slim
     timeout-minutes: 5
+    cache-mode: none
     permissions:
       contents: read
       pull-requests: read
@@ -99,7 +100,7 @@ jobs:
       control-runner: ubuntu-slim
       pr-number: ${{ needs.resolve-trigger.outputs['pr-number'] }}
       head-sha: ${{ needs.resolve-trigger.outputs['head-sha'] }}
-      options-json: ${{ format('{{"stage":{0},"role":"reviews","config-path":"automation.json","traceparent":{1}}}', toJSON(inputs.stage || 'all'), toJSON(needs.verify-trigger.outputs.traceparent || '')) }}
+      options-json: ${{ format('{{"stage":{0},"role":"reviews","config-path":"automation.json","broker-url":{1},"broker-audience":{2},"traceparent":{3}}}', toJSON(inputs.stage || 'all'), toJSON(vars.LANES_BROKER_URL), toJSON(vars.LANES_BROKER_AUDIENCE), toJSON(needs.verify-trigger.outputs.traceparent || '')) }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.REVIEWS_CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.REVIEWS_CLAUDE_CODE_OAUTH_TOKEN }}

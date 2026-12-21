@@ -20,6 +20,7 @@ concurrency:
 jobs:
   maintenance-scan-codeql:
     name: Maintenance Scan CodeQL
+    cache-mode: none
     permissions:
       actions: read
       contents: read

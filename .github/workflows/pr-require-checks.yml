@@ -1,8 +1,6 @@
 name: PR Require Checks
 
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened]
   merge_group:
@@ -144,6 +142,7 @@ jobs:
     if: ${{ !cancelled() && needs.run-checks.result != 'skipped' && !contains(needs.run-checks.outputs.results, '"workflows":"false"') }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: read
     steps:
@@ -158,6 +157,7 @@ jobs:
     name: PR Audit Workflows
     needs: run-checks
     if: ${{ !cancelled() && needs.run-checks.result != 'skipped' && !contains(needs.run-checks.outputs.results, '"workflows":"false"') }}
+    cache-mode: none
     permissions:
       contents: read
     uses: melodic-software/ci-workflows/.github/workflows/pr-audit-workflows.yml@main
@@ -176,6 +176,7 @@ jobs:
       - pr-audit-workflows
     runs-on: ubuntu-slim
     timeout-minutes: 5
+    cache-mode: none
     permissions:
       contents: read
     steps:
