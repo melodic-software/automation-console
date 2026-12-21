@@ -509,10 +509,11 @@ async function fetchProbe(params: {
 }): Promise<{ readonly probe: VerifyProbe; readonly requestError?: string }> {
   const { url, maxLatencyMs, fetchImpl, nowMs, method = "GET", timeoutMs } = params;
   const start = nowMs();
+  const effectiveTimeoutMs = Math.max(1, Math.ceil(timeoutMs ?? Math.max(1000, maxLatencyMs * 2)));
   try {
     const res = await fetchImpl(url, {
       method,
-      signal: AbortSignal.timeout(timeoutMs ?? Math.max(1000, maxLatencyMs * 2)),
+      signal: AbortSignal.timeout(effectiveTimeoutMs),
     });
     const body = method === "HEAD" ? "" : await res.text();
     return {
@@ -647,9 +648,12 @@ function resolveHealthAttemptTimeoutMs(
   defaultTimeoutMs: number,
   remainingBeforeAttemptMs: number,
 ): number {
-  if (waitReadyMs <= 0) return defaultTimeoutMs;
+  if (waitReadyMs <= 0) return Math.max(1, Math.ceil(defaultTimeoutMs));
   const minAttemptTimeoutMs = Math.max(1, Math.min(defaultTimeoutMs, waitReadyMs, 1000));
-  return Math.min(defaultTimeoutMs, Math.max(minAttemptTimeoutMs, remainingBeforeAttemptMs));
+  return Math.max(
+    1,
+    Math.ceil(Math.min(defaultTimeoutMs, Math.max(minAttemptTimeoutMs, remainingBeforeAttemptMs))),
+  );
 }
 
 async function probeHealthWithWait(ctx: {
