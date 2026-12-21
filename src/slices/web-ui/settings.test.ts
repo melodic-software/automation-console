@@ -269,9 +269,31 @@ test("POST /settings returns HTTP 500 for unexpected non-RangeError failures eve
 
 test("POST /settings returns HTTP 200 JSON when Accept is application/json while preserving 303 for HTML forms", async () => {
   const applied: unknown[] = [];
+  let collection: CollectionStatus = PAUSED;
   const server = await startDashboardServer({
-    getSnapshot: () => snapshot(PAUSED),
-    updateCollection: (change) => applied.push(change),
+    getSnapshot: () => snapshot(collection),
+    updateCollection: (change) => {
+      applied.push(change);
+      if (change.kind === "patch" && typeof change.enabled === "boolean") {
+        collection = change.enabled
+          ? {
+              pollIntervalMs: collection.pollIntervalMs,
+              budgetReserve: collection.budgetReserve,
+              source: collection.source,
+              message: collection.message,
+              enabled: true,
+              state: "active",
+            }
+          : {
+              pollIntervalMs: collection.pollIntervalMs,
+              budgetReserve: collection.budgetReserve,
+              source: collection.source,
+              message: collection.message,
+              enabled: false,
+              state: "paused",
+            };
+      }
+    },
   });
   try {
     const jsonRes = await fetch(`${server.url}/settings`, {
@@ -294,7 +316,7 @@ test("POST /settings returns HTTP 200 JSON when Accept is application/json while
     };
     assert.equal(payload.ok, true);
     assert.equal(payload.returnPath, "/?view=pulls");
-    assert.equal(payload.collection?.state, "paused");
+    assert.equal(payload.collection?.state, "active");
     assert.deepEqual(applied, [{ kind: "patch", enabled: true }]);
 
     const htmlRes = await fetch(`${server.url}/settings`, {

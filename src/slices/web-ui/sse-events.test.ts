@@ -502,7 +502,7 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
   const { EventEmitter } = await import("node:events");
   const { Writable } = await import("node:stream");
 
-  const createBlockedResponse = () => {
+  const createNeverDrainingResponse = () => {
     const stream = new Writable({
       highWaterMark: 16,
       write(_chunk, _enc, _cb) {
@@ -530,7 +530,7 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
     tailPollIntervalMs: 0,
   });
   try {
-    const slowRes = createBlockedResponse();
+    const slowRes = createNeverDrainingResponse();
     hub.handleRequest(makeMockReq(), slowRes);
     assert.equal(hub.getSubscriberCount(), 1);
 
@@ -548,7 +548,7 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
     assert.equal(slowRes.destroyed, true);
     assert.ok(slowRes.writableLength <= 1024);
 
-    const replayRes = createBlockedResponse();
+    const replayRes = createNeverDrainingResponse();
     hub.handleRequest(makeMockReq({ "last-event-id": "slow-1" }), replayRes);
     assert.equal(hub.getSubscriberCount(), 0);
     assert.equal(replayRes.destroyed, true);

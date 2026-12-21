@@ -8,6 +8,7 @@ const FOCUSABLE_SELECTOR = [
 ].join(", ");
 
 const overlayStack = [];
+const exitTransitions = new WeakMap();
 let initialized = false;
 
 export function byId(id) {
@@ -80,21 +81,37 @@ function syncBackgroundInert() {
   }
 }
 
+function cancelExitTransition(el) {
+  if (!(el instanceof HTMLElement)) return;
+  const pending = exitTransitions.get(el);
+  if (pending) {
+    pending.controller.abort();
+    window.clearTimeout(pending.timerId);
+    exitTransitions.delete(el);
+  }
+  delete el.dataset.transitioning;
+}
+
 function hideWithTransition(el) {
   if (!(el instanceof HTMLElement) || el.hidden) return;
+  cancelExitTransition(el);
   if (isFrozenMotion()) {
     el.hidden = true;
     return;
   }
   el.dataset.transitioning = "exiting";
+  const controller = new AbortController();
   const finish = () => {
+    if (exitTransitions.get(el)?.controller !== controller) return;
+    exitTransitions.delete(el);
+    controller.abort();
+    if (el.dataset.transitioning !== "exiting") return;
     delete el.dataset.transitioning;
     el.hidden = true;
   };
-  el.addEventListener("transitionend", finish, { once: true });
-  window.setTimeout(() => {
-    if (el.dataset.transitioning) finish();
-  }, 160);
+  el.addEventListener("transitionend", finish, { once: true, signal: controller.signal });
+  const timerId = window.setTimeout(finish, 160);
+  exitTransitions.set(el, { controller, timerId });
 }
 
 function restoreTriggerFocus(trigger) {
@@ -120,18 +137,19 @@ export function openOverlay(entry) {
     el: entry.el,
     backdrop: entry.backdrop instanceof HTMLElement ? entry.backdrop : null,
     modal: Boolean(entry.modal),
+    keepMounted: Boolean(entry.keepMounted),
     trigger,
     onClose: typeof entry.onClose === "function" ? entry.onClose : null,
   };
 
-  delete record.el.dataset.transitioning;
+  cancelExitTransition(record.el);
   if (record.el instanceof HTMLDialogElement) {
     if (!record.el.open) record.el.showModal();
   } else {
     record.el.hidden = false;
   }
   if (record.backdrop) {
-    delete record.backdrop.dataset.transitioning;
+    cancelExitTransition(record.backdrop);
     record.backdrop.hidden = false;
   }
 
@@ -148,10 +166,12 @@ export function closeOverlay(id, options = {}) {
   if (idx < 0) return false;
   const [record] = overlayStack.splice(idx, 1);
 
-  if (record.el instanceof HTMLDialogElement) {
-    if (record.el.open) record.el.close();
-  } else {
-    hideWithTransition(record.el);
+  if (!record.keepMounted) {
+    if (record.el instanceof HTMLDialogElement) {
+      if (record.el.open) record.el.close();
+    } else {
+      hideWithTransition(record.el);
+    }
   }
   if (record.backdrop) hideWithTransition(record.backdrop);
 
@@ -195,6 +215,8 @@ export function setMobileNavOpen(open) {
   const backdrop = document.querySelector(".rail-backdrop");
   const flag = open ? "true" : "false";
   if (nav instanceof HTMLElement) {
+    cancelExitTransition(nav);
+    nav.hidden = false;
     nav.dataset.open = flag;
     nav.classList.toggle("open", open);
   }
@@ -215,6 +237,7 @@ export function setMobileNavOpen(open) {
     el: nav,
     backdrop: null,
     modal: false,
+    keepMounted: true,
     trigger: toggle instanceof HTMLElement ? toggle : null,
     onClose: () => {
       nav.dataset.open = "false";
@@ -285,7 +308,8 @@ export function handleOverlayTriggerClick(target, ev) {
     ev.preventDefault();
     const popId = popTrigger.getAttribute("data-popover-trigger") ?? "";
     const pop = byId(popId);
-    const willOpen = pop instanceof HTMLElement ? pop.hidden : false;
+    const willOpen =
+      pop instanceof HTMLElement ? pop.hidden || pop.dataset.transitioning === "exiting" : false;
     closeAllPopovers();
     if (pop instanceof HTMLElement && willOpen) {
       popTrigger.setAttribute("aria-expanded", "true");

@@ -27,22 +27,14 @@ function cancelActiveTransition() {
 }
 
 export function getActiveRepoScope() {
-  return (
-    new URLSearchParams(window.location.search).get("repo") ||
-    (document.body.dataset.scopeRepo ?? "")
-  );
+  const fromUrl = new URLSearchParams(window.location.search).get("repo");
+  return fromUrl || (document.body.dataset.scopeRepo ?? "");
 }
 
 function setProgressVisible(visible) {
-  if (progressTimer !== null) {
-    window.clearTimeout(progressTimer);
-    progressTimer = null;
-  }
-  if (!visible) return setHidden("nav-progress", true);
-  progressTimer = window.setTimeout(() => {
-    progressTimer = null;
-    setHidden("nav-progress", false);
-  }, 150);
+  window.clearTimeout(progressTimer);
+  progressTimer = visible ? window.setTimeout(() => setHidden("nav-progress", false), 150) : null;
+  if (!visible) setHidden("nav-progress", true);
 }
 
 function updateTopbarAndNav(activeHub, explicitLabel) {
@@ -84,20 +76,15 @@ function syncScopeControls(repo) {
 }
 
 function metricKey(el) {
-  return (
-    el.closest("[data-kpi]")?.getAttribute("data-kpi") ||
-    el.closest(".kpi-tile")?.querySelector(".kpi-tile-top")?.textContent?.trim() ||
-    ""
-  );
+  const k = el.closest("[data-kpi]")?.getAttribute("data-kpi");
+  return k || (el.closest(".kpi-tile")?.querySelector(".kpi-tile-top")?.textContent?.trim() ?? "");
 }
 
 function applyCounterPunch(root, prevValues) {
   if (isFrozenMotion() || prevValues.size === 0) return;
   for (const el of root.querySelectorAll(".kpi-tile-val")) {
     const key = metricKey(el);
-    if (!key || !prevValues.has(key) || prevValues.get(key) === (el.textContent?.trim() ?? "")) {
-      continue;
-    }
+    if (!key || !prevValues.has(key) || prevValues.get(key) === el.textContent?.trim()) continue;
     el.classList.add("counter-punch");
     window.setTimeout(() => el.classList.remove("counter-punch"), 220);
   }
@@ -105,10 +92,7 @@ function applyCounterPunch(root, prevValues) {
 
 function startMainTransition(commit) {
   cancelActiveTransition();
-  if (isFrozenMotion() || typeof document.startViewTransition !== "function") {
-    commit();
-    return;
-  }
+  if (isFrozenMotion() || typeof document.startViewTransition !== "function") return commit();
   const transition = document.startViewTransition(() => {
     try {
       commit();
@@ -187,19 +171,25 @@ async function fetchFragment(fragHref, signal) {
     signal,
     headers: { Accept: "application/json, text/html" },
   });
-  if (!res.ok) return null;
-  if (!(res.headers.get("content-type") ?? "").includes("application/json")) {
-    return { html: await res.text(), title: "", hub: "", hubLabel: "", repo: "" };
+  if (!res.ok) return { ok: false, status: res.status, fragment: null };
+  const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
+  if (!isJson) {
+    return {
+      ok: true,
+      status: res.status,
+      fragment: { html: await res.text(), title: "", hub: "", hubLabel: "", repo: "" },
+    };
   }
   const p = (await res.json().catch(() => null)) ?? {};
-  const str = (v) => (typeof v === "string" ? v : "");
-  return {
-    html: str(p.html),
-    title: str(p.title),
-    hub: str(p.hub),
-    hubLabel: str(p.hubLabel),
-    repo: str(p.repo),
+  const s = (k) => (typeof p[k] === "string" ? p[k] : "");
+  const fragment = {
+    html: s("html"),
+    title: s("title"),
+    hub: s("hub"),
+    hubLabel: s("hubLabel"),
+    repo: s("repo"),
   };
+  return { ok: true, status: res.status, fragment };
 }
 
 function resolveSafeSameOriginUrl(rawHref) {
@@ -231,10 +221,10 @@ function schedulePrefetch(link) {
   prefetchTimer = window.setTimeout(async () => {
     prefetchTimer = null;
     try {
-      const frag = await fetchFragment(fragHref);
-      if (!frag?.html) return;
+      const result = await fetchFragment(fragHref);
+      if (!result.ok || !result.fragment?.html) return;
       prefetchCache.delete(fragHref);
-      prefetchCache.set(fragHref, frag);
+      prefetchCache.set(fragHref, result.fragment);
       if (prefetchCache.size > PREFETCH_LIMIT) {
         prefetchCache.delete(prefetchCache.keys().next().value);
       }
@@ -244,24 +234,28 @@ function schedulePrefetch(link) {
   }, 65);
 }
 
-function markDisconnectedState(retryHref) {
-  const toggle = byId("collection-toggle");
-  const label = toggle?.querySelector(".live-pill-label");
-  const dot = toggle?.querySelector(".pulse-dot");
-  if (label) label.textContent = "Disconnected";
-  if (dot) dot.className = "pulse-dot paused";
-  navHooks.showToast?.("Network unreachable. Staying on current view.", "danger", {
+function showNavigationErrorToast(message, retryHref) {
+  navHooks.showToast?.(message, "danger", {
     durationMs: 8000,
     action: { label: "Retry", onClick: () => void navigateTo(retryHref) },
   });
 }
 
 async function fetchAndApplyFragment(fragHref, targetUrl, controller, navOpts) {
-  const fragment = await fetchFragment(fragHref, controller.signal);
+  const result = await fetchFragment(fragHref, controller.signal);
   if (controller.signal.aborted || activeController !== controller) return;
   setProgressVisible(false);
-  if (!fragment?.html || !applyMainSwap(fragment, targetUrl, navOpts)) {
-    markDisconnectedState(targetUrl.href);
+  if (!result.ok) {
+    return showNavigationErrorToast(
+      `Could not load view (HTTP ${result.status}). Staying on current view.`,
+      targetUrl.href,
+    );
+  }
+  if (!result.fragment?.html || !applyMainSwap(result.fragment, targetUrl, navOpts)) {
+    showNavigationErrorToast(
+      "Could not render updated view. Staying on current view.",
+      targetUrl.href,
+    );
   }
 }
 
@@ -288,13 +282,21 @@ export async function navigateTo(rawHref, options = {}) {
   } catch (err) {
     setProgressVisible(false);
     if (err instanceof DOMException && err.name === "AbortError") return;
-    markDisconnectedState(targetUrl.href);
+    showNavigationErrorToast("Network unreachable. Staying on current view.", targetUrl.href);
   }
 }
 
 function shouldInterceptLink(link, ev) {
-  const modified = ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey;
-  if (ev.defaultPrevented || ev.button !== 0 || modified) return false;
+  if (
+    ev.defaultPrevented ||
+    ev.button !== 0 ||
+    ev.metaKey ||
+    ev.ctrlKey ||
+    ev.shiftKey ||
+    ev.altKey
+  ) {
+    return false;
+  }
   if (
     link.hasAttribute("data-no-spa") ||
     link.target === "_blank" ||
@@ -359,9 +361,8 @@ export function initNavigation(onSwap, hooks = {}) {
   document.addEventListener("submit", handleGetFormSubmit);
   const onIntent = (ev) => {
     const link = ev.target instanceof Element ? ev.target.closest("a.rail-link, a.tab-btn") : null;
-    if (link instanceof HTMLAnchorElement && !link.hasAttribute("data-no-spa")) {
+    if (link instanceof HTMLAnchorElement && !link.hasAttribute("data-no-spa"))
       schedulePrefetch(link);
-    }
   };
   document.addEventListener("pointerenter", onIntent, true);
   document.addEventListener("focusin", onIntent);
@@ -377,9 +378,8 @@ export function initNavigation(onSwap, hooks = {}) {
     true,
   );
   document.addEventListener("change", (ev) => {
-    const t = ev.target;
-    if (t instanceof HTMLSelectElement && t.hasAttribute("data-scope-select")) {
-      updateRepoScopeUrl(t.value);
+    if (ev.target instanceof HTMLSelectElement && ev.target.hasAttribute("data-scope-select")) {
+      updateRepoScopeUrl(ev.target.value);
     }
   });
   window.addEventListener("popstate", (ev) => {

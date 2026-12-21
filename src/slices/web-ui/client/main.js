@@ -35,9 +35,13 @@ function attachToastTimer(card, durationMs) {
   let remaining = durationMs;
   let startedAt = Date.now();
   let timerId = null;
+  let hovered = false;
+  let focused = false;
   const start = () => {
+    if (timerId !== null || hovered || focused) return;
     startedAt = Date.now();
     timerId = window.setTimeout(() => {
+      timerId = null;
       if (card.isConnected) card.remove();
     }, remaining);
   };
@@ -47,10 +51,23 @@ function attachToastTimer(card, durationMs) {
     timerId = null;
     remaining = Math.max(500, remaining - (Date.now() - startedAt));
   };
-  card.addEventListener("pointerenter", pause);
-  card.addEventListener("focusin", pause);
-  card.addEventListener("pointerleave", start);
-  card.addEventListener("focusout", start);
+  card.addEventListener("pointerenter", () => {
+    hovered = true;
+    pause();
+  });
+  card.addEventListener("focusin", () => {
+    focused = true;
+    pause();
+  });
+  card.addEventListener("pointerleave", () => {
+    hovered = false;
+    start();
+  });
+  card.addEventListener("focusout", (ev) => {
+    if (ev.relatedTarget instanceof Node && card.contains(ev.relatedTarget)) return;
+    focused = false;
+    start();
+  });
   start();
 }
 
@@ -167,6 +184,35 @@ async function refreshFormCsrf(form) {
   return true;
 }
 
+async function refreshCollectionChrome() {
+  try {
+    const res = await fetch(window.location.href, {
+      credentials: "same-origin",
+      headers: { Accept: "text/html" },
+    });
+    if (!res.ok) return;
+    const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+    const nextToggle = doc.getElementById("collection-toggle");
+    const curToggle = document.getElementById("collection-toggle");
+    if (nextToggle && curToggle) {
+      curToggle.setAttribute("aria-label", nextToggle.getAttribute("aria-label") ?? "");
+      curToggle.replaceChildren(...[...nextToggle.childNodes].map((n) => document.adoptNode(n)));
+    }
+    const nextPop = doc.getElementById("live-popover");
+    const curPop = document.getElementById("live-popover");
+    if (nextPop && curPop) {
+      curPop.replaceChildren(...[...nextPop.childNodes].map((n) => document.adoptNode(n)));
+    }
+    const nextBanner = doc.querySelector(".collection-banner");
+    const curBanner = document.querySelector(".collection-banner");
+    if (nextBanner && curBanner) curBanner.replaceWith(document.adoptNode(nextBanner));
+    else if (nextBanner) document.querySelector(".shell")?.before(document.adoptNode(nextBanner));
+    else curBanner?.remove();
+  } catch {
+    void 0;
+  }
+}
+
 async function submitSettingsAjax(form, submitter, retried = false) {
   const { csrf, body } = buildSettingsPayload(form, submitter);
   const headers = {
@@ -190,6 +236,7 @@ async function submitSettingsAjax(form, submitter, retried = false) {
       return;
     }
     showToast("Collection settings updated.", "ok");
+    await refreshCollectionChrome();
     void navigateTo(window.location.href, { pushState: false });
   } catch {
     showToast("Could not reach server to update collection settings.", "danger");

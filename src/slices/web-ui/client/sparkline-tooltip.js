@@ -14,16 +14,20 @@ function ensureTooltip() {
   return tooltipEl;
 }
 
-function parsePoints(svg) {
-  const raw = svg.getAttribute("data-points");
+export function parseSparklinePoints(raw) {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length < 2) return null;
-    return parsed.filter((v) => typeof v === "number" && Number.isFinite(v));
+    if (!parsed.every((v) => typeof v === "number" && Number.isFinite(v))) return null;
+    return parsed;
   } catch {
     return null;
   }
+}
+
+function parsePoints(svg) {
+  return parseSparklinePoints(svg.getAttribute("data-points"));
 }
 
 function formatPointValue(value, ariaLabel) {
