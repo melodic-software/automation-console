@@ -238,7 +238,7 @@ function renderOverlays(): string {
     </div>
   </dialog>
 
-  <div id="toast-stack" class="toast-stack"></div>`;
+  <div id="toast-stack" class="toast-stack" role="status" aria-live="polite"></div>`;
 }
 
 interface ShellDocumentInput {

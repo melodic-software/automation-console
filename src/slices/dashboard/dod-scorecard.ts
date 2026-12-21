@@ -65,8 +65,12 @@ export function renderDodBulletMeter(item: DodKpiItem): string {
       ariaLabel,
     });
   }
-  const m = /(\d+)\s+ready/iu.exec(item.currentValue);
-  const val = item.status === "pending" && !m ? null : Number(m?.[1] ?? 0);
+  const readyMatch = /(\d+)\s+ready/iu.exec(item.currentValue);
+  const alertMatch = /(\d+)\s+high\s+alerts?/iu.exec(item.currentValue);
+  const val =
+    item.status === "pending" && !readyMatch && !alertMatch
+      ? null
+      : Number(readyMatch?.[1] ?? 0) + Number(alertMatch?.[1] ?? 0);
   return renderBulletMeterSvg({
     value: val,
     max: 10,

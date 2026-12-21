@@ -12,13 +12,12 @@ import type {
   CollectionStatus,
   CollectorMetadata,
   DashboardTheme,
-  DodKpiItem,
   DodScorecard,
-  DodStatus,
   FleetStatusReport,
   RateLimitBudgetState,
   RepoConventionSummary,
   RepoMainRedBreakdown,
+  SnapshotRunRecord,
   SpendBreakdownSummary,
   TraceQueryReport,
   WorktreeAuditReport,
@@ -50,6 +49,7 @@ import {
   sanitizeMainRedByRepo,
   sanitizeRepoConventions,
 } from "./sanitize-conventions.ts";
+import { sanitizeRecentRuns } from "./sanitize-reports.ts";
 import { buildSanitizedSpendBreakdown } from "./sanitize-spend.ts";
 import { type StageMetricsSummary, summarizeLifecycleStages } from "./stage-taxonomy.ts";
 import { buildValidationChecks } from "./validation-checks.ts";
@@ -57,13 +57,7 @@ import { buildValidationChecks } from "./validation-checks.ts";
 export type {
   AutomationDashboardInput,
   AutomationDashboardOptions,
-  AutomationDashboardSnapshotInput,
-  DashboardTheme,
-  DodKpiItem,
-  DodScorecard,
-  DodStatus,
   KpiCardViewModel,
-  MetricTone,
   NormalizedDashboardSnapshot,
   ValidationCheckItem,
 };
@@ -113,6 +107,103 @@ function isFleetStatusReport(value: unknown): value is FleetStatusReport {
   return isRecord(value) && isRecord(value.summary) && Array.isArray(value.repositories);
 }
 
+interface ExtractedSnapshotFields {
+  readonly status?: FleetStatusReport | undefined;
+  readonly bottlenecks?: BottlenecksReport | undefined;
+  readonly traces?: TraceQueryReport | undefined;
+  readonly worktrees: WorktreeAuditReport | null;
+  readonly budget: RateLimitBudgetState | null;
+  readonly history: readonly KpiRollup[];
+  readonly repoConventions: readonly RepoConventionSummary[];
+  readonly collector: CollectorMetadata | null;
+  readonly mainRedDurationMs: number | null;
+  readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
+  readonly recentRuns: readonly SnapshotRunRecord[];
+}
+
+function wrapRollupAsBottlenecks(rollup: KpiRollup, fallbackNow: string): BottlenecksReport {
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    observedAt: rollup.generatedAt || fallbackNow,
+    kpiRollup: rollup,
+    bottlenecks: Object.freeze([]),
+  });
+}
+
+function readOptionalFiniteNonNeg(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function extractSnapshotRecord(
+  snap: AutomationDashboardSnapshotInput,
+  fallbackNow: string,
+): ExtractedSnapshotFields {
+  const bottlenecks = isBottlenecksReport(snap.bottlenecks)
+    ? snap.bottlenecks
+    : isKpiRollup(snap.kpiRollup)
+      ? wrapRollupAsBottlenecks(snap.kpiRollup, fallbackNow)
+      : undefined;
+  return {
+    status: isFleetStatusReport(snap.status) ? snap.status : undefined,
+    bottlenecks,
+    traces:
+      isRecord(snap.traces) && Array.isArray(snap.traces.traces)
+        ? (snap.traces as TraceQueryReport)
+        : undefined,
+    worktrees:
+      isRecord(snap.worktrees) && Array.isArray(snap.worktrees.entries)
+        ? (snap.worktrees as WorktreeAuditReport)
+        : null,
+    budget:
+      isRecord(snap.budget) && typeof snap.budget.requestsSent === "number"
+        ? (snap.budget as RateLimitBudgetState)
+        : null,
+    history: Array.isArray(snap.history) ? snap.history.filter(isKpiRollup) : [],
+    repoConventions: Array.isArray(snap.repoConventions) ? snap.repoConventions : [],
+    collector: isRecord(snap.collector) ? (snap.collector as CollectorMetadata) : null,
+    mainRedDurationMs: readOptionalFiniteNonNeg(snap.mainRedDurationMs),
+    mainRedByRepo: Array.isArray(snap.mainRedByRepo)
+      ? sanitizeMainRedByRepo(snap.mainRedByRepo)
+      : Object.freeze([]),
+    recentRuns: Array.isArray(snap.recentRuns)
+      ? sanitizeRecentRuns(snap.recentRuns)
+      : Object.freeze([]),
+  };
+}
+
+function extractInputFields(
+  input: AutomationDashboardInput,
+  fallbackNow: string,
+): ExtractedSnapshotFields {
+  const empty: ExtractedSnapshotFields = {
+    worktrees: null,
+    budget: null,
+    history: [],
+    repoConventions: [],
+    collector: null,
+    mainRedDurationMs: null,
+    mainRedByRepo: Object.freeze([]),
+    recentRuns: Object.freeze([]),
+  };
+  if (!isRecord(input)) return empty;
+  if (input.kind === "kpi-rollup" && isKpiRollup(input.rollup)) {
+    return { ...empty, bottlenecks: wrapRollupAsBottlenecks(input.rollup, fallbackNow) };
+  }
+  if (isKpiRollup(input)) {
+    return { ...empty, bottlenecks: wrapRollupAsBottlenecks(input, fallbackNow) };
+  }
+  if (isBottlenecksReport(input)) return { ...empty, bottlenecks: input };
+  if (isFleetStatusReport(input)) return { ...empty, status: input };
+  return extractSnapshotRecord(input as AutomationDashboardSnapshotInput, fallbackNow);
+}
+
+function firstNonEmptyString(values: readonly (string | undefined)[]): string | undefined {
+  for (const v of values) {
+    if (typeof v === "string" && v.length > 0) return v;
+  }
+  return undefined;
+}
+
 /**
  * Normalize full or partial automation-console snapshots, KPI rollups, or reports into one canonical structure.
  */
@@ -121,122 +212,36 @@ export function normalizeDashboardSnapshot(
   options: AutomationDashboardOptions = {},
 ): NormalizedDashboardSnapshot {
   const fallbackNow = options.generatedAt ?? new Date().toISOString();
-
-  let status: FleetStatusReport | undefined;
-  let bottlenecks: BottlenecksReport | undefined;
-  let traces: TraceQueryReport | undefined;
-  let worktrees: WorktreeAuditReport | null = null;
-  let budget: RateLimitBudgetState | null = null;
-  let history: readonly KpiRollup[] = [];
-  let repoConventions: readonly RepoConventionSummary[] = [];
-  let collector: CollectorMetadata | null = null;
-  let mainRedDurationMs: number | null = null;
-  let mainRedByRepo: readonly RepoMainRedBreakdown[] = Object.freeze([]);
-
-  if (isRecord(input)) {
-    if (input.kind === "kpi-rollup" && isKpiRollup(input.rollup)) {
-      const rollup = input.rollup;
-      bottlenecks = Object.freeze({
-        schemaVersion: 1 as const,
-        observedAt: rollup.generatedAt || fallbackNow,
-        kpiRollup: rollup,
-        bottlenecks: Object.freeze([]),
-      });
-    } else if (isKpiRollup(input)) {
-      bottlenecks = Object.freeze({
-        schemaVersion: 1 as const,
-        observedAt: input.generatedAt || fallbackNow,
-        kpiRollup: input,
-        bottlenecks: Object.freeze([]),
-      });
-    } else if (isBottlenecksReport(input)) {
-      bottlenecks = input;
-    } else if (isFleetStatusReport(input)) {
-      status = input;
-    } else {
-      const snap = input as AutomationDashboardSnapshotInput;
-      if (isFleetStatusReport(snap.status)) status = snap.status;
-      if (isBottlenecksReport(snap.bottlenecks)) {
-        bottlenecks = snap.bottlenecks;
-      } else if (isKpiRollup(snap.kpiRollup)) {
-        bottlenecks = Object.freeze({
-          schemaVersion: 1 as const,
-          observedAt: snap.kpiRollup.generatedAt || fallbackNow,
-          kpiRollup: snap.kpiRollup,
-          bottlenecks: Object.freeze([]),
-        });
-      }
-      if (isRecord(snap.traces) && Array.isArray(snap.traces.traces)) {
-        traces = snap.traces as TraceQueryReport;
-      }
-      if (isRecord(snap.worktrees) && Array.isArray(snap.worktrees.entries)) {
-        worktrees = snap.worktrees as WorktreeAuditReport;
-      }
-      if (isRecord(snap.budget) && typeof snap.budget.requestsSent === "number") {
-        budget = snap.budget as RateLimitBudgetState;
-      }
-      if (Array.isArray(snap.history)) {
-        history = snap.history.filter(isKpiRollup);
-      }
-      if (Array.isArray(snap.repoConventions)) {
-        repoConventions = snap.repoConventions;
-      }
-      if (isRecord(snap.collector)) {
-        collector = snap.collector as CollectorMetadata;
-      }
-      if (
-        typeof snap.mainRedDurationMs === "number" &&
-        Number.isFinite(snap.mainRedDurationMs) &&
-        snap.mainRedDurationMs >= 0
-      ) {
-        mainRedDurationMs = snap.mainRedDurationMs;
-      }
-      if (Array.isArray(snap.mainRedByRepo)) {
-        mainRedByRepo = sanitizeMainRedByRepo(snap.mainRedByRepo);
-      }
-    }
-  }
-
+  const raw = extractInputFields(input, fallbackNow);
   const observedAt =
-    options.generatedAt ??
-    (typeof status?.observedAt === "string" && status.observedAt ? status.observedAt : undefined) ??
-    (typeof bottlenecks?.observedAt === "string" && bottlenecks.observedAt
-      ? bottlenecks.observedAt
-      : undefined) ??
-    (typeof traces?.observedAt === "string" && traces.observedAt ? traces.observedAt : undefined) ??
-    fallbackNow;
+    firstNonEmptyString([
+      options.generatedAt,
+      raw.status?.observedAt,
+      raw.bottlenecks?.observedAt,
+      raw.traces?.observedAt,
+    ]) ?? fallbackNow;
 
-  const resolvedStatus = status
-    ? sanitizeFleetStatus(status, observedAt)
+  const resolvedStatus = raw.status
+    ? sanitizeFleetStatus(raw.status, observedAt)
     : computeFleetStatus([], { observedAt });
-  const resolvedBottlenecks = bottlenecks
-    ? sanitizeBottlenecksReport(bottlenecks, observedAt)
-    : analyzeBottlenecks({
-        events: [],
-        repoSnapshots: [],
-        observedAt,
-      });
-  const resolvedTraces = traces
-    ? sanitizeTraceReport(traces, observedAt)
+  const resolvedBottlenecks = raw.bottlenecks
+    ? sanitizeBottlenecksReport(raw.bottlenecks, observedAt)
+    : analyzeBottlenecks({ events: [], repoSnapshots: [], observedAt });
+  const resolvedTraces = raw.traces
+    ? sanitizeTraceReport(raw.traces, observedAt)
     : queryTraces([], { observedAt });
-  const resolvedWorktrees = worktrees ? sanitizeWorktreeReport(worktrees, observedAt) : null;
-  const resolvedBudget = budget ? sanitizeBudgetState(budget) : null;
   const resolvedHistory =
-    history.length > 0
-      ? history.map((item) => sanitizeKpiRollup(item, observedAt))
+    raw.history.length > 0
+      ? raw.history.map((item) => sanitizeKpiRollup(item, observedAt))
       : [resolvedBottlenecks.kpiRollup];
-  const resolvedConventions = sanitizeRepoConventions(repoConventions);
-  const resolvedCollector = collector ? sanitizeCollectorMetadata(collector) : null;
-
   const resolvedMainRedDurationMs =
-    mainRedDurationMs === null
-      ? typeof resolvedBottlenecks.mainRedDurationMs === "number"
-        ? resolvedBottlenecks.mainRedDurationMs
-        : null
-      : mainRedDurationMs;
+    raw.mainRedDurationMs ??
+    (typeof resolvedBottlenecks.mainRedDurationMs === "number"
+      ? resolvedBottlenecks.mainRedDurationMs
+      : null);
   const resolvedMainRedByRepo =
-    mainRedByRepo.length > 0
-      ? mainRedByRepo
+    raw.mainRedByRepo.length > 0
+      ? raw.mainRedByRepo
       : sanitizeMainRedByRepo(resolvedBottlenecks.mainRedByRepo);
 
   return Object.freeze({
@@ -244,14 +249,62 @@ export function normalizeDashboardSnapshot(
     status: resolvedStatus,
     bottlenecks: resolvedBottlenecks,
     traces: resolvedTraces,
-    worktrees: resolvedWorktrees,
-    budget: resolvedBudget,
+    worktrees: raw.worktrees ? sanitizeWorktreeReport(raw.worktrees, observedAt) : null,
+    budget: raw.budget ? sanitizeBudgetState(raw.budget) : null,
     history: Object.freeze([...resolvedHistory]),
-    repoConventions: resolvedConventions,
-    collector: resolvedCollector,
+    repoConventions: sanitizeRepoConventions(raw.repoConventions),
+    collector: raw.collector ? sanitizeCollectorMetadata(raw.collector) : null,
     mainRedDurationMs: resolvedMainRedDurationMs,
     mainRedByRepo: resolvedMainRedByRepo,
+    recentRuns: raw.recentRuns,
   });
+}
+
+function hasAnyFleetActivity(snapshot: NormalizedDashboardSnapshot): boolean {
+  const rollup = snapshot.bottlenecks.kpiRollup;
+  return (
+    snapshot.status.summary.repoCount > 0 ||
+    snapshot.repoConventions.length > 0 ||
+    snapshot.traces.traces.length > 0 ||
+    rollup.workflowSkipRepeat.totalRuns > 0 ||
+    rollup.e2eLeadTime.count > 0 ||
+    rollup.autonomousMerge.totalMerges > 0
+  );
+}
+
+function computeOverallHealth(
+  snapshot: NormalizedDashboardSnapshot,
+  stages: readonly StageMetricsSummary[],
+  validationChecks: readonly ValidationCheckItem[],
+): { readonly overallTone: MetricTone; readonly overallLabel: string } {
+  const hasHigh =
+    snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "high") ||
+    snapshot.status.summary.ciRegressions > 0 ||
+    stages.some((s) => s.tone === "danger") ||
+    validationChecks.some((c) => c.status === "fail");
+  if (hasHigh) return { overallTone: "danger", overallLabel: "Action Needed" };
+
+  const hasWarn =
+    snapshot.status.repositories.some((r) => r.stale || r.gaps?.length) ||
+    snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "medium") ||
+    snapshot.status.summary.blockedPrs > 0 ||
+    stages.some((s) => s.tone === "warn") ||
+    validationChecks.some((c) => c.status === "warn");
+  if (hasWarn) return { overallTone: "warn", overallLabel: "Degraded" };
+
+  if (hasAnyFleetActivity(snapshot)) return { overallTone: "ok", overallLabel: "Healthy" };
+  const isInitializing =
+    snapshot.collector !== null &&
+    snapshot.collector.discoveryMode !== "offline" &&
+    (snapshot.collector.cycleCount ?? 0) === 0;
+  return {
+    overallTone: "neutral",
+    overallLabel: isInitializing ? "Initializing cycle #1..." : "Idle / Empty",
+  };
+}
+
+function normalizeRefreshInterval(raw: number | null | undefined): number | null {
+  return typeof raw === "number" && Number.isFinite(raw) && raw >= 1 ? Math.round(raw) : null;
 }
 
 /**
@@ -271,54 +324,7 @@ export function buildDashboardViewModel(
   const dodScorecard = buildDodScorecard(snapshot, stages);
   const kpiCards = buildKpiCards(snapshot);
   const validationChecks = buildValidationChecks(snapshot);
-
-  const hasHigh =
-    snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "high") ||
-    snapshot.status.summary.ciRegressions > 0 ||
-    stages.some((s) => s.tone === "danger") ||
-    validationChecks.some((c) => c.status === "fail");
-  const hasWarn =
-    snapshot.status.repositories.some((r) => r.stale || r.gaps?.length) ||
-    snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "medium") ||
-    snapshot.status.summary.blockedPrs > 0 ||
-    stages.some((s) => s.tone === "warn") ||
-    validationChecks.some((c) => c.status === "warn");
-  const hasAnyActivity =
-    snapshot.status.summary.repoCount > 0 ||
-    snapshot.repoConventions.length > 0 ||
-    snapshot.traces.traces.length > 0 ||
-    snapshot.bottlenecks.kpiRollup.workflowSkipRepeat.totalRuns > 0 ||
-    snapshot.bottlenecks.kpiRollup.e2eLeadTime.count > 0 ||
-    snapshot.bottlenecks.kpiRollup.autonomousMerge.totalMerges > 0;
-
-  const isInitializing =
-    snapshot.collector !== null &&
-    snapshot.collector.discoveryMode !== "offline" &&
-    (snapshot.collector.cycleCount ?? 0) === 0;
-  const overallTone: MetricTone = hasHigh
-    ? "danger"
-    : hasWarn
-      ? "warn"
-      : hasAnyActivity
-        ? "ok"
-        : "neutral";
-  const overallLabel = hasHigh
-    ? "Action Needed"
-    : hasWarn
-      ? "Degraded"
-      : hasAnyActivity
-        ? "Healthy"
-        : isInitializing
-          ? "Initializing cycle #1..."
-          : "Idle / Empty";
-
-  const refreshIntervalSec =
-    typeof options.refreshIntervalSec === "number" &&
-    Number.isFinite(options.refreshIntervalSec) &&
-    options.refreshIntervalSec >= 1
-      ? Math.round(options.refreshIntervalSec)
-      : null;
-
+  const { overallTone, overallLabel } = computeOverallHealth(snapshot, stages, validationChecks);
   const sanitizedRollup = sanitizeKpiRollup(
     snapshot.bottlenecks.kpiRollup,
     snapshot.observedAt,
@@ -335,7 +341,7 @@ export function buildDashboardViewModel(
     observedAt: snapshot.observedAt,
     overallTone,
     overallLabel,
-    refreshIntervalSec,
+    refreshIntervalSec: normalizeRefreshInterval(options.refreshIntervalSec),
     apiStateUrl: options.apiStateUrl ?? null,
     collection: snapshot.collector?.collection ?? null,
     snapshot,

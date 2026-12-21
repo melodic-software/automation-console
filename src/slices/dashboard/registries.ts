@@ -3,10 +3,16 @@
  * calibrated accents, and built-in filter presets (SSOT / Open-Closed).
  */
 
+import type { SnapshotRunRecord } from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderDiagnosticsHub } from "./diagnostics.ts";
+import { repositorySpans } from "./evidence.ts";
 import { getIconInnerSvg } from "./icons.ts";
-import { type LiveOutcomeCounts, renderLiveConsoleSection } from "./live-panel.ts";
+import {
+  type LiveOutcomeSegment,
+  type LiveOutcomeSummary,
+  renderLiveConsoleSection,
+} from "./live-panel.ts";
 import { renderDeliveryHub, renderSpendHub } from "./measures.ts";
 import {
   renderActiveReposWidget,
@@ -17,6 +23,7 @@ import {
   renderPipelineWidget,
   renderSpendSummaryWidget,
 } from "./overview.ts";
+import type { Query } from "./query.ts";
 import type { HubDefinition, HubId, WidgetDefinition } from "./registry-types.ts";
 import { ACCENT_TOKENS } from "./styles/index.ts";
 import { HUB_LABELS } from "./ui-primitives.ts";
@@ -85,18 +92,112 @@ function countScopedPulls(vm: Model, repo: string): number {
   return total;
 }
 
-function summarizeLiveOutcomes(vm: Model): LiveOutcomeCounts {
-  let completed = 0;
-  let running = 0;
-  let waiting = 0;
-  let failed = 0;
-  for (const st of vm.stages) {
-    completed += st.successCount;
-    failed += st.failureCount;
+const RUN_OK_STATUSES = new Set(["success", "ok", "pass", "passed", "completed"]);
+const RUN_FAIL_STATUSES = new Set([
+  "failure",
+  "fail",
+  "failed",
+  "error",
+  "timeout",
+  "timed_out",
+  "timed-out",
+]);
+const RUN_WAIT_STATUSES = new Set([
+  "waiting-human",
+  "waiting_human",
+  "action_required",
+  "action-required",
+  "needs-human",
+]);
+const RUN_ACTIVE_STATUSES = new Set([
+  "running",
+  "in_progress",
+  "in-progress",
+  "queued",
+  "pending",
+  "requested",
+  "waiting",
+]);
+const RUN_CANCEL_STATUSES = new Set(["cancellation", "cancelled", "canceled"]);
+
+function classifyRunStatus(
+  rawStatus: string | undefined,
+): "ok" | "wait" | "active" | "fail" | "cancel" | "other" {
+  const st = (rawStatus ?? "").trim().toLowerCase();
+  if (RUN_OK_STATUSES.has(st)) return "ok";
+  if (RUN_WAIT_STATUSES.has(st)) return "wait";
+  if (RUN_ACTIVE_STATUSES.has(st)) return "active";
+  if (RUN_FAIL_STATUSES.has(st)) return "fail";
+  if (RUN_CANCEL_STATUSES.has(st)) return "cancel";
+  return "other";
+}
+
+function summarizeRecentRuns(runs: readonly SnapshotRunRecord[], repo: string): LiveOutcomeSummary {
+  const counts = { ok: 0, active: 0, wait: 0, fail: 0, cancel: 0, other: 0 };
+  for (const run of runs) {
+    if (repo && run.repository !== repo) continue;
+    counts[classifyRunStatus(run.status)] += 1;
   }
-  waiting += vm.snapshot.status.summary.waitingPrs;
-  running += vm.snapshot.status.repositories.reduce((sum, r) => sum + r.activeWipSlots, 0);
-  return { completed, running, waiting, failed };
+  const segments: LiveOutcomeSegment[] = [
+    { label: "Succeeded", value: counts.ok, tone: "ok" },
+    { label: "Running", value: counts.active, tone: "info" },
+    { label: "Waiting human", value: counts.wait, tone: "warn" },
+    { label: "Failed", value: counts.fail, tone: "danger" },
+  ];
+  if (counts.cancel > 0)
+    segments.push({ label: "Cancelled", value: counts.cancel, tone: "neutral" });
+  return {
+    ariaLabel: repo ? `Recent run outcomes for ${repo}` : "Recent run outcome distribution",
+    segments,
+  };
+}
+
+function countRepoSpanOutcomes(
+  vm: Model,
+  repo: string,
+): { readonly passed: number; readonly failed: number; readonly cancelled: number } {
+  const counts = { ok: 0, fail: 0, cancel: 0, wait: 0, active: 0, other: 0 };
+  for (const span of repositorySpans(vm, repo)) {
+    counts[classifyRunStatus(span.status)] += 1;
+  }
+  return { passed: counts.ok, failed: counts.fail, cancelled: counts.cancel };
+}
+
+function countFleetStageOutcomes(vm: Model): {
+  readonly passed: number;
+  readonly failed: number;
+  readonly cancelled: number;
+} {
+  let passed = 0;
+  let failed = 0;
+  let cancelled = 0;
+  for (const st of vm.stages) {
+    passed += st.successCount;
+    failed += st.failureCount;
+    cancelled += st.cancelledCount;
+  }
+  return { passed, failed, cancelled };
+}
+
+function summarizeStageSpanOutcomes(vm: Model, repo: string): LiveOutcomeSummary {
+  const { passed, failed, cancelled } = repo
+    ? countRepoSpanOutcomes(vm, repo)
+    : countFleetStageOutcomes(vm);
+  const segments: LiveOutcomeSegment[] = [
+    { label: "Passed", value: passed, tone: "ok" },
+    { label: "Failed", value: failed, tone: "danger" },
+  ];
+  if (cancelled > 0) segments.push({ label: "Cancelled", value: cancelled, tone: "neutral" });
+  return {
+    ariaLabel: repo ? `Stage span outcomes for ${repo}` : "Stage span outcome distribution",
+    segments,
+  };
+}
+
+function summarizeLiveOutcomes(vm: Model, q: Query): LiveOutcomeSummary {
+  const recentRuns = vm.snapshot.recentRuns ?? [];
+  if (recentRuns.length > 0) return summarizeRecentRuns(recentRuns, q.repo);
+  return summarizeStageSpanOutcomes(vm, q.repo);
 }
 
 function defineHub(def: HubDefinition<Model>): HubDefinition<Model> {
@@ -190,14 +291,14 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
     group: "operations",
     iconSvgPath: getIconInnerSvg("live"),
     subTabs: Object.freeze([{ id: "stream", label: "Live stream" }]),
-    render: (vm, _q, extras) => {
+    render: (vm, q, extras) => {
       const repos = vm.snapshot.status.repositories
         .map((r) => r.repository)
         .sort((a, b) => a.localeCompare(b));
       return renderLiveConsoleSection(
         repos,
         Boolean(extras.liveConsole),
-        summarizeLiveOutcomes(vm),
+        summarizeLiveOutcomes(vm, q),
       );
     },
   }),

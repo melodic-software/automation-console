@@ -48,6 +48,12 @@ const CATEGORY_LABELS: Readonly<Record<string, string>> = Object.freeze({
   maintenance: "Maintenance",
 });
 
+const SPEND_CATEGORY_TONES: Readonly<Record<string, MetricTone>> = Object.freeze({
+  automation: "ok",
+  evals: "info",
+  maintenance: "neutral",
+});
+
 const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   "stage.queued": "Stage queued",
   "stage.started": "Stage started",
@@ -106,6 +112,11 @@ export function statusBadgeLabel(raw: string): string {
 export function categoryLabel(category: string): string {
   const key = category.trim().toLowerCase();
   return CATEGORY_LABELS[key] ?? sentenceCase(category);
+}
+
+export function spendCategoryTone(category: string): MetricTone {
+  const key = category.trim().toLowerCase();
+  return SPEND_CATEGORY_TONES[key] ?? "neutral";
 }
 
 export function configStatusLabel(

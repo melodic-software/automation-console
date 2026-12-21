@@ -67,13 +67,13 @@ export const OVERRIDES_CSS = `
     [role="switch"]::before {
       background: ButtonText;
     }
-    [role="switch"]:checked,
-    [role="switch"][aria-checked="true"] {
+    .switch-input:checked,
+    [role="switch"]:not(input)[aria-checked="true"] {
       border-color: Highlight;
       background: Highlight;
     }
-    [role="switch"]:checked::before,
-    [role="switch"][aria-checked="true"]::before {
+    .switch-input:checked::before,
+    [role="switch"]:not(input)[aria-checked="true"]::before {
       background: HighlightText;
     }
     .badge:not(.badge-ok)::before,

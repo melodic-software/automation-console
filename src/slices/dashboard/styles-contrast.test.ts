@@ -23,6 +23,7 @@ import {
   HIGH_CONTRAST_HEX_PALETTES,
   SIGNAL_HEX_PALETTES,
   STYLE_LAYERS,
+  SURFACE_ALIAS_PAIRS,
   SURFACE_HEX_PALETTES,
 } from "./styles/index.ts";
 import type { DtcgToken, DtcgTokenGroup } from "./styles/primitives.ts";
@@ -168,7 +169,7 @@ function verifySurfaceContrast(mode: "dark" | "light"): void {
   const hc = HIGH_CONTRAST_HEX_PALETTES[mode];
   const allSurfaces = [
     ...modeBackgrounds(mode),
-    ["surfaceHover", mode === "dark" ? "#232f3f" : "#e4ebf3"],
+    ["surfaceHover", s.surfaceHover],
     ["surfaceTrack", s.surfaceTrack],
   ] as const;
 
@@ -254,7 +255,38 @@ function countDtcgLeaves(group: DtcgTokenGroup, trail = ""): number {
 }
 
 function stripPrintBlocks(css: string): string {
-  return css.replace(/@media\s+print\s*\{[\s\S]*$/u, "");
+  const markerRe = /@media\s+print\s*\{/gu;
+  let result = "";
+  let cursor = 0;
+  for (;;) {
+    markerRe.lastIndex = cursor;
+    const match = markerRe.exec(css);
+    if (!match) {
+      result += css.slice(cursor);
+      break;
+    }
+    result += css.slice(cursor, match.index);
+    let idx = match.index + match[0].length;
+    let depth = 1;
+    while (idx < css.length && depth > 0) {
+      const ch = css[idx];
+      if (ch === "{") depth += 1;
+      else if (ch === "}") depth -= 1;
+      idx += 1;
+    }
+    cursor = idx;
+  }
+  return result;
+}
+
+function extractPrimitiveMap(tokensCss: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const match of tokensCss.matchAll(/(--p-[a-z0-9-]+)\s*:\s*([^;}\n]+)/gu)) {
+    const key = match[1];
+    const value = match[2]?.trim();
+    if (key && value) map.set(key, value);
+  }
+  return map;
 }
 
 test("Dual WCAG 2.1 AA + APCA-W3 (0.0.98G-4g) + in-sRGB OKLCH across all 5 accents x 2 themes x 2 signal modes x high contrast", () => {
@@ -265,6 +297,52 @@ test("Dual WCAG 2.1 AA + APCA-W3 (0.0.98G-4g) + in-sRGB OKLCH across all 5 accen
     verifySignalContrast(mode, "semantic");
     verifySignalContrast(mode, "monochrome");
   }
+});
+
+test("SURFACE_ALIAS_PAIRS resolve every surface token to its exact SURFACE_HEX_PALETTES value and stripPrintBlocks preserves trailing CSS", () => {
+  const primitives = extractPrimitiveMap(STYLE_LAYERS.tokens);
+  const surfaceKeys = [
+    ["--bg", "bg"],
+    ["--surface", "surface"],
+    ["--surface-elevated", "surfaceElevated"],
+    ["--surface-hover", "surfaceHover"],
+    ["--surface-track", "surfaceTrack"],
+    ["--border", "border"],
+    ["--edge", "edge"],
+    ["--text-primary", "textPrimary"],
+    ["--text-secondary", "textSecondary"],
+    ["--text-muted", "textMuted"],
+  ] as const;
+
+  for (const mode of ["dark", "light"] as const) {
+    const aliasMap = new Map(SURFACE_ALIAS_PAIRS[mode]);
+    const palette = SURFACE_HEX_PALETTES[mode];
+    for (const [cssVar, paletteKey] of surfaceKeys) {
+      const aliasExpr = aliasMap.get(cssVar);
+      assert.ok(aliasExpr, `Missing ${mode} SURFACE_ALIAS_PAIRS entry for ${cssVar}`);
+      const ref = /^var\((--p-[a-z0-9-]+)\)$/u.exec(aliasExpr);
+      assert.ok(ref?.[1], `${mode} ${cssVar} must reference a --p-* primitive, got ${aliasExpr}`);
+      assert.equal(
+        primitives.get(ref[1]),
+        palette[paletteKey],
+        `${mode} ${cssVar} (${ref[1]}) must resolve to SURFACE_HEX_PALETTES.${mode}.${paletteKey}`,
+      );
+    }
+  }
+
+  const lightBorderRef = new Map(SURFACE_ALIAS_PAIRS.light).get("--border");
+  const darkTextSecRef = new Map(SURFACE_ALIAS_PAIRS.dark).get("--text-secondary");
+  assert.notEqual(
+    lightBorderRef,
+    darkTextSecRef,
+    "light --border must use its own primitive rather than reusing dark --text-secondary",
+  );
+
+  const sample =
+    ".a { color: red; } @media print { body { color: #ffffff; } } .after { color: #123456; }";
+  const stripped = stripPrintBlocks(sample);
+  assert.doesNotMatch(stripped, /#ffffff/u);
+  assert.match(stripped, /\.after \{ color: #123456; \}/u);
 });
 
 test("W3C DTCG 3-tier token manifest exposes primitive, semantic, and component descriptors", () => {
@@ -354,7 +432,16 @@ test("Stylesheets enforce @layer overrides, P3 boost, forced-colors, standalone 
     assert.match(css, /@media \(forced-colors: active\)[\s\S]*?\.badge\.badge-ok::before/u, name);
     assert.match(css, /@media \(prefers-reduced-motion: reduce\)/u, name);
     assert.match(css, /@media print/u, name);
-    assert.match(css, /@supports not \(color: oklch\(/u, name);
+    assert.match(
+      css,
+      /@supports \(color: oklch\([^)]+\)\)[\s\S]*?@media \(prefers-color-scheme: light\)\s*\{\s*:root\[data-theme="auto"\]\s*\{[^}]*--bg-glow:[^}]*--accent-soft:[^}]*--accent-ring:/u,
+      `${name} oklch @supports must mirror auto light glow/accent tokens`,
+    );
+    assert.match(
+      css,
+      /@supports not \(color: oklch\([^)]+\)\)[\s\S]*?@media \(prefers-color-scheme: light\)\s*\{\s*:root\[data-theme="auto"\]\s*\{[^}]*--bg-glow:[^}]*--accent-soft:[^}]*--accent-ring:/u,
+      `${name} non-oklch @supports must mirror auto light glow/accent tokens`,
+    );
     assert.match(css, /@container workspace/u, name);
     assert.match(css, /@supports \(grid-template-rows: subgrid\)/u, name);
     assert.match(css, /@media \(max-width: 25rem\)/u, name);
@@ -372,6 +459,10 @@ test("Stylesheets enforce @layer overrides, P3 boost, forced-colors, standalone 
   );
   assert.match(monitorCss, /\.scope-pill \.field-select[^{]*\{[^}]*border:\s*0/u);
   assert.match(monitorCss, /\.switch-input\[role="switch"\][^{]*\{[^}]*appearance:\s*none/u);
+  assert.match(
+    monitorCss,
+    /\.switch-input:checked,\s*\[role="switch"\]:not\(input\)\[aria-checked="true"\]/u,
+  );
   assert.match(monitorCss, /\.card \.viz-strip[^{]*\{[^}]*border:\s*0/u);
   assert.match(monitorCss, /\.dod-card-meta\s*\{/u);
   assert.match(monitorCss, /\.filter-actions\s*\{/u);

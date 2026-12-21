@@ -18,6 +18,7 @@ export {
   buildDtcgTokenManifest,
   HIGH_CONTRAST_HEX_PALETTES,
   SIGNAL_HEX_PALETTES,
+  SURFACE_ALIAS_PAIRS,
   SURFACE_HEX_PALETTES,
 } from "./tokens.ts";
 

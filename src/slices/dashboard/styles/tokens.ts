@@ -47,7 +47,7 @@ function renderPrimitiveDecls(): string {
     `--p-neutral-950:${dk.bg}`,
     `--p-neutral-900:${dk.surface}`,
     `--p-neutral-850:${dk.surfaceElevated}`,
-    "--p-neutral-800:#232f3f",
+    `--p-neutral-800:${dk.surfaceHover}`,
     `--p-neutral-780:${lt.textSecondary}`,
     `--p-neutral-750:${dk.surfaceTrack}`,
     `--p-neutral-700:${dk.border}`,
@@ -58,8 +58,9 @@ function renderPrimitiveDecls(): string {
     `--p-neutral-400:${dk.textMuted}`,
     `--p-neutral-350:${hcd.textMuted}`,
     `--p-neutral-300:${dk.textSecondary}`,
+    `--p-neutral-275:${lt.border}`,
     `--p-neutral-250:${lt.surfaceTrack}`,
-    "--p-neutral-200:#e4ebf3",
+    `--p-neutral-200:${lt.surfaceHover}`,
     `--p-neutral-150:${lt.surfaceElevated}`,
     `--p-neutral-100:${dk.textPrimary}`,
     `--p-neutral-50:${lt.bg}`,
@@ -146,7 +147,7 @@ function renderSignalDecls(mode: "dark" | "light", signalMode: "semantic" | "mon
   ].join(";");
 }
 
-const SURFACE_ALIAS_PAIRS: Readonly<
+export const SURFACE_ALIAS_PAIRS: Readonly<
   Record<"dark" | "light", readonly (readonly [string, string])[]>
 > = Object.freeze({
   dark: [
@@ -181,7 +182,7 @@ const SURFACE_ALIAS_PAIRS: Readonly<
     ["--surface-elevated", "var(--p-neutral-150)"],
     ["--surface-hover", "var(--p-neutral-200)"],
     ["--surface-track", "var(--p-neutral-250)"],
-    ["--border", "var(--p-neutral-300)"],
+    ["--border", "var(--p-neutral-275)"],
     ["--border-hairline", "var(--p-hairline-light)"],
     ["--edge", "var(--p-neutral-550)"],
     ["--text-primary", "var(--p-neutral-990)"],

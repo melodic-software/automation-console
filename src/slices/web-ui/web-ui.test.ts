@@ -129,6 +129,18 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
     const pausedReportHtml = await pausedReportRes.text();
     assert.match(pausedReportHtml, /Refresh paused/u);
 
+    const explicitlyPausedServer = await startDashboardServer({
+      getSnapshot: () => ({ status, bottlenecks, traces }),
+      renderOptions: { refreshIntervalSec: null },
+    });
+    try {
+      const explicitPausedRes = await fetch(`${explicitlyPausedServer.url}/report`);
+      assert.equal(explicitPausedRes.status, 200);
+      assert.match(await explicitPausedRes.text(), /Refresh paused/u);
+    } finally {
+      await explicitlyPausedServer.close();
+    }
+
     const api = await fetch(`${server.url}/api/status`);
     assert.equal(api.status, 200);
     const json = (await api.json()) as { readonly schemaVersion: number };

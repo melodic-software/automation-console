@@ -150,13 +150,9 @@ function buildReportRenderOptions(
   renderOpts: AutomationDashboardOptions,
   paused: boolean,
 ): AutomationDashboardOptions {
-  const { refreshIntervalSec, ...restRenderOpts } = renderOpts;
-  if (paused) {
-    return { ...restRenderOpts, refreshIntervalSec: null, served: true };
-  }
-  return typeof refreshIntervalSec === "number"
-    ? { ...restRenderOpts, refreshIntervalSec, served: true }
-    : { ...restRenderOpts, served: true };
+  return paused
+    ? { ...renderOpts, served: true, refreshIntervalSec: null }
+    : { ...renderOpts, served: true };
 }
 
 function resolveHubLabel(hub: string, title: string): string {

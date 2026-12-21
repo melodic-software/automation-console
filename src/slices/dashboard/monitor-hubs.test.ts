@@ -204,7 +204,10 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   assert.match(overviewHtml, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/u);
   assert.match(overviewHtml, /id="drawer-backdrop" class="drawer-backdrop" hidden/u);
   assert.match(overviewHtml, /<div id="run-inspector-drawer" class="drawer" role="dialog"/u);
-  assert.match(overviewHtml, /<div id="toast-stack" class="toast-stack"><\/div>/u);
+  assert.match(
+    overviewHtml,
+    /<div id="toast-stack" class="toast-stack" role="status" aria-live="polite"><\/div>/u,
+  );
 
   const pullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls"), { liveConsole: true });
   assert.match(pullsHtml, /class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill/u);
@@ -368,4 +371,125 @@ test("PR 35 review regressions: prototype-safe query resolution, historyLimits v
     new URLSearchParams("view=collection&open=coverage/acme/alpha"),
   );
   assert.match(coverageDrawerHtml, /Threads #42 · REST fallback/u);
+});
+
+test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, and DoD deep-links", () => {
+  const observedAt = "2026-12-20T12:00:00Z";
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "alpha",
+        observedAt,
+        openReadyIssues: 3,
+        activeWipSlots: 3,
+        maxConcurrent: 4,
+        prs: [
+          {
+            number: 10,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "REVIEW_REQUIRED",
+            checks: [{ name: "CI", kind: "check", state: "PENDING" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+          {
+            number: 11,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "CONFLICTING",
+            reviewDecision: "CHANGES_REQUESTED",
+            checks: [{ name: "CI", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+        ],
+      },
+      {
+        owner: "acme",
+        repo: "beta",
+        observedAt,
+        openReadyIssues: 0,
+        activeWipSlots: 2,
+        maxConcurrent: 4,
+        prs: [],
+      },
+    ],
+    { observedAt },
+  );
+  const traces = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "a".repeat(32),
+        spanId: "b".repeat(16),
+        repository: "acme/alpha",
+        lane: "pull-request-review",
+        stage: "pr-pipeline",
+        outcome: "success",
+        durationMs: 25_000,
+        recordedAt: observedAt,
+      },
+    ],
+    { observedAt },
+  );
+
+  const vmNoRuns = buildDashboardViewModel({ status, traces }, { generatedAt: observedAt });
+  const liveNoRuns = renderMonitor(vmNoRuns, new URLSearchParams("view=live"), {
+    liveConsole: true,
+  });
+  const stripNoRuns = /id="live-outcome-strip"[\s\S]*?<\/div>\s*<div class="live-grid">/u.exec(
+    liveNoRuns,
+  )?.[0];
+  assert.ok(stripNoRuns, "live-outcome-strip must render");
+  assert.match(stripNoRuns, /Passed 1/u);
+  assert.match(stripNoRuns, /Failed 0/u);
+  assert.doesNotMatch(stripNoRuns, /Running/u);
+  assert.doesNotMatch(stripNoRuns, /Waiting/u);
+
+  const vmWithRuns = buildDashboardViewModel(
+    {
+      status,
+      traces,
+      recentRuns: [
+        { runId: "r-1", repository: "acme/alpha", status: "completed" },
+        { runId: "r-2", repository: "acme/alpha", status: "waiting-human" },
+        { runId: "r-3", repository: "acme/beta", status: "running" },
+        { runId: "r-4", repository: "acme/beta", status: "failed" },
+      ],
+    },
+    { generatedAt: observedAt },
+  );
+  const liveScopedAlpha = renderMonitor(
+    vmWithRuns,
+    new URLSearchParams("view=live&repo=acme/alpha"),
+    { liveConsole: true },
+  );
+  const stripAlpha = /id="live-outcome-strip"[\s\S]*?<\/div>\s*<div class="live-grid">/u.exec(
+    liveScopedAlpha,
+  )?.[0];
+  assert.ok(stripAlpha);
+  assert.match(stripAlpha, /Succeeded 1/u);
+  assert.match(stripAlpha, /Running 0/u);
+  assert.match(stripAlpha, /Waiting human 1/u);
+  assert.match(stripAlpha, /Failed 0/u);
+
+  const overviewHtml = renderMonitor(vmNoRuns, new URLSearchParams("view=overview"));
+  assert.match(overviewHtml, /aria-label="Blocked vs open PRs"/u);
+  assert.match(overviewHtml, /aria-label="Repositories with ready issues"/u);
+  assert.doesNotMatch(overviewHtml, /aria-label="Alert severity"/u);
+  assert.doesNotMatch(overviewHtml, /aria-label="Lead-time trend/u);
+  assert.match(overviewHtml, /href="\/\?view=delivery#dod-e2e-lead-time"/u);
+  assert.doesNotMatch(overviewHtml, /open=e2e-lead-time/u);
+
+  const targetsHtml = renderMonitor(vmNoRuns, new URLSearchParams("view=delivery&tab=targets"));
+  assert.match(targetsHtml, /id="dod-e2e-lead-time"/u);
 });

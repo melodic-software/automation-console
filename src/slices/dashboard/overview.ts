@@ -9,16 +9,20 @@ import {
   formatCompactUsd,
   formatUsd,
   pluralize,
+  spendCategoryTone,
   statusBadgeLabel,
 } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { formatDurationMs } from "./formatters.ts";
-import { renderCapacityMeterSvg, renderDistributionBarSvg } from "./micro-viz.ts";
+import {
+  renderCapacityMeterSvg,
+  renderDistributionBarSvg,
+  renderProportionalBarSvg,
+} from "./micro-viz.ts";
 import { type Query, target } from "./query.ts";
 import { table } from "./records.ts";
 import type { WidgetDefinition } from "./registry-types.ts";
 import { escapeHtml as esc, renderDodCard } from "./section-renderers.ts";
-import { renderSparklineSvg, renderStagePipelineBars } from "./svg-charts.ts";
+import { renderStagePipelineBars } from "./svg-charts.ts";
 import { renderBadge } from "./ui-primitives.ts";
 import { alertsFor, alertTitle, inScope, pulls, repositories, shortName } from "./work.ts";
 
@@ -88,6 +92,7 @@ function buildMetricCards(
   q: Query,
   rows: readonly Model["snapshot"]["status"]["repositories"][number][],
 ): readonly MetricCard[] {
+  const openPrs = sumRepoMetric(rows, "prCount");
   const over = rows.filter((r) => r.activeWipSlots > r.maxConcurrent).length;
   const readyPrs = sumRepoMetric(rows, "readyCount");
   const waitingPrs = sumRepoMetric(rows, "waitingCount");
@@ -96,20 +101,13 @@ function buildMetricCards(
   const maxWip = sumRepoMetric(rows, "maxConcurrent");
   const incomplete = hasIncompleteCoverage(vm, q, rows);
   const ready = sumRepoMetric(rows, "openReadyIssues");
+  const reposWithReadyIssues = rows.filter((r) => r.openReadyIssues > 0).length;
   const defaults = rows.filter((r) => r.defaultLimit).length;
   const readyValue = incomplete ? (ready > 0 ? `≥${ready}` : "Unknown") : ready;
   const limitDetail =
     defaults > 0
       ? `Includes drafts · ${pluralize(defaults, "default limit")}`
       : "Open PRs include drafts";
-
-  const scopedAlerts = alertsFor(vm, q);
-  const highAlerts = scopedAlerts.filter((a) => a.severity === "high").length;
-  const medAlerts = scopedAlerts.filter((a) => a.severity === "medium").length;
-  const lowAlerts = scopedAlerts.length - highAlerts - medAlerts;
-  const leadSeries = vm.snapshot.history
-    .map((h) => h.e2eLeadTime.p90Ms ?? h.e2eLeadTime.p50Ms)
-    .filter((v): v is number => typeof v === "number");
 
   const prBar = renderDistributionBarSvg({
     segments: [
@@ -121,22 +119,21 @@ function buildMetricCards(
     width: 160,
     height: 8,
   });
-  const alertBar = renderDistributionBarSvg({
-    segments: [
-      { label: "High", value: highAlerts, tone: "danger" },
-      { label: "Medium", value: medAlerts, tone: "warn" },
-      { label: "Low", value: lowAlerts, tone: "info" },
-    ],
-    ariaLabel: "Alert severity",
+  const blockedBar = renderProportionalBarSvg({
+    value: blocked,
+    max: Math.max(1, openPrs),
+    tone: blocked > 0 ? "danger" : "ok",
+    ariaLabel: "Blocked vs open PRs",
     width: 160,
     height: 8,
   });
-  const leadSpark = renderSparklineSvg(leadSeries, {
-    width: 160,
-    height: 22,
+  const readyReposBar = renderProportionalBarSvg({
+    value: reposWithReadyIssues,
+    max: Math.max(1, rows.length),
     tone: "info",
-    ariaLabel: "Lead-time trend",
-    formatValue: formatDurationMs,
+    ariaLabel: "Repositories with ready issues",
+    width: 160,
+    height: 8,
   });
   const wipGauge = renderCapacityMeterSvg({
     used: activeWip,
@@ -150,7 +147,7 @@ function buildMetricCards(
   return [
     {
       label: "Open PRs",
-      value: sumRepoMetric(rows, "prCount"),
+      value: openPrs,
       vizHtml: prBar,
       detail: `${readyPrs} ready · ${waitingPrs} waiting`,
       hub: "pulls",
@@ -159,7 +156,7 @@ function buildMetricCards(
     {
       label: "Blocked PRs",
       value: blocked,
-      vizHtml: alertBar,
+      vizHtml: blockedBar,
       detail: buildBlockedDetail(q, rows, blocked),
       hub: "pulls",
       tab: "pulls",
@@ -169,7 +166,7 @@ function buildMetricCards(
     {
       label: "Ready issues",
       value: readyValue,
-      vizHtml: leadSpark,
+      vizHtml: readyReposBar,
       detail: buildReadyDetail(q, rows, incomplete),
       hub: "repositories",
       tab: "repositories",
@@ -229,7 +226,9 @@ export function renderDodStripWidget(vm: Model, q: Query): string {
     renderBadge(`Pending: ${score.pendingCount}`, "neutral"),
   ].join(" ");
   const items = score.items
-    .map((item) => renderDodCard(item, target(q, "delivery", { tab: "targets", open: item.id })))
+    .map((item) =>
+      renderDodCard(item, `${target(q, "delivery", { tab: "targets" })}#dod-${esc(item.id)}`),
+    )
     .join("");
   return `<div class="stack-sm" data-section="dod-scorecard"><div class="between"><div class="flex-row"><h2>Delivery targets</h2><div class="badge-strip">${pills}</div></div><a href="${target(q, "delivery", { tab: "targets" })}">Full scorecard <span class="glyph-arrow" aria-hidden="true">→</span></a></div><div class="cards-grid-6">${items}</div></div>`;
 }
@@ -245,19 +244,19 @@ export function renderSpendSummaryWidget(vm: Model, q: Query): string {
       {
         label: "Automation",
         value: cat.automation.costUsd,
-        tone: "ok",
+        tone: spendCategoryTone("automation"),
         displayValue: formatCompactUsd(cat.automation.costUsd),
       },
       {
         label: "Evals",
         value: cat.evals.costUsd,
-        tone: "info",
+        tone: spendCategoryTone("evals"),
         displayValue: formatCompactUsd(cat.evals.costUsd),
       },
       {
         label: "Maintenance",
         value: cat.maintenance.costUsd,
-        tone: "warn",
+        tone: spendCategoryTone("maintenance"),
         displayValue: formatCompactUsd(cat.maintenance.costUsd),
       },
     ],

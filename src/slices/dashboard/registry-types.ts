@@ -37,6 +37,7 @@ export interface SurfaceHexPalette {
   readonly bg: string;
   readonly surface: string;
   readonly surfaceElevated: string;
+  readonly surfaceHover: string;
   readonly surfaceTrack: string;
   readonly border: string;
   readonly edge: string;

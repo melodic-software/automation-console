@@ -11,6 +11,7 @@ import type {
   RateLimitBudgetState,
   RepoConventionSummary,
   RepoMainRedBreakdown,
+  SnapshotRunRecord,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
@@ -29,6 +30,7 @@ export interface NormalizedDashboardSnapshot {
   readonly collector: CollectorMetadata | null;
   readonly mainRedDurationMs: number | null;
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
+  readonly recentRuns?: readonly SnapshotRunRecord[];
 }
 
 export type SparklineUnit = "ms" | "ratio" | "count" | "usd";

@@ -10,6 +10,7 @@ import {
   formatCompactUsd,
   formatUsd,
   pluralize,
+  spendCategoryTone,
   toneLabel,
 } from "./copy-vocabulary.ts";
 import { formatCompactCount, formatPercent, type MetricTone } from "./formatters.ts";
@@ -88,19 +89,19 @@ function renderSpendSplitVisuals(spend: SpendBreakdownSummary): string {
       {
         label: "Automation",
         value: spend.spendByCategory.automation.costUsd,
-        tone: "ok",
+        tone: spendCategoryTone("automation"),
         displayValue: formatCompactUsd(spend.spendByCategory.automation.costUsd),
       },
       {
         label: "Evals",
         value: spend.spendByCategory.evals.costUsd,
-        tone: "info",
+        tone: spendCategoryTone("evals"),
         displayValue: formatCompactUsd(spend.spendByCategory.evals.costUsd),
       },
       {
         label: "Maintenance",
         value: spend.spendByCategory.maintenance.costUsd,
-        tone: "neutral",
+        tone: spendCategoryTone("maintenance"),
         displayValue: formatCompactUsd(spend.spendByCategory.maintenance.costUsd),
       },
     ],

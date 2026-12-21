@@ -4,42 +4,48 @@
  */
 
 import { pluralize } from "./copy-vocabulary.ts";
+import type { MetricTone } from "./formatters.ts";
 import { renderDistributionBarSvg } from "./micro-viz.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderSwitch } from "./ui-primitives.ts";
 
-export interface LiveOutcomeCounts {
-  readonly completed: number;
-  readonly running: number;
-  readonly waiting: number;
-  readonly failed: number;
+export interface LiveOutcomeSegment {
+  readonly label: string;
+  readonly value: number;
+  readonly tone: MetricTone;
 }
 
-function renderOutcomeSummaryStrip(repoCount: number, outcomes?: LiveOutcomeCounts): string {
-  const completed = outcomes?.completed ?? 0;
-  const running = outcomes?.running ?? 0;
-  const waiting = outcomes?.waiting ?? 0;
-  const failed = outcomes?.failed ?? 0;
+export interface LiveOutcomeSummary {
+  readonly ariaLabel: string;
+  readonly segments: readonly LiveOutcomeSegment[];
+}
+
+const DEFAULT_OUTCOMES: LiveOutcomeSummary = Object.freeze({
+  ariaLabel: "Stage span outcome distribution",
+  segments: Object.freeze([
+    Object.freeze({ label: "Passed", value: 0, tone: "ok" as const }),
+    Object.freeze({ label: "Failed", value: 0, tone: "danger" as const }),
+  ]),
+});
+
+function renderOutcomeSummaryStrip(repoCount: number, outcomes?: LiveOutcomeSummary): string {
+  const summary = outcomes && outcomes.segments.length > 0 ? outcomes : DEFAULT_OUTCOMES;
   const bar = renderDistributionBarSvg({
-    ariaLabel: "Live run outcome distribution",
+    ariaLabel: summary.ariaLabel,
     width: 240,
     height: 10,
-    segments: [
-      { label: "Completed", value: completed, tone: "ok" },
-      { label: "Running", value: running, tone: "info" },
-      { label: "Waiting human", value: waiting, tone: "warn" },
-      { label: "Failed", value: failed, tone: "danger" },
-    ],
+    segments: summary.segments,
   });
+  const legendItems = summary.segments
+    .map(
+      (seg) =>
+        `<span class="viz-legend-item"><span class="viz-swatch ${esc(seg.tone)}" aria-hidden="true"></span>${esc(seg.label)} ${seg.value}</span>`,
+    )
+    .join("");
   return `<div id="live-outcome-strip" class="viz-strip" aria-label="Live stream summary">
     <div class="between">
       <span class="muted">${esc(pluralize(repoCount, "monitored repository", "monitored repositories"))}</span>
-      <div class="viz-legend">
-        <span class="viz-legend-item"><span class="viz-swatch ok" aria-hidden="true"></span>Completed ${completed}</span>
-        <span class="viz-legend-item"><span class="viz-swatch info" aria-hidden="true"></span>Running ${running}</span>
-        <span class="viz-legend-item"><span class="viz-swatch warn" aria-hidden="true"></span>Waiting ${waiting}</span>
-        <span class="viz-legend-item"><span class="viz-swatch danger" aria-hidden="true"></span>Failed ${failed}</span>
-      </div>
+      <div class="viz-legend">${legendItems}</div>
     </div>
     ${bar}
   </div>`;
@@ -98,7 +104,7 @@ function renderHilControls(repoOptions: string): string {
 export function renderLiveConsoleSection(
   repos: readonly string[],
   liveConsoleEnabled = true,
-  outcomes?: LiveOutcomeCounts,
+  outcomes?: LiveOutcomeSummary,
 ): string {
   const repoOptions = repos
     .map((repo) => `<option value="${esc(repo)}">${esc(repo)}</option>`)

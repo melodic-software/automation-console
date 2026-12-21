@@ -113,17 +113,16 @@ export function renderBadge(label: string | number, tone: MetricTone = "neutral"
 }
 
 /**
- * Render an accessible immediate-apply switch (`role="switch"` + `aria-checked`)
- * backed by a native checkbox input for progressive enhancement and keyboard parity.
+ * Render an accessible immediate-apply switch (`role="switch"`) backed by a
+ * native checkbox input using native `checked` state for keyboard and AT parity.
  */
 export function renderSwitch(options: SwitchOptions): string {
   const idAttr = options.id ? ` id="${escapeHtml(options.id)}"` : "";
   const nameAttr = options.name ? ` name="${escapeHtml(options.name)}"` : "";
   const checkedAttr = options.checked ? " checked" : "";
-  const ariaChecked = options.checked ? "true" : "false";
   const cls = options.className ? `switch ${escapeHtml(options.className)}` : "switch";
   const dataStr = formatDataAttrs(options.dataAttrs);
-  return `<label class="${cls}"><input type="checkbox" role="switch" class="switch-input"${idAttr}${nameAttr} aria-checked="${ariaChecked}"${checkedAttr}${dataStr}><span class="switch-label">${escapeHtml(options.label)}</span></label>`;
+  return `<label class="${cls}"><input type="checkbox" role="switch" class="switch-input"${idAttr}${nameAttr}${checkedAttr}${dataStr}><span class="switch-label">${escapeHtml(options.label)}</span></label>`;
 }
 
 /**

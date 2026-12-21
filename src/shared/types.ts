@@ -378,6 +378,7 @@ export interface AutomationDashboardSnapshotInput {
   readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
   readonly mainRedIncompleteRepos?: readonly string[];
   readonly incompleteRepos?: readonly string[];
+  readonly recentRuns?: readonly SnapshotRunRecord[];
 }
 
 export type AutomationDashboardInput =

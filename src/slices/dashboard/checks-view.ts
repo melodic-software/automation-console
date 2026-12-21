@@ -117,6 +117,20 @@ export function slowChecks(vm: Model, q: Query): Listing {
   };
 }
 
+function countCoveredMainRepos(
+  vm: Model,
+  scoped: readonly Model["snapshot"]["mainRedByRepo"][number][],
+): number {
+  const incomplete = new Set(
+    vm.snapshot.bottlenecks.mainRedIncompleteRepos ?? vm.snapshot.bottlenecks.incompleteRepos ?? [],
+  );
+  const coveredFromStatus = vm.snapshot.status.repositories.filter(
+    (r) => !incomplete.has(r.repository),
+  ).length;
+  const coveredFromScoped = scoped.filter((r) => !incomplete.has(r.repository)).length;
+  return Math.max(1, coveredFromStatus, coveredFromScoped);
+}
+
 function renderMainBranchViz(vm: Model, q: Query): string {
   const scoped = vm.snapshot.mainRedByRepo.filter((r) => inScope(q, r.repository));
   const totalRedMs = q.repo
@@ -125,22 +139,28 @@ function renderMainBranchViz(vm: Model, q: Query): string {
   const hasData = q.repo
     ? scoped.length > 0
     : vm.snapshot.mainRedDurationMs !== null || scoped.length > 0;
+  const coveredRepos = q.repo ? 1 : countCoveredMainRepos(vm, scoped);
+  const coveredWindowMs = coveredRepos * SEVEN_DAYS_MS;
   const greenPct = hasData
-    ? Math.max(0, Math.min(100, (1 - totalRedMs / SEVEN_DAYS_MS) * 100))
+    ? Math.max(0, Math.min(100, (1 - totalRedMs / coveredWindowMs) * 100))
     : null;
   const incidents = scoped.reduce((sum, r) => sum + r.intervals.length, 0);
+  const ariaLabel = q.repo
+    ? `7-day main-branch uptime for ${q.repo} (7 covered repo-days)`
+    : `7-day fleet main-branch uptime across ${pluralize(coveredRepos, "covered repo")} (${coveredRepos * 7} repo-days)`;
   const strip = renderUptimeStripSvg({
     greenPct,
     redMinutes: Math.round(totalRedMs / 60_000),
     incidents,
     width: 280,
     height: 16,
-    ariaLabel: "7-day main-branch uptime",
+    ariaLabel,
   });
+  const scopeNote = !q.repo && coveredRepos > 1 ? ` across ${pluralize(coveredRepos, "repo")}` : "";
   const summary =
     greenPct === null
       ? "No 7-day failure telemetry"
-      : `${greenPct.toFixed(2)}% green · ${duration(totalRedMs)} failing · ${pluralize(incidents, "incident")}`;
+      : `${greenPct.toFixed(2)}% green${scopeNote} · ${duration(totalRedMs)} failing · ${pluralize(incidents, "incident")}`;
   return `<div class="viz-strip"><div class="between"><strong>7-day main-branch health</strong><span class="muted">${esc(summary)}</span></div>${strip}</div>`;
 }
 

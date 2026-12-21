@@ -88,9 +88,9 @@ export const COMPONENTS_CSS = `
     background: var(--text-primary);
     transition: transform var(--dur-fast) var(--motion-spring);
   }
-  .switch-input[role="switch"]:checked, [role="switch"][aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
-  .switch-input[role="switch"]:checked::before, [role="switch"][aria-checked="true"]::before { background: var(--ink); transform: translateX(calc(var(--switch-w) - 20px)); }
-  :dir(rtl) .switch-input[role="switch"]:checked::before, :dir(rtl) [role="switch"][aria-checked="true"]::before { transform: translateX(calc(-1 * (var(--switch-w) - 20px))); }
+  .switch-input:checked, [role="switch"]:not(input)[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+  .switch-input:checked::before, [role="switch"]:not(input)[aria-checked="true"]::before { background: var(--ink); transform: translateX(calc(var(--switch-w) - 20px)); }
+  :dir(rtl) .switch-input:checked::before, :dir(rtl) [role="switch"]:not(input)[aria-checked="true"]::before { transform: translateX(calc(-1 * (var(--switch-w) - 20px))); }
   [data-widget-move] { color: var(--text-secondary); border-color: var(--border); min-width: 1.75rem; padding: var(--space-1) var(--space-2); }
   [data-widget-move]:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); border-color: var(--edge); }
 

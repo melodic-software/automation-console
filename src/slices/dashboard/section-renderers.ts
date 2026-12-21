@@ -52,7 +52,7 @@ export function renderDodCard(item: DodKpiItem, href?: string): string {
   if (href) {
     return `<a class="check-card dod-card" data-dod-kpi="${escapeHtml(item.id)}" href="${href}">${inner}</a>`;
   }
-  return `<article class="check-card dod-card" data-dod-kpi="${escapeHtml(item.id)}">${inner}</article>`;
+  return `<article class="check-card dod-card" id="dod-${escapeHtml(item.id)}" data-dod-kpi="${escapeHtml(item.id)}">${inner}</article>`;
 }
 
 export function renderDodScorecardSection(scorecard: DodScorecard): string {
