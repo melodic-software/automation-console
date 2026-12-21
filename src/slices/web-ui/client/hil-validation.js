@@ -13,9 +13,23 @@ const WORKFLOW_DESCRIPTIONS = Object.freeze({
   "unblock-pull-request.yml": "Attempt automated remediation for CI or review blockers.",
   "merge-pull-request.yml": "Verify merge readiness and enqueue an approved pull request.",
   "admit-work-items.yml": "Admit ready issues into active work slots.",
+  "research.yml": "Run deep research and produce structured findings.",
+  "simplify-code.yml": "Identify and simplify overengineered or duplicated code.",
+  "tidy-code.yml": "Apply low-risk formatting and code hygiene cleanups.",
+  "scan-architecture.yml": "Audit repository architecture boundaries and invariants.",
+  "run-mutation-tests.yml": "Run diff-scoped mutation testing to expose test gaps.",
+  "analyze-telemetry.yml": "Aggregate and analyze recent automation telemetry.",
+  "run-checks.yml": "Run the repository verification and CI check suite.",
 });
 
 const SIGNAL_LABEL_DESCRIPTIONS = Object.freeze({
+  "needs-exploration": "Request initial exploration and context gathering.",
+  "needs-research": "Request deeper research before planning or implementation.",
+  "needs-prototype": "Request a lightweight throwaway prototype before full build.",
+  "needs-simplification": "Flag for complexity reduction and cleanup.",
+  "session-owned": "Mark work item as actively owned by an interactive session.",
+  "needs-human": "Pause autonomous handling until a human intervenes.",
+  "do-not-merge": "Block autonomous merge until the label is removed.",
   "owner-approved": "Record owner approval for a gated pull request or issue.",
   "automerge-ready": "Mark a pull request eligible for autonomous merge.",
   "needs-human-review": "Pause autonomous handling until a human reviews.",
@@ -25,6 +39,13 @@ const SIGNAL_LABEL_DESCRIPTIONS = Object.freeze({
   "work:paused": "Pause automated execution on this work item.",
   "blocked:upstream": "Mark blocked on an external or upstream dependency.",
 });
+
+export function syncSignalActionAvailability(actionSelect, kind) {
+  if (!(actionSelect instanceof HTMLSelectElement)) return;
+  const fieldOpt = actionSelect.querySelector('option[value="set-field"]');
+  if (fieldOpt instanceof HTMLOptionElement) fieldOpt.disabled = kind !== "issue";
+  if (kind !== "issue" && actionSelect.value === "set-field") actionSelect.value = "add-label";
+}
 
 export function normalizePositiveInt(raw) {
   const cleaned = String(raw ?? "")

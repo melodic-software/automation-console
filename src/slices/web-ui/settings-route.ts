@@ -129,7 +129,7 @@ function handleRefreshAction(
   }
   options.onRefresh();
   if (wantsJson && options.sendJson) {
-    options.sendJson(200, { ok: true, refreshed: true, returnPath });
+    options.sendJson(200, { schemaVersion: 1, ok: true, refreshed: true, returnPath });
     return;
   }
   options.redirect(wantsHtml ? appendFlashParam(returnPath, "refresh-started") : returnPath);
@@ -163,7 +163,7 @@ function processSettingsBody(
   }
   if (!applySettingsChange(body, returnPath, wantsHtml, options)) return;
   if (wantsJson && options.sendJson) {
-    options.sendJson(200, { ok: true, returnPath });
+    options.sendJson(200, { schemaVersion: 1, ok: true, returnPath });
     return;
   }
   options.redirect(wantsHtml ? appendFlashParam(returnPath, "settings-saved") : returnPath);
@@ -202,16 +202,24 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
     options.sendError(415, "UNSUPPORTED_MEDIA_TYPE", `Unsupported Media Type (use ${FORM_TYPE})`);
     return;
   }
-  void readBoundedBody(req, MAX_BODY_BYTES).then((result) => {
-    if (!result.ok) {
-      if (wantsHtml) {
-        options.redirect(appendFlashParam("/", "settings-error"));
+  void readBoundedBody(req, MAX_BODY_BYTES)
+    .then((result) => {
+      if (!result.ok) {
+        if (wantsHtml) {
+          options.redirect(appendFlashParam("/", "settings-error"));
+          return;
+        }
+        const code: HttpErrorCode = result.status === 413 ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST";
+        options.sendError(result.status, code, result.error);
         return;
       }
-      const code: HttpErrorCode = result.status === 413 ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST";
-      options.sendError(result.status, code, result.error);
-      return;
-    }
-    processSettingsBody(result.body, headerToken.present, wantsHtml, wantsJson, options);
-  });
+      processSettingsBody(result.body, headerToken.present, wantsHtml, wantsJson, options);
+    })
+    .catch((err) => {
+      options.sendError(
+        500,
+        "INTERNAL_ERROR",
+        err instanceof Error ? err.message : "Unexpected error applying settings",
+      );
+    });
 }

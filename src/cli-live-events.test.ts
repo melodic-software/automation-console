@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import { runCli } from "./cli.ts";
 import { bridgeDaemonEventsToSse } from "./cli-live-events.ts";
+import { parseLifecycleEvent } from "./shared/contracts/index.ts";
 
 test("CLI --events-file, --artifacts-dir, and --hil-repo wire live SSE, run artifacts, and fail-closed HIL allowlists", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "cli-live-ext-"));
@@ -95,7 +96,9 @@ test("bridgeDaemonEventsToSse emits deduplicated SSE events with distinct repo-s
     readonly status: unknown;
     readonly runId: unknown;
   }> = [];
+  const rawPayloads: unknown[] = [];
   const unbridge = bridgeDaemonEventsToSse(daemonEvents, (ev, opts) => {
+    rawPayloads.push(ev);
     const runRef = ev.runRef as { readonly id?: unknown } | undefined;
     emitted.push({
       eventName: opts?.eventName,
@@ -152,4 +155,10 @@ test("bridgeDaemonEventsToSse emits deduplicated SSE events with distinct repo-s
     observedAt: "2026-12-16T05:03:00Z",
   });
   assert.equal(emitted.length, 3);
+  for (const payload of rawPayloads.slice(0, 2)) {
+    const parsed = parseLifecycleEvent(payload);
+    assert.equal(parsed.schemaVersion, 1);
+    assert.match(parsed.traceparent, /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u);
+    assert.ok(parsed.runRef.url.startsWith("https://github.com/"));
+  }
 });

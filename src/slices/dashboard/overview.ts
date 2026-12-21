@@ -301,7 +301,7 @@ function renderColdStartOrEmpty(vm: Model, q: Query): string {
   if (initializing) {
     return `<h1>Repository health</h1><div class="card stack-sm"><h2>Starting first collection cycle</h2><p class="prose">Discovering monitored repositories and pull request status. This page advances automatically once cycle #1 completes.</p><div class="flex-row"><a class="btn btn-secondary btn-sm" href="${target(q, "diagnostics", { tab: "collection" })}">Inspect collection</a></div></div>`;
   }
-  return `<h1>Repository health</h1><div class="card stack-sm"><h2>No repository data yet</h2><p class="prose">Start the console with <code>--demo</code> for local fixture data, or configure <code>--org</code> / <code>--repos</code> and <code>GH_TOKEN</code> for live polling.</p><div class="flex-row"><a class="btn btn-secondary btn-sm" href="${target(q, "diagnostics", { tab: "collection" })}">Check collection status</a></div></div>`;
+  return `<h1>Repository health</h1><div class="card stack-sm"><h2>No repository data yet</h2><p class="prose">Start the console with <code>--demo</code> for local fixture data, or configure <code>--org</code> / <code>--repo</code> and <code>GH_TOKEN</code> for live polling.</p><div class="flex-row"><a class="btn btn-secondary btn-sm" href="${target(q, "diagnostics", { tab: "collection" })}">Check collection status</a></div></div>`;
 }
 
 export function renderOverviewHub(

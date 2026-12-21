@@ -162,6 +162,10 @@ export function openOverlay(entry) {
   if (focusTarget instanceof HTMLElement) focusTarget.focus();
 }
 
+export function hasModalOverlay() {
+  return overlayStack.some((item) => item.modal);
+}
+
 export function closeOverlay(id, options = {}) {
   const idx = overlayStack.findIndex((item) => item.id === id);
   if (idx < 0) return false;

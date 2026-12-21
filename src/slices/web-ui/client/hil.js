@@ -8,6 +8,7 @@ import {
   setFormSummaryError,
   setSelectOptions,
   signalLabelDescription,
+  syncSignalActionAvailability,
   updateFeedforwardHint,
   validateOptionalIntInput,
   validateRequiredIntInput,
@@ -79,6 +80,7 @@ function syncWorkflowsForSelectedRepo() {
 function syncSignalChoices() {
   const repo = byId("hil-signal-repo")?.value ?? "";
   const kind = byId("hil-signal-kind")?.value ?? "issue";
+  syncSignalActionAvailability(byId("hil-signal-action"), kind);
   const isField = (byId("hil-signal-action")?.value ?? "add-label") === "set-field";
   const labelWrap = byId("hil-signal-label-wrap");
   const fieldWrap = byId("hil-signal-field-wrap");
@@ -128,7 +130,12 @@ function syncValidationState() {
     const hasRaw = numInput.value.trim().length > 0;
     const check = hasRaw ? validateRequiredIntInput(numInput, "Target number") : { ok: false };
     if (!hasRaw) setFieldError(numInput, "");
-    signalBtn.disabled = !sessionState.signal || !byId("hil-signal-repo")?.value || !check.ok;
+    const isField = (byId("hil-signal-action")?.value ?? "add-label") === "set-field";
+    const payloadOk = isField
+      ? Boolean(byId("hil-signal-field")?.value && byId("hil-signal-value")?.value)
+      : Boolean(byId("hil-signal-label")?.value);
+    signalBtn.disabled =
+      !sessionState.signal || !byId("hil-signal-repo")?.value || !check.ok || !payloadOk;
   }
 }
 

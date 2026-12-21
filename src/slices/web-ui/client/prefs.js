@@ -228,19 +228,41 @@ function renderPresetList() {
   }
 }
 
+function syncCustomizeWidgetRows(order) {
+  const popover = document.getElementById("customize-popover");
+  if (!popover) return;
+  const rows = [...popover.querySelectorAll("[data-widget-toggle]")]
+    .map((input) => ({
+      id: input.getAttribute("data-widget-toggle") ?? "",
+      row: input.closest(".between"),
+    }))
+    .filter((entry) => entry.id && entry.row);
+  const parent = rows[0]?.row?.parentElement;
+  if (!parent) return;
+  const byId = new Map(rows.map((entry) => [entry.id, entry.row]));
+  for (const id of order) {
+    const row = byId.get(id);
+    if (row) parent.appendChild(row);
+  }
+}
+
 function moveWidget(id, delta) {
   const container = document.querySelector("[data-overview-widgets]");
-  if (!container) return;
-  const order = [...container.querySelectorAll("[data-widget-id]")].map(
-    (w) => w.getAttribute("data-widget-id") ?? "",
-  );
+  const order = container
+    ? [...container.querySelectorAll("[data-widget-id]")].map(
+        (w) => w.getAttribute("data-widget-id") ?? "",
+      )
+    : [...document.querySelectorAll("#customize-popover [data-widget-toggle]")].map(
+        (w) => w.getAttribute("data-widget-toggle") ?? "",
+      );
   const idx = order.indexOf(id);
   const next = idx + delta;
   if (idx < 0 || next < 0 || next >= order.length) return;
   [order[idx], order[next]] = [order[next], order[idx]];
   currentPrefs.widgetOrder = order;
   writeStoredPrefs(currentPrefs);
-  applyOverviewWidgetPrefs(document, true);
+  syncCustomizeWidgetRows(order);
+  if (container) applyOverviewWidgetPrefs(document, true);
 }
 
 export function updatePref(key, value) {

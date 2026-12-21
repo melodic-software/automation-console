@@ -271,7 +271,7 @@ function renderApiHeadroomCard(vm: Model): string {
   }
   const used = Math.max(0, budget.limit - budget.remaining);
   const headroomRatio = budget.remaining / budget.limit;
-  const tone: MetricTone = headroomRatio < 0.15 ? "danger" : headroomRatio < 0.3 ? "warn" : "ok";
+  const tone: MetricTone = headroomRatio < 0.15 ? "danger" : headroomRatio < 0.35 ? "warn" : "ok";
   const meter = renderCapacityMeterSvg({
     used,
     limit: budget.limit,

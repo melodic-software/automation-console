@@ -3,7 +3,7 @@
  * to the loopback Web UI server (`StartDashboardServerOptions`).
  */
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
 
 import type { LifecycleEventStatus, LifecycleEventType } from "./shared/contracts/index.ts";
@@ -93,6 +93,10 @@ function buildVerdictDispatchMetadata(
   return { sequence, cycleCount, verdictStatus: verdict.status };
 }
 
+function createTraceparent(): string {
+  return `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+}
+
 function buildPrTransitionEvent(
   repoStatus: FleetStatusReport["repositories"][number],
   verdict: FleetStatusReport["repositories"][number]["verdicts"][number],
@@ -101,6 +105,7 @@ function buildPrTransitionEvent(
 ) {
   const repoSlug = toRouteSafeRepoSlug(repoStatus.repository);
   const mapped = eventTypeForPrStatus(verdict.status);
+  const prUrl = `https://github.com/${repoStatus.repository}/pull/${verdict.number}`;
   return {
     eventName: mapped.eventType,
     payload: {
@@ -108,20 +113,23 @@ function buildPrTransitionEvent(
       eventId: randomUUID(),
       eventType: mapped.eventType,
       timestamp: repoStatus.observedAt,
+      traceparent: createTraceparent(),
       repository: repoStatus.repository,
       stage: "pr-pipeline",
       status: mapped.lifecycleStatus,
       changeRef: {
         provider: "github",
         id: String(verdict.number),
-        url: `https://github.com/${repoStatus.repository}/pull/${verdict.number}`,
+        url: prUrl,
         headSha: verdict.headSha,
       },
       runRef: {
         id: `cycle-${cycleCount}-${repoSlug}-pr-${verdict.number}`,
+        url: prUrl,
         runner: "github-actions",
         attempt: 1,
       },
+      deepLinks: [{ label: `PR #${verdict.number}`, url: prUrl }],
       dispatchMetadata: buildVerdictDispatchMetadata(verdict, sequence, cycleCount),
     },
   };
@@ -166,14 +174,17 @@ export function bridgeDaemonEventsToSse(
         eventId: randomUUID(),
         eventType: "stage.failed",
         timestamp: err.observedAt,
+        traceparent: createTraceparent(),
         repository: "*",
         stage: "daemon-cycle",
         status: "failed",
         runRef: {
           id: `cycle-error-${sequence}`,
+          url: "https://github.com",
           runner: "github-actions",
           attempt: 1,
         },
+        deepLinks: [],
         dispatchMetadata: { message: err.message },
       },
       { eventName: "stage.failed" },

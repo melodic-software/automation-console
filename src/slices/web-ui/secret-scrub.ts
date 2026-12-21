@@ -76,7 +76,7 @@ function normalizeKeyName(key: string): string {
 /**
  * Determine whether an object property name denotes a secret or credential value.
  */
-export function isSensitiveKey(key: string): boolean {
+function isSensitiveKey(key: string): boolean {
   const norm = normalizeKeyName(key);
   if (!norm) return false;
   if (EXACT_SENSITIVE_KEYS.has(norm)) return true;
@@ -94,7 +94,8 @@ export function isSensitiveKey(key: string): boolean {
     norm.endsWith("secret") ||
     norm.endsWith("apikey") ||
     norm.endsWith("privatekey") ||
-    norm.endsWith("credentialvalue")
+    norm.endsWith("credentialvalue") ||
+    norm.endsWith("token")
   ) {
     return true;
   }
@@ -112,6 +113,24 @@ export function scrubSecretText(text: string): string {
   return out;
 }
 
+function scrubObject(
+  value: Record<string, unknown>,
+  seen: WeakSet<object>,
+  depth: number,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [rawKey, rawVal] of Object.entries(value)) {
+    const scrubbedKey = scrubSecretText(rawKey);
+    const safeKey = scrubbedKey === rawKey ? scrubbedKey : REDACTED_VALUE;
+    out[safeKey] = isSensitiveKey(rawKey)
+      ? rawVal === null || rawVal === undefined
+        ? rawVal
+        : REDACTED_VALUE
+      : scrubNode(rawVal, seen, depth + 1);
+  }
+  return out;
+}
+
 function scrubNode(value: unknown, seen: WeakSet<object>, depth: number): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "string") return scrubSecretText(value);
@@ -120,23 +139,10 @@ function scrubNode(value: unknown, seen: WeakSet<object>, depth: number): unknow
   if (value instanceof Date) return value.toISOString();
   if (seen.has(value)) return "[Circular]";
   seen.add(value);
-
   try {
-    if (Array.isArray(value)) {
-      return value.map((item) => scrubNode(item, seen, depth + 1));
-    }
-
-    const out: Record<string, unknown> = {};
-    for (const [rawKey, rawVal] of Object.entries(value)) {
-      const scrubbedKey = scrubSecretText(rawKey);
-      const safeKey = scrubbedKey === rawKey ? scrubbedKey : `${REDACTED_VALUE}`;
-      if (isSensitiveKey(rawKey)) {
-        out[safeKey] = rawVal === null || rawVal === undefined ? rawVal : REDACTED_VALUE;
-      } else {
-        out[safeKey] = scrubNode(rawVal, seen, depth + 1);
-      }
-    }
-    return out;
+    return Array.isArray(value)
+      ? value.map((item) => scrubNode(item, seen, depth + 1))
+      : scrubObject(value as Record<string, unknown>, seen, depth);
   } finally {
     seen.delete(value);
   }

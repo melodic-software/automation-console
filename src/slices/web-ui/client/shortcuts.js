@@ -1,4 +1,4 @@
-import { closeOverlay, isOverlayOpen, openOverlay } from "./overlays.js";
+import { closeOverlay, hasModalOverlay, isOverlayOpen, openOverlay } from "./overlays.js";
 
 const GO_HUB_MAP = Object.freeze({
   o: "overview",
@@ -21,6 +21,7 @@ function isEditableTarget(target) {
     tag === "INPUT" ||
     tag === "TEXTAREA" ||
     tag === "SELECT" ||
+    target.isContentEditable ||
     target.hasAttribute("contenteditable")
   );
 }
@@ -70,7 +71,7 @@ function handleKeydown(ev) {
     disarmChord();
     return;
   }
-  if (document.querySelector("dialog[open]") && ev.key !== "?") return;
+  if ((document.querySelector("dialog[open]") || hasModalOverlay()) && ev.key !== "?") return;
 
   const key = ev.key;
   if (chordArmed) {

@@ -113,7 +113,11 @@ export function renderCollectionPopover(vm: Model, q: Query, csrfToken?: string)
         '<button class="btn btn-danger btn-sm" name="enabled" value="off">Pause collection</button>',
         csrfToken,
       )
-    : "";
+    : settingsForm(
+        q,
+        '<button class="btn btn-primary btn-sm" name="enabled" value="on">Resume collection</button>',
+        csrfToken,
+      );
   const intervalForm = settingsForm(
     q,
     `<label>Poll interval<select class="field-select" name="interval">${options}</select></label><button class="btn btn-secondary btn-sm">Save interval</button>`,

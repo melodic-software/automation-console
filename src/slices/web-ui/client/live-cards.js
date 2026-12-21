@@ -196,6 +196,11 @@ export function populateRunCard(card, run, formatTimes) {
   formatTimes?.(card);
 }
 
+function extractPrefillNumber(ev) {
+  const raw = String(ev.changeRef?.id ?? ev.workItemRef?.id ?? "");
+  return raw.includes("#") ? (raw.split("#").at(-1) ?? "") : raw;
+}
+
 function buildEventLinks(ev, onPrefillHil) {
   const links = makeEl("div", "live-links");
   const runId = String(ev?.runRef?.id ?? "");
@@ -215,7 +220,7 @@ function buildEventLinks(ev, onPrefillHil) {
     const prefill = {
       repository: ev.repository ?? "",
       targetKind: ev.changeRef ? "pull_request" : "issue",
-      targetNumber: ev.changeRef?.id ?? ev.workItemRef?.id ?? "",
+      targetNumber: extractPrefillNumber(ev),
     };
     hilBtn.addEventListener("click", () => onPrefillHil?.(prefill));
     links.appendChild(hilBtn);
@@ -232,7 +237,7 @@ function buildEventLinks(ev, onPrefillHil) {
 export function buildEventCard(ev, { visible, onPrefillHil }) {
   const badgeInfo = describeTransitionBadge(ev);
   const tone =
-    ev.status === "failed"
+    normalizeRunStatusBucket(ev.status) === "failed"
       ? "danger"
       : ev.status === "waiting-human" && !badgeInfo.stale
         ? "warn"

@@ -185,6 +185,23 @@ async function refreshFormCsrf(form) {
   return true;
 }
 
+function syncScopeAndFooterChrome(doc) {
+  const nextScope = doc.querySelector("[data-scope-select]");
+  const curScope = document.querySelector("[data-scope-select]");
+  if (nextScope instanceof HTMLSelectElement && curScope instanceof HTMLSelectElement) {
+    const selected = curScope.value;
+    curScope.replaceChildren(...[...nextScope.childNodes].map((n) => document.adoptNode(n)));
+    if (selected) curScope.value = selected;
+  }
+  const nextRailFooter = doc.querySelector(".rail-footer");
+  const curRailFooter = document.querySelector(".rail-footer");
+  if (nextRailFooter && curRailFooter) {
+    curRailFooter.replaceChildren(
+      ...[...nextRailFooter.childNodes].map((n) => document.adoptNode(n)),
+    );
+  }
+}
+
 async function refreshCollectionChrome() {
   try {
     const res = await fetch(window.location.href, {
@@ -210,6 +227,7 @@ async function refreshCollectionChrome() {
     if (nextBanner && curBanner) curBanner.replaceWith(document.adoptNode(nextBanner));
     else if (nextBanner) document.querySelector(".shell")?.before(document.adoptNode(nextBanner));
     else curBanner?.remove();
+    syncScopeAndFooterChrome(doc);
   } catch {
     void 0;
   }

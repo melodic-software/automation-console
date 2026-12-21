@@ -7,6 +7,8 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { buildHttpErrorPayload } from "./http-errors.ts";
+
 const DEFAULT_CLIENT_DIR = path.resolve(import.meta.dirname, "client");
 const CSS_TYPE = "text/css; charset=utf-8";
 const JS_TYPE = "application/javascript; charset=utf-8";
@@ -70,7 +72,7 @@ function notFoundAsset(): ClientAssetResponse {
   return {
     status: 404,
     contentType: JSON_TYPE,
-    body: JSON.stringify({ error: "Not Found" }),
+    body: JSON.stringify(buildHttpErrorPayload({ code: "NOT_FOUND", message: "Not Found" })),
   };
 }
 
