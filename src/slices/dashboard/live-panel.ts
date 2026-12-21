@@ -135,7 +135,10 @@ export function renderLiveConsoleSection(
     <div class="card stack-sm">
       <div class="between">
         <h2>Stage transitions</h2>
-        <button type="button" id="events-jump-pill" class="btn btn-primary btn-sm" hidden>New events</button>
+        <div class="flex-row">
+          <button type="button" id="events-jump-pill" class="btn btn-primary btn-sm" hidden>New events</button>
+          <button type="button" id="clear-events-btn" class="btn btn-ghost btn-sm">Clear</button>
+        </div>
       </div>
       <div id="live-events-list" class="live-events" tabindex="0" role="region" aria-label="Stage transitions" aria-live="polite" aria-busy="false">
         <p class="note">Waiting for live lifecycle events…</p>
@@ -156,6 +159,8 @@ export function renderLiveConsoleSection(
           <option value="waiting-human">Waiting human</option>
           <option value="running">Running</option>
           <option value="completed">Completed</option>
+          <option value="skipped">Skipped</option>
+          <option value="cancelled">Cancelled</option>
         </select>
       </div>
       <div id="runs-list" class="live-events" tabindex="0" role="region" aria-label="Discovered runs">

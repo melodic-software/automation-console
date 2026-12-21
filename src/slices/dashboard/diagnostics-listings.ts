@@ -62,8 +62,9 @@ function buildTraceSpanRow(
   const label = formatSpanLabel(s.name, s.lane, s.stage);
   const outcomeLabel = statusBadgeLabel(s.status);
   const tone = spanTone(s.status);
+  const inspectRepoAttr = assigned ? ` data-inspect-repo="${esc(assigned)}"` : "";
   const inspectBtn = s.runId
-    ? `<button type="button" class="btn btn-secondary btn-sm" data-inspect-run="${esc(s.runId)}" data-inspect-mode="transcript">Inspect</button>`
+    ? `<button type="button" class="btn btn-secondary btn-sm" data-inspect-run="${esc(s.runId)}"${inspectRepoAttr} data-inspect-mode="transcript">Inspect</button>`
     : '<span class="muted">None</span>';
   const elapsedCell =
     s.durationMs === null

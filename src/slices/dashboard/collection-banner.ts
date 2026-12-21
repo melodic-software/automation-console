@@ -93,7 +93,14 @@ export function renderCollectionPopover(vm: Model, q: Query, csrfToken?: string)
   const synced = vm.snapshot.collector?.completedAt ?? vm.observedAt;
   const cycle = vm.snapshot.collector?.cycleCount ?? 0;
   const meta = collectionStateMeta(c);
-  const refreshRow = `<div class="flex-row"><a class="btn btn-secondary btn-sm" href="${url(q)}">Refresh now</a><span id="snapshot-stale-pill" class="badge badge-warn" hidden>New data available</span></div>`;
+  const refreshAction = c
+    ? settingsForm(
+        q,
+        '<button class="btn btn-secondary btn-sm" name="action" value="refresh">Refresh now</button>',
+        csrfToken,
+      )
+    : `<a class="btn btn-secondary btn-sm" href="${url(q)}">Refresh now</a>`;
+  const refreshRow = `<div class="flex-row">${refreshAction}<span id="snapshot-stale-pill" class="badge badge-warn" hidden>New data available</span></div>`;
 
   if (!c) {
     return `<div class="between"><div><p class="pop-title" id="live-popover-title">Snapshot status</p><small>Observed ${renderTimeTag(synced)}</small></div>${renderBadge(meta.label, meta.tone)}</div>${renderBudgetSummary(vm)}${refreshRow}`;

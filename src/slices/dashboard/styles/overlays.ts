@@ -28,7 +28,7 @@ export const OVERLAYS_CSS = `
   @starting-style {
     .popover:not([hidden]) { opacity: 0; transform: translateY(-4px) scale(0.98); }
   }
-  .popover[data-transitioning="exiting"] { opacity: 0; transform: translateY(-4px) scale(0.98); transition-duration: var(--dur-exit); transition-timing-function: var(--motion-in); }
+  .popover[data-transitioning="exiting"] { opacity: 0; transform: translateY(-4px) scale(0.98); pointer-events: none; transition-duration: var(--dur-exit); transition-timing-function: var(--motion-in); }
   .pop-title { font-size: var(--text-base); font-weight: var(--fw-semibold); color: var(--text-primary); }
   .pop-section { display: grid; gap: var(--space-2); }
   .pop-label { font-size: var(--text-xs); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
@@ -114,7 +114,7 @@ export const OVERLAYS_CSS = `
   @starting-style {
     .drawer-backdrop:not([hidden]) { opacity: 0; }
   }
-  .drawer-backdrop[data-transitioning="exiting"] { opacity: 0; transition-duration: var(--dur-exit); transition-timing-function: var(--motion-in); }
+  .drawer-backdrop[data-transitioning="exiting"] { opacity: 0; pointer-events: none; transition-duration: var(--dur-exit); transition-timing-function: var(--motion-in); }
   .drawer {
     position: fixed;
     inset-block: 0;
@@ -136,7 +136,7 @@ export const OVERLAYS_CSS = `
     .drawer:not([hidden]) { opacity: 0; transform: translateX(24px); }
     :dir(rtl) .drawer:not([hidden]) { opacity: 0; transform: translateX(-24px); }
   }
-  .drawer[data-transitioning="exiting"] { opacity: 0; transform: translateX(24px); transition-duration: var(--dur-exit); transition-timing-function: var(--motion-in); }
+  .drawer[data-transitioning="exiting"] { opacity: 0; transform: translateX(24px); pointer-events: none; transition-duration: var(--dur-exit); transition-timing-function: var(--motion-in); }
   :dir(rtl) .drawer[data-transitioning="exiting"] { transform: translateX(-24px); }
   @media (max-width: 60rem) {
     .rail { transition: transform var(--dur-enter) var(--motion-out), display var(--dur-exit) allow-discrete; }

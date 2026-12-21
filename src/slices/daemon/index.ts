@@ -48,6 +48,12 @@ export {
   fetchRepoSnapshot,
 } from "./repo-snapshot-fetcher.ts";
 export {
+  createGitHubRunJobsFetcher,
+  type FetchRunJobsFn,
+  type RemoteRunJob,
+  type RemoteRunStep,
+} from "./run-jobs-fetcher.ts";
+export {
   buildSnapshotPrCiHoldEvents,
   createTelemetryCollector,
   mapClosedPrsToEvents,

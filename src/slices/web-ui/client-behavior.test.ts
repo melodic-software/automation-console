@@ -29,6 +29,12 @@ interface SparklineTooltipModule {
 }
 
 interface LiveCardsModule {
+  readonly normalizeRunStatusBucket: (status: unknown) => string;
+  readonly statusTone: (status: unknown) => string;
+  readonly buildInspectorResultSummary: (resObj: Record<string, unknown>) => {
+    readonly summary: FakeDomNode;
+    readonly links: FakeDomNode;
+  };
   readonly describeTransitionBadge: (
     ev: { readonly status?: string; readonly timestamp?: string },
     nowMs?: number,
@@ -96,6 +102,9 @@ class FakeElement {
 
   setAttribute(k: string, v: string): void {
     this.attrs.set(k, v);
+  }
+  removeAttribute(k: string): void {
+    this.attrs.delete(k);
   }
   getAttribute(k: string): string | null {
     return this.attrs.get(k) ?? null;
@@ -409,6 +418,36 @@ test("live-cards.js ages stale active transitions, shortens Inspect button label
       (n) => n.tagName === "BUTTON" && n.textContent === "Result" && !n.disabled,
     );
     assert.ok(enabledResultBtn);
+    assert.equal(enabledResultBtn.getAttribute("data-inspect-repo"), "acme/app");
+
+    assert.equal(liveCardsMod.normalizeRunStatusBucket("failure"), "failed");
+    assert.equal(liveCardsMod.normalizeRunStatusBucket("timed_out"), "failed");
+    assert.equal(liveCardsMod.normalizeRunStatusBucket("success"), "completed");
+    assert.equal(liveCardsMod.normalizeRunStatusBucket("pass"), "completed");
+    assert.equal(liveCardsMod.normalizeRunStatusBucket("skip"), "skipped");
+    assert.equal(liveCardsMod.normalizeRunStatusBucket("cancellation"), "cancelled");
+    assert.equal(liveCardsMod.statusTone("failure"), "danger");
+    assert.equal(liveCardsMod.statusTone("success"), "ok");
+    assert.equal(liveCardsMod.statusTone("skip"), "neutral");
+
+    const built = liveCardsMod.buildInspectorResultSummary({
+      status: "failure",
+      stage: "pr-pipeline",
+      repository: "acme/app",
+      source: "github-actions",
+      jobCount: 3,
+      spanCount: 2,
+      runUrl: "https://github.com/acme/app/actions/runs/50821117742",
+    });
+    const summaryText = collectNodes(built.summary)
+      .map((n) => n.textContent)
+      .join(" ");
+    assert.match(summaryText, /acme\/app/u);
+    assert.match(summaryText, /GitHub Actions \+ telemetry/u);
+    assert.match(summaryText, /GitHub Jobs/u);
+    const linkNodes = collectNodes(built.links).filter((n) => n.tagName === "A");
+    assert.equal(linkNodes.length, 1);
+    assert.equal(linkNodes[0]?.textContent, "GitHub Run");
   } finally {
     g.document = prevDoc;
   }

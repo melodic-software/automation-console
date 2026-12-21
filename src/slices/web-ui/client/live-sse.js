@@ -1,4 +1,4 @@
-import { buildEventCard, populateRunCard } from "./live-cards.js";
+import { buildEventCard, normalizeRunStatusBucket, populateRunCard } from "./live-cards.js";
 import { byId, makeBtn, makeEl, setHidden } from "./overlays.js";
 
 const MAX_EVENTS = 50;
@@ -51,7 +51,10 @@ function filterVisibleRuns(runs) {
   const st = (byId("runs-status-filter")?.value ?? "").trim().toLowerCase();
   return runs.filter((r) => {
     if (!matchesRepoFilter(r.repository ?? "")) return false;
-    if (st && String(r.status ?? "").toLowerCase() !== st) return false;
+    if (st) {
+      const rawSt = String(r.status ?? "").toLowerCase();
+      if (rawSt !== st && normalizeRunStatusBucket(rawSt) !== st) return false;
+    }
     const hay = `${r.runId} ${r.repository ?? ""} ${r.stage ?? ""} ${r.model ?? ""}`.toLowerCase();
     return !q || hay.includes(q);
   });
@@ -280,6 +283,11 @@ export function initLiveSse(hooks = {}) {
     const t = ev.target instanceof Element ? ev.target : null;
     if (!t) return;
     if (t.closest("#refresh-runs-btn, #live-refresh-runs")) return void refreshRunsNow();
+    if (t.closest("#clear-events-btn")) {
+      cachedEvents = [];
+      renderEventList();
+      return;
+    }
     if (!t.closest("#events-jump-pill")) return;
     const list = byId("live-events-list");
     if (list) list.scrollTop = 0;

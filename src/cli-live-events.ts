@@ -68,6 +68,65 @@ function eventTypeForPrStatus(status: string): {
   return { eventType: "stage.progressed", lifecycleStatus: "running" };
 }
 
+function buildVerdictDispatchMetadata(
+  verdict: FleetStatusReport["repositories"][number]["verdicts"][number],
+  sequence: number,
+  cycleCount: number,
+): Record<string, unknown> {
+  if (verdict.status === "BLOCKED") {
+    return {
+      sequence,
+      cycleCount,
+      verdictStatus: verdict.status,
+      tier: verdict.tier,
+      reasons: verdict.reasons,
+    };
+  }
+  if (verdict.status === "WAITING") {
+    return {
+      sequence,
+      cycleCount,
+      verdictStatus: verdict.status,
+      pendingChecks: verdict.pendingChecks,
+    };
+  }
+  return { sequence, cycleCount, verdictStatus: verdict.status };
+}
+
+function buildPrTransitionEvent(
+  repoStatus: FleetStatusReport["repositories"][number],
+  verdict: FleetStatusReport["repositories"][number]["verdicts"][number],
+  sequence: number,
+  cycleCount: number,
+) {
+  const repoSlug = toRouteSafeRepoSlug(repoStatus.repository);
+  const mapped = eventTypeForPrStatus(verdict.status);
+  return {
+    eventName: mapped.eventType,
+    payload: {
+      schemaVersion: 1,
+      eventId: randomUUID(),
+      eventType: mapped.eventType,
+      timestamp: repoStatus.observedAt,
+      repository: repoStatus.repository,
+      stage: "pr-pipeline",
+      status: mapped.lifecycleStatus,
+      changeRef: {
+        provider: "github",
+        id: String(verdict.number),
+        url: `https://github.com/${repoStatus.repository}/pull/${verdict.number}`,
+        headSha: verdict.headSha,
+      },
+      runRef: {
+        id: `cycle-${cycleCount}-${repoSlug}-pr-${verdict.number}`,
+        runner: "github-actions",
+        attempt: 1,
+      },
+      dispatchMetadata: buildVerdictDispatchMetadata(verdict, sequence, cycleCount),
+    },
+  };
+}
+
 /**
  * Subscribe to daemon `update` and `cycle-error` events and emit normalized SSE
  * transitions whenever repository PR states change or a cycle error occurs.
@@ -83,7 +142,6 @@ export function bridgeDaemonEventsToSse(
     const cycleCount = state.collector?.cycleCount ?? 0;
     const activeKeys = new Set<string>();
     for (const repoStatus of state.status.repositories) {
-      const repoSlug = toRouteSafeRepoSlug(repoStatus.repository);
       for (const verdict of repoStatus.verdicts) {
         const key = `${repoStatus.repository}#${verdict.number}`;
         activeKeys.add(key);
@@ -91,34 +149,8 @@ export function bridgeDaemonEventsToSse(
         if (lastVerdictState.get(key) === signature) continue;
         lastVerdictState.set(key, signature);
         sequence += 1;
-        const mapped = eventTypeForPrStatus(verdict.status);
-        publishEvent(
-          {
-            schemaVersion: 1,
-            eventId: randomUUID(),
-            eventType: mapped.eventType,
-            timestamp: repoStatus.observedAt,
-            repository: repoStatus.repository,
-            stage: "pr-pipeline",
-            status: mapped.lifecycleStatus,
-            changeRef: {
-              provider: "github",
-              id: String(verdict.number),
-              headSha: verdict.headSha,
-            },
-            runRef: {
-              id: `cycle-${cycleCount}-${repoSlug}-pr-${verdict.number}`,
-              runner: "github-actions",
-              attempt: 1,
-            },
-            dispatchMetadata: {
-              sequence,
-              cycleCount,
-              verdictStatus: verdict.status,
-            },
-          },
-          { eventName: mapped.eventType },
-        );
+        const transition = buildPrTransitionEvent(repoStatus, verdict, sequence, cycleCount);
+        publishEvent(transition.payload, { eventName: transition.eventName });
       }
     }
     for (const existingKey of lastVerdictState.keys()) {

@@ -78,6 +78,7 @@ interface SettingsPostOptions {
   readonly port: number;
   readonly csrfToken: string;
   readonly apply: (change: CollectionSettingsUpdate) => void;
+  readonly onRefresh?: (() => void) | undefined;
   readonly sendError: (
     statusCode: number,
     code: HttpErrorCode,
@@ -132,6 +133,15 @@ function processSettingsBody(
       "Forbidden (missing or invalid CSRF token)",
       "Include _csrf form field or X-Console-Token header from GET /api/session.",
     );
+    return;
+  }
+  if (form.get("action") === "refresh") {
+    options.onRefresh?.();
+    if (wantsJson && options.sendJson) {
+      options.sendJson(200, { ok: true, refreshed: true, returnPath });
+      return;
+    }
+    options.redirect(wantsHtml ? appendFlashParam(returnPath, "refresh-started") : returnPath);
     return;
   }
   if (!applySettingsChange(body, returnPath, wantsHtml, options)) return;

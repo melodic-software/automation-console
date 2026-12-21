@@ -195,6 +195,10 @@ export async function startLiveMonitorServer(
       updateCollection: (change) => {
         daemon.updateSettings(change);
       },
+      triggerRefresh: () => {
+        daemon.triggerEvent("manual-refresh");
+      },
+      fetchRunJobs: daemon.fetchRunJobs,
       ...buildLiveServerExtensions(opts),
     });
   } catch (error) {

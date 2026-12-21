@@ -5,7 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { handleRunArtifactsRoute, parseValidRunId, RUN_ID_PATTERN } from "./run-artifacts-route.ts";
+import { analyzeBottlenecks } from "../bottlenecks/index.ts";
+import { computeFleetStatus } from "../status/index.ts";
+import {
+  handleRunArtifactsRoute,
+  handleRunArtifactsRouteAsync,
+  parseValidRunId,
+  RUN_ID_PATTERN,
+} from "./run-artifacts-route.ts";
 import { readBoundedUtf8, readLifecycleEventsFromFile } from "./run-artifacts-store.ts";
 
 function startArtifactsServer(options: {
@@ -374,4 +381,194 @@ test("readBoundedUtf8 reads empty, full, head-truncated, and tail-truncated file
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-demand GitHub Actions jobs without --artifacts-dir", async () => {
+  const observedAt = "2026-12-21T09:00:00Z";
+  const snapshot = {
+    status: computeFleetStatus([], { observedAt }),
+    bottlenecks: analyzeBottlenecks({ observedAt }),
+    recentRuns: [
+      {
+        runId: "50825394856",
+        repository: "acme/web",
+        stage: "pull-request-review",
+        status: "failure",
+        model: "claude-opus-5-5",
+        recordedAt: observedAt,
+        durationMs: 42_000,
+        costUsd: 0.45,
+        entityKind: "pr" as const,
+        entityId: "42",
+      },
+    ],
+    traces: {
+      schemaVersion: 1 as const,
+      observedAt,
+      traces: [
+        {
+          traceId: "a".repeat(32),
+          entityKind: "pr",
+          entityId: "42",
+          spanCount: 2,
+          spans: [
+            {
+              spanId: "1".repeat(16),
+              parentSpanId: null,
+              name: "automation.code-review",
+              stage: "pr-pipeline",
+              lane: "code-review",
+              status: "pass",
+              durationMs: 20_000,
+              recordedAt: "2026-12-21T08:59:00Z",
+              repository: "acme/web",
+              runId: "50825394856",
+            },
+            {
+              spanId: "2".repeat(16),
+              parentSpanId: null,
+              name: "automation.security-review",
+              stage: "pr-pipeline",
+              lane: "security-review",
+              status: "failure",
+              durationMs: 22_000,
+              recordedAt: observedAt,
+              repository: "acme/web",
+              runId: "50825394856",
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  const snapTx = handleRunArtifactsRoute("/api/runs/50825394856/transcript", {
+    getSnapshot: () => snapshot,
+  });
+  assert.equal(snapTx?.status, 200);
+  assert.equal(snapTx?.body.source, "snapshot-telemetry");
+  const snapLines = snapTx?.body.transcript as {
+    readonly kind: string;
+    readonly toolName?: string;
+  }[];
+  assert.ok(snapLines.length >= 3);
+  assert.ok(snapLines.some((l) => l.kind === "tool" && l.toolName === "code-review"));
+  assert.ok(snapLines.some((l) => l.kind === "error"));
+
+  const snapRes = handleRunArtifactsRoute("/api/runs/50825394856/result", {
+    getSnapshot: () => snapshot,
+  });
+  assert.equal(snapRes?.status, 200);
+  const resPayload = snapRes?.body.result as {
+    readonly repository: string;
+    readonly spanCount: number;
+    readonly cost: { readonly amountUsd: number };
+    readonly runUrl: string;
+  };
+  assert.equal(resPayload.repository, "acme/web");
+  assert.equal(resPayload.spanCount, 2);
+  assert.equal(resPayload.cost.amountUsd, 0.45);
+  assert.equal(resPayload.runUrl, "https://github.com/acme/web/actions/runs/50825394856");
+
+  const listResp = handleRunArtifactsRoute("/api/runs", { getSnapshot: () => snapshot });
+  assert.ok(listResp);
+  const listed = (
+    listResp.body.runs as {
+      readonly runId: string;
+      readonly hasTranscript: boolean;
+      readonly hasResult: boolean;
+    }[]
+  )[0];
+  assert.equal(listed?.runId, "50825394856");
+  assert.equal(listed?.hasTranscript, true);
+  assert.equal(listed?.hasResult, true);
+
+  const cycleEvents = [
+    {
+      id: "ev-cycle-1",
+      eventName: "human.action_required",
+      data: {
+        eventId: "ev-cycle-1",
+        eventType: "human.action_required",
+        timestamp: observedAt,
+        repository: "acme/web",
+        stage: "pr-pipeline",
+        status: "waiting-human",
+        changeRef: { provider: "github", id: "42", headSha: "abcdef1234567" },
+        runRef: { id: "cycle-1-acme-web-pr-42", runner: "github-actions", attempt: 1 },
+        dispatchMetadata: { verdictStatus: "BLOCKED", reasons: ["CI failed"] },
+      },
+    },
+  ];
+  const cycleTx = handleRunArtifactsRoute("/api/runs/cycle-1-acme-web-pr-42/transcript", {
+    getSnapshot: () => snapshot,
+    getBufferedEvents: () => cycleEvents,
+  });
+  assert.ok(cycleTx);
+  assert.equal(cycleTx.status, 200);
+  assert.ok((cycleTx.body.transcript as unknown[]).length >= 2);
+  const cycleRes = handleRunArtifactsRoute("/api/runs/cycle-1-acme-web-pr-42/result", {
+    getSnapshot: () => snapshot,
+    getBufferedEvents: () => cycleEvents,
+  });
+  assert.equal(cycleRes?.status, 200);
+  assert.equal(
+    (cycleRes?.body.result as { readonly changeRef?: { readonly url?: string } })?.changeRef?.url,
+    "https://github.com/acme/web/pull/42",
+  );
+
+  const remoteTx = await handleRunArtifactsRouteAsync(
+    "/api/runs/50821117742/transcript",
+    {
+      getSnapshot: () => snapshot,
+      fetchRunJobs: async (repo, runId) => {
+        assert.equal(repo, "acme/web");
+        assert.equal(runId, "50821117742");
+        return [
+          {
+            id: 77,
+            name: "Run Checks",
+            status: "completed",
+            conclusion: "failure",
+            startedAt: "2026-12-21T09:00:00Z",
+            completedAt: "2026-12-21T09:01:00Z",
+            runnerName: "melo-desk-001",
+            htmlUrl: "https://github.com/acme/web/actions/runs/50821117742/job/77",
+            steps: [
+              {
+                number: 1,
+                name: "Set up job",
+                status: "completed",
+                conclusion: "success",
+                startedAt: "2026-12-21T09:00:00Z",
+                completedAt: "2026-12-21T09:00:02Z",
+              },
+              {
+                number: 2,
+                name: "Unit tests",
+                status: "completed",
+                conclusion: "failure",
+                startedAt: "2026-12-21T09:00:02Z",
+                completedAt: "2026-12-21T09:00:58Z",
+              },
+            ],
+          },
+        ];
+      },
+    },
+    new URLSearchParams("tail=1&repo=acme/web"),
+  );
+  assert.equal(remoteTx?.status, 200);
+  assert.equal(remoteTx?.body.source, "github-actions");
+  const remoteLines = remoteTx?.body.transcript as {
+    readonly kind: string;
+    readonly text?: string;
+  }[];
+  assert.ok(remoteLines.some((l) => l.kind === "error" && l.text?.includes("Unit tests")));
+  assert.ok(remoteLines.some((l) => l.kind === "message" && l.text?.includes("Set up job")));
+
+  const stillMissing = await handleRunArtifactsRouteAsync("/api/runs/nonexistent-99/transcript", {
+    getSnapshot: () => snapshot,
+  });
+  assert.equal(stillMissing?.status, 404);
 });
