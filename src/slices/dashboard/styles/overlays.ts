@@ -144,15 +144,16 @@ export const OVERLAYS_CSS = `
     @starting-style {
       .rail.open, .rail[data-open="true"] { transform: translateX(-104%); }
       :dir(rtl) .rail.open, :dir(rtl) .rail[data-open="true"] { transform: translateX(104%); }
-      .rail-backdrop.open { opacity: 0; }
+      .rail-backdrop.open, .rail-backdrop[data-open="true"] { opacity: 0; }
     }
   }
   .drawer-head { padding: var(--space-4) var(--space-5); border-block-end: var(--border-w) solid var(--border); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
   .drawer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font: var(--fw-medium) var(--text-xs)/1.4 var(--font-mono); color: var(--text-muted); margin-block-start: var(--space-1); }
   .meta-chip { display: inline-flex; align-items: center; padding: 0.08rem var(--space-2); border-radius: var(--radius-xs); background: var(--surface-elevated); border: var(--border-w) solid var(--border); white-space: nowrap; }
-  .inspector-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-2) var(--space-4); padding: var(--space-3); border-radius: var(--radius-sm); background: var(--surface-elevated); border: var(--border-w) solid var(--border); }
+  .inspector-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-3) var(--space-4); padding: var(--space-3); border-radius: var(--radius-sm); background: var(--surface-elevated); border: var(--border-w) solid var(--border); }
+  .inspector-summary .kv-pair { display: grid; gap: 2px; min-width: 0; align-content: start; }
   .inspector-summary dt { font-size: var(--text-xs); color: var(--text-muted); }
-  .inspector-summary dd { font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .inspector-summary dd { font-size: var(--text-sm); font-weight: var(--fw-semibold); overflow-wrap: break-word; min-width: 0; }
   .drawer-toolbar { padding: var(--space-3) var(--space-5); border-block-end: var(--border-w) solid var(--border); background: var(--surface-elevated); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
   .drawer-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4) var(--space-5); display: grid; gap: var(--space-2); align-content: start; }
   .tx-line {
@@ -206,13 +207,15 @@ export const OVERLAYS_CSS = `
   .cmd-input-row:focus-within { border-block-end-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
   .cmd-input-row input { flex: 1; border: 0; background: transparent; min-height: 2rem; padding: 0; }
   .cmd-input-row input:focus-visible { outline: none; box-shadow: none; }
-  .cmd-results { overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2); display: grid; gap: var(--space-1); max-height: 54dvh; }
+  .cmd-results { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); max-height: 54dvh; }
   .cmdk-item, .cmd-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     min-height: 2.35rem;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);

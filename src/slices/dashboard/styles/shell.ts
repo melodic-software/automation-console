@@ -56,7 +56,7 @@ export const SHELL_CSS = `
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 0 2px var(--bg); }
   :target, [tabindex="-1"]:focus { scroll-margin-top: calc(var(--topbar-h) + var(--space-8)); }
   @supports (text-box-trim: trim-both) {
-    .badge, .signal, .btn, .kbd, .kpi-tile-val, .live-pill { text-box-trim: trim-both; text-box-edge: cap alphabetic; }
+    .badge, .signal, .kbd, .kpi-tile-val, .live-pill { text-box-trim: trim-both; text-box-edge: cap alphabetic; }
   }
   .sr-only {
     position: absolute;
@@ -278,7 +278,7 @@ export const SHELL_CSS = `
     }
     :dir(rtl) .rail { transform: translateX(104%); }
     .rail.open, .rail[data-open="true"] { transform: translateX(0); }
-    .rail-backdrop.open { display: block; position: fixed; inset: 0; z-index: var(--z-backdrop); background: var(--scrim-bg); }
+    .rail-backdrop.open, .rail-backdrop[data-open="true"] { display: block; position: fixed; inset: 0; z-index: var(--z-backdrop); background: var(--scrim-bg); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
   }
   @media (max-width: 36rem) {
     .topbar { padding-inline: calc(var(--space-2) + env(safe-area-inset-left, 0px)) calc(var(--space-2) + env(safe-area-inset-right, 0px)); gap: var(--space-2); }

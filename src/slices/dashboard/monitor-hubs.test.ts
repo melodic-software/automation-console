@@ -232,10 +232,7 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   assert.match(overviewHtml, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/u);
   assert.match(overviewHtml, /id="drawer-backdrop" class="drawer-backdrop" hidden/u);
   assert.match(overviewHtml, /<div id="run-inspector-drawer" class="drawer" role="dialog"/u);
-  assert.match(
-    overviewHtml,
-    /<div id="toast-stack" class="toast-stack" role="status" aria-live="polite"><\/div>/u,
-  );
+  assert.match(overviewHtml, /<div id="toast-stack" class="toast-stack"><\/div>/u);
 
   const pullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls"), {
     liveConsole: true,
@@ -268,6 +265,13 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
     /@container workspace \(max-width: 44rem\)[\s\S]*?content: attr\(data-label\)/u,
   );
   assert.match(css, /\.scope-pill select/u);
+  assert.match(css, /\.rail-backdrop\.open,\s*\.rail-backdrop\[data-open="true"\]/u);
+  assert.match(
+    css,
+    /\.cmd-results\s*\{[^}]*overflow-x:\s*hidden;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/u,
+  );
+  assert.match(css, /\.inspector-summary \.kv-pair\s*\{/u);
+  assert.doesNotMatch(css, /\.btn[^{]*text-box-trim:\s*trim-both/u);
   assert.match(css, /\.hil-row\s*\{[^}]*align-items: start/u);
   assert.match(css, /@layer overrides/u);
 

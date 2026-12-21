@@ -86,7 +86,7 @@ function hideWithTransition(el) {
     el.hidden = true;
     return;
   }
-  el.dataset.transitioning = "true";
+  el.dataset.transitioning = "exiting";
   const finish = () => {
     delete el.dataset.transitioning;
     el.hidden = true;
@@ -194,9 +194,15 @@ export function setMobileNavOpen(open) {
   const toggle = byId("mobile-nav-toggle");
   const backdrop = document.querySelector(".rail-backdrop");
   const flag = open ? "true" : "false";
-  if (nav instanceof HTMLElement) nav.dataset.open = flag;
+  if (nav instanceof HTMLElement) {
+    nav.dataset.open = flag;
+    nav.classList.toggle("open", open);
+  }
   toggle?.setAttribute("aria-expanded", flag);
-  if (backdrop instanceof HTMLElement) backdrop.dataset.open = flag;
+  if (backdrop instanceof HTMLElement) {
+    backdrop.dataset.open = flag;
+    backdrop.classList.toggle("open", open);
+  }
 
   const prev = removeStackEntry("mobile-nav");
   if (!open) {
@@ -212,8 +218,12 @@ export function setMobileNavOpen(open) {
     trigger: toggle instanceof HTMLElement ? toggle : null,
     onClose: () => {
       nav.dataset.open = "false";
+      nav.classList.remove("open");
       toggle?.setAttribute("aria-expanded", "false");
-      if (backdrop instanceof HTMLElement) backdrop.dataset.open = "false";
+      if (backdrop instanceof HTMLElement) {
+        backdrop.dataset.open = "false";
+        backdrop.classList.remove("open");
+      }
     },
   });
   const firstLink = getFocusable(nav)[0];

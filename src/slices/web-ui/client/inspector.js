@@ -143,7 +143,11 @@ function renderResultBody(resObj) {
         : "Not reported",
     ],
   ];
-  for (const [k, v] of facts) summary.append(makeEl("dt", "", k), makeEl("dd", "", v));
+  for (const [k, v] of facts) {
+    const pair = makeEl("div", "kv-pair");
+    pair.append(makeEl("dt", "", k), makeEl("dd", "", v));
+    summary.appendChild(pair);
+  }
   body.appendChild(summary);
 
   const links = makeEl("div", "live-links");
