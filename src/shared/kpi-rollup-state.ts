@@ -270,26 +270,40 @@ function recordMergeQueueEvent(state: RollupState, ev: Record<string, unknown>):
   }
 }
 
+function parseRunnerOsTotals(rawByOs: unknown): {
+  readonly byOs: Record<string, number>;
+  readonly sumOsMs: number;
+} {
+  const byOs: Record<string, number> = {};
+  let sumOsMs = 0;
+  if (!rawByOs || typeof rawByOs !== "object" || Array.isArray(rawByOs)) {
+    return { byOs, sumOsMs };
+  }
+  for (const [rawKey, rawVal] of Object.entries(rawByOs as Record<string, unknown>)) {
+    const osKey = rawKey.trim().toUpperCase();
+    const ms = nonNegNum(rawVal);
+    if (osKey && ms > 0) {
+      byOs[osKey] = Math.round(ms);
+      sumOsMs += Math.round(ms);
+    }
+  }
+  return { byOs, sumOsMs };
+}
+
+function hasNonNegRunDuration(raw: unknown): boolean {
+  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0;
+}
+
 /**
  * GitHub `/actions/runs/{id}/timing` returns cumulative billable milliseconds across all
  * attempts of a run, so keep the highest `runAttempt` per `(repo, runId)` without summing.
  */
 function recordRunnerBillingEvent(state: RollupState, ev: Record<string, unknown>): void {
-  const rawByOs = ev.byOs;
-  const byOs: Record<string, number> = {};
-  let sumOsMs = 0;
-  if (rawByOs && typeof rawByOs === "object" && !Array.isArray(rawByOs)) {
-    for (const [rawKey, rawVal] of Object.entries(rawByOs as Record<string, unknown>)) {
-      const osKey = rawKey.trim().toUpperCase();
-      const ms = nonNegNum(rawVal);
-      if (osKey && ms > 0) {
-        byOs[osKey] = Math.round(ms);
-        sumOsMs += Math.round(ms);
-      }
-    }
-  }
+  const { byOs, sumOsMs } = parseRunnerOsTotals(ev.byOs);
   const totalBillableMs = Math.max(sumOsMs, Math.round(nonNegNum(ev.totalBillableMs)));
-  if (totalBillableMs <= 0 && Object.keys(byOs).length === 0) return;
+  const hasTimingEvidence =
+    totalBillableMs > 0 || Object.keys(byOs).length > 0 || hasNonNegRunDuration(ev.runDurationMs);
+  if (!hasTimingEvidence) return;
   const runId = readCleanId(ev.runId);
   const runAttempt =
     typeof ev.runAttempt === "number" && Number.isFinite(ev.runAttempt) && ev.runAttempt >= 1

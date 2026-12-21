@@ -319,3 +319,59 @@ test("runBillingFetcher surfaces non-404 errors via onWarning and caches permane
   await fetcher.collectForRuns({ owner: "acme", repo: "api", repoKey: "acme/api", runs });
   assert.equal(calls, 3, "HTTP 410 must stay cached while transient/403 errors remain observable");
 });
+
+test("zero-billable self-hosted/unbilled runs with run_duration_ms roll up and render the Runner Minutes card", async () => {
+  const client = createGitHubEtagClient({
+    token: "ghs_test_zero_billable",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.endsWith("/actions/runs/951/timing")) {
+        return Response.json({
+          billable: { UBUNTU: { total_ms: 0, jobs: 6 } },
+          run_duration_ms: 93_000,
+        });
+      }
+      if (target.includes("/actions/runs?per_page=")) {
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 951,
+              run_attempt: 1,
+              name: "Checks",
+              path: ".github/workflows/pr-require-checks.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              run_started_at: "2026-12-21T10:00:02Z",
+              updated_at: "2026-12-21T10:01:35Z",
+            },
+          ],
+        });
+      }
+      if (target.includes("/actions/artifacts")) return Response.json({ artifacts: [] });
+      if (target.includes("/pulls?state=closed")) return Response.json([]);
+      return new Response("Not Found", { status: 404 });
+    },
+  });
+
+  const collector = createTelemetryCollector({ client, collectRunnerBilling: true });
+  const events = await collector.collectCycle({
+    targets: [{ owner: "acme", repo: "self-hosted-repo" }],
+    snapshots: [],
+    observedAt: "2026-12-21T10:05:00Z",
+  });
+  const rollup = computeKpiRollup(events, { generatedAt: "2026-12-21T10:05:00Z" });
+  assert.equal(rollup.runnerBilling?.runCount, 1);
+  assert.equal(rollup.runnerBilling?.totalBillableMs, 0);
+  assert.deepEqual(rollup.runnerBilling?.byOs, {});
+
+  const vm = buildDashboardViewModel(rollup, { generatedAt: "2026-12-21T10:05:00Z" });
+  assert.equal(vm.spendBreakdown.runnerBilling?.runCount, 1);
+  assert.equal(vm.spendBreakdown.runnerBilling?.totalBillableMs, 0);
+
+  const html = renderAutomationDashboardHtml(rollup, { generatedAt: "2026-12-21T10:05:00Z" });
+  assert.match(html, /data-spend-category="runner-minutes"/u);
+  assert.match(html, /0\.0 min/u);
+  assert.match(html, /Self-hosted or unbilled runners/u);
+  assert.match(html, /0 billable min sampled/u);
+});
