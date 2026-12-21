@@ -12,9 +12,48 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
-const BIOME_BIN = path.join(PKG_ROOT, "node_modules", ".bin", "biome");
-const LOCAL_KNIP_BIN = path.join(PKG_ROOT, "node_modules", ".bin", "knip");
 const RATCHETS_PATH = path.join(PKG_ROOT, ".github", "static-analysis-ratchets.json");
+
+function readGitCommonDir(cwd: string): string | null {
+  const res = spawnSync("git", ["rev-parse", "--git-common-dir"], {
+    cwd,
+    encoding: "utf8",
+  });
+  if (res.error || res.status !== 0) return null;
+  const trimmed = (res.stdout ?? "").trim();
+  return trimmed || null;
+}
+
+/**
+ * Resolve a local dev binary across the active package root, the primary checkout behind
+ * a linked git worktree (`--git-common-dir`), and finally `PATH`.
+ */
+export function resolveToolBinary(
+  binName: string,
+  options: {
+    readonly pkgRoot?: string;
+    readonly gitCommonDir?: string | null;
+    readonly exists?: (candidate: string) => boolean;
+  } = {},
+): string {
+  const pkgRoot = options.pkgRoot ?? PKG_ROOT;
+  const exists = options.exists ?? existsSync;
+  const localBin = path.join(pkgRoot, "node_modules", ".bin", binName);
+  if (exists(localBin)) return localBin;
+  const commonDir =
+    options.gitCommonDir === undefined ? readGitCommonDir(pkgRoot) : options.gitCommonDir;
+  if (commonDir) {
+    const resolvedCommon = path.resolve(pkgRoot, commonDir);
+    if (path.basename(resolvedCommon) === ".git") {
+      const sharedBin = path.join(path.dirname(resolvedCommon), "node_modules", ".bin", binName);
+      if (exists(sharedBin)) return sharedBin;
+    }
+  }
+  return binName;
+}
+
+const BIOME_BIN = resolveToolBinary("biome");
+const LOCAL_KNIP_BIN = resolveToolBinary("knip");
 const BOOL_LITERAL_RE = /[!=]==\s*(?:true|false)\b|\b(?:true|false)\s*[!=]==/u;
 const NARRATIVE_COMMENT_RE = /^\s*\/\/(?!\/)/u;
 const WORKFLOW_COMMENT_RE = /^\s*#/u;
@@ -235,7 +274,9 @@ export function summarizeKnipFindings(
 }
 
 function runKnipCommand(): { status: number; output: string } {
-  if (existsSync(LOCAL_KNIP_BIN)) return runProcess(LOCAL_KNIP_BIN, ["--reporter", "json"]);
+  if (LOCAL_KNIP_BIN !== "knip" && existsSync(LOCAL_KNIP_BIN)) {
+    return runProcess(LOCAL_KNIP_BIN, ["--reporter", "json"]);
+  }
   const pathRes = runProcess("knip", ["--reporter", "json"]);
   if (pathRes.status !== 127) return pathRes;
   const npxRes = runProcess("npx", ["--no-install", "knip", "--reporter", "json"]);

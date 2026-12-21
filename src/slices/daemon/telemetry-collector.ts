@@ -1,8 +1,4 @@
-/**
- * Live GitHub Actions workflow runs, paginated OTel artifact ZIPs, bounded on-disk
- * artifact cache, merged PR lead times, open PR CI-hold churn, and WIP concurrency
- * collector for `slices/daemon`.
- */
+/** Live GitHub Actions, OTel artifact, PR lead-time, CI-hold, and WIP collector. */
 
 import { compactObject } from "../../shared/guards.ts";
 import { extractOtlpSpanOutcomes } from "../../shared/otlp-span-outcomes.ts";
@@ -21,6 +17,7 @@ import {
   loadArtifactDiskCache,
   MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
   MAX_ARTIFACT_CACHE_SIZE,
+  resolveSiblingStatePath,
   saveArtifactDiskCache,
 } from "./artifact-disk-cache.ts";
 import { normalizeArtifactRecord } from "./artifact-normalizer.ts";
@@ -176,10 +173,7 @@ function rotateTargets(
   return [...targets.slice(idx), ...targets.slice(0, idx)];
 }
 
-/**
- * Create a live GitHub telemetry collector with ETag caching, bounded concurrency,
- * paginated artifact discovery, optional disk cache, and `since` cutover filtering.
- */
+/** Create a live GitHub telemetry collector with bounded caches and `since` filtering. */
 export function createTelemetryCollector(options: TelemetryCollectorOptions): TelemetryCollector {
   const { client, onWarning, onLimit } = options;
   const cfg = resolveCollectorSettings(options);
@@ -190,12 +184,18 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
   });
   const concurrencyWindow = createConcurrencyWindowTracker();
   const jobTimingFetcher = createJobTimingFetcher(client, compactObject({ onLimit }));
-  const billingOpts = compactObject({
-    maxColdFetchesPerCycle: options.maxColdBillingFetchesPerCycle,
-    onWarning,
-  });
   const runBillingFetcher = options.collectRunnerBilling
-    ? createRunBillingFetcher(client, billingOpts)
+    ? createRunBillingFetcher(client, {
+        ...compactObject({
+          maxColdFetchesPerCycle: options.maxColdBillingFetchesPerCycle,
+          onWarning,
+        }),
+        cacheFilePath: resolveSiblingStatePath(
+          cfg.cacheFilePath,
+          undefined,
+          "runner-billing-cache.json",
+        ),
+      })
     : undefined;
   let cacheDirty = false;
   let targetRotationOffset = 0;
@@ -380,6 +380,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       });
     }
 
+    runBillingFetcher?.flush();
     if (input.snapshots.length > 0) {
       const coveredCiHoldKeys = collectCoveredCiHoldKeys(combined);
       combined.push(

@@ -86,7 +86,7 @@ function resolveRealClientDir(rawDir: string): string | null {
 
 /**
  * Create an explicit allowlisted asset router serving `/styles.css`, `/report.css`,
- * `/favicon.svg`, `/noise.svg`, `/app.js`, and `/app/<module>.js`.
+ * `/favicon.svg`, `/favicon.ico` (`204`), `/noise.svg`, `/app.js`, and `/app/<module>.js`.
  */
 export function createClientAssetRouter(options: ClientAssetRouterOptions = {}): ClientAssetRouter {
   const clientDir = options.clientDir ?? DEFAULT_CLIENT_DIR;
@@ -110,32 +110,33 @@ export function createClientAssetRouter(options: ClientAssetRouterOptions = {}):
     }
   };
 
-  const resolveAsset = (pathname: string): ClientAssetResponse | null => {
+  const resolveStaticAsset = (pathname: string): ClientAssetResponse | null => {
     if (pathname === "/styles.css") {
       return { status: 200, contentType: CSS_TYPE, body: getStylesheet() };
     }
     if (pathname === "/report.css") {
       return { status: 200, contentType: CSS_TYPE, body: getReportStylesheet() };
     }
+    if (pathname === "/favicon.ico") {
+      return { status: 204, contentType: "", body: "" };
+    }
     const svg = STATIC_SVG_ASSETS.get(pathname);
     if (svg !== undefined) {
       return { status: 200, contentType: SVG_TYPE, body: svg };
     }
-    if (pathname === "/app.js") {
-      return { status: 200, contentType: JS_TYPE, body: APP_ENTRY_SCRIPT };
-    }
-    if (!pathname.startsWith("/app/")) {
-      return null;
-    }
+    return pathname === "/app.js"
+      ? { status: 200, contentType: JS_TYPE, body: APP_ENTRY_SCRIPT }
+      : null;
+  };
+
+  const resolveAsset = (pathname: string): ClientAssetResponse | null => {
+    const staticAsset = resolveStaticAsset(pathname);
+    if (staticAsset !== null) return staticAsset;
+    if (!pathname.startsWith("/app/")) return null;
     const moduleName = pathname.slice("/app/".length);
-    if (!ALLOWED_CLIENT_MODULES.has(moduleName)) {
-      return notFoundAsset();
-    }
+    if (!ALLOWED_CLIENT_MODULES.has(moduleName)) return notFoundAsset();
     const body = readClientModule(moduleName);
-    if (body === null) {
-      return notFoundAsset();
-    }
-    return { status: 200, contentType: JS_TYPE, body };
+    return body === null ? notFoundAsset() : { status: 200, contentType: JS_TYPE, body };
   };
 
   const listClientModulePaths = (): readonly string[] => {

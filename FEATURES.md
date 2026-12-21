@@ -13,7 +13,7 @@ All routes are served exclusively over loopback (`127.0.0.1` or `::1`) with `Cac
 | `/trends.html` | `text/html; charset=utf-8` | Canonical trends alias rendering the live dashboard |
 | `/report` | `text/html; charset=utf-8` | Full static-style report view with all sections rendered inline |
 | `/styles.css`, `/report.css` | `text/css; charset=utf-8` | External stylesheets for the live loopback UI and `/report` |
-| `/favicon.svg`, `/noise.svg` | `image/svg+xml` | Static vector assets served over loopback |
+| `/favicon.svg`, `/noise.svg` | `image/svg+xml` | Static vector assets served over loopback (`/favicon.ico` returns `204 No Content`) |
 | `/app.js`, `/app/*.js` | `application/javascript; charset=utf-8` | Allowlisted native browser ESM client modules driving live SSE updates, drawer inspection, and HIL controls |
 | `/api/fragment` | `application/json; charset=utf-8` | JSON partial update envelope (`{ schemaVersion: 1, html, title, hub, repo, hubLabel }`) for SPA View Transitions |
 | `/api/events` | `text/event-stream; charset=utf-8` | SSE stream of live lifecycle transitions, tailing, and replay (`Last-Event-ID`) |

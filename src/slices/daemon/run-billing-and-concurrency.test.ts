@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
@@ -374,4 +377,112 @@ test("zero-billable self-hosted/unbilled runs with run_duration_ms roll up and r
   assert.match(html, /0\.0 min/u);
   assert.match(html, /Self-hosted or unbilled runners/u);
   assert.match(html, /0 billable min sampled/u);
+});
+
+test("runner-billing cache persists atomically beside artifact-cache.jsonl and hydrates across restarts", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "ac-runner-billing-cache-"));
+  const artifactCachePath = path.join(dir, "artifact-cache.jsonl");
+  const billingCachePath = path.join(dir, "runner-billing-cache.json");
+  try {
+    let timingCalls = 0;
+    const makeClient = () =>
+      createGitHubEtagClient({
+        token: "ghs_test_persist_billing",
+        fetchImpl: async (url) => {
+          const target = String(url);
+          if (target.endsWith("/actions/runs/961/timing")) {
+            timingCalls += 1;
+            return Response.json({
+              billable: { UBUNTU: { total_ms: 0, jobs: 4 } },
+              run_duration_ms: 52_000,
+            });
+          }
+          if (target.endsWith("/actions/runs/962/timing")) {
+            timingCalls += 1;
+            return new Response("Gone", { status: 410 });
+          }
+          if (target.includes("/actions/runs?per_page=")) {
+            return Response.json({
+              workflow_runs: [
+                {
+                  id: 961,
+                  run_attempt: 1,
+                  name: "Checks",
+                  path: ".github/workflows/pr-require-checks.yml",
+                  status: "completed",
+                  conclusion: "success",
+                  created_at: "2026-12-21T10:00:00Z",
+                  run_started_at: "2026-12-21T10:00:02Z",
+                  updated_at: "2026-12-21T10:00:54Z",
+                },
+                {
+                  id: 962,
+                  run_attempt: 1,
+                  name: "Checks",
+                  path: ".github/workflows/pr-require-checks.yml",
+                  status: "completed",
+                  conclusion: "success",
+                  created_at: "2026-12-21T10:00:00Z",
+                  run_started_at: "2026-12-21T10:00:02Z",
+                  updated_at: "2026-12-21T10:00:30Z",
+                },
+              ],
+            });
+          }
+          if (target.includes("/actions/artifacts")) return Response.json({ artifacts: [] });
+          if (target.includes("/pulls?state=closed")) return Response.json([]);
+          return new Response("Not Found", { status: 404 });
+        },
+      });
+
+    const firstCollector = createTelemetryCollector({
+      client: makeClient(),
+      collectRunnerBilling: true,
+      cacheFilePath: artifactCachePath,
+    });
+    const firstEvents = await firstCollector.collectCycle({
+      targets: [{ owner: "acme", repo: "api" }],
+      snapshots: [],
+      observedAt: "2026-12-21T10:05:00Z",
+    });
+    assert.equal(timingCalls, 2);
+    assert.equal(existsSync(billingCachePath), true);
+    assert.equal(computeKpiRollup(firstEvents).runnerBilling?.runCount, 1);
+
+    const secondCollector = createTelemetryCollector({
+      client: makeClient(),
+      collectRunnerBilling: true,
+      cacheFilePath: artifactCachePath,
+    });
+    const secondEvents = await secondCollector.collectCycle({
+      targets: [{ owner: "acme", repo: "api" }],
+      snapshots: [],
+      observedAt: "2026-12-21T10:10:00Z",
+    });
+    assert.equal(
+      timingCalls,
+      2,
+      "second collector instance must hydrate cached timings and 410 misses from disk without refetching",
+    );
+    assert.equal(computeKpiRollup(secondEvents).runnerBilling?.runCount, 1);
+
+    writeFileSync(billingCachePath, "{corrupt json", "utf8");
+    const warnings: string[] = [];
+    const recoveredCollector = createTelemetryCollector({
+      client: makeClient(),
+      collectRunnerBilling: true,
+      cacheFilePath: artifactCachePath,
+      onWarning: (repo, msg) => warnings.push(`${repo}: ${msg}`),
+    });
+    await recoveredCollector.collectCycle({
+      targets: [{ owner: "acme", repo: "api" }],
+      snapshots: [],
+      observedAt: "2026-12-21T10:15:00Z",
+    });
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0] ?? "", /runner-billing disk cache read failed/u);
+    assert.equal(timingCalls, 4);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

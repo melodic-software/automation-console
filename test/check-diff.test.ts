@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
 
-import { parseBaseRef, parsePorcelainPaths, summarizeKnipFindings } from "../scripts/check-diff.ts";
+import {
+  parseBaseRef,
+  parsePorcelainPaths,
+  resolveToolBinary,
+  summarizeKnipFindings,
+} from "../scripts/check-diff.ts";
 
 test("parsePorcelainPaths preserves leading space on unstaged edits, handles renames and untracked files", () => {
   const sample = [
@@ -39,4 +45,36 @@ test("summarizeKnipFindings counts total findings and filters diffHits to change
   );
   assert.equal(result.total, 5);
   assert.deepEqual(result.diffHits, ["src/unused.ts (unused file)", "src/changed.ts (2 unused)"]);
+});
+
+test("resolveToolBinary checks local node_modules, falls back to linked worktree primary checkout, then PATH", () => {
+  const mainRoot = path.resolve("/repo");
+  const worktreeRoot = path.join(mainRoot, ".worktrees", "feature");
+  const localBin = path.join(worktreeRoot, "node_modules", ".bin", "biome");
+  const sharedBin = path.join(mainRoot, "node_modules", ".bin", "biome");
+
+  assert.equal(
+    resolveToolBinary("biome", {
+      pkgRoot: worktreeRoot,
+      gitCommonDir: path.join(mainRoot, ".git"),
+      exists: (p) => p === localBin || p === sharedBin,
+    }),
+    localBin,
+  );
+  assert.equal(
+    resolveToolBinary("biome", {
+      pkgRoot: worktreeRoot,
+      gitCommonDir: "../../.git",
+      exists: (p) => p === sharedBin,
+    }),
+    sharedBin,
+  );
+  assert.equal(
+    resolveToolBinary("biome", {
+      pkgRoot: worktreeRoot,
+      gitCommonDir: null,
+      exists: () => false,
+    }),
+    "biome",
+  );
 });

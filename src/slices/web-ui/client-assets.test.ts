@@ -43,6 +43,9 @@ test("client-assets serves /styles.css, /report.css, /favicon.svg, /noise.svg, /
   assert.match(favicon.body, /#5eead4/u);
   assert.doesNotMatch(favicon.body, /<script\b|javascript:|style=|xlink:href|href="https?:/iu);
 
+  const faviconIco = router.resolveAsset("/favicon.ico");
+  assert.deepEqual(faviconIco, { status: 204, contentType: "", body: "" });
+
   const noise = router.resolveAsset("/noise.svg");
   assert.ok(noise);
   assert.equal(noise.status, 200);
@@ -555,6 +558,16 @@ test("dashboard server serves /report.css, /favicon.svg, and /noise.svg with HTT
     const faviconBody = await faviconRes.text();
     assert.match(faviconBody, /<svg\b/u);
     assert.doesNotMatch(faviconBody, /<script\b|javascript:|style=/iu);
+
+    const faviconIcoRes = await fetch(`${server.url}/favicon.ico`);
+    assert.equal(faviconIcoRes.status, 204);
+    assert.equal(faviconIcoRes.headers.get("content-security-policy"), expectedCsp);
+    assert.equal(faviconIcoRes.headers.get("x-frame-options"), "DENY");
+    assert.equal(faviconIcoRes.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(await faviconIcoRes.text(), "");
+
+    const faviconIcoHead = await fetch(`${server.url}/favicon.ico`, { method: "HEAD" });
+    assert.equal(faviconIcoHead.status, 204);
 
     const noiseRes = await fetch(`${server.url}/noise.svg`);
     assert.equal(noiseRes.status, 200);

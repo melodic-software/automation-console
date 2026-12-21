@@ -6,17 +6,18 @@
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { createLruCache, estimateJsonBytes } from "./lru-cache.ts";
+import {
+  loadRunnerBillingDiskCache,
+  type RunBillingSummary,
+  saveRunnerBillingDiskCache,
+} from "./runner-billing-disk-cache.ts";
+
+export type { RunBillingSummary };
 
 const MAX_CACHED_RUN_BILLING = 2048;
 const MAX_CACHED_RUN_BILLING_BYTES = 4 * 1024 * 1024;
 const DEFAULT_MAX_COLD_BILLING_FETCHES_PER_CYCLE = 8;
 const SAFE_OS_KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/u;
-
-export interface RunBillingSummary {
-  readonly totalBillableMs: number;
-  readonly runDurationMs: number | null;
-  readonly byOs: Readonly<Record<string, number>>;
-}
 
 interface CollectRunBillingParams {
   readonly owner: string;
@@ -31,6 +32,7 @@ export interface RunBillingFetcher {
     params: CollectRunBillingParams,
   ) => Promise<ReadonlyMap<number, RunBillingSummary>>;
   readonly createCycleBudget: () => { remaining: number };
+  readonly flush: () => boolean;
   readonly size: () => number;
 }
 
@@ -124,24 +126,27 @@ interface FetchSingleRunBillingInput {
   readonly repoKey: string;
   readonly item: PendingBillingFetch;
   readonly completedCache: BillingCache;
+  readonly onMutated: () => void;
   readonly onWarning?: ((repository: string, message: string) => void) | undefined;
 }
 
 async function fetchSingleRunBilling(
   input: FetchSingleRunBillingInput,
 ): Promise<{ readonly runId: number; readonly summary: RunBillingSummary | null }> {
-  const { client, repoPrefix, repoKey, item, completedCache, onWarning } = input;
+  const { client, repoPrefix, repoKey, item, completedCache, onMutated, onWarning } = input;
   try {
     const res = await client.getJson<Record<string, unknown>>(
       `${repoPrefix}/actions/runs/${item.runId}/timing`,
     );
     const summary = parseRunTimingBilling(res.data);
     completedCache.set(item.cacheKey, summary, estimateJsonBytes(summary ?? {}));
+    onMutated();
     return { runId: item.runId, summary };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes("HTTP 404") || msg.includes("HTTP 410")) {
       completedCache.set(item.cacheKey, null, 32);
+      onMutated();
     } else {
       onWarning?.(repoKey, `run billing timing fetch failed for run ${item.runId}: ${msg}`);
     }
@@ -151,11 +156,13 @@ async function fetchSingleRunBilling(
 
 /**
  * Create a permanently-cached `/actions/runs/{id}/timing` fetcher for completed workflow runs.
+ * Optionally persists entries atomically to `cacheFilePath` across restarts.
  */
 export function createRunBillingFetcher(
   client: GitHubEtagClient,
   options: {
     readonly maxColdFetchesPerCycle?: number;
+    readonly cacheFilePath?: string | null;
     readonly onWarning?: (repository: string, message: string) => void;
   } = {},
 ): RunBillingFetcher {
@@ -163,6 +170,27 @@ export function createRunBillingFetcher(
     MAX_CACHED_RUN_BILLING,
     MAX_CACHED_RUN_BILLING_BYTES,
   );
+  const diskPath =
+    typeof options.cacheFilePath === "string" && options.cacheFilePath.trim() !== ""
+      ? options.cacheFilePath.trim()
+      : null;
+  let dirty = false;
+
+  if (diskPath !== null) {
+    const hydrated = loadRunnerBillingDiskCache({
+      filePath: diskPath,
+      maxEntries: MAX_CACHED_RUN_BILLING,
+      ...(options.onWarning ? { onWarning: options.onWarning } : {}),
+    });
+    for (const entry of hydrated) {
+      completedCache.set(
+        entry.key,
+        entry.summary,
+        entry.summary ? estimateJsonBytes(entry.summary) : 32,
+      );
+    }
+  }
+
   const maxColdFetches = Math.max(
     1,
     options.maxColdFetchesPerCycle ?? DEFAULT_MAX_COLD_BILLING_FETCHES_PER_CYCLE,
@@ -183,6 +211,9 @@ export function createRunBillingFetcher(
         repoKey: params.repoKey,
         item,
         completedCache,
+        onMutated: () => {
+          dirty = true;
+        },
         onWarning: options.onWarning,
       }),
     );
@@ -192,9 +223,21 @@ export function createRunBillingFetcher(
     return out;
   }
 
+  function flush(): boolean {
+    if (diskPath === null || !dirty) return false;
+    dirty = false;
+    return saveRunnerBillingDiskCache({
+      filePath: diskPath,
+      entries: [...completedCache.entries()].map(([key, summary]) => ({ key, summary })),
+      maxEntries: MAX_CACHED_RUN_BILLING,
+      ...(options.onWarning ? { onWarning: options.onWarning } : {}),
+    });
+  }
+
   return Object.freeze({
     collectForRuns,
     createCycleBudget: () => ({ remaining: maxColdFetches }),
+    flush,
     size: () => completedCache.size(),
   });
 }

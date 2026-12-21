@@ -26,5 +26,6 @@ Repository stage routing, workflow classification, and review gates are derived 
 
 - **ETag disk cache (`etag-cache.json`):** Persists conditional-request ETags and bodies atomically so restarts answer from HTTP `304` responses without burning GitHub quota.
 - **Artifact disk cache (`artifact-cache.jsonl`):** Bounded per-repo (400 entries) and global (6000 entries) 7-day TTL cache with fair eviction from the largest repository.
+- **Runner-billing disk cache (`runner-billing-cache.json`):** Bounded 2048-entry atomic JSON cache persisted beside `artifact-cache.jsonl` so completed `/actions/runs/{id}/timing` lookups survive restarts without cold refetching.
 - **Budget reserve:** Refuses requests when remaining REST or GraphQL quota drops below the configured reserve (capped at half the window limit).
 - **Revision-keyed render cache:** `MonitorDaemonState.revision` increments on cycle completion, error recording, and settings changes so `web-ui` serves cached scrubbed snapshots, view models, HTML, and JSON in O(1) without serializing collector metadata on every request.
