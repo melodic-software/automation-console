@@ -26,6 +26,7 @@ const ALLOWED_CLIENT_MODULES: ReadonlySet<string> = new Set([
   "main.js",
   "prefs.js",
   "navigation.js",
+  "live-cards.js",
   "live-sse.js",
   "inspector.js",
   "hil.js",

@@ -268,6 +268,7 @@ export interface DistributionBarOptions {
   readonly segments: readonly DistributionSegment[];
   readonly ariaLabel: string;
   readonly showLegend?: boolean;
+  readonly showZeroLegend?: boolean;
   readonly width?: number;
   readonly height?: number;
 }
@@ -284,10 +285,12 @@ export function renderDistributionBarSvg(options: DistributionBarOptions): strin
   if (!options.showLegend) return barSvg;
 
   const legendItems = options.segments
-    .filter((seg) => toFiniteNumber(seg.value) > 0)
+    .filter((seg) => options.showZeroLegend || toFiniteNumber(seg.value) > 0)
     .map((seg) => {
-      const valText = seg.displayValue ?? String(toFiniteNumber(seg.value));
-      return `<span class="badge badge-${escapeHtml(seg.tone)}">${escapeHtml(seg.label)}: ${escapeHtml(valText)}</span>`;
+      const val = toFiniteNumber(seg.value);
+      const valText = seg.displayValue ?? String(val);
+      const badgeTone = val === 0 ? "neutral" : seg.tone;
+      return `<span class="badge badge-${escapeHtml(badgeTone)}">${escapeHtml(seg.label)}: ${escapeHtml(valText)}</span>`;
     })
     .join("");
   const legendHtml = legendItems ? `<div class="badge-strip">${legendItems}</div>` : "";

@@ -9,6 +9,7 @@ import { buildDashboardViewModel } from "./dashboard-model.ts";
 import { renderDodBulletMeter } from "./dod-scorecard.ts";
 import { formatDurationMs } from "./formatters.ts";
 import { getIconInnerSvg, type IconName, renderIcon } from "./icons.ts";
+import { renderSpendHub } from "./measures.ts";
 import {
   renderBulletMeterSvg,
   renderCapacityMeterSvg,
@@ -16,6 +17,7 @@ import {
   renderProportionalBarSvg,
   renderUptimeStripSvg,
 } from "./micro-viz.ts";
+import { renderOverviewHub } from "./overview.ts";
 import { parseQuery } from "./query.ts";
 import { HUB_REGISTRY, HUB_LABELS as REGISTRY_HUB_LABELS } from "./registries.ts";
 import {
@@ -26,6 +28,8 @@ import {
   renderTracesSection,
   renderWorktreesSection,
 } from "./section-renderers.ts";
+import { renderSpendSummaryBento } from "./spend-renderer.ts";
+import { CARDS_CSS } from "./styles/cards.ts";
 import {
   renderMeterBarSvg,
   renderSparklineSvg,
@@ -410,4 +414,130 @@ test("stage pipeline bars, validation checks, DoD cards, KPI copy, and section r
     assert.doesNotMatch(kpi.detail, /CacheRead|CacheCreate|\(ms\/s\/m\/h\)/u);
     assert.doesNotMatch(kpi.primaryValue, /offline \/ n\/a/u);
   }
+});
+
+test("UX polish: stage pipeline badge matches failure state, DoD details avoid duplicate target text, sparklines damp tiny deltas, and spend/hub headers stay consistent", () => {
+  const barsHtml = renderStagePipelineBars([
+    {
+      id: "pr-pipeline",
+      order: 4,
+      label: "Pull request checks",
+      workflowLane: "pull-request-review",
+      spanCount: 18,
+      successCount: 13,
+      failureCount: 0,
+      cancelledCount: 0,
+      skipCount: 5,
+      avgDurationMs: 120_000,
+      p90DurationMs: 240_000,
+      durationsMs: [100_000, 120_000],
+      fleetSignal: "0 failed",
+      tone: "warn",
+    },
+    {
+      id: "intake",
+      order: 1,
+      label: "Issue intake",
+      workflowLane: "work-triage",
+      spanCount: 0,
+      successCount: 0,
+      failureCount: 0,
+      cancelledCount: 0,
+      skipCount: 0,
+      avgDurationMs: null,
+      p90DurationMs: null,
+      durationsMs: [],
+      fleetSignal: "Idle",
+      tone: "neutral",
+    },
+    {
+      id: "work",
+      order: 3,
+      label: "Work",
+      workflowLane: "work-implementation",
+      spanCount: 4,
+      successCount: 2,
+      failureCount: 2,
+      cancelledCount: 0,
+      skipCount: 0,
+      avgDurationMs: 60_000,
+      p90DurationMs: 90_000,
+      durationsMs: [60_000],
+      fleetSignal: "2 failed",
+      tone: "danger",
+    },
+  ]);
+  assert.match(barsHtml, /badge-ok">Healthy<\/span>/u);
+  assert.doesNotMatch(barsHtml, /badge-warn">Healthy<\/span>/u);
+  assert.match(barsHtml, /badge-neutral">Idle<\/span>/u);
+  assert.match(barsHtml, /badge-danger">2 failed<\/span>/u);
+
+  const narrowPctSpark = renderSparklineSvg([0.0714, 0.0712, 0.0708, 0.0704], {
+    tone: "ok",
+    ariaLabel: "PRs relative to limits trend",
+    showMinMax: true,
+    formatValue: (v: number) => `${Math.round(v * 100)}%`,
+  });
+  assert.match(narrowPctSpark, /min 7\.0%/u);
+  assert.match(narrowPctSpark, /max 7\.1%/u);
+  assert.doesNotMatch(narrowPctSpark, /min 7%.*max 7%/u);
+  const polyMatch = /<polyline[^>]*points="([^"]+)"/u.exec(narrowPctSpark);
+  assert.ok(polyMatch?.[1]);
+  const ys = polyMatch[1].split(" ").map((pt) => Number(pt.split(",")[1]));
+  assert.ok(
+    Math.max(...ys) - Math.min(...ys) < 5,
+    `expected damped sparkline amplitude, got ys=${ys.join(",")}`,
+  );
+
+  const flatSpark = renderSparklineSvg([0.07, 0.07, 0.07], {
+    tone: "ok",
+    ariaLabel: "Steady trend",
+    showMinMax: true,
+    formatValue: (v: number) => `${Math.round(v * 100)}%`,
+  });
+  assert.match(flatSpark, />7% steady<\/text>/u);
+
+  const observedAt = "2026-12-21T09:00:00Z";
+  const status = computeFleetStatus(
+    [{ owner: "acme", repo: "alpha", observedAt, openReadyIssues: 0, prs: [] }],
+    { observedAt },
+  );
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      { kind: "e2e-lead-time", leadTimeMs: 1_800_000 },
+      { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
+      { kind: "pr-merge", autonomous: true, reverted: false },
+    ],
+  });
+  const vm = buildDashboardViewModel(
+    { status, bottlenecks, mainRedDurationMs: 0 },
+    { generatedAt: observedAt },
+  );
+  for (const item of vm.dodScorecard.items) {
+    assert.doesNotMatch(item.detail, /\(target\b/iu, `${item.id} detail repeats target text`);
+  }
+  const overviewHtml = renderOverviewHub(vm, parseQuery(new URLSearchParams("view=overview")), []);
+  assert.match(overviewHtml, /Observed <time datetime="2026-12-21T09:00:00Z"/u);
+  const spendViewHtml = renderSpendHub(vm, parseQuery(new URLSearchParams("view=spend")));
+  assert.match(spendViewHtml, /Observed <time datetime="2026-12-21T09:00:00Z"/u);
+
+  const spendHtml = renderSpendSummaryBento(
+    {
+      ...vm.spendBreakdown,
+      totalCostUsd: 12.5,
+      meteredCostUsd: 0,
+      subscriptionIncludedCostUsd: 12.5,
+      totalCacheCreationTokens: 420_000,
+    },
+    vm.wasteSummary,
+  );
+  assert.match(spendHtml, /Metered: \$0\.00/u);
+  assert.match(spendHtml, /OAuth Subscription: \$12\.50/u);
+  assert.match(
+    spendHtml,
+    /\$0\.00<\/span> metered · <span title="\$12\.50">\$12\.50<\/span> OAuth/u,
+  );
+  assert.doesNotMatch(spendHtml, /Metered vs OAuth Subscription[\s\S]{0,180}Cache write/u);
+  assert.match(CARDS_CSS, /td\.num \.viz-inline \{ justify-content: flex-end; \}/u);
 });

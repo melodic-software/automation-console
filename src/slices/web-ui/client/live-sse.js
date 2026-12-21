@@ -1,11 +1,11 @@
-import { appendUniqueLinks, byId, makeBtn, makeEl, setHidden } from "./overlays.js";
+import { buildEventCard, populateRunCard } from "./live-cards.js";
+import { byId, makeBtn, makeEl, setHidden } from "./overlays.js";
 
 const MAX_EVENTS = 50;
 const LIFECYCLE_EVENTS =
   "stage.queued,stage.started,stage.progressed,stage.completed,stage.failed,human.action_required,signal.applied,signal.removed".split(
     ",",
   );
-const LABEL_OVERRIDES = { "stage.progressed": "Stage progress", ok: "Healthy" };
 const CONN_BADGES = {
   connecting: ["Connecting…", "neutral"],
   connected: ["Live connected", "ok"],
@@ -29,24 +29,6 @@ function setBusy(el, busy) {
   el?.setAttribute("aria-busy", busy ? "true" : "false");
 }
 
-function humanLabel(raw, fallback) {
-  const key = String(raw ?? "")
-    .trim()
-    .toLowerCase();
-  if (LABEL_OVERRIDES[key]) return LABEL_OVERRIDES[key];
-  const cleaned = key.replaceAll(/[-_.]+/gu, " ").trim();
-  return cleaned ? `${cleaned[0].toUpperCase()}${cleaned.slice(1)}` : fallback;
-}
-
-function statusTone(status) {
-  if (status === "failed" || status === "error") return "danger";
-  return status === "waiting-human"
-    ? "warn"
-    : status === "completed" || status === "ok" || status === "pass"
-      ? "ok"
-      : "info";
-}
-
 function matchesRepoFilter(repo) {
   return !activeRepoScope || allReposOverride || !repo || repo === activeRepoScope;
 }
@@ -62,40 +44,6 @@ function syncEventEmptyMessage() {
     p.dataset.eventsEmpty = "true";
     list.appendChild(p);
   } else if (visible > 0 || cards.length === 0) emptyEl?.remove();
-}
-
-function populateRunCard(card, run) {
-  card.replaceChildren();
-  const head = makeEl("div", "live-event-head");
-  const badge = makeEl(
-    "span",
-    `badge badge-${statusTone(run.status)}`,
-    humanLabel(run.status, "Info"),
-  );
-  head.append(makeEl("strong", "", run.runId), badge);
-  const dur = typeof run.durationMs === "number" ? `${(run.durationMs / 1000).toFixed(1)}s` : "";
-  const cost = typeof run.costUsd === "number" ? `$${run.costUsd.toFixed(2)}` : "";
-  const parts = [run.stage, run.repository, run.model, dur, cost].filter(Boolean);
-  if (parts.length > 0) head.appendChild(makeEl("span", "note", parts.join(" · ")));
-  card.appendChild(head);
-  const actions = makeEl("div", "live-links");
-  for (const [mode, label, ok] of [
-    ["transcript", "Transcript", Boolean(run.hasTranscript)],
-    ["result", "Result", Boolean(run.hasResult)],
-  ]) {
-    const attrs = { "aria-label": `${label} for ${run.runId}` };
-    if (ok) Object.assign(attrs, { "data-inspect-run": run.runId, "data-inspect-mode": mode });
-    else attrs.title = `Local ${mode} unavailable (configure --artifacts-dir)`;
-    const btn = makeBtn(label, "btn btn-secondary btn-sm", attrs);
-    btn.disabled = !ok;
-    actions.appendChild(btn);
-  }
-  appendUniqueLinks(actions, [
-    ["GitHub Run", run.runUrl, `GitHub Run for ${run.runId}`],
-    ["Work Item", run.workItemRef?.url, `Work Item for ${run.runId}`],
-    ["PR", run.changeRef?.url, `PR for ${run.runId}`],
-  ]);
-  card.appendChild(actions);
 }
 
 function filterVisibleRuns(runs) {
@@ -115,6 +63,7 @@ function upsertRunCard(list, existing, run, idx) {
     run.stage,
     run.repository,
     run.model,
+    run.recordedAt,
     run.durationMs,
     run.costUsd,
     run.hasTranscript,
@@ -126,7 +75,7 @@ function upsertRunCard(list, existing, run, idx) {
   const card = existing.get(run.runId) ?? makeEl("div", "live-event-item");
   if (!card.hasAttribute("data-run-card")) card.setAttribute("data-run-card", run.runId);
   if (card.dataset.runSig !== sig) {
-    populateRunCard(card, run);
+    populateRunCard(card, run, sseHooks.formatTimes);
     card.dataset.runSig = sig;
   }
   if (list.children[idx] !== card) list.insertBefore(card, list.children[idx] ?? null);
@@ -187,62 +136,6 @@ function scheduleLoadRuns() {
   }, 500);
 }
 
-function buildEventLinks(ev) {
-  const links = makeEl("div", "live-links");
-  const runId = String(ev?.runRef?.id ?? "");
-  const synthetic = ev?.runRef?.runner === "hil-console" || /^(?:dispatch|signal)-/u.test(runId);
-  if (runId && !synthetic) {
-    const attrs = { "data-inspect-run": runId, "data-inspect-mode": "transcript" };
-    links.appendChild(makeBtn(`Inspect ${runId}`, "btn btn-secondary btn-sm", attrs));
-  }
-  if (ev.humanActionRequired) {
-    const hilBtn = makeBtn("Respond in HIL →", "btn btn-primary btn-sm");
-    const prefill = {
-      repository: ev.repository ?? "",
-      targetKind: ev.changeRef ? "pull_request" : "issue",
-      targetNumber: ev.changeRef?.id ?? ev.workItemRef?.id ?? "",
-    };
-    hilBtn.addEventListener("click", () => sseHooks.prefillHil?.(prefill));
-    links.appendChild(hilBtn);
-  }
-  const extra = [...(ev.humanActionRequired?.deepLinks ?? []), ...(ev.deepLinks ?? [])];
-  appendUniqueLinks(links, [
-    ["Work Item", ev.workItemRef?.url],
-    ["PR", ev.changeRef?.url],
-    ...extra.map((d) => [d?.label, d?.url]),
-  ]);
-  return links;
-}
-
-function buildEventCard(ev) {
-  const tone = ev.status === "failed" ? "danger" : ev.status === "waiting-human" ? "warn" : "";
-  const card = makeEl("div", `live-event-item${tone ? ` ${tone}` : ""}`);
-  card.dataset.eventRepo = ev.repository ?? "";
-  card.hidden = !matchesRepoFilter(ev.repository ?? "");
-  const head = makeEl("div", "live-event-head");
-  const badge = makeEl(
-    "span",
-    `badge badge-${statusTone(ev.status)}`,
-    humanLabel(ev.status, "Info"),
-  );
-  head.append(makeEl("strong", "", humanLabel(ev.eventType, "Lifecycle event")), badge);
-  const meta = makeEl("span", "note");
-  const parts = [ev.repository, ev.stage].filter(Boolean);
-  if (parts.length > 0) meta.appendChild(document.createTextNode(`${parts.join(" · ")} · `));
-  const time = makeEl("time", "note", ev.timestamp || "");
-  if (ev.timestamp) time.setAttribute("datetime", ev.timestamp);
-  meta.appendChild(time);
-  head.appendChild(meta);
-  card.appendChild(head);
-  if (ev.humanActionRequired?.summary) {
-    const txt = `Action required (tier ${ev.humanActionRequired.tier}): ${ev.humanActionRequired.summary}`;
-    card.appendChild(makeEl("div", "action-summary", txt));
-  }
-  const links = buildEventLinks(ev);
-  if (links.childNodes.length > 0) card.appendChild(links);
-  return card;
-}
-
 function appendLiveEvent(ev) {
   if (!ev || typeof ev !== "object") return;
   cachedEvents = [ev, ...cachedEvents].slice(0, MAX_EVENTS);
@@ -250,7 +143,10 @@ function appendLiveEvent(ev) {
   if (!list) return;
   if (list.firstElementChild?.tagName === "P") list.replaceChildren();
   const scrolled = list.scrollTop > 16;
-  const card = buildEventCard(ev);
+  const card = buildEventCard(ev, {
+    visible: matchesRepoFilter(ev.repository ?? ""),
+    onPrefillHil: sseHooks.prefillHil,
+  });
   list.insertBefore(card, list.firstChild);
   while (list.children.length > MAX_EVENTS) list.lastChild?.remove();
   syncEventEmptyMessage();
@@ -297,10 +193,24 @@ function renderEventList() {
     return void list.appendChild(makeEl("p", "note", "Waiting for live lifecycle events…"));
   }
   const frag = document.createDocumentFragment();
-  for (const ev of cachedEvents) frag.appendChild(buildEventCard(ev));
+  for (const ev of cachedEvents) {
+    frag.appendChild(
+      buildEventCard(ev, {
+        visible: matchesRepoFilter(ev.repository ?? ""),
+        onPrefillHil: sseHooks.prefillHil,
+      }),
+    );
+  }
   list.appendChild(frag);
   syncEventEmptyMessage();
   sseHooks.formatTimes?.(list);
+}
+
+function syncAllReposToggleVisibility() {
+  for (const box of document.querySelectorAll("[data-live-all-repos]")) {
+    const row = box.closest(".switch-row");
+    if (row instanceof HTMLElement) row.hidden = !activeRepoScope;
+  }
 }
 
 function hydrateLiveView() {
@@ -309,6 +219,7 @@ function hydrateLiveView() {
     if (box instanceof HTMLInputElement) box.checked = allReposOverride;
     else box.setAttribute("aria-checked", String(allReposOverride));
   }
+  syncAllReposToggleVisibility();
   setConnectionState(connectionState);
   renderEventList();
   if (!byId("runs-list")) return;
@@ -318,6 +229,7 @@ function hydrateLiveView() {
 
 export function syncLiveRepoScope(repo) {
   activeRepoScope = repo || "";
+  syncAllReposToggleVisibility();
   const list = byId("live-events-list");
   if (list) {
     for (const c of list.querySelectorAll("[data-event-repo]")) {

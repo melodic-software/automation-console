@@ -340,5 +340,6 @@ export function renderSpendHub(vm: Model, q: Query): string {
   const fleetNote = q.repo
     ? `<span class="badge badge-neutral">Fleet-wide spend · scope preserved (${esc(shortName(vm, q.repo))})</span>`
     : "";
-  return `<div class="section-head"><div><h1>Spend &amp; Waste</h1><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)} ${fleetNote}</div></div>${renderSubTabs("spend", activeTab, q)}</div><div data-section="spend-waste" class="stack-md">${renderSpendSummaryBento(vm.spendBreakdown, vm.wasteSummary)}${renderListing(q, listing)}</div>`;
+  const observed = renderTimeTag(vm.observedAt, "Not recorded");
+  return `<div class="section-head"><div><h1>Spend &amp; Waste</h1><p class="muted">Quota, metered vs OAuth spend, and workflow attribution · Observed ${observed}</p><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)} ${fleetNote}</div></div>${renderSubTabs("spend", activeTab, q)}</div><div data-section="spend-waste" class="stack-md">${renderSpendSummaryBento(vm.spendBreakdown, vm.wasteSummary)}${renderListing(q, listing)}</div>`;
 }
