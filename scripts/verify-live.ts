@@ -596,6 +596,7 @@ async function checkInvalidHostGuard(
       const res = await options.fetchImpl(`${baseUrl}/healthz`, {
         method: "GET",
         headers: { host: "evil.example.test" },
+        signal: AbortSignal.timeout(Math.max(1000, maxLatencyMs * 2)),
       });
       result = { status: res.status, latencyMs: Math.max(0, nowMs() - start) };
     } catch (err) {

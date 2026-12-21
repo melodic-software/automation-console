@@ -66,12 +66,15 @@ function buildAutomationWorkflowMap() {
   ][] = [];
   for (const stem of AUTOMATION_WORKFLOW_STEMS) {
     const cls = classifyWorkflowStem(stem);
-    if (cls?.lifecycleStage) {
-      entries.push([
-        stem,
-        Object.freeze({ stage: cls.lifecycleStage, lane: cls.lane, capability: cls.capability }),
-      ]);
+    if (!cls?.lifecycleStage) {
+      throw new Error(
+        `Expected automation workflow stem "${stem}" to classify to a lifecycle stage`,
+      );
     }
+    entries.push([
+      stem,
+      Object.freeze({ stage: cls.lifecycleStage, lane: cls.lane, capability: cls.capability }),
+    ]);
   }
   return Object.freeze(Object.fromEntries(entries));
 }
@@ -88,17 +91,18 @@ function buildAiWorkflowMap() {
   ][] = [];
   for (const stem of AI_WORKFLOW_STEMS) {
     const cls = classifyWorkflowStem(stem);
-    if (cls && cls.spendCategory !== "automation") {
-      entries.push([
-        stem,
-        Object.freeze({
-          stage: cls.rawStage,
-          lane: cls.lane,
-          ...(cls.capability && cls.capability !== cls.lane ? { capability: cls.capability } : {}),
-          category: cls.spendCategory,
-        }),
-      ]);
+    if (!cls || cls.spendCategory === "automation") {
+      throw new Error(`Expected AI workflow stem "${stem}" to classify as evals or maintenance`);
     }
+    entries.push([
+      stem,
+      Object.freeze({
+        stage: cls.rawStage,
+        lane: cls.lane,
+        ...(cls.capability && cls.capability !== cls.lane ? { capability: cls.capability } : {}),
+        category: cls.spendCategory,
+      }),
+    ]);
   }
   return Object.freeze(Object.fromEntries(entries));
 }

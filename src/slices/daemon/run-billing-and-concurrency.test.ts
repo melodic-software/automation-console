@@ -259,4 +259,36 @@ test("runBillingFetcher refreshes on rerun attempts, includes cancelled runs, an
     2,
     "cycle-level cold billing budget must cap fetches across all repos",
   );
+
+  const rerunRollup = computeKpiRollup(
+    [
+      {
+        kind: "runner-billing",
+        repository: "acme/api",
+        runId: 801,
+        runAttempt: 1,
+        totalBillableMs: 60_000,
+        byOs: { UBUNTU: 60_000 },
+      },
+      {
+        kind: "runner-billing",
+        repository: "acme/api",
+        runId: 801,
+        runAttempt: 2,
+        totalBillableMs: 150_000,
+        byOs: { UBUNTU: 150_000 },
+      },
+      {
+        kind: "runner-billing",
+        repository: "acme/api",
+        runId: 801,
+        runAttempt: 1,
+        totalBillableMs: 60_000,
+        byOs: { UBUNTU: 60_000 },
+      },
+    ],
+    { generatedAt: "2026-12-21T10:05:00Z" },
+  );
+  assert.equal(rerunRollup.runnerBilling?.runCount, 1);
+  assert.equal(rerunRollup.runnerBilling?.totalBillableMs, 150_000);
 });

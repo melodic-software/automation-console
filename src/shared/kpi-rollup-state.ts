@@ -79,7 +79,11 @@ export function createRollupState() {
     tokensByRun: new Map<string, number>(),
     runnerBillingRuns: new Map<
       string,
-      { readonly totalBillableMs: number; readonly byOs: Readonly<Record<string, number>> }
+      {
+        readonly runAttempt: number;
+        readonly totalBillableMs: number;
+        readonly byOs: Readonly<Record<string, number>>;
+      }
     >(),
     spendAcc: createSpendBreakdownAccumulator(),
     anonymousRuns: 0,
@@ -283,9 +287,14 @@ function recordRunnerBillingEvent(state: RollupState, ev: Record<string, unknown
   const totalBillableMs = Math.max(sumOsMs, Math.round(nonNegNum(ev.totalBillableMs)));
   if (totalBillableMs <= 0 && Object.keys(byOs).length === 0) return;
   const runId = readCleanId(ev.runId);
+  const runAttempt =
+    typeof ev.runAttempt === "number" && Number.isFinite(ev.runAttempt) && ev.runAttempt >= 1
+      ? Math.floor(ev.runAttempt)
+      : 1;
   const key = runId ? `${readRepoPrefix(ev)}:${runId}` : `anon:${state.runnerBillingRuns.size}`;
-  if (state.runnerBillingRuns.has(key)) return;
-  state.runnerBillingRuns.set(key, { totalBillableMs, byOs });
+  const existing = state.runnerBillingRuns.get(key);
+  if (existing && runAttempt <= existing.runAttempt) return;
+  state.runnerBillingRuns.set(key, { runAttempt, totalBillableMs, byOs });
 }
 
 export function finalizeRunnerBilling(state: RollupState): KpiRunnerBillingSummary | undefined {

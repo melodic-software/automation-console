@@ -359,6 +359,7 @@ function mapSingleWorkflowRun(
         kind: "runner-billing",
         repository: input.repoKey,
         runId,
+        runAttempt: attempt,
         workflow: stem || "default",
         totalBillableMs: billing.totalBillableMs,
         ...(billing.runDurationMs === null ? {} : { runDurationMs: billing.runDurationMs }),
