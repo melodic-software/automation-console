@@ -609,6 +609,42 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   assert.equal(reconciled.status, "failure");
   assert.equal(reconciled.durationMs, 120_000);
 
+  const completedSnap = {
+    ...snapshot,
+    recentRuns: [
+      {
+        runId: "50821117755",
+        repository: "acme/web",
+        stage: "pull-request-review",
+        status: "success",
+        recordedAt: observedAt,
+        durationMs: 30_000,
+      },
+    ],
+  };
+  const cachedRunningRes = await handleRunArtifactsRouteAsync(
+    "/api/runs/50821117755/result",
+    {
+      getSnapshot: () => completedSnap,
+      fetchRunJobs: async () => [
+        {
+          id: 95,
+          name: "CI Checks",
+          status: "in_progress",
+          conclusion: null,
+          startedAt: "2026-12-21T09:00:00Z",
+          completedAt: null,
+          runnerName: "melo-desk-001",
+          htmlUrl: "https://github.com/acme/web/actions/runs/50821117755/job/95",
+          steps: [],
+        },
+      ],
+    },
+    new URLSearchParams("repo=acme/web"),
+  );
+  assert.ok(cachedRunningRes);
+  assert.equal((cachedRunningRes.body.result as { readonly status: string }).status, "success");
+
   let blockedCalls = 0;
   const blockedRes = await handleRunArtifactsRouteAsync(
     "/api/runs/50821117750/result",

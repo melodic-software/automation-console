@@ -203,6 +203,23 @@ export function collectSpansForRun(
   return chosen.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
 }
 
+const ACTIVE_STATUS_WORDS = new Set(["running", "in_progress", "queued", "pending", "waiting"]);
+
+function isActiveStatus(status: string | null | undefined): boolean {
+  return Boolean(status && ACTIVE_STATUS_WORDS.has(status.trim().toLowerCase()));
+}
+
+export function reconcileRunStatus(
+  summaryStatus: string | null | undefined,
+  jobsStatus: string | null,
+): string | null {
+  const snap = summaryStatus?.trim() || null;
+  if (!jobsStatus) return snap;
+  if (!snap) return jobsStatus;
+  if (jobsStatus === "running" && !isActiveStatus(snap)) return snap;
+  return jobsStatus;
+}
+
 export function deriveJobsStatus(jobs: readonly RemoteRunJobInfo[]): string | null {
   if (jobs.length === 0) return null;
   if (jobs.some((j) => isFailureOutcome(j.conclusion))) return "failure";
@@ -327,8 +344,7 @@ export function synthesizeRunResult(input: {
   const latestEv = lifecycleEvents.at(-1);
   const latestMeta = isPlainObject(latestEv?.dispatchMetadata) ? latestEv.dispatchMetadata : null;
   const status =
-    deriveJobsStatus(jobs) ??
-    summary?.status ??
+    reconcileRunStatus(summary?.status, deriveJobsStatus(jobs)) ??
     readEventStr(latestEv, "status") ??
     spans.at(-1)?.status ??
     "unknown";
