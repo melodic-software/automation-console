@@ -16,6 +16,7 @@ Pass a JSON object with any subset of these validated keys (unknown keys fail fa
   "pollIntervalMs": 60000,
   "enabled": true,
   "budgetReserve": 2000,
+  "collectRunnerBilling": false,
   "since": "2026-12-01T00:00:00Z"
 }
 ```
@@ -32,6 +33,7 @@ Pass network bind and display options on the command line (`--host`, `--port`, `
 | `AUTOMATION_CONSOLE_INTERVAL` | Default poll interval in seconds (positive integer; runtime `POST /settings` clamps `30` to `3600`) | `60` |
 | `AUTOMATION_CONSOLE_ENABLED` | Initial collection state (`on` or `off`) | `on` |
 | `AUTOMATION_CONSOLE_BUDGET_RESERVE` | Minimum remaining REST/GraphQL quota kept in reserve | `2000` |
+| `AUTOMATION_CONSOLE_RUNNER_BILLING` | Opt into cached `/actions/runs/{id}/timing` GitHub Actions runner-minute telemetry (`on`/`true`/`1` or `off`/`false`/`0`; strictly `$0.00`, LRU-cached per completed run) | `off` |
 | `XDG_STATE_HOME` | Base directory for `automation-console/{etag-cache.json,artifact-cache.jsonl,settings.json}` | `~/.local/state` |
 
 ## Token Resolution Order

@@ -4,6 +4,7 @@
  * static assets, and JSON APIs for HTTP 200, contracts, `Pending: 0`, and bounded latency.
  */
 
+import http from "node:http";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
@@ -25,6 +26,7 @@ interface VerifyProbe {
   readonly body: string;
   readonly latencyMs: number;
   readonly maxLatencyMs: number;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 interface VerifyCheckResult {
@@ -48,13 +50,23 @@ interface VerifyMonitorOptions {
   readonly maxLatencyMs?: number;
   readonly waitReadyMs?: number;
   readonly fetchImpl?: typeof fetch;
+  readonly probeInvalidHost?: (
+    baseUrl: string,
+    maxLatencyMs: number,
+  ) => Promise<{
+    readonly status: number;
+    readonly latencyMs: number;
+    readonly requestError?: string;
+  }>;
   readonly nowMs?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
 const HELP_TEXT =
   "Usage: node scripts/verify-live.ts [--url http://127.0.0.1:8775] [--max-latency-ms 5000] [--wait-ready-ms 0] [--json]\n\n" +
-  "Probes /healthz, /, /trends.html, /report, /styles.css, /app.js, /api/state, /api/bottlenecks, /api/status, /api/runs, and /api/session.";
+  "Probes /healthz, HTML views (/, /trends.html, /report), assets (/styles.css, /report.css, /favicon.svg, /app.js), " +
+  "JSON APIs (/api/state, /api/bottlenecks, /api/status, /api/traces, /api/worktrees, /api/fragment, /api/runs, /api/session), " +
+  "HEAD /api/events, security headers (CSP, X-Frame-Options), and 421 invalid Host rejection.";
 
 function readFlagValue(argv: readonly string[], index: number, flag: string): string {
   const next = argv[index + 1];
@@ -267,9 +279,26 @@ export function validateHealthJson(probe: VerifyProbe): VerifyCheckResult {
   return buildVerifyCheckResult("/healthz", probe, errs);
 }
 
+function validateSecurityHeaders(probe: VerifyProbe, errs: string[]): void {
+  if (!probe.headers) return;
+  const csp = probe.headers["content-security-policy"] ?? "";
+  if (!csp.includes("default-src 'none'")) {
+    errs.push("missing strict Content-Security-Policy header (expected default-src 'none')");
+  }
+  const xfo = (probe.headers["x-frame-options"] ?? "").trim().toUpperCase();
+  if (xfo !== "DENY") {
+    errs.push(`expected X-Frame-Options: DENY, got "${probe.headers["x-frame-options"] ?? ""}"`);
+  }
+  const xcto = (probe.headers["x-content-type-options"] ?? "").trim().toLowerCase();
+  if (xcto !== "nosniff") {
+    errs.push("missing X-Content-Type-Options: nosniff header");
+  }
+}
+
 /** Validate rendered HTML response from `/` or `/trends.html`. */
 export function validateHtmlEndpoint(route: string, probe: VerifyProbe): VerifyCheckResult {
   const errs = collectProbeBaseErrors(probe);
+  if (route === "/") validateSecurityHeaders(probe, errs);
   if (!/^\s*<!doctype html>/iu.test(probe.body)) errs.push("missing <!doctype html> preamble");
   if (!probe.body.includes('data-section="dod-scorecard"')) {
     errs.push("missing DoD scorecard section");
@@ -401,6 +430,52 @@ function validateRunsJson(probe: VerifyProbe): VerifyCheckResult {
   return buildVerifyCheckResult("/api/runs", probe, errs);
 }
 
+function validateTracesJson(probe: VerifyProbe): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  const parsed = parseJsonObject(probe, errs, true);
+  if (parsed !== null && !Array.isArray(parsed.traces)) {
+    errs.push("traces must be an array");
+  }
+  return buildVerifyCheckResult("/api/traces", probe, errs);
+}
+
+function validateWorktreesJson(probe: VerifyProbe): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  const parsed = parseJsonObject(probe, errs, true);
+  if (parsed !== null && !Array.isArray(parsed.entries)) {
+    errs.push("entries must be an array");
+  }
+  return buildVerifyCheckResult("/api/worktrees", probe, errs);
+}
+
+function validateFragmentJson(probe: VerifyProbe): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  const parsed = parseJsonObject(probe, errs, false);
+  if (parsed !== null) {
+    if (typeof parsed.html !== "string" || !parsed.html.includes("<main")) {
+      errs.push("missing rendered <main> html fragment");
+    }
+    if (typeof parsed.hub !== "string" || !parsed.hub.trim()) errs.push("missing hub string");
+    if (typeof parsed.hubLabel !== "string" || !parsed.hubLabel.trim()) {
+      errs.push("missing hubLabel string");
+    }
+  }
+  return buildVerifyCheckResult("/api/fragment", probe, errs);
+}
+
+function validateEventsHead(probe: VerifyProbe): VerifyCheckResult {
+  const errs = collectProbeBaseErrors(probe);
+  if (probe.headers) {
+    const ct = (probe.headers["content-type"] ?? "").toLowerCase();
+    if (!ct.includes("text/event-stream")) {
+      errs.push(
+        `expected text/event-stream Content-Type, got "${probe.headers["content-type"] ?? ""}"`,
+      );
+    }
+  }
+  return buildVerifyCheckResult("HEAD /api/events", probe, errs);
+}
+
 function validateSessionJson(probe: VerifyProbe): VerifyCheckResult {
   const errs = collectProbeBaseErrors(probe);
   const parsed = parseJsonObject(probe, errs, false);
@@ -415,24 +490,35 @@ function validateSessionJson(probe: VerifyProbe): VerifyCheckResult {
   return buildVerifyCheckResult("/api/session", probe, errs);
 }
 
+function readHeadersMap(headers: Headers): Readonly<Record<string, string>> {
+  const out: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    out[key.toLowerCase()] = value;
+  });
+  return out;
+}
+
 async function fetchProbe(
   url: string,
   maxLatencyMs: number,
   fetchImpl: typeof fetch,
   nowMs: () => number,
+  method: "GET" | "HEAD" = "GET",
 ): Promise<{ readonly probe: VerifyProbe; readonly requestError?: string }> {
   const start = nowMs();
   try {
     const res = await fetchImpl(url, {
-      method: "GET",
+      method,
       signal: AbortSignal.timeout(Math.max(1000, maxLatencyMs * 2)),
     });
+    const body = method === "HEAD" ? "" : await res.text();
     return {
       probe: {
         status: res.status,
-        body: await res.text(),
+        body,
         latencyMs: Math.max(0, nowMs() - start),
         maxLatencyMs,
+        headers: readHeadersMap(res.headers),
       },
     };
   } catch (err) {
@@ -441,6 +527,89 @@ async function fetchProbe(
       requestError: `request failed: ${errorMessage(err)}`,
     };
   }
+}
+
+function probeInvalidHostOverHttp(
+  baseUrl: string,
+  maxLatencyMs: number,
+  nowMs: () => number,
+): Promise<{
+  readonly status: number;
+  readonly latencyMs: number;
+  readonly requestError?: string;
+}> {
+  const parsed = new URL(baseUrl);
+  const start = nowMs();
+  return new Promise((resolve) => {
+    const req = http.request(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port ? Number(parsed.port) : 80,
+        path: "/healthz",
+        method: "GET",
+        headers: { host: "evil.example.test" },
+        timeout: Math.max(1000, maxLatencyMs * 2),
+      },
+      (res) => {
+        res.resume();
+        resolve({ status: res.statusCode ?? 0, latencyMs: Math.max(0, nowMs() - start) });
+      },
+    );
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", (err) =>
+      resolve({
+        status: 0,
+        latencyMs: Math.max(0, nowMs() - start),
+        requestError: `request failed: ${errorMessage(err)}`,
+      }),
+    );
+    req.end();
+  });
+}
+
+async function checkInvalidHostGuard(
+  baseUrl: string,
+  maxLatencyMs: number,
+  options: VerifyMonitorOptions,
+  nowMs: () => number,
+): Promise<VerifyCheckResult> {
+  let result: {
+    readonly status: number;
+    readonly latencyMs: number;
+    readonly requestError?: string;
+  };
+  if (options.probeInvalidHost) {
+    result = await options.probeInvalidHost(baseUrl, maxLatencyMs);
+  } else if (options.fetchImpl) {
+    const start = nowMs();
+    try {
+      const res = await options.fetchImpl(`${baseUrl}/healthz`, {
+        method: "GET",
+        headers: { host: "evil.example.test" },
+      });
+      result = { status: res.status, latencyMs: Math.max(0, nowMs() - start) };
+    } catch (err) {
+      result = {
+        status: 0,
+        latencyMs: Math.max(0, nowMs() - start),
+        requestError: `request failed: ${errorMessage(err)}`,
+      };
+    }
+  } else {
+    result = await probeInvalidHostOverHttp(baseUrl, maxLatencyMs, nowMs);
+  }
+  const probe: VerifyProbe = {
+    status: result.status,
+    body: "",
+    latencyMs: result.latencyMs,
+    maxLatencyMs,
+  };
+  const errs: string[] = [];
+  if (result.requestError) errs.push(result.requestError);
+  else if (result.status !== 421) {
+    errs.push(`expected HTTP 421 on invalid Host header, got ${result.status}`);
+  }
+  return buildVerifyCheckResult("security:invalid-host", probe, errs);
 }
 
 function isHealthInitializing(probe: VerifyProbe): boolean {
@@ -493,11 +662,15 @@ export async function verifyLiveMonitor(options: VerifyMonitorOptions = {}): Pro
     await probeHealthWithWait({ baseUrl, maxLatencyMs, waitReadyMs, fetchImpl, nowMs, sleep }),
   ];
 
-  const routeChecks: ReadonlyArray<readonly [string, (p: VerifyProbe) => VerifyCheckResult]> = [
+  const routeChecks: ReadonlyArray<
+    readonly [string, (p: VerifyProbe) => VerifyCheckResult, ("GET" | "HEAD")?]
+  > = [
     ["/", (p) => validateHtmlEndpoint("/", p)],
     ["/trends.html", (p) => validateHtmlEndpoint("/trends.html", p)],
     ["/report", validateReportHtml],
     ["/styles.css", (p) => validateAssetEndpoint("/styles.css", /\{/u, "CSS", p)],
+    ["/report.css", (p) => validateAssetEndpoint("/report.css", /\{/u, "CSS", p)],
+    ["/favicon.svg", (p) => validateAssetEndpoint("/favicon.svg", /<svg\b/iu, "SVG", p)],
     [
       "/app.js",
       (p) => validateAssetEndpoint("/app.js", /\b(?:import|function|export)\b/u, "JS", p),
@@ -505,18 +678,24 @@ export async function verifyLiveMonitor(options: VerifyMonitorOptions = {}): Pro
     ["/api/state", validateStateJson],
     ["/api/bottlenecks", validateBottlenecksJson],
     ["/api/status", validateStatusJson],
+    ["/api/traces", validateTracesJson],
+    ["/api/worktrees", validateWorktreesJson],
+    ["/api/fragment", validateFragmentJson],
     ["/api/runs", validateRunsJson],
     ["/api/session", validateSessionJson],
+    ["/api/events", validateEventsHead, "HEAD"],
   ];
 
-  for (const [route, validate] of routeChecks) {
-    const fetched = await fetchProbe(`${baseUrl}${route}`, maxLatencyMs, fetchImpl, nowMs);
+  for (const [route, validate, method = "GET"] of routeChecks) {
+    const label = method === "HEAD" ? `HEAD ${route}` : route;
+    const fetched = await fetchProbe(`${baseUrl}${route}`, maxLatencyMs, fetchImpl, nowMs, method);
     checks.push(
       fetched.requestError
-        ? buildVerifyCheckResult(route, fetched.probe, [fetched.requestError])
+        ? buildVerifyCheckResult(label, fetched.probe, [fetched.requestError])
         : validate(fetched.probe),
     );
   }
+  checks.push(await checkInvalidHostGuard(baseUrl, maxLatencyMs, options, nowMs));
   const passed = checks.filter((c) => c.ok).length;
   const total = checks.length;
   return Object.freeze({

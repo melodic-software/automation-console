@@ -4,9 +4,6 @@
 
 import {
   collectLifecycleEventsForRun,
-  DEFAULT_MAX_RESULT_BYTES,
-  DEFAULT_MAX_TRANSCRIPT_BYTES,
-  DEFAULT_MAX_TRANSCRIPT_LINES,
   parseValidRunId,
   RUN_ID_PATTERN,
   type RunArtifactsOptions,
@@ -16,11 +13,12 @@ import {
 import {
   errorResponse,
   listAllRuns,
+  loadLocalResult,
+  loadLocalTranscript,
   type ParsedArtifactRoute,
   parseRunArtifactPath,
-  parseRunResultFile,
   type RouteJsonResponse,
-  readTranscriptFile,
+  type readTranscriptFile,
 } from "./run-list-route.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 import {
@@ -42,6 +40,9 @@ interface RunArtifactsAsyncOptions extends RunArtifactsOptions {
   readonly allowRemoteFetch?: boolean | undefined;
 }
 
+const REMOTE_FETCH_SKIPPED_HINT =
+  "Remote GitHub Actions job fetch was skipped; include X-Console-Token from GET /api/session to fetch live run jobs.";
+
 interface RunRequestContext {
   readonly runId: string;
   readonly runDir: string | null;
@@ -52,6 +53,7 @@ interface RunRequestContext {
   readonly spans: ReturnType<typeof collectSpansForRun>;
   readonly repository: string | null;
   readonly remoteJobs: readonly RemoteRunJobInfo[] | null;
+  readonly remoteFetchSkipped: boolean;
 }
 
 function isMonitoredRepository(
@@ -70,7 +72,7 @@ function buildRunRequestContext(
   options: RunArtifactsOptions,
   query: URLSearchParams | null,
   runDir: string | null,
-): Omit<RunRequestContext, "remoteJobs"> {
+): Omit<RunRequestContext, "remoteJobs" | "remoteFetchSkipped"> {
   const snapshot = options.getSnapshot?.();
   const lifecycleEvents = collectLifecycleEventsForRun(parsedRoute.runId, runDir, options);
   const summary = resolveSnapshotRunSummary(parsedRoute.runId, snapshot);
@@ -94,54 +96,33 @@ function buildRunRequestContext(
   };
 }
 
-function loadLocalTranscript(
-  runDir: string,
-  options: RunArtifactsOptions,
-  fromTail: boolean,
-):
-  | { readonly kind: "ok"; readonly loaded: ReturnType<typeof readTranscriptFile> }
-  | { readonly kind: "missing"; readonly hasResultFile: boolean }
-  | { readonly kind: "error"; readonly response: RouteJsonResponse } {
-  const txCheck = resolveContainedFile(runDir, "canonical-transcript.v1.jsonl");
-  if (txCheck.kind === "escape") {
-    return {
-      kind: "error",
-      response: errorResponse(
-        403,
-        "FORBIDDEN_POLICY",
-        "Forbidden (transcript path escapes run directory)",
-      ),
-    };
-  }
-  if (txCheck.kind !== "ok") {
-    return {
-      kind: "missing",
-      hasResultFile: resolveContainedFile(runDir, "run-result.v1.json").kind === "ok",
-    };
-  }
-  try {
-    const maxBytes = options.maxTranscriptBytes ?? DEFAULT_MAX_TRANSCRIPT_BYTES;
-    const maxLines = options.maxTranscriptLines ?? DEFAULT_MAX_TRANSCRIPT_LINES;
-    return {
-      kind: "ok",
-      loaded: readTranscriptFile(txCheck.realPath, maxBytes, maxLines, fromTail),
-    };
-  } catch {
-    return {
-      kind: "error",
-      response: errorResponse(404, "NOT_FOUND", "Run transcript unreadable"),
-    };
-  }
+function missingRunResponse(message: string, remoteFetchSkipped: boolean): RouteJsonResponse {
+  if (!remoteFetchSkipped) return errorResponse(404, "NOT_FOUND", message);
+  const resp = errorResponse(404, "NOT_FOUND", message, REMOTE_FETCH_SKIPPED_HINT);
+  return { status: resp.status, body: { ...resp.body, remoteFetchSkipped: true } };
+}
+
+function hasRunFallback(ctx: RunRequestContext): boolean {
+  return (
+    ctx.lifecycleEvents.length > 0 ||
+    ctx.summary !== null ||
+    ctx.spans.length > 0 ||
+    Boolean(ctx.remoteJobs?.length)
+  );
+}
+
+function remoteFetchEnvelopeFields(remoteFetchSkipped: boolean): Record<string, unknown> {
+  return remoteFetchSkipped
+    ? { remoteFetchSkipped: true, remoteFetchHint: REMOTE_FETCH_SKIPPED_HINT }
+    : { remoteFetchSkipped: false };
 }
 
 function handleTranscriptRequest(ctx: RunRequestContext): RouteJsonResponse {
   const { summary, spans, repository } = ctx;
-  const hasFallback =
-    ctx.lifecycleEvents.length > 0 ||
-    summary !== null ||
-    spans.length > 0 ||
-    Boolean(ctx.remoteJobs?.length);
-  if (!ctx.runDir && !hasFallback) return errorResponse(404, "NOT_FOUND", "Run not found");
+  const hasFallback = hasRunFallback(ctx);
+  if (!ctx.runDir && !hasFallback) {
+    return missingRunResponse("Run not found", ctx.remoteFetchSkipped);
+  }
 
   let loaded: ReturnType<typeof readTranscriptFile> | null = null;
   if (ctx.runDir) {
@@ -149,7 +130,7 @@ function handleTranscriptRequest(ctx: RunRequestContext): RouteJsonResponse {
     if (local.kind === "error") return local.response;
     if (local.kind === "ok") loaded = local.loaded;
     else if (!local.hasResultFile && !hasFallback) {
-      return errorResponse(404, "NOT_FOUND", "Run transcript not found");
+      return missingRunResponse("Run transcript not found", ctx.remoteFetchSkipped);
     }
   }
   const transcript = loaded
@@ -174,6 +155,7 @@ function handleTranscriptRequest(ctx: RunRequestContext): RouteJsonResponse {
       schemaVersion: 1,
       runId: ctx.runId,
       source,
+      ...remoteFetchEnvelopeFields(ctx.remoteFetchSkipped),
       transcript,
       lifecycleEvents: ctx.lifecycleEvents,
       truncated: loaded?.truncated ?? false,
@@ -184,42 +166,12 @@ function handleTranscriptRequest(ctx: RunRequestContext): RouteJsonResponse {
   };
 }
 
-function loadLocalResult(
-  runDir: string,
-  options: RunArtifactsOptions,
-):
-  | { readonly kind: "ok"; readonly result: Record<string, unknown> }
-  | { readonly kind: "missing" }
-  | { readonly kind: "error"; readonly response: RouteJsonResponse } {
-  const resCheck = resolveContainedFile(runDir, "run-result.v1.json");
-  if (resCheck.kind === "escape") {
-    return {
-      kind: "error",
-      response: errorResponse(
-        403,
-        "FORBIDDEN_POLICY",
-        "Forbidden (result path escapes run directory)",
-      ),
-    };
-  }
-  if (resCheck.kind !== "ok") return { kind: "missing" };
-  const parsed = parseRunResultFile(
-    resCheck.realPath,
-    options.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES,
-  );
-  return parsed.ok
-    ? { kind: "ok", result: parsed.result }
-    : { kind: "error", response: parsed.response };
-}
-
 function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
   const { summary, spans, repository } = ctx;
-  const hasFallback =
-    ctx.lifecycleEvents.length > 0 ||
-    summary !== null ||
-    spans.length > 0 ||
-    Boolean(ctx.remoteJobs?.length);
-  if (!ctx.runDir && !hasFallback) return errorResponse(404, "NOT_FOUND", "Run not found");
+  const hasFallback = hasRunFallback(ctx);
+  if (!ctx.runDir && !hasFallback) {
+    return missingRunResponse("Run not found", ctx.remoteFetchSkipped);
+  }
 
   let result: Record<string, unknown> | null = null;
   let hasLocalResult = false;
@@ -230,7 +182,7 @@ function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
       result = local.result;
       hasLocalResult = true;
     } else if (!hasFallback) {
-      return errorResponse(404, "NOT_FOUND", "Run result not found");
+      return missingRunResponse("Run result not found", ctx.remoteFetchSkipped);
     }
   }
   if (!hasLocalResult) {
@@ -255,6 +207,7 @@ function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
       schemaVersion: 1,
       runId: ctx.runId,
       source,
+      ...remoteFetchEnvelopeFields(ctx.remoteFetchSkipped),
       result,
       lifecycleEvents: ctx.lifecycleEvents,
     }),
@@ -263,10 +216,11 @@ function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
 
 function dispatchRunArtifactRoute(
   parsedRoute: Extract<ParsedArtifactRoute, { readonly ok: true }>,
-  baseCtx: Omit<RunRequestContext, "remoteJobs">,
+  baseCtx: Omit<RunRequestContext, "remoteJobs" | "remoteFetchSkipped">,
   remoteJobs: readonly RemoteRunJobInfo[] | null,
+  remoteFetchSkipped: boolean,
 ): RouteJsonResponse {
-  const ctx: RunRequestContext = { ...baseCtx, remoteJobs };
+  const ctx: RunRequestContext = { ...baseCtx, remoteJobs, remoteFetchSkipped };
   return parsedRoute.kind === "transcript"
     ? handleTranscriptRequest(ctx)
     : handleResultRequest(ctx);
@@ -281,7 +235,7 @@ function prepareRunRoute(
   | {
       readonly kind: "ready";
       readonly parsedRoute: Extract<ParsedArtifactRoute, { readonly ok: true }>;
-      readonly baseCtx: Omit<RunRequestContext, "remoteJobs">;
+      readonly baseCtx: Omit<RunRequestContext, "remoteJobs" | "remoteFetchSkipped">;
     } {
   const qIdx = rawPathname.indexOf("?");
   const pathname = qIdx >= 0 ? rawPathname.slice(0, qIdx) : rawPathname;
@@ -322,7 +276,7 @@ export function handleRunArtifactsRoute(
 ): RouteJsonResponse | null {
   const prep = prepareRunRoute(rawPathname, options, searchParams);
   if (prep.kind === "done") return prep.response;
-  return dispatchRunArtifactRoute(prep.parsedRoute, prep.baseCtx, null);
+  return dispatchRunArtifactRoute(prep.parsedRoute, prep.baseCtx, null, false);
 }
 
 /**
@@ -345,17 +299,18 @@ export async function handleRunArtifactsRouteAsync(
 
   let remoteJobs: readonly RemoteRunJobInfo[] | null = null;
   const repo = baseCtx.repository;
-  const canRemote =
+  const remoteEligible =
     !hasLocalTarget &&
-    (options.allowRemoteFetch ?? true) &&
     Boolean(options.fetchRunJobs) &&
     /^\d{1,20}$/u.test(parsedRoute.runId) &&
     repo !== null &&
     isMonitoredRepository(repo, options.getSnapshot?.());
-  if (canRemote && repo && options.fetchRunJobs) {
+  const allowRemote = options.allowRemoteFetch ?? true;
+  const remoteFetchSkipped = remoteEligible && !allowRemote;
+  if (remoteEligible && allowRemote && repo && options.fetchRunJobs) {
     remoteJobs = await options.fetchRunJobs(repo, parsedRoute.runId).catch(() => null);
   }
-  return dispatchRunArtifactRoute(parsedRoute, baseCtx, remoteJobs);
+  return dispatchRunArtifactRoute(parsedRoute, baseCtx, remoteJobs, remoteFetchSkipped);
 }
 
 export function serveRunArtifactsHttp(

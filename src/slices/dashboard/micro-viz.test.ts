@@ -564,3 +564,102 @@ test("UX polish: stage pipeline badge matches failure state, DoD details avoid d
   assert.doesNotMatch(spendHtml, /Metered vs OAuth Subscription[\s\S]{0,180}Cache write/u);
   assert.match(CARDS_CSS, /td\.num \.viz-inline \{ justify-content: flex-end; \}/u);
 });
+
+test("/report tables include accessible captions, narrow-viewport data-label attributes, and card-table CSS", async () => {
+  const { renderAutomationDashboardHtml } = await import("./html-renderer.ts");
+  const { REPORT_LAYER_CSS } = await import("./styles/report.ts");
+  const { TABLES_CSS } = await import("./styles/tables.ts");
+  const observedAt = "2026-12-21T09:00:00Z";
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "alpha",
+        observedAt,
+        openReadyIssues: 1,
+        activeWipSlots: 1,
+        maxConcurrent: 4,
+        prs: [],
+      },
+    ],
+    { observedAt },
+  );
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      {
+        kind: "perf-check",
+        repository: "acme/alpha",
+        checkName: "build",
+        durationMs: 90_000,
+        budgetMs: 60_000,
+      },
+      {
+        kind: "token-usage",
+        repository: "acme/alpha",
+        lane: "code-review",
+        model: "claude-sonnet-4-6",
+        credential: "oauth-primary",
+        inputTokens: 1000,
+        outputTokens: 200,
+        costUsd: 0.05,
+        outcome: "success",
+      },
+    ],
+  });
+  const traces = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "a".repeat(32),
+        spanId: "b".repeat(16),
+        repository: "acme/alpha",
+        lane: "code-review",
+        stage: "code-review",
+        outcome: "success",
+        durationMs: 12_000,
+        recordedAt: observedAt,
+      },
+    ],
+    { observedAt },
+  );
+  const html = renderAutomationDashboardHtml(
+    {
+      status,
+      bottlenecks,
+      traces,
+      repoConventions: [
+        {
+          repository: "acme/alpha",
+          hasAutomationConfig: true,
+          configValid: true,
+          configError: null,
+          enabledStages: ["intake", "work"],
+          disabledStages: [],
+          conwipEnabled: true,
+          conwipLowWater: 1,
+          conwipHighWater: 4,
+          defaultAdapter: "claude",
+          configuredReviewers: ["code-review:claude"],
+          executionMode: "parallel",
+          runnerDefault: "ubuntu-24.04",
+        },
+      ],
+    },
+    { generatedAt: observedAt, served: true },
+  );
+  const tables = html.match(/<table class="matrix">[\s\S]*?<\/table>/gu) ?? [];
+  assert.ok(tables.length >= 8);
+  for (const tbl of tables) {
+    assert.match(tbl, /<caption class="sr-only">[^<]+<\/caption>/u);
+  }
+  const nonEmptyTds = [...html.matchAll(/<td\b([^>]*)>/gu)].filter(
+    (m) => !(m[1] ?? "").includes("colspan="),
+  );
+  assert.ok(nonEmptyTds.length >= 20);
+  for (const m of nonEmptyTds) {
+    assert.match(m[1] ?? "", /data-label="[^"]+"/u, `missing data-label on <td${m[1] ?? ""}>`);
+  }
+  assert.match(REPORT_LAYER_CSS, /@container workspace \(max-width: 44rem\)/u);
+  assert.match(TABLES_CSS, /content: attr\(data-label\)/u);
+});

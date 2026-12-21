@@ -725,6 +725,30 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
     new URLSearchParams("repo=acme/web"),
   );
   assert.equal(blockedRes?.status, 404);
+  assert.equal(blockedRes?.body.remoteFetchSkipped, true);
+  assert.match(String(blockedRes?.body.hint ?? ""), /X-Console-Token/u);
+  assert.equal(blockedCalls, 0);
+
+  const fallbackSkippedRes = await handleRunArtifactsRouteAsync(
+    "/api/runs/50825394856/transcript",
+    {
+      getSnapshot: () => ({
+        ...snapshot,
+        status: computeFleetStatus([{ owner: "acme", repo: "web", observedAt, prs: [] }], {
+          observedAt,
+        }),
+      }),
+      allowRemoteFetch: false,
+      fetchRunJobs: async () => {
+        blockedCalls += 1;
+        return null;
+      },
+    },
+    new URLSearchParams("repo=acme/web"),
+  );
+  assert.equal(fallbackSkippedRes?.status, 200);
+  assert.equal(fallbackSkippedRes?.body.remoteFetchSkipped, true);
+  assert.match(String(fallbackSkippedRes?.body.remoteFetchHint ?? ""), /X-Console-Token/u);
   assert.equal(blockedCalls, 0);
 
   const unmonitoredRes = await handleRunArtifactsRouteAsync(
@@ -768,6 +792,7 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   );
   assert.ok(cancelledRes);
   assert.equal(cancelledRes.status, 200);
+  assert.equal(cancelledRes.body.remoteFetchSkipped, false);
   assert.equal((cancelledRes.body.result as { readonly status: string }).status, "cancelled");
 
   const stillMissing = await handleRunArtifactsRouteAsync("/api/runs/nonexistent-99/transcript", {

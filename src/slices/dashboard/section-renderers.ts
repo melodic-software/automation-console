@@ -114,7 +114,7 @@ export function renderPerfOffendersSection(bottlenecks: BottlenecksReport): stri
       const linkCell = safeUrl
         ? `<a class="action-link" href="${escapeHtml(safeUrl)}" rel="noopener noreferrer" target="_blank">View run <span aria-hidden="true">↗</span></a>`
         : '<span class="muted">Not recorded</span>';
-      return `<tr><td class="num">#${escapeHtml(idx + 1)}</td><th scope="row"><code>${escapeHtml(offender.job)}</code></th><td>${escapeHtml(offender.repository)}</td><td class="num">${escapeHtml(formatDurationMs(offender.durationMs))}</td><td class="num">+${escapeHtml(formatDurationMs(overMs))}</td><td>${linkCell}</td></tr>`;
+      return `<tr><td class="num" data-label="Rank">#${escapeHtml(idx + 1)}</td><th scope="row"><code>${escapeHtml(offender.job)}</code></th><td data-label="Repository">${escapeHtml(offender.repository)}</td><td class="num" data-label="Duration">${escapeHtml(formatDurationMs(offender.durationMs))}</td><td class="num" data-label="Over Budget">+${escapeHtml(formatDurationMs(overMs))}</td><td data-label="Run / Check">${linkCell}</td></tr>`;
     })
     .join("");
 
@@ -125,6 +125,7 @@ export function renderPerfOffendersSection(bottlenecks: BottlenecksReport): stri
       </div>
       <div class="table-wrap table-shell" tabindex="0">
         <table class="matrix">
+          <caption class="sr-only">Slow CI Checks</caption>
           <thead><tr><th scope="col" class="num">Rank</th><th scope="col">Job / Check</th><th scope="col">Repository</th><th scope="col" class="num">Duration</th><th scope="col" class="num">Over Budget</th><th scope="col">Run / Check</th></tr></thead>
           <tbody>${rows || `<tr><td colspan="6" class="muted">${totalBreaches > 0 ? "Job details were not reported." : `No checks exceeding ${escapeHtml(formatDurationMs(thresholdMs))} (${escapeHtml(thresholdSec)}s) budget`}</td></tr>`}</tbody>
         </table>
@@ -155,7 +156,7 @@ export function renderBottlenecksSection(bottlenecks: BottlenecksReport): string
     .map((item) => {
       const sevTone: MetricTone =
         item.severity === "high" ? "danger" : item.severity === "medium" ? "warn" : "neutral";
-      return `<tr><td>${renderBadge(statusBadgeLabel(item.severity), sevTone)}</td><td>${escapeHtml(categoryLabel(item.category))}</td><td>${escapeHtml(item.repository ?? "Fleet")}</td><td>${escapeHtml(item.summary)}</td></tr>`;
+      return `<tr><td data-label="Severity">${renderBadge(statusBadgeLabel(item.severity), sevTone)}</td><td data-label="Category">${escapeHtml(categoryLabel(item.category))}</td><td data-label="Scope">${escapeHtml(item.repository ?? "Fleet")}</td><td data-label="Detail">${escapeHtml(item.summary)}</td></tr>`;
     })
     .join("");
 
@@ -166,6 +167,7 @@ export function renderBottlenecksSection(bottlenecks: BottlenecksReport): string
       </div>
       <div class="table-wrap table-shell" tabindex="0">
         <table class="matrix">
+          <caption class="sr-only">Active Bottlenecks and PR Alerts</caption>
           <thead><tr><th scope="col">Severity</th><th scope="col">Category</th><th scope="col">Scope</th><th scope="col">Detail</th></tr></thead>
           <tbody>${rows || '<tr><td colspan="4" class="muted">No active bottlenecks</td></tr>'}</tbody>
         </table>
@@ -198,7 +200,7 @@ export function renderTracesSection(traces: TraceQueryReport, safeApiUrl: string
         traceId.length > 12
           ? `<details><summary><code>${escapeHtml(traceId.slice(0, 12))}</code></summary><code>${escapeHtml(traceId)}</code></details>`
           : `<code>${escapeHtml(traceId)}</code>`;
-      return `<tr><td>${idCell}</td><td>${escapeHtml(entity)}</td><td><code>${escapeHtml(span.stage || "None")}</code></td><th scope="row">${escapeHtml(span.name)}</th><td>${escapeHtml(statusBadgeLabel(span.status))}</td><td class="num">${escapeHtml(dur)}</td></tr>`;
+      return `<tr><td data-label="Trace">${idCell}</td><td data-label="Entity">${escapeHtml(entity)}</td><td data-label="Stage"><code>${escapeHtml(span.stage || "None")}</code></td><th scope="row">${escapeHtml(span.name)}</th><td data-label="Status">${escapeHtml(statusBadgeLabel(span.status))}</td><td class="num" data-label="Duration">${escapeHtml(dur)}</td></tr>`;
     })
     .join("");
 
@@ -219,6 +221,7 @@ export function renderTracesSection(traces: TraceQueryReport, safeApiUrl: string
       ${truncationNote}
       <div class="table-wrap table-shell" tabindex="0">
         <table class="matrix">
+          <caption class="sr-only">Correlated Traces</caption>
           <thead><tr><th scope="col">Trace</th><th scope="col">Entity</th><th scope="col">Stage</th><th scope="col">Span</th><th scope="col">Status</th><th scope="col" class="num">Duration</th></tr></thead>
           <tbody>${traceRows || '<tr><td colspan="6" class="muted">No trace spans</td></tr>'}</tbody>
         </table>
@@ -269,7 +272,7 @@ export function renderWorktreesSection(
   const worktreeRows = displayed
     .map(
       (wt) =>
-        `<tr><th scope="row"><code>${escapeHtml(wt.path)}</code></th><td>${escapeHtml(wt.branch)}</td><td>${wt.dirty ? "Yes" : "No"}</td><td>${wt.stale ? "Yes" : "No"}</td><td>${escapeHtml(wt.reasons.join("; ") || "Clean")}</td></tr>`,
+        `<tr><th scope="row"><code>${escapeHtml(wt.path)}</code></th><td data-label="Branch">${escapeHtml(wt.branch)}</td><td data-label="Dirty">${wt.dirty ? "Yes" : "No"}</td><td data-label="Stale">${wt.stale ? "Yes" : "No"}</td><td data-label="Notes">${escapeHtml(wt.reasons.join("; ") || "Clean")}</td></tr>`,
     )
     .join("");
 
@@ -281,6 +284,7 @@ export function renderWorktreesSection(
       ${truncationNote}
       <div class="table-wrap table-shell" tabindex="0">
         <table class="matrix">
+          <caption class="sr-only">Local Worktree Audit</caption>
           <thead><tr><th scope="col">Path</th><th scope="col">Branch</th><th scope="col">Dirty</th><th scope="col">Stale</th><th scope="col">Notes</th></tr></thead>
           <tbody>${worktreeRows || '<tr><td colspan="5" class="muted">No worktrees audited</td></tr>'}</tbody>
         </table>
