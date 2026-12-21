@@ -572,11 +572,8 @@ test("verifyLiveMonitor fails /healthz once waitReadyMs expires on persistent re
   const report = await verifyLiveMonitor({
     url: "http://127.0.0.1:8775",
     maxLatencyMs: 500,
-    waitReadyMs: 105,
-    nowMs: () => {
-      clock += 10;
-      return clock;
-    },
+    waitReadyMs: 65,
+    nowMs: () => clock,
     sleep: async (ms) => {
       sleeps.push(ms);
       clock += ms;
@@ -592,8 +589,8 @@ test("verifyLiveMonitor fails /healthz once waitReadyMs expires on persistent re
     },
   });
 
-  assert.equal(healthCalls, 3);
-  assert.deepEqual(sleeps, [25, 20]);
+  assert.equal(healthCalls, 4);
+  assert.deepEqual(sleeps, [25, 25, 15]);
   const healthCheck = report.checks.find((c) => c.route === "/healthz");
   assert.equal(healthCheck?.ok, false);
   assert.equal(healthCheck?.status, 0);
