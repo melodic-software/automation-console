@@ -24,7 +24,7 @@ Open `http://127.0.0.1:8775` in a browser. The demo server binds to loopback onl
 
 ## 2. Run a Live Organization Monitor
 
-Provide a GitHub token via `GH_TOKEN` or `GITHUB_TOKEN` (or `--allow-gh-fallback` to opt into `gh auth token`):
+Provide a GitHub token via `GH_TOKEN` or `GITHUB_TOKEN` (or `gh-token-exec`, or `AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK=1` to opt into `gh auth token`):
 
 ```bash
 GH_TOKEN="$(gh auth token)" node bin/automation-console.mjs dashboard --serve --org <org-name>
@@ -49,8 +49,8 @@ npm run verify -- --url http://127.0.0.1:8775 --wait-ready-ms 15000
 ```bash
 node bin/automation-console.mjs --help
 node bin/automation-console.mjs dashboard --help
+node bin/automation-console.mjs serve --help
 node bin/automation-console.mjs status --help
-node bin/automation-console.mjs watch-pr --help
 node bin/automation-console.mjs bottlenecks --help
 node bin/automation-console.mjs trace --help
 node bin/automation-console.mjs worktree-audit --help
