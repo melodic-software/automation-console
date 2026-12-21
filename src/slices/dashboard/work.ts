@@ -15,6 +15,7 @@ import { inScope, repositorySpans, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, rawTarget, target } from "./query.ts";
 import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
+import type { RenderExtras } from "./registry-types.ts";
 import { issueCount, renderReposHub, repositories } from "./repos-view.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
 import { renderSubTabs } from "./ui-primitives.ts";
@@ -172,6 +173,7 @@ function buildPrActionsHtml(
   prNumber: number,
   ghUrl: string | null,
   runId: string | null,
+  hilEnabled: boolean,
 ): string {
   const pr = `#${prNumber}`;
   const ghLink = ghUrl
@@ -180,7 +182,9 @@ function buildPrActionsHtml(
   const inspectBtn = runId
     ? `<button type="button" class="btn btn-ghost btn-sm action-slot-item" data-inspect-run="${esc(runId)}" data-inspect-mode="transcript" aria-label="Inspect run ${esc(runId)} for ${pr}">Inspect</button>`
     : '<span class="action-slot-item" aria-hidden="true"></span>';
-  const hilBtn = `<button type="button" class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill data-hil-repo="${esc(repo)}" data-hil-kind="pull_request" data-hil-number="${prNumber}" aria-label="Open HIL controls for ${esc(repo)} ${pr}">HIL</button>`;
+  const hilBtn = hilEnabled
+    ? `<button type="button" class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill data-hil-repo="${esc(repo)}" data-hil-kind="pull_request" data-hil-number="${prNumber}" aria-label="Open HIL controls for ${esc(repo)} ${pr}">HIL</button>`
+    : "";
   return `<div class="action-slot pr-actions">${ghLink}${inspectBtn}${hilBtn}</div>`;
 }
 
@@ -218,6 +222,7 @@ interface PrRowInput {
   readonly verdict: RepoFleetStatus["verdicts"][number];
   readonly findings: readonly BottleneckFinding[];
   readonly showAgeColumn: boolean;
+  readonly hilEnabled: boolean;
 }
 
 function buildPrLinks(
@@ -236,7 +241,7 @@ function buildPrLinks(
 }
 
 function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: Row } {
-  const { vm, q, repoStatus: r, verdict: v, findings, showAgeColumn } = input;
+  const { vm, q, repoStatus: r, verdict: v, findings, showAgeColumn, hilEnabled } = input;
   const repo = r.repository;
   const pr = `#${v.number}`;
   const ts = (r.prTimestamps ?? []).find((item) => item.number === v.number);
@@ -250,7 +255,7 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
   const prLabel = buildPrLabel(v.number, ts, primaryAlert);
   const ageText = duration(computePrAgeMs(ts, r.observedAt || vm.observedAt));
   const actions = rawCell(
-    buildPrActionsHtml(repo, v.number, ghUrl, findPrRunId(vm, repo, v.number)),
+    buildPrActionsHtml(repo, v.number, ghUrl, findPrRunId(vm, repo, v.number), hilEnabled),
     `${repo} ${pr}`,
   );
   const repoShort = shortName(vm, repo);
@@ -285,7 +290,7 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
   };
 }
 
-export function pulls(vm: Model, q: Query): Listing {
+export function pulls(vm: Model, q: Query, hilEnabled = false): Listing {
   const findings = alertsFor(vm, q);
   const scopedRepos = vm.snapshot.status.repositories.filter((x) => inScope(q, x.repository));
   const showAgeColumn = scopedRepos.some((r) =>
@@ -295,7 +300,9 @@ export function pulls(vm: Model, q: Query): Listing {
   for (const r of scopedRepos) {
     for (const v of r.verdicts) {
       if (!v || !Number.isInteger(v.number)) continue;
-      scored.push(buildPrRow({ vm, q, repoStatus: r, verdict: v, findings, showAgeColumn }));
+      scored.push(
+        buildPrRow({ vm, q, repoStatus: r, verdict: v, findings, showAgeColumn, hilEnabled }),
+      );
     }
   }
   scored.sort((a, b) => a.rank - b.rank || a.row.id.localeCompare(b.row.id));
@@ -333,7 +340,7 @@ export function pulls(vm: Model, q: Query): Listing {
   };
 }
 
-export function renderPullsHub(vm: Model, q: Query): string {
+export function renderPullsHub(vm: Model, q: Query, extras: RenderExtras = {}): string {
   const activeTab = q.tab || "pulls";
   const scopedPrs = vm.snapshot.status.repositories
     .filter((r) => inScope(q, r.repository))
@@ -350,7 +357,7 @@ export function renderPullsHub(vm: Model, q: Query): string {
         ? slowChecks(vm, q)
         : activeTab === "main"
           ? mainBranch(vm, q)
-          : pulls(vm, q);
+          : pulls(vm, q, Boolean(extras.hilEnabled));
   const quickFilters = renderPullsQuickFilters(q, activeTab);
   const viz = renderPullsTabViz(
     vm,

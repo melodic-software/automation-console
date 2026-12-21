@@ -68,6 +68,10 @@ test("client-assets serves /styles.css, /report.css, /favicon.svg, /noise.svg, /
     "inspector.js",
     "hil.js",
     "command-palette.js",
+    "overlays.js",
+    "hil-validation.js",
+    "sparkline-tooltip.js",
+    "shortcuts.js",
   ];
   for (const name of expectedModules) {
     const res = router.resolveAsset(`/app/${name}`);
@@ -94,7 +98,7 @@ test("client-assets serves /styles.css, /report.css, /favicon.svg, /noise.svg, /
 test("every client ESM module passes node --check with zero innerHTML and zero em-dashes", () => {
   const router = createClientAssetRouter();
   const files = router.listClientModulePaths();
-  assert.equal(files.length, 7);
+  assert.equal(files.length, 11);
 
   for (const filePath of files) {
     execFileSync(process.execPath, ["--check", filePath], { stdio: "pipe" });
@@ -326,11 +330,9 @@ test("navigation.js and prefs.js reject javascript: and protocol-relative //evil
   };
   const prefsMod = (await import(pathToFileURL(path.join(clientDir, "prefs.js")).href)) as {
     readonly initPrefs: () => void;
-    readonly getPrefs: () => {
-      readonly savedPresets: readonly { readonly label: string; readonly href: string }[];
-    };
   };
   const assigned: string[] = [];
+  const renderedHrefs: string[] = [];
   const storedMap = new Map<string, string>();
   storedMap.set(
     "automation-console.prefs",
@@ -346,6 +348,37 @@ test("navigation.js and prefs.js reject javascript: and protocol-relative //evil
   );
   const prevWin = globalThis.window;
   const prevDoc = globalThis.document;
+  interface FakeDomNode {
+    href?: string;
+    className: string;
+    textContent: string;
+    type?: string;
+    setAttribute: () => void;
+    addEventListener: () => void;
+    append: (...children: FakeDomNode[]) => void;
+    appendChild: (child: FakeDomNode) => void;
+    replaceChildren: () => void;
+  }
+  const makeNode = (tag: string): FakeDomNode => {
+    const node: FakeDomNode = {
+      className: "",
+      textContent: "",
+      setAttribute: () => void 0,
+      addEventListener: () => void 0,
+      append: (...children) => {
+        for (const child of children) {
+          if (child.href) renderedHrefs.push(child.href);
+        }
+      },
+      appendChild: (child) => {
+        if (child.href) renderedHrefs.push(child.href);
+      },
+      replaceChildren: () => void 0,
+    };
+    if (tag === "a") node.href = "";
+    return node;
+  };
+  const presetListNode = makeNode("div");
   try {
     (globalThis as unknown as Record<string, unknown>).window = {
       location: {
@@ -362,15 +395,14 @@ test("navigation.js and prefs.js reject javascript: and protocol-relative //evil
     };
     (globalThis as unknown as Record<string, unknown>).document = {
       documentElement: { dataset: {} },
-      querySelectorAll: () => [],
+      createElement: (tag: string) => makeNode(tag),
+      querySelectorAll: (sel: string) => (sel === "[data-preset-list]" ? [presetListNode] : []),
       querySelector: () => null,
       addEventListener: () => void 0,
     };
 
     prefsMod.initPrefs();
-    assert.deepEqual(prefsMod.getPrefs().savedPresets, [
-      { label: "Safe", href: "/?view=pulls&filter=Blocked" },
-    ]);
+    assert.deepEqual(renderedHrefs, ["/?view=pulls&filter=Blocked"]);
 
     await navMod.navigateTo("javascript:alert(1)");
     await navMod.navigateTo("//evil.test/phish");
@@ -395,6 +427,7 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
   const prevDoc = globalThis.document;
   const prevFetch = globalThis.fetch;
   const prevElement = globalThis.Element;
+  const prevHtmlElement = globalThis.HTMLElement;
   const prevAnchor = globalThis.HTMLAnchorElement;
 
   class FakeElement {
@@ -418,6 +451,7 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
 
   try {
     (globalThis as unknown as Record<string, unknown>).Element = FakeElement;
+    (globalThis as unknown as Record<string, unknown>).HTMLElement = FakeElement;
     (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement = FakeElement;
     (globalThis as unknown as Record<string, unknown>).window = {
       location: {
@@ -426,9 +460,13 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
         href: "http://127.0.0.1:8775/",
         assign: () => void 0,
       },
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+      clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
       addEventListener: () => void 0,
     };
     (globalThis as unknown as Record<string, unknown>).document = {
+      getElementById: () => null,
+      querySelector: () => null,
       querySelectorAll: () => [],
       addEventListener: (type: string, fn: (ev: unknown) => void) => listeners.set(type, fn),
     };
@@ -470,6 +508,9 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
     if (prevElement === undefined)
       delete (globalThis as unknown as Record<string, unknown>).Element;
     else (globalThis as unknown as Record<string, unknown>).Element = prevElement;
+    if (prevHtmlElement === undefined)
+      delete (globalThis as unknown as Record<string, unknown>).HTMLElement;
+    else (globalThis as unknown as Record<string, unknown>).HTMLElement = prevHtmlElement;
     if (prevAnchor === undefined)
       delete (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement;
     else (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement = prevAnchor;
@@ -523,5 +564,41 @@ test("dashboard server serves /report.css, /favicon.svg, and /noise.svg with HTT
     assert.doesNotMatch(noiseBody, /<script\b|javascript:|style=/iu);
   } finally {
     await server.close();
+  }
+});
+
+test("bundled demo run artifacts expose rich multi-turn transcripts and run results for demo-run-101, demo-run-105, and demo-run-114", () => {
+  const artifactsDir = path.resolve(
+    import.meta.dirname,
+    "..",
+    "..",
+    "..",
+    "fixtures",
+    "demo-artifacts",
+  );
+  for (const [runId, expectedStatus] of [
+    ["demo-run-101", "failed"],
+    ["demo-run-105", "waiting-human"],
+    ["demo-run-114", "completed"],
+  ] as const) {
+    const txResp = handleRunArtifactsRoute(`/api/runs/${runId}/transcript`, {
+      runArtifactsDir: artifactsDir,
+    });
+    assert.ok(txResp, `expected transcript response for ${runId}`);
+    assert.equal(txResp.status, 200);
+    const lines = txResp.body.transcript as readonly { readonly kind: string }[];
+    assert.ok(lines.length >= 8, `expected multi-turn transcript for ${runId}`);
+    assert.ok(lines.some((line) => line.kind === "assistant"));
+    assert.ok(lines.some((line) => line.kind === "tool.call"));
+    assert.ok(lines.some((line) => line.kind === "tool.result"));
+
+    const resResp = handleRunArtifactsRoute(`/api/runs/${runId}/result`, {
+      runArtifactsDir: artifactsDir,
+    });
+    assert.ok(resResp, `expected result response for ${runId}`);
+    assert.equal(resResp.status, 200);
+    const result = resResp.body.result as { readonly runId: string; readonly status: string };
+    assert.equal(result.runId, runId);
+    assert.equal(result.status, expectedStatus);
   }
 });

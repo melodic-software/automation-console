@@ -340,6 +340,72 @@ test("modular client SSE module passes node --check and contains EventSource('/a
   assert.doesNotMatch(sseAsset.body, /\u2014/u);
 });
 
+test("Wave B client modules pass syntax checks and enforce zero-reload, overlay, and accessibility invariants", () => {
+  const router = createClientAssetRouter();
+  const expectedModules = [
+    "main.js",
+    "overlays.js",
+    "hil-validation.js",
+    "sparkline-tooltip.js",
+    "shortcuts.js",
+    "navigation.js",
+    "prefs.js",
+    "inspector.js",
+    "command-palette.js",
+    "live-sse.js",
+    "hil.js",
+  ];
+  const sources = new Map<string, string>();
+  for (const name of expectedModules) {
+    const asset = router.resolveAsset(`/app/${name}`);
+    assert.ok(asset, `missing client asset ${name}`);
+    assert.equal(asset.status, 200);
+    assert.doesNotMatch(asset.body, /\.innerHTML\b/u, `${name} must not assign innerHTML`);
+    assert.doesNotMatch(asset.body, /\u2014/u, `${name} must not contain em-dash`);
+    const filePath = router.listClientModulePaths().find((p) => p.endsWith(`${path.sep}${name}`));
+    assert.ok(filePath, `missing file path for ${name}`);
+    execFileSync(process.execPath, ["--check", filePath], { stdio: "pipe" });
+    sources.set(name, asset.body);
+  }
+
+  const navJs = sources.get("navigation.js") ?? "";
+  assert.doesNotMatch(navJs, /window\.location\.(?:assign|reload)/u);
+  assert.match(navJs, /startViewTransition/u);
+  assert.match(navJs, /nav-progress/u);
+  assert.match(navJs, /route-announcer/u);
+  assert.match(navJs, /counter-punch/u);
+  assert.match(navJs, /\.filter-bar, \.filters, \.paging form, \.scope-pill/u);
+
+  const mainJs = sources.get("main.js") ?? "";
+  assert.doesNotMatch(mainJs, /window\.location\.reload/u);
+  assert.match(mainJs, /Accept:\s*"application\/json"/u);
+  assert.match(mainJs, /frozenNow/u);
+  assert.match(mainJs, /tone === "danger" \? "alert" : "status"/u);
+
+  const cmdJs = sources.get("command-palette.js") ?? "";
+  assert.match(cmdJs, /aria-activedescendant/u);
+  assert.match(cmdJs, /commandIndex/u);
+  assert.match(cmdJs, /cmd-row cmdk-item/u);
+
+  const hilJs = sources.get("hil.js") ?? "";
+  const hilValidationJs = sources.get("hil-validation.js") ?? "";
+  assert.match(hilValidationJs, /FORBIDDEN_CSRF/u);
+  assert.match(hilJs, /isCsrfRejection/u);
+  assert.match(hilJs, /Session refreshed\. Retry/u);
+
+  const overlaysJs = sources.get("overlays.js") ?? "";
+  assert.match(overlaysJs, /overlayStack/u);
+  assert.match(overlaysJs, /\.inert\s*=/u);
+  assert.match(overlaysJs, /data-transitioning|dataset\.transitioning/u);
+
+  const sparkJs = sources.get("sparkline-tooltip.js") ?? "";
+  assert.match(sparkJs, /data-points/u);
+  assert.match(sparkJs, /spark-tooltip/u);
+
+  const shortcutsJs = sources.get("shortcuts.js") ?? "";
+  assert.match(shortcutsJs, /shortcuts-dialog/u);
+});
+
 test("ephemeral snapshot.updated omits SSE id line and Last-Event-ID replays events after intervening numeric IDs", async () => {
   const hub = createSseEventHub({ heartbeatIntervalMs: 0 });
   const srv = await startHubServer(hub);
@@ -440,7 +506,7 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
     const stream = new Writable({
       highWaterMark: 16,
       write(_chunk, _enc, _cb) {
-        // Deliberately never invoke callback so writes back up in `writableLength`.
+        void 0;
       },
     }) as unknown as import("node:http").ServerResponse & {
       writeHead: (code: number, headers?: Record<string, string>) => void;
@@ -482,7 +548,6 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
     assert.equal(slowRes.destroyed, true);
     assert.ok(slowRes.writableLength <= 1024);
 
-    // Slow subscriber during Last-Event-ID replay is evicted before registration.
     const replayRes = createBlockedResponse();
     hub.handleRequest(makeMockReq({ "last-event-id": "slow-1" }), replayRes);
     assert.equal(hub.getSubscriberCount(), 0);
@@ -504,20 +569,17 @@ test("SSE tailer bounds oversized incomplete lines and recovers on next newline 
   const seen: Record<string, unknown>[] = [];
   try {
     const tailer = createJsonlFileTailer(filePath, (rec) => seen.push(rec));
-    // Write an oversized unterminated line across two polls.
     writeFileSync(filePath, `{"eventId":"huge","pad":"${"a".repeat(MAX_TAIL_LINE_CHARS)}`);
     tailer.poll(false);
     appendFileSync(filePath, `${"b".repeat(128 * 1024)}`);
     tailer.poll(true);
     assert.equal(seen.length, 0);
 
-    // Finish the oversized line with a newline followed by a valid line.
     appendFileSync(filePath, `"}\n${JSON.stringify({ eventId: "recovered-1", ok: true })}\n`);
     tailer.poll(true);
     assert.equal(seen.length, 1);
     assert.equal(seen[0]?.eventId, "recovered-1");
 
-    // Enter discarding state again, then truncate file and verify recovery.
     appendFileSync(filePath, "x".repeat(MAX_TAIL_LINE_CHARS + 1024));
     tailer.poll(true);
     writeFileSync(filePath, `${JSON.stringify({ eventId: "after-truncate", ok: true })}\n`);

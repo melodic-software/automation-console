@@ -131,7 +131,7 @@ test("DX-03: dashboard --serve --demo boots offline preview passing verifyLiveMo
     const txRes = await fetch(`${meta.url}/api/runs/demo-run-101/transcript`);
     assert.equal(txRes.status, 200);
     const txPayload = (await txRes.json()) as { readonly transcript: readonly unknown[] };
-    assert.equal(txPayload.transcript.length, 6);
+    assert.equal(txPayload.transcript.length, 10);
 
     const resultRes = await fetch(`${meta.url}/api/runs/demo-run-101/result`);
     assert.equal(resultRes.status, 200);
@@ -273,9 +273,13 @@ test("DX-08: web-ui emits structured HTTP errors, Allow header, stderr logs, and
     const hilRes = await fetch(`${server.url}/app/hil.js`);
     assert.equal(hilRes.status, 200);
     const hilJs = await hilRes.text();
-    assert.doesNotMatch(hilJs, /\.catch\(function \(\) \{\}\)/u);
-    assert.match(hilJs, /Session error/u);
-    assert.match(hilJs, /Retry/u);
+    const hilValRes = await fetch(`${server.url}/app/hil-validation.js`);
+    assert.equal(hilValRes.status, 200);
+    const hilValJs = await hilValRes.text();
+    const combinedHilJs = `${hilJs}\n${hilValJs}`;
+    assert.doesNotMatch(combinedHilJs, /\.catch\(function \(\) \{\}\)/u);
+    assert.match(combinedHilJs, /Session error/u);
+    assert.match(combinedHilJs, /Retry/u);
   } finally {
     await server.close();
   }

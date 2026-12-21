@@ -266,3 +266,140 @@ test("POST /settings returns HTTP 500 for unexpected non-RangeError failures eve
     await server.close();
   }
 });
+
+test("POST /settings returns HTTP 200 JSON when Accept is application/json while preserving 303 for HTML forms", async () => {
+  const applied: unknown[] = [];
+  const server = await startDashboardServer({
+    getSnapshot: () => snapshot(PAUSED),
+    updateCollection: (change) => applied.push(change),
+  });
+  try {
+    const jsonRes = await fetch(`${server.url}/settings`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        ...FORM,
+        accept: "application/json",
+        origin: server.url,
+        "x-console-token": server.csrfToken,
+      },
+      body: "enabled=on&return=%2F%3Fview%3Dpulls",
+    });
+    assert.equal(jsonRes.status, 200);
+    assert.equal(jsonRes.headers.get("content-type"), "application/json; charset=utf-8");
+    const payload = (await jsonRes.json()) as {
+      readonly ok: boolean;
+      readonly returnPath: string;
+      readonly collection: { readonly state: string } | null;
+    };
+    assert.equal(payload.ok, true);
+    assert.equal(payload.returnPath, "/?view=pulls");
+    assert.equal(payload.collection?.state, "paused");
+    assert.deepEqual(applied, [{ kind: "patch", enabled: true }]);
+
+    const htmlRes = await fetch(`${server.url}/settings`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        ...FORM,
+        accept: "text/html,application/json",
+        origin: server.url,
+      },
+      body: `enabled=off&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
+    });
+    assert.equal(htmlRes.status, 303);
+    assert.equal(htmlRes.headers.get("location"), "/?flash=settings-saved");
+  } finally {
+    await server.close();
+  }
+});
+
+test("server-truthful hilEnabled decouples read-only live console from HIL mode and /api/session exposes commandIndex.prs", async () => {
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "platform-api",
+        observedAt: OBSERVED_AT,
+        prTimestamps: [{ number: 108, title: "fix(rate-limit): tighten burst accounting" }],
+        prs: [
+          {
+            number: 108,
+            headSha: "b".repeat(40),
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    { observedAt: OBSERVED_AT },
+  );
+  const baseSnap: DashboardSnapshot = {
+    status,
+    bottlenecks: analyzeBottlenecks({ observedAt: OBSERVED_AT }),
+    traces: queryTraces([], { observedAt: OBSERVED_AT }),
+  };
+
+  const roServer = await startDashboardServer({ getSnapshot: () => baseSnap });
+  const hilServer = await startDashboardServer({
+    getSnapshot: () => baseSnap,
+    hil: { allowedRepositories: ["acme/platform-api"] },
+  });
+  try {
+    const roRoot = await (await fetch(`${roServer.url}/`)).text();
+    assert.match(roRoot, /data-hil-enabled="false"/u);
+    assert.match(roRoot, /Local console \(read-only\)/u);
+    assert.match(roRoot, /id="nav-progress"/u);
+    assert.match(roRoot, /id="route-announcer"/u);
+    assert.match(roRoot, /id="shortcuts-dialog"/u);
+
+    const roPulls = await (await fetch(`${roServer.url}/?view=pulls`)).text();
+    assert.doesNotMatch(roPulls, /data-hil-prefill/u);
+
+    const roLive = await (await fetch(`${roServer.url}/?view=live`)).text();
+    assert.match(roLive, /data-hil-readonly="true"/u);
+    assert.doesNotMatch(roLive, /id="hil-dispatch-form"/u);
+
+    const hilRoot = await (await fetch(`${hilServer.url}/`)).text();
+    assert.match(hilRoot, /data-hil-enabled="true"/u);
+    assert.match(hilRoot, /Local console \(HIL enabled\)/u);
+
+    const hilPulls = await (await fetch(`${hilServer.url}/?view=pulls`)).text();
+    assert.match(hilPulls, /data-hil-prefill/u);
+
+    const hilLive = await (await fetch(`${hilServer.url}/?view=live`)).text();
+    assert.match(hilLive, /id="hil-dispatch-form"/u);
+
+    const sessionRes = await fetch(`${roServer.url}/api/session`);
+    assert.equal(sessionRes.status, 200);
+    const session = (await sessionRes.json()) as {
+      readonly commandIndex: {
+        readonly prs: readonly {
+          readonly label: string;
+          readonly sub: string;
+          readonly href: string;
+          readonly repo: string;
+          readonly status: string;
+        }[];
+      };
+    };
+    assert.equal(session.commandIndex.prs.length, 1);
+    assert.deepEqual(session.commandIndex.prs[0], {
+      label: "#108 fix(rate-limit): tighten burst accounting",
+      sub: "platform-api · Blocked",
+      href: "/?view=pulls&repo=acme%2Fplatform-api&open=acme%2Fplatform-api%23108",
+      repo: "acme/platform-api",
+      status: "Blocked",
+    });
+  } finally {
+    await roServer.close();
+    await hilServer.close();
+  }
+});

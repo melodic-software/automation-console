@@ -238,7 +238,29 @@ function renderOverlays(): string {
     </div>
   </dialog>
 
-  <div id="toast-stack" class="toast-stack" role="status" aria-live="polite"></div>`;
+  <dialog id="shortcuts-dialog" class="modal" aria-labelledby="shortcuts-title">
+    <div class="confirm-body">
+      <div class="between">
+        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+        <button type="button" id="shortcuts-close" class="btn btn-ghost btn-sm" aria-label="Close keyboard shortcuts"><span aria-hidden="true">×</span> Close</button>
+      </div>
+      <div class="shortcuts-list">
+        <div class="shortcuts-row"><span>Focus filter or search</span><kbd class="kbd">/</kbd></div>
+        <div class="shortcuts-row"><span>Open command palette</span><kbd class="kbd">⌘K</kbd></div>
+        <div class="shortcuts-row"><span>Go to Overview</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">o</kbd></span></div>
+        <div class="shortcuts-row"><span>Go to PRs &amp; Checks</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">p</kbd></span></div>
+        <div class="shortcuts-row"><span>Go to Repos &amp; Config</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">r</kbd></span></div>
+        <div class="shortcuts-row"><span>Go to Delivery &amp; Trends</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">d</kbd></span></div>
+        <div class="shortcuts-row"><span>Go to Spend &amp; Waste</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">s</kbd></span></div>
+        <div class="shortcuts-row"><span>Go to Live &amp; HIL</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">l</kbd></span></div>
+        <div class="shortcuts-row"><span>Go to Diagnostics</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">x</kbd></span></div>
+        <div class="shortcuts-row"><span>Show keyboard shortcuts</span><kbd class="kbd">?</kbd></div>
+        <div class="shortcuts-row"><span>Close dialog, drawer, or popover</span><kbd class="kbd">Esc</kbd></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast-stack" class="toast-stack"></div>`;
 }
 
 interface ShellDocumentInput {
@@ -259,8 +281,11 @@ export function renderShellDocument(input: ShellDocumentInput): string {
     (vm.snapshot.collector.cycleCount ?? 0) === 0;
   const styleHref = extras.stylesheetHref ?? "/styles.css";
   const clientScript = extras.liveConsole ? '<script type="module" src="/app.js"></script>' : "";
+  const hilEnabled = Boolean(extras.hilEnabled);
   const footerMode = extras.liveConsole
-    ? "Local console (HIL controls enabled)"
+    ? hilEnabled
+      ? "Local console (HIL enabled)"
+      : "Local console (read-only)"
     : "Read-only repository automation monitor";
 
   return `<!doctype html>
@@ -276,8 +301,10 @@ export function renderShellDocument(input: ShellDocumentInput): string {
   <link rel="stylesheet" href="${esc(styleHref)}">
   ${clientScript}
 </head>
-<body data-scope-repo="${esc(q.repo)}"${initializing ? ' data-initializing="true"' : ""}>
+<body data-scope-repo="${esc(q.repo)}" data-hil-enabled="${hilEnabled ? "true" : "false"}"${initializing ? ' data-initializing="true"' : ""}>
   <a class="skip" href="#main">Skip to content</a>
+  <div id="nav-progress" class="nav-progress-bar" aria-hidden="true" hidden></div>
+  <div id="route-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   ${renderTopBar(vm, q, hub, repos, extras)}
   ${collectionBanner(vm, q, extras.csrfToken)}
   <div class="shell">

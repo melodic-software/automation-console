@@ -103,7 +103,7 @@ function renderHilControls(repoOptions: string): string {
 
 export function renderLiveConsoleSection(
   repos: readonly string[],
-  liveConsoleEnabled = true,
+  hilEnabled = false,
   outcomes?: LiveOutcomeSummary,
 ): string {
   const repoOptions = repos
@@ -115,9 +115,9 @@ export function renderLiveConsoleSection(
     dataAttrs: { "live-all-repos": "" },
     className: "switch-row",
   });
-  const hilBlock = liveConsoleEnabled
+  const hilBlock = hilEnabled
     ? renderHilControls(repoOptions)
-    : `<div class="card between"><p class="muted">Read-only mode: start the server with <code>--hil-repo</code> to enable workflow dispatch and signal controls.</p></div>`;
+    : `<div id="hil-controls" class="card between hil-panel" data-hil-panel data-hil-readonly="true"><p class="muted">Read-only mode: start the server with <code>--hil-repo</code> to enable workflow dispatch and signal controls.</p></div>`;
 
   return `<section id="live-console" class="stack-md live-console" data-section="live-console" aria-labelledby="live-console-heading">
   <div class="section-head">

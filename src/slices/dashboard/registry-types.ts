@@ -84,6 +84,7 @@ export interface MonitorQuery {
 
 export interface RenderExtras {
   readonly liveConsole?: boolean | undefined;
+  readonly hilEnabled?: boolean | undefined;
   readonly csrfToken?: string | undefined;
   readonly fragmentOnly?: boolean | undefined;
   readonly stylesheetHref?: string | undefined;

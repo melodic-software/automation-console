@@ -18,6 +18,15 @@ export const OVERRIDES_CSS = `
     }
   }
 
+  :root[data-frozen-motion="true"] *,
+  :root[data-frozen-motion="true"] *::before,
+  :root[data-frozen-motion="true"] *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.001ms !important;
