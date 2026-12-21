@@ -270,7 +270,7 @@ test("dashboard repository scoping attributes canonical lifecycle spans by expli
   assert.equal(attributedRepository(vm, trace, span), "acme/app");
   assert.equal(repositorySpans(vm, "acme/app").length, 1);
   const html = renderMonitor(vm, new URLSearchParams({ view: "traces", repo: "acme/app" }));
-  assert.match(html, /lane-outcome\.work-implementation/u);
+  assert.match(html, /Work implementation/u);
   assert.match(html, /1 spans explicitly name this repository/u);
 });
 

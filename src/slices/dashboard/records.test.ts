@@ -239,13 +239,13 @@ test("diagnostics styles pass/fail/error/timeout badges properly and html-render
 
   const vm = buildDashboardViewModel({ traces }, { generatedAt: "2026-12-20T03:05:00Z" });
   const traceHtml = renderMonitor(vm, new URLSearchParams("view=traces"));
-  assert.match(traceHtml, /class="signal ok">pass</u);
-  assert.match(traceHtml, /class="signal danger">fail</u);
+  assert.match(traceHtml, /class="badge badge-ok">Pass</u);
+  assert.match(traceHtml, /class="badge badge-danger">Fail</u);
 
   const reportHtml = renderAutomationDashboardHtml(
     { traces },
     { generatedAt: "2026-12-20T03:05:00Z" },
   );
   assert.doesNotMatch(reportHtml, /2 spans \(No spans yet\)/u);
-  assert.match(reportHtml, /2 spans \(unmeasured\)/u);
+  assert.match(reportHtml, /2 spans \(Unmeasured\)/u);
 });

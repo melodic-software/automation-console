@@ -1,15 +1,18 @@
 /**
- * Hub 7 (Diagnostics): collection health, history limits, correlated traces,
- * local worktrees, and data sources.
+ * Hub 7 (Diagnostics): collection health, timing waterfall, API headroom gauge,
+ * history limits, correlated traces, local worktrees, and data sources.
  */
 
+import { formatGroupedInt, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { tracesListing, worktreesListing } from "./diagnostics-listings.ts";
 import { shortName } from "./evidence.ts";
-import { formatDurationMs as duration } from "./formatters.ts";
-import { type Query, target } from "./query.ts";
-import { badge, type Listing, type Row, renderListing } from "./records.ts";
-import { escapeHtml as esc, tonePillClass } from "./section-renderers.ts";
+import { formatDurationMs as duration, formatPercent, type MetricTone } from "./formatters.ts";
+import { renderCapacityMeterSvg, renderProportionalBarSvg } from "./micro-viz.ts";
+import type { Query } from "./query.ts";
+import { type Listing, type Row, rawCell, renderListing } from "./records.ts";
+import { escapeHtml as esc } from "./section-renderers.ts";
+import { renderBadge, renderSubTabs } from "./ui-primitives.ts";
 
 const DATA_SOURCE_ENDPOINTS: readonly [string, string][] = [
   ["/api/state", "All reports, scores, credential labels, trace IDs and local paths"],
@@ -66,19 +69,20 @@ function buildCoverageRecord(r: Model["snapshot"]["status"]["repositories"][numb
     : r.gaps?.length
       ? summarizeCoverageGaps(r.gaps)
       : "Incomplete";
+  const statusLabel = r.stale ? "Stale" : "Partial";
   return {
     id: `coverage/${r.repository}`,
     filter: "Incomplete",
     cells: [
       r.repository,
-      badge(r.stale ? "Stale" : "Partial", "warn"),
+      rawCell(renderBadge(statusLabel, "warn"), statusLabel),
       `${r.prCount} PRs`,
       cellEvidence,
     ],
     fields: {
       Repository: r.repository,
       Observed: r.observedAt,
-      "Last complete read": r.lastSuccessAt ?? "Unknown",
+      "Last complete read": r.lastSuccessAt ?? "Not recorded",
       Details:
         r.gaps
           ?.map((g) => `${g.source}${g.pr == null ? "" : ` #${g.pr}`} · ${g.reason}`)
@@ -89,20 +93,22 @@ function buildCoverageRecord(r: Model["snapshot"]["status"]["repositories"][numb
 
 function buildHistorySummaryRow(vm: Model, times: readonly string[], limitCount: number): Row {
   const c = vm.snapshot.collector;
+  const label = limitCount > 0 ? "Limited" : "Local";
+  const latest = times.at(-1);
   return {
     id: "history",
     filter: "History",
     cells: [
       "Local history",
-      badge(limitCount > 0 ? "Limited" : "Local", limitCount > 0 ? "warn" : "neutral"),
-      `${c?.cacheEntries ?? "Unknown"} cached artifacts`,
-      `Latest span · ${times.at(-1) ?? "Unknown"}`,
+      rawCell(renderBadge(label, limitCount > 0 ? "warn" : "neutral"), label),
+      `${c?.cacheEntries ?? "Not recorded"} cached artifacts`,
+      rawCell(`Latest span · ${renderTimeTag(latest, "Not recorded")}`, latest ?? "Not recorded"),
     ],
     fields: {
       "Requested since": c?.since ?? "No cutoff supplied",
-      "Latest event": c?.latestEventAt ?? "Unknown",
-      "First span": times[0] ?? "Unknown",
-      "Latest span": times.at(-1) ?? "Unknown",
+      "Latest event": c?.latestEventAt ?? "Not recorded",
+      "First span": times[0] ?? "Not recorded",
+      "Latest span": latest ?? "Not recorded",
       Coverage: limitCount > 0 ? `${limitCount} limits reached` : "No limits reported",
     },
   };
@@ -130,7 +136,7 @@ function buildHistoryRecords(vm: Model): Row[] {
     rows.push({
       id: `history/${repo}`,
       filter: "History",
-      cells: [repo, badge("Limited", "warn"), "History", joined],
+      cells: [repo, rawCell(renderBadge("Limited", "warn"), "Limited"), "History", joined],
       fields: { Repository: repo, Limits: joined },
     });
   }
@@ -146,14 +152,14 @@ function collection(vm: Model): Listing {
       filter: "Timing",
       cells: [
         "Last collection",
-        badge("Timing"),
+        rawCell(renderBadge("Timing", "info"), "Timing"),
         duration(c.durationsMs?.Total ?? null),
-        c.completedAt,
+        rawCell(renderTimeTag(c.completedAt, "Not recorded"), c.completedAt),
       ],
       fields: {
         Started: c.startedAt ?? vm.observedAt,
         Completed: c.completedAt,
-        "Last successful collection": c.lastSuccessAt ?? "Unknown",
+        "Last successful collection": c.lastSuccessAt ?? "Not recorded",
         ...formatDurationFields(c.durationsMs),
       },
     });
@@ -165,7 +171,12 @@ function collection(vm: Model): Listing {
     records.push({
       id: `error/${e.repository}/${records.length}`,
       filter: "Incomplete",
-      cells: [e.repository, badge("Error", "danger"), "Collection", e.message],
+      cells: [
+        e.repository,
+        rawCell(renderBadge("Error", "danger"), "Error"),
+        "Collection",
+        e.message,
+      ],
       fields: { Repository: e.repository, Details: e.message },
     });
   }
@@ -177,17 +188,26 @@ function collection(vm: Model): Listing {
     note: "Collection checks describe data availability. Delivery targets are measured separately.",
     rows: [
       ...records,
-      ...vm.validationChecks.map((check) => ({
-        id: check.id,
-        cells: [check.label, badge(check.status, check.tone), check.value, check.detail],
-        filter: check.status,
-        fields: {
-          Check: check.id,
-          Value: check.value,
-          Details: check.detail,
-          Observed: vm.observedAt,
-        },
-      })),
+      ...vm.validationChecks.map((check) => {
+        const tone: MetricTone = check.status === "info" ? "info" : check.tone;
+        const label = statusBadgeLabel(check.status);
+        return {
+          id: check.id,
+          cells: [
+            check.label,
+            rawCell(renderBadge(label, tone), label),
+            check.value,
+            check.detailHtml ? rawCell(check.detailHtml, check.detail) : check.detail,
+          ],
+          filter: label,
+          fields: {
+            Check: check.id,
+            Value: check.value,
+            Details: check.detail,
+            Observed: vm.observedAt,
+          },
+        };
+      }),
     ],
   };
 }
@@ -205,47 +225,92 @@ function sources(): Listing {
         label,
       ],
       fields: { Endpoint: route, Methods: "GET, HEAD", Contents: label },
-      links: `<a href="${route}" data-no-spa>Open ${route}</a>`,
+      links: `<a class="action-link" href="${route}" data-no-spa>Open ${route}</a>`,
     })),
   };
 }
 
-function renderHealthSummaryGrid(vm: Model): string {
-  const cards = vm.validationChecks
-    .slice(0, 6)
-    .map(
-      (check) =>
-        `<article class="card stack-sm"><div class="between"><h3>${esc(check.label)}</h3><span class="${tonePillClass(check.tone)}">${esc(check.status)}</span></div><strong>${esc(check.value)}</strong><p class="muted">${esc(check.detail)}</p></article>`,
-    )
-    .join("");
-  return `<div class="cards-grid-6">${cards}</div>`;
+function renderTimingWaterfallCard(vm: Model): string {
+  const c = vm.snapshot.collector;
+  const rawEntries = Object.entries(c?.durationsMs ?? {}).filter(
+    ([, ms]) => typeof ms === "number" && Number.isFinite(ms) && ms >= 0,
+  );
+  const phases =
+    rawEntries.length > 1
+      ? rawEntries.filter(([name]) => name.toLowerCase() !== "total")
+      : rawEntries;
+  const maxMs = Math.max(1, ...phases.map(([, ms]) => ms));
+  const totalMs = c?.durationsMs?.Total ?? null;
+  const rowsHtml =
+    phases.length > 0
+      ? phases
+          .map(
+            ([name, ms]) =>
+              `<div class="between"><span class="muted">${esc(name)}</span>${renderProportionalBarSvg({ value: ms, max: maxMs, tone: "info", ariaLabel: `${name} collection duration`, width: 120, height: 8, label: duration(ms) })}</div>`,
+          )
+          .join("")
+      : '<p class="muted">No collector timing breakdown recorded yet.</p>';
+  const completed = renderTimeTag(c?.completedAt, "Not recorded");
+  return `<section class="card stack-sm" aria-labelledby="diag-timing-heading">
+    <div class="card-head">
+      <h2 id="diag-timing-heading">Collection timing</h2>
+      ${renderBadge(totalMs === null ? "Not recorded" : `Total ${duration(totalMs)}`, totalMs === null ? "neutral" : "info")}
+    </div>
+    <div class="stack-sm">${rowsHtml}</div>
+    <div class="muted">Completed ${completed}</div>
+  </section>`;
+}
+
+function renderApiHeadroomCard(vm: Model): string {
+  const budget = vm.snapshot.budget;
+  if (!budget || budget.limit === null || budget.remaining === null || budget.limit <= 0) {
+    return `<section class="card stack-sm" aria-labelledby="diag-headroom-heading">
+      <div class="card-head"><h2 id="diag-headroom-heading">GitHub API headroom</h2>${renderBadge("Not recorded", "neutral")}</div>
+      <p class="muted">Rate-limit telemetry is recorded during live GitHub polling cycles.</p>
+    </section>`;
+  }
+  const used = Math.max(0, budget.limit - budget.remaining);
+  const headroomRatio = budget.remaining / budget.limit;
+  const tone: MetricTone = headroomRatio < 0.15 ? "danger" : headroomRatio < 0.3 ? "warn" : "ok";
+  const meter = renderCapacityMeterSvg({
+    used,
+    limit: budget.limit,
+    warnRatio: 0.75,
+    tone,
+    ariaLabel: "GitHub API rate-limit usage",
+    width: 200,
+    height: 12,
+  });
+  const reset = renderTimeTag(budget.resetAtIso, "Not recorded");
+  return `<section class="card stack-sm" aria-labelledby="diag-headroom-heading">
+    <div class="card-head">
+      <h2 id="diag-headroom-heading">GitHub API headroom</h2>
+      ${renderBadge(`${formatPercent(headroomRatio)} remaining`, tone)}
+    </div>
+    <div class="check-value">${formatGroupedInt(budget.remaining)} / ${formatGroupedInt(budget.limit)}</div>
+    ${meter}
+    <div class="muted">${formatGroupedInt(budget.notModifiedHits)} ETag 304 cache hits · Resets ${reset}</div>
+  </section>`;
 }
 
 export function renderDiagnosticsHub(vm: Model, q: Query): string {
-  const tabs = [
-    { id: "collection", label: "Collection health" },
-    { id: "traces", label: "Correlated traces" },
-    { id: "worktrees", label: "Local worktrees" },
-    { id: "sources", label: "Data sources" },
-  ];
-  const tabBar = `<div class="tabs" role="tablist" aria-label="Diagnostics tabs">${tabs
-    .map(
-      (t) =>
-        `<a class="tab-btn" role="tab" href="${target(q, "diagnostics", { tab: t.id })}" aria-selected="${q.tab === t.id}">${esc(t.label)}</a>`,
-    )
-    .join("")}</div>`;
+  const activeTab =
+    q.tab === "traces" || q.tab === "worktrees" || q.tab === "sources" ? q.tab : "collection";
   const scopeBadge =
-    q.repo && (q.tab === "collection" || q.tab === "sources")
+    q.repo && (activeTab === "collection" || activeTab === "sources")
       ? `<span class="badge badge-neutral">Fleet-wide view · scope preserved (${esc(shortName(vm, q.repo))})</span>`
       : "";
   const listing =
-    q.tab === "traces"
+    activeTab === "traces"
       ? tracesListing(vm, q)
-      : q.tab === "worktrees"
+      : activeTab === "worktrees"
         ? worktreesListing(vm, q)
-        : q.tab === "sources"
+        : activeTab === "sources"
           ? sources()
           : collection(vm);
-  const topGrid = q.tab === "collection" ? renderHealthSummaryGrid(vm) : "";
-  return `<div class="between"><div><h1>Diagnostics</h1><div class="badge-strip"><span class="muted">Collector health, traces, local worktrees, and data endpoints</span> ${scopeBadge}</div></div>${tabBar}</div>${topGrid}${renderListing(q, listing)}`;
+  const topVisuals =
+    activeTab === "collection"
+      ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}</div>`
+      : "";
+  return `<div class="section-head"><div><h1>Diagnostics</h1><div class="badge-strip"><span class="muted">Collector health, traces, local worktrees, and data endpoints</span> ${scopeBadge}</div></div>${renderSubTabs("diagnostics", activeTab, q)}</div>${topVisuals}${renderListing(q, listing)}`;
 }

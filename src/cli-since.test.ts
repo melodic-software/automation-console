@@ -167,7 +167,7 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
         observedAt: "2026-12-05T12:00:00Z",
       });
       assert.equal(dashRes.exitCode, 0);
-      assert.match(dashRes.stdout, /1 traces \/ 1 spans/u);
+      assert.match(dashRes.stdout, /1 trace \/ 1 span\b/u);
       assert.match(dashRes.stdout, new RegExp(newRoot.traceId.slice(0, 12), "u"));
       assert.doesNotMatch(dashRes.stdout, new RegExp(oldRoot.traceId.slice(0, 12), "u"));
     }

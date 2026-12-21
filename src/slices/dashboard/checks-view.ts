@@ -1,19 +1,51 @@
 /**
- * Pure listings for Slow CI Checks and Main Branch Stability (used by Hub 2 PRs & Checks).
+ * Pure listings and micro-viz summaries for Slow CI Checks and Main Branch Stability
+ * (used by Hub 2 PRs & Checks).
  */
 
+import { pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { inScope, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
-import type { Query } from "./query.ts";
-import { badge, type Listing } from "./records.ts";
+import {
+  renderDistributionBarSvg,
+  renderProportionalBarSvg,
+  renderUptimeStripSvg,
+} from "./micro-viz.ts";
+import { type Query, target } from "./query.ts";
+import { badge, type Listing, rawCell } from "./records.ts";
+import type { FilterPresetDefinition } from "./registry-types.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
+
+const SEVEN_DAYS_MS = 7 * 86_400_000;
+
+function renderSlowChecksViz(vm: Model, q: Query): string {
+  const report = vm.snapshot.bottlenecks;
+  const finding = report.bottlenecks.find((a) => a.category === "perf-budget");
+  const budget = report.kpiRollup.perfBudget;
+  const scoped = (finding?.topOffenders ?? []).filter((o) => inScope(q, o.repository));
+  const maxMs = Math.max(budget.budgetMs, ...scoped.map((o) => o.durationMs), 1);
+  const p95 = budget.p95DurationMs ?? 0;
+  const tone = budget.budgetBreaches > 0 ? "warn" : budget.checksCount > 0 ? "ok" : "neutral";
+  const bar = renderProportionalBarSvg({
+    value: p95,
+    max: maxMs,
+    tone,
+    width: 240,
+    height: 10,
+    ariaLabel: "Slow checks p95 vs peak elapsed",
+    label: `p95 ${duration(budget.p95DurationMs)} · budget ${duration(budget.budgetMs)}`,
+  });
+  return `<div class="viz-strip"><div class="between"><strong>Elapsed vs check duration budget</strong><span class="muted">${esc(pluralize(budget.budgetBreaches, "breach", "breaches"))} / ${esc(pluralize(budget.checksCount, "check"))}</span></div>${bar}</div>`;
+}
 
 export function slowChecks(vm: Model, q: Query): Listing {
   const report = vm.snapshot.bottlenecks;
   const finding = report.bottlenecks.find((a) => a.category === "perf-budget");
   const top = finding?.topOffenders ?? [];
+  const scoped = top.filter((o) => inScope(q, o.repository));
   const budget = report.kpiRollup.perfBudget;
+  const maxDurationMs = Math.max(budget.budgetMs, ...scoped.map((o) => o.durationMs), 1);
   const queueWait = report.runnerQueueWait;
   const hasJobLevel = top.some((o) => o.recordKind === "job");
   const hasRunLevel = top.some((o) => o.recordKind !== "job");
@@ -29,50 +61,107 @@ export function slowChecks(vm: Model, q: Query): Listing {
     title: "Slow checks",
     columns: [
       "Check / Run",
-      { label: "Elapsed", align: "end" },
+      "Elapsed vs budget",
       "Repository",
       { label: "Over limit", align: "end" },
     ],
     filter: "Repository",
     note: q.repo
       ? `Only checks in the combined slowest checks list can be attributed.${queueSuffix}`
-      : `${budget.budgetBreaches} breaches across ${budget.checksCount} checks. ${top.length} check records available. ${timingNote}${queueSuffix}`,
+      : `${pluralize(budget.budgetBreaches, "breach", "breaches")} across ${pluralize(budget.checksCount, "check")}. ${top.length} check records available. ${timingNote}${queueSuffix}`,
     empty:
       budget.budgetBreaches > 0
         ? "No matching check details were reported."
         : "No budget breaches reported.",
-    rows: top
-      .filter((o) => inScope(q, o.repository))
-      .map((o, index) => {
-        const limit = o.budgetMs ?? finding?.threshold ?? budget.budgetMs;
-        const linkUrl = sanitizeExternalHref(o.url);
-        const scopeLabel = o.recordKind === "job" ? "Job" : "Run";
-        return {
-          id: [o.repository, o.job, o.durationMs, index].join(":"),
-          filter: o.repository,
-          cells: [
-            o.job,
-            badge(duration(o.durationMs), "warn"),
-            shortName(vm, o.repository),
-            duration(Math.max(0, o.durationMs - limit)),
-          ],
-          fields: {
-            [scopeLabel]: o.job,
-            Scope: scopeLabel,
-            Repository: o.repository,
-            [o.recordKind === "job" ? "Job Execution" : "Run Duration"]: duration(o.durationMs),
-            ...(typeof o.queueWaitMs === "number" ? { "Queue Wait": duration(o.queueWaitMs) } : {}),
-            ...(typeof o.interJobHopWaitMs === "number"
-              ? { "Inter-job Hop Wait": duration(o.interJobHopWaitMs) }
-              : {}),
-            Budget: duration(limit),
-          },
-          links: linkUrl
-            ? `<a href="${esc(linkUrl)}" rel="noopener noreferrer" target="_blank">View run <span aria-hidden="true">↗</span></a>`
-            : "",
-        };
-      }),
+    rows: scoped.map((o, index) => {
+      const limit = o.budgetMs ?? finding?.threshold ?? budget.budgetMs;
+      const linkUrl = sanitizeExternalHref(o.url);
+      const scopeLabel = o.recordKind === "job" ? "Job" : "Run";
+      const elapsedBar = renderProportionalBarSvg({
+        value: o.durationMs,
+        max: maxDurationMs,
+        tone: o.durationMs > limit * 1.5 ? "danger" : "warn",
+        width: 110,
+        height: 8,
+        ariaLabel: `${o.job} elapsed ${duration(o.durationMs)} vs budget ${duration(limit)}`,
+        label: duration(o.durationMs),
+      });
+      return {
+        id: [o.repository, o.job, o.durationMs, index].join(":"),
+        filter: o.repository,
+        cells: [
+          o.job,
+          rawCell(elapsedBar, duration(o.durationMs)),
+          rawCell(
+            `<span class="repo-cell">${esc(shortName(vm, o.repository))}</span>`,
+            o.repository,
+          ),
+          duration(Math.max(0, o.durationMs - limit)),
+        ],
+        fields: {
+          [scopeLabel]: o.job,
+          Scope: scopeLabel,
+          Repository: o.repository,
+          [o.recordKind === "job" ? "Job Execution" : "Run Duration"]: duration(o.durationMs),
+          ...(typeof o.queueWaitMs === "number" ? { "Queue Wait": duration(o.queueWaitMs) } : {}),
+          ...(typeof o.interJobHopWaitMs === "number"
+            ? { "Inter-job Hop Wait": duration(o.interJobHopWaitMs) }
+            : {}),
+          Budget: duration(limit),
+        },
+        links: linkUrl
+          ? `<a href="${esc(linkUrl)}" rel="noopener noreferrer" target="_blank">View run <span class="glyph-arrow" aria-hidden="true">↗</span></a>`
+          : "",
+      };
+    }),
   };
+}
+
+function countCoveredMainRepos(
+  vm: Model,
+  scoped: readonly Model["snapshot"]["mainRedByRepo"][number][],
+): number {
+  const incomplete = new Set(
+    vm.snapshot.bottlenecks.mainRedIncompleteRepos ?? vm.snapshot.bottlenecks.incompleteRepos ?? [],
+  );
+  const coveredFromStatus = vm.snapshot.status.repositories.filter(
+    (r) => !incomplete.has(r.repository),
+  ).length;
+  const coveredFromScoped = scoped.filter((r) => !incomplete.has(r.repository)).length;
+  return Math.max(1, coveredFromStatus, coveredFromScoped);
+}
+
+function renderMainBranchViz(vm: Model, q: Query): string {
+  const scoped = vm.snapshot.mainRedByRepo.filter((r) => inScope(q, r.repository));
+  const totalRedMs = q.repo
+    ? scoped.reduce((sum, r) => sum + r.durationMs, 0)
+    : (vm.snapshot.mainRedDurationMs ?? scoped.reduce((sum, r) => sum + r.durationMs, 0));
+  const hasData = q.repo
+    ? scoped.length > 0
+    : vm.snapshot.mainRedDurationMs !== null || scoped.length > 0;
+  const coveredRepos = q.repo ? 1 : countCoveredMainRepos(vm, scoped);
+  const coveredWindowMs = coveredRepos * SEVEN_DAYS_MS;
+  const greenPct = hasData
+    ? Math.max(0, Math.min(100, (1 - totalRedMs / coveredWindowMs) * 100))
+    : null;
+  const incidents = scoped.reduce((sum, r) => sum + r.intervals.length, 0);
+  const ariaLabel = q.repo
+    ? `7-day main-branch uptime for ${q.repo} (7 covered repo-days)`
+    : `7-day fleet main-branch uptime across ${pluralize(coveredRepos, "covered repo")} (${coveredRepos * 7} repo-days)`;
+  const strip = renderUptimeStripSvg({
+    greenPct,
+    redMinutes: Math.round(totalRedMs / 60_000),
+    incidents,
+    width: 280,
+    height: 16,
+    ariaLabel,
+  });
+  const scopeNote = !q.repo && coveredRepos > 1 ? ` across ${pluralize(coveredRepos, "repo")}` : "";
+  const summary =
+    greenPct === null
+      ? "No 7-day failure telemetry"
+      : `${greenPct.toFixed(2)}% green${scopeNote} · ${duration(totalRedMs)} failing · ${pluralize(incidents, "incident")}`;
+  return `<div class="viz-strip"><div class="between"><strong>7-day main-branch health</strong><span class="muted">${esc(summary)}</span></div>${strip}</div>`;
 }
 
 export function mainBranch(vm: Model, q: Query): Listing {
@@ -82,6 +171,7 @@ export function mainBranch(vm: Model, q: Query): Listing {
     columns: [
       "Repository",
       "Current state",
+      "7-day health",
       { label: "Time failing", align: "end" },
       { label: "Intervals", align: "end" },
     ],
@@ -93,15 +183,28 @@ export function mainBranch(vm: Model, q: Query): Listing {
       .map((r) => {
         const status =
           r.currentlyRed === undefined ? "Unknown" : r.currentlyRed ? "Failing" : "Passing";
+        const greenPct = Math.max(0, Math.min(100, (1 - r.durationMs / SEVEN_DAYS_MS) * 100));
+        const strip = renderUptimeStripSvg({
+          greenPct,
+          redMinutes: Math.round(r.durationMs / 60_000),
+          incidents: r.intervals.length,
+          width: 140,
+          height: 14,
+          ariaLabel: `${r.repository} 7-day uptime`,
+        });
         return {
           id: r.repository,
           filter: status,
           cells: [
-            shortName(vm, r.repository),
+            rawCell(
+              `<span class="repo-cell">${esc(shortName(vm, r.repository))}</span>`,
+              r.repository,
+            ),
             badge(
               status,
               r.currentlyRed === undefined ? "neutral" : r.currentlyRed ? "danger" : "ok",
             ),
+            rawCell(strip, `${greenPct.toFixed(1)}%`),
             duration(r.durationMs),
             r.intervals.length,
           ],
@@ -109,7 +212,9 @@ export function mainBranch(vm: Model, q: Query): Listing {
             Repository: r.repository,
             "Current state": status,
             "Time failing": duration(r.durationMs),
-            "Next expiration": r.nextRollOffAt ?? "Not reported",
+            "Next expiration": r.nextRollOffAt
+              ? rawCell(renderTimeTag(r.nextRollOffAt), r.nextRollOffAt)
+              : "Not reported",
             ...Object.fromEntries(
               r.intervals.map((a, i) => [`Interval ${i + 1}`, `${a.startAt} to ${a.endAt}`]),
             ),
@@ -117,4 +222,81 @@ export function mainBranch(vm: Model, q: Query): Listing {
         };
       }),
   };
+}
+
+const PULLS_QUICK_PRESETS: readonly FilterPresetDefinition[] = Object.freeze([
+  Object.freeze({
+    id: "blocked-prs",
+    hub: "pulls",
+    tab: "pulls",
+    label: "Blocked PRs",
+    patch: { filter: "Blocked" },
+  }),
+  Object.freeze({
+    id: "ready-prs",
+    hub: "pulls",
+    tab: "pulls",
+    label: "Ready to merge",
+    patch: { filter: "Ready" },
+  }),
+  Object.freeze({
+    id: "high-alerts",
+    hub: "pulls",
+    tab: "alerts",
+    label: "High alerts",
+    patch: { filter: "high" },
+  }),
+]);
+
+export function renderPullsQuickFilters(q: Query, activeTab: string): string {
+  const chips = PULLS_QUICK_PRESETS.filter((p) => p.tab === activeTab);
+  if (chips.length === 0) return "";
+  const links = chips
+    .map(
+      (c) =>
+        `<a class="preset-chip" href="${target(q, c.hub, { tab: activeTab, ...c.patch })}">${esc(c.label)}</a>`,
+    )
+    .join("");
+  return `<div class="chip-group" aria-label="Quick presets"><span class="muted">Quick filters:</span>${links}</div>`;
+}
+
+export function renderPullsTabViz(
+  vm: Model,
+  q: Query,
+  activeTab: string,
+  alertSeverities: readonly ("high" | "medium" | "low")[],
+): string {
+  if (activeTab === "slow") return renderSlowChecksViz(vm, q);
+  if (activeTab === "main") return renderMainBranchViz(vm, q);
+  if (activeTab === "alerts") {
+    const high = alertSeverities.filter((s) => s === "high").length;
+    const med = alertSeverities.filter((s) => s === "medium").length;
+    const low = alertSeverities.length - high - med;
+    return renderDistributionBarSvg({
+      segments: [
+        { label: "High", value: high, tone: "danger" },
+        { label: "Medium", value: med, tone: "warn" },
+        { label: "Low", value: low, tone: "info" },
+      ],
+      ariaLabel: "Alert severity distribution",
+      showLegend: true,
+      width: 260,
+      height: 10,
+    });
+  }
+  const repos = vm.snapshot.status.repositories.filter((r) => inScope(q, r.repository));
+  const ready = repos.reduce((sum, r) => sum + r.readyCount, 0);
+  const waiting = repos.reduce((sum, r) => sum + r.waitingCount, 0);
+  const blocked = repos.reduce((sum, r) => sum + r.blockedCount, 0);
+  return renderDistributionBarSvg({
+    segments: [
+      { label: "Ready", value: ready, tone: "ok" },
+      { label: "Waiting", value: waiting, tone: "warn" },
+      { label: "Blocked", value: blocked, tone: "danger" },
+    ],
+    ariaLabel: "Pull request status distribution",
+    showLegend: true,
+    width: 260,
+    height: 10,
+  });
 }

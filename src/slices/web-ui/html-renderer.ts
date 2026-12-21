@@ -12,12 +12,14 @@ import type {
   RateLimitBudgetState,
   RepoConventionSummary,
   RepoMainRedBreakdown,
+  SnapshotRunRecord,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 import {
   buildDashboardViewModel,
   buildMonitorStylesheet,
+  buildStandaloneReportStylesheet,
   escapeHtml,
   renderAutomationDashboardHtml,
   renderMonitor,
@@ -38,10 +40,15 @@ interface DashboardRenderData {
   readonly collector?: CollectorMetadata | null;
   readonly mainRedDurationMs?: number | null;
   readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
+  readonly recentRuns?: readonly SnapshotRunRecord[];
 }
 
 export function getMonitorStylesheet(): string {
   return buildMonitorStylesheet();
+}
+
+export function getStandaloneReportStylesheet(): string {
+  return buildStandaloneReportStylesheet();
 }
 
 export function renderDashboardHtml(

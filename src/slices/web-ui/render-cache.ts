@@ -52,6 +52,7 @@ interface CachedRenderState {
   readonly history: DashboardSnapshot["history"];
   readonly mainRedDurationMs: number | null | undefined;
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[] | undefined;
+  readonly recentRuns: readonly SnapshotRunRecord[] | undefined;
   scrubbedSnap?: DashboardSnapshot;
   viewModel?: CachedViewModel;
   html?: string;
@@ -116,6 +117,7 @@ function hasMatchingReferences(
     cached.repoConventions === snap.repoConventions &&
     cached.mainRedDurationMs === snap.mainRedDurationMs &&
     cached.mainRedByRepo === snap.mainRedByRepo &&
+    cached.recentRuns === snap.recentRuns &&
     isSameBudget(cached.budget, snap.budget) &&
     isSameHistory(cached.history, history)
   );
@@ -166,6 +168,7 @@ export function createSnapshotRenderCache() {
       history,
       mainRedDurationMs: snap.mainRedDurationMs,
       mainRedByRepo: snap.mainRedByRepo,
+      recentRuns: snap.recentRuns,
     };
     return renderCache;
   };

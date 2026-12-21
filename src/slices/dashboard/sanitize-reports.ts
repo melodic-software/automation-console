@@ -3,7 +3,11 @@
  * Zero I/O.
  */
 
-import type { RateLimitBudgetState, WorktreeAuditReport } from "../../shared/types.ts";
+import type {
+  RateLimitBudgetState,
+  SnapshotRunRecord,
+  WorktreeAuditReport,
+} from "../../shared/types.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -67,4 +71,51 @@ export function sanitizeWorktreeReport(
     lockedCount: toFiniteNumber(r.lockedCount),
     entries,
   });
+}
+
+function optTrimmedStr(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function sanitizeSingleRecentRun(entry: unknown): SnapshotRunRecord | null {
+  const rec = asRecord(entry);
+  const runId = optTrimmedStr(rec.runId);
+  if (!runId) return null;
+  const repository = optTrimmedStr(rec.repository);
+  const stage = optTrimmedStr(rec.stage);
+  const status = optTrimmedStr(rec.status);
+  const harness = optTrimmedStr(rec.harness);
+  const model = optTrimmedStr(rec.model);
+  const recordedAt = optTrimmedStr(rec.recordedAt);
+  const durationMs = toNullableFiniteNumber(rec.durationMs);
+  const costUsd = toNullableFiniteNumber(rec.costUsd);
+  const runUrl = optTrimmedStr(rec.runUrl);
+  const entityKind = optTrimmedStr(rec.entityKind);
+  const entityId = optTrimmedStr(rec.entityId);
+  return Object.freeze({
+    runId,
+    ...(repository ? { repository } : {}),
+    ...(stage ? { stage } : {}),
+    ...(status ? { status } : {}),
+    ...(harness ? { harness } : {}),
+    ...(model ? { model } : {}),
+    ...(recordedAt ? { recordedAt } : {}),
+    ...(durationMs !== null && durationMs >= 0 ? { durationMs } : {}),
+    ...(costUsd !== null && costUsd >= 0 ? { costUsd } : {}),
+    ...(runUrl ? { runUrl } : {}),
+    ...(entityKind ? { entityKind } : {}),
+    ...(entityId ? { entityId } : {}),
+  });
+}
+
+export function sanitizeRecentRuns(raw: unknown): readonly SnapshotRunRecord[] {
+  if (!Array.isArray(raw)) return Object.freeze([]);
+  const out: SnapshotRunRecord[] = [];
+  for (const entry of raw) {
+    const rec = sanitizeSingleRecentRun(entry);
+    if (rec) out.push(rec);
+  }
+  return Object.freeze(out);
 }

@@ -1,19 +1,29 @@
 /**
- * Pure, XSS-safe, single-file, zero-CDN standalone HTML report renderer for `/report`
- * and static CLI exports. Uses unified @layer styles, landmarks, skip link, and triage-first order.
+ * Pure, XSS-safe, zero-CDN standalone HTML report renderer for `/report`
+ * and static CLI exports. Uses unified @layer styles, clean landmarks,
+ * strict CSP compatibility (served `/report.css` vs offline inline `<style>`),
+ * and triage-first section order.
  */
 
 import type { RepoConventionSummary } from "../../shared/types.ts";
-import { configStatusLabel, renderTimeTag, toneLabel } from "./copy-vocabulary.ts";
+import {
+  configStatusLabel,
+  pluralize,
+  renderTimeTag,
+  statusBadgeLabel,
+  toneLabel,
+} from "./copy-vocabulary.ts";
 import {
   type AutomationDashboardInput,
   type AutomationDashboardOptions,
   buildDashboardViewModel,
   type DashboardViewModel,
+  formatCompactCount,
   formatDurationMs,
   type KpiCardViewModel,
   type ValidationCheckItem,
 } from "./dashboard-model.ts";
+import { formatCompactUsd, type SparklineUnit } from "./formatters.ts";
 import {
   escapeHtml,
   renderBottlenecksSection,
@@ -31,8 +41,8 @@ import {
   renderSparklineSvg,
   renderStackedBarSvg,
   renderStagePipelineBars,
-  renderStagePipelineSvg,
 } from "./svg-charts.ts";
+import { renderBadge } from "./ui-primitives.ts";
 import { issueCount } from "./work.ts";
 
 export { escapeHtml };
@@ -46,7 +56,7 @@ function renderStageCard(stage: StageMetricsSummary): string {
   const durationSummary =
     stage.p90DurationMs === null
       ? stage.spanCount > 0
-        ? "unmeasured"
+        ? "Unmeasured"
         : "No spans yet"
       : `p90 ${formatDurationMs(stage.p90DurationMs)}`;
   const statusDetail =
@@ -57,25 +67,36 @@ function renderStageCard(stage: StageMetricsSummary): string {
           ...(stage.cancelledCount > 0 ? [`${stage.cancelledCount} cancel`] : []),
           `${stage.skipCount} skip`,
         ].join(" / ")
-      : "idle";
+      : "Idle";
   const spark = renderSparklineSvg(stage.durationsMs, {
     width: 140,
     height: 24,
     tone: stage.tone,
     ariaLabel: `${stage.label} duration trend`,
+    formatValue: formatDurationMs,
   });
 
-  return `<article class="stage-card tone-${escapeHtml(stage.tone)}" data-stage="${escapeHtml(stage.id)}">
+  return `<article class="stage-card" data-stage="${escapeHtml(stage.id)}">
     <div class="between">
       <strong>${escapeHtml(stage.label)}</strong>
       <span class="muted">#${escapeHtml(stage.order)}</span>
     </div>
     <code>${escapeHtml(stage.workflowLane)}</code>
-    <div>${escapeHtml(stage.spanCount)} spans (${escapeHtml(durationSummary)})</div>
+    <div>${escapeHtml(pluralize(stage.spanCount, "span"))} (${escapeHtml(durationSummary)})</div>
     <div class="muted">${escapeHtml(statusDetail)}</div>
     <div class="muted">${escapeHtml(stage.fleetSignal)}</div>
     ${spark}
   </article>`;
+}
+
+function sparklineFormatter(
+  unit: SparklineUnit | undefined,
+): ((value: number) => string) | undefined {
+  if (unit === "ms") return formatDurationMs;
+  if (unit === "count") return formatCompactCount;
+  if (unit === "usd") return formatCompactUsd;
+  if (unit === "ratio") return (value: number) => `${Math.round(value * 100)}%`;
+  return undefined;
 }
 
 export function renderKpiCard(card: KpiCardViewModel): string {
@@ -99,29 +120,32 @@ export function renderKpiCard(card: KpiCardViewModel): string {
       renderSparklineSvg(card.sparkline, {
         tone: card.tone,
         ariaLabel: `${card.label} trend`,
+        showMinMax: true,
+        formatValue: sparklineFormatter(card.sparklineUnit),
       }),
     );
   }
 
   return `<article class="kpi-card" data-kpi="${escapeHtml(card.id)}">
-    <div class="between">
-      <span class="muted">${escapeHtml(card.label)}</span>
-      <span class="${tonePillClass(card.tone)}">${escapeHtml(toneLabel(card.tone))}</span>
+    <div class="between card-head">
+      <span class="muted card-title">${escapeHtml(card.label)}</span>
+      ${renderBadge(toneLabel(card.tone), card.tone)}
     </div>
     <div class="kpi-tile-val">${escapeHtml(card.primaryValue)}</div>
     <div class="muted">${escapeHtml(card.detail)}</div>
-    ${vizParts.length > 0 ? `<div class="stack-sm">${vizParts.join("")}</div>` : ""}
+    <div class="stack-sm">${vizParts.join("")}</div>
   </article>`;
 }
 
 function renderValidationCheck(check: ValidationCheckItem): string {
-  return `<article class="check-card tone-${escapeHtml(check.tone)}" data-validation-check="${escapeHtml(check.id)}">
-    <div class="between">
-      <span>${escapeHtml(check.label)}</span>
-      <span class="${tonePillClass(check.tone)}">${escapeHtml(check.status)}</span>
+  const detailMarkup = check.detailHtml ?? escapeHtml(check.detail);
+  return `<article class="check-card" data-validation-check="${escapeHtml(check.id)}">
+    <div class="between card-head">
+      <span class="card-title">${escapeHtml(check.label)}</span>
+      ${renderBadge(statusBadgeLabel(check.status), check.tone)}
     </div>
     <div class="check-value">${escapeHtml(check.value)}</div>
-    <div class="muted">${escapeHtml(check.detail)}</div>
+    <div class="muted">${detailMarkup}</div>
   </article>`;
 }
 
@@ -140,7 +164,7 @@ function renderConventionRow(conv: RepoConventionSummary): string {
       : '<span class="muted">None</span>';
   const conwipText =
     conv.conwipLowWater !== null || conv.conwipHighWater !== null
-      ? `${conv.conwipEnabled ? "on" : "off"}: ${conv.conwipLowWater ?? "n/a"} / ${conv.conwipHighWater ?? "n/a"}`
+      ? `${conv.conwipEnabled ? "on" : "off"}: ${conv.conwipLowWater ?? "Not set"} / ${conv.conwipHighWater ?? "Not set"}`
       : "No config";
   const reviewersText =
     conv.configuredReviewers.length > 0
@@ -148,8 +172,8 @@ function renderConventionRow(conv: RepoConventionSummary): string {
       : '<span class="muted">None</span>';
 
   return `<tr>
-    <th scope="row">${escapeHtml(conv.repository)}</th>
-    <td><span class="${tonePillClass(cfg.tone)}">${escapeHtml(cfg.label)}</span>${configDetail}</td>
+    <th scope="row"><span class="repo-cell">${escapeHtml(conv.repository)}</span></th>
+    <td>${renderBadge(cfg.label, cfg.tone)}${configDetail}</td>
     <td>${stagesText}</td>
     <td>${escapeHtml(conwipText)}</td>
     <td><code>${escapeHtml(conv.defaultAdapter)}</code></td>
@@ -164,7 +188,7 @@ function formatOldestAge(
   if (typeof repo.oldestPrAgeMs === "number" && Number.isFinite(repo.oldestPrAgeMs)) {
     return formatDurationMs(repo.oldestPrAgeMs);
   }
-  return repo.prCount === 0 ? "clear" : "n/a";
+  return repo.prCount === 0 ? "Clear" : "Not recorded";
 }
 
 function renderDemotionBadge(
@@ -176,7 +200,7 @@ function renderDemotionBadge(
     .slice(0, 3)
     .map((d) => `#${d.number}`)
     .join(", ");
-  return ` <span class="badge badge-warn">demoted (${escapeHtml(list)})</span>`;
+  return ` ${renderBadge(`Demoted (${list})`, "warn")}`;
 }
 
 function renderFleetRepoRow(
@@ -185,17 +209,17 @@ function renderFleetRepoRow(
   const frontier = repo.frontierPr === null ? "Unknown" : `#${escapeHtml(repo.frontierPr)}`;
   const coverageSuffix = repo.stale ? " (stale)" : repo.gaps?.length ? " (partial)" : "";
   const limitSuffix = repo.defaultLimit ? " (default)" : "";
-  return `<tr><th scope="row">${escapeHtml(repo.repository)}${coverageSuffix}${renderDemotionBadge(repo)}</th><td class="num">${escapeHtml(repo.prCount)}</td><td class="num">${frontier}</td><td class="num">${escapeHtml(repo.readyCount)} / ${escapeHtml(repo.waitingCount)} / ${escapeHtml(repo.blockedCount)}</td><td class="num">${escapeHtml(repo.ciRegressions.length)}</td><td class="num">${escapeHtml(repo.activeWipSlots)}/${escapeHtml(repo.maxConcurrent)}${limitSuffix}</td><td class="num">${escapeHtml(issueCount(repo))}</td><td class="num">${escapeHtml(formatOldestAge(repo))}</td></tr>`;
+  return `<tr><th scope="row"><span class="repo-cell">${escapeHtml(repo.repository)}</span>${coverageSuffix}${renderDemotionBadge(repo)}</th><td class="num">${escapeHtml(repo.prCount)}</td><td class="num">${frontier}</td><td class="num">${escapeHtml(repo.readyCount)} / ${escapeHtml(repo.waitingCount)} / ${escapeHtml(repo.blockedCount)}</td><td class="num">${escapeHtml(repo.ciRegressions.length)}</td><td class="num">${escapeHtml(repo.activeWipSlots)}/${escapeHtml(repo.maxConcurrent)}${limitSuffix}</td><td class="num">${escapeHtml(issueCount(repo))}</td><td class="num">${escapeHtml(formatOldestAge(repo))}</td></tr>`;
 }
 
 function renderFleetTable(vm: DashboardViewModel): string {
   const repoRows = vm.snapshot.status.repositories.map(renderFleetRepoRow).join("");
 
   return `<section aria-labelledby="fleet-heading" class="stack-sm">
-      <h2 id="fleet-heading">Repository Status</h2>
-      <div class="table-wrap table-shell" tabindex="0" role="region" aria-labelledby="fleet-heading">
+      <h2 id="fleet-heading">Fleet Repository Status</h2>
+      <div class="table-wrap table-shell" tabindex="0">
         <table class="matrix">
-          <thead><tr><th scope="col">Repository</th><th scope="col" class="num">PRs</th><th scope="col" class="num">Next PR</th><th scope="col" class="num">Ready / Wait / Blocked</th><th scope="col" class="num">CI Regressions</th><th scope="col" class="num">PRs / Limit</th><th scope="col" class="num">Ready Issues</th><th scope="col" class="num">Oldest PR Age</th></tr></thead>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="num">PRs</th><th scope="col" class="num">Next PR</th><th scope="col" class="num">Ready / Wait / Blocked</th><th scope="col" class="num">CI Regressions</th><th scope="col" class="num">PRs / Limit</th><th scope="col" class="num">Ready Issues</th><th scope="col" class="num">Oldest PR age</th></tr></thead>
           <tbody>${repoRows || '<tr><td colspan="8" class="muted">No repositories</td></tr>'}</tbody>
         </table>
       </div>
@@ -216,7 +240,6 @@ function renderReportSections(vm: DashboardViewModel): string {
       <div class="chart-panel">
         <div class="muted">Span volume by lifecycle stage</div>
         ${renderStagePipelineBars(vm.stages)}
-        ${renderStagePipelineSvg(vm.stages)}
       </div>
     </section>`,
     `<section aria-labelledby="kpi-heading" class="stack-sm">
@@ -230,7 +253,7 @@ function renderReportSections(vm: DashboardViewModel): string {
     </section>`,
     `<section aria-labelledby="conventions-heading" data-section="repo-conventions" class="stack-sm">
       <h2 id="conventions-heading">Repo Conventions &amp; Stage Coverage (automation.json)</h2>
-      <div class="table-wrap table-shell" tabindex="0" role="region" aria-labelledby="conventions-heading">
+      <div class="table-wrap table-shell" tabindex="0">
         <table class="matrix">
           <thead><tr><th scope="col">Repository</th><th scope="col">Config</th><th scope="col">Enabled Stages</th><th scope="col">Work Admission (Low / High)</th><th scope="col">Default Harness</th><th scope="col">Configured Reviewers</th><th scope="col">Mode</th></tr></thead>
           <tbody>${vm.repoConventions.map(renderConventionRow).join("") || '<tr><td colspan="7" class="muted">No automation.json repo conventions loaded yet</td></tr>'}</tbody>
@@ -264,6 +287,7 @@ function renderReportLiveControls(
   vm: DashboardViewModel,
   safeApiUrl: string | null,
   served: boolean,
+  explicitlyPaused: boolean,
 ): string {
   if (!served) {
     return safeApiUrl
@@ -272,8 +296,10 @@ function renderReportLiveControls(
   }
   const refreshPart =
     vm.refreshIntervalSec === null
-      ? '<span class="badge badge-neutral">Refresh paused</span><a class="action-link" href="/report">Resume refresh</a>'
-      : `<span class="badge badge-ok">Auto-refresh: ${escapeHtml(vm.refreshIntervalSec)}s</span><a class="action-link" href="/report?pause=1">Pause refresh</a>`;
+      ? explicitlyPaused
+        ? `${renderBadge("Refresh paused", "neutral")}<a class="action-link" href="/report">Resume refresh</a>`
+        : ""
+      : `${renderBadge(`Auto-refresh: ${vm.refreshIntervalSec}s`, "ok")}<a class="action-link" href="/report?pause=1">Pause refresh</a>`;
   const apiLink = safeApiUrl
     ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>`
     : "";
@@ -281,7 +307,7 @@ function renderReportLiveControls(
 }
 
 /**
- * Render a self-contained, zero-CDN, XSS-safe standalone HTML report for `/report` or static CLI export.
+ * Render a zero-CDN, XSS-safe standalone HTML report for `/report` or static CLI export.
  */
 export function renderAutomationDashboardHtml(
   snapshot: AutomationDashboardInput,
@@ -289,20 +315,28 @@ export function renderAutomationDashboardHtml(
 ): string {
   const vm = buildDashboardViewModel(snapshot, options);
   const { status } = vm.snapshot;
+  const served = Boolean(options.served);
+  const explicitlyPaused = options.refreshIntervalSec === null;
   const safeApiUrl = sanitizeRelativeHref(vm.apiStateUrl);
   const refreshMeta =
     vm.refreshIntervalSec === null
       ? ""
       : `\n  <meta http-equiv="refresh" content="${escapeHtml(vm.refreshIntervalSec)}">`;
-  const liveControls = renderReportLiveControls(vm, safeApiUrl, Boolean(options.served));
+  const styleBlock = served
+    ? '<link rel="icon" type="image/svg+xml" href="/favicon.svg">\n  <link rel="stylesheet" href="/report.css">'
+    : `<style>${buildStandaloneReportStylesheet()}</style>`;
+  const liveControls = renderReportLiveControls(vm, safeApiUrl, served, explicitlyPaused);
 
   return `<!doctype html>
 <html lang="en" data-theme="${escapeHtml(vm.theme)}" data-accent="emerald" data-signals="semantic" data-density="comfortable">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">${refreshMeta}
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d1117">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8fafc">${refreshMeta}
   <title>${escapeHtml(vm.title)}</title>
-  <style>${buildStandaloneReportStylesheet()}</style>
+  ${styleBlock}
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>

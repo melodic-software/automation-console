@@ -91,8 +91,9 @@ test("dashboard sanitizes untrusted spend/waste rollups, strips secret-like cred
   const tokenCard = vm.kpiCards.find((c) => c.id === "token-usage");
   assert.ok(tokenCard);
   assert.equal(tokenCard.tone, "warn");
-  assert.match(tokenCard.detail, /CacheCreate 3\.0k/u);
-  assert.match(tokenCard.detail, /Automation \$1\.50 \/ Evals \$0\.50 \/ Maint \$0\.00/u);
+  assert.match(tokenCard.detail, /Cache read 10\.0k/u);
+  assert.match(tokenCard.detail, /Cache write 3\.0k/u);
+  assert.match(tokenCard.detail, /\$2\.25/u);
 
   const html = renderAutomationDashboardHtml(taintedRollup, {
     generatedAt: observedAt,
@@ -106,6 +107,7 @@ test("dashboard sanitizes untrusted spend/waste rollups, strips secret-like cred
   assert.doesNotMatch(html, /\bNaN\b/u);
   assert.doesNotMatch(html, /\bundefined\b/u);
   assert.doesNotMatch(html, /\u2014/u);
+  assert.doesNotMatch(html, /\sstyle="/iu);
 });
 
 test("dashboard surfaces unattended-merge demotions, main-red roll-off state, consistent KPI tones, and draft PR age isolation", () => {
@@ -264,8 +266,9 @@ test("dashboard surfaces unattended-merge demotions, main-red roll-off state, co
   const html = renderAutomationDashboardHtml(vm.snapshot, {
     generatedAt: observedAt,
   });
-  assert.match(html, /demoted \(#404\)/u);
+  assert.match(html, /Demoted \(#404\)/u);
   assert.match(html, /Repos: acme\/app \(1, \$2\.00\)/u);
-  assert.match(html, /All \$2\.00 from max-turns failures/u);
+  assert.match(html, /All \$2\.00 from turn-limit failures/u);
   assert.match(html, /Span volume by lifecycle stage/u);
+  assert.doesNotMatch(html, /\sstyle="/iu);
 });

@@ -3,9 +3,16 @@
  * calibrated accents, and built-in filter presets (SSOT / Open-Closed).
  */
 
+import type { SnapshotRunRecord } from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderDiagnosticsHub } from "./diagnostics.ts";
-import { renderLiveConsoleSection } from "./live-panel.ts";
+import { repositorySpans } from "./evidence.ts";
+import { getIconInnerSvg } from "./icons.ts";
+import {
+  type LiveOutcomeSegment,
+  type LiveOutcomeSummary,
+  renderLiveConsoleSection,
+} from "./live-panel.ts";
 import { renderDeliveryHub, renderSpendHub } from "./measures.ts";
 import {
   renderActiveReposWidget,
@@ -16,16 +23,13 @@ import {
   renderPipelineWidget,
   renderSpendSummaryWidget,
 } from "./overview.ts";
-import type {
-  FilterPresetDefinition,
-  HubDefinition,
-  HubId,
-  WidgetDefinition,
-} from "./registry-types.ts";
+import type { Query } from "./query.ts";
+import type { HubDefinition, HubId, WidgetDefinition } from "./registry-types.ts";
 import { ACCENT_TOKENS } from "./styles/index.ts";
+import { HUB_LABELS } from "./ui-primitives.ts";
 import { alertsFor, inScope, renderPullsHub, renderReposHub } from "./work.ts";
 
-export { ACCENT_TOKENS as ACCENT_REGISTRY };
+export { ACCENT_TOKENS as ACCENT_REGISTRY, HUB_LABELS };
 
 export const OVERVIEW_WIDGET_REGISTRY: readonly WidgetDefinition<Model>[] = Object.freeze([
   Object.freeze({
@@ -88,6 +92,114 @@ function countScopedPulls(vm: Model, repo: string): number {
   return total;
 }
 
+const RUN_OK_STATUSES = new Set(["success", "ok", "pass", "passed", "completed"]);
+const RUN_FAIL_STATUSES = new Set([
+  "failure",
+  "fail",
+  "failed",
+  "error",
+  "timeout",
+  "timed_out",
+  "timed-out",
+]);
+const RUN_WAIT_STATUSES = new Set([
+  "waiting-human",
+  "waiting_human",
+  "action_required",
+  "action-required",
+  "needs-human",
+]);
+const RUN_ACTIVE_STATUSES = new Set([
+  "running",
+  "in_progress",
+  "in-progress",
+  "queued",
+  "pending",
+  "requested",
+  "waiting",
+]);
+const RUN_CANCEL_STATUSES = new Set(["cancellation", "cancelled", "canceled"]);
+
+function classifyRunStatus(
+  rawStatus: string | undefined,
+): "ok" | "wait" | "active" | "fail" | "cancel" | "other" {
+  const st = (rawStatus ?? "").trim().toLowerCase();
+  if (RUN_OK_STATUSES.has(st)) return "ok";
+  if (RUN_WAIT_STATUSES.has(st)) return "wait";
+  if (RUN_ACTIVE_STATUSES.has(st)) return "active";
+  if (RUN_FAIL_STATUSES.has(st)) return "fail";
+  if (RUN_CANCEL_STATUSES.has(st)) return "cancel";
+  return "other";
+}
+
+function summarizeRecentRuns(runs: readonly SnapshotRunRecord[], repo: string): LiveOutcomeSummary {
+  const counts = { ok: 0, active: 0, wait: 0, fail: 0, cancel: 0, other: 0 };
+  for (const run of runs) {
+    if (repo && run.repository !== repo) continue;
+    counts[classifyRunStatus(run.status)] += 1;
+  }
+  const segments: LiveOutcomeSegment[] = [
+    { label: "Succeeded", value: counts.ok, tone: "ok" },
+    { label: "Running", value: counts.active, tone: "info" },
+    { label: "Waiting human", value: counts.wait, tone: "warn" },
+    { label: "Failed", value: counts.fail, tone: "danger" },
+  ];
+  if (counts.cancel > 0)
+    segments.push({ label: "Cancelled", value: counts.cancel, tone: "neutral" });
+  return {
+    ariaLabel: repo ? `Recent run outcomes for ${repo}` : "Recent run outcome distribution",
+    segments,
+  };
+}
+
+function countRepoSpanOutcomes(
+  vm: Model,
+  repo: string,
+): { readonly passed: number; readonly failed: number; readonly cancelled: number } {
+  const counts = { ok: 0, fail: 0, cancel: 0, wait: 0, active: 0, other: 0 };
+  for (const span of repositorySpans(vm, repo)) {
+    counts[classifyRunStatus(span.status)] += 1;
+  }
+  return { passed: counts.ok, failed: counts.fail, cancelled: counts.cancel };
+}
+
+function countFleetStageOutcomes(vm: Model): {
+  readonly passed: number;
+  readonly failed: number;
+  readonly cancelled: number;
+} {
+  let passed = 0;
+  let failed = 0;
+  let cancelled = 0;
+  for (const st of vm.stages) {
+    passed += st.successCount;
+    failed += st.failureCount;
+    cancelled += st.cancelledCount;
+  }
+  return { passed, failed, cancelled };
+}
+
+function summarizeStageSpanOutcomes(vm: Model, repo: string): LiveOutcomeSummary {
+  const { passed, failed, cancelled } = repo
+    ? countRepoSpanOutcomes(vm, repo)
+    : countFleetStageOutcomes(vm);
+  const segments: LiveOutcomeSegment[] = [
+    { label: "Passed", value: passed, tone: "ok" },
+    { label: "Failed", value: failed, tone: "danger" },
+  ];
+  if (cancelled > 0) segments.push({ label: "Cancelled", value: cancelled, tone: "neutral" });
+  return {
+    ariaLabel: repo ? `Stage span outcomes for ${repo}` : "Stage span outcome distribution",
+    segments,
+  };
+}
+
+function summarizeLiveOutcomes(vm: Model, q: Query): LiveOutcomeSummary {
+  const recentRuns = vm.snapshot.recentRuns ?? [];
+  if (recentRuns.length > 0) return summarizeRecentRuns(recentRuns, q.repo);
+  return summarizeStageSpanOutcomes(vm, q.repo);
+}
+
 function defineHub(def: HubDefinition<Model>): HubDefinition<Model> {
   return Object.freeze(def);
 }
@@ -95,21 +207,19 @@ function defineHub(def: HubDefinition<Model>): HubDefinition<Model> {
 export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
   defineHub({
     id: "overview",
-    label: "Overview",
+    label: HUB_LABELS.overview,
     shortLabel: "Overview",
     group: "workspace",
-    iconSvgPath:
-      '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    iconSvgPath: getIconInnerSvg("overview"),
     subTabs: Object.freeze([]),
     render: (vm, q) => renderOverviewHub(vm, q, OVERVIEW_WIDGET_REGISTRY),
   }),
   defineHub({
     id: "pulls",
-    label: "PRs & Checks",
+    label: HUB_LABELS.pulls,
     shortLabel: "PRs",
     group: "operations",
-    iconSvgPath:
-      '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v12M13 6h3a2 2 0 0 1 2 2v7"/>',
+    iconSvgPath: getIconInnerSvg("pulls"),
     subTabs: Object.freeze([
       {
         id: "pulls",
@@ -130,10 +240,10 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
   }),
   defineHub({
     id: "repositories",
-    label: "Repos & Config",
+    label: HUB_LABELS.repositories,
     shortLabel: "Repos",
     group: "operations",
-    iconSvgPath: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+    iconSvgPath: getIconInnerSvg("repositories"),
     subTabs: Object.freeze([
       {
         id: "repositories",
@@ -148,10 +258,10 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
   }),
   defineHub({
     id: "delivery",
-    label: "Delivery & Trends",
+    label: HUB_LABELS.delivery,
     shortLabel: "Delivery",
     group: "analytics",
-    iconSvgPath: '<path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/>',
+    iconSvgPath: getIconInnerSvg("delivery"),
     subTabs: Object.freeze([
       { id: "targets", label: "Exit targets", legacyView: "targets", fleetOnly: true },
       { id: "activity", label: "Stage activity", legacyView: "activity" },
@@ -161,11 +271,11 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
   }),
   defineHub({
     id: "spend",
-    label: "Spend & Waste",
+    label: HUB_LABELS.spend,
     shortLabel: "Spend",
     group: "analytics",
     fleetOnly: true,
-    iconSvgPath: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+    iconSvgPath: getIconInnerSvg("spend"),
     subTabs: Object.freeze([
       { id: "workflows", label: "By workflow", legacyView: "workflows", fleetOnly: true },
       { id: "limits", label: "Turn limits", legacyView: "limits" },
@@ -176,24 +286,28 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
   }),
   defineHub({
     id: "live",
-    label: "Live & HIL",
+    label: HUB_LABELS.live,
     shortLabel: "Live",
     group: "operations",
-    iconSvgPath: '<path d="M2 12h4l3-8 4 16 3-8h6"/>',
+    iconSvgPath: getIconInnerSvg("live"),
     subTabs: Object.freeze([{ id: "stream", label: "Live stream" }]),
-    render: (vm, _q, extras) => {
+    render: (vm, q, extras) => {
       const repos = vm.snapshot.status.repositories
         .map((r) => r.repository)
         .sort((a, b) => a.localeCompare(b));
-      return renderLiveConsoleSection(repos, Boolean(extras.liveConsole));
+      return renderLiveConsoleSection(
+        repos,
+        Boolean(extras.liveConsole),
+        summarizeLiveOutcomes(vm, q),
+      );
     },
   }),
   defineHub({
     id: "diagnostics",
-    label: "Diagnostics",
+    label: HUB_LABELS.diagnostics,
     shortLabel: "Diagnostics",
     group: "system",
-    iconSvgPath: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+    iconSvgPath: getIconInnerSvg("diagnostics"),
     subTabs: Object.freeze([
       { id: "collection", label: "Collection health", legacyView: "collection", fleetOnly: true },
       { id: "traces", label: "Correlated traces", legacyView: "traces" },
@@ -201,30 +315,6 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
       { id: "sources", label: "Data sources", legacyView: "sources", fleetOnly: true },
     ]),
     render: (vm, q) => renderDiagnosticsHub(vm, q),
-  }),
-]);
-
-export const FILTER_PRESET_REGISTRY: readonly FilterPresetDefinition[] = Object.freeze([
-  Object.freeze({
-    id: "blocked-prs",
-    hub: "pulls",
-    tab: "pulls",
-    label: "Blocked PRs",
-    patch: { filter: "Blocked" },
-  }),
-  Object.freeze({
-    id: "ready-prs",
-    hub: "pulls",
-    tab: "pulls",
-    label: "Ready to merge",
-    patch: { filter: "Ready" },
-  }),
-  Object.freeze({
-    id: "high-alerts",
-    hub: "pulls",
-    tab: "alerts",
-    label: "High alerts",
-    patch: { filter: "high" },
   }),
 ]);
 

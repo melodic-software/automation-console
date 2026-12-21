@@ -68,10 +68,9 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
     assert.equal(server.host, "127.0.0.1");
     const res = await fetch(`${server.url}/`);
     assert.equal(res.status, 200);
-    assert.match(
-      res.headers.get("content-security-policy") ?? "",
-      /default-src 'none'; script-src 'self'/u,
-    );
+    const csp = res.headers.get("content-security-policy") ?? "";
+    assert.match(csp, /default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';/u);
+    assert.doesNotMatch(csp, /'unsafe-inline'/u);
     assert.equal(res.headers.get("x-frame-options"), "DENY");
     const body = await res.text();
     assert.doesNotMatch(body, /<img src=x/u);
@@ -120,7 +119,27 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
     assert.equal(reportRes.status, 200);
     const reportHtml = await reportRes.text();
     assert.doesNotMatch(reportHtml, /<script\b/iu);
+    assert.doesNotMatch(reportHtml, /<style\b/iu);
+    assert.match(reportHtml, /<link rel="stylesheet" href="\/report\.css">/u);
+    assert.doesNotMatch(reportHtml, /Refresh paused/u);
     assert.match(reportHtml, /data-kpi="rate-limit-headroom"/u);
+
+    const pausedReportRes = await fetch(`${server.url}/report?pause=1`);
+    assert.equal(pausedReportRes.status, 200);
+    const pausedReportHtml = await pausedReportRes.text();
+    assert.match(pausedReportHtml, /Refresh paused/u);
+
+    const explicitlyPausedServer = await startDashboardServer({
+      getSnapshot: () => ({ status, bottlenecks, traces }),
+      renderOptions: { refreshIntervalSec: null },
+    });
+    try {
+      const explicitPausedRes = await fetch(`${explicitlyPausedServer.url}/report`);
+      assert.equal(explicitPausedRes.status, 200);
+      assert.match(await explicitPausedRes.text(), /Refresh paused/u);
+    } finally {
+      await explicitlyPausedServer.close();
+    }
 
     const api = await fetch(`${server.url}/api/status`);
     assert.equal(api.status, 200);
@@ -699,9 +718,11 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
 
     const spendHtml = await (await fetch(`${server.url}/?view=spend`)).text();
     assert.match(spendHtml, /data-section="spend-waste"/u);
-    assert.match(spendHtml, /CacheCreate: 4\.0k/u);
+    assert.match(spendHtml, /Cache write: 4\.0k/u);
+    assert.match(spendHtml, /Spend split by category/u);
     assert.match(spendHtml, /quota-exhausted: 1/u);
     assert.equal(spendHtml.includes("sk-ant-should-never-appear"), false);
+    assert.doesNotMatch(spendHtml, /\sstyle="/iu);
 
     const credHtml = await (await fetch(`${server.url}/?view=spend&tab=credentials`)).text();
     assert.match(credHtml, /CLAUDE_PRIMARY_OAUTH/u);
@@ -711,11 +732,12 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
     const reportHtml = await (await fetch(`${server.url}/report`)).text();
     assert.match(reportHtml, /data-section="spend-waste"/u);
     assert.match(reportHtml, /Quota, Spend &amp; Waste Breakdown/u);
-    assert.match(reportHtml, /CacheCreate: 4\.0k/u);
+    assert.match(reportHtml, /Cache write: 4\.0k/u);
     assert.match(reportHtml, /CLAUDE_PRIMARY_OAUTH/u);
     assert.match(reportHtml, /claude-opus-4-6/u);
     assert.match(reportHtml, /quota-exhausted: 1/u);
     assert.equal(reportHtml.includes("sk-ant-should-never-appear"), false);
+    assert.doesNotMatch(reportHtml, /\sstyle="/iu);
   } finally {
     await server.close();
   }

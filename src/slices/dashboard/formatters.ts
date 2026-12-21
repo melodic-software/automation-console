@@ -11,11 +11,12 @@ import type {
   RateLimitBudgetState,
   RepoConventionSummary,
   RepoMainRedBreakdown,
+  SnapshotRunRecord,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 
-export type MetricTone = "ok" | "warn" | "danger" | "neutral";
+export type MetricTone = "ok" | "warn" | "danger" | "info" | "neutral";
 
 export interface NormalizedDashboardSnapshot {
   readonly observedAt: string;
@@ -29,7 +30,10 @@ export interface NormalizedDashboardSnapshot {
   readonly collector: CollectorMetadata | null;
   readonly mainRedDurationMs: number | null;
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
+  readonly recentRuns?: readonly SnapshotRunRecord[];
 }
+
+export type SparklineUnit = "ms" | "ratio" | "count" | "usd";
 
 export interface KpiCardViewModel {
   readonly id: string;
@@ -39,6 +43,7 @@ export interface KpiCardViewModel {
   readonly tone: MetricTone;
   readonly ratio: number | null;
   readonly sparkline: readonly number[];
+  readonly sparklineUnit?: SparklineUnit | undefined;
   readonly stackedSegments?: readonly {
     readonly label: string;
     readonly value: number;
@@ -53,6 +58,7 @@ export interface ValidationCheckItem {
   readonly tone: MetricTone;
   readonly value: string;
   readonly detail: string;
+  readonly detailHtml?: string;
 }
 
 export function toFiniteNumber(value: unknown, fallback = 0): number {
@@ -65,15 +71,18 @@ export function toNullableFiniteNumber(value: unknown): number | null {
 
 export function formatDurationMs(ms: number | null): string {
   if (ms === null || !Number.isFinite(ms)) return "n/a";
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  if (ms < 0) return "0ms";
+  if (ms < 999.5) return `${Math.round(ms)}ms`;
+  const seconds = ms / 1_000;
+  if (seconds < 59.95) return `${seconds.toFixed(1)}s`;
   const minutes = seconds / 60;
-  if (minutes < 60) return `${minutes.toFixed(1)}m`;
+  if (minutes < 59.95) return `${minutes.toFixed(1)}m`;
   const hours = minutes / 60;
-  if (hours < 48) return `${hours.toFixed(1)}h`;
+  if (hours < 47.95) return `${hours.toFixed(1)}h`;
   const days = hours / 24;
-  return `${days.toFixed(1)}d`;
+  if (days < 365) return `${days.toFixed(1)}d`;
+  const years = days / 365;
+  return `${years.toFixed(1)}y`;
 }
 
 export function formatPercent(ratio: number): string {
@@ -83,9 +92,14 @@ export function formatPercent(ratio: number): string {
 
 export function formatCompactCount(value: number): string {
   if (!Number.isFinite(value)) return "0";
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
-  return String(Math.round(value));
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  if (abs >= 999_995_000_000) return `${sign}${(abs / 1_000_000_000_000).toFixed(2)}T`;
+  if (abs >= 999_995_000) return `${sign}${(abs / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 999_950) return `${sign}${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 999.5) return `${sign}${(abs / 1_000).toFixed(1)}k`;
+  const rounded = Math.round(abs);
+  return rounded === 0 ? "0" : `${sign}${rounded}`;
 }
 
 const INTEGER_FORMATTER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -103,4 +117,13 @@ export function formatUsd(value: number): string {
   const safe = Number.isFinite(value) && value >= 0 ? value : 0;
   if (safe > 0 && safe < 0.01) return "<$0.01";
   return `$${USD_FORMATTER.format(safe)}`;
+}
+
+export function formatCompactUsd(usd: number): string {
+  const safe = Number.isFinite(usd) && usd >= 0 ? usd : 0;
+  if (safe < 10_000) return formatUsd(safe);
+  if (safe >= 999_950_000_000) return `$${(safe / 1_000_000_000_000).toFixed(1)}T`;
+  if (safe >= 999_950_000) return `$${(safe / 1_000_000_000).toFixed(1)}B`;
+  if (safe >= 999_950) return `$${(safe / 1_000_000).toFixed(1)}M`;
+  return `$${(safe / 1_000).toFixed(1)}k`;
 }
