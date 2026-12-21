@@ -55,6 +55,8 @@ export interface MonitorDaemonOptions {
   readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly resolveGhqRoot?: () => string | null;
   readonly enableLiveTelemetry?: boolean;
+  readonly enableWorktreeAudit?: boolean;
+  readonly collectRunnerBilling?: boolean;
   readonly cacheFilePath?: string | null;
   readonly maxColdArtifactsPerRepo?: number;
   readonly maxArtifactPages?: number;
@@ -92,6 +94,7 @@ export interface LoadedMonitorConfig {
   readonly enabled?: boolean;
   readonly budgetReserve?: number;
   readonly since?: string;
+  readonly collectRunnerBilling?: boolean;
 }
 
 const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
@@ -102,6 +105,7 @@ const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "enabled",
   "budgetReserve",
   "since",
+  "collectRunnerBilling",
 ]);
 
 function readOptionalNonEmptyString(raw: Record<string, unknown>, key: string): string | undefined {
@@ -217,6 +221,7 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   const enabled = readOptionalBool(parsed, "enabled");
   const budgetReserve = readOptionalInt(parsed, "budgetReserve", 0);
   const since = readOptionalNonEmptyString(parsed, "since");
+  const collectRunnerBilling = readOptionalBool(parsed, "collectRunnerBilling");
   if (since !== undefined && !Number.isFinite(Date.parse(since))) {
     throw new RangeError(`Invalid since cutover timestamp in monitor config: "${since}"`);
   }
@@ -229,6 +234,7 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
     ...(enabled === undefined ? {} : { enabled }),
     ...(budgetReserve === undefined ? {} : { budgetReserve }),
     ...(since === undefined ? {} : { since }),
+    ...(collectRunnerBilling === undefined ? {} : { collectRunnerBilling }),
   });
 }
 

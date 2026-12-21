@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 
+import { compactObject } from "../../shared/guards.ts";
 import type {
   CollectorErrorEntry,
   MonitoredRepoConfig,
@@ -38,13 +39,11 @@ export function initializeDaemonDeps(params: {
   const { options, nowMs, budgetReserve, onWarning, onLimit } = params;
   const resolved =
     options.token === undefined
-      ? resolveGitHubToken({
-          ...(options.tokenCmd ? { tokenCmd: options.tokenCmd } : {}),
-        })
+      ? resolveGitHubToken(compactObject({ tokenCmd: options.tokenCmd }))
       : { token: options.token, source: "explicit" };
   const client = createGitHubEtagClient({
     token: resolved.token,
-    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...compactObject({ fetchImpl: options.fetchImpl }),
     nowMs,
     budgetReserve,
     etagCacheFilePath: resolveSiblingStatePath(
@@ -69,14 +68,13 @@ export function initializeDaemonDeps(params: {
   const telemetryCollector = createTelemetryCollector({
     client,
     nowMs,
-    ...(options.since ? { since: options.since } : {}),
-    ...(options.cacheFilePath === undefined ? {} : { cacheFilePath: options.cacheFilePath }),
-    ...(options.maxColdArtifactsPerRepo === undefined
-      ? {}
-      : { maxColdArtifactsPerRepo: options.maxColdArtifactsPerRepo }),
-    ...(options.maxArtifactPages === undefined
-      ? {}
-      : { maxArtifactPages: options.maxArtifactPages }),
+    ...compactObject({
+      since: options.since || undefined,
+      collectRunnerBilling: options.collectRunnerBilling,
+      cacheFilePath: options.cacheFilePath,
+      maxColdArtifactsPerRepo: options.maxColdArtifactsPerRepo,
+      maxArtifactPages: options.maxArtifactPages,
+    }),
     onLimit,
     onWarning,
   });
@@ -85,8 +83,7 @@ export function initializeDaemonDeps(params: {
     client,
     configProvider,
     enableLiveTelemetry,
-    ...(registryProvider ? { registryProvider } : {}),
-    ...(metadataProvider ? { metadataProvider } : {}),
+    ...compactObject({ registryProvider, metadataProvider }),
     telemetryCollector,
   };
 }

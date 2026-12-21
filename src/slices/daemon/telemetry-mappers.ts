@@ -18,6 +18,7 @@ import {
   type MergeQueueRunEntry,
 } from "./merge-queue-gates.ts";
 import { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
+import type { RunBillingSummary } from "./run-billing-fetcher.ts";
 import { buildSyntheticRunSpan } from "./synthetic-run-span.ts";
 import {
   AI_WORKFLOW_MAP,
@@ -76,6 +77,7 @@ interface MapWorkflowRunsInput {
   readonly artifactFailedSpanRunIds?: ReadonlySet<string>;
   readonly observedAt: string;
   readonly jobTimingsByRunKey?: ReadonlyMap<string, JobLevelTimingSummary>;
+  readonly billingByRunId?: ReadonlyMap<number, RunBillingSummary>;
   readonly registry?: OrgRegistrySnapshot;
   readonly defaultHarness?: string;
 }
@@ -350,6 +352,21 @@ function mapSingleWorkflowRun(
   appendRunnerQueueWaitEvent(ctx, out);
   appendPerfCheckEvents(ctx, out);
   appendAutomationRunEvents(ctx, input, out);
+  const billing = input.billingByRunId?.get(runId);
+  if (billing) {
+    out.push(
+      Object.freeze({
+        kind: "runner-billing",
+        repository: input.repoKey,
+        runId,
+        workflow: stem || "default",
+        totalBillableMs: billing.totalBillableMs,
+        ...(billing.runDurationMs === null ? {} : { runDurationMs: billing.runDurationMs }),
+        byOs: billing.byOs,
+        recordedAt,
+      }),
+    );
+  }
 }
 
 /**

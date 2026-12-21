@@ -122,6 +122,10 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "Allow HIL dispatch/signal routes for repository (repeatable)",
     "<owner/repo>",
   ),
+  "runner-billing": opt(
+    "--runner-billing",
+    "Query cached GitHub Actions /actions/runs/{id}/timing billable runner minutes ($0.00)",
+  ),
   once: opt("--once", "Run one monitor cycle and exit (for serve/daemon/dashboard --serve)"),
   help: opt("-h, --help", "Show help for root or a specific command"),
   version: opt("-v, --version", "Show version"),
@@ -149,6 +153,7 @@ const LIVE_SERVER_OPTIONS = [
   "events-file",
   "artifacts-dir",
   "hil-repo",
+  "runner-billing",
   "once",
 ] as const;
 
@@ -176,6 +181,7 @@ const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
       "telemetry",
       "perf-budget-ms",
       "since",
+      "runner-billing",
     ],
     examples: [
       "automation-console bottlenecks --snapshot fixtures/demo-snapshot.json --telemetry fixtures/demo-telemetry.jsonl --pretty",
@@ -232,6 +238,7 @@ const ENV_HELP_BLOCK = `Environment (used when the matching option is absent; ov
   AUTOMATION_CONSOLE_ENABLED         on or off: start with live collection switched on or off
   AUTOMATION_CONSOLE_INTERVAL        Live poll interval in seconds
   AUTOMATION_CONSOLE_BUDGET_RESERVE  Same as --budget-reserve
+  AUTOMATION_CONSOLE_RUNNER_BILLING  on or off: query cached GitHub Actions runner minutes timing
 
 Changes made in the live dashboard's collection controls are saved beside the artifact
 cache and override these defaults until "Use configured defaults" is chosen.`;

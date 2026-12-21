@@ -10,6 +10,8 @@ import {
   type KpiCredentialSpend,
   type KpiLaneSpend,
   type KpiModelSpend,
+  type KpiRunnerBillingSummary,
+  type KpiRunnerOsBilling,
   type KpiSpendByCategory,
   type KpiSpendCategory,
   type KpiWasteSummary,
@@ -167,13 +169,43 @@ function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
   });
 }
 
+function sanitizeRunnerBilling(raw: unknown): KpiRunnerBillingSummary | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = asRecord(raw);
+  const runCount = Math.round(nonNeg(r.runCount));
+  const rawByOs = asRecord(r.byOs);
+  const osEntries: [string, KpiRunnerOsBilling][] = [];
+  let sumOsMs = 0;
+  for (const [key, val] of Object.entries(rawByOs)) {
+    const cleanKey = key.trim().toUpperCase();
+    if (!cleanKey) continue;
+    const rec = asRecord(val);
+    const totalMs = Math.round(nonNeg(rec.totalMs));
+    const runs = Math.round(nonNeg(rec.runs));
+    if (totalMs > 0 || runs > 0) {
+      sumOsMs += totalMs;
+      osEntries.push([cleanKey, Object.freeze({ totalMs, runs })]);
+    }
+  }
+  const totalBillableMs = Math.max(sumOsMs, Math.round(nonNeg(r.totalBillableMs)));
+  if (runCount === 0 && totalBillableMs === 0) return undefined;
+  osEntries.sort((a, b) => b[1].totalMs - a[1].totalMs || a[0].localeCompare(b[0]));
+  return Object.freeze({
+    totalBillableMs,
+    runCount,
+    byOs: Object.freeze(Object.fromEntries(osEntries)),
+  });
+}
+
 export function sanitizeSpendBreakdowns(rawRollup: Record<string, unknown>) {
+  const runnerBilling = sanitizeRunnerBilling(rawRollup.runnerBilling);
   return Object.freeze({
     spendByCategory: sanitizeSpendByCategory(rawRollup.spendByCategory),
     spendByLane: sanitizeSpendByLane(rawRollup.spendByLane),
     spendByCredential: sanitizeSpendByCredential(rawRollup.spendByCredential),
     spendByModel: sanitizeSpendByModel(rawRollup.spendByModel),
     wasteSummary: sanitizeWasteSummary(rawRollup.wasteSummary),
+    ...(runnerBilling === undefined ? {} : { runnerBilling }),
   });
 }
 
@@ -191,5 +223,6 @@ export function buildSanitizedSpendBreakdown(rollup: ComputedKpiRollup): SpendBr
     spendByLane: rollup.spendByLane,
     spendByCredential: rollup.spendByCredential,
     spendByModel: rollup.spendByModel,
+    ...(rollup.runnerBilling === undefined ? {} : { runnerBilling: rollup.runnerBilling }),
   });
 }

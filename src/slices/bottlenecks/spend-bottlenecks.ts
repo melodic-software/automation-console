@@ -122,6 +122,7 @@ export function buildSpendBreakdownSummary(kpiRollup: ComputedKpiRollup): SpendB
     spendByLane: kpiRollup.spendByLane,
     spendByCredential: kpiRollup.spendByCredential,
     spendByModel: kpiRollup.spendByModel,
+    ...(kpiRollup.runnerBilling === undefined ? {} : { runnerBilling: kpiRollup.runnerBilling }),
   });
 }
 

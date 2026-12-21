@@ -11,6 +11,7 @@ import {
   parseMonitorCliArgs,
   parseRepoFlags,
   resolveCollectionConfig,
+  resolveRunnerBillingFlag,
   VERSION,
 } from "./cli-args.ts";
 import {
@@ -25,7 +26,11 @@ import {
   parseDashboardTheme,
   parsePositiveIntFlag,
 } from "./cli-dashboard-input.ts";
-import { type StartLiveMonitorServerOptions, startLiveMonitorServer } from "./cli-serve.ts";
+import {
+  resolveCliCachePath,
+  type StartLiveMonitorServerOptions,
+  startLiveMonitorServer,
+} from "./cli-serve.ts";
 import { compactObject } from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import { analyzeBottlenecks, renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";
@@ -77,6 +82,7 @@ interface CliExecutionContext {
   readonly reposRoot: string | undefined;
   readonly staleDays: number | undefined;
   readonly perfBudgetMs: number | undefined;
+  readonly collectRunnerBilling: boolean;
   readonly resolveCollection: () => ReturnType<typeof resolveCollectionConfig>;
   readonly log: (line: string) => void;
 }
@@ -113,6 +119,11 @@ function buildCliContext(values: ParsedCliValues, runtime: RunCliRuntime): CliEx
     reposRoot: values["repos-root"]?.trim() || undefined,
     staleDays: parsePositiveIntFlag(values["stale-days"], "--stale-days"),
     perfBudgetMs: parsePositiveIntFlag(values["perf-budget-ms"], "--perf-budget-ms"),
+    collectRunnerBilling: resolveRunnerBillingFlag(
+      values["runner-billing"],
+      runtime.env ?? process.env,
+      fileConfig.collectRunnerBilling,
+    ),
     resolveCollection: () =>
       resolveCollectionConfig(values, runtime.env ?? process.env, fileConfig),
     log,
@@ -124,6 +135,7 @@ function buildBaseDaemonOptions(
 ): Parameters<typeof createMonitorDaemon>[0] {
   return {
     repos: ctx.configuredRepos,
+    cacheFilePath: resolveCliCachePath(ctx.runtime),
     ...compactObject({
       org: ctx.org,
       registryRepo: ctx.registryRepo,
@@ -131,6 +143,7 @@ function buildBaseDaemonOptions(
       tokenCmd: ctx.tokenCmd,
       fetchImpl: ctx.runtime.fetchImpl,
       token: ctx.runtime.token,
+      collectRunnerBilling: ctx.collectRunnerBilling || undefined,
     }),
   };
 }
@@ -146,7 +159,11 @@ async function runStatusSubcommand(ctx: CliExecutionContext): Promise<RunCliResu
       stderr: "",
     };
   }
-  const daemon = createMonitorDaemon(buildBaseDaemonOptions(ctx));
+  const daemon = createMonitorDaemon({
+    ...buildBaseDaemonOptions(ctx),
+    enableLiveTelemetry: false,
+    enableWorktreeAudit: false,
+  });
   const state = await daemon.runCycle();
   daemon.stop();
   return {
@@ -170,6 +187,7 @@ async function runBottlenecksSubcommand(ctx: CliExecutionContext): Promise<RunCl
     const parsedObservedAtMs = Date.parse(ctx.observedAt);
     const daemon = createMonitorDaemon({
       ...buildBaseDaemonOptions(ctx),
+      enableWorktreeAudit: false,
       ...compactObject({
         telemetryFile: ctx.values.telemetry || undefined,
         perfBudgetMs: ctx.perfBudgetMs,
@@ -272,10 +290,12 @@ function runDashboardSubcommand(
       since: ctx.since,
       tokenCmd: ctx.tokenCmd,
       reposRoot: ctx.reposRoot,
+      repoDir: ctx.values["repo-dir"]?.trim() || undefined,
       staleDays: ctx.staleDays,
       runGit: ctx.runtime.runGit,
       fetchImpl: ctx.runtime.fetchImpl,
       token: ctx.runtime.token,
+      collectRunnerBilling: ctx.collectRunnerBilling || undefined,
       cacheFilePath: ctx.runtime.cacheFilePath,
       lifecycleEventsPath: ctx.values["events-file"] || undefined,
       runArtifactsDir: ctx.values["artifacts-dir"] || undefined,
@@ -311,6 +331,7 @@ function runServeSubcommand(ctx: CliExecutionContext): Promise<RunCliResult> {
       runGit: ctx.runtime.runGit,
       fetchImpl: ctx.runtime.fetchImpl,
       token: ctx.runtime.token,
+      collectRunnerBilling: ctx.collectRunnerBilling || undefined,
       cacheFilePath: ctx.runtime.cacheFilePath,
       lifecycleEventsPath: ctx.values["events-file"] || undefined,
       runArtifactsDir: ctx.values["artifacts-dir"] || undefined,

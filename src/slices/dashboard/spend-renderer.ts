@@ -13,7 +13,12 @@ import {
   spendCategoryTone,
   toneLabel,
 } from "./copy-vocabulary.ts";
-import { formatCompactCount, formatPercent, type MetricTone } from "./formatters.ts";
+import {
+  formatCompactCount,
+  formatDurationMs,
+  formatPercent,
+  type MetricTone,
+} from "./formatters.ts";
 import { renderDistributionBarSvg, renderProportionalBarSvg } from "./micro-viz.ts";
 import { escapeHtml } from "./section-renderers.ts";
 import { renderBadge } from "./ui-primitives.ts";
@@ -231,6 +236,24 @@ function renderLaneSpendTable(spend: SpendBreakdownSummary): string {
   return `<div class="table-wrap table-shell" tabindex="0"><table class="matrix"><thead><tr><th scope="col">Lane</th><th scope="col">Category</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Failed</th><th scope="col" class="num">Turn limits</th><th scope="col" class="num">In / Out</th><th scope="col" class="num">Cache read / Cache write</th><th scope="col" class="num">Spend (USD)</th></tr></thead><tbody>${laneRows || '<tr><td colspan="8" class="muted">No lane spend recorded yet</td></tr>'}</tbody></table></div>${note}`;
 }
 
+function renderRunnerBillingCard(spend: SpendBreakdownSummary): string {
+  const billing = spend.runnerBilling;
+  if (!billing || billing.runCount <= 0) return "";
+  const totalMin = (billing.totalBillableMs / 60_000).toFixed(1);
+  const osParts = Object.entries(billing.byOs)
+    .sort((a, b) => b[1].totalMs - a[1].totalMs || a[0].localeCompare(b[0]))
+    .map(([osKey, stats]) => `${osKey}: ${formatDurationMs(stats.totalMs)} (${stats.runs})`);
+  const detail = osParts.length > 0 ? osParts.join(" · ") : "Self-hosted or unbilled runners";
+  return `<article class="check-card" data-spend-category="runner-minutes">
+    <div class="card-head">
+      <span class="card-title">GitHub Actions Runner Minutes</span>
+      ${renderBadge(pluralize(billing.runCount, "run"), "info")}
+    </div>
+    <div class="check-value">${escapeHtml(totalMin)} min (${escapeHtml(formatDurationMs(billing.totalBillableMs))})</div>
+    <div class="muted">${escapeHtml(detail)}</div>
+  </article>`;
+}
+
 export function renderSpendSummaryBento(
   spend: SpendBreakdownSummary,
   waste: KpiWasteSummary,
@@ -249,7 +272,10 @@ export function renderSpendSummaryBento(
       spend.spendByCategory.maintenance,
       spend.totalCostUsd,
     ),
-  ].join("\n");
+    renderRunnerBillingCard(spend),
+  ]
+    .filter(Boolean)
+    .join("\n");
   return `${renderSpendSplitVisuals(spend)}<div class="spend-category-grid">${categoryCards}</div><div class="spend-waste-grid checks-grid">${renderWasteCards(waste)}</div>`;
 }
 

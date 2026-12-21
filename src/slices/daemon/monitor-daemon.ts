@@ -72,7 +72,8 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const { resolved, telemetryCollector } = deps;
   const fetchRunJobs = createGitHubRunJobsFetcher(client, nowMs);
 
-  const auditCycle = createWorktreeCycle(options);
+  const enableWorktreeAudit = options.enableWorktreeAudit ?? true;
+  const auditCycle = enableWorktreeAudit ? createWorktreeCycle(options) : null;
   const snapshotByRepo = new Map<string, RepoSnapshotInput>();
   const conventionByRepo = new Map<string, RepoConventionSummary>();
   const metadataByRepo = new Map<string, RepoLiveMetadata>();
@@ -254,7 +255,9 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     });
     mark("History");
 
-    lastWorktrees = await auditCycle({ targets, cycleCount: nextCycle, observedAt }, cycleErrors);
+    lastWorktrees = auditCycle
+      ? await auditCycle({ targets, cycleCount: nextCycle, observedAt }, cycleErrors)
+      : null;
     mark("Worktrees");
     client.persistEtagCache?.();
 

@@ -48,6 +48,17 @@ export interface KpiModelSpend {
   readonly runs: number;
 }
 
+export interface KpiRunnerOsBilling {
+  readonly totalMs: number;
+  readonly runs: number;
+}
+
+export interface KpiRunnerBillingSummary {
+  readonly totalBillableMs: number;
+  readonly runCount: number;
+  readonly byOs: Readonly<Record<string, KpiRunnerOsBilling>>;
+}
+
 export interface KpiRepoWasteEntry {
   readonly count: number;
   readonly costUsd: number;
@@ -159,6 +170,7 @@ export interface KpiRollup {
   readonly spendByCredential?: Readonly<Record<string, KpiCredentialSpend>> | undefined;
   readonly spendByModel?: Readonly<Record<string, KpiModelSpend>> | undefined;
   readonly wasteSummary?: KpiWasteSummary | undefined;
+  readonly runnerBilling?: KpiRunnerBillingSummary | undefined;
 }
 
 export interface ComputedKpiRollup extends KpiRollup {
