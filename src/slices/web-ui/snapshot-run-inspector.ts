@@ -49,18 +49,11 @@ export interface CorrelatedRunSpan {
 
 const REPO_SLUG_RE = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/u;
 const NUMERIC_RUN_ID_RE = /^\d{1,20}$/u;
-const FAIL_WORDS = new Set([
-  "failure",
-  "fail",
-  "failed",
-  "error",
-  "errored",
-  "timeout",
-  "timed_out",
-  "timed-out",
-  "startup_failure",
-  "action_required",
-]);
+const FAIL_WORDS = new Set(
+  "failure fail failed error errored timeout timed_out timed-out startup_failure action_required".split(
+    " ",
+  ),
+);
 const CANCELLED_WORDS = new Set(["cancelled", "canceled", "cancellation"]);
 
 export function isFailureOutcome(status: string | null | undefined): boolean {
@@ -203,15 +196,11 @@ export function collectSpansForRun(
   return chosen.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
 }
 
-const COMPLETED_WORDS = new Set(
-  "success completed ok pass passed skip skipped neutral stale".split(" "),
-);
+const TERM_OK = new Set("success completed ok pass passed skip skipped neutral stale".split(" "));
 
 function isTerminalStatus(status: string | null | undefined): boolean {
-  const norm = status?.trim().toLowerCase() ?? "";
-  return Boolean(
-    norm && (FAIL_WORDS.has(norm) || CANCELLED_WORDS.has(norm) || COMPLETED_WORDS.has(norm)),
-  );
+  const n = status?.trim().toLowerCase() ?? "";
+  return Boolean(n && (FAIL_WORDS.has(n) || CANCELLED_WORDS.has(n) || TERM_OK.has(n)));
 }
 
 export function reconcileRunStatus(
@@ -306,6 +295,13 @@ function readEventStr(ev: Record<string, unknown> | undefined, key: string): str
   return typeof val === "string" && val.trim() !== "" ? val : null;
 }
 
+function deriveSpansDurationMs(spans: readonly CorrelatedRunSpan[]): number | null {
+  const nums = spans.flatMap((s) =>
+    typeof s.durationMs === "number" && s.durationMs >= 0 ? [s.durationMs] : [],
+  );
+  return nums.length > 0 ? nums.reduce((a, b) => a + b, 0) : null;
+}
+
 function buildResultOptionalFields(input: {
   readonly summary: RunSummary | null;
   readonly spans: readonly CorrelatedRunSpan[];
@@ -314,6 +310,7 @@ function buildResultOptionalFields(input: {
   readonly workItemRef: unknown;
   readonly changeRef: unknown;
   readonly latestMeta: Record<string, unknown> | null;
+  readonly spanDurationMs: number | null;
 }): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (typeof input.summary?.costUsd === "number") out.cost = { amountUsd: input.summary.costUsd };
@@ -328,6 +325,7 @@ function buildResultOptionalFields(input: {
   if (input.jobs.length > 0) {
     out.jobCount = input.jobs.length;
     out.jobs = summarizeRemoteJobs(input.jobs);
+    if (input.spanDurationMs !== null) out.spanDurationMs = input.spanDurationMs;
   }
   return out;
 }
@@ -359,8 +357,9 @@ export function synthesizeRunResult(input: {
     spans[0]?.stage ??
     jobs[0]?.name ??
     "unknown";
-  const durationMs =
-    deriveJobsDurationMs(jobs) ?? summary?.durationMs ?? spans[0]?.durationMs ?? null;
+  const jobsDurationMs = deriveJobsDurationMs(jobs);
+  const spanDurationMs = summary?.durationMs ?? deriveSpansDurationMs(spans);
+  const durationMs = jobsDurationMs ?? spanDurationMs ?? null;
   const recordedAt =
     summary?.recordedAt ??
     readEventStr(latestEv, "timestamp") ??
@@ -392,6 +391,7 @@ export function synthesizeRunResult(input: {
       workItemRef,
       changeRef,
       latestMeta,
+      spanDurationMs,
     }),
     lifecycleEventCount: lifecycleEvents.length,
   };

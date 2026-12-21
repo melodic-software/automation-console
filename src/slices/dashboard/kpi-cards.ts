@@ -11,7 +11,6 @@ import {
 import { pluralize } from "./copy-vocabulary.ts";
 import {
   formatCompactCount,
-  formatCompactUsd,
   formatDurationMs,
   formatPercent,
   type KpiCardViewModel,
@@ -19,6 +18,12 @@ import {
   type NormalizedDashboardSnapshot,
   type SparklineUnit,
 } from "./formatters.ts";
+import {
+  formatQueueHopDetail,
+  formatTokenCostSegment,
+  resolveQueueToneAndRatio,
+  resolveWipCardMetrics,
+} from "./kpi-card-helpers.ts";
 
 interface CardExtras {
   readonly tone: MetricTone;
@@ -122,38 +127,17 @@ function buildAutonomousMergeCard(snapshot: NormalizedDashboardSnapshot): KpiCar
   });
 }
 
-function wipTone(hasData: boolean, satRate: number, ratio: number): MetricTone {
-  if (!hasData) return "neutral";
-  if (satRate > 0.5 || ratio >= 0.9) return "danger";
-  return ratio >= 0.75 ? "warn" : "ok";
-}
-
 function buildWipCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
-  const sat = snapshot.bottlenecks.kpiRollup.concurrencySaturation;
-  const repos = snapshot.status.repositories;
-  const active = repos.reduce((sum, r) => sum + r.activeWipSlots, 0);
-  const max = repos.reduce((sum, r) => sum + r.maxConcurrent, 0);
-  const ratio = sat.samples > 0 ? sat.avgUtilization : max > 0 ? Math.min(1, active / max) : 0;
-  const hasData = sat.samples > 0 || max > 0;
+  const { hasData, ratio, detail, tone } = resolveWipCardMetrics(snapshot);
   const spark = snapshot.history
     .filter((h) => h.concurrencySaturation.samples > 0)
     .map((h) => h.concurrencySaturation.avgUtilization);
-  const detail = hasData
-    ? sat.samples > 0
-      ? `Avg ${formatPercent(sat.avgUtilization)} · ${active}/${max} slots · ${formatPercent(sat.saturationRate)} saturated`
-      : `${active}/${max} open PRs against limit (includes drafts)`
-    : "No repositories tracked yet";
   return card(
     "wip-conwip",
     "PRs relative to limits",
     hasData ? formatPercent(ratio) : "No data yet",
     detail,
-    {
-      tone: wipTone(hasData, sat.saturationRate, ratio),
-      ratio: hasData ? ratio : null,
-      sparkline: spark,
-      sparklineUnit: "ratio",
-    },
+    { tone, ratio: hasData ? ratio : null, sparkline: spark, sparklineUnit: "ratio" },
   );
 }
 
@@ -175,7 +159,7 @@ function buildChurnCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel
     "Repeated CI holds",
     hasData ? pluralize(churn.ciHoldEvents, "hold") : "No data yet",
     hasData
-      ? `${pluralize(churn.rechecksAfterHold, "recheck")} · avg ${churn.churnRate.toFixed(2)} holds/PR across ${pluralize(churn.totalPrs, "PR")}`
+      ? `${pluralize(churn.rechecksAfterHold, "recheck")} · churn ${churn.churnRate.toFixed(2)}/PR (holds + rechecks across ${pluralize(churn.totalPrs, "PR")})`
       : "No CI holds recorded yet",
     {
       tone,
@@ -238,7 +222,7 @@ function buildTokenUsageCard(snapshot: NormalizedDashboardSnapshot): KpiCardView
     ...(reasoning > 0 ? [`Reasoning ${formatCompactCount(reasoning)}`] : []),
     `Cache read ${formatCompactCount(tok.totalCacheReadTokens)}`,
     `Cache write ${formatCompactCount(cacheCreate)}`,
-    `${formatCompactUsd(tok.totalCostUsd)} (Metered ${formatCompactUsd(metered)} · OAuth ${formatCompactUsd(oauth)})`,
+    formatTokenCostSegment(tok.totalCostUsd, metered, oauth),
   ];
   return card(
     "token-usage",
@@ -247,7 +231,7 @@ function buildTokenUsageCard(snapshot: NormalizedDashboardSnapshot): KpiCardView
     hasData ? parts.join(" · ") : "No token usage recorded yet",
     {
       tone: hasData ? (hasWaste ? "warn" : "ok") : "neutral",
-      ratio: tok.peakRunTokens > 0 ? Math.min(1, tok.peakLegTokens / tok.peakRunTokens) : null,
+      ratio: null,
       sparkline: spark,
       sparklineUnit: "count",
     },
@@ -273,12 +257,10 @@ function buildOpenPrsCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewMod
   const { summary, repositories } = snapshot.status;
   const findings = snapshot.bottlenecks.bottlenecks.length;
   const hasData = summary.repoCount > 0 || summary.totalPrs > 0 || findings > 0;
-  const oldest = repositories.reduce<number | null>((maxAge, r) => {
-    if (typeof r.oldestPrAgeMs === "number" && Number.isFinite(r.oldestPrAgeMs)) {
-      return maxAge === null ? r.oldestPrAgeMs : Math.max(maxAge, r.oldestPrAgeMs);
-    }
-    return maxAge;
-  }, null);
+  const ages = repositories
+    .map((r) => r.oldestPrAgeMs)
+    .filter((a): a is number => typeof a === "number" && Number.isFinite(a));
+  const oldest = ages.length > 0 ? Math.max(...ages) : null;
   const tone: MetricTone = hasData
     ? summary.ciRegressions > 0 || summary.blockedPrs > 0
       ? "danger"
@@ -350,34 +332,19 @@ function buildSkipRepeatCard(snapshot: NormalizedDashboardSnapshot): KpiCardView
 function buildRunnerQueueCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel | null {
   const q = snapshot.bottlenecks.runnerQueueWait;
   if (!q) return null;
-  const hasData = q.sampleCount > 0;
-  const tone: MetricTone = hasData
-    ? q.sustained
-      ? "danger"
-      : q.breachCount > 0
-        ? "warn"
-        : "ok"
-    : "neutral";
-  const hop =
-    (q.hopSampleCount ?? 0) > 0
-      ? ` · hop p50 ${formatDurationMs(q.p50HopWaitMs ?? null)} / p95 ${formatDurationMs(q.p95HopWaitMs ?? null)}`
-      : "";
+  const { hasData, tone, ratio } = resolveQueueToneAndRatio(q);
+  const hop = formatQueueHopDetail(q);
   return card(
     "runner-queue-wait",
     "Runner Queue & Hop Wait",
-    hasData ? `${formatDurationMs(q.p50Ms)} / ${formatDurationMs(q.p95Ms)}` : "No data yet",
+    hasData ? `p50 ${formatDurationMs(q.p50Ms)} / p95 ${formatDurationMs(q.p95Ms)}` : "No data yet",
     hasData
       ? `${q.breachCount}/${q.sampleCount} over ${formatDurationMs(q.thresholdMs)} · max ${formatDurationMs(q.maxMs)}${hop}`
       : "No runner queue samples recorded yet",
-    { tone, ratio: hasData ? Math.min(1, q.breachCount / q.sampleCount) : null },
+    { tone, ratio },
   );
 }
 
-/**
- * Build ordered KPI cards covering E2E lead time, autonomous merge share, WIP/CONWIP,
- * CI hold churn, merge-queue evictions, token usage, perf budget, open PRs/blockers,
- * rate-limit headroom, workflow skip/repeat rate, and optional runner queue wait.
- */
 export function buildKpiCards(snapshot: NormalizedDashboardSnapshot): readonly KpiCardViewModel[] {
   const queueCard = buildRunnerQueueCard(snapshot);
   return Object.freeze([

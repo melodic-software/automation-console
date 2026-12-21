@@ -499,6 +499,7 @@ test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, 
         { runId: "r-2", repository: "acme/alpha", status: "waiting-human" },
         { runId: "r-3", repository: "acme/beta", status: "running" },
         { runId: "r-4", repository: "acme/beta", status: "failed" },
+        { runId: "r-5", repository: "acme/alpha", status: "skip" },
       ],
     },
     { generatedAt: observedAt },
@@ -512,10 +513,12 @@ test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, 
     liveScopedAlpha,
   )?.[0];
   assert.ok(stripAlpha);
+  assert.match(stripAlpha, /Recent 3 discovered runs/u);
   assert.match(stripAlpha, /Succeeded 1/u);
   assert.match(stripAlpha, /Running 0/u);
   assert.match(stripAlpha, /Waiting human 1/u);
   assert.match(stripAlpha, /Failed 0/u);
+  assert.match(stripAlpha, /Skipped 1/u);
 
   const overviewHtml = renderMonitor(vmNoRuns, new URLSearchParams("view=overview"));
   assert.match(overviewHtml, /aria-label="Blocked vs open PRs"/u);

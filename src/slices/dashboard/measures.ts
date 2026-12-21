@@ -64,11 +64,13 @@ function renderStageDurationCard(stage: StageMetricsSummary): string {
     ariaLabel: `${stage.label} duration trend`,
     showMinMax: true,
   });
+  const cancelPart =
+    stage.cancelledCount > 0 ? ` / ${formatGroupedInt(stage.cancelledCount)} cancel` : "";
   return `<article class="stage-card" data-stage="${esc(stage.id)}">
     <div class="card-head"><span class="card-title"><strong>${esc(stage.label)}</strong></span>${failBadge}</div>
     <code>${esc(stage.workflowLane)}</code>
     <div><strong>${formatGroupedInt(stage.spanCount)}</strong> spans · ${esc(p90)}</div>
-    <div class="muted">${esc(avg)} · ${formatGroupedInt(stage.successCount)} ok / ${formatGroupedInt(stage.skipCount)} skip</div>
+    <div class="muted">${esc(avg)} · ${formatGroupedInt(stage.successCount)} ok / ${formatGroupedInt(stage.skipCount)} skip${cancelPart}</div>
     <div class="muted">${esc(stage.fleetSignal)}</div>
     ${spark}
   </article>`;
@@ -240,6 +242,15 @@ function limits(vm: Model, q: Query): Listing {
   };
 }
 
+function formatUsageSummaryNote(spend: Model["spendBreakdown"]): string {
+  const metered = spend.meteredCostUsd ?? spend.totalCostUsd;
+  const oauth = spend.subscriptionIncludedCostUsd ?? 0;
+  if (metered === 0 && oauth > 0) {
+    return `${formatUsd(spend.totalCostUsd)} API-equivalent usage (${formatUsd(metered)} metered · ${formatUsd(oauth)} OAuth subscription)`;
+  }
+  return `${formatUsd(spend.totalCostUsd)} in reported usage`;
+}
+
 function workflows(vm: Model, q: Query): Listing {
   const spend = vm.spendBreakdown;
   const sorted = [...spend.spendByLane].sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs);
@@ -256,7 +267,7 @@ function workflows(vm: Model, q: Query): Listing {
     ],
     filter: "Category",
     group: "Activity",
-    note: `${formatUsd(spend.totalCostUsd)} in reported usage. Select a workflow for grouped token counts.`,
+    note: `${formatUsageSummaryNote(spend)}. Lane runs count per-lane executions (one workflow run can execute multiple lanes).`,
     rows: sorted.map((l) => ({
       id: l.lane,
       filter: categoryLabel(l.category),
@@ -294,7 +305,7 @@ function costBy(vm: Model, q: Query): Listing {
   return {
     title: isModel ? "Spend by model" : "Spend by credential",
     columns: [label, { label: "Runs", align: "end" }, { label: "Cost (USD)", align: "end" }],
-    note: `${formatUsd(spend.totalCostUsd)} in reported usage across all repositories.`,
+    note: `${formatUsageSummaryNote(spend)} across all repositories.`,
     rows: sorted.map(([id, v]) => ({
       id,
       cells: [id, formatGroupedInt(v.runs), renderCostCell(v.costUsd, maxCost, id)],

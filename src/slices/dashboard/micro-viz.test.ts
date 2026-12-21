@@ -257,6 +257,29 @@ test("renderDodBulletMeter plots ready issues plus high alerts so 0 ready / 2 hi
     detail: "2 repos",
   });
   assert.match(combined, /aria-valuenow="5"/u);
+
+  const mqMainRedFail = renderDodBulletMeter({
+    id: "merge-queue-health",
+    label: "Queue removals and main branch failures",
+    target: "MQ eviction < 5% & main red < 15m/7d",
+    currentValue: "0.0% evict / 4.0d red",
+    status: "fail",
+    tone: "danger",
+    detail: "0/25 MQ evicted; main red 4.0d/7d",
+  });
+  assert.match(mqMainRedFail, /aria-valuenow="25"/u);
+  assert.match(mqMainRedFail, /fill="url\(#pat-danger-/u);
+
+  const circularHoldFail = renderDodBulletMeter({
+    id: "pr-ci-reliability",
+    label: "Failed and repeated PR checks",
+    target: "raw fail < 15% & circular holds 0",
+    currentValue: "5.4% fail / 1 circular hold",
+    status: "fail",
+    tone: "danger",
+    detail: "250/4646 pipeline runs failed; 1 circular recheck across 12 PRs",
+  });
+  assert.match(circularHoldFail, /aria-valuenow="25"/u);
 });
 
 test("renderPullsTabViz normalizes fleet 7-day main-branch uptime by covered repo-time", () => {

@@ -431,10 +431,12 @@ test("live-cards.js ages stale active transitions, shortens Inspect button label
     assert.equal(liveCardsMod.statusTone("skip"), "neutral");
 
     const built = liveCardsMod.buildInspectorResultSummary({
-      status: "failure",
+      status: "waiting-human",
       stage: "pr-pipeline",
       repository: "acme/app",
       source: "github-actions",
+      durationMs: 171_000,
+      spanDurationMs: 8_200,
       jobCount: 3,
       spanCount: 2,
       runUrl: "https://github.com/acme/app/actions/runs/50821117742",
@@ -442,6 +444,10 @@ test("live-cards.js ages stale active transitions, shortens Inspect button label
     const summaryText = collectNodes(built.summary)
       .map((n) => n.textContent)
       .join(" ");
+    assert.match(summaryText, /Waiting human/u);
+    assert.match(summaryText, /171\.0s \(3 jobs\)/u);
+    assert.match(summaryText, /Trace Span Duration/u);
+    assert.match(summaryText, /8\.2s/u);
     assert.match(summaryText, /acme\/app/u);
     assert.match(summaryText, /GitHub Actions \+ telemetry/u);
     assert.match(summaryText, /GitHub Jobs/u);

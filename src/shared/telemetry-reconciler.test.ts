@@ -306,3 +306,37 @@ test("automation.duration_ms: 0 never overrides positive endTimeUnixNano - start
   assert.equal(candidates.length, 1);
   assert.equal(candidates[0]?.record.durationMs, 16_000);
 });
+
+test("computeKpiRollup excludes <synthetic> pseudo-model so real models receive 100% of spend and run counts reconcile", () => {
+  const rollup = computeKpiRollup([
+    {
+      kind: "lane-outcome",
+      repository: "acme/app",
+      runId: "508300001",
+      lane: "code-review",
+      outcome: "failure",
+      handoff: true,
+      handoffReason: "limit-stop",
+      credential: "CLAUDE_CODE_OAUTH_TOKEN",
+      models: ["claude-opus-5-5", "<synthetic>"],
+      costUsd: 0.4,
+      inputTokens: 1000,
+      outputTokens: 200,
+      recordedAt: "2026-12-21T10:00:00Z",
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/app",
+      runId: "508300002",
+      lane: "code-review",
+      outcome: "success",
+      credential: "CLAUDE_CODE_OAUTH_TOKEN",
+      models: ["<synthetic>"],
+      costUsd: 0,
+      recordedAt: "2026-12-21T10:01:00Z",
+    },
+  ]);
+  assert.equal(rollup.spendByModel["<synthetic>"], undefined);
+  assert.equal(rollup.spendByModel["claude-opus-5-5"]?.costUsd, 0.4);
+  assert.equal(rollup.spendByModel["claude-opus-5-5"]?.runs, 1);
+});

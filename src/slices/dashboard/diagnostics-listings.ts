@@ -23,6 +23,17 @@ const FAIL_SPAN_STATUSES = new Set([
   "timed-out",
 ]);
 const OK_SPAN_STATUSES = new Set(["success", "pass", "passed", "ok", "completed"]);
+const SKIP_SPAN_STATUSES = new Set(["skip", "skipped"]);
+const CANCEL_SPAN_STATUSES = new Set(["cancel", "cancelled", "canceled", "cancellation"]);
+
+function normalizeTraceOutcomeLabel(status: string): string {
+  const lower = status.trim().toLowerCase();
+  if (OK_SPAN_STATUSES.has(lower)) return "Success";
+  if (FAIL_SPAN_STATUSES.has(lower)) return "Failed";
+  if (SKIP_SPAN_STATUSES.has(lower)) return "Skipped";
+  if (CANCEL_SPAN_STATUSES.has(lower)) return "Cancelled";
+  return statusBadgeLabel(status);
+}
 
 function spanTone(status: string): MetricTone {
   const lower = status.trim().toLowerCase();
@@ -61,6 +72,7 @@ function buildTraceSpanRow(
   const entity = entityKind && entityId ? `${entityKind} #${entityId}` : "Not recorded";
   const label = formatSpanLabel(s.name, s.lane, s.stage);
   const outcomeLabel = statusBadgeLabel(s.status);
+  const outcomeFilter = normalizeTraceOutcomeLabel(s.status);
   const tone = spanTone(s.status);
   const inspectRepoAttr = assigned ? ` data-inspect-repo="${esc(assigned)}"` : "";
   const inspectBtn = s.runId
@@ -83,7 +95,7 @@ function buildTraceSpanRow(
         );
   return {
     id: `${trace.traceId}/${s.spanId}`,
-    filter: outcomeLabel,
+    filter: outcomeFilter,
     group: [s.lane, ...(assigned ? [] : ["Unattributed"])],
     cells: [
       rawCell(esc(label), `${label} ${s.name}`),

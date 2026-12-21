@@ -241,6 +241,9 @@ test("diagnostics styles pass/fail/error/timeout badges properly and html-render
   const traceHtml = renderMonitor(vm, new URLSearchParams("view=traces"));
   assert.match(traceHtml, /class="badge badge-ok">Pass</u);
   assert.match(traceHtml, /class="badge badge-danger">Fail</u);
+  assert.match(traceHtml, /<option value="Success">/u);
+  assert.match(traceHtml, /<option value="Failed">/u);
+  assert.doesNotMatch(traceHtml, /<option value="Pass">/u);
 
   const reportHtml = renderAutomationDashboardHtml(
     { traces },

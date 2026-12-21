@@ -302,6 +302,7 @@ export const COMPONENTS_CSS = `
   .live-event-item.info { border-color: var(--tone-info); background: var(--tone-info-bg); }
   .live-event-item.chosen { border-color: var(--accent); background: var(--chosen-bg); }
   .live-event-head, .live-links, .hil-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .live-meta-token { white-space: nowrap; }
   .hil-feedback { font-size: var(--text-sm); font-weight: var(--fw-medium); }
 
   @media (prefers-reduced-motion: no-preference) {
