@@ -10,6 +10,7 @@ import {
   isDeterministicCheckWorkflow,
   isExcludedFromMainBranchCi,
   isNonGatingMergeQueueWorkflow,
+  isPrOnlyGateWorkflow,
   resolveLifecycleStage,
   resolveSpendCategory,
   resolveWorkflowClassification,
@@ -70,6 +71,10 @@ test("taxonomy-resolver prevents harness eval false positive and honors explicit
   assert.equal(isExcludedFromMainBranchCi("upstream-apply-changelog.yml"), true);
   assert.equal(isExcludedFromMainBranchCi("pr-automerge-gate.yml"), true);
   assert.equal(isExcludedFromMainBranchCi("work-implement.yml"), true);
+  assert.equal(isPrOnlyGateWorkflow("on-pr-check-contract.yml"), true);
+  assert.equal(isPrOnlyGateWorkflow("pr-audit-workflows.yml"), true);
+  assert.equal(isPrOnlyGateWorkflow("pr-require-checks.yml"), false);
+  assert.equal(isPrOnlyGateWorkflow("ci.yml"), false);
   assert.equal(DEFAULT_ORG_REGISTRY.trustedBotLogins.has("github-actions[bot]"), true);
 });
 

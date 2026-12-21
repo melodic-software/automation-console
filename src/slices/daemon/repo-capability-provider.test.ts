@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { buildOrgRegistrySnapshot } from "../../shared/registry-defaults.ts";
 import type { CoverageGap } from "../../shared/types.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
 import { createMonitorDaemon } from "./index.ts";
@@ -280,6 +281,194 @@ test("createMonitorDaemon falls back to branch push runs when an inferred non-de
     token: "ghs_test_token",
     nowMs: () => Date.parse(observedAt),
     fetchImpl: mockCustomGateFetch(seenUrls),
+  });
+
+  const state = await daemon.runCycle();
+  daemon.stop();
+
+  assert.ok(seenUrls.some((u) => u.includes("/actions/workflows/custom-gate.yml/runs?")));
+  assert.ok(seenUrls.some((u) => u.includes("/actions/runs?branch=main&event=push")));
+  assert.equal(state.mainRedDurationMs, 0);
+});
+
+test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/scan workflows, .yaml fallback, canonical preference, and custom registry", () => {
+  const baseCaps = {
+    repository: "acme/app",
+    visibility: "public" as const,
+    ownerType: "Organization" as const,
+    hasMergeQueue: true,
+    requiredStatusChecks: [
+      "PR Check Contract",
+      "PR Audit Workflows",
+      "Alpha Lint",
+      "Custom Sweep",
+      "CI / test",
+    ],
+    supportsIssueFields: true,
+    rulesetProbed: true,
+  };
+  const customRegistry = buildOrgRegistrySnapshot({
+    source: "remote",
+    loadedAt: "2026-12-21T12:00:00Z",
+    vocabulary: {
+      stages: [{ name: "maintenance" }],
+      functions: { maintenance: [{ name: "custom-sweep" }] },
+      capabilities: [],
+      engines: ["claude"],
+    },
+  });
+
+  const yamlFallbackMeta = {
+    repository: "acme/app",
+    defaultBranch: "main",
+    labels: [],
+    workflows: [
+      {
+        id: 1,
+        name: "PR Check Contract",
+        path: ".github/workflows/on-pr-check-contract.yml",
+        fileName: "on-pr-check-contract.yml",
+        stem: "on-pr-check-contract",
+        state: "active",
+      },
+      {
+        id: 2,
+        name: "PR Require Checks",
+        path: ".github/workflows/pr-require-checks.yaml",
+        fileName: "pr-require-checks.yaml",
+        stem: "pr-require-checks",
+        state: "active",
+      },
+    ],
+  };
+  assert.equal(
+    resolvePrimaryCiWorkflowFile(baseCaps, yamlFallbackMeta, "pr-require-checks.yml"),
+    "pr-require-checks.yaml",
+  );
+
+  const mixedMeta = {
+    repository: "acme/mixed",
+    defaultBranch: "main",
+    labels: [],
+    workflows: [
+      {
+        id: 1,
+        name: "Alpha Lint",
+        path: ".github/workflows/alpha-lint.yml",
+        fileName: "alpha-lint.yml",
+        stem: "alpha-lint",
+        state: "active",
+      },
+      {
+        id: 2,
+        name: "CI",
+        path: ".github/workflows/ci.yml",
+        fileName: "ci.yml",
+        stem: "ci",
+        state: "active",
+      },
+      {
+        id: 3,
+        name: "Custom Sweep",
+        path: ".github/workflows/custom-sweep.yml",
+        fileName: "custom-sweep.yml",
+        stem: "custom-sweep",
+        state: "active",
+      },
+      {
+        id: 4,
+        name: "PR Check Contract",
+        path: ".github/workflows/on-pr-check-contract.yml",
+        fileName: "on-pr-check-contract.yml",
+        stem: "on-pr-check-contract",
+        state: "active",
+      },
+      {
+        id: 5,
+        name: "PR Audit Workflows",
+        path: ".github/workflows/pr-audit-workflows.yml",
+        fileName: "pr-audit-workflows.yml",
+        stem: "pr-audit-workflows",
+        state: "active",
+      },
+    ],
+  };
+
+  assert.equal(
+    resolvePrimaryCiWorkflowFile(
+      {
+        ...baseCaps,
+        requiredStatusChecks: ["PR Check Contract", "PR Audit Workflows", "CI / test"],
+      },
+      mixedMeta,
+      "pr-require-checks.yml",
+    ),
+    "ci.yml",
+  );
+  assert.equal(
+    resolvePrimaryCiWorkflowFile(
+      { ...baseCaps, requiredStatusChecks: ["Alpha Lint", "CI / test"] },
+      mixedMeta,
+      "pr-require-checks.yml",
+    ),
+    "ci.yml",
+  );
+  assert.equal(
+    resolvePrimaryCiWorkflowFile(
+      { ...baseCaps, requiredStatusChecks: ["Custom Sweep"] },
+      mixedMeta,
+      "pr-require-checks.yml",
+      customRegistry,
+    ),
+    "pr-require-checks.yml",
+  );
+  assert.equal(
+    resolvePrimaryCiWorkflowFile(
+      { ...baseCaps, requiredStatusChecks: ["PR Check Contract", "PR Audit Workflows"] },
+      mixedMeta,
+      "pr-require-checks.yml",
+    ),
+    "pr-require-checks.yml",
+  );
+});
+
+test("createMonitorDaemon falls back to branch push runs when an inferred non-default primary workflow only has non-qualifying runs on main", async () => {
+  const observedAt = "2026-12-21T12:00:00Z";
+  const seenUrls: string[] = [];
+  const baseFetch = mockCustomGateFetch(seenUrls);
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "acme", repo: "custom-gate", defaultBranch: "main" }],
+    token: "ghs_test_token",
+    nowMs: () => Date.parse(observedAt),
+    fetchImpl: async (url, init) => {
+      const target = String(url);
+      if (target.includes("/actions/workflows/custom-gate.yml/runs?")) {
+        seenUrls.push(target);
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 401,
+              path: ".github/workflows/custom-gate.yml",
+              head_branch: "main",
+              event: "workflow_dispatch",
+              status: "completed",
+              conclusion: "success",
+              updated_at: "2026-12-21T11:30:00Z",
+            },
+            {
+              id: 402,
+              path: ".github/workflows/custom-gate.yml",
+              head_branch: "main",
+              event: "push",
+              status: "completed",
+              conclusion: "cancelled",
+              updated_at: "2026-12-21T11:15:00Z",
+            },
+          ],
+        });
+      }
+      return baseFetch(url, init);
+    },
   });
 
   const state = await daemon.runCycle();

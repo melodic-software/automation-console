@@ -33,10 +33,23 @@ export interface ResolvedWorkflowClassification {
 
 const EVAL_TOKEN_RE = /(?:^|[-_\s])(?:eval|evals|benchmark|ablation)(?:$|[-_\s])/u;
 const AUTOMERGE_PREFIX_RE = /^(?:pr-)?automerge(?:-|$)/u;
+const PR_ONLY_GATE_STEM_RE =
+  /^pr-(?:check|title|label(?:er)?|contract|automerge|audit|lint|scan|review|rate|unblock|merge)(?:-|$)/u;
 const MAINTENANCE_BOUNDED_RE =
   /(?:^|[-_\s])(?:release|bump|repin|hygiene|janitor|housekeeping|audit-workflows|dependabot|check-links|docs-sync|mutation|telemetry|tidy-code|scan-architecture)(?:$|[-_\s])/u;
 
-function normalizeStem(raw: string): string {
+/** Canonical primary default-branch CI workflow stems shared across daemon resolvers. */
+export const CANONICAL_MAIN_CI_STEMS: ReadonlySet<string> = new Set([
+  "pr-require-checks",
+  "run-checks",
+  "ci",
+  "ci-status",
+  "build",
+  "test",
+]);
+
+/** Normalize a workflow path, filename, or stem to its lowercase extension-free stem. */
+export function normalizeWorkflowStem(raw: string): string {
   const base = raw.trim().replaceAll("\\", "/").split("/").pop() ?? "";
   return base.replace(/\.ya?ml$/iu, "").toLowerCase();
 }
@@ -60,7 +73,7 @@ function matchesVocabStage(
 }
 
 function isMaintenanceToken(raw: string, registry: OrgRegistrySnapshot): boolean {
-  const stem = normalizeStem(raw);
+  const stem = normalizeWorkflowStem(raw);
   if (!stem) return false;
   const stripped = stripCallerPrefix(stem);
   if (MAINTENANCE_EXACT.has(stem) || MAINTENANCE_EXACT.has(stripped)) return true;
@@ -79,7 +92,7 @@ export function isDeterministicCheckWorkflow(
   stemOrLane: string,
   _registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
 ): boolean {
-  const stem = normalizeStem(stemOrLane);
+  const stem = normalizeWorkflowStem(stemOrLane);
   if (!stem) return false;
   const stripped = stripCallerPrefix(stem);
   return (
@@ -94,7 +107,7 @@ export function isDeterministicCheckWorkflow(
 
 /** Check whether a `merge_group` workflow stem is a non-gating automerge helper. */
 export function isNonGatingMergeQueueWorkflow(stem: string): boolean {
-  const normalized = normalizeStem(stem);
+  const normalized = normalizeWorkflowStem(stem);
   if (!normalized) return false;
   return AUTOMERGE_PREFIX_RE.test(stripCallerPrefix(normalized));
 }
@@ -169,7 +182,7 @@ function resolveStageToken(
   raw: string,
   registry: OrgRegistrySnapshot,
 ): CoreLifecycleStageId | null {
-  const stem = normalizeStem(raw);
+  const stem = normalizeWorkflowStem(raw);
   if (!stem) return null;
   if (CORE_STAGE_SET.has(stem)) return stem as CoreLifecycleStageId;
   const stripped = stripCallerPrefix(stem);
@@ -222,7 +235,7 @@ export function resolveWorkflowClassification(
   },
   registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
 ): ResolvedWorkflowClassification | null {
-  const stem = normalizeStem(input.stem ?? "");
+  const stem = normalizeWorkflowStem(input.stem ?? "");
   const { lane, capability } = resolveLaneAndCapability(stem, input.lane, input.capability);
   const lookupLane = lane || stem;
   const spendCategory = resolveSpendCategory(
@@ -255,12 +268,19 @@ export function resolveWorkflowClassification(
   });
 }
 
+/** Determine whether a workflow stem is a PR-only gate unsuitable as primary default-branch CI. */
+export function isPrOnlyGateWorkflow(stem: string): boolean {
+  const norm = normalizeWorkflowStem(stem);
+  if (!norm) return false;
+  return PR_ONLY_GATE_STEM_RE.test(stripCallerPrefix(norm));
+}
+
 /** Determine whether a workflow stem should be excluded from default-branch (`main`) CI red calculations. */
 export function isExcludedFromMainBranchCi(
   stem: string,
   registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
 ): boolean {
-  const norm = normalizeStem(stem);
+  const norm = normalizeWorkflowStem(stem);
   if (!norm || isDeterministicCheckWorkflow(norm, registry)) return false;
   if (
     isMaintenanceToken(norm, registry) ||

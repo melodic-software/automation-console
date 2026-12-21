@@ -17,12 +17,8 @@ import { collectPositiveRunTimings, type WorkflowRunTiming } from "./artifact-ti
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
 import type { JobTimingFetcher } from "./job-timing-fetcher.ts";
-import {
-  buildMainBranchCoverageEvent,
-  extractMainBranchCiEvents,
-  hasCompleteMainWindowCoverage,
-  MAIN_BRANCH_RUNS_PER_PAGE,
-} from "./main-branch-red.ts";
+import { buildMainBranchCoverageEvent, extractMainBranchCiEvents } from "./main-branch-red.ts";
+import { fetchMainBranchRuns, PRIMARY_MAIN_CI_WORKFLOW_FILE } from "./main-branch-runs-fetcher.ts";
 import { resolvePrimaryCiWorkflowFile } from "./repo-capability-provider.ts";
 import type { RunBillingFetcher } from "./run-billing-fetcher.ts";
 import { extractWorkflowStem, mapWorkflowRunsToEvents } from "./telemetry-mappers.ts";
@@ -32,8 +28,6 @@ import { classifyWorkflowStem } from "./workflow-taxonomy.ts";
 
 const GENERAL_RUNS_PER_PAGE = 50;
 
-const MAIN_BRANCH_RUNS_MAX_PAGES = 5;
-const PRIMARY_MAIN_CI_WORKFLOW_FILE = "pr-require-checks.yml";
 const DEDICATED_STAGE_TUPLES = Object.freeze([
   ["intake", "work-triage", "triage-work-item"],
   ["dossier", "exploration", "explore"],
@@ -138,114 +132,6 @@ function isRunAtOrAfterCutoff(run: Record<string, unknown>, cutoffMs: number): b
   return isIsoAtOrAfterCutoff(raw, cutoffMs);
 }
 
-interface FetchMainBranchRunsResult {
-  readonly runs: Record<string, unknown>[];
-  readonly incompleteCoverage: boolean;
-}
-
-interface PaginateMainBranchRunsParams {
-  readonly client: GitHubEtagClient;
-  readonly basePath: string;
-  readonly defaultBranch: string;
-  readonly observedAt: string;
-  readonly singleWorkflow: boolean;
-  readonly onWarning?: ((message: string) => void) | undefined;
-}
-
-type MainPageResult =
-  | { readonly ok: true; readonly runs: Record<string, unknown>[] }
-  | { readonly ok: false; readonly notFound: boolean; readonly message: string };
-
-async function fetchMainBranchPage(client: GitHubEtagClient, url: string): Promise<MainPageResult> {
-  try {
-    const res = await client.getJson<{ workflow_runs?: Record<string, unknown>[] }>(url, {
-      project: slimWorkflowRunsResponse,
-    });
-    return { ok: true, runs: Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [] };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    return { ok: false, notFound: msg.includes("HTTP 404"), message: msg };
-  }
-}
-
-async function paginateMainBranchRuns(
-  params: PaginateMainBranchRunsParams,
-): Promise<FetchMainBranchRunsResult & { readonly missingWorkflow?: boolean }> {
-  const { client, basePath, defaultBranch, observedAt, singleWorkflow, onWarning } = params;
-  const pageLists: Record<string, unknown>[][] = [];
-
-  for (let page = 1; page <= MAIN_BRANCH_RUNS_MAX_PAGES; page += 1) {
-    const pageRes = await fetchMainBranchPage(client, `${basePath}&page=${page}`);
-    if (!pageRes.ok) {
-      if (pageRes.notFound) {
-        if (singleWorkflow && page === 1) {
-          return { runs: [], incompleteCoverage: false, missingWorkflow: true };
-        }
-        return { runs: mergeAndDedupeRuns(pageLists), incompleteCoverage: page > 1 };
-      }
-      onWarning?.(`main-branch workflow runs fetch failed (page ${page}): ${pageRes.message}`);
-      return { runs: [], incompleteCoverage: true };
-    }
-
-    pageLists.push(pageRes.runs);
-    const pageComplete = singleWorkflow
-      ? hasCompleteMainWindowCoverage(
-          pageRes.runs,
-          observedAt,
-          MAIN_BRANCH_RUNS_PER_PAGE,
-          defaultBranch,
-        )
-      : pageRes.runs.length < MAIN_BRANCH_RUNS_PER_PAGE;
-    if (pageComplete) {
-      return { runs: mergeAndDedupeRuns(pageLists), incompleteCoverage: false };
-    }
-  }
-
-  return { runs: mergeAndDedupeRuns(pageLists), incompleteCoverage: true };
-}
-
-async function fetchMainBranchRuns(params: {
-  readonly client: GitHubEtagClient;
-  readonly owner: string;
-  readonly repo: string;
-  readonly defaultBranch: string;
-  readonly observedAt: string;
-  readonly primaryWorkflowFile?: string;
-  readonly onWarning?: (message: string) => void;
-}): Promise<FetchMainBranchRunsResult> {
-  const { client, owner, repo, defaultBranch, observedAt, onWarning } = params;
-  const primaryFile = params.primaryWorkflowFile ?? PRIMARY_MAIN_CI_WORKFLOW_FILE;
-  const repoPrefix = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-  const branchParam = encodeURIComponent(defaultBranch);
-  const primaryPath = `${repoPrefix}/actions/workflows/${encodeURIComponent(primaryFile)}/runs?branch=${branchParam}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
-
-  const primary = await paginateMainBranchRuns({
-    client,
-    basePath: primaryPath,
-    defaultBranch,
-    observedAt,
-    singleWorkflow: true,
-    onWarning,
-  });
-  const emptyInferredPrimary =
-    primaryFile !== PRIMARY_MAIN_CI_WORKFLOW_FILE &&
-    !primary.incompleteCoverage &&
-    primary.runs.length === 0;
-  if (!primary.missingWorkflow && !emptyInferredPrimary) {
-    return { runs: primary.runs, incompleteCoverage: primary.incompleteCoverage };
-  }
-
-  const fallbackPath = `${repoPrefix}/actions/runs?branch=${branchParam}&event=push&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
-  return paginateMainBranchRuns({
-    client,
-    basePath: fallbackPath,
-    defaultBranch,
-    observedAt,
-    singleWorkflow: false,
-    onWarning,
-  });
-}
-
 export interface CollectedWorkflowRunsResult {
   readonly events: Record<string, unknown>[];
   readonly runTimingById: ReadonlyMap<string, WorkflowRunTiming>;
@@ -312,6 +198,7 @@ export async function collectRepoWorkflowRunsWithTiming(
     params.capabilities,
     params.repoMetadata,
     PRIMARY_MAIN_CI_WORKFLOW_FILE,
+    registry,
   );
   const [generalResult, mainBranchResult] = await Promise.all([
     fetchGeneralRuns(params),
@@ -319,8 +206,10 @@ export async function collectRepoWorkflowRunsWithTiming(
       client,
       owner,
       repo,
+      repoKey,
       defaultBranch: resolvedBranch,
       observedAt,
+      registry,
       primaryWorkflowFile,
       ...(onWarning ? { onWarning: (msg) => onWarning(repoKey, msg) } : {}),
     }),
