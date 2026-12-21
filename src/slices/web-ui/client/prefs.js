@@ -229,7 +229,9 @@ function renderPresetList() {
 }
 
 function syncCustomizeWidgetRows(order) {
-  const popover = document.getElementById("customize-popover");
+  const popover =
+    document.getElementById?.("customize-popover") ??
+    document.querySelector?.("#customize-popover");
   if (!popover) return;
   const rows = [...popover.querySelectorAll("[data-widget-toggle]")]
     .map((input) => ({
@@ -240,21 +242,39 @@ function syncCustomizeWidgetRows(order) {
   const parent = rows[0]?.row?.parentElement;
   if (!parent) return;
   const byId = new Map(rows.map((entry) => [entry.id, entry.row]));
+  const placed = new Set();
   for (const id of order) {
     const row = byId.get(id);
-    if (row) parent.appendChild(row);
+    if (!row || placed.has(id)) continue;
+    parent.appendChild(row);
+    placed.add(id);
   }
+  for (const entry of rows) {
+    if (!placed.has(entry.id)) parent.appendChild(entry.row);
+  }
+}
+
+function mergeWidgetOrder(savedOrder, domIds) {
+  const seen = new Set();
+  const out = [];
+  for (const id of [...savedOrder, ...domIds]) {
+    if (!id || seen.has(id) || !domIds.includes(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
 }
 
 function moveWidget(id, delta) {
   const container = document.querySelector("[data-overview-widgets]");
-  const order = container
+  const domIds = container
     ? [...container.querySelectorAll("[data-widget-id]")].map(
         (w) => w.getAttribute("data-widget-id") ?? "",
       )
     : [...document.querySelectorAll("#customize-popover [data-widget-toggle]")].map(
         (w) => w.getAttribute("data-widget-toggle") ?? "",
       );
+  const order = container ? domIds : mergeWidgetOrder(currentPrefs.widgetOrder, domIds);
   const idx = order.indexOf(id);
   const next = idx + delta;
   if (idx < 0 || next < 0 || next >= order.length) return;
@@ -351,6 +371,7 @@ export function initPrefs(hooks = {}) {
   };
   applyDataset(currentPrefs);
   syncControls(currentPrefs);
+  syncCustomizeWidgetRows(currentPrefs.widgetOrder);
   applyOverviewWidgetPrefs(document, false);
   renderPresetList();
   document.addEventListener("click", handleCustomizeClick);
