@@ -221,10 +221,7 @@ function respondRoute(
   healthPayload = VALID_HEALTH,
   init?: RequestInit,
 ): Response {
-  const hostHeader =
-    init?.headers && !(init.headers instanceof Headers) && !Array.isArray(init.headers)
-      ? (init.headers as Record<string, string>).host
-      : undefined;
+  const hostHeader = new Headers(init?.headers).get("host");
   if (pathname === "/healthz" && hostHeader === "evil.example.test") {
     return new Response(JSON.stringify({ error: "Invalid Host header" }), { status: 421 });
   }
@@ -453,10 +450,7 @@ test("verifyLiveMonitor probes all 18 canonical routes and security checks, wait
     },
     fetchImpl: async (target, init) => {
       const u = new URL(String(target));
-      const hostHeader =
-        init?.headers && !(init.headers instanceof Headers) && !Array.isArray(init.headers)
-          ? (init.headers as Record<string, string>).host
-          : undefined;
+      const hostHeader = new Headers(init?.headers).get("host");
       if (hostHeader === "evil.example.test") {
         return respondRoute(u.pathname, VALID_HEALTH, init);
       }

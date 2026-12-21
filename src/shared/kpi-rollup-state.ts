@@ -270,6 +270,10 @@ function recordMergeQueueEvent(state: RollupState, ev: Record<string, unknown>):
   }
 }
 
+/**
+ * GitHub `/actions/runs/{id}/timing` returns cumulative billable milliseconds across all
+ * attempts of a run, so keep the highest `runAttempt` per `(repo, runId)` without summing.
+ */
 function recordRunnerBillingEvent(state: RollupState, ev: Record<string, unknown>): void {
   const rawByOs = ev.byOs;
   const byOs: Record<string, number> = {};

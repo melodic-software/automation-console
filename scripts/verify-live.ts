@@ -553,7 +553,7 @@ function probeInvalidHostOverHttp(
   return new Promise((resolve) => {
     const req = requester(
       {
-        hostname: parsed.hostname,
+        hostname: parsed.hostname.replace(/^\[(.*)\]$/u, "$1"),
         port: parsed.port ? Number(parsed.port) : isHttps ? 443 : 80,
         path: "/healthz",
         method: "GET",
