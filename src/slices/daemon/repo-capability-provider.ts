@@ -3,6 +3,7 @@
  * (`GET /repos/{owner}/{repo}/rules/branches/{defaultBranch}`) with graceful 403/404 fallback.
  */
 
+import { isExcludedFromMainBranchCi } from "../../shared/taxonomy-resolver.ts";
 import type {
   MonitoredRepoConfig,
   RepoCapabilities,
@@ -10,24 +11,46 @@ import type {
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 
+const PR_ONLY_WORKFLOW_STEM_RE = /^pr-(?:check|title|label|contract|automerge)(?:-|$)/u;
+
+function collectCheckTargets(requiredChecks: readonly string[]): ReadonlySet<string> {
+  const targets = new Set<string>();
+  for (const raw of requiredChecks) {
+    const normalized = raw.trim().toLowerCase();
+    if (!normalized) continue;
+    targets.add(normalized);
+    const slashIdx = normalized.indexOf("/");
+    if (slashIdx > 0) {
+      const prefix = normalized.slice(0, slashIdx).trim();
+      if (prefix) targets.add(prefix);
+    }
+  }
+  return targets;
+}
+
 /**
- * Resolve the primary main-branch CI workflow filename using probed branch ruleset
- * required status checks matched against active discovered workflows, falling back to `fallbackFile`.
+ * Resolve the primary main-branch CI workflow filename using active discovered workflows
+ * (preserving an active `fallbackFile` when present) and probed branch ruleset required
+ * status checks, excluding PR-only and non-main-CI workflows.
  */
 export function resolvePrimaryCiWorkflowFile(
   capabilities: RepoCapabilities | undefined,
   repoMetadata: RepoLiveMetadata | undefined,
   fallbackFile: string,
 ): string {
-  const workflows = repoMetadata?.workflows ?? [];
+  const activeWorkflows = (repoMetadata?.workflows ?? []).filter((wf) => wf.state === "active");
+  const fallbackLower = fallbackFile.toLowerCase();
+  const fallbackMatch = activeWorkflows.find((wf) => wf.fileName.toLowerCase() === fallbackLower);
+  if (fallbackMatch) return fallbackMatch.fileName;
+
   const requiredChecks = capabilities?.requiredStatusChecks ?? [];
-  if (requiredChecks.length > 0 && workflows.length > 0) {
-    const checkSet = new Set(requiredChecks.map((c) => c.trim().toLowerCase()));
-    const matched = workflows.find(
-      (wf) =>
-        wf.state === "active" &&
-        (checkSet.has(wf.name.toLowerCase()) || checkSet.has(wf.stem.toLowerCase())),
-    );
+  if (requiredChecks.length > 0 && activeWorkflows.length > 0) {
+    const checkSet = collectCheckTargets(requiredChecks);
+    const matched = activeWorkflows.find((wf) => {
+      const stem = wf.stem.toLowerCase();
+      if (PR_ONLY_WORKFLOW_STEM_RE.test(stem) || isExcludedFromMainBranchCi(stem)) return false;
+      return checkSet.has(wf.name.toLowerCase()) || checkSet.has(stem);
+    });
     if (matched) return matched.fileName;
   }
   return fallbackFile;
