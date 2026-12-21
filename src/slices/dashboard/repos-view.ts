@@ -1,17 +1,19 @@
 /**
- * Hub 3 (Repos & Config) pure SSR renderer: repository fleet status and
- * explicit vs defaulted `automation.json` stage coverage.
+ * Hub 3 (Repos & Config) pure SSR renderer: repository fleet status with WIP
+ * capacity gauges and PR breakdown bars, plus explicit vs defaulted stage coverage.
  */
 
 import type { RepoConventionSummary, RepoFleetStatus } from "../../shared/types.ts";
-import { configStatusLabel } from "./copy-vocabulary.ts";
+import { configStatusLabel, pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { inScope, repositorySpans, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
+import { renderCapacityMeterSvg, renderDistributionBarSvg } from "./micro-viz.ts";
 import { type Query, target } from "./query.ts";
 import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { resolveLifecycleStageId } from "./stage-taxonomy.ts";
+import { renderSubTabs } from "./ui-primitives.ts";
 
 function focusLink(q: Query, repo: string): string {
   return q.repo ? "" : `<a href="${target(q, "overview", { repo })}">Focus repository</a>`;
@@ -61,16 +63,38 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
   const over = r.activeWipSlots > r.maxConcurrent;
   const limitSuffix = r.defaultLimit ? " (default limit)" : "";
   const coverageSuffix = r.stale ? " (stale)" : r.gaps?.length ? " (partial)" : "";
+  const wipGauge = renderCapacityMeterSvg({
+    used: r.activeWipSlots,
+    limit: r.maxConcurrent,
+    warnRatio: 0.75,
+    width: 90,
+    height: 10,
+    ariaLabel: `${repo} WIP capacity ${wip}`,
+  });
+  const prDist = renderDistributionBarSvg({
+    segments: [
+      { label: "Ready", value: r.readyCount, tone: "ok" },
+      { label: "Waiting", value: r.waitingCount, tone: "warn" },
+      { label: "Blocked", value: r.blockedCount, tone: "danger" },
+    ],
+    width: 90,
+    height: 8,
+    ariaLabel: `${repo} PR breakdown`,
+  });
+  const repoDisplay = `${shortName(vm, repo)}${coverageSuffix}`;
 
   return {
     id: repo,
     cells: [
-      `${shortName(vm, repo)}${coverageSuffix}`,
-      r.prCount,
+      rawCell(`<span class="repo-cell">${esc(repoDisplay)}</span>`, repo),
+      rawCell(
+        `<span class="viz-inline"><span>${r.prCount}</span>${prDist}</span>`,
+        String(r.prCount),
+      ),
       r.readyCount,
       r.waitingCount,
       r.blockedCount > 0 ? badge(r.blockedCount, "danger") : 0,
-      over ? badge(wip, "warn") : wip,
+      rawCell(`<span class="viz-inline">${wipGauge}<span>${esc(wip)}</span></span>`, wip),
       issueCount(r),
     ],
     filter: buildRepoFilters(r, over),
@@ -81,7 +105,9 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
       "Ready / waiting / blocked": `${r.readyCount} / ${r.waitingCount} / ${r.blockedCount}`,
       "PRs / limit": `${wip}${limitSuffix}`,
       Coverage: repoCoverageText(r),
-      "Last complete read": r.lastSuccessAt ?? "Unknown",
+      "Last complete read": r.lastSuccessAt
+        ? rawCell(renderTimeTag(r.lastSuccessAt), r.lastSuccessAt)
+        : "Not reported",
       "Claimed / available": `${r.activeWipSlots} active / ${Math.max(0, r.maxConcurrent - r.activeWipSlots)} available${limitSuffix}`,
       "Ready issues": issueCount(r),
       "Next PR": r.frontierPr ? `#${r.frontierPr}` : "Not reported",
@@ -89,7 +115,7 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
       "CI regressions": r.ciRegressions.join(", ") || "None",
       "Unattended merge disabled":
         r.unattendedMergeDemotions?.map((x) => `#${x.number}`).join(", ") || "None",
-      Observed: r.observedAt,
+      Observed: rawCell(renderTimeTag(r.observedAt), r.observedAt),
     },
     links:
       focusLink(q, repo) +
@@ -124,11 +150,11 @@ export function repositories(vm: Model, q: Query): Listing {
   };
 }
 
-function latestWork(vm: Model, repo: string): string {
+function latestWorkIso(vm: Model, repo: string): string | null {
   const dates = repositorySpans(vm, repo)
     .filter((s) => resolveLifecycleStageId(s.stage, s.lane) === "work")
     .map((s) => s.recordedAt);
-  return dates.sort((a, b) => a.localeCompare(b)).at(-1) ?? "No attributed work in this history";
+  return dates.sort((a, b) => a.localeCompare(b)).at(-1) ?? null;
 }
 
 function renderStageCoveragePills(c: RepoConventionSummary): string {
@@ -143,6 +169,40 @@ function renderStageCoveragePills(c: RepoConventionSummary): string {
     .join(" ");
 }
 
+function renderConfigCoverageViz(vm: Model, q: Query): string {
+  const scoped = vm.repoConventions.filter((c) => inScope(q, c.repository));
+  let explicitCount = 0;
+  let defaultedCount = 0;
+  for (const c of scoped) {
+    const explicitSet = new Set(c.explicitEnabledStages ?? c.enabledStages);
+    for (const st of c.enabledStages) {
+      if (explicitSet.has(st)) explicitCount += 1;
+      else defaultedCount += 1;
+    }
+  }
+  const dist = renderDistributionBarSvg({
+    segments: [
+      {
+        label: "Explicit stages",
+        value: explicitCount,
+        tone: "ok",
+        displayValue: String(explicitCount),
+      },
+      {
+        label: "Defaulted stages",
+        value: defaultedCount,
+        tone: "info",
+        displayValue: String(defaultedCount),
+      },
+    ],
+    ariaLabel: "Explicit vs defaulted stage coverage",
+    showLegend: true,
+    width: 260,
+    height: 10,
+  });
+  return `<div class="stack-sm"><div class="between"><strong>Stage configuration coverage</strong><span class="muted">${esc(pluralize(scoped.length, "repository", "repositories"))} inspected</span></div>${dist}</div>`;
+}
+
 function configuration(vm: Model, q: Query): Listing {
   return {
     title: "Configuration",
@@ -155,12 +215,16 @@ function configuration(vm: Model, q: Query): Listing {
       .filter((c) => inScope(q, c.repository))
       .map((c) => {
         const cfg = configStatusLabel(c.hasAutomationConfig, c.configValid);
+        const lastWork = latestWorkIso(vm, c.repository);
         return {
           id: c.repository,
           filter: configType(c),
           group: [...c.enabledStages],
           cells: [
-            shortName(vm, c.repository),
+            rawCell(
+              `<span class="repo-cell">${esc(shortName(vm, c.repository))}</span>`,
+              c.repository,
+            ),
             badge(cfg.label, cfg.tone),
             configType(c),
             rawCell(renderStageCoveragePills(c), c.enabledStages.join(" ")),
@@ -169,10 +233,12 @@ function configuration(vm: Model, q: Query): Listing {
           fields: {
             Repository: c.repository,
             Configuration: c.configError || cfg.label,
-            "Last work span": latestWork(vm, c.repository),
+            "Last work span": lastWork
+              ? rawCell(renderTimeTag(lastWork), lastWork)
+              : "No attributed work in this history",
             "Explicit stages": (c.explicitEnabledStages ?? c.enabledStages).join(" · ") || "None",
             "Disabled stages": c.disabledStages.join(" · ") || "None",
-            CONWIP: `${c.conwipEnabled ? "On" : "Off"} · low ${c.conwipLowWater ?? "n/a"} · high ${c.conwipHighWater ?? "n/a"}`,
+            CONWIP: `${c.conwipEnabled ? "On" : "Off"} · low ${c.conwipLowWater ?? "Not set"} · high ${c.conwipHighWater ?? "Not set"}`,
             Adapter: c.defaultAdapter,
             Reviewers: c.configuredReviewers.join(" · ") || "None",
             Mode: c.executionMode,
@@ -189,17 +255,16 @@ function configuration(vm: Model, q: Query): Listing {
 export function renderReposHub(
   vm: Model,
   q: Query,
-  tabs: readonly { readonly id: string; readonly label: string }[] = [
-    { id: "repositories", label: "Repositories" },
-    { id: "configuration", label: "Configuration" },
-  ],
+  _tabs?: readonly { readonly id: string; readonly label: string }[],
 ): string {
-  const tabBar = `<div class="tabs" role="tablist" aria-label="Section tabs">${tabs
-    .map(
-      (t) =>
-        `<a class="tab-btn" role="tab" href="${target(q, "repositories", { tab: t.id })}" aria-selected="${q.tab === t.id}">${esc(t.label)}</a>`,
-    )
-    .join("")}</div>`;
-  const listing = q.tab === "configuration" ? configuration(vm, q) : repositories(vm, q);
-  return `<div class="between"><div><h1>Repos &amp; Config</h1><p class="muted">Repository fleet status and explicit vs defaulted automation.json stage coverage</p></div>${tabBar}</div>${renderListing(q, listing)}`;
+  const scopedCount = vm.snapshot.status.repositories.filter((r) =>
+    inScope(q, r.repository),
+  ).length;
+  const tabBar = renderSubTabs("repositories", q.tab || "repositories", q, {
+    repositories: scopedCount,
+  });
+  const isConfig = q.tab === "configuration";
+  const listing = isConfig ? configuration(vm, q) : repositories(vm, q);
+  const viz = isConfig ? renderConfigCoverageViz(vm, q) : "";
+  return `<div class="between section-head"><div><h1>Repos &amp; Config</h1><p class="muted">Repository fleet status and explicit vs defaulted automation.json stage coverage</p></div>${tabBar}</div>${viz}${renderListing(q, listing)}`;
 }

@@ -4,7 +4,8 @@
  * `automation.json` convention validity, and PR staleness checks.
  */
 
-import { pluralize } from "./copy-vocabulary.ts";
+import { formatUtcDisplay, pluralize, renderTimeTag } from "./copy-vocabulary.ts";
+import { escapeHtml } from "./escape.ts";
 import {
   formatDurationMs,
   formatPercent,
@@ -20,7 +21,7 @@ function checkTone(status: ValidationCheckItem["status"]): MetricTone {
   if (status === "pass") return "ok";
   if (status === "warn") return "warn";
   if (status === "fail") return "danger";
-  return "neutral";
+  return "info";
 }
 
 function makeCheck(
@@ -40,7 +41,7 @@ function buildAuthCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckI
       "auth-token",
       "GitHub Auth",
       "info",
-      "offline",
+      "Offline",
       "Static snapshot input (no live API polling)",
     );
   }
@@ -58,7 +59,7 @@ function buildAuthCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckI
       "auth-token",
       "GitHub Auth",
       "warn",
-      "unauthenticated",
+      "Unauthenticated",
       "Unauthenticated mode (60 req/hr limit); configure --token-cmd or GH_TOKEN",
     );
   }
@@ -88,13 +89,13 @@ function buildDiscoveryCheck(
       : status.summary.repoCount > 0
         ? "Repositories monitored (no automation.json conventions attached)"
         : isInitializing
-          ? "Initializing cycle #1... discovering monitored repositories"
+          ? "Initializing cycle #1\u2026 discovering monitored repositories"
           : "No repositories discovered or configured yet";
   return makeCheck(
     "repo-discovery",
     "Repo Discovery",
     discoveryStatus,
-    `${status.summary.repoCount} repos (${orgLabel})`,
+    `${pluralize(status.summary.repoCount, "repo")} (${orgLabel})`,
     detail,
   );
 }
@@ -106,7 +107,7 @@ function buildRateCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckI
       "rate-limit",
       "Rate-Limit Budget",
       "info",
-      "offline",
+      "Offline",
       "No live GitHub API budget telemetry attached",
     );
   }
@@ -116,19 +117,23 @@ function buildRateCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckI
     const cacheRate = totalCalls > 0 ? budget.notModifiedHits / totalCalls : 0;
     const rateStatus: ValidationCheckItem["status"] =
       headroom < 0.15 ? "fail" : headroom < 0.35 ? "warn" : "pass";
-    return makeCheck(
-      "rate-limit",
-      "Rate-Limit Budget",
-      rateStatus,
-      `${budget.remaining}/${budget.limit} (${formatPercent(headroom)})`,
-      `ETag 304 hit rate ${formatPercent(cacheRate)} (${budget.notModifiedHits}/${totalCalls} calls), reset ${budget.resetAtIso ?? "n/a"}`,
-    );
+    const prefix = `ETag 304 hit rate ${formatPercent(cacheRate)} (${budget.notModifiedHits}/${totalCalls} calls), reset `;
+    const resetText = budget.resetAtIso ? formatUtcDisplay(budget.resetAtIso) : "Not reported";
+    return Object.freeze({
+      id: "rate-limit",
+      label: "Rate-Limit Budget",
+      status: rateStatus,
+      tone: checkTone(rateStatus),
+      value: `${budget.remaining}/${budget.limit} (${formatPercent(headroom)})`,
+      detail: `${prefix}${resetText}`,
+      detailHtml: `${escapeHtml(prefix)}${renderTimeTag(budget.resetAtIso, "Not reported")}`,
+    });
   }
   return makeCheck(
     "rate-limit",
     "Rate-Limit Budget",
     "info",
-    `${budget.requestsSent} reqs / ${budget.notModifiedHits} 304s`,
+    `${pluralize(budget.requestsSent, "req")} / ${budget.notModifiedHits} 304s`,
     "Live client active; awaiting x-ratelimit headers from GitHub API",
   );
 }
@@ -156,7 +161,7 @@ function buildCollectorCheck(
   }
   if (cycleCount > 0) {
     const detail = collector?.pollIntervalMs
-      ? `Polling every ${Math.round(collector.pollIntervalMs / 1000)}s with zero errors`
+      ? `Polling every ${Math.round(collector.pollIntervalMs / 1_000)}s with zero errors`
       : "Zero collector errors";
     return makeCheck("collector-health", "Collector Cycle", "pass", `cycle #${cycleCount}`, detail);
   }
@@ -165,7 +170,7 @@ function buildCollectorCheck(
       "collector-health",
       "Collector Cycle",
       "info",
-      "Initializing cycle #1...",
+      "Initializing cycle #1\u2026",
       "First collection in progress. Waiting for first cycle.",
     );
   }
@@ -173,7 +178,7 @@ function buildCollectorCheck(
     "collector-health",
     "Collector Cycle",
     "info",
-    "static",
+    "Static snapshot",
     "Rendered from static input snapshot",
   );
 }
@@ -219,24 +224,20 @@ function buildConfigCheck(snapshot: NormalizedDashboardSnapshot): ValidationChec
   );
 }
 
-function computeOldestPrStats(snapshot: NormalizedDashboardSnapshot): {
-  readonly oldestAgeMs: number | null;
-  readonly totalStalePrs: number;
-} {
-  let oldestAgeMs: number | null = null;
-  let totalStalePrs = 0;
+function oldestPrMetrics(snapshot: NormalizedDashboardSnapshot): readonly [number | null, number] {
+  let oldest: number | null = null;
+  let stale = 0;
   for (const repo of snapshot.status.repositories) {
     if (typeof repo.oldestPrAgeMs === "number" && Number.isFinite(repo.oldestPrAgeMs)) {
-      oldestAgeMs =
-        oldestAgeMs === null ? repo.oldestPrAgeMs : Math.max(oldestAgeMs, repo.oldestPrAgeMs);
+      oldest = oldest === null ? repo.oldestPrAgeMs : Math.max(oldest, repo.oldestPrAgeMs);
     }
-    totalStalePrs += repo.stalePrCount ?? 0;
+    stale += repo.stalePrCount ?? 0;
   }
-  return { oldestAgeMs, totalStalePrs };
+  return [oldest, stale];
 }
 
 function buildPrAgeCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckItem {
-  const { oldestAgeMs, totalStalePrs } = computeOldestPrStats(snapshot);
+  const [oldestAgeMs, totalStalePrs] = oldestPrMetrics(snapshot);
   const totalPrs = snapshot.status.summary.totalPrs;
   if (oldestAgeMs === null) {
     return makeCheck(
@@ -247,12 +248,13 @@ function buildPrAgeCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheck
       totalPrs === 0 ? "No aging pull requests in queue" : "PR timestamps not attached to snapshot",
     );
   }
+  const age = `oldest ${formatDurationMs(oldestAgeMs)}`;
   if (oldestAgeMs >= PR_AGE_FAIL_MS) {
     return makeCheck(
       "pr-age",
       "Open PR Age",
       "fail",
-      `oldest ${formatDurationMs(oldestAgeMs)}`,
+      age,
       `${pluralize(totalStalePrs, "stale PR")} open over 24h (critical threshold 72h exceeded)`,
     );
   }
@@ -261,7 +263,7 @@ function buildPrAgeCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheck
       "pr-age",
       "Open PR Age",
       "warn",
-      `oldest ${formatDurationMs(oldestAgeMs)}`,
+      age,
       `${pluralize(totalStalePrs, "stale PR")} open over 24h`,
     );
   }
@@ -269,7 +271,7 @@ function buildPrAgeCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheck
     "pr-age",
     "Open PR Age",
     "pass",
-    `oldest ${formatDurationMs(oldestAgeMs)}`,
+    age,
     `All ${pluralize(totalPrs, "open PR")} within 24h age threshold`,
   );
 }
@@ -283,8 +285,8 @@ function buildTelemetryCheck(snapshot: NormalizedDashboardSnapshot): ValidationC
       "telemetry-freshness",
       "Telemetry coverage",
       "pass",
-      `${snapshot.traces.traces.length} traces / ${totalSpans} spans`,
-      `${totalRuns} workflow runs, ${totalMerges} merged PRs tracked`,
+      `${pluralize(snapshot.traces.traces.length, "trace")} / ${pluralize(totalSpans, "span")}`,
+      `${pluralize(totalRuns, "workflow run")}, ${pluralize(totalMerges, "merged PR")} tracked`,
     );
   }
   if (totalRuns > 0 || totalMerges > 0) {
@@ -292,7 +294,7 @@ function buildTelemetryCheck(snapshot: NormalizedDashboardSnapshot): ValidationC
       "telemetry-freshness",
       "Telemetry coverage",
       "pass",
-      `${totalRuns} runs / ${totalMerges} merges`,
+      `${pluralize(totalRuns, "run")} / ${pluralize(totalMerges, "merge")}`,
       "KPI telemetry available (0 correlated trace spans yet)",
     );
   }
@@ -308,13 +310,13 @@ function buildTelemetryCheck(snapshot: NormalizedDashboardSnapshot): ValidationC
 function buildDemotionCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckItem {
   const { status, collector } = snapshot;
   const errorCount = collector?.errors.length ?? 0;
-  const demotedRepos = status.repositories.filter(
+  const demoted = status.repositories.filter(
     (repo) => (repo.unattendedMergeDemotions?.length ?? 0) > 0,
   );
-  const hasIssueGap = status.repositories.some(
+  const hasGap = status.repositories.some(
     (r) => r.stale || r.gaps?.some((g) => g.source === "Issues"),
   );
-  if (demotedRepos.length === 0 && (errorCount > 0 || hasIssueGap)) {
+  if (demoted.length === 0 && (errorCount > 0 || hasGap)) {
     return makeCheck(
       "unattended-merge",
       "Unattended Merge",
@@ -332,8 +334,8 @@ function buildDemotionCheck(snapshot: NormalizedDashboardSnapshot): ValidationCh
       "No monitored repositories attached yet",
     );
   }
-  if (demotedRepos.length > 0) {
-    const summary = demotedRepos
+  if (demoted.length > 0) {
+    const summary = demoted
       .slice(0, 3)
       .map(
         (r) =>
@@ -347,7 +349,7 @@ function buildDemotionCheck(snapshot: NormalizedDashboardSnapshot): ValidationCh
       "unattended-merge",
       "Unattended Merge",
       "warn",
-      `${pluralize(demotedRepos.length, "repo")} demoted`,
+      `${pluralize(demoted.length, "repo")} demoted`,
       summary,
     );
   }
@@ -368,7 +370,6 @@ export function buildValidationChecks(
     collector !== null &&
     collector.discoveryMode !== "offline" &&
     (collector.cycleCount ?? 0) === 0;
-
   return Object.freeze([
     buildAuthCheck(snapshot),
     buildDiscoveryCheck(snapshot, isInitializing),

@@ -249,9 +249,12 @@ test("renderAutomationDashboardHtml renders all 7 active stages, 10 KPI cards, i
   ]) {
     assert.ok(html.includes(`data-kpi="${kpiId}"`), `missing KPI card ${kpiId}`);
   }
-  assert.match(html, /<svg class="stage-chart"/u);
+  assert.match(html, /<ol class="stage-bars"/u);
+  assert.match(html, /<svg class="stage-bar-track"/u);
+  assert.doesNotMatch(html, /<svg class="stage-chart"/u);
   assert.match(html, /<svg class="sparkline"/u);
   assert.match(html, /<svg class="meter-bar"/u);
+  assert.doesNotMatch(html, /\bstyle=/iu);
   assert.match(html, /4200\/5000/u);
   assert.match(html, /100\.0%/u);
 });
@@ -357,7 +360,8 @@ test("renderAutomationDashboardHtml handles empty inputs and standalone KpiRollu
   assert.match(emptyHtml, /No active bottlenecks/u);
   assert.match(emptyHtml, /No trace spans/u);
   assert.match(emptyHtml, /No worktrees audited/u);
-  assert.match(emptyHtml, /offline \/ n\/a/u);
+  assert.match(emptyHtml, />Offline</u);
+  assert.doesNotMatch(emptyHtml, /offline \/ n\/a/u);
   for (const stage of AUTOMATION_LIFECYCLE_STAGES) {
     assert.ok(emptyHtml.includes(`data-stage="${stage.id}"`));
   }
@@ -624,7 +628,7 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
   assert.equal(byId.get("merge-queue")?.primaryValue, "No data yet");
   assert.equal(byId.get("token-usage")?.primaryValue, "No data yet");
   assert.equal(byId.get("perf-budget")?.primaryValue, "No data yet");
-  assert.match(byId.get("open-prs-blockers")?.primaryValue ?? "", /2 PRs \/ 1 findings/u);
+  assert.match(byId.get("open-prs-blockers")?.primaryValue ?? "", /2 PRs · 1 alert/u);
   assert.match(byId.get("open-prs-blockers")?.detail ?? "", /oldest 4\.0d/u);
   assert.equal(byId.get("rate-limit-headroom")?.primaryValue, "90.0% (4500/5000)");
   assert.equal(byId.get("skip-repeat")?.primaryValue, "No data yet");
@@ -747,13 +751,13 @@ test("html-renderer displays section badges, caps traces at 60 newest spans, cap
   assert.equal(telemetryCheck?.value, "65 traces / 65 spans");
 
   const cardById = new Map(vm.kpiCards.map((c) => [c.id, c]));
-  assert.match(cardById.get("e2e-lead-time")?.detail ?? "", /ms\/s\/m\/h/u);
-  assert.match(cardById.get("autonomous-merge")?.detail ?? "", /%/u);
-  assert.match(cardById.get("wip-conwip")?.detail ?? "", /slots/u);
-  assert.match(cardById.get("ci-hold-churn")?.detail ?? "", /holds\/PR/u);
-  assert.match(cardById.get("token-usage")?.detail ?? "", /tokens \/ USD/u);
-  assert.match(cardById.get("perf-budget")?.detail ?? "", /p95/u);
-  assert.match(cardById.get("rate-limit-headroom")?.detail ?? "", /req/u);
+  assert.match(cardById.get("e2e-lead-time")?.detail ?? "", /No merged PR samples/u);
+  assert.match(cardById.get("autonomous-merge")?.detail ?? "", /No merges recorded/u);
+  assert.match(cardById.get("wip-conwip")?.detail ?? "", /No repositories tracked/u);
+  assert.match(cardById.get("ci-hold-churn")?.detail ?? "", /No CI holds recorded/u);
+  assert.match(cardById.get("token-usage")?.detail ?? "", /No token usage recorded/u);
+  assert.match(cardById.get("perf-budget")?.detail ?? "", /Budget/u);
+  assert.match(cardById.get("rate-limit-headroom")?.detail ?? "", /No live GitHub API budget/u);
 
   const html = renderAutomationDashboardHtml(vm.snapshot, {
     generatedAt: "2026-12-05T15:00:00Z",

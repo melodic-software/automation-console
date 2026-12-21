@@ -6,6 +6,7 @@
 import type http from "node:http";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
+import { HUB_LABELS } from "../dashboard/index.ts";
 import type { createClientAssetRouter } from "./client-assets.ts";
 import {
   type HilRouteOptions,
@@ -31,15 +32,6 @@ import { type CollectionSettingsChange, handleSettingsPost } from "./settings-ro
 import type { SseEventHub } from "./sse-events.ts";
 
 const HTML_ROUTES = new Set(["/", "/index.html", "/trends.html"]);
-const HUB_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  overview: "Overview",
-  pulls: "PRs & Checks",
-  repositories: "Repos & Config",
-  delivery: "Delivery & Trends",
-  spend: "Spend & Waste",
-  live: "Live & HIL",
-  diagnostics: "Diagnostics",
-});
 const JSON_TYPE = "application/json; charset=utf-8";
 const HTML_TYPE = "text/html; charset=utf-8";
 
@@ -154,6 +146,26 @@ function handleEventsRoute(ctx: RouteRequestContext, headOnly: boolean): void {
   ctx.rt.sseHub.handleRequest(ctx.req, ctx.res);
 }
 
+function buildReportRenderOptions(
+  renderOpts: AutomationDashboardOptions,
+  paused: boolean,
+): AutomationDashboardOptions {
+  const { refreshIntervalSec, ...restRenderOpts } = renderOpts;
+  if (paused) {
+    return { ...restRenderOpts, refreshIntervalSec: null, served: true };
+  }
+  return typeof refreshIntervalSec === "number"
+    ? { ...restRenderOpts, refreshIntervalSec, served: true }
+    : { ...restRenderOpts, served: true };
+}
+
+function resolveHubLabel(hub: string, title: string): string {
+  if (Object.hasOwn(HUB_LABELS, hub)) {
+    return HUB_LABELS[hub as keyof typeof HUB_LABELS];
+  }
+  return title.split("·")[0]?.trim() || "Overview";
+}
+
 function renderHtmlOrFragment(
   ctx: RouteRequestContext,
   url: URL,
@@ -164,12 +176,7 @@ function renderHtmlOrFragment(
   const extras = { liveConsole: true, csrfToken: rt.csrfToken };
   const cache = rt.ensureRenderCache(snap);
   if (url.pathname === "/report") {
-    const paused = url.searchParams.get("pause") === "1";
-    const reportOpts: AutomationDashboardOptions = {
-      ...renderOpts,
-      ...(paused ? { refreshIntervalSec: null } : {}),
-      served: true,
-    };
+    const reportOpts = buildReportRenderOptions(renderOpts, url.searchParams.get("pause") === "1");
     responder.sendResponse(
       200,
       HTML_TYPE,
@@ -184,7 +191,7 @@ function renderHtmlOrFragment(
       url.searchParams,
       extras,
     );
-    const hubLabel = HUB_LABELS[fragment.hub] ?? fragment.title.split("·")[0]?.trim() ?? "Overview";
+    const hubLabel = resolveHubLabel(fragment.hub, fragment.title);
     responder.sendResponse(
       200,
       JSON_TYPE,

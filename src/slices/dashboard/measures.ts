@@ -2,38 +2,76 @@
  * Hub 4 (Delivery & Trends) and Hub 5 (Spend & Waste) pure SSR renderers.
  */
 
-import { categoryLabel, formatGroupedInt, formatUsd } from "./copy-vocabulary.ts";
+import {
+  categoryLabel,
+  formatGroupedInt,
+  formatUsd,
+  renderTimeTag,
+  statusBadgeLabel,
+} from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { repositorySpans } from "./evidence.ts";
-import { formatDurationMs as duration } from "./formatters.ts";
+import { formatDurationMs as duration, type MetricTone } from "./formatters.ts";
 import { renderKpiCard } from "./html-renderer.ts";
+import { renderProportionalBarSvg } from "./micro-viz.ts";
 import { type Query, target } from "./query.ts";
-import { badge, type Listing, renderListing } from "./records.ts";
+import { type Listing, rawCell, renderListing } from "./records.ts";
 import { escapeHtml as esc, renderDodScorecardSection } from "./section-renderers.ts";
 import { renderSpendBadges, renderSpendSummaryBento } from "./spend-renderer.ts";
-import { resolveLifecycleStageId } from "./stage-taxonomy.ts";
-import { renderStagePipelineBars } from "./svg-charts.ts";
+import { resolveLifecycleStageId, type StageMetricsSummary } from "./stage-taxonomy.ts";
+import { renderSparklineSvg, renderStagePipelineBars } from "./svg-charts.ts";
+import { renderBadge, renderSubTabs } from "./ui-primitives.ts";
 import { inScope, issueCount, shortName } from "./work.ts";
 
-function targets(vm: Model): Listing {
-  const score = vm.dodScorecard;
-  return {
-    title: "Delivery targets",
-    columns: ["Measure", "Result", "Current", "Target"],
-    filter: "Result",
-    note: `${score.passedCount} passed · ${score.failedCount} failed · ${score.pendingCount} pending · ${score.totalCount} targets`,
-    rows: score.items.map((t) => ({
-      id: t.id,
-      cells: [t.label, badge(t.status, t.tone), t.currentValue, t.target],
-      filter: t.status,
-      fields: {
-        Measure: t.label,
-        Current: t.currentValue,
-        Target: t.target,
-        Evidence: t.detail,
-      },
-    })),
-  };
+function renderCostCell(
+  costUsd: number,
+  maxCostUsd: number,
+  label: string,
+  tone: MetricTone = "info",
+): ReturnType<typeof rawCell> {
+  const formatted = formatUsd(costUsd);
+  const html = renderProportionalBarSvg({
+    value: costUsd,
+    max: maxCostUsd,
+    tone: costUsd > 0 ? tone : "neutral",
+    ariaLabel: `${label} spend share`,
+    width: 72,
+    height: 8,
+    label: formatted,
+  });
+  return rawCell(html, formatted);
+}
+
+function renderStageDurationCard(stage: StageMetricsSummary): string {
+  const p90 =
+    stage.p90DurationMs === null
+      ? stage.spanCount > 0
+        ? "Unmeasured"
+        : "No spans"
+      : `p90 ${duration(stage.p90DurationMs)}`;
+  const avg = stage.avgDurationMs === null ? "Avg n/a" : `Avg ${duration(stage.avgDurationMs)}`;
+  const failBadge =
+    stage.failureCount > 0
+      ? renderBadge(`${stage.failureCount} failed`, "danger")
+      : renderBadge(
+          stage.spanCount > 0 ? "Healthy" : "Idle",
+          stage.spanCount > 0 ? "ok" : "neutral",
+        );
+  const spark = renderSparklineSvg(stage.durationsMs, {
+    width: 140,
+    height: 24,
+    tone: stage.tone,
+    ariaLabel: `${stage.label} duration trend`,
+    showMinMax: true,
+  });
+  return `<article class="stage-card" data-stage="${esc(stage.id)}">
+    <div class="card-head"><span class="card-title"><strong>${esc(stage.label)}</strong></span>${failBadge}</div>
+    <code>${esc(stage.workflowLane)}</code>
+    <div><strong>${formatGroupedInt(stage.spanCount)}</strong> spans · ${esc(p90)}</div>
+    <div class="muted">${esc(avg)} · ${formatGroupedInt(stage.successCount)} ok / ${formatGroupedInt(stage.skipCount)} skip</div>
+    <div class="muted">${esc(stage.fleetSignal)}</div>
+    ${spark}
+  </article>`;
 }
 
 function activity(vm: Model, q: Query): Listing {
@@ -60,11 +98,10 @@ function activity(vm: Model, q: Query): Listing {
             s.stage === id ||
             (targetStage !== null && resolveLifecycleStageId(s.stage, s.lane) === targetStage),
         );
-        const latest =
-          matches
-            .map((s) => s.recordedAt)
-            .sort((a, b) => a.localeCompare(b))
-            .at(-1) ?? "Unknown";
+        const latestIso = matches
+          .map((s) => s.recordedAt)
+          .sort((a, b) => a.localeCompare(b))
+          .at(-1);
         const status = config?.enabledStages.includes(id)
           ? "Enabled"
           : config?.disabledStages.includes(id)
@@ -73,14 +110,22 @@ function activity(vm: Model, q: Query): Listing {
         return {
           id,
           filter: status,
-          cells: [id, status, matches.length, latest],
+          cells: [
+            id,
+            rawCell(
+              renderBadge(status, status === "Enabled" ? "ok" : "neutral"),
+              statusBadgeLabel(status),
+            ),
+            matches.length,
+            rawCell(renderTimeTag(latestIso, "Not recorded"), latestIso ?? "Not recorded"),
+          ],
           fields: {
             Stage: id,
-            Mode: config?.executionMode ?? "Unknown",
-            Runner: config?.runnerDefault ?? "Unknown",
+            Mode: config?.executionMode ?? "Not recorded",
+            Runner: config?.runnerDefault ?? "Not recorded",
             Reviewers: config?.configuredReviewers.join(", ") || "None",
           },
-          links: `<a href="${target(q, "diagnostics", { tab: "traces", q: id })}">Search traces</a>`,
+          links: `<a class="action-link" href="${target(q, "diagnostics", { tab: "traces", q: id })}">Search traces</a>`,
         };
       }),
     };
@@ -102,7 +147,9 @@ function activity(vm: Model, q: Query): Listing {
         s.label,
         s.spanCount,
         s.successCount,
-        s.failureCount > 0 ? badge(s.failureCount, "danger") : 0,
+        s.failureCount > 0
+          ? rawCell(renderBadge(s.failureCount, "danger"), String(s.failureCount))
+          : 0,
         s.skipCount,
         duration(s.p90DurationMs),
       ],
@@ -114,46 +161,46 @@ function activity(vm: Model, q: Query): Listing {
         Average: duration(s.avgDurationMs),
         P90: duration(s.p90DurationMs),
       },
-      links: `<a href="${target(q, "diagnostics", { tab: "traces", q: s.id })}">Search traces</a>`,
+      links: `<a class="action-link" href="${target(q, "diagnostics", { tab: "traces", q: s.id })}">Search traces</a>`,
     })),
   };
 }
 
-function metrics(vm: Model, q: Query): Listing {
+function repoMetrics(vm: Model, q: Query): Listing {
   const repo = vm.snapshot.status.repositories.find((r) => r.repository === q.repo);
-  if (repo) {
-    const values: Record<string, string | number> = {
-      "Open PRs": repo.prCount,
-      "Ready PRs": repo.readyCount,
-      "Waiting PRs": repo.waitingCount,
-      "Blocked PRs": repo.blockedCount,
-      "CI regressions": repo.ciRegressions.length,
-      "Ready issues": issueCount(repo),
-      "PR limit": `${repo.maxConcurrent}${repo.defaultLimit ? " (default)" : ""}`,
-      "Claimed / available": `${repo.activeWipSlots} active / ${Math.max(0, repo.maxConcurrent - repo.activeWipSlots)} available`,
-      "Oldest PR": duration(repo.oldestPrAgeMs ?? null),
-    };
+  if (!repo) {
     return {
       title: "Repository metrics",
       columns: ["Metric", { label: "Value", align: "end" }],
-      rows: Object.entries(values).map(([id, value]) => ({
-        id,
-        cells: [id, value],
-        fields: { Metric: id, Value: value, Observed: repo.observedAt },
-      })),
+      rows: [],
+      empty: "No metrics reported for this repository.",
     };
   }
+  const values: readonly (readonly [string, string | number | ReturnType<typeof rawCell>])[] = [
+    ["Open PRs", repo.prCount],
+    ["Ready PRs", repo.readyCount],
+    ["Waiting PRs", repo.waitingCount],
+    ["Blocked PRs", repo.blockedCount],
+    ["CI regressions", repo.ciRegressions.length],
+    ["Ready issues", issueCount(repo)],
+    ["PR limit", `${repo.maxConcurrent}${repo.defaultLimit ? " (default)" : ""}`],
+    [
+      "Claimed / available",
+      `${repo.activeWipSlots} active / ${Math.max(0, repo.maxConcurrent - repo.activeWipSlots)} available`,
+    ],
+    ["Oldest PR", duration(repo.oldestPrAgeMs ?? null)],
+    ["Observed", rawCell(renderTimeTag(repo.observedAt, "Not recorded"), repo.observedAt)],
+  ];
   return {
-    title: "KPI metrics",
-    columns: ["Metric", { label: "Current", align: "end" }, "Details"],
-    rows: vm.kpiCards.map((k) => ({
-      id: k.id,
-      cells: [k.label, k.primaryValue, k.detail],
+    title: "Repository metrics",
+    columns: ["Metric", { label: "Value", align: "end" }],
+    rows: values.map(([id, value]) => ({
+      id,
+      cells: [id, value],
       fields: {
-        Measure: k.id,
-        Current: k.primaryValue,
-        Details: k.detail,
-        Observed: vm.observedAt,
+        Metric: id,
+        Value: typeof value === "object" ? (value.searchText ?? "") : value,
+        Observed: repo.observedAt,
       },
     })),
   };
@@ -164,6 +211,7 @@ function limits(vm: Model, q: Query): Listing {
   const entries = Object.entries(waste.maxTurnsByRepo ?? {})
     .filter(([k]) => inScope(q, k))
     .sort((a, b) => b[1].costUsd - a[1].costUsd);
+  const maxCost = Math.max(0.01, ...entries.map(([, item]) => item.costUsd));
   return {
     title: "Turn limits",
     columns: [
@@ -177,19 +225,25 @@ function limits(vm: Model, q: Query): Listing {
     empty: "No turn-limit breakdown available for this scope.",
     rows: entries.map(([id, item]) => ({
       id,
-      cells: [shortName(vm, id), formatGroupedInt(item.count), formatUsd(item.costUsd)],
+      cells: [
+        rawCell(`<span class="repo-cell">${esc(shortName(vm, id))}</span>`, shortName(vm, id)),
+        formatGroupedInt(item.count),
+        renderCostCell(item.costUsd, maxCost, shortName(vm, id), "warn"),
+      ],
       fields: {
         Repository: id,
         Runs: formatGroupedInt(item.count),
         "Cost (USD)": formatUsd(item.costUsd),
       },
-      links: `<a href="${target(q, "diagnostics", { tab: "traces", repo: id })}">View traces</a>`,
+      links: `<a class="action-link" href="${target(q, "diagnostics", { tab: "traces", repo: id })}">View traces</a>`,
     })),
   };
 }
 
 function workflows(vm: Model, q: Query): Listing {
   const spend = vm.spendBreakdown;
+  const sorted = [...spend.spendByLane].sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs);
+  const maxCost = Math.max(0.01, ...sorted.map((l) => l.costUsd));
   return {
     title: "Spend by workflow",
     columns: [
@@ -203,30 +257,30 @@ function workflows(vm: Model, q: Query): Listing {
     filter: "Category",
     group: "Activity",
     note: `${formatUsd(spend.totalCostUsd)} in reported usage. Select a workflow for grouped token counts.`,
-    rows: [...spend.spendByLane]
-      .sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs)
-      .map((l) => ({
-        id: l.lane,
-        filter: categoryLabel(l.category),
-        group: l.costUsd > 0 ? "With cost" : "No cost reported",
-        cells: [
-          l.lane,
-          categoryLabel(l.category),
-          formatGroupedInt(l.runs),
-          l.failedRuns > 0 ? badge(l.failedRuns, "danger") : 0,
-          l.maxTurnsCount > 0 ? badge(l.maxTurnsCount, "warn") : 0,
-          formatUsd(l.costUsd),
-        ],
-        fields: {
-          Workflow: l.lane,
-          "Input tokens": formatGroupedInt(l.inputTokens),
-          "Output tokens": formatGroupedInt(l.outputTokens),
-          "Cache reads": formatGroupedInt(l.cacheReadTokens),
-          "Cache writes": formatGroupedInt(l.cacheCreationTokens),
-          "Cost (USD)": formatUsd(l.costUsd),
-        },
-        links: `<a href="${target(q, "diagnostics", { tab: "traces", q: l.lane })}">Search traces</a>`,
-      })),
+    rows: sorted.map((l) => ({
+      id: l.lane,
+      filter: categoryLabel(l.category),
+      group: l.costUsd > 0 ? "With cost" : "No cost reported",
+      cells: [
+        l.lane,
+        categoryLabel(l.category),
+        formatGroupedInt(l.runs),
+        l.failedRuns > 0 ? rawCell(renderBadge(l.failedRuns, "danger"), String(l.failedRuns)) : 0,
+        l.maxTurnsCount > 0
+          ? rawCell(renderBadge(l.maxTurnsCount, "warn"), String(l.maxTurnsCount))
+          : 0,
+        renderCostCell(l.costUsd, maxCost, l.lane),
+      ],
+      fields: {
+        Workflow: l.lane,
+        "Input tokens": formatGroupedInt(l.inputTokens),
+        "Output tokens": formatGroupedInt(l.outputTokens),
+        "Cache reads": formatGroupedInt(l.cacheReadTokens),
+        "Cache writes": formatGroupedInt(l.cacheCreationTokens),
+        "Cost (USD)": formatUsd(l.costUsd),
+      },
+      links: `<a class="action-link" href="${target(q, "diagnostics", { tab: "traces", q: l.lane })}">Search traces</a>`,
+    })),
   };
 }
 
@@ -235,74 +289,56 @@ function costBy(vm: Model, q: Query): Listing {
   const isModel = q.tab === "models";
   const label = isModel ? "Model" : "Credential";
   const data = isModel ? spend.spendByModel : spend.spendByCredential;
+  const sorted = Object.entries(data).sort((a, b) => b[1].costUsd - a[1].costUsd);
+  const maxCost = Math.max(0.01, ...sorted.map(([, v]) => v.costUsd));
   return {
     title: isModel ? "Spend by model" : "Spend by credential",
     columns: [label, { label: "Runs", align: "end" }, { label: "Cost (USD)", align: "end" }],
     note: `${formatUsd(spend.totalCostUsd)} in reported usage across all repositories.`,
-    rows: Object.entries(data)
-      .sort((a, b) => b[1].costUsd - a[1].costUsd)
-      .map(([id, v]) => ({
-        id,
-        cells: [id, formatGroupedInt(v.runs), formatUsd(v.costUsd)],
-        fields: {
-          [label]: id,
-          Runs: formatGroupedInt(v.runs),
-          "Cost (USD)": formatUsd(v.costUsd),
-          ...(isModel ? {} : { Handoffs: spend.spendByCredential[id]?.handoffs ?? "Unknown" }),
-        },
-      })),
+    rows: sorted.map(([id, v]) => ({
+      id,
+      cells: [id, formatGroupedInt(v.runs), renderCostCell(v.costUsd, maxCost, id)],
+      fields: {
+        [label]: id,
+        Runs: formatGroupedInt(v.runs),
+        "Cost (USD)": formatUsd(v.costUsd),
+        ...(isModel ? {} : { Handoffs: spend.spendByCredential[id]?.handoffs ?? "Not recorded" }),
+      },
+    })),
   };
 }
 
-function renderSubTabs(
-  q: Query,
-  hub: "delivery" | "spend",
-  tabs: readonly { readonly id: string; readonly label: string }[],
-): string {
-  return `<div class="tabs" role="tablist" aria-label="Section tabs">${tabs
-    .map(
-      (t) =>
-        `<a class="tab-btn" role="tab" href="${target(q, hub, { tab: t.id })}" aria-selected="${q.tab === t.id}">${esc(t.label)}</a>`,
-    )
-    .join("")}</div>`;
-}
-
 export function renderDeliveryHub(vm: Model, q: Query): string {
-  const tabs = [
-    { id: "targets", label: "Exit targets" },
-    { id: "activity", label: "Stage activity" },
-    { id: "metrics", label: "KPI scorecard" },
-  ];
-  const spendStrip = `<div class="card between" data-section="spend-waste"><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)}</div><a href="${target(q, "spend", { tab: "workflows" })}">Spend &amp; waste <span aria-hidden="true">→</span></a></div>`;
-  const dodSection = renderDodScorecardSection(vm.dodScorecard);
+  const activeTab = q.tab === "activity" || q.tab === "metrics" ? q.tab : "targets";
+  const spendStrip = `<div class="card between" data-section="spend-waste"><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)}</div><a class="btn btn-ghost btn-sm" href="${target(q, "spend", { tab: "workflows" })}">Spend &amp; waste <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`;
 
   let body: string;
-  if (q.tab === "activity") {
-    body = `${dodSection}<div class="card stack-sm"><h2>Pipeline volume</h2>${renderStagePipelineBars(vm.stages)}</div>${renderListing(q, activity(vm, q))}${spendStrip}`;
-  } else if (q.tab === "metrics") {
-    body = `${dodSection}<div class="cards-grid">${vm.kpiCards.map(renderKpiCard).join("")}</div>${renderListing(q, metrics(vm, q))}${spendStrip}`;
+  if (activeTab === "activity") {
+    const stageCards = vm.stages.map(renderStageDurationCard).join("");
+    body = `<div class="card stack-sm"><h2>Pipeline volume</h2>${renderStagePipelineBars(vm.stages)}</div><div class="stage-grid">${stageCards}</div>${renderListing(q, activity(vm, q))}${spendStrip}`;
+  } else if (activeTab === "metrics") {
+    body = q.repo
+      ? `${renderListing(q, repoMetrics(vm, q))}${spendStrip}`
+      : `<div class="kpi-grid">${vm.kpiCards.map(renderKpiCard).join("")}</div>${spendStrip}`;
   } else {
-    body = `${dodSection}${renderListing(q, targets(vm))}${spendStrip}`;
+    body = `${renderDodScorecardSection(vm.dodScorecard)}${spendStrip}`;
   }
 
-  return `<div class="between"><div><h1>Delivery &amp; Trends</h1><p class="muted">Delivery exit criteria, 7-stage lifecycle activity, and KPI trends</p></div>${renderSubTabs(q, "delivery", tabs)}</div>${body}`;
+  const observed = renderTimeTag(vm.observedAt, "Not recorded");
+  return `<div class="section-head"><div><h1>Delivery &amp; Trends</h1><p class="muted">Delivery exit criteria, 7-stage lifecycle activity, and KPI trends · Observed ${observed}</p></div>${renderSubTabs("delivery", activeTab, q)}</div>${body}`;
 }
 
 export function renderSpendHub(vm: Model, q: Query): string {
-  const tabs = [
-    { id: "workflows", label: "By workflow" },
-    { id: "limits", label: "Turn limits" },
-    { id: "models", label: "By model" },
-    { id: "credentials", label: "By credential" },
-  ];
+  const activeTab =
+    q.tab === "limits" || q.tab === "models" || q.tab === "credentials" ? q.tab : "workflows";
   const listing =
-    q.tab === "limits"
+    activeTab === "limits"
       ? limits(vm, q)
-      : q.tab === "models" || q.tab === "credentials"
+      : activeTab === "models" || activeTab === "credentials"
         ? costBy(vm, q)
         : workflows(vm, q);
   const fleetNote = q.repo
     ? `<span class="badge badge-neutral">Fleet-wide spend · scope preserved (${esc(shortName(vm, q.repo))})</span>`
     : "";
-  return `<div class="between"><div><h1>Spend &amp; Waste</h1><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)} ${fleetNote}</div></div>${renderSubTabs(q, "spend", tabs)}</div><div data-section="spend-waste" class="stack-md">${renderSpendSummaryBento(vm.spendBreakdown, vm.wasteSummary)}${renderListing(q, listing)}</div>`;
+  return `<div class="section-head"><div><h1>Spend &amp; Waste</h1><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)} ${fleetNote}</div></div>${renderSubTabs("spend", activeTab, q)}</div><div data-section="spend-waste" class="stack-md">${renderSpendSummaryBento(vm.spendBreakdown, vm.wasteSummary)}${renderListing(q, listing)}</div>`;
 }

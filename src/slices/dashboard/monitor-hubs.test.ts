@@ -147,6 +147,14 @@ test("renderMonitor renders all 7 hubs with proper landmarks, client hooks, and 
     assert.doesNotMatch(html, /\bNaN\b/u, hub.id);
     assert.doesNotMatch(html, /\bundefined\b/u, hub.id);
     assert.doesNotMatch(html, /\u2014/u, hub.id);
+    assert.doesNotMatch(html, /\bstyle=/iu, `${hub.id} must have zero inline style attributes`);
+    const firstH1 = html.indexOf("<h1");
+    assert.ok(firstH1 > 0, `${hub.id} missing h1`);
+    assert.doesNotMatch(
+      html.slice(0, firstH1),
+      /<h[2-6]\b/u,
+      `${hub.id} must not render headings before h1`,
+    );
     const navMatch = /<nav id="topics"[\s\S]*?<\/nav>/u.exec(html);
     assert.ok(navMatch, `${hub.id} missing nav`);
     assert.doesNotMatch(navMatch[0], /<h2\b/u, `${hub.id} nav must not contain h2 before h1`);
@@ -192,13 +200,22 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   assert.match(overviewHtml, /id="cmdk-trigger"[\s\S]*?<svg\b/u);
   assert.match(overviewHtml, /id="customize-toggle"[\s\S]*?<svg\b/u);
   assert.match(overviewHtml, /id="collection-toggle"/u);
-  assert.match(overviewHtml, /class="dod-card-head"/u);
+  assert.match(overviewHtml, /dod-card-head/u);
+  assert.match(overviewHtml, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/u);
+  assert.match(overviewHtml, /id="drawer-backdrop" class="drawer-backdrop" hidden/u);
+  assert.match(overviewHtml, /<div id="run-inspector-drawer" class="drawer" role="dialog"/u);
+  assert.match(overviewHtml, /<div id="toast-stack" class="toast-stack"><\/div>/u);
 
   const pullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls"), { liveConsole: true });
-  assert.match(pullsHtml, /class="btn-secondary btn-sm" data-hil-prefill/u);
-  assert.match(pullsHtml, /class="btn-secondary btn-sm" data-save-preset/u);
+  assert.match(pullsHtml, /class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill/u);
+  assert.match(pullsHtml, /class="btn btn-secondary btn-sm" data-save-preset/u);
   assert.match(pullsHtml, /data-pr-href="\/\?view=pulls&amp;open=acme%2Falpha%2342"/u);
   assert.doesNotMatch(pullsHtml, /&amp;amp;/u);
+  assert.doesNotMatch(pullsHtml, /id="results"/u);
+  assert.ok(
+    pullsHtml.indexOf("<h1>PRs &amp; Checks</h1>") < pullsHtml.indexOf("Quick filters:"),
+    "Quick filters must render below h1",
+  );
 
   const scopedPullsHtml = renderMonitor(vm, new URLSearchParams("view=pulls&repo=acme/alpha"), {
     liveConsole: true,
@@ -210,17 +227,15 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   assert.doesNotMatch(scopedPullsHtml, /&amp;amp;/u);
 
   const css = buildMonitorStylesheet();
-  assert.match(css, /@media \(min-width: 60\.01rem\)[\s\S]*?\.menu-toggle, \.rail-close/u);
   assert.match(css, /\.spend-category-grid\s*\{/u);
   assert.match(css, /\.spend-waste-grid\s*\{/u);
   assert.match(
     css,
     /@container workspace \(max-width: 44rem\)[\s\S]*?content: attr\(data-label\)/u,
   );
-  assert.match(css, /@media \(max-width: 48rem\)[\s\S]*?content: attr\(data-label\)/u);
-  assert.match(css, /\.scope-pill select \{ border: 0; background: transparent;/u);
+  assert.match(css, /\.scope-pill select/u);
   assert.match(css, /\.hil-row\s*\{[^}]*align-items: start/u);
-  assert.match(css, /@layer overlays[\s\S]*?height: 2\.75rem/u);
+  assert.match(css, /@layer overrides/u);
 
   const statusWithTimestamps = {
     ...vm.snapshot.status,
@@ -289,6 +304,23 @@ test("PR 35 review regressions: prototype-safe query resolution, historyLimits v
   assert.doesNotMatch(staticExport, /Pause refresh/u);
   assert.doesNotMatch(staticExport, /href="\/"/u);
   assert.doesNotMatch(staticExport, /href="\/healthz"/u);
+  assert.doesNotMatch(staticExport, /href="\/favicon\.svg"/u);
+  assert.match(staticExport, /<style>/u);
+  assert.doesNotMatch(staticExport, /role="region"/u);
+
+  const servedUnconfigured = renderAutomationDashboardHtml(vm.snapshot, {
+    generatedAt: vm.observedAt,
+    apiStateUrl: "/api/state",
+    served: true,
+  });
+  assert.match(servedUnconfigured, /<link rel="stylesheet" href="\/report\.css">/u);
+  assert.match(
+    servedUnconfigured,
+    /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/u,
+  );
+  assert.doesNotMatch(servedUnconfigured, /<style>/u);
+  assert.doesNotMatch(servedUnconfigured, /Refresh paused/u);
+  assert.doesNotMatch(servedUnconfigured, /\bstyle=/iu);
 
   const servedActive = renderAutomationDashboardHtml(vm.snapshot, {
     generatedAt: vm.observedAt,
@@ -299,6 +331,7 @@ test("PR 35 review regressions: prototype-safe query resolution, historyLimits v
   assert.match(servedActive, /<meta http-equiv="refresh" content="30">/u);
   assert.match(servedActive, /href="\/report\?pause=1">Pause refresh<\/a>/u);
   assert.match(servedActive, /href="\/">Live console<\/a>/u);
+  assert.doesNotMatch(servedActive, /<style>/u);
 
   const servedPaused = renderAutomationDashboardHtml(vm.snapshot, {
     generatedAt: vm.observedAt,

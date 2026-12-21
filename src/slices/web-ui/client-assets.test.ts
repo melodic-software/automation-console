@@ -8,14 +8,19 @@ import process from "node:process";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
+import { analyzeBottlenecks } from "../bottlenecks/index.ts";
+import { computeFleetStatus } from "../status/index.ts";
+import { queryTraces } from "../trace/index.ts";
 import { createClientAssetRouter } from "./client-assets.ts";
+import { startDashboardServer } from "./dashboard-server.ts";
 import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
 import { handleSettingsPost } from "./settings-route.ts";
 import { createSseEventHub } from "./sse-events.ts";
 
-test("client-assets serves /styles.css, /app.js, and allowlisted /app/*.js modules and blocks traversal", () => {
+test("client-assets serves /styles.css, /report.css, /favicon.svg, /noise.svg, /app.js, and allowlisted /app/*.js modules and blocks traversal", () => {
   const router = createClientAssetRouter({
     getStylesheet: () => ":root { color-scheme: dark light; }",
+    getReportStylesheet: () => "@layer report { .report-doc { margin: 0; } }",
   });
 
   const css = router.resolveAsset("/styles.css");
@@ -23,6 +28,31 @@ test("client-assets serves /styles.css, /app.js, and allowlisted /app/*.js modul
   assert.equal(css.status, 200);
   assert.equal(css.contentType, "text/css; charset=utf-8");
   assert.match(css.body, /color-scheme/u);
+
+  const reportCss = router.resolveAsset("/report.css");
+  assert.ok(reportCss);
+  assert.equal(reportCss.status, 200);
+  assert.equal(reportCss.contentType, "text/css; charset=utf-8");
+  assert.match(reportCss.body, /@layer report/u);
+
+  const favicon = router.resolveAsset("/favicon.svg");
+  assert.ok(favicon);
+  assert.equal(favicon.status, 200);
+  assert.equal(favicon.contentType, "image/svg+xml; charset=utf-8");
+  assert.match(favicon.body, /^<svg\b[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/u);
+  assert.match(favicon.body, /#5eead4/u);
+  assert.doesNotMatch(favicon.body, /<script\b|javascript:|style=|xlink:href|href="https?:/iu);
+
+  const noise = router.resolveAsset("/noise.svg");
+  assert.ok(noise);
+  assert.equal(noise.status, 200);
+  assert.equal(noise.contentType, "image/svg+xml; charset=utf-8");
+  assert.match(noise.body, /^<svg\b[^>]*viewBox="0 0 128 128"/u);
+  assert.match(
+    noise.body,
+    /<feTurbulence\b[^>]*type="fractalNoise"[^>]*baseFrequency="0\.8"[^>]*numOctaves="2"[^>]*stitchTiles="stitch"/u,
+  );
+  assert.doesNotMatch(noise.body, /<script\b|javascript:|style=|xlink:href|href="https?:/iu);
 
   const entry = router.resolveAsset("/app.js");
   assert.ok(entry);
@@ -443,5 +473,55 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
     if (prevAnchor === undefined)
       delete (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement;
     else (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement = prevAnchor;
+  }
+});
+
+test("dashboard server serves /report.css, /favicon.svg, and /noise.svg with HTTP 200 and strict CSP", async () => {
+  const observedAt = "2026-12-21T01:00:00Z";
+  const server = await startDashboardServer({
+    getSnapshot: () => ({
+      status: computeFleetStatus([], { observedAt }),
+      bottlenecks: analyzeBottlenecks({ observedAt }),
+      traces: queryTraces([], { observedAt }),
+    }),
+  });
+  try {
+    const expectedCsp =
+      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+
+    const rootRes = await fetch(`${server.url}/`);
+    assert.equal(rootRes.status, 200);
+    const rootCsp = rootRes.headers.get("content-security-policy") ?? "";
+    assert.equal(rootCsp, expectedCsp);
+    assert.doesNotMatch(rootCsp, /'unsafe-inline'/u);
+    assert.match(rootCsp, /style-src 'self';/u);
+    assert.match(rootCsp, /img-src 'self';/u);
+
+    const reportCssRes = await fetch(`${server.url}/report.css`);
+    assert.equal(reportCssRes.status, 200);
+    assert.equal(reportCssRes.headers.get("content-type"), "text/css; charset=utf-8");
+    assert.equal(reportCssRes.headers.get("content-security-policy"), expectedCsp);
+    const reportCssBody = await reportCssRes.text();
+    assert.ok(reportCssBody.length > 100);
+    assert.match(reportCssBody, /@layer/u);
+    assert.match(reportCssBody, /\.report-doc\b/u);
+
+    const faviconRes = await fetch(`${server.url}/favicon.svg`);
+    assert.equal(faviconRes.status, 200);
+    assert.equal(faviconRes.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+    assert.equal(faviconRes.headers.get("content-security-policy"), expectedCsp);
+    const faviconBody = await faviconRes.text();
+    assert.match(faviconBody, /<svg\b/u);
+    assert.doesNotMatch(faviconBody, /<script\b|javascript:|style=/iu);
+
+    const noiseRes = await fetch(`${server.url}/noise.svg`);
+    assert.equal(noiseRes.status, 200);
+    assert.equal(noiseRes.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+    assert.equal(noiseRes.headers.get("content-security-policy"), expectedCsp);
+    const noiseBody = await noiseRes.text();
+    assert.match(noiseBody, /<feTurbulence\b/u);
+    assert.doesNotMatch(noiseBody, /<script\b|javascript:|style=/iu);
+  } finally {
+    await server.close();
   }
 });

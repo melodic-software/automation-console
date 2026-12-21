@@ -4,16 +4,35 @@
  */
 
 import { escapeHtml } from "./escape.ts";
-import { formatInteger, formatUsd } from "./formatters.ts";
+import { formatCompactUsd, formatInteger, formatUsd, type MetricTone } from "./formatters.ts";
 import type { ToneKind } from "./registry-types.ts";
 
-export { formatUsd };
+export { formatCompactUsd, formatUsd };
 
-const TONE_LABELS: Readonly<Record<ToneKind, string>> = Object.freeze({
+const TONE_LABELS: Readonly<Record<MetricTone, string>> = Object.freeze({
   ok: "Healthy",
   warn: "Watch",
   danger: "Action needed",
+  info: "Info",
   neutral: "No data",
+});
+
+const STATUS_BADGE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  pass: "Pass",
+  fail: "Fail",
+  warn: "Warn",
+  info: "Info",
+  pending: "Pending",
+  ok: "Ok",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+  error: "Error",
+  skipped: "Skipped",
+  cancelled: "Cancelled",
+  running: "Running",
+  completed: "Completed",
+  failed: "Failed",
 });
 
 const CATEGORY_LABELS: Readonly<Record<string, string>> = Object.freeze({
@@ -75,8 +94,13 @@ function sentenceCase(raw: string): string {
   return `${cleaned.charAt(0).toUpperCase()}${cleaned.slice(1)}`;
 }
 
-export function toneLabel(tone: ToneKind): string {
+export function toneLabel(tone: MetricTone): string {
   return TONE_LABELS[tone];
+}
+
+export function statusBadgeLabel(raw: string): string {
+  const key = raw.trim().toLowerCase();
+  return STATUS_BADGE_LABELS[key] ?? sentenceCase(raw);
 }
 
 export function categoryLabel(category: string): string {
@@ -120,7 +144,15 @@ export function formatGroupedInt(value: number): string {
   return formatInteger(value);
 }
 
-function formatUtcDisplay(iso: string): string {
+export function formatPaginationRange(start: number, end: number, total: number): string {
+  const safeTotal = Number.isFinite(total) && total > 0 ? Math.trunc(total) : 0;
+  if (safeTotal === 0) return "0 of 0";
+  const safeStart = Math.max(1, Math.min(safeTotal, Math.trunc(start)));
+  const safeEnd = Math.max(safeStart, Math.min(safeTotal, Math.trunc(end)));
+  return `${formatInteger(safeStart)}\u2013${formatInteger(safeEnd)} of ${formatInteger(safeTotal)}`;
+}
+
+export function formatUtcDisplay(iso: string): string {
   return iso.replace("T", " ").replace(/(?:\.\d+)?Z$/u, " UTC");
 }
 

@@ -7,10 +7,12 @@
 
 import { collectionBanner, renderCollectionPopover } from "./collection-banner.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
+import { renderIcon } from "./icons.ts";
 import { hidden, type Query, target, url } from "./query.ts";
 import { ACCENT_REGISTRY, HUB_REGISTRY, OVERVIEW_WIDGET_REGISTRY } from "./registries.ts";
 import type { HubDefinition, RenderExtras } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
+import { renderSwitch } from "./ui-primitives.ts";
 
 function renderCustomizePopover(q: Query): string {
   const themeBtns = (
@@ -52,13 +54,18 @@ function renderCustomizePopover(q: Query): string {
         `<button type="button" class="seg-btn" data-pref-key="density" data-pref-value="${val}" aria-pressed="${q.density === val}">${label}</button>`,
     )
     .join("");
-  const widgets = OVERVIEW_WIDGET_REGISTRY.map(
-    (w) =>
-      `<div class="between"><label class="flex-row"><input type="checkbox" data-widget-toggle="${esc(w.id)}"${w.defaultVisible ? " checked" : ""}> ${esc(w.title)}</label><div class="flex-row"><button type="button" class="btn-ghost btn-sm" data-widget-move="up" data-widget-id="${esc(w.id)}" aria-label="Move ${esc(w.title)} up">↑</button><button type="button" class="btn-ghost btn-sm" data-widget-move="down" data-widget-id="${esc(w.id)}" aria-label="Move ${esc(w.title)} down">↓</button></div></div>`,
-  ).join("");
+  const widgets = OVERVIEW_WIDGET_REGISTRY.map((w) => {
+    const toggle = renderSwitch({
+      label: w.title,
+      checked: w.defaultVisible,
+      dataAttrs: { "widget-toggle": w.id },
+      className: "switch-row",
+    });
+    return `<div class="between">${toggle}<div class="flex-row"><button type="button" class="btn btn-ghost btn-sm" data-widget-move="up" data-widget-id="${esc(w.id)}" aria-label="Move ${esc(w.title)} up">↑</button><button type="button" class="btn btn-ghost btn-sm" data-widget-move="down" data-widget-id="${esc(w.id)}" aria-label="Move ${esc(w.title)} down">↓</button></div></div>`;
+  }).join("");
 
-  return `<div id="customize-popover" class="popover" data-popover role="dialog" aria-label="Workspace appearance and layout" hidden>
-    <div class="between"><h3>Appearance</h3><small>Saved locally</small></div>
+  return `<div id="customize-popover" class="popover" data-popover role="dialog" aria-labelledby="customize-popover-title" hidden>
+    <div class="between"><p class="pop-title" id="customize-popover-title">Appearance</p><small>Saved locally</small></div>
     <div class="pop-section"><span class="pop-label">Theme</span><div class="segmented" role="group" aria-label="Theme">${themeBtns}</div></div>
     <div class="pop-section"><span class="pop-label">Accent</span><div class="chip-group" role="group" aria-label="Accent">${accentBtns}</div></div>
     <div class="pop-section"><span class="pop-label">Signals</span><div class="segmented" role="group" aria-label="Status signals">${signalBtns}</div></div>
@@ -90,7 +97,7 @@ function renderTopBar(
         : "pulse-dot warn";
   const pillText = coll
     ? coll.state === "active"
-      ? `Live · ${Math.round(coll.pollIntervalMs / 1000)}s`
+      ? `Live · ${Math.round(coll.pollIntervalMs / 1_000)}s`
       : coll.state === "paused"
         ? "Paused"
         : "Reserve"
@@ -99,10 +106,10 @@ function renderTopBar(
   return `<header class="topbar" aria-label="Console controls">
     <div class="topbar-left">
       <button type="button" id="mobile-nav-toggle" class="btn btn-icon btn-ghost menu-toggle" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="topics">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        ${renderIcon("menu", { size: 18 })}
       </button>
       <a class="brand" href="${target(q, "overview")}">
-        <span class="brand-mark" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor"><path d="M2 2h16v4.2H2zM2 8.2h11v4.2H2zM2 14.4h6v3.6H2z"/></svg></span>
+        <span class="brand-mark" aria-hidden="true">${renderIcon("brand", { size: 14 })}</span>
         <span class="brand-text">${esc(vm.title)}</span>
       </a>
       <span class="crumb-sep" aria-hidden="true">/</span>
@@ -110,14 +117,14 @@ function renderTopBar(
       <form class="scope-pill" method="get">
         ${hidden(q, ["repo", "page", "open"])}
         <label class="sr-only" for="scope-repo-select">Repository scope</label>
-        <select id="scope-repo-select" name="repo" data-scope-select>${repoOptions}</select>
+        <select id="scope-repo-select" class="field-select" name="repo" data-scope-select>${repoOptions}</select>
         <a class="scope-clear" href="${url(q, { repo: "", page: "1", open: "" })}" data-scope-clear aria-label="Clear repository filter"${q.repo ? "" : " hidden"}>×</a>
-        <noscript><button class="btn-secondary btn-sm">Apply</button></noscript>
+        <noscript><button class="btn btn-secondary btn-sm">Apply</button></noscript>
       </form>
     </div>
     <div class="topbar-right">
-      <button type="button" id="cmdk-trigger" class="cmd-trigger" aria-label="Open command palette">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <button type="button" id="cmdk-trigger" class="cmd-trigger" aria-label="Search commands and pull requests">
+        ${renderIcon("search", { size: 16 })}
         <span class="cmd-hint-text">Search…</span>
         <kbd class="kbd cmd-kbd">⌘K</kbd>
       </button>
@@ -126,13 +133,13 @@ function renderTopBar(
           <span class="${dotCls}" aria-hidden="true"></span>
           <span class="live-pill-label">${esc(pillText)}</span>
         </button>
-        <div id="live-popover" class="popover" data-popover role="dialog" aria-label="Collection status" hidden>
+        <div id="live-popover" class="popover" data-popover role="dialog" aria-labelledby="live-popover-title" hidden>
           ${renderCollectionPopover(vm, q, extras.csrfToken)}
         </div>
       </div>
       <div class="popover-anchor">
         <button type="button" id="customize-toggle" class="btn btn-sm customize-trigger" data-popover-trigger="customize-popover" aria-expanded="false" aria-controls="customize-popover" aria-label="Customize appearance">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--surface)"/><circle cx="15" cy="17" r="2.5" fill="var(--surface)"/></svg>
+          ${renderIcon("sliders", { size: 16 })}
           <span class="customize-label">Customize</span>
         </button>
         ${renderCustomizePopover(q)}
@@ -152,9 +159,10 @@ function renderRail(vm: Model, q: Query): string {
     .map(([groupKey, heading]) => {
       const items = HUB_REGISTRY.filter((h) => h.group === groupKey)
         .map((hub) => {
-          const current = hub.id === q.hub ? ' aria-current="page"' : "";
+          const isCurrent = hub.id === q.hub;
+          const current = isCurrent ? ' aria-current="page"' : "";
           const fleetTag = hub.fleetOnly ? '<span class="badge badge-neutral">Fleet</span>' : "";
-          return `<li><a class="rail-link" href="${target(q, hub.id)}" data-hub="${hub.id}"${current}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${hub.iconSvgPath}</svg><span style="flex:1">${esc(hub.label)}</span>${fleetTag}</a></li>`;
+          return `<li><a class="rail-link" href="${target(q, hub.id)}" data-hub="${hub.id}" data-hub-label="${esc(hub.label)}"${current}>${renderIcon(hub.id, { size: 16, active: isCurrent })}<span class="rail-link-label">${esc(hub.label)}</span>${fleetTag}</a></li>`;
         })
         .join("");
       return `<div><p class="rail-group-label">${heading}</p><ul class="rail-list">${items}</ul></div>`;
@@ -172,13 +180,14 @@ function renderRail(vm: Model, q: Query): string {
     </div>
     <div class="rail-footer">
       <small>${vm.snapshot.status.repositories.length} repos · ${vm.snapshot.status.summary.totalPrs} open PRs</small>
-      <a class="btn btn-ghost btn-sm" href="/report" data-no-spa>Static report <span aria-hidden="true">↗</span></a>
+      <a class="btn btn-ghost btn-sm" href="/report" data-no-spa>Static report <span class="glyph-arrow" aria-hidden="true">↗</span></a>
     </div>
   </nav>`;
 }
 
 function renderOverlays(): string {
-  return `<aside id="run-inspector-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="inspector-title" hidden>
+  return `<div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <div id="run-inspector-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="inspector-title" hidden>
     <div class="drawer-head">
       <div>
         <h2 id="inspector-title">Run Inspector</h2>
@@ -188,8 +197,8 @@ function renderOverlays(): string {
     </div>
     <div class="drawer-toolbar">
       <div class="tabs" role="tablist" aria-label="Run inspector view">
-        <button type="button" id="inspector-tab-transcript" class="tab-btn" role="tab" aria-selected="true">Transcript</button>
-        <button type="button" id="inspector-tab-result" class="tab-btn" role="tab" aria-selected="false">Run Result</button>
+        <button type="button" id="inspector-tab-transcript" class="tab-btn" role="tab" aria-selected="true" aria-controls="inspector-body">Transcript</button>
+        <button type="button" id="inspector-tab-result" class="tab-btn" role="tab" aria-selected="false" aria-controls="inspector-body">Run Result</button>
       </div>
       <div class="flex-row">
         <button type="button" id="inspector-load-head-btn" class="btn btn-ghost btn-sm" hidden>Load from start</button>
@@ -198,7 +207,7 @@ function renderOverlays(): string {
     </div>
     <div id="inspector-filter-bar" class="drawer-toolbar">
       <label class="sr-only" for="inspector-search">Search transcript</label>
-      <input id="inspector-search" type="search" placeholder="Filter transcript lines…" style="flex:1">
+      <input id="inspector-search" class="field-input flex-grow" type="search" placeholder="Filter transcript lines…">
       <div class="chip-group" role="group" aria-label="Line kind">
         <button type="button" class="chip" data-tx-kind="all" aria-pressed="true">All</button>
         <button type="button" class="chip" data-tx-kind="error" aria-pressed="false">Errors</button>
@@ -206,14 +215,14 @@ function renderOverlays(): string {
         <button type="button" class="chip" data-tx-kind="message" aria-pressed="false">Messages</button>
       </div>
     </div>
-    <div id="inspector-body" class="drawer-body" tabindex="0"></div>
-  </aside>
+    <div id="inspector-body" class="drawer-body" role="tabpanel" aria-labelledby="inspector-tab-transcript" tabindex="0"></div>
+  </div>
 
   <dialog id="cmdk-dialog" class="modal" aria-label="Command palette">
     <div class="cmd-input-row">
       <label class="sr-only" for="cmdk-input">Search hubs, repositories, pull requests, and actions</label>
-      <input id="cmdk-input" type="search" autocomplete="off" placeholder="Jump to hub, repository, PR, or action…">
-      <button type="button" id="cmdk-close" class="btn btn-ghost btn-sm" aria-label="Close command palette">Esc</button>
+      <input id="cmdk-input" class="field-input flex-grow" type="search" autocomplete="off" placeholder="Jump to hub, repository, PR, or action…">
+      <button type="button" id="cmdk-close" class="btn btn-ghost btn-sm" aria-label="Close command palette"><span aria-hidden="true">×</span> Close</button>
     </div>
     <div id="cmdk-results" class="cmd-results" role="listbox" aria-label="Command results"></div>
   </dialog>
@@ -229,7 +238,7 @@ function renderOverlays(): string {
     </div>
   </dialog>
 
-  <div id="toast-stack" class="toast-stack" role="status" aria-live="polite"></div>`;
+  <div id="toast-stack" class="toast-stack"></div>`;
 }
 
 interface ShellDocumentInput {
@@ -258,8 +267,12 @@ export function renderShellDocument(input: ShellDocumentInput): string {
 <html lang="en" data-theme="${esc(q.theme)}" data-accent="${esc(q.accent)}" data-signals="${esc(q.signals)}" data-density="${esc(q.density)}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d1117">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8fafc">
   <title>${esc(title)}</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="${esc(styleHref)}">
   ${clientScript}
 </head>
@@ -274,6 +287,7 @@ export function renderShellDocument(input: ShellDocumentInput): string {
       <footer class="shell-footer">
         <span>${footerMode}</span>
         <div class="footer-links">
+          <button type="button" class="btn btn-ghost btn-sm" data-open-shortcuts>${renderIcon("help", { size: 14 })} Shortcuts</button>
           <a href="${target(q, "diagnostics", { tab: "sources" })}">Data sources</a>
           <a href="/report" data-no-spa>Static report</a>
           <a href="/api/state" data-no-spa>JSON API</a>

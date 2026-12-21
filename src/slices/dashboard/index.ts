@@ -14,7 +14,7 @@ export {
   renderMonitorFragment,
 } from "./monitor.ts";
 export { resolveHubRoute } from "./query.ts";
-export { HUB_REGISTRY } from "./registries.ts";
+export { HUB_LABELS, HUB_REGISTRY } from "./registries.ts";
 export {
   AI_AUXILIARY_WORKFLOW_CATEGORIES,
   AUTOMATION_LIFECYCLE_STAGES,

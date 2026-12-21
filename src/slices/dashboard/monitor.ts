@@ -7,7 +7,7 @@
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { shortName } from "./evidence.ts";
 import { parseQuery, type Query, target } from "./query.ts";
-import { FILTER_PRESET_REGISTRY, findHubDefinition } from "./registries.ts";
+import { findHubDefinition } from "./registries.ts";
 import type { RenderExtras } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderShellDocument } from "./shell.ts";
@@ -40,20 +40,6 @@ function buildIncompleteWarning(vm: Model, q: Query): string {
   return `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${extra}. Counts may be partial or stale. <a href="${target(q, "diagnostics", { tab: "collection" })}">Inspect collection</a></p>`;
 }
 
-function renderQuickPresets(q: Query): string {
-  const presets = FILTER_PRESET_REGISTRY.filter(
-    (p) => p.hub === q.hub && (p.tab === undefined || p.tab === q.tab),
-  );
-  if (presets.length === 0) return "";
-  const chips = presets
-    .map((p) => {
-      const href = target(q, p.hub, { tab: p.tab ?? q.tab, ...p.patch });
-      return `<a class="preset-chip" href="${href}">${esc(p.label)}</a>`;
-    })
-    .join("");
-  return `<div class="chip-group" aria-label="Quick presets"><span class="muted">Quick filters:</span>${chips}</div>`;
-}
-
 function renderMainContent(
   vm: Model,
   q: Query,
@@ -72,9 +58,8 @@ function renderMainContent(
     const missing = `<h1>Repository unavailable</h1><p class="empty-state">${esc(q.repo)} is missing from this snapshot. <a href="${target(q, q.hub, { repo: "" })}">Show all repositories</a></p>`;
     return { hub, title, mainHtml: warning + missing };
   }
-  const presets = renderQuickPresets(q);
   const hubHtml = hub.render(vm, q, extras);
-  return { hub, title, mainHtml: warning + presets + hubHtml };
+  return { hub, title, mainHtml: warning + hubHtml };
 }
 
 export function renderMonitorFragment(

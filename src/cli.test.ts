@@ -253,7 +253,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
     const dashSingleSpan = await runCli(["dashboard", "--input", singleSpanPath]);
     assert.equal(dashSingleSpan.exitCode, 0);
     assert.match(dashSingleSpan.stdout, /automation\.pr-pipeline/u);
-    assert.match(dashSingleSpan.stdout, /1 spans/u);
+    assert.match(dashSingleSpan.stdout, /1 span\b/u);
 
     const dashLiveRepoWithTelemetry = await runCli(
       ["dashboard", "--repo", "org/app", "--telemetry", telemetryPath],

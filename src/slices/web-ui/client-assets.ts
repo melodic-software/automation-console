@@ -1,6 +1,7 @@
 /**
- * Allowlisted static asset router for `/styles.css`, `/app.js`, and modular native browser ESM
- * modules under `/app/*.js` with `realpathSync` containment and in-memory caching.
+ * Allowlisted static asset router for `/styles.css`, `/report.css`, `/favicon.svg`,
+ * `/noise.svg`, `/app.js`, and modular native browser ESM modules under `/app/*.js`
+ * with `realpathSync` containment and in-memory caching.
  */
 
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -10,7 +11,16 @@ const DEFAULT_CLIENT_DIR = path.resolve(import.meta.dirname, "client");
 const CSS_TYPE = "text/css; charset=utf-8";
 const JS_TYPE = "application/javascript; charset=utf-8";
 const JSON_TYPE = "application/json; charset=utf-8";
+const SVG_TYPE = "image/svg+xml; charset=utf-8";
 const APP_ENTRY_SCRIPT = 'import { bootConsole } from "/app/main.js";\nbootConsole();\n';
+const FAVICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><rect x="1" y="1" width="30" height="30" rx="7" fill="#0d1117" stroke="#225e52" stroke-width="1.5"/><rect x="7" y="7" width="18" height="4.5" rx="1.2" fill="#5eead4"/><rect x="7" y="13.75" width="12.5" height="4.5" rx="1.2" fill="#5eead4"/><rect x="7" y="20.5" width="7" height="4.5" rx="1.2" fill="#5eead4"/></svg>\n';
+const NOISE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" stitchTiles="stitch"/></filter><rect width="128" height="128" filter="url(#n)"/></svg>\n';
+const STATIC_SVG_ASSETS: ReadonlyMap<string, string> = new Map([
+  ["/favicon.svg", FAVICON_SVG],
+  ["/noise.svg", NOISE_SVG],
+]);
 
 const ALLOWED_CLIENT_MODULES: ReadonlySet<string> = new Set([
   "main.js",
@@ -30,6 +40,7 @@ interface ClientAssetResponse {
 
 interface ClientAssetRouterOptions {
   readonly getStylesheet?: (() => string) | undefined;
+  readonly getReportStylesheet?: (() => string) | undefined;
   readonly clientDir?: string | undefined;
 }
 
@@ -67,12 +78,14 @@ function resolveRealClientDir(rawDir: string): string | null {
 }
 
 /**
- * Create an explicit allowlisted asset router serving `/styles.css`, `/app.js`, and `/app/<module>.js`.
+ * Create an explicit allowlisted asset router serving `/styles.css`, `/report.css`,
+ * `/favicon.svg`, `/noise.svg`, `/app.js`, and `/app/<module>.js`.
  */
 export function createClientAssetRouter(options: ClientAssetRouterOptions = {}): ClientAssetRouter {
   const clientDir = options.clientDir ?? DEFAULT_CLIENT_DIR;
   const cache = new Map<string, string>();
   const getStylesheet = options.getStylesheet ?? (() => "");
+  const getReportStylesheet = options.getReportStylesheet ?? (() => "");
 
   const readClientModule = (moduleName: string): string | null => {
     const cached = cache.get(moduleName);
@@ -93,6 +106,13 @@ export function createClientAssetRouter(options: ClientAssetRouterOptions = {}):
   const resolveAsset = (pathname: string): ClientAssetResponse | null => {
     if (pathname === "/styles.css") {
       return { status: 200, contentType: CSS_TYPE, body: getStylesheet() };
+    }
+    if (pathname === "/report.css") {
+      return { status: 200, contentType: CSS_TYPE, body: getReportStylesheet() };
+    }
+    const svg = STATIC_SVG_ASSETS.get(pathname);
+    if (svg !== undefined) {
+      return { status: 200, contentType: SVG_TYPE, body: svg };
     }
     if (pathname === "/app.js") {
       return { status: 200, contentType: JS_TYPE, body: APP_ENTRY_SCRIPT };

@@ -1,6 +1,6 @@
 /**
  * Pure KPI scorecard card builder for the automation-console HTML dashboard.
- * Zero I/O. Derives all 10 scorecard metrics from canonical `KpiRollup`, `FleetStatusReport`, and `RateLimitBudgetState`.
+ * Zero I/O. Derives scorecard metrics from canonical `KpiRollup`, `FleetStatusReport`, and `RateLimitBudgetState`.
  */
 
 import {
@@ -8,375 +8,389 @@ import {
   LEAD_TIME_HIGH_MS,
   LEAD_TIME_WARN_MS,
 } from "../../shared/thresholds.ts";
+import { pluralize } from "./copy-vocabulary.ts";
 import {
   formatCompactCount,
+  formatCompactUsd,
   formatDurationMs,
   formatPercent,
   type KpiCardViewModel,
   type MetricTone,
   type NormalizedDashboardSnapshot,
+  type SparklineUnit,
 } from "./formatters.ts";
 
-/**
- * Build ordered KPI cards covering E2E lead time, autonomous merge share, WIP/CONWIP,
- * CI hold churn, merge-queue evictions, token usage, perf budget, open PRs/blockers,
- * rate-limit headroom, and workflow skip/repeat rate.
- */
-export function buildKpiCards(snapshot: NormalizedDashboardSnapshot): readonly KpiCardViewModel[] {
-  const kpi = snapshot.bottlenecks.kpiRollup;
-  const status = snapshot.status;
-  const budget = snapshot.budget;
-  const history = snapshot.history;
+interface CardExtras {
+  readonly tone: MetricTone;
+  readonly ratio: number | null;
+  readonly sparkline?: readonly number[];
+  readonly sparklineUnit?: SparklineUnit;
+  readonly stackedSegments?: KpiCardViewModel["stackedSegments"];
+}
 
-  const totalActiveWip = status.repositories.reduce((sum, r) => sum + r.activeWipSlots, 0);
-  const totalMaxWip = status.repositories.reduce((sum, r) => sum + r.maxConcurrent, 0);
-  const wipRatio =
-    kpi.concurrencySaturation.samples > 0
-      ? kpi.concurrencySaturation.avgUtilization
-      : totalMaxWip > 0
-        ? Math.min(1, totalActiveWip / totalMaxWip)
-        : 0;
+function card(
+  id: string,
+  label: string,
+  primaryValue: string,
+  detail: string,
+  ex: CardExtras,
+): KpiCardViewModel {
+  return Object.freeze({
+    id,
+    label,
+    primaryValue,
+    detail,
+    tone: ex.tone,
+    ratio: ex.ratio,
+    sparkline: Object.freeze(ex.sparkline ?? []),
+    ...(ex.sparklineUnit ? { sparklineUnit: ex.sparklineUnit } : {}),
+    ...(ex.stackedSegments ? { stackedSegments: ex.stackedSegments } : {}),
+  });
+}
 
-  const leadSpark = history
+function buildLeadTimeCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const lead = snapshot.bottlenecks.kpiRollup.e2eLeadTime;
+  const spark = snapshot.history
     .map((h) => h.e2eLeadTime.p90Ms ?? h.e2eLeadTime.p50Ms)
     .filter((v): v is number => typeof v === "number");
-  const autoSpark = history
+  const tone: MetricTone =
+    lead.count === 0 || lead.p90Ms === null
+      ? "neutral"
+      : lead.p90Ms > LEAD_TIME_HIGH_MS
+        ? "danger"
+        : lead.p90Ms > LEAD_TIME_WARN_MS
+          ? "warn"
+          : "ok";
+  return card(
+    "e2e-lead-time",
+    "End-to-end lead time (p50 / p90)",
+    lead.count > 0
+      ? `${formatDurationMs(lead.p50Ms)} / ${formatDurationMs(lead.p90Ms)}`
+      : "No data yet",
+    lead.count > 0
+      ? `${pluralize(lead.count, "merged PR")} · min ${formatDurationMs(lead.minMs)} · max ${formatDurationMs(lead.maxMs)}`
+      : "No merged PR samples recorded yet",
+    {
+      tone,
+      ratio:
+        lead.count > 0 && lead.p90Ms !== null ? Math.min(1, lead.p90Ms / LEAD_TIME_HIGH_MS) : null,
+      sparkline: spark,
+      sparklineUnit: "ms",
+    },
+  );
+}
+
+function autoMergeTone(
+  eligible: number,
+  share: number,
+  revertRate: number,
+  reverted: number,
+): MetricTone {
+  if (eligible === 0) return "neutral";
+  if (revertRate >= 0.02) return "danger";
+  if (share >= DOD_AUTONOMOUS_MERGE_MIN) return reverted > 0 ? "warn" : "ok";
+  return share >= 0.8 ? "warn" : "danger";
+}
+
+function buildAutonomousMergeCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const auto = snapshot.bottlenecks.kpiRollup.autonomousMerge;
+  const rev = snapshot.bottlenecks.kpiRollup.postMergeRevert;
+  const spark = snapshot.history
     .filter((h) => h.autonomousMerge.laneEligibleMerges > 0)
     .map((h) => h.autonomousMerge.laneEligibleAutonomousMergeShare);
-  const wipSpark = history
+  const value =
+    auto.laneEligibleMerges > 0
+      ? formatPercent(auto.laneEligibleAutonomousMergeShare)
+      : auto.totalMerges > 0
+        ? "0 lane-eligible"
+        : "No data yet";
+  const detail =
+    auto.totalMerges > 0
+      ? `${auto.laneEligibleAutonomousMerges}/${auto.laneEligibleMerges} lane-eligible auto · ${formatPercent(auto.autonomousMergeShare)} all PRs · ${pluralize(rev.revertedMerges, "revert")}`
+      : "No merges recorded yet";
+  const tone = autoMergeTone(
+    auto.laneEligibleMerges,
+    auto.laneEligibleAutonomousMergeShare,
+    rev.revertRate,
+    rev.revertedMerges,
+  );
+  return card("autonomous-merge", "Autonomous Merge Share", value, detail, {
+    tone,
+    ratio: auto.laneEligibleMerges > 0 ? auto.laneEligibleAutonomousMergeShare : null,
+    sparkline: spark,
+    sparklineUnit: "ratio",
+  });
+}
+
+function wipTone(hasData: boolean, satRate: number, ratio: number): MetricTone {
+  if (!hasData) return "neutral";
+  if (satRate > 0.5 || ratio >= 0.9) return "danger";
+  return ratio >= 0.75 ? "warn" : "ok";
+}
+
+function buildWipCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const sat = snapshot.bottlenecks.kpiRollup.concurrencySaturation;
+  const repos = snapshot.status.repositories;
+  const active = repos.reduce((sum, r) => sum + r.activeWipSlots, 0);
+  const max = repos.reduce((sum, r) => sum + r.maxConcurrent, 0);
+  const ratio = sat.samples > 0 ? sat.avgUtilization : max > 0 ? Math.min(1, active / max) : 0;
+  const hasData = sat.samples > 0 || max > 0;
+  const spark = snapshot.history
     .filter((h) => h.concurrencySaturation.samples > 0)
     .map((h) => h.concurrencySaturation.avgUtilization);
-  const churnSpark = history
+  const detail = hasData
+    ? sat.samples > 0
+      ? `Avg ${formatPercent(sat.avgUtilization)} · ${active}/${max} slots · ${formatPercent(sat.saturationRate)} saturated`
+      : `${active}/${max} open PRs against limit (includes drafts)`
+    : "No repositories tracked yet";
+  return card(
+    "wip-conwip",
+    "PRs relative to limits",
+    hasData ? formatPercent(ratio) : "No data yet",
+    detail,
+    {
+      tone: wipTone(hasData, sat.saturationRate, ratio),
+      ratio: hasData ? ratio : null,
+      sparkline: spark,
+      sparklineUnit: "ratio",
+    },
+  );
+}
+
+function buildChurnCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const churn = snapshot.bottlenecks.kpiRollup.prCiHoldChurn;
+  const hasData = churn.totalPrs > 0 || churn.ciHoldEvents > 0;
+  const spark = snapshot.history
     .filter((h) => h.prCiHoldChurn.totalPrs > 0 || h.prCiHoldChurn.ciHoldEvents > 0)
     .map((h) => h.prCiHoldChurn.churnRate);
-  const mqSpark = history
+  const tone: MetricTone = hasData
+    ? churn.ciHoldEvents === 0
+      ? "ok"
+      : churn.churnRate >= 1
+        ? "danger"
+        : "warn"
+    : "neutral";
+  return card(
+    "ci-hold-churn",
+    "Repeated CI holds",
+    hasData ? pluralize(churn.ciHoldEvents, "hold") : "No data yet",
+    hasData
+      ? `${pluralize(churn.rechecksAfterHold, "recheck")} · avg ${churn.churnRate.toFixed(2)} holds/PR across ${pluralize(churn.totalPrs, "PR")}`
+      : "No CI holds recorded yet",
+    {
+      tone,
+      ratio: hasData && churn.totalPrs > 0 ? Math.min(1, churn.churnRate) : null,
+      sparkline: spark,
+    },
+  );
+}
+
+function buildMergeQueueCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const mq = snapshot.bottlenecks.kpiRollup.mergeQueue;
+  const spark = snapshot.history
     .filter((h) => h.mergeQueue.enqueuedCount > 0)
     .map((h) => h.mergeQueue.evictionRate);
-  const tokenSpark = history
+  const tone: MetricTone =
+    mq.enqueuedCount === 0
+      ? "neutral"
+      : mq.evictionRate > 0.25
+        ? "danger"
+        : mq.evictedCount > 0
+          ? "warn"
+          : "ok";
+  return card(
+    "merge-queue",
+    "Merge-Queue Eviction Rate",
+    mq.enqueuedCount > 0 ? formatPercent(mq.evictionRate) : "No data yet",
+    mq.enqueuedCount > 0
+      ? `${mq.evictedCount}/${mq.enqueuedCount} evicted · residency p50 ${formatDurationMs(mq.residencyP50Ms)} / p90 ${formatDurationMs(mq.residencyP90Ms)}`
+      : "No merge-queue events recorded yet",
+    {
+      tone,
+      ratio: mq.enqueuedCount > 0 ? mq.evictionRate : null,
+      sparkline: spark,
+      sparklineUnit: "ratio",
+    },
+  );
+}
+
+function buildTokenUsageCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const tok = snapshot.bottlenecks.kpiRollup.tokenUsage;
+  const waste = snapshot.bottlenecks.kpiRollup.wasteSummary;
+  const total = tok.totalInputTokens + tok.totalOutputTokens;
+  const cacheCreate = tok.totalCacheCreationTokens ?? 0;
+  const reasoning = tok.totalReasoningTokens ?? 0;
+  const metered = tok.meteredCostUsd ?? tok.totalCostUsd;
+  const oauth = tok.subscriptionIncludedCostUsd ?? 0;
+  const hasData =
+    total > 0 ||
+    tok.totalCacheReadTokens > 0 ||
+    cacheCreate > 0 ||
+    reasoning > 0 ||
+    tok.totalCostUsd > 0;
+  const hasWaste = (waste?.maxTurnsCount ?? 0) > 0 || (waste?.fallbackHandoffCount ?? 0) > 0;
+  const spark = snapshot.history
     .map((h) => h.tokenUsage.totalInputTokens + h.tokenUsage.totalOutputTokens)
     .filter((v) => v > 0);
+  const parts = [
+    `In ${formatCompactCount(tok.totalInputTokens)}`,
+    `Out ${formatCompactCount(tok.totalOutputTokens)}`,
+    ...(reasoning > 0 ? [`Reasoning ${formatCompactCount(reasoning)}`] : []),
+    `Cache read ${formatCompactCount(tok.totalCacheReadTokens)}`,
+    `Cache write ${formatCompactCount(cacheCreate)}`,
+    `${formatCompactUsd(tok.totalCostUsd)} (Metered ${formatCompactUsd(metered)} · OAuth ${formatCompactUsd(oauth)})`,
+  ];
+  return card(
+    "token-usage",
+    "Token Usage",
+    hasData ? `${formatCompactCount(total)} tokens` : "No data yet",
+    hasData ? parts.join(" · ") : "No token usage recorded yet",
+    {
+      tone: hasData ? (hasWaste ? "warn" : "ok") : "neutral",
+      ratio: tok.peakRunTokens > 0 ? Math.min(1, tok.peakLegTokens / tok.peakRunTokens) : null,
+      sparkline: spark,
+      sparklineUnit: "count",
+    },
+  );
+}
 
-  const totalTokens = kpi.tokenUsage.totalInputTokens + kpi.tokenUsage.totalOutputTokens;
-  const cacheCreateTokens = kpi.tokenUsage.totalCacheCreationTokens ?? 0;
-  const reasoningTokens = kpi.tokenUsage.totalReasoningTokens ?? 0;
-  const meteredCost = kpi.tokenUsage.meteredCostUsd ?? kpi.tokenUsage.totalCostUsd;
-  const oauthSubCost = kpi.tokenUsage.subscriptionIncludedCostUsd ?? 0;
-  const hasTokenData =
-    totalTokens > 0 ||
-    kpi.tokenUsage.totalCacheReadTokens > 0 ||
-    cacheCreateTokens > 0 ||
-    reasoningTokens > 0 ||
-    kpi.tokenUsage.totalCostUsd > 0;
-  const automationCost = kpi.spendByCategory?.automation.costUsd ?? 0;
-  const evalsCost = kpi.spendByCategory?.evals.costUsd ?? 0;
-  const maintCost = kpi.spendByCategory?.maintenance.costUsd ?? 0;
-  const hasWaste =
-    (kpi.wasteSummary?.maxTurnsCount ?? 0) > 0 || (kpi.wasteSummary?.fallbackHandoffCount ?? 0) > 0;
-  const queueWait = snapshot.bottlenecks.runnerQueueWait;
-  const hasQueueData = (queueWait?.sampleCount ?? 0) > 0;
-  const queueTone: MetricTone = hasQueueData
-    ? queueWait?.sustained
-      ? "danger"
-      : (queueWait?.breachCount ?? 0) > 0
-        ? "warn"
-        : "ok"
-    : "neutral";
+function buildPerfBudgetCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const perf = snapshot.bottlenecks.kpiRollup.perfBudget;
+  const ratio =
+    perf.checksCount > 0 ? Math.max(0, Math.min(1, perf.budgetBreaches / perf.checksCount)) : null;
+  return card(
+    "perf-budget",
+    "Check duration budget",
+    perf.checksCount > 0 ? `${perf.budgetBreaches}/${perf.checksCount} breaches` : "No data yet",
+    perf.checksCount > 0
+      ? `p95 ${formatDurationMs(perf.p95DurationMs)} vs ${formatDurationMs(perf.budgetMs)} budget (${pluralize(perf.checksCount, "check")})`
+      : `Budget ${formatDurationMs(perf.budgetMs)} · no checks recorded yet`,
+    { tone: perf.checksCount === 0 ? "neutral" : perf.budgetBreaches > 0 ? "warn" : "ok", ratio },
+  );
+}
 
-  const hasChurnData = kpi.prCiHoldChurn.totalPrs > 0 || kpi.prCiHoldChurn.ciHoldEvents > 0;
-
-  const perfBreachRatio =
-    kpi.perfBudget.checksCount > 0
-      ? Math.max(0, Math.min(1, kpi.perfBudget.budgetBreaches / kpi.perfBudget.checksCount))
-      : null;
-
-  const headroomRatio =
-    budget && budget.limit !== null && budget.limit > 0 && budget.remaining !== null
-      ? Math.max(0, Math.min(1, budget.remaining / budget.limit))
-      : null;
-
-  const oldestPrAgeMs = status.repositories.reduce<number | null>((maxAge, r) => {
+function buildOpenPrsCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const { summary, repositories } = snapshot.status;
+  const findings = snapshot.bottlenecks.bottlenecks.length;
+  const hasData = summary.repoCount > 0 || summary.totalPrs > 0 || findings > 0;
+  const oldest = repositories.reduce<number | null>((maxAge, r) => {
     if (typeof r.oldestPrAgeMs === "number" && Number.isFinite(r.oldestPrAgeMs)) {
       return maxAge === null ? r.oldestPrAgeMs : Math.max(maxAge, r.oldestPrAgeMs);
     }
     return maxAge;
   }, null);
-
-  const leadTone: MetricTone =
-    kpi.e2eLeadTime.count === 0 || kpi.e2eLeadTime.p90Ms === null
-      ? "neutral"
-      : kpi.e2eLeadTime.p90Ms > LEAD_TIME_HIGH_MS
-        ? "danger"
-        : kpi.e2eLeadTime.p90Ms > LEAD_TIME_WARN_MS
-          ? "warn"
-          : "ok";
-
-  const autoTone: MetricTone =
-    kpi.autonomousMerge.laneEligibleMerges === 0
-      ? "neutral"
-      : kpi.postMergeRevert.revertRate >= 0.02
-        ? "danger"
-        : kpi.autonomousMerge.laneEligibleAutonomousMergeShare >= DOD_AUTONOMOUS_MERGE_MIN
-          ? kpi.postMergeRevert.revertedMerges > 0
-            ? "warn"
-            : "ok"
-          : kpi.autonomousMerge.laneEligibleAutonomousMergeShare >= 0.8
-            ? "warn"
-            : "danger";
-
-  const hasWipData = kpi.concurrencySaturation.samples > 0 || totalMaxWip > 0;
-  const wipTone: MetricTone = hasWipData
-    ? kpi.concurrencySaturation.saturationRate > 0.5 || wipRatio >= 0.9
+  const tone: MetricTone = hasData
+    ? summary.ciRegressions > 0 || summary.blockedPrs > 0
       ? "danger"
-      : wipRatio >= 0.75
+      : summary.waitingPrs > 0 || findings > 0
         ? "warn"
         : "ok"
     : "neutral";
-
-  const churnTone: MetricTone = hasChurnData
-    ? kpi.prCiHoldChurn.ciHoldEvents === 0
-      ? "ok"
-      : kpi.prCiHoldChurn.churnRate >= 1
-        ? "danger"
-        : "warn"
-    : "neutral";
-
-  const mqTone: MetricTone =
-    kpi.mergeQueue.enqueuedCount === 0
-      ? "neutral"
-      : kpi.mergeQueue.evictionRate > 0.25
-        ? "danger"
-        : kpi.mergeQueue.evictedCount > 0
-          ? "warn"
-          : "ok";
-
-  const perfTone: MetricTone =
-    kpi.perfBudget.checksCount === 0
-      ? "neutral"
-      : kpi.perfBudget.budgetBreaches > 0
-        ? "warn"
-        : "ok";
-
-  const hasFleetData =
-    status.summary.repoCount > 0 ||
-    status.summary.totalPrs > 0 ||
-    snapshot.bottlenecks.bottlenecks.length > 0;
-  const prTone: MetricTone = hasFleetData
-    ? status.summary.ciRegressions > 0 || status.summary.blockedPrs > 0
-      ? "danger"
-      : status.summary.waitingPrs > 0 || snapshot.bottlenecks.bottlenecks.length > 0
-        ? "warn"
-        : "ok"
-    : "neutral";
-
-  const budgetTone: MetricTone =
-    headroomRatio === null
-      ? "neutral"
-      : headroomRatio < 0.15
-        ? "danger"
-        : headroomRatio < 0.35
-          ? "warn"
-          : "ok";
-
-  const skipTone: MetricTone =
-    kpi.workflowSkipRepeat.totalRuns === 0
-      ? "neutral"
-      : kpi.workflowSkipRepeat.skipRate > 0.2 || kpi.workflowSkipRepeat.repeatRate > 0.2
-        ? "warn"
-        : "ok";
-
-  return Object.freeze([
-    Object.freeze({
-      id: "e2e-lead-time",
-      label: "End-to-end lead time (p50 / p90)",
-      primaryValue:
-        kpi.e2eLeadTime.count > 0
-          ? `${formatDurationMs(kpi.e2eLeadTime.p50Ms)} / ${formatDurationMs(kpi.e2eLeadTime.p90Ms)}`
-          : "No data yet",
-      detail:
-        kpi.e2eLeadTime.count > 0
-          ? `n=${kpi.e2eLeadTime.count}, p50 / p90, min ${formatDurationMs(kpi.e2eLeadTime.minMs)}, max ${formatDurationMs(kpi.e2eLeadTime.maxMs)} (ms/s/m/h)`
-          : "0 samples (n=0; p50 / p90; units: ms/s/m/h)",
-      tone: leadTone,
-      ratio:
-        kpi.e2eLeadTime.count > 0 && kpi.e2eLeadTime.p90Ms !== null
-          ? Math.min(1, kpi.e2eLeadTime.p90Ms / LEAD_TIME_HIGH_MS)
-          : null,
-      sparkline: Object.freeze(leadSpark),
-    }),
-    Object.freeze({
-      id: "autonomous-merge",
-      label: "Autonomous Merge Share",
-      primaryValue:
-        kpi.autonomousMerge.laneEligibleMerges > 0
-          ? formatPercent(kpi.autonomousMerge.laneEligibleAutonomousMergeShare)
-          : kpi.autonomousMerge.totalMerges > 0
-            ? "0 lane-eligible"
-            : "No data yet",
-      detail:
-        kpi.autonomousMerge.totalMerges > 0
-          ? `${kpi.autonomousMerge.laneEligibleAutonomousMerges}/${kpi.autonomousMerge.laneEligibleMerges} lane-eligible auto; all-PR ${formatPercent(kpi.autonomousMerge.autonomousMergeShare)} (${kpi.autonomousMerge.autonomousMerges}/${kpi.autonomousMerge.totalMerges}, ${kpi.autonomousMerge.humanAuthoredMerges} human-authored), ${kpi.postMergeRevert.revertedMerges} reverts (${formatPercent(kpi.postMergeRevert.revertRate)})`
-          : "0 merges recorded (n=0; unit: %; needs pr-merge telemetry)",
-      tone: autoTone,
-      ratio:
-        kpi.autonomousMerge.laneEligibleMerges > 0
-          ? kpi.autonomousMerge.laneEligibleAutonomousMergeShare
-          : null,
-      sparkline: Object.freeze(autoSpark),
-    }),
-    Object.freeze({
-      id: "wip-conwip",
-      label: "PRs relative to limits",
-      primaryValue: hasWipData ? formatPercent(wipRatio) : "No data yet",
-      detail: hasWipData
-        ? kpi.concurrencySaturation.samples > 0
-          ? `avg ${formatPercent(kpi.concurrencySaturation.avgUtilization)}, ${totalActiveWip}/${totalMaxWip} slots, sat ${formatPercent(kpi.concurrencySaturation.saturationRate)} (n=${kpi.concurrencySaturation.samples})`
-          : `${totalActiveWip}/${totalMaxWip} open PRs / limit (includes drafts and default limits)`
-        : "0 samples (n=0; units: %, slots; no repositories tracked)",
-      tone: wipTone,
-      ratio: hasWipData ? wipRatio : null,
-      sparkline: Object.freeze(wipSpark),
-    }),
-    Object.freeze({
-      id: "ci-hold-churn",
-      label: "Repeated CI holds",
-      primaryValue: hasChurnData ? `${kpi.prCiHoldChurn.ciHoldEvents} holds` : "No data yet",
-      detail: hasChurnData
-        ? `${kpi.prCiHoldChurn.rechecksAfterHold} rechecks, avg ${kpi.prCiHoldChurn.churnRate.toFixed(2)} holds/PR (n=${kpi.prCiHoldChurn.totalPrs} PRs)`
-        : "0 CI-hold samples (n=0; unit: holds/PR)",
-      tone: churnTone,
-      ratio:
-        hasChurnData && kpi.prCiHoldChurn.totalPrs > 0
-          ? Math.min(1, kpi.prCiHoldChurn.churnRate)
-          : null,
-      sparkline: Object.freeze(churnSpark),
-    }),
-    Object.freeze({
-      id: "merge-queue",
-      label: "Merge-Queue Eviction Rate",
-      primaryValue:
-        kpi.mergeQueue.enqueuedCount > 0
-          ? formatPercent(kpi.mergeQueue.evictionRate)
-          : "No data yet",
-      detail:
-        kpi.mergeQueue.enqueuedCount > 0
-          ? `${kpi.mergeQueue.evictedCount}/${kpi.mergeQueue.enqueuedCount} evicted (n=${kpi.mergeQueue.enqueuedCount}, %), residency p50 ${formatDurationMs(kpi.mergeQueue.residencyP50Ms)} / p90 ${formatDurationMs(kpi.mergeQueue.residencyP90Ms)}`
-          : "0 merge-queue events (n=0; units: %, ms/s/m/h)",
-      tone: mqTone,
-      ratio: kpi.mergeQueue.enqueuedCount > 0 ? kpi.mergeQueue.evictionRate : null,
-      sparkline: Object.freeze(mqSpark),
-    }),
-    Object.freeze({
-      id: "token-usage",
-      label: "Token Usage",
-      primaryValue: hasTokenData ? `${formatCompactCount(totalTokens)} tokens` : "No data yet",
-      detail: hasTokenData
-        ? `In ${formatCompactCount(kpi.tokenUsage.totalInputTokens)} / Out ${formatCompactCount(kpi.tokenUsage.totalOutputTokens)}${reasoningTokens > 0 ? ` / Reasoning ${formatCompactCount(reasoningTokens)}` : ""} / CacheRead ${formatCompactCount(kpi.tokenUsage.totalCacheReadTokens)} / CacheCreate ${formatCompactCount(cacheCreateTokens)} ($${kpi.tokenUsage.totalCostUsd.toFixed(4)} USD; Metered $${meteredCost.toFixed(2)} / OAuth Sub $${oauthSubCost.toFixed(2)}; Automation $${automationCost.toFixed(2)} / Evals $${evalsCost.toFixed(2)} / Maint $${maintCost.toFixed(2)}; peak ${formatCompactCount(kpi.tokenUsage.peakLegTokens)}/${formatCompactCount(kpi.tokenUsage.peakRunTokens)} tokens)`
-        : "0 token events recorded (n=0; units: tokens / USD)",
-      tone: hasTokenData ? (hasWaste ? "warn" : "ok") : "neutral",
-      ratio:
-        kpi.tokenUsage.peakRunTokens > 0
-          ? Math.min(1, kpi.tokenUsage.peakLegTokens / kpi.tokenUsage.peakRunTokens)
-          : null,
-      sparkline: Object.freeze(tokenSpark),
-    }),
-    Object.freeze({
-      id: "perf-budget",
-      label: "Check duration budget",
-      primaryValue:
-        kpi.perfBudget.checksCount > 0
-          ? `${kpi.perfBudget.budgetBreaches}/${kpi.perfBudget.checksCount} breaches`
-          : "No data yet",
-      detail:
-        kpi.perfBudget.checksCount > 0
-          ? `p95 ${formatDurationMs(kpi.perfBudget.p95DurationMs)} vs budget ${formatDurationMs(kpi.perfBudget.budgetMs)} (n=${kpi.perfBudget.checksCount}; ms/s/m/h)`
-          : `0 perf-check samples (n=0; p95; budget ${formatDurationMs(kpi.perfBudget.budgetMs)}; ms/s/m/h)`,
-      tone: perfTone,
-      ratio: perfBreachRatio,
-      sparkline: Object.freeze([]),
-    }),
-    Object.freeze({
-      id: "open-prs-blockers",
-      label: "Open PRs & Blockers",
-      primaryValue: hasFleetData
-        ? `${status.summary.totalPrs} PRs / ${snapshot.bottlenecks.bottlenecks.length} findings`
-        : "No data yet",
-      detail: hasFleetData
-        ? `${status.summary.readyPrs} ready, ${status.summary.waitingPrs} wait, ${status.summary.blockedPrs} blocked, ${status.summary.ciRegressions} CI reg (n=${status.summary.totalPrs} PRs${oldestPrAgeMs === null ? "" : `, oldest ${formatDurationMs(oldestPrAgeMs)}`})`
-        : "0 repositories monitored (n=0; units: PRs / findings)",
-      tone: prTone,
+  return card(
+    "open-prs-blockers",
+    "Open PRs & Blockers",
+    hasData
+      ? `${pluralize(summary.totalPrs, "PR")} · ${pluralize(findings, "alert")}`
+      : "No data yet",
+    hasData
+      ? `${summary.readyPrs} ready · ${summary.waitingPrs} waiting · ${summary.blockedPrs} blocked${oldest === null ? "" : ` · oldest ${formatDurationMs(oldest)}`}`
+      : "No repositories monitored yet",
+    {
+      tone,
       ratio: null,
-      sparkline: Object.freeze([]),
       stackedSegments: Object.freeze([
-        Object.freeze({
-          label: "Ready",
-          value: status.summary.readyPrs,
-          tone: "ok" as const,
-        }),
-        Object.freeze({
-          label: "Waiting",
-          value: status.summary.waitingPrs,
-          tone: "warn" as const,
-        }),
-        Object.freeze({
-          label: "Blocked",
-          value: status.summary.blockedPrs,
-          tone: "danger" as const,
-        }),
+        Object.freeze({ label: "Ready", value: summary.readyPrs, tone: "ok" as const }),
+        Object.freeze({ label: "Waiting", value: summary.waitingPrs, tone: "warn" as const }),
+        Object.freeze({ label: "Blocked", value: summary.blockedPrs, tone: "danger" as const }),
       ]),
-    }),
-    Object.freeze({
-      id: "rate-limit-headroom",
-      label: "Remaining API requests",
-      primaryValue:
-        headroomRatio !== null && budget
-          ? `${formatPercent(headroomRatio)} (${budget.remaining}/${budget.limit})`
-          : budget
-            ? `${budget.requestsSent} req / ${budget.notModifiedHits} 304s`
-            : "offline / n/a",
-      detail: budget
-        ? `${budget.requestsSent} req, ${budget.notModifiedHits} ETag 304 hits, peak ${formatPercent(budget.peakUtilizationRatio)}, reset ${budget.resetAtIso ?? "n/a"} (units: %, req)`
-        : "No live GitHub API budget attached (units: %, req)",
-      tone: budgetTone,
-      ratio: headroomRatio,
-      sparkline: Object.freeze([]),
-    }),
-    Object.freeze({
-      id: "skip-repeat",
-      label: "Workflow Skip / Repeat",
-      primaryValue:
-        kpi.workflowSkipRepeat.totalRuns > 0
-          ? `${formatPercent(kpi.workflowSkipRepeat.skipRate)} / ${formatPercent(kpi.workflowSkipRepeat.repeatRate)}`
-          : "No data yet",
-      detail:
-        kpi.workflowSkipRepeat.totalRuns > 0
-          ? `${kpi.workflowSkipRepeat.skippedRuns} skipped, ${kpi.workflowSkipRepeat.repeatRuns} repeated (n=${kpi.workflowSkipRepeat.totalRuns} runs; unit: %)`
-          : "0 workflow-run samples (n=0; unit: %)",
-      tone: skipTone,
-      ratio:
-        kpi.workflowSkipRepeat.totalRuns > 0
-          ? Math.min(1, kpi.workflowSkipRepeat.skipRate + kpi.workflowSkipRepeat.repeatRate)
-          : null,
-      sparkline: Object.freeze([]),
-    }),
-    ...(queueWait
-      ? [
-          Object.freeze({
-            id: "runner-queue-wait",
-            label: "Runner Queue & Hop Wait",
-            primaryValue: hasQueueData
-              ? `${formatDurationMs(queueWait.p50Ms)} / ${formatDurationMs(queueWait.p95Ms)}`
-              : "No data yet",
-            detail: hasQueueData
-              ? `${queueWait.breachCount}/${queueWait.sampleCount} >${formatDurationMs(queueWait.thresholdMs)} (max ${formatDurationMs(queueWait.maxMs)}${(queueWait.hopSampleCount ?? 0) > 0 ? `; hop p50 ${formatDurationMs(queueWait.p50HopWaitMs ?? null)} / p95 ${formatDurationMs(queueWait.p95HopWaitMs ?? null)}` : ""})`
-              : "0 runner queue samples (n=0; units: ms/s/m/h)",
-            tone: queueTone,
-            ratio:
-              hasQueueData && queueWait.sampleCount > 0
-                ? Math.min(1, queueWait.breachCount / queueWait.sampleCount)
-                : null,
-            sparkline: Object.freeze([]),
-          }),
-        ]
-      : []),
+    },
+  );
+}
+
+function buildRateLimitCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const budget = snapshot.budget;
+  const ratio =
+    budget && budget.limit !== null && budget.limit > 0 && budget.remaining !== null
+      ? Math.max(0, Math.min(1, budget.remaining / budget.limit))
+      : null;
+  const tone: MetricTone =
+    ratio === null ? "neutral" : ratio < 0.15 ? "danger" : ratio < 0.35 ? "warn" : "ok";
+  return card(
+    "rate-limit-headroom",
+    "Remaining API requests",
+    ratio !== null && budget
+      ? `${formatPercent(ratio)} (${budget.remaining}/${budget.limit})`
+      : budget
+        ? `${pluralize(budget.requestsSent, "req")} / ${budget.notModifiedHits} 304s`
+        : "Offline",
+    budget
+      ? `${pluralize(budget.requestsSent, "request")} · ${budget.notModifiedHits} ETag 304 hits · peak ${formatPercent(budget.peakUtilizationRatio)}`
+      : "No live GitHub API budget attached",
+    { tone, ratio },
+  );
+}
+
+function buildSkipRepeatCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
+  const sr = snapshot.bottlenecks.kpiRollup.workflowSkipRepeat;
+  const tone: MetricTone =
+    sr.totalRuns === 0 ? "neutral" : sr.skipRate > 0.2 || sr.repeatRate > 0.2 ? "warn" : "ok";
+  return card(
+    "skip-repeat",
+    "Workflow Skip / Repeat",
+    sr.totalRuns > 0
+      ? `${formatPercent(sr.skipRate)} / ${formatPercent(sr.repeatRate)}`
+      : "No data yet",
+    sr.totalRuns > 0
+      ? `${sr.skippedRuns} skipped · ${sr.repeatRuns} repeated across ${pluralize(sr.totalRuns, "run")}`
+      : "No workflow runs recorded yet",
+    { tone, ratio: sr.totalRuns > 0 ? Math.min(1, sr.skipRate + sr.repeatRate) : null },
+  );
+}
+
+function buildRunnerQueueCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel | null {
+  const q = snapshot.bottlenecks.runnerQueueWait;
+  if (!q) return null;
+  const hasData = q.sampleCount > 0;
+  const tone: MetricTone = hasData
+    ? q.sustained
+      ? "danger"
+      : q.breachCount > 0
+        ? "warn"
+        : "ok"
+    : "neutral";
+  const hop =
+    (q.hopSampleCount ?? 0) > 0
+      ? ` · hop p50 ${formatDurationMs(q.p50HopWaitMs ?? null)} / p95 ${formatDurationMs(q.p95HopWaitMs ?? null)}`
+      : "";
+  return card(
+    "runner-queue-wait",
+    "Runner Queue & Hop Wait",
+    hasData ? `${formatDurationMs(q.p50Ms)} / ${formatDurationMs(q.p95Ms)}` : "No data yet",
+    hasData
+      ? `${q.breachCount}/${q.sampleCount} over ${formatDurationMs(q.thresholdMs)} · max ${formatDurationMs(q.maxMs)}${hop}`
+      : "No runner queue samples recorded yet",
+    { tone, ratio: hasData ? Math.min(1, q.breachCount / q.sampleCount) : null },
+  );
+}
+
+/**
+ * Build ordered KPI cards covering E2E lead time, autonomous merge share, WIP/CONWIP,
+ * CI hold churn, merge-queue evictions, token usage, perf budget, open PRs/blockers,
+ * rate-limit headroom, workflow skip/repeat rate, and optional runner queue wait.
+ */
+export function buildKpiCards(snapshot: NormalizedDashboardSnapshot): readonly KpiCardViewModel[] {
+  const queueCard = buildRunnerQueueCard(snapshot);
+  return Object.freeze([
+    buildLeadTimeCard(snapshot),
+    buildAutonomousMergeCard(snapshot),
+    buildWipCard(snapshot),
+    buildChurnCard(snapshot),
+    buildMergeQueueCard(snapshot),
+    buildTokenUsageCard(snapshot),
+    buildPerfBudgetCard(snapshot),
+    buildOpenPrsCard(snapshot),
+    buildRateLimitCard(snapshot),
+    buildSkipRepeatCard(snapshot),
+    ...(queueCard ? [queueCard] : []),
   ]);
 }

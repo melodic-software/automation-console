@@ -1,20 +1,31 @@
 /**
- * Hub 1 (Overview): customizable widget bento, clickable KPI cards, alerts,
- * Delivery Targets strip, Spend summary, HTML/CSS 7-stage pipeline, and Active Repositories.
+ * Hub 1 (Overview): customizable widget bento with inline SVG micro-viz,
+ * compact alerts list, flat-surface Delivery Targets strip, Spend summary,
+ * 7-stage pipeline, and Active Repositories.
  */
 
-import { categoryLabel, formatUsd, pluralize } from "./copy-vocabulary.ts";
+import {
+  categoryLabel,
+  formatCompactUsd,
+  formatUsd,
+  pluralize,
+  statusBadgeLabel,
+} from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
+import { formatDurationMs } from "./formatters.ts";
+import { renderCapacityMeterSvg, renderDistributionBarSvg } from "./micro-viz.ts";
 import { type Query, target } from "./query.ts";
-import { badge, show, table } from "./records.ts";
+import { table } from "./records.ts";
 import type { WidgetDefinition } from "./registry-types.ts";
-import { escapeHtml as esc, tonePillClass } from "./section-renderers.ts";
-import { renderStagePipelineBars } from "./svg-charts.ts";
+import { escapeHtml as esc, renderDodCard } from "./section-renderers.ts";
+import { renderSparklineSvg, renderStagePipelineBars } from "./svg-charts.ts";
+import { renderBadge } from "./ui-primitives.ts";
 import { alertsFor, alertTitle, inScope, pulls, repositories, shortName } from "./work.ts";
 
 interface MetricCard {
   readonly label: string;
   readonly value: number | string;
+  readonly vizHtml: string;
   readonly detail: string;
   readonly hub: "pulls" | "repositories";
   readonly tab?: string;
@@ -78,7 +89,11 @@ function buildMetricCards(
   rows: readonly Model["snapshot"]["status"]["repositories"][number][],
 ): readonly MetricCard[] {
   const over = rows.filter((r) => r.activeWipSlots > r.maxConcurrent).length;
+  const readyPrs = sumRepoMetric(rows, "readyCount");
+  const waitingPrs = sumRepoMetric(rows, "waitingCount");
   const blocked = sumRepoMetric(rows, "blockedCount");
+  const activeWip = sumRepoMetric(rows, "activeWipSlots");
+  const maxWip = sumRepoMetric(rows, "maxConcurrent");
   const incomplete = hasIncompleteCoverage(vm, q, rows);
   const ready = sumRepoMetric(rows, "openReadyIssues");
   const defaults = rows.filter((r) => r.defaultLimit).length;
@@ -88,17 +103,63 @@ function buildMetricCards(
       ? `Includes drafts · ${pluralize(defaults, "default limit")}`
       : "Open PRs include drafts";
 
+  const scopedAlerts = alertsFor(vm, q);
+  const highAlerts = scopedAlerts.filter((a) => a.severity === "high").length;
+  const medAlerts = scopedAlerts.filter((a) => a.severity === "medium").length;
+  const lowAlerts = scopedAlerts.length - highAlerts - medAlerts;
+  const leadSeries = vm.snapshot.history
+    .map((h) => h.e2eLeadTime.p90Ms ?? h.e2eLeadTime.p50Ms)
+    .filter((v): v is number => typeof v === "number");
+
+  const prBar = renderDistributionBarSvg({
+    segments: [
+      { label: "Ready", value: readyPrs, tone: "ok" },
+      { label: "Waiting", value: waitingPrs, tone: "warn" },
+      { label: "Blocked", value: blocked, tone: "danger" },
+    ],
+    ariaLabel: "Open PR status",
+    width: 160,
+    height: 8,
+  });
+  const alertBar = renderDistributionBarSvg({
+    segments: [
+      { label: "High", value: highAlerts, tone: "danger" },
+      { label: "Medium", value: medAlerts, tone: "warn" },
+      { label: "Low", value: lowAlerts, tone: "info" },
+    ],
+    ariaLabel: "Alert severity",
+    width: 160,
+    height: 8,
+  });
+  const leadSpark = renderSparklineSvg(leadSeries, {
+    width: 160,
+    height: 22,
+    tone: "info",
+    ariaLabel: "Lead-time trend",
+    formatValue: formatDurationMs,
+  });
+  const wipGauge = renderCapacityMeterSvg({
+    used: activeWip,
+    limit: maxWip,
+    warnRatio: 0.75,
+    ariaLabel: "PR WIP capacity",
+    width: 160,
+    height: 10,
+  });
+
   return [
     {
       label: "Open PRs",
       value: sumRepoMetric(rows, "prCount"),
-      detail: `${sumRepoMetric(rows, "readyCount")} ready · ${sumRepoMetric(rows, "waitingCount")} waiting`,
+      vizHtml: prBar,
+      detail: `${readyPrs} ready · ${waitingPrs} waiting`,
       hub: "pulls",
       tab: "pulls",
     },
     {
       label: "Blocked PRs",
       value: blocked,
+      vizHtml: alertBar,
       detail: buildBlockedDetail(q, rows, blocked),
       hub: "pulls",
       tab: "pulls",
@@ -108,6 +169,7 @@ function buildMetricCards(
     {
       label: "Ready issues",
       value: readyValue,
+      vizHtml: leadSpark,
       detail: buildReadyDetail(q, rows, incomplete),
       hub: "repositories",
       tab: "repositories",
@@ -115,7 +177,8 @@ function buildMetricCards(
     },
     {
       label: "PRs / limit",
-      value: `${sumRepoMetric(rows, "activeWipSlots")} / ${sumRepoMetric(rows, "maxConcurrent")}`,
+      value: `${activeWip} / ${maxWip}`,
+      vizHtml: wipGauge,
       detail: limitDetail,
       hub: "repositories",
       tab: "repositories",
@@ -130,7 +193,7 @@ export function renderKpiBentoWidget(vm: Model, q: Query): string {
   const cards = buildMetricCards(vm, q, rows)
     .map((card) => {
       const href = target(q, card.hub, { tab: card.tab ?? "", filter: card.filter ?? "" });
-      return `<a class="kpi-tile" href="${href}"><span class="kpi-tile-top"><span>${esc(card.label)}</span><span aria-hidden="true">↗</span></span><strong class="kpi-tile-val ${card.tone ?? ""}">${esc(card.value)}</strong><small>${esc(card.detail)}</small></a>`;
+      return `<a class="kpi-tile" href="${href}"><span class="kpi-tile-top"><span>${esc(card.label)}</span><span class="glyph-arrow" aria-hidden="true">↗</span></span><strong class="kpi-tile-val ${card.tone ?? ""}">${esc(card.value)}</strong>${card.vizHtml}<small>${esc(card.detail)}</small></a>`;
     })
     .join("");
   return `<div class="bento-grid">${cards}</div>`;
@@ -141,34 +204,34 @@ export function renderAlertsWidget(vm: Model, q: Query): string {
   const list = all.filter((a) => q.repo || a.severity === "high").slice(0, 4);
   const items = list
     .map((a) => {
-      const tone = a.severity === "high" ? "danger" : a.severity === "medium" ? "warn" : "neutral";
+      const tone = a.severity === "high" ? "danger" : a.severity === "medium" ? "warn" : "info";
       const scope =
         a.repository && a.repository !== "fleet" ? shortName(vm, a.repository) : "Fleet";
       const href = target(q, "pulls", { tab: "alerts", open: a.id });
-      return `<a class="card alert-row" href="${href}"><span class="alert-row-main">${show(badge(a.severity, tone))}<span class="alert-row-copy"><strong class="alert-row-title">${esc(alertTitle(a))}</strong><small>${esc(scope)} · ${esc(categoryLabel(a.category))}</small></span></span><span class="alert-row-chevron" aria-hidden="true">›</span></a>`;
+      return `<a class="alert-row" href="${href}"><span class="alert-row-main">${renderBadge(statusBadgeLabel(a.severity), tone)}<span class="alert-row-copy"><strong class="alert-row-title">${esc(alertTitle(a))}</strong><small>${esc(scope)} · ${esc(categoryLabel(a.category))}</small></span></span><span class="alert-row-chevron glyph-chevron" aria-hidden="true">›</span></a>`;
     })
     .join("");
   const heading = q.repo ? "Repository alerts" : "High priority alerts";
-  const body =
-    items ||
-    `<p class="note">${q.repo ? "No directly attributed alerts." : "No high priority alerts reported."}</p>`;
-  return `<div class="stack-sm"><div class="between"><h2>${heading}</h2><a href="${target(q, "pulls", { tab: "alerts" })}">All alerts (${all.length}) <span aria-hidden="true">→</span></a></div>${body}</div>`;
+  const body = items
+    ? `<div class="alert-list">${items}</div>`
+    : `<p class="note">${q.repo ? "No directly attributed alerts." : "No high priority alerts reported."}</p>`;
+  return `<div class="stack-sm"><div class="between"><h2>${heading}</h2><a href="${target(q, "pulls", { tab: "alerts" })}">All alerts (${all.length}) <span class="glyph-arrow" aria-hidden="true">→</span></a></div>${body}</div>`;
 }
 
 export function renderDodStripWidget(vm: Model, q: Query): string {
   const score = vm.dodScorecard;
   const pills = [
-    `<span class="${tonePillClass(score.passedCount > 0 ? "ok" : "neutral")}">Pass: ${score.passedCount}/${score.totalCount}</span>`,
-    `<span class="${tonePillClass(score.failedCount > 0 ? "danger" : "neutral")}">Fail: ${score.failedCount}</span>`,
-    `<span class="badge badge-neutral">Pending: ${score.pendingCount}</span>`,
+    renderBadge(
+      `Pass: ${score.passedCount}/${score.totalCount}`,
+      score.passedCount > 0 ? "ok" : "neutral",
+    ),
+    renderBadge(`Fail: ${score.failedCount}`, score.failedCount > 0 ? "danger" : "neutral"),
+    renderBadge(`Pending: ${score.pendingCount}`, "neutral"),
   ].join(" ");
   const items = score.items
-    .map(
-      (item) =>
-        `<a class="card dod-card stack-sm" href="${target(q, "delivery", { tab: "targets", open: item.id })}"><div class="dod-card-head"><span class="dod-card-title">${esc(item.label)}</span><span class="${tonePillClass(item.tone)}">${esc(item.status)}</span></div><strong>${esc(item.currentValue)}</strong><small>Target: ${esc(item.target)}</small></a>`,
-    )
+    .map((item) => renderDodCard(item, target(q, "delivery", { tab: "targets", open: item.id })))
     .join("");
-  return `<div class="card stack-sm" data-section="dod-scorecard"><div class="between"><div><h2>Delivery targets</h2><div class="badge-strip">${pills}</div></div><a href="${target(q, "delivery", { tab: "targets" })}">Full scorecard <span aria-hidden="true">→</span></a></div><div class="cards-grid-6">${items}</div></div>`;
+  return `<div class="stack-sm" data-section="dod-scorecard"><div class="between"><div class="flex-row"><h2>Delivery targets</h2><div class="badge-strip">${pills}</div></div><a href="${target(q, "delivery", { tab: "targets" })}">Full scorecard <span class="glyph-arrow" aria-hidden="true">→</span></a></div><div class="cards-grid-6">${items}</div></div>`;
 }
 
 export function renderSpendSummaryWidget(vm: Model, q: Query): string {
@@ -176,11 +239,38 @@ export function renderSpendSummaryWidget(vm: Model, q: Query): string {
   const waste = vm.wasteSummary;
   const metered = spend.meteredCostUsd ?? spend.totalCostUsd;
   const oauth = spend.subscriptionIncludedCostUsd ?? 0;
-  return `<div class="card between" data-section="spend-waste"><div class="stack-sm"><h2>Spend &amp; waste</h2><div class="badge-strip"><span class="badge badge-neutral">Total: ${esc(formatUsd(spend.totalCostUsd))}</span><span class="badge badge-neutral">Metered: ${esc(formatUsd(metered))}</span><span class="badge badge-ok">OAuth Subscription: ${esc(formatUsd(oauth))}</span><span class="badge badge-${waste.maxTurnsCount > 0 ? "warn" : "ok"}">Turn limits: ${waste.maxTurnsCount} (${esc(formatUsd(waste.maxTurnsCostUsd))})</span></div></div><a href="${target(q, "spend", { tab: "workflows" })}">Inspect spend <span aria-hidden="true">→</span></a></div>`;
+  const cat = spend.spendByCategory;
+  const spendBar = renderDistributionBarSvg({
+    segments: [
+      {
+        label: "Automation",
+        value: cat.automation.costUsd,
+        tone: "ok",
+        displayValue: formatCompactUsd(cat.automation.costUsd),
+      },
+      {
+        label: "Evals",
+        value: cat.evals.costUsd,
+        tone: "info",
+        displayValue: formatCompactUsd(cat.evals.costUsd),
+      },
+      {
+        label: "Maintenance",
+        value: cat.maintenance.costUsd,
+        tone: "warn",
+        displayValue: formatCompactUsd(cat.maintenance.costUsd),
+      },
+    ],
+    ariaLabel: "Spend by category",
+    showLegend: true,
+    width: 240,
+    height: 10,
+  });
+  return `<div class="card stack-sm" data-section="spend-waste"><div class="between"><div class="stack-sm"><h2>Spend &amp; waste</h2><div class="badge-strip"><span class="badge badge-neutral" title="${esc(formatUsd(spend.totalCostUsd))}">Total: ${esc(formatCompactUsd(spend.totalCostUsd))}</span><span class="badge badge-neutral" title="${esc(formatUsd(metered))}">Metered: ${esc(formatCompactUsd(metered))}</span><span class="badge badge-ok" title="${esc(formatUsd(oauth))}">OAuth Subscription: ${esc(formatCompactUsd(oauth))}</span><span class="badge badge-${waste.maxTurnsCount > 0 ? "warn" : "ok"}" title="${esc(formatUsd(waste.maxTurnsCostUsd))}">Turn limits: ${waste.maxTurnsCount} (${esc(formatCompactUsd(waste.maxTurnsCostUsd))})</span></div></div><a href="${target(q, "spend", { tab: "workflows" })}">Inspect spend <span class="glyph-arrow" aria-hidden="true">→</span></a></div>${spendBar}</div>`;
 }
 
 export function renderPipelineWidget(vm: Model, q: Query): string {
-  return `<div class="card stack-sm"><div class="between"><h2>Automation pipeline</h2><a href="${target(q, "delivery", { tab: "activity" })}">Stage activity <span aria-hidden="true">→</span></a></div>${renderStagePipelineBars(vm.stages)}</div>`;
+  return `<div class="card stack-sm"><div class="between"><h2>Automation pipeline</h2><a href="${target(q, "delivery", { tab: "activity" })}">Stage activity <span class="glyph-arrow" aria-hidden="true">→</span></a></div>${renderStagePipelineBars(vm.stages)}</div>`;
 }
 
 export function renderActiveReposWidget(vm: Model, q: Query): string {
@@ -200,7 +290,7 @@ export function renderActiveReposWidget(vm: Model, q: Query): string {
   const heading = q.repo ? "Pull requests" : "Active repositories";
   const allHref = target(q, q.repo ? "pulls" : "repositories");
   const allLabel = q.repo ? "All pull requests" : "All repositories";
-  return `<div class="stack-sm"><div class="between"><h2>${heading}</h2><a href="${allHref}">${allLabel} (${listing.rows.length}) <span aria-hidden="true">→</span></a></div>${body}</div>`;
+  return `<div class="stack-sm"><div class="between"><h2>${heading}</h2><a href="${allHref}">${allLabel} (${listing.rows.length}) <span class="glyph-arrow" aria-hidden="true">→</span></a></div>${body}</div>`;
 }
 
 function renderColdStartOrEmpty(vm: Model, q: Query): string {
@@ -236,5 +326,5 @@ export function renderOverviewHub(
     )
     .join("");
 
-  return `<div class="between intro"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div><div class="flex-row"><a class="btn btn-secondary btn-sm" href="${target(q, "repositories", { tab: "configuration" })}">Configuration <span aria-hidden="true">→</span></a><a class="btn btn-primary btn-sm" href="${target(q, "live")}">Live &amp; HIL <span aria-hidden="true">→</span></a></div></div><div class="stack-md" data-overview-widgets>${body}</div>`;
+  return `<div class="between intro"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div><div class="flex-row"><a class="btn btn-secondary btn-sm" href="${target(q, "repositories", { tab: "configuration" })}">Configuration <span class="glyph-arrow" aria-hidden="true">→</span></a><a class="btn btn-primary btn-sm" href="${target(q, "live")}">Live &amp; HIL <span class="glyph-arrow" aria-hidden="true">→</span></a></div></div><div class="stack-md" data-overview-widgets>${body}</div>`;
 }

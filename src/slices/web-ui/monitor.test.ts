@@ -99,8 +99,11 @@ test("all 7 hub links and 18 legacy views render cleanly and retain preferences,
     );
     assert.doesNotMatch(page, /http-equiv="refresh"|<script\b|\bundefined\b|\bNaN\b/iu);
   }
-  assert.match(mainOf(render("view=repositories&size=12&page=200")), /1-9 of 9/u);
-  assert.match(mainOf(render("view=repositories&filter=Open+PRs&q=one%2Fcommon")), /1-1 of 1/u);
+  assert.match(mainOf(render("view=repositories&size=12&page=200")), /1[\u2013-]9 of 9/u);
+  assert.match(
+    mainOf(render("view=repositories&filter=Open+PRs&q=one%2Fcommon")),
+    /1[\u2013-]1 of 1/u,
+  );
   assert.match(mainOf(render("view=repositories&q=missing")), /No matching records/u);
   const input = render("view=repositories&accent=bad&size=9999&q=%22%3E%3Cscript%3E");
   assert.match(input, /data-accent="emerald"/u);
@@ -310,4 +313,101 @@ test("startDashboardServer proactively pushes snapshot.updated over SSE without 
     sseAbort.abort();
     await server.close();
   }
+});
+
+test("Delivery, Spend, Live, and Diagnostics hubs eliminate duplication, enforce zero inline styles, and render micro-viz", () => {
+  const targetsMain = mainOf(render("view=delivery&tab=targets"));
+  assert.match(targetsMain, /data-section="dod-scorecard"/u);
+  assert.match(targetsMain, /<nav class="tabs" aria-label="Section views">/u);
+  assert.match(targetsMain, /aria-current="page"/u);
+  assert.match(targetsMain, /<time datetime="/u);
+  assert.doesNotMatch(targetsMain, /\sstyle="/iu);
+
+  const activityMain = mainOf(render("view=delivery&tab=activity"));
+  assert.doesNotMatch(activityMain, /data-section="dod-scorecard"/u);
+  assert.match(activityMain, /Pipeline volume/u);
+  assert.match(activityMain, /class="stage-grid"/u);
+  assert.doesNotMatch(activityMain, /\sstyle="/iu);
+
+  const metricsMain = mainOf(render("view=delivery&tab=metrics"));
+  assert.doesNotMatch(metricsMain, /data-section="dod-scorecard"/u);
+  assert.match(metricsMain, /class="kpi-grid"/u);
+  assert.doesNotMatch(metricsMain, /KPI metrics/u);
+  assert.doesNotMatch(metricsMain, /\sstyle="/iu);
+
+  const spendMain = mainOf(render("view=spend"));
+  assert.match(spendMain, /Spend split by category/u);
+  assert.match(spendMain, /Metered vs OAuth Subscription/u);
+  assert.match(spendMain, /Cache read/u);
+  assert.match(spendMain, /Cache write/u);
+  assert.doesNotMatch(spendMain, /\bCacheCreate\b|\bCacheRead\b|\sstyle="/iu);
+
+  const liveMain = mainOf(
+    renderDashboardHtml(fixture(), {}, new URLSearchParams("view=live"), { liveConsole: true }),
+  );
+  assert.match(liveMain, /id="live-outcome-strip"/u);
+  assert.match(liveMain, /role="switch"/u);
+  assert.match(liveMain, /id="live-events-list"[^>]*aria-busy="false"/u);
+  assert.match(liveMain, /aria-describedby="hil-dispatch-hint"/u);
+  assert.match(liveMain, /aria-describedby="hil-signal-hint"/u);
+  assert.doesNotMatch(liveMain, /\sstyle="/iu);
+
+  const diagMain = mainOf(render("view=diagnostics&tab=collection"));
+  assert.match(diagMain, /Collection timing/u);
+  assert.match(diagMain, /GitHub API headroom/u);
+  assert.match(diagMain, /badge-info/u);
+  assert.doesNotMatch(diagMain, /<h3\b/u);
+  assert.doesNotMatch(diagMain, /\sstyle="/iu);
+
+  const richSnap: DashboardSnapshot = {
+    ...fixture(),
+    traces: queryTraces(
+      [
+        {
+          kind: "lane-outcome",
+          traceId: "a".repeat(32),
+          spanId: "b".repeat(16),
+          lane: "work-implementation",
+          stage: "work",
+          outcome: "success",
+          durationMs: 12_500,
+          recordedAt: observedAt,
+        },
+      ],
+      { observedAt },
+    ),
+    worktrees: {
+      schemaVersion: 1,
+      observedAt,
+      readOnly: true,
+      totalWorktrees: 1,
+      dirtyCount: 1,
+      staleCount: 0,
+      lockedCount: 0,
+      entries: [
+        {
+          path: "/tmp/wt/one-common-fix",
+          branch: "feat/fix",
+          headSha: "abcdef0123456789",
+          dirty: true,
+          stale: false,
+          locked: false,
+          detached: false,
+          reasons: ["uncommitted changes"],
+        },
+      ],
+    },
+  };
+  const tracesMain = mainOf(
+    renderDashboardHtml(richSnap, {}, new URLSearchParams("view=diagnostics&tab=traces")),
+  );
+  assert.match(tracesMain, /<time datetime="/u);
+  assert.match(tracesMain, /class="micro-viz prop-bar"/u);
+  assert.doesNotMatch(tracesMain, /\sstyle="/iu);
+
+  const wtMain = mainOf(
+    renderDashboardHtml(richSnap, {}, new URLSearchParams("view=diagnostics&tab=worktrees")),
+  );
+  assert.match(wtMain, /badge-danger">Dirty<\/span>/u);
+  assert.doesNotMatch(wtMain, /\sstyle="/iu);
 });

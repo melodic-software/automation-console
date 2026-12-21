@@ -1,10 +1,15 @@
 /**
- * Hub 2 (PRs & Checks): Pull Requests and Alerts pure SSR renderers.
+ * Hub 2 (PRs & Checks): Pull Requests, Alerts, Slow checks, and Main branch pure SSR renderers.
  */
 
 import type { BottleneckFinding, PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
-import { mainBranch, slowChecks } from "./checks-view.ts";
-import { categoryLabel } from "./copy-vocabulary.ts";
+import {
+  mainBranch,
+  renderPullsQuickFilters,
+  renderPullsTabViz,
+  slowChecks,
+} from "./checks-view.ts";
+import { categoryLabel, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { inScope, repositorySpans, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
@@ -12,6 +17,7 @@ import { type Query, rawTarget, target } from "./query.ts";
 import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
 import { issueCount, renderReposHub, repositories } from "./repos-view.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
+import { renderSubTabs } from "./ui-primitives.ts";
 
 export { inScope, issueCount, renderReposHub, repositories, shortName };
 
@@ -65,13 +71,13 @@ function buildAlertLinks(q: Query, a: BottleneckFinding, repo: string): string {
 
 function buildAlertRow(vm: Model, q: Query, a: BottleneckFinding): Row {
   const repo = a.repository && a.repository !== "fleet" ? a.repository : "";
-  const sevTone = a.severity === "high" ? "danger" : a.severity === "medium" ? "warn" : "neutral";
+  const sevTone = a.severity === "high" ? "danger" : a.severity === "medium" ? "warn" : "info";
   return {
     id: a.id,
     cells: [
       alertTitle(a),
-      badge(a.severity, sevTone),
-      repo ? shortName(vm, repo) : "Fleet",
+      badge(statusBadgeLabel(a.severity), sevTone),
+      repo ? rawCell(`<span class="repo-cell">${esc(shortName(vm, repo))}</span>`, repo) : "Fleet",
       categoryLabel(a.category),
     ],
     filter: a.severity,
@@ -169,13 +175,13 @@ function buildPrActionsHtml(
 ): string {
   const pr = `#${prNumber}`;
   const ghLink = ghUrl
-    ? `<a class="action-link" href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open <span aria-hidden="true">↗</span></a>`
-    : "";
+    ? `<a class="action-link action-slot-item" href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open <span class="glyph-arrow" aria-hidden="true">↗</span></a>`
+    : '<span class="action-slot-item" aria-hidden="true"></span>';
   const inspectBtn = runId
-    ? `<button type="button" class="btn-secondary btn-sm" data-inspect-run="${esc(runId)}" data-inspect-mode="transcript" aria-label="Inspect run ${esc(runId)} for ${pr}">Inspect Run</button>`
-    : "";
-  const hilBtn = `<button type="button" class="btn-secondary btn-sm" data-hil-prefill data-hil-repo="${esc(repo)}" data-hil-kind="pull_request" data-hil-number="${prNumber}" aria-label="Open HIL controls for ${esc(repo)} ${pr}">HIL</button>`;
-  return `<div class="pr-actions">${ghLink}${inspectBtn}${hilBtn}</div>`;
+    ? `<button type="button" class="btn btn-ghost btn-sm action-slot-item" data-inspect-run="${esc(runId)}" data-inspect-mode="transcript" aria-label="Inspect run ${esc(runId)} for ${pr}">Inspect</button>`
+    : '<span class="action-slot-item" aria-hidden="true"></span>';
+  const hilBtn = `<button type="button" class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill data-hil-repo="${esc(repo)}" data-hil-kind="pull_request" data-hil-number="${prNumber}" aria-label="Open HIL controls for ${esc(repo)} ${pr}">HIL</button>`;
+  return `<div class="action-slot pr-actions">${ghLink}${inspectBtn}${hilBtn}</div>`;
 }
 
 function buildPrLabel(
@@ -221,26 +227,12 @@ function buildPrLinks(
   primaryAlert: BottleneckFinding | undefined,
 ): string {
   const gh = ghUrl
-    ? `<a href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub <span aria-hidden="true">↗</span></a>`
+    ? `<a href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub <span class="glyph-arrow" aria-hidden="true">↗</span></a>`
     : "";
   const alert = primaryAlert
     ? `<a href="${target(q, "pulls", { tab: "alerts", repo, open: primaryAlert.id })}">PR alert</a>`
     : "";
   return focusLink(q, repo) + gh + alert;
-}
-
-function resolvePrAgeText(ts: PrTimestampInput | undefined, r: RepoFleetStatus, vm: Model): string {
-  return duration(computePrAgeMs(ts, r.observedAt || vm.observedAt));
-}
-
-function buildPrMiddleCells(
-  scopedRepo: boolean,
-  showAgeColumn: boolean,
-  repoShort: string,
-  ageText: string,
-): readonly string[] {
-  if (scopedRepo) return [ageText];
-  return showAgeColumn ? [repoShort, ageText] : [repoShort];
 }
 
 function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: Row } {
@@ -256,13 +248,14 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
   const ghUrl = (ts?.url ? sanitizeExternalHref(ts.url) : null) ?? buildPrUrl(repo, v.number);
   const hasRegression = r.ciRegressions.includes(v.number);
   const prLabel = buildPrLabel(v.number, ts, primaryAlert);
-  const ageText = resolvePrAgeText(ts, r, vm);
+  const ageText = duration(computePrAgeMs(ts, r.observedAt || vm.observedAt));
   const actions = rawCell(
     buildPrActionsHtml(repo, v.number, ghUrl, findPrRunId(vm, repo, v.number)),
     `${repo} ${pr}`,
   );
   const repoShort = shortName(vm, repo);
-  const middle = buildPrMiddleCells(Boolean(q.repo), showAgeColumn, repoShort, ageText);
+  const repoCell = rawCell(`<span class="repo-cell">${esc(repoShort)}</span>`, repo);
+  const middle = q.repo ? [ageText] : showAgeColumn ? [repoCell, ageText] : [repoCell];
 
   return {
     rank: prPriorityRank(info.status, hasRegression, v.status === "WAITING" && v.ownerGatePending),
@@ -285,7 +278,7 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
         "Head commit": v.headSha,
         "Next PR": v.number === r.frontierPr ? "Yes" : "No",
         "CI regression": hasRegression ? "Yes" : "No",
-        Observed: r.observedAt,
+        Observed: rawCell(renderTimeTag(r.observedAt), r.observedAt),
       },
       links: buildPrLinks(q, repo, ghUrl, primaryAlert),
     },
@@ -341,25 +334,29 @@ export function pulls(vm: Model, q: Query): Listing {
 }
 
 export function renderPullsHub(vm: Model, q: Query): string {
-  const tabs = [
-    { id: "pulls", label: "Pull requests" },
-    { id: "alerts", label: `Alerts (${alertsFor(vm, q).length})` },
-    { id: "slow", label: "Slow checks" },
-    { id: "main", label: "Main branch" },
-  ];
-  const tabBar = `<div class="tabs" role="tablist" aria-label="Section tabs">${tabs
-    .map(
-      (t) =>
-        `<a class="tab-btn" role="tab" href="${target(q, "pulls", { tab: t.id })}" aria-selected="${q.tab === t.id}">${esc(t.label)}</a>`,
-    )
-    .join("")}</div>`;
+  const activeTab = q.tab || "pulls";
+  const scopedPrs = vm.snapshot.status.repositories
+    .filter((r) => inScope(q, r.repository))
+    .reduce((sum, r) => sum + r.prCount, 0);
+  const scopedAlerts = alertsFor(vm, q);
+  const tabBar = renderSubTabs("pulls", activeTab, q, {
+    pulls: scopedPrs,
+    alerts: scopedAlerts.length,
+  });
   const listing =
-    q.tab === "alerts"
+    activeTab === "alerts"
       ? alerts(vm, q)
-      : q.tab === "slow"
+      : activeTab === "slow"
         ? slowChecks(vm, q)
-        : q.tab === "main"
+        : activeTab === "main"
           ? mainBranch(vm, q)
           : pulls(vm, q);
-  return `<div class="between"><div><h1>PRs &amp; Checks</h1><p class="muted">Pull request triage, active alerts, slow checks, and 7-day main branch stability</p></div>${tabBar}</div>${renderListing(q, listing)}`;
+  const quickFilters = renderPullsQuickFilters(q, activeTab);
+  const viz = renderPullsTabViz(
+    vm,
+    q,
+    activeTab,
+    scopedAlerts.map((a) => a.severity),
+  );
+  return `<div class="between section-head"><div><h1>PRs &amp; Checks</h1><p class="muted">Pull request triage, active alerts, slow checks, and 7-day main branch stability</p></div>${tabBar}</div>${quickFilters}${viz}${renderListing(q, listing)}`;
 }

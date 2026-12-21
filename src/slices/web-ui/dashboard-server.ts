@@ -16,7 +16,7 @@ import {
   type RouteRequestContext,
 } from "./dashboard-routes.ts";
 import type { HilRouteOptions } from "./hil-routes.ts";
-import { getMonitorStylesheet } from "./html-renderer.ts";
+import { getMonitorStylesheet, getStandaloneReportStylesheet } from "./html-renderer.ts";
 import { createRequestResponder, resolveAllowedMethods } from "./http-errors.ts";
 import {
   assertLoopbackHost,
@@ -33,7 +33,7 @@ export { assertLoopbackHost, type DashboardSnapshot };
 const LOOPBACK_HOST = "127.0.0.1";
 const DEFAULT_SNAPSHOT_WATCH_INTERVAL_MS = 1000;
 const CSP_HEADER =
-  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 export interface StartDashboardServerOptions {
   readonly getSnapshot: () => DashboardSnapshot;
@@ -160,7 +160,10 @@ export function startDashboardServer(
       maxRingBuffer: options.maxEventRingBuffer,
       cspHeader: CSP_HEADER,
     }),
-    assets: createClientAssetRouter({ getStylesheet: getMonitorStylesheet }),
+    assets: createClientAssetRouter({
+      getStylesheet: getMonitorStylesheet,
+      getReportStylesheet: getStandaloneReportStylesheet,
+    }),
     ensureRenderCache: createSnapshotRenderCache(),
     lastSnapshotKey: "",
   };

@@ -20,16 +20,6 @@ interface ResolvedHubRoute {
   readonly tab: string;
 }
 
-export const HUB_TITLES: Readonly<Record<HubId, string>> = Object.freeze({
-  overview: "Overview",
-  pulls: "PRs & Checks",
-  repositories: "Repos & Config",
-  delivery: "Delivery & Trends",
-  spend: "Spend & Waste",
-  live: "Live & HIL",
-  diagnostics: "Diagnostics",
-});
-
 const LEGACY_VIEW_MAP: Readonly<Record<string, ResolvedHubRoute>> = Object.freeze({
   overview: { hub: "overview", tab: "" },
   pulls: { hub: "pulls", tab: "pulls" },
@@ -219,20 +209,4 @@ export function hidden(q: Query, exclude: readonly (keyof Query)[]): string {
     .filter(([k]) => !skip.has(k === "view" ? "hub" : k) && !skip.has(k))
     .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`)
     .join("");
-}
-
-export function select(
-  q: Query,
-  key: keyof Query,
-  items: readonly string[],
-  label: string,
-  all?: string,
-): string {
-  const options = items
-    .map(
-      (item) =>
-        `<option value="${esc(item)}"${q[key] === item ? " selected" : ""}>${esc(item)}</option>`,
-    )
-    .join("");
-  return `<label>${esc(label)}<select name="${esc(key)}">${all ? `<option value="">${esc(all)}</option>` : ""}${options}</select></label>`;
 }

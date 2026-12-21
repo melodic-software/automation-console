@@ -11,7 +11,7 @@ export type AccentId = "emerald" | "cyan" | "violet" | "amber" | "slate";
 export type ThemeMode = "auto" | "dark" | "light";
 export type SignalMode = "semantic" | "monochrome";
 export type DensityMode = "compact" | "comfortable" | "spacious";
-export type ToneKind = "ok" | "warn" | "danger" | "neutral";
+export type ToneKind = "ok" | "warn" | "danger" | "info" | "neutral";
 
 export interface DesignTokens {
   readonly accent: AccentId;
@@ -21,6 +21,10 @@ export interface DesignTokens {
   readonly lightHoverOklch: string;
   readonly darkOklch: string;
   readonly darkHoverOklch: string;
+  readonly p3LightOklch?: string | undefined;
+  readonly p3LightHoverOklch?: string | undefined;
+  readonly p3DarkOklch?: string | undefined;
+  readonly p3DarkHoverOklch?: string | undefined;
   readonly lightFallbackHex: string;
   readonly lightHoverHex: string;
   readonly darkFallbackHex: string;
@@ -48,6 +52,8 @@ export interface SignalHexPalette {
   readonly warnBg: string;
   readonly danger: string;
   readonly dangerBg: string;
+  readonly info: string;
+  readonly infoBg: string;
   readonly neutral: string;
   readonly neutralBg: string;
 }

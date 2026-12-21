@@ -1,262 +1,274 @@
 /**
- * Single source of truth for Mission-Control Obsidian & Glass (dark) and
- * Daylight Editorial (light) design tokens with oklch() calibration,
- * static hex @supports fallbacks, 5 accents, 2 signal modes, and 3 densities.
+ * Tier 1 -> Tier 2 (semantic) -> Tier 3 (component) CSS token stylesheet.
+ * Emits all --p-* primitives, multi-axis theme/accent/signal/density/contrast
+ * mappings, in-sRGB OKLCH accents, and @media (color-gamut: p3) chroma boosts.
  */
 
-import type {
-  AccentId,
-  DesignTokens,
-  SignalHexPalette,
-  SignalMode,
-  SurfaceHexPalette,
-} from "../registry-types.ts";
+import type { AccentId } from "../registry-types.ts";
+import {
+  ACCENT_TOKENS,
+  buildDtcgTokenManifest,
+  HIGH_CONTRAST_HEX_PALETTES,
+  PRIMITIVE_SCALES,
+  SIGNAL_HEX_PALETTES,
+  SURFACE_HEX_PALETTES,
+} from "./primitives.ts";
 
-export const ACCENT_TOKENS: readonly DesignTokens[] = Object.freeze([
-  Object.freeze({
-    accent: "emerald",
-    label: "Emerald",
-    hue: 168,
-    lightOklch: "oklch(45% 0.105 168)",
-    lightHoverOklch: "oklch(39% 0.105 168)",
-    darkOklch: "oklch(85% 0.115 174)",
-    darkHoverOklch: "oklch(89% 0.115 174)",
-    lightFallbackHex: "#0f6a52",
-    lightHoverHex: "#0b5441",
-    darkFallbackHex: "#5eead4",
-    darkHoverHex: "#86f3e2",
-    lightInkHex: "#ffffff",
-    darkInkHex: "#071f1b",
-  }),
-  Object.freeze({
-    accent: "cyan",
-    label: "Cyan",
-    hue: 210,
-    lightOklch: "oklch(46% 0.105 228)",
-    lightHoverOklch: "oklch(40% 0.105 228)",
-    darkOklch: "oklch(86% 0.105 205)",
-    darkHoverOklch: "oklch(90% 0.105 205)",
-    lightFallbackHex: "#0c638c",
-    lightHoverHex: "#094e6f",
-    darkFallbackHex: "#67e8f9",
-    darkHoverHex: "#92f0fc",
-    lightInkHex: "#ffffff",
-    darkInkHex: "#082026",
-  }),
-  Object.freeze({
-    accent: "violet",
-    label: "Violet",
-    hue: 285,
-    lightOklch: "oklch(45% 0.175 285)",
-    lightHoverOklch: "oklch(39% 0.175 285)",
-    darkOklch: "oklch(79% 0.115 290)",
-    darkHoverOklch: "oklch(84% 0.115 290)",
-    lightFallbackHex: "#5b35b8",
-    lightHoverHex: "#492996",
-    darkFallbackHex: "#c4b5fd",
-    darkHoverHex: "#d6ccfe",
-    lightInkHex: "#ffffff",
-    darkInkHex: "#170f2e",
-  }),
-  Object.freeze({
-    accent: "amber",
-    label: "Amber",
-    hue: 74,
-    lightOklch: "oklch(47% 0.125 60)",
-    lightHoverOklch: "oklch(41% 0.125 60)",
-    darkOklch: "oklch(87% 0.135 88)",
-    darkHoverOklch: "oklch(90% 0.135 88)",
-    lightFallbackHex: "#8a4b08",
-    lightHoverHex: "#6f3c06",
-    darkFallbackHex: "#fcd34d",
-    darkHoverHex: "#fde07a",
-    lightInkHex: "#ffffff",
-    darkInkHex: "#211604",
-  }),
-  Object.freeze({
-    accent: "slate",
-    label: "Slate",
-    hue: 255,
-    lightOklch: "oklch(37% 0.032 255)",
-    lightHoverOklch: "oklch(30% 0.032 255)",
-    darkOklch: "oklch(86% 0.018 255)",
-    darkHoverOklch: "oklch(91% 0.018 255)",
-    lightFallbackHex: "#334155",
-    lightHoverHex: "#1e293b",
-    darkFallbackHex: "#cbd5e1",
-    darkHoverHex: "#e2e8f0",
-    lightInkHex: "#ffffff",
-    darkInkHex: "#0f172a",
-  }),
-]);
-
-export const SURFACE_HEX_PALETTES: Readonly<Record<"dark" | "light", SurfaceHexPalette>> =
-  Object.freeze({
-    dark: Object.freeze({
-      bg: "#0d1117",
-      surface: "#131922",
-      surfaceElevated: "#1b2430",
-      surfaceTrack: "#293545",
-      border: "#2f3d4f",
-      edge: "#7b8ea8",
-      textPrimary: "#f1f5f9",
-      textSecondary: "#cbd5e1",
-      textMuted: "#9aa8bc",
-    }),
-    light: Object.freeze({
-      bg: "#f8fafc",
-      surface: "#ffffff",
-      surfaceElevated: "#eef2f6",
-      surfaceTrack: "#d8e1eb",
-      border: "#cbd5e1",
-      edge: "#5c6b7e",
-      textPrimary: "#0f172a",
-      textSecondary: "#334155",
-      textMuted: "#475569",
-    }),
-  });
-
-export const SIGNAL_HEX_PALETTES: Readonly<
-  Record<SignalMode, Readonly<Record<"dark" | "light", SignalHexPalette>>>
-> = Object.freeze({
-  semantic: Object.freeze({
-    dark: Object.freeze({
-      ok: "#6ee7b7",
-      okBg: "#112b24",
-      warn: "#fcd34d",
-      warnBg: "#2e240f",
-      danger: "#fca5a5",
-      dangerBg: "#33171a",
-      neutral: "#cbd5e1",
-      neutralBg: "#1e2733",
-    }),
-    light: Object.freeze({
-      ok: "#145d3b",
-      okBg: "#e7f6ee",
-      warn: "#7c4300",
-      warnBg: "#fef3db",
-      danger: "#a31e22",
-      dangerBg: "#fdebec",
-      neutral: "#3e4c5e",
-      neutralBg: "#e9eff5",
-    }),
-  }),
-  monochrome: Object.freeze({
-    dark: Object.freeze({
-      ok: "#e2e8f0",
-      okBg: "#1d2633",
-      warn: "#cbd5e1",
-      warnBg: "#1b2430",
-      danger: "#f8fafc",
-      dangerBg: "#273344",
-      neutral: "#9aa8bc",
-      neutralBg: "#19222d",
-    }),
-    light: Object.freeze({
-      ok: "#1e293b",
-      okBg: "#e9eff5",
-      warn: "#334155",
-      warnBg: "#edf2f7",
-      danger: "#0f172a",
-      dangerBg: "#dde5ef",
-      neutral: "#475569",
-      neutralBg: "#eef2f6",
-    }),
-  }),
-});
+export {
+  ACCENT_TOKENS,
+  buildDtcgTokenManifest,
+  HIGH_CONTRAST_HEX_PALETTES,
+  SIGNAL_HEX_PALETTES,
+  SURFACE_HEX_PALETTES,
+};
 
 export const ACCENT_IDS: readonly AccentId[] = Object.freeze(ACCENT_TOKENS.map((t) => t.accent));
 
-function renderAccentRules(): string {
-  return ACCENT_TOKENS.map(
-    (t) =>
-      `:root[data-accent="${t.accent}"]{--accent-h:${t.hue};--accent-light:${t.lightFallbackHex};--accent-light-hover:${t.lightHoverHex};--accent-dark:${t.darkFallbackHex};--accent-dark-hover:${t.darkHoverHex};--ink-light:${t.lightInkHex};--ink-dark:${t.darkInkHex}}` +
-      `@supports (color: oklch(50% 0.1 160)){:root[data-accent="${t.accent}"]{--accent-light:${t.lightOklch};--accent-light-hover:${t.lightHoverOklch};--accent-dark:${t.darkOklch};--accent-dark-hover:${t.darkHoverOklch}}}`,
-  ).join("\n");
+function emitPrefixed(prefix: string, entries: Readonly<Record<string, string | number>>): string {
+  return Object.entries(entries)
+    .map(([k, v]) => `${prefix}-${k}:${v}`)
+    .join(";");
 }
 
-function renderSurfaceBlock(mode: "dark" | "light"): string {
-  const s = SURFACE_HEX_PALETTES[mode];
-  const sig = SIGNAL_HEX_PALETTES.semantic[mode];
-  const isDark = mode === "dark";
+function renderPrimitiveDecls(): string {
+  const dk = SURFACE_HEX_PALETTES.dark;
+  const lt = SURFACE_HEX_PALETTES.light;
+  const hcd = HIGH_CONTRAST_HEX_PALETTES.dark;
+  const hcl = HIGH_CONTRAST_HEX_PALETTES.light;
   return [
-    `color-scheme:${mode}`,
-    `--bg:${s.bg}`,
-    `--surface:${s.surface}`,
-    `--surface-glass:${isDark ? "rgba(19,25,34,0.86)" : "rgba(255,255,255,0.9)"}`,
-    `--surface-elevated:${s.surfaceElevated}`,
-    `--surface-hover:${isDark ? "#232f3f" : "#e4ebf3"}`,
-    `--surface-track:${s.surfaceTrack}`,
-    `--border:${s.border}`,
-    `--edge:${s.edge}`,
-    `--text-primary:${s.textPrimary}`,
-    `--text-secondary:${s.textSecondary}`,
-    `--text-muted:${s.textMuted}`,
-    `--accent:${isDark ? "var(--accent-dark)" : "var(--accent-light)"}`,
-    `--accent-hover:${isDark ? "var(--accent-dark-hover)" : "var(--accent-light-hover)"}`,
-    `--ink:${isDark ? "var(--ink-dark)" : "var(--ink-light)"}`,
-    `--chosen-bg:${isDark ? "#1a2834" : "#e6f2f0"}`,
+    emitPrefixed("--p-space", PRIMITIVE_SCALES.space),
+    emitPrefixed("--p-fw", PRIMITIVE_SCALES.weight),
+    emitPrefixed("--p-radius", PRIMITIVE_SCALES.radius),
+    emitPrefixed("--p-z", PRIMITIVE_SCALES.zIndex),
+    emitPrefixed("--p-dur", PRIMITIVE_SCALES.duration),
+    emitPrefixed("--p-ease", PRIMITIVE_SCALES.easing),
+    `--p-neutral-990:${lt.textPrimary}`,
+    `--p-neutral-980:${hcl.textPrimary}`,
+    `--p-neutral-950:${dk.bg}`,
+    `--p-neutral-900:${dk.surface}`,
+    `--p-neutral-850:${dk.surfaceElevated}`,
+    "--p-neutral-800:#232f3f",
+    `--p-neutral-780:${lt.textSecondary}`,
+    `--p-neutral-750:${dk.surfaceTrack}`,
+    `--p-neutral-700:${dk.border}`,
+    `--p-neutral-600:${lt.textMuted}`,
+    `--p-neutral-550:${lt.edge}`,
+    `--p-neutral-500:${dk.edge}`,
+    `--p-neutral-450:${hcd.border}`,
+    `--p-neutral-400:${dk.textMuted}`,
+    `--p-neutral-350:${hcd.textMuted}`,
+    `--p-neutral-300:${dk.textSecondary}`,
+    `--p-neutral-250:${lt.surfaceTrack}`,
+    "--p-neutral-200:#e4ebf3",
+    `--p-neutral-150:${lt.surfaceElevated}`,
+    `--p-neutral-100:${dk.textPrimary}`,
+    `--p-neutral-50:${lt.bg}`,
+    `--p-neutral-0:${lt.surface}`,
+    "--p-glass-dark:rgba(19,25,34,0.86)",
+    "--p-glass-light:rgba(255,255,255,0.9)",
+    "--p-scrim-dark:rgba(0,0,0,0.56)",
+    "--p-scrim-light:rgba(15,23,42,0.42)",
+    "--p-highlight-dark:inset 0 1px 0 rgba(255,255,255,0.06)",
+    "--p-highlight-light:inset 0 1px 0 rgba(255,255,255,0.85)",
+    "--p-hairline-dark:rgba(255,255,255,0.08)",
+    "--p-hairline-light:rgba(15,23,42,0.09)",
+    "--p-state-hover-dark:rgba(255,255,255,0.05)",
+    "--p-state-pressed-dark:rgba(255,255,255,0.09)",
+    "--p-state-hover-light:rgba(15,23,42,0.045)",
+    "--p-state-pressed-light:rgba(15,23,42,0.085)",
+    "--p-scroll-shadow-dark:rgba(0,0,0,0.48)",
+    "--p-scroll-shadow-light:rgba(15,23,42,0.16)",
+    "--p-chosen-dark:#1a2834",
+    "--p-chosen-light:#e6f2f0",
+    "--p-elev-1-dark:0 10px 26px -14px rgba(0,0,0,0.72)",
+    "--p-elev-2-dark:0 24px 52px -12px rgba(0,0,0,0.84)",
+    "--p-elev-1-light:0 1px 2px rgba(15,23,42,0.06),0 8px 20px -14px rgba(15,23,42,0.14)",
+    "--p-elev-2-light:0 18px 44px -12px rgba(15,23,42,0.22),0 2px 6px rgba(15,23,42,0.08)",
+    "--p-accent-soft-dark-fb:rgba(115,230,200,0.14)",
+    "--p-accent-ring-dark-fb:rgba(115,230,200,0.38)",
+    "--p-accent-soft-light-fb:rgba(10,101,76,0.11)",
+    "--p-accent-ring-light-fb:rgba(10,101,76,0.32)",
+  ].join(";");
+}
+
+function renderSemanticScaleAliases(): string {
+  const spaceAliases = Object.keys(PRIMITIVE_SCALES.space)
+    .map((k) => `--space-${k}:var(--p-space-${k})`)
+    .join(";");
+  const weightAliases = Object.keys(PRIMITIVE_SCALES.weight)
+    .map((k) => `--fw-${k}:var(--p-fw-${k})`)
+    .join(";");
+  const radiusAliases = Object.keys(PRIMITIVE_SCALES.radius)
+    .map((k) => `--radius-${k}:var(--p-radius-${k})`)
+    .join(";");
+  const zAliases = Object.keys(PRIMITIVE_SCALES.zIndex)
+    .map((k) => `--z-${k}:var(--p-z-${k})`)
+    .join(";");
+  const durAliases = Object.keys(PRIMITIVE_SCALES.duration)
+    .map((k) => `--dur-${k}:var(--p-dur-${k})`)
+    .join(";");
+  const motionAliases = [
+    "--motion-spring:var(--p-ease-spring)",
+    "--motion-out:var(--p-ease-out)",
+    "--motion-in:var(--p-ease-in)",
+    "--motion-linear:var(--p-ease-linear)",
+  ].join(";");
+  return [spaceAliases, weightAliases, radiusAliases, zAliases, durAliases, motionAliases].join(
+    ";",
+  );
+}
+
+function renderAccentRules(): string {
+  return ACCENT_TOKENS.map((t) => {
+    const base = `:root[data-accent="${t.accent}"]{--accent-h:${t.hue};--accent-light:${t.lightFallbackHex};--accent-light-hover:${t.lightHoverHex};--accent-dark:${t.darkFallbackHex};--accent-dark-hover:${t.darkHoverHex};--ink-light:${t.lightInkHex};--ink-dark:${t.darkInkHex}}`;
+    const srgbOklch = `@supports (color: oklch(50% 0.1 160)){:root[data-accent="${t.accent}"]{--accent-light:${t.lightOklch};--accent-light-hover:${t.lightHoverOklch};--accent-dark:${t.darkOklch};--accent-dark-hover:${t.darkHoverOklch}}}`;
+    const p3Boost =
+      t.p3LightOklch && t.p3LightHoverOklch && t.p3DarkOklch && t.p3DarkHoverOklch
+        ? `@supports (color: oklch(50% 0.1 160)){@media (color-gamut: p3){:root[data-accent="${t.accent}"]{--accent-light:${t.p3LightOklch};--accent-light-hover:${t.p3LightHoverOklch};--accent-dark:${t.p3DarkOklch};--accent-dark-hover:${t.p3DarkHoverOklch}}}}`
+        : "";
+    return `${base}${srgbOklch}${p3Boost}`;
+  }).join("\n");
+}
+
+function renderSignalDecls(mode: "dark" | "light", signalMode: "semantic" | "monochrome"): string {
+  const sig = SIGNAL_HEX_PALETTES[signalMode][mode];
+  return [
     `--tone-ok:${sig.ok}`,
     `--tone-ok-bg:${sig.okBg}`,
     `--tone-warn:${sig.warn}`,
     `--tone-warn-bg:${sig.warnBg}`,
     `--tone-danger:${sig.danger}`,
     `--tone-danger-bg:${sig.dangerBg}`,
+    `--tone-info:${sig.info}`,
+    `--tone-info-bg:${sig.infoBg}`,
     `--tone-neutral:${sig.neutral}`,
     `--tone-neutral-bg:${sig.neutralBg}`,
-    `--elevation-1:${isDark ? "0 1px 0 rgba(255,255,255,0.04) inset,0 10px 26px -14px rgba(0,0,0,0.72)" : "0 1px 2px rgba(15,23,42,0.06),0 8px 20px -14px rgba(15,23,42,0.14)"}`,
-    `--elevation-2:${isDark ? "0 1px 0 rgba(255,255,255,0.07) inset,0 24px 52px -12px rgba(0,0,0,0.84)" : "0 18px 44px -12px rgba(15,23,42,0.22),0 2px 6px rgba(15,23,42,0.08)"}`,
   ].join(";");
 }
 
-function renderMonoSignalBlock(mode: "dark" | "light"): string {
-  const m = SIGNAL_HEX_PALETTES.monochrome[mode];
+const SURFACE_ALIAS_PAIRS: Readonly<
+  Record<"dark" | "light", readonly (readonly [string, string])[]>
+> = Object.freeze({
+  dark: [
+    ["--bg", "var(--p-neutral-950)"],
+    ["--surface", "var(--p-neutral-900)"],
+    ["--surface-glass", "var(--p-glass-dark)"],
+    ["--surface-elevated", "var(--p-neutral-850)"],
+    ["--surface-hover", "var(--p-neutral-800)"],
+    ["--surface-track", "var(--p-neutral-750)"],
+    ["--border", "var(--p-neutral-700)"],
+    ["--border-hairline", "var(--p-hairline-dark)"],
+    ["--edge", "var(--p-neutral-500)"],
+    ["--text-primary", "var(--p-neutral-100)"],
+    ["--text-secondary", "var(--p-neutral-300)"],
+    ["--text-muted", "var(--p-neutral-400)"],
+    ["--scrim-bg", "var(--p-scrim-dark)"],
+    ["--highlight-inset", "var(--p-highlight-dark)"],
+    ["--state-hover", "var(--p-state-hover-dark)"],
+    ["--state-pressed", "var(--p-state-pressed-dark)"],
+    ["--scroll-shadow", "var(--p-scroll-shadow-dark)"],
+    ["--chosen-bg", "var(--p-chosen-dark)"],
+    ["--accent", "var(--accent-dark)"],
+    ["--accent-hover", "var(--accent-dark-hover)"],
+    ["--ink", "var(--ink-dark)"],
+    ["--elevation-1", "var(--p-elev-1-dark)"],
+    ["--elevation-2", "var(--p-elev-2-dark)"],
+  ],
+  light: [
+    ["--bg", "var(--p-neutral-50)"],
+    ["--surface", "var(--p-neutral-0)"],
+    ["--surface-glass", "var(--p-glass-light)"],
+    ["--surface-elevated", "var(--p-neutral-150)"],
+    ["--surface-hover", "var(--p-neutral-200)"],
+    ["--surface-track", "var(--p-neutral-250)"],
+    ["--border", "var(--p-neutral-300)"],
+    ["--border-hairline", "var(--p-hairline-light)"],
+    ["--edge", "var(--p-neutral-550)"],
+    ["--text-primary", "var(--p-neutral-990)"],
+    ["--text-secondary", "var(--p-neutral-780)"],
+    ["--text-muted", "var(--p-neutral-600)"],
+    ["--scrim-bg", "var(--p-scrim-light)"],
+    ["--highlight-inset", "var(--p-highlight-light)"],
+    ["--state-hover", "var(--p-state-hover-light)"],
+    ["--state-pressed", "var(--p-state-pressed-light)"],
+    ["--scroll-shadow", "var(--p-scroll-shadow-light)"],
+    ["--chosen-bg", "var(--p-chosen-light)"],
+    ["--accent", "var(--accent-light)"],
+    ["--accent-hover", "var(--accent-light-hover)"],
+    ["--ink", "var(--ink-light)"],
+    ["--elevation-1", "var(--p-elev-1-light)"],
+    ["--elevation-2", "var(--p-elev-2-light)"],
+  ],
+});
+
+function renderSurfaceBlock(mode: "dark" | "light"): string {
+  const aliases = SURFACE_ALIAS_PAIRS[mode].map(([k, v]) => `${k}:${v}`);
+  return [`color-scheme:${mode}`, ...aliases, renderSignalDecls(mode, "semantic")].join(";");
+}
+
+function renderHighContrastBlock(mode: "dark" | "light"): string {
+  const hc = HIGH_CONTRAST_HEX_PALETTES[mode];
   return [
-    `--tone-ok:${m.ok}`,
-    `--tone-ok-bg:${m.okBg}`,
-    `--tone-warn:${m.warn}`,
-    `--tone-warn-bg:${m.warnBg}`,
-    `--tone-danger:${m.danger}`,
-    `--tone-danger-bg:${m.dangerBg}`,
-    `--tone-neutral:${m.neutral}`,
-    `--tone-neutral-bg:${m.neutralBg}`,
+    "--border-w:1.5px",
+    `--text-primary:${hc.textPrimary}`,
+    `--text-secondary:${hc.textSecondary}`,
+    `--text-muted:${hc.textMuted}`,
+    `--border:${hc.border}`,
+    `--border-hairline:${hc.border}`,
+    `--edge:${hc.edge}`,
+  ].join(";");
+}
+
+function renderComponentTokens(): string {
+  return [
+    "--card-bg:var(--surface)",
+    "--card-border:var(--border)",
+    "--card-radius:var(--radius-md)",
+    "--card-pad:var(--card-p)",
+    "--card-shadow:var(--elevation-1)",
+    "--btn-radius:var(--radius-sm)",
+    "--btn-border:var(--edge)",
+    "--btn-bg:var(--surface-elevated)",
+    "--btn-hover-bg:var(--surface-hover)",
+    "--table-head-bg:var(--surface-elevated)",
+    "--table-row-hover:var(--surface-hover)",
+    "--table-border:var(--border)",
+    "--badge-radius:var(--radius-pill)",
+    "--switch-w:2.25rem",
+    "--switch-h:1.25rem",
+    "--switch-thumb:0.95rem",
   ].join(";");
 }
 
 export const TOKENS_CSS = `
 @layer tokens {
   :root {
+    ${renderPrimitiveDecls()};
+    ${renderSemanticScaleAliases()};
     --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --text-xs: 0.75rem;
     --text-sm: 0.84rem;
     --text-base: 0.9375rem;
     --text-lg: 1.08rem;
-    --text-xl: 1.32rem;
     --text-2xl: clamp(1.45rem, 2.1vw, 1.85rem);
-    --radius-sm: 6px;
-    --radius-md: 10px;
-    --radius-lg: 14px;
-    --radius-pill: 999px;
-    --motion-spring: cubic-bezier(0.16, 1, 0.3, 1);
-    --motion-out: cubic-bezier(0.22, 1, 0.36, 1);
-    --dur-fast: 130ms;
-    --dur-med: 220ms;
-    --step: 0.65rem;
-    --gap: 1.25rem;
-    --row-py: 0.6rem;
-    --card-p: 1.05rem;
+    --border-w: 1px;
+    --step: var(--space-3);
+    --gap: var(--space-5);
+    --row-py: var(--space-2);
+    --card-p: var(--space-4);
     --control-h: 2.25rem;
-    --topbar-h: 56px;
-    --rail-w: 236px;
+    --topbar-h: 3.5rem;
+    --rail-w: 14.75rem;
     --accent-h: 168;
-    --accent-light: #0f6a52;
-    --accent-light-hover: #0b5441;
-    --accent-dark: #5eead4;
-    --accent-dark-hover: #86f3e2;
-    --ink-light: #ffffff;
-    --ink-dark: #071f1b;
+    --accent-light: ${ACCENT_TOKENS[0]?.lightFallbackHex ?? "#0a654c"};
+    --accent-light-hover: ${ACCENT_TOKENS[0]?.lightHoverHex ?? "#02523d"};
+    --accent-dark: ${ACCENT_TOKENS[0]?.darkFallbackHex ?? "#73e6c8"};
+    --accent-dark-hover: ${ACCENT_TOKENS[0]?.darkHoverHex ?? "#86f3d5"};
+    --ink-light: ${ACCENT_TOKENS[0]?.lightInkHex ?? "#ffffff"};
+    --ink-dark: ${ACCENT_TOKENS[0]?.darkInkHex ?? "#071f1b"};
     ${renderSurfaceBlock("dark")};
+    ${renderComponentTokens()};
     accent-color: var(--accent);
   }
   ${renderAccentRules()}
@@ -265,10 +277,17 @@ export const TOKENS_CSS = `
   @media (prefers-color-scheme: light) {
     :root[data-theme="auto"] { ${renderSurfaceBlock("light")}; }
   }
-  :root[data-signals="monochrome"] { ${renderMonoSignalBlock("dark")}; }
-  :root[data-theme="light"][data-signals="monochrome"] { ${renderMonoSignalBlock("light")}; }
+  :root[data-signals="monochrome"] { ${renderSignalDecls("dark", "monochrome")}; }
+  :root[data-theme="light"][data-signals="monochrome"] { ${renderSignalDecls("light", "monochrome")}; }
   @media (prefers-color-scheme: light) {
-    :root[data-theme="auto"][data-signals="monochrome"] { ${renderMonoSignalBlock("light")}; }
+    :root[data-theme="auto"][data-signals="monochrome"] { ${renderSignalDecls("light", "monochrome")}; }
+  }
+  @media (prefers-contrast: more) {
+    :root, :root[data-theme="dark"] { ${renderHighContrastBlock("dark")}; }
+    :root[data-theme="light"] { ${renderHighContrastBlock("light")}; }
+    @media (prefers-color-scheme: light) {
+      :root[data-theme="auto"] { ${renderHighContrastBlock("light")}; }
+    }
   }
   @supports (color: oklch(50% 0.1 160)) {
     :root, :root[data-theme="dark"] {
@@ -290,15 +309,13 @@ export const TOKENS_CSS = `
     }
   }
   @supports not (color: oklch(50% 0.1 160)) {
-    :root { --bg-glow: none; --accent-soft: rgba(94, 234, 212, 0.14); --accent-ring: rgba(94, 234, 212, 0.38); }
-    :root[data-theme="light"] { --accent-soft: rgba(15, 106, 82, 0.11); --accent-ring: rgba(15, 106, 82, 0.32); }
+    :root { --bg-glow: none; --accent-soft: var(--p-accent-soft-dark-fb); --accent-ring: var(--p-accent-ring-dark-fb); }
+    :root[data-theme="light"] { --accent-soft: var(--p-accent-soft-light-fb); --accent-ring: var(--p-accent-ring-light-fb); }
     @media (prefers-color-scheme: light) {
-      :root[data-theme="auto"] { --bg-glow: none; --accent-soft: rgba(15, 106, 82, 0.11); --accent-ring: rgba(15, 106, 82, 0.32); }
+      :root[data-theme="auto"] { --bg-glow: none; --accent-soft: var(--p-accent-soft-light-fb); --accent-ring: var(--p-accent-ring-light-fb); }
     }
   }
-  :root[data-density="compact"] { --step: 0.42rem; --gap: 0.9rem; --row-py: 0.42rem; --card-p: 0.78rem; --control-h: 2rem; }
-  :root[data-density="spacious"] { --step: 0.88rem; --gap: 1.65rem; --row-py: 0.84rem; --card-p: 1.35rem; --control-h: 2.5rem; }
-  :root[data-type="mono"] { --font-sans: var(--font-mono); }
-  :root[data-type="serif"] { --font-sans: Georgia, "Times New Roman", serif; }
+  :root[data-density="compact"] { --step: var(--space-2); --gap: var(--space-3); --row-py: var(--space-1); --card-p: var(--space-3); --control-h: var(--space-8); }
+  :root[data-density="spacious"] { --step: var(--space-4); --gap: var(--space-6); --row-py: var(--space-3); --card-p: var(--space-5); --control-h: var(--space-10); }
 }
 `;

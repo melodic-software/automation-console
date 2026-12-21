@@ -18,6 +18,7 @@ import type {
 import {
   buildDashboardViewModel,
   buildMonitorStylesheet,
+  buildStandaloneReportStylesheet,
   escapeHtml,
   renderAutomationDashboardHtml,
   renderMonitor,
@@ -42,6 +43,10 @@ interface DashboardRenderData {
 
 export function getMonitorStylesheet(): string {
   return buildMonitorStylesheet();
+}
+
+export function getStandaloneReportStylesheet(): string {
+  return buildStandaloneReportStylesheet();
 }
 
 export function renderDashboardHtml(
