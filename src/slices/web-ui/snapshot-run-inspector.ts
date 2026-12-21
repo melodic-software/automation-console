@@ -203,10 +203,15 @@ export function collectSpansForRun(
   return chosen.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
 }
 
-const ACTIVE_STATUS_WORDS = new Set(["running", "in_progress", "queued", "pending", "waiting"]);
+const COMPLETED_WORDS = new Set(
+  "success completed ok pass passed skip skipped neutral stale".split(" "),
+);
 
-function isActiveStatus(status: string | null | undefined): boolean {
-  return Boolean(status && ACTIVE_STATUS_WORDS.has(status.trim().toLowerCase()));
+function isTerminalStatus(status: string | null | undefined): boolean {
+  const norm = status?.trim().toLowerCase() ?? "";
+  return Boolean(
+    norm && (FAIL_WORDS.has(norm) || CANCELLED_WORDS.has(norm) || COMPLETED_WORDS.has(norm)),
+  );
 }
 
 export function reconcileRunStatus(
@@ -216,7 +221,7 @@ export function reconcileRunStatus(
   const snap = summaryStatus?.trim() || null;
   if (!jobsStatus) return snap;
   if (!snap) return jobsStatus;
-  if (jobsStatus === "running" && !isActiveStatus(snap)) return snap;
+  if (jobsStatus === "running" && isTerminalStatus(snap)) return snap;
   return jobsStatus;
 }
 

@@ -645,6 +645,65 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   assert.ok(cachedRunningRes);
   assert.equal((cachedRunningRes.body.result as { readonly status: string }).status, "success");
 
+  const unknownSnap = {
+    ...snapshot,
+    recentRuns: [
+      {
+        runId: "50821117756",
+        repository: "acme/web",
+        stage: "pull-request-review",
+        status: "unknown",
+        recordedAt: observedAt,
+      },
+    ],
+  };
+  const unknownRunningRes = await handleRunArtifactsRouteAsync(
+    "/api/runs/50821117756/result",
+    {
+      getSnapshot: () => unknownSnap,
+      fetchRunJobs: async () => [
+        {
+          id: 96,
+          name: "CI Checks",
+          status: "in_progress",
+          conclusion: null,
+          startedAt: "2026-12-21T09:00:00Z",
+          completedAt: null,
+          runnerName: "melo-desk-001",
+          htmlUrl: "https://github.com/acme/web/actions/runs/50821117756/job/96",
+          steps: [],
+        },
+      ],
+    },
+    new URLSearchParams("repo=acme/web"),
+  );
+  assert.ok(unknownRunningRes);
+  assert.equal((unknownRunningRes.body.result as { readonly status: string }).status, "running");
+
+  const unknownRunningTx = await handleRunArtifactsRouteAsync(
+    "/api/runs/50821117756/transcript",
+    {
+      getSnapshot: () => unknownSnap,
+      fetchRunJobs: async () => [
+        {
+          id: 96,
+          name: "CI Checks",
+          status: "in_progress",
+          conclusion: null,
+          startedAt: "2026-12-21T09:00:00Z",
+          completedAt: null,
+          runnerName: "melo-desk-001",
+          htmlUrl: "https://github.com/acme/web/actions/runs/50821117756/job/96",
+          steps: [],
+        },
+      ],
+    },
+    new URLSearchParams("repo=acme/web"),
+  );
+  assert.ok(unknownRunningTx);
+  const unknownTxLines = unknownRunningTx.body.transcript as { readonly text?: string }[];
+  assert.ok(unknownTxLines[0]?.text?.includes("status=running"));
+
   let blockedCalls = 0;
   const blockedRes = await handleRunArtifactsRouteAsync(
     "/api/runs/50821117750/result",
