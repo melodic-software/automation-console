@@ -10,7 +10,10 @@
       "src/**/*.d.ts",
       "src/slices/web-ui/client/**/*.js",
       "test/**/*.ts",
-      "!**/node_modules"
+      "!**/node_modules",
+      "!!**/.claude",
+      "!!**/.git",
+      "!!**/.worktrees"
     ]
   },
   "linter": {

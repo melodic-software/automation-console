@@ -118,12 +118,19 @@ function planBillingFetches(
   return toFetch;
 }
 
+interface FetchSingleRunBillingInput {
+  readonly client: GitHubEtagClient;
+  readonly repoPrefix: string;
+  readonly repoKey: string;
+  readonly item: PendingBillingFetch;
+  readonly completedCache: BillingCache;
+  readonly onWarning?: ((repository: string, message: string) => void) | undefined;
+}
+
 async function fetchSingleRunBilling(
-  client: GitHubEtagClient,
-  repoPrefix: string,
-  item: PendingBillingFetch,
-  completedCache: BillingCache,
+  input: FetchSingleRunBillingInput,
 ): Promise<{ readonly runId: number; readonly summary: RunBillingSummary | null }> {
+  const { client, repoPrefix, repoKey, item, completedCache, onWarning } = input;
   try {
     const res = await client.getJson<Record<string, unknown>>(
       `${repoPrefix}/actions/runs/${item.runId}/timing`,
@@ -133,7 +140,11 @@ async function fetchSingleRunBilling(
     return { runId: item.runId, summary };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("HTTP 404")) completedCache.set(item.cacheKey, null, 32);
+    if (msg.includes("HTTP 404") || msg.includes("HTTP 410")) {
+      completedCache.set(item.cacheKey, null, 32);
+    } else {
+      onWarning?.(repoKey, `run billing timing fetch failed for run ${item.runId}: ${msg}`);
+    }
     return { runId: item.runId, summary: null };
   }
 }
@@ -143,7 +154,10 @@ async function fetchSingleRunBilling(
  */
 export function createRunBillingFetcher(
   client: GitHubEtagClient,
-  options: { readonly maxColdFetchesPerCycle?: number } = {},
+  options: {
+    readonly maxColdFetchesPerCycle?: number;
+    readonly onWarning?: (repository: string, message: string) => void;
+  } = {},
 ): RunBillingFetcher {
   const completedCache = createLruCache<string, RunBillingSummary | null>(
     MAX_CACHED_RUN_BILLING,
@@ -163,7 +177,14 @@ export function createRunBillingFetcher(
     if (toFetch.length === 0) return out;
     const repoPrefix = `/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}`;
     const fetched = await runWithConcurrency(toFetch, 4, (item) =>
-      fetchSingleRunBilling(client, repoPrefix, item, completedCache),
+      fetchSingleRunBilling({
+        client,
+        repoPrefix,
+        repoKey: params.repoKey,
+        item,
+        completedCache,
+        onWarning: options.onWarning,
+      }),
     );
     for (const entry of fetched) {
       if (entry.summary) out.set(entry.runId, entry.summary);

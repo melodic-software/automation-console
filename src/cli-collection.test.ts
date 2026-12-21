@@ -153,6 +153,7 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
       "bottlenecks subcommand should still collect workflow telemetry",
     );
 
+    let worktreeListCalls = 0;
     const serveRes = await runCli(
       ["dashboard", "--serve", "--repo", "acme/api", "--repo-dir", dir, "--port", "0", "--json"],
       {
@@ -162,6 +163,7 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
         log: () => {},
         runGit: (_cwd, args) => {
           if (args[0] === "worktree") {
+            worktreeListCalls += 1;
             return `worktree ${dir}\nHEAD ${"a".repeat(40)}\nbranch refs/heads/main\n`;
           }
           return "";
@@ -177,6 +179,14 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
       };
       assert.equal(wt.totalWorktrees, 1);
       assert.equal(wt.entries[0]?.path, dir);
+      await fetch(`${meta.url}/api/state`);
+      await fetch(`${meta.url}/api/status`);
+      await fetch(`${meta.url}/api/worktrees`);
+      assert.equal(
+        worktreeListCalls,
+        1,
+        "fallback --repo-dir worktree audit must be cached across HTTP requests for the same snapshot revision",
+      );
     } finally {
       await serveRes.close?.();
     }

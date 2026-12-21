@@ -155,6 +155,10 @@ function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepRe
     "--config-path=.github/standards/biome/biome-complexity.json",
     "--reporter=json",
     "--max-diagnostics=500",
+    "bin",
+    "scripts",
+    "src",
+    "test",
   ]);
   const match = /\{[\s\S]*\}/u.exec(res.output);
   if (!match) {

@@ -712,6 +712,30 @@ test("automation-config parser parity covers mutation, customChecks, statefulVer
       }),
     ConfigValidationError,
   );
+  assert.throws(
+    () =>
+      loadConfig({
+        schemaVersion: 1,
+        checks: { customChecks: [{ id: 123, command: "echo ok" }] },
+      }),
+    (err: unknown) =>
+      err instanceof ConfigValidationError &&
+      err.rejections.length === 1 &&
+      err.rejections[0]?.code === "invalid-string",
+    "non-string required customCheck.id must emit a single type rejection without duplicate missing-required-field",
+  );
+  assert.throws(
+    () =>
+      loadConfig({
+        schemaVersion: 1,
+        checks: { mutation: { partitionRules: [{ paths: 123 }] } },
+      }),
+    (err: unknown) =>
+      err instanceof ConfigValidationError &&
+      err.rejections.length === 1 &&
+      err.rejections[0]?.code === "invalid-string-array",
+    "non-array mutation partitionRules.paths must emit a single rejection without duplicate missing-required-field",
+  );
 
   const errTranscript = parseCanonicalTranscriptEvent({
     schemaVersion: 1,

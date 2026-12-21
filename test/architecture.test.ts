@@ -47,11 +47,13 @@ function walkFiles(
   return out.sort((a, b) => a.localeCompare(b));
 }
 
+const IGNORED_WALK_DIRS = new Set(["node_modules", ".git", ".claude", ".worktrees"]);
+
 function listMjsFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === ".git") continue;
+    if (IGNORED_WALK_DIRS.has(entry.name)) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       out.push(...listMjsFiles(full));

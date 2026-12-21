@@ -20,15 +20,9 @@ import {
 import { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
 import type { RunBillingSummary } from "./run-billing-fetcher.ts";
 import { buildSyntheticRunSpan } from "./synthetic-run-span.ts";
-import {
-  AI_WORKFLOW_MAP,
-  AUTOMATION_WORKFLOW_MAP,
-  classifyWorkflowStem,
-} from "./workflow-taxonomy.ts";
+import { classifyWorkflowStem } from "./workflow-taxonomy.ts";
 
 export {
-  AI_WORKFLOW_MAP,
-  AUTOMATION_WORKFLOW_MAP,
   buildSnapshotPrCiHoldEvents,
   isMergeQueueGateWorkflow,
   MERGE_QUEUE_NON_GATING_WORKFLOWS,

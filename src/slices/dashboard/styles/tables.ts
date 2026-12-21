@@ -110,6 +110,13 @@ export const TABLES_CSS = `
     white-space: nowrap;
     font-weight: var(--fw-medium);
   }
+  .cell-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
   .matrix tbody tr:hover { background: var(--table-row-hover); }
   .matrix tbody tr.chosen { background: var(--chosen-bg); }
   .matrix tbody tr:last-child th,
@@ -239,6 +246,7 @@ export const TABLES_CSS = `
     .matrix tbody tr.detail-row td::before { display: none; }
     .matrix tbody td[colspan] { display: block; text-align: start; }
     .matrix tbody td[colspan]::before { display: none; }
+    .matrix tbody td > .cell-group { justify-content: flex-end; }
     .pr-actions, .action-slot { flex-wrap: wrap; justify-content: flex-end; }
   }
 }

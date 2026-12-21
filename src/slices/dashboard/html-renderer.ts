@@ -173,11 +173,11 @@ function renderConventionRow(conv: RepoConventionSummary): string {
 
   return `<tr>
     <th scope="row"><span class="repo-cell">${escapeHtml(conv.repository)}</span></th>
-    <td data-label="Config">${renderBadge(cfg.label, cfg.tone)}${configDetail}</td>
-    <td data-label="Enabled Stages">${stagesText}</td>
+    <td data-label="Config"><span class="cell-group">${renderBadge(cfg.label, cfg.tone)}${configDetail}</span></td>
+    <td data-label="Enabled Stages"><span class="cell-group">${stagesText}</span></td>
     <td data-label="Work Admission (Low / High)">${escapeHtml(conwipText)}</td>
     <td data-label="Default Harness"><code>${escapeHtml(conv.defaultAdapter)}</code></td>
-    <td data-label="Configured Reviewers">${reviewersText}</td>
+    <td data-label="Configured Reviewers"><span class="cell-group">${reviewersText}</span></td>
     <td data-label="Mode"><code>${escapeHtml(conv.executionMode)}</code></td>
   </tr>`;
 }

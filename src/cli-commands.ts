@@ -45,7 +45,7 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
   pretty: opt("--pretty", "Human-readable Markdown table or summary output"),
   config: opt(
     "--config",
-    "Monitor config JSON ({ org?, registryRepo?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since? })",
+    "Monitor config JSON ({ org?, registryRepo?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since?, collectRunnerBilling? })",
     "<path>",
   ),
   org: opt(
