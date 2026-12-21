@@ -264,6 +264,7 @@ export const CARDS_CSS = `
     gap: var(--space-2);
     min-width: 0;
   }
+  td.num .viz-inline { justify-content: flex-end; }
   .viz-legend {
     display: flex;
     flex-wrap: wrap;

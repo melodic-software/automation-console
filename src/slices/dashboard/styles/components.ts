@@ -295,8 +295,8 @@ export const COMPONENTS_CSS = `
 
   .live-console, .live-grid, .hil-grid { display: grid; gap: var(--step); }
   .live-grid, .hil-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); align-items: start; }
-  .live-events { display: grid; gap: var(--space-2); max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: auto; }
-  .live-event-item { padding: var(--space-3); border: var(--border-w) solid var(--border); border-radius: var(--radius-sm); background: var(--surface-elevated); box-shadow: var(--highlight-inset); display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+  .live-events { display: grid; gap: var(--space-2); max-height: 22rem; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: auto; }
+  .live-event-item { padding: var(--space-3); border: var(--border-w) solid var(--border); border-radius: var(--radius-sm); background: var(--surface-elevated); box-shadow: var(--highlight-inset); display: grid; gap: var(--space-2); font-size: var(--text-sm); min-width: 0; }
   .live-event-item.warn { border-color: var(--tone-warn); background: var(--tone-warn-bg); }
   .live-event-item.danger { border-color: var(--tone-danger); background: var(--tone-danger-bg); }
   .live-event-item.info { border-color: var(--tone-info); background: var(--tone-info-bg); }

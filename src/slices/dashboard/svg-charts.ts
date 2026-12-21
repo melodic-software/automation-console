@@ -72,6 +72,73 @@ export interface SparklineOptions {
   readonly formatValue?: ((value: number) => string) | undefined;
 }
 
+interface SparklineScale {
+  readonly minText: string;
+  readonly maxText: string;
+  readonly latestText: string;
+  readonly plotMin: number;
+  readonly plotSpan: number;
+  readonly span: number;
+}
+
+function refineSparklineValue(
+  value: number,
+  max: number,
+  rawMinText: string,
+  fmt: (value: number) => string,
+  hasCustomFormatter: boolean,
+): string {
+  if (rawMinText.endsWith("%")) {
+    return `${(Math.abs(max) <= 1 ? value * 100 : value).toFixed(1)}%`;
+  }
+  return hasCustomFormatter ? fmt(value) : String(Number(value.toPrecision(3)));
+}
+
+function resolveSparklineScale(
+  clean: readonly number[],
+  fmt: (value: number) => string,
+  hasCustomFormatter: boolean,
+): SparklineScale {
+  const min = Math.min(...clean);
+  const max = Math.max(...clean);
+  const latest = clean.at(-1) ?? min;
+  const span = max - min;
+  const rawMinText = fmt(min);
+  const rawMaxText = fmt(max);
+  if (span <= 0 || rawMinText !== rawMaxText) {
+    return {
+      minText: rawMinText,
+      maxText: rawMaxText,
+      latestText: fmt(latest),
+      plotMin: min,
+      plotSpan: span,
+      span,
+    };
+  }
+  const plotSpan = Math.max(span, Math.max(Math.abs(max), 0.01) * 0.25);
+  return {
+    minText: refineSparklineValue(min, max, rawMinText, fmt, hasCustomFormatter),
+    maxText: refineSparklineValue(max, max, rawMinText, fmt, hasCustomFormatter),
+    latestText: refineSparklineValue(latest, max, rawMinText, fmt, hasCustomFormatter),
+    plotMin: (min + max) / 2 - plotSpan / 2,
+    plotSpan,
+    span,
+  };
+}
+
+function renderSparklineMinMaxLabels(
+  scale: SparklineScale,
+  width: number,
+  pad: number,
+  totalHeight: number,
+): string {
+  if (scale.minText === scale.maxText) {
+    const prefix = scale.span === 0 ? "" : "~";
+    return `<text x="${width / 2}" y="${totalHeight - 2}" text-anchor="middle" font-size="9" fill="var(--text-muted)">${prefix}${escapeHtml(scale.minText)} steady</text>`;
+  }
+  return `<text x="${pad}" y="${totalHeight - 2}" font-size="9" fill="var(--text-muted)">min ${escapeHtml(scale.minText)}</text><text x="${width - pad}" y="${totalHeight - 2}" text-anchor="end" font-size="9" fill="var(--text-muted)">max ${escapeHtml(scale.maxText)}</text>`;
+}
+
 /**
  * Render an accessible inline SVG sparkline polyline with `non-scaling-stroke`,
  * optional min/max labels, and `data-points` JSON scrubber payload.
@@ -89,22 +156,18 @@ export function renderSparklineSvg(values: readonly number[], options: Sparkline
     return `<svg class="sparkline" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${label}"><line x1="${pad}" y1="${midY}" x2="${width - pad}" y2="${midY}" stroke="var(--edge)" stroke-width="1.5" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" /></svg>`;
   }
 
-  const min = Math.min(...clean);
-  const max = Math.max(...clean);
-  const latest = clean.at(-1) ?? min;
   const fmt = options.formatValue ?? formatStat;
-  const span = max - min;
-  const labelBand = options.showMinMax ? 12 : 0;
-  const totalHeight = height + labelBand;
+  const scale = resolveSparklineScale(clean, fmt, options.formatValue !== undefined);
+  const totalHeight = height + (options.showMinMax ? 12 : 0);
   const innerW = width - pad * 2;
   const innerH = height - pad * 2;
   const label = escapeHtml(
-    `${options.ariaLabel}: ${clean.length} samples, min ${fmt(min)}, max ${fmt(max)}, latest ${fmt(latest)}`,
+    `${options.ariaLabel}: ${clean.length} samples, min ${scale.minText}, max ${scale.maxText}, latest ${scale.latestText}`,
   );
 
   const coords = clean.map((val, idx) => {
     const x = pad + (idx / (clean.length - 1)) * innerW;
-    const norm = span === 0 ? 0.5 : (val - min) / span;
+    const norm = scale.plotSpan === 0 ? 0.5 : (val - scale.plotMin) / scale.plotSpan;
     const y = pad + innerH - norm * innerH;
     return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
   });
@@ -117,7 +180,7 @@ export function renderSparklineSvg(values: readonly number[], options: Sparkline
     first && last ? `${first.x},${baselineY} ${pointsAttr} ${last.x},${baselineY}` : pointsAttr;
   const pointsJson = escapeHtml(JSON.stringify(clean.map((n) => Number(n.toFixed(3)))));
   const minMaxLabels = options.showMinMax
-    ? `<text x="${pad}" y="${totalHeight - 2}" font-size="9" fill="var(--text-muted)">min ${escapeHtml(fmt(min))}</text><text x="${width - pad}" y="${totalHeight - 2}" text-anchor="end" font-size="9" fill="var(--text-muted)">max ${escapeHtml(fmt(max))}</text>`
+    ? renderSparklineMinMaxLabels(scale, width, pad, totalHeight)
     : "";
 
   return `<svg class="sparkline" viewBox="0 0 ${width} ${totalHeight}" width="${width}" height="${totalHeight}" role="img" aria-label="${label}" data-points="${pointsJson}"><polygon points="${areaPoints}" fill="${toneColor}" fill-opacity="0.14" /><polyline fill="none" stroke="${toneColor}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pointsAttr}" />${last ? `<circle cx="${last.x}" cy="${last.y}" r="2.5" fill="${toneColor}" />` : ""}${minMaxLabels}</svg>`;
@@ -212,6 +275,11 @@ export function renderStackedBarSvg(
   return `<svg class="meter-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${label}"><defs><clipPath id="${clipId}"><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" /></clipPath>${buildTonePatternDefs(uid)}</defs><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="var(--surface-track)" /><g clip-path="url(#${clipId})">${rects.join("")}</g><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
 }
 
+function resolveStageDisplayTone(stage: StageMetricsSummary, spanCount: number): MetricTone {
+  if (stage.failureCount > 0) return stage.tone;
+  return spanCount > 0 ? "ok" : "neutral";
+}
+
 function renderStageBarTrackSvg(
   stage: StageMetricsSummary,
   spanCount: number,
@@ -223,8 +291,9 @@ function renderStageBarTrackSvg(
   const ratio = maxSpans > 0 ? clamp01(spanCount / maxSpans) : 0;
   const isTinyFloor = spanCount > 0 && ratio < 0.01;
   const fillW = spanCount === 0 ? 0 : isTinyFloor ? 2 : Number((ratio * width).toFixed(1));
-  const clipId = svgStableId("stage-clip", `${stage.id}|${spanCount}|${maxSpans}|${stage.tone}`);
-  const color = TONE_COLOR_VAR[stage.tone];
+  const tone = resolveStageDisplayTone(stage, spanCount);
+  const clipId = svgStableId("stage-clip", `${stage.id}|${spanCount}|${maxSpans}|${tone}`);
+  const color = TONE_COLOR_VAR[tone];
   const valueText = isTinyFloor
     ? `${pluralize(spanCount, "span")} (<1% of peak)`
     : `${pluralize(spanCount, "span")} (${Math.round(ratio * 100)}% of peak)`;
@@ -249,13 +318,19 @@ export function renderStagePipelineBars(stages: readonly StageMetricsSummary[]):
         stage.p90DurationMs === null
           ? "Unmeasured"
           : `p90 ${formatDurationMs(stage.p90DurationMs)}`;
-      const failText = stage.failureCount > 0 ? `${stage.failureCount} failed` : "Healthy";
+      const badgeTone = resolveStageDisplayTone(stage, spanCount);
+      const failText =
+        stage.failureCount > 0
+          ? `${stage.failureCount} failed`
+          : spanCount > 0
+            ? "Healthy"
+            : "Idle";
       const spanWord = spanCount === 1 ? "span" : "spans";
       return (
         `<li class="stage-bar-row" data-stage="${escapeHtml(stage.id)}">` +
         `<div><strong>${escapeHtml(stage.label)}</strong><div class="muted">${escapeHtml(stage.fleetSignal)}</div></div>` +
         renderStageBarTrackSvg(stage, spanCount, maxSpans) +
-        `<div class="flex-row"><span><strong>${spanCount}</strong> ${spanWord}</span><span class="muted">${escapeHtml(p90)}</span><span class="badge badge-${escapeHtml(stage.tone)}">${escapeHtml(failText)}</span></div>` +
+        `<div class="flex-row"><span><strong>${spanCount}</strong> ${spanWord}</span><span class="muted">${escapeHtml(p90)}</span><span class="badge badge-${escapeHtml(badgeTone)}">${escapeHtml(failText)}</span></div>` +
         `</li>`
       );
     })

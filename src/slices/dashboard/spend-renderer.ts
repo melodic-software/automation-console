@@ -109,6 +109,7 @@ function renderSpendSplitVisuals(spend: SpendBreakdownSummary): string {
   const billingBar = renderDistributionBarSvg({
     ariaLabel: "Spend split by billing mode",
     showLegend: true,
+    showZeroLegend: true,
     width: 240,
     height: 10,
     segments: [
@@ -137,7 +138,7 @@ function renderSpendSplitVisuals(spend: SpendBreakdownSummary): string {
     <div class="card stack-sm">
       <div class="card-head">
         <span class="card-title"><strong>Metered vs OAuth Subscription</strong></span>
-        <span class="muted">Cache write ${escapeHtml(formatCompactCount(spend.totalCacheCreationTokens))}</span>
+        <span class="muted">${formatUsdSpan(meteredUsd)} metered · ${formatUsdSpan(subUsd)} OAuth</span>
       </div>
       ${billingBar}
     </div>

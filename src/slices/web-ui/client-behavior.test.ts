@@ -28,6 +28,22 @@ interface SparklineTooltipModule {
   readonly parseSparklinePoints: (raw: string | null) => readonly number[] | null;
 }
 
+interface LiveCardsModule {
+  readonly describeTransitionBadge: (
+    ev: { readonly status?: string; readonly timestamp?: string },
+    nowMs?: number,
+  ) => { readonly tone: string; readonly label: string; readonly stale: boolean };
+  readonly buildEventCard: (
+    ev: Record<string, unknown>,
+    opts: { readonly visible: boolean; readonly onPrefillHil?: (p: unknown) => void },
+  ) => FakeDomNode;
+  readonly populateRunCard: (
+    card: FakeDomNode,
+    run: Record<string, unknown>,
+    formatTimes?: (root: FakeDomNode) => void,
+  ) => void;
+}
+
 const hilMod = (await import(
   new URL("./client/hil-validation.js", import.meta.url).href
 )) as HilValidationModule;
@@ -37,6 +53,9 @@ const overlaysMod = (await import(
 const sparkMod = (await import(
   new URL("./client/sparkline-tooltip.js", import.meta.url).href
 )) as SparklineTooltipModule;
+const liveCardsMod = (await import(
+  new URL("./client/live-cards.js", import.meta.url).href
+)) as LiveCardsModule;
 
 class FakeClassList {
   #set = new Set<string>();
@@ -242,4 +261,155 @@ test("overlays stack restores trigger focus, keeps mobile nav mounted on Escape,
     assert.equal(nav.dataset.open, "true");
     setMobileNavOpen(false);
   });
+});
+
+interface FakeDomNode {
+  tagName: string;
+  className: string;
+  textContent: string;
+  title: string;
+  hidden: boolean;
+  disabled: boolean;
+  type: string;
+  dataset: Record<string, string | undefined>;
+  attrs: Map<string, string>;
+  childNodes: FakeDomNode[];
+  setAttribute: (k: string, v: string) => void;
+  getAttribute: (k: string) => string | null;
+  append: (...nodes: FakeDomNode[]) => void;
+  appendChild: (node: FakeDomNode) => FakeDomNode;
+  replaceChildren: (...nodes: FakeDomNode[]) => void;
+  addEventListener: () => void;
+}
+
+function createFakeDomNode(tagName: string, textContent = ""): FakeDomNode {
+  const node: FakeDomNode = {
+    tagName: tagName.toUpperCase(),
+    className: "",
+    textContent,
+    title: "",
+    hidden: false,
+    disabled: false,
+    type: "",
+    dataset: {},
+    attrs: new Map(),
+    childNodes: [],
+    setAttribute: (k, v) => {
+      node.attrs.set(k, v);
+      if (k === "title") node.title = v;
+    },
+    getAttribute: (k) => node.attrs.get(k) ?? null,
+    append: (...nodes) => {
+      node.childNodes.push(...nodes);
+    },
+    appendChild: (child) => {
+      node.childNodes.push(child);
+      return child;
+    },
+    replaceChildren: (...nodes) => {
+      node.childNodes = [...nodes];
+    },
+    addEventListener: () => void 0,
+  };
+  return node;
+}
+
+function collectNodes(root: FakeDomNode): FakeDomNode[] {
+  const out: FakeDomNode[] = [root];
+  for (const child of root.childNodes) out.push(...collectNodes(child));
+  return out;
+}
+
+test("live-cards.js ages stale active transitions, shortens Inspect button labels, adds timestamps, and wraps disabled artifact tooltips", () => {
+  const nowMs = Date.parse("2026-12-21T09:00:00Z");
+  const recentRunning = liveCardsMod.describeTransitionBadge(
+    { status: "running", timestamp: "2026-12-21T08:58:00Z" },
+    nowMs,
+  );
+  assert.deepEqual(recentRunning, { tone: "info", label: "Running", stale: false });
+
+  const staleRunning = liveCardsMod.describeTransitionBadge(
+    { status: "running", timestamp: "2026-12-21T08:40:00Z" },
+    nowMs,
+  );
+  assert.deepEqual(staleRunning, { tone: "neutral", label: "Started (past)", stale: true });
+
+  const staleWaiting = liveCardsMod.describeTransitionBadge(
+    { status: "waiting-human", timestamp: "2026-12-21T08:40:00Z" },
+    nowMs,
+  );
+  assert.deepEqual(staleWaiting, { tone: "neutral", label: "Held (past)", stale: true });
+
+  const g = globalThis as Record<string, unknown>;
+  const prevDoc = g.document;
+  g.document = {
+    createElement: (tag: string) => createFakeDomNode(tag),
+    createTextNode: (text: string) => createFakeDomNode("#text", text),
+  };
+  try {
+    const longRunId = "acme-very-long-repository-name-pull-request-review-20261221-998877";
+    const evCard = liveCardsMod.buildEventCard(
+      {
+        eventType: "stage.started",
+        status: "running",
+        repository: "acme/app",
+        stage: "review",
+        timestamp: "2026-12-20T00:00:00Z",
+        runRef: { id: longRunId, runner: "github-actions" },
+      },
+      { visible: true },
+    );
+    const evNodes = collectNodes(evCard);
+    const inspectBtn = evNodes.find(
+      (n) => n.tagName === "BUTTON" && n.getAttribute("data-inspect-run") === longRunId,
+    );
+    assert.ok(inspectBtn);
+    assert.equal(inspectBtn.textContent, "Inspect run");
+    assert.equal(inspectBtn.getAttribute("title"), `Inspect ${longRunId}`);
+    assert.equal(inspectBtn.getAttribute("aria-label"), `Inspect run ${longRunId}`);
+    assert.ok(
+      evNodes.some(
+        (n) => n.className === "badge badge-neutral" && n.textContent === "Started (past)",
+      ),
+    );
+
+    let formatted = false;
+    const runCard = createFakeDomNode("div");
+    liveCardsMod.populateRunCard(
+      runCard,
+      {
+        runId: longRunId,
+        status: "completed",
+        repository: "acme/app",
+        stage: "review",
+        recordedAt: "2026-12-21T08:30:00Z",
+        hasTranscript: false,
+        hasResult: true,
+      },
+      () => {
+        formatted = true;
+      },
+    );
+    assert.equal(formatted, true);
+    const runNodes = collectNodes(runCard);
+    const timeEl = runNodes.find((n) => n.tagName === "TIME");
+    assert.ok(timeEl);
+    assert.equal(timeEl.getAttribute("datetime"), "2026-12-21T08:30:00Z");
+    const disabledWrap = runNodes.find(
+      (n) =>
+        n.tagName === "SPAN" &&
+        n.title.includes("--artifacts-dir") &&
+        n.childNodes.some((c) => c.tagName === "BUTTON" && c.disabled),
+    );
+    assert.ok(
+      disabledWrap,
+      "disabled Transcript button should be wrapped in a tooltip-bearing span",
+    );
+    const enabledResultBtn = runNodes.find(
+      (n) => n.tagName === "BUTTON" && n.textContent === "Result" && !n.disabled,
+    );
+    assert.ok(enabledResultBtn);
+  } finally {
+    g.document = prevDoc;
+  }
 });

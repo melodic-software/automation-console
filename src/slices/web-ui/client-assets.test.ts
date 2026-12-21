@@ -65,6 +65,7 @@ test("client-assets serves /styles.css, /report.css, /favicon.svg, /noise.svg, /
     "prefs.js",
     "navigation.js",
     "live-sse.js",
+    "live-cards.js",
     "inspector.js",
     "hil.js",
     "command-palette.js",
@@ -98,7 +99,7 @@ test("client-assets serves /styles.css, /report.css, /favicon.svg, /noise.svg, /
 test("every client ESM module passes node --check with zero innerHTML and zero em-dashes", () => {
   const router = createClientAssetRouter();
   const files = router.listClientModulePaths();
-  assert.equal(files.length, 11);
+  assert.equal(files.length, 12);
 
   for (const filePath of files) {
     execFileSync(process.execPath, ["--check", filePath], { stdio: "pipe" });

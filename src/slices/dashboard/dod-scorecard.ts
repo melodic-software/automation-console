@@ -113,7 +113,7 @@ function evaluateE2eLeadTime(snapshot: NormalizedDashboardSnapshot): DodKpiItem 
     meta,
     `${formatDurationMs(lead.p50Ms)} / ${formatDurationMs(lead.p90Ms)}`,
     pass ? "pass" : "fail",
-    `${pluralize(lead.count, "merged PR")} (target ${meta[2]})`,
+    pluralize(lead.count, "merged PR"),
   );
 }
 
@@ -201,13 +201,13 @@ function formatMainRedLabels(
   if (mainRedMs !== null) {
     return {
       redLabel: `${formatDurationMs(mainRedMs)} red`,
-      redDetail: `main red ${formatDurationMs(mainRedMs)}/7d${notes} (target < 15m/7d)`,
+      redDetail: `main red ${formatDurationMs(mainRedMs)}/7d${notes}`,
     };
   }
   if (knownRedMs >= DOD_MAIN_RED_MAX_MS) {
     return {
       redLabel: `>=${formatDurationMs(knownRedMs)} red`,
-      redDetail: `known main red >=${formatDurationMs(knownRedMs)}/7d${notes}${inc} (target < 15m/7d)`,
+      redDetail: `known main red >=${formatDurationMs(knownRedMs)}/7d${notes}${inc}`,
     };
   }
   return {
@@ -243,7 +243,7 @@ function evaluateMergeQueueHealth(snapshot: NormalizedDashboardSnapshot): DodKpi
   const status: DodStatus = mqFail || redFail ? "fail" : !hasMq || !hasRed ? "pending" : "pass";
   const mqLabel = hasMq ? `${formatPercent(mq.evictionRate)} evict` : "MQ pending";
   const mqDetail = hasMq
-    ? `${mq.evictedCount}/${mq.enqueuedCount} MQ evicted (target < 5%)`
+    ? `${mq.evictedCount}/${mq.enqueuedCount} MQ evicted`
     : "merge-queue telemetry unavailable";
   const { redLabel, redDetail } = formatMainRedLabels(snapshot, incompleteRepos, knownRedMs);
   return makeItem(meta, `${mqLabel} / ${redLabel}`, status, `${mqDetail}; ${redDetail}`);

@@ -9,6 +9,7 @@ import {
   formatCompactUsd,
   formatUsd,
   pluralize,
+  renderTimeTag,
   spendCategoryTone,
   statusBadgeLabel,
 } from "./copy-vocabulary.ts";
@@ -325,5 +326,6 @@ export function renderOverviewHub(
     )
     .join("");
 
-  return `<div class="between intro"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div><div class="flex-row"><a class="btn btn-secondary btn-sm" href="${target(q, "repositories", { tab: "configuration" })}">Configuration <span class="glyph-arrow" aria-hidden="true">→</span></a><a class="btn btn-primary btn-sm" href="${target(q, "live")}">Live &amp; HIL <span class="glyph-arrow" aria-hidden="true">→</span></a></div></div><div class="stack-md" data-overview-widgets>${body}</div>`;
+  const observed = renderTimeTag(vm.observedAt, "Not recorded");
+  return `<div class="between intro"><div><h1>${esc(title)}</h1><p>${esc(subtitle)} · Observed ${observed}</p></div><div class="flex-row"><a class="btn btn-secondary btn-sm" href="${target(q, "repositories", { tab: "configuration" })}">Configuration <span class="glyph-arrow" aria-hidden="true">→</span></a><a class="btn btn-primary btn-sm" href="${target(q, "live")}">Live &amp; HIL <span class="glyph-arrow" aria-hidden="true">→</span></a></div></div><div class="stack-md" data-overview-widgets>${body}</div>`;
 }
