@@ -3,8 +3,12 @@ import { test } from "node:test";
 
 import type { CoverageGap } from "../../shared/types.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
+import { createMonitorDaemon } from "./index.ts";
 import { fetchOpenIssueSignals } from "./issue-signals.ts";
-import { createRepoCapabilityProvider } from "./repo-capability-provider.ts";
+import {
+  createRepoCapabilityProvider,
+  resolvePrimaryCiWorkflowFile,
+} from "./repo-capability-provider.ts";
 
 test("createRepoCapabilityProvider probes /rules/branches/{branch}, extracts merge queue & required checks, and caches by TTL", async () => {
   let calls = 0;
@@ -126,4 +130,162 @@ test("fetchOpenIssueSignals skips org-only issueFieldValues on User repos withou
   assert.deepEqual(gaps, []);
   assert.equal(seenQueries.length, 1);
   assert.ok(!seenQueries[0]?.includes("issueFieldValues"));
+});
+
+test("resolvePrimaryCiWorkflowFile preserves active fallbackFile over PR-only required checks and resolves CI checks when fallback is absent", () => {
+  const capsWithContract = {
+    repository: "acme/app",
+    visibility: "public" as const,
+    ownerType: "Organization" as const,
+    hasMergeQueue: true,
+    requiredStatusChecks: ["CI Status", "PR Check Contract"],
+    supportsIssueFields: true,
+    rulesetProbed: true,
+  };
+  const standardMetadata = {
+    repository: "acme/app",
+    defaultBranch: "main",
+    labels: [],
+    workflows: [
+      {
+        id: 1,
+        name: "PR Check Contract",
+        path: ".github/workflows/pr-check-contract.yml",
+        fileName: "pr-check-contract.yml",
+        stem: "pr-check-contract",
+        state: "active",
+      },
+      {
+        id: 2,
+        name: "PR Require Checks",
+        path: ".github/workflows/pr-require-checks.yml",
+        fileName: "pr-require-checks.yml",
+        stem: "pr-require-checks",
+        state: "active",
+      },
+    ],
+  };
+
+  assert.equal(
+    resolvePrimaryCiWorkflowFile(capsWithContract, standardMetadata, "pr-require-checks.yml"),
+    "pr-require-checks.yml",
+  );
+
+  const customMetadata = {
+    repository: "acme/custom",
+    defaultBranch: "main",
+    labels: [],
+    workflows: [
+      {
+        id: 10,
+        name: "PR Check Contract",
+        path: ".github/workflows/pr-check-contract.yml",
+        fileName: "pr-check-contract.yml",
+        stem: "pr-check-contract",
+        state: "active",
+      },
+      {
+        id: 11,
+        name: "CI",
+        path: ".github/workflows/ci.yml",
+        fileName: "ci.yml",
+        stem: "ci",
+        state: "active",
+      },
+    ],
+  };
+
+  assert.equal(
+    resolvePrimaryCiWorkflowFile(
+      { ...capsWithContract, requiredStatusChecks: ["PR Check Contract", "CI / test"] },
+      customMetadata,
+      "pr-require-checks.yml",
+    ),
+    "ci.yml",
+  );
+
+  assert.equal(
+    resolvePrimaryCiWorkflowFile(
+      { ...capsWithContract, requiredStatusChecks: ["PR Check Contract"] },
+      customMetadata,
+      "pr-require-checks.yml",
+    ),
+    "pr-require-checks.yml",
+  );
+});
+
+function mockCustomGateFetch(seenUrls: string[]): typeof fetch {
+  const routes: readonly (readonly [string, () => Response])[] = [
+    [
+      "/rules/branches/main",
+      () =>
+        Response.json([
+          {
+            type: "required_status_checks",
+            parameters: { required_status_checks: [{ context: "Custom Gate" }] },
+          },
+        ]),
+    ],
+    [
+      "/actions/workflows?per_page=100",
+      () =>
+        Response.json({
+          workflows: [
+            {
+              id: 1,
+              name: "Custom Gate",
+              path: ".github/workflows/custom-gate.yml",
+              state: "active",
+            },
+            { id: 2, name: "Main Build", path: ".github/workflows/ci.yml", state: "active" },
+          ],
+        }),
+    ],
+    ["/actions/workflows/custom-gate.yml/runs?", () => Response.json({ workflow_runs: [] })],
+    [
+      "/actions/runs?branch=main&event=push",
+      () =>
+        Response.json({
+          workflow_runs: [
+            {
+              id: 501,
+              path: ".github/workflows/ci.yml",
+              head_branch: "main",
+              event: "push",
+              status: "completed",
+              conclusion: "success",
+              updated_at: "2026-12-21T11:00:00Z",
+            },
+          ],
+        }),
+    ],
+    ["/actions/runs?per_page=", () => Response.json({ workflow_runs: [] })],
+    ["/actions/artifacts?", () => Response.json({ artifacts: [] })],
+    ["/graphql", () => Response.json({ data: { repository: { issues: { nodes: [] } } } })],
+    ["/contents/automation.json", () => new Response("not found", { status: 404 })],
+  ];
+  return async (url) => {
+    const target = String(url);
+    seenUrls.push(target);
+    const match = routes.find(([needle]) => target.includes(needle));
+    return match ? match[1]() : Response.json([]);
+  };
+}
+
+test("createMonitorDaemon falls back to branch push runs when an inferred non-default primary workflow has zero completed main runs", async () => {
+  const observedAt = "2026-12-21T12:00:00Z";
+  const seenUrls: string[] = [];
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "acme", repo: "custom-gate", defaultBranch: "main" }],
+    token: "ghs_test_token",
+    nowMs: () => Date.parse(observedAt),
+    fetchImpl: mockCustomGateFetch(seenUrls),
+  });
+
+  const state = await daemon.runCycle();
+  daemon.stop();
+
+  assert.ok(seenUrls.some((u) => u.includes("/actions/workflows/custom-gate.yml/runs?")));
+  assert.ok(seenUrls.some((u) => u.includes("/actions/runs?branch=main&event=push")));
+  assert.equal(state.mainRedDurationMs, 0);
 });

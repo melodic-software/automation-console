@@ -227,11 +227,12 @@ async function fetchMainBranchRuns(params: {
     singleWorkflow: true,
     onWarning,
   });
-  if (!primary.missingWorkflow) {
-    return {
-      runs: primary.runs,
-      incompleteCoverage: primary.incompleteCoverage,
-    };
+  const emptyInferredPrimary =
+    primaryFile !== PRIMARY_MAIN_CI_WORKFLOW_FILE &&
+    !primary.incompleteCoverage &&
+    primary.runs.length === 0;
+  if (!primary.missingWorkflow && !emptyInferredPrimary) {
+    return { runs: primary.runs, incompleteCoverage: primary.incompleteCoverage };
   }
 
   const fallbackPath = `${repoPrefix}/actions/runs?branch=${branchParam}&event=push&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
