@@ -611,6 +611,47 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   assert.equal(reconciled.status, "failure");
   assert.equal(reconciled.durationMs, 120_000);
 
+  const multiSpanSnap = {
+    ...snapshot,
+    recentRuns: [
+      {
+        runId: "50825394856",
+        repository: "acme/web",
+        stage: "pull-request-review",
+        status: "failure",
+        recordedAt: observedAt,
+        durationMs: 22_000,
+      },
+    ],
+  };
+  const multiSpanRes = await handleRunArtifactsRouteAsync(
+    "/api/runs/50825394856/result",
+    {
+      getSnapshot: () => multiSpanSnap,
+      fetchRunJobs: async () => [
+        {
+          id: 89,
+          name: "CI Checks",
+          status: "completed",
+          conclusion: "failure",
+          startedAt: "2026-12-21T09:00:00Z",
+          completedAt: "2026-12-21T09:02:51Z",
+          runnerName: "melo-desk-001",
+          htmlUrl: "https://github.com/acme/web/actions/runs/50825394856/job/89",
+          steps: [],
+        },
+      ],
+    },
+    new URLSearchParams("repo=acme/web"),
+  );
+  assert.ok(multiSpanRes);
+  const multiSpanBody = multiSpanRes.body.result as {
+    readonly durationMs: number;
+    readonly spanDurationMs: number;
+  };
+  assert.equal(multiSpanBody.durationMs, 171_000);
+  assert.equal(multiSpanBody.spanDurationMs, 42_000);
+
   const completedSnap = {
     ...snapshot,
     recentRuns: [

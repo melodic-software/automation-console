@@ -358,8 +358,8 @@ export function synthesizeRunResult(input: {
     jobs[0]?.name ??
     "unknown";
   const jobsDurationMs = deriveJobsDurationMs(jobs);
-  const spanDurationMs = summary?.durationMs ?? deriveSpansDurationMs(spans);
-  const durationMs = jobsDurationMs ?? spanDurationMs ?? null;
+  const spanDurationMs = deriveSpansDurationMs(spans);
+  const durationMs = jobsDurationMs ?? summary?.durationMs ?? spanDurationMs ?? null;
   const recordedAt =
     summary?.recordedAt ??
     readEventStr(latestEv, "timestamp") ??
