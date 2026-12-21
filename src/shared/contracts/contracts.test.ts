@@ -489,12 +489,16 @@ test("synced schemas, optional workItemRef, explicitStages, and rich run-result 
       simplification: { enabled: false },
     },
     checks: {
-      runChecks: { pyright: true, dotnetFormat: true },
+      runChecks: { pyright: true, dotnetFormat: true, shellGlobs: ["dot_bash*", "bin/*"] },
       staticAnalysis: { mode: "enforcing" },
       ratchets: { requireShaPinsStrict: true },
     },
   });
-  assert.deepEqual(config.checks.runChecks, { pyright: true, dotnetFormat: true });
+  assert.deepEqual(config.checks.runChecks, {
+    pyright: true,
+    dotnetFormat: true,
+    shellGlobs: ["dot_bash*", "bin/*"],
+  });
   assert.deepEqual(config.checks.staticAnalysis, { mode: "enforcing" });
   assert.equal(config.checks.ratchets.requireShaPinsStrict, true);
   assert.deepEqual(

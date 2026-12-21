@@ -36,11 +36,13 @@ const REPO_SLUG_RE = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+
 const NUMERIC_RUN_ID_RE = /^\d{1,20}$/u;
 const COMPLETED_TTL_MS = 5 * 60_000;
 const ACTIVE_TTL_MS = 15_000;
+const NEGATIVE_TTL_MS = 60_000;
 const MAX_CACHE_ENTRIES = 100;
+const MAX_JOB_PAGES = 10;
 
 interface CacheEntry {
   readonly expiresAtMs: number;
-  readonly jobs: readonly RemoteRunJob[];
+  readonly jobs: readonly RemoteRunJob[] | null;
 }
 
 function asObj(value: unknown): Record<string, unknown> | null {
@@ -103,19 +105,30 @@ function setBoundedCache(cache: Map<string, CacheEntry>, key: string, entry: Cac
   }
 }
 
+function appendPageJobs(rawJobs: readonly unknown[], byId: Map<number, RemoteRunJob>): void {
+  for (const raw of rawJobs) {
+    const job = normalizeJob(raw);
+    if (job) byId.set(job.id, job);
+  }
+}
+
 async function fetchNormalizedJobs(
   client: Pick<GitHubEtagClient, "getJson">,
   owner: string,
   name: string,
   id: string,
 ): Promise<readonly RemoteRunJob[] | null> {
+  const byId = new Map<number, RemoteRunJob>();
+  const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/actions/runs/${encodeURIComponent(id)}/jobs?per_page=100`;
   try {
-    const resp = await client.getJson<Record<string, unknown>>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/actions/runs/${encodeURIComponent(id)}/jobs?per_page=100`,
-    );
-    if (!asObj(resp.data)) return null;
-    const rawJobs = Array.isArray(resp.data.jobs) ? resp.data.jobs : [];
-    return Object.freeze(rawJobs.map(normalizeJob).filter((j): j is RemoteRunJob => j !== null));
+    for (let page = 1; page <= MAX_JOB_PAGES; page += 1) {
+      const resp = await client.getJson<Record<string, unknown>>(`${base}&page=${page}`);
+      if (!asObj(resp.data)) return page === 1 ? null : Object.freeze([...byId.values()]);
+      const rawJobs = Array.isArray(resp.data.jobs) ? resp.data.jobs : [];
+      appendPageJobs(rawJobs, byId);
+      if (!resp.hasNextPage || rawJobs.length === 0) break;
+    }
+    return Object.freeze([...byId.values()]);
   } catch {
     return null;
   }
@@ -143,7 +156,10 @@ export function createGitHubRunJobsFetcher(
     const [owner, name] = repo.split("/");
     if (!owner || !name) return null;
     const jobs = await fetchNormalizedJobs(client, owner, name, id);
-    if (!jobs) return null;
+    if (!jobs) {
+      setBoundedCache(cache, cacheKey, { expiresAtMs: now + NEGATIVE_TTL_MS, jobs: null });
+      return null;
+    }
     const allDone = jobs.length > 0 && jobs.every((j) => j.status === "completed");
     setBoundedCache(cache, cacheKey, {
       expiresAtMs: now + (allDone ? COMPLETED_TTL_MS : ACTIVE_TTL_MS),

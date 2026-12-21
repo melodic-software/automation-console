@@ -71,4 +71,38 @@ test("createGitHubRunJobsFetcher normalizes jobs/steps, caches completed runs, a
 
   assert.equal(await fetcher("acme/web", "99999"), null);
   assert.equal(calls, 2);
+  assert.equal(await fetcher("acme/web", "99999"), null);
+  assert.equal(calls, 2);
+});
+
+test("createGitHubRunJobsFetcher follows pagination when hasNextPage is true", async () => {
+  const requestedPages: string[] = [];
+  const fetcher = createGitHubRunJobsFetcher({
+    getJson: async (routePath) => {
+      requestedPages.push(routePath);
+      if (routePath.endsWith("&page=1")) {
+        return {
+          data: {
+            jobs: [{ id: 1, name: "Job 1", status: "completed", conclusion: "success", steps: [] }],
+          } as never,
+          hasNextPage: true,
+          fromCache: false,
+          status: 200,
+        };
+      }
+      return {
+        data: {
+          jobs: [{ id: 2, name: "Job 2", status: "completed", conclusion: "failure", steps: [] }],
+        } as never,
+        hasNextPage: false,
+        fromCache: false,
+        status: 200,
+      };
+    },
+  });
+
+  const jobs = await fetcher("acme/web", "50821117743");
+  assert.equal(requestedPages.length, 2);
+  assert.equal(jobs?.length, 2);
+  assert.equal(jobs?.[1]?.conclusion, "failure");
 });

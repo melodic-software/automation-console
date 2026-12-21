@@ -39,6 +39,7 @@ interface RunArtifactsAsyncOptions extends RunArtifactsOptions {
   readonly fetchRunJobs?:
     | ((repository: string, runId: string) => Promise<readonly RemoteRunJobInfo[] | null>)
     | undefined;
+  readonly allowRemoteFetch?: boolean | undefined;
 }
 
 interface RunRequestContext {
@@ -47,8 +48,50 @@ interface RunRequestContext {
   readonly lifecycleEvents: readonly Record<string, unknown>[];
   readonly options: RunArtifactsOptions;
   readonly fromTail: boolean;
-  readonly queryRepo: string | null;
+  readonly summary: ReturnType<typeof resolveSnapshotRunSummary>;
+  readonly spans: ReturnType<typeof collectSpansForRun>;
+  readonly repository: string | null;
   readonly remoteJobs: readonly RemoteRunJobInfo[] | null;
+}
+
+function isMonitoredRepository(
+  repository: string,
+  snapshot: ReturnType<NonNullable<RunArtifactsOptions["getSnapshot"]>>,
+): boolean {
+  if (!snapshot) return true;
+  const known = new Set<string>();
+  for (const r of snapshot.status?.repositories ?? []) known.add(r.repository);
+  for (const c of snapshot.repoConventions ?? []) known.add(c.repository);
+  return known.size === 0 || known.has(repository);
+}
+
+function buildRunRequestContext(
+  parsedRoute: Extract<ParsedArtifactRoute, { readonly ok: true }>,
+  options: RunArtifactsOptions,
+  query: URLSearchParams | null,
+  runDir: string | null,
+): Omit<RunRequestContext, "remoteJobs"> {
+  const snapshot = options.getSnapshot?.();
+  const lifecycleEvents = collectLifecycleEventsForRun(parsedRoute.runId, runDir, options);
+  const summary = resolveSnapshotRunSummary(parsedRoute.runId, snapshot);
+  const spans = collectSpansForRun(parsedRoute.runId, snapshot, lifecycleEvents);
+  const repository = resolveRunRepository({
+    runId: parsedRoute.runId,
+    queryRepo: query?.get("repo") ?? null,
+    summary,
+    lifecycleEvents,
+    snapshot,
+  });
+  return {
+    runId: parsedRoute.runId,
+    runDir,
+    lifecycleEvents,
+    options,
+    fromTail: query?.get("tail") === "1",
+    summary,
+    spans,
+    repository,
+  };
 }
 
 function loadLocalTranscript(
@@ -92,16 +135,7 @@ function loadLocalTranscript(
 }
 
 function handleTranscriptRequest(ctx: RunRequestContext): RouteJsonResponse {
-  const snapshot = ctx.options.getSnapshot?.();
-  const summary = resolveSnapshotRunSummary(ctx.runId, snapshot);
-  const spans = collectSpansForRun(ctx.runId, snapshot, ctx.lifecycleEvents);
-  const repository = resolveRunRepository({
-    runId: ctx.runId,
-    queryRepo: ctx.queryRepo,
-    summary,
-    lifecycleEvents: ctx.lifecycleEvents,
-    snapshot,
-  });
+  const { summary, spans, repository } = ctx;
   const hasFallback =
     ctx.lifecycleEvents.length > 0 ||
     summary !== null ||
@@ -179,16 +213,7 @@ function loadLocalResult(
 }
 
 function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
-  const snapshot = ctx.options.getSnapshot?.();
-  const summary = resolveSnapshotRunSummary(ctx.runId, snapshot);
-  const spans = collectSpansForRun(ctx.runId, snapshot, ctx.lifecycleEvents);
-  const repository = resolveRunRepository({
-    runId: ctx.runId,
-    queryRepo: ctx.queryRepo,
-    summary,
-    lifecycleEvents: ctx.lifecycleEvents,
-    snapshot,
-  });
+  const { summary, spans, repository } = ctx;
   const hasFallback =
     ctx.lifecycleEvents.length > 0 ||
     summary !== null ||
@@ -238,27 +263,52 @@ function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
 
 function dispatchRunArtifactRoute(
   parsedRoute: Extract<ParsedArtifactRoute, { readonly ok: true }>,
-  options: RunArtifactsOptions,
-  query: URLSearchParams | null,
+  baseCtx: Omit<RunRequestContext, "remoteJobs">,
   remoteJobs: readonly RemoteRunJobInfo[] | null,
 ): RouteJsonResponse {
-  const dirCheck = resolveContainedRunDir(options.runArtifactsDir, parsedRoute.runId);
-  if (dirCheck.kind === "escape") {
-    return errorResponse(403, "FORBIDDEN_POLICY", "Forbidden (run path escapes artifacts root)");
-  }
-  const runDir = dirCheck.kind === "ok" ? dirCheck.realPath : null;
-  const ctx: RunRequestContext = {
-    runId: parsedRoute.runId,
-    runDir,
-    lifecycleEvents: collectLifecycleEventsForRun(parsedRoute.runId, runDir, options),
-    options,
-    fromTail: query?.get("tail") === "1",
-    queryRepo: query?.get("repo") ?? null,
-    remoteJobs,
-  };
+  const ctx: RunRequestContext = { ...baseCtx, remoteJobs };
   return parsedRoute.kind === "transcript"
     ? handleTranscriptRequest(ctx)
     : handleResultRequest(ctx);
+}
+
+function prepareRunRoute(
+  rawPathname: string,
+  options: RunArtifactsOptions,
+  searchParams?: URLSearchParams,
+):
+  | { readonly kind: "done"; readonly response: RouteJsonResponse | null }
+  | {
+      readonly kind: "ready";
+      readonly parsedRoute: Extract<ParsedArtifactRoute, { readonly ok: true }>;
+      readonly baseCtx: Omit<RunRequestContext, "remoteJobs">;
+    } {
+  const qIdx = rawPathname.indexOf("?");
+  const pathname = qIdx >= 0 ? rawPathname.slice(0, qIdx) : rawPathname;
+  const query =
+    searchParams ?? (qIdx >= 0 ? new URLSearchParams(rawPathname.slice(qIdx + 1)) : null);
+  if (pathname === "/api/runs") return { kind: "done", response: listAllRuns(options) };
+  if (!pathname.startsWith("/api/runs/")) return { kind: "done", response: null };
+
+  const parsedRoute = parseRunArtifactPath(pathname);
+  if (!parsedRoute.ok) return { kind: "done", response: parsedRoute.response };
+  const dirCheck = resolveContainedRunDir(options.runArtifactsDir, parsedRoute.runId);
+  if (dirCheck.kind === "escape") {
+    return {
+      kind: "done",
+      response: errorResponse(
+        403,
+        "FORBIDDEN_POLICY",
+        "Forbidden (run path escapes artifacts root)",
+      ),
+    };
+  }
+  const runDir = dirCheck.kind === "ok" ? dirCheck.realPath : null;
+  return {
+    kind: "ready",
+    parsedRoute,
+    baseCtx: buildRunRequestContext(parsedRoute, options, query, runDir),
+  };
 }
 
 /**
@@ -270,16 +320,9 @@ export function handleRunArtifactsRoute(
   options: RunArtifactsOptions,
   searchParams?: URLSearchParams,
 ): RouteJsonResponse | null {
-  const qIdx = rawPathname.indexOf("?");
-  const pathname = qIdx >= 0 ? rawPathname.slice(0, qIdx) : rawPathname;
-  const query =
-    searchParams ?? (qIdx >= 0 ? new URLSearchParams(rawPathname.slice(qIdx + 1)) : null);
-  if (pathname === "/api/runs") return listAllRuns(options);
-  if (!pathname.startsWith("/api/runs/")) return null;
-
-  const parsedRoute = parseRunArtifactPath(pathname);
-  if (!parsedRoute.ok) return parsedRoute.response;
-  return dispatchRunArtifactRoute(parsedRoute, options, query, null);
+  const prep = prepareRunRoute(rawPathname, options, searchParams);
+  if (prep.kind === "done") return prep.response;
+  return dispatchRunArtifactRoute(prep.parsedRoute, prep.baseCtx, null);
 }
 
 /**
@@ -291,41 +334,28 @@ export async function handleRunArtifactsRouteAsync(
   options: RunArtifactsAsyncOptions,
   searchParams?: URLSearchParams,
 ): Promise<RouteJsonResponse | null> {
-  const qIdx = rawPathname.indexOf("?");
-  const pathname = qIdx >= 0 ? rawPathname.slice(0, qIdx) : rawPathname;
-  const query =
-    searchParams ?? (qIdx >= 0 ? new URLSearchParams(rawPathname.slice(qIdx + 1)) : null);
-  if (pathname === "/api/runs") return listAllRuns(options);
-  if (!pathname.startsWith("/api/runs/")) return null;
-
-  const parsedRoute = parseRunArtifactPath(pathname);
-  if (!parsedRoute.ok) return parsedRoute.response;
-
-  const dirCheck = resolveContainedRunDir(options.runArtifactsDir, parsedRoute.runId);
-  if (dirCheck.kind === "escape") {
-    return errorResponse(403, "FORBIDDEN_POLICY", "Forbidden (run path escapes artifacts root)");
-  }
-  const runDir = dirCheck.kind === "ok" ? dirCheck.realPath : null;
+  const prep = prepareRunRoute(rawPathname, options, searchParams);
+  if (prep.kind === "done") return prep.response;
+  const { parsedRoute, baseCtx } = prep;
   const targetFile =
     parsedRoute.kind === "transcript" ? "canonical-transcript.v1.jsonl" : "run-result.v1.json";
-  const hasLocalTarget = Boolean(runDir && resolveContainedFile(runDir, targetFile).kind === "ok");
+  const hasLocalTarget = Boolean(
+    baseCtx.runDir && resolveContainedFile(baseCtx.runDir, targetFile).kind === "ok",
+  );
 
   let remoteJobs: readonly RemoteRunJobInfo[] | null = null;
-  if (!hasLocalTarget && options.fetchRunJobs && /^\d{1,20}$/u.test(parsedRoute.runId)) {
-    const snapshot = options.getSnapshot?.();
-    const lifecycleEvents = collectLifecycleEventsForRun(parsedRoute.runId, runDir, options);
-    const repository = resolveRunRepository({
-      runId: parsedRoute.runId,
-      queryRepo: query?.get("repo") ?? null,
-      summary: resolveSnapshotRunSummary(parsedRoute.runId, snapshot),
-      lifecycleEvents,
-      snapshot,
-    });
-    if (repository) {
-      remoteJobs = await options.fetchRunJobs(repository, parsedRoute.runId).catch(() => null);
-    }
+  const repo = baseCtx.repository;
+  const canRemote =
+    !hasLocalTarget &&
+    (options.allowRemoteFetch ?? true) &&
+    Boolean(options.fetchRunJobs) &&
+    /^\d{1,20}$/u.test(parsedRoute.runId) &&
+    repo !== null &&
+    isMonitoredRepository(repo, options.getSnapshot?.());
+  if (canRemote && repo && options.fetchRunJobs) {
+    remoteJobs = await options.fetchRunJobs(repo, parsedRoute.runId).catch(() => null);
   }
-  return dispatchRunArtifactRoute(parsedRoute, options, query, remoteJobs);
+  return dispatchRunArtifactRoute(parsedRoute, baseCtx, remoteJobs);
 }
 
 export function serveRunArtifactsHttp(
@@ -339,8 +369,8 @@ export function serveRunArtifactsHttp(
   },
 ): boolean {
   if (url.pathname !== "/api/runs" && !url.pathname.startsWith("/api/runs/")) return false;
-  void handleRunArtifactsRouteAsync(url.pathname, options, url.searchParams).then(
-    (resp) => {
+  void handleRunArtifactsRouteAsync(url.pathname, options, url.searchParams)
+    .then((resp) => {
       if (!resp) return responder.sendError(404, "NOT_FOUND", "Not Found");
       responder.logIfError(resp.status, resp.body);
       responder.sendResponse(
@@ -348,8 +378,8 @@ export function serveRunArtifactsHttp(
         "application/json; charset=utf-8",
         JSON.stringify(resp.body),
       );
-    },
-    (err: unknown) => {
+    })
+    .catch((err: unknown) => {
       if (!res.headersSent) {
         responder.sendError(
           500,
@@ -357,7 +387,6 @@ export function serveRunArtifactsHttp(
           err instanceof Error ? err.message : String(err),
         );
       }
-    },
-  );
+    });
   return true;
 }
