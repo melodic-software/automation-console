@@ -20,6 +20,9 @@ import {
   isPlainObject,
   type Rejection,
   type ResolvedAutomationConfig,
+  readOptBool,
+  readOptStr,
+  readOptStrArr,
 } from "./automation-config-types.ts";
 
 export type {
@@ -59,6 +62,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "telemetry",
   "dependabot",
   "reviewers",
+  "policyCascade",
 ]);
 
 export interface LoadConfigInput {
@@ -113,6 +117,47 @@ function decodeRawInput(
     }
   }
   return { raw: opts.raw ?? {}, options: opts };
+}
+
+const POLICY_CASCADE_KEYS = new Set([
+  "enabled",
+  "orgDefaultsPath",
+  "repoPolicyPath",
+  "fallbackThreatModelPath",
+  "nestedFilename",
+  "failClosedOnSelfEdit",
+  "breakGlassLabels",
+]);
+
+function validatePolicyCascade(raw: unknown, rejections: Rejection[]): void {
+  if (raw === undefined) return;
+  if (!isPlainObject(raw)) {
+    rejections.push({ path: "policyCascade", message: "Expected object", code: "invalid-object" });
+    return;
+  }
+  for (const key of Object.keys(raw)) {
+    if (!POLICY_CASCADE_KEYS.has(key)) {
+      rejections.push({
+        path: `policyCascade.${key}`,
+        message: `Unknown policyCascade key "${key}"`,
+        code: "unknown-key",
+      });
+    }
+  }
+  readOptBool(raw, "enabled", "policyCascade", rejections);
+  readOptStr(raw, "orgDefaultsPath", "policyCascade", rejections);
+  readOptStr(raw, "repoPolicyPath", "policyCascade", rejections);
+  readOptStr(raw, "fallbackThreatModelPath", "policyCascade", rejections);
+  readOptStr(raw, "nestedFilename", "policyCascade", rejections);
+  readOptBool(raw, "failClosedOnSelfEdit", "policyCascade", rejections);
+  const labels = readOptStrArr(raw, "breakGlassLabels", "policyCascade", rejections);
+  if (labels !== undefined && new Set(labels).size !== labels.length) {
+    rejections.push({
+      path: "policyCascade.breakGlassLabels",
+      message: "Expected unique string items",
+      code: "duplicate-items",
+    });
+  }
 }
 
 /** Parse and validate `automation.json` purely without side effects or I/O. */
@@ -179,6 +224,8 @@ export function parseAutomationConfig(
   );
   const { policy, investigation, implementation, simplification, dependabot } =
     parseExtendedSections(root, decoded.options.sourcePath ?? DEFAULT_CONFIG_PATH, rejections);
+
+  validatePolicyCascade(root.policyCascade, rejections);
 
   if (rejections.length > 0) {
     return { ok: false, rejections };

@@ -315,6 +315,35 @@ test("loadConfig validates repo automation.json and rejects divergent payloads",
   assert.equal(valid.workAdmission.highWater, 6);
   assert.equal(valid.stages["merge-risk"]?.enabled, false);
 
+  const validCascade = loadConfig({
+    jsonText: JSON.stringify({
+      schemaVersion: 1,
+      policyCascade: {
+        enabled: true,
+        repoPolicyPath: "docs/review/policy.md",
+        failClosedOnSelfEdit: true,
+        breakGlassLabels: ["break-glass"],
+      },
+    }),
+    strict: true,
+  });
+  assert.equal(validCascade.policy.path, DEFAULT_CONFIG_PATH);
+
+  for (const badCascade of [
+    { enabled: "false", repoPolicyPath: 42 },
+    { breakGlassLabels: ["break-glass", "break-glass"] },
+    { unknownField: true },
+  ]) {
+    assert.throws(
+      () =>
+        loadConfig({
+          jsonText: JSON.stringify({ schemaVersion: 1, policyCascade: badCascade }),
+          strict: true,
+        }),
+      ConfigValidationError,
+    );
+  }
+
   assert.throws(
     () =>
       loadConfig({
