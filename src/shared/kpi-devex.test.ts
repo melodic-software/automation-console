@@ -262,3 +262,65 @@ test("computeKpiRollup merges latency evidence across separate PR records regard
     assert.equal(rollup.devexLatency.pendingReleaseCount, 0);
   }
 });
+
+test("computeKpiRollup ignores failed silent-revert canary runs without positive findings count", () => {
+  const events: Record<string, unknown>[] = [
+    {
+      kind: "pr-merge",
+      repository: "acme/api",
+      prNumber: 1,
+      title: "feat: normal merge",
+      recordedAt: "2026-12-20T09:00:00Z",
+    },
+    {
+      kind: "workflow-run",
+      repository: "acme/api",
+      lane: "post-merge-detect-silent-revert",
+      outcome: "failure",
+      runId: "9001",
+      recordedAt: "2026-12-20T09:10:00Z",
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/api",
+      lane: "post-merge-detect-silent-revert",
+      outcome: "error",
+      findingsCount: 0,
+      runId: "9002",
+      recordedAt: "2026-12-20T09:20:00Z",
+    },
+    {
+      kind: "silent-revert",
+      repository: "acme/api",
+      sha: "zero0000",
+      count: 0,
+      recordedAt: "2026-12-20T09:25:00Z",
+    },
+  ];
+  const emptyRollup = computeKpiRollup(events, { generatedAt: "2026-12-20T10:00:00Z" });
+  assert.equal(emptyRollup.postMergeRevert.silentReverts, 0);
+  assert.equal(emptyRollup.postMergeRevert.revertedMerges, 0);
+
+  const withPositiveFindings = computeKpiRollup(
+    [
+      ...events,
+      {
+        kind: "lane-outcome",
+        repository: "acme/api",
+        lane: "post-merge-detect-silent-revert",
+        outcome: "failure",
+        findingsCount: 2,
+        runId: "9003",
+        recordedAt: "2026-12-20T09:30:00Z",
+      },
+      {
+        kind: "silent-revert",
+        repository: "acme/api",
+        sha: "deadbeef1234",
+        recordedAt: "2026-12-20T09:35:00Z",
+      },
+    ],
+    { generatedAt: "2026-12-20T10:00:00Z" },
+  );
+  assert.equal(withPositiveFindings.postMergeRevert.silentReverts, 3);
+});

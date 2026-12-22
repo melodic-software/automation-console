@@ -97,13 +97,16 @@ function maxOf(values: readonly number[]): number | null {
   return best;
 }
 
+function readSilentRevertCount(ev: Record<string, unknown>): number {
+  const raw = readNonNegFinite(ev.silentRevertsDetected ?? ev.findingsCount ?? ev.count);
+  return raw === null ? 1 : Math.trunc(raw);
+}
+
 function isSilentRevertOutcome(ev: Record<string, unknown>): boolean {
   const lane = (readTrimmed(ev.lane) || readTrimmed(ev.workflow)).toLowerCase();
   if (!lane.includes("silent-revert")) return false;
   const count = readNonNegFinite(ev.silentRevertsDetected ?? ev.findingsCount);
-  if (count !== null && count > 0) return true;
-  const outcome = readTrimmed(ev.outcome).toLowerCase();
-  return outcome === "failure" || outcome === "error";
+  return count !== null && Math.trunc(count) > 0;
 }
 
 function resolveMergeReworkFlags(ev: Record<string, unknown>): {
@@ -314,15 +317,15 @@ export function createDevExAccumulator() {
   }
 
   function recordSilentRevert(ev: Record<string, unknown>): void {
+    const count = readSilentRevertCount(ev);
+    if (count <= 0) return;
     const repo = readRepoName(ev);
     const id = readTrimmed(ev.sha) || readTrimmed(ev.runId) || readTrimmed(ev.prNumber);
-    const dedupeKey = id ? `${repo}:${id}` : "";
-    if (dedupeKey) {
+    if (id) {
+      const dedupeKey = `${repo}:${id}`;
       if (seenSilentRevertKeys.has(dedupeKey)) return;
       seenSilentRevertKeys.add(dedupeKey);
     }
-    const rawCount = readNonNegFinite(ev.silentRevertsDetected ?? ev.findingsCount ?? ev.count);
-    const count = rawCount === null ? 1 : Math.max(1, Math.trunc(rawCount));
     const win = readMonthWindow(ev.recordedAt);
     totals.silentReverts += count;
     if (repo !== "unknown") getOrCreateBucket(revertsByRepo, repo).silentReverts += count;
