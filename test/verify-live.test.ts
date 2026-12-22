@@ -22,7 +22,8 @@ import { startDashboardServer } from "../src/slices/web-ui/index.ts";
 const CLEAN_HTML =
   '<!doctype html><html lang="en"><body><section data-section="dod-scorecard"><span class="pill">Pending: 0</span></section><section data-section="spend-waste"></section></body></html>';
 
-const CLEAN_REPORT = '<!doctype html><html lang="en"><body><h1>Report</h1></body></html>';
+const CLEAN_REPORT =
+  '<!doctype html><html lang="en"><body><h1>Report</h1><section data-section="devex-outer-loop"></section></body></html>';
 const CLEAN_CSS = ":root { --bg: #0f172a; } body { color: #f8fafc; }";
 const CLEAN_JS = 'import { boot } from "./app/boot.js"; boot();';
 
@@ -73,6 +74,29 @@ const SAMPLE_SPEND_FIELDS = {
     failedRunCostUsd: 0,
     handoffReasons: {},
   },
+  devexLatency: {
+    pushToApprovalMs: { count: 1, p50Ms: 60_000, p90Ms: 60_000 },
+    approvalToMergeMs: { count: 1, p50Ms: 60_000, p90Ms: 60_000 },
+    mergeToReleaseMs: { count: 0, p50Ms: null, p90Ms: null },
+    pendingReleaseCount: 1,
+  },
+  reviewRounds: {
+    prCount: 1,
+    reviewRoundsP50: 2,
+    reviewRoundsP95: 2,
+    maxReviewRounds: 2,
+    byRepo: [],
+  },
+  evalBaselines: {
+    recall: 0.86,
+    precision: 0.91,
+    baselinePass: true,
+    casesEvaluated: 56,
+    lastRunAt: "2026-12-09T11:30:00Z",
+    runCount: 1,
+    failingSuites: 0,
+    suites: [],
+  },
 };
 
 const VALID_HEALTH = JSON.stringify({
@@ -117,6 +141,15 @@ const VALID_STATE = JSON.stringify({
     spendByModel: {},
   },
   wasteSummary: SAMPLE_SPEND_FIELDS.wasteSummary,
+  outerLoopAdoption: {
+    totalRepos: 1,
+    incrementalCount: 1,
+    unblockCount: 1,
+    redMainRecoveryCount: 1,
+    telemetryScheduleCount: 1,
+    policyFileCount: 1,
+    byRepo: [],
+  },
   snapshot: {
     status: { schemaVersion: 1, summary: { repoCount: 1 }, repositories: [] },
     bottlenecks: {

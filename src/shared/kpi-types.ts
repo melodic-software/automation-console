@@ -4,9 +4,17 @@
  */
 
 import { SECRET_LIKE_PATTERN } from "./contracts/telemetry.ts";
+import type {
+  ComputedKpiPostMergeRevert,
+  KpiDevExLatency,
+  KpiEvalBaselines,
+  KpiPostMergeRevert,
+  KpiReviewRounds,
+} from "./kpi-devex-types.ts";
 import type { KpiSpendCategory } from "./registry-types.ts";
 import { resolveSpendCategory } from "./taxonomy-resolver.ts";
 
+export * from "./kpi-devex-types.ts";
 export type { KpiSpendCategory };
 
 export interface KpiCategorySpend {
@@ -153,11 +161,7 @@ export interface KpiRollup {
     readonly humanAuthoredMerges: number;
     readonly laneEligibleAutonomousMergeShare: number;
   };
-  readonly postMergeRevert: {
-    readonly totalMerges: number;
-    readonly revertedMerges: number;
-    readonly revertRate: number;
-  };
+  readonly postMergeRevert: KpiPostMergeRevert;
   readonly perfBudget: {
     readonly checksCount: number;
     readonly budgetBreaches: number;
@@ -165,6 +169,9 @@ export interface KpiRollup {
     readonly p95DurationMs: number | null;
     readonly budgetMs: number;
   };
+  readonly devexLatency?: KpiDevExLatency | undefined;
+  readonly reviewRounds?: KpiReviewRounds | undefined;
+  readonly evalBaselines?: KpiEvalBaselines | undefined;
   readonly spendByCategory?: KpiSpendByCategory | undefined;
   readonly spendByLane?: readonly KpiLaneSpend[] | undefined;
   readonly spendByCredential?: Readonly<Record<string, KpiCredentialSpend>> | undefined;
@@ -180,6 +187,10 @@ export interface ComputedKpiRollup extends KpiRollup {
     readonly meteredCostUsd: number;
     readonly subscriptionIncludedCostUsd: number;
   };
+  readonly postMergeRevert: ComputedKpiPostMergeRevert;
+  readonly devexLatency: KpiDevExLatency;
+  readonly reviewRounds: KpiReviewRounds;
+  readonly evalBaselines: KpiEvalBaselines;
   readonly spendByCategory: KpiSpendByCategory;
   readonly spendByLane: readonly KpiLaneSpend[];
   readonly spendByCredential: Readonly<Record<string, KpiCredentialSpend>>;

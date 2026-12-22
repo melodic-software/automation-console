@@ -19,7 +19,10 @@ import { slimOrgRepos } from "./github-payload-slim.ts";
 import type { OrgRegistryProvider, OwnerRegistryProviderMap } from "./org-registry-provider.ts";
 import type { RepoCapabilityProvider } from "./repo-capability-provider.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
-import type { RepoMetadataProvider } from "./repo-metadata-provider.ts";
+import {
+  attachLiveMetadataToConvention,
+  type RepoMetadataProvider,
+} from "./repo-metadata-provider.ts";
 import { scrubToken } from "./token-provider.ts";
 
 const DEFAULT_CONCURRENCY = 6;
@@ -65,6 +68,51 @@ export interface OrgDiscoveryResult {
   readonly errors: readonly CollectorErrorEntry[];
 }
 
+function toActiveOrgTarget(item: RawOrgRepo, org: string): MonitoredRepoConfig | null {
+  if (
+    (typeof item?.archived === "boolean" && item.archived) ||
+    (typeof item?.disabled === "boolean" && item.disabled)
+  ) {
+    return null;
+  }
+  const repoName = typeof item?.name === "string" ? item.name.trim() : "";
+  if (!repoName) return null;
+  const ownerLogin =
+    typeof item?.owner?.login === "string" && item.owner.login.trim() !== ""
+      ? item.owner.login.trim()
+      : org;
+  const defaultBranch =
+    typeof item?.default_branch === "string" && item.default_branch.trim() !== ""
+      ? item.default_branch.trim()
+      : undefined;
+  const visibility = readVisibility(item);
+  return Object.freeze({
+    owner: ownerLogin,
+    repo: repoName,
+    ...(defaultBranch ? { defaultBranch } : {}),
+    ...(visibility ? { visibility } : {}),
+    ownerType: readOwnerType(item),
+  });
+}
+
+async function fetchOrgRepoPages(
+  client: GitHubEtagClient,
+  org: string,
+  maxPages: number,
+): Promise<RawOrgRepo[]> {
+  const rawRepos: RawOrgRepo[] = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const res = await client.getJson<RawOrgRepo[]>(
+      `/orgs/${encodeURIComponent(org)}/repos?type=all&sort=pushed&per_page=${PER_PAGE}&page=${page}`,
+      { project: slimOrgRepos },
+    );
+    const pageItems = Array.isArray(res.data) ? res.data : [];
+    rawRepos.push(...pageItems);
+    if (pageItems.length < PER_PAGE) break;
+  }
+  return rawRepos;
+}
+
 /**
  * Discover active, non-archived repositories in `org` that declare `automation.json`.
  * Uses conditional ETag requests via `client` and bounded worker concurrency.
@@ -76,60 +124,18 @@ export async function discoverOrgRepositories(
   if (!org || /[\s/]/u.test(org)) {
     throw new RangeError(`--org must be a valid organization name (got "${options.org}")`);
   }
-
   const concurrency = Math.max(
     1,
     Math.min(MAX_CONCURRENCY, options.concurrency ?? DEFAULT_CONCURRENCY),
   );
-  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES);
-  const includeWithoutConfig = Boolean(options.includeWithoutConfig);
-
-  const rawRepos: RawOrgRepo[] = [];
-  for (let page = 1; page <= maxPages; page += 1) {
-    const res = await options.client.getJson<RawOrgRepo[]>(
-      `/orgs/${encodeURIComponent(org)}/repos?type=all&sort=pushed&per_page=${PER_PAGE}&page=${page}`,
-      { project: slimOrgRepos },
-    );
-    const pageItems = Array.isArray(res.data) ? res.data : [];
-    rawRepos.push(...pageItems);
-    if (pageItems.length < PER_PAGE) break;
-  }
-
-  const activeTargets: MonitoredRepoConfig[] = [];
-  for (const item of rawRepos) {
-    if (
-      (typeof item?.archived === "boolean" && item.archived) ||
-      (typeof item?.disabled === "boolean" && item.disabled)
-    ) {
-      continue;
-    }
-    const repoName = typeof item?.name === "string" ? item.name.trim() : "";
-    if (!repoName) continue;
-    const ownerLogin =
-      typeof item?.owner?.login === "string" && item.owner.login.trim() !== ""
-        ? item.owner.login.trim()
-        : org;
-    const defaultBranch =
-      typeof item?.default_branch === "string" && item.default_branch.trim() !== ""
-        ? item.default_branch.trim()
-        : undefined;
-    const visibility = readVisibility(item);
-    const ownerType = readOwnerType(item);
-    activeTargets.push(
-      Object.freeze({
-        owner: ownerLogin,
-        repo: repoName,
-        ...(defaultBranch ? { defaultBranch } : {}),
-        ...(visibility ? { visibility } : {}),
-        ownerType,
-      }),
-    );
-  }
-
-  const repositories: MonitoredRepoConfig[] = [];
-  const conventions: RepoConventionSummary[] = [];
-  const errors: CollectorErrorEntry[] = [];
-  let skippedWithoutConfig = 0;
+  const rawRepos = await fetchOrgRepoPages(
+    options.client,
+    org,
+    Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES),
+  );
+  const activeTargets = rawRepos
+    .map((item) => toActiveOrgTarget(item, org))
+    .filter((t): t is MonitoredRepoConfig => t !== null);
 
   const outcomes = await runWithConcurrency(activeTargets, concurrency, async (target) => {
     try {
@@ -142,6 +148,10 @@ export async function discoverOrgRepositories(
       };
     }
   });
+  const repositories: MonitoredRepoConfig[] = [];
+  const conventions: RepoConventionSummary[] = [];
+  const errors: CollectorErrorEntry[] = [];
+  let skippedWithoutConfig = 0;
   for (const outcome of outcomes) {
     if (outcome.error !== null) {
       errors.push(
@@ -156,7 +166,7 @@ export async function discoverOrgRepositories(
     if (!summary) continue;
     if (!summary.hasAutomationConfig) {
       skippedWithoutConfig += 1;
-      if (!includeWithoutConfig) continue;
+      if (!options.includeWithoutConfig) continue;
     }
     repositories.push(Object.freeze({ ...outcome.target }));
     conventions.push(summary);
@@ -175,7 +185,7 @@ export async function discoverOrgRepositories(
 }
 
 /** Merge discovered and explicitly configured repositories, deduplicating by `owner/repo`. */
-export function mergeRepoTargets(
+function mergeRepoTargets(
   discovered: readonly MonitoredRepoConfig[],
   explicit: readonly MonitoredRepoConfig[],
 ): readonly MonitoredRepoConfig[] {
@@ -253,23 +263,6 @@ export interface RefreshTargetsInput {
   readonly cycleErrors: CollectorErrorEntry[];
 }
 
-function attachLiveMetadataToConvention(
-  conventionByRepo: Map<string, RepoConventionSummary>,
-  repoKey: string,
-  meta: RepoLiveMetadata,
-): void {
-  const existing = conventionByRepo.get(repoKey);
-  if (!existing) return;
-  conventionByRepo.set(
-    repoKey,
-    Object.freeze({
-      ...existing,
-      ...(meta.workflows.length > 0 ? { discoveredWorkflows: meta.workflows } : {}),
-      ...(meta.labels.length > 0 ? { discoveredLabels: meta.labels } : {}),
-    }),
-  );
-}
-
 async function refreshTargetMetadataAndCapabilities(
   input: RefreshTargetsInput,
   target: MonitoredRepoConfig,
@@ -288,108 +281,112 @@ async function refreshTargetMetadataAndCapabilities(
   }
 }
 
-/**
- * Refresh org-discovered and explicitly configured targets and their `automation.json` conventions.
- */
-export async function refreshMonitoredTargets(
+async function runDiscoverySources(
   input: RefreshTargetsInput,
-): Promise<readonly MonitoredRepoConfig[]> {
-  const isPeriodicCadence =
-    input.cycleCount === 1 || (input.cycleCount - 1) % input.discoveryIntervalCycles === 0;
-  const effectiveSources: readonly DiscoverySource[] =
-    input.sources && input.sources.length > 0
-      ? input.sources
-      : input.org
-        ? [{ kind: "org", login: input.org }]
-        : [];
-  const shouldDiscover =
-    effectiveSources.length > 0 && (isPeriodicCadence || !input.state.lastDiscoverySucceeded);
+  effectiveSources: readonly DiscoverySource[],
+): Promise<void> {
+  try {
+    const discovered =
+      effectiveSources.length === 1 && effectiveSources[0]?.kind === "org" && !input.host
+        ? await discoverOrgRepositories({
+            client: input.client,
+            org: effectiveSources[0].login,
+            configProvider: input.configProvider,
+            ...(input.discoveryConcurrency === undefined
+              ? {}
+              : { concurrency: input.discoveryConcurrency }),
+          })
+        : await discoverAccountRepositories({
+            client: input.client,
+            sources: effectiveSources,
+            configProvider: input.configProvider,
+            ...(input.host ? { host: input.host } : {}),
+            ...(input.discoveryConcurrency === undefined
+              ? {}
+              : { concurrency: input.discoveryConcurrency }),
+          });
+    input.state.lastDiscoverySucceeded = !discovered.errors.some((e) =>
+      isSourceDiscoveryError(e.repository),
+    );
+    input.state.discoveredRepos = mergeRediscoveredRepos(
+      input.state.discoveredRepos,
+      discovered.repositories,
+      discovered.errors,
+    );
+    for (const summary of discovered.conventions) {
+      input.conventionByRepo.set(summary.repository, summary);
+    }
+    for (const err of discovered.errors) {
+      input.cycleErrors.push(
+        Object.freeze({
+          repository: err.repository,
+          message: scrubToken(err.message, input.token),
+        }),
+      );
+    }
+  } catch (error) {
+    input.state.lastDiscoverySucceeded = false;
+    const msg = error instanceof Error ? error.message : String(error);
+    input.cycleErrors.push(
+      Object.freeze({
+        repository: input.org ? `org:${input.org}` : "discovery",
+        message: scrubToken(msg, input.token),
+      }),
+    );
+  }
+}
 
-  if (shouldDiscover) {
+async function loadExplicitRepoConfigs(
+  input: RefreshTargetsInput,
+  isPeriodicCadence: boolean,
+): Promise<void> {
+  if (!input.shouldLoadExplicitConfig) return;
+  for (const target of input.explicitRepos) {
+    const key = `${target.owner}/${target.repo}`;
+    if (!isPeriodicCadence && input.conventionByRepo.has(key)) continue;
     try {
-      const discovered =
-        effectiveSources.length === 1 && effectiveSources[0]?.kind === "org" && !input.host
-          ? await discoverOrgRepositories({
-              client: input.client,
-              org: effectiveSources[0].login,
-              configProvider: input.configProvider,
-              ...(input.discoveryConcurrency === undefined
-                ? {}
-                : { concurrency: input.discoveryConcurrency }),
-            })
-          : await discoverAccountRepositories({
-              client: input.client,
-              sources: effectiveSources,
-              configProvider: input.configProvider,
-              ...(input.host ? { host: input.host } : {}),
-              ...(input.discoveryConcurrency === undefined
-                ? {}
-                : { concurrency: input.discoveryConcurrency }),
-            });
-      input.state.lastDiscoverySucceeded = !discovered.errors.some((e) =>
-        isSourceDiscoveryError(e.repository),
-      );
-      input.state.discoveredRepos = mergeRediscoveredRepos(
-        input.state.discoveredRepos,
-        discovered.repositories,
-        discovered.errors,
-      );
-      for (const summary of discovered.conventions) {
-        input.conventionByRepo.set(summary.repository, summary);
-      }
-      for (const err of discovered.errors) {
-        input.cycleErrors.push(
-          Object.freeze({
-            repository: err.repository,
-            message: scrubToken(err.message, input.token),
-          }),
-        );
-      }
+      const cfg = await input.configProvider.loadRepoConfig(target);
+      input.conventionByRepo.set(key, cfg.summary);
     } catch (error) {
-      input.state.lastDiscoverySucceeded = false;
       const msg = error instanceof Error ? error.message : String(error);
       input.cycleErrors.push(
         Object.freeze({
-          repository: input.org ? `org:${input.org}` : "discovery",
-          message: scrubToken(msg, input.token),
+          repository: key,
+          message: `automation.json convention load failed: ${scrubToken(msg, input.token)}`,
         }),
       );
     }
   }
+}
 
+function resolveEffectiveSources(input: RefreshTargetsInput): readonly DiscoverySource[] {
+  if (input.sources && input.sources.length > 0) return input.sources;
+  return input.org ? [{ kind: "org", login: input.org }] : [];
+}
+
+export async function refreshMonitoredTargets(
+  input: RefreshTargetsInput,
+): Promise<readonly MonitoredRepoConfig[]> {
+  const isPeriodic =
+    input.cycleCount === 1 || (input.cycleCount - 1) % input.discoveryIntervalCycles === 0;
+  const sources = resolveEffectiveSources(input);
+  if (sources.length > 0 && (isPeriodic || !input.state.lastDiscoverySucceeded)) {
+    await runDiscoverySources(input, sources);
+  }
   const targets = mergeRepoTargets(input.state.discoveredRepos, input.explicitRepos);
-  if (isPeriodicCadence) {
-    if (input.registryMap) {
-      await input.registryMap.loadForTargets(targets).catch(() => undefined);
-    } else if (input.registryProvider) {
-      await input.registryProvider.loadRegistry().catch(() => undefined);
-    }
+  if (isPeriodic) {
+    const regTask =
+      input.registryMap?.loadForTargets(targets) ?? input.registryProvider?.loadRegistry();
+    await regTask?.catch(() => undefined);
   }
-  if (input.shouldLoadExplicitConfig) {
-    for (const target of input.explicitRepos) {
-      const key = `${target.owner}/${target.repo}`;
-      if (!isPeriodicCadence && input.conventionByRepo.has(key)) continue;
-      try {
-        const cfg = await input.configProvider.loadRepoConfig(target);
-        input.conventionByRepo.set(key, cfg.summary);
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        input.cycleErrors.push(
-          Object.freeze({
-            repository: key,
-            message: `automation.json convention load failed: ${scrubToken(msg, input.token)}`,
-          }),
-        );
-      }
-    }
-  }
+  await loadExplicitRepoConfigs(input, isPeriodic);
   if ((input.metadataProvider || input.capabilityProvider) && targets.length > 0) {
-    const metadataConcurrency = Math.max(
+    const conc = Math.max(
       1,
       Math.min(MAX_CONCURRENCY, input.discoveryConcurrency ?? DEFAULT_CONCURRENCY),
     );
-    await runWithConcurrency(targets, metadataConcurrency, (target) =>
-      refreshTargetMetadataAndCapabilities(input, target, isPeriodicCadence),
+    await runWithConcurrency(targets, conc, (target) =>
+      refreshTargetMetadataAndCapabilities(input, target, isPeriodic),
     );
   }
   return targets;

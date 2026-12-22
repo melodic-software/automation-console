@@ -23,6 +23,7 @@ import {
   type KpiCardViewModel,
   type ValidationCheckItem,
 } from "./dashboard-model.ts";
+import { renderDevExOuterLoopSection } from "./devex-renderer.ts";
 import { formatCompactUsd, type SparklineUnit } from "./formatters.ts";
 import {
   escapeHtml,
@@ -247,6 +248,7 @@ function renderReportSections(vm: DashboardViewModel): string {
       <h2 id="kpi-heading">KPI Scorecard</h2>
       <div class="kpi-grid">${vm.kpiCards.map(renderKpiCard).join("\n")}</div>
     </section>`,
+    renderDevExOuterLoopSection(vm),
     renderSpendWasteSection(vm.spendBreakdown, vm.wasteSummary),
     `<section aria-labelledby="validation-heading" class="stack-sm">
       <h2 id="validation-heading">Live Validation &amp; Health Checks</h2>
@@ -275,6 +277,7 @@ function renderReportToc(): string {
     ["#dod-heading", "Delivery Scorecard"],
     ["#stages-heading", "Stages"],
     ["#kpi-heading", "KPIs"],
+    ["#devex-outer-loop-heading", "DevEx & Outer Loop"],
     ["#spend-waste-heading", "Spend & Waste"],
     ["#validation-heading", "Health Checks"],
     ["#conventions-heading", "Conventions"],

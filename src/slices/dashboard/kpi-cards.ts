@@ -9,6 +9,7 @@ import {
   LEAD_TIME_WARN_MS,
 } from "../../shared/thresholds.ts";
 import { pluralize } from "./copy-vocabulary.ts";
+import { buildDevExKpiCards } from "./devex-cards.ts";
 import {
   formatCompactCount,
   formatDurationMs,
@@ -358,6 +359,7 @@ export function buildKpiCards(snapshot: NormalizedDashboardSnapshot): readonly K
     buildOpenPrsCard(snapshot),
     buildRateLimitCard(snapshot),
     buildSkipRepeatCard(snapshot),
+    ...buildDevExKpiCards(snapshot),
     ...(queueCard ? [queueCard] : []),
   ]);
 }

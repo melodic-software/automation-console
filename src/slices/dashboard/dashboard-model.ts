@@ -3,7 +3,13 @@
  * Zero I/O. Reuses canonical `automation-console` reports and local KPI rollups.
  */
 
-import type { ComputedKpiRollup, KpiRollup, KpiWasteSummary } from "../../shared/kpi-types.ts";
+import {
+  type ComputedKpiRollup,
+  type KpiRollup,
+  type KpiWasteSummary,
+  type OuterLoopAdoptionSummary,
+  summarizeOuterLoopAdoption,
+} from "../../shared/kpi-types.ts";
 import type {
   AutomationDashboardInput,
   AutomationDashboardOptions,
@@ -81,6 +87,7 @@ export interface DashboardViewModel {
   readonly kpiCards: readonly KpiCardViewModel[];
   readonly validationChecks: readonly ValidationCheckItem[];
   readonly repoConventions: readonly RepoConventionSummary[];
+  readonly outerLoopAdoption: OuterLoopAdoptionSummary;
   readonly spendBreakdown: SpendBreakdownSummary;
   readonly wasteSummary: KpiWasteSummary;
 }
@@ -350,6 +357,7 @@ export function buildDashboardViewModel(
     kpiCards,
     validationChecks,
     repoConventions: snapshot.repoConventions,
+    outerLoopAdoption: summarizeOuterLoopAdoption(snapshot.repoConventions),
     spendBreakdown,
     wasteSummary,
   });

@@ -30,8 +30,11 @@ import {
 import { collectCoveredCiHoldKeys, enrichArtifactRecordsWithRunTiming } from "./artifact-timing.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import { createConcurrencyWindowTracker } from "./concurrency-window.ts";
+import {
+  collectPaginatedClosedPrs,
+  enrichPrEventsWithDevExSignals,
+} from "./devex-event-mappers.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
-import { slimClosedPulls } from "./github-payload-slim.ts";
 import { createJobTimingFetcher } from "./job-timing-fetcher.ts";
 import { estimateJsonBytes } from "./lru-cache.ts";
 import type { OwnerRegistryProviderMap } from "./org-registry-provider.ts";
@@ -43,7 +46,7 @@ import {
   mapClosedPrsToEvents,
   mapWorkflowRunsToEvents,
 } from "./telemetry-mappers.ts";
-import { filterMergedPrsSince, filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
+import { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts";
 
 const DEFAULT_REPO_CONCURRENCY = 4;
@@ -237,33 +240,6 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     if (stored && entry.records.length > 0) cacheDirty = true;
   }
 
-  async function collectRepoClosedPrs(
-    owner: string,
-    repo: string,
-    repoKey: string,
-    cutoffMs: number | null,
-    prOptions?: {
-      readonly investigationBranchPrefix?: string | undefined;
-      readonly trustedBotLogins?: ReadonlySet<string> | undefined;
-    },
-  ): Promise<Record<string, unknown>[]> {
-    try {
-      const url = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=closed&sort=updated&direction=desc&per_page=30`;
-      const res = await client.getJson<Record<string, unknown>[]>(url, {
-        project: slimClosedPulls,
-      });
-      const rawPulls = Array.isArray(res.data) ? res.data : [];
-      if (res.hasNextPage || (res.hasNextPage === undefined && rawPulls.length >= 30)) {
-        onLimit?.(repoKey, `Closed PRs · ${rawPulls.length} latest updates`);
-      }
-      return mapClosedPrsToEvents(filterMergedPrsSince(rawPulls, cutoffMs), repoKey, prOptions);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (!msg.includes("HTTP 404")) onWarning?.(repoKey, `closed PRs fetch failed: ${msg}`);
-      return [];
-    }
-  }
-
   async function collectSingleRepo(
     target: MonitoredRepoConfig,
     ctx: {
@@ -303,13 +279,26 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         nowMs: cfg.nowMs,
         ...compactObject({ onWarning, onLimit }),
       }),
-      collectRepoClosedPrs(target.owner, target.repo, repoKey, cutoffMs, {
-        investigationBranchPrefix: convention?.investigationBranchPrefix,
-        trustedBotLogins: ctx.registry.trustedBotLogins,
+      collectPaginatedClosedPrs({
+        client,
+        owner: target.owner,
+        repo: target.repo,
+        repoKey,
+        cutoffMs,
+        prOptions: {
+          investigationBranchPrefix: convention?.investigationBranchPrefix,
+          trustedBotLogins: ctx.registry.trustedBotLogins,
+        },
+        ...compactObject({ onWarning, onLimit }),
       }),
     ]);
 
-    const { events: runEvents, runTimingById } = await collectRepoWorkflowRunsWithTiming({
+    const {
+      events: runEvents,
+      runTimingById,
+      rawRuns,
+      releaseWindowStartMs,
+    } = await collectRepoWorkflowRunsWithTiming({
       client,
       owner: target.owner,
       repo: target.repo,
@@ -334,7 +323,17 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       }),
     });
     const enriched = enrichArtifactRecordsWithRunTiming(artifactData.records, runTimingById);
-    return [...enriched, ...runEvents, ...prEvents];
+    const devexPrEvents = enrichPrEventsWithDevExSignals({
+      prEvents,
+      rawRuns,
+      artifactRecords: enriched,
+      snapshot,
+      repoKey,
+      defaultBranch: target.defaultBranch,
+      releaseWindowStartMs,
+      observedAt: ctx.input.observedAt,
+    });
+    return [...enriched, ...runEvents, ...devexPrEvents];
   }
 
   async function collectCycle(

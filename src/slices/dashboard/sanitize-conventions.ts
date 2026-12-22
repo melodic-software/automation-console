@@ -3,6 +3,7 @@
  * Zero I/O.
  */
 
+import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
 import type {
   CollectionStatus,
   CollectorErrorEntry,
@@ -17,6 +18,7 @@ import type {
   UnattendedMergeDemotion,
 } from "../../shared/types.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
+import { sanitizeOuterLoopFlags } from "./sanitize-devex.ts";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -101,12 +103,21 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
   const discoveredLabels = sanitizeDiscoveredLabels(r.discoveredLabels);
   const workStatusField = optTrimmed(r.workStatusField);
   const investigationBranchPrefix = optTrimmed(r.investigationBranchPrefix);
+  const enabledStages = toStrArray(r.enabledStages);
+  const hasPolicyFile = isExplicitTrue(r.hasPolicyFile);
+  const outerLoop = deriveOuterLoopAdoption({
+    enabledStages,
+    declaredCapabilities,
+    ...(discoveredWorkflows ? { discoveredWorkflows } : {}),
+    hasPolicyFile,
+    existing: sanitizeOuterLoopFlags(r.outerLoop),
+  });
   return Object.freeze({
     repository: toStr(r.repository, "unknown"),
     hasAutomationConfig: isExplicitTrue(r.hasAutomationConfig),
     configValid: isExplicitTrue(r.configValid),
     configError: optTrimmed(r.configError) ?? null,
-    enabledStages: toStrArray(r.enabledStages),
+    enabledStages,
     disabledStages: toStrArray(r.disabledStages),
     ...(explicitEnabledStages ? { explicitEnabledStages } : {}),
     ...(explicitDisabledStages ? { explicitDisabledStages } : {}),
@@ -115,6 +126,8 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
     ...(investigationBranchPrefix ? { investigationBranchPrefix } : {}),
     ...(discoveredWorkflows ? { discoveredWorkflows } : {}),
     ...(discoveredLabels ? { discoveredLabels } : {}),
+    ...(hasPolicyFile ? { hasPolicyFile: true } : {}),
+    outerLoop,
     conwipEnabled: isExplicitTrue(r.conwipEnabled),
     conwipLowWater: toNullableFiniteNumber(r.conwipLowWater),
     conwipHighWater: toNullableFiniteNumber(r.conwipHighWater),

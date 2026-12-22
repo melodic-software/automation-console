@@ -4,6 +4,7 @@
  */
 
 import { normalizeArtifactRecord } from "./artifact-normalizer.ts";
+import { isDevExArtifactRecord } from "./devex-event-mappers.ts";
 import { extractZipEntries, parseJsonlText } from "./zip-extractor.ts";
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: false });
@@ -125,7 +126,7 @@ function collectOutcomeRunKey(
  * Extract attempt-scoped coverage keys (`<runId>:<attempt>`) covered by real OTel spans
  * or `lane-outcome` artifact records so a prior attempt never masks a rerun attempt.
  */
-export function collectRunIdsFromRecords(
+function collectRunIdsFromRecords(
   records: readonly Record<string, unknown>[],
   fallbackWorkflowRunId: string | null,
   fallbackAttempt = 1,
@@ -317,7 +318,9 @@ function processZipRecord(
   if (rec.kind === "kpi-rollup") return readKpiRollupCostUsd(rec);
   const normalized = normalizeArtifactRecord(rec);
   const isSpanOrOutcome =
-    Array.isArray(normalized.resourceSpans) || normalized.kind === "lane-outcome";
+    Array.isArray(normalized.resourceSpans) ||
+    normalized.kind === "lane-outcome" ||
+    isDevExArtifactRecord(normalized);
   if (lowerName.endsWith("rollup.jsonl") && !isSpanOrOutcome) {
     return readKpiRollupCostUsd(rec);
   }
