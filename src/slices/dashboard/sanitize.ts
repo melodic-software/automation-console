@@ -21,7 +21,11 @@ import {
   sanitizeUnattendedMergeDemotions,
 } from "./sanitize-conventions.ts";
 import { sanitizeDevExRollupFields } from "./sanitize-devex.ts";
-import { sanitizeBudgetState, sanitizeWorktreeReport } from "./sanitize-reports.ts";
+import {
+  sanitizeBudgetState,
+  sanitizeHarnessProblemsReport,
+  sanitizeWorktreeReport,
+} from "./sanitize-reports.ts";
 import { buildSanitizedSpendBreakdown, sanitizeSpendBreakdowns } from "./sanitize-spend.ts";
 
 export { sanitizeBudgetState, sanitizeWorktreeReport };
@@ -310,6 +314,7 @@ export function sanitizeBottlenecksReport(
       .filter((item) => item.length > 0),
   );
   const runnerQueueWait = sanitizeRunnerQueueWait(r.runnerQueueWait);
+  const harnessProblems = sanitizeHarnessProblemsReport(r.harnessProblems);
   const kpiRollup = sanitizeKpiRollup(r.kpiRollup as KpiRollup, fallbackObservedAt);
 
   return Object.freeze({
@@ -327,6 +332,7 @@ export function sanitizeBottlenecksReport(
       ? { mainRedIncompleteRepos: incompleteRepos, incompleteRepos }
       : {}),
     ...(runnerQueueWait === undefined ? {} : { runnerQueueWait }),
+    ...(harnessProblems === undefined ? {} : { harnessProblems }),
     spendBreakdown: buildSanitizedSpendBreakdown(kpiRollup),
     wasteSummary: kpiRollup.wasteSummary,
   });

@@ -3,7 +3,16 @@
  * Zero I/O.
  */
 
+import {
+  countDistinctHarnessRuns,
+  extractDiscloseLimits,
+  extractHarnessProblems,
+  type HarnessProblemsRepoSummary,
+  normalizeHarnessProblemList,
+} from "../../shared/harness-problems.ts";
 import type {
+  HarnessProblemEntry,
+  HarnessProblemsReport,
   RateLimitBudgetState,
   SnapshotRunRecord,
   WorktreeAuditReport,
@@ -79,6 +88,18 @@ function optTrimmedStr(value: unknown): string | undefined {
   return trimmed || undefined;
 }
 
+function buildRecentRunHarnessExtras(
+  rec: Record<string, unknown>,
+): Pick<SnapshotRunRecord, "harnessProblemsCount" | "harnessProblems" | "discloseLimits"> {
+  const problems = extractHarnessProblems(rec);
+  const discloseLimits = extractDiscloseLimits(rec);
+  return {
+    ...(problems.count === undefined ? {} : { harnessProblemsCount: problems.count }),
+    ...(problems.entries === undefined ? {} : { harnessProblems: problems.entries }),
+    ...(discloseLimits === undefined ? {} : { discloseLimits }),
+  };
+}
+
 function sanitizeSingleRecentRun(entry: unknown): SnapshotRunRecord | null {
   const rec = asRecord(entry);
   const runId = optTrimmedStr(rec.runId);
@@ -107,6 +128,73 @@ function sanitizeSingleRecentRun(entry: unknown): SnapshotRunRecord | null {
     ...(runUrl ? { runUrl } : {}),
     ...(entityKind ? { entityKind } : {}),
     ...(entityId ? { entityId } : {}),
+    ...buildRecentRunHarnessExtras(rec),
+  });
+}
+
+function sanitizeHarnessProblemEntry(raw: unknown): HarnessProblemEntry | null {
+  const rec = asRecord(raw);
+  const problems = normalizeHarnessProblemList(rec.problems) ?? Object.freeze([]);
+  const count = Math.max(problems.length, toFiniteNumber(rec.count));
+  if (count <= 0) return null;
+  const runId = optTrimmedStr(rec.runId);
+  const recordedAt = optTrimmedStr(rec.recordedAt);
+  return Object.freeze({
+    repository: optTrimmedStr(rec.repository) ?? "unknown",
+    stage: optTrimmedStr(rec.stage) ?? "unknown",
+    ...(runId ? { runId } : {}),
+    ...(recordedAt ? { recordedAt } : {}),
+    count,
+    problems,
+  });
+}
+
+function sanitizeHarnessProblemsByRepo(
+  raw: unknown,
+): Readonly<Record<string, HarnessProblemsRepoSummary>> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, HarnessProblemsRepoSummary> = {};
+  for (const [repo, value] of Object.entries(raw as Record<string, unknown>)) {
+    const key = repo.trim();
+    if (!key) continue;
+    const rec = asRecord(value);
+    const totalProblems = toFiniteNumber(rec.totalProblems);
+    const affectedRuns = toFiniteNumber(rec.affectedRuns);
+    if (totalProblems <= 0 && affectedRuns <= 0) continue;
+    out[key] = Object.freeze({ totalProblems, affectedRuns });
+  }
+  return Object.keys(out).length > 0 ? Object.freeze(out) : undefined;
+}
+
+export function sanitizeHarnessProblemsReport(raw: unknown): HarnessProblemsReport | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = asRecord(raw);
+  const entries: HarnessProblemEntry[] = [];
+  for (const item of Array.isArray(r.entries) ? r.entries : []) {
+    const entry = sanitizeHarnessProblemEntry(item);
+    if (entry) entries.push(entry);
+  }
+  const entryTotal = entries.reduce((sum, item) => sum + item.count, 0);
+  const totalProblems = Math.max(entryTotal, toFiniteNumber(r.totalProblems));
+  if (totalProblems <= 0 && entries.length === 0) return undefined;
+  const affectedRuns = Math.max(countDistinctHarnessRuns(entries), toFiniteNumber(r.affectedRuns));
+  const rawRepos = Array.isArray(r.affectedRepos) ? r.affectedRepos : [];
+  const affectedRepos = Object.freeze(
+    [
+      ...new Set(
+        rawRepos
+          .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+          .map((item) => item.trim()),
+      ),
+    ].sort((a, b) => a.localeCompare(b)),
+  );
+  const byRepository = sanitizeHarnessProblemsByRepo(r.byRepository);
+  return Object.freeze({
+    totalProblems,
+    affectedRuns,
+    affectedRepos,
+    ...(byRepository ? { byRepository } : {}),
+    entries: Object.freeze(entries),
   });
 }
 

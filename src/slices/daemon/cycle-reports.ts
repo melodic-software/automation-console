@@ -3,6 +3,12 @@
  * bottlenecks, traces, and the bounded KPI rollup history.
  */
 
+import type { DiscloseLimitsConfig } from "../../shared/contracts/telemetry-types.ts";
+import {
+  extractDiscloseLimits,
+  extractHarnessProblems,
+  mergeHarnessProblemLists,
+} from "../../shared/harness-problems.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import { reconcileTelemetryEvents } from "../../shared/telemetry-reconciler.ts";
 import type { RepoSnapshotInput, SnapshotRunRecord } from "../../shared/types.ts";
@@ -60,6 +66,9 @@ function buildSnapshotRunRecord(fields: {
   readonly runUrl?: string | undefined;
   readonly entityKind?: string | undefined;
   readonly entityId?: string | undefined;
+  readonly harnessProblemsCount?: number | undefined;
+  readonly harnessProblems?: readonly string[] | undefined;
+  readonly discloseLimits?: DiscloseLimitsConfig | undefined;
 }): SnapshotRunRecord {
   const out: Record<string, unknown> = { runId: fields.runId };
   for (const [key, val] of Object.entries(fields)) {
@@ -76,6 +85,8 @@ function parseRecentRunEvent(ev: Record<string, unknown>): RecentRunAccumulator 
   const models = Array.isArray(ev.models) ? ev.models : [];
   const recordedAt = readTrimmed(ev.recordedAt);
   const recordedMs = recordedAt ? Date.parse(recordedAt) : Number.NaN;
+  const problems = extractHarnessProblems(ev);
+  const discloseLimits = extractDiscloseLimits(ev);
   const summary = buildSnapshotRunRecord({
     runId,
     repository: readTrimmed(ev.repository),
@@ -89,6 +100,9 @@ function parseRecentRunEvent(ev: Record<string, unknown>): RecentRunAccumulator 
     runUrl: readTrimmed(ev.url),
     entityKind: readTrimmed(ev.entityKind),
     entityId: readTrimmed(ev.entityId),
+    harnessProblemsCount: problems.count,
+    harnessProblems: problems.entries,
+    discloseLimits,
   });
   return {
     summary,
@@ -114,6 +128,33 @@ function maxOptionalDuration(a: number | undefined, b: number | undefined): numb
   return Math.max(a, b);
 }
 
+function mergeRecentRunHarness(
+  primary: SnapshotRunRecord,
+  fallback: SnapshotRunRecord,
+): Pick<SnapshotRunRecord, "harnessProblems" | "harnessProblemsCount" | "discloseLimits"> {
+  const harnessProblems = mergeHarnessProblemLists(
+    primary.harnessProblems,
+    fallback.harnessProblems,
+  );
+  const hasCount =
+    primary.harnessProblemsCount !== undefined || fallback.harnessProblemsCount !== undefined;
+  return {
+    ...(harnessProblems === undefined ? {} : { harnessProblems }),
+    ...(hasCount
+      ? {
+          harnessProblemsCount: Math.max(
+            harnessProblems?.length ?? 0,
+            primary.harnessProblemsCount ?? 0,
+            fallback.harnessProblemsCount ?? 0,
+          ),
+        }
+      : {}),
+    ...((primary.discloseLimits ?? fallback.discloseLimits)
+      ? { discloseLimits: primary.discloseLimits ?? fallback.discloseLimits }
+      : {}),
+  };
+}
+
 function mergeRecentRunEntry(
   prev: RecentRunAccumulator,
   next: RecentRunAccumulator,
@@ -137,6 +178,7 @@ function mergeRecentRunEntry(
       runUrl: primary.runUrl ?? fallback.runUrl,
       entityKind: primary.entityKind ?? fallback.entityKind,
       entityId: primary.entityId ?? fallback.entityId,
+      ...mergeRecentRunHarness(primary, fallback),
     }),
   };
 }

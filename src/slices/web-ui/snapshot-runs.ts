@@ -3,7 +3,12 @@
  * for `/api/runs`, while filtering out synthetic `cycle-*` PR-verdict SSE events.
  */
 
-import type { RunSummary } from "./console-types.ts";
+import {
+  extractDiscloseLimits,
+  extractHarnessProblems,
+  mergeHarnessProblemLists,
+} from "../../shared/harness-problems.ts";
+import type { DiscloseLimitsConfig, RunSummary } from "./console-types.ts";
 import type { DashboardSnapshot } from "./render-cache.ts";
 
 const SYNTHETIC_CYCLE_RUN_RE = /^cycle-(?:error-|\d+-)/u;
@@ -48,6 +53,31 @@ function mergeRecordedAt(existing: string | null, incoming: string | null): stri
   return existing >= incoming ? existing : incoming;
 }
 
+function mergeHarnessSummaryFields(
+  existing: Pick<RunSummary, "harnessProblems" | "harnessProblemsCount" | "discloseLimits">,
+  incoming: Pick<RunSummary, "harnessProblems" | "harnessProblemsCount" | "discloseLimits">,
+): Partial<Pick<RunSummary, "harnessProblems" | "harnessProblemsCount" | "discloseLimits">> {
+  const harnessProblems = mergeHarnessProblemLists(
+    existing.harnessProblems,
+    incoming.harnessProblems,
+  );
+  const hasCount =
+    existing.harnessProblemsCount !== undefined || incoming.harnessProblemsCount !== undefined;
+  const harnessProblemsCount = hasCount
+    ? Math.max(
+        harnessProblems?.length ?? 0,
+        existing.harnessProblemsCount ?? 0,
+        incoming.harnessProblemsCount ?? 0,
+      )
+    : undefined;
+  const discloseLimits = existing.discloseLimits ?? incoming.discloseLimits;
+  return {
+    ...(harnessProblemsCount === undefined ? {} : { harnessProblemsCount }),
+    ...(harnessProblems === undefined ? {} : { harnessProblems }),
+    ...(discloseLimits === undefined ? {} : { discloseLimits }),
+  };
+}
+
 function mergeRunSummary(existing: RunSummary, incoming: RunSummary): RunSummary {
   return {
     runId: existing.runId,
@@ -69,6 +99,7 @@ function mergeRunSummary(existing: RunSummary, incoming: RunSummary): RunSummary
       existing.deepLinks && existing.deepLinks.length > 0
         ? existing.deepLinks
         : (incoming.deepLinks ?? []),
+    ...mergeHarnessSummaryFields(existing, incoming),
   };
 }
 
@@ -124,6 +155,9 @@ function buildRunSummaryBase(input: {
   readonly costUsd?: number | null;
   readonly refs?: Pick<RunSummary, "workItemRef" | "changeRef">;
   readonly runUrl: string | null;
+  readonly harnessProblemsCount?: number | undefined;
+  readonly harnessProblems?: readonly string[] | undefined;
+  readonly discloseLimits?: DiscloseLimitsConfig | undefined;
 }): RunSummary {
   return {
     runId: input.runId,
@@ -142,6 +176,11 @@ function buildRunSummaryBase(input: {
     changeRef: input.refs?.changeRef ?? null,
     runUrl: input.runUrl,
     deepLinks: input.runUrl ? [{ label: "GitHub Run", url: input.runUrl }] : [],
+    ...(input.harnessProblemsCount === undefined
+      ? {}
+      : { harnessProblemsCount: input.harnessProblemsCount }),
+    ...(input.harnessProblems === undefined ? {} : { harnessProblems: input.harnessProblems }),
+    ...(input.discloseLimits === undefined ? {} : { discloseLimits: input.discloseLimits }),
   };
 }
 
@@ -165,6 +204,9 @@ function toRecentRunSummary(
     costUsd: typeof rec.costUsd === "number" ? rec.costUsd : null,
     refs: entityRefsFromSpan(repo, rec.entityKind, rec.entityId, webBaseUrl),
     runUrl: readTrimmedOrNull(rec.runUrl) ?? synthesizeRunUrl(repo, runId, webBaseUrl),
+    harnessProblemsCount: rec.harnessProblemsCount,
+    harnessProblems: rec.harnessProblems,
+    discloseLimits: rec.discloseLimits,
   });
 }
 
@@ -275,4 +317,44 @@ export function collectRunsFromSnapshot(
   collectOffenderRunSummaries(snapshot, upsert, baseUrl);
 
   return byRunId;
+}
+
+export function extractSynthesizedHarnessFields(
+  summary: RunSummary | null,
+  latestEv: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const evProblems = extractHarnessProblems(latestEv);
+  const entries = mergeHarnessProblemLists(summary?.harnessProblems, evProblems.entries);
+  const hasCount = summary?.harnessProblemsCount !== undefined || evProblems.count !== undefined;
+  const count = hasCount
+    ? Math.max(entries?.length ?? 0, summary?.harnessProblemsCount ?? 0, evProblems.count ?? 0)
+    : undefined;
+  if (entries !== undefined) out.harnessProblems = entries;
+  if (count !== undefined) out.harnessProblemsCount = count;
+  const discloseLimits = summary?.discloseLimits ?? extractDiscloseLimits(latestEv);
+  if (discloseLimits !== undefined) out.discloseLimits = discloseLimits;
+  return out;
+}
+
+export function extractEventChangeRef(
+  latestEv: Record<string, unknown> | undefined,
+  repository: string | null,
+  webBaseUrl = DEFAULT_WEB_BASE_URL,
+): Record<string, unknown> | null {
+  const ref =
+    latestEv?.changeRef !== null &&
+    typeof latestEv?.changeRef === "object" &&
+    !Array.isArray(latestEv.changeRef)
+      ? (latestEv.changeRef as Record<string, unknown>)
+      : null;
+  if (!ref) return null;
+  const id = typeof ref.id === "string" ? ref.id : "";
+  const url =
+    typeof ref.url === "string"
+      ? ref.url
+      : repository && /^\d+$/u.test(id)
+        ? `${webBaseUrl}/${repository}/pull/${id}`
+        : undefined;
+  return { ...ref, ...(url ? { url } : {}) };
 }

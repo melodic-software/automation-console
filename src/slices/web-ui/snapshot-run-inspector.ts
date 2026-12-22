@@ -7,7 +7,12 @@
 import type { RunSummary } from "./console-types.ts";
 import type { DashboardSnapshot } from "./render-cache.ts";
 import { isPlainObject } from "./run-artifacts-store.ts";
-import { collectRunsFromSnapshot, normalizeWebBaseUrl } from "./snapshot-runs.ts";
+import {
+  collectRunsFromSnapshot,
+  extractEventChangeRef,
+  extractSynthesizedHarnessFields,
+  normalizeWebBaseUrl,
+} from "./snapshot-runs.ts";
 
 interface RemoteRunStepInfo {
   readonly number: number;
@@ -55,14 +60,10 @@ const FAIL_WORDS = new Set(
   ),
 );
 const CANCELLED_WORDS = new Set(["cancelled", "canceled", "cancellation"]);
-
-export function isFailureOutcome(status: string | null | undefined): boolean {
-  return Boolean(status && FAIL_WORDS.has(status.trim().toLowerCase()));
-}
-
-function isCancelledOutcome(status: string | null | undefined): boolean {
-  return Boolean(status && CANCELLED_WORDS.has(status.trim().toLowerCase()));
-}
+export const isFailureOutcome = (status: string | null | undefined): boolean =>
+  Boolean(status && FAIL_WORDS.has(status.trim().toLowerCase()));
+const isCancelledOutcome = (status: string | null | undefined): boolean =>
+  Boolean(status && CANCELLED_WORDS.has(status.trim().toLowerCase()));
 
 export function durationBetweenMs(startIso: string | null, endIso: string | null): number | null {
   if (!startIso || !endIso) return null;
@@ -261,23 +262,6 @@ function buildSynthesizedRunUrl(
   return remoteJobs?.[0]?.htmlUrl ?? null;
 }
 
-function extractEventChangeRef(
-  latestEv: Record<string, unknown> | undefined,
-  repository: string | null,
-  webBaseUrl = "https://github.com",
-): Record<string, unknown> | null {
-  const ref = isPlainObject(latestEv?.changeRef) ? latestEv.changeRef : null;
-  if (!ref) return null;
-  const id = typeof ref.id === "string" ? ref.id : "";
-  const url =
-    typeof ref.url === "string"
-      ? ref.url
-      : repository && /^\d+$/u.test(id)
-        ? `${webBaseUrl}/${repository}/pull/${id}`
-        : undefined;
-  return { ...ref, ...(url ? { url } : {}) };
-}
-
 function summarizeRemoteJobs(jobs: readonly RemoteRunJobInfo[]): Record<string, unknown>[] {
   return jobs.map((j) => ({
     id: j.id,
@@ -311,22 +295,22 @@ function buildResultOptionalFields(input: {
   readonly runUrl: string | null;
   readonly workItemRef: unknown;
   readonly changeRef: unknown;
+  readonly latestEv: Record<string, unknown> | undefined;
   readonly latestMeta: Record<string, unknown> | null;
   readonly spanDurationMs: number | null;
 }): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = {
+    ...extractSynthesizedHarnessFields(input.summary, input.latestEv),
+  };
   if (typeof input.summary?.costUsd === "number") out.cost = { amountUsd: input.summary.costUsd };
   if (input.runUrl) out.runUrl = input.runUrl;
   if (input.workItemRef) out.workItemRef = input.workItemRef;
   if (input.changeRef) out.changeRef = input.changeRef;
   if (input.latestMeta) out.dispatchMetadata = input.latestMeta;
-  if (input.spans.length > 0) {
-    out.spanCount = input.spans.length;
-    out.spans = input.spans;
-  }
+  if (input.spans.length > 0)
+    Object.assign(out, { spanCount: input.spans.length, spans: input.spans });
   if (input.jobs.length > 0) {
-    out.jobCount = input.jobs.length;
-    out.jobs = summarizeRemoteJobs(input.jobs);
+    Object.assign(out, { jobCount: input.jobs.length, jobs: summarizeRemoteJobs(input.jobs) });
     if (input.spanDurationMs !== null) out.spanDurationMs = input.spanDurationMs;
   }
   return out;
@@ -373,6 +357,17 @@ export function synthesizeRunResult(input: {
   const workItemRef =
     summary?.workItemRef ?? (isPlainObject(latestEv?.workItemRef) ? latestEv.workItemRef : null);
   const runUrl = buildSynthesizedRunUrl(repository, runId, summary, remoteJobs, webBaseUrl);
+  const optionalFields = buildResultOptionalFields({
+    summary,
+    spans,
+    jobs,
+    runUrl,
+    workItemRef,
+    changeRef,
+    latestEv,
+    latestMeta,
+    spanDurationMs,
+  });
   return {
     schemaVersion: 1,
     runId,
@@ -384,16 +379,7 @@ export function synthesizeRunResult(input: {
     model: summary?.model ?? null,
     durationMs,
     recordedAt,
-    ...buildResultOptionalFields({
-      summary,
-      spans,
-      jobs,
-      runUrl,
-      workItemRef,
-      changeRef,
-      latestMeta,
-      spanDurationMs,
-    }),
+    ...optionalFields,
     lifecycleEventCount: lifecycleEvents.length,
   };
 }

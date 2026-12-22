@@ -6,6 +6,10 @@
 import { formatGroupedInt, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderOuterLoopDiagnosticsCard } from "./devex-renderer.ts";
+import {
+  buildHarnessProblemsCollectionRow,
+  renderHarnessProblemsSection,
+} from "./diagnostics-harness.ts";
 import { tracesListing, worktreesListing } from "./diagnostics-listings.ts";
 import { shortName } from "./evidence.ts";
 import { formatDurationMs as duration, formatPercent, type MetricTone } from "./formatters.ts";
@@ -182,6 +186,8 @@ function collection(vm: Model): Listing {
     });
   }
   records.push(...buildHistoryRecords(vm));
+  const harnessRow = buildHarnessProblemsCollectionRow(vm);
+  if (harnessRow) records.push(harnessRow);
   return {
     title: "Collection health",
     columns: ["Check", "Result", "Value", "Evidence"],
@@ -312,7 +318,7 @@ export function renderDiagnosticsHub(vm: Model, q: Query): string {
           : collection(vm);
   const topVisuals =
     activeTab === "collection"
-      ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}${renderOuterLoopDiagnosticsCard(vm)}</div>`
+      ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}${renderOuterLoopDiagnosticsCard(vm)}</div>${renderHarnessProblemsSection(vm, q)}`
       : "";
   return `<div class="section-head"><div><h1>Diagnostics</h1><div class="badge-strip"><span class="muted">Collector health, traces, local worktrees, and data endpoints</span> ${scopeBadge}</div></div>${renderSubTabs("diagnostics", activeTab, q)}</div>${topVisuals}${renderListing(q, listing)}`;
 }

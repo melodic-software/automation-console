@@ -5,6 +5,7 @@
  */
 
 import { compactObject } from "./guards.ts";
+import { extractDiscloseLimits, extractHarnessProblems } from "./harness-problems.ts";
 import { sanitizeEntityPair } from "./telemetry-entity.ts";
 import {
   asObj,
@@ -103,6 +104,8 @@ function normalizeOutcomeLikeRecord(
   delete next.credential;
   delete next.entityKind;
   delete next.entityId;
+  const problems = extractHarnessProblems(rec);
+  const discloseLimits = extractDiscloseLimits(rec);
   return Object.freeze({
     ...next,
     kind: typeof rec.kind === "string" ? rec.kind : "lane-outcome",
@@ -127,6 +130,9 @@ function normalizeOutcomeLikeRecord(
       spendCategory: inferSpendCategory(rec, laneStr),
       entityKind: sanitizedEntity.entityKind,
       entityId: sanitizedEntity.entityId,
+      harnessProblems: problems.entries,
+      harnessProblemsCount: problems.count,
+      discloseLimits,
     }),
   });
 }

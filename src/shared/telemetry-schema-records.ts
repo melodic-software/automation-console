@@ -4,6 +4,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { extractDiscloseLimits, extractHarnessProblems } from "./harness-problems.ts";
 import { sanitizeCredentialToken } from "./kpi-types.ts";
 import { resolveSpendCategory } from "./taxonomy-resolver.ts";
 import { resolveEntityFromRefs } from "./telemetry-entity.ts";
@@ -177,6 +178,8 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
   const credentialKind = normalizeCredentialKindField(rec);
   const explicitCostSource = readTrimmedStr(cost?.source, rec.costSource, rec.cost_source);
   const fallbackReason = readTrimmedStr(rec.fallbackReason, asObj(rec.fallback)?.reason);
+  const problems = extractHarnessProblems(rec);
+  const discloseLimits = extractDiscloseLimits(rec);
 
   const out = buildCompactRecord({
     schemaVersion: 1 as const,
@@ -213,6 +216,9 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
     headSha: readTrimmedStr(changeRef?.headSha, rec.headSha),
     spendCategory: inferSpendCategory(rec, lane),
     usage: buildRunResultUsage(asObj(rec.usage)),
+    harnessProblems: problems.entries,
+    harnessProblemsCount: problems.count,
+    discloseLimits,
     recordedAt: readTrimmedStr(rec.recordedAt),
   });
   out.runId = rec.runId;
@@ -302,6 +308,8 @@ function buildTerminalLifecycleOutcome(
     asObj(meta.fallback)?.reason,
     asObj(rec.fallback)?.reason,
   );
+  const problems = extractHarnessProblems(rec);
+  const discloseLimits = extractDiscloseLimits(rec);
   return freezeCompactRecord({
     ...sharedFields,
     kind: "lane-outcome",
@@ -330,6 +338,9 @@ function buildTerminalLifecycleOutcome(
       explicitCostSource ??
       (credentialKind === "oauth-token" ? "subscription-included" : undefined),
     usage: readUsageFromSources([asObj(meta.usage), asObj(meta.tokenUsage)], meta, true),
+    harnessProblems: problems.entries,
+    harnessProblemsCount: problems.count,
+    discloseLimits,
   });
 }
 

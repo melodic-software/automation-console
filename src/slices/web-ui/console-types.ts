@@ -6,6 +6,7 @@
 import type {
   ChangeRef,
   DeepLink,
+  DiscloseLimitsConfig,
   HumanActionRequired,
   LifecycleEvent,
   LifecycleEventStatus,
@@ -18,6 +19,7 @@ export type DeepLinkRef = DeepLink;
 
 export type {
   ChangeRef,
+  DiscloseLimitsConfig,
   HumanActionRequired,
   LifecycleEvent,
   LifecycleEventStatus,
@@ -56,4 +58,7 @@ export interface RunSummary {
   readonly changeRef?: ChangeRef | null | undefined;
   readonly runUrl?: string | null | undefined;
   readonly deepLinks?: readonly DeepLinkRef[] | undefined;
+  readonly harnessProblemsCount?: number | undefined;
+  readonly harnessProblems?: readonly string[] | undefined;
+  readonly discloseLimits?: DiscloseLimitsConfig | undefined;
 }

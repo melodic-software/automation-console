@@ -17,6 +17,11 @@ import type {
 import { computeFleetStatus } from "../status/index.ts";
 import { buildDevExBottlenecks, formatPostMergeRevertSummary } from "./devex-bottlenecks.ts";
 import {
+  buildHarnessProblemsBottleneck,
+  renderHarnessProblemsMarkdown,
+  summarizeHarnessProblems,
+} from "./harness-problems.ts";
+import {
   analyzeRunnerQueueWait,
   extractPerfBudgetOffenders,
   RUNNER_QUEUE_WAIT_THRESHOLD_MS,
@@ -245,6 +250,9 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
   }
   collectBlockedPrFindings(fleet, draftPrKeys, findings);
   findings.push(...buildWasteBottlenecks(kpiRollup, events), ...buildDevExBottlenecks(kpiRollup));
+  const harnessProblems = summarizeHarnessProblems(events);
+  const harnessFinding = buildHarnessProblemsBottleneck(harnessProblems);
+  if (harnessFinding) findings.push(harnessFinding);
   findings.sort(
     (a, b) =>
       SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] ||
@@ -266,6 +274,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
     mainRedByRepo: Object.freeze(mainRedByRepo),
     ...(incompleteRepos ? { mainRedIncompleteRepos: incompleteRepos, incompleteRepos } : {}),
     runnerQueueWait,
+    ...(harnessProblems.totalProblems > 0 ? { harnessProblems } : {}),
     spendBreakdown: buildSpendBreakdownSummary(kpiRollup),
     wasteSummary: kpiRollup.wasteSummary,
   });
@@ -320,5 +329,6 @@ export function renderBottlenecksOutput(
       );
     });
   }
+  lines.push(...renderHarnessProblemsMarkdown(report.harnessProblems));
   return `${lines.join("\n")}\n`;
 }

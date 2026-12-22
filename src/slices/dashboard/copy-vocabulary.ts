@@ -41,6 +41,7 @@ const CATEGORY_LABELS: Readonly<Record<string, string>> = Object.freeze({
   "ci-hold-churn": "Repeated CI holds",
   "lead-time": "Lead time",
   "perf-budget": "Slow checks",
+  "harness-problems": "Harness problems",
   "merge-queue": "Merge queue",
   "revert-rate": "Revert & rework",
   "review-rounds": "Review rounds",

@@ -1,0 +1,204 @@
+/**
+ * Pure normalization helpers and shared types for `harnessProblems` and `discloseLimits`
+ * telemetry surfaced across run summaries, bottlenecks, and diagnostics.
+ * Zero Node builtins, zero I/O.
+ */
+
+import type { DiscloseLimitsConfig } from "./contracts/telemetry-types.ts";
+
+const MAX_HARNESS_PROBLEMS = 10;
+const MAX_HARNESS_PROBLEM_LENGTH = 300;
+
+export interface HarnessProblemEntry {
+  readonly repository: string;
+  readonly stage: string;
+  readonly runId?: string | undefined;
+  readonly recordedAt?: string | undefined;
+  readonly count: number;
+  readonly problems: readonly string[];
+}
+
+export interface HarnessProblemsRepoSummary {
+  readonly totalProblems: number;
+  readonly affectedRuns: number;
+}
+
+export interface HarnessProblemsReport {
+  readonly totalProblems: number;
+  readonly affectedRuns: number;
+  readonly affectedRepos: readonly string[];
+  readonly byRepository?: Readonly<Record<string, HarnessProblemsRepoSummary>> | undefined;
+  readonly entries: readonly HarnessProblemEntry[];
+}
+
+export interface SnapshotRunRecord {
+  readonly runId: string;
+  readonly repository?: string;
+  readonly stage?: string;
+  readonly status?: string;
+  readonly harness?: string;
+  readonly model?: string;
+  readonly recordedAt?: string;
+  readonly durationMs?: number;
+  readonly costUsd?: number;
+  readonly runUrl?: string;
+  readonly entityKind?: string;
+  readonly entityId?: string;
+  readonly harnessProblemsCount?: number;
+  readonly harnessProblems?: readonly string[];
+  readonly discloseLimits?: DiscloseLimitsConfig;
+}
+
+export interface ExtractedHarnessProblems {
+  readonly entries?: readonly string[] | undefined;
+  readonly count?: number | undefined;
+}
+
+function asPlainObj(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function toNonNegInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+export function normalizeHarnessProblemList(raw: unknown): readonly string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    cleaned.push(
+      trimmed.length > MAX_HARNESS_PROBLEM_LENGTH
+        ? trimmed.slice(0, MAX_HARNESS_PROBLEM_LENGTH)
+        : trimmed,
+    );
+    if (cleaned.length >= MAX_HARNESS_PROBLEMS) break;
+  }
+  return Object.freeze(cleaned);
+}
+
+function normalizeDiscloseLimits(raw: unknown): DiscloseLimitsConfig | undefined {
+  const obj = asPlainObj(raw);
+  if (!obj) return undefined;
+  const maxTurns = typeof obj.maxTurns === "boolean" ? obj.maxTurns : undefined;
+  const timeoutMs =
+    typeof obj.timeoutMs === "number" && Number.isFinite(obj.timeoutMs) && obj.timeoutMs >= 0
+      ? obj.timeoutMs
+      : undefined;
+  const notice =
+    typeof obj.notice === "string" && obj.notice.trim() !== "" ? obj.notice.trim() : undefined;
+  if (maxTurns === undefined && timeoutMs === undefined && notice === undefined) {
+    return undefined;
+  }
+  return Object.freeze({
+    ...(maxTurns === undefined ? {} : { maxTurns }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(notice === undefined ? {} : { notice }),
+  });
+}
+
+function readProblemsFromSingleObj(obj: Record<string, unknown>): ExtractedHarnessProblems {
+  const rawList = obj.harnessProblems ?? obj.harness_problems;
+  const entries = normalizeHarnessProblemList(rawList);
+  const numericRaw = toNonNegInt(rawList);
+  const explicitCount =
+    toNonNegInt(obj.harnessProblemsCount) ?? toNonNegInt(obj.harness_problems_count) ?? numericRaw;
+  if (entries === undefined && explicitCount === undefined) return {};
+  const count = Math.max(entries?.length ?? 0, explicitCount ?? 0);
+  return {
+    ...(entries === undefined ? {} : { entries }),
+    count,
+  };
+}
+
+export function extractHarnessProblems(
+  rec: Record<string, unknown> | null | undefined,
+): ExtractedHarnessProblems {
+  if (!rec) return {};
+  const direct = readProblemsFromSingleObj(rec);
+  const meta = asPlainObj(rec.dispatchMetadata);
+  if (!meta) return direct;
+  const fromMeta = readProblemsFromSingleObj(meta);
+  const entries =
+    direct.entries && direct.entries.length > 0
+      ? direct.entries
+      : fromMeta.entries && fromMeta.entries.length > 0
+        ? fromMeta.entries
+        : (direct.entries ?? fromMeta.entries);
+  const hasAny = direct.count !== undefined || fromMeta.count !== undefined;
+  if (!hasAny) return {};
+  const count = Math.max(entries?.length ?? 0, direct.count ?? 0, fromMeta.count ?? 0);
+  return {
+    ...(entries === undefined ? {} : { entries }),
+    count,
+  };
+}
+
+export function extractDiscloseLimits(
+  rec: Record<string, unknown> | null | undefined,
+): DiscloseLimitsConfig | undefined {
+  if (!rec) return undefined;
+  const direct = normalizeDiscloseLimits(rec.discloseLimits ?? rec.disclose_limits);
+  if (direct) return direct;
+  const meta = asPlainObj(rec.dispatchMetadata);
+  return meta ? normalizeDiscloseLimits(meta.discloseLimits ?? meta.disclose_limits) : undefined;
+}
+
+export function mergeHarnessProblemLists(
+  primary: readonly string[] | undefined,
+  secondary: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (!primary && !secondary) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const list of [primary, secondary]) {
+    for (const item of list ?? []) {
+      const trimmed = item.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      out.push(trimmed);
+      if (out.length >= MAX_HARNESS_PROBLEMS) return Object.freeze(out);
+    }
+  }
+  return Object.freeze(out);
+}
+
+export function countDistinctHarnessRuns(entries: readonly HarnessProblemEntry[]): number {
+  const keys = new Set<string>();
+  entries.forEach((entry, idx) => {
+    keys.add(entry.runId ? `${entry.repository}\0${entry.runId}` : `anon\0${idx}`);
+  });
+  return keys.size;
+}
+
+export function scopeHarnessProblemsReport(
+  report: HarnessProblemsReport | undefined,
+  repo: string | undefined,
+): {
+  readonly entries: readonly HarnessProblemEntry[];
+  readonly total: number;
+  readonly affectedRuns: number;
+  readonly fleetEntriesCount: number;
+} {
+  if (!report) return { entries: [], total: 0, affectedRuns: 0, fleetEntriesCount: 0 };
+  if (!repo) {
+    return {
+      entries: report.entries,
+      total: report.totalProblems,
+      affectedRuns: report.affectedRuns,
+      fleetEntriesCount: report.entries.length,
+    };
+  }
+  const entries = report.entries.filter((entry) => entry.repository === repo);
+  const agg = report.byRepository?.[repo];
+  return {
+    entries,
+    total: agg?.totalProblems ?? entries.reduce((sum, entry) => sum + entry.count, 0),
+    affectedRuns: agg?.affectedRuns ?? countDistinctHarnessRuns(entries),
+    fleetEntriesCount: report.entries.length,
+  };
+}

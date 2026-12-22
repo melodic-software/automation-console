@@ -538,3 +538,103 @@ test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, 
   assert.deepEqual(resolveHubRoute("hil"), { hub: "live", tab: "stream" });
   assert.deepEqual(resolveHubRoute("health"), { hub: "diagnostics", tab: "collection" });
 });
+
+test("Diagnostics hub renders Harness problems section for empty and populated bottleneck reports", () => {
+  const observedAt = "2026-12-22T12:00:00Z";
+  const emptyVm = buildHealthyViewModel();
+  const emptyDiagHtml = renderMonitor(emptyVm, new URLSearchParams("view=diagnostics"));
+  assert.match(emptyDiagHtml, /data-section="harness-problems"/u);
+  assert.match(emptyDiagHtml, /Harness problems/u);
+  assert.match(emptyDiagHtml, /None reported/u);
+
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        stage: "code-review",
+        lane: "code-review",
+        runId: "7701",
+        outcome: "success",
+        recordedAt: observedAt,
+        harnessProblems: ["missing gh token in read-only runner"],
+        harnessProblemsCount: 1,
+      },
+    ],
+  });
+  const vmWithProblems = buildDashboardViewModel({ bottlenecks }, { generatedAt: observedAt });
+  const diagHtml = renderMonitor(vmWithProblems, new URLSearchParams("view=diagnostics"));
+  assert.match(diagHtml, /data-section="harness-problems"/u);
+  assert.match(diagHtml, /1 problem · 1 run/u);
+  assert.match(diagHtml, /missing gh token in read-only runner/u);
+  assert.match(diagHtml, /data-inspect-run="7701"/u);
+  assert.doesNotMatch(diagHtml, /\u2014/u);
+  assert.doesNotMatch(diagHtml, /\bstyle=/iu);
+
+  const alertsHtml = renderMonitor(vmWithProblems, new URLSearchParams("view=pulls&tab=alerts"));
+  assert.match(alertsHtml, /Harness problems/u);
+  assert.match(alertsHtml, /view=diagnostics/u);
+});
+
+test("Diagnostics hub preserves per-repository harness-problem aggregates when fleet exceeds 50 affected runs", () => {
+  const observedAt = "2026-12-22T12:00:00Z";
+  const events: Record<string, unknown>[] = [];
+  for (let i = 1; i <= 52; i += 1) {
+    const mins = String(i).padStart(2, "0");
+    events.push({
+      kind: "lane-outcome",
+      repository: "acme/alpha",
+      stage: "code-review",
+      lane: "code-review",
+      runId: String(10_000 + i),
+      outcome: "success",
+      recordedAt: `2026-12-22T11:${mins}:00Z`,
+      harnessProblems: [`alpha issue ${i}`],
+    });
+  }
+  for (let i = 1; i <= 3; i += 1) {
+    events.push({
+      kind: "lane-outcome",
+      repository: "acme/beta",
+      stage: "work",
+      lane: "work",
+      runId: String(20_000 + i),
+      outcome: "success",
+      recordedAt: `2026-12-22T09:0${i}:00Z`,
+      harnessProblems: i === 1 ? ["beta issue 1a", "beta issue 1b"] : [`beta issue ${i}`],
+    });
+  }
+
+  const bottlenecks = analyzeBottlenecks({ observedAt, events });
+  assert.equal(bottlenecks.harnessProblems?.entries.length, 50);
+  assert.equal(bottlenecks.harnessProblems?.affectedRuns, 55);
+  assert.equal(bottlenecks.harnessProblems?.totalProblems, 56);
+  assert.deepEqual(bottlenecks.harnessProblems?.byRepository?.["acme/alpha"], {
+    totalProblems: 52,
+    affectedRuns: 52,
+  });
+  assert.deepEqual(bottlenecks.harnessProblems?.byRepository?.["acme/beta"], {
+    totalProblems: 4,
+    affectedRuns: 3,
+  });
+
+  const status = computeFleetStatus(
+    [
+      { owner: "acme", repo: "alpha", observedAt, openReadyIssues: 0, prs: [] },
+      { owner: "acme", repo: "beta", observedAt, openReadyIssues: 0, prs: [] },
+    ],
+    { observedAt },
+  );
+  const vm = buildDashboardViewModel({ status, bottlenecks }, { generatedAt: observedAt });
+
+  const betaDiagHtml = renderMonitor(vm, new URLSearchParams("view=diagnostics&repo=acme/beta"));
+  assert.match(betaDiagHtml, /data-section="harness-problems"/u);
+  assert.match(betaDiagHtml, /4 problems · 3 runs/u);
+  assert.doesNotMatch(betaDiagHtml, /None reported/u);
+  assert.match(betaDiagHtml, /badge-danger/u);
+
+  const alphaDiagHtml = renderMonitor(vm, new URLSearchParams("view=diagnostics&repo=acme/alpha"));
+  assert.match(alphaDiagHtml, /52 problems · 52 runs/u);
+  assert.match(alphaDiagHtml, /\+42 more affected runs/u);
+});

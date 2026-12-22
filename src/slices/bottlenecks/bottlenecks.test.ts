@@ -663,3 +663,163 @@ test("repo-scoped concurrency samples detect per-repo saturation without distort
   assert.ok(mainRedAlert, "complete-repo main red outage must still trigger bottleneck alert");
   assert.equal(mainRedAlert.repository, "acme/red-now");
 });
+
+test("analyzeBottlenecks emits harness-problems finding and markdown table for unattended runs reporting harnessProblems", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-22T12:00:00Z",
+    events: [
+      {
+        schemaVersion: 1,
+        runId: "9001",
+        repository: "acme/alpha",
+        stage: "code-review",
+        status: "pass",
+        harness: "claude-code",
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        routing: {
+          workType: "review",
+          capabilityTier: "balanced",
+          enforcement: "catalog-enforced",
+        },
+        stopReason: "completed",
+        usage: {
+          inputTokens: 1000,
+          outputTokens: 200,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          contextWindowTokens: 200_000,
+        },
+        cost: { amountUsd: 0.02, source: "cli-reported" },
+        durationMs: 5000,
+        turnsUsed: 4,
+        harnessProblems: ["stale lockfile in container image", "npm registry timeout"],
+        discloseLimits: { maxTurns: true, timeoutMs: 600_000 },
+        recordedAt: "2026-12-22T11:30:00Z",
+      },
+      {
+        eventType: "stage.completed",
+        traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
+        repository: "acme/alpha",
+        stage: "work-implementation",
+        status: "failed",
+        timestamp: "2026-12-22T11:45:00Z",
+        runRef: { id: "9002" },
+        dispatchMetadata: {
+          harnessProblems: ["shell tool exited 127 for ripgrep"],
+          harnessProblemsCount: 1,
+        },
+      },
+    ],
+  });
+
+  const finding = report.bottlenecks.find((b) => b.id === "kpi-harness-problems");
+  assert.ok(finding, "expected kpi-harness-problems bottleneck finding");
+  assert.equal(finding.category, "harness-problems");
+  assert.equal(finding.severity, "medium");
+  assert.equal(finding.repository, "acme/alpha");
+  assert.equal(finding.metricValue, 3);
+  assert.match(finding.summary, /3 harness problem\(s\) reported across 2 run\(s\)/u);
+  assert.equal(report.harnessProblems?.totalProblems, 3);
+  assert.equal(report.harnessProblems?.affectedRuns, 2);
+  assert.deepEqual(report.harnessProblems?.affectedRepos, ["acme/alpha"]);
+
+  const pretty = renderBottlenecksOutput(report, { pretty: true });
+  assert.match(pretty, /#### Harness Problems/u);
+  assert.match(pretty, /stale lockfile in container image/u);
+  assert.match(pretty, /shell tool exited 127 for ripgrep/u);
+});
+
+test("summarizeHarnessProblems counts distinct runs across multi-lane workflow runs and dedupes paired run+lane records without shared spanId", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-22T12:00:00Z",
+    events: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        runId: "8100",
+        stage: "pr-pipeline",
+        lane: "code-review",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:00:00Z",
+        harnessProblems: ["stale lockfile"],
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        runId: "8100",
+        stage: "pr-pipeline",
+        lane: "code-review",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:01:00Z",
+        harnessProblems: ["stale lockfile"],
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        runId: "8100",
+        stage: "pr-pipeline",
+        lane: "security-review",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:02:00Z",
+        harnessProblems: ["missing gh cli"],
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        runId: "8100",
+        stage: "pr-pipeline",
+        lane: "checks",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:03:00Z",
+        harnessProblems: ["timeout waiting for runner"],
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        stage: "triage",
+        lane: "triage",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:04:00Z",
+        harnessProblems: ["untracked run problem"],
+      },
+    ],
+  });
+
+  assert.equal(report.harnessProblems?.affectedRuns, 2);
+  assert.equal(report.harnessProblems?.totalProblems, 4);
+  assert.deepEqual(report.harnessProblems?.byRepository?.["acme/alpha"], {
+    totalProblems: 4,
+    affectedRuns: 2,
+  });
+});
+
+test("analyzeBottlenecks preserves harnessProblems when duplicate lane-outcome records arrive in either order", () => {
+  const plain = {
+    kind: "lane-outcome",
+    repository: "acme/alpha",
+    runId: "8200",
+    runAttempt: 1,
+    lane: "code-review",
+    stage: "code-review",
+    spanId: "1122334455667788",
+    outcome: "success",
+    recordedAt: "2026-12-22T11:00:00Z",
+  };
+  const withHarness = {
+    ...plain,
+    harnessProblems: ["container cache permission denied"],
+    discloseLimits: { maxTurns: true },
+  };
+
+  for (const events of [
+    [plain, withHarness],
+    [withHarness, plain],
+  ]) {
+    const report = analyzeBottlenecks({ observedAt: "2026-12-22T12:00:00Z", events });
+    assert.equal(report.harnessProblems?.totalProblems, 1);
+    assert.equal(report.harnessProblems?.affectedRuns, 1);
+    const finding = report.bottlenecks.find((b) => b.id === "kpi-harness-problems");
+    assert.ok(finding, "expected kpi-harness-problems finding regardless of arrival order");
+  }
+});

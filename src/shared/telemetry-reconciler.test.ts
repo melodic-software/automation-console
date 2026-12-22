@@ -340,3 +340,43 @@ test("computeKpiRollup excludes <synthetic> pseudo-model so real models receive 
   assert.equal(rollup.spendByModel["claude-opus-5-5"]?.costUsd, 0.4);
   assert.equal(rollup.spendByModel["claude-opus-5-5"]?.runs, 1);
 });
+
+test("reconcileTelemetryEvents preserves harnessProblems and discloseLimits regardless of duplicate arrival order", () => {
+  const plainOutcome = {
+    kind: "lane-outcome",
+    repository: "acme/app",
+    runId: "60001",
+    runAttempt: 1,
+    lane: "code-review",
+    stage: "code-review",
+    spanId: "abcdef0123456789",
+    outcome: "success",
+    recordedAt: "2026-12-22T10:00:00Z",
+  };
+  const enrichedOutcome = {
+    ...plainOutcome,
+    harnessProblems: ["stale lockfile", "missing ripgrep"],
+    harnessProblemsCount: 2,
+    discloseLimits: { maxTurns: true, timeoutMs: 300_000, notice: "budget disclosed" },
+  };
+
+  const plainFirst = reconcileTelemetryEvents([plainOutcome, enrichedOutcome]);
+  assert.equal(plainFirst.length, 1);
+  assert.deepEqual(plainFirst[0]?.harnessProblems, ["stale lockfile", "missing ripgrep"]);
+  assert.equal(plainFirst[0]?.harnessProblemsCount, 2);
+  assert.deepEqual(plainFirst[0]?.discloseLimits, {
+    maxTurns: true,
+    timeoutMs: 300_000,
+    notice: "budget disclosed",
+  });
+
+  const enrichedFirst = reconcileTelemetryEvents([enrichedOutcome, plainOutcome]);
+  assert.equal(enrichedFirst.length, 1);
+  assert.deepEqual(enrichedFirst[0]?.harnessProblems, ["stale lockfile", "missing ripgrep"]);
+  assert.equal(enrichedFirst[0]?.harnessProblemsCount, 2);
+  assert.deepEqual(enrichedFirst[0]?.discloseLimits, {
+    maxTurns: true,
+    timeoutMs: 300_000,
+    notice: "budget disclosed",
+  });
+});
