@@ -18,6 +18,9 @@ import {
   ConfigValidationError,
   DEFAULT_CONFIG_PATH,
   isPlainObject,
+  readOptBool,
+  readOptStr,
+  readOptStrArr,
   type Rejection,
   type ResolvedAutomationConfig,
 } from "./automation-config-types.ts";
@@ -116,12 +119,43 @@ function decodeRawInput(
   return { raw: opts.raw ?? {}, options: opts };
 }
 
+const POLICY_CASCADE_KEYS = new Set([
+  "enabled",
+  "orgDefaultsPath",
+  "repoPolicyPath",
+  "fallbackThreatModelPath",
+  "nestedFilename",
+  "failClosedOnSelfEdit",
+  "breakGlassLabels",
+]);
+
 function validatePolicyCascade(raw: unknown, rejections: Rejection[]): void {
-  if (raw !== undefined && !isPlainObject(raw)) {
+  if (raw === undefined) return;
+  if (!isPlainObject(raw)) {
+    rejections.push({ path: "policyCascade", message: "Expected object", code: "invalid-object" });
+    return;
+  }
+  for (const key of Object.keys(raw)) {
+    if (!POLICY_CASCADE_KEYS.has(key)) {
+      rejections.push({
+        path: `policyCascade.${key}`,
+        message: `Unknown policyCascade key "${key}"`,
+        code: "unknown-key",
+      });
+    }
+  }
+  readOptBool(raw, "enabled", "policyCascade", rejections);
+  readOptStr(raw, "orgDefaultsPath", "policyCascade", rejections);
+  readOptStr(raw, "repoPolicyPath", "policyCascade", rejections);
+  readOptStr(raw, "fallbackThreatModelPath", "policyCascade", rejections);
+  readOptStr(raw, "nestedFilename", "policyCascade", rejections);
+  readOptBool(raw, "failClosedOnSelfEdit", "policyCascade", rejections);
+  const labels = readOptStrArr(raw, "breakGlassLabels", "policyCascade", rejections);
+  if (labels !== undefined && new Set(labels).size !== labels.length) {
     rejections.push({
-      path: "policyCascade",
-      message: "Expected object",
-      code: "invalid-object",
+      path: "policyCascade.breakGlassLabels",
+      message: "Expected unique string items",
+      code: "duplicate-items",
     });
   }
 }
