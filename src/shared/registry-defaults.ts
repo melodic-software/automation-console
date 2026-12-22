@@ -55,6 +55,7 @@ const DEFAULT_VOCABULARY: WorkflowVocabulary = Object.freeze({
     "post-merge": Object.freeze([
       Object.freeze({ name: "detect-silent-revert", status: "in-use" }),
       Object.freeze({ name: "file-demotion-issues", status: "in-use" }),
+      Object.freeze({ name: "recover-red-main", status: "in-use" }),
       Object.freeze({ name: "test-mutation", status: "in-use" }),
     ]),
     release: Object.freeze([
@@ -197,6 +198,8 @@ export const MAINTENANCE_EXACT: ReadonlySet<string> = new Set([
   "architecture-scanning",
   "measure-skill-edit",
   "file-demotion-issues",
+  "recover-red-main",
+  "red-main-recovery",
   "sync-standards",
   "refresh-model-catalog",
 ]);
@@ -292,6 +295,9 @@ export const CANONICAL_LANE_BY_STEM: Readonly<Record<string, string>> = Object.f
   "architecture-scanning": "scan-architecture",
   "telemetry-analysis": "analyze-telemetry",
   "telemetry-schedule": "analyze-telemetry",
+  "eval-review-pipeline": "eval-review-pipeline",
+  "recover-red-main": "recover-red-main",
+  "red-main-recovery": "recover-red-main",
 });
 
 export const CAPABILITY_BY_LANE: Readonly<Record<string, string>> = Object.freeze({

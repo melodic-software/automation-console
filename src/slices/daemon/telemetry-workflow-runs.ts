@@ -135,6 +135,7 @@ function isRunAtOrAfterCutoff(run: Record<string, unknown>, cutoffMs: number): b
 export interface CollectedWorkflowRunsResult {
   readonly events: Record<string, unknown>[];
   readonly runTimingById: ReadonlyMap<string, WorkflowRunTiming>;
+  readonly rawRuns: readonly Record<string, unknown>[];
 }
 
 async function fetchGeneralRuns(params: CollectRepoWorkflowRunsParams): Promise<{
@@ -227,7 +228,7 @@ export async function collectRepoWorkflowRunsWithTiming(
         observedAt,
         registry,
       );
-  if (!generalResult.ok) return { events: mainCiEvents, runTimingById: new Map() };
+  if (!generalResult.ok) return { events: mainCiEvents, runTimingById: new Map(), rawRuns: [] };
 
   const generalRuns = generalResult.runs;
   if (
@@ -282,5 +283,6 @@ export async function collectRepoWorkflowRunsWithTiming(
   return {
     events: [...runEvents, ...mainCiEvents],
     runTimingById: collectPositiveRunTimings(mergedRuns),
+    rawRuns: mergedRuns,
   };
 }

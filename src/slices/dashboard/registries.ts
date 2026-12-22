@@ -281,6 +281,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
       { id: "targets", label: "Exit targets", legacyView: "targets", fleetOnly: true },
       { id: "activity", label: "Stage activity", legacyView: "activity" },
       { id: "metrics", label: "KPI scorecard", legacyView: "metrics" },
+      { id: "devex", label: "DevEx & outer loop", legacyView: "devex" },
     ]),
     render: (vm, q) => renderDeliveryHub(vm, q),
   }),

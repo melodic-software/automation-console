@@ -253,6 +253,21 @@ function validateSpendRollupFields(
   reqObj(w, "handoffReasons", errs, `${p}.wasteSummary.handoffReasons`);
 }
 
+function validateDevExRollupFields(
+  rollup: Record<string, unknown>,
+  p: string,
+  errs: string[],
+): void {
+  const lat = reqObj(rollup, "devexLatency", errs, `${p}.devexLatency`);
+  if (lat) {
+    for (const k of ["pushToApprovalMs", "approvalToMergeMs", "mergeToReleaseMs"]) {
+      reqObj(lat, k, errs, `${p}.devexLatency.${k}`);
+    }
+  }
+  reqObj(rollup, "reviewRounds", errs, `${p}.reviewRounds`);
+  reqObj(rollup, "evalBaselines", errs, `${p}.evalBaselines`);
+}
+
 function formatPendingItems(dod: Record<string, unknown>): string {
   if (!Array.isArray(dod.items)) return "";
   const pending: string[] = [];
@@ -319,6 +334,9 @@ export function validateHtmlEndpoint(route: string, probe: VerifyProbe): VerifyC
 function validateReportHtml(probe: VerifyProbe): VerifyCheckResult {
   const errs = collectProbeBaseErrors(probe);
   if (!/^\s*<!doctype html>/iu.test(probe.body)) errs.push("missing <!doctype html> preamble");
+  if (!probe.body.includes('data-section="devex-outer-loop"')) {
+    errs.push("missing devex-outer-loop section in rendered /report");
+  }
   if (/\bNaN\b/u.test(probe.body)) errs.push("found NaN in rendered /report");
   if (/\bundefined\b/u.test(probe.body)) errs.push("found undefined in rendered /report");
   if (/\u2014/u.test(probe.body)) errs.push("found em-dash character in rendered /report");
@@ -374,7 +392,11 @@ function validateStateSnapshot(parsed: Record<string, unknown>, errs: string[]):
   const bn = reqObj(snap, "bottlenecks", errs, "snapshot.bottlenecks");
   const rollupPath = "snapshot.bottlenecks.kpiRollup";
   const rollup = bn ? reqObj(bn, "kpiRollup", errs, rollupPath) : null;
-  if (rollup) validateSpendRollupFields(rollup, rollupPath, errs);
+  if (rollup) {
+    validateSpendRollupFields(rollup, rollupPath, errs);
+    validateDevExRollupFields(rollup, rollupPath, errs);
+  }
+  reqObj(parsed, "outerLoopAdoption", errs, "outerLoopAdoption object");
   if (!Array.isArray(snap.mainRedByRepo)) errs.push("snapshot.mainRedByRepo must be an array");
 }
 
@@ -409,6 +431,7 @@ export function validateBottlenecksJson(probe: VerifyProbe): VerifyCheckResult {
       errs.push("missing kpiRollup.autonomousMerge.laneEligibleAutonomousMergeShare");
     }
     validateSpendRollupFields(rollup, "kpiRollup", errs);
+    validateDevExRollupFields(rollup, "kpiRollup", errs);
   });
 }
 

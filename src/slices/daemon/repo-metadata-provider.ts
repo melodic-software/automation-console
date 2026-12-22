@@ -2,13 +2,43 @@
  * Layer 2 ETag-cached per-repository workflow and label metadata discovery for `slices/daemon`.
  */
 
+import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
 import type {
   DiscoveredLabel,
   DiscoveredWorkflow,
   MonitoredRepoConfig,
+  RepoConventionSummary,
   RepoLiveMetadata,
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+
+/** Merge discovered workflows, labels, and policy-file flags into a repo convention map entry. */
+export function attachLiveMetadataToConvention(
+  conventionByRepo: Map<string, RepoConventionSummary>,
+  repoKey: string,
+  meta: RepoLiveMetadata,
+): void {
+  const existing = conventionByRepo.get(repoKey);
+  if (!existing) return;
+  const hasPolicyFile = Boolean(existing.hasPolicyFile || meta.hasPolicyFile);
+  const outerLoop = deriveOuterLoopAdoption({
+    enabledStages: existing.enabledStages,
+    declaredCapabilities: existing.declaredCapabilities,
+    discoveredWorkflows: meta.workflows,
+    hasPolicyFile,
+    existing: existing.outerLoop,
+  });
+  conventionByRepo.set(
+    repoKey,
+    Object.freeze({
+      ...existing,
+      ...(meta.workflows.length > 0 ? { discoveredWorkflows: meta.workflows } : {}),
+      ...(meta.labels.length > 0 ? { discoveredLabels: meta.labels } : {}),
+      ...(hasPolicyFile ? { hasPolicyFile: true } : {}),
+      outerLoop,
+    }),
+  );
+}
 
 export interface RepoMetadataProvider {
   readonly loadRepoMetadata: (target: MonitoredRepoConfig) => Promise<RepoLiveMetadata>;
@@ -62,9 +92,22 @@ function slimLabelsPayload(raw: unknown): readonly DiscoveredLabel[] {
   return Object.freeze(out);
 }
 
+const POLICY_FILE_NAMES = new Set(["policy.md", "owner-threat-model.md"]);
+
+function slimReviewDirHasPolicy(raw: unknown): boolean {
+  if (!Array.isArray(raw)) return false;
+  for (const item of raw) {
+    const rec = asObj(item);
+    const name = typeof rec?.name === "string" ? rec.name.trim().toLowerCase() : "";
+    if (POLICY_FILE_NAMES.has(name)) return true;
+  }
+  return false;
+}
+
 /**
  * Create an ETag-cached Layer 2 per-repo metadata provider discovering active
- * `/actions/workflows` and `/labels` without failing collection on 404/offline errors.
+ * `/actions/workflows`, `/labels`, and `docs/review/{policy,owner-threat-model}.md`
+ * without failing collection on 404/offline errors.
  */
 export function createRepoMetadataProvider(client: GitHubEtagClient): RepoMetadataProvider {
   const cache = new Map<string, RepoLiveMetadata>();
@@ -76,8 +119,9 @@ export function createRepoMetadataProvider(client: GitHubEtagClient): RepoMetada
       const repoEnc = encodeURIComponent(target.repo);
       const workflowsRoute = `/repos/${ownerEnc}/${repoEnc}/actions/workflows?per_page=100`;
       const labelsRoute = `/repos/${ownerEnc}/${repoEnc}/labels?per_page=100`;
+      const policyDirRoute = `/repos/${ownerEnc}/${repoEnc}/contents/docs/review`;
 
-      const [workflows, labels] = await Promise.all([
+      const [workflows, labels, hasPolicyFile] = await Promise.all([
         client
           .getJson<readonly DiscoveredWorkflow[]>(workflowsRoute, { project: slimWorkflowsPayload })
           .then((res) => res.data)
@@ -86,12 +130,17 @@ export function createRepoMetadataProvider(client: GitHubEtagClient): RepoMetada
           .getJson<readonly DiscoveredLabel[]>(labelsRoute, { project: slimLabelsPayload })
           .then((res) => res.data)
           .catch(() => cache.get(repository)?.labels ?? Object.freeze([])),
+        client
+          .getJson<boolean>(policyDirRoute, { project: slimReviewDirHasPolicy })
+          .then((res) => Boolean(res.data))
+          .catch(() => cache.get(repository)?.hasPolicyFile ?? false),
       ]);
 
       const meta: RepoLiveMetadata = Object.freeze({
         repository,
         workflows,
         labels,
+        hasPolicyFile,
       });
       cache.set(repository, meta);
       return meta;

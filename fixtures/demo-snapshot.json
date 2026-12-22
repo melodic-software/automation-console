@@ -19,6 +19,14 @@
         "pull-request-merging"
       ],
       "disabledStages": ["spec-verify", "pull-request-unblocking"],
+      "hasPolicyFile": true,
+      "outerLoop": {
+        "incremental": true,
+        "unblock": false,
+        "redMainRecovery": true,
+        "telemetrySchedule": true,
+        "policyFile": true
+      },
       "conwipEnabled": true,
       "conwipLowWater": 1,
       "conwipHighWater": 3,
@@ -133,6 +141,14 @@
       "configError": null,
       "enabledStages": ["checks", "code-review", "security-review", "pull-request-merging"],
       "disabledStages": ["spec-verify"],
+      "hasPolicyFile": true,
+      "outerLoop": {
+        "incremental": true,
+        "unblock": true,
+        "redMainRecovery": true,
+        "telemetrySchedule": true,
+        "policyFile": true
+      },
       "conwipEnabled": true,
       "conwipLowWater": 1,
       "conwipHighWater": 3,
@@ -362,6 +378,14 @@
         "pull-request-merging"
       ],
       "disabledStages": [],
+      "hasPolicyFile": true,
+      "outerLoop": {
+        "incremental": true,
+        "unblock": true,
+        "redMainRecovery": true,
+        "telemetrySchedule": true,
+        "policyFile": true
+      },
       "conwipEnabled": true,
       "conwipLowWater": 1,
       "conwipHighWater": 3,

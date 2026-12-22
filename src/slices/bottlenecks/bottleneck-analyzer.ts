@@ -4,15 +4,10 @@
  */
 
 import { computeKpiRollup, renderKpiRollupMarkdown } from "../../shared/kpi-rollup.ts";
+import type { ComputedKpiRollup } from "../../shared/kpi-types.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
 import { reconcileTelemetryEvents } from "../../shared/telemetry-reconciler.ts";
-import {
-  LEAD_TIME_HIGH_MS,
-  LEAD_TIME_WARN_MS,
-  PR_AGE_HIGH_MS,
-  PR_AGE_LOW_MS,
-  PR_AGE_WARN_MS,
-} from "../../shared/thresholds.ts";
+import { LEAD_TIME_HIGH_MS, LEAD_TIME_WARN_MS } from "../../shared/thresholds.ts";
 import type {
   BottleneckFinding,
   BottlenecksReport,
@@ -20,12 +15,13 @@ import type {
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import { computeFleetStatus } from "../status/index.ts";
+import { buildDevExBottlenecks, formatPostMergeRevertSummary } from "./devex-bottlenecks.ts";
 import {
   analyzeRunnerQueueWait,
-  collapseDuplicateReasons,
   extractPerfBudgetOffenders,
   RUNNER_QUEUE_WAIT_THRESHOLD_MS,
 } from "./perf-offenders.ts";
+import { collectBlockedPrFindings, collectPrAgeFindingsForSnap } from "./pr-bottlenecks.ts";
 import {
   buildMainRedAndDemotionFindings,
   buildSpendBreakdownSummary,
@@ -40,7 +36,6 @@ const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> = O
 });
 
 const MS_PER_MINUTE = 60_000;
-const MS_PER_HOUR = 3_600_000;
 
 export interface AnalyzeBottlenecksInput {
   readonly events?: readonly Record<string, unknown>[];
@@ -60,31 +55,26 @@ export interface RenderBottlenecksOptions {
   readonly ndjson?: boolean;
 }
 
-/**
- * Analyze telemetry events and repository snapshots into ranked bottlenecks + KPI rollup.
- */
-export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): BottlenecksReport {
-  const observedAt = input.observedAt ?? new Date().toISOString();
-  const rawEvents = input.events ?? [];
-  const events = input.preReconciled ? rawEvents : reconcileTelemetryEvents(rawEvents);
-  const kpiRollup = computeKpiRollup(events, {
-    generatedAt: observedAt,
-    preReconciled: true,
-    ...(typeof input.perfBudgetMs === "number" ? { perfBudgetMs: input.perfBudgetMs } : {}),
-  });
-  const fleet = computeFleetStatus(input.repoSnapshots ?? [], { observedAt });
+function readOptionalNonNegMs(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : null;
+}
 
-  const findings: BottleneckFinding[] = [];
-
-  if (kpiRollup.e2eLeadTime.p90Ms !== null && kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_WARN_MS) {
+function collectCoreKpiFindings(
+  kpiRollup: ComputedKpiRollup,
+  events: readonly Record<string, unknown>[],
+  findings: BottleneckFinding[],
+): void {
+  const p90 = kpiRollup.e2eLeadTime.p90Ms;
+  if (p90 !== null && p90 > LEAD_TIME_WARN_MS) {
     findings.push(
       Object.freeze({
         id: "kpi-e2e-lead-time",
         category: "lead-time" as const,
-        severity:
-          kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_HIGH_MS ? ("high" as const) : ("medium" as const),
-        summary: `E2E lead time p90 is ${Math.round(kpiRollup.e2eLeadTime.p90Ms / MS_PER_MINUTE)}m`,
-        metricValue: kpiRollup.e2eLeadTime.p90Ms,
+        severity: p90 > LEAD_TIME_HIGH_MS ? ("high" as const) : ("medium" as const),
+        summary: `E2E lead time p90 is ${Math.round(p90 / MS_PER_MINUTE)}m`,
+        metricValue: p90,
       }),
     );
   }
@@ -122,6 +112,14 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
       }),
     );
   }
+  collectSaturationAndRevertFindings(kpiRollup, events, findings);
+}
+
+function collectSaturationAndRevertFindings(
+  kpiRollup: ComputedKpiRollup,
+  events: readonly Record<string, unknown>[],
+  findings: BottleneckFinding[],
+): void {
   const saturatedRepos = findSaturatedRepos(events);
   if (kpiRollup.concurrencySaturation.saturationRate > 0.5 || saturatedRepos.repos.length > 0) {
     const rate =
@@ -148,7 +146,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
         id: "kpi-post-merge-revert",
         category: "revert-rate" as const,
         severity: "high" as const,
-        summary: `${kpiRollup.postMergeRevert.revertedMerges} post-merge revert(s)`,
+        summary: formatPostMergeRevertSummary(kpiRollup.postMergeRevert),
         metricValue: kpiRollup.postMergeRevert.revertRate,
       }),
     );
@@ -174,132 +172,79 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
       }),
     );
   }
+}
 
+function collectQueueWaitFinding(
+  events: readonly Record<string, unknown>[],
+  rawThreshold: number | undefined,
+  findings: BottleneckFinding[],
+) {
   const queueWaitThresholdMs =
-    typeof input.queueWaitThresholdMs === "number" &&
-    Number.isFinite(input.queueWaitThresholdMs) &&
-    input.queueWaitThresholdMs > 0
-      ? input.queueWaitThresholdMs
+    typeof rawThreshold === "number" && Number.isFinite(rawThreshold) && rawThreshold > 0
+      ? rawThreshold
       : RUNNER_QUEUE_WAIT_THRESHOLD_MS;
   const queueWait = analyzeRunnerQueueWait(events, queueWaitThresholdMs);
-  if (queueWait.summary.sustained) {
-    const q = queueWait.summary;
-    const p50Sec = Math.round((q.p50Ms ?? 0) / 1000);
-    const p95Sec = Math.round((q.p95Ms ?? 0) / 1000);
-    const maxSec = Math.round((q.maxMs ?? 0) / 1000);
-    const limitMin = Math.round(q.thresholdMs / MS_PER_MINUTE);
-    const metricVal = q.p95Ms !== null && q.p95Ms > 0 ? q.p95Ms : (q.maxMs ?? 0);
-    findings.push(
-      Object.freeze({
-        id: "kpi-runner-queue-wait",
-        category: "runner-queue-wait" as const,
-        severity: "medium" as const,
-        repository: queueWait.repository,
-        metric: "runnerQueueWait.p95Ms",
-        threshold: q.thresholdMs,
-        topOffenders: queueWait.topOffenders,
-        summary: `Sustained runner queue wait: ${q.breachCount}/${q.sampleCount} run(s) >${limitMin}m (p50 ${p50Sec}s, p95 ${p95Sec}s, max ${maxSec}s)`,
-        metricValue: metricVal,
-      }),
-    );
-  }
+  if (!queueWait.summary.sustained) return queueWait.summary;
+  const q = queueWait.summary;
+  const p50Sec = Math.round((q.p50Ms ?? 0) / 1000);
+  const p95Sec = Math.round((q.p95Ms ?? 0) / 1000);
+  const maxSec = Math.round((q.maxMs ?? 0) / 1000);
+  const limitMin = Math.round(q.thresholdMs / MS_PER_MINUTE);
+  const metricVal = q.p95Ms !== null && q.p95Ms > 0 ? q.p95Ms : (q.maxMs ?? 0);
+  findings.push(
+    Object.freeze({
+      id: "kpi-runner-queue-wait",
+      category: "runner-queue-wait" as const,
+      severity: "medium" as const,
+      repository: queueWait.repository,
+      metric: "runnerQueueWait.p95Ms",
+      threshold: q.thresholdMs,
+      topOffenders: queueWait.topOffenders,
+      summary: `Sustained runner queue wait: ${q.breachCount}/${q.sampleCount} run(s) >${limitMin}m (p50 ${p50Sec}s, p95 ${p95Sec}s, max ${maxSec}s)`,
+      metricValue: metricVal,
+    }),
+  );
+  return queueWait.summary;
+}
 
+/**
+ * Analyze telemetry events and repository snapshots into ranked bottlenecks + KPI rollup.
+ */
+export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): BottlenecksReport {
+  const observedAt = input.observedAt ?? new Date().toISOString();
+  const rawEvents = input.events ?? [];
+  const events = input.preReconciled ? rawEvents : reconcileTelemetryEvents(rawEvents);
+  const kpiRollup = computeKpiRollup(events, {
+    generatedAt: observedAt,
+    preReconciled: true,
+    ...(typeof input.perfBudgetMs === "number" ? { perfBudgetMs: input.perfBudgetMs } : {}),
+  });
+  const snapshots = input.repoSnapshots ?? [];
+  const fleet = computeFleetStatus(snapshots, { observedAt });
+  const findings: BottleneckFinding[] = [];
+
+  collectCoreKpiFindings(kpiRollup, events, findings);
+  const runnerQueueWait = collectQueueWaitFinding(events, input.queueWaitThresholdMs, findings);
   const mainRedByRepo = [...(input.mainRedByRepo ?? [])].sort(
     (a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
   );
-  const mainRedDurationMs =
-    typeof input.mainRedDurationMs === "number" &&
-    Number.isFinite(input.mainRedDurationMs) &&
-    input.mainRedDurationMs >= 0
-      ? Math.round(input.mainRedDurationMs)
-      : null;
-  const knownMainRedDurationMs =
-    typeof input.knownMainRedDurationMs === "number" &&
-    Number.isFinite(input.knownMainRedDurationMs) &&
-    input.knownMainRedDurationMs >= 0
-      ? Math.round(input.knownMainRedDurationMs)
-      : null;
+  const mainRedDurationMs = readOptionalNonNegMs(input.mainRedDurationMs);
+  const knownMainRedDurationMs = readOptionalNonNegMs(input.knownMainRedDurationMs);
   findings.push(
     ...buildMainRedAndDemotionFindings(
       mainRedDurationMs,
       mainRedByRepo,
-      input.repoSnapshots ?? [],
+      snapshots,
       knownMainRedDurationMs,
     ),
   );
 
   const draftPrKeys = new Set<string>();
-  for (const snap of input.repoSnapshots ?? []) {
-    const repoKey = `${snap.owner}/${snap.repo}`;
-    for (const pr of snap.prs) {
-      if (pr.isDraft) {
-        draftPrKeys.add(`${repoKey}#${pr.number}`);
-      }
-    }
-    const refMs = Date.parse(snap.observedAt || observedAt);
-    if (!Number.isFinite(refMs)) continue;
-    for (const ts of snap.prTimestamps ?? []) {
-      const createdRaw = ts.createdAt ?? ts.updatedAt;
-      if (!createdRaw) continue;
-      const createdMs = Date.parse(createdRaw);
-      if (!Number.isFinite(createdMs)) continue;
-      const ageMs = Math.max(0, refMs - createdMs);
-      if (ageMs >= PR_AGE_LOW_MS) {
-        const isDraft = draftPrKeys.has(`${repoKey}#${ts.number}`);
-        const hours = Math.round(ageMs / MS_PER_HOUR);
-        const ageText = hours >= 48 ? `${(hours / 24).toFixed(1)}d` : `${hours}h`;
-        const severity: BottleneckFinding["severity"] = isDraft
-          ? "low"
-          : ageMs >= PR_AGE_HIGH_MS
-            ? "high"
-            : ageMs >= PR_AGE_WARN_MS
-              ? "medium"
-              : "low";
-        const prLabel = isDraft ? `PR #${ts.number} (draft)` : `PR #${ts.number}`;
-        findings.push(
-          Object.freeze({
-            id: `pr-age-${repoKey}-${ts.number}`,
-            category: "pr-age" as const,
-            severity,
-            repository: repoKey,
-            summary: `${prLabel} has been open for ${ageText}`,
-            metricValue: ageMs,
-          }),
-        );
-      }
-    }
+  for (const snap of snapshots) {
+    collectPrAgeFindingsForSnap(snap, observedAt, draftPrKeys, findings);
   }
-
-  for (const repo of fleet.repositories) {
-    for (const verdict of repo.verdicts) {
-      if (verdict.status === "BLOCKED") {
-        const isDraft =
-          draftPrKeys.has(`${repo.repository}#${verdict.number}`) ||
-          verdict.reasons.includes("PR is still a draft");
-        const reasonText = collapseDuplicateReasons(verdict.reasons);
-        const category = isDraft ? ("draft-pr" as const) : ("pr-blocker" as const);
-        const severity: BottleneckFinding["severity"] = isDraft
-          ? "low"
-          : verdict.tier === "conflicts" || verdict.tier === "ci"
-            ? "high"
-            : "medium";
-        const prLabel = isDraft ? `PR #${verdict.number} (draft)` : `PR #${verdict.number}`;
-        findings.push(
-          Object.freeze({
-            id: `pr-blocked-${repo.repository}-${verdict.number}`,
-            category,
-            severity,
-            repository: repo.repository,
-            summary: `${prLabel} blocked on ${verdict.tier}: ${reasonText}`,
-            metricValue: verdict.exitCode,
-          }),
-        );
-      }
-    }
-  }
-
-  findings.push(...buildWasteBottlenecks(kpiRollup, events));
-
+  collectBlockedPrFindings(fleet, draftPrKeys, findings);
+  findings.push(...buildWasteBottlenecks(kpiRollup, events), ...buildDevExBottlenecks(kpiRollup));
   findings.sort(
     (a, b) =>
       SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] ||
@@ -320,7 +265,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
     mainRedDurationMs,
     mainRedByRepo: Object.freeze(mainRedByRepo),
     ...(incompleteRepos ? { mainRedIncompleteRepos: incompleteRepos, incompleteRepos } : {}),
-    runnerQueueWait: queueWait.summary,
+    runnerQueueWait,
     spendBreakdown: buildSpendBreakdownSummary(kpiRollup),
     wasteSummary: kpiRollup.wasteSummary,
   });

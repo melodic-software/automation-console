@@ -201,31 +201,43 @@ export function slimCheckRunsResponse(raw: unknown): {
   };
 }
 
+function slimPullLabels(raw: unknown): unknown[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry) => {
+    if (typeof entry === "string") return entry;
+    const labelRec = asObj(entry);
+    return labelRec ? { name: labelRec.name } : null;
+  });
+}
+
+function slimSingleClosedPull(pr: Record<string, unknown>): Record<string, unknown> {
+  const head = asObj(pr.head);
+  const user = asObj(pr.user);
+  return {
+    number: pr.number,
+    title: pr.title,
+    created_at: pr.created_at,
+    updated_at: pr.updated_at,
+    merged_at: pr.merged_at,
+    ...(typeof pr.approved_at === "string" ? { approved_at: pr.approved_at } : {}),
+    ...(typeof pr.first_green_review_at === "string"
+      ? { first_green_review_at: pr.first_green_review_at }
+      : {}),
+    ...(typeof pr.released_at === "string" ? { released_at: pr.released_at } : {}),
+    ...(typeof pr.review_rounds === "number" ? { review_rounds: pr.review_rounds } : {}),
+    manual_intervention: pr.manual_intervention,
+    head: head ? { ref: head.ref } : undefined,
+    user: user ? { type: user.type, login: user.login } : undefined,
+    labels: slimPullLabels(pr.labels),
+  };
+}
+
 export function slimClosedPulls(raw: unknown): Record<string, unknown>[] {
   if (!Array.isArray(raw)) return [];
   const out: Record<string, unknown>[] = [];
   for (const item of raw) {
     const pr = asObj(item);
-    if (!pr) continue;
-    const head = asObj(pr.head);
-    const user = asObj(pr.user);
-    const labels = Array.isArray(pr.labels)
-      ? pr.labels.map((entry) => {
-          if (typeof entry === "string") return entry;
-          const labelRec = asObj(entry);
-          return labelRec ? { name: labelRec.name } : null;
-        })
-      : [];
-    out.push({
-      number: pr.number,
-      title: pr.title,
-      created_at: pr.created_at,
-      merged_at: pr.merged_at,
-      manual_intervention: pr.manual_intervention,
-      head: head ? { ref: head.ref } : undefined,
-      user: user ? { type: user.type, login: user.login } : undefined,
-      labels,
-    });
+    if (pr) out.push(slimSingleClosedPull(pr));
   }
   return out;
 }

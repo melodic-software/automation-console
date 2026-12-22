@@ -10,6 +10,7 @@ import {
   loadConfig,
   type ResolvedAutomationConfig,
 } from "../../shared/contracts/index.ts";
+import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
 import type { MonitoredRepoConfig, RepoConventionSummary } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimRepoContents } from "./github-payload-slim.ts";
@@ -158,6 +159,11 @@ function extractLenientSummary(
       : {}),
     ...(workStatusField ? { workStatusField } : {}),
     ...(investigationBranchPrefix ? { investigationBranchPrefix } : {}),
+    outerLoop: deriveOuterLoopAdoption({
+      enabledStages,
+      declaredCapabilities,
+      rawConfig: raw,
+    }),
     conwipEnabled: typeof workAdmission?.enabled === "boolean" && workAdmission.enabled,
     conwipLowWater: readNullableFinite(workAdmission?.lowWater),
     conwipHighWater: readNullableFinite(workAdmission?.highWater),
@@ -245,6 +251,11 @@ export function summarizeAutomationConfig(
           : {}),
         workStatusField: resolved.workTracking.statusField,
         investigationBranchPrefix: resolved.investigation.branchPrefix,
+        outerLoop: deriveOuterLoopAdoption({
+          enabledStages,
+          declaredCapabilities,
+          rawConfig: parsedRaw,
+        }),
         conwipEnabled: resolved.workAdmission.enabled,
         conwipLowWater: resolved.workAdmission.lowWater,
         conwipHighWater: resolved.workAdmission.highWater,

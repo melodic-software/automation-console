@@ -25,6 +25,11 @@ export { normalizeOutcomeToken };
 const NON_OUTCOME_EVENT_KINDS = new Set([
   "lifecycle-event",
   "e2e-lead-time",
+  "pr-devex-latency",
+  "pr-review-rounds",
+  "release-deployment",
+  "silent-revert",
+  "eval-baseline",
   "pr-ci-hold",
   "merge-queue",
   "concurrency-sample",
@@ -126,8 +131,67 @@ function normalizeOutcomeLikeRecord(
   });
 }
 
+function isEvalBaselinePayload(rec: Record<string, unknown>): boolean {
+  const kind = readTrimmedStr(rec.kind)?.toLowerCase() ?? "";
+  if (kind === "eval-result" || kind === "eval-summary" || kind === "eval-baseline") return true;
+  const metrics = asObj(rec.metrics);
+  const src = metrics ?? rec;
+  const hasScore = typeof src.recall === "number" || typeof src.precision === "number";
+  const hasEvalShape =
+    typeof src.baselinePass === "boolean" ||
+    typeof rec.baselinePass === "boolean" ||
+    typeof src.casesEvaluated === "number" ||
+    typeof rec.casesEvaluated === "number";
+  return hasScore && hasEvalShape;
+}
+
+function normalizeEvalBaselineRecord(rec: Record<string, unknown>): Record<string, unknown> {
+  const metrics = asObj(rec.metrics);
+  const src = metrics ?? rec;
+  const recall = readNonNegNum(src.recall, rec.recall);
+  const precision = readNonNegNum(src.precision, rec.precision);
+  const baselinePass =
+    typeof rec.baselinePass === "boolean"
+      ? rec.baselinePass
+      : typeof src.baselinePass === "boolean"
+        ? src.baselinePass
+        : typeof rec.passed === "boolean"
+          ? rec.passed
+          : undefined;
+  const casesEvaluated = readNonNegNum(
+    rec.casesEvaluated,
+    src.casesEvaluated,
+    rec.totalCases,
+    src.totalCases,
+    rec.cases,
+  );
+  const lastRunAt = readTrimmedStr(
+    rec.lastRunAt,
+    rec.runAt,
+    rec.evaluatedAt,
+    rec.recordedAt,
+    rec.generatedAt,
+  );
+  return Object.freeze({
+    kind: "eval-baseline",
+    ...compactObject({
+      repository: readTrimmedStr(rec.repository, rec.repo),
+      suite: readTrimmedStr(rec.suite, rec.workflow, rec.lane) ?? "eval-review-pipeline",
+      runId:
+        readTrimmedStr(rec.runId) ??
+        (typeof rec.runId === "number" ? String(rec.runId) : undefined),
+      recall,
+      precision,
+      baselinePass,
+      casesEvaluated,
+      lastRunAt,
+      recordedAt: lastRunAt,
+    }),
+  });
+}
+
 /**
- * Normalize schema JSON/JSONL records (`run-result`, `lifecycle-event`, `otel`)
+ * Normalize schema JSON/JSONL records (`run-result`, `lifecycle-event`, `otel`, `eval-baseline`)
  * and artifact telemetry into canonical console records.
  */
 export function normalizeConsoleTelemetryRecord(
@@ -137,6 +201,7 @@ export function normalizeConsoleTelemetryRecord(
   if (typeof rec.kind === "string" && NON_OUTCOME_EVENT_KINDS.has(rec.kind)) return rec;
   if (isRunResultPayload(rec)) return normalizeRunResultRecord(rec);
   if (isLifecycleEventPayload(rec)) return normalizeLifecycleEventRecord(rec);
+  if (isEvalBaselinePayload(rec)) return normalizeEvalBaselineRecord(rec);
 
   const tokenUsage = asObj(rec.tokenUsage);
   const existingUsage = asObj(rec.usage);

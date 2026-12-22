@@ -203,6 +203,17 @@ function renderConfigCoverageViz(vm: Model, q: Query): string {
   return `<div class="stack-sm"><div class="between"><strong>Stage configuration coverage</strong><span class="muted">${esc(pluralize(scoped.length, "repository", "repositories"))} inspected</span></div>${dist}</div>`;
 }
 
+function formatOuterLoopLabels(outerLoop: RepoConventionSummary["outerLoop"]): string {
+  if (!outerLoop) return "None";
+  const enabled: string[] = [];
+  if (outerLoop.incremental) enabled.push("incremental");
+  if (outerLoop.unblock) enabled.push("unblock");
+  if (outerLoop.redMainRecovery) enabled.push("red-main-recovery");
+  if (outerLoop.telemetrySchedule) enabled.push("telemetry-schedule");
+  if (outerLoop.policyFile) enabled.push("policy-file");
+  return enabled.join(" · ") || "None";
+}
+
 function configuration(vm: Model, q: Query): Listing {
   return {
     title: "Configuration",
@@ -241,6 +252,7 @@ function configuration(vm: Model, q: Query): Listing {
             CONWIP: `${c.conwipEnabled ? "On" : "Off"} · low ${c.conwipLowWater ?? "Not set"} · high ${c.conwipHighWater ?? "Not set"}`,
             Adapter: c.defaultAdapter,
             Reviewers: c.configuredReviewers.join(" · ") || "None",
+            "Outer loop": formatOuterLoopLabels(c.outerLoop),
             Mode: c.executionMode,
             Runner: c.runnerDefault,
           },

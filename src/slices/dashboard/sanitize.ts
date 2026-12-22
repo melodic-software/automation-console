@@ -20,6 +20,7 @@ import {
   sanitizeRunnerQueueWait,
   sanitizeUnattendedMergeDemotions,
 } from "./sanitize-conventions.ts";
+import { sanitizeDevExRollupFields } from "./sanitize-devex.ts";
 import { sanitizeBudgetState, sanitizeWorktreeReport } from "./sanitize-reports.ts";
 import { buildSanitizedSpendBreakdown, sanitizeSpendBreakdowns } from "./sanitize-spend.ts";
 
@@ -51,8 +52,8 @@ export function sanitizeKpiRollup(raw: KpiRollup, fallbackObservedAt: string): C
   const conc = asRecord(r.concurrencySaturation);
   const tok = asRecord(r.tokenUsage);
   const auto = asRecord(r.autonomousMerge);
-  const rev = asRecord(r.postMergeRevert);
   const perf = asRecord(r.perfBudget);
+  const devexFields = sanitizeDevExRollupFields(r);
   const spendBreakdowns = sanitizeSpendBreakdowns(r);
 
   return Object.freeze({
@@ -147,11 +148,7 @@ export function sanitizeKpiRollup(raw: KpiRollup, fallbackObservedAt: string): C
         };
       })(),
     ),
-    postMergeRevert: Object.freeze({
-      totalMerges: toFiniteNumber(rev.totalMerges),
-      revertedMerges: toFiniteNumber(rev.revertedMerges),
-      revertRate: toFiniteNumber(rev.revertRate),
-    }),
+    ...devexFields,
     perfBudget: Object.freeze({
       checksCount: toFiniteNumber(perf.checksCount),
       budgetBreaches: toFiniteNumber(perf.budgetBreaches),
