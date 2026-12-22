@@ -3,6 +3,8 @@
  * discovery, classification, and dashboard conventions. Zero Node builtins, zero I/O.
  */
 
+import type { RepoOuterLoopAdoption } from "./kpi-devex-types.ts";
+
 export type KpiSpendCategory = "automation" | "evals" | "maintenance";
 
 export interface CollectorErrorEntry {
@@ -86,6 +88,7 @@ export interface RepoLiveMetadata {
   readonly repository: string;
   readonly workflows: readonly DiscoveredWorkflow[];
   readonly labels: readonly DiscoveredLabel[];
+  readonly hasPolicyFile?: boolean;
 }
 
 export type RepoVisibility = "public" | "private" | "internal";
@@ -127,6 +130,8 @@ export interface RepoConventionSummary {
   readonly investigationBranchPrefix?: string;
   readonly discoveredWorkflows?: readonly DiscoveredWorkflow[];
   readonly discoveredLabels?: readonly DiscoveredLabel[];
+  readonly hasPolicyFile?: boolean;
+  readonly outerLoop?: RepoOuterLoopAdoption;
   readonly conwipEnabled: boolean;
   readonly conwipLowWater: number | null;
   readonly conwipHighWater: number | null;

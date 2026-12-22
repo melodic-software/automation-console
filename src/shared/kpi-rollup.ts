@@ -99,6 +99,7 @@ export function computeKpiRollup(
     if (!state.runHasNonSkip.has(key)) skippedRuns += 1;
   }
   const breakdowns = state.spendAcc.finalize();
+  const devex = state.devexAcc.finalize(computePercentile);
   const runnerBilling = finalizeRunnerBilling(state);
 
   return Object.freeze({
@@ -166,11 +167,7 @@ export function computeKpiRollup(
         state.laneEligibleMerges,
       ),
     }),
-    postMergeRevert: Object.freeze({
-      totalMerges: state.totalMerges,
-      revertedMerges: state.revertedMerges,
-      revertRate: ratio(state.revertedMerges, state.totalMerges),
-    }),
+    postMergeRevert: devex.postMergeRevert,
     perfBudget: Object.freeze({
       checksCount: state.perfDurationsMs.length,
       budgetBreaches: state.perfBudgetBreaches,
@@ -178,6 +175,9 @@ export function computeKpiRollup(
       p95DurationMs: computePercentile(state.perfDurationsMs, 95),
       budgetMs: perfBudgetMs,
     }),
+    devexLatency: devex.devexLatency,
+    reviewRounds: devex.reviewRounds,
+    evalBaselines: devex.evalBaselines,
     spendByCategory: breakdowns.spendByCategory,
     spendByLane: breakdowns.spendByLane,
     spendByCredential: breakdowns.spendByCredential,

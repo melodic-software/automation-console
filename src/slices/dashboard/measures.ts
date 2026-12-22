@@ -10,6 +10,7 @@ import {
   statusBadgeLabel,
 } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
+import { renderDevExOuterLoopSection } from "./devex-renderer.ts";
 import { repositorySpans } from "./evidence.ts";
 import { formatDurationMs as duration, type MetricTone } from "./formatters.ts";
 import { renderKpiCard } from "./html-renderer.ts";
@@ -323,7 +324,8 @@ function costBy(vm: Model, q: Query): Listing {
 }
 
 export function renderDeliveryHub(vm: Model, q: Query): string {
-  const activeTab = q.tab === "activity" || q.tab === "metrics" ? q.tab : "targets";
+  const activeTab =
+    q.tab === "activity" || q.tab === "metrics" || q.tab === "devex" ? q.tab : "targets";
   const spendStrip = `<div class="card between" data-section="spend-waste"><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)}</div><a class="btn btn-ghost btn-sm" href="${target(q, "spend", { tab: "workflows" })}">Spend &amp; waste <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`;
 
   let body: string;
@@ -334,12 +336,14 @@ export function renderDeliveryHub(vm: Model, q: Query): string {
     body = q.repo
       ? `${renderListing(q, repoMetrics(vm, q))}${spendStrip}`
       : `<div class="kpi-grid">${vm.kpiCards.map(renderKpiCard).join("")}</div>${spendStrip}`;
+  } else if (activeTab === "devex") {
+    body = `${renderDevExOuterLoopSection(vm, q.repo)}${spendStrip}`;
   } else {
     body = `${renderDodScorecardSection(vm.dodScorecard)}${spendStrip}`;
   }
 
   const observed = renderTimeTag(vm.observedAt, "Not recorded");
-  return `<div class="section-head"><div><h1>Delivery &amp; Trends</h1><p class="muted">Delivery exit criteria, 7-stage lifecycle activity, and KPI trends · Observed ${observed}</p></div>${renderSubTabs("delivery", activeTab, q)}</div>${body}`;
+  return `<div class="section-head"><div><h1>Delivery &amp; Trends</h1><p class="muted">Delivery exit criteria, 7-stage lifecycle activity, empirical DevEx latency, and KPI trends · Observed ${observed}</p></div>${renderSubTabs("delivery", activeTab, q)}</div>${body}`;
 }
 
 export function renderSpendHub(vm: Model, q: Query): string {

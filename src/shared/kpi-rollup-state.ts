@@ -3,6 +3,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { createDevExAccumulator } from "./kpi-devex-accumulator.ts";
 import { createSpendBreakdownAccumulator } from "./kpi-spend-accumulator.ts";
 import type { KpiRunnerBillingSummary, KpiRunnerOsBilling } from "./kpi-types.ts";
 import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
@@ -86,6 +87,7 @@ export function createRollupState() {
       }
     >(),
     spendAcc: createSpendBreakdownAccumulator(),
+    devexAcc: createDevExAccumulator(),
     anonymousRuns: 0,
     anonymousSkippedRuns: 0,
     anonymousRepeatRuns: 0,
@@ -224,6 +226,7 @@ export function recordOutcomeRun(state: RollupState, ev: Record<string, unknown>
   const u = readEventUsage(ev);
   recordRunTokenUsage(state, u, workflowRunKey);
   recordRunCost(state, ev, u, workflowRunKey);
+  state.devexAcc.recordOutcome(ev);
 }
 
 function recordConcurrencySample(state: RollupState, ev: Record<string, unknown>): void {
@@ -340,6 +343,7 @@ export function finalizeRunnerBilling(state: RollupState): KpiRunnerBillingSumma
 
 export function recordAuxiliaryEvent(state: RollupState, ev: Record<string, unknown>): void {
   const kind = typeof ev.kind === "string" ? ev.kind : "";
+  state.devexAcc.recordAuxiliary(ev);
   if (kind === "e2e-lead-time") {
     if (typeof ev.leadTimeMs === "number" && ev.leadTimeMs >= 0) {
       state.leadTimesMs.push(ev.leadTimeMs);

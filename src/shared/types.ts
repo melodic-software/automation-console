@@ -100,10 +100,6 @@ interface CollectionStatusBase {
   readonly updatedAt?: string;
 }
 
-/**
- * Live collection state: `active` polls on schedule, `paused` was switched off,
- * and `budget-reserve` waits for the GitHub API rate-limit window to reset.
- */
 export type CollectionStatus =
   | (CollectionStatusBase & { readonly state: "active"; readonly enabled: true })
   | (CollectionStatusBase & { readonly state: "paused"; readonly enabled: false })
@@ -246,6 +242,8 @@ export interface BottleneckFinding {
     | "concurrency"
     | "tokens"
     | "revert-rate"
+    | "review-rounds"
+    | "eval-baseline"
     | "perf-budget"
     | "runner-queue-wait"
     | "pr-blocker"

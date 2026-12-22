@@ -97,7 +97,9 @@ function getTelemetryArtifactId(
   const id = typeof art?.id === "number" ? art.id : null;
   const name = typeof art?.name === "string" ? art.name : "";
   const isTelemetry =
-    name.startsWith("automation-telemetry-") || name.startsWith("automation-otel-");
+    name.startsWith("automation-telemetry-") ||
+    name.startsWith("automation-otel-") ||
+    name.startsWith("automation-evals-");
   return id === null || seenIds.has(id) || !isTelemetry ? null : id;
 }
 
