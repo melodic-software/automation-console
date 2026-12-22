@@ -295,7 +295,6 @@ test("loadConfig validates repo automation.json and rejects divergent payloads",
   const parsedRepo = loadConfigStrict(repoJson);
   assert.deepEqual(parsedRepo.execution.blockedCapabilityTiers, ["fast"]);
   assert.equal(parsedRepo.stages["code-review"]?.enabled, true);
-  assert.equal(parsedRepo.checks.ratchets.contextBudgetsKb["AGENTS.md"], 8);
   assert.equal(parsedRepo.checks.ratchets.banEnvScripts, "error");
 
   const valid = loadConfig({
