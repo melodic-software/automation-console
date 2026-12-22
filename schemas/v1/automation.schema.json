@@ -155,6 +155,8 @@
           }
         },
         "runChecks": { "$ref": "#/$defs/runChecksConfig" },
+        "codeql": { "$ref": "#/$defs/codeqlConfig" },
+        "prContract": { "$ref": "#/$defs/prContractConfig" },
         "affectedTestCommand": { "type": "string", "minLength": 1 },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
         "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
@@ -412,7 +414,8 @@
           }
         }
       }
-    }
+    },
+    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" }
   },
   "$defs": {
     "kebabCase": {
@@ -479,6 +482,63 @@
       "minLength": 1,
       "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
     },
+    "stageIncrementalConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "partitionCache": { "type": "boolean", "default": true },
+        "carryForwardSecurityOnNonSensitiveDelta": { "type": "boolean", "default": true },
+        "allowTestOnlyDelta": { "type": "boolean", "default": false },
+        "followUpMode": {
+          "type": "string",
+          "enum": ["full", "delta-focused", "blocking-only"],
+          "default": "delta-focused"
+        },
+        "convergeAfterRound": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 2
+        }
+      }
+    },
+    "policyCascadeConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "orgDefaultsPath": { "type": "string", "minLength": 1, "default": "standards/review/policy-defaults.md" },
+        "repoPolicyPath": { "type": "string", "minLength": 1, "default": "docs/review/policy.md" },
+        "fallbackThreatModelPath": { "type": "string", "minLength": 1, "default": "docs/review/owner-threat-model.md" },
+        "nestedFilename": { "type": "string", "minLength": 1, "default": "REVIEW-POLICY.md" },
+        "failClosedOnSelfEdit": { "type": "boolean", "default": true },
+        "breakGlassLabels": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "semanticClassifierConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "mode": {
+          "type": "string",
+          "enum": ["off", "advisory", "enforcing"],
+          "default": "advisory"
+        },
+        "confidenceThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.7
+        },
+        "allowScopeDeltaCarryForward": { "type": "boolean", "default": true }
+      }
+    },
     "stagePolicy": {
       "type": "object",
       "additionalProperties": false,
@@ -494,7 +554,9 @@
           "type": "array",
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
-        }
+        },
+        "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
+        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
       }
     },
     "specVerifyStage": {
@@ -554,6 +616,8 @@
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
         },
+        "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
+        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
         "prePushSimplify": { "type": "boolean" }
       }
     },
@@ -821,6 +885,63 @@
         "shfmt": { "type": "boolean" },
         "psscriptanalyzer": { "type": "boolean" },
         "dotnetFormat": { "type": "boolean" }
+      }
+    },
+    "codeqlConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "languages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "actions",
+              "csharp",
+              "go",
+              "javascript-typescript",
+              "python"
+            ]
+          }
+        },
+        "minRateLimitRemaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxAgeDays": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "prContractConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draft": { "enum": ["allow", "refuse"] },
+        "exemptAuthors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "enforceHoldLabel": { "type": "boolean" },
+        "allowForks": { "type": "boolean" },
+        "holdLabel": { "type": "string", "minLength": 1 },
+        "types": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "requireScope": { "type": "boolean" },
+        "doNotMergeLabel": { "type": "string", "minLength": 1 },
+        "linkageLabel": { "type": "string", "minLength": 1 },
+        "linkageMode": { "enum": ["advisory", "enforce"] },
+        "issueRefPattern": { "type": "string", "minLength": 1 },
+        "prTemplatePath": { "type": "string", "minLength": 1 },
+        "rateLimitWaitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        }
       }
     }
   }

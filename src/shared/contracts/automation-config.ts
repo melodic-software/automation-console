@@ -59,6 +59,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "telemetry",
   "dependabot",
   "reviewers",
+  "policyCascade",
 ]);
 
 export interface LoadConfigInput {
@@ -113,6 +114,16 @@ function decodeRawInput(
     }
   }
   return { raw: opts.raw ?? {}, options: opts };
+}
+
+function validatePolicyCascade(raw: unknown, rejections: Rejection[]): void {
+  if (raw !== undefined && !isPlainObject(raw)) {
+    rejections.push({
+      path: "policyCascade",
+      message: "Expected object",
+      code: "invalid-object",
+    });
+  }
 }
 
 /** Parse and validate `automation.json` purely without side effects or I/O. */
@@ -179,6 +190,8 @@ export function parseAutomationConfig(
   );
   const { policy, investigation, implementation, simplification, dependabot } =
     parseExtendedSections(root, decoded.options.sourcePath ?? DEFAULT_CONFIG_PATH, rejections);
+
+  validatePolicyCascade(root.policyCascade, rejections);
 
   if (rejections.length > 0) {
     return { ok: false, rejections };
