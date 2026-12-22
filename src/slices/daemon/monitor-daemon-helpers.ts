@@ -18,6 +18,7 @@ import {
   createCredentialRouter,
   createGitHubInstanceTransport,
   type GitHubInstanceTransport,
+  resolveGitHubHostConfig,
 } from "./github-transport.ts";
 import { readJsonlRecords } from "./jsonl-io.ts";
 import type { MonitorDaemonOptions } from "./monitor-config.ts";
@@ -34,7 +35,11 @@ import { createGitHubRepoConfigProvider, type RepoConfigProvider } from "./repo-
 import { createRepoMetadataProvider, type RepoMetadataProvider } from "./repo-metadata-provider.ts";
 import { createTelemetryCollector, type TelemetryCollector } from "./telemetry-collector.ts";
 import { filterRecordsSince } from "./telemetry-since.ts";
-import { resolveGitHubToken } from "./token-provider.ts";
+import {
+  acceptsGitHubComToken,
+  type ResolvedGitHubToken,
+  resolveGitHubToken,
+} from "./token-provider.ts";
 
 export interface InitializedDaemonDeps {
   readonly resolved: { readonly token: string | null; readonly source: string };
@@ -138,6 +143,19 @@ function createDaemonTransportAndClient(params: {
   return { transport, client };
 }
 
+/**
+ * With a credential router, a missing default token for a non-GitHub host is not an error here:
+ * the router resolves each request and refuses the ones it has no token for.
+ */
+function resolveDaemonToken(options: MonitorDaemonOptions): ResolvedGitHubToken {
+  if (options.token !== undefined) return { token: options.token, source: "explicit" };
+  const { host } = resolveGitHubHostConfig({ host: options.githubHost });
+  if (options.credentialRouter && !acceptsGitHubComToken(host)) {
+    return { token: null, source: "credential-router" };
+  }
+  return resolveGitHubToken({ host, ...compactObject({ tokenCmd: options.tokenCmd }) });
+}
+
 export function initializeDaemonDeps(params: {
   readonly options: MonitorDaemonOptions;
   readonly nowMs: () => number;
@@ -146,10 +164,7 @@ export function initializeDaemonDeps(params: {
   readonly onLimit: (repository: string, message: string) => void;
 }): InitializedDaemonDeps {
   const { options, nowMs, budgetReserve, onWarning, onLimit } = params;
-  const resolved =
-    options.token === undefined
-      ? resolveGitHubToken(compactObject({ tokenCmd: options.tokenCmd }))
-      : { token: options.token, source: "explicit" };
+  const resolved = resolveDaemonToken(options);
   const { transport, client } = createDaemonTransportAndClient({
     options,
     resolved,

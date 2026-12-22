@@ -182,7 +182,7 @@ export function createCredentialRouter(options: CredentialRouterOptions = {}): C
       }
       if (options.defaultToken !== undefined) return options.defaultToken;
       if (options.resolveFallback) return options.resolveFallback(scope);
-      return resolveGitHubToken();
+      return resolveGitHubToken({ host: scope.host });
     },
   });
 }

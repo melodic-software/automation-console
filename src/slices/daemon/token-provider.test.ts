@@ -115,3 +115,42 @@ test("resolveGitHubToken enforces --token-cmd failure, gh-token-exec policy refu
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("resolveGitHubToken limits non-GitHub hosts to --token-cmd and GH_ENTERPRISE_TOKEN", () => {
+  const host = "git.internal.example";
+  const githubOnly = { GH_TOKEN: "github-tok", GITHUB_TOKEN: "github-tok" };
+  const rejectExec = () => {
+    throw new Error("must not run a github.com credential helper");
+  };
+
+  assert.throws(
+    () => resolveGitHubToken({ host, env: githubOnly, execFile: rejectExec }),
+    /No token configured for GitHub host "git\.internal\.example"/u,
+  );
+  assert.throws(
+    () => resolveGitHubToken({ host: "github.com.evil.example", env: githubOnly }),
+    /github\.com\.evil\.example/u,
+  );
+  assert.throws(
+    () => resolveGitHubToken({ host: "evilghe.com", env: githubOnly }),
+    /evilghe\.com/u,
+  );
+
+  const env = { ...githubOnly, GH_ENTERPRISE_TOKEN: "enterprise-tok" };
+  assert.deepEqual(resolveGitHubToken({ host, env, execFile: rejectExec }), {
+    token: "enterprise-tok",
+    source: "enterprise-env",
+  });
+  assert.deepEqual(
+    resolveGitHubToken({ host, env, tokenCmd: "vault read", execFile: () => "cmd-tok\n" }),
+    { token: "cmd-tok", source: "token-cmd" },
+  );
+  assert.throws(
+    () => resolveGitHubToken({ host, env, tokenCmd: "vault read", execFile: () => "" }),
+    /--token-cmd returned no token for GitHub host "git\.internal\.example"/u,
+  );
+
+  for (const githubHost of ["github.com", "acme.ghe.com"]) {
+    assert.equal(resolveGitHubToken({ host: githubHost, env }).token, "github-tok");
+  }
+});
