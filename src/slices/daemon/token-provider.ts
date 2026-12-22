@@ -2,6 +2,7 @@
  * Credential provider seam for `automation-console`:
  * Honors explicit `--token-cmd`, `GH_TOKEN`, `GITHUB_TOKEN`, `gh-token-exec`, or
  * `gh auth token` (only when `gh-token-exec` is absent or explicitly opted in).
+ * Hosts GitHub does not operate accept only `--token-cmd` or `GH_ENTERPRISE_TOKEN`.
  * Never logs or exposes token values and never invokes a shell for `--token-cmd`.
  */
 
@@ -60,14 +61,18 @@ export function parseTokenCommand(commandLine: string): readonly string[] {
   return Object.freeze(args);
 }
 
+type ExecFileFn = (
+  file: string,
+  args: readonly string[],
+  options: Record<string, unknown>,
+) => string;
+
 export interface ResolveGitHubTokenOptions {
+  /** Host that will receive the token; defaults to `github.com`. */
+  readonly host?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly tokenCmd?: string;
-  readonly execFile?: (
-    file: string,
-    args: readonly string[],
-    options: Record<string, unknown>,
-  ) => string;
+  readonly execFile?: ExecFileFn;
 }
 
 export interface ResolvedGitHubToken {
@@ -90,7 +95,7 @@ function isMissingBinaryError(error: unknown): boolean {
 }
 
 function tryExecToken(
-  runExec: (file: string, args: readonly string[], options: Record<string, unknown>) => string,
+  runExec: ExecFileFn,
   file: string,
   args: readonly string[],
 ): ExecTokenAttempt {
@@ -112,29 +117,62 @@ function tryExecToken(
 }
 
 /**
+ * Whether `GH_TOKEN` and other github.com credentials may be sent to `host`. Matches the `gh` CLI,
+ * which also applies `GH_TOKEN` to `ghe.com` subdomains.
+ */
+export function acceptsGitHubComToken(host: string): boolean {
+  const clean = host.trim().toLowerCase();
+  return clean === "github.com" || clean.endsWith(".ghe.com");
+}
+
+function resolveCommandToken(
+  host: string,
+  commandLine: string,
+  runExec: ExecFileFn,
+): ResolvedGitHubToken {
+  const parts = parseTokenCommand(commandLine);
+  const bin = parts[0];
+  if (!bin) {
+    throw new RangeError("--token-cmd must not be empty");
+  }
+  const attempt = tryExecToken(runExec, bin, parts.slice(1));
+  if (attempt.token !== null) {
+    return Object.freeze({ token: attempt.token, source: "token-cmd" });
+  }
+  if (!acceptsGitHubComToken(host)) {
+    throw new Error(`--token-cmd returned no token for GitHub host "${host}"`);
+  }
+  return Object.freeze({ token: null, source: "token-cmd-failed" });
+}
+
+function resolveEnterpriseEnvToken(
+  host: string,
+  env: Readonly<Record<string, string | undefined>>,
+): ResolvedGitHubToken {
+  const token = env.GH_ENTERPRISE_TOKEN?.trim() ?? "";
+  if (token === "" || /\s/u.test(token)) {
+    throw new Error(
+      `No token configured for GitHub host "${host}": set GH_ENTERPRISE_TOKEN or pass --token-cmd (github.com credentials are never sent to other hosts)`,
+    );
+  }
+  return Object.freeze({ token, source: "enterprise-env" });
+}
+
+/**
  * Resolve an optional GitHub token using `--token-cmd`, `GH_TOKEN` / `GITHUB_TOKEN`,
  * `gh-token-exec`, or `gh auth token` (when `gh-token-exec` is missing or explicitly allowed).
+ * Throws when `host` is not operated by GitHub and has no token of its own.
  */
 export function resolveGitHubToken(options: ResolveGitHubTokenOptions = {}): ResolvedGitHubToken {
-  const env = options.env ?? process.env;
+  const { env = process.env, host = "github.com" } = options;
   const runExec =
     options.execFile ??
     ((file: string, args: readonly string[], opts: Record<string, unknown>) =>
       String(execFileSync(file, args, opts)));
 
   const tokenCmdRaw = (options.tokenCmd ?? "").trim();
-  if (tokenCmdRaw !== "") {
-    const parts = parseTokenCommand(tokenCmdRaw);
-    const bin = parts[0];
-    if (!bin) {
-      throw new RangeError("--token-cmd must not be empty");
-    }
-    const attempt = tryExecToken(runExec, bin, parts.slice(1));
-    if (attempt.token !== null) {
-      return Object.freeze({ token: attempt.token, source: "token-cmd" });
-    }
-    return Object.freeze({ token: null, source: "token-cmd-failed" });
-  }
+  if (tokenCmdRaw !== "") return resolveCommandToken(host, tokenCmdRaw, runExec);
+  if (!acceptsGitHubComToken(host)) return resolveEnterpriseEnvToken(host, env);
 
   const direct = env.GH_TOKEN?.trim() || env.GITHUB_TOKEN?.trim() || "";
   if (direct !== "" && !/\s/u.test(direct)) {

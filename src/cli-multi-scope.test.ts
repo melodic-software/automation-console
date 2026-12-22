@@ -101,6 +101,45 @@ test("CLI status supports --user, --github-host, and --api-version with zero org
   assert.ok(seenQueries.every((q) => !q.includes("issueFieldValues")));
 });
 
+test("config githubHost on another host never receives GH_TOKEN and stops with a clear error", async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-host-token-"));
+  const savedEnv = { ...process.env };
+  t.after(() => {
+    process.env = savedEnv;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const githubToken = ["ghp", "githubcomonly9999999999"].join("_");
+  process.env.GH_TOKEN = githubToken;
+  delete process.env.GH_ENTERPRISE_TOKEN;
+
+  const configPath = path.join(dir, "monitor.json");
+  writeFileSync(
+    configPath,
+    JSON.stringify({ githubHost: "git.other.example", users: ["alice"] }),
+    "utf8",
+  );
+  const seenAuth: (string | undefined)[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    seenAuth.push(((init?.headers ?? {}) as Record<string, string>).authorization);
+    return respondForPersonalMockRoute(String(input)) ?? new Response("not found", { status: 404 });
+  };
+  const run = () => runCli(["status", "--config", configPath, "--json"], { fetchImpl });
+
+  const refusal = await run().then(
+    () => null,
+    (error: unknown) => error,
+  );
+  assert.deepEqual(seenAuth, []);
+  assert.ok(refusal instanceof Error);
+  assert.match(refusal.message, /git\.other\.example.*GH_ENTERPRISE_TOKEN.*--token-cmd/u);
+  assert.ok(!refusal.message.includes(githubToken));
+
+  process.env.GH_ENTERPRISE_TOKEN = "enterprise-tok";
+  assert.equal((await run()).exitCode, 0);
+  assert.ok(seenAuth.length > 0);
+  assert.ok(seenAuth.every((auth) => auth === "Bearer enterprise-tok"));
+});
+
 test("loadMonitorConfig accepts multi-scope and host fields while still rejecting tokenCmd", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-multi-cfg-"));
   try {

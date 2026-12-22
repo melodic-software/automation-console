@@ -11,6 +11,7 @@ import {
   resolveGitHubHostConfig,
 } from "./github-transport.ts";
 import { resolveLocalRepoCloneDir } from "./local-worktree-collector.ts";
+import { initializeDaemonDeps } from "./monitor-daemon-helpers.ts";
 
 test("resolveGitHubHostConfig derives github.com, GHEC data residency, and GHES URLs", () => {
   const pub = resolveGitHubHostConfig();
@@ -113,6 +114,53 @@ test("createCredentialRouter routes owner > host > default > fallback tokens", a
   const defRes = await router.resolveFor({ host: "github.com", owner: "alpha" });
   assert.equal(defRes.token, "default-tok");
   assert.equal(defRes.source, "env");
+});
+
+test("GH_TOKEN fallback stays on GitHub-operated hosts while explicit overrides reach other hosts", async (t) => {
+  const savedEnv = { ...process.env };
+  t.after(() => {
+    process.env = savedEnv;
+  });
+  process.env.GH_TOKEN = "github-tok";
+  delete process.env.GH_ENTERPRISE_TOKEN;
+
+  const seenAuth: (string | undefined)[] = [];
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    seenAuth.push(((init?.headers ?? {}) as Record<string, string>).authorization);
+    return new Response("{}", { status: 200 });
+  };
+  const request = { routePath: "/repos/acme/web", method: "GET", owner: "acme" } as const;
+
+  await assert.rejects(
+    createGitHubInstanceTransport({ host: "git.internal.example", fetchImpl }).requestJson(request),
+    /git\.internal\.example/u,
+  );
+  assert.deepEqual(seenAuth, []);
+
+  for (const host of [undefined, "acme.ghe.com"]) {
+    await createGitHubInstanceTransport({ host, fetchImpl }).requestJson(request);
+  }
+  assert.deepEqual(seenAuth, ["Bearer github-tok", "Bearer github-tok"]);
+
+  seenAuth.length = 0;
+  const { client, transport } = initializeDaemonDeps({
+    options: {
+      repos: [],
+      githubHost: "git.internal.example",
+      cacheFilePath: null,
+      fetchImpl,
+      credentialRouter: createCredentialRouter({ tokensByOwner: { acme: "owner-tok" } }),
+    },
+    nowMs: Date.now,
+    budgetReserve: 0,
+    onWarning: () => undefined,
+    onLimit: () => undefined,
+  });
+  await client.getJson("/repos/acme/web");
+  await transport.requestJson(request);
+  assert.deepEqual(seenAuth, ["Bearer owner-tok", "Bearer owner-tok"]);
+  await assert.rejects(client.getJson("/repos/other/web"), /git\.internal\.example/u);
+  assert.equal(seenAuth.length, 2);
 });
 
 test("createGitHubInstanceTransport sends X-GitHub-Api-Version, supports per-call override, and scrubs secrets", async () => {

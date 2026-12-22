@@ -27,7 +27,8 @@ Pass network bind and display options on the command line (`--host`, `--port`, `
 
 | Variable | Effect | Default |
 | --- | --- | --- |
-| `GH_TOKEN` / `GITHUB_TOKEN` | GitHub API token (highest priority after `--token-cmd`) | unset |
+| `GH_TOKEN` / `GITHUB_TOKEN` | GitHub API token for `github.com` and `*.ghe.com` (highest priority after `--token-cmd`) | unset |
+| `GH_ENTERPRISE_TOKEN` | GitHub API token for any other `githubHost` / `--github-host` | unset |
 | `GH_TOKEN_PROVIDER` | Provider forwarded to `gh-token-exec` when resolving tokens | unset |
 | `AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK` | Set to `1` to allow `gh auth token` fallback when `gh-token-exec` is unavailable or fails | unset |
 | `AUTOMATION_CONSOLE_INTERVAL` | Default poll interval in seconds (positive integer; runtime `POST /settings` clamps `30` to `3600`) | `60` |
@@ -43,6 +44,8 @@ Pass network bind and display options on the command line (`--host`, `--port`, `
 3. `GITHUB_TOKEN` environment variable.
 4. `gh-token-exec` (honoring `GH_TOKEN_PROVIDER`).
 5. `gh auth token` when `gh-token-exec` is not installed (`ENOENT`) or `AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK=1`.
+
+Steps 2 to 5 apply only to `github.com` and `*.ghe.com`. For any other host, only `--token-cmd` and then `GH_ENTERPRISE_TOKEN` are used; if neither yields a token, the command stops with an error before sending any request, so a config file cannot redirect a github.com token to another server.
 
 ## Safe Human-in-the-Loop (HIL) Opt-In
 
