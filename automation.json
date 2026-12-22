@@ -32,6 +32,13 @@
       "golangci": false,
       "vulture": false
     },
+    "codeql": {
+      "languages": ["actions", "javascript-typescript"]
+    },
+    "prContract": {
+      "draft": "allow",
+      "exemptAuthors": ["dependabot[bot]", "melodic-standards-sync[bot]"]
+    },
     "staticAnalysis": {
       "mode": "enforcing",
       "tools": {
