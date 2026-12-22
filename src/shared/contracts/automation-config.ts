@@ -18,11 +18,11 @@ import {
   ConfigValidationError,
   DEFAULT_CONFIG_PATH,
   isPlainObject,
+  type Rejection,
+  type ResolvedAutomationConfig,
   readOptBool,
   readOptStr,
   readOptStrArr,
-  type Rejection,
-  type ResolvedAutomationConfig,
 } from "./automation-config-types.ts";
 
 export type {
