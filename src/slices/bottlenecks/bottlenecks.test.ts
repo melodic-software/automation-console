@@ -729,3 +729,97 @@ test("analyzeBottlenecks emits harness-problems finding and markdown table for u
   assert.match(pretty, /stale lockfile in container image/u);
   assert.match(pretty, /shell tool exited 127 for ripgrep/u);
 });
+
+test("summarizeHarnessProblems counts distinct runs across multi-lane workflow runs and dedupes paired run+lane records without shared spanId", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-22T12:00:00Z",
+    events: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        runId: "8100",
+        stage: "pr-pipeline",
+        lane: "code-review",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:00:00Z",
+        harnessProblems: ["stale lockfile"],
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        runId: "8100",
+        stage: "pr-pipeline",
+        lane: "code-review",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:01:00Z",
+        harnessProblems: ["stale lockfile"],
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        runId: "8100",
+        stage: "pr-pipeline",
+        lane: "security-review",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:02:00Z",
+        harnessProblems: ["missing gh cli"],
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        runId: "8100",
+        stage: "pr-pipeline",
+        lane: "checks",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:03:00Z",
+        harnessProblems: ["timeout waiting for runner"],
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        stage: "triage",
+        lane: "triage",
+        outcome: "success",
+        recordedAt: "2026-12-22T11:04:00Z",
+        harnessProblems: ["untracked run problem"],
+      },
+    ],
+  });
+
+  assert.equal(report.harnessProblems?.affectedRuns, 2);
+  assert.equal(report.harnessProblems?.totalProblems, 4);
+  assert.deepEqual(report.harnessProblems?.byRepository?.["acme/alpha"], {
+    totalProblems: 4,
+    affectedRuns: 2,
+  });
+});
+
+test("analyzeBottlenecks preserves harnessProblems when duplicate lane-outcome records arrive in either order", () => {
+  const plain = {
+    kind: "lane-outcome",
+    repository: "acme/alpha",
+    runId: "8200",
+    runAttempt: 1,
+    lane: "code-review",
+    stage: "code-review",
+    spanId: "1122334455667788",
+    outcome: "success",
+    recordedAt: "2026-12-22T11:00:00Z",
+  };
+  const withHarness = {
+    ...plain,
+    harnessProblems: ["container cache permission denied"],
+    discloseLimits: { maxTurns: true },
+  };
+
+  for (const events of [
+    [plain, withHarness],
+    [withHarness, plain],
+  ]) {
+    const report = analyzeBottlenecks({ observedAt: "2026-12-22T12:00:00Z", events });
+    assert.equal(report.harnessProblems?.totalProblems, 1);
+    assert.equal(report.harnessProblems?.affectedRuns, 1);
+    const finding = report.bottlenecks.find((b) => b.id === "kpi-harness-problems");
+    assert.ok(finding, "expected kpi-harness-problems finding regardless of arrival order");
+  }
+});

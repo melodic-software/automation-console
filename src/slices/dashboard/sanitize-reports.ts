@@ -4,8 +4,10 @@
  */
 
 import {
+  countDistinctHarnessRuns,
   extractDiscloseLimits,
   extractHarnessProblems,
+  type HarnessProblemsRepoSummary,
   normalizeHarnessProblemList,
 } from "../../shared/harness-problems.ts";
 import type {
@@ -147,6 +149,23 @@ function sanitizeHarnessProblemEntry(raw: unknown): HarnessProblemEntry | null {
   });
 }
 
+function sanitizeHarnessProblemsByRepo(
+  raw: unknown,
+): Readonly<Record<string, HarnessProblemsRepoSummary>> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, HarnessProblemsRepoSummary> = {};
+  for (const [repo, value] of Object.entries(raw as Record<string, unknown>)) {
+    const key = repo.trim();
+    if (!key) continue;
+    const rec = asRecord(value);
+    const totalProblems = toFiniteNumber(rec.totalProblems);
+    const affectedRuns = toFiniteNumber(rec.affectedRuns);
+    if (totalProblems <= 0 && affectedRuns <= 0) continue;
+    out[key] = Object.freeze({ totalProblems, affectedRuns });
+  }
+  return Object.keys(out).length > 0 ? Object.freeze(out) : undefined;
+}
+
 export function sanitizeHarnessProblemsReport(raw: unknown): HarnessProblemsReport | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = asRecord(raw);
@@ -158,7 +177,7 @@ export function sanitizeHarnessProblemsReport(raw: unknown): HarnessProblemsRepo
   const entryTotal = entries.reduce((sum, item) => sum + item.count, 0);
   const totalProblems = Math.max(entryTotal, toFiniteNumber(r.totalProblems));
   if (totalProblems <= 0 && entries.length === 0) return undefined;
-  const affectedRuns = Math.max(entries.length, toFiniteNumber(r.affectedRuns));
+  const affectedRuns = Math.max(countDistinctHarnessRuns(entries), toFiniteNumber(r.affectedRuns));
   const rawRepos = Array.isArray(r.affectedRepos) ? r.affectedRepos : [];
   const affectedRepos = Object.freeze(
     [
@@ -169,10 +188,12 @@ export function sanitizeHarnessProblemsReport(raw: unknown): HarnessProblemsRepo
       ),
     ].sort((a, b) => a.localeCompare(b)),
   );
+  const byRepository = sanitizeHarnessProblemsByRepo(r.byRepository);
   return Object.freeze({
     totalProblems,
     affectedRuns,
     affectedRepos,
+    ...(byRepository ? { byRepository } : {}),
     entries: Object.freeze(entries),
   });
 }

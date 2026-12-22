@@ -3,7 +3,11 @@
  * Zero Node builtins, zero I/O.
  */
 
-import { extractHarnessProblems } from "../../shared/harness-problems.ts";
+import {
+  extractHarnessProblems,
+  type HarnessProblemsRepoSummary,
+  mergeHarnessProblemLists,
+} from "../../shared/harness-problems.ts";
 import { escapeTableCell } from "../../shared/ndjson-format.ts";
 import type {
   BottleneckFinding,
@@ -15,6 +19,11 @@ const HIGH_SEVERITY_RUN_THRESHOLD = 3;
 const HIGH_SEVERITY_PROBLEM_THRESHOLD = 5;
 const MAX_REPORTED_ENTRIES = 50;
 
+interface ParsedProblemRecord {
+  readonly entry: HarnessProblemEntry;
+  readonly laneKey: string;
+}
+
 function readTrimmedStr(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
@@ -24,23 +33,75 @@ function readRunIdStr(value: unknown): string | undefined {
   return readTrimmedStr(value);
 }
 
-function toHarnessProblemEntry(ev: Record<string, unknown>): HarnessProblemEntry | null {
+function toHarnessProblemRecord(ev: Record<string, unknown>): ParsedProblemRecord | null {
   const extracted = extractHarnessProblems(ev);
   const problems = extracted.entries ?? [];
   const count = Math.max(problems.length, extracted.count ?? 0);
   if (count <= 0) return null;
   const repository = readTrimmedStr(ev.repository) ?? readTrimmedStr(ev.repo) ?? "unknown";
-  const stage = readTrimmedStr(ev.stage) ?? readTrimmedStr(ev.lane) ?? "unknown";
+  const lane = readTrimmedStr(ev.lane);
+  const stage = readTrimmedStr(ev.stage) ?? lane ?? "unknown";
+  const laneKey = lane ?? stage;
   const runId = readRunIdStr(ev.runId);
   const recordedAt = readTrimmedStr(ev.recordedAt) ?? readTrimmedStr(ev.timestamp);
+  return {
+    laneKey,
+    entry: Object.freeze({
+      repository,
+      stage,
+      ...(runId ? { runId } : {}),
+      ...(recordedAt ? { recordedAt } : {}),
+      count,
+      problems: Object.freeze([...problems]),
+    }),
+  };
+}
+
+function mergeProblemEntries(
+  prev: HarnessProblemEntry,
+  next: HarnessProblemEntry,
+): HarnessProblemEntry {
+  const mergedProblems =
+    mergeHarnessProblemLists(prev.problems, next.problems) ?? Object.freeze([]);
+  const count = Math.max(mergedProblems.length, prev.count, next.count);
+  const recordedAt =
+    prev.recordedAt && next.recordedAt
+      ? next.recordedAt.localeCompare(prev.recordedAt) > 0
+        ? next.recordedAt
+        : prev.recordedAt
+      : (prev.recordedAt ?? next.recordedAt);
+  const stage = prev.stage === "unknown" ? next.stage : prev.stage;
   return Object.freeze({
-    repository,
+    repository: prev.repository,
     stage,
-    ...(runId ? { runId } : {}),
+    ...(prev.runId ? { runId: prev.runId } : next.runId ? { runId: next.runId } : {}),
     ...(recordedAt ? { recordedAt } : {}),
     count,
-    problems: Object.freeze([...problems]),
+    problems: mergedProblems,
   });
+}
+
+function buildByRepositorySummary(
+  entries: readonly HarnessProblemEntry[],
+): Readonly<Record<string, HarnessProblemsRepoSummary>> {
+  const acc = new Map<string, { totalProblems: number; runKeys: Set<string> }>();
+  entries.forEach((entry, idx) => {
+    const bucket = acc.get(entry.repository) ?? { totalProblems: 0, runKeys: new Set<string>() };
+    bucket.totalProblems += entry.count;
+    bucket.runKeys.add(entry.runId ? `${entry.repository}\0${entry.runId}` : `anon\0${idx}`);
+    acc.set(entry.repository, bucket);
+  });
+  const sortedKeys = [...acc.keys()].sort((a, b) => a.localeCompare(b));
+  const out: Record<string, HarnessProblemsRepoSummary> = {};
+  for (const repo of sortedKeys) {
+    const bucket = acc.get(repo);
+    if (!bucket) continue;
+    out[repo] = Object.freeze({
+      totalProblems: bucket.totalProblems,
+      affectedRuns: bucket.runKeys.size,
+    });
+  }
+  return Object.freeze(out);
 }
 
 /**
@@ -50,16 +111,34 @@ export function summarizeHarnessProblems(
   events: readonly Record<string, unknown>[],
 ): HarnessProblemsReport {
   const entries: HarnessProblemEntry[] = [];
-  const repos = new Set<string>();
-  let totalProblems = 0;
+  const mergedByRunLane = new Map<string, number>();
 
   for (const ev of events) {
-    const entry = toHarnessProblemEntry(ev);
-    if (!entry) continue;
+    const parsed = toHarnessProblemRecord(ev);
+    if (!parsed) continue;
+    const { entry, laneKey } = parsed;
+    if (entry.runId) {
+      const dedupKey = `${entry.repository}\0${entry.runId}\0${laneKey}`;
+      const existingIdx = mergedByRunLane.get(dedupKey);
+      const existing = existingIdx === undefined ? undefined : entries[existingIdx];
+      if (existingIdx !== undefined && existing) {
+        entries[existingIdx] = mergeProblemEntries(existing, entry);
+        continue;
+      }
+      mergedByRunLane.set(dedupKey, entries.length);
+    }
     entries.push(entry);
-    totalProblems += entry.count;
-    if (entry.repository !== "unknown") repos.add(entry.repository);
   }
+
+  const repos = new Set<string>();
+  const runKeys = new Set<string>();
+  let totalProblems = 0;
+  entries.forEach((entry, idx) => {
+    totalProblems += entry.count;
+    runKeys.add(entry.runId ? `${entry.repository}\0${entry.runId}` : `anon\0${idx}`);
+    if (entry.repository !== "unknown") repos.add(entry.repository);
+  });
+  const byRepository = buildByRepositorySummary(entries);
 
   entries.sort(
     (a, b) =>
@@ -71,8 +150,9 @@ export function summarizeHarnessProblems(
 
   return Object.freeze({
     totalProblems,
-    affectedRuns: entries.length,
+    affectedRuns: runKeys.size,
     affectedRepos: Object.freeze([...repos].sort((a, b) => a.localeCompare(b))),
+    ...(Object.keys(byRepository).length > 0 ? { byRepository } : {}),
     entries: Object.freeze(entries.slice(0, MAX_REPORTED_ENTRIES)),
   });
 }

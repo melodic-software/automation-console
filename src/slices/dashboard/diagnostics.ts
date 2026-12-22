@@ -3,6 +3,10 @@
  * history limits, correlated traces, local worktrees, and data sources.
  */
 
+import {
+  countDistinctHarnessRuns,
+  scopeHarnessProblemsReport,
+} from "../../shared/harness-problems.ts";
 import { formatGroupedInt, pluralize, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { tracesListing, worktreesListing } from "./diagnostics-listings.ts";
@@ -335,43 +339,41 @@ function renderHarnessProblemEntryRow(
   return `<div class="between"><span><strong>${esc(repoLabel)}</strong> <span class="muted">(${esc(entry.stage)})</span> · ${esc(detail)}${timeHtml}</span><span>${renderBadge(pluralize(entry.count, "problem"), "warn")}${inspectBtn}</span></div>`;
 }
 
-function renderHarnessProblemsSection(vm: Model, q: Query): string {
-  const hp = vm.snapshot.bottlenecks.harnessProblems;
-  const scopedEntries = hp
-    ? q.repo
-      ? hp.entries.filter((entry) => entry.repository === q.repo)
-      : hp.entries
-    : [];
-  const total = q.repo
-    ? scopedEntries.reduce((sum, entry) => sum + entry.count, 0)
-    : (hp?.totalProblems ?? 0);
-  const affectedRuns = q.repo ? scopedEntries.length : (hp?.affectedRuns ?? 0);
-  if (total <= 0) {
-    return `<section class="card stack-sm" data-section="harness-problems" aria-labelledby="diag-harness-problems-heading">
-      <div class="card-head"><h2 id="diag-harness-problems-heading">Harness problems</h2>${renderBadge("None reported", "ok")}</div>
-      <p class="muted">No unattended runs have reported harness problems.</p>
-    </section>`;
+function renderHarnessExtraFooter(
+  shownCount: number,
+  scopedCount: number,
+  affectedRuns: number,
+  shownRuns: number,
+): string {
+  const remRuns = Math.max(0, affectedRuns - shownRuns);
+  if (shownCount > 0 && remRuns > 0) {
+    return `<div class="muted">+${remRuns} more affected ${remRuns === 1 ? "run" : "runs"}</div>`;
   }
-  const tone: MetricTone = affectedRuns >= 3 || total >= 5 ? "danger" : "warn";
+  const remEntries = Math.max(0, scopedCount - shownCount);
+  if (remEntries > 0) {
+    return `<div class="muted">+${remEntries} more affected ${remEntries === 1 ? "entry" : "entries"}</div>`;
+  }
+  return "";
+}
+
+function renderHarnessProblemsSection(vm: Model, q: Query): string {
+  const scoped = scopeHarnessProblemsReport(vm.snapshot.bottlenecks.harnessProblems, q.repo);
+  if (scoped.total <= 0) {
+    return `<section class="card stack-sm" data-section="harness-problems" aria-labelledby="diag-harness-problems-heading"><div class="card-head"><h2 id="diag-harness-problems-heading">Harness problems</h2>${renderBadge("None reported", "ok")}</div><p class="muted">No unattended runs have reported harness problems.</p></section>`;
+  }
+  const tone: MetricTone = scoped.affectedRuns >= 3 || scoped.total >= 5 ? "danger" : "warn";
+  const shown = scoped.entries.slice(0, 10);
   const rowsHtml =
-    scopedEntries.length > 0
-      ? scopedEntries
-          .slice(0, 10)
-          .map((entry) => renderHarnessProblemEntryRow(vm, entry))
-          .join("")
-      : `<p class="muted">${esc(pluralize(total, "problem"))} recorded without detailed entries.</p>`;
-  const extra =
-    scopedEntries.length > 10
-      ? `<div class="muted">+${scopedEntries.length - 10} more affected runs</div>`
-      : "";
-  return `<section class="card stack-sm" data-section="harness-problems" aria-labelledby="diag-harness-problems-heading">
-    <div class="card-head">
-      <h2 id="diag-harness-problems-heading">Harness problems</h2>
-      ${renderBadge(`${pluralize(total, "problem")} · ${pluralize(affectedRuns, "run")}`, tone)}
-    </div>
-    <div class="stack-sm">${rowsHtml}</div>
-    ${extra}
-  </section>`;
+    shown.length > 0
+      ? shown.map((entry) => renderHarnessProblemEntryRow(vm, entry)).join("")
+      : `<p class="muted">${esc(pluralize(scoped.total, "problem"))} across ${esc(pluralize(scoped.affectedRuns, "run"))} outside the latest ${scoped.fleetEntriesCount} fleet entries.</p>`;
+  const extra = renderHarnessExtraFooter(
+    shown.length,
+    scoped.entries.length,
+    scoped.affectedRuns,
+    countDistinctHarnessRuns(shown),
+  );
+  return `<section class="card stack-sm" data-section="harness-problems" aria-labelledby="diag-harness-problems-heading"><div class="card-head"><h2 id="diag-harness-problems-heading">Harness problems</h2>${renderBadge(`${pluralize(scoped.total, "problem")} · ${pluralize(scoped.affectedRuns, "run")}`, tone)}</div><div class="stack-sm">${rowsHtml}</div>${extra}</section>`;
 }
 
 export function renderDiagnosticsHub(vm: Model, q: Query): string {

@@ -3,6 +3,11 @@
  * Zero Node builtins, zero I/O.
  */
 
+import {
+  extractDiscloseLimits,
+  extractHarnessProblems,
+  mergeHarnessProblemLists,
+} from "./harness-problems.ts";
 import { asObj, readTrimmedStr } from "./telemetry-schema-records.ts";
 
 function usageTotal(usage: unknown): number {
@@ -159,6 +164,89 @@ function shouldBackfillLane(
   );
 }
 
+function sameStringList(
+  a: readonly string[] | undefined,
+  b: readonly string[] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((item, idx) => item === b[idx]);
+}
+
+function mergeHarnessProblemsIntoNext(
+  existing: Record<string, unknown>,
+  span: Record<string, unknown>,
+  next: Record<string, unknown>,
+): boolean {
+  const existingProblems = extractHarnessProblems(existing);
+  const spanProblems = extractHarnessProblems(span);
+  if (spanProblems.count === undefined && spanProblems.entries === undefined) return false;
+  const mergedList = mergeHarnessProblemLists(existingProblems.entries, spanProblems.entries);
+  const mergedCount = Math.max(
+    mergedList?.length ?? 0,
+    existingProblems.count ?? 0,
+    spanProblems.count ?? 0,
+  );
+  let changed = false;
+  if (
+    mergedList !== undefined &&
+    (!sameStringList(existingProblems.entries, mergedList) ||
+      existing.harnessProblems === undefined)
+  ) {
+    next.harnessProblems = mergedList;
+    changed = true;
+  }
+  if (mergedCount > (existingProblems.count ?? -1) || existing.harnessProblemsCount === undefined) {
+    next.harnessProblemsCount = mergedCount;
+    changed = true;
+  }
+  return changed;
+}
+
+function mergeDiscloseLimitsIntoNext(
+  existing: Record<string, unknown>,
+  span: Record<string, unknown>,
+  next: Record<string, unknown>,
+): boolean {
+  const existingLimits = extractDiscloseLimits(existing);
+  const spanLimits = extractDiscloseLimits(span);
+  if (!spanLimits) return false;
+  const mergedLimits = existingLimits
+    ? Object.freeze({ ...spanLimits, ...existingLimits })
+    : spanLimits;
+  if (
+    existingLimits &&
+    existing.discloseLimits !== undefined &&
+    mergedLimits.maxTurns === existingLimits.maxTurns &&
+    mergedLimits.timeoutMs === existingLimits.timeoutMs &&
+    mergedLimits.notice === existingLimits.notice
+  ) {
+    return false;
+  }
+  next.discloseLimits = mergedLimits;
+  return true;
+}
+
+function mergeHarnessAndEntityFields(
+  existing: Record<string, unknown>,
+  span: Record<string, unknown>,
+  next: Record<string, unknown>,
+): boolean {
+  let changed = false;
+  if (!readTrimmedStr(existing.entityKind) && !readTrimmedStr(existing.entityId)) {
+    const spanKind = readTrimmedStr(span.entityKind);
+    const spanId = readTrimmedStr(span.entityId);
+    if (spanKind && spanId) {
+      next.entityKind = spanKind;
+      next.entityId = spanId;
+      changed = true;
+    }
+  }
+  if (mergeHarnessProblemsIntoNext(existing, span, next)) changed = true;
+  if (mergeDiscloseLimitsIntoNext(existing, span, next)) changed = true;
+  return changed;
+}
+
 /**
  * Enrich an existing `lane-outcome` or `workflow-run` record with missing/stronger
  * telemetry metrics from a paired OTLP span candidate.
@@ -180,15 +268,6 @@ export function enrichOutcomeFromSpan(
     changed = true;
   }
   if (mergeMissingStringFields(existing, span, next)) changed = true;
-  if (!readTrimmedStr(existing.entityKind) && !readTrimmedStr(existing.entityId)) {
-    const spanKind = readTrimmedStr(span.entityKind);
-    const spanId = readTrimmedStr(span.entityId);
-    if (spanKind && spanId) {
-      next.entityKind = spanKind;
-      next.entityId = spanId;
-      changed = true;
-    }
-  }
   if (existing.handoff === undefined && typeof span.handoff === "boolean") {
     next.handoff = span.handoff;
     changed = true;
@@ -198,5 +277,6 @@ export function enrichOutcomeFromSpan(
     next.lane = spanLane;
     changed = true;
   }
+  if (mergeHarnessAndEntityFields(existing, span, next)) changed = true;
   return changed ? Object.freeze(next) : existing;
 }

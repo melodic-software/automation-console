@@ -18,10 +18,16 @@ export interface HarnessProblemEntry {
   readonly problems: readonly string[];
 }
 
+export interface HarnessProblemsRepoSummary {
+  readonly totalProblems: number;
+  readonly affectedRuns: number;
+}
+
 export interface HarnessProblemsReport {
   readonly totalProblems: number;
   readonly affectedRuns: number;
   readonly affectedRepos: readonly string[];
+  readonly byRepository?: Readonly<Record<string, HarnessProblemsRepoSummary>> | undefined;
   readonly entries: readonly HarnessProblemEntry[];
 }
 
@@ -75,7 +81,7 @@ export function normalizeHarnessProblemList(raw: unknown): readonly string[] | u
   return Object.freeze(cleaned);
 }
 
-export function normalizeDiscloseLimits(raw: unknown): DiscloseLimitsConfig | undefined {
+function normalizeDiscloseLimits(raw: unknown): DiscloseLimitsConfig | undefined {
   const obj = asPlainObj(raw);
   if (!obj) return undefined;
   const maxTurns = typeof obj.maxTurns === "boolean" ? obj.maxTurns : undefined;
@@ -159,4 +165,40 @@ export function mergeHarnessProblemLists(
     }
   }
   return Object.freeze(out);
+}
+
+export function countDistinctHarnessRuns(entries: readonly HarnessProblemEntry[]): number {
+  const keys = new Set<string>();
+  entries.forEach((entry, idx) => {
+    keys.add(entry.runId ? `${entry.repository}\0${entry.runId}` : `anon\0${idx}`);
+  });
+  return keys.size;
+}
+
+export function scopeHarnessProblemsReport(
+  report: HarnessProblemsReport | undefined,
+  repo: string | undefined,
+): {
+  readonly entries: readonly HarnessProblemEntry[];
+  readonly total: number;
+  readonly affectedRuns: number;
+  readonly fleetEntriesCount: number;
+} {
+  if (!report) return { entries: [], total: 0, affectedRuns: 0, fleetEntriesCount: 0 };
+  if (!repo) {
+    return {
+      entries: report.entries,
+      total: report.totalProblems,
+      affectedRuns: report.affectedRuns,
+      fleetEntriesCount: report.entries.length,
+    };
+  }
+  const entries = report.entries.filter((entry) => entry.repository === repo);
+  const agg = report.byRepository?.[repo];
+  return {
+    entries,
+    total: agg?.totalProblems ?? entries.reduce((sum, entry) => sum + entry.count, 0),
+    affectedRuns: agg?.affectedRuns ?? countDistinctHarnessRuns(entries),
+    fleetEntriesCount: report.entries.length,
+  };
 }
