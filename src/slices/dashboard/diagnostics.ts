@@ -3,7 +3,7 @@
  * history limits, correlated traces, local worktrees, and data sources.
  */
 
-import { formatGroupedInt, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
+import { formatGroupedInt, pluralize, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { tracesListing, worktreesListing } from "./diagnostics-listings.ts";
 import { shortName } from "./evidence.ts";
@@ -143,6 +143,30 @@ function buildHistoryRecords(vm: Model): Row[] {
   return rows;
 }
 
+function buildHarnessProblemsCollectionRow(vm: Model): Row | null {
+  const hp = vm.snapshot.bottlenecks.harnessProblems;
+  if (!hp || hp.totalProblems <= 0) return null;
+  const tone: MetricTone = hp.affectedRuns >= 3 || hp.totalProblems >= 5 ? "danger" : "warn";
+  const sample =
+    hp.entries.find((e) => e.problems.length > 0)?.problems[0] ?? "Reported in telemetry";
+  return {
+    id: "harness-problems",
+    filter: "Harness",
+    cells: [
+      "Harness problems",
+      rawCell(renderBadge("Harness", tone), "Harness"),
+      `${pluralize(hp.totalProblems, "problem")} · ${pluralize(hp.affectedRuns, "run")}`,
+      sample,
+    ],
+    fields: {
+      Problems: String(hp.totalProblems),
+      Runs: String(hp.affectedRuns),
+      Repositories: hp.affectedRepos.join(", ") || "Fleet",
+      Latest: sample,
+    },
+  };
+}
+
 function collection(vm: Model): Listing {
   const c = vm.snapshot.collector;
   const records: Row[] = [];
@@ -181,6 +205,8 @@ function collection(vm: Model): Listing {
     });
   }
   records.push(...buildHistoryRecords(vm));
+  const harnessRow = buildHarnessProblemsCollectionRow(vm);
+  if (harnessRow) records.push(harnessRow);
   return {
     title: "Collection health",
     columns: ["Check", "Result", "Value", "Evidence"],
@@ -294,6 +320,60 @@ function renderApiHeadroomCard(vm: Model): string {
   </section>`;
 }
 
+function renderHarnessProblemEntryRow(
+  vm: Model,
+  entry: NonNullable<Model["snapshot"]["bottlenecks"]["harnessProblems"]>["entries"][number],
+): string {
+  const repoLabel =
+    entry.repository === "unknown" ? "Unknown repo" : shortName(vm, entry.repository);
+  const detail =
+    entry.problems.length > 0 ? entry.problems.join(" · ") : pluralize(entry.count, "problem");
+  const timeHtml = entry.recordedAt ? ` · ${renderTimeTag(entry.recordedAt, "")}` : "";
+  const inspectBtn = entry.runId
+    ? ` <button type="button" class="btn btn-secondary btn-sm" data-inspect-run="${esc(entry.runId)}"${entry.repository === "unknown" ? "" : ` data-inspect-repo="${esc(entry.repository)}"`} data-inspect-mode="result">Inspect</button>`
+    : "";
+  return `<div class="between"><span><strong>${esc(repoLabel)}</strong> <span class="muted">(${esc(entry.stage)})</span> · ${esc(detail)}${timeHtml}</span><span>${renderBadge(pluralize(entry.count, "problem"), "warn")}${inspectBtn}</span></div>`;
+}
+
+function renderHarnessProblemsSection(vm: Model, q: Query): string {
+  const hp = vm.snapshot.bottlenecks.harnessProblems;
+  const scopedEntries = hp
+    ? q.repo
+      ? hp.entries.filter((entry) => entry.repository === q.repo)
+      : hp.entries
+    : [];
+  const total = q.repo
+    ? scopedEntries.reduce((sum, entry) => sum + entry.count, 0)
+    : (hp?.totalProblems ?? 0);
+  const affectedRuns = q.repo ? scopedEntries.length : (hp?.affectedRuns ?? 0);
+  if (total <= 0) {
+    return `<section class="card stack-sm" data-section="harness-problems" aria-labelledby="diag-harness-problems-heading">
+      <div class="card-head"><h2 id="diag-harness-problems-heading">Harness problems</h2>${renderBadge("None reported", "ok")}</div>
+      <p class="muted">No unattended runs have reported harness problems.</p>
+    </section>`;
+  }
+  const tone: MetricTone = affectedRuns >= 3 || total >= 5 ? "danger" : "warn";
+  const rowsHtml =
+    scopedEntries.length > 0
+      ? scopedEntries
+          .slice(0, 10)
+          .map((entry) => renderHarnessProblemEntryRow(vm, entry))
+          .join("")
+      : `<p class="muted">${esc(pluralize(total, "problem"))} recorded without detailed entries.</p>`;
+  const extra =
+    scopedEntries.length > 10
+      ? `<div class="muted">+${scopedEntries.length - 10} more affected runs</div>`
+      : "";
+  return `<section class="card stack-sm" data-section="harness-problems" aria-labelledby="diag-harness-problems-heading">
+    <div class="card-head">
+      <h2 id="diag-harness-problems-heading">Harness problems</h2>
+      ${renderBadge(`${pluralize(total, "problem")} · ${pluralize(affectedRuns, "run")}`, tone)}
+    </div>
+    <div class="stack-sm">${rowsHtml}</div>
+    ${extra}
+  </section>`;
+}
+
 export function renderDiagnosticsHub(vm: Model, q: Query): string {
   const activeTab =
     q.tab === "traces" || q.tab === "worktrees" || q.tab === "sources" ? q.tab : "collection";
@@ -311,7 +391,7 @@ export function renderDiagnosticsHub(vm: Model, q: Query): string {
           : collection(vm);
   const topVisuals =
     activeTab === "collection"
-      ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}</div>`
+      ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}</div>${renderHarnessProblemsSection(vm, q)}`
       : "";
   return `<div class="section-head"><div><h1>Diagnostics</h1><div class="badge-strip"><span class="muted">Collector health, traces, local worktrees, and data endpoints</span> ${scopeBadge}</div></div>${renderSubTabs("diagnostics", activeTab, q)}</div>${topVisuals}${renderListing(q, listing)}`;
 }

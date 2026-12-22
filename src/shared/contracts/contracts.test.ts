@@ -762,4 +762,16 @@ test("automation-config parser parity covers mutation, customChecks, statefulVer
       }),
     BoundaryParseError,
   );
+
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["work-triage"]?.maxTurns, 25);
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["code-review"]?.maxTurns, 35);
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["security-review"]?.maxTurns, 40);
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["work-implementation"]?.maxTurns, 80);
+  assert.equal(
+    DEFAULT_AUTOMATION_CONFIG.execution.stages["work-implementation"]?.prePushSimplify,
+    false,
+  );
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["pull-request-unblocking"]?.maxTurns, 60);
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.stages["spec-verify"]?.enabled, false);
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.implementation.inlineRefine.enabled, false);
 });

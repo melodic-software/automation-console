@@ -800,3 +800,95 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   });
   assert.equal(stillMissing?.status, 404);
 });
+
+test("buildRunSummary and synthesizeRunResult surface scrubbed harnessProblems and discloseLimits", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "run-artifacts-harness-"));
+  const runDir = path.join(root, "run-hp-1");
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(
+    path.join(runDir, "run-result.v1.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      runId: "run-hp-1",
+      stage: "code-review",
+      status: "pass",
+      harness: "claude-code",
+      model: "claude-sonnet-4-6",
+      durationMs: 4200,
+      cost: { amountUsd: 0.05 },
+      recordedAt: "2026-12-22T01:00:00Z",
+      harnessProblems: [
+        "missing jq binary in runner PATH",
+        "leaked token ghp_problemToken9876543210",
+      ],
+      discloseLimits: {
+        maxTurns: true,
+        timeoutMs: 900_000,
+        notice: "15m wall-clock budget",
+      },
+    }),
+  );
+  try {
+    const listResp = handleRunArtifactsRoute("/api/runs", { runArtifactsDir: root });
+    assert.ok(listResp);
+    assert.equal(listResp.status, 200);
+    const runs = listResp.body.runs as Array<{
+      readonly runId: string;
+      readonly harnessProblemsCount?: number;
+      readonly harnessProblems?: readonly string[];
+      readonly discloseLimits?: {
+        readonly maxTurns?: boolean;
+        readonly timeoutMs?: number;
+        readonly notice?: string;
+      };
+    }>;
+    const summary = runs.find((r) => r.runId === "run-hp-1");
+    assert.ok(summary);
+    assert.equal(summary.harnessProblemsCount, 2);
+    assert.equal(summary.harnessProblems?.length, 2);
+    assert.equal(summary.harnessProblems?.[0], "missing jq binary in runner PATH");
+    assert.doesNotMatch(summary.harnessProblems?.[1] ?? "", /ghp_problemToken9876543210/u);
+    assert.deepEqual(summary.discloseLimits, {
+      maxTurns: true,
+      timeoutMs: 900_000,
+      notice: "15m wall-clock budget",
+    });
+
+    const synthResp = handleRunArtifactsRoute("/api/runs/run-hp-2/result", {
+      getBufferedEvents: () => [
+        {
+          id: "1",
+          eventName: "stage.completed",
+          data: {
+            schemaVersion: 1,
+            eventId: "ev-hp-2",
+            eventType: "stage.completed",
+            repository: "acme/web",
+            stage: "work-implementation",
+            status: "failed",
+            timestamp: "2026-12-22T02:00:00Z",
+            runRef: { id: "run-hp-2" },
+            dispatchMetadata: {
+              harness: "claude-code",
+              harnessProblems: ["gh auth expired mid-run"],
+              harnessProblemsCount: 1,
+              discloseLimits: { maxTurns: true, timeoutMs: 1_800_000 },
+            },
+          },
+        },
+      ],
+    });
+    assert.ok(synthResp);
+    assert.equal(synthResp.status, 200);
+    const result = synthResp.body.result as {
+      readonly harnessProblems?: readonly string[];
+      readonly harnessProblemsCount?: number;
+      readonly discloseLimits?: { readonly maxTurns?: boolean; readonly timeoutMs?: number };
+    };
+    assert.deepEqual(result.harnessProblems, ["gh auth expired mid-run"]);
+    assert.equal(result.harnessProblemsCount, 1);
+    assert.deepEqual(result.discloseLimits, { maxTurns: true, timeoutMs: 1_800_000 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

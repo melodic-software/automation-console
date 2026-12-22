@@ -1,5 +1,10 @@
 import type { PrSnapshotIR, PrVerdict, StackFrontierVerdict } from "./contracts/index.ts";
 import type {
+  HarnessProblemEntry,
+  HarnessProblemsReport,
+  SnapshotRunRecord,
+} from "./harness-problems.ts";
+import type {
   KpiCredentialSpend,
   KpiLaneSpend,
   KpiModelSpend,
@@ -33,21 +38,7 @@ export type {
   VocabularyStageEntry,
   WorkflowVocabulary,
 } from "./registry-types.ts";
-
-export interface SnapshotRunRecord {
-  readonly runId: string;
-  readonly repository?: string;
-  readonly stage?: string;
-  readonly status?: string;
-  readonly harness?: string;
-  readonly model?: string;
-  readonly recordedAt?: string;
-  readonly durationMs?: number;
-  readonly costUsd?: number;
-  readonly runUrl?: string;
-  readonly entityKind?: string;
-  readonly entityId?: string;
-}
+export type { HarnessProblemEntry, HarnessProblemsReport, SnapshotRunRecord };
 
 export interface SpendBreakdownSummary {
   readonly totalCostUsd: number;
@@ -248,6 +239,7 @@ export interface BottleneckFinding {
     | "revert-rate"
     | "perf-budget"
     | "runner-queue-wait"
+    | "harness-problems"
     | "pr-blocker"
     | "draft-pr"
     | "pr-age";
@@ -292,6 +284,7 @@ export interface BottlenecksReport {
   readonly mainRedIncompleteRepos?: readonly string[];
   readonly incompleteRepos?: readonly string[];
   readonly runnerQueueWait?: RunnerQueueWaitSummary;
+  readonly harnessProblems?: HarnessProblemsReport;
   readonly spendBreakdown?: SpendBreakdownSummary;
   readonly wasteSummary?: KpiWasteSummary;
 }

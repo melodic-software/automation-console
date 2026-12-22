@@ -14,6 +14,11 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import {
+  extractDiscloseLimits,
+  extractHarnessProblems,
+  mergeHarnessProblemLists,
+} from "../../shared/harness-problems.ts";
 import type {
   ChangeRef,
   DeepLinkRef,
@@ -314,6 +319,15 @@ export function buildRunSummary(
       : undefined) ??
     null;
 
+  const resultProblems = extractHarnessProblems(resultObj);
+  const eventProblems = extractHarnessProblems(latestEvent);
+  const harnessProblems = mergeHarnessProblemLists(resultProblems.entries, eventProblems.entries);
+  const hasProblems = resultProblems.count !== undefined || eventProblems.count !== undefined;
+  const harnessProblemsCount = hasProblems
+    ? Math.max(harnessProblems?.length ?? 0, resultProblems.count ?? 0, eventProblems.count ?? 0)
+    : undefined;
+  const discloseLimits = extractDiscloseLimits(resultObj) ?? extractDiscloseLimits(latestEvent);
+
   return {
     runId,
     repository: typeof latestEvent?.repository === "string" ? latestEvent.repository : null,
@@ -354,5 +368,8 @@ export function buildRunSummary(
     deepLinks: Array.isArray(latestEvent?.deepLinks)
       ? (latestEvent.deepLinks as readonly DeepLinkRef[])
       : [],
+    ...(harnessProblemsCount === undefined ? {} : { harnessProblemsCount }),
+    ...(harnessProblems === undefined ? {} : { harnessProblems }),
+    ...(discloseLimits === undefined ? {} : { discloseLimits }),
   };
 }

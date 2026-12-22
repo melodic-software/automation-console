@@ -5,6 +5,7 @@
 
 import { existsSync, readdirSync, statSync } from "node:fs";
 
+import { mergeHarnessProblemLists } from "../../shared/harness-problems.ts";
 import type { RunSummary } from "./console-types.ts";
 import { buildHttpErrorPayload, type HttpErrorCode } from "./http-errors.ts";
 import {
@@ -265,6 +266,21 @@ function mergeRunSummary(
   if (!snapSummary) return localSummary;
   const pick = <K extends keyof RunSummary>(key: K): RunSummary[K] =>
     localSummary[key] ?? snapSummary[key];
+  const harnessProblems = mergeHarnessProblemLists(
+    localSummary.harnessProblems,
+    snapSummary.harnessProblems,
+  );
+  const hasProblems =
+    localSummary.harnessProblemsCount !== undefined ||
+    snapSummary.harnessProblemsCount !== undefined;
+  const harnessProblemsCount = hasProblems
+    ? Math.max(
+        harnessProblems?.length ?? 0,
+        localSummary.harnessProblemsCount ?? 0,
+        snapSummary.harnessProblemsCount ?? 0,
+      )
+    : undefined;
+  const discloseLimits = localSummary.discloseLimits ?? snapSummary.discloseLimits;
   return {
     ...snapSummary,
     ...localSummary,
@@ -282,6 +298,9 @@ function mergeRunSummary(
     workItemRef: pick("workItemRef"),
     changeRef: pick("changeRef"),
     deepLinks: localSummary.deepLinks?.length ? localSummary.deepLinks : snapSummary.deepLinks,
+    ...(harnessProblemsCount === undefined ? {} : { harnessProblemsCount }),
+    ...(harnessProblems === undefined ? {} : { harnessProblems }),
+    ...(discloseLimits === undefined ? {} : { discloseLimits }),
   };
 }
 

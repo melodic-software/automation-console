@@ -458,6 +458,34 @@ test("live-cards.js ages stale active transitions, shortens Inspect button label
     const linkNodes = collectNodes(built.links).filter((n) => n.tagName === "A");
     assert.equal(linkNodes.length, 1);
     assert.equal(linkNodes[0]?.textContent, "GitHub Run");
+
+    const withHarness = liveCardsMod.buildInspectorResultSummary({
+      status: "completed",
+      stage: "code-review",
+      harnessProblemsCount: 2,
+      harnessProblems: ["stale doc link", "tool exited 1"],
+      discloseLimits: { maxTurns: true, timeoutMs: 60_000, notice: "1m cap" },
+    });
+    const harnessText = collectNodes(withHarness.summary)
+      .map((n) => n.textContent)
+      .join(" ");
+    assert.match(harnessText, /Harness problems/u);
+    assert.match(harnessText, /2: stale doc link · tool exited 1/u);
+    assert.match(harnessText, /Limit disclosure/u);
+    assert.match(harnessText, /maxTurns: on · timeout: 60\.0s · 1m cap/u);
+
+    const warnCard = createFakeDomNode("div");
+    liveCardsMod.populateRunCard(warnCard, {
+      runId: "run-hp-card",
+      status: "completed",
+      harnessProblemsCount: 2,
+      hasResult: true,
+      hasTranscript: false,
+    });
+    const warnBadge = collectNodes(warnCard).find(
+      (n) => n.tagName === "SPAN" && n.textContent === "2 harness problems",
+    );
+    assert.ok(warnBadge, "run card should surface harness problem count badge");
   } finally {
     g.document = prevDoc;
   }

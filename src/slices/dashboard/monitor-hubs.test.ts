@@ -538,3 +538,41 @@ test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, 
   assert.deepEqual(resolveHubRoute("hil"), { hub: "live", tab: "stream" });
   assert.deepEqual(resolveHubRoute("health"), { hub: "diagnostics", tab: "collection" });
 });
+
+test("Diagnostics hub renders Harness problems section for empty and populated bottleneck reports", () => {
+  const observedAt = "2026-12-22T12:00:00Z";
+  const emptyVm = buildHealthyViewModel();
+  const emptyDiagHtml = renderMonitor(emptyVm, new URLSearchParams("view=diagnostics"));
+  assert.match(emptyDiagHtml, /data-section="harness-problems"/u);
+  assert.match(emptyDiagHtml, /Harness problems/u);
+  assert.match(emptyDiagHtml, /None reported/u);
+
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        stage: "code-review",
+        lane: "code-review",
+        runId: "7701",
+        outcome: "success",
+        recordedAt: observedAt,
+        harnessProblems: ["missing gh token in read-only runner"],
+        harnessProblemsCount: 1,
+      },
+    ],
+  });
+  const vmWithProblems = buildDashboardViewModel({ bottlenecks }, { generatedAt: observedAt });
+  const diagHtml = renderMonitor(vmWithProblems, new URLSearchParams("view=diagnostics"));
+  assert.match(diagHtml, /data-section="harness-problems"/u);
+  assert.match(diagHtml, /1 problem · 1 run/u);
+  assert.match(diagHtml, /missing gh token in read-only runner/u);
+  assert.match(diagHtml, /data-inspect-run="7701"/u);
+  assert.doesNotMatch(diagHtml, /\u2014/u);
+  assert.doesNotMatch(diagHtml, /\bstyle=/iu);
+
+  const alertsHtml = renderMonitor(vmWithProblems, new URLSearchParams("view=pulls&tab=alerts"));
+  assert.match(alertsHtml, /Harness problems/u);
+  assert.match(alertsHtml, /view=diagnostics/u);
+});

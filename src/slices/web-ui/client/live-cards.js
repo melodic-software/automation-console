@@ -28,6 +28,39 @@ function appendInspectorDurationFacts(facts, resObj) {
   }
 }
 
+function formatDiscloseLimitsSummary(discloseLimits) {
+  if (!discloseLimits || typeof discloseLimits !== "object") return "";
+  const parts = [];
+  if (typeof discloseLimits.maxTurns === "boolean") {
+    parts.push(`maxTurns: ${discloseLimits.maxTurns ? "on" : "off"}`);
+  }
+  if (typeof discloseLimits.timeoutMs === "number" && Number.isFinite(discloseLimits.timeoutMs)) {
+    parts.push(`timeout: ${formatInspectorDuration(discloseLimits.timeoutMs)}`);
+  }
+  if (typeof discloseLimits.notice === "string" && discloseLimits.notice.trim()) {
+    parts.push(discloseLimits.notice.trim());
+  }
+  return parts.join(" · ");
+}
+
+function appendHarnessResultFacts(facts, resObj) {
+  const problems = Array.isArray(resObj.harnessProblems)
+    ? resObj.harnessProblems.filter((p) => typeof p === "string" && p.trim())
+    : [];
+  const count =
+    typeof resObj.harnessProblemsCount === "number" && Number.isFinite(resObj.harnessProblemsCount)
+      ? Math.max(problems.length, resObj.harnessProblemsCount)
+      : problems.length;
+  if (count > 0) {
+    facts.push([
+      "Harness problems",
+      problems.length > 0 ? `${count}: ${problems.join(" · ")}` : String(count),
+    ]);
+  }
+  const limitsText = formatDiscloseLimitsSummary(resObj.discloseLimits);
+  if (limitsText) facts.push(["Limit disclosure", limitsText]);
+}
+
 export function buildInspectorResultSummary(resObj) {
   const cost =
     typeof resObj.cost?.amountUsd === "number"
@@ -44,6 +77,7 @@ export function buildInspectorResultSummary(resObj) {
   facts.push(["Cost", cost]);
   if (typeof resObj.jobCount === "number") facts.push(["GitHub Jobs", String(resObj.jobCount)]);
   if (typeof resObj.spanCount === "number") facts.push(["Trace Spans", String(resObj.spanCount)]);
+  appendHarnessResultFacts(facts, resObj);
   const summary = makeEl("dl", "inspector-summary");
   for (const [k, v] of facts) {
     const pair = makeEl("div", "kv-pair");
@@ -169,6 +203,14 @@ export function populateRunCard(card, run, formatTimes) {
     makeEl("strong", "", run.runId),
     makeEl("span", `badge badge-${statusTone(run.status)}`, humanLabel(run.status, "Info")),
   );
+  const problemCount = Math.max(
+    Array.isArray(run.harnessProblems) ? run.harnessProblems.length : 0,
+    typeof run.harnessProblemsCount === "number" ? run.harnessProblemsCount : 0,
+  );
+  if (problemCount > 0) {
+    const label = problemCount === 1 ? "1 harness problem" : `${problemCount} harness problems`;
+    head.appendChild(makeEl("span", "badge badge-warn", label));
+  }
   const dur = typeof run.durationMs === "number" ? `${(run.durationMs / 1000).toFixed(1)}s` : "";
   const cost = typeof run.costUsd === "number" ? `$${run.costUsd.toFixed(2)}` : "";
   const parts = [run.stage, run.repository, run.model, dur, cost].filter(Boolean);

@@ -21,6 +21,11 @@ import type {
 } from "../../shared/types.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import {
+  buildHarnessProblemsBottleneck,
+  renderHarnessProblemsMarkdown,
+  summarizeHarnessProblems,
+} from "./harness-problems.ts";
+import {
   analyzeRunnerQueueWait,
   collapseDuplicateReasons,
   extractPerfBudgetOffenders,
@@ -299,6 +304,9 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
   }
 
   findings.push(...buildWasteBottlenecks(kpiRollup, events));
+  const harnessProblems = summarizeHarnessProblems(events);
+  const harnessFinding = buildHarnessProblemsBottleneck(harnessProblems);
+  if (harnessFinding) findings.push(harnessFinding);
 
   findings.sort(
     (a, b) =>
@@ -321,6 +329,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
     mainRedByRepo: Object.freeze(mainRedByRepo),
     ...(incompleteRepos ? { mainRedIncompleteRepos: incompleteRepos, incompleteRepos } : {}),
     runnerQueueWait: queueWait.summary,
+    ...(harnessProblems.totalProblems > 0 ? { harnessProblems } : {}),
     spendBreakdown: buildSpendBreakdownSummary(kpiRollup),
     wasteSummary: kpiRollup.wasteSummary,
   });
@@ -375,5 +384,6 @@ export function renderBottlenecksOutput(
       );
     });
   }
+  lines.push(...renderHarnessProblemsMarkdown(report.harnessProblems));
   return `${lines.join("\n")}\n`;
 }

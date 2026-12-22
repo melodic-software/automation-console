@@ -67,6 +67,9 @@ function buildAlertLinks(q: Query, a: BottleneckFinding, repo: string): string {
   if (a.category === "perf-budget") {
     parts.push(`<a href="${target(q, "pulls", { tab: "slow" })}">Slow checks</a>`);
   }
+  if (a.category === "harness-problems") {
+    parts.push(`<a href="${target(q, "diagnostics", { tab: "collection" })}">Diagnostics</a>`);
+  }
   return parts.join("");
 }
 
