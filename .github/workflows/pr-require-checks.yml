@@ -184,5 +184,19 @@ jobs:
         id: report
         uses: melodic-software/ci-workflows/.github/actions/pr-require-checks/report-ci-status@main
         with:
-          results: ${{ join(needs.*.result, ' ') }}
-          options-json: '{"treat-skipped-as":"pass"}'
+          options-json: |
+            {
+              "needs-status": {
+                "run-checks": ${{ toJSON(needs.run-checks.result) }},
+                "check-package": ${{ toJSON(needs.check-package.result) }},
+                "check-workflow-naming": ${{ toJSON(needs.check-workflow-naming.result) }},
+                "pr-audit-workflows": ${{ toJSON(needs.pr-audit-workflows.result) }}
+              },
+              "scope-job": "run-checks",
+              "scope-outputs": ${{ toJSON(fromJSON(needs.run-checks.outputs.results)) }},
+              "scope-map": {
+                "check-package": "package",
+                "check-workflow-naming": "workflows",
+                "pr-audit-workflows": "workflows"
+              }
+            }
