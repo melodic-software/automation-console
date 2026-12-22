@@ -77,38 +77,20 @@
     "harnesses": ["claude-code"],
     "stages": {
       "code-review": {
-        "enabled": true,
-        "harness": "claude-code",
         "profile": {
           "workType": "review",
           "capabilityTier": "frontier"
         },
         "effort": "medium",
-        "mode": "enforcing",
-        "escalateOn": ["findings"],
         "maxTurns": 25
       },
       "security-review": {
-        "enabled": true,
-        "harness": "claude-code",
         "profile": {
           "workType": "security",
           "capabilityTier": "frontier"
         },
         "effort": "high",
-        "mode": "enforcing",
-        "escalateOn": ["findings"],
         "maxTurns": 25
-      },
-      "spec-verify": {
-        "enabled": false,
-        "mode": "off"
-      },
-      "pull-request-unblocking": {
-        "enabled": false
-      },
-      "pull-request-merging": {
-        "enabled": true
       }
     }
   },
@@ -117,10 +99,14 @@
       "enabled": true
     },
     "code-review": {
-      "enabled": true
+      "enabled": true,
+      "mode": "enforcing",
+      "escalateOn": ["findings"]
     },
     "security-review": {
-      "enabled": true
+      "enabled": true,
+      "mode": "enforcing",
+      "escalateOn": ["findings"]
     },
     "merge-risk": {
       "enabled": true
