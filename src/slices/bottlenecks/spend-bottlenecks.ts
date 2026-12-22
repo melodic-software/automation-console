@@ -227,7 +227,7 @@ function buildMaxTurnsFinding(
     ...(repoEntries.length > 0 ? { repository: repoScope } : {}),
     metric: "wasteSummary.maxTurnsCount",
     ...(topOffenders.length > 0 ? { topOffenders } : {}),
-    summary: `${waste.maxTurnsCount} run(s) hit max-turns ($${waste.maxTurnsCostUsd.toFixed(2)} wasted${repoSuffix}${laneSuffix})`,
+    summary: `${waste.maxTurnsCount} run(s) hit max-turns ($${waste.maxTurnsCostUsd.toFixed(2)} capped${repoSuffix}${laneSuffix})`,
     metricValue: waste.maxTurnsCount,
   });
 }

@@ -472,7 +472,7 @@ test("bottlenecks surfaces max-turns and fallback-handoff spikes and exposes spe
   assert.equal(maxTurnsFinding.severity, "high");
   assert.equal(maxTurnsFinding.metricValue, 2);
   assert.match(maxTurnsFinding.summary, /2 run\(s\) hit max-turns/u);
-  assert.match(maxTurnsFinding.summary, /\$5\.50 wasted/u);
+  assert.match(maxTurnsFinding.summary, /\$5\.50 capped/u);
 
   const handoffFinding = report.bottlenecks.find((b) => b.id === "kpi-fallback-handoffs");
   assert.ok(handoffFinding);

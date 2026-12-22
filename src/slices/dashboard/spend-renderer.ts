@@ -168,7 +168,7 @@ function renderWasteCards(waste: KpiWasteSummary): string {
   return [
     `<article class="check-card" data-waste-metric="max-turns">
       <div class="card-head"><span class="card-title">Turn-Limit Hits</span>${renderBadge(waste.maxTurnsCount, maxTurnsTone)}</div>
-      <div class="check-value">${formatUsdSpan(waste.maxTurnsCostUsd)} wasted</div>
+      <div class="check-value">${formatUsdSpan(waste.maxTurnsCostUsd)} capped</div>
       <div class="muted">${escapeHtml(buildMaxTurnsRepoDetail(waste))}</div>
     </article>`,
     `<article class="check-card" data-waste-metric="fallback-handoffs">
