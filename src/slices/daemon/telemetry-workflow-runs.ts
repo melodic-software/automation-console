@@ -13,7 +13,11 @@ import type {
   RepoLiveMetadata,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
-import { collectPositiveRunTimings, type WorkflowRunTiming } from "./artifact-timing.ts";
+import {
+  collectPositiveRunTimings,
+  parseIsoMs,
+  type WorkflowRunTiming,
+} from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
 import type { JobTimingFetcher } from "./job-timing-fetcher.ts";
@@ -136,6 +140,20 @@ export interface CollectedWorkflowRunsResult {
   readonly events: Record<string, unknown>[];
   readonly runTimingById: ReadonlyMap<string, WorkflowRunTiming>;
   readonly rawRuns: readonly Record<string, unknown>[];
+  readonly releaseWindowStartMs: number | null;
+}
+
+function computeReleaseWindowStartMs(
+  generalRuns: readonly Record<string, unknown>[],
+  truncated: boolean,
+): number | null {
+  if (!truncated) return null;
+  let oldest = Number.POSITIVE_INFINITY;
+  for (const run of generalRuns) {
+    const ts = parseIsoMs(run?.created_at ?? run?.run_started_at ?? run?.updated_at);
+    if (ts !== null && ts < oldest) oldest = ts;
+  }
+  return Number.isFinite(oldest) ? oldest : Number.POSITIVE_INFINITY;
 }
 
 async function fetchGeneralRuns(params: CollectRepoWorkflowRunsParams): Promise<{
@@ -228,13 +246,21 @@ export async function collectRepoWorkflowRunsWithTiming(
         observedAt,
         registry,
       );
-  if (!generalResult.ok) return { events: mainCiEvents, runTimingById: new Map(), rawRuns: [] };
+  if (!generalResult.ok) {
+    return {
+      events: mainCiEvents,
+      runTimingById: new Map(),
+      rawRuns: [],
+      releaseWindowStartMs: Number.POSITIVE_INFINITY,
+    };
+  }
 
   const generalRuns = generalResult.runs;
-  if (
+  const generalRunsTruncated = Boolean(
     generalResult.more ||
-    (generalResult.more === undefined && generalRuns.length >= GENERAL_RUNS_PER_PAGE)
-  ) {
+      (generalResult.more === undefined && generalRuns.length >= GENERAL_RUNS_PER_PAGE),
+  );
+  if (generalRunsTruncated) {
     params.onLimit?.(repoKey, `Workflows · ${generalRuns.length} recent runs`);
   }
   const neededWorkflowFiles = resolveDedicatedWorkflowFiles(
@@ -284,5 +310,6 @@ export async function collectRepoWorkflowRunsWithTiming(
     events: [...runEvents, ...mainCiEvents],
     runTimingById: collectPositiveRunTimings(mergedRuns),
     rawRuns: mergedRuns,
+    releaseWindowStartMs: computeReleaseWindowStartMs(generalRuns, generalRunsTruncated),
   };
 }

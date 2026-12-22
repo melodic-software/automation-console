@@ -1,19 +1,13 @@
 /**
- * Pure DevEx phase correlation, review-round derivation, paginated closed-PR collection,
- * silent-revert demotion extraction, and eval-baseline ZIP record detection for `slices/daemon`.
+ * Pure DevEx phase correlation, review-round derivation, silent-revert demotion extraction,
+ * and eval-baseline ZIP record detection for `slices/daemon`.
  */
 
-import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
 import { parseIsoMs } from "./artifact-timing.ts";
-import type { GitHubEtagClient } from "./github-etag-client.ts";
-import { slimClosedPulls } from "./github-payload-slim.ts";
-import { type MapClosedPrsOptions, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
 import { extractWorkflowStem } from "./telemetry-mappers.ts";
-import { filterMergedPrsSince, isIsoAtOrAfterCutoff } from "./telemetry-since.ts";
 
-const DEFAULT_CLOSED_PR_PER_PAGE = 100;
-const DEFAULT_MAX_CLOSED_PR_PAGES = 3;
+export { collectPaginatedClosedPrs } from "./closed-pr-collector.ts";
 
 const REVIEW_WORKFLOW_STEMS = new Set([
   "code-review",
@@ -24,6 +18,13 @@ const REVIEW_WORKFLOW_STEMS = new Set([
 ]);
 
 const RELEASE_WORKFLOW_RE = /(?:^|[-_])(?:release|deploy|publish|promote-stable)(?:$|[-_])/iu;
+const RELEASE_REF_RE = /^(?:v?\d+\.\d+|release\/|stable$)/u;
+const PR_PREVIEW_EVENTS = new Set([
+  "pull_request",
+  "pull_request_target",
+  "pull_request_review",
+  "pull_request_review_comment",
+]);
 
 function asObj(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -49,143 +50,103 @@ export function isDevExArtifactRecord(rec: Record<string, unknown>): boolean {
   return rec.kind === "eval-baseline" || rec.kind === "silent-revert";
 }
 
-export interface CollectClosedPrsParams {
-  readonly client: GitHubEtagClient;
-  readonly owner: string;
-  readonly repo: string;
-  readonly repoKey: string;
-  readonly cutoffMs: number | null;
-  readonly perPage?: number | undefined;
-  readonly maxPages?: number | undefined;
-  readonly prOptions?: MapClosedPrsOptions | undefined;
-  readonly onLimit?: ((repository: string, message: string) => void) | undefined;
-  readonly onWarning?: ((repository: string, message: string) => void) | undefined;
-}
-
-interface ClosedPrPageState {
-  readonly collected: Record<string, unknown>[];
-  readonly seenPrNumbers: Set<number>;
-}
-
-function appendClosedPrPage(
-  pagePulls: readonly Record<string, unknown>[],
-  cutoffMs: number | null,
-  state: ClosedPrPageState,
-): boolean {
-  let anyFresh = false;
-  for (const pr of pagePulls) {
-    const num = readPrNum(pr?.number);
-    if (num !== null) {
-      if (state.seenPrNumbers.has(num)) continue;
-      state.seenPrNumbers.add(num);
-    }
-    state.collected.push(pr);
-    const ts = pr?.updated_at || pr?.merged_at || pr?.created_at || "";
-    if (cutoffMs === null || isIsoAtOrAfterCutoff(ts, cutoffMs)) anyFresh = true;
-  }
-  return anyFresh;
-}
-
-async function fetchClosedPrPage(
-  params: CollectClosedPrsParams,
-  baseRoute: string,
-  perPage: number,
-  page: number,
-): Promise<{ readonly pulls: Record<string, unknown>[]; readonly hasNext: boolean } | null> {
-  try {
-    const res = await params.client.getJson<Record<string, unknown>[]>(
-      `${baseRoute}&per_page=${perPage}&page=${page}`,
-      { project: slimClosedPulls },
-    );
-    const pulls = Array.isArray(res.data) ? res.data : [];
-    const explicitlyDone = typeof res.hasNextPage === "boolean" && !res.hasNextPage;
-    return { pulls, hasNext: !explicitlyDone && pulls.length >= perPage };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (!msg.includes("HTTP 404")) {
-      params.onWarning?.(params.repoKey, `closed PRs fetch failed: ${msg}`);
-    }
-    return null;
-  }
-}
-
-/**
- * Paginate recently updated closed PRs beyond the legacy 30-PR cap (up to `maxPages * perPage`),
- * stopping early on short pages or once updates fall before `cutoffMs`.
- */
-export async function collectPaginatedClosedPrs(
-  params: CollectClosedPrsParams,
-): Promise<Record<string, unknown>[]> {
-  const perPage = Math.max(1, Math.min(100, params.perPage ?? DEFAULT_CLOSED_PR_PER_PAGE));
-  const maxPages = Math.max(1, params.maxPages ?? DEFAULT_MAX_CLOSED_PR_PAGES);
-  const baseRoute = `/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}/pulls?state=closed&sort=updated&direction=desc`;
-  const state: ClosedPrPageState = { collected: [], seenPrNumbers: new Set<number>() };
-  let truncated = false;
-
-  for (let page = 1; page <= maxPages; page += 1) {
-    const fetched = await fetchClosedPrPage(params, baseRoute, perPage, page);
-    if (!fetched) break;
-    const anyFresh = appendClosedPrPage(fetched.pulls, params.cutoffMs, state);
-    if (!fetched.hasNext || (params.cutoffMs !== null && !anyFresh)) break;
-    if (page === maxPages) truncated = true;
-  }
-
-  if (truncated) {
-    params.onLimit?.(params.repoKey, `Closed PRs · ${state.collected.length} latest updates`);
-  }
-  return mapClosedPrsToEvents(
-    filterMergedPrsSince(state.collected, params.cutoffMs),
-    params.repoKey,
-    params.prOptions ?? { trustedBotLogins: DEFAULT_ORG_REGISTRY.trustedBotLogins },
-  );
+function readIdStr(value: unknown): string {
+  if (typeof value === "number" && Number.isFinite(value)) return String(Math.trunc(value));
+  if (typeof value === "string") return value.trim();
+  return "";
 }
 
 interface PrReviewSignal {
   readonly completedMs: number;
   readonly passed: boolean;
-  readonly shaKey: string;
+  readonly headSha: string;
+  readonly runId: string;
 }
 
-function addReviewSignal(
-  byPr: Map<number, PrReviewSignal[]>,
-  prNum: number,
-  signal: PrReviewSignal,
-): void {
-  const bucket = byPr.get(prNum) ?? [];
+interface ReviewSignalContext {
+  readonly byPr: Map<number, PrReviewSignal[]>;
+  readonly runIdToSha: Map<string, string>;
+}
+
+interface ReleaseRunSignal {
+  readonly startedMs: number | null;
+  readonly completedMs: number;
+  readonly event: string;
+  readonly headBranch: string;
+  readonly headSha: string;
+}
+
+interface PrReleaseMatchContext {
+  readonly mergedMs: number;
+  readonly baseBranch: string;
+  readonly mergeCommitSha: string;
+}
+
+function addReviewSignal(ctx: ReviewSignalContext, prNum: number, signal: PrReviewSignal): void {
+  if (signal.runId && signal.headSha && !ctx.runIdToSha.has(signal.runId)) {
+    ctx.runIdToSha.set(signal.runId, signal.headSha);
+  }
+  const bucket = ctx.byPr.get(prNum) ?? [];
   bucket.push(signal);
-  byPr.set(prNum, bucket);
+  ctx.byPr.set(prNum, bucket);
+}
+
+function parseReleaseRunSignal(
+  run: Record<string, unknown>,
+  completedMs: number,
+): ReleaseRunSignal | null {
+  const event = readTrimmed(run.event).toLowerCase();
+  if (PR_PREVIEW_EVENTS.has(event)) return null;
+  const headBranch = readTrimmed(run.head_branch);
+  const headSha = readTrimmed(run.head_sha).toLowerCase();
+  if (!headBranch && !headSha && event !== "release") return null;
+  const startedMs = parseIsoMs(run.created_at ?? run.run_started_at);
+  return { startedMs, completedMs, event, headBranch, headSha };
 }
 
 function recordRunReviewSignals(
   run: Record<string, unknown>,
   completedMs: number,
   passed: boolean,
-  byPr: Map<number, PrReviewSignal[]>,
+  ctx: ReviewSignalContext,
 ): void {
   const prs = Array.isArray(run.pull_requests) ? run.pull_requests : [];
-  const shaKey = readTrimmed(run.head_sha) || `run:${String(run.id ?? completedMs)}`;
+  const headSha = readTrimmed(run.head_sha);
+  const runId = readIdStr(run.id);
   for (const item of prs) {
     const prNum = readPrNum(asObj(item)?.number);
-    if (prNum !== null) addReviewSignal(byPr, prNum, { completedMs, passed, shaKey });
+    if (prNum !== null) addReviewSignal(ctx, prNum, { completedMs, passed, headSha, runId });
   }
+}
+
+function processCompletedWorkflowRun(
+  run: Record<string, unknown>,
+  ctx: ReviewSignalContext,
+  releaseRuns: ReleaseRunSignal[],
+): void {
+  if (!run || readTrimmed(run.status).toLowerCase() !== "completed") return;
+  const completedMs = parseIsoMs(run.updated_at ?? run.run_started_at ?? run.created_at);
+  if (completedMs === null) return;
+  const runId = readIdStr(run.id);
+  const headSha = readTrimmed(run.head_sha);
+  if (runId && headSha) ctx.runIdToSha.set(runId, headSha);
+  const stem = extractWorkflowStem(run);
+  const passed = readTrimmed(run.conclusion).toLowerCase() === "success";
+  if (passed && RELEASE_WORKFLOW_RE.test(stem)) {
+    const releaseSignal = parseReleaseRunSignal(run, completedMs);
+    if (releaseSignal) releaseRuns.push(releaseSignal);
+  }
+  if (REVIEW_WORKFLOW_STEMS.has(stem)) recordRunReviewSignals(run, completedMs, passed, ctx);
 }
 
 function collectReviewSignalsFromRuns(
   rawRuns: readonly Record<string, unknown>[],
-  byPr: Map<number, PrReviewSignal[]>,
-): number[] {
-  const releaseCompletedMs: number[] = [];
-  for (const run of rawRuns) {
-    if (!run || readTrimmed(run.status).toLowerCase() !== "completed") continue;
-    const completedMs = parseIsoMs(run.updated_at ?? run.run_started_at ?? run.created_at);
-    if (completedMs === null) continue;
-    const stem = extractWorkflowStem(run);
-    const passed = readTrimmed(run.conclusion).toLowerCase() === "success";
-    if (passed && RELEASE_WORKFLOW_RE.test(stem)) releaseCompletedMs.push(completedMs);
-    if (REVIEW_WORKFLOW_STEMS.has(stem)) recordRunReviewSignals(run, completedMs, passed, byPr);
-  }
-  releaseCompletedMs.sort((a, b) => a - b);
-  return releaseCompletedMs;
+  ctx: ReviewSignalContext,
+): ReleaseRunSignal[] {
+  const releaseRuns: ReleaseRunSignal[] = [];
+  for (const run of rawRuns) processCompletedWorkflowRun(run, ctx, releaseRuns);
+  releaseRuns.sort((a, b) => a.completedMs - b.completedMs);
+  return releaseRuns;
 }
 
 function parseArtifactReviewSignal(
@@ -197,60 +158,163 @@ function parseArtifactReviewSignal(
   const prNum = readPrNum(rec.entityId);
   const completedMs = parseIsoMs(rec.recordedAt);
   if (prNum === null || completedMs === null) return null;
-  const shaKey = readTrimmed(rec.headSha) || `run:${String(rec.runId ?? completedMs)}`;
   return {
     prNum,
     signal: {
       completedMs,
       passed: readTrimmed(rec.outcome).toLowerCase() === "success",
-      shaKey,
+      headSha: readTrimmed(rec.headSha),
+      runId: readIdStr(rec.runId),
     },
   };
 }
 
 function collectReviewSignalsFromArtifacts(
   records: readonly Record<string, unknown>[],
-  byPr: Map<number, PrReviewSignal[]>,
+  ctx: ReviewSignalContext,
 ): void {
   for (const rec of records) {
     const parsed = parseArtifactReviewSignal(rec);
-    if (parsed) addReviewSignal(byPr, parsed.prNum, parsed.signal);
+    if (parsed) addReviewSignal(ctx, parsed.prNum, parsed.signal);
   }
 }
 
-function findNextReleaseMs(releaseTimestamps: readonly number[], mergedMs: number): number | null {
-  for (const ts of releaseTimestamps) {
-    if (ts >= mergedMs) return ts;
+function resolveReviewIterationKey(
+  signal: PrReviewSignal,
+  runIdToSha: ReadonlyMap<string, string>,
+): string {
+  const sha = signal.headSha || (signal.runId ? (runIdToSha.get(signal.runId) ?? "") : "");
+  if (sha) return `sha:${sha}`;
+  if (signal.runId) return `run:${signal.runId}`;
+  return `ts:${signal.completedMs}`;
+}
+
+function isReleaseRefForBase(rel: ReleaseRunSignal, baseBranch: string): boolean {
+  if (rel.event === "release") return true;
+  if (!rel.headBranch) return false;
+  return rel.headBranch === baseBranch || RELEASE_REF_RE.test(rel.headBranch);
+}
+
+function doesReleaseMatchPr(
+  rel: ReleaseRunSignal,
+  pr: PrReleaseMatchContext,
+  mergeCommitMergedMs: ReadonlyMap<string, number>,
+): boolean {
+  if (rel.completedMs < pr.mergedMs) return false;
+  if (pr.mergeCommitSha && rel.headSha === pr.mergeCommitSha) return true;
+  if (rel.startedMs === null || rel.startedMs < pr.mergedMs) return false;
+  if (!isReleaseRefForBase(rel, pr.baseBranch)) return false;
+  const deployedCommitMergedMs = rel.headSha ? mergeCommitMergedMs.get(rel.headSha) : undefined;
+  return deployedCommitMergedMs === undefined || deployedCommitMergedMs >= pr.mergedMs;
+}
+
+function findExactCommitReleaseMs(
+  releaseRuns: readonly ReleaseRunSignal[],
+  pr: PrReleaseMatchContext,
+): number | null {
+  if (!pr.mergeCommitSha) return null;
+  for (const rel of releaseRuns) {
+    if (rel.completedMs >= pr.mergedMs && rel.headSha === pr.mergeCommitSha) return rel.completedMs;
   }
   return null;
+}
+
+function findMatchingReleaseMs(
+  releaseRuns: readonly ReleaseRunSignal[],
+  pr: PrReleaseMatchContext,
+  mergeCommitMergedMs: ReadonlyMap<string, number>,
+): number | null {
+  for (const rel of releaseRuns) {
+    if (doesReleaseMatchPr(rel, pr, mergeCommitMergedMs)) return rel.completedMs;
+  }
+  return null;
+}
+
+function resolveDefaultReleaseWindowStartMs(
+  rawRuns: readonly Record<string, unknown>[],
+): number | null {
+  let oldest = Number.POSITIVE_INFINITY;
+  for (const run of rawRuns) {
+    const ts = parseIsoMs(run?.created_at ?? run?.run_started_at ?? run?.updated_at);
+    if (ts !== null && ts < oldest) oldest = ts;
+  }
+  return Number.isFinite(oldest) ? oldest : null;
+}
+
+function buildMergeCommitIndex(prEvents: readonly Record<string, unknown>[]): Map<string, number> {
+  const index = new Map<string, number>();
+  for (const ev of prEvents) {
+    if (ev.kind !== "pr-merge") continue;
+    const sha = readTrimmed(ev.mergeCommitSha).toLowerCase();
+    const mergedMs = parseIsoMs(ev.mergedAt ?? ev.recordedAt);
+    if (sha && mergedMs !== null) index.set(sha, mergedMs);
+  }
+  return index;
 }
 
 function computeReviewPhasePatch(
   ev: Record<string, unknown>,
   signals: readonly PrReviewSignal[],
-  createdMs: number | null,
-  mergedMs: number,
+  runIdToSha: ReadonlyMap<string, string>,
+  timing: { readonly createdMs: number | null; readonly mergedMs: number },
 ): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   if (ev.reviewRounds === undefined && signals.length > 0) {
-    patch.reviewRounds = Math.max(1, new Set(signals.map((s) => s.shaKey)).size);
+    const distinctKeys = new Set(signals.map((s) => resolveReviewIterationKey(s, runIdToSha)));
+    patch.reviewRounds = Math.max(1, distinctKeys.size);
   }
   const missingLatency = ev.pushToApprovalMs === undefined && ev.approvalToMergeMs === undefined;
-  if (!missingLatency || createdMs === null || signals.length === 0) return patch;
+  if (!missingLatency || timing.createdMs === null || signals.length === 0) return patch;
+  const createdMs = timing.createdMs;
   const firstGreen = signals
     .filter((s) => s.passed && s.completedMs >= createdMs)
     .sort((a, b) => a.completedMs - b.completedMs)[0];
   if (firstGreen) {
     patch.pushToApprovalMs = firstGreen.completedMs - createdMs;
-    patch.approvalToMergeMs = mergedMs - firstGreen.completedMs;
+    patch.approvalToMergeMs = timing.mergedMs - firstGreen.completedMs;
   }
   return patch;
 }
 
+interface EnrichPrContext {
+  readonly signalsByPr: ReadonlyMap<number, readonly PrReviewSignal[]>;
+  readonly runIdToSha: ReadonlyMap<string, string>;
+  readonly releaseRuns: readonly ReleaseRunSignal[];
+  readonly mergeCommitMergedMs: ReadonlyMap<string, number>;
+  readonly releaseWindowStartMs: number | null;
+  readonly defaultBranch: string;
+}
+
+function applyReleasePhasePatch(
+  ev: Record<string, unknown>,
+  mergedMs: number,
+  ctx: EnrichPrContext,
+  patch: Record<string, unknown>,
+): void {
+  if (ev.mergeToReleaseMs !== undefined) return;
+  const prInfo: PrReleaseMatchContext = {
+    mergedMs,
+    baseBranch: readTrimmed(ev.baseBranch) || ctx.defaultBranch,
+    mergeCommitSha: readTrimmed(ev.mergeCommitSha).toLowerCase(),
+  };
+  const exactRelMs = findExactCommitReleaseMs(ctx.releaseRuns, prInfo);
+  if (exactRelMs !== null) {
+    patch.mergeToReleaseMs = exactRelMs - mergedMs;
+    return;
+  }
+  if (ctx.releaseWindowStartMs !== null && mergedMs < ctx.releaseWindowStartMs) return;
+  const relMs = findMatchingReleaseMs(ctx.releaseRuns, prInfo, ctx.mergeCommitMergedMs);
+  if (relMs === null) {
+    patch.mergeToReleaseMs = null;
+    patch.releasePending = true;
+  } else {
+    patch.mergeToReleaseMs = relMs - mergedMs;
+  }
+}
+
 function enrichSinglePrMergeEvent(
   ev: Record<string, unknown>,
-  signalsByPr: ReadonlyMap<number, readonly PrReviewSignal[]>,
-  releaseTimestamps: readonly number[],
+  ctx: EnrichPrContext,
 ): Record<string, unknown> {
   if (ev.kind !== "pr-merge") return ev;
   const mergedMs = parseIsoMs(ev.mergedAt ?? ev.recordedAt);
@@ -258,17 +322,11 @@ function enrichSinglePrMergeEvent(
   const prNum = readPrNum(ev.prNumber);
   const createdMs = parseIsoMs(ev.createdAt);
   const signals =
-    prNum === null ? [] : (signalsByPr.get(prNum) ?? []).filter((s) => s.completedMs <= mergedMs);
-  const patch = computeReviewPhasePatch(ev, signals, createdMs, mergedMs);
-  if (ev.mergeToReleaseMs === undefined) {
-    const relMs = findNextReleaseMs(releaseTimestamps, mergedMs);
-    if (relMs === null) {
-      patch.mergeToReleaseMs = null;
-      patch.releasePending = true;
-    } else {
-      patch.mergeToReleaseMs = relMs - mergedMs;
-    }
-  }
+    prNum === null
+      ? []
+      : (ctx.signalsByPr.get(prNum) ?? []).filter((s) => s.completedMs <= mergedMs);
+  const patch = computeReviewPhasePatch(ev, signals, ctx.runIdToSha, { createdMs, mergedMs });
+  applyReleasePhasePatch(ev, mergedMs, ctx, patch);
   return Object.keys(patch).length === 0 ? ev : Object.freeze({ ...ev, ...patch });
 }
 
@@ -283,15 +341,30 @@ export function enrichPrEventsWithDevExSignals(input: {
   readonly artifactRecords: readonly Record<string, unknown>[];
   readonly snapshot?: RepoSnapshotInput | undefined;
   readonly repoKey: string;
+  readonly defaultBranch?: string | undefined;
+  readonly releaseWindowStartMs?: number | null | undefined;
   readonly observedAt: string;
 }): Record<string, unknown>[] {
-  const signalsByPr = new Map<number, PrReviewSignal[]>();
-  const releaseTimestamps = collectReviewSignalsFromRuns(input.rawRuns, signalsByPr);
-  collectReviewSignalsFromArtifacts(input.artifactRecords, signalsByPr);
+  const signalCtx: ReviewSignalContext = {
+    byPr: new Map<number, PrReviewSignal[]>(),
+    runIdToSha: new Map<string, string>(),
+  };
+  const releaseRuns = collectReviewSignalsFromRuns(input.rawRuns, signalCtx);
+  collectReviewSignalsFromArtifacts(input.artifactRecords, signalCtx);
 
-  const enriched = input.prEvents.map((ev) =>
-    enrichSinglePrMergeEvent(ev, signalsByPr, releaseTimestamps),
-  );
+  const releaseWindowStartMs =
+    input.releaseWindowStartMs === undefined
+      ? resolveDefaultReleaseWindowStartMs(input.rawRuns)
+      : input.releaseWindowStartMs;
+  const enrichCtx: EnrichPrContext = {
+    signalsByPr: signalCtx.byPr,
+    runIdToSha: signalCtx.runIdToSha,
+    releaseRuns,
+    mergeCommitMergedMs: buildMergeCommitIndex(input.prEvents),
+    releaseWindowStartMs,
+    defaultBranch: readTrimmed(input.defaultBranch) || "main",
+  };
+  const enriched = input.prEvents.map((ev) => enrichSinglePrMergeEvent(ev, enrichCtx));
 
   for (const demotion of input.snapshot?.unattendedMergeDemotions ?? []) {
     if (demotion.signal.toLowerCase() !== "silent-revert") continue;

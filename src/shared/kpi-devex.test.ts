@@ -226,3 +226,39 @@ test("deriveOuterLoopAdoption & summarizeOuterLoopAdoption reflect Wave 1A defau
   assert.equal(summary.telemetryScheduleCount, 1);
   assert.equal(summary.policyFileCount, 1);
 });
+
+test("computeKpiRollup merges latency evidence across separate PR records regardless of order", () => {
+  const mergeRecord = {
+    kind: "pr-merge",
+    repository: "acme/api",
+    prNumber: 77,
+    title: "feat: split release event",
+    mergedAt: "2026-12-20T09:00:00Z",
+    pushToApprovalMs: 300_000,
+    approvalToMergeMs: 600_000,
+    mergeToReleaseMs: null,
+    releasePending: true,
+    recordedAt: "2026-12-20T09:00:00Z",
+  };
+  const releaseRecord = {
+    kind: "release-deployment",
+    repository: "acme/api",
+    prNumber: 77,
+    releasedAt: "2026-12-20T09:45:00Z",
+    recordedAt: "2026-12-20T09:45:00Z",
+  };
+
+  for (const ordered of [
+    [mergeRecord, releaseRecord],
+    [releaseRecord, mergeRecord],
+  ]) {
+    const rollup = computeKpiRollup(ordered, { generatedAt: "2026-12-20T10:00:00Z" });
+    assert.equal(rollup.devexLatency.pushToApprovalMs.count, 1);
+    assert.equal(rollup.devexLatency.pushToApprovalMs.p50Ms, 300_000);
+    assert.equal(rollup.devexLatency.approvalToMergeMs.count, 1);
+    assert.equal(rollup.devexLatency.approvalToMergeMs.p50Ms, 600_000);
+    assert.equal(rollup.devexLatency.mergeToReleaseMs.count, 1);
+    assert.equal(rollup.devexLatency.mergeToReleaseMs.p50Ms, 45 * 60_000);
+    assert.equal(rollup.devexLatency.pendingReleaseCount, 0);
+  }
+});

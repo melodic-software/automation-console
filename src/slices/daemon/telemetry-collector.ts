@@ -297,6 +297,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       events: runEvents,
       runTimingById,
       rawRuns,
+      releaseWindowStartMs,
     } = await collectRepoWorkflowRunsWithTiming({
       client,
       owner: target.owner,
@@ -328,6 +329,8 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       artifactRecords: enriched,
       snapshot,
       repoKey,
+      defaultBranch: target.defaultBranch,
+      releaseWindowStartMs,
       observedAt: ctx.input.observedAt,
     });
     return [...enriched, ...runEvents, ...devexPrEvents];

@@ -212,6 +212,7 @@ function slimPullLabels(raw: unknown): unknown[] {
 
 function slimSingleClosedPull(pr: Record<string, unknown>): Record<string, unknown> {
   const head = asObj(pr.head);
+  const base = asObj(pr.base);
   const user = asObj(pr.user);
   return {
     number: pr.number,
@@ -219,6 +220,7 @@ function slimSingleClosedPull(pr: Record<string, unknown>): Record<string, unkno
     created_at: pr.created_at,
     updated_at: pr.updated_at,
     merged_at: pr.merged_at,
+    ...(typeof pr.merge_commit_sha === "string" ? { merge_commit_sha: pr.merge_commit_sha } : {}),
     ...(typeof pr.approved_at === "string" ? { approved_at: pr.approved_at } : {}),
     ...(typeof pr.first_green_review_at === "string"
       ? { first_green_review_at: pr.first_green_review_at }
@@ -227,6 +229,7 @@ function slimSingleClosedPull(pr: Record<string, unknown>): Record<string, unkno
     ...(typeof pr.review_rounds === "number" ? { review_rounds: pr.review_rounds } : {}),
     manual_intervention: pr.manual_intervention,
     head: head ? { ref: head.ref } : undefined,
+    base: base ? { ref: base.ref } : undefined,
     user: user ? { type: user.type, login: user.login } : undefined,
     labels: slimPullLabels(pr.labels),
   };

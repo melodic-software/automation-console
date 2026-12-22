@@ -61,6 +61,16 @@ function extractLabelNames(labels: unknown): string[] {
   return names;
 }
 
+function extractMergeProvenance(pr: Record<string, unknown>): Record<string, unknown> {
+  const base = asRecord(pr.base);
+  const baseBranch = typeof base?.ref === "string" ? base.ref.trim() : "";
+  const mergeCommitSha = typeof pr.merge_commit_sha === "string" ? pr.merge_commit_sha.trim() : "";
+  return {
+    ...(baseBranch ? { baseBranch } : {}),
+    ...(mergeCommitSha ? { mergeCommitSha } : {}),
+  };
+}
+
 function extractDirectDevExFields(
   pr: Record<string, unknown>,
   createdMs: number | null,
@@ -163,6 +173,7 @@ function appendSingleClosedPrEvents(
       explicitRevert,
       labeledRevert,
       fixForward: !reverted && isFixForwardTitle(title),
+      ...extractMergeProvenance(pr),
       ...extractDirectDevExFields(pr, createdMs, mergedMs),
       recordedAt: mergedAt,
     }),

@@ -123,6 +123,10 @@ test("enrichPrEventsWithDevExSignals correlates 3-phase latency, pending release
       path: ".github/workflows/release-tag.yml",
       status: "completed",
       conclusion: "success",
+      event: "push",
+      head_branch: "main",
+      head_sha: "merge-sha-10",
+      created_at: "2026-12-20T09:30:00Z",
       updated_at: "2026-12-20T09:45:00Z",
     },
     {
@@ -248,4 +252,147 @@ test("createTelemetryCollector ingests automation-evals-* ZIP artifacts and Repo
   assert.equal(rollup.evalBaselines.baselinePass, true);
   assert.equal(rollup.evalBaselines.casesEvaluated, 44);
   assert.equal(rollup.evalBaselines.lastRunAt, "2026-12-20T11:00:00Z");
+});
+
+test("enrichPrEventsWithDevExSignals deduplicates review rounds across rawRuns and artifacts sharing runId", () => {
+  const prEvents = [
+    {
+      kind: "pr-merge",
+      repository: "acme/app",
+      prNumber: 42,
+      createdAt: "2026-12-20T08:00:00Z",
+      mergedAt: "2026-12-20T09:00:00Z",
+      recordedAt: "2026-12-20T09:00:00Z",
+      autonomous: true,
+      reverted: false,
+    },
+  ];
+  const rawRuns = [
+    {
+      id: 5001,
+      path: ".github/workflows/on-pull-request-review.yml",
+      status: "completed",
+      conclusion: "success",
+      head_sha: "abc123def",
+      created_at: "2026-12-20T08:05:00Z",
+      updated_at: "2026-12-20T08:15:00Z",
+      pull_requests: [{ number: 42 }],
+    },
+  ];
+  const artifactRecords = [
+    {
+      kind: "lane-outcome",
+      repository: "acme/app",
+      lane: "code-review",
+      entityKind: "pr",
+      entityId: "42",
+      runId: "5001",
+      outcome: "success",
+      recordedAt: "2026-12-20T08:15:00Z",
+    },
+  ];
+
+  const enriched = enrichPrEventsWithDevExSignals({
+    prEvents,
+    rawRuns,
+    artifactRecords,
+    repoKey: "acme/app",
+    observedAt: "2026-12-20T10:00:00Z",
+  });
+  assert.equal(enriched[0]?.reviewRounds, 1);
+  const rollup = computeKpiRollup(enriched, { generatedAt: "2026-12-20T10:00:00Z" });
+  assert.equal(rollup.reviewRounds.reviewRoundsP50, 1);
+  assert.equal(rollup.reviewRounds.reviewRoundsP95, 1);
+});
+
+test("enrichPrEventsWithDevExSignals validates release ref/revision and leaves PRs older than the run window unknown", () => {
+  const prEvents = [
+    {
+      kind: "pr-merge",
+      repository: "acme/app",
+      prNumber: 1,
+      baseBranch: "main",
+      mergeCommitSha: "old-pr-sha",
+      createdAt: "2026-11-20T08:00:00Z",
+      mergedAt: "2026-11-20T09:00:00Z",
+      recordedAt: "2026-11-20T09:00:00Z",
+    },
+    {
+      kind: "pr-merge",
+      repository: "acme/app",
+      prNumber: 2,
+      baseBranch: "main",
+      mergeCommitSha: "sha-pr-2",
+      createdAt: "2026-12-20T08:00:00Z",
+      mergedAt: "2026-12-20T09:00:00Z",
+      recordedAt: "2026-12-20T09:00:00Z",
+    },
+    {
+      kind: "pr-merge",
+      repository: "acme/app",
+      prNumber: 3,
+      baseBranch: "main",
+      mergeCommitSha: "sha-pr-3",
+      createdAt: "2026-12-20T09:10:00Z",
+      mergedAt: "2026-12-20T09:20:00Z",
+      recordedAt: "2026-12-20T09:20:00Z",
+    },
+  ];
+
+  const rawRuns = [
+    {
+      id: 700,
+      path: ".github/workflows/deploy-prod.yml",
+      status: "completed",
+      conclusion: "success",
+      event: "push",
+      head_branch: "main",
+      head_sha: "earlier-commit",
+      created_at: "2026-12-20T08:50:00Z",
+      updated_at: "2026-12-20T09:05:00Z",
+    },
+    {
+      id: 701,
+      path: ".github/workflows/deploy-preview.yml",
+      status: "completed",
+      conclusion: "success",
+      event: "push",
+      head_branch: "feat/preview-branch",
+      head_sha: "preview-sha",
+      created_at: "2026-12-20T09:25:00Z",
+      updated_at: "2026-12-20T09:30:00Z",
+    },
+    {
+      id: 702,
+      path: ".github/workflows/release-prod.yml",
+      status: "completed",
+      conclusion: "success",
+      event: "push",
+      head_branch: "main",
+      head_sha: "sha-pr-2",
+      created_at: "2026-12-20T09:35:00Z",
+      updated_at: "2026-12-20T09:45:00Z",
+    },
+  ];
+
+  const enriched = enrichPrEventsWithDevExSignals({
+    prEvents,
+    rawRuns,
+    artifactRecords: [],
+    repoKey: "acme/app",
+    defaultBranch: "main",
+    releaseWindowStartMs: Date.parse("2026-12-20T08:50:00Z"),
+    observedAt: "2026-12-20T10:00:00Z",
+  });
+
+  assert.equal(enriched[0]?.mergeToReleaseMs, undefined);
+  assert.equal(enriched[0]?.releasePending, undefined);
+  assert.equal(enriched[1]?.mergeToReleaseMs, 45 * 60_000);
+  assert.equal(enriched[2]?.mergeToReleaseMs, null);
+  assert.equal(enriched[2]?.releasePending, true);
+
+  const rollup = computeKpiRollup(enriched, { generatedAt: "2026-12-20T10:00:00Z" });
+  assert.equal(rollup.devexLatency.mergeToReleaseMs.count, 1);
+  assert.equal(rollup.devexLatency.mergeToReleaseMs.p50Ms, 45 * 60_000);
+  assert.equal(rollup.devexLatency.pendingReleaseCount, 1);
 });

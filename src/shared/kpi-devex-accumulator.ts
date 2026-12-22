@@ -74,11 +74,16 @@ function readLabelNames(raw: unknown): string[] {
   return out;
 }
 
+function readIsoMs(iso: unknown): number | null {
+  if (typeof iso !== "string" || !iso.trim()) return null;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function readDiffMs(startIso: unknown, endIso: unknown): number | null {
-  if (typeof startIso !== "string" || typeof endIso !== "string") return null;
-  const start = Date.parse(startIso);
-  const end = Date.parse(endIso);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  const start = readIsoMs(startIso);
+  const end = readIsoMs(endIso);
+  if (start === null || end === null || end < start) return null;
   return end - start;
 }
 
@@ -132,6 +137,17 @@ interface ExtractedLatencySample {
   readonly atm: number | null;
   readonly mtr: number | null;
   readonly pendingRel: boolean;
+  readonly mergedMs: number | null;
+  readonly releasedMs: number | null;
+}
+
+interface PrLatencyState {
+  pta: number | null;
+  atm: number | null;
+  mtr: number | null;
+  pendingRel: boolean;
+  mergedMs: number | null;
+  releasedMs: number | null;
 }
 
 function extractLatencySample(ev: Record<string, unknown>): ExtractedLatencySample | null {
@@ -141,11 +157,47 @@ function extractLatencySample(ev: Record<string, unknown>): ExtractedLatencySamp
   const atm =
     readNonNegFinite(ev.approvalToMergeMs) ??
     readDiffMs(ev.approvedAt ?? ev.firstGreenReviewAt, ev.mergedAt);
-  const mtr = readNonNegFinite(ev.mergeToReleaseMs) ?? readDiffMs(ev.mergedAt, ev.releasedAt);
+  const mergedMs = readIsoMs(ev.mergedAt);
+  const releasedMs = readIsoMs(ev.releasedAt);
+  const mtr =
+    readNonNegFinite(ev.mergeToReleaseMs) ??
+    (mergedMs !== null && releasedMs !== null && releasedMs >= mergedMs
+      ? releasedMs - mergedMs
+      : null);
   const isFlaggedPending = typeof ev.releasePending === "boolean" && ev.releasePending;
   const pendingRel = isFlaggedPending || (mtr === null && ev.mergeToReleaseMs === null);
-  if (pta === null && atm === null && mtr === null && !pendingRel) return null;
-  return { pta, atm, mtr, pendingRel };
+  const hasAny =
+    pta !== null ||
+    atm !== null ||
+    mtr !== null ||
+    pendingRel ||
+    mergedMs !== null ||
+    releasedMs !== null;
+  if (!hasAny) return null;
+  return { pta, atm, mtr, pendingRel, mergedMs, releasedMs };
+}
+
+function resolveMergedReleaseLatency(
+  target: PrLatencyState,
+  sample: ExtractedLatencySample,
+): number | null {
+  if (sample.mtr !== null) return sample.mtr;
+  if (target.mtr !== null || target.mergedMs === null || target.releasedMs === null) return null;
+  return target.releasedMs >= target.mergedMs ? target.releasedMs - target.mergedMs : null;
+}
+
+function mergePrLatencySample(target: PrLatencyState, sample: ExtractedLatencySample): void {
+  target.pta ??= sample.pta;
+  target.atm ??= sample.atm;
+  target.mergedMs ??= sample.mergedMs;
+  target.releasedMs ??= sample.releasedMs;
+  const derivedMtr = resolveMergedReleaseLatency(target, sample);
+  if (derivedMtr !== null) {
+    target.mtr ??= derivedMtr;
+    target.pendingRel = false;
+  } else if (target.mtr === null && sample.pendingRel) {
+    target.pendingRel = true;
+  }
 }
 
 export interface DevExRollupResult {
@@ -157,11 +209,11 @@ export interface DevExRollupResult {
 
 /** Create a pure stateful accumulator for empirical DevEx & outer-loop metrics. */
 export function createDevExAccumulator() {
-  const pushToApproval: number[] = [];
-  const approvalToMerge: number[] = [];
-  const mergeToRelease: number[] = [];
-  const seenLatencyPrs = new Set<string>();
-  let pendingReleaseCount = 0;
+  const anonPushToApproval: number[] = [];
+  const anonApprovalToMerge: number[] = [];
+  const anonMergeToRelease: number[] = [];
+  const latencyByPr = new Map<string, PrLatencyState>();
+  let anonPendingReleaseCount = 0;
 
   const allReviewRounds: number[] = [];
   const roundsByRepo = new Map<string, number[]>();
@@ -187,13 +239,44 @@ export function createDevExAccumulator() {
     if (!sample) return;
     const prKey = readPrKey(ev, readRepoName(ev));
     if (prKey) {
-      if (seenLatencyPrs.has(prKey)) return;
-      seenLatencyPrs.add(prKey);
+      let state = latencyByPr.get(prKey);
+      if (!state) {
+        state = {
+          pta: null,
+          atm: null,
+          mtr: null,
+          pendingRel: false,
+          mergedMs: null,
+          releasedMs: null,
+        };
+        latencyByPr.set(prKey, state);
+      }
+      mergePrLatencySample(state, sample);
+      return;
     }
-    if (sample.pta !== null) pushToApproval.push(sample.pta);
-    if (sample.atm !== null) approvalToMerge.push(sample.atm);
-    if (sample.mtr !== null) mergeToRelease.push(sample.mtr);
-    else if (sample.pendingRel) pendingReleaseCount += 1;
+    if (sample.pta !== null) anonPushToApproval.push(sample.pta);
+    if (sample.atm !== null) anonApprovalToMerge.push(sample.atm);
+    if (sample.mtr !== null) anonMergeToRelease.push(sample.mtr);
+    else if (sample.pendingRel) anonPendingReleaseCount += 1;
+  }
+
+  function finalizeDevExLatency(percentile: PercentileFn): KpiDevExLatency {
+    const pushToApproval = [...anonPushToApproval];
+    const approvalToMerge = [...anonApprovalToMerge];
+    const mergeToRelease = [...anonMergeToRelease];
+    let pendingReleaseCount = anonPendingReleaseCount;
+    for (const state of latencyByPr.values()) {
+      if (state.pta !== null) pushToApproval.push(state.pta);
+      if (state.atm !== null) approvalToMerge.push(state.atm);
+      if (state.mtr !== null) mergeToRelease.push(state.mtr);
+      else if (state.pendingRel) pendingReleaseCount += 1;
+    }
+    return Object.freeze({
+      pushToApprovalMs: buildPhaseStats(pushToApproval, percentile),
+      approvalToMergeMs: buildPhaseStats(approvalToMerge, percentile),
+      mergeToReleaseMs: buildPhaseStats(mergeToRelease, percentile),
+      pendingReleaseCount,
+    });
   }
 
   function recordReviewRoundsSample(ev: Record<string, unknown>): void {
@@ -295,12 +378,7 @@ export function createDevExAccumulator() {
     },
     finalize(percentile: PercentileFn): DevExRollupResult {
       return {
-        devexLatency: Object.freeze({
-          pushToApprovalMs: buildPhaseStats(pushToApproval, percentile),
-          approvalToMergeMs: buildPhaseStats(approvalToMerge, percentile),
-          mergeToReleaseMs: buildPhaseStats(mergeToRelease, percentile),
-          pendingReleaseCount,
-        }),
+        devexLatency: finalizeDevExLatency(percentile),
         reviewRounds: finalizeReviewRounds(percentile),
         postMergeRevert: finalizeRevertBuckets(totals, revertsByRepo, revertsByWindow),
         evalBaselines: evalAcc.finalize(),
