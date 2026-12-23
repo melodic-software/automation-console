@@ -119,3 +119,7 @@ export function parseSemanticClassifierConfig(raw, pathPrefix, rejections, base)
         allowScopeDeltaCarryForward: readOptionalBoolean(raw, "allowScopeDeltaCarryForward", scPath, rejections) ?? fallback.allowScopeDeltaCarryForward,
     });
 }
+export function resolveSemanticClassifierConfig(config) {
+    return (config.execution.stages["merge-risk"]?.semanticClassifier ??
+        config.stages["merge-risk"]?.semanticClassifier);
+}
