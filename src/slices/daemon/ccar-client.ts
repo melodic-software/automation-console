@@ -101,6 +101,7 @@ export function createCcarClient(options: CcarClientOptions): CcarClient | null 
         method: "GET",
         headers: buildRequestHeaders(lastEtag),
         signal: controller.signal,
+        redirect: "error",
       });
       if (response.status === 304) return buildCached304Snapshot(observedAt);
       if (!response.ok) {

@@ -201,6 +201,9 @@ export function parseHilSession(data) {
     allowedIssueFields: data.allowedIssueFields ?? {},
     failoverWorkflow: typeof data.failoverWorkflow === "string" ? data.failoverWorkflow : "",
     failoverRepository: typeof data.failoverRepository === "string" ? data.failoverRepository : "",
+    failoverTargetTiers: Array.isArray(data.failoverTargetTiers) ? data.failoverTargetTiers : [],
+    failoverRollbackTier:
+      typeof data.failoverRollbackTier === "string" ? data.failoverRollbackTier : "",
   };
 }
 
@@ -224,7 +227,15 @@ export function readPrefillButtonOpts(btn) {
   };
 }
 
-export function buildFailoverDispatchRequest(btn, sessionState, fallbackRepo, selectedTier) {
+function resolveFailoverTarget(btn, action, sessionState, selectedTier) {
+  const rollbackTier =
+    btn.getAttribute("data-hil-rollback-tier") || sessionState.failoverRollbackTier || "tier-0";
+  if (action === "rollback") return rollbackTier;
+  const trimmed = String(selectedTier ?? "").trim();
+  return trimmed || sessionState.failoverTargetTiers?.[0] || "tier-1";
+}
+
+export function buildFailoverDispatchRequest(btn, sessionState, opts = {}) {
   const action = btn.getAttribute("data-hil-failover-action") ?? "";
   if (action !== "failover" && action !== "rollback") return null;
   const workflow =
@@ -232,21 +243,23 @@ export function buildFailoverDispatchRequest(btn, sessionState, fallbackRepo, se
   const repository =
     btn.getAttribute("data-hil-failover-repo") ||
     sessionState.failoverRepository ||
-    fallbackRepo ||
+    opts.fallbackRepo ||
     sessionState.allowedRepositories[0] ||
     "";
   if (!workflow || !repository) return null;
-  const tier = action === "rollback" ? "hosted-x64" : selectedTier || "slim";
+  const targetTier = resolveFailoverTarget(btn, action, sessionState, opts.selectedTier);
+  const overrideReason = String(opts.overrideReason ?? "").trim() || `hil-${action}-console`;
+  const dryRun = Boolean(opts.dryRun);
   return {
-    summary: `Dispatch ${workflow} (${action} -> ${tier}) on ${repository}?`,
+    summary: `Dispatch ${workflow} (${action} -> ${targetTier}${dryRun ? ", dry-run" : ""}) on ${repository}?`,
     payload: {
       repository,
       workflow,
       ref: "main",
       inputs: {
-        action,
-        tier,
-        reason: `hil-${action}-console`,
+        "target-tier": targetTier,
+        "override-reason": overrideReason,
+        "dry-run": dryRun ? "true" : "false",
       },
     },
   };

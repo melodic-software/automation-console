@@ -8,13 +8,12 @@ import type { MetricTone } from "./formatters.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderBadge } from "./ui-primitives.ts";
 
-const FAILOVER_TARGET_TIERS: readonly { readonly value: string; readonly label: string }[] =
-  Object.freeze([
-    { value: "slim", label: "Slim (ubuntu-slim)" },
-    { value: "arm", label: "ARM (ubuntu-24.04-arm)" },
-    { value: "self-hosted", label: "Self-hosted" },
-    { value: "hosted-x64", label: "Standard Linux x64" },
-  ]);
+const DEFAULT_FAILOVER_TARGET_TIERS: readonly string[] = Object.freeze([
+  "tier-1",
+  "tier-2",
+  "tier-3",
+]);
+const DEFAULT_FAILOVER_ROLLBACK_TIER = "tier-0";
 
 function tierTone(tier: RunnerFailoverTier): MetricTone {
   if (tier === "slim" || tier === "arm" || tier === "self-hosted") return "ok";
@@ -50,13 +49,19 @@ function renderFailoverQuickActions(orgVars: OrgVariablesSummary, hilEnabled: bo
   const repoAttr = orgVars.failoverRepository
     ? ` data-hil-failover-repo="${esc(orgVars.failoverRepository)}"`
     : "";
-  const tierOpts = FAILOVER_TARGET_TIERS.map(
-    (item) => `<option value="${esc(item.value)}">${esc(item.label)}</option>`,
-  ).join("");
+  const tiers = orgVars.failoverTargetTiers?.length
+    ? orgVars.failoverTargetTiers
+    : DEFAULT_FAILOVER_TARGET_TIERS;
+  const rollbackTier = orgVars.failoverRollbackTier?.trim() || DEFAULT_FAILOVER_ROLLBACK_TIER;
+  const defaultTarget = tiers[0] ?? "tier-1";
+  const tierOpts = tiers.map((tierId) => `<option value="${esc(tierId)}"></option>`).join("");
   return `<div class="hil-row" data-hil-failover-controls>
-    <label>Target tier<select id="hil-failover-tier" class="field-select">${tierOpts}</select></label>
+    <label>Target tier<input id="hil-failover-tier" class="field-input" type="text" list="hil-failover-tier-list" value="${esc(defaultTarget)}" maxlength="64"></label>
+    <datalist id="hil-failover-tier-list">${tierOpts}</datalist>
+    <label>Override reason<input id="hil-failover-reason" class="field-input" type="text" placeholder="e.g. budget-threshold" maxlength="200"></label>
+    <label class="switch-row"><input id="hil-failover-dry-run" type="checkbox"><span>Dry run</span></label>
     <button type="button" id="hil-failover-btn" class="btn btn-primary btn-sm" data-hil-failover-action="failover" data-hil-failover-workflow="${esc(workflow)}"${repoAttr}>1-Click Failover</button>
-    <button type="button" id="hil-rollback-btn" class="btn btn-secondary btn-sm" data-hil-failover-action="rollback" data-hil-failover-workflow="${esc(workflow)}"${repoAttr}>1-Click Rollback</button>
+    <button type="button" id="hil-rollback-btn" class="btn btn-secondary btn-sm" data-hil-failover-action="rollback" data-hil-failover-workflow="${esc(workflow)}" data-hil-rollback-tier="${esc(rollbackTier)}"${repoAttr}>1-Click Rollback</button>
     <span class="field-hint">Dispatches <code>${esc(workflow)}</code> via guarded <code>POST /api/hil/dispatch</code>.</span>
   </div>`;
 }

@@ -66,6 +66,8 @@ export function createDaemonObservabilityCollector(params: {
     prefixes: options.orgVariablePrefixes,
     failoverWorkflow: options.failoverWorkflow,
     failoverRepository: options.failoverRepository,
+    failoverTargetTiers: options.failoverTargetTiers,
+    failoverRollbackTier: options.failoverRollbackTier,
     onWarning,
   });
   const ccarClient = createCcarClient({

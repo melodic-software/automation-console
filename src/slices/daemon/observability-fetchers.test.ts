@@ -167,7 +167,9 @@ test("validateLoopbackCcarUrl strictly enforces loopback hosts and createCcarCli
   assert.equal(createCcarClient({ url: undefined }), null);
 
   let failNext = false;
+  const observedRedirects: (RequestRedirect | undefined)[] = [];
   const fetchImpl: typeof fetch = async (_input, init) => {
+    observedRedirects.push(init?.redirect);
     if (failNext) throw new Error("ECONNREFUSED");
     const headers = new Headers(init?.headers);
     if (headers.get("if-none-match") === '"ccar-etag"') {
@@ -235,4 +237,5 @@ test("validateLoopbackCcarUrl strictly enforces loopback hosts and createCcarCli
   const s3 = await client.fetchStatus("2026-12-23T12:02:00Z");
   assert.equal(s3.available, false);
   assert.match(s3.error ?? "", /ECONNREFUSED/u);
+  assert.deepEqual(observedRedirects, ["error", "error", "error"]);
 });

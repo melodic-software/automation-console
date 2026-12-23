@@ -39,6 +39,8 @@ export interface LiveDaemonInputs extends ScopeOptionsInput {
   readonly orgVariablePrefixes?: readonly string[] | undefined;
   readonly failoverWorkflow?: string | undefined;
   readonly failoverRepository?: string | undefined;
+  readonly failoverTargetTiers?: readonly string[] | undefined;
+  readonly failoverRollbackTier?: string | undefined;
   readonly ccarUrl?: string | undefined;
   readonly cacheFilePath?: string | null | undefined;
 }
@@ -97,6 +99,8 @@ export function buildSharedDaemonOptions(opts: LiveDaemonInputs): MonitorDaemonO
       orgVariablePrefixes: opts.orgVariablePrefixes,
       failoverWorkflow: opts.failoverWorkflow,
       failoverRepository: opts.failoverRepository,
+      failoverTargetTiers: opts.failoverTargetTiers,
+      failoverRollbackTier: opts.failoverRollbackTier,
       ccarUrl: opts.ccarUrl,
     }),
   };

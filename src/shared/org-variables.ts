@@ -57,6 +57,8 @@ export interface OrgVariablesSummary {
   readonly safetyBrakes: readonly SafetyBrakeEntry[];
   readonly failoverWorkflow?: string | undefined;
   readonly failoverRepository?: string | undefined;
+  readonly failoverTargetTiers?: readonly string[] | undefined;
+  readonly failoverRollbackTier?: string | undefined;
   readonly fromCache?: boolean | undefined;
 }
 
@@ -68,6 +70,8 @@ export interface SummarizeOrgVariablesInput {
   readonly runnerRolePrefix?: string | undefined;
   readonly failoverWorkflow?: string | undefined;
   readonly failoverRepository?: string | undefined;
+  readonly failoverTargetTiers?: readonly string[] | undefined;
+  readonly failoverRollbackTier?: string | undefined;
   readonly fromCache?: boolean | undefined;
 }
 
@@ -192,6 +196,10 @@ export function summarizeOrgVariables(input: SummarizeOrgVariablesInput): OrgVar
     safetyBrakes: Object.freeze(safetyBrakes),
     ...(input.failoverWorkflow ? { failoverWorkflow: input.failoverWorkflow } : {}),
     ...(input.failoverRepository ? { failoverRepository: input.failoverRepository } : {}),
+    ...(input.failoverTargetTiers?.length
+      ? { failoverTargetTiers: Object.freeze([...input.failoverTargetTiers]) }
+      : {}),
+    ...(input.failoverRollbackTier ? { failoverRollbackTier: input.failoverRollbackTier } : {}),
     ...(input.fromCache === undefined ? {} : { fromCache: input.fromCache }),
   });
 }

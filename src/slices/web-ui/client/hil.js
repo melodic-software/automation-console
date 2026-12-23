@@ -335,12 +335,13 @@ function handleSignalSubmit(form) {
 }
 
 function handleFailoverButtonClick(failoverBtn) {
-  const req = buildFailoverDispatchRequest(
-    failoverBtn,
-    sessionState,
-    fieldValue("hil-dispatch-repo") ?? "",
-    fieldValue("hil-failover-tier") ?? "slim",
-  );
+  const dryRunEl = byId("hil-failover-dry-run");
+  const req = buildFailoverDispatchRequest(failoverBtn, sessionState, {
+    fallbackRepo: fieldValue("hil-dispatch-repo") ?? "",
+    selectedTier: fieldValue("hil-failover-tier") ?? "",
+    overrideReason: fieldValue("hil-failover-reason") ?? "",
+    dryRun: dryRunEl instanceof HTMLInputElement && dryRunEl.checked,
+  });
   if (!req) return;
   requestConfirmation(req.summary, () => {
     void submitHilRequest("/api/hil/dispatch", req.payload, failoverBtn.id);

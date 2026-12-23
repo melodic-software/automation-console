@@ -193,7 +193,7 @@ function classifyItemVisibility(
   if (item.visibility === "private" || item.visibility === "internal") return "private";
   if (item.visibility === "public") return "public";
   const hasVisibilityLookup = visibilityByKey !== undefined && visibilityByKey.size > 0;
-  if (!hasVisibilityLookup) return "private";
+  if (!hasVisibilityLookup) return "unknown";
   const matched =
     visibilityByKey.get(repoKey.toLowerCase()) ??
     visibilityByKey.get((item.repositoryName ?? "").trim().toLowerCase());

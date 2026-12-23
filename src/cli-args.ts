@@ -121,6 +121,8 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       "org-var-prefix": { type: "string", multiple: true },
       "failover-workflow": { type: "string" },
       "failover-repo": { type: "string" },
+      "failover-tier": { type: "string", multiple: true },
+      "rollback-tier": { type: "string" },
       "ccar-url": { type: "string" },
       once: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },

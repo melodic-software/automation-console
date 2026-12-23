@@ -184,6 +184,8 @@ async function serveStaticDashboard(
       hilRepos: opts.hilRepos,
       failoverWorkflow: opts.failoverWorkflow,
       failoverRepository: opts.failoverRepository,
+      failoverTargetTiers: opts.failoverTargetTiers,
+      failoverRollbackTier: opts.failoverRollbackTier,
     }),
   });
   const payload = {

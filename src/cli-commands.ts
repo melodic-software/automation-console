@@ -160,6 +160,16 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "Target repository (owner/repo) for 1-click HIL failover/rollback workflow dispatch",
     "<owner/repo>",
   ),
+  "failover-tier": opt(
+    "--failover-tier",
+    "Configurable target tier ID for 1-click HIL failover dispatch (repeatable)",
+    "<tier>",
+  ),
+  "rollback-tier": opt(
+    "--rollback-tier",
+    "Configurable rollback target tier ID for 1-click HIL rollback dispatch",
+    "<tier>",
+  ),
   "ccar-url": opt(
     "--ccar-url",
     "Optional loopback-only URL (127.0.0.1 / ::1 / localhost) for read-only ccar /api/status card",
@@ -205,6 +215,8 @@ const LIVE_SERVER_OPTIONS = [
   "org-var-prefix",
   "failover-workflow",
   "failover-repo",
+  "failover-tier",
+  "rollback-tier",
   "ccar-url",
   "once",
 ] as const;

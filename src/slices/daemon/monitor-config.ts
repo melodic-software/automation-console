@@ -68,6 +68,8 @@ export interface MonitorDaemonOptions {
   readonly orgVariablePrefixes?: readonly string[];
   readonly failoverWorkflow?: string;
   readonly failoverRepository?: string;
+  readonly failoverTargetTiers?: readonly string[];
+  readonly failoverRollbackTier?: string;
   readonly ccarUrl?: string;
   readonly cacheFilePath?: string | null;
   readonly maxColdArtifactsPerRepo?: number;
@@ -122,6 +124,8 @@ export interface LoadedMonitorConfig {
   readonly orgVariablePrefixes?: readonly string[];
   readonly failoverWorkflow?: string;
   readonly failoverRepository?: string;
+  readonly failoverTargetTiers?: readonly string[];
+  readonly failoverRollbackTier?: string;
   readonly ccarUrl?: string;
 }
 
@@ -146,6 +150,8 @@ const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "orgVariablePrefixes",
   "failoverWorkflow",
   "failoverRepository",
+  "failoverTargetTiers",
+  "failoverRollbackTier",
   "ccarUrl",
 ]);
 
@@ -320,6 +326,8 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   const orgVariablePrefixes = readOptionalStringList(parsed, "orgVariablePrefixes");
   const failoverWorkflow = readOptionalNonEmptyString(parsed, "failoverWorkflow");
   const failoverRepository = readOptionalNonEmptyString(parsed, "failoverRepository");
+  const failoverTargetTiers = readOptionalStringList(parsed, "failoverTargetTiers");
+  const failoverRollbackTier = readOptionalNonEmptyString(parsed, "failoverRollbackTier");
   const rawCcarUrl = readOptionalNonEmptyString(parsed, "ccarUrl");
   const ccarUrl = rawCcarUrl === undefined ? undefined : validateLoopbackCcarUrl(rawCcarUrl);
   if (since !== undefined && !Number.isFinite(Date.parse(since))) {
@@ -348,6 +356,8 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
       orgVariablePrefixes,
       failoverWorkflow,
       failoverRepository,
+      failoverTargetTiers,
+      failoverRollbackTier,
       ccarUrl,
     }),
   });

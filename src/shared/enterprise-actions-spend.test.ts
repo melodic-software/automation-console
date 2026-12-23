@@ -142,6 +142,34 @@ test("computeEnterpriseActionsSpend filters private repos, splits SKUs, tracks n
   assert.equal(summary.topPrivateRepos[0]?.repository, "acme-org/private-api");
 });
 
+test("computeEnterpriseActionsSpend routes items without known visibility into unclassifiedGrossUsd when visibility map is empty", () => {
+  const summary = computeEnterpriseActionsSpend({
+    enterprise: "acme-ent",
+    year: 2026,
+    month: 12,
+    observedAt: "2026-12-11T00:00:00Z",
+    monthlyBudgetUsd: 300,
+    repoVisibilityByKey: new Map(),
+    items: [
+      {
+        product: "actions",
+        sku: "Actions Linux",
+        quantity: 5000,
+        unitType: "Minutes",
+        grossAmount: 817,
+        discountAmount: 817,
+        netAmount: 0,
+        organizationName: "acme-org",
+        repositoryName: "unknown-public-repo",
+      },
+    ],
+  });
+
+  assert.equal(summary.privateMtdGrossUsd, 0);
+  assert.equal(summary.unclassifiedGrossUsd, 817);
+  assert.equal(summary.warningLevel, "ok");
+});
+
 test("resolveBudgetWarningLevel and classifyActionsRunnerSku honor >=75%, >=85%, and >=92% thresholds", () => {
   assert.equal(resolveBudgetWarningLevel(74.9), "ok");
   assert.equal(resolveBudgetWarningLevel(75), "warn");

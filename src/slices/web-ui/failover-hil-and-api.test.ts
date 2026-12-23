@@ -25,9 +25,15 @@ interface HilValidationClientMod {
       readonly allowedRepositories: readonly string[];
       readonly failoverWorkflow: string;
       readonly failoverRepository: string;
+      readonly failoverTargetTiers?: readonly string[];
+      readonly failoverRollbackTier?: string;
     },
-    fallbackRepo: string,
-    selectedTier: string,
+    opts?: {
+      readonly fallbackRepo?: string;
+      readonly selectedTier?: string;
+      readonly overrideReason?: string;
+      readonly dryRun?: boolean;
+    },
   ) => FailoverDispatchRequest | null;
 }
 
@@ -96,6 +102,8 @@ test("web-ui exposes observability state on /api/state and /api/status and route
       allowedRepositories: ["acme-org/ci-control"],
       failoverWorkflow: "on-ci-budget-failover.yml",
       failoverRepository: "acme-org/ci-control",
+      failoverTargetTiers: ["tier-1", "tier-2"],
+      failoverRollbackTier: "tier-0",
       mutationClient: {
         dispatchWorkflow: async (params) => {
           dispatched.push(params);
@@ -125,6 +133,8 @@ test("web-ui exposes observability state on /api/state and /api/status and route
     const sessionBody = (await sessionRes.json()) as Record<string, unknown>;
     assert.equal(sessionBody.failoverWorkflow, "on-ci-budget-failover.yml");
     assert.equal(sessionBody.failoverRepository, "acme-org/ci-control");
+    assert.deepEqual(sessionBody.failoverTargetTiers, ["tier-1", "tier-2"]);
+    assert.equal(sessionBody.failoverRollbackTier, "tier-0");
     assert.ok(
       Array.isArray(sessionBody.allowedWorkflows) &&
         sessionBody.allowedWorkflows.includes("on-ci-budget-failover.yml"),
@@ -137,7 +147,11 @@ test("web-ui exposes observability state on /api/state and /api/status and route
         repository: "acme-org/ci-control",
         workflow: "on-ci-budget-failover.yml",
         ref: "main",
-        inputs: { action: "failover", tier: "slim", reason: "budget-85pct" },
+        inputs: {
+          "target-tier": "tier-1",
+          "override-reason": "budget-85pct",
+          "dry-run": "false",
+        },
       }),
     });
     assert.equal(noCsrfRes.status, 403);
@@ -153,14 +167,19 @@ test("web-ui exposes observability state on /api/state and /api/status and route
         repository: "acme-org/ci-control",
         workflow: "on-ci-budget-failover.yml",
         ref: "main",
-        inputs: { action: "failover", tier: "slim", reason: "budget-85pct" },
+        inputs: {
+          "target-tier": "tier-1",
+          "override-reason": "budget-85pct",
+          "dry-run": "false",
+        },
       }),
     });
     assert.equal(failoverRes.status, 202);
     assert.equal(dispatched.length, 1);
     assert.equal(dispatched[0]?.workflow, "on-ci-budget-failover.yml");
-    assert.equal(dispatched[0]?.inputs.action, "failover");
-    assert.equal(dispatched[0]?.inputs.tier, "slim");
+    assert.equal(dispatched[0]?.inputs["target-tier"], "tier-1");
+    assert.equal(dispatched[0]?.inputs["override-reason"], "budget-85pct");
+    assert.equal(dispatched[0]?.inputs["dry-run"], "false");
 
     const rollbackRes = await fetch(`${server.url}/api/hil/dispatch`, {
       method: "POST",
@@ -173,21 +192,26 @@ test("web-ui exposes observability state on /api/state and /api/status and route
         repository: "acme-org/ci-control",
         workflow: "on-ci-budget-failover.yml",
         ref: "main",
-        inputs: { action: "rollback", tier: "hosted-x64", reason: "recovered" },
+        inputs: {
+          "target-tier": "tier-0",
+          "override-reason": "recovered",
+          "dry-run": "false",
+        },
       }),
     });
     assert.equal(rollbackRes.status, 202);
     assert.equal(dispatched.length, 2);
-    assert.equal(dispatched[1]?.inputs.action, "rollback");
+    assert.equal(dispatched[1]?.inputs["target-tier"], "tier-0");
+    assert.equal(dispatched[1]?.inputs["override-reason"], "recovered");
   } finally {
     await server.close();
   }
 });
 
-test("buildFailoverDispatchRequest constructs failover and rollback payloads for POST /api/hil/dispatch", async () => {
+test("buildFailoverDispatchRequest constructs on-ci-budget-failover.yml inputs for POST /api/hil/dispatch", async () => {
   const modPath = "./client/hil-validation.js";
   const { buildFailoverDispatchRequest } = (await import(modPath)) as HilValidationClientMod;
-  const fakeBtn = {
+  const fakeFailoverBtn = {
     getAttribute(name: string): string | null {
       const attrs: Record<string, string> = {
         "data-hil-failover-action": "failover",
@@ -197,15 +221,46 @@ test("buildFailoverDispatchRequest constructs failover and rollback payloads for
       return attrs[name] ?? null;
     },
   };
+  const fakeRollbackBtn = {
+    getAttribute(name: string): string | null {
+      const attrs: Record<string, string> = {
+        "data-hil-failover-action": "rollback",
+        "data-hil-failover-workflow": "on-ci-budget-failover.yml",
+        "data-hil-failover-repo": "acme-org/ci-control",
+        "data-hil-rollback-tier": "tier-0",
+      };
+      return attrs[name] ?? null;
+    },
+  };
   const session = {
     allowedRepositories: ["acme-org/ci-control"],
     failoverWorkflow: "on-ci-budget-failover.yml",
     failoverRepository: "acme-org/ci-control",
+    failoverTargetTiers: ["tier-1", "tier-2"],
+    failoverRollbackTier: "tier-0",
   };
-  const req = buildFailoverDispatchRequest(fakeBtn, session, "", "arm");
-  assert.ok(req);
-  assert.equal(req.payload.repository, "acme-org/ci-control");
-  assert.equal(req.payload.workflow, "on-ci-budget-failover.yml");
-  assert.equal(req.payload.inputs.action, "failover");
-  assert.equal(req.payload.inputs.tier, "arm");
+  const failoverReq = buildFailoverDispatchRequest(fakeFailoverBtn, session, {
+    selectedTier: "tier-2",
+    overrideReason: "budget-watch",
+    dryRun: true,
+  });
+  assert.ok(failoverReq);
+  assert.equal(failoverReq.payload.repository, "acme-org/ci-control");
+  assert.equal(failoverReq.payload.workflow, "on-ci-budget-failover.yml");
+  assert.deepEqual(failoverReq.payload.inputs, {
+    "target-tier": "tier-2",
+    "override-reason": "budget-watch",
+    "dry-run": "true",
+  });
+
+  const rollbackReq = buildFailoverDispatchRequest(fakeRollbackBtn, session, {
+    overrideReason: "monthly-reset",
+    dryRun: false,
+  });
+  assert.ok(rollbackReq);
+  assert.deepEqual(rollbackReq.payload.inputs, {
+    "target-tier": "tier-0",
+    "override-reason": "monthly-reset",
+    "dry-run": "false",
+  });
 });

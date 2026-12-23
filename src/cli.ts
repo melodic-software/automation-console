@@ -87,6 +87,8 @@ interface CliExecutionContext {
   readonly orgVariablePrefixes: readonly string[] | undefined;
   readonly failoverWorkflow: string | undefined;
   readonly failoverRepository: string | undefined;
+  readonly failoverTargetTiers: readonly string[] | undefined;
+  readonly failoverRollbackTier: string | undefined;
   readonly ccarUrl: string | undefined;
   readonly resolveCollection: () => ReturnType<typeof resolveCollectionConfig>;
   readonly log: (line: string) => void;
@@ -114,6 +116,10 @@ function resolveObservabilityCliOptions(
       : fileConfig.orgVariablePrefixes,
     failoverWorkflow: values["failover-workflow"]?.trim() || fileConfig.failoverWorkflow,
     failoverRepository: values["failover-repo"]?.trim() || fileConfig.failoverRepository,
+    failoverTargetTiers: values["failover-tier"]?.length
+      ? collectUniqueStrings(values["failover-tier"])
+      : fileConfig.failoverTargetTiers,
+    failoverRollbackTier: values["rollback-tier"]?.trim() || fileConfig.failoverRollbackTier,
     ccarUrl: values["ccar-url"]?.trim()
       ? validateLoopbackCcarUrl(values["ccar-url"])
       : fileConfig.ccarUrl,
@@ -279,6 +285,8 @@ function buildLiveServerSharedOptions(ctx: CliExecutionContext) {
       orgVariablePrefixes: ctx.orgVariablePrefixes,
       failoverWorkflow: ctx.failoverWorkflow,
       failoverRepository: ctx.failoverRepository,
+      failoverTargetTiers: ctx.failoverTargetTiers,
+      failoverRollbackTier: ctx.failoverRollbackTier,
       ccarUrl: ctx.ccarUrl,
       cacheFilePath: ctx.runtime.cacheFilePath,
       lifecycleEventsPath: ctx.values["events-file"] || undefined,

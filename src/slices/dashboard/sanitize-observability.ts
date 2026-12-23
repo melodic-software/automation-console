@@ -190,6 +190,8 @@ export function sanitizeOrgVariables(
       : "unknown";
   const failoverWorkflow = optTrimmed(raw.failoverWorkflow);
   const failoverRepository = optTrimmed(raw.failoverRepository);
+  const failoverTargetTiers = toStrArray(raw.failoverTargetTiers);
+  const failoverRollbackTier = optTrimmed(raw.failoverRollbackTier);
   return Object.freeze({
     org,
     observedAt: optTrimmed(raw.observedAt) ?? fallbackObservedAt,
@@ -200,6 +202,8 @@ export function sanitizeOrgVariables(
     safetyBrakes: sanitizeSafetyBrakes(raw.safetyBrakes),
     ...(failoverWorkflow ? { failoverWorkflow } : {}),
     ...(failoverRepository ? { failoverRepository } : {}),
+    ...(failoverTargetTiers.length > 0 ? { failoverTargetTiers } : {}),
+    ...(failoverRollbackTier ? { failoverRollbackTier } : {}),
     ...(typeof raw.fromCache === "boolean" ? { fromCache: raw.fromCache } : {}),
   });
 }

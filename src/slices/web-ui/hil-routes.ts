@@ -84,6 +84,12 @@ export function handleSessionGet(req: http.IncomingMessage, ctx: HilHandlerConte
     allowedIssueFields: resolveAllowedIssueFields(ctx.hil),
     ...(ctx.hil?.failoverWorkflow ? { failoverWorkflow: ctx.hil.failoverWorkflow } : {}),
     ...(ctx.hil?.failoverRepository ? { failoverRepository: ctx.hil.failoverRepository } : {}),
+    ...(ctx.hil?.failoverTargetTiers?.length
+      ? { failoverTargetTiers: ctx.hil.failoverTargetTiers }
+      : {}),
+    ...(ctx.hil?.failoverRollbackTier
+      ? { failoverRollbackTier: ctx.hil.failoverRollbackTier }
+      : {}),
   });
 }
 

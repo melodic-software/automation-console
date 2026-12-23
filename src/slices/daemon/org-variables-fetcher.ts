@@ -15,6 +15,8 @@ export interface OrgVariablesFetcherOptions {
   readonly runnerRolePrefix?: string | undefined;
   readonly failoverWorkflow?: string | undefined;
   readonly failoverRepository?: string | undefined;
+  readonly failoverTargetTiers?: readonly string[] | undefined;
+  readonly failoverRollbackTier?: string | undefined;
   readonly onWarning?: ((repository: string, message: string) => void) | undefined;
 }
 
@@ -45,6 +47,12 @@ export function createOrgVariablesFetcher(
         ...(options.runnerRolePrefix ? { runnerRolePrefix: options.runnerRolePrefix } : {}),
         ...(options.failoverWorkflow ? { failoverWorkflow: options.failoverWorkflow } : {}),
         ...(options.failoverRepository ? { failoverRepository: options.failoverRepository } : {}),
+        ...(options.failoverTargetTiers?.length
+          ? { failoverTargetTiers: options.failoverTargetTiers }
+          : {}),
+        ...(options.failoverRollbackTier
+          ? { failoverRollbackTier: options.failoverRollbackTier }
+          : {}),
         fromCache: response.fromCache,
       });
       return lastSummary;
