@@ -2,6 +2,7 @@
  * Read-only HTTP handlers for `/api/runs`, `/api/runs/:id/transcript`, and `/api/runs/:id/result`.
  */
 
+import { JSON_TYPE } from "./http-errors.ts";
 import {
   collectLifecycleEventsForRun,
   parseValidRunId,
@@ -23,6 +24,7 @@ import {
 import { scrubSecrets } from "./secret-scrub.ts";
 import {
   collectSpansForRun,
+  type FetchRunJobs,
   type RemoteRunJobInfo,
   resolveRunDataSource,
   resolveRunRepository,
@@ -34,9 +36,7 @@ import { synthesizeTranscriptLines } from "./snapshot-run-transcript.ts";
 export { parseValidRunId, RUN_ID_PATTERN, type RunArtifactsOptions };
 
 interface RunArtifactsAsyncOptions extends RunArtifactsOptions {
-  readonly fetchRunJobs?:
-    | ((repository: string, runId: string) => Promise<readonly RemoteRunJobInfo[] | null>)
-    | undefined;
+  readonly fetchRunJobs?: FetchRunJobs | undefined;
   readonly allowRemoteFetch?: boolean | undefined;
 }
 
@@ -329,11 +329,7 @@ export function serveRunArtifactsHttp(
     .then((resp) => {
       if (!resp) return responder.sendError(404, "NOT_FOUND", "Not Found");
       responder.logIfError(resp.status, resp.body);
-      responder.sendResponse(
-        resp.status,
-        "application/json; charset=utf-8",
-        JSON.stringify(resp.body),
-      );
+      responder.sendResponse(resp.status, JSON_TYPE, JSON.stringify(resp.body));
     })
     .catch((err: unknown) => {
       if (!res.headersSent) {

@@ -47,7 +47,7 @@ interface HttpErrorLogEntry {
   readonly durationMs: number;
 }
 
-const JSON_TYPE = "application/json; charset=utf-8";
+export const JSON_TYPE = "application/json; charset=utf-8";
 
 /** Generate a short opaque per-request correlation ID for HTTP error responses and logs. */
 function createRequestId(): string {

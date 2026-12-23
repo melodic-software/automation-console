@@ -4,55 +4,23 @@
  * `JSON.stringify(snap.collector)` or recursive secret scrubbing.
  */
 
-import type { KpiRollup } from "../../shared/kpi-types.ts";
-import type {
-  BottlenecksReport,
-  CollectorMetadata,
-  FleetStatusReport,
-  RateLimitBudgetState,
-  RepoConventionSummary,
-  RepoMainRedBreakdown,
-  SnapshotRunRecord,
-  TraceQueryReport,
-  WorktreeAuditReport,
-} from "../../shared/types.ts";
-import type { buildDashboardViewModel } from "./html-renderer.ts";
+import type { CollectorMetadata } from "../../shared/types.ts";
+import type { buildDashboardViewModel, DashboardRenderData } from "./html-renderer.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 
 type CachedViewModel = ReturnType<typeof buildDashboardViewModel>;
 
-export interface DashboardSnapshot {
-  readonly status: FleetStatusReport;
-  readonly bottlenecks: BottlenecksReport;
-  readonly traces: TraceQueryReport;
-  readonly worktrees?: WorktreeAuditReport | null;
-  readonly budget?: RateLimitBudgetState | null;
-  readonly history?: readonly KpiRollup[];
-  readonly repoConventions?: readonly RepoConventionSummary[];
-  readonly collector?: CollectorMetadata | null;
-  readonly mainRedDurationMs?: number | null;
-  readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
-  readonly recentRuns?: readonly SnapshotRunRecord[];
+export interface DashboardSnapshot extends DashboardRenderData {
   readonly revision?: number;
 }
 
 type CollectionSnapshot = CollectorMetadata["collection"];
+type BudgetSnapshot = DashboardSnapshot["budget"];
 
 interface CachedRenderState {
-  readonly revision: number | undefined;
-  readonly status: FleetStatusReport;
-  readonly bottlenecks: BottlenecksReport;
-  readonly traces: TraceQueryReport;
-  readonly worktrees: WorktreeAuditReport | null | undefined;
-  readonly budget: RateLimitBudgetState | null | undefined;
-  readonly repoConventions: readonly RepoConventionSummary[] | undefined;
-  readonly collectorRef: CollectorMetadata | null | undefined;
+  readonly source: DashboardSnapshot;
   readonly collection: CollectionSnapshot | undefined;
   readonly collectorKey: string | undefined;
-  readonly history: DashboardSnapshot["history"];
-  readonly mainRedDurationMs: number | null | undefined;
-  readonly mainRedByRepo: readonly RepoMainRedBreakdown[] | undefined;
-  readonly recentRuns: readonly SnapshotRunRecord[] | undefined;
   scrubbedSnap?: DashboardSnapshot;
   viewModel?: CachedViewModel;
   html?: string;
@@ -79,10 +47,7 @@ function isSameCollectionState(
   );
 }
 
-function isSameBudget(
-  a: RateLimitBudgetState | null | undefined,
-  b: RateLimitBudgetState | null | undefined,
-): boolean {
+function isSameBudget(a: BudgetSnapshot, b: BudgetSnapshot): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return (
@@ -104,29 +69,25 @@ function isSameHistory(a: DashboardSnapshot["history"], b: DashboardSnapshot["hi
   return true;
 }
 
-function hasMatchingReferences(
-  cached: CachedRenderState,
-  snap: DashboardSnapshot,
-  history: DashboardSnapshot["history"],
-): boolean {
+function hasMatchingReferences(source: DashboardSnapshot, snap: DashboardSnapshot): boolean {
   return (
-    cached.status === snap.status &&
-    cached.bottlenecks === snap.bottlenecks &&
-    cached.traces === snap.traces &&
-    cached.worktrees === snap.worktrees &&
-    cached.repoConventions === snap.repoConventions &&
-    cached.mainRedDurationMs === snap.mainRedDurationMs &&
-    cached.mainRedByRepo === snap.mainRedByRepo &&
-    cached.recentRuns === snap.recentRuns &&
-    isSameBudget(cached.budget, snap.budget) &&
-    isSameHistory(cached.history, history)
+    source.status === snap.status &&
+    source.bottlenecks === snap.bottlenecks &&
+    source.traces === snap.traces &&
+    source.worktrees === snap.worktrees &&
+    source.repoConventions === snap.repoConventions &&
+    source.mainRedDurationMs === snap.mainRedDurationMs &&
+    source.mainRedByRepo === snap.mainRedByRepo &&
+    source.recentRuns === snap.recentRuns &&
+    isSameBudget(source.budget, snap.budget) &&
+    isSameHistory(source.history, snap.history)
   );
 }
 
 function isSameCollector(cached: CachedRenderState, snap: DashboardSnapshot): boolean {
   if (!isSameCollectionState(cached.collection, snap.collector?.collection)) return false;
-  if (snap.revision !== undefined && cached.revision === snap.revision) return true;
-  if (cached.collectorRef === snap.collector) return true;
+  if (snap.revision !== undefined && cached.source.revision === snap.revision) return true;
+  if (cached.source.collector === snap.collector) return true;
   const nextKey = JSON.stringify(snap.collector);
   return cached.collectorKey === nextKey;
 }
@@ -145,30 +106,18 @@ export function getScrubbedSnapshot(
 export function createSnapshotRenderCache() {
   let renderCache: CachedRenderState | null = null;
   return (snap: DashboardSnapshot): CachedRenderState => {
-    const history: DashboardSnapshot["history"] = snap.history;
     if (
       renderCache &&
-      hasMatchingReferences(renderCache, snap, history) &&
+      hasMatchingReferences(renderCache.source, snap) &&
       isSameCollector(renderCache, snap)
     ) {
       return renderCache;
     }
     const collectorKey = snap.revision === undefined ? JSON.stringify(snap.collector) : undefined;
     renderCache = {
-      revision: snap.revision,
-      status: snap.status,
-      bottlenecks: snap.bottlenecks,
-      traces: snap.traces,
-      worktrees: snap.worktrees,
-      budget: snap.budget,
-      repoConventions: snap.repoConventions,
-      collectorRef: snap.collector,
+      source: { ...snap },
       collection: snap.collector?.collection ? { ...snap.collector.collection } : undefined,
       collectorKey,
-      history,
-      mainRedDurationMs: snap.mainRedDurationMs,
-      mainRedByRepo: snap.mainRedByRepo,
-      recentRuns: snap.recentRuns,
     };
     return renderCache;
   };

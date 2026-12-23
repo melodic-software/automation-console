@@ -14,7 +14,7 @@ import {
   validateRequiredIntInput,
   workflowDescription,
 } from "./hil-validation.js";
-import { closeOverlay, openOverlay } from "./overlays.js";
+import { byId, closeOverlay, openOverlay, setHidden } from "./overlays.js";
 
 const PENDING_PREFILL_KEY = "automation-console.hil.pending-prefill";
 const SIGNAL_IDS = new Set([
@@ -30,8 +30,6 @@ let sessionState = parseHilSession({});
 let pendingAction = null;
 let pendingPrefill = null;
 let sessionLoaded = false;
-
-const byId = (id) => document.getElementById(id);
 
 function savePendingPrefill(opts) {
   pendingPrefill = { ...opts };
@@ -60,6 +58,11 @@ export function getSessionCsrfToken() {
   return sessionState.csrfToken;
 }
 
+function syncWorkflowHint(select) {
+  if (!(select instanceof HTMLSelectElement)) return;
+  updateFeedforwardHint("hil-dispatch-workflow-hint", select, workflowDescription(select.value));
+}
+
 function syncWorkflowsForSelectedRepo() {
   const repo = byId("hil-dispatch-repo")?.value ?? "";
   const wfSelect = byId("hil-dispatch-workflow");
@@ -68,13 +71,7 @@ function syncWorkflowsForSelectedRepo() {
     sessionState.allowedWorkflowsByRepo[repo] ?? sessionState.allowedWorkflows,
     "No workflows available",
   );
-  if (wfSelect instanceof HTMLSelectElement) {
-    updateFeedforwardHint(
-      "hil-dispatch-workflow-hint",
-      wfSelect,
-      workflowDescription(wfSelect.value),
-    );
-  }
+  syncWorkflowHint(wfSelect);
 }
 
 function syncSignalChoices() {
@@ -82,10 +79,8 @@ function syncSignalChoices() {
   const kind = byId("hil-signal-kind")?.value ?? "issue";
   syncSignalActionAvailability(byId("hil-signal-action"), kind);
   const isField = (byId("hil-signal-action")?.value ?? "add-label") === "set-field";
-  const labelWrap = byId("hil-signal-label-wrap");
-  const fieldWrap = byId("hil-signal-field-wrap");
-  if (labelWrap instanceof HTMLElement) labelWrap.hidden = isField;
-  if (fieldWrap instanceof HTMLElement) fieldWrap.hidden = !isField;
+  setHidden("hil-signal-label-wrap", isField);
+  setHidden("hil-signal-field-wrap", !isField);
   if (isField) {
     const fields = Object.keys(sessionState.allowedIssueFields);
     setSelectOptions(byId("hil-signal-field"), fields, "No fields");
@@ -235,8 +230,7 @@ function hydrateHilControls() {
   for (const fs of document.querySelectorAll("#hil-controls fieldset")) {
     if (fs instanceof HTMLFieldSetElement) fs.disabled = !active;
   }
-  const formsBody = byId("hil-forms-body");
-  if (formsBody instanceof HTMLElement) formsBody.hidden = !active;
+  setHidden("hil-forms-body", !active);
   for (const id of ["hil-dispatch-repo", "hil-signal-repo"]) {
     setSelectOptions(byId(id), sessionState.allowedRepositories, "No allowlisted repositories");
   }
@@ -367,13 +361,7 @@ export function initHil(hooks = {}) {
   document.addEventListener("change", (ev) => {
     const id = ev.target instanceof HTMLElement ? ev.target.id : "";
     if (id === "hil-dispatch-repo") syncWorkflowsForSelectedRepo();
-    if (id === "hil-dispatch-workflow" && ev.target instanceof HTMLSelectElement) {
-      updateFeedforwardHint(
-        "hil-dispatch-workflow-hint",
-        ev.target,
-        workflowDescription(ev.target.value),
-      );
-    }
+    if (id === "hil-dispatch-workflow") syncWorkflowHint(ev.target);
     if (SIGNAL_IDS.has(id)) syncSignalChoices();
     syncValidationState();
   });

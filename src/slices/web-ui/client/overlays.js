@@ -43,17 +43,25 @@ export function makeBtn(label, cls, attrs = {}) {
   return btn;
 }
 
+export function makeExternalLink(label, href) {
+  return Object.assign(makeEl("a", "action-link", label), {
+    href,
+    target: "_blank",
+    rel: "noopener noreferrer",
+  });
+}
+
+export function adoptChildren(target, source) {
+  target.replaceChildren(...[...source.childNodes].map((n) => document.adoptNode(n)));
+}
+
 export function appendUniqueLinks(container, tuples) {
   const seen = new Set();
   for (const [label, url, ariaLabel] of tuples) {
     const safe = safeHttpsUrl(url);
     if (!safe || seen.has(safe)) continue;
     seen.add(safe);
-    const a = Object.assign(makeEl("a", "action-link", label || "Link"), {
-      href: safe,
-      target: "_blank",
-      rel: "noopener noreferrer",
-    });
+    const a = makeExternalLink(label || "Link", safe);
     if (ariaLabel) a.setAttribute("aria-label", ariaLabel);
     container.appendChild(a);
   }
@@ -75,7 +83,7 @@ function getFocusable(root) {
 }
 
 function syncBackgroundInert() {
-  const hasModal = overlayStack.some((entry) => entry.modal);
+  const hasModal = hasModalOverlay();
   for (const el of document.querySelectorAll(".shell, header.topbar")) {
     if (el instanceof HTMLElement) el.inert = hasModal;
   }
@@ -122,8 +130,7 @@ function restoreTriggerFocus(trigger) {
 
 export function openOverlay(entry) {
   if (!entry?.id || !(entry.el instanceof HTMLElement)) return;
-  const existingIdx = overlayStack.findIndex((item) => item.id === entry.id);
-  if (existingIdx >= 0) overlayStack.splice(existingIdx, 1);
+  removeStackEntry(entry.id);
 
   const trigger =
     entry.trigger instanceof HTMLElement
@@ -167,9 +174,8 @@ export function hasModalOverlay() {
 }
 
 export function closeOverlay(id, options = {}) {
-  const idx = overlayStack.findIndex((item) => item.id === id);
-  if (idx < 0) return false;
-  const [record] = overlayStack.splice(idx, 1);
+  const record = removeStackEntry(id);
+  if (!record) return false;
 
   if (!record.keepMounted) {
     if (record.el instanceof HTMLDialogElement) {
@@ -225,22 +231,24 @@ function removeStackEntry(id) {
   return idx >= 0 ? overlayStack.splice(idx, 1)[0] : null;
 }
 
+function applyMobileNavState({ nav, toggle, backdrop }, open) {
+  for (const el of [nav, backdrop]) {
+    if (!(el instanceof HTMLElement)) continue;
+    el.dataset.open = String(open);
+    el.classList.toggle("open", open);
+  }
+  toggle?.setAttribute("aria-expanded", String(open));
+}
+
 export function setMobileNavOpen(open) {
   const nav = byId("topics");
   const toggle = byId("mobile-nav-toggle");
   const backdrop = document.querySelector(".rail-backdrop");
-  const flag = open ? "true" : "false";
   if (nav instanceof HTMLElement) {
     cancelExitTransition(nav);
     nav.hidden = false;
-    nav.dataset.open = flag;
-    nav.classList.toggle("open", open);
   }
-  toggle?.setAttribute("aria-expanded", flag);
-  if (backdrop instanceof HTMLElement) {
-    backdrop.dataset.open = flag;
-    backdrop.classList.toggle("open", open);
-  }
+  applyMobileNavState({ nav, toggle, backdrop }, open);
 
   const prev = removeStackEntry("mobile-nav");
   if (!open) {
@@ -255,15 +263,7 @@ export function setMobileNavOpen(open) {
     modal: false,
     keepMounted: true,
     trigger: toggle instanceof HTMLElement ? toggle : null,
-    onClose: () => {
-      nav.dataset.open = "false";
-      nav.classList.remove("open");
-      toggle?.setAttribute("aria-expanded", "false");
-      if (backdrop instanceof HTMLElement) {
-        backdrop.dataset.open = "false";
-        backdrop.classList.remove("open");
-      }
-    },
+    onClose: () => applyMobileNavState({ nav, toggle, backdrop }, false),
   });
   const firstLink = getFocusable(nav)[0];
   if (firstLink instanceof HTMLElement) firstLink.focus();
@@ -303,15 +303,16 @@ function handleOverlayKeydown(ev) {
 function handleBackdropClick(ev) {
   const target = ev.target;
   if (!(target instanceof Element)) return;
-  if (target.id === "drawer-backdrop") {
-    closeOverlay("run-inspector");
+  const owner = overlayStack.find((item) => item.backdrop === target);
+  if (owner) {
+    closeOverlay(owner.id);
     return;
   }
   if (target.classList.contains("rail-backdrop")) {
     setMobileNavOpen(false);
     return;
   }
-  if (target instanceof HTMLDialogElement && ev.target === target) {
+  if (target instanceof HTMLDialogElement) {
     const match = overlayStack.find((item) => item.el === target);
     if (match) closeOverlay(match.id);
     else if (target.open) target.close();

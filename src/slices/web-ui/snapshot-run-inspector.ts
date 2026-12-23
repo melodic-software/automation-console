@@ -35,6 +35,11 @@ export interface RemoteRunJobInfo {
   readonly steps: readonly RemoteRunStepInfo[];
 }
 
+export type FetchRunJobs = (
+  repository: string,
+  runId: string,
+) => Promise<readonly RemoteRunJobInfo[] | null>;
+
 export type RunDataSource =
   "local-artifact" | "github-actions" | "snapshot-telemetry" | "lifecycle-event";
 

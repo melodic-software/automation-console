@@ -5,15 +5,13 @@
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import { buildDashboardViewModel } from "./html-renderer.ts";
-import type { createRequestResponder } from "./http-errors.ts";
+import { type createRequestResponder, JSON_TYPE } from "./http-errors.ts";
 import {
   type createSnapshotRenderCache,
   type DashboardSnapshot,
   getScrubbedSnapshot,
 } from "./render-cache.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
-
-const JSON_TYPE = "application/json; charset=utf-8";
 
 type Responder = ReturnType<typeof createRequestResponder>;
 
@@ -61,17 +59,12 @@ export function buildPrCommandIndex(snap: DashboardSnapshot) {
   );
 }
 
-function getCachedViewModel(
+export function getCachedViewModel(
   cache: ReturnType<ReturnType<typeof createSnapshotRenderCache>>,
   snap: DashboardSnapshot,
   renderOpts: AutomationDashboardOptions,
 ) {
-  if (cache.viewModel === undefined) {
-    cache.viewModel = buildDashboardViewModel(getScrubbedSnapshot(cache, snap), {
-      title: "Repository automation",
-      ...renderOpts,
-    });
-  }
+  cache.viewModel ??= buildDashboardViewModel(getScrubbedSnapshot(cache, snap), renderOpts);
   return cache.viewModel;
 }
 

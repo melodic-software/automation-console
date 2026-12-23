@@ -3,11 +3,13 @@
  * for `/api/runs`, while filtering out synthetic `cycle-*` PR-verdict SSE events.
  */
 
+import { isPlainObject } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
   mergeHarnessProblemLists,
 } from "../../shared/harness-problems.ts";
+import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type { DiscloseLimitsConfig, RunSummary } from "./console-types.ts";
 import type { DashboardSnapshot } from "./render-cache.ts";
 
@@ -29,7 +31,7 @@ export function isSyntheticCycleRunId(runId: string): boolean {
 function synthesizeRunUrl(
   repository: string | null,
   runId: string,
-  webBaseUrl = DEFAULT_WEB_BASE_URL,
+  webBaseUrl: string,
 ): string | null {
   if (!repository || !REPO_SLUG_RE.test(repository) || !/^\d+$/u.test(runId)) return null;
   return `${webBaseUrl}/${repository}/actions/runs/${runId}`;
@@ -53,7 +55,7 @@ function mergeRecordedAt(existing: string | null, incoming: string | null): stri
   return existing >= incoming ? existing : incoming;
 }
 
-function mergeHarnessSummaryFields(
+export function mergeHarnessSummaryFields(
   existing: Pick<RunSummary, "harnessProblems" | "harnessProblemsCount" | "discloseLimits">,
   incoming: Pick<RunSummary, "harnessProblems" | "harnessProblemsCount" | "discloseLimits">,
 ): Partial<Pick<RunSummary, "harnessProblems" | "harnessProblemsCount" | "discloseLimits">> {
@@ -107,7 +109,7 @@ function entityRefsFromSpan(
   repository: string | null,
   entityKind: string | null | undefined,
   entityId: string | null | undefined,
-  webBaseUrl = DEFAULT_WEB_BASE_URL,
+  webBaseUrl: string,
 ): Pick<RunSummary, "workItemRef" | "changeRef"> {
   if (!repository || !REPO_SLUG_RE.test(repository) || !entityKind || !entityId) {
     return { workItemRef: null, changeRef: null };
@@ -140,7 +142,7 @@ function entityRefsFromSpan(
 }
 
 function readTrimmedOrNull(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+  return readTrimmedStr(value) ?? null;
 }
 
 function buildRunSummaryBase(input: {
@@ -300,11 +302,10 @@ function collectOffenderRunSummaries(
  */
 export function collectRunsFromSnapshot(
   snapshot: DashboardSnapshot | null | undefined,
-  webBaseUrl?: string,
 ): Map<string, RunSummary> {
   const byRunId = new Map<string, RunSummary>();
   if (!snapshot) return byRunId;
-  const baseUrl = normalizeWebBaseUrl(webBaseUrl ?? snapshot.collector?.webBaseUrl);
+  const baseUrl = normalizeWebBaseUrl(snapshot.collector?.webBaseUrl);
 
   const upsert = (summary: RunSummary): void => {
     if (!summary.runId || isSyntheticCycleRunId(summary.runId)) return;
@@ -340,15 +341,10 @@ export function extractSynthesizedHarnessFields(
 export function extractEventChangeRef(
   latestEv: Record<string, unknown> | undefined,
   repository: string | null,
-  webBaseUrl = DEFAULT_WEB_BASE_URL,
+  webBaseUrl: string,
 ): Record<string, unknown> | null {
-  const ref =
-    latestEv?.changeRef !== null &&
-    typeof latestEv?.changeRef === "object" &&
-    !Array.isArray(latestEv.changeRef)
-      ? (latestEv.changeRef as Record<string, unknown>)
-      : null;
-  if (!ref) return null;
+  const ref = latestEv?.changeRef;
+  if (!isPlainObject(ref)) return null;
   const id = typeof ref.id === "string" ? ref.id : "";
   const url =
     typeof ref.url === "string"

@@ -1,4 +1,5 @@
 import {
+  adoptChildren,
   byId,
   closeAllPopovers,
   handleOverlayTriggerClick,
@@ -143,7 +144,7 @@ function applyMainSwap(fragment, targetUrl, options) {
   }
 
   startMainTransition(() => {
-    currentMain.replaceChildren(...[...source.childNodes].map((n) => document.adoptNode(n)));
+    adoptChildren(currentMain, source);
     const resolvedTitle = fragment.title || parsedDoc.title;
     if (resolvedTitle) document.title = resolvedTitle;
     if (options.pushState) {
