@@ -2,6 +2,7 @@ import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
 
 const STAGE_RUNS_PER_PAGE = 10;
+
 export function mergeAndDedupeRuns(
   runLists: readonly (readonly Record<string, unknown>[])[],
 ): Record<string, unknown>[] {
