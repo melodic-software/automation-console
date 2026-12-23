@@ -14,10 +14,7 @@ import type {
   TraceSpanNode,
 } from "../../shared/types.ts";
 
-export {
-  AI_AUXILIARY_WORKFLOW_CATEGORIES,
-  resolveAiWorkflowCategory,
-} from "./ai-workflow-taxonomy.ts";
+export { resolveAiWorkflowCategory } from "./ai-workflow-taxonomy.ts";
 
 export type AutomationLifecycleStageId =
   "intake" | "dossier" | "work" | "pr-pipeline" | "unblock" | "merge" | "sweep";
