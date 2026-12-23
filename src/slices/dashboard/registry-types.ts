@@ -93,22 +93,12 @@ export interface RenderExtras {
   readonly build?: BuildInfoSummary | undefined;
 }
 
-interface SubTabDefinition<TViewModel = unknown> {
-  readonly id: string;
-  readonly label: string;
-  readonly legacyView?: string | undefined;
-  readonly fleetOnly?: boolean | undefined;
-  readonly badgeCount?: ((vm: TViewModel, q: MonitorQuery) => number) | undefined;
-}
-
 export interface HubDefinition<TViewModel = unknown> {
   readonly id: HubId;
   readonly label: string;
-  readonly shortLabel: string;
   readonly group: "workspace" | "operations" | "analytics" | "system";
   readonly iconSvgPath: string;
   readonly fleetOnly?: boolean | undefined;
-  readonly subTabs: readonly SubTabDefinition<TViewModel>[];
   readonly render: (vm: TViewModel, q: MonitorQuery, extras: RenderExtras) => string;
 }
 
@@ -118,8 +108,6 @@ export interface WidgetDefinition<TViewModel = unknown> {
   readonly description: string;
   readonly defaultVisible: boolean;
   readonly defaultOrder: number;
-  readonly dataSection?: string | undefined;
-  readonly span?: "full" | "half" | undefined;
   readonly render: (vm: TViewModel, q: MonitorQuery) => string;
 }
 

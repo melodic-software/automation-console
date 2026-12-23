@@ -111,10 +111,24 @@ const FAILED_STATUSES = new Set([
   "action_required",
 ]);
 const COMPLETED_STATUSES = new Set(["completed", "success", "ok", "pass", "passed"]);
-const RUNNING_STATUSES = new Set(["running", "in_progress", "queued", "pending", "waiting"]);
-const WAITING_HUMAN_STATUSES = new Set(["waiting-human", "waiting_human", "blocked", "hold"]);
+const RUNNING_STATUSES = new Set([
+  "running",
+  "in_progress",
+  "in-progress",
+  "queued",
+  "pending",
+  "requested",
+  "waiting",
+]);
+const WAITING_HUMAN_STATUSES = new Set([
+  "waiting-human",
+  "waiting_human",
+  "needs-human",
+  "blocked",
+  "hold",
+]);
 const SKIPPED_STATUSES = new Set(["skip", "skipped"]);
-const CANCELLED_STATUSES = new Set(["cancelled", "canceled", "cancellation"]);
+const CANCELLED_STATUSES = new Set(["cancel", "cancelled", "canceled", "cancellation"]);
 
 export function normalizeRunStatusBucket(status) {
   const key = String(status ?? "")

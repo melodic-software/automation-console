@@ -1,4 +1,4 @@
-import type { RepoConventionSummary } from "../../shared/types.ts";
+import type { RepoConventionSummary, RepoFleetStatus } from "../../shared/types.ts";
 import {
   configStatusLabel,
   pluralize,
@@ -176,18 +176,14 @@ function renderConventionRow(conv: RepoConventionSummary): string {
   </tr>`;
 }
 
-function formatOldestAge(
-  repo: DashboardViewModel["snapshot"]["status"]["repositories"][number],
-): string {
+function formatOldestAge(repo: RepoFleetStatus): string {
   if (typeof repo.oldestPrAgeMs === "number" && Number.isFinite(repo.oldestPrAgeMs)) {
     return formatDurationMs(repo.oldestPrAgeMs);
   }
   return repo.prCount === 0 ? "Clear" : "Not recorded";
 }
 
-function renderDemotionBadge(
-  repo: DashboardViewModel["snapshot"]["status"]["repositories"][number],
-): string {
+function renderDemotionBadge(repo: RepoFleetStatus): string {
   const demotions = repo.unattendedMergeDemotions ?? [];
   if (demotions.length === 0) return "";
   const list = demotions
@@ -197,9 +193,7 @@ function renderDemotionBadge(
   return ` ${renderBadge(`Post-merge failure (${list})`, "warn")}`;
 }
 
-function renderFleetRepoRow(
-  repo: DashboardViewModel["snapshot"]["status"]["repositories"][number],
-): string {
+function renderFleetRepoRow(repo: RepoFleetStatus): string {
   const frontier = repo.frontierPr === null ? "Unknown" : `#${escapeHtml(repo.frontierPr)}`;
   const coverageSuffix = repo.stale ? " (stale)" : repo.gaps?.length ? " (partial)" : "";
   const limitSuffix = repo.defaultLimit ? " (default)" : "";
@@ -287,20 +281,16 @@ function renderReportLiveControls(
   served: boolean,
   explicitlyPaused: boolean,
 ): string {
-  if (!served) {
-    return safeApiUrl
-      ? `<div class="flex-row"><a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a></div>`
-      : "";
-  }
+  const apiLink = safeApiUrl
+    ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>`
+    : "";
+  if (!served) return apiLink && `<div class="flex-row">${apiLink}</div>`;
   const refreshPart =
     vm.refreshIntervalSec === null
       ? explicitlyPaused
         ? `${renderBadge("Refresh paused", "neutral")}<a class="action-link" href="/report">Resume refresh</a>`
         : ""
       : `${renderBadge(`Auto-refresh: ${vm.refreshIntervalSec}s`, "ok")}<a class="action-link" href="/report?pause=1">Pause refresh</a>`;
-  const apiLink = safeApiUrl
-    ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>`
-    : "";
   return `<div class="flex-row" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${refreshPart}<a class="action-link" href="/">Live console</a>${apiLink}<a class="action-link" href="/healthz">Health</a></div>`;
 }
 
