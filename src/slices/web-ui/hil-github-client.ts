@@ -3,6 +3,8 @@
  * and HIL writes share host configuration, API version headers, and per-scope credentials.
  */
 
+import { asObj } from "../../shared/telemetry-usage.ts";
+
 export interface HilExecFileResult {
   readonly stdout?: string | undefined;
   readonly stderr?: string | undefined;
@@ -14,7 +16,7 @@ export type HilExecFileImpl = (
   options: { readonly shell: false; readonly timeout?: number | undefined },
 ) => Promise<HilExecFileResult | undefined>;
 
-const FIELD_LOOKUP_QUERY = `
+export const FIELD_LOOKUP_QUERY = `
 query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     issue(number: $number) {
@@ -36,7 +38,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
 }
 `.trim();
 
-const SET_FIELD_MUTATION = `
+export const SET_FIELD_MUTATION = `
 mutation($issueId: ID!, $fieldId: ID!, $optionId: ID!) {
   setIssueFieldValue(
     input: {
@@ -94,12 +96,6 @@ export interface HilMutationClient {
   }) => Promise<void>;
 }
 
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function splitRepository(repository: string): readonly [string, string] {
   const [owner, repo] = repository.split("/");
   if (!owner || !repo) {
@@ -136,6 +132,30 @@ function findSingleSelectOption(
     throw new Error(`Issue field "${fieldName}" does not define option "${optionValue}"`);
   }
   throw new Error(`Repository does not define single-select issue field "${fieldName}"`);
+}
+
+export function resolveIssueFieldTarget(
+  repository: unknown,
+  fieldName: string,
+  optionValue: string,
+): { readonly issueId: string; readonly fieldId: string; readonly optionId: string } {
+  const repo = asObj(repository);
+  const issueId = asObj(repo?.issue)?.id;
+  if (typeof issueId !== "string" || !issueId) {
+    throw new Error("Could not resolve GitHub issue node ID for issue field update");
+  }
+  const nodes = asObj(repo?.issueFields)?.nodes;
+  return {
+    issueId,
+    ...findSingleSelectOption(Array.isArray(nodes) ? nodes : [], fieldName, optionValue),
+  };
+}
+
+export function assertIssueFieldUpdated(data: unknown): void {
+  const updatedId = asObj(asObj(asObj(data)?.setIssueFieldValue)?.issue)?.id;
+  if (typeof updatedId !== "string" || !updatedId.trim()) {
+    throw new Error("GitHub issue field update did not return an updated issue ID");
+  }
 }
 
 /**
@@ -182,25 +202,13 @@ export function createTransportHilMutationClient(
         { owner, repo, number: params.targetNumber },
         { owner },
       );
-      const repoObj = asObj(lookup?.repository);
-      const rawIssueId = asObj(repoObj?.issue)?.id;
-      const issueId = typeof rawIssueId === "string" ? rawIssueId : "";
-      if (!issueId) {
-        throw new Error("Could not resolve GitHub issue node ID for issue field update");
-      }
-      const nodes = Array.isArray(asObj(repoObj?.issueFields)?.nodes)
-        ? (asObj(repoObj?.issueFields)?.nodes as readonly unknown[])
-        : [];
-      const { fieldId, optionId } = findSingleSelectOption(nodes, params.field, params.value);
+      const target = resolveIssueFieldTarget(lookup?.repository, params.field, params.value);
       const result = await transport.postGraphql<Record<string, unknown>>(
         SET_FIELD_MUTATION,
-        { issueId, fieldId, optionId },
+        { ...target },
         { owner },
       );
-      const updatedId = asObj(asObj(result?.setIssueFieldValue)?.issue)?.id;
-      if (typeof updatedId !== "string" || !updatedId.trim()) {
-        throw new Error("GitHub issue field update did not return an updated issue ID");
-      }
+      assertIssueFieldUpdated(result);
     },
   };
   return Object.freeze(client);

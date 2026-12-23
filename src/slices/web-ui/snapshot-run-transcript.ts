@@ -3,8 +3,8 @@
  * lifecycle events, correlated OTel spans, and optional GitHub Actions jobs/steps.
  */
 
+import { isPlainObject } from "../../shared/guards.ts";
 import type { RunSummary } from "./console-types.ts";
-import { isPlainObject } from "./run-artifacts-store.ts";
 import {
   type CorrelatedRunSpan,
   deriveJobsStatus,

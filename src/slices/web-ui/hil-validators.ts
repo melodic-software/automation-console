@@ -4,6 +4,7 @@
 
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { isPlainObject } from "../../shared/guards.ts";
 import {
   resolveLifecycleStage,
   resolveWorkflowClassification,
@@ -103,10 +104,6 @@ export interface HilRouteOptions {
   readonly nowIso?: (() => string) | undefined;
 }
 
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export function isValidRepositoryName(value: unknown): value is string {
   return typeof value === "string" && REPOSITORY_PATTERN.test(value) && !value.includes("..");
 }
@@ -151,14 +148,11 @@ export function resolveWorkflowsForRepo(
     );
   }
   const merged = new Set<string>(ALLOWED_HIL_WORKFLOWS);
-  const canonicalSet = new Set<string>(ALLOWED_HIL_WORKFLOWS);
   const match = conventions.find((c) => c.repository.toLowerCase() === repository.toLowerCase());
   for (const wf of match?.discoveredWorkflows ?? []) {
     if (wf.state !== "active" || !isValidWorkflowFileName(wf.fileName)) continue;
-    const classified = resolveWorkflowClassification({ stem: wf.stem });
-    if (canonicalSet.has(wf.fileName) || classified?.lifecycleStage) {
-      merged.add(wf.fileName);
-    }
+    if (merged.has(wf.fileName)) continue;
+    if (resolveWorkflowClassification({ stem: wf.stem })?.lifecycleStage) merged.add(wf.fileName);
   }
   return Object.freeze([...merged].sort((a, b) => a.localeCompare(b)));
 }
@@ -272,28 +266,35 @@ function collectAllowedLabelsUnion(
   return [...unionLabels];
 }
 
+export function resolveHilAccess(hil: HilRouteOptions | undefined) {
+  const allowedRepos = (hil?.allowedRepositories ?? []).filter(isValidRepositoryName);
+  const enabled = (hil?.enabled ?? true) && allowedRepos.length > 0;
+  return {
+    dispatch: enabled && (hil?.allowDispatch ?? true),
+    signal: enabled && (hil?.allowSignal ?? true),
+    allowedRepos,
+  };
+}
+
 export function buildHilCapabilities(
   hil: HilRouteOptions | undefined,
   conventions: readonly RepoConventionSummary[] = [],
 ) {
-  const allowedRepos = (hil?.allowedRepositories ?? []).filter(isValidRepositoryName);
-  const enabled = (hil?.enabled ?? true) && allowedRepos.length > 0;
+  const access = resolveHilAccess(hil);
   const allowedWorkflowsByRepo: Record<string, readonly string[]> = {};
   const allowedLabelsByRepo: Record<string, readonly HilLabelPolicy[]> = {};
   const baseWorkflows = hil?.allowedWorkflows?.length
     ? hil.allowedWorkflows.filter(isValidWorkflowFileName)
     : ALLOWED_HIL_WORKFLOWS;
   const unionWorkflows = new Set<string>(baseWorkflows);
-  for (const repo of allowedRepos) {
+  for (const repo of access.allowedRepos) {
     const repoWfs = resolveWorkflowsForRepo(repo, hil, conventions);
     allowedWorkflowsByRepo[repo] = repoWfs;
     for (const wf of repoWfs) unionWorkflows.add(wf);
     allowedLabelsByRepo[repo] = resolveLabelPoliciesForRepo(repo, hil, conventions);
   }
   return {
-    dispatch: enabled && (hil?.allowDispatch ?? true),
-    signal: enabled && (hil?.allowSignal ?? true),
-    allowedRepos,
+    ...access,
     allowedWorkflows: [...unionWorkflows].sort((a, b) => a.localeCompare(b)),
     allowedWorkflowsByRepo,
     allowedLabels: collectAllowedLabelsUnion(allowedLabelsByRepo, hil, conventions),
@@ -305,6 +306,11 @@ export function createTraceparent(): string {
   return `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
 }
 
+function repositoryWebUrl(webBaseUrl: string | undefined, repository: string): string {
+  const base = (webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
+  return `${base}/${repository}`;
+}
+
 export function buildDispatchLifecycleEvent(params: {
   readonly repository: string;
   readonly workflow: string;
@@ -314,11 +320,11 @@ export function buildDispatchLifecycleEvent(params: {
   readonly webBaseUrl?: string | undefined;
 }): LifecycleEvent {
   const eventId = `dispatch-${randomUUID()}`;
-  const baseUrl = (params.webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
+  const repoUrl = repositoryWebUrl(params.webBaseUrl, params.repository);
   const prNum = params.inputs["pr-number"];
   const issueNum = params.inputs["issue-number"];
   const itemPath = prNum ? `pull/${prNum}` : issueNum ? `issues/${issueNum}` : "actions";
-  const wfUrl = `${baseUrl}/${params.repository}/actions/workflows/${params.workflow}`;
+  const wfUrl = `${repoUrl}/actions/workflows/${params.workflow}`;
   const resolvedStage =
     resolveLifecycleStage("", params.workflow) ?? params.workflow.replace(/\.ya?ml$/iu, "");
   return {
@@ -333,7 +339,7 @@ export function buildDispatchLifecycleEvent(params: {
     workItemRef: {
       provider: "github",
       id: prNum || issueNum || params.inputs["work-item-id"] || params.repository,
-      url: `${baseUrl}/${params.repository}/${itemPath}`,
+      url: `${repoUrl}/${itemPath}`,
     },
     runRef: { id: eventId, url: wfUrl, runner: "hil-console", attempt: 1 },
     deepLinks: [{ label: `Workflow ${params.workflow}`, url: wfUrl }],
@@ -358,9 +364,9 @@ export function buildSignalLifecycleEvent(params: {
   readonly webBaseUrl?: string | undefined;
 }): LifecycleEvent {
   const eventId = `signal-${randomUUID()}`;
-  const baseUrl = (params.webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
+  const repoUrl = repositoryWebUrl(params.webBaseUrl, params.repository);
   const pathKind = params.targetKind === "issue" ? "issues" : "pull";
-  const targetUrl = `${baseUrl}/${params.repository}/${pathKind}/${params.targetNumber}`;
+  const targetUrl = `${repoUrl}/${pathKind}/${params.targetNumber}`;
   return {
     schemaVersion: 1,
     eventId,

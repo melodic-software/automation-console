@@ -5,6 +5,7 @@
 
 import { existsSync, readdirSync, statSync } from "node:fs";
 
+import { isPlainObject } from "../../shared/guards.ts";
 import type { RunSummary } from "./console-types.ts";
 import { buildHttpErrorPayload, type HttpErrorCode } from "./http-errors.ts";
 import {
@@ -13,7 +14,6 @@ import {
   DEFAULT_MAX_RESULT_BYTES,
   DEFAULT_MAX_TRANSCRIPT_BYTES,
   DEFAULT_MAX_TRANSCRIPT_LINES,
-  isPlainObject,
   parseJsonlRecords,
   parseValidRunId,
   RUN_ID_PATTERN,

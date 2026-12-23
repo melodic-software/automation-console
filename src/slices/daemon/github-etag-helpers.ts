@@ -1,4 +1,3 @@
-import { PACKAGE_VERSION } from "../../shared/version.ts";
 import type { EtagCacheEntry } from "./etag-disk-cache.ts";
 import { normalizeResponseHeaders } from "./github-binary-download.ts";
 import { DEFAULT_GITHUB_API_VERSION } from "./github-transport.ts";
@@ -89,23 +88,6 @@ export function normalizeEtagClientConfig(options: {
     ),
     budgetReserve: Math.max(0, Math.trunc(options.budgetReserve ?? 0)),
   };
-}
-
-export function buildGitHubHeaders(
-  token: string | null,
-  body: string | undefined,
-  etag: string | undefined,
-  apiVersion: string = DEFAULT_GITHUB_API_VERSION,
-): Record<string, string> {
-  const reqHeaders: Record<string, string> = {
-    accept: "application/vnd.github+json",
-    "user-agent": `automation-console/${PACKAGE_VERSION}`,
-    "x-github-api-version": apiVersion.trim() || DEFAULT_GITHUB_API_VERSION,
-  };
-  if (body !== undefined) reqHeaders["content-type"] = "application/json";
-  if (token) reqHeaders.authorization = `Bearer ${token}`;
-  if (etag) reqHeaders["if-none-match"] = etag;
-  return reqHeaders;
 }
 
 export type FetchAttemptOutcome<T> =

@@ -19,7 +19,7 @@ import {
   handleHilSignalPost,
   handleSessionGet,
 } from "./hil-routes.ts";
-import { buildHilCapabilities } from "./hil-validators.ts";
+import { resolveHilAccess } from "./hil-validators.ts";
 import { renderAutomationDashboardHtml } from "./html-renderer.ts";
 import { type createRequestResponder, JSON_TYPE } from "./http-errors.ts";
 import { readConsoleTokenHeader, verifyCsrfToken } from "./loopback-security.ts";
@@ -202,10 +202,10 @@ function renderHtmlOrFragment(
   const isFragment = url.pathname === "/api/fragment";
   if (!isFragment && !HTML_ROUTES.has(url.pathname)) return false;
 
-  const caps = buildHilCapabilities(rt.hil, snap.repoConventions ?? []);
+  const access = resolveHilAccess(rt.hil);
   const extras = {
     liveConsole: true,
-    hilEnabled: caps.dispatch || caps.signal,
+    hilEnabled: access.dispatch || access.signal,
     csrfToken: rt.csrfToken,
   };
   if (isFragment) {
