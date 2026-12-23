@@ -12,6 +12,11 @@ import { ACCENT_IDS } from "./styles/index.ts";
 
 export type Query = MonitorQuery;
 
+interface SubTabEntry {
+  readonly id: string;
+  readonly label: string;
+}
+
 interface ResolvedHubRoute {
   readonly hub: HubId;
   readonly tab: string;
@@ -50,25 +55,42 @@ const LEGACY_VIEW_MAP: Readonly<Record<string, ResolvedHubRoute>> = Object.freez
   sources: { hub: "diagnostics", tab: "sources" },
 });
 
-const HUB_DEFAULT_TABS: Readonly<Record<HubId, string>> = Object.freeze({
-  overview: "",
-  pulls: "pulls",
-  repositories: "repositories",
-  delivery: "targets",
-  spend: "workflows",
-  live: "stream",
-  diagnostics: "collection",
+export const HUB_SUB_TABS: Readonly<Record<HubId, readonly SubTabEntry[]>> = Object.freeze({
+  overview: Object.freeze([]),
+  pulls: Object.freeze([
+    Object.freeze({ id: "pulls", label: "Pull requests" }),
+    Object.freeze({ id: "alerts", label: "Alerts" }),
+    Object.freeze({ id: "slow", label: "Slow checks" }),
+    Object.freeze({ id: "main", label: "Main branch" }),
+  ]),
+  repositories: Object.freeze([
+    Object.freeze({ id: "repositories", label: "Repositories" }),
+    Object.freeze({ id: "configuration", label: "Configuration" }),
+  ]),
+  delivery: Object.freeze([
+    Object.freeze({ id: "targets", label: "Exit targets" }),
+    Object.freeze({ id: "activity", label: "Stage activity" }),
+    Object.freeze({ id: "metrics", label: "KPI scorecard" }),
+    Object.freeze({ id: "devex", label: "DevEx & outer loop" }),
+  ]),
+  spend: Object.freeze([
+    Object.freeze({ id: "workflows", label: "By workflow" }),
+    Object.freeze({ id: "limits", label: "Turn limits" }),
+    Object.freeze({ id: "models", label: "By model" }),
+    Object.freeze({ id: "credentials", label: "By credential" }),
+  ]),
+  live: Object.freeze([Object.freeze({ id: "stream", label: "Live stream" })]),
+  diagnostics: Object.freeze([
+    Object.freeze({ id: "collection", label: "Collection health" }),
+    Object.freeze({ id: "traces", label: "Correlated traces" }),
+    Object.freeze({ id: "worktrees", label: "Local worktrees" }),
+    Object.freeze({ id: "sources", label: "Data sources" }),
+  ]),
 });
 
-const HUB_VALID_TABS: Readonly<Record<HubId, readonly string[]>> = Object.freeze({
-  overview: [],
-  pulls: ["pulls", "alerts", "slow", "main"],
-  repositories: ["repositories", "configuration"],
-  delivery: ["targets", "activity", "metrics", "devex"],
-  spend: ["workflows", "limits", "models", "credentials"],
-  live: ["stream"],
-  diagnostics: ["collection", "traces", "worktrees", "sources"],
-});
+function defaultTabOf(hub: HubId): string {
+  return HUB_SUB_TABS[hub][0]?.id ?? "";
+}
 
 export const PAGE_SIZES = Object.freeze(["12", "24", "50", "100"] as const);
 const THEMES: readonly ThemeMode[] = Object.freeze(["auto", "dark", "light"]);
@@ -115,13 +137,9 @@ export function resolveHubRoute(
 ): ResolvedHubRoute {
   const key = (viewParam ?? "overview").trim().toLowerCase();
   const mapped = ownValue(LEGACY_VIEW_MAP, key) ?? { hub: "overview", tab: "" };
-  const validTabs = ownValue(HUB_VALID_TABS, mapped.hub) ?? [];
-  const defaultTab = ownValue(HUB_DEFAULT_TABS, mapped.hub) ?? "";
   const explicitTab = (tabParam ?? "").trim().toLowerCase();
-  if (explicitTab && validTabs.includes(explicitTab)) {
-    return { hub: mapped.hub, tab: explicitTab };
-  }
-  return { hub: mapped.hub, tab: mapped.tab || defaultTab };
+  const isValidTab = HUB_SUB_TABS[mapped.hub].some((tab) => tab.id === explicitTab);
+  return isValidTab ? { hub: mapped.hub, tab: explicitTab } : mapped;
 }
 
 export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "auto"): Query {
@@ -158,8 +176,7 @@ export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "
 function serializeEntries(q: Query): [string, string][] {
   const out: [string, string][] = [];
   if (q.hub !== DEFAULTS.hub) out.push(["view", q.hub]);
-  const defaultTab = ownValue(HUB_DEFAULT_TABS, q.hub) ?? "";
-  if (q.tab && q.tab !== defaultTab) out.push(["tab", q.tab]);
+  if (q.tab && q.tab !== defaultTabOf(q.hub)) out.push(["tab", q.tab]);
   if (q.repo) out.push(["repo", q.repo]);
   if (q.q) out.push(["q", q.q]);
   if (q.filter) out.push(["filter", q.filter]);
@@ -185,7 +202,7 @@ export function url(q: Query, patch: Partial<Query> = {}): string {
 }
 
 export function rawTarget(q: Query, hub: HubId, patch: Partial<Query> = {}): string {
-  const tab = patch.tab ?? ownValue(HUB_DEFAULT_TABS, hub) ?? "";
+  const tab = patch.tab ?? defaultTabOf(hub);
   return rawUrl(q, {
     hub,
     view: hub,
@@ -207,7 +224,7 @@ export function target(q: Query, hub: HubId, patch: Partial<Query> = {}): string
 export function hidden(q: Query, exclude: readonly (keyof Query)[]): string {
   const skip = new Set<string>(exclude);
   return serializeEntries(q)
-    .filter(([k]) => !skip.has(k === "view" ? "hub" : k) && !skip.has(k))
+    .filter(([k]) => !skip.has(k))
     .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`)
     .join("");
 }
