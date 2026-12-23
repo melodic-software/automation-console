@@ -1,23 +1,16 @@
 import { execFile } from "node:child_process";
 
 import { errorMessage } from "../../shared/guards.ts";
-import { asObj } from "../../shared/telemetry-usage.ts";
-import {
-  assertIssueFieldUpdated,
-  FIELD_LOOKUP_QUERY,
-  resolveIssueFieldTarget,
-  SET_FIELD_MUTATION,
-} from "./hil-github-client.ts";
+import { createGhHilMutationClient, type HilMutationClient } from "./hil-github-client.ts";
 import {
   buildSignalLifecycleEvent,
-  type HilExecFileImpl,
   type HilExecFileResult,
   type HilRouteOptions,
 } from "./hil-validators.ts";
 import { buildHttpErrorPayload, type HttpErrorCode } from "./http-errors.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 
-export const GH_EXEC_TIMEOUT_MS = 15_000;
+const GH_EXEC_TIMEOUT_MS = 15_000;
 
 const DEFAULT_ALLOWED_ISSUE_FIELDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   "Work status": Object.freeze(["agent-ready", "needs-triage", "needs-human", "deferred"]),
@@ -29,7 +22,7 @@ export function resolveAllowedIssueFields(
   return hil?.allowedIssueFields ?? DEFAULT_ALLOWED_ISSUE_FIELDS;
 }
 
-export function defaultHilExecFile(
+function defaultHilExecFile(
   file: string,
   args: readonly string[],
   options: { readonly shell: false; readonly timeout?: number | undefined },
@@ -38,7 +31,7 @@ export function defaultHilExecFile(
     execFile(
       file,
       [...args],
-      { shell: false, timeout: options.timeout ?? GH_EXEC_TIMEOUT_MS },
+      { shell: false, timeout: options.timeout },
       (error, stdout, stderr) => {
         if (error) {
           reject(error);
@@ -48,6 +41,13 @@ export function defaultHilExecFile(
       },
     );
   });
+}
+
+export function resolveHilMutationClient(hil: HilRouteOptions | undefined): HilMutationClient {
+  return (
+    hil?.mutationClient ??
+    createGhHilMutationClient(hil?.execFileImpl ?? defaultHilExecFile, GH_EXEC_TIMEOUT_MS)
+  );
 }
 
 export function sendHilJsonError(
@@ -107,74 +107,6 @@ export function hilNowIso(hil: HilRouteOptions | undefined): string {
   return hil?.nowIso?.() ?? new Date().toISOString();
 }
 
-interface IssueFieldSignalParams {
-  readonly repository: string;
-  readonly targetNumber: number;
-  readonly field: string;
-  readonly value: string;
-  readonly execImpl: HilExecFileImpl;
-  readonly timeoutMs: number;
-}
-
-function extractGraphqlError(parsed: Record<string, unknown> | null): string | null {
-  if (!Array.isArray(parsed?.errors) || parsed.errors.length === 0) return null;
-  const first = asObj(parsed.errors[0]);
-  const msg = typeof first?.message === "string" ? first.message.trim() : "";
-  return msg || "GitHub GraphQL returned an error";
-}
-
-function parseGraphqlData(stdout: string): Record<string, unknown> | null {
-  const parsed = asObj(JSON.parse(stdout) as unknown);
-  const gqlErr = extractGraphqlError(parsed);
-  if (gqlErr) throw new Error(gqlErr);
-  return asObj(parsed?.data);
-}
-
-async function executeIssueFieldSignal(params: IssueFieldSignalParams): Promise<void> {
-  const [owner, repo] = params.repository.split("/");
-  if (!owner || !repo) {
-    throw new Error("Invalid repository slug for issue field update");
-  }
-  const lookup = await params.execImpl(
-    "gh",
-    [
-      "api",
-      "graphql",
-      "-f",
-      `query=${FIELD_LOOKUP_QUERY}`,
-      "-f",
-      `owner=${owner}`,
-      "-f",
-      `repo=${repo}`,
-      "-F",
-      `number=${params.targetNumber}`,
-    ],
-    { shell: false, timeout: params.timeoutMs },
-  );
-  const resolved = resolveIssueFieldTarget(
-    parseGraphqlData(lookup?.stdout ?? "{}")?.repository,
-    params.field,
-    params.value,
-  );
-  const mutation = await params.execImpl(
-    "gh",
-    [
-      "api",
-      "graphql",
-      "-f",
-      `query=${SET_FIELD_MUTATION}`,
-      "-f",
-      `issueId=${resolved.issueId}`,
-      "-f",
-      `fieldId=${resolved.fieldId}`,
-      "-f",
-      `optionId=${resolved.optionId}`,
-    ],
-    { shell: false, timeout: params.timeoutMs },
-  );
-  assertIssueFieldUpdated(parseGraphqlData(mutation?.stdout ?? "{}"));
-}
-
 export async function handleSetFieldSignal(
   ctx: HilResponseContext,
   params: {
@@ -209,20 +141,9 @@ export async function handleSetFieldSignal(
     );
     return;
   }
-  const mutationClient = ctx.hil?.mutationClient;
-  const execImpl = ctx.hil?.execFileImpl ?? defaultHilExecFile;
   const { repository, targetNumber } = params;
   const ok = await runHilMutation(ctx, "issue field update", () =>
-    mutationClient
-      ? mutationClient.setIssueField({ repository, targetNumber, field, value })
-      : executeIssueFieldSignal({
-          repository,
-          targetNumber,
-          field,
-          value,
-          execImpl,
-          timeoutMs: GH_EXEC_TIMEOUT_MS,
-        }),
+    resolveHilMutationClient(ctx.hil).setIssueField({ repository, targetNumber, field, value }),
   );
   if (!ok) return;
   const signal = { repository, targetKind: "issue", targetNumber, action: "set-field" } as const;

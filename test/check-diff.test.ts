@@ -2,33 +2,53 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import process from "node:process";
 import { type TestContext, test } from "node:test";
 
 import {
   checkBooleanLiteralComparisons,
+  collectChangedFiles,
   evaluateKnipRun,
   parseBaseRef,
   parsePorcelainPaths,
   resolveToolBinary,
   runBiomeCi,
+  runProcess,
   selectComplexityTargets,
   summarizeKnipFindings,
 } from "../scripts/check-diff.ts";
 
-test("parsePorcelainPaths preserves leading space on unstaged edits, handles renames and untracked files", () => {
+test("parsePorcelainPaths reads unstaged, staged, renamed, untracked and specially named files", () => {
   const sample = [
     " M example.ts",
     "M  staged.ts",
-    "R  src/old.ts -> src/new.ts",
+    "R  src/new.ts",
+    "src/old.ts",
     "?? test/new-suite.test.ts",
+    "?? docs/caf\u00e9 notes -> draft.md",
     "",
-  ].join("\n");
+  ].join("\0");
   assert.deepEqual(parsePorcelainPaths(sample), [
     "example.ts",
     "staged.ts",
     "src/new.ts",
     "test/new-suite.test.ts",
+    "docs/caf\u00e9 notes -> draft.md",
   ]);
+});
+
+test("collectChangedFiles stops when git cannot compare with the base ref", () => {
+  assert.throws(() => collectChangedFiles("no-such-ref"), /^Error: git diff .* failed: /u);
+});
+
+test("runProcess keeps an oversized report apart from a missing command", () => {
+  const oversized = runProcess(process.execPath, [
+    "-e",
+    "process.stdout.write('x'.repeat(11 * 1024 * 1024))",
+  ]);
+  assert.equal(oversized.status, 1);
+  assert.match(oversized.output, /ENOBUFS/u);
+  assert.equal(runProcess("no-such-command-for-check-diff", []).status, 127);
 });
 
 test("parseBaseRef parses --base <ref> and --base=<ref> and returns null when absent", () => {
@@ -126,10 +146,10 @@ test("checkBooleanLiteralComparisons ignores comments, strings and regular expre
   assert.equal(checkSource(t, "example.ts", source).status, "PASS");
 });
 
-const KNIP_RUN = {
-  status: 1,
-  output: JSON.stringify({ issues: [{ file: "src/a.ts", exports: [{ name: "foo" }] }] }),
-};
+const KNIP_REPORT = JSON.stringify({
+  issues: [{ file: "src/a.ts", exports: [{ name: "foo" }] }],
+});
+const KNIP_RUN = { status: 1, stdout: KNIP_REPORT, output: KNIP_REPORT };
 
 test("evaluateKnipRun asks for the installed packages instead of counting false findings", () => {
   const [step, ...rest] = evaluateKnipRun(KNIP_RUN, [], 5, false);
@@ -142,7 +162,12 @@ test("evaluateKnipRun asks for the installed packages instead of counting false 
 });
 
 test("evaluateKnipRun skips when knip is not available", () => {
-  const steps = evaluateKnipRun({ status: 127, output: "knip not installed" }, [], 5, false);
+  const steps = evaluateKnipRun(
+    { status: 127, stdout: "", output: "knip not installed" },
+    [],
+    5,
+    false,
+  );
   assert.deepEqual(steps, [{ name: "knip", status: "SKIP", detail: "knip not installed" }]);
 });
 
@@ -157,6 +182,17 @@ test("evaluateKnipRun holds the ceiling and explains each failure", () => {
     ["FAIL", "FAIL"],
   );
   for (const step of failed) assert.match(step.detail, /Rule: .*Fix: .*Not a fix: /u);
+});
+
+test("evaluateKnipRun reads the report beside a warning and fails without a report", () => {
+  const warned = { status: 0, stdout: KNIP_REPORT, output: `${KNIP_REPORT}\nwarning: old cache` };
+  assert.deepEqual(
+    evaluateKnipRun(warned, ["src/a.ts"], 0, true).map((step) => step.status),
+    ["FAIL", "FAIL"],
+  );
+  assert.deepEqual(evaluateKnipRun({ status: 0, stdout: "", output: "" }, [], 5, true), [
+    { name: "knip", status: "FAIL", detail: "knip parse failed" },
+  ]);
 });
 
 test("the changed-file complexity check covers every source root and no generated copy", () => {

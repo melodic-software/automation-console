@@ -26,6 +26,12 @@ test("resolveGitHubToken honors GH_TOKEN and gh-token-exec seam, and scrubToken 
 
 test("resolveGitHubToken enforces --token-cmd failure, gh-token-exec policy refusal, ENOENT/opt-in gh fallback, and config-file tokenCmd rejection", () => {
   assert.deepEqual(parseTokenCommand('gh auth "token"'), ["gh", "auth", "token"]);
+  assert.deepEqual(parseTokenCommand(`vault "" --field='' a""b  `), [
+    "vault",
+    "",
+    "--field=",
+    "ab",
+  ]);
   assert.throws(() => parseTokenCommand('gh "unterminated'), RangeError);
 
   const cmdToken = ["ghs", "fromcmdtoken1234567890"].join("_");

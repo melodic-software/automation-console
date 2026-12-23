@@ -5,16 +5,14 @@ import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { SseEventPublisher } from "./console-types.ts";
 import { checkFailoverInputPolicy, validateDispatchInputs } from "./hil-dispatch-inputs.ts";
 import {
-  defaultHilExecFile,
-  GH_EXEC_TIMEOUT_MS,
   handleSetFieldSignal,
   hilNowIso,
   publishHilResponse,
   resolveAllowedIssueFields,
+  resolveHilMutationClient,
   runHilMutation,
   sendHilJsonError,
 } from "./hil-field-signal.ts";
-import { executeHilLabelUpdate, executeHilWorkflowDispatch } from "./hil-github-client.ts";
 import {
   ALLOWED_DISPATCH_INPUT_KEYS,
   ALLOWED_HIL_LABELS,
@@ -32,7 +30,6 @@ import {
   resolveLabelPoliciesForRepo,
   resolveWorkflowsForRepo,
 } from "./hil-validators.ts";
-import type { HttpErrorCode } from "./http-errors.ts";
 import {
   isSameOriginRequest,
   readBoundedBody,
@@ -111,8 +108,7 @@ async function readHilJsonBody(
   }
   const bodyRes = await readBoundedBody(req, MAX_HIL_BODY_BYTES);
   if (!bodyRes.ok) {
-    const code: HttpErrorCode = bodyRes.status === 413 ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST";
-    sendHilJsonError(ctx.sendJson, bodyRes.status, code, bodyRes.error);
+    sendHilJsonError(ctx.sendJson, bodyRes.status, bodyRes.code, bodyRes.error);
     return null;
   }
   try {
@@ -135,10 +131,7 @@ async function authenticateAndParseBody(
   const authCheck = validateCsrfAndOrigin(req.headers, ctx.port, ctx.csrfToken);
   if (!authCheck.ok) {
     req.resume();
-    const code: HttpErrorCode = /token/iu.test(authCheck.error)
-      ? "FORBIDDEN_CSRF"
-      : "FORBIDDEN_ORIGIN";
-    sendHilJsonError(ctx.sendJson, authCheck.status, code, authCheck.error);
+    sendHilJsonError(ctx.sendJson, authCheck.status, authCheck.code, authCheck.error);
     return null;
   }
   return readHilJsonBody(req, ctx);
@@ -215,14 +208,11 @@ export async function handleHilDispatchPost(
   }
 
   const ok = await runHilMutation(ctx, "workflow dispatch", () =>
-    executeHilWorkflowDispatch({
+    resolveHilMutationClient(ctx.hil).dispatchWorkflow({
       repository,
       workflow,
       ref,
       inputs: inputsCheck.inputs,
-      mutationClient: ctx.hil?.mutationClient,
-      execImpl: ctx.hil?.execFileImpl ?? defaultHilExecFile,
-      timeoutMs: GH_EXEC_TIMEOUT_MS,
     }),
   );
   if (!ok) return;
@@ -343,15 +333,12 @@ export async function handleHilSignalPost(
   if (!labelName) return;
 
   const ok = await runHilMutation(ctx, "signal update", () =>
-    executeHilLabelUpdate({
+    resolveHilMutationClient(ctx.hil).updateLabel({
       repository,
       targetKind: target.targetKind,
       targetNumber: target.targetNumber,
       action,
       label: labelName,
-      mutationClient: ctx.hil?.mutationClient,
-      execImpl: ctx.hil?.execFileImpl ?? defaultHilExecFile,
-      timeoutMs: GH_EXEC_TIMEOUT_MS,
     }),
   );
   if (!ok) return;
