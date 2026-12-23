@@ -16,7 +16,7 @@ export const AI_AUXILIARY_WORKFLOW_CATEGORIES: Readonly<Record<string, "evals" |
     "code-tidying": "maintenance",
     "scan-architecture": "maintenance",
     "architecture-scanning": "maintenance",
-    "measure-skill-edit": "maintenance",
+    "on-claude-code-release": "maintenance",
     "file-demotion-issues": "maintenance",
     "analyze-telemetry": "maintenance",
     "telemetry-analysis": "maintenance",

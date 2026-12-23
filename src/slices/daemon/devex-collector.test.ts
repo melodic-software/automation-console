@@ -138,6 +138,17 @@ test("enrichPrEventsWithDevExSignals correlates 3-phase latency, pending release
       updated_at: "2026-12-20T10:20:00Z",
       pull_requests: [{ number: 11 }],
     },
+    {
+      id: 105,
+      path: ".github/workflows/on-claude-code-release.yml",
+      status: "completed",
+      conclusion: "success",
+      event: "schedule",
+      head_branch: "main",
+      head_sha: "main-sha",
+      created_at: "2026-12-20T11:20:00Z",
+      updated_at: "2026-12-20T11:30:00Z",
+    },
   ];
 
   const enriched = enrichPrEventsWithDevExSignals({

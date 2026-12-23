@@ -367,7 +367,7 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
     ["run-mutation-tests", "maintenance"],
     ["tidy-code", "maintenance"],
     ["scan-architecture", "maintenance"],
-    ["measure-skill-edit", "maintenance"],
+    ["on-claude-code-release", "maintenance"],
     ["file-demotion-issues", "maintenance"],
   ];
 
@@ -411,6 +411,53 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
       `auxiliary AI workflows must not pollute core stage ${stage.id}`,
     );
   }
+});
+
+test("records of a retired lane or harness keep their labels", () => {
+  const record = normalizeArtifactRecord({
+    kind: "lane-outcome",
+    repository: "acme/plugins",
+    lane: "measure-skill-edit",
+    stage: "maintenance",
+    harness: "codex-cli",
+    outcome: "success",
+    recordedAt: "2026-12-10T09:00:00Z",
+  });
+  assert.equal(record.harness, "codex-cli");
+  const rollup = computeKpiRollup([record], { generatedAt: "2026-12-10T10:00:00Z" });
+  assert.equal(rollup.spendByLane[0]?.lane, "measure-skill-edit");
+  assert.equal(rollup.spendByCategory.maintenance.runs, 1);
+
+  const harnessOf = (defaultHarness: string) => {
+    const events = mapWorkflowRunsToEvents({
+      runs: [
+        {
+          id: 6100,
+          path: ".github/workflows/on-work-implement.yml",
+          status: "completed",
+          conclusion: "success",
+          run_started_at: "2026-12-10T09:00:00Z",
+          updated_at: "2026-12-10T09:01:00Z",
+        },
+      ],
+      repoKey: "acme/plugins",
+      artifactSpanRunIds: new Set(),
+      artifactLaneOutcomeRunIds: new Set(),
+      observedAt: "2026-12-10T10:00:00Z",
+      defaultHarness,
+    });
+    return /"automation\.harness","value":\{"stringValue":"([^"]+)"/u.exec(
+      JSON.stringify(events),
+    )?.[1];
+  };
+  const secretLike = ["gh", "p_", "a".repeat(36)].join("");
+  assert.deepEqual(["claude", "none", "codex-cli", "Gemini", secretLike].map(harnessOf), [
+    "claude-code",
+    "claude-code",
+    "codex-cli",
+    "gemini",
+    "claude-code",
+  ]);
 });
 
 test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/failure totals, counts hyphenated max-turns, and strips secret-like credentials", async () => {

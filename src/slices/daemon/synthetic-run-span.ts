@@ -7,22 +7,19 @@ import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
   deriveTraceContext,
-  HARNESS_IDS,
   type HarnessId,
   inferWorkTypeForStage,
+  SECRET_LIKE_PATTERN,
 } from "../../shared/contracts/index.ts";
 import { isDeterministicCheckWorkflow } from "../../shared/taxonomy-resolver.ts";
 
-const HARNESS_SET: ReadonlySet<string> = new Set(HARNESS_IDS);
+const DEFAULT_HARNESS_ALIASES: ReadonlySet<string> = new Set(["", "none", "unknown", "claude"]);
 const NANOS_PER_MS = 1_000_000n;
 
 function resolveSyntheticHarness(raw: string | undefined): HarnessId {
   const norm = raw?.trim().toLowerCase() ?? "";
-  if (HARNESS_SET.has(norm)) return norm as HarnessId;
-  if (norm === "claude") return "claude-code";
-  if (norm === "codex") return "codex-cli";
-  if (norm === "gemini") return "gemini-cli";
-  return "claude-code";
+  if (DEFAULT_HARNESS_ALIASES.has(norm) || SECRET_LIKE_PATTERN.test(norm)) return "claude-code";
+  return norm as HarnessId;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

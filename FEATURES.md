@@ -86,7 +86,7 @@ Rendered in deterministic triage-first order with zero external scripts, zero CD
 ### Telemetry Collection & Spend/Waste Coverage
 
 - **Paginated OTel Artifacts & Disk Cache**: Paginates `/actions/artifacts?per_page=100&page=<n>` up to 10 pages (stopping early on expired or pre-cutoff pages, default cap 200 cold artifacts per repo) with ETag 304 caching and a bounded JSONL disk cache (`$XDG_STATE_HOME/automation-console/artifact-cache.jsonl` or `~/.local/state/automation-console/artifact-cache.jsonl`, max 400 entries per repository and 6000 in total; when the total is full, the repository holding the most entries gives up its oldest, so one busy repository cannot evict the others; 7-day TTL, atomic write, disabled in tests unless `cacheFilePath` is passed).
-- **AI Eval & Maintenance Workflows**: Maps `pr-run-plugin-evals`, `upstream-apply-changelog`, `run-mutation-tests`, `tidy-code`, `scan-architecture`, `measure-skill-edit`, `file-demotion-issues`, and `analyze-telemetry` into `spendByCategory` (`evals`, `maintenance`) and `spendByLane` without altering the 7 core automation lifecycle stages.
+- **AI Eval & Maintenance Workflows**: Maps `pr-run-plugin-evals`, `upstream-apply-changelog`, `run-mutation-tests`, `tidy-code`, `scan-architecture`, `on-claude-code-release`, `file-demotion-issues`, and `analyze-telemetry` into `spendByCategory` (`evals`, `maintenance`) and `spendByLane` without altering the 7 core automation lifecycle stages.
 - **Span Deduplication**: Correlated traces deduplicate paired OTLP `resourceSpans` and `lane-outcome` records sharing `(traceId, spanId)` so stage duration samples never double.
 
 ### Empirical DevEx & Outer Loop KPIs
