@@ -1,9 +1,3 @@
-/**
- * Composable, zero-inline-style, color-blind-safe inline SVG micro-visualizations
- * for all 7 workspace hubs: bullet target meters, proportional comparative bars,
- * 7-day uptime strips, capacity/headroom gauges, and stacked distribution bars.
- */
-
 import { pluralize } from "./copy-vocabulary.ts";
 import { escapeHtml } from "./escape.ts";
 import { type MetricTone, toFiniteNumber } from "./formatters.ts";
@@ -26,10 +20,6 @@ export interface BulletMeterOptions {
   readonly height?: number;
 }
 
-/**
- * Render an inline SVG bullet meter with an actual value bar, subtle target pass zone,
- * and crisp vertical threshold tick for Delivery targets and KPI scorecards.
- */
 export function renderBulletMeterSvg(options: BulletMeterOptions): string {
   const width = options.width ?? 160;
   const height = options.height ?? 14;
@@ -84,10 +74,6 @@ export interface ProportionalBarOptions {
   readonly label?: string;
 }
 
-/**
- * Render an honest zero-baseline horizontal comparative bar for Spend rows,
- * Slow checks, Diagnostics stage timing waterfalls, and Trace durations.
- */
 export function renderProportionalBarSvg(options: ProportionalBarOptions): string {
   const width = options.width ?? 120;
   const height = options.height ?? 10;
@@ -149,10 +135,6 @@ function buildRedSlotIndices(slotCount: number, redSlots: number, incidents: num
   return out;
 }
 
-/**
- * Render a 7-day main-branch health interval strip with pattern + height shape cues
- * distinguishing green uptime intervals from red incident intervals.
- */
 export function renderUptimeStripSvg(options: UptimeStripOptions): string {
   const width = options.width ?? 210;
   const height = options.height ?? 16;
@@ -221,10 +203,6 @@ function resolveCapacityTone(
   return rawRatio >= warnRatio ? "warn" : "ok";
 }
 
-/**
- * Render a capacity/headroom gauge (PR WIP or API rate-limit) with a threshold tick
- * and over-capacity right-cap marker.
- */
 export function renderCapacityMeterSvg(options: CapacityMeterOptions): string {
   const width = options.width ?? 140;
   const height = options.height ?? 12;
@@ -273,9 +251,6 @@ export interface DistributionBarOptions {
   readonly height?: number;
 }
 
-/**
- * Render a stacked distribution bar with optional direct-labeled semantic legend badges.
- */
 export function renderDistributionBarSvg(options: DistributionBarOptions): string {
   const barSvg = renderStackedBarSvg(options.segments, {
     width: options.width ?? 180,

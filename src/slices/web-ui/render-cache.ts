@@ -1,9 +1,3 @@
-/**
- * Revision- and value-comparing render cache for `dashboard-server.ts` so unchanged snapshots
- * reuse scrubbed snapshots, `DashboardViewModel`, and rendered HTML/JSON without repeated
- * `JSON.stringify(snap.collector)` or recursive secret scrubbing.
- */
-
 import type { CollectorMetadata } from "../../shared/types.ts";
 import type { buildDashboardViewModel, DashboardRenderData } from "./html-renderer.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
@@ -92,7 +86,6 @@ function isSameCollector(cached: CachedRenderState, snap: DashboardSnapshot): bo
   return cached.collectorKey === nextKey;
 }
 
-/** Return or lazily compute the recursively scrubbed snapshot for a cached revision. */
 export function getScrubbedSnapshot(
   cache: CachedRenderState,
   snap: DashboardSnapshot,

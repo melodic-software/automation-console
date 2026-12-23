@@ -1,8 +1,3 @@
-/**
- * Canonical 7-stage automation lifecycle taxonomy derived from shared capability contracts.
- * Zero I/O, zero dual lane taxonomies, zero legacy retired lane names.
- */
-
 import { CAPABILITY_METADATA, type CapabilityId } from "../../shared/contracts/index.ts";
 import { computePercentile } from "../../shared/kpi-rollup.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
@@ -108,9 +103,6 @@ export const CANCELLED_STATUSES: ReadonlySet<string> = new Set([
 ]);
 export const SKIP_STATUSES: ReadonlySet<string> = new Set(["skip", "skipped"]);
 
-/**
- * Resolve a trace span's `(stage, lane)` pair to one of the 7 canonical lifecycle stages.
- */
 export function resolveLifecycleStageId(
   stage: string,
   lane: string,
@@ -243,9 +235,6 @@ function resolveStageTone(
   return bucket.successCount > 0 ? "ok" : "neutral";
 }
 
-/**
- * Aggregate correlated trace spans and fleet status into ordered 7-stage lifecycle summaries.
- */
 export function summarizeLifecycleStages(
   traces: TraceQueryReport,
   status: FleetStatusReport,

@@ -1,7 +1,3 @@
-/**
- * Read-only HTTP handlers for `/api/runs`, `/api/runs/:id/transcript`, and `/api/runs/:id/result`.
- */
-
 import { JSON_TYPE } from "./http-errors.ts";
 import {
   collectLifecycleEventsForRun,
@@ -266,10 +262,6 @@ function prepareRunRoute(
   };
 }
 
-/**
- * Handle `GET /api/runs`, `GET /api/runs/:id/transcript`, and `GET /api/runs/:id/result`.
- * Returns `null` when the pathname is not a `/api/runs` route.
- */
 export function handleRunArtifactsRoute(
   rawPathname: string,
   options: RunArtifactsOptions,
@@ -280,10 +272,6 @@ export function handleRunArtifactsRoute(
   return dispatchRunArtifactRoute(prep.parsedRoute, prep.baseCtx, null, false);
 }
 
-/**
- * Async variant of `handleRunArtifactsRoute` that enriches live GitHub Actions runs
- * with cached on-demand job/step details when local artifact files are absent.
- */
 export async function handleRunArtifactsRouteAsync(
   rawPathname: string,
   options: RunArtifactsAsyncOptions,

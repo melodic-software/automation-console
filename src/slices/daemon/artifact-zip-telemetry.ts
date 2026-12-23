@@ -1,8 +1,3 @@
-/**
- * Unpack telemetry artifact ZIP archives into normalized JSONL/JSON records
- * and attempt-scoped workflow coverage keys (`<runId>:<attempt>`).
- */
-
 import { asObj } from "../../shared/telemetry-usage.ts";
 import { normalizeArtifactRecord } from "./artifact-normalizer.ts";
 import { isDevExArtifactRecord } from "./devex-event-mappers.ts";
@@ -69,10 +64,6 @@ function collectOutcomeRunKey(
   return false;
 }
 
-/**
- * Extract attempt-scoped coverage keys (`<runId>:<attempt>`) covered by real OTel spans
- * or `lane-outcome` artifact records so a prior attempt never masks a rerun attempt.
- */
 function collectRunIdsFromRecords(
   records: readonly Record<string, unknown>[],
   fallbackWorkflowRunId: string | null,
@@ -284,9 +275,6 @@ function applyRollupCostBackfill(
   }
 }
 
-/**
- * Unpack a downloaded telemetry artifact ZIP into normalized JSONL/JSON records and covered run keys.
- */
 export function parseTelemetryArtifactZip(
   zipBytes: Uint8Array,
   art: Record<string, unknown>,

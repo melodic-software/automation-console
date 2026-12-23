@@ -1,8 +1,3 @@
-/**
- * Request route dispatch helpers for `dashboard-server.ts`.
- * Handles static assets, SSE, run artifacts, HTML/fragment/report rendering, JSON APIs, and POST routes.
- */
-
 import type http from "node:http";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";

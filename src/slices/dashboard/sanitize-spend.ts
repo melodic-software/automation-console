@@ -1,9 +1,3 @@
-/**
- * Strict boundary coercion for spend and waste KPI breakdowns in dashboard snapshots.
- * Zero I/O. Coerces all numerics to non-negative finite values and strips raw secret-like
- * credential keys so untrusted JSON can never leak secrets or `NaN`/`undefined`.
- */
-
 import {
   type ComputedKpiRollup,
   type KpiCategorySpend,

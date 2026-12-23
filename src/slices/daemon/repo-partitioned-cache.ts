@@ -1,10 +1,3 @@
-/**
- * Artifact cache partitioned by repository: each repository keeps its own LRU
- * order under a per-repository entry cap, and when the shared entry or byte budget
- * is exceeded the repository holding the most entries gives up its oldest entry
- * first, so one busy repository cannot evict every other repository's artifacts.
- */
-
 import type { BoundedLruCache } from "./lru-cache.ts";
 
 export interface RepoPartitionedCacheLimits {
@@ -24,10 +17,6 @@ function positiveInt(value: number | undefined, fallback: number): number {
     : fallback;
 }
 
-/**
- * Create a repository-partitioned LRU cache with the same surface as `createLruCache`.
- * `entries()` yields each repository's entries oldest first.
- */
 export function createRepoPartitionedCache<K, V extends { readonly repository: string }>(
   limits: RepoPartitionedCacheLimits,
 ): BoundedLruCache<K, V> {

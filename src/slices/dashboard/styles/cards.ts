@@ -1,8 +1,3 @@
-/**
- * Surface hierarchy, concentric card geometry, CSS subgrid alignment across
- * all bento/KPI/spend/stage grids, compact alert lists, and micro-viz strips.
- */
-
 export const CARDS_CSS = `
 @layer components {
   .card {

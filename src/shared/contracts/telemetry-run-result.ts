@@ -1,8 +1,3 @@
-/**
- * Pure boundary parser for `agent-execution-result` (`run-result.v1.json`) records.
- * Zero Node builtins, zero I/O.
- */
-
 import {
   AGENT_RUN_STATUSES,
   COST_SOURCES,
@@ -176,7 +171,6 @@ function parseRunUsage(raw: unknown, b: string): AgentUsage {
   });
 }
 
-/** Validate and normalize an `agent-execution-result` (`run-result.v1.json`) record. */
 export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
   const b = "agent-execution-result";
   if (!isRecord(raw)) failParse(b, "payload", "expected object");

@@ -1,9 +1,3 @@
-/**
- * Centralized pure thresholds and closed signal constants shared across
- * DoD scorecards, bottleneck analysis, KPI cards, and validation checks.
- * Zero Node builtins, zero I/O.
- */
-
 export const DEFAULT_MAX_CONCURRENT = 3;
 export const RUNNER_QUEUE_WAIT_THRESHOLD_MS = 300_000;
 

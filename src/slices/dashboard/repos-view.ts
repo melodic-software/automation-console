@@ -1,8 +1,3 @@
-/**
- * Hub 3 (Repos & Config) pure SSR renderer: repository fleet status with WIP
- * capacity gauges and PR breakdown bars, plus explicit vs defaulted stage coverage.
- */
-
 import type { RepoConventionSummary, RepoFleetStatus } from "../../shared/types.ts";
 import { configStatusLabel, pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";

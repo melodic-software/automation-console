@@ -1,7 +1,3 @@
-/**
- * Input file loading and validation helpers for `automation-console dashboard`.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 
 import { compactObject, isPlainObject, parseBoundedInt } from "./shared/guards.ts";
@@ -108,7 +104,6 @@ interface OfflineReportInputs {
   readonly perfBudgetMs: number | undefined;
 }
 
-/** Read telemetry JSONL records at or after the cutoff; an omitted path yields no records. */
 export async function readTelemetrySince(
   telemetryPath: string | undefined,
   sinceCutoffMs: number | null,
@@ -120,7 +115,6 @@ export async function readTelemetrySince(
   );
 }
 
-/** Analyze offline events and snapshots, carrying the main-red totals beside the report. */
 export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
   const { events, repoSnapshots, observedAt, perfBudgetMs } = inputs;
   const { mainRedDurationMs, mainRedByRepo } = computeMainRedBreakdown(events, observedAt);
@@ -135,7 +129,6 @@ export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
   return { bottlenecks, mainRedDurationMs, mainRedByRepo };
 }
 
-/** Build every dashboard report derivable from repository snapshots plus telemetry events. */
 export function buildSnapshotReports(inputs: OfflineReportInputs) {
   const { events, repoSnapshots, observedAt } = inputs;
   const repoConventions = repoSnapshots

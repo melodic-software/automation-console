@@ -1,8 +1,3 @@
-/**
- * Bounded, TTL-pruned JSONL disk cache for parsed GitHub Actions OTel artifacts.
- * Atomic temp+rename writes and graceful degradation on read-only or corrupt files.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -32,10 +27,6 @@ export interface ArtifactDiskCacheOptions {
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
-/**
- * Resolve the default on-disk artifact cache path (`$XDG_STATE_HOME/automation-console/artifact-cache.jsonl`
- * or `~/.local/state/automation-console/artifact-cache.jsonl`).
- */
 export function resolveDefaultArtifactCachePath(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
@@ -44,10 +35,6 @@ export function resolveDefaultArtifactCachePath(
   return path.join(stateBase, "automation-console", "artifact-cache.jsonl");
 }
 
-/**
- * Resolve a state file beside the artifact cache: an explicit path (or `null`) wins,
- * otherwise `<artifact cache dir>/<fileName>`, or `null` when the artifact cache is off.
- */
 export function resolveSiblingStatePath(
   cacheFilePath: string | null | undefined,
   explicit: string | null | undefined,
@@ -69,10 +56,6 @@ function toStringArray(value: unknown): readonly string[] {
   );
 }
 
-/**
- * Load valid, non-expired artifact cache entries from a JSONL file.
- * Skips malformed lines and degrades gracefully to empty on missing/unreadable files.
- */
 export function loadArtifactDiskCache(
   options: ArtifactDiskCacheOptions,
 ): readonly CachedArtifactEntry[] {
@@ -139,10 +122,6 @@ export function loadArtifactDiskCache(
   return Object.freeze(bounded);
 }
 
-/**
- * Atomically persist bounded, non-expired artifact cache entries to a JSONL file.
- * Degrades gracefully without throwing if the directory or file is read-only.
- */
 export function saveArtifactDiskCache(
   options: ArtifactDiskCacheOptions & {
     readonly entries: readonly CachedArtifactEntry[];

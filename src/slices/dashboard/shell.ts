@@ -1,10 +1,3 @@
-/**
- * Persistent Mission-Control workspace shell: single 56px glass topbar,
- * left glass rail with non-heading group labels, accessible mobile drawer,
- * overlays (Live/Collection popover, Customize popover, Run Inspector drawer,
- * Cmd+K Command Palette, HIL confirmation dialog), and footer outside `<main>`.
- */
-
 import { collectionBanner, renderCollectionPopover } from "./collection-banner.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { isCollectorInitializing } from "./formatters.ts";

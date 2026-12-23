@@ -1,7 +1,3 @@
-/**
- * Canonical 7-hub URL query parser, legacy 18-view alias resolver, and pure form/link helpers.
- */
-
 import { escapeHtml as esc } from "./escape.ts";
 import type {
   AccentId,

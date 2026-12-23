@@ -1,7 +1,3 @@
-/**
- * Bounded real-time SSE hub for `/api/events` (200-event replay buffer, 32-subscriber cap, secret scrubbing).
- */
-
 import type http from "node:http";
 
 import { isPlainObject } from "../../shared/guards.ts";
@@ -218,9 +214,6 @@ function resolveInitialReplayCount(reqUrl: string | undefined): number {
   return Number.isSafeInteger(count) && count > 0 ? Math.min(count, MAX_INITIAL_REPLAY) : 0;
 }
 
-/**
- * Create a bounded SSE event hub with `Last-Event-ID` ring buffer and optional JSONL file tailing.
- */
 export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
   const maxSubscribers = Math.max(1, options.maxSubscribers ?? MAX_SSE_SUBSCRIBERS);
   const maxRingBuffer = Math.max(1, options.maxRingBuffer ?? MAX_EVENT_RING_BUFFER);

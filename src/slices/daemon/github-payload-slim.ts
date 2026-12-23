@@ -1,8 +1,3 @@
-/**
- * Pure field projectors that strip bulky unused GitHub REST JSON fields before
- * storing conditional-ETag payloads in memory (reducing retained heap by >90%).
- */
-
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import { asObj, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import { ALLOWED_DEMOTION_SIGNALS } from "../../shared/thresholds.ts";

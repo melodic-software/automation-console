@@ -1,8 +1,3 @@
-/**
- * Pure correlated OTel trace tree reconstructor across `Issue -> Lane -> Run -> Agent -> PR -> Merge`.
- * Zero I/O.
- */
-
 import { compactObject } from "../../shared/guards.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
 import { OTLP_ERROR_STATUS_CODE, parseUnixNanoMs } from "../../shared/otlp-span-outcomes.ts";
@@ -48,9 +43,6 @@ function readOtlpAttrValue(val: Record<string, unknown>): string | null {
   return null;
 }
 
-/**
- * Extract string/int attribute value from an OTLP attribute array.
- */
 function readOtlpAttributes(attrs: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!Array.isArray(attrs)) return out;
@@ -252,10 +244,6 @@ function collectLaneOutcomeSpan(rec: Record<string, unknown>, byTrace: TraceSpan
   );
 }
 
-/**
- * Extract normalized `TraceSpanNode` records from OTLP `resourceSpans` or `lane-outcome` JSONL records,
- * deduplicating paired records that share `(traceId, spanId)`.
- */
 function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanNode[]> {
   const byTrace: TraceSpanMap = new Map();
   for (const rawRec of records) {
@@ -292,9 +280,6 @@ function matchesEntityFilter(
   );
 }
 
-/**
- * Reconstruct correlated trace timelines, optionally filtered by `traceId`, `entityKind`, or `entityId`.
- */
 export function queryTraces(
   records: readonly object[],
   options: QueryTracesOptions = {},
@@ -337,9 +322,6 @@ export function queryTraces(
   });
 }
 
-/**
- * Render `TraceQueryReport` as schema-versioned JSON/NDJSON or `--pretty` Markdown.
- */
 export function renderTraceOutput(
   report: TraceQueryReport,
   options: RenderTraceOptions = {},

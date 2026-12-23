@@ -1,7 +1,3 @@
-/**
- * Strict allowlists, input validators, and dynamic per-repo capability resolution for local HIL routes.
- */
-
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { isPlainObject } from "../../shared/guards.ts";

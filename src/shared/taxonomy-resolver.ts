@@ -1,10 +1,3 @@
-/**
- * Single pure taxonomy resolver for workflow stems, lifecycle stages, spend categories,
- * deterministic check classification, and merge-queue / main-branch exclusions.
- * Precedence: explicit OTel attributes -> live org vocabulary grammar -> minimal fallback.
- * Zero Node builtins, zero I/O.
- */
-
 import {
   CANONICAL_LANE_BY_STEM,
   CAPABILITY_BY_LANE,
@@ -38,7 +31,6 @@ const PR_ONLY_GATE_STEM_RE =
 const MAINTENANCE_BOUNDED_RE =
   /(?:^|[-_\s])(?:release|bump|repin|hygiene|janitor|housekeeping|audit-workflows|dependabot|check-links|docs-sync|mutation|telemetry|tidy-code|scan-architecture)(?:$|[-_\s])/u;
 
-/** Canonical primary default-branch CI workflow stems shared across daemon resolvers. */
 export const CANONICAL_MAIN_CI_STEMS: ReadonlySet<string> = new Set([
   "pr-require-checks",
   "run-checks",
@@ -48,7 +40,6 @@ export const CANONICAL_MAIN_CI_STEMS: ReadonlySet<string> = new Set([
   "test",
 ]);
 
-/** Normalize a workflow path, filename, or stem to its lowercase extension-free stem. */
 export function normalizeWorkflowStem(raw: string): string {
   const base = raw.trim().replaceAll("\\", "/").split("/").pop() ?? "";
   return base.replace(/\.ya?ml$/iu, "").toLowerCase();
@@ -87,7 +78,6 @@ function isMaintenanceToken(raw: string, registry: OrgRegistrySnapshot): boolean
   );
 }
 
-/** Check whether a workflow stem or lane represents a deterministic check suite. */
 export function isDeterministicCheckWorkflow(stemOrLane: string): boolean {
   const stem = normalizeWorkflowStem(stemOrLane);
   if (!stem) return false;
@@ -101,7 +91,6 @@ export function isDeterministicCheckWorkflow(stemOrLane: string): boolean {
   );
 }
 
-/** Check whether a `merge_group` workflow stem is a non-gating automerge helper. */
 export function isNonGatingMergeQueueWorkflow(stem: string): boolean {
   const normalized = normalizeWorkflowStem(stem);
   if (!normalized) return false;
@@ -112,7 +101,6 @@ export function isSpendCategory(value: unknown): value is KpiSpendCategory {
   return value === "automation" || value === "evals" || value === "maintenance";
 }
 
-/** Classify a lane/stage/workType into `automation | evals | maintenance`. */
 export function resolveSpendCategory(
   input: {
     readonly lane?: string | undefined;
@@ -187,7 +175,6 @@ function resolveStageToken(
   );
 }
 
-/** Resolve `(stage, lane)` to one of the 7 core automation lifecycle stages (or `null` for auxiliary). */
 export function resolveLifecycleStage(
   stage: string,
   lane: string,
@@ -210,7 +197,6 @@ function resolveLaneAndCapability(
   return { lane, capability };
 }
 
-/** Resolve full workflow classification from explicit attributes, stem, and org vocabulary. */
 export function resolveWorkflowClassification(
   input: {
     readonly stem?: string | undefined;
@@ -253,14 +239,12 @@ export function resolveWorkflowClassification(
   });
 }
 
-/** Determine whether a workflow stem is a PR-only gate unsuitable as primary default-branch CI. */
 export function isPrOnlyGateWorkflow(stem: string): boolean {
   const norm = normalizeWorkflowStem(stem);
   if (!norm) return false;
   return PR_ONLY_GATE_STEM_RE.test(stripCallerPrefix(norm));
 }
 
-/** Determine whether a workflow stem should be excluded from default-branch (`main`) CI red calculations. */
 export function isExcludedFromMainBranchCi(
   stem: string,
   registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,

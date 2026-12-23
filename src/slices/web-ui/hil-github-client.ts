@@ -1,8 +1,3 @@
-/**
- * Transport-backed HTTP/GraphQL mutation client for local HIL routes so daemon reads
- * and HIL writes share host configuration, API version headers, and per-scope credentials.
- */
-
 import { asObj } from "../../shared/telemetry-usage.ts";
 
 export interface HilExecFileResult {
@@ -158,9 +153,6 @@ export function assertIssueFieldUpdated(data: unknown): void {
   }
 }
 
-/**
- * Create a transport-backed HIL mutation client using GitHub REST & GraphQL APIs directly.
- */
 export function createTransportHilMutationClient(
   transport: GitHubMutationTransport,
 ): HilMutationClient {

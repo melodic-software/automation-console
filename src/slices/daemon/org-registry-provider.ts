@@ -1,9 +1,3 @@
-/**
- * Layer 1 ETag-cached org registry provider for `slices/daemon`.
- * Reads `vocabulary.json` and `trusted-actors.json` from the configured
- * registry repo (default `${org}/standards`), degrading silently to `DEFAULT_ORG_REGISTRY`.
- */
-
 import { buildOrgRegistrySnapshot, DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import { asObj, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
@@ -155,9 +149,6 @@ async function fetchJsonContent(
   }
 }
 
-/**
- * Create an ETag-cached Layer 1 org registry provider with silent fallback to `DEFAULT_ORG_REGISTRY`.
- */
 export function createOrgRegistryProvider(
   options: OrgRegistryProviderOptions,
 ): OrgRegistryProvider {
@@ -242,10 +233,6 @@ function collectUniqueOwnerTargets(
   return [...uniqueOwners.values()];
 }
 
-/**
- * Create a per-owner map of `OrgRegistryProvider` instances, skipping `${owner}/standards`
- * for `User` accounts unless explicitly configured and falling back to `DEFAULT_ORG_REGISTRY`.
- */
 export function createOwnerRegistryProviderMap(
   options: OwnerRegistryProviderMapOptions,
 ): OwnerRegistryProviderMap {

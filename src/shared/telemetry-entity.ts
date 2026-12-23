@@ -1,8 +1,3 @@
-/**
- * Pure entity-reference guards, cost-source classification, and outcome identity keys
- * shared across telemetry normalization and reconciliation. Zero Node builtins, zero I/O.
- */
-
 import { asObj, readTrimmedStr } from "./telemetry-usage.ts";
 
 const GITHUB_ACTIONS_RUN_URL_RE = /\/actions\/runs\/\d+/iu;
@@ -25,9 +20,6 @@ function readIdToken(value: unknown): string {
   return readEntityIdToken(value) ?? "";
 }
 
-/**
- * Scrub bogus `{ entityKind: "issue", entityId: runId }` pairs (including from cached records).
- */
 export function sanitizeEntityPair(
   entityKind: string | undefined,
   entityId: string | undefined,
@@ -66,10 +58,6 @@ function resolveWorkItemRefEntity(
   return refId ? sanitizeEntityPair(metaKind ?? "issue", refId, runIdStr) : null;
 }
 
-/**
- * Resolve canonical `(entityKind, entityId)` from `dispatchMetadata`, `changeRef`,
- * and `workItemRef` while rejecting workflow run IDs and `/actions/runs/` URLs as issues.
- */
 export function resolveEntityFromRefs(params: {
   readonly metaKind?: unknown;
   readonly metaId?: unknown;
@@ -97,10 +85,6 @@ export function resolveEntityFromRefs(params: {
   return sanitizeEntityPair(metaKind, metaId, runIdStr);
 }
 
-/**
- * Determine whether reported USD usage represents OAuth / subscription-included capacity
- * rather than direct metered API spend.
- */
 export function isSubscriptionIncludedCost(
   costSource: unknown,
   credential: unknown,
@@ -116,7 +100,6 @@ export function isSubscriptionIncludedCost(
   return typeof credential === "string" && OAUTH_CREDENTIAL_RE.test(credential);
 }
 
-/** Return the explicit cost source, or the one implied by an OAuth token credential. */
 export function resolveCostSource(
   explicit: string | undefined,
   credentialKind: string | undefined,
@@ -136,11 +119,6 @@ export function readAttemptStr(ev: Record<string, unknown>): string {
   return "1";
 }
 
-/**
- * Build a composite outcome identity key matching `outcome-dedupe.ts`
- * `(repo, runId, runAttempt, lane, legId, shardId, spanId)` so sibling lanes
- * and multi-partition legs sharing `(traceId, spanId)` never collapse onto each other.
- */
 export function buildOutcomeIdentityKey(rec: Record<string, unknown>): string {
   const repo = readIdToken(rec.repository) || readIdToken(rec.repo);
   const runId = readIdToken(rec.runId);

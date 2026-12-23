@@ -1,9 +1,3 @@
-/**
- * Pure inline SVG chart generators for dashboard sparklines, ratio meters,
- * stacked bars, and 7-stage lifecycle pipelines.
- * Zero external assets, zero inline styles, strict CSP compliant, WCAG 2.1 AA accessible.
- */
-
 import { pluralize } from "./copy-vocabulary.ts";
 import { escapeHtml } from "./escape.ts";
 import { formatDurationMs, type MetricTone, toFiniteNumber } from "./formatters.ts";
@@ -17,9 +11,6 @@ const TONE_COLOR_VAR: Readonly<Record<MetricTone, string>> = Object.freeze({
   neutral: "var(--tone-neutral)",
 });
 
-/**
- * Deterministic collision-free SVG element ID using FNV-1a 32-bit hashing.
- */
 export function svgStableId(prefix: string, seed: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < seed.length; i += 1) {
@@ -139,10 +130,6 @@ function renderSparklineMinMaxLabels(
   return `<text x="${pad}" y="${totalHeight - 2}" font-size="9" fill="var(--text-muted)">min ${escapeHtml(scale.minText)}</text><text x="${width - pad}" y="${totalHeight - 2}" text-anchor="end" font-size="9" fill="var(--text-muted)">max ${escapeHtml(scale.maxText)}</text>`;
 }
 
-/**
- * Render an accessible inline SVG sparkline polyline with `non-scaling-stroke`,
- * optional min/max labels, and `data-points` JSON scrubber payload.
- */
 export function renderSparklineSvg(values: readonly number[], options: SparklineOptions): string {
   const width = options.width ?? 160;
   const height = options.height ?? 32;
@@ -198,10 +185,6 @@ export interface MeterBarOptions {
   readonly ariaLabel: string;
 }
 
-/**
- * Render an accessible inline SVG horizontal meter bar (`role="meter"`) for ratios in `[0, 1]`
- * with a deterministic `<clipPath>` so fills never bleed past rounded corners.
- */
 export function renderMeterBarSvg(ratio: number | null, options: MeterBarOptions): string {
   const width = options.width ?? 160;
   const height = options.height ?? 10;
@@ -232,10 +215,6 @@ export interface StackedBarSegment {
   readonly tone: MetricTone;
 }
 
-/**
- * Render an accessible inline SVG stacked bar with collision-free `<clipPath>` and SVG pattern fills
- * so monochrome and color-vision-deficient viewers distinguish segments without color.
- */
 export function renderStackedBarSvg(
   segments: readonly StackedBarSegment[],
   options: {
@@ -318,10 +297,6 @@ function renderStageBarTrackSvg(
   return `<svg class="stage-bar-track" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="meter" aria-label="${escapeHtml(stage.label)} volume" aria-valuemin="0" aria-valuemax="${maxSpans}" aria-valuenow="${spanCount}" aria-valuetext="${escapeHtml(valueText)}"><defs><clipPath id="${clipId}"><rect ${frame} /></clipPath></defs><rect ${frame} fill="var(--surface-track)" />${fillEl}<rect ${frame} fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
 }
 
-/**
- * Render a responsive HTML + inline SVG horizontal stage bar list with human labels,
- * zero-baseline SVG tracks, span counts, failure badges, and p90 durations (zero inline styles).
- */
 export function renderStagePipelineBars(stages: readonly StageMetricsSummary[]): string {
   const maxSpans = peakSpanCount(stages);
   const items = stages
@@ -351,9 +326,6 @@ export function renderStagePipelineBars(stages: readonly StageMetricsSummary[]):
   return `<ol class="stage-bars" aria-label="Automation spans by lifecycle stage">${items}</ol>`;
 }
 
-/**
- * Render an inline SVG horizontal activity bar chart covering all 7 active automation lifecycle stages.
- */
 export function renderStagePipelineSvg(stages: readonly StageMetricsSummary[]): string {
   const rowHeight = 28;
   const topPad = 8;

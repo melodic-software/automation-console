@@ -1,8 +1,3 @@
-/**
- * Paginated default-branch (`main`) CI workflow run fetcher with 404 and
- * non-qualifying inferred-primary fallback to repo-wide `event=push` runs.
- */
-
 import { normalizeWorkflowStem } from "../../shared/taxonomy-resolver.ts";
 import type { OrgRegistrySnapshot } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
@@ -83,11 +78,6 @@ async function paginateMainBranchRuns(
   return { runs: mergeAndDedupeRuns(pageLists), incompleteCoverage: true };
 }
 
-/**
- * Fetch completed default-branch CI workflow runs for the resolved primary workflow,
- * falling back to repo-wide `branch=<default>&event=push` runs on 404 or when an
- * inferred non-default primary workflow yields zero qualifying main-branch CI events.
- */
 export async function fetchMainBranchRuns(params: {
   readonly client: GitHubEtagClient;
   readonly owner: string;

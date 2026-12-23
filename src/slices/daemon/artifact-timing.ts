@@ -1,7 +1,3 @@
-/**
- * Workflow run timing extraction and 0ms OTel artifact duration backfill helpers.
- */
-
 export {
   computeJobLevelRunTiming,
   type JobLevelTimingSummary,
@@ -28,10 +24,6 @@ export interface ExtractedRunTiming {
   readonly durationMs: number | null;
 }
 
-/**
- * Extract real workflow run timing, preferring `run_started_at -> updated_at`
- * and falling back to `created_at -> updated_at` when missing or zero-length.
- */
 export function extractWorkflowRunTiming(run: Record<string, unknown>): ExtractedRunTiming {
   const endMs = parseIsoMs(run.updated_at);
   const startedMs = parseIsoMs(run.run_started_at);
@@ -54,11 +46,6 @@ export function extractWorkflowRunTiming(run: Record<string, unknown>): Extracte
   return { startMs: fallbackStart, endMs, durationMs: null };
 }
 
-/**
- * Extract actual job execution duration (`run_started_at -> updated_at`) without
- * falling back to `created_at -> updated_at` (which conflates runner queue wait
- * with slow test execution). Returns `null` if either timestamp is missing or inverted.
- */
 export function extractExecutionDurationMs(run: Record<string, unknown>): number | null {
   const startedMs = parseIsoMs(run.run_started_at);
   const endMs = parseIsoMs(run.updated_at);
@@ -68,11 +55,6 @@ export function extractExecutionDurationMs(run: Record<string, unknown>): number
   return Math.max(0, endMs - startedMs);
 }
 
-/**
- * Extract runner queue wait duration (`created_at -> run_started_at`), clamped at `>= 0`.
- * Returns `null` when timestamps are missing or when `run_attempt >= 2` (GitHub retains
- * attempt-1 `created_at` on re-runs, which would fabricate multi-hour queue waits).
- */
 export function extractQueueWaitMs(run: Record<string, unknown>): number | null {
   const attempt = parsePositiveRunAttempt(run.run_attempt);
   if (attempt !== null && attempt >= 2) {
@@ -86,9 +68,6 @@ export function extractQueueWaitMs(run: Record<string, unknown>): number | null 
   return Math.max(0, startedMs - createdMs);
 }
 
-/**
- * Build a map of positive workflow run timings keyed by `<runId>:<attempt>`.
- */
 export function collectPositiveRunTimings(
   runs: readonly Record<string, unknown>[],
 ): Map<string, WorkflowRunTiming> {
@@ -171,10 +150,6 @@ function backfillSpanTiming(
   });
 }
 
-/**
- * Backfill 0ms OTLP artifact spans and `lane-outcome` records using real GitHub Actions
- * workflow run durations matched by `runId`.
- */
 export function enrichArtifactRecordsWithRunTiming(
   records: readonly Record<string, unknown>[],
   runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
@@ -208,9 +183,6 @@ export function enrichArtifactRecordsWithRunTiming(
   });
 }
 
-/**
- * Collect `repo#prNumber` keys already covered by artifact or file `pr-ci-hold` events.
- */
 export function collectCoveredCiHoldKeys(events: readonly Record<string, unknown>[]): Set<string> {
   const covered = new Set<string>();
   for (const ev of events) {

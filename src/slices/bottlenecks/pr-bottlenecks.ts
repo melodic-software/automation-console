@@ -1,8 +1,3 @@
-/**
- * Pure open-PR age and blocked-PR bottleneck finders for `slices/bottlenecks`.
- * Zero I/O.
- */
-
 import { PR_AGE_HIGH_MS, PR_AGE_LOW_MS, PR_AGE_WARN_MS } from "../../shared/thresholds.ts";
 import type {
   BottleneckFinding,
@@ -44,7 +39,6 @@ function buildPrAgeFinding(
   });
 }
 
-/** Collect open-PR age alerts and track draft PR keys for a single repository snapshot. */
 export function collectPrAgeFindingsForSnap(
   snap: RepoSnapshotInput,
   observedAt: string,
@@ -89,7 +83,6 @@ function buildBlockedPrFinding(
   });
 }
 
-/** Collect blocked-PR and draft-PR findings across the computed fleet status report. */
 export function collectBlockedPrFindings(
   fleet: FleetStatusReport,
   draftPrKeys: ReadonlySet<string>,

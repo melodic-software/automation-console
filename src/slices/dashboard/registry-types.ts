@@ -1,9 +1,3 @@
-/**
- * Declarative registry contracts for the dashboard UI, design tokens, hubs,
- * widgets, tables, actions, and saved filter presets.
- * Zero sibling imports so the dashboard module graph stays strictly acyclic.
- */
-
 export type HubId =
   "overview" | "pulls" | "repositories" | "delivery" | "spend" | "live" | "diagnostics";
 

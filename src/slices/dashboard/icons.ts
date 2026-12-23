@@ -1,8 +1,3 @@
-/**
- * Normalized 24x24 keyline SVG icon library (20x20 live area, 2px trim).
- * Pure zero-I/O, zero external assets, strict CSP compliant, aria-hidden by default.
- */
-
 import { escapeHtml } from "./escape.ts";
 import type { HubId } from "./registry-types.ts";
 
@@ -105,18 +100,12 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
   }),
 });
 
-/**
- * Return the normalized 24x24 inner SVG markup for a named icon.
- */
 export function getIconInnerSvg(name: IconName, active = false): string {
   const shape = ICON_SHAPES[name];
   if (active && shape.activeAccent) return `${shape.activeAccent}${shape.base}`;
   return shape.base;
 }
 
-/**
- * Render an accessible, normalized 24x24 keyline SVG icon (`stroke-width="1.75"`).
- */
 export function renderIcon(name: IconName, options: IconOptions = {}): string {
   const rawSize = options.size ?? 16;
   const size = Number.isFinite(rawSize) && rawSize > 0 ? Math.round(rawSize) : 16;

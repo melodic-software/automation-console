@@ -1,8 +1,3 @@
-/**
- * Declarative CLI command registry, per-command `--help` renderer, and command-scoped
- * flag validation for `automation-console`.
- */
-
 type CliCommandName = "status" | "bottlenecks" | "trace" | "worktree-audit" | "dashboard" | "serve";
 
 interface CliOptionDoc {
@@ -272,7 +267,6 @@ function formatOptionLines(keys: readonly string[]): string[] {
   return keys.map(formatOptionLine).filter((line): line is string => line !== null);
 }
 
-/** Resolve a CLI command name or alias (`daemon` -> `serve`) into its declarative spec. */
 export function resolveCommandSpec(rawCommand: string | undefined): CliCommandSpec | null {
   if (!rawCommand) return null;
   for (const spec of COMMAND_SPECS) {
@@ -283,7 +277,6 @@ export function resolveCommandSpec(rawCommand: string | undefined): CliCommandSp
   return null;
 }
 
-/** Render concise root `--help` overview with progressive disclosure pointer to `<command> --help`. */
 export function renderRootHelp(): string {
   const commandLines = COMMAND_SPECS.map((spec) => {
     const label = spec.aliases?.length ? `${spec.name} | ${spec.aliases.join(" | ")}` : spec.name;
@@ -305,7 +298,6 @@ export function renderRootHelp(): string {
   ].join("\n");
 }
 
-/** Render focused `--help` for one specific subcommand. */
 export function renderCommandHelp(spec: CliCommandSpec): string {
   const sections: string[] = [
     `Usage: automation-console ${spec.name} [options]`,
@@ -335,7 +327,6 @@ function collectPassedLongFlags(argv: readonly string[]): string[] {
   return passed;
 }
 
-/** Reject explicitly passed CLI options that are not valid for the resolved subcommand. */
 export function validateCommandFlags(spec: CliCommandSpec, argv: readonly string[]): void {
   const allowed = new Set<string>([...spec.options, ...GLOBAL_OPTION_KEYS]);
   for (const key of collectPassedLongFlags(argv)) {

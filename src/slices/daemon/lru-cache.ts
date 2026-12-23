@@ -1,8 +1,3 @@
-/**
- * Bounded LRU cache backed by JS `Map` insertion order with optional byte-size
- * budget enforcement and deterministic JSON byte estimation for daemon caches.
- */
-
 export interface BoundedLruCache<K, V> {
   readonly get: (key: K) => V | undefined;
   readonly set: (key: K, value: V, bytes?: number) => boolean;
@@ -12,10 +7,6 @@ export interface BoundedLruCache<K, V> {
   readonly entries: () => IterableIterator<[K, V]>;
 }
 
-/**
- * Estimate retained UTF-8 byte footprint of a JSON-compatible value without
- * throwing on BigInt or non-serializable fields.
- */
 export function estimateJsonBytes(value: unknown): number {
   if (value === null || value === undefined) return 4;
   const kind = typeof value;
@@ -40,10 +31,6 @@ export function estimateJsonBytes(value: unknown): number {
   return 0;
 }
 
-/**
- * Drain or cancel an unconsumed Fetch `Response` body so undici releases
- * underlying stream/socket buffers immediately.
- */
 export function cancelResponseBody(response: Response | null | undefined): void {
   const body = response?.body;
   if (body && typeof body.cancel === "function") {
@@ -51,10 +38,6 @@ export function cancelResponseBody(response: Response | null | undefined): void 
   }
 }
 
-/**
- * Run an async HTTP operation under an `AbortController` timeout covering both
- * headers and body consumption, clearing the timer immediately in `finally`.
- */
 export async function withManagedTimeout<T>(
   timeoutMs: number,
   fn: (signal: AbortSignal) => Promise<T>,
@@ -71,11 +54,6 @@ export async function withManagedTimeout<T>(
   }
 }
 
-/**
- * Create a bounded LRU cache that promotes entries on read/write and evicts
- * least-recently-used keys once `maxEntries` or optional `maxBytes` is exceeded.
- * Returns `false` from `set` when a single entry exceeds `maxBytes`.
- */
 export function createLruCache<K, V>(maxEntries: number, maxBytes?: number): BoundedLruCache<K, V> {
   const cap = Number.isFinite(maxEntries) ? Math.max(1, Math.trunc(maxEntries)) : 1;
   const byteCap =

@@ -2,10 +2,6 @@ import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
 
 const STAGE_RUNS_PER_PAGE = 10;
-/**
- * Merge multiple GitHub workflow run arrays and deduplicate by numeric `run.id`,
- * preserving first-seen order.
- */
 export function mergeAndDedupeRuns(
   runLists: readonly (readonly Record<string, unknown>[])[],
 ): Record<string, unknown>[] {
@@ -30,7 +26,6 @@ export function mergeAndDedupeRuns(
   return merged;
 }
 
-/** Fetch one page of workflow runs; a full page counts as having more when no link header says. */
 export async function fetchWorkflowRunsPage(
   client: GitHubEtagClient,
   route: string,

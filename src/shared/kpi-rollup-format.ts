@@ -1,8 +1,3 @@
-/**
- * Markdown formatter for console KPI rollups.
- * Zero Node builtins, zero I/O.
- */
-
 import type { KpiRollup } from "./kpi-types.ts";
 
 function fmtMs(v: number | null): string {

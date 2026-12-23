@@ -1,8 +1,3 @@
-/**
- * Pure accessible data table, compact filter bar, collapsible preset popover,
- * and en-dash pagination renderer (zero inline styles, scoped listing IDs).
- */
-
 import { formatPaginationRange } from "./copy-vocabulary.ts";
 import type { MetricTone } from "./formatters.ts";
 import { renderIcon } from "./icons.ts";

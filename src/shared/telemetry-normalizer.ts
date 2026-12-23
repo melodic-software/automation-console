@@ -1,9 +1,3 @@
-/**
- * Normalization of structured schema telemetry (`run-result`, `lifecycle-event`, `otel`)
- * and artifact JSONL records into canonical console `lane-outcome` events.
- * Zero Node builtins, zero I/O.
- */
-
 import { compactObject } from "./guards.ts";
 import { extractDiscloseLimits, extractHarnessProblems } from "./harness-problems.ts";
 import { resolveCostSource, sanitizeEntityPair } from "./telemetry-entity.ts";
@@ -183,10 +177,6 @@ function normalizeEvalBaselineRecord(rec: Record<string, unknown>): Record<strin
   });
 }
 
-/**
- * Normalize schema JSON/JSONL records (`run-result`, `lifecycle-event`, `otel`, `eval-baseline`)
- * and artifact telemetry into canonical console records.
- */
 export function normalizeConsoleTelemetryRecord(
   rec: Record<string, unknown>,
 ): Record<string, unknown> {

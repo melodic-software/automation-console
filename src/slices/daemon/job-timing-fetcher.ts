@@ -1,8 +1,3 @@
-/**
- * Selective, permanently-cached GitHub Actions `/actions/runs/{id}/jobs` timing extractor.
- * Computes exact `initialQueueWaitMs`, `interJobHopWaitMs`, and `trueJobExecMs` per run.
- */
-
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { createLruCache, estimateJsonBytes } from "./lru-cache.ts";
@@ -151,10 +146,6 @@ function computeSerialHopWaitMs(parsed: readonly ParsedJobTiming[]): number {
   return hopWaitMs;
 }
 
-/**
- * Compute initial queue wait, serial inter-job hop wait (excluding parallel siblings
- * queued together), and union wall-clock job execution time from `/actions/runs/{id}/jobs`.
- */
 export function computeJobLevelRunTiming(
   rawJobs: readonly Record<string, unknown>[],
 ): JobLevelTimingSummary | null {
@@ -318,9 +309,6 @@ function planRunJobFetches(
   return toFetch;
 }
 
-/**
- * Create a selective, permanently-cached `/actions/runs/{id}/jobs` fetcher.
- */
 export function createJobTimingFetcher(
   client: GitHubEtagClient,
   options: {

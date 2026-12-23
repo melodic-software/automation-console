@@ -1,9 +1,3 @@
-/**
- * Bounded rolling multi-cycle window for fleet and per-repo concurrency samples.
- * Prevents a single busy cycle from triggering a sustained `"100.0% of samples"` saturation alert
- * once subsequent non-saturated cycles are observed, while keeping memory strictly bounded.
- */
-
 import { DEFAULT_MAX_CONCURRENT } from "../../shared/thresholds.ts";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
 
@@ -39,9 +33,6 @@ function pruneInactiveRepos(
   }
 }
 
-/**
- * Create a bounded rolling multi-cycle concurrency sample tracker for fleet and per-repo capacity.
- */
 export function createConcurrencyWindowTracker(
   maxHistory = MAX_CONCURRENCY_HISTORY,
 ): ConcurrencyWindowTracker {

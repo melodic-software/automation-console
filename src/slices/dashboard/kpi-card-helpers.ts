@@ -1,8 +1,3 @@
-/**
- * Pure formatting and tone helpers extracted from `kpi-cards.ts` to keep card builders concise.
- * Zero I/O.
- */
-
 import { pluralize } from "./copy-vocabulary.ts";
 import {
   formatCompactUsd,

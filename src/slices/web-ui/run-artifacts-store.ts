@@ -1,8 +1,3 @@
-/**
- * Bounded file-system and lifecycle-event reading helpers with `realpathSync` containment checks
- * for `/api/runs`, `/api/runs/:id/transcript`, and `/api/runs/:id/result`.
- */
-
 import {
   closeSync,
   existsSync,
@@ -60,9 +55,6 @@ function isInsideBase(baseReal: string, targetReal: string): boolean {
   return targetReal.startsWith(prefix);
 }
 
-/**
- * Decode and strictly validate a `:id` route segment against `RUN_ID_PATTERN`.
- */
 export function parseValidRunId(rawSegment: string): string | null {
   let decoded: string;
   try {

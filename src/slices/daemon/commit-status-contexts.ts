@@ -1,9 +1,3 @@
-/**
- * Extract live GitHub commit status contexts and prior-commit rollup history
- * so repositories using Commit Statuses alongside or instead of Check Runs
- * evaluate PR CI readiness and regression signals accurately.
- */
-
 import { normalizeRawPrCheckState } from "../../shared/pr-normalization.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimCommitStatusResponse } from "./github-payload-slim.ts";
@@ -150,10 +144,6 @@ function applyCommitRollupEntry(entry: unknown, headSha: string, acc: RollupSign
   }
 }
 
-/**
- * Extract prior-commit `statusCheckRollup.state` strings and current-head commit status
- * rollup metadata from a GraphQL PR node (`MonitorOpenPrs`).
- */
 export function extractCommitRollupSignals(
   record: Record<string, unknown> | undefined,
   headSha: string,
@@ -274,9 +264,6 @@ async function fetchRestCommitStatuses(params: CollectLiveStatusChecksParams): P
   return { rawStatuses, combinedState };
 }
 
-/**
- * Merge REST `/check-runs` with GraphQL/REST Commit Status contexts (`statuses`) and head rollup state.
- */
 export async function mergeCommitStatusChecks(
   params: CollectLiveStatusChecksParams,
 ): Promise<LiveCheckEntry[]> {

@@ -1,9 +1,3 @@
-/**
- * Scoped standalone /report and offline static export styles.
- * Scopes header cell formatting strictly to `.report-doc thead th` so
- * body `<th scope="row">` cells preserve natural casing and weight.
- */
-
 export const REPORT_LAYER_CSS = `
 @layer report {
   .report-doc {

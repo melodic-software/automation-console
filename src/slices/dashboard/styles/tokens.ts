@@ -1,9 +1,3 @@
-/**
- * Tier 1 -> Tier 2 (semantic) -> Tier 3 (component) CSS token stylesheet.
- * Emits all --p-* primitives, multi-axis theme/accent/signal/density/contrast
- * mappings, in-sRGB OKLCH accents, and @media (color-gamut: p3) chroma boosts.
- */
-
 import type { AccentId } from "../registry-types.ts";
 import {
   ACCENT_TOKENS,

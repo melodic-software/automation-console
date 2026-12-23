@@ -1,9 +1,3 @@
-/**
- * Pure zero-I/O composable HTML primitives shared across all 7 workspace hubs.
- * Single source of truth for hub labels, accessible sub-tabs, badges, switches,
- * and section headers without circular dependencies on `registries.ts`.
- */
-
 import { escapeHtml } from "./escape.ts";
 import { formatInteger, type MetricTone } from "./formatters.ts";
 import { type Query, target } from "./query.ts";
@@ -79,10 +73,6 @@ function formatDataAttrs(dataAttrs: Readonly<Record<string, string>> | undefined
   return parts.join("");
 }
 
-/**
- * Render WAI-ARIA compliant navigation sub-tabs using `<nav aria-label="Section views">`
- * and `aria-current="page"` on anchor links (never `role="tablist"` on `<a>`).
- */
 export function renderSubTabs(
   hubId: HubId,
   activeTab: string,
@@ -106,17 +96,10 @@ export function renderSubTabs(
   return `<nav class="tabs" aria-label="Section views">${links}</nav>`;
 }
 
-/**
- * Render a unified semantic status badge supporting `ok | warn | danger | info | neutral`.
- */
 export function renderBadge(label: string | number, tone: MetricTone = "neutral"): string {
   return `<span class="badge badge-${escapeHtml(tone)}">${escapeHtml(label)}</span>`;
 }
 
-/**
- * Render an accessible immediate-apply switch (`role="switch"`) backed by a
- * native checkbox input using native `checked` state for keyboard and AT parity.
- */
 export function renderSwitch(options: SwitchOptions): string {
   const idAttr = options.id ? ` id="${escapeHtml(options.id)}"` : "";
   const nameAttr = options.name ? ` name="${escapeHtml(options.name)}"` : "";
@@ -126,9 +109,6 @@ export function renderSwitch(options: SwitchOptions): string {
   return `<label class="${cls}"><input type="checkbox" role="switch" class="switch-input"${idAttr}${nameAttr}${checkedAttr}${dataStr}><span class="switch-label">${escapeHtml(options.label)}</span></label>`;
 }
 
-/**
- * Render a consistent section header with title, optional subtitle, and optional trailing meta HTML.
- */
 export function renderSectionHeader(
   title: string,
   subtitle?: string,

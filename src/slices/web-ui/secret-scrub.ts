@@ -1,9 +1,3 @@
-/**
- * Recursive secret scrubbing for all `web-ui` JSON, SSE, transcript, log, and run-result responses.
- * Zero external dependencies. Redacts known secret value prefixes and sensitive credential keys
- * while preserving numeric token usage telemetry (`inputTokens`, `tokenUsage`, `tokenSource`, etc.).
- */
-
 export const REDACTED_VALUE = "[REDACTED]";
 const MAX_SCRUB_DEPTH = 32;
 
@@ -73,9 +67,6 @@ function normalizeKeyName(key: string): string {
     .replace(/[^a-z0-9]/gu, "");
 }
 
-/**
- * Determine whether an object property name denotes a secret or credential value.
- */
 function isSensitiveKey(key: string): boolean {
   const norm = normalizeKeyName(key);
   if (!norm) return false;
@@ -102,9 +93,6 @@ function isSensitiveKey(key: string): boolean {
   return false;
 }
 
-/**
- * Redact known secret patterns inside arbitrary text.
- */
 export function scrubSecretText(text: string): string {
   let out = text;
   for (const [pattern, replacement] of TEXT_SECRET_PATTERNS) {
@@ -158,9 +146,6 @@ function scrubNode(
   }
 }
 
-/**
- * Recursively scrub secret values and sensitive credential keys from any JSON-compatible value.
- */
 export function scrubSecrets<T>(value: T): T {
   return scrubNode(value, new WeakSet<object>(), 0) as T;
 }

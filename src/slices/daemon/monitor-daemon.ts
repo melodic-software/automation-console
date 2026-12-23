@@ -48,7 +48,6 @@ type PublishedReports = Omit<CycleReports, "mainRed"> & {
   readonly mainRed: Pick<CycleReports["mainRed"], "mainRedDurationMs" | "mainRedByRepo">;
 };
 
-/** Run bounded read-only collection cycles and publish the resulting snapshots. */
 export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const events = new EventEmitter();
   const nowMs = options.nowMs ?? Date.now;

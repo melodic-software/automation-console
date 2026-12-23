@@ -1,12 +1,3 @@
-/**
- * Bounded-concurrency async worker pool preserving deterministic input order.
- * Internal helper for `slices/daemon`.
- */
-
-/**
- * Execute `worker` over `items` with at most `limit` concurrent invocations,
- * returning results in the same order as `items`.
- */
 export async function runWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,

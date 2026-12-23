@@ -1,8 +1,3 @@
-/**
- * Strict boundary coercion for untrusted dashboard JSON inputs.
- * Zero I/O. Ensures every numeric field is a finite number (or null) before view-model calculation or rendering.
- */
-
 import { compactObject } from "../../shared/guards.ts";
 import type { ComputedKpiRollup, KpiRollup } from "../../shared/kpi-types.ts";
 import type {

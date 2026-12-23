@@ -19,10 +19,6 @@ function readGitCommonDir(cwd: string): string | null {
   return trimmed || null;
 }
 
-/**
- * Resolve a local dev binary across the active package root, the primary checkout behind
- * a linked git worktree (`--git-common-dir`), and finally `PATH`.
- */
 export function resolveToolBinary(
   binName: string,
   options: {
@@ -111,7 +107,6 @@ function runProcess(cmd: string, args: readonly string[], cwd = PKG_ROOT): Proce
   return { status: res.status ?? 1, output: `${res.stdout ?? ""}${res.stderr ?? ""}`.trimEnd() };
 }
 
-/** Parse optional `--base <ref>` or `--base=<ref>` CLI flag. */
 export function parseBaseRef(argv: readonly string[]): string | null {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? "";
@@ -121,7 +116,6 @@ export function parseBaseRef(argv: readonly string[]): string | null {
   return null;
 }
 
-/** Parse `git status --porcelain` lines preserving leading status-column spaces. */
 export function parsePorcelainPaths(raw: string): string[] {
   const out: string[] = [];
   for (const line of raw.split(/\r?\n/u)) {
@@ -288,7 +282,6 @@ function countIssueEntries(issue: Record<string, unknown>): number {
   return count;
 }
 
-/** Count total Knip findings and report any unused files/exports inside `changedSet`. */
 export function summarizeKnipFindings(
   parsed: KnipPayload,
   changedSet: ReadonlySet<string>,

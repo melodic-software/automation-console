@@ -1,8 +1,3 @@
-/**
- * Deduplicate GitHub REST `/commits/{sha}/check-runs` entries by `(app, name)`
- * to match GitHub's `statusCheckRollup` semantics across check suites.
- */
-
 import { asObj } from "../../shared/telemetry-usage.ts";
 import { parseIsoMs } from "./telemetry-since.ts";
 
@@ -96,13 +91,6 @@ function isCheckRunNewer(
   return candidateTs !== null || existingTs === null;
 }
 
-/**
- * Deduplicate GitHub check runs by `(app, name)`, keeping the latest run per app+name
- * (highest `id`, falling back to latest `started_at` / `completed_at`).
- * Intentionally does NOT key by `check_suite.id` so superseded `cancelled` runs from an
- * earlier suite for the same app+name are still replaced by the newer suite's run, while
- * distinct apps emitting the same check `name` both survive.
- */
 export function deduplicateLatestCheckRuns(
   checkRuns: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {

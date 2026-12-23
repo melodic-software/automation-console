@@ -1,9 +1,3 @@
-/**
- * Offline `--demo` fixture loader for `automation-console`.
- * Anchors fixture resolution to `import.meta.dirname` so `--demo` works from any cwd
- * with zero GitHub credentials and guarantees a deterministic `Pending: 0` DoD scorecard.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -47,7 +41,6 @@ interface LoadDemoDashboardOptions {
 
 const FIXTURES_DIR = path.resolve(import.meta.dirname, "..", "fixtures");
 
-/** Resolve absolute paths for bundled offline demo fixtures relative to the package root. */
 const DEMO_FIXTURE_PATHS: DemoFixturePaths = Object.freeze({
   snapshotPath: path.join(FIXTURES_DIR, "demo-snapshot.json"),
   telemetryPath: path.join(FIXTURES_DIR, "demo-telemetry.jsonl"),
@@ -63,10 +56,6 @@ function readJsonFile<T>(filePath: string, label: string): T {
   return JSON.parse(readFileSync(filePath, "utf8")) as T;
 }
 
-/**
- * Load bundled offline demo fixtures into a canonical `AutomationDashboardSnapshotInput`
- * covering all 7 lifecycle stages, PR states, spend/waste, worktrees, and `Pending: 0` DoD KPIs.
- */
 export async function loadDemoDashboardInput(
   options: LoadDemoDashboardOptions,
 ): Promise<LoadedDemoDashboard> {

@@ -1,7 +1,3 @@
-/**
- * Pure closed-PR and open-PR CI-hold event mappers for `slices/daemon`.
- */
-
 import {
   hasRevertedLabel,
   isExplicitRevertTitle,
@@ -180,11 +176,6 @@ function appendSingleClosedPrEvents(
   );
 }
 
-/**
- * Map recently closed/merged PRs into `e2e-lead-time` and `pr-merge` KPI events,
- * distinguishing lane-eligible automation/bot PRs from human-authored PRs,
- * explicit/labeled reverts from revert-tooling titles, and `fix:` fix-forwards.
- */
 export function mapClosedPrsToEvents(
   pulls: readonly Record<string, unknown>[],
   repoKey: string,
@@ -201,9 +192,6 @@ export function mapClosedPrsToEvents(
   return out;
 }
 
-/**
- * Emit `pr-ci-hold` events derived from live open PR snapshots when OTel artifacts do not supply them.
- */
 export function buildSnapshotPrCiHoldEvents(
   snapshots: readonly RepoSnapshotInput[],
   observedAt: string,

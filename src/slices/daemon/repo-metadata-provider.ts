@@ -1,7 +1,3 @@
-/**
- * Layer 2 ETag-cached per-repository workflow and label metadata discovery for `slices/daemon`.
- */
-
 import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
 import type {
   DiscoveredLabel,
@@ -12,7 +8,6 @@ import type {
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 
-/** Merge discovered workflows, labels, and policy-file flags into a repo convention map entry. */
 export function attachLiveMetadataToConvention(
   conventionByRepo: Map<string, RepoConventionSummary>,
   repoKey: string,
@@ -106,11 +101,6 @@ function slimReviewDirHasPolicy(raw: unknown): boolean {
   return false;
 }
 
-/**
- * Create an ETag-cached Layer 2 per-repo metadata provider discovering active
- * `/actions/workflows`, `/labels`, and `docs/review/{policy,owner-threat-model}.md`
- * without failing collection on 404/offline errors.
- */
 export function createRepoMetadataProvider(client: GitHubEtagClient): RepoMetadataProvider {
   const cache = new Map<string, RepoLiveMetadata>();
 

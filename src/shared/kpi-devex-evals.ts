@@ -1,8 +1,3 @@
-/**
- * Pure stateful accumulator for FIG D eval-review-pipeline baselines and
- * FIG E revert/fix-forward finalization helpers. Zero Node builtins, zero I/O.
- */
-
 import type {
   ComputedKpiPostMergeRevert,
   KpiEvalBaselineSuite,
@@ -111,7 +106,6 @@ function toWindowRevertEntry(win: string, b: RepoRevertBucket): KpiRevertTrendBu
   });
 }
 
-/** Finalize org-wide, per-repo, and monthly trend revert/fix-forward metrics. */
 export function finalizeRevertBuckets(
   totals: RepoRevertBucket,
   revertsByRepo: ReadonlyMap<string, RepoRevertBucket>,
@@ -227,7 +221,6 @@ function summarizeEvalSuites(suites: readonly KpiEvalBaselineSuite[]): KpiEvalBa
   });
 }
 
-/** Create a pure stateful accumulator for `eval-review-pipeline` / OTel eval baseline records. */
 export function createEvalBaselineAccumulator() {
   const evalSuites = new Map<string, EvalSuiteBucket>();
 

@@ -1,8 +1,3 @@
-/**
- * Pure usage-token and compact-record helpers for telemetry schema normalization.
- * Zero Node builtins, zero I/O.
- */
-
 import { compactObject, isPlainObject } from "./guards.ts";
 
 export function asObj(value: unknown): Record<string, unknown> | null {

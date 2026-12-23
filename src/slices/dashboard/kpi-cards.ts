@@ -1,8 +1,3 @@
-/**
- * Pure KPI scorecard card builder for the automation-console HTML dashboard.
- * Zero I/O. Derives scorecard metrics from canonical `KpiRollup`, `FleetStatusReport`, and `RateLimitBudgetState`.
- */
-
 import {
   DOD_AUTONOMOUS_MERGE_MIN,
   LEAD_TIME_HIGH_MS,

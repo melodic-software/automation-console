@@ -1,9 +1,3 @@
-/**
- * Live GitHub Actions workflow run fetcher for `slices/daemon`, including dedicated
- * conditional-ETag requests for `triage-work-item.yml`, `explore.yml`, and `research.yml`
- * so high-volume PR pipelines never crowd out Intake/Context stage telemetry.
- */
-
 import { compactObject } from "../../shared/guards.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type {
@@ -204,11 +198,6 @@ async function fetchDedicatedStageRunLists(
   );
 }
 
-/**
- * Fetch recent general workflow runs plus dedicated stage workflow runs, dedupe by `run.id`,
- * apply optional `since` cutover filtering, and return canonical telemetry events,
- * default-branch `main-branch-ci` events, and positive run timings by `runId`.
- */
 export async function collectRepoWorkflowRunsWithTiming(
   params: CollectRepoWorkflowRunsParams,
 ): Promise<CollectedWorkflowRunsResult> {

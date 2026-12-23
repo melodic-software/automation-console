@@ -1,9 +1,3 @@
-/**
- * Slim 7-hub dashboard orchestrator. Dispatches `(vm, params, extras)` through
- * `HUB_REGISTRY` and `shell.ts`, supporting both full SSR documents and partial
- * fragment responses for zero-reload View Transitions swaps.
- */
-
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { shortName, sortedRepositoryNames } from "./evidence.ts";
 import { parseQuery, type Query, target } from "./query.ts";
