@@ -145,7 +145,8 @@ export function renderBottlenecksSection(bottlenecks: BottlenecksReport): string
     .map((item) => {
       const sevTone: MetricTone =
         item.severity === "high" ? "danger" : item.severity === "medium" ? "warn" : "neutral";
-      return `<tr><td data-label="Severity">${renderBadge(statusBadgeLabel(item.severity), sevTone)}</td><td data-label="Category">${escapeHtml(categoryLabel(item.category))}</td><td data-label="Scope">${escapeHtml(item.repository ?? "Fleet")}</td><td data-label="Detail">${escapeHtml(item.summary)}</td></tr>`;
+      const scope = !item.repository || item.repository === "fleet" ? "Fleet" : item.repository;
+      return `<tr><td data-label="Severity">${renderBadge(statusBadgeLabel(item.severity), sevTone)}</td><td data-label="Category">${escapeHtml(categoryLabel(item.category))}</td><td data-label="Scope">${escapeHtml(scope)}</td><td data-label="Detail">${escapeHtml(item.summary)}</td></tr>`;
     })
     .join("");
 
