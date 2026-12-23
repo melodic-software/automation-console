@@ -82,7 +82,6 @@ export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
   "target-tier",
   "override-reason",
   "simulated-spend",
-  "tier-usage-json",
 ] as const);
 
 export interface HilRouteOptions {
