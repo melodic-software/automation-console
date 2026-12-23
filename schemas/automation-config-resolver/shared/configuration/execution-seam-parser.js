@@ -1,6 +1,6 @@
 import { HARNESS_SET, normalizeCapabilityTier } from "./catalog.js";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
-import { buildCanonicalExecutionStages, normalizeStageKey, } from "./stage-normalization.js";
+import { acceptedStageEntries, buildCanonicalExecutionStages, normalizeStageKey, } from "./stage-normalization.js";
 import { parseSingleExecutionStage } from "./stage-parsers.js";
 import { isPlainObject, readOptionalEnum, readOptionalString, readOptionalStringArray, } from "./validators.js";
 function parseMcpServerList(raw, rejections) {
@@ -94,11 +94,11 @@ function parseBlockedCapabilityTiers(raw, rejections) {
     parseBlockedTierList(flatTiers, "execution.blockedCapabilityTiers", seen, blockedCapabilityTiers, rejections);
     return blockedCapabilityTiers;
 }
-function applyStageMap(rawMap, stages, rejections) {
+function applyStageMap(rawMap, path, stages, rejections) {
     if (!isPlainObject(rawMap)) {
         return;
     }
-    for (const [stageId, value] of Object.entries(rawMap)) {
+    for (const [stageId, value] of acceptedStageEntries(rawMap, path, rejections)) {
         const canonicalId = normalizeStageKey(stageId);
         stages[canonicalId] = parseSingleExecutionStage(stageId, value, stages[canonicalId] ?? {}, rejections);
     }
@@ -133,9 +133,9 @@ export function parseExecutionSeam(raw, rejections) {
         });
     }
     else {
-        applyStageMap(raw.stageOverrides, stages, rejections);
+        applyStageMap(raw.stageOverrides, "execution.stageOverrides", stages, rejections);
     }
-    applyStageMap(raw.stages, stages, rejections);
+    applyStageMap(raw.stages, "execution.stages", stages, rejections);
     const promptOverrides = {};
     if (isPlainObject(raw.promptOverrides)) {
         for (const [k, v] of Object.entries(raw.promptOverrides)) {

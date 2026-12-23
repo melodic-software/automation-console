@@ -331,15 +331,19 @@ test("summarizeAutomationConfig marks a config that breaks the published schema 
 });
 
 test("summarizeAutomationConfig keeps the resolved summary when nested keys are newer than the vendored contracts", () => {
-  const summarize = (checks: Record<string, unknown>) =>
-    summarizeAutomationConfig("acme/app", JSON.stringify({ schemaVersion: 1, checks }));
+  const summarize = (config: Record<string, unknown>) =>
+    summarizeAutomationConfig("acme/app", JSON.stringify({ schemaVersion: 1, ...config }));
 
-  const current = summarize({ ratchets: { maxParams: 5 } });
+  const current = summarize({ checks: { ratchets: { maxParams: 5 } } });
   assert.equal(current.summary.configValid, true);
   const newer = summarize({
-    ratchets: { maxParams: 5, futureRatchet: "error" },
-    runChecks: { futureOption: true },
-    staticAnalysis: { tools: { futuretool: { mode: "auto" } } },
+    checks: {
+      ratchets: { maxParams: 5, futureRatchet: "error" },
+      runChecks: { futureOption: true },
+      staticAnalysis: { tools: { futuretool: { mode: "auto" } } },
+    },
+    stages: { "future-stage": { enabled: true } },
+    execution: { stages: { "future-stage": { effort: "low" } } },
   });
   assert.deepEqual(newer.summary, current.summary);
   assert.equal(newer.resolvedConfig?.checks.ratchets.maxParams, 5);

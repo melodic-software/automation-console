@@ -9,7 +9,7 @@ export type SchemaPath = readonly (string | number)[];
 
 export interface SchemaViolation {
   readonly path: SchemaPath;
-  readonly kind: "broken-rule" | "unknown-key";
+  readonly kind: "broken-rule" | "unlisted-value" | "unknown-key";
   readonly message: string;
 }
 
@@ -39,8 +39,9 @@ function failWhen(
   failed: boolean,
   { path }: Pick<Location, "path">,
   message: string,
+  kind: SchemaViolation["kind"] = "broken-rule",
 ): readonly SchemaViolation[] {
-  return failed ? [{ path, kind: "broken-rule", message }] : [];
+  return failed ? [{ path, kind, message }] : [];
 }
 
 function validateRef(value: unknown, ref: string, at: Location): readonly SchemaViolation[] {
@@ -86,7 +87,12 @@ const KEYWORDS: Readonly<Record<string, Keyword>> = {
   const: (expected: unknown, value, at) =>
     failWhen(value !== expected, at, `must be ${JSON.stringify(expected)}`),
   enum: (allowed: readonly unknown[], value, at) =>
-    failWhen(!allowed.includes(value), at, `must be one of ${allowed.join(", ")}`),
+    failWhen(
+      !allowed.includes(value),
+      at,
+      `must be one of ${allowed.join(", ")}`,
+      "unlisted-value",
+    ),
   pattern: (pattern: string, value, at) =>
     failWhen(
       typeof value === "string" && !new RegExp(pattern, "u").test(value),
@@ -146,7 +152,11 @@ const KEYWORDS: Readonly<Record<string, Keyword>> = {
     ),
   propertyNames: (schema: Schema, value, at) =>
     isPlainObject(value)
-      ? Object.keys(value).flatMap((name) => validate(name, schema, descend(at, name)))
+      ? Object.keys(value)
+          .flatMap((name) => validate(name, schema, descend(at, name)))
+          .map((violation) =>
+            violation.kind === "unlisted-value" ? asUnknownKey(violation) : violation,
+          )
       : [],
   properties: (schemas: Readonly<Record<string, Schema>>, value, at) =>
     isPlainObject(value)

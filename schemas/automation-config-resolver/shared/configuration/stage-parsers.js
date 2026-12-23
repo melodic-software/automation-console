@@ -3,7 +3,7 @@ import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING, } from "./defaults.js
 import { parseArchitectureStageConfig, parseMutationTestingConfig, parseStageIncrementalConfig, pickStageExtensionPolicyFields, } from "./extension-stage-parsers.js";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.js";
 import { validateStageEscalation, validateStageModel, } from "./routing-policy.js";
-import { buildCanonicalExecutionStages, mergeStageMode, normalizeStageKey, resolveStageEnabledAndMode, } from "./stage-normalization.js";
+import { acceptedStageEntries, buildCanonicalExecutionStages, mergeStageMode, normalizeStageKey, resolveStageEnabledAndMode, } from "./stage-normalization.js";
 import { isPlainObject, readOptionalBoolean, readOptionalEnum, readOptionalPositiveInt, readOptionalString, readOptionalStringArray, } from "./validators.js";
 const EFFORT_SET = new Set(EFFORT_ESCALATION);
 const STAGE_MODES = new Set([
@@ -150,7 +150,7 @@ export function parseStageConfigurations(rawStages, switches, rejections, baseEx
         return { policyStages, executionStages };
     }
     const overridden = new Set();
-    for (const [stageId, rawStage] of Object.entries(overrides)) {
+    for (const [stageId, rawStage] of acceptedStageEntries(overrides, "stages", rejections)) {
         const canonicalId = normalizeStageKey(stageId);
         overridden.add(canonicalId);
         const baseExec = executionStages[canonicalId] ?? {};

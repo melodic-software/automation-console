@@ -1,5 +1,7 @@
+import { STAGE_IDS } from "../kernel/index.js";
+import { closestName } from "./closest-name.js";
 import { DEFAULT_STAGE_ROUTING } from "./defaults.js";
-import { readOptionalBoolean } from "./validators.js";
+import { readOptionalBoolean, unknownKeyMessage } from "./validators.js";
 const STAGE_KEY_ALIASES = Object.freeze({
     specVerify: "spec-verify",
     mutationTesting: "mutation-testing",
@@ -7,6 +9,32 @@ const STAGE_KEY_ALIASES = Object.freeze({
     mergeRisk: "merge-risk",
     mergeRiskClassifier: "merge-risk-classifier",
 });
+export const ACCEPTED_STAGE_NAMES = new Set([
+    ...STAGE_IDS,
+    ...Object.keys(DEFAULT_STAGE_ROUTING),
+    ...Object.keys(STAGE_KEY_ALIASES),
+]);
+const CANONICAL_STAGE_NAMES = [...ACCEPTED_STAGE_NAMES]
+    .filter((name) => normalizeStageKey(name) === name)
+    .sort();
+function stageNameHint(name) {
+    const closest = closestName(name, CANONICAL_STAGE_NAMES);
+    return closest === undefined
+        ? `accepted names: ${CANONICAL_STAGE_NAMES.join(", ")}`
+        : `closest accepted name: "${closest}"`;
+}
+export function acceptedStageEntries(stageMap, path, rejections) {
+    return Object.entries(stageMap).filter(([name]) => {
+        if (ACCEPTED_STAGE_NAMES.has(name))
+            return true;
+        rejections.push({
+            path: `${path}.${name}`,
+            message: unknownKeyMessage("stage", name, stageNameHint(name)),
+            code: "unknown-property",
+        });
+        return false;
+    });
+}
 export function normalizeStageKey(stageId) {
     return Object.hasOwn(STAGE_KEY_ALIASES, stageId)
         ? (STAGE_KEY_ALIASES[stageId] ?? stageId)

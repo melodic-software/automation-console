@@ -21,6 +21,9 @@ export const STAGE_IDS = Object.freeze([
     "code-review",
     "security-review",
     "spec-verify",
+    "checks",
+    "merge",
+    "merge-risk",
 ]);
 export const JUDGED_STAGE_IDS = Object.freeze([
     "code-review",
