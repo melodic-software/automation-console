@@ -1,8 +1,3 @@
-/**
- * Pure fleet bottleneck ranker and Master Plan v3 §4 KPI rollup analyzer.
- * Zero I/O.
- */
-
 import { computeKpiRollup, renderKpiRollupMarkdown } from "../../shared/kpi-rollup.ts";
 import type { ComputedKpiRollup } from "../../shared/kpi-types.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
@@ -214,9 +209,6 @@ function collectQueueWaitFinding(
   return queueWait.summary;
 }
 
-/**
- * Analyze telemetry events and repository snapshots into ranked bottlenecks + KPI rollup.
- */
 export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): BottlenecksReport {
   const observedAt = input.observedAt ?? new Date().toISOString();
   const rawEvents = input.events ?? [];
@@ -282,9 +274,6 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
   });
 }
 
-/**
- * Render `BottlenecksReport` as schema-versioned JSON/NDJSON or `--pretty` Markdown.
- */
 export function renderBottlenecksOutput(
   report: BottlenecksReport,
   options: RenderBottlenecksOptions = {},

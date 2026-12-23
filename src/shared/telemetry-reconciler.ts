@@ -1,9 +1,3 @@
-/**
- * Reconcile OTLP `resourceSpans` span candidates against paired `lane-outcome`
- * and `workflow-run` records for KPI rollups without double-counting runs.
- * Zero Node builtins, zero I/O.
- */
-
 import { extractOtlpSpanOutcomes, type OtlpSpanOutcomeCandidate } from "./otlp-span-outcomes.ts";
 import { buildOutcomeIdentityKey, readAttemptStr } from "./telemetry-entity.ts";
 import { normalizeConsoleTelemetryRecord } from "./telemetry-normalizer.ts";
@@ -246,10 +240,6 @@ function appendUnmatchedSpans(
   }
 }
 
-/**
- * Normalize console telemetry events and reconcile OTLP `resourceSpans` records
- * against paired `lane-outcome` / `workflow-run` records without double-counting runs.
- */
 export function reconcileTelemetryEvents(
   events: readonly Record<string, unknown>[],
 ): readonly Record<string, unknown>[] {

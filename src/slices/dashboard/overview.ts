@@ -1,9 +1,3 @@
-/**
- * Hub 1 (Overview): customizable widget bento with inline SVG micro-viz,
- * compact alerts list, flat-surface Delivery Targets strip, Spend summary,
- * 7-stage pipeline, and Active Repositories.
- */
-
 import type { RepoFleetStatus } from "../../shared/types.ts";
 import {
   categoryLabel,

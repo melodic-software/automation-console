@@ -1,9 +1,3 @@
-/**
- * Allowlisted static asset router for `/styles.css`, `/report.css`, `/favicon.svg`,
- * `/noise.svg`, `/app.js`, and modular native browser ESM modules under `/app/*.js`
- * with `realpathSync` containment and in-memory caching.
- */
-
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -72,10 +66,6 @@ function resolveRealClientDir(rawDir: string): string | null {
   }
 }
 
-/**
- * Create an explicit allowlisted asset router serving `/styles.css`, `/report.css`,
- * `/favicon.svg`, `/favicon.ico` (`204`), `/noise.svg`, `/app.js`, and `/app/<module>.js`.
- */
 export function createClientAssetRouter(options: ClientAssetRouterOptions = {}): ClientAssetRouter {
   const clientDir = options.clientDir ?? DEFAULT_CLIENT_DIR;
   const cache = new Map<string, string>();

@@ -1,9 +1,3 @@
-/**
- * `POST /settings` for the loopback dashboard: switches collection on or off, changes
- * the poll interval, or returns to configured defaults. Accepts only small form posts
- * from the dashboard's own origin; the daemon validates and persists the change.
- */
-
 import type http from "node:http";
 
 import type { CollectionSettingsUpdate } from "../../shared/types.ts";
@@ -20,7 +14,6 @@ export type CollectionSettingsChange = CollectionSettingsUpdate;
 const MAX_BODY_BYTES = 2048;
 const FORM_TYPE = "application/x-www-form-urlencoded";
 
-/** Parse the dashboard's collection form; throws `RangeError` on an invalid field. */
 export function parseSettingsForm(body: string): CollectionSettingsUpdate {
   const form = new URLSearchParams(body);
   if (form.get("reset") === "1") return Object.freeze({ kind: "reset" as const });
@@ -169,7 +162,6 @@ function processSettingsBody(
   options.redirect(wantsHtml ? appendFlashParam(returnPath, "settings-saved") : returnPath);
 }
 
-/** Handle one `POST /settings` request end to end. */
 export function handleSettingsPost(req: http.IncomingMessage, options: SettingsPostOptions): void {
   if (!isSameOriginRequest(req.headers, options.port)) {
     req.resume();

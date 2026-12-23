@@ -1,7 +1,3 @@
-/**
- * Separate REST and GraphQL GitHub API rate-limit pool tracker with hourly window rollover resets.
- */
-
 import type { RateLimitBudgetState } from "../../shared/types.ts";
 
 export type QuotaPoolName = "rest" | "graphql";
@@ -32,9 +28,6 @@ function createEmptyPool(): QuotaPoolState {
   };
 }
 
-/**
- * Classify whether a GitHub API request belongs to the GraphQL or REST rate-limit pool.
- */
 export function resolveQuotaPool(
   routeLabel: string,
   url: string,
@@ -108,18 +101,11 @@ export interface RateLimitTracker {
   ) => BudgetReserveBreach | null;
 }
 
-/**
- * Describe a reserve breach for logs, warnings, and the dashboard banner.
- */
 export function describeReserveBreach(breach: BudgetReserveBreach): string {
   const resume = breach.resetAtIso ? ` Collection resumes after ${breach.resetAtIso}.` : "";
   return `GitHub API budget reserve: ${breach.remaining} of ${breach.limit ?? "unknown"} ${breach.pool} requests left, below the reserve of ${breach.reserve}.${resume}`;
 }
 
-/**
- * Create a dual-pool (REST + GraphQL) rate-limit tracker that resets each pool's
- * hourly `peakUtilizationRatio` whenever `x-ratelimit-reset` rolls over to a new window.
- */
 export function createRateLimitTracker(): RateLimitTracker {
   const pools: Record<QuotaPoolName, QuotaPoolState> = {
     rest: createEmptyPool(),

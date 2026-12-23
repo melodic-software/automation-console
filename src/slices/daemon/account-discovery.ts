@@ -1,8 +1,3 @@
-/**
- * Multi-scope GitHub account discovery adapter supporting `org`, `user`, `enterprise`,
- * and `explicit` target sources while preserving visibility and owner type metadata.
- */
-
 import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
   CollectorErrorEntry,
@@ -276,9 +271,6 @@ function sourceLabel(source: DiscoverySource): string {
   return "explicit";
 }
 
-/**
- * Classify `CollectorMetadata.discoveryMode` from the configured discovery sources.
- */
 export function resolveDiscoveryMode(
   sources: readonly DiscoverySource[],
 ): CollectorMetadata["discoveryMode"] {
@@ -331,10 +323,6 @@ async function collectTargetsFromSources(
   return { scannedRepoCount, activeTargets: [...byKey.values()] };
 }
 
-/**
- * Discover active repositories across one or more `DiscoverySource` scopes,
- * deduplicating by `owner/repo` and loading `automation.json` conventions concurrently.
- */
 export async function discoverAccountRepositories(
   options: DiscoverAccountRepositoriesOptions,
 ): Promise<AccountDiscoveryResult> {

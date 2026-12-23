@@ -1,8 +1,3 @@
-/**
- * Deduplicate `lane-outcome` records by identity while merging complementary fields
- * (for example `usage` and `costUsd` from `run-result` alongside lifecycle metadata).
- */
-
 import {
   extractDiscloseLimits,
   extractHarnessProblems,

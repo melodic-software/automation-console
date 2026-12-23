@@ -1,8 +1,3 @@
-/**
- * Hub 7 (Diagnostics): collection health, timing waterfall, API headroom gauge,
- * history limits, correlated traces, local worktrees, and data sources.
- */
-
 import type { RepoFleetStatus } from "../../shared/types.ts";
 import { formatGroupedInt, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";

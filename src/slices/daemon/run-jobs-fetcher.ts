@@ -1,9 +1,3 @@
-/**
- * On-demand cached GitHub Actions run-jobs fetcher for the loopback Run Inspector.
- * Uses the daemon's existing ETag client (token + rate-limit reserve) and caches
- * responses in memory so tab switches or repeat opens consume zero extra API calls.
- */
-
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 
 export interface RemoteRunStep {
@@ -134,9 +128,6 @@ async function fetchNormalizedJobs(
   }
 }
 
-/**
- * Create a bounded, ETag-backed fetcher for GitHub Actions workflow run jobs and steps.
- */
 export function createGitHubRunJobsFetcher(
   client: Pick<GitHubEtagClient, "getJson">,
   nowMs: () => number = Date.now,

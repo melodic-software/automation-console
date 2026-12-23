@@ -1,5 +1,6 @@
 import { HARNESS_SET, normalizeCapabilityTier } from "./catalog.js";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
+import { readStringMap } from "./seam-parsers.js";
 import { acceptedStageEntries, buildCanonicalExecutionStages, normalizeStageKey, } from "./stage-normalization.js";
 import { parseSingleExecutionStage } from "./stage-parsers.js";
 import { isPlainObject, readOptionalEnum, readOptionalString, readOptionalStringArray, } from "./validators.js";
@@ -100,7 +101,7 @@ function applyStageMap(rawMap, path, stages, rejections) {
     }
     for (const [stageId, value] of acceptedStageEntries(rawMap, path, rejections)) {
         const canonicalId = normalizeStageKey(stageId);
-        stages[canonicalId] = parseSingleExecutionStage(stageId, value, stages[canonicalId] ?? {}, rejections);
+        stages[canonicalId] = parseSingleExecutionStage(path, stageId, value, stages[canonicalId] ?? {}, rejections);
     }
 }
 export function parseExecutionSeam(raw, rejections) {
@@ -121,9 +122,15 @@ export function parseExecutionSeam(raw, rejections) {
     const blockedCapabilityTiers = parseBlockedCapabilityTiers(raw, rejections);
     const defaultHarness = readOptionalEnum(raw, "defaultHarness", "execution", { allowed: HARNESS_SET, message: "Unknown harness id" }, rejections) ?? defaults.defaultHarness;
     const harnessesRaw = readOptionalStringArray(raw, "harnesses", "execution", rejections);
-    const harnesses = harnessesRaw === undefined
-        ? defaults.harnesses
-        : harnessesRaw.filter((h) => HARNESS_SET.has(h));
+    const isHarnessId = (id) => HARNESS_SET.has(id);
+    for (const id of harnessesRaw?.filter((h) => !isHarnessId(h)) ?? []) {
+        rejections.push({
+            path: "execution.harnesses",
+            message: `Unknown harness id "${id}"`,
+            code: "invalid-enum",
+        });
+    }
+    const harnesses = harnessesRaw?.filter(isHarnessId) ?? defaults.harnesses;
     const stages = buildCanonicalExecutionStages(defaults.stages);
     if (raw.stageOverrides !== undefined && !isPlainObject(raw.stageOverrides)) {
         rejections.push({
@@ -136,14 +143,7 @@ export function parseExecutionSeam(raw, rejections) {
         applyStageMap(raw.stageOverrides, "execution.stageOverrides", stages, rejections);
     }
     applyStageMap(raw.stages, "execution.stages", stages, rejections);
-    const promptOverrides = {};
-    if (isPlainObject(raw.promptOverrides)) {
-        for (const [k, v] of Object.entries(raw.promptOverrides)) {
-            if (typeof v === "string") {
-                promptOverrides[k] = v;
-            }
-        }
-    }
+    const promptOverrides = readStringMap(raw.promptOverrides, defaults.promptOverrides, "execution.promptOverrides", rejections);
     return {
         catalogRef,
         blockedCapabilityTiers,

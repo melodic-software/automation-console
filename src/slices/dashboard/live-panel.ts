@@ -1,8 +1,3 @@
-/**
- * Hub 6 (Live & HIL): pure zero-I/O SSR containers for the SSE lifecycle stream,
- * searchable runs list, outcome distribution strip, and semantic `<form><fieldset>` HIL controls.
- */
-
 import { pluralize } from "./copy-vocabulary.ts";
 import type { MetricTone } from "./formatters.ts";
 import { renderDistributionBarSvg } from "./micro-viz.ts";

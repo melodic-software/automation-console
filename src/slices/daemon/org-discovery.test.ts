@@ -22,7 +22,7 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
     execution: {
       defaultHarness: "claude-code",
       stages: {
-        "security-review": { harness: "codex-cli", model: "gpt-5" },
+        "security-review": { harness: "claude-code", model: "opus" },
       },
     },
     workAdmission: {
@@ -50,7 +50,7 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
   assert.equal(validSummary.conwipHighWater, 6);
   assert.equal(validSummary.defaultAdapter, "claude-code");
   assert.ok(validSummary.enabledStages.includes("work-implementation"));
-  assert.ok(validSummary.configuredReviewers.includes("security-review:codex-cli/gpt-5"));
+  assert.ok(validSummary.configuredReviewers.includes("security-review:claude-code/opus"));
 
   const divergentSummary = summarizeAutomationConfig("acme/beta", divergentConfig).summary;
   assert.equal(divergentSummary.hasAutomationConfig, true);

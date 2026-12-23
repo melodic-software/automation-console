@@ -1,7 +1,3 @@
-/**
- * Bounded-concurrency multi-repo snapshot batch collector for `slices/daemon`.
- */
-
 import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import type {
   CollectorErrorEntry,
@@ -27,9 +23,6 @@ function hasVerifiedPassingCiChecks(pr: PrSnapshotIR): boolean {
   );
 }
 
-/**
- * Retain prior passing CI evidence per PR number when constructing subsequent repo snapshots.
- */
 function carryForwardPriorPassingCi(
   snapshot: RepoSnapshotInput,
   previousSnapshot: RepoSnapshotInput | undefined,
@@ -78,7 +71,6 @@ interface RepoFetchOutcome {
   readonly error: string | null;
 }
 
-/** Drop cached entries for repositories that are no longer targets; an empty target list keeps all. */
 export function pruneRemovedRepos(
   targets: readonly MonitoredRepoConfig[],
   byRepo: Map<string, unknown>,
@@ -118,11 +110,6 @@ function applyBatchOutcome(
   if (previous) snapshots.push(Object.freeze({ ...previous, stale: true }));
 }
 
-/**
- * Fetch open PR/issue snapshots for `targets` with bounded concurrency,
- * preserving target order, recording scrubbed warnings/errors, and falling back
- * to the last known snapshot per repository on transient failure.
- */
 export async function collectRepoSnapshotsBatch(
   input: CollectRepoSnapshotsBatchInput,
 ): Promise<RepoSnapshotInput[]> {

@@ -1,9 +1,3 @@
-/**
- * Live GitHub Actions workflow run fetcher for `slices/daemon`, including dedicated
- * conditional-ETag requests for `triage-work-item.yml`, `explore.yml`, and `research.yml`
- * so high-volume PR pipelines never crowd out Intake/Context stage telemetry.
- */
-
 import { compactObject } from "../../shared/guards.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type {
@@ -72,32 +66,27 @@ function collectCompletedStems(runs: readonly Record<string, unknown>[]): Readon
   );
 }
 
+function readStageSwitch(
+  candidates: readonly string[],
+  convention: RepoConventionSummary | undefined,
+): "enabled" | "disabled" | "unlisted" {
+  const isCandidate = (name: string): boolean => candidates.includes(name);
+  if (convention?.disabledStages.some(isCandidate)) return "disabled";
+  return convention?.enabledStages.some(isCandidate) ? "enabled" : "unlisted";
+}
+
 function shouldFetchStageWorkflow(
-  item: (typeof DEDICATED_STAGE_TUPLES)[number],
+  candidates: (typeof DEDICATED_STAGE_TUPLES)[number],
   completedStems: ReadonlySet<string>,
   snapshot: RepoSnapshotInput | undefined,
   convention: RepoConventionSummary | undefined,
 ): boolean {
-  const [stage, capability, stem] = item;
-  const candidates: readonly string[] = [stage, stem, capability];
-  const explicitEnabled = convention?.explicitEnabledStages;
-  const activeEnabled =
-    explicitEnabled && explicitEnabled.length > 0 ? explicitEnabled : convention?.enabledStages;
-  if (convention?.disabledStages.some((name) => candidates.includes(name))) return false;
+  const [, , stem] = candidates;
   if (completedStems.has(stem)) return false;
-  if (activeEnabled?.some((name) => candidates.includes(name))) return true;
-  if (explicitEnabled?.length) return false;
+  const stageSwitch = readStageSwitch(candidates, convention);
+  if (stageSwitch !== "unlisted") return stageSwitch === "enabled";
+  if (convention?.enabledStages.length) return false;
   return (snapshot?.prs.length ?? 0) > 0 || Boolean(convention?.hasAutomationConfig);
-}
-
-function isDiscoveredStageAllowed(
-  candidates: readonly string[],
-  convention: RepoConventionSummary | undefined,
-): boolean {
-  if (convention?.disabledStages.some((name) => candidates.includes(name))) return false;
-  const explicitEnabled = convention?.explicitEnabledStages;
-  if (explicitEnabled?.length) return explicitEnabled.some((name) => candidates.includes(name));
-  return true;
 }
 
 function shouldPollDiscoveredWorkflow(
@@ -109,10 +98,12 @@ function shouldPollDiscoveredWorkflow(
   if (wf.state !== "active" || completedStems.has(wf.stem)) return false;
   const cls = classifyWorkflowStem(wf.stem, registry);
   if (cls?.lifecycleStage !== "intake" && cls?.lifecycleStage !== "dossier") return false;
-  return isDiscoveredStageAllowed(
+  const stageSwitch = readStageSwitch(
     [cls.lifecycleStage, cls.rawStage, cls.capability, wf.stem],
     convention,
   );
+  if (stageSwitch !== "unlisted") return stageSwitch === "enabled";
+  return !convention?.explicitEnabledStages?.length;
 }
 
 function resolveDedicatedWorkflowFiles(
@@ -204,11 +195,6 @@ async function fetchDedicatedStageRunLists(
   );
 }
 
-/**
- * Fetch recent general workflow runs plus dedicated stage workflow runs, dedupe by `run.id`,
- * apply optional `since` cutover filtering, and return canonical telemetry events,
- * default-branch `main-branch-ci` events, and positive run timings by `runId`.
- */
 export async function collectRepoWorkflowRunsWithTiming(
   params: CollectRepoWorkflowRunsParams,
 ): Promise<CollectedWorkflowRunsResult> {

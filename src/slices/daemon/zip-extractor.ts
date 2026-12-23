@@ -1,9 +1,3 @@
-/**
- * Minimal zero-dependency ZIP archive extractor (`node:zlib`) for GitHub Actions
- * OTel telemetry artifacts. Supports stored (method 0) and deflated (method 8) entries
- * with strict decompression bounds against zip bombs.
- */
-
 import { inflateRawSync } from "node:zlib";
 
 import { isPlainObject } from "../../shared/guards.ts";
@@ -69,10 +63,6 @@ function findEndOfCentralDirectory(buf: Uint8Array): number {
   return -1;
 }
 
-/**
- * Extract regular file entries from a ZIP buffer using Central Directory headers.
- * Skips directory entries and unsupported compression methods safely.
- */
 export function extractZipEntries(
   zipBytes: Uint8Array,
   options: ExtractZipOptions = {},
@@ -180,9 +170,8 @@ export function extractZipEntries(
         });
         data = new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength);
       } catch {
-        // Account failed/aborted inflates against the decompression budget so crafted
-        // archives cannot trigger repeated maxEntryBytes inflates on the event loop.
-        totalDecompressionWork += maxEntryBytes;
+        const failedInflateWork = maxEntryBytes;
+        totalDecompressionWork += failedInflateWork;
         if (totalDecompressionWork >= maxTotalBytes) break;
         continue;
       }
@@ -198,9 +187,6 @@ export function extractZipEntries(
   return Object.freeze(entries);
 }
 
-/**
- * Safely parse UTF-8 JSONL text into plain object records, skipping blank or malformed lines.
- */
 export function parseJsonlText(text: string): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   for (const rawLine of text.split("\n")) {

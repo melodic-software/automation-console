@@ -1,8 +1,3 @@
-/**
- * Read-only JSON API route handlers (`/api/state`, `/api/bottlenecks`, `/api/status`,
- * `/api/traces`, `/api/worktrees`, `/healthz`, `/api/health`) and PR command-palette index builder.
- */
-
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import type { BuildProvenance } from "./build-info.ts";
 import { buildDashboardViewModel } from "./html-renderer.ts";
@@ -24,7 +19,6 @@ export interface JsonReadRouteContext {
   readonly responder: Responder;
 }
 
-/** Build the secret-scrubbed PR command-palette index served on `GET /api/session`. */
 export function buildPrCommandIndex(snap: DashboardSnapshot) {
   const counts = new Map<string, number>();
   for (const r of snap.status.repositories) {
@@ -133,7 +127,6 @@ function buildWorktreesEnvelope(snap: DashboardSnapshot): Record<string, unknown
   };
 }
 
-/** Dispatch read-only JSON API routes, guaranteeing uniform `schemaVersion: 1` envelopes. */
 export function handleJsonReadRoute(
   ctx: JsonReadRouteContext,
   pathname: string,

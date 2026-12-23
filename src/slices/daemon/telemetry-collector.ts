@@ -1,5 +1,3 @@
-/** Live GitHub Actions, OTel artifact, PR lead-time, CI-hold, and WIP collector. */
-
 import { compactObject } from "../../shared/guards.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
@@ -136,7 +134,6 @@ function resolveCollectorSettings(options: TelemetryCollectorOptions) {
   };
 }
 
-/** Create a live GitHub telemetry collector with bounded caches and `since` filtering. */
 export function createTelemetryCollector(options: TelemetryCollectorOptions): TelemetryCollector {
   const { client, onWarning, onLimit } = options;
   const cfg = resolveCollectorSettings(options);

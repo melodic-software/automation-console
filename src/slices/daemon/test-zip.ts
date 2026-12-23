@@ -1,7 +1,3 @@
-/**
- * Shared ZIP archive fixture builder for `slices/daemon` telemetry ingestion tests.
- */
-
 import { deflateRawSync } from "node:zlib";
 
 export interface TestZipEntry {
@@ -10,9 +6,6 @@ export interface TestZipEntry {
   readonly method?: 0 | 8;
 }
 
-/**
- * Build a minimal valid ZIP archive with stored (method 0) and/or deflated (method 8) entries.
- */
 export function buildTestZip(entries: readonly TestZipEntry[]): Uint8Array {
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];

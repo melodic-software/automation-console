@@ -1,8 +1,3 @@
-/**
- * Pure harness-problem aggregation and bottleneck emission for `slices/bottlenecks`.
- * Zero Node builtins, zero I/O.
- */
-
 import {
   countDistinctHarnessRuns,
   extractHarnessProblems,
@@ -102,9 +97,6 @@ function buildByRepositorySummary(
   return Object.freeze(out);
 }
 
-/**
- * Aggregate unattended-run `harnessProblems` across reconciled telemetry events.
- */
 export function summarizeHarnessProblems(
   events: readonly Record<string, unknown>[],
 ): HarnessProblemsReport {
@@ -157,9 +149,6 @@ function truncateWordBoundary(text: string, maxLen: number): string {
   return `${cut.trimEnd()}…`;
 }
 
-/**
- * Emit a bottleneck finding when recent unattended runs report non-empty `harnessProblems`.
- */
 export function buildHarnessProblemsBottleneck(
   summary: HarnessProblemsReport,
 ): BottleneckFinding | null {

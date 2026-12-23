@@ -1,7 +1,3 @@
-/**
- * Bounded incremental JSONL file tailer for `sse-events.ts`.
- */
-
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
@@ -16,10 +12,6 @@ export interface JsonlFileTailer {
   readonly poll: (broadcast: boolean) => void;
 }
 
-/**
- * Create an incremental JSONL tailer that tracks byte offset, handles truncation/rotation,
- * bounds incomplete trailing lines, and forwards parsed objects to `onRecord`.
- */
 export function createJsonlFileTailer(
   filePath: string | undefined,
   onRecord: (record: Record<string, unknown>, broadcast: boolean) => void,

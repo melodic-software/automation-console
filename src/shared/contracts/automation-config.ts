@@ -51,11 +51,6 @@ function omitKeys(raw: unknown, paths: readonly SchemaPath[]): unknown {
 const findConfigViolations = (raw: unknown): readonly SchemaViolation[] =>
   findSchemaViolations(raw, automationSchema, AUTOMATION_SCHEMA_FILES);
 
-function booleanMapToolsPaths(raw: unknown): readonly SchemaPath[] {
-  const checks = isPlainObject(raw) ? raw.checks : undefined;
-  return isPlainObject(checks) && isPlainObject(checks.tools) ? [["checks", "tools"]] : [];
-}
-
 export function loadAutomationConfig(
   raw: unknown,
   sourcePath: string = DEFAULT_CONFIG_PATH,
@@ -71,5 +66,5 @@ export function loadAutomationConfig(
       broken.map(({ path, kind, message }) => ({ path: formatPath(path), message, code: kind })),
     );
   }
-  return loadConfig({ raw: omitKeys(known, booleanMapToolsPaths(known)), sourcePath });
+  return loadConfig({ raw: known, sourcePath });
 }

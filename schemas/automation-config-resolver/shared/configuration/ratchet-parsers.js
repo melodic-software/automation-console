@@ -1,10 +1,10 @@
 import { parseContextBudgets } from "./context-budget-parser.js";
-import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
+import { DEFAULT_RATCHETS_FROM_POLICY } from "./defaults.js";
 import { isPlainObject, readOptionalPositiveInt, readOptionalStringArray, rejectUnknownKeys, STATIC_ANALYSIS_MODES, } from "./validators.js";
 const RATCHET_MODES = new Set(["off", "warn", "error"]);
 const RATCHET_KEYS = new Set([
     "mode",
-    ...Object.keys(DEFAULT_AUTOMATION_CONFIG.checks.ratchets),
+    ...Object.keys(DEFAULT_RATCHETS_FROM_POLICY),
 ]);
 const WORKFLOW_PATH_RE = /^\.github\/workflows\/[^/\\]+\.ya?ml$/u;
 function parseEnforcementMode(raw, rejections) {
@@ -42,7 +42,7 @@ function parseRatchetMode(raw, key, fallback, rejections) {
     return fallback;
 }
 function parseContextBudgetsKb(raw, rejections) {
-    const defaults = DEFAULT_AUTOMATION_CONFIG.checks.ratchets.contextBudgetsKb;
+    const defaults = DEFAULT_RATCHETS_FROM_POLICY.contextBudgetsKb;
     if (raw === undefined) {
         return defaults;
     }
@@ -70,7 +70,7 @@ function parseContextBudgetsKb(raw, rejections) {
 }
 function parseMaxWorkflowInputsByFile(raw, rejections) {
     if (raw === undefined) {
-        return {};
+        return DEFAULT_RATCHETS_FROM_POLICY.maxWorkflowInputsByFile;
     }
     if (!isPlainObject(raw)) {
         rejections.push({
@@ -102,8 +102,22 @@ function parseMaxWorkflowInputsByFile(raw, rejections) {
     }
     return limits;
 }
+function parseRequireShaPinsStrict(raw, rejections) {
+    const value = raw.requireShaPinsStrict;
+    if (typeof value === "boolean") {
+        return value;
+    }
+    if (value !== undefined) {
+        rejections.push({
+            path: "checks.ratchets.requireShaPinsStrict",
+            message: "Expected boolean",
+            code: "invalid-boolean",
+        });
+    }
+    return DEFAULT_RATCHETS_FROM_POLICY.requireShaPinsStrict;
+}
 export function parseRatchetConfig(raw, rejections) {
-    const defaults = DEFAULT_AUTOMATION_CONFIG.checks.ratchets;
+    const defaults = DEFAULT_RATCHETS_FROM_POLICY;
     if (raw === undefined) {
         return defaults;
     }
@@ -116,63 +130,33 @@ export function parseRatchetConfig(raw, rejections) {
         return defaults;
     }
     rejectUnknownKeys(raw, RATCHET_KEYS, "checks.ratchets", rejections, "ratchet");
-    const readLimit = (key, min) => readOptionalPositiveInt(raw, key, "checks.ratchets", rejections, min);
+    const readLimit = (key, min) => readOptionalPositiveInt(raw, key, "checks.ratchets", rejections, min) ??
+        defaults[key];
+    const readMode = (key) => parseRatchetMode(raw, key, defaults[key], rejections);
     const mode = parseEnforcementMode(raw, rejections);
-    const maxInlineRunLines = readLimit("maxInlineRunLines", 1) ?? defaults.maxInlineRunLines;
-    const maxInlineScriptLines = readLimit("maxInlineScriptLines", 1) ?? defaults.maxInlineScriptLines;
-    const maxParams = readLimit("maxParams", 1) ?? defaults.maxParams;
-    const bidiUnicode = parseRatchetMode(raw, "bidiUnicode", defaults.bidiUnicode, rejections);
-    const bidiUnicodeExclude = readOptionalStringArray(raw, "bidiUnicodeExclude", "checks.ratchets", rejections) ?? defaults.bidiUnicodeExclude;
-    const noDeepParentTraversal = parseRatchetMode(raw, "noDeepParentTraversal", defaults.noDeepParentTraversal, rejections);
-    const cantFailTests = parseRatchetMode(raw, "cantFailTests", defaults.cantFailTests, rejections);
-    const banEnvScripts = parseRatchetMode(raw, "banEnvScripts", defaults.banEnvScripts ?? "error", rejections);
-    const maxIfOperators = readLimit("maxIfOperators", 0) ?? defaults.maxIfOperators ?? 0;
-    const banIfFormatPacking = parseRatchetMode(raw, "banIfFormatPacking", defaults.banIfFormatPacking ?? "error", rejections);
-    const maxWorkflowInputs = readLimit("maxWorkflowInputs", 0) ?? defaults.maxWorkflowInputs ?? 0;
-    const maxWorkflowInputsByFile = parseMaxWorkflowInputsByFile(raw.maxWorkflowInputsByFile, rejections);
-    const maxActionInputs = readLimit("maxActionInputs", 0) ?? defaults.maxActionInputs ?? 0;
-    const zeroWorkflowComments = parseRatchetMode(raw, "zeroWorkflowComments", defaults.zeroWorkflowComments ?? "off", rejections);
-    const maxWorkflowLines = readLimit("maxWorkflowLines", 0) ?? defaults.maxWorkflowLines ?? 0;
-    const requireJobTimeout = parseRatchetMode(raw, "requireJobTimeout", defaults.requireJobTimeout ?? "off", rejections);
-    const requireShaPins = parseRatchetMode(raw, "requireShaPins", defaults.requireShaPins ?? "off", rejections);
-    let requireShaPinsStrict = defaults.requireShaPinsStrict ?? false;
-    if (raw.requireShaPinsStrict !== undefined) {
-        if (typeof raw.requireShaPinsStrict === "boolean") {
-            requireShaPinsStrict = raw.requireShaPinsStrict;
-        }
-        else {
-            rejections.push({
-                path: "checks.ratchets.requireShaPinsStrict",
-                message: "Expected boolean",
-                code: "invalid-boolean",
-            });
-        }
-    }
-    const banLegacyGithubJs = parseRatchetMode(raw, "banLegacyGithubJs", defaults.banLegacyGithubJs ?? "off", rejections);
-    const contextBudgetsKb = parseContextBudgetsKb(raw.contextBudgetsKb, rejections);
-    const contextBudgets = parseContextBudgets(raw.contextBudgets, rejections);
     return {
         ...(mode === undefined ? {} : { mode }),
-        maxInlineRunLines,
-        maxInlineScriptLines,
-        maxParams,
-        bidiUnicode,
-        bidiUnicodeExclude,
-        noDeepParentTraversal,
-        cantFailTests,
-        banEnvScripts,
-        maxIfOperators,
-        banIfFormatPacking,
-        maxWorkflowInputs,
-        maxWorkflowInputsByFile,
-        maxActionInputs,
-        zeroWorkflowComments,
-        maxWorkflowLines,
-        requireJobTimeout,
-        requireShaPins,
-        requireShaPinsStrict,
-        banLegacyGithubJs,
-        contextBudgetsKb,
-        contextBudgets,
+        maxInlineRunLines: readLimit("maxInlineRunLines", 1),
+        maxInlineScriptLines: readLimit("maxInlineScriptLines", 1),
+        maxParams: readLimit("maxParams", 1),
+        bidiUnicode: readMode("bidiUnicode"),
+        bidiUnicodeExclude: readOptionalStringArray(raw, "bidiUnicodeExclude", "checks.ratchets", rejections) ?? defaults.bidiUnicodeExclude,
+        noDeepParentTraversal: readMode("noDeepParentTraversal"),
+        cantFailTests: readMode("cantFailTests"),
+        banEnvScripts: readMode("banEnvScripts"),
+        maxIfOperators: readLimit("maxIfOperators", 0),
+        banIfFormatPacking: readMode("banIfFormatPacking"),
+        maxWorkflowInputs: readLimit("maxWorkflowInputs", 0),
+        maxWorkflowInputsByFile: parseMaxWorkflowInputsByFile(raw.maxWorkflowInputsByFile, rejections),
+        maxActionInputs: readLimit("maxActionInputs", 0),
+        zeroWorkflowComments: readMode("zeroWorkflowComments"),
+        maxWorkflowLines: readLimit("maxWorkflowLines", 0),
+        requireJobTimeout: readMode("requireJobTimeout"),
+        requireShaPins: readMode("requireShaPins"),
+        requireShaPinsStrict: parseRequireShaPinsStrict(raw, rejections),
+        banLegacyGithubJs: readMode("banLegacyGithubJs"),
+        noSuppressionGrowth: readMode("noSuppressionGrowth"),
+        contextBudgetsKb: parseContextBudgetsKb(raw.contextBudgetsKb, rejections),
+        contextBudgets: parseContextBudgets(raw.contextBudgets, rejections),
     };
 }

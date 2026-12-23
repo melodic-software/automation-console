@@ -1,9 +1,3 @@
-/**
- * Scoped UI control primitives: orthogonal button matrix, form fields,
- * accessible [role="switch"], unified status badges (including info),
- * optical glyph helpers, sub-tabs, stage/micro-viz bars, live console, and HIL forms.
- */
-
 export const COMPONENTS_CSS = `
 @layer components {
   .prose, .empty-state, .intro p, .note, .section-note { max-width: 70ch; }

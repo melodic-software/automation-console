@@ -19,9 +19,6 @@ interface BuildRunPageOpts {
   readonly conclusions?: ReadonlyMap<number, string>;
 }
 
-/**
- * Build a synthetic page of completed default-branch runs ordered newest-first.
- */
 function buildRunPage(opts: BuildRunPageOpts): Record<string, unknown>[] {
   const workflowPath = opts.path ?? ".github/workflows/pr-require-checks.yml";
   const event = opts.event ?? "push";
@@ -46,9 +43,6 @@ interface RunMainFetchCycleOpts {
   readonly onFallbackPage?: (page: number) => Response;
 }
 
-/**
- * Run a single monitor daemon cycle while recording primary and fallback main-branch run URLs.
- */
 async function runMainFetchCycle(opts: RunMainFetchCycleOpts) {
   const primaryUrls: string[] = [];
   const fallbackUrls: string[] = [];
@@ -421,8 +415,6 @@ test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow b
   const hourMs = 3_600_000;
   const sevenDaysMs = 7 * 86_400_000;
 
-  // Page 1 has 100 passing `build` runs crossing the 7d boundary; page 2 holds an older
-  // unrecovered `test` failure. Fallback must read page 2 and report 7 days of red time.
   const buildPage1 = buildRunPage({
     startId: 9200,
     count: 100,
@@ -462,11 +454,10 @@ test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow b
   assert.deepEqual(
     mixedResult.fallbackUrls.map((u) => Number(new URL(u).searchParams.get("page"))),
     [1, 2],
+    "paging continues past the 7d boundary to the older failure on page 2",
   );
   assert.equal(mixedResult.state.mainRedDurationMs, sevenDaysMs);
 
-  // Even if page 1 already spans past 7d, 5 full fallback pages cannot prove unseen
-  // workflows are green on unread page 6, so coverage fails closed to `null`.
   const cappedCrossingResult = await runMainFetchCycle({
     observedAt,
     repo: "deep-legacy-ci",
@@ -486,7 +477,11 @@ test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow b
   });
 
   assert.equal(cappedCrossingResult.fallbackUrls.length, 5);
-  assert.equal(cappedCrossingResult.state.mainRedDurationMs, null);
+  assert.equal(
+    cappedCrossingResult.state.mainRedDurationMs,
+    null,
+    "a workflow on the unread page 6 could still be red",
+  );
 });
 
 test("fetchMainBranchRuns fails closed when page > 1 returns HTTP 404 after full earlier pages", async () => {
@@ -523,8 +518,6 @@ test("fetchMainBranchRuns keeps paging past cancelled boundary runs until a qual
   const hourMs = 3_600_000;
   const sixDaysMs = 6 * 86_400_000;
 
-  // Page 1 has a recent success at -1d followed by 99 cancelled runs spanning past -7d;
-  // page 2 has an older failure at -8d. Paging must continue to page 2 -> 6 days red.
   const recentSuccess = {
     id: 9600,
     path: ".github/workflows/pr-require-checks.yml",
@@ -576,6 +569,10 @@ test("fetchMainBranchRuns keeps paging past cancelled boundary runs until a qual
     },
   });
 
-  assert.equal(cancelledBoundary.primaryUrls.length, 2);
+  assert.equal(
+    cancelledBoundary.primaryUrls.length,
+    2,
+    "cancelled runs that cross the boundary do not end paging",
+  );
   assert.equal(cancelledBoundary.state.mainRedDurationMs, sixDaysMs);
 });

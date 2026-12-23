@@ -1,8 +1,3 @@
-/**
- * ETag + TTL cached per-repository capability provider probing effective branch rules
- * (`GET /repos/{owner}/{repo}/rules/branches/{defaultBranch}`) with graceful 403/404 fallback.
- */
-
 import {
   CANONICAL_MAIN_CI_STEMS,
   isExcludedFromMainBranchCi,
@@ -33,11 +28,6 @@ function collectCheckTargets(requiredChecks: readonly string[]): ReadonlySet<str
   return targets;
 }
 
-/**
- * Resolve the primary main-branch CI workflow filename using active discovered workflows
- * (preserving an active `fallbackFile` match by stem when present) and probed branch ruleset
- * required status checks, excluding PR-only gates and non-main-CI workflows.
- */
 export function resolvePrimaryCiWorkflowFile(
   capabilities: RepoCapabilities | undefined,
   repoMetadata: RepoLiveMetadata | undefined,
@@ -101,9 +91,6 @@ function extractRequiredChecks(params: Record<string, unknown> | null): readonly
   return Object.freeze([...checks].sort((a, b) => a.localeCompare(b)));
 }
 
-/**
- * Strip bulky GitHub effective branch rules payloads to only rule types and required check contexts.
- */
 export function slimBranchRules(raw: unknown): readonly SlimBranchRule[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
   const out: SlimBranchRule[] = [];
@@ -150,10 +137,6 @@ function buildCapabilities(
   });
 }
 
-/**
- * Create an ETag + TTL cached repository capability provider probing effective branch rulesets
- * and degrading cleanly to conservative heuristics when rulesets are unreadable (403/404).
- */
 export function createRepoCapabilityProvider(
   options: RepoCapabilityProviderOptions,
 ): RepoCapabilityProvider {

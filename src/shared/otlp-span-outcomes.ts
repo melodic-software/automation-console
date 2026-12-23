@@ -1,8 +1,3 @@
-/**
- * Pure OTLP `resourceSpans` attribute parsing and `lane-outcome` candidate extraction.
- * Zero Node builtins, zero I/O.
- */
-
 import { sanitizeCredentialToken } from "./kpi-types.ts";
 import { sanitizeEntityPair } from "./telemetry-entity.ts";
 import {
@@ -328,9 +323,6 @@ function collectSpansFromScope(
   }
 }
 
-/**
- * Extract normalized `lane-outcome` candidates from an OTLP `resourceSpans` payload.
- */
 export function extractOtlpSpanOutcomes(
   rec: Record<string, unknown>,
 ): readonly OtlpSpanOutcomeCandidate[] {

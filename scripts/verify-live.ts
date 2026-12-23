@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live verification harness for `automation-console`: probes `/healthz`, HTML pages,
- * static assets, and JSON APIs for HTTP 200, contracts, `Pending: 0`, and bounded latency.
- */
 
 import http from "node:http";
 import https from "node:https";
@@ -132,7 +128,6 @@ function applyVerifyFlag(argv: readonly string[], i: number, state: MutableVerif
   return i;
 }
 
-/** Parse CLI arguments for `verify-live.ts`. */
 export function parseVerifyArgs(argv: readonly string[]): VerifyArgs {
   const state: MutableVerifyArgs = {
     url: DEFAULT_VERIFY_URL,
@@ -287,7 +282,6 @@ function requireArray(parsed: Record<string, unknown>, key: string, errs: string
   if (!Array.isArray(parsed[key])) errs.push(`${key} must be an array`);
 }
 
-/** Validate `/healthz` JSON readiness payload. */
 export function validateHealthJson(probe: VerifyProbe): VerifyCheckResult {
   return checkJsonRoute("/healthz", probe, true, (parsed, errs) => {
     if (typeof parsed.ok !== "boolean" || !parsed.ok) errs.push("expected healthz ok=true");
@@ -325,7 +319,6 @@ function pushRenderDefects(body: string, label: string, errs: string[]): void {
   if (/\u2014/u.test(body)) errs.push(`found em-dash character in ${label}`);
 }
 
-/** Validate rendered HTML response from `/` or `/trends.html`. */
 export function validateHtmlEndpoint(route: string, probe: VerifyProbe): VerifyCheckResult {
   const errs = collectProbeBaseErrors(probe);
   if (route === "/") validateSecurityHeaders(probe, errs);
@@ -407,7 +400,6 @@ function validateStateSnapshot(parsed: Record<string, unknown>, errs: string[]):
   if (!Array.isArray(snap.mainRedByRepo)) errs.push("snapshot.mainRedByRepo must be an array");
 }
 
-/** Validate `/api/state` JSON response schema and `pendingCount === 0`. */
 export function validateStateJson(probe: VerifyProbe): VerifyCheckResult {
   return validateSpendRoute("/api/state", probe, (parsed, errs) => {
     for (const k of ["stages", "kpiCards"]) {
@@ -419,7 +411,6 @@ export function validateStateJson(probe: VerifyProbe): VerifyCheckResult {
   });
 }
 
-/** Validate `/api/bottlenecks` JSON response schema. */
 export function validateBottlenecksJson(probe: VerifyProbe): VerifyCheckResult {
   return validateSpendRoute("/api/bottlenecks", probe, (parsed, errs) => {
     for (const k of ["bottlenecks", "mainRedByRepo"]) requireArray(parsed, k, errs);
@@ -692,7 +683,6 @@ async function probeHealthWithWait(ctx: {
   }
 }
 
-/** Probe all canonical live endpoints of an `automation-console` server. */
 export async function verifyLiveMonitor(options: VerifyMonitorOptions = {}): Promise<VerifyReport> {
   const baseUrl = (options.url ?? DEFAULT_VERIFY_URL).replace(/\/+$/u, "");
   const maxLatencyMs = options.maxLatencyMs ?? DEFAULT_MAX_LATENCY_MS;
@@ -756,7 +746,6 @@ export async function verifyLiveMonitor(options: VerifyMonitorOptions = {}): Pro
   });
 }
 
-/** Format the structured verification report as human-readable summary or JSON. */
 export function formatVerifySummary(
   report: VerifyReport,
   options: { readonly json?: boolean } = {},

@@ -1,8 +1,3 @@
-/**
- * `GET /api/runs` run-discovery listing merging local artifacts, lifecycle events,
- * and live DashboardSnapshot runs.
- */
-
 import { existsSync, readdirSync, statSync } from "node:fs";
 
 import { isPlainObject } from "../../shared/guards.ts";

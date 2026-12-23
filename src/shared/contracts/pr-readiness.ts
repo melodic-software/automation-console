@@ -1,9 +1,3 @@
-/**
- * Pure PR snapshot parser and proof-carrying PR readiness / stack-frontier evaluator.
- * Blocker precedence follows tier-major order: conflicts -> threads -> ci -> merge-gate.
- * Zero Node builtins, zero I/O.
- */
-
 import { isPlainObject } from "../guards.ts";
 import {
   type BlockedPr,
@@ -106,10 +100,6 @@ function normalizeReviewDecision(rawDecision: unknown): PrSnapshotIR["reviewDeci
   return null;
 }
 
-/**
- * Parse a raw GitHub PR payload at the hosting boundary into a strictly typed
- * `PrSnapshotIR`, raising `BoundaryParseError` on missing identifiers.
- */
 export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
   if (!isPlainObject(raw)) {
     throw new BoundaryParseError("Pull request payload must be an object");
@@ -157,9 +147,6 @@ function blockedVerdict(
   });
 }
 
-/**
- * Evaluate a single PR snapshot into a proof-carrying verdict.
- */
 export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
   if (pr.state !== "OPEN") {
     return blockedVerdict(pr, "merge-gate", [`PR is ${pr.state}, not OPEN`]);
@@ -256,10 +243,6 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
   return ready;
 }
 
-/**
- * Evaluate an ordered stack of PRs (base-most first) and identify the lowest
- * unmerged frontier PR so upstack noise never masks the bottleneck.
- */
 export function evaluateStackFrontier(stack: readonly PrSnapshotIR[]): StackFrontierVerdict {
   const verdicts = stack.map(evaluatePrReadiness);
   const frontierPr = verdicts.find((verdict) => verdict.status !== "READY")?.number ?? null;

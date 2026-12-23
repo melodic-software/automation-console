@@ -1,9 +1,3 @@
-/**
- * Pure empirical DevEx & outer-loop bottleneck diagnostics (FIG B review rounds,
- * FIG D eval baseline regressions, and FIG E revert / fix-forward rework spikes).
- * Zero I/O.
- */
-
 import type { ComputedKpiPostMergeRevert, ComputedKpiRollup } from "../../shared/kpi-types.ts";
 import type { BottleneckFinding } from "../../shared/types.ts";
 
@@ -16,7 +10,6 @@ function isExplicitFalse(value: boolean | null | undefined): boolean {
   return typeof value === "boolean" && !value;
 }
 
-/** Format a concise post-merge revert summary including explicit, labeled, silent, and per-1k rate. */
 export function formatPostMergeRevertSummary(rev: ComputedKpiPostMergeRevert): string {
   const breakdown: string[] = [];
   if (rev.explicitReverts > 0) breakdown.push(`${rev.explicitReverts} explicit`);
@@ -92,10 +85,6 @@ function buildFixForwardFinding(kpiRollup: ComputedKpiRollup): BottleneckFinding
   });
 }
 
-/**
- * Emit actionable bottlenecks when eval baselines fail, P95 review rounds spike,
- * or fix-forward rework climbs past threshold.
- */
 export function buildDevExBottlenecks(kpiRollup: ComputedKpiRollup): readonly BottleneckFinding[] {
   const candidates = [
     buildEvalBaselineFinding(kpiRollup),

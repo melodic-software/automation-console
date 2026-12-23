@@ -1,8 +1,3 @@
-/**
- * Shared leaf types and deterministic formatting helpers for the dashboard slice.
- * Zero sibling imports so the dashboard module graph stays strictly acyclic.
- */
-
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   BottlenecksReport,

@@ -1,9 +1,3 @@
-/**
- * Bounded, atomic JSON disk cache for completed GitHub Actions `/actions/runs/{id}/timing`
- * results (`runner-billing-cache.json`), persisted beside `artifact-cache.jsonl` so restarts
- * avoid cold-refetching immutable completed run timings.
- */
-
 import {
   existsSync,
   mkdirSync,
@@ -83,7 +77,6 @@ function collectValidBillingEntries(
   return Object.freeze(bounded);
 }
 
-/** Load bounded runner-billing timing cache entries from disk, degrading gracefully on errors. */
 export function loadRunnerBillingDiskCache(
   options: RunnerBillingDiskCacheOptions,
 ): readonly RunnerBillingDiskEntry[] {
@@ -103,7 +96,6 @@ export function loadRunnerBillingDiskCache(
   return collectValidBillingEntries(parsed.entries, maxEntries);
 }
 
-/** Atomically persist bounded runner-billing timing entries to disk with mode 0600. */
 export function saveRunnerBillingDiskCache(
   options: RunnerBillingDiskCacheOptions & {
     readonly entries: readonly RunnerBillingDiskEntry[];

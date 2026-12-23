@@ -2,43 +2,8 @@ import policyRatchetDefaults from "../../capabilities/repository-checks/standard
 };
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING, } from "./defaults-routing.js";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.js";
-function parseDefaultRatchetMode(value) {
-    if (value === "off" || value === "warn" || value === "error") {
-        return value;
-    }
-    throw new Error(`Invalid default ratchet mode in policy.json: ${value}`);
-}
-const DEFAULT_RATCHETS_FROM_POLICY = Object.freeze({
-    maxInlineRunLines: policyRatchetDefaults.maxInlineRunLines,
-    maxInlineScriptLines: policyRatchetDefaults.maxInlineScriptLines,
-    maxParams: policyRatchetDefaults.maxParams,
-    bidiUnicode: parseDefaultRatchetMode(policyRatchetDefaults.bidiUnicode),
-    bidiUnicodeExclude: Object.freeze([
-        ...policyRatchetDefaults.bidiUnicodeExclude,
-    ]),
-    noDeepParentTraversal: parseDefaultRatchetMode(policyRatchetDefaults.noDeepParentTraversal),
-    cantFailTests: parseDefaultRatchetMode(policyRatchetDefaults.cantFailTests),
-    banEnvScripts: parseDefaultRatchetMode(policyRatchetDefaults.banEnvScripts),
-    maxIfOperators: policyRatchetDefaults.maxIfOperators,
-    banIfFormatPacking: parseDefaultRatchetMode(policyRatchetDefaults.banIfFormatPacking),
-    maxWorkflowInputs: policyRatchetDefaults.maxWorkflowInputs,
-    maxWorkflowInputsByFile: Object.freeze({
-        ...policyRatchetDefaults.maxWorkflowInputsByFile,
-    }),
-    maxActionInputs: policyRatchetDefaults.maxActionInputs,
-    zeroWorkflowComments: parseDefaultRatchetMode(policyRatchetDefaults.zeroWorkflowComments),
-    maxWorkflowLines: policyRatchetDefaults.maxWorkflowLines,
-    requireJobTimeout: parseDefaultRatchetMode(policyRatchetDefaults.requireJobTimeout),
-    requireShaPins: parseDefaultRatchetMode(policyRatchetDefaults.requireShaPins),
-    requireShaPinsStrict: policyRatchetDefaults.requireShaPinsStrict,
-    banLegacyGithubJs: parseDefaultRatchetMode(policyRatchetDefaults.banLegacyGithubJs),
-    contextBudgetsKb: Object.freeze({
-        ...policyRatchetDefaults.contextBudgetsKb,
-    }),
-    contextBudgets: Object.freeze({
-        ...policyRatchetDefaults.contextBudgets,
-    }),
-});
+const { $schema: _schema, schemaVersion: _schemaVersion, mode: _mode, ...shippedRatchets } = policyRatchetDefaults;
+export const DEFAULT_RATCHETS_FROM_POLICY = Object.freeze(shippedRatchets);
 export const DEFAULT_CONFIG_PATH = "automation.json";
 export const CONFIG_DISCOVERY_PATHS = [
     "automation.json",
@@ -54,13 +19,9 @@ export const DEFAULT_AUTOMATION_CONFIG = {
         provider: "env",
         credentialModes: {
             anthropic: "oauth-secret",
-            openai: "metered-api-key",
-            google: "metered-api-key",
         },
         envMapping: {
             anthropic: "ANTHROPIC_API_KEY",
-            openai: "OPENAI_API_KEY",
-            google: "GEMINI_API_KEY",
         },
     },
     workTracking: {

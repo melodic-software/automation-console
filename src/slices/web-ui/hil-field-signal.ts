@@ -1,8 +1,3 @@
-/**
- * Safe zero-shell GitHub GraphQL helper and route handler for `action: "set-field"`
- * on native Issue Fields (e.g. `Work status = agent-ready`), fail-closed against allowlists.
- */
-
 import { execFile } from "node:child_process";
 
 import { errorMessage } from "../../shared/guards.ts";
@@ -135,9 +130,6 @@ function parseGraphqlData(stdout: string): Record<string, unknown> | null {
   return asObj(parsed?.data);
 }
 
-/**
- * Execute an allowlisted single-select GitHub Issue Field update via `gh api graphql`.
- */
 async function executeIssueFieldSignal(params: IssueFieldSignalParams): Promise<void> {
   const [owner, repo] = params.repository.split("/");
   if (!owner || !repo) {

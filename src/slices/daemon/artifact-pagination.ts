@@ -1,8 +1,3 @@
-/**
- * Paginated GitHub Actions telemetry artifact listing with bounded page depth,
- * ETag caching, and early stop on expired or pre-cutoff pages.
- */
-
 import type { CachedArtifactEntry } from "./artifact-disk-cache.ts";
 import { parseTelemetryArtifactZip } from "./artifact-zip-telemetry.ts";
 import { runWithConcurrency } from "./concurrency.ts";
@@ -365,10 +360,6 @@ async function resolveArtifactEntries(
   return { resolvedById, allDownloadsCached };
 }
 
-/**
- * Collect, download, cache, and filter telemetry artifact records for one repository,
- * preserving rolling-window disk-cached records across restarts.
- */
 export async function collectRepoArtifactsBatch(
   params: CollectRepoArtifactsParams,
 ): Promise<ArtifactBatchOut> {

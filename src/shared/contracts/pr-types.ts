@@ -1,8 +1,3 @@
-/**
- * Pure pull-request pipeline IR, soundness-verdict types, and boundary parse error.
- * Zero Node builtins, zero I/O, 100% erasable TypeScript.
- */
-
 export type CheckKind = "check" | "code-review-gate";
 export type CheckState = "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
 

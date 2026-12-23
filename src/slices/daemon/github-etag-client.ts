@@ -1,8 +1,3 @@
-/**
- * Conditional ETag (`If-None-Match` -> `304 Not Modified`) GitHub REST client with
- * `x-ratelimit-reset` and `retry-after` backoff tracking.
- */
-
 import { compactObject } from "../../shared/guards.ts";
 import type { RateLimitBudgetState } from "../../shared/types.ts";
 import { createEtagDiskStore, type EtagCacheEntry, etagEntryBytes } from "./etag-disk-cache.ts";
@@ -53,7 +48,6 @@ export interface GitHubEtagClientOptions {
   readonly negative404TtlMs?: number;
   readonly requestTimeoutMs?: number;
   readonly binaryTimeoutMs?: number;
-  /** Refuse requests while a pool's known remaining budget is below this count (0 disables). */
   readonly budgetReserve?: number;
   readonly etagCacheFilePath?: string | null;
   readonly onWarning?: (repository: string, message: string) => void;
@@ -121,10 +115,6 @@ interface SendRequestResult<T> {
   readonly status: number;
 }
 
-/**
- * Create a conditional ETag GitHub REST client that reuses cached bodies on `304 Not Modified`
- * and enforces rate-limit reset backoff.
- */
 export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): GitHubEtagClient {
   const cfg = normalizeEtagClientConfig(options);
   const etagCache = createLruCache<string, EtagCacheEntry>(

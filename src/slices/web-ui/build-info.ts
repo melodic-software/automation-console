@@ -74,10 +74,6 @@ function readGitHeadShortSha(repoDir: string): string | null {
 
 const DEFAULT_REPO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-/**
- * Create a cached build-provenance reader capturing the commit SHA at boot and
- * checking on-disk `HEAD` at most once per `HEAD_REFRESH_TTL_MS`.
- */
 export function createBuildProvenanceReader(
   repoDir = DEFAULT_REPO_DIR,
   nowMs: () => number = Date.now,

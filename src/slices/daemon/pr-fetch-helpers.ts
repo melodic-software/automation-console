@@ -1,8 +1,3 @@
-/**
- * Paginated REST + ETag-gated GraphQL helpers for `repo-snapshot-fetcher.ts`.
- * Keeps open PRs (>50) and check-runs (>100) complete while skipping unchanged GraphQL calls.
- */
-
 import type { CoverageGap } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimCheckRunsResponse, slimOpenPulls } from "./github-payload-slim.ts";
@@ -11,7 +6,7 @@ const OPEN_PRS_PER_PAGE = 50;
 const MAX_OPEN_PR_PAGES = 4;
 const CHECK_RUNS_PER_PAGE = 100;
 const MAX_CHECK_RUN_PAGES = 3;
-const GRAPHQL_REFRESH_MAX_CYCLES = 6;
+const MAX_CYCLES_REUSING_REVIEW_STATE = 6;
 
 const GRAPHQL_OPEN_PRS_QUERY = `
 query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
@@ -76,9 +71,6 @@ function getClientPrCache(client: GitHubEtagClient): Map<string, CachedPrGraphql
   return map;
 }
 
-/**
- * Fetch open PRs across up to 4 pages (200 PRs) via conditional ETag REST calls.
- */
 export async function fetchPaginatedOpenPulls(
   client: GitHubEtagClient,
   owner: string,
@@ -225,12 +217,6 @@ async function fetchAllGraphqlOpenPrPages(params: {
   return { allNodes, duplicateNumbers, truncated };
 }
 
-/**
- * Fetch paginated GraphQL open PR metadata (`MonitorOpenPrs`), reusing cached GraphQL
- * nodes when REST `/pulls` returned `304 Not Modified` and PR numbers/head SHAs match,
- * for at most 6 cycles (`GRAPHQL_REFRESH_MAX_CYCLES`) before forcing a refresh so
- * review/mergeability changes that do not change REST `/pulls` ETags stay bounded.
- */
 export async function fetchGatedOpenPrsGraphql(params: {
   readonly client: GitHubEtagClient;
   readonly owner: string;
@@ -251,7 +237,7 @@ export async function fetchGatedOpenPrsGraphql(params: {
   if (
     allPullsFromCache &&
     cached &&
-    cached.cyclesSinceRefresh < GRAPHQL_REFRESH_MAX_CYCLES &&
+    cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_REVIEW_STATE &&
     cachedGraphqlMatchesRawPulls(cached, rawPulls)
   ) {
     applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);
@@ -295,9 +281,6 @@ function isCheckRunsPageIncomplete(
   return hasNextPage === undefined && pageCount >= CHECK_RUNS_PER_PAGE;
 }
 
-/**
- * Fetch commit check-runs across up to 3 pages (300 check runs) via conditional ETag REST calls.
- */
 export async function fetchPaginatedCheckRuns(
   client: GitHubEtagClient,
   owner: string,

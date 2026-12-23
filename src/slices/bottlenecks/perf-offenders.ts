@@ -1,8 +1,3 @@
-/**
- * Pure helpers for blocked-PR reason deduplication and micro perf-budget offender ranking.
- * Zero I/O.
- */
-
 import { computePercentile } from "../../shared/kpi-rollup.ts";
 import { selectPerfBudgetEvents } from "../../shared/perf-budget-dedupe.ts";
 import { readNonNegNum, readTrimmedStr } from "../../shared/telemetry-usage.ts";
@@ -24,10 +19,6 @@ function readPositiveNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-/**
- * Collapse repeated blocked-PR reasons while preserving first-seen order,
- * e.g. `["CI Status failed", "CI Status failed"]` -> `"CI Status failed (x2)"`.
- */
 export function collapseDuplicateReasons(reasons: readonly string[]): string {
   const counts = new Map<string, number>();
   for (const reason of reasons) {
@@ -146,10 +137,6 @@ function selectFairTopOffenders(
   return candidates.filter((item) => selected.has(item));
 }
 
-/**
- * Extract the top N slowest perf-budget breaching checks/jobs (`durationMs > budgetMs`)
- * from telemetry events and determine their aggregated repository scope.
- */
 export function extractPerfBudgetOffenders(
   events: readonly Record<string, unknown>[],
   defaultBudgetMs: number,
@@ -286,10 +273,6 @@ function collectBreachingQueueSamples(
   return { breaching, breachRepos };
 }
 
-/**
- * Aggregate runner queue-wait telemetry (`created_at -> run_started_at`) separately
- * from job execution time, flagging sustained runner queue wait above `thresholdMs` (default 5m).
- */
 export function analyzeRunnerQueueWait(
   events: readonly Record<string, unknown>[],
   thresholdMs = RUNNER_QUEUE_WAIT_THRESHOLD_MS,

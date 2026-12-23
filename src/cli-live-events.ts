@@ -1,8 +1,3 @@
-/**
- * CLI helpers bridging daemon lifecycle state changes and local artifact/HIL paths
- * to the loopback Web UI server (`StartDashboardServerOptions`).
- */
-
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
 
@@ -29,7 +24,6 @@ export interface LiveServerExtensions {
   readonly hil?: HilRouteOptions | undefined;
 }
 
-/** Build optional SSE/artifact/HIL server options from CLI inputs without enabling HIL by default. */
 export function buildLiveServerExtensions(inputs: LiveServerExtensionInputs): LiveServerExtensions {
   const repos = (inputs.hilRepos ?? [])
     .map((repo) => repo.trim())
@@ -150,10 +144,6 @@ function normalizeBaseUrl(raw: string | undefined, fallback: string): string {
   return (raw?.trim() || fallback).replace(/\/+$/u, "");
 }
 
-/**
- * Subscribe to daemon `update` and `cycle-error` events and emit normalized SSE
- * transitions whenever repository PR states change or a cycle error occurs.
- */
 export function bridgeDaemonEventsToSse(
   daemonEvents: EventEmitter,
   publishEvent: DashboardServerHandle["publishEvent"],

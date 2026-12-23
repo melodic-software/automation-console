@@ -6,7 +6,7 @@ import {
 } from "./github-payload-slim.ts";
 
 const MAX_READY_ISSUE_PAGES = 5;
-const ISSUE_GRAPHQL_REFRESH_MAX_CYCLES = 6;
+const MAX_CYCLES_REUSING_ISSUE_SIGNALS = 6;
 
 interface CachedIssueSignals {
   readonly openReadyIssues: number;
@@ -117,7 +117,7 @@ export async function fetchOpenIssueSignals(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=all&sort=updated&direction=desc&per_page=1`,
       { project: () => null },
     );
-    if (probe.fromCache && cached && cached.cyclesSinceRefresh < ISSUE_GRAPHQL_REFRESH_MAX_CYCLES) {
+    if (probe.fromCache && cached && cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_ISSUE_SIGNALS) {
       cached.cyclesSinceRefresh += 1;
       for (const gap of cached.gaps) gaps.push(gap);
       return {

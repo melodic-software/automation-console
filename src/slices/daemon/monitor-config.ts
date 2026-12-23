@@ -1,9 +1,3 @@
-/**
- * Strict JSON monitor configuration loader for `slices/daemon`.
- * Fails fast on missing config files, unknown keys, or invalid field values,
- * and never accepts executable commands (like `tokenCmd`) from config files.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 
 import { compactObject, isPlainObject } from "../../shared/guards.ts";
@@ -45,15 +39,10 @@ export interface MonitorDaemonOptions {
   readonly telemetryFile?: string;
   readonly pollIntervalMs?: number;
   readonly perfBudgetMs?: number;
-  /** Configured on/off default; an app override persisted in `settingsFilePath` wins. */
   readonly enabled?: boolean;
-  /** Skip or refuse GitHub requests while a pool's remaining budget is below this count. */
   readonly budgetReserve?: number;
-  /** Defaults to `settings.json` beside `cacheFilePath`; `null` keeps app overrides in memory. */
   readonly settingsFilePath?: string | null;
-  /** Defaults to `etag-cache.json` beside `cacheFilePath`; `null` keeps the cache in memory. */
   readonly etagCacheFilePath?: string | null;
-  /** Receives one structured line per cycle, skip, failure, and settings change. */
   readonly log?: (line: string) => void;
   readonly fetchImpl?: typeof fetch;
   readonly nowMs?: () => number;
@@ -275,10 +264,6 @@ function readConfigObject(configPath: string): Record<string, unknown> {
   return parsed;
 }
 
-/**
- * Load monitor configuration JSON
- * (`{ org?, registryRepo?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since?, collectRunnerBilling? }`).
- */
 export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   if (configPath === undefined) {
     return Object.freeze({ repositories: Object.freeze([]) });
@@ -326,9 +311,6 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   });
 }
 
-/**
- * Load multi-repo monitor configuration from a JSON file.
- */
 export function loadMonitoredRepos(configPath?: string): readonly MonitoredRepoConfig[] {
   return loadMonitorConfig(configPath).repositories;
 }

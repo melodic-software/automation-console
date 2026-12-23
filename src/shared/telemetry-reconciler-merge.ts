@@ -1,8 +1,3 @@
-/**
- * Pure field-merge and compatibility helpers for `telemetry-reconciler.ts`.
- * Zero Node builtins, zero I/O.
- */
-
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
@@ -224,10 +219,6 @@ function mergeHarnessAndEntityFields(
   mergeDiscloseLimits(existing, span, patch);
 }
 
-/**
- * Enrich an existing `lane-outcome` or `workflow-run` record with missing/stronger
- * telemetry metrics from a paired OTLP span candidate.
- */
 export function enrichOutcomeFromSpan(
   existing: Record<string, unknown>,
   span: Record<string, unknown>,

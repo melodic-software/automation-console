@@ -1,8 +1,3 @@
-/**
- * Pure dashboard input normalization, formatters, and view-model builder.
- * Zero I/O. Reuses canonical `automation-console` reports and local KPI rollups.
- */
-
 import { isPlainObject } from "../../shared/guards.ts";
 import {
   type KpiRollup,
@@ -81,7 +76,6 @@ export interface DashboardViewModel {
   readonly overallLabel: string;
   readonly refreshIntervalSec: number | null;
   readonly apiStateUrl: string | null;
-  /** Live collection state; `null` for offline snapshots and static exports. */
   readonly collection: CollectionStatus | null;
   readonly snapshot: NormalizedDashboardSnapshot;
   readonly stages: readonly StageMetricsSummary[];
@@ -201,9 +195,6 @@ function firstNonEmptyString(values: readonly (string | undefined)[]): string | 
   return undefined;
 }
 
-/**
- * Normalize full or partial automation-console snapshots, KPI rollups, or reports into one canonical structure.
- */
 export function normalizeDashboardSnapshot(
   input: AutomationDashboardInput,
   options: AutomationDashboardOptions = {},
@@ -311,9 +302,6 @@ function resolveSpendAndWaste(
   };
 }
 
-/**
- * Build the complete deterministic view model for the self-contained HTML dashboard and `/api/state`.
- */
 export function buildDashboardViewModel(
   input: AutomationDashboardInput,
   options: AutomationDashboardOptions = {},

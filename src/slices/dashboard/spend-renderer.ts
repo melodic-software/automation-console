@@ -1,8 +1,3 @@
-/**
- * Pure HTML section renderer for Quota, Spend & Waste Breakdown shared by
- * Hub 5 (`spend`) and the standalone `/report` static export.
- */
-
 import type { KpiCategorySpend, KpiWasteSummary } from "../../shared/kpi-types.ts";
 import type { SpendBreakdownSummary } from "../../shared/types.ts";
 import {

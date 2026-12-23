@@ -593,9 +593,6 @@ interface BuildMainRunPageOpts {
   readonly conclusions?: ReadonlyMap<number, string>;
 }
 
-/**
- * Build a synthetic page of completed default-branch push CI runs ordered newest-first.
- */
 function buildMainRunPage(opts: BuildMainRunPageOpts): Record<string, unknown>[] {
   return Array.from({ length: opts.count }, (_, idx) => {
     const id = opts.startId - idx;
@@ -616,9 +613,6 @@ interface RunPaginatedMainCycleOpts {
   readonly onMainPage: (page: number) => Response;
 }
 
-/**
- * Run a single monitor daemon cycle against a stubbed paginated default-branch runs endpoint.
- */
 async function runPaginatedMainCycle(opts: RunPaginatedMainCycleOpts) {
   const requestedPages: number[] = [];
   const daemon = createMonitorDaemon({

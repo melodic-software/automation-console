@@ -10,13 +10,10 @@ export interface EffectiveSwitches {
     readonly automationLanesEnabled: boolean;
     readonly automationLanesRepoEnabled: boolean;
     readonly meteredApiKeysEnabled: boolean;
-    readonly localCodexRunnerEnabled: boolean;
-    readonly localGeminiRunnerEnabled: boolean;
     readonly prReviewDisabled: boolean;
     readonly securityReviewDisabled: boolean;
     readonly anthropicProviderDisabled: boolean;
     readonly openaiProviderDisabled: boolean;
-    readonly googleProviderDisabled: boolean;
     readonly resolvedFrom: Readonly<Record<string, "canonical" | "default">>;
 }
 export declare const CONFIGURATION_SWITCH_DEFINITIONS: readonly SwitchDefinition[];

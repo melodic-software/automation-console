@@ -1,7 +1,3 @@
-/**
- * Harness problems collection row and card renderer for Hub 7 (Diagnostics).
- */
-
 import {
   countDistinctHarnessRuns,
   scopeHarnessProblemsReport,

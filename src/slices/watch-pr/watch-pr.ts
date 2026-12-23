@@ -1,9 +1,3 @@
-/**
- * Pure deterministic PR stack watcher reducer built on `shared/contracts` PR readiness primitives.
- * Enforces tier-major blocker precedence, owner-gate isolation, and `hadPreviousPassingCi` regression tracking.
- * Zero I/O.
- */
-
 import {
   evaluateStackFrontier,
   type PrSnapshotIR,
@@ -13,18 +7,12 @@ import {
 import { prepareRawPrSnapshotPayload } from "../../shared/pr-normalization.ts";
 import type { WatchPrState, WatchPrTransition } from "../../shared/types.ts";
 
-/**
- * Determine whether a verdict represents CI regression after previously passing CI.
- */
 export function isCiRegression(verdict: PrVerdict): boolean {
   return (
     verdict.status === "BLOCKED" && verdict.tier === "ci" && Boolean(verdict.hadPreviousPassingCi)
   );
 }
 
-/**
- * Determine whether a verdict is waiting strictly on an isolated owner approval gate.
- */
 export function isOwnerGateIsolated(verdict: PrVerdict): boolean {
   return (
     verdict.status === "WAITING" &&
@@ -33,9 +21,6 @@ export function isOwnerGateIsolated(verdict: PrVerdict): boolean {
   );
 }
 
-/**
- * Normalize an array of raw or parsed PR snapshots into `PrSnapshotIR[]`.
- */
 export function normalizePrSnapshots(
   rawOrParsed: readonly (PrSnapshotIR | Record<string, unknown>)[],
 ): readonly PrSnapshotIR[] {
@@ -58,9 +43,6 @@ export function normalizePrSnapshots(
   );
 }
 
-/**
- * Pure deterministic reducer step: `(previousState, snapshots, observedAt) -> WatchPrState`.
- */
 export function reduceWatchPrState(
   previousState: WatchPrState | null | undefined,
   snapshots: readonly (PrSnapshotIR | Record<string, unknown>)[],

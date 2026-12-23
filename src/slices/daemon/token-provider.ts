@@ -1,16 +1,5 @@
-/**
- * Credential provider seam for `automation-console`:
- * Honors explicit `--token-cmd`, `GH_TOKEN`, `GITHUB_TOKEN`, `gh-token-exec`, or
- * `gh auth token` (only when `gh-token-exec` is absent or explicitly opted in).
- * Hosts GitHub does not operate accept only `--token-cmd` or `GH_ENTERPRISE_TOKEN`.
- * Never logs or exposes token values and never invokes a shell for `--token-cmd`.
- */
-
 import { execFileSync } from "node:child_process";
 
-/**
- * Scrub known credential strings and GitHub token shapes from error messages.
- */
 export function scrubToken(text: string, token?: string | null | undefined): string {
   let clean = text
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/gu, "[REDACTED]")
@@ -21,9 +10,6 @@ export function scrubToken(text: string, token?: string | null | undefined): str
   return clean;
 }
 
-/**
- * Split a simple command string into `[executable, ...args]` without invoking a shell.
- */
 export function parseTokenCommand(commandLine: string): readonly string[] {
   const args: string[] = [];
   let current = "";
@@ -68,7 +54,6 @@ type ExecFileFn = (
 ) => string;
 
 export interface ResolveGitHubTokenOptions {
-  /** Host that will receive the token; defaults to `github.com`. */
   readonly host?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly tokenCmd?: string;
@@ -116,10 +101,6 @@ function tryExecToken(
   }
 }
 
-/**
- * Whether `GH_TOKEN` and other github.com credentials may be sent to `host`. Matches the `gh` CLI,
- * which also applies `GH_TOKEN` to `ghe.com` subdomains.
- */
 export function acceptsGitHubComToken(host: string): boolean {
   const clean = host.trim().toLowerCase();
   return clean === "github.com" || clean.endsWith(".ghe.com");
@@ -158,11 +139,6 @@ function resolveEnterpriseEnvToken(
   return Object.freeze({ token, source: "enterprise-env" });
 }
 
-/**
- * Resolve an optional GitHub token using `--token-cmd`, `GH_TOKEN` / `GITHUB_TOKEN`,
- * `gh-token-exec`, or `gh auth token` (when `gh-token-exec` is missing or explicitly allowed).
- * Throws when `host` is not operated by GitHub and has no token of its own.
- */
 export function resolveGitHubToken(options: ResolveGitHubTokenOptions = {}): ResolvedGitHubToken {
   const { env = process.env, host = "github.com" } = options;
   const runExec =

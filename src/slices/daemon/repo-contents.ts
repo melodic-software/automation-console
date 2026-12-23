@@ -1,7 +1,3 @@
-/**
- * Reads one repository file through the ETag-cached GitHub Contents API.
- */
-
 import { asObj } from "../../shared/telemetry-usage.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimRepoContents } from "./github-payload-slim.ts";
@@ -15,7 +11,6 @@ function decodeRepoContents(data: unknown): string | null {
     : rec.content;
 }
 
-/** Return the file's text, or `null` when the payload has no content. Request errors propagate. */
 export async function fetchRepoFileText(
   client: GitHubEtagClient,
   owner: string,

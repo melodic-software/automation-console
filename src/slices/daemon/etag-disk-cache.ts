@@ -1,9 +1,3 @@
-/**
- * JSON disk persistence for the ETag client's conditional-request cache, so a restart
- * keeps sending `If-None-Match` instead of paying full price for every list.
- * Atomic temp+rename writes and graceful degradation on missing, corrupt, or read-only files.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
@@ -17,15 +11,10 @@ export interface EtagCacheEntry {
   readonly hasNextPage: boolean;
 }
 
-/** Estimate the retained size of one cached response keyed by `url`. */
 export function etagEntryBytes(url: string, etag: string, body: unknown) {
   return estimateJsonBytes(body) + Buffer.byteLength(url, "utf8") + Buffer.byteLength(etag, "utf8");
 }
 
-/**
- * Load persisted ETag entries in least-recently-used order. Returns an empty list
- * when the file is missing, unreadable, or not a version 1 cache.
- */
 function loadEtagDiskCache(
   filePath: string,
   onWarning?: (repository: string, message: string) => void,
@@ -64,10 +53,6 @@ function loadEtagDiskCache(
   return out;
 }
 
-/**
- * Atomically write ETag entries (least-recently-used first). Returns `false`
- * without throwing when the directory or file is not writable.
- */
 function saveEtagDiskCache(
   filePath: string,
   entries: Iterable<readonly [string, EtagCacheEntry]>,
@@ -93,10 +78,6 @@ function saveEtagDiskCache(
   }
 }
 
-/**
- * Bind an ETag cache to an optional disk file: `hydrate` loads it once, `markDirty`
- * records a new or changed response, and `persist` writes only after a change.
- */
 export function createEtagDiskStore(
   filePath: string | null,
   onWarning?: (repository: string, message: string) => void,

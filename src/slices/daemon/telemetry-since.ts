@@ -1,7 +1,3 @@
-/**
- * Pure ISO-8601 `since` cutover timestamp helpers for `slices/daemon` telemetry collectors.
- */
-
 import { isPlainObject } from "../../shared/guards.ts";
 
 export interface SinceCutoff {
@@ -9,10 +5,6 @@ export interface SinceCutoff {
   readonly ms: number;
 }
 
-/**
- * Parse an optional ISO-8601 cutover timestamp (`since`) into canonical ISO + epoch ms.
- * Returns `null` when omitted or blank; throws `RangeError` on unparsable values.
- */
 export function parseSinceCutoff(since?: string): SinceCutoff | null {
   if (since === undefined) return null;
   const trimmed = since.trim();

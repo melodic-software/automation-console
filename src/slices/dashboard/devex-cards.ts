@@ -1,8 +1,3 @@
-/**
- * Pure empirical DevEx & outer-loop KPI scorecard cards for `slices/dashboard`.
- * Zero Node builtins, zero I/O.
- */
-
 import type { KpiEvalBaselines, KpiLatencyPhaseStats } from "../../shared/kpi-types.ts";
 import { pluralize } from "./copy-vocabulary.ts";
 import {
@@ -155,7 +150,6 @@ function buildEvalBaselinesCard(snapshot: NormalizedDashboardSnapshot): KpiCardV
   );
 }
 
-/** Build the 4 empirical DevEx & outer-loop KPI scorecard cards. */
 export function buildDevExKpiCards(
   snapshot: NormalizedDashboardSnapshot,
 ): readonly KpiCardViewModel[] {

@@ -11,10 +11,6 @@ import { createRepoPartitionedCache } from "./repo-partitioned-cache.ts";
 const RESET_ISO = "2026-12-13T20:00:00.000Z";
 const RESET_SEC = String(Date.parse(RESET_ISO) / 1000);
 
-/**
- * GitHub stand-in that answers every list with an ETag, honors If-None-Match with
- * `304`, and counts what it served so tests can compare against the monitor's view.
- */
 function createGitHub(budget: { readonly remaining?: string; readonly limit?: string } = {}) {
   const served = { full: 0, notModified: 0, conditional: 0 };
   const fetchImpl: typeof fetch = async (url, init) => {

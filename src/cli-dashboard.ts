@@ -1,7 +1,3 @@
-/**
- * CLI I/O adapter for `automation-console dashboard` (file input/output, `--demo`, and live loopback server).
- */
-
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -227,9 +223,6 @@ function writeDashboardOutputFile(
   return okResult(stdout);
 }
 
-/**
- * Execute the `automation-console dashboard` CLI subcommand.
- */
 export async function runDashboardCommand(opts: RunDashboardCliOptions): Promise<CliCommandResult> {
   const theme = parseDashboardTheme(opts.themeRaw);
   if (opts.serve) assertLoopbackHost(opts.host);
