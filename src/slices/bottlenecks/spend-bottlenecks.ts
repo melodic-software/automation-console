@@ -8,6 +8,7 @@ import type {
   SpendBreakdownSummary,
 } from "../../shared/types.ts";
 import { compareOffenders, synthesizeGitHubRunUrl } from "./perf-offenders.ts";
+import { buildRunnerWasteHotspotFindings } from "./runner-waste-hotspots.ts";
 
 const WASTE_HIGH_COUNT_THRESHOLD = 3;
 const WASTE_HIGH_COST_USD = 5;
@@ -236,6 +237,7 @@ function buildFallbackHandoffFinding(kpiRollup: ComputedKpiRollup): BottleneckFi
 export function buildWasteBottlenecks(
   kpiRollup: ComputedKpiRollup,
   events: readonly Record<string, unknown>[] = [],
+  repoSnapshots: readonly RepoSnapshotInput[] = [],
   webBaseUrl?: string,
 ): readonly BottleneckFinding[] {
   const findings: BottleneckFinding[] = [];
@@ -245,6 +247,7 @@ export function buildWasteBottlenecks(
   if (kpiRollup.wasteSummary.fallbackHandoffCount > 0) {
     findings.push(buildFallbackHandoffFinding(kpiRollup));
   }
+  findings.push(...buildRunnerWasteHotspotFindings(events, repoSnapshots, webBaseUrl));
   return Object.freeze(findings);
 }
 

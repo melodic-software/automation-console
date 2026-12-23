@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { resolveEntityFromRefs } from "./telemetry-entity.ts";
+import { normalizeConsoleTelemetryRecord } from "./telemetry-normalizer.ts";
 import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
 import { enrichOutcomeFromSpan } from "./telemetry-reconciler-merge.ts";
 import {
@@ -123,4 +125,42 @@ test("each terminal status token ends a lifecycle event with its canonical outco
   assert.equal(read("running").kind, "lifecycle-event");
   assert.equal(normalizeOutcomeToken("running"), "failure");
   assert.equal(normalizeOutcomeToken(undefined), "failure");
+});
+
+test("enrichOutcomeFromSpan treats an unknown lane the same in any letter case", () => {
+  const enriched = enrichOutcomeFromSpan({ lane: "Unknown" }, { lane: "code-review" });
+  assert.equal(enriched.lane, "code-review");
+  const missing: Record<string, unknown> = {};
+  assert.equal(enrichOutcomeFromSpan(missing, { lane: "Unknown" }), missing);
+});
+
+test("an outcome record keeps the amount of a nested cost object", () => {
+  const normalized = normalizeConsoleTelemetryRecord({
+    kind: "lane-outcome",
+    cost: { amountUsd: 0.4, source: "cli-reported" },
+  });
+  assert.equal(normalized.costUsd, 0.4);
+  assert.equal(normalized.costSource, "cli-reported");
+});
+
+test("a change reference is labeled as a pull request when the metadata names only another kind", () => {
+  const entity = resolveEntityFromRefs({
+    metaKind: "issue",
+    changeRef: { id: "42" },
+    workItemRef: null,
+  });
+  assert.deepEqual(entity, { entityKind: "pr", entityId: "42" });
+});
+
+test("a lifecycle event with an invalid traceparent carries no trace or span id", () => {
+  const spanId = "b".repeat(16);
+  const traceId = "a".repeat(32);
+  const idsOf = (traceparent: string) => {
+    const { traceId: trace, spanId: span } = normalizeLifecycleEventRecord({ traceparent });
+    return [trace, span];
+  };
+  assert.deepEqual(idsOf(`00-${traceId}-${spanId}-01`), [traceId, spanId]);
+  assert.deepEqual(idsOf(`00-${"0".repeat(32)}-${spanId}-01`), [undefined, undefined]);
+  assert.deepEqual(idsOf(`00-${traceId}-${"0".repeat(16)}-01`), [undefined, undefined]);
+  assert.deepEqual(idsOf(`ff-${traceId}-${spanId}-01`), [undefined, undefined]);
 });

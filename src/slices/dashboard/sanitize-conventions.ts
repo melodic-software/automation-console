@@ -1,3 +1,4 @@
+import { trimTrailingSlashes } from "../../shared/guards.ts";
 import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
 import type {
   CollectionStatus,
@@ -160,7 +161,7 @@ function sanitizeCollectorExtras(r: Record<string, unknown>): Partial<CollectorM
   const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
   const cycleCount = toNullableFiniteNumber(r.cycleCount);
   const org = optTrimmed(r.org);
-  const webBaseUrl = optHttpUrl(r.webBaseUrl)?.replace(/\/+$/u, "");
+  const webBaseUrl = trimTrailingSlashes(optHttpUrl(r.webBaseUrl) ?? "");
   const tokenSource = optTrimmed(r.tokenSource);
   return {
     ...(typeof r.startedAt === "string" ? { startedAt: r.startedAt } : {}),

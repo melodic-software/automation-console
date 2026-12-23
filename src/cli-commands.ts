@@ -140,6 +140,41 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "--runner-billing",
     "Query cached GitHub Actions /actions/runs/{id}/timing billable runner minutes ($0.00)",
   ),
+  "actions-budget-usd": opt(
+    "--actions-budget-usd",
+    "Monthly GitHub Actions private spend budget in USD (default: 300)",
+    "<usd>",
+  ),
+  "org-var-prefix": opt(
+    "--org-var-prefix",
+    "Org Actions variable prefix to track (repeatable; default: RUNNER_ROLE_, AUTOMATION_, METERED_)",
+    "<prefix>",
+  ),
+  "failover-workflow": opt(
+    "--failover-workflow",
+    "Configurable workflow filename for 1-click HIL failover/rollback via POST /api/hil/dispatch",
+    "<file>",
+  ),
+  "failover-repo": opt(
+    "--failover-repo",
+    "Target repository (owner/repo) for 1-click HIL failover/rollback workflow dispatch",
+    "<owner/repo>",
+  ),
+  "failover-tier": opt(
+    "--failover-tier",
+    "Configurable target tier ID for 1-click HIL failover dispatch (repeatable)",
+    "<tier>",
+  ),
+  "rollback-tier": opt(
+    "--rollback-tier",
+    "Configurable rollback target tier ID for 1-click HIL rollback dispatch",
+    "<tier>",
+  ),
+  "ccar-url": opt(
+    "--ccar-url",
+    "Optional loopback-only URL (127.0.0.1 / ::1 / localhost) for read-only ccar /api/status card",
+    "<url>",
+  ),
   once: opt("--once", "Run one monitor cycle and exit (for serve/daemon/dashboard --serve)"),
   help: opt("-h, --help", "Show help for root or a specific command"),
   version: opt("-v, --version", "Show version"),
@@ -176,6 +211,13 @@ const LIVE_SERVER_OPTIONS = [
   "artifacts-dir",
   "hil-repo",
   "runner-billing",
+  "actions-budget-usd",
+  "org-var-prefix",
+  "failover-workflow",
+  "failover-repo",
+  "failover-tier",
+  "rollback-tier",
+  "ccar-url",
   "once",
 ] as const;
 

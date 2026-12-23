@@ -54,6 +54,13 @@ test("taxonomy-resolver classifies on-* consumer callers, new stages, and vocabu
   assert.equal(resolveLifecycleStage("", "custom-janitor-fn", customRegistry), null);
 });
 
+test("workflow names that match Object.prototype members classify by the ordinary rules", () => {
+  assert.equal(resolveLifecycleStage("", "constructor"), null);
+  assert.equal(resolveWorkflowClassification({ stem: "constructor.yml" }), null);
+  const classified = resolveWorkflowClassification({ stage: "work", lane: "constructor" });
+  assert.equal(classified?.capability, "constructor");
+});
+
 test("every registry stem classifies the same with and without the on- caller prefix", () => {
   const stems = [
     ...DETERMINISTIC_CHECK_EXACT,

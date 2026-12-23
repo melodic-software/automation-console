@@ -199,6 +199,69 @@ export function parseHilSession(data) {
     allowedWorkflowsByRepo: data.allowedWorkflowsByRepo ?? {},
     allowedLabelsByRepo: data.allowedLabelsByRepo ?? {},
     allowedIssueFields: data.allowedIssueFields ?? {},
+    failoverWorkflow: typeof data.failoverWorkflow === "string" ? data.failoverWorkflow : "",
+    failoverRepository: typeof data.failoverRepository === "string" ? data.failoverRepository : "",
+    failoverTargetTiers: Array.isArray(data.failoverTargetTiers) ? data.failoverTargetTiers : [],
+    failoverRollbackTier:
+      typeof data.failoverRollbackTier === "string" ? data.failoverRollbackTier : "",
+  };
+}
+
+export function buildHilSuccessFeedback(data, payload) {
+  const link = data?.event?.deepLinks?.[0]?.url;
+  const summary = payload.workflow
+    ? `Dispatched ${payload.workflow} on ${payload.repository}@${payload.ref}`
+    : `Applied ${payload.action} on ${payload.repository} #${payload.targetNumber}`;
+  const linkOpt =
+    typeof link === "string" && link.startsWith("https://")
+      ? { label: "View on GitHub", url: link }
+      : null;
+  return { summary, linkOpt };
+}
+
+export function readPrefillButtonOpts(btn) {
+  return {
+    repository: btn.getAttribute("data-hil-repo") ?? "",
+    targetKind: btn.getAttribute("data-hil-kind") ?? "pull_request",
+    targetNumber: btn.getAttribute("data-hil-number") ?? "",
+  };
+}
+
+function resolveFailoverTarget(btn, action, sessionState, selectedTier) {
+  const rollbackTier =
+    btn.getAttribute("data-hil-rollback-tier") || sessionState.failoverRollbackTier || "tier-0";
+  if (action === "rollback") return rollbackTier;
+  const trimmed = String(selectedTier ?? "").trim();
+  return trimmed || sessionState.failoverTargetTiers?.[0] || "tier-1";
+}
+
+export function buildFailoverDispatchRequest(btn, sessionState, opts = {}) {
+  const action = btn.getAttribute("data-hil-failover-action") ?? "";
+  if (action !== "failover" && action !== "rollback") return null;
+  const workflow =
+    btn.getAttribute("data-hil-failover-workflow") || sessionState.failoverWorkflow || "";
+  const repository =
+    btn.getAttribute("data-hil-failover-repo") ||
+    sessionState.failoverRepository ||
+    opts.fallbackRepo ||
+    sessionState.allowedRepositories[0] ||
+    "";
+  if (!workflow || !repository) return null;
+  const targetTier = resolveFailoverTarget(btn, action, sessionState, opts.selectedTier);
+  const overrideReason = String(opts.overrideReason ?? "").trim() || `hil-${action}-console`;
+  const dryRun = Boolean(opts.dryRun);
+  return {
+    summary: `Dispatch ${workflow} (${action} -> ${targetTier}${dryRun ? ", dry-run" : ""}) on ${repository}?`,
+    payload: {
+      repository,
+      workflow,
+      ref: "main",
+      inputs: {
+        "target-tier": targetTier,
+        "override-reason": overrideReason,
+        "dry-run": dryRun ? "true" : "false",
+      },
+    },
   };
 }
 

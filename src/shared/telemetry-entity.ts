@@ -76,7 +76,7 @@ export function resolveEntityFromRefs(params: {
 
   const changeId = readEntityIdToken(params.changeRef?.id);
   if (changeId) {
-    return { entityKind: metaKind ?? "pr", entityId: changeId };
+    return { entityKind: "pr", entityId: changeId };
   }
 
   if (params.workItemRef) {

@@ -2,6 +2,7 @@ import { extractOtlpSpanOutcomes } from "../../shared/otlp-span-outcomes.ts";
 import type { MonitoredRepoConfig } from "../../shared/types.ts";
 import type { CachedArtifactEntry } from "./artifact-disk-cache.ts";
 import { enrichArtifactRecordsWithRunTiming, type WorkflowRunTiming } from "./artifact-timing.ts";
+import { enrichResourceSpansRepo } from "./artifact-zip-telemetry.ts";
 
 export function collectFailedSpanRunIds(records: readonly Record<string, unknown>[]): Set<string> {
   const failed = new Set<string>();
@@ -52,10 +53,16 @@ export function backfillCachedArtifactEntries(
   runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
   setCachedArtifact: (id: number, entry: CachedArtifactEntry) => void,
 ): void {
-  if (runTimingById.size === 0 || entries.length === 0) return;
+  if (entries.length === 0) return;
   for (const entry of entries) {
     if (entry.records.length === 0) continue;
-    const enriched = enrichArtifactRecordsWithRunTiming(entry.records, runTimingById);
+    const withRepo = entry.repository
+      ? entry.records.map((rec) => enrichResourceSpansRepo(rec, entry.repository))
+      : entry.records;
+    const enriched =
+      runTimingById.size > 0
+        ? enrichArtifactRecordsWithRunTiming(withRepo, runTimingById)
+        : withRepo;
     const changed = enriched.some((rec, idx) => rec !== entry.records[idx]);
     if (!changed) continue;
     setCachedArtifact(

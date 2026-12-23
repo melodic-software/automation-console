@@ -16,6 +16,10 @@ import type {
 import type { DiscoverySource } from "./account-discovery.ts";
 import { resolveSiblingStatePath } from "./artifact-disk-cache.ts";
 import { formatCycleLog } from "./collection-control.ts";
+import {
+  createDaemonObservabilityCollector,
+  type DaemonObservabilityCollector,
+} from "./daemon-observability.ts";
 import { createGitHubEtagClient, type GitHubEtagClient } from "./github-etag-client.ts";
 import {
   createCredentialRouter,
@@ -53,6 +57,7 @@ export interface InitializedDaemonDeps {
   readonly metadataProvider?: RepoMetadataProvider;
   readonly capabilityProvider?: RepoCapabilityProvider;
   readonly telemetryCollector: TelemetryCollector;
+  readonly obsCollector: DaemonObservabilityCollector;
 }
 
 export function resolveDaemonDiscoverySources(
@@ -201,6 +206,13 @@ export function initializeDaemonDeps(params: {
     onLimit,
     onWarning,
   });
+  const obsCollector = createDaemonObservabilityCollector({
+    options,
+    client,
+    primaryOrg: options.org ?? options.orgs?.[0],
+    nowMs,
+    onWarning,
+  });
   return {
     resolved,
     transport,
@@ -209,6 +221,7 @@ export function initializeDaemonDeps(params: {
     enableLiveTelemetry,
     ...compactObject({ registryMap, metadataProvider, capabilityProvider }),
     telemetryCollector,
+    obsCollector,
   };
 }
 

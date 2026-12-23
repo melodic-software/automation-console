@@ -201,8 +201,7 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
           options.redirect(appendFlashParam("/", "settings-error"));
           return;
         }
-        const code: HttpErrorCode = result.status === 413 ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST";
-        options.sendError(result.status, code, result.error);
+        options.sendError(result.status, result.code, result.error);
         return;
       }
       processSettingsBody(result.body, headerToken.present, wantsHtml, wantsJson, options);
