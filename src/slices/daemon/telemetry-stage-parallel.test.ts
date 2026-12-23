@@ -217,7 +217,6 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
     defaultAdapter: "claude",
     configuredReviewers: [],
     executionMode: "parallel",
-    runnerDefault: "ubuntu-24.04",
   };
 
   const targets = [

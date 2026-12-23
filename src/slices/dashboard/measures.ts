@@ -118,7 +118,6 @@ function activity(vm: Model, q: Query): Listing {
             Stage: stageLabel,
             "Stage ID": id,
             Mode: config?.executionMode ?? "Not recorded",
-            Runner: config?.runnerDefault ?? "Not recorded",
             Reviewers: config?.configuredReviewers.join(", ") || "None",
           },
           links: `<a class="action-link" href="${target(q, "diagnostics", { tab: "traces", q: id })}">Search traces</a>`,

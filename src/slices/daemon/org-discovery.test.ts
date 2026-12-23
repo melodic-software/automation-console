@@ -11,7 +11,6 @@ import {
 test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, divergent, and missing automation.json with ETag caching", async () => {
   const validConfig = JSON.stringify({
     schemaVersion: 1,
-    compute: { agentRunner: "ubuntu-24.04" },
     stages: {
       "work-triage": { enabled: true },
       "work-implementation": { enabled: true },

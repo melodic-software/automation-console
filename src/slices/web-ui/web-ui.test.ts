@@ -236,7 +236,6 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
           defaultAdapter: "claude",
           configuredReviewers: ["code-review:claude"],
           executionMode: "parallel",
-          runnerDefault: "ubuntu-24.04",
         },
       ],
       collector: {

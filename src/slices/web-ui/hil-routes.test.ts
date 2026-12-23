@@ -587,7 +587,6 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
       defaultAdapter: "claude",
       configuredReviewers: [],
       executionMode: "auto",
-      runnerDefault: "ubuntu-24.04",
     },
   ];
 

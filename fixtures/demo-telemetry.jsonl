@@ -64,9 +64,9 @@
 {"kind":"main-branch-ci","repository":"acme/infra-config","workflow":"ci-status","branch":"main","conclusion":"success","runId":6302,"recordedAt":"2026-12-20T09:00:00.000Z"}
 {"kind":"main-branch-ci","repository":"acme/shared-sdk","workflow":"ci-status","branch":"main","conclusion":"success","runId":6401,"recordedAt":"2026-12-13T10:00:00.000Z"}
 {"kind":"main-branch-ci","repository":"acme/shared-sdk","workflow":"ci-status","branch":"main","conclusion":"success","runId":6402,"recordedAt":"2026-12-20T11:30:00.000Z"}
-{"kind":"perf-check","repository":"acme/platform-api","job":"integration-matrix","durationMs":385000,"budgetMs":300000,"url":"https://github.com/acme/platform-api/actions/runs/5004","queueWaitMs":18000,"interJobHopWaitMs":9500,"recordedAt":"2026-12-20T11:12:00.000Z"}
-{"kind":"perf-check","repository":"acme/data-pipeline","job":"parquet-compat-suite","durationMs":340000,"budgetMs":300000,"url":"https://github.com/acme/data-pipeline/actions/runs/5201","queueWaitMs":24000,"interJobHopWaitMs":11200,"recordedAt":"2026-12-20T10:48:00.000Z"}
-{"kind":"perf-check","repository":"acme/web-console","job":"check-package","durationMs":42000,"budgetMs":300000,"url":"https://github.com/acme/web-console/actions/runs/5101","queueWaitMs":8000,"recordedAt":"2026-12-20T11:18:00.000Z"}
+{"kind":"perf-check","repository":"acme/platform-api","job":"integration-matrix","runnerLabels":["ubuntu-24.04"],"durationMs":385000,"budgetMs":300000,"url":"https://github.com/acme/platform-api/actions/runs/5004","queueWaitMs":18000,"interJobHopWaitMs":9500,"recordedAt":"2026-12-20T11:12:00.000Z"}
+{"kind":"perf-check","repository":"acme/data-pipeline","job":"parquet-compat-suite","runnerLabels":["ubuntu-24.04"],"durationMs":340000,"budgetMs":300000,"url":"https://github.com/acme/data-pipeline/actions/runs/5201","queueWaitMs":24000,"interJobHopWaitMs":11200,"recordedAt":"2026-12-20T10:48:00.000Z"}
+{"kind":"perf-check","repository":"acme/web-console","job":"check-package","runnerLabels":["ubuntu-24.04"],"durationMs":42000,"budgetMs":300000,"url":"https://github.com/acme/web-console/actions/runs/5101","queueWaitMs":8000,"recordedAt":"2026-12-20T11:18:00.000Z"}
 {"kind":"runner-queue-wait","repository":"acme/platform-api","queueWaitMs":18000,"recordedAt":"2026-12-20T11:12:00.000Z"}
 {"kind":"runner-queue-wait","repository":"acme/data-pipeline","queueWaitMs":24000,"recordedAt":"2026-12-20T10:48:00.000Z"}
 {"kind":"runner-queue-wait","repository":"acme/web-console","queueWaitMs":8000,"recordedAt":"2026-12-20T11:18:00.000Z"}
