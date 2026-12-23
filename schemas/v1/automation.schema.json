@@ -844,7 +844,7 @@
         },
         "typosPaths": {
           "type": "string",
-          "description": "Space-separated files or folders that `typos` reads. The default is `.`, which leaves out hidden folders."
+          "description": "Space-separated files or folders that `typos` reads. The default is `.`."
         },
         "gitleaks": { "$ref": "#/$defs/checkSwitch" },
         "editorconfig": { "$ref": "#/$defs/checkSwitch" },
@@ -883,7 +883,7 @@
         "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
-          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `advisory`, lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
+          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
         },
         "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
         "osvScanner": { "type": "boolean" },
