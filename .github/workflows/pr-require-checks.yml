@@ -193,7 +193,7 @@ jobs:
                 "pr-audit-workflows": ${{ toJSON(needs.pr-audit-workflows.result) }}
               },
               "scope-job": "run-checks",
-              "scope-outputs": ${{ toJSON(fromJSON(needs.run-checks.outputs.results)) }},
+              "scope-outputs": ${{ needs.run-checks.outputs.results }},
               "scope-map": {
                 "check-package": "package",
                 "check-workflow-naming": "workflows",
