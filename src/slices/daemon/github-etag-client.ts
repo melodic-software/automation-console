@@ -13,13 +13,17 @@ import {
   resolveTrustedApiUrl,
 } from "./github-binary-download.ts";
 import {
-  buildGitHubHeaders,
   type FetchAttemptOutcome,
   normalizeEtagClientConfig,
   recordNegative404,
   runTimedFetchAttempt,
 } from "./github-etag-helpers.ts";
-import { type CredentialRouter, resolveGraphqlUrl } from "./github-transport.ts";
+import {
+  buildTransportHeaders,
+  type CredentialRouter,
+  DEFAULT_GITHUB_API_VERSION,
+  resolveGraphqlUrl,
+} from "./github-transport.ts";
 import { createLruCache } from "./lru-cache.ts";
 import {
   type BudgetReserveBreach,
@@ -226,12 +230,12 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     attempt: number,
   ): Promise<FetchAttemptOutcome<T> | null> {
     const reqToken = await resolveTokenForOwner(req.owner);
-    const headers = buildGitHubHeaders(
-      reqToken,
-      req.body,
-      cached?.etag,
-      req.apiVersion ?? cfg.apiVersion,
-    );
+    const headers = buildTransportHeaders(DEFAULT_GITHUB_API_VERSION, {
+      token: reqToken,
+      body: req.body,
+      etag: cached?.etag,
+      apiVersion: req.apiVersion ?? cfg.apiVersion,
+    });
     try {
       return await runTimedFetchAttempt<T>({
         url: req.url,

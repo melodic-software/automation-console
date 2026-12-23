@@ -22,20 +22,24 @@ function parseWholeNumber(raw: string, name: string, min: number): number {
   return parseBoundedInt(raw, name, { min }) ?? min;
 }
 
+function parseOnOffEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  name: string,
+): boolean | undefined {
+  const raw = env[name]?.trim().toLowerCase();
+  if (!raw) return undefined;
+  if (["on", "true", "1"].includes(raw)) return true;
+  if (["off", "false", "0"].includes(raw)) return false;
+  throw new RangeError(`${name} must be on or off (got "${raw}")`);
+}
+
 export function resolveRunnerBillingFlag(
   cliFlag: boolean | undefined,
   env: Readonly<Record<string, string | undefined>>,
   fileFlag: boolean | undefined,
 ): boolean {
   if (cliFlag) return true;
-  const rawEnv = env.AUTOMATION_CONSOLE_RUNNER_BILLING?.trim().toLowerCase() || "";
-  if (rawEnv) {
-    if (!["on", "off", "true", "false", "1", "0"].includes(rawEnv)) {
-      throw new RangeError(`AUTOMATION_CONSOLE_RUNNER_BILLING must be on or off (got "${rawEnv}")`);
-    }
-    return ["on", "true", "1"].includes(rawEnv);
-  }
-  return Boolean(fileFlag);
+  return parseOnOffEnv(env, "AUTOMATION_CONSOLE_RUNNER_BILLING") ?? Boolean(fileFlag);
 }
 
 /**
@@ -62,10 +66,7 @@ export function resolveCollectionConfig(
     envInterval !== undefined
       ? parseWholeNumber(envInterval, "AUTOMATION_CONSOLE_INTERVAL", 1) * 1000
       : parsePollIntervalMs(values.interval, values["interval-ms"], file.pollIntervalMs);
-  const envEnabled = env.AUTOMATION_CONSOLE_ENABLED?.trim().toLowerCase() || "";
-  if (envEnabled && !["on", "off", "true", "false", "1", "0"].includes(envEnabled)) {
-    throw new RangeError(`AUTOMATION_CONSOLE_ENABLED must be on or off (got "${envEnabled}")`);
-  }
+  const envEnabled = parseOnOffEnv(env, "AUTOMATION_CONSOLE_ENABLED");
   const reserveRaw =
     values["budget-reserve"] ?? (env.AUTOMATION_CONSOLE_BUDGET_RESERVE?.trim() || undefined);
   const budgetReserve =
@@ -73,7 +74,7 @@ export function resolveCollectionConfig(
       ? file.budgetReserve
       : parseWholeNumber(reserveRaw, "--budget-reserve", 0);
   return Object.freeze({
-    enabled: envEnabled ? ["on", "true", "1"].includes(envEnabled) : (file.enabled ?? true),
+    enabled: envEnabled ?? file.enabled ?? true,
     pollIntervalMs,
     ...(budgetReserve === undefined ? {} : { budgetReserve }),
   });

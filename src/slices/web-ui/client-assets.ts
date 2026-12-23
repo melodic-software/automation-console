@@ -4,15 +4,15 @@
  * with `realpathSync` containment and in-memory caching.
  */
 
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
-import { buildHttpErrorPayload } from "./http-errors.ts";
+import { buildHttpErrorPayload, JSON_TYPE } from "./http-errors.ts";
+import { resolveContainedFile } from "./run-artifacts-store.ts";
 
 const DEFAULT_CLIENT_DIR = path.resolve(import.meta.dirname, "client");
 const CSS_TYPE = "text/css; charset=utf-8";
 const JS_TYPE = "application/javascript; charset=utf-8";
-const JSON_TYPE = "application/json; charset=utf-8";
 const SVG_TYPE = "image/svg+xml; charset=utf-8";
 const APP_ENTRY_SCRIPT = 'import { bootConsole } from "/app/main.js";\nbootConsole();\n';
 const FAVICON_SVG =
@@ -56,18 +56,6 @@ interface ClientAssetRouter {
   readonly listClientModulePaths: () => readonly string[];
 }
 
-function isContainedRegularFile(baseReal: string, candidate: string): string | null {
-  if (!existsSync(candidate)) return null;
-  try {
-    const targetReal = realpathSync(candidate);
-    const prefix = baseReal.endsWith(path.sep) ? baseReal : `${baseReal}${path.sep}`;
-    if (!targetReal.startsWith(prefix)) return null;
-    return statSync(targetReal).isFile() ? targetReal : null;
-  } catch {
-    return null;
-  }
-}
-
 function notFoundAsset(): ClientAssetResponse {
   return {
     status: 404,
@@ -99,10 +87,10 @@ export function createClientAssetRouter(options: ClientAssetRouterOptions = {}):
     if (cached !== undefined) return cached;
     const baseReal = resolveRealClientDir(clientDir);
     if (!baseReal) return null;
-    const target = isContainedRegularFile(baseReal, path.join(baseReal, moduleName));
-    if (!target) return null;
+    const target = resolveContainedFile(baseReal, moduleName);
+    if (target.kind !== "ok") return null;
     try {
-      const content = readFileSync(target, "utf8");
+      const content = readFileSync(target.realPath, "utf8");
       cache.set(moduleName, content);
       return content;
     } catch {
@@ -144,8 +132,8 @@ export function createClientAssetRouter(options: ClientAssetRouterOptions = {}):
     if (!baseReal) return Object.freeze([]);
     const paths: string[] = [];
     for (const name of ALLOWED_CLIENT_MODULES) {
-      const resolved = isContainedRegularFile(baseReal, path.join(baseReal, name));
-      if (resolved) paths.push(resolved);
+      const resolved = resolveContainedFile(baseReal, name);
+      if (resolved.kind === "ok") paths.push(resolved.realPath);
     }
     return Object.freeze(paths.sort((a, b) => a.localeCompare(b)));
   };

@@ -194,3 +194,40 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("on/off environment values report the variable name and are checked in order", () => {
+  assert.equal(
+    resolveCollectionConfig({}, { AUTOMATION_CONSOLE_ENABLED: " 0 " }, {}).enabled,
+    false,
+  );
+  assert.equal(
+    resolveCollectionConfig({}, { AUTOMATION_CONSOLE_ENABLED: " " }, { enabled: false }).enabled,
+    false,
+  );
+  assert.equal(
+    resolveRunnerBillingFlag(false, { AUTOMATION_CONSOLE_RUNNER_BILLING: "False" }, true),
+    false,
+  );
+  assert.throws(
+    () => resolveRunnerBillingFlag(false, { AUTOMATION_CONSOLE_RUNNER_BILLING: "Maybe" }, false),
+    { message: 'AUTOMATION_CONSOLE_RUNNER_BILLING must be on or off (got "maybe")' },
+  );
+  assert.throws(
+    () =>
+      resolveCollectionConfig(
+        {},
+        { AUTOMATION_CONSOLE_ENABLED: "maybe", AUTOMATION_CONSOLE_BUDGET_RESERVE: "-1" },
+        {},
+      ),
+    { message: 'AUTOMATION_CONSOLE_ENABLED must be on or off (got "maybe")' },
+  );
+  assert.throws(
+    () =>
+      resolveCollectionConfig(
+        {},
+        { AUTOMATION_CONSOLE_ENABLED: "maybe", AUTOMATION_CONSOLE_INTERVAL: "0" },
+        {},
+      ),
+    /AUTOMATION_CONSOLE_INTERVAL/u,
+  );
+});

@@ -187,7 +187,7 @@ export function createCredentialRouter(options: CredentialRouterOptions = {}): C
   });
 }
 
-function buildTransportHeaders(
+export function buildTransportHeaders(
   defaultApiVersion: string,
   params: {
     readonly token?: string | null | undefined;
