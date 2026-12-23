@@ -342,8 +342,8 @@ test("summarizeAutomationConfig keeps the resolved summary when nested keys are 
       runChecks: { futureOption: true },
       staticAnalysis: { tools: { futuretool: { mode: "auto" } } },
     },
-    stages: { "future-stage": { enabled: true } },
-    execution: { stages: { "future-stage": { effort: "low" } } },
+    stages: { "future-stage": { mode: "canary", incremental: { futureKey: true } } },
+    execution: { stages: { "future-stage": { profile: { futureKey: "a" } } } },
   });
   assert.deepEqual(newer.summary, current.summary);
   assert.equal(newer.resolvedConfig?.checks.ratchets.maxParams, 5);

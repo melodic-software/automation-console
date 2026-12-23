@@ -37,12 +37,15 @@ function omitKeys(raw: unknown, paths: readonly SchemaPath[]): unknown {
   for (const path of paths) {
     const parent = path
       .slice(0, -1)
-      .reduce((node, key) => (node as Record<string | number, unknown>)[key], copy);
+      .reduce<unknown>((node, key) => Reflect.get(Object(node), key), copy);
     const key = path.at(-1);
     if (isPlainObject(parent) && typeof key === "string") Reflect.deleteProperty(parent, key);
   }
   return copy;
 }
+
+const findConfigViolations = (raw: unknown): readonly SchemaViolation[] =>
+  findSchemaViolations(raw, automationSchema, AUTOMATION_SCHEMA_FILES);
 
 function booleanMapToolsPaths(raw: unknown): readonly SchemaPath[] {
   const checks = isPlainObject(raw) ? raw.checks : undefined;
@@ -53,14 +56,16 @@ export function loadAutomationConfig(
   raw: unknown,
   sourcePath: string = DEFAULT_CONFIG_PATH,
 ): ResolvedAutomationConfig {
-  const violations = findSchemaViolations(raw, automationSchema, AUTOMATION_SCHEMA_FILES);
-  const broken = violations.filter((violation) => !isUnknownNestedKey(violation));
+  const newerKeys = findConfigViolations(raw).filter(isUnknownNestedKey);
+  const known = omitKeys(
+    raw,
+    newerKeys.map(({ path }) => path),
+  );
+  const broken = findConfigViolations(known);
   if (broken.length > 0) {
     throw new ConfigValidationError(
       broken.map(({ path, kind, message }) => ({ path: formatPath(path), message, code: kind })),
     );
   }
-  const newerKeys = violations.map(({ path }) => path);
-  const unreadable = [...newerKeys, ...booleanMapToolsPaths(raw)];
-  return loadConfig({ raw: omitKeys(raw, unreadable), sourcePath });
+  return loadConfig({ raw: omitKeys(known, booleanMapToolsPaths(known)), sourcePath });
 }
