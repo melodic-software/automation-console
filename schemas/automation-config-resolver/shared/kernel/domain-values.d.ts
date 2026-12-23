@@ -1,6 +1,6 @@
-export declare const HARNESS_IDS: readonly ["claude-code", "codex-cli", "gemini-cli", "opencode", "openai-compatible-http"];
+export declare const HARNESS_IDS: readonly ["claude-code"];
 export type HarnessId = (typeof HARNESS_IDS)[number];
-export declare const PROVIDER_IDS: readonly ["anthropic", "openai", "google", "ollama", "vllm", "openai-compatible", "custom-command"];
+export declare const PROVIDER_IDS: readonly ["anthropic"];
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 export declare const CAPABILITY_TIERS: readonly ["frontier", "strong", "balanced", "fast"];
 export type CapabilityTier = (typeof CAPABILITY_TIERS)[number];

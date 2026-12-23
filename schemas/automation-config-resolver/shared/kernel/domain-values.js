@@ -1,19 +1,5 @@
-export const HARNESS_IDS = Object.freeze([
-    "claude-code",
-    "codex-cli",
-    "gemini-cli",
-    "opencode",
-    "openai-compatible-http",
-]);
-export const PROVIDER_IDS = Object.freeze([
-    "anthropic",
-    "openai",
-    "google",
-    "ollama",
-    "vllm",
-    "openai-compatible",
-    "custom-command",
-]);
+export const HARNESS_IDS = Object.freeze(["claude-code"]);
+export const PROVIDER_IDS = Object.freeze(["anthropic"]);
 export const CAPABILITY_TIERS = Object.freeze([
     "frontier",
     "strong",
@@ -196,24 +182,6 @@ export const CONFIGURATION_SWITCHES = Object.freeze([
         activationValue: "true",
     }),
     Object.freeze({
-        name: "LOCAL_CODEX_RUNNER_ENABLED",
-        scope: "repository",
-        kind: "capability-opt-in",
-        polarity: "enabled",
-        failClosed: true,
-        unsetState: "disabled",
-        activationValue: "true",
-    }),
-    Object.freeze({
-        name: "LOCAL_GEMINI_RUNNER_ENABLED",
-        scope: "repository",
-        kind: "capability-opt-in",
-        polarity: "enabled",
-        failClosed: true,
-        unsetState: "disabled",
-        activationValue: "true",
-    }),
-    Object.freeze({
         name: "PR_REVIEW_DISABLED",
         scope: "repository",
         overrideScopes: Object.freeze(["organization"]),
@@ -245,16 +213,6 @@ export const CONFIGURATION_SWITCHES = Object.freeze([
     }),
     Object.freeze({
         name: "OPENAI_PROVIDER_DISABLED",
-        scope: "organization",
-        overrideScopes: Object.freeze(["repository"]),
-        kind: "circuit-breaker",
-        polarity: "disabled",
-        failClosed: false,
-        unsetState: "enabled",
-        activationValue: "true",
-    }),
-    Object.freeze({
-        name: "GOOGLE_PROVIDER_DISABLED",
         scope: "organization",
         overrideScopes: Object.freeze(["repository"]),
         kind: "circuit-breaker",

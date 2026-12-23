@@ -6,7 +6,6 @@ export interface LoadConfigInput {
     readonly jsonText?: string;
     readonly sourcePath?: string;
     readonly env?: Readonly<Record<string, string | undefined>>;
-    readonly strict?: boolean;
 }
 export type ConfigLoadResult = {
     readonly ok: true;

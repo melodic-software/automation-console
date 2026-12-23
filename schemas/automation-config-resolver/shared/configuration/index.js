@@ -1,7 +1,6 @@
 export { parseAdmissionConfig } from "./admission-parsers.js";
 export { CAPABILITY_TIER_RANK, CAPABILITY_TIERS, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION, HARNESS_PROVIDER_MAP, normalizeCapabilityTier, PROVIDER_CREDENTIAL_ENV, resolveTierForAdapter, } from "./catalog.js";
 export { parseCodeqlChecksConfig, parsePrContractChecksConfig, } from "./codeql-pr-contract-parsers.js";
-export { parseConwipWatermarks, parseInvestigationConfig, } from "./conwip-parsers.js";
 export { CONFIG_DISCOVERY_PATHS, DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH, DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING, } from "./defaults.js";
 export { parseExecutionSeam } from "./execution-seam-parser.js";
 export { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.js";
@@ -19,3 +18,4 @@ export { parseSingleExecutionStage, parseStageConfigurations, } from "./stage-pa
 export { FILE_SCOPED_STATIC_ANALYSIS_TOOLS, requireStaticAnalysisExclusions, } from "./static-analysis-parsers.js";
 export { CONFIGURATION_SWITCH_DEFINITIONS, CONFIGURATION_SWITCH_NAMES, resolveEffectiveSwitches, } from "./switches.js";
 export { ConfigValidationError } from "./validators.js";
+export { parseInvestigationConfig } from "./work-parsers.js";

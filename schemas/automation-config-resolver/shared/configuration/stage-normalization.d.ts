@@ -8,7 +8,7 @@ export declare function resolveStageEnabledAndMode(params: {
     readonly rawStage: Readonly<Record<string, unknown>>;
     readonly base: StageExecutionConfig;
     readonly path: string;
-    readonly parseMode: (raw: unknown, path: string, rejections: Rejection[]) => StagePolicyEntry["mode"];
+    readonly allowedModes: readonly NonNullable<StagePolicyEntry["mode"]>[];
     readonly rejections: Rejection[];
 }): {
     readonly enabled: boolean | undefined;

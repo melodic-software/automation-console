@@ -17,21 +17,19 @@ export const EFFORT_ESCALATION = [
     "high",
     "xhigh",
 ];
+export function higherEffort(escalation, effort) {
+    if (escalation === undefined || effort === undefined)
+        return escalation;
+    return EFFORT_ESCALATION.indexOf(effort) >
+        EFFORT_ESCALATION.indexOf(escalation)
+        ? effort
+        : escalation;
+}
 export const PROVIDER_CREDENTIAL_ENV = {
     anthropic: "ANTHROPIC_API_KEY",
-    openai: "OPENAI_API_KEY",
-    google: "GEMINI_API_KEY",
-    ollama: "OLLAMA_API_KEY",
-    vllm: "VLLM_API_KEY",
-    "openai-compatible": "OPENAI_COMPATIBLE_API_KEY",
-    "custom-command": "CUSTOM_AGENT_TOKEN",
 };
 export const HARNESS_PROVIDER_MAP = {
     "claude-code": "anthropic",
-    "codex-cli": "openai",
-    "gemini-cli": "google",
-    opencode: "openai-compatible",
-    "openai-compatible-http": "openai-compatible",
 };
 export const HARNESS_SET = new Set(Object.keys(HARNESS_PROVIDER_MAP));
 export function normalizeCapabilityTier(tier) {

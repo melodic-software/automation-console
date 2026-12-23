@@ -1,7 +1,7 @@
 import { STAGE_IDS } from "../kernel/index.js";
 import { closestName } from "./closest-name.js";
 import { DEFAULT_STAGE_ROUTING } from "./defaults.js";
-import { readOptionalBoolean, unknownKeyMessage } from "./validators.js";
+import { DEFAULT_THEN_APPLIES, readOptionalBoolean, readOptionalEnumValue, unknownKeyMessage, } from "./validators.js";
 const STAGE_KEY_ALIASES = Object.freeze({
     specVerify: "spec-verify",
     mutationTesting: "mutation-testing",
@@ -63,7 +63,11 @@ export function mergeStageMode(enabled, mode, inherited) {
 }
 export function resolveStageEnabledAndMode(params) {
     const explicitEnabled = readOptionalBoolean(params.rawStage, "enabled", params.path, params.rejections);
-    const explicitMode = params.parseMode(params.rawStage.mode, `${params.path}.mode`, params.rejections);
+    const explicitMode = readOptionalEnumValue(params.rawStage.mode, `${params.path}.mode`, {
+        allowed: params.allowedModes,
+        label: "stage mode",
+        notAFix: DEFAULT_THEN_APPLIES,
+    }, params.rejections);
     let enabled = params.base.enabled;
     if (explicitEnabled !== undefined) {
         enabled = explicitEnabled;

@@ -10,10 +10,6 @@ export function activeBreaker(provider, switches) {
             return switches.openaiProviderDisabled
                 ? "OPENAI_PROVIDER_DISABLED"
                 : undefined;
-        case "google":
-            return switches.googleProviderDisabled
-                ? "GOOGLE_PROVIDER_DISABLED"
-                : undefined;
         default:
             return undefined;
     }
