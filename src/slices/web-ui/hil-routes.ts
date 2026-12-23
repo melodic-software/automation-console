@@ -3,6 +3,7 @@ import type http from "node:http";
 import { isPlainObject } from "../../shared/guards.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { SseEventPublisher } from "./console-types.ts";
+import { checkFailoverInputPolicy, validateDispatchInputs } from "./hil-dispatch-inputs.ts";
 import {
   defaultHilExecFile,
   GH_EXEC_TIMEOUT_MS,
@@ -30,7 +31,6 @@ import {
   resolveHilAccess,
   resolveLabelPoliciesForRepo,
   resolveWorkflowsForRepo,
-  validateDispatchInputs,
 } from "./hil-validators.ts";
 import type { HttpErrorCode } from "./http-errors.ts";
 import {
@@ -206,6 +206,11 @@ export async function handleHilDispatchPost(
   );
   if (!inputsCheck.ok) {
     sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", inputsCheck.error);
+    return;
+  }
+  const policyError = checkFailoverInputPolicy(workflow, inputsCheck.inputs, ctx.hil);
+  if (policyError) {
+    sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", policyError);
     return;
   }
 

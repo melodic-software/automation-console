@@ -6,6 +6,8 @@ import { summarizeOrgVariables } from "../../shared/org-variables.ts";
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
+import { checkFailoverInputPolicy } from "./hil-dispatch-inputs.ts";
+import { buildHilCapabilities } from "./hil-validators.ts";
 import { startDashboardServer } from "./index.ts";
 
 interface FailoverDispatchRequest {
@@ -263,4 +265,26 @@ test("buildFailoverDispatchRequest constructs on-ci-budget-failover.yml inputs f
     "override-reason": "monthly-reset",
     "dry-run": "false",
   });
+});
+
+test("failover policy limits the workflow to its repository and inputs to configured values", () => {
+  const hil = {
+    allowedRepositories: ["acme-org/ci-control", "acme-org/other"],
+    failoverWorkflow: "on-ci-budget-failover.yml",
+    failoverRepository: "Acme-Org/CI-Control",
+    failoverTargetTiers: ["tier-1"],
+  };
+  const caps = buildHilCapabilities(hil);
+  assert.ok(caps.allowedWorkflowsByRepo["acme-org/ci-control"]?.includes(hil.failoverWorkflow));
+  assert.ok(!caps.allowedWorkflowsByRepo["acme-org/other"]?.includes(hil.failoverWorkflow));
+  const explicit = buildHilCapabilities({ ...hil, allowedWorkflows: ["run-checks.yml"] });
+  assert.deepEqual(explicit.allowedWorkflows, ["run-checks.yml"]);
+
+  const check = (inputs: Record<string, string>, workflow = hil.failoverWorkflow) =>
+    checkFailoverInputPolicy(workflow, inputs, hil);
+  assert.equal(check({ "target-tier": "tier-1" }), null);
+  assert.equal(check({ "target-tier": "tier-0" }), null);
+  assert.match(check({ "target-tier": "tier-9" }) ?? "", /target-tier/u);
+  assert.equal(check({ "simulated-spend": "1" }), null);
+  assert.match(check({ "simulated-spend": "1" }, "run-checks.yml") ?? "", /simulated-spend/u);
 });

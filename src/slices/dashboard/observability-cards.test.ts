@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { computeEnterpriseActionsSpend } from "../../shared/enterprise-actions-spend.ts";
 import { summarizeOrgVariables } from "../../shared/org-variables.ts";
 import { buildDashboardViewModel } from "./dashboard-model.ts";
+import { renderEnterpriseActionsSpendCard } from "./enterprise-spend-card.ts";
 import { renderMonitor } from "./monitor.ts";
 
 test("dashboard renders enterprise Actions spend card, runner levers with 1-click failover, and read-only ccar health card", () => {
@@ -102,4 +103,18 @@ test("dashboard renders enterprise Actions spend card, runner levers with 1-clic
   assert.match(diagHtml, /data-diagnostics-card="ccar-health"/u);
   assert.match(diagHtml, /Dev Box/u);
   assert.match(diagHtml, /ETag 304 cached/u);
+});
+
+test("enterprise spend card surfaces unclassified spend and withholds the ok tone", () => {
+  const spend = computeEnterpriseActionsSpend({
+    enterprise: "acme-ent",
+    year: 2026,
+    month: 12,
+    observedAt: "2026-12-16T00:00:00Z",
+    monthlyBudgetUsd: 300,
+    items: [{ product: "actions", sku: "Actions Linux", grossAmount: 817 }],
+  });
+  const html = renderEnterpriseActionsSpendCard(spend);
+  assert.match(html, /Unclassified \(visibility unknown\): \$817/u);
+  assert.match(html, /badge-warn/u);
 });

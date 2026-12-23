@@ -79,10 +79,12 @@ export function createCcarClient(options: CcarClientOptions): CcarClient | null 
 
   let lastEtag: string | null = null;
   let lastSnapshot: CcarHealthSnapshot | null = null;
+  // Payload matching lastEtag; kept apart so a failed poll cannot discard what a 304 refers to.
+  let lastPayload: CcarHealthSnapshot | null = null;
 
   function buildCached304Snapshot(observedAt: string): CcarHealthSnapshot {
-    if (lastSnapshot?.available) {
-      lastSnapshot = Object.freeze({ ...lastSnapshot, observedAt, fromCache: true });
+    if (lastPayload) {
+      lastSnapshot = Object.freeze({ ...lastPayload, observedAt, fromCache: true });
       return lastSnapshot;
     }
     return createUnavailableCcarSnapshot({
@@ -114,13 +116,14 @@ export function createCcarClient(options: CcarClientOptions): CcarClient | null 
       }
       const etag = readEtagHeader(response.headers);
       const parsed = (await response.json()) as unknown;
-      if (etag) lastEtag = etag;
       lastSnapshot = normalizeCcarStatusPayload({
         raw: parsed,
         endpointUrl,
         observedAt,
         fromCache: false,
       });
+      lastPayload = lastSnapshot.available ? lastSnapshot : null;
+      lastEtag = lastPayload ? etag : null;
       return lastSnapshot;
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);

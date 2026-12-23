@@ -4,6 +4,14 @@ import type {
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import { compareOffenders, synthesizeGitHubRunUrl } from "./perf-offenders.ts";
+import {
+  collectRunKeys,
+  extractRunKeyParts,
+  isCancelledEvent,
+  isJobRecord,
+  readRunKey,
+  readStr,
+} from "./runner-waste-runs.ts";
 
 const MS_PER_MINUTE = 60_000;
 const SLIM_CANDIDATE_MAX_MS = 5 * MS_PER_MINUTE;
@@ -46,11 +54,6 @@ interface CancelledRunRecord {
   readonly durationMs: number;
   readonly url?: string | undefined;
   readonly recordedAt?: string | undefined;
-}
-
-function readStr(ev: Record<string, unknown>, key: string): string {
-  const val = ev[key];
-  return typeof val === "string" ? val.trim() : "";
 }
 
 function readPosMs(value: unknown): number {
@@ -125,12 +128,6 @@ function classifyCandidateTier(jobName: string, durationMs: number): CandidateTa
   return null;
 }
 
-function isCancelledEvent(ev: Record<string, unknown>): boolean {
-  const outcome = readStr(ev, "outcome").toLowerCase();
-  const conclusion = readStr(ev, "conclusion").toLowerCase();
-  return outcome === "cancellation" || outcome === "cancelled" || conclusion === "cancelled";
-}
-
 function extractEventJobName(ev: Record<string, unknown>): string {
   return (
     readStr(ev, "jobName") ||
@@ -139,27 +136,6 @@ function extractEventJobName(ev: Record<string, unknown>): string {
     readStr(ev, "name") ||
     "workflow-run"
   );
-}
-
-function extractRunKeyParts(ev: Record<string, unknown>): {
-  readonly repository: string;
-  readonly runId: string;
-  readonly attempt: string;
-} {
-  const repository = readStr(ev, "repository") || readStr(ev, "repo") || "unknown";
-  const rawId = ev.runId ?? ev.id;
-  const runId =
-    typeof rawId === "number" && Number.isFinite(rawId)
-      ? String(Math.trunc(rawId))
-      : typeof rawId === "string"
-        ? rawId.trim()
-        : "";
-  const rawAttempt = ev.runAttempt ?? ev.run_attempt;
-  const attempt =
-    typeof rawAttempt === "number" && Number.isFinite(rawAttempt) && rawAttempt >= 1
-      ? String(Math.trunc(rawAttempt))
-      : "1";
-  return { repository, runId, attempt };
 }
 
 function resolveX64CandidateDurationMs(
@@ -197,8 +173,10 @@ function buildX64Candidate(
   const targetTier = classifyCandidateTier(job, durationMs);
   if (targetTier === null) return null;
 
+  // Job records stay distinct within a run; run-level records share one key per run.
   const jobId = typeof ev.jobId === "number" ? String(ev.jobId) : "";
-  const key = `${repository.toLowerCase()}|${runId || job}|${attempt}|${jobId || job}`;
+  const unit = isJobRecord(ev) || !runId ? jobId || job : "run";
+  const key = `${repository.toLowerCase()}|${runId || job}|${attempt}|${unit}`;
   const url = readStr(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId);
   const recordedAt = readStr(ev, "recordedAt") || undefined;
   return { key, repository, job, durationMs, targetTier, url, recordedAt };
@@ -354,6 +332,9 @@ export function buildRunnerWasteHotspotFindings(
   const candidatesByKey = new Map<string, X64CandidateRecord>();
   const cancelledByKey = new Map<string, CancelledRunRecord>();
 
+  const cancelledRuns = collectRunKeys(events, isCancelledEvent);
+  const runsWithJobs = collectRunKeys(events, isJobRecord);
+
   for (const ev of events) {
     if (!ev || typeof ev !== "object") continue;
     const cancelled = buildCancelledRecord(ev);
@@ -361,6 +342,8 @@ export function buildRunnerWasteHotspotFindings(
       upsertLongestRecord(cancelledByKey, cancelled);
       continue;
     }
+    const runKey = readRunKey(ev);
+    if (cancelledRuns.has(runKey) || (runsWithJobs.has(runKey) && !isJobRecord(ev))) continue;
     const candidate = buildX64Candidate(ev, defaultRunners);
     if (candidate) upsertLongestRecord(candidatesByKey, candidate);
   }

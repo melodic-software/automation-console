@@ -14,6 +14,17 @@ function warningLevelTone(level: ActionsBudgetWarningLevel): MetricTone {
   return "ok";
 }
 
+const MATERIAL_UNCLASSIFIED_BUDGET_SHARE = 0.1;
+
+// "ok" would overstate confidence when a material amount is left out of the private total.
+function spendTone(spend: EnterpriseActionsSpendSummary): MetricTone {
+  const tone = warningLevelTone(spend.warningLevel);
+  const material =
+    spend.unclassifiedGrossUsd > 0 &&
+    spend.unclassifiedGrossUsd >= spend.monthlyBudgetUsd * MATERIAL_UNCLASSIFIED_BUDGET_SHARE;
+  return tone === "ok" && material ? "warn" : tone;
+}
+
 function warningLevelBadgeText(spend: EnterpriseActionsSpendSummary): string {
   const pct = spend.projectedBudgetUtilizationPct.toFixed(1);
   if (spend.warningLevel === "critical") return `Critical ${pct}% (30d)`;
@@ -31,14 +42,18 @@ export function renderEnterpriseActionsBadge(
 ): string {
   if (!spend) return "";
   const label = `Actions 30d: ${formatCompactUsd(spend.extrapolated30DayUsd)} / ${formatCompactUsd(spend.monthlyBudgetUsd)}`;
-  return renderBadge(label, warningLevelTone(spend.warningLevel));
+  return renderBadge(label, spendTone(spend));
 }
 
 export function renderEnterpriseActionsSpendCard(
   spend: EnterpriseActionsSpendSummary | undefined,
 ): string {
   if (!spend) return "";
-  const tone = warningLevelTone(spend.warningLevel);
+  const tone = spendTone(spend);
+  const unclassifiedLine =
+    spend.unclassifiedGrossUsd > 0
+      ? `<div class="muted">Unclassified (visibility unknown): ${escapeHtml(formatUsd(spend.unclassifiedGrossUsd))}, excluded from budget</div>`
+      : "";
   const { linuxX64, slim, arm, other } = spend.skuSplit;
   const skuBar = renderDistributionBarSvg({
     ariaLabel: "Private Actions spend split by runner SKU",
@@ -100,6 +115,7 @@ export function renderEnterpriseActionsSpendCard(
     </div>
     <div class="muted">Burn ${escapeHtml(formatUsd(spend.dailyBurnUsd))}/day (${escapeHtml(spend.elapsedDays.toFixed(1))}d) · 30d projection: <strong>${escapeHtml(formatUsd(spend.extrapolated30DayUsd))}</strong></div>
     <div class="muted">${escapeHtml(overageNote)}</div>
+    ${unclassifiedLine}
     ${skuBar}
     <div class="muted">${escapeHtml(skuSummary)}</div>
   </article>`;

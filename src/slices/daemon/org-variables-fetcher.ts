@@ -1,12 +1,16 @@
 import {
+  isSensitiveVariableName,
   normalizeOrgVariablePrefixes,
+  type OrgActionVariable,
   type OrgVariablesSummary,
   parseOrgVariablesResponse,
   summarizeOrgVariables,
 } from "../../shared/org-variables.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 
-const ORG_VARIABLES_PER_PAGE = 100;
+// GitHub caps per_page at 30 for the organization variables endpoint.
+const ORG_VARIABLES_PER_PAGE = 30;
+const ORG_VARIABLES_MAX_PAGES = 50;
 
 export interface OrgVariablesFetcherOptions {
   readonly client: GitHubEtagClient;
@@ -35,10 +39,36 @@ export function createOrgVariablesFetcher(
   const route = `/orgs/${encodeURIComponent(org)}/actions/variables?per_page=${ORG_VARIABLES_PER_PAGE}`;
   let lastSummary: OrgVariablesSummary | null = null;
 
+  // Runs before the ETag client caches the body, so excluded variables never reach disk.
+  function projectMatchingVariables(raw: unknown) {
+    const variables = parseOrgVariablesResponse(raw).filter(({ name }) => {
+      const upper = name.toUpperCase();
+      return !isSensitiveVariableName(upper) && prefixes.some((p) => upper.startsWith(p));
+    });
+    return { variables };
+  }
+
+  async function fetchAllPages() {
+    const variables: OrgActionVariable[] = [];
+    let fromCache = true;
+    for (let page = 1; page <= ORG_VARIABLES_MAX_PAGES; page += 1) {
+      const response = await options.client.getJson<unknown>(`${route}&page=${page}`, {
+        project: projectMatchingVariables,
+      });
+      variables.push(...parseOrgVariablesResponse(response.data));
+      fromCache &&= response.fromCache;
+      if (!response.hasNextPage) return { variables, fromCache, incomplete: false };
+    }
+    options.onWarning?.(
+      `org:${org}`,
+      `org actions variables truncated after ${ORG_VARIABLES_MAX_PAGES} pages`,
+    );
+    return { variables, fromCache, incomplete: true };
+  }
+
   async function collect(observedAt: string): Promise<OrgVariablesSummary | null> {
     try {
-      const response = await options.client.getJson<unknown>(route);
-      const rawVariables = parseOrgVariablesResponse(response.data);
+      const { variables: rawVariables, fromCache, incomplete } = await fetchAllPages();
       lastSummary = summarizeOrgVariables({
         org,
         observedAt,
@@ -53,7 +83,8 @@ export function createOrgVariablesFetcher(
         ...(options.failoverRollbackTier
           ? { failoverRollbackTier: options.failoverRollbackTier }
           : {}),
-        fromCache: response.fromCache,
+        fromCache,
+        incomplete,
       });
       return lastSummary;
     } catch (error) {

@@ -150,6 +150,7 @@ function reportHilSuccess(data, payload) {
 async function submitHilRequest(path, payload, btnId) {
   const btn = byId(btnId);
   const prevLabel = btn instanceof HTMLButtonElement ? btn.textContent : "";
+  const prevDisabled = btn instanceof HTMLButtonElement && btn.disabled;
   if (btn instanceof HTMLButtonElement) {
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
@@ -185,6 +186,7 @@ async function submitHilRequest(path, payload, btnId) {
   } finally {
     if (btn instanceof HTMLButtonElement) {
       btn.setAttribute("aria-busy", "false");
+      btn.disabled = prevDisabled;
       btn.textContent = prevLabel;
     }
     syncValidationState();

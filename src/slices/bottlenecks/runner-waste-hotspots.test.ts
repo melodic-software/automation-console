@@ -105,3 +105,29 @@ test("analyzeBottlenecks flags cancelled-run minute waste and deduplicates repea
   assert.match(finding.summary, /2 cancelled run\(s\) wasted 6\.0m \(7 billed min/u);
   assert.equal(finding.topOffenders?.length, 2);
 });
+
+test("x64 candidates prefer job records over run totals and skip cancelled runs", () => {
+  const base = { repository: "acme/api", runAttempt: 1, recordedAt: "2026-12-23T11:00:00Z" };
+  const billing = { ...base, kind: "runner-billing", byOs: { UBUNTU: 180_000 } };
+  const job = {
+    ...base,
+    kind: "perf-check",
+    recordKind: "job",
+    runnerLabels: ["ubuntu-latest"],
+    durationMs: 180_000,
+  };
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-23T12:00:00Z",
+    events: [
+      { ...billing, runId: 1 },
+      { ...job, runId: 1, jobId: 11, jobName: "lint" },
+      { ...job, runId: 2, jobId: 21, jobName: "test" },
+      { ...billing, runId: 2 },
+      { ...base, kind: "workflow-run", runId: 2, outcome: "cancellation", durationMs: 180_000 },
+      { ...billing, runId: 3 },
+    ],
+  });
+  const finding = report.bottlenecks.find((b) => b.id === "kpi-runner-x64-candidates");
+  assert.equal(finding?.metricValue, 360_000);
+  assert.match(finding?.summary ?? "", /^2 x64 /u);
+});

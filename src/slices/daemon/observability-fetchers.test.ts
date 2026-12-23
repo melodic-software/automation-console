@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import type { RepoVisibility } from "../../shared/types.ts";
@@ -6,6 +9,7 @@ import { createCcarClient, validateLoopbackCcarUrl } from "./ccar-client.ts";
 import {
   createEnterpriseBillingFetcher,
   DEFAULT_ENTERPRISE_BILLING_POLL_MS,
+  ENTERPRISE_BILLING_RETRY_MS,
 } from "./enterprise-billing-fetcher.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
 import { createOrgVariablesFetcher } from "./org-variables-fetcher.ts";
@@ -238,4 +242,77 @@ test("validateLoopbackCcarUrl strictly enforces loopback hosts and createCcarCli
   assert.equal(s3.available, false);
   assert.match(s3.error ?? "", /ECONNREFUSED/u);
   assert.deepEqual(observedRedirects, ["error", "error", "error"]);
+
+  failNext = false;
+  const recovered = await client.fetchStatus("2026-12-23T12:03:00Z");
+  assert.equal(recovered.available, true);
+  assert.equal(recovered.fromCache, true);
+});
+
+test("createOrgVariablesFetcher follows pages and never caches excluded variables", async () => {
+  const fetchImpl: typeof fetch = async (input) => {
+    const page = new URL(String(input)).searchParams.get("page");
+    const variables =
+      page === "1"
+        ? [
+            { name: "RUNNER_ROLE_CI", value: "ubuntu-slim" },
+            { name: "AUTOMATION_TOKEN", value: "hidden-token" },
+            { name: "OTHER_VAR", value: "hidden-other" },
+          ]
+        : [{ name: "AUTOMATION_PAUSED", value: "true" }];
+    const headers: Record<string, string> = { etag: `"p${page}"` };
+    if (page === "1") headers.link = '<https://api.github.com/next>; rel="next"';
+    return new Response(JSON.stringify({ variables }), { status: 200, headers });
+  };
+  const dir = mkdtempSync(join(tmpdir(), "org-vars-"));
+  try {
+    const etagCacheFilePath = join(dir, "etag.json");
+    const client = createGitHubEtagClient({ token: "t", fetchImpl, etagCacheFilePath });
+    const summary = await createOrgVariablesFetcher({ client, org: "acme-org" })?.collect(
+      "2026-12-23T12:00:00Z",
+    );
+    assert.equal(summary?.runnerRoles.length, 1);
+    assert.equal(summary?.safetyBrakes[0]?.name, "AUTOMATION_PAUSED");
+    client.persistEtagCache?.();
+    assert.doesNotMatch(readFileSync(etagCacheFilePath, "utf8"), /hidden-/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("createEnterpriseBillingFetcher retries failures early and drops another month's summary", async () => {
+  let now = Date.parse("2026-11-30T23:00:00Z");
+  let fail = true;
+  let calls = 0;
+  const warnings: string[] = [];
+  const fetchImpl: typeof fetch = async () => {
+    calls += 1;
+    return fail ? jsonResponse({}, { status: 403 }) : jsonResponse({ usageItems: [] });
+  };
+  const fetcher = createEnterpriseBillingFetcher({
+    client: createGitHubEtagClient({ token: "t", fetchImpl, nowMs: () => now }),
+    enterprise: "acme-ent",
+    nowMs: () => now,
+    onWarning: (_repo, message) => warnings.push(message),
+  });
+  assert.ok(fetcher);
+  const collect = () =>
+    fetcher.collect({
+      observedAt: new Date(now).toISOString(),
+      repoVisibilityByKey: new Map(),
+    });
+
+  assert.equal(await collect(), null);
+  now += 60_000;
+  assert.equal(await collect(), null);
+  assert.equal(calls, 1);
+  assert.equal(warnings.length, 2);
+
+  fail = false;
+  now += ENTERPRISE_BILLING_RETRY_MS;
+  assert.equal((await collect())?.month, 11);
+
+  fail = true;
+  now = Date.parse("2026-12-01T00:00:00Z");
+  assert.equal(await collect(), null);
 });

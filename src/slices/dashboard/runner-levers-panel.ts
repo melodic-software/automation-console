@@ -85,6 +85,7 @@ export function renderRunnerLeversCard(
       </div>
       ${renderBadge(`Active tier: ${tierLabel(orgVars.activeTier)}`, tierTone(orgVars.activeTier))}
     </div>
+    ${orgVars.incomplete ? '<p class="muted" role="status">Incomplete: page limit reached, so some roles or safety brakes may be missing.</p>' : ""}
     <div class="table-wrap table-shell" tabindex="0">
       <table class="matrix">
         <caption class="sr-only">Runner Role Org Variables</caption>

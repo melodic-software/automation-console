@@ -60,6 +60,7 @@ export interface OrgVariablesSummary {
   readonly failoverTargetTiers?: readonly string[] | undefined;
   readonly failoverRollbackTier?: string | undefined;
   readonly fromCache?: boolean | undefined;
+  readonly incomplete?: boolean | undefined;
 }
 
 export interface SummarizeOrgVariablesInput {
@@ -73,6 +74,7 @@ export interface SummarizeOrgVariablesInput {
   readonly failoverTargetTiers?: readonly string[] | undefined;
   readonly failoverRollbackTier?: string | undefined;
   readonly fromCache?: boolean | undefined;
+  readonly incomplete?: boolean | undefined;
 }
 
 export function normalizeOrgVariablePrefixes(
@@ -200,6 +202,7 @@ export function summarizeOrgVariables(input: SummarizeOrgVariablesInput): OrgVar
       ? { failoverTargetTiers: Object.freeze([...input.failoverTargetTiers]) }
       : {}),
     ...(input.failoverRollbackTier ? { failoverRollbackTier: input.failoverRollbackTier } : {}),
+    ...(input.incomplete ? { incomplete: true } : {}),
     ...(input.fromCache === undefined ? {} : { fromCache: input.fromCache }),
   });
 }
