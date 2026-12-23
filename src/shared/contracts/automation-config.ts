@@ -32,12 +32,16 @@ const formatPath = (path: SchemaPath): string =>
     .join("")
     .replace(/^\./u, "") || "$";
 
+function readOwnValue(node: unknown, key: string | number): unknown {
+  return typeof node === "object" && node !== null && Object.hasOwn(node, key)
+    ? Reflect.get(node, key)
+    : undefined;
+}
+
 function omitKeys(raw: unknown, paths: readonly SchemaPath[]): unknown {
   const copy: unknown = structuredClone(raw);
   for (const path of paths) {
-    const parent = path
-      .slice(0, -1)
-      .reduce<unknown>((node, key) => Reflect.get(Object(node), key), copy);
+    const parent = path.slice(0, -1).reduce(readOwnValue, copy);
     const key = path.at(-1);
     if (isPlainObject(parent) && typeof key === "string") Reflect.deleteProperty(parent, key);
   }

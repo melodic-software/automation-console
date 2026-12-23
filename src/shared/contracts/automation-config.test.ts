@@ -58,6 +58,16 @@ test("loadAutomationConfig names every broken schema rule and leaves its input u
   assert.deepEqual(newer.checks.ratchets, { futureRatchet: "error" });
 });
 
+test("loadAutomationConfig leaves the built-in prototype alone when a config names __proto__", () => {
+  const builtIns = Object.getOwnPropertyNames(Object.prototype);
+  const hostile = '{"__proto__":{"toLocaleString":1,"isPrototypeOf":{"valueOf":1}}}';
+  for (const config of [`"stages":${hostile}`, `"execution":{"stages":${hostile}}`]) {
+    const raw = JSON.parse(`{"schemaVersion":1,${config}}`) as unknown;
+    assert.equal(loadAutomationConfig(raw).schemaVersion, 1);
+    assert.deepEqual(Object.getOwnPropertyNames(Object.prototype), builtIns);
+  }
+});
+
 test("loadAutomationConfig accepts the boolean-map form of checks.tools", () => {
   const raw = { schemaVersion: 1, checks: { languages: ["go"], tools: { biome: true } } };
   const resolved = loadAutomationConfig(raw);
