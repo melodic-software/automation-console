@@ -98,13 +98,11 @@
     },
     "code-review": {
       "enabled": true,
-      "mode": "enforcing",
-      "escalateOn": ["findings"]
+      "mode": "enforcing"
     },
     "security-review": {
       "enabled": true,
-      "mode": "enforcing",
-      "escalateOn": ["findings"]
+      "mode": "enforcing"
     },
     "merge-risk": {
       "enabled": true,
