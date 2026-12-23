@@ -28,9 +28,6 @@
       "checkJsonschemaBuiltinSchema": "vendor.dependabot",
       "biomeMode": "auto"
     },
-    "prContract": {
-      "exemptAuthors": ["dependabot[bot]", "melodic-standards-sync[bot]"]
-    },
     "staticAnalysis": {
       "mode": "enforcing",
       "tools": {
