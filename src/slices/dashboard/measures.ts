@@ -1,7 +1,3 @@
-/**
- * Hub 4 (Delivery & Trends) and Hub 5 (Spend & Waste) pure SSR renderers.
- */
-
 import { categoryLabel, formatGroupedInt, formatUsd, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderDevExOuterLoopSection } from "./devex-renderer.ts";

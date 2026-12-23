@@ -1,8 +1,3 @@
-/**
- * Pure multi-repo fleet status projection and `--json` / `--pretty` renderer.
- * Zero I/O.
- */
-
 import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
 import { DEFAULT_MAX_CONCURRENT, PR_AGE_WARN_MS } from "../../shared/thresholds.ts";
@@ -125,9 +120,6 @@ function projectSingleRepoStatus(snap: RepoSnapshotInput, observedAt: string): R
   });
 }
 
-/**
- * Project multi-repo snapshots into a deterministic `FleetStatusReport`.
- */
 export function computeFleetStatus(
   repoSnapshots: readonly RepoSnapshotInput[],
   options: ComputeFleetStatusOptions = {},
@@ -172,9 +164,6 @@ export function computeFleetStatus(
   });
 }
 
-/**
- * Render `FleetStatusReport` as schema-versioned JSON/NDJSON or `--pretty` Markdown.
- */
 export function renderStatusOutput(
   report: FleetStatusReport,
   options: RenderStatusOptions = {},

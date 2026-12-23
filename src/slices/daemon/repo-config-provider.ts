@@ -1,9 +1,3 @@
-/**
- * Decoupled per-repository `automation.json` convention adapter for `slices/daemon`.
- * Reads each repository's `automation.json` via ETag-cached GitHub API calls and
- * summarizes enabled stages, work admission caps, default harness, and configured reviewers.
- */
-
 import {
   DEFAULT_CONFIG_PATH,
   DEFAULT_STAGE_ROUTING,
@@ -199,9 +193,6 @@ function partitionStages(
   };
 }
 
-/**
- * Pure parser converting raw `automation.json` text (or `null` when absent) into a `RepoConfigResult`.
- */
 export function summarizeAutomationConfig(
   repository: string,
   rawText: string | null,
@@ -296,9 +287,6 @@ export function summarizeAutomationConfig(
   }
 }
 
-/**
- * Create a GitHub Contents API `RepoConfigProvider` backed by the conditional ETag client.
- */
 export function createGitHubRepoConfigProvider(client: GitHubEtagClient): RepoConfigProvider {
   return Object.freeze({
     async loadRepoConfig(target: MonitoredRepoConfig): Promise<RepoConfigResult> {

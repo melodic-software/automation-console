@@ -1,7 +1,3 @@
-/**
- * Shared coercion helpers for the dashboard sanitizers. Zero I/O.
- */
-
 import { isPlainObject } from "../../shared/guards.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 

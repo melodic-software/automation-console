@@ -1,8 +1,3 @@
-/**
- * Synthetic OTLP span synthesis for completed GitHub Actions workflow runs
- * lacking a richer uploaded OTel telemetry artifact.
- */
-
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
@@ -64,9 +59,6 @@ function mapOutcomeToSpanStatus(
   return "fail";
 }
 
-/**
- * Build a deterministic synthetic OTLP span record for a GitHub Actions workflow run.
- */
 export function buildSyntheticRunSpan(input: {
   readonly run: Record<string, unknown>;
   readonly mapped: {

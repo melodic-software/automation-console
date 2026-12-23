@@ -1,8 +1,3 @@
-/**
- * Pure offline default org registry snapshot used when remote registry hydration
- * is disabled or unavailable. Zero Node builtins, zero I/O, zero org literals.
- */
-
 import type {
   OrgRegistrySnapshot,
   TrustedActorEntry,
@@ -109,7 +104,6 @@ const DEFAULT_TRUSTED_ACTORS: readonly TrustedActorEntry[] = Object.freeze([
   Object.freeze({ login: "cursoragent", kind: "bot" as const }),
 ]);
 
-/** Build an immutable `OrgRegistrySnapshot` with precomputed lowercased actor sets. */
 export function buildOrgRegistrySnapshot(input: {
   readonly source: "remote" | "default";
   readonly loadedAt: string | null;

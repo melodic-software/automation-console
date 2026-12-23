@@ -1,8 +1,3 @@
-/**
- * Shared pure boundary-parsing helpers for canonical telemetry records.
- * Zero Node builtins, zero I/O.
- */
-
 import { BoundaryParseError } from "./pr-types.ts";
 import type {
   CanonicalTranscriptUsage,

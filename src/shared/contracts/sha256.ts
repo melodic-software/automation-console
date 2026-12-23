@@ -1,7 +1,3 @@
-/**
- * Pure TypeScript FIPS 180-4 SHA-256 hex digest with zero Node builtins.
- */
-
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -88,7 +84,6 @@ function compressBlock(
   state[7] = ((state[7] ?? 0) + h) >>> 0;
 }
 
-/** Computes a lowercase hexadecimal SHA-256 digest of a UTF-8 string. */
 export function sha256Hex(input: string): string {
   const padded = padSha256Input(new TextEncoder().encode(input));
   const view = new DataView(padded.buffer);

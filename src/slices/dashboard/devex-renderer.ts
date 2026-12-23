@@ -1,10 +1,3 @@
-/**
- * Pure SSR section renderer for Empirical DevEx & Outer Loop telemetry:
- * 3-phase latency breakdown (Section 9), FIG B review rounds, FIG E reverts & fix-forwards,
- * and FIG D eval baselines + per-repo outer-loop capability adoption.
- * Zero Node builtins, zero I/O, strict XSS escaping, zero em-dashes.
- */
-
 import type { KpiEvalBaselines, KpiRepoRevertRework } from "../../shared/kpi-types.ts";
 import { formatGroupedInt, pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
@@ -232,7 +225,6 @@ function renderEvalAndAdoptionCard(vm: Model, scopeRepo: string): string {
   </article>`;
 }
 
-/** Render the complete Empirical DevEx & Outer Loop section for Hub 4 and `/report`. */
 export function renderDevExOuterLoopSection(vm: Model, scopeRepo = ""): string {
   return `<section aria-labelledby="devex-outer-loop-heading" data-section="devex-outer-loop" class="stack-md">
     <div class="between">
@@ -248,7 +240,6 @@ export function renderDevExOuterLoopSection(vm: Model, scopeRepo = ""): string {
   </section>`;
 }
 
-/** Render a compact Eval Baselines & Outer Loop status card for Hub 7 (Diagnostics). */
 export function renderOuterLoopDiagnosticsCard(vm: Model): string {
   const evals = vm.snapshot.bottlenecks.kpiRollup.evalBaselines;
   const adoption = vm.outerLoopAdoption;

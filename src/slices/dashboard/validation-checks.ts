@@ -1,9 +1,3 @@
-/**
- * Pure live validation and collector health check builder for the dashboard slice.
- * Zero I/O. Surfaces auth source, discovery status, rate-limit budget, cycle health,
- * `automation.json` convention validity, and PR staleness checks.
- */
-
 import { PR_AGE_HIGH_MS, PR_AGE_WARN_MS } from "../../shared/thresholds.ts";
 import { formatUtcDisplay, pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import { escapeHtml } from "./escape.ts";

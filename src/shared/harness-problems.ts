@@ -1,9 +1,3 @@
-/**
- * Pure normalization helpers and shared types for `harnessProblems` and `discloseLimits`
- * telemetry surfaced across run summaries, bottlenecks, and diagnostics.
- * Zero Node builtins, zero I/O.
- */
-
 import type { DiscloseLimitsConfig } from "./contracts/telemetry-types.ts";
 
 const MAX_HARNESS_PROBLEMS = 10;

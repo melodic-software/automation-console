@@ -1,9 +1,3 @@
-/**
- * Stateful accumulator for empirical DevEx & outer-loop KPIs:
- * 3-phase latency breakdown, FIG B review rounds, FIG E revert & fix-forward rework,
- * and FIG D eval baselines. Zero Node builtins, zero I/O.
- */
-
 import {
   createEvalBaselineAccumulator,
   finalizeRevertBuckets,
@@ -190,7 +184,6 @@ export interface DevExRollupResult {
   readonly evalBaselines: KpiEvalBaselines;
 }
 
-/** Create a pure stateful accumulator for empirical DevEx & outer-loop metrics. */
 export function createDevExAccumulator() {
   const anonLatency: ExtractedLatencySample[] = [];
   const latencyByPr = new Map<string, PrLatencyState>();

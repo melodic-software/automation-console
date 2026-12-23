@@ -1,7 +1,3 @@
-/**
- * Conditional-ETag REST + GraphQL PR snapshot fetcher for `slices/daemon`.
- */
-
 import { parseGitHubPrSnapshot } from "../../shared/contracts/index.ts";
 import { prepareRawPrSnapshotPayload } from "../../shared/pr-normalization.ts";
 import { DEFAULT_MAX_CONCURRENT } from "../../shared/thresholds.ts";
@@ -297,10 +293,6 @@ export interface FetchRepoSnapshotOptions {
   readonly capabilities?: RepoCapabilities | undefined;
 }
 
-/**
- * Fetch open PR snapshots for one repository via conditional ETag GitHub REST calls
- * enriched with GraphQL mergeability, review decision, and unresolved threads.
- */
 export async function fetchRepoSnapshot(
   client: GitHubEtagClient,
   target: MonitoredRepoConfig,

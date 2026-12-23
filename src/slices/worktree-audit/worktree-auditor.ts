@@ -1,8 +1,3 @@
-/**
- * Strictly read-only git worktree auditor.
- * Inspects `git worktree list --porcelain` and `git status --porcelain` without modifying any files or git state.
- */
-
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
@@ -42,9 +37,6 @@ function applyPorcelainAttribute(current: RawWorktreeRecord, line: string): void
   }
 }
 
-/**
- * Parse `git worktree list --porcelain` output into raw worktree records.
- */
 export function parseWorktreeListPorcelain(porcelainText: string): RawWorktreeRecord[] {
   const entries: RawWorktreeRecord[] = [];
   let current: RawWorktreeRecord | null = null;
@@ -186,9 +178,6 @@ function auditSingleWorktree(
   });
 }
 
-/**
- * Audit worktrees in read-only mode (`readOnly: true`). Never mutates git state or disk.
- */
 export function auditWorktrees(options: AuditWorktreesOptions): WorktreeAuditReport {
   const staleDays = Math.max(1, options.staleDays ?? DEFAULT_STALE_DAYS);
   const nowMs = options.nowMs ?? Date.now();
@@ -217,9 +206,6 @@ export function auditWorktrees(options: AuditWorktreesOptions): WorktreeAuditRep
   });
 }
 
-/**
- * Render `WorktreeAuditReport` as schema-versioned JSON/NDJSON or `--pretty` Markdown.
- */
 export function renderWorktreeAuditOutput(
   report: WorktreeAuditReport,
   options: { readonly pretty?: boolean; readonly ndjson?: boolean } = {},

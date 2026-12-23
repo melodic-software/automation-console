@@ -1,8 +1,3 @@
-/**
- * Bounded binary artifact downloader with same-origin initial auth check,
- * safe redirect handling, response body cancellation, and 10 MiB size cap.
- */
-
 import {
   calculateBackoffMs,
   isRetryableHttpStatus,

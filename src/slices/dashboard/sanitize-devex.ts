@@ -1,9 +1,3 @@
-/**
- * Strict boundary coercion for empirical DevEx & outer-loop KPI rollup fields
- * (`devexLatency`, `reviewRounds`, expanded `postMergeRevert`, `evalBaselines`, and `outerLoop`).
- * Zero Node builtins, zero I/O. Guarantees zero `NaN` / `undefined`.
- */
-
 import type {
   ComputedKpiPostMergeRevert,
   KpiDevExLatency,
@@ -230,7 +224,6 @@ function sanitizeEvalBaselines(raw: unknown): KpiEvalBaselines {
   });
 }
 
-/** Sanitize optional per-repository outer-loop capability adoption flags. */
 export function sanitizeOuterLoopFlags(raw: unknown): RepoOuterLoopAdoption | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = asRecord(raw);
@@ -243,7 +236,6 @@ export function sanitizeOuterLoopFlags(raw: unknown): RepoOuterLoopAdoption | un
   });
 }
 
-/** Sanitize all empirical DevEx rollup fields together for `sanitizeKpiRollup`. */
 export function sanitizeDevExRollupFields(rawRollup: Record<string, unknown>) {
   return Object.freeze({
     postMergeRevert: sanitizePostMergeRevert(rawRollup.postMergeRevert),

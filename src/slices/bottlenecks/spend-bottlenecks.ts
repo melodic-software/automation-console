@@ -1,8 +1,3 @@
-/**
- * Pure spend-breakdown projection and waste/loop bottleneck diagnostics for `slices/bottlenecks`.
- * Zero I/O.
- */
-
 import type { ComputedKpiRollup } from "../../shared/kpi-types.ts";
 import { DOD_MAIN_RED_MAX_MS } from "../../shared/thresholds.ts";
 import type {
@@ -106,9 +101,6 @@ export function buildMainRedAndDemotionFindings(
   return Object.freeze(findings);
 }
 
-/**
- * Project canonical spend breakdown fields from a computed KPI rollup.
- */
 export function buildSpendBreakdownSummary(kpiRollup: ComputedKpiRollup): SpendBreakdownSummary {
   return Object.freeze({
     totalCostUsd: kpiRollup.tokenUsage.totalCostUsd,
@@ -235,10 +227,6 @@ function buildFallbackHandoffFinding(kpiRollup: ComputedKpiRollup): BottleneckFi
   });
 }
 
-/**
- * Emit bottleneck diagnostics when non-zero `max-turns` loops or fallback handoff
- * leaks are detected in the KPI rollup waste summary.
- */
 export function buildWasteBottlenecks(
   kpiRollup: ComputedKpiRollup,
   events: readonly Record<string, unknown>[] = [],

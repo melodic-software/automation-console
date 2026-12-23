@@ -1,7 +1,3 @@
-/**
- * Read and copy-on-write helpers for spans nested in OTLP `resourceSpans` telemetry records.
- */
-
 import { asObj } from "../../shared/telemetry-usage.ts";
 
 type OtlpSpan = Record<string, unknown>;
@@ -24,7 +20,6 @@ export function parsePositiveRunAttempt(raw: unknown): number | null {
   return null;
 }
 
-/** Read the workflow run a span belongs to; `attempt` is `null` when the span does not state one. */
 export function readSpanRunRef(attributes: unknown): {
   readonly runId: string;
   readonly attempt: number | null;
@@ -54,7 +49,6 @@ export function collectRecordSpans(rec: Record<string, unknown>): OtlpSpan[] {
   return spans;
 }
 
-/** Map a list field of `node`, returning `node` itself when every element is unchanged. */
 function mapListField(node: unknown, field: string, fn: (item: unknown) => unknown): unknown {
   const obj = asObj(node);
   const list = obj?.[field];
@@ -64,10 +58,6 @@ function mapListField(node: unknown, field: string, fn: (item: unknown) => unkno
   return Object.freeze({ ...obj, [field]: Object.freeze(next) });
 }
 
-/**
- * Apply `fn` to every span of `rec`. Nodes without a changed span keep their identity;
- * rebuilt nodes are frozen.
- */
 export function mapRecordSpans(
   rec: Record<string, unknown>,
   fn: (span: OtlpSpan) => OtlpSpan,

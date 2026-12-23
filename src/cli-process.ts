@@ -1,13 +1,8 @@
-/**
- * Process runner binding signal handlers for the `automation-console` CLI entrypoint.
- */
-
 import process from "node:process";
 
 import { runCli } from "./cli.ts";
 import { errorMessage } from "./shared/guards.ts";
 
-/** Run the `automation-console` CLI entrypoint process and bind shutdown signals. */
 export async function runConsoleCliProcess(argv: readonly string[]): Promise<void> {
   try {
     const result = await runCli(argv);

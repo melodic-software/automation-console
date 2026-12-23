@@ -1,9 +1,3 @@
-/**
- * Tier 1 global design-token primitives, calibrated sRGB/P3 accent definitions,
- * dual-polarity surface/signal palettes, and W3C DTCG manifest builder.
- * Zero I/O; consumed exclusively by styles/tokens.ts and styles-contrast.test.ts.
- */
-
 import type {
   AccentId,
   DesignTokens,
@@ -263,7 +257,6 @@ function mapGroup(
   );
 }
 
-/** Build a W3C DTCG 3-tier token manifest (primitive, semantic, component). */
 export function buildDtcgTokenManifest(): DtcgTokenGroup {
   const accentColors = Object.fromEntries(
     ACCENT_TOKENS.map((t) => [

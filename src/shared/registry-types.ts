@@ -1,8 +1,3 @@
-/**
- * Pure immutable registry and live repository metadata types shared across
- * discovery, classification, and dashboard conventions. Zero Node builtins, zero I/O.
- */
-
 import type { RepoOuterLoopAdoption } from "./kpi-devex-types.ts";
 
 export type KpiSpendCategory = "automation" | "evals" | "maintenance";

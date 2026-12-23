@@ -1,8 +1,3 @@
-/**
- * Pure Program DoD Scorecard builder (`control-hub#39`, 6 exit KPIs).
- * Zero I/O. Derives pass / fail / pending status from normalized dashboard telemetry.
- */
-
 import {
   DOD_AUTONOMOUS_MERGE_MIN,
   DOD_E2E_P50_TARGET_MS,
@@ -363,9 +358,6 @@ function evaluateIssueBurndown(snapshot: NormalizedDashboardSnapshot): DodKpiIte
   );
 }
 
-/**
- * Build the deterministic 6-KPI Program DoD Scorecard (`control-hub#39`).
- */
 export function buildDodScorecard(
   snapshot: NormalizedDashboardSnapshot,
   stages: readonly StageMetricsSummary[],

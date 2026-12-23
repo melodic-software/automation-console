@@ -1,8 +1,3 @@
-/**
- * Strict boundary coercion for worktree audit reports and rate-limit budget snapshots.
- * Zero I/O.
- */
-
 import {
   countDistinctHarnessRuns,
   extractDiscloseLimits,

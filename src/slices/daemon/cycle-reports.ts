@@ -1,8 +1,3 @@
-/**
- * Per-cycle aggregation for `slices/daemon`: fleet status, default-branch red time,
- * bottlenecks, traces, and the bounded KPI rollup history.
- */
-
 import { compactObject } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
@@ -170,7 +165,6 @@ export interface CycleReportsInput {
   readonly perfBudgetMs?: number;
 }
 
-/** Build the empty reports a daemon publishes before its first cycle completes. */
 export function buildInitialReports(observedAt: string, perfBudgetMs?: number) {
   return {
     status: computeFleetStatus([], { observedAt }),
@@ -182,7 +176,6 @@ export function buildInitialReports(observedAt: string, perfBudgetMs?: number) {
   };
 }
 
-/** Build every report one completed collection cycle publishes. */
 export function buildCycleReports(input: CycleReportsInput) {
   const { snapshots, records, observedAt } = input;
   const reconciled = reconcileTelemetryEvents(records);

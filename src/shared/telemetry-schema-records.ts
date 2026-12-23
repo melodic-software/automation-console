@@ -1,9 +1,3 @@
-/**
- * Normalizers for canonical `run-result` and `lifecycle-event` records
- * into console `lane-outcome` telemetry objects.
- * Zero Node builtins, zero I/O.
- */
-
 import { compactObject } from "./guards.ts";
 import { extractDiscloseLimits, extractHarnessProblems } from "./harness-problems.ts";
 import { sanitizeCredentialToken } from "./kpi-types.ts";

@@ -1,8 +1,3 @@
-/**
- * Final cascade layer (@layer overrides): [hidden] guard compatible with exit
- * transitions, complete forced-colors parity, prefers-reduced-motion, and print.
- */
-
 export const OVERRIDES_CSS = `
 @layer overrides {
   [hidden]:not([data-transitioning]) {

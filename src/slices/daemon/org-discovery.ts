@@ -1,8 +1,3 @@
-/**
- * Dynamic GitHub organization repository discovery with ETag caching,
- * bounded concurrency, and decoupled `automation.json` convention inspection.
- */
-
 import type {
   CollectorErrorEntry,
   MonitoredRepoConfig,
@@ -113,10 +108,6 @@ async function fetchOrgRepoPages(
   return rawRepos;
 }
 
-/**
- * Discover active, non-archived repositories in `org` that declare `automation.json`.
- * Uses conditional ETag requests via `client` and bounded worker concurrency.
- */
 export async function discoverOrgRepositories(
   options: DiscoverOrgRepositoriesOptions,
 ): Promise<OrgDiscoveryResult> {
@@ -184,7 +175,6 @@ export async function discoverOrgRepositories(
   });
 }
 
-/** Merge discovered and explicitly configured repositories, deduplicating by `owner/repo`. */
 function mergeRepoTargets(
   discovered: readonly MonitoredRepoConfig[],
   explicit: readonly MonitoredRepoConfig[],
@@ -207,10 +197,6 @@ function isSourceDiscoveryError(repository: string): boolean {
   return /^(?:org|user|enterprise):/u.test(repository);
 }
 
-/**
- * Retain previously discovered repositories whose source or config lookup transiently errored,
- * while pruning repositories confirmed absent, archived, or ineligible.
- */
 export function mergeRediscoveredRepos(
   previous: readonly MonitoredRepoConfig[],
   discovered: readonly MonitoredRepoConfig[],

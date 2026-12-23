@@ -1,8 +1,3 @@
-/**
- * Base reset, micro-typography, composited ambient glow, unified rem-scaled
- * topbar with 400%-zoom wrap, left glass rail, mobile drawer, and shell footer.
- */
-
 export const SHELL_CSS = `
 @layer base {
   *, *::before, *::after { box-sizing: border-box; }

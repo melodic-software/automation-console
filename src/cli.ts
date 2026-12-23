@@ -1,9 +1,3 @@
-/**
- * Agent-agnostic and human-friendly CLI for `automation-console`.
- * Supports schema-versioned `--json` / `--ndjson` and `--pretty` across
- * `status`, `bottlenecks`, `trace`, `worktree-audit`, `dashboard`, and `serve`/`daemon`.
- */
-
 import process from "node:process";
 
 import {
@@ -307,9 +301,6 @@ function runServeSubcommand(ctx: CliExecutionContext): Promise<RunCliResult> {
   return startLiveMonitorServer(opts);
 }
 
-/**
- * Execute one `automation-console` CLI invocation and return `{ exitCode, stdout, stderr, close? }`.
- */
 export async function runCli(
   argv: readonly string[],
   runtime: RunCliRuntime = {},

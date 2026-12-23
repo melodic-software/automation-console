@@ -1,7 +1,3 @@
-/**
- * Hub 2 (PRs & Checks): Pull Requests, Alerts, Slow checks, and Main branch pure SSR renderers.
- */
-
 import type { BottleneckFinding, PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import {
   mainBranch,
@@ -120,7 +116,6 @@ function buildPrUrl(repo: string, prNumber: number, webBaseUrl?: string): string
 
 const prKey = (repo: string, prNumber: string | number): string => `${repo}#${prNumber}`;
 
-/** First recorded run per `repo#entityId`, in trace then span order. */
 function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
   const index = new Map<string, string>();
   for (const trace of vm.snapshot.traces.traces) {

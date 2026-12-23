@@ -1,8 +1,3 @@
-/**
- * Single canonical display vocabulary and pure formatting helpers for the dashboard slice.
- * Eliminates raw enum leakage, dual-surface terminology drift, and `(s)` plural hacks.
- */
-
 import { escapeHtml } from "./escape.ts";
 import { formatCompactUsd, formatInteger, formatUsd, type MetricTone } from "./formatters.ts";
 import type { ToneKind } from "./registry-types.ts";

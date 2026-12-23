@@ -1,9 +1,3 @@
-/**
- * Synthesize structured RunResult payloads and filterable transcript lines from live
- * DashboardSnapshot telemetry, PR check metadata, lifecycle events, and optional
- * on-demand GitHub Actions job/step details when local `--artifacts-dir` files are absent.
- */
-
 import { isPlainObject } from "../../shared/guards.ts";
 import type { RunSummary } from "./console-types.ts";
 import type { DashboardSnapshot } from "./render-cache.ts";

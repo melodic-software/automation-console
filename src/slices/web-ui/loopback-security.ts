@@ -1,33 +1,19 @@
-/**
- * Exclusive loopback binding, Host header DNS-rebinding defense, same-origin checks,
- * per-boot CSRF token validation, and bounded HTTP body reading for `web-ui`.
- */
-
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type http from "node:http";
 
 export const ALLOWED_LOOPBACK_HOSTS = Object.freeze(["127.0.0.1", "::1"] as const);
 export const CONSOLE_TOKEN_HEADER = "x-console-token";
 
-/**
- * Validate that the bind host is strictly IPv4 `127.0.0.1` or IPv6 `::1` loopback.
- */
 export function assertLoopbackHost(host: string): void {
   if (host !== "127.0.0.1" && host !== "::1") {
     throw new RangeError(`Web UI must bind strictly to 127.0.0.1 or ::1 (refused host "${host}")`);
   }
 }
 
-/**
- * Format a loopback HTTP base URL for IPv4 `127.0.0.1` or IPv6 `::1`.
- */
 export function formatLoopbackUrl(host: string, port: number): string {
   return host === "::1" ? `http://[::1]:${port}` : `http://${host}:${port}`;
 }
 
-/**
- * Validate the `Host` request header against expected loopback hostnames and exact listening port.
- */
 export function isExpectedLoopbackHost(
   hostHeader: string | string[] | undefined,
   port: number | null,
@@ -46,10 +32,6 @@ export function isExpectedLoopbackHost(
   );
 }
 
-/**
- * Validate `Origin` and `Sec-Fetch-Site` headers for same-origin loopback access.
- * Non-browser local callers that omit both headers pass; browser cross-site requests fail closed.
- */
 export function isSameOriginRequest(headers: http.IncomingHttpHeaders, port: number): boolean {
   const rawOrigin = headers.origin;
   if (Array.isArray(rawOrigin)) return false;
@@ -66,15 +48,10 @@ export function isSameOriginRequest(headers: http.IncomingHttpHeaders, port: num
 
   const rawSite = headers["sec-fetch-site"];
   if (Array.isArray(rawSite)) return false;
-  if (typeof rawSite === "string") {
-    return rawSite.trim().toLowerCase() === "same-origin";
-  }
-  return true;
+  const omittedByNonBrowserCaller = rawSite === undefined;
+  return omittedByNonBrowserCaller || rawSite.trim().toLowerCase() === "same-origin";
 }
 
-/**
- * Generate a cryptographically random per-boot CSRF token.
- */
 export function generateBootCsrfToken(): string {
   return randomBytes(32).toString("base64url");
 }
@@ -83,9 +60,6 @@ function sha256Digest(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();
 }
 
-/**
- * Constant-time comparison of a candidate CSRF token against the per-boot expected token.
- */
 export function verifyCsrfToken(expected: string, candidate: unknown): boolean {
   if (typeof candidate !== "string" || candidate.length === 0 || expected.length === 0) {
     return false;
@@ -93,9 +67,6 @@ export function verifyCsrfToken(expected: string, candidate: unknown): boolean {
   return timingSafeEqual(sha256Digest(expected), sha256Digest(candidate));
 }
 
-/**
- * Extract the `X-Console-Token` header if supplied as a single string.
- */
 export function readConsoleTokenHeader(headers: http.IncomingHttpHeaders): {
   readonly present: boolean;
   readonly validShape: boolean;
@@ -111,9 +82,6 @@ export function readConsoleTokenHeader(headers: http.IncomingHttpHeaders): {
   return { present: true, validShape: true, value: raw };
 }
 
-/**
- * Enforce same-origin headers and constant-time CSRF token validation.
- */
 export function validateCsrfAndOrigin(
   headers: http.IncomingHttpHeaders,
   port: number,
@@ -152,9 +120,6 @@ export type ReadBoundedBodyResult =
   | { readonly ok: true; readonly body: string }
   | { readonly ok: false; readonly status: 400 | 413; readonly error: string };
 
-/**
- * Read a request body up to `maxBytes` UTF-8 bytes without buffering oversized payloads.
- */
 export function readBoundedBody(
   req: http.IncomingMessage,
   maxBytes: number,

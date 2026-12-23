@@ -1,9 +1,3 @@
-/**
- * Default-branch (`main`) CI run extraction and 7-day red-interval duration calculator.
- * Preserves pre-window failure state across the 7-day boundary and fails closed (`null`)
- * when 7-day run history coverage is incomplete.
- */
-
 import { readLowerToken } from "../../shared/kpi-types.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import {
@@ -85,13 +79,6 @@ function toMainBranchCiEvent(
   });
 }
 
-/**
- * Determine whether a single page of completed default-branch runs reaches back
- * to a qualifying pre-window CI conclusion (`success`, `failure`, `timed_out`) at or
- * before `windowStartMs`. Excluded/cancelled/skipped runs crossing the boundary cannot
- * establish pre-window baseline state, so full pages without a qualifying pre-window
- * conclusion require continued pagination.
- */
 export function hasCompleteMainWindowCoverage(
   runs: readonly Record<string, unknown>[],
   observedAt: string,
@@ -115,10 +102,6 @@ export function hasCompleteMainWindowCoverage(
   });
 }
 
-/**
- * Build a coverage marker event so `computeMainRedDurationMs` fails closed (`null`)
- * when a repository's 7-day main-branch run history is incomplete.
- */
 export function buildMainBranchCoverageEvent(
   repoKey: string,
   defaultBranch: string,
@@ -134,9 +117,6 @@ export function buildMainBranchCoverageEvent(
   });
 }
 
-/**
- * Filter completed default-branch CI runs into canonical `main-branch-ci` events.
- */
 export function extractMainBranchCiEvents(
   runs: readonly Record<string, unknown>[],
   repoKey: string,
@@ -323,13 +303,6 @@ function buildRepoBreakdown(
   };
 }
 
-/**
- * Sum contiguous failure-to-next-success red intervals across trailing 7-day
- * default-branch CI runs, returning both the aggregate `mainRedDurationMs` and
- * per-repo `mainRedByRepo` breakdown sorted descending by `durationMs`.
- * Fails closed (`mainRedDurationMs: null`, `mainRedByRepo: []`) when coverage
- * is incomplete or zero qualifying runs/outages touch the 7d window.
- */
 export function computeMainRedBreakdown(
   events: readonly Record<string, unknown>[],
   observedAt: string,
@@ -376,12 +349,6 @@ export function computeMainRedBreakdown(
   });
 }
 
-/**
- * Sum contiguous failure-to-next-success red intervals across trailing 7-day
- * default-branch CI runs, preserving the last pre-window completed run state per
- * `(repository, workflow)` and clipping boundary-crossing intervals to `windowStartMs`.
- * Returns `null` when coverage is incomplete or zero qualifying runs/outages touch the 7d window.
- */
 export function computeMainRedDurationMs(
   events: readonly Record<string, unknown>[],
   observedAt: string,

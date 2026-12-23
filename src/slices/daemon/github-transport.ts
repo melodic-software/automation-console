@@ -1,8 +1,3 @@
-/**
- * Centralized GitHub host configuration, API version header, web URL synthesis,
- * per-scope credential routing, and authenticated HTTP/GraphQL transport seam.
- */
-
 import { PACKAGE_VERSION } from "../../shared/version.ts";
 import { resolveTrustedApiUrl } from "./github-binary-download.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
@@ -123,11 +118,6 @@ function normalizeBaseUrl(raw: string | undefined, fallback: string, label: stri
   return cleaned;
 }
 
-/**
- * Derive the trusted GitHub GraphQL endpoint URL from a REST `apiBaseUrl`.
- * Maps GHES `/api/v3` to `/api/graphql` and standard / GHEC DR API roots to `/graphql`,
- * enforcing same-origin containment via `resolveTrustedApiUrl`.
- */
 export function resolveGraphqlUrl(apiBaseUrl: string): string {
   const base = stripTrailingSlashes(apiBaseUrl);
   const candidate = /\/api\/v3$/iu.test(base)
@@ -136,9 +126,6 @@ export function resolveGraphqlUrl(apiBaseUrl: string): string {
   return resolveTrustedApiUrl(base, candidate, "GraphQL request");
 }
 
-/**
- * Resolve normalized GitHub host, REST API base URL, web base URL, and API version header value.
- */
 export function resolveGitHubHostConfig(input: GitHubHostConfigInput = {}): GitHubHostConfig {
   const host = normalizeGitHubHost(input.host);
   const apiBaseUrl = normalizeBaseUrl(input.apiBaseUrl, deriveApiBaseUrl(host), "apiBaseUrl");
@@ -161,9 +148,6 @@ function normalizeTokenLookup(
   return out;
 }
 
-/**
- * Create a per-scope credential router resolving owner override > host override > default > fallback.
- */
 export function createCredentialRouter(options: CredentialRouterOptions = {}): CredentialRouter {
   const byOwner = normalizeTokenLookup(options.tokensByOwner);
   const byHost = normalizeTokenLookup(options.tokensByHost);
@@ -217,10 +201,6 @@ async function parseJsonResponseBody<T>(response: Response): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-/**
- * Create a centralized GitHub instance transport sharing host config, API version,
- * credential routing, web URL synthesis, and authenticated JSON/GraphQL requests.
- */
 export function createGitHubInstanceTransport(
   options: GitHubInstanceTransportOptions = {},
 ): GitHubInstanceTransport {

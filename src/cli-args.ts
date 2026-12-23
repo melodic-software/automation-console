@@ -1,7 +1,3 @@
-/**
- * CLI option schema, help text, and argument parsing helpers for `automation-console`.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
@@ -42,10 +38,6 @@ export function resolveRunnerBillingFlag(
   return parseOnOffEnv(env, "AUTOMATION_CONSOLE_RUNNER_BILLING") ?? Boolean(fileFlag);
 }
 
-/**
- * Resolve live collection defaults: command-line option, then environment, then the
- * `--config` file (`enabled`, `pollIntervalMs`, `budgetReserve`), then built-in defaults.
- */
 export function resolveCollectionConfig(
   values: {
     readonly interval?: string | undefined;

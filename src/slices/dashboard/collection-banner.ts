@@ -1,8 +1,3 @@
-/**
- * Live collection banner and top-bar popover controls for the monitor shell.
- * Zero I/O: forms POST to `/settings`, which validates and persists preferences.
- */
-
 import { renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import type { MetricTone } from "./formatters.ts";
@@ -29,10 +24,6 @@ function settingsForm(q: Query, body: string, csrfToken?: string): string {
   return `<form method="post" action="/settings" class="stack-sm"><input type="hidden" name="return" value="${url(q)}">${csrfField}${body}</form>`;
 }
 
-/**
- * Render the calm warning banner while collection is paused or waiting for the
- * GitHub API rate-limit reserve; returns empty string while collection is active.
- */
 export function collectionBanner(vm: Model, q: Query, csrfToken?: string): string {
   const c = vm.collection;
   if (!c || c.state === "active") return "";
@@ -84,9 +75,6 @@ function renderIntervalOptions(currentSec: number): string {
     .join("");
 }
 
-/**
- * Render the compact top-bar Live & Collection popover body.
- */
 export function renderCollectionPopover(vm: Model, q: Query, csrfToken?: string): string {
   const c = vm.collection;
   const synced = vm.snapshot.collector?.completedAt ?? vm.observedAt;

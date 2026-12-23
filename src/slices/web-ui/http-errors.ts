@@ -1,8 +1,3 @@
-/**
- * Backward-compatible structured HTTP error envelopes, RFC 9110 `Allow` header resolution,
- * structured stderr error logging, and response writers for the loopback `web-ui` server.
- */
-
 import { randomBytes } from "node:crypto";
 import type http from "node:http";
 
@@ -49,15 +44,10 @@ interface HttpErrorLogEntry {
 
 export const JSON_TYPE = "application/json; charset=utf-8";
 
-/** Generate a short opaque per-request correlation ID for HTTP error responses and logs. */
 function createRequestId(): string {
   return randomBytes(6).toString("hex");
 }
 
-/**
- * Build a schema-versioned HTTP error payload that preserves top-level `error`
- * while adding machine-readable `code`, optional remediation `hint`, and `requestId`.
- */
 export function buildHttpErrorPayload(input: BuildHttpErrorInput): HttpErrorPayload {
   return Object.freeze({
     schemaVersion: 1 as const,
@@ -68,9 +58,6 @@ export function buildHttpErrorPayload(input: BuildHttpErrorInput): HttpErrorPayl
   });
 }
 
-/**
- * Compute the RFC 9110 `Allow` response header for a given route pathname.
- */
 export function resolveAllowedMethods(pathname: string, hasUpdateCollection: boolean): string {
   if (
     pathname === "/api/hil/dispatch" ||
@@ -87,9 +74,6 @@ function sanitizeLogToken(raw: string): string {
   return cleaned || "-";
 }
 
-/**
- * Format one structured `key=value` log line for HTTP 4xx/5xx server diagnostics.
- */
 export function formatHttpErrorLog(entry: HttpErrorLogEntry): string {
   const dur = Number.isFinite(entry.durationMs) ? Math.max(0, Math.round(entry.durationMs)) : 0;
   return [
@@ -125,7 +109,6 @@ interface RequestResponder {
   readonly logIfError: (statusCode: number, payload: Record<string, unknown>) => void;
 }
 
-/** Create per-request HTTP response and structured error helpers bound to CSP headers and logger. */
 export function createRequestResponder(input: {
   readonly req: http.IncomingMessage;
   readonly res: http.ServerResponse;

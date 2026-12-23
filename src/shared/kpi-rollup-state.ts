@@ -1,8 +1,3 @@
-/**
- * Stateful event accumulator for console KPI rollups.
- * Zero Node builtins, zero I/O.
- */
-
 import { createDevExAccumulator } from "./kpi-devex-accumulator.ts";
 import { readNonNegFinite } from "./kpi-devex-evals.ts";
 import { createSpendBreakdownAccumulator } from "./kpi-spend-accumulator.ts";
@@ -283,10 +278,6 @@ function parseRunnerOsTotals(rawByOs: unknown): {
   return { byOs, sumOsMs };
 }
 
-/**
- * GitHub `/actions/runs/{id}/timing` returns cumulative billable milliseconds across all
- * attempts of a run, so keep the highest `runAttempt` per `(repo, runId)` without summing.
- */
 function recordRunnerBillingEvent(state: RollupState, ev: Record<string, unknown>): void {
   const { byOs, sumOsMs } = parseRunnerOsTotals(ev.byOs);
   const totalBillableMs = Math.max(sumOsMs, Math.round(nonNegNum(ev.totalBillableMs)));
@@ -302,7 +293,8 @@ function recordRunnerBillingEvent(state: RollupState, ev: Record<string, unknown
       : 1;
   const key = runId ? `${readRepoPrefix(ev)}:${runId}` : `anon:${state.runnerBillingRuns.size}`;
   const existing = state.runnerBillingRuns.get(key);
-  if (existing && runAttempt <= existing.runAttempt) return;
+  const cumulativeTotalAlreadyKept = existing !== undefined && existing.runAttempt >= runAttempt;
+  if (cumulativeTotalAlreadyKept) return;
   state.runnerBillingRuns.set(key, { runAttempt, totalBillableMs, byOs });
 }
 

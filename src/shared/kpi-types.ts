@@ -1,8 +1,3 @@
-/**
- * Low-cardinality spend, waste, and KPI rollup types and pure field readers.
- * Zero Node builtins, zero I/O.
- */
-
 import { SECRET_LIKE_PATTERN } from "./contracts/telemetry.ts";
 import type {
   ComputedKpiPostMergeRevert,
@@ -220,9 +215,6 @@ export function maxOf(values: readonly number[]): number | null {
   return best;
 }
 
-/**
- * Sanitize a credential secret or role name so raw token values are stripped.
- */
 export function sanitizeCredentialToken(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -233,18 +225,12 @@ export function sanitizeCredentialToken(raw: unknown): string | null {
   return trimmed;
 }
 
-/**
- * Sanitize a closed low-cardinality token such as `stopReason` or `handoffReason`.
- */
 export function sanitizeClosedTokenKey(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   return CLOSED_TOKEN_PATTERN.test(trimmed) ? trimmed : null;
 }
 
-/**
- * Classify a lane/stage pair into a low-cardinality spend category.
- */
 export function classifySpendCategory(
   lane: string,
   stage = "",

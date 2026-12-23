@@ -1,9 +1,3 @@
-/**
- * Strictly read-only local worktree collector for `slices/daemon`.
- * Auto-discovers local clones under `reposRoot` (defaulting to `git config --path --get ghq.root`)
- * and audits worktrees using `git --no-optional-locks` without mutating git state or disk.
- */
-
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
@@ -103,9 +97,6 @@ function isSafePathSegment(segment: string): boolean {
   );
 }
 
-/**
- * Resolve the local clone directory for one monitored repository under `reposRoot`.
- */
 export function resolveLocalRepoCloneDir(
   reposRoot: string,
   target: MonitoredRepoConfig,
@@ -141,10 +132,6 @@ function entryIssuePriority(entry: WorktreeAuditEntry, prunable: boolean): numbe
   return score;
 }
 
-/**
- * Create a strictly read-only multi-repo local worktree auditor with bounded per-repo `git status`
- * checks and periodic cadence caching.
- */
 export function createLocalWorktreeCollector(
   options: LocalWorktreeCollectorOptions = {},
 ): LocalWorktreeCollector {

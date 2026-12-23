@@ -1,8 +1,3 @@
-/**
- * Project real GitHub Actions runs from `DashboardSnapshot` traces, offenders, and recent run records
- * for `/api/runs`, while filtering out synthetic `cycle-*` PR-verdict SSE events.
- */
-
 import { isPlainObject } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
@@ -296,10 +291,6 @@ function collectOffenderRunSummaries(
   }
 }
 
-/**
- * Extract real GitHub Actions run summaries from `DashboardSnapshot` so `/api/runs`
- * surfaces live daemon-collected runs (with `runUrl`, `durationMs`, `model`, `costUsd`).
- */
 export function collectRunsFromSnapshot(
   snapshot: DashboardSnapshot | null | undefined,
 ): Map<string, RunSummary> {

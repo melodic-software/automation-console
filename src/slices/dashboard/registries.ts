@@ -1,8 +1,3 @@
-/**
- * Declarative registries for the 7 workspace hubs, customizable Overview widgets,
- * calibrated accents, and built-in filter presets (SSOT / Open-Closed).
- */
-
 import type { SnapshotRunRecord } from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderDiagnosticsHub } from "./diagnostics.ts";

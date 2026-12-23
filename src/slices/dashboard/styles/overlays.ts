@@ -1,9 +1,3 @@
-/**
- * Overlay layer styles: top-bar Live/Collection and Customize popovers,
- * unified topbar triggers with non-color pulse shapes, Run Inspector drawer,
- * Cmd+K Command Palette and Help/HIL modals, and pointer-safe live toast stack.
- */
-
 export const OVERLAYS_CSS = `
 @layer overlays {
   .popover-anchor { position: relative; }

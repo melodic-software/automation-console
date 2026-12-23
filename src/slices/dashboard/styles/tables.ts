@@ -1,9 +1,3 @@
-/**
- * Dense data tables (.matrix), sticky headers, mid-width pinned lead column,
- * scroll-shadow affordance, calm action slots, compact filter bars, preset
- * popovers, expanded records, and container-query card reflow.
- */
-
 export const TABLES_CSS = `
 @layer components {
   .filter-bar, .filters {

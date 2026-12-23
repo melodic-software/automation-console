@@ -1,8 +1,3 @@
-/**
- * Pure HTTP retry status checks, Retry-After / rate-limit header parsers, and
- * bounded exponential backoff calculation. Zero Node builtins, zero I/O.
- */
-
 const MS_PER_SECOND = 1000;
 const RATE_LIMIT_SAFETY_BUFFER_MS = 1000;
 const DEFAULT_BASE_DELAY_MS = 1000;
@@ -30,7 +25,6 @@ function readHeader(headers: HeaderSource | undefined, targetName: string): stri
   return undefined;
 }
 
-/** Parse Retry-After header (delta-seconds or HTTP-date) into delay milliseconds. */
 export function parseRetryAfterMs(
   headers: HeaderSource | undefined,
   nowMs = Date.now(),
@@ -50,7 +44,6 @@ export function parseRetryAfterMs(
   return undefined;
 }
 
-/** Parse x-ratelimit-reset Unix epoch seconds into wait milliseconds plus buffer. */
 export function parseRateLimitResetMs(
   headers: HeaderSource | undefined,
   nowMs = Date.now(),
@@ -66,7 +59,6 @@ export function parseRateLimitResetMs(
   return Math.max(0, resetEpochMs - nowMs + RATE_LIMIT_SAFETY_BUFFER_MS);
 }
 
-/** Compute bounded jittered exponential backoff milliseconds for 1-based attempt index. */
 export function calculateBackoffMs(
   attempt: number,
   options: {
@@ -91,7 +83,6 @@ export function calculateBackoffMs(
   return Math.max(0, Math.min(maxDelayMs, Math.round(exponential + offset)));
 }
 
-/** Determine whether an HTTP status code represents a transient retryable condition. */
 export function isRetryableHttpStatus(status: number): boolean {
   return RETRYABLE_HTTP_STATUSES.has(status);
 }

@@ -1,8 +1,3 @@
-/**
- * Synthesize chronological, filterable transcript lines from snapshot telemetry,
- * lifecycle events, correlated OTel spans, and optional GitHub Actions jobs/steps.
- */
-
 import { isPlainObject } from "../../shared/guards.ts";
 import type { RunSummary } from "./console-types.ts";
 import {

@@ -1,10 +1,3 @@
-/**
- * Pure, XSS-safe, zero-CDN standalone HTML report renderer for `/report`
- * and static CLI exports. Uses unified @layer styles, clean landmarks,
- * strict CSP compatibility (served `/report.css` vs offline inline `<style>`),
- * and triage-first section order.
- */
-
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import {
   configStatusLabel,
@@ -311,9 +304,6 @@ function renderReportLiveControls(
   return `<div class="flex-row" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${refreshPart}<a class="action-link" href="/">Live console</a>${apiLink}<a class="action-link" href="/healthz">Health</a></div>`;
 }
 
-/**
- * Render a zero-CDN, XSS-safe standalone HTML report for `/report` or static CLI export.
- */
 export function renderAutomationDashboardHtml(
   snapshot: AutomationDashboardInput,
   options: AutomationDashboardOptions = {},

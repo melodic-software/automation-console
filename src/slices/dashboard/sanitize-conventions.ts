@@ -1,8 +1,3 @@
-/**
- * Strict boundary coercion for repo conventions and collector metadata in dashboard snapshots.
- * Zero I/O.
- */
-
 import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
 import type {
   CollectionStatus,

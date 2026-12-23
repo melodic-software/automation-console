@@ -1,8 +1,3 @@
-/**
- * Pure console `lane-outcome` telemetry event constructor.
- * Zero Node builtins, zero I/O.
- */
-
 import { sanitizeClosedTokenKey, sanitizeCredentialToken } from "./kpi-types.ts";
 import { normalizeOutcomeToken } from "./telemetry-normalizer.ts";
 
@@ -89,9 +84,6 @@ function normalizeRunIdValue(raw: number | string | null | undefined): number | 
   return /^\d+$/u.test(raw) ? Number(raw) : raw;
 }
 
-/**
- * Build a redacted console `lane-outcome` telemetry record.
- */
 export function buildConsoleOutcomeEvent(input: ConsoleOutcomeEventInput): ConsoleOutcomeEvent {
   const outcome = normalizeOutcomeToken(input.outcome);
   const legId = typeof input.legId === "string" ? input.legId.trim() : "";

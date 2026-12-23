@@ -1,9 +1,3 @@
-/**
- * Runtime collection control for `slices/daemon`: the on/off switch and poll interval
- * (configured defaults, overridden from the app and persisted on disk), the schedule
- * timer, and the budget-reserve gate that skips a scheduled cycle before the limit.
- */
-
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -35,9 +29,7 @@ interface PersistedSettings extends Partial<CollectionSettings> {
 }
 
 export interface CollectionControlOptions {
-  /** Configured default; `undefined` means on. */
   readonly enabled: boolean | undefined;
-  /** Configured default; `undefined` means 60 s. */
   readonly pollIntervalMs: number | undefined;
   readonly budgetReserve: number;
   readonly settingsFilePath: string | null;
@@ -85,7 +77,6 @@ function writePersisted(filePath: string, value: PersistedSettings | null): stri
   }
 }
 
-/** Validate an interval set from the app: whole seconds within the allowed range. */
 export function isAppPollIntervalMs(value: number): boolean {
   return (
     Number.isInteger(value / 1000) &&
@@ -94,7 +85,6 @@ export function isAppPollIntervalMs(value: number): boolean {
   );
 }
 
-/** Format one `key=value` log line; `null` values print as `-`. */
 export function formatLogLine(
   event: string,
   fields: Readonly<Record<string, string | number | boolean | null>>,
@@ -117,10 +107,6 @@ export interface CycleLogInput {
   readonly pools: readonly PoolBudget[];
 }
 
-/**
- * Format the one line each completed cycle writes: requests this cycle sent that count
- * against the limit, conditional `304` hits, and each pool's remaining budget and reset.
- */
 export function formatCycleLog(input: CycleLogInput): string {
   const fields: Record<string, string | number | null> = {
     cycle: input.cycle,
@@ -139,10 +125,6 @@ export function formatCycleLog(input: CycleLogInput): string {
   return formatLogLine("cycle", fields);
 }
 
-/**
- * Create the collection controller. `start()` runs the first scheduled cycle and arms
- * the timer; `update()` applies and persists an app override and reschedules.
- */
 export function createCollectionControl(options: CollectionControlOptions) {
   const configured: CollectionSettings = Object.freeze({
     enabled: options.enabled ?? true,

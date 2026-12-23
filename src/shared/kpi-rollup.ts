@@ -1,8 +1,3 @@
-/**
- * Low-cardinality KPI rollup calculator and Markdown/NDJSON formatters for console telemetry.
- * Zero Node builtins, zero I/O.
- */
-
 import { renderKpiRollupMarkdown } from "./kpi-rollup-format.ts";
 import {
   createRollupState,
@@ -29,9 +24,6 @@ function minOf(values: readonly number[]): number | null {
   return best;
 }
 
-/**
- * Compute deterministic nearest-rank percentile on non-negative finite numbers.
- */
 export function computePercentile(values: readonly number[], p: number): number | null {
   const clean = values
     .filter((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)
@@ -45,10 +37,6 @@ export function computePercentile(values: readonly number[], p: number): number 
   return clean[rank] ?? null;
 }
 
-/**
- * Compute scorecard KPI rollups from structured console telemetry events
- * (`lane-outcome`, `workflow-run`, `run-result.v1.json`, `lifecycle-event.v1.jsonl`, and KPI samples).
- */
 export function computeKpiRollup(
   events: readonly Record<string, unknown>[],
   options: {

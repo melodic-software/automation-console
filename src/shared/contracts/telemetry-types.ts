@@ -1,8 +1,3 @@
-/**
- * Pure telemetry, OTLP span, run-result, canonical transcript, and lifecycle-event
- * TypeScript contracts. Zero Node builtins, zero I/O.
- */
-
 import type {
   AgentRunStatus,
   CanonicalTranscriptKind,

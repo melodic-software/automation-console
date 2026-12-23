@@ -1,8 +1,3 @@
-/**
- * Pure HTML section rendering helpers shared by standalone `/report` and monitor views.
- * Zero I/O, zero external assets, strict XSS escaping, clean WCAG 2.2 landmarks.
- */
-
 import type {
   BottlenecksReport,
   DodKpiItem,
@@ -35,9 +30,6 @@ export function sanitizeExternalHref(url: string | undefined): string | null {
   return null;
 }
 
-/**
- * Render a flat-surface Program DoD target card with an embedded bullet threshold meter.
- */
 export function renderDodCard(item: DodKpiItem, href?: string): string {
   const meter = renderDodBulletMeter(item);
   const badgeHtml = renderBadge(statusBadgeLabel(item.status), item.tone);

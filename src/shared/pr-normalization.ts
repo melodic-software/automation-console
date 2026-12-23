@@ -1,9 +1,3 @@
-/**
- * Raw GitHub pull request check/rollup normalization before delegating to
- * `parseGitHubPrSnapshot` in `./contracts/pr-readiness.ts`.
- * Zero Node builtins, zero I/O.
- */
-
 import { isPlainObject } from "./guards.ts";
 
 export const OWNER_GATE_NAMES: ReadonlySet<string> = new Set([
@@ -11,9 +5,6 @@ export const OWNER_GATE_NAMES: ReadonlySet<string> = new Set([
   "Owner Approval Gate",
 ]);
 
-/**
- * Resolve a raw GitHub check run's `{ status, conclusion, state }` to canonical `CheckState`.
- */
 export function normalizeRawPrCheckState(
   rawStatus: unknown,
   rawConclusion: unknown,
@@ -48,10 +39,6 @@ export function normalizeRawPrCheckState(
   return "FAILURE";
 }
 
-/**
- * Prepare a raw GitHub PR payload for `parseGitHubPrSnapshot` so owner approval gates,
- * pending check states (`WAITING`/`REQUESTED`), and `priorCommitRollups` are preserved.
- */
 export function prepareRawPrSnapshotPayload(
   raw: Record<string, unknown>,
   ownerGateNames: ReadonlySet<string> = OWNER_GATE_NAMES,

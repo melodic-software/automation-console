@@ -47,11 +47,6 @@ export function rotateTargets(
   return [...targets.slice(idx), ...targets.slice(0, idx)];
 }
 
-/**
- * Persist positive workflow-run timing backfills into cached artifact entries so
- * previously-0ms OTLP spans retain real durations across restarts and past the
- * latest-50-run page window.
- */
 export function backfillCachedArtifactEntries(
   entries: readonly CachedArtifactEntry[],
   runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
@@ -80,11 +75,6 @@ export interface RepoRunTelemetry {
   readonly releaseWindowStartMs: number | null;
 }
 
-/**
- * Per-repo last-known-good store for closed-PR and workflow-run telemetry so a
- * budget-reserve or transient error cycle carries forward prior data instead of
- * zeroing out lead time, autonomous merge share, and main-branch health.
- */
 export function createRepoTelemetryCarryForward() {
   const closedPrsByRepo = new Map<string, readonly Record<string, unknown>[]>();
   const runsByRepo = new Map<string, RepoRunTelemetry>();

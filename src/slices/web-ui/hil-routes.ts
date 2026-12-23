@@ -1,10 +1,3 @@
-/**
- * Authenticated local-only Human-in-the-Loop (HIL) HTTP handlers:
- * - `GET /api/session`
- * - `POST /api/hil/dispatch`
- * - `POST /api/hil/signal`
- */
-
 import type http from "node:http";
 
 import { isPlainObject } from "../../shared/guards.ts";

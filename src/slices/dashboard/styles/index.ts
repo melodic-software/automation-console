@@ -1,8 +1,3 @@
-/**
- * Composes the unified @layer stylesheets for both the live Mission-Control
- * monitor (/styles.css) and standalone /report exports (/report.css / --out).
- */
-
 import { CARDS_CSS } from "./cards.ts";
 import { COMPONENTS_CSS } from "./components.ts";
 import { OVERLAYS_CSS } from "./overlays.ts";

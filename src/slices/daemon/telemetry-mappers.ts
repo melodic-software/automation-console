@@ -1,8 +1,3 @@
-/**
- * Pure GitHub Actions workflow run, artifact record, closed PR, and open PR CI-hold
- * event mappers for `slices/daemon/telemetry-collector.ts`.
- */
-
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type { OrgRegistrySnapshot } from "../../shared/types.ts";
 import {
@@ -361,10 +356,6 @@ function mapSingleWorkflowRun(
   }
 }
 
-/**
- * Map GitHub Actions workflow runs into canonical KPI events and synthetic OTLP spans
- * when no richer OTel artifact exists for a given `runId`.
- */
 export function mapWorkflowRunsToEvents(input: MapWorkflowRunsInput): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   const mqGroups = new Map<string, MergeQueueRunEntry[]>();

@@ -1,8 +1,3 @@
-/**
- * Pure listings and micro-viz summaries for Slow CI Checks and Main Branch Stability
- * (used by Hub 2 PRs & Checks).
- */
-
 import { pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { inScope, shortName } from "./evidence.ts";

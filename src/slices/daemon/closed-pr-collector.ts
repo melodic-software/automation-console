@@ -1,8 +1,3 @@
-/**
- * Paginated closed-PR GitHub REST collector for `slices/daemon`, extending collection
- * beyond the legacy 30-PR cap (up to `maxPages * perPage`, default 3 x 100 = 300).
- */
-
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimClosedPulls } from "./github-payload-slim.ts";
@@ -81,10 +76,6 @@ async function fetchClosedPrPage(
   }
 }
 
-/**
- * Paginate recently updated closed PRs beyond the legacy 30-PR cap (up to `maxPages * perPage`),
- * stopping early on short pages or once updates fall before `cutoffMs`.
- */
 export async function collectPaginatedClosedPrs(
   params: CollectClosedPrsParams,
 ): Promise<Record<string, unknown>[]> {

@@ -1,9 +1,3 @@
-/**
- * Unified live monitor server bootstrap shared by `serve`/`daemon` and `dashboard --serve`.
- * Validates loopback host synchronously before daemon creation and guarantees `daemon.stop()`
- * cleanup if HTTP server binding fails.
- */
-
 import process from "node:process";
 
 import { type CollectionConfig, extractScopeOptions, type ScopeOptionsInput } from "./cli-args.ts";
@@ -29,7 +23,6 @@ import { auditWorktrees } from "./slices/worktree-audit/index.ts";
 type MonitorDaemonOptions = Parameters<typeof createMonitorDaemon>[0];
 type MonitorDaemonState = ReturnType<ReturnType<typeof createMonitorDaemon>["getState"]>;
 
-/** Daemon inputs shared by every live CLI mode, one-shot or served. */
 export interface LiveDaemonInputs extends ScopeOptionsInput {
   readonly configuredRepos: readonly MonitoredRepoConfig[];
   readonly since?: string;
@@ -66,12 +59,10 @@ export interface CliCommandResult {
   readonly triggerCycle?: () => void;
 }
 
-/** Build the successful result of a command that leaves nothing running. */
 export function okResult(stdout: string): CliCommandResult {
   return { exitCode: 0, stdout, stderr: "" };
 }
 
-/** Resolve artifact/ETag disk cache path, disabling disk I/O in test or mocked-fetch runs unless explicit. */
 export function resolveCliCachePath(opts: {
   readonly cacheFilePath?: string | null | undefined;
   readonly fetchImpl?: typeof fetch | undefined;
@@ -81,7 +72,6 @@ export function resolveCliCachePath(opts: {
   return resolveDefaultArtifactCachePath();
 }
 
-/** Map shared CLI inputs onto daemon options, without collection settings or a logger. */
 export function buildSharedDaemonOptions(opts: LiveDaemonInputs): MonitorDaemonOptions {
   return {
     repos: opts.configuredRepos,
@@ -133,7 +123,6 @@ function createFallbackWorktreeReader(
   };
 }
 
-/** Pick the report fields of a daemon state that every dashboard mode renders. */
 export function pickDashboardReports(live: MonitorDaemonState) {
   return {
     status: live.status,
@@ -205,9 +194,6 @@ function formatStartupOutput(
     : formatSchemaJson(payload, { ndjson: opts.ndjson });
 }
 
-/**
- * Start a live `automation-console` monitor daemon and loopback Web UI server.
- */
 export async function startLiveMonitorServer(
   opts: StartLiveMonitorServerOptions,
 ): Promise<CliCommandResult> {

@@ -1,7 +1,3 @@
-/**
- * Local worktree and correlated trace table builders for Hub 7 (Diagnostics).
- */
-
 import type {
   CorrelatedTraceTimeline,
   TraceSpanNode,

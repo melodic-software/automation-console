@@ -1,8 +1,3 @@
-/**
- * Pure boundary parsers for `lifecycle-event` and `canonical-transcript` records
- * matching canonical v1 JSON schemas. Zero Node builtins, zero I/O.
- */
-
 import { compactObject } from "../guards.ts";
 import {
   CANONICAL_TRANSCRIPT_KINDS,
@@ -31,7 +26,6 @@ export { parseAgentExecutionResult };
 
 const ROLES = new Set(["system", "user", "assistant", "tool"]);
 
-/** Validate and normalize a `lifecycle-event.v1.jsonl` record. */
 export function parseLifecycleEvent(raw: unknown): LifecycleEvent {
   const b = "lifecycle-event";
   if (!isRecord(raw)) failParse(b, "payload", "expected object");
@@ -156,7 +150,6 @@ function readOptionalTranscriptFields(raw: Record<string, unknown>) {
   });
 }
 
-/** Validate and normalize a `canonical-transcript.v1.jsonl` event record. */
 export function parseCanonicalTranscriptEvent(raw: unknown): CanonicalTranscriptEvent {
   const b = "canonical-transcript";
   if (!isRecord(raw)) failParse(b, "payload", "expected object");

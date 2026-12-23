@@ -1,9 +1,3 @@
-/**
- * Loopback-only (`127.0.0.1` or `::1`) HTTP dashboard server for `automation-console`.
- * Enforces strict Content-Security-Policy, Host DNS-rebinding guards, same-origin + CSRF checks,
- * recursive secret scrubbing, real-time SSE `/api/events`, static assets, run artifacts, and HIL routes.
- */
-
 import http from "node:http";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
@@ -128,9 +122,6 @@ function dispatchHttpRequest(
   handleGetOrHeadRoute(ctx, url);
 }
 
-/**
- * Start the loopback HTTP dashboard server with SSE streaming, static assets, artifact inspection, and HIL routes.
- */
 export function startDashboardServer(
   options: StartDashboardServerOptions,
 ): Promise<DashboardServerHandle> {

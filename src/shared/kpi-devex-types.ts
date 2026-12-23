@@ -1,8 +1,3 @@
-/**
- * Pure immutable empirical DevEx & outer-loop KPI types, title classifiers,
- * and outer-loop adoption derivation helpers. Zero Node builtins, zero I/O.
- */
-
 export interface KpiLatencyPhaseStats {
   readonly count: number;
   readonly p50Ms: number | null;
@@ -134,10 +129,6 @@ const REVERT_TOOLING_AFTER_RE =
 const FIX_FORWARD_TITLE_RE = /^(?:fix|hotfix)(?:\([^)]*\))?!?\s*:/iu;
 const REVERTED_LABELS = new Set(["post-merge: reverted", "post-merge:reverted", "reverted"]);
 
-/**
- * Detect genuine explicit revert PR titles while filtering out revert-tooling
- * false positives (for example `feat: add silent-revert detector`).
- */
 export function isExplicitRevertTitle(title: string): boolean {
   const trimmed = title.trim();
   if (!trimmed) return false;
@@ -146,14 +137,12 @@ export function isExplicitRevertTitle(title: string): boolean {
   return PLAIN_REVERT_PREFIX_RE.test(trimmed) && !REVERT_TOOLING_AFTER_RE.test(trimmed);
 }
 
-/** Detect conventional `fix:` / `hotfix:` fix-forward PR titles (excluding explicit reverts). */
 export function isFixForwardTitle(title: string): boolean {
   const trimmed = title.trim();
   if (!trimmed || isExplicitRevertTitle(trimmed)) return false;
   return FIX_FORWARD_TITLE_RE.test(trimmed);
 }
 
-/** Detect whether normalized label names mark a PR as post-merge reverted. */
 export function hasRevertedLabel(labels: readonly string[]): boolean {
   return labels.some((label) => REVERTED_LABELS.has(label.trim().toLowerCase()));
 }
@@ -244,10 +233,6 @@ function resolveStageFlag(params: {
   );
 }
 
-/**
- * Derive per-repository outer-loop capability adoption flags from `automation.json`,
- * discovered GitHub Actions workflows, and repository policy file checks.
- */
 export function deriveOuterLoopAdoption(input: DeriveOuterLoopInput): RepoOuterLoopAdoption {
   const stageSet = toLowerSet(input.enabledStages);
   const disabledSet = toLowerSet(input.disabledStages);
@@ -301,7 +286,6 @@ export function deriveOuterLoopAdoption(input: DeriveOuterLoopInput): RepoOuterL
   });
 }
 
-/** Aggregate fleet-wide outer-loop capability adoption counts from repository conventions. */
 export function summarizeOuterLoopAdoption(
   conventions: readonly {
     readonly repository: string;

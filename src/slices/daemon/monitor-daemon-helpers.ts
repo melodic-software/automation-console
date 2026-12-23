@@ -145,14 +145,12 @@ function createDaemonTransportAndClient(params: {
   return { transport, client };
 }
 
-/**
- * With a credential router, a missing default token for a non-GitHub host is not an error here:
- * the router resolves each request and refuses the ones it has no token for.
- */
 function resolveDaemonToken(options: MonitorDaemonOptions): ResolvedGitHubToken {
   if (options.token !== undefined) return { token: options.token, source: "explicit" };
   const { host } = resolveGitHubHostConfig({ host: options.githubHost });
-  if (options.credentialRouter && !acceptsGitHubComToken(host)) {
+  const routerSuppliesTokenPerRequest =
+    options.credentialRouter !== undefined && !acceptsGitHubComToken(host);
+  if (routerSuppliesTokenPerRequest) {
     return { token: null, source: "credential-router" };
   }
   return resolveGitHubToken({ host, ...compactObject({ tokenCmd: options.tokenCmd }) });

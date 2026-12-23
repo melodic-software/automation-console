@@ -1,8 +1,3 @@
-/**
- * Low-cardinality spend and waste breakdown accumulator for console KPI rollups.
- * Zero Node builtins, zero I/O.
- */
-
 import {
   classifySpendCategory,
   type KpiCategorySpend,
@@ -187,10 +182,6 @@ function freezeMaxTurnsByRepo(
   return Object.freeze(Object.fromEntries(entries));
 }
 
-/**
- * Create a mutable accumulator for per-category, per-lane, per-credential, per-model,
- * and waste KPI breakdowns.
- */
 export function createSpendBreakdownAccumulator() {
   const categories: Record<KpiSpendCategory, MutableCategoryBucket> = {
     automation: emptyCategoryBucket(),

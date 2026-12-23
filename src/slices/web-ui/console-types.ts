@@ -1,8 +1,3 @@
-/**
- * Web-UI SSE envelope, publisher, and run-summary types.
- * Canonical lifecycle-event contracts are re-exported directly from `shared/contracts`.
- */
-
 import type {
   ChangeRef,
   DeepLink,

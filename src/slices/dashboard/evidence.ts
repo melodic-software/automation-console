@@ -35,7 +35,6 @@ function indexSpansByRepository(vm: Model): ReadonlyMap<string, readonly TraceSp
   return index;
 }
 
-/** Spans attributed to `repo`, indexed once per immutable snapshot. */
 export function repositorySpans(vm: Model, repo: string): readonly TraceSpanNode[] {
   let index = spansByRepository.get(vm.snapshot);
   if (!index) {

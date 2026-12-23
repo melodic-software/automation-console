@@ -1,8 +1,3 @@
-/**
- * Pure DevEx phase correlation, review-round derivation, silent-revert demotion extraction,
- * and eval-baseline ZIP record detection for `slices/daemon`.
- */
-
 import { asObj } from "../../shared/telemetry-usage.ts";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
 import { readPrNum } from "./closed-pr-collector.ts";
@@ -33,7 +28,6 @@ function readTrimmed(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** Detect whether a normalized artifact ZIP record should be retained as DevEx/eval telemetry. */
 export function isDevExArtifactRecord(rec: Record<string, unknown>): boolean {
   return rec.kind === "eval-baseline" || rec.kind === "silent-revert";
 }
@@ -317,11 +311,6 @@ function enrichSinglePrMergeEvent(
   return Object.keys(patch).length === 0 ? ev : Object.freeze({ ...ev, ...patch });
 }
 
-/**
- * Enrich closed `pr-merge` events with 3-phase DevEx latency (`pushToApprovalMs`,
- * `approvalToMergeMs`, `mergeToReleaseMs`) and `reviewRounds` correlated from
- * workflow runs & OTel artifacts, and emit `silent-revert` events from demotions.
- */
 export function enrichPrEventsWithDevExSignals(input: {
   readonly prEvents: readonly Record<string, unknown>[];
   readonly rawRuns: readonly Record<string, unknown>[];

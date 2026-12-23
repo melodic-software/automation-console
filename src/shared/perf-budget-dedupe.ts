@@ -1,10 +1,3 @@
-/**
- * Deduplicate perf-budget candidate events (`perf-check`, `workflow-run`, `lane-outcome`)
- * so OTel `checks` lane-outcomes (including those missing `repository`) do not double-count
- * against matching GitHub Actions workflow runs sharing the same `runId`.
- * Zero Node builtins, zero I/O.
- */
-
 import { readLowerToken } from "./kpi-types.ts";
 import { isDeterministicCheckWorkflow } from "./taxonomy-resolver.ts";
 
@@ -283,10 +276,6 @@ function shouldKeepPerfEvent(
   );
 }
 
-/**
- * Filter perf-budget candidate events (`perf-check`, `workflow-run`, `lane-outcome`),
- * deduplicating OTel `checks` lane-outcomes against matching workflow runs by `(runId, runAttempt)`.
- */
 export function selectPerfBudgetEvents(
   events: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {

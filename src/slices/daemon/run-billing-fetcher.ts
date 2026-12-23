@@ -1,8 +1,3 @@
-/**
- * Selective, permanently-cached GitHub Actions `/actions/runs/{id}/timing` billable runner-minute
- * extractor. Strictly read-only (`$0.00`), ETag-cached, and rate-limit bounded per cycle.
- */
-
 import { readLowerToken } from "../../shared/kpi-types.ts";
 import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import { runWithConcurrency } from "./concurrency.ts";
@@ -68,7 +63,6 @@ function parseBillableByOs(billable: unknown): {
   return { byOs: Object.freeze(byOs), totalBillableMs };
 }
 
-/** Parse GitHub REST `/actions/runs/{id}/timing` response into billable runner ms by OS. */
 export function parseRunTimingBilling(raw: unknown): RunBillingSummary | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
@@ -142,10 +136,6 @@ async function fetchSingleRunBilling(
   }
 }
 
-/**
- * Create a permanently-cached `/actions/runs/{id}/timing` fetcher for completed workflow runs.
- * Optionally persists entries atomically to `cacheFilePath` across restarts.
- */
 export function createRunBillingFetcher(
   client: GitHubEtagClient,
   options: {

@@ -542,7 +542,6 @@ test("enrichArtifactRecordsWithRunTiming matches runAttempt and never applies at
   assert.equal(untouchedSpan?.startTimeUnixNano, zeroNs);
   assert.equal(untouchedSpan?.endTimeUnixNano, zeroNs);
 
-  // When attempt-1 run timing IS available alongside attempt-2, attempt-1 receives ONLY attempt-1 timing.
   const runAttempt1 = {
     id: 600,
     run_attempt: 1,
@@ -554,5 +553,5 @@ test("enrichArtifactRecordsWithRunTiming matches runAttempt and never applies at
   };
   const bothTimings = collectPositiveRunTimings([runAttempt1, runAttempt2]);
   const matched = enrichArtifactRecordsWithRunTiming([attempt1Outcome], bothTimings);
-  assert.equal(matched[0]?.durationMs, 90_000);
+  assert.equal(matched[0]?.durationMs, 90_000, "attempt 1 takes only the timing of attempt 1");
 });
