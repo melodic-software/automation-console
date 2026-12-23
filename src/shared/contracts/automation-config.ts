@@ -44,7 +44,6 @@ function omitKeys(raw: unknown, paths: readonly SchemaPath[]): unknown {
   return copy;
 }
 
-// The resolver reads `checks.tools` only as a list, while the schema also allows the older boolean map.
 function booleanMapToolsPaths(raw: unknown): readonly SchemaPath[] {
   const checks = isPlainObject(raw) ? raw.checks : undefined;
   return isPlainObject(checks) && isPlainObject(checks.tools) ? [["checks", "tools"]] : [];
