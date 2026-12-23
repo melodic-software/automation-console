@@ -1,8 +1,11 @@
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   BottlenecksReport,
+  CcarHealthSnapshot,
   CollectorMetadata,
+  EnterpriseActionsSpendSummary,
   FleetStatusReport,
+  OrgVariablesSummary,
   RateLimitBudgetState,
   RepoConventionSummary,
   RepoMainRedBreakdown,
@@ -26,6 +29,9 @@ export interface NormalizedDashboardSnapshot {
   readonly mainRedDurationMs: number | null;
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
   readonly recentRuns?: readonly SnapshotRunRecord[];
+  readonly enterpriseActionsSpend?: EnterpriseActionsSpendSummary | null;
+  readonly orgVariables?: OrgVariablesSummary | null;
+  readonly ccarHealth?: CcarHealthSnapshot | null;
 }
 
 export type SparklineUnit = "ms" | "ratio" | "count" | "usd";

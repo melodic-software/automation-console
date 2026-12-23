@@ -3,6 +3,7 @@ import type http from "node:http";
 import { isPlainObject } from "../../shared/guards.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { SseEventPublisher } from "./console-types.ts";
+import { checkFailoverInputPolicy, validateDispatchInputs } from "./hil-dispatch-inputs.ts";
 import {
   defaultHilExecFile,
   GH_EXEC_TIMEOUT_MS,
@@ -30,7 +31,6 @@ import {
   resolveHilAccess,
   resolveLabelPoliciesForRepo,
   resolveWorkflowsForRepo,
-  validateDispatchInputs,
 } from "./hil-validators.ts";
 import type { HttpErrorCode } from "./http-errors.ts";
 import {
@@ -47,7 +47,8 @@ export {
   type HilExecFileResult,
   type HilRouteOptions,
 };
-export const MAX_HIL_BODY_BYTES = 8 * 1024;
+
+const MAX_HIL_BODY_BYTES = 8 * 1024;
 export interface HilHandlerContext {
   readonly port: number;
   readonly csrfToken: string;
@@ -81,6 +82,14 @@ export function handleSessionGet(req: http.IncomingMessage, ctx: HilHandlerConte
     allowedLabels: caps.allowedLabels,
     allowedLabelsByRepo: caps.allowedLabelsByRepo,
     allowedIssueFields: resolveAllowedIssueFields(ctx.hil),
+    ...(ctx.hil?.failoverWorkflow ? { failoverWorkflow: ctx.hil.failoverWorkflow } : {}),
+    ...(ctx.hil?.failoverRepository ? { failoverRepository: ctx.hil.failoverRepository } : {}),
+    ...(ctx.hil?.failoverTargetTiers?.length
+      ? { failoverTargetTiers: ctx.hil.failoverTargetTiers }
+      : {}),
+    ...(ctx.hil?.failoverRollbackTier
+      ? { failoverRollbackTier: ctx.hil.failoverRollbackTier }
+      : {}),
   });
 }
 
@@ -197,6 +206,11 @@ export async function handleHilDispatchPost(
   );
   if (!inputsCheck.ok) {
     sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", inputsCheck.error);
+    return;
+  }
+  const policyError = checkFailoverInputPolicy(workflow, inputsCheck.inputs, ctx.hil);
+  if (policyError) {
+    sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", policyError);
     return;
   }
 

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
 
 import type { LifecycleEventStatus, LifecycleEventType } from "./shared/contracts/index.ts";
+import { compactObject } from "./shared/guards.ts";
 import type { FleetStatusReport } from "./shared/types.ts";
 import {
   createTraceparent,
@@ -14,6 +15,10 @@ export interface LiveServerExtensionInputs {
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hilRepos?: readonly string[] | undefined;
+  readonly failoverWorkflow?: string | undefined;
+  readonly failoverRepository?: string | undefined;
+  readonly failoverTargetTiers?: readonly string[] | undefined;
+  readonly failoverRollbackTier?: string | undefined;
   readonly hilMutationClient?: HilMutationClient | undefined;
   readonly webBaseUrl?: string | undefined;
 }
@@ -28,19 +33,27 @@ export function buildLiveServerExtensions(inputs: LiveServerExtensionInputs): Li
   const repos = (inputs.hilRepos ?? [])
     .map((repo) => repo.trim())
     .filter((repo) => repo.length > 0);
-  return {
-    ...(inputs.lifecycleEventsPath ? { lifecycleEventsPath: inputs.lifecycleEventsPath } : {}),
-    ...(inputs.runArtifactsDir ? { runArtifactsDir: inputs.runArtifactsDir } : {}),
-    ...(repos.length > 0
+  const hil: HilRouteOptions | undefined =
+    repos.length > 0
       ? {
-          hil: {
-            allowedRepositories: repos,
-            ...(inputs.hilMutationClient ? { mutationClient: inputs.hilMutationClient } : {}),
-            ...(inputs.webBaseUrl ? { webBaseUrl: inputs.webBaseUrl } : {}),
-          },
+          allowedRepositories: repos,
+          ...compactObject({
+            failoverWorkflow: inputs.failoverWorkflow || undefined,
+            failoverRepository: inputs.failoverRepository || undefined,
+            failoverTargetTiers: inputs.failoverTargetTiers?.length
+              ? inputs.failoverTargetTiers
+              : undefined,
+            failoverRollbackTier: inputs.failoverRollbackTier || undefined,
+            mutationClient: inputs.hilMutationClient,
+            webBaseUrl: inputs.webBaseUrl || undefined,
+          }),
         }
-      : {}),
-  };
+      : undefined;
+  return compactObject({
+    lifecycleEventsPath: inputs.lifecycleEventsPath || undefined,
+    runArtifactsDir: inputs.runArtifactsDir || undefined,
+    hil,
+  });
 }
 
 interface DaemonUpdateEvent {

@@ -73,6 +73,9 @@ function hasMatchingReferences(source: DashboardSnapshot, snap: DashboardSnapsho
     source.mainRedDurationMs === snap.mainRedDurationMs &&
     source.mainRedByRepo === snap.mainRedByRepo &&
     source.recentRuns === snap.recentRuns &&
+    source.enterpriseActionsSpend === snap.enterpriseActionsSpend &&
+    source.orgVariables === snap.orgVariables &&
+    source.ccarHealth === snap.ccarHealth &&
     isSameBudget(source.budget, snap.budget) &&
     isSameHistory(source.history, snap.history)
   );
