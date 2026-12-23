@@ -450,11 +450,13 @@ test("records of a retired lane or harness keep their labels", () => {
       JSON.stringify(events),
     )?.[1];
   };
-  assert.deepEqual(["claude", "none", "codex-cli", "gemini"].map(harnessOf), [
+  const secretLike = ["gh", "p_", "a".repeat(36)].join("");
+  assert.deepEqual(["claude", "none", "codex-cli", "Gemini", secretLike].map(harnessOf), [
     "claude-code",
     "claude-code",
     "codex-cli",
     "gemini",
+    "claude-code",
   ]);
 });
 

@@ -9,6 +9,7 @@ import {
   deriveTraceContext,
   type HarnessId,
   inferWorkTypeForStage,
+  SECRET_LIKE_PATTERN,
 } from "../../shared/contracts/index.ts";
 import { isDeterministicCheckWorkflow } from "../../shared/taxonomy-resolver.ts";
 
@@ -17,7 +18,8 @@ const NANOS_PER_MS = 1_000_000n;
 
 function resolveSyntheticHarness(raw: string | undefined): HarnessId {
   const norm = raw?.trim().toLowerCase() ?? "";
-  return DEFAULT_HARNESS_ALIASES.has(norm) ? "claude-code" : (norm as HarnessId);
+  if (DEFAULT_HARNESS_ALIASES.has(norm) || SECRET_LIKE_PATTERN.test(norm)) return "claude-code";
+  return norm as HarnessId;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
