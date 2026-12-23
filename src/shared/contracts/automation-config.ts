@@ -44,6 +44,12 @@ function omitKeys(raw: unknown, paths: readonly SchemaPath[]): unknown {
   return copy;
 }
 
+// The resolver reads `checks.tools` only as a list, while the schema also allows the older boolean map.
+function booleanMapToolsPaths(raw: unknown): readonly SchemaPath[] {
+  const checks = isPlainObject(raw) ? raw.checks : undefined;
+  return isPlainObject(checks) && isPlainObject(checks.tools) ? [["checks", "tools"]] : [];
+}
+
 export function loadAutomationConfig(
   raw: unknown,
   sourcePath: string = DEFAULT_CONFIG_PATH,
@@ -56,5 +62,6 @@ export function loadAutomationConfig(
     );
   }
   const newerKeys = violations.map(({ path }) => path);
-  return loadConfig({ raw: omitKeys(raw, newerKeys), sourcePath });
+  const unreadable = [...newerKeys, ...booleanMapToolsPaths(raw)];
+  return loadConfig({ raw: omitKeys(raw, unreadable), sourcePath });
 }

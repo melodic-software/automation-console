@@ -58,6 +58,19 @@ test("loadAutomationConfig names every broken schema rule and leaves its input u
   assert.deepEqual(newer.checks.ratchets, { futureRatchet: "error" });
 });
 
+test("loadAutomationConfig accepts the boolean-map form of checks.tools", () => {
+  const raw = { schemaVersion: 1, checks: { languages: ["go"], tools: { biome: true } } };
+  const resolved = loadAutomationConfig(raw);
+  assert.deepEqual(resolved.checks.languages, ["go"]);
+  assert.deepEqual(resolved.checks.tools, loadAutomationConfig({ schemaVersion: 1 }).checks.tools);
+  assert.deepEqual(raw.checks.tools, { biome: true });
+
+  assert.throws(
+    () => loadAutomationConfig({ schemaVersion: 1, checks: { tools: { biome: "yes" } } }),
+    ConfigValidationError,
+  );
+});
+
 test("the validator can judge every rule and reference in the vendored automation schemas", () => {
   const rules = Object.values(AUTOMATION_SCHEMA_FILES).flatMap(listRules);
   const files = new Set<unknown>(Object.keys(AUTOMATION_SCHEMA_FILES));
