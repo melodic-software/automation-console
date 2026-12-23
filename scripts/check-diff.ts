@@ -49,9 +49,18 @@ export function resolveToolBinary(
 
 const BIOME_BIN = resolveToolBinary("biome");
 const LOCAL_KNIP_BIN = resolveToolBinary("knip");
-const BOOL_LITERAL_RE = /[!=]==\s*(?:true|false)\b|\b(?:true|false)\s*[!=]==/u;
+const BOOLEAN_LITERAL_PATTERN =
+  "or { `$left === true`, `$left === false`, `$left !== true`, `$left !== false`, `true === $right`, `false === $right`, `true !== $right`, `false !== $right` }";
 const BOOLEAN_LITERAL_REMEDY =
   "Fix: use the value or its negation as the condition, and narrow it to a boolean first if it can be anything else. Not a fix: an ignore comment, or Boolean(value) compared with a literal.";
+const BIOME_RATCHET_REMEDY =
+  "Rule: the whole repository stays at or under tools.biome.maxFindings in .github/static-analysis-ratchets.json. Fix: run `npm run lint:complexity` to list the findings, then split or simplify the functions this change made too complex. Not a fix: raising maxFindings, or an ignore comment.";
+const KNIP_DIFF_REMEDY =
+  "Rule: a changed file has no unused file, export or type. Fix: run `npm run deadcode` to list the names, then delete the unused code, or only its `export` when the same file still uses it. Not a fix: an ignore in knip.json, or an import that only a test needs.";
+const KNIP_RATCHET_REMEDY =
+  "Rule: the whole repository stays at or under tools.knip.maxFindings in .github/static-analysis-ratchets.json. Fix: run `npm run deadcode` to list the findings, then delete the unused code or package this change added. Not a fix: raising maxFindings, or an ignore in knip.json.";
+const KNIP_NEEDS_PACKAGES =
+  "node_modules is missing, so knip reports used packages as unused. Rule: knip runs with the locked packages installed. Fix: run `npm ci --ignore-scripts`, then repeat the check. Not a fix: raising maxFindings, or an ignore in knip.json.";
 const KNIP_KEYS = [
   "exports",
   "types",
@@ -74,14 +83,26 @@ interface StaticAnalysisRatchets {
   };
 }
 
+interface ProcessResult {
+  readonly status: number;
+  readonly output: string;
+}
+
+interface BiomeReport {
+  readonly summary?: { readonly errors?: number };
+  readonly diagnostics?: ReadonlyArray<{
+    readonly location?: { readonly path?: string; readonly start?: { readonly line?: number } };
+  }>;
+}
+
 interface KnipPayload {
   readonly files?: readonly string[];
   readonly issues?: ReadonlyArray<Record<string, unknown>>;
 }
 
-function runProcess(cmd: string, args: readonly string[]): { status: number; output: string } {
+function runProcess(cmd: string, args: readonly string[], cwd = PKG_ROOT): ProcessResult {
   const res = spawnSync(cmd, args, {
-    cwd: PKG_ROOT,
+    cwd,
     encoding: "utf8",
     maxBuffer: 10 * 1024 * 1024,
   });
@@ -148,6 +169,11 @@ function collectChangedFiles(explicitBase: string | null): string[] {
     .sort((a, b) => a.localeCompare(b));
 }
 
+function parseBiomeReport(output: string): BiomeReport | null {
+  const match = /\{[\s\S]*\}/u.exec(output);
+  return match ? (JSON.parse(match[0]) as BiomeReport) : null;
+}
+
 function runBiomeCi(files: readonly string[]): CheckStepResult {
   const targets = files.filter((f) => /\.(?:ts|mjs|js|json)$/u.test(f));
   if (targets.length === 0) {
@@ -183,6 +209,13 @@ function runBiomeComplexityDiff(files: readonly string[]): CheckStepResult {
   };
 }
 
+function ratchetStep(name: string, count: number, limit: number, remedy: string): CheckStepResult {
+  const summary = `${count} findings (ratchet <= ${limit})`;
+  return count <= limit
+    ? { name, status: "PASS", detail: summary }
+    : { name, status: "FAIL", detail: `${summary}\n${remedy}` };
+}
+
 function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepResult {
   const res = runProcess(BIOME_BIN, [
     "lint",
@@ -194,41 +227,47 @@ function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepRe
     "src",
     "test",
   ]);
-  const match = /\{[\s\S]*\}/u.exec(res.output);
-  if (!match) {
+  const parsed = parseBiomeReport(res.output);
+  if (!parsed) {
     return { name: "biome-complexity-ratchet", status: "FAIL", detail: res.output.trim() };
   }
-  const parsed = JSON.parse(match[0]) as { readonly summary?: { readonly errors?: number } };
-  const count = parsed.summary?.errors ?? 0;
-  const limit = maxFindings ?? 0;
-  const ok = maxFindings === undefined ? count === 0 : count <= limit;
-  return {
-    name: "biome-complexity-ratchet",
-    status: ok ? "PASS" : "FAIL",
-    detail: `${count} findings (ratchet <= ${limit})`,
-  };
+  return ratchetStep(
+    "biome-complexity-ratchet",
+    parsed.summary?.errors ?? 0,
+    maxFindings ?? 0,
+    BIOME_RATCHET_REMEDY,
+  );
 }
 
-export function findBooleanLiteralComparisons(rel: string, source: string): string[] {
-  return source
-    .split("\n")
-    .flatMap((line, index) =>
-      BOOL_LITERAL_RE.test(line) ? [`${rel}:${index + 1} comparison with a boolean literal`] : [],
-    );
-}
-
-function checkBooleanLiteralComparisons(files: readonly string[]): CheckStepResult {
-  const findings = files
-    .filter((rel) => /\.(?:ts|mjs|js)$/u.test(rel))
-    .flatMap((rel) =>
-      findBooleanLiteralComparisons(rel, readFileSync(path.join(PKG_ROOT, rel), "utf8")),
-    );
-  return {
-    name: "style-rules",
-    status: findings.length === 0 ? "PASS" : "FAIL",
-    detail:
-      findings.length === 0 ? "0 violations" : [...findings, BOOLEAN_LITERAL_REMEDY].join("\n"),
-  };
+export function checkBooleanLiteralComparisons(
+  files: readonly string[],
+  root = PKG_ROOT,
+): CheckStepResult {
+  const name = "style-rules";
+  const targets = files.filter((f) => /\.(?:ts|mjs|js)$/u.test(f));
+  if (targets.length === 0) return { name, status: "PASS", detail: "no changed code files" };
+  const res = runProcess(
+    BIOME_BIN,
+    [
+      "search",
+      "--config-path=biome.json",
+      "--reporter=json",
+      "--max-diagnostics=none",
+      "--no-errors-on-unmatched",
+      BOOLEAN_LITERAL_PATTERN,
+      ...targets,
+    ],
+    root,
+  );
+  const report = parseBiomeReport(res.output);
+  if (res.status !== 0 || !report) return { name, status: "FAIL", detail: res.output.trim() };
+  const findings = (report.diagnostics ?? []).map(
+    ({ location }) =>
+      `${location?.path}:${location?.start?.line} comparison with a boolean literal`,
+  );
+  return findings.length === 0
+    ? { name, status: "PASS", detail: "0 violations" }
+    : { name, status: "FAIL", detail: [...findings, BOOLEAN_LITERAL_REMEDY].join("\n") };
 }
 
 function countIssueEntries(issue: Record<string, unknown>): number {
@@ -259,7 +298,7 @@ export function summarizeKnipFindings(
   return { total, diffHits };
 }
 
-function runKnipCommand(): { status: number; output: string } {
+function runKnipCommand(): ProcessResult {
   if (LOCAL_KNIP_BIN !== "knip" && existsSync(LOCAL_KNIP_BIN)) {
     return runProcess(LOCAL_KNIP_BIN, ["--reporter", "json"]);
   }
@@ -270,13 +309,17 @@ function runKnipCommand(): { status: number; output: string } {
   return { status: 127, output: "knip not installed locally or in PATH" };
 }
 
-function runKnipChecks(
+export function evaluateKnipRun(
+  res: ProcessResult,
   files: readonly string[],
   maxFindings: number | undefined,
+  packagesInstalled: boolean,
 ): readonly CheckStepResult[] {
-  const res = runKnipCommand();
   if (res.status === 127) {
     return [{ name: "knip", status: "SKIP", detail: res.output }];
+  }
+  if (!packagesInstalled) {
+    return [{ name: "knip", status: "FAIL", detail: KNIP_NEEDS_PACKAGES }];
   }
   let parsed: KnipPayload;
   try {
@@ -292,19 +335,16 @@ function runKnipChecks(
   }
   const changedSet = new Set(files.filter((f) => /\.(?:ts|mjs|js)$/u.test(f)));
   const { total, diffHits } = summarizeKnipFindings(parsed, changedSet);
-  const limit = maxFindings ?? 0;
-  const ratchetOk = maxFindings === undefined ? total === 0 : total <= limit;
   return [
     {
       name: "knip-diff",
       status: diffHits.length === 0 ? "PASS" : "FAIL",
-      detail: diffHits.length === 0 ? "0 unused in changed files" : diffHits.join(", "),
+      detail:
+        diffHits.length === 0
+          ? "0 unused in changed files"
+          : `${diffHits.join(", ")}\n${KNIP_DIFF_REMEDY}`,
     },
-    {
-      name: "knip-ratchet",
-      status: ratchetOk ? "PASS" : "FAIL",
-      detail: `${total} findings (ratchet <= ${limit})`,
-    },
+    ratchetStep("knip-ratchet", total, maxFindings ?? 0, KNIP_RATCHET_REMEDY),
   ];
 }
 
@@ -316,7 +356,12 @@ function main(): void {
     runBiomeComplexityDiff(changed),
     runBiomeComplexityRatchet(ratchets.tools?.biome?.maxFindings),
     checkBooleanLiteralComparisons(changed),
-    ...runKnipChecks(changed, ratchets.tools?.knip?.maxFindings),
+    ...evaluateKnipRun(
+      runKnipCommand(),
+      changed,
+      ratchets.tools?.knip?.maxFindings,
+      existsSync(path.join(PKG_ROOT, "node_modules")),
+    ),
   ];
   let allOk = true;
   for (const step of results) {
