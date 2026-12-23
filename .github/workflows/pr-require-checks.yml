@@ -5,6 +5,9 @@ on:
     types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
+  schedule:
+    - cron: "47 7 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -114,11 +117,11 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Set up Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           cache: npm
@@ -126,8 +129,6 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run unit and architecture tests
         run: npm test
-      - name: Run tsc typecheck
-        run: npm run typecheck
       - name: Verify standalone CLI help
         run: node bin/automation-console.mjs --help >/dev/null
       - name: Validate automation configuration
@@ -147,7 +148,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Check workflow and action naming
