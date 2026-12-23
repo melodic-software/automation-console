@@ -34,7 +34,6 @@ interface Cycle {
   readonly prPages: readonly (readonly object[] | null)[];
 }
 
-/** Pad to the page size so the collector requests the next page. */
 function fullPage(...pulls: object[]) {
   const open = Array.from({ length: 100 - pulls.length }, (_, i) => ({ number: 1000 + i }));
   return [...pulls, ...open];

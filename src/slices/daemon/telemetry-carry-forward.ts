@@ -91,7 +91,6 @@ export function createRepoTelemetryCarryForward() {
   const mainEventsByRepo = new Map<string, readonly Record<string, unknown>[]>();
 
   return Object.freeze({
-    /** A failed collection may be partial, so fresh PRs override their stored records. */
     resolveClosedPrs(
       repoKey: string,
       fresh: readonly Record<string, unknown>[],
@@ -112,10 +111,6 @@ export function createRepoTelemetryCarryForward() {
       }
       return runsByRepo.get(repoKey) ?? fresh;
     },
-    /**
-     * Stored main-branch events replace fresh ones only when `carry` is set; a failed
-     * fetch is never stored.
-     */
     resolveMainEvents(
       repoKey: string,
       fresh: readonly Record<string, unknown>[],
