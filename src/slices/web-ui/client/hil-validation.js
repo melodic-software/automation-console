@@ -25,7 +25,6 @@ const WORKFLOW_DESCRIPTIONS = Object.freeze({
 const SIGNAL_LABEL_DESCRIPTIONS = Object.freeze({
   "needs-exploration": "Request initial exploration and context gathering.",
   "needs-research": "Request deeper research before planning or implementation.",
-  "needs-prototype": "Request a lightweight throwaway prototype before full build.",
   "needs-simplification": "Flag for complexity reduction and cleanup.",
   "session-owned": "Mark work item as actively owned by an interactive session.",
   "needs-human": "Pause autonomous handling until a human intervenes.",
