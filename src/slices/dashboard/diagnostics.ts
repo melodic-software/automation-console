@@ -1,4 +1,5 @@
 import type { RepoFleetStatus } from "../../shared/types.ts";
+import { renderCcarHealthCard } from "./ccar-health-card.ts";
 import { formatGroupedInt, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderOuterLoopDiagnosticsCard } from "./devex-renderer.ts";
@@ -344,7 +345,7 @@ export function renderDiagnosticsHub(vm: Model, q: Query): string {
           : collection(vm);
   const topVisuals =
     activeTab === "collection"
-      ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}${renderOuterLoopDiagnosticsCard(vm)}</div>${renderHarnessProblemsSection(vm, q)}`
+      ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}${renderOuterLoopDiagnosticsCard(vm)}${renderCcarHealthCard(vm.snapshot.ccarHealth)}</div>${renderHarnessProblemsSection(vm, q)}`
       : "";
   return `<div class="section-head"><div><h1>Diagnostics</h1><div class="badge-strip"><span class="muted">Collector health, traces, local worktrees, and data endpoints</span> ${scopeBadge}</div></div>${renderSubTabs("diagnostics", activeTab, q)}</div>${topVisuals}${renderListing(q, listing)}`;
 }

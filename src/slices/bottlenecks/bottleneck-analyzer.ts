@@ -243,7 +243,10 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
     collectPrAgeFindingsForSnap(snap, observedAt, draftPrKeys, findings);
   }
   collectBlockedPrFindings(fleet, draftPrKeys, findings);
-  findings.push(...buildWasteBottlenecks(kpiRollup, events), ...buildDevExBottlenecks(kpiRollup));
+  findings.push(
+    ...buildWasteBottlenecks(kpiRollup, events, snapshots),
+    ...buildDevExBottlenecks(kpiRollup),
+  );
   const harnessProblems = summarizeHarnessProblems(events);
   const harnessFinding = buildHarnessProblemsBottleneck(harnessProblems);
   if (harnessFinding) findings.push(harnessFinding);

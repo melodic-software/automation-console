@@ -11,7 +11,7 @@ export type HilExecFileImpl = (
   options: { readonly shell: false; readonly timeout?: number | undefined },
 ) => Promise<HilExecFileResult | undefined>;
 
-export const FIELD_LOOKUP_QUERY = `
+const FIELD_LOOKUP_QUERY = `
 query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     issue(number: $number) {
@@ -33,7 +33,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
 }
 `.trim();
 
-export const SET_FIELD_MUTATION = `
+const SET_FIELD_MUTATION = `
 mutation($issueId: ID!, $fieldId: ID!, $optionId: ID!) {
   setIssueFieldValue(
     input: {
@@ -129,7 +129,7 @@ function findSingleSelectOption(
   throw new Error(`Repository does not define single-select issue field "${fieldName}"`);
 }
 
-export function resolveIssueFieldTarget(
+function resolveIssueFieldTarget(
   repository: unknown,
   fieldName: string,
   optionValue: string,
@@ -146,7 +146,7 @@ export function resolveIssueFieldTarget(
   };
 }
 
-export function assertIssueFieldUpdated(data: unknown): void {
+function assertIssueFieldUpdated(data: unknown): void {
   const updatedId = asObj(asObj(asObj(data)?.setIssueFieldValue)?.issue)?.id;
   if (typeof updatedId !== "string" || !updatedId.trim()) {
     throw new Error("GitHub issue field update did not return an updated issue ID");
@@ -206,67 +206,62 @@ export function createTransportHilMutationClient(
   return Object.freeze(client);
 }
 
-export async function executeHilWorkflowDispatch(params: {
-  readonly repository: string;
-  readonly workflow: string;
-  readonly ref: string;
-  readonly inputs: Readonly<Record<string, string>>;
-  readonly mutationClient?: HilMutationClient | undefined;
-  readonly execImpl: HilExecFileImpl;
-  readonly timeoutMs: number;
-}): Promise<void> {
-  if (params.mutationClient) {
-    await params.mutationClient.dispatchWorkflow({
-      repository: params.repository,
-      workflow: params.workflow,
-      ref: params.ref,
-      inputs: params.inputs,
-    });
-    return;
+function parseGraphqlData(stdout: string): Record<string, unknown> | null {
+  const parsed = asObj(JSON.parse(stdout) as unknown);
+  if (Array.isArray(parsed?.errors) && parsed.errors.length > 0) {
+    const message = asObj(parsed.errors[0])?.message;
+    throw new Error(
+      (typeof message === "string" && message.trim()) || "GitHub GraphQL returned an error",
+    );
   }
-  const args: string[] = [
-    "workflow",
-    "run",
-    params.workflow,
-    "--repo",
-    params.repository,
-    "--ref",
-    params.ref,
-  ];
-  for (const [key, value] of Object.entries(params.inputs)) {
-    args.push("-f", `${key}=${value}`);
-  }
-  await params.execImpl("gh", args, { shell: false, timeout: params.timeoutMs });
+  return asObj(parsed?.data);
 }
 
-export async function executeHilLabelUpdate(params: {
-  readonly repository: string;
-  readonly targetKind: "issue" | "pull_request";
-  readonly targetNumber: number;
-  readonly action: "add-label" | "remove-label";
-  readonly label: string;
-  readonly mutationClient?: HilMutationClient | undefined;
-  readonly execImpl: HilExecFileImpl;
-  readonly timeoutMs: number;
-}): Promise<void> {
-  if (params.mutationClient) {
-    await params.mutationClient.updateLabel({
-      repository: params.repository,
-      targetKind: params.targetKind,
-      targetNumber: params.targetNumber,
-      action: params.action,
-      label: params.label,
-    });
-    return;
-  }
-  const args = [
-    params.targetKind === "issue" ? "issue" : "pr",
-    "edit",
-    String(params.targetNumber),
-    "--repo",
-    params.repository,
-    params.action === "add-label" ? "--add-label" : "--remove-label",
-    params.label,
-  ];
-  await params.execImpl("gh", args, { shell: false, timeout: params.timeoutMs });
+export function createGhHilMutationClient(
+  execImpl: HilExecFileImpl,
+  timeoutMs: number,
+): HilMutationClient {
+  const runGh = (args: readonly string[]): Promise<HilExecFileResult | undefined> =>
+    execImpl("gh", args, { shell: false, timeout: timeoutMs });
+  const runGraphql = async (
+    query: string,
+    fields: readonly string[],
+  ): Promise<Record<string, unknown> | null> => {
+    const result = await runGh(["api", "graphql", "-f", `query=${query}`, ...fields]);
+    return parseGraphqlData(result?.stdout ?? "{}");
+  };
+  const client: HilMutationClient = {
+    async dispatchWorkflow({ repository, workflow, ref, inputs }): Promise<void> {
+      const inputArgs = Object.entries(inputs).flatMap(([key, value]) => ["-f", `${key}=${value}`]);
+      await runGh(["workflow", "run", workflow, "--repo", repository, "--ref", ref, ...inputArgs]);
+    },
+
+    async updateLabel({ repository, targetKind, targetNumber, action, label }): Promise<void> {
+      const command = targetKind === "issue" ? "issue" : "pr";
+      await runGh([command, "edit", `${targetNumber}`, "--repo", repository, `--${action}`, label]);
+    },
+
+    async setIssueField({ repository, targetNumber, field, value }): Promise<void> {
+      const [owner, repo] = splitRepository(repository);
+      const lookup = await runGraphql(FIELD_LOOKUP_QUERY, [
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `repo=${repo}`,
+        "-F",
+        `number=${targetNumber}`,
+      ]);
+      const target = resolveIssueFieldTarget(lookup?.repository, field, value);
+      const updated = await runGraphql(SET_FIELD_MUTATION, [
+        "-f",
+        `issueId=${target.issueId}`,
+        "-f",
+        `fieldId=${target.fieldId}`,
+        "-f",
+        `optionId=${target.optionId}`,
+      ]);
+      assertIssueFieldUpdated(updated);
+    },
+  };
+  return Object.freeze(client);
 }

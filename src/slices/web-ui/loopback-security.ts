@@ -1,8 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type http from "node:http";
 
-export const ALLOWED_LOOPBACK_HOSTS = Object.freeze(["127.0.0.1", "::1"] as const);
-export const CONSOLE_TOKEN_HEADER = "x-console-token";
+import type { HttpErrorCode } from "./http-errors.ts";
+
+const CONSOLE_TOKEN_HEADER = "x-console-token";
 
 export function assertLoopbackHost(host: string): void {
   if (host !== "127.0.0.1" && host !== "::1") {
@@ -86,39 +87,51 @@ export function validateCsrfAndOrigin(
   headers: http.IncomingHttpHeaders,
   port: number,
   expectedToken: string,
-  fallbackToken?: string | null,
-): { readonly ok: true } | { readonly ok: false; readonly status: 403; readonly error: string } {
+):
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly status: 403;
+      readonly code: HttpErrorCode;
+      readonly error: string;
+    } {
   if (!isSameOriginRequest(headers, port)) {
     return {
       ok: false,
       status: 403,
+      code: "FORBIDDEN_ORIGIN",
       error: "Forbidden (cross-origin request)",
     };
   }
   const headerToken = readConsoleTokenHeader(headers);
-  if (headerToken.present) {
-    if (!headerToken.validShape || !verifyCsrfToken(expectedToken, headerToken.value)) {
-      return {
-        ok: false,
-        status: 403,
-        error: "Forbidden (invalid CSRF token)",
-      };
-    }
+  if (headerToken.validShape && verifyCsrfToken(expectedToken, headerToken.value)) {
     return { ok: true };
   }
-  if (!verifyCsrfToken(expectedToken, fallbackToken)) {
-    return {
-      ok: false,
-      status: 403,
-      error: "Forbidden (missing or invalid CSRF token)",
-    };
-  }
-  return { ok: true };
+  return {
+    ok: false,
+    status: 403,
+    code: "FORBIDDEN_CSRF",
+    error: headerToken.present
+      ? "Forbidden (invalid CSRF token)"
+      : "Forbidden (missing or invalid CSRF token)",
+  };
 }
 
 export type ReadBoundedBodyResult =
   | { readonly ok: true; readonly body: string }
-  | { readonly ok: false; readonly status: 400 | 413; readonly error: string };
+  | {
+      readonly ok: false;
+      readonly status: 400 | 413;
+      readonly code: HttpErrorCode;
+      readonly error: string;
+    };
+
+const BODY_TOO_LARGE = Object.freeze({
+  ok: false,
+  status: 413,
+  code: "PAYLOAD_TOO_LARGE",
+  error: "Payload Too Large",
+} as const);
 
 export function readBoundedBody(
   req: http.IncomingMessage,
@@ -128,24 +141,13 @@ export function readBoundedBody(
   if (typeof rawLength === "string" && /^\d+$/u.test(rawLength.trim())) {
     if (Number(rawLength.trim()) > maxBytes) {
       req.resume();
-      return Promise.resolve({
-        ok: false,
-        status: 413,
-        error: "Payload Too Large",
-      });
+      return Promise.resolve(BODY_TOO_LARGE);
     }
   }
 
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    let settled = false;
-
-    const finish = (result: ReadBoundedBodyResult): void => {
-      if (settled) return;
-      settled = true;
-      resolve(result);
-    };
 
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
@@ -153,20 +155,16 @@ export function readBoundedBody(
         chunks.push(chunk);
       } else {
         req.resume();
-        finish({ ok: false, status: 413, error: "Payload Too Large" });
+        resolve(BODY_TOO_LARGE);
       }
     });
 
     req.on("end", () => {
-      if (size > maxBytes) {
-        finish({ ok: false, status: 413, error: "Payload Too Large" });
-        return;
-      }
-      finish({ ok: true, body: Buffer.concat(chunks).toString("utf8") });
+      resolve({ ok: true, body: Buffer.concat(chunks).toString("utf8") });
     });
 
     req.on("error", () => {
-      finish({ ok: false, status: 400, error: "Invalid request stream" });
+      resolve({ ok: false, status: 400, code: "BAD_REQUEST", error: "Invalid request stream" });
     });
   });
 }

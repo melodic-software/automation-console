@@ -1,5 +1,6 @@
 import { sanitizeCredentialToken } from "./kpi-types.ts";
-import { sanitizeEntityPair } from "./telemetry-entity.ts";
+import { isSpendCategory } from "./taxonomy-resolver.ts";
+import { resolveCostSource, sanitizeEntityPair } from "./telemetry-entity.ts";
 import {
   asObj,
   freezeCompactRecord,
@@ -200,9 +201,7 @@ function resolveSpanSpendCategory(
   lane: string,
 ): "automation" | "evals" | "maintenance" | undefined {
   const explicit = readAttrStr(attrs, "automation.spend_category");
-  if (explicit === "automation" || explicit === "evals" || explicit === "maintenance") {
-    return explicit;
-  }
+  if (isSpendCategory(explicit)) return explicit;
   return inferSpendCategory({}, lane);
 }
 
@@ -296,9 +295,10 @@ function buildCandidateFromSpan(
     maxTurns,
     models,
     costUsd,
-    costSource:
-      readAttrStr(attrs, "automation.cost_source", "gen_ai.usage.cost_source") ??
-      (credentialKind === "oauth-token" ? "subscription-included" : undefined),
+    costSource: resolveCostSource(
+      readAttrStr(attrs, "automation.cost_source", "gen_ai.usage.cost_source"),
+      credentialKind,
+    ),
     entityKind: entity.entityKind,
     entityId: entity.entityId,
     headSha: readAttrStr(attrs, "automation.head_sha", "vcs.change.head_sha"),

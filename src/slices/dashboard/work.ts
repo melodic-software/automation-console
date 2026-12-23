@@ -1,3 +1,4 @@
+import { trimTrailingSlashes } from "../../shared/guards.ts";
 import type { BottleneckFinding, PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import {
   mainBranch,
@@ -5,7 +6,13 @@ import {
   renderPullsTabViz,
   slowChecks,
 } from "./checks-view.ts";
-import { categoryLabel, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
+import {
+  categoryLabel,
+  renderTimeTag,
+  statusBadgeLabel,
+  stripGraphqlNodeIds,
+  truncateOnBoundary,
+} from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { attributedRepository, inScope, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
@@ -43,7 +50,7 @@ export function alertTitle(a: BottleneckFinding): string {
   if (a.category === "tokens" && a.id === "kpi-max-turns") {
     return `${a.metricValue} runs reached the turn limit`;
   }
-  return a.summary.length > 90 ? `${a.summary.slice(0, 87)}…` : a.summary;
+  return truncateOnBoundary(stripGraphqlNodeIds(a.summary), 90);
 }
 
 function buildAlertLinks(q: Query, a: BottleneckFinding, repo: string): string {
@@ -79,7 +86,7 @@ function buildAlertRow(vm: Model, q: Query, a: BottleneckFinding): Row {
     filter: a.severity,
     group: categoryLabel(a.category),
     fields: {
-      Finding: a.summary,
+      Finding: stripGraphqlNodeIds(a.summary),
       Scope: repo || "Fleet",
       "Category ID": a.category,
       ID: a.id,
@@ -110,7 +117,7 @@ const TIER_HUMAN_LABELS: Readonly<Record<string, string>> = Object.freeze({
 
 function buildPrUrl(repo: string, prNumber: number, webBaseUrl?: string): string | null {
   if (!/^[^/\s]+\/[^/\s]+$/u.test(repo)) return null;
-  const base = (webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
+  const base = trimTrailingSlashes(webBaseUrl?.trim() || "https://github.com");
   return sanitizeExternalHref(`${base}/${repo}/pull/${prNumber}`);
 }
 
@@ -161,10 +168,7 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
 } {
   if (v.status === "BLOCKED") {
     const reasons = v.reasons ?? [];
-    const first = (reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier).replace(
-      /\bPRRT_[A-Za-z0-9_-]+\s+/gu,
-      "",
-    );
+    const first = stripGraphqlNodeIds(reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier);
     return {
       status: "Blocked",
       tone: "danger",

@@ -24,6 +24,21 @@ function settingsForm(q: Query, body: string, csrfToken?: string): string {
   return `<form method="post" action="/settings" class="stack-sm"><input type="hidden" name="return" value="${url(q)}">${csrfField}${body}</form>`;
 }
 
+const ISO_TIMESTAMP_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/gu;
+
+function formatBannerMessage(message: string): string {
+  let result = "";
+  let lastIdx = 0;
+  for (const match of message.matchAll(ISO_TIMESTAMP_RE)) {
+    const start = match.index ?? 0;
+    result += esc(message.slice(lastIdx, start));
+    result += renderTimeTag(match[0]);
+    lastIdx = start + match[0].length;
+  }
+  result += esc(message.slice(lastIdx));
+  return result;
+}
+
 export function collectionBanner(vm: Model, q: Query, csrfToken?: string): string {
   const c = vm.collection;
   if (!c || c.state === "active") return "";
@@ -35,7 +50,7 @@ export function collectionBanner(vm: Model, q: Query, csrfToken?: string): strin
   const title = isBudget ? "Paused: GitHub API budget reserve" : "Collection paused";
   const tone: MetricTone = isBudget ? "danger" : "warn";
   const action = isBudget ? "" : settingsForm(q, RESUME_BUTTON, csrfToken);
-  return `<section class="collection-banner" role="status" aria-label="${esc(title)}" data-collection="${c.state}">${renderBadge(title, tone)}<p class="prose">${esc(c.message)}${age}</p>${action}</section>`;
+  return `<section class="collection-banner" role="status" aria-label="${esc(title)}" data-collection="${c.state}">${renderBadge(title, tone)}<p class="prose">${formatBannerMessage(c.message)}${age}</p>${action}</section>`;
 }
 
 function renderBudgetSummary(vm: Model): string {

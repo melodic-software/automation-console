@@ -86,10 +86,13 @@ function buildMetricCards(
   const reposWithReadyIssues = rows.filter((r) => r.openReadyIssues > 0).length;
   const defaults = rows.filter((r) => r.defaultLimit).length;
   const readyValue = incomplete ? (ready > 0 ? `≥${ready}` : "Unknown") : ready;
+  const draftPrs = Math.max(0, openPrs - activeWip);
   const limitDetail =
     defaults > 0
-      ? `Includes drafts · ${pluralize(defaults, "default limit")}`
-      : "Open PRs include drafts";
+      ? `Excludes drafts · ${pluralize(defaults, "default limit")}`
+      : draftPrs > 0
+        ? `Excludes ${pluralize(draftPrs, "draft")}`
+        : "Active non-draft PRs";
 
   const prBar = renderDistributionBarSvg({
     segments: [

@@ -48,7 +48,14 @@ function buildRepoFilters(r: RepoFleetStatus, over: boolean): string[] {
 
 function repoCoverageText(r: RepoFleetStatus): string {
   if (r.stale) return "Stale";
-  return r.gaps?.map((g) => g.reason).join(" · ") || "No gaps reported";
+  if (!r.gaps?.length) return "No gaps reported";
+  const counts = new Map<string, number>();
+  for (const gap of r.gaps) {
+    counts.set(gap.reason, (counts.get(gap.reason) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([reason, count]) => (count > 1 ? `${reason} (${count} PRs)` : reason))
+    .join(" · ");
 }
 
 function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
@@ -232,7 +239,7 @@ function configuration(vm: Model, q: Query): Listing {
             badge(cfg.label, cfg.tone),
             configType(c),
             rawCell(renderStageCoveragePills(c), c.enabledStages.join(" ")),
-            c.runnerDefault,
+            rawCell(`<span class="runner-cell">${esc(c.runnerDefault)}</span>`, c.runnerDefault),
           ],
           fields: {
             Repository: c.repository,

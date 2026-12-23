@@ -199,6 +199,8 @@ export const COMPONENTS_CSS = `
 
   .warning, .empty-state { padding: var(--space-4); border: var(--border-w) solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--highlight-inset); }
   .warning { border-color: var(--tone-danger); background: var(--tone-danger-bg); }
+  .warning-partial { border-color: var(--tone-warn); background: var(--tone-warn-bg); }
+  .runner-cell { white-space: nowrap; }
   .collection-banner {
     display: flex;
     flex-wrap: wrap;

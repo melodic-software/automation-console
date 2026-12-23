@@ -255,3 +255,99 @@ test("Delivery hub renders DevEx & outer loop sub-tab and deriveOuterLoopAdoptio
     "claude-opus-5-6",
   ]);
 });
+
+test("dashboard polish: partial warning tone, banner time formatting, PR age label, and clean alert titles", async () => {
+  const { categoryLabel } = await import("./copy-vocabulary.ts");
+  const { alertTitle } = await import("./work.ts");
+  const { collectionBanner } = await import("./collection-banner.ts");
+  const { parseQuery } = await import("./query.ts");
+  const { renderMonitor } = await import("./index.ts");
+
+  assert.equal(categoryLabel("pr-age"), "PR age");
+  assert.equal(
+    alertTitle({
+      id: "b1",
+      category: "pr-blocker",
+      severity: "high",
+      repository: "org/app",
+      summary: "PR #5 blocked on review: unresolved thread PRRT_kwDOTCB_B87IPuSo on src/index.ts",
+      metricValue: 1,
+    }),
+    "PR #5 blocked on review: unresolved thread on src/index.ts",
+  );
+  const longAlert = alertTitle({
+    id: "b2",
+    category: "harness-problems",
+    severity: "high",
+    repository: "fleet",
+    summary:
+      "74 harness problem(s) reported across 38 run(s); repos: melodic-software/.github, melodic-software/agent-prompts, melodic-software/automation-console",
+    metricValue: 74,
+  });
+  assert.doesNotMatch(longAlert, /melod…$/u);
+  assert.ok(longAlert.endsWith("…"));
+
+  const status = computeFleetStatus([], { observedAt: "2026-12-23T20:00:00Z" });
+  const partialStatus = {
+    ...status,
+    repositories: [
+      {
+        repository: "org/app",
+        prCount: 2,
+        readyCount: 0,
+        waitingCount: 1,
+        blockedCount: 1,
+        activeWipSlots: 1,
+        maxConcurrent: 3,
+        defaultLimit: false,
+        openReadyIssues: 0,
+        frontierPr: null,
+        ownerGatePendingPrs: [],
+        ciRegressions: [],
+        verdicts: [],
+        observedAt: "2026-12-23T20:00:00Z",
+        gaps: [
+          { source: "Checks", pr: 1, reason: "Only 100 commit status contexts observed" },
+          { source: "Checks", pr: 2, reason: "Only 100 commit status contexts observed" },
+        ],
+      },
+    ],
+    summary: { ...status.summary, repoCount: 1, totalPrs: 2 },
+  };
+  const vm = buildDashboardViewModel(
+    {
+      status: partialStatus,
+      bottlenecks: analyzeBottlenecks({ observedAt: "2026-12-23T20:00:00Z" }),
+      traces: queryTraces([], { observedAt: "2026-12-23T20:00:00Z" }),
+      collector: {
+        discoveryMode: "org",
+        pollIntervalMs: 300000,
+        tokenSource: "env",
+        cycleCount: 1,
+        errors: [],
+        completedAt: "2026-12-23T19:55:00Z",
+        collection: {
+          pollIntervalMs: 300000,
+          budgetReserve: 2000,
+          source: "config",
+          state: "budget-reserve",
+          enabled: true,
+          message:
+            "GitHub API budget reserve: 310 of 5000 graphql requests left, below the reserve of 2000. Collection resumes after 2026-12-23T20:50:41.000Z.",
+          resumeAt: "2026-12-23T20:50:41.000Z",
+        },
+      },
+    },
+    { generatedAt: "2026-12-23T20:00:00Z" },
+  );
+  const overviewHtml = renderMonitor(vm, new URLSearchParams());
+  assert.match(overviewHtml, /class="warning warning-partial"/u);
+  assert.match(
+    overviewHtml,
+    /Partial data · app \(Only 100 commit status contexts observed \(2 PRs\)\)/u,
+  );
+  assert.match(overviewHtml, /Excludes 1 draft/u);
+
+  const bannerHtml = collectionBanner(vm, parseQuery(new URLSearchParams(), vm.theme));
+  assert.match(bannerHtml, /<time datetime="2026-12-23T20:50:41\.000Z"/u);
+});
