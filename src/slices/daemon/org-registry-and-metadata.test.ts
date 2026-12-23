@@ -183,7 +183,7 @@ test("RepoMetadataProvider discovers /actions/workflows + /labels and drives zer
       hasAutomationConfig: true,
       configValid: true,
       configError: null,
-      enabledStages: ["work-implementation"],
+      enabledStages: [],
       disabledStages: ["work-triage"],
       explicitEnabledStages: [],
       conwipEnabled: false,
@@ -203,6 +203,65 @@ test("RepoMetadataProvider discovers /actions/workflows + /labels and drives zer
     false,
     "disabledStages must suppress polling discovered stage workflow",
   );
+});
+
+async function listPolledWorkflowFiles(
+  config: Record<string, unknown>,
+  discoveredFiles: readonly string[] = [],
+): Promise<ReadonlySet<string>> {
+  const polled = new Set<string>();
+  const client = createGitHubEtagClient({
+    token: "tok",
+    fetchImpl: async (url) => {
+      const { pathname, searchParams } = new URL(String(url));
+      if (pathname.endsWith("/actions/workflows")) {
+        const workflows = discoveredFiles.map((file) => ({ path: `.github/workflows/${file}` }));
+        return Response.json({ workflows });
+      }
+      const file = /\/actions\/workflows\/([^/]+)\/runs$/u.exec(pathname)?.[1];
+      if (file && !searchParams.has("branch")) polled.add(file);
+      return Response.json({ workflow_runs: [] });
+    },
+  });
+  const target = { owner: "acme", repo: "app" };
+  const repoKey = "acme/app";
+  await collectRepoWorkflowRunsWithTiming({
+    client,
+    ...target,
+    repoKey,
+    convention: summarizeAutomationConfig(repoKey, JSON.stringify({ schemaVersion: 1, ...config }))
+      .summary,
+    ...(discoveredFiles.length > 0
+      ? { repoMetadata: await createRepoMetadataProvider(client).loadRepoMetadata(target) }
+      : {}),
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-20T12:00:00Z",
+  });
+  return polled;
+}
+
+test("stage polling follows every enabled stage, not only the stages a repository declares", async () => {
+  const effortOnly = { execution: { stages: { "code-review": { effort: "low" } } } };
+  const triageOff = { ...effortOnly, stages: { "work-triage": { enabled: false } } };
+  const invalidWithTriageOff = {
+    schemaVersion: "invalid",
+    stages: { "work-triage": { enabled: false } },
+  };
+
+  const callers = ["on-issue-triage.yml", "on-triage-explore.yml"];
+  const unlistedCallers = ["on-triage.yml", "on-prototype-issue.yml"];
+  for (const [config, discovered, expected] of [
+    [effortOnly, [], ["triage-work-item.yml", "explore.yml", "research.yml"]],
+    [triageOff, [], ["explore.yml", "research.yml"]],
+    [invalidWithTriageOff, [], ["explore.yml", "research.yml"]],
+    [effortOnly, callers, callers],
+    [triageOff, callers, ["on-triage-explore.yml"]],
+    [{}, unlistedCallers, unlistedCallers],
+    [effortOnly, unlistedCallers, []],
+  ] as const) {
+    assert.deepEqual(await listPolledWorkflowFiles(config, discovered), new Set(expected));
+  }
 });
 
 test("summarizeAutomationConfig excludes non-review pipeline stages like diff-partitioning from configuredReviewers", () => {
