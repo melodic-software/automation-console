@@ -1,8 +1,3 @@
-/**
- * Persisted 0ms OTel timing backfill and last-known-good closed-PR/workflow-run
- * carry-forward helpers for `telemetry-collector.ts`.
- */
-
 import { extractOtlpSpanOutcomes } from "../../shared/otlp-span-outcomes.ts";
 import type { MonitoredRepoConfig } from "../../shared/types.ts";
 import type { CachedArtifactEntry } from "./artifact-disk-cache.ts";

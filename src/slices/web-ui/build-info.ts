@@ -1,9 +1,3 @@
-/**
- * Lightweight, read-only Git build provenance reader for `slices/web-ui`.
- * Reads `.git/HEAD` directly (no git subprocess) to surface the booted commit SHA,
- * current on-disk HEAD commit SHA, server start time, and staleness status.
- */
-
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
