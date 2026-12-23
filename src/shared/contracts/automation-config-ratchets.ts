@@ -4,11 +4,12 @@
  */
 
 import {
-  isPlainObject,
+  expectObject,
   type RatchetEnforcementMode,
   type RatchetMode,
   type Rejection,
   type ResolvedAutomationConfig,
+  readBoundedInt,
   readOptBool,
   readOptEnum,
   readOptInt,
@@ -44,6 +45,19 @@ const KNOWN_RATCHET_KEYS = new Set([
   "banLegacyGithubJs",
   "contextBudgetsKb",
 ]);
+const EXTRA_MODE_KEYS = [
+  "banEnvScripts",
+  "zeroWorkflowComments",
+  "requireJobTimeout",
+  "requireShaPins",
+  "banLegacyGithubJs",
+] as const;
+const EXTRA_INT_LIMITS = [
+  ["maxIfOperators", 50],
+  ["maxWorkflowInputs", 50],
+  ["maxActionInputs", 50],
+  ["maxWorkflowLines", 2000],
+] as const;
 
 function parseRatchetModeVal(
   raw: Readonly<Record<string, unknown>>,
@@ -51,8 +65,8 @@ function parseRatchetModeVal(
   fallback: RatchetMode,
   rejections: Rejection[],
 ): RatchetMode {
-  if (!(key in raw) || raw[key] === undefined) return fallback;
   const v = raw[key];
+  if (v === undefined) return fallback;
   if (typeof v === "boolean") return v ? "error" : "off";
   if (typeof v === "string") {
     return readOptEnum(v, RATCHET_MODES, `checks.ratchets.${key}`, rejections) ?? fallback;
@@ -71,14 +85,7 @@ function parseContextBudgetsKb(
   rejections: Rejection[],
 ): Readonly<Record<string, number>> {
   if (raw === undefined) return fallback;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.ratchets.contextBudgetsKb",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return fallback;
-  }
+  if (!expectObject(raw, "checks.ratchets.contextBudgetsKb", rejections)) return fallback;
   const parsed: Record<string, number> = {};
   for (const [key, value] of Object.entries(raw)) {
     if (
@@ -105,14 +112,7 @@ function parseMaxWorkflowInputsByFile(
   rejections: Rejection[],
 ): Readonly<Record<string, number>> | undefined {
   if (raw === undefined) return undefined;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.ratchets.maxWorkflowInputsByFile",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return undefined;
-  }
+  if (!expectObject(raw, "checks.ratchets.maxWorkflowInputsByFile", rejections)) return undefined;
   const parsed: Record<string, number> = {};
   for (const [key, value] of Object.entries(raw)) {
     if (!WORKFLOW_PATH_RE.test(key)) {
@@ -136,6 +136,48 @@ function parseMaxWorkflowInputsByFile(
   return parsed;
 }
 
+function rejectUnknownRatchetKeys(
+  raw: Readonly<Record<string, unknown>>,
+  rejections: Rejection[],
+): void {
+  for (const k of Object.keys(raw)) {
+    if (KNOWN_RATCHET_KEYS.has(k)) continue;
+    rejections.push({
+      path: `checks.ratchets.${k}`,
+      message: `Unknown ratchet key "${k}"`,
+      code: "unknown-ratchet-key",
+    });
+  }
+}
+
+function parseEnforcementMode(
+  raw: unknown,
+  rejections: Rejection[],
+): RatchetEnforcementMode | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw === "string") {
+    return readOptEnum(raw, RATCHET_ENFORCEMENT_MODES, "checks.ratchets.mode", rejections);
+  }
+  rejections.push({
+    path: "checks.ratchets.mode",
+    message: 'Expected "auto", "enforcing", or "advisory"',
+    code: "invalid-enum",
+  });
+  return undefined;
+}
+
+function parseExtraInts(
+  raw: Readonly<Record<string, unknown>>,
+  rejections: Rejection[],
+): Partial<Record<(typeof EXTRA_INT_LIMITS)[number][0], number>> {
+  const parsed: Partial<Record<(typeof EXTRA_INT_LIMITS)[number][0], number>> = {};
+  for (const [k, max] of EXTRA_INT_LIMITS) {
+    const val = readBoundedInt(raw, k, "checks.ratchets", rejections, { min: 0, max });
+    if (val !== undefined) parsed[k] = val;
+  }
+  return parsed;
+}
+
 export function parseRatchetsSection(
   raw: unknown,
   fallback: ResolvedAutomationConfig["checks"]["ratchets"],
@@ -143,54 +185,11 @@ export function parseRatchetsSection(
   strict = true,
 ): ResolvedAutomationConfig["checks"]["ratchets"] {
   if (raw === undefined) return fallback;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.ratchets",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return fallback;
-  }
-  if (strict) {
-    for (const k of Object.keys(raw)) {
-      if (!KNOWN_RATCHET_KEYS.has(k)) {
-        rejections.push({
-          path: `checks.ratchets.${k}`,
-          message: `Unknown ratchet key "${k}"`,
-          code: "unknown-ratchet-key",
-        });
-      }
-    }
-  }
-  let mode: RatchetEnforcementMode | undefined;
-  if (raw.mode !== undefined) {
-    if (typeof raw.mode === "string") {
-      mode = readOptEnum(raw.mode, RATCHET_ENFORCEMENT_MODES, "checks.ratchets.mode", rejections);
-    } else {
-      rejections.push({
-        path: "checks.ratchets.mode",
-        message: 'Expected "auto", "enforcing", or "advisory"',
-        code: "invalid-enum",
-      });
-    }
-  }
-  const extraModes: Partial<
-    Record<
-      | "banEnvScripts"
-      | "zeroWorkflowComments"
-      | "requireJobTimeout"
-      | "requireShaPins"
-      | "banLegacyGithubJs",
-      RatchetMode
-    >
-  > = {};
-  for (const k of [
-    "banEnvScripts",
-    "zeroWorkflowComments",
-    "requireJobTimeout",
-    "requireShaPins",
-    "banLegacyGithubJs",
-  ] as const) {
+  if (!expectObject(raw, "checks.ratchets", rejections)) return fallback;
+  if (strict) rejectUnknownRatchetKeys(raw, rejections);
+  const mode = parseEnforcementMode(raw.mode, rejections);
+  const extraModes: Partial<Record<(typeof EXTRA_MODE_KEYS)[number], RatchetMode>> = {};
+  for (const k of EXTRA_MODE_KEYS) {
     if (raw[k] !== undefined) {
       extraModes[k] = parseRatchetModeVal(raw, k, "error", rejections);
     }
@@ -199,28 +198,7 @@ export function parseRatchetsSection(
     raw.maxWorkflowInputsByFile,
     rejections,
   );
-  const extraInts: Partial<
-    Record<"maxIfOperators" | "maxWorkflowInputs" | "maxActionInputs" | "maxWorkflowLines", number>
-  > = {};
-  for (const [k, max] of [
-    ["maxIfOperators", 50],
-    ["maxWorkflowInputs", 50],
-    ["maxActionInputs", 50],
-    ["maxWorkflowLines", 2000],
-  ] as const) {
-    const val = readOptInt(raw, k, "checks.ratchets", rejections, 0);
-    if (val !== undefined) {
-      if (val > max) {
-        rejections.push({
-          path: `checks.ratchets.${k}`,
-          message: `Expected integer <= ${max}`,
-          code: "invalid-integer",
-        });
-      } else {
-        extraInts[k] = val;
-      }
-    }
-  }
+  const extraInts = parseExtraInts(raw, rejections);
   const requireShaPinsStrict = readOptBool(
     raw,
     "requireShaPinsStrict",

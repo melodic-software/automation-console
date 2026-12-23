@@ -7,12 +7,14 @@ import { compactObject } from "../guards.ts";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./automation-config-defaults.ts";
 import { parseMcpServers, parseSpecializedStageFields } from "./automation-config-extensions.ts";
 import {
+  expectObject,
   isPlainObject,
   type McpServerConfig,
   type Rejection,
   type ResolvedAutomationConfig,
   readOptBool,
   readOptEnum,
+  readOptEnumField,
   readOptInt,
   readOptStr,
   readOptStrArr,
@@ -21,14 +23,7 @@ import {
   type StagePolicyEntry,
   type StageProfileConfig,
 } from "./automation-config-types.ts";
-import {
-  EFFORT_LEVELS,
-  type EffortLevel,
-  HARNESS_IDS,
-  type HarnessId,
-  WORK_TYPES,
-  type WorkType,
-} from "./domain-values.ts";
+import { EFFORT_LEVELS, HARNESS_IDS, type HarnessId, WORK_TYPES } from "./domain-values.ts";
 
 const STAGE_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   specVerify: "spec-verify",
@@ -60,12 +55,7 @@ function resolveStageEnablement(
   rejections: Rejection[],
 ): { readonly enabled: boolean | undefined; readonly mode: StageMode | undefined } {
   const explicitEnabled = readOptBool(rawStage, "enabled", path, rejections);
-  const explicitMode = readOptEnum(
-    readOptStr(rawStage, "mode", path, rejections),
-    STAGE_MODES,
-    `${path}.mode`,
-    rejections,
-  );
+  const explicitMode = readOptEnumField(rawStage, "mode", STAGE_MODES, path, rejections);
   let enabled = explicitEnabled ?? base.enabled;
   if (explicitEnabled === undefined && explicitMode === "off") enabled = false;
   else if (explicitEnabled === undefined && explicitMode !== undefined && base.mode === "off") {
@@ -82,25 +72,14 @@ function parseStageProfile(
   rejections: Rejection[],
 ): StageProfileConfig | undefined {
   if (rawProfile === undefined) return baseProfile;
-  if (!isPlainObject(rawProfile)) {
-    rejections.push({
-      path: `${path}.profile`,
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return baseProfile;
-  }
+  if (!expectObject(rawProfile, `${path}.profile`, rejections)) return baseProfile;
   const workType =
-    readOptEnum(
-      readOptStr(rawProfile, "workType", `${path}.profile`, rejections),
-      WORK_TYPES,
-      `${path}.profile.workType`,
-      rejections,
-    ) ?? baseProfile?.workType;
+    readOptEnumField(rawProfile, "workType", WORK_TYPES, `${path}.profile`, rejections) ??
+    baseProfile?.workType;
   const workload =
     readOptStr(rawProfile, "workload", `${path}.profile`, rejections) ?? baseProfile?.workload;
   return {
-    ...(workType === undefined ? {} : { workType: workType as WorkType }),
+    ...(workType === undefined ? {} : { workType }),
     ...(workload === undefined ? {} : { workload }),
   };
 }
@@ -118,19 +97,9 @@ function parseSingleStage(
   }
   const { enabled, mode } = resolveStageEnablement(rawStage, base, path, rejections);
   const harness =
-    readOptEnum(
-      readOptStr(rawStage, "harness", path, rejections),
-      HARNESS_IDS,
-      `${path}.harness`,
-      rejections,
-    ) ?? base.harness;
+    readOptEnumField(rawStage, "harness", HARNESS_IDS, path, rejections) ?? base.harness;
   const effort =
-    readOptEnum(
-      readOptStr(rawStage, "effort", path, rejections),
-      EFFORT_LEVELS,
-      `${path}.effort`,
-      rejections,
-    ) ?? base.effort;
+    readOptEnumField(rawStage, "effort", EFFORT_LEVELS, path, rejections) ?? base.effort;
   const profile = parseStageProfile(rawStage.profile, base.profile, path, rejections);
   const provider = readOptStr(rawStage, "provider", path, rejections) ?? base.provider;
   const command = readOptStrArr(rawStage, "command", path, rejections) ?? base.command;
@@ -151,12 +120,12 @@ function parseSingleStage(
 
   return compactObject({
     enabled,
-    harness: harness as HarnessId | undefined,
+    harness,
     provider,
     profile,
     command,
     model,
-    effort: effort as EffortLevel | undefined,
+    effort,
     maxTurns,
     prompt,
     mode,
@@ -181,14 +150,7 @@ function mergeStageMapEntries(
   rejections: Rejection[],
 ): void {
   if (mapVal === undefined) return;
-  if (!isPlainObject(mapVal)) {
-    rejections.push({
-      path: "execution.stages",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return;
-  }
+  if (!expectObject(mapVal, "execution.stages", rejections)) return;
   for (const [id, val] of Object.entries(mapVal)) {
     const cid = normalizeStageKey(id);
     explicitExecStages.add(cid);
@@ -204,12 +166,8 @@ function parseExecutionObject(
 ): ParsedExecutionFields {
   const dExec = DEFAULT_AUTOMATION_CONFIG.execution;
   const defaultHarness =
-    readOptEnum(
-      readOptStr(rawExec, "defaultHarness", "execution", rejections),
-      HARNESS_IDS,
-      "execution.defaultHarness",
-      rejections,
-    ) ?? dExec.defaultHarness;
+    readOptEnumField(rawExec, "defaultHarness", HARNESS_IDS, "execution", rejections) ??
+    dExec.defaultHarness;
   const hRaw = readOptStrArr(rawExec, "harnesses", "execution", rejections);
   const harnesses =
     hRaw === undefined
@@ -258,10 +216,7 @@ function applyTopLevelStages(
   rejections: Rejection[],
 ): void {
   if (rawStages === undefined) return;
-  if (!isPlainObject(rawStages)) {
-    rejections.push({ path: "stages", message: "Expected object", code: "invalid-object" });
-    return;
-  }
+  if (!expectObject(rawStages, "stages", rejections)) return;
   for (const [id, val] of Object.entries(rawStages)) {
     const cid = normalizeStageKey(id);
     const parsed = parseSingleStage(id, val, executionStages[cid] ?? {}, rejections);
@@ -291,17 +246,14 @@ export function parseExecutionAndStages(
   };
 
   if (rawExec !== undefined) {
-    if (isPlainObject(rawExec)) {
+    if (expectObject(rawExec, "execution", rejections)) {
       execFields = parseExecutionObject(rawExec, executionStages, explicitExecStages, rejections);
-    } else {
-      rejections.push({ path: "execution", message: "Expected object", code: "invalid-object" });
     }
   }
 
   const policyStages: Record<string, StagePolicyEntry> = { ...DEFAULT_AUTOMATION_CONFIG.stages };
   const explicitPolicyStages: Record<string, StagePolicyEntry> = {};
-  for (const [id, execCfg] of Object.entries(executionStages)) {
-    const cid = normalizeStageKey(id);
+  for (const [cid, execCfg] of Object.entries(executionStages)) {
     const entry = buildPolicyEntry(
       policyStages[cid] ?? { enabled: true },
       execCfg,

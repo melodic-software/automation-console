@@ -4,7 +4,10 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { isPlainObject } from "../guards.ts";
 import {
+  type BlockedPr,
+  type BlockerTier,
   BoundaryParseError,
   type CheckRunIR,
   type CiClean,
@@ -16,17 +19,15 @@ import {
 } from "./pr-types.ts";
 
 const CLEAN_STATES = new Set(["SUCCESS", "SKIPPED", "NEUTRAL"]);
-const TIER_EXIT_CODE: Readonly<
-  Record<"conflicts" | "threads" | "ci" | "merge-gate", 2 | 3 | 4 | 5>
-> = Object.freeze({
+const TIER_EXIT_CODE: Readonly<Record<BlockerTier, BlockedPr["exitCode"]>> = Object.freeze({
   conflicts: 2,
   threads: 3,
   ci: 4,
   "merge-gate": 5,
 });
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function firstString(...values: readonly unknown[]): string | undefined {
+  return values.find((value) => typeof value === "string");
 }
 
 function normalizeCheckState(rawState: unknown): CheckRunIR["state"] {
@@ -52,7 +53,7 @@ function parseChecks(rawChecks: unknown): readonly CheckRunIR[] {
   if (!Array.isArray(rawChecks)) return [];
   const result: CheckRunIR[] = [];
   for (const item of rawChecks) {
-    if (!isRecord(item) || typeof item.name !== "string") continue;
+    if (!isPlainObject(item) || typeof item.name !== "string") continue;
     const kind: CheckRunIR["kind"] =
       item.kind === "code-review-gate" ? "code-review-gate" : "check";
     const state = normalizeCheckState(item.state ?? item.conclusion ?? item.status);
@@ -71,7 +72,7 @@ function parseReviewThreads(rawThreads: unknown): readonly ReviewThreadIR[] {
   if (!Array.isArray(rawThreads)) return [];
   const result: ReviewThreadIR[] = [];
   for (const item of rawThreads) {
-    if (!isRecord(item) || item.id === undefined) continue;
+    if (!isPlainObject(item) || item.id === undefined) continue;
     const resolved = Boolean(item.resolved ?? item.isResolved);
     const outdated = Boolean(item.outdated ?? item.isOutdated);
     const path = typeof item.path === "string" ? item.path : undefined;
@@ -110,7 +111,7 @@ function normalizeReviewDecision(rawDecision: unknown): PrSnapshotIR["reviewDeci
  * `PrSnapshotIR`, raising `BoundaryParseError` on missing identifiers.
  */
 export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
-  if (!isRecord(raw)) {
+  if (!isPlainObject(raw)) {
     throw new BoundaryParseError("Pull request payload must be an object");
   }
   const number = raw.number;
@@ -118,24 +119,12 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
     throw new BoundaryParseError("Pull request payload requires positive integer number");
   }
   const headSha =
-    typeof raw.headSha === "string"
-      ? raw.headSha
-      : typeof raw.headRefOid === "string"
-        ? raw.headRefOid
-        : isRecord(raw.head) && typeof raw.head.sha === "string"
-          ? raw.head.sha
-          : "";
+    firstString(raw.headSha, raw.headRefOid, isPlainObject(raw.head) && raw.head.sha) ?? "";
   if (headSha.trim().length === 0) {
     throw new BoundaryParseError("Pull request payload requires headSha");
   }
   const baseRef =
-    typeof raw.baseRef === "string"
-      ? raw.baseRef
-      : typeof raw.baseRefName === "string"
-        ? raw.baseRefName
-        : isRecord(raw.base) && typeof raw.base.ref === "string"
-          ? raw.base.ref
-          : "main";
+    firstString(raw.baseRef, raw.baseRefName, isPlainObject(raw.base) && raw.base.ref) ?? "main";
 
   return {
     number,
@@ -154,7 +143,7 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
 
 function blockedVerdict(
   pr: PrSnapshotIR,
-  tier: "conflicts" | "threads" | "ci" | "merge-gate",
+  tier: BlockerTier,
   reasons: readonly string[],
 ): PrVerdict {
   return Object.freeze({
@@ -273,13 +262,7 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
  */
 export function evaluateStackFrontier(stack: readonly PrSnapshotIR[]): StackFrontierVerdict {
   const verdicts = stack.map(evaluatePrReadiness);
-  let frontierPr: number | null = null;
-  for (const verdict of verdicts) {
-    if (verdict.status !== "READY") {
-      frontierPr = verdict.number;
-      break;
-    }
-  }
+  const frontierPr = verdicts.find((verdict) => verdict.status !== "READY")?.number ?? null;
   return Object.freeze({
     frontierPr,
     verdicts: Object.freeze(verdicts),

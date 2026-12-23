@@ -11,11 +11,13 @@ import {
 } from "./automation-config-extensions.ts";
 import { parseRatchetsSection } from "./automation-config-ratchets.ts";
 import {
+  expectObject,
   isPlainObject,
   type Rejection,
   type ResolvedAutomationConfig,
   readOptBool,
   readOptEnum,
+  readOptEnumField,
   readOptStr,
   readOptStrArr,
 } from "./automation-config-types.ts";
@@ -37,14 +39,7 @@ function readStringMap(
   rejections: Rejection[],
 ): Readonly<Record<string, string>> {
   if (raw === undefined) return fallback;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path,
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return fallback;
-  }
+  if (!expectObject(raw, path, rejections)) return fallback;
   const map: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw)) {
     if (typeof v === "string") map[k] = v;
@@ -65,14 +60,7 @@ function parseCredentialModes(
 ): Record<string, AuthMode> {
   const credentialModes: Record<string, AuthMode> = { ...defaults };
   if (raw === undefined) return credentialModes;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "secrets.credentialModes",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return credentialModes;
-  }
+  if (!expectObject(raw, "secrets.credentialModes", rejections)) return credentialModes;
   for (const [k, v] of Object.entries(raw)) {
     const mode = readOptEnum(
       typeof v === "string" ? v : String(v),
@@ -91,21 +79,9 @@ export function parseSecretsSeam(
 ): ResolvedAutomationConfig["secrets"] {
   const d = DEFAULT_AUTOMATION_CONFIG.secrets;
   if (raw === undefined) return d;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "secrets",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return d;
-  }
+  if (!expectObject(raw, "secrets", rejections)) return d;
   const provider =
-    readOptEnum(
-      readOptStr(raw, "provider", "secrets", rejections),
-      SECRET_PROVIDERS,
-      "secrets.provider",
-      rejections,
-    ) ?? d.provider;
+    readOptEnumField(raw, "provider", SECRET_PROVIDERS, "secrets", rejections) ?? d.provider;
   const credentialModes = parseCredentialModes(raw.credentialModes, d.credentialModes, rejections);
   const command = readOptStrArr(raw, "command", "secrets", rejections);
   return {
@@ -122,14 +98,7 @@ export function parseComputeSeam(
 ): ResolvedAutomationConfig["compute"] {
   const d = DEFAULT_AUTOMATION_CONFIG.compute;
   if (raw === undefined) return d;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "compute",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return d;
-  }
+  if (!expectObject(raw, "compute", rejections)) return d;
   return {
     agentRunner: readOptStr(raw, "agentRunner", "compute", rejections) ?? d.agentRunner,
     controlRunner: readOptStr(raw, "controlRunner", "compute", rejections) ?? d.controlRunner,
@@ -150,21 +119,10 @@ export function parseWorkTrackingSeam(
 ): ResolvedAutomationConfig["workTracking"] {
   const d = DEFAULT_AUTOMATION_CONFIG.workTracking;
   if (raw === undefined) return d;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "workTracking",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return d;
-  }
+  if (!expectObject(raw, "workTracking", rejections)) return d;
   const provider =
-    readOptEnum(
-      readOptStr(raw, "provider", "workTracking", rejections),
-      WORK_TRACKING_PROVIDERS,
-      "workTracking.provider",
-      rejections,
-    ) ?? d.provider;
+    readOptEnumField(raw, "provider", WORK_TRACKING_PROVIDERS, "workTracking", rejections) ??
+    d.provider;
   const statusField = readOptStr(raw, "statusField", "workTracking", rejections) ?? d.statusField;
   const project = readOptStr(raw, "project", "workTracking", rejections);
   return {
@@ -180,24 +138,11 @@ export function parseTelemetrySeam(
 ): ResolvedAutomationConfig["telemetry"] {
   const d = DEFAULT_AUTOMATION_CONFIG.telemetry;
   if (raw === undefined) return d;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "telemetry",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return d;
-  }
+  if (!expectObject(raw, "telemetry", rejections)) return d;
   return {
     otel: readOptBool(raw, "otel", "telemetry", rejections) ?? d.otel,
     stepSummary: readOptBool(raw, "stepSummary", "telemetry", rejections) ?? d.stepSummary,
-    sink:
-      readOptEnum(
-        readOptStr(raw, "sink", "telemetry", rejections),
-        TELEMETRY_SINKS,
-        "telemetry.sink",
-        rejections,
-      ) ?? d.sink,
+    sink: readOptEnumField(raw, "sink", TELEMETRY_SINKS, "telemetry", rejections) ?? d.sink,
   };
 }
 
@@ -210,14 +155,7 @@ function parseRunChecksMap(
   rejections: Rejection[],
 ): Readonly<Record<string, string | number | boolean | readonly string[]>> | undefined {
   if (raw === undefined) return undefined;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.runChecks",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return undefined;
-  }
+  if (!expectObject(raw, "checks.runChecks", rejections)) return undefined;
   const out: Record<string, string | number | boolean | readonly string[]> = {};
   for (const [k, v] of Object.entries(raw)) {
     if (
@@ -244,14 +182,7 @@ function parseStaticAnalysisObj(
   rejections: Rejection[],
 ): Readonly<Record<string, unknown>> | undefined {
   if (raw === undefined) return undefined;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.staticAnalysis",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return undefined;
-  }
+  if (!expectObject(raw, "checks.staticAnalysis", rejections)) return undefined;
   return Object.freeze({ ...raw });
 }
 
@@ -292,14 +223,7 @@ export function parseChecksSection(
 ): ResolvedAutomationConfig["checks"] {
   const d = DEFAULT_AUTOMATION_CONFIG.checks;
   if (raw === undefined) return d;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks",
-      message: "Expected object",
-      code: "invalid-object",
-    });
-    return d;
-  }
+  if (!expectObject(raw, "checks", rejections)) return d;
   const languages = readOptStrArr(raw, "languages", "checks", rejections) ?? d.languages;
   const tools = parseChecksTools(raw, d.tools, rejections);
   const ratchets = parseRatchetsSection(raw.ratchets, d.ratchets, rejections, strict);

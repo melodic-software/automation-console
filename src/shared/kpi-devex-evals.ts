@@ -10,6 +10,7 @@ import type {
   KpiRepoRevertRework,
   KpiRevertTrendBucket,
 } from "./kpi-devex-types.ts";
+import { ratio } from "./kpi-types.ts";
 
 export interface RepoRevertBucket {
   totalMerges: number;
@@ -40,11 +41,6 @@ interface ParsedEvalSample {
   readonly baselinePass: boolean | null;
   readonly casesEvaluated: number;
   readonly lastRunAt: string | null;
-}
-
-function ratio4(numerator: number, denominator: number): number {
-  if (denominator <= 0) return 0;
-  return Math.round((numerator / denominator) * 10_000) / 10_000;
 }
 
 function per1k(numerator: number, denominator: number): number {
@@ -93,10 +89,10 @@ function toRepoRevertEntry(repository: string, b: RepoRevertBucket): KpiRepoReve
     labeledReverts: b.labeledReverts,
     silentReverts: b.silentReverts,
     totalReverts,
-    revertRate: ratio4(totalReverts, b.totalMerges),
+    revertRate: ratio(totalReverts, b.totalMerges),
     revertRatePer1k: per1k(totalReverts, b.totalMerges),
     fixForwardMerges: b.fixForwardMerges,
-    fixForwardRate: ratio4(b.fixForwardMerges, b.totalMerges),
+    fixForwardRate: ratio(b.fixForwardMerges, b.totalMerges),
   });
 }
 
@@ -111,7 +107,7 @@ function toWindowRevertEntry(win: string, b: RepoRevertBucket): KpiRevertTrendBu
     silentReverts: b.silentReverts,
     revertRatePer1k: per1k(totalReverts, b.totalMerges),
     fixForwardMerges: b.fixForwardMerges,
-    fixForwardRate: ratio4(b.fixForwardMerges, b.totalMerges),
+    fixForwardRate: ratio(b.fixForwardMerges, b.totalMerges),
   });
 }
 
@@ -136,13 +132,13 @@ export function finalizeRevertBuckets(
   return Object.freeze({
     totalMerges: totals.totalMerges,
     revertedMerges: totalReverts,
-    revertRate: ratio4(totalReverts, totals.totalMerges),
+    revertRate: ratio(totalReverts, totals.totalMerges),
     explicitReverts: totals.explicitReverts,
     labeledReverts: totals.labeledReverts,
     silentReverts: totals.silentReverts,
     revertRatePer1k: per1k(totalReverts, totals.totalMerges),
     fixForwardMerges: totals.fixForwardMerges,
-    fixForwardRate: ratio4(totals.fixForwardMerges, totals.totalMerges),
+    fixForwardRate: ratio(totals.fixForwardMerges, totals.totalMerges),
     byRepo: Object.freeze(byRepo),
     byWindow: Object.freeze(byWindow),
   });
@@ -201,7 +197,7 @@ function weightedAverage(
     num += val * weight;
     den += weight;
   }
-  return den > 0 ? ratio4(num, den) : null;
+  return den > 0 ? ratio(num, den) : null;
 }
 
 function summarizeEvalSuites(suites: readonly KpiEvalBaselineSuite[]): KpiEvalBaselines {

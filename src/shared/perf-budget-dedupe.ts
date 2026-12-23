@@ -5,6 +5,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { readLowerToken } from "./kpi-types.ts";
 import { isDeterministicCheckWorkflow } from "./taxonomy-resolver.ts";
 
 const PERF_BUDGET_EVENT_KINDS = new Set(["perf-check", "workflow-run", "lane-outcome"]);
@@ -30,9 +31,9 @@ function readEventRepository(ev: Record<string, unknown>): string | null {
 
 function isChecksLaneOutcome(ev: Record<string, unknown>): boolean {
   if (ev.kind !== "lane-outcome") return false;
-  const lane = readNormalizedString(ev.lane);
-  const stage = readNormalizedString(ev.stage);
-  const name = readNormalizedString(ev.name);
+  const lane = readLowerToken(ev.lane);
+  const stage = readLowerToken(ev.stage);
+  const name = readLowerToken(ev.name);
   return (
     isDeterministicCheckWorkflow(lane) ||
     isDeterministicCheckWorkflow(stage) ||
@@ -42,9 +43,9 @@ function isChecksLaneOutcome(ev: Record<string, unknown>): boolean {
 
 function isDeterministicWorkflowRun(ev: Record<string, unknown>): boolean {
   if (ev.kind !== "workflow-run") return false;
-  const workflow = readNormalizedString(ev.workflow);
-  const lane = readNormalizedString(ev.lane);
-  const stage = readNormalizedString(ev.stage);
+  const workflow = readLowerToken(ev.workflow);
+  const lane = readLowerToken(ev.lane);
+  const stage = readLowerToken(ev.stage);
   return (
     isDeterministicCheckWorkflow(workflow) ||
     isDeterministicCheckWorkflow(lane) ||
@@ -52,15 +53,11 @@ function isDeterministicWorkflowRun(ev: Record<string, unknown>): boolean {
   );
 }
 
-function readNormalizedString(value: unknown): string {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
-}
-
 function readNormalizedId(value: unknown): string {
   if (typeof value === "number" && Number.isFinite(value)) {
     return String(value);
   }
-  return readNormalizedString(value);
+  return readLowerToken(value);
 }
 
 function readFirstNormalizedId(ev: Record<string, unknown>, keys: readonly string[]): string {
@@ -127,8 +124,8 @@ function buildPerfCheckDedupeKey(runId: string, ev: Record<string, unknown>): st
 function buildLaneOutcomeDedupeKey(runId: string, ev: Record<string, unknown>): string {
   return JSON.stringify([
     runId,
-    readNormalizedString(ev.lane),
-    readNormalizedString(ev.stage),
+    readLowerToken(ev.lane),
+    readLowerToken(ev.stage),
     readFirstNormalizedId(ev, ["spanId", "span_id"]),
     readFirstNormalizedId(ev, ["shard", "shardId", "shard_id"]),
     readFirstNormalizedId(ev, ["leg", "legId", "leg_id"]),
@@ -165,7 +162,7 @@ function isBetterPerfCandidate(
 
 function isSkippedOrCancelledEvent(ev: Record<string, unknown>): boolean {
   if (typeof ev.skipped === "boolean" && ev.skipped) return true;
-  const outcome = readNormalizedString(ev.outcome);
+  const outcome = readLowerToken(ev.outcome);
   return (
     outcome === "skip" ||
     outcome === "skipped" ||
@@ -174,12 +171,17 @@ function isSkippedOrCancelledEvent(ev: Record<string, unknown>): boolean {
   );
 }
 
-interface IndexedRunCandidates {
+interface RunCandidateIndex {
   readonly perfCheckRunKeys: Set<string>;
   readonly repoWorkflowRunKeys: Set<string>;
-  readonly repoWorkflowRunStageKeys: Set<string>;
   readonly bestPerfCheckIndexByKey: Map<string, number>;
   readonly bestLaneOutcomeIndexByKey: Map<string, number>;
+}
+
+interface SelectedRunCandidates {
+  readonly perfCheckRunKeys: ReadonlySet<string>;
+  readonly repoWorkflowRunKeys: ReadonlySet<string>;
+  readonly bestIndexes: ReadonlySet<number>;
 }
 
 function recordBestCandidateIndex(
@@ -199,7 +201,7 @@ function indexSingleRunCandidate(
   ev: Record<string, unknown>,
   index: number,
   events: readonly Record<string, unknown>[],
-  indexed: IndexedRunCandidates,
+  indexed: RunCandidateIndex,
 ): void {
   const runId = normalizeRunIdKey(ev.runId);
   if (runId === null) return;
@@ -221,10 +223,6 @@ function indexSingleRunCandidate(
   }
   if (isDeterministicWorkflowRun(ev) && repo !== null) {
     indexed.repoWorkflowRunKeys.add(runAttemptKey);
-    const lane = readNormalizedString(ev.lane);
-    const stage = readNormalizedString(ev.stage);
-    if (lane) indexed.repoWorkflowRunStageKeys.add(`${runAttemptKey}:${lane}`);
-    if (stage) indexed.repoWorkflowRunStageKeys.add(`${runAttemptKey}:${stage}`);
     return;
   }
   if (isChecksLaneOutcome(ev)) {
@@ -238,11 +236,10 @@ function indexSingleRunCandidate(
   }
 }
 
-function indexRunCandidates(events: readonly Record<string, unknown>[]): IndexedRunCandidates {
-  const indexed: IndexedRunCandidates = {
+function indexRunCandidates(events: readonly Record<string, unknown>[]): SelectedRunCandidates {
+  const indexed: RunCandidateIndex = {
     perfCheckRunKeys: new Set<string>(),
     repoWorkflowRunKeys: new Set<string>(),
-    repoWorkflowRunStageKeys: new Set<string>(),
     bestPerfCheckIndexByKey: new Map<string, number>(),
     bestLaneOutcomeIndexByKey: new Map<string, number>(),
   };
@@ -253,13 +250,20 @@ function indexRunCandidates(events: readonly Record<string, unknown>[]): Indexed
     indexSingleRunCandidate(ev, i, events, indexed);
   }
 
-  return indexed;
+  return {
+    perfCheckRunKeys: indexed.perfCheckRunKeys,
+    repoWorkflowRunKeys: indexed.repoWorkflowRunKeys,
+    bestIndexes: new Set([
+      ...indexed.bestPerfCheckIndexByKey.values(),
+      ...indexed.bestLaneOutcomeIndexByKey.values(),
+    ]),
+  };
 }
 
 function shouldKeepPerfEvent(
   ev: Record<string, unknown>,
   index: number,
-  indexed: IndexedRunCandidates,
+  indexed: SelectedRunCandidates,
 ): boolean {
   const kind = typeof ev.kind === "string" ? ev.kind : "";
   if (!PERF_BUDGET_EVENT_KINDS.has(kind)) return false;
@@ -270,39 +274,13 @@ function shouldKeepPerfEvent(
   if (runId === null) return true;
   const runAttemptKey = buildRunAttemptKey(runId, ev);
 
-  if (kind === "perf-check") {
-    return indexed.bestPerfCheckIndexByKey.get(buildPerfCheckDedupeKey(runId, ev)) === index;
-  }
-  if (kind === "workflow-run") {
-    return !indexed.perfCheckRunKeys.has(runAttemptKey);
-  }
-  return shouldKeepLaneOutcome(ev, index, runId, runAttemptKey, indexed);
-}
-
-function shouldKeepLaneOutcome(
-  ev: Record<string, unknown>,
-  index: number,
-  runId: string,
-  runAttemptKey: string,
-  indexed: ReturnType<typeof indexRunCandidates>,
-): boolean {
-  if (indexed.bestLaneOutcomeIndexByKey.get(buildLaneOutcomeDedupeKey(runId, ev)) !== index) {
-    return false;
-  }
-  if (
-    isChecksLaneOutcome(ev) &&
-    (indexed.perfCheckRunKeys.has(runAttemptKey) || indexed.repoWorkflowRunKeys.has(runAttemptKey))
-  ) {
-    return false;
-  }
-  if (readEventRepository(ev) !== null) return true;
-  const lane = readNormalizedString(ev.lane);
-  const stage = readNormalizedString(ev.stage);
-  const matchesLane =
-    lane !== "" && indexed.repoWorkflowRunStageKeys.has(`${runAttemptKey}:${lane}`);
-  const matchesStage =
-    stage !== "" && indexed.repoWorkflowRunStageKeys.has(`${runAttemptKey}:${stage}`);
-  return !matchesLane && !matchesStage;
+  if (kind === "workflow-run") return !indexed.perfCheckRunKeys.has(runAttemptKey);
+  if (!indexed.bestIndexes.has(index)) return false;
+  return (
+    kind === "perf-check" ||
+    (!indexed.perfCheckRunKeys.has(runAttemptKey) &&
+      !indexed.repoWorkflowRunKeys.has(runAttemptKey))
+  );
 }
 
 /**

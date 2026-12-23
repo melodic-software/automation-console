@@ -4,23 +4,15 @@
  */
 
 import { createDevExAccumulator } from "./kpi-devex-accumulator.ts";
+import { readNonNegFinite } from "./kpi-devex-evals.ts";
 import { createSpendBreakdownAccumulator } from "./kpi-spend-accumulator.ts";
 import type { KpiRunnerBillingSummary, KpiRunnerOsBilling } from "./kpi-types.ts";
 import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
 import { isSubscriptionIncludedCost } from "./telemetry-entity.ts";
-
-export function ratio(numerator: number, denominator: number): number {
-  if (denominator <= 0) return 0;
-  return Math.round((numerator / denominator) * 10_000) / 10_000;
-}
+import { readCleanId } from "./telemetry-reconciler-merge.ts";
 
 function nonNegNum(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
-}
-
-function readCleanId(value: unknown): string {
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return typeof value === "string" ? value.trim() : "";
+  return readNonNegFinite(value) ?? 0;
 }
 
 function readFirstId(ev: Record<string, unknown>, keys: readonly string[]): string {
@@ -115,7 +107,6 @@ export function createRollupState() {
     laneEligibleMerges: 0,
     laneEligibleAutonomousMerges: 0,
     humanAuthoredMerges: 0,
-    revertedMerges: 0,
     perfBudgetBreaches: 0,
   };
 }
@@ -255,7 +246,6 @@ function recordPrMerge(state: RollupState, ev: Record<string, unknown>): void {
     state.laneEligibleMerges += 1;
     if (isAutonomous) state.laneEligibleAutonomousMerges += 1;
   }
-  if (typeof ev.reverted === "boolean" && ev.reverted) state.revertedMerges += 1;
 }
 
 function recordPrCiHold(state: RollupState, ev: Record<string, unknown>): void {
@@ -293,10 +283,6 @@ function parseRunnerOsTotals(rawByOs: unknown): {
   return { byOs, sumOsMs };
 }
 
-function hasNonNegRunDuration(raw: unknown): boolean {
-  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0;
-}
-
 /**
  * GitHub `/actions/runs/{id}/timing` returns cumulative billable milliseconds across all
  * attempts of a run, so keep the highest `runAttempt` per `(repo, runId)` without summing.
@@ -305,7 +291,9 @@ function recordRunnerBillingEvent(state: RollupState, ev: Record<string, unknown
   const { byOs, sumOsMs } = parseRunnerOsTotals(ev.byOs);
   const totalBillableMs = Math.max(sumOsMs, Math.round(nonNegNum(ev.totalBillableMs)));
   const hasTimingEvidence =
-    totalBillableMs > 0 || Object.keys(byOs).length > 0 || hasNonNegRunDuration(ev.runDurationMs);
+    totalBillableMs > 0 ||
+    Object.keys(byOs).length > 0 ||
+    readNonNegFinite(ev.runDurationMs) !== null;
   if (!hasTimingEvidence) return;
   const runId = readCleanId(ev.runId);
   const runAttempt =

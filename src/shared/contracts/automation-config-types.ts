@@ -3,6 +3,7 @@
  * primitive field validators. Zero Node builtins, zero I/O.
  */
 
+import { isPlainObject } from "../guards.ts";
 import type {
   AllowedEffect,
   AuthMode,
@@ -247,8 +248,16 @@ export interface ResolvedAutomationConfig {
   readonly extensions: Readonly<Record<string, unknown>>;
 }
 
-export function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+export { isPlainObject };
+
+export function expectObject(
+  raw: unknown,
+  path: string,
+  rejections: Rejection[],
+): raw is Record<string, unknown> {
+  if (isPlainObject(raw)) return true;
+  rejections.push({ path, message: "Expected object", code: "invalid-object" });
+  return false;
 }
 
 export function readOptBool(
@@ -257,8 +266,8 @@ export function readOptBool(
   pathPrefix: string,
   rejections: Rejection[],
 ): boolean | undefined {
-  if (!(key in obj) || obj[key] === undefined) return undefined;
   const val = obj[key];
+  if (val === undefined) return undefined;
   if (typeof val !== "boolean") {
     rejections.push({
       path: `${pathPrefix}.${key}`,
@@ -276,8 +285,8 @@ export function readOptStr(
   pathPrefix: string,
   rejections: Rejection[],
 ): string | undefined {
-  if (!(key in obj) || obj[key] === undefined) return undefined;
   const val = obj[key];
+  if (val === undefined) return undefined;
   if (typeof val !== "string" || val.trim().length === 0) {
     rejections.push({
       path: `${pathPrefix}.${key}`,
@@ -296,12 +305,31 @@ export function readOptInt(
   rejections: Rejection[],
   min = 0,
 ): number | undefined {
-  if (!(key in obj) || obj[key] === undefined) return undefined;
   const val = obj[key];
+  if (val === undefined) return undefined;
   if (typeof val !== "number" || !Number.isInteger(val) || val < min) {
     rejections.push({
       path: `${pathPrefix}.${key}`,
       message: `Expected integer >= ${min}`,
+      code: "invalid-integer",
+    });
+    return undefined;
+  }
+  return val;
+}
+
+export function readBoundedInt(
+  obj: Readonly<Record<string, unknown>>,
+  key: string,
+  pathPrefix: string,
+  rejections: Rejection[],
+  bounds: { readonly min: number; readonly max: number },
+): number | undefined {
+  const val = readOptInt(obj, key, pathPrefix, rejections, bounds.min);
+  if (val !== undefined && val > bounds.max) {
+    rejections.push({
+      path: `${pathPrefix}.${key}`,
+      message: `Expected integer <= ${bounds.max}`,
       code: "invalid-integer",
     });
     return undefined;
@@ -315,8 +343,8 @@ export function readOptStrArr(
   pathPrefix: string,
   rejections: Rejection[],
 ): readonly string[] | undefined {
-  if (!(key in obj) || obj[key] === undefined) return undefined;
   const val = obj[key];
+  if (val === undefined) return undefined;
   if (!Array.isArray(val) || val.some((item) => typeof item !== "string")) {
     rejections.push({
       path: `${pathPrefix}.${key}`,
@@ -342,4 +370,19 @@ export function readOptEnum<T extends string>(
     code: "invalid-enum",
   });
   return undefined;
+}
+
+export function readOptEnumField<T extends string>(
+  obj: Readonly<Record<string, unknown>>,
+  key: string,
+  allowed: readonly T[],
+  pathPrefix: string,
+  rejections: Rejection[],
+): T | undefined {
+  return readOptEnum(
+    readOptStr(obj, key, pathPrefix, rejections),
+    allowed,
+    `${pathPrefix}.${key}`,
+    rejections,
+  );
 }

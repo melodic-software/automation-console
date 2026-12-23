@@ -23,6 +23,7 @@ import {
   type KpiRepoReviewRounds,
   type KpiReviewRounds,
 } from "./kpi-devex-types.ts";
+import { maxOf } from "./kpi-types.ts";
 
 type PercentileFn = (values: readonly number[], p: number) => number | null;
 
@@ -80,21 +81,12 @@ function readIsoMs(iso: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function readDiffMs(startIso: unknown, endIso: unknown): number | null {
-  const start = readIsoMs(startIso);
-  const end = readIsoMs(endIso);
-  if (start === null || end === null || end < start) return null;
-  return end - start;
+function elapsedMs(start: number | null, end: number | null): number | null {
+  return start === null || end === null || end < start ? null : end - start;
 }
 
-function maxOf(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  let best = values[0] as number;
-  for (let i = 1; i < values.length; i += 1) {
-    const v = values[i] as number;
-    if (v > best) best = v;
-  }
-  return best;
+function readDiffMs(startIso: unknown, endIso: unknown): number | null {
+  return elapsedMs(readIsoMs(startIso), readIsoMs(endIso));
 }
 
 function readSilentRevertCount(ev: Record<string, unknown>): number {
@@ -135,15 +127,6 @@ function resolveMergeReworkFlags(ev: Record<string, unknown>): {
   return { explicitRevert: finalExplicit, labeledRevert, reverted, fixForward };
 }
 
-interface ExtractedLatencySample {
-  readonly pta: number | null;
-  readonly atm: number | null;
-  readonly mtr: number | null;
-  readonly pendingRel: boolean;
-  readonly mergedMs: number | null;
-  readonly releasedMs: number | null;
-}
-
 interface PrLatencyState {
   pta: number | null;
   atm: number | null;
@@ -152,6 +135,8 @@ interface PrLatencyState {
   mergedMs: number | null;
   releasedMs: number | null;
 }
+
+type ExtractedLatencySample = Readonly<PrLatencyState>;
 
 function extractLatencySample(ev: Record<string, unknown>): ExtractedLatencySample | null {
   const pta =
@@ -162,11 +147,7 @@ function extractLatencySample(ev: Record<string, unknown>): ExtractedLatencySamp
     readDiffMs(ev.approvedAt ?? ev.firstGreenReviewAt, ev.mergedAt);
   const mergedMs = readIsoMs(ev.mergedAt);
   const releasedMs = readIsoMs(ev.releasedAt);
-  const mtr =
-    readNonNegFinite(ev.mergeToReleaseMs) ??
-    (mergedMs !== null && releasedMs !== null && releasedMs >= mergedMs
-      ? releasedMs - mergedMs
-      : null);
+  const mtr = readNonNegFinite(ev.mergeToReleaseMs) ?? elapsedMs(mergedMs, releasedMs);
   const isFlaggedPending = typeof ev.releasePending === "boolean" && ev.releasePending;
   const pendingRel = isFlaggedPending || (mtr === null && ev.mergeToReleaseMs === null);
   const hasAny =
@@ -185,8 +166,7 @@ function resolveMergedReleaseLatency(
   sample: ExtractedLatencySample,
 ): number | null {
   if (sample.mtr !== null) return sample.mtr;
-  if (target.mtr !== null || target.mergedMs === null || target.releasedMs === null) return null;
-  return target.releasedMs >= target.mergedMs ? target.releasedMs - target.mergedMs : null;
+  return target.mtr === null ? elapsedMs(target.mergedMs, target.releasedMs) : null;
 }
 
 function mergePrLatencySample(target: PrLatencyState, sample: ExtractedLatencySample): void {
@@ -212,11 +192,8 @@ export interface DevExRollupResult {
 
 /** Create a pure stateful accumulator for empirical DevEx & outer-loop metrics. */
 export function createDevExAccumulator() {
-  const anonPushToApproval: number[] = [];
-  const anonApprovalToMerge: number[] = [];
-  const anonMergeToRelease: number[] = [];
+  const anonLatency: ExtractedLatencySample[] = [];
   const latencyByPr = new Map<string, PrLatencyState>();
-  let anonPendingReleaseCount = 0;
 
   const allReviewRounds: number[] = [];
   const roundsByRepo = new Map<string, number[]>();
@@ -241,34 +218,21 @@ export function createDevExAccumulator() {
     const sample = extractLatencySample(ev);
     if (!sample) return;
     const prKey = readPrKey(ev, readRepoName(ev));
-    if (prKey) {
-      let state = latencyByPr.get(prKey);
-      if (!state) {
-        state = {
-          pta: null,
-          atm: null,
-          mtr: null,
-          pendingRel: false,
-          mergedMs: null,
-          releasedMs: null,
-        };
-        latencyByPr.set(prKey, state);
-      }
-      mergePrLatencySample(state, sample);
+    if (!prKey) {
+      anonLatency.push(sample);
       return;
     }
-    if (sample.pta !== null) anonPushToApproval.push(sample.pta);
-    if (sample.atm !== null) anonApprovalToMerge.push(sample.atm);
-    if (sample.mtr !== null) anonMergeToRelease.push(sample.mtr);
-    else if (sample.pendingRel) anonPendingReleaseCount += 1;
+    const state = latencyByPr.get(prKey);
+    if (state) mergePrLatencySample(state, sample);
+    else latencyByPr.set(prKey, { ...sample });
   }
 
   function finalizeDevExLatency(percentile: PercentileFn): KpiDevExLatency {
-    const pushToApproval = [...anonPushToApproval];
-    const approvalToMerge = [...anonApprovalToMerge];
-    const mergeToRelease = [...anonMergeToRelease];
-    let pendingReleaseCount = anonPendingReleaseCount;
-    for (const state of latencyByPr.values()) {
+    const pushToApproval: number[] = [];
+    const approvalToMerge: number[] = [];
+    const mergeToRelease: number[] = [];
+    let pendingReleaseCount = 0;
+    for (const state of [...anonLatency, ...latencyByPr.values()]) {
       if (state.pta !== null) pushToApproval.push(state.pta);
       if (state.atm !== null) approvalToMerge.push(state.atm);
       if (state.mtr !== null) mergeToRelease.push(state.mtr);
