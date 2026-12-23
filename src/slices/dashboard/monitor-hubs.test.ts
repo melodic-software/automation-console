@@ -719,6 +719,33 @@ test("trace outcome filters accept trace-only status aliases", () => {
   assert.doesNotMatch(cancelled, /badge-danger">Errored</u);
 });
 
+test("the live outcome strip and stage metrics count every status the trace list and run cards know", () => {
+  const vm = buildHealthyViewModel();
+  const [trace] = vm.snapshot.traces.traces;
+  const [span] = trace?.spans ?? [];
+  assert.ok(trace && span);
+  const statuses = ["errored", "cancel", "hold", "action_required"];
+  const { stages, snapshot } = buildDashboardViewModel({
+    ...vm.snapshot,
+    traces: {
+      ...vm.snapshot.traces,
+      traces: [
+        { ...trace, spans: statuses.map((status) => ({ ...span, spanId: status, status })) },
+      ],
+    },
+    recentRuns: statuses.map((status) => ({ runId: status, repository: "acme/alpha", status })),
+  });
+  const total = (key: "failureCount" | "cancelledCount") =>
+    stages.reduce((sum, stage) => sum + stage[key], 0);
+  assert.equal(total("failureCount"), 2);
+  assert.equal(total("cancelledCount"), 1);
+
+  const html = renderMonitor({ ...vm, snapshot }, new URLSearchParams("view=live"));
+  assert.match(html, /Waiting human 1</u);
+  assert.match(html, /Failed 2</u);
+  assert.match(html, /Cancelled 1</u);
+});
+
 test("overview reports the first collection cycle until a cycle completes", () => {
   const render = (cycleCount: number) => {
     const collector = { discoveryMode: "org" as const, cycleCount, errors: [] };

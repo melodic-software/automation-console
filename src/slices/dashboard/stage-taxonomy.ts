@@ -1,6 +1,7 @@
 import { CAPABILITY_METADATA, type CapabilityId } from "../../shared/contracts/index.ts";
 import { computePercentile } from "../../shared/kpi-rollup.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
+import { classifyRunStatus } from "../../shared/run-status.ts";
 import { resolveLifecycleStage } from "../../shared/taxonomy-resolver.ts";
 import type {
   FleetStatusReport,
@@ -79,29 +80,6 @@ for (const stageDef of RAW_LIFECYCLE_STAGES) {
 
 export const AUTOMATION_LIFECYCLE_STAGES: readonly AutomationLifecycleStageDef[] =
   Object.freeze(RAW_LIFECYCLE_STAGES);
-
-export const SUCCESS_STATUSES: ReadonlySet<string> = new Set([
-  "success",
-  "ok",
-  "pass",
-  "passed",
-  "completed",
-]);
-export const FAILURE_STATUSES: ReadonlySet<string> = new Set([
-  "failure",
-  "fail",
-  "failed",
-  "error",
-  "timeout",
-  "timed_out",
-  "timed-out",
-]);
-export const CANCELLED_STATUSES: ReadonlySet<string> = new Set([
-  "cancellation",
-  "cancelled",
-  "canceled",
-]);
-export const SKIP_STATUSES: ReadonlySet<string> = new Set(["skip", "skipped"]);
 
 export function resolveLifecycleStageId(
   stage: string,
@@ -186,11 +164,7 @@ function buildFleetSignal(
 function createStageBucket() {
   return {
     spanCount: 0,
-    successCount: 0,
-    failureCount: 0,
-    cancelledCount: 0,
-    skipCount: 0,
-    otherNonSuccessCount: 0,
+    outcomes: { ok: 0, wait: 0, active: 0, fail: 0, skip: 0, cancel: 0, other: 0 },
     durationsMs: [] as number[],
   };
 }
@@ -199,18 +173,7 @@ type StageBucket = ReturnType<typeof createStageBucket>;
 
 function tallySpan(bucket: StageBucket, span: TraceSpanNode): void {
   bucket.spanCount += 1;
-  const st = span.status.trim().toLowerCase();
-  if (SUCCESS_STATUSES.has(st)) {
-    bucket.successCount += 1;
-  } else if (FAILURE_STATUSES.has(st)) {
-    bucket.failureCount += 1;
-  } else if (CANCELLED_STATUSES.has(st)) {
-    bucket.cancelledCount += 1;
-  } else if (SKIP_STATUSES.has(st)) {
-    bucket.skipCount += 1;
-  } else {
-    bucket.otherNonSuccessCount += 1;
-  }
+  bucket.outcomes[classifyRunStatus(span.status)] += 1;
   if (
     typeof span.durationMs === "number" &&
     Number.isFinite(span.durationMs) &&
@@ -225,14 +188,12 @@ function resolveStageTone(
   bucket: StageBucket,
   status: FleetStatusReport,
 ): StageMetricsSummary["tone"] {
-  const { spanCount, failureCount } = bucket;
-  if (failureCount > 0 && failureCount / spanCount >= 0.15) return "danger";
+  const { spanCount, outcomes } = bucket;
+  if (outcomes.fail > 0 && outcomes.fail / spanCount >= 0.15) return "danger";
   const hasBlockedWork =
     stageId === "unblock" && (status.summary.blockedPrs > 0 || status.summary.ciRegressions > 0);
-  const nonSuccessCount =
-    failureCount + bucket.cancelledCount + bucket.skipCount + bucket.otherNonSuccessCount;
-  if (hasBlockedWork || nonSuccessCount > 0) return "warn";
-  return bucket.successCount > 0 ? "ok" : "neutral";
+  if (hasBlockedWork || spanCount > outcomes.ok) return "warn";
+  return spanCount > 0 ? "ok" : "neutral";
 }
 
 export function summarizeLifecycleStages(
@@ -258,14 +219,7 @@ export function summarizeLifecycleStages(
   return Object.freeze(
     AUTOMATION_LIFECYCLE_STAGES.map((def) => {
       const bucket = buckets.get(def.id) ?? createStageBucket();
-      const {
-        spanCount,
-        successCount,
-        failureCount,
-        cancelledCount,
-        skipCount,
-        durationsMs: durations,
-      } = bucket;
+      const { spanCount, outcomes, durationsMs: durations } = bucket;
       const avgDurationMs =
         durations.length > 0
           ? Math.round(durations.reduce((sum, val) => sum + val, 0) / durations.length)
@@ -280,10 +234,10 @@ export function summarizeLifecycleStages(
         label: def.label,
         order: def.order,
         spanCount,
-        successCount,
-        failureCount,
-        cancelledCount,
-        skipCount,
+        successCount: outcomes.ok,
+        failureCount: outcomes.fail,
+        cancelledCount: outcomes.cancel,
+        skipCount: outcomes.skip,
         avgDurationMs,
         p90DurationMs,
         durationsMs: Object.freeze([...durations]),

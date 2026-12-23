@@ -13,9 +13,11 @@ import {
   sanitizeCredentialToken,
 } from "../../shared/kpi-types.ts";
 import type { SpendBreakdownSummary } from "../../shared/types.ts";
-import { asRecord, nonNegInt, nonNegNum } from "./coerce.ts";
+import { asRecord, collectByKey, collectRecords, nonNegInt, nonNegNum } from "./coerce.ts";
 
 const VALID_CATEGORIES = new Set<KpiSpendCategory>(["automation", "evals", "maintenance"]);
+
+const trimKey = (key: string): string => key.trim();
 
 function nonNegUsd(value: unknown): number {
   return roundUsd(nonNegNum(value));
@@ -43,17 +45,15 @@ function sanitizeSpendByCategory(raw: unknown): KpiSpendByCategory {
 }
 
 function sanitizeSpendByLane(raw: unknown): readonly KpiLaneSpend[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: KpiLaneSpend[] = [];
-  for (const entry of raw) {
-    const r = asRecord(entry);
-    const lane = typeof r.lane === "string" ? r.lane.trim() : "";
-    if (!lane) continue;
-    const rawCat =
-      typeof r.category === "string" ? (r.category.trim() as KpiSpendCategory) : "automation";
-    const category: KpiSpendCategory = VALID_CATEGORIES.has(rawCat) ? rawCat : "automation";
-    out.push(
-      Object.freeze({
+  return collectRecords<KpiLaneSpend>(
+    raw,
+    (r) => {
+      const lane = typeof r.lane === "string" ? r.lane.trim() : "";
+      if (!lane) return null;
+      const rawCat =
+        typeof r.category === "string" ? (r.category.trim() as KpiSpendCategory) : "automation";
+      const category: KpiSpendCategory = VALID_CATEGORIES.has(rawCat) ? rawCat : "automation";
+      return {
         lane,
         category,
         costUsd: nonNegUsd(r.costUsd),
@@ -64,76 +64,44 @@ function sanitizeSpendByLane(raw: unknown): readonly KpiLaneSpend[] {
         outputTokens: nonNegInt(r.outputTokens),
         cacheReadTokens: nonNegInt(r.cacheReadTokens),
         cacheCreationTokens: nonNegInt(r.cacheCreationTokens),
-      }),
-    );
-  }
-  out.sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs || a.lane.localeCompare(b.lane));
-  return Object.freeze(out);
+      };
+    },
+    (a, b) => b.costUsd - a.costUsd || b.runs - a.runs || a.lane.localeCompare(b.lane),
+  );
 }
 
 function sanitizeSpendByCredential(raw: unknown): Readonly<Record<string, KpiCredentialSpend>> {
-  const obj = asRecord(raw);
-  const entries: [string, KpiCredentialSpend][] = [];
-  for (const [key, val] of Object.entries(obj)) {
-    const safeKey = sanitizeCredentialToken(key);
-    if (!safeKey) continue;
-    const rec = asRecord(val);
-    entries.push([
-      safeKey,
-      Object.freeze({
-        costUsd: nonNegUsd(rec.costUsd),
-        runs: nonNegInt(rec.runs),
-        handoffs: nonNegInt(rec.handoffs),
-      }),
-    ]);
-  }
-  entries.sort(([a], [b]) => a.localeCompare(b));
-  return Object.freeze(Object.fromEntries(entries));
+  return collectByKey(raw, sanitizeCredentialToken, (value) => {
+    const rec = asRecord(value);
+    return {
+      costUsd: nonNegUsd(rec.costUsd),
+      runs: nonNegInt(rec.runs),
+      handoffs: nonNegInt(rec.handoffs),
+    };
+  });
 }
 
 function sanitizeSpendByModel(raw: unknown): Readonly<Record<string, KpiModelSpend>> {
-  const obj = asRecord(raw);
-  const entries: [string, KpiModelSpend][] = [];
-  for (const [key, val] of Object.entries(obj)) {
-    const model = key.trim();
-    if (!model) continue;
-    const rec = asRecord(val);
-    entries.push([
-      model,
-      Object.freeze({
-        costUsd: nonNegUsd(rec.costUsd),
-        runs: nonNegInt(rec.runs),
-      }),
-    ]);
-  }
-  entries.sort(([a], [b]) => a.localeCompare(b));
-  return Object.freeze(Object.fromEntries(entries));
+  return collectByKey(raw, trimKey, (value) => {
+    const rec = asRecord(value);
+    return { costUsd: nonNegUsd(rec.costUsd), runs: nonNegInt(rec.runs) };
+  });
 }
 
 function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
   const w = asRecord(raw);
-  const rawReasons = asRecord(w.handoffReasons);
-  const reasonEntries: [string, number][] = [];
-  for (const [key, val] of Object.entries(rawReasons)) {
-    const cleanKey = key.trim();
-    if (!cleanKey) continue;
-    const count = nonNegInt(val);
-    if (count > 0) reasonEntries.push([cleanKey, count]);
-  }
-  reasonEntries.sort(([a], [b]) => a.localeCompare(b));
-
-  const rawByRepo = asRecord(w.maxTurnsByRepo);
-  const repoEntries: [string, { readonly count: number; readonly costUsd: number }][] = [];
-  for (const [repoKey, val] of Object.entries(rawByRepo)) {
-    const cleanRepo = repoKey.trim();
-    if (!cleanRepo) continue;
-    const rec = asRecord(val);
-    const count = nonNegInt(rec.count);
-    if (count > 0) {
-      repoEntries.push([cleanRepo, Object.freeze({ count, costUsd: nonNegUsd(rec.costUsd) })]);
-    }
-  }
-  repoEntries.sort(
+  const handoffReasons = collectByKey(w.handoffReasons, trimKey, (value) => {
+    const count = nonNegInt(value);
+    return count > 0 ? count : null;
+  });
+  const maxTurnsByRepo = collectByKey(
+    w.maxTurnsByRepo,
+    trimKey,
+    (value) => {
+      const rec = asRecord(value);
+      const count = nonNegInt(rec.count);
+      return count > 0 ? { count, costUsd: nonNegUsd(rec.costUsd) } : null;
+    },
     (a, b) => b[1].count - a[1].count || b[1].costUsd - a[1].costUsd || a[0].localeCompare(b[0]),
   );
 
@@ -143,10 +111,8 @@ function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
     fallbackHandoffCount: nonNegInt(w.fallbackHandoffCount),
     fallbackCostUsd: nonNegUsd(w.fallbackCostUsd),
     failedRunCostUsd: nonNegUsd(w.failedRunCostUsd),
-    handoffReasons: Object.freeze(Object.fromEntries(reasonEntries)),
-    ...(repoEntries.length > 0
-      ? { maxTurnsByRepo: Object.freeze(Object.fromEntries(repoEntries)) }
-      : {}),
+    handoffReasons,
+    ...(Object.keys(maxTurnsByRepo).length > 0 ? { maxTurnsByRepo } : {}),
   });
 }
 

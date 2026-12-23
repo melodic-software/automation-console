@@ -9,8 +9,27 @@ import {
 } from "./devex-cards.ts";
 import { shortName } from "./evidence.ts";
 import { formatNullablePercent, formatPercent } from "./formatters.ts";
+import { type ColumnSpec, renderColumnHeader } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderBadge } from "./ui-primitives.ts";
+
+const num = (label: string): ColumnSpec => ({ label, align: "end" });
+
+function renderMatrix(
+  caption: string,
+  columns: readonly ColumnSpec[],
+  rows: string,
+  empty = "",
+): string {
+  const body = rows || `<tr><td colspan="${columns.length}" class="muted">${esc(empty)}</td></tr>`;
+  return `<div class="table-wrap table-shell" tabindex="0">
+      <table class="matrix">
+        <caption class="sr-only">${esc(caption)}</caption>
+        <thead><tr>${columns.map(renderColumnHeader).join("")}</tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>`;
+}
 
 function renderPhaseLatencyTable(vm: Model): string {
   const lat = vm.snapshot.bottlenecks.kpiRollup.devexLatency;
@@ -59,13 +78,7 @@ function renderPhaseLatencyTable(vm: Model): string {
       <h3>3-Phase DevEx Latency</h3>
       ${renderBadge(pendingRel > 0 ? `${pendingRel} pending release` : "Section 9 parity", pendingRel > 0 ? "warn" : "info")}
     </div>
-    <div class="table-wrap table-shell" tabindex="0">
-      <table class="matrix">
-        <caption class="sr-only">3-Phase DevEx Latency Breakdown</caption>
-        <thead><tr><th scope="col">Phase</th><th scope="col" class="num">P50</th><th scope="col" class="num">P90</th><th scope="col" class="num">Samples</th><th scope="col">Status</th></tr></thead>
-        <tbody>${body}</tbody>
-      </table>
-    </div>
+    ${renderMatrix("3-Phase DevEx Latency Breakdown", ["Phase", num("P50"), num("P90"), num("Samples"), "Status"], body)}
   </article>`;
 }
 
@@ -90,13 +103,7 @@ function renderReviewRoundsCard(vm: Model, scopeRepo: string): string {
       <h3>Review Rounds (FIG B)</h3>
       <div class="badge-strip">${badges}</div>
     </div>
-    <div class="table-wrap table-shell" tabindex="0">
-      <table class="matrix">
-        <caption class="sr-only">Review Rounds per Repository</caption>
-        <thead><tr><th scope="col">Repository</th><th scope="col" class="num">PRs</th><th scope="col" class="num">P50</th><th scope="col" class="num">P95</th><th scope="col" class="num">Max</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="5" class="muted">No review-round samples recorded yet</td></tr>'}</tbody>
-      </table>
-    </div>
+    ${renderMatrix("Review Rounds per Repository", ["Repository", num("PRs"), num("P50"), num("P95"), num("Max")], rows, "No review-round samples recorded yet")}
   </article>`;
 }
 
@@ -134,20 +141,18 @@ function renderRevertReworkCard(vm: Model, scopeRepo: string): string {
     .join("");
   const trendHtml =
     windows.length > 0
-      ? `<div class="table-wrap table-shell" tabindex="0"><table class="matrix"><caption class="sr-only">Monthly Revert and Fix-Forward Trend</caption><thead><tr><th scope="col">Window</th><th scope="col" class="num">Merges</th><th scope="col" class="num">Reverts</th><th scope="col" class="num">Reverts / 1k</th><th scope="col" class="num">Fix-Forward</th></tr></thead><tbody>${trendRows}</tbody></table></div>`
+      ? renderMatrix(
+          "Monthly Revert and Fix-Forward Trend",
+          ["Window", num("Merges"), num("Reverts"), num("Reverts / 1k"), num("Fix-Forward")],
+          trendRows,
+        )
       : "";
   return `<article class="card stack-sm" data-subsection="revert-rework">
     <div class="card-head">
       <h3>Reverts &amp; Fix-Forwards (FIG E)</h3>
       <div class="badge-strip">${badges}</div>
     </div>
-    <div class="table-wrap table-shell" tabindex="0">
-      <table class="matrix">
-        <caption class="sr-only">Reverts and Fix-Forward Rework by Repository</caption>
-        <thead><tr><th scope="col">Repository</th><th scope="col" class="num">Merges</th><th scope="col" class="num">Explicit</th><th scope="col" class="num">Labeled</th><th scope="col" class="num">Silent</th><th scope="col" class="num">Reverts / 1k</th><th scope="col" class="num">Fix-Forward</th></tr></thead>
-        <tbody>${repoRows || '<tr><td colspan="7" class="muted">No merged PR revert/rework records yet</td></tr>'}</tbody>
-      </table>
-    </div>
+    ${renderMatrix("Reverts and Fix-Forward Rework by Repository", ["Repository", num("Merges"), num("Explicit"), num("Labeled"), num("Silent"), num("Reverts / 1k"), num("Fix-Forward")], repoRows, "No merged PR revert/rework records yet")}
     ${trendHtml}
   </article>`;
 }
@@ -207,21 +212,9 @@ function renderEvalAndAdoptionCard(vm: Model, scopeRepo: string): string {
       <div class="badge-strip">${evalBadges}</div>
     </div>
     <div class="muted">Last eval run: ${renderTimeTag(evals?.lastRunAt, "Not recorded")}</div>
-    <div class="table-wrap table-shell" tabindex="0">
-      <table class="matrix">
-        <caption class="sr-only">Eval Baseline Suites</caption>
-        <thead><tr><th scope="col">Repository</th><th scope="col">Suite</th><th scope="col">Baseline</th><th scope="col" class="num">Recall</th><th scope="col" class="num">Precision</th><th scope="col" class="num">Cases</th><th scope="col">Last Run</th></tr></thead>
-        <tbody>${suiteRows || '<tr><td colspan="7" class="muted">No eval-review-pipeline baseline artifacts ingested yet</td></tr>'}</tbody>
-      </table>
-    </div>
+    ${renderMatrix("Eval Baseline Suites", ["Repository", "Suite", "Baseline", num("Recall"), num("Precision"), num("Cases"), "Last Run"], suiteRows, "No eval-review-pipeline baseline artifacts ingested yet")}
     <div class="between"><strong>Outer-loop capability adoption</strong><div class="badge-strip">${adoptionBadges}</div></div>
-    <div class="table-wrap table-shell" tabindex="0">
-      <table class="matrix">
-        <caption class="sr-only">Per-Repository Outer Loop Adoption</caption>
-        <thead><tr><th scope="col">Repository</th><th scope="col">Incremental</th><th scope="col">Unblock</th><th scope="col">Red-Main Recovery</th><th scope="col">Telemetry Schedule</th><th scope="col">Policy File</th></tr></thead>
-        <tbody>${adoptionRows || '<tr><td colspan="6" class="muted">No repositories configured yet</td></tr>'}</tbody>
-      </table>
-    </div>
+    ${renderMatrix("Per-Repository Outer Loop Adoption", ["Repository", "Incremental", "Unblock", "Red-Main Recovery", "Telemetry Schedule", "Policy File"], adoptionRows, "No repositories configured yet")}
   </article>`;
 }
 

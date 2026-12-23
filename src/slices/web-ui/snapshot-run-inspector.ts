@@ -1,4 +1,5 @@
 import { isPlainObject } from "../../shared/guards.ts";
+import { classifyRunStatus, type RunStatusKind } from "../../shared/run-status.ts";
 import type { RunSummary } from "./console-types.ts";
 import type { DashboardSnapshot } from "./render-cache.ts";
 import {
@@ -53,16 +54,11 @@ export interface CorrelatedRunSpan {
 
 const REPO_SLUG_RE = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/u;
 const NUMERIC_RUN_ID_RE = /^\d{1,20}$/u;
-const FAIL_WORDS = new Set(
-  "failure fail failed error errored timeout timed_out timed-out startup_failure action_required".split(
-    " ",
-  ),
-);
-const CANCELLED_WORDS = new Set(["cancelled", "canceled", "cancellation"]);
+
 export const isFailureOutcome = (status: string | null | undefined): boolean =>
-  Boolean(status && FAIL_WORDS.has(status.trim().toLowerCase()));
+  classifyRunStatus(status) === "fail";
 const isCancelledOutcome = (status: string | null | undefined): boolean =>
-  Boolean(status && CANCELLED_WORDS.has(status.trim().toLowerCase()));
+  classifyRunStatus(status) === "cancel";
 
 export function durationBetweenMs(startIso: string | null, endIso: string | null): number | null {
   if (!startIso || !endIso) return null;
@@ -196,11 +192,11 @@ export function collectSpansForRun(
   return chosen.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
 }
 
-const TERM_OK = new Set("success completed ok pass passed skip skipped neutral stale".split(" "));
+const TERMINAL_KINDS = new Set<RunStatusKind>(["ok", "fail", "skip", "cancel"]);
 
 function isTerminalStatus(status: string | null | undefined): boolean {
-  const n = status?.trim().toLowerCase() ?? "";
-  return Boolean(n && (FAIL_WORDS.has(n) || CANCELLED_WORDS.has(n) || TERM_OK.has(n)));
+  const kind = classifyRunStatus(status);
+  return TERMINAL_KINDS.has(kind) || /^(?:neutral|stale)$/iu.test(status?.trim() ?? "");
 }
 
 export function reconcileRunStatus(

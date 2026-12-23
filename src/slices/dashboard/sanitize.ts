@@ -8,7 +8,7 @@ import type {
   RepoFleetStatus,
   TraceQueryReport,
 } from "../../shared/types.ts";
-import { asRecord, optTrimmed, toStr, toStrArray } from "./coerce.ts";
+import { asRecord, collectRecords, optTrimmed, toStr, toStrArray } from "./coerce.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 import {
   sanitizeEvidence,
@@ -218,8 +218,7 @@ function toOptionalNonNegative(value: unknown): number | undefined {
   return num !== null && num >= 0 ? num : undefined;
 }
 
-function sanitizeSinglePerfOffender(entry: unknown): PerfBudgetOffender | null {
-  const rec = asRecord(entry);
+function sanitizeSinglePerfOffender(rec: Record<string, unknown>): PerfBudgetOffender | null {
   const durationMs = toOptionalNonNegative(rec.durationMs);
   if (durationMs === undefined) return null;
   const budgetMs = toOptionalPositive(rec.budgetMs);
@@ -245,13 +244,7 @@ function sanitizeSinglePerfOffender(entry: unknown): PerfBudgetOffender | null {
 }
 
 function sanitizePerfOffenders(raw: unknown): readonly PerfBudgetOffender[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const out: PerfBudgetOffender[] = [];
-  for (const entry of raw) {
-    const offender = sanitizeSinglePerfOffender(entry);
-    if (offender) out.push(offender);
-  }
-  return Object.freeze(out);
+  return Array.isArray(raw) ? collectRecords(raw, sanitizeSinglePerfOffender) : undefined;
 }
 
 export function sanitizeBottlenecksReport(
