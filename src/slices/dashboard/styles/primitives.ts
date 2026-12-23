@@ -72,15 +72,17 @@ function makeAccent(spec: AccentInput): DesignTokens {
   });
 }
 
+export const DEFAULT_ACCENT: DesignTokens = makeAccent({
+  id: "emerald",
+  label: "Emerald",
+  hue: 168,
+  srgb: "oklch(45% 0.088 168)|oklch(39% 0.078 168)|oklch(85% 0.115 174)|oklch(89% 0.110 174)",
+  p3: "oklch(45% 0.115 168)|oklch(39% 0.105 168)|oklch(85% 0.145 174)|oklch(89% 0.135 174)",
+  hex: "#0a654c|#02523d|#73e6c8|#86f3d5|#ffffff|#071f1b",
+});
+
 export const ACCENT_TOKENS: readonly DesignTokens[] = Object.freeze([
-  makeAccent({
-    id: "emerald",
-    label: "Emerald",
-    hue: 168,
-    srgb: "oklch(45% 0.088 168)|oklch(39% 0.078 168)|oklch(85% 0.115 174)|oklch(89% 0.110 174)",
-    p3: "oklch(45% 0.115 168)|oklch(39% 0.105 168)|oklch(85% 0.145 174)|oklch(89% 0.135 174)",
-    hex: "#0a654c|#02523d|#73e6c8|#86f3d5|#ffffff|#071f1b",
-  }),
+  DEFAULT_ACCENT,
   makeAccent({
     id: "cyan",
     label: "Cyan",

@@ -61,6 +61,12 @@ export interface ValidationCheckItem {
   readonly detailHtml?: string;
 }
 
+export function isCollectorInitializing(collector: CollectorMetadata | null): boolean {
+  return (
+    collector !== null && collector.discoveryMode !== "offline" && (collector.cycleCount ?? 0) === 0
+  );
+}
+
 export function toFiniteNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }

@@ -8,6 +8,7 @@ import type { AccentId } from "../registry-types.ts";
 import {
   ACCENT_TOKENS,
   buildDtcgTokenManifest,
+  DEFAULT_ACCENT,
   HIGH_CONTRAST_HEX_PALETTES,
   PRIMITIVE_SCALES,
   SIGNAL_HEX_PALETTES,
@@ -27,6 +28,12 @@ export const ACCENT_IDS: readonly AccentId[] = Object.freeze(ACCENT_TOKENS.map((
 function emitPrefixed(prefix: string, entries: Readonly<Record<string, string | number>>): string {
   return Object.entries(entries)
     .map(([k, v]) => `${prefix}-${k}:${v}`)
+    .join(";");
+}
+
+function emitAliases(prefix: string, primitive: string, scale: object): string {
+  return Object.keys(scale)
+    .map((k) => `${prefix}-${k}:var(${primitive}-${k})`)
     .join(";");
 }
 
@@ -93,30 +100,14 @@ function renderPrimitiveDecls(): string {
 }
 
 function renderSemanticScaleAliases(): string {
-  const spaceAliases = Object.keys(PRIMITIVE_SCALES.space)
-    .map((k) => `--space-${k}:var(--p-space-${k})`)
-    .join(";");
-  const weightAliases = Object.keys(PRIMITIVE_SCALES.weight)
-    .map((k) => `--fw-${k}:var(--p-fw-${k})`)
-    .join(";");
-  const radiusAliases = Object.keys(PRIMITIVE_SCALES.radius)
-    .map((k) => `--radius-${k}:var(--p-radius-${k})`)
-    .join(";");
-  const zAliases = Object.keys(PRIMITIVE_SCALES.zIndex)
-    .map((k) => `--z-${k}:var(--p-z-${k})`)
-    .join(";");
-  const durAliases = Object.keys(PRIMITIVE_SCALES.duration)
-    .map((k) => `--dur-${k}:var(--p-dur-${k})`)
-    .join(";");
-  const motionAliases = [
-    "--motion-spring:var(--p-ease-spring)",
-    "--motion-out:var(--p-ease-out)",
-    "--motion-in:var(--p-ease-in)",
-    "--motion-linear:var(--p-ease-linear)",
+  return [
+    emitAliases("--space", "--p-space", PRIMITIVE_SCALES.space),
+    emitAliases("--fw", "--p-fw", PRIMITIVE_SCALES.weight),
+    emitAliases("--radius", "--p-radius", PRIMITIVE_SCALES.radius),
+    emitAliases("--z", "--p-z", PRIMITIVE_SCALES.zIndex),
+    emitAliases("--dur", "--p-dur", PRIMITIVE_SCALES.duration),
+    emitAliases("--motion", "--p-ease", PRIMITIVE_SCALES.easing),
   ].join(";");
-  return [spaceAliases, weightAliases, radiusAliases, zAliases, durAliases, motionAliases].join(
-    ";",
-  );
 }
 
 function renderAccentRules(): string {
@@ -262,12 +253,12 @@ export const TOKENS_CSS = `
     --topbar-h: 3.5rem;
     --rail-w: 14.75rem;
     --accent-h: 168;
-    --accent-light: ${ACCENT_TOKENS[0]?.lightFallbackHex ?? "#0a654c"};
-    --accent-light-hover: ${ACCENT_TOKENS[0]?.lightHoverHex ?? "#02523d"};
-    --accent-dark: ${ACCENT_TOKENS[0]?.darkFallbackHex ?? "#73e6c8"};
-    --accent-dark-hover: ${ACCENT_TOKENS[0]?.darkHoverHex ?? "#86f3d5"};
-    --ink-light: ${ACCENT_TOKENS[0]?.lightInkHex ?? "#ffffff"};
-    --ink-dark: ${ACCENT_TOKENS[0]?.darkInkHex ?? "#071f1b"};
+    --accent-light: ${DEFAULT_ACCENT.lightFallbackHex};
+    --accent-light-hover: ${DEFAULT_ACCENT.lightHoverHex};
+    --accent-dark: ${DEFAULT_ACCENT.darkFallbackHex};
+    --accent-dark-hover: ${DEFAULT_ACCENT.darkHoverHex};
+    --ink-light: ${DEFAULT_ACCENT.lightInkHex};
+    --ink-dark: ${DEFAULT_ACCENT.darkInkHex};
     ${renderSurfaceBlock("dark")};
     ${renderComponentTokens()};
     accent-color: var(--accent);

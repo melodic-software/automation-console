@@ -2,6 +2,7 @@
  * Canonical 7-hub URL query parser, legacy 18-view alias resolver, and pure form/link helpers.
  */
 
+import { escapeHtml as esc } from "./escape.ts";
 import type {
   AccentId,
   DensityMode,
@@ -10,7 +11,6 @@ import type {
   SignalMode,
   ThemeMode,
 } from "./registry-types.ts";
-import { escapeHtml as esc } from "./section-renderers.ts";
 import { ACCENT_IDS } from "./styles/index.ts";
 
 export type Query = MonitorQuery;

@@ -7,53 +7,56 @@
 
 import { collectionBanner, renderCollectionPopover } from "./collection-banner.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
+import { isCollectorInitializing } from "./formatters.ts";
 import { renderIcon } from "./icons.ts";
 import { hidden, type Query, target, url } from "./query.ts";
 import { ACCENT_REGISTRY, HUB_REGISTRY, OVERVIEW_WIDGET_REGISTRY } from "./registries.ts";
-import type { HubDefinition, RenderExtras } from "./registry-types.ts";
+import type { HubDefinition, HubId, RenderExtras } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderSwitch } from "./ui-primitives.ts";
 
-function renderCustomizePopover(q: Query): string {
-  const themeBtns = (
-    [
-      ["dark", "Obsidian"],
-      ["light", "Daylight"],
-      ["auto", "System"],
-    ] as const
-  )
+const HUB_CHORD_KEYS: Readonly<Record<HubId, string>> = Object.freeze({
+  overview: "o",
+  pulls: "p",
+  repositories: "r",
+  delivery: "d",
+  spend: "s",
+  live: "l",
+  diagnostics: "x",
+});
+
+function renderSegButtons(
+  key: "theme" | "signals" | "density",
+  current: string,
+  options: readonly (readonly [string, string])[],
+): string {
+  return options
     .map(
       ([val, label]) =>
-        `<button type="button" class="seg-btn" data-pref-key="theme" data-pref-value="${val}" aria-pressed="${q.theme === val}">${label}</button>`,
+        `<button type="button" class="seg-btn" data-pref-key="${key}" data-pref-value="${val}" aria-pressed="${current === val}">${label}</button>`,
     )
     .join("");
+}
+
+function renderCustomizePopover(q: Query): string {
+  const themeBtns = renderSegButtons("theme", q.theme, [
+    ["dark", "Obsidian"],
+    ["light", "Daylight"],
+    ["auto", "System"],
+  ]);
   const accentBtns = ACCENT_REGISTRY.map(
     (a) =>
       `<button type="button" class="chip" data-pref-key="accent" data-pref-value="${a.accent}" aria-pressed="${q.accent === a.accent}">${esc(a.label)}</button>`,
   ).join("");
-  const signalBtns = (
-    [
-      ["semantic", "Semantic"],
-      ["monochrome", "Monochrome"],
-    ] as const
-  )
-    .map(
-      ([val, label]) =>
-        `<button type="button" class="seg-btn" data-pref-key="signals" data-pref-value="${val}" aria-pressed="${q.signals === val}">${label}</button>`,
-    )
-    .join("");
-  const densityBtns = (
-    [
-      ["compact", "Compact"],
-      ["comfortable", "Comfortable"],
-      ["spacious", "Spacious"],
-    ] as const
-  )
-    .map(
-      ([val, label]) =>
-        `<button type="button" class="seg-btn" data-pref-key="density" data-pref-value="${val}" aria-pressed="${q.density === val}">${label}</button>`,
-    )
-    .join("");
+  const signalBtns = renderSegButtons("signals", q.signals, [
+    ["semantic", "Semantic"],
+    ["monochrome", "Monochrome"],
+  ]);
+  const densityBtns = renderSegButtons("density", q.density, [
+    ["compact", "Compact"],
+    ["comfortable", "Comfortable"],
+    ["spacious", "Spacious"],
+  ]);
   const widgets = OVERVIEW_WIDGET_REGISTRY.map((w) => {
     const toggle = renderSwitch({
       label: w.title,
@@ -74,6 +77,21 @@ function renderCustomizePopover(q: Query): string {
   </div>`;
 }
 
+function collectionPill(coll: Model["collection"]): {
+  readonly dotCls: string;
+  readonly pillText: string;
+} {
+  if (!coll) return { dotCls: "pulse-dot", pillText: "Snapshot" };
+  if (coll.state === "active") {
+    return {
+      dotCls: "pulse-dot",
+      pillText: `Live · ${Math.round(coll.pollIntervalMs / 1_000)}s`,
+    };
+  }
+  if (coll.state === "paused") return { dotCls: "pulse-dot paused", pillText: "Paused" };
+  return { dotCls: "pulse-dot warn", pillText: "Reserve" };
+}
+
 function renderTopBar(
   vm: Model,
   q: Query,
@@ -88,20 +106,7 @@ function renderTopBar(
         `<option value="${esc(repo)}"${q.repo === repo ? " selected" : ""}>${esc(repo)}</option>`,
     ),
   ].join("");
-  const coll = vm.collection;
-  const dotCls =
-    !coll || coll.state === "active"
-      ? "pulse-dot"
-      : coll.state === "paused"
-        ? "pulse-dot paused"
-        : "pulse-dot warn";
-  const pillText = coll
-    ? coll.state === "active"
-      ? `Live · ${Math.round(coll.pollIntervalMs / 1_000)}s`
-      : coll.state === "paused"
-        ? "Paused"
-        : "Reserve"
-    : "Snapshot";
+  const { dotCls, pillText } = collectionPill(vm.collection);
 
   return `<header class="topbar" aria-label="Console controls">
     <div class="topbar-left">
@@ -186,6 +191,10 @@ function renderRail(vm: Model, q: Query): string {
 }
 
 function renderOverlays(): string {
+  const hubRows = HUB_REGISTRY.map(
+    (h) =>
+      `<div class="shortcuts-row"><span>Go to ${esc(h.label)}</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">${HUB_CHORD_KEYS[h.id]}</kbd></span></div>`,
+  ).join("\n        ");
   return `<div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
   <div id="run-inspector-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="inspector-title" hidden>
     <div class="drawer-head">
@@ -247,13 +256,7 @@ function renderOverlays(): string {
       <div class="shortcuts-list">
         <div class="shortcuts-row"><span>Focus filter or search</span><kbd class="kbd">/</kbd></div>
         <div class="shortcuts-row"><span>Open command palette</span><kbd class="kbd">⌘K</kbd></div>
-        <div class="shortcuts-row"><span>Go to Overview</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">o</kbd></span></div>
-        <div class="shortcuts-row"><span>Go to PRs &amp; Checks</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">p</kbd></span></div>
-        <div class="shortcuts-row"><span>Go to Repos &amp; Config</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">r</kbd></span></div>
-        <div class="shortcuts-row"><span>Go to Delivery &amp; Trends</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">d</kbd></span></div>
-        <div class="shortcuts-row"><span>Go to Spend &amp; Waste</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">s</kbd></span></div>
-        <div class="shortcuts-row"><span>Go to Live &amp; HIL</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">l</kbd></span></div>
-        <div class="shortcuts-row"><span>Go to Diagnostics</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">x</kbd></span></div>
+        ${hubRows}
         <div class="shortcuts-row"><span>Show keyboard shortcuts</span><kbd class="kbd">?</kbd></div>
         <div class="shortcuts-row"><span>Close dialog, drawer, or popover</span><kbd class="kbd">Esc</kbd></div>
       </div>
@@ -275,10 +278,7 @@ interface ShellDocumentInput {
 
 export function renderShellDocument(input: ShellDocumentInput): string {
   const { vm, q, hub, repos, title, mainHtml, extras } = input;
-  const initializing =
-    vm.snapshot.collector !== null &&
-    vm.snapshot.collector.discoveryMode !== "offline" &&
-    (vm.snapshot.collector.cycleCount ?? 0) === 0;
+  const initializing = isCollectorInitializing(vm.snapshot.collector);
   const styleHref = extras.stylesheetHref ?? "/styles.css";
   const clientScript = extras.liveConsole ? '<script type="module" src="/app.js"></script>' : "";
   const hilEnabled = Boolean(extras.hilEnabled);

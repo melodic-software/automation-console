@@ -11,6 +11,7 @@ import type {
   FleetStatusReport,
   RepoConventionSummary,
   TraceQueryReport,
+  TraceSpanNode,
 } from "../../shared/types.ts";
 
 export {
@@ -84,14 +85,14 @@ for (const stageDef of RAW_LIFECYCLE_STAGES) {
 export const AUTOMATION_LIFECYCLE_STAGES: readonly AutomationLifecycleStageDef[] =
   Object.freeze(RAW_LIFECYCLE_STAGES);
 
-const SUCCESS_STATUSES: ReadonlySet<string> = new Set([
+export const SUCCESS_STATUSES: ReadonlySet<string> = new Set([
   "success",
   "ok",
   "pass",
   "passed",
   "completed",
 ]);
-const FAILURE_STATUSES: ReadonlySet<string> = new Set([
+export const FAILURE_STATUSES: ReadonlySet<string> = new Set([
   "failure",
   "fail",
   "failed",
@@ -100,8 +101,12 @@ const FAILURE_STATUSES: ReadonlySet<string> = new Set([
   "timed_out",
   "timed-out",
 ]);
-const CANCELLED_STATUSES: ReadonlySet<string> = new Set(["cancellation", "cancelled", "canceled"]);
-const SKIP_STATUSES: ReadonlySet<string> = new Set(["skip", "skipped"]);
+export const CANCELLED_STATUSES: ReadonlySet<string> = new Set([
+  "cancellation",
+  "cancelled",
+  "canceled",
+]);
+export const SKIP_STATUSES: ReadonlySet<string> = new Set(["skip", "skipped"]);
 
 /**
  * Resolve a trace span's `(stage, lane)` pair to one of the 7 canonical lifecycle stages.
@@ -186,6 +191,58 @@ function buildFleetSignal(
   }
 }
 
+function createStageBucket() {
+  return {
+    spanCount: 0,
+    successCount: 0,
+    failureCount: 0,
+    cancelledCount: 0,
+    skipCount: 0,
+    otherNonSuccessCount: 0,
+    durationsMs: [] as number[],
+  };
+}
+
+type StageBucket = ReturnType<typeof createStageBucket>;
+
+function tallySpan(bucket: StageBucket, span: TraceSpanNode): void {
+  bucket.spanCount += 1;
+  const st = span.status.trim().toLowerCase();
+  if (SUCCESS_STATUSES.has(st)) {
+    bucket.successCount += 1;
+  } else if (FAILURE_STATUSES.has(st)) {
+    bucket.failureCount += 1;
+  } else if (CANCELLED_STATUSES.has(st)) {
+    bucket.cancelledCount += 1;
+  } else if (SKIP_STATUSES.has(st)) {
+    bucket.skipCount += 1;
+  } else {
+    bucket.otherNonSuccessCount += 1;
+  }
+  if (
+    typeof span.durationMs === "number" &&
+    Number.isFinite(span.durationMs) &&
+    span.durationMs > 0
+  ) {
+    bucket.durationsMs.push(span.durationMs);
+  }
+}
+
+function resolveStageTone(
+  stageId: AutomationLifecycleStageId,
+  bucket: StageBucket,
+  status: FleetStatusReport,
+): StageMetricsSummary["tone"] {
+  const { spanCount, failureCount } = bucket;
+  if (failureCount > 0 && failureCount / spanCount >= 0.15) return "danger";
+  const hasBlockedWork =
+    stageId === "unblock" && (status.summary.blockedPrs > 0 || status.summary.ciRegressions > 0);
+  const nonSuccessCount =
+    failureCount + bucket.cancelledCount + bucket.skipCount + bucket.otherNonSuccessCount;
+  if (hasBlockedWork || nonSuccessCount > 0) return "warn";
+  return bucket.successCount > 0 ? "ok" : "neutral";
+}
+
 /**
  * Aggregate correlated trace spans and fleet status into ordered 7-stage lifecycle summaries.
  */
@@ -195,30 +252,9 @@ export function summarizeLifecycleStages(
   kpiRollup: KpiRollup,
   repoConventions: readonly RepoConventionSummary[] = [],
 ): readonly StageMetricsSummary[] {
-  const buckets = new Map<
-    AutomationLifecycleStageId,
-    {
-      spanCount: number;
-      successCount: number;
-      failureCount: number;
-      cancelledCount: number;
-      skipCount: number;
-      otherNonSuccessCount: number;
-      durationsMs: number[];
-    }
-  >();
-
-  for (const def of AUTOMATION_LIFECYCLE_STAGES) {
-    buckets.set(def.id, {
-      spanCount: 0,
-      successCount: 0,
-      failureCount: 0,
-      cancelledCount: 0,
-      skipCount: 0,
-      otherNonSuccessCount: 0,
-      durationsMs: [],
-    });
-  }
+  const buckets = new Map(
+    AUTOMATION_LIFECYCLE_STAGES.map((def) => [def.id, createStageBucket()] as const),
+  );
 
   for (const trace of traces.traces) {
     for (const span of trace.spans) {
@@ -226,61 +262,28 @@ export function summarizeLifecycleStages(
       if (!stageId) continue;
       const bucket = buckets.get(stageId);
       if (!bucket) continue;
-      bucket.spanCount += 1;
-      const st = span.status.trim().toLowerCase();
-      if (SUCCESS_STATUSES.has(st)) {
-        bucket.successCount += 1;
-      } else if (FAILURE_STATUSES.has(st)) {
-        bucket.failureCount += 1;
-      } else if (CANCELLED_STATUSES.has(st)) {
-        bucket.cancelledCount += 1;
-      } else if (SKIP_STATUSES.has(st)) {
-        bucket.skipCount += 1;
-      } else {
-        bucket.otherNonSuccessCount += 1;
-      }
-      if (
-        typeof span.durationMs === "number" &&
-        Number.isFinite(span.durationMs) &&
-        span.durationMs > 0
-      ) {
-        bucket.durationsMs.push(span.durationMs);
-      }
+      tallySpan(bucket, span);
     }
   }
 
   return Object.freeze(
     AUTOMATION_LIFECYCLE_STAGES.map((def) => {
-      const bucket = buckets.get(def.id);
-      const spanCount = bucket?.spanCount ?? 0;
-      const successCount = bucket?.successCount ?? 0;
-      const failureCount = bucket?.failureCount ?? 0;
-      const cancelledCount = bucket?.cancelledCount ?? 0;
-      const skipCount = bucket?.skipCount ?? 0;
-      const otherNonSuccessCount = bucket?.otherNonSuccessCount ?? 0;
-      const durations = bucket?.durationsMs ?? [];
+      const bucket = buckets.get(def.id) ?? createStageBucket();
+      const {
+        spanCount,
+        successCount,
+        failureCount,
+        cancelledCount,
+        skipCount,
+        durationsMs: durations,
+      } = bucket;
       const avgDurationMs =
         durations.length > 0
           ? Math.round(durations.reduce((sum, val) => sum + val, 0) / durations.length)
           : null;
       const p90DurationMs = computePercentile(durations, 90);
 
-      let tone: StageMetricsSummary["tone"] = "neutral";
-      const failureRate = spanCount > 0 ? failureCount / spanCount : 0;
-      if (failureCount > 0 && failureRate >= 0.15) {
-        tone = "danger";
-      } else if (
-        failureCount > 0 ||
-        (def.id === "unblock" &&
-          (status.summary.blockedPrs > 0 || status.summary.ciRegressions > 0)) ||
-        cancelledCount > 0 ||
-        skipCount > 0 ||
-        otherNonSuccessCount > 0
-      ) {
-        tone = "warn";
-      } else if (successCount > 0) {
-        tone = "ok";
-      }
+      const tone = resolveStageTone(def.id, bucket, status);
 
       return Object.freeze({
         id: def.id,
