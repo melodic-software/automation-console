@@ -116,17 +116,25 @@ function buildHistorySummaryRow(vm: Model, times: readonly string[], limitCount:
   };
 }
 
+function errorGroupKey(message: string): string {
+  return message.replace(
+    /\b\d+\s+of\s+\d+\s+(rest|graphql)\s+requests\s+left\b/iu,
+    "requests below reserve ($1)",
+  );
+}
+
 function buildCollectorErrorRows(
   errors: readonly { readonly repository: string; readonly message: string }[],
 ): Row[] {
-  const byMessage = new Map<string, string[]>();
+  const byKey = new Map<string, { message: string; repos: string[] }>();
   for (const e of errors) {
-    const repos = byMessage.get(e.message) ?? [];
-    repos.push(e.repository);
-    byMessage.set(e.message, repos);
+    const key = errorGroupKey(e.message);
+    const entry = byKey.get(key) ?? { message: e.message, repos: [] };
+    entry.repos.push(e.repository);
+    byKey.set(key, entry);
   }
   const rows: Row[] = [];
-  for (const [message, repos] of byMessage) {
+  for (const { message, repos } of byKey.values()) {
     const uniqueRepos = [...new Set(repos)];
     if (uniqueRepos.length >= 3) {
       rows.push({
@@ -305,7 +313,8 @@ function renderApiHeadroomCard(vm: Model): string {
   }
   const used = Math.max(0, budget.limit - budget.remaining);
   const headroomRatio = budget.remaining / budget.limit;
-  const tone = apiHeadroomTone(headroomRatio);
+  const tone: MetricTone =
+    vm.collection?.state === "budget-reserve" ? "danger" : apiHeadroomTone(headroomRatio);
   const meter = renderCapacityMeterSvg({
     used,
     limit: budget.limit,
@@ -343,9 +352,13 @@ export function renderDiagnosticsHub(vm: Model, q: Query): string {
         : activeTab === "sources"
           ? sources()
           : collection(vm);
+  const ccarCard = renderCcarHealthCard(vm.snapshot.ccarHealth);
+  const harnessCard = renderHarnessProblemsSection(vm, q);
   const topVisuals =
     activeTab === "collection"
-      ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}${renderOuterLoopDiagnosticsCard(vm)}${renderCcarHealthCard(vm.snapshot.ccarHealth)}</div>${renderHarnessProblemsSection(vm, q)}`
+      ? ccarCard
+        ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}${renderOuterLoopDiagnosticsCard(vm)}${ccarCard}</div>${harnessCard}`
+        : `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}${renderOuterLoopDiagnosticsCard(vm)}${harnessCard}</div>`
       : "";
   return `<div class="section-head"><div><h1>Diagnostics</h1><div class="badge-strip"><span class="muted">Collector health, traces, local worktrees, and data endpoints</span> ${scopeBadge}</div></div>${renderSubTabs("diagnostics", activeTab, q)}</div>${topVisuals}${renderListing(q, listing)}`;
 }

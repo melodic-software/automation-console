@@ -39,13 +39,15 @@ export function createWorktreeCycle(options: MonitorDaemonOptions) {
 
   let report: WorktreeAuditReport | null = null;
   return async (input: LocalWorktreeAuditInput, errors: CollectorErrorEntry[]) => {
-    if ((input.cycleCount - 1) % worktreeIntervalCycles !== 0) return report;
+    if (input.targets.length === 0) return report;
+    if (report !== null && (input.cycleCount - 1) % worktreeIntervalCycles !== 0) return report;
+    const auditInput = report === null ? { ...input, cycleCount: 1 } : input;
     try {
       report =
         options.runGit || options.resolveGhqRoot || options.nowMs
-          ? worktreeCollector.auditIfDue(input)
+          ? worktreeCollector.auditIfDue(auditInput)
           : await auditWorktrees(auditOptions, {
-              ...input,
+              ...auditInput,
               targets: input.targets.map(({ owner, repo, host }) => ({
                 owner,
                 repo,
