@@ -19,9 +19,7 @@ function parseAllowedEffects(raw, path, rejections) {
     if (raw === undefined) {
         return undefined;
     }
-    if (!Array.isArray(raw) ||
-        raw.length === 0 ||
-        new Set(raw).size !== raw.length) {
+    if (!Array.isArray(raw) || raw.length === 0 || new Set(raw).size !== raw.length) {
         rejections.push({
             path,
             message: `Expected a non-empty list of distinct effects. Fix: use ${ALLOWED_EFFECTS.join(", ")}; to permit none, replace it with "enabled": false. Not a fix: only deleting it, which permits every effect`,

@@ -1,4 +1,4 @@
-import { HARNESS_SET, normalizeCapabilityTier } from "./catalog.js";
+import { HARNESS_SET } from "./catalog.js";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
 import { readStringMap } from "./seam-parsers.js";
 import { acceptedStageEntries, buildCanonicalExecutionStages, normalizeStageKey, } from "./stage-normalization.js";
@@ -58,43 +58,6 @@ function parseMcpServerList(raw, rejections) {
     }
     return result;
 }
-function parseBlockedTierList(tokens, path, seen, target, rejections) {
-    if (tokens === undefined) {
-        return;
-    }
-    for (const token of tokens) {
-        const tier = normalizeCapabilityTier(token);
-        if (tier === undefined) {
-            rejections.push({
-                path,
-                message: `Unknown capability tier "${token}"`,
-                code: "invalid-enum",
-            });
-        }
-        else if (!seen.has(tier)) {
-            seen.add(tier);
-            target.push(tier);
-        }
-    }
-}
-function parseBlockedCapabilityTiers(raw, rejections) {
-    const blockedCapabilityTiers = [];
-    const seen = new Set();
-    if (raw.policy !== undefined && !isPlainObject(raw.policy)) {
-        rejections.push({
-            path: "execution.policy",
-            message: "Expected execution.policy to be an object",
-            code: "invalid-object",
-        });
-    }
-    else if (isPlainObject(raw.policy)) {
-        const policyTiers = readOptionalStringArray(raw.policy, "blockedCapabilityTiers", "execution.policy", rejections);
-        parseBlockedTierList(policyTiers, "execution.policy.blockedCapabilityTiers", seen, blockedCapabilityTiers, rejections);
-    }
-    const flatTiers = readOptionalStringArray(raw, "blockedCapabilityTiers", "execution", rejections);
-    parseBlockedTierList(flatTiers, "execution.blockedCapabilityTiers", seen, blockedCapabilityTiers, rejections);
-    return blockedCapabilityTiers;
-}
 function applyStageMap(rawMap, path, stages, rejections) {
     if (!isPlainObject(rawMap)) {
         return;
@@ -117,9 +80,6 @@ export function parseExecutionSeam(raw, rejections) {
         });
         return defaults;
     }
-    const catalogRef = readOptionalString(raw, "catalogRef", "execution", rejections) ??
-        defaults.catalogRef;
-    const blockedCapabilityTiers = parseBlockedCapabilityTiers(raw, rejections);
     const defaultHarness = readOptionalEnum(raw, "defaultHarness", "execution", { allowed: HARNESS_SET, message: "Unknown harness id" }, rejections) ?? defaults.defaultHarness;
     const harnessesRaw = readOptionalStringArray(raw, "harnesses", "execution", rejections);
     const isHarnessId = (id) => HARNESS_SET.has(id);
@@ -145,8 +105,6 @@ export function parseExecutionSeam(raw, rejections) {
     applyStageMap(raw.stages, "execution.stages", stages, rejections);
     const promptOverrides = readStringMap(raw.promptOverrides, defaults.promptOverrides, "execution.promptOverrides", rejections);
     return {
-        catalogRef,
-        blockedCapabilityTiers,
         defaultHarness,
         harnesses,
         mcpServers: parseMcpServerList(raw.mcpServers, rejections),

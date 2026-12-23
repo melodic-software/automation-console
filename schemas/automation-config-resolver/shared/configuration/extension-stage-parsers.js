@@ -60,21 +60,16 @@ export function parseMutationTestingConfig(raw, pathPrefix, rejections, base = {
         });
         return undefined;
     }
-    const setupCommand = readOptionalString(raw, "setupCommand", pathPrefix, rejections) ??
-        base.setupCommand;
+    const setupCommand = readOptionalString(raw, "setupCommand", pathPrefix, rejections) ?? base.setupCommand;
     const coveringTestCommand = readOptionalString(raw, "coveringTestCommand", pathPrefix, rejections) ??
         base.coveringTestCommand;
-    const mutateGlobs = readOptionalStringArray(raw, "mutateGlobs", pathPrefix, rejections) ??
-        base.mutateGlobs;
-    const excludePaths = readOptionalStringArray(raw, "excludePaths", pathPrefix, rejections) ??
-        base.excludePaths;
-    const partitionRules = parsePartitionRules(raw.partitionRules, pathPrefix, rejections) ??
-        base.partitionRules;
-    const maxMutants = readOptionalPositiveInt(raw, "maxMutants", pathPrefix, rejections, 1) ??
-        base.maxMutants;
-    const maxMutantsPerPartition = readOptionalPositiveInt(raw, "maxMutantsPerPartition", pathPrefix, rejections, 1) ?? base.maxMutantsPerPartition;
-    const timeoutMs = readOptionalPositiveInt(raw, "timeoutMs", pathPrefix, rejections, 1000) ??
-        base.timeoutMs;
+    const mutateGlobs = readOptionalStringArray(raw, "mutateGlobs", pathPrefix, rejections) ?? base.mutateGlobs;
+    const excludePaths = readOptionalStringArray(raw, "excludePaths", pathPrefix, rejections) ?? base.excludePaths;
+    const partitionRules = parsePartitionRules(raw.partitionRules, pathPrefix, rejections) ?? base.partitionRules;
+    const maxMutants = readOptionalPositiveInt(raw, "maxMutants", pathPrefix, rejections, 1) ?? base.maxMutants;
+    const maxMutantsPerPartition = readOptionalPositiveInt(raw, "maxMutantsPerPartition", pathPrefix, rejections, 1) ??
+        base.maxMutantsPerPartition;
+    const timeoutMs = readOptionalPositiveInt(raw, "timeoutMs", pathPrefix, rejections, 1000) ?? base.timeoutMs;
     return {
         ...(setupCommand === undefined ? {} : { setupCommand }),
         ...(coveringTestCommand === undefined ? {} : { coveringTestCommand }),
@@ -87,26 +82,22 @@ export function parseMutationTestingConfig(raw, pathPrefix, rejections, base = {
     };
 }
 export function parseArchitectureStageConfig(raw, pathPrefix, rejections, base = {}) {
-    const maxOpenIssues = readOptionalPositiveInt(raw, "maxOpenIssues", pathPrefix, rejections, 1) ??
-        base.maxOpenIssues;
-    const maxProposalsPerRun = readOptionalPositiveInt(raw, "maxProposalsPerRun", pathPrefix, rejections, 1) ?? base.maxProposalsPerRun;
-    const cadenceDays = readOptionalPositiveInt(raw, "cadenceDays", pathPrefix, rejections, 1) ??
-        base.cadenceDays;
-    const labels = readOptionalStringArray(raw, "labels", pathPrefix, rejections) ??
-        base.labels;
-    const telemetrySummaryEnabled = readOptionalBoolean(raw, "telemetrySummaryEnabled", pathPrefix, rejections) ?? base.telemetrySummaryEnabled;
+    const maxOpenIssues = readOptionalPositiveInt(raw, "maxOpenIssues", pathPrefix, rejections, 1) ?? base.maxOpenIssues;
+    const maxProposalsPerRun = readOptionalPositiveInt(raw, "maxProposalsPerRun", pathPrefix, rejections, 1) ??
+        base.maxProposalsPerRun;
+    const cadenceDays = readOptionalPositiveInt(raw, "cadenceDays", pathPrefix, rejections, 1) ?? base.cadenceDays;
+    const labels = readOptionalStringArray(raw, "labels", pathPrefix, rejections) ?? base.labels;
+    const telemetrySummaryEnabled = readOptionalBoolean(raw, "telemetrySummaryEnabled", pathPrefix, rejections) ??
+        base.telemetrySummaryEnabled;
     const telemetrySummaryPath = readOptionalString(raw, "telemetrySummaryPath", pathPrefix, rejections) ??
         base.telemetrySummaryPath;
-    const sealPublicKey = readOptionalString(raw, "sealPublicKey", pathPrefix, rejections) ??
-        base.sealPublicKey;
+    const sealPublicKey = readOptionalString(raw, "sealPublicKey", pathPrefix, rejections) ?? base.sealPublicKey;
     return {
         ...(maxOpenIssues === undefined ? {} : { maxOpenIssues }),
         ...(maxProposalsPerRun === undefined ? {} : { maxProposalsPerRun }),
         ...(cadenceDays === undefined ? {} : { cadenceDays }),
         ...(labels === undefined ? {} : { labels }),
-        ...(telemetrySummaryEnabled === undefined
-            ? {}
-            : { telemetrySummaryEnabled }),
+        ...(telemetrySummaryEnabled === undefined ? {} : { telemetrySummaryEnabled }),
         ...(telemetrySummaryPath === undefined ? {} : { telemetrySummaryPath }),
         ...(sealPublicKey === undefined ? {} : { sealPublicKey }),
     };
@@ -160,7 +151,8 @@ export function parseStageIncrementalConfig(raw, pathPrefix, rejections, base) {
     }
     rejectUnknownKeys(raw, INCREMENTAL_KNOWN_KEYS, incPath, rejections, "incremental option");
     const fallback = base ?? DEFAULT_STAGE_INCREMENTAL_CONFIG;
-    const convergeAfterRound = readOptionalPositiveInt(raw, "convergeAfterRound", incPath, rejections, 1) ?? fallback.convergeAfterRound;
+    const convergeAfterRound = readOptionalPositiveInt(raw, "convergeAfterRound", incPath, rejections, 1) ??
+        fallback.convergeAfterRound;
     if (convergeAfterRound > 20) {
         rejections.push({
             path: `${incPath}.convergeAfterRound`,
@@ -169,11 +161,10 @@ export function parseStageIncrementalConfig(raw, pathPrefix, rejections, base) {
         });
     }
     return Object.freeze({
-        enabled: readOptionalBoolean(raw, "enabled", incPath, rejections) ??
-            fallback.enabled,
-        partitionCache: readOptionalBoolean(raw, "partitionCache", incPath, rejections) ??
-            fallback.partitionCache,
-        carryForwardSecurityOnNonSensitiveDelta: readOptionalBoolean(raw, "carryForwardSecurityOnNonSensitiveDelta", incPath, rejections) ?? fallback.carryForwardSecurityOnNonSensitiveDelta,
+        enabled: readOptionalBoolean(raw, "enabled", incPath, rejections) ?? fallback.enabled,
+        partitionCache: readOptionalBoolean(raw, "partitionCache", incPath, rejections) ?? fallback.partitionCache,
+        carryForwardSecurityOnNonSensitiveDelta: readOptionalBoolean(raw, "carryForwardSecurityOnNonSensitiveDelta", incPath, rejections) ??
+            fallback.carryForwardSecurityOnNonSensitiveDelta,
         allowTestOnlyDelta: readOptionalBoolean(raw, "allowTestOnlyDelta", incPath, rejections) ??
             fallback.allowTestOnlyDelta,
         followUpMode: parseIncrementalFollowUpMode(raw, incPath, fallback.followUpMode, rejections),
@@ -202,8 +193,5 @@ const STAGE_POLICY_FIELDS = [
     "sealPublicKey",
 ];
 export function pickStageExtensionPolicyFields(execConfig, prevPolicy) {
-    return Object.fromEntries(STAGE_POLICY_FIELDS.map((key) => [
-        key,
-        execConfig[key] ?? prevPolicy[key],
-    ]).filter(([, value]) => value !== undefined));
+    return Object.fromEntries(STAGE_POLICY_FIELDS.map((key) => [key, execConfig[key] ?? prevPolicy[key]]).filter(([, value]) => value !== undefined));
 }
