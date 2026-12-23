@@ -48,10 +48,8 @@ export function isSameOriginRequest(headers: http.IncomingHttpHeaders, port: num
 
   const rawSite = headers["sec-fetch-site"];
   if (Array.isArray(rawSite)) return false;
-  if (typeof rawSite === "string") {
-    return rawSite.trim().toLowerCase() === "same-origin";
-  }
-  return true;
+  const omittedByNonBrowserCaller = rawSite === undefined;
+  return omittedByNonBrowserCaller || rawSite.trim().toLowerCase() === "same-origin";
 }
 
 export function generateBootCsrfToken(): string {

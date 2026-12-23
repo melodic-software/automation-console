@@ -170,7 +170,8 @@ export function extractZipEntries(
         });
         data = new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength);
       } catch {
-        totalDecompressionWork += maxEntryBytes;
+        const failedInflateWork = maxEntryBytes;
+        totalDecompressionWork += failedInflateWork;
         if (totalDecompressionWork >= maxTotalBytes) break;
         continue;
       }

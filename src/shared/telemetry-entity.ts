@@ -28,7 +28,9 @@ export function sanitizeEntityPair(
   const kind = entityKind?.trim() || undefined;
   const id = entityId?.trim() || undefined;
   const runIdStr = readIdToken(runId);
-  if (kind?.toLowerCase() === "issue" && id && runIdStr && id === runIdStr) {
+  const runIdMistakenForIssue =
+    kind?.toLowerCase() === "issue" && runIdStr !== "" && id === runIdStr;
+  if (runIdMistakenForIssue) {
     return {};
   }
   return {

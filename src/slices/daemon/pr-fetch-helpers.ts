@@ -6,7 +6,7 @@ const OPEN_PRS_PER_PAGE = 50;
 const MAX_OPEN_PR_PAGES = 4;
 const CHECK_RUNS_PER_PAGE = 100;
 const MAX_CHECK_RUN_PAGES = 3;
-const GRAPHQL_REFRESH_MAX_CYCLES = 6;
+const MAX_CYCLES_REUSING_REVIEW_STATE = 6;
 
 const GRAPHQL_OPEN_PRS_QUERY = `
 query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
@@ -237,7 +237,7 @@ export async function fetchGatedOpenPrsGraphql(params: {
   if (
     allPullsFromCache &&
     cached &&
-    cached.cyclesSinceRefresh < GRAPHQL_REFRESH_MAX_CYCLES &&
+    cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_REVIEW_STATE &&
     cachedGraphqlMatchesRawPulls(cached, rawPulls)
   ) {
     applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);

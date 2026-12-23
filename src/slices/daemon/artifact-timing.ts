@@ -57,7 +57,8 @@ export function extractExecutionDurationMs(run: Record<string, unknown>): number
 
 export function extractQueueWaitMs(run: Record<string, unknown>): number | null {
   const attempt = parsePositiveRunAttempt(run.run_attempt);
-  if (attempt !== null && attempt >= 2) {
+  const rerunKeepsFirstAttemptCreatedAt = attempt !== null && attempt >= 2;
+  if (rerunKeepsFirstAttemptCreatedAt) {
     return null;
   }
   const createdMs = parseIsoMs(run.created_at);

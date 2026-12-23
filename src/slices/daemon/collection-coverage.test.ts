@@ -553,5 +553,5 @@ test("enrichArtifactRecordsWithRunTiming matches runAttempt and never applies at
   };
   const bothTimings = collectPositiveRunTimings([runAttempt1, runAttempt2]);
   const matched = enrichArtifactRecordsWithRunTiming([attempt1Outcome], bothTimings);
-  assert.equal(matched[0]?.durationMs, 90_000);
+  assert.equal(matched[0]?.durationMs, 90_000, "attempt 1 takes only the timing of attempt 1");
 });

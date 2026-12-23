@@ -11,11 +11,14 @@ const TONE_COLOR_VAR: Readonly<Record<MetricTone, string>> = Object.freeze({
   neutral: "var(--tone-neutral)",
 });
 
+const FNV_1A_OFFSET_BASIS = 0x811c9dc5;
+const FNV_1A_PRIME = 0x01000193;
+
 export function svgStableId(prefix: string, seed: string): string {
-  let hash = 0x811c9dc5;
+  let hash = FNV_1A_OFFSET_BASIS;
   for (let i = 0; i < seed.length; i += 1) {
     hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
+    hash = Math.imul(hash, FNV_1A_PRIME);
   }
   return `${prefix}-${(hash >>> 0).toString(36)}`;
 }

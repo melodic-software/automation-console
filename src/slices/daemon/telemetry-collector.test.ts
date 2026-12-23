@@ -791,9 +791,10 @@ test("extractZipEntries safely skips entries whose inflated size exceeds maxEntr
       },
     ]),
   );
+  const understatedSize = 10;
   const cdOffset = baseZip.readUInt32LE(baseZip.length - 6);
   assert.equal(baseZip.readUInt32LE(cdOffset + 24), raw.length);
-  baseZip.writeUInt32LE(10, cdOffset + 24);
+  baseZip.writeUInt32LE(understatedSize, cdOffset + 24);
 
   const entries = extractZipEntries(baseZip, { maxEntryBytes: 512 });
   assert.deepEqual(
@@ -811,19 +812,24 @@ test("extractZipEntries bounds failed inflate CPU work, rejects overlapping/dupl
       { name: "after.jsonl", content: '{"ok":true}\n', method: 8 },
     ]),
   );
+  const understatedBombSize = 100;
   let cdCursor = zipWithManyBombs.readUInt32LE(zipWithManyBombs.length - 6);
   for (let i = 0; i < 3; i += 1) {
     const nameLen = zipWithManyBombs.readUInt16LE(cdCursor + 28);
     const extraLen = zipWithManyBombs.readUInt16LE(cdCursor + 30);
     const commentLen = zipWithManyBombs.readUInt16LE(cdCursor + 32);
-    zipWithManyBombs.writeUInt32LE(100, cdCursor + 24);
+    zipWithManyBombs.writeUInt32LE(understatedBombSize, cdCursor + 24);
     cdCursor += 46 + nameLen + extraLen + commentLen;
   }
   const boundedBombs = extractZipEntries(zipWithManyBombs, {
     maxEntryBytes: 512,
     maxTotalBytes: 1024,
   });
-  assert.deepEqual(boundedBombs, []);
+  assert.deepEqual(
+    boundedBombs,
+    [],
+    "two failed inflates spend the 1024 byte budget, so bomb3 and after are never read",
+  );
 
   const twoValid = Buffer.from(
     buildTestZip([
@@ -876,5 +882,6 @@ test("extractZipEntries bounds failed inflate CPU work, rejects overlapping/dupl
   assert.deepEqual(
     partialExtracted.map((e) => e.name),
     ["lead.jsonl", "tail.jsonl"],
+    "only the entry over the total budget is skipped",
   );
 });

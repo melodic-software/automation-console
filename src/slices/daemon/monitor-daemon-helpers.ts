@@ -148,7 +148,9 @@ function createDaemonTransportAndClient(params: {
 function resolveDaemonToken(options: MonitorDaemonOptions): ResolvedGitHubToken {
   if (options.token !== undefined) return { token: options.token, source: "explicit" };
   const { host } = resolveGitHubHostConfig({ host: options.githubHost });
-  if (options.credentialRouter && !acceptsGitHubComToken(host)) {
+  const routerSuppliesTokenPerRequest =
+    options.credentialRouter !== undefined && !acceptsGitHubComToken(host);
+  if (routerSuppliesTokenPerRequest) {
     return { token: null, source: "credential-router" };
   }
   return resolveGitHubToken({ host, ...compactObject({ tokenCmd: options.tokenCmd }) });

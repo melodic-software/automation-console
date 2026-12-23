@@ -454,6 +454,7 @@ test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow b
   assert.deepEqual(
     mixedResult.fallbackUrls.map((u) => Number(new URL(u).searchParams.get("page"))),
     [1, 2],
+    "paging continues past the 7d boundary to the older failure on page 2",
   );
   assert.equal(mixedResult.state.mainRedDurationMs, sevenDaysMs);
 
@@ -476,7 +477,11 @@ test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow b
   });
 
   assert.equal(cappedCrossingResult.fallbackUrls.length, 5);
-  assert.equal(cappedCrossingResult.state.mainRedDurationMs, null);
+  assert.equal(
+    cappedCrossingResult.state.mainRedDurationMs,
+    null,
+    "a workflow on the unread page 6 could still be red",
+  );
 });
 
 test("fetchMainBranchRuns fails closed when page > 1 returns HTTP 404 after full earlier pages", async () => {
@@ -564,6 +569,10 @@ test("fetchMainBranchRuns keeps paging past cancelled boundary runs until a qual
     },
   });
 
-  assert.equal(cancelledBoundary.primaryUrls.length, 2);
+  assert.equal(
+    cancelledBoundary.primaryUrls.length,
+    2,
+    "cancelled runs that cross the boundary do not end paging",
+  );
   assert.equal(cancelledBoundary.state.mainRedDurationMs, sixDaysMs);
 });

@@ -293,7 +293,8 @@ function recordRunnerBillingEvent(state: RollupState, ev: Record<string, unknown
       : 1;
   const key = runId ? `${readRepoPrefix(ev)}:${runId}` : `anon:${state.runnerBillingRuns.size}`;
   const existing = state.runnerBillingRuns.get(key);
-  if (existing && runAttempt <= existing.runAttempt) return;
+  const cumulativeTotalAlreadyKept = existing !== undefined && existing.runAttempt >= runAttempt;
+  if (cumulativeTotalAlreadyKept) return;
   state.runnerBillingRuns.set(key, { runAttempt, totalBillableMs, byOs });
 }
 
