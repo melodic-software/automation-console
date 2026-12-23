@@ -19,9 +19,9 @@ const REVIEW_WORKFLOW_STEMS = new Set([
   "pr-review",
 ]);
 
-const RELEASE_WORKFLOW_RE = /(?:^|[-_])(?:release|deploy|publish|promote-stable)(?:$|[-_])/iu;
+const RELEASE_WORKFLOW_RE = /(?:^|[-_])(?:release|deploy|publish)(?:$|[-_])/iu;
 const UPSTREAM_RELEASE_STEM = "on-claude-code-release";
-const RELEASE_REF_RE = /^(?:v?\d+\.\d+|release\/|stable$)/u;
+const RELEASE_REF_RE = /^(?:v?\d+\.\d+|release\/)/u;
 const PR_PREVIEW_EVENTS = new Set([
   "pull_request",
   "pull_request_target",
