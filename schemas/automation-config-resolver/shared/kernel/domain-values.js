@@ -146,7 +146,6 @@ export const BOT_ACTORS = Object.freeze({
         login: "chatgpt-codex-connector[bot]",
     }),
 });
-export const GITHUB_BOT_ACCOUNTS = BOT_ACTORS;
 export const DEPENDABOT_USER_ID = BOT_ACTORS.DEPENDABOT.id;
 export const DEPENDABOT_USER_LOGIN = BOT_ACTORS.DEPENDABOT.login;
 export const WEB_FLOW_USER_ID = BOT_ACTORS.WEB_FLOW.id;

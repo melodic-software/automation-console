@@ -349,5 +349,6 @@ test("dashboard polish: partial warning tone, banner time formatting, PR age lab
   assert.match(overviewHtml, /Excludes 1 draft/u);
 
   const bannerHtml = collectionBanner(vm, parseQuery(new URLSearchParams(), vm.theme));
-  assert.match(bannerHtml, /<time datetime="2026-12-23T20:50:41\.000Z"/u);
+  assert.match(bannerHtml, /Collection resumes <time datetime="2026-12-23T20:50:41\.000Z"/u);
+  assert.doesNotMatch(bannerHtml, /resumes after <time/u);
 });

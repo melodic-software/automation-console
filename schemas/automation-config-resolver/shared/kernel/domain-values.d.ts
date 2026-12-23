@@ -57,20 +57,6 @@ export declare const BOT_ACTORS: Readonly<{
         login: "chatgpt-codex-connector[bot]";
     }>;
 }>;
-export declare const GITHUB_BOT_ACCOUNTS: Readonly<{
-    DEPENDABOT: Readonly<{
-        id: 49699333;
-        login: "dependabot[bot]";
-    }>;
-    WEB_FLOW: Readonly<{
-        id: 19864447;
-        login: "web-flow";
-    }>;
-    CODEX_CONNECTOR: Readonly<{
-        id: 199175422;
-        login: "chatgpt-codex-connector[bot]";
-    }>;
-}>;
 export declare const DEPENDABOT_USER_ID: number;
 export declare const DEPENDABOT_USER_LOGIN: string;
 export declare const WEB_FLOW_USER_ID: number;

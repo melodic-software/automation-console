@@ -264,7 +264,9 @@ function buildRateLimitCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewM
     budget && budget.limit !== null && budget.limit > 0 && budget.remaining !== null
       ? Math.max(0, Math.min(1, budget.remaining / budget.limit))
       : null;
-  const tone: MetricTone = ratio === null ? "neutral" : apiHeadroomTone(ratio);
+  const inReserve = snapshot.collector?.collection?.state === "budget-reserve";
+  const tone: MetricTone =
+    ratio === null ? "neutral" : inReserve ? "danger" : apiHeadroomTone(ratio);
   return card(
     "rate-limit-headroom",
     "Remaining API requests",
