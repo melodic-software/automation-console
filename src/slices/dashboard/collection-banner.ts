@@ -24,7 +24,8 @@ function settingsForm(q: Query, body: string, csrfToken?: string): string {
   return `<form method="post" action="/settings" class="stack-sm"><input type="hidden" name="return" value="${url(q)}">${csrfField}${body}</form>`;
 }
 
-const ISO_TIMESTAMP_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/gu;
+const ISO_TIMESTAMP_RE =
+  /(resumes\s+)after\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)|(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/gu;
 
 function formatBannerMessage(message: string): string {
   let result = "";
@@ -32,7 +33,9 @@ function formatBannerMessage(message: string): string {
   for (const match of message.matchAll(ISO_TIMESTAMP_RE)) {
     const start = match.index ?? 0;
     result += esc(message.slice(lastIdx, start));
-    result += renderTimeTag(match[0]);
+    const prefix = match[1] ?? "";
+    const iso = match[2] ?? match[3] ?? match[0];
+    result += `${esc(prefix)}${renderTimeTag(iso)}`;
     lastIdx = start + match[0].length;
   }
   result += esc(message.slice(lastIdx));
