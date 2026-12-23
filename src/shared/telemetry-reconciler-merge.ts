@@ -44,11 +44,13 @@ export function outcomeHasMetrics(ev: Record<string, unknown>): boolean {
   );
 }
 
+function isKnownValue(value: string | undefined): value is string {
+  return Boolean(value) && value?.toLowerCase() !== "unknown";
+}
+
 function knownValuesMatch(a: string | undefined, b: string | undefined): boolean {
-  const valA = a?.toLowerCase();
-  const valB = b?.toLowerCase();
-  if (!valA || valA === "unknown" || !valB || valB === "unknown") return true;
-  return valA === valB;
+  if (!isKnownValue(a) || !isKnownValue(b)) return true;
+  return a.toLowerCase() === b.toLowerCase();
 }
 
 export function areReposCompatible(
@@ -133,15 +135,6 @@ function mergeMissingStringFields(
       patch[key] = spanStr;
     }
   }
-}
-
-function shouldBackfillLane(
-  existingLane: string | undefined,
-  spanLane: string | undefined,
-): boolean {
-  return (
-    (!existingLane || existingLane === "unknown") && Boolean(spanLane && spanLane !== "unknown")
-  );
 }
 
 function sameStringList(
@@ -237,7 +230,7 @@ export function enrichOutcomeFromSpan(
     patch.handoff = span.handoff;
   }
   const spanLane = readTrimmedStr(span.lane);
-  if (shouldBackfillLane(readTrimmedStr(existing.lane), spanLane)) {
+  if (!isKnownValue(readTrimmedStr(existing.lane)) && isKnownValue(spanLane)) {
     patch.lane = spanLane;
   }
   mergeHarnessAndEntityFields(existing, span, patch);
