@@ -87,6 +87,7 @@ async function loadOfflineDashboardInput(
     repoSnapshots,
     observedAt: opts.observedAt,
     perfBudgetMs: opts.perfBudgetMs,
+    githubHost: opts.githubHost,
   });
 }
 
@@ -123,12 +124,12 @@ async function resolveDashboardInput(
     };
   }
   if (opts.inputPath) {
-    const input = await loadDashboardInputPayload(
-      opts.inputPath,
-      opts.observedAt,
-      opts.perfBudgetMs,
+    const input = await loadDashboardInputPayload(opts.inputPath, {
+      observedAt: opts.observedAt,
+      perfBudgetMs: opts.perfBudgetMs,
+      githubHost: opts.githubHost,
       sinceCutoffMs,
-    );
+    });
     return { input, observedAt: opts.observedAt };
   }
   if (opts.snapshotPath) {
