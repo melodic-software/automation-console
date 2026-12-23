@@ -17,7 +17,7 @@ const OUTCOME = {
 };
 
 test("the reconciler key and the daemon dedupe both merge two copies of one outcome", () => {
-  const copy = { ...OUTCOME };
+  const copy = { ...OUTCOME, traceId: "trace-b", costUsd: 1, recordedAt: "2026-12-07T12:00:00Z" };
   assert.equal(buildOutcomeIdentityKey(copy), buildOutcomeIdentityKey(OUTCOME));
   assert.equal(dedupeAndMergeOutcomeRecords([OUTCOME, copy]).length, 1);
 });
