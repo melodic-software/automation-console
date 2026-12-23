@@ -24,7 +24,7 @@ Open `http://127.0.0.1:8775` in a browser. The demo server binds to loopback onl
 
 ## 2. Run a Live Organization Monitor
 
-Provide a GitHub token via `GH_TOKEN` or `GITHUB_TOKEN` (or `gh-token-exec`, or `AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK=1` to opt into `gh auth token`):
+Provide a GitHub token via `GH_TOKEN` or `GITHUB_TOKEN` (for other sources, see [Token Resolution Order](configuration.md#token-resolution-order)):
 
 ```bash
 GH_TOKEN="$(gh auth token)" node bin/automation-console.mjs dashboard --serve --org <org-name>

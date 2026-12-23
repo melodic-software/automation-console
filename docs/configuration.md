@@ -4,7 +4,7 @@ Configuration precedence for live server settings is CLI flags, then environment
 
 ## CLI Config File (`--config <path>`)
 
-Pass a JSON object with any subset of these validated keys (unknown keys fail fast with `RangeError`):
+Pass a JSON object with any subset of the validated keys (unknown keys fail fast with `RangeError`):
 
 ```json
 {
@@ -21,6 +21,8 @@ Pass a JSON object with any subset of these validated keys (unknown keys fail fa
 }
 ```
 
+Also accepted: `orgs`, `user`, `users`, `enterprise`, `enterprises`, `githubHost`, `apiVersion`, `registryReposByOwner`, and `configPath` on a `repositories` entry.
+
 Pass network bind and display options on the command line (`--host`, `--port`, `--theme`). Security note: `tokenCmd` is rejected in `--config` files and must be passed explicitly on the command line via `--token-cmd` to prevent untrusted config files from executing arbitrary commands.
 
 ## Environment Variables
@@ -30,7 +32,7 @@ Pass network bind and display options on the command line (`--host`, `--port`, `
 | `GH_TOKEN` / `GITHUB_TOKEN` | GitHub API token for `github.com` and `*.ghe.com` (highest priority after `--token-cmd`) | unset |
 | `GH_ENTERPRISE_TOKEN` | GitHub API token for any other `githubHost` / `--github-host` | unset |
 | `GH_TOKEN_PROVIDER` | Provider forwarded to `gh-token-exec` when resolving tokens | unset |
-| `AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK` | Set to `1` to allow `gh auth token` fallback when `gh-token-exec` is unavailable or fails | unset |
+| `AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK` | Set to `1` to allow `gh auth token` fallback when `gh-token-exec` is installed but returns no token (when it is not installed, the fallback is automatic) | unset |
 | `AUTOMATION_CONSOLE_INTERVAL` | Default poll interval in seconds (positive integer; runtime `POST /settings` clamps `30` to `3600`) | `60` |
 | `AUTOMATION_CONSOLE_ENABLED` | Initial collection state (`on` or `off`) | `on` |
 | `AUTOMATION_CONSOLE_BUDGET_RESERVE` | Minimum remaining REST/GraphQL quota kept in reserve | `2000` |
