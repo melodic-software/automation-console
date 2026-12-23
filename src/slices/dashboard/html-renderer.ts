@@ -201,7 +201,7 @@ function renderDemotionBadge(
     .slice(0, 3)
     .map((d) => `#${d.number}`)
     .join(", ");
-  return ` ${renderBadge(`Demoted (${list})`, "warn")}`;
+  return ` ${renderBadge(`Post-merge failure (${list})`, "warn")}`;
 }
 
 function renderFleetRepoRow(
