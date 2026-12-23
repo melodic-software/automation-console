@@ -6,13 +6,13 @@ const VALID_CODEQL_LANGUAGES = new Set([
     "javascript-typescript",
     "python",
 ]);
-const VALID_DRAFT_POLICIES = new Set([
-    "allow",
-    "refuse",
-]);
-const VALID_LINKAGE_MODES = new Set([
-    "advisory",
-    "enforce",
+const PR_CONTRACT_ENUMS = new Map([
+    ["draft", ["allow", "refuse"]],
+    ["titleMode", ["enforce", "off"]],
+    [
+        "linkageMode",
+        ["advisory", "enforce", "off"],
+    ],
 ]);
 const PR_CONTRACT_BOOLEAN_KEYS = new Set([
     "enforceHoldLabel",
@@ -151,29 +151,15 @@ function parseNonEmptyStringArray(value, fieldPath, rejections) {
 }
 function parsePrContractSpecialField(key, value, out, rejections) {
     const fieldPath = `checks.prContract.${key}`;
-    if (key === "draft") {
-        if (typeof value === "string" &&
-            VALID_DRAFT_POLICIES.has(value)) {
-            out.draft = value;
+    const allowed = PR_CONTRACT_ENUMS.get(key);
+    if (allowed !== undefined) {
+        if (typeof value === "string" && allowed.includes(value)) {
+            out[key] = value;
         }
         else {
             rejections.push({
                 path: fieldPath,
-                message: 'Expected "allow" or "refuse"',
-                code: "invalid-enum",
-            });
-        }
-        return true;
-    }
-    if (key === "linkageMode") {
-        if (typeof value === "string" &&
-            VALID_LINKAGE_MODES.has(value)) {
-            out.linkageMode = value;
-        }
-        else {
-            rejections.push({
-                path: fieldPath,
-                message: 'Expected "advisory" or "enforce"',
+                message: `Expected ${allowed.map((item) => `"${item}"`).join(" or ")}`,
                 code: "invalid-enum",
             });
         }

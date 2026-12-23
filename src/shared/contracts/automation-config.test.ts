@@ -28,10 +28,12 @@ function listRules(schema: unknown): (readonly [keyword: string, expected: unkno
 }
 
 test("loadAutomationConfig resolves this repository's automation.json", () => {
-  const raw = JSON.parse(readFileSync(path.join(PKG_ROOT, DEFAULT_CONFIG_PATH), "utf8")) as unknown;
+  const raw = JSON.parse(readFileSync(path.join(PKG_ROOT, DEFAULT_CONFIG_PATH), "utf8")) as {
+    readonly checks: { readonly languages: readonly string[] };
+  };
   const resolved = loadAutomationConfig(raw);
   assert.equal(resolved.stages["code-review"]?.enabled, true);
-  assert.equal(resolved.checks.ratchets.banEnvScripts, "error");
+  assert.deepEqual(resolved.checks.languages, raw.checks.languages);
   assert.equal(resolved.policy.path, "automation.json");
 });
 
@@ -83,6 +85,45 @@ test("loadAutomationConfig reads checks.tools as a list and rejects a map of boo
       return true;
     },
   );
+});
+
+const LINK = "https://example.invalid/evidence";
+const OFF = { enabled: false, reason: `outside-limit: another step runs it: ${LINK}` };
+const asCheck = (value: unknown) => ({
+  schemaVersion: 1,
+  checks: { runChecks: { typos: value } },
+});
+const asTool = (value: unknown) => ({
+  schemaVersion: 1,
+  checks: { staticAnalysis: { tools: { knip: value } } },
+});
+
+test("loadAutomationConfig reads a check that is off with and without a reason", () => {
+  for (const value of [false, OFF]) {
+    assert.equal(loadAutomationConfig(asCheck(value)).checks.runChecks?.typos, false);
+  }
+  for (const value of [{ enabled: false }, OFF]) {
+    assert.deepEqual(loadAutomationConfig(asTool(value)).checks.staticAnalysis?.tools?.knip, value);
+  }
+});
+
+test("loadAutomationConfig rejects a check that is off in any other form", () => {
+  for (const config of [
+    asCheck("false"),
+    asCheck({ enabled: false }),
+    ...[
+      { ...OFF, enabled: true },
+      { reason: OFF.reason },
+      { ...OFF, reason: `too-slow: it takes long: ${LINK}` },
+      { ...OFF, reason: "outside-limit: no link" },
+    ].flatMap((value) => [asCheck(value), asTool(value)]),
+  ]) {
+    assert.throws(
+      () => loadAutomationConfig(config),
+      ConfigValidationError,
+      JSON.stringify(config),
+    );
+  }
 });
 
 test("the validator can judge every rule and reference in the vendored automation schemas", () => {

@@ -1,7 +1,6 @@
-import type { CodeqlChecksConfig, CodeqlLanguage, PrContractChecksConfig, PrContractDraftPolicy, PrContractLinkageMode, RunChecksConfig, StaticAnalysisChecksConfig, StaticAnalysisExclusion, StaticAnalysisToolConfig, StringOrStringArray } from "./checks-config-types.ts";
+import type { CodeqlChecksConfig, CodeqlLanguage, PrContractChecksConfig, PrContractDraftPolicy, PrContractLinkageMode, PrContractTitleMode, RunChecksConfig, StaticAnalysisChecksConfig, StaticAnalysisExclusion, StaticAnalysisMode, StaticAnalysisToolConfig, StringOrStringArray } from "./checks-config-types.ts";
 import type { AllowedEffect, AuthMode, CapabilityTier, EffortLevel, HarnessId, ProviderId, SecretProvider, WorkType } from "./domain-values.ts";
-import type { ChecksRatchetsConfig, ExactContextBudget, RatchetMode, StaticAnalysisMode } from "./ratchet-types.ts";
-export type { ChecksRatchetsConfig, CodeqlChecksConfig, CodeqlLanguage, ExactContextBudget, PrContractChecksConfig, PrContractDraftPolicy, PrContractLinkageMode, RatchetMode, RunChecksConfig, StaticAnalysisChecksConfig, StaticAnalysisExclusion, StaticAnalysisMode, StaticAnalysisToolConfig, StringOrStringArray, };
+export type { CodeqlChecksConfig, CodeqlLanguage, PrContractChecksConfig, PrContractDraftPolicy, PrContractLinkageMode, PrContractTitleMode, RunChecksConfig, StaticAnalysisChecksConfig, StaticAnalysisExclusion, StaticAnalysisMode, StaticAnalysisToolConfig, StringOrStringArray, };
 export type PipelineExecutionMode = "parallel" | "sync";
 export type SimplifyTrigger = "pre-review" | "post-merge-count" | "post-merge-interval";
 export type SimplifyCadenceKind = "commit-count" | "merge-count" | "interval-hours";
@@ -63,7 +62,6 @@ export interface ChecksConfig {
     readonly affectedTestCommand?: string | undefined;
     readonly mutation?: MutationTestingConfig | undefined;
     readonly mutationTesting?: MutationTestingConfig | undefined;
-    readonly ratchets: ChecksRatchetsConfig;
     readonly customChecks: readonly CustomCheckConfig[];
     readonly statefulVerification?: StatefulVerificationConfig | undefined;
 }

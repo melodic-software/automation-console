@@ -1,7 +1,6 @@
 import { parseCodeqlChecksConfig, parsePrContractChecksConfig, } from "./codeql-pr-contract-parsers.js";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
 import { parseMutationTestingConfig } from "./extension-stage-parsers.js";
-import { parseRatchetConfig } from "./ratchet-parsers.js";
 import { parseRunChecksConfig } from "./run-checks-parsers.js";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.js";
 import { DEFAULT_THEN_APPLIES, isPlainObject, readOptionalBoolean, readOptionalEnum, readOptionalString, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
@@ -137,7 +136,6 @@ export function parseChecksConfig(raw, rejections) {
     const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
     const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
     const mutationTesting = parseMutationTestingConfig(raw.mutationTesting, "checks.mutationTesting", rejections, mutation);
-    const ratchets = parseRatchetConfig(raw.ratchets, rejections);
     const customChecks = parseCustomChecks(raw.customChecks, rejections);
     const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
     return {
@@ -150,7 +148,6 @@ export function parseChecksConfig(raw, rejections) {
         ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
         ...(mutation === undefined ? {} : { mutation }),
         ...(mutationTesting === undefined ? {} : { mutationTesting }),
-        ratchets,
         customChecks,
         ...(statefulVerification === undefined ? {} : { statefulVerification }),
     };
