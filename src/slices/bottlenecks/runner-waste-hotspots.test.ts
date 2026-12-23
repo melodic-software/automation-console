@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { analyzeBottlenecks } from "./index.ts";
+
+test("analyzeBottlenecks flags x64-on-slim/ARM runner candidates and skips jobs already on slim, arm, or self-hosted", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-23T12:00:00Z",
+    events: [
+      {
+        kind: "perf-check",
+        repository: "acme/api",
+        runId: 101,
+        jobId: 1,
+        jobName: "lint-and-typecheck",
+        runnerLabels: ["ubuntu-latest"],
+        durationMs: 180_000,
+        recordedAt: "2026-12-23T11:00:00Z",
+      },
+      {
+        kind: "perf-check",
+        repository: "acme/api",
+        runId: 102,
+        jobId: 2,
+        jobName: "unit-test-suite",
+        runnerLabels: ["ubuntu-24.04"],
+        durationMs: 600_000,
+        recordedAt: "2026-12-23T11:10:00Z",
+      },
+      {
+        kind: "perf-check",
+        repository: "acme/api",
+        runId: 103,
+        jobId: 3,
+        jobName: "already-slim-lint",
+        runnerLabels: ["ubuntu-slim"],
+        durationMs: 240_000,
+        recordedAt: "2026-12-23T11:15:00Z",
+      },
+      {
+        kind: "perf-check",
+        repository: "acme/api",
+        runId: 104,
+        jobId: 4,
+        jobName: "already-arm-build",
+        runnerLabels: ["ubuntu-24.04-arm"],
+        durationMs: 420_000,
+        recordedAt: "2026-12-23T11:20:00Z",
+      },
+    ],
+  });
+
+  const finding = report.bottlenecks.find((b) => b.id === "kpi-runner-x64-candidates");
+  assert.ok(finding, "expected kpi-runner-x64-candidates finding");
+  assert.equal(finding.category, "runner-waste");
+  assert.equal(finding.severity, "medium");
+  assert.equal(finding.metricValue, 780_000);
+  assert.match(finding.summary, /2 x64 runner job\/run candidate\(s\)/u);
+  assert.match(finding.summary, /1 slim, 1 ARM/u);
+  assert.equal(finding.topOffenders?.length, 2);
+});
+
+test("analyzeBottlenecks flags cancelled-run minute waste and deduplicates repeated events for the same run attempt", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-23T12:00:00Z",
+    events: [
+      {
+        kind: "workflow-run",
+        repository: "acme/web",
+        runId: 501,
+        runAttempt: 1,
+        lane: "checks",
+        outcome: "cancellation",
+        durationMs: 210_000,
+        recordedAt: "2026-12-23T10:00:00Z",
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/web",
+        runId: 501,
+        runAttempt: 1,
+        lane: "checks",
+        outcome: "cancellation",
+        durationMs: 180_000,
+        recordedAt: "2026-12-23T10:00:00Z",
+      },
+      {
+        kind: "workflow-run",
+        repository: "acme/api",
+        runId: 502,
+        runAttempt: 1,
+        lane: "review",
+        conclusion: "cancelled",
+        durationMs: 150_000,
+        recordedAt: "2026-12-23T10:30:00Z",
+      },
+    ],
+  });
+
+  const finding = report.bottlenecks.find((b) => b.id === "kpi-cancelled-run-waste");
+  assert.ok(finding, "expected kpi-cancelled-run-waste finding");
+  assert.equal(finding.category, "runner-waste");
+  assert.equal(finding.severity, "medium");
+  assert.equal(finding.metricValue, 360_000);
+  assert.match(finding.summary, /2 cancelled run\(s\) wasted 6\.0m \(7 billed min/u);
+  assert.equal(finding.topOffenders?.length, 2);
+});

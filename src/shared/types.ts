@@ -1,18 +1,13 @@
+import type { CcarHealthSnapshot } from "./ccar-types.ts";
 import type { PrSnapshotIR, PrVerdict, StackFrontierVerdict } from "./contracts/index.ts";
+import type { EnterpriseActionsSpendSummary } from "./enterprise-actions-spend.ts";
 import type {
   HarnessProblemEntry,
   HarnessProblemsReport,
   SnapshotRunRecord,
 } from "./harness-problems.ts";
-import type {
-  KpiCredentialSpend,
-  KpiLaneSpend,
-  KpiModelSpend,
-  KpiRollup,
-  KpiRunnerBillingSummary,
-  KpiSpendByCategory,
-  KpiWasteSummary,
-} from "./kpi-types.ts";
+import type { KpiRollup, SpendBreakdownSummary } from "./kpi-types.ts";
+import type { OrgVariablesSummary } from "./org-variables.ts";
 import type {
   CollectorErrorEntry,
   RepoConventionSummary,
@@ -36,23 +31,15 @@ export type {
   VocabularyStageEntry,
   WorkflowVocabulary,
 } from "./registry-types.ts";
-export type { HarnessProblemEntry, HarnessProblemsReport, SnapshotRunRecord };
-
-export interface SpendBreakdownSummary {
-  readonly totalCostUsd: number;
-  readonly meteredCostUsd?: number;
-  readonly subscriptionIncludedCostUsd?: number;
-  readonly totalInputTokens: number;
-  readonly totalOutputTokens: number;
-  readonly totalCacheReadTokens: number;
-  readonly totalCacheCreationTokens: number;
-  readonly totalReasoningTokens?: number;
-  readonly spendByCategory: KpiSpendByCategory;
-  readonly spendByLane: readonly KpiLaneSpend[];
-  readonly spendByCredential: Readonly<Record<string, KpiCredentialSpend>>;
-  readonly spendByModel: Readonly<Record<string, KpiModelSpend>>;
-  readonly runnerBilling?: KpiRunnerBillingSummary | undefined;
-}
+export type {
+  CcarHealthSnapshot,
+  EnterpriseActionsSpendSummary,
+  HarnessProblemEntry,
+  HarnessProblemsReport,
+  OrgVariablesSummary,
+  SnapshotRunRecord,
+  SpendBreakdownSummary,
+};
 
 export interface WatchPrTransition {
   readonly prNumber: number;
@@ -235,6 +222,7 @@ export interface BottleneckFinding {
     | "eval-baseline"
     | "perf-budget"
     | "runner-queue-wait"
+    | "runner-waste"
     | "harness-problems"
     | "pr-blocker"
     | "draft-pr"
@@ -282,7 +270,7 @@ export interface BottlenecksReport {
   readonly runnerQueueWait?: RunnerQueueWaitSummary;
   readonly harnessProblems?: HarnessProblemsReport;
   readonly spendBreakdown?: SpendBreakdownSummary;
-  readonly wasteSummary?: KpiWasteSummary;
+  readonly wasteSummary?: import("./kpi-types.ts").KpiWasteSummary;
 }
 
 export interface TraceSpanNode {
@@ -375,6 +363,9 @@ export interface AutomationDashboardSnapshotInput {
   readonly mainRedIncompleteRepos?: readonly string[];
   readonly incompleteRepos?: readonly string[];
   readonly recentRuns?: readonly SnapshotRunRecord[];
+  readonly enterpriseActionsSpend?: EnterpriseActionsSpendSummary | null;
+  readonly orgVariables?: OrgVariablesSummary | null;
+  readonly ccarHealth?: CcarHealthSnapshot | null;
 }
 
 export type AutomationDashboardInput =

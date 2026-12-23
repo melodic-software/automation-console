@@ -171,12 +171,19 @@ async function serveStaticDashboard(
       collector: normalized.collector,
       mainRedDurationMs: normalized.mainRedDurationMs,
       mainRedByRepo: normalized.mainRedByRepo,
+      ...(normalized.enterpriseActionsSpend
+        ? { enterpriseActionsSpend: normalized.enterpriseActionsSpend }
+        : {}),
+      ...(normalized.orgVariables ? { orgVariables: normalized.orgVariables } : {}),
+      ...(normalized.ccarHealth ? { ccarHealth: normalized.ccarHealth } : {}),
     }),
     renderOptions: { ...renderOptions, apiStateUrl: "/api/state" },
     ...buildLiveServerExtensions({
       lifecycleEventsPath: opts.lifecycleEventsPath ?? resolved.demoEventsPath,
       runArtifactsDir: opts.runArtifactsDir ?? resolved.demoArtifactsDir,
       hilRepos: opts.hilRepos,
+      failoverWorkflow: opts.failoverWorkflow,
+      failoverRepository: opts.failoverRepository,
     }),
   });
   const payload = {

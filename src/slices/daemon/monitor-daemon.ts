@@ -63,14 +63,16 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const limitCollector = createUniqueLimitCollector();
   let activeCycleErrors: CollectorErrorEntry[] = [];
   let tokenForScrub: string | null = null;
+  const pushWarning = (repository: string, message: string): void => {
+    activeCycleErrors.push(
+      Object.freeze({ repository, message: scrubToken(message, tokenForScrub) }),
+    );
+  };
   const deps = initializeDaemonDeps({
     options,
     nowMs,
     budgetReserve,
-    onWarning: (repository, message) =>
-      activeCycleErrors.push(
-        Object.freeze({ repository, message: scrubToken(message, tokenForScrub) }),
-      ),
+    onWarning: pushWarning,
     onLimit: (repository, message) => limitCollector.add(repository, message),
   });
   const discoverySources = resolveDaemonDiscoverySources(options);
@@ -78,7 +80,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const primaryOrg = options.org ?? options.orgs?.[0];
   tokenForScrub = deps.resolved.token;
   const { transport, client, configProvider, enableLiveTelemetry, registryMap } = deps;
-  const { metadataProvider, capabilityProvider, resolved, telemetryCollector } = deps;
+  const { metadataProvider, capabilityProvider, resolved, telemetryCollector, obsCollector } = deps;
   const fetchRunJobs = createGitHubRunJobsFetcher(client, nowMs);
   const enableWorktreeAudit = options.enableWorktreeAudit ?? true;
   const auditCycle = enableWorktreeAudit ? createWorktreeCycle(options) : null;
@@ -222,7 +224,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     mark("Discovery");
     pruneRemovedRepos(targets, conventionByRepo);
     if (handleMidCycleReserve(nextCycle, cycleErrors, finish)) return;
-
     const snapshots = await collectRepoSnapshotsBatch({
       targets,
       client,
@@ -237,7 +238,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       cycleErrors,
     });
     mark("Pull requests and issues");
-
     const telemetryRecords = await collectDaemonTelemetryRecords({
       ...(options.telemetryFile ? { telemetryFile: options.telemetryFile } : {}),
       sinceCutoffMs,
@@ -252,13 +252,13 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       observedAt,
     });
     mark("History");
-
     lastWorktrees = auditCycle
       ? await auditCycle({ targets, cycleCount: nextCycle, observedAt }, cycleErrors)
       : null;
     mark("Worktrees");
+    await obsCollector.collect({ observedAt, targets, capabilitiesByRepo });
+    mark("Observability");
     client.persistEtagCache?.();
-
     commitCycleReports({
       nextCycle,
       observedAt,
@@ -339,6 +339,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       mainRedDurationMs: reports.mainRed.mainRedDurationMs,
       mainRedByRepo: reports.mainRed.mainRedByRepo,
       recentRuns: reports.recentRuns,
+      ...obsCollector.getState(),
       revision,
       tokenSource: resolved.source,
       errors: lastErrors,

@@ -1,4 +1,5 @@
 import { SECRET_LIKE_PATTERN } from "./contracts/telemetry.ts";
+import type { EnterpriseActionsSpendSummary } from "./enterprise-actions-spend.ts";
 import type {
   ComputedKpiPostMergeRevert,
   KpiDevExLatency,
@@ -60,6 +61,23 @@ export interface KpiRunnerBillingSummary {
   readonly totalBillableMs: number;
   readonly runCount: number;
   readonly byOs: Readonly<Record<string, KpiRunnerOsBilling>>;
+}
+
+export interface SpendBreakdownSummary {
+  readonly totalCostUsd: number;
+  readonly meteredCostUsd?: number;
+  readonly subscriptionIncludedCostUsd?: number;
+  readonly totalInputTokens: number;
+  readonly totalOutputTokens: number;
+  readonly totalCacheReadTokens: number;
+  readonly totalCacheCreationTokens: number;
+  readonly totalReasoningTokens?: number;
+  readonly spendByCategory: KpiSpendByCategory;
+  readonly spendByLane: readonly KpiLaneSpend[];
+  readonly spendByCredential: Readonly<Record<string, KpiCredentialSpend>>;
+  readonly spendByModel: Readonly<Record<string, KpiModelSpend>>;
+  readonly runnerBilling?: KpiRunnerBillingSummary | undefined;
+  readonly enterpriseActionsSpend?: EnterpriseActionsSpendSummary | undefined;
 }
 
 export interface KpiRepoWasteEntry {

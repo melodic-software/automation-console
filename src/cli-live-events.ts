@@ -14,6 +14,8 @@ export interface LiveServerExtensionInputs {
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hilRepos?: readonly string[] | undefined;
+  readonly failoverWorkflow?: string | undefined;
+  readonly failoverRepository?: string | undefined;
   readonly hilMutationClient?: HilMutationClient | undefined;
   readonly webBaseUrl?: string | undefined;
 }
@@ -35,6 +37,8 @@ export function buildLiveServerExtensions(inputs: LiveServerExtensionInputs): Li
       ? {
           hil: {
             allowedRepositories: repos,
+            ...(inputs.failoverWorkflow ? { failoverWorkflow: inputs.failoverWorkflow } : {}),
+            ...(inputs.failoverRepository ? { failoverRepository: inputs.failoverRepository } : {}),
             ...(inputs.hilMutationClient ? { mutationClient: inputs.hilMutationClient } : {}),
             ...(inputs.webBaseUrl ? { webBaseUrl: inputs.webBaseUrl } : {}),
           },

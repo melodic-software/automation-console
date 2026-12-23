@@ -47,7 +47,8 @@ export {
   type HilExecFileResult,
   type HilRouteOptions,
 };
-export const MAX_HIL_BODY_BYTES = 8 * 1024;
+
+const MAX_HIL_BODY_BYTES = 8 * 1024;
 export interface HilHandlerContext {
   readonly port: number;
   readonly csrfToken: string;
@@ -81,6 +82,8 @@ export function handleSessionGet(req: http.IncomingMessage, ctx: HilHandlerConte
     allowedLabels: caps.allowedLabels,
     allowedLabelsByRepo: caps.allowedLabelsByRepo,
     allowedIssueFields: resolveAllowedIssueFields(ctx.hil),
+    ...(ctx.hil?.failoverWorkflow ? { failoverWorkflow: ctx.hil.failoverWorkflow } : {}),
+    ...(ctx.hil?.failoverRepository ? { failoverRepository: ctx.hil.failoverRepository } : {}),
   });
 }
 

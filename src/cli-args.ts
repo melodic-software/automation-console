@@ -117,11 +117,25 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       "artifacts-dir": { type: "string" },
       "hil-repo": { type: "string", multiple: true },
       "runner-billing": { type: "boolean", default: false },
+      "actions-budget-usd": { type: "string" },
+      "org-var-prefix": { type: "string", multiple: true },
+      "failover-workflow": { type: "string" },
+      "failover-repo": { type: "string" },
+      "ccar-url": { type: "string" },
       once: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
     },
   });
+}
+
+export function parsePositiveNumberFlag(raw: string | undefined, name: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new RangeError(`${name} must be a positive number (got "${raw}")`);
+  }
+  return num;
 }
 
 export function parseRepoFlags(rawRepos: readonly string[] | undefined): MonitoredRepoConfig[] {

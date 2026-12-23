@@ -1,7 +1,10 @@
 import {
+  buildFailoverDispatchRequest,
+  buildHilSuccessFeedback,
   isCsrfRejection,
   normalizePositiveInt,
   parseHilSession,
+  readPrefillButtonOpts,
   renderFeedbackBanner,
   renderSessionError,
   setFieldError,
@@ -140,14 +143,7 @@ function setFeedback(text, tone, opts = null) {
 }
 
 function reportHilSuccess(data, payload) {
-  const link = data?.event?.deepLinks?.[0]?.url;
-  const summary = payload.workflow
-    ? `Dispatched ${payload.workflow} on ${payload.repository}@${payload.ref}`
-    : `Applied ${payload.action} on ${payload.repository} #${payload.targetNumber}`;
-  const linkOpt =
-    typeof link === "string" && link.startsWith("https://")
-      ? { label: "View on GitHub", url: link }
-      : null;
+  const { summary, linkOpt } = buildHilSuccessFeedback(data, payload);
   setFeedback(summary, "ok", linkOpt);
 }
 
@@ -338,6 +334,30 @@ function handleSignalSubmit(form) {
   });
 }
 
+function handleFailoverButtonClick(failoverBtn) {
+  const req = buildFailoverDispatchRequest(
+    failoverBtn,
+    sessionState,
+    fieldValue("hil-dispatch-repo") ?? "",
+    fieldValue("hil-failover-tier") ?? "slim",
+  );
+  if (!req) return;
+  requestConfirmation(req.summary, () => {
+    void submitHilRequest("/api/hil/dispatch", req.payload, failoverBtn.id);
+  });
+}
+
+function handleHilDocumentClick(ev) {
+  if (!(ev.target instanceof Element)) return;
+  const failoverBtn = ev.target.closest("[data-hil-failover-action]");
+  if (failoverBtn instanceof HTMLElement) {
+    handleFailoverButtonClick(failoverBtn);
+    return;
+  }
+  const btn = ev.target.closest("[data-hil-prefill]");
+  if (btn) prefillHil(readPrefillButtonOpts(btn));
+}
+
 export function initHil(hooks = {}) {
   hilHooks = hooks;
   byId("hil-confirm-cancel")?.addEventListener("click", () => closeOverlay("hil-confirm"));
@@ -369,15 +389,7 @@ export function initHil(hooks = {}) {
     if (ev.target instanceof HTMLElement && ev.target.closest("#hil-controls"))
       syncValidationState();
   });
-  document.addEventListener("click", (ev) => {
-    const btn = ev.target instanceof Element ? ev.target.closest("[data-hil-prefill]") : null;
-    if (!btn) return;
-    prefillHil({
-      repository: btn.getAttribute("data-hil-repo") ?? "",
-      targetKind: btn.getAttribute("data-hil-kind") ?? "pull_request",
-      targetNumber: btn.getAttribute("data-hil-number") ?? "",
-    });
-  });
+  document.addEventListener("click", handleHilDocumentClick);
   window.addEventListener("ac:fragment-swapped", () => hydrateHilControls());
   void loadSession();
 }

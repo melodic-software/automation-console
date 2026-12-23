@@ -199,6 +199,56 @@ export function parseHilSession(data) {
     allowedWorkflowsByRepo: data.allowedWorkflowsByRepo ?? {},
     allowedLabelsByRepo: data.allowedLabelsByRepo ?? {},
     allowedIssueFields: data.allowedIssueFields ?? {},
+    failoverWorkflow: typeof data.failoverWorkflow === "string" ? data.failoverWorkflow : "",
+    failoverRepository: typeof data.failoverRepository === "string" ? data.failoverRepository : "",
+  };
+}
+
+export function buildHilSuccessFeedback(data, payload) {
+  const link = data?.event?.deepLinks?.[0]?.url;
+  const summary = payload.workflow
+    ? `Dispatched ${payload.workflow} on ${payload.repository}@${payload.ref}`
+    : `Applied ${payload.action} on ${payload.repository} #${payload.targetNumber}`;
+  const linkOpt =
+    typeof link === "string" && link.startsWith("https://")
+      ? { label: "View on GitHub", url: link }
+      : null;
+  return { summary, linkOpt };
+}
+
+export function readPrefillButtonOpts(btn) {
+  return {
+    repository: btn.getAttribute("data-hil-repo") ?? "",
+    targetKind: btn.getAttribute("data-hil-kind") ?? "pull_request",
+    targetNumber: btn.getAttribute("data-hil-number") ?? "",
+  };
+}
+
+export function buildFailoverDispatchRequest(btn, sessionState, fallbackRepo, selectedTier) {
+  const action = btn.getAttribute("data-hil-failover-action") ?? "";
+  if (action !== "failover" && action !== "rollback") return null;
+  const workflow =
+    btn.getAttribute("data-hil-failover-workflow") || sessionState.failoverWorkflow || "";
+  const repository =
+    btn.getAttribute("data-hil-failover-repo") ||
+    sessionState.failoverRepository ||
+    fallbackRepo ||
+    sessionState.allowedRepositories[0] ||
+    "";
+  if (!workflow || !repository) return null;
+  const tier = action === "rollback" ? "hosted-x64" : selectedTier || "slim";
+  return {
+    summary: `Dispatch ${workflow} (${action} -> ${tier}) on ${repository}?`,
+    payload: {
+      repository,
+      workflow,
+      ref: "main",
+      inputs: {
+        action,
+        tier,
+        reason: `hil-${action}-console`,
+      },
+    },
   };
 }
 

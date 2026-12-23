@@ -81,6 +81,9 @@ export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
   "preamble",
   "dry-run",
   "reason",
+  "action",
+  "tier",
+  "mode",
 ] as const);
 
 export interface HilRouteOptions {
@@ -89,6 +92,8 @@ export interface HilRouteOptions {
   readonly allowSignal?: boolean | undefined;
   readonly allowedRepositories?: readonly string[] | undefined;
   readonly allowedWorkflows?: readonly string[] | undefined;
+  readonly failoverWorkflow?: string | undefined;
+  readonly failoverRepository?: string | undefined;
   readonly allowedLabels?: readonly (string | HilLabelPolicy)[] | undefined;
   readonly allowedIssueFields?: Readonly<Record<string, readonly string[]>> | undefined;
   readonly allowedRefs?: readonly string[] | undefined;
@@ -144,6 +149,7 @@ export function resolveWorkflowsForRepo(
     );
   }
   const merged = new Set<string>(ALLOWED_HIL_WORKFLOWS);
+  if (isValidWorkflowFileName(hil?.failoverWorkflow)) merged.add(hil.failoverWorkflow);
   const match = conventions.find((c) => c.repository.toLowerCase() === repository.toLowerCase());
   for (const wf of match?.discoveredWorkflows ?? []) {
     if (wf.state !== "active" || !isValidWorkflowFileName(wf.fileName)) continue;
@@ -283,6 +289,7 @@ export function buildHilCapabilities(
     ? hil.allowedWorkflows.filter(isValidWorkflowFileName)
     : ALLOWED_HIL_WORKFLOWS;
   const unionWorkflows = new Set<string>(baseWorkflows);
+  if (isValidWorkflowFileName(hil?.failoverWorkflow)) unionWorkflows.add(hil.failoverWorkflow);
   for (const repo of access.allowedRepos) {
     const repoWfs = resolveWorkflowsForRepo(repo, hil, conventions);
     allowedWorkflowsByRepo[repo] = repoWfs;
