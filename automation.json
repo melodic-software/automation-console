@@ -23,20 +23,12 @@
     ],
     "affectedTestCommand": "npm test && npm run typecheck",
     "runChecks": {
-      "shellcheck": false,
       "checkJsonschema": true,
       "checkJsonschemaFiles": ".github/dependabot.yml",
       "checkJsonschemaBuiltinSchema": "vendor.dependabot",
-      "biomeMode": "auto",
-      "ruff": false,
-      "golangci": false,
-      "vulture": false
-    },
-    "codeql": {
-      "languages": ["actions", "javascript-typescript"]
+      "biomeMode": "auto"
     },
     "prContract": {
-      "draft": "allow",
       "exemptAuthors": ["dependabot[bot]", "melodic-standards-sync[bot]"]
     },
     "staticAnalysis": {
