@@ -39,7 +39,9 @@ function markChosenRun(runId) {
   }
 }
 
-function resetFilters() {
+function resetRunView() {
+  currentLines = [];
+  currentResult = null;
   currentSearch = "";
   currentKindFilter = "all";
   const searchEl = byId("inspector-search");
@@ -50,24 +52,13 @@ function resetFilters() {
 }
 
 function syncTabButtons() {
-  const txTab = byId("inspector-tab-transcript");
-  const resTab = byId("inspector-tab-result");
-  const isTx = state.tab === "transcript";
-  if (txTab) {
-    txTab.setAttribute("aria-selected", String(isTx));
-    txTab.setAttribute("tabindex", isTx ? "0" : "-1");
+  for (const name of ["transcript", "result"]) {
+    const tab = byId(`inspector-tab-${name}`);
+    tab?.setAttribute("aria-selected", String(state.tab === name));
+    tab?.setAttribute("tabindex", state.tab === name ? "0" : "-1");
   }
-  if (resTab) {
-    resTab.setAttribute("aria-selected", String(!isTx));
-    resTab.setAttribute("tabindex", isTx ? "-1" : "0");
-  }
-  const body = byId("inspector-body");
-  if (body)
-    body.setAttribute(
-      "aria-labelledby",
-      isTx ? "inspector-tab-transcript" : "inspector-tab-result",
-    );
-  setHidden("inspector-filter-bar", !isTx);
+  byId("inspector-body")?.setAttribute("aria-labelledby", `inspector-tab-${state.tab}`);
+  setHidden("inspector-filter-bar", state.tab !== "transcript");
 }
 
 function renderSkeleton() {
@@ -120,6 +111,11 @@ function renderFilteredTranscript() {
     frag.appendChild(makeEl("pre", `tx-line tx-${classifyLineKind(item.line)}`, item.formatted));
   }
   body.appendChild(frag);
+}
+
+function applyTranscriptFilter() {
+  const loaded = state.status === "ready" || state.status === "empty";
+  if (loaded && state.tab === "transcript") renderFilteredTranscript();
 }
 
 function renderResultBody(resObj) {
@@ -216,7 +212,7 @@ async function fetchRunData(runId, mode, tail = true, repo = "") {
   clearSkeletonTimer();
 
   const effectiveRepo = repo || (runId === state.runId ? state.repo : "");
-  if (runId !== state.runId) resetFilters();
+  if (runId !== state.runId) resetRunView();
   state = { status: "loading", runId, repo: effectiveRepo, tab: mode };
   syncTabButtons();
   markChosenRun(runId);
@@ -244,8 +240,8 @@ async function fetchRunData(runId, mode, tail = true, repo = "") {
     drawer.setAttribute("aria-busy", "false");
     renderRunFetchOutcome(res, data, mode, tail, body);
   } catch (err) {
+    if (controller.signal.aborted) return;
     clearSkeletonTimer();
-    if (err instanceof DOMException && err.name === "AbortError") return;
     state = { ...state, status: "error" };
     drawer.setAttribute("aria-busy", "false");
     renderMetaBadges(["Request failed"]);
@@ -296,7 +292,7 @@ function selectTranscriptKind(kindBtn) {
   for (const pill of document.querySelectorAll("[data-tx-kind]")) {
     pill.setAttribute("aria-pressed", String(pill === kindBtn));
   }
-  if (state.tab === "transcript") renderFilteredTranscript();
+  applyTranscriptFilter();
 }
 
 function handleInspectorClick(ev) {
@@ -349,7 +345,7 @@ export function initInspector(hooks = {}) {
     searchDebounce = window.setTimeout(() => {
       searchDebounce = null;
       currentSearch = val;
-      if (state.tab === "transcript") renderFilteredTranscript();
+      applyTranscriptFilter();
     }, 80);
   });
   document.addEventListener("click", handleInspectorClick);

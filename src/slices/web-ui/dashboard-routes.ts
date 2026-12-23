@@ -148,22 +148,6 @@ export function handlePostRoute(ctx: RouteRequestContext, pathname: string): voi
   else if (pathname === "/api/hil/signal") runAsync(handleHilSignalPost(req, hilCtx));
 }
 
-function handleEventsRoute(ctx: RouteRequestContext, headOnly: boolean): void {
-  if (headOnly) {
-    ctx.res.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-      "x-content-type-options": "nosniff",
-      "x-accel-buffering": "no",
-      "content-security-policy": ctx.rt.cspHeader,
-    });
-    ctx.res.end();
-    return;
-  }
-  ctx.rt.sseHub.handleRequest(ctx.req, ctx.res);
-}
-
 function buildReportRenderOptions(
   renderOpts: AutomationDashboardOptions,
   paused: boolean,
@@ -239,7 +223,7 @@ export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
     return;
   }
   if (url.pathname === "/api/events") {
-    handleEventsRoute(ctx, (req.method ?? "GET").toUpperCase() === "HEAD");
+    rt.sseHub.handleRequest(req, ctx.res);
     return;
   }
   if (url.pathname === "/api/session") {

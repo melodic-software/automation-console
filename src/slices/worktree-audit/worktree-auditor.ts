@@ -8,6 +8,8 @@ import type { WorktreeAuditEntry, WorktreeAuditReport } from "../../shared/types
 const DEFAULT_STALE_DAYS = 7;
 const MS_PER_DAY = 86_400_000;
 
+type GitRunner = (cwd: string, args: readonly string[]) => string;
+
 export interface RawWorktreeRecord {
   path: string;
   headSha: string;
@@ -84,40 +86,6 @@ function maxNullableMs(a: number | null, b: number | null): number | null {
   return bValid ? b : null;
 }
 
-function readGitMetadataActivityMs(
-  worktreePath: string,
-  runGit: (cwd: string, args: readonly string[]) => string,
-): number | null {
-  let latest: number | null = null;
-  const note = (ms: number | null): void => {
-    if (ms !== null && Number.isFinite(ms) && (latest === null || ms > latest)) {
-      latest = ms;
-    }
-  };
-  try {
-    const rawSec = runGit(worktreePath, ["log", "-1", "--format=%ct"]).trim();
-    if (/^\d+$/u.test(rawSec)) note(Number(rawSec) * 1000);
-  } catch {}
-  for (const gitFile of ["index", "HEAD"] as const) {
-    try {
-      const relOrAbs = runGit(worktreePath, ["rev-parse", "--git-path", gitFile]).trim();
-      if (!relOrAbs) continue;
-      const fullPath = path.isAbsolute(relOrAbs) ? relOrAbs : path.resolve(worktreePath, relOrAbs);
-      if (existsSync(fullPath)) note(statSync(fullPath).mtimeMs);
-    } catch {}
-  }
-  return latest;
-}
-
-export interface AuditWorktreesOptions {
-  readonly repoDir: string;
-  readonly staleDays?: number;
-  readonly nowMs?: number;
-  readonly observedAt?: string;
-  readonly runGit?: (cwd: string, args: readonly string[]) => string;
-  readonly getMtimeMs?: (targetPath: string) => number | null;
-}
-
 function defaultGetMtimeMs(targetPath: string): number | null {
   try {
     return existsSync(targetPath) ? statSync(targetPath).mtimeMs : null;
@@ -126,11 +94,31 @@ function defaultGetMtimeMs(targetPath: string): number | null {
   }
 }
 
-function inspectWorktreeDirty(
-  worktreePath: string,
-  runGit: (cwd: string, args: readonly string[]) => string,
-  reasons: string[],
-): boolean {
+function readGitMetadataActivityMs(worktreePath: string, runGit: GitRunner): number | null {
+  let latest: number | null = null;
+  try {
+    const rawSec = runGit(worktreePath, ["log", "-1", "--format=%ct"]).trim();
+    if (/^\d+$/u.test(rawSec)) latest = Number(rawSec) * 1000;
+  } catch {}
+  try {
+    const gitPaths = ["rev-parse", "--git-path", "index", "--git-path", "HEAD"];
+    for (const gitPath of runGit(worktreePath, gitPaths).split("\n").filter(Boolean)) {
+      latest = maxNullableMs(latest, defaultGetMtimeMs(path.resolve(worktreePath, gitPath)));
+    }
+  } catch {}
+  return latest;
+}
+
+export interface AuditWorktreesOptions {
+  readonly repoDir: string;
+  readonly staleDays?: number;
+  readonly nowMs?: number;
+  readonly observedAt?: string;
+  readonly runGit?: GitRunner;
+  readonly getMtimeMs?: (targetPath: string) => number | null;
+}
+
+function inspectWorktreeDirty(worktreePath: string, runGit: GitRunner, reasons: string[]): boolean {
   try {
     const dirty = runGit(worktreePath, ["status", "--porcelain"]).trim() !== "";
     if (dirty) reasons.push("uncommitted changes");
@@ -146,7 +134,7 @@ function auditSingleWorktree(
   ctx: {
     readonly staleDays: number;
     readonly nowMs: number;
-    readonly runGit: (cwd: string, args: readonly string[]) => string;
+    readonly runGit: GitRunner;
     readonly getMtimeMs: (targetPath: string) => number | null;
   },
 ): WorktreeAuditEntry {

@@ -1,8 +1,8 @@
-import { isPlainObject } from "../../shared/guards.ts";
+import { compactObject, isPlainObject } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
-  mergeHarnessProblemLists,
+  mergeHarnessProblems,
 } from "../../shared/harness-problems.ts";
 import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type { DiscloseLimitsConfig, RunSummary } from "./console-types.ts";
@@ -54,25 +54,15 @@ export function mergeHarnessSummaryFields(
   existing: Pick<RunSummary, "harnessProblems" | "harnessProblemsCount" | "discloseLimits">,
   incoming: Pick<RunSummary, "harnessProblems" | "harnessProblemsCount" | "discloseLimits">,
 ): Partial<Pick<RunSummary, "harnessProblems" | "harnessProblemsCount" | "discloseLimits">> {
-  const harnessProblems = mergeHarnessProblemLists(
-    existing.harnessProblems,
-    incoming.harnessProblems,
+  const problems = mergeHarnessProblems(
+    { entries: existing.harnessProblems, count: existing.harnessProblemsCount },
+    { entries: incoming.harnessProblems, count: incoming.harnessProblemsCount },
   );
-  const hasCount =
-    existing.harnessProblemsCount !== undefined || incoming.harnessProblemsCount !== undefined;
-  const harnessProblemsCount = hasCount
-    ? Math.max(
-        harnessProblems?.length ?? 0,
-        existing.harnessProblemsCount ?? 0,
-        incoming.harnessProblemsCount ?? 0,
-      )
-    : undefined;
-  const discloseLimits = existing.discloseLimits ?? incoming.discloseLimits;
-  return {
-    ...(harnessProblemsCount === undefined ? {} : { harnessProblemsCount }),
-    ...(harnessProblems === undefined ? {} : { harnessProblems }),
-    ...(discloseLimits === undefined ? {} : { discloseLimits }),
-  };
+  return compactObject({
+    harnessProblemsCount: problems.count,
+    harnessProblems: problems.entries,
+    discloseLimits: existing.discloseLimits ?? incoming.discloseLimits,
+  });
 }
 
 function mergeRunSummary(existing: RunSummary, incoming: RunSummary): RunSummary {
@@ -315,18 +305,15 @@ export function extractSynthesizedHarnessFields(
   summary: RunSummary | null,
   latestEv: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  const evProblems = extractHarnessProblems(latestEv);
-  const entries = mergeHarnessProblemLists(summary?.harnessProblems, evProblems.entries);
-  const hasCount = summary?.harnessProblemsCount !== undefined || evProblems.count !== undefined;
-  const count = hasCount
-    ? Math.max(entries?.length ?? 0, summary?.harnessProblemsCount ?? 0, evProblems.count ?? 0)
-    : undefined;
-  if (entries !== undefined) out.harnessProblems = entries;
-  if (count !== undefined) out.harnessProblemsCount = count;
-  const discloseLimits = summary?.discloseLimits ?? extractDiscloseLimits(latestEv);
-  if (discloseLimits !== undefined) out.discloseLimits = discloseLimits;
-  return out;
+  const problems = mergeHarnessProblems(
+    { entries: summary?.harnessProblems, count: summary?.harnessProblemsCount },
+    extractHarnessProblems(latestEv),
+  );
+  return compactObject({
+    harnessProblems: problems.entries,
+    harnessProblemsCount: problems.count,
+    discloseLimits: summary?.discloseLimits ?? extractDiscloseLimits(latestEv),
+  });
 }
 
 export function extractEventChangeRef(

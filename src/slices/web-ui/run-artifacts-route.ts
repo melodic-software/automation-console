@@ -52,6 +52,9 @@ interface RunRequestContext {
   readonly remoteFetchSkipped: boolean;
 }
 
+type BaseRunContext = Omit<RunRequestContext, "remoteJobs" | "remoteFetchSkipped">;
+type ValidArtifactRoute = Extract<ParsedArtifactRoute, { readonly ok: true }>;
+
 function isMonitoredRepository(
   repository: string,
   snapshot: ReturnType<NonNullable<RunArtifactsOptions["getSnapshot"]>>,
@@ -64,11 +67,11 @@ function isMonitoredRepository(
 }
 
 function buildRunRequestContext(
-  parsedRoute: Extract<ParsedArtifactRoute, { readonly ok: true }>,
+  parsedRoute: ValidArtifactRoute,
   options: RunArtifactsOptions,
   query: URLSearchParams | null,
   runDir: string | null,
-): Omit<RunRequestContext, "remoteJobs" | "remoteFetchSkipped"> {
+): BaseRunContext {
   const snapshot = options.getSnapshot?.();
   const lifecycleEvents = collectLifecycleEventsForRun(parsedRoute.runId, runDir, options);
   const summary = resolveSnapshotRunSummary(parsedRoute.runId, snapshot);
@@ -169,20 +172,18 @@ function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
     return missingRunResponse("Run not found", ctx.remoteFetchSkipped);
   }
 
-  let result: Record<string, unknown> | null = null;
-  let hasLocalResult = false;
+  let localResult: Record<string, unknown> | null = null;
   if (ctx.runDir) {
     const local = loadLocalResult(ctx.runDir, ctx.options);
     if (local.kind === "error") return local.response;
-    if (local.kind === "ok") {
-      result = local.result;
-      hasLocalResult = true;
-    } else if (!hasFallback) {
+    if (local.kind === "ok") localResult = local.result;
+    else if (!hasFallback) {
       return missingRunResponse("Run result not found", ctx.remoteFetchSkipped);
     }
   }
-  if (!hasLocalResult) {
-    result = synthesizeRunResult({
+  const result =
+    localResult ??
+    synthesizeRunResult({
       runId: ctx.runId,
       repository,
       summary,
@@ -191,9 +192,8 @@ function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
       remoteJobs: ctx.remoteJobs,
       webBaseUrl: ctx.options.getSnapshot?.()?.collector?.webBaseUrl,
     });
-  }
   const source = resolveRunDataSource({
-    hasLocalFile: hasLocalResult,
+    hasLocalFile: localResult !== null,
     remoteJobs: ctx.remoteJobs,
     summary,
     spans,
@@ -212,8 +212,8 @@ function handleResultRequest(ctx: RunRequestContext): RouteJsonResponse {
 }
 
 function dispatchRunArtifactRoute(
-  parsedRoute: Extract<ParsedArtifactRoute, { readonly ok: true }>,
-  baseCtx: Omit<RunRequestContext, "remoteJobs" | "remoteFetchSkipped">,
+  parsedRoute: ValidArtifactRoute,
+  baseCtx: BaseRunContext,
   remoteJobs: readonly RemoteRunJobInfo[] | null,
   remoteFetchSkipped: boolean,
 ): RouteJsonResponse {
@@ -231,8 +231,8 @@ function prepareRunRoute(
   | { readonly kind: "done"; readonly response: RouteJsonResponse | null }
   | {
       readonly kind: "ready";
-      readonly parsedRoute: Extract<ParsedArtifactRoute, { readonly ok: true }>;
-      readonly baseCtx: Omit<RunRequestContext, "remoteJobs" | "remoteFetchSkipped">;
+      readonly parsedRoute: ValidArtifactRoute;
+      readonly baseCtx: BaseRunContext;
     } {
   const qIdx = rawPathname.indexOf("?");
   const pathname = qIdx >= 0 ? rawPathname.slice(0, qIdx) : rawPathname;

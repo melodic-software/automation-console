@@ -5,7 +5,8 @@ import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
-import { createSnapshotRenderCache } from "./render-cache.ts";
+import { createSnapshotRenderCache, type DashboardSnapshot } from "./render-cache.ts";
+import { resolveRunRepository } from "./snapshot-run-inspector.ts";
 import { collectRunsFromSnapshot } from "./snapshot-runs.ts";
 
 test("render-cache invalidates getter-backed history, /api/runs serves real snapshot runs without synthetic cycle-* rows, and client debounces loadRuns", async () => {
@@ -230,6 +231,39 @@ test("collectRunsFromSnapshot merges recentRuns, trace spans, and offenders whil
   assert.equal(offenderOnly.stage, null);
   assert.equal(offenderOnly.status, null);
   assert.equal(offenderOnly.durationMs, 360_000);
+});
+
+test("resolveRunRepository matches offender URLs on the whole run id", () => {
+  const observedAt = "2026-12-20T05:00:00Z";
+  const offender = { job: "e2e", stage: "ci", durationMs: 1, budgetMs: 1 };
+  const snapshot = {
+    status: computeFleetStatus([], { observedAt }),
+    traces: queryTraces([], { observedAt }),
+    bottlenecks: {
+      ...analyzeBottlenecks({ observedAt }),
+      bottlenecks: [
+        {
+          topOffenders: [
+            {
+              ...offender,
+              repository: "acme/other",
+              url: "https://github.com/acme/other/actions/runs/1234",
+            },
+            {
+              ...offender,
+              repository: "acme/app",
+              url: "https://github.com/acme/app/actions/runs/123/job/9",
+            },
+          ],
+        },
+      ],
+    },
+  } as unknown as DashboardSnapshot;
+  const resolve = (runId: string) =>
+    resolveRunRepository({ runId, summary: null, lifecycleEvents: [], snapshot });
+  assert.equal(resolve("123"), "acme/app");
+  assert.equal(resolve("1234"), "acme/other");
+  assert.equal(resolve("12"), null);
 });
 
 test("render-cache invalidates / HTML and /api/state when collector.collection flips without a revision bump", async () => {

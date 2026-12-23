@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import process from "node:process";
 import { test } from "node:test";
 
 import { auditWorktrees, parseWorktreeListPorcelain, renderWorktreeAuditOutput } from "./index.ts";
@@ -145,4 +154,33 @@ test("auditWorktrees uses git commit/index activity rather than stale root direc
   assert.equal(cleanRecentDirReport.dirtyCount, 0);
   assert.equal(cleanRecentDirReport.staleCount, 0);
   assert.equal(cleanRecentDirReport.entries[0]?.stale, false);
+});
+
+test("auditWorktrees counts a recent index or HEAD file as activity", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "wt-activity-"));
+  try {
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", root, ...args], {
+        env: { ...process.env, GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" },
+      });
+    git("init", "-q", "-b", "main");
+    writeFileSync(path.join(root, "README.md"), "hello\n");
+    git("add", "README.md");
+    const identity = ["user.name=Test", "user.email=test@example.invalid", "commit.gpgsign=false"];
+    git(...identity.flatMap((pair) => ["-c", pair]), "commit", "-q", "-m", "init");
+    const nowMs = Date.parse("2026-12-20T12:00:00Z");
+    const old = new Date("2026-11-01T00:00:00Z");
+    const recent = new Date("2026-12-19T00:00:00Z");
+    const isStale = (indexTime: Date, headTime: Date) => {
+      utimesSync(path.join(root, ".git", "index"), indexTime, indexTime);
+      utimesSync(path.join(root, ".git", "HEAD"), headTime, headTime);
+      const report = auditWorktrees({ repoDir: root, nowMs, getMtimeMs: () => old.getTime() });
+      return report.entries[0]?.stale;
+    };
+    assert.equal(isStale(recent, old), false);
+    assert.equal(isStale(old, recent), false);
+    assert.equal(isStale(old, old), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

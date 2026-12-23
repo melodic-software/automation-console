@@ -62,7 +62,7 @@ function hideTooltip() {
 function showPointTooltip(svg, points, idx) {
   const tip = ensureTooltip();
   const rect = svg.getBoundingClientRect();
-  const ratio = points.length > 1 ? idx / (points.length - 1) : 0;
+  const ratio = idx / (points.length - 1);
   const x = rect.left + window.scrollX + ratio * rect.width;
   const y = rect.top + window.scrollY - 28;
   const formatted = formatPointValue(points[idx], svg.getAttribute("aria-label"));
@@ -80,15 +80,20 @@ function handlePointerSample(svg, clientX) {
   const rect = svg.getBoundingClientRect();
   if (rect.width <= 0) return;
   const rel = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-  const rawIdx = rel * (points.length - 1);
   if (activeSvg === svg && activeIndex >= 0 && lastPointerX !== null) {
-    const stepPx = rect.width / Math.max(1, points.length - 1);
+    const stepPx = rect.width / (points.length - 1);
     if (Math.abs(clientX - lastPointerX) < Math.min(4, stepPx * 0.25)) return;
   }
   lastPointerX = clientX;
-  const nextIdx = Math.round(rawIdx);
+  const nextIdx = Math.round(rel * (points.length - 1));
   if (activeSvg === svg && nextIdx === activeIndex) return;
   showPointTooltip(svg, points, nextIdx);
+}
+
+function handlePointer(ev) {
+  const svg = ev.target instanceof Element ? ev.target.closest("svg.sparkline[data-points]") : null;
+  if (svg) handlePointerSample(svg, ev.clientX);
+  else if (activeSvg) hideTooltip();
 }
 
 export function hydrateSparklines(root = document) {
@@ -124,23 +129,8 @@ export function initSparklineTooltips() {
   if (initialized) return;
   initialized = true;
 
-  document.addEventListener("pointermove", (ev) => {
-    const svg =
-      ev.target instanceof Element ? ev.target.closest("svg.sparkline[data-points]") : null;
-    if (!svg) {
-      if (activeSvg) hideTooltip();
-      return;
-    }
-    handlePointerSample(svg, ev.clientX);
-  });
-
-  document.addEventListener("pointerdown", (ev) => {
-    const svg =
-      ev.target instanceof Element ? ev.target.closest("svg.sparkline[data-points]") : null;
-    if (svg) handlePointerSample(svg, ev.clientX);
-    else if (activeSvg) hideTooltip();
-  });
-
+  document.addEventListener("pointermove", handlePointer);
+  document.addEventListener("pointerdown", handlePointer);
   document.addEventListener("keydown", handleSparkKeydown);
 
   document.addEventListener("focusout", (ev) => {
