@@ -1,3 +1,5 @@
+import { makeBtn } from "./overlays.js";
+
 const WORKFLOW_DESCRIPTIONS = Object.freeze({
   "on-issue-triage.yml": "Classify an issue and evaluate work readiness.",
   "on-triage-explore.yml": "Gather repository context and produce an issue brief.",
@@ -119,12 +121,12 @@ export function setFormSummaryError(form, message) {
   box.hidden = false;
 }
 
-export function validateOptionalIntInput(input, label) {
-  if (!(input instanceof HTMLInputElement)) return { ok: true, value: null };
+function validateIntInput(input, label, required) {
+  if (!(input instanceof HTMLInputElement)) return { ok: !required, value: null };
   const raw = input.value.trim();
   if (!raw) {
-    setFieldError(input, "");
-    return { ok: true, value: null };
+    setFieldError(input, required ? `${label} is required.` : "");
+    return { ok: !required, value: null };
   }
   const parsed = normalizePositiveInt(raw);
   if (parsed === null) {
@@ -135,20 +137,12 @@ export function validateOptionalIntInput(input, label) {
   return { ok: true, value: parsed };
 }
 
+export function validateOptionalIntInput(input, label) {
+  return validateIntInput(input, label, false);
+}
+
 export function validateRequiredIntInput(input, label) {
-  if (!(input instanceof HTMLInputElement)) return { ok: false, value: null };
-  const raw = input.value.trim();
-  if (!raw) {
-    setFieldError(input, `${label} is required.`);
-    return { ok: false, value: null };
-  }
-  const parsed = normalizePositiveInt(raw);
-  if (parsed === null) {
-    setFieldError(input, `${label} must be a positive integer (e.g. 42).`);
-    return { ok: false, value: null };
-  }
-  setFieldError(input, "");
-  return { ok: true, value: parsed };
+  return validateIntInput(input, label, true);
 }
 
 export function updateFeedforwardHint(hintId, anchorEl, text) {
@@ -175,11 +169,7 @@ export function isCsrfRejection(res, data) {
 export function renderSessionError(statusEl, err, onRetry) {
   if (!statusEl) return;
   statusEl.replaceChildren(document.createTextNode(`Session error (${String(err)}). `));
-  const retry = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "btn btn-secondary btn-sm",
-    textContent: "Retry",
-  });
+  const retry = makeBtn("Retry", "btn btn-secondary btn-sm");
   retry.addEventListener("click", onRetry);
   statusEl.appendChild(retry);
 }
@@ -229,11 +219,7 @@ export function renderFeedbackBanner(el, text, tone, opts) {
     );
   }
   if (opts?.action) {
-    const btn = Object.assign(document.createElement("button"), {
-      type: "button",
-      className: "btn btn-secondary btn-sm",
-      textContent: opts.action.label,
-    });
+    const btn = makeBtn(opts.action.label, "btn btn-secondary btn-sm");
     btn.addEventListener("click", opts.action.onClick);
     el.append(" ", btn);
   }

@@ -5,17 +5,15 @@
 
 import { compactObject } from "../../shared/guards.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
+import { OTLP_ERROR_STATUS_CODE, parseUnixNanoMs } from "../../shared/otlp-span-outcomes.ts";
 import { sanitizeEntityPair } from "../../shared/telemetry-entity.ts";
 import { normalizeConsoleTelemetryRecord } from "../../shared/telemetry-normalizer.ts";
+import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
   CorrelatedTraceTimeline,
   TraceQueryReport,
   TraceSpanNode,
 } from "../../shared/types.ts";
-
-const NANOS_PER_MS = 1_000_000n;
-const MAX_ECMA_TIME_MS = 8.64e15;
-const OTLP_ERROR_STATUS_CODE = 2;
 
 export interface QueryTracesOptions {
   readonly traceId?: string;
@@ -40,23 +38,6 @@ type TraceSpanMap = Map<string, Map<string, DedupedSpanEntry>>;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
-}
-
-function parseUnixNanoMs(raw: unknown): number | null {
-  if (typeof raw === "number") {
-    if (!Number.isFinite(raw) || raw < 0) return null;
-    const ms = Math.floor(raw / 1e6);
-    return Math.abs(ms) <= MAX_ECMA_TIME_MS ? ms : null;
-  }
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!/^\d{1,25}$/u.test(trimmed)) return null;
-  try {
-    const ms = Number(BigInt(trimmed) / NANOS_PER_MS);
-    return Number.isFinite(ms) && Math.abs(ms) <= MAX_ECMA_TIME_MS ? ms : null;
-  } catch {
-    return null;
-  }
 }
 
 function readOtlpAttrValue(val: Record<string, unknown>): string | null {
@@ -156,17 +137,12 @@ function readOtlpRepository(
   attrs: Readonly<Record<string, string>>,
   rsAttrs: Readonly<Record<string, string>>,
 ): string | undefined {
-  const repoAttr =
+  return readTrimmedStr(
     attrs["automation.repository"] ??
-    attrs["vcs.repository.name"] ??
-    rsAttrs["automation.repository"] ??
-    rsAttrs["vcs.repository.name"];
-  const trimmed = typeof repoAttr === "string" ? repoAttr.trim() : "";
-  return trimmed || undefined;
-}
-
-function readNonEmptyStr(val: unknown): string | undefined {
-  return typeof val === "string" && val.trim() !== "" ? val.trim() : undefined;
+      attrs["vcs.repository.name"] ??
+      rsAttrs["automation.repository"] ??
+      rsAttrs["vcs.repository.name"],
+  );
 }
 
 function buildOtlpSpanEntry(
@@ -193,7 +169,7 @@ function buildOtlpSpanEntry(
     traceId: sp.traceId,
     node: Object.freeze({
       spanId: sp.spanId,
-      parentSpanId: readNonEmptyStr(sp.parentSpanId) ?? null,
+      parentSpanId: readTrimmedStr(sp.parentSpanId) ?? null,
       name: typeof sp.name === "string" ? sp.name : "span",
       stage: attrs["automation.stage"] ?? attrs["cicd.pipeline.stage"] ?? "",
       lane:
@@ -203,7 +179,7 @@ function buildOtlpSpanEntry(
         "",
       status,
       durationMs: readOtlpSpanDurationMs(attrs, startMs, endMs),
-      recordedAt: endMs !== null && Number.isFinite(endMs) ? new Date(endMs).toISOString() : "",
+      recordedAt: endMs === null ? "" : new Date(endMs).toISOString(),
       ...compactObject({
         repository: readOtlpRepository(attrs, rsAttrs),
         runId: runIdAttr || undefined,
@@ -259,7 +235,7 @@ function collectLaneOutcomeSpan(rec: Record<string, unknown>, byTrace: TraceSpan
     "lane-outcome",
     Object.freeze({
       spanId: normalized.spanId,
-      parentSpanId: readNonEmptyStr(normalized.parentSpanId) ?? null,
+      parentSpanId: readTrimmedStr(normalized.parentSpanId) ?? null,
       name: `lane-outcome.${String(normalized.lane ?? "unknown")}`,
       stage: typeof normalized.stage === "string" ? normalized.stage : "",
       lane: typeof normalized.lane === "string" ? normalized.lane : "",
@@ -267,7 +243,7 @@ function collectLaneOutcomeSpan(rec: Record<string, unknown>, byTrace: TraceSpan
       durationMs: typeof normalized.durationMs === "number" ? normalized.durationMs : null,
       recordedAt: typeof normalized.recordedAt === "string" ? normalized.recordedAt : "",
       ...compactObject({
-        repository: readNonEmptyStr(normalized.repository),
+        repository: readTrimmedStr(normalized.repository),
         runId,
         entityKind: typeof normalized.entityKind === "string" ? normalized.entityKind : undefined,
         entityId: typeof normalized.entityId === "string" ? normalized.entityId : undefined,
@@ -308,16 +284,12 @@ function matchesEntityFilter(
 ): boolean {
   const targetKind = entityKind || null;
   const targetId = entityId !== undefined && String(entityId) !== "" ? String(entityId) : null;
-  if (targetKind !== null && targetId !== null) {
-    return spans.some((s) => s.entityKind === targetKind && s.entityId === targetId);
-  }
-  if (targetKind !== null) {
-    return spans.some((s) => s.entityKind === targetKind);
-  }
-  if (targetId !== null) {
-    return spans.some((s) => s.entityId === targetId);
-  }
-  return true;
+  if (targetKind === null && targetId === null) return true;
+  return spans.some(
+    (s) =>
+      (targetKind === null || s.entityKind === targetKind) &&
+      (targetId === null || s.entityId === targetId),
+  );
 }
 
 /**

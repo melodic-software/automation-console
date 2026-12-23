@@ -1,4 +1,4 @@
-import { closeOverlay, isOverlayOpen, openOverlay } from "./overlays.js";
+import { byId, closeOverlay, isOverlayOpen, openOverlay } from "./overlays.js";
 
 let paletteHooks = {};
 let activeIndex = 0;
@@ -7,12 +7,8 @@ let globalPrIndex = [];
 let prIndexLoaded = false;
 let searchDebounce = null;
 
-function byId(id) {
-  return document.getElementById(id);
-}
-
-async function ensureGlobalPrIndex(force = false) {
-  if (prIndexLoaded && !force) return;
+async function ensureGlobalPrIndex() {
+  if (prIndexLoaded) return;
   try {
     const res = await fetch("/api/session", { credentials: "same-origin" });
     if (!res.ok) return;

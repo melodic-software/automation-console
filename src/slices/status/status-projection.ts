@@ -24,16 +24,8 @@ function orderPrsForFrontier(
   prs: readonly PrSnapshotIR[],
   defaultBranch?: string,
 ): readonly PrSnapshotIR[] {
-  if (prs.length <= 1) return prs;
-  const distinctBases = new Set(prs.map((pr) => pr.baseRef.trim().toLowerCase()));
-  if (distinctBases.size <= 1) {
-    return [...prs].sort(comparePrOrder);
-  }
-  const basePrs = prs.filter((pr) => isDefaultBaseRef(pr.baseRef, defaultBranch));
-  const stackedPrs = prs.filter((pr) => !isDefaultBaseRef(pr.baseRef, defaultBranch));
-  basePrs.sort(comparePrOrder);
-  stackedPrs.sort(comparePrOrder);
-  return [...basePrs, ...stackedPrs];
+  const isStacked = (pr: PrSnapshotIR) => Number(!isDefaultBaseRef(pr.baseRef, defaultBranch));
+  return [...prs].sort((a, b) => isStacked(a) - isStacked(b) || comparePrOrder(a, b));
 }
 
 function readPrAgeMs(

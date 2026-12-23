@@ -15,7 +15,7 @@ import {
 
 const NANOS_PER_MS = 1_000_000n;
 const MAX_ECMA_TIME_MS = 8.64e15;
-const OTLP_ERROR_STATUS_CODE = 2;
+export const OTLP_ERROR_STATUS_CODE = 2;
 const PLACEHOLDER_TOKENS = new Set(["unknown", "redacted", "none", "n/a", "run-unknown"]);
 
 type OtlpAttrValue = string | number | boolean;
@@ -27,7 +27,7 @@ export interface OtlpSpanOutcomeCandidate {
   readonly isSyntheticFallback: boolean;
 }
 
-function parseUnixNanoMs(raw: unknown): number | null {
+export function parseUnixNanoMs(raw: unknown): number | null {
   if (typeof raw === "number") {
     if (!Number.isFinite(raw) || raw < 0) return null;
     const ms = Math.floor(raw / 1e6);
