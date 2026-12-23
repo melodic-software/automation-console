@@ -25,26 +25,23 @@ import {
 } from "./cli-commands.ts";
 import { type RunDashboardCliOptions, runDashboardCommand } from "./cli-dashboard.ts";
 import {
+  analyzeOfflineEvents,
   parseDashboardPort,
   parseDashboardTheme,
   parsePositiveIntFlag,
+  readTelemetrySince,
 } from "./cli-dashboard-input.ts";
 import {
+  type CliCommandResult,
+  okResult,
   resolveCliCachePath,
   type StartLiveMonitorServerOptions,
   startLiveMonitorServer,
 } from "./cli-serve.ts";
 import { compactObject } from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
-import { analyzeBottlenecks, renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";
-import {
-  computeMainRedBreakdown,
-  createMonitorDaemon,
-  filterRecordsSince,
-  loadMonitorConfig,
-  parseSinceCutoff,
-  readJsonlRecords,
-} from "./slices/daemon/index.ts";
+import { renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";
+import { createMonitorDaemon, loadMonitorConfig, parseSinceCutoff } from "./slices/daemon/index.ts";
 import { computeFleetStatus, renderStatusOutput } from "./slices/status/index.ts";
 import { queryTraces, renderTraceOutput } from "./slices/trace/index.ts";
 import { auditWorktrees, renderWorktreeAuditOutput } from "./slices/worktree-audit/index.ts";
@@ -60,13 +57,7 @@ export interface RunCliRuntime {
   readonly log?: (line: string) => void;
 }
 
-export interface RunCliResult {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly close?: () => Promise<void>;
-  readonly triggerCycle?: () => void;
-}
+export type RunCliResult = CliCommandResult;
 
 type ParsedCliValues = ReturnType<typeof parseMonitorCliArgs>["values"];
 
@@ -174,11 +165,7 @@ async function runStatusSubcommand(ctx: CliExecutionContext): Promise<RunCliResu
     const report = computeFleetStatus(loadSnapshotFile(ctx.values.snapshot), {
       observedAt: ctx.observedAt,
     });
-    return {
-      exitCode: 0,
-      stdout: renderStatusOutput(report, { pretty: ctx.pretty, ndjson: ctx.ndjson }),
-      stderr: "",
-    };
+    return okResult(renderStatusOutput(report, { pretty: ctx.pretty, ndjson: ctx.ndjson }));
   }
   const daemon = createMonitorDaemon({
     ...buildBaseDaemonOptions(ctx),
@@ -187,20 +174,11 @@ async function runStatusSubcommand(ctx: CliExecutionContext): Promise<RunCliResu
   });
   const state = await daemon.runCycle();
   daemon.stop();
-  return {
-    exitCode: 0,
-    stdout: renderStatusOutput(state.status, { pretty: ctx.pretty, ndjson: ctx.ndjson }),
-    stderr: "",
-  };
+  return okResult(renderStatusOutput(state.status, { pretty: ctx.pretty, ndjson: ctx.ndjson }));
 }
 
 async function runBottlenecksSubcommand(ctx: CliExecutionContext): Promise<RunCliResult> {
-  const events = ctx.values.telemetry
-    ? filterRecordsSince(
-        await readJsonlRecords<Record<string, unknown>>(ctx.values.telemetry),
-        ctx.sinceCutoffMs,
-      )
-    : [];
+  const events = await readTelemetrySince(ctx.values.telemetry, ctx.sinceCutoffMs);
   let repoSnapshots: RepoSnapshotInput[] = [];
   if (ctx.values.snapshot) {
     repoSnapshots = loadSnapshotFile(ctx.values.snapshot);
@@ -217,38 +195,24 @@ async function runBottlenecksSubcommand(ctx: CliExecutionContext): Promise<RunCl
     });
     const state = await daemon.runCycle();
     daemon.stop();
-    return {
-      exitCode: 0,
-      stdout: renderBottlenecksOutput(state.bottlenecks, {
+    return okResult(
+      renderBottlenecksOutput(state.bottlenecks, {
         pretty: ctx.pretty,
         ndjson: ctx.ndjson,
       }),
-      stderr: "",
-    };
+    );
   }
-  const mainRed = computeMainRedBreakdown(events, ctx.observedAt);
-  const report = analyzeBottlenecks({
+  const { bottlenecks } = analyzeOfflineEvents({
     events,
     repoSnapshots,
     observedAt: ctx.observedAt,
-    mainRedDurationMs: mainRed.mainRedDurationMs,
-    mainRedByRepo: mainRed.mainRedByRepo,
-    ...compactObject({ perfBudgetMs: ctx.perfBudgetMs }),
+    perfBudgetMs: ctx.perfBudgetMs,
   });
-  return {
-    exitCode: 0,
-    stdout: renderBottlenecksOutput(report, { pretty: ctx.pretty, ndjson: ctx.ndjson }),
-    stderr: "",
-  };
+  return okResult(renderBottlenecksOutput(bottlenecks, { pretty: ctx.pretty, ndjson: ctx.ndjson }));
 }
 
 async function runTraceSubcommand(ctx: CliExecutionContext): Promise<RunCliResult> {
-  const records = ctx.values.telemetry
-    ? filterRecordsSince(
-        await readJsonlRecords<Record<string, unknown>>(ctx.values.telemetry),
-        ctx.sinceCutoffMs,
-      )
-    : [];
+  const records = await readTelemetrySince(ctx.values.telemetry, ctx.sinceCutoffMs);
   const entityKind = ctx.values.pr ? "pr" : ctx.values.issue ? "issue" : ctx.values["entity-kind"];
   const entityId = ctx.values.pr ?? ctx.values.issue ?? ctx.values["entity-id"];
   const report = queryTraces(records, {
@@ -259,11 +223,7 @@ async function runTraceSubcommand(ctx: CliExecutionContext): Promise<RunCliResul
     }),
     observedAt: ctx.observedAt,
   });
-  return {
-    exitCode: 0,
-    stdout: renderTraceOutput(report, { pretty: ctx.pretty, ndjson: ctx.ndjson }),
-    stderr: "",
-  };
+  return okResult(renderTraceOutput(report, { pretty: ctx.pretty, ndjson: ctx.ndjson }));
 }
 
 function runWorktreeAuditSubcommand(ctx: CliExecutionContext): RunCliResult {
@@ -273,11 +233,7 @@ function runWorktreeAuditSubcommand(ctx: CliExecutionContext): RunCliResult {
     ...compactObject({ staleDays: ctx.staleDays, runGit: ctx.runtime.runGit }),
     observedAt: ctx.observedAt,
   });
-  return {
-    exitCode: 0,
-    stdout: renderWorktreeAuditOutput(report, { pretty: ctx.pretty, ndjson: ctx.ndjson }),
-    stderr: "",
-  };
+  return okResult(renderWorktreeAuditOutput(report, { pretty: ctx.pretty, ndjson: ctx.ndjson }));
 }
 
 function buildLiveServerSharedOptions(ctx: CliExecutionContext) {
@@ -318,7 +274,6 @@ function runDashboardSubcommand(
     ndjson: ctx.ndjson,
     observedAt: ctx.observedAt,
     configuredRepos: ctx.configuredRepos,
-    loadSnapshotFile,
     ...buildLiveServerSharedOptions(ctx),
     ...compactObject({
       inputPath: ctx.values.input || undefined,
@@ -360,14 +315,12 @@ export async function runCli(
   runtime: RunCliRuntime = {},
 ): Promise<RunCliResult> {
   const { values, positionals } = parseMonitorCliArgs(argv);
-  if (values.version) return { exitCode: 0, stdout: `${VERSION}\n`, stderr: "" };
+  if (values.version) return okResult(`${VERSION}\n`);
 
   const command = positionals[0];
   if (!command) {
     const help = renderRootHelp();
-    return values.help
-      ? { exitCode: 0, stdout: help, stderr: "" }
-      : { exitCode: 2, stdout: "", stderr: help };
+    return values.help ? okResult(help) : { exitCode: 2, stdout: "", stderr: help };
   }
 
   const spec = resolveCommandSpec(command);
@@ -378,7 +331,7 @@ export async function runCli(
       stderr: `Unknown command: ${command}\n\n${renderRootHelp()}`,
     };
   }
-  if (values.help) return { exitCode: 0, stdout: renderCommandHelp(spec), stderr: "" };
+  if (values.help) return okResult(renderCommandHelp(spec));
   validateCommandFlags(spec, argv);
 
   const ctx = buildCliContext(values, runtime);

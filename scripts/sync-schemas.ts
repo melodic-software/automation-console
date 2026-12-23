@@ -9,6 +9,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { errorMessage } from "../src/shared/guards.ts";
+
 export interface SyncSchemasResult {
   readonly ok: boolean;
   readonly mode: "check" | "sync";
@@ -174,8 +176,7 @@ function runCliEntry(argv: readonly string[]): void {
   try {
     parsed = parseCliOptions(argv);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`${message}\n${HELP_TEXT}`);
+    process.stderr.write(`${errorMessage(error)}\n${HELP_TEXT}`);
     process.exitCode = 2;
     return;
   }
@@ -198,8 +199,7 @@ function runCliEntry(argv: readonly string[]): void {
       );
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`sync-schemas: ${message}\n`);
+    process.stderr.write(`sync-schemas: ${errorMessage(error)}\n`);
     process.exitCode = 1;
   }
 }

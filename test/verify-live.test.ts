@@ -561,6 +561,41 @@ test("verifyLiveMonitor probes all 18 canonical routes and security checks, wait
   assert.match(failSummary, /ECONNREFUSED/u);
 });
 
+test("verifyLiveMonitor reports each JSON route contract error in order for empty payloads", async () => {
+  const report = await verifyLiveMonitor({
+    url: "http://127.0.0.1:8775",
+    fetchImpl: async () => new Response(JSON.stringify({ schemaVersion: 1 })),
+  });
+  const errorsByRoute = Object.fromEntries(report.checks.map((c) => [c.route, c.errors]));
+  const noTimestamp = "missing observedAt timestamp";
+  assert.deepEqual(errorsByRoute["/healthz"], [noTimestamp, "expected healthz ok=true"]);
+  assert.deepEqual(errorsByRoute["/api/status"], [
+    noTimestamp,
+    "missing summary object",
+    "repositories must be an array",
+  ]);
+  assert.deepEqual(errorsByRoute["/api/traces"], [noTimestamp, "traces must be an array"]);
+  assert.deepEqual(errorsByRoute["/api/worktrees"], [noTimestamp, "entries must be an array"]);
+  assert.deepEqual(errorsByRoute["/api/runs"], ["runs must be an array"]);
+  assert.deepEqual(errorsByRoute["/api/fragment"], [
+    "missing rendered <main> html fragment",
+    "missing hub string",
+    "missing hubLabel string",
+  ]);
+  assert.deepEqual(errorsByRoute["/api/session"], [
+    "missing csrfToken string",
+    "allowedRepositories must be an array",
+  ]);
+  assert.deepEqual(errorsByRoute["/api/bottlenecks"], [
+    noTimestamp,
+    "bottlenecks must be an array",
+    "mainRedByRepo must be an array",
+    "missing kpiRollup object",
+    "missing spendBreakdown object",
+    "missing wasteSummary object",
+  ]);
+});
+
 function isInvalidHostProbe(init?: RequestInit): boolean {
   return new Headers(init?.headers).get("host") === "evil.example.test";
 }

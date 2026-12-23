@@ -301,7 +301,7 @@ export function buildHilCapabilities(
   };
 }
 
-function createTraceparent(): string {
+export function createTraceparent(): string {
   return `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
 }
 

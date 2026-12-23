@@ -18,6 +18,11 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Return the message of an `Error`, or the string form of any other thrown value. */
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * Parse a decimal integer string within optional `[min, max]` bounds, throwing `RangeError` on invalid input.
  */

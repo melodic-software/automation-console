@@ -4,11 +4,12 @@
 
 import { existsSync, readFileSync } from "node:fs";
 
-import { isPlainObject, parseBoundedInt } from "./shared/guards.ts";
+import { compactObject, isPlainObject, parseBoundedInt } from "./shared/guards.ts";
 import type { KpiRollup } from "./shared/kpi-types.ts";
 import type {
   AutomationDashboardInput,
   DashboardTheme,
+  RepoConventionSummary,
   RepoSnapshotInput,
 } from "./shared/types.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
@@ -57,18 +58,13 @@ const RECOGNIZED_DASHBOARD_OBJECT_KEYS = new Set([
 ]);
 
 function isRecognizedDashboardObject(value: unknown): value is AutomationDashboardInput {
-  if (!isRecord(value)) return false;
-  if (value.kind === "kpi-rollup" && isKpiRollupRecord(value.rollup)) return true;
+  if (!isPlainObject(value)) return false;
   if (isKpiRollupRecord(value)) return true;
   return Object.keys(value).some((key) => RECOGNIZED_DASHBOARD_OBJECT_KEYS.has(key));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return isPlainObject(value);
-}
-
 function isTelemetryRecord(value: unknown): value is Record<string, unknown> {
-  if (!isRecord(value)) return false;
+  if (!isPlainObject(value)) return false;
   if (Array.isArray(value.resourceSpans)) return true;
   if (
     typeof value.stage === "string" &&
@@ -81,7 +77,7 @@ function isTelemetryRecord(value: unknown): value is Record<string, unknown> {
   if (
     typeof value.eventType === "string" &&
     typeof value.timestamp === "string" &&
-    isRecord(value.runRef)
+    isPlainObject(value.runRef)
   ) {
     return true;
   }
@@ -90,11 +86,11 @@ function isTelemetryRecord(value: unknown): value is Record<string, unknown> {
 
 function isKpiRollupRecord(value: unknown): value is KpiRollup {
   return (
-    isRecord(value) &&
-    isRecord(value.e2eLeadTime) &&
-    isRecord(value.autonomousMerge) &&
-    isRecord(value.mergeQueue) &&
-    isRecord(value.perfBudget)
+    isPlainObject(value) &&
+    isPlainObject(value.e2eLeadTime) &&
+    isPlainObject(value.autonomousMerge) &&
+    isPlainObject(value.mergeQueue) &&
+    isPlainObject(value.perfBudget)
   );
 }
 
@@ -102,7 +98,64 @@ function isRepoSnapshotArray(value: unknown): value is RepoSnapshotInput[] {
   if (!Array.isArray(value)) return false;
   if (value.length === 0) return true;
   const first = value[0];
-  return isRecord(first) && typeof first.owner === "string" && typeof first.repo === "string";
+  return isPlainObject(first) && typeof first.owner === "string" && typeof first.repo === "string";
+}
+
+interface OfflineReportInputs {
+  readonly events: readonly Record<string, unknown>[];
+  readonly repoSnapshots: readonly RepoSnapshotInput[];
+  readonly observedAt: string;
+  readonly perfBudgetMs: number | undefined;
+}
+
+/** Read telemetry JSONL records at or after the cutoff; an omitted path yields no records. */
+export async function readTelemetrySince(
+  telemetryPath: string | undefined,
+  sinceCutoffMs: number | null,
+): Promise<readonly Record<string, unknown>[]> {
+  if (!telemetryPath) return [];
+  return filterRecordsSince(
+    await readJsonlRecords<Record<string, unknown>>(telemetryPath),
+    sinceCutoffMs,
+  );
+}
+
+/** Analyze offline events and snapshots, carrying the main-red totals beside the report. */
+export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
+  const { events, repoSnapshots, observedAt, perfBudgetMs } = inputs;
+  const { mainRedDurationMs, mainRedByRepo } = computeMainRedBreakdown(events, observedAt);
+  const bottlenecks = analyzeBottlenecks({
+    events,
+    repoSnapshots,
+    observedAt,
+    mainRedDurationMs,
+    mainRedByRepo,
+    ...compactObject({ perfBudgetMs }),
+  });
+  return { bottlenecks, mainRedDurationMs, mainRedByRepo };
+}
+
+/** Build every dashboard report derivable from repository snapshots plus telemetry events. */
+export function buildSnapshotReports(inputs: OfflineReportInputs) {
+  const { events, repoSnapshots, observedAt } = inputs;
+  const repoConventions = repoSnapshots
+    .map((repo) => repo.convention)
+    .filter((conv): conv is RepoConventionSummary => conv !== undefined);
+  return {
+    status: computeFleetStatus(repoSnapshots, { observedAt }),
+    ...analyzeOfflineEvents(inputs),
+    traces: queryTraces(events, { observedAt }),
+    repoConventions,
+  };
+}
+
+function extractKpiRollups(rec: Record<string, unknown>): KpiRollup[] {
+  if (rec.kind === "kpi-rollup" && isKpiRollupRecord(rec.rollup)) return [rec.rollup];
+  return isKpiRollupRecord(rec) ? [rec] : [];
+}
+
+function buildRollupHistoryInput(rollups: readonly KpiRollup[]): AutomationDashboardInput {
+  return { ...compactObject({ kpiRollup: rollups.at(-1) }), history: rollups };
 }
 
 function buildTelemetryDashboardInput(
@@ -111,35 +164,12 @@ function buildTelemetryDashboardInput(
   perfBudgetMs: number | undefined,
   sinceCutoffMs: number | null = null,
 ): AutomationDashboardInput {
-  const filteredRecords = filterRecordsSince(records, sinceCutoffMs);
-  const rollups = filteredRecords
-    .map((rec) =>
-      rec.kind === "kpi-rollup" && isKpiRollupRecord(rec.rollup)
-        ? rec.rollup
-        : isKpiRollupRecord(rec)
-          ? rec
-          : null,
-    )
-    .filter((r): r is KpiRollup => r !== null);
-  if (rollups.length > 0) {
-    const latest = rollups[rollups.length - 1];
-    return {
-      ...(latest ? { kpiRollup: latest } : {}),
-      history: rollups,
-    };
-  }
-  const mainRed = computeMainRedBreakdown(filteredRecords, observedAt);
+  const events = filterRecordsSince(records, sinceCutoffMs);
+  const rollups = events.flatMap(extractKpiRollups);
+  if (rollups.length > 0) return buildRollupHistoryInput(rollups);
   return {
-    bottlenecks: analyzeBottlenecks({
-      events: filteredRecords,
-      observedAt,
-      mainRedDurationMs: mainRed.mainRedDurationMs,
-      mainRedByRepo: mainRed.mainRedByRepo,
-      ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
-    }),
-    traces: queryTraces(filteredRecords, { observedAt }),
-    mainRedDurationMs: mainRed.mainRedDurationMs,
-    mainRedByRepo: mainRed.mainRedByRepo,
+    ...analyzeOfflineEvents({ events, repoSnapshots: [], observedAt, perfBudgetMs }),
+    traces: queryTraces(events, { observedAt }),
   };
 }
 
@@ -182,7 +212,7 @@ function buildRepoSnapshotsInput(
     bottlenecks: analyzeBottlenecks({
       repoSnapshots: repos,
       observedAt,
-      ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
+      ...compactObject({ perfBudgetMs }),
     }),
     traces: queryTraces([], { observedAt }),
   };
@@ -199,15 +229,11 @@ function parseDashboardInputArray(
       parsed as unknown as Record<string, unknown>[],
       sinceCutoffMs,
     ) as unknown as KpiRollup[];
-    const latest = filteredRollups[filteredRollups.length - 1];
-    return {
-      ...(latest ? { kpiRollup: latest } : {}),
-      history: filteredRollups,
-    };
+    return buildRollupHistoryInput(filteredRollups);
   }
   if (parsed.length > 0 && parsed.some(isTelemetryRecord)) {
     return buildTelemetryDashboardInput(
-      parsed.filter(isRecord),
+      parsed.filter(isPlainObject),
       observedAt,
       perfBudgetMs,
       sinceCutoffMs,
@@ -241,7 +267,11 @@ export async function loadDashboardInputPayload(
   if (Array.isArray(parsed)) {
     return parseDashboardInputArray(parsed, observedAt, perfBudgetMs, sinceCutoffMs);
   }
-  if (isRecord(parsed) && Array.isArray(parsed.repositories) && !isRecord(parsed.summary)) {
+  if (
+    isPlainObject(parsed) &&
+    Array.isArray(parsed.repositories) &&
+    !isPlainObject(parsed.summary)
+  ) {
     return buildRepoSnapshotsInput(
       parsed.repositories as RepoSnapshotInput[],
       observedAt,
