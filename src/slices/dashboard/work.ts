@@ -11,20 +11,16 @@ import {
 } from "./checks-view.ts";
 import { categoryLabel, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { inScope, repositorySpans, shortName } from "./evidence.ts";
+import { attributedRepository, inScope, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, rawTarget, target } from "./query.ts";
 import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
 import type { RenderExtras } from "./registry-types.ts";
-import { issueCount, renderReposHub, repositories } from "./repos-view.ts";
+import { focusLink, issueCount, renderReposHub, repositories } from "./repos-view.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
 import { renderSubTabs } from "./ui-primitives.ts";
 
 export { inScope, issueCount, renderReposHub, repositories, shortName };
-
-function focusLink(q: Query, repo: string): string {
-  return q.repo ? "" : `<a href="${target(q, "overview", { repo })}">Focus repository</a>`;
-}
 
 function numberOf(a: BottleneckFinding): string | undefined {
   return /\bPR\s+#(\d+)\b/iu.exec(a.summary)?.[1];
@@ -125,12 +121,36 @@ function buildPrUrl(repo: string, prNumber: number, webBaseUrl?: string): string
   return sanitizeExternalHref(`${base}/${repo}/pull/${prNumber}`);
 }
 
-function findPrRunId(vm: Model, repo: string, prNumber: number): string | null {
-  const idText = String(prNumber);
-  for (const span of repositorySpans(vm, repo)) {
-    if (span.runId && span.entityId === idText) return span.runId;
+const prKey = (repo: string, prNumber: string | number): string => `${repo}#${prNumber}`;
+
+/** First recorded run per `repo#entityId`, in trace then span order. */
+function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
+  const index = new Map<string, string>();
+  for (const trace of vm.snapshot.traces.traces) {
+    for (const span of trace.spans) {
+      if (!span.runId || !span.entityId) continue;
+      const repo = attributedRepository(vm, trace, span);
+      if (repo === undefined) continue;
+      const key = prKey(repo, span.entityId);
+      if (!index.has(key)) index.set(key, span.runId);
+    }
   }
-  return null;
+  return index;
+}
+
+function indexPrAlerts(
+  findings: readonly BottleneckFinding[],
+): ReadonlyMap<string, readonly BottleneckFinding[]> {
+  const index = new Map<string, BottleneckFinding[]>();
+  for (const finding of findings) {
+    const pr = numberOf(finding);
+    if (!finding.repository || !pr) continue;
+    const key = prKey(finding.repository, pr);
+    const alerts = index.get(key);
+    if (alerts) alerts.push(finding);
+    else index.set(key, [finding]);
+  }
+  return index;
 }
 
 function prPriorityRank(status: string, hasRegression: boolean, ownerGate: boolean): number {
@@ -176,7 +196,7 @@ function buildPrActionsHtml(
   repo: string,
   prNumber: number,
   ghUrl: string | null,
-  runId: string | null,
+  runId: string | undefined,
   hilEnabled: boolean,
 ): string {
   const pr = `#${prNumber}`;
@@ -224,7 +244,8 @@ interface PrRowInput {
   readonly q: Query;
   readonly repoStatus: RepoFleetStatus;
   readonly verdict: RepoFleetStatus["verdicts"][number];
-  readonly findings: readonly BottleneckFinding[];
+  readonly alertsByPr: ReadonlyMap<string, readonly BottleneckFinding[]>;
+  readonly runIdByPr: ReadonlyMap<string, string>;
   readonly showAgeColumn: boolean;
   readonly hilEnabled: boolean;
 }
@@ -245,13 +266,12 @@ function buildPrLinks(
 }
 
 function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: Row } {
-  const { vm, q, repoStatus: r, verdict: v, findings, showAgeColumn, hilEnabled } = input;
+  const { vm, q, repoStatus: r, verdict: v, showAgeColumn, hilEnabled } = input;
   const repo = r.repository;
   const pr = `#${v.number}`;
   const ts = (r.prTimestamps ?? []).find((item) => item.number === v.number);
-  const prAlerts = findings.filter(
-    (x) => x.repository === repo && numberOf(x) === String(v.number),
-  );
+  const key = prKey(repo, v.number);
+  const prAlerts = input.alertsByPr.get(key) ?? [];
   const primaryAlert = prAlerts[0];
   const info = prReasonDetails(v);
   const ghUrl =
@@ -261,24 +281,30 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
   const prLabel = buildPrLabel(v.number, ts, primaryAlert);
   const ageText = duration(computePrAgeMs(ts, r.observedAt || vm.observedAt));
   const actions = rawCell(
-    buildPrActionsHtml(repo, v.number, ghUrl, findPrRunId(vm, repo, v.number), hilEnabled),
+    buildPrActionsHtml(repo, v.number, ghUrl, input.runIdByPr.get(key), hilEnabled),
     `${repo} ${pr}`,
   );
   const repoShort = shortName(vm, repo);
   const repoCell = rawCell(`<span class="repo-cell">${esc(repoShort)}</span>`, repo);
-  const middle = q.repo ? [ageText] : showAgeColumn ? [repoCell, ageText] : [repoCell];
 
   return {
     rank: prPriorityRank(info.status, hasRegression, v.status === "WAITING" && v.ownerGatePending),
     row: {
-      id: repo + pr,
+      id: key,
       filter: info.status,
       group: q.repo ? (primaryAlert?.severity ?? "None") : repoShort,
       prCommandItem: {
         label: `${repoShort} ${prLabel}`,
-        href: rawTarget(q, "pulls", { tab: "pulls", open: repo + pr }),
+        href: rawTarget(q, "pulls", { tab: "pulls", open: key }),
       },
-      cells: [prLabel, badge(info.status, info.tone), ...middle, info.concise, actions],
+      cells: [
+        prLabel,
+        badge(info.status, info.tone),
+        ...(q.repo ? [] : [repoCell]),
+        ...(showAgeColumn ? [ageText] : []),
+        info.concise,
+        actions,
+      ],
       fields: {
         Repository: repo,
         Status: info.status,
@@ -297,48 +323,41 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
 }
 
 export function pulls(vm: Model, q: Query, hilEnabled = false): Listing {
-  const findings = alertsFor(vm, q);
+  const alertsByPr = indexPrAlerts(alertsFor(vm, q));
+  const runIdByPr = indexPrRunIds(vm);
   const scopedRepos = vm.snapshot.status.repositories.filter((x) => inScope(q, x.repository));
-  const showAgeColumn = scopedRepos.some((r) =>
-    (r.prTimestamps ?? []).some((ts) => Boolean(ts.createdAt)),
-  );
+  const showAgeColumn =
+    Boolean(q.repo) ||
+    scopedRepos.some((r) => (r.prTimestamps ?? []).some((ts) => Boolean(ts.createdAt)));
   const scored: { readonly rank: number; readonly row: Row }[] = [];
   for (const r of scopedRepos) {
     for (const v of r.verdicts) {
       if (!v || !Number.isInteger(v.number)) continue;
       scored.push(
-        buildPrRow({ vm, q, repoStatus: r, verdict: v, findings, showAgeColumn, hilEnabled }),
+        buildPrRow({
+          vm,
+          q,
+          repoStatus: r,
+          verdict: v,
+          alertsByPr,
+          runIdByPr,
+          showAgeColumn,
+          hilEnabled,
+        }),
       );
     }
   }
   scored.sort((a, b) => a.rank - b.rank || a.row.id.localeCompare(b.row.id));
-  const columns = q.repo
-    ? [
-        "Pull request",
-        "Status",
-        { label: "Age", align: "end" as const },
-        "Reason",
-        { label: "Actions", align: "end" as const },
-      ]
-    : showAgeColumn
-      ? [
-          "Pull request",
-          "Status",
-          "Repository",
-          { label: "Age", align: "end" as const },
-          "Reason",
-          { label: "Actions", align: "end" as const },
-        ]
-      : [
-          "Pull request",
-          "Status",
-          "Repository",
-          "Reason",
-          { label: "Actions", align: "end" as const },
-        ];
   return {
     title: "Pull requests",
-    columns,
+    columns: [
+      "Pull request",
+      "Status",
+      ...(q.repo ? [] : ["Repository"]),
+      ...(showAgeColumn ? [{ label: "Age", align: "end" as const }] : []),
+      "Reason",
+      { label: "Actions", align: "end" as const },
+    ],
     filter: "Status",
     group: q.repo ? "Alert" : "Repository",
     rows: scored.map((s) => s.row),

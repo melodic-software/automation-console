@@ -638,3 +638,63 @@ test("Diagnostics hub preserves per-repository harness-problem aggregates when f
   assert.match(alphaDiagHtml, /52 problems · 52 runs/u);
   assert.match(alphaDiagHtml, /\+42 more affected runs/u);
 });
+
+test("PR rows inspect the first run recorded for that repository and pull request", () => {
+  const observedAt = "2026-12-20T12:00:00Z";
+  const base = buildHealthyViewModel().snapshot;
+  const verdict = {
+    status: "READY" as const,
+    tier: "ready",
+    headSha: SHA,
+    ownerGatePending: false,
+    reasons: [],
+    pendingChecks: [],
+  };
+  const repo = (repository: string) => ({
+    ...base.status.repositories[0],
+    repository,
+    verdicts: [{ ...verdict, number: 42 }],
+  });
+  const span = (runId: string, extra: object) => ({
+    spanId: runId,
+    parentSpanId: null,
+    name: "review",
+    stage: "pr-pipeline",
+    lane: "pull-request-review",
+    status: "success",
+    durationMs: 1,
+    recordedAt: observedAt,
+    entityKind: "pr",
+    entityId: "42",
+    runId,
+    ...extra,
+  });
+  const spans = [
+    span("other-pr", { repository: "acme/alpha", entityId: "7" }),
+    span("", { repository: "acme/alpha" }),
+    span("alpha-first", { repository: "acme/alpha" }),
+    span("alpha-second", { repository: "acme/alpha" }),
+    span("beta-by-name", { name: "review (acme/beta)" }),
+  ];
+  const vm = buildDashboardViewModel(
+    {
+      ...base,
+      status: { ...base.status, repositories: [repo("acme/alpha"), repo("acme/beta")] },
+      traces: {
+        schemaVersion: 1,
+        observedAt,
+        traces: [{ traceId: "t1", entityKind: "pr", entityId: "42", spanCount: 5, spans }],
+      },
+    } as unknown as Parameters<typeof buildDashboardViewModel>[0],
+    { generatedAt: observedAt },
+  );
+  const html = renderMonitor(vm, new URLSearchParams("view=pulls"));
+  const inspected = [...html.matchAll(/data-inspect-run="([^"]+)" data-inspect-repo="([^"]+)"/gu)];
+  assert.deepEqual(
+    inspected.map((m) => [m[1], m[2]]),
+    [
+      ["alpha-first", "acme/alpha"],
+      ["beta-by-name", "acme/beta"],
+    ],
+  );
+});

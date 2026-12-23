@@ -20,13 +20,13 @@ import type {
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 import { sanitizeOuterLoopFlags } from "./sanitize-devex.ts";
 
-function asRecord(value: unknown): Record<string, unknown> {
+export function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
 }
 
-function toStr(value: unknown, fallback = ""): string {
+export function toStr(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
 
@@ -34,7 +34,7 @@ function isExplicitTrue(value: unknown): boolean {
   return typeof value === "boolean" && value;
 }
 
-function toStrArray(value: unknown): readonly string[] {
+export function toStrArray(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   return Object.freeze(
     value
@@ -79,7 +79,7 @@ function sanitizeDiscoveredLabels(raw: unknown): readonly DiscoveredLabel[] | un
   return Object.freeze(out);
 }
 
-function optTrimmed(value: unknown): string | undefined {
+export function optTrimmed(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed || undefined;

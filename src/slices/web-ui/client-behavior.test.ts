@@ -9,6 +9,20 @@ interface HilValidationModule {
     res: { readonly status: number },
     data: { readonly code?: string; readonly error?: string } | null,
   ) => boolean;
+  readonly validateOptionalIntInput: (input: unknown, label: string) => IntInputCheck;
+  readonly validateRequiredIntInput: (input: unknown, label: string) => IntInputCheck;
+  readonly renderSessionError: (el: FakeDomNode, err: unknown, onRetry: () => void) => void;
+  readonly renderFeedbackBanner: (
+    el: FakeDomNode,
+    text: string,
+    tone: string,
+    opts: { readonly action: { readonly label: string; readonly onClick: () => void } },
+  ) => void;
+}
+
+interface IntInputCheck {
+  readonly ok: boolean;
+  readonly value: number | null;
 }
 
 interface OverlaysModule {
@@ -489,6 +503,81 @@ test("live-cards.js ages stale active transitions, shortens Inspect button label
       (n) => n.tagName === "SPAN" && n.textContent === "2 harness problems",
     );
     assert.ok(warnBadge, "run card should surface harness problem count badge");
+  } finally {
+    g.document = prevDoc;
+  }
+});
+
+test("hil-validation integer inputs differ only on missing and empty values and report field errors", () => {
+  const g = globalThis as Record<string, unknown>;
+  const saved = {
+    document: g.document,
+    HTMLElement: g.HTMLElement,
+    HTMLInputElement: g.HTMLInputElement,
+  };
+  class FakeInput extends FakeElement {
+    override id = "num";
+    value = "";
+  }
+  const errorEl = new FakeElement() as FakeElement & { textContent: string };
+  errorEl.id = "num-error";
+  g.HTMLElement = FakeElement;
+  g.HTMLInputElement = FakeInput;
+  g.document = { getElementById: () => errorEl };
+  try {
+    const check = (validate: HilValidationModule["validateOptionalIntInput"], value: string) => {
+      const input = new FakeInput();
+      input.value = value;
+      const { ok, value: parsed } = validate(input, "PR number");
+      return [ok, parsed, errorEl.textContent, input.getAttribute("aria-invalid")];
+    };
+    const invalid = [false, null, "PR number must be a positive integer (e.g. 42).", "true"];
+    const { validateOptionalIntInput, validateRequiredIntInput } = hilMod;
+
+    assert.deepEqual(validateOptionalIntInput(null, "PR number"), { ok: true, value: null });
+    assert.deepEqual(check(validateOptionalIntInput, "  "), [true, null, "", "false"]);
+    assert.deepEqual(check(validateOptionalIntInput, "x"), invalid);
+    assert.deepEqual(check(validateOptionalIntInput, " #42 "), [true, 42, "", "false"]);
+
+    assert.deepEqual(validateRequiredIntInput(null, "PR number"), { ok: false, value: null });
+    assert.deepEqual(check(validateRequiredIntInput, "  "), [
+      false,
+      null,
+      "PR number is required.",
+      "true",
+    ]);
+    assert.deepEqual(check(validateRequiredIntInput, "x"), invalid);
+    assert.deepEqual(check(validateRequiredIntInput, " #42 "), [true, 42, "", "false"]);
+  } finally {
+    Object.assign(g, saved);
+  }
+});
+
+test("hil-validation session errors and feedback banners end with a small secondary button", () => {
+  const g = globalThis as Record<string, unknown>;
+  const prevDoc = g.document;
+  g.document = {
+    createElement: (tag: string) => createFakeDomNode(tag),
+    createTextNode: (text: string) => createFakeDomNode("#text", text),
+  };
+  try {
+    const session = createFakeDomNode("p");
+    hilMod.renderSessionError(session, "offline", () => void 0);
+    const banner = createFakeDomNode("p");
+    hilMod.renderFeedbackBanner(banner, "Saved", "ok", {
+      action: { label: "Undo", onClick: () => void 0 },
+    });
+    const lastButton = (root: FakeDomNode) => {
+      const node = root.childNodes.at(-1);
+      return [node?.tagName, node?.type, node?.className, node?.textContent];
+    };
+    assert.deepEqual(lastButton(session), [
+      "BUTTON",
+      "button",
+      "btn btn-secondary btn-sm",
+      "Retry",
+    ]);
+    assert.deepEqual(lastButton(banner), ["BUTTON", "button", "btn btn-secondary btn-sm", "Undo"]);
   } finally {
     g.document = prevDoc;
   }

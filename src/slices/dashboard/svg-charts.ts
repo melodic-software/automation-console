@@ -186,6 +186,11 @@ export function renderSparklineSvg(values: readonly number[], options: Sparkline
   return `<svg class="sparkline" viewBox="0 0 ${width} ${totalHeight}" width="${width}" height="${totalHeight}" role="img" aria-label="${label}" data-points="${pointsJson}"><polygon points="${areaPoints}" fill="${toneColor}" fill-opacity="0.14" /><polyline fill="none" stroke="${toneColor}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pointsAttr}" />${last ? `<circle cx="${last.x}" cy="${last.y}" r="2.5" fill="${toneColor}" />` : ""}${minMaxLabels}</svg>`;
 }
 
+function barFrameAttrs(width: number, height: number): string {
+  const rx = Math.max(1, Number(((height - 1) / 2).toFixed(1)));
+  return `x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}"`;
+}
+
 export interface MeterBarOptions {
   readonly width?: number;
   readonly height?: number;
@@ -200,7 +205,7 @@ export interface MeterBarOptions {
 export function renderMeterBarSvg(ratio: number | null, options: MeterBarOptions): string {
   const width = options.width ?? 160;
   const height = options.height ?? 10;
-  const rx = Math.max(1, Number(((height - 1) / 2).toFixed(1)));
+  const frame = barFrameAttrs(width, height);
   const clamped = ratio === null ? 0 : clamp01(ratio);
   const percent = Math.round(clamped * 100);
   const fillW = Number((clamped * width).toFixed(1));
@@ -218,7 +223,7 @@ export function renderMeterBarSvg(ratio: number | null, options: MeterBarOptions
       ? `<g clip-path="url(#${clipId})"><rect x="0" y="0" width="${fillW}" height="${height}" fill="${toneColor}" /></g>`
       : "";
 
-  return `<svg class="meter-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-valuetext="${valueText}"><defs><clipPath id="${clipId}"><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" /></clipPath></defs><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="var(--surface-track)" />${fillMarkup}<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
+  return `<svg class="meter-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-valuetext="${valueText}"><defs><clipPath id="${clipId}"><rect ${frame} /></clipPath></defs><rect ${frame} fill="var(--surface-track)" />${fillMarkup}<rect ${frame} fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
 }
 
 export interface StackedBarSegment {
@@ -241,7 +246,7 @@ export function renderStackedBarSvg(
 ): string {
   const width = options.width ?? 160;
   const height = options.height ?? 10;
-  const rx = Math.max(1, Number(((height - 1) / 2).toFixed(1)));
+  const frame = barFrameAttrs(width, height);
   const cleanSegments = segments.map((seg) => ({
     label: seg.label,
     tone: seg.tone,
@@ -251,7 +256,7 @@ export function renderStackedBarSvg(
 
   if (total <= 0) {
     const emptyLabel = escapeHtml(`${options.ariaLabel}: no data`);
-    return `<svg class="meter-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${emptyLabel}"><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="var(--surface-track)" stroke="var(--edge)" stroke-width="1" /></svg>`;
+    return `<svg class="meter-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${emptyLabel}"><rect ${frame} fill="var(--surface-track)" stroke="var(--edge)" stroke-width="1" /></svg>`;
   }
 
   const seed = `${options.ariaLabel}|${width}x${height}|${cleanSegments.map((s) => `${s.label}:${s.value}:${s.tone}`).join(",")}`;
@@ -272,7 +277,15 @@ export function renderStackedBarSvg(
     cursor += segW;
   }
 
-  return `<svg class="meter-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${label}"><defs><clipPath id="${clipId}"><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" /></clipPath>${buildTonePatternDefs(uid)}</defs><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="var(--surface-track)" /><g clip-path="url(#${clipId})">${rects.join("")}</g><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
+  return `<svg class="meter-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${label}"><defs><clipPath id="${clipId}"><rect ${frame} /></clipPath>${buildTonePatternDefs(uid)}</defs><rect ${frame} fill="var(--surface-track)" /><g clip-path="url(#${clipId})">${rects.join("")}</g><rect ${frame} fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
+}
+
+function safeSpanCount(stage: StageMetricsSummary): number {
+  return Math.max(0, toFiniteNumber(stage.spanCount));
+}
+
+function peakSpanCount(stages: readonly StageMetricsSummary[]): number {
+  return Math.max(1, ...stages.map(safeSpanCount));
 }
 
 function resolveStageDisplayTone(stage: StageMetricsSummary, spanCount: number): MetricTone {
@@ -287,8 +300,8 @@ function renderStageBarTrackSvg(
 ): string {
   const width = 160;
   const height = 10;
-  const rx = 4.5;
-  const ratio = maxSpans > 0 ? clamp01(spanCount / maxSpans) : 0;
+  const frame = barFrameAttrs(width, height);
+  const ratio = clamp01(spanCount / maxSpans);
   const isTinyFloor = spanCount > 0 && ratio < 0.01;
   const fillW = spanCount === 0 ? 0 : isTinyFloor ? 2 : Number((ratio * width).toFixed(1));
   const tone = resolveStageDisplayTone(stage, spanCount);
@@ -302,7 +315,7 @@ function renderStageBarTrackSvg(
       ? `<g clip-path="url(#${clipId})"><rect x="0" y="0" width="${fillW}" height="${height}" fill="${color}"${isTinyFloor ? ' fill-opacity="0.72"' : ""} /></g>`
       : "";
 
-  return `<svg class="stage-bar-track" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="meter" aria-label="${escapeHtml(stage.label)} volume" aria-valuemin="0" aria-valuemax="${maxSpans}" aria-valuenow="${spanCount}" aria-valuetext="${escapeHtml(valueText)}"><defs><clipPath id="${clipId}"><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" /></clipPath></defs><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="var(--surface-track)" />${fillEl}<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
+  return `<svg class="stage-bar-track" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="meter" aria-label="${escapeHtml(stage.label)} volume" aria-valuemin="0" aria-valuemax="${maxSpans}" aria-valuenow="${spanCount}" aria-valuetext="${escapeHtml(valueText)}"><defs><clipPath id="${clipId}"><rect ${frame} /></clipPath></defs><rect ${frame} fill="var(--surface-track)" />${fillEl}<rect ${frame} fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
 }
 
 /**
@@ -310,10 +323,10 @@ function renderStageBarTrackSvg(
  * zero-baseline SVG tracks, span counts, failure badges, and p90 durations (zero inline styles).
  */
 export function renderStagePipelineBars(stages: readonly StageMetricsSummary[]): string {
-  const maxSpans = Math.max(1, ...stages.map((s) => Math.max(0, toFiniteNumber(s.spanCount))));
+  const maxSpans = peakSpanCount(stages);
   const items = stages
     .map((stage) => {
-      const spanCount = Math.max(0, toFiniteNumber(stage.spanCount));
+      const spanCount = safeSpanCount(stage);
       const p90 =
         stage.p90DurationMs === null
           ? "Unmeasured"
@@ -350,16 +363,14 @@ export function renderStagePipelineSvg(stages: readonly StageMetricsSummary[]): 
   const width = labelW + barMaxW + countW + 16;
   const height = topPad * 2 + stages.length * rowHeight;
 
-  const maxSpans = Math.max(1, ...stages.map((s) => Math.max(0, toFiniteNumber(s.spanCount))));
-  const summary = stages
-    .map((s) => `${s.label} ${Math.max(0, toFiniteNumber(s.spanCount))}`)
-    .join(", ");
+  const maxSpans = peakSpanCount(stages);
+  const summary = stages.map((s) => `${s.label} ${safeSpanCount(s)}`).join(", ");
   const ariaLabel = escapeHtml(`Automation spans by stage: ${summary}`);
 
   const rows = stages.map((stage, idx) => {
     const y = topPad + idx * rowHeight;
-    const spanCount = Math.max(0, toFiniteNumber(stage.spanCount));
-    const ratio = maxSpans > 0 ? clamp01(spanCount / maxSpans) : 0;
+    const spanCount = safeSpanCount(stage);
+    const ratio = clamp01(spanCount / maxSpans);
     const barW = spanCount > 0 ? Math.max(2, Number((ratio * barMaxW).toFixed(1))) : 0;
     const color = TONE_COLOR_VAR[stage.tone];
     const stageLabel = escapeHtml(stage.label);
