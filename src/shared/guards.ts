@@ -16,6 +16,12 @@ export function ownValue<T>(table: Readonly<Record<string, T>>, key: string): T 
   return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
+export function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (value[end - 1] === "/") end -= 1;
+  return value.slice(0, end);
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

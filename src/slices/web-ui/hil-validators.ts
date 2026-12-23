@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { trimTrailingSlashes } from "../../shared/guards.ts";
 import {
   resolveLifecycleStage,
   resolveWorkflowClassification,
@@ -260,7 +261,7 @@ export function createTraceparent(): string {
 }
 
 function repositoryWebUrl(webBaseUrl: string | undefined, repository: string): string {
-  const base = (webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
+  const base = trimTrailingSlashes(webBaseUrl?.trim() || "https://github.com");
   return `${base}/${repository}`;
 }
 

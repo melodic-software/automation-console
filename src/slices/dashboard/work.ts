@@ -1,3 +1,4 @@
+import { trimTrailingSlashes } from "../../shared/guards.ts";
 import type { BottleneckFinding, PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import {
   mainBranch,
@@ -116,7 +117,7 @@ const TIER_HUMAN_LABELS: Readonly<Record<string, string>> = Object.freeze({
 
 function buildPrUrl(repo: string, prNumber: number, webBaseUrl?: string): string | null {
   if (!/^[^/\s]+\/[^/\s]+$/u.test(repo)) return null;
-  const base = (webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
+  const base = trimTrailingSlashes(webBaseUrl?.trim() || "https://github.com");
   return sanitizeExternalHref(`${base}/${repo}/pull/${prNumber}`);
 }
 
