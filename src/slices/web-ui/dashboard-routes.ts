@@ -7,6 +7,7 @@ import type http from "node:http";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import { HUB_LABELS, renderMonitor, renderMonitorFragment } from "../dashboard/index.ts";
+import type { BuildProvenance } from "./build-info.ts";
 import type { createClientAssetRouter } from "./client-assets.ts";
 import {
   buildPrCommandIndex,
@@ -42,6 +43,7 @@ export interface DashboardServerRuntime {
   readonly host: string;
   readonly cspHeader: string;
   readonly csrfToken: string;
+  readonly getBuildInfo: () => BuildProvenance;
   readonly getSnapshot: () => DashboardSnapshot;
   readonly renderOptions?: AutomationDashboardOptions | undefined;
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
@@ -203,10 +205,12 @@ function renderHtmlOrFragment(
   if (!isFragment && !HTML_ROUTES.has(url.pathname)) return false;
 
   const access = resolveHilAccess(rt.hil);
+  const buildInfo = rt.getBuildInfo();
   const extras = {
     liveConsole: true,
     hilEnabled: access.dispatch || access.signal,
     csrfToken: rt.csrfToken,
+    build: buildInfo,
   };
   if (isFragment) {
     const vm = getCachedViewModel(cache, snap, renderOpts);
@@ -221,7 +225,7 @@ function renderHtmlOrFragment(
   if (isTrends && !params.has("view")) params.set("view", "delivery");
 
   const renderStart = performance.now();
-  const canCacheRoot = !isTrends && !url.search;
+  const canCacheRoot = !isTrends && !url.search && !buildInfo.stale;
   const html =
     canCacheRoot && cache.html !== undefined
       ? cache.html
@@ -274,6 +278,7 @@ export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
   const jsonCtx = {
     host: rt.host,
     listeningPort: ctx.listeningPort,
+    getBuildInfo: rt.getBuildInfo,
     ensureRenderCache: rt.ensureRenderCache,
     responder,
   };

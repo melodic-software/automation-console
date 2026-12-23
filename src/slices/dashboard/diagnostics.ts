@@ -120,6 +120,48 @@ function buildHistorySummaryRow(vm: Model, times: readonly string[], limitCount:
   };
 }
 
+function buildCollectorErrorRows(
+  errors: readonly { readonly repository: string; readonly message: string }[],
+): Row[] {
+  const byMessage = new Map<string, string[]>();
+  for (const e of errors) {
+    const repos = byMessage.get(e.message) ?? [];
+    repos.push(e.repository);
+    byMessage.set(e.message, repos);
+  }
+  const rows: Row[] = [];
+  for (const [message, repos] of byMessage) {
+    const uniqueRepos = [...new Set(repos)];
+    if (uniqueRepos.length >= 3) {
+      rows.push({
+        id: `error/fleet/${rows.length}`,
+        filter: "Incomplete",
+        cells: [
+          `Fleet (${uniqueRepos.length} repos)`,
+          rawCell(renderBadge("Error", "danger"), "Error"),
+          `${repos.length} failed fetches`,
+          message,
+        ],
+        fields: {
+          Repositories: uniqueRepos.join(", "),
+          Occurrences: String(repos.length),
+          Details: message,
+        },
+      });
+      continue;
+    }
+    for (const repo of uniqueRepos) {
+      rows.push({
+        id: `error/${repo}/${rows.length}`,
+        filter: "Incomplete",
+        cells: [repo, rawCell(renderBadge("Error", "danger"), "Error"), "Collection", message],
+        fields: { Repository: repo, Details: message },
+      });
+    }
+  }
+  return rows;
+}
+
 function buildHistoryRecords(vm: Model): Row[] {
   const c = vm.snapshot.collector;
   const times = vm.snapshot.traces.traces
@@ -173,14 +215,7 @@ function collection(vm: Model): Listing {
   for (const r of vm.snapshot.status.repositories) {
     if (r.stale || r.gaps?.length) records.push(buildCoverageRecord(r));
   }
-  for (const e of c?.errors ?? []) {
-    records.push({
-      id: `error/${e.repository}/${records.length}`,
-      filter: "Incomplete",
-      cells: [e.repository, badge("Error", "danger"), "Collection", e.message],
-      fields: { Repository: e.repository, Details: e.message },
-    });
-  }
+  records.push(...buildCollectorErrorRows(c?.errors ?? []));
   records.push(...buildHistoryRecords(vm));
   const harnessRow = buildHarnessProblemsCollectionRow(vm);
   if (harnessRow) records.push(harnessRow);

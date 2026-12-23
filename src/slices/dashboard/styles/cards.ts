@@ -43,6 +43,7 @@ export const CARDS_CSS = `
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
     gap: var(--step);
+    align-items: start;
   }
   .stage-grid {
     display: grid;

@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 
 import { compactObject } from "../../shared/guards.ts";
@@ -6,6 +7,7 @@ import type {
   CollectorErrorEntry,
   CollectorMetadata,
   MonitoredRepoConfig,
+  RateLimitBudgetState,
   RepoCapabilities,
   RepoConventionSummary,
   RepoLiveMetadata,
@@ -13,6 +15,7 @@ import type {
 } from "../../shared/types.ts";
 import type { DiscoverySource } from "./account-discovery.ts";
 import { resolveSiblingStatePath } from "./artifact-disk-cache.ts";
+import { formatCycleLog } from "./collection-control.ts";
 import { createGitHubEtagClient, type GitHubEtagClient } from "./github-etag-client.ts";
 import {
   createCredentialRouter,
@@ -251,4 +254,77 @@ export function resolveCycleLastSuccessAt(
 ): string | undefined {
   const hasIncomplete = cycleErrors.length > 0 || snapshots.some((s) => s.gaps?.length || s.stale);
   return hasIncomplete ? previousSuccessAt : completedAt;
+}
+
+export function buildDaemonMemoryStats(params: {
+  readonly client: GitHubEtagClient;
+  readonly telemetryCollector: TelemetryCollector;
+  readonly snapshotCount: number;
+  readonly conventionCount: number;
+  readonly historyLength: number;
+}) {
+  return Object.freeze({
+    etagCacheSize: params.client.getEtagCacheSize?.() ?? 0,
+    etagCacheBytes: params.client.getEtagCacheBytes?.() ?? 0,
+    artifactCacheSize: params.telemetryCollector.getArtifactCacheSize(),
+    artifactCacheBytes: params.telemetryCollector.getArtifactCacheBytes(),
+    snapshotCount: params.snapshotCount,
+    conventionCount: params.conventionCount,
+    historyLength: params.historyLength,
+  });
+}
+
+export function publishCycleLogAndEvents<TState>(params: {
+  readonly log?: ((line: string) => void) | undefined;
+  readonly events: EventEmitter;
+  readonly client: GitHubEtagClient;
+  readonly cycle: number;
+  readonly durationMs: number | null;
+  readonly pollIntervalMs: number;
+  readonly budgetBefore: RateLimitBudgetState;
+  readonly cycleErrors: readonly CollectorErrorEntry[];
+  readonly lastErrors: readonly CollectorErrorEntry[];
+  readonly observedAt: string;
+  readonly state: TState;
+}): TState {
+  params.log?.(
+    formatCycleLog({
+      cycle: params.cycle,
+      errors: params.cycleErrors.length,
+      durationMs: params.durationMs,
+      pollIntervalMs: params.pollIntervalMs,
+      before: params.budgetBefore,
+      after: params.client.getBudgetState(),
+      pools: params.client.getPoolBudgets?.() ?? [],
+    }),
+  );
+  params.events.emit("update", params.state);
+  if (params.cycleErrors.length > 0) {
+    params.events.emit("cycle-error", {
+      message: params.cycleErrors.map((e) => `${e.repository}: ${e.message}`).join("; "),
+      errors: params.lastErrors,
+      observedAt: params.observedAt,
+    });
+  }
+  return params.state;
+}
+
+export function createUniqueLimitCollector() {
+  let entries: CollectorErrorEntry[] = [];
+  let keys = new Set<string>();
+  return {
+    reset(): void {
+      entries = [];
+      keys = new Set<string>();
+    },
+    add(repository: string, message: string): void {
+      const key = `${repository}\0${message}`;
+      if (keys.has(key)) return;
+      keys.add(key);
+      entries.push({ repository, message });
+    },
+    list(): CollectorErrorEntry[] {
+      return entries;
+    },
+  };
 }

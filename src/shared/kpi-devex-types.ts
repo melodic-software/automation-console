@@ -218,6 +218,7 @@ function hasPolicyConfig(rawConfig: Record<string, unknown> | null | undefined):
 
 interface DeriveOuterLoopInput {
   readonly enabledStages?: readonly string[] | undefined;
+  readonly disabledStages?: readonly string[] | undefined;
   readonly explicitEnabledStages?: readonly string[] | undefined;
   readonly declaredCapabilities?: readonly string[] | undefined;
   readonly discoveredWorkflows?: readonly { readonly stem: string; readonly state: string }[];
@@ -226,16 +227,32 @@ interface DeriveOuterLoopInput {
   readonly existing?: Partial<RepoOuterLoopAdoption> | undefined;
 }
 
+function toLowerSet(items: readonly string[] | undefined): ReadonlySet<string> {
+  return new Set((items ?? []).map((s) => s.trim().toLowerCase()));
+}
+
+function resolveStageFlag(params: {
+  readonly disabled: boolean;
+  readonly existing?: boolean | undefined;
+  readonly stageEnabled: boolean;
+  readonly capabilityDeclared: boolean;
+  readonly workflowPresent: boolean;
+}): boolean {
+  if (params.disabled) return false;
+  return Boolean(
+    params.existing || params.stageEnabled || params.capabilityDeclared || params.workflowPresent,
+  );
+}
+
 /**
  * Derive per-repository outer-loop capability adoption flags from `automation.json`,
  * discovered GitHub Actions workflows, and repository policy file checks.
  */
 export function deriveOuterLoopAdoption(input: DeriveOuterLoopInput): RepoOuterLoopAdoption {
-  const stageSet = new Set((input.enabledStages ?? []).map((s) => s.trim().toLowerCase()));
-  const declaredStageSet = new Set(
-    (input.explicitEnabledStages ?? input.enabledStages ?? []).map((s) => s.trim().toLowerCase()),
-  );
-  const capSet = new Set((input.declaredCapabilities ?? []).map((s) => s.trim().toLowerCase()));
+  const stageSet = toLowerSet(input.enabledStages);
+  const disabledSet = toLowerSet(input.disabledStages);
+  const declaredStageSet = toLowerSet(input.explicitEnabledStages ?? input.enabledStages);
+  const capSet = toLowerSet(input.declaredCapabilities);
   const activeStems = new Set(
     (input.discoveredWorkflows ?? [])
       .filter((wf) => wf.state === "active")
@@ -250,24 +267,27 @@ export function deriveOuterLoopAdoption(input: DeriveOuterLoopInput): RepoOuterL
         ? input.existing.incremental
         : stageSet.has("incremental-review") || stageSet.has("code-review")
       : explicitInc;
-  const unblock = Boolean(
-    input.existing?.unblock ||
-      stageSet.has("pull-request-unblocking") ||
-      capSet.has("unblock-pull-request") ||
-      hasStem(UNBLOCK_WORKFLOW_STEMS),
-  );
-  const redMainRecovery = Boolean(
-    input.existing?.redMainRecovery ||
-      stageSet.has("red-main-recovery") ||
-      capSet.has("recover-red-main") ||
-      hasStem(RED_MAIN_WORKFLOW_STEMS),
-  );
-  const telemetrySchedule = Boolean(
-    input.existing?.telemetrySchedule ||
-      declaredStageSet.has("telemetry-analysis") ||
-      capSet.has("analyze-telemetry") ||
-      hasStem(TELEMETRY_WORKFLOW_STEMS),
-  );
+  const unblock = resolveStageFlag({
+    disabled: disabledSet.has("pull-request-unblocking"),
+    existing: input.existing?.unblock,
+    stageEnabled: stageSet.has("pull-request-unblocking"),
+    capabilityDeclared: capSet.has("unblock-pull-request"),
+    workflowPresent: hasStem(UNBLOCK_WORKFLOW_STEMS),
+  });
+  const redMainRecovery = resolveStageFlag({
+    disabled: disabledSet.has("red-main-recovery"),
+    existing: input.existing?.redMainRecovery,
+    stageEnabled: stageSet.has("red-main-recovery"),
+    capabilityDeclared: capSet.has("recover-red-main"),
+    workflowPresent: hasStem(RED_MAIN_WORKFLOW_STEMS),
+  });
+  const telemetrySchedule = resolveStageFlag({
+    disabled: disabledSet.has("telemetry-analysis"),
+    existing: input.existing?.telemetrySchedule,
+    stageEnabled: declaredStageSet.has("telemetry-analysis"),
+    capabilityDeclared: capSet.has("analyze-telemetry"),
+    workflowPresent: hasStem(TELEMETRY_WORKFLOW_STEMS),
+  });
   const policyFile = Boolean(
     input.existing?.policyFile || input.hasPolicyFile || hasPolicyConfig(input.rawConfig),
   );
@@ -286,6 +306,7 @@ export function summarizeOuterLoopAdoption(
   conventions: readonly {
     readonly repository: string;
     readonly enabledStages: readonly string[];
+    readonly disabledStages?: readonly string[];
     readonly explicitEnabledStages?: readonly string[];
     readonly declaredCapabilities?: readonly string[];
     readonly discoveredWorkflows?: readonly { readonly stem: string; readonly state: string }[];
@@ -303,6 +324,7 @@ export function summarizeOuterLoopAdoption(
   for (const conv of conventions) {
     const flags = deriveOuterLoopAdoption({
       enabledStages: conv.enabledStages,
+      disabledStages: conv.disabledStages,
       explicitEnabledStages: conv.explicitEnabledStages,
       declaredCapabilities: conv.declaredCapabilities,
       ...(conv.discoveredWorkflows ? { discoveredWorkflows: conv.discoveredWorkflows } : {}),

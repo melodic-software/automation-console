@@ -273,7 +273,7 @@ export function readCredentialName(ev: Record<string, unknown>): string | null {
   );
 }
 
-const SYNTHETIC_MODEL_NAMES = new Set(["<synthetic>", "synthetic"]);
+const SYNTHETIC_MODEL_NAMES = new Set(["<synthetic>", "synthetic", "best", "auto", "default"]);
 
 function addRealModel(out: Set<string>, raw: unknown): void {
   if (typeof raw !== "string") return;

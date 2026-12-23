@@ -149,6 +149,14 @@ export function summarizeHarnessProblems(
   });
 }
 
+function truncateWordBoundary(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  const slice = text.slice(0, maxLen - 1);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(maxLen * 0.6) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.trimEnd()}…`;
+}
+
 /**
  * Emit a bottleneck finding when recent unattended runs report non-empty `harnessProblems`.
  */
@@ -172,7 +180,7 @@ export function buildHarnessProblemsBottleneck(
       ? `; repos: ${summary.affectedRepos.slice(0, 3).join(", ")}${summary.affectedRepos.length > 3 ? `, +${summary.affectedRepos.length - 3} more` : ""}`
       : "";
   const firstProblem = summary.entries.find((e) => e.problems.length > 0)?.problems[0];
-  const sampleSuffix = firstProblem ? `; e.g. ${firstProblem.slice(0, 120)}` : "";
+  const sampleSuffix = firstProblem ? `; e.g. ${truncateWordBoundary(firstProblem, 120)}` : "";
   return Object.freeze({
     id: "kpi-harness-problems",
     category: "harness-problems" as const,

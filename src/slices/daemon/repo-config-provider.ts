@@ -151,6 +151,7 @@ function extractLenientSummary(
     ...(investigationBranchPrefix ? { investigationBranchPrefix } : {}),
     outerLoop: deriveOuterLoopAdoption({
       enabledStages,
+      disabledStages,
       declaredCapabilities,
       rawConfig: raw,
     }),
@@ -269,6 +270,7 @@ export function summarizeAutomationConfig(
         investigationBranchPrefix: resolved.investigation.branchPrefix,
         outerLoop: deriveOuterLoopAdoption({
           enabledStages,
+          disabledStages,
           explicitEnabledStages,
           declaredCapabilities,
           rawConfig: parsedRaw,

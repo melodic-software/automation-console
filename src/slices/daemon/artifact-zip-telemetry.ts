@@ -191,6 +191,45 @@ function enrichNormalizedRecord(
   });
 }
 
+function hasValidRepoAttr(attrs: readonly unknown[]): boolean {
+  for (const entry of attrs) {
+    const attr = asObj(entry);
+    if (attr?.key !== "automation.repository" && attr?.key !== "vcs.repository.name") continue;
+    const raw = asObj(attr.value)?.stringValue;
+    if (typeof raw === "string" && raw.trim() !== "" && raw.trim().toLowerCase() !== "unknown") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function enrichResourceSpansRepo(
+  rec: Record<string, unknown>,
+  repoKey: string,
+): Record<string, unknown> {
+  if (!Array.isArray(rec.resourceSpans) || !repoKey) return rec;
+  let changed = false;
+  const nextRs = rec.resourceSpans.map((entry) => {
+    const rs = asObj(entry);
+    const res = asObj(rs?.resource);
+    if (!rs || !res || !Array.isArray(res.attributes)) return entry;
+    if (hasValidRepoAttr(res.attributes)) return entry;
+    changed = true;
+    const nextAttrs = Object.freeze([
+      ...res.attributes,
+      Object.freeze({
+        key: "vcs.repository.name",
+        value: Object.freeze({ stringValue: repoKey }),
+      }),
+    ]);
+    return Object.freeze({
+      ...rs,
+      resource: Object.freeze({ ...res, attributes: nextAttrs }),
+    });
+  });
+  return changed ? Object.freeze({ ...rec, resourceSpans: Object.freeze(nextRs) }) : rec;
+}
+
 function processZipRecord(
   rec: Record<string, unknown>,
   lowerName: string,
@@ -210,7 +249,7 @@ function processZipRecord(
   if (lowerName.endsWith(".json") && !isSpanOrOutcome) return null;
   parsedRecords.push(
     Array.isArray(normalized.resourceSpans)
-      ? normalized
+      ? enrichResourceSpansRepo(normalized, repoKey)
       : enrichNormalizedRecord(normalized, repoKey, attempt),
   );
   return null;

@@ -112,13 +112,17 @@ function resolveClockNow() {
 }
 
 function formatAgeLabel(diffMs) {
-  const sec = Math.max(0, Math.round(diffMs / 1000));
-  if (sec < 60) return `${sec}s ago`;
-  const min = Math.round(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hrs = Math.round(min / 60);
-  if (hrs < 48) return `${hrs}h ago`;
-  return `${Math.round(hrs / 24)}d ago`;
+  const future = diffMs < 0;
+  const sec = Math.max(0, Math.round(Math.abs(diffMs) / 1000));
+  const unit =
+    sec < 60
+      ? `${sec}s`
+      : sec < 3600
+        ? `${Math.round(sec / 60)}m`
+        : sec < 48 * 3600
+          ? `${Math.round(sec / 3600)}h`
+          : `${Math.round(sec / 86400)}d`;
+  return future ? `in ${unit}` : `${unit} ago`;
 }
 
 export function formatRelativeTimes(root = document) {

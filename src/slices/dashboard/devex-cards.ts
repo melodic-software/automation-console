@@ -115,7 +115,7 @@ function buildRevertReworkCard(snapshot: NormalizedDashboardSnapshot): KpiCardVi
   return card(
     "revert-rework",
     "Reverts (/1k) & Fix-Forwards",
-    hasData ? `${per1k.toFixed(1)}/1k · ${formatPercent(fixRate)} fix:` : "No data yet",
+    hasData ? `${per1k.toFixed(1)}/1k · ${formatPercent(fixRate)} fix-fwd` : "No data yet",
     detail,
     {
       tone: revertReworkTone(hasData, per1k, rev.revertedMerges, fixRate),

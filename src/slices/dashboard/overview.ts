@@ -218,7 +218,8 @@ export function renderDodStripWidget(vm: Model, q: Query): string {
       renderDodCard(item, `${target(q, "delivery", { tab: "targets" })}#dod-${esc(item.id)}`),
     )
     .join("");
-  return `<div class="stack-sm" data-section="dod-scorecard"><div class="between"><div class="flex-row"><h2>Delivery targets</h2><div class="badge-strip">${pills}</div></div><a href="${target(q, "delivery", { tab: "targets" })}">Full scorecard <span class="glyph-arrow" aria-hidden="true">→</span></a></div><div class="cards-grid-6">${items}</div></div>`;
+  const fleetPill = q.repo ? ` ${renderBadge("Fleet", "neutral")}` : "";
+  return `<div class="stack-sm" data-section="dod-scorecard"><div class="between"><div class="flex-row"><h2>Delivery targets</h2><div class="badge-strip">${pills}${fleetPill}</div></div><a href="${target(q, "delivery", { tab: "targets" })}">Full scorecard <span class="glyph-arrow" aria-hidden="true">→</span></a></div><div class="cards-grid-6">${items}</div></div>`;
 }
 
 export function renderSpendSummaryWidget(vm: Model, q: Query): string {
@@ -233,7 +234,8 @@ export function renderSpendSummaryWidget(vm: Model, q: Query): string {
     width: 240,
     height: 10,
   });
-  return `<div class="card stack-sm" data-section="spend-waste"><div class="between"><div class="stack-sm"><h2>Spend &amp; waste</h2><div class="badge-strip"><span class="badge badge-neutral" title="${esc(formatUsd(spend.totalCostUsd))}">Total: ${esc(formatCompactUsd(spend.totalCostUsd))}</span><span class="badge badge-neutral" title="${esc(formatUsd(metered))}">Metered: ${esc(formatCompactUsd(metered))}</span><span class="badge badge-ok" title="${esc(formatUsd(oauth))}">OAuth Subscription: ${esc(formatCompactUsd(oauth))}</span><span class="badge badge-${waste.maxTurnsCount > 0 ? "warn" : "ok"}" title="${esc(formatUsd(waste.maxTurnsCostUsd))}">Turn limits: ${waste.maxTurnsCount} (${esc(formatCompactUsd(waste.maxTurnsCostUsd))})</span></div></div><a href="${target(q, "spend", { tab: "workflows" })}">Inspect spend <span class="glyph-arrow" aria-hidden="true">→</span></a></div>${spendBar}</div>`;
+  const fleetPill = q.repo ? ` ${renderBadge("Fleet", "neutral")}` : "";
+  return `<div class="card stack-sm" data-section="spend-waste"><div class="between"><div class="stack-sm"><div class="flex-row"><h2>Spend &amp; waste</h2>${fleetPill}</div><div class="badge-strip"><span class="badge badge-neutral" title="${esc(formatUsd(spend.totalCostUsd))}">Total: ${esc(formatCompactUsd(spend.totalCostUsd))}</span><span class="badge badge-neutral" title="${esc(formatUsd(metered))}">Metered: ${esc(formatCompactUsd(metered))}</span><span class="badge badge-ok" title="${esc(formatUsd(oauth))}">OAuth Subscription: ${esc(formatCompactUsd(oauth))}</span><span class="badge badge-${waste.maxTurnsCount > 0 ? "warn" : "ok"}" title="${esc(formatUsd(waste.maxTurnsCostUsd))}">Turn limits: ${waste.maxTurnsCount} (${esc(formatCompactUsd(waste.maxTurnsCostUsd))})</span></div></div><a href="${target(q, "spend", { tab: "workflows" })}">Inspect spend <span class="glyph-arrow" aria-hidden="true">→</span></a></div>${spendBar}</div>`;
 }
 
 export function renderPipelineWidget(vm: Model, q: Query): string {

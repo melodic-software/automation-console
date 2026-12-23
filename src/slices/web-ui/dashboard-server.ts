@@ -8,6 +8,7 @@ import http from "node:http";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import { buildMonitorStylesheet, buildStandaloneReportStylesheet } from "../dashboard/index.ts";
+import { createBuildProvenanceReader } from "./build-info.ts";
 import { createClientAssetRouter } from "./client-assets.ts";
 import {
   type DashboardServerRuntime,
@@ -141,6 +142,7 @@ export function startDashboardServer(
     host,
     cspHeader: CSP_HEADER,
     csrfToken: generateBootCsrfToken(),
+    getBuildInfo: createBuildProvenanceReader(),
     getSnapshot: options.getSnapshot,
     renderOptions: options.renderOptions,
     updateCollection: options.updateCollection,

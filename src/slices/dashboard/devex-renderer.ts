@@ -14,6 +14,7 @@ import {
   resolveReleaseLabel,
   reviewRoundsTone,
 } from "./devex-cards.ts";
+import { shortName } from "./evidence.ts";
 import { formatNullablePercent, formatPercent } from "./formatters.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderBadge } from "./ui-primitives.ts";
@@ -88,7 +89,7 @@ function renderReviewRoundsCard(vm: Model, scopeRepo: string): string {
     .slice(0, 12)
     .map(
       (r) =>
-        `<tr><th scope="row"><span class="repo-cell">${esc(r.repository)}</span></th><td class="num" data-label="PRs">${formatGroupedInt(r.prCount)}</td><td class="num" data-label="P50">${esc(r.reviewRoundsP50 ?? "n/a")}</td><td class="num" data-label="P95">${esc(r.reviewRoundsP95 ?? "n/a")}</td><td class="num" data-label="Max">${esc(r.maxReviewRounds ?? "n/a")}</td></tr>`,
+        `<tr><th scope="row"><span class="repo-cell" title="${esc(r.repository)}">${esc(shortName(vm, r.repository))}</span></th><td class="num" data-label="PRs">${formatGroupedInt(r.prCount)}</td><td class="num" data-label="P50">${esc(r.reviewRoundsP50 ?? "n/a")}</td><td class="num" data-label="P95">${esc(r.reviewRoundsP95 ?? "n/a")}</td><td class="num" data-label="Max">${esc(r.maxReviewRounds ?? "n/a")}</td></tr>`,
     )
     .join("");
   return `<article class="card stack-sm" data-subsection="review-rounds">

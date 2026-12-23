@@ -51,6 +51,9 @@ function renderCategoryCard(
 ): string {
   const share = totalCostUsd > 0 ? formatPercent(spend.costUsd / totalCostUsd) : "0.0%";
   const tone: MetricTone = spend.runs > 0 || spend.costUsd > 0 ? "ok" : "neutral";
+  const cacheTotal = spend.cacheReadTokens + spend.cacheCreationTokens;
+  const cacheHitSuffix =
+    cacheTotal > 0 ? ` (${formatPercent(spend.cacheReadTokens / cacheTotal)} hit)` : "";
   return `<article class="check-card" data-spend-category="${escapeHtml(id)}">
     <div class="card-head">
       <span class="card-title">${escapeHtml(label)}</span>
@@ -58,7 +61,7 @@ function renderCategoryCard(
     </div>
     <div class="check-value">${formatUsdSpan(spend.costUsd)} (${escapeHtml(pluralize(spend.runs, "run"))})</div>
     <div class="muted">In ${escapeHtml(formatCompactCount(spend.inputTokens))} / Out ${escapeHtml(formatCompactCount(spend.outputTokens))}</div>
-    <div class="muted">Cache read ${escapeHtml(formatCompactCount(spend.cacheReadTokens))} / Cache write ${escapeHtml(formatCompactCount(spend.cacheCreationTokens))}</div>
+    <div class="muted">Cache read ${escapeHtml(formatCompactCount(spend.cacheReadTokens))} / Cache write ${escapeHtml(formatCompactCount(spend.cacheCreationTokens))}${escapeHtml(cacheHitSuffix)}</div>
   </article>`;
 }
 

@@ -4,6 +4,7 @@
  */
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
+import type { BuildProvenance } from "./build-info.ts";
 import { buildDashboardViewModel } from "./html-renderer.ts";
 import { type createRequestResponder, JSON_TYPE } from "./http-errors.ts";
 import {
@@ -18,6 +19,7 @@ type Responder = ReturnType<typeof createRequestResponder>;
 export interface JsonReadRouteContext {
   readonly host: string;
   readonly listeningPort: number;
+  readonly getBuildInfo?: (() => BuildProvenance) | undefined;
   readonly ensureRenderCache: ReturnType<typeof createSnapshotRenderCache>;
   readonly responder: Responder;
 }
@@ -107,6 +109,7 @@ function handleHealthRoute(ctx: JsonReadRouteContext, snap: DashboardSnapshot): 
     port: ctx.listeningPort,
     observedAt: snap.status.observedAt,
     repoCount: snap.status.summary.repoCount,
+    ...(ctx.getBuildInfo ? { build: ctx.getBuildInfo() } : {}),
     budget: snap.budget ?? null,
     collection: snap.collector?.collection ?? null,
     collector: snap.collector ?? null,
