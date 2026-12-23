@@ -25,11 +25,6 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce':
-        ref: 'v7.2.0'
-        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
-        owner_id: 44036562
-        repo_id: 189476904
     'actions/setup-node@v7':
         ref: 'v7'
         commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
@@ -37,8 +32,6 @@ dependencies:
         repo_id: 189476904
     'melodic-software/ci-workflows@main':
         ref: 'main'
-        commit: 'sha1-c4470f00452708395d328c70f89281f71e7f116f'
+        commit: 'sha1-a56cb68b2f235d76797c3257e75e98447b480e2d'
         owner_id: 58273638
         repo_id: 1277198087
-        uses:
-            - 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
