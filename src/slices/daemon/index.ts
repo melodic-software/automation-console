@@ -42,7 +42,7 @@ export {
   resolveGitHubHostConfig,
   resolveGraphqlUrl,
 } from "./github-transport.ts";
-export { parseJsonlRecords, readJsonlRecords } from "./jsonl-io.ts";
+export { readJsonlRecords } from "./jsonl-io.ts";
 export {
   createLocalWorktreeCollector,
   resolveLocalRepoCloneDir,

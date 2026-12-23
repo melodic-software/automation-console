@@ -16,7 +16,6 @@ import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
 import {
   computeMainRedBreakdown,
   filterRecordsSince,
-  parseJsonlRecords,
   readJsonlRecords,
 } from "./slices/daemon/index.ts";
 import { computeFleetStatus } from "./slices/status/index.ts";
@@ -260,7 +259,7 @@ export async function loadDashboardInputPayload(
 
   const jsonResult = tryParseJson(raw);
   if (!jsonResult.ok) {
-    const records = parseJsonlRecords<Record<string, unknown>>(raw);
+    const records = await readJsonlRecords<Record<string, unknown>>(inputPath);
     return buildTelemetryDashboardInput(records, observedAt, perfBudgetMs, sinceCutoffMs);
   }
 
