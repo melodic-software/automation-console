@@ -82,12 +82,21 @@ export interface MonitorQuery {
   readonly flash: string;
 }
 
+interface BuildInfoSummary {
+  readonly version: string;
+  readonly bootedCommit: string | null;
+  readonly headCommit: string | null;
+  readonly startedAt: string;
+  readonly stale: boolean;
+}
+
 export interface RenderExtras {
   readonly liveConsole?: boolean | undefined;
   readonly hilEnabled?: boolean | undefined;
   readonly csrfToken?: string | undefined;
   readonly fragmentOnly?: boolean | undefined;
   readonly stylesheetHref?: string | undefined;
+  readonly build?: BuildInfoSummary | undefined;
 }
 
 interface SubTabDefinition<TViewModel = unknown> {

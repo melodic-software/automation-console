@@ -80,9 +80,11 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
   const workStatusField = optTrimmed(r.workStatusField);
   const investigationBranchPrefix = optTrimmed(r.investigationBranchPrefix);
   const enabledStages = toStrArray(r.enabledStages);
+  const disabledStages = toStrArray(r.disabledStages);
   const hasPolicyFile = isExplicitTrue(r.hasPolicyFile);
   const outerLoop = deriveOuterLoopAdoption({
     enabledStages,
+    disabledStages,
     explicitEnabledStages,
     declaredCapabilities,
     ...(discoveredWorkflows ? { discoveredWorkflows } : {}),
@@ -95,7 +97,7 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
     configValid: isExplicitTrue(r.configValid),
     configError: optTrimmed(r.configError) ?? null,
     enabledStages,
-    disabledStages: toStrArray(r.disabledStages),
+    disabledStages,
     ...(explicitEnabledStages ? { explicitEnabledStages } : {}),
     ...(explicitDisabledStages ? { explicitDisabledStages } : {}),
     ...(declaredCapabilities ? { declaredCapabilities } : {}),

@@ -287,6 +287,12 @@ export function renderShellDocument(input: ShellDocumentInput): string {
       ? "Local console (HIL enabled)"
       : "Local console (read-only)"
     : "Read-only repository automation monitor";
+  const build = extras.build;
+  const buildBadge = build?.bootedCommit
+    ? build.stale && build.headCommit
+      ? ` <span class="badge badge-warn" title="Running ${esc(build.bootedCommit)}; checkout is at ${esc(build.headCommit)}">Update ready (${esc(build.bootedCommit)} -> ${esc(build.headCommit)})</span>`
+      : ` <span class="meta-chip" title="Running commit ${esc(build.bootedCommit)} (started ${esc(build.startedAt)})">${esc(build.bootedCommit)}</span>`
+    : "";
 
   return `<!doctype html>
 <html lang="en" data-theme="${esc(q.theme)}" data-accent="${esc(q.accent)}" data-signals="${esc(q.signals)}" data-density="${esc(q.density)}">
@@ -312,7 +318,7 @@ export function renderShellDocument(input: ShellDocumentInput): string {
     <div class="main-wrap">
       <main id="main" tabindex="-1">${mainHtml}</main>
       <footer class="shell-footer">
-        <span>${footerMode}</span>
+        <span class="flex-row">${footerMode}${buildBadge}</span>
         <div class="footer-links">
           <button type="button" class="btn btn-ghost btn-sm" data-open-shortcuts>${renderIcon("help", { size: 14 })} Shortcuts</button>
           <a href="${target(q, "diagnostics", { tab: "sources" })}">Data sources</a>

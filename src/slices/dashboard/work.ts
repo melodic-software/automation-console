@@ -99,10 +99,7 @@ function alerts(vm: Model, q: Query): Listing {
     columns: ["Finding", "Severity", "Scope", "Category"],
     filter: "Severity",
     group: "Category",
-    note:
-      ["high", "medium", "low"]
-        .map((level) => `${rows.filter((a) => a.severity === level).length} ${level}`)
-        .join(" · ") + (q.repo ? " · Directly attributed alerts only" : ""),
+    ...(q.repo ? { note: "Directly attributed alerts only" } : {}),
     empty: "No alerts assigned to this scope.",
     rows: rows.map((a) => buildAlertRow(vm, q, a)),
   };
@@ -169,11 +166,15 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
 } {
   if (v.status === "BLOCKED") {
     const reasons = v.reasons ?? [];
+    const first = (reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier).replace(
+      /\bPRRT_[A-Za-z0-9_-]+\s+/gu,
+      "",
+    );
     return {
       status: "Blocked",
       tone: "danger",
       reason: reasons.join(" · "),
-      concise: reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier,
+      concise: first,
     };
   }
   if (v.status === "READY") {

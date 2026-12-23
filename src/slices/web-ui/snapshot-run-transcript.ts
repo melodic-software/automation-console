@@ -72,14 +72,16 @@ function appendSpanLines(
   for (const sp of spans) {
     const failed = isFailureOutcome(sp.status);
     const dur = formatShortDuration(sp.durationMs);
-    const info = [sp.stage, sp.status, dur, `trace=${sp.traceId.slice(0, 8)}`]
+    const toolName = sp.lane || sp.name || sp.stage;
+    const stagePart = sp.stage && sp.stage !== toolName ? sp.stage : "";
+    const info = [stagePart, sp.status, dur, `trace=${sp.traceId.slice(0, 8)}`]
       .filter(Boolean)
       .join(" · ");
     lines.push({
       sequence: lines.length + 1,
       timestamp: sp.recordedAt,
       kind: failed ? "error" : "tool",
-      toolName: sp.lane || sp.name || sp.stage,
+      toolName,
       text: failed ? `${sp.name || sp.lane} FAILED (${info})` : undefined,
       output: failed ? undefined : info,
     });

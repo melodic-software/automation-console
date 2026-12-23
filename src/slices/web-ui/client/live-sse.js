@@ -17,6 +17,7 @@ let sseHooks = {};
 let activeRepoScope = "";
 let allReposOverride = false;
 let runsRefreshTimer = null;
+let runsFetchController = null;
 let runsSearchDebounce = null;
 let replayBusyTimer = null;
 let cachedRuns = [];
@@ -112,30 +113,42 @@ function syncRunsBtn(busy) {
 
 async function refreshRunsNow() {
   const list = byId("runs-list");
+  if (!list) return;
+  runsFetchController?.abort();
+  const controller = new AbortController();
+  runsFetchController = controller;
   syncRunsBtn(true);
   try {
-    const res = await fetch("/api/runs", { credentials: "same-origin" });
+    const res = await fetch("/api/runs", {
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const payload = await res.json().catch(() => null);
+    if (controller.signal.aborted) return;
     cachedRuns = Array.isArray(payload?.runs) ? payload.runs : [];
     renderRuns(cachedRuns);
   } catch (err) {
-    if (!list) return;
+    if (err instanceof DOMException && err.name === "AbortError") return;
+    if (!byId("runs-list")) return;
     const wrap = makeEl("div", "live-error");
     const retry = makeBtn("Retry", "btn btn-secondary btn-sm");
     retry.addEventListener("click", () => void refreshRunsNow());
     wrap.append(makeEl("p", "danger", `Could not load recent runs (${String(err)}).`), retry);
     list.replaceChildren(wrap);
   } finally {
-    syncRunsBtn(false);
+    if (runsFetchController === controller) {
+      runsFetchController = null;
+      syncRunsBtn(false);
+    }
   }
 }
 
 function scheduleLoadRuns() {
-  if (runsRefreshTimer !== null) return;
+  if (!byId("runs-list") || runsRefreshTimer !== null) return;
   runsRefreshTimer = window.setTimeout(() => {
     runsRefreshTimer = null;
-    void refreshRunsNow();
+    if (byId("runs-list")) void refreshRunsNow();
   }, 500);
 }
 

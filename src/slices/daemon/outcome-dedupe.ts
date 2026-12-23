@@ -3,6 +3,12 @@
  * (for example `usage` and `costUsd` from `run-result` alongside lifecycle metadata).
  */
 
+import {
+  extractDiscloseLimits,
+  extractHarnessProblems,
+  mergeHarnessProblemLists,
+} from "../../shared/harness-problems.ts";
+
 function asObj(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -32,65 +38,103 @@ function usageScore(usage: unknown): number {
   return total;
 }
 
-function mergeOutcomeRecords(
+const POSITIVE_NUM_KEYS = ["costUsd", "durationMs", "turns", "maxTurns"] as const;
+const FALLBACK_STR_KEYS = [
+  "credential",
+  "costSource",
+  "failureClass",
+  "stopReason",
+  "handoffReason",
+  "fallbackReason",
+  "headSha",
+  "spendCategory",
+  "entityKind",
+  "entityId",
+  "recordedAt",
+] as const;
+
+function readFiniteNum(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function mergeNumericMetrics(
+  merged: Record<string, unknown>,
   existing: Record<string, unknown>,
-  incoming: Record<string, unknown>,
-): Record<string, unknown> {
-  const merged: Record<string, unknown> = { ...existing, ...incoming };
-  for (const key of ["costUsd", "durationMs", "turns", "maxTurns"]) {
-    const mergedVal =
-      typeof merged[key] === "number" && Number.isFinite(merged[key]) ? merged[key] : 0;
-    const existingVal =
-      typeof existing[key] === "number" && Number.isFinite(existing[key]) ? existing[key] : 0;
-    if (existingVal > 0 && mergedVal <= 0) {
-      merged[key] = existingVal;
+): void {
+  for (const key of POSITIVE_NUM_KEYS) {
+    if (readFiniteNum(existing[key]) > 0 && readFiniteNum(merged[key]) <= 0) {
+      merged[key] = existing[key];
     } else if (merged[key] === undefined && existing[key] !== undefined) {
       merged[key] = existing[key];
     }
   }
-  for (const key of [
-    "credential",
-    "costSource",
-    "failureClass",
-    "stopReason",
-    "handoffReason",
-    "fallbackReason",
-    "headSha",
-    "spendCategory",
-    "entityKind",
-    "entityId",
-  ]) {
-    if (
-      (merged[key] === undefined || merged[key] === "") &&
-      existing[key] !== undefined &&
-      existing[key] !== ""
-    ) {
-      merged[key] = existing[key];
+}
+
+function mergeFallbackStrings(
+  merged: Record<string, unknown>,
+  existing: Record<string, unknown>,
+): void {
+  for (const key of FALLBACK_STR_KEYS) {
+    const cur = merged[key];
+    const prev = existing[key];
+    if ((cur === undefined || cur === "") && prev !== undefined && prev !== "") {
+      merged[key] = prev;
     }
   }
-  if (
+}
+
+function mergeUsageAndModels(
+  merged: Record<string, unknown>,
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): void {
+  const keepExistingUsage =
     usageScore(existing.usage) > usageScore(incoming.usage) ||
-    (!asObj(incoming.usage) && asObj(existing.usage))
-  ) {
-    merged.usage = existing.usage;
-  }
-  if (
-    (!Array.isArray(incoming.models) || incoming.models.length === 0) &&
-    Array.isArray(existing.models) &&
-    existing.models.length > 0
-  ) {
+    (!asObj(incoming.usage) && asObj(existing.usage));
+  if (keepExistingUsage) merged.usage = existing.usage;
+  const incomingHasModels = Array.isArray(incoming.models) && incoming.models.length > 0;
+  if (!incomingHasModels && Array.isArray(existing.models) && existing.models.length > 0) {
     merged.models = existing.models;
   }
   if (typeof existing.handoff === "boolean" && merged.handoff === undefined) {
     merged.handoff = existing.handoff;
   }
-  if (
-    (!merged.recordedAt || merged.recordedAt === "") &&
-    typeof existing.recordedAt === "string" &&
-    existing.recordedAt !== ""
-  ) {
-    merged.recordedAt = existing.recordedAt;
+}
+
+function mergeHarnessMetadata(
+  merged: Record<string, unknown>,
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): void {
+  const existingHp = extractHarnessProblems(existing);
+  const incomingHp = extractHarnessProblems(incoming);
+  const mergedProblems = mergeHarnessProblemLists(existingHp.entries, incomingHp.entries);
+  if (mergedProblems !== undefined) merged.harnessProblems = mergedProblems;
+  if (existingHp.count !== undefined || incomingHp.count !== undefined) {
+    merged.harnessProblemsCount = Math.max(
+      mergedProblems?.length ?? 0,
+      existingHp.count ?? 0,
+      incomingHp.count ?? 0,
+    );
   }
+  const existingLimits = extractDiscloseLimits(existing);
+  const incomingLimits = extractDiscloseLimits(incoming);
+  if (existingLimits && incomingLimits) {
+    merged.discloseLimits = Object.freeze({ ...existingLimits, ...incomingLimits });
+  } else if (existingLimits || incomingLimits) {
+    merged.discloseLimits = incomingLimits ?? existingLimits;
+  }
+}
+
+function mergeOutcomeRecords(
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...existing, ...incoming };
+  mergeNumericMetrics(merged, existing);
+  mergeFallbackStrings(merged, existing);
+  mergeUsageAndModels(merged, existing, incoming);
+  mergeHarnessMetadata(merged, existing, incoming);
   return Object.freeze(merged);
 }
 

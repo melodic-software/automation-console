@@ -144,6 +144,9 @@ export interface CollectedWorkflowRunsResult {
   readonly runTimingById: ReadonlyMap<string, WorkflowRunTiming>;
   readonly rawRuns: readonly Record<string, unknown>[];
   readonly releaseWindowStartMs: number | null;
+  readonly mainEvents: Record<string, unknown>[];
+  readonly generalFailed: boolean;
+  readonly mainFailed: boolean;
 }
 
 function computeReleaseWindowStartMs(
@@ -161,6 +164,7 @@ function computeReleaseWindowStartMs(
 
 async function fetchGeneralRuns(params: CollectRepoWorkflowRunsParams): Promise<{
   readonly ok: boolean;
+  readonly failed: boolean;
   readonly hasMore: boolean;
   readonly runs: Record<string, unknown>[];
 }> {
@@ -171,11 +175,12 @@ async function fetchGeneralRuns(params: CollectRepoWorkflowRunsParams): Promise<
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}`,
       GENERAL_RUNS_PER_PAGE,
     );
-    return { ok: true, ...page };
+    return { ok: true, failed: false, ...page };
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
-    if (!msg.includes("HTTP 404")) onWarning?.(repoKey, `workflow runs fetch failed: ${msg}`);
-    return { ok: false, hasMore: false, runs: [] };
+    const failed = !msg.includes("HTTP 404");
+    if (failed) onWarning?.(repoKey, `workflow runs fetch failed: ${msg}`);
+    return { ok: false, failed, hasMore: false, runs: [] };
   }
 }
 
@@ -219,6 +224,7 @@ export async function collectRepoWorkflowRunsWithTiming(
     PRIMARY_MAIN_CI_WORKFLOW_FILE,
     registry,
   );
+  let mainFailed = false;
   const [generalResult, mainBranchResult] = await Promise.all([
     fetchGeneralRuns(params),
     fetchMainBranchRuns({
@@ -230,7 +236,10 @@ export async function collectRepoWorkflowRunsWithTiming(
       observedAt,
       registry,
       primaryWorkflowFile,
-      ...(onWarning ? { onWarning: (msg) => onWarning(repoKey, msg) } : {}),
+      onWarning: (msg) => {
+        mainFailed = true;
+        onWarning?.(repoKey, msg);
+      },
     }),
   ]);
 
@@ -248,7 +257,10 @@ export async function collectRepoWorkflowRunsWithTiming(
       );
   if (!generalResult.ok) {
     return {
-      events: mainCiEvents,
+      events: [],
+      mainEvents: mainCiEvents,
+      generalFailed: generalResult.failed,
+      mainFailed,
       runTimingById: new Map(),
       rawRuns: [],
       releaseWindowStartMs: Number.POSITIVE_INFINITY,
@@ -304,7 +316,10 @@ export async function collectRepoWorkflowRunsWithTiming(
     }),
   });
   return {
-    events: [...runEvents, ...mainCiEvents],
+    events: runEvents,
+    mainEvents: mainCiEvents,
+    generalFailed: false,
+    mainFailed,
     runTimingById: collectPositiveRunTimings(mergedRuns),
     rawRuns: mergedRuns,
     releaseWindowStartMs: computeReleaseWindowStartMs(generalRuns, generalRunsTruncated),

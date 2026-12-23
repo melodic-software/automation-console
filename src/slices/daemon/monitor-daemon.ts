@@ -16,7 +16,6 @@ import { resolveSiblingStatePath } from "./artifact-disk-cache.ts";
 import {
   type CollectionSettingsUpdate,
   createCollectionControl,
-  formatCycleLog,
   formatLogLine,
 } from "./collection-control.ts";
 import { startCollection } from "./collection-time.ts";
@@ -24,12 +23,16 @@ import { buildCycleReports, buildInitialReports } from "./cycle-reports.ts";
 import type { MonitorDaemonOptions, MonitorDaemonState } from "./monitor-config.ts";
 import {
   buildCollectorMetadata,
+  buildDaemonMemoryStats,
   collectDaemonTelemetryRecords,
+  createUniqueLimitCollector,
   initializeDaemonDeps,
+  publishCycleLogAndEvents,
   resolveCycleLastSuccessAt,
   resolveDaemonDiscoverySources,
 } from "./monitor-daemon-helpers.ts";
 import { type RefreshTargetsState, refreshMonitoredTargets } from "./org-discovery.ts";
+import { describeReserveBreach } from "./rate-limit-tracker.ts";
 import { collectRepoSnapshotsBatch, pruneRemovedRepos } from "./repo-snapshot-batch.ts";
 import { createGitHubRunJobsFetcher } from "./run-jobs-fetcher.ts";
 import { parseSinceCutoff } from "./telemetry-since.ts";
@@ -58,7 +61,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     options.repoFetchConcurrency ?? DEFAULT_REPO_FETCH_CONCURRENCY,
   );
   const budgetReserve = options.budgetReserve ?? DEFAULT_BUDGET_RESERVE;
-  let activeLimits: CollectorErrorEntry[] = [];
+  const limitCollector = createUniqueLimitCollector();
   let activeCycleErrors: CollectorErrorEntry[] = [];
   let tokenForScrub: string | null = null;
   const deps = initializeDaemonDeps({
@@ -69,7 +72,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       activeCycleErrors.push(
         Object.freeze({ repository, message: scrubToken(message, tokenForScrub) }),
       ),
-    onLimit: (repository, message) => activeLimits.push({ repository, message }),
+    onLimit: (repository, message) => limitCollector.add(repository, message),
   });
   const discoverySources = resolveDaemonDiscoverySources(options);
   const discoveryMode = resolveDiscoveryMode(discoverySources);
@@ -122,34 +125,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     nowMs,
   });
 
-  function emitCycleState(
-    cycleErrors: readonly CollectorErrorEntry[],
-    observedAt: string,
-    budgetBefore: ReturnType<typeof client.getBudgetState>,
-  ): MonitorDaemonState {
-    options.log?.(
-      formatCycleLog({
-        cycle: cycleCount,
-        errors: cycleErrors.length,
-        durationMs: timing.durationsMs?.Total ?? null,
-        pollIntervalMs: control.settings().pollIntervalMs,
-        before: budgetBefore,
-        after: client.getBudgetState(),
-        pools: client.getPoolBudgets?.() ?? [],
-      }),
-    );
-    const state = getState();
-    events.emit("update", state);
-    if (cycleErrors.length > 0) {
-      events.emit("cycle-error", {
-        message: cycleErrors.map((e) => `${e.repository}: ${e.message}`).join("; "),
-        errors: lastErrors,
-        observedAt,
-      });
-    }
-    return state;
-  }
-
   function commitCycleReports(params: {
     readonly nextCycle: number;
     readonly observedAt: string;
@@ -186,7 +161,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       ),
       sinceCutoffMs,
       cacheEntries: telemetryCollector.getArtifactCacheSize(),
-      limits: activeLimits,
+      limits: limitCollector.list(),
       records: params.telemetryRecords,
     });
   }
@@ -216,6 +191,28 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     });
   }
 
+  const handleMidCycleReserve = (
+    nextCycle: number,
+    cycleErrors: CollectorErrorEntry[],
+    finish: ReturnType<typeof startCollection>["finish"],
+  ): boolean => {
+    const breach = client.getReserveBreach?.();
+    if (!breach || lastSnapshots.length === 0) return false;
+    cycleErrors.push(Object.freeze({ repository: "*", message: describeReserveBreach(breach) }));
+    cycleCount = nextCycle;
+    revision += 1;
+    lastErrors = Object.freeze(cycleErrors);
+    timing = finish({
+      completedAt: new Date(nowMs()).toISOString(),
+      lastSuccessAt: timing.lastSuccessAt,
+      sinceCutoffMs,
+      cacheEntries: telemetryCollector.getArtifactCacheSize(),
+      limits: limitCollector.list(),
+      records: [],
+    });
+    return true;
+  };
+
   async function executeCycleBody(
     nextCycle: number,
     observedAt: string,
@@ -225,6 +222,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     const targets = await discoverTargets(nextCycle, cycleErrors);
     mark("Discovery");
     pruneRemovedRepos(targets, conventionByRepo);
+    if (handleMidCycleReserve(nextCycle, cycleErrors, finish)) return;
 
     const snapshots = await collectRepoSnapshotsBatch({
       targets,
@@ -281,9 +279,21 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       const observedAt = new Date(nowMs()).toISOString();
       const cycleErrors: CollectorErrorEntry[] = [];
       activeCycleErrors = cycleErrors;
-      activeLimits = [];
+      limitCollector.reset();
       await executeCycleBody(cycleCount + 1, observedAt, cycleErrors);
-      return emitCycleState(cycleErrors, observedAt, budgetBefore);
+      return publishCycleLogAndEvents({
+        log: options.log,
+        events,
+        client,
+        cycle: cycleCount,
+        durationMs: timing.durationsMs?.Total ?? null,
+        pollIntervalMs: control.settings().pollIntervalMs,
+        budgetBefore,
+        cycleErrors,
+        lastErrors,
+        observedAt,
+        state: getState(),
+      });
     } finally {
       activeCycleErrors = [];
       running = false;
@@ -346,21 +356,27 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     events.on("wake", control.wake);
     return getState();
   }
-  function triggerEvent(reason = "external-event"): void {
-    events.emit("wake", reason);
-  }
-  function updateSettings(change: CollectionSettingsUpdate): MonitorDaemonState {
+  const triggerEvent = (reason = "external-event"): void => void events.emit("wake", reason);
+  const updateSettings = (change: CollectionSettingsUpdate): MonitorDaemonState => {
     control.update(change);
     revision += 1;
     return getState();
-  }
-  function stop(): void {
+  };
+  const stop = (): void => {
     control.stop();
     watcher?.close();
     watcher = null;
     client.persistEtagCache?.();
     events.removeAllListeners();
-  }
+  };
+  const getMemoryStats = () =>
+    buildDaemonMemoryStats({
+      client,
+      telemetryCollector,
+      snapshotCount: snapshotByRepo.size,
+      conventionCount: conventionByRepo.size,
+      historyLength: reports.history.length,
+    });
   return Object.freeze({
     events,
     transport,
@@ -372,15 +388,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     stop,
     getState,
     fetchRunJobs,
-    getMemoryStats: () =>
-      Object.freeze({
-        etagCacheSize: client.getEtagCacheSize?.() ?? 0,
-        etagCacheBytes: client.getEtagCacheBytes?.() ?? 0,
-        artifactCacheSize: telemetryCollector.getArtifactCacheSize(),
-        artifactCacheBytes: telemetryCollector.getArtifactCacheBytes(),
-        snapshotCount: snapshotByRepo.size,
-        conventionCount: conventionByRepo.size,
-        historyLength: reports.history.length,
-      }),
+    getMemoryStats,
   });
 }

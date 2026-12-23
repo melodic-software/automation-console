@@ -113,25 +113,35 @@ export function scrubSecretText(text: string): string {
   return out;
 }
 
+const CREDENTIAL_LABEL_MAP_KEYS = new Set(["spendbycredential"]);
+
 function scrubObject(
   value: Record<string, unknown>,
   seen: WeakSet<object>,
   depth: number,
+  preserveCredentialMapKeys = false,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [rawKey, rawVal] of Object.entries(value)) {
     const scrubbedKey = scrubSecretText(rawKey);
     const safeKey = scrubbedKey === rawKey ? scrubbedKey : REDACTED_VALUE;
-    out[safeKey] = isSensitiveKey(rawKey)
+    const isCredMap = CREDENTIAL_LABEL_MAP_KEYS.has(normalizeKeyName(rawKey));
+    const redactValue = !preserveCredentialMapKeys && isSensitiveKey(rawKey);
+    out[safeKey] = redactValue
       ? rawVal === null || rawVal === undefined
         ? rawVal
         : REDACTED_VALUE
-      : scrubNode(rawVal, seen, depth + 1);
+      : scrubNode(rawVal, seen, depth + 1, isCredMap);
   }
   return out;
 }
 
-function scrubNode(value: unknown, seen: WeakSet<object>, depth: number): unknown {
+function scrubNode(
+  value: unknown,
+  seen: WeakSet<object>,
+  depth: number,
+  preserveCredentialMapKeys = false,
+): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "string") return scrubSecretText(value);
   if (typeof value !== "object") return value;
@@ -142,7 +152,7 @@ function scrubNode(value: unknown, seen: WeakSet<object>, depth: number): unknow
   try {
     return Array.isArray(value)
       ? value.map((item) => scrubNode(item, seen, depth + 1))
-      : scrubObject(value as Record<string, unknown>, seen, depth);
+      : scrubObject(value as Record<string, unknown>, seen, depth, preserveCredentialMapKeys);
   } finally {
     seen.delete(value);
   }

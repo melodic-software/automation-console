@@ -97,3 +97,67 @@ test("span timing backfill rebuilds only the matched path and skips runs without
   assert.equal(nextResources[1], sibling);
   assert.equal(out[1], untouched);
 });
+
+test("parseTelemetryArtifactZip backfills vcs.repository.name onto OTLP resourceSpans missing repo", () => {
+  const otlp = {
+    resourceSpans: [
+      {
+        resource: { attributes: [{ key: "service.name", value: { stringValue: "evals" } }] },
+        scopeSpans: [
+          {
+            scope: { name: "evals" },
+            spans: [
+              { traceId: "a".repeat(32), spanId: "b".repeat(16), attributes: runAttrs("99") },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const { records } = parseTelemetryArtifactZip(
+    buildTestZip([{ name: "otel.jsonl", content: JSON.stringify(otlp) }]),
+    { id: 2, name: "automation-evals-99-1" },
+    "acme/ci-workflows",
+  );
+  const resAttrs = (
+    records[0]?.resourceSpans as { resource?: { attributes?: { key: string; value: unknown }[] } }[]
+  )?.[0]?.resource?.attributes;
+  assert.ok(
+    resAttrs?.some(
+      (a) =>
+        a.key === "vcs.repository.name" &&
+        (a.value as { stringValue?: string })?.stringValue === "acme/ci-workflows",
+    ),
+  );
+});
+
+test("dedupeAndMergeOutcomeRecords preserves harnessProblems and discloseLimits across merges", async () => {
+  const { dedupeAndMergeOutcomeRecords } = await import("./outcome-dedupe.ts");
+  const merged = dedupeAndMergeOutcomeRecords([
+    {
+      kind: "lane-outcome",
+      repository: "acme/app",
+      runId: "123",
+      runAttempt: 1,
+      lane: "code-review",
+      spanId: "abcd1234abcd1234",
+      harnessProblems: ["actions.lock classified as binary"],
+      harnessProblemsCount: 1,
+      discloseLimits: { maxTurns: true },
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/app",
+      runId: "123",
+      runAttempt: 1,
+      lane: "code-review",
+      spanId: "abcd1234abcd1234",
+      harnessProblems: [],
+      harnessProblemsCount: 1,
+    },
+  ]);
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0]?.harnessProblems, ["actions.lock classified as binary"]);
+  assert.equal(merged[0]?.harnessProblemsCount, 1);
+  assert.deepEqual(merged[0]?.discloseLimits, { maxTurns: true });
+});

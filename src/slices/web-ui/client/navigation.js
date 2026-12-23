@@ -102,6 +102,7 @@ function startMainTransition(commit) {
     }
   });
   activeTransition = transition;
+  transition.ready?.catch(() => void 0);
   transition.updateCallbackDone?.catch(() => void 0);
   transition.finished
     ?.catch(() => void 0)

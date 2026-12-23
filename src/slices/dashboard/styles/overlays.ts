@@ -11,7 +11,7 @@ export const OVERLAYS_CSS = `
     position: absolute;
     inset-block-start: calc(100% + var(--space-2));
     inset-inline-end: 0;
-    width: min(92vw, 22.5rem);
+    width: min(92vw, 24rem);
     z-index: var(--z-popover);
     background: var(--surface);
     border: var(--border-w) solid var(--edge);
@@ -155,7 +155,8 @@ export const OVERLAYS_CSS = `
   .inspector-summary dt { font-size: var(--text-xs); color: var(--text-muted); }
   .inspector-summary dd { font-size: var(--text-sm); font-weight: var(--fw-semibold); overflow-wrap: break-word; min-width: 0; }
   .drawer-toolbar { padding: var(--space-3) var(--space-5); border-block-end: var(--border-w) solid var(--border); background: var(--surface-elevated); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-  .drawer-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4) var(--space-5); display: grid; gap: var(--space-2); align-content: start; }
+  .drawer-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4) var(--space-5); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; }
+  .drawer-body pre { overflow-x: auto; max-width: 100%; }
   .tx-line {
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);

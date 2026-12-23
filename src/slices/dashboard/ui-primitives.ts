@@ -49,6 +49,7 @@ const HUB_SUB_TABS: Readonly<Record<HubId, readonly SubTabEntry[]>> = Object.fre
     Object.freeze({ id: "targets", label: "Exit targets" }),
     Object.freeze({ id: "activity", label: "Stage activity" }),
     Object.freeze({ id: "metrics", label: "KPI scorecard" }),
+    Object.freeze({ id: "devex", label: "DevEx & outer loop" }),
   ]),
   spend: Object.freeze([
     Object.freeze({ id: "workflows", label: "By workflow" }),

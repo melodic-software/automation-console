@@ -6,7 +6,7 @@
 
 export const COMPONENTS_CSS = `
 @layer components {
-  .prose, .warning, .empty-state, .intro p, .note, .section-note { max-width: 70ch; }
+  .prose, .empty-state, .intro p, .note, .section-note { max-width: 70ch; }
   .between, .flex-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-width: 0; }
   .flex-row, .actions, .badge-strip, .chip-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
   .flex-grow { flex: 1; min-width: 0; }

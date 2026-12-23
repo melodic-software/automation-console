@@ -227,3 +227,31 @@ test("dashboard boundary sanitization strips NaN/out-of-range DevEx fields and e
   assert.equal(html.includes(xss), false, "XSS payload must be escaped");
   assert.doesNotMatch(html, /\bNaN\b|\bundefined\b|\u2014/u);
 });
+
+test("Delivery hub renders DevEx & outer loop sub-tab and deriveOuterLoopAdoption honors disabledStages", async () => {
+  const { renderMonitor } = await import("./index.ts");
+  const { deriveOuterLoopAdoption, readModels } = await import("../../shared/kpi-types.ts");
+  const html = renderMonitor(
+    buildDashboardViewModel(
+      {
+        status: computeFleetStatus([], { observedAt: "2026-12-23T12:00:00Z" }),
+        bottlenecks: analyzeBottlenecks({ observedAt: "2026-12-23T12:00:00Z" }),
+        traces: queryTraces([], { observedAt: "2026-12-23T12:00:00Z" }),
+      },
+      { generatedAt: "2026-12-23T12:00:00Z" },
+    ),
+    new URLSearchParams("view=delivery"),
+  );
+  assert.match(html, /DevEx &amp; outer loop/u);
+
+  const adoption = deriveOuterLoopAdoption({
+    enabledStages: ["code-review"],
+    disabledStages: ["pull-request-unblocking"],
+    discoveredWorkflows: [{ stem: "on-pull-request-unblock", state: "active" }],
+  });
+  assert.equal(adoption.unblock, false);
+
+  assert.deepEqual(readModels({ models: ["best", "auto", "claude-opus-5-6"] }), [
+    "claude-opus-5-6",
+  ]);
+});

@@ -1,7 +1,6 @@
 /** Live GitHub Actions, OTel artifact, PR lead-time, CI-hold, and WIP collector. */
 
 import { compactObject } from "../../shared/guards.ts";
-import { extractOtlpSpanOutcomes } from "../../shared/otlp-span-outcomes.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
@@ -42,6 +41,13 @@ import type { OwnerRegistryProviderMap } from "./org-registry-provider.ts";
 import { dedupeAndMergeOutcomeRecords } from "./outcome-dedupe.ts";
 import { createRepoPartitionedCache } from "./repo-partitioned-cache.ts";
 import { createRunBillingFetcher } from "./run-billing-fetcher.ts";
+import {
+  backfillCachedArtifactEntries,
+  collectFailedSpanRunIds,
+  createRepoTelemetryCarryForward,
+  indexCachedArtifactsByRepo,
+  rotateTargets,
+} from "./telemetry-carry-forward.ts";
 import {
   buildSnapshotPrCiHoldEvents,
   mapClosedPrsToEvents,
@@ -130,50 +136,6 @@ function resolveCollectorSettings(options: TelemetryCollectorOptions) {
   };
 }
 
-function collectFailedSpanRunIds(records: readonly Record<string, unknown>[]): Set<string> {
-  const failed = new Set<string>();
-  const addRecord = (rec: Record<string, unknown>) => {
-    const outcome = typeof rec.outcome === "string" ? rec.outcome.toLowerCase() : "";
-    if (outcome !== "failure" && outcome !== "timeout" && outcome !== "error") return;
-    const runId = rec.runId === undefined || rec.runId === null ? "" : String(rec.runId).trim();
-    if (!runId) return;
-    const attempt =
-      typeof rec.runAttempt === "number" && rec.runAttempt >= 1 ? Math.floor(rec.runAttempt) : 1;
-    failed.add(`${runId}:${attempt}`);
-  };
-  for (const rec of records) {
-    if (Array.isArray(rec.resourceSpans)) {
-      for (const candidate of extractOtlpSpanOutcomes(rec)) {
-        if (!candidate.isSyntheticFallback) addRecord(candidate.record);
-      }
-    } else if (rec.kind === "lane-outcome") {
-      addRecord(rec);
-    }
-  }
-  return failed;
-}
-
-function indexCachedArtifactsByRepo(
-  entries: Iterable<readonly [number, CachedArtifactEntry]>,
-): Map<string, CachedArtifactEntry[]> {
-  const map = new Map<string, CachedArtifactEntry[]>();
-  for (const [, entry] of entries) {
-    const bucket = map.get(entry.repository) ?? [];
-    bucket.push(entry);
-    map.set(entry.repository, bucket);
-  }
-  return map;
-}
-
-function rotateTargets(
-  targets: readonly MonitoredRepoConfig[],
-  offset: number,
-): readonly MonitoredRepoConfig[] {
-  if (targets.length <= 1) return targets;
-  const idx = offset % targets.length;
-  return [...targets.slice(idx), ...targets.slice(0, idx)];
-}
-
 /** Create a live GitHub telemetry collector with bounded caches and `since` filtering. */
 export function createTelemetryCollector(options: TelemetryCollectorOptions): TelemetryCollector {
   const { client, onWarning, onLimit } = options;
@@ -184,6 +146,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     maxBytes: cfg.maxCacheBytes,
   });
   const concurrencyWindow = createConcurrencyWindowTracker();
+  const carryForward = createRepoTelemetryCarryForward();
   const jobTimingFetcher = createJobTimingFetcher(client, compactObject({ onLimit }));
   const runBillingFetcher = options.collectRunnerBilling
     ? createRunBillingFetcher(client, {
@@ -257,7 +220,8 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     const capabilities = ctx.input.capabilitiesByRepo?.get(repoKey);
     const cutoffMs = ctx.cutoff?.ms ?? null;
 
-    const [artifactData, prEvents] = await Promise.all([
+    let closedPrsFailed = false;
+    const [artifactData, rawPrEvents] = await Promise.all([
       collectRepoArtifactsBatch({
         client,
         owner: target.owner,
@@ -287,16 +251,16 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
           investigationBranchPrefix: convention?.investigationBranchPrefix,
           trustedBotLogins: ctx.registry.trustedBotLogins,
         },
-        ...compactObject({ onWarning, onLimit }),
+        onWarning: (r, msg) => {
+          closedPrsFailed = true;
+          onWarning?.(r, msg);
+        },
+        ...compactObject({ onLimit }),
       }),
     ]);
+    const prEvents = carryForward.resolveClosedPrs(repoKey, rawPrEvents, closedPrsFailed);
 
-    const {
-      events: runEvents,
-      runTimingById,
-      rawRuns,
-      releaseWindowStartMs,
-    } = await collectRepoWorkflowRunsWithTiming({
+    const freshRuns = await collectRepoWorkflowRunsWithTiming({
       client,
       owner: target.owner,
       repo: target.repo,
@@ -308,6 +272,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       observedAt: ctx.input.observedAt,
       jobTimingFetcher,
       ...compactObject({
+        onWarning,
         defaultBranch: target.defaultBranch || undefined,
         snapshot,
         convention,
@@ -316,10 +281,31 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         runBillingFetcher,
         billingColdBudget: ctx.billingColdBudget,
         since: ctx.cutoff?.iso,
-        onWarning,
         onLimit,
       }),
     });
+    const resolvedRuns = carryForward.resolveRuns(
+      repoKey,
+      {
+        runEvents: freshRuns.events,
+        runTimingById: freshRuns.runTimingById,
+        rawRuns: freshRuns.rawRuns,
+        releaseWindowStartMs: freshRuns.releaseWindowStartMs,
+      },
+      freshRuns.generalFailed,
+    );
+    const mainEvents = carryForward.resolveMainEvents(
+      repoKey,
+      freshRuns.mainEvents,
+      freshRuns.mainFailed,
+      freshRuns.generalFailed,
+    );
+    const { runEvents, runTimingById, rawRuns, releaseWindowStartMs } = resolvedRuns;
+    backfillCachedArtifactEntries(
+      ctx.cachedByRepo.get(repoKey) ?? [],
+      runTimingById,
+      setCachedArtifact,
+    );
     const enriched = enrichArtifactRecordsWithRunTiming(artifactData.records, runTimingById);
     const devexPrEvents = enrichPrEventsWithDevExSignals({
       prEvents,
@@ -331,7 +317,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       releaseWindowStartMs,
       observedAt: ctx.input.observedAt,
     });
-    return [...enriched, ...runEvents, ...devexPrEvents];
+    return [...enriched, ...runEvents, ...mainEvents, ...devexPrEvents];
   }
 
   async function collectCycle(
