@@ -253,6 +253,11 @@ export function collectLifecycleEventsForRun(
   return collected;
 }
 
+function readRunModel(record: Record<string, unknown> | null): string | null {
+  if (!record) return null;
+  return readModels(record)[0] ?? readModels({ model: record.model })[0] ?? null;
+}
+
 export function buildRunSummary(
   runId: string,
   runDir: string | null,
@@ -282,7 +287,7 @@ export function buildRunSummary(
     : null;
   const costObj = isPlainObject(resultObj?.cost) ? resultObj.cost : null;
   const metaCostObj = isPlainObject(latestMeta?.cost) ? latestMeta.cost : null;
-  const model = readModels(resultObj ?? {})[0] ?? readModels(latestMeta ?? {})[0] ?? null;
+  const model = readRunModel(resultObj) ?? readRunModel(latestMeta);
   const fallbackDurationMs =
     typeof latestMeta?.durationMs === "number"
       ? latestMeta.durationMs
