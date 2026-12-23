@@ -26,3 +26,7 @@ npm run check:diff
 npm run test:arch
 npm run verify -- --url http://127.0.0.1:8775 --wait-ready-ms 15000
 ```
+
+## License
+
+No license is chosen yet, so nobody else may use what is here.
