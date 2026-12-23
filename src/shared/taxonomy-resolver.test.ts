@@ -75,7 +75,8 @@ test("taxonomy-resolver prevents harness eval false positive and honors explicit
   assert.equal(isPrOnlyGateWorkflow("pr-audit-workflows.yml"), true);
   assert.equal(isPrOnlyGateWorkflow("pr-require-checks.yml"), false);
   assert.equal(isPrOnlyGateWorkflow("ci.yml"), false);
-  assert.equal(DEFAULT_ORG_REGISTRY.trustedBotLogins.has("github-actions[bot]"), true);
+  assert.equal(DEFAULT_ORG_REGISTRY.trustedBotLogins.has("github-actions[bot]"), false);
+  assert.equal(DEFAULT_ORG_REGISTRY.trustedBotLogins.has("chatgpt-codex-connector[bot]"), false);
 });
 
 test("perf-budget-dedupe deduplicates repo-attributed checks lane-outcomes against workflow-runs", () => {
