@@ -1,4 +1,4 @@
-import { CAPABILITY_TIER_RANK, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION, MODEL_CATALOG, } from "./catalog.js";
+import { CAPABILITY_TIER_RANK, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION, } from "./catalog.js";
 export function activeBreaker(provider, switches) {
     switch (provider) {
         case "anthropic":
@@ -16,27 +16,6 @@ export function activeBreaker(provider, switches) {
                 : undefined;
         default:
             return undefined;
-    }
-}
-export function validateStageModel(stageId, stageConfig, switches, rejections) {
-    if (stageConfig.model === undefined) {
-        return;
-    }
-    const catalogEntry = MODEL_CATALOG.find((entry) => entry.id === stageConfig.model);
-    if (catalogEntry === undefined) {
-        rejections.push({
-            path: `stages.${stageId}.model`,
-            message: `Unknown model "${stageConfig.model}" is not present in routing catalog`,
-            code: "unknown-catalog-model",
-        });
-        return;
-    }
-    if (activeBreaker(catalogEntry.provider, switches) !== undefined) {
-        rejections.push({
-            path: `stages.${stageId}.model`,
-            message: `Provider "${catalogEntry.provider}" for model "${catalogEntry.id}" is disabled by environment switch`,
-            code: "disabled-provider-model",
-        });
     }
 }
 export function validateStageEscalation(stageId, stageConfig, rejections) {

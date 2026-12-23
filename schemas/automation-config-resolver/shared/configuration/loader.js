@@ -103,7 +103,7 @@ export function parseAutomationConfig(input = {}) {
     const dependabot = parseDependabotSection(root.dependabot, rejections);
     const policyCascade = parsePolicyCascadeConfig(root.policyCascade, rejections);
     const capabilities = parseCapabilitySwitches(root.capabilities, rejections);
-    const { policyStages, executionStages } = parseStageConfigurations(root.stages, switches, rejections, executionBase.stages);
+    const { policyStages, executionStages } = parseStageConfigurations(root.stages, rejections, executionBase.stages);
     const execution = {
         ...executionBase,
         stages: executionStages,

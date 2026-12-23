@@ -80,7 +80,7 @@ export const DEFAULT_AUTOMATION_CONFIG = {
         customChecks: [],
     },
     execution: {
-        catalogRef: "standards/components/model-routing/catalog.json",
+        catalogRef: "standards/components/model-routing/levels.json",
         blockedCapabilityTiers: [],
         defaultHarness: "claude-code",
         harnesses: ["claude-code"],

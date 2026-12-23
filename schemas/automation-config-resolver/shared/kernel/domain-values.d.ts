@@ -2,7 +2,7 @@ export declare const HARNESS_IDS: readonly ["claude-code", "codex-cli", "gemini-
 export type HarnessId = (typeof HARNESS_IDS)[number];
 export declare const PROVIDER_IDS: readonly ["anthropic", "openai", "google", "ollama", "vllm", "openai-compatible", "custom-command"];
 export type ProviderId = (typeof PROVIDER_IDS)[number];
-export declare const CAPABILITY_TIERS: readonly ["frontier", "balanced", "fast"];
+export declare const CAPABILITY_TIERS: readonly ["frontier", "strong", "balanced", "fast"];
 export type CapabilityTier = (typeof CAPABILITY_TIERS)[number];
 export declare const DEFAULT_CAPABILITY_TIER: Exclude<CapabilityTier, "fast">;
 export declare const EFFORT_LEVELS: readonly ["low", "medium", "high", "xhigh", "max"];
