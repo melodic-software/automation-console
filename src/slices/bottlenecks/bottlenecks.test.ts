@@ -903,3 +903,46 @@ test("analyzeBottlenecks scores count-based findings monotonically so 5 demotion
   assert.ok(fiveIdx >= 0 && oneIdx >= 0);
   assert.ok(fiveIdx < oneIdx, "5 demotions must rank strictly above 1 demotion");
 });
+
+test("max-turns offenders read repo when repository is empty, unknown or absent", () => {
+  const run = {
+    kind: "lane-outcome",
+    lane: "code-review",
+    outcome: "failure",
+    stopReason: "max_turns",
+    costUsd: 1,
+    repo: "acme/api",
+    durationMs: 1000,
+  };
+  const report = analyzeBottlenecks({
+    events: [
+      { ...run, runId: "1", repository: "" },
+      { ...run, runId: "2", repository: "unknown" },
+      { ...run, runId: "3" },
+    ],
+    observedAt: "2026-12-23T10:00:00Z",
+  });
+
+  const finding = report.bottlenecks.find((b) => b.id === "kpi-max-turns");
+  assert.equal(finding?.repository, "acme/api");
+  assert.deepEqual(
+    finding?.topOffenders?.map((o) => [o.repository, o.url]),
+    ["1", "2", "3"].map((id) => ["acme/api", `https://github.com/acme/api/actions/runs/${id}`]),
+  );
+});
+
+test("concurrency saturation reads repo when repository is unknown and keeps unnamed samples", () => {
+  const sample = { kind: "concurrency-sample", activeSlots: 3, maxConcurrent: 3 };
+  const saturatedRepository = (events: readonly Record<string, unknown>[]) =>
+    analyzeBottlenecks({
+      events,
+      observedAt: "2026-12-23T10:00:00Z",
+    }).bottlenecks.find((b) => b.id === "kpi-concurrency-saturation")?.repository;
+  const idle = { ...sample, activeSlots: 0, repository: "acme/web" };
+
+  assert.equal(
+    saturatedRepository([{ ...sample, repository: "unknown", repo: "acme/api" }]),
+    "acme/api",
+  );
+  assert.equal(saturatedRepository([idle, idle, { ...sample, repository: "unknown" }]), "unknown");
+});
