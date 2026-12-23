@@ -1,6 +1,8 @@
+import type { OrgVariablesSummary } from "../../shared/org-variables.ts";
 import { pluralize } from "./copy-vocabulary.ts";
 import type { MetricTone } from "./formatters.ts";
 import { renderDistributionBarSvg } from "./micro-viz.ts";
+import { renderRunnerLeversCard } from "./runner-levers-panel.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderSwitch } from "./ui-primitives.ts";
 
@@ -103,6 +105,7 @@ export function renderLiveConsoleSection(
   repos: readonly string[],
   hilEnabled = false,
   outcomes?: LiveOutcomeSummary,
+  orgVariables?: OrgVariablesSummary | null,
 ): string {
   const repoOptions = repos
     .map((repo) => `<option value="${esc(repo)}">${esc(repo)}</option>`)
@@ -113,6 +116,7 @@ export function renderLiveConsoleSection(
     dataAttrs: { "live-all-repos": "" },
     className: "switch-row",
   });
+  const leversBlock = renderRunnerLeversCard(orgVariables, hilEnabled);
   const hilBlock = hilEnabled
     ? renderHilControls(repoOptions)
     : `<div id="hil-controls" class="card between hil-panel" data-hil-panel data-hil-readonly="true"><p class="muted">Read-only mode: start the server with <code>--hil-repo</code> to enable workflow dispatch and signal controls.</p></div>`;
@@ -166,6 +170,7 @@ export function renderLiveConsoleSection(
       </div>
     </div>
   </div>
+  ${leversBlock}
   ${hilBlock}
 </section>`;
 }

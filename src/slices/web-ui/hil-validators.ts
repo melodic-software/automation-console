@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { isPlainObject } from "../../shared/guards.ts";
+import { trimTrailingSlashes } from "../../shared/guards.ts";
 import {
   resolveLifecycleStage,
   resolveWorkflowClassification,
@@ -14,8 +14,6 @@ export type { HilExecFileImpl, HilExecFileResult };
 const REPOSITORY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
 const GIT_REF_PATTERN = /^(?:refs\/heads\/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
 const WORKFLOW_FILE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}\.ya?ml$/iu;
-const MAX_DISPATCH_INPUTS = 20;
-const MAX_INPUT_VALUE_LEN = 1000;
 
 export const ALLOWED_HIL_WORKFLOWS = Object.freeze([
   "explore.yml",
@@ -81,6 +79,10 @@ export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
   "preamble",
   "dry-run",
   "reason",
+  "target-tier",
+  "override-reason",
+  "simulated-spend",
+  "tier-usage-json",
 ] as const);
 
 export interface HilRouteOptions {
@@ -89,6 +91,10 @@ export interface HilRouteOptions {
   readonly allowSignal?: boolean | undefined;
   readonly allowedRepositories?: readonly string[] | undefined;
   readonly allowedWorkflows?: readonly string[] | undefined;
+  readonly failoverWorkflow?: string | undefined;
+  readonly failoverRepository?: string | undefined;
+  readonly failoverTargetTiers?: readonly string[] | undefined;
+  readonly failoverRollbackTier?: string | undefined;
   readonly allowedLabels?: readonly (string | HilLabelPolicy)[] | undefined;
   readonly allowedIssueFields?: Readonly<Record<string, readonly string[]>> | undefined;
   readonly allowedRefs?: readonly string[] | undefined;
@@ -144,6 +150,13 @@ export function resolveWorkflowsForRepo(
     );
   }
   const merged = new Set<string>(ALLOWED_HIL_WORKFLOWS);
+  const failoverRepo = hil?.failoverRepository?.trim().toLowerCase() ?? "";
+  if (
+    isValidWorkflowFileName(hil?.failoverWorkflow) &&
+    (failoverRepo === "" || failoverRepo === repository.toLowerCase())
+  ) {
+    merged.add(hil.failoverWorkflow);
+  }
   const match = conventions.find((c) => c.repository.toLowerCase() === repository.toLowerCase());
   for (const wf of match?.discoveredWorkflows ?? []) {
     if (wf.state !== "active" || !isValidWorkflowFileName(wf.fileName)) continue;
@@ -188,61 +201,6 @@ export function resolveLabelPoliciesForRepo(
     if (filtered.length > 0) return Object.freeze(filtered);
   }
   return DEFAULT_HIL_LABEL_POLICIES;
-}
-
-function validateSingleDispatchInput(
-  key: string,
-  val: unknown,
-  allowedKeys: ReadonlySet<string>,
-): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
-  if (!allowedKeys.has(key)) {
-    return { ok: false, error: `Input key "${key}" is not allowlisted` };
-  }
-  const isScalar =
-    typeof val === "string" ||
-    typeof val === "boolean" ||
-    (typeof val === "number" && Number.isFinite(val));
-  if (!isScalar) {
-    return { ok: false, error: `Input "${key}" must be a scalar value` };
-  }
-  const strVal = String(val);
-  if (strVal.length > MAX_INPUT_VALUE_LEN || /[\0\r\n]/u.test(strVal)) {
-    return { ok: false, error: `Input "${key}" contains invalid characters or length` };
-  }
-  if (
-    (key === "issue-number" || key === "pr-number") &&
-    strVal !== "" &&
-    !/^[1-9]\d{0,7}$/u.test(strVal)
-  ) {
-    return { ok: false, error: `Input "${key}" must be a positive integer` };
-  }
-  if (key === "head-sha" && strVal !== "" && !/^[0-9a-f]{40}$/u.test(strVal)) {
-    return { ok: false, error: 'Input "head-sha" must be a 40-hex commit SHA' };
-  }
-  return { ok: true, value: strVal };
-}
-
-export function validateDispatchInputs(
-  raw: unknown,
-  allowedKeys: ReadonlySet<string>,
-):
-  | { readonly ok: true; readonly inputs: Record<string, string> }
-  | { readonly ok: false; readonly error: string } {
-  if (raw === undefined) return { ok: true, inputs: {} };
-  if (!isPlainObject(raw)) {
-    return { ok: false, error: "inputs must be a JSON object" };
-  }
-  const entries = Object.entries(raw);
-  if (entries.length > MAX_DISPATCH_INPUTS) {
-    return { ok: false, error: "Too many dispatch inputs" };
-  }
-  const out: Record<string, string> = {};
-  for (const [key, val] of entries) {
-    const check = validateSingleDispatchInput(key, val, allowedKeys);
-    if (!check.ok) return check;
-    out[key] = check.value;
-  }
-  return { ok: true, inputs: out };
 }
 
 function collectAllowedLabelsUnion(
@@ -303,7 +261,7 @@ export function createTraceparent(): string {
 }
 
 function repositoryWebUrl(webBaseUrl: string | undefined, repository: string): string {
-  const base = (webBaseUrl?.trim() || "https://github.com").replace(/\/+$/u, "");
+  const base = trimTrailingSlashes(webBaseUrl?.trim() || "https://github.com");
   return `${base}/${repository}`;
 }
 

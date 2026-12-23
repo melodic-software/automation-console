@@ -1,3 +1,4 @@
+import { ownValue } from "./guards.ts";
 import {
   CANONICAL_LANE_BY_STEM,
   CAPABILITY_BY_LANE,
@@ -169,7 +170,7 @@ function resolveStageToken(
   const stripped = stripCallerPrefix(stem);
   if (EVAL_TOKEN_RE.test(stripped) || isMaintenanceToken(stripped, registry)) return null;
   return (
-    STAGE_EXACT_MAP[stripped] ??
+    ownValue(STAGE_EXACT_MAP, stripped) ??
     resolveStageByPrefix(stripped) ??
     resolveStageByVocab(stripped, registry)
   );
@@ -192,8 +193,8 @@ function resolveLaneAndCapability(
   inputCapability: string | undefined,
 ): { readonly lane: string; readonly capability: string } {
   const stripped = stripCallerPrefix(stem);
-  const lane = (inputLane ?? "").trim() || CANONICAL_LANE_BY_STEM[stripped] || stripped;
-  const capability = (inputCapability ?? "").trim() || CAPABILITY_BY_LANE[lane] || lane;
+  const lane = (inputLane ?? "").trim() || ownValue(CANONICAL_LANE_BY_STEM, stripped) || stripped;
+  const capability = (inputCapability ?? "").trim() || ownValue(CAPABILITY_BY_LANE, lane) || lane;
   return { lane, capability };
 }
 

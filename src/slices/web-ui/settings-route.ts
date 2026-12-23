@@ -194,8 +194,7 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
   void readBoundedBody(req, MAX_BODY_BYTES)
     .then((result) => {
       if (!result.ok) {
-        const code: HttpErrorCode = result.status === 413 ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST";
-        reply.fail("/", "settings-error", result.status, code, result.error);
+        reply.fail("/", "settings-error", result.status, result.code, result.error);
         return;
       }
       processSettingsBody(result.body, headerToken.present, reply, options);

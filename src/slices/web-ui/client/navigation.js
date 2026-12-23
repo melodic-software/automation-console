@@ -38,7 +38,7 @@ function setProgressVisible(visible) {
   if (!visible) setHidden("nav-progress", true);
 }
 
-function updateTopbarAndNav(activeHub, explicitLabel) {
+function updateTopbarAndNav(activeHub, explicitLabel, railSummary) {
   for (const link of document.querySelectorAll("#topics a[data-hub]")) {
     if (link.getAttribute("data-hub") === activeHub) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -52,6 +52,8 @@ function updateTopbarAndNav(activeHub, explicitLabel) {
   for (const el of document.querySelectorAll("#topbar-hub-label, .crumb-hub, .topbar-crumb")) {
     el.textContent = label;
   }
+  const railCount = railSummary ? document.querySelector(".rail-footer small") : null;
+  if (railCount) railCount.textContent = railSummary;
   const announcer = byId("route-announcer");
   if (announcer) announcer.textContent = `Navigated to ${label}`;
 }
@@ -153,7 +155,7 @@ function applyMainSwap(fragment, targetUrl, options) {
       window.history.replaceState(curState, "", window.location.href);
       window.history.pushState({ href: targetUrl.href, scrollY: 0 }, "", targetUrl.href);
     }
-    updateTopbarAndNav(activeHub, fragment.hubLabel);
+    updateTopbarAndNav(activeHub, fragment.hubLabel, fragment.railSummary);
     syncScopeControls(activeRepo);
     closeAllPopovers();
     setMobileNavOpen(false);
@@ -190,6 +192,7 @@ async function fetchFragment(fragHref, signal) {
     hub: s("hub"),
     hubLabel: s("hubLabel"),
     repo: s("repo"),
+    railSummary: s("railSummary"),
   };
   return { ok: true, status: res.status, fragment };
 }
@@ -295,16 +298,10 @@ function shouldInterceptLink(link, ev) {
     ev.ctrlKey ||
     ev.shiftKey ||
     ev.altKey
-  ) {
+  )
     return false;
-  }
-  if (
-    link.hasAttribute("data-no-spa") ||
-    link.target === "_blank" ||
-    link.hasAttribute("download")
-  ) {
+  if (link.hasAttribute("data-no-spa") || link.target === "_blank" || link.hasAttribute("download"))
     return false;
-  }
   const href = link.getAttribute("href") ?? "";
   return (
     href === "/" ||

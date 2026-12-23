@@ -1,4 +1,4 @@
-import { compactObject, isPlainObject } from "../../shared/guards.ts";
+import { compactObject, isPlainObject, trimTrailingSlashes } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
@@ -16,7 +16,7 @@ const DEFAULT_WEB_BASE_URL = "https://github.com";
 
 export function normalizeWebBaseUrl(raw?: string | null): string {
   const trimmed = raw?.trim() || DEFAULT_WEB_BASE_URL;
-  return trimmed.replace(/\/+$/u, "") || DEFAULT_WEB_BASE_URL;
+  return trimTrailingSlashes(trimmed) || DEFAULT_WEB_BASE_URL;
 }
 
 export function isSyntheticCycleRunId(runId: string): boolean {

@@ -21,7 +21,9 @@ Pass a JSON object with any subset of the validated keys (unknown keys fail fast
 }
 ```
 
-Also accepted: `orgs`, `user`, `users`, `enterprise`, `enterprises`, `githubHost`, `apiVersion`, `registryReposByOwner`, and `configPath` on a `repositories` entry.
+Also accepted: `orgs`, `user`, `users`, `enterprise`, `enterprises`, `githubHost`, `apiVersion`, `registryReposByOwner`, `actionsMonthlyBudgetUsd`, `orgVariablePrefixes`, `failoverWorkflow`, `failoverRepository`, `failoverTargetTiers`, `failoverRollbackTier`, `ccarUrl` (loopback-only `127.0.0.1` / `::1` / `localhost`), and `configPath` on a `repositories` entry.
+
+`failoverWorkflow` (including from `--config`) extends the HIL dispatch allowlist for `failoverRepository`, or for every `--hil-repo` repository when `failoverRepository` is unset. An explicit workflow allowlist is not extended. When `failoverTargetTiers` is set, dispatch accepts only those `target-tier` values plus the rollback tier.
 
 Pass network bind and display options on the command line (`--host`, `--port`, `--theme`). Security note: `tokenCmd` is rejected in `--config` files and must be passed explicitly on the command line via `--token-cmd` to prevent untrusted config files from executing arbitrary commands.
 

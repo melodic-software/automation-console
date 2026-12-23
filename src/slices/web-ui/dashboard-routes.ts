@@ -195,7 +195,12 @@ function renderHtmlOrFragment(
     const vm = getCachedViewModel(cache, snap, renderOpts);
     const frag = renderMonitorFragment(vm, url.searchParams, extras);
     const hubLabel = resolveHubLabel(frag.hub, frag.title);
-    responder.sendResponse(200, JSON_TYPE, JSON.stringify({ schemaVersion: 1, ...frag, hubLabel }));
+    const railSummary = `${vm.snapshot.status.repositories.length} repos · ${vm.snapshot.status.summary.totalPrs} open PRs`;
+    responder.sendResponse(
+      200,
+      JSON_TYPE,
+      JSON.stringify({ schemaVersion: 1, ...frag, hubLabel, railSummary }),
+    );
     return true;
   }
 

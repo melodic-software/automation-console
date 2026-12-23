@@ -188,44 +188,39 @@ export function readLifecycleEventsFromFile(
   }
 }
 
+function readRunRefId(event: Record<string, unknown>): string | null {
+  const id = isPlainObject(event.runRef) ? event.runRef.id : null;
+  return typeof id === "string" ? id : null;
+}
+
+function readSharedEventsForRun(
+  runId: string,
+  options: RunArtifactsOptions,
+): readonly Record<string, unknown>[] {
+  const readLifecycle = options.readLifecycleEvents ?? readLifecycleEventsFromFile;
+  return [
+    ...readLifecycle(options.lifecycleEventsPath),
+    ...(options.getBufferedEvents?.() ?? []).map((envelope) => envelope.data),
+  ].filter((ev) => readRunRefId(ev) === runId);
+}
+
 export function collectLifecycleEventsForRun(
   runId: string,
   runDir: string | null,
   options: RunArtifactsOptions,
   pregroupedEvents?: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {
-  const collected: Record<string, unknown>[] = [];
+  const localFile = runDir ? resolveContainedFile(runDir, "lifecycle-event.v1.jsonl") : null;
+  const localEvents =
+    localFile?.kind === "ok" ? readLifecycleEventsFromFile(localFile.realPath) : [];
+  const sharedEvents = pregroupedEvents ?? readSharedEventsForRun(runId, options);
   const seenEventIds = new Set<string>();
-  const appendIfMatching = (ev: Record<string, unknown>, checkRunId: boolean): void => {
-    if (checkRunId && (!isPlainObject(ev.runRef) || ev.runRef.id !== runId)) return;
-    const eventId = typeof ev.eventId === "string" ? ev.eventId : "";
-    if (eventId) {
-      if (seenEventIds.has(eventId)) return;
-      seenEventIds.add(eventId);
-    }
-    collected.push(ev);
-  };
-  if (runDir) {
-    const localRes = resolveContainedFile(runDir, "lifecycle-event.v1.jsonl");
-    if (localRes.kind === "ok") {
-      for (const ev of readLifecycleEventsFromFile(localRes.realPath)) {
-        appendIfMatching(ev, false);
-      }
-    }
-  }
-  if (pregroupedEvents !== undefined) {
-    for (const ev of pregroupedEvents) {
-      appendIfMatching(ev, false);
-    }
-    return collected;
-  }
-  for (const ev of readLifecycleEventsFromFile(options.lifecycleEventsPath)) {
-    appendIfMatching(ev, true);
-  }
-  for (const envelope of options.getBufferedEvents?.() ?? []) {
-    appendIfMatching(envelope.data, true);
-  }
-  return collected;
+  return [...localEvents, ...sharedEvents].filter(({ eventId }) => {
+    if (typeof eventId !== "string" || !eventId) return true;
+    if (seenEventIds.has(eventId)) return false;
+    seenEventIds.add(eventId);
+    return true;
+  });
 }
 
 function readRunModel(record: Record<string, unknown> | null): string | null {
@@ -245,26 +240,26 @@ function firstObject(...values: readonly unknown[]): Record<string, unknown> | n
   return values.find(isPlainObject) ?? null;
 }
 
+function readRunResult(runDir: string, maxBytes: number): Record<string, unknown> | null {
+  const resultFile = resolveContainedFile(runDir, "run-result.v1.json");
+  if (resultFile.kind !== "ok") return null;
+  try {
+    const parsed = JSON.parse(readBoundedUtf8(resultFile.realPath, maxBytes).text) as unknown;
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function buildRunSummary(
   runId: string,
   runDir: string | null,
   events: readonly Record<string, unknown>[],
+  maxResultBytes = DEFAULT_MAX_RESULT_BYTES,
 ): RunSummary | null {
-  let resultObj: Record<string, unknown> | null = null;
-  let hasTranscript = false;
-  if (runDir) {
-    const resFile = resolveContainedFile(runDir, "run-result.v1.json");
-    if (resFile.kind === "ok") {
-      try {
-        const { text } = readBoundedUtf8(resFile.realPath, DEFAULT_MAX_RESULT_BYTES);
-        const parsed = JSON.parse(text) as unknown;
-        if (isPlainObject(parsed)) resultObj = parsed;
-      } catch {
-        resultObj = null;
-      }
-    }
-    hasTranscript = resolveContainedFile(runDir, "canonical-transcript.v1.jsonl").kind === "ok";
-  }
+  const resultObj = runDir ? readRunResult(runDir, maxResultBytes) : null;
+  const hasTranscript =
+    runDir !== null && resolveContainedFile(runDir, "canonical-transcript.v1.jsonl").kind === "ok";
   if (!resultObj && !hasTranscript && events.length === 0) return null;
 
   const latestEvent = events.at(-1);

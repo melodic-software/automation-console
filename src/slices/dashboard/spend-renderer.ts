@@ -9,6 +9,10 @@ import {
   toneLabel,
 } from "./copy-vocabulary.ts";
 import {
+  renderEnterpriseActionsBadge,
+  renderEnterpriseActionsSpendCard,
+} from "./enterprise-spend-card.ts";
+import {
   formatCompactCount,
   formatDurationMs,
   formatPercent,
@@ -281,6 +285,7 @@ export function renderSpendSummaryBento(
       renderCategoryCard(id, categoryLabel(id), spend.spendByCategory[id], spend.totalCostUsd),
     ),
     renderRunnerBillingCard(spend),
+    renderEnterpriseActionsSpendCard(spend.enterpriseActionsSpend),
   ]
     .filter(Boolean)
     .join("\n");
@@ -289,8 +294,10 @@ export function renderSpendSummaryBento(
 
 export function renderSpendBadges(spend: SpendBreakdownSummary, waste: KpiWasteSummary): string {
   const { maxTurnsTone, handoffTone } = wasteTones(waste);
+  const actionsBadge = renderEnterpriseActionsBadge(spend.enterpriseActionsSpend);
   return [
     `<span class="badge badge-neutral" title="${escapeHtml(formatUsd(spend.totalCostUsd))}">Total: ${escapeHtml(formatCompactUsd(spend.totalCostUsd))}</span>`,
+    ...(actionsBadge ? [actionsBadge] : []),
     renderBadge(`Cache write: ${formatCompactCount(spend.totalCacheCreationTokens)}`, "neutral"),
     renderBadge(`Turn-limit: ${waste.maxTurnsCount}`, maxTurnsTone),
     renderBadge(`Handoffs: ${waste.fallbackHandoffCount}`, handoffTone),
