@@ -212,7 +212,7 @@ export interface JobTimingFetcher {
   readonly size: () => number;
 }
 
-function parseRunAttempt(raw: unknown): number {
+export function parseRunAttempt(raw: unknown): number {
   return typeof raw === "number" && Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
 }
 

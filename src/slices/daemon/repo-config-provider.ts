@@ -11,9 +11,10 @@ import {
   type ResolvedAutomationConfig,
 } from "../../shared/contracts/index.ts";
 import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
+import { asObj, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type { MonitoredRepoConfig, RepoConventionSummary } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
-import { slimRepoContents } from "./github-payload-slim.ts";
+import { fetchRepoFileText } from "./repo-contents.ts";
 
 function isReviewStageName(stage: string): boolean {
   if (stage === "merge-risk") return true;
@@ -31,15 +32,9 @@ export interface RepoConfigProvider {
   readonly loadRepoConfig: (target: MonitoredRepoConfig) => Promise<RepoConfigResult>;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function extractExplicitReviewers(raw: Record<string, unknown> | null): string[] {
   if (!raw) return [];
-  const reviewersRec = asRecord(raw.reviewers);
+  const reviewersRec = asObj(raw.reviewers);
   const rawReviewers = Array.isArray(raw.reviewers)
     ? raw.reviewers
     : Array.isArray(reviewersRec?.trustedBots)
@@ -78,12 +73,6 @@ function deriveReviewersFromResolved(
   return Object.freeze([...reviewers]);
 }
 
-function readOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
-
 function readNullableFinite(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -92,11 +81,11 @@ function parseLenientStages(raw: Record<string, unknown> | null): {
   readonly enabledStages: readonly string[];
   readonly disabledStages: readonly string[];
 } {
-  const stagesObj = asRecord(raw?.stages) ?? {};
+  const stagesObj = asObj(raw?.stages) ?? {};
   const enabledStages: string[] = [];
   const disabledStages: string[] = [];
   for (const [stage, val] of Object.entries(stagesObj)) {
-    const rec = asRecord(val);
+    const rec = asObj(val);
     if (typeof rec?.enabled !== "boolean") continue;
     if (rec.enabled) enabledStages.push(stage);
     else disabledStages.push(stage);
@@ -113,15 +102,13 @@ function collectLenientReviewers(
   defaultAdapter: string,
 ): readonly string[] {
   const reviewers = new Set<string>(extractExplicitReviewers(raw));
-  const execution = asRecord(raw?.execution);
-  const execStages = asRecord(execution?.stages) ?? {};
+  const execution = asObj(raw?.execution);
+  const execStages = asObj(execution?.stages) ?? {};
   for (const stage of enabledStages) {
     if (!isReviewStageName(stage)) continue;
-    const execStage = asRecord(execStages[stage]);
+    const execStage = asObj(execStages[stage]);
     const adapter =
-      readOptionalString(execStage?.provider) ??
-      readOptionalString(execStage?.harness) ??
-      defaultAdapter;
+      readTrimmedStr(execStage?.provider) ?? readTrimmedStr(execStage?.harness) ?? defaultAdapter;
     reviewers.add(`${stage}:${adapter}`);
   }
   return Object.freeze([...reviewers]);
@@ -133,17 +120,17 @@ function extractLenientSummary(
   configError: string,
 ): RepoConventionSummary {
   const { enabledStages, disabledStages } = parseLenientStages(raw);
-  const workAdmission = asRecord(raw?.workAdmission);
-  const execution = asRecord(raw?.execution);
-  const pipeline = asRecord(raw?.pipeline);
-  const compute = asRecord(raw?.compute);
-  const workTracking = asRecord(raw?.workTracking);
-  const investigation = asRecord(raw?.investigation);
-  const defaultAdapter = readOptionalString(execution?.defaultHarness) ?? "unknown";
-  const capabilitiesObj = asRecord(raw?.capabilities) ?? {};
+  const workAdmission = asObj(raw?.workAdmission);
+  const execution = asObj(raw?.execution);
+  const pipeline = asObj(raw?.pipeline);
+  const compute = asObj(raw?.compute);
+  const workTracking = asObj(raw?.workTracking);
+  const investigation = asObj(raw?.investigation);
+  const defaultAdapter = readTrimmedStr(execution?.defaultHarness) ?? "unknown";
+  const capabilitiesObj = asObj(raw?.capabilities) ?? {};
   const declaredCapabilities = Object.keys(capabilitiesObj).filter((k) => k.trim() !== "");
-  const workStatusField = readOptionalString(workTracking?.statusField);
-  const investigationBranchPrefix = readOptionalString(investigation?.branchPrefix);
+  const workStatusField = readTrimmedStr(workTracking?.statusField);
+  const investigationBranchPrefix = readTrimmedStr(investigation?.branchPrefix);
 
   return Object.freeze({
     repository,
@@ -169,9 +156,18 @@ function extractLenientSummary(
     conwipHighWater: readNullableFinite(workAdmission?.highWater),
     defaultAdapter,
     configuredReviewers: collectLenientReviewers(raw, enabledStages, defaultAdapter),
-    executionMode: readOptionalString(pipeline?.executionMode) ?? "unknown",
-    runnerDefault: readOptionalString(compute?.agentRunner) ?? "unknown",
+    executionMode: readTrimmedStr(pipeline?.executionMode) ?? "unknown",
+    runnerDefault: readTrimmedStr(compute?.agentRunner) ?? "unknown",
   });
+}
+
+function stageNames(
+  stages: Readonly<Record<string, { readonly enabled: boolean }>>,
+  enabled: boolean,
+): string[] {
+  return Object.entries(stages)
+    .filter(([, cfg]) => Boolean(cfg.enabled) === enabled)
+    .map(([name]) => name);
 }
 
 /**
@@ -206,7 +202,7 @@ export function summarizeAutomationConfig(
 
   let parsedRaw: Record<string, unknown> | null = null;
   try {
-    parsedRaw = asRecord(JSON.parse(rawText) as unknown);
+    parsedRaw = asObj(JSON.parse(rawText) as unknown);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return Object.freeze({
@@ -222,18 +218,10 @@ export function summarizeAutomationConfig(
       sourcePath: configPath,
       strict: false,
     });
-    const enabledStages = Object.entries(resolved.stages)
-      .filter(([, cfg]) => cfg.enabled)
-      .map(([name]) => name);
-    const disabledStages = Object.entries(resolved.stages)
-      .filter(([, cfg]) => !cfg.enabled)
-      .map(([name]) => name);
-    const explicitEnabledStages = Object.entries(resolved.explicitStages)
-      .filter(([, cfg]) => cfg.enabled)
-      .map(([name]) => name);
-    const explicitDisabledStages = Object.entries(resolved.explicitStages)
-      .filter(([, cfg]) => !cfg.enabled)
-      .map(([name]) => name);
+    const enabledStages = stageNames(resolved.stages, true);
+    const disabledStages = stageNames(resolved.stages, false);
+    const explicitEnabledStages = stageNames(resolved.explicitStages, true);
+    const explicitDisabledStages = stageNames(resolved.explicitStages, false);
     const declaredCapabilities = Object.keys(resolved.capabilities);
 
     return Object.freeze({
@@ -277,16 +265,6 @@ export function summarizeAutomationConfig(
   }
 }
 
-function decodeContentsPayload(data: unknown): string | null {
-  const rec = asRecord(data);
-  if (!rec || typeof rec.content !== "string") return null;
-  const encoding = typeof rec.encoding === "string" ? rec.encoding.toLowerCase() : "base64";
-  if (encoding === "base64") {
-    return Buffer.from(rec.content.replace(/\s+/gu, ""), "base64").toString("utf8");
-  }
-  return rec.content;
-}
-
 /**
  * Create a GitHub Contents API `RepoConfigProvider` backed by the conditional ETag client.
  */
@@ -295,16 +273,8 @@ export function createGitHubRepoConfigProvider(client: GitHubEtagClient): RepoCo
     async loadRepoConfig(target: MonitoredRepoConfig): Promise<RepoConfigResult> {
       const configPath = target.configPath ?? DEFAULT_CONFIG_PATH;
       const repository = `${target.owner}/${target.repo}`;
-      const encodedPath = configPath
-        .split("/")
-        .map((segment) => encodeURIComponent(segment))
-        .join("/");
-      const route = `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/contents/${encodedPath}`;
       try {
-        const res = await client.getJson<Record<string, unknown>>(route, {
-          project: slimRepoContents,
-        });
-        const decoded = decodeContentsPayload(res.data);
+        const decoded = await fetchRepoFileText(client, target.owner, target.repo, configPath);
         return summarizeAutomationConfig(repository, decoded, configPath);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);

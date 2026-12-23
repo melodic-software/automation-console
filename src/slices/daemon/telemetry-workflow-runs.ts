@@ -19,7 +19,6 @@ import {
   type WorkflowRunTiming,
 } from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
-import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
 import type { JobTimingFetcher } from "./job-timing-fetcher.ts";
 import { buildMainBranchCoverageEvent, extractMainBranchCiEvents } from "./main-branch-red.ts";
 import { fetchMainBranchRuns, PRIMARY_MAIN_CI_WORKFLOW_FILE } from "./main-branch-runs-fetcher.ts";
@@ -27,7 +26,11 @@ import { resolvePrimaryCiWorkflowFile } from "./repo-capability-provider.ts";
 import type { RunBillingFetcher } from "./run-billing-fetcher.ts";
 import { extractWorkflowStem, mapWorkflowRunsToEvents } from "./telemetry-mappers.ts";
 import { isIsoAtOrAfterCutoff, parseSinceCutoff } from "./telemetry-since.ts";
-import { fetchWorkflowFileRuns, mergeAndDedupeRuns } from "./workflow-pages.ts";
+import {
+  fetchWorkflowFileRuns,
+  fetchWorkflowRunsPage,
+  mergeAndDedupeRuns,
+} from "./workflow-pages.ts";
 import { classifyWorkflowStem } from "./workflow-taxonomy.ts";
 
 const GENERAL_RUNS_PER_PAGE = 50;
@@ -61,18 +64,17 @@ export interface CollectRepoWorkflowRunsParams {
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
-function hasCompletedStageRun(runs: readonly Record<string, unknown>[], stem: string): boolean {
-  return runs.some(
-    (run) =>
-      typeof run?.status === "string" &&
-      run.status.toLowerCase() === "completed" &&
-      extractWorkflowStem(run) === stem,
+function collectCompletedStems(runs: readonly Record<string, unknown>[]): ReadonlySet<string> {
+  return new Set(
+    runs
+      .filter((run) => typeof run?.status === "string" && run.status.toLowerCase() === "completed")
+      .map(extractWorkflowStem),
   );
 }
 
 function shouldFetchStageWorkflow(
   item: (typeof DEDICATED_STAGE_TUPLES)[number],
-  generalRuns: readonly Record<string, unknown>[],
+  completedStems: ReadonlySet<string>,
   snapshot: RepoSnapshotInput | undefined,
   convention: RepoConventionSummary | undefined,
 ): boolean {
@@ -82,7 +84,7 @@ function shouldFetchStageWorkflow(
   const activeEnabled =
     explicitEnabled && explicitEnabled.length > 0 ? explicitEnabled : convention?.enabledStages;
   if (convention?.disabledStages.some((name) => candidates.includes(name))) return false;
-  if (hasCompletedStageRun(generalRuns, stem)) return false;
+  if (completedStems.has(stem)) return false;
   if (activeEnabled?.some((name) => candidates.includes(name))) return true;
   if (explicitEnabled?.length) return false;
   return (snapshot?.prs.length ?? 0) > 0 || Boolean(convention?.hasAutomationConfig);
@@ -100,11 +102,11 @@ function isDiscoveredStageAllowed(
 
 function shouldPollDiscoveredWorkflow(
   wf: { readonly state: string; readonly stem: string },
-  generalRuns: readonly Record<string, unknown>[],
+  completedStems: ReadonlySet<string>,
   convention: RepoConventionSummary | undefined,
   registry: OrgRegistrySnapshot,
 ): boolean {
-  if (wf.state !== "active" || hasCompletedStageRun(generalRuns, wf.stem)) return false;
+  if (wf.state !== "active" || completedStems.has(wf.stem)) return false;
   const cls = classifyWorkflowStem(wf.stem, registry);
   if (cls?.lifecycleStage !== "intake" && cls?.lifecycleStage !== "dossier") return false;
   return isDiscoveredStageAllowed(
@@ -120,14 +122,15 @@ function resolveDedicatedWorkflowFiles(
   repoMetadata: RepoLiveMetadata | undefined,
   registry: OrgRegistrySnapshot,
 ): readonly string[] {
+  const completedStems = collectCompletedStems(generalRuns);
   const discovered = repoMetadata?.workflows ?? convention?.discoveredWorkflows;
   if (discovered?.length) {
     return discovered
-      .filter((wf) => shouldPollDiscoveredWorkflow(wf, generalRuns, convention, registry))
+      .filter((wf) => shouldPollDiscoveredWorkflow(wf, completedStems, convention, registry))
       .map((wf) => wf.fileName);
   }
   return DEDICATED_STAGE_TUPLES.filter((item) =>
-    shouldFetchStageWorkflow(item, generalRuns, snapshot, convention),
+    shouldFetchStageWorkflow(item, completedStems, snapshot, convention),
   ).map(([, , stem]) => `${stem}.yml`);
 }
 
@@ -153,29 +156,26 @@ function computeReleaseWindowStartMs(
     const ts = parseIsoMs(run?.created_at ?? run?.run_started_at ?? run?.updated_at);
     if (ts !== null && ts < oldest) oldest = ts;
   }
-  return Number.isFinite(oldest) ? oldest : Number.POSITIVE_INFINITY;
+  return oldest;
 }
 
 async function fetchGeneralRuns(params: CollectRepoWorkflowRunsParams): Promise<{
   readonly ok: boolean;
-  readonly more?: boolean | undefined;
+  readonly hasMore: boolean;
   readonly runs: Record<string, unknown>[];
 }> {
   const { client, owner, repo, repoKey, onWarning } = params;
   try {
-    const res = await client.getJson<{ workflow_runs?: Record<string, unknown>[] }>(
+    const page = await fetchWorkflowRunsPage(
+      client,
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}`,
-      { project: slimWorkflowRunsResponse },
+      GENERAL_RUNS_PER_PAGE,
     );
-    return {
-      ok: true,
-      more: res.hasNextPage,
-      runs: Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [],
-    };
+    return { ok: true, ...page };
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
     if (!msg.includes("HTTP 404")) onWarning?.(repoKey, `workflow runs fetch failed: ${msg}`);
-    return { ok: false, runs: [] };
+    return { ok: false, hasMore: false, runs: [] };
   }
 }
 
@@ -256,10 +256,7 @@ export async function collectRepoWorkflowRunsWithTiming(
   }
 
   const generalRuns = generalResult.runs;
-  const generalRunsTruncated = Boolean(
-    generalResult.more ||
-      (generalResult.more === undefined && generalRuns.length >= GENERAL_RUNS_PER_PAGE),
-  );
+  const generalRunsTruncated = generalResult.hasMore;
   if (generalRunsTruncated) {
     params.onLimit?.(repoKey, `Workflows · ${generalRuns.length} recent runs`);
   }

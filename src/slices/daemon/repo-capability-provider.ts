@@ -9,6 +9,7 @@ import {
   isPrOnlyGateWorkflow,
   normalizeWorkflowStem,
 } from "../../shared/taxonomy-resolver.ts";
+import { asObj } from "../../shared/telemetry-usage.ts";
 import type {
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
@@ -89,12 +90,6 @@ export interface RepoCapabilityProvider {
   readonly getCached: (repository: string) => RepoCapabilities | undefined;
 }
 
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function extractRequiredChecks(params: Record<string, unknown> | null): readonly string[] {
   const list = Array.isArray(params?.required_status_checks) ? params.required_status_checks : [];
   const checks = new Set<string>();
@@ -130,30 +125,14 @@ export function slimBranchRules(raw: unknown): readonly SlimBranchRule[] {
   return Object.freeze(out);
 }
 
-function buildFallbackCapabilities(
+function buildCapabilities(
   target: MonitoredRepoConfig,
   repository: string,
-): RepoCapabilities {
-  const ownerType = target.ownerType ?? "unknown";
-  return Object.freeze({
-    repository,
-    visibility: target.visibility ?? "unknown",
-    ownerType,
-    hasMergeQueue: false,
-    requiredStatusChecks: Object.freeze([]),
-    supportsIssueFields: ownerType !== "User",
-    rulesetProbed: false,
-  });
-}
-
-function deriveCapabilitiesFromRules(
-  target: MonitoredRepoConfig,
-  repository: string,
-  rules: readonly SlimBranchRule[],
+  rules: readonly SlimBranchRule[] | null,
 ): RepoCapabilities {
   let hasMergeQueue = false;
   const checks = new Set<string>();
-  for (const rule of rules) {
+  for (const rule of rules ?? []) {
     if (rule.type === "merge_queue") hasMergeQueue = true;
     for (const check of rule.requiredChecks ?? []) {
       checks.add(check);
@@ -167,7 +146,7 @@ function deriveCapabilitiesFromRules(
     hasMergeQueue,
     requiredStatusChecks: Object.freeze([...checks].sort((a, b) => a.localeCompare(b))),
     supportsIssueFields: ownerType !== "User",
-    rulesetProbed: true,
+    rulesetProbed: rules !== null,
   });
 }
 
@@ -198,13 +177,13 @@ export function createRepoCapabilityProvider(
         const res = await options.client.getJson<readonly SlimBranchRule[]>(route, {
           project: slimBranchRules,
         });
-        capabilities = deriveCapabilitiesFromRules(
+        capabilities = buildCapabilities(
           target,
           repository,
           Array.isArray(res.data) ? res.data : [],
         );
       } catch {
-        capabilities = buildFallbackCapabilities(target, repository);
+        capabilities = buildCapabilities(target, repository, null);
       }
       cache.set(repository, { capabilities, expiresAtMs: now + ttlMs });
       return capabilities;

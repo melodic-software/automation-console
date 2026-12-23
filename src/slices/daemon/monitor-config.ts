@@ -142,8 +142,8 @@ function readOptionalStringList(
   raw: Record<string, unknown>,
   key: string,
 ): readonly string[] | undefined {
-  if (!(key in raw) || raw[key] === undefined) return undefined;
   const val = raw[key];
+  if (val === undefined) return undefined;
   if (!Array.isArray(val)) {
     throw new RangeError(`monitor config "${key}" must be an array of non-empty strings`);
   }
@@ -162,8 +162,8 @@ function readOptionalStringRecord(
   raw: Record<string, unknown>,
   key: string,
 ): Readonly<Record<string, string>> | undefined {
-  if (!(key in raw) || raw[key] === undefined) return undefined;
   const val = raw[key];
+  if (val === undefined) return undefined;
   if (!isPlainObject(val)) {
     throw new RangeError(`monitor config "${key}" must be an object mapping strings to strings`);
   }
@@ -178,8 +178,8 @@ function readOptionalStringRecord(
 }
 
 function readOptionalNonEmptyString(raw: Record<string, unknown>, key: string): string | undefined {
-  if (!(key in raw) || raw[key] === undefined) return undefined;
   const val = raw[key];
+  if (val === undefined) return undefined;
   if (typeof val !== "string" || val.trim() === "") {
     throw new RangeError(`monitor config "${key}" must be a non-empty string`);
   }
@@ -192,8 +192,8 @@ function readOptionalInt(
   min: number,
   prefix = "",
 ): number | undefined {
-  if (!(key in raw) || raw[key] === undefined) return undefined;
   const val = raw[key];
+  if (val === undefined) return undefined;
   if (typeof val !== "number" || !Number.isInteger(val) || val < min) {
     const label = prefix ? `${prefix}.${key}` : key;
     throw new RangeError(`monitor config "${label}" must be an integer >= ${min}`);
@@ -202,11 +202,12 @@ function readOptionalInt(
 }
 
 function readOptionalBool(raw: Record<string, unknown>, key: string): boolean | undefined {
-  if (!(key in raw) || raw[key] === undefined) return undefined;
-  if (typeof raw[key] !== "boolean") {
+  const val = raw[key];
+  if (val === undefined) return undefined;
+  if (typeof val !== "boolean") {
     throw new RangeError(`monitor config "${key}" must be a boolean`);
   }
-  return raw[key];
+  return val;
 }
 
 function parseRepoEntry(entry: unknown, index: number): MonitoredRepoConfig {
@@ -232,7 +233,7 @@ function parseRepoEntry(entry: unknown, index: number): MonitoredRepoConfig {
 }
 
 function parseRepositoriesField(raw: Record<string, unknown>): readonly MonitoredRepoConfig[] {
-  if (!("repositories" in raw) || raw.repositories === undefined) {
+  if (raw.repositories === undefined) {
     return Object.freeze([]);
   }
   if (!Array.isArray(raw.repositories)) {

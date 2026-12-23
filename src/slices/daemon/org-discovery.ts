@@ -16,7 +16,7 @@ import { type DiscoverySource, discoverAccountRepositories } from "./account-dis
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimOrgRepos } from "./github-payload-slim.ts";
-import type { OrgRegistryProvider, OwnerRegistryProviderMap } from "./org-registry-provider.ts";
+import type { OwnerRegistryProviderMap } from "./org-registry-provider.ts";
 import type { RepoCapabilityProvider } from "./repo-capability-provider.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
 import {
@@ -243,7 +243,6 @@ export interface RefreshTargetsState {
 export interface RefreshTargetsInput {
   readonly client: GitHubEtagClient;
   readonly configProvider: RepoConfigProvider;
-  readonly registryProvider?: OrgRegistryProvider;
   readonly registryMap?: OwnerRegistryProviderMap;
   readonly metadataProvider?: RepoMetadataProvider;
   readonly metadataByRepo?: Map<string, RepoLiveMetadata>;
@@ -375,9 +374,7 @@ export async function refreshMonitoredTargets(
   }
   const targets = mergeRepoTargets(input.state.discoveredRepos, input.explicitRepos);
   if (isPeriodic) {
-    const regTask =
-      input.registryMap?.loadForTargets(targets) ?? input.registryProvider?.loadRegistry();
-    await regTask?.catch(() => undefined);
+    await input.registryMap?.loadForTargets(targets).catch(() => undefined);
   }
   await loadExplicitRepoConfigs(input, isPeriodic);
   if ((input.metadataProvider || input.capabilityProvider) && targets.length > 0) {

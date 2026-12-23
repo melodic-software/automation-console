@@ -3,6 +3,7 @@
 import { compactObject } from "../../shared/guards.ts";
 import { extractOtlpSpanOutcomes } from "../../shared/otlp-span-outcomes.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
@@ -105,10 +106,7 @@ function resolveCollectorSettings(options: TelemetryCollectorOptions) {
     1,
     options.maxColdArtifactsPerRepo ?? DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
   );
-  const cacheFilePath =
-    typeof options.cacheFilePath === "string" && options.cacheFilePath.trim() !== ""
-      ? options.cacheFilePath.trim()
-      : null;
+  const cacheFilePath = readTrimmedStr(options.cacheFilePath) ?? null;
   return {
     nowMs: options.nowMs ?? Date.now,
     defaultCutoff: parseSinceCutoff(options.since),

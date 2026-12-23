@@ -3,12 +3,17 @@
  * extractor. Strictly read-only (`$0.00`), ETag-cached, and rate-limit bounded per cycle.
  */
 
+import { readLowerToken } from "../../shared/kpi-types.ts";
+import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import { parseRunAttempt } from "./job-timing-fetcher.ts";
 import { createLruCache, estimateJsonBytes } from "./lru-cache.ts";
 import {
   loadRunnerBillingDiskCache,
   type RunBillingSummary,
+  readNonNegInt,
+  SAFE_OS_KEY_RE,
   saveRunnerBillingDiskCache,
 } from "./runner-billing-disk-cache.ts";
 
@@ -17,7 +22,6 @@ export type { RunBillingSummary };
 const MAX_CACHED_RUN_BILLING = 2048;
 const MAX_CACHED_RUN_BILLING_BYTES = 4 * 1024 * 1024;
 const DEFAULT_MAX_COLD_BILLING_FETCHES_PER_CYCLE = 8;
-const SAFE_OS_KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/u;
 
 interface CollectRunBillingParams {
   readonly owner: string;
@@ -42,14 +46,6 @@ interface PendingBillingFetch {
 }
 
 type BillingCache = ReturnType<typeof createLruCache<string, RunBillingSummary | null>>;
-
-function readTrimmed(raw: unknown): string {
-  return typeof raw === "string" ? raw.trim().toLowerCase() : "";
-}
-
-function readNonNegInt(raw: unknown): number | null {
-  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : null;
-}
 
 function parseBillableByOs(billable: unknown): {
   readonly byOs: Readonly<Record<string, number>>;
@@ -84,16 +80,8 @@ export function parseRunTimingBilling(raw: unknown): RunBillingSummary | null {
 
 function isEligibleCompletedRun(run: Record<string, unknown>): boolean {
   if (!run || typeof run !== "object" || typeof run.id !== "number") return false;
-  if (readTrimmed(run.status) !== "completed") return false;
-  return readTrimmed(run.conclusion) !== "skipped";
-}
-
-function resolveRunAttempt(run: Record<string, unknown>): number {
-  return typeof run.run_attempt === "number" &&
-    Number.isFinite(run.run_attempt) &&
-    run.run_attempt >= 1
-    ? Math.floor(run.run_attempt)
-    : 1;
+  if (readLowerToken(run.status) !== "completed") return false;
+  return readLowerToken(run.conclusion) !== "skipped";
 }
 
 function planBillingFetches(
@@ -106,7 +94,7 @@ function planBillingFetches(
   for (const run of params.runs) {
     if (!isEligibleCompletedRun(run)) continue;
     const runId = run.id as number;
-    const cacheKey = `${params.repoKey}:${runId}:${resolveRunAttempt(run)}`;
+    const cacheKey = `${params.repoKey}:${runId}:${parseRunAttempt(run.run_attempt)}`;
     const cached = completedCache.get(cacheKey);
     if (cached !== undefined) {
       if (cached !== null) out.set(runId, cached);
@@ -170,10 +158,7 @@ export function createRunBillingFetcher(
     MAX_CACHED_RUN_BILLING,
     MAX_CACHED_RUN_BILLING_BYTES,
   );
-  const diskPath =
-    typeof options.cacheFilePath === "string" && options.cacheFilePath.trim() !== ""
-      ? options.cacheFilePath.trim()
-      : null;
+  const diskPath = readTrimmedStr(options.cacheFilePath) ?? null;
   let dirty = false;
 
   if (diskPath !== null) {

@@ -6,6 +6,8 @@
 
 import { inflateRawSync } from "node:zlib";
 
+import { isPlainObject } from "../../shared/guards.ts";
+
 export { normalizeArtifactRecord } from "./artifact-normalizer.ts";
 
 const EOCD_SIGNATURE = 0x06054b50;
@@ -113,14 +115,8 @@ export function extractZipEntries(
   let cursor = centralDirOffset;
   let totalUncompressed = 0;
   let totalDecompressionWork = 0;
-  let scannedEntries = 0;
 
-  for (
-    let i = 0;
-    i < totalEntries && scannedEntries < maxScannedEntries && entries.length < maxEntries;
-    i += 1
-  ) {
-    scannedEntries += 1;
+  for (let i = 0; i < totalEntries && entries.length < maxEntries; i += 1) {
     if (cursor + CENTRAL_DIR_FIXED_SIZE > centralDirOffset + centralDirSize) {
       break;
     }
@@ -212,9 +208,7 @@ export function parseJsonlText(text: string): Record<string, unknown>[] {
     if (!trimmed) continue;
     try {
       const parsed = JSON.parse(trimmed) as unknown;
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-        out.push(parsed as Record<string, unknown>);
-      }
+      if (isPlainObject(parsed)) out.push(parsed);
     } catch {}
   }
   return out;

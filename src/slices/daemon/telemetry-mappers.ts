@@ -50,17 +50,14 @@ export function extractWorkflowStem(run: Record<string, unknown>): string {
 
 function mapConclusion(conclusion: unknown): {
   readonly outcome: "success" | "failure" | "timeout" | "skip" | "cancellation";
-  readonly taskResult: "success" | "failure" | "skipped" | "cancelled";
   readonly skipped: boolean;
 } {
   const norm = typeof conclusion === "string" ? conclusion.trim().toLowerCase() : "";
-  if (norm === "success") return { outcome: "success", taskResult: "success", skipped: false };
-  if (norm === "skipped" || norm === "neutral")
-    return { outcome: "skip", taskResult: "skipped", skipped: true };
-  if (norm === "cancelled")
-    return { outcome: "cancellation", taskResult: "cancelled", skipped: false };
-  if (norm === "timed_out") return { outcome: "timeout", taskResult: "failure", skipped: false };
-  return { outcome: "failure", taskResult: "failure", skipped: false };
+  if (norm === "success") return { outcome: "success", skipped: false };
+  if (norm === "skipped" || norm === "neutral") return { outcome: "skip", skipped: true };
+  if (norm === "cancelled") return { outcome: "cancellation", skipped: false };
+  if (norm === "timed_out") return { outcome: "timeout", skipped: false };
+  return { outcome: "failure", skipped: false };
 }
 
 interface MapWorkflowRunsInput {

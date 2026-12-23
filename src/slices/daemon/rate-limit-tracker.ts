@@ -52,12 +52,16 @@ export function resolveQuotaPool(
   return "rest";
 }
 
+function parseDigits(raw: string | undefined): number | null {
+  return raw !== undefined && /^\d+$/u.test(raw) ? Number(raw) : null;
+}
+
 function snapshotPool(pool: QuotaPoolState, nowMs: number): PoolSnapshot | null {
   if (!pool.hasData) return null;
   const expired = pool.resetAtMs !== null && nowMs >= pool.resetAtMs;
   if (expired) {
     return {
-      remaining: pool.limit === null ? pool.remaining : pool.limit,
+      remaining: pool.limit ?? pool.remaining,
       limit: pool.limit,
       resetAtIso: null,
       peakUtilizationRatio: 0,
@@ -128,30 +132,23 @@ export function createRateLimitTracker(): RateLimitTracker {
     nowMs: number,
   ): void {
     const pool = pools[poolName];
-    const remRaw = hdrs["x-ratelimit-remaining"];
-    const limRaw = hdrs["x-ratelimit-limit"];
-    const rstRaw = hdrs["x-ratelimit-reset"];
-
-    const nextRem = remRaw !== undefined && /^\d+$/u.test(remRaw) ? Number(remRaw) : null;
-    const nextLim = limRaw !== undefined && /^\d+$/u.test(limRaw) ? Number(limRaw) : null;
-    const nextResetAtMs =
-      rstRaw !== undefined && /^\d+$/u.test(rstRaw) ? Number(rstRaw) * 1000 : null;
+    const nextRem = parseDigits(hdrs["x-ratelimit-remaining"]);
+    const nextLim = parseDigits(hdrs["x-ratelimit-limit"]);
+    const nextResetSec = parseDigits(hdrs["x-ratelimit-reset"]);
+    const nextResetAtMs = nextResetSec === null ? null : nextResetSec * 1000;
 
     if (nextRem === null && nextLim === null && nextResetAtMs === null) {
       return;
     }
 
-    const rolledByHeader =
-      nextResetAtMs !== null && pool.resetAtMs !== null && nextResetAtMs > pool.resetAtMs;
-    const rolledByClock =
-      pool.resetAtMs !== null &&
-      nowMs >= pool.resetAtMs &&
-      (nextResetAtMs === null || nextResetAtMs > pool.resetAtMs);
-
-    if (rolledByHeader || rolledByClock) {
-      pool.peakUtilizationRatio = 0;
+    if (pool.resetAtMs !== null) {
       if (nextResetAtMs === null) {
-        pool.resetAtMs = null;
+        if (nowMs >= pool.resetAtMs) {
+          pool.peakUtilizationRatio = 0;
+          pool.resetAtMs = null;
+        }
+      } else if (nextResetAtMs > pool.resetAtMs) {
+        pool.peakUtilizationRatio = 0;
       }
     }
 
