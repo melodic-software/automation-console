@@ -84,6 +84,33 @@ test("createRepoCapabilityProvider degrades gracefully on 403/404 and disables i
   assert.equal(caps.supportsIssueFields, false);
 });
 
+test("createRepoCapabilityProvider keeps probed capabilities through a transient failure and probes again", async () => {
+  const statuses = [200, 503, 503, 404];
+  let calls = 0;
+  const fetchImpl: typeof fetch = async () => {
+    const status = statuses[calls] ?? 500;
+    calls += 1;
+    return status === 200 ? Response.json([{ type: "merge_queue" }]) : new Response("", { status });
+  };
+  let now = 0;
+  const client = createGitHubEtagClient({ fetchImpl, token: "tok", maxRetries: 0 });
+  const provider = createRepoCapabilityProvider({ client, ttlMs: 1000, nowMs: () => now });
+  const target = { owner: "acme", repo: "app", defaultBranch: "main" };
+
+  const probed = await provider.loadCapabilities(target);
+  assert.equal(probed.hasMergeQueue, true);
+
+  now = 2000;
+  assert.equal(await provider.loadCapabilities(target), probed);
+  assert.equal(await provider.loadCapabilities(target), probed);
+  assert.equal(calls, 3);
+
+  const unreadable = await provider.loadCapabilities(target);
+  assert.equal(unreadable.rulesetProbed, false);
+  assert.equal(await provider.loadCapabilities(target), unreadable);
+  assert.equal(calls, 4);
+});
+
 test("fetchOpenIssueSignals skips org-only issueFieldValues on User repos without recording coverage gaps", async () => {
   const seenQueries: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {

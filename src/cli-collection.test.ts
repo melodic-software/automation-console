@@ -173,6 +173,7 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
     assert.equal(serveRes.exitCode, 0);
     const meta = JSON.parse(serveRes.stdout) as { readonly url: string };
     try {
+      assert.equal(worktreeListCalls, 0, "polling for snapshot updates must not run git");
       const wt = (await (await fetch(`${meta.url}/api/worktrees`)).json()) as {
         readonly totalWorktrees: number;
         readonly entries: readonly { readonly path: string }[];

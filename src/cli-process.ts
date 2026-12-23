@@ -1,11 +1,14 @@
 import process from "node:process";
 
-import { runCli } from "./cli.ts";
+import { resolveCliInvocation } from "./cli-preflight.ts";
+import type { CliCommandResult } from "./cli-serve.ts";
 import { errorMessage } from "./shared/guards.ts";
 
 export async function runConsoleCliProcess(argv: readonly string[]): Promise<void> {
   try {
-    const result = await runCli(argv);
+    const invocation = resolveCliInvocation(argv);
+    const result: CliCommandResult =
+      "result" in invocation ? invocation.result : await (await import("./cli.ts")).runCli(argv);
     if (result.stdout) process.stdout.write(result.stdout);
     if (result.stderr) process.stderr.write(result.stderr);
     process.exitCode = result.exitCode;

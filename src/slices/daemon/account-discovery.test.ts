@@ -325,3 +325,30 @@ test("refreshMonitoredTargets preserves failed-source repos and retries on the n
   assert.equal(alphaCalls, 3);
   assert.equal(state.lastDiscoverySucceeded, true);
 });
+
+test("refreshMonitoredTargets reports a failed single source under the source it queried", async () => {
+  const client = createGitHubEtagClient({
+    fetchImpl: async () => new Response("bad gateway", { status: 502 }),
+    token: "tok",
+    maxRetries: 0,
+  });
+  const cycleErrors: { repository: string; message: string }[] = [];
+  await refreshMonitoredTargets({
+    client,
+    configProvider: createFakeConfigProvider(new Set()),
+    org: "alpha",
+    sources: [{ kind: "org", login: "beta" }],
+    explicitRepos: [],
+    conventionByRepo: new Map(),
+    state: { discoveredRepos: [], lastDiscoverySucceeded: false },
+    cycleCount: 1,
+    discoveryIntervalCycles: 5,
+    shouldLoadExplicitConfig: false,
+    token: "tok",
+    cycleErrors,
+  });
+  assert.deepEqual(
+    cycleErrors.map((e) => e.repository),
+    ["org:beta"],
+  );
+});

@@ -165,7 +165,10 @@ async function serveStaticDashboard(
       bottlenecks: normalized.bottlenecks,
       traces: normalized.traces,
       worktrees: normalized.worktrees,
-      ...compactObject({ budget: normalized.budget ?? undefined }),
+      ...compactObject({
+        budget: normalized.budget ?? undefined,
+        recentRuns: normalized.recentRuns,
+      }),
       history: normalized.history,
       repoConventions: normalized.repoConventions,
       collector: normalized.collector,

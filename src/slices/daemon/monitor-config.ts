@@ -166,11 +166,16 @@ function readOptionalStringRecord(
   return Object.freeze(out);
 }
 
-function readOptionalNonEmptyString(raw: Record<string, unknown>, key: string): string | undefined {
+function readOptionalNonEmptyString(
+  raw: Record<string, unknown>,
+  key: string,
+  prefix = "",
+): string | undefined {
   const val = raw[key];
   if (val === undefined) return undefined;
   if (typeof val !== "string" || val.trim() === "") {
-    throw new RangeError(`monitor config "${key}" must be a non-empty string`);
+    const label = prefix ? `${prefix}.${key}` : key;
+    throw new RangeError(`monitor config "${label}" must be a non-empty string`);
   }
   return val.trim();
 }
@@ -204,13 +209,13 @@ function parseRepoEntry(entry: unknown, index: number): MonitoredRepoConfig {
   if (!isPlainObject(entry)) {
     throw new RangeError(`monitor config "${prefix}" must be an object`);
   }
-  const owner = readOptionalNonEmptyString(entry, "owner");
-  const repo = readOptionalNonEmptyString(entry, "repo");
+  const owner = readOptionalNonEmptyString(entry, "owner", prefix);
+  const repo = readOptionalNonEmptyString(entry, "repo", prefix);
   if (!owner || !repo) {
     throw new RangeError(`monitor config "${prefix}" requires non-empty "owner" and "repo"`);
   }
-  const configPath = readOptionalNonEmptyString(entry, "configPath");
-  const defaultBranch = readOptionalNonEmptyString(entry, "defaultBranch");
+  const configPath = readOptionalNonEmptyString(entry, "configPath", prefix);
+  const defaultBranch = readOptionalNonEmptyString(entry, "defaultBranch", prefix);
   const maxConcurrent = readOptionalInt(entry, "maxConcurrent", 1, prefix);
   return Object.freeze({
     owner,

@@ -5,18 +5,11 @@ import {
   extractScopeOptions,
   hasAnyLiveScopeTarget,
   loadSnapshotFile,
-  parseMonitorCliArgs,
+  type parseMonitorCliArgs,
   parseRepoFlags,
   resolveCollectionConfig,
   resolveRunnerBillingFlag,
-  VERSION,
 } from "./cli-args.ts";
-import {
-  renderCommandHelp,
-  renderRootHelp,
-  resolveCommandSpec,
-  validateCommandFlags,
-} from "./cli-commands.ts";
 import { type RunDashboardCliOptions, runDashboardCommand } from "./cli-dashboard.ts";
 import {
   analyzeOfflineEvents,
@@ -25,6 +18,7 @@ import {
   parsePositiveIntFlag,
   readTelemetrySince,
 } from "./cli-dashboard-input.ts";
+import { resolveCliInvocation } from "./cli-preflight.ts";
 import {
   type CliCommandResult,
   okResult,
@@ -208,7 +202,7 @@ async function runBottlenecksSubcommand(ctx: CliExecutionContext): Promise<RunCl
 async function runTraceSubcommand(ctx: CliExecutionContext): Promise<RunCliResult> {
   const records = await readTelemetrySince(ctx.values.telemetry, ctx.sinceCutoffMs);
   const entityKind = ctx.values.pr ? "pr" : ctx.values.issue ? "issue" : ctx.values["entity-kind"];
-  const entityId = ctx.values.pr ?? ctx.values.issue ?? ctx.values["entity-id"];
+  const entityId = ctx.values.pr || ctx.values.issue || ctx.values["entity-id"];
   const report = queryTraces(records, {
     ...compactObject({
       traceId: ctx.values["trace-id"] || undefined,
@@ -305,25 +299,9 @@ export async function runCli(
   argv: readonly string[],
   runtime: RunCliRuntime = {},
 ): Promise<RunCliResult> {
-  const { values, positionals } = parseMonitorCliArgs(argv);
-  if (values.version) return okResult(`${VERSION}\n`);
-
-  const command = positionals[0];
-  if (!command) {
-    const help = renderRootHelp();
-    return values.help ? okResult(help) : { exitCode: 2, stdout: "", stderr: help };
-  }
-
-  const spec = resolveCommandSpec(command);
-  if (!spec) {
-    return {
-      exitCode: 2,
-      stdout: "",
-      stderr: `Unknown command: ${command}\n\n${renderRootHelp()}`,
-    };
-  }
-  if (values.help) return okResult(renderCommandHelp(spec));
-  validateCommandFlags(spec, argv);
+  const invocation = resolveCliInvocation(argv);
+  if ("result" in invocation) return invocation.result;
+  const { values, spec } = invocation;
 
   const ctx = buildCliContext(values, runtime);
   if (spec.name === "status") return runStatusSubcommand(ctx);

@@ -9,20 +9,11 @@ import {
 import {
   flushMergeQueueGroups,
   isMergeQueueGateWorkflow,
-  MERGE_QUEUE_NON_GATING_WORKFLOWS,
   type MergeQueueRunEntry,
 } from "./merge-queue-gates.ts";
-import { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
 import type { RunBillingSummary } from "./run-billing-fetcher.ts";
 import { buildSyntheticRunSpan } from "./synthetic-run-span.ts";
 import { classifyWorkflowStem } from "./workflow-taxonomy.ts";
-
-export {
-  buildSnapshotPrCiHoldEvents,
-  isMergeQueueGateWorkflow,
-  MERGE_QUEUE_NON_GATING_WORKFLOWS,
-  mapClosedPrsToEvents,
-};
 
 const PERF_CHECK_WORKFLOWS = new Set(["pr-require-checks", "run-checks"]);
 
