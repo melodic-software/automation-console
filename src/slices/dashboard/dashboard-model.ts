@@ -52,6 +52,11 @@ import {
   sanitizeMainRedByRepo,
   sanitizeRepoConventions,
 } from "./sanitize-conventions.ts";
+import {
+  sanitizeCcarHealth,
+  sanitizeEnterpriseActionsSpend,
+  sanitizeOrgVariables,
+} from "./sanitize-observability.ts";
 import { sanitizeRecentRuns } from "./sanitize-reports.ts";
 import { buildSanitizedSpendBreakdown } from "./sanitize-spend.ts";
 import { type StageMetricsSummary, summarizeLifecycleStages } from "./stage-taxonomy.ts";
@@ -118,6 +123,9 @@ interface ExtractedSnapshotFields {
   readonly mainRedDurationMs: number | null;
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
   readonly recentRuns: readonly SnapshotRunRecord[];
+  readonly enterpriseActionsSpend: AutomationDashboardSnapshotInput["enterpriseActionsSpend"];
+  readonly orgVariables: AutomationDashboardSnapshotInput["orgVariables"];
+  readonly ccarHealth: AutomationDashboardSnapshotInput["ccarHealth"];
 }
 
 function wrapRollupAsBottlenecks(rollup: KpiRollup, fallbackNow: string): BottlenecksReport {
@@ -127,6 +135,29 @@ function wrapRollupAsBottlenecks(rollup: KpiRollup, fallbackNow: string): Bottle
     kpiRollup: rollup,
     bottlenecks: Object.freeze([]),
   });
+}
+
+function extractAuxSnapshotFields(
+  snap: AutomationDashboardSnapshotInput,
+): Pick<
+  ExtractedSnapshotFields,
+  | "collector"
+  | "mainRedDurationMs"
+  | "mainRedByRepo"
+  | "recentRuns"
+  | "enterpriseActionsSpend"
+  | "orgVariables"
+  | "ccarHealth"
+> {
+  return {
+    collector: isPlainObject(snap.collector) ? (snap.collector as CollectorMetadata) : null,
+    mainRedDurationMs: optNonNegNum(snap.mainRedDurationMs),
+    mainRedByRepo: sanitizeMainRedByRepo(snap.mainRedByRepo),
+    recentRuns: sanitizeRecentRuns(snap.recentRuns),
+    enterpriseActionsSpend: snap.enterpriseActionsSpend ?? null,
+    orgVariables: snap.orgVariables ?? null,
+    ccarHealth: snap.ccarHealth ?? null,
+  };
 }
 
 function extractSnapshotRecord(
@@ -155,10 +186,7 @@ function extractSnapshotRecord(
         : null,
     history: Array.isArray(snap.history) ? snap.history.filter(isKpiRollup) : [],
     repoConventions: Array.isArray(snap.repoConventions) ? snap.repoConventions : [],
-    collector: isPlainObject(snap.collector) ? (snap.collector as CollectorMetadata) : null,
-    mainRedDurationMs: optNonNegNum(snap.mainRedDurationMs),
-    mainRedByRepo: sanitizeMainRedByRepo(snap.mainRedByRepo),
-    recentRuns: sanitizeRecentRuns(snap.recentRuns),
+    ...extractAuxSnapshotFields(snap),
   };
 }
 
@@ -175,6 +203,9 @@ function extractInputFields(
     mainRedDurationMs: null,
     mainRedByRepo: Object.freeze([]),
     recentRuns: Object.freeze([]),
+    enterpriseActionsSpend: null,
+    orgVariables: null,
+    ccarHealth: null,
   };
   if (!isPlainObject(input)) return empty;
   if (input.kind === "kpi-rollup" && isKpiRollup(input.rollup)) {
@@ -229,6 +260,13 @@ export function normalizeDashboardSnapshot(
       ? raw.mainRedByRepo
       : sanitizeMainRedByRepo(resolvedBottlenecks.mainRedByRepo);
 
+  const enterpriseActionsSpend = sanitizeEnterpriseActionsSpend(
+    raw.enterpriseActionsSpend,
+    observedAt,
+  );
+  const orgVariables = sanitizeOrgVariables(raw.orgVariables, observedAt);
+  const ccarHealth = sanitizeCcarHealth(raw.ccarHealth, observedAt);
+
   return Object.freeze({
     observedAt,
     status: resolvedStatus,
@@ -242,6 +280,9 @@ export function normalizeDashboardSnapshot(
     mainRedDurationMs: resolvedMainRedDurationMs,
     mainRedByRepo: resolvedMainRedByRepo,
     recentRuns: raw.recentRuns,
+    ...(enterpriseActionsSpend ? { enterpriseActionsSpend } : {}),
+    ...(orgVariables ? { orgVariables } : {}),
+    ...(ccarHealth ? { ccarHealth } : {}),
   });
 }
 
@@ -294,10 +335,22 @@ function resolveSpendAndWaste(
   snapshot: NormalizedDashboardSnapshot,
 ): Pick<DashboardViewModel, "spendBreakdown" | "wasteSummary"> {
   const { spendBreakdown, wasteSummary, kpiRollup } = snapshot.bottlenecks;
-  if (spendBreakdown && wasteSummary) return { spendBreakdown, wasteSummary };
+  const enterpriseActionsSpend = snapshot.enterpriseActionsSpend ?? undefined;
+  if (spendBreakdown && wasteSummary) {
+    const mergedSpend =
+      enterpriseActionsSpend && !spendBreakdown.enterpriseActionsSpend
+        ? Object.freeze({ ...spendBreakdown, enterpriseActionsSpend })
+        : spendBreakdown;
+    return { spendBreakdown: mergedSpend, wasteSummary };
+  }
   const rollup = sanitizeKpiRollup(kpiRollup, snapshot.observedAt);
+  const baseSpend = spendBreakdown ?? buildSanitizedSpendBreakdown(rollup);
+  const mergedSpend =
+    enterpriseActionsSpend && !baseSpend.enterpriseActionsSpend
+      ? Object.freeze({ ...baseSpend, enterpriseActionsSpend })
+      : baseSpend;
   return {
-    spendBreakdown: spendBreakdown ?? buildSanitizedSpendBreakdown(rollup),
+    spendBreakdown: mergedSpend,
     wasteSummary: wasteSummary ?? rollup.wasteSummary,
   };
 }

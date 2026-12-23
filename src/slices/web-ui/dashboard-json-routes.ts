@@ -148,7 +148,15 @@ export function handleJsonReadRoute(
     return true;
   }
   const simple: Readonly<Record<string, () => unknown>> = {
-    "/api/status": () => ({ ...snap.status, schemaVersion: 1 }),
+    "/api/status": () => ({
+      ...snap.status,
+      schemaVersion: 1,
+      ...(snap.enterpriseActionsSpend
+        ? { enterpriseActionsSpend: snap.enterpriseActionsSpend }
+        : {}),
+      ...(snap.orgVariables ? { orgVariables: snap.orgVariables } : {}),
+      ...(snap.ccarHealth ? { ccarHealth: snap.ccarHealth } : {}),
+    }),
     "/api/traces": () => ({ ...snap.traces, schemaVersion: 1 }),
     "/api/worktrees": () => buildWorktreesEnvelope(snap),
   };

@@ -1,3 +1,4 @@
+import { parseTraceparent } from "./contracts/telemetry.ts";
 import { compactObject } from "./guards.ts";
 import { extractDiscloseLimits, extractHarnessProblems } from "./harness-problems.ts";
 import { sanitizeCredentialToken } from "./kpi-types.ts";
@@ -38,8 +39,6 @@ const OUTCOME_BY_TERMINAL_TOKEN: ReadonlyMap<string, OutcomeToken> = new Map([
   ["canceled", "cancellation"],
 ]);
 
-const TRACEPARENT_HEX_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/iu;
-
 export function normalizeOutcomeToken(
   raw: "success" | "failure" | "timeout" | "skip" | "skipped" | "cancellation" | "cancelled",
 ): "success" | "failure" | "timeout" | "skip" | "cancellation";
@@ -47,16 +46,6 @@ export function normalizeOutcomeToken(raw: unknown): OutcomeToken;
 export function normalizeOutcomeToken(raw: unknown): OutcomeToken {
   const norm = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   return OUTCOME_BY_TERMINAL_TOKEN.get(norm) ?? "failure";
-}
-
-function parseTraceIds(traceparent: unknown): {
-  readonly traceId?: string | undefined;
-  readonly spanId?: string | undefined;
-} {
-  if (typeof traceparent !== "string") return {};
-  const match = TRACEPARENT_HEX_PATTERN.exec(traceparent.trim().toLowerCase());
-  if (!match) return {};
-  return { traceId: match[2], spanId: match[3] };
 }
 
 export function normalizeCredentialField(rec: Record<string, unknown>): string | undefined {
@@ -139,7 +128,7 @@ function buildRunResultUsage(usage: Record<string, unknown> | null): Record<stri
 
 export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<string, unknown> {
   const cost = asObj(rec.cost);
-  const traceIds = parseTraceIds(rec.traceparent);
+  const traceContext = parseTraceparent(rec.traceparent);
   const lane = readTrimmedStr(rec.capability, rec.stage) ?? "unknown";
   const stage = readTrimmedStr(rec.stage) ?? lane;
   const workItemRef = asObj(rec.workItemRef);
@@ -157,8 +146,8 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
     kind: "lane-outcome",
     repository: readTrimmedStr(rec.repository),
     runAttempt: typeof rec.runAttempt === "number" ? rec.runAttempt : undefined,
-    traceId: readTrimmedStr(rec.traceId, traceIds.traceId),
-    spanId: readTrimmedStr(rec.spanId, traceIds.spanId),
+    traceId: readTrimmedStr(rec.traceId, traceContext?.traceId),
+    spanId: readTrimmedStr(rec.spanId, traceContext?.spanId),
     parentSpanId: readTrimmedStr(rec.parentSpanId),
     lane,
     stage,
@@ -207,7 +196,7 @@ function buildLifecycleSharedFields(
   const runRef = asObj(rec.runRef);
   const workItemRef = asObj(rec.workItemRef);
   const changeRef = asObj(rec.changeRef);
-  const traceIds = parseTraceIds(rec.traceparent);
+  const traceContext = parseTraceparent(rec.traceparent);
   const category =
     readExplicitSpendCategory(meta.spendCategory, meta.category, rec.spendCategory, rec.category) ??
     inferSpendCategory(rec, lane);
@@ -222,8 +211,8 @@ function buildLifecycleSharedFields(
   const shared: Record<string, unknown> = compactObject({
     schemaVersion: 1 as const,
     repository: readTrimmedStr(rec.repository),
-    traceId: traceIds.traceId,
-    spanId: traceIds.spanId,
+    traceId: traceContext?.traceId,
+    spanId: traceContext?.spanId,
     parentSpanId:
       typeof meta.parentSpanId === "string" && meta.parentSpanId ? meta.parentSpanId : undefined,
     runAttempt: typeof runRef?.attempt === "number" ? runRef.attempt : undefined,

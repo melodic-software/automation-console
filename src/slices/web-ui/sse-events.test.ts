@@ -110,6 +110,20 @@ test("scrubSecrets redacts tokens and credential keys while preserving telemetry
   assert.equal(payload.apiKey, REDACTED_VALUE);
   assert.equal(payload.credentialValue, REDACTED_VALUE);
   assert.equal(payload.tokenSource, "env");
+  for (const key of [
+    "dbPassword",
+    "key-passphrase",
+    "app_secret",
+    "vendorApiKey",
+    "tlsPrivateKey",
+    "rawCredentialValue",
+    "deployToken",
+  ]) {
+    assert.deepEqual(scrubSecrets({ [key]: "raw" }), { [key]: REDACTED_VALUE });
+  }
+  for (const key of ["credentialSecretName", "credentialRef", "tokenSource", "tokenUsage"]) {
+    assert.deepEqual(scrubSecrets({ [key]: "label" }), { [key]: "label" });
+  }
   assert.equal(payload.usage.inputTokens, 1200);
   assert.equal(payload.nested.message, `found ${REDACTED_VALUE} in logs`);
 });

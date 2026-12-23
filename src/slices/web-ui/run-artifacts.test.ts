@@ -375,6 +375,36 @@ test("GET /api/runs lists many lifecycle runs linearly without rereading the lif
   }
 });
 
+test("run list and run detail routes honor the injected lifecycle reader and result limit", (t) => {
+  const artifactsDir = mkdtempSync(path.join(os.tmpdir(), "run-artifacts-options-"));
+  t.after(() => rmSync(artifactsDir, { recursive: true, force: true }));
+  mkdirSync(path.join(artifactsDir, "run-large"));
+  writeFileSync(
+    path.join(artifactsDir, "run-large", "run-result.v1.json"),
+    JSON.stringify({ status: "completed", note: "x".repeat(600 * 1024) }),
+  );
+  const options = {
+    runArtifactsDir: artifactsDir,
+    maxResultBytes: 1024 * 1024,
+    readLifecycleEvents: () => [{ eventId: "e1", runRef: { id: "run-event" }, status: "running" }],
+  };
+  const list = handleRunArtifactsRoute("/api/runs", options);
+  const runs = list?.body.runs as readonly { readonly runId: string; readonly status: string }[];
+  assert.deepEqual(
+    runs.map(({ runId, status }) => [runId, status]),
+    [
+      ["run-event", "running"],
+      ["run-large", "completed"],
+    ],
+  );
+  assert.equal(handleRunArtifactsRoute("/api/runs/run-large/result", options)?.status, 200);
+  for (const kind of ["transcript", "result"]) {
+    const detail = handleRunArtifactsRoute(`/api/runs/run-event/${kind}`, options);
+    assert.equal(detail?.status, 200, kind);
+    assert.deepEqual(detail?.body.lifecycleEvents, options.readLifecycleEvents());
+  }
+});
+
 test("readBoundedUtf8 reads empty, full, head-truncated, and tail-truncated files cleanly", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "run-artifacts-bounded-"));
   const emptyPath = path.join(root, "empty.txt");

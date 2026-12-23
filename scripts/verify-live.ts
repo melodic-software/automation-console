@@ -5,7 +5,7 @@ import https from "node:https";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { errorMessage, isPlainObject } from "../src/shared/guards.ts";
+import { errorMessage, isPlainObject, trimTrailingSlashes } from "../src/shared/guards.ts";
 
 export const DEFAULT_VERIFY_URL = "http://127.0.0.1:8775";
 export const DEFAULT_MAX_LATENCY_MS = 5_000;
@@ -684,7 +684,7 @@ async function probeHealthWithWait(ctx: {
 }
 
 export async function verifyLiveMonitor(options: VerifyMonitorOptions = {}): Promise<VerifyReport> {
-  const baseUrl = (options.url ?? DEFAULT_VERIFY_URL).replace(/\/+$/u, "");
+  const baseUrl = trimTrailingSlashes(options.url ?? DEFAULT_VERIFY_URL);
   const maxLatencyMs = options.maxLatencyMs ?? DEFAULT_MAX_LATENCY_MS;
   const waitReadyMs = options.waitReadyMs ?? 0;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;

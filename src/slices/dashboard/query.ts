@@ -1,3 +1,4 @@
+import { ownValue } from "../../shared/guards.ts";
 import { escapeHtml as esc } from "./escape.ts";
 import type {
   AccentId,
@@ -121,10 +122,6 @@ const DEFAULTS: Query = Object.freeze({
   density: "comfortable",
   flash: "",
 });
-
-function ownValue<T>(table: Readonly<Record<string, T>>, key: string): T | undefined {
-  return Object.hasOwn(table, key) ? table[key] : undefined;
-}
 
 function pick<T extends string>(value: string | null, states: readonly T[], fallback: T): T {
   return value && (states as readonly string[]).includes(value) ? (value as T) : fallback;

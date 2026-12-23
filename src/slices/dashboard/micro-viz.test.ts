@@ -354,7 +354,7 @@ test("stage pipeline bars, validation checks, DoD cards, KPI copy, and section r
   const bottlenecks = analyzeBottlenecks({
     observedAt,
     events: [
-      { kind: "e2e-lead-time", leadTimeMs: 1_150_000 },
+      { kind: "e2e-lead-time", leadTimeMs: 1_200_000 },
       { kind: "pr-ci-hold", held: false, holdCount: 0, recheckCount: 0 },
       { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
       { kind: "pr-merge", autonomous: true, reverted: false },

@@ -280,6 +280,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
         sortedRepositoryNames(vm),
         Boolean(extras.hilEnabled),
         summarizeLiveOutcomes(vm, q),
+        vm.snapshot.orgVariables,
       ),
   }),
   defineHub({
