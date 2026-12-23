@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 import { createMonitorDaemon } from "./index.ts";
@@ -857,4 +860,33 @@ test("createMonitorDaemon ignores empty REST commit status state=pending so chec
   } finally {
     daemon.stop();
   }
+});
+
+test("createMonitorDaemon links bottleneck runs on the configured GitHub host", async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-daemon-host-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const telemetryFile = path.join(dir, "events.jsonl");
+  const slowRun = { kind: "perf-check", repository: "acme/app", runId: 11, durationMs: 9e5 };
+  writeFileSync(telemetryFile, JSON.stringify(slowRun));
+
+  const offenderUrls = async (githubHost?: string) => {
+    const daemon = createMonitorDaemon({
+      repos: [{ owner: "acme", repo: "app" }],
+      token: null,
+      telemetryFile,
+      cacheFilePath: null,
+      enableLiveTelemetry: false,
+      enableWorktreeAudit: false,
+      fetchImpl: async () => Response.json([]),
+      ...(githubHost ? { githubHost } : {}),
+    });
+    const { bottlenecks } = (await daemon.runCycle()).bottlenecks;
+    daemon.stop();
+    return bottlenecks.flatMap((b) => (b.topOffenders ?? []).map((offender) => offender.url));
+  };
+
+  assert.deepEqual(await offenderUrls("ghe.example.com"), [
+    "https://ghe.example.com/acme/app/actions/runs/11",
+  ]);
+  assert.deepEqual(await offenderUrls(), ["https://github.com/acme/app/actions/runs/11"]);
 });

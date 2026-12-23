@@ -133,7 +133,7 @@ test("fetchOpenIssueSignals skips org-only issueFieldValues on User repos withou
   assert.ok(!seenQueries[0]?.includes("issueFieldValues"));
 });
 
-test("fetchOpenIssueSignals reads the issues again when the status field changes and the probe is unchanged", async () => {
+test("fetchOpenIssueSignals reads the issues again when the status field or field support changes and the probe is unchanged", async () => {
   let queries = 0;
   const fetchImpl: typeof fetch = async (input, init) => {
     if (String(input).includes("/issues?")) {
@@ -155,13 +155,17 @@ test("fetchOpenIssueSignals reads the issues again when the status field changes
     return new Response(JSON.stringify({ data: { repository: { issues } } }), { status: 200 });
   };
   const client = createGitHubEtagClient({ fetchImpl, token: "tok" });
-  const readyCount = async (statusField: string) =>
-    (await fetchOpenIssueSignals(client, "acme", "app", [], { statusField })).openReadyIssues;
+  const readyCount = async (statusField: string, supportsIssueFields = true) =>
+    (await fetchOpenIssueSignals(client, "acme", "app", [], { statusField, supportsIssueFields }))
+      .openReadyIssues;
 
   assert.equal(await readyCount("Work status"), 1);
   assert.equal(await readyCount("Stage"), 0);
   assert.equal(await readyCount("Stage"), 0);
   assert.equal(queries, 2, "unchanged settings reuse the cached signals");
+  assert.equal(await readyCount("Work status"), 1);
+  assert.equal(await readyCount("Work status", false), 0);
+  assert.equal(queries, 4, "changed field support reads the issues again");
 });
 
 test("resolvePrimaryCiWorkflowFile preserves active fallbackFile over PR-only required checks and resolves CI checks when fallback is absent", () => {
