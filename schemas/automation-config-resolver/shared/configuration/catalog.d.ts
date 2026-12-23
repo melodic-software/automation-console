@@ -3,6 +3,7 @@ export declare const CAPABILITY_TIERS: readonly CapabilityTier[];
 export declare const DEFAULT_CAPABILITY_TIER: CapabilityTier;
 export declare const CAPABILITY_TIER_RANK: Readonly<Record<CapabilityTier, number>>;
 export declare const EFFORT_ESCALATION: readonly EffortLevel[];
+export declare function higherEffort(escalation: EffortLevel | undefined, effort: EffortLevel | undefined): EffortLevel | undefined;
 export declare const PROVIDER_CREDENTIAL_ENV: Readonly<Record<ProviderId, string>>;
 export declare const HARNESS_PROVIDER_MAP: Readonly<Record<HarnessId, ProviderId>>;
 export declare const HARNESS_SET: ReadonlySet<HarnessId>;

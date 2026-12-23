@@ -68,16 +68,20 @@ test("loadAutomationConfig leaves the built-in prototype alone when a config nam
   }
 });
 
-test("loadAutomationConfig accepts the boolean-map form of checks.tools", () => {
-  const raw = { schemaVersion: 1, checks: { languages: ["go"], tools: { biome: true } } };
-  const resolved = loadAutomationConfig(raw);
-  assert.deepEqual(resolved.checks.languages, ["go"]);
-  assert.deepEqual(resolved.checks.tools, loadAutomationConfig({ schemaVersion: 1 }).checks.tools);
-  assert.deepEqual(raw.checks.tools, { biome: true });
+test("loadAutomationConfig reads checks.tools as a list and rejects a map of booleans", () => {
+  const listed = loadAutomationConfig({ schemaVersion: 1, checks: { tools: ["biome"] } });
+  assert.deepEqual(listed.checks.tools, ["biome"]);
 
   assert.throws(
-    () => loadAutomationConfig({ schemaVersion: 1, checks: { tools: { biome: "yes" } } }),
-    ConfigValidationError,
+    () => loadAutomationConfig({ schemaVersion: 1, checks: { tools: { biome: true } } }),
+    (error) => {
+      assert.ok(error instanceof ConfigValidationError);
+      assert.deepEqual(
+        error.rejections.map(({ path: at, code }) => [at, code]),
+        [["checks.tools", "broken-rule"]],
+      );
+      return true;
+    },
   );
 });
 

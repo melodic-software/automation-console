@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { EFFORT_ESCALATION } from "#automation-config/configuration";
+
 import {
   AGENT_RUN_STATUSES,
   ALLOWED_EFFECTS,
@@ -69,7 +71,7 @@ test("contract domain enums match mirrored v1 JSON schemas 1:1", () => {
   const automation = readMirroredSchema("automation.schema.json");
   const autoDefs = automation.$defs as Record<string, { enum: string[] }>;
   assert.deepEqual([...HARNESS_IDS], autoDefs.harnessId?.enum);
-  assert.deepEqual([...EFFORT_LEVELS], autoDefs.effort?.enum);
+  assert.deepEqual([...EFFORT_ESCALATION], autoDefs.effort?.enum);
   assert.deepEqual([...WORK_TYPES], autoDefs.workType?.enum);
   assert.deepEqual([...AUTH_MODES], autoDefs.authMode?.enum);
   assert.deepEqual([...SECRET_PROVIDERS], autoDefs.secretProvider?.enum);

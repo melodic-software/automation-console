@@ -1,58 +1,60 @@
-import { EFFORT_ESCALATION, HARNESS_SET, normalizeCapabilityTier, } from "./catalog.js";
+import { WORK_TYPES } from "../kernel/index.js";
+import { EFFORT_ESCALATION, HARNESS_SET, higherEffort, normalizeCapabilityTier, } from "./catalog.js";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING, } from "./defaults.js";
 import { parseArchitectureStageConfig, parseMutationTestingConfig, parseStageIncrementalConfig, pickStageExtensionPolicyFields, } from "./extension-stage-parsers.js";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.js";
 import { validateStageEscalation } from "./routing-policy.js";
 import { acceptedStageEntries, buildCanonicalExecutionStages, mergeStageMode, normalizeStageKey, resolveStageEnabledAndMode, } from "./stage-normalization.js";
-import { isPlainObject, readOptionalBoolean, readOptionalEnum, readOptionalPositiveInt, readOptionalString, readOptionalStringArray, } from "./validators.js";
-const EFFORT_SET = new Set(EFFORT_ESCALATION);
-const STAGE_MODES = new Set([
+import { DEFAULT_THEN_APPLIES, isPlainObject, readObject, readOptionalBoolean, readOptionalEnum, readOptionalEnumValue, readOptionalPositiveInt, readOptionalString, readOptionalStringArray, } from "./validators.js";
+const SPEC_VERIFY_MODES = [
     "off",
     "advisory",
     "enforcing",
+];
+const STAGE_MODES = [
+    ...SPEC_VERIFY_MODES,
     "deterministic",
     "tiered",
     "llm",
-]);
-function parseStageMode(raw, path, rejections) {
-    if (typeof raw !== "string") {
-        return undefined;
+];
+const WORK_TYPE_SPEC = {
+    allowed: WORK_TYPES,
+    label: "work type",
+    notAFix: DEFAULT_THEN_APPLIES,
+};
+const EFFORT_SPEC = {
+    allowed: EFFORT_ESCALATION,
+    label: "effort",
+    notAFix: DEFAULT_THEN_APPLIES,
+};
+function parseStageProfile(raw, base, legacyTier, path, rejections) {
+    if (raw === undefined && legacyTier === undefined) {
+        return base;
     }
-    if (STAGE_MODES.has(raw)) {
-        return raw;
+    const obj = raw === undefined ? {} : readObject(raw, path, "profile", rejections);
+    if (obj === undefined) {
+        return base;
     }
-    rejections.push({
-        path,
-        message: `Invalid stage mode "${raw}"`,
-        code: "invalid-enum",
-    });
-    return undefined;
-}
-function parseStageProfile(raw, fallbackTier, path, rejections) {
-    if (raw === undefined && fallbackTier === undefined) {
-        return undefined;
+    const tierRaw = readOptionalString(obj, "capabilityTier", path, rejections);
+    const capabilityTier = tierRaw === undefined ? legacyTier : normalizeCapabilityTier(tierRaw);
+    if (tierRaw !== undefined && capabilityTier === undefined) {
+        rejections.push({
+            path: `${path}.capabilityTier`,
+            message: "Invalid capability tier",
+            code: "invalid-enum",
+        });
     }
-    const obj = isPlainObject(raw) ? raw : {};
-    const tierRaw = readOptionalString(obj, "capabilityTier", path, rejections) ?? fallbackTier;
-    let capabilityTier;
-    if (tierRaw !== undefined) {
-        capabilityTier = normalizeCapabilityTier(tierRaw);
-        if (capabilityTier === undefined) {
-            rejections.push({
-                path: `${path}.capabilityTier`,
-                message: "Invalid capability tier",
-                code: "invalid-enum",
-            });
-        }
-    }
+    const workType = readOptionalEnumValue(obj.workType, `${path}.workType`, WORK_TYPE_SPEC, rejections);
     const workload = readOptionalString(obj, "workload", path, rejections);
     return {
+        ...base,
+        ...(workType === undefined ? {} : { workType }),
         ...(capabilityTier === undefined ? {} : { capabilityTier }),
         ...(workload === undefined ? {} : { workload }),
     };
 }
-export function parseSingleExecutionStage(stageId, rawStage, base, rejections) {
-    const path = `stages.${stageId}`;
+export function parseSingleExecutionStage(mapPath, stageId, rawStage, base, rejections) {
+    const path = `${mapPath}.${stageId}`;
     if (!isPlainObject(rawStage)) {
         rejections.push({
             path,
@@ -65,7 +67,9 @@ export function parseSingleExecutionStage(stageId, rawStage, base, rejections) {
         rawStage,
         base,
         path,
-        parseMode: parseStageMode,
+        allowedModes: normalizeStageKey(stageId) === "spec-verify"
+            ? SPEC_VERIFY_MODES
+            : STAGE_MODES,
         rejections,
     });
     const legacyTierRaw = readOptionalString(rawStage, "tier", path, rejections);
@@ -79,9 +83,9 @@ export function parseSingleExecutionStage(stageId, rawStage, base, rejections) {
             code: "invalid-enum",
         });
     }
-    const profile = parseStageProfile(rawStage.profile, legacyTier ?? base.profile?.capabilityTier, `${path}.profile`, rejections) ?? base.profile;
-    const effort = readOptionalEnum(rawStage, "effort", path, { allowed: EFFORT_SET, message: "Invalid effort" }, rejections) ?? base.effort;
-    const escalationEffort = readOptionalEnum(rawStage, "escalationEffort", path, { allowed: EFFORT_SET, message: "Invalid escalationEffort" }, rejections) ?? base.escalationEffort;
+    const profile = parseStageProfile(rawStage.profile, base.profile, legacyTier, `${path}.profile`, rejections);
+    const effort = readOptionalEnumValue(rawStage.effort, `${path}.effort`, EFFORT_SPEC, rejections) ?? base.effort;
+    const escalationEffort = higherEffort(readOptionalEnumValue(rawStage.escalationEffort, `${path}.escalationEffort`, EFFORT_SPEC, rejections) ?? base.escalationEffort, effort);
     const provider = readOptionalString(rawStage, "provider", path, rejections) ?? base.provider;
     const command = readOptionalStringArray(rawStage, "command", path, rejections) ??
         base.command;
@@ -154,7 +158,7 @@ export function parseStageConfigurations(rawStages, rejections, baseExecutionSta
         const canonicalId = normalizeStageKey(stageId);
         overridden.add(canonicalId);
         const baseExec = executionStages[canonicalId] ?? {};
-        const parsedExec = parseSingleExecutionStage(stageId, rawStage, baseExec, rejections);
+        const parsedExec = parseSingleExecutionStage("stages", stageId, rawStage, baseExec, rejections);
         validateStageEscalation(canonicalId, parsedExec, rejections);
         executionStages[canonicalId] = parsedExec;
         const prevPolicy = policyStages[canonicalId] ?? { enabled: true };

@@ -21,20 +21,6 @@ export const CONFIGURATION_SWITCH_DEFINITIONS = [
         invertedLegacyAliases: [],
     },
     {
-        canonicalName: "LOCAL_CODEX_RUNNER_ENABLED",
-        kind: "operational-toggle",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
-    {
-        canonicalName: "LOCAL_GEMINI_RUNNER_ENABLED",
-        kind: "operational-toggle",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
-    {
         canonicalName: "PR_REVIEW_DISABLED",
         kind: "kill-switch",
         defaultValue: false,
@@ -62,13 +48,6 @@ export const CONFIGURATION_SWITCH_DEFINITIONS = [
         legacyAliases: [],
         invertedLegacyAliases: [],
     },
-    {
-        canonicalName: "GOOGLE_PROVIDER_DISABLED",
-        kind: "kill-switch",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
 ];
 export const CONFIGURATION_SWITCH_NAMES = CONFIGURATION_SWITCH_DEFINITIONS.map((item) => item.canonicalName);
 function resolveSingleSwitch(definition, env) {
@@ -90,13 +69,10 @@ export function resolveEffectiveSwitches(env = {}) {
         automationLanesEnabled: values.get("AUTOMATION_LANES_ENABLED") ?? false,
         automationLanesRepoEnabled: values.get("AUTOMATION_LANES_REPO_ENABLED") ?? false,
         meteredApiKeysEnabled: values.get("METERED_API_KEYS_ENABLED") ?? false,
-        localCodexRunnerEnabled: values.get("LOCAL_CODEX_RUNNER_ENABLED") ?? false,
-        localGeminiRunnerEnabled: values.get("LOCAL_GEMINI_RUNNER_ENABLED") ?? false,
         prReviewDisabled: values.get("PR_REVIEW_DISABLED") ?? false,
         securityReviewDisabled: values.get("SECURITY_REVIEW_DISABLED") ?? false,
         anthropicProviderDisabled: values.get("ANTHROPIC_PROVIDER_DISABLED") ?? false,
         openaiProviderDisabled: values.get("OPENAI_PROVIDER_DISABLED") ?? false,
-        googleProviderDisabled: values.get("GOOGLE_PROVIDER_DISABLED") ?? false,
         resolvedFrom,
     };
 }

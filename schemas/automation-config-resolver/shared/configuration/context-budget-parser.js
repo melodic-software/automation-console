@@ -1,3 +1,4 @@
+import { DEFAULT_RATCHETS_FROM_POLICY } from "./defaults.js";
 import { isPlainObject, readOptionalPositiveInt } from "./validators.js";
 function parseExactContextBudgetEntry(key, entry, rejections) {
     const basePath = `checks.ratchets.contextBudgets.${key}`;
@@ -38,7 +39,7 @@ function parseExactContextBudgetEntry(key, entry, rejections) {
 }
 export function parseContextBudgets(raw, rejections) {
     if (raw === undefined)
-        return {};
+        return DEFAULT_RATCHETS_FROM_POLICY.contextBudgets;
     if (!isPlainObject(raw)) {
         rejections.push({
             path: "checks.ratchets.contextBudgets",

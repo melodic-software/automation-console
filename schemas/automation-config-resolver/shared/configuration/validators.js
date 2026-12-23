@@ -1,3 +1,4 @@
+import { isPlainObject, } from "../kernel/index.js";
 export const STATIC_ANALYSIS_MODES = new Set(["auto", "enforcing", "advisory"]);
 export class ConfigValidationError extends Error {
     rejections;
@@ -9,9 +10,7 @@ export class ConfigValidationError extends Error {
         this.rejections = rejections;
     }
 }
-export function isPlainObject(value) {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export { isPlainObject };
 export const unknownKeyMessage = (label, key, hint) => `Unknown ${label} "${key}"${hint === undefined ? "" : ` (${hint})`}. Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file`;
 export function rejectUnknownKeys(raw, allowed, pathPrefix, rejections, label = "configuration property") {
     for (const key of Object.keys(raw)) {
@@ -67,6 +66,35 @@ export function readOptionalEnum(obj, key, pathPrefix, spec, rejections) {
     });
     return undefined;
 }
+export const DEFAULT_THEN_APPLIES = "deleting the setting, because the default then applies";
+const describeFound = (value) => value === undefined ? "nothing" : JSON.stringify(value);
+export function readEnumValue(value, path, spec, rejections) {
+    const known = spec.allowed.find((item) => item === value);
+    if (known === undefined) {
+        rejections.push({
+            path,
+            message: `Invalid ${spec.label}: found ${describeFound(value)}. Fix: use one of ${spec.allowed.join(", ")}. Not a fix: ${spec.notAFix}`,
+            code: "invalid-enum",
+        });
+    }
+    return known;
+}
+export function readOptionalEnumValue(value, path, spec, rejections) {
+    return value === undefined
+        ? undefined
+        : readEnumValue(value, path, spec, rejections);
+}
+export function readObject(value, path, label, rejections) {
+    if (isPlainObject(value))
+        return value;
+    const found = Array.isArray(value) ? "a list" : describeFound(value);
+    rejections.push({
+        path,
+        message: `Expected ${label} to be an object, found ${found}. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply`,
+        code: "invalid-object",
+    });
+    return undefined;
+}
 export function readOptionalPositiveInt(obj, key, pathPrefix, rejections, min = 0) {
     const value = obj[key];
     if (value === undefined) {
@@ -82,7 +110,7 @@ export function readOptionalPositiveInt(obj, key, pathPrefix, rejections, min = 
     }
     return value;
 }
-export function readOptionalStringArray(obj, key, pathPrefix, rejections) {
+export function readOptionalStringArray(obj, key, pathPrefix, rejections, message = "Expected array of strings") {
     const value = obj[key];
     if (value === undefined) {
         return undefined;
@@ -90,12 +118,21 @@ export function readOptionalStringArray(obj, key, pathPrefix, rejections) {
     if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
         rejections.push({
             path: `${pathPrefix}.${key}`,
-            message: "Expected array of strings",
+            message,
             code: "invalid-string-array",
         });
         return undefined;
     }
     return value.map((item) => item.trim()).filter((item) => item.length > 0);
+}
+export function requireSchemaVersion(value, rejections) {
+    if (value === 1)
+        return;
+    rejections.push({
+        path: "schemaVersion",
+        message: `Expected "schemaVersion": 1, found ${describeFound(value)}. Fix: write the file as schemas/v1/automation.schema.json in melodic-software/ci-workflows describes and set "schemaVersion": 1. Not a fix: changing only the number while other settings follow another version`,
+        code: "invalid-schema-version",
+    });
 }
 export function validateRawRootObject(raw, rejections) {
     if (!isPlainObject(raw)) {
