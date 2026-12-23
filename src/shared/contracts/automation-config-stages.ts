@@ -22,8 +22,6 @@ import {
   type StageProfileConfig,
 } from "./automation-config-types.ts";
 import {
-  CAPABILITY_TIERS,
-  type CapabilityTier,
   EFFORT_LEVELS,
   type EffortLevel,
   HARNESS_IDS,
@@ -92,13 +90,6 @@ function parseStageProfile(
     });
     return baseProfile;
   }
-  const capTier =
-    readOptEnum(
-      readOptStr(rawProfile, "capabilityTier", `${path}.profile`, rejections),
-      CAPABILITY_TIERS,
-      `${path}.profile.capabilityTier`,
-      rejections,
-    ) ?? baseProfile?.capabilityTier;
   const workType =
     readOptEnum(
       readOptStr(rawProfile, "workType", `${path}.profile`, rejections),
@@ -109,7 +100,6 @@ function parseStageProfile(
   const workload =
     readOptStr(rawProfile, "workload", `${path}.profile`, rejections) ?? baseProfile?.workload;
   return {
-    ...(capTier === undefined ? {} : { capabilityTier: capTier as CapabilityTier }),
     ...(workType === undefined ? {} : { workType: workType as WorkType }),
     ...(workload === undefined ? {} : { workload }),
   };
@@ -178,8 +168,6 @@ function parseSingleStage(
 }
 
 interface ParsedExecutionFields {
-  readonly catalogRef: string;
-  readonly blockedCapabilityTiers: readonly CapabilityTier[];
   readonly defaultHarness: HarnessId;
   readonly harnesses: readonly HarnessId[];
   readonly mcpServers?: readonly McpServerConfig[] | undefined;
@@ -215,7 +203,6 @@ function parseExecutionObject(
   rejections: Rejection[],
 ): ParsedExecutionFields {
   const dExec = DEFAULT_AUTOMATION_CONFIG.execution;
-  const catalogRef = readOptStr(rawExec, "catalogRef", "execution", rejections) ?? dExec.catalogRef;
   const defaultHarness =
     readOptEnum(
       readOptStr(rawExec, "defaultHarness", "execution", rejections),
@@ -230,17 +217,6 @@ function parseExecutionObject(
       : hRaw
           .map((h) => readOptEnum(h, HARNESS_IDS, "execution.harnesses", rejections))
           .filter((h): h is HarnessId => h !== undefined);
-  const tiersObj = isPlainObject(rawExec.policy) ? rawExec.policy : rawExec;
-  const tierPath = isPlainObject(rawExec.policy) ? "execution.policy" : "execution";
-  const tiersRaw = readOptStrArr(tiersObj, "blockedCapabilityTiers", tierPath, rejections);
-  const blockedCapabilityTiers =
-    tiersRaw === undefined
-      ? dExec.blockedCapabilityTiers
-      : tiersRaw
-          .map((t) =>
-            readOptEnum(t, CAPABILITY_TIERS, `${tierPath}.blockedCapabilityTiers`, rejections),
-          )
-          .filter((t): t is CapabilityTier => t !== undefined);
   const mcpServers = parseMcpServers(rawExec.mcpServers, rejections);
   mergeStageMapEntries(rawExec.stageOverrides, executionStages, explicitExecStages, rejections);
   mergeStageMapEntries(rawExec.stages, executionStages, explicitExecStages, rejections);
@@ -251,8 +227,6 @@ function parseExecutionObject(
     }
   }
   return {
-    catalogRef,
-    blockedCapabilityTiers,
     defaultHarness,
     harnesses,
     ...(mcpServers === undefined ? {} : { mcpServers }),
@@ -311,8 +285,6 @@ export function parseExecutionAndStages(
   const executionStages: Record<string, StageExecutionConfig> = { ...DEFAULT_STAGE_ROUTING };
   const explicitExecStages = new Set<string>();
   let execFields: ParsedExecutionFields = {
-    catalogRef: dExec.catalogRef,
-    blockedCapabilityTiers: dExec.blockedCapabilityTiers,
     defaultHarness: dExec.defaultHarness,
     harnesses: dExec.harnesses,
     promptOverrides: {},

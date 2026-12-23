@@ -19,6 +19,7 @@ import {
   extractHarnessProblems,
   mergeHarnessProblemLists,
 } from "../../shared/harness-problems.ts";
+import { readModels } from "../../shared/kpi-types.ts";
 import type {
   ChangeRef,
   DeepLinkRef,
@@ -281,13 +282,7 @@ export function buildRunSummary(
     : null;
   const costObj = isPlainObject(resultObj?.cost) ? resultObj.cost : null;
   const metaCostObj = isPlainObject(latestMeta?.cost) ? latestMeta.cost : null;
-  const metaModels = Array.isArray(latestMeta?.models) ? latestMeta.models : null;
-  const fallbackModel =
-    typeof latestMeta?.model === "string"
-      ? latestMeta.model
-      : typeof metaModels?.[0] === "string"
-        ? metaModels[0]
-        : null;
+  const model = readModels(resultObj ?? {})[0] ?? readModels(latestMeta ?? {})[0] ?? null;
   const fallbackDurationMs =
     typeof latestMeta?.durationMs === "number"
       ? latestMeta.durationMs
@@ -349,7 +344,7 @@ export function buildRunSummary(
         : typeof latestMeta?.harness === "string"
           ? latestMeta.harness
           : null,
-    model: typeof resultObj?.model === "string" ? resultObj.model : fallbackModel,
+    model,
     recordedAt:
       typeof resultObj?.recordedAt === "string"
         ? resultObj.recordedAt

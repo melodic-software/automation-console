@@ -15,26 +15,22 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
 >({
   "work-triage": Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
     effort: "low",
     maxTurns: 25,
     escalateOn: ["uncertain"],
   }),
   exploration: Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
     effort: "medium",
     maxTurns: 25,
   }),
   research: Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "frontier" },
     effort: "high",
     maxTurns: 35,
   }),
   "work-implementation": Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "frontier" },
     effort: "high",
     maxTurns: 80,
     escalateOn: ["deterministic-failure"],
@@ -42,7 +38,6 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
   }),
   "code-review": Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
     effort: "medium",
     maxTurns: 35,
     mode: "enforcing",
@@ -50,7 +45,6 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
   }),
   "security-review": Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "frontier" },
     effort: "high",
     maxTurns: 40,
     mode: "enforcing",
@@ -58,7 +52,6 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
   }),
   "spec-verify": Object.freeze<StageExecutionConfig>({
     enabled: false,
-    profile: { capabilityTier: "balanced" },
     effort: "medium",
     mode: "enforcing",
     skipPaths: ["docs/**", "**/*.md"],
@@ -66,32 +59,27 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
   }),
   "pull-request-unblocking": Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
     effort: "medium",
     maxTurns: 60,
     escalateOn: ["deterministic-failure"],
   }),
   "code-simplification": Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
     effort: "medium",
     maxTurns: 45,
   }),
   "code-tidying": Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
     effort: "low",
     maxTurns: 35,
   }),
   "architecture-scanning": Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "frontier" },
     effort: "high",
     maxTurns: 30,
   }),
   "mutation-testing": Object.freeze<StageExecutionConfig>({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
     effort: "medium",
     maxTurns: 20,
   }),
@@ -136,8 +124,6 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig =
       },
     },
     execution: {
-      catalogRef: "standards/components/model-routing/catalog.json",
-      blockedCapabilityTiers: [],
       defaultHarness: "claude-code",
       harnesses: ["claude-code", "codex-cli", "gemini-cli"],
       stages: DEFAULT_STAGE_ROUTING,

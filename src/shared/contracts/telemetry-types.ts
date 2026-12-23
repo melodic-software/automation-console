@@ -6,7 +6,6 @@
 import type {
   AgentRunStatus,
   CanonicalTranscriptKind,
-  CapabilityTier,
   CostSource,
   EffortLevel,
   FailureClass,
@@ -33,7 +32,6 @@ export interface AutomationSpanAttributeInput {
   readonly harness: HarnessId;
   readonly provider: ProviderId | string;
   readonly workType: WorkType;
-  readonly capabilityTier: CapabilityTier;
   readonly routingEnforcement: RoutingEnforcement;
   readonly stopReason: StopReason;
   readonly status: AgentRunStatus;
@@ -174,7 +172,6 @@ export interface AgentExecutionCost {
 
 export interface AgentExecutionRouting {
   readonly workType: WorkType;
-  readonly capabilityTier: CapabilityTier;
   readonly effort?: EffortLevel | undefined;
   readonly enforcement: RoutingEnforcement;
   readonly catalogSha?: string | undefined;

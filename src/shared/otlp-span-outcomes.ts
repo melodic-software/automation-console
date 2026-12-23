@@ -230,8 +230,8 @@ function buildCandidateFromSpan(
   const costUsd = readAttrNonNegNum(attrs, "automation.cost_usd", "gen_ai.usage.cost_usd");
   const turns = readAttrNonNegNum(attrs, "automation.turns_used");
   const maxTurns = readAttrNonNegNum(attrs, "automation.max_turns");
-  const rawModel = readAttrStr(attrs, "gen_ai.request.model", "gen_ai.response.model");
-  const cleanModel = readNonPlaceholderStr(attrs, "gen_ai.request.model", "gen_ai.response.model");
+  const rawModel = readAttrStr(attrs, "gen_ai.response.model", "gen_ai.request.model");
+  const cleanModel = readNonPlaceholderStr(attrs, "gen_ai.response.model", "gen_ai.request.model");
   const models = cleanModel ? Object.freeze([cleanModel]) : undefined;
   const rawCred = readNonPlaceholderStr(
     attrs,

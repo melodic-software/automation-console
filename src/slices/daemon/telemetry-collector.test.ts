@@ -131,7 +131,6 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
         harness: "claude-code",
         provider: "anthropic",
         workType: "coding",
-        capabilityTier: "balanced",
         routingEnforcement: "catalog-enforced",
         stopReason: "completed",
         status: "pass",

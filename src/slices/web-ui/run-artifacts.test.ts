@@ -166,7 +166,8 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
       status: "pass",
       harness: "claude-code",
       provider: "anthropic",
-      model: "claude-sonnet-4-6",
+      model: "sonnet",
+      modelsUsed: ["claude-sonnet-exact"],
       routing: {
         workType: "review",
         capabilityTier: "balanced",
@@ -282,6 +283,7 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
     assert.equal(list.schemaVersion, 1);
     assert.equal(list.runs.length, 1);
     assert.equal(list.runs[0].runId, "run-901");
+    assert.equal(list.runs[0].model, "claude-sonnet-exact");
     assert.equal(list.runs[0].hasResult, true);
     assert.equal(list.runs[0].hasTranscript, true);
     assert.equal(list.runs[0].eventCount, 1);

@@ -462,6 +462,8 @@ test("live-cards.js ages stale active transitions, shortens Inspect button label
     const withHarness = liveCardsMod.buildInspectorResultSummary({
       status: "completed",
       stage: "code-review",
+      model: "sonnet",
+      modelsUsed: ["claude-sonnet-exact"],
       harnessProblemsCount: 2,
       harnessProblems: ["stale doc link", "tool exited 1"],
       discloseLimits: { maxTurns: true, timeoutMs: 60_000, notice: "1m cap" },
@@ -469,6 +471,7 @@ test("live-cards.js ages stale active transitions, shortens Inspect button label
     const harnessText = collectNodes(withHarness.summary)
       .map((n) => n.textContent)
       .join(" ");
+    assert.match(harnessText, /claude-sonnet-exact/u);
     assert.match(harnessText, /Harness problems/u);
     assert.match(harnessText, /2: stale doc link · tool exited 1/u);
     assert.match(harnessText, /Limit disclosure/u);

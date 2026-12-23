@@ -353,6 +353,37 @@ test("standalone OTLP resourceSpans with gen_ai.usage.* attributes rolls up toke
   });
 });
 
+test("a trace with both model fields counts under the model that answered, and an older trace under the requested one", () => {
+  const span = (runId: string, modelAttrs: readonly Record<string, unknown>[]) => {
+    const ctx = deriveTraceContext({ stage: "work", runId, runAttempt: 1 });
+    return buildRawOtlpRecord({
+      traceId: ctx.traceId,
+      spanId: ctx.spanId,
+      spanAttrs: [
+        otlpStr("automation.lane", "work-implementation"),
+        otlpStr("automation.stage", "work"),
+        otlpStr("automation.run_id", runId),
+        ...modelAttrs,
+        otlpDouble("automation.cost_usd", 0.5),
+      ],
+    });
+  };
+  const rollup = computeKpiRollup(
+    [
+      span("9835", [
+        otlpStr("gen_ai.request.model", "opus"),
+        otlpStr("gen_ai.response.model", "claude-opus-exact"),
+      ]),
+      span("9836", [otlpStr("gen_ai.request.model", "claude-opus-older")]),
+    ],
+    { generatedAt: "2026-12-18T10:10:00Z" },
+  );
+  assert.deepEqual(rollup.spendByModel, {
+    "claude-opus-exact": { costUsd: 0.5, runs: 1 },
+    "claude-opus-older": { costUsd: 0.5, runs: 1 },
+  });
+});
+
 test("parseTelemetryArtifactZip backfills missing costUsd from rollup.jsonl without double-counting when spans or outcomes already carry cost", () => {
   const ctx1 = deriveTraceContext({ stage: "work", runId: "9840", runAttempt: 1 });
   const spanWithoutCost = buildRawOtlpRecord({
@@ -533,7 +564,6 @@ test("cached metric-less lane-outcome + OTLP resourceSpans preserves turns/maxTu
         harness: "claude-code",
         provider: "anthropic",
         workType: "triage",
-        capabilityTier: "balanced",
         routingEnforcement: "catalog-enforced",
         stopReason: "completed",
         status: "pass",
