@@ -118,20 +118,17 @@ export interface UptimeStripOptions {
 function buildRedSlotIndices(slotCount: number, redSlots: number, incidents: number): Set<number> {
   const out = new Set<number>();
   if (redSlots <= 0) return out;
-  const clusters = Math.max(1, Math.min(redSlots, Math.max(1, Math.round(incidents))));
+  const clusters = Math.max(1, Math.min(redSlots, incidents));
   const baseSize = Math.floor(redSlots / clusters);
-  let remainder = redSlots % clusters;
+  const remainder = redSlots % clusters;
   const stride = slotCount / clusters;
   for (let c = 0; c < clusters; c += 1) {
-    const size = baseSize + (remainder > 0 ? 1 : 0);
-    if (remainder > 0) remainder -= 1;
+    const size = baseSize + (c < remainder ? 1 : 0);
     const start = Math.min(
       slotCount - size,
       Math.max(0, Math.round((c + 0.5) * stride - size / 2)),
     );
-    for (let k = 0; k < size; k += 1) {
-      out.add(Math.min(slotCount - 1, start + k));
-    }
+    for (let slot = start; slot < start + size; slot += 1) out.add(slot);
   }
   return out;
 }

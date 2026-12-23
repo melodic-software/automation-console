@@ -12,7 +12,7 @@ import type {
   SnapshotRunRecord,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
-import { asRecord, isExplicitTrue, optTrimmed, toStr } from "./coerce.ts";
+import { asRecord, collectRecords, isExplicitTrue, optTrimmed, toStr } from "./coerce.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 
 export function sanitizeBudgetState(raw: RateLimitBudgetState): RateLimitBudgetState {
@@ -76,8 +76,7 @@ function buildRecentRunHarnessExtras(
   };
 }
 
-function sanitizeSingleRecentRun(entry: unknown): SnapshotRunRecord | null {
-  const rec = asRecord(entry);
+function sanitizeSingleRecentRun(rec: Record<string, unknown>): SnapshotRunRecord | null {
   const runId = optTrimmed(rec.runId);
   if (!runId) return null;
   const repository = optTrimmed(rec.repository);
@@ -108,8 +107,7 @@ function sanitizeSingleRecentRun(entry: unknown): SnapshotRunRecord | null {
   });
 }
 
-function sanitizeHarnessProblemEntry(raw: unknown): HarnessProblemEntry | null {
-  const rec = asRecord(raw);
+function sanitizeHarnessProblemEntry(rec: Record<string, unknown>): HarnessProblemEntry | null {
   const problems = normalizeHarnessProblemList(rec.problems) ?? Object.freeze([]);
   const count = Math.max(problems.length, toFiniteNumber(rec.count));
   if (count <= 0) return null;
@@ -145,11 +143,7 @@ function sanitizeHarnessProblemsByRepo(
 export function sanitizeHarnessProblemsReport(raw: unknown): HarnessProblemsReport | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = asRecord(raw);
-  const entries: HarnessProblemEntry[] = [];
-  for (const item of Array.isArray(r.entries) ? r.entries : []) {
-    const entry = sanitizeHarnessProblemEntry(item);
-    if (entry) entries.push(entry);
-  }
+  const entries = collectRecords(r.entries, sanitizeHarnessProblemEntry);
   const entryTotal = entries.reduce((sum, item) => sum + item.count, 0);
   const totalProblems = Math.max(entryTotal, toFiniteNumber(r.totalProblems));
   if (totalProblems <= 0 && entries.length === 0) return undefined;
@@ -170,16 +164,10 @@ export function sanitizeHarnessProblemsReport(raw: unknown): HarnessProblemsRepo
     affectedRuns,
     affectedRepos,
     ...(byRepository ? { byRepository } : {}),
-    entries: Object.freeze(entries),
+    entries,
   });
 }
 
 export function sanitizeRecentRuns(raw: unknown): readonly SnapshotRunRecord[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: SnapshotRunRecord[] = [];
-  for (const entry of raw) {
-    const rec = sanitizeSingleRecentRun(entry);
-    if (rec) out.push(rec);
-  }
-  return Object.freeze(out);
+  return collectRecords(raw, sanitizeSingleRecentRun);
 }

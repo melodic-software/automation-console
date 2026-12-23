@@ -22,11 +22,14 @@ const UNIT_MIN: Readonly<Record<string, number>> = {
   y: 525_600,
 };
 
+const MAIN_RED_MAX_MIN = DOD_MAIN_RED_MAX_MS / 60_000;
+const E2E_P90_TARGET_MIN = DOD_E2E_P90_TARGET_MS / 60_000;
+
 const DOD_PCT_METER: Readonly<Record<string, readonly [number, number, "below" | "above"]>> = {
-  "pr-ci-reliability": [50, 15, "below"],
-  "merge-queue-health": [25, 5, "below"],
-  "github-token-peak": [100, 50, "below"],
-  "autonomous-merge-share": [100, 98, "above"],
+  "pr-ci-reliability": [50, DOD_PR_CI_FAIL_MAX * 100, "below"],
+  "merge-queue-health": [25, DOD_MQ_EVICTION_MAX * 100, "below"],
+  "github-token-peak": [100, DOD_TOKEN_PEAK_MAX * 100, "below"],
+  "autonomous-merge-share": [100, DOD_AUTONOMOUS_MERGE_MIN * 100, "above"],
 };
 
 function parseDurationMinutes(text: string): number | null {
@@ -39,7 +42,8 @@ function resolveCompositePctValue(item: DodKpiItem, max: number, target: number)
   let val = pctVal ? Number(pctVal) : null;
   if (item.id === "merge-queue-health") {
     const redMin = parseDurationMinutes(item.currentValue.split("/")[1] ?? "");
-    if (redMin !== null) val = Math.max(val ?? 0, Math.min(max, (redMin / 15) * target));
+    if (redMin !== null)
+      val = Math.max(val ?? 0, Math.min(max, (redMin / MAIN_RED_MAX_MIN) * target));
   } else if (item.id === "pr-ci-reliability") {
     const holds = /(\d+)\s+circular\s+holds?/iu.exec(item.currentValue)?.[1];
     if (holds && Number(holds) > 0)
@@ -55,8 +59,8 @@ export function renderDodBulletMeter(item: DodKpiItem): string {
   if (item.id === "e2e-lead-time") {
     cfg = [
       parseDurationMinutes(item.currentValue.split("/")[1] ?? item.currentValue),
-      360,
-      180,
+      2 * E2E_P90_TARGET_MIN,
+      E2E_P90_TARGET_MIN,
       "below",
     ];
   } else if (pct) {

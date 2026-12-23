@@ -12,7 +12,6 @@ import {
   renderMonitor,
   renderMonitorFragment,
   resolveHubRoute,
-  summarizeLifecycleStages,
 } from "./index.ts";
 
 const SHA = "abcdef0123456789abcdef0123456789abcdef01";
@@ -700,7 +699,7 @@ test("PR rows inspect the first run recorded for that repository and pull reques
   );
 });
 
-test("trace outcome filters and stage totals accept the same status aliases", () => {
+test("trace outcome filters accept trace-only status aliases", () => {
   const vm = buildHealthyViewModel();
   const [trace] = vm.snapshot.traces.traces;
   assert.ok(trace);
@@ -710,13 +709,6 @@ test("trace outcome filters and stage totals accept the same status aliases", ()
   );
   const traces = { ...vm.snapshot.traces, traces: [{ ...trace, spans }] };
   const patched = { ...vm, snapshot: { ...vm.snapshot, traces } };
-  const totals = summarizeLifecycleStages(
-    traces,
-    vm.snapshot.status,
-    vm.snapshot.bottlenecks.kpiRollup,
-  ).map((stage) => [stage.failureCount, stage.cancelledCount]);
-  assert.ok(totals.some(([failed]) => (failed ?? 0) > 0));
-  assert.ok(totals.some(([, cancelled]) => (cancelled ?? 0) > 0));
 
   const base = "view=diagnostics&tab=traces&repo=acme/alpha";
   const failed = renderMonitor(patched, new URLSearchParams(`${base}&filter=Failed`));
@@ -725,6 +717,33 @@ test("trace outcome filters and stage totals accept the same status aliases", ()
   const cancelled = renderMonitor(patched, new URLSearchParams(`${base}&filter=Cancelled`));
   assert.match(cancelled, /badge-neutral">Cancel</u);
   assert.doesNotMatch(cancelled, /badge-danger">Errored</u);
+});
+
+test("the live outcome strip and stage metrics count every status the trace list and run cards know", () => {
+  const vm = buildHealthyViewModel();
+  const [trace] = vm.snapshot.traces.traces;
+  const [span] = trace?.spans ?? [];
+  assert.ok(trace && span);
+  const statuses = ["errored", "cancel", "hold", "action_required"];
+  const { stages, snapshot } = buildDashboardViewModel({
+    ...vm.snapshot,
+    traces: {
+      ...vm.snapshot.traces,
+      traces: [
+        { ...trace, spans: statuses.map((status) => ({ ...span, spanId: status, status })) },
+      ],
+    },
+    recentRuns: statuses.map((status) => ({ runId: status, repository: "acme/alpha", status })),
+  });
+  const total = (key: "failureCount" | "cancelledCount") =>
+    stages.reduce((sum, stage) => sum + stage[key], 0);
+  assert.equal(total("failureCount"), 2);
+  assert.equal(total("cancelledCount"), 1);
+
+  const html = renderMonitor({ ...vm, snapshot }, new URLSearchParams("view=live"));
+  assert.match(html, /Waiting human 1</u);
+  assert.match(html, /Failed 2</u);
+  assert.match(html, /Cancelled 1</u);
 });
 
 test("overview reports the first collection cycle until a cycle completes", () => {

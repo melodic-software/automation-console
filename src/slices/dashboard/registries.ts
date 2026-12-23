@@ -1,3 +1,4 @@
+import { classifyRunStatus } from "../../shared/run-status.ts";
 import type { SnapshotRunRecord } from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderDiagnosticsHub } from "./diagnostics.ts";
@@ -18,17 +19,11 @@ import {
   renderPipelineWidget,
   renderSpendSummaryWidget,
 } from "./overview.ts";
-import { HUB_SUB_TABS, type Query } from "./query.ts";
-import type { HubDefinition, HubId, SubTabDefinition, WidgetDefinition } from "./registry-types.ts";
-import {
-  CANCELLED_STATUSES,
-  FAILURE_STATUSES,
-  SKIP_STATUSES,
-  SUCCESS_STATUSES,
-} from "./stage-taxonomy.ts";
+import type { Query } from "./query.ts";
+import type { HubDefinition, HubId, WidgetDefinition } from "./registry-types.ts";
 import { ACCENT_TOKENS } from "./styles/index.ts";
 import { HUB_LABELS } from "./ui-primitives.ts";
-import { alertsFor, inScope, renderPullsHub, renderReposHub } from "./work.ts";
+import { renderPullsHub, renderReposHub } from "./work.ts";
 
 export { ACCENT_TOKENS as ACCENT_REGISTRY, HUB_LABELS };
 
@@ -55,7 +50,6 @@ export const OVERVIEW_WIDGET_REGISTRY: readonly WidgetDefinition<Model>[] = Obje
     description: "Six exit criteria with pass, fail, and pending counts",
     defaultVisible: true,
     defaultOrder: 3,
-    dataSection: "dod-scorecard",
     render: renderDodStripWidget,
   }),
   Object.freeze({
@@ -64,7 +58,6 @@ export const OVERVIEW_WIDGET_REGISTRY: readonly WidgetDefinition<Model>[] = Obje
     description: "Total spend, metered vs OAuth split, and turn-limit waste",
     defaultVisible: true,
     defaultOrder: 4,
-    dataSection: "spend-waste",
     render: renderSpendSummaryWidget,
   }),
   Object.freeze({
@@ -84,44 +77,6 @@ export const OVERVIEW_WIDGET_REGISTRY: readonly WidgetDefinition<Model>[] = Obje
     render: renderActiveReposWidget,
   }),
 ]);
-
-function countScopedPulls(vm: Model, repo: string): number {
-  let total = 0;
-  for (const r of vm.snapshot.status.repositories) {
-    if (!repo || r.repository === repo) total += r.prCount;
-  }
-  return total;
-}
-
-const RUN_WAIT_STATUSES = new Set([
-  "waiting-human",
-  "waiting_human",
-  "action_required",
-  "action-required",
-  "needs-human",
-]);
-const RUN_ACTIVE_STATUSES = new Set([
-  "running",
-  "in_progress",
-  "in-progress",
-  "queued",
-  "pending",
-  "requested",
-  "waiting",
-]);
-
-function classifyRunStatus(
-  rawStatus: string | undefined,
-): "ok" | "wait" | "active" | "fail" | "skip" | "cancel" | "other" {
-  const st = (rawStatus ?? "").trim().toLowerCase();
-  if (SUCCESS_STATUSES.has(st)) return "ok";
-  if (RUN_WAIT_STATUSES.has(st)) return "wait";
-  if (RUN_ACTIVE_STATUSES.has(st)) return "active";
-  if (FAILURE_STATUSES.has(st)) return "fail";
-  if (SKIP_STATUSES.has(st)) return "skip";
-  if (CANCELLED_STATUSES.has(st)) return "cancel";
-  return "other";
-}
 
 function summarizeRecentRuns(runs: readonly SnapshotRunRecord[], repo: string): LiveOutcomeSummary {
   const counts = { ok: 0, active: 0, wait: 0, fail: 0, skip: 0, cancel: 0, other: 0 };
@@ -208,73 +163,48 @@ function defineHub(def: HubDefinition<Model>): HubDefinition<Model> {
   return Object.freeze(def);
 }
 
-function withBadgeCounts(
-  tabs: readonly SubTabDefinition[],
-  counts: Readonly<Record<string, SubTabDefinition<Model>["badgeCount"]>>,
-): readonly SubTabDefinition<Model>[] {
-  return Object.freeze(tabs.map((tab) => ({ ...tab, badgeCount: counts[tab.id] })));
-}
-
 export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
   defineHub({
     id: "overview",
     label: HUB_LABELS.overview,
-    shortLabel: "Overview",
     group: "workspace",
     iconSvgPath: getIconInnerSvg("overview"),
-    subTabs: HUB_SUB_TABS.overview,
     render: (vm, q) => renderOverviewHub(vm, q, OVERVIEW_WIDGET_REGISTRY),
   }),
   defineHub({
     id: "pulls",
     label: HUB_LABELS.pulls,
-    shortLabel: "PRs",
     group: "operations",
     iconSvgPath: getIconInnerSvg("pulls"),
-    subTabs: withBadgeCounts(HUB_SUB_TABS.pulls, {
-      pulls: (vm, q) => countScopedPulls(vm, q.repo),
-      alerts: (vm, q) => alertsFor(vm, q).length,
-    }),
     render: (vm, q, extras) => renderPullsHub(vm, q, extras),
   }),
   defineHub({
     id: "repositories",
     label: HUB_LABELS.repositories,
-    shortLabel: "Repos",
     group: "operations",
     iconSvgPath: getIconInnerSvg("repositories"),
-    subTabs: withBadgeCounts(HUB_SUB_TABS.repositories, {
-      repositories: (vm, q) =>
-        vm.snapshot.status.repositories.filter((r) => inScope(q, r.repository)).length,
-    }),
     render: (vm, q) => renderReposHub(vm, q),
   }),
   defineHub({
     id: "delivery",
     label: HUB_LABELS.delivery,
-    shortLabel: "Delivery",
     group: "analytics",
     iconSvgPath: getIconInnerSvg("delivery"),
-    subTabs: HUB_SUB_TABS.delivery,
     render: (vm, q) => renderDeliveryHub(vm, q),
   }),
   defineHub({
     id: "spend",
     label: HUB_LABELS.spend,
-    shortLabel: "Spend",
     group: "analytics",
     fleetOnly: true,
     iconSvgPath: getIconInnerSvg("spend"),
-    subTabs: HUB_SUB_TABS.spend,
     render: (vm, q) => renderSpendHub(vm, q),
   }),
   defineHub({
     id: "live",
     label: HUB_LABELS.live,
-    shortLabel: "Live",
     group: "operations",
     iconSvgPath: getIconInnerSvg("live"),
-    subTabs: HUB_SUB_TABS.live,
     render: (vm, q, extras) =>
       renderLiveConsoleSection(
         sortedRepositoryNames(vm),
@@ -286,10 +216,8 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
   defineHub({
     id: "diagnostics",
     label: HUB_LABELS.diagnostics,
-    shortLabel: "Diagnostics",
     group: "system",
     iconSvgPath: getIconInnerSvg("diagnostics"),
-    subTabs: HUB_SUB_TABS.diagnostics,
     render: (vm, q) => renderDiagnosticsHub(vm, q),
   }),
 ]);

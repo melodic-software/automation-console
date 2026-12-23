@@ -6,12 +6,16 @@ import type {
   HubId,
   MonitorQuery,
   SignalMode,
-  SubTabDefinition,
   ThemeMode,
 } from "./registry-types.ts";
 import { ACCENT_IDS } from "./styles/index.ts";
 
 export type Query = MonitorQuery;
+
+interface SubTabEntry {
+  readonly id: string;
+  readonly label: string;
+}
 
 interface ResolvedHubRoute {
   readonly hub: HubId;
@@ -51,40 +55,40 @@ const LEGACY_VIEW_MAP: Readonly<Record<string, ResolvedHubRoute>> = Object.freez
   sources: { hub: "diagnostics", tab: "sources" },
 });
 
-export const HUB_SUB_TABS: Readonly<Record<HubId, readonly SubTabDefinition[]>> = Object.freeze({
+export const HUB_SUB_TABS: Readonly<Record<HubId, readonly SubTabEntry[]>> = Object.freeze({
   overview: Object.freeze([]),
   pulls: Object.freeze([
-    { id: "pulls", label: "Pull requests", legacyView: "pulls" },
-    { id: "alerts", label: "Alerts", legacyView: "alerts" },
-    { id: "slow", label: "Slow checks", legacyView: "slow" },
-    { id: "main", label: "Main branch", legacyView: "main" },
+    Object.freeze({ id: "pulls", label: "Pull requests" }),
+    Object.freeze({ id: "alerts", label: "Alerts" }),
+    Object.freeze({ id: "slow", label: "Slow checks" }),
+    Object.freeze({ id: "main", label: "Main branch" }),
   ]),
   repositories: Object.freeze([
-    { id: "repositories", label: "Repositories", legacyView: "repositories" },
-    { id: "configuration", label: "Configuration", legacyView: "configuration" },
+    Object.freeze({ id: "repositories", label: "Repositories" }),
+    Object.freeze({ id: "configuration", label: "Configuration" }),
   ]),
   delivery: Object.freeze([
-    { id: "targets", label: "Exit targets", legacyView: "targets", fleetOnly: true },
-    { id: "activity", label: "Stage activity", legacyView: "activity" },
-    { id: "metrics", label: "KPI scorecard", legacyView: "metrics" },
-    { id: "devex", label: "DevEx & outer loop", legacyView: "devex" },
+    Object.freeze({ id: "targets", label: "Exit targets" }),
+    Object.freeze({ id: "activity", label: "Stage activity" }),
+    Object.freeze({ id: "metrics", label: "KPI scorecard" }),
+    Object.freeze({ id: "devex", label: "DevEx & outer loop" }),
   ]),
   spend: Object.freeze([
-    { id: "workflows", label: "By workflow", legacyView: "workflows", fleetOnly: true },
-    { id: "limits", label: "Turn limits", legacyView: "limits" },
-    { id: "models", label: "By model", legacyView: "models", fleetOnly: true },
-    { id: "credentials", label: "By credential", legacyView: "credentials", fleetOnly: true },
+    Object.freeze({ id: "workflows", label: "By workflow" }),
+    Object.freeze({ id: "limits", label: "Turn limits" }),
+    Object.freeze({ id: "models", label: "By model" }),
+    Object.freeze({ id: "credentials", label: "By credential" }),
   ]),
-  live: Object.freeze([{ id: "stream", label: "Live stream" }]),
+  live: Object.freeze([Object.freeze({ id: "stream", label: "Live stream" })]),
   diagnostics: Object.freeze([
-    { id: "collection", label: "Collection health", legacyView: "collection", fleetOnly: true },
-    { id: "traces", label: "Correlated traces", legacyView: "traces" },
-    { id: "worktrees", label: "Local worktrees", legacyView: "worktrees" },
-    { id: "sources", label: "Data sources", legacyView: "sources", fleetOnly: true },
+    Object.freeze({ id: "collection", label: "Collection health" }),
+    Object.freeze({ id: "traces", label: "Correlated traces" }),
+    Object.freeze({ id: "worktrees", label: "Local worktrees" }),
+    Object.freeze({ id: "sources", label: "Data sources" }),
   ]),
 });
 
-function defaultTabFor(hub: HubId): string {
+function defaultTabOf(hub: HubId): string {
   return HUB_SUB_TABS[hub][0]?.id ?? "";
 }
 
@@ -134,10 +138,8 @@ export function resolveHubRoute(
   const key = (viewParam ?? "overview").trim().toLowerCase();
   const mapped = ownValue(LEGACY_VIEW_MAP, key) ?? { hub: "overview", tab: "" };
   const explicitTab = (tabParam ?? "").trim().toLowerCase();
-  if (HUB_SUB_TABS[mapped.hub].some((tab) => tab.id === explicitTab)) {
-    return { hub: mapped.hub, tab: explicitTab };
-  }
-  return { hub: mapped.hub, tab: mapped.tab || defaultTabFor(mapped.hub) };
+  const isValidTab = HUB_SUB_TABS[mapped.hub].some((tab) => tab.id === explicitTab);
+  return isValidTab ? { hub: mapped.hub, tab: explicitTab } : mapped;
 }
 
 export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "auto"): Query {
@@ -174,8 +176,7 @@ export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "
 function serializeEntries(q: Query): [string, string][] {
   const out: [string, string][] = [];
   if (q.hub !== DEFAULTS.hub) out.push(["view", q.hub]);
-  const defaultTab = defaultTabFor(q.hub);
-  if (q.tab && q.tab !== defaultTab) out.push(["tab", q.tab]);
+  if (q.tab && q.tab !== defaultTabOf(q.hub)) out.push(["tab", q.tab]);
   if (q.repo) out.push(["repo", q.repo]);
   if (q.q) out.push(["q", q.q]);
   if (q.filter) out.push(["filter", q.filter]);
@@ -201,7 +202,7 @@ export function url(q: Query, patch: Partial<Query> = {}): string {
 }
 
 export function rawTarget(q: Query, hub: HubId, patch: Partial<Query> = {}): string {
-  const tab = patch.tab ?? defaultTabFor(hub);
+  const tab = patch.tab ?? defaultTabOf(hub);
   return rawUrl(q, {
     hub,
     view: hub,
@@ -223,7 +224,7 @@ export function target(q: Query, hub: HubId, patch: Partial<Query> = {}): string
 export function hidden(q: Query, exclude: readonly (keyof Query)[]): string {
   const skip = new Set<string>(exclude);
   return serializeEntries(q)
-    .filter(([k]) => !skip.has(k === "view" ? "hub" : k) && !skip.has(k))
+    .filter(([k]) => !skip.has(k))
     .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`)
     .join("");
 }

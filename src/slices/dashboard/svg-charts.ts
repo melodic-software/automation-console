@@ -93,8 +93,8 @@ function resolveSparklineScale(
   fmt: (value: number) => string,
   hasCustomFormatter: boolean,
 ): SparklineScale {
-  const min = clean.reduce((lowest, value) => Math.min(lowest, value), Number.POSITIVE_INFINITY);
-  const max = clean.reduce((highest, value) => Math.max(highest, value), Number.NEGATIVE_INFINITY);
+  const min = clean.reduce((low, value) => Math.min(low, value), Number.POSITIVE_INFINITY);
+  const max = clean.reduce((high, value) => Math.max(high, value), Number.NEGATIVE_INFINITY);
   const latest = clean.at(-1) ?? min;
   const span = max - min;
   const rawMinText = fmt(min);

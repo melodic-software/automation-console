@@ -154,6 +154,12 @@ test("svg-charts.ts and micro-viz.ts produce collision-free IDs, honest scales, 
   assert.match(durSpark, /min 51\.7m/u);
   assert.match(durSpark, /max 58\.0m/u);
 
+  const longSpark = renderSparklineSvg(
+    Array.from({ length: 200_000 }, (_, index) => index),
+    { ariaLabel: "Stage durations" },
+  );
+  assert.match(longSpark, /200000 samples, min 0, max 199999, latest 199999/u);
+
   const meter = renderMeterBarSvg(0.65, { tone: "info", ariaLabel: "Coverage" });
   assert.match(meter, /<clipPath id="meter-clip-/u);
   assert.match(meter, /clip-path="url\(#meter-clip-/u);
@@ -221,12 +227,6 @@ test("svg-charts.ts and micro-viz.ts produce collision-free IDs, honest scales, 
   assert.match(uptime, /99\.40% green/u);
   assert.match(cap, /5 of 4 \(125%\)/u);
   assert.match(dist, /badge-info/u);
-});
-
-test("renderSparklineSvg scales a series with 150,000 samples", () => {
-  const values = Array.from({ length: 150_000 }, (_, i) => i + 1);
-  const svg = renderSparklineSvg(values, { ariaLabel: "Durations" });
-  assert.match(svg, /150000 samples, min 1, max 150000, latest 150000/u);
 });
 
 test("renderDodBulletMeter plots ready issues plus high alerts so 0 ready / 2 high alerts shows failing value 2", () => {

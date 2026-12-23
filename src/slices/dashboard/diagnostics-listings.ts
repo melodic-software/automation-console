@@ -1,3 +1,4 @@
+import { classifyRunStatus, type RunStatusKind } from "../../shared/run-status.ts";
 import type {
   CorrelatedTraceTimeline,
   TraceSpanNode,
@@ -11,27 +12,15 @@ import { renderProportionalBarSvg } from "./micro-viz.ts";
 import { type Query, target } from "./query.ts";
 import { badge, type Listing, type Row, rawCell } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
-import {
-  CANCELLED_STATUSES,
-  FAILURE_STATUSES,
-  SKIP_STATUSES,
-  SUCCESS_STATUSES,
-} from "./stage-taxonomy.ts";
 
-function normalizeTraceOutcomeLabel(status: string): string {
-  const lower = status.trim().toLowerCase();
-  if (SUCCESS_STATUSES.has(lower)) return "Success";
-  if (FAILURE_STATUSES.has(lower)) return "Failed";
-  if (SKIP_STATUSES.has(lower)) return "Skipped";
-  if (CANCELLED_STATUSES.has(lower)) return "Cancelled";
-  return statusBadgeLabel(status);
-}
-
-function spanTone(status: string): MetricTone {
-  const lower = status.trim().toLowerCase();
-  if (FAILURE_STATUSES.has(lower)) return "danger";
-  return SUCCESS_STATUSES.has(lower) ? "ok" : "neutral";
-}
+const TRACE_OUTCOMES: Partial<
+  Record<RunStatusKind, { readonly label: string; readonly tone: MetricTone }>
+> = {
+  ok: { label: "Success", tone: "ok" },
+  fail: { label: "Failed", tone: "danger" },
+  skip: { label: "Skipped", tone: "neutral" },
+  cancel: { label: "Cancelled", tone: "neutral" },
+};
 
 function formatSpanLabel(name: string, lane: string, stage: string): string {
   const trimmed = name.trim();
@@ -57,8 +46,9 @@ function buildTraceSpanRow(
   const entity = entityKind && entityId ? `${entityKind} #${entityId}` : "Not recorded";
   const label = formatSpanLabel(s.name, s.lane, s.stage);
   const outcomeLabel = statusBadgeLabel(s.status);
-  const outcomeFilter = normalizeTraceOutcomeLabel(s.status);
-  const tone = spanTone(s.status);
+  const outcome = TRACE_OUTCOMES[classifyRunStatus(s.status)];
+  const outcomeFilter = outcome?.label ?? outcomeLabel;
+  const tone = outcome?.tone ?? "neutral";
   const inspectRepoAttr = assigned ? ` data-inspect-repo="${esc(assigned)}"` : "";
   const inspectBtn = s.runId
     ? `<button type="button" class="btn btn-secondary btn-sm" data-inspect-run="${esc(s.runId)}"${inspectRepoAttr} data-inspect-mode="transcript">Inspect</button>`
@@ -114,16 +104,17 @@ export function tracesListing(vm: Model, q: Query): Listing {
   }[] = [];
   const data = vm.snapshot.traces.traces;
   let unattributed = 0;
+  let maxDurationMs = 1;
   for (const trace of data) {
     for (const span of trace.spans) {
       const assigned = attributedRepository(vm, trace, span);
       if (!assigned) unattributed++;
       if (!q.repo || assigned === q.repo) {
         entries.push({ trace, span, assigned });
+        maxDurationMs = Math.max(maxDurationMs, span.durationMs ?? 0);
       }
     }
   }
-  const maxDurationMs = Math.max(1, ...entries.map((entry) => entry.span.durationMs ?? 0));
   const rows = entries
     .map((entry) => buildTraceSpanRow(q, entry.trace, entry.span, entry.assigned, maxDurationMs))
     .sort((a, b) => String(b.fields.Recorded).localeCompare(String(a.fields.Recorded)));
