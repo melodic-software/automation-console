@@ -221,7 +221,6 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     const cutoffMs = ctx.cutoff?.ms ?? null;
 
     let closedPrsFailed = false;
-    let runsFailed = false;
     const [artifactData, rawPrEvents] = await Promise.all([
       collectRepoArtifactsBatch({
         client,
@@ -272,11 +271,8 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       artifactFailedSpanRunIds: collectFailedSpanRunIds(artifactData.records),
       observedAt: ctx.input.observedAt,
       jobTimingFetcher,
-      onWarning: (r, msg) => {
-        runsFailed = true;
-        onWarning?.(r, msg);
-      },
       ...compactObject({
+        onWarning,
         defaultBranch: target.defaultBranch || undefined,
         snapshot,
         convention,
@@ -296,7 +292,13 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         rawRuns: freshRuns.rawRuns,
         releaseWindowStartMs: freshRuns.releaseWindowStartMs,
       },
-      runsFailed && freshRuns.rawRuns.length === 0,
+      freshRuns.generalFailed,
+    );
+    const mainEvents = carryForward.resolveMainEvents(
+      repoKey,
+      freshRuns.mainEvents,
+      freshRuns.mainFailed,
+      freshRuns.generalFailed,
     );
     const { runEvents, runTimingById, rawRuns, releaseWindowStartMs } = resolvedRuns;
     backfillCachedArtifactEntries(
@@ -315,7 +317,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       releaseWindowStartMs,
       observedAt: ctx.input.observedAt,
     });
-    return [...enriched, ...runEvents, ...devexPrEvents];
+    return [...enriched, ...runEvents, ...mainEvents, ...devexPrEvents];
   }
 
   async function collectCycle(

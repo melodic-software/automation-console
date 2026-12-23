@@ -73,8 +73,7 @@ export function backfillCachedArtifactEntries(
   }
 }
 
-export interface RepoTelemetryCarryForward {
-  readonly prEvents: readonly Record<string, unknown>[];
+export interface RepoRunTelemetry {
   readonly runEvents: readonly Record<string, unknown>[];
   readonly rawRuns: readonly Record<string, unknown>[];
   readonly runTimingById: ReadonlyMap<string, WorkflowRunTiming>;
@@ -88,30 +87,46 @@ export interface RepoTelemetryCarryForward {
  */
 export function createRepoTelemetryCarryForward() {
   const closedPrsByRepo = new Map<string, readonly Record<string, unknown>[]>();
-  const runsByRepo = new Map<string, Omit<RepoTelemetryCarryForward, "prEvents">>();
+  const runsByRepo = new Map<string, RepoRunTelemetry>();
+  const mainEventsByRepo = new Map<string, readonly Record<string, unknown>[]>();
 
   return Object.freeze({
+    /** A failed collection may be partial, so fresh PRs override their stored records. */
     resolveClosedPrs(
       repoKey: string,
       fresh: readonly Record<string, unknown>[],
       failed: boolean,
     ): readonly Record<string, unknown>[] {
-      if (!failed) {
-        closedPrsByRepo.set(repoKey, Object.freeze([...fresh]));
-        return fresh;
-      }
-      return closedPrsByRepo.get(repoKey) ?? fresh;
+      const freshPrNumbers = new Set(fresh.map((ev) => ev.prNumber));
+      const retained = failed
+        ? (closedPrsByRepo.get(repoKey) ?? []).filter((ev) => !freshPrNumbers.has(ev.prNumber))
+        : [];
+      const resolved = Object.freeze([...fresh, ...retained]);
+      closedPrsByRepo.set(repoKey, resolved);
+      return resolved;
     },
-    resolveRuns(
-      repoKey: string,
-      fresh: Omit<RepoTelemetryCarryForward, "prEvents">,
-      failed: boolean,
-    ): Omit<RepoTelemetryCarryForward, "prEvents"> {
+    resolveRuns(repoKey: string, fresh: RepoRunTelemetry, failed: boolean): RepoRunTelemetry {
       if (!failed) {
         runsByRepo.set(repoKey, fresh);
         return fresh;
       }
       return runsByRepo.get(repoKey) ?? fresh;
+    },
+    /**
+     * Stored main-branch events replace fresh ones only when `carry` is set; a failed
+     * fetch is never stored.
+     */
+    resolveMainEvents(
+      repoKey: string,
+      fresh: readonly Record<string, unknown>[],
+      failed: boolean,
+      carry: boolean,
+    ): readonly Record<string, unknown>[] {
+      if (!failed) {
+        mainEventsByRepo.set(repoKey, fresh);
+        return fresh;
+      }
+      return carry ? (mainEventsByRepo.get(repoKey) ?? fresh) : fresh;
     },
   });
 }
