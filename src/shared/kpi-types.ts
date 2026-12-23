@@ -205,6 +205,21 @@ export function roundUsd(value: number): number {
   return Math.round(value * 1_000_000) / 1_000_000;
 }
 
+export function ratio(numerator: number, denominator: number): number {
+  if (denominator <= 0) return 0;
+  return Math.round((numerator / denominator) * 10_000) / 10_000;
+}
+
+export function maxOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let best = values[0] as number;
+  for (let i = 1; i < values.length; i += 1) {
+    const v = values[i] as number;
+    if (v > best) best = v;
+  }
+  return best;
+}
+
 /**
  * Sanitize a credential secret or role name so raw token values are stripped.
  */

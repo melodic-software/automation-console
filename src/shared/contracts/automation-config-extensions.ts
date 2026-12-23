@@ -5,23 +5,25 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { compactObject } from "../guards.ts";
 import {
   type CustomCheckConfig,
-  isPlainObject,
+  expectObject,
   type McpServerConfig,
   type MutationCheckConfig,
   type MutationPartitionRule,
   type Rejection,
+  readBoundedInt,
   readOptBool,
   readOptEnum,
-  readOptInt,
+  readOptEnumField,
   readOptStr,
   readOptStrArr,
   type StageExecutionConfig,
   type StatefulVerificationConfig,
 } from "./automation-config-types.ts";
+import { KEBAB_CASE_PATTERN } from "./domain-values.ts";
 
-const KEBAB_CASE_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 const ENV_SECRET_REF_RE = /^[A-Z][A-Z0-9_]*$/u;
 const CUSTOM_CHECK_MODES = ["advisory", "enforcing"] as const;
 const STATEFUL_MODES = ["tui", "web", "api"] as const;
@@ -31,25 +33,6 @@ function pushMissing(rejections: Rejection[], path: string, field: string): void
   rejections.push({ path, message: `Missing required "${field}"`, code: "missing-required-field" });
 }
 
-function readBoundedInt(
-  obj: Readonly<Record<string, unknown>>,
-  key: string,
-  pathPrefix: string,
-  rejections: Rejection[],
-  bounds: { readonly min: number; readonly max: number },
-): number | undefined {
-  const val = readOptInt(obj, key, pathPrefix, rejections, bounds.min);
-  if (val !== undefined && val > bounds.max) {
-    rejections.push({
-      path: `${pathPrefix}.${key}`,
-      message: `Expected integer <= ${bounds.max}`,
-      code: "invalid-integer",
-    });
-    return undefined;
-  }
-  return val;
-}
-
 function readRequiredStr(
   obj: Readonly<Record<string, unknown>>,
   key: string,
@@ -57,7 +40,7 @@ function readRequiredStr(
   rejections: Rejection[],
   pattern?: RegExp,
 ): string | undefined {
-  if (!(key in obj) || obj[key] === undefined) {
+  if (obj[key] === undefined) {
     pushMissing(rejections, `${pathPrefix}.${key}`, key);
     return undefined;
   }
@@ -79,8 +62,8 @@ function readRawStringArray(
   pathPrefix: string,
   rejections: Rejection[],
 ): readonly string[] | undefined {
-  if (!(key in obj) || obj[key] === undefined) return undefined;
   const val = obj[key];
+  if (val === undefined) return undefined;
   if (!Array.isArray(val) || val.some((item) => typeof item !== "string")) {
     rejections.push({
       path: `${pathPrefix}.${key}`,
@@ -97,11 +80,8 @@ function parseMutationPartitionRule(
   pathPrefix: string,
   rejections: Rejection[],
 ): MutationPartitionRule | null {
-  if (!isPlainObject(raw)) {
-    rejections.push({ path: pathPrefix, message: "Expected object", code: "invalid-object" });
-    return null;
-  }
-  if (!("paths" in raw) || raw.paths === undefined) {
+  if (!expectObject(raw, pathPrefix, rejections)) return null;
+  if (raw.paths === undefined) {
     pushMissing(rejections, `${pathPrefix}.paths`, "paths");
     return null;
   }
@@ -120,12 +100,14 @@ function parseMutationPartitionRule(
     max: 500,
   });
   return Object.freeze({
-    ...(name === undefined ? {} : { name }),
-    paths: Object.freeze([...paths]),
-    ...(excludePaths === undefined ? {} : { excludePaths: Object.freeze([...excludePaths]) }),
-    ...(setupCommand === undefined ? {} : { setupCommand }),
-    ...(coveringTestCommand === undefined ? {} : { coveringTestCommand }),
-    ...(maxMutants === undefined ? {} : { maxMutants }),
+    ...compactObject({ name }),
+    paths: Object.freeze(paths),
+    ...compactObject({
+      excludePaths: Object.freeze(excludePaths),
+      setupCommand,
+      coveringTestCommand,
+      maxMutants,
+    }),
   });
 }
 
@@ -155,10 +137,7 @@ export function parseMutationCheckConfig(
   rejections: Rejection[],
 ): MutationCheckConfig | undefined {
   if (raw === undefined) return undefined;
-  if (!isPlainObject(raw)) {
-    rejections.push({ path: pathPrefix, message: "Expected object", code: "invalid-object" });
-    return undefined;
-  }
+  if (!expectObject(raw, pathPrefix, rejections)) return undefined;
   const setupCommand = readOptStr(raw, "setupCommand", pathPrefix, rejections);
   const coveringTestCommand = readOptStr(raw, "coveringTestCommand", pathPrefix, rejections);
   const mutateGlobs = readOptStrArr(raw, "mutateGlobs", pathPrefix, rejections);
@@ -184,16 +163,18 @@ export function parseMutationCheckConfig(
     min: 1000,
     max: 1_800_000,
   });
-  return Object.freeze({
-    ...(setupCommand === undefined ? {} : { setupCommand }),
-    ...(coveringTestCommand === undefined ? {} : { coveringTestCommand }),
-    ...(mutateGlobs === undefined ? {} : { mutateGlobs: Object.freeze([...mutateGlobs]) }),
-    ...(excludePaths === undefined ? {} : { excludePaths: Object.freeze([...excludePaths]) }),
-    ...(partitionRules === undefined ? {} : { partitionRules }),
-    ...(maxMutants === undefined ? {} : { maxMutants }),
-    ...(maxMutantsPerPartition === undefined ? {} : { maxMutantsPerPartition }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-  });
+  return Object.freeze(
+    compactObject({
+      setupCommand,
+      coveringTestCommand,
+      mutateGlobs: Object.freeze(mutateGlobs),
+      excludePaths: Object.freeze(excludePaths),
+      partitionRules,
+      maxMutants,
+      maxMutantsPerPartition,
+      timeoutMs,
+    }),
+  );
 }
 
 function parseSingleCustomCheck(
@@ -201,25 +182,16 @@ function parseSingleCustomCheck(
   pathPrefix: string,
   rejections: Rejection[],
 ): CustomCheckConfig | null {
-  if (!isPlainObject(raw)) {
-    rejections.push({ path: pathPrefix, message: "Expected object", code: "invalid-object" });
-    return null;
-  }
-  const id = readRequiredStr(raw, "id", pathPrefix, rejections, KEBAB_CASE_RE);
+  if (!expectObject(raw, pathPrefix, rejections)) return null;
+  const id = readRequiredStr(raw, "id", pathPrefix, rejections, KEBAB_CASE_PATTERN);
   const command = readRequiredStr(raw, "command", pathPrefix, rejections);
-  const mode = readOptEnum(
-    readOptStr(raw, "mode", pathPrefix, rejections),
-    CUSTOM_CHECK_MODES,
-    `${pathPrefix}.mode`,
-    rejections,
-  );
+  const mode = readOptEnumField(raw, "mode", CUSTOM_CHECK_MODES, pathPrefix, rejections);
   const paths = readOptStrArr(raw, "paths", pathPrefix, rejections);
   if (id === undefined || command === undefined) return null;
   return Object.freeze({
     id,
     command,
-    ...(mode === undefined ? {} : { mode }),
-    ...(paths === undefined ? {} : { paths: Object.freeze([...paths]) }),
+    ...compactObject({ mode, paths: Object.freeze(paths) }),
   });
 }
 
@@ -240,10 +212,7 @@ export function parseStatefulVerification(
 ): StatefulVerificationConfig | undefined {
   if (raw === undefined) return undefined;
   const p = "checks.statefulVerification";
-  if (!isPlainObject(raw)) {
-    rejections.push({ path: p, message: "Expected object", code: "invalid-object" });
-    return undefined;
-  }
+  if (!expectObject(raw, p, rejections)) return undefined;
   const command = readRequiredStr(raw, "command", p, rejections);
   const mode = readOptEnum(
     readRequiredStr(raw, "mode", p, rejections),
@@ -261,11 +230,8 @@ function parseSingleMcpServer(
   pathPrefix: string,
   rejections: Rejection[],
 ): McpServerConfig | null {
-  if (!isPlainObject(raw)) {
-    rejections.push({ path: pathPrefix, message: "Expected object", code: "invalid-object" });
-    return null;
-  }
-  const name = readRequiredStr(raw, "name", pathPrefix, rejections, KEBAB_CASE_RE);
+  if (!expectObject(raw, pathPrefix, rejections)) return null;
+  const name = readRequiredStr(raw, "name", pathPrefix, rejections, KEBAB_CASE_PATTERN);
   const transport = readOptEnum(
     readRequiredStr(raw, "transport", pathPrefix, rejections),
     MCP_TRANSPORTS,
@@ -290,11 +256,13 @@ function parseSingleMcpServer(
   return Object.freeze({
     name,
     transport,
-    ...(command === undefined ? {} : { command }),
-    ...(args === undefined ? {} : { args }),
-    ...(url === undefined ? {} : { url }),
-    ...(envSecretRefs === undefined ? {} : { envSecretRefs: Object.freeze([...envSecretRefs]) }),
-    ...(allowedStages === undefined ? {} : { allowedStages: Object.freeze([...allowedStages]) }),
+    ...compactObject({
+      command,
+      args,
+      url,
+      envSecretRefs: Object.freeze(envSecretRefs),
+      allowedStages: Object.freeze(allowedStages),
+    }),
   });
 }
 
@@ -359,7 +327,7 @@ export function parseSpecializedStageFields(
         min: 1,
         max: 365,
       }),
-      labels: labels === undefined ? undefined : Object.freeze([...labels]),
+      labels: Object.freeze(labels),
       telemetrySummaryEnabled: readOptBool(
         rawStage,
         "telemetrySummaryEnabled",

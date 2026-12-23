@@ -7,13 +7,12 @@ import { renderKpiRollupMarkdown } from "./kpi-rollup-format.ts";
 import {
   createRollupState,
   finalizeRunnerBilling,
-  ratio,
   recordAuxiliaryEvent,
   recordOutcomeRun,
   recordPerfBudgets,
 } from "./kpi-rollup-state.ts";
 import type { ComputedKpiRollup } from "./kpi-types.ts";
-import { roundUsd } from "./kpi-types.ts";
+import { maxOf, ratio, roundUsd } from "./kpi-types.ts";
 import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
 
 export { renderKpiRollupMarkdown };
@@ -26,16 +25,6 @@ function minOf(values: readonly number[]): number | null {
   for (let i = 1; i < values.length; i += 1) {
     const v = values[i] as number;
     if (v < best) best = v;
-  }
-  return best;
-}
-
-function maxOf(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  let best = values[0] as number;
-  for (let i = 1; i < values.length; i += 1) {
-    const v = values[i] as number;
-    if (v > best) best = v;
   }
   return best;
 }
@@ -84,13 +73,10 @@ export function computeKpiRollup(
 
   recordPerfBudgets(state, normalizedEvents, perfBudgetMs);
 
-  const avgUtilization =
-    state.slotUtilizations.length === 0
-      ? 0
-      : Math.round(
-          (state.slotUtilizations.reduce((a, b) => a + b, 0) / state.slotUtilizations.length) *
-            10_000,
-        ) / 10_000;
+  const avgUtilization = ratio(
+    state.slotUtilizations.reduce((a, b) => a + b, 0),
+    state.slotUtilizations.length,
+  );
 
   const totalRuns = state.seenRunKeys.size + state.anonymousRuns;
   const repeatRuns = state.repeatedRunKeys.size + state.anonymousRepeatRuns;

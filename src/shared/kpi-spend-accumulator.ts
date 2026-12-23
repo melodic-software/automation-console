@@ -19,6 +19,7 @@ import {
   type SpendRecordMetrics,
   sanitizeClosedTokenKey,
 } from "./kpi-types.ts";
+import { readTrimmedStr } from "./telemetry-usage.ts";
 
 interface MutableCategoryBucket {
   costUsd: number;
@@ -76,14 +77,10 @@ function resolveSpendLane(ev: Record<string, unknown>): {
   readonly lane: string;
   readonly stage: string;
 } {
-  const stage = typeof ev.stage === "string" ? ev.stage.trim() : "";
-  if (typeof ev.lane === "string" && ev.lane.trim() !== "") {
-    return { lane: ev.lane.trim(), stage };
-  }
-  if (typeof ev.capability === "string" && ev.capability.trim() !== "") {
-    return { lane: ev.capability.trim(), stage };
-  }
-  return { lane: stage === "" ? "unknown" : stage, stage };
+  return {
+    lane: readTrimmedStr(ev.lane, ev.capability, ev.stage) ?? "unknown",
+    stage: readTrimmedStr(ev.stage) ?? "",
+  };
 }
 
 function readEventFlags(ev: Record<string, unknown>, metrics: SpendRecordMetrics): EventFlags {
@@ -200,6 +197,7 @@ export function createSpendBreakdownAccumulator() {
     evals: emptyCategoryBucket(),
     maintenance: emptyCategoryBucket(),
   };
+  const inferredCategories = new Map<string, KpiSpendCategory>();
   const lanes = new Map<string, MutableLaneBucket>();
   const credentials = new Map<string, { costUsd: number; runs: number; handoffs: number }>();
   const models = new Map<string, { costUsd: number; runs: number }>();
@@ -212,13 +210,19 @@ export function createSpendBreakdownAccumulator() {
   let fallbackCostUsd = 0;
   let failedRunCostUsd = 0;
 
+  function resolveCategory(lane: string, stage: string, explicit: unknown): KpiSpendCategory {
+    if (explicit !== undefined) return classifySpendCategory(lane, stage, explicit);
+    const key = `${lane}\0${stage}`;
+    const category = inferredCategories.get(key) ?? classifySpendCategory(lane, stage);
+    inferredCategories.set(key, category);
+    return category;
+  }
+
   function recordCredential(
     ev: Record<string, unknown>,
     metrics: SpendRecordMetrics,
     flags: EventFlags,
   ): void {
-    const emptySkip = flags.isSkipped && !flags.hasMetrics && !flags.isHandoff;
-    if (emptySkip) return;
     const credName = readCredentialName(ev) ?? (flags.hasMetrics ? "unattributed" : null);
     if (credName === null) return;
     const bucket = credentials.get(credName) ?? {
@@ -232,12 +236,7 @@ export function createSpendBreakdownAccumulator() {
     credentials.set(credName, bucket);
   }
 
-  function recordModels(
-    ev: Record<string, unknown>,
-    metrics: SpendRecordMetrics,
-    flags: EventFlags,
-  ): void {
-    if (flags.isSkipped && !flags.hasMetrics && !flags.isHandoff) return;
+  function recordModels(ev: Record<string, unknown>, metrics: SpendRecordMetrics): void {
     const evModels = readModels(ev);
     if (evModels.length === 0) return;
     const costShare = metrics.costUsd / evModels.length;
@@ -283,7 +282,7 @@ export function createSpendBreakdownAccumulator() {
 
   function record(ev: Record<string, unknown>, metrics: SpendRecordMetrics): void {
     const { lane, stage } = resolveSpendLane(ev);
-    const category = classifySpendCategory(lane, stage, ev.spendCategory ?? ev.category);
+    const category = resolveCategory(lane, stage, ev.spendCategory ?? ev.category);
     addMetricsToBucket(categories[category], metrics);
 
     const laneBucket = getOrCreateLaneBucket(lane, category);
@@ -302,8 +301,9 @@ export function createSpendBreakdownAccumulator() {
       const reasonKey = flags.rawHandoffReason ?? "unknown";
       handoffReasons.set(reasonKey, (handoffReasons.get(reasonKey) ?? 0) + 1);
     }
+    if (flags.isSkipped && !flags.hasMetrics && !flags.isHandoff) return;
     recordCredential(ev, metrics, flags);
-    recordModels(ev, metrics, flags);
+    recordModels(ev, metrics);
   }
 
   function finalize(): KpiSpendBreakdowns {
