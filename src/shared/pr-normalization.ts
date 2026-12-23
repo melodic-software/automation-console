@@ -82,7 +82,7 @@ export function prepareRawPrSnapshotPayload(
 
   const priorRollups = Array.isArray(raw.priorCommitRollups) ? raw.priorCommitRollups : [];
   const hadPreviousPassingCi =
-    raw.hadPreviousPassingCi === true ||
+    (typeof raw.hadPreviousPassingCi === "boolean" && raw.hadPreviousPassingCi) ||
     priorRollups.some(
       (item) => typeof item === "string" && item.trim().toUpperCase() === "SUCCESS",
     );
