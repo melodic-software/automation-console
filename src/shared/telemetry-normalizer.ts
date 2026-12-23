@@ -62,10 +62,11 @@ function normalizeOutcomeLikeRecord(
   tokenUsage: Record<string, unknown> | null,
 ): Record<string, unknown> {
   const credentialKind = normalizeCredentialKindField(rec);
+  const cost = asObj(rec.cost);
   const explicitCostSource = readTrimmedStr(
     rec.costSource,
     rec.cost_source,
-    asObj(rec.cost)?.source,
+    cost?.source,
     tokenUsage?.costSource,
   );
   const fallbackReason = readTrimmedStr(
@@ -92,7 +93,7 @@ function normalizeOutcomeLikeRecord(
     kind: typeof rec.kind === "string" ? rec.kind : "lane-outcome",
     ...compactObject({
       usage: readUsageFromSources([existingUsage, tokenUsage], rec),
-      costUsd: readNonNegNum(rec.costUsd, rec.cost_usd, tokenUsage?.costUsd),
+      costUsd: readNonNegNum(rec.costUsd, rec.cost_usd, cost?.amountUsd, tokenUsage?.costUsd),
       costSource: resolveCostSource(explicitCostSource, credentialKind),
       credential: normalizeCredentialField(rec),
       credentialKind,
