@@ -1,4 +1,4 @@
-import { appendUniqueLinks, makeBtn, makeEl, safeHttpsUrl } from "./overlays.js";
+import { appendUniqueLinks, makeBtn, makeEl, makeExternalLink, safeHttpsUrl } from "./overlays.js";
 
 export const RUN_SOURCE_LABELS = Object.freeze({
   "local-artifact": "Local artifact",
@@ -91,14 +91,7 @@ export function buildInspectorResultSummary(resObj) {
     ["Change / PR", resObj.changeRef?.url],
   ]) {
     const safe = safeHttpsUrl(url);
-    if (!safe) continue;
-    links.appendChild(
-      Object.assign(makeEl("a", "action-link", label), {
-        href: safe,
-        target: "_blank",
-        rel: "noopener noreferrer",
-      }),
-    );
+    if (safe) links.appendChild(makeExternalLink(label, safe));
   }
   return { summary, links };
 }

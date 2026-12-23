@@ -7,6 +7,7 @@
 import http from "node:http";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
+import { buildMonitorStylesheet, buildStandaloneReportStylesheet } from "../dashboard/index.ts";
 import { createClientAssetRouter } from "./client-assets.ts";
 import {
   type DashboardServerRuntime,
@@ -16,7 +17,6 @@ import {
   type RouteRequestContext,
 } from "./dashboard-routes.ts";
 import type { HilRouteOptions } from "./hil-routes.ts";
-import { getMonitorStylesheet, getStandaloneReportStylesheet } from "./html-renderer.ts";
 import { createRequestResponder, resolveAllowedMethods } from "./http-errors.ts";
 import {
   assertLoopbackHost,
@@ -26,7 +26,7 @@ import {
 } from "./loopback-security.ts";
 import { createSnapshotRenderCache, type DashboardSnapshot } from "./render-cache.ts";
 import type { CollectionSettingsChange } from "./settings-route.ts";
-import type { RemoteRunJobInfo } from "./snapshot-run-inspector.ts";
+import type { FetchRunJobs } from "./snapshot-run-inspector.ts";
 import { createSseEventHub, type SseEventHub } from "./sse-events.ts";
 
 export { assertLoopbackHost, type DashboardSnapshot };
@@ -44,9 +44,7 @@ export interface StartDashboardServerOptions {
   readonly renderOptions?: AutomationDashboardOptions | undefined;
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
   readonly triggerRefresh?: (() => void) | undefined;
-  readonly fetchRunJobs?:
-    | ((repository: string, runId: string) => Promise<readonly RemoteRunJobInfo[] | null>)
-    | undefined;
+  readonly fetchRunJobs?: FetchRunJobs | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
@@ -65,14 +63,6 @@ export interface DashboardServerHandle {
   readonly csrfToken: string;
   readonly publishEvent: SseEventHub["publishEvent"];
   readonly close: () => Promise<void>;
-}
-
-function isAllowedPostRoute(pathname: string, hasUpdateCollection: boolean): boolean {
-  return (
-    (hasUpdateCollection && pathname === "/settings") ||
-    pathname === "/api/hil/dispatch" ||
-    pathname === "/api/hil/signal"
-  );
 }
 
 function rejectDisallowedMethod(
@@ -95,7 +85,7 @@ function isSupportedMethod(method: string, pathname: string, hasUpdate: boolean)
   return (
     method === "GET" ||
     method === "HEAD" ||
-    (method === "POST" && isAllowedPostRoute(pathname, hasUpdate))
+    (method === "POST" && resolveAllowedMethods(pathname, hasUpdate) === "POST")
   );
 }
 
@@ -168,8 +158,8 @@ export function startDashboardServer(
       cspHeader: CSP_HEADER,
     }),
     assets: createClientAssetRouter({
-      getStylesheet: getMonitorStylesheet,
-      getReportStylesheet: getStandaloneReportStylesheet,
+      getStylesheet: buildMonitorStylesheet,
+      getReportStylesheet: buildStandaloneReportStylesheet,
     }),
     ensureRenderCache: createSnapshotRenderCache(),
     lastSnapshotKey: "",

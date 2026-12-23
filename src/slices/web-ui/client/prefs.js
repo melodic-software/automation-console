@@ -1,9 +1,13 @@
+import { isFrozenMotion, makeBtn, makeEl } from "./overlays.js";
+
 const STORAGE_KEY = "automation-console.prefs";
-const VALID_THEMES = new Set(["auto", "dark", "light"]);
-const VALID_ACCENTS = new Set(["emerald", "cyan", "violet", "amber", "slate"]);
-const VALID_SIGNALS = new Set(["semantic", "monochrome"]);
-const VALID_DENSITIES = new Set(["compact", "comfortable", "spacious"]);
-const VALID_SIZES = new Set(["12", "24", "50", "100"]);
+const PREF_VALUES = Object.freeze({
+  theme: new Set(["auto", "dark", "light"]),
+  accent: new Set(["emerald", "cyan", "violet", "amber", "slate"]),
+  signals: new Set(["semantic", "monochrome"]),
+  density: new Set(["compact", "comfortable", "spacious"]),
+  size: new Set(["12", "24", "50", "100"]),
+});
 
 const DEFAULT_PREFS = Object.freeze({
   theme: "auto",
@@ -122,16 +126,9 @@ function syncControls(prefs) {
   }
 }
 
-function isMotionSuppressed() {
-  return (
-    document.documentElement.dataset.frozenMotion === "true" ||
-    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
-  );
-}
-
 function captureWidgetTops(widgets, animateFlip) {
   const tops = new Map();
-  if (!animateFlip || isMotionSuppressed()) return tops;
+  if (!animateFlip || isFrozenMotion()) return tops;
   for (const w of widgets) tops.set(w, w.getBoundingClientRect().top);
   return tops;
 }
@@ -204,23 +201,15 @@ function renderPresetList() {
       .map((preset, index) => ({ preset, index }))
       .filter(({ preset }) => !preset.hub || preset.hub === hub);
     if (scoped.length === 0) {
-      const empty = document.createElement("span");
-      empty.className = "note";
-      empty.textContent = "No saved presets for this view.";
-      list.appendChild(empty);
+      list.appendChild(makeEl("span", "note", "No saved presets for this view."));
       continue;
     }
     for (const { preset, index } of scoped) {
-      const chip = document.createElement("span");
-      chip.className = "preset-chip";
-      const link = document.createElement("a");
-      link.href = preset.href;
-      link.textContent = preset.label;
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "btn btn-ghost btn-sm";
-      del.setAttribute("aria-label", `Remove preset ${preset.label}`);
-      del.textContent = "×";
+      const chip = makeEl("span", "preset-chip");
+      const link = Object.assign(makeEl("a", "", preset.label), { href: preset.href });
+      const del = makeBtn("×", "btn btn-ghost btn-sm", {
+        "aria-label": `Remove preset ${preset.label}`,
+      });
       del.addEventListener("click", () => removePresetWithUndo(index));
       chip.append(link, del);
       list.appendChild(chip);
@@ -229,9 +218,7 @@ function renderPresetList() {
 }
 
 function syncCustomizeWidgetRows(order) {
-  const popover =
-    document.getElementById?.("customize-popover") ??
-    document.querySelector?.("#customize-popover");
+  const popover = document.querySelector("#customize-popover");
   if (!popover) return;
   const rows = [...popover.querySelectorAll("[data-widget-toggle]")]
     .map((input) => ({
@@ -286,14 +273,11 @@ function moveWidget(id, delta) {
 }
 
 export function updatePref(key, value) {
-  const next = { ...currentPrefs };
-  if (key === "theme") next.theme = pickAllowed(value, VALID_THEMES, next.theme);
-  else if (key === "accent") next.accent = pickAllowed(value, VALID_ACCENTS, next.accent);
-  else if (key === "signals") next.signals = pickAllowed(value, VALID_SIGNALS, next.signals);
-  else if (key === "density") next.density = pickAllowed(value, VALID_DENSITIES, next.density);
-  else if (key === "size") next.size = pickAllowed(value, VALID_SIZES, next.size);
-  else return;
-  currentPrefs = next;
+  if (!Object.hasOwn(PREF_VALUES, key)) return;
+  currentPrefs = {
+    ...currentPrefs,
+    [key]: pickAllowed(value, PREF_VALUES[key], currentPrefs[key]),
+  };
   writeStoredPrefs(currentPrefs);
   applyDataset(currentPrefs);
   syncControls(currentPrefs);
@@ -355,16 +339,14 @@ export function initPrefs(hooks = {}) {
   prefsHooks = hooks;
   const stored = readStoredPrefs();
   const overrides = readUrlOverrides();
+  const scalarPrefs = Object.fromEntries(
+    Object.entries(PREF_VALUES).map(([key, allowed]) => [
+      key,
+      pickAllowed(overrides[key] ?? stored[key], allowed, DEFAULT_PREFS[key]),
+    ]),
+  );
   currentPrefs = {
-    theme: pickAllowed(overrides.theme ?? stored.theme, VALID_THEMES, DEFAULT_PREFS.theme),
-    accent: pickAllowed(overrides.accent ?? stored.accent, VALID_ACCENTS, DEFAULT_PREFS.accent),
-    signals: pickAllowed(overrides.signals ?? stored.signals, VALID_SIGNALS, DEFAULT_PREFS.signals),
-    density: pickAllowed(
-      overrides.density ?? stored.density,
-      VALID_DENSITIES,
-      DEFAULT_PREFS.density,
-    ),
-    size: pickAllowed(overrides.size ?? stored.size, VALID_SIZES, DEFAULT_PREFS.size),
+    ...scalarPrefs,
     hiddenWidgets: normalizeStringList(stored.hiddenWidgets),
     widgetOrder: normalizeStringList(stored.widgetOrder),
     savedPresets: normalizePresets(stored.savedPresets),

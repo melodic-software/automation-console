@@ -5,7 +5,6 @@
 
 import { existsSync, readdirSync, statSync } from "node:fs";
 
-import { mergeHarnessProblemLists } from "../../shared/harness-problems.ts";
 import type { RunSummary } from "./console-types.ts";
 import { buildHttpErrorPayload, type HttpErrorCode } from "./http-errors.ts";
 import {
@@ -25,7 +24,11 @@ import {
   resolveContainedRunDir,
 } from "./run-artifacts-store.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
-import { collectRunsFromSnapshot, isSyntheticCycleRunId } from "./snapshot-runs.ts";
+import {
+  collectRunsFromSnapshot,
+  isSyntheticCycleRunId,
+  mergeHarnessSummaryFields,
+} from "./snapshot-runs.ts";
 
 export interface RouteJsonResponse {
   readonly status: number;
@@ -118,17 +121,17 @@ function parseRunResultFile(
   realPath: string,
   maxBytes: number,
 ):
-  | { readonly ok: true; readonly result: Record<string, unknown> }
-  | { readonly ok: false; readonly response: RouteJsonResponse } {
+  | { readonly kind: "ok"; readonly result: Record<string, unknown> }
+  | { readonly kind: "error"; readonly response: RouteJsonResponse } {
   let readRes: ReturnType<typeof readBoundedUtf8>;
   try {
     readRes = readBoundedUtf8(realPath, maxBytes, false);
   } catch {
-    return { ok: false, response: errorResponse(404, "NOT_FOUND", "Run result unreadable") };
+    return { kind: "error", response: errorResponse(404, "NOT_FOUND", "Run result unreadable") };
   }
   if (readRes.truncated) {
     return {
-      ok: false,
+      kind: "error",
       response: errorResponse(413, "PAYLOAD_TOO_LARGE", "Run result exceeds maximum size"),
     };
   }
@@ -136,14 +139,14 @@ function parseRunResultFile(
     const parsed = JSON.parse(readRes.text) as unknown;
     if (!isPlainObject(parsed)) {
       return {
-        ok: false,
+        kind: "error",
         response: errorResponse(422, "UNPROCESSABLE_ENTITY", "Invalid run result payload"),
       };
     }
-    return { ok: true, result: parsed };
+    return { kind: "ok", result: parsed };
   } catch {
     return {
-      ok: false,
+      kind: "error",
       response: errorResponse(422, "UNPROCESSABLE_ENTITY", "Malformed run result JSON"),
     };
   }
@@ -208,13 +211,7 @@ export function loadLocalResult(
     };
   }
   if (resCheck.kind !== "ok") return { kind: "missing" };
-  const parsed = parseRunResultFile(
-    resCheck.realPath,
-    options.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES,
-  );
-  return parsed.ok
-    ? { kind: "ok", result: parsed.result }
-    : { kind: "error", response: parsed.response };
+  return parseRunResultFile(resCheck.realPath, options.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES);
 }
 
 function collectEventsByRun(options: RunArtifactsOptions): Map<string, Record<string, unknown>[]> {
@@ -237,20 +234,14 @@ function collectEventsByRun(options: RunArtifactsOptions): Map<string, Record<st
   return eventsByRun;
 }
 
-function discoverRunDirs(
-  runArtifactsDir: string | undefined,
-  discoveredIds: Set<string>,
-): Map<string, string> {
+function discoverRunDirs(runArtifactsDir: string | undefined): Map<string, string> {
   const dirMap = new Map<string, string>();
   if (!runArtifactsDir || !existsSync(runArtifactsDir)) return dirMap;
   try {
     for (const entry of readdirSync(runArtifactsDir, { withFileTypes: true })) {
       if (!RUN_ID_PATTERN.test(entry.name)) continue;
       const resolved = resolveContainedRunDir(runArtifactsDir, entry.name);
-      if (resolved.kind === "ok") {
-        discoveredIds.add(entry.name);
-        dirMap.set(entry.name, resolved.realPath);
-      }
+      if (resolved.kind === "ok") dirMap.set(entry.name, resolved.realPath);
     }
   } catch {
     void 0;
@@ -266,21 +257,6 @@ function mergeRunSummary(
   if (!snapSummary) return localSummary;
   const pick = <K extends keyof RunSummary>(key: K): RunSummary[K] =>
     localSummary[key] ?? snapSummary[key];
-  const harnessProblems = mergeHarnessProblemLists(
-    localSummary.harnessProblems,
-    snapSummary.harnessProblems,
-  );
-  const hasProblems =
-    localSummary.harnessProblemsCount !== undefined ||
-    snapSummary.harnessProblemsCount !== undefined;
-  const harnessProblemsCount = hasProblems
-    ? Math.max(
-        harnessProblems?.length ?? 0,
-        localSummary.harnessProblemsCount ?? 0,
-        snapSummary.harnessProblemsCount ?? 0,
-      )
-    : undefined;
-  const discloseLimits = localSummary.discloseLimits ?? snapSummary.discloseLimits;
   return {
     ...snapSummary,
     ...localSummary,
@@ -298,9 +274,7 @@ function mergeRunSummary(
     workItemRef: pick("workItemRef"),
     changeRef: pick("changeRef"),
     deepLinks: localSummary.deepLinks?.length ? localSummary.deepLinks : snapSummary.deepLinks,
-    ...(harnessProblemsCount === undefined ? {} : { harnessProblemsCount }),
-    ...(harnessProblems === undefined ? {} : { harnessProblems }),
-    ...(discloseLimits === undefined ? {} : { discloseLimits }),
+    ...mergeHarnessSummaryFields(localSummary, snapSummary),
   };
 }
 
@@ -310,8 +284,8 @@ export function listAllRuns(options: RunArtifactsOptions): {
 } {
   const eventsByRun = collectEventsByRun(options);
   const snapshotRuns = collectRunsFromSnapshot(options.getSnapshot?.());
-  const discoveredIds = new Set<string>([...eventsByRun.keys(), ...snapshotRuns.keys()]);
-  const dirMap = discoverRunDirs(options.runArtifactsDir, discoveredIds);
+  const dirMap = discoverRunDirs(options.runArtifactsDir);
+  const discoveredIds = new Set([...eventsByRun.keys(), ...snapshotRuns.keys(), ...dirMap.keys()]);
 
   const summaries: RunSummary[] = [];
   for (const runId of discoveredIds) {

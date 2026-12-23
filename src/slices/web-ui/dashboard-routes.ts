@@ -6,9 +6,13 @@
 import type http from "node:http";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
-import { HUB_LABELS } from "../dashboard/index.ts";
+import { HUB_LABELS, renderMonitor, renderMonitorFragment } from "../dashboard/index.ts";
 import type { createClientAssetRouter } from "./client-assets.ts";
-import { buildPrCommandIndex, handleJsonReadRoute } from "./dashboard-json-routes.ts";
+import {
+  buildPrCommandIndex,
+  getCachedViewModel,
+  handleJsonReadRoute,
+} from "./dashboard-json-routes.ts";
 import {
   type HilRouteOptions,
   handleHilDispatchPost,
@@ -16,12 +20,8 @@ import {
   handleSessionGet,
 } from "./hil-routes.ts";
 import { buildHilCapabilities } from "./hil-validators.ts";
-import {
-  renderDashboardFragment,
-  renderDashboardHtml,
-  renderStaticReportHtml,
-} from "./html-renderer.ts";
-import type { createRequestResponder } from "./http-errors.ts";
+import { renderAutomationDashboardHtml } from "./html-renderer.ts";
+import { type createRequestResponder, JSON_TYPE } from "./http-errors.ts";
 import { readConsoleTokenHeader, verifyCsrfToken } from "./loopback-security.ts";
 import {
   type createSnapshotRenderCache,
@@ -30,11 +30,10 @@ import {
 } from "./render-cache.ts";
 import { serveRunArtifactsHttp } from "./run-artifacts-route.ts";
 import { type CollectionSettingsChange, handleSettingsPost } from "./settings-route.ts";
-import type { RemoteRunJobInfo } from "./snapshot-run-inspector.ts";
+import type { FetchRunJobs } from "./snapshot-run-inspector.ts";
 import type { SseEventHub } from "./sse-events.ts";
 
 const HTML_ROUTES = new Set(["/", "/index.html", "/trends.html"]);
-const JSON_TYPE = "application/json; charset=utf-8";
 const HTML_TYPE = "text/html; charset=utf-8";
 
 type Responder = ReturnType<typeof createRequestResponder>;
@@ -47,9 +46,7 @@ export interface DashboardServerRuntime {
   readonly renderOptions?: AutomationDashboardOptions | undefined;
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
   readonly triggerRefresh?: (() => void) | undefined;
-  readonly fetchRunJobs?:
-    | ((repository: string, runId: string) => Promise<readonly RemoteRunJobInfo[] | null>)
-    | undefined;
+  readonly fetchRunJobs?: FetchRunJobs | undefined;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hil?: HilRouteOptions | undefined;
@@ -93,7 +90,7 @@ export function maybeNotifySnapshotUpdate(
   rt.lastSnapshotKey = key;
 }
 
-function buildHilCtx(ctx: RouteRequestContext, rawSession = false) {
+function buildHilCtx(ctx: RouteRequestContext) {
   const { listeningPort, rt, responder } = ctx;
   return {
     port: listeningPort,
@@ -103,17 +100,22 @@ function buildHilCtx(ctx: RouteRequestContext, rawSession = false) {
     getRepoConventions: () => rt.getSnapshot().repoConventions ?? [],
     sendJson: (code: number, payload: Record<string, unknown>) => {
       responder.logIfError(code, payload);
-      if (rawSession) {
-        const body =
-          code === 200
-            ? { ...payload, commandIndex: { prs: buildPrCommandIndex(rt.getSnapshot()) } }
-            : payload;
-        responder.sendResponse(code, JSON_TYPE, JSON.stringify(body));
-      } else {
-        responder.sendJson(code, payload);
-      }
+      responder.sendJson(code, payload);
     },
   };
+}
+
+function sendSessionJson(
+  { rt, responder }: RouteRequestContext,
+  code: number,
+  payload: Record<string, unknown>,
+): void {
+  responder.logIfError(code, payload);
+  const body =
+    code === 200
+      ? { ...payload, commandIndex: { prs: buildPrCommandIndex(rt.getSnapshot()) } }
+      : payload;
+  responder.sendResponse(code, JSON_TYPE, JSON.stringify(body));
 }
 
 export function handlePostRoute(ctx: RouteRequestContext, pathname: string): void {
@@ -187,34 +189,32 @@ function renderHtmlOrFragment(
   renderOpts: AutomationDashboardOptions,
 ): boolean {
   const { res, rt, responder } = ctx;
-  const caps = buildHilCapabilities(rt.hil, snap.repoConventions ?? []);
-  const extras = {
-    liveConsole: true,
-    hilEnabled: caps.dispatch || caps.signal,
-    csrfToken: rt.csrfToken,
-  };
   const cache = rt.ensureRenderCache(snap);
   if (url.pathname === "/report") {
     const opts = buildReportRenderOptions(renderOpts, url.searchParams.get("pause") === "1");
     responder.sendResponse(
       200,
       HTML_TYPE,
-      renderStaticReportHtml(getScrubbedSnapshot(cache, snap), opts),
+      renderAutomationDashboardHtml(getScrubbedSnapshot(cache, snap), opts),
     );
     return true;
   }
-  if (url.pathname === "/api/fragment") {
-    const frag = renderDashboardFragment(
-      getScrubbedSnapshot(cache, snap),
-      renderOpts,
-      url.searchParams,
-      extras,
-    );
+  const isFragment = url.pathname === "/api/fragment";
+  if (!isFragment && !HTML_ROUTES.has(url.pathname)) return false;
+
+  const caps = buildHilCapabilities(rt.hil, snap.repoConventions ?? []);
+  const extras = {
+    liveConsole: true,
+    hilEnabled: caps.dispatch || caps.signal,
+    csrfToken: rt.csrfToken,
+  };
+  if (isFragment) {
+    const vm = getCachedViewModel(cache, snap, renderOpts);
+    const frag = renderMonitorFragment(vm, url.searchParams, extras);
     const hubLabel = resolveHubLabel(frag.hub, frag.title);
     responder.sendResponse(200, JSON_TYPE, JSON.stringify({ schemaVersion: 1, ...frag, hubLabel }));
     return true;
   }
-  if (!HTML_ROUTES.has(url.pathname)) return false;
 
   const isTrends = url.pathname === "/trends.html";
   const params = new URLSearchParams(url.searchParams);
@@ -225,7 +225,7 @@ function renderHtmlOrFragment(
   const html =
     canCacheRoot && cache.html !== undefined
       ? cache.html
-      : renderDashboardHtml(getScrubbedSnapshot(cache, snap), renderOpts, params, extras);
+      : renderMonitor(getCachedViewModel(cache, snap, renderOpts), params, extras);
   if (canCacheRoot) cache.html = html;
   res.setHeader("Server-Timing", `render;dur=${(performance.now() - renderStart).toFixed(2)}`);
   responder.sendResponse(200, HTML_TYPE, html);
@@ -244,7 +244,10 @@ export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
     return;
   }
   if (url.pathname === "/api/session") {
-    handleSessionGet(req, buildHilCtx(ctx, true));
+    handleSessionGet(req, {
+      ...buildHilCtx(ctx),
+      sendJson: (code, payload) => sendSessionJson(ctx, code, payload),
+    });
     return;
   }
   const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();

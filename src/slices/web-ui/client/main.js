@@ -3,7 +3,7 @@ import { getSessionCsrfToken, initHil, loadSession, prefillHil, syncHilRepoScope
 import { initInspector } from "./inspector.js";
 import { initLiveSse, syncLiveRepoScope } from "./live-sse.js";
 import { getActiveRepoScope, initNavigation, navigateTo } from "./navigation.js";
-import { initOverlays } from "./overlays.js";
+import { adoptChildren, initOverlays, makeBtn, makeEl, makeExternalLink } from "./overlays.js";
 import { applyOverviewWidgetPrefs, initPrefs, updatePref } from "./prefs.js";
 import { initShortcuts } from "./shortcuts.js";
 import { hydrateSparklines, initSparklineTooltips } from "./sparkline-tooltip.js";
@@ -25,9 +25,8 @@ const FLASH_MESSAGES = Object.freeze({
 function ensureToastStack() {
   let stack = document.getElementById("toast-stack");
   if (stack) return stack;
-  stack = document.createElement("div");
+  stack = makeEl("div", "toast-stack");
   stack.id = "toast-stack";
-  stack.className = "toast-stack";
   document.body.appendChild(stack);
   return stack;
 }
@@ -76,28 +75,16 @@ export function showToast(message, tone = "info", opts = null) {
   const stack = ensureToastStack();
   while (stack.children.length >= MAX_TOASTS) stack.firstElementChild?.remove();
 
-  const card = document.createElement("div");
-  card.className = `toast toast-${tone}`;
+  const card = makeEl("div", `toast toast-${tone}`);
   card.setAttribute("role", tone === "danger" ? "alert" : "status");
 
-  const text = document.createElement("span");
-  text.textContent = String(message);
-  card.appendChild(text);
+  card.appendChild(makeEl("span", "", String(message)));
 
   if (opts?.url && typeof opts.url === "string" && opts.url.startsWith("https://")) {
-    const a = document.createElement("a");
-    a.href = opts.url;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    a.className = "action-link";
-    a.textContent = opts.label || "Open";
-    card.appendChild(a);
+    card.appendChild(makeExternalLink(opts.label || "Open", opts.url));
   }
   if (opts?.action?.label && typeof opts.action.onClick === "function") {
-    const actionBtn = document.createElement("button");
-    actionBtn.type = "button";
-    actionBtn.className = "btn btn-ghost btn-sm toast-undo-btn";
-    actionBtn.textContent = opts.action.label;
+    const actionBtn = makeBtn(opts.action.label, "btn btn-ghost btn-sm toast-undo-btn");
     actionBtn.addEventListener("click", () => {
       opts.action.onClick();
       card.remove();
@@ -105,11 +92,7 @@ export function showToast(message, tone = "info", opts = null) {
     card.appendChild(actionBtn);
   }
 
-  const dismiss = document.createElement("button");
-  dismiss.type = "button";
-  dismiss.className = "btn btn-ghost btn-sm";
-  dismiss.setAttribute("aria-label", "Dismiss notification");
-  dismiss.textContent = "×";
+  const dismiss = makeBtn("×", "btn btn-ghost btn-sm", { "aria-label": "Dismiss notification" });
   dismiss.addEventListener("click", () => card.remove());
   card.appendChild(dismiss);
   stack.appendChild(card);
@@ -141,14 +124,19 @@ function formatAgeLabel(diffMs) {
 export function formatRelativeTimes(root = document) {
   const now = resolveClockNow();
   const frozen = Boolean(document.documentElement.dataset.frozenNow);
+  let clock = null;
   for (const el of root.querySelectorAll("time[datetime]")) {
     const raw = el.getAttribute("datetime") ?? "";
     const parsed = Date.parse(raw);
     if (!Number.isFinite(parsed)) continue;
     if (!el.getAttribute("title")) el.setAttribute("title", raw);
-    const localTime = frozen
-      ? `${new Date(parsed).toISOString().slice(11, 16)} UTC`
-      : new Date(parsed).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    let localTime;
+    if (frozen) {
+      localTime = `${new Date(parsed).toISOString().slice(11, 16)} UTC`;
+    } else {
+      clock ??= new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
+      localTime = clock.format(parsed);
+    }
     el.textContent = `${formatAgeLabel(now - parsed)} · ${localTime}`;
   }
 }
@@ -190,16 +178,12 @@ function syncScopeAndFooterChrome(doc) {
   const curScope = document.querySelector("[data-scope-select]");
   if (nextScope instanceof HTMLSelectElement && curScope instanceof HTMLSelectElement) {
     const selected = curScope.value;
-    curScope.replaceChildren(...[...nextScope.childNodes].map((n) => document.adoptNode(n)));
+    adoptChildren(curScope, nextScope);
     if (selected) curScope.value = selected;
   }
   const nextRailFooter = doc.querySelector(".rail-footer");
   const curRailFooter = document.querySelector(".rail-footer");
-  if (nextRailFooter && curRailFooter) {
-    curRailFooter.replaceChildren(
-      ...[...nextRailFooter.childNodes].map((n) => document.adoptNode(n)),
-    );
-  }
+  if (nextRailFooter && curRailFooter) adoptChildren(curRailFooter, nextRailFooter);
 }
 
 async function refreshCollectionChrome() {
@@ -214,14 +198,12 @@ async function refreshCollectionChrome() {
     const curToggle = document.getElementById("collection-toggle");
     if (nextToggle && curToggle) {
       curToggle.setAttribute("aria-label", nextToggle.getAttribute("aria-label") ?? "");
-      curToggle.replaceChildren(...[...nextToggle.childNodes].map((n) => document.adoptNode(n)));
+      adoptChildren(curToggle, nextToggle);
       window.dispatchEvent(new CustomEvent("ac:chrome-refreshed"));
     }
     const nextPop = doc.getElementById("live-popover");
     const curPop = document.getElementById("live-popover");
-    if (nextPop && curPop) {
-      curPop.replaceChildren(...[...nextPop.childNodes].map((n) => document.adoptNode(n)));
-    }
+    if (nextPop && curPop) adoptChildren(curPop, nextPop);
     const nextBanner = doc.querySelector(".collection-banner");
     const curBanner = document.querySelector(".collection-banner");
     if (nextBanner && curBanner) curBanner.replaceWith(document.adoptNode(nextBanner));
@@ -255,13 +237,12 @@ async function submitSettingsAjax(form, submitter, retried = false) {
       showToast(payload?.error || "Could not update collection settings.", "danger");
       return;
     }
-    if (payload?.refreshed) {
-      showToast("Refresh triggered. Live telemetry will update shortly.", "ok");
-      await refreshCollectionChrome();
-      void navigateTo(window.location.href, { pushState: false });
-      return;
-    }
-    showToast("Collection settings updated.", "ok");
+    showToast(
+      payload?.refreshed
+        ? "Refresh triggered. Live telemetry will update shortly."
+        : "Collection settings updated.",
+      "ok",
+    );
     await refreshCollectionChrome();
     void navigateTo(window.location.href, { pushState: false });
   } catch {
@@ -321,7 +302,7 @@ export function bootConsole() {
 
   initInspector({ showToast });
   initHil({ getActiveRepoScope, showToast });
-  initLiveSse({ getActiveRepoScope, prefillHil, formatTimes: formatRelativeTimes, showToast });
+  initLiveSse({ getActiveRepoScope, prefillHil, formatTimes: formatRelativeTimes });
   initCommandPalette({ navigateTo, updatePref });
   initShortcuts();
   initSparklineTooltips();

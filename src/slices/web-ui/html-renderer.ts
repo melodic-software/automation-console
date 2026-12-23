@@ -18,18 +18,15 @@ import type {
 } from "../../shared/types.ts";
 import {
   buildDashboardViewModel,
-  buildMonitorStylesheet,
-  buildStandaloneReportStylesheet,
   escapeHtml,
   renderAutomationDashboardHtml,
   renderMonitor,
-  renderMonitorFragment,
 } from "../dashboard/index.ts";
 
 export { buildDashboardViewModel, escapeHtml, renderAutomationDashboardHtml };
 export type RenderMonitorExtras = NonNullable<Parameters<typeof renderMonitor>[2]>;
 
-interface DashboardRenderData {
+export interface DashboardRenderData {
   readonly status: FleetStatusReport;
   readonly bottlenecks: BottlenecksReport;
   readonly traces: TraceQueryReport;
@@ -43,52 +40,11 @@ interface DashboardRenderData {
   readonly recentRuns?: readonly SnapshotRunRecord[];
 }
 
-export function getMonitorStylesheet(): string {
-  return buildMonitorStylesheet();
-}
-
-export function getStandaloneReportStylesheet(): string {
-  return buildStandaloneReportStylesheet();
-}
-
 export function renderDashboardHtml(
   data: DashboardRenderData,
   options: AutomationDashboardOptions = {},
   params = new URLSearchParams(),
   extras: RenderMonitorExtras = {},
 ): string {
-  return renderMonitor(
-    buildDashboardViewModel(data, {
-      title: "Repository automation",
-      ...options,
-    }),
-    params,
-    extras,
-  );
-}
-
-export function renderDashboardFragment(
-  data: DashboardRenderData,
-  options: AutomationDashboardOptions = {},
-  params = new URLSearchParams(),
-  extras: RenderMonitorExtras = {},
-): ReturnType<typeof renderMonitorFragment> {
-  return renderMonitorFragment(
-    buildDashboardViewModel(data, {
-      title: "Repository automation",
-      ...options,
-    }),
-    params,
-    extras,
-  );
-}
-
-export function renderStaticReportHtml(
-  data: DashboardRenderData,
-  options: AutomationDashboardOptions = {},
-): string {
-  return renderAutomationDashboardHtml(data, {
-    title: "Repository automation",
-    ...options,
-  });
+  return renderMonitor(buildDashboardViewModel(data, options), params, extras);
 }

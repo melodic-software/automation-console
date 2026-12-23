@@ -4,8 +4,10 @@
 
 import type http from "node:http";
 
+import { isPlainObject } from "../../shared/guards.ts";
+import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type { LifecycleEvent, SseEventEnvelope, SseEventPublisher } from "./console-types.ts";
-import { buildHttpErrorPayload } from "./http-errors.ts";
+import { buildHttpErrorPayload, JSON_TYPE } from "./http-errors.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 import { createJsonlFileTailer } from "./sse-tail.ts";
 
@@ -107,14 +109,11 @@ function formatSseFrame(envelope: SseEventEnvelope, includeId = true): string {
   return `${idLine}event: ${safeEvent}\ndata: ${JSON.stringify(envelope.data)}\n\n`;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed || undefined;
+function addBounded(ids: Set<string>, id: string): void {
+  ids.add(id);
+  if (ids.size <= MAX_SEEN_EVENT_IDS) return;
+  const oldest = ids.values().next().value;
+  if (oldest !== undefined) ids.delete(oldest);
 }
 
 function broadcastChunk(
@@ -130,14 +129,14 @@ function broadcastChunk(
 function parsePositiveNumericId(raw: string): number | null {
   if (!/^\d+$/u.test(raw)) return null;
   const numericId = Number(raw);
-  return Number.isSafeInteger(numericId) && numericId >= 0 ? numericId : null;
+  return Number.isSafeInteger(numericId) ? numericId : null;
 }
 
 function replayAfterNumericId(
-  trimmed: string,
+  lastEventId: string,
   ringBuffer: readonly SseEventEnvelope[],
 ): readonly SseEventEnvelope[] {
-  const numericId = parsePositiveNumericId(trimmed);
+  const numericId = parsePositiveNumericId(lastEventId);
   if (numericId === null) return [];
   const firstNumeric = ringBuffer.find((e) => parsePositiveNumericId(e.id) !== null);
   if (firstNumeric && numericId < Number(firstNumeric.id)) return [...ringBuffer];
@@ -153,7 +152,7 @@ function writeSseError(
   extraHeaders?: Readonly<Record<string, string>>,
 ): void {
   const hdrs = {
-    "content-type": "application/json; charset=utf-8",
+    "content-type": JSON_TYPE,
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
@@ -236,20 +235,14 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
   const subscribers = new Set<SubscriberEntry>();
   const ringBuffer: SseEventEnvelope[] = [];
   const evictedIds = new Set<string>();
-  const seenIds: string[] = [];
-  const seenIdSet = new Set<string>();
+  const seenIds = new Set<string>();
 
   let nextSeq = 0;
   let closed = false;
 
   const trackSeenId = (id: string): boolean => {
-    if (seenIdSet.has(id)) return false;
-    seenIdSet.add(id);
-    seenIds.push(id);
-    if (seenIds.length > MAX_SEEN_EVENT_IDS) {
-      const removed = seenIds.shift();
-      if (removed !== undefined) seenIdSet.delete(removed);
-    }
+    if (seenIds.has(id)) return false;
+    addBounded(seenIds, id);
     return true;
   };
 
@@ -257,13 +250,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     ringBuffer.push(envelope);
     if (ringBuffer.length > maxRingBuffer) {
       const dropped = ringBuffer.shift();
-      if (dropped) {
-        evictedIds.add(dropped.id);
-        if (evictedIds.size > MAX_SEEN_EVENT_IDS) {
-          const oldest = evictedIds.values().next().value;
-          if (oldest !== undefined) evictedIds.delete(oldest);
-        }
-      }
+      if (dropped) addBounded(evictedIds, dropped.id);
     }
   };
 
@@ -281,10 +268,10 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     if (closed || !isPlainObject(rawEvent)) return null;
     const scrubbed = scrubSecrets({ ...rawEvent }) as Record<string, unknown>;
     const persist = opts?.persist ?? true;
-    const id = persist ? assignPersistedId(opts?.id ?? nonEmptyString(scrubbed.eventId)) : "";
+    const id = persist ? assignPersistedId(opts?.id ?? readTrimmedStr(scrubbed.eventId)) : "";
     if (id === null) return null;
 
-    const rawEventName = opts?.eventName ?? nonEmptyString(scrubbed.eventType) ?? "message";
+    const rawEventName = opts?.eventName ?? readTrimmedStr(scrubbed.eventType) ?? "message";
     const envelope: SseEventEnvelope = Object.freeze({
       id,
       eventName: sanitizeSseField(rawEventName, "message"),
@@ -292,7 +279,9 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     });
 
     if (persist) pushToRingBuffer(envelope);
-    if (broadcast) broadcastChunk(subscribers, formatSseFrame(envelope, persist), maxPendingBytes);
+    if (broadcast && subscribers.size > 0) {
+      broadcastChunk(subscribers, formatSseFrame(envelope, persist), maxPendingBytes);
+    }
     return envelope;
   };
 
@@ -319,16 +308,14 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
   tailTimer?.unref?.();
 
   const resolveReplayEvents = (lastEventId: string): readonly SseEventEnvelope[] => {
-    const trimmed = lastEventId.trim();
-    if (!trimmed) return [];
-    const idx = ringBuffer.findIndex((entry) => entry.id === trimmed);
+    const idx = ringBuffer.findIndex((entry) => entry.id === lastEventId);
     if (idx >= 0) return ringBuffer.slice(idx + 1);
-    if (evictedIds.has(trimmed)) return [...ringBuffer];
-    return replayAfterNumericId(trimmed, ringBuffer);
+    if (evictedIds.has(lastEventId)) return [...ringBuffer];
+    return replayAfterNumericId(lastEventId, ringBuffer);
   };
 
   const selectReplayItems = (req: http.IncomingMessage): readonly SseEventEnvelope[] => {
-    const rawLastId = nonEmptyString(req.headers["last-event-id"]);
+    const rawLastId = readTrimmedStr(req.headers["last-event-id"]);
     if (rawLastId) return resolveReplayEvents(rawLastId);
     const count = resolveInitialReplayCount(req.url);
     return count > 0 ? ringBuffer.slice(-count) : [];

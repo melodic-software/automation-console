@@ -139,6 +139,18 @@ function scheduleLoadRuns() {
   }, 500);
 }
 
+function makeEventCard(ev) {
+  return buildEventCard(ev, {
+    visible: matchesRepoFilter(ev.repository ?? ""),
+    onPrefillHil: sseHooks.prefillHil,
+  });
+}
+
+function clearUnread() {
+  pendingUnread = 0;
+  setHidden("events-jump-pill", true);
+}
+
 function appendLiveEvent(ev) {
   if (!ev || typeof ev !== "object") return;
   cachedEvents = [ev, ...cachedEvents].slice(0, MAX_EVENTS);
@@ -146,10 +158,7 @@ function appendLiveEvent(ev) {
   if (!list) return;
   if (list.firstElementChild?.tagName === "P") list.replaceChildren();
   const scrolled = list.scrollTop > 16;
-  const card = buildEventCard(ev, {
-    visible: matchesRepoFilter(ev.repository ?? ""),
-    onPrefillHil: sseHooks.prefillHil,
-  });
+  const card = makeEventCard(ev);
   list.insertBefore(card, list.firstChild);
   while (list.children.length > MAX_EVENTS) list.lastChild?.remove();
   syncEventEmptyMessage();
@@ -190,20 +199,12 @@ function renderEventList() {
   const list = byId("live-events-list");
   if (!list) return;
   list.replaceChildren();
-  pendingUnread = 0;
-  setHidden("events-jump-pill", true);
+  clearUnread();
   if (cachedEvents.length === 0) {
     return void list.appendChild(makeEl("p", "note", "Waiting for live lifecycle events…"));
   }
   const frag = document.createDocumentFragment();
-  for (const ev of cachedEvents) {
-    frag.appendChild(
-      buildEventCard(ev, {
-        visible: matchesRepoFilter(ev.repository ?? ""),
-        onPrefillHil: sseHooks.prefillHil,
-      }),
-    );
-  }
+  for (const ev of cachedEvents) frag.appendChild(makeEventCard(ev));
   list.appendChild(frag);
   syncEventEmptyMessage();
   sseHooks.formatTimes?.(list);
@@ -291,8 +292,7 @@ export function initLiveSse(hooks = {}) {
     if (!t.closest("#events-jump-pill")) return;
     const list = byId("live-events-list");
     if (list) list.scrollTop = 0;
-    pendingUnread = 0;
-    setHidden("events-jump-pill", true);
+    clearUnread();
   });
   document.addEventListener("input", (ev) => {
     if (!(ev.target instanceof HTMLElement) || ev.target.id !== "runs-search") return;

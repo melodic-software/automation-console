@@ -10,7 +10,6 @@ const GO_HUB_MAP = Object.freeze({
   x: "diagnostics",
 });
 
-let chordArmed = false;
 let chordTimer = null;
 let initialized = false;
 
@@ -27,7 +26,6 @@ function isEditableTarget(target) {
 }
 
 function disarmChord() {
-  chordArmed = false;
   if (chordTimer !== null) {
     window.clearTimeout(chordTimer);
     chordTimer = null;
@@ -74,7 +72,7 @@ function handleKeydown(ev) {
   if ((document.querySelector("dialog[open]") || hasModalOverlay()) && ev.key !== "?") return;
 
   const key = ev.key;
-  if (chordArmed) {
+  if (chordTimer !== null) {
     disarmChord();
     const targetHub = GO_HUB_MAP[key.toLowerCase()];
     if (targetHub) {
@@ -95,7 +93,6 @@ function handleKeydown(ev) {
     return;
   }
   if (key.toLowerCase() === "g") {
-    chordArmed = true;
     chordTimer = window.setTimeout(disarmChord, 900);
   }
 }

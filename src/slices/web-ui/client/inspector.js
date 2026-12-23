@@ -1,6 +1,6 @@
 import { getSessionCsrfToken } from "./hil.js";
 import { buildInspectorResultSummary, RUN_SOURCE_LABELS } from "./live-cards.js";
-import { byId, closeOverlay, makeEl, openOverlay } from "./overlays.js";
+import { byId, closeOverlay, makeEl, openOverlay, setHidden } from "./overlays.js";
 
 let inspectorHooks = {};
 let activeAbort = null;
@@ -67,8 +67,7 @@ function syncTabButtons() {
       "aria-labelledby",
       isTx ? "inspector-tab-transcript" : "inspector-tab-result",
     );
-  const filterBar = byId("inspector-filter-bar");
-  if (filterBar instanceof HTMLElement) filterBar.hidden = !isTx;
+  setHidden("inspector-filter-bar", !isTx);
 }
 
 function renderSkeleton() {
@@ -181,8 +180,7 @@ function buildRunEndpointSuffix(mode, tail, repo) {
 }
 
 function renderRunFetchOutcome(res, data, mode, tail, body) {
-  const earlierBtn = byId("inspector-load-head-btn");
-  if (earlierBtn instanceof HTMLElement) earlierBtn.hidden = true;
+  setHidden("inspector-load-head-btn", true);
   if (!res.ok) {
     state = { ...state, status: "error" };
     renderMetaBadges([`HTTP ${res.status}`]);
@@ -202,7 +200,7 @@ function renderRunFetchOutcome(res, data, mode, tail, body) {
   const badges = [`${currentLines.length} lines`, sourceChip];
   if (data?.truncated) badges.push(tail ? "Showing tail (truncated)" : "Showing head (truncated)");
   renderMetaBadges(badges);
-  if (earlierBtn instanceof HTMLElement) earlierBtn.hidden = !(data?.truncated && tail);
+  setHidden("inspector-load-head-btn", !(data?.truncated && tail));
   renderFilteredTranscript();
 }
 
@@ -224,8 +222,7 @@ async function fetchRunData(runId, mode, tail = true, repo = "") {
   markChosenRun(runId);
 
   title.textContent = mode === "result" ? `Run Result: ${runId}` : `Transcript: ${runId}`;
-  const earlierBtn = byId("inspector-load-head-btn");
-  if (earlierBtn instanceof HTMLElement) earlierBtn.hidden = true;
+  setHidden("inspector-load-head-btn", true);
   renderMetaBadges(["Loading…"]);
   drawer.setAttribute("aria-busy", "true");
   skeletonTimer = window.setTimeout(() => {
