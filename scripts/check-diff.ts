@@ -179,7 +179,7 @@ function isCodeFile(file: string): boolean {
   return /\.(?:ts|mjs|js)$/u.test(file);
 }
 
-function runBiomeCi(files: readonly string[]): CheckStepResult {
+export function runBiomeCi(files: readonly string[]): CheckStepResult {
   const targets = files.filter((f) => /\.(?:ts|mjs|js|json)$/u.test(f));
   if (targets.length === 0) {
     return { name: "biome-ci", status: "PASS", detail: "no changed code/json" };
@@ -188,6 +188,7 @@ function runBiomeCi(files: readonly string[]): CheckStepResult {
     "ci",
     "--config-path=biome.json",
     "--error-on-warnings",
+    "--no-errors-on-unmatched",
     ...targets,
   ]);
   return {

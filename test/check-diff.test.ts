@@ -10,6 +10,7 @@ import {
   parseBaseRef,
   parsePorcelainPaths,
   resolveToolBinary,
+  runBiomeCi,
   selectComplexityTargets,
   summarizeKnipFindings,
 } from "../scripts/check-diff.ts";
@@ -170,4 +171,8 @@ test("the changed-file complexity check covers every source root and no generate
     ]),
     ["bin/cli.mjs", "scripts/tool.ts", "src/main.ts", "test/main.test.ts"],
   );
+});
+
+test("the Biome step passes when a contract sync changed only files that Biome does not cover", () => {
+  assert.equal(runBiomeCi(["schemas/v1/automation.schema.json"]).status, "PASS");
 });
