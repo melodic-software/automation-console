@@ -13,6 +13,11 @@ import { renderBadge } from "./ui-primitives.ts";
 
 const INTERVAL_CHOICES_SEC = [30, 60, 120, 300, 600, 900, 1800, 3600];
 
+const PAUSE_BUTTON =
+  '<button class="btn btn-danger btn-sm" name="enabled" value="off">Pause collection</button>';
+const RESUME_BUTTON =
+  '<button class="btn btn-primary btn-sm" name="enabled" value="on">Resume collection</button>';
+
 function intervalLabel(sec: number): string {
   if (sec % 3600 === 0) return `${sec / 3600} h`;
   if (sec % 60 === 0) return `${sec / 60} min`;
@@ -38,13 +43,7 @@ export function collectionBanner(vm: Model, q: Query, csrfToken?: string): strin
   const isBudget = c.state === "budget-reserve";
   const title = isBudget ? "Paused: GitHub API budget reserve" : "Collection paused";
   const tone: MetricTone = isBudget ? "danger" : "warn";
-  const action = isBudget
-    ? ""
-    : settingsForm(
-        q,
-        '<button class="btn btn-primary btn-sm" name="enabled" value="on">Resume collection</button>',
-        csrfToken,
-      );
+  const action = isBudget ? "" : settingsForm(q, RESUME_BUTTON, csrfToken);
   return `<section class="collection-banner" role="status" aria-label="${esc(title)}" data-collection="${c.state}">${renderBadge(title, tone)}<p class="prose">${esc(c.message)}${age}</p>${action}</section>`;
 }
 
@@ -107,17 +106,7 @@ export function renderCollectionPopover(vm: Model, q: Query, csrfToken?: string)
   }
 
   const options = renderIntervalOptions(Math.round(c.pollIntervalMs / 1_000));
-  const toggleBtn = c.enabled
-    ? settingsForm(
-        q,
-        '<button class="btn btn-danger btn-sm" name="enabled" value="off">Pause collection</button>',
-        csrfToken,
-      )
-    : settingsForm(
-        q,
-        '<button class="btn btn-primary btn-sm" name="enabled" value="on">Resume collection</button>',
-        csrfToken,
-      );
+  const toggleBtn = settingsForm(q, c.enabled ? PAUSE_BUTTON : RESUME_BUTTON, csrfToken);
   const intervalForm = settingsForm(
     q,
     `<label>Poll interval<select class="field-select" name="interval">${options}</select></label><button class="btn btn-secondary btn-sm">Save interval</button>`,

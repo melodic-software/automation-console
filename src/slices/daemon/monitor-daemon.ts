@@ -2,16 +2,13 @@ import { EventEmitter } from "node:events";
 import { existsSync, watch } from "node:fs";
 
 import { compactObject } from "../../shared/guards.ts";
-import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   CollectorErrorEntry,
   CollectorMetadata,
   RepoCapabilities,
   RepoConventionSummary,
   RepoLiveMetadata,
-  RepoMainRedBreakdown,
   RepoSnapshotInput,
-  SnapshotRunRecord,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { resolveDiscoveryMode } from "./account-discovery.ts";
@@ -29,12 +26,11 @@ import {
   buildCollectorMetadata,
   collectDaemonTelemetryRecords,
   initializeDaemonDeps,
-  pruneRemovedConventions,
   resolveCycleLastSuccessAt,
   resolveDaemonDiscoverySources,
 } from "./monitor-daemon-helpers.ts";
 import { type RefreshTargetsState, refreshMonitoredTargets } from "./org-discovery.ts";
-import { collectRepoSnapshotsBatch } from "./repo-snapshot-batch.ts";
+import { collectRepoSnapshotsBatch, pruneRemovedRepos } from "./repo-snapshot-batch.ts";
 import { createGitHubRunJobsFetcher } from "./run-jobs-fetcher.ts";
 import { parseSinceCutoff } from "./telemetry-since.ts";
 import { scrubToken } from "./token-provider.ts";
@@ -43,6 +39,11 @@ import { createWorktreeCycle } from "./worktree-cycle.ts";
 export const DEFAULT_BUDGET_RESERVE = 2000;
 const DEFAULT_DISCOVERY_INTERVAL_CYCLES = 5;
 const DEFAULT_REPO_FETCH_CONCURRENCY = 4;
+
+type CycleReports = ReturnType<typeof buildCycleReports>;
+type PublishedReports = Omit<CycleReports, "mainRed"> & {
+  readonly mainRed: Pick<CycleReports["mainRed"], "mainRedDurationMs" | "mainRedByRepo">;
+};
 
 /** Run bounded read-only collection cycles and publish the resulting snapshots. */
 export function createMonitorDaemon(options: MonitorDaemonOptions) {
@@ -90,21 +91,18 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let lastSnapshots: readonly RepoSnapshotInput[] = Object.freeze([]);
   let lastConventions: readonly RepoConventionSummary[] = Object.freeze([]);
   let lastErrors: readonly CollectorErrorEntry[] = Object.freeze([]);
-  let lastError: string | null = null;
   let lastWorktrees: WorktreeAuditReport | null = null;
-  let lastMainRedDurationMs: number | null = null;
-  let lastMainRedByRepo: readonly RepoMainRedBreakdown[] = Object.freeze([]);
-  let lastRecentRuns: readonly SnapshotRunRecord[] = Object.freeze([]);
   let cycleCount = 0;
   let revision = 0;
   let timing: Partial<CollectorMetadata> = {};
-  let rollupHistory: readonly KpiRollup[] = Object.freeze([]);
 
   const sinceCutoffMs = parseSinceCutoff(options.since)?.ms ?? null;
-  const initial = buildInitialReports(new Date(nowMs()).toISOString(), options.perfBudgetMs);
-  let statusReport = initial.status;
-  let bottlenecksReport = initial.bottlenecks;
-  let traceReport = initial.traces;
+  let reports: PublishedReports = {
+    ...buildInitialReports(new Date(nowMs()).toISOString(), options.perfBudgetMs),
+    mainRed: { mainRedDurationMs: null, mainRedByRepo: Object.freeze([]) },
+    recentRuns: Object.freeze([]),
+    history: Object.freeze([]),
+  };
 
   let watcher: ReturnType<typeof watch> | null = null;
   let running = false;
@@ -170,21 +168,13 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         .filter((c): c is RepoConventionSummary => c !== undefined),
     );
     lastErrors = Object.freeze(params.cycleErrors);
-    lastError = params.cycleErrors[0]?.message ?? null;
-    const reports = buildCycleReports({
+    reports = buildCycleReports({
       snapshots: params.snapshots,
       records: params.telemetryRecords,
       observedAt: params.observedAt,
-      history: rollupHistory,
+      history: reports.history,
       ...(options.perfBudgetMs === undefined ? {} : { perfBudgetMs: options.perfBudgetMs }),
     });
-    statusReport = reports.status;
-    lastMainRedDurationMs = reports.mainRed.mainRedDurationMs;
-    lastMainRedByRepo = reports.mainRed.mainRedByRepo;
-    bottlenecksReport = reports.bottlenecks;
-    traceReport = reports.traces;
-    lastRecentRuns = reports.recentRuns;
-    rollupHistory = reports.history;
     const completedAt = new Date(nowMs()).toISOString();
     timing = params.finish({
       completedAt,
@@ -234,7 +224,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     const { mark, finish } = startCollection(observedAt);
     const targets = await discoverTargets(nextCycle, cycleErrors);
     mark("Discovery");
-    pruneRemovedConventions(targets, conventionByRepo);
+    pruneRemovedRepos(targets, conventionByRepo);
 
     const snapshots = await collectRepoSnapshotsBatch({
       targets,
@@ -305,7 +295,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       error instanceof Error ? error.message : String(error),
       resolved.token,
     );
-    lastError = message;
     revision += 1;
     lastErrors = Object.freeze([Object.freeze({ repository: "*", message })]);
     options.log?.(formatLogLine("cycle", { outcome: "failed", error: JSON.stringify(message) }));
@@ -330,21 +319,21 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     });
     return Object.freeze({
       snapshots: lastSnapshots,
-      status: statusReport,
-      bottlenecks: bottlenecksReport,
-      traces: traceReport,
+      status: reports.status,
+      bottlenecks: reports.bottlenecks,
+      traces: reports.traces,
       worktrees: lastWorktrees,
       budget: client.getBudgetState(),
       repoConventions: lastConventions,
-      history: rollupHistory,
+      history: reports.history,
       collector,
-      mainRedDurationMs: lastMainRedDurationMs,
-      mainRedByRepo: lastMainRedByRepo,
-      recentRuns: lastRecentRuns,
+      mainRedDurationMs: reports.mainRed.mainRedDurationMs,
+      mainRedByRepo: reports.mainRed.mainRedByRepo,
+      recentRuns: reports.recentRuns,
       revision,
       tokenSource: resolved.source,
       errors: lastErrors,
-      lastError,
+      lastError: lastErrors[0]?.message ?? null,
     });
   }
 
@@ -391,7 +380,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         artifactCacheBytes: telemetryCollector.getArtifactCacheBytes(),
         snapshotCount: snapshotByRepo.size,
         conventionCount: conventionByRepo.size,
-        historyLength: rollupHistory.length,
+        historyLength: reports.history.length,
       }),
   });
 }

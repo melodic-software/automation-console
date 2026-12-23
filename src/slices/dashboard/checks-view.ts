@@ -19,12 +19,22 @@ import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts"
 
 const SEVEN_DAYS_MS = 7 * 86_400_000;
 
-function renderSlowChecksViz(vm: Model, q: Query): string {
+function greenPercent(redMs: number, windowMs: number): number {
+  return Math.max(0, Math.min(100, (1 - redMs / windowMs) * 100));
+}
+
+function scopeSlowChecks(vm: Model, q: Query) {
   const report = vm.snapshot.bottlenecks;
   const finding = report.bottlenecks.find((a) => a.category === "perf-budget");
+  const top = finding?.topOffenders ?? [];
+  const scoped = top.filter((o) => inScope(q, o.repository));
   const budget = report.kpiRollup.perfBudget;
-  const scoped = (finding?.topOffenders ?? []).filter((o) => inScope(q, o.repository));
   const maxMs = Math.max(budget.budgetMs, ...scoped.map((o) => o.durationMs), 1);
+  return { finding, top, scoped, budget, maxMs };
+}
+
+function renderSlowChecksViz(vm: Model, q: Query): string {
+  const { budget, maxMs } = scopeSlowChecks(vm, q);
   const p95 = budget.p95DurationMs ?? 0;
   const tone = budget.budgetBreaches > 0 ? "warn" : budget.checksCount > 0 ? "ok" : "neutral";
   const bar = renderProportionalBarSvg({
@@ -40,13 +50,8 @@ function renderSlowChecksViz(vm: Model, q: Query): string {
 }
 
 export function slowChecks(vm: Model, q: Query): Listing {
-  const report = vm.snapshot.bottlenecks;
-  const finding = report.bottlenecks.find((a) => a.category === "perf-budget");
-  const top = finding?.topOffenders ?? [];
-  const scoped = top.filter((o) => inScope(q, o.repository));
-  const budget = report.kpiRollup.perfBudget;
-  const maxDurationMs = Math.max(budget.budgetMs, ...scoped.map((o) => o.durationMs), 1);
-  const queueWait = report.runnerQueueWait;
+  const { finding, top, scoped, budget, maxMs } = scopeSlowChecks(vm, q);
+  const queueWait = vm.snapshot.bottlenecks.runnerQueueWait;
   const hasJobLevel = top.some((o) => o.recordKind === "job");
   const hasRunLevel = top.some((o) => o.recordKind !== "job");
   const queueSuffix =
@@ -79,7 +84,7 @@ export function slowChecks(vm: Model, q: Query): Listing {
       const scopeLabel = o.recordKind === "job" ? "Job" : "Run";
       const elapsedBar = renderProportionalBarSvg({
         value: o.durationMs,
-        max: maxDurationMs,
+        max: maxMs,
         tone: o.durationMs > limit * 1.5 ? "danger" : "warn",
         width: 110,
         height: 8,
@@ -133,17 +138,14 @@ function countCoveredMainRepos(
 
 function renderMainBranchViz(vm: Model, q: Query): string {
   const scoped = vm.snapshot.mainRedByRepo.filter((r) => inScope(q, r.repository));
-  const totalRedMs = q.repo
-    ? scoped.reduce((sum, r) => sum + r.durationMs, 0)
-    : (vm.snapshot.mainRedDurationMs ?? scoped.reduce((sum, r) => sum + r.durationMs, 0));
+  const scopedRedMs = scoped.reduce((sum, r) => sum + r.durationMs, 0);
+  const totalRedMs = q.repo ? scopedRedMs : (vm.snapshot.mainRedDurationMs ?? scopedRedMs);
   const hasData = q.repo
     ? scoped.length > 0
     : vm.snapshot.mainRedDurationMs !== null || scoped.length > 0;
   const coveredRepos = q.repo ? 1 : countCoveredMainRepos(vm, scoped);
   const coveredWindowMs = coveredRepos * SEVEN_DAYS_MS;
-  const greenPct = hasData
-    ? Math.max(0, Math.min(100, (1 - totalRedMs / coveredWindowMs) * 100))
-    : null;
+  const greenPct = hasData ? greenPercent(totalRedMs, coveredWindowMs) : null;
   const incidents = scoped.reduce((sum, r) => sum + r.intervals.length, 0);
   const ariaLabel = q.repo
     ? `7-day main-branch uptime for ${q.repo} (7 covered repo-days)`
@@ -164,6 +166,14 @@ function renderMainBranchViz(vm: Model, q: Query): string {
   return `<div class="viz-strip"><div class="between"><strong>7-day main-branch health</strong><span class="muted">${esc(summary)}</span></div>${strip}</div>`;
 }
 
+function mainBranchState(currentlyRed: boolean | undefined): {
+  readonly label: string;
+  readonly tone: "neutral" | "danger" | "ok";
+} {
+  if (currentlyRed === undefined) return { label: "Unknown", tone: "neutral" };
+  return currentlyRed ? { label: "Failing", tone: "danger" } : { label: "Passing", tone: "ok" };
+}
+
 export function mainBranch(vm: Model, q: Query): Listing {
   const data = vm.snapshot.mainRedByRepo;
   return {
@@ -181,9 +191,8 @@ export function mainBranch(vm: Model, q: Query): Listing {
     rows: data
       .filter((r) => inScope(q, r.repository))
       .map((r) => {
-        const status =
-          r.currentlyRed === undefined ? "Unknown" : r.currentlyRed ? "Failing" : "Passing";
-        const greenPct = Math.max(0, Math.min(100, (1 - r.durationMs / SEVEN_DAYS_MS) * 100));
+        const state = mainBranchState(r.currentlyRed);
+        const greenPct = greenPercent(r.durationMs, SEVEN_DAYS_MS);
         const strip = renderUptimeStripSvg({
           greenPct,
           redMinutes: Math.round(r.durationMs / 60_000),
@@ -194,23 +203,20 @@ export function mainBranch(vm: Model, q: Query): Listing {
         });
         return {
           id: r.repository,
-          filter: status,
+          filter: state.label,
           cells: [
             rawCell(
               `<span class="repo-cell">${esc(shortName(vm, r.repository))}</span>`,
               r.repository,
             ),
-            badge(
-              status,
-              r.currentlyRed === undefined ? "neutral" : r.currentlyRed ? "danger" : "ok",
-            ),
+            badge(state.label, state.tone),
             rawCell(strip, `${greenPct.toFixed(1)}%`),
             duration(r.durationMs),
             r.intervals.length,
           ],
           fields: {
             Repository: r.repository,
-            "Current state": status,
+            "Current state": state.label,
             "Time failing": duration(r.durationMs),
             "Next expiration": r.nextRollOffAt
               ? rawCell(renderTimeTag(r.nextRollOffAt), r.nextRollOffAt)

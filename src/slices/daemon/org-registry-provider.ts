@@ -5,6 +5,7 @@
  */
 
 import { buildOrgRegistrySnapshot, DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { asObj, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
@@ -15,11 +16,15 @@ import type {
   WorkflowVocabulary,
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
-import { slimRepoContents } from "./github-payload-slim.ts";
+import { fetchRepoFileText } from "./repo-contents.ts";
 
 const VOCABULARY_PATH = "components/github-actions-conventions/vocabulary.json";
 const TRUSTED_ACTORS_PATH = "components/trusted-actors/trusted-actors.json";
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
+
+type NamedVocabularyEntry<K extends string> = { readonly name: string } & {
+  readonly [P in K]?: string;
+};
 
 export interface OrgRegistryProviderOptions {
   readonly client: GitHubEtagClient;
@@ -34,61 +39,34 @@ export interface OrgRegistryProvider {
   readonly getCached: () => OrgRegistrySnapshot;
 }
 
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function decodeBase64Content(data: unknown): string | null {
-  const rec = asObj(data);
-  if (!rec || typeof rec.content !== "string") return null;
-  const enc = typeof rec.encoding === "string" ? rec.encoding.toLowerCase() : "base64";
-  return enc === "base64"
-    ? Buffer.from(rec.content.replace(/\s+/gu, ""), "base64").toString("utf8")
-    : rec.content;
-}
-
-function parseVocabularyEntry(item: unknown): VocabularyFunctionEntry | null {
+function parseNamedEntry<K extends string>(
+  item: unknown,
+  detailKey: K,
+): NamedVocabularyEntry<K> | null {
   if (typeof item === "string" && item.trim()) {
-    return Object.freeze({ name: item.trim() });
+    return Object.freeze({ name: item.trim() }) as NamedVocabularyEntry<K>;
   }
   const obj = asObj(item);
-  const name = typeof obj?.name === "string" ? obj.name.trim() : "";
+  const name = readTrimmedStr(obj?.name);
   if (!name) return null;
-  const status = typeof obj?.status === "string" ? obj.status.trim() : undefined;
-  return Object.freeze({ name, ...(status ? { status } : {}) });
+  const detail = readTrimmedStr(obj?.[detailKey]);
+  return Object.freeze({
+    name,
+    ...(detail ? { [detailKey]: detail } : {}),
+  }) as NamedVocabularyEntry<K>;
 }
 
-function parseVocabularyEntries(raw: unknown): readonly VocabularyFunctionEntry[] {
+function parseNamedEntries<K extends string>(
+  raw: unknown,
+  detailKey: K,
+): readonly NamedVocabularyEntry<K>[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: VocabularyFunctionEntry[] = [];
+  const out: NamedVocabularyEntry<K>[] = [];
   for (const item of raw) {
-    const parsed = parseVocabularyEntry(item);
+    const parsed = parseNamedEntry(item, detailKey);
     if (parsed) out.push(parsed);
   }
   return Object.freeze(out);
-}
-
-function parseStageEntry(entry: unknown): VocabularyStageEntry | null {
-  if (typeof entry === "string" && entry.trim()) {
-    return Object.freeze({ name: entry.trim() });
-  }
-  const sr = asObj(entry);
-  const name = typeof sr?.name === "string" ? sr.name.trim() : "";
-  if (!name) return null;
-  const purpose = typeof sr?.purpose === "string" ? sr.purpose.trim() : undefined;
-  return Object.freeze({ name, ...(purpose ? { purpose } : {}) });
-}
-
-function parseStagesList(raw: unknown): readonly VocabularyStageEntry[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const stages: VocabularyStageEntry[] = [];
-  for (const s of raw) {
-    const parsed = parseStageEntry(s);
-    if (parsed) stages.push(parsed);
-  }
-  return Object.freeze(stages);
 }
 
 function parseFunctionsMap(
@@ -97,7 +75,7 @@ function parseFunctionsMap(
   const functionsObj = asObj(raw) ?? {};
   const functions: Record<string, readonly VocabularyFunctionEntry[]> = {};
   for (const [k, v] of Object.entries(functionsObj)) {
-    functions[k] = parseVocabularyEntries(v);
+    functions[k] = parseNamedEntries(v, "status");
   }
   return Object.freeze(functions);
 }
@@ -105,9 +83,9 @@ function parseFunctionsMap(
 function parseVocabularyJson(raw: unknown): WorkflowVocabulary | null {
   const obj = asObj(raw);
   if (!obj) return null;
-  const stages = parseStagesList(obj.stages);
+  const stages: readonly VocabularyStageEntry[] = parseNamedEntries(obj.stages, "purpose");
   const functions = parseFunctionsMap(obj.functions);
-  const capabilities = parseVocabularyEntries(obj.capabilities);
+  const capabilities = parseNamedEntries(obj.capabilities, "status");
   const engines = Array.isArray(obj.engines)
     ? obj.engines.filter((e): e is string => typeof e === "string" && e.trim() !== "")
     : [];
@@ -169,14 +147,8 @@ async function fetchJsonContent(
 ): Promise<unknown> {
   const [owner, repo] = repoSlug.split("/");
   if (!owner || !repo) return null;
-  const encodedPath = filePath
-    .split("/")
-    .map((seg) => encodeURIComponent(seg))
-    .join("/");
-  const route = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}`;
   try {
-    const res = await client.getJson<Record<string, unknown>>(route, { project: slimRepoContents });
-    const text = decodeBase64Content(res.data);
+    const text = await fetchRepoFileText(client, owner, repo, filePath);
     return text ? (JSON.parse(text) as unknown) : null;
   } catch {
     return null;

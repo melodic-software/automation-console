@@ -6,13 +6,12 @@
 import { normalizeWorkflowStem } from "../../shared/taxonomy-resolver.ts";
 import type { OrgRegistrySnapshot } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
-import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
 import {
   extractMainBranchCiEvents,
   hasCompleteMainWindowCoverage,
   MAIN_BRANCH_RUNS_PER_PAGE,
 } from "./main-branch-red.ts";
-import { mergeAndDedupeRuns } from "./workflow-pages.ts";
+import { fetchWorkflowRunsPage, mergeAndDedupeRuns } from "./workflow-pages.ts";
 
 const MAIN_BRANCH_RUNS_MAX_PAGES = 5;
 export const PRIMARY_MAIN_CI_WORKFLOW_FILE = "pr-require-checks.yml";
@@ -38,10 +37,8 @@ type MainPageResult =
 
 async function fetchMainBranchPage(client: GitHubEtagClient, url: string): Promise<MainPageResult> {
   try {
-    const res = await client.getJson<{ workflow_runs?: Record<string, unknown>[] }>(url, {
-      project: slimWorkflowRunsResponse,
-    });
-    return { ok: true, runs: Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [] };
+    const { runs } = await fetchWorkflowRunsPage(client, url, MAIN_BRANCH_RUNS_PER_PAGE);
+    return { ok: true, runs };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     return { ok: false, notFound: msg.includes("HTTP 404"), message: msg };
@@ -119,13 +116,13 @@ export async function fetchMainBranchRuns(params: {
   });
   const isCanonicalFallback =
     normalizeWorkflowStem(primaryFile) === normalizeWorkflowStem(PRIMARY_MAIN_CI_WORKFLOW_FILE);
-  const hasQualifyingPrimary =
+  const hasQualifyingPrimary = () =>
     primary.runs.length > 0 &&
     extractMainBranchCiEvents(primary.runs, repoKey, defaultBranch, observedAt, registry).length >
       0;
   if (
     !primary.missingWorkflow &&
-    (isCanonicalFallback || primary.incompleteCoverage || hasQualifyingPrimary)
+    (isCanonicalFallback || primary.incompleteCoverage || hasQualifyingPrimary())
   ) {
     return { runs: primary.runs, incompleteCoverage: primary.incompleteCoverage };
   }

@@ -297,3 +297,13 @@ test("collectCycle retains workflows created before --since when updated_at comp
   }).traces.flatMap((t) => t.spans);
   assert.ok(spans.some((s) => s.status === "pass" && s.entityId === "55"));
 });
+
+test("filterRecordsSince keeps records that carry no usable timestamp", async () => {
+  const { filterRecordsSince } = await import("./index.ts");
+  const undated = [{ kind: "a" }, { recordedAt: "not a date" }, { resourceSpans: "invalid" }];
+  const old = { recordedAt: "2020-01-01T00:00:00Z" };
+  assert.deepEqual(
+    filterRecordsSince([...undated, old], Date.parse("2026-01-01T00:00:00Z")),
+    undated,
+  );
+});

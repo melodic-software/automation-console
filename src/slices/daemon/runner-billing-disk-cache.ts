@@ -15,8 +15,10 @@ import {
 import path from "node:path";
 import process from "node:process";
 
+import { isPlainObject } from "../../shared/guards.ts";
+
 const DEFAULT_MAX_ENTRIES = 2048;
-const SAFE_OS_KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/u;
+export const SAFE_OS_KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/u;
 
 export interface RunBillingSummary {
   readonly totalBillableMs: number;
@@ -35,11 +37,7 @@ export interface RunnerBillingDiskCacheOptions {
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function readNonNegInt(value: unknown): number | null {
+export function readNonNegInt(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? Math.round(value)
     : null;
@@ -47,15 +45,15 @@ function readNonNegInt(value: unknown): number | null {
 
 function parseCachedSummary(raw: unknown): RunBillingSummary | null | undefined {
   if (raw === null) return null;
-  if (!isPlainRecord(raw)) return undefined;
+  if (!isPlainObject(raw)) return undefined;
   const totalBillableMs = readNonNegInt(raw.totalBillableMs);
   if (totalBillableMs === null) return undefined;
-  const runDurationMs = raw.runDurationMs === null ? null : readNonNegInt(raw.runDurationMs);
+  const runDurationMs = readNonNegInt(raw.runDurationMs);
   if (raw.runDurationMs !== null && raw.runDurationMs !== undefined && runDurationMs === null) {
     return undefined;
   }
   const byOs: Record<string, number> = {};
-  if (isPlainRecord(raw.byOs)) {
+  if (isPlainObject(raw.byOs)) {
     for (const [osKey, rawMs] of Object.entries(raw.byOs)) {
       const cleanOs = osKey.trim().toUpperCase();
       const ms = readNonNegInt(rawMs);
@@ -71,7 +69,7 @@ function collectValidBillingEntries(
 ): readonly RunnerBillingDiskEntry[] {
   const deduped = new Map<string, RunBillingSummary | null>();
   for (const item of rawEntries) {
-    if (!isPlainRecord(item) || typeof item.key !== "string") continue;
+    if (!isPlainObject(item) || typeof item.key !== "string") continue;
     const key = item.key.trim();
     const summary = key ? parseCachedSummary(item.summary) : undefined;
     if (summary === undefined) continue;
@@ -99,7 +97,7 @@ export function loadRunnerBillingDiskCache(
     options.onWarning?.("*", `runner-billing disk cache read failed: ${msg}`);
     return Object.freeze([]);
   }
-  if (!isPlainRecord(parsed) || parsed.schemaVersion !== 1 || !Array.isArray(parsed.entries)) {
+  if (!isPlainObject(parsed) || parsed.schemaVersion !== 1 || !Array.isArray(parsed.entries)) {
     return Object.freeze([]);
   }
   return collectValidBillingEntries(parsed.entries, maxEntries);

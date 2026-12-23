@@ -2,7 +2,7 @@
  * Local worktree and correlated trace table builders for Hub 7 (Diagnostics).
  */
 
-import { renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
+import { renderTimeTag, sentenceCase, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { attributedRepository, shortName } from "./evidence.ts";
 import { formatDurationMs as duration, type MetricTone } from "./formatters.ts";
@@ -41,23 +41,17 @@ function spanTone(status: string): MetricTone {
   return OK_SPAN_STATUSES.has(lower) ? "ok" : "neutral";
 }
 
-function humanizeToken(raw: string): string {
-  const cleaned = raw.trim().replaceAll(/[-_.]+/gu, " ");
-  if (!cleaned) return "";
-  return `${cleaned.charAt(0).toUpperCase()}${cleaned.slice(1)}`;
-}
-
 function formatSpanLabel(name: string, lane: string, stage: string): string {
   const trimmed = name.trim();
   if (trimmed.startsWith("lane-outcome.")) {
     const suffix = trimmed.slice("lane-outcome.".length);
-    return humanizeToken(suffix || lane || stage || trimmed);
+    return sentenceCase(suffix || lane || stage || trimmed);
   }
   if (trimmed.startsWith("stage.")) {
     const suffix = trimmed.slice("stage.".length);
-    return humanizeToken(suffix || stage || trimmed);
+    return sentenceCase(suffix || stage || trimmed);
   }
-  return trimmed || humanizeToken(lane || stage || "Span");
+  return trimmed || sentenceCase(lane || stage || "Span");
 }
 
 function buildTraceSpanRow(

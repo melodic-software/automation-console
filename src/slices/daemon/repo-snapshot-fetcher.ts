@@ -137,21 +137,24 @@ function collectValidPulls(
   return { validPulls, prTimestamps };
 }
 
-function checkGraphqlThreadsCompleteness(
-  gqlNode: Record<string, unknown>,
-  gqlThreads: Record<string, unknown>[] | undefined,
-  reviewThreads: readonly Record<string, unknown>[],
+function readGraphqlThreads(
+  record: Record<string, unknown>,
   incomplete: (source: string, reason: string) => void,
-): void {
-  const connection = gqlNode.reviewThreads as { pageInfo?: { hasNextPage?: boolean } } | undefined;
+): readonly Record<string, unknown>[] {
+  const connection = record.reviewThreads as
+    | { nodes?: Record<string, unknown>[]; pageInfo?: { hasNextPage?: boolean } }
+    | undefined;
+  const nodes = connection?.nodes;
+  const threads = Array.isArray(nodes) ? nodes : [];
   if (
-    !Array.isArray(gqlThreads) ||
+    !Array.isArray(nodes) ||
     connection?.pageInfo?.hasNextPage === undefined ||
     connection.pageInfo.hasNextPage ||
-    reviewThreads.some((thread) => !thread)
+    threads.some((thread) => !thread)
   ) {
-    incomplete("Threads", `Review threads incomplete (${reviewThreads.length} read)`);
+    incomplete("Threads", `Review threads incomplete (${threads.length} read)`);
   }
+  return threads;
 }
 
 async function fetchRestPrFallback(
@@ -206,28 +209,15 @@ async function resolvePrReviewState(
 }> {
   const sameHead = record?.headRefOid === item.sha;
   if (record && !sameHead) incomplete("Reviews", "PR head changed or could not be verified");
-  const gqlNode = sameHead ? record : undefined;
-  const gqlThreads = (
-    gqlNode as { reviewThreads?: { nodes?: Record<string, unknown>[] } } | undefined
-  )?.reviewThreads?.nodes;
-  const reviewThreads = Array.isArray(gqlThreads) ? gqlThreads : [];
-  if (gqlNode) {
-    checkGraphqlThreadsCompleteness(gqlNode, gqlThreads, reviewThreads, incomplete);
-  }
-  if (!gqlNode) {
-    const restFallback = await fetchRestPrFallback(
-      ctx.client,
-      ctx.repoPath,
-      item.number,
-      incomplete,
-    );
-    return { ...restFallback, reviewThreads };
+  if (!record || !sameHead) {
+    const fallback = await fetchRestPrFallback(ctx.client, ctx.repoPath, item.number, incomplete);
+    return { ...fallback, reviewThreads: [] };
   }
   return {
     mergeable:
-      typeof gqlNode?.mergeable === "string" ? gqlNode.mergeable : normalizeRestMergeable(item.pr),
-    reviewDecision: typeof gqlNode?.reviewDecision === "string" ? gqlNode.reviewDecision : "",
-    reviewThreads,
+      typeof record.mergeable === "string" ? record.mergeable : normalizeRestMergeable(item.pr),
+    reviewDecision: typeof record.reviewDecision === "string" ? record.reviewDecision : "",
+    reviewThreads: readGraphqlThreads(record, incomplete),
   };
 }
 

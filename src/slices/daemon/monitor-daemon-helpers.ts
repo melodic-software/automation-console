@@ -24,7 +24,6 @@ import { readJsonlRecords } from "./jsonl-io.ts";
 import type { MonitorDaemonOptions } from "./monitor-config.ts";
 import {
   createOwnerRegistryProviderMap,
-  type OrgRegistryProvider,
   type OwnerRegistryProviderMap,
 } from "./org-registry-provider.ts";
 import {
@@ -212,17 +211,6 @@ export function initializeDaemonDeps(params: {
   };
 }
 
-export function pruneRemovedConventions(
-  targets: readonly MonitoredRepoConfig[],
-  conventionByRepo: Map<string, RepoConventionSummary>,
-): void {
-  if (targets.length === 0) return;
-  const targetKeys = new Set(targets.map((t) => `${t.owner}/${t.repo}`));
-  for (const key of conventionByRepo.keys()) {
-    if (!targetKeys.has(key)) conventionByRepo.delete(key);
-  }
-}
-
 export async function collectDaemonTelemetryRecords(params: {
   readonly telemetryFile?: string;
   readonly sinceCutoffMs: number | null;
@@ -231,7 +219,6 @@ export async function collectDaemonTelemetryRecords(params: {
   readonly targets: readonly MonitoredRepoConfig[];
   readonly snapshots: readonly RepoSnapshotInput[];
   readonly conventionByRepo: ReadonlyMap<string, RepoConventionSummary>;
-  readonly registryProvider?: OrgRegistryProvider;
   readonly registryMap?: OwnerRegistryProviderMap;
   readonly metadataByRepo: ReadonlyMap<string, RepoLiveMetadata>;
   readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
@@ -239,17 +226,15 @@ export async function collectDaemonTelemetryRecords(params: {
 }): Promise<readonly Record<string, unknown>[]> {
   const fileTelemetryRecords =
     params.telemetryFile && existsSync(params.telemetryFile)
-      ? filterRecordsSince(
-          await readJsonlRecords<Record<string, unknown>>(params.telemetryFile),
-          params.sinceCutoffMs,
-        )
+      ? await readJsonlRecords<Record<string, unknown>>(params.telemetryFile)
       : [];
-  if (!params.enableLiveTelemetry) return fileTelemetryRecords;
+  if (!params.enableLiveTelemetry) {
+    return filterRecordsSince(fileTelemetryRecords, params.sinceCutoffMs);
+  }
   return params.telemetryCollector.collectCycle({
     targets: params.targets,
     snapshots: params.snapshots,
     conventions: params.conventionByRepo,
-    ...(params.registryProvider ? { registry: params.registryProvider.getCached() } : {}),
     ...(params.registryMap ? { registryMap: params.registryMap } : {}),
     repoMetadata: params.metadataByRepo,
     ...(params.capabilitiesByRepo ? { capabilitiesByRepo: params.capabilitiesByRepo } : {}),

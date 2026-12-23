@@ -30,6 +30,19 @@ export function mergeAndDedupeRuns(
   return merged;
 }
 
+/** Fetch one page of workflow runs; a full page counts as having more when no link header says. */
+export async function fetchWorkflowRunsPage(
+  client: GitHubEtagClient,
+  route: string,
+  perPage: number,
+): Promise<{ readonly runs: Record<string, unknown>[]; readonly hasMore: boolean }> {
+  const res = await client.getJson<{ workflow_runs?: Record<string, unknown>[] }>(route, {
+    project: slimWorkflowRunsResponse,
+  });
+  const runs = Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [];
+  return { runs, hasMore: res.hasNextPage ?? runs.length >= perPage };
+}
+
 export async function fetchWorkflowFileRuns(params: {
   readonly client: GitHubEtagClient;
   readonly owner: string;
@@ -40,15 +53,12 @@ export async function fetchWorkflowFileRuns(params: {
 }): Promise<Record<string, unknown>[]> {
   const { client, owner, repo, workflowFile, onWarning } = params;
   try {
-    const res = await client.getJson<{
-      workflow_runs?: Record<string, unknown>[];
-    }>(
+    const { runs, hasMore } = await fetchWorkflowRunsPage(
+      client,
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?per_page=${STAGE_RUNS_PER_PAGE}`,
-      { project: slimWorkflowRunsResponse },
+      STAGE_RUNS_PER_PAGE,
     );
-    const runs = Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [];
-    if (res.hasNextPage || (res.hasNextPage === undefined && runs.length >= STAGE_RUNS_PER_PAGE))
-      params.onLimit?.(`${workflowFile} · ${runs.length} recent runs`);
+    if (hasMore) params.onLimit?.(`${workflowFile} · ${runs.length} recent runs`);
     return runs;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

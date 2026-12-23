@@ -97,7 +97,7 @@ const SIGNAL_LABEL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freez
   "blocked:upstream": "Mark blocked on an external or upstream dependency.",
 });
 
-function sentenceCase(raw: string): string {
+export function sentenceCase(raw: string): string {
   const cleaned = raw.trim().replaceAll(/[-_.]+/gu, " ");
   if (!cleaned) return "";
   return `${cleaned.charAt(0).toUpperCase()}${cleaned.slice(1)}`;

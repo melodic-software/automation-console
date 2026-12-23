@@ -6,7 +6,6 @@ import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import type {
   CollectorErrorEntry,
   MonitoredRepoConfig,
-  OrgRegistrySnapshot,
   RepoCapabilities,
   RepoConventionSummary,
   RepoSnapshotInput,
@@ -62,7 +61,6 @@ export interface CollectRepoSnapshotsBatchInput {
   readonly concurrency: number;
   readonly conventionByRepo: ReadonlyMap<string, RepoConventionSummary>;
   readonly snapshotByRepo: Map<string, RepoSnapshotInput>;
-  readonly registry?: OrgRegistrySnapshot;
   readonly registryMap?: OwnerRegistryProviderMap;
   readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
   readonly token: string | null;
@@ -80,14 +78,15 @@ interface RepoFetchOutcome {
   readonly error: string | null;
 }
 
-function pruneStaleSnapshotCache(
+/** Drop cached entries for repositories that are no longer targets; an empty target list keeps all. */
+export function pruneRemovedRepos(
   targets: readonly MonitoredRepoConfig[],
-  snapshotByRepo: Map<string, RepoSnapshotInput>,
+  byRepo: Map<string, unknown>,
 ): void {
+  if (targets.length === 0) return;
   const targetKeys = new Set(targets.map((t) => `${t.owner}/${t.repo}`));
-  if (targetKeys.size === 0) return;
-  for (const key of snapshotByRepo.keys()) {
-    if (!targetKeys.has(key)) snapshotByRepo.delete(key);
+  for (const key of byRepo.keys()) {
+    if (!targetKeys.has(key)) byRepo.delete(key);
   }
 }
 
@@ -127,7 +126,7 @@ function applyBatchOutcome(
 export async function collectRepoSnapshotsBatch(
   input: CollectRepoSnapshotsBatchInput,
 ): Promise<RepoSnapshotInput[]> {
-  pruneStaleSnapshotCache(input.targets, input.snapshotByRepo);
+  pruneRemovedRepos(input.targets, input.snapshotByRepo);
   const outcomes = await runWithConcurrency(
     input.targets,
     input.concurrency,
@@ -136,7 +135,7 @@ export async function collectRepoSnapshotsBatch(
       const convention = input.conventionByRepo.get(repoKey);
       const warnings: CollectorErrorEntry[] = [];
       try {
-        const registryForRepo = input.registryMap?.getForOwner(target.owner) ?? input.registry;
+        const registryForRepo = input.registryMap?.getForOwner(target.owner);
         const capabilities = input.capabilitiesByRepo?.get(repoKey);
         const snap = input.fetchRepo
           ? await input.fetchRepo(target, input.observedAt)

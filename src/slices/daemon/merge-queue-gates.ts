@@ -3,7 +3,11 @@
  * Delegates non-gating automerge filtering to `src/shared/taxonomy-resolver.ts`.
  */
 
-import { isNonGatingMergeQueueWorkflow } from "../../shared/taxonomy-resolver.ts";
+import { readLowerToken } from "../../shared/kpi-types.ts";
+import {
+  isNonGatingMergeQueueWorkflow,
+  normalizeWorkflowStem,
+} from "../../shared/taxonomy-resolver.ts";
 import type { RepoCapabilities } from "../../shared/types.ts";
 
 export const MERGE_QUEUE_NON_GATING_WORKFLOWS: ReadonlySet<string> = new Set([
@@ -22,19 +26,10 @@ const PRIMARY_MERGE_QUEUE_FAILURE_CONCLUSIONS: ReadonlySet<string> = new Set([
   "startup_failure",
 ]);
 
-const MERGE_QUEUE_EVICTION_CONCLUSIONS: ReadonlySet<string> = new Set([
-  ...PRIMARY_MERGE_QUEUE_FAILURE_CONCLUSIONS,
-  "cancelled",
-]);
-
 export function isMergeQueueGateWorkflow(stem: string): boolean {
   if (typeof stem !== "string") return false;
-  const base = stem.trim().replaceAll("\\", "/").split("/").pop() ?? "";
-  const normalized = base.toLowerCase().replace(/\.ya?ml$/iu, "");
-  if (normalized === "") return false;
-  return (
-    !MERGE_QUEUE_NON_GATING_WORKFLOWS.has(normalized) && !isNonGatingMergeQueueWorkflow(normalized)
-  );
+  const normalized = normalizeWorkflowStem(stem);
+  return normalized !== "" && !isNonGatingMergeQueueWorkflow(normalized);
 }
 
 /**
@@ -49,17 +44,11 @@ export function isMergeQueueExpectedFromCapabilities(
 }
 
 function isPrimaryMergeQueueFailure(conclusion: unknown): boolean {
-  const norm = typeof conclusion === "string" ? conclusion.trim().toLowerCase() : "";
-  return PRIMARY_MERGE_QUEUE_FAILURE_CONCLUSIONS.has(norm);
-}
-
-function isMergeQueueEvictionConclusion(conclusion: unknown): boolean {
-  const norm = typeof conclusion === "string" ? conclusion.trim().toLowerCase() : "";
-  return MERGE_QUEUE_EVICTION_CONCLUSIONS.has(norm);
+  return PRIMARY_MERGE_QUEUE_FAILURE_CONCLUSIONS.has(readLowerToken(conclusion));
 }
 
 function isCancelledConclusion(conclusion: unknown): boolean {
-  return typeof conclusion === "string" && conclusion.trim().toLowerCase() === "cancelled";
+  return readLowerToken(conclusion) === "cancelled";
 }
 
 function summarizeGroupTiming(entries: readonly MergeQueueRunEntry[]): {
@@ -90,10 +79,7 @@ function buildMergeQueueGroupEvent(
   if (!allCompleted && !hasPrimaryFailure) return null;
   const cascadeCancelled =
     !hasPrimaryFailure && entries.some((e) => isCancelledConclusion(e.conclusion));
-  const evicted =
-    hasPrimaryFailure ||
-    cascadeCancelled ||
-    entries.some((e) => isMergeQueueEvictionConclusion(e.conclusion));
+  const evicted = hasPrimaryFailure || cascadeCancelled;
   const { lead, maxResidency, latestRecordedAt } = summarizeGroupTiming(entries);
   return Object.freeze({
     kind: "merge-queue",

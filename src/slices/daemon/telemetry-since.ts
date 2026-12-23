@@ -2,6 +2,8 @@
  * Pure ISO-8601 `since` cutover timestamp helpers for `slices/daemon` telemetry collectors.
  */
 
+import { isPlainObject } from "../../shared/guards.ts";
+
 export interface SinceCutoff {
   readonly iso: string;
   readonly ms: number;
@@ -20,10 +22,6 @@ export function parseSinceCutoff(since?: string): SinceCutoff | null {
     throw new RangeError(`Invalid since cutover timestamp: "${since}"`);
   }
   return Object.freeze({ iso: new Date(ms).toISOString(), ms });
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function parseUnixNanoMs(raw: unknown): number | null {
@@ -74,14 +72,6 @@ export function extractRecordTimestampMs(record: Record<string, unknown>): numbe
     }
   }
   return latestMs;
-}
-
-export function isRecordAtOrAfterCutoff(
-  record: Record<string, unknown>,
-  cutoffMs: number,
-): boolean {
-  const ts = extractRecordTimestampMs(record);
-  return ts === null || ts >= cutoffMs;
 }
 
 export function isIsoAtOrAfterCutoff(raw: unknown, cutoffMs: number): boolean {
@@ -160,9 +150,7 @@ export function filterRecordsSince(
       if (filtered !== null) out.push(filtered);
       continue;
     }
-    if (isRecordAtOrAfterCutoff(rec, cutoffMs)) {
-      out.push(rec);
-    }
+    out.push(rec);
   }
   return out;
 }
