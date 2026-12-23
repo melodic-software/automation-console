@@ -15,12 +15,5 @@
       "!!**/.git",
       "!!**/.worktrees"
     ]
-  },
-  "linter": {
-    "rules": {
-      "suspicious": {
-        "noUnnecessaryConditions": "off"
-      }
-    }
   }
 }
