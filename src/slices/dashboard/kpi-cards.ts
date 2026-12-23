@@ -11,48 +11,21 @@ import {
 import { pluralize } from "./copy-vocabulary.ts";
 import { buildDevExKpiCards } from "./devex-cards.ts";
 import {
+  apiHeadroomTone,
   formatCompactCount,
   formatDurationMs,
   formatPercent,
   type KpiCardViewModel,
   type MetricTone,
   type NormalizedDashboardSnapshot,
-  type SparklineUnit,
 } from "./formatters.ts";
 import {
+  card,
   formatQueueHopDetail,
   formatTokenCostSegment,
   resolveQueueToneAndRatio,
   resolveWipCardMetrics,
 } from "./kpi-card-helpers.ts";
-
-interface CardExtras {
-  readonly tone: MetricTone;
-  readonly ratio: number | null;
-  readonly sparkline?: readonly number[];
-  readonly sparklineUnit?: SparklineUnit;
-  readonly stackedSegments?: KpiCardViewModel["stackedSegments"];
-}
-
-function card(
-  id: string,
-  label: string,
-  primaryValue: string,
-  detail: string,
-  ex: CardExtras,
-): KpiCardViewModel {
-  return Object.freeze({
-    id,
-    label,
-    primaryValue,
-    detail,
-    tone: ex.tone,
-    ratio: ex.ratio,
-    sparkline: Object.freeze(ex.sparkline ?? []),
-    ...(ex.sparklineUnit ? { sparklineUnit: ex.sparklineUnit } : {}),
-    ...(ex.stackedSegments ? { stackedSegments: ex.stackedSegments } : {}),
-  });
-}
 
 function buildLeadTimeCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewModel {
   const lead = snapshot.bottlenecks.kpiRollup.e2eLeadTime;
@@ -296,8 +269,7 @@ function buildRateLimitCard(snapshot: NormalizedDashboardSnapshot): KpiCardViewM
     budget && budget.limit !== null && budget.limit > 0 && budget.remaining !== null
       ? Math.max(0, Math.min(1, budget.remaining / budget.limit))
       : null;
-  const tone: MetricTone =
-    ratio === null ? "neutral" : ratio < 0.15 ? "danger" : ratio < 0.35 ? "warn" : "ok";
+  const tone: MetricTone = ratio === null ? "neutral" : apiHeadroomTone(ratio);
   return card(
     "rate-limit-headroom",
     "Remaining API requests",

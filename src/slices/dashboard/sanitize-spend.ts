@@ -15,40 +15,27 @@ import {
   type KpiSpendByCategory,
   type KpiSpendCategory,
   type KpiWasteSummary,
+  roundUsd,
   sanitizeCredentialToken,
 } from "../../shared/kpi-types.ts";
 import type { SpendBreakdownSummary } from "../../shared/types.ts";
-import { toFiniteNumber } from "./formatters.ts";
+import { asRecord, nonNegInt, nonNegNum } from "./coerce.ts";
 
 const VALID_CATEGORIES = new Set<KpiSpendCategory>(["automation", "evals", "maintenance"]);
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function nonNeg(value: unknown): number {
-  return Math.max(0, toFiniteNumber(value));
-}
-
-function roundUsd(value: unknown): number {
-  return Math.round(nonNeg(value) * 1_000_000) / 1_000_000;
-}
-
-function sanitizeCredentialKey(raw: string): string | null {
-  return sanitizeCredentialToken(raw);
+function nonNegUsd(value: unknown): number {
+  return roundUsd(nonNegNum(value));
 }
 
 function sanitizeCategorySpend(raw: unknown): KpiCategorySpend {
   const c = asRecord(raw);
   return Object.freeze({
-    costUsd: roundUsd(c.costUsd),
-    runs: Math.round(nonNeg(c.runs)),
-    inputTokens: Math.round(nonNeg(c.inputTokens)),
-    outputTokens: Math.round(nonNeg(c.outputTokens)),
-    cacheReadTokens: Math.round(nonNeg(c.cacheReadTokens)),
-    cacheCreationTokens: Math.round(nonNeg(c.cacheCreationTokens)),
+    costUsd: nonNegUsd(c.costUsd),
+    runs: nonNegInt(c.runs),
+    inputTokens: nonNegInt(c.inputTokens),
+    outputTokens: nonNegInt(c.outputTokens),
+    cacheReadTokens: nonNegInt(c.cacheReadTokens),
+    cacheCreationTokens: nonNegInt(c.cacheCreationTokens),
   });
 }
 
@@ -75,14 +62,14 @@ function sanitizeSpendByLane(raw: unknown): readonly KpiLaneSpend[] {
       Object.freeze({
         lane,
         category,
-        costUsd: roundUsd(r.costUsd),
-        runs: Math.round(nonNeg(r.runs)),
-        failedRuns: Math.round(nonNeg(r.failedRuns)),
-        maxTurnsCount: Math.round(nonNeg(r.maxTurnsCount)),
-        inputTokens: Math.round(nonNeg(r.inputTokens)),
-        outputTokens: Math.round(nonNeg(r.outputTokens)),
-        cacheReadTokens: Math.round(nonNeg(r.cacheReadTokens)),
-        cacheCreationTokens: Math.round(nonNeg(r.cacheCreationTokens)),
+        costUsd: nonNegUsd(r.costUsd),
+        runs: nonNegInt(r.runs),
+        failedRuns: nonNegInt(r.failedRuns),
+        maxTurnsCount: nonNegInt(r.maxTurnsCount),
+        inputTokens: nonNegInt(r.inputTokens),
+        outputTokens: nonNegInt(r.outputTokens),
+        cacheReadTokens: nonNegInt(r.cacheReadTokens),
+        cacheCreationTokens: nonNegInt(r.cacheCreationTokens),
       }),
     );
   }
@@ -94,15 +81,15 @@ function sanitizeSpendByCredential(raw: unknown): Readonly<Record<string, KpiCre
   const obj = asRecord(raw);
   const entries: [string, KpiCredentialSpend][] = [];
   for (const [key, val] of Object.entries(obj)) {
-    const safeKey = sanitizeCredentialKey(key);
+    const safeKey = sanitizeCredentialToken(key);
     if (!safeKey) continue;
     const rec = asRecord(val);
     entries.push([
       safeKey,
       Object.freeze({
-        costUsd: roundUsd(rec.costUsd),
-        runs: Math.round(nonNeg(rec.runs)),
-        handoffs: Math.round(nonNeg(rec.handoffs)),
+        costUsd: nonNegUsd(rec.costUsd),
+        runs: nonNegInt(rec.runs),
+        handoffs: nonNegInt(rec.handoffs),
       }),
     ]);
   }
@@ -120,8 +107,8 @@ function sanitizeSpendByModel(raw: unknown): Readonly<Record<string, KpiModelSpe
     entries.push([
       model,
       Object.freeze({
-        costUsd: roundUsd(rec.costUsd),
-        runs: Math.round(nonNeg(rec.runs)),
+        costUsd: nonNegUsd(rec.costUsd),
+        runs: nonNegInt(rec.runs),
       }),
     ]);
   }
@@ -136,7 +123,7 @@ function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
   for (const [key, val] of Object.entries(rawReasons)) {
     const cleanKey = key.trim();
     if (!cleanKey) continue;
-    const count = Math.round(nonNeg(val));
+    const count = nonNegInt(val);
     if (count > 0) reasonEntries.push([cleanKey, count]);
   }
   reasonEntries.sort(([a], [b]) => a.localeCompare(b));
@@ -147,9 +134,9 @@ function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
     const cleanRepo = repoKey.trim();
     if (!cleanRepo) continue;
     const rec = asRecord(val);
-    const count = Math.round(nonNeg(rec.count));
+    const count = nonNegInt(rec.count);
     if (count > 0) {
-      repoEntries.push([cleanRepo, Object.freeze({ count, costUsd: roundUsd(rec.costUsd) })]);
+      repoEntries.push([cleanRepo, Object.freeze({ count, costUsd: nonNegUsd(rec.costUsd) })]);
     }
   }
   repoEntries.sort(
@@ -157,11 +144,11 @@ function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
   );
 
   return Object.freeze({
-    maxTurnsCount: Math.round(nonNeg(w.maxTurnsCount)),
-    maxTurnsCostUsd: roundUsd(w.maxTurnsCostUsd),
-    fallbackHandoffCount: Math.round(nonNeg(w.fallbackHandoffCount)),
-    fallbackCostUsd: roundUsd(w.fallbackCostUsd),
-    failedRunCostUsd: roundUsd(w.failedRunCostUsd),
+    maxTurnsCount: nonNegInt(w.maxTurnsCount),
+    maxTurnsCostUsd: nonNegUsd(w.maxTurnsCostUsd),
+    fallbackHandoffCount: nonNegInt(w.fallbackHandoffCount),
+    fallbackCostUsd: nonNegUsd(w.fallbackCostUsd),
+    failedRunCostUsd: nonNegUsd(w.failedRunCostUsd),
     handoffReasons: Object.freeze(Object.fromEntries(reasonEntries)),
     ...(repoEntries.length > 0
       ? { maxTurnsByRepo: Object.freeze(Object.fromEntries(repoEntries)) }
@@ -172,7 +159,7 @@ function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
 function sanitizeRunnerBilling(raw: unknown): KpiRunnerBillingSummary | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = asRecord(raw);
-  const runCount = Math.round(nonNeg(r.runCount));
+  const runCount = nonNegInt(r.runCount);
   const rawByOs = asRecord(r.byOs);
   const osEntries: [string, KpiRunnerOsBilling][] = [];
   let sumOsMs = 0;
@@ -180,14 +167,14 @@ function sanitizeRunnerBilling(raw: unknown): KpiRunnerBillingSummary | undefine
     const cleanKey = key.trim().toUpperCase();
     if (!cleanKey) continue;
     const rec = asRecord(val);
-    const totalMs = Math.round(nonNeg(rec.totalMs));
-    const runs = Math.round(nonNeg(rec.runs));
+    const totalMs = nonNegInt(rec.totalMs);
+    const runs = nonNegInt(rec.runs);
     if (totalMs > 0 || runs > 0) {
       sumOsMs += totalMs;
       osEntries.push([cleanKey, Object.freeze({ totalMs, runs })]);
     }
   }
-  const totalBillableMs = Math.max(sumOsMs, Math.round(nonNeg(r.totalBillableMs)));
+  const totalBillableMs = Math.max(sumOsMs, nonNegInt(r.totalBillableMs));
   if (runCount === 0 && totalBillableMs === 0) return undefined;
   osEntries.sort((a, b) => b[1].totalMs - a[1].totalMs || a[0].localeCompare(b[0]));
   return Object.freeze({

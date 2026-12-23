@@ -9,7 +9,7 @@ import { renderIcon } from "./icons.ts";
 import { hidden, PAGE_SIZES, type Query, target, url } from "./query.ts";
 import type { BadgeCell } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
-import { HUB_LABELS } from "./ui-primitives.ts";
+import { HUB_LABELS, renderBadge } from "./ui-primitives.ts";
 
 type Value = string | number;
 
@@ -61,7 +61,7 @@ function isRawCell(cell: Value | BadgeCell | RawCell): cell is RawCell {
 function show(cell: Value | BadgeCell | RawCell): string {
   if (typeof cell !== "object") return esc(cell);
   if (isRawCell(cell)) return cell.html;
-  return `<span class="badge badge-${esc(cell.tone)}">${esc(cell.text)}</span>`;
+  return renderBadge(cell.text, cell.tone);
 }
 
 function columnLabel(col: ColumnSpec): string {
@@ -86,10 +86,7 @@ function listingSlug(q: Query, list: Listing): string {
 
 function details(row: Row): string {
   const fields = Object.entries(row.fields)
-    .map(([name, val]) => {
-      const rendered = typeof val === "object" && "html" in val ? val.html : esc(val);
-      return `<div><dt>${esc(name)}</dt><dd>${rendered}</dd></div>`;
-    })
+    .map(([name, val]) => `<div><dt>${esc(name)}</dt><dd>${show(val)}</dd></div>`)
     .join("");
   return `<div class="record" id="${safeAnchorId(row.id)}" tabindex="-1"><dl>${fields}</dl>${row.links ? `<div class="actions">${row.links}</div>` : ""}</div>`;
 }
@@ -184,13 +181,10 @@ export function filterRows(rows: readonly Row[], q: Query): Row[] {
     if (q.filter && !values(row.filter).includes(q.filter)) return false;
     if (q.group && !values(row.group).includes(q.group)) return false;
     if (terms.length === 0) return true;
-    const fieldTexts = Object.values(row.fields).map((v) =>
-      typeof v === "object" && "html" in v ? (v.searchText ?? "") : String(v),
-    );
     const haystack = [
       row.id,
       ...row.cells.map(cellSearchText),
-      ...fieldTexts,
+      ...Object.values(row.fields).map(cellSearchText),
       ...values(row.filter),
       ...values(row.group),
       ...extractSearchableLinkHrefs(row.links),

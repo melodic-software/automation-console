@@ -698,3 +698,32 @@ test("PR rows inspect the first run recorded for that repository and pull reques
     ],
   );
 });
+
+test("trace outcome filters accept trace-only status aliases", () => {
+  const vm = buildHealthyViewModel();
+  const [trace] = vm.snapshot.traces.traces;
+  assert.ok(trace);
+  const statuses = ["errored", "cancel"];
+  const spans = statuses.flatMap((status) =>
+    trace.spans.map((span) => ({ ...span, spanId: status, status })),
+  );
+  const traces = { ...vm.snapshot.traces, traces: [{ ...trace, spans }] };
+  const patched = { ...vm, snapshot: { ...vm.snapshot, traces } };
+
+  const base = "view=diagnostics&tab=traces&repo=acme/alpha";
+  const failed = renderMonitor(patched, new URLSearchParams(`${base}&filter=Failed`));
+  assert.match(failed, /badge-danger">Errored</u);
+  assert.doesNotMatch(failed, /badge-neutral">Cancel</u);
+  const cancelled = renderMonitor(patched, new URLSearchParams(`${base}&filter=Cancelled`));
+  assert.match(cancelled, /badge-neutral">Cancel</u);
+  assert.doesNotMatch(cancelled, /badge-danger">Errored</u);
+});
+
+test("overview reports the first collection cycle until a cycle completes", () => {
+  const render = (cycleCount: number) => {
+    const collector = { discoveryMode: "org" as const, cycleCount, errors: [] };
+    return renderMonitor(buildDashboardViewModel({ collector }), new URLSearchParams());
+  };
+  assert.match(render(0), /Starting first collection cycle/u);
+  assert.match(render(1), /No repository data yet/u);
+});

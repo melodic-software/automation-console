@@ -16,10 +16,39 @@ export function attributedRepository(
     ?.repository;
 }
 
-export function repositorySpans(vm: Model, repo: string): TraceSpanNode[] {
-  return vm.snapshot.traces.traces.flatMap((t) =>
-    t.spans.filter((s) => attributedRepository(vm, t, s) === repo),
-  );
+const spansByRepository = new WeakMap<
+  Model["snapshot"],
+  ReadonlyMap<string, readonly TraceSpanNode[]>
+>();
+
+function indexSpansByRepository(vm: Model): ReadonlyMap<string, readonly TraceSpanNode[]> {
+  const index = new Map<string, TraceSpanNode[]>();
+  for (const trace of vm.snapshot.traces.traces) {
+    for (const span of trace.spans) {
+      const repo = attributedRepository(vm, trace, span);
+      if (repo === undefined) continue;
+      const spans = index.get(repo);
+      if (spans) spans.push(span);
+      else index.set(repo, [span]);
+    }
+  }
+  return index;
+}
+
+/** Spans attributed to `repo`, indexed once per immutable snapshot. */
+export function repositorySpans(vm: Model, repo: string): readonly TraceSpanNode[] {
+  let index = spansByRepository.get(vm.snapshot);
+  if (!index) {
+    index = indexSpansByRepository(vm);
+    spansByRepository.set(vm.snapshot, index);
+  }
+  return index.get(repo) ?? [];
+}
+
+export function sortedRepositoryNames(vm: Model): string[] {
+  return vm.snapshot.status.repositories
+    .map((r) => r.repository)
+    .sort((a, b) => a.localeCompare(b));
 }
 
 export function inScope(q: Query, repo?: string): boolean {

@@ -17,32 +17,9 @@ import type {
   RunnerQueueWaitSummary,
   UnattendedMergeDemotion,
 } from "../../shared/types.ts";
+import { asRecord, isExplicitTrue, optTrimmed, toStr, toStrArray } from "./coerce.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 import { sanitizeOuterLoopFlags } from "./sanitize-devex.ts";
-
-export function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-export function toStr(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-function isExplicitTrue(value: unknown): boolean {
-  return typeof value === "boolean" && value;
-}
-
-export function toStrArray(value: unknown): readonly string[] {
-  if (!Array.isArray(value)) return Object.freeze([]);
-  return Object.freeze(
-    value
-      .filter((item): item is string => typeof item === "string")
-      .map((item) => item.trim())
-      .filter((item) => item.length > 0),
-  );
-}
 
 function sanitizeDiscoveredWorkflows(raw: unknown): readonly DiscoveredWorkflow[] | undefined {
   if (!Array.isArray(raw)) return undefined;
@@ -79,10 +56,9 @@ function sanitizeDiscoveredLabels(raw: unknown): readonly DiscoveredLabel[] | un
   return Object.freeze(out);
 }
 
-export function optTrimmed(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed || undefined;
+function optHttpUrl(value: unknown): string | undefined {
+  const url = optTrimmed(value);
+  return url && /^https?:\/\//iu.test(url) ? url : undefined;
 }
 
 function optNullableTrimmed(value: unknown): string | null | undefined {
@@ -187,11 +163,7 @@ function sanitizeCollectorExtras(r: Record<string, unknown>): Partial<CollectorM
   const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
   const cycleCount = toNullableFiniteNumber(r.cycleCount);
   const org = optTrimmed(r.org);
-  const rawWebBaseUrl = optTrimmed(r.webBaseUrl);
-  const webBaseUrl =
-    rawWebBaseUrl && /^https?:\/\//iu.test(rawWebBaseUrl)
-      ? rawWebBaseUrl.replace(/\/+$/u, "")
-      : undefined;
+  const webBaseUrl = optHttpUrl(r.webBaseUrl)?.replace(/\/+$/u, "");
   const tokenSource = optTrimmed(r.tokenSource);
   return {
     ...(typeof r.startedAt === "string" ? { startedAt: r.startedAt } : {}),
@@ -204,7 +176,7 @@ function sanitizeCollectorExtras(r: Record<string, unknown>): Partial<CollectorM
     ...(webBaseUrl ? { webBaseUrl } : {}),
     ...(pollIntervalMs !== null && pollIntervalMs > 0 ? { pollIntervalMs } : {}),
     ...(tokenSource ? { tokenSource } : {}),
-    ...(cycleCount === null ? {} : { cycleCount: toFiniteNumber(cycleCount) }),
+    ...(cycleCount === null ? {} : { cycleCount }),
   };
 }
 
@@ -319,8 +291,7 @@ function sanitizeSingleDemotion(entry: unknown): UnattendedMergeDemotion | null 
   const rec = asRecord(entry);
   const num = toNullableFiniteNumber(rec.number);
   if (num === null || num <= 0) return null;
-  const rawUrl = optTrimmed(rec.url);
-  const url = rawUrl && /^https?:\/\//iu.test(rawUrl) ? rawUrl : undefined;
+  const url = optHttpUrl(rec.url);
   const createdAt = optTrimmed(rec.createdAt);
   return Object.freeze({
     number: Math.trunc(num),
@@ -351,13 +322,13 @@ function sanitizePrTimestampEntry(item: unknown): PrTimestampInput | null {
   const createdAt = optTrimmed(rec.createdAt);
   const updatedAt = optTrimmed(rec.updatedAt);
   const title = optTrimmed(rec.title);
-  const rawUrl = optTrimmed(rec.url);
+  const url = optHttpUrl(rec.url);
   return Object.freeze({
     number: Math.trunc(num),
     ...(createdAt ? { createdAt } : {}),
     ...(updatedAt ? { updatedAt } : {}),
     ...(title ? { title } : {}),
-    ...(rawUrl && /^https?:\/\//iu.test(rawUrl) ? { url: rawUrl } : {}),
+    ...(url ? { url } : {}),
   });
 }
 

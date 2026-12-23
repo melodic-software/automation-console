@@ -17,21 +17,8 @@ import type {
   SnapshotRunRecord,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
+import { asRecord, isExplicitTrue, optTrimmed, toStr } from "./coerce.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function toStr(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-function isExplicitTrue(value: unknown): boolean {
-  return typeof value === "boolean" && value;
-}
 
 export function sanitizeBudgetState(raw: RateLimitBudgetState): RateLimitBudgetState {
   const r = asRecord(raw);
@@ -82,12 +69,6 @@ export function sanitizeWorktreeReport(
   });
 }
 
-function optTrimmedStr(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
-
 function buildRecentRunHarnessExtras(
   rec: Record<string, unknown>,
 ): Pick<SnapshotRunRecord, "harnessProblemsCount" | "harnessProblems" | "discloseLimits"> {
@@ -102,19 +83,19 @@ function buildRecentRunHarnessExtras(
 
 function sanitizeSingleRecentRun(entry: unknown): SnapshotRunRecord | null {
   const rec = asRecord(entry);
-  const runId = optTrimmedStr(rec.runId);
+  const runId = optTrimmed(rec.runId);
   if (!runId) return null;
-  const repository = optTrimmedStr(rec.repository);
-  const stage = optTrimmedStr(rec.stage);
-  const status = optTrimmedStr(rec.status);
-  const harness = optTrimmedStr(rec.harness);
-  const model = optTrimmedStr(rec.model);
-  const recordedAt = optTrimmedStr(rec.recordedAt);
+  const repository = optTrimmed(rec.repository);
+  const stage = optTrimmed(rec.stage);
+  const status = optTrimmed(rec.status);
+  const harness = optTrimmed(rec.harness);
+  const model = optTrimmed(rec.model);
+  const recordedAt = optTrimmed(rec.recordedAt);
   const durationMs = toNullableFiniteNumber(rec.durationMs);
   const costUsd = toNullableFiniteNumber(rec.costUsd);
-  const runUrl = optTrimmedStr(rec.runUrl);
-  const entityKind = optTrimmedStr(rec.entityKind);
-  const entityId = optTrimmedStr(rec.entityId);
+  const runUrl = optTrimmed(rec.runUrl);
+  const entityKind = optTrimmed(rec.entityKind);
+  const entityId = optTrimmed(rec.entityId);
   return Object.freeze({
     runId,
     ...(repository ? { repository } : {}),
@@ -137,11 +118,11 @@ function sanitizeHarnessProblemEntry(raw: unknown): HarnessProblemEntry | null {
   const problems = normalizeHarnessProblemList(rec.problems) ?? Object.freeze([]);
   const count = Math.max(problems.length, toFiniteNumber(rec.count));
   if (count <= 0) return null;
-  const runId = optTrimmedStr(rec.runId);
-  const recordedAt = optTrimmedStr(rec.recordedAt);
+  const runId = optTrimmed(rec.runId);
+  const recordedAt = optTrimmed(rec.recordedAt);
   return Object.freeze({
-    repository: optTrimmedStr(rec.repository) ?? "unknown",
-    stage: optTrimmedStr(rec.stage) ?? "unknown",
+    repository: optTrimmed(rec.repository) ?? "unknown",
+    stage: optTrimmed(rec.stage) ?? "unknown",
     ...(runId ? { runId } : {}),
     ...(recordedAt ? { recordedAt } : {}),
     count,

@@ -8,6 +8,7 @@ import { PR_AGE_HIGH_MS, PR_AGE_WARN_MS } from "../../shared/thresholds.ts";
 import { formatUtcDisplay, pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import { escapeHtml } from "./escape.ts";
 import {
+  apiHeadroomTone,
   formatDurationMs,
   formatPercent,
   isCollectorInitializing,
@@ -98,8 +99,9 @@ function buildRateCheck(snapshot: NormalizedDashboardSnapshot): ValidationCheckI
     const headroom = Math.max(0, Math.min(1, budget.remaining / budget.limit));
     const totalCalls = budget.requestsSent + budget.notModifiedHits;
     const cacheRate = totalCalls > 0 ? budget.notModifiedHits / totalCalls : 0;
+    const headroomTone = apiHeadroomTone(headroom);
     const rateStatus: ValidationCheckItem["status"] =
-      headroom < 0.15 ? "fail" : headroom < 0.35 ? "warn" : "pass";
+      headroomTone === "danger" ? "fail" : headroomTone === "warn" ? "warn" : "pass";
     const prefix = `ETag 304 hit rate ${formatPercent(cacheRate)} (${budget.notModifiedHits}/${totalCalls} calls), reset `;
     const resetText = budget.resetAtIso ? formatUtcDisplay(budget.resetAtIso) : "Not reported";
     return Object.freeze({

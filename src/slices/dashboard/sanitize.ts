@@ -13,17 +13,14 @@ import type {
   RepoFleetStatus,
   TraceQueryReport,
 } from "../../shared/types.ts";
+import { asRecord, optTrimmed, toStr, toStrArray } from "./coerce.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 import {
-  asRecord,
-  optTrimmed,
   sanitizeEvidence,
   sanitizeMainRedByRepo,
   sanitizePrTimestamps,
   sanitizeRunnerQueueWait,
   sanitizeUnattendedMergeDemotions,
-  toStr,
-  toStrArray,
 } from "./sanitize-conventions.ts";
 import { sanitizeDevExRollupFields } from "./sanitize-devex.ts";
 import {

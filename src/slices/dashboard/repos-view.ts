@@ -186,13 +186,11 @@ function renderConfigCoverageViz(vm: Model, q: Query): string {
         label: "Explicit stages",
         value: explicitCount,
         tone: "ok",
-        displayValue: String(explicitCount),
       },
       {
         label: "Defaulted stages",
         value: defaultedCount,
         tone: "info",
-        displayValue: String(defaultedCount),
       },
     ],
     ariaLabel: "Explicit vs defaulted stage coverage",
@@ -264,11 +262,7 @@ function configuration(vm: Model, q: Query): Listing {
   };
 }
 
-export function renderReposHub(
-  vm: Model,
-  q: Query,
-  _tabs?: readonly { readonly id: string; readonly label: string }[],
-): string {
+export function renderReposHub(vm: Model, q: Query): string {
   const scopedCount = vm.snapshot.status.repositories.filter((r) =>
     inScope(q, r.repository),
   ).length;

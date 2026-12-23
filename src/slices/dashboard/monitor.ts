@@ -5,7 +5,7 @@
  */
 
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { shortName } from "./evidence.ts";
+import { shortName, sortedRepositoryNames } from "./evidence.ts";
 import { parseQuery, type Query, target } from "./query.ts";
 import { findHubDefinition } from "./registries.ts";
 import type { RenderExtras } from "./registry-types.ts";
@@ -68,9 +68,7 @@ export function renderMonitorFragment(
   extras: RenderMonitorExtras = {},
 ): MonitorFragmentResult {
   const q = parseQuery(params, vm.theme);
-  const repos = vm.snapshot.status.repositories
-    .map((r) => r.repository)
-    .sort((a, b) => a.localeCompare(b));
+  const repos = sortedRepositoryNames(vm);
   const { hub, title, mainHtml } = renderMainContent(vm, q, repos, extras);
   const html = `<!doctype html><html lang="en"><head><title>${esc(title)}</title></head><body><main id="main" tabindex="-1">${mainHtml}</main></body></html>`;
   return Object.freeze({ html, title, hub: hub.id, repo: q.repo });
@@ -82,9 +80,7 @@ export function renderMonitor(
   extras: RenderMonitorExtras = {},
 ): string {
   const q = parseQuery(params, vm.theme);
-  const repos = vm.snapshot.status.repositories
-    .map((r) => r.repository)
-    .sort((a, b) => a.localeCompare(b));
+  const repos = sortedRepositoryNames(vm);
   const { hub, title, mainHtml } = renderMainContent(vm, q, repos, extras);
   return renderShellDocument({ vm, q, hub, repos, title, mainHtml, extras });
 }

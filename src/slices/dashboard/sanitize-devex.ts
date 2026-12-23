@@ -16,26 +16,15 @@ import type {
   KpiReviewRounds,
   RepoOuterLoopAdoption,
 } from "../../shared/kpi-types.ts";
-import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
-
-function asRec(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function nonNegInt(value: unknown): number {
-  return Math.max(0, Math.round(toFiniteNumber(value)));
-}
-
-function nonNegNum(value: unknown): number {
-  return Math.max(0, toFiniteNumber(value));
-}
-
-function optNonNegNum(value: unknown): number | null {
-  const num = toNullableFiniteNumber(value);
-  return num !== null && num >= 0 ? num : null;
-}
+import {
+  asRecord,
+  isExplicitTrue,
+  nonNegInt,
+  nonNegNum,
+  optNonNegNum,
+  optTrimmed,
+} from "./coerce.ts";
+import { toNullableFiniteNumber } from "./formatters.ts";
 
 function optUnitRatio(value: unknown): number | null {
   const num = toNullableFiniteNumber(value);
@@ -44,13 +33,11 @@ function optUnitRatio(value: unknown): number | null {
 }
 
 function optStr(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed || null;
+  return optTrimmed(value) ?? null;
 }
 
 function sanitizePhaseStats(raw: unknown): KpiLatencyPhaseStats {
-  const p = asRec(raw);
+  const p = asRecord(raw);
   return Object.freeze({
     count: nonNegInt(p.count),
     p50Ms: optNonNegNum(p.p50Ms),
@@ -58,12 +45,8 @@ function sanitizePhaseStats(raw: unknown): KpiLatencyPhaseStats {
   });
 }
 
-function isExplicitTrue(value: unknown): boolean {
-  return typeof value === "boolean" && value;
-}
-
 function sanitizeDevExLatency(raw: unknown): KpiDevExLatency {
-  const r = asRec(raw);
+  const r = asRecord(raw);
   return Object.freeze({
     pushToApprovalMs: sanitizePhaseStats(r.pushToApprovalMs),
     approvalToMergeMs: sanitizePhaseStats(r.approvalToMergeMs),
@@ -76,7 +59,7 @@ function sanitizeRepoReviewRounds(raw: unknown): readonly KpiRepoReviewRounds[] 
   if (!Array.isArray(raw)) return Object.freeze([]);
   const out: KpiRepoReviewRounds[] = [];
   for (const entry of raw) {
-    const rec = asRec(entry);
+    const rec = asRecord(entry);
     const repository = optStr(rec.repository);
     if (!repository) continue;
     out.push(
@@ -99,7 +82,7 @@ function sanitizeRepoReviewRounds(raw: unknown): readonly KpiRepoReviewRounds[] 
 }
 
 function sanitizeReviewRounds(raw: unknown): KpiReviewRounds {
-  const r = asRec(raw);
+  const r = asRecord(raw);
   return Object.freeze({
     prCount: nonNegInt(r.prCount),
     reviewRoundsP50: optNonNegNum(r.reviewRoundsP50),
@@ -113,7 +96,7 @@ function sanitizeRepoReverts(raw: unknown): readonly KpiRepoRevertRework[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
   const out: KpiRepoRevertRework[] = [];
   for (const entry of raw) {
-    const rec = asRec(entry);
+    const rec = asRecord(entry);
     const repository = optStr(rec.repository);
     if (!repository) continue;
     const totalMerges = nonNegInt(rec.totalMerges);
@@ -150,7 +133,7 @@ function sanitizeRevertWindows(raw: unknown): readonly KpiRevertTrendBucket[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
   const out: KpiRevertTrendBucket[] = [];
   for (const entry of raw) {
-    const rec = asRec(entry);
+    const rec = asRecord(entry);
     const win = optStr(rec.window);
     if (!win) continue;
     out.push(
@@ -172,7 +155,7 @@ function sanitizeRevertWindows(raw: unknown): readonly KpiRevertTrendBucket[] {
 }
 
 function sanitizePostMergeRevert(raw: unknown): ComputedKpiPostMergeRevert {
-  const rev = asRec(raw);
+  const rev = asRecord(raw);
   const totalMerges = nonNegInt(rev.totalMerges);
   const revertedMerges = nonNegInt(rev.revertedMerges);
   const explicitReverts = nonNegInt(
@@ -213,7 +196,7 @@ function sanitizeEvalSuites(raw: unknown): readonly KpiEvalBaselineSuite[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
   const out: KpiEvalBaselineSuite[] = [];
   for (const entry of raw) {
-    const rec = asRec(entry);
+    const rec = asRecord(entry);
     const suite = optStr(rec.suite);
     if (!suite) continue;
     out.push(
@@ -234,7 +217,7 @@ function sanitizeEvalSuites(raw: unknown): readonly KpiEvalBaselineSuite[] {
 }
 
 function sanitizeEvalBaselines(raw: unknown): KpiEvalBaselines {
-  const r = asRec(raw);
+  const r = asRecord(raw);
   return Object.freeze({
     recall: optUnitRatio(r.recall),
     precision: optUnitRatio(r.precision),
@@ -250,7 +233,7 @@ function sanitizeEvalBaselines(raw: unknown): KpiEvalBaselines {
 /** Sanitize optional per-repository outer-loop capability adoption flags. */
 export function sanitizeOuterLoopFlags(raw: unknown): RepoOuterLoopAdoption | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const r = asRec(raw);
+  const r = asRecord(raw);
   return Object.freeze({
     incremental: isExplicitTrue(r.incremental),
     unblock: isExplicitTrue(r.unblock),
