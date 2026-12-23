@@ -39,13 +39,12 @@ export function buildHarnessProblemsCollectionRow(vm: Model): Row | null {
 function renderHarnessProblemEntryRow(vm: Model, entry: HarnessProblemEntry): string {
   const repoLabel =
     entry.repository === "unknown" ? "Unknown repo" : shortName(vm, entry.repository);
-  const detail =
-    entry.problems.length > 0 ? entry.problems.join(" · ") : pluralize(entry.count, "problem");
+  const detailHtml = entry.problems.length > 0 ? ` · ${esc(entry.problems.join(" · "))}` : "";
   const timeHtml = entry.recordedAt ? ` · ${renderTimeTag(entry.recordedAt, "")}` : "";
   const inspectBtn = entry.runId
     ? ` <button type="button" class="btn btn-secondary btn-sm" data-inspect-run="${esc(entry.runId)}"${entry.repository === "unknown" ? "" : ` data-inspect-repo="${esc(entry.repository)}"`} data-inspect-mode="result">Inspect</button>`
     : "";
-  return `<div class="between"><span><strong>${esc(repoLabel)}</strong> <span class="muted">(${esc(entry.stage)})</span> · ${esc(detail)}${timeHtml}</span><span>${renderBadge(pluralize(entry.count, "problem"), "warn")}${inspectBtn}</span></div>`;
+  return `<div class="between"><span><strong>${esc(repoLabel)}</strong> <span class="muted">(${esc(entry.stage)})</span>${detailHtml}${timeHtml}</span><span>${renderBadge(pluralize(entry.count, "problem"), "warn")}${inspectBtn}</span></div>`;
 }
 
 function renderHarnessExtraFooter(

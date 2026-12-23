@@ -31,6 +31,7 @@ const STATUS_BADGE_LABELS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 const CATEGORY_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  "pr-age": "PR age",
   "pr-blocker": "Blocked PR",
   "draft-pr": "Draft PR",
   "ci-hold-churn": "Repeated CI holds",
@@ -171,4 +172,19 @@ export function renderTimeTag(iso: string | null | undefined, fallback = "Not re
   if (!trimmed) return escapeHtml(fallback);
   const display = formatUtcDisplay(trimmed);
   return `<time datetime="${escapeHtml(trimmed)}" title="${escapeHtml(trimmed)}">${escapeHtml(display)}</time>`;
+}
+
+export function stripGraphqlNodeIds(text: string): string {
+  return text
+    .replace(/\s*\bPRRT_[A-Za-z0-9_-]+\b/gu, "")
+    .replace(/\s{2,}/gu, " ")
+    .trim();
+}
+
+export function truncateOnBoundary(text: string, maxLen = 90): string {
+  if (text.length <= maxLen) return text;
+  const slice = text.slice(0, maxLen - 1);
+  const lastBreak = Math.max(slice.lastIndexOf(" "), slice.lastIndexOf(","));
+  const cut = lastBreak >= Math.floor(maxLen * 0.6) ? slice.slice(0, lastBreak) : slice;
+  return `${cut.replace(/[,;:\s-]+$/u, "")}…`;
 }
