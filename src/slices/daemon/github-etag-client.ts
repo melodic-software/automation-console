@@ -209,8 +209,9 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     if (outcome.status === 404 && isNegativeCacheable) {
       recordNegative404(negative404Cache, req.url, cfg.nowMs() + cfg.negative404TtlMs);
     }
+    const failure = outcome.rateLimited ? "throttled" : "HTTP";
     throw new Error(
-      scrubToken(`GitHub API HTTP ${outcome.status} on ${req.routeLabel}`, cfg.token),
+      scrubToken(`GitHub API ${failure} ${outcome.status} on ${req.routeLabel}`, cfg.token),
     );
   }
 
