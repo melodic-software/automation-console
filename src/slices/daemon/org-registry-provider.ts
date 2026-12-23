@@ -12,6 +12,7 @@ import type {
   RepoOwnerType,
   TrustedActorEntry,
   VocabularyFunctionEntry,
+  VocabularyStageEntry,
   WorkflowVocabulary,
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
@@ -82,7 +83,7 @@ function parseFunctionsMap(
 function parseVocabularyJson(raw: unknown): WorkflowVocabulary | null {
   const obj = asObj(raw);
   if (!obj) return null;
-  const stages = parseNamedEntries(obj.stages, "purpose");
+  const stages: readonly VocabularyStageEntry[] = parseNamedEntries(obj.stages, "purpose");
   const functions = parseFunctionsMap(obj.functions);
   const capabilities = parseNamedEntries(obj.capabilities, "status");
   const engines = Array.isArray(obj.engines)
