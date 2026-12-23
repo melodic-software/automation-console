@@ -1,5 +1,5 @@
 import { buildEventCard, normalizeRunStatusBucket, populateRunCard } from "./live-cards.js";
-import { byId, makeBtn, makeEl, setHidden } from "./overlays.js";
+import { byId, fieldValue, makeBtn, makeEl, setHidden } from "./overlays.js";
 
 const MAX_EVENTS = 50;
 const LIFECYCLE_EVENTS =
@@ -47,8 +47,8 @@ function syncEventEmptyMessage() {
 }
 
 function filterVisibleRuns(runs) {
-  const q = (byId("runs-search")?.value ?? "").trim().toLowerCase();
-  const st = (byId("runs-status-filter")?.value ?? "").trim().toLowerCase();
+  const q = (fieldValue("runs-search") ?? "").trim().toLowerCase();
+  const st = (fieldValue("runs-status-filter") ?? "").trim().toLowerCase();
   return runs.filter((r) => {
     if (!matchesRepoFilter(r.repository ?? "")) return false;
     if (st) {

@@ -20,7 +20,7 @@ function isEditableTarget(target) {
     tag === "INPUT" ||
     tag === "TEXTAREA" ||
     tag === "SELECT" ||
-    target.isContentEditable ||
+    (target instanceof HTMLElement && target.isContentEditable) ||
     target.hasAttribute("contenteditable")
   );
 }

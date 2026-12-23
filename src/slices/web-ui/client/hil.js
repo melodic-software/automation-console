@@ -14,7 +14,7 @@ import {
   validateRequiredIntInput,
   workflowDescription,
 } from "./hil-validation.js";
-import { byId, closeOverlay, openOverlay, setHidden } from "./overlays.js";
+import { byId, closeOverlay, fieldValue, openOverlay, setHidden } from "./overlays.js";
 
 const PENDING_PREFILL_KEY = "automation-console.hil.pending-prefill";
 const SIGNAL_IDS = new Set([
@@ -64,7 +64,7 @@ function syncWorkflowHint(select) {
 }
 
 function syncWorkflowsForSelectedRepo() {
-  const repo = byId("hil-dispatch-repo")?.value ?? "";
+  const repo = fieldValue("hil-dispatch-repo") ?? "";
   const wfSelect = byId("hil-dispatch-workflow");
   setSelectOptions(
     wfSelect,
@@ -75,16 +75,16 @@ function syncWorkflowsForSelectedRepo() {
 }
 
 function syncSignalChoices() {
-  const repo = byId("hil-signal-repo")?.value ?? "";
-  const kind = byId("hil-signal-kind")?.value ?? "issue";
+  const repo = fieldValue("hil-signal-repo") ?? "";
+  const kind = fieldValue("hil-signal-kind") ?? "issue";
   syncSignalActionAvailability(byId("hil-signal-action"), kind);
-  const isField = (byId("hil-signal-action")?.value ?? "add-label") === "set-field";
+  const isField = (fieldValue("hil-signal-action") ?? "add-label") === "set-field";
   setHidden("hil-signal-label-wrap", isField);
   setHidden("hil-signal-field-wrap", !isField);
   if (isField) {
     const fields = Object.keys(sessionState.allowedIssueFields);
     setSelectOptions(byId("hil-signal-field"), fields, "No fields");
-    const chosen = byId("hil-signal-field")?.value ?? fields[0] ?? "";
+    const chosen = fieldValue("hil-signal-field") ?? fields[0] ?? "";
     setSelectOptions(
       byId("hil-signal-value"),
       sessionState.allowedIssueFields[chosen] ?? [],
@@ -113,9 +113,9 @@ function syncValidationState() {
     const prOk = validateOptionalIntInput(byId("hil-dispatch-pr"), "PR number").ok;
     dispatchBtn.disabled =
       !sessionState.dispatch ||
-      !byId("hil-dispatch-repo")?.value ||
-      !byId("hil-dispatch-workflow")?.value ||
-      !(byId("hil-dispatch-ref")?.value ?? "").trim() ||
+      !fieldValue("hil-dispatch-repo") ||
+      !fieldValue("hil-dispatch-workflow") ||
+      !(fieldValue("hil-dispatch-ref") ?? "").trim() ||
       !issueOk ||
       !prOk;
   }
@@ -125,12 +125,12 @@ function syncValidationState() {
     const hasRaw = numInput.value.trim().length > 0;
     const check = hasRaw ? validateRequiredIntInput(numInput, "Target number") : { ok: false };
     if (!hasRaw) setFieldError(numInput, "");
-    const isField = (byId("hil-signal-action")?.value ?? "add-label") === "set-field";
+    const isField = (fieldValue("hil-signal-action") ?? "add-label") === "set-field";
     const payloadOk = isField
-      ? Boolean(byId("hil-signal-field")?.value && byId("hil-signal-value")?.value)
-      : Boolean(byId("hil-signal-label")?.value);
+      ? Boolean(fieldValue("hil-signal-field") && fieldValue("hil-signal-value"))
+      : Boolean(fieldValue("hil-signal-label"));
     signalBtn.disabled =
-      !sessionState.signal || !byId("hil-signal-repo")?.value || !check.ok || !payloadOk;
+      !sessionState.signal || !fieldValue("hil-signal-repo") || !check.ok || !payloadOk;
   }
 }
 
@@ -293,9 +293,9 @@ export function prefillHil(opts = {}) {
 }
 
 function handleDispatchSubmit(form) {
-  const repo = byId("hil-dispatch-repo")?.value ?? "";
-  const wf = byId("hil-dispatch-workflow")?.value ?? "";
-  const ref = (byId("hil-dispatch-ref")?.value ?? "main").trim() || "main";
+  const repo = fieldValue("hil-dispatch-repo") ?? "";
+  const wf = fieldValue("hil-dispatch-workflow") ?? "";
+  const ref = (fieldValue("hil-dispatch-ref") ?? "main").trim() || "main";
   const issueCheck = validateOptionalIntInput(byId("hil-dispatch-issue"), "Issue number");
   const prCheck = validateOptionalIntInput(byId("hil-dispatch-pr"), "PR number");
   if (!issueCheck.ok || !prCheck.ok) {
@@ -316,22 +316,22 @@ function handleDispatchSubmit(form) {
 }
 
 function handleSignalSubmit(form) {
-  const repo = byId("hil-signal-repo")?.value ?? "";
-  const targetKind = byId("hil-signal-kind")?.value ?? "issue";
+  const repo = fieldValue("hil-signal-repo") ?? "";
+  const targetKind = fieldValue("hil-signal-kind") ?? "issue";
   const numCheck = validateRequiredIntInput(byId("hil-signal-number"), "Target number");
   if (!numCheck.ok || numCheck.value === null) {
     setFormSummaryError(form, "Enter a valid positive issue or pull request number.");
     return;
   }
   setFormSummaryError(form, "");
-  const action = byId("hil-signal-action")?.value ?? "add-label";
+  const action = fieldValue("hil-signal-action") ?? "add-label";
   const extra =
     action === "set-field"
       ? {
-          field: byId("hil-signal-field")?.value ?? "",
-          value: byId("hil-signal-value")?.value ?? "",
+          field: fieldValue("hil-signal-field") ?? "",
+          value: fieldValue("hil-signal-value") ?? "",
         }
-      : { label: byId("hil-signal-label")?.value ?? "" };
+      : { label: fieldValue("hil-signal-label") ?? "" };
   const payload = { repository: repo, targetKind, targetNumber: numCheck.value, action, ...extra };
   requestConfirmation(`Run ${action} on ${repo} ${targetKind} #${numCheck.value}?`, () => {
     void submitHilRequest("/api/hil/signal", payload, "hil-signal-btn");
