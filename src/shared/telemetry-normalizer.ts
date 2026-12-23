@@ -6,7 +6,7 @@
 
 import { compactObject } from "./guards.ts";
 import { extractDiscloseLimits, extractHarnessProblems } from "./harness-problems.ts";
-import { sanitizeEntityPair } from "./telemetry-entity.ts";
+import { resolveCostSource, sanitizeEntityPair } from "./telemetry-entity.ts";
 import {
   asObj,
   inferSpendCategory,
@@ -44,18 +44,6 @@ const NON_OUTCOME_EVENT_KINDS = new Set([
   "kpi-rollup",
 ]);
 
-function readNormalizedUsage(
-  rec: Record<string, unknown>,
-  existingUsage: Record<string, unknown> | null,
-  tokenUsage: Record<string, unknown> | null,
-) {
-  return readUsageFromSources(
-    [existingUsage, tokenUsage],
-    rec,
-    existingUsage === null && tokenUsage === null,
-  );
-}
-
 function isRunResultPayload(rec: Record<string, unknown>): boolean {
   return (
     rec.schemaVersion === 1 &&
@@ -80,13 +68,12 @@ function normalizeOutcomeLikeRecord(
   tokenUsage: Record<string, unknown> | null,
 ): Record<string, unknown> {
   const credentialKind = normalizeCredentialKindField(rec);
-  const costSource =
-    readTrimmedStr(
-      rec.costSource,
-      rec.cost_source,
-      asObj(rec.cost)?.source,
-      tokenUsage?.costSource,
-    ) ?? (credentialKind === "oauth-token" ? "subscription-included" : undefined);
+  const explicitCostSource = readTrimmedStr(
+    rec.costSource,
+    rec.cost_source,
+    asObj(rec.cost)?.source,
+    tokenUsage?.costSource,
+  );
   const fallbackReason = readTrimmedStr(
     rec.fallbackReason,
     rec.fallback_reason,
@@ -110,9 +97,9 @@ function normalizeOutcomeLikeRecord(
     ...next,
     kind: typeof rec.kind === "string" ? rec.kind : "lane-outcome",
     ...compactObject({
-      usage: readNormalizedUsage(rec, existingUsage, tokenUsage),
+      usage: readUsageFromSources([existingUsage, tokenUsage], rec),
       costUsd: readNonNegNum(rec.costUsd, rec.cost_usd, tokenUsage?.costUsd),
-      costSource,
+      costSource: resolveCostSource(explicitCostSource, credentialKind),
       credential: normalizeCredentialField(rec),
       credentialKind,
       harness: readTrimmedStr(rec.harness),

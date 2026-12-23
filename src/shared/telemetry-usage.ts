@@ -3,10 +3,10 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { compactObject, isPlainObject } from "./guards.ts";
+
 export function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return isPlainObject(value) ? value : null;
 }
 
 export function readNonNegNum(...values: unknown[]): number | undefined {
@@ -23,16 +23,8 @@ export function readTrimmedStr(...values: unknown[]): string | undefined {
   return undefined;
 }
 
-export function buildCompactRecord(fields: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(fields)) {
-    if (value !== undefined) out[key] = value;
-  }
-  return out;
-}
-
 export function freezeCompactRecord(fields: Record<string, unknown>): Record<string, unknown> {
-  return Object.freeze(buildCompactRecord(fields));
+  return Object.freeze(compactObject(fields));
 }
 
 function readFirstNonNegKey(

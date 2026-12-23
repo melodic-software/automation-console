@@ -5,7 +5,7 @@
  */
 
 import { extractOtlpSpanOutcomes, type OtlpSpanOutcomeCandidate } from "./otlp-span-outcomes.ts";
-import { buildOutcomeIdentityKey } from "./telemetry-entity.ts";
+import { buildOutcomeIdentityKey, readAttemptStr } from "./telemetry-entity.ts";
 import { normalizeConsoleTelemetryRecord } from "./telemetry-normalizer.ts";
 import {
   areLanesCompatible,
@@ -13,7 +13,6 @@ import {
   areSubIdsCompatible,
   enrichOutcomeFromSpan,
   outcomeHasMetrics,
-  readAttemptStr,
   readCleanId,
   readSpanKey,
 } from "./telemetry-reconciler-merge.ts";
@@ -23,11 +22,10 @@ export { enrichOutcomeFromSpan };
 function isRunLaneEligible(
   ev: Record<string, unknown>,
   span: OtlpSpanOutcomeCandidate,
-  runKey: { readonly runId: string; readonly attempt: string },
+  attempt: string,
   alreadyEnriched: boolean,
 ): boolean {
-  if (readCleanId(ev.runId) !== runKey.runId) return false;
-  if (readAttemptStr(ev) !== runKey.attempt) return false;
+  if (readAttemptStr(ev) !== attempt) return false;
   if (!areReposCompatible(ev, span.record)) return false;
   if (!areSubIdsCompatible(ev, span.record)) return false;
   return !(span.hasTelemetryMetrics && alreadyEnriched);
@@ -47,24 +45,22 @@ function canUseStageFallback(
 }
 
 function findRunLaneMatch(
-  outcomes: readonly number[],
   events: readonly Record<string, unknown>[],
+  indicesByRunId: ReadonlyMap<string, readonly number[]>,
   span: OtlpSpanOutcomeCandidate,
-  pass2Enriched: ReadonlySet<number>,
-): number | null {
-  const spanRunId = readCleanId(span.record.runId);
-  if (spanRunId === "") return null;
-  const runKey = { runId: spanRunId, attempt: readAttemptStr(span.record) };
+  metricEnriched: ReadonlySet<number>,
+): number | undefined {
+  const attempt = readAttemptStr(span.record);
   const spanLane = readCleanId(span.record.lane).toLowerCase();
   const spanStage = readCleanId(span.record.stage).toLowerCase();
   const hasKnownLane = spanLane !== "" && spanLane !== "unknown";
 
-  let stageFallbackIdx: number | null = null;
-  for (const idx of outcomes) {
+  let stageFallbackIdx: number | undefined;
+  for (const idx of indicesByRunId.get(readCleanId(span.record.runId)) ?? []) {
     const ev = events[idx];
-    if (!ev || !isRunLaneEligible(ev, span, runKey, pass2Enriched.has(idx))) continue;
+    if (!ev || !isRunLaneEligible(ev, span, attempt, metricEnriched.has(idx))) continue;
     if (hasKnownLane && readCleanId(ev.lane).toLowerCase() === spanLane) return idx;
-    if (stageFallbackIdx === null && canUseStageFallback(ev, span, spanStage)) {
+    if (stageFallbackIdx === undefined && canUseStageFallback(ev, span, spanStage)) {
       stageFallbackIdx = idx;
     }
   }
@@ -101,21 +97,35 @@ function addOrMergeSpanCandidate(
   spanCandidates.push(candidate);
 }
 
+interface OutcomeIndex {
+  readonly byIdentityKey: Map<string, number>;
+  readonly bySpanKey: Map<string, number[]>;
+  readonly byRunId: Map<string, number[]>;
+}
+
+function pushToBucket(buckets: Map<string, number[]>, key: string, idx: number): void {
+  if (key === "") return;
+  const bucket = buckets.get(key);
+  if (bucket) bucket.push(idx);
+  else buckets.set(key, [idx]);
+}
+
+function isOutcomeRecord(ev: Record<string, unknown>): boolean {
+  return ev.kind === "lane-outcome" || ev.kind === "workflow-run";
+}
+
 function addNormalizedRecord(
   ev: Record<string, unknown>,
   normalized: Record<string, unknown>[],
-  outcomeIndices: number[],
-  outcomeIndexByIdentityKey: Map<string, number>,
-  outcomeIndicesBySpanKey: Map<string, number[]>,
+  index: OutcomeIndex,
 ): void {
-  const kind = typeof ev.kind === "string" ? ev.kind : "";
-  if (kind !== "lane-outcome" && kind !== "workflow-run") {
+  if (!isOutcomeRecord(ev)) {
     normalized.push(ev);
     return;
   }
   const identityKey = buildOutcomeIdentityKey(ev);
   if (identityKey) {
-    const existingIdx = outcomeIndexByIdentityKey.get(identityKey);
+    const existingIdx = index.byIdentityKey.get(identityKey);
     const existingEv = existingIdx === undefined ? undefined : normalized[existingIdx];
     if (existingIdx !== undefined && existingEv) {
       normalized[existingIdx] = enrichOutcomeFromSpan(existingEv, ev);
@@ -124,14 +134,9 @@ function addNormalizedRecord(
   }
   const idx = normalized.length;
   normalized.push(ev);
-  outcomeIndices.push(idx);
-  if (identityKey) outcomeIndexByIdentityKey.set(identityKey, idx);
-  const spanKey = readSpanKey(ev);
-  if (spanKey) {
-    const bucket = outcomeIndicesBySpanKey.get(spanKey) ?? [];
-    bucket.push(idx);
-    outcomeIndicesBySpanKey.set(spanKey, bucket);
-  }
+  if (identityKey) index.byIdentityKey.set(identityKey, idx);
+  pushToBucket(index.bySpanKey, readSpanKey(ev), idx);
+  pushToBucket(index.byRunId, readCleanId(ev.runId), idx);
 }
 
 interface SpanMatchState {
@@ -154,66 +159,32 @@ function isSpanCandidateCompatible(
 function findSpanKeyMatch(
   candidateRecord: Record<string, unknown>,
   normalized: readonly Record<string, unknown>[],
-  outcomeIndexByIdentityKey: ReadonlyMap<string, number>,
-  outcomeIndicesBySpanKey: ReadonlyMap<string, readonly number[]>,
+  index: OutcomeIndex,
 ): number | undefined {
   const identityKey = buildOutcomeIdentityKey(candidateRecord);
-  const directMatch = identityKey ? outcomeIndexByIdentityKey.get(identityKey) : undefined;
+  const directMatch = identityKey ? index.byIdentityKey.get(identityKey) : undefined;
   if (directMatch !== undefined) return directMatch;
   const spanKey = readSpanKey(candidateRecord);
-  const candidatesForSpan = spanKey ? outcomeIndicesBySpanKey.get(spanKey) : undefined;
+  const candidatesForSpan = spanKey ? index.bySpanKey.get(spanKey) : undefined;
   return candidatesForSpan?.find((idx) =>
     isSpanCandidateCompatible(normalized[idx], candidateRecord),
   );
 }
 
-function matchSpansBySpanKey(
+function matchSpans(
   spanCandidates: readonly OtlpSpanOutcomeCandidate[],
   normalized: Record<string, unknown>[],
-  outcomeIndexByIdentityKey: ReadonlyMap<string, number>,
-  outcomeIndicesBySpanKey: ReadonlyMap<string, readonly number[]>,
   state: SpanMatchState,
+  findMatch: (candidate: OtlpSpanOutcomeCandidate) => number | undefined,
 ): void {
-  for (let i = 0; i < spanCandidates.length; i += 1) {
-    const candidate = spanCandidates[i];
-    if (!candidate) continue;
-    const matchedIdx = findSpanKeyMatch(
-      candidate.record,
-      normalized,
-      outcomeIndexByIdentityKey,
-      outcomeIndicesBySpanKey,
-    );
-    const target = matchedIdx === undefined ? undefined : normalized[matchedIdx];
-    if (matchedIdx !== undefined && target) {
-      normalized[matchedIdx] = enrichOutcomeFromSpan(target, candidate.record);
-      if (candidate.hasTelemetryMetrics) state.metricEnriched.add(matchedIdx);
-      state.consumed.add(i);
-    }
-  }
-}
-
-function matchSpansByRunLane(
-  spanCandidates: readonly OtlpSpanOutcomeCandidate[],
-  normalized: Record<string, unknown>[],
-  outcomeIndices: readonly number[],
-  state: SpanMatchState,
-): void {
-  for (let i = 0; i < spanCandidates.length; i += 1) {
+  for (const [i, candidate] of spanCandidates.entries()) {
     if (state.consumed.has(i)) continue;
-    const candidate = spanCandidates[i];
-    if (!candidate) continue;
-    const matchedIdx = findRunLaneMatch(
-      outcomeIndices,
-      normalized,
-      candidate,
-      state.metricEnriched,
-    );
-    const target = matchedIdx === null ? undefined : normalized[matchedIdx];
-    if (matchedIdx !== null && target) {
-      normalized[matchedIdx] = enrichOutcomeFromSpan(target, candidate.record);
-      if (candidate.hasTelemetryMetrics) state.metricEnriched.add(matchedIdx);
-      state.consumed.add(i);
-    }
+    const matchedIdx = findMatch(candidate);
+    const target = matchedIdx === undefined ? undefined : normalized[matchedIdx];
+    if (matchedIdx === undefined || !target) continue;
+    normalized[matchedIdx] = enrichOutcomeFromSpan(target, candidate.record);
+    if (candidate.hasTelemetryMetrics) state.metricEnriched.add(matchedIdx);
+    state.consumed.add(i);
   }
 }
 
@@ -251,12 +222,7 @@ function appendUnmatchedSpans(
   consumed: ReadonlySet<number>,
 ): void {
   const nonSyntheticFailedOutcomes = normalized.filter((ev) => {
-    const kind = typeof ev.kind === "string" ? ev.kind : "";
-    return (
-      (kind === "lane-outcome" || kind === "workflow-run") &&
-      !ev.synthetic &&
-      isFailureOutcome(ev.outcome)
-    );
+    return isOutcomeRecord(ev) && !ev.synthetic && isFailureOutcome(ev.outcome);
   });
   for (let i = 0; i < spanCandidates.length; i += 1) {
     if (consumed.has(i)) continue;
@@ -288,9 +254,11 @@ export function reconcileTelemetryEvents(
   events: readonly Record<string, unknown>[],
 ): readonly Record<string, unknown>[] {
   const normalized: Record<string, unknown>[] = [];
-  const outcomeIndices: number[] = [];
-  const outcomeIndexByIdentityKey = new Map<string, number>();
-  const outcomeIndicesBySpanKey = new Map<string, number[]>();
+  const index: OutcomeIndex = {
+    byIdentityKey: new Map(),
+    bySpanKey: new Map(),
+    byRunId: new Map(),
+  };
   const spanCandidates: OtlpSpanOutcomeCandidate[] = [];
   const spanIndexByKey = new Map<string, number>();
 
@@ -303,24 +271,16 @@ export function reconcileTelemetryEvents(
       continue;
     }
     const ev = normalizeConsoleTelemetryRecord(rawEv);
-    addNormalizedRecord(
-      ev,
-      normalized,
-      outcomeIndices,
-      outcomeIndexByIdentityKey,
-      outcomeIndicesBySpanKey,
-    );
+    addNormalizedRecord(ev, normalized, index);
   }
 
   const state: SpanMatchState = { consumed: new Set<number>(), metricEnriched: new Set<number>() };
-  matchSpansBySpanKey(
-    spanCandidates,
-    normalized,
-    outcomeIndexByIdentityKey,
-    outcomeIndicesBySpanKey,
-    state,
+  matchSpans(spanCandidates, normalized, state, (candidate) =>
+    findSpanKeyMatch(candidate.record, normalized, index),
   );
-  matchSpansByRunLane(spanCandidates, normalized, outcomeIndices, state);
+  matchSpans(spanCandidates, normalized, state, (candidate) =>
+    findRunLaneMatch(normalized, index.byRunId, candidate, state.metricEnriched),
+  );
   appendUnmatchedSpans(spanCandidates, normalized, state.consumed);
 
   return normalized;

@@ -26,8 +26,7 @@ function usageTotal(usage: unknown): number {
     "reasoning",
     "reasoningTokens",
   ]) {
-    const v = u[key];
-    if (typeof v === "number" && Number.isFinite(v) && v > 0) sum += v;
+    sum += readPositiveNum(u[key]);
   }
   return sum;
 }
@@ -41,35 +40,30 @@ export function readCleanId(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-export function readAttemptStr(ev: Record<string, unknown>): string {
-  for (const key of ["runAttempt", "attempt", "run_attempt"] as const) {
-    const val = ev[key];
-    if (typeof val === "number" && Number.isFinite(val) && val >= 1) return String(Math.floor(val));
-    if (typeof val === "string" && /^\d+$/u.test(val.trim())) {
-      const n = Number(val.trim());
-      if (Number.isSafeInteger(n) && n >= 1) return String(n);
-    }
-  }
-  return "1";
-}
-
 export function outcomeHasMetrics(ev: Record<string, unknown>): boolean {
   return (
     usageTotal(ev.usage) > 0 ||
     readPositiveNum(ev.costUsd) > 0 ||
-    (Array.isArray(ev.models) && ev.models.length > 0) ||
+    hasNonEmptyModels(ev) ||
     readTrimmedStr(ev.credential) !== undefined
   );
+}
+
+function knownValuesMatch(a: string | undefined, b: string | undefined): boolean {
+  const valA = a?.toLowerCase();
+  const valB = b?.toLowerCase();
+  if (!valA || valA === "unknown" || !valB || valB === "unknown") return true;
+  return valA === valB;
 }
 
 export function areReposCompatible(
   a: Record<string, unknown>,
   b: Record<string, unknown>,
 ): boolean {
-  const repoA = readTrimmedStr(a.repository, a.repo)?.toLowerCase();
-  const repoB = readTrimmedStr(b.repository, b.repo)?.toLowerCase();
-  if (!repoA || repoA === "unknown" || !repoB || repoB === "unknown") return true;
-  return repoA === repoB;
+  return knownValuesMatch(
+    readTrimmedStr(a.repository, a.repo),
+    readTrimmedStr(b.repository, b.repo),
+  );
 }
 
 export function areSubIdsCompatible(
@@ -88,10 +82,7 @@ export function areLanesCompatible(
   a: Record<string, unknown>,
   b: Record<string, unknown>,
 ): boolean {
-  const laneA = readTrimmedStr(a.lane)?.toLowerCase();
-  const laneB = readTrimmedStr(b.lane)?.toLowerCase();
-  if (!laneA || laneA === "unknown" || !laneB || laneB === "unknown") return true;
-  return laneA === laneB;
+  return knownValuesMatch(readTrimmedStr(a.lane), readTrimmedStr(b.lane));
 }
 
 const POSITIVE_METRIC_KEYS = ["costUsd", "turns", "maxTurns", "durationMs"] as const;
@@ -125,34 +116,28 @@ function hasNonEmptyModels(rec: Record<string, unknown>): boolean {
 function mergePositiveMetricFields(
   existing: Record<string, unknown>,
   span: Record<string, unknown>,
-  next: Record<string, unknown>,
-): boolean {
-  let changed = false;
+  patch: Record<string, unknown>,
+): void {
   for (const key of POSITIVE_METRIC_KEYS) {
     const spanVal = readPositiveNum(span[key]);
     if (spanVal > 0 && readPositiveNum(existing[key]) === 0) {
-      next[key] = spanVal;
-      changed = true;
+      patch[key] = spanVal;
     }
   }
-  return changed;
 }
 
 function mergeMissingStringFields(
   existing: Record<string, unknown>,
   span: Record<string, unknown>,
-  next: Record<string, unknown>,
-): boolean {
-  let changed = false;
+  patch: Record<string, unknown>,
+): void {
   for (const key of BACKFILL_STRING_KEYS) {
     const existingStr = readTrimmedStr(existing[key]);
     const spanStr = readTrimmedStr(span[key]);
     if (!existingStr && spanStr) {
-      next[key] = spanStr;
-      changed = true;
+      patch[key] = spanStr;
     }
   }
-  return changed;
 }
 
 function shouldBackfillLane(
@@ -173,44 +158,40 @@ function sameStringList(
   return a.every((item, idx) => item === b[idx]);
 }
 
-function mergeHarnessProblemsIntoNext(
+function mergeHarnessProblems(
   existing: Record<string, unknown>,
   span: Record<string, unknown>,
-  next: Record<string, unknown>,
-): boolean {
+  patch: Record<string, unknown>,
+): void {
   const existingProblems = extractHarnessProblems(existing);
   const spanProblems = extractHarnessProblems(span);
-  if (spanProblems.count === undefined && spanProblems.entries === undefined) return false;
+  if (spanProblems.count === undefined && spanProblems.entries === undefined) return;
   const mergedList = mergeHarnessProblemLists(existingProblems.entries, spanProblems.entries);
   const mergedCount = Math.max(
     mergedList?.length ?? 0,
     existingProblems.count ?? 0,
     spanProblems.count ?? 0,
   );
-  let changed = false;
   if (
     mergedList !== undefined &&
     (!sameStringList(existingProblems.entries, mergedList) ||
       existing.harnessProblems === undefined)
   ) {
-    next.harnessProblems = mergedList;
-    changed = true;
+    patch.harnessProblems = mergedList;
   }
   if (mergedCount > (existingProblems.count ?? -1) || existing.harnessProblemsCount === undefined) {
-    next.harnessProblemsCount = mergedCount;
-    changed = true;
+    patch.harnessProblemsCount = mergedCount;
   }
-  return changed;
 }
 
-function mergeDiscloseLimitsIntoNext(
+function mergeDiscloseLimits(
   existing: Record<string, unknown>,
   span: Record<string, unknown>,
-  next: Record<string, unknown>,
-): boolean {
+  patch: Record<string, unknown>,
+): void {
   const existingLimits = extractDiscloseLimits(existing);
   const spanLimits = extractDiscloseLimits(span);
-  if (!spanLimits) return false;
+  if (!spanLimits) return;
   const mergedLimits = existingLimits
     ? Object.freeze({ ...spanLimits, ...existingLimits })
     : spanLimits;
@@ -221,30 +202,26 @@ function mergeDiscloseLimitsIntoNext(
     mergedLimits.timeoutMs === existingLimits.timeoutMs &&
     mergedLimits.notice === existingLimits.notice
   ) {
-    return false;
+    return;
   }
-  next.discloseLimits = mergedLimits;
-  return true;
+  patch.discloseLimits = mergedLimits;
 }
 
 function mergeHarnessAndEntityFields(
   existing: Record<string, unknown>,
   span: Record<string, unknown>,
-  next: Record<string, unknown>,
-): boolean {
-  let changed = false;
+  patch: Record<string, unknown>,
+): void {
   if (!readTrimmedStr(existing.entityKind) && !readTrimmedStr(existing.entityId)) {
     const spanKind = readTrimmedStr(span.entityKind);
     const spanId = readTrimmedStr(span.entityId);
     if (spanKind && spanId) {
-      next.entityKind = spanKind;
-      next.entityId = spanId;
-      changed = true;
+      patch.entityKind = spanKind;
+      patch.entityId = spanId;
     }
   }
-  if (mergeHarnessProblemsIntoNext(existing, span, next)) changed = true;
-  if (mergeDiscloseLimitsIntoNext(existing, span, next)) changed = true;
-  return changed;
+  mergeHarnessProblems(existing, span, patch);
+  mergeDiscloseLimits(existing, span, patch);
 }
 
 /**
@@ -255,28 +232,23 @@ export function enrichOutcomeFromSpan(
   existing: Record<string, unknown>,
   span: Record<string, unknown>,
 ): Record<string, unknown> {
-  const next: Record<string, unknown> = { ...existing };
-  let changed = false;
+  const patch: Record<string, unknown> = {};
 
   if (usageTotal(span.usage) > usageTotal(existing.usage)) {
-    next.usage = span.usage;
-    changed = true;
+    patch.usage = span.usage;
   }
-  if (mergePositiveMetricFields(existing, span, next)) changed = true;
+  mergePositiveMetricFields(existing, span, patch);
   if (!hasNonEmptyModels(existing) && hasNonEmptyModels(span)) {
-    next.models = span.models;
-    changed = true;
+    patch.models = span.models;
   }
-  if (mergeMissingStringFields(existing, span, next)) changed = true;
+  mergeMissingStringFields(existing, span, patch);
   if (existing.handoff === undefined && typeof span.handoff === "boolean") {
-    next.handoff = span.handoff;
-    changed = true;
+    patch.handoff = span.handoff;
   }
   const spanLane = readTrimmedStr(span.lane);
   if (shouldBackfillLane(readTrimmedStr(existing.lane), spanLane)) {
-    next.lane = spanLane;
-    changed = true;
+    patch.lane = spanLane;
   }
-  if (mergeHarnessAndEntityFields(existing, span, next)) changed = true;
-  return changed ? Object.freeze(next) : existing;
+  mergeHarnessAndEntityFields(existing, span, patch);
+  return Object.keys(patch).length > 0 ? Object.freeze({ ...existing, ...patch }) : existing;
 }

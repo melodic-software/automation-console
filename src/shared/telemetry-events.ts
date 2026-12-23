@@ -4,9 +4,7 @@
  */
 
 import { sanitizeClosedTokenKey, sanitizeCredentialToken } from "./kpi-types.ts";
-import { normalizeConsoleTelemetryRecord, normalizeOutcomeToken } from "./telemetry-normalizer.ts";
-
-export { normalizeConsoleTelemetryRecord };
+import { normalizeOutcomeToken } from "./telemetry-normalizer.ts";
 
 export interface ConsoleOutcomeUsage {
   readonly input: number;
