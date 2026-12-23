@@ -154,6 +154,12 @@ test("svg-charts.ts and micro-viz.ts produce collision-free IDs, honest scales, 
   assert.match(durSpark, /min 51\.7m/u);
   assert.match(durSpark, /max 58\.0m/u);
 
+  const longSpark = renderSparklineSvg(
+    Array.from({ length: 200_000 }, (_, index) => index),
+    { ariaLabel: "Stage durations" },
+  );
+  assert.match(longSpark, /200000 samples, min 0, max 199999, latest 199999/u);
+
   const meter = renderMeterBarSvg(0.65, { tone: "info", ariaLabel: "Coverage" });
   assert.match(meter, /<clipPath id="meter-clip-/u);
   assert.match(meter, /clip-path="url\(#meter-clip-/u);
