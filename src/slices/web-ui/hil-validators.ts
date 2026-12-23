@@ -14,9 +14,8 @@ import type { HilExecFileImpl, HilExecFileResult, HilMutationClient } from "./hi
 
 export type { HilExecFileImpl, HilExecFileResult };
 
-export const REPOSITORY_PATTERN =
-  /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
-export const GIT_REF_PATTERN = /^(?:refs\/heads\/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
+const REPOSITORY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
+const GIT_REF_PATTERN = /^(?:refs\/heads\/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
 const WORKFLOW_FILE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}\.ya?ml$/iu;
 const MAX_DISPATCH_INPUTS = 20;
 const MAX_INPUT_VALUE_LEN = 1000;
@@ -51,7 +50,6 @@ const lp = (name: string, allowedTargets: readonly ("issue" | "pull_request")[])
 const DEFAULT_HIL_LABEL_POLICIES: readonly HilLabelPolicy[] = Object.freeze([
   lp("needs-exploration", BOTH_TARGETS),
   lp("needs-research", BOTH_TARGETS),
-  lp("needs-prototype", BOTH_TARGETS),
   lp("needs-simplification", BOTH_TARGETS),
   lp("session-owned", BOTH_TARGETS),
   lp("needs-human", PR_ONLY_TARGETS),
