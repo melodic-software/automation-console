@@ -57,7 +57,7 @@ function renderPhaseLatencyTable(vm: Model): string {
   return `<article class="card stack-sm" data-subsection="devex-latency">
     <div class="card-head">
       <h3>3-Phase DevEx Latency</h3>
-      ${renderBadge(pendingRel > 0 ? `${pendingRel} pending release` : "Section 9 parity", pendingRel > 0 ? "warn" : "info")}
+      ${renderBadge(pendingRel > 0 ? pluralize(pendingRel, "pending release") : "Section 9 parity", pendingRel > 0 ? "warn" : "info")}
     </div>
     <div class="table-wrap table-shell" tabindex="0">
       <table class="matrix">
