@@ -18,8 +18,8 @@ import {
   renderPipelineWidget,
   renderSpendSummaryWidget,
 } from "./overview.ts";
-import type { Query } from "./query.ts";
-import type { HubDefinition, HubId, WidgetDefinition } from "./registry-types.ts";
+import { HUB_SUB_TABS, type Query } from "./query.ts";
+import type { HubDefinition, HubId, SubTabDefinition, WidgetDefinition } from "./registry-types.ts";
 import {
   CANCELLED_STATUSES,
   FAILURE_STATUSES,
@@ -208,6 +208,13 @@ function defineHub(def: HubDefinition<Model>): HubDefinition<Model> {
   return Object.freeze(def);
 }
 
+function withBadgeCounts(
+  tabs: readonly SubTabDefinition[],
+  counts: Readonly<Record<string, SubTabDefinition<Model>["badgeCount"]>>,
+): readonly SubTabDefinition<Model>[] {
+  return Object.freeze(tabs.map((tab) => ({ ...tab, badgeCount: counts[tab.id] })));
+}
+
 export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
   defineHub({
     id: "overview",
@@ -215,7 +222,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
     shortLabel: "Overview",
     group: "workspace",
     iconSvgPath: getIconInnerSvg("overview"),
-    subTabs: Object.freeze([]),
+    subTabs: HUB_SUB_TABS.overview,
     render: (vm, q) => renderOverviewHub(vm, q, OVERVIEW_WIDGET_REGISTRY),
   }),
   defineHub({
@@ -224,22 +231,10 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
     shortLabel: "PRs",
     group: "operations",
     iconSvgPath: getIconInnerSvg("pulls"),
-    subTabs: Object.freeze([
-      {
-        id: "pulls",
-        label: "Pull requests",
-        legacyView: "pulls",
-        badgeCount: (vm, q) => countScopedPulls(vm, q.repo),
-      },
-      {
-        id: "alerts",
-        label: "Alerts",
-        legacyView: "alerts",
-        badgeCount: (vm, q) => alertsFor(vm, q).length,
-      },
-      { id: "slow", label: "Slow checks", legacyView: "slow" },
-      { id: "main", label: "Main branch", legacyView: "main" },
-    ]),
+    subTabs: withBadgeCounts(HUB_SUB_TABS.pulls, {
+      pulls: (vm, q) => countScopedPulls(vm, q.repo),
+      alerts: (vm, q) => alertsFor(vm, q).length,
+    }),
     render: (vm, q, extras) => renderPullsHub(vm, q, extras),
   }),
   defineHub({
@@ -248,16 +243,10 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
     shortLabel: "Repos",
     group: "operations",
     iconSvgPath: getIconInnerSvg("repositories"),
-    subTabs: Object.freeze([
-      {
-        id: "repositories",
-        label: "Repositories",
-        legacyView: "repositories",
-        badgeCount: (vm, q) =>
-          vm.snapshot.status.repositories.filter((r) => inScope(q, r.repository)).length,
-      },
-      { id: "configuration", label: "Configuration", legacyView: "configuration" },
-    ]),
+    subTabs: withBadgeCounts(HUB_SUB_TABS.repositories, {
+      repositories: (vm, q) =>
+        vm.snapshot.status.repositories.filter((r) => inScope(q, r.repository)).length,
+    }),
     render: (vm, q) => renderReposHub(vm, q),
   }),
   defineHub({
@@ -266,12 +255,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
     shortLabel: "Delivery",
     group: "analytics",
     iconSvgPath: getIconInnerSvg("delivery"),
-    subTabs: Object.freeze([
-      { id: "targets", label: "Exit targets", legacyView: "targets", fleetOnly: true },
-      { id: "activity", label: "Stage activity", legacyView: "activity" },
-      { id: "metrics", label: "KPI scorecard", legacyView: "metrics" },
-      { id: "devex", label: "DevEx & outer loop", legacyView: "devex" },
-    ]),
+    subTabs: HUB_SUB_TABS.delivery,
     render: (vm, q) => renderDeliveryHub(vm, q),
   }),
   defineHub({
@@ -281,12 +265,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
     group: "analytics",
     fleetOnly: true,
     iconSvgPath: getIconInnerSvg("spend"),
-    subTabs: Object.freeze([
-      { id: "workflows", label: "By workflow", legacyView: "workflows", fleetOnly: true },
-      { id: "limits", label: "Turn limits", legacyView: "limits" },
-      { id: "models", label: "By model", legacyView: "models", fleetOnly: true },
-      { id: "credentials", label: "By credential", legacyView: "credentials", fleetOnly: true },
-    ]),
+    subTabs: HUB_SUB_TABS.spend,
     render: (vm, q) => renderSpendHub(vm, q),
   }),
   defineHub({
@@ -295,7 +274,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
     shortLabel: "Live",
     group: "operations",
     iconSvgPath: getIconInnerSvg("live"),
-    subTabs: Object.freeze([{ id: "stream", label: "Live stream" }]),
+    subTabs: HUB_SUB_TABS.live,
     render: (vm, q, extras) =>
       renderLiveConsoleSection(
         sortedRepositoryNames(vm),
@@ -309,12 +288,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
     shortLabel: "Diagnostics",
     group: "system",
     iconSvgPath: getIconInnerSvg("diagnostics"),
-    subTabs: Object.freeze([
-      { id: "collection", label: "Collection health", legacyView: "collection", fleetOnly: true },
-      { id: "traces", label: "Correlated traces", legacyView: "traces" },
-      { id: "worktrees", label: "Local worktrees", legacyView: "worktrees" },
-      { id: "sources", label: "Data sources", legacyView: "sources", fleetOnly: true },
-    ]),
+    subTabs: HUB_SUB_TABS.diagnostics,
     render: (vm, q) => renderDiagnosticsHub(vm, q),
   }),
 ]);

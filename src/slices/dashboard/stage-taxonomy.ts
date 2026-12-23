@@ -92,11 +92,13 @@ export const FAILURE_STATUSES: ReadonlySet<string> = new Set([
   "fail",
   "failed",
   "error",
+  "errored",
   "timeout",
   "timed_out",
   "timed-out",
 ]);
 export const CANCELLED_STATUSES: ReadonlySet<string> = new Set([
+  "cancel",
   "cancellation",
   "cancelled",
   "canceled",

@@ -93,7 +93,7 @@ export interface RenderExtras {
   readonly build?: BuildInfoSummary | undefined;
 }
 
-interface SubTabDefinition<TViewModel = unknown> {
+export interface SubTabDefinition<TViewModel = unknown> {
   readonly id: string;
   readonly label: string;
   readonly legacyView?: string | undefined;

@@ -11,34 +11,26 @@ import { renderProportionalBarSvg } from "./micro-viz.ts";
 import { type Query, target } from "./query.ts";
 import { badge, type Listing, type Row, rawCell } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
-
-const FAIL_SPAN_STATUSES = new Set([
-  "failure",
-  "fail",
-  "failed",
-  "error",
-  "errored",
-  "timeout",
-  "timed_out",
-  "timed-out",
-]);
-const OK_SPAN_STATUSES = new Set(["success", "pass", "passed", "ok", "completed"]);
-const SKIP_SPAN_STATUSES = new Set(["skip", "skipped"]);
-const CANCEL_SPAN_STATUSES = new Set(["cancel", "cancelled", "canceled", "cancellation"]);
+import {
+  CANCELLED_STATUSES,
+  FAILURE_STATUSES,
+  SKIP_STATUSES,
+  SUCCESS_STATUSES,
+} from "./stage-taxonomy.ts";
 
 function normalizeTraceOutcomeLabel(status: string): string {
   const lower = status.trim().toLowerCase();
-  if (OK_SPAN_STATUSES.has(lower)) return "Success";
-  if (FAIL_SPAN_STATUSES.has(lower)) return "Failed";
-  if (SKIP_SPAN_STATUSES.has(lower)) return "Skipped";
-  if (CANCEL_SPAN_STATUSES.has(lower)) return "Cancelled";
+  if (SUCCESS_STATUSES.has(lower)) return "Success";
+  if (FAILURE_STATUSES.has(lower)) return "Failed";
+  if (SKIP_STATUSES.has(lower)) return "Skipped";
+  if (CANCELLED_STATUSES.has(lower)) return "Cancelled";
   return statusBadgeLabel(status);
 }
 
 function spanTone(status: string): MetricTone {
   const lower = status.trim().toLowerCase();
-  if (FAIL_SPAN_STATUSES.has(lower)) return "danger";
-  return OK_SPAN_STATUSES.has(lower) ? "ok" : "neutral";
+  if (FAILURE_STATUSES.has(lower)) return "danger";
+  return SUCCESS_STATUSES.has(lower) ? "ok" : "neutral";
 }
 
 function formatSpanLabel(name: string, lane: string, stage: string): string {

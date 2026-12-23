@@ -12,6 +12,7 @@ import {
   renderMonitor,
   renderMonitorFragment,
   resolveHubRoute,
+  summarizeLifecycleStages,
 } from "./index.ts";
 
 const SHA = "abcdef0123456789abcdef0123456789abcdef01";
@@ -699,7 +700,7 @@ test("PR rows inspect the first run recorded for that repository and pull reques
   );
 });
 
-test("trace outcome filters accept trace-only status aliases", () => {
+test("trace outcome filters and stage totals accept the same status aliases", () => {
   const vm = buildHealthyViewModel();
   const [trace] = vm.snapshot.traces.traces;
   assert.ok(trace);
@@ -709,6 +710,13 @@ test("trace outcome filters accept trace-only status aliases", () => {
   );
   const traces = { ...vm.snapshot.traces, traces: [{ ...trace, spans }] };
   const patched = { ...vm, snapshot: { ...vm.snapshot, traces } };
+  const totals = summarizeLifecycleStages(
+    traces,
+    vm.snapshot.status,
+    vm.snapshot.bottlenecks.kpiRollup,
+  ).map((stage) => [stage.failureCount, stage.cancelledCount]);
+  assert.ok(totals.some(([failed]) => (failed ?? 0) > 0));
+  assert.ok(totals.some(([, cancelled]) => (cancelled ?? 0) > 0));
 
   const base = "view=diagnostics&tab=traces&repo=acme/alpha";
   const failed = renderMonitor(patched, new URLSearchParams(`${base}&filter=Failed`));
@@ -726,4 +734,26 @@ test("overview reports the first collection cycle until a cycle completes", () =
   };
   assert.match(render(0), /Starting first collection cycle/u);
   assert.match(render(1), /No repository data yet/u);
+});
+
+test("pull request list renders verdicts that omit their detail lists", () => {
+  const observedAt = "2026-12-20T12:00:00Z";
+  const verdicts = [
+    { status: "WAITING", number: 7, headSha: SHA },
+    { status: "BLOCKED", number: 8, headSha: SHA },
+  ];
+  const status = {
+    schemaVersion: 1,
+    observedAt,
+    summary: { repoCount: 1, totalPrs: 2 },
+    repositories: [{ repository: "acme/alpha", observedAt, prCount: 2, verdicts }],
+  };
+  const vm = buildDashboardViewModel(
+    { status } as unknown as Parameters<typeof buildDashboardViewModel>[0],
+    { generatedAt: observedAt },
+  );
+  const html = renderMonitor(vm, new URLSearchParams("view=pulls"));
+  assert.match(html, /Waiting on checks/u);
+  assert.match(html, /acme\/alpha#8|acme%2Falpha%238/u);
+  assert.doesNotMatch(html, /\bundefined\b/u);
 });

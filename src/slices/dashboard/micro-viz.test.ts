@@ -223,6 +223,12 @@ test("svg-charts.ts and micro-viz.ts produce collision-free IDs, honest scales, 
   assert.match(dist, /badge-info/u);
 });
 
+test("renderSparklineSvg scales a series with 150,000 samples", () => {
+  const values = Array.from({ length: 150_000 }, (_, i) => i + 1);
+  const svg = renderSparklineSvg(values, { ariaLabel: "Durations" });
+  assert.match(svg, /150000 samples, min 1, max 150000, latest 150000/u);
+});
+
 test("renderDodBulletMeter plots ready issues plus high alerts so 0 ready / 2 high alerts shows failing value 2", () => {
   const highOnly = renderDodBulletMeter({
     id: "issue-burndown",
@@ -348,7 +354,7 @@ test("stage pipeline bars, validation checks, DoD cards, KPI copy, and section r
   const bottlenecks = analyzeBottlenecks({
     observedAt,
     events: [
-      { kind: "e2e-lead-time", leadTimeMs: 1_200_000 },
+      { kind: "e2e-lead-time", leadTimeMs: 1_150_000 },
       { kind: "pr-ci-hold", held: false, holdCount: 0, recheckCount: 0 },
       { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
       { kind: "pr-merge", autonomous: true, reverted: false },

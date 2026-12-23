@@ -152,6 +152,17 @@ export function sanitizeKpiRollup(raw: KpiRollup, fallbackObservedAt: string): C
   });
 }
 
+function sanitizeVerdict(raw: unknown): RepoFleetStatus["verdicts"][number] {
+  const verdict = asRecord(raw);
+  const lists =
+    verdict.status === "BLOCKED"
+      ? { tier: toStr(verdict.tier, "unknown"), reasons: toStrArray(verdict.reasons) }
+      : verdict.status === "READY"
+        ? {}
+        : { pendingChecks: toStrArray(verdict.pendingChecks) };
+  return { ...verdict, ...lists } as RepoFleetStatus["verdicts"][number];
+}
+
 export function sanitizeFleetStatus(
   raw: FleetStatusReport,
   fallbackObservedAt: string,
@@ -185,7 +196,7 @@ export function sanitizeFleetStatus(
         ...(stalePrCount > 0 ? { stalePrCount } : {}),
         ...(demotions ? { unattendedMergeDemotions: demotions } : {}),
         ...(prTimestamps ? { prTimestamps } : {}),
-        verdicts: Array.isArray(repo.verdicts) ? repo.verdicts : [],
+        verdicts: Array.isArray(repo.verdicts) ? repo.verdicts.map(sanitizeVerdict) : [],
       });
     }),
   );

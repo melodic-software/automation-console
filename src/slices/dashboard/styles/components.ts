@@ -1,14 +1,14 @@
 export const COMPONENTS_CSS = `
 @layer components {
   .prose, .empty-state, .intro p, .note, .section-note { max-width: 70ch; }
-  .between, .flex-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-width: 0; }
+  .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-width: 0; }
   .flex-row, .actions, .badge-strip, .chip-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
   .flex-grow { flex: 1; min-width: 0; }
   .page-input { width: 4.5rem; }
   .stack-sm { display: grid; gap: var(--space-2); min-width: 0; }
   .stack-md { display: grid; gap: var(--space-4); min-width: 0; }
   .section-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-4); min-width: 0; }
-  h1 + .badge-strip, h1 + .hero-badges, h1 + .badge-row, h2 + .badge-strip { margin-block-start: var(--space-2); }
+  h1 + .badge-strip, h2 + .badge-strip { margin-block-start: var(--space-2); }
 
   .btn, .btn-primary, .btn-secondary, .btn-danger, .btn-ghost {
     display: inline-flex;
@@ -46,7 +46,6 @@ export const COMPONENTS_CSS = `
   .btn-danger:hover:not(:disabled) { background: var(--tone-danger-bg); border-color: var(--tone-danger); filter: brightness(1.08); text-decoration: none; }
   .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-secondary); }
   .btn-ghost:hover:not(:disabled) { background: var(--state-hover); border-color: var(--border); color: var(--text-primary); text-decoration: none; }
-  .btn-md { min-height: var(--control-h); padding: var(--space-2) var(--space-4); }
   .btn-sm { position: relative; min-height: 2rem; padding: var(--space-1) var(--space-3); font-size: var(--text-xs); }
   .btn-icon { position: relative; min-width: var(--control-h); padding: var(--space-2); }
   .btn-sm::after, .btn-icon::after, .chip::after, [role="switch"]::after { content: ""; position: absolute; inset: -6px; }
@@ -214,15 +213,8 @@ export const COMPONENTS_CSS = `
   .stage-bar-row { display: grid; grid-template-columns: minmax(9.5rem, 13rem) minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); border: var(--border-w) solid transparent; }
   .stage-bar-row:hover { background: var(--surface-hover); border-color: var(--border); }
   .tab-count { display: inline-flex; align-items: center; padding: 0 0.35rem; margin-inline-start: var(--space-1); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-  .stage-bar-track, .meter-track { height: 11px; border-radius: var(--radius-pill); background: var(--surface-track); border: var(--border-w) solid var(--edge); overflow: hidden; }
-  svg.stage-bar-track { width: 100%; height: auto; display: block; border: 0; background: transparent; border-radius: 0; }
-  .stage-bar-fill, .meter-fill { height: 100%; border-radius: var(--radius-pill); background: var(--tone-ok); }
-  .stage-bar-fill.warn, .meter-fill.warn { background: var(--tone-warn); }
-  .stage-bar-fill.danger, .meter-fill.danger { background: var(--tone-danger); }
-  .stage-bar-fill.info, .meter-fill.info { background: var(--tone-info); }
-  .stage-bar-fill.neutral, .meter-fill.neutral { background: var(--tone-neutral); }
+  .stage-bar-track { width: 100%; height: auto; display: block; overflow: hidden; }
 
-  .spark-wrap { position: relative; padding-block-start: var(--space-6); }
   .spark-tooltip {
     position: absolute;
     inset-block-start: 0;

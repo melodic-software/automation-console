@@ -2,6 +2,7 @@ import { pluralize } from "./copy-vocabulary.ts";
 import { escapeHtml } from "./escape.ts";
 import { type MetricTone, toFiniteNumber } from "./formatters.ts";
 import {
+  barFrameAttrs,
   buildTonePatternDefs,
   clamp01,
   renderStackedBarSvg,
@@ -77,7 +78,7 @@ export interface ProportionalBarOptions {
 export function renderProportionalBarSvg(options: ProportionalBarOptions): string {
   const width = options.width ?? 120;
   const height = options.height ?? 10;
-  const rx = Math.max(1, Number(((height - 1) / 2).toFixed(1)));
+  const frame = barFrameAttrs(width, height);
   const safeVal = Math.max(0, toFiniteNumber(options.value));
   const safeMax = Math.max(0, toFiniteNumber(options.max));
   const ratio = safeMax > 0 ? clamp01(safeVal / safeMax) : 0;
@@ -97,7 +98,7 @@ export function renderProportionalBarSvg(options: ProportionalBarOptions): strin
       ? `<g clip-path="url(#${clipId})"><rect x="0" y="0" width="${fillW}" height="${height}" fill="${segmentFillForTone(tone, uid)}"${isTinyFloor ? ' fill-opacity="0.72"' : ""} /></g>`
       : "";
 
-  const svg = `<svg class="micro-viz prop-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="meter" aria-label="${escapeHtml(options.ariaLabel)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${escapeHtml(valueText)}"><defs><clipPath id="${clipId}"><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" /></clipPath>${buildTonePatternDefs(uid)}</defs><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="var(--surface-track)" />${fillEl}<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
+  const svg = `<svg class="micro-viz prop-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="meter" aria-label="${escapeHtml(options.ariaLabel)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${escapeHtml(valueText)}"><defs><clipPath id="${clipId}"><rect ${frame} /></clipPath>${buildTonePatternDefs(uid)}</defs><rect ${frame} fill="var(--surface-track)" />${fillEl}<rect ${frame} fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
 
   if (options.label) {
     return `<span class="viz-inline">${svg}<span class="muted">${escapeHtml(options.label)}</span></span>`;
@@ -206,7 +207,7 @@ function resolveCapacityTone(
 export function renderCapacityMeterSvg(options: CapacityMeterOptions): string {
   const width = options.width ?? 140;
   const height = options.height ?? 12;
-  const rx = Math.max(1, Number(((height - 1) / 2).toFixed(1)));
+  const frame = barFrameAttrs(width, height);
   const used = Math.max(0, toFiniteNumber(options.used));
   const limit = Math.max(0, toFiniteNumber(options.limit));
   const warnRatio = clamp01(options.warnRatio ?? 0.75);
@@ -232,7 +233,7 @@ export function renderCapacityMeterSvg(options: CapacityMeterOptions): string {
     ? `<polygon points="${width - 1},${(height / 2).toFixed(1)} ${width - 5},2 ${width - 5},${height - 2}" fill="var(--surface)" />`
     : "";
 
-  return `<svg class="micro-viz capacity-meter" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="meter" aria-label="${escapeHtml(options.ariaLabel)}" aria-valuemin="0" aria-valuemax="${Math.max(1, limit)}" aria-valuenow="${used}" aria-valuetext="${valueText}"><defs><clipPath id="${clipId}"><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" /></clipPath>${buildTonePatternDefs(uid)}</defs><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="var(--surface-track)" />${fillEl}<line x1="${warnX}" y1="1" x2="${warnX}" y2="${height - 1}" stroke="var(--text-muted)" stroke-width="1.25" stroke-dasharray="2 1.5" />${overflowNotch}<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}" fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
+  return `<svg class="micro-viz capacity-meter" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="meter" aria-label="${escapeHtml(options.ariaLabel)}" aria-valuemin="0" aria-valuemax="${Math.max(1, limit)}" aria-valuenow="${used}" aria-valuetext="${valueText}"><defs><clipPath id="${clipId}"><rect ${frame} /></clipPath>${buildTonePatternDefs(uid)}</defs><rect ${frame} fill="var(--surface-track)" />${fillEl}<line x1="${warnX}" y1="1" x2="${warnX}" y2="${height - 1}" stroke="var(--text-muted)" stroke-width="1.25" stroke-dasharray="2 1.5" />${overflowNotch}<rect ${frame} fill="none" stroke="var(--edge)" stroke-width="1" /></svg>`;
 }
 
 interface DistributionSegment {
