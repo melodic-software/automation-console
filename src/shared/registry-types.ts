@@ -47,19 +47,6 @@ export interface TrustedActorEntry {
   readonly kind: "human" | "bot";
 }
 
-export interface ModelProviderTransport {
-  readonly transport: string;
-  readonly localRunnerLabel?: string;
-}
-
-export interface ModelCatalogEntry {
-  readonly id: string;
-  readonly provider: string;
-  readonly capabilityTier: string;
-  readonly status: string;
-  readonly contextWindowTokens?: number;
-}
-
 export interface OrgRegistrySnapshot {
   readonly source: "remote" | "default";
   readonly loadedAt: string | null;
@@ -67,8 +54,6 @@ export interface OrgRegistrySnapshot {
   readonly trustedActors: readonly TrustedActorEntry[];
   readonly trustedBotLogins: ReadonlySet<string>;
   readonly trustedHumanLogins: ReadonlySet<string>;
-  readonly providerTransports: Readonly<Record<string, ModelProviderTransport>>;
-  readonly modelsById: Readonly<Record<string, ModelCatalogEntry>>;
 }
 
 export interface DiscoveredWorkflow {

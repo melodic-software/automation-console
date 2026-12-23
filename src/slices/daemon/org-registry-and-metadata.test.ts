@@ -12,7 +12,7 @@ function encodeJsonBase64(obj: unknown): string {
   return Buffer.from(JSON.stringify(obj), "utf8").toString("base64");
 }
 
-test("OrgRegistryProvider hydrates vocabulary, trusted-actors, and catalog via ETag 304 and degrades to defaults offline", async () => {
+test("OrgRegistryProvider hydrates vocabulary and trusted-actors via ETag 304 and degrades to defaults offline", async () => {
   const seenIfNoneMatch: Record<string, string[]> = {};
   const vocabPayload = {
     stages: [{ name: "intake" }, { name: "maintenance" }],
@@ -26,17 +26,6 @@ test("OrgRegistryProvider hydrates vocabulary, trusted-actors, and catalog via E
   const actorsPayload = {
     bots: ["github-actions[bot]", "cursoragent", "custom-ci-bot"],
     humans: ["alice"],
-  };
-  const catalogPayload = {
-    providers: { anthropic: { transport: "cloud-subscription" } },
-    models: [
-      {
-        id: "claude-sonnet-4-6",
-        provider: "anthropic",
-        capabilityTier: "balanced",
-        status: "active",
-      },
-    ],
   };
 
   const client = createGitHubEtagClient({
@@ -62,12 +51,6 @@ test("OrgRegistryProvider hydrates vocabulary, trusted-actors, and catalog via E
           { headers: { etag } },
         );
       }
-      if (pathname.endsWith("/catalog.json")) {
-        return Response.json(
-          { encoding: "base64", content: encodeJsonBase64(catalogPayload) },
-          { headers: { etag } },
-        );
-      }
       return new Response("not found", { status: 404 });
     },
   });
@@ -81,7 +64,6 @@ test("OrgRegistryProvider hydrates vocabulary, trusted-actors, and catalog via E
   assert.equal(first.source, "remote");
   assert.equal(first.trustedBotLogins.has("custom-ci-bot"), true);
   assert.equal(first.trustedHumanLogins.has("alice"), true);
-  assert.equal(first.modelsById["claude-sonnet-4-6"]?.provider, "anthropic");
 
   const second = await provider.loadRegistry();
   assert.equal(second.source, "remote");

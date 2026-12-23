@@ -71,7 +71,6 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
           harness: "claude-code",
           provider: "anthropic",
           workType: "review",
-          capabilityTier: "balanced",
           routingEnforcement: "catalog-enforced",
           stopReason: "completed",
           status: "pass",

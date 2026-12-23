@@ -118,7 +118,6 @@ test("createTelemetryCollector backfills 0ms pr-pipeline artifact spans from rea
         harness: "claude-code",
         provider: "anthropic",
         workType: "review",
-        capabilityTier: "balanced",
         routingEnforcement: "catalog-enforced",
         stopReason: "completed",
         status: "pass",

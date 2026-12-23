@@ -24,8 +24,6 @@ export type {
   CoverageGap,
   DiscoveredLabel,
   DiscoveredWorkflow,
-  ModelCatalogEntry,
-  ModelProviderTransport,
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
   RepoCapabilities,

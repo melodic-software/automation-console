@@ -6,7 +6,6 @@
 import type {
   AllowedEffect,
   AuthMode,
-  CapabilityTier,
   EffortLevel,
   HarnessId,
   ProviderId,
@@ -41,7 +40,6 @@ export class ConfigValidationError extends Error {
 
 export interface StageProfileConfig {
   readonly workType?: WorkType | undefined;
-  readonly capabilityTier?: CapabilityTier | undefined;
   readonly workload?: string | undefined;
 }
 
@@ -197,8 +195,6 @@ export interface ResolvedAutomationConfig {
     readonly statefulVerification?: StatefulVerificationConfig | undefined;
   };
   readonly execution: {
-    readonly catalogRef: string;
-    readonly blockedCapabilityTiers: readonly CapabilityTier[];
     readonly defaultHarness: HarnessId;
     readonly harnesses: readonly HarnessId[];
     readonly mcpServers?: readonly McpServerConfig[] | undefined;

@@ -4,8 +4,6 @@
  */
 
 import type {
-  ModelCatalogEntry,
-  ModelProviderTransport,
   OrgRegistrySnapshot,
   TrustedActorEntry,
   WorkflowVocabulary,
@@ -73,7 +71,6 @@ const DEFAULT_VOCABULARY: WorkflowVocabulary = Object.freeze({
       Object.freeze({ name: "file-dead-links", status: "in-use" }),
       Object.freeze({ name: "file-recurring-issues", status: "in-use" }),
       Object.freeze({ name: "measure-skill-edit", status: "in-use" }),
-      Object.freeze({ name: "refresh-model-catalog", status: "in-use" }),
       Object.freeze({ name: "scan-architecture", status: "reserved" }),
       Object.freeze({ name: "scan-codeql", status: "in-use" }),
       Object.freeze({ name: "scan-secrets", status: "in-use" }),
@@ -115,27 +112,12 @@ const DEFAULT_TRUSTED_ACTORS: readonly TrustedActorEntry[] = Object.freeze([
   Object.freeze({ login: "cursoragent", kind: "bot" as const }),
 ]);
 
-const DEFAULT_PROVIDER_TRANSPORTS: Readonly<Record<string, ModelProviderTransport>> = Object.freeze(
-  {
-    anthropic: Object.freeze({ transport: "cloud-subscription" }),
-    openai: Object.freeze({ transport: "cloud-subscription" }),
-    google: Object.freeze({ transport: "cloud-subscription" }),
-    ollama: Object.freeze({ transport: "self-hosted" }),
-    vllm: Object.freeze({ transport: "self-hosted" }),
-    "openai-compatible": Object.freeze({ transport: "self-hosted" }),
-  },
-);
-
-const DEFAULT_MODELS_BY_ID: Readonly<Record<string, ModelCatalogEntry>> = Object.freeze({});
-
 /** Build an immutable `OrgRegistrySnapshot` with precomputed lowercased actor sets. */
 export function buildOrgRegistrySnapshot(input: {
   readonly source: "remote" | "default";
   readonly loadedAt: string | null;
   readonly vocabulary?: WorkflowVocabulary;
   readonly trustedActors?: readonly TrustedActorEntry[];
-  readonly providerTransports?: Readonly<Record<string, ModelProviderTransport>>;
-  readonly modelsById?: Readonly<Record<string, ModelCatalogEntry>>;
 }): OrgRegistrySnapshot {
   const actors = input.trustedActors ?? DEFAULT_TRUSTED_ACTORS;
   const botLogins = new Set<string>();
@@ -153,8 +135,6 @@ export function buildOrgRegistrySnapshot(input: {
     trustedActors: Object.freeze([...actors]),
     trustedBotLogins: botLogins,
     trustedHumanLogins: humanLogins,
-    providerTransports: input.providerTransports ?? DEFAULT_PROVIDER_TRANSPORTS,
-    modelsById: input.modelsById ?? DEFAULT_MODELS_BY_ID,
   });
 }
 
@@ -201,7 +181,6 @@ export const MAINTENANCE_EXACT: ReadonlySet<string> = new Set([
   "recover-red-main",
   "red-main-recovery",
   "sync-standards",
-  "refresh-model-catalog",
 ]);
 
 export const MAINTENANCE_PREFIXES = [

@@ -289,7 +289,6 @@ test("automation.duration_ms: 0 never overrides positive endTimeUnixNano - start
       harness: "claude-code",
       provider: "github",
       workType: "triage",
-      capabilityTier: "balanced",
       routingEnforcement: "catalog-enforced",
       stopReason: "completed",
       status: "pass",

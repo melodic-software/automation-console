@@ -1,13 +1,11 @@
 /**
  * Layer 1 ETag-cached org registry provider for `slices/daemon`.
- * Reads `vocabulary.json`, `trusted-actors.json`, and `catalog.json` from the configured
+ * Reads `vocabulary.json` and `trusted-actors.json` from the configured
  * registry repo (default `${org}/standards`), degrading silently to `DEFAULT_ORG_REGISTRY`.
  */
 
 import { buildOrgRegistrySnapshot, DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import type {
-  ModelCatalogEntry,
-  ModelProviderTransport,
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
   RepoOwnerType,
@@ -21,7 +19,6 @@ import { slimRepoContents } from "./github-payload-slim.ts";
 
 const VOCABULARY_PATH = "components/github-actions-conventions/vocabulary.json";
 const TRUSTED_ACTORS_PATH = "components/trusted-actors/trusted-actors.json";
-const MODEL_CATALOG_PATH = "components/model-routing/catalog.json";
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 
 export interface OrgRegistryProviderOptions {
@@ -158,62 +155,6 @@ function parseTrustedActorsJson(raw: unknown): readonly TrustedActorEntry[] | nu
   return out.length > 0 ? Object.freeze(out) : null;
 }
 
-function parseProviderTransports(raw: unknown): Readonly<Record<string, ModelProviderTransport>> {
-  const transports: Record<string, ModelProviderTransport> = {};
-  for (const [provider, val] of Object.entries(asObj(raw) ?? {})) {
-    const p = asObj(val);
-    const transport = typeof p?.transport === "string" ? p.transport.trim() : "";
-    if (!transport) continue;
-    const localRunnerLabel =
-      typeof p?.localRunnerLabel === "string" ? p.localRunnerLabel.trim() : undefined;
-    transports[provider] = Object.freeze({
-      transport,
-      ...(localRunnerLabel ? { localRunnerLabel } : {}),
-    });
-  }
-  return Object.freeze(transports);
-}
-
-function parseCatalogModelEntry(item: unknown): ModelCatalogEntry | null {
-  const m = asObj(item);
-  const id = typeof m?.id === "string" ? m.id.trim() : "";
-  if (!id) return null;
-  const cw =
-    typeof m?.contextWindowTokens === "number" && Number.isFinite(m.contextWindowTokens)
-      ? m.contextWindowTokens
-      : undefined;
-  return Object.freeze({
-    id,
-    provider: typeof m?.provider === "string" ? m.provider.trim() : "unknown",
-    capabilityTier: typeof m?.capabilityTier === "string" ? m.capabilityTier.trim() : "balanced",
-    status: typeof m?.status === "string" ? m.status.trim() : "active",
-    ...(cw === undefined ? {} : { contextWindowTokens: cw }),
-  });
-}
-
-function parseCatalogModels(raw: unknown): Readonly<Record<string, ModelCatalogEntry>> {
-  const rawModels = Array.isArray(raw) ? raw : Object.values(asObj(raw) ?? {});
-  const modelsById: Record<string, ModelCatalogEntry> = {};
-  for (const item of rawModels) {
-    const entry = parseCatalogModelEntry(item);
-    if (entry) modelsById[entry.id] = entry;
-  }
-  return Object.freeze(modelsById);
-}
-
-function parseCatalogJson(raw: unknown): {
-  readonly providerTransports: Readonly<Record<string, ModelProviderTransport>>;
-  readonly modelsById: Readonly<Record<string, ModelCatalogEntry>>;
-} | null {
-  const obj = asObj(raw);
-  if (!obj) return null;
-  const providerTransports = parseProviderTransports(obj.providers);
-  const modelsById = parseCatalogModels(obj.models);
-  return Object.keys(providerTransports).length > 0 || Object.keys(modelsById).length > 0
-    ? { providerTransports, modelsById }
-    : null;
-}
-
 function resolveRegistrySlug(options: OrgRegistryProviderOptions): string | null {
   const explicit = options.registryRepo?.trim();
   if (explicit && REPO_SLUG_RE.test(explicit)) return explicit;
@@ -255,23 +196,18 @@ export function createOrgRegistryProvider(
   return Object.freeze({
     async loadRegistry(): Promise<OrgRegistrySnapshot> {
       if (!slug) return cached;
-      const [rawVocab, rawActors, rawCatalog] = await Promise.all([
+      const [rawVocab, rawActors] = await Promise.all([
         fetchJsonContent(options.client, slug, VOCABULARY_PATH),
         fetchJsonContent(options.client, slug, TRUSTED_ACTORS_PATH),
-        fetchJsonContent(options.client, slug, MODEL_CATALOG_PATH),
       ]);
       const vocabulary = parseVocabularyJson(rawVocab);
       const trustedActors = parseTrustedActorsJson(rawActors);
-      const catalog = parseCatalogJson(rawCatalog);
-      if (!vocabulary && !trustedActors && !catalog) return cached;
+      if (!vocabulary && !trustedActors) return cached;
       cached = buildOrgRegistrySnapshot({
         source: "remote",
         loadedAt: nowIso(),
         ...(vocabulary ? { vocabulary } : {}),
         ...(trustedActors ? { trustedActors } : {}),
-        ...(catalog
-          ? { providerTransports: catalog.providerTransports, modelsById: catalog.modelsById }
-          : {}),
       });
       return cached;
     },

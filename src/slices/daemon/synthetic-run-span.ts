@@ -130,7 +130,6 @@ export function buildSyntheticRunSpan(input: {
         harness: resolveSyntheticHarness(input.defaultHarness),
         provider: "unknown",
         workType: inferWorkTypeForStage(capability),
-        capabilityTier: "balanced",
         routingEnforcement: "catalog-enforced",
         stopReason: isError ? "unknown-error" : "completed",
         status: spanStatus,

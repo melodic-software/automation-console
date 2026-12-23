@@ -13,7 +13,11 @@ import {
   parseValidRunId,
   RUN_ID_PATTERN,
 } from "./run-artifacts-route.ts";
-import { readBoundedUtf8, readLifecycleEventsFromFile } from "./run-artifacts-store.ts";
+import {
+  buildRunSummary,
+  readBoundedUtf8,
+  readLifecycleEventsFromFile,
+} from "./run-artifacts-store.ts";
 
 function startArtifactsServer(options: {
   readonly runArtifactsDir?: string;
@@ -166,7 +170,8 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
       status: "pass",
       harness: "claude-code",
       provider: "anthropic",
-      model: "claude-sonnet-4-6",
+      model: "sonnet",
+      modelsUsed: ["claude-sonnet-exact"],
       routing: {
         workType: "review",
         capabilityTier: "balanced",
@@ -282,6 +287,7 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
     assert.equal(list.schemaVersion, 1);
     assert.equal(list.runs.length, 1);
     assert.equal(list.runs[0].runId, "run-901");
+    assert.equal(list.runs[0].model, "claude-sonnet-exact");
     assert.equal(list.runs[0].hasResult, true);
     assert.equal(list.runs[0].hasTranscript, true);
     assert.equal(list.runs[0].eventCount, 1);
@@ -317,6 +323,15 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
     await srv.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("buildRunSummary shows the requested model when no answering model was recorded", () => {
+  const modelOf = (dispatchMetadata: Record<string, unknown>) =>
+    buildRunSummary("run-1", null, [{ dispatchMetadata }])?.model;
+  assert.equal(modelOf({ model: "opus", modelsUsed: ["claude-opus-exact"] }), "claude-opus-exact");
+  assert.equal(modelOf({ model: "opus", modelsUsed: [] }), "opus");
+  assert.equal(modelOf({ model: "opus", modelsUsed: ["<synthetic>"] }), "opus");
+  assert.equal(modelOf({ model: "opus" }), "opus");
 });
 
 test("GET /api/runs lists many lifecycle runs linearly without rereading the lifecycle file per run", async () => {

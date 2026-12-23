@@ -206,7 +206,6 @@ export function buildAutomationSpanAttributes(
     "automation.harness": input.harness,
     "automation.provider": sanitizeAttributeText(input.provider, "unknown"),
     "automation.work_type": workType,
-    "automation.capability_tier": input.capabilityTier,
     "automation.routing_enforcement": enforcement,
     "automation.stop_reason": stopReason,
     "automation.status": input.status,

@@ -13,7 +13,6 @@ import {
   CANONICAL_TRANSCRIPT_KINDS,
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
-  CAPABILITY_TIERS,
   COST_SOURCES,
   ConfigValidationError,
   calculateBackoffMs,
@@ -76,7 +75,6 @@ test("contract domain enums match mirrored v1 JSON schemas 1:1", () => {
   const automation = readMirroredSchema("automation.schema.json");
   const autoDefs = automation.$defs as Record<string, { enum: string[] }>;
   assert.deepEqual([...HARNESS_IDS], autoDefs.harnessId?.enum);
-  assert.deepEqual([...CAPABILITY_TIERS], autoDefs.capabilityTier?.enum);
   assert.deepEqual([...EFFORT_LEVELS], autoDefs.effort?.enum);
   assert.deepEqual([...WORK_TYPES], autoDefs.workType?.enum);
   assert.deepEqual([...AUTH_MODES], autoDefs.authMode?.enum);
@@ -91,7 +89,6 @@ test("contract domain enums match mirrored v1 JSON schemas 1:1", () => {
   };
   assert.deepEqual([...AGENT_RUN_STATUSES], rrProps.status?.enum);
   assert.deepEqual([...HARNESS_IDS], rrDefs.harnessId?.enum);
-  assert.deepEqual([...CAPABILITY_TIERS], rrDefs.capabilityTier?.enum);
   assert.deepEqual([...EFFORT_LEVELS], rrDefs.effort?.enum);
   assert.deepEqual([...WORK_TYPES], rrDefs.workType?.enum);
   assert.deepEqual([...REMEDIATION_KINDS], rrDefs.remediationKind?.enum);
@@ -227,7 +224,6 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
     model: "claude-sonnet-5-5",
     routing: {
       workType: "review",
-      capabilityTier: "balanced",
       effort: "medium",
       enforcement: "catalog-enforced",
     },
@@ -272,7 +268,6 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
       harness: "claude-code",
       provider: "anthropic",
       workType: "review",
-      capabilityTier: "balanced",
       routingEnforcement: "catalog-enforced",
       stopReason: "completed",
       status: "pass",
@@ -293,7 +288,6 @@ test("loadConfig validates repo automation.json and rejects divergent payloads",
   assert.equal(existsSync(repoAutomationPath), true);
   const repoJson = readFileSync(repoAutomationPath, "utf8");
   const parsedRepo = loadConfigStrict(repoJson);
-  assert.deepEqual(parsedRepo.execution.blockedCapabilityTiers, ["fast"]);
   assert.equal(parsedRepo.stages["code-review"]?.enabled, true);
   assert.equal(parsedRepo.checks.ratchets.banEnvScripts, "error");
 
@@ -305,8 +299,16 @@ test("loadConfig validates repo automation.json and rejects divergent payloads",
         "merge-risk": { enabled: false },
       },
       execution: {
+        catalogRef: "standards/components/model-routing/catalog.json",
+        policy: { blockedCapabilityTiers: ["fast"] },
         defaultHarness: "claude-code",
-        stages: { "security-review": { harness: "codex-cli", model: "gpt-5" } },
+        stages: {
+          "security-review": {
+            harness: "codex-cli",
+            model: "gpt-5",
+            profile: { capabilityTier: "frontier" },
+          },
+        },
       },
       workAdmission: { enabled: true, lowWater: 2, highWater: 6 },
     }),
@@ -597,6 +599,10 @@ test("synced schemas, optional workItemRef, explicitStages, and rich run-result 
     recordedAt: "2026-04-15T00:06:00Z",
   });
   assert.equal(richRunResult.status, "hold");
+  assert.deepEqual(richRunResult.routing, {
+    workType: "review",
+    enforcement: "catalog-enforced",
+  });
   assert.deepEqual(richRunResult.modelsUsed, ["claude-sonnet-4-6"]);
   assert.equal(richRunResult.partition?.id, "shard-1");
   assert.equal(richRunResult.discloseLimits?.maxTurns, true);
@@ -610,7 +616,6 @@ test("synced schemas, optional workItemRef, explicitStages, and rich run-result 
     harness: "claude-code",
     provider: "anthropic",
     workType: "coding",
-    capabilityTier: "balanced",
     routingEnforcement: "catalog-enforced",
     stopReason: "completed",
     status: "pass",

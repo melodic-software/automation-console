@@ -5,7 +5,6 @@
 
 import {
   AGENT_RUN_STATUSES,
-  CAPABILITY_TIERS,
   COST_SOURCES,
   EFFORT_LEVELS,
   FAILURE_CLASSES,
@@ -240,12 +239,6 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
     ...(modelsUsed && modelsUsed.length > 0 ? { modelsUsed } : {}),
     routing: Object.freeze({
       workType: reqEnum(raw.routing.workType, WORK_TYPES, b, "routing.workType"),
-      capabilityTier: reqEnum(
-        raw.routing.capabilityTier,
-        CAPABILITY_TIERS,
-        b,
-        "routing.capabilityTier",
-      ),
       ...(raw.routing.effort === undefined
         ? {}
         : {

@@ -72,7 +72,7 @@ export function buildInspectorResultSummary(resObj) {
   ];
   if (resObj.repository) facts.push(["Repository", resObj.repository]);
   if (resObj.source) facts.push(["Source", RUN_SOURCE_LABELS[resObj.source] ?? resObj.source]);
-  facts.push(["Model", resObj.model ?? "Not reported"]);
+  facts.push(["Model", resObj.modelsUsed?.[0] ?? resObj.model ?? "Not reported"]);
   appendInspectorDurationFacts(facts, resObj);
   facts.push(["Cost", cost]);
   if (typeof resObj.jobCount === "number") facts.push(["GitHub Jobs", String(resObj.jobCount)]);

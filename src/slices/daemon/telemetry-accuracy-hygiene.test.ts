@@ -529,7 +529,6 @@ test("extractExecutionDurationMs and telemetry collection measure run_started_at
             harness: "claude-code",
             provider: "anthropic",
             workType: "triage",
-            capabilityTier: "balanced",
             routingEnforcement: "catalog-enforced",
             stopReason: "completed",
             status: "pass",
