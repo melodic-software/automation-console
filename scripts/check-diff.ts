@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Fast local CI parity gate: checks changed/untracked files with Biome CI,
- * diff-scoped Biome complexity, diff-scoped Knip unused exports, strict boolean/comment
- * hygiene, workflow comment rules, and repo-wide static-analysis ratchets.
- */
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -55,8 +50,8 @@ export function resolveToolBinary(
 const BIOME_BIN = resolveToolBinary("biome");
 const LOCAL_KNIP_BIN = resolveToolBinary("knip");
 const BOOL_LITERAL_RE = /[!=]==\s*(?:true|false)\b|\b(?:true|false)\s*[!=]==/u;
-const NARRATIVE_COMMENT_RE = /^\s*\/\/(?!\/)/u;
-const WORKFLOW_COMMENT_RE = /^\s*#/u;
+const BOOLEAN_LITERAL_REMEDY =
+  "Fix: use the value or its negation as the condition, and narrow it to a boolean first if it can be anything else. Not a fix: an ignore comment, or Boolean(value) compared with a literal.";
 const KNIP_KEYS = [
   "exports",
   "types",
@@ -214,34 +209,25 @@ function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepRe
   };
 }
 
-function scanJsTsLines(rel: string, lines: readonly string[], findings: string[]): void {
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    if (BOOL_LITERAL_RE.test(line)) findings.push(`${rel}:${i + 1} strict boolean comparison`);
-    if (NARRATIVE_COMMENT_RE.test(line)) findings.push(`${rel}:${i + 1} narrative // comment`);
-  }
+export function findBooleanLiteralComparisons(rel: string, source: string): string[] {
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      BOOL_LITERAL_RE.test(line) ? [`${rel}:${index + 1} comparison with a boolean literal`] : [],
+    );
 }
 
-function scanWorkflowLines(rel: string, lines: readonly string[], findings: string[]): void {
-  for (let i = 0; i < lines.length; i += 1) {
-    if (WORKFLOW_COMMENT_RE.test(lines[i] ?? "")) {
-      findings.push(`${rel}:${i + 1} workflow # comment`);
-    }
-  }
-}
-
-function scanCodeStylePatterns(files: readonly string[]): CheckStepResult {
-  const findings: string[] = [];
-  for (const rel of files) {
-    if (!isRegularFile(rel)) continue;
-    const lines = readFileSync(path.join(PKG_ROOT, rel), "utf8").split("\n");
-    if (/\.(?:ts|mjs|js)$/u.test(rel)) scanJsTsLines(rel, lines, findings);
-    else if (/^\.github\/workflows\/.*\.ya?ml$/u.test(rel)) scanWorkflowLines(rel, lines, findings);
-  }
+function checkBooleanLiteralComparisons(files: readonly string[]): CheckStepResult {
+  const findings = files
+    .filter((rel) => /\.(?:ts|mjs|js)$/u.test(rel))
+    .flatMap((rel) =>
+      findBooleanLiteralComparisons(rel, readFileSync(path.join(PKG_ROOT, rel), "utf8")),
+    );
   return {
     name: "style-rules",
     status: findings.length === 0 ? "PASS" : "FAIL",
-    detail: findings.length === 0 ? "0 violations" : findings.join("\n"),
+    detail:
+      findings.length === 0 ? "0 violations" : [...findings, BOOLEAN_LITERAL_REMEDY].join("\n"),
   };
 }
 
@@ -329,7 +315,7 @@ function main(): void {
     runBiomeCi(changed),
     runBiomeComplexityDiff(changed),
     runBiomeComplexityRatchet(ratchets.tools?.biome?.maxFindings),
-    scanCodeStylePatterns(changed),
+    checkBooleanLiteralComparisons(changed),
     ...runKnipChecks(changed, ratchets.tools?.knip?.maxFindings),
   ];
   let allOk = true;

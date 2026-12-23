@@ -3,6 +3,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
+  findBooleanLiteralComparisons,
   parseBaseRef,
   parsePorcelainPaths,
   resolveToolBinary,
@@ -77,4 +78,17 @@ test("resolveToolBinary checks local node_modules, falls back to linked worktree
     }),
     "biome",
   );
+});
+
+test("findBooleanLiteralComparisons reports comparisons with a boolean literal and accepts comments", () => {
+  const comparison = ["enabled", "true"].join(" === ");
+  const source = [
+    "// biome-ignore lint/style/noNonNullAssertion: the caller checked it",
+    "const first = items[0]!;",
+    `if (${comparison}) run();`,
+    "",
+  ].join("\n");
+  assert.deepEqual(findBooleanLiteralComparisons("src/example.ts", source), [
+    "src/example.ts:3 comparison with a boolean literal",
+  ]);
 });
