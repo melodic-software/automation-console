@@ -591,9 +591,9 @@ test("bundled demo run artifacts expose rich multi-turn transcripts and run resu
     "demo-artifacts",
   );
   for (const [runId, expectedStatus] of [
-    ["demo-run-101", "failed"],
-    ["demo-run-105", "waiting-human"],
-    ["demo-run-114", "completed"],
+    ["demo-run-101", "fail"],
+    ["demo-run-105", "hold"],
+    ["demo-run-114", "pass"],
   ] as const) {
     const txResp = handleRunArtifactsRoute(`/api/runs/${runId}/transcript`, {
       runArtifactsDir: artifactsDir,
@@ -602,7 +602,7 @@ test("bundled demo run artifacts expose rich multi-turn transcripts and run resu
     assert.equal(txResp.status, 200);
     const lines = txResp.body.transcript as readonly { readonly kind: string }[];
     assert.ok(lines.length >= 8, `expected multi-turn transcript for ${runId}`);
-    assert.ok(lines.some((line) => line.kind === "assistant"));
+    assert.ok(lines.some((line) => line.kind === "turn.assistant"));
     assert.ok(lines.some((line) => line.kind === "tool.call"));
     assert.ok(lines.some((line) => line.kind === "tool.result"));
 
