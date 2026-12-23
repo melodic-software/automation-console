@@ -195,7 +195,7 @@ export const CAPABILITY_METADATA = Object.freeze({
         id: "architecture-scanning",
         workflowFile: "scan-architecture.yml",
         workType: "architecture",
-        defaultCapabilityTier: "frontier",
+        defaultCapabilityTier: "strong",
         defaultAutonomyTier: 2,
         allowedEffects: ["read-only", "comment", "label", "issue-write"],
         usesAgentInference: true,

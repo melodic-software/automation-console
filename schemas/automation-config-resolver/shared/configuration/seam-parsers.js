@@ -104,8 +104,7 @@ export function parseWorkTrackingSeam(raw, rejections) {
         allowed: WORK_TRACKING_PROVIDERS,
         message: "Unknown workTracking provider",
     }, rejections) ?? defaults.provider;
-    const statusField = readOptionalString(raw, "statusField", "workTracking", rejections) ??
-        defaults.statusField;
+    const statusField = readOptionalString(raw, "statusField", "workTracking", rejections) ?? defaults.statusField;
     const project = readOptionalString(raw, "project", "workTracking", rejections);
     return {
         provider,
@@ -127,10 +126,8 @@ export function parseComputeSeam(raw, rejections) {
         return defaults;
     }
     return {
-        agentRunner: readOptionalString(raw, "agentRunner", "compute", rejections) ??
-            defaults.agentRunner,
-        controlRunner: readOptionalString(raw, "controlRunner", "compute", rejections) ??
-            defaults.controlRunner,
+        agentRunner: readOptionalString(raw, "agentRunner", "compute", rejections) ?? defaults.agentRunner,
+        controlRunner: readOptionalString(raw, "controlRunner", "compute", rejections) ?? defaults.controlRunner,
         tokenBrokerRunner: readOptionalString(raw, "tokenBrokerRunner", "compute", rejections) ??
             defaults.tokenBrokerRunner,
         harnessRunners: readStringMap(raw.harnessRunners, defaults.harnessRunners, "compute.harnessRunners", rejections),
@@ -152,7 +149,9 @@ export function parseDependabotSection(raw, rejections) {
     return {
         autoTierEnabled: readOptionalBoolean(raw, "autoTierEnabled", "dependabot", rejections) ??
             defaults.autoTierEnabled,
-        reviewOnlyDependencies: readOptionalStringArray(raw, "reviewOnlyDependencies", "dependabot", rejections) ?? defaults.reviewOnlyDependencies,
-        protectedPathPrefixes: readOptionalStringArray(raw, "protectedPathPrefixes", "dependabot", rejections) ?? defaults.protectedPathPrefixes,
+        reviewOnlyDependencies: readOptionalStringArray(raw, "reviewOnlyDependencies", "dependabot", rejections) ??
+            defaults.reviewOnlyDependencies,
+        protectedPathPrefixes: readOptionalStringArray(raw, "protectedPathPrefixes", "dependabot", rejections) ??
+            defaults.protectedPathPrefixes,
     };
 }

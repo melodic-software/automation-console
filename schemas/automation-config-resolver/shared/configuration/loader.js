@@ -1,5 +1,6 @@
 import { parseAdmissionConfig } from "./admission-parsers.js";
 import { parseCapabilitiesConfig } from "./capability-parsers.js";
+import { parseConventionsConfig } from "./conventions-parser.js";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH } from "./defaults.js";
 import { parseExecutionSeam } from "./execution-seam-parser.js";
 import { parseChecksConfig, parsePipelineConfig, parseReviewersConfig, parseTelemetryConfig, } from "./pipeline-parsers.js";
@@ -7,9 +8,9 @@ import { parsePolicyCascadeConfig } from "./policy-cascade-parsers.js";
 import { parseComputeSeam, parseDependabotSection, parseSecretsSeam, parseWorkTrackingSeam, } from "./seam-parsers.js";
 import { parseSimplifyConfig } from "./simplify-parsers.js";
 import { parseStageConfigurations } from "./stage-parsers.js";
-import { resolveEffectiveSwitches, } from "./switches.js";
+import { resolveEffectiveSwitches } from "./switches.js";
 import { ConfigValidationError, isPlainObject, requireSchemaVersion, validateRawRootObject, } from "./validators.js";
-import { parseImplementationConfig, parseInvestigationConfig, } from "./work-parsers.js";
+import { parseImplementationConfig, parseInvestigationConfig } from "./work-parsers.js";
 const KNOWN_TOP_LEVEL_KEYS = new Set([
     "$schema",
     "schemaVersion",
@@ -30,6 +31,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
     "dependabot",
     "reviewers",
     "policyCascade",
+    "conventions",
 ]);
 const LOAD_CONFIG_INPUT_KEYS = [
     "raw",
@@ -58,8 +60,7 @@ function decodeRawInput(input, rejections) {
     if (typeof input === "string") {
         return decodeRawInput({ jsonText: input }, rejections);
     }
-    if (isPlainObject(input) &&
-        !LOAD_CONFIG_INPUT_KEYS.some((key) => key in input)) {
+    if (isPlainObject(input) && !LOAD_CONFIG_INPUT_KEYS.some((key) => key in input)) {
         return { raw: input, options: { raw: input } };
     }
     const opts = input;
@@ -109,6 +110,7 @@ export function parseAutomationConfig(input = {
     const pipeline = parsePipelineConfig(root.pipeline, rejections);
     const dependabot = parseDependabotSection(root.dependabot, rejections);
     const policyCascade = parsePolicyCascadeConfig(root.policyCascade, rejections);
+    const conventions = parseConventionsConfig(root.conventions, rejections);
     const capabilities = parseCapabilitiesConfig(root.capabilities, rejections);
     const { policyStages, executionStages } = parseStageConfigurations(root.stages, rejections, executionBase.stages);
     const execution = {
@@ -142,6 +144,7 @@ export function parseAutomationConfig(input = {
             dependabot,
             reviewers,
             policyCascade,
+            ...(conventions === undefined ? {} : { conventions }),
             extensions,
         },
         warnings,
@@ -164,7 +167,6 @@ export function loadConfigStrict(input) {
         return loadConfig(input);
     const keys = isPlainObject(input) ? Object.keys(input) : [];
     const isLoadInput = keys.includes("raw") ||
-        (keys.length > 0 &&
-            keys.every((key) => LOAD_CONFIG_INPUT_KEYS.includes(key)));
+        (keys.length > 0 && keys.every((key) => LOAD_CONFIG_INPUT_KEYS.includes(key)));
     return loadConfig(isLoadInput ? input : { raw: input });
 }

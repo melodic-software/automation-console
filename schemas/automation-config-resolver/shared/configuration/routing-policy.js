@@ -1,17 +1,14 @@
-import { CAPABILITY_TIER_RANK, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION, } from "./catalog.js";
+import { CAPABILITY_TIER_RANK, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION } from "./catalog.js";
 export function activeBreaker(provider, switches) {
     switch (provider) {
         case "anthropic":
-            return switches.anthropicProviderDisabled
-                ? "ANTHROPIC_PROVIDER_DISABLED"
-                : undefined;
+            return switches.anthropicProviderDisabled ? "ANTHROPIC_PROVIDER_DISABLED" : undefined;
         default:
             return undefined;
     }
 }
 export function validateStageEscalation(stageId, stageConfig, rejections) {
-    if (stageConfig.effort !== undefined &&
-        !EFFORT_ESCALATION.includes(stageConfig.effort)) {
+    if (stageConfig.effort !== undefined && !EFFORT_ESCALATION.includes(stageConfig.effort)) {
         rejections.push({
             path: `stages.${stageId}.effort`,
             message: `Invalid effort "${stageConfig.effort}"`,
@@ -26,8 +23,7 @@ export function validateStageEscalation(stageId, stageConfig, rejections) {
             code: "invalid-escalation-tier",
         });
     }
-    if (stageConfig.escalateOn !== undefined &&
-        stageConfig.escalateOn.length === 0) {
+    if (stageConfig.escalateOn !== undefined && stageConfig.escalateOn.length === 0) {
         rejections.push({
             path: `stages.${stageId}.escalateOn`,
             message: "escalateOn triggers list should omit empty arrays",

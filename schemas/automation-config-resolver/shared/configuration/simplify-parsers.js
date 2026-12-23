@@ -1,7 +1,15 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
-import { isPlainObject, readOptionalEnum, readOptionalPositiveInt, } from "./validators.js";
-const CADENCE_KINDS = new Set(["commit-count", "merge-count", "interval-hours"]);
-const TRIGGER_MODES = new Set(["pre-review", "post-merge-count", "post-merge-interval"]);
+import { isPlainObject, readOptionalEnum, readOptionalPositiveInt } from "./validators.js";
+const CADENCE_KINDS = new Set([
+    "commit-count",
+    "merge-count",
+    "interval-hours",
+]);
+const TRIGGER_MODES = new Set([
+    "pre-review",
+    "post-merge-count",
+    "post-merge-interval",
+]);
 export function parseSimplifyConfig(raw, rejections) {
     const defaults = DEFAULT_AUTOMATION_CONFIG.simplification;
     if (raw === undefined) {
@@ -37,7 +45,9 @@ export function parseSimplifyConfig(raw, rejections) {
     return {
         cadence: { kind, threshold },
         trigger,
-        everyMerges: readOptionalPositiveInt(raw, "everyMerges", "simplification", rejections, 1) ?? defaults.everyMerges,
-        intervalHours: readOptionalPositiveInt(raw, "intervalHours", "simplification", rejections, 1) ?? defaults.intervalHours,
+        everyMerges: readOptionalPositiveInt(raw, "everyMerges", "simplification", rejections, 1) ??
+            defaults.everyMerges,
+        intervalHours: readOptionalPositiveInt(raw, "intervalHours", "simplification", rejections, 1) ??
+            defaults.intervalHours,
     };
 }
