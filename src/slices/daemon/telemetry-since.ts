@@ -24,6 +24,12 @@ export function parseSinceCutoff(since?: string): SinceCutoff | null {
   return Object.freeze({ iso: new Date(ms).toISOString(), ms });
 }
 
+export function parseIsoMs(raw: unknown): number | null {
+  if (typeof raw !== "string" || raw.trim() === "") return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 function parseUnixNanoMs(raw: unknown): number | null {
   if (typeof raw === "string" && /^\d+$/u.test(raw)) {
     const ms = Number(BigInt(raw) / 1_000_000n);

@@ -4,6 +4,7 @@
  */
 
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { asObj, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import { ALLOWED_DEMOTION_SIGNALS } from "../../shared/thresholds.ts";
 import type { UnattendedMergeDemotion } from "../../shared/types.ts";
 
@@ -45,12 +46,6 @@ function readOptionalHttpUrl(value: unknown): string | undefined {
   return /^https?:\/\//iu.test(trimmed) ? trimmed : undefined;
 }
 
-function readOptionalTrimmed(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
-
 export function extractUnattendedMergeDemotion(
   node: {
     readonly number?: unknown;
@@ -69,9 +64,9 @@ export function extractUnattendedMergeDemotion(
   const match = DEMOTION_MARKER_RE.exec(firstLine);
   const signal = match?.[2]?.toLowerCase() ?? "";
   if (!match?.[1] || !ALLOWED_DEMOTION_SIGNALS.has(signal)) return null;
-  const title = readOptionalTrimmed(node.title) ?? `Demotion record #${node.number}`;
+  const title = readTrimmedStr(node.title) ?? `Demotion record #${node.number}`;
   const url = readOptionalHttpUrl(node.url);
-  const createdAt = readOptionalTrimmed(node.createdAt);
+  const createdAt = readTrimmedStr(node.createdAt);
   return Object.freeze({
     number: node.number,
     signal,
@@ -80,12 +75,6 @@ export function extractUnattendedMergeDemotion(
     ...(url ? { url } : {}),
     ...(createdAt ? { createdAt } : {}),
   });
-}
-
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 export function slimOrgRepos(raw: unknown): Record<string, unknown>[] {

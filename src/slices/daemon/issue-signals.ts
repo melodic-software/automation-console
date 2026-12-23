@@ -94,15 +94,11 @@ export async function fetchOpenIssueSignals(
   owner: string,
   repo: string,
   gaps: CoverageGap[],
-  onWarningOrOptions?: ((message: string) => void) | FetchOpenIssueSignalsOptions,
+  opts: FetchOpenIssueSignalsOptions = {},
 ): Promise<{
   readonly openReadyIssues: number;
   readonly unattendedMergeDemotions: readonly UnattendedMergeDemotion[];
 }> {
-  const opts: FetchOpenIssueSignalsOptions =
-    typeof onWarningOrOptions === "function"
-      ? { onWarning: onWarningOrOptions }
-      : (onWarningOrOptions ?? {});
   const onWarning = opts.onWarning;
   const statusField = opts.statusField ?? "Work status";
   const supportsIssueFields = opts.supportsIssueFields ?? opts.ownerType !== "User";
@@ -117,8 +113,9 @@ export async function fetchOpenIssueSignals(
   const cache = getIssueCache(client);
   const cached = cache.get(repoKey);
   try {
-    const probe = await client.getJson<unknown>(
+    const probe = await client.getJson<null>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=all&sort=updated&direction=desc&per_page=1`,
+      { project: () => null },
     );
     if (probe.fromCache && cached && cached.cyclesSinceRefresh < ISSUE_GRAPHQL_REFRESH_MAX_CYCLES) {
       cached.cyclesSinceRefresh += 1;
@@ -238,10 +235,7 @@ interface GraphqlIssueNode {
   } | null;
 }
 
-function isGraphqlIssueAgentReady(
-  node: GraphqlIssueNode | null,
-  statusField = "Work status",
-): boolean {
+function isGraphqlIssueAgentReady(node: GraphqlIssueNode | null, statusField: string): boolean {
   if (!node || typeof node !== "object") return false;
   const wantedField = statusField.trim().toLowerCase() || "work status";
   const fields = node.issueFieldValues?.nodes ?? [];

@@ -3,9 +3,11 @@
  * and eval-baseline ZIP record detection for `slices/daemon`.
  */
 
+import { asObj } from "../../shared/telemetry-usage.ts";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
-import { parseIsoMs } from "./artifact-timing.ts";
+import { readPrNum } from "./closed-pr-collector.ts";
 import { extractWorkflowStem } from "./telemetry-mappers.ts";
+import { parseIsoMs } from "./telemetry-since.ts";
 
 export { collectPaginatedClosedPrs } from "./closed-pr-collector.ts";
 
@@ -25,21 +27,6 @@ const PR_PREVIEW_EVENTS = new Set([
   "pull_request_review",
   "pull_request_review_comment",
 ]);
-
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function readPrNum(raw: unknown): number | null {
-  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return Math.trunc(raw);
-  if (typeof raw === "string" && /^\d+$/u.test(raw.trim())) {
-    const parsed = Number(raw.trim());
-    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-  }
-  return null;
-}
 
 function readTrimmed(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -201,7 +188,6 @@ function doesReleaseMatchPr(
   mergeCommitMergedMs: ReadonlyMap<string, number>,
 ): boolean {
   if (rel.completedMs < pr.mergedMs) return false;
-  if (pr.mergeCommitSha && rel.headSha === pr.mergeCommitSha) return true;
   if (rel.startedMs === null || rel.startedMs < pr.mergedMs) return false;
   if (!isReleaseRefForBase(rel, pr.baseBranch)) return false;
   const deployedCommitMergedMs = rel.headSha ? mergeCommitMergedMs.get(rel.headSha) : undefined;

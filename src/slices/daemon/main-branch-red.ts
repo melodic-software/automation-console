@@ -4,6 +4,7 @@
  * when 7-day run history coverage is incomplete.
  */
 
+import { readLowerToken } from "../../shared/kpi-types.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import {
   CANONICAL_MAIN_CI_STEMS,
@@ -47,10 +48,6 @@ function resolveRunRecordedAt(run: Record<string, unknown>, fallbackIso: string)
   return fallbackIso;
 }
 
-function normalizeLowerString(value: unknown): string {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
-}
-
 function normalizeRepoOrWorkflow(value: unknown): string {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : "default";
 }
@@ -62,17 +59,17 @@ function toMainBranchCiEvent(
   observedAt: string,
   registry: OrgRegistrySnapshot,
 ): Record<string, unknown> | null {
-  if (!run || typeof run !== "object" || normalizeLowerString(run.status) !== "completed") {
+  if (!run || typeof run !== "object" || readLowerToken(run.status) !== "completed") {
     return null;
   }
   const headBranch = typeof run.head_branch === "string" ? run.head_branch.trim() : "";
-  const conclusion = normalizeLowerString(run.conclusion);
+  const conclusion = readLowerToken(run.conclusion);
   if (headBranch !== targetBranch || !QUALIFYING_CONCLUSIONS.has(conclusion)) return null;
 
   const stem = extractWorkflowStem(run);
   if (isExcludedWorkflowStem(stem, registry)) return null;
 
-  const event = normalizeLowerString(run.event);
+  const event = readLowerToken(run.event);
   const isNamedMainCi =
     CANONICAL_MAIN_CI_STEMS.has(stem) && (event === "" || !NON_MAIN_CI_EVENTS.has(event));
   if (event !== "push" && !isNamedMainCi) return null;
@@ -112,14 +109,10 @@ export function hasCompleteMainWindowCoverage(
     observedAt,
     registry,
   );
-  let oldestQualifyingMs: number | null = null;
-  for (const ev of qualifying) {
+  return qualifying.some((ev) => {
     const ts = parseIsoMs(ev.recordedAt);
-    if (ts !== null && (oldestQualifyingMs === null || ts < oldestQualifyingMs)) {
-      oldestQualifyingMs = ts;
-    }
-  }
-  return oldestQualifyingMs !== null && oldestQualifyingMs <= windowStartMs;
+    return ts !== null && ts <= windowStartMs;
+  });
 }
 
 /**
@@ -210,7 +203,7 @@ function mergeRedIntervals(intervals: readonly (readonly [number, number])[]): {
 }
 
 function parseMainCiPoint(ev: Record<string, unknown>): MainCiPoint | null {
-  const conclusion = normalizeLowerString(ev.conclusion);
+  const conclusion = readLowerToken(ev.conclusion);
   if (!QUALIFYING_CONCLUSIONS.has(conclusion)) return null;
   const ts = parseIsoMs(ev.recordedAt);
   if (ts === null) return null;

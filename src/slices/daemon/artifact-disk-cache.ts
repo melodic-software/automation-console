@@ -3,17 +3,13 @@
  * Atomic temp+rename writes and graceful degradation on read-only or corrupt files.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
+
+import { isPlainObject } from "../../shared/guards.ts";
+import { writeFileAtomically } from "./atomic-file.ts";
 
 export const MAX_ARTIFACT_CACHE_SIZE = 6000;
 export const MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO = 400;
@@ -63,10 +59,6 @@ export function resolveSiblingStatePath(
     : null;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function toStringArray(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   return Object.freeze(
@@ -111,7 +103,7 @@ export function loadArtifactDiskCache(
     } catch {
       continue;
     }
-    if (!isPlainRecord(parsed)) continue;
+    if (!isPlainObject(parsed)) continue;
     const id = typeof parsed.id === "number" && Number.isFinite(parsed.id) ? parsed.id : null;
     const repository = typeof parsed.repository === "string" ? parsed.repository.trim() : "";
     const cachedAtMs =
@@ -127,7 +119,7 @@ export function loadArtifactDiskCache(
     ) {
       continue;
     }
-    const cleanRecords = parsed.records.filter(isPlainRecord);
+    const cleanRecords = parsed.records.filter(isPlainObject);
     if (byId.has(id)) byId.delete(id);
     byId.set(
       id,
@@ -185,17 +177,11 @@ export function saveArtifactDiskCache(
       )
       .join("\n") + (bounded.length > 0 ? "\n" : "");
 
-  const dir = path.dirname(options.filePath);
   const tmpPath = `${options.filePath}.${process.pid}.${now}.tmp`;
   try {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(tmpPath, body, { encoding: "utf8", mode: 0o600 });
-    renameSync(tmpPath, options.filePath);
+    writeFileAtomically(options.filePath, tmpPath, body);
     return true;
   } catch (error) {
-    try {
-      if (existsSync(tmpPath)) unlinkSync(tmpPath);
-    } catch {}
     const msg = error instanceof Error ? error.message : String(error);
     options.onWarning?.("*", `artifact disk cache write failed: ${msg}`);
     return false;

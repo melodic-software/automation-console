@@ -5,6 +5,7 @@
 
 import { computePercentile } from "../../shared/kpi-rollup.ts";
 import { selectPerfBudgetEvents } from "../../shared/perf-budget-dedupe.ts";
+import { readNonNegNum, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import { RUNNER_QUEUE_WAIT_THRESHOLD_MS } from "../../shared/thresholds.ts";
 import type { PerfBudgetOffender, RunnerQueueWaitSummary } from "../../shared/types.ts";
 
@@ -16,17 +17,7 @@ function firstNonEmptyString(
   record: Record<string, unknown>,
   keys: readonly string[],
 ): string | undefined {
-  for (const key of keys) {
-    const val = record[key];
-    if (typeof val === "string" && val.trim() !== "") {
-      return val.trim();
-    }
-  }
-  return undefined;
-}
-
-function readNonNegNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+  return readTrimmedStr(...keys.map((key) => record[key]));
 }
 
 function readPositiveNumber(value: unknown): number | undefined {
@@ -51,7 +42,19 @@ export function collapseDuplicateReasons(reasons: readonly string[]): string {
 
 const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 
-function synthesizeGitHubRunUrl(repository: string, runId: unknown): string | undefined {
+export function compareOffenders(a: PerfBudgetOffender, b: PerfBudgetOffender): number {
+  return (
+    b.durationMs - a.durationMs ||
+    a.repository.localeCompare(b.repository) ||
+    a.job.localeCompare(b.job)
+  );
+}
+
+function resolveBreachScope(breachRepos: ReadonlySet<string>): string {
+  return breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
+}
+
+export function synthesizeGitHubRunUrl(repository: string, runId: unknown): string | undefined {
   if (!REPO_SLUG_PATTERN.test(repository)) return undefined;
   const idStr =
     typeof runId === "number" && Number.isFinite(runId) && runId > 0
@@ -66,7 +69,7 @@ function toPerfOffenderCandidate(
   ev: Record<string, unknown>,
   defaultBudgetMs: number,
 ): PerfBudgetOffender | null {
-  const durationMs = readNonNegNumber(ev.durationMs);
+  const durationMs = readNonNegNum(ev.durationMs);
   if (durationMs === undefined) return null;
   const kind = typeof ev.kind === "string" ? ev.kind : "";
   const eventBudgetMs =
@@ -85,8 +88,8 @@ function toPerfOffenderCandidate(
     typeof ev.jobName === "string" ||
     typeof ev.job === "string";
   const recordKind: "job" | "run" = hasJobIdentity ? "job" : "run";
-  const queueWaitMs = readNonNegNumber(ev.queueWaitMs);
-  const interJobHopWaitMs = readNonNegNumber(ev.interJobHopWaitMs);
+  const queueWaitMs = readNonNegNum(ev.queueWaitMs);
+  const interJobHopWaitMs = readNonNegNum(ev.interJobHopWaitMs);
   const recordedAt = firstNonEmptyString(ev, ["recordedAt", "timestamp", "completedAt"]);
 
   return Object.freeze({
@@ -102,33 +105,28 @@ function toPerfOffenderCandidate(
   });
 }
 
-function groupCandidateIndicesByRepo(
+function groupCandidatesByRepo(
   candidates: readonly PerfBudgetOffender[],
-): Map<string, number[]> {
-  const indicesByRepo = new Map<string, number[]>();
-  for (let i = 0; i < candidates.length; i += 1) {
-    const item = candidates[i];
-    if (!item) continue;
-    let bucket = indicesByRepo.get(item.repository);
-    if (!bucket) {
-      bucket = [];
-      indicesByRepo.set(item.repository, bucket);
-    }
-    bucket.push(i);
+): Map<string, PerfBudgetOffender[]> {
+  const byRepo = new Map<string, PerfBudgetOffender[]>();
+  for (const item of candidates) {
+    const bucket = byRepo.get(item.repository);
+    if (bucket) bucket.push(item);
+    else byRepo.set(item.repository, [item]);
   }
-  return indicesByRepo;
+  return byRepo;
 }
 
 function addRoundRobinRank(
-  indicesByRepo: ReadonlyMap<string, readonly number[]>,
+  byRepo: ReadonlyMap<string, readonly PerfBudgetOffender[]>,
   rank: number,
   cap: number,
-  selectedIndices: Set<number>,
+  selected: Set<PerfBudgetOffender>,
 ): void {
-  for (const bucket of indicesByRepo.values()) {
-    if (selectedIndices.size >= cap) return;
-    const idx = bucket[rank];
-    if (idx !== undefined) selectedIndices.add(idx);
+  for (const bucket of byRepo.values()) {
+    if (selected.size >= cap) return;
+    const item = bucket[rank];
+    if (item) selected.add(item);
   }
 }
 
@@ -136,19 +134,16 @@ function selectFairTopOffenders(
   candidates: readonly PerfBudgetOffender[],
   cap: number,
 ): PerfBudgetOffender[] {
-  if (cap <= 0 || candidates.length === 0) return [];
-  const indicesByRepo = groupCandidateIndicesByRepo(candidates);
-  const selectedIndices = new Set<number>();
-  for (let rank = 0; rank < MAX_PERF_OFFENDERS_PER_REPO && selectedIndices.size < cap; rank += 1) {
-    addRoundRobinRank(indicesByRepo, rank, cap, selectedIndices);
+  const byRepo = groupCandidatesByRepo(candidates);
+  const selected = new Set<PerfBudgetOffender>();
+  for (let rank = 0; rank < MAX_PERF_OFFENDERS_PER_REPO && selected.size < cap; rank += 1) {
+    addRoundRobinRank(byRepo, rank, cap, selected);
   }
-  for (let i = 0; i < candidates.length && selectedIndices.size < cap; i += 1) {
-    selectedIndices.add(i);
+  for (const item of candidates) {
+    if (selected.size >= cap) break;
+    selected.add(item);
   }
-  return [...selectedIndices]
-    .sort((a, b) => a - b)
-    .map((idx) => candidates[idx])
-    .filter((item): item is PerfBudgetOffender => item !== undefined);
+  return candidates.filter((item) => selected.has(item));
 }
 
 /**
@@ -158,7 +153,6 @@ function selectFairTopOffenders(
 export function extractPerfBudgetOffenders(
   events: readonly Record<string, unknown>[],
   defaultBudgetMs: number,
-  maxOffenders = MAX_PERF_BUDGET_OFFENDERS,
 ): {
   readonly repository: string;
   readonly topOffenders: readonly PerfBudgetOffender[];
@@ -175,15 +169,10 @@ export function extractPerfBudgetOffenders(
     candidates.push(candidate);
   }
 
-  candidates.sort(
-    (a, b) =>
-      b.durationMs - a.durationMs ||
-      a.repository.localeCompare(b.repository) ||
-      a.job.localeCompare(b.job),
-  );
+  candidates.sort(compareOffenders);
 
-  const topOffenders = selectFairTopOffenders(candidates, Math.max(0, maxOffenders));
-  const repository = breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
+  const topOffenders = selectFairTopOffenders(candidates, MAX_PERF_BUDGET_OFFENDERS);
+  const repository = resolveBreachScope(breachRepos);
 
   return Object.freeze({
     repository,
@@ -223,7 +212,7 @@ function parseQueueWaitSample(
   if (!ev || typeof ev !== "object") return null;
   const kind = typeof ev.kind === "string" ? ev.kind : "";
   if (!QUEUE_WAIT_EVENT_KINDS.has(kind)) return null;
-  const queueWaitMs = readNonNegNumber(ev.queueWaitMs);
+  const queueWaitMs = readNonNegNum(ev.queueWaitMs);
   if (queueWaitMs === undefined) return null;
 
   const job =
@@ -234,7 +223,7 @@ function parseQueueWaitSample(
     (kind === "runner-queue-wait" ? 4 : 0) +
     (repository === "unknown" ? 0 : 2) +
     (url === undefined ? 0 : 1);
-  const interJobHopWaitMs = readNonNegNumber(ev.interJobHopWaitMs);
+  const interJobHopWaitMs = readNonNegNum(ev.interJobHopWaitMs);
 
   return {
     sample: {
@@ -293,12 +282,7 @@ function collectBreachingQueueSamples(
       }),
     );
   }
-  breaching.sort(
-    (a, b) =>
-      b.durationMs - a.durationMs ||
-      a.repository.localeCompare(b.repository) ||
-      a.job.localeCompare(b.job),
-  );
+  breaching.sort(compareOffenders);
   return { breaching, breachRepos };
 }
 
@@ -309,7 +293,6 @@ function collectBreachingQueueSamples(
 export function analyzeRunnerQueueWait(
   events: readonly Record<string, unknown>[],
   thresholdMs = RUNNER_QUEUE_WAIT_THRESHOLD_MS,
-  maxOffenders = MAX_PERF_BUDGET_OFFENDERS,
 ): {
   readonly summary: RunnerQueueWaitSummary;
   readonly repository: string;
@@ -319,7 +302,7 @@ export function analyzeRunnerQueueWait(
   const waits = samples.map((s) => s.queueWaitMs);
   const hopWaits = samples
     .map((s) => s.interJobHopWaitMs)
-    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0);
+    .filter((v): v is number => v !== undefined);
   const p50Ms = computePercentile(waits, 50);
   const p95Ms = computePercentile(waits, 95);
   const maxMs = maxNumberOrNull(waits);
@@ -330,7 +313,7 @@ export function analyzeRunnerQueueWait(
   const sustained =
     (breachCount >= 2 && ((p95Ms !== null && p95Ms > thresholdMs) || breachRate >= 0.02)) ||
     (samples.length > 0 && p50Ms !== null && p50Ms > thresholdMs);
-  const repository = breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
+  const repository = resolveBreachScope(breachRepos);
 
   return Object.freeze({
     summary: Object.freeze({
@@ -351,6 +334,6 @@ export function analyzeRunnerQueueWait(
         : {}),
     }),
     repository,
-    topOffenders: Object.freeze(breaching.slice(0, Math.max(0, maxOffenders))),
+    topOffenders: Object.freeze(breaching.slice(0, MAX_PERF_BUDGET_OFFENDERS)),
   });
 }

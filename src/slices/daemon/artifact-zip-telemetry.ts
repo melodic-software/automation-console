@@ -3,29 +3,19 @@
  * and attempt-scoped workflow coverage keys (`<runId>:<attempt>`).
  */
 
+import { asObj } from "../../shared/telemetry-usage.ts";
 import { normalizeArtifactRecord } from "./artifact-normalizer.ts";
 import { isDevExArtifactRecord } from "./devex-event-mappers.ts";
+import {
+  collectRecordSpans,
+  mapRecordSpans,
+  parsePositiveRunAttempt,
+  readSpanRunRef,
+} from "./otlp-record-spans.ts";
 import { extractZipEntries, parseJsonlText } from "./zip-extractor.ts";
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: false });
 const ARTIFACT_NAME_RUN_ATTEMPT_RE = /-(\d+)-(\d+)$/u;
-
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function parsePositiveIntAttempt(raw: unknown): number | null {
-  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 1) {
-    return Math.floor(raw);
-  }
-  if (typeof raw === "string" && /^\d+$/u.test(raw.trim())) {
-    const parsed = Number(raw.trim());
-    if (Number.isSafeInteger(parsed) && parsed >= 1) return parsed;
-  }
-  return null;
-}
 
 function extractRunRefFromArtifactMeta(art: Record<string, unknown>): {
   readonly runId: string | null;
@@ -36,7 +26,7 @@ function extractRunRefFromArtifactMeta(art: Record<string, unknown>): {
   const nameMatch = name ? ARTIFACT_NAME_RUN_ATTEMPT_RE.exec(name) : null;
   const runId = typeof wfRun?.id === "number" ? String(wfRun.id) : (nameMatch?.[1] ?? null);
   const attempt =
-    parsePositiveIntAttempt(wfRun?.run_attempt) ?? parsePositiveIntAttempt(nameMatch?.[2]) ?? 1;
+    parsePositiveRunAttempt(wfRun?.run_attempt) ?? parsePositiveRunAttempt(nameMatch?.[2]) ?? 1;
   return { runId, attempt };
 }
 
@@ -50,58 +40,15 @@ function parseJsonEntryRecords(text: string): Record<string, unknown>[] {
   }
 }
 
-const SPAN_RUN_ID_KEYS = new Set(["cicd.pipeline.run.id", "automation.run_id"]);
-const SPAN_ATTEMPT_KEYS = new Set([
-  "cicd.pipeline.run.attempt",
-  "automation.run.attempt",
-  "automation.run_attempt",
-]);
-
-interface SpanLocation {
-  readonly rsIdx: number;
-  readonly rIdx: number;
-  readonly sIdx: number;
-  readonly spIdx: number;
-}
-
-function collectScopeSpans(scopeEntry: unknown, out: Record<string, unknown>[]): void {
-  const spans = asObj(scopeEntry)?.spans;
-  if (!Array.isArray(spans)) return;
-  for (const sp of spans) {
-    const obj = asObj(sp);
-    if (obj) out.push(obj);
+function collectSpanRunKeys(
+  rec: Record<string, unknown>,
+  defaultAttempt: number,
+  spanIds: Set<string>,
+): void {
+  for (const sp of collectRecordSpans(rec)) {
+    const ref = readSpanRunRef(sp.attributes);
+    if (ref) spanIds.add(`${ref.runId}:${ref.attempt ?? defaultAttempt}`);
   }
-}
-
-function collectResourceSpansList(resourceSpans: readonly unknown[]): Record<string, unknown>[] {
-  const spans: Record<string, unknown>[] = [];
-  for (const rs of resourceSpans) {
-    const scopes = asObj(rs)?.scopeSpans;
-    if (!Array.isArray(scopes)) continue;
-    for (const ss of scopes) {
-      collectScopeSpans(ss, spans);
-    }
-  }
-  return spans;
-}
-
-function extractSpanRunKey(sp: Record<string, unknown>, defaultAttempt: number): string | null {
-  if (!Array.isArray(sp.attributes)) return null;
-  let spanRunId: string | null = null;
-  let spanAttempt: number | null = null;
-  for (const attrEntry of sp.attributes) {
-    const attr = asObj(attrEntry);
-    const key = typeof attr?.key === "string" ? attr.key : "";
-    const val = asObj(attr?.value);
-    const rawVal = val?.stringValue ?? val?.intValue;
-    if (SPAN_RUN_ID_KEYS.has(key) && rawVal !== undefined && String(rawVal).trim() !== "") {
-      spanRunId = String(rawVal).trim();
-    } else if (SPAN_ATTEMPT_KEYS.has(key)) {
-      const parsed = parsePositiveIntAttempt(rawVal);
-      if (parsed !== null) spanAttempt = parsed;
-    }
-  }
-  return spanRunId === null ? null : `${spanRunId}:${spanAttempt ?? defaultAttempt}`;
 }
 
 function collectOutcomeRunKey(
@@ -113,7 +60,7 @@ function collectOutcomeRunKey(
   if (rec.kind !== "lane-outcome" || rec.runId == null) return false;
   const idStr = String(rec.runId).trim();
   if (!idStr) return false;
-  const key = `${idStr}:${parsePositiveIntAttempt(rec.runAttempt) ?? defaultAttempt}`;
+  const key = `${idStr}:${parsePositiveRunAttempt(rec.runAttempt) ?? defaultAttempt}`;
   outcomeIds.add(key);
   if (typeof rec.traceId === "string" && typeof rec.spanId === "string") {
     spanIds.add(key);
@@ -131,7 +78,7 @@ function collectRunIdsFromRecords(
   fallbackWorkflowRunId: string | null,
   fallbackAttempt = 1,
 ): { readonly spanRunIds: string[]; readonly laneOutcomeRunIds: string[] } {
-  const defaultAttempt = parsePositiveIntAttempt(fallbackAttempt) ?? 1;
+  const defaultAttempt = parsePositiveRunAttempt(fallbackAttempt) ?? 1;
   const spanIds = new Set<string>();
   const outcomeIds = new Set<string>();
   let hasAnySpan = false;
@@ -139,10 +86,7 @@ function collectRunIdsFromRecords(
   for (const rec of records) {
     if (Array.isArray(rec.resourceSpans)) {
       hasAnySpan = true;
-      for (const sp of collectResourceSpansList(rec.resourceSpans)) {
-        const key = extractSpanRunKey(sp, defaultAttempt);
-        if (key !== null) spanIds.add(key);
-      }
+      collectSpanRunKeys(rec, defaultAttempt, spanIds);
       continue;
     }
     if (collectOutcomeRunKey(rec, defaultAttempt, outcomeIds, spanIds)) {
@@ -189,48 +133,9 @@ function isPositiveCostAttr(attrEntry: unknown): boolean {
 }
 
 function resourceSpansHasPositiveCost(rec: Record<string, unknown>): boolean {
-  if (!Array.isArray(rec.resourceSpans)) return false;
-  return collectResourceSpansList(rec.resourceSpans).some(
+  return collectRecordSpans(rec).some(
     (sp) => Array.isArray(sp.attributes) && sp.attributes.some(isPositiveCostAttr),
   );
-}
-
-function collectScopeSpanLocations(
-  spans: readonly unknown[],
-  rsIdx: number,
-  rIdx: number,
-  sIdx: number,
-  out: SpanLocation[],
-): void {
-  for (let spIdx = 0; spIdx < spans.length; spIdx += 1) {
-    if (asObj(spans[spIdx])) out.push({ rsIdx, rIdx, sIdx, spIdx });
-  }
-}
-
-function collectRecordSpanLocations(
-  resourceSpans: readonly unknown[],
-  rsIdx: number,
-  out: SpanLocation[],
-): void {
-  for (let rIdx = 0; rIdx < resourceSpans.length; rIdx += 1) {
-    const scopes = asObj(resourceSpans[rIdx])?.scopeSpans;
-    if (!Array.isArray(scopes)) continue;
-    for (let sIdx = 0; sIdx < scopes.length; sIdx += 1) {
-      const spans = asObj(scopes[sIdx])?.spans;
-      if (Array.isArray(spans)) collectScopeSpanLocations(spans, rsIdx, rIdx, sIdx, out);
-    }
-  }
-}
-
-function findSingleSpanLocation(records: readonly Record<string, unknown>[]): SpanLocation | null {
-  const spanLocations: SpanLocation[] = [];
-  for (let rsIdx = 0; rsIdx < records.length; rsIdx += 1) {
-    const rec = records[rsIdx];
-    if (rec && Array.isArray(rec.resourceSpans)) {
-      collectRecordSpanLocations(rec.resourceSpans, rsIdx, spanLocations);
-    }
-  }
-  return spanLocations.length === 1 ? (spanLocations[0] ?? null) : null;
 }
 
 function appendCostAttrToSpan(
@@ -250,34 +155,12 @@ function appendCostAttrToSpan(
   });
 }
 
-function replaceScopeSpan(ssEntry: unknown, targetSpIdx: number, costUsd: number): unknown {
-  const ss = asObj(ssEntry);
-  if (!ss || !Array.isArray(ss.spans)) return ssEntry;
-  const nextSpans = ss.spans.map((spEntry, spIdx) => {
-    const sp = asObj(spEntry);
-    return spIdx === targetSpIdx && sp ? appendCostAttrToSpan(sp, costUsd) : spEntry;
-  });
-  return Object.freeze({ ...ss, spans: Object.freeze(nextSpans) });
-}
-
-function replaceResourceSpan(rsEntry: unknown, loc: SpanLocation, costUsd: number): unknown {
-  const rs = asObj(rsEntry);
-  if (!rs || !Array.isArray(rs.scopeSpans)) return rsEntry;
-  const nextScopeSpans = rs.scopeSpans.map((ssEntry, sIdx) =>
-    sIdx === loc.sIdx ? replaceScopeSpan(ssEntry, loc.spIdx, costUsd) : ssEntry,
-  );
-  return Object.freeze({ ...rs, scopeSpans: Object.freeze(nextScopeSpans) });
-}
-
 function backfillSingleSpanCost(records: Record<string, unknown>[], costUsd: number): void {
-  const loc = findSingleSpanLocation(records);
-  if (!loc) return;
-  const rec = records[loc.rsIdx];
-  if (!rec || !Array.isArray(rec.resourceSpans)) return;
-  const nextResourceSpans = rec.resourceSpans.map((rsEntry, rIdx) =>
-    rIdx === loc.rIdx ? replaceResourceSpan(rsEntry, loc, costUsd) : rsEntry,
-  );
-  records[loc.rsIdx] = Object.freeze({ ...rec, resourceSpans: Object.freeze(nextResourceSpans) });
+  const spanOwners = records.flatMap((rec, idx) => collectRecordSpans(rec).map(() => idx));
+  const ownerIdx = spanOwners[0];
+  const owner = ownerIdx === undefined ? undefined : records[ownerIdx];
+  if (ownerIdx === undefined || !owner || spanOwners.length !== 1) return;
+  records[ownerIdx] = mapRecordSpans(owner, (span) => appendCostAttrToSpan(span, costUsd));
 }
 
 function decodeZipEntryRecords(
@@ -299,7 +182,7 @@ function enrichNormalizedRecord(
     normalized.repository.trim() === "" ||
     normalized.repository.trim().toLowerCase() === "unknown";
   const needsAttempt =
-    normalized.kind === "lane-outcome" && parsePositiveIntAttempt(normalized.runAttempt) === null;
+    normalized.kind === "lane-outcome" && parsePositiveRunAttempt(normalized.runAttempt) === null;
   if (!needsRepo && !needsAttempt) return normalized;
   return Object.freeze({
     ...normalized,

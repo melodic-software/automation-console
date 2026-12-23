@@ -3,6 +3,7 @@
  * and `explicit` target sources while preserving visibility and owner type metadata.
  */
 
+import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
   CollectorErrorEntry,
   CollectorMetadata,
@@ -94,7 +95,7 @@ function normalizeVisibility(rawVis: unknown, rawPrivate: unknown): RepoVisibili
   return undefined;
 }
 
-function normalizeOwnerType(rawType: unknown, fallback?: RepoOwnerType): RepoOwnerType | undefined {
+function normalizeOwnerType(rawType: unknown, fallback: RepoOwnerType): RepoOwnerType {
   if (rawType === "Organization" || rawType === "User") return rawType;
   return fallback;
 }
@@ -164,10 +165,6 @@ async function listEnterpriseOrgLogins(
   return logins;
 }
 
-function readTrimmedStr(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
 function mapSingleRawRepoItem(
   item: RawRepoItem,
   fallbackOwner: string,
@@ -186,7 +183,7 @@ function mapSingleRawRepoItem(
     repo: repoName,
     ...(defaultBranch ? { defaultBranch } : {}),
     ...(visibility ? { visibility } : {}),
-    ...(ownerType ? { ownerType } : {}),
+    ownerType,
     ...(host ? { host } : {}),
   });
 }

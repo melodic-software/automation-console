@@ -3,11 +3,8 @@
  * to match GitHub's `statusCheckRollup` semantics across check suites.
  */
 
-function parseCheckRunMs(raw: unknown): number | null {
-  if (typeof raw !== "string" || raw.trim() === "") return null;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : null;
-}
+import { asObj } from "../../shared/telemetry-usage.ts";
+import { parseIsoMs } from "./telemetry-since.ts";
 
 function readCheckRunId(run: Record<string, unknown>): number | null {
   if (typeof run.id === "number" && Number.isFinite(run.id)) {
@@ -18,12 +15,6 @@ function readCheckRunId(run: Record<string, unknown>): number | null {
     return Number.isSafeInteger(parsed) ? parsed : null;
   }
   return null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function readNormalizedAppId(value: unknown): string | null {
@@ -48,8 +39,8 @@ function readCheckRunAppIdentity(run: Record<string, unknown>): {
   readonly slug: string | null;
   readonly name: string | null;
 } {
-  const suite = asRecord(run.check_suite) ?? asRecord(run.checkSuite);
-  const app = asRecord(run.app) ?? asRecord(suite?.app);
+  const suite = asObj(run.check_suite) ?? asObj(run.checkSuite);
+  const app = asObj(run.app) ?? asObj(suite?.app);
   const id =
     readNormalizedAppId(app?.id) ??
     readNormalizedAppId(run.app_id) ??
@@ -88,8 +79,8 @@ function isCheckRunNewer(
   if (candidateId !== null && existingId !== null && candidateId !== existingId) {
     return candidateId > existingId;
   }
-  const candidateStarted = parseCheckRunMs(candidate.started_at);
-  const existingStarted = parseCheckRunMs(existing.started_at);
+  const candidateStarted = parseIsoMs(candidate.started_at);
+  const existingStarted = parseIsoMs(existing.started_at);
   if (
     candidateStarted !== null &&
     existingStarted !== null &&
@@ -97,14 +88,12 @@ function isCheckRunNewer(
   ) {
     return candidateStarted > existingStarted;
   }
-  const candidateTs = parseCheckRunMs(candidate.completed_at) ?? candidateStarted;
-  const existingTs = parseCheckRunMs(existing.completed_at) ?? existingStarted;
+  const candidateTs = parseIsoMs(candidate.completed_at) ?? candidateStarted;
+  const existingTs = parseIsoMs(existing.completed_at) ?? existingStarted;
   if (candidateTs !== null && existingTs !== null && candidateTs !== existingTs) {
     return candidateTs > existingTs;
   }
-  if (candidateTs !== null && existingTs === null) return true;
-  if (candidateTs === null && existingTs !== null) return false;
-  return true;
+  return candidateTs !== null || existingTs === null;
 }
 
 /**

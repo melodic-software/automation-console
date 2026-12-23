@@ -11,6 +11,7 @@ import { LEAD_TIME_HIGH_MS, LEAD_TIME_WARN_MS } from "../../shared/thresholds.ts
 import type {
   BottleneckFinding,
   BottlenecksReport,
+  FleetStatusReport,
   RepoMainRedBreakdown,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
@@ -46,6 +47,7 @@ export interface AnalyzeBottlenecksInput {
   readonly events?: readonly Record<string, unknown>[];
   readonly preReconciled?: boolean;
   readonly repoSnapshots?: readonly RepoSnapshotInput[];
+  readonly fleet?: FleetStatusReport;
   readonly observedAt?: string;
   readonly perfBudgetMs?: number;
   readonly queueWaitThresholdMs?: number;
@@ -225,7 +227,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
     ...(typeof input.perfBudgetMs === "number" ? { perfBudgetMs: input.perfBudgetMs } : {}),
   });
   const snapshots = input.repoSnapshots ?? [];
-  const fleet = computeFleetStatus(snapshots, { observedAt });
+  const fleet = input.fleet ?? computeFleetStatus(snapshots, { observedAt });
   const findings: BottleneckFinding[] = [];
 
   collectCoreKpiFindings(kpiRollup, events, findings);
@@ -312,7 +314,7 @@ export function renderBottlenecksOutput(
   const perfFinding = report.bottlenecks.find(
     (b) => b.id === "kpi-perf-budget" && (b.topOffenders?.length ?? 0) > 0,
   );
-  if (perfFinding?.topOffenders && perfFinding.topOffenders.length > 0) {
+  if (perfFinding?.topOffenders) {
     const thresholdSec = Math.round(
       (perfFinding.threshold ?? report.kpiRollup.perfBudget.budgetMs) / 1000,
     );

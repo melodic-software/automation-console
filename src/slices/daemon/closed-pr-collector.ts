@@ -12,7 +12,7 @@ import { filterMergedPrsSince, isIsoAtOrAfterCutoff } from "./telemetry-since.ts
 const DEFAULT_CLOSED_PR_PER_PAGE = 100;
 const DEFAULT_MAX_CLOSED_PR_PAGES = 3;
 
-function readPrNum(raw: unknown): number | null {
+export function readPrNum(raw: unknown): number | null {
   if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return Math.trunc(raw);
   if (typeof raw === "string" && /^\d+$/u.test(raw.trim())) {
     const parsed = Number(raw.trim());

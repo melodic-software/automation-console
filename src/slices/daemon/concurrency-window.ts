@@ -15,7 +15,6 @@ interface ConcurrencyWindowTracker {
     snapshots: readonly RepoSnapshotInput[],
     observedAt: string,
   ) => readonly Record<string, unknown>[];
-  readonly getRepoCount: () => number;
 }
 
 function appendBounded(
@@ -30,13 +29,12 @@ function appendBounded(
 function pruneInactiveRepos(
   repoHistory: Map<string, Record<string, unknown>[]>,
   activeRepos: ReadonlySet<string>,
-  maxRepos: number,
 ): void {
-  if (repoHistory.size <= maxRepos) return;
+  if (repoHistory.size <= MAX_TRACKED_REPOS) return;
   for (const key of repoHistory.keys()) {
     if (!activeRepos.has(key)) {
       repoHistory.delete(key);
-      if (repoHistory.size <= maxRepos) return;
+      if (repoHistory.size <= MAX_TRACKED_REPOS) return;
     }
   }
 }
@@ -46,7 +44,6 @@ function pruneInactiveRepos(
  */
 export function createConcurrencyWindowTracker(
   maxHistory = MAX_CONCURRENCY_HISTORY,
-  maxRepos = MAX_TRACKED_REPOS,
 ): ConcurrencyWindowTracker {
   const limit = Math.max(1, maxHistory);
   const fleetHistory: Record<string, unknown>[] = [];
@@ -84,7 +81,7 @@ export function createConcurrencyWindowTracker(
       repoHistory.set(repository, bucket);
     }
 
-    pruneInactiveRepos(repoHistory, activeRepos, maxRepos);
+    pruneInactiveRepos(repoHistory, activeRepos);
     appendBounded(
       fleetHistory,
       Object.freeze({
@@ -104,8 +101,5 @@ export function createConcurrencyWindowTracker(
     return Object.freeze(emitted);
   }
 
-  return Object.freeze({
-    record,
-    getRepoCount: () => repoHistory.size,
-  });
+  return Object.freeze({ record });
 }

@@ -4,17 +4,10 @@
  * Atomic temp+rename writes and graceful degradation on missing, corrupt, or read-only files.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
+import { writeFileAtomically } from "./atomic-file.ts";
 import { type BoundedLruCache, estimateJsonBytes } from "./lru-cache.ts";
 
 export interface EtagCacheEntry {
@@ -33,7 +26,7 @@ export function etagEntryBytes(url: string, etag: string, body: unknown) {
  * Load persisted ETag entries in least-recently-used order. Returns an empty list
  * when the file is missing, unreadable, or not a version 1 cache.
  */
-export function loadEtagDiskCache(
+function loadEtagDiskCache(
   filePath: string,
   onWarning?: (repository: string, message: string) => void,
 ): readonly (readonly [string, EtagCacheEntry])[] {
@@ -75,7 +68,7 @@ export function loadEtagDiskCache(
  * Atomically write ETag entries (least-recently-used first). Returns `false`
  * without throwing when the directory or file is not writable.
  */
-export function saveEtagDiskCache(
+function saveEtagDiskCache(
   filePath: string,
   entries: Iterable<readonly [string, EtagCacheEntry]>,
   onWarning?: (repository: string, message: string) => void,
@@ -91,14 +84,9 @@ export function saveEtagDiskCache(
   });
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
-    mkdirSync(path.dirname(filePath), { recursive: true });
-    writeFileSync(tmpPath, body, { encoding: "utf8", mode: 0o600 });
-    renameSync(tmpPath, filePath);
+    writeFileAtomically(filePath, tmpPath, body);
     return true;
   } catch (error) {
-    try {
-      if (existsSync(tmpPath)) unlinkSync(tmpPath);
-    } catch {}
     const msg = error instanceof Error ? error.message : String(error);
     onWarning?.("*", `ETag disk cache write failed: ${msg}`);
     return false;
