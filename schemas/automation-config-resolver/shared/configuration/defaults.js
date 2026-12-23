@@ -83,7 +83,7 @@ export const DEFAULT_AUTOMATION_CONFIG = {
         catalogRef: "standards/components/model-routing/catalog.json",
         blockedCapabilityTiers: [],
         defaultHarness: "claude-code",
-        harnesses: ["claude-code", "codex-cli", "gemini-cli"],
+        harnesses: ["claude-code"],
         mcpServers: [],
         stages: DEFAULT_STAGE_ROUTING,
         promptOverrides: {},

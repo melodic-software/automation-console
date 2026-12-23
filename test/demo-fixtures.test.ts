@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { findSchemaViolations } from "./json-schema-subset.ts";
+import { findSchemaViolations } from "../src/shared/contracts/json-schema.ts";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
 const ARTIFACTS_DIR = path.join(PKG_ROOT, "fixtures", "demo-artifacts");

@@ -277,13 +277,16 @@ test("summarizeAutomationConfig keeps what a repository declares apart from inhe
 
   const declared = summarize({
     stages: { scanArchitecture: { enabled: true }, "telemetry-analysis": { enabled: true } },
-    execution: { stages: { "code-review": { effort: "low" } } },
+    execution: {
+      stages: { "code-review": { effort: "low" } },
+      stageOverrides: { "security-review": { effort: "high" } },
+    },
     capabilities: { "run-checks": { enabled: true } },
     workTracking: { statusField: "Board column" },
   });
   assert.deepEqual(
     new Set(declared.explicitEnabledStages),
-    new Set(["architecture-scanning", "telemetry-analysis", "code-review"]),
+    new Set(["architecture-scanning", "telemetry-analysis", "code-review", "security-review"]),
   );
   assert.deepEqual(declared.declaredCapabilities, ["run-checks"]);
   assert.equal(declared.workStatusField, "Board column");
@@ -295,4 +298,40 @@ test("summarizeAutomationConfig keeps what a repository declares apart from inhe
   assert.equal(inherited.outerLoop?.telemetrySchedule, false);
   assert.ok(inherited.enabledStages.includes("work-triage"));
   assert.ok(!inherited.enabledStages.includes("triage"));
+});
+
+test("summarizeAutomationConfig marks a config that breaks the published schema as invalid", () => {
+  for (const [path, broken] of [
+    ["schemaVersion", { schemaVersion: 2 }],
+    ["stages.code-review.mode", { stages: { "code-review": { mode: 7 } } }],
+    [
+      "capabilities.run-checks.allowedEffects[0]",
+      { capabilities: { "run-checks": { allowedEffects: ["writ"] } } },
+    ],
+    ["execution.stages", { execution: { stages: "zz" } }],
+    ["futureSection", { futureSection: {} }],
+  ] as const) {
+    const { summary, resolvedConfig } = summarizeAutomationConfig(
+      "acme/app",
+      JSON.stringify({ schemaVersion: 1, ...broken }),
+    );
+    assert.equal(summary.configValid, false, path);
+    assert.ok(summary.configError?.includes(`${path}: `), summary.configError ?? path);
+    assert.equal(resolvedConfig, null);
+  }
+});
+
+test("summarizeAutomationConfig keeps the resolved summary when nested keys are newer than the vendored contracts", () => {
+  const summarize = (checks: Record<string, unknown>) =>
+    summarizeAutomationConfig("acme/app", JSON.stringify({ schemaVersion: 1, checks }));
+
+  const current = summarize({ ratchets: { maxParams: 5 } });
+  assert.equal(current.summary.configValid, true);
+  const newer = summarize({
+    ratchets: { maxParams: 5, futureRatchet: "error" },
+    runChecks: { futureOption: true },
+    staticAnalysis: { tools: { futuretool: { mode: "auto" } } },
+  });
+  assert.deepEqual(newer.summary, current.summary);
+  assert.equal(newer.resolvedConfig?.checks.ratchets.maxParams, 5);
 });

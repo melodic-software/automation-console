@@ -14,9 +14,7 @@ import {
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
   COST_SOURCES,
-  ConfigValidationError,
   calculateBackoffMs,
-  DEFAULT_CONFIG_PATH,
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   deriveTraceContext,
   EFFORT_LEVELS,
@@ -30,8 +28,6 @@ import {
   JUDGED_STAGE_IDS,
   LIFECYCLE_EVENT_STATUSES,
   LIFECYCLE_EVENT_TYPES,
-  loadConfig,
-  loadConfigStrict,
   parseAgentExecutionResult,
   parseCanonicalTranscriptEvent,
   parseGitHubPrSnapshot,
@@ -280,26 +276,6 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
     }),
   });
   assert.equal(otlp.resourceSpans[0].scopeSpans[0].spans[0].traceId, ctx.traceId);
-});
-
-test("the vendored resolver loads this repository's automation.json and rejects unknown keys", () => {
-  assert.equal(DEFAULT_CONFIG_PATH, "automation.json");
-  const resolved = loadConfigStrict(readFileSync(path.join(PKG_ROOT, DEFAULT_CONFIG_PATH), "utf8"));
-  assert.equal(resolved.stages["code-review"]?.enabled, true);
-  assert.equal(resolved.checks.ratchets.banEnvScripts, "error");
-
-  const withFormatPackingBan = loadConfigStrict({
-    schemaVersion: 1,
-    checks: { ratchets: { banIfFormatPacking: "error" } },
-  });
-  assert.equal(withFormatPackingBan.checks.ratchets.banIfFormatPacking, "error");
-
-  for (const rejected of [
-    { schemaVersion: 1, unknownField: true },
-    { schemaVersion: 1, checks: { ratchets: { unknownRatchet: true } } },
-  ]) {
-    assert.throws(() => loadConfig({ raw: rejected }), ConfigValidationError);
-  }
 });
 
 test("PR readiness, stack frontier, and HTTP retry helpers behave deterministically", () => {

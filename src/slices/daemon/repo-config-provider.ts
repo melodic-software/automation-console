@@ -8,7 +8,7 @@ import {
   DEFAULT_CONFIG_PATH,
   DEFAULT_STAGE_ROUTING,
   inferWorkTypeForStage,
-  loadConfig,
+  loadAutomationConfig,
   normalizeStageKey,
   type ResolvedAutomationConfig,
 } from "../../shared/contracts/index.ts";
@@ -164,9 +164,13 @@ function extractLenientSummary(
 }
 
 function readDeclaredStages(raw: Record<string, unknown> | null): ReadonlySet<string> {
-  const stages = asObj(raw?.stages);
-  const executionStages = asObj(asObj(raw?.execution)?.stages);
-  return new Set(Object.keys({ ...executionStages, ...stages }).map(normalizeStageKey));
+  const execution = asObj(raw?.execution);
+  const declared = {
+    ...asObj(execution?.stages),
+    ...asObj(execution?.stageOverrides),
+    ...asObj(raw?.stages),
+  };
+  return new Set(Object.keys(declared).map(normalizeStageKey));
 }
 
 function isAliasOfDefaultStage(stage: string): boolean {
@@ -236,11 +240,7 @@ export function summarizeAutomationConfig(
   }
 
   try {
-    const resolved = loadConfig({
-      jsonText: rawText,
-      sourcePath: configPath,
-      strict: false,
-    });
+    const resolved = loadAutomationConfig(parsedRaw, configPath);
     const declaredStages = readDeclaredStages(parsedRaw);
     const { enabledStages, disabledStages } = partitionStages(resolved.stages, declaredStages);
     const explicitEnabledStages = Object.freeze(
