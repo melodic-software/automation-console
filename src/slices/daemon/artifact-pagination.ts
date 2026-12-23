@@ -19,7 +19,7 @@ interface EligibleArtifactItem {
   readonly art: Record<string, unknown>;
 }
 
-interface FetchPaginatedArtifactsParams {
+interface CommonArtifactParams {
   readonly client: GitHubEtagClient;
   readonly owner: string;
   readonly repo: string;
@@ -29,13 +29,16 @@ interface FetchPaginatedArtifactsParams {
   readonly maxArtifactPages: number;
   readonly maxEligibleArtifacts?: number;
   readonly coldBudget?: CycleColdArtifactBudget;
-  readonly isArtifactCached?: (id: number) => boolean;
-  readonly canStopOnAllCachedPage?: boolean;
   readonly onLimit?: (repository: string, message: string) => void;
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
-export interface CollectRepoArtifactsParams extends FetchPaginatedArtifactsParams {
+interface FetchPaginatedArtifactsParams extends CommonArtifactParams {
+  readonly isArtifactCached: (id: number) => boolean;
+  readonly canStopOnAllCachedPage: boolean;
+}
+
+export interface CollectRepoArtifactsParams extends CommonArtifactParams {
   readonly artifactConcurrency: number;
   readonly getCachedArtifact: (id: number) => CachedArtifactEntry | undefined;
   readonly setCachedArtifact: (id: number, entry: CachedArtifactEntry) => void;
@@ -54,16 +57,11 @@ function isRepoBacklogDrained(client: GitHubEtagClient, repoKey: string, cutoffM
   return drained === null || (cutoffMs !== null && drained !== undefined && drained <= cutoffMs);
 }
 
-function setRepoBacklogDrained(
+function markRepoBacklogDrained(
   client: GitHubEtagClient,
   repoKey: string,
   cutoffMs: number | null,
-  drained: boolean,
-) {
-  if (!drained) {
-    drainedCutoffByClient.get(client)?.delete(repoKey);
-    return;
-  }
+): void {
   const map = drainedCutoffByClient.get(client) ?? new Map<string, number | null>();
   drainedCutoffByClient.set(client, map);
   const prev = map.get(repoKey);
@@ -137,7 +135,7 @@ function scanArtifactPage(
     hasFreshNonExpiredOnPage = true;
     const id = getTelemetryArtifactId(art, state.seenIds);
     if (id === null) continue;
-    const cached = Boolean(params.isArtifactCached?.(id));
+    const cached = params.isArtifactCached(id);
     if (!cached && (params.coldBudget?.remaining ?? 1) <= 0) {
       hitCycleBudget = handleColdBudgetExhausted(params, hitCycleBudget);
       continue;
@@ -199,7 +197,6 @@ function shouldStopAfterArtifactPage(
 ): "complete" | "limit" | "continue" {
   const allCachedStop =
     params.canStopOnAllCachedPage &&
-    Boolean(params.isArtifactCached) &&
     scan.pageEligibleCount > 0 &&
     scan.pageColdCount === 0 &&
     !scan.hitCycleBudget;
@@ -224,18 +221,18 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
   const basePath = `/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}/actions/artifacts`;
 
   let anyCycleBudgetHit = false;
+  const finish = (reachedEnd: boolean) => ({
+    items: state.eligible,
+    completedFullScan: reachedEnd && !anyCycleBudgetHit,
+  });
   for (let page = 1; page <= params.maxArtifactPages; page += 1) {
     const fetched = await fetchArtifactPage(params, basePath, page);
-    if (!fetched) return { items: state.eligible, completedFullScan: false };
-    if (fetched.artifacts.length === 0) {
-      return { items: state.eligible, completedFullScan: !anyCycleBudgetHit };
-    }
+    if (!fetched) return finish(false);
+    if (fetched.artifacts.length === 0) return finish(true);
     const scan = scanArtifactPage(fetched.artifacts, params, state);
     if (scan.hitCycleBudget) anyCycleBudgetHit = true;
-    if (scan.hitColdLimit) return { items: state.eligible, completedFullScan: false };
-    if (scan.hitCacheCapacity) {
-      return { items: state.eligible, completedFullScan: !anyCycleBudgetHit };
-    }
+    if (scan.hitColdLimit) return finish(false);
+    if (scan.hitCacheCapacity) return finish(true);
     const decision = shouldStopAfterArtifactPage(
       params,
       scan,
@@ -243,15 +240,13 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
       fetched.artifacts.length,
       fetched.totalCount,
     );
-    if (decision === "complete") {
-      return { items: state.eligible, completedFullScan: !anyCycleBudgetHit };
-    }
+    if (decision === "complete") return finish(true);
     if (decision === "limit") {
       params.onLimit?.(params.repoKey, `Artifacts · ${page} pages searched`);
-      return { items: state.eligible, completedFullScan: false };
+      return finish(false);
     }
   }
-  return { items: state.eligible, completedFullScan: !anyCycleBudgetHit };
+  return finish(true);
 }
 
 async function downloadSingleArtifact(
@@ -375,9 +370,8 @@ export async function collectRepoArtifactsBatch(
     isArtifactCached: (id) => getCachedArtifact(id) !== undefined,
   });
   const { resolvedById, allDownloadsCached } = await resolveArtifactEntries(params, eligible);
-  if (completedFullScan && allDownloadsCached)
-    setRepoBacklogDrained(client, repoKey, cutoffMs, true);
-  else if (!completedFullScan) setRepoBacklogDrained(client, repoKey, cutoffMs, false);
+  if (!completedFullScan) drainedCutoffByClient.get(client)?.delete(repoKey);
+  else if (allDownloadsCached) markRepoBacklogDrained(client, repoKey, cutoffMs);
   const emittedIds = new Set<number>();
   for (const item of eligible) {
     const entry = resolvedById.get(item.id);

@@ -53,15 +53,18 @@ test("resolveWorktreeActivityMs returns max across git commit, relative --git-pa
     const indexTimeSec = Math.floor((baseMs - 3_600_000) / 1000);
     utimesSync(indexPath, indexTimeSec, indexTimeSec);
 
+    let pathLookups = 0;
     const resolved = resolveWorktreeActivityMs(
       tmpDir,
       (_cwd, args) => {
         if (args[0] === "log") return `${Math.floor(oldMs / 1000)}\n`;
-        if (args[0] === "rev-parse" && args[2] === "index") return ".git/index\n";
-        throw new Error("missing");
+        assert.deepEqual(args, ["rev-parse", "--git-path", "index", "--git-path", "HEAD"]);
+        pathLookups += 1;
+        return ".git/index\n.git/HEAD\n";
       },
       () => oldMs,
     );
+    assert.equal(pathLookups, 1);
     assert.ok(resolved !== null);
     assert.ok(Math.abs(resolved - indexTimeSec * 1000) < 2000);
   } finally {

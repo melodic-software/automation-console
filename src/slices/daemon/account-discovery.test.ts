@@ -325,3 +325,44 @@ test("refreshMonitoredTargets preserves failed-source repos and retries on the n
   assert.equal(alphaCalls, 3);
   assert.equal(state.lastDiscoverySucceeded, true);
 });
+
+test("a repository typed with different letter case is monitored once under its GitHub name", async () => {
+  const client = createGitHubEtagClient({
+    token: "tok",
+    fetchImpl: async () =>
+      new Response(JSON.stringify([{ name: "svc", owner: { login: "acme" } }]), { status: 200 }),
+  });
+  const typed = { owner: "Acme", repo: "SVC", maxConcurrent: 3 };
+  const configProvider = createFakeConfigProvider(new Set(["acme/svc"]));
+  const names = (repos: readonly { readonly owner: string; readonly repo: string }[]) =>
+    repos.map((r) => `${r.owner}/${r.repo}`);
+
+  const discovered = await discoverAccountRepositories({
+    client,
+    configProvider,
+    sources: [
+      { kind: "explicit", repos: [typed] },
+      { kind: "org", login: "acme" },
+      { kind: "explicit", repos: [typed] },
+    ],
+  });
+  assert.deepEqual(names(discovered.repositories), ["acme/svc"]);
+
+  const conventionByRepo = new Map();
+  const targets = await refreshMonitoredTargets({
+    client,
+    configProvider,
+    org: "acme",
+    explicitRepos: [typed],
+    conventionByRepo,
+    state: { discoveredRepos: [], lastDiscoverySucceeded: false },
+    cycleCount: 1,
+    discoveryIntervalCycles: 5,
+    shouldLoadExplicitConfig: true,
+    token: "tok",
+    cycleErrors: [],
+  });
+  assert.deepEqual(names(targets), ["acme/svc"]);
+  assert.equal(targets[0]?.maxConcurrent, 3);
+  assert.deepEqual([...conventionByRepo.keys()], ["acme/svc"]);
+});

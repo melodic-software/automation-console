@@ -98,3 +98,29 @@ test("perfBudget scores deterministic check jobs only, excluding AI agent lanes"
   assert.equal(report.kpiRollup.perfBudget.checksCount, 1);
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 0);
 });
+
+test("run links for events without a url use the configured GitHub web address", () => {
+  const events = [
+    { kind: "perf-check", repository: "acme/app", runId: 11, jobName: "build", durationMs: 9e5 },
+    { kind: "lane-outcome", repository: "acme/app", runId: "12", failureClass: "max-turns" },
+  ];
+  const offenderUrls = (webBaseUrl?: string) => {
+    const report = analyzeBottlenecks({
+      events,
+      observedAt: "2026-12-20T05:00:00Z",
+      ...(webBaseUrl === undefined ? {} : { webBaseUrl }),
+    });
+    return ["kpi-perf-budget", "kpi-max-turns"].map(
+      (id) => report.bottlenecks.find((b) => b.id === id)?.topOffenders?.[0]?.url,
+    );
+  };
+
+  assert.deepEqual(offenderUrls("https://ghe.example.com"), [
+    "https://ghe.example.com/acme/app/actions/runs/11",
+    "https://ghe.example.com/acme/app/actions/runs/12",
+  ]);
+  assert.deepEqual(offenderUrls(), [
+    "https://github.com/acme/app/actions/runs/11",
+    "https://github.com/acme/app/actions/runs/12",
+  ]);
+});

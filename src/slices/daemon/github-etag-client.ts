@@ -194,7 +194,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     outcome: Extract<FetchAttemptOutcome<T>, { readonly kind: "err" }>,
     attempt: number,
     isNegativeCacheable: boolean,
-  ): Promise<boolean> {
+  ): Promise<void> {
     if (isRetryableGitHubResponse(outcome.status, outcome.hdrs) && attempt <= cfg.maxRetries) {
       const plan = resolveGitHubRetryPlan(outcome.hdrs, attempt, cfg.nowMs(), cfg.maxRetryDelayMs);
       blockedUntilMs = cfg.nowMs() + plan.delayMs;
@@ -204,7 +204,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
         );
       }
       await cfg.sleep(plan.delayMs);
-      return true;
+      return;
     }
     if (outcome.status === 404 && isNegativeCacheable) {
       recordNegative404(negative404Cache, req.url, cfg.nowMs() + cfg.negative404TtlMs);

@@ -45,7 +45,11 @@ function resolveBreachScope(breachRepos: ReadonlySet<string>): string {
   return breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
 }
 
-export function synthesizeGitHubRunUrl(repository: string, runId: unknown): string | undefined {
+export function synthesizeGitHubRunUrl(
+  repository: string,
+  runId: unknown,
+  webBaseUrl = "https://github.com",
+): string | undefined {
   if (!REPO_SLUG_PATTERN.test(repository)) return undefined;
   const idStr =
     typeof runId === "number" && Number.isFinite(runId) && runId > 0
@@ -53,12 +57,13 @@ export function synthesizeGitHubRunUrl(repository: string, runId: unknown): stri
       : typeof runId === "string" && /^\d+$/u.test(runId.trim())
         ? runId.trim()
         : null;
-  return idStr ? `https://github.com/${repository}/actions/runs/${idStr}` : undefined;
+  return idStr ? `${webBaseUrl}/${repository}/actions/runs/${idStr}` : undefined;
 }
 
 function toPerfOffenderCandidate(
   ev: Record<string, unknown>,
   defaultBudgetMs: number,
+  webBaseUrl: string | undefined,
 ): PerfBudgetOffender | null {
   const durationMs = readNonNegNum(ev.durationMs);
   if (durationMs === undefined) return null;
@@ -72,7 +77,7 @@ function toPerfOffenderCandidate(
     "unknown-check";
   const repository = firstNonEmptyString(ev, ["repository", "repo"]) ?? "unknown";
   const explicitUrl = firstNonEmptyString(ev, ["url", "htmlUrl", "html_url", "runUrl", "checkUrl"]);
-  const url = explicitUrl ?? synthesizeGitHubRunUrl(repository, ev.runId);
+  const url = explicitUrl ?? synthesizeGitHubRunUrl(repository, ev.runId, webBaseUrl);
   const hasJobIdentity =
     ev.recordKind === "job" ||
     ev.jobId !== undefined ||
@@ -140,6 +145,7 @@ function selectFairTopOffenders(
 export function extractPerfBudgetOffenders(
   events: readonly Record<string, unknown>[],
   defaultBudgetMs: number,
+  webBaseUrl?: string,
 ): {
   readonly repository: string;
   readonly topOffenders: readonly PerfBudgetOffender[];
@@ -148,7 +154,7 @@ export function extractPerfBudgetOffenders(
   const breachRepos = new Set<string>();
 
   for (const ev of selectPerfBudgetEvents(events)) {
-    const candidate = toPerfOffenderCandidate(ev, defaultBudgetMs);
+    const candidate = toPerfOffenderCandidate(ev, defaultBudgetMs, webBaseUrl);
     if (!candidate) continue;
     if (candidate.repository !== "unknown") {
       breachRepos.add(candidate.repository);

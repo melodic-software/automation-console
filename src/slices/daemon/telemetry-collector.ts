@@ -349,8 +349,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     for (const batch of perRepoRecords) combined.push(...batch);
 
     if (cfg.cacheFilePath !== null && cacheDirty) {
-      cacheDirty = false;
-      saveArtifactDiskCache({
+      cacheDirty = !saveArtifactDiskCache({
         filePath: cfg.cacheFilePath,
         entries: [...artifactCache.entries()].map(([, entry]) => entry),
         maxEntries: cfg.maxCacheSize,

@@ -11,6 +11,7 @@ import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimOrgRepos } from "./github-payload-slim.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
+import { addRepoTarget } from "./repo-targets.ts";
 
 const DEFAULT_CONCURRENCY = 6;
 const MAX_CONCURRENCY = 16;
@@ -69,6 +70,10 @@ interface EnterpriseOrgsResponse {
       readonly nodes?: readonly ({ readonly login?: unknown } | null)[] | null;
     } | null;
   } | null;
+}
+
+export function resolveDiscoveryConcurrency(requested: number | undefined): number {
+  return Math.max(1, Math.min(MAX_CONCURRENCY, requested ?? DEFAULT_CONCURRENCY));
 }
 
 function assertValidAccountIdentifier(value: string, label: string): string {
@@ -183,11 +188,11 @@ function mapSingleRawRepoItem(
   });
 }
 
-async function discoverOrgTargets(
+export async function discoverOrgTargets(
   client: GitHubEtagClient,
   login: string,
-  maxPages: number,
-  host: string | undefined,
+  maxPages: number = DEFAULT_MAX_PAGES,
+  host?: string,
 ): Promise<{ readonly scanned: number; readonly targets: MonitoredRepoConfig[] }> {
   const org = assertValidAccountIdentifier(login, "--org");
   const raw = await fetchPaginatedRepos(
@@ -287,9 +292,9 @@ export function resolveDiscoveryMode(
 
 async function collectTargetsFromSources(
   options: DiscoverAccountRepositoriesOptions,
-  maxPages: number,
   errors: CollectorErrorEntry[],
 ): Promise<{ readonly scannedRepoCount: number; readonly activeTargets: MonitoredRepoConfig[] }> {
+  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES);
   let viewerCache: Promise<string | null> | null = null;
   const getViewerLogin = () => {
     viewerCache ??= resolveAuthenticatedViewerLogin(options.client);
@@ -307,9 +312,7 @@ async function collectTargetsFromSources(
       });
       scannedRepoCount += res.scanned;
       for (const target of res.targets) {
-        const key = `${target.owner}/${target.repo}`;
-        const prev = byKey.get(key);
-        byKey.set(key, prev ? Object.freeze({ ...prev, ...target }) : target);
+        addRepoTarget(byKey, target, source.kind === "explicit");
       }
     } catch (error) {
       errors.push(
@@ -323,22 +326,12 @@ async function collectTargetsFromSources(
   return { scannedRepoCount, activeTargets: [...byKey.values()] };
 }
 
-export async function discoverAccountRepositories(
-  options: DiscoverAccountRepositoriesOptions,
-): Promise<AccountDiscoveryResult> {
-  const concurrency = Math.max(
-    1,
-    Math.min(MAX_CONCURRENCY, options.concurrency ?? DEFAULT_CONCURRENCY),
-  );
-  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES);
-  const includeWithoutConfig = Boolean(options.includeWithoutConfig);
-  const errors: CollectorErrorEntry[] = [];
-  const { scannedRepoCount, activeTargets } = await collectTargetsFromSources(
-    options,
-    maxPages,
-    errors,
-  );
-  const outcomes = await runWithConcurrency(activeTargets, concurrency, async (target) => {
+export async function loadTargetConventions(
+  targets: readonly MonitoredRepoConfig[],
+  options: Omit<DiscoverAccountRepositoriesOptions, "client" | "sources">,
+) {
+  const concurrency = resolveDiscoveryConcurrency(options.concurrency);
+  const outcomes = await runWithConcurrency(targets, concurrency, async (target) => {
     try {
       return { target, result: await options.configProvider.loadRepoConfig(target), error: null };
     } catch (error) {
@@ -351,6 +344,7 @@ export async function discoverAccountRepositories(
   });
   const repositories: MonitoredRepoConfig[] = [];
   const conventions: RepoConventionSummary[] = [];
+  const errors: CollectorErrorEntry[] = [];
   let skippedWithoutConfig = 0;
   for (const outcome of outcomes) {
     if (outcome.error !== null) {
@@ -366,19 +360,31 @@ export async function discoverAccountRepositories(
     if (!summary) continue;
     if (!summary.hasAutomationConfig) {
       skippedWithoutConfig += 1;
-      if (!includeWithoutConfig) continue;
+      if (!options.includeWithoutConfig) continue;
     }
     repositories.push(Object.freeze({ ...outcome.target }));
     conventions.push(summary);
   }
   repositories.sort((a, b) => `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`));
   conventions.sort((a, b) => a.repository.localeCompare(b.repository));
-  return Object.freeze({
-    scannedRepoCount,
-    activeRepoCount: activeTargets.length,
+  return {
     repositories: Object.freeze(repositories),
     conventions: Object.freeze(conventions),
     skippedWithoutConfig,
     errors: Object.freeze(errors),
+  };
+}
+
+export async function discoverAccountRepositories(
+  options: DiscoverAccountRepositoriesOptions,
+): Promise<AccountDiscoveryResult> {
+  const errors: CollectorErrorEntry[] = [];
+  const { scannedRepoCount, activeTargets } = await collectTargetsFromSources(options, errors);
+  const loaded = await loadTargetConventions(activeTargets, options);
+  return Object.freeze({
+    scannedRepoCount,
+    activeRepoCount: activeTargets.length,
+    ...loaded,
+    errors: Object.freeze([...errors, ...loaded.errors]),
   });
 }

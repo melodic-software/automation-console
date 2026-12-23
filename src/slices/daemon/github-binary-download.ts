@@ -6,6 +6,8 @@ import {
 } from "../../shared/contracts/index.ts";
 import { PACKAGE_VERSION } from "../../shared/version.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
+import { type RateLimitTracker, resolveQuotaPool } from "./rate-limit-tracker.ts";
+import { scrubToken } from "./token-provider.ts";
 
 export function isRetryableGitHubResponse(
   status: number,
@@ -57,9 +59,6 @@ export function resolveGitHubRetryPlan(
   };
 }
 
-import { type RateLimitTracker, resolveQuotaPool } from "./rate-limit-tracker.ts";
-import { scrubToken } from "./token-provider.ts";
-
 export function normalizeResponseHeaders(
   headers: Headers | Readonly<Record<string, string | undefined>>,
 ): Record<string, string> {
@@ -94,6 +93,12 @@ export function resolveTrustedApiUrl(
   return resolvedUrl.toString();
 }
 
+const MAX_BINARY_BYTES = 10 * 1024 * 1024;
+
+function binaryTooLargeError(): Error {
+  return new Error(`Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`);
+}
+
 export async function downloadGitHubBinary(params: {
   readonly apiBaseUrl: string;
   readonly apiVersion?: string;
@@ -116,7 +121,6 @@ export async function downloadGitHubBinary(params: {
     timeoutMs = 15_000,
     onRequestSent,
   } = params;
-  const MAX_BINARY_BYTES = 10 * 1024 * 1024;
   const url = resolveTrustedApiUrl(apiBaseUrl, routePath, "binary download");
   const reqHeaders: Record<string, string> = {
     accept: "application/vnd.github+json",
@@ -139,12 +143,12 @@ export async function downloadGitHubBinary(params: {
       Number(lenHeader) > MAX_BINARY_BYTES
     ) {
       cancelResponseBody(response);
-      throw new Error(`Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`);
+      throw binaryTooLargeError();
     }
     if (!response.body) {
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (bytes.byteLength > MAX_BINARY_BYTES) {
-        throw new Error(`Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`);
+        throw binaryTooLargeError();
       }
       return bytes;
     }
@@ -159,7 +163,7 @@ export async function downloadGitHubBinary(params: {
         totalBytes += value.byteLength;
         if (totalBytes > MAX_BINARY_BYTES) {
           await reader.cancel().catch(() => {});
-          throw new Error(`Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`);
+          throw binaryTooLargeError();
         }
         chunks.push(value);
       }

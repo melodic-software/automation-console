@@ -21,16 +21,13 @@ export function resolveWorktreeActivityMs(
     }
   } catch {}
 
-  for (const gitFile of ["index", "HEAD"] as const) {
-    try {
-      const relOrAbs = runGit(worktreePath, ["rev-parse", "--git-path", gitFile]).trim();
-      if (!relOrAbs) continue;
-      const fullPath = path.isAbsolute(relOrAbs) ? relOrAbs : path.resolve(worktreePath, relOrAbs);
-      if (pathExists(fullPath)) {
-        note(statSync(fullPath).mtimeMs);
-      }
-    } catch {}
-  }
+  try {
+    const gitPathArgs = ["rev-parse", "--git-path", "index", "--git-path", "HEAD"];
+    for (const gitPath of runGit(worktreePath, gitPathArgs).trim().split(/\r?\n/u)) {
+      const fullPath = path.resolve(worktreePath, gitPath);
+      if (gitPath && pathExists(fullPath)) note(statSync(fullPath).mtimeMs);
+    }
+  } catch {}
 
   note(fallbackGetMtimeMs(worktreePath));
   return latest;

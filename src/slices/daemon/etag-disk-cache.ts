@@ -95,8 +95,8 @@ export function createEtagDiskStore(
     },
     persist(cache: BoundedLruCache<string, EtagCacheEntry>): boolean {
       if (filePath === null || !dirty) return false;
-      dirty = false;
-      return saveEtagDiskCache(filePath, cache.entries(), onWarning);
+      dirty = !saveEtagDiskCache(filePath, cache.entries(), onWarning);
+      return !dirty;
     },
   });
 }

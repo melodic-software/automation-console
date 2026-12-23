@@ -145,6 +145,52 @@ test("an unwritable ETag cache file is reported as a cycle error instead of fail
   }
 });
 
+test("a failed ETag cache write is retried on the next persist without a new response", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fm-etag-retry-"));
+  try {
+    const blocker = path.join(dir, "state");
+    const etagCacheFilePath = path.join(blocker, "etag-cache.json");
+    writeFileSync(blocker, "");
+    const client = createGitHubEtagClient({
+      token: "tok",
+      fetchImpl: createGitHub().fetchImpl,
+      etagCacheFilePath,
+    });
+    await client.getJson("/repos/acme/app/pulls");
+    assert.equal(client.persistEtagCache?.(), false);
+
+    rmSync(blocker);
+    assert.equal(client.persistEtagCache?.(), true);
+    assert.ok(existsSync(etagCacheFilePath));
+    assert.equal(client.persistEtagCache?.(), false, "a saved cache is not written again");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an unwritable settings file is logged as not persisted and the change still applies", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fm-settings-unwritable-"));
+  try {
+    const blocker = path.join(dir, "not-a-directory");
+    writeFileSync(blocker, "");
+    const lines: string[] = [];
+    const daemon = createMonitorDaemon({
+      ...BASE,
+      fetchImpl: createGitHub().fetchImpl,
+      cacheFilePath: path.join(blocker, "artifact-cache.jsonl"),
+      log: (line) => lines.push(line),
+    });
+
+    const paused = daemon.updateSettings({ kind: "patch", enabled: false });
+    daemon.stop();
+
+    assert.equal(paused.collector.collection?.state, "paused");
+    assert.match(lines.at(-1) ?? "", / persisted=false$/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the client refuses requests below the budget reserve until the rate-limit window resets", async () => {
   let now = Date.parse("2026-12-13T19:00:00Z");
   let calls = 0;

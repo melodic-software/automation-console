@@ -69,17 +69,11 @@ function parseStatusContextNode(rawNode: unknown): LiveCheckEntry | null {
   return normalizeCommitStatusToCheck(name, state, url);
 }
 
-function parseGraphqlStatusContexts(
-  rollup: Record<string, unknown>,
-  sameHead: boolean,
-): {
+function parseGraphqlStatusContexts(rollup: Record<string, unknown>): {
   readonly contexts: LiveCheckEntry[];
   readonly hasContexts: boolean;
   readonly truncated: boolean;
 } {
-  if (!sameHead) {
-    return { contexts: [], hasContexts: false, truncated: false };
-  }
   const conn = rollup.contexts;
   const nodes = conn && typeof conn === "object" ? (conn as { nodes?: unknown }).nodes : undefined;
   if (!Array.isArray(nodes)) {
@@ -131,7 +125,7 @@ function applyCommitRollupEntry(entry: unknown, headSha: string, acc: RollupSign
   if (!parsedEntry) return;
   if (typeof parsedEntry.oid === "string" && parsedEntry.oid === headSha) {
     if (parsedEntry.upperState) acc.headRollupState = parsedEntry.upperState;
-    const parsed = parseGraphqlStatusContexts(parsedEntry.rollupObj, true);
+    const parsed = parseGraphqlStatusContexts(parsedEntry.rollupObj);
     if (parsed.hasContexts) {
       acc.hasHeadContexts = true;
       acc.headStatusContexts = parsed.contexts;
@@ -174,30 +168,13 @@ function applyRollupStateFallback(checks: LiveCheckEntry[], rollupState: string 
   const states = checks.map((check) => normalizeRawPrCheckState(check.status, check.conclusion));
   const hasFailure = states.includes("FAILURE");
   const hasPending = states.includes("PENDING");
-
-  if ((rollupState === "FAILURE" || rollupState === "ERROR") && !hasFailure) {
-    checks.push({
-      name: "commit-status-rollup",
-      status: "COMPLETED",
-      conclusion: "FAILURE",
-    });
-  } else if (
-    (rollupState === "PENDING" || rollupState === "EXPECTED") &&
-    !hasFailure &&
-    !hasPending
-  ) {
-    checks.push({
-      name: "commit-status-rollup",
-      status: "IN_PROGRESS",
-      conclusion: null,
-    });
-  } else if (rollupState === "SUCCESS" && checks.length === 0) {
-    checks.push({
-      name: "commit-status-rollup",
-      status: "COMPLETED",
-      conclusion: "SUCCESS",
-    });
-  }
+  const isUnexplained =
+    rollupState === "FAILURE" || rollupState === "ERROR"
+      ? !hasFailure
+      : rollupState === "PENDING" || rollupState === "EXPECTED"
+        ? !hasFailure && !hasPending
+        : rollupState === "SUCCESS" && checks.length === 0;
+  if (isUnexplained) checks.push(normalizeCommitStatusToCheck("commit-status-rollup", rollupState));
 }
 
 export interface CollectLiveStatusChecksParams {

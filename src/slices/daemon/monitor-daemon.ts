@@ -147,6 +147,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       records: params.telemetryRecords,
       observedAt: params.observedAt,
       history: reports.history,
+      webBaseUrl: transport.config.webBaseUrl,
       ...(options.perfBudgetMs === undefined ? {} : { perfBudgetMs: options.perfBudgetMs }),
     });
     const completedAt = new Date(nowMs()).toISOString();

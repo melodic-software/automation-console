@@ -72,14 +72,21 @@ export function extractUnattendedMergeDemotion(
   });
 }
 
-export function slimOrgRepos(raw: unknown): Record<string, unknown>[] {
+function projectRecords(
+  raw: unknown,
+  project: (rec: Record<string, unknown>) => Record<string, unknown>,
+): Record<string, unknown>[] {
   if (!Array.isArray(raw)) return [];
-  const out: Record<string, unknown>[] = [];
-  for (const item of raw) {
+  return raw.flatMap((item) => {
     const rec = asObj(item);
-    if (!rec) continue;
+    return rec ? [project(rec)] : [];
+  });
+}
+
+export function slimOrgRepos(raw: unknown): Record<string, unknown>[] {
+  return projectRecords(raw, (rec) => {
     const owner = asObj(rec.owner);
-    out.push({
+    return {
       name: rec.name,
       owner: owner
         ? {
@@ -92,9 +99,8 @@ export function slimOrgRepos(raw: unknown): Record<string, unknown>[] {
       archived: rec.archived,
       disabled: rec.disabled,
       default_branch: rec.default_branch,
-    });
-  }
-  return out;
+    };
+  });
 }
 
 export function slimRepoContents(raw: unknown): Record<string, unknown> {
@@ -108,13 +114,10 @@ export function slimRepoContents(raw: unknown): Record<string, unknown> {
 
 export function slimOpenPulls(raw: unknown): Record<string, unknown>[] {
   if (!Array.isArray(raw)) throw new Error("Open PR list unavailable");
-  const out: Record<string, unknown>[] = [];
-  for (const item of raw) {
-    const pr = asObj(item);
-    if (!pr) continue;
+  return projectRecords(raw, (pr) => {
     const head = asObj(pr.head);
     const base = asObj(pr.base);
-    out.push({
+    return {
       number: pr.number,
       title: pr.title,
       html_url: pr.html_url,
@@ -125,9 +128,8 @@ export function slimOpenPulls(raw: unknown): Record<string, unknown>[] {
       updated_at: pr.updated_at,
       head: head ? { sha: head.sha, ref: head.ref } : undefined,
       base: base ? { ref: base.ref } : undefined,
-    });
-  }
-  return out;
+    };
+  });
 }
 
 export function slimPullDetail(raw: unknown): Record<string, unknown> {
@@ -144,18 +146,10 @@ export function slimPullDetail(raw: unknown): Record<string, unknown> {
 }
 
 export function slimPullReviews(raw: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(raw)) return [];
-  const out: Record<string, unknown>[] = [];
-  for (const item of raw) {
-    const rev = asObj(item);
-    if (!rev) continue;
+  return projectRecords(raw, (rev) => {
     const user = asObj(rev.user);
-    out.push({
-      user: user ? { login: user.login } : null,
-      state: rev.state,
-    });
-  }
-  return out;
+    return { user: user ? { login: user.login } : null, state: rev.state };
+  });
 }
 
 export function slimCheckRunsResponse(raw: unknown): {
@@ -164,12 +158,9 @@ export function slimCheckRunsResponse(raw: unknown): {
 } {
   const rec = asObj(raw);
   if (!rec || !Array.isArray(rec.check_runs)) return {};
-  const check_runs: Record<string, unknown>[] = [];
-  for (const entry of rec.check_runs) {
-    const run = asObj(entry);
-    if (!run) continue;
+  const check_runs = projectRecords(rec.check_runs, (run) => {
     const app = asObj(run.app);
-    check_runs.push({
+    return {
       id: run.id,
       name: run.name,
       status: run.status,
@@ -177,8 +168,8 @@ export function slimCheckRunsResponse(raw: unknown): {
       started_at: run.started_at,
       completed_at: run.completed_at,
       ...(app ? { app: { id: app.id, slug: app.slug } } : {}),
-    });
-  }
+    };
+  });
   return {
     check_runs,
     ...(typeof rec.total_count === "number" ? { total_count: rec.total_count } : {}),
@@ -220,31 +211,20 @@ function slimSingleClosedPull(pr: Record<string, unknown>): Record<string, unkno
 }
 
 export function slimClosedPulls(raw: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(raw)) return [];
-  const out: Record<string, unknown>[] = [];
-  for (const item of raw) {
-    const pr = asObj(item);
-    if (pr) out.push(slimSingleClosedPull(pr));
-  }
-  return out;
+  return projectRecords(raw, slimSingleClosedPull);
 }
 
 export function slimWorkflowRunsResponse(raw: unknown): {
   workflow_runs?: Record<string, unknown>[];
 } {
-  const rec = asObj(raw);
-  if (!rec || !Array.isArray(rec.workflow_runs)) return { workflow_runs: [] };
-  const workflow_runs: Record<string, unknown>[] = [];
-  for (const entry of rec.workflow_runs) {
-    const run = asObj(entry);
-    if (!run) continue;
+  const workflow_runs = projectRecords(asObj(raw)?.workflow_runs, (run) => {
     const prs = Array.isArray(run.pull_requests)
       ? run.pull_requests.map((p) => {
           const prObj = asObj(p);
           return prObj ? { number: prObj.number } : null;
         })
       : undefined;
-    workflow_runs.push({
+    return {
       id: run.id,
       name: run.name,
       path: run.path,
@@ -260,8 +240,8 @@ export function slimWorkflowRunsResponse(raw: unknown): {
       run_started_at: run.run_started_at,
       updated_at: run.updated_at,
       ...(prs ? { pull_requests: prs } : {}),
-    });
-  }
+    };
+  });
   return { workflow_runs };
 }
 
@@ -271,31 +251,24 @@ export function slimArtifactsResponse(raw: unknown): {
 } {
   const rec = asObj(raw);
   if (!rec) return { artifacts: [] };
-  const artifacts: Record<string, unknown>[] = [];
-  if (Array.isArray(rec.artifacts)) {
-    for (const entry of rec.artifacts) {
-      const art = asObj(entry);
-      if (!art) continue;
-      const wfRun = asObj(art.workflow_run);
-      artifacts.push({
-        id: art.id,
-        name: art.name,
-        expired: art.expired,
-        created_at: art.created_at,
-        updated_at: art.updated_at,
-        ...(wfRun
-          ? {
-              workflow_run: {
-                id: wfRun.id,
-                ...(typeof wfRun.run_attempt === "number"
-                  ? { run_attempt: wfRun.run_attempt }
-                  : {}),
-              },
-            }
-          : {}),
-      });
-    }
-  }
+  const artifacts = projectRecords(rec.artifacts, (art) => {
+    const wfRun = asObj(art.workflow_run);
+    return {
+      id: art.id,
+      name: art.name,
+      expired: art.expired,
+      created_at: art.created_at,
+      updated_at: art.updated_at,
+      ...(wfRun
+        ? {
+            workflow_run: {
+              id: wfRun.id,
+              ...(typeof wfRun.run_attempt === "number" ? { run_attempt: wfRun.run_attempt } : {}),
+            },
+          }
+        : {}),
+    };
+  });
   return {
     ...(typeof rec.total_count === "number" ? { total_count: rec.total_count } : {}),
     artifacts,
@@ -308,18 +281,11 @@ export function slimCommitStatusResponse(raw: unknown): {
 } {
   const rec = asObj(raw);
   if (!rec) return {};
-  const statuses: Record<string, unknown>[] = [];
-  if (Array.isArray(rec.statuses)) {
-    for (const entry of rec.statuses) {
-      const st = asObj(entry);
-      if (!st) continue;
-      statuses.push({
-        context: st.context,
-        state: st.state,
-        ...(typeof st.target_url === "string" ? { target_url: st.target_url } : {}),
-      });
-    }
-  }
+  const statuses = projectRecords(rec.statuses, (st) => ({
+    context: st.context,
+    state: st.state,
+    ...(typeof st.target_url === "string" ? { target_url: st.target_url } : {}),
+  }));
   return {
     ...(typeof rec.state === "string" ? { state: rec.state } : {}),
     ...(Array.isArray(rec.statuses) ? { statuses } : {}),

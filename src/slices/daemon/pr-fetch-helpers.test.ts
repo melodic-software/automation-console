@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { CoverageGap } from "../../shared/types.ts";
+import { extractCommitRollupSignals, mergeCommitStatusChecks } from "./commit-status-contexts.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { createGitHubEtagClient, fetchRepoSnapshot } from "./index.ts";
 import {
@@ -389,4 +390,41 @@ test("pr-fetch-helpers covers multi-page REST/GraphQL, 304 cache hits, 6-cycle r
   assert.equal(checkRuns.length, 300);
   assert.equal(incompleteReasons.length, 1);
   assert.match(incompleteReasons[0] ?? "", /300 check runs/u);
+});
+
+test("mergeCommitStatusChecks adds a rollup check only when the read checks do not explain the state", async () => {
+  const client = createGitHubEtagClient({ token: "tok" });
+  const success = { name: "ci", status: "COMPLETED", conclusion: "SUCCESS" };
+  const pending = { name: "ci", status: "IN_PROGRESS", conclusion: null };
+  const failure = { name: "ci", status: "COMPLETED", conclusion: "FAILURE" };
+  const addedFor = async (state: string, existing?: typeof success | typeof pending) => {
+    const commits = {
+      nodes: [{ commit: { oid: "abc", statusCheckRollup: { state, contexts: { nodes: [] } } } }],
+    };
+    const existingChecks = existing ? [existing] : [];
+    const merged = await mergeCommitStatusChecks({
+      client,
+      owner: "acme",
+      repo: "app",
+      sha: "abc",
+      existingChecks,
+      rollupSignals: extractCommitRollupSignals({ commits }, "abc"),
+      onIncompleteChecks: () => {},
+    });
+    return merged.slice(existingChecks.length);
+  };
+  const rollup = (status: string, conclusion: string | null) => [
+    { name: "commit-status-rollup", status, conclusion },
+  ];
+
+  assert.deepEqual(await addedFor("FAILURE", success), rollup("COMPLETED", "FAILURE"));
+  assert.deepEqual(await addedFor("ERROR", pending), rollup("COMPLETED", "FAILURE"));
+  assert.deepEqual(await addedFor("FAILURE", failure), []);
+  assert.deepEqual(await addedFor("PENDING", success), rollup("IN_PROGRESS", null));
+  assert.deepEqual(await addedFor("EXPECTED", success), rollup("IN_PROGRESS", null));
+  assert.deepEqual(await addedFor("PENDING", pending), []);
+  assert.deepEqual(await addedFor("PENDING", failure), []);
+  assert.deepEqual(await addedFor("SUCCESS"), rollup("COMPLETED", "SUCCESS"));
+  assert.deepEqual(await addedFor("SUCCESS", success), []);
+  assert.deepEqual(await addedFor("UNKNOWN"), []);
 });
