@@ -17,6 +17,7 @@ interface PerJobTiming {
   readonly queueWaitMs: number;
   readonly execDurationMs: number;
   readonly url?: string;
+  readonly labels?: readonly string[];
 }
 
 export interface JobLevelTimingSummary {
@@ -36,6 +37,7 @@ interface ParsedJobTiming {
   readonly queueWaitMs: number;
   readonly execDurationMs: number;
   readonly url?: string;
+  readonly labels?: readonly string[];
 }
 
 function readTrimmedString(raw: unknown): string {
@@ -61,6 +63,10 @@ function parseSingleJobTiming(
   const id = typeof job.id === "number" && Number.isFinite(job.id) ? job.id : fallbackId;
   const name = readTrimmedString(job.name) || `job-${id}`;
   const url = readTrimmedString(job.html_url);
+  const rawLabels = Array.isArray(job.labels) ? job.labels : [];
+  const labels = rawLabels
+    .filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
+    .map((entry) => entry.trim());
   return {
     id,
     name,
@@ -70,6 +76,7 @@ function parseSingleJobTiming(
     queueWaitMs: Math.max(0, startedMs - createdMs),
     execDurationMs: diffNonNegMs(startedMs, completedMs),
     ...(url ? { url } : {}),
+    ...(labels.length > 0 ? { labels: Object.freeze(labels) } : {}),
   };
 }
 
@@ -168,6 +175,7 @@ export function computeJobLevelRunTiming(
       queueWaitMs: item.queueWaitMs,
       execDurationMs: item.execDurationMs,
       ...(item.url ? { url: item.url } : {}),
+      ...(item.labels ? { labels: item.labels } : {}),
     }),
   );
 

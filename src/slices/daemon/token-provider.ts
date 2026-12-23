@@ -12,11 +12,10 @@ export function scrubToken(text: string, token?: string | null | undefined): str
 
 export function parseTokenCommand(commandLine: string): readonly string[] {
   const args: string[] = [];
-  let current = "";
+  let current: string | null = null;
   let quote: '"' | "'" | null = null;
 
-  for (let i = 0; i < commandLine.length; i += 1) {
-    const ch = commandLine[i] ?? "";
+  for (const ch of commandLine) {
     if (quote !== null) {
       if (ch === quote) {
         quote = null;
@@ -27,21 +26,22 @@ export function parseTokenCommand(commandLine: string): readonly string[] {
     }
     if (ch === '"' || ch === "'") {
       quote = ch;
+      current ??= "";
       continue;
     }
     if (/\s/u.test(ch)) {
-      if (current.length > 0) {
+      if (current !== null) {
         args.push(current);
-        current = "";
+        current = null;
       }
       continue;
     }
-    current += ch;
+    current = (current ?? "") + ch;
   }
   if (quote !== null) {
     throw new RangeError("Unterminated quote in --token-cmd");
   }
-  if (current.length > 0) {
+  if (current !== null) {
     args.push(current);
   }
   return Object.freeze(args);

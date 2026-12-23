@@ -15,6 +15,21 @@ export interface MonitorFragmentResult {
   readonly repo: string;
 }
 
+function summarizePartialReasons(
+  partial: readonly Model["snapshot"]["status"]["repositories"][number][],
+): string {
+  const counts = new Map<string, number>();
+  for (const repo of partial) {
+    for (const gap of repo.gaps ?? []) {
+      counts.set(gap.reason, (counts.get(gap.reason) ?? 0) + 1);
+    }
+  }
+  const top = [...counts.entries()][0];
+  if (!top) return "GitHub API coverage limit reached";
+  const [reason, count] = top;
+  return count > 1 ? `${reason} (${count} PRs)` : reason;
+}
+
 function buildIncompleteWarning(vm: Model, q: Query): string {
   const errors =
     vm.snapshot.collector?.errors.filter(
@@ -31,6 +46,15 @@ function buildIncompleteWarning(vm: Model, q: Query): string {
     ]),
   ];
   const extra = incompleteRepos.length > 2 ? `, +${incompleteRepos.length - 2} more` : "";
+  const onlyPartialCaps = errors.length === 0 && partial.every((r) => !r.stale);
+  if (onlyPartialCaps) {
+    const names = incompleteRepos
+      .slice(0, 2)
+      .map((r) => esc(shortName(vm, r)))
+      .join(", ");
+    const reason = esc(summarizePartialReasons(partial));
+    return `<p class="warning warning-partial">Partial data · ${names}${extra} (${reason}). <a href="${target(q, "diagnostics", { tab: "collection" })}">Inspect collection</a></p>`;
+  }
   return `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${extra}. Counts may be partial or stale. <a href="${target(q, "diagnostics", { tab: "collection" })}">Inspect collection</a></p>`;
 }
 

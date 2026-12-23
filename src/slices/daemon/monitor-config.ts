@@ -4,10 +4,13 @@ import { compactObject, isPlainObject } from "../../shared/guards.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   BottlenecksReport,
+  CcarHealthSnapshot,
   CollectorErrorEntry,
   CollectorMetadata,
+  EnterpriseActionsSpendSummary,
   FleetStatusReport,
   MonitoredRepoConfig,
+  OrgVariablesSummary,
   RateLimitBudgetState,
   RepoConventionSummary,
   RepoMainRedBreakdown,
@@ -17,6 +20,7 @@ import type {
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 import type { DiscoverySource } from "./account-discovery.ts";
+import { validateLoopbackCcarUrl } from "./ccar-client.ts";
 import type { CredentialRouter } from "./github-transport.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
 
@@ -60,6 +64,13 @@ export interface MonitorDaemonOptions {
   readonly enableLiveTelemetry?: boolean;
   readonly enableWorktreeAudit?: boolean;
   readonly collectRunnerBilling?: boolean;
+  readonly actionsMonthlyBudgetUsd?: number;
+  readonly orgVariablePrefixes?: readonly string[];
+  readonly failoverWorkflow?: string;
+  readonly failoverRepository?: string;
+  readonly failoverTargetTiers?: readonly string[];
+  readonly failoverRollbackTier?: string;
+  readonly ccarUrl?: string;
   readonly cacheFilePath?: string | null;
   readonly maxColdArtifactsPerRepo?: number;
   readonly maxArtifactPages?: number;
@@ -83,6 +94,9 @@ export interface MonitorDaemonState {
   readonly mainRedDurationMs: number | null;
   readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
   readonly recentRuns?: readonly SnapshotRunRecord[];
+  readonly enterpriseActionsSpend?: EnterpriseActionsSpendSummary | null;
+  readonly orgVariables?: OrgVariablesSummary | null;
+  readonly ccarHealth?: CcarHealthSnapshot | null;
   readonly revision?: number;
   readonly tokenSource: string;
   readonly errors: readonly CollectorErrorEntry[];
@@ -106,6 +120,13 @@ export interface LoadedMonitorConfig {
   readonly budgetReserve?: number;
   readonly since?: string;
   readonly collectRunnerBilling?: boolean;
+  readonly actionsMonthlyBudgetUsd?: number;
+  readonly orgVariablePrefixes?: readonly string[];
+  readonly failoverWorkflow?: string;
+  readonly failoverRepository?: string;
+  readonly failoverTargetTiers?: readonly string[];
+  readonly failoverRollbackTier?: string;
+  readonly ccarUrl?: string;
 }
 
 const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
@@ -125,6 +146,13 @@ const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "budgetReserve",
   "since",
   "collectRunnerBilling",
+  "actionsMonthlyBudgetUsd",
+  "orgVariablePrefixes",
+  "failoverWorkflow",
+  "failoverRepository",
+  "failoverTargetTiers",
+  "failoverRollbackTier",
+  "ccarUrl",
 ]);
 
 function readOptionalStringList(
@@ -191,6 +219,15 @@ function readOptionalInt(
   if (typeof val !== "number" || !Number.isInteger(val) || val < min) {
     const label = prefix ? `${prefix}.${key}` : key;
     throw new RangeError(`monitor config "${label}" must be an integer >= ${min}`);
+  }
+  return val;
+}
+
+function readOptionalPositiveNumber(raw: Record<string, unknown>, key: string): number | undefined {
+  const val = raw[key];
+  if (val === undefined) return undefined;
+  if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) {
+    throw new RangeError(`monitor config "${key}" must be a positive number`);
   }
   return val;
 }
@@ -290,6 +327,14 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   const budgetReserve = readOptionalInt(parsed, "budgetReserve", 0);
   const since = readOptionalNonEmptyString(parsed, "since");
   const collectRunnerBilling = readOptionalBool(parsed, "collectRunnerBilling");
+  const actionsMonthlyBudgetUsd = readOptionalPositiveNumber(parsed, "actionsMonthlyBudgetUsd");
+  const orgVariablePrefixes = readOptionalStringList(parsed, "orgVariablePrefixes");
+  const failoverWorkflow = readOptionalNonEmptyString(parsed, "failoverWorkflow");
+  const failoverRepository = readOptionalNonEmptyString(parsed, "failoverRepository");
+  const failoverTargetTiers = readOptionalStringList(parsed, "failoverTargetTiers");
+  const failoverRollbackTier = readOptionalNonEmptyString(parsed, "failoverRollbackTier");
+  const rawCcarUrl = readOptionalNonEmptyString(parsed, "ccarUrl");
+  const ccarUrl = rawCcarUrl === undefined ? undefined : validateLoopbackCcarUrl(rawCcarUrl);
   if (since !== undefined && !Number.isFinite(Date.parse(since))) {
     throw new RangeError(`Invalid since cutover timestamp in monitor config: "${since}"`);
   }
@@ -312,6 +357,13 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
       budgetReserve,
       since,
       collectRunnerBilling,
+      actionsMonthlyBudgetUsd,
+      orgVariablePrefixes,
+      failoverWorkflow,
+      failoverRepository,
+      failoverTargetTiers,
+      failoverRollbackTier,
+      ccarUrl,
     }),
   });
 }

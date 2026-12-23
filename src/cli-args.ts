@@ -64,7 +64,13 @@ export function resolveCollectionConfig(
   const budgetReserve =
     reserveRaw === undefined
       ? file.budgetReserve
-      : parseWholeNumber(reserveRaw, "--budget-reserve", 0);
+      : parseWholeNumber(
+          reserveRaw,
+          values["budget-reserve"] === undefined
+            ? "AUTOMATION_CONSOLE_BUDGET_RESERVE"
+            : "--budget-reserve",
+          0,
+        );
   return Object.freeze({
     enabled: envEnabled ?? file.enabled ?? true,
     pollIntervalMs,
@@ -117,6 +123,13 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       "artifacts-dir": { type: "string" },
       "hil-repo": { type: "string", multiple: true },
       "runner-billing": { type: "boolean", default: false },
+      "actions-budget-usd": { type: "string" },
+      "org-var-prefix": { type: "string", multiple: true },
+      "failover-workflow": { type: "string" },
+      "failover-repo": { type: "string" },
+      "failover-tier": { type: "string", multiple: true },
+      "rollback-tier": { type: "string" },
+      "ccar-url": { type: "string" },
       once: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
@@ -124,14 +137,23 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
   });
 }
 
+export function parsePositiveNumberFlag(raw: string | undefined, name: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new RangeError(`${name} must be a positive number (got "${raw}")`);
+  }
+  return num;
+}
+
 export function parseRepoFlags(rawRepos: readonly string[] | undefined): MonitoredRepoConfig[] {
   const out: MonitoredRepoConfig[] = [];
   for (const item of rawRepos ?? []) {
-    const [owner, repo] = item.split("/");
-    if (!owner || !repo) {
+    const [owner, repo, ...extra] = item.split("/").map((part) => part.trim());
+    if (!owner || !repo || extra.length > 0) {
       throw new Error(`--repo must be owner/repo (got "${item}")`);
     }
-    out.push(Object.freeze({ owner: owner.trim(), repo: repo.trim() }));
+    out.push(Object.freeze({ owner, repo }));
   }
   return out;
 }

@@ -82,6 +82,7 @@ interface StaticAnalysisRatchets {
 
 interface ProcessResult {
   readonly status: number;
+  readonly stdout: string;
   readonly output: string;
 }
 
@@ -97,14 +98,21 @@ interface KnipPayload {
   readonly issues?: ReadonlyArray<Record<string, unknown>>;
 }
 
-function runProcess(cmd: string, args: readonly string[], cwd = PKG_ROOT): ProcessResult {
+export function runProcess(cmd: string, args: readonly string[], cwd = PKG_ROOT): ProcessResult {
   const res = spawnSync(cmd, args, {
     cwd,
     encoding: "utf8",
     maxBuffer: 10 * 1024 * 1024,
   });
-  if (res.error) return { status: 127, output: res.error.message };
-  return { status: res.status ?? 1, output: `${res.stdout ?? ""}${res.stderr ?? ""}`.trimEnd() };
+  if (res.error) {
+    const missing = "code" in res.error && res.error.code === "ENOENT";
+    return { status: missing ? 127 : 1, stdout: "", output: res.error.message };
+  }
+  return {
+    status: res.status ?? 1,
+    stdout: res.stdout,
+    output: `${res.stdout}${res.stderr}`.trimEnd(),
+  };
 }
 
 export function parseBaseRef(argv: readonly string[]): string | null {
@@ -118,11 +126,11 @@ export function parseBaseRef(argv: readonly string[]): string | null {
 
 export function parsePorcelainPaths(raw: string): string[] {
   const out: string[] = [];
-  for (const line of raw.split(/\r?\n/u)) {
-    if (line.length < 4) continue;
-    const entry = line.slice(3).trim();
-    const target = entry.includes(" -> ") ? (entry.split(" -> ").pop() ?? "") : entry;
-    if (target) out.push(target);
+  const entries = raw.split("\0").values();
+  for (const entry of entries) {
+    if (entry.length < 4) continue;
+    out.push(entry.slice(3));
+    if (/[RC]/u.test(entry.slice(0, 2))) entries.next();
   }
   return out;
 }
@@ -141,24 +149,23 @@ function isRegularFile(rel: string): boolean {
   }
 }
 
-function collectChangedFiles(explicitBase: string | null): string[] {
-  const files = new Set<string>();
+function readGit(...args: readonly string[]): string {
+  const res = runProcess("git", args);
+  if (res.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.output}`);
+  return res.stdout;
+}
+
+export function collectChangedFiles(explicitBase: string | null): string[] {
   const baseRef =
     explicitBase ??
     (runProcess("git", ["rev-parse", "--verify", "origin/main"]).status === 0
       ? "origin/main"
       : "HEAD");
   const diffRange = baseRef === "HEAD" ? "HEAD" : `${baseRef}...HEAD`;
-  const diffOut = runProcess("git", ["diff", "--name-only", "--diff-filter=ACMRTUXB", diffRange]);
-  for (const line of diffOut.output.split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (trimmed) files.add(trimmed);
-  }
-  for (const target of parsePorcelainPaths(
-    runProcess("git", ["status", "--porcelain", "-uall"]).output,
-  )) {
-    files.add(target);
-  }
+  const files = new Set([
+    ...readGit("diff", "--name-only", "-z", "--diff-filter=ACMRTUXB", diffRange).split("\0"),
+    ...parsePorcelainPaths(readGit("status", "--porcelain", "-z", "-uall")),
+  ]);
   return [...files]
     .filter((f) => !f.startsWith("node_modules/") && !f.startsWith(".tmp") && isRegularFile(f))
     .sort((a, b) => a.localeCompare(b));
@@ -173,23 +180,26 @@ function isCodeFile(file: string): boolean {
   return /\.(?:ts|mjs|js)$/u.test(file);
 }
 
+function runBiomeOnFiles(
+  name: string,
+  args: readonly string[],
+  targets: readonly string[],
+  labels: { readonly none: string; readonly clean: string },
+): CheckStepResult {
+  if (targets.length === 0) return { name, status: "PASS", detail: labels.none };
+  const res = runProcess(BIOME_BIN, [...args, ...targets]);
+  return res.status === 0
+    ? { name, status: "PASS", detail: `${targets.length} ${labels.clean}` }
+    : { name, status: "FAIL", detail: res.output.trim() };
+}
+
 export function runBiomeCi(files: readonly string[]): CheckStepResult {
-  const targets = files.filter((f) => /\.(?:ts|mjs|js|json)$/u.test(f));
-  if (targets.length === 0) {
-    return { name: "biome-ci", status: "PASS", detail: "no changed code/json" };
-  }
-  const res = runProcess(BIOME_BIN, [
-    "ci",
-    "--config-path=biome.json",
-    "--error-on-warnings",
-    "--no-errors-on-unmatched",
-    ...targets,
-  ]);
-  return {
-    name: "biome-ci",
-    status: res.status === 0 ? "PASS" : "FAIL",
-    detail: res.status === 0 ? `${targets.length} file(s) clean` : res.output.trim(),
-  };
+  return runBiomeOnFiles(
+    "biome-ci",
+    ["ci", "--config-path=biome.json", "--error-on-warnings", "--no-errors-on-unmatched"],
+    files.filter((f) => /\.(?:ts|mjs|js|json)$/u.test(f)),
+    { none: "no changed code/json", clean: "file(s) clean" },
+  );
 }
 
 export function selectComplexityTargets(files: readonly string[]): readonly string[] {
@@ -199,20 +209,12 @@ export function selectComplexityTargets(files: readonly string[]): readonly stri
 }
 
 function runBiomeComplexityDiff(files: readonly string[]): CheckStepResult {
-  const targets = selectComplexityTargets(files);
-  if (targets.length === 0) {
-    return { name: "biome-complexity-diff", status: "PASS", detail: "no changed code files" };
-  }
-  const res = runProcess(BIOME_BIN, [
-    "lint",
-    "--config-path=.github/standards/biome/biome-complexity.json",
-    ...targets,
-  ]);
-  return {
-    name: "biome-complexity-diff",
-    status: res.status === 0 ? "PASS" : "FAIL",
-    detail: res.status === 0 ? `${targets.length} changed file(s) clean` : res.output.trim(),
-  };
+  return runBiomeOnFiles(
+    "biome-complexity-diff",
+    ["lint", "--config-path=.github/standards/biome/biome-complexity.json"],
+    selectComplexityTargets(files),
+    { none: "no changed code files", clean: "changed file(s) clean" },
+  );
 }
 
 function ratchetStep(name: string, count: number, limit: number, remedy: string): CheckStepResult {
@@ -230,7 +232,7 @@ function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepRe
     "--max-diagnostics=500",
     ...SOURCE_ROOTS,
   ]);
-  const parsed = parseBiomeReport(res.output);
+  const parsed = parseBiomeReport(res.stdout);
   if (!parsed) {
     return { name: "biome-complexity-ratchet", status: "FAIL", detail: res.output.trim() };
   }
@@ -262,7 +264,7 @@ export function checkBooleanLiteralComparisons(
     ],
     root,
   );
-  const report = parseBiomeReport(res.output);
+  const report = parseBiomeReport(res.stdout);
   if (res.status !== 0 || !report) return { name, status: "FAIL", detail: res.output.trim() };
   const findings = (report.diagnostics ?? []).map(
     ({ location }) =>
@@ -307,8 +309,8 @@ function runKnipCommand(): ProcessResult {
   const pathRes = runProcess("knip", ["--reporter", "json"]);
   if (pathRes.status !== 127) return pathRes;
   const npxRes = runProcess("npx", ["--no-install", "knip", "--reporter", "json"]);
-  if (npxRes.status === 0 || /^\s*\{/u.test(npxRes.output)) return npxRes;
-  return { status: 127, output: "knip not installed locally or in PATH" };
+  if (npxRes.status === 0 || /^\s*\{/u.test(npxRes.stdout)) return npxRes;
+  return { status: 127, stdout: "", output: "knip not installed locally or in PATH" };
 }
 
 export function evaluateKnipRun(
@@ -325,12 +327,12 @@ export function evaluateKnipRun(
   }
   let parsed: KnipPayload;
   try {
-    parsed = JSON.parse(res.output) as KnipPayload;
+    parsed = JSON.parse(res.stdout) as KnipPayload;
   } catch {
     return [
       {
         name: "knip",
-        status: res.status === 0 ? "PASS" : "FAIL",
+        status: "FAIL",
         detail: res.output.trim() || "knip parse failed",
       },
     ];

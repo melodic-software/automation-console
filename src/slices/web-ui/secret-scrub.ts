@@ -60,6 +60,16 @@ const EXACT_SENSITIVE_KEYS = new Set([
   "setcookie",
 ]);
 
+const SENSITIVE_KEY_SUFFIXES = [
+  "password",
+  "passphrase",
+  "secret",
+  "apikey",
+  "privatekey",
+  "credentialvalue",
+  "token",
+];
+
 function normalizeKeyName(key: string): string {
   return key
     .trim()
@@ -69,28 +79,9 @@ function normalizeKeyName(key: string): string {
 
 function isSensitiveKey(key: string): boolean {
   const norm = normalizeKeyName(key);
-  if (!norm) return false;
-  if (EXACT_SENSITIVE_KEYS.has(norm)) return true;
-  if (
-    norm === "credentialsecretname" ||
-    norm === "credentialref" ||
-    norm === "tokensource" ||
-    norm === "tokenusage"
-  ) {
-    return false;
-  }
-  if (
-    norm.endsWith("password") ||
-    norm.endsWith("passphrase") ||
-    norm.endsWith("secret") ||
-    norm.endsWith("apikey") ||
-    norm.endsWith("privatekey") ||
-    norm.endsWith("credentialvalue") ||
-    norm.endsWith("token")
-  ) {
-    return true;
-  }
-  return false;
+  return (
+    EXACT_SENSITIVE_KEYS.has(norm) || SENSITIVE_KEY_SUFFIXES.some((suffix) => norm.endsWith(suffix))
+  );
 }
 
 export function scrubSecretText(text: string): string {

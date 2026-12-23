@@ -194,7 +194,7 @@ function hasValidRepoAttr(attrs: readonly unknown[]): boolean {
   return false;
 }
 
-function enrichResourceSpansRepo(
+export function enrichResourceSpansRepo(
   rec: Record<string, unknown>,
   repoKey: string,
 ): Record<string, unknown> {

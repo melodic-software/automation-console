@@ -25,7 +25,20 @@ export {
   extractWorkflowRunTiming,
 } from "./artifact-timing.ts";
 export { parseTelemetryArtifactZip } from "./artifact-zip-telemetry.ts";
+export {
+  type CcarClient,
+  type CcarClientOptions,
+  createCcarClient,
+  validateLoopbackCcarUrl,
+} from "./ccar-client.ts";
 export { deduplicateLatestCheckRuns } from "./check-run-dedupe.ts";
+export {
+  type CollectEnterpriseBillingInput,
+  createEnterpriseBillingFetcher,
+  DEFAULT_ENTERPRISE_BILLING_POLL_MS,
+  type EnterpriseBillingFetcher,
+  type EnterpriseBillingFetcherOptions,
+} from "./enterprise-billing-fetcher.ts";
 export { createGitHubEtagClient } from "./github-etag-client.ts";
 export {
   type CredentialRouter,
@@ -72,6 +85,11 @@ export {
   type OwnerRegistryProviderMap,
   type OwnerRegistryProviderMapOptions,
 } from "./org-registry-provider.ts";
+export {
+  createOrgVariablesFetcher,
+  type OrgVariablesFetcher,
+  type OrgVariablesFetcherOptions,
+} from "./org-variables-fetcher.ts";
 export { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
 export {
   createRepoCapabilityProvider,

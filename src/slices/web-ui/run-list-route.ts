@@ -291,7 +291,10 @@ export function listAllRuns(options: RunArtifactsOptions): {
       options,
       eventsByRun.get(runId) ?? [],
     );
-    const merged = mergeRunSummary(buildRunSummary(runId, runDir, events), snapshotRuns.get(runId));
+    const merged = mergeRunSummary(
+      buildRunSummary(runId, runDir, events, options.maxResultBytes),
+      snapshotRuns.get(runId),
+    );
     if (merged) {
       summaries.push({
         ...merged,

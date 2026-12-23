@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { runCli } from "./cli.ts";
-import { resolveCollectionConfig, resolveRunnerBillingFlag } from "./cli-args.ts";
+import { parseRepoFlags, resolveCollectionConfig, resolveRunnerBillingFlag } from "./cli-args.ts";
 
 test("collection defaults resolve option, then environment, then config file, then built-in default", () => {
   const file = { enabled: true, pollIntervalMs: 90_000, budgetReserve: 300 };
@@ -46,7 +46,24 @@ test("invalid collection environment values fail at startup", () => {
     { AUTOMATION_CONSOLE_INTERVAL: "0" },
     { AUTOMATION_CONSOLE_BUDGET_RESERVE: "-1" },
   ]) {
-    assert.throws(() => resolveCollectionConfig({}, env, {}), RangeError);
+    const [name] = Object.keys(env);
+    assert.throws(() => resolveCollectionConfig({}, env, {}), {
+      name: "RangeError",
+      message: new RegExp(`^${name} `, "u"),
+    });
+  }
+  assert.throws(() => resolveCollectionConfig({ "budget-reserve": "-1" }, {}, {}), {
+    name: "RangeError",
+    message: /^--budget-reserve /u,
+  });
+});
+
+test("--repo takes exactly one owner and one repository name", () => {
+  assert.deepEqual(parseRepoFlags([" acme / app "]), [{ owner: "acme", repo: "app" }]);
+  for (const item of ["acme", "acme/", "/app", " / ", "acme/ ", " /app", "acme/app/extra"]) {
+    assert.throws(() => parseRepoFlags([item]), {
+      message: `--repo must be owner/repo (got "${item}")`,
+    });
   }
 });
 

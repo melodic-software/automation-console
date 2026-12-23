@@ -82,6 +82,31 @@ function isPerfCheckStem(stem: string): boolean {
   return PERF_CHECK_WORKFLOWS.has(stem) || PERF_CHECK_WORKFLOWS.has(stripped);
 }
 
+function buildJobPerfCheckEvent(
+  ctx: MappedRunContext,
+  job: JobLevelTimingSummary["jobs"][number],
+  interJobHopWaitMs: number,
+): Record<string, unknown> {
+  const resolvedUrl = job.url || ctx.htmlUrl;
+  return Object.freeze({
+    kind: "perf-check",
+    recordKind: "job" as const,
+    repository: ctx.repoKey,
+    runId: ctx.runId,
+    runAttempt: ctx.attempt,
+    jobId: job.id,
+    jobName: job.name,
+    workflow: ctx.stem,
+    ...(resolvedUrl ? { url: resolvedUrl } : {}),
+    ...(job.labels ? { runnerLabels: job.labels } : {}),
+    durationMs: job.execDurationMs,
+    execDurationMs: job.execDurationMs,
+    queueWaitMs: job.queueWaitMs,
+    interJobHopWaitMs,
+    recordedAt: ctx.recordedAt,
+  });
+}
+
 function appendPerfCheckEvents(ctx: MappedRunContext, out: Record<string, unknown>[]): void {
   const { execDurationMs, result, stem, jobTiming, repoKey, runId, attempt, htmlUrl, runName } =
     ctx;
@@ -94,25 +119,7 @@ function appendPerfCheckEvents(ctx: MappedRunContext, out: Record<string, unknow
   }
   if (jobTiming && jobTiming.jobs.length > 0) {
     for (const job of jobTiming.jobs) {
-      const resolvedUrl = job.url || htmlUrl;
-      out.push(
-        Object.freeze({
-          kind: "perf-check",
-          recordKind: "job" as const,
-          repository: repoKey,
-          runId,
-          runAttempt: attempt,
-          jobId: job.id,
-          jobName: job.name,
-          workflow: stem,
-          ...(resolvedUrl ? { url: resolvedUrl } : {}),
-          durationMs: job.execDurationMs,
-          execDurationMs: job.execDurationMs,
-          queueWaitMs: job.queueWaitMs,
-          interJobHopWaitMs: jobTiming.interJobHopWaitMs,
-          recordedAt: ctx.recordedAt,
-        }),
-      );
+      out.push(buildJobPerfCheckEvent(ctx, job, jobTiming.interJobHopWaitMs));
     }
     return;
   }

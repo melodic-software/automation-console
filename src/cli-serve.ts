@@ -34,8 +34,15 @@ export interface LiveDaemonInputs extends ScopeOptionsInput {
   readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly fetchImpl?: typeof fetch;
   readonly token?: string | null;
-  readonly collectRunnerBilling?: boolean;
-  readonly cacheFilePath?: string | null;
+  readonly collectRunnerBilling?: boolean | undefined;
+  readonly actionsMonthlyBudgetUsd?: number | undefined;
+  readonly orgVariablePrefixes?: readonly string[] | undefined;
+  readonly failoverWorkflow?: string | undefined;
+  readonly failoverRepository?: string | undefined;
+  readonly failoverTargetTiers?: readonly string[] | undefined;
+  readonly failoverRollbackTier?: string | undefined;
+  readonly ccarUrl?: string | undefined;
+  readonly cacheFilePath?: string | null | undefined;
 }
 
 export interface StartLiveMonitorServerOptions extends LiveServerExtensionInputs, LiveDaemonInputs {
@@ -88,6 +95,13 @@ export function buildSharedDaemonOptions(opts: LiveDaemonInputs): MonitorDaemonO
       staleDays: opts.staleDays,
       runGit: opts.runGit,
       collectRunnerBilling: opts.collectRunnerBilling,
+      actionsMonthlyBudgetUsd: opts.actionsMonthlyBudgetUsd,
+      orgVariablePrefixes: opts.orgVariablePrefixes,
+      failoverWorkflow: opts.failoverWorkflow,
+      failoverRepository: opts.failoverRepository,
+      failoverTargetTiers: opts.failoverTargetTiers,
+      failoverRollbackTier: opts.failoverRollbackTier,
+      ccarUrl: opts.ccarUrl,
     }),
   };
 }
@@ -135,6 +149,9 @@ export function pickDashboardReports(live: MonitorDaemonState) {
     collector: live.collector,
     mainRedDurationMs: live.mainRedDurationMs,
     mainRedByRepo: live.mainRedByRepo,
+    ...(live.enterpriseActionsSpend ? { enterpriseActionsSpend: live.enterpriseActionsSpend } : {}),
+    ...(live.orgVariables ? { orgVariables: live.orgVariables } : {}),
+    ...(live.ccarHealth ? { ccarHealth: live.ccarHealth } : {}),
   };
 }
 

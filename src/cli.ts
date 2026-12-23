@@ -6,6 +6,7 @@ import {
   hasAnyLiveScopeTarget,
   loadSnapshotFile,
   type parseMonitorCliArgs,
+  parsePositiveNumberFlag,
   parseRepoFlags,
   resolveCollectionConfig,
   resolveRunnerBillingFlag,
@@ -29,7 +30,12 @@ import {
 import { compactObject } from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import { renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";
-import { createMonitorDaemon, loadMonitorConfig, parseSinceCutoff } from "./slices/daemon/index.ts";
+import {
+  createMonitorDaemon,
+  loadMonitorConfig,
+  parseSinceCutoff,
+  validateLoopbackCcarUrl,
+} from "./slices/daemon/index.ts";
 import { computeFleetStatus, renderStatusOutput } from "./slices/status/index.ts";
 import { queryTraces, renderTraceOutput } from "./slices/trace/index.ts";
 import { auditWorktrees, renderWorktreeAuditOutput } from "./slices/worktree-audit/index.ts";
@@ -71,6 +77,13 @@ interface CliExecutionContext {
   readonly staleDays: number | undefined;
   readonly perfBudgetMs: number | undefined;
   readonly collectRunnerBilling: boolean;
+  readonly actionsMonthlyBudgetUsd: number | undefined;
+  readonly orgVariablePrefixes: readonly string[] | undefined;
+  readonly failoverWorkflow: string | undefined;
+  readonly failoverRepository: string | undefined;
+  readonly failoverTargetTiers: readonly string[] | undefined;
+  readonly failoverRollbackTier: string | undefined;
+  readonly ccarUrl: string | undefined;
   readonly resolveCollection: () => ReturnType<typeof resolveCollectionConfig>;
   readonly log: (line: string) => void;
 }
@@ -82,6 +95,29 @@ function parseSinceOrThrow(since: string | undefined): number | null {
   } catch {
     throw new RangeError(`--since must be a valid ISO-8601 timestamp (got "${since}")`);
   }
+}
+
+function resolveObservabilityCliOptions(
+  values: ParsedCliValues,
+  fileConfig: ReturnType<typeof loadMonitorConfig>,
+) {
+  return {
+    actionsMonthlyBudgetUsd:
+      parsePositiveNumberFlag(values["actions-budget-usd"], "--actions-budget-usd") ??
+      fileConfig.actionsMonthlyBudgetUsd,
+    orgVariablePrefixes: values["org-var-prefix"]?.length
+      ? collectUniqueStrings(values["org-var-prefix"])
+      : fileConfig.orgVariablePrefixes,
+    failoverWorkflow: values["failover-workflow"]?.trim() || fileConfig.failoverWorkflow,
+    failoverRepository: values["failover-repo"]?.trim() || fileConfig.failoverRepository,
+    failoverTargetTiers: values["failover-tier"]?.length
+      ? collectUniqueStrings(values["failover-tier"])
+      : fileConfig.failoverTargetTiers,
+    failoverRollbackTier: values["rollback-tier"]?.trim() || fileConfig.failoverRollbackTier,
+    ccarUrl: values["ccar-url"]?.trim()
+      ? validateLoopbackCcarUrl(values["ccar-url"])
+      : fileConfig.ccarUrl,
+  };
 }
 
 function buildCliContext(values: ParsedCliValues, runtime: RunCliRuntime): CliExecutionContext {
@@ -125,6 +161,7 @@ function buildCliContext(values: ParsedCliValues, runtime: RunCliRuntime): CliEx
       runtime.env ?? process.env,
       fileConfig.collectRunnerBilling,
     ),
+    ...resolveObservabilityCliOptions(values, fileConfig),
     resolveCollection: () =>
       resolveCollectionConfig(values, runtime.env ?? process.env, fileConfig),
     log,
@@ -238,6 +275,13 @@ function buildLiveServerSharedOptions(ctx: CliExecutionContext) {
       fetchImpl: ctx.runtime.fetchImpl,
       token: ctx.runtime.token,
       collectRunnerBilling: ctx.collectRunnerBilling || undefined,
+      actionsMonthlyBudgetUsd: ctx.actionsMonthlyBudgetUsd,
+      orgVariablePrefixes: ctx.orgVariablePrefixes,
+      failoverWorkflow: ctx.failoverWorkflow,
+      failoverRepository: ctx.failoverRepository,
+      failoverTargetTiers: ctx.failoverTargetTiers,
+      failoverRollbackTier: ctx.failoverRollbackTier,
+      ccarUrl: ctx.ccarUrl,
       cacheFilePath: ctx.runtime.cacheFilePath,
       lifecycleEventsPath: ctx.values["events-file"] || undefined,
       runArtifactsDir: ctx.values["artifacts-dir"] || undefined,

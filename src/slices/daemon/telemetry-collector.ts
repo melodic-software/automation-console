@@ -26,6 +26,7 @@ import {
   DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
 } from "./artifact-pagination.ts";
 import { collectCoveredCiHoldKeys, enrichArtifactRecordsWithRunTiming } from "./artifact-timing.ts";
+import { enrichResourceSpansRepo } from "./artifact-zip-telemetry.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import { createConcurrencyWindowTracker } from "./concurrency-window.ts";
 import {
@@ -297,7 +298,8 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       runTimingById,
       setCachedArtifact,
     );
-    const enriched = enrichArtifactRecordsWithRunTiming(artifactData.records, runTimingById);
+    const attributed = artifactData.records.map((rec) => enrichResourceSpansRepo(rec, repoKey));
+    const enriched = enrichArtifactRecordsWithRunTiming(attributed, runTimingById);
     const devexPrEvents = enrichPrEventsWithDevExSignals({
       prEvents,
       rawRuns,
