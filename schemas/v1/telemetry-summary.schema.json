@@ -77,14 +77,12 @@
         "mergedDeployments",
         "deploymentFrequencyPerDay",
         "leadTimeMedianMs",
-        "changeFailureRate",
         "mttrMedianMs"
       ],
       "properties": {
         "mergedDeployments": { "type": "integer", "minimum": 0 },
         "deploymentFrequencyPerDay": { "type": "number", "minimum": 0 },
         "leadTimeMedianMs": { "type": "number", "minimum": 0 },
-        "changeFailureRate": { "type": "number", "minimum": 0, "maximum": 1 },
         "mttrMedianMs": { "type": "number", "minimum": 0 }
       }
     },
@@ -204,7 +202,12 @@
     "devexLatency": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["pushToApprovalMs", "approvalToMergeMs", "mergeToReleaseMs", "pendingReleaseCount"],
+      "required": [
+        "pushToApprovalMs",
+        "approvalToMergeMs",
+        "mergeToReleaseMs",
+        "pendingReleaseCount"
+      ],
       "properties": {
         "pushToApprovalMs": { "$ref": "#/$defs/latencyPhaseStats" },
         "approvalToMergeMs": { "$ref": "#/$defs/latencyPhaseStats" },
@@ -215,7 +218,12 @@
     "reviewRounds": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["prCount", "reviewRoundsP50", "reviewRoundsP95", "maxReviewRounds"],
+      "required": [
+        "prCount",
+        "reviewRoundsP50",
+        "reviewRoundsP95",
+        "maxReviewRounds"
+      ],
       "properties": {
         "prCount": { "type": "integer", "minimum": 0 },
         "reviewRoundsP50": { "type": ["number", "null"], "minimum": 0 },
@@ -226,7 +234,13 @@
     "evalBaselines": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["recall", "precision", "baselinePass", "casesEvaluated", "lastRunAt"],
+      "required": [
+        "recall",
+        "precision",
+        "baselinePass",
+        "casesEvaluated",
+        "lastRunAt"
+      ],
       "properties": {
         "recall": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
         "precision": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },

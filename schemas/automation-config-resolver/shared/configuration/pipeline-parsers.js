@@ -1,0 +1,212 @@
+import { parseCodeqlChecksConfig, parsePrContractChecksConfig, } from "./codeql-pr-contract-parsers.js";
+import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
+import { parseMutationTestingConfig } from "./extension-stage-parsers.js";
+import { parseRatchetConfig } from "./ratchet-parsers.js";
+import { parseRunChecksConfig } from "./run-checks-parsers.js";
+import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.js";
+import { isPlainObject, readOptionalBoolean, readOptionalEnum, readOptionalString, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
+const CHECKS_KEYS = new Set([
+    "languages",
+    "tools",
+    "staticAnalysis",
+    "runChecks",
+    "codeql",
+    "prContract",
+    "affectedTestCommand",
+    "mutation",
+    "mutationTesting",
+    "ratchets",
+    "customChecks",
+    "statefulVerification",
+]);
+const EXECUTION_MODES = new Set(["parallel", "sync"]);
+const STATEFUL_MODES = new Set(["tui", "web", "api"]);
+const TELEMETRY_SINKS = new Set(["step-summary", "jsonl-artifact", "otlp-http"]);
+function parseCustomChecks(raw, rejections) {
+    if (raw === undefined) {
+        return [];
+    }
+    if (!Array.isArray(raw)) {
+        rejections.push({
+            path: "checks.customChecks",
+            message: "Expected array of custom check objects",
+            code: "invalid-array",
+        });
+        return [];
+    }
+    const parsed = [];
+    for (let index = 0; index < raw.length; index += 1) {
+        const entry = raw[index];
+        const path = `checks.customChecks[${index}]`;
+        if (!isPlainObject(entry)) {
+            rejections.push({
+                path,
+                message: "Expected object",
+                code: "invalid-object",
+            });
+            continue;
+        }
+        const id = readOptionalString(entry, "id", path, rejections);
+        const command = readOptionalString(entry, "command", path, rejections);
+        const modeRaw = readOptionalString(entry, "mode", path, rejections);
+        const mode = modeRaw === "advisory" || modeRaw === "enforcing" ? modeRaw : undefined;
+        const paths = readOptionalStringArray(entry, "paths", path, rejections);
+        if (id !== undefined && command !== undefined) {
+            parsed.push({
+                id,
+                command,
+                ...(mode === undefined ? {} : { mode }),
+                ...(paths === undefined ? {} : { paths }),
+            });
+        }
+        else {
+            rejections.push({
+                path,
+                message: "Custom check requires non-empty id and command",
+                code: "missing-required-field",
+            });
+        }
+    }
+    return parsed;
+}
+function parseStatefulVerification(raw, rejections) {
+    if (raw === undefined) {
+        return undefined;
+    }
+    if (!isPlainObject(raw)) {
+        rejections.push({
+            path: "checks.statefulVerification",
+            message: "Expected statefulVerification object",
+            code: "invalid-object",
+        });
+        return undefined;
+    }
+    const command = readOptionalString(raw, "command", "checks.statefulVerification", rejections);
+    const modeRaw = readOptionalString(raw, "mode", "checks.statefulVerification", rejections);
+    const seedFlag = readOptionalString(raw, "seedFlag", "checks.statefulVerification", rejections);
+    if (modeRaw === undefined ||
+        !STATEFUL_MODES.has(modeRaw)) {
+        rejections.push({
+            path: "checks.statefulVerification.mode",
+            message: 'Expected mode to be "tui", "web", or "api"',
+            code: "invalid-enum",
+        });
+        return undefined;
+    }
+    if (command === undefined) {
+        rejections.push({
+            path: "checks.statefulVerification.command",
+            message: "statefulVerification requires non-empty command",
+            code: "missing-required-field",
+        });
+        return undefined;
+    }
+    return {
+        command,
+        mode: modeRaw,
+        ...(seedFlag === undefined ? {} : { seedFlag }),
+    };
+}
+export function parseChecksConfig(raw, rejections) {
+    const defaults = DEFAULT_AUTOMATION_CONFIG.checks;
+    if (raw === undefined) {
+        return defaults;
+    }
+    if (!isPlainObject(raw)) {
+        rejections.push({
+            path: "checks",
+            message: "Expected checks to be an object",
+            code: "invalid-object",
+        });
+        return defaults;
+    }
+    rejectUnknownKeys(raw, CHECKS_KEYS, "checks", rejections, "checks property");
+    const languages = readOptionalStringArray(raw, "languages", "checks", rejections) ??
+        defaults.languages;
+    const tools = readOptionalStringArray(raw, "tools", "checks", rejections) ??
+        defaults.tools;
+    const staticAnalysis = parseStaticAnalysisChecksConfig(raw.staticAnalysis, rejections);
+    const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
+    const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
+    const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
+    const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
+    const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
+    const mutationTesting = parseMutationTestingConfig(raw.mutationTesting, "checks.mutationTesting", rejections, mutation);
+    const ratchets = parseRatchetConfig(raw.ratchets, rejections);
+    const customChecks = parseCustomChecks(raw.customChecks, rejections);
+    const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
+    return {
+        languages,
+        tools,
+        ...(staticAnalysis === undefined ? {} : { staticAnalysis }),
+        ...(runChecks === undefined ? {} : { runChecks }),
+        ...(codeql === undefined ? {} : { codeql }),
+        ...(prContract === undefined ? {} : { prContract }),
+        ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
+        ...(mutation === undefined ? {} : { mutation }),
+        ...(mutationTesting === undefined ? {} : { mutationTesting }),
+        ratchets,
+        customChecks,
+        ...(statefulVerification === undefined ? {} : { statefulVerification }),
+    };
+}
+export function parseReviewersConfig(raw, rejections) {
+    const defaults = DEFAULT_AUTOMATION_CONFIG.reviewers;
+    if (raw === undefined) {
+        return defaults;
+    }
+    if (!isPlainObject(raw)) {
+        rejections.push({
+            path: "reviewers",
+            message: "Expected reviewers to be an object",
+            code: "invalid-object",
+        });
+        return defaults;
+    }
+    const trustedBots = readOptionalStringArray(raw, "trustedBots", "reviewers", rejections) ??
+        defaults.trustedBots;
+    return { trustedBots };
+}
+export function parseTelemetryConfig(raw, rejections) {
+    const defaults = DEFAULT_AUTOMATION_CONFIG.telemetry;
+    if (raw === undefined) {
+        return defaults;
+    }
+    if (!isPlainObject(raw)) {
+        rejections.push({
+            path: "telemetry",
+            message: "Expected telemetry to be an object",
+            code: "invalid-object",
+        });
+        return defaults;
+    }
+    const otel = readOptionalBoolean(raw, "otel", "telemetry", rejections) ?? defaults.otel;
+    const stepSummary = readOptionalBoolean(raw, "stepSummary", "telemetry", rejections) ??
+        defaults.stepSummary;
+    const sink = readOptionalEnum(raw, "sink", "telemetry", {
+        allowed: TELEMETRY_SINKS,
+        message: 'Expected "step-summary", "jsonl-artifact", or "otlp-http"',
+    }, rejections) ?? defaults.sink;
+    return { otel, stepSummary, sink };
+}
+export function parsePipelineConfig(raw, rejections) {
+    const defaults = DEFAULT_AUTOMATION_CONFIG.pipeline;
+    if (raw === undefined) {
+        return defaults;
+    }
+    if (!isPlainObject(raw)) {
+        rejections.push({
+            path: "pipeline",
+            message: "Expected pipeline to be an object",
+            code: "invalid-object",
+        });
+        return defaults;
+    }
+    const executionMode = readOptionalEnum(raw, "executionMode", "pipeline", { allowed: EXECUTION_MODES, message: 'Expected "parallel" or "sync"' }, rejections) ?? defaults.executionMode;
+    const stageOrder = readOptionalStringArray(raw, "stageOrder", "pipeline", rejections) ??
+        defaults.stageOrder;
+    return {
+        executionMode,
+        stageOrder,
+    };
+}

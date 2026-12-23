@@ -47,6 +47,7 @@ export function resolveToolBinary(
   return binName;
 }
 
+const SOURCE_ROOTS = ["bin", "scripts", "src", "test"];
 const BIOME_BIN = resolveToolBinary("biome");
 const LOCAL_KNIP_BIN = resolveToolBinary("knip");
 const BOOLEAN_LITERAL_PATTERN =
@@ -192,8 +193,14 @@ function runBiomeCi(files: readonly string[]): CheckStepResult {
   };
 }
 
+export function selectComplexityTargets(files: readonly string[]): readonly string[] {
+  return files.filter(
+    (f) => /\.(?:ts|mjs|js)$/u.test(f) && SOURCE_ROOTS.some((root) => f.startsWith(`${root}/`)),
+  );
+}
+
 function runBiomeComplexityDiff(files: readonly string[]): CheckStepResult {
-  const targets = files.filter((f) => /\.(?:ts|mjs|js)$/u.test(f));
+  const targets = selectComplexityTargets(files);
   if (targets.length === 0) {
     return { name: "biome-complexity-diff", status: "PASS", detail: "no changed code files" };
   }
@@ -222,10 +229,7 @@ function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepRe
     "--config-path=.github/standards/biome/biome-complexity.json",
     "--reporter=json",
     "--max-diagnostics=500",
-    "bin",
-    "scripts",
-    "src",
-    "test",
+    ...SOURCE_ROOTS,
   ]);
   const parsed = parseBiomeReport(res.output);
   if (!parsed) {

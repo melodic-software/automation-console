@@ -107,6 +107,7 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
   const hasPolicyFile = isExplicitTrue(r.hasPolicyFile);
   const outerLoop = deriveOuterLoopAdoption({
     enabledStages,
+    explicitEnabledStages,
     declaredCapabilities,
     ...(discoveredWorkflows ? { discoveredWorkflows } : {}),
     hasPolicyFile,

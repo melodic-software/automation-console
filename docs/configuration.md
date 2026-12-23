@@ -53,9 +53,9 @@ Steps 2 to 5 apply only to `github.com` and `*.ghe.com`. For any other host, onl
 
 Write endpoints (`POST /api/hil/dispatch` and `POST /api/hil/signal`) fail closed unless repositories are explicitly allowlisted with `--hil-repo <owner/repo>` (repeatable). Every mutation requires same-origin loopback headers plus the per-session `X-Console-Token` from `GET /api/session`.
 
-## Vendored JSON Schemas
+## Vendored Contracts
 
-Upstream schemas live in `schemas/v1/*.schema.json`. Check or synchronize them against a local `ci-workflows` checkout:
+`ci-workflows` owns every file under `schemas/`: `v1/*.schema.json`, and `automation-config-resolver/`, its `automation.json` parser compiled to JavaScript. Change them there, then synchronize from a checkout of its `main` (needs `npm ci --ignore-scripts`):
 
 ```bash
 npm run schemas:check -- --source /path/to/ci-workflows

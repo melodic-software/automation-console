@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/melodic-software/automation-console/main/schemas/v1/eval-summary.schema.json",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/eval-summary.schema.json",
   "title": "Eval Review Pipeline Summary v1 (eval-summary.v1.json)",
-  "description": "Outcome eval baseline artifact emitted by eval-review-pipeline and ingested by automation-console.",
+  "description": "Outcome eval baseline artifact emitted by the eval-review-pipeline stage.",
   "type": "object",
   "additionalProperties": true,
   "required": [

@@ -23,6 +23,7 @@ export function attachLiveMetadataToConvention(
   const hasPolicyFile = Boolean(existing.hasPolicyFile || meta.hasPolicyFile);
   const outerLoop = deriveOuterLoopAdoption({
     enabledStages: existing.enabledStages,
+    explicitEnabledStages: existing.explicitEnabledStages,
     declaredCapabilities: existing.declaredCapabilities,
     discoveredWorkflows: meta.workflows,
     hasPolicyFile,

@@ -10,6 +10,7 @@ const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
 const SLICES_ROOT = path.join(SRC_ROOT, "slices");
 const SHARED_ROOT = path.join(SRC_ROOT, "shared");
+const SYNCED_ROOT = path.join(PKG_ROOT, "schemas");
 const TEST_ROOT = path.join(PKG_ROOT, "test");
 const FORBIDDEN_CORE_PACKAGE = ["@melodic-software", "automation-core"].join("/");
 const FORBIDDEN_LOADER_HOOK_RE = new RegExp(`\\b${["register", "Hooks"].join("")}\\b`, "u");
@@ -193,8 +194,8 @@ function checkCrossPackageImports(dir: string): void {
   }
 }
 
-test("Rule 1: shared/ never imports from slices/, and pure slices stay zero-I/O", () => {
-  for (const file of walkFiles(SHARED_ROOT)) {
+test("Rule 1: shared/ and schemas/ never import from slices/, and pure slices stay zero-I/O", () => {
+  for (const file of [...walkFiles(SHARED_ROOT), ...walkFiles(SYNCED_ROOT)]) {
     const relFile = path.relative(SRC_ROOT, file);
     for (const spec of extractImports(readFileSync(file, "utf8"))) {
       const resolved = resolveRelativeImport(file, spec);

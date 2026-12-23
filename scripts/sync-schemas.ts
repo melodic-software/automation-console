@@ -1,209 +1,181 @@
 #!/usr/bin/env node
-/**
- * Sync and parity-check vendored `schemas/v1/*.schema.json` against an explicit
- * upstream `--source <dir>` (for example a `ci-workflows` checkout).
- */
-
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 
 import { errorMessage } from "../src/shared/guards.ts";
 
-export interface SyncSchemasResult {
-  readonly ok: boolean;
-  readonly mode: "check" | "sync";
-  readonly sourceDir: string;
-  readonly targetDir: string;
-  readonly synced: readonly string[];
-  readonly removed: readonly string[];
-  readonly drifted: readonly string[];
-  readonly unchanged: readonly string[];
+type TextFiles = ReadonlyMap<string, string>;
+
+interface Mirror {
+  readonly target: string;
+  readonly upstream: TextFiles;
 }
 
-interface ParsedCliOptions {
-  readonly mode: "check" | "sync" | "help";
-  readonly sourceDir?: string | undefined;
-}
+const PACKAGE_ROOT = path.resolve(import.meta.dirname, "..");
+const SCHEMAS_DIR = "schemas/v1";
+const RESOLVER_DIR = "schemas/automation-config-resolver";
+const RESOLVER_SOURCE_DIR = "packages/automation-core/src";
+const RESOLVER_ENTRY = "shared/configuration/index.ts";
+const SHARED_ALIAS_RE = /(["'])#shared\//gu;
 
-const HELP_TEXT =
-  "Usage: node scripts/sync-schemas.ts (--check | --sync) --source <dir>\n\n" +
-  "Pass --source pointing to an upstream ci-workflows checkout or its schemas/v1 directory.\n";
+const HELP_TEXT = `Usage: node scripts/sync-schemas.ts (--check | --sync) --source <ci-workflows checkout>
 
-function listSchemaFiles(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".schema.json"))
-    .map((entry) => entry.name)
-    .sort();
-}
+Compares or replaces ${SCHEMAS_DIR} and ${RESOLVER_DIR} with what the checkout holds.
+`;
 
-function resolveSchemaSourceDir(sourceInput: string | undefined): string {
-  if (!sourceInput) {
-    throw new Error(
-      "Missing required --source <dir>. Point --source to a ci-workflows checkout or its schemas/v1 directory.",
-    );
-  }
-  const resolved = path.resolve(sourceInput);
-  const nested = path.join(resolved, "schemas", "v1");
-  return existsSync(path.join(nested, "automation.schema.json")) ? nested : resolved;
-}
+const SYNC_ADVICE = `Fix: run \`npm ci --ignore-scripts\` and \`npm run schemas:sync -- --source <ci-workflows checkout at main>\`, make \`npm run check\` pass, and commit the result.
+Not a fix: editing the listed files here, or removing them from this check.
+`;
 
-function syncSourceSchemaFiles(
-  sourceFiles: readonly string[],
-  sourceDir: string,
-  targetDir: string,
-  mode: "check" | "sync",
-): { synced: string[]; drifted: string[]; unchanged: string[] } {
-  const synced: string[] = [];
-  const drifted: string[] = [];
-  const unchanged: string[] = [];
-  for (const name of sourceFiles) {
-    const srcContent = readFileSync(path.join(sourceDir, name), "utf8");
-    const dstPath = path.join(targetDir, name);
-    const dstContent = existsSync(dstPath) ? readFileSync(dstPath, "utf8") : null;
-    if (dstContent === srcContent) {
-      unchanged.push(name);
-    } else if (mode === "sync") {
-      writeFileSync(dstPath, srcContent, "utf8");
-      synced.push(name);
-    } else {
-      drifted.push(name);
-    }
-  }
-  return { synced, drifted, unchanged };
-}
-
-/**
- * Compare or synchronize `*.schema.json` files between an explicit upstream
- * `sourceDir` and this package's vendored `schemas/v1/`.
- */
-export function runSchemaSync(options: {
-  readonly mode: "check" | "sync";
-  readonly packageRoot?: string | undefined;
-  readonly sourceDir?: string | undefined;
-}): SyncSchemasResult {
-  const pkgRoot = path.resolve(options.packageRoot ?? path.resolve(import.meta.dirname, ".."));
-  const sourceDir = resolveSchemaSourceDir(options.sourceDir);
-  const targetDir = path.join(pkgRoot, "schemas", "v1");
-  const sourceFiles = listSchemaFiles(sourceDir);
-  if (sourceFiles.length === 0) {
-    throw new Error(`No *.schema.json files found in ${sourceDir}`);
-  }
-
-  if (options.mode === "sync") mkdirSync(targetDir, { recursive: true });
-  const { synced, drifted, unchanged } = syncSourceSchemaFiles(
-    sourceFiles,
-    sourceDir,
-    targetDir,
-    options.mode,
+export function readTextFiles(dir: string): TextFiles {
+  if (!existsSync(dir)) return new Map();
+  return new Map(
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.join(entry.parentPath, entry.name))
+      .map((file) => [path.relative(dir, file).replaceAll("\\", "/"), readFileSync(file, "utf8")]),
   );
-  const sourceSet = new Set(sourceFiles);
-  const removed: string[] = [];
-  for (const name of listSchemaFiles(targetDir)) {
-    if (sourceSet.has(name)) continue;
-    if (options.mode === "sync") {
-      rmSync(path.join(targetDir, name));
-      removed.push(name);
-    } else {
-      drifted.push(`extra:${name}`);
+}
+
+export function findDrift(dir: string, upstream: TextFiles): readonly string[] {
+  const local = readTextFiles(dir);
+  const names = new Set([...local.keys(), ...upstream.keys()]);
+  return [...names]
+    .filter((name) => local.get(name) !== upstream.get(name))
+    .sort((a, b) => a.localeCompare(b));
+}
+
+export function replaceFiles(dir: string, files: TextFiles): void {
+  rmSync(dir, { recursive: true, force: true });
+  for (const [name, text] of files) {
+    const file = path.join(dir, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text, "utf8");
+  }
+}
+
+function resolveSharedAlias(name: string, text: string): string {
+  const toShared = path.posix.relative(path.posix.dirname(name), "shared");
+  return text.replaceAll(SHARED_ALIAS_RE, `$1${toShared}/`);
+}
+
+function stageResolverSources(sourceDir: string, stageDir: string): void {
+  cpSync(sourceDir, stageDir, { recursive: true });
+  for (const [name, text] of readTextFiles(stageDir)) {
+    if (name.endsWith(".ts")) {
+      writeFileSync(path.join(stageDir, name), resolveSharedAlias(name, text), "utf8");
     }
   }
-
-  return Object.freeze({
-    ok: drifted.length === 0,
-    mode: options.mode,
-    sourceDir,
-    targetDir,
-    synced: Object.freeze(synced),
-    removed: Object.freeze(removed),
-    drifted: Object.freeze(drifted),
-    unchanged: Object.freeze(unchanged),
-  });
 }
 
-function readSourceArg(argv: readonly string[], index: number): { value: string; nextIdx: number } {
-  const arg = argv[index] ?? "";
-  if (arg === "--source") {
-    const next = argv[index + 1];
-    if (!next || next.startsWith("-")) throw new RangeError("--source requires a directory path");
-    return { value: next, nextIdx: index + 1 };
-  }
-  const value = arg.slice("--source=".length);
-  if (!value) throw new RangeError("--source requires a directory path");
-  return { value, nextIdx: index };
-}
-
-function parseCliOptions(argv: readonly string[]): ParsedCliOptions {
-  const state = { hasCheck: false, hasSync: false, sourceDir: undefined as string | undefined };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i] ?? "";
-    if (arg === "--help" || arg === "-h") return { mode: "help" };
-    i = applyCliOption(argv, i, arg, state);
-  }
-  if (state.hasCheck && state.hasSync) {
-    throw new RangeError("Pass either --check or --sync, not both");
-  }
-  if (!state.hasCheck && !state.hasSync) throw new RangeError("Expected --check or --sync");
-  return { mode: state.hasSync ? "sync" : "check", sourceDir: state.sourceDir };
-}
-
-function applyCliOption(
-  argv: readonly string[],
-  index: number,
-  arg: string,
-  state: { hasCheck: boolean; hasSync: boolean; sourceDir: string | undefined },
-): number {
-  if (arg === "--check") {
-    state.hasCheck = true;
-    return index;
-  }
-  if (arg === "--sync") {
-    state.hasSync = true;
-    return index;
-  }
-  if (arg === "--source" || arg.startsWith("--source=")) {
-    const parsed = readSourceArg(argv, index);
-    state.sourceDir = parsed.value;
-    return parsed.nextIdx;
-  }
-  throw new RangeError(`Unknown option: ${arg}`);
-}
-
-function runCliEntry(argv: readonly string[]): void {
-  let parsed: ParsedCliOptions;
+function compileResolver(checkout: string): TextFiles {
+  const workDir = mkdtempSync(path.join(tmpdir(), "automation-config-resolver-"));
   try {
-    parsed = parseCliOptions(argv);
-  } catch (error) {
-    process.stderr.write(`${errorMessage(error)}\n${HELP_TEXT}`);
-    process.exitCode = 2;
+    stageResolverSources(path.join(checkout, RESOLVER_SOURCE_DIR), path.join(workDir, "src"));
+    const tsconfig = {
+      compilerOptions: {
+        target: "ES2024",
+        module: "NodeNext",
+        rewriteRelativeImportExtensions: true,
+        verbatimModuleSyntax: true,
+        resolveJsonModule: true,
+        strict: true,
+        noUncheckedIndexedAccess: true,
+        exactOptionalPropertyTypes: true,
+        declaration: true,
+        removeComments: true,
+        newLine: "lf",
+        rootDir: "src",
+        outDir: "out",
+        types: [],
+      },
+      files: [`src/${RESOLVER_ENTRY}`],
+    };
+    writeFileSync(path.join(workDir, "package.json"), '{"type":"module"}\n', "utf8");
+    writeFileSync(path.join(workDir, "tsconfig.json"), JSON.stringify(tsconfig), "utf8");
+    execFileSync(
+      process.execPath,
+      [path.join(PACKAGE_ROOT, "node_modules", "typescript", "bin", "tsc"), "-p", workDir],
+      { stdio: ["ignore", "inherit", "inherit"] },
+    );
+    return readTextFiles(path.join(workDir, "out"));
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+function readMirrors(checkout: string): readonly Mirror[] {
+  for (const required of [SCHEMAS_DIR, RESOLVER_SOURCE_DIR]) {
+    if (!existsSync(path.join(checkout, required))) {
+      throw new Error(
+        `${checkout} has no ${required}. Pass --source a checkout of the ci-workflows repository.`,
+      );
+    }
+  }
+  return [
+    { target: SCHEMAS_DIR, upstream: readTextFiles(path.join(checkout, SCHEMAS_DIR)) },
+    { target: RESOLVER_DIR, upstream: compileResolver(checkout) },
+  ];
+}
+
+function checkMirrors(mirrors: readonly Mirror[]): void {
+  const drifted = mirrors.flatMap(({ target, upstream }) =>
+    findDrift(path.join(PACKAGE_ROOT, target), upstream).map((name) => `${target}/${name}`),
+  );
+  if (drifted.length === 0) {
+    process.stdout.write("Vendored contracts match the ci-workflows checkout.\n");
     return;
   }
-  if (parsed.mode === "help") {
+  const lines = drifted.map((file) => `${file}: differs from the ci-workflows checkout\n`);
+  process.stderr.write(`${lines.join("")}${SYNC_ADVICE}`);
+  process.exitCode = 1;
+}
+
+function syncMirrors(mirrors: readonly Mirror[]): void {
+  for (const { target, upstream } of mirrors) {
+    replaceFiles(path.join(PACKAGE_ROOT, target), upstream);
+    process.stdout.write(`${target}: wrote ${upstream.size} files\n`);
+  }
+}
+
+function main(): void {
+  const { values } = parseArgs({
+    options: {
+      check: { type: "boolean", default: false },
+      sync: { type: "boolean", default: false },
+      source: { type: "string" },
+      help: { type: "boolean", short: "h", default: false },
+    },
+  });
+  if (values.help) {
     process.stdout.write(HELP_TEXT);
     return;
   }
-  try {
-    const result = runSchemaSync({ mode: parsed.mode, sourceDir: parsed.sourceDir });
-    if (parsed.mode === "check") {
-      if (result.ok) {
-        process.stdout.write(`schemas/v1 in sync (${result.unchanged.length} file(s))\n`);
-      } else {
-        process.stderr.write(`schemas/v1 out of sync: ${result.drifted.join(", ")}\n`);
-        process.exitCode = 1;
-      }
-    } else {
-      process.stdout.write(
-        `schemas/v1 synced: ${result.synced.length} updated, ${result.removed.length} removed, ${result.unchanged.length} unchanged\n`,
-      );
-    }
-  } catch (error) {
-    process.stderr.write(`sync-schemas: ${errorMessage(error)}\n`);
-    process.exitCode = 1;
-  }
+  if (values.check === values.sync || !values.source) throw new RangeError(HELP_TEXT);
+  const mirrors = readMirrors(path.resolve(values.source));
+  if (values.check) checkMirrors(mirrors);
+  else syncMirrors(mirrors);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  runCliEntry(process.argv.slice(2));
+  try {
+    main();
+  } catch (error) {
+    process.stderr.write(`${errorMessage(error)}\n`);
+    process.exitCode = 2;
+  }
 }

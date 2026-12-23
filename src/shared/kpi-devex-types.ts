@@ -218,6 +218,7 @@ function hasPolicyConfig(rawConfig: Record<string, unknown> | null | undefined):
 
 interface DeriveOuterLoopInput {
   readonly enabledStages?: readonly string[] | undefined;
+  readonly explicitEnabledStages?: readonly string[] | undefined;
   readonly declaredCapabilities?: readonly string[] | undefined;
   readonly discoveredWorkflows?: readonly { readonly stem: string; readonly state: string }[];
   readonly rawConfig?: Record<string, unknown> | null | undefined;
@@ -231,6 +232,9 @@ interface DeriveOuterLoopInput {
  */
 export function deriveOuterLoopAdoption(input: DeriveOuterLoopInput): RepoOuterLoopAdoption {
   const stageSet = new Set((input.enabledStages ?? []).map((s) => s.trim().toLowerCase()));
+  const declaredStageSet = new Set(
+    (input.explicitEnabledStages ?? input.enabledStages ?? []).map((s) => s.trim().toLowerCase()),
+  );
   const capSet = new Set((input.declaredCapabilities ?? []).map((s) => s.trim().toLowerCase()));
   const activeStems = new Set(
     (input.discoveredWorkflows ?? [])
@@ -260,7 +264,7 @@ export function deriveOuterLoopAdoption(input: DeriveOuterLoopInput): RepoOuterL
   );
   const telemetrySchedule = Boolean(
     input.existing?.telemetrySchedule ||
-      stageSet.has("telemetry-analysis") ||
+      declaredStageSet.has("telemetry-analysis") ||
       capSet.has("analyze-telemetry") ||
       hasStem(TELEMETRY_WORKFLOW_STEMS),
   );
@@ -282,6 +286,7 @@ export function summarizeOuterLoopAdoption(
   conventions: readonly {
     readonly repository: string;
     readonly enabledStages: readonly string[];
+    readonly explicitEnabledStages?: readonly string[];
     readonly declaredCapabilities?: readonly string[];
     readonly discoveredWorkflows?: readonly { readonly stem: string; readonly state: string }[];
     readonly hasPolicyFile?: boolean;
@@ -298,6 +303,7 @@ export function summarizeOuterLoopAdoption(
   for (const conv of conventions) {
     const flags = deriveOuterLoopAdoption({
       enabledStages: conv.enabledStages,
+      explicitEnabledStages: conv.explicitEnabledStages,
       declaredCapabilities: conv.declaredCapabilities,
       ...(conv.discoveredWorkflows ? { discoveredWorkflows: conv.discoveredWorkflows } : {}),
       hasPolicyFile: conv.hasPolicyFile,

@@ -6,8 +6,10 @@
 
 import {
   DEFAULT_CONFIG_PATH,
+  DEFAULT_STAGE_ROUTING,
   inferWorkTypeForStage,
   loadConfig,
+  normalizeStageKey,
   type ResolvedAutomationConfig,
 } from "../../shared/contracts/index.ts";
 import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
@@ -161,13 +163,34 @@ function extractLenientSummary(
   });
 }
 
-function stageNames(
-  stages: Readonly<Record<string, { readonly enabled: boolean }>>,
-  enabled: boolean,
-): string[] {
-  return Object.entries(stages)
-    .filter(([, cfg]) => Boolean(cfg.enabled) === enabled)
-    .map(([name]) => name);
+function readDeclaredStages(raw: Record<string, unknown> | null): ReadonlySet<string> {
+  const stages = asObj(raw?.stages);
+  const executionStages = asObj(asObj(raw?.execution)?.stages);
+  return new Set(Object.keys({ ...executionStages, ...stages }).map(normalizeStageKey));
+}
+
+function isAliasOfDefaultStage(stage: string): boolean {
+  const routing = DEFAULT_STAGE_ROUTING[stage];
+  if (!routing) return false;
+  return (
+    Object.entries(DEFAULT_STAGE_ROUTING).find(([, other]) => other === routing)?.[0] !== stage
+  );
+}
+
+function partitionStages(
+  stages: ResolvedAutomationConfig["stages"],
+  declaredStages: ReadonlySet<string>,
+): {
+  readonly enabledStages: readonly string[];
+  readonly disabledStages: readonly string[];
+} {
+  const names = Object.keys(stages).filter(
+    (name) => declaredStages.has(name) || !isAliasOfDefaultStage(name),
+  );
+  return {
+    enabledStages: Object.freeze(names.filter((name) => stages[name]?.enabled)),
+    disabledStages: Object.freeze(names.filter((name) => !stages[name]?.enabled)),
+  };
 }
 
 /**
@@ -218,11 +241,13 @@ export function summarizeAutomationConfig(
       sourcePath: configPath,
       strict: false,
     });
-    const enabledStages = stageNames(resolved.stages, true);
-    const disabledStages = stageNames(resolved.stages, false);
-    const explicitEnabledStages = stageNames(resolved.explicitStages, true);
-    const explicitDisabledStages = stageNames(resolved.explicitStages, false);
-    const declaredCapabilities = Object.keys(resolved.capabilities);
+    const declaredStages = readDeclaredStages(parsedRaw);
+    const { enabledStages, disabledStages } = partitionStages(resolved.stages, declaredStages);
+    const explicitEnabledStages = Object.freeze(
+      enabledStages.filter((stage) => declaredStages.has(stage)),
+    );
+    const workStatusField = readTrimmedStr(asObj(parsedRaw?.workTracking)?.statusField);
+    const declaredCapabilities = Object.keys(asObj(parsedRaw?.capabilities) ?? {});
 
     return Object.freeze({
       summary: Object.freeze({
@@ -230,17 +255,20 @@ export function summarizeAutomationConfig(
         hasAutomationConfig: true,
         configValid: true,
         configError: null,
-        enabledStages: Object.freeze(enabledStages),
-        disabledStages: Object.freeze(disabledStages),
-        explicitEnabledStages: Object.freeze(explicitEnabledStages),
-        explicitDisabledStages: Object.freeze(explicitDisabledStages),
+        enabledStages,
+        disabledStages,
+        explicitEnabledStages,
+        explicitDisabledStages: Object.freeze(
+          disabledStages.filter((stage) => declaredStages.has(stage)),
+        ),
         ...(declaredCapabilities.length > 0
           ? { declaredCapabilities: Object.freeze(declaredCapabilities) }
           : {}),
-        workStatusField: resolved.workTracking.statusField,
+        ...(workStatusField ? { workStatusField } : {}),
         investigationBranchPrefix: resolved.investigation.branchPrefix,
         outerLoop: deriveOuterLoopAdoption({
           enabledStages,
+          explicitEnabledStages,
           declaredCapabilities,
           rawConfig: parsedRaw,
         }),
