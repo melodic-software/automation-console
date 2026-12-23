@@ -8,6 +8,7 @@ import {
 } from "./kpi-rollup-state.ts";
 import type { ComputedKpiRollup } from "./kpi-types.ts";
 import { maxOf, ratio, roundUsd } from "./kpi-types.ts";
+import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
 import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
 
 export { renderKpiRollupMarkdown };
@@ -43,6 +44,7 @@ export function computeKpiRollup(
     readonly perfBudgetMs?: number | undefined;
     readonly generatedAt?: string | undefined;
     readonly preReconciled?: boolean | undefined;
+    readonly perfBudgetEvents?: readonly Record<string, unknown>[] | undefined;
   } = {},
 ): ComputedKpiRollup {
   const perfBudgetMs = options.perfBudgetMs ?? DEFAULT_PERF_BUDGET_MS;
@@ -59,7 +61,11 @@ export function computeKpiRollup(
     }
   }
 
-  recordPerfBudgets(state, normalizedEvents, perfBudgetMs);
+  recordPerfBudgets(
+    state,
+    options.perfBudgetEvents ?? selectPerfBudgetEvents(normalizedEvents),
+    perfBudgetMs,
+  );
 
   const avgUtilization = ratio(
     state.slotUtilizations.reduce((a, b) => a + b, 0),

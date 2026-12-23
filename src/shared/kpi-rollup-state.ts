@@ -2,10 +2,9 @@ import { createDevExAccumulator } from "./kpi-devex-accumulator.ts";
 import { readNonNegFinite } from "./kpi-devex-evals.ts";
 import { createSpendBreakdownAccumulator } from "./kpi-spend-accumulator.ts";
 import type { KpiRunnerBillingSummary, KpiRunnerOsBilling } from "./kpi-types.ts";
-import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
 import { isSubscriptionIncludedCost } from "./telemetry-entity.ts";
 import { readCleanId } from "./telemetry-reconciler-merge.ts";
-import { asObj, readUsageFromSources } from "./telemetry-usage.ts";
+import { asObj, readEventRepository, readUsageFromSources } from "./telemetry-usage.ts";
 
 function nonNegNum(value: unknown): number {
   return readNonNegFinite(value) ?? 0;
@@ -20,8 +19,7 @@ function readFirstId(ev: Record<string, unknown>, keys: readonly string[]): stri
 }
 
 function readRepoPrefix(ev: Record<string, unknown>): string {
-  const raw = readFirstId(ev, ["repository", "repo"]);
-  return raw !== "" && raw.toLowerCase() !== "unknown" ? raw : "";
+  return readEventRepository(ev) ?? "";
 }
 
 function readEventUsage(ev: Record<string, unknown>) {
@@ -333,10 +331,10 @@ export function recordAuxiliaryEvent(state: RollupState, ev: Record<string, unkn
 
 export function recordPerfBudgets(
   state: RollupState,
-  normalizedEvents: readonly Record<string, unknown>[],
+  perfBudgetEvents: readonly Record<string, unknown>[],
   perfBudgetMs: number,
 ): void {
-  for (const ev of selectPerfBudgetEvents(normalizedEvents)) {
+  for (const ev of perfBudgetEvents) {
     const kind = typeof ev.kind === "string" ? ev.kind : "";
     if (kind === "perf-check") {
       const duration = nonNegNum(ev.durationMs);

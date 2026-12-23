@@ -651,3 +651,24 @@ test("exact-span enrichment excludes that outcome from absorbing a second distin
   assert.equal(rollup.spendByLane[0]?.costUsd, 0.8);
   assert.equal(rollup.spendByLane[0]?.runs, 1);
 });
+
+test("computeKpiRollup reads repo when repository is empty or unknown", () => {
+  const maxTurnsRun = (runId: string, repository: string) => ({
+    kind: "lane-outcome",
+    lane: "code-review",
+    outcome: "failure",
+    stopReason: "max_turns",
+    costUsd: 1,
+    runId,
+    repository,
+    repo: "acme/api",
+  });
+  const rollup = computeKpiRollup(
+    [maxTurnsRun("1", "acme/api"), maxTurnsRun("2", ""), maxTurnsRun("3", "unknown")],
+    { generatedAt: "2026-12-23T10:00:00Z" },
+  );
+
+  assert.deepEqual(rollup.wasteSummary.maxTurnsByRepo, {
+    "acme/api": { count: 3, costUsd: 3 },
+  });
+});

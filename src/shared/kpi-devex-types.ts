@@ -1,3 +1,5 @@
+import { asObj } from "./telemetry-usage.ts";
+
 export interface KpiLatencyPhaseStats {
   readonly count: number;
   readonly p50Ms: number | null;
@@ -166,24 +168,18 @@ const TELEMETRY_WORKFLOW_STEMS = new Set([
   "analyze-telemetry",
 ]);
 
-function asPlainObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function readIncrementalFlag(
   rawConfig: Record<string, unknown> | null | undefined,
 ): boolean | undefined {
   if (!rawConfig) return undefined;
-  const stages = asPlainObj(rawConfig.stages);
-  const codeReview = asPlainObj(stages?.["code-review"]);
-  const stageInc = asPlainObj(codeReview?.incremental);
+  const stages = asObj(rawConfig.stages);
+  const codeReview = asObj(stages?.["code-review"]);
+  const stageInc = asObj(codeReview?.incremental);
   if (typeof stageInc?.enabled === "boolean") return stageInc.enabled;
-  const execution = asPlainObj(rawConfig.execution);
-  const execStages = asPlainObj(execution?.stages);
-  const execReview = asPlainObj(execStages?.["code-review"]);
-  const execInc = asPlainObj(execReview?.incremental);
+  const execution = asObj(rawConfig.execution);
+  const execStages = asObj(execution?.stages);
+  const execReview = asObj(execStages?.["code-review"]);
+  const execInc = asObj(execReview?.incremental);
   if (typeof execInc?.enabled === "boolean") return execInc.enabled;
   return undefined;
 }
@@ -228,13 +224,10 @@ export function deriveOuterLoopAdoption(input: DeriveOuterLoopInput): RepoOuterL
   );
   const hasStem = (set: ReadonlySet<string>) => [...set].some((stem) => activeStems.has(stem));
 
-  const explicitInc = readIncrementalFlag(input.rawConfig);
   const incremental =
-    explicitInc === undefined
-      ? typeof input.existing?.incremental === "boolean"
-        ? input.existing.incremental
-        : stageSet.has("incremental-review") || stageSet.has("code-review")
-      : explicitInc;
+    readIncrementalFlag(input.rawConfig) ??
+    input.existing?.incremental ??
+    (stageSet.has("incremental-review") || stageSet.has("code-review"));
   const unblock = resolveStageFlag({
     disabled: disabledSet.has("pull-request-unblocking"),
     existing: input.existing?.unblock,

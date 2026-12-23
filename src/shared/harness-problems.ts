@@ -1,5 +1,6 @@
 import type { DiscloseLimitsConfig } from "./contracts/telemetry-types.ts";
 import { optionalCount } from "./guards.ts";
+import { asObj } from "./telemetry-usage.ts";
 
 const MAX_HARNESS_PROBLEMS = 10;
 const MAX_HARNESS_PROBLEM_LENGTH = 300;
@@ -49,12 +50,6 @@ export interface ExtractedHarnessProblems {
   readonly count?: number | undefined;
 }
 
-function asPlainObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 export function normalizeHarnessProblemList(raw: unknown): readonly string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const cleaned: string[] = [];
@@ -73,7 +68,7 @@ export function normalizeHarnessProblemList(raw: unknown): readonly string[] | u
 }
 
 function normalizeDiscloseLimits(raw: unknown): DiscloseLimitsConfig | undefined {
-  const obj = asPlainObj(raw);
+  const obj = asObj(raw);
   if (!obj) return undefined;
   const maxTurns = typeof obj.maxTurns === "boolean" ? obj.maxTurns : undefined;
   const timeoutMs =
@@ -113,7 +108,7 @@ export function extractHarnessProblems(
 ): ExtractedHarnessProblems {
   if (!rec) return {};
   const direct = readProblemsFromSingleObj(rec);
-  const meta = asPlainObj(rec.dispatchMetadata);
+  const meta = asObj(rec.dispatchMetadata);
   if (!meta) return direct;
   const fromMeta = readProblemsFromSingleObj(meta);
   const entries =
@@ -137,7 +132,7 @@ export function extractDiscloseLimits(
   if (!rec) return undefined;
   const direct = normalizeDiscloseLimits(rec.discloseLimits ?? rec.disclose_limits);
   if (direct) return direct;
-  const meta = asPlainObj(rec.dispatchMetadata);
+  const meta = asObj(rec.dispatchMetadata);
   return meta ? normalizeDiscloseLimits(meta.discloseLimits ?? meta.disclose_limits) : undefined;
 }
 

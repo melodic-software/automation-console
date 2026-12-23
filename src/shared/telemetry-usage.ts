@@ -18,6 +18,14 @@ export function readTrimmedStr(...values: unknown[]): string | undefined {
   return undefined;
 }
 
+export function readEventRepository(ev: Record<string, unknown>): string | undefined {
+  for (const raw of [ev.repository, ev.repo]) {
+    const name = readTrimmedStr(raw);
+    if (name !== undefined && name.toLowerCase() !== "unknown") return name;
+  }
+  return undefined;
+}
+
 export function freezeCompactRecord(fields: Record<string, unknown>): Record<string, unknown> {
   return Object.freeze(compactObject(fields));
 }

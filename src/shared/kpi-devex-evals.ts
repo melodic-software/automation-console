@@ -6,6 +6,7 @@ import type {
   KpiRevertTrendBucket,
 } from "./kpi-devex-types.ts";
 import { ratio } from "./kpi-types.ts";
+import { readEventRepository } from "./telemetry-usage.ts";
 
 export interface RepoRevertBucket {
   totalMerges: number;
@@ -57,8 +58,7 @@ export function readTrimmed(value: unknown): string {
 }
 
 export function readRepoName(ev: Record<string, unknown>): string {
-  const raw = readTrimmed(ev.repository) || readTrimmed(ev.repo);
-  return raw && raw.toLowerCase() !== "unknown" ? raw : "unknown";
+  return readEventRepository(ev) ?? "unknown";
 }
 
 function extractEvalPayload(ev: Record<string, unknown>): Record<string, unknown> | null {

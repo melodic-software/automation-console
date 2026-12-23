@@ -1,5 +1,6 @@
 import { readLowerToken } from "./kpi-types.ts";
 import { isDeterministicCheckWorkflow } from "./taxonomy-resolver.ts";
+import { readEventRepository } from "./telemetry-usage.ts";
 
 const PERF_BUDGET_EVENT_KINDS = new Set(["perf-check", "workflow-run", "lane-outcome"]);
 
@@ -7,19 +8,6 @@ function normalizeRunIdKey(raw: unknown): string | null {
   if (raw === undefined || raw === null) return null;
   const text = String(raw).trim();
   return text === "" ? null : text;
-}
-
-function readEventRepository(ev: Record<string, unknown>): string | null {
-  for (const key of ["repository", "repo"] as const) {
-    const val = ev[key];
-    if (typeof val === "string") {
-      const trimmed = val.trim();
-      if (trimmed !== "" && trimmed.toLowerCase() !== "unknown") {
-        return trimmed;
-      }
-    }
-  }
-  return null;
 }
 
 function isChecksLaneOutcome(ev: Record<string, unknown>): boolean {
@@ -136,7 +124,7 @@ function scorePerfEvent(ev: Record<string, unknown> | undefined): number {
   return (
     (hasMeasurableDuration ? 8 : 0) +
     (hasPositiveDuration ? 4 : 0) +
-    (readEventRepository(ev) === null ? 0 : 2) +
+    (readEventRepository(ev) === undefined ? 0 : 2) +
     (typeof ev.url === "string" && ev.url.trim() !== "" ? 1 : 0)
   );
 }
@@ -204,7 +192,7 @@ function indexSingleRunCandidate(
 
   if (kind === "perf-check") {
     indexed.perfCheckRunKeys.add(runAttemptKey);
-    if (repo !== null) indexed.repoWorkflowRunKeys.add(runAttemptKey);
+    if (repo !== undefined) indexed.repoWorkflowRunKeys.add(runAttemptKey);
     recordBestCandidateIndex(
       indexed.bestPerfCheckIndexByKey,
       buildPerfCheckDedupeKey(runId, ev),
@@ -214,7 +202,7 @@ function indexSingleRunCandidate(
     );
     return;
   }
-  if (isDeterministicWorkflowRun(ev) && repo !== null) {
+  if (isDeterministicWorkflowRun(ev) && repo !== undefined) {
     indexed.repoWorkflowRunKeys.add(runAttemptKey);
     return;
   }

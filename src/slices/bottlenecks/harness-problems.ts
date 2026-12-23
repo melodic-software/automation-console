@@ -5,7 +5,7 @@ import {
   mergeHarnessProblemLists,
 } from "../../shared/harness-problems.ts";
 import { escapeTableCell } from "../../shared/ndjson-format.ts";
-import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
+import { readEventRepository, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
   BottleneckFinding,
   HarnessProblemEntry,
@@ -31,7 +31,7 @@ function toHarnessProblemRecord(ev: Record<string, unknown>): ParsedProblemRecor
   const problems = extracted.entries ?? [];
   const count = Math.max(problems.length, extracted.count ?? 0);
   if (count <= 0) return null;
-  const repository = readTrimmedStr(ev.repository) ?? readTrimmedStr(ev.repo) ?? "unknown";
+  const repository = readEventRepository(ev) ?? "unknown";
   const lane = readTrimmedStr(ev.lane);
   const stage = readTrimmedStr(ev.stage) ?? lane ?? "unknown";
   const laneKey = lane ?? stage;

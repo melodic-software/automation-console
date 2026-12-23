@@ -5,6 +5,7 @@ import {
   WORK_TYPES,
 } from "./domain-values.ts";
 import { sha256Hex } from "./sha256.ts";
+import { parseTraceparent } from "./telemetry-record-helpers.ts";
 import type {
   AutomationSpanAttributeInput,
   OtlpKeyValue,
@@ -15,11 +16,8 @@ import type {
   TraceContext,
 } from "./telemetry-types.ts";
 
-export {
-  parseAgentExecutionResult,
-  parseCanonicalTranscriptEvent,
-  parseLifecycleEvent,
-} from "./telemetry-records.ts";
+export { parseCanonicalTranscriptEvent, parseLifecycleEvent } from "./telemetry-records.ts";
+export { parseAgentExecutionResult } from "./telemetry-run-result.ts";
 export type {
   AutomationSpanAttributeInput,
   ChangeRef,
@@ -31,32 +29,11 @@ export type {
   TraceContext,
   WorkItemRef,
 } from "./telemetry-types.ts";
-export { sha256Hex };
+export { parseTraceparent, sha256Hex };
 
-const TRACEPARENT_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
 const CREDENTIAL_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
 export const SECRET_LIKE_PATTERN =
   /^(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|glpat-|npm_|hf_|AIza|AKIA|xox[baprs]-|eyJ|[0-9a-f]{40}$|[0-9a-f]{64}$)/iu;
-
-export function parseTraceparent(raw: unknown): TraceContext | null {
-  if (typeof raw !== "string") return null;
-  const normalized = raw.trim().toLowerCase();
-  const match = TRACEPARENT_PATTERN.exec(normalized);
-  if (match === null) return null;
-  const version = match[1] ?? "";
-  const traceId = match[2] ?? "";
-  const spanId = match[3] ?? "";
-  const traceFlags = match[4] ?? "";
-  if (version === "ff" || /^0{32}$/u.test(traceId) || /^0{16}$/u.test(spanId)) {
-    return null;
-  }
-  return Object.freeze({
-    traceId,
-    spanId,
-    traceFlags,
-    traceparent: `${version}-${traceId}-${spanId}-${traceFlags}`,
-  });
-}
 
 export function isValidTraceparent(raw: unknown): raw is string {
   return parseTraceparent(raw) !== null;

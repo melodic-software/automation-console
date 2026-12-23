@@ -14,7 +14,7 @@ import {
   type SpendRecordMetrics,
   sanitizeClosedTokenKey,
 } from "./kpi-types.ts";
-import { readTrimmedStr } from "./telemetry-usage.ts";
+import { readEventRepository, readTrimmedStr } from "./telemetry-usage.ts";
 
 interface MutableCategoryBucket {
   costUsd: number;
@@ -106,16 +106,6 @@ function readEventFlags(ev: Record<string, unknown>, metrics: SpendRecordMetrics
     isHandoff,
     hasMetrics,
   };
-}
-
-function readEventRepository(ev: Record<string, unknown>): string {
-  const raw =
-    typeof ev.repository === "string"
-      ? ev.repository.trim()
-      : typeof ev.repo === "string"
-        ? ev.repo.trim()
-        : "";
-  return raw !== "" && raw.toLowerCase() !== "unknown" ? raw : "";
 }
 
 function freezeCategory(bucket: MutableCategoryBucket): KpiCategorySpend {
@@ -264,7 +254,7 @@ export function createSpendBreakdownAccumulator() {
     maxTurnsCount += 1;
     maxTurnsCostUsd += costUsd;
     const repo = readEventRepository(ev);
-    if (repo === "") return;
+    if (repo === undefined) return;
     const repoBucket = maxTurnsByRepo.get(repo) ?? { count: 0, costUsd: 0 };
     repoBucket.count += 1;
     repoBucket.costUsd += costUsd;

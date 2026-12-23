@@ -37,17 +37,13 @@ export function parseUnixNanoMs(raw: unknown): number | null {
   if (typeof raw === "number") {
     if (!Number.isFinite(raw) || raw < 0) return null;
     const ms = Math.floor(raw / 1e6);
-    return Math.abs(ms) <= MAX_ECMA_TIME_MS ? ms : null;
+    return ms <= MAX_ECMA_TIME_MS ? ms : null;
   }
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!/^\d{1,25}$/u.test(trimmed)) return null;
-  try {
-    const ms = Number(BigInt(trimmed) / NANOS_PER_MS);
-    return Number.isFinite(ms) && Math.abs(ms) <= MAX_ECMA_TIME_MS ? ms : null;
-  } catch {
-    return null;
-  }
+  const ms = Number(BigInt(trimmed) / NANOS_PER_MS);
+  return ms <= MAX_ECMA_TIME_MS ? ms : null;
 }
 
 function extractSpanUsage(attrs: ReadonlyMap<string, OtlpAttrValue>): {
@@ -73,18 +69,9 @@ function extractSpanUsage(attrs: ReadonlyMap<string, OtlpAttrValue>): {
     "gen_ai.usage.reasoning_tokens",
     "automation.reasoning_tokens",
   );
-  const hasAnyGenAiUsage =
-    input !== undefined ||
-    output !== undefined ||
-    cacheRead !== undefined ||
-    cacheCreation !== undefined ||
-    reasoning !== undefined;
-  const hasPositiveTokens =
-    (input ?? 0) > 0 ||
-    (output ?? 0) > 0 ||
-    (cacheRead ?? 0) > 0 ||
-    (cacheCreation ?? 0) > 0 ||
-    (reasoning ?? 0) > 0;
+  const counts = [input, output, cacheRead, cacheCreation, reasoning];
+  const hasAnyGenAiUsage = counts.some((count) => count !== undefined);
+  const hasPositiveTokens = counts.some(hasPositiveValue);
   const usage = hasAnyGenAiUsage
     ? (freezeCompactRecord({
         input: input ?? 0,
@@ -128,8 +115,7 @@ function resolveSpanTiming(
       : spanDurationMs !== undefined && spanDurationMs > 0
         ? spanDurationMs
         : (attrDurationMs ?? spanDurationMs);
-  const recordedAt =
-    endMs !== null && Number.isFinite(endMs) ? new Date(endMs).toISOString() : undefined;
+  const recordedAt = endMs === null ? undefined : new Date(endMs).toISOString();
   return { durationMs, recordedAt };
 }
 

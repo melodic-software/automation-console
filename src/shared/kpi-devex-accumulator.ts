@@ -18,6 +18,7 @@ import {
   type KpiReviewRounds,
 } from "./kpi-devex-types.ts";
 import { maxOf } from "./kpi-types.ts";
+import { readCleanId } from "./telemetry-reconciler-merge.ts";
 
 type PercentileFn = (values: readonly number[], p: number) => number | null;
 
@@ -277,7 +278,7 @@ export function createDevExAccumulator() {
     const count = readSilentRevertCount(ev);
     if (count <= 0) return;
     const repo = readRepoName(ev);
-    const id = readTrimmed(ev.sha) || readTrimmed(ev.runId) || readTrimmed(ev.prNumber);
+    const id = readTrimmed(ev.sha) || readCleanId(ev.runId) || readCleanId(ev.prNumber);
     if (id) {
       const dedupeKey = `${repo}:${id}`;
       if (seenSilentRevertKeys.has(dedupeKey)) return;

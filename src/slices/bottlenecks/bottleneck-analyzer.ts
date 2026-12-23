@@ -1,6 +1,7 @@
 import { computeKpiRollup, renderKpiRollupMarkdown } from "../../shared/kpi-rollup.ts";
 import type { ComputedKpiRollup } from "../../shared/kpi-types.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
+import { selectPerfBudgetEvents } from "../../shared/perf-budget-dedupe.ts";
 import { reconcileTelemetryEvents } from "../../shared/telemetry-reconciler.ts";
 import { LEAD_TIME_HIGH_MS, LEAD_TIME_WARN_MS } from "../../shared/thresholds.ts";
 import type {
@@ -125,6 +126,7 @@ function readOptionalNonNegMs(value: unknown): number | null {
 function collectCoreKpiFindings(
   kpiRollup: ComputedKpiRollup,
   events: readonly Record<string, unknown>[],
+  perfBudgetEvents: readonly Record<string, unknown>[],
   findings: BottleneckFinding[],
   webBaseUrl: string | undefined,
 ): void {
@@ -174,12 +176,13 @@ function collectCoreKpiFindings(
       }),
     );
   }
-  collectSaturationAndRevertFindings(kpiRollup, events, findings, webBaseUrl);
+  collectSaturationAndRevertFindings(kpiRollup, events, perfBudgetEvents, findings, webBaseUrl);
 }
 
 function collectSaturationAndRevertFindings(
   kpiRollup: ComputedKpiRollup,
   events: readonly Record<string, unknown>[],
+  perfBudgetEvents: readonly Record<string, unknown>[],
   findings: BottleneckFinding[],
   webBaseUrl: string | undefined,
 ): void {
@@ -216,7 +219,11 @@ function collectSaturationAndRevertFindings(
   }
   if (kpiRollup.perfBudget.budgetBreaches > 0) {
     const threshold = kpiRollup.perfBudget.budgetMs;
-    const { repository, topOffenders } = extractPerfBudgetOffenders(events, threshold, webBaseUrl);
+    const { repository, topOffenders } = extractPerfBudgetOffenders(
+      perfBudgetEvents,
+      threshold,
+      webBaseUrl,
+    );
     const top = topOffenders[0];
     const slowestDetail = top
       ? ` (slowest: ${top.job} in ${top.repository} at ${Math.round(top.durationMs / 1000)}s)`
@@ -274,16 +281,18 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
   const observedAt = input.observedAt ?? new Date().toISOString();
   const rawEvents = input.events ?? [];
   const events = input.preReconciled ? rawEvents : reconcileTelemetryEvents(rawEvents);
+  const perfBudgetEvents = selectPerfBudgetEvents(events);
   const kpiRollup = computeKpiRollup(events, {
     generatedAt: observedAt,
     preReconciled: true,
+    perfBudgetEvents,
     ...(typeof input.perfBudgetMs === "number" ? { perfBudgetMs: input.perfBudgetMs } : {}),
   });
   const snapshots = input.repoSnapshots ?? [];
   const fleet = input.fleet ?? computeFleetStatus(snapshots, { observedAt });
   const findings: BottleneckFinding[] = [];
 
-  collectCoreKpiFindings(kpiRollup, events, findings, input.webBaseUrl);
+  collectCoreKpiFindings(kpiRollup, events, perfBudgetEvents, findings, input.webBaseUrl);
   const runnerQueueWait = collectQueueWaitFinding(events, input.queueWaitThresholdMs, findings);
   const mainRedByRepo = [...(input.mainRedByRepo ?? [])].sort(
     (a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
