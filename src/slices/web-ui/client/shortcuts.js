@@ -49,7 +49,7 @@ function focusPrimarySearch() {
   if (cmdk instanceof HTMLElement) cmdk.click();
 }
 
-export function openShortcutsDialog(trigger = null) {
+function openShortcutsDialog(trigger = null) {
   const dialog = document.getElementById("shortcuts-dialog");
   if (!(dialog instanceof HTMLDialogElement)) return;
   if (isOverlayOpen("shortcuts")) {

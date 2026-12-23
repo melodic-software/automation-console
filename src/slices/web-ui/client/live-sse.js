@@ -110,7 +110,7 @@ function syncRunsBtn(busy) {
   setBusy(btn, busy);
 }
 
-export async function refreshRunsNow() {
+async function refreshRunsNow() {
   const list = byId("runs-list");
   syncRunsBtn(true);
   try {
