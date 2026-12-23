@@ -419,3 +419,24 @@ test("switching inspector tabs quickly keeps the newer request's loading skeleto
     assert.equal(el("body").getAttribute("aria-labelledby"), "inspector-tab-result");
   });
 });
+
+test("text typed in the search box just before another run opens does not filter that run", async () => {
+  const { initInspector } = await load("inspector.js");
+  await withFakePage(async ({ doc, ids, timers }) => {
+    const el = mountInspector(ids);
+    const search = Object.assign(new FakeDialog("input"), { value: "" });
+    ids.set("inspector-search", search);
+    initInspector();
+    globalThis.fetch = (async (url: string) =>
+      jsonResponse({ transcript: [{ kind: "message", text: `lines of ${url}` }] })) as never;
+    inspectRun(doc, "run-d");
+    await settle();
+    search.value = "no such text";
+    search.emit("input", { target: search });
+    inspectRun(doc, "run-e");
+    await settle();
+    for (const fire of [...timers.values()]) fire();
+    assert.equal(search.value, "");
+    assert.match(el("body").allText, /lines of \/api\/runs\/run-e/u);
+  });
+});

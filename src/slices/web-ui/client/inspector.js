@@ -40,6 +40,8 @@ function markChosenRun(runId) {
 }
 
 function resetRunView() {
+  if (searchDebounce !== null) window.clearTimeout(searchDebounce);
+  searchDebounce = null;
   currentLines = [];
   currentResult = null;
   currentSearch = "";
