@@ -16,6 +16,7 @@ export const PROVIDER_IDS = Object.freeze([
 ]);
 export const CAPABILITY_TIERS = Object.freeze([
     "frontier",
+    "strong",
     "balanced",
     "fast",
 ]);

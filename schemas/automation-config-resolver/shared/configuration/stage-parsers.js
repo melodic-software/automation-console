@@ -2,7 +2,7 @@ import { EFFORT_ESCALATION, HARNESS_SET, normalizeCapabilityTier, } from "./cata
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING, } from "./defaults.js";
 import { parseArchitectureStageConfig, parseMutationTestingConfig, parseStageIncrementalConfig, pickStageExtensionPolicyFields, } from "./extension-stage-parsers.js";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.js";
-import { validateStageEscalation, validateStageModel, } from "./routing-policy.js";
+import { validateStageEscalation } from "./routing-policy.js";
 import { acceptedStageEntries, buildCanonicalExecutionStages, mergeStageMode, normalizeStageKey, resolveStageEnabledAndMode, } from "./stage-normalization.js";
 import { isPlainObject, readOptionalBoolean, readOptionalEnum, readOptionalPositiveInt, readOptionalString, readOptionalStringArray, } from "./validators.js";
 const EFFORT_SET = new Set(EFFORT_ESCALATION);
@@ -130,7 +130,7 @@ function mergePolicyFromExecution(prevPolicy, execConfig) {
         ...pickStageExtensionPolicyFields(execConfig, prevPolicy),
     };
 }
-export function parseStageConfigurations(rawStages, switches, rejections, baseExecutionStages = DEFAULT_STAGE_ROUTING) {
+export function parseStageConfigurations(rawStages, rejections, baseExecutionStages = DEFAULT_STAGE_ROUTING) {
     const policyStages = {
         ...DEFAULT_AUTOMATION_CONFIG.stages,
     };
@@ -155,7 +155,6 @@ export function parseStageConfigurations(rawStages, switches, rejections, baseEx
         overridden.add(canonicalId);
         const baseExec = executionStages[canonicalId] ?? {};
         const parsedExec = parseSingleExecutionStage(stageId, rawStage, baseExec, rejections);
-        validateStageModel(canonicalId, parsedExec, switches, rejections);
         validateStageEscalation(canonicalId, parsedExec, rejections);
         executionStages[canonicalId] = parsedExec;
         const prevPolicy = policyStages[canonicalId] ?? { enabled: true };
@@ -164,7 +163,6 @@ export function parseStageConfigurations(rawStages, switches, rejections, baseEx
     for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
         const canonicalId = normalizeStageKey(stageId);
         if (!overridden.has(canonicalId)) {
-            validateStageModel(canonicalId, execConfig, switches, rejections);
             validateStageEscalation(canonicalId, execConfig, rejections);
         }
     }
