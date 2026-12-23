@@ -6,7 +6,7 @@
 import type { SnapshotRunRecord } from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderDiagnosticsHub } from "./diagnostics.ts";
-import { repositorySpans } from "./evidence.ts";
+import { repositorySpans, sortedRepositoryNames } from "./evidence.ts";
 import { getIconInnerSvg } from "./icons.ts";
 import {
   type LiveOutcomeSegment,
@@ -263,7 +263,7 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
       },
       { id: "configuration", label: "Configuration", legacyView: "configuration" },
     ]),
-    render: (vm, q) => renderReposHub(vm, q, findHubDefinition("repositories").subTabs),
+    render: (vm, q) => renderReposHub(vm, q),
   }),
   defineHub({
     id: "delivery",
@@ -301,16 +301,12 @@ export const HUB_REGISTRY: readonly HubDefinition<Model>[] = Object.freeze([
     group: "operations",
     iconSvgPath: getIconInnerSvg("live"),
     subTabs: Object.freeze([{ id: "stream", label: "Live stream" }]),
-    render: (vm, q, extras) => {
-      const repos = vm.snapshot.status.repositories
-        .map((r) => r.repository)
-        .sort((a, b) => a.localeCompare(b));
-      return renderLiveConsoleSection(
-        repos,
+    render: (vm, q, extras) =>
+      renderLiveConsoleSection(
+        sortedRepositoryNames(vm),
         Boolean(extras.hilEnabled),
         summarizeLiveOutcomes(vm, q),
-      );
-    },
+      ),
   }),
   defineHub({
     id: "diagnostics",

@@ -7,33 +7,21 @@ import type { KpiEvalBaselines, KpiLatencyPhaseStats } from "../../shared/kpi-ty
 import { pluralize } from "./copy-vocabulary.ts";
 import {
   formatDurationMs,
+  formatNullablePercent,
   formatPercent,
   type KpiCardViewModel,
   type MetricTone,
   type NormalizedDashboardSnapshot,
 } from "./formatters.ts";
+import { card } from "./kpi-card-helpers.ts";
 
-const EMPTY_PHASE: KpiLatencyPhaseStats = Object.freeze({ count: 0, p50Ms: null, p90Ms: null });
+export const EMPTY_PHASE: KpiLatencyPhaseStats = Object.freeze({
+  count: 0,
+  p50Ms: null,
+  p90Ms: null,
+});
 
-function makeDevExCard(
-  id: string,
-  label: string,
-  primaryValue: string,
-  detail: string,
-  meta: { readonly tone: MetricTone; readonly ratio: number | null },
-): KpiCardViewModel {
-  return Object.freeze({
-    id,
-    label,
-    primaryValue,
-    detail,
-    tone: meta.tone,
-    ratio: meta.ratio,
-    sparkline: Object.freeze([]),
-  });
-}
-
-function resolveReleaseLabel(
+export function resolveReleaseLabel(
   mtr: KpiLatencyPhaseStats,
   pendingReleaseCount: number,
   field: "p50Ms" | "p90Ms",
@@ -69,13 +57,13 @@ function buildPhaseLatencyCard(snapshot: NormalizedDashboardSnapshot): KpiCardVi
   const detail = hasAny
     ? `p50 Push->Approval / Approval->Merge / Merge->Release · p90 ${formatDurationMs(pta.p90Ms)} / ${formatDurationMs(atm.p90Ms)} / ${relP90}${pendingNote}`
     : "No 3-phase PR latency samples recorded yet";
-  return makeDevExCard("devex-phase-latency", "3-Phase DevEx Latency (p50)", primaryValue, detail, {
+  return card("devex-phase-latency", "3-Phase DevEx Latency (p50)", primaryValue, detail, {
     tone: phaseLatencyTone(hasAny, pta, atm),
     ratio: null,
   });
 }
 
-function reviewRoundsTone(hasData: boolean, p95: number | null): MetricTone {
+export function reviewRoundsTone(hasData: boolean, p95: number | null): MetricTone {
   if (!hasData) return "neutral";
   const safe = p95 ?? 0;
   if (safe >= 12) return "danger";
@@ -90,7 +78,7 @@ function buildReviewRoundsCard(snapshot: NormalizedDashboardSnapshot): KpiCardVi
   const p95 = rr?.reviewRoundsP95 ?? null;
   const worst = rr?.byRepo[0];
   const worstNote = worst ? ` · top ${worst.repository} p95 ${worst.reviewRoundsP95 ?? 0}` : "";
-  return makeDevExCard(
+  return card(
     "review-rounds",
     "Review Rounds (p50 / p95)",
     hasData ? `${p50 ?? "n/a"} / ${p95 ?? "n/a"}` : "No data yet",
@@ -124,7 +112,7 @@ function buildRevertReworkCard(snapshot: NormalizedDashboardSnapshot): KpiCardVi
   const detail = hasData
     ? `${rev.explicitReverts ?? 0} explicit · ${rev.labeledReverts ?? 0} labeled · ${rev.silentReverts ?? 0} silent · ${fixCount}/${rev.totalMerges} fix-forward`
     : "No merged PR rework telemetry recorded yet";
-  return makeDevExCard(
+  return card(
     "revert-rework",
     "Reverts (/1k) & Fix-Forwards",
     hasData ? `${per1k.toFixed(1)}/1k · ${formatPercent(fixRate)} fix:` : "No data yet",
@@ -136,7 +124,7 @@ function buildRevertReworkCard(snapshot: NormalizedDashboardSnapshot): KpiCardVi
   );
 }
 
-function resolveEvalStatus(ev: KpiEvalBaselines | undefined): {
+export function resolveEvalStatus(ev: KpiEvalBaselines | undefined): {
   readonly label: string;
   readonly tone: MetricTone;
 } {
@@ -154,9 +142,9 @@ function buildEvalBaselinesCard(snapshot: NormalizedDashboardSnapshot): KpiCardV
   const ev = snapshot.bottlenecks.kpiRollup.evalBaselines;
   const hasData = (ev?.runCount ?? 0) > 0;
   const status = resolveEvalStatus(ev);
-  const recallStr = ev?.recall == null ? "n/a" : formatPercent(ev.recall);
-  const precStr = ev?.precision == null ? "n/a" : formatPercent(ev.precision);
-  return makeDevExCard(
+  const recallStr = formatNullablePercent(ev?.recall);
+  const precStr = formatNullablePercent(ev?.precision);
+  return card(
     "eval-baselines",
     "Outer Loop Eval Baselines",
     hasData ? `${status.label} (${recallStr} / ${precStr})` : "No data yet",

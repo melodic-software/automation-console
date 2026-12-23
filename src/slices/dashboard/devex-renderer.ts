@@ -8,15 +8,21 @@
 import type { KpiEvalBaselines, KpiRepoRevertRework } from "../../shared/kpi-types.ts";
 import { formatGroupedInt, pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { formatDurationMs, formatPercent, type MetricTone } from "./formatters.ts";
+import {
+  EMPTY_PHASE,
+  resolveEvalStatus,
+  resolveReleaseLabel,
+  reviewRoundsTone,
+} from "./devex-cards.ts";
+import { formatNullablePercent, formatPercent } from "./formatters.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderBadge } from "./ui-primitives.ts";
 
 function renderPhaseLatencyTable(vm: Model): string {
   const lat = vm.snapshot.bottlenecks.kpiRollup.devexLatency;
-  const pta = lat?.pushToApprovalMs ?? { count: 0, p50Ms: null, p90Ms: null };
-  const atm = lat?.approvalToMergeMs ?? { count: 0, p50Ms: null, p90Ms: null };
-  const mtr = lat?.mergeToReleaseMs ?? { count: 0, p50Ms: null, p90Ms: null };
+  const pta = lat?.pushToApprovalMs ?? EMPTY_PHASE;
+  const atm = lat?.approvalToMergeMs ?? EMPTY_PHASE;
+  const mtr = lat?.mergeToReleaseMs ?? EMPTY_PHASE;
   const pendingRel = lat?.pendingReleaseCount ?? 0;
 
   const relStatus =
@@ -30,16 +36,19 @@ function renderPhaseLatencyTable(vm: Model): string {
     {
       label: "First push -> Approval",
       stats: pta,
+      pendingCount: 0,
       status: pta.count > 0 ? renderBadge("Measured", "ok") : renderBadge("No data", "neutral"),
     },
     {
       label: "Approval -> Merge",
       stats: atm,
+      pendingCount: 0,
       status: atm.count > 0 ? renderBadge("Measured", "ok") : renderBadge("No data", "neutral"),
     },
     {
       label: "Merge -> Release",
       stats: mtr,
+      pendingCount: pendingRel,
       status: relStatus,
     },
   ];
@@ -47,7 +56,7 @@ function renderPhaseLatencyTable(vm: Model): string {
   const body = phaseRows
     .map(
       (row) =>
-        `<tr><th scope="row">${esc(row.label)}</th><td class="num" data-label="P50">${esc(row.stats.count > 0 ? formatDurationMs(row.stats.p50Ms) : row.label.includes("Release") && pendingRel > 0 ? "Pending" : "n/a")}</td><td class="num" data-label="P90">${esc(row.stats.count > 0 ? formatDurationMs(row.stats.p90Ms) : row.label.includes("Release") && pendingRel > 0 ? "Pending" : "n/a")}</td><td class="num" data-label="Samples">${formatGroupedInt(row.stats.count)}</td><td data-label="Status">${row.status}</td></tr>`,
+        `<tr><th scope="row">${esc(row.label)}</th><td class="num" data-label="P50">${esc(resolveReleaseLabel(row.stats, row.pendingCount, "p50Ms"))}</td><td class="num" data-label="P90">${esc(resolveReleaseLabel(row.stats, row.pendingCount, "p90Ms"))}</td><td class="num" data-label="Samples">${formatGroupedInt(row.stats.count)}</td><td data-label="Status">${row.status}</td></tr>`,
     )
     .join("");
 
@@ -69,18 +78,11 @@ function renderPhaseLatencyTable(vm: Model): string {
 function renderReviewRoundsCard(vm: Model, scopeRepo: string): string {
   const rr = vm.snapshot.bottlenecks.kpiRollup.reviewRounds;
   const scopedRepos = (rr?.byRepo ?? []).filter((r) => !scopeRepo || r.repository === scopeRepo);
-  const tone: MetricTone =
-    !rr || rr.prCount === 0
-      ? "neutral"
-      : (rr.reviewRoundsP95 ?? 0) >= 12
-        ? "danger"
-        : (rr.reviewRoundsP95 ?? 0) >= 7
-          ? "warn"
-          : "ok";
+  const tone = reviewRoundsTone((rr?.prCount ?? 0) > 0, rr?.reviewRoundsP95 ?? null);
   const badges = [
     renderBadge(`P50: ${rr?.reviewRoundsP50 ?? "n/a"}`, tone),
     renderBadge(`P95: ${rr?.reviewRoundsP95 ?? "n/a"}`, tone),
-    renderBadge(`${pluralize(rr?.prCount ?? 0, "PR")}`, "neutral"),
+    renderBadge(pluralize(rr?.prCount ?? 0, "PR"), "neutral"),
   ].join(" ");
   const rows = scopedRepos
     .slice(0, 12)
@@ -158,13 +160,8 @@ function renderRevertReworkCard(vm: Model, scopeRepo: string): string {
 
 function evalStatusBadge(evals: KpiEvalBaselines | undefined): string {
   if (!evals || evals.runCount === 0) return renderBadge("No eval runs", "neutral");
-  if (evals.failingSuites > 0 || (typeof evals.baselinePass === "boolean" && !evals.baselinePass)) {
-    return renderBadge("Fail", "danger");
-  }
-  if (typeof evals.baselinePass === "boolean" && evals.baselinePass) {
-    return renderBadge("Pass", "ok");
-  }
-  return renderBadge("Recorded", "info");
+  const status = resolveEvalStatus(evals);
+  return renderBadge(status.label, status.tone);
 }
 
 function suiteStatusBadge(baselinePass: boolean | null): string {
@@ -187,17 +184,14 @@ function renderEvalAndAdoptionCard(vm: Model, scopeRepo: string): string {
   const repos = adoption.byRepo.filter((r) => !scopeRepo || r.repository === scopeRepo);
   const evalBadges = [
     evalStatusBadge(evals),
-    renderBadge(`Recall: ${evals?.recall == null ? "n/a" : formatPercent(evals.recall)}`, "info"),
-    renderBadge(
-      `Precision: ${evals?.precision == null ? "n/a" : formatPercent(evals.precision)}`,
-      "info",
-    ),
-    renderBadge(`${pluralize(evals?.casesEvaluated ?? 0, "case")}`, "neutral"),
+    renderBadge(`Recall: ${formatNullablePercent(evals?.recall)}`, "info"),
+    renderBadge(`Precision: ${formatNullablePercent(evals?.precision)}`, "info"),
+    renderBadge(pluralize(evals?.casesEvaluated ?? 0, "case"), "neutral"),
   ].join(" ");
   const suiteRows = suites
     .map((s) => {
       const st = suiteStatusBadge(s.baselinePass);
-      return `<tr><th scope="row"><span class="repo-cell">${esc(s.repository)}</span></th><td data-label="Suite"><code>${esc(s.suite)}</code></td><td data-label="Baseline">${st}</td><td class="num" data-label="Recall">${esc(s.recall === null ? "n/a" : formatPercent(s.recall))}</td><td class="num" data-label="Precision">${esc(s.precision === null ? "n/a" : formatPercent(s.precision))}</td><td class="num" data-label="Cases">${formatGroupedInt(s.casesEvaluated)}</td><td data-label="Last Run">${renderTimeTag(s.lastRunAt, "Not recorded")}</td></tr>`;
+      return `<tr><th scope="row"><span class="repo-cell">${esc(s.repository)}</span></th><td data-label="Suite"><code>${esc(s.suite)}</code></td><td data-label="Baseline">${st}</td><td class="num" data-label="Recall">${esc(formatNullablePercent(s.recall))}</td><td class="num" data-label="Precision">${esc(formatNullablePercent(s.precision))}</td><td class="num" data-label="Cases">${formatGroupedInt(s.casesEvaluated)}</td><td data-label="Last Run">${renderTimeTag(s.lastRunAt, "Not recorded")}</td></tr>`;
     })
     .join("");
   const adoptionBadges = [
@@ -257,8 +251,8 @@ export function renderDevExOuterLoopSection(vm: Model, scopeRepo = ""): string {
 export function renderOuterLoopDiagnosticsCard(vm: Model): string {
   const evals = vm.snapshot.bottlenecks.kpiRollup.evalBaselines;
   const adoption = vm.outerLoopAdoption;
-  const recallText = evals?.recall == null ? "n/a" : formatPercent(evals.recall);
-  const precText = evals?.precision == null ? "n/a" : formatPercent(evals.precision);
+  const recallText = formatNullablePercent(evals?.recall);
+  const precText = formatNullablePercent(evals?.precision);
   return `<section class="card stack-sm" aria-labelledby="diag-outer-loop-heading" data-section="outer-loop-diagnostics">
     <div class="card-head">
       <h2 id="diag-outer-loop-heading">Outer loop &amp; eval baselines</h2>

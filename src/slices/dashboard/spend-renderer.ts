@@ -19,7 +19,11 @@ import {
   formatPercent,
   type MetricTone,
 } from "./formatters.ts";
-import { renderDistributionBarSvg, renderProportionalBarSvg } from "./micro-viz.ts";
+import {
+  type DistributionBarOptions,
+  renderDistributionBarSvg,
+  renderProportionalBarSvg,
+} from "./micro-viz.ts";
 import { escapeHtml } from "./section-renderers.ts";
 import { renderBadge } from "./ui-primitives.ts";
 
@@ -94,6 +98,20 @@ function wasteTones(waste: KpiWasteSummary): {
   };
 }
 
+export function spendCategorySegments(
+  spend: SpendBreakdownSummary["spendByCategory"],
+): DistributionBarOptions["segments"] {
+  return SPEND_CATEGORIES.map((id) => {
+    const { costUsd } = spend[id];
+    return {
+      label: categoryLabel(id),
+      value: costUsd,
+      tone: spendCategoryTone(id),
+      displayValue: formatCompactUsd(costUsd),
+    };
+  });
+}
+
 function renderSpendSplitVisuals(spend: SpendBreakdownSummary): string {
   const meteredUsd = spend.meteredCostUsd ?? spend.totalCostUsd;
   const subUsd = spend.subscriptionIncludedCostUsd ?? 0;
@@ -102,15 +120,7 @@ function renderSpendSplitVisuals(spend: SpendBreakdownSummary): string {
     showLegend: true,
     width: 240,
     height: 10,
-    segments: SPEND_CATEGORIES.map((id) => {
-      const { costUsd } = spend.spendByCategory[id];
-      return {
-        label: categoryLabel(id),
-        value: costUsd,
-        tone: spendCategoryTone(id),
-        displayValue: formatCompactUsd(costUsd),
-      };
-    }),
+    segments: spendCategorySegments(spend.spendByCategory),
   });
   const billingBar = renderDistributionBarSvg({
     ariaLabel: "Spend split by billing mode",

@@ -67,6 +67,11 @@ export function isCollectorInitializing(collector: CollectorMetadata | null): bo
   );
 }
 
+export function apiHeadroomTone(ratio: number): "ok" | "warn" | "danger" {
+  if (ratio < 0.15) return "danger";
+  return ratio < 0.35 ? "warn" : "ok";
+}
+
 export function toFiniteNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
@@ -94,6 +99,10 @@ export function formatDurationMs(ms: number | null): string {
 export function formatPercent(ratio: number): string {
   if (!Number.isFinite(ratio)) return "0.0%";
   return `${(ratio * 100).toFixed(1)}%`;
+}
+
+export function formatNullablePercent(ratio: number | null | undefined): string {
+  return ratio == null ? "n/a" : formatPercent(ratio);
 }
 
 export function formatCompactCount(value: number): string {

@@ -2,13 +2,7 @@
  * Hub 4 (Delivery & Trends) and Hub 5 (Spend & Waste) pure SSR renderers.
  */
 
-import {
-  categoryLabel,
-  formatGroupedInt,
-  formatUsd,
-  renderTimeTag,
-  statusBadgeLabel,
-} from "./copy-vocabulary.ts";
+import { categoryLabel, formatGroupedInt, formatUsd, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderDevExOuterLoopSection } from "./devex-renderer.ts";
 import { repositorySpans } from "./evidence.ts";
@@ -16,7 +10,7 @@ import { formatDurationMs as duration, type MetricTone } from "./formatters.ts";
 import { renderKpiCard } from "./html-renderer.ts";
 import { renderProportionalBarSvg } from "./micro-viz.ts";
 import { type Query, target } from "./query.ts";
-import { type Listing, rawCell, renderListing } from "./records.ts";
+import { badge, type Listing, rawCell, renderListing } from "./records.ts";
 import { escapeHtml as esc, renderDodScorecardSection } from "./section-renderers.ts";
 import { renderSpendBadges, renderSpendSummaryBento } from "./spend-renderer.ts";
 import { resolveLifecycleStageId, type StageMetricsSummary } from "./stage-taxonomy.ts";
@@ -82,6 +76,10 @@ function activity(vm: Model, q: Query): Listing {
   if (q.repo) {
     const config = vm.repoConventions.find((c) => c.repository === q.repo);
     const spans = repositorySpans(vm, q.repo);
+    const resolvedSpans = spans.map((span) => ({
+      span,
+      stageId: resolveLifecycleStageId(span.stage, span.lane),
+    }));
     const ids = [
       ...new Set([
         ...(config?.enabledStages ?? []),
@@ -97,13 +95,12 @@ function activity(vm: Model, q: Query): Listing {
       empty: "No stages reported for this repository.",
       rows: ids.map((id) => {
         const targetStage = resolveLifecycleStageId(id, "");
-        const matches = spans.filter(
-          (s) =>
-            s.stage === id ||
-            (targetStage !== null && resolveLifecycleStageId(s.stage, s.lane) === targetStage),
+        const matches = resolvedSpans.filter(
+          ({ span, stageId }) =>
+            span.stage === id || (targetStage !== null && stageId === targetStage),
         );
         const latestIso = matches
-          .map((s) => s.recordedAt)
+          .map(({ span }) => span.recordedAt)
           .sort((a, b) => a.localeCompare(b))
           .at(-1);
         const status = config?.enabledStages.includes(id)
@@ -117,10 +114,7 @@ function activity(vm: Model, q: Query): Listing {
           filter: status,
           cells: [
             stageLabel,
-            rawCell(
-              renderBadge(status, status === "Enabled" ? "ok" : "neutral"),
-              statusBadgeLabel(status),
-            ),
+            badge(status, status === "Enabled" ? "ok" : "neutral"),
             matches.length,
             rawCell(renderTimeTag(latestIso, "Not recorded"), latestIso ?? "Not recorded"),
           ],
@@ -153,9 +147,7 @@ function activity(vm: Model, q: Query): Listing {
         s.label,
         s.spanCount,
         s.successCount,
-        s.failureCount > 0
-          ? rawCell(renderBadge(s.failureCount, "danger"), String(s.failureCount))
-          : 0,
+        s.failureCount > 0 ? badge(s.failureCount, "danger") : 0,
         s.skipCount,
         duration(s.p90DurationMs),
       ],
@@ -280,10 +272,8 @@ function workflows(vm: Model, q: Query): Listing {
         l.lane,
         categoryLabel(l.category),
         formatGroupedInt(l.runs),
-        l.failedRuns > 0 ? rawCell(renderBadge(l.failedRuns, "danger"), String(l.failedRuns)) : 0,
-        l.maxTurnsCount > 0
-          ? rawCell(renderBadge(l.maxTurnsCount, "warn"), String(l.maxTurnsCount))
-          : 0,
+        l.failedRuns > 0 ? badge(l.failedRuns, "danger") : 0,
+        l.maxTurnsCount > 0 ? badge(l.maxTurnsCount, "warn") : 0,
         renderCostCell(l.costUsd, maxCost, l.lane),
       ],
       fields: {

@@ -3,6 +3,7 @@
  * history limits, correlated traces, local worktrees, and data sources.
  */
 
+import type { RepoFleetStatus } from "../../shared/types.ts";
 import { formatGroupedInt, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderOuterLoopDiagnosticsCard } from "./devex-renderer.ts";
@@ -12,10 +13,15 @@ import {
 } from "./diagnostics-harness.ts";
 import { tracesListing, worktreesListing } from "./diagnostics-listings.ts";
 import { shortName } from "./evidence.ts";
-import { formatDurationMs as duration, formatPercent, type MetricTone } from "./formatters.ts";
+import {
+  apiHeadroomTone,
+  formatDurationMs as duration,
+  formatPercent,
+  type MetricTone,
+} from "./formatters.ts";
 import { renderCapacityMeterSvg, renderProportionalBarSvg } from "./micro-viz.ts";
 import type { Query } from "./query.ts";
-import { type Listing, type Row, rawCell, renderListing } from "./records.ts";
+import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderBadge, renderSubTabs } from "./ui-primitives.ts";
 
@@ -68,7 +74,7 @@ function formatDurationFields(
   );
 }
 
-function buildCoverageRecord(r: Model["snapshot"]["status"]["repositories"][number]): Row {
+function buildCoverageRecord(r: RepoFleetStatus): Row {
   const cellEvidence = r.stale
     ? "Using saved data"
     : r.gaps?.length
@@ -78,12 +84,7 @@ function buildCoverageRecord(r: Model["snapshot"]["status"]["repositories"][numb
   return {
     id: `coverage/${r.repository}`,
     filter: "Incomplete",
-    cells: [
-      r.repository,
-      rawCell(renderBadge(statusLabel, "warn"), statusLabel),
-      `${r.prCount} PRs`,
-      cellEvidence,
-    ],
+    cells: [r.repository, badge(statusLabel, "warn"), `${r.prCount} PRs`, cellEvidence],
     fields: {
       Repository: r.repository,
       Observed: r.observedAt,
@@ -105,7 +106,7 @@ function buildHistorySummaryRow(vm: Model, times: readonly string[], limitCount:
     filter: label,
     cells: [
       "Local history",
-      rawCell(renderBadge(label, limitCount > 0 ? "warn" : "neutral"), label),
+      badge(label, limitCount > 0 ? "warn" : "neutral"),
       `${c?.cacheEntries ?? "Not recorded"} cached artifacts`,
       rawCell(`Latest span · ${renderTimeTag(latest, "Not recorded")}`, latest ?? "Not recorded"),
     ],
@@ -141,7 +142,7 @@ function buildHistoryRecords(vm: Model): Row[] {
     rows.push({
       id: `history/${repo}`,
       filter: "Limited",
-      cells: [repo, rawCell(renderBadge("Limited", "warn"), "Limited"), "History", joined],
+      cells: [repo, badge("Limited", "warn"), "History", joined],
       fields: { Repository: repo, Limits: joined },
     });
   }
@@ -157,7 +158,7 @@ function collection(vm: Model): Listing {
       filter: "Timing",
       cells: [
         "Last collection",
-        rawCell(renderBadge("Timing", "info"), "Timing"),
+        badge("Timing", "info"),
         duration(c.durationsMs?.Total ?? null),
         rawCell(renderTimeTag(c.completedAt, "Not recorded"), c.completedAt),
       ],
@@ -176,12 +177,7 @@ function collection(vm: Model): Listing {
     records.push({
       id: `error/${e.repository}/${records.length}`,
       filter: "Incomplete",
-      cells: [
-        e.repository,
-        rawCell(renderBadge("Error", "danger"), "Error"),
-        "Collection",
-        e.message,
-      ],
+      cells: [e.repository, badge("Error", "danger"), "Collection", e.message],
       fields: { Repository: e.repository, Details: e.message },
     });
   }
@@ -202,7 +198,7 @@ function collection(vm: Model): Listing {
           id: check.id,
           cells: [
             check.label,
-            rawCell(renderBadge(label, tone), label),
+            badge(label, tone),
             check.value,
             check.detailHtml ? rawCell(check.detailHtml, check.detail) : check.detail,
           ],
@@ -278,7 +274,7 @@ function renderApiHeadroomCard(vm: Model): string {
   }
   const used = Math.max(0, budget.limit - budget.remaining);
   const headroomRatio = budget.remaining / budget.limit;
-  const tone: MetricTone = headroomRatio < 0.15 ? "danger" : headroomRatio < 0.35 ? "warn" : "ok";
+  const tone = apiHeadroomTone(headroomRatio);
   const meter = renderCapacityMeterSvg({
     used,
     limit: budget.limit,

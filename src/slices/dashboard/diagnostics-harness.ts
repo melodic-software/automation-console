@@ -6,12 +6,13 @@ import {
   countDistinctHarnessRuns,
   scopeHarnessProblemsReport,
 } from "../../shared/harness-problems.ts";
+import type { HarnessProblemEntry } from "../../shared/types.ts";
 import { pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { shortName } from "./evidence.ts";
 import type { MetricTone } from "./formatters.ts";
 import type { Query } from "./query.ts";
-import { type Row, rawCell } from "./records.ts";
+import { badge, type Row } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderBadge } from "./ui-primitives.ts";
 
@@ -26,7 +27,7 @@ export function buildHarnessProblemsCollectionRow(vm: Model): Row | null {
     filter: "Harness",
     cells: [
       "Harness problems",
-      rawCell(renderBadge("Harness", tone), "Harness"),
+      badge("Harness", tone),
       `${pluralize(hp.totalProblems, "problem")} · ${pluralize(hp.affectedRuns, "run")}`,
       sample,
     ],
@@ -39,10 +40,7 @@ export function buildHarnessProblemsCollectionRow(vm: Model): Row | null {
   };
 }
 
-function renderHarnessProblemEntryRow(
-  vm: Model,
-  entry: NonNullable<Model["snapshot"]["bottlenecks"]["harnessProblems"]>["entries"][number],
-): string {
+function renderHarnessProblemEntryRow(vm: Model, entry: HarnessProblemEntry): string {
   const repoLabel =
     entry.repository === "unknown" ? "Unknown repo" : shortName(vm, entry.repository);
   const detail =

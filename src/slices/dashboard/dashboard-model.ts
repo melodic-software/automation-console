@@ -3,8 +3,8 @@
  * Zero I/O. Reuses canonical `automation-console` reports and local KPI rollups.
  */
 
+import { isPlainObject } from "../../shared/guards.ts";
 import {
-  type ComputedKpiRollup,
   type KpiRollup,
   type KpiWasteSummary,
   type OuterLoopAdoptionSummary,
@@ -31,11 +31,13 @@ import type {
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
+import { optNonNegNum } from "./coerce.ts";
 import { buildDodScorecard } from "./dod-scorecard.ts";
 import {
   formatCompactCount,
   formatDurationMs,
   formatPercent,
+  isCollectorInitializing,
   type KpiCardViewModel,
   type MetricTone,
   type NormalizedDashboardSnapshot,
@@ -92,26 +94,22 @@ export interface DashboardViewModel {
   readonly wasteSummary: KpiWasteSummary;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function isKpiRollup(value: unknown): value is KpiRollup {
   return (
-    isRecord(value) &&
-    isRecord(value.e2eLeadTime) &&
-    isRecord(value.autonomousMerge) &&
-    isRecord(value.mergeQueue) &&
-    isRecord(value.perfBudget)
+    isPlainObject(value) &&
+    isPlainObject(value.e2eLeadTime) &&
+    isPlainObject(value.autonomousMerge) &&
+    isPlainObject(value.mergeQueue) &&
+    isPlainObject(value.perfBudget)
   );
 }
 
 function isBottlenecksReport(value: unknown): value is BottlenecksReport {
-  return isRecord(value) && isKpiRollup(value.kpiRollup) && Array.isArray(value.bottlenecks);
+  return isPlainObject(value) && isKpiRollup(value.kpiRollup) && Array.isArray(value.bottlenecks);
 }
 
 function isFleetStatusReport(value: unknown): value is FleetStatusReport {
-  return isRecord(value) && isRecord(value.summary) && Array.isArray(value.repositories);
+  return isPlainObject(value) && isPlainObject(value.summary) && Array.isArray(value.repositories);
 }
 
 interface ExtractedSnapshotFields {
@@ -137,10 +135,6 @@ function wrapRollupAsBottlenecks(rollup: KpiRollup, fallbackNow: string): Bottle
   });
 }
 
-function readOptionalFiniteNonNeg(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-}
-
 function extractSnapshotRecord(
   snap: AutomationDashboardSnapshotInput,
   fallbackNow: string,
@@ -154,27 +148,23 @@ function extractSnapshotRecord(
     status: isFleetStatusReport(snap.status) ? snap.status : undefined,
     bottlenecks,
     traces:
-      isRecord(snap.traces) && Array.isArray(snap.traces.traces)
+      isPlainObject(snap.traces) && Array.isArray(snap.traces.traces)
         ? (snap.traces as TraceQueryReport)
         : undefined,
     worktrees:
-      isRecord(snap.worktrees) && Array.isArray(snap.worktrees.entries)
+      isPlainObject(snap.worktrees) && Array.isArray(snap.worktrees.entries)
         ? (snap.worktrees as WorktreeAuditReport)
         : null,
     budget:
-      isRecord(snap.budget) && typeof snap.budget.requestsSent === "number"
+      isPlainObject(snap.budget) && typeof snap.budget.requestsSent === "number"
         ? (snap.budget as RateLimitBudgetState)
         : null,
     history: Array.isArray(snap.history) ? snap.history.filter(isKpiRollup) : [],
     repoConventions: Array.isArray(snap.repoConventions) ? snap.repoConventions : [],
-    collector: isRecord(snap.collector) ? (snap.collector as CollectorMetadata) : null,
-    mainRedDurationMs: readOptionalFiniteNonNeg(snap.mainRedDurationMs),
-    mainRedByRepo: Array.isArray(snap.mainRedByRepo)
-      ? sanitizeMainRedByRepo(snap.mainRedByRepo)
-      : Object.freeze([]),
-    recentRuns: Array.isArray(snap.recentRuns)
-      ? sanitizeRecentRuns(snap.recentRuns)
-      : Object.freeze([]),
+    collector: isPlainObject(snap.collector) ? (snap.collector as CollectorMetadata) : null,
+    mainRedDurationMs: optNonNegNum(snap.mainRedDurationMs),
+    mainRedByRepo: sanitizeMainRedByRepo(snap.mainRedByRepo),
+    recentRuns: sanitizeRecentRuns(snap.recentRuns),
   };
 }
 
@@ -192,7 +182,7 @@ function extractInputFields(
     mainRedByRepo: Object.freeze([]),
     recentRuns: Object.freeze([]),
   };
-  if (!isRecord(input)) return empty;
+  if (!isPlainObject(input)) return empty;
   if (input.kind === "kpi-rollup" && isKpiRollup(input.rollup)) {
     return { ...empty, bottlenecks: wrapRollupAsBottlenecks(input.rollup, fallbackNow) };
   }
@@ -242,10 +232,7 @@ export function normalizeDashboardSnapshot(
       ? raw.history.map((item) => sanitizeKpiRollup(item, observedAt))
       : [resolvedBottlenecks.kpiRollup];
   const resolvedMainRedDurationMs =
-    raw.mainRedDurationMs ??
-    (typeof resolvedBottlenecks.mainRedDurationMs === "number"
-      ? resolvedBottlenecks.mainRedDurationMs
-      : null);
+    raw.mainRedDurationMs ?? resolvedBottlenecks.mainRedDurationMs ?? null;
   const resolvedMainRedByRepo =
     raw.mainRedByRepo.length > 0
       ? raw.mainRedByRepo
@@ -300,18 +287,28 @@ function computeOverallHealth(
   if (hasWarn) return { overallTone: "warn", overallLabel: "Degraded" };
 
   if (hasAnyFleetActivity(snapshot)) return { overallTone: "ok", overallLabel: "Healthy" };
-  const isInitializing =
-    snapshot.collector !== null &&
-    snapshot.collector.discoveryMode !== "offline" &&
-    (snapshot.collector.cycleCount ?? 0) === 0;
   return {
     overallTone: "neutral",
-    overallLabel: isInitializing ? "Initializing cycle #1..." : "Idle / Empty",
+    overallLabel: isCollectorInitializing(snapshot.collector)
+      ? "Initializing cycle #1..."
+      : "Idle / Empty",
   };
 }
 
 function normalizeRefreshInterval(raw: number | null | undefined): number | null {
   return typeof raw === "number" && Number.isFinite(raw) && raw >= 1 ? Math.round(raw) : null;
+}
+
+function resolveSpendAndWaste(
+  snapshot: NormalizedDashboardSnapshot,
+): Pick<DashboardViewModel, "spendBreakdown" | "wasteSummary"> {
+  const { spendBreakdown, wasteSummary, kpiRollup } = snapshot.bottlenecks;
+  if (spendBreakdown && wasteSummary) return { spendBreakdown, wasteSummary };
+  const rollup = sanitizeKpiRollup(kpiRollup, snapshot.observedAt);
+  return {
+    spendBreakdown: spendBreakdown ?? buildSanitizedSpendBreakdown(rollup),
+    wasteSummary: wasteSummary ?? rollup.wasteSummary,
+  };
 }
 
 /**
@@ -332,13 +329,7 @@ export function buildDashboardViewModel(
   const kpiCards = buildKpiCards(snapshot);
   const validationChecks = buildValidationChecks(snapshot);
   const { overallTone, overallLabel } = computeOverallHealth(snapshot, stages, validationChecks);
-  const sanitizedRollup = sanitizeKpiRollup(
-    snapshot.bottlenecks.kpiRollup,
-    snapshot.observedAt,
-  ) as ComputedKpiRollup;
-  const spendBreakdown =
-    snapshot.bottlenecks.spendBreakdown ?? buildSanitizedSpendBreakdown(sanitizedRollup);
-  const wasteSummary = snapshot.bottlenecks.wasteSummary ?? sanitizedRollup.wasteSummary;
+  const { spendBreakdown, wasteSummary } = resolveSpendAndWaste(snapshot);
 
   return Object.freeze({
     schemaVersion: 1 as const,

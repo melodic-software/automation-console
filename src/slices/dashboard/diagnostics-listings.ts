@@ -2,15 +2,19 @@
  * Local worktree and correlated trace table builders for Hub 7 (Diagnostics).
  */
 
+import type {
+  CorrelatedTraceTimeline,
+  TraceSpanNode,
+  WorktreeAuditEntry,
+} from "../../shared/types.ts";
 import { renderTimeTag, sentenceCase, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { attributedRepository, shortName } from "./evidence.ts";
 import { formatDurationMs as duration, type MetricTone } from "./formatters.ts";
 import { renderProportionalBarSvg } from "./micro-viz.ts";
 import { type Query, target } from "./query.ts";
-import { type Listing, type Row, rawCell } from "./records.ts";
+import { badge, type Listing, type Row, rawCell } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
-import { renderBadge } from "./ui-primitives.ts";
 
 const FAIL_SPAN_STATUSES = new Set([
   "failure",
@@ -56,13 +60,12 @@ function formatSpanLabel(name: string, lane: string, stage: string): string {
 
 function buildTraceSpanRow(
   q: Query,
-  trace: Model["snapshot"]["traces"]["traces"][number],
-  s: Model["snapshot"]["traces"]["traces"][number]["spans"][number],
+  trace: CorrelatedTraceTimeline,
+  s: TraceSpanNode,
   assigned: string | undefined,
   maxDurationMs: number,
 ): Row {
-  const entityKind = s.entityKind && s.entityId ? s.entityKind : trace.entityKind;
-  const entityId = s.entityKind && s.entityId ? s.entityId : trace.entityId;
+  const { entityKind, entityId } = s.entityKind && s.entityId ? s : trace;
   const entity = entityKind && entityId ? `${entityKind} #${entityId}` : "Not recorded";
   const label = formatSpanLabel(s.name, s.lane, s.stage);
   const outcomeLabel = statusBadgeLabel(s.status);
@@ -93,7 +96,7 @@ function buildTraceSpanRow(
     group: [s.lane, ...(assigned ? [] : ["Unattributed"])],
     cells: [
       rawCell(esc(label), `${label} ${s.name}`),
-      rawCell(renderBadge(outcomeLabel, tone), outcomeLabel),
+      badge(outcomeLabel, tone),
       entity,
       rawCell(renderTimeTag(s.recordedAt, "Not recorded"), s.recordedAt),
       elapsedCell,
@@ -117,8 +120,8 @@ function buildTraceSpanRow(
 
 export function tracesListing(vm: Model, q: Query): Listing {
   const entries: {
-    readonly trace: Model["snapshot"]["traces"]["traces"][number];
-    readonly span: Model["snapshot"]["traces"]["traces"][number]["spans"][number];
+    readonly trace: CorrelatedTraceTimeline;
+    readonly span: TraceSpanNode;
     readonly assigned: string | undefined;
   }[] = [];
   const data = vm.snapshot.traces.traces;
@@ -166,9 +169,7 @@ function matchesPath(vm: Model, rawPath: string, repo: string): boolean {
   );
 }
 
-function detectWorktreeFlags(
-  t: NonNullable<Model["snapshot"]["worktrees"]>["entries"][number],
-): string[] {
+function detectWorktreeFlags(t: WorktreeAuditEntry): string[] {
   const flags: string[] = [];
   if (t.dirty) flags.push("dirty");
   if (t.locked) flags.push("locked");
@@ -186,7 +187,7 @@ function worktreeTone(dirty: boolean, hasFlags: boolean, unchecked: boolean): Me
   return unchecked ? "neutral" : "ok";
 }
 
-function buildWorktreeRow(t: NonNullable<Model["snapshot"]["worktrees"]>["entries"][number]): Row {
+function buildWorktreeRow(t: WorktreeAuditEntry): Row {
   const flags = detectWorktreeFlags(t);
   const statusUnchecked = typeof t.statusChecked === "boolean" && !t.statusChecked;
   const fallback = statusUnchecked ? "Unchecked" : "Clean";
@@ -199,7 +200,7 @@ function buildWorktreeRow(t: NonNullable<Model["snapshot"]["worktrees"]>["entrie
     filter: titleFlags.length > 0 ? titleFlags : [fallback],
     cells: [
       t.branch || "Detached",
-      rawCell(renderBadge(primaryState, tone), primaryState),
+      badge(primaryState, tone),
       normalizedPath.split("/").at(-1) ?? normalizedPath,
       t.headSha.slice(0, 8),
     ],

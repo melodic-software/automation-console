@@ -8,9 +8,39 @@ import {
   formatCompactUsd,
   formatDurationMs,
   formatPercent,
+  type KpiCardViewModel,
   type MetricTone,
   type NormalizedDashboardSnapshot,
+  type SparklineUnit,
 } from "./formatters.ts";
+
+interface CardExtras {
+  readonly tone: MetricTone;
+  readonly ratio: number | null;
+  readonly sparkline?: readonly number[];
+  readonly sparklineUnit?: SparklineUnit;
+  readonly stackedSegments?: KpiCardViewModel["stackedSegments"];
+}
+
+export function card(
+  id: string,
+  label: string,
+  primaryValue: string,
+  detail: string,
+  ex: CardExtras,
+): KpiCardViewModel {
+  return Object.freeze({
+    id,
+    label,
+    primaryValue,
+    detail,
+    tone: ex.tone,
+    ratio: ex.ratio,
+    sparkline: Object.freeze(ex.sparkline ?? []),
+    ...(ex.sparklineUnit ? { sparklineUnit: ex.sparklineUnit } : {}),
+    ...(ex.stackedSegments ? { stackedSegments: ex.stackedSegments } : {}),
+  });
+}
 
 function resolveWipTone(
   hasData: boolean,
