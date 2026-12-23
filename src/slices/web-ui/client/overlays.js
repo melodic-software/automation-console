@@ -15,6 +15,13 @@ export function byId(id) {
   return document.getElementById(id);
 }
 
+export function fieldValue(id) {
+  const field = byId(id);
+  return field instanceof HTMLInputElement || field instanceof HTMLSelectElement
+    ? field.value
+    : undefined;
+}
+
 export function makeEl(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -76,10 +83,9 @@ export function isFrozenMotion() {
 
 function getFocusable(root) {
   if (!(root instanceof HTMLElement)) return [];
-  return [...root.querySelectorAll(FOCUSABLE_SELECTOR)].filter((el) => {
-    if (!(el instanceof HTMLElement) || el.hidden) return false;
-    return !el.closest("[hidden]");
-  });
+  return [...root.querySelectorAll(FOCUSABLE_SELECTOR)]
+    .filter((el) => el instanceof HTMLElement)
+    .filter((el) => !el.hidden && !el.closest("[hidden]"));
 }
 
 function syncBackgroundInert() {

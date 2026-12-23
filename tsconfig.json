@@ -11,9 +11,12 @@
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
+    "allowJs": true,
+    "checkJs": true,
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["bin/**/*.mjs", "scripts/**/*.ts", "src/**/*.ts", "src/**/*.d.ts", "test/**/*.ts"]
+  "include": ["bin/**/*.mjs", "scripts/**/*.ts", "src/**/*.ts", "src/**/*.d.ts", "test/**/*.ts"],
+  "exclude": ["src/slices/web-ui/client"]
 }

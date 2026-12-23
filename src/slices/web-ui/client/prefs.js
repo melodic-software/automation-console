@@ -115,7 +115,7 @@ function syncControls(prefs) {
     const key = el.getAttribute("data-pref-key");
     if (!key || !(key in prefs)) continue;
     const val = String(prefs[key]);
-    if (el.tagName === "SELECT") {
+    if (el instanceof HTMLSelectElement) {
       el.value = val;
     } else {
       const btnVal = el.getAttribute("data-pref-value");
@@ -157,7 +157,9 @@ export function applyOverviewWidgetPrefs(root = document, animateFlip = false) {
   const container = root.querySelector("[data-overview-widgets]");
   if (!container) return;
   const hiddenSet = new Set(currentPrefs.hiddenWidgets);
-  const widgets = [...container.querySelectorAll("[data-widget-id]")];
+  const widgets = [...container.querySelectorAll("[data-widget-id]")].filter(
+    (el) => el instanceof HTMLElement,
+  );
   const beforeTops = captureWidgetTops(widgets, animateFlip);
 
   const byId = new Map(widgets.map((w) => [w.getAttribute("data-widget-id"), w]));
@@ -346,6 +348,7 @@ export function initPrefs(hooks = {}) {
     ]),
   );
   currentPrefs = {
+    ...DEFAULT_PREFS,
     ...scalarPrefs,
     hiddenWidgets: normalizeStringList(stored.hiddenWidgets),
     widgetOrder: normalizeStringList(stored.widgetOrder),

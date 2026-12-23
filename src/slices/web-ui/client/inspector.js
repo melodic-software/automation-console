@@ -253,7 +253,7 @@ async function fetchRunData(runId, mode, tail = true, repo = "") {
   }
 }
 
-export function openRunInspector(runId, mode = "transcript", triggerEl = null, repo = "") {
+function openRunInspector(runId, mode = "transcript", triggerEl = null, repo = "") {
   const drawer = byId("run-inspector-drawer");
   const title = byId("inspector-title");
   if (!runId || !(drawer instanceof HTMLElement)) return;

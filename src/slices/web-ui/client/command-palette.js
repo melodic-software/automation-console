@@ -193,7 +193,7 @@ function closePalette() {
   closeOverlay("cmdk");
 }
 
-export function openCommandPalette(trigger = null) {
+function openCommandPalette(trigger = null) {
   const dialog = byId("cmdk-dialog");
   const input = byId("cmdk-input");
   if (!(dialog instanceof HTMLDialogElement)) return;
