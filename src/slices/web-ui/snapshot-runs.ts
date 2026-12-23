@@ -253,7 +253,7 @@ function collectTraceRunSummaries(
   upsert: (summary: RunSummary) => void,
   webBaseUrl: string,
 ): void {
-  for (const trace of snapshot.traces?.traces ?? []) {
+  for (const trace of snapshot.traces.traces) {
     for (const sp of trace.spans ?? []) {
       const summary = toTraceSpanSummary(trace, sp, webBaseUrl);
       if (summary) upsert(summary);
@@ -288,7 +288,7 @@ function collectOffenderRunSummaries(
   upsert: (summary: RunSummary) => void,
   webBaseUrl: string,
 ): void {
-  for (const finding of snapshot.bottlenecks?.bottlenecks ?? []) {
+  for (const finding of snapshot.bottlenecks.bottlenecks) {
     for (const offender of finding.topOffenders ?? []) {
       const summary = toOffenderRunSummary(offender, webBaseUrl);
       if (summary) upsert(summary);

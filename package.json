@@ -27,6 +27,10 @@
     "./daemon": "./src/slices/daemon/index.ts",
     "./web-ui": "./src/slices/web-ui/index.ts"
   },
+  "imports": {
+    "#automation-config/*": "./schemas/automation-config-resolver/shared/*/index.js",
+    "#schemas/*": "./schemas/v1/*.schema.json"
+  },
   "scripts": {
     "dev": "node --watch bin/automation-console.mjs dashboard --serve --demo --pretty",
     "check": "npm test && npm run typecheck && npm run lint",

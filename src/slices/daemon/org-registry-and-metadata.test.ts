@@ -270,3 +270,81 @@ test("summarizeAutomationConfig filters work-triage and non-review pipeline stag
   assert.equal(reviewerNames.includes("code-review"), true);
   assert.equal(reviewerNames.includes("security-review"), true);
 });
+
+test("summarizeAutomationConfig keeps what a repository declares apart from inherited defaults", () => {
+  const summarize = (config: Record<string, unknown>) =>
+    summarizeAutomationConfig("acme/app", JSON.stringify({ schemaVersion: 1, ...config })).summary;
+
+  const declared = summarize({
+    stages: { scanArchitecture: { enabled: true }, "telemetry-analysis": { enabled: true } },
+    execution: {
+      stages: { "code-review": { effort: "low" } },
+      stageOverrides: { "security-review": { effort: "high" } },
+    },
+    capabilities: { "run-checks": { enabled: true } },
+    workTracking: { statusField: "Board column" },
+  });
+  assert.deepEqual(
+    new Set(declared.explicitEnabledStages),
+    new Set(["architecture-scanning", "telemetry-analysis", "code-review", "security-review"]),
+  );
+  assert.deepEqual(declared.declaredCapabilities, ["run-checks"]);
+  assert.equal(declared.workStatusField, "Board column");
+  assert.equal(declared.outerLoop?.telemetrySchedule, true);
+
+  const inherited = summarize({});
+  assert.deepEqual(inherited.explicitEnabledStages, []);
+  assert.equal(inherited.workStatusField, undefined);
+  assert.equal(inherited.outerLoop?.telemetrySchedule, false);
+  assert.ok(inherited.enabledStages.includes("work-triage"));
+  assert.ok(!inherited.enabledStages.includes("triage"));
+});
+
+test("summarizeAutomationConfig names the reviewer of a stage that is enabled by its mode alone", () => {
+  const { summary } = summarizeAutomationConfig(
+    "acme/app",
+    JSON.stringify({ schemaVersion: 1, stages: { "merge-risk": { mode: "tiered" } } }),
+  );
+  assert.ok(summary.enabledStages.includes("merge-risk"));
+  assert.ok(summary.configuredReviewers.includes("merge-risk:claude-code"));
+});
+
+test("summarizeAutomationConfig marks a config that breaks the published schema as invalid", () => {
+  for (const [path, broken] of [
+    ["schemaVersion", { schemaVersion: 2 }],
+    ["stages.code-review.mode", { stages: { "code-review": { mode: 7 } } }],
+    [
+      "capabilities.run-checks.allowedEffects[0]",
+      { capabilities: { "run-checks": { allowedEffects: ["writ"] } } },
+    ],
+    ["execution.stages", { execution: { stages: "zz" } }],
+    ["futureSection", { futureSection: {} }],
+  ] as const) {
+    const { summary, resolvedConfig } = summarizeAutomationConfig(
+      "acme/app",
+      JSON.stringify({ schemaVersion: 1, ...broken }),
+    );
+    assert.equal(summary.configValid, false, path);
+    assert.ok(summary.configError?.includes(`${path}: `), summary.configError ?? path);
+    assert.equal(resolvedConfig, null);
+  }
+});
+
+test("summarizeAutomationConfig keeps the resolved summary when nested keys are newer than the vendored contracts", () => {
+  const summarize = (config: Record<string, unknown>) =>
+    summarizeAutomationConfig("acme/app", JSON.stringify({ schemaVersion: 1, ...config }));
+
+  const current = summarize({ checks: { ratchets: { maxParams: 5 } } });
+  assert.equal(current.summary.configValid, true);
+  const newer = summarize({
+    checks: {
+      ratchets: { maxParams: 5, futureRatchet: "error" },
+      runChecks: { futureOption: true },
+      staticAnalysis: { tools: { futuretool: { mode: "auto" } } },
+    },
+    stages: { "future-stage": { mode: "canary", incremental: { futureKey: true } } },
+    execution: { stages: { "future-stage": { profile: { futureKey: "a" } } } },
+  });
+  assert.deepEqual(newer.summary, current.summary);
+  assert.equal(newer.resolvedConfig?.checks.ratchets.maxParams, 5);
+});

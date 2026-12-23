@@ -7,7 +7,7 @@
   "traceparent": "00-10000000000000000000000000000005-5000000000000001-01",
   "capability": "review-pull-request",
   "stage": "pr-pipeline",
-  "status": "waiting-human",
+  "status": "hold",
   "harness": "claude-code",
   "provider": "anthropic",
   "model": "claude-sonnet-4-6",
@@ -15,9 +15,9 @@
     "workType": "review",
     "capabilityTier": "frontier",
     "effort": "medium",
-    "enforcement": "strict"
+    "enforcement": "catalog-enforced"
   },
-  "stopReason": "owner-approval-required",
+  "stopReason": "policy-blocked",
   "usage": {
     "inputTokens": 46200,
     "outputTokens": 6400,
@@ -28,7 +28,7 @@
   },
   "cost": {
     "amountUsd": 0.74,
-    "source": "metered"
+    "source": "cli-reported"
   },
   "durationMs": 230000,
   "turnsUsed": 6,

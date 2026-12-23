@@ -14,10 +14,7 @@ import {
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
   COST_SOURCES,
-  ConfigValidationError,
   calculateBackoffMs,
-  DEFAULT_AUTOMATION_CONFIG,
-  DEFAULT_CONFIG_PATH,
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   deriveTraceContext,
   EFFORT_LEVELS,
@@ -31,9 +28,6 @@ import {
   JUDGED_STAGE_IDS,
   LIFECYCLE_EVENT_STATUSES,
   LIFECYCLE_EVENT_TYPES,
-  loadConfig,
-  loadConfigStrict,
-  normalizeCapabilityId,
   parseAgentExecutionResult,
   parseCanonicalTranscriptEvent,
   parseGitHubPrSnapshot,
@@ -127,6 +121,8 @@ test("contract domain enums match mirrored v1 JSON schemas 1:1", () => {
   assert.ok(Array.isArray(otel.required) && otel.required.includes("resourceSpans"));
   assert.equal(DEFAULT_PR_PIPELINE_STAGE_ORDER.length, 4);
   assert.equal(inferWorkTypeForStage("pull-request-review"), "review");
+  assert.equal(inferWorkTypeForStage("security-review"), "security");
+  assert.equal(inferWorkTypeForStage("tidy-code"), "tidying");
   assert.ok("work-implementation" in CAPABILITY_METADATA);
 });
 
@@ -282,141 +278,6 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
   assert.equal(otlp.resourceSpans[0].scopeSpans[0].spans[0].traceId, ctx.traceId);
 });
 
-test("loadConfig validates repo automation.json and rejects divergent payloads", () => {
-  assert.equal(DEFAULT_CONFIG_PATH, "automation.json");
-  const repoAutomationPath = path.join(PKG_ROOT, "automation.json");
-  assert.equal(existsSync(repoAutomationPath), true);
-  const repoJson = readFileSync(repoAutomationPath, "utf8");
-  const parsedRepo = loadConfigStrict(repoJson);
-  assert.equal(parsedRepo.stages["code-review"]?.enabled, true);
-  assert.equal(parsedRepo.checks.ratchets.banEnvScripts, "error");
-
-  const valid = loadConfig({
-    jsonText: JSON.stringify({
-      schemaVersion: 1,
-      stages: {
-        "work-triage": { enabled: true },
-        "merge-risk": { enabled: false },
-      },
-      execution: {
-        catalogRef: "standards/components/model-routing/catalog.json",
-        policy: { blockedCapabilityTiers: ["fast"] },
-        defaultHarness: "claude-code",
-        stages: {
-          "security-review": {
-            harness: "codex-cli",
-            model: "gpt-5",
-            profile: { capabilityTier: "frontier" },
-          },
-        },
-      },
-      workAdmission: { enabled: true, lowWater: 2, highWater: 6 },
-    }),
-    strict: true,
-  });
-  assert.equal(valid.workAdmission.highWater, 6);
-  assert.equal(valid.stages["merge-risk"]?.enabled, false);
-
-  const validCascade = loadConfig({
-    jsonText: JSON.stringify({
-      schemaVersion: 1,
-      policyCascade: {
-        enabled: true,
-        repoPolicyPath: "docs/review/policy.md",
-        failClosedOnSelfEdit: true,
-        breakGlassLabels: ["break-glass"],
-      },
-    }),
-    strict: true,
-  });
-  assert.equal(validCascade.policy.path, DEFAULT_CONFIG_PATH);
-
-  for (const badCascade of [
-    { enabled: "false", repoPolicyPath: 42 },
-    { breakGlassLabels: ["break-glass", "break-glass"] },
-    { unknownField: true },
-  ]) {
-    assert.throws(
-      () =>
-        loadConfig({
-          jsonText: JSON.stringify({ schemaVersion: 1, policyCascade: badCascade }),
-          strict: true,
-        }),
-      ConfigValidationError,
-    );
-  }
-
-  assert.throws(
-    () =>
-      loadConfig({
-        jsonText: JSON.stringify({
-          schemaVersion: 1,
-          reviewers: ["platform-team"],
-        }),
-        strict: true,
-      }),
-    ConfigValidationError,
-  );
-  assert.throws(
-    () =>
-      loadConfig({
-        jsonText: JSON.stringify({ schemaVersion: 1, unknownField: true }),
-        strict: true,
-      }),
-    ConfigValidationError,
-  );
-  const customRatchets = loadConfigStrict({
-    schemaVersion: 1,
-    checks: { ratchets: { contextBudgetsKb: { "CUSTOM.md": 12 } } },
-    investigation: { enabled: false, branchPrefix: "investigate/case-" },
-    implementation: { inlineRefine: { enabled: false } },
-    simplification: {
-      cadence: { kind: "commit-count", threshold: 10 },
-      trigger: "pre-review",
-      everyMerges: 10,
-      intervalHours: 12,
-    },
-    dependabot: {
-      autoTierEnabled: false,
-      reviewOnlyDependencies: ["typescript"],
-      protectedPathPrefixes: [".github/"],
-    },
-    capabilities: {
-      review: {
-        enabled: true,
-        activities: { comment: { enabled: true, effect: "comment" } },
-      },
-    },
-  });
-  assert.equal(customRatchets.checks.ratchets.contextBudgetsKb["CUSTOM.md"], 12);
-  assert.equal(customRatchets.investigation.branchPrefix, "investigate/case-");
-  assert.equal(customRatchets.implementation.inlineRefine.enabled, false);
-  assert.equal(customRatchets.simplification.everyMerges, 10);
-  assert.deepEqual(customRatchets.dependabot.protectedPathPrefixes, [".github/"]);
-  assert.equal(customRatchets.capabilities.review?.activities?.comment?.effect, "comment");
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: { ratchets: { unknownRatchet: true } },
-      }),
-    ConfigValidationError,
-  );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: { ratchets: { contextBudgetsKb: { bad: 0 } } },
-      }),
-    ConfigValidationError,
-  );
-
-  const fromJsonTextOpt = loadConfigStrict({
-    jsonText: JSON.stringify({ schemaVersion: 1 }),
-  });
-  assert.deepEqual(fromJsonTextOpt.stages, DEFAULT_AUTOMATION_CONFIG.stages);
-});
-
 test("PR readiness, stack frontier, and HTTP retry helpers behave deterministically", () => {
   const readyPr = parseGitHubPrSnapshot({
     number: 10,
@@ -506,51 +367,7 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
   assert.equal(evaluatePrReadiness(completedNoConclusion).status, "BLOCKED");
 });
 
-test("synced schemas, optional workItemRef, explicitStages, and rich run-result fields", () => {
-  assert.equal(DEFAULT_AUTOMATION_CONFIG.workTracking.statusField, "Work status");
-  assert.equal(inferWorkTypeForStage("security-review"), "security");
-  assert.equal(normalizeCapabilityId("implement-work-item"), "work-implementation");
-  assert.equal(normalizeCapabilityId("work-implementation"), "work-implementation");
-
-  const config = loadConfigStrict({
-    schemaVersion: 1,
-    stages: {
-      implementation: { enabled: true },
-      simplification: { enabled: false },
-    },
-    checks: {
-      runChecks: { pyright: true, dotnetFormat: true, shellGlobs: ["dot_bash*", "bin/*"] },
-      staticAnalysis: { mode: "enforcing" },
-      ratchets: { requireShaPinsStrict: true },
-    },
-  });
-  assert.deepEqual(config.checks.runChecks, {
-    pyright: true,
-    dotnetFormat: true,
-    shellGlobs: ["dot_bash*", "bin/*"],
-  });
-  assert.deepEqual(config.checks.staticAnalysis, { mode: "enforcing" });
-  assert.equal(config.checks.ratchets.requireShaPinsStrict, true);
-  assert.deepEqual(
-    Object.keys(config.explicitStages).sort((a, b) => a.localeCompare(b)),
-    ["code-simplification", "work-implementation"],
-  );
-  assert.equal(config.explicitStages["work-implementation"]?.enabled, true);
-  assert.equal(config.explicitStages["code-simplification"]?.enabled, false);
-
-  assert.throws(
-    () =>
-      loadConfig({
-        raw: { schemaVersion: 1, checks: { ratchets: { requireShaPin: true } } },
-      }),
-    ConfigValidationError,
-  );
-  const tolerantConfig = loadConfig({
-    raw: { schemaVersion: 1, checks: { ratchets: { requireShaPin: true } } },
-    strict: false,
-  });
-  assert.equal(tolerantConfig.checks.ratchets.requireShaPinsStrict, undefined);
-
+test("optional workItemRef and rich run-result fields", () => {
   const lifecycleNoWorkItem = parseLifecycleEvent({
     schemaVersion: 1,
     eventId: "evt-no-work-item",
@@ -638,138 +455,7 @@ test("synced schemas, optional workItemRef, explicitStages, and rich run-result 
   assert.equal(attrs["automation.repository"], "acme/repo");
 });
 
-test("automation-config parser parity covers mutation, customChecks, statefulVerification, mcpServers, specialized stages, and transcript error", () => {
-  const full = loadConfigStrict({
-    schemaVersion: 1,
-    checks: {
-      mutation: {
-        setupCommand: "npm ci",
-        coveringTestCommand: "npm test",
-        mutateGlobs: ["src/**/*.ts"],
-        excludePaths: ["src/**/*.test.ts"],
-        partitionRules: [
-          {
-            name: "core",
-            paths: ["src/shared/**"],
-            excludePaths: ["src/shared/*.test.ts"],
-            maxMutants: 25,
-          },
-        ],
-        maxMutants: 100,
-        maxMutantsPerPartition: 25,
-        timeoutMs: 60_000,
-      },
-      customChecks: [
-        { id: "arch-check", command: "npm run test:arch", mode: "enforcing", paths: ["src/**"] },
-      ],
-      statefulVerification: { command: "npm run verify", mode: "web", seedFlag: "--seed" },
-    },
-    execution: {
-      mcpServers: [
-        {
-          name: "github-mcp",
-          transport: "stdio",
-          command: "npx",
-          args: ["-y", "github-mcp"],
-          envSecretRefs: ["GH_TOKEN"],
-          allowedStages: ["code-review"],
-        },
-      ],
-    },
-    stages: {
-      mutationTesting: {
-        enabled: true,
-        mutateGlobs: ["src/slices/**"],
-        maxMutants: 40,
-        timeoutMs: 120_000,
-      },
-      scanArchitecture: {
-        enabled: true,
-        maxOpenIssues: 10,
-        maxProposalsPerRun: 3,
-        cadenceDays: 14,
-        labels: ["architecture"],
-        telemetrySummaryEnabled: true,
-        telemetrySummaryPath: "artifacts/summary.json",
-        sealPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA",
-      },
-    },
-  });
-
-  assert.equal(full.checks.mutation?.maxMutants, 100);
-  assert.equal(full.checks.mutation?.partitionRules?.[0]?.name, "core");
-  assert.equal(full.checks.customChecks?.[0]?.id, "arch-check");
-  assert.equal(full.checks.customChecks?.[0]?.mode, "enforcing");
-  assert.equal(full.checks.statefulVerification?.mode, "web");
-  assert.equal(full.checks.statefulVerification?.seedFlag, "--seed");
-  assert.equal(full.execution.mcpServers?.[0]?.name, "github-mcp");
-  assert.deepEqual(full.execution.mcpServers?.[0]?.envSecretRefs, ["GH_TOKEN"]);
-  assert.equal(full.execution.stages["mutation-testing"]?.maxMutants, 40);
-  assert.deepEqual(full.execution.stages["mutation-testing"]?.mutateGlobs, ["src/slices/**"]);
-  assert.equal(full.execution.stages["architecture-scanning"]?.maxOpenIssues, 10);
-  assert.equal(full.execution.stages["architecture-scanning"]?.cadenceDays, 14);
-  assert.equal(full.execution.stages["architecture-scanning"]?.telemetrySummaryEnabled, true);
-  assert.deepEqual(full.execution.stages["architecture-scanning"]?.labels, ["architecture"]);
-
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: { customChecks: [{ id: "Bad_Id", command: "echo hi" }] },
-      }),
-    ConfigValidationError,
-  );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: { statefulVerification: { command: "npm run verify", mode: "desktop" } },
-      }),
-    ConfigValidationError,
-  );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        execution: {
-          mcpServers: [{ name: "srv", transport: "stdio", envSecretRefs: ["lowercase_bad"] }],
-        },
-      }),
-    ConfigValidationError,
-  );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        stages: { scanArchitecture: { maxOpenIssues: 500 } },
-      }),
-    ConfigValidationError,
-  );
-  assert.throws(
-    () =>
-      loadConfig({
-        schemaVersion: 1,
-        checks: { customChecks: [{ id: 123, command: "echo ok" }] },
-      }),
-    (err: unknown) =>
-      err instanceof ConfigValidationError &&
-      err.rejections.length === 1 &&
-      err.rejections[0]?.code === "invalid-string",
-    "non-string required customCheck.id must emit a single type rejection without duplicate missing-required-field",
-  );
-  assert.throws(
-    () =>
-      loadConfig({
-        schemaVersion: 1,
-        checks: { mutation: { partitionRules: [{ paths: 123 }] } },
-      }),
-    (err: unknown) =>
-      err instanceof ConfigValidationError &&
-      err.rejections.length === 1 &&
-      err.rejections[0]?.code === "invalid-string-array",
-    "non-array mutation partitionRules.paths must emit a single rejection without duplicate missing-required-field",
-  );
-
+test("parseCanonicalTranscriptEvent keeps error details and rejects a fractional status", () => {
   const errTranscript = parseCanonicalTranscriptEvent({
     schemaVersion: 1,
     sequence: 4,
@@ -796,16 +482,4 @@ test("automation-config parser parity covers mutation, customChecks, statefulVer
       }),
     BoundaryParseError,
   );
-
-  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["work-triage"]?.maxTurns, 25);
-  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["code-review"]?.maxTurns, 35);
-  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["security-review"]?.maxTurns, 40);
-  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["work-implementation"]?.maxTurns, 80);
-  assert.equal(
-    DEFAULT_AUTOMATION_CONFIG.execution.stages["work-implementation"]?.prePushSimplify,
-    false,
-  );
-  assert.equal(DEFAULT_AUTOMATION_CONFIG.execution.stages["pull-request-unblocking"]?.maxTurns, 60);
-  assert.equal(DEFAULT_AUTOMATION_CONFIG.stages["spec-verify"]?.enabled, false);
-  assert.equal(DEFAULT_AUTOMATION_CONFIG.implementation.inlineRefine.enabled, false);
 });

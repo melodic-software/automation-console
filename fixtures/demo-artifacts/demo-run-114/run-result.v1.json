@@ -7,17 +7,17 @@
   "traceparent": "00-1000000000000000000000000000000e-e000000000000001-01",
   "capability": "merge-pull-request",
   "stage": "merge",
-  "status": "completed",
+  "status": "pass",
   "harness": "claude-code",
   "provider": "anthropic",
   "model": "claude-sonnet-4-6",
   "routing": {
-    "workType": "merge",
-    "capabilityTier": "standard",
+    "workType": "coding",
+    "capabilityTier": "balanced",
     "effort": "low",
-    "enforcement": "strict"
+    "enforcement": "catalog-enforced"
   },
-  "stopReason": "end-turn",
+  "stopReason": "completed",
   "usage": {
     "inputTokens": 24100,
     "outputTokens": 3100,
@@ -28,7 +28,7 @@
   },
   "cost": {
     "amountUsd": 0.38,
-    "source": "subscription"
+    "source": "subscription-included"
   },
   "durationMs": 140000,
   "turnsUsed": 3,

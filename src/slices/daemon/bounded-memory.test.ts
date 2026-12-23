@@ -263,8 +263,8 @@ test("createTelemetryCollector actively evicts expired TTL entries and enforces 
     observedAt: new Date(clockMs).toISOString(),
   });
   assert.ok(
-    (collector.getArtifactCacheBytes?.() ?? Number.POSITIVE_INFINITY) <= maxArtifactBytes,
-    `artifact cache bytes (${collector.getArtifactCacheBytes?.()}) exceeded budget (${maxArtifactBytes})`,
+    collector.getArtifactCacheBytes() <= maxArtifactBytes,
+    `artifact cache bytes (${collector.getArtifactCacheBytes()}) exceeded budget (${maxArtifactBytes})`,
   );
   assert.ok(
     collector.getArtifactCacheSize() <= 2,
@@ -283,7 +283,7 @@ test("createTelemetryCollector actively evicts expired TTL entries and enforces 
     0,
     "expired artifact entries must be actively purged even when absent from GitHub listing",
   );
-  assert.equal(collector.getArtifactCacheBytes?.(), 0);
+  assert.equal(collector.getArtifactCacheBytes(), 0);
 });
 
 test("createMonitorDaemon retains strictly projected ETag payloads across repeated cycles with rotating commit SHAs", async () => {
@@ -391,7 +391,7 @@ test("createMonitorDaemon retains strictly projected ETag payloads across repeat
     cycle = i;
     await daemon.runCycle();
   }
-  const metrics = daemon.getMemoryStats?.();
+  const metrics = daemon.getMemoryStats();
   assert.ok(metrics, "daemon must expose getMemoryStats()");
   assert.ok(
     metrics.etagCacheBytes < 128 * 1024,

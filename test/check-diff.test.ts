@@ -10,6 +10,8 @@ import {
   parseBaseRef,
   parsePorcelainPaths,
   resolveToolBinary,
+  runBiomeCi,
+  selectComplexityTargets,
   summarizeKnipFindings,
 } from "../scripts/check-diff.ts";
 
@@ -155,4 +157,22 @@ test("evaluateKnipRun holds the ceiling and explains each failure", () => {
     ["FAIL", "FAIL"],
   );
   for (const step of failed) assert.match(step.detail, /Rule: .*Fix: .*Not a fix: /u);
+});
+
+test("the changed-file complexity check covers every source root and no generated copy", () => {
+  assert.deepEqual(
+    selectComplexityTargets([
+      "bin/cli.mjs",
+      "docs/notes.md",
+      "scripts/tool.ts",
+      "src/main.ts",
+      "test/main.test.ts",
+      "schemas/automation-config-resolver/shared/kernel/index.js",
+    ]),
+    ["bin/cli.mjs", "scripts/tool.ts", "src/main.ts", "test/main.test.ts"],
+  );
+});
+
+test("the Biome step passes when a contract sync changed only files that Biome does not cover", () => {
+  assert.equal(runBiomeCi(["schemas/v1/automation.schema.json"]).status, "PASS");
 });

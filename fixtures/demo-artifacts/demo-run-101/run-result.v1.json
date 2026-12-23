@@ -7,8 +7,8 @@
   "traceparent": "00-10000000000000000000000000000001-1000000000000004-01",
   "capability": "review-pull-request",
   "stage": "code-review",
-  "status": "failed",
-  "failureClass": "budget",
+  "status": "fail",
+  "failureClass": "max-turns",
   "harness": "claude-code",
   "provider": "anthropic",
   "model": "claude-sonnet-4-6",
@@ -16,7 +16,7 @@
     "workType": "review",
     "capabilityTier": "frontier",
     "effort": "medium",
-    "enforcement": "strict"
+    "enforcement": "catalog-enforced"
   },
   "stopReason": "max-turns",
   "usage": {
@@ -29,7 +29,7 @@
   },
   "cost": {
     "amountUsd": 1.42,
-    "source": "metered"
+    "source": "cli-reported"
   },
   "durationMs": 195000,
   "turnsUsed": 25,
@@ -46,5 +46,10 @@
     "url": "https://github.com/acme/platform-api/pull/108",
     "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   },
-  "recordedAt": "2026-12-20T10:15:00.000Z"
+  "recordedAt": "2026-12-20T10:15:00.000Z",
+  "judgeProvenance": {
+    "catalogSha": "cccccccccccccccccccccccccccccccccccccccc",
+    "resolvedModelId": "claude-sonnet-4-6",
+    "rubricHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  }
 }

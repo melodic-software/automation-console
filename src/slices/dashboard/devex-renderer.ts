@@ -115,7 +115,7 @@ function renderRevertReworkCard(vm: Model, scopeRepo: string): string {
   const badges = [
     renderBadge(
       `${(rev.revertRatePer1k ?? 0).toFixed(1)} / 1k`,
-      (rev.revertedMerges ?? 0) > 0 ? "warn" : "ok",
+      rev.revertedMerges > 0 ? "warn" : "ok",
     ),
     renderBadge(`Explicit: ${rev.explicitReverts ?? 0}`, "neutral"),
     renderBadge(`Labeled: ${rev.labeledReverts ?? 0}`, "neutral"),

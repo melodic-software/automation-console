@@ -1,6 +1,5 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
   "title": "Automation Configuration v1",
   "description": "Lossless, open-closed repository automation configuration contract across 4 orthogonal seams (provider/model, harness, secrets, compute), supporting ^x- consumer extensions.",
   "type": "object",
@@ -93,6 +92,7 @@
           }
         },
         "tools": {
+          "description": "The tools that agent lanes install. A list does not switch a check on; `runChecks` does. An object of booleans is the older form of `runChecks` toggles.",
           "oneOf": [
             {
               "type": "array",
@@ -119,7 +119,6 @@
                   "ty",
                   "hadolint",
                   "yamllint",
-                  "yamlfmt",
                   "tombi"
                 ]
               }
@@ -139,11 +138,11 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "osv-scanner": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "osv-scanner": { "$ref": "#/$defs/repositoryScopedToolConfig" },
                 "biome": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "ruff": { "$ref": "#/$defs/staticAnalysisToolConfig" },
-                "golangci": { "$ref": "#/$defs/staticAnalysisToolConfig" },
-                "knip": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "golangci": { "$ref": "#/$defs/repositoryScopedToolConfig" },
+                "knip": { "$ref": "#/$defs/repositoryScopedToolConfig" },
                 "vulture": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "ast-grep": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "ty": { "$ref": "#/$defs/staticAnalysisToolConfig" },
@@ -160,43 +159,7 @@
         "affectedTestCommand": { "type": "string", "minLength": 1 },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
         "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
-        "ratchets": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "mode": { "enum": ["auto", "enforcing", "advisory"] },
-            "maxInlineRunLines": { "type": "integer", "minimum": 1, "maximum": 200 },
-            "maxInlineScriptLines": { "type": "integer", "minimum": 1, "maximum": 200 },
-            "maxParams": { "type": "integer", "minimum": 1, "maximum": 12 },
-            "bidiUnicode": { "enum": ["off", "warn", "error", true, false] },
-            "bidiUnicodeExclude": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": { "type": "string", "minLength": 1 }
-            },
-            "noDeepParentTraversal": { "enum": ["off", "warn", "error", true, false] },
-            "cantFailTests": { "enum": ["off", "warn", "error", true, false] },
-            "banEnvScripts": { "enum": ["off", "warn", "error", true, false] },
-            "maxIfOperators": { "type": "integer", "minimum": 0, "maximum": 50 },
-            "maxWorkflowInputs": { "type": "integer", "minimum": 0, "maximum": 50 },
-            "maxWorkflowInputsByFile": {
-              "type": "object",
-              "propertyNames": { "pattern": "^\\.github/workflows/[^/\\\\]+\\.ya?ml$" },
-              "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 50 }
-            },
-            "maxActionInputs": { "type": "integer", "minimum": 0, "maximum": 50 },
-            "zeroWorkflowComments": { "enum": ["off", "warn", "error", true, false] },
-            "maxWorkflowLines": { "type": "integer", "minimum": 0, "maximum": 2000 },
-            "requireJobTimeout": { "enum": ["off", "warn", "error", true, false] },
-            "requireShaPins": { "enum": ["off", "warn", "error", true, false] },
-            "requireShaPinsStrict": { "type": "boolean" },
-            "banLegacyGithubJs": { "enum": ["off", "warn", "error", true, false] },
-            "contextBudgetsKb": {
-              "type": "object",
-              "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 512 }
-            }
-          }
-        },
+        "ratchets": { "$ref": "./ratchet-overrides.schema.json" },
         "customChecks": {
           "type": "array",
           "items": {
@@ -276,10 +239,12 @@
         },
         "stages": {
           "type": "object",
+          "propertyNames": { "$ref": "#/$defs/stageName" },
           "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
         },
         "stageOverrides": {
           "type": "object",
+          "propertyNames": { "$ref": "#/$defs/stageName" },
           "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
         },
         "promptOverrides": {
@@ -290,6 +255,7 @@
     },
     "stages": {
       "type": "object",
+      "propertyNames": { "$ref": "#/$defs/stageName" },
       "properties": {
         "specVerify": { "$ref": "#/$defs/specVerifyStage" },
         "spec-verify": { "$ref": "#/$defs/specVerifyStage" },
@@ -539,17 +505,52 @@
         "allowScopeDeltaCarryForward": { "type": "boolean", "default": true }
       }
     },
+    "escalateOn": {
+      "description": "Triggers that escalate the stage. None of them asks for a person. On `merge-risk`, each entry names a risk signal, such as `security-path` or `billing`; a match shows `escalated=true` in the review step summary and starts nothing. On `work-implementation`, `deterministic-failure` raises the model effort when the workflow run is repeated. Other stages ignore this list.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "stageName": {
+      "enum": [
+        "architecture-scanning",
+        "checks",
+        "code-review",
+        "code-simplification",
+        "code-tidying",
+        "diff-partitioning",
+        "exploration",
+        "merge",
+        "merge-risk",
+        "merge-risk-classifier",
+        "mergeRisk",
+        "mergeRiskClassifier",
+        "mutation-testing",
+        "mutationTesting",
+        "pull-request-merging",
+        "pull-request-review",
+        "pull-request-unblocking",
+        "repository-checks",
+        "research",
+        "scanArchitecture",
+        "security-review",
+        "spec-verify",
+        "specVerify",
+        "telemetry-analysis",
+        "triage",
+        "triage-work-item",
+        "work-admission",
+        "work-implementation",
+        "work-triage"
+      ]
+    },
     "stagePolicy": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        },
+        "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -573,11 +574,7 @@
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
         },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        }
+        "escalateOn": { "$ref": "#/$defs/escalateOn" }
       }
     },
     "stageExecutionConfig": {
@@ -606,11 +603,7 @@
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
         "prompt": { "type": "string", "minLength": 1 },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        },
+        "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -694,11 +687,7 @@
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
         "prompt": { "type": "string", "minLength": 1 },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        },
+        "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -751,11 +740,7 @@
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
         "prompt": { "type": "string", "minLength": 1 },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        },
+        "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -805,8 +790,36 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "mode": { "enum": ["auto", "enforcing", "advisory"] },
-        "includePlugins": { "type": "boolean" }
+        "includePlugins": { "type": "boolean" },
+        "exclude": {
+          "type": "array",
+          "description": "Files the tool does not read, such as templates it cannot parse. An entry applies once it is on the base branch.",
+          "items": { "$ref": "#/$defs/staticAnalysisExclusion" }
+        }
       }
+    },
+    "staticAnalysisExclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["glob", "reason"],
+      "properties": {
+        "glob": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "A glob relative to the repository root. `**/` matches any depth."
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Why the tool cannot read these files. The log prints it."
+        }
+      }
+    },
+    "repositoryScopedToolConfig": {
+      "$ref": "#/$defs/staticAnalysisToolConfig",
+      "description": "A tool that reads the repository as a whole and so takes no `exclude`.",
+      "type": "object",
+      "properties": { "exclude": false }
     },
     "stringOrStringArray": {
       "oneOf": [
@@ -823,8 +836,20 @@
       "additionalProperties": false,
       "properties": {
         "typos": { "type": "boolean" },
+        "typosExclude": {
+          "type": "string",
+          "description": "Space-separated globs, in gitignore syntax, that `typos` skips."
+        },
+        "typosPaths": {
+          "type": "string",
+          "description": "Space-separated files or folders that `typos` reads. The default is `.`, which leaves out hidden folders."
+        },
         "gitleaks": { "type": "boolean" },
         "editorconfig": { "type": "boolean" },
+        "editorconfigExclude": {
+          "type": "string",
+          "description": "Space-separated regular expressions of paths that `editorconfig-checker` skips. Write a space inside one as `\\s`."
+        },
         "markdown": { "type": "boolean" },
         "markdownGlobs": { "$ref": "#/$defs/stringOrStringArray" },
         "markdownExtraGlobs": { "$ref": "#/$defs/stringOrStringArray" },
@@ -832,7 +857,6 @@
         "shellGlobs": { "$ref": "#/$defs/stringOrStringArray" },
         "shellExtraExcludeCodes": { "type": "string" },
         "actionlint": { "type": "boolean" },
-        "yamlfmt": { "type": "boolean" },
         "execBit": { "type": "boolean" },
         "machineSpecificPaths": { "type": "boolean" },
         "machineSpecificPathsExclude": { "type": "string" },
@@ -854,8 +878,11 @@
         "checkJsonschemaBuiltinSchema": { "type": "string" },
         "maxFileLines": { "type": "boolean" },
         "maxFileLinesMode": { "enum": ["auto", "enforcing", "advisory"] },
-        "maxFileLinesStrictRatchet": { "type": "boolean" },
         "policyRatchets": { "type": "boolean" },
+        "workflowPolicies": {
+          "enum": ["advisory", "enforcing"],
+          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `advisory`, lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
+        },
         "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
         "osvScanner": { "type": "boolean" },
         "osvScannerMode": { "enum": ["auto", "enforcing", "advisory"] },

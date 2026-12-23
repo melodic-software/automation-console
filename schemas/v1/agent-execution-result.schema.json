@@ -45,6 +45,7 @@
       }
     },
     "status": {
+      "description": "`hold` means that the stage neither passed nor failed: the work waits for a person or a later run.",
       "enum": ["pass", "fail", "skip", "hold", "error", "cancelled"]
     },
     "failureClass": { "$ref": "#/$defs/failureClass" },
@@ -114,6 +115,8 @@
       "properties": {
         "maxTurns": { "type": "boolean" },
         "timeoutMs": { "type": "integer", "minimum": 1 },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "deadlineAt": { "type": "string", "format": "date-time" },
         "notice": { "type": "string" }
       }
     },

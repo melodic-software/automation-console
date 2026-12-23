@@ -10,6 +10,7 @@ const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
 const SLICES_ROOT = path.join(SRC_ROOT, "slices");
 const SHARED_ROOT = path.join(SRC_ROOT, "shared");
+const SYNCED_ROOT = path.join(PKG_ROOT, "schemas");
 const TEST_ROOT = path.join(PKG_ROOT, "test");
 const FORBIDDEN_CORE_PACKAGE = ["@melodic-software", "automation-core"].join("/");
 const FORBIDDEN_LOADER_HOOK_RE = new RegExp(`\\b${["register", "Hooks"].join("")}\\b`, "u");
@@ -128,13 +129,17 @@ function checkOneSliceImport(
     violations.push(`${relFile} imported forbidden package ${spec}`);
     return;
   }
+  const reportForeignImport = () =>
+    violations.push(`${relFile} may only import shared/ or slice barrels (got ${spec})`);
+  if (spec.startsWith("#")) {
+    reportForeignImport();
+    return;
+  }
   const resolved = resolveRelativeImport(file, spec);
   if (resolved === null) return;
   const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
   if (!rel.startsWith("slices/")) {
-    if (!rel.startsWith("shared/")) {
-      violations.push(`${relFile} may only import shared/ or slice barrels (got ${spec})`);
-    }
+    if (!rel.startsWith("shared/")) reportForeignImport();
     return;
   }
   const parts = rel.split("/");
@@ -193,8 +198,8 @@ function checkCrossPackageImports(dir: string): void {
   }
 }
 
-test("Rule 1: shared/ never imports from slices/, and pure slices stay zero-I/O", () => {
-  for (const file of walkFiles(SHARED_ROOT)) {
+test("Rule 1: shared/ and schemas/ never import from slices/, and pure slices stay zero-I/O", () => {
+  for (const file of [...walkFiles(SHARED_ROOT), ...walkFiles(SYNCED_ROOT)]) {
     const relFile = path.relative(SRC_ROOT, file);
     for (const spec of extractImports(readFileSync(file, "utf8"))) {
       const resolved = resolveRelativeImport(file, spec);
@@ -228,6 +233,16 @@ test("Rule 2: vertical slice isolation - slices/<A> may only import shared/ or s
     }
   }
   assert.deepEqual(violations, []);
+});
+
+test("Rule 2a: a slice reaches the synced contracts only through shared/, not through a package alias", () => {
+  const violations: string[] = [];
+  const file = path.join(SLICES_ROOT, "status", "status-projection.ts");
+  checkOneSliceImport("status", file, "#automation-config/configuration", violations);
+  checkOneSliceImport("status", file, "../../shared/contracts/index.ts", violations);
+  assert.deepEqual(violations, [
+    `${path.join("slices", "status", "status-projection.ts")} may only import shared/ or slice barrels (got #automation-config/configuration)`,
+  ]);
 });
 
 test("Rule 2b: top-level test/*.test.ts files import slices only via index.ts barrels", () => {

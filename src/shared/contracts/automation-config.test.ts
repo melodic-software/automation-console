@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+import { isPlainObject } from "../guards.ts";
+import {
+  AUTOMATION_SCHEMA_FILES,
+  ConfigValidationError,
+  DEFAULT_CONFIG_PATH,
+  loadAutomationConfig,
+} from "./automation-config.ts";
+import { findSchemaViolations, isSupportedKeyword } from "./json-schema.ts";
+
+const PKG_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
+const SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs"]);
+const LITERALS = new Set(["const", "default", "enum", "required"]);
+
+function listRules(schema: unknown): (readonly [keyword: string, expected: unknown])[] {
+  if (Array.isArray(schema)) return schema.flatMap(listRules);
+  if (!isPlainObject(schema)) return [];
+  return Object.entries(schema).flatMap(([keyword, expected]) => {
+    if (LITERALS.has(keyword)) return [[keyword, expected] as const];
+    const nested =
+      SCHEMA_MAPS.has(keyword) && isPlainObject(expected) ? Object.values(expected) : expected;
+    return [[keyword, expected] as const, ...listRules(nested)];
+  });
+}
+
+test("loadAutomationConfig resolves this repository's automation.json", () => {
+  const raw = JSON.parse(readFileSync(path.join(PKG_ROOT, DEFAULT_CONFIG_PATH), "utf8")) as unknown;
+  const resolved = loadAutomationConfig(raw);
+  assert.equal(resolved.stages["code-review"]?.enabled, true);
+  assert.equal(resolved.checks.ratchets.banEnvScripts, "error");
+  assert.equal(resolved.policy.path, "automation.json");
+});
+
+test("loadAutomationConfig names every broken schema rule and leaves its input unchanged", () => {
+  assert.throws(
+    () =>
+      loadAutomationConfig({ checks: { ratchets: { maxParams: 0, futureRatchet: 1 } }, new: 1 }),
+    (error) => {
+      assert.ok(error instanceof ConfigValidationError);
+      assert.deepEqual(
+        error.rejections.map(({ path: at, code }) => [at, code]),
+        [
+          ["new", "unknown-key"],
+          ["schemaVersion", "broken-rule"],
+          ["checks.ratchets.maxParams", "broken-rule"],
+        ],
+      );
+      return true;
+    },
+  );
+
+  const newer = { schemaVersion: 1, checks: { ratchets: { futureRatchet: "error" } } };
+  loadAutomationConfig(newer);
+  assert.deepEqual(newer.checks.ratchets, { futureRatchet: "error" });
+});
+
+test("loadAutomationConfig leaves the built-in prototype alone when a config names __proto__", () => {
+  const builtIns = Object.getOwnPropertyNames(Object.prototype);
+  const hostile = '{"__proto__":{"toLocaleString":1,"isPrototypeOf":{"valueOf":1}}}';
+  for (const config of [`"stages":${hostile}`, `"execution":{"stages":${hostile}}`]) {
+    const raw = JSON.parse(`{"schemaVersion":1,${config}}`) as unknown;
+    assert.equal(loadAutomationConfig(raw).schemaVersion, 1);
+    assert.deepEqual(Object.getOwnPropertyNames(Object.prototype), builtIns);
+  }
+});
+
+test("loadAutomationConfig accepts the boolean-map form of checks.tools", () => {
+  const raw = { schemaVersion: 1, checks: { languages: ["go"], tools: { biome: true } } };
+  const resolved = loadAutomationConfig(raw);
+  assert.deepEqual(resolved.checks.languages, ["go"]);
+  assert.deepEqual(resolved.checks.tools, loadAutomationConfig({ schemaVersion: 1 }).checks.tools);
+  assert.deepEqual(raw.checks.tools, { biome: true });
+
+  assert.throws(
+    () => loadAutomationConfig({ schemaVersion: 1, checks: { tools: { biome: "yes" } } }),
+    ConfigValidationError,
+  );
+});
+
+test("the validator can judge every rule and reference in the vendored automation schemas", () => {
+  const rules = Object.values(AUTOMATION_SCHEMA_FILES).flatMap(listRules);
+  const files = new Set<unknown>(Object.keys(AUTOMATION_SCHEMA_FILES));
+  const beyondReach = rules.filter(
+    ([keyword, expected]) =>
+      !isSupportedKeyword(keyword) ||
+      (keyword === "$ref" && !String(expected).startsWith("#/") && !files.has(expected)),
+  );
+  assert.deepEqual(beyondReach, []);
+});
+
+test("findSchemaViolations judges each keyword by its own rule", () => {
+  for (const [schema, valid, invalid] of [
+    [{ oneOf: [{ type: "string" }, { type: "integer" }] }, 1, true],
+    [{ oneOf: [{ type: "number" }, { type: "integer" }] }, 1.5, 1],
+    [{ uniqueItems: true }, ["a", "b"], ["a", "a"]],
+    [{ minItems: 1 }, ["a"], []],
+    [{ exclusiveMinimum: 0 }, 1, 0],
+    [{ properties: { gone: false } }, {}, { gone: 1 }],
+    [{ additionalProperties: { type: "boolean" } }, { any: true }, { any: 1 }],
+    [{ propertyNames: { pattern: "^a" } }, { ab: 1 }, { b: 1 }],
+    [{ minProperties: 1 }, { a: 1 }, {}],
+    [{ patternProperties: { "^x-": {} }, additionalProperties: false }, { "x-a": 1 }, { y: 1 }],
+  ] as const) {
+    const label = JSON.stringify(schema);
+    assert.deepEqual(findSchemaViolations(valid, schema), [], label);
+    assert.equal(findSchemaViolations(invalid, schema).length, 1, label);
+  }
+});
