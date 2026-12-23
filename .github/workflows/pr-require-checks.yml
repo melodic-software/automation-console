@@ -28,6 +28,7 @@ jobs:
       filters: |
         package:
           .node-version
+          .npmrc
           automation.json
           bin/**
           biome.json
