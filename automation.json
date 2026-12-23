@@ -59,9 +59,6 @@
     "trustedBots": ["claude", "chatgpt-codex-connector"]
   },
   "execution": {
-    "policy": {
-      "blockedCapabilityTiers": ["fast"]
-    },
     "defaultHarness": "claude-code",
     "harnesses": ["claude-code"],
     "stages": {
@@ -74,8 +71,7 @@
       },
       "security-review": {
         "profile": {
-          "workType": "security",
-          "capabilityTier": "frontier"
+          "workType": "security"
         },
         "effort": "high"
       }
