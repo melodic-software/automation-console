@@ -27,7 +27,11 @@ import type {
   AutomationDashboardOptions,
   DashboardTheme,
 } from "./shared/types.ts";
-import { createMonitorDaemon, parseSinceCutoff } from "./slices/daemon/index.ts";
+import {
+  createMonitorDaemon,
+  parseSinceCutoff,
+  resolveGitHubHostConfig,
+} from "./slices/daemon/index.ts";
 import {
   AUTOMATION_LIFECYCLE_STAGES,
   normalizeDashboardSnapshot,
@@ -150,9 +154,20 @@ async function resolveDashboardInput(
   return { input: null, observedAt: opts.observedAt };
 }
 
+type NormalizedSnapshot = ReturnType<typeof normalizeDashboardSnapshot>;
+
+function withConfiguredHost(
+  normalized: NormalizedSnapshot,
+  githubHost: string | undefined,
+): NormalizedSnapshot {
+  if (!githubHost || normalized.collector) return normalized;
+  const { webBaseUrl } = resolveGitHubHostConfig({ host: githubHost });
+  return { ...normalized, collector: { discoveryMode: "offline", webBaseUrl, errors: [] } };
+}
+
 async function serveStaticDashboard(
   opts: RunDashboardCliOptions,
-  normalized: ReturnType<typeof normalizeDashboardSnapshot>,
+  normalized: NormalizedSnapshot,
   renderOptions: AutomationDashboardOptions,
   resolved: ResolvedDashboardInput,
 ): Promise<CliCommandResult> {
@@ -211,7 +226,7 @@ async function serveStaticDashboard(
 
 function writeDashboardOutputFile(
   opts: RunDashboardCliOptions,
-  normalized: ReturnType<typeof normalizeDashboardSnapshot>,
+  normalized: NormalizedSnapshot,
   html: string,
 ): CliCommandResult {
   const outputPath = opts.outputPath ?? "";
@@ -250,7 +265,10 @@ export async function runDashboardCommand(opts: RunDashboardCliOptions): Promise
     ...compactObject({ title: opts.title || undefined, theme }),
     generatedAt: resolved.observedAt,
   };
-  const normalized = normalizeDashboardSnapshot(resolved.input, renderOptions);
+  const normalized = withConfiguredHost(
+    normalizeDashboardSnapshot(resolved.input, renderOptions),
+    opts.demo ? undefined : opts.githubHost,
+  );
 
   if (opts.serve) {
     return serveStaticDashboard(opts, normalized, renderOptions, resolved);
