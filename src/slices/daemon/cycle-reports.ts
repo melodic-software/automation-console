@@ -3,14 +3,16 @@
  * bottlenecks, traces, and the bounded KPI rollup history.
  */
 
-import type { DiscloseLimitsConfig } from "../../shared/contracts/telemetry-types.ts";
+import { compactObject } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
   mergeHarnessProblemLists,
 } from "../../shared/harness-problems.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
+import { readAttemptStr } from "../../shared/telemetry-entity.ts";
 import { reconcileTelemetryEvents } from "../../shared/telemetry-reconciler.ts";
+import { readNonNegNum, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type { RepoSnapshotInput, SnapshotRunRecord } from "../../shared/types.ts";
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
@@ -26,55 +28,17 @@ interface RecentRunAccumulator {
   readonly recordedMs: number;
 }
 
-function readTrimmed(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
-}
-
 function readRunId(rawId: unknown): string {
   if (typeof rawId === "number" && Number.isFinite(rawId)) return String(Math.trunc(rawId));
   return typeof rawId === "string" ? rawId.trim() : "";
 }
 
-function readRunAttempt(ev: Record<string, unknown>): number {
-  for (const key of ["runAttempt", "attempt", "run_attempt"] as const) {
-    const raw = ev[key];
-    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 1) {
-      return Math.floor(raw);
-    }
-    if (typeof raw === "string" && /^\d+$/u.test(raw.trim())) {
-      const parsed = Number(raw.trim());
-      if (Number.isSafeInteger(parsed) && parsed >= 1) return parsed;
-    }
-  }
-  return 1;
-}
+type SnapshotRunFields = {
+  readonly [K in keyof SnapshotRunRecord]: SnapshotRunRecord[K] | undefined;
+} & { readonly runId: string };
 
-function readNonNegFinite(raw: unknown): number | undefined {
-  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : undefined;
-}
-
-function buildSnapshotRunRecord(fields: {
-  readonly runId: string;
-  readonly repository?: string | undefined;
-  readonly stage?: string | undefined;
-  readonly status?: string | undefined;
-  readonly harness?: string | undefined;
-  readonly model?: string | undefined;
-  readonly recordedAt?: string | undefined;
-  readonly durationMs?: number | undefined;
-  readonly costUsd?: number | undefined;
-  readonly runUrl?: string | undefined;
-  readonly entityKind?: string | undefined;
-  readonly entityId?: string | undefined;
-  readonly harnessProblemsCount?: number | undefined;
-  readonly harnessProblems?: readonly string[] | undefined;
-  readonly discloseLimits?: DiscloseLimitsConfig | undefined;
-}): SnapshotRunRecord {
-  const out: Record<string, unknown> = { runId: fields.runId };
-  for (const [key, val] of Object.entries(fields)) {
-    if (key !== "runId" && val !== undefined) out[key] = val;
-  }
-  return Object.freeze(out as unknown as SnapshotRunRecord);
+function buildSnapshotRunRecord(fields: SnapshotRunFields): SnapshotRunRecord {
+  return Object.freeze({ runId: fields.runId, ...compactObject(fields) });
 }
 
 function parseRecentRunEvent(ev: Record<string, unknown>): RecentRunAccumulator | null {
@@ -83,30 +47,30 @@ function parseRecentRunEvent(ev: Record<string, unknown>): RecentRunAccumulator 
   const runId = readRunId(ev.runId);
   if (!runId) return null;
   const models = Array.isArray(ev.models) ? ev.models : [];
-  const recordedAt = readTrimmed(ev.recordedAt);
+  const recordedAt = readTrimmedStr(ev.recordedAt);
   const recordedMs = recordedAt ? Date.parse(recordedAt) : Number.NaN;
   const problems = extractHarnessProblems(ev);
   const discloseLimits = extractDiscloseLimits(ev);
   const summary = buildSnapshotRunRecord({
     runId,
-    repository: readTrimmed(ev.repository),
-    stage: readTrimmed(ev.lane) ?? readTrimmed(ev.stage),
-    status: readTrimmed(ev.outcome),
-    harness: readTrimmed(ev.harness),
-    model: readTrimmed(models[0]),
+    repository: readTrimmedStr(ev.repository),
+    stage: readTrimmedStr(ev.lane) ?? readTrimmedStr(ev.stage),
+    status: readTrimmedStr(ev.outcome),
+    harness: readTrimmedStr(ev.harness),
+    model: readTrimmedStr(models[0]),
     recordedAt,
-    durationMs: readNonNegFinite(ev.durationMs),
-    costUsd: readNonNegFinite(ev.costUsd),
-    runUrl: readTrimmed(ev.url),
-    entityKind: readTrimmed(ev.entityKind),
-    entityId: readTrimmed(ev.entityId),
+    durationMs: readNonNegNum(ev.durationMs),
+    costUsd: readNonNegNum(ev.costUsd),
+    runUrl: readTrimmedStr(ev.url),
+    entityKind: readTrimmedStr(ev.entityKind),
+    entityId: readTrimmedStr(ev.entityId),
     harnessProblemsCount: problems.count,
     harnessProblems: problems.entries,
     discloseLimits,
   });
   return {
     summary,
-    attempt: readRunAttempt(ev),
+    attempt: Number(readAttemptStr(ev)),
     recordedMs: Number.isFinite(recordedMs) ? recordedMs : -1,
   };
 }
@@ -131,7 +95,7 @@ function maxOptionalDuration(a: number | undefined, b: number | undefined): numb
 function mergeRecentRunHarness(
   primary: SnapshotRunRecord,
   fallback: SnapshotRunRecord,
-): Pick<SnapshotRunRecord, "harnessProblems" | "harnessProblemsCount" | "discloseLimits"> {
+): Pick<SnapshotRunFields, "harnessProblems" | "harnessProblemsCount" | "discloseLimits"> {
   const harnessProblems = mergeHarnessProblemLists(
     primary.harnessProblems,
     fallback.harnessProblems,
@@ -139,19 +103,15 @@ function mergeRecentRunHarness(
   const hasCount =
     primary.harnessProblemsCount !== undefined || fallback.harnessProblemsCount !== undefined;
   return {
-    ...(harnessProblems === undefined ? {} : { harnessProblems }),
-    ...(hasCount
-      ? {
-          harnessProblemsCount: Math.max(
-            harnessProblems?.length ?? 0,
-            primary.harnessProblemsCount ?? 0,
-            fallback.harnessProblemsCount ?? 0,
-          ),
-        }
-      : {}),
-    ...((primary.discloseLimits ?? fallback.discloseLimits)
-      ? { discloseLimits: primary.discloseLimits ?? fallback.discloseLimits }
-      : {}),
+    harnessProblems,
+    harnessProblemsCount: hasCount
+      ? Math.max(
+          harnessProblems?.length ?? 0,
+          primary.harnessProblemsCount ?? 0,
+          fallback.harnessProblemsCount ?? 0,
+        )
+      : undefined,
+    discloseLimits: primary.discloseLimits ?? fallback.discloseLimits,
   };
 }
 
@@ -227,10 +187,12 @@ export function buildCycleReports(input: CycleReportsInput) {
   const { snapshots, records, observedAt } = input;
   const reconciled = reconcileTelemetryEvents(records);
   const mainRed = computeMainRedBreakdown(records, observedAt);
+  const status = computeFleetStatus(snapshots, { observedAt });
   const bottlenecks = analyzeBottlenecks({
     events: reconciled,
     preReconciled: true,
     repoSnapshots: snapshots,
+    fleet: status,
     observedAt,
     mainRedDurationMs: mainRed.mainRedDurationMs,
     knownMainRedDurationMs: mainRed.knownRedDurationMs,
@@ -239,7 +201,7 @@ export function buildCycleReports(input: CycleReportsInput) {
     ...(input.perfBudgetMs === undefined ? {} : { perfBudgetMs: input.perfBudgetMs }),
   });
   return {
-    status: computeFleetStatus(snapshots, { observedAt }),
+    status,
     mainRed,
     bottlenecks,
     traces: queryTraces(records, { observedAt }),

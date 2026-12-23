@@ -105,14 +105,11 @@ export function createLruCache<K, V>(maxEntries: number, maxBytes?: number): Bou
   function set(key: K, value: V, bytes = 0): boolean {
     const entryBytes =
       typeof bytes === "number" && Number.isFinite(bytes) && bytes > 0 ? Math.trunc(bytes) : 0;
-    if (byteCap !== null && entryBytes > byteCap) {
-      removeKey(key);
-      return false;
-    }
     removeKey(key);
+    if (byteCap !== null && entryBytes > byteCap) return false;
     store.set(key, { value, bytes: entryBytes });
     totalBytes += entryBytes;
-    while (store.size > cap || (byteCap !== null && totalBytes > byteCap && store.size > 0)) {
+    while (store.size > cap || (byteCap !== null && totalBytes > byteCap)) {
       const oldest = store.keys().next();
       if (oldest.done) break;
       removeKey(oldest.value);

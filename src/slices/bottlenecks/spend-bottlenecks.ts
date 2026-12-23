@@ -12,6 +12,7 @@ import type {
   RepoSnapshotInput,
   SpendBreakdownSummary,
 } from "../../shared/types.ts";
+import { compareOffenders, synthesizeGitHubRunUrl } from "./perf-offenders.ts";
 
 const WASTE_HIGH_COUNT_THRESHOLD = 3;
 const WASTE_HIGH_COST_USD = 5;
@@ -126,8 +127,6 @@ export function buildSpendBreakdownSummary(kpiRollup: ComputedKpiRollup): SpendB
   });
 }
 
-const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
-
 const MAX_TURNS_STOP_REASONS = new Set(["error_max_turns", "max_turns", "max-turns"]);
 
 function readTrimmedField(ev: Record<string, unknown>, key: string): string {
@@ -144,20 +143,6 @@ function isMaxTurnsEvent(ev: Record<string, unknown>): boolean {
   return MAX_TURNS_STOP_REASONS.has(sr);
 }
 
-function resolveOffenderUrl(ev: Record<string, unknown>, repository: string): string | undefined {
-  const rawUrl = readTrimmedField(ev, "url");
-  if (rawUrl) return rawUrl;
-  const runId =
-    typeof ev.runId === "number" && Number.isFinite(ev.runId) && ev.runId > 0
-      ? String(Math.trunc(ev.runId))
-      : typeof ev.runId === "string" && /^\d+$/u.test(ev.runId.trim())
-        ? ev.runId.trim()
-        : null;
-  return runId && REPO_SLUG_PATTERN.test(repository)
-    ? `https://github.com/${repository}/actions/runs/${runId}`
-    : undefined;
-}
-
 function toMaxTurnsOffender(ev: Record<string, unknown>): PerfBudgetOffender | null {
   if (!ev || typeof ev !== "object" || !isMaxTurnsEvent(ev)) return null;
   const repository = readTrimmedField(ev, "repository") || "unknown";
@@ -166,7 +151,7 @@ function toMaxTurnsOffender(ev: Record<string, unknown>): PerfBudgetOffender | n
     typeof ev.durationMs === "number" && Number.isFinite(ev.durationMs) && ev.durationMs >= 0
       ? ev.durationMs
       : 0;
-  const url = resolveOffenderUrl(ev, repository);
+  const url = readTrimmedField(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId);
   const recordedAt = readTrimmedField(ev, "recordedAt") || undefined;
   return Object.freeze({
     job,
@@ -185,12 +170,7 @@ function extractMaxTurnsOffenders(
     const offender = toMaxTurnsOffender(ev);
     if (offender) offenders.push(offender);
   }
-  offenders.sort(
-    (a, b) =>
-      b.durationMs - a.durationMs ||
-      a.repository.localeCompare(b.repository) ||
-      a.job.localeCompare(b.job),
-  );
+  offenders.sort(compareOffenders);
   return Object.freeze(offenders.slice(0, 10));
 }
 

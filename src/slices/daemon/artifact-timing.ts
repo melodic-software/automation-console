@@ -6,6 +6,10 @@ export {
   computeJobLevelRunTiming,
   type JobLevelTimingSummary,
 } from "./job-timing-fetcher.ts";
+export { parseIsoMs } from "./telemetry-since.ts";
+
+import { mapRecordSpans, parsePositiveRunAttempt, readSpanRunRef } from "./otlp-record-spans.ts";
+import { parseIsoMs } from "./telemetry-since.ts";
 
 const NANOS_PER_MS = 1_000_000n;
 
@@ -22,18 +26,6 @@ export interface ExtractedRunTiming {
   readonly startMs: number | null;
   readonly endMs: number | null;
   readonly durationMs: number | null;
-}
-
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-export function parseIsoMs(raw: unknown): number | null {
-  if (typeof raw !== "string" || raw.trim() === "") return null;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : null;
 }
 
 /**
@@ -94,17 +86,6 @@ export function extractQueueWaitMs(run: Record<string, unknown>): number | null 
   return Math.max(0, startedMs - createdMs);
 }
 
-function parsePositiveRunAttempt(raw: unknown): number | null {
-  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 1) {
-    return Math.floor(raw);
-  }
-  if (typeof raw === "string" && /^\d+$/u.test(raw.trim())) {
-    const parsed = Number(raw.trim());
-    if (Number.isSafeInteger(parsed) && parsed >= 1) return parsed;
-  }
-  return null;
-}
-
 /**
  * Build a map of positive workflow run timings keyed by `<runId>:<attempt>`.
  */
@@ -144,33 +125,6 @@ export function collectPositiveRunTimings(
   return out;
 }
 
-function readSpanRunRef(attrs: unknown): {
-  readonly runId: string;
-  readonly attempt: number;
-} | null {
-  if (!Array.isArray(attrs)) return null;
-  let runId: string | null = null;
-  let attempt: number | null = null;
-  for (const entry of attrs) {
-    const attr = asObj(entry);
-    const val = asObj(attr?.value);
-    const raw = val?.stringValue ?? val?.intValue;
-    if (attr?.key === "cicd.pipeline.run.id" || attr?.key === "automation.run_id") {
-      if (raw !== undefined && String(raw).trim() !== "") {
-        runId = String(raw).trim();
-      }
-    } else if (
-      attr?.key === "cicd.pipeline.run.attempt" ||
-      attr?.key === "automation.run.attempt" ||
-      attr?.key === "automation.run_attempt"
-    ) {
-      const parsed = parsePositiveRunAttempt(raw);
-      if (parsed !== null) attempt = parsed;
-    }
-  }
-  return runId ? { runId, attempt: attempt ?? 1 } : null;
-}
-
 function lookupRunTiming(
   runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
   runId: string,
@@ -190,65 +144,31 @@ function spanNeedsDurationBackfill(span: Record<string, unknown>): boolean {
   }
 }
 
-function enrichResourceSpansRecord(
-  rec: Record<string, unknown>,
+function resolveBackfillStartMs(timing: WorkflowRunTiming): number | null {
+  const { execStartMs, execDurationMs } = timing;
+  if (execDurationMs === undefined) return timing.startMs;
+  return execDurationMs !== null && execDurationMs > 0 ? (execStartMs ?? null) : null;
+}
+
+function toUnixNano(ms: number): string {
+  return String(BigInt(Math.max(0, Math.round(ms))) * NANOS_PER_MS);
+}
+
+function backfillSpanTiming(
+  span: Record<string, unknown>,
   runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
 ): Record<string, unknown> {
-  if (!Array.isArray(rec.resourceSpans)) return rec;
-  let changed = false;
-
-  const nextResourceSpans = rec.resourceSpans.map((rsEntry) => {
-    const rs = asObj(rsEntry);
-    if (!rs || !Array.isArray(rs.scopeSpans)) return rsEntry;
-    let rsChanged = false;
-
-    const nextScopeSpans = rs.scopeSpans.map((ssEntry) => {
-      const ss = asObj(ssEntry);
-      if (!ss || !Array.isArray(ss.spans)) return ssEntry;
-      let ssChanged = false;
-
-      const nextSpans = ss.spans.map((spEntry) => {
-        const sp = asObj(spEntry);
-        if (!sp || !spanNeedsDurationBackfill(sp)) return spEntry;
-        const runRef = readSpanRunRef(sp.attributes);
-        if (!runRef) return spEntry;
-        const timing = lookupRunTiming(runTimingById, runRef.runId, runRef.attempt);
-        if (!timing) return spEntry;
-        const backfillStartMs =
-          timing.execDurationMs === undefined
-            ? timing.startMs
-            : timing.execDurationMs !== null &&
-                timing.execDurationMs > 0 &&
-                timing.execStartMs != null
-              ? timing.execStartMs
-              : null;
-        if (backfillStartMs === null) return spEntry;
-        ssChanged = true;
-        return Object.freeze({
-          ...sp,
-          startTimeUnixNano: String(
-            BigInt(Math.max(0, Math.round(backfillStartMs))) * NANOS_PER_MS,
-          ),
-          endTimeUnixNano: String(BigInt(Math.max(0, Math.round(timing.endMs))) * NANOS_PER_MS),
-        });
-      });
-
-      if (!ssChanged) return ssEntry;
-      rsChanged = true;
-      return Object.freeze({ ...ss, spans: Object.freeze(nextSpans) });
-    });
-
-    if (!rsChanged) return rsEntry;
-    changed = true;
-    return Object.freeze({ ...rs, scopeSpans: Object.freeze(nextScopeSpans) });
+  if (!spanNeedsDurationBackfill(span)) return span;
+  const runRef = readSpanRunRef(span.attributes);
+  if (!runRef) return span;
+  const timing = lookupRunTiming(runTimingById, runRef.runId, runRef.attempt ?? 1);
+  const startMs = timing ? resolveBackfillStartMs(timing) : null;
+  if (!timing || startMs === null) return span;
+  return Object.freeze({
+    ...span,
+    startTimeUnixNano: toUnixNano(startMs),
+    endTimeUnixNano: toUnixNano(timing.endMs),
   });
-
-  return changed
-    ? Object.freeze({
-        ...rec,
-        resourceSpans: Object.freeze(nextResourceSpans),
-      })
-    : rec;
 }
 
 /**
@@ -263,7 +183,7 @@ export function enrichArtifactRecordsWithRunTiming(
   return records.map((rec) => {
     if (!rec || typeof rec !== "object") return rec;
     if (Array.isArray(rec.resourceSpans)) {
-      return enrichResourceSpansRecord(rec, runTimingById);
+      return mapRecordSpans(rec, (span) => backfillSpanTiming(span, runTimingById));
     }
     if (rec.kind === "lane-outcome" && rec.runId != null) {
       const attempt = parsePositiveRunAttempt(rec.runAttempt) ?? 1;

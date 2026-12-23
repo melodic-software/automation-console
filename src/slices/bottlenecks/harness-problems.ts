@@ -4,11 +4,13 @@
  */
 
 import {
+  countDistinctHarnessRuns,
   extractHarnessProblems,
   type HarnessProblemsRepoSummary,
   mergeHarnessProblemLists,
 } from "../../shared/harness-problems.ts";
 import { escapeTableCell } from "../../shared/ndjson-format.ts";
+import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
   BottleneckFinding,
   HarnessProblemEntry,
@@ -22,10 +24,6 @@ const MAX_REPORTED_ENTRIES = 50;
 interface ParsedProblemRecord {
   readonly entry: HarnessProblemEntry;
   readonly laneKey: string;
-}
-
-function readTrimmedStr(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
 
 function readRunIdStr(value: unknown): string | undefined {
@@ -130,14 +128,8 @@ export function summarizeHarnessProblems(
     entries.push(entry);
   }
 
-  const repos = new Set<string>();
-  const runKeys = new Set<string>();
-  let totalProblems = 0;
-  entries.forEach((entry, idx) => {
-    totalProblems += entry.count;
-    runKeys.add(entry.runId ? `${entry.repository}\0${entry.runId}` : `anon\0${idx}`);
-    if (entry.repository !== "unknown") repos.add(entry.repository);
-  });
+  const repos = new Set(entries.map((entry) => entry.repository));
+  repos.delete("unknown");
   const byRepository = buildByRepositorySummary(entries);
 
   entries.sort(
@@ -149,8 +141,8 @@ export function summarizeHarnessProblems(
   );
 
   return Object.freeze({
-    totalProblems,
-    affectedRuns: runKeys.size,
+    totalProblems: entries.reduce((sum, entry) => sum + entry.count, 0),
+    affectedRuns: countDistinctHarnessRuns(entries),
     affectedRepos: Object.freeze([...repos].sort((a, b) => a.localeCompare(b))),
     ...(Object.keys(byRepository).length > 0 ? { byRepository } : {}),
     entries: Object.freeze(entries.slice(0, MAX_REPORTED_ENTRIES)),

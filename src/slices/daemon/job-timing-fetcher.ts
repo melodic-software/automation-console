@@ -6,6 +6,7 @@
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { createLruCache, estimateJsonBytes } from "./lru-cache.ts";
+import { parseIsoMs } from "./telemetry-since.ts";
 
 const MAX_CACHED_JOB_TIMINGS = 2048;
 const MAX_CACHED_JOB_BYTES = 8 * 1024 * 1024;
@@ -40,12 +41,6 @@ interface ParsedJobTiming {
   readonly queueWaitMs: number;
   readonly execDurationMs: number;
   readonly url?: string;
-}
-
-function parseIsoMs(raw: unknown): number | null {
-  if (typeof raw !== "string" || raw.trim() === "") return null;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : null;
 }
 
 function readTrimmedString(raw: unknown): string {
@@ -141,19 +136,17 @@ function computeSerialHopWaitMs(parsed: readonly ParsedJobTiming[]): number {
   const clusters = buildActiveJobClusters(parsed);
   let hopWaitMs = 0;
   let earliestPriorCompletedMs: number | null = null;
-  for (let i = 0; i < clusters.length; i += 1) {
-    const cur = clusters[i];
-    const prev = i > 0 ? clusters[i - 1] : undefined;
-    if (!cur) continue;
+  let prev: ActiveJobCluster | undefined;
+  for (const cur of clusters) {
     if (
       prev &&
       earliestPriorCompletedMs !== null &&
-      cur.earliestCreatedMs >= earliestPriorCompletedMs &&
-      cur.startMs > prev.endMs
+      cur.earliestCreatedMs >= earliestPriorCompletedMs
     ) {
       hopWaitMs += cur.startMs - prev.endMs;
     }
     earliestPriorCompletedMs = minNullable(earliestPriorCompletedMs, cur.earliestCompletedMs);
+    prev = cur;
   }
   return hopWaitMs;
 }
