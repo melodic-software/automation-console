@@ -76,12 +76,12 @@ export function createEnterpriseBillingFetcher(
     const currentMs = nowMs();
     const { year, month } = resolveYearMonthUtc(input.observedAt, currentMs);
     const periodKey = `${year}-${month}`;
-    // A summary from another month must not be reported as current.
-    if (periodKey !== lastPeriodKey) lastSummary = null;
+    const isNewBillingMonth = periodKey !== lastPeriodKey;
+    if (isNewBillingMonth) lastSummary = null;
     const waitMs = lastFailure
       ? Math.min(pollIntervalMs, ENTERPRISE_BILLING_RETRY_MS)
       : pollIntervalMs;
-    if (periodKey === lastPeriodKey && currentMs - lastAttemptMs < waitMs) {
+    if (!isNewBillingMonth && currentMs - lastAttemptMs < waitMs) {
       if (lastFailure) options.onWarning?.(`enterprise:${enterprise}`, lastFailure);
       return lastSummary;
     }

@@ -8,8 +8,7 @@ import {
 } from "../../shared/org-variables.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 
-// GitHub caps per_page at 30 for the organization variables endpoint.
-const ORG_VARIABLES_PER_PAGE = 30;
+const GITHUB_ORG_VARIABLES_MAX_PER_PAGE = 30;
 const ORG_VARIABLES_MAX_PAGES = 50;
 
 export interface OrgVariablesFetcherOptions {
@@ -36,11 +35,10 @@ export function createOrgVariablesFetcher(
   if (org === "" || !options.client.hasToken) return null;
 
   const prefixes = normalizeOrgVariablePrefixes(options.prefixes);
-  const route = `/orgs/${encodeURIComponent(org)}/actions/variables?per_page=${ORG_VARIABLES_PER_PAGE}`;
+  const route = `/orgs/${encodeURIComponent(org)}/actions/variables?per_page=${GITHUB_ORG_VARIABLES_MAX_PER_PAGE}`;
   let lastSummary: OrgVariablesSummary | null = null;
 
-  // Runs before the ETag client caches the body, so excluded variables never reach disk.
-  function projectMatchingVariables(raw: unknown) {
+  function dropExcludedVariablesBeforeCaching(raw: unknown) {
     const variables = parseOrgVariablesResponse(raw).filter(({ name }) => {
       const upper = name.toUpperCase();
       return !isSensitiveVariableName(upper) && prefixes.some((p) => upper.startsWith(p));
@@ -53,7 +51,7 @@ export function createOrgVariablesFetcher(
     let fromCache = true;
     for (let page = 1; page <= ORG_VARIABLES_MAX_PAGES; page += 1) {
       const response = await options.client.getJson<unknown>(`${route}&page=${page}`, {
-        project: projectMatchingVariables,
+        project: dropExcludedVariablesBeforeCaching,
       });
       variables.push(...parseOrgVariablesResponse(response.data));
       fromCache &&= response.fromCache;

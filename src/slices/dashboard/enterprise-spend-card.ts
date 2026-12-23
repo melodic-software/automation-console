@@ -16,13 +16,12 @@ function warningLevelTone(level: ActionsBudgetWarningLevel): MetricTone {
 
 const MATERIAL_UNCLASSIFIED_BUDGET_SHARE = 0.1;
 
-// "ok" would overstate confidence when a material amount is left out of the private total.
 function spendTone(spend: EnterpriseActionsSpendSummary): MetricTone {
   const tone = warningLevelTone(spend.warningLevel);
-  const material =
+  const excludesMaterialSpend =
     spend.unclassifiedGrossUsd > 0 &&
     spend.unclassifiedGrossUsd >= spend.monthlyBudgetUsd * MATERIAL_UNCLASSIFIED_BUDGET_SHARE;
-  return tone === "ok" && material ? "warn" : tone;
+  return tone === "ok" && excludesMaterialSpend ? "warn" : tone;
 }
 
 function warningLevelBadgeText(spend: EnterpriseActionsSpendSummary): string {

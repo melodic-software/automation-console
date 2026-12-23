@@ -173,10 +173,9 @@ function buildX64Candidate(
   const targetTier = classifyCandidateTier(job, durationMs);
   if (targetTier === null) return null;
 
-  // Job records stay distinct within a run; run-level records share one key per run.
   const jobId = typeof ev.jobId === "number" ? String(ev.jobId) : "";
-  const unit = isJobRecord(ev) || !runId ? jobId || job : "run";
-  const key = `${repository.toLowerCase()}|${runId || job}|${attempt}|${unit}`;
+  const jobOrWholeRun = isJobRecord(ev) || !runId ? jobId || job : "run";
+  const key = `${repository.toLowerCase()}|${runId || job}|${attempt}|${jobOrWholeRun}`;
   const url = readStr(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId);
   const recordedAt = readStr(ev, "recordedAt") || undefined;
   return { key, repository, job, durationMs, targetTier, url, recordedAt };
