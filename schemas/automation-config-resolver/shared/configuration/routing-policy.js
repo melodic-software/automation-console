@@ -5,11 +5,6 @@ export function activeBreaker(provider, switches) {
             return switches.anthropicProviderDisabled
                 ? "ANTHROPIC_PROVIDER_DISABLED"
                 : undefined;
-        case "openai":
-        case "openai-compatible":
-            return switches.openaiProviderDisabled
-                ? "OPENAI_PROVIDER_DISABLED"
-                : undefined;
         default:
             return undefined;
     }

@@ -393,11 +393,12 @@ test("summarizeAutomationConfig keeps the resolved summary when nested keys are 
   const summarize = (config: Record<string, unknown>) =>
     summarizeAutomationConfig("acme/app", JSON.stringify({ schemaVersion: 1, ...config }));
 
-  const current = summarize({ checks: { ratchets: { maxParams: 5 } } });
+  const current = summarize({ checks: { languages: ["go"] } });
   assert.equal(current.summary.configValid, true);
   const newer = summarize({
     checks: {
-      ratchets: { maxParams: 5, futureRatchet: "error" },
+      languages: ["go"],
+      ratchets: { futureRatchet: "error" },
       runChecks: { futureOption: true },
       staticAnalysis: { tools: { futuretool: { mode: "auto" } } },
     },
@@ -405,5 +406,5 @@ test("summarizeAutomationConfig keeps the resolved summary when nested keys are 
     execution: { stages: { "future-stage": { profile: { futureKey: "a" } } } },
   });
   assert.deepEqual(newer.summary, current.summary);
-  assert.equal(newer.resolvedConfig?.checks.ratchets.maxParams, 5);
+  assert.deepEqual(newer.resolvedConfig?.checks.languages, ["go"]);
 });

@@ -1,9 +1,5 @@
-import policyRatchetDefaults from "../../capabilities/repository-checks/standards/components/policy-ratchets/policy.json" with { type: "json"
-};
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING, } from "./defaults-routing.js";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.js";
-const { $schema: _schema, schemaVersion: _schemaVersion, mode: _mode, ...shippedRatchets } = policyRatchetDefaults;
-export const DEFAULT_RATCHETS_FROM_POLICY = Object.freeze(shippedRatchets);
 export const DEFAULT_CONFIG_PATH = "automation.json";
 export const CONFIG_DISCOVERY_PATHS = [
     "automation.json",
@@ -37,7 +33,6 @@ export const DEFAULT_AUTOMATION_CONFIG = {
     checks: {
         languages: ["typescript"],
         tools: ["biome", "ast-grep", "osv-scanner"],
-        ratchets: DEFAULT_RATCHETS_FROM_POLICY,
         customChecks: [],
     },
     execution: {

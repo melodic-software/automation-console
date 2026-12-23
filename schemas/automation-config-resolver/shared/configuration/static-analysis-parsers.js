@@ -1,3 +1,4 @@
+import { parseCheckOffReason } from "./check-off-reason.js";
 import { ConfigValidationError, isPlainObject, readOptionalBoolean, readOptionalEnum, STATIC_ANALYSIS_MODES, } from "./validators.js";
 const STATIC_ANALYSIS_TOOL_IDS = new Set([
     "osv-scanner",
@@ -82,11 +83,13 @@ function parseStaticAnalysisToolEntry(toolId, raw, path, rejections) {
         return undefined;
     }
     const enabled = readOptionalBoolean(raw, "enabled", path, rejections);
+    const reason = parseCheckOffReason(raw, path, rejections);
     const mode = parseStaticAnalysisMode(raw, path, rejections);
     const includePlugins = readOptionalBoolean(raw, "includePlugins", path, rejections);
     const exclude = parseToolExclusions(toolId, raw.exclude, `${path}.exclude`, rejections);
     return {
         ...(enabled === undefined ? {} : { enabled }),
+        ...(reason === undefined ? {} : { reason }),
         ...(mode === undefined ? {} : { mode }),
         ...(includePlugins === undefined ? {} : { includePlugins }),
         ...(exclude === undefined ? {} : { exclude }),
