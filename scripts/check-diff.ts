@@ -175,6 +175,10 @@ function parseBiomeReport(output: string): BiomeReport | null {
   return match ? (JSON.parse(match[0]) as BiomeReport) : null;
 }
 
+function isCodeFile(file: string): boolean {
+  return /\.(?:ts|mjs|js)$/u.test(file);
+}
+
 function runBiomeCi(files: readonly string[]): CheckStepResult {
   const targets = files.filter((f) => /\.(?:ts|mjs|js|json)$/u.test(f));
   if (targets.length === 0) {
@@ -195,7 +199,7 @@ function runBiomeCi(files: readonly string[]): CheckStepResult {
 
 export function selectComplexityTargets(files: readonly string[]): readonly string[] {
   return files.filter(
-    (f) => /\.(?:ts|mjs|js)$/u.test(f) && SOURCE_ROOTS.some((root) => f.startsWith(`${root}/`)),
+    (file) => isCodeFile(file) && SOURCE_ROOTS.some((root) => file.startsWith(`${root}/`)),
   );
 }
 
@@ -248,7 +252,7 @@ export function checkBooleanLiteralComparisons(
   root = PKG_ROOT,
 ): CheckStepResult {
   const name = "style-rules";
-  const targets = files.filter((f) => /\.(?:ts|mjs|js)$/u.test(f));
+  const targets = files.filter(isCodeFile);
   if (targets.length === 0) return { name, status: "PASS", detail: "no changed code files" };
   const res = runProcess(
     BIOME_BIN,
@@ -303,7 +307,7 @@ export function summarizeKnipFindings(
 }
 
 function runKnipCommand(): ProcessResult {
-  if (LOCAL_KNIP_BIN !== "knip" && existsSync(LOCAL_KNIP_BIN)) {
+  if (LOCAL_KNIP_BIN !== "knip") {
     return runProcess(LOCAL_KNIP_BIN, ["--reporter", "json"]);
   }
   const pathRes = runProcess("knip", ["--reporter", "json"]);
@@ -337,7 +341,7 @@ export function evaluateKnipRun(
       },
     ];
   }
-  const changedSet = new Set(files.filter((f) => /\.(?:ts|mjs|js)$/u.test(f)));
+  const changedSet = new Set(files.filter(isCodeFile));
   const { total, diffHits } = summarizeKnipFindings(parsed, changedSet);
   return [
     {

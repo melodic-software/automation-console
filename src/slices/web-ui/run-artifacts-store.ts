@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { isPlainObject } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
@@ -54,10 +55,6 @@ export type ContainedPathResult =
   | { readonly kind: "missing" }
   | { readonly kind: "escape" };
 
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function isInsideBase(baseReal: string, targetReal: string): boolean {
   const prefix = baseReal.endsWith(path.sep) ? baseReal : `${baseReal}${path.sep}`;
   return targetReal.startsWith(prefix);
@@ -85,46 +82,38 @@ export function parseValidRunId(rawSegment: string): string | null {
   return RUN_ID_PATTERN.test(decoded) ? decoded : null;
 }
 
+function resolveContainedEntry(
+  baseReal: string,
+  name: string,
+  type: "file" | "directory",
+): ContainedPathResult {
+  const candidate = path.join(baseReal, name);
+  if (!existsSync(candidate)) return { kind: "missing" };
+  try {
+    const realPath = realpathSync(candidate);
+    if (!isInsideBase(baseReal, realPath)) return { kind: "escape" };
+    const stats = statSync(realPath);
+    const matchesType = type === "file" ? stats.isFile() : stats.isDirectory();
+    return matchesType ? { kind: "ok", realPath } : { kind: "missing" };
+  } catch {
+    return { kind: "missing" };
+  }
+}
+
 export function resolveContainedRunDir(
   runArtifactsDir: string | undefined,
   runId: string,
 ): ContainedPathResult {
   if (!runArtifactsDir || !existsSync(runArtifactsDir)) return { kind: "missing" };
-  let baseReal: string;
-  let runReal: string;
   try {
-    baseReal = realpathSync(runArtifactsDir);
-    const candidate = path.join(baseReal, runId);
-    if (!existsSync(candidate)) return { kind: "missing" };
-    runReal = realpathSync(candidate);
-  } catch {
-    return { kind: "missing" };
-  }
-  if (!isInsideBase(baseReal, runReal)) return { kind: "escape" };
-  try {
-    return statSync(runReal).isDirectory()
-      ? { kind: "ok", realPath: runReal }
-      : { kind: "missing" };
+    return resolveContainedEntry(realpathSync(runArtifactsDir), runId, "directory");
   } catch {
     return { kind: "missing" };
   }
 }
 
 export function resolveContainedFile(runRealDir: string, fileName: string): ContainedPathResult {
-  const candidate = path.join(runRealDir, fileName);
-  if (!existsSync(candidate)) return { kind: "missing" };
-  let fileReal: string;
-  try {
-    fileReal = realpathSync(candidate);
-  } catch {
-    return { kind: "missing" };
-  }
-  if (!isInsideBase(runRealDir, fileReal)) return { kind: "escape" };
-  try {
-    return statSync(fileReal).isFile() ? { kind: "ok", realPath: fileReal } : { kind: "missing" };
-  } catch {
-    return { kind: "missing" };
-  }
+  return resolveContainedEntry(runRealDir, fileName, "file");
 }
 
 export function readBoundedUtf8(
@@ -132,9 +121,8 @@ export function readBoundedUtf8(
   maxBytes: number,
   fromTail = false,
 ): { readonly text: string; readonly truncated: boolean } {
-  let fd: number | null = null;
+  const fd = openSync(filePath, "r");
   try {
-    fd = openSync(filePath, "r");
     const totalSize = fstatSync(fd).size;
     if (totalSize === 0) return { text: "", truncated: false };
     const truncated = totalSize > maxBytes;
@@ -149,12 +137,10 @@ export function readBoundedUtf8(
     }
     return { text: buf.subarray(0, offset).toString("utf8"), truncated };
   } finally {
-    if (fd !== null) {
-      try {
-        closeSync(fd);
-      } catch {
-        void 0;
-      }
+    try {
+      closeSync(fd);
+    } catch {
+      void 0;
     }
   }
 }
@@ -258,6 +244,18 @@ function readRunModel(record: Record<string, unknown> | null): string | null {
   return readModels(record)[0] ?? readModels({ model: record.model })[0] ?? null;
 }
 
+function firstString(...values: readonly unknown[]): string | null {
+  return values.find((value) => typeof value === "string") ?? null;
+}
+
+function firstNumber(...values: readonly unknown[]): number | null {
+  return values.find((value) => typeof value === "number") ?? null;
+}
+
+function firstObject(...values: readonly unknown[]): Record<string, unknown> | null {
+  return values.find(isPlainObject) ?? null;
+}
+
 export function buildRunSummary(
   runId: string,
   runDir: string | null,
@@ -281,43 +279,11 @@ export function buildRunSummary(
   if (!resultObj && !hasTranscript && events.length === 0) return null;
 
   const latestEvent = events.at(-1);
-  const latestRunRef = isPlainObject(latestEvent?.runRef) ? latestEvent.runRef : null;
-  const latestMeta = isPlainObject(latestEvent?.dispatchMetadata)
-    ? latestEvent.dispatchMetadata
-    : null;
-  const costObj = isPlainObject(resultObj?.cost) ? resultObj.cost : null;
-  const metaCostObj = isPlainObject(latestMeta?.cost) ? latestMeta.cost : null;
+  const latestRunRef = firstObject(latestEvent?.runRef);
+  const latestMeta = firstObject(latestEvent?.dispatchMetadata);
+  const costObj = firstObject(resultObj?.cost);
+  const metaCostObj = firstObject(latestMeta?.cost);
   const model = readRunModel(resultObj) ?? readRunModel(latestMeta);
-  const fallbackDurationMs =
-    typeof latestMeta?.durationMs === "number"
-      ? latestMeta.durationMs
-      : typeof latestMeta?.duration_ms === "number"
-        ? latestMeta.duration_ms
-        : null;
-  const fallbackCostUsd =
-    typeof latestMeta?.costUsd === "number"
-      ? latestMeta.costUsd
-      : typeof latestMeta?.cost_usd === "number"
-        ? latestMeta.cost_usd
-        : typeof metaCostObj?.amountUsd === "number"
-          ? metaCostObj.amountUsd
-          : null;
-  const workItemRef =
-    (isPlainObject(resultObj?.workItemRef)
-      ? (resultObj.workItemRef as unknown as WorkItemRef)
-      : undefined) ??
-    (isPlainObject(latestEvent?.workItemRef)
-      ? (latestEvent.workItemRef as unknown as WorkItemRef)
-      : undefined) ??
-    null;
-  const changeRef =
-    (isPlainObject(resultObj?.changeRef)
-      ? (resultObj.changeRef as unknown as ChangeRef)
-      : undefined) ??
-    (isPlainObject(latestEvent?.changeRef)
-      ? (latestEvent.changeRef as unknown as ChangeRef)
-      : undefined) ??
-    null;
 
   const resultProblems = extractHarnessProblems(resultObj);
   const eventProblems = extractHarnessProblems(latestEvent);
@@ -330,41 +296,31 @@ export function buildRunSummary(
 
   return {
     runId,
-    repository: typeof latestEvent?.repository === "string" ? latestEvent.repository : null,
-    stage:
-      typeof resultObj?.stage === "string"
-        ? resultObj.stage
-        : typeof latestEvent?.stage === "string"
-          ? latestEvent.stage
-          : null,
-    status:
-      typeof resultObj?.status === "string"
-        ? resultObj.status
-        : typeof latestEvent?.status === "string"
-          ? latestEvent.status
-          : null,
-    harness:
-      typeof resultObj?.harness === "string"
-        ? resultObj.harness
-        : typeof latestMeta?.harness === "string"
-          ? latestMeta.harness
-          : null,
+    repository: firstString(latestEvent?.repository),
+    stage: firstString(resultObj?.stage, latestEvent?.stage),
+    status: firstString(resultObj?.status, latestEvent?.status),
+    harness: firstString(resultObj?.harness, latestMeta?.harness),
     model,
-    recordedAt:
-      typeof resultObj?.recordedAt === "string"
-        ? resultObj.recordedAt
-        : typeof latestEvent?.timestamp === "string"
-          ? latestEvent.timestamp
-          : null,
-    durationMs:
-      typeof resultObj?.durationMs === "number" ? resultObj.durationMs : fallbackDurationMs,
-    costUsd: typeof costObj?.amountUsd === "number" ? costObj.amountUsd : fallbackCostUsd,
+    recordedAt: firstString(resultObj?.recordedAt, latestEvent?.timestamp),
+    durationMs: firstNumber(resultObj?.durationMs, latestMeta?.durationMs, latestMeta?.duration_ms),
+    costUsd: firstNumber(
+      costObj?.amountUsd,
+      latestMeta?.costUsd,
+      latestMeta?.cost_usd,
+      metaCostObj?.amountUsd,
+    ),
     hasResult: resultObj !== null,
     hasTranscript,
     eventCount: events.length,
-    workItemRef,
-    changeRef,
-    runUrl: typeof latestRunRef?.url === "string" ? latestRunRef.url : null,
+    workItemRef: firstObject(
+      resultObj?.workItemRef,
+      latestEvent?.workItemRef,
+    ) as unknown as WorkItemRef | null,
+    changeRef: firstObject(
+      resultObj?.changeRef,
+      latestEvent?.changeRef,
+    ) as unknown as ChangeRef | null,
+    runUrl: firstString(latestRunRef?.url),
     deepLinks: Array.isArray(latestEvent?.deepLinks)
       ? (latestEvent.deepLinks as readonly DeepLinkRef[])
       : [],

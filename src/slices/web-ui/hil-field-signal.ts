@@ -5,6 +5,14 @@
 
 import { execFile } from "node:child_process";
 
+import { errorMessage } from "../../shared/guards.ts";
+import { asObj } from "../../shared/telemetry-usage.ts";
+import {
+  assertIssueFieldUpdated,
+  FIELD_LOOKUP_QUERY,
+  resolveIssueFieldTarget,
+  SET_FIELD_MUTATION,
+} from "./hil-github-client.ts";
 import {
   buildSignalLifecycleEvent,
   type HilExecFileImpl,
@@ -58,43 +66,51 @@ export function sendHilJsonError(
   sendJson(statusCode, scrubSecrets(payload) as unknown as Record<string, unknown>);
 }
 
-const FIELD_LOOKUP_QUERY = `
-query($owner: String!, $repo: String!, $number: Int!) {
-  repository(owner: $owner, name: $repo) {
-    issue(number: $number) {
-      id
-    }
-    issueFields(first: 25) {
-      nodes {
-        ... on IssueFieldSingleSelect {
-          id
-          name
-          options {
-            id
-            name
-          }
-        }
-      }
-    }
-  }
+interface HilResponseContext {
+  readonly hil?: HilRouteOptions | undefined;
+  readonly sseHub: {
+    readonly publishEvent: (
+      ev: ReturnType<typeof buildSignalLifecycleEvent>,
+    ) => { readonly data: unknown } | null;
+  };
+  readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
 }
-`.trim();
 
-const SET_FIELD_MUTATION = `
-mutation($issueId: ID!, $fieldId: ID!, $optionId: ID!) {
-  setIssueFieldValue(
-    input: {
-      issueId: $issueId
-      issueFieldId: $fieldId
-      singleSelectOptionId: $optionId
-    }
-  ) {
-    issue {
-      id
-    }
+export async function runHilMutation(
+  ctx: HilResponseContext,
+  actionLabel: string,
+  run: () => Promise<void>,
+): Promise<boolean> {
+  try {
+    await run();
+    return true;
+  } catch (error) {
+    sendHilJsonError(
+      ctx.sendJson,
+      502,
+      "UPSTREAM_FAILED",
+      `gh ${actionLabel} failed: ${errorMessage(error)}`,
+    );
+    return false;
   }
 }
-`.trim();
+
+export function publishHilResponse(
+  ctx: HilResponseContext,
+  statusCode: number,
+  event: ReturnType<typeof buildSignalLifecycleEvent>,
+  fields: Record<string, unknown>,
+): void {
+  const published = ctx.sseHub.publishEvent(event);
+  ctx.sendJson(
+    statusCode,
+    scrubSecrets({ schemaVersion: 1, ok: true, ...fields, event: published?.data ?? event }),
+  );
+}
+
+export function hilNowIso(hil: HilRouteOptions | undefined): string {
+  return hil?.nowIso?.() ?? new Date().toISOString();
+}
 
 interface IssueFieldSignalParams {
   readonly repository: string;
@@ -105,18 +121,6 @@ interface IssueFieldSignalParams {
   readonly timeoutMs: number;
 }
 
-interface ParsedFieldLookup {
-  readonly issueId: string;
-  readonly fieldId: string;
-  readonly optionId: string;
-}
-
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function extractGraphqlError(parsed: Record<string, unknown> | null): string | null {
   if (!Array.isArray(parsed?.errors) || parsed.errors.length === 0) return null;
   const first = asObj(parsed.errors[0]);
@@ -124,67 +128,11 @@ function extractGraphqlError(parsed: Record<string, unknown> | null): string | n
   return msg || "GitHub GraphQL returned an error";
 }
 
-function findSingleSelectField(
-  nodes: readonly unknown[],
-  wantedField: string,
-): { readonly id: string; readonly options: readonly unknown[] } | null {
-  for (const node of nodes) {
-    const f = asObj(node);
-    const id = typeof f?.id === "string" ? f.id : "";
-    const name = typeof f?.name === "string" ? f.name.trim().toLowerCase() : "";
-    if (id && name === wantedField) {
-      return { id, options: Array.isArray(f?.options) ? f.options : [] };
-    }
-  }
-  return null;
-}
-
-function findOptionId(options: readonly unknown[], wantedOption: string): string | null {
-  for (const opt of options) {
-    const o = asObj(opt);
-    const optId = typeof o?.id === "string" ? o.id : "";
-    const optName = typeof o?.name === "string" ? o.name.trim().toLowerCase() : "";
-    if (optId && optName === wantedOption) return optId;
-  }
-  return null;
-}
-
-function parseFieldLookupResponse(
-  stdout: string,
-  fieldName: string,
-  optionValue: string,
-): ParsedFieldLookup {
+function parseGraphqlData(stdout: string): Record<string, unknown> | null {
   const parsed = asObj(JSON.parse(stdout) as unknown);
   const gqlErr = extractGraphqlError(parsed);
   if (gqlErr) throw new Error(gqlErr);
-  const repo = asObj(asObj(parsed?.data)?.repository);
-  const issueObj = asObj(repo?.issue);
-  const issueId = typeof issueObj?.id === "string" ? issueObj.id : "";
-  if (!issueId) {
-    throw new Error("Could not resolve GitHub issue node ID for issue field update");
-  }
-  const fieldsObj = asObj(repo?.issueFields);
-  const nodes = Array.isArray(fieldsObj?.nodes) ? fieldsObj.nodes : [];
-  const matchedField = findSingleSelectField(nodes, fieldName.trim().toLowerCase());
-  if (!matchedField) {
-    throw new Error(`Repository does not define single-select issue field "${fieldName}"`);
-  }
-  const optionId = findOptionId(matchedField.options, optionValue.trim().toLowerCase());
-  if (!optionId) {
-    throw new Error(`Issue field "${fieldName}" does not define option "${optionValue}"`);
-  }
-  return { issueId, fieldId: matchedField.id, optionId };
-}
-
-function validateSetFieldMutationResponse(stdout: string): void {
-  const parsed = asObj(JSON.parse(stdout) as unknown);
-  const gqlErr = extractGraphqlError(parsed);
-  if (gqlErr) throw new Error(gqlErr);
-  const updatedIssue = asObj(asObj(asObj(parsed?.data)?.setIssueFieldValue)?.issue);
-  const updatedId = typeof updatedIssue?.id === "string" ? updatedIssue.id.trim() : "";
-  if (!updatedId) {
-    throw new Error("GitHub issue field update did not return an updated issue ID");
-  }
+  return asObj(parsed?.data);
 }
 
 /**
@@ -211,7 +159,11 @@ async function executeIssueFieldSignal(params: IssueFieldSignalParams): Promise<
     ],
     { shell: false, timeout: params.timeoutMs },
   );
-  const resolved = parseFieldLookupResponse(lookup?.stdout ?? "{}", params.field, params.value);
+  const resolved = resolveIssueFieldTarget(
+    parseGraphqlData(lookup?.stdout ?? "{}")?.repository,
+    params.field,
+    params.value,
+  );
   const mutation = await params.execImpl(
     "gh",
     [
@@ -228,19 +180,11 @@ async function executeIssueFieldSignal(params: IssueFieldSignalParams): Promise<
     ],
     { shell: false, timeout: params.timeoutMs },
   );
-  validateSetFieldMutationResponse(mutation?.stdout ?? "{}");
+  assertIssueFieldUpdated(parseGraphqlData(mutation?.stdout ?? "{}"));
 }
 
 export async function handleSetFieldSignal(
-  ctx: {
-    readonly hil?: HilRouteOptions | undefined;
-    readonly sseHub: {
-      readonly publishEvent: (
-        ev: ReturnType<typeof buildSignalLifecycleEvent>,
-      ) => { readonly data: unknown } | null;
-    };
-    readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
-  },
+  ctx: HilResponseContext,
   params: {
     readonly repository: string;
     readonly targetKind: "issue" | "pull_request";
@@ -275,57 +219,27 @@ export async function handleSetFieldSignal(
   }
   const mutationClient = ctx.hil?.mutationClient;
   const execImpl = ctx.hil?.execFileImpl ?? defaultHilExecFile;
-  try {
-    if (mutationClient) {
-      await mutationClient.setIssueField({
-        repository: params.repository,
-        targetNumber: params.targetNumber,
-        field,
-        value,
-      });
-    } else {
-      await executeIssueFieldSignal({
-        repository: params.repository,
-        targetNumber: params.targetNumber,
-        field,
-        value,
-        execImpl,
-        timeoutMs: GH_EXEC_TIMEOUT_MS,
-      });
-    }
-  } catch (error) {
-    sendHilJsonError(
-      ctx.sendJson,
-      502,
-      "UPSTREAM_FAILED",
-      `gh issue field update failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    return;
-  }
-  const nowIso = (ctx.hil?.nowIso ?? (() => new Date().toISOString()))();
+  const { repository, targetNumber } = params;
+  const ok = await runHilMutation(ctx, "issue field update", () =>
+    mutationClient
+      ? mutationClient.setIssueField({ repository, targetNumber, field, value })
+      : executeIssueFieldSignal({
+          repository,
+          targetNumber,
+          field,
+          value,
+          execImpl,
+          timeoutMs: GH_EXEC_TIMEOUT_MS,
+        }),
+  );
+  if (!ok) return;
+  const signal = { repository, targetKind: "issue", targetNumber, action: "set-field" } as const;
   const event = buildSignalLifecycleEvent({
-    repository: params.repository,
-    targetKind: "issue",
-    targetNumber: params.targetNumber,
-    action: "set-field",
+    ...signal,
     field,
     value,
-    nowIso,
+    nowIso: hilNowIso(ctx.hil),
     webBaseUrl: ctx.hil?.webBaseUrl,
   });
-  const published = ctx.sseHub.publishEvent(event);
-  ctx.sendJson(
-    200,
-    scrubSecrets({
-      schemaVersion: 1,
-      ok: true,
-      repository: params.repository,
-      targetKind: "issue",
-      targetNumber: params.targetNumber,
-      action: "set-field",
-      field,
-      value,
-      event: published?.data ?? event,
-    }),
-  );
+  publishHilResponse(ctx, 200, event, { ...signal, field, value });
 }

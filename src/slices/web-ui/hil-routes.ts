@@ -7,13 +7,17 @@
 
 import type http from "node:http";
 
+import { isPlainObject } from "../../shared/guards.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { SseEventPublisher } from "./console-types.ts";
 import {
   defaultHilExecFile,
   GH_EXEC_TIMEOUT_MS,
   handleSetFieldSignal,
+  hilNowIso,
+  publishHilResponse,
   resolveAllowedIssueFields,
+  runHilMutation,
   sendHilJsonError,
 } from "./hil-field-signal.ts";
 import { executeHilLabelUpdate, executeHilWorkflowDispatch } from "./hil-github-client.ts";
@@ -27,10 +31,10 @@ import {
   type HilExecFileImpl,
   type HilExecFileResult,
   type HilRouteOptions,
-  isPlainObject,
   isValidGitRef,
   isValidRepositoryName,
   resolveAllowedSet,
+  resolveHilAccess,
   resolveLabelPoliciesForRepo,
   resolveWorkflowsForRepo,
   validateDispatchInputs,
@@ -41,7 +45,6 @@ import {
   readBoundedBody,
   validateCsrfAndOrigin,
 } from "./loopback-security.ts";
-import { scrubSecrets } from "./secret-scrub.ts";
 
 export {
   ALLOWED_DISPATCH_INPUT_KEYS,
@@ -142,7 +145,7 @@ async function authenticateAndParseBody(
 function parseAuthorizedRepository(
   body: Record<string, unknown>,
   ctx: HilHandlerContext,
-  caps: ReturnType<typeof buildHilCapabilities>,
+  access: ReturnType<typeof resolveHilAccess>,
   capability: "dispatch" | "signal",
 ): string | null {
   const repository = body.repository;
@@ -155,7 +158,7 @@ function parseAuthorizedRepository(
     );
     return null;
   }
-  if (!caps[capability] || !caps.allowedRepos.includes(repository)) {
+  if (!access[capability] || !access.allowedRepos.includes(repository)) {
     sendHilJsonError(
       ctx.sendJson,
       403,
@@ -168,34 +171,6 @@ function parseAuthorizedRepository(
   return repository;
 }
 
-async function runHilMutation(
-  ctx: HilHandlerContext,
-  actionLabel: string,
-  run: () => Promise<void>,
-): Promise<boolean> {
-  try {
-    await run();
-    return true;
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    sendHilJsonError(ctx.sendJson, 502, "UPSTREAM_FAILED", `gh ${actionLabel} failed: ${detail}`);
-    return false;
-  }
-}
-
-function publishHilResponse(
-  ctx: HilHandlerContext,
-  statusCode: number,
-  event: ReturnType<typeof buildDispatchLifecycleEvent>,
-  fields: Record<string, unknown>,
-): void {
-  const published = ctx.sseHub.publishEvent(event);
-  ctx.sendJson(
-    statusCode,
-    scrubSecrets({ schemaVersion: 1, ok: true, ...fields, event: published?.data ?? event }),
-  );
-}
-
 export async function handleHilDispatchPost(
   req: http.IncomingMessage,
   ctx: HilHandlerContext,
@@ -204,8 +179,7 @@ export async function handleHilDispatchPost(
   if (!body) return;
 
   const conventions = readConventions(ctx);
-  const caps = buildHilCapabilities(ctx.hil, conventions);
-  const repository = parseAuthorizedRepository(body, ctx, caps, "dispatch");
+  const repository = parseAuthorizedRepository(body, ctx, resolveHilAccess(ctx.hil), "dispatch");
   if (!repository) return;
   const allowedRepoWorkflows = new Set(resolveWorkflowsForRepo(repository, ctx.hil, conventions));
   const workflow = body.workflow;
@@ -245,13 +219,12 @@ export async function handleHilDispatchPost(
     }),
   );
   if (!ok) return;
-  const nowIso = (ctx.hil?.nowIso ?? (() => new Date().toISOString()))();
   const event = buildDispatchLifecycleEvent({
     repository,
     workflow,
     ref,
     inputs: inputsCheck.inputs,
-    nowIso,
+    nowIso: hilNowIso(ctx.hil),
     webBaseUrl: ctx.hil?.webBaseUrl,
   });
   publishHilResponse(ctx, 202, event, { dispatched: true, repository, workflow, ref });
@@ -331,8 +304,7 @@ export async function handleHilSignalPost(
   if (!body) return;
 
   const conventions = readConventions(ctx);
-  const caps = buildHilCapabilities(ctx.hil, conventions);
-  const repository = parseAuthorizedRepository(body, ctx, caps, "signal");
+  const repository = parseAuthorizedRepository(body, ctx, resolveHilAccess(ctx.hil), "signal");
   if (!repository) return;
   const target = parseSignalTarget(body, ctx);
   if (!target) return;
@@ -376,14 +348,13 @@ export async function handleHilSignalPost(
     }),
   );
   if (!ok) return;
-  const nowIso = (ctx.hil?.nowIso ?? (() => new Date().toISOString()))();
   const event = buildSignalLifecycleEvent({
     repository,
     targetKind: target.targetKind,
     targetNumber: target.targetNumber,
     action,
     label: labelName,
-    nowIso,
+    nowIso: hilNowIso(ctx.hil),
     webBaseUrl: ctx.hil?.webBaseUrl,
   });
   publishHilResponse(ctx, 200, event, {
