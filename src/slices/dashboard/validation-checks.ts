@@ -319,7 +319,7 @@ function buildDemotionCheck(snapshot: NormalizedDashboardSnapshot): ValidationCh
   if (demoted.length === 0 && (errorCount > 0 || hasGap)) {
     return makeCheck(
       "unattended-merge",
-      "Unattended Merge",
+      "Post-merge failures",
       "info",
       "Unknown",
       "Issue coverage is incomplete",
@@ -328,7 +328,7 @@ function buildDemotionCheck(snapshot: NormalizedDashboardSnapshot): ValidationCh
   if (status.summary.repoCount === 0) {
     return makeCheck(
       "unattended-merge",
-      "Unattended Merge",
+      "Post-merge failures",
       "info",
       "No repos",
       "No monitored repositories attached yet",
@@ -347,18 +347,18 @@ function buildDemotionCheck(snapshot: NormalizedDashboardSnapshot): ValidationCh
       .join("; ");
     return makeCheck(
       "unattended-merge",
-      "Unattended Merge",
+      "Post-merge failures",
       "warn",
-      `${pluralize(demoted.length, "repo")} demoted`,
+      `${pluralize(demoted.length, "repo")} with an open failure`,
       summary,
     );
   }
   return makeCheck(
     "unattended-merge",
-    "Unattended Merge",
+    "Post-merge failures",
     "pass",
-    "No demotions observed",
-    `0 open demotion records across ${pluralize(status.summary.repoCount, "repo")}`,
+    "No open failures",
+    `0 open post-merge failures across ${pluralize(status.summary.repoCount, "repo")}`,
   );
 }
 

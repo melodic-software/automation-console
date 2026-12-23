@@ -76,7 +76,7 @@ function buildDemotionFinding(snap: RepoSnapshotInput): BottleneckFinding | null
     severity: "medium" as const,
     repository: repoKey,
     metric: "unattendedMergeDemotions.length",
-    summary: `Unattended merge demoted (${demotions.length} active record(s): ${refs}${extra})`,
+    summary: `Open post-merge failures (${demotions.length}: ${refs}${extra})`,
     metricValue: demotions.length,
   });
 }

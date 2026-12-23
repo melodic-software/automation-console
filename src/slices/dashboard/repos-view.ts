@@ -113,7 +113,7 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
       "Next PR": r.frontierPr ? `#${r.frontierPr}` : "Not reported",
       "Oldest PR": duration(r.oldestPrAgeMs ?? null),
       "CI regressions": r.ciRegressions.join(", ") || "None",
-      "Unattended merge disabled":
+      "Post-merge failures":
         r.unattendedMergeDemotions?.map((x) => `#${x.number}`).join(", ") || "None",
       Observed: rawCell(renderTimeTag(r.observedAt), r.observedAt),
     },

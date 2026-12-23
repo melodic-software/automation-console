@@ -32,7 +32,6 @@ const SIGNAL_LABEL_DESCRIPTIONS = Object.freeze({
   "owner-approved": "Record owner approval for a gated pull request or issue.",
   "automerge-ready": "Mark a pull request eligible for autonomous merge.",
   "needs-human-review": "Pause autonomous handling until a human reviews.",
-  "unattended-demoted": "Disable unattended merge for this pull request.",
   "ci-hold": "Hold merge progression while investigating CI stability.",
   "priority:high": "Elevate work item priority in the admission queue.",
   "work:paused": "Pause automated execution on this work item.",

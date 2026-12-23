@@ -266,7 +266,7 @@ test("dashboard surfaces unattended-merge demotions, main-red roll-off state, co
   const html = renderAutomationDashboardHtml(vm.snapshot, {
     generatedAt: observedAt,
   });
-  assert.match(html, /Demoted \(#404\)/u);
+  assert.match(html, /Post-merge failure \(#404\)/u);
   assert.match(html, /Repos: acme\/app \(1, \$2\.00\)/u);
   assert.match(html, /All \$2\.00 from turn-limit failures/u);
   assert.match(html, /Span volume by lifecycle stage/u);
