@@ -300,6 +300,15 @@ test("summarizeAutomationConfig keeps what a repository declares apart from inhe
   assert.ok(!inherited.enabledStages.includes("triage"));
 });
 
+test("summarizeAutomationConfig names the reviewer of a stage that is enabled by its mode alone", () => {
+  const { summary } = summarizeAutomationConfig(
+    "acme/app",
+    JSON.stringify({ schemaVersion: 1, stages: { "merge-risk": { mode: "tiered" } } }),
+  );
+  assert.ok(summary.enabledStages.includes("merge-risk"));
+  assert.ok(summary.configuredReviewers.includes("merge-risk:claude-code"));
+});
+
 test("summarizeAutomationConfig marks a config that breaks the published schema as invalid", () => {
   for (const [path, broken] of [
     ["schemaVersion", { schemaVersion: 2 }],

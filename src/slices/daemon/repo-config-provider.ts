@@ -64,7 +64,8 @@ function deriveReviewersFromResolved(
     const toggle = resolved.stages[stage];
     if (toggle && !toggle.enabled) continue;
     const execStage = resolved.execution.stages[stage];
-    if (execStage && !execStage.enabled) continue;
+    const isExecutionEnabled = execStage?.enabled ?? true;
+    if (!isExecutionEnabled) continue;
     const provider =
       execStage?.mode === "deterministic"
         ? "deterministic"
