@@ -64,7 +64,13 @@ export function resolveCollectionConfig(
   const budgetReserve =
     reserveRaw === undefined
       ? file.budgetReserve
-      : parseWholeNumber(reserveRaw, "--budget-reserve", 0);
+      : parseWholeNumber(
+          reserveRaw,
+          values["budget-reserve"] === undefined
+            ? "AUTOMATION_CONSOLE_BUDGET_RESERVE"
+            : "--budget-reserve",
+          0,
+        );
   return Object.freeze({
     enabled: envEnabled ?? file.enabled ?? true,
     pollIntervalMs,
@@ -127,11 +133,11 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
 export function parseRepoFlags(rawRepos: readonly string[] | undefined): MonitoredRepoConfig[] {
   const out: MonitoredRepoConfig[] = [];
   for (const item of rawRepos ?? []) {
-    const [owner, repo] = item.split("/");
-    if (!owner || !repo) {
+    const [owner, repo, ...extra] = item.split("/").map((part) => part.trim());
+    if (!owner || !repo || extra.length > 0) {
       throw new Error(`--repo must be owner/repo (got "${item}")`);
     }
-    out.push(Object.freeze({ owner: owner.trim(), repo: repo.trim() }));
+    out.push(Object.freeze({ owner, repo }));
   }
   return out;
 }

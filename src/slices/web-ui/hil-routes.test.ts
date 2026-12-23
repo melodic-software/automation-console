@@ -36,7 +36,7 @@ function startHilTestServer(
       res.end(JSON.stringify({ error: "Misdirected Request" }));
       return;
     }
-    const pathname = (req.url ?? "/").split("?")[0] ?? "/";
+    const route = `${req.method} ${(req.url ?? "/").split("?")[0]}`;
     const sendJson = (code: number, payload: Record<string, unknown>) => {
       res.writeHead(code, {
         "content-type": "application/json; charset=utf-8",
@@ -45,15 +45,15 @@ function startHilTestServer(
       res.end(JSON.stringify(payload));
     };
     const ctx = { port, csrfToken, sseHub, hil, getRepoConventions, sendJson };
-    if (req.method === "GET" && pathname === "/api/session") {
+    if (route === "GET /api/session") {
       handleSessionGet(req, ctx);
       return;
     }
-    if (req.method === "POST" && pathname === "/api/hil/dispatch") {
+    if (route === "POST /api/hil/dispatch") {
       void handleHilDispatchPost(req, ctx);
       return;
     }
-    if (req.method === "POST" && pathname === "/api/hil/signal") {
+    if (route === "POST /api/hil/signal") {
       void handleHilSignalPost(req, ctx);
       return;
     }
@@ -201,7 +201,28 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
       403,
     );
 
+    const refusal = async (headers: Record<string, string>, body: unknown) => {
+      const { code, error } = await (await post(headers, body)).json();
+      return [code, error];
+    };
+    const noTokenBody = await noToken.json();
+    assert.deepEqual(
+      [noTokenBody.code, noTokenBody.error],
+      ["FORBIDDEN_CSRF", "Forbidden (missing or invalid CSRF token)"],
+    );
+    assert.deepEqual(await refusal({ "x-console-token": "wrong" }, {}), [
+      "FORBIDDEN_CSRF",
+      "Forbidden (invalid CSRF token)",
+    ]);
+    assert.deepEqual(await refusal({ origin: "http://attacker.example" }, {}), [
+      "FORBIDDEN_ORIGIN",
+      "Forbidden (cross-origin request)",
+    ]);
     assert.equal((await post({}, { pad: "x".repeat(9000) })).status, 413);
+    assert.deepEqual(await refusal({}, { pad: "x".repeat(9000) }), [
+      "PAYLOAD_TOO_LARGE",
+      "Payload Too Large",
+    ]);
 
     assert.equal(
       (await post({}, { repository: "other/repo", workflow: "explore.yml" })).status,
