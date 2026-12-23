@@ -5,6 +5,7 @@
 import process from "node:process";
 
 import { runCli } from "./cli.ts";
+import { errorMessage } from "./shared/guards.ts";
 
 /** Run the `automation-console` CLI entrypoint process and bind shutdown signals. */
 export async function runConsoleCliProcess(argv: readonly string[]): Promise<void> {
@@ -24,9 +25,7 @@ export async function runConsoleCliProcess(argv: readonly string[]): Promise<voi
       process.once("SIGTERM", shutdown);
     }
   } catch (error) {
-    process.stderr.write(
-      `automation-console: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    process.stderr.write(`automation-console: ${errorMessage(error)}\n`);
     process.exitCode = 1;
   }
 }

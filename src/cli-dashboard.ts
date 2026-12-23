@@ -5,21 +5,22 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { type CollectionConfig, hasAnyLiveScopeTarget, loadSnapshotFile } from "./cli-args.ts";
 import {
-  type CollectionConfig,
-  extractScopeOptions,
-  hasAnyLiveScopeTarget,
-  type ScopeOptionsInput,
-} from "./cli-args.ts";
-import {
+  buildSnapshotReports,
   loadDashboardInputPayload,
   parseDashboardPort,
   parseDashboardTheme,
+  readTelemetrySince,
 } from "./cli-dashboard-input.ts";
 import { loadDemoDashboardInput } from "./cli-demo.ts";
 import { buildLiveServerExtensions } from "./cli-live-events.ts";
 import {
-  resolveCliCachePath,
+  buildSharedDaemonOptions,
+  type CliCommandResult,
+  type LiveDaemonInputs,
+  okResult,
+  pickDashboardReports,
   type StartLiveMonitorServerOptions,
   startLiveMonitorServer,
 } from "./cli-serve.ts";
@@ -29,32 +30,19 @@ import type {
   AutomationDashboardInput,
   AutomationDashboardOptions,
   DashboardTheme,
-  MonitoredRepoConfig,
-  RepoConventionSummary,
-  RepoSnapshotInput,
 } from "./shared/types.ts";
-import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
-import {
-  computeMainRedBreakdown,
-  createMonitorDaemon,
-  filterRecordsSince,
-  parseSinceCutoff,
-  readJsonlRecords,
-} from "./slices/daemon/index.ts";
+import { createMonitorDaemon, parseSinceCutoff } from "./slices/daemon/index.ts";
 import {
   AUTOMATION_LIFECYCLE_STAGES,
   normalizeDashboardSnapshot,
   renderAutomationDashboardHtml,
 } from "./slices/dashboard/index.ts";
-import { computeFleetStatus } from "./slices/status/index.ts";
-import { queryTraces } from "./slices/trace/index.ts";
 import { assertLoopbackHost, startDashboardServer } from "./slices/web-ui/index.ts";
 
-export interface RunDashboardCliOptions extends ScopeOptionsInput {
+export interface RunDashboardCliOptions extends LiveDaemonInputs {
   readonly demo?: boolean;
   readonly inputPath?: string;
   readonly snapshotPath?: string;
-  readonly telemetryPath?: string;
   readonly outputPath?: string;
   readonly serve: boolean;
   readonly host: string;
@@ -66,31 +54,11 @@ export interface RunDashboardCliOptions extends ScopeOptionsInput {
   readonly ndjson: boolean;
   readonly title?: string;
   readonly themeRaw?: string;
-  readonly perfBudgetMs?: number;
   readonly observedAt: string;
-  readonly since?: string;
-  readonly tokenCmd?: string;
-  readonly reposRoot?: string;
   readonly repoDir?: string;
-  readonly staleDays?: number;
-  readonly runGit?: (cwd: string, args: readonly string[]) => string;
-  readonly configuredRepos: readonly MonitoredRepoConfig[];
-  readonly loadSnapshotFile: (snapshotPath: string | undefined) => RepoSnapshotInput[];
-  readonly fetchImpl?: typeof fetch;
-  readonly token?: string | null;
-  readonly collectRunnerBilling?: boolean;
-  readonly cacheFilePath?: string | null;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hilRepos?: readonly string[] | undefined;
-}
-
-export interface DashboardCliResult {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly close?: () => Promise<void>;
-  readonly triggerCycle?: () => void;
 }
 
 interface ResolvedDashboardInput {
@@ -100,151 +68,45 @@ interface ResolvedDashboardInput {
   readonly demoArtifactsDir?: string;
 }
 
-async function finalizeServeResult(
-  once: boolean,
-  stdout: string,
-  close: () => Promise<void>,
-): Promise<DashboardCliResult> {
-  if (once) {
-    await close();
-    return { exitCode: 0, stdout, stderr: "" };
-  }
-  return { exitCode: 0, stdout, stderr: "", close };
-}
-
 function buildLiveDashboardServerOptions(
   opts: RunDashboardCliOptions,
   theme: DashboardTheme | undefined,
 ): StartLiveMonitorServerOptions {
-  const optional = {
-    ...extractScopeOptions(opts),
-    ...compactObject({
-      since: opts.since || undefined,
-      tokenCmd: opts.tokenCmd || undefined,
-      telemetryPath: opts.telemetryPath || undefined,
-      perfBudgetMs: opts.perfBudgetMs,
-      reposRoot: opts.reposRoot || undefined,
-      fallbackWorktreeRepoDir: opts.repoDir || undefined,
-      staleDays: opts.staleDays,
-      runGit: opts.runGit,
-      fetchImpl: opts.fetchImpl,
-      token: opts.token,
-      collectRunnerBilling: opts.collectRunnerBilling,
-      cacheFilePath: opts.cacheFilePath,
-      lifecycleEventsPath: opts.lifecycleEventsPath || undefined,
-      runArtifactsDir: opts.runArtifactsDir || undefined,
-      hilRepos: opts.hilRepos,
-    }),
-  };
   return {
+    ...opts,
     kind: "dashboard-serve",
-    host: opts.host,
     port: parseDashboardPort(opts.portRaw),
-    once: opts.once,
-    pretty: opts.pretty,
-    ndjson: opts.ndjson,
-    collection: opts.collection,
-    log: opts.log,
     renderOptions: compactObject({ title: opts.title || undefined, theme }),
-    configuredRepos: opts.configuredRepos,
-    ...optional,
+    ...compactObject({ fallbackWorktreeRepoDir: opts.repoDir || undefined }),
   };
 }
 
-async function loadSnapshotDashboardInput(
+async function loadOfflineDashboardInput(
   opts: RunDashboardCliOptions,
   sinceCutoffMs: number | null,
 ): Promise<AutomationDashboardInput> {
-  const repoSnapshots = opts.loadSnapshotFile(opts.snapshotPath);
-  const events = opts.telemetryPath
-    ? filterRecordsSince(
-        await readJsonlRecords<Record<string, unknown>>(opts.telemetryPath),
-        sinceCutoffMs,
-      )
-    : [];
-  const mainRed = computeMainRedBreakdown(events, opts.observedAt);
-  const repoConventions = repoSnapshots
-    .map((repo) => repo.convention)
-    .filter((conv): conv is RepoConventionSummary => conv !== undefined);
-  return {
-    status: computeFleetStatus(repoSnapshots, { observedAt: opts.observedAt }),
-    bottlenecks: analyzeBottlenecks({
-      events,
-      repoSnapshots,
-      observedAt: opts.observedAt,
-      mainRedDurationMs: mainRed.mainRedDurationMs,
-      mainRedByRepo: mainRed.mainRedByRepo,
-      ...compactObject({ perfBudgetMs: opts.perfBudgetMs }),
-    }),
-    traces: queryTraces(events, { observedAt: opts.observedAt }),
-    repoConventions,
-    mainRedDurationMs: mainRed.mainRedDurationMs,
-    mainRedByRepo: mainRed.mainRedByRepo,
-  };
+  const repoSnapshots = loadSnapshotFile(opts.snapshotPath);
+  return buildSnapshotReports({
+    events: await readTelemetrySince(opts.telemetryPath, sinceCutoffMs),
+    repoSnapshots,
+    observedAt: opts.observedAt,
+    perfBudgetMs: opts.perfBudgetMs,
+  });
 }
 
 async function loadLiveOnceDashboardInput(
   opts: RunDashboardCliOptions,
 ): Promise<AutomationDashboardInput> {
   const parsedObservedAtMs = Date.parse(opts.observedAt);
-  const daemonOpts: Parameters<typeof createMonitorDaemon>[0] = {
-    repos: opts.configuredRepos,
-    cacheFilePath: resolveCliCachePath(opts),
-    ...extractScopeOptions(opts),
+  const daemon = createMonitorDaemon({
+    ...buildSharedDaemonOptions(opts),
     ...compactObject({
-      since: opts.since || undefined,
-      telemetryFile: opts.telemetryPath || undefined,
-      perfBudgetMs: opts.perfBudgetMs,
       nowMs: Number.isFinite(parsedObservedAtMs) ? () => parsedObservedAtMs : undefined,
-      fetchImpl: opts.fetchImpl,
-      token: opts.token,
-      tokenCmd: opts.tokenCmd || undefined,
-      reposRoot: opts.reposRoot || undefined,
-      staleDays: opts.staleDays,
-      runGit: opts.runGit,
-      collectRunnerBilling: opts.collectRunnerBilling,
     }),
-  };
-  const daemon = createMonitorDaemon(daemonOpts);
+  });
   const state = await daemon.runCycle();
   daemon.stop();
-  return {
-    status: state.status,
-    bottlenecks: state.bottlenecks,
-    traces: state.traces,
-    worktrees: state.worktrees,
-    budget: state.budget,
-    history: state.history,
-    repoConventions: state.repoConventions,
-    collector: state.collector,
-    mainRedDurationMs: state.mainRedDurationMs,
-    mainRedByRepo: state.mainRedByRepo,
-  };
-}
-
-async function loadTelemetryOnlyDashboardInput(
-  opts: RunDashboardCliOptions,
-  sinceCutoffMs: number | null,
-): Promise<AutomationDashboardInput> {
-  const events = filterRecordsSince(
-    await readJsonlRecords<Record<string, unknown>>(opts.telemetryPath ?? ""),
-    sinceCutoffMs,
-  );
-  const mainRed = computeMainRedBreakdown(events, opts.observedAt);
-  return {
-    status: computeFleetStatus([], { observedAt: opts.observedAt }),
-    bottlenecks: analyzeBottlenecks({
-      events,
-      repoSnapshots: [],
-      observedAt: opts.observedAt,
-      mainRedDurationMs: mainRed.mainRedDurationMs,
-      mainRedByRepo: mainRed.mainRedByRepo,
-      ...compactObject({ perfBudgetMs: opts.perfBudgetMs }),
-    }),
-    traces: queryTraces(events, { observedAt: opts.observedAt }),
-    mainRedDurationMs: mainRed.mainRedDurationMs,
-    mainRedByRepo: mainRed.mainRedByRepo,
-  };
+  return pickDashboardReports(state);
 }
 
 async function resolveDashboardInput(
@@ -275,7 +137,7 @@ async function resolveDashboardInput(
   }
   if (opts.snapshotPath) {
     return {
-      input: await loadSnapshotDashboardInput(opts, sinceCutoffMs),
+      input: await loadOfflineDashboardInput(opts, sinceCutoffMs),
       observedAt: opts.observedAt,
     };
   }
@@ -284,7 +146,7 @@ async function resolveDashboardInput(
   }
   if (opts.telemetryPath) {
     return {
-      input: await loadTelemetryOnlyDashboardInput(opts, sinceCutoffMs),
+      input: await loadOfflineDashboardInput(opts, sinceCutoffMs),
       observedAt: opts.observedAt,
     };
   }
@@ -296,7 +158,7 @@ async function serveStaticDashboard(
   normalized: ReturnType<typeof normalizeDashboardSnapshot>,
   renderOptions: AutomationDashboardOptions,
   resolved: ResolvedDashboardInput,
-): Promise<DashboardCliResult> {
+): Promise<CliCommandResult> {
   const port = parseDashboardPort(opts.portRaw);
   const server = await startDashboardServer({
     host: opts.host,
@@ -334,14 +196,18 @@ async function serveStaticDashboard(
   const stdout = opts.pretty
     ? `Repository automation dashboard preview at ${escapeTableCell(server.url)}\n`
     : formatSchemaJson(payload, { ndjson: opts.ndjson });
-  return finalizeServeResult(opts.once, stdout, () => server.close());
+  if (opts.once) {
+    await server.close();
+    return okResult(stdout);
+  }
+  return { ...okResult(stdout), close: () => server.close() };
 }
 
 function writeDashboardOutputFile(
   opts: RunDashboardCliOptions,
   normalized: ReturnType<typeof normalizeDashboardSnapshot>,
   html: string,
-): DashboardCliResult {
+): CliCommandResult {
   const outputPath = opts.outputPath ?? "";
   mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });
   writeFileSync(outputPath, html, "utf8");
@@ -358,15 +224,13 @@ function writeDashboardOutputFile(
   const stdout = opts.pretty
     ? `Wrote automation dashboard HTML (${payload.bytes} bytes) to ${escapeTableCell(outputPath)}\n`
     : formatSchemaJson(payload, { ndjson: opts.ndjson });
-  return { exitCode: 0, stdout, stderr: "" };
+  return okResult(stdout);
 }
 
 /**
  * Execute the `automation-console dashboard` CLI subcommand.
  */
-export async function runDashboardCommand(
-  opts: RunDashboardCliOptions,
-): Promise<DashboardCliResult> {
+export async function runDashboardCommand(opts: RunDashboardCliOptions): Promise<CliCommandResult> {
   const theme = parseDashboardTheme(opts.themeRaw);
   if (opts.serve) assertLoopbackHost(opts.host);
   const sinceCutoffMs = parseSinceCutoff(opts.since)?.ms ?? null;
@@ -393,5 +257,5 @@ export async function runDashboardCommand(
   if (opts.outputPath) {
     return writeDashboardOutputFile(opts, normalized, html);
   }
-  return { exitCode: 0, stdout: html, stderr: "" };
+  return okResult(html);
 }

@@ -6,7 +6,7 @@
 
 import process from "node:process";
 
-import { type CollectionConfig, extractScopeOptions } from "./cli-args.ts";
+import { type CollectionConfig, extractScopeOptions, type ScopeOptionsInput } from "./cli-args.ts";
 import {
   bridgeDaemonEventsToSse,
   buildLiveServerExtensions,
@@ -29,7 +29,23 @@ import { auditWorktrees } from "./slices/worktree-audit/index.ts";
 type MonitorDaemonOptions = Parameters<typeof createMonitorDaemon>[0];
 type MonitorDaemonState = ReturnType<ReturnType<typeof createMonitorDaemon>["getState"]>;
 
-export interface StartLiveMonitorServerOptions extends LiveServerExtensionInputs {
+/** Daemon inputs shared by every live CLI mode, one-shot or served. */
+export interface LiveDaemonInputs extends ScopeOptionsInput {
+  readonly configuredRepos: readonly MonitoredRepoConfig[];
+  readonly since?: string;
+  readonly tokenCmd?: string;
+  readonly telemetryPath?: string;
+  readonly perfBudgetMs?: number;
+  readonly reposRoot?: string;
+  readonly staleDays?: number;
+  readonly runGit?: (cwd: string, args: readonly string[]) => string;
+  readonly fetchImpl?: typeof fetch;
+  readonly token?: string | null;
+  readonly collectRunnerBilling?: boolean;
+  readonly cacheFilePath?: string | null;
+}
+
+export interface StartLiveMonitorServerOptions extends LiveServerExtensionInputs, LiveDaemonInputs {
   readonly kind: "serve" | "dashboard-serve";
   readonly host: string;
   readonly port: number;
@@ -39,35 +55,20 @@ export interface StartLiveMonitorServerOptions extends LiveServerExtensionInputs
   readonly collection: CollectionConfig;
   readonly log: (line: string) => void;
   readonly renderOptions: AutomationDashboardOptions;
-  readonly configuredRepos: readonly MonitoredRepoConfig[];
-  readonly org?: string;
-  readonly orgs?: readonly string[];
-  readonly users?: readonly string[];
-  readonly enterprises?: readonly string[];
-  readonly githubHost?: string;
-  readonly apiVersion?: string;
-  readonly registryRepo?: string;
-  readonly registryReposByOwner?: Readonly<Record<string, string>>;
-  readonly since?: string;
-  readonly tokenCmd?: string;
-  readonly telemetryPath?: string;
-  readonly perfBudgetMs?: number;
-  readonly reposRoot?: string;
   readonly fallbackWorktreeRepoDir?: string;
-  readonly staleDays?: number;
-  readonly runGit?: (cwd: string, args: readonly string[]) => string;
-  readonly fetchImpl?: typeof fetch;
-  readonly token?: string | null;
-  readonly collectRunnerBilling?: boolean;
-  readonly cacheFilePath?: string | null;
 }
 
-interface LiveMonitorServerResult {
+export interface CliCommandResult {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
   readonly close?: () => Promise<void>;
   readonly triggerCycle?: () => void;
+}
+
+/** Build the successful result of a command that leaves nothing running. */
+export function okResult(stdout: string): CliCommandResult {
+  return { exitCode: 0, stdout, stderr: "" };
 }
 
 /** Resolve artifact/ETag disk cache path, disabling disk I/O in test or mocked-fetch runs unless explicit. */
@@ -80,12 +81,11 @@ export function resolveCliCachePath(opts: {
   return resolveDefaultArtifactCachePath();
 }
 
-function buildDaemonOptions(opts: StartLiveMonitorServerOptions): MonitorDaemonOptions {
+/** Map shared CLI inputs onto daemon options, without collection settings or a logger. */
+export function buildSharedDaemonOptions(opts: LiveDaemonInputs): MonitorDaemonOptions {
   return {
     repos: opts.configuredRepos,
-    ...opts.collection,
     cacheFilePath: resolveCliCachePath(opts),
-    log: opts.log,
     ...extractScopeOptions(opts),
     ...compactObject({
       since: opts.since || undefined,
@@ -107,7 +107,6 @@ const FALLBACK_WORKTREE_CACHE_TTL_MS = 15_000;
 function createFallbackWorktreeReader(
   opts: StartLiveMonitorServerOptions,
 ): (live: MonitorDaemonState) => MonitorDaemonState["worktrees"] {
-  let hasCached = false;
   let cached: MonitorDaemonState["worktrees"] = null;
   let cachedKey = "";
   let cachedAtMs = 0;
@@ -116,7 +115,7 @@ function createFallbackWorktreeReader(
     if (live.worktrees || !opts.fallbackWorktreeRepoDir) return live.worktrees;
     const key = `${live.revision ?? ""}|${live.status.observedAt}`;
     const now = Date.now();
-    if (hasCached && cachedKey === key && now - cachedAtMs < FALLBACK_WORKTREE_CACHE_TTL_MS) {
+    if (cachedKey === key && now - cachedAtMs < FALLBACK_WORKTREE_CACHE_TTL_MS) {
       return cached;
     }
     try {
@@ -128,10 +127,25 @@ function createFallbackWorktreeReader(
     } catch {
       cached = null;
     }
-    hasCached = true;
     cachedKey = key;
     cachedAtMs = now;
     return cached;
+  };
+}
+
+/** Pick the report fields of a daemon state that every dashboard mode renders. */
+export function pickDashboardReports(live: MonitorDaemonState) {
+  return {
+    status: live.status,
+    bottlenecks: live.bottlenecks,
+    traces: live.traces,
+    worktrees: live.worktrees,
+    budget: live.budget,
+    history: live.history,
+    repoConventions: live.repoConventions,
+    collector: live.collector,
+    mainRedDurationMs: live.mainRedDurationMs,
+    mainRedByRepo: live.mainRedByRepo,
   };
 }
 
@@ -140,16 +154,8 @@ function toDashboardSnapshot(
   readWorktrees: (live: MonitorDaemonState) => MonitorDaemonState["worktrees"],
 ): DashboardSnapshot {
   return {
-    status: live.status,
-    bottlenecks: live.bottlenecks,
-    traces: live.traces,
+    ...pickDashboardReports(live),
     worktrees: readWorktrees(live),
-    budget: live.budget,
-    history: live.history,
-    repoConventions: live.repoConventions,
-    collector: live.collector,
-    mainRedDurationMs: live.mainRedDurationMs,
-    mainRedByRepo: live.mainRedByRepo,
     ...(live.recentRuns ? { recentRuns: live.recentRuns } : {}),
     ...(live.revision === undefined ? {} : { revision: live.revision }),
   };
@@ -204,10 +210,14 @@ function formatStartupOutput(
  */
 export async function startLiveMonitorServer(
   opts: StartLiveMonitorServerOptions,
-): Promise<LiveMonitorServerResult> {
+): Promise<CliCommandResult> {
   assertLoopbackHost(opts.host);
 
-  const daemon = createMonitorDaemon(buildDaemonOptions(opts));
+  const daemon = createMonitorDaemon({
+    ...buildSharedDaemonOptions(opts),
+    ...opts.collection,
+    log: opts.log,
+  });
   if (opts.once) {
     await daemon.start();
   }
@@ -265,7 +275,7 @@ export async function startLiveMonitorServer(
   const stdout = formatStartupOutput(opts, server, daemon.getState());
   if (opts.once) {
     await close();
-    return { exitCode: 0, stdout, stderr: "" };
+    return okResult(stdout);
   }
   return {
     exitCode: 0,

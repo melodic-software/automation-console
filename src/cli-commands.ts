@@ -16,7 +16,6 @@ interface CliCommandSpec {
   readonly name: CliCommandName;
   readonly aliases?: readonly string[];
   readonly summary: string;
-  readonly usage: string;
   readonly options: readonly string[];
   readonly showEnv?: boolean;
   readonly examples: readonly string[];
@@ -151,7 +150,7 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
   version: opt("-v, --version", "Show version"),
 });
 
-const LIVE_SERVER_OPTIONS = [
+const LIVE_SCOPE_OPTIONS = [
   "config",
   "org",
   "user",
@@ -160,6 +159,10 @@ const LIVE_SERVER_OPTIONS = [
   "api-version",
   "repo",
   "token-cmd",
+] as const;
+
+const LIVE_SERVER_OPTIONS = [
+  ...LIVE_SCOPE_OPTIONS,
   "telemetry",
   "repos-root",
   "repo-dir",
@@ -185,19 +188,7 @@ const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
   {
     name: "status",
     summary: "Multi-repo PR readiness, next PR, and open PR counts",
-    usage: "automation-console status [options]",
-    options: [
-      "config",
-      "org",
-      "user",
-      "enterprise",
-      "github-host",
-      "api-version",
-      "repo",
-      "token-cmd",
-      "snapshot",
-      "since",
-    ],
+    options: [...LIVE_SCOPE_OPTIONS, "snapshot", "since"],
     examples: [
       "automation-console status --org <org> --pretty",
       "automation-console status --snapshot fixtures/demo-snapshot.json --json",
@@ -206,16 +197,8 @@ const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
   {
     name: "bottlenecks",
     summary: "KPI scorecard and ranked automation bottlenecks",
-    usage: "automation-console bottlenecks [options]",
     options: [
-      "config",
-      "org",
-      "user",
-      "enterprise",
-      "github-host",
-      "api-version",
-      "repo",
-      "token-cmd",
+      ...LIVE_SCOPE_OPTIONS,
       "snapshot",
       "telemetry",
       "perf-budget-ms",
@@ -230,7 +213,6 @@ const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
   {
     name: "trace",
     summary: "Correlated W3C trace timeline query (Issue -> Lane -> PR -> Merge)",
-    usage: "automation-console trace [options]",
     options: ["telemetry", "since", "trace-id", "entity-kind", "entity-id", "pr", "issue"],
     examples: [
       "automation-console trace --telemetry fixtures/demo-telemetry.jsonl --pr 104 --pretty",
@@ -240,7 +222,6 @@ const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
   {
     name: "worktree-audit",
     summary: "Strictly read-only git worktree audit",
-    usage: "automation-console worktree-audit [options]",
     options: ["repo-dir", "stale-days"],
     examples: [
       "automation-console worktree-audit --pretty",
@@ -250,7 +231,6 @@ const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
   {
     name: "dashboard",
     summary: "Render self-contained HTML dashboard (file, stdout, --demo, or --serve)",
-    usage: "automation-console dashboard [options]",
     options: ["demo", "input", "snapshot", "output", "serve", ...LIVE_SERVER_OPTIONS],
     showEnv: true,
     examples: [
@@ -263,7 +243,6 @@ const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
     name: "serve",
     aliases: ["daemon"],
     summary: "Run event-driven multi-repo daemon + loopback (127.0.0.1 / ::1) Web UI",
-    usage: "automation-console serve [options]",
     options: ["demo", ...LIVE_SERVER_OPTIONS],
     showEnv: true,
     examples: [
@@ -289,6 +268,10 @@ function formatOptionLine(key: string): string | null {
   return `  ${label.padEnd(23)} ${doc.summary}`;
 }
 
+function formatOptionLines(keys: readonly string[]): string[] {
+  return keys.map(formatOptionLine).filter((line): line is string => line !== null);
+}
+
 /** Resolve a CLI command name or alias (`daemon` -> `serve`) into its declarative spec. */
 export function resolveCommandSpec(rawCommand: string | undefined): CliCommandSpec | null {
   if (!rawCommand) return null;
@@ -306,9 +289,6 @@ export function renderRootHelp(): string {
     const label = spec.aliases?.length ? `${spec.name} | ${spec.aliases.join(" | ")}` : spec.name;
     return `  ${label.padEnd(16)} ${spec.summary}`;
   });
-  const globalLines = GLOBAL_OPTION_KEYS.map(formatOptionLine).filter(
-    (line): line is string => line !== null,
-  );
   return [
     "Usage: automation-console <command> [options]",
     "",
@@ -316,7 +296,7 @@ export function renderRootHelp(): string {
     ...commandLines,
     "",
     "Global Options:",
-    ...globalLines,
+    ...formatOptionLines(GLOBAL_OPTION_KEYS),
     "",
     "Run `automation-console <command> --help` for command-specific options and examples.",
     "",
@@ -327,16 +307,13 @@ export function renderRootHelp(): string {
 
 /** Render focused `--help` for one specific subcommand. */
 export function renderCommandHelp(spec: CliCommandSpec): string {
-  const optionLines = [...new Set([...spec.options, ...GLOBAL_OPTION_KEYS])]
-    .map(formatOptionLine)
-    .filter((line): line is string => line !== null);
   const sections: string[] = [
-    `Usage: ${spec.usage}`,
+    `Usage: automation-console ${spec.name} [options]`,
     "",
     spec.summary,
     "",
     "Options:",
-    ...optionLines,
+    ...formatOptionLines([...new Set([...spec.options, ...GLOBAL_OPTION_KEYS])]),
     "",
     "Examples:",
     ...spec.examples.map((ex) => `  ${ex}`),

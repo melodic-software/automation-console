@@ -3,15 +3,16 @@
  * to the loopback Web UI server (`StartDashboardServerOptions`).
  */
 
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
 
 import type { LifecycleEventStatus, LifecycleEventType } from "./shared/contracts/index.ts";
 import type { FleetStatusReport } from "./shared/types.ts";
-import type {
-  DashboardServerHandle,
-  HilMutationClient,
-  HilRouteOptions,
+import {
+  createTraceparent,
+  type DashboardServerHandle,
+  type HilMutationClient,
+  type HilRouteOptions,
 } from "./slices/web-ui/index.ts";
 
 export interface LiveServerExtensionInputs {
@@ -109,46 +110,39 @@ function buildVerdictDispatchMetadata(
   return { sequence, cycleCount, verdictStatus: verdict.status };
 }
 
-function createTraceparent(): string {
-  return `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
-}
-
 function buildPrTransitionEvent(
   repoStatus: FleetStatusReport["repositories"][number],
   verdict: FleetStatusReport["repositories"][number]["verdicts"][number],
   sequence: number,
   cycleCount: number,
-  webBaseUrl = "https://github.com",
+  webBaseUrl: string,
 ) {
   const repoSlug = toRouteSafeRepoSlug(repoStatus.repository);
   const mapped = eventTypeForPrStatus(verdict.status);
   const prUrl = `${webBaseUrl}/${repoStatus.repository}/pull/${verdict.number}`;
   return {
-    eventName: mapped.eventType,
-    payload: {
-      schemaVersion: 1,
-      eventId: randomUUID(),
-      eventType: mapped.eventType,
-      timestamp: repoStatus.observedAt,
-      traceparent: createTraceparent(),
-      repository: repoStatus.repository,
-      stage: "pr-pipeline",
-      status: mapped.lifecycleStatus,
-      changeRef: {
-        provider: "github",
-        id: String(verdict.number),
-        url: prUrl,
-        headSha: verdict.headSha,
-      },
-      runRef: {
-        id: `cycle-${cycleCount}-${repoSlug}-pr-${verdict.number}`,
-        url: prUrl,
-        runner: "github-actions",
-        attempt: 1,
-      },
-      deepLinks: [{ label: `PR #${verdict.number}`, url: prUrl }],
-      dispatchMetadata: buildVerdictDispatchMetadata(verdict, sequence, cycleCount),
+    schemaVersion: 1,
+    eventId: randomUUID(),
+    eventType: mapped.eventType,
+    timestamp: repoStatus.observedAt,
+    traceparent: createTraceparent(),
+    repository: repoStatus.repository,
+    stage: "pr-pipeline",
+    status: mapped.lifecycleStatus,
+    changeRef: {
+      provider: "github",
+      id: String(verdict.number),
+      url: prUrl,
+      headSha: verdict.headSha,
     },
+    runRef: {
+      id: `cycle-${cycleCount}-${repoSlug}-pr-${verdict.number}`,
+      url: prUrl,
+      runner: "github-actions",
+      attempt: 1,
+    },
+    deepLinks: [{ label: `PR #${verdict.number}`, url: prUrl }],
+    dispatchMetadata: buildVerdictDispatchMetadata(verdict, sequence, cycleCount),
   };
 }
 
@@ -181,14 +175,8 @@ export function bridgeDaemonEventsToSse(
         if (lastVerdictState.get(key) === signature) continue;
         lastVerdictState.set(key, signature);
         sequence += 1;
-        const transition = buildPrTransitionEvent(
-          repoStatus,
-          verdict,
-          sequence,
-          cycleCount,
-          baseUrl,
-        );
-        publishEvent(transition.payload, { eventName: transition.eventName });
+        const payload = buildPrTransitionEvent(repoStatus, verdict, sequence, cycleCount, baseUrl);
+        publishEvent(payload, { eventName: payload.eventType });
       }
     }
     for (const existingKey of lastVerdictState.keys()) {

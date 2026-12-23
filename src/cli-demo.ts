@@ -7,26 +7,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { buildSnapshotReports, readTelemetrySince } from "./cli-dashboard-input.ts";
+import { compactObject } from "./shared/guards.ts";
 import type { KpiRollup } from "./shared/kpi-types.ts";
 import type {
   AutomationDashboardSnapshotInput,
   CollectorMetadata,
   RateLimitBudgetState,
-  RepoConventionSummary,
   RepoSnapshotInput,
   WorktreeAuditReport,
 } from "./shared/types.ts";
-import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
-import {
-  computeMainRedBreakdown,
-  filterRecordsSince,
-  readJsonlRecords,
-} from "./slices/daemon/index.ts";
-import { computeFleetStatus } from "./slices/status/index.ts";
-import { queryTraces } from "./slices/trace/index.ts";
 
 interface DemoFixturePaths {
-  readonly fixturesDir: string;
   readonly snapshotPath: string;
   readonly telemetryPath: string;
   readonly metaPath: string;
@@ -49,25 +41,20 @@ interface LoadedDemoDashboard {
 }
 
 interface LoadDemoDashboardOptions {
-  readonly fixturesDir?: string;
   readonly perfBudgetMs?: number;
   readonly sinceCutoffMs?: number | null;
 }
 
-const DEFAULT_FIXTURES_DIR = path.resolve(import.meta.dirname, "..", "fixtures");
+const FIXTURES_DIR = path.resolve(import.meta.dirname, "..", "fixtures");
 
 /** Resolve absolute paths for bundled offline demo fixtures relative to the package root. */
-function resolveDemoFixturePaths(fixturesDir = DEFAULT_FIXTURES_DIR): DemoFixturePaths {
-  const root = path.resolve(fixturesDir);
-  return Object.freeze({
-    fixturesDir: root,
-    snapshotPath: path.join(root, "demo-snapshot.json"),
-    telemetryPath: path.join(root, "demo-telemetry.jsonl"),
-    metaPath: path.join(root, "demo-meta.json"),
-    eventsPath: path.join(root, "demo-events.jsonl"),
-    artifactsDir: path.join(root, "demo-artifacts"),
-  });
-}
+const DEMO_FIXTURE_PATHS: DemoFixturePaths = Object.freeze({
+  snapshotPath: path.join(FIXTURES_DIR, "demo-snapshot.json"),
+  telemetryPath: path.join(FIXTURES_DIR, "demo-telemetry.jsonl"),
+  metaPath: path.join(FIXTURES_DIR, "demo-meta.json"),
+  eventsPath: path.join(FIXTURES_DIR, "demo-events.jsonl"),
+  artifactsDir: path.join(FIXTURES_DIR, "demo-artifacts"),
+});
 
 function readJsonFile<T>(filePath: string, label: string): T {
   if (!existsSync(filePath)) {
@@ -81,9 +68,9 @@ function readJsonFile<T>(filePath: string, label: string): T {
  * covering all 7 lifecycle stages, PR states, spend/waste, worktrees, and `Pending: 0` DoD KPIs.
  */
 export async function loadDemoDashboardInput(
-  options: LoadDemoDashboardOptions = {},
+  options: LoadDemoDashboardOptions,
 ): Promise<LoadedDemoDashboard> {
-  const paths = resolveDemoFixturePaths(options.fixturesDir);
+  const paths = DEMO_FIXTURE_PATHS;
   const snapshots = readJsonFile<RepoSnapshotInput[]>(paths.snapshotPath, "snapshot");
   if (!Array.isArray(snapshots)) {
     throw new Error(`demo snapshot must be an array: ${paths.snapshotPath}`);
@@ -97,39 +84,27 @@ export async function loadDemoDashboardInput(
   if (!existsSync(paths.telemetryPath)) {
     throw new Error(`demo telemetry file not found: ${paths.telemetryPath}`);
   }
-  const rawEvents = await readJsonlRecords<Record<string, unknown>>(paths.telemetryPath);
-  const events = filterRecordsSince(rawEvents, options.sinceCutoffMs ?? null);
-  const mainRed = computeMainRedBreakdown(events, observedAt);
-
-  const repoConventions = snapshots
-    .map((repo) => repo.convention)
-    .filter((conv): conv is RepoConventionSummary => conv !== undefined);
-
-  const bottlenecks = analyzeBottlenecks({
-    events,
+  const reports = buildSnapshotReports({
+    events: await readTelemetrySince(paths.telemetryPath, options.sinceCutoffMs ?? null),
     repoSnapshots: snapshots,
     observedAt,
-    mainRedDurationMs: mainRed.mainRedDurationMs,
-    mainRedByRepo: mainRed.mainRedByRepo,
-    ...(options.perfBudgetMs === undefined ? {} : { perfBudgetMs: options.perfBudgetMs }),
+    perfBudgetMs: options.perfBudgetMs,
   });
+  const { kpiRollup } = reports.bottlenecks;
 
   const history =
     Array.isArray(meta.history) && meta.history.length > 0
-      ? [...meta.history, bottlenecks.kpiRollup]
-      : [bottlenecks.kpiRollup];
+      ? [...meta.history, kpiRollup]
+      : [kpiRollup];
 
   const input: AutomationDashboardSnapshotInput = {
-    status: computeFleetStatus(snapshots, { observedAt }),
-    bottlenecks,
-    traces: queryTraces(events, { observedAt }),
-    ...(meta.worktrees === undefined ? {} : { worktrees: meta.worktrees }),
-    ...(meta.budget === undefined ? {} : { budget: meta.budget }),
+    ...reports,
+    ...compactObject({
+      worktrees: meta.worktrees,
+      budget: meta.budget,
+      collector: meta.collector,
+    }),
     history,
-    repoConventions,
-    ...(meta.collector === undefined ? {} : { collector: meta.collector }),
-    mainRedDurationMs: mainRed.mainRedDurationMs,
-    mainRedByRepo: mainRed.mainRedByRepo,
   };
 
   return Object.freeze({ input, observedAt, paths });

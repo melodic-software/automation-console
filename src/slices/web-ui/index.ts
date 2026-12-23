@@ -18,6 +18,7 @@ export {
   type HilExecFileResult,
   type HilRouteOptions,
 } from "./hil-routes.ts";
+export { createTraceparent } from "./hil-validators.ts";
 export {
   escapeHtml,
   type RenderMonitorExtras,
