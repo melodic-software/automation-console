@@ -15,6 +15,7 @@ import { categoryLabel, pluralize, statusBadgeLabel } from "./copy-vocabulary.ts
 import { renderDodBulletMeter } from "./dod-scorecard.ts";
 import { escapeHtml } from "./escape.ts";
 import { formatDurationMs, type MetricTone } from "./formatters.ts";
+import { renderBadge } from "./ui-primitives.ts";
 
 const MAX_TRACE_HTML_ROWS = 60;
 const MAX_WORKTREE_HTML_ROWS = 50;
@@ -23,10 +24,6 @@ export { escapeHtml };
 
 export function tonePillClass(tone: MetricTone): string {
   return `badge badge-${tone}`;
-}
-
-function renderBadge(label: string | number, tone: MetricTone = "neutral"): string {
-  return `<span class="badge badge-${escapeHtml(tone)}">${escapeHtml(label)}</span>`;
 }
 
 export function sanitizeExternalHref(url: string | undefined): string | null {
@@ -175,6 +172,12 @@ export function renderBottlenecksSection(bottlenecks: BottlenecksReport): string
     </section>`;
 }
 
+function renderApiStateRef(safeApiUrl: string | null): string {
+  return safeApiUrl
+    ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">/api/state</a>`
+    : "<code>/api/state</code>";
+}
+
 export function renderTracesSection(traces: TraceQueryReport, safeApiUrl: string | null): string {
   const flatSpans = traces.traces.flatMap((tr) =>
     tr.spans.map((sp, idx) => ({
@@ -205,12 +208,9 @@ export function renderTracesSection(traces: TraceQueryReport, safeApiUrl: string
     .join("");
 
   const badgeTone: MetricTone = totalSpans > 0 ? "ok" : "neutral";
-  const apiRef = safeApiUrl
-    ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">/api/state</a>`
-    : "<code>/api/state</code>";
   const truncationNote =
     totalSpans > MAX_TRACE_HTML_ROWS
-      ? `<p class="section-note">Showing newest ${MAX_TRACE_HTML_ROWS} of ${escapeHtml(totalSpans)} spans; full dataset available at ${apiRef}.</p>`
+      ? `<p class="section-note">Showing newest ${MAX_TRACE_HTML_ROWS} of ${escapeHtml(totalSpans)} spans; full dataset available at ${renderApiStateRef(safeApiUrl)}.</p>`
       : "";
 
   return `<section aria-labelledby="traces-heading" data-section="traces" class="stack-sm">
@@ -261,12 +261,9 @@ export function renderWorktreesSection(
       ].join(" ")
     : renderBadge("No local clones audited", "neutral");
 
-  const apiRef = safeApiUrl
-    ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">/api/state</a>`
-    : "<code>/api/state</code>";
   const truncationNote =
     entries.length > MAX_WORKTREE_HTML_ROWS
-      ? `<p class="section-note">Showing top ${MAX_WORKTREE_HTML_ROWS} of ${escapeHtml(entries.length)} worktrees (actionable issues first); full dataset available at ${apiRef}.</p>`
+      ? `<p class="section-note">Showing top ${MAX_WORKTREE_HTML_ROWS} of ${escapeHtml(entries.length)} worktrees (actionable issues first); full dataset available at ${renderApiStateRef(safeApiUrl)}.</p>`
       : "";
 
   const worktreeRows = displayed

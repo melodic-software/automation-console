@@ -25,6 +25,12 @@ import {
 } from "./overview.ts";
 import type { Query } from "./query.ts";
 import type { HubDefinition, HubId, WidgetDefinition } from "./registry-types.ts";
+import {
+  CANCELLED_STATUSES,
+  FAILURE_STATUSES,
+  SKIP_STATUSES,
+  SUCCESS_STATUSES,
+} from "./stage-taxonomy.ts";
 import { ACCENT_TOKENS } from "./styles/index.ts";
 import { HUB_LABELS } from "./ui-primitives.ts";
 import { alertsFor, inScope, renderPullsHub, renderReposHub } from "./work.ts";
@@ -92,16 +98,6 @@ function countScopedPulls(vm: Model, repo: string): number {
   return total;
 }
 
-const RUN_OK_STATUSES = new Set(["success", "ok", "pass", "passed", "completed"]);
-const RUN_FAIL_STATUSES = new Set([
-  "failure",
-  "fail",
-  "failed",
-  "error",
-  "timeout",
-  "timed_out",
-  "timed-out",
-]);
 const RUN_WAIT_STATUSES = new Set([
   "waiting-human",
   "waiting_human",
@@ -118,19 +114,17 @@ const RUN_ACTIVE_STATUSES = new Set([
   "requested",
   "waiting",
 ]);
-const RUN_CANCEL_STATUSES = new Set(["cancellation", "cancelled", "canceled"]);
-const RUN_SKIP_STATUSES = new Set(["skip", "skipped"]);
 
 function classifyRunStatus(
   rawStatus: string | undefined,
 ): "ok" | "wait" | "active" | "fail" | "skip" | "cancel" | "other" {
   const st = (rawStatus ?? "").trim().toLowerCase();
-  if (RUN_OK_STATUSES.has(st)) return "ok";
+  if (SUCCESS_STATUSES.has(st)) return "ok";
   if (RUN_WAIT_STATUSES.has(st)) return "wait";
   if (RUN_ACTIVE_STATUSES.has(st)) return "active";
-  if (RUN_FAIL_STATUSES.has(st)) return "fail";
-  if (RUN_SKIP_STATUSES.has(st)) return "skip";
-  if (RUN_CANCEL_STATUSES.has(st)) return "cancel";
+  if (FAILURE_STATUSES.has(st)) return "fail";
+  if (SKIP_STATUSES.has(st)) return "skip";
+  if (CANCELLED_STATUSES.has(st)) return "cancel";
   return "other";
 }
 

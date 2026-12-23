@@ -23,6 +23,18 @@ import { renderDistributionBarSvg, renderProportionalBarSvg } from "./micro-viz.
 import { escapeHtml } from "./section-renderers.ts";
 import { renderBadge } from "./ui-primitives.ts";
 
+const SPEND_CATEGORIES = ["automation", "evals", "maintenance"] as const;
+const MIN_BAR_MAX_USD = 0.01;
+
+function rankByCost<T extends { readonly costUsd: number }>(
+  record: Readonly<Record<string, T>>,
+): { readonly entries: readonly [string, T][]; readonly maxCost: number } {
+  const entries = Object.entries(record).sort(
+    (a, b) => b[1].costUsd - a[1].costUsd || a[0].localeCompare(b[0]),
+  );
+  return { entries, maxCost: Math.max(MIN_BAR_MAX_USD, ...entries.map(([, s]) => s.costUsd)) };
+}
+
 function formatUsdSpan(usd: number): string {
   return `<span title="${escapeHtml(formatUsd(usd))}">${escapeHtml(formatCompactUsd(usd))}</span>`;
 }
@@ -90,26 +102,15 @@ function renderSpendSplitVisuals(spend: SpendBreakdownSummary): string {
     showLegend: true,
     width: 240,
     height: 10,
-    segments: [
-      {
-        label: "Automation",
-        value: spend.spendByCategory.automation.costUsd,
-        tone: spendCategoryTone("automation"),
-        displayValue: formatCompactUsd(spend.spendByCategory.automation.costUsd),
-      },
-      {
-        label: "Evals",
-        value: spend.spendByCategory.evals.costUsd,
-        tone: spendCategoryTone("evals"),
-        displayValue: formatCompactUsd(spend.spendByCategory.evals.costUsd),
-      },
-      {
-        label: "Maintenance",
-        value: spend.spendByCategory.maintenance.costUsd,
-        tone: spendCategoryTone("maintenance"),
-        displayValue: formatCompactUsd(spend.spendByCategory.maintenance.costUsd),
-      },
-    ],
+    segments: SPEND_CATEGORIES.map((id) => {
+      const { costUsd } = spend.spendByCategory[id];
+      return {
+        label: categoryLabel(id),
+        value: costUsd,
+        tone: spendCategoryTone(id),
+        displayValue: formatCompactUsd(costUsd),
+      };
+    }),
   });
   const billingBar = renderDistributionBarSvg({
     ariaLabel: "Spend split by billing mode",
@@ -268,18 +269,8 @@ export function renderSpendSummaryBento(
   waste: KpiWasteSummary,
 ): string {
   const categoryCards = [
-    renderCategoryCard(
-      "automation",
-      "Automation",
-      spend.spendByCategory.automation,
-      spend.totalCostUsd,
-    ),
-    renderCategoryCard("evals", "Evals", spend.spendByCategory.evals, spend.totalCostUsd),
-    renderCategoryCard(
-      "maintenance",
-      "Maintenance",
-      spend.spendByCategory.maintenance,
-      spend.totalCostUsd,
+    ...SPEND_CATEGORIES.map((id) =>
+      renderCategoryCard(id, categoryLabel(id), spend.spendByCategory[id], spend.totalCostUsd),
     ),
     renderRunnerBillingCard(spend),
   ]
@@ -302,25 +293,19 @@ export function renderSpendWasteSection(
   spend: SpendBreakdownSummary,
   waste: KpiWasteSummary,
 ): string {
-  const credEntries = Object.entries(spend.spendByCredential).sort(
-    (a, b) => b[1].costUsd - a[1].costUsd || a[0].localeCompare(b[0]),
-  );
-  const maxCredCost = Math.max(0.01, ...credEntries.map(([, s]) => s.costUsd));
-  const credRows = credEntries
+  const creds = rankByCost(spend.spendByCredential);
+  const credRows = creds.entries
     .map(
       ([cred, stats]) =>
-        `<tr><th scope="row"><code>${escapeHtml(cred)}</code></th><td class="num" data-label="Runs">${escapeHtml(stats.runs)}</td><td class="num" data-label="Handoffs">${escapeHtml(stats.handoffs)}</td><td class="num" data-label="Spend (USD)">${renderSpendBar(stats.costUsd, maxCredCost, cred)}</td></tr>`,
+        `<tr><th scope="row"><code>${escapeHtml(cred)}</code></th><td class="num" data-label="Runs">${escapeHtml(stats.runs)}</td><td class="num" data-label="Handoffs">${escapeHtml(stats.handoffs)}</td><td class="num" data-label="Spend (USD)">${renderSpendBar(stats.costUsd, creds.maxCost, cred)}</td></tr>`,
     )
     .join("");
 
-  const modelEntries = Object.entries(spend.spendByModel).sort(
-    (a, b) => b[1].costUsd - a[1].costUsd || a[0].localeCompare(b[0]),
-  );
-  const maxModelCost = Math.max(0.01, ...modelEntries.map(([, s]) => s.costUsd));
-  const modelRows = modelEntries
+  const models = rankByCost(spend.spendByModel);
+  const modelRows = models.entries
     .map(
       ([model, stats]) =>
-        `<tr><th scope="row"><code>${escapeHtml(model)}</code></th><td class="num" data-label="Runs">${escapeHtml(stats.runs)}</td><td class="num" data-label="Spend (USD)">${renderSpendBar(stats.costUsd, maxModelCost, model)}</td></tr>`,
+        `<tr><th scope="row"><code>${escapeHtml(model)}</code></th><td class="num" data-label="Runs">${escapeHtml(stats.runs)}</td><td class="num" data-label="Spend (USD)">${renderSpendBar(stats.costUsd, models.maxCost, model)}</td></tr>`,
     )
     .join("");
 
