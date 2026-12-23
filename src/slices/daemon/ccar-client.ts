@@ -3,6 +3,7 @@ import {
   createUnavailableCcarSnapshot,
   normalizeCcarStatusPayload,
 } from "../../shared/ccar-types.ts";
+import { trimTrailingSlashes } from "../../shared/guards.ts";
 
 const DEFAULT_CCAR_TIMEOUT_MS = 3000;
 const STATUS_PATH = "/api/status";
@@ -45,7 +46,7 @@ export function validateLoopbackCcarUrl(rawUrl: string): string {
       `ccar URL must target loopback host 127.0.0.1, ::1, or localhost (refused "${parsed.hostname}")`,
     );
   }
-  const normalizedPath = parsed.pathname.replace(/\/+$/u, "");
+  const normalizedPath = trimTrailingSlashes(parsed.pathname);
   if (normalizedPath === "" || normalizedPath === "/") {
     parsed.pathname = STATUS_PATH;
   } else if (normalizedPath !== STATUS_PATH) {

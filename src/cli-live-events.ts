@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
 
 import type { LifecycleEventStatus, LifecycleEventType } from "./shared/contracts/index.ts";
-import { compactObject } from "./shared/guards.ts";
+import { compactObject, trimTrailingSlashes } from "./shared/guards.ts";
 import type { FleetStatusReport } from "./shared/types.ts";
 import {
   createTraceparent,
@@ -154,7 +154,7 @@ function buildPrTransitionEvent(
 }
 
 function normalizeBaseUrl(raw: string | undefined, fallback: string): string {
-  return (raw?.trim() || fallback).replace(/\/+$/u, "");
+  return trimTrailingSlashes(raw?.trim() || fallback);
 }
 
 export function bridgeDaemonEventsToSse(
