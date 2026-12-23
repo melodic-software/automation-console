@@ -76,9 +76,9 @@ function isMaintenanceToken(raw: string, registry: OrgRegistrySnapshot): boolean
   const stem = normalizeWorkflowStem(raw);
   if (!stem) return false;
   const stripped = stripCallerPrefix(stem);
-  if (MAINTENANCE_EXACT.has(stem) || MAINTENANCE_EXACT.has(stripped)) return true;
-  if (MAINTENANCE_PREFIXES.some((p) => stem.startsWith(p) || stripped.startsWith(p))) return true;
-  if (MAINTENANCE_BOUNDED_RE.test(stem) || MAINTENANCE_BOUNDED_RE.test(stripped)) return true;
+  if (MAINTENANCE_EXACT.has(stripped)) return true;
+  if (MAINTENANCE_PREFIXES.some((p) => stripped.startsWith(p))) return true;
+  if (MAINTENANCE_BOUNDED_RE.test(stripped)) return true;
   return (
     matchesVocabStage(stripped, "maintenance", registry) ||
     matchesVocabStage(stripped, "upstream", registry) ||
@@ -88,15 +88,11 @@ function isMaintenanceToken(raw: string, registry: OrgRegistrySnapshot): boolean
 }
 
 /** Check whether a workflow stem or lane represents a deterministic check suite. */
-export function isDeterministicCheckWorkflow(
-  stemOrLane: string,
-  _registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
-): boolean {
+export function isDeterministicCheckWorkflow(stemOrLane: string): boolean {
   const stem = normalizeWorkflowStem(stemOrLane);
   if (!stem) return false;
   const stripped = stripCallerPrefix(stem);
   return (
-    DETERMINISTIC_CHECK_EXACT.has(stem) ||
     DETERMINISTIC_CHECK_EXACT.has(stripped) ||
     stripped.startsWith("checks-") ||
     stripped.startsWith("pr-run-checks") ||
@@ -112,6 +108,10 @@ export function isNonGatingMergeQueueWorkflow(stem: string): boolean {
   return AUTOMERGE_PREFIX_RE.test(stripCallerPrefix(normalized));
 }
 
+export function isSpendCategory(value: unknown): value is KpiSpendCategory {
+  return value === "automation" || value === "evals" || value === "maintenance";
+}
+
 /** Classify a lane/stage/workType into `automation | evals | maintenance`. */
 export function resolveSpendCategory(
   input: {
@@ -123,16 +123,12 @@ export function resolveSpendCategory(
   registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
 ): KpiSpendCategory {
   const explicit = input.explicitCategory;
-  if (explicit === "automation" || explicit === "evals" || explicit === "maintenance") {
-    return explicit;
-  }
+  if (isSpendCategory(explicit)) return explicit;
   const lane = (input.lane ?? "").trim().toLowerCase();
   const stage = (input.stage ?? "").trim().toLowerCase();
   const workType = (input.workType ?? "").trim().toLowerCase();
-  if (stage === "evals" || lane === "evals") return "evals";
   const combined = `${lane} ${stage} ${workType}`;
   if (EVAL_TOKEN_RE.test(combined)) return "evals";
-  if (stage === "maintenance" || lane === "maintenance") return "maintenance";
   if (
     workType === "mutation-testing" ||
     workType === "tidying" ||
@@ -147,17 +143,14 @@ export function resolveSpendCategory(
   return "automation";
 }
 
-function resolveStageByPrefix(
-  stripped: string,
-  registry: OrgRegistrySnapshot,
-): CoreLifecycleStageId | null {
+function resolveStageByPrefix(stripped: string): CoreLifecycleStageId | null {
   if (AUTOMERGE_PREFIX_RE.test(stripped)) return "merge";
   if (stripped.startsWith("intake-")) return "intake";
   if (stripped.startsWith("dossier") || stripped.startsWith("investigation")) return "dossier";
   if (stripped.startsWith("work-") && stripped !== "work-admission" && stripped !== "work-triage") {
     return "work";
   }
-  if (isDeterministicCheckWorkflow(stripped, registry) || stripped.startsWith("pr-")) {
+  if (isDeterministicCheckWorkflow(stripped) || stripped.startsWith("pr-")) {
     return "pr-pipeline";
   }
   return null;
@@ -188,9 +181,8 @@ function resolveStageToken(
   const stripped = stripCallerPrefix(stem);
   if (EVAL_TOKEN_RE.test(stripped) || isMaintenanceToken(stripped, registry)) return null;
   return (
-    STAGE_EXACT_MAP[stem] ??
     STAGE_EXACT_MAP[stripped] ??
-    resolveStageByPrefix(stripped, registry) ??
+    resolveStageByPrefix(stripped) ??
     resolveStageByVocab(stripped, registry)
   );
 }
@@ -204,11 +196,7 @@ export function resolveLifecycleStage(
   const cleanStage = stage.trim().toLowerCase();
   const cleanLane = lane.trim().toLowerCase();
   if (CORE_STAGE_SET.has(cleanStage)) return cleanStage as CoreLifecycleStageId;
-  return (
-    resolveStageToken(cleanLane, registry) ??
-    resolveStageToken(cleanStage, registry) ??
-    (CORE_STAGE_SET.has(cleanLane) ? (cleanLane as CoreLifecycleStageId) : null)
-  );
+  return resolveStageToken(cleanLane, registry) ?? resolveStageToken(cleanStage, registry);
 }
 
 function resolveLaneAndCapability(
@@ -217,8 +205,7 @@ function resolveLaneAndCapability(
   inputCapability: string | undefined,
 ): { readonly lane: string; readonly capability: string } {
   const stripped = stripCallerPrefix(stem);
-  const canonicalLane = CANONICAL_LANE_BY_STEM[stem] ?? CANONICAL_LANE_BY_STEM[stripped];
-  const lane = (inputLane ?? "").trim() || canonicalLane || stripped || stem;
+  const lane = (inputLane ?? "").trim() || CANONICAL_LANE_BY_STEM[stripped] || stripped;
   const capability = (inputCapability ?? "").trim() || CAPABILITY_BY_LANE[lane] || lane;
   return { lane, capability };
 }
@@ -237,10 +224,9 @@ export function resolveWorkflowClassification(
 ): ResolvedWorkflowClassification | null {
   const stem = normalizeWorkflowStem(input.stem ?? "");
   const { lane, capability } = resolveLaneAndCapability(stem, input.lane, input.capability);
-  const lookupLane = lane || stem;
   const spendCategory = resolveSpendCategory(
     {
-      lane: lookupLane,
+      lane,
       stage: input.stage,
       workType: input.workType,
       explicitCategory: input.spendCategory,
@@ -249,19 +235,18 @@ export function resolveWorkflowClassification(
   );
   const lifecycleStage =
     spendCategory === "automation"
-      ? resolveLifecycleStage(input.stage ?? "", lookupLane, registry)
+      ? resolveLifecycleStage(input.stage ?? "", lane, registry)
       : null;
 
   if (lifecycleStage === null && spendCategory === "automation") return null;
 
   const rawStage = lifecycleStage ?? spendCategory;
-  const isDetCheck =
-    isDeterministicCheckWorkflow(stem, registry) || isDeterministicCheckWorkflow(lane, registry);
+  const isDetCheck = isDeterministicCheckWorkflow(stem) || isDeterministicCheckWorkflow(lane);
   return Object.freeze({
     lifecycleStage,
     rawStage,
     lane: lane || rawStage,
-    capability: capability || lane || rawStage,
+    capability: capability || rawStage,
     spendCategory,
     isDeterministicCheck: isDetCheck,
     usesAgentInference: !isDetCheck && !NON_AI_CAPABILITIES.has(capability),
@@ -281,7 +266,7 @@ export function isExcludedFromMainBranchCi(
   registry: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY,
 ): boolean {
   const norm = normalizeWorkflowStem(stem);
-  if (!norm || isDeterministicCheckWorkflow(norm, registry)) return false;
+  if (!norm || isDeterministicCheckWorkflow(norm)) return false;
   if (
     isMaintenanceToken(norm, registry) ||
     EVAL_TOKEN_RE.test(norm) ||

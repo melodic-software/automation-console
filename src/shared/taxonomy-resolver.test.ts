@@ -5,7 +5,15 @@ import { computeKpiRollup } from "./kpi-rollup.ts";
 import { classifySpendCategory } from "./kpi-types.ts";
 import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
 import { prepareRawPrSnapshotPayload } from "./pr-normalization.ts";
-import { buildOrgRegistrySnapshot, DEFAULT_ORG_REGISTRY } from "./registry-defaults.ts";
+import {
+  buildOrgRegistrySnapshot,
+  CANONICAL_LANE_BY_STEM,
+  DEFAULT_ORG_REGISTRY,
+  DETERMINISTIC_CHECK_EXACT,
+  MAINTENANCE_EXACT,
+  MAINTENANCE_PREFIXES,
+  STAGE_EXACT_MAP,
+} from "./registry-defaults.ts";
 import {
   isDeterministicCheckWorkflow,
   isExcludedFromMainBranchCi,
@@ -44,6 +52,35 @@ test("taxonomy-resolver classifies on-* consumer callers, new stages, and vocabu
   assert.equal(resolveLifecycleStage("", "custom-intake-fn", customRegistry), "intake");
   assert.equal(resolveSpendCategory({ lane: "custom-janitor-fn" }, customRegistry), "maintenance");
   assert.equal(resolveLifecycleStage("", "custom-janitor-fn", customRegistry), null);
+});
+
+test("every registry stem classifies the same with and without the on- caller prefix", () => {
+  const stems = [
+    ...DETERMINISTIC_CHECK_EXACT,
+    ...MAINTENANCE_EXACT,
+    ...MAINTENANCE_PREFIXES.map((prefix) => `${prefix}x`),
+    ...Object.keys(CANONICAL_LANE_BY_STEM),
+    ...Object.keys(STAGE_EXACT_MAP).filter((stem) => resolveLifecycleStage(stem, "") !== stem),
+    "eval-review-pipeline",
+    "recover-red-main",
+  ];
+  const classify = (stem: string) => [
+    resolveWorkflowClassification({ stem }),
+    isDeterministicCheckWorkflow(stem),
+    resolveSpendCategory({ lane: stem }),
+  ];
+  assert.deepEqual(
+    stems.map((stem) => classify(`on-${stem}`)),
+    stems.map(classify),
+  );
+  assert.equal(
+    resolveWorkflowClassification({ stem: "on-recover-red-main" })?.lane,
+    "recover-red-main",
+  );
+  assert.equal(
+    resolveWorkflowClassification({ stem: "eval-review-pipeline" })?.lane,
+    "eval-review-pipeline",
+  );
 });
 
 test("taxonomy-resolver prevents harness eval false positive and honors explicit spendCategory", () => {

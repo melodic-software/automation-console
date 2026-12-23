@@ -4,48 +4,44 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { compactObject } from "./guards.ts";
 import { extractDiscloseLimits, extractHarnessProblems } from "./harness-problems.ts";
 import { sanitizeCredentialToken } from "./kpi-types.ts";
-import { resolveSpendCategory } from "./taxonomy-resolver.ts";
-import { resolveEntityFromRefs } from "./telemetry-entity.ts";
+import type { KpiSpendCategory } from "./registry-types.ts";
+import { isSpendCategory, resolveSpendCategory } from "./taxonomy-resolver.ts";
+import { resolveCostSource, resolveEntityFromRefs } from "./telemetry-entity.ts";
 import {
   asObj,
-  buildCompactRecord,
   freezeCompactRecord,
   readNonNegNum,
   readTrimmedStr,
   readUsageFromSources,
 } from "./telemetry-usage.ts";
 
-export {
-  asObj,
-  buildCompactRecord,
-  freezeCompactRecord,
-  readNonNegNum,
-  readTrimmedStr,
-  readUsageFromSources,
-};
+export { asObj, freezeCompactRecord, readNonNegNum, readTrimmedStr, readUsageFromSources };
 
-const TERMINAL_LIFECYCLE_TOKENS = new Set([
-  "pass",
-  "passed",
-  "success",
-  "ok",
-  "completed",
-  "fail",
-  "failed",
-  "error",
-  "errored",
-  "failure",
-  "handed-off",
-  "hold",
-  "timeout",
-  "timed_out",
-  "skip",
-  "skipped",
-  "cancelled",
-  "cancellation",
-  "canceled",
+type OutcomeToken = "success" | "failure" | "timeout" | "skip" | "cancellation" | "hold";
+
+const OUTCOME_BY_TERMINAL_TOKEN: ReadonlyMap<string, OutcomeToken> = new Map([
+  ["pass", "success"],
+  ["passed", "success"],
+  ["success", "success"],
+  ["ok", "success"],
+  ["completed", "success"],
+  ["fail", "failure"],
+  ["failed", "failure"],
+  ["error", "failure"],
+  ["errored", "failure"],
+  ["failure", "failure"],
+  ["handed-off", "failure"],
+  ["hold", "hold"],
+  ["timeout", "timeout"],
+  ["timed_out", "timeout"],
+  ["skip", "skip"],
+  ["skipped", "skip"],
+  ["cancelled", "cancellation"],
+  ["cancellation", "cancellation"],
+  ["canceled", "cancellation"],
 ]);
 
 const TRACEPARENT_HEX_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/iu;
@@ -53,29 +49,10 @@ const TRACEPARENT_HEX_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([
 export function normalizeOutcomeToken(
   raw: "success" | "failure" | "timeout" | "skip" | "skipped" | "cancellation" | "cancelled",
 ): "success" | "failure" | "timeout" | "skip" | "cancellation";
-export function normalizeOutcomeToken(
-  raw: unknown,
-): "success" | "failure" | "timeout" | "skip" | "cancellation" | "hold";
-export function normalizeOutcomeToken(
-  raw: unknown,
-): "success" | "failure" | "timeout" | "skip" | "cancellation" | "hold" {
+export function normalizeOutcomeToken(raw: unknown): OutcomeToken;
+export function normalizeOutcomeToken(raw: unknown): OutcomeToken {
   const norm = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  if (
-    norm === "pass" ||
-    norm === "passed" ||
-    norm === "success" ||
-    norm === "ok" ||
-    norm === "completed"
-  ) {
-    return "success";
-  }
-  if (norm === "skip" || norm === "skipped") return "skip";
-  if (norm === "hold") return "hold";
-  if (norm === "cancelled" || norm === "cancellation" || norm === "canceled") {
-    return "cancellation";
-  }
-  if (norm === "timeout" || norm === "timed_out") return "timeout";
-  return "failure";
+  return OUTCOME_BY_TERMINAL_TOKEN.get(norm) ?? "failure";
 }
 
 function parseTraceIds(traceparent: unknown): {
@@ -181,7 +158,7 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
   const problems = extractHarnessProblems(rec);
   const discloseLimits = extractDiscloseLimits(rec);
 
-  const out = buildCompactRecord({
+  const out: Record<string, unknown> = compactObject({
     schemaVersion: 1 as const,
     kind: "lane-outcome",
     repository: readTrimmedStr(rec.repository),
@@ -208,9 +185,7 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
     maxTurns: readNonNegNum(rec.maxTurns),
     models: normalizeModelsField(rec),
     costUsd: readNonNegNum(cost?.amountUsd, rec.costUsd),
-    costSource:
-      explicitCostSource ??
-      (credentialKind === "oauth-token" ? "subscription-included" : undefined),
+    costSource: resolveCostSource(explicitCostSource, credentialKind),
     entityKind: entity.entityKind,
     entityId: entity.entityId,
     headSha: readTrimmedStr(changeRef?.headSha, rec.headSha),
@@ -225,13 +200,8 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
   return Object.freeze(out);
 }
 
-function readExplicitSpendCategory(
-  ...values: unknown[]
-): "automation" | "evals" | "maintenance" | undefined {
-  for (const val of values) {
-    if (val === "automation" || val === "evals" || val === "maintenance") return val;
-  }
-  return undefined;
+function readExplicitSpendCategory(...values: unknown[]): KpiSpendCategory | undefined {
+  return values.find(isSpendCategory);
 }
 
 function buildLifecycleSharedFields(
@@ -255,7 +225,7 @@ function buildLifecycleSharedFields(
     workItemRef,
     runId: resolvedRunId,
   });
-  const shared = buildCompactRecord({
+  const shared: Record<string, unknown> = compactObject({
     schemaVersion: 1 as const,
     repository: readTrimmedStr(rec.repository),
     traceId: traceIds.traceId,
@@ -287,7 +257,7 @@ function buildTerminalLifecycleOutcome(
   rawOutcome: string | undefined,
   rawOutcomeLower: string,
 ): Record<string, unknown> {
-  const outcome = rawOutcomeLower === "handed-off" ? "failure" : normalizeOutcomeToken(rawOutcome);
+  const outcome = normalizeOutcomeToken(rawOutcome);
   const handoff =
     rawOutcomeLower === "handed-off"
       ? true
@@ -334,9 +304,7 @@ function buildTerminalLifecycleOutcome(
       asObj(meta.usage)?.costUsd,
       rec.costUsd,
     ),
-    costSource:
-      explicitCostSource ??
-      (credentialKind === "oauth-token" ? "subscription-included" : undefined),
+    costSource: resolveCostSource(explicitCostSource, credentialKind),
     usage: readUsageFromSources([asObj(meta.usage), asObj(meta.tokenUsage)], meta, true),
     harnessProblems: problems.entries,
     harnessProblemsCount: problems.count,
@@ -354,7 +322,7 @@ export function normalizeLifecycleEventRecord(
   const rawOutcomeLower = rawOutcome?.toLowerCase() ?? "";
   const sharedFields = buildLifecycleSharedFields(rec, meta, lane, stage);
 
-  if (!TERMINAL_LIFECYCLE_TOKENS.has(rawOutcomeLower)) {
+  if (!OUTCOME_BY_TERMINAL_TOKEN.has(rawOutcomeLower)) {
     return freezeCompactRecord({
       ...sharedFields,
       kind: "lifecycle-event",

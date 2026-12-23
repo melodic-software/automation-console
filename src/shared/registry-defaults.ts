@@ -274,8 +274,6 @@ export const CANONICAL_LANE_BY_STEM: Readonly<Record<string, string>> = Object.f
   "architecture-scanning": "scan-architecture",
   "telemetry-analysis": "analyze-telemetry",
   "telemetry-schedule": "analyze-telemetry",
-  "eval-review-pipeline": "eval-review-pipeline",
-  "recover-red-main": "recover-red-main",
   "red-main-recovery": "recover-red-main",
 });
 

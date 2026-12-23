@@ -4,14 +4,12 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { isPlainObject } from "./guards.ts";
+
 export const OWNER_GATE_NAMES: ReadonlySet<string> = new Set([
   "Code Review Gate",
   "Owner Approval Gate",
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 /**
  * Resolve a raw GitHub check run's `{ status, conclusion, state }` to canonical `CheckState`.
@@ -61,7 +59,7 @@ export function prepareRawPrSnapshotPayload(
   const rawChecks = Array.isArray(raw.checks) ? raw.checks : [];
   let derivedOwnerGatePending = false;
   const normalizedChecks = rawChecks.map((entry) => {
-    if (!isRecord(entry)) return entry;
+    if (!isPlainObject(entry)) return entry;
     const name =
       typeof entry.name === "string"
         ? entry.name
@@ -84,7 +82,7 @@ export function prepareRawPrSnapshotPayload(
 
   const priorRollups = Array.isArray(raw.priorCommitRollups) ? raw.priorCommitRollups : [];
   const hadPreviousPassingCi =
-    (typeof raw.hadPreviousPassingCi === "boolean" && raw.hadPreviousPassingCi) ||
+    raw.hadPreviousPassingCi === true ||
     priorRollups.some(
       (item) => typeof item === "string" && item.trim().toUpperCase() === "SUCCESS",
     );
