@@ -1,5 +1,5 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
-import { isPlainObject, readOptionalBoolean, readOptionalEnum, readOptionalString, readOptionalStringArray, } from "./validators.js";
+import { isPlainObject, readOptionalBoolean, readOptionalEnum, readOptionalString, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
 const SECRET_PROVIDERS = new Set([
     "oidc-token-broker",
     "vault-exec",
@@ -152,6 +152,25 @@ export function parseDependabotSection(raw, rejections) {
         protectedPathPrefixes: readOptionalStringArray(raw, "protectedPathPrefixes", "dependabot", rejections) ?? defaults.protectedPathPrefixes,
     };
 }
+const CAPABILITY_KEYS = new Set([
+    "enabled",
+    "allowedEffects",
+    "activities",
+]);
+const CAPABILITY_ACTIVITY_KEYS = new Set([
+    "enabled",
+    "effect",
+]);
+function rejectUnknownActivityKeys(activities, path, rejections) {
+    if (!isPlainObject(activities)) {
+        return;
+    }
+    for (const [name, activity] of Object.entries(activities)) {
+        if (isPlainObject(activity)) {
+            rejectUnknownKeys(activity, CAPABILITY_ACTIVITY_KEYS, `${path}.${name}`, rejections, "activity property");
+        }
+    }
+}
 export function parseCapabilitySwitches(raw, rejections) {
     if (raw === undefined) {
         return DEFAULT_AUTOMATION_CONFIG.capabilities;
@@ -175,6 +194,8 @@ export function parseCapabilitySwitches(raw, rejections) {
             });
             continue;
         }
+        rejectUnknownKeys(entry, CAPABILITY_KEYS, path, rejections, "capability property");
+        rejectUnknownActivityKeys(entry.activities, `${path}.activities`, rejections);
         const enabled = readOptionalBoolean(entry, "enabled", path, rejections);
         if (enabled !== undefined) {
             switches.push([id, { enabled }]);
