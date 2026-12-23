@@ -30,6 +30,7 @@ const SCHEMAS_DIR = "schemas/v1";
 const RESOLVER_DIR = "schemas/automation-config-resolver";
 const RESOLVER_SOURCE_DIR = "packages/automation-core/src";
 const RESOLVER_ENTRY = "shared/configuration/index.ts";
+const TSC_ENTRY = path.join(PACKAGE_ROOT, "node_modules", "typescript", "bin", "tsc");
 const SHARED_ALIAS_RE = /(["'])#shared\//gu;
 
 const HELP_TEXT = `Usage: node scripts/sync-schemas.ts (--check | --sync) --source <ci-workflows checkout>
@@ -40,6 +41,11 @@ Compares or replaces ${SCHEMAS_DIR} and ${RESOLVER_DIR} with what the checkout h
 const SYNC_ADVICE = `Fix: run \`npm ci --ignore-scripts\` and \`npm run schemas:sync -- --source <ci-workflows checkout at main>\`, make \`npm run check\` pass, and commit the result.
 Not a fix: editing the listed files here, or removing them from this check.
 `;
+
+const COMPILE_ADVICE = `${RESOLVER_DIR}: the ci-workflows resolver does not compile (errors above).
+Rule: this folder holds ${RESOLVER_SOURCE_DIR}/${RESOLVER_ENTRY}, compiled with the options in scripts/sync-schemas.ts.
+Fix: correct the source in ci-workflows, or adapt RESOLVER_ENTRY or the compiler options to a source that moved or needs other options.
+Not a fix: editing ${RESOLVER_DIR} by hand, or removing this check.`;
 
 export function readTextFiles(dir: string): TextFiles {
   if (!existsSync(dir)) return new Map();
@@ -82,6 +88,19 @@ function stageResolverSources(sourceDir: string, stageDir: string): void {
   }
 }
 
+function runCompiler(projectDir: string): void {
+  if (!existsSync(TSC_ENTRY)) {
+    throw new Error("TypeScript is not installed here. Fix: run `npm ci --ignore-scripts`.");
+  }
+  try {
+    execFileSync(process.execPath, [TSC_ENTRY, "-p", projectDir], {
+      stdio: ["ignore", "inherit", "inherit"],
+    });
+  } catch (error) {
+    throw new Error(COMPILE_ADVICE, { cause: error });
+  }
+}
+
 function compileResolver(checkout: string): TextFiles {
   const workDir = mkdtempSync(path.join(tmpdir(), "automation-config-resolver-"));
   try {
@@ -107,11 +126,7 @@ function compileResolver(checkout: string): TextFiles {
     };
     writeFileSync(path.join(workDir, "package.json"), '{"type":"module"}\n', "utf8");
     writeFileSync(path.join(workDir, "tsconfig.json"), JSON.stringify(tsconfig), "utf8");
-    execFileSync(
-      process.execPath,
-      [path.join(PACKAGE_ROOT, "node_modules", "typescript", "bin", "tsc"), "-p", workDir],
-      { stdio: ["ignore", "inherit", "inherit"] },
-    );
+    runCompiler(workDir);
     return readTextFiles(path.join(workDir, "out"));
   } finally {
     rmSync(workDir, { recursive: true, force: true });
@@ -132,17 +147,17 @@ function readMirrors(checkout: string): readonly Mirror[] {
   ];
 }
 
-function checkMirrors(mirrors: readonly Mirror[]): void {
+export function checkMirrors(packageRoot: string, mirrors: readonly Mirror[]): 0 | 1 {
   const drifted = mirrors.flatMap(({ target, upstream }) =>
-    findDrift(path.join(PACKAGE_ROOT, target), upstream).map((name) => `${target}/${name}`),
+    findDrift(path.join(packageRoot, target), upstream).map((name) => `${target}/${name}`),
   );
   if (drifted.length === 0) {
     process.stdout.write("Vendored contracts match the ci-workflows checkout.\n");
-    return;
+    return 0;
   }
   const lines = drifted.map((file) => `${file}: differs from the ci-workflows checkout\n`);
   process.stderr.write(`${lines.join("")}${SYNC_ADVICE}`);
-  process.exitCode = 1;
+  return 1;
 }
 
 function syncMirrors(mirrors: readonly Mirror[]): void {
@@ -152,30 +167,43 @@ function syncMirrors(mirrors: readonly Mirror[]): void {
   }
 }
 
-function main(): void {
-  const { values } = parseArgs({
-    options: {
-      check: { type: "boolean", default: false },
-      sync: { type: "boolean", default: false },
-      source: { type: "string" },
-      help: { type: "boolean", short: "h", default: false },
-    },
-  });
-  if (values.help) {
-    process.stdout.write(HELP_TEXT);
-    return;
+function parseOptions(argv: readonly string[]) {
+  try {
+    const { values } = parseArgs({
+      args: [...argv],
+      options: {
+        check: { type: "boolean", default: false },
+        sync: { type: "boolean", default: false },
+        source: { type: "string" },
+        help: { type: "boolean", short: "h", default: false },
+      },
+    });
+    return values;
+  } catch (error) {
+    throw new RangeError(`${errorMessage(error)}\n${HELP_TEXT}`);
   }
-  if (values.check === values.sync || !values.source) throw new RangeError(HELP_TEXT);
-  const mirrors = readMirrors(path.resolve(values.source));
-  if (values.check) checkMirrors(mirrors);
-  else syncMirrors(mirrors);
+}
+
+export function main(argv: readonly string[]): 0 | 1 | 2 {
+  try {
+    const { check, sync, source, help } = parseOptions(argv);
+    if (help) {
+      process.stdout.write(HELP_TEXT);
+      return 0;
+    }
+    if (check === sync || !source) {
+      throw new RangeError(`Pass --source and either --check or --sync.\n${HELP_TEXT}`);
+    }
+    const mirrors = readMirrors(path.resolve(source));
+    if (check) return checkMirrors(PACKAGE_ROOT, mirrors);
+    syncMirrors(mirrors);
+    return 0;
+  } catch (error) {
+    process.stderr.write(`${errorMessage(error)}\n`);
+    return 2;
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  try {
-    main();
-  } catch (error) {
-    process.stderr.write(`${errorMessage(error)}\n`);
-    process.exitCode = 2;
-  }
+  process.exitCode = main(process.argv.slice(2));
 }
