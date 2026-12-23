@@ -15,7 +15,7 @@ import { escapeHtml as esc } from "./section-renderers.ts";
 import { resolveLifecycleStageId } from "./stage-taxonomy.ts";
 import { renderSubTabs } from "./ui-primitives.ts";
 
-export function focusLink(q: Query, repo: string): string {
+function focusLink(q: Query, repo: string): string {
   return q.repo ? "" : `<a href="${target(q, "overview", { repo })}">Focus repository</a>`;
 }
 
