@@ -179,7 +179,6 @@ test("fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, paginates >5
     defaultAdapter: "claude-code",
     configuredReviewers: [],
     executionMode: "live",
-    runnerDefault: "ubuntu-24.04",
   };
 
   const snap1 = await fetchRepoSnapshot(

@@ -192,7 +192,6 @@ test("RepoMetadataProvider discovers /actions/workflows + /labels and drives zer
       defaultAdapter: "claude-code",
       configuredReviewers: [],
       executionMode: "auto",
-      runnerDefault: "ubuntu-24.04",
     },
     artifactSpanRunIds: new Set(),
     artifactLaneOutcomeRunIds: new Set(),

@@ -120,7 +120,6 @@ function extractLenientSummary(
   const workAdmission = asObj(raw?.workAdmission);
   const execution = asObj(raw?.execution);
   const pipeline = asObj(raw?.pipeline);
-  const compute = asObj(raw?.compute);
   const workTracking = asObj(raw?.workTracking);
   const investigation = asObj(raw?.investigation);
   const defaultAdapter = readTrimmedStr(execution?.defaultHarness) ?? "unknown";
@@ -155,7 +154,6 @@ function extractLenientSummary(
     defaultAdapter,
     configuredReviewers: collectLenientReviewers(raw, enabledStages, defaultAdapter),
     executionMode: readTrimmedStr(pipeline?.executionMode) ?? "unknown",
-    runnerDefault: readTrimmedStr(compute?.agentRunner) ?? "unknown",
   });
 }
 
@@ -213,7 +211,6 @@ export function summarizeAutomationConfig(
         defaultAdapter: "none",
         configuredReviewers: Object.freeze([]),
         executionMode: "none",
-        runnerDefault: "none",
       }),
       rawConfig: null,
       resolvedConfig: null,
@@ -272,7 +269,6 @@ export function summarizeAutomationConfig(
         defaultAdapter: resolved.execution.defaultHarness,
         configuredReviewers: deriveReviewersFromResolved(resolved, parsedRaw),
         executionMode: resolved.pipeline.executionMode,
-        runnerDefault: resolved.compute.agentRunner,
       }),
       rawConfig: parsedRaw,
       resolvedConfig: resolved,
