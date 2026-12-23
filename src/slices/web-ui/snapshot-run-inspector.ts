@@ -113,7 +113,7 @@ function findRepoFromSnapshotChecks(
 ): string | null {
   if (!snapshot || !NUMERIC_RUN_ID_RE.test(runId)) return null;
   const needle = `/actions/runs/${runId}`;
-  for (const finding of snapshot.bottlenecks?.bottlenecks ?? []) {
+  for (const finding of snapshot.bottlenecks.bottlenecks) {
     for (const offender of finding.topOffenders ?? []) {
       if (
         offender.url?.includes(needle) &&
