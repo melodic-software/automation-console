@@ -104,10 +104,8 @@ const DEFAULT_VOCABULARY: WorkflowVocabulary = Object.freeze({
 });
 
 const DEFAULT_TRUSTED_ACTORS: readonly TrustedActorEntry[] = Object.freeze([
-  Object.freeze({ login: "github-actions[bot]", kind: "bot" as const }),
   Object.freeze({ login: "dependabot[bot]", kind: "bot" as const }),
   Object.freeze({ login: "claude[bot]", kind: "bot" as const }),
-  Object.freeze({ login: "chatgpt-codex-connector[bot]", kind: "bot" as const }),
   Object.freeze({ login: "cursor[bot]", kind: "bot" as const }),
   Object.freeze({ login: "cursoragent", kind: "bot" as const }),
 ]);
