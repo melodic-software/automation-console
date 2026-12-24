@@ -126,16 +126,14 @@ test("loadAutomationConfig states a fix where the shared loader names none", () 
   const rewrite = (at: string, expected: string, found: string): string =>
     `${at}: Expected ${expected}, found ${found}. Fix: write it in that form. Not a fix: deleting it, or loosening the schema`;
   const codeql = { codeql: { minRateLimitRemaining: "5" } };
-  const server = { name: "a", transport: "stdio", envSecretRefs: ["token", "A", "A"] };
-  const repeated =
-    '"A" is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item';
+  const server = { name: "a", transport: "stdio", envSecretRefs: ["pasted-value", "A", "A"] };
   for (const [config, expected] of [
     [{ checks: null }, [rewrite("checks", "an object", "null")]],
     [{ checks: codeql }, [rewrite("checks.codeql.minRateLimitRemaining", "a whole number", '"5"')]],
     [
       { reviewers: { trustedBots: ["my_bot", "A", "A"] } },
       [
-        `reviewers.trustedBots[2]: ${repeated}`,
+        'reviewers.trustedBots[2]: "A" is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item',
         rewrite(
           "reviewers.trustedBots[0]",
           "the login of a bot, such as renovate or renovate[bot]",
@@ -146,11 +144,15 @@ test("loadAutomationConfig states a fix where the shared loader names none", () 
     [
       { execution: { mcpServers: [server] } },
       [
-        `execution.mcpServers[0].envSecretRefs[2]: ${repeated}`,
+        rewrite(
+          "execution.mcpServers[0].envSecretRefs",
+          "a list that names each item once",
+          "a list with 3 item(s)",
+        ),
         rewrite(
           "execution.mcpServers[0].envSecretRefs[0]",
           "the name of a secret in capital letters, such as API_TOKEN",
-          '"token"',
+          "a value that is hidden because it may be a secret",
         ),
       ],
     ],
@@ -159,6 +161,18 @@ test("loadAutomationConfig states a fix where the shared loader names none", () 
       readRejections(() => loadAutomationConfig({ schemaVersion: 1, ...config })),
       expected,
     );
+  }
+});
+
+test("loadAutomationConfig never repeats a value that was put where a secret name belongs", () => {
+  const pasted = "pasted-value";
+  for (const envSecretRefs of [pasted, [pasted], [pasted, pasted]]) {
+    for (const server of [{ name: "a", transport: "stdio" }, { transport: "http" }, {}]) {
+      const execution = { mcpServers: [{ ...server, envSecretRefs }] };
+      const reported = readRejections(() => loadAutomationConfig({ schemaVersion: 1, execution }));
+      assert.notDeepEqual(reported, []);
+      assert.doesNotMatch(reported.join(), new RegExp(pasted, "u"));
+    }
   }
 });
 

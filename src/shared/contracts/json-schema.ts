@@ -20,6 +20,7 @@ interface Location {
   readonly path: SchemaPath;
 }
 
+export const SECRET_NAMES_KEY = "envSecretRefs";
 const ANNOTATIONS = new Set(["$schema", "$id", "$defs", "title", "description", "default", "then"]);
 const RFC3339_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/u;
 const FORMATS: Readonly<
@@ -60,10 +61,13 @@ function hasType(value: unknown, type: string): boolean {
   return typeof value === type;
 }
 
-function describeFound(value: unknown): string {
+function describeFound(value: unknown, path: SchemaPath): string {
   if (Array.isArray(value)) return `a list with ${value.length} item(s)`;
   if (isPlainObject(value)) return `an object with ${Object.keys(value).length} key(s)`;
-  return value === undefined ? "nothing" : JSON.stringify(value);
+  if (value === undefined) return "nothing";
+  return path.includes(SECRET_NAMES_KEY)
+    ? "a value that is hidden because it may be a secret"
+    : JSON.stringify(value);
 }
 
 function failWhen(
@@ -74,7 +78,7 @@ function failWhen(
   { fix, notAFix }: typeof REWRITE = REWRITE,
 ): readonly SchemaViolation[] {
   if (!failed) return [];
-  const message = `Expected ${expected}, found ${describeFound(value)}. Fix: ${fix}. Not a fix: ${notAFix}`;
+  const message = `Expected ${expected}, found ${describeFound(value, path)}. Fix: ${fix}. Not a fix: ${notAFix}`;
   return [{ path, kind: "broken-rule", message }];
 }
 
