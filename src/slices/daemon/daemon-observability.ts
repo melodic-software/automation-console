@@ -17,6 +17,7 @@ import { createHostSystemdCollector } from "./host-systemd-collector.ts";
 import { createLocalCapacityCollector } from "./local-capacity-collector.ts";
 import type { MonitorDaemonOptions } from "./monitor-config.ts";
 import { createOrgVariablesFetcher } from "./org-variables-fetcher.ts";
+import { repoTargetKey } from "./repo-targets.ts";
 
 interface DaemonObservabilityState {
   readonly enterpriseActionsSpend: EnterpriseActionsSpendSummary | null;
@@ -26,12 +27,14 @@ interface DaemonObservabilityState {
   readonly hostSystemd: HostSystemdSnapshot | null;
 }
 
+interface ObservabilityCollectInput {
+  readonly observedAt: string;
+  readonly targets: readonly MonitoredRepoConfig[];
+  readonly capabilitiesByRepo: ReadonlyMap<string, RepoCapabilities>;
+}
+
 export interface DaemonObservabilityCollector {
-  readonly collect: (params: {
-    readonly observedAt: string;
-    readonly targets: readonly MonitoredRepoConfig[];
-    readonly capabilitiesByRepo: ReadonlyMap<string, RepoCapabilities>;
-  }) => Promise<DaemonObservabilityState>;
+  readonly collect: (input: ObservabilityCollectInput) => Promise<DaemonObservabilityState>;
   readonly getState: () => DaemonObservabilityState;
 }
 
@@ -41,8 +44,7 @@ function buildRepoVisibilityMap(
 ): ReadonlyMap<string, RepoVisibility | "unknown"> {
   const map = new Map<string, RepoVisibility | "unknown">();
   for (const target of targets) {
-    const key = `${target.owner}/${target.repo}`.toLowerCase();
-    if (target.visibility) map.set(key, target.visibility);
+    if (target.visibility) map.set(repoTargetKey(target), target.visibility);
   }
   for (const [repoKey, caps] of capabilitiesByRepo.entries()) {
     if (caps.visibility !== "unknown") {
@@ -101,25 +103,16 @@ export function createDaemonObservabilityCollector(params: {
     hostSystemd: null,
   });
 
-  async function collect(input: {
-    readonly observedAt: string;
-    readonly targets: readonly MonitoredRepoConfig[];
-    readonly capabilitiesByRepo: ReadonlyMap<string, RepoCapabilities>;
-  }): Promise<DaemonObservabilityState> {
+  async function collect(input: ObservabilityCollectInput): Promise<DaemonObservabilityState> {
+    const { observedAt } = input;
     const repoVisibilityByKey = buildRepoVisibilityMap(input.targets, input.capabilitiesByRepo);
     const [enterpriseActionsSpend, orgVariables, ccarHealth, capacityRes, systemdRes] =
       await Promise.all([
-        billingFetcher
-          ? billingFetcher.collect({ observedAt: input.observedAt, repoVisibilityByKey })
-          : Promise.resolve(null),
-        orgVarsFetcher ? orgVarsFetcher.collect(input.observedAt) : Promise.resolve(null),
-        ccarClient ? ccarClient.fetchStatus(input.observedAt) : Promise.resolve(null),
-        capacityCollector
-          ? capacityCollector.collect({ observedAt: input.observedAt })
-          : Promise.resolve(null),
-        systemdCollector
-          ? systemdCollector.collect({ observedAt: input.observedAt })
-          : Promise.resolve(null),
+        billingFetcher?.collect({ observedAt, repoVisibilityByKey }) ?? null,
+        orgVarsFetcher?.collect(observedAt) ?? null,
+        ccarClient?.fetchStatus(observedAt) ?? null,
+        capacityCollector?.collect({ observedAt }),
+        systemdCollector?.collect({ observedAt }),
       ]);
     const localCapacity = capacityRes?.ok ? capacityRes.value.data : null;
     const hostSystemd = systemdRes?.ok ? systemdRes.value.data : null;

@@ -104,6 +104,11 @@ export async function apiJson(url, method = "GET", body, csrf = "") {
   return json;
 }
 
+/** @param {string} href */
+export function requestNavigation(href) {
+  window.dispatchEvent(new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }));
+}
+
 /** @type {(() => void) | null} */
 let activePopoverCleanup = null;
 
@@ -295,9 +300,7 @@ export async function mountInspectorActions(root, onSessionCreated) {
         const sid = /** @type {{ session?: { id?: string } }} */ (created)?.session?.id;
         if (typeof sid === "string" && sid) onSessionCreated?.(sid);
         const href = repo ? `/?view=sessions&repo=${encodeURIComponent(repo)}` : "/?view=sessions";
-        window.dispatchEvent(
-          new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }),
-        );
+        requestNavigation(href);
       })
       .catch((e) => {
         showInlineError(root, `Could not start terminal session: ${errMsg(e)}`);

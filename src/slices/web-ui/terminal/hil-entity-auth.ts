@@ -1,15 +1,11 @@
 import type http from "node:http";
 
 import type { AuditLogger } from "../audit-log.ts";
-import {
-  type HilRouteOptions,
-  isValidRepositoryName,
-  resolveHilAccess,
-} from "../hil-validators.ts";
+import { readHilRequest } from "../hil-request-gate.ts";
+import { type HilRouteOptions, resolveHilAccess } from "../hil-validators.ts";
 import { isBlockedRerunJobName } from "../hil-workflow-schema.ts";
 import type { createRequestResponder } from "../http-errors.ts";
-import { readBoundedBody, validateCsrfAndOrigin } from "../loopback-security.ts";
-import { errorMessage, isPlainObject, tryParseJson } from "../terminal-shared.ts";
+import { errorMessage } from "../terminal-shared.ts";
 import {
   type defaultExecGh,
   fetchGitHubJobViaGh,
@@ -46,32 +42,17 @@ export async function parseVerifiedAction(
   action: "hil.rerun-job" | "hil.async-resume" | "hil.create-issue",
   maxBodyBytes = MAX_BODY_BYTES,
 ): Promise<{ readonly repository: string; readonly body: Record<string, unknown> } | null> {
-  const auth = validateCsrfAndOrigin(ctx.req.headers, ctx.listeningPort, ctx.csrfToken);
-  if (!auth.ok) {
-    ctx.req.resume();
-    ctx.responder.sendError(auth.status, auth.code, auth.error);
+  const request = await readHilRequest(ctx.req, {
+    port: ctx.listeningPort,
+    csrfToken: ctx.csrfToken,
+    maxBodyBytes,
+    requireJsonContentType: false,
+  });
+  if (!request.ok) {
+    ctx.responder.sendError(request.status, request.code, request.error);
     return null;
   }
-  const bodyRes = await readBoundedBody(ctx.req, maxBodyBytes);
-  if (!bodyRes.ok) {
-    ctx.responder.sendError(bodyRes.status, bodyRes.code, bodyRes.error);
-    return null;
-  }
-  const json = tryParseJson(bodyRes.body);
-  if (!json.ok) {
-    ctx.responder.sendError(400, "BAD_REQUEST", "Malformed JSON body");
-    return null;
-  }
-  const body = json.value;
-  if (!isPlainObject(body)) {
-    ctx.responder.sendError(400, "BAD_REQUEST", "Request body must be a JSON object");
-    return null;
-  }
-  const repository = body.repository;
-  if (!isValidRepositoryName(repository)) {
-    ctx.responder.sendError(400, "BAD_REQUEST", "Invalid repository format (expected owner/repo)");
-    return null;
-  }
+  const { repository, body } = request;
   const access = resolveHilAccess(ctx.hil);
   if (!access[cap] || !access.isRepoAllowed(repository)) {
     tryRecordAudit(ctx.auditLog, {

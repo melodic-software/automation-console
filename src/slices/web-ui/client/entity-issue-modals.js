@@ -7,6 +7,7 @@ import {
   mkField,
   mkSel,
   openModalShell,
+  requestNavigation,
   showInlineError,
 } from "./terminal-workspace-helpers.js";
 
@@ -64,6 +65,32 @@ export function showEntityToast(msg, tone = "info") {
   window.setTimeout(() => card.remove(), 5500);
 }
 
+/** @param {any} inv @param {readonly any[]} policies @param {string} kind */
+export function resolveAllowedLabels(inv, policies, kind) {
+  const invByName = new Map(
+    (Array.isArray(inv?.labels) ? inv.labels : []).map((/** @type {any} */ l) => [l.name, l]),
+  );
+  return policies
+    .filter((p) => Array.isArray(p.allowedTargets) && p.allowedTargets.includes(kind))
+    .map((p) => invByName.get(p.name) ?? { name: p.name, role: "hil-signal", description: "" });
+}
+
+/** @param {readonly string[]} repos @param {string} preferredRepo */
+function mkRepoSelect(repos, preferredRepo) {
+  const unallowedPref = Boolean(preferredRepo && !repos.includes(preferredRepo));
+  /** @type {[string, string][]} */
+  const options = repos.map((r) => [r, r]);
+  if (unallowedPref) options.unshift(["", "Select an enabled repository…"]);
+  const repoSel = mkSel(options);
+  if (preferredRepo && !unallowedPref) repoSel.value = preferredRepo;
+  return { repoSel, unallowedPref };
+}
+
+/** @param {string} repo @param {number} num */
+function openIssue(repo, num) {
+  requestNavigation(`/?open=${encodeURIComponent(`${repo}#issue-${num}`)}`);
+}
+
 /** @param {HTMLElement} labelBox @param {readonly any[]} issueLabels @param {Set<string>} chosenLabels */
 function renderIssueLabelChips(labelBox, issueLabels, chosenLabels) {
   labelBox.replaceChildren();
@@ -101,13 +128,8 @@ export async function openNewIssueModal(preferredRepo = "") {
     );
     return;
   }
-  const unallowedPref = Boolean(preferredRepo && !repoOptions.includes(preferredRepo));
-  const selectOpts = unallowedPref
-    ? [["", "Select an enabled repository…"], ...repoOptions.map((r) => [r, r])]
-    : repoOptions.map((r) => [r, r]);
-  const repoSel = mkSel(/** @type {[string, string][]} */ (selectOpts));
+  const { repoSel, unallowedPref } = mkRepoSelect(repoOptions, preferredRepo);
   repoSel.required = true;
-  if (preferredRepo && repoOptions.includes(preferredRepo)) repoSel.value = preferredRepo;
   const titleIn = Object.assign(mk("input"), {
     required: true,
     maxLength: 256,
@@ -134,13 +156,7 @@ export async function openNewIssueModal(preferredRepo = "") {
     try {
       const inv = await getRepoInventory(reqRepo).catch(() => ({ labels: [] }));
       if (seq !== labelLoadSeq || !labelBox.isConnected) return;
-      const invByName = new Map(
-        (Array.isArray(inv?.labels) ? inv.labels : []).map((/** @type {any} */ l) => [l.name, l]),
-      );
-      const policies = allowedLabelsByRepo[reqRepo] ?? [];
-      const issueLabels = policies
-        .filter((p) => p.allowedTargets.includes("issue"))
-        .map((p) => invByName.get(p.name) ?? { name: p.name, role: "hil-signal", description: "" });
+      const issueLabels = resolveAllowedLabels(inv, allowedLabelsByRepo[reqRepo] ?? [], "issue");
       renderIssueLabelChips(labelBox, issueLabels, chosenLabels);
     } catch (e) {
       if (seq === labelLoadSeq && labelBox.isConnected) {
@@ -206,10 +222,7 @@ export async function openNewIssueModal(preferredRepo = "") {
           "ok",
         );
         if (created?.repository && created?.number) {
-          const href = `/?open=${encodeURIComponent(`${created.repository}#issue-${created.number}`)}`;
-          window.dispatchEvent(
-            new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }),
-          );
+          openIssue(created.repository, created.number);
         }
       })
       .catch((e) => showInlineError(form, errMsg(e)))
@@ -227,8 +240,7 @@ function renderIssueListRow(repo, iss, backdrop) {
   btns.appendChild(
     mkBtn("Inspect", "btn btn-secondary btn-sm", () => {
       backdrop.remove();
-      const href = `/?open=${encodeURIComponent(`${repo}#issue-${iss.number}`)}`;
-      window.dispatchEvent(new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }));
+      openIssue(repo, iss.number);
     }),
   );
   if (isSafeHttpUrl(iss.url)) {
@@ -290,12 +302,7 @@ export async function openBrowseIssuesModal(preferredRepo = "") {
     mk("h3", "", "Browse repository issues"),
     mkBtn("Close", "btn btn-ghost btn-sm", () => backdrop.remove()),
   );
-  const unallowedPref = Boolean(preferredRepo && !allRepos.includes(preferredRepo));
-  const selectOpts = unallowedPref
-    ? [["", "Select an enabled repository…"], ...allRepos.map((r) => [r, r])]
-    : allRepos.map((r) => [r, r]);
-  const repoSel = mkSel(/** @type {[string, string][]} */ (selectOpts));
-  if (preferredRepo && allRepos.includes(preferredRepo)) repoSel.value = preferredRepo;
+  const { repoSel, unallowedPref } = mkRepoSelect(allRepos, preferredRepo);
   const stateSel = mkSel([
     ["open", "Open"],
     ["closed", "Closed"],

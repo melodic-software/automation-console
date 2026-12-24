@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
-import { errorMessage } from "../../shared/guards.ts";
+import { compactObject, errorMessage } from "../../shared/guards.ts";
 import type { HostSystemdSnapshot, HostSystemdUnitStatus } from "../../shared/host-health-types.ts";
 import {
   createObservationEnvelope,
@@ -43,26 +44,7 @@ export function isAllowlistedSystemdUnit(unit: string): boolean {
   return SYSTEMD_UNIT_NAME_RE.test(trimmed) && !trimmed.includes("..");
 }
 
-function defaultExecFile(
-  file: string,
-  args: readonly string[],
-  options: { readonly timeout: number; readonly maxBuffer: number },
-): Promise<{ readonly stdout: string; readonly stderr: string }> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      file,
-      [...args],
-      { timeout: options.timeout, maxBuffer: options.maxBuffer, encoding: "utf8" },
-      (error, stdout, stderr) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve({ stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
-      },
-    );
-  });
-}
+const defaultExecFile: SystemctlExecFileImpl = promisify(execFile);
 
 function parsePropertyBlock(block: string): ReadonlyMap<string, string> {
   const map = new Map<string, string>();
@@ -100,9 +82,6 @@ function parseSingleSystemdBlock(
   const activeState = props.get("ActiveState") ?? "unknown";
   const subState = props.get("SubState") ?? "unknown";
   const unitFileState = props.get("UnitFileState") ?? "unknown";
-  const activeSince = optValue(props, "ActiveEnterTimestamp");
-  const nextElapse = optValue(props, "NextElapseUSecRealtime");
-  const result = optValue(props, "Result");
 
   return Object.freeze({
     unit: id,
@@ -112,9 +91,11 @@ function parseSingleSystemdBlock(
     subState,
     unitFileState,
     healthy: isUnitHealthy(loadState, activeState, kind),
-    ...(activeSince ? { activeSince } : {}),
-    ...(nextElapse ? { nextElapse } : {}),
-    ...(result ? { result } : {}),
+    ...compactObject({
+      activeSince: optValue(props, "ActiveEnterTimestamp"),
+      nextElapse: optValue(props, "NextElapseUSecRealtime"),
+      result: optValue(props, "Result"),
+    }),
   });
 }
 

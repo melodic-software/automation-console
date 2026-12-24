@@ -11,8 +11,8 @@ function boundId(value: string): string {
 }
 
 interface SpanBounds {
-  minStartMs: number | null;
-  maxEndMs: number | null;
+  minStartMs: number;
+  maxEndMs: number;
   sumDurationMs: number;
 }
 
@@ -57,7 +57,11 @@ function isPositiveSpanDuration(value: number | null): value is number {
 }
 
 function emptyBounds(): SpanBounds {
-  return { minStartMs: null, maxEndMs: null, sumDurationMs: 0 };
+  return {
+    minStartMs: Number.POSITIVE_INFINITY,
+    maxEndMs: Number.NEGATIVE_INFINITY,
+    sumDurationMs: 0,
+  };
 }
 
 function mergeSpanIntoBounds(target: SpanBounds, sp: TraceSpanNode): void {
@@ -65,30 +69,19 @@ function mergeSpanIntoBounds(target: SpanBounds, sp: TraceSpanNode): void {
   target.sumDurationMs += sp.durationMs;
   const endMs = sp.recordedAt ? Date.parse(sp.recordedAt) : Number.NaN;
   if (!Number.isFinite(endMs)) return;
-  const startMs = endMs - sp.durationMs;
-  target.minStartMs = target.minStartMs === null ? startMs : Math.min(target.minStartMs, startMs);
-  target.maxEndMs = target.maxEndMs === null ? endMs : Math.max(target.maxEndMs, endMs);
+  target.minStartMs = Math.min(target.minStartMs, endMs - sp.durationMs);
+  target.maxEndMs = Math.max(target.maxEndMs, endMs);
 }
 
 function mergeBounds(target: SpanBounds, src: SpanBounds): void {
   target.sumDurationMs += src.sumDurationMs;
-  if (src.minStartMs !== null) {
-    target.minStartMs =
-      target.minStartMs === null ? src.minStartMs : Math.min(target.minStartMs, src.minStartMs);
-  }
-  if (src.maxEndMs !== null) {
-    target.maxEndMs =
-      target.maxEndMs === null ? src.maxEndMs : Math.max(target.maxEndMs, src.maxEndMs);
-  }
+  target.minStartMs = Math.min(target.minStartMs, src.minStartMs);
+  target.maxEndMs = Math.max(target.maxEndMs, src.maxEndMs);
 }
 
 function boundsToDurationMs(bounds: SpanBounds | undefined): number | null {
   if (!bounds) return null;
-  if (
-    bounds.minStartMs !== null &&
-    bounds.maxEndMs !== null &&
-    bounds.maxEndMs > bounds.minStartMs
-  ) {
+  if (bounds.maxEndMs > bounds.minStartMs) {
     return Math.round(bounds.maxEndMs - bounds.minStartMs);
   }
   return bounds.sumDurationMs > 0 ? Math.round(bounds.sumDurationMs) : null;

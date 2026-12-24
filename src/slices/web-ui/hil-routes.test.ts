@@ -255,6 +255,11 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
       "FORBIDDEN_ORIGIN",
       "Forbidden (cross-origin request)",
     ]);
+    assert.deepEqual(await refusal({ "content-type": "text/plain" }, {}), [
+      415,
+      "UNSUPPORTED_MEDIA_TYPE",
+      "Unsupported Media Type (use application/json)",
+    ]);
     assert.deepEqual(await refusal({}, { pad: "x".repeat(9000) }), [
       413,
       "PAYLOAD_TOO_LARGE",
