@@ -118,3 +118,16 @@ test("set-field through gh reports the first GraphQL error", async () => {
   assert.equal(status, 502);
   assert.equal(payload.error, "gh issue field update failed: no access");
 });
+
+test("set-field through gh never quotes output that is not JSON", async () => {
+  const { status, payload } = await setField({
+    execFileImpl: async () => ({ stdout: "zq81-private-output" }),
+  });
+  assert.equal(status, 502);
+  const message = String(payload.error);
+  assert.match(
+    message,
+    /^gh issue field update failed: .+ is not valid JSON\. Fix: .+ Not a fix: /u,
+  );
+  assert.doesNotMatch(message, /zq81/u);
+});

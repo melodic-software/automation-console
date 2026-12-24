@@ -35,6 +35,27 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export type JsonParseResult =
+  { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: unknown };
+
+export function tryParseJson(text: string): JsonParseResult {
+  try {
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+export function parseJsonFileText(file: string, text: string): unknown {
+  const parsed = tryParseJson(text);
+  if (!parsed.ok) throw new Error(describeBrokenJsonWithoutSource(file, parsed.error));
+  return parsed.value;
+}
+
+export function describeUnreadableFile(file: string, option: string, error: unknown): string {
+  return `Cannot read ${file}: ${errorMessage(error)}. Fix: pass ${option} a file, not a folder, that this user can read. Not a fix: running the console as root`;
+}
+
 export function describeBrokenJsonWithoutSource(file: string, error: unknown): string {
   const position = /\((line \d+ column \d+)\)$/u.exec(errorMessage(error))?.[1];
   const place = position ? ` at ${position}` : "";

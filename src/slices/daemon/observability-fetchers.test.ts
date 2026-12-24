@@ -249,6 +249,20 @@ test("validateLoopbackCcarUrl strictly enforces loopback hosts and createCcarCli
   assert.equal(recovered.fromCache, true);
 });
 
+test("a ccar reply that is not JSON is reported by address without quoting it", async () => {
+  const client = createCcarClient({
+    url: "http://127.0.0.1:4123",
+    fetchImpl: async () => new Response("zq81-private-page"),
+  });
+  const { available, error } = (await client?.fetchStatus("2026-12-23T12:00:00Z")) ?? {};
+  assert.equal(available, false);
+  assert.match(
+    error ?? "",
+    /^http:\/\/127\.0\.0\.1:4123\/api\/status .+ not valid JSON\. Fix: .+ Not a fix: /u,
+  );
+  assert.doesNotMatch(error ?? "", /zq81/u);
+});
+
 test("createOrgVariablesFetcher follows pages and never caches excluded variables", async () => {
   const fetchImpl: typeof fetch = async (input) => {
     const page = new URL(String(input)).searchParams.get("page");

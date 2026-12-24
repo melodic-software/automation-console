@@ -1,12 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import {
-  compactObject,
-  describeBrokenJsonWithoutSource,
-  parseBoundedInt,
-} from "./shared/guards.ts";
-import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
+import { compactObject, parseBoundedInt } from "./shared/guards.ts";
+import type { MonitoredRepoConfig } from "./shared/types.ts";
 import { PACKAGE_VERSION } from "./shared/version.ts";
 
 export const VERSION = PACKAGE_VERSION;
@@ -247,30 +242,4 @@ export function hasAnyLiveScopeTarget(
     Boolean(input.enterprises?.length) ||
     input.configuredRepos.length > 0
   );
-}
-
-function parseSnapshotJson(snapshotPath: string): unknown {
-  const text = readFileSync(snapshotPath, "utf8");
-  try {
-    return JSON.parse(text) as unknown;
-  } catch (error) {
-    throw new Error(describeBrokenJsonWithoutSource(`snapshot file ${snapshotPath}`, error));
-  }
-}
-
-export function loadSnapshotFile(snapshotPath: string | undefined): RepoSnapshotInput[] {
-  if (!snapshotPath) return [];
-  if (!existsSync(snapshotPath)) {
-    throw new Error(`snapshot file not found: ${snapshotPath}`);
-  }
-  const parsed = parseSnapshotJson(snapshotPath);
-  if (Array.isArray(parsed)) return parsed as RepoSnapshotInput[];
-  if (
-    parsed &&
-    typeof parsed === "object" &&
-    Array.isArray((parsed as { repositories?: unknown }).repositories)
-  ) {
-    return (parsed as { repositories: RepoSnapshotInput[] }).repositories;
-  }
-  throw new Error("snapshot file must contain an array of repository snapshots");
 }

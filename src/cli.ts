@@ -4,7 +4,6 @@ import {
   collectUniqueStrings,
   extractScopeOptions,
   hasAnyLiveScopeTarget,
-  loadSnapshotFile,
   type parseMonitorCliArgs,
   parsePositiveNumberFlag,
   parseRepoFlags,
@@ -27,6 +26,7 @@ import {
   type StartLiveMonitorServerOptions,
   startLiveMonitorServer,
 } from "./cli-serve.ts";
+import { loadSnapshotFile } from "./cli-snapshot-file.ts";
 import { compactObject } from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import { renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";

@@ -29,6 +29,7 @@
   },
   "imports": {
     "#automation-config/*": "./schemas/automation-config-resolver/shared/*/index.js",
+    "#automation-config/validators": "./schemas/automation-config-resolver/shared/configuration/validators.js",
     "#schemas/*": "./schemas/v1/*.schema.json"
   },
   "scripts": {

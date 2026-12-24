@@ -360,7 +360,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
     writeFileSync(badArrayPath, JSON.stringify([1, 2, 3]));
     await assert.rejects(
       () => runCli(["dashboard", "--input", badArrayPath]),
-      /unsupported JSON array/u,
+      /no repository snapshot, KPI rollup or telemetry record at \[0\]/u,
     );
 
     const poisonedInputPath = path.join(dir, "poisoned-snapshot.json");

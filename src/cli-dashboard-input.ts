@@ -1,6 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
-
-import { compactObject, isPlainObject, parseBoundedInt } from "./shared/guards.ts";
+import { readFileOption, requireRepoSnapshots } from "./cli-snapshot-file.ts";
+import {
+  compactObject,
+  describeBrokenJsonWithoutSource,
+  isPlainObject,
+  parseBoundedInt,
+  tryParseJson,
+} from "./shared/guards.ts";
 import type { KpiRollup } from "./shared/kpi-types.ts";
 import type {
   AutomationDashboardInput,
@@ -92,11 +97,8 @@ function isKpiRollupRecord(value: unknown): value is KpiRollup {
   );
 }
 
-function isRepoSnapshotArray(value: unknown): value is RepoSnapshotInput[] {
-  if (!Array.isArray(value)) return false;
-  if (value.length === 0) return true;
-  const first = value[0];
-  return isPlainObject(first) && typeof first.owner === "string" && typeof first.repo === "string";
+function namesRepository(value: unknown): boolean {
+  return isPlainObject(value) && typeof value.owner === "string" && typeof value.repo === "string";
 }
 
 interface OfflineReportOptions {
@@ -119,10 +121,7 @@ export async function readTelemetrySince(
   sinceCutoffMs: number | null,
 ): Promise<readonly Record<string, unknown>[]> {
   if (!telemetryPath) return [];
-  return filterRecordsSince(
-    await readJsonlRecords<Record<string, unknown>>(telemetryPath),
-    sinceCutoffMs,
-  );
+  return filterRecordsSince(await readJsonlRecords(telemetryPath), sinceCutoffMs);
 }
 
 export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
@@ -199,15 +198,8 @@ export function parsePositiveIntFlag(
   return parseBoundedInt(raw, flagName, { min: 1 });
 }
 
-function tryParseJson(raw: string): { readonly ok: boolean; readonly value: unknown } {
-  try {
-    return { ok: true, value: JSON.parse(raw) as unknown };
-  } catch {
-    return { ok: false, value: undefined };
-  }
-}
-
 function parseDashboardInputArray(
+  file: string,
   parsed: unknown[],
   options: DashboardInputOptions,
 ): AutomationDashboardInput {
@@ -221,31 +213,41 @@ function parseDashboardInputArray(
   if (parsed.length > 0 && parsed.some(isTelemetryRecord)) {
     return buildTelemetryDashboardInput(parsed.filter(isPlainObject), options);
   }
-  if (isRepoSnapshotArray(parsed)) {
-    return buildSnapshotReports({ ...options, events: [], repoSnapshots: parsed });
+  if (parsed.length === 0 || parsed.some(namesRepository)) {
+    return buildSnapshotReports({
+      ...options,
+      events: [],
+      repoSnapshots: requireRepoSnapshots(file, parsed),
+    });
   }
-  throw new Error("unsupported JSON array in --input file");
+  const unknownEntry = parsed.findIndex((entry) => !isKpiRollupRecord(entry));
+  throw new Error(
+    `${file} has no repository snapshot, KPI rollup or telemetry record at [${unknownEntry}]. Fix: write a list of one of these kinds, as fixtures/demo-snapshot.json does for snapshots. Not a fix: an empty list`,
+  );
 }
 
 export async function loadDashboardInputPayload(
   inputPath: string,
   options: DashboardInputOptions,
 ): Promise<AutomationDashboardInput> {
-  if (!existsSync(inputPath)) {
-    throw new Error(`input file not found: ${inputPath}`);
-  }
-  const raw = readFileSync(inputPath, "utf8").trim();
-  if (!raw) return null;
+  const file = `input file ${inputPath}`;
+  const raw = readFileOption("--input", "input file", inputPath).replace(/^\uFEFF/u, "");
+  const content = raw.trim();
+  if (!content) return null;
 
   const jsonResult = tryParseJson(raw);
   if (!jsonResult.ok) {
-    const records = parseJsonlRecords<Record<string, unknown>>(raw);
+    const [firstLine = ""] = content.split("\n", 1);
+    if (!tryParseJson(firstLine).ok) {
+      throw new Error(describeBrokenJsonWithoutSource(file, jsonResult.error));
+    }
+    const records = parseJsonlRecords(file, raw);
     return buildTelemetryDashboardInput(records, options);
   }
 
   const parsed = jsonResult.value;
   if (Array.isArray(parsed)) {
-    return parseDashboardInputArray(parsed, options);
+    return parseDashboardInputArray(file, parsed, options);
   }
   if (
     isPlainObject(parsed) &&
@@ -255,7 +257,7 @@ export async function loadDashboardInputPayload(
     return buildSnapshotReports({
       ...options,
       events: [],
-      repoSnapshots: parsed.repositories as RepoSnapshotInput[],
+      repoSnapshots: requireRepoSnapshots(file, parsed.repositories),
     });
   }
   if (isTelemetryRecord(parsed)) {
@@ -265,6 +267,6 @@ export async function loadDashboardInputPayload(
     return parsed;
   }
   throw new RangeError(
-    "unsupported JSON object in --input file (expected snapshot, KPI rollup, bottlenecks/status report, or telemetry record)",
+    `${file} holds no known dashboard input. Fix: write a list of repository snapshots, as fixtures/demo-snapshot.json does, a KPI rollup, a telemetry record, or the output of the status or bottlenecks command with --json. Not a fix: an empty file`,
   );
 }
