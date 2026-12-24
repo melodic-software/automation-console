@@ -49,25 +49,26 @@ function extractTopLevelTimestampMs(record: Record<string, unknown>): number | n
   return null;
 }
 
+function nestedObjects(items: unknown): Record<string, unknown>[] {
+  return Array.isArray(items) ? items.filter(isPlainObject) : [];
+}
+
+function nestedItems(parents: readonly Record<string, unknown>[], key: string): unknown[] {
+  return parents.flatMap((parent) => {
+    const items = parent[key];
+    return Array.isArray(items) ? items : [];
+  });
+}
+
 export function extractRecordTimestampMs(record: Record<string, unknown>): number | null {
   const direct = extractTopLevelTimestampMs(record);
   if (direct !== null) return direct;
 
-  const resourceSpans = Array.isArray(record.resourceSpans) ? record.resourceSpans : null;
-  if (!resourceSpans) return null;
-
+  const scopes = nestedObjects(nestedItems(nestedObjects(record.resourceSpans), "scopeSpans"));
   let latestMs: number | null = null;
-  for (const rs of resourceSpans) {
-    if (!isPlainObject(rs) || !Array.isArray(rs.scopeSpans)) continue;
-    for (const ss of rs.scopeSpans) {
-      if (!isPlainObject(ss) || !Array.isArray(ss.spans)) continue;
-      for (const span of ss.spans) {
-        const ms = extractOtlpSpanTimestampMs(span);
-        if (ms !== null && (latestMs === null || ms > latestMs)) {
-          latestMs = ms;
-        }
-      }
-    }
+  for (const span of nestedItems(scopes, "spans")) {
+    const ms = extractOtlpSpanTimestampMs(span);
+    if (ms !== null && (latestMs === null || ms > latestMs)) latestMs = ms;
   }
   return latestMs;
 }
@@ -78,57 +79,43 @@ export function isIsoAtOrAfterCutoff(raw: unknown, cutoffMs: number): boolean {
   return !Number.isFinite(ts) || ts >= cutoffMs;
 }
 
+function withKeptItems(
+  parent: Record<string, unknown>,
+  key: string,
+  items: readonly unknown[],
+  kept: readonly unknown[],
+): Record<string, unknown> | null {
+  if (kept.length === 0) return null;
+  const isUnchanged = kept.length === items.length && kept.every((item, i) => item === items[i]);
+  return isUnchanged ? parent : { ...parent, [key]: kept };
+}
+
+function filterScopeSpansSince(scope: unknown, cutoffMs: number): Record<string, unknown> | null {
+  if (!isPlainObject(scope) || !Array.isArray(scope.spans)) return null;
+  const kept = scope.spans.filter((span) => {
+    const ms = extractOtlpSpanTimestampMs(span);
+    return ms === null || ms >= cutoffMs;
+  });
+  return withKeptItems(scope, "spans", scope.spans, kept);
+}
+
+function filterResourceSince(resource: unknown, cutoffMs: number): Record<string, unknown> | null {
+  if (!isPlainObject(resource) || !Array.isArray(resource.scopeSpans)) return null;
+  const kept = resource.scopeSpans
+    .map((scope) => filterScopeSpansSince(scope, cutoffMs))
+    .filter((scope) => scope !== null);
+  return withKeptItems(resource, "scopeSpans", resource.scopeSpans, kept);
+}
+
 function filterOtlpResourceSpansSince(
   record: Record<string, unknown>,
+  resourceSpans: readonly unknown[],
   cutoffMs: number,
 ): Record<string, unknown> | null {
-  if (!Array.isArray(record.resourceSpans)) return record;
-  let recordChanged = false;
-  const keptResources: unknown[] = [];
-
-  for (const rs of record.resourceSpans) {
-    if (!isPlainObject(rs) || !Array.isArray(rs.scopeSpans)) {
-      recordChanged = true;
-      continue;
-    }
-    let resourceChanged = false;
-    const keptScopes: unknown[] = [];
-
-    for (const ss of rs.scopeSpans) {
-      if (!isPlainObject(ss) || !Array.isArray(ss.spans)) {
-        resourceChanged = true;
-        continue;
-      }
-      const keptSpans = ss.spans.filter((span) => {
-        const ms = extractOtlpSpanTimestampMs(span);
-        return ms === null || ms >= cutoffMs;
-      });
-      if (keptSpans.length === 0) {
-        resourceChanged = true;
-        continue;
-      }
-      if (keptSpans.length === ss.spans.length) {
-        keptScopes.push(ss);
-      } else {
-        resourceChanged = true;
-        keptScopes.push({ ...ss, spans: keptSpans });
-      }
-    }
-
-    if (keptScopes.length === 0) {
-      recordChanged = true;
-      continue;
-    }
-    if (resourceChanged) {
-      recordChanged = true;
-      keptResources.push({ ...rs, scopeSpans: keptScopes });
-    } else {
-      keptResources.push(rs);
-    }
-  }
-
-  if (keptResources.length === 0) return null;
-  return recordChanged ? { ...record, resourceSpans: keptResources } : record;
+  const kept = resourceSpans
+    .map((resource) => filterResourceSince(resource, cutoffMs))
+    .filter((resource) => resource !== null);
+  return withKeptItems(record, "resourceSpans", resourceSpans, kept);
 }
 
 export function filterRecordsSince(
@@ -144,7 +131,7 @@ export function filterRecordsSince(
       continue;
     }
     if (Array.isArray(rec.resourceSpans)) {
-      const filtered = filterOtlpResourceSpansSince(rec, cutoffMs);
+      const filtered = filterOtlpResourceSpansSince(rec, rec.resourceSpans, cutoffMs);
       if (filtered !== null) out.push(filtered);
       continue;
     }

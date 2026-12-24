@@ -16,6 +16,15 @@ export function ownValue<T>(table: Readonly<Record<string, T>>, key: string): T 
   return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
+export function optionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
+export function optionalCount(value: unknown): number | undefined {
+  const count = optionalNumber(value);
+  return count !== undefined && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
 export function trimTrailingSlashes(value: string): string {
   let end = value.length;
   while (value[end - 1] === "/") end -= 1;

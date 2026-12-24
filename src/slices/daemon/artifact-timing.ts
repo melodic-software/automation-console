@@ -69,38 +69,37 @@ export function extractQueueWaitMs(run: Record<string, unknown>): number | null 
   return Math.max(0, startedMs - createdMs);
 }
 
+function isCompletedRun(run: Record<string, unknown>): boolean {
+  return typeof run.status === "string" && run.status.toLowerCase() === "completed";
+}
+
+function nonBlankText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+function readPositiveRunTiming(run: Record<string, unknown>): WorkflowRunTiming | null {
+  const { startMs, endMs, durationMs } = extractWorkflowRunTiming(run);
+  if (startMs === null || endMs === null || durationMs === null || durationMs <= 0) return null;
+  const url = nonBlankText(run.html_url);
+  return {
+    startMs,
+    endMs,
+    durationMs,
+    execStartMs: parseIsoMs(run.run_started_at),
+    execDurationMs: extractExecutionDurationMs(run),
+    ...(url === null ? {} : { url }),
+  };
+}
+
 export function collectPositiveRunTimings(
   runs: readonly Record<string, unknown>[],
 ): Map<string, WorkflowRunTiming> {
   const out = new Map<string, WorkflowRunTiming>();
   for (const run of runs) {
-    if (!run || typeof run !== "object") continue;
-    if (typeof run.id !== "number") continue;
-    const status = typeof run.status === "string" ? run.status.toLowerCase() : "";
-    if (status !== "completed") continue;
-    const timing = extractWorkflowRunTiming(run);
-    const execStartMs = parseIsoMs(run.run_started_at);
-    const execDurationMs = extractExecutionDurationMs(run);
-    const htmlUrl =
-      typeof run.html_url === "string" && run.html_url.trim() !== ""
-        ? run.html_url.trim()
-        : undefined;
-    if (
-      timing.startMs !== null &&
-      timing.endMs !== null &&
-      timing.durationMs !== null &&
-      timing.durationMs > 0
-    ) {
-      const attempt = parsePositiveRunAttempt(run.run_attempt) ?? 1;
-      out.set(`${run.id}:${attempt}`, {
-        startMs: timing.startMs,
-        endMs: timing.endMs,
-        durationMs: timing.durationMs,
-        execStartMs,
-        execDurationMs,
-        ...(htmlUrl ? { url: htmlUrl } : {}),
-      });
-    }
+    if (!run || typeof run.id !== "number" || !isCompletedRun(run)) continue;
+    const timing = readPositiveRunTiming(run);
+    if (timing === null) continue;
+    out.set(`${run.id}:${parsePositiveRunAttempt(run.run_attempt) ?? 1}`, timing);
   }
   return out;
 }
@@ -151,6 +150,33 @@ function backfillSpanTiming(
   });
 }
 
+function missingOutcomeDuration(
+  rec: Record<string, unknown>,
+  timing: WorkflowRunTiming,
+): number | null {
+  if (typeof rec.durationMs === "number" && rec.durationMs > 0) return null;
+  const durationMs =
+    timing.execDurationMs === undefined ? timing.durationMs : timing.execDurationMs;
+  return durationMs !== null && durationMs > 0 ? durationMs : null;
+}
+
+function backfillOutcomeTiming(
+  rec: Record<string, unknown>,
+  runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
+): Record<string, unknown> {
+  const attempt = parsePositiveRunAttempt(rec.runAttempt) ?? 1;
+  const timing = lookupRunTiming(runTimingById, String(rec.runId).trim(), attempt);
+  if (!timing) return rec;
+  const durationMs = missingOutcomeDuration(rec, timing);
+  const url = typeof rec.url === "string" ? undefined : timing.url;
+  if (durationMs === null && !url) return rec;
+  return Object.freeze({
+    ...rec,
+    ...(durationMs === null ? {} : { durationMs }),
+    ...(url ? { url } : {}),
+  });
+}
+
 export function enrichArtifactRecordsWithRunTiming(
   records: readonly Record<string, unknown>[],
   runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
@@ -161,44 +187,25 @@ export function enrichArtifactRecordsWithRunTiming(
     if (Array.isArray(rec.resourceSpans)) {
       return mapRecordSpans(rec, (span) => backfillSpanTiming(span, runTimingById));
     }
-    if (rec.kind === "lane-outcome" && rec.runId != null) {
-      const attempt = parsePositiveRunAttempt(rec.runAttempt) ?? 1;
-      const timing = lookupRunTiming(runTimingById, String(rec.runId).trim(), attempt);
-      if (timing) {
-        const currentDur = typeof rec.durationMs === "number" ? rec.durationMs : 0;
-        const backfillDur =
-          timing.execDurationMs === undefined ? timing.durationMs : timing.execDurationMs;
-        const shouldBackfillDur = currentDur <= 0 && backfillDur !== null && backfillDur > 0;
-        const shouldBackfillUrl =
-          typeof rec.url !== "string" && typeof timing.url === "string" && timing.url !== "";
-        if (shouldBackfillDur || shouldBackfillUrl) {
-          return Object.freeze({
-            ...rec,
-            ...(shouldBackfillDur ? { durationMs: backfillDur } : {}),
-            ...(shouldBackfillUrl ? { url: timing.url } : {}),
-          });
-        }
-      }
-    }
-    return rec;
+    const isOutcomeOfRun = rec.kind === "lane-outcome" && rec.runId != null;
+    return isOutcomeOfRun ? backfillOutcomeTiming(rec, runTimingById) : rec;
   });
+}
+
+function readHoldPrNumber(ev: Record<string, unknown>): number | null {
+  const raw = ev.prNumber ?? (ev.entityKind === "pr" ? ev.entityId : undefined) ?? ev.pr;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== "string" || !/^\d+$/u.test(raw.trim())) return null;
+  const parsed = Number(raw.trim());
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export function collectCoveredCiHoldKeys(events: readonly Record<string, unknown>[]): Set<string> {
   const covered = new Set<string>();
   for (const ev of events) {
-    if (!ev || typeof ev !== "object" || ev.kind !== "pr-ci-hold") continue;
-    const rawPr = ev.prNumber ?? (ev.entityKind === "pr" ? ev.entityId : undefined) ?? ev.pr;
-    const prNum =
-      typeof rawPr === "number"
-        ? rawPr
-        : typeof rawPr === "string" && /^\d+$/u.test(rawPr.trim())
-          ? Number(rawPr.trim())
-          : null;
-    if (prNum === null || !Number.isFinite(prNum)) continue;
-    const repoName =
-      typeof ev.repository === "string" && ev.repository.trim() !== "" ? ev.repository.trim() : "*";
-    covered.add(`${repoName}#${prNum}`);
+    if (ev?.kind !== "pr-ci-hold") continue;
+    const prNum = readHoldPrNumber(ev);
+    if (prNum !== null) covered.add(`${nonBlankText(ev.repository) ?? "*"}#${prNum}`);
   }
   return covered;
 }

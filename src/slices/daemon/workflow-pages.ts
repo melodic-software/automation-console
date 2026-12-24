@@ -3,25 +3,27 @@ import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
 
 const STAGE_RUNS_PER_PAGE = 10;
 
+function isLaterAttempt(
+  run: Record<string, unknown>,
+  known: Record<string, unknown> | undefined,
+): boolean {
+  return Number(run.run_attempt ?? 1) > Number(known?.run_attempt ?? 1);
+}
+
 export function mergeAndDedupeRuns(
   runLists: readonly (readonly Record<string, unknown>[])[],
 ): Record<string, unknown>[] {
   const seenIds = new Map<number, number>();
   const merged: Record<string, unknown>[] = [];
-  for (const list of runLists) {
-    for (const run of list) {
-      if (!run || typeof run !== "object") continue;
-      const id = typeof run.id === "number" ? run.id : null;
-      if (id !== null) {
-        const index = seenIds.get(id);
-        if (index !== undefined) {
-          if (Number(run.run_attempt ?? 1) > Number(merged[index]?.run_attempt ?? 1))
-            merged[index] = run;
-          continue;
-        }
-        seenIds.set(id, merged.length);
-      }
+  for (const run of runLists.flat()) {
+    if (!run || typeof run !== "object") continue;
+    const id = typeof run.id === "number" ? run.id : null;
+    const index = id === null ? undefined : seenIds.get(id);
+    if (index === undefined) {
+      if (id !== null) seenIds.set(id, merged.length);
       merged.push(run);
+    } else if (isLaterAttempt(run, merged[index])) {
+      merged[index] = run;
     }
   }
   return merged;

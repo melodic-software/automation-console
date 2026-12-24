@@ -1,3 +1,4 @@
+import { compactObject, optionalCount, optionalNumber } from "./guards.ts";
 import { sanitizeClosedTokenKey, sanitizeCredentialToken } from "./kpi-types.ts";
 import { normalizeOutcomeToken } from "./telemetry-normalizer.ts";
 
@@ -84,68 +85,64 @@ function normalizeRunIdValue(raw: number | string | null | undefined): number | 
   return /^\d+$/u.test(raw) ? Number(raw) : raw;
 }
 
-export function buildConsoleOutcomeEvent(input: ConsoleOutcomeEventInput): ConsoleOutcomeEvent {
-  const outcome = normalizeOutcomeToken(input.outcome);
-  const legId = typeof input.legId === "string" ? input.legId.trim() : "";
-  const handoffReason = sanitizeClosedTokenKey(input.handoffReason);
-  const fallbackReason = sanitizeClosedTokenKey(input.fallbackReason);
-  const stopReason = sanitizeClosedTokenKey(input.stopReason);
-  const credential = sanitizeCredentialToken(input.credential);
-  const effort = sanitizeClosedTokenKey(input.effort);
-  const runId = normalizeRunIdValue(input.runId);
-  const hasUsage =
-    typeof input.inputTokens === "number" ||
-    typeof input.outputTokens === "number" ||
-    typeof input.cacheReadTokens === "number" ||
-    typeof input.cacheCreationTokens === "number";
+function presentText(raw: string | null | undefined): string | undefined {
+  return raw || undefined;
+}
 
+function presentToken(raw: unknown): string | undefined {
+  return sanitizeClosedTokenKey(raw) ?? undefined;
+}
+
+function presentModels(models: readonly string[] | undefined): readonly string[] | undefined {
+  return Array.isArray(models) && models.length > 0 ? Object.freeze(models.slice(0, 8)) : undefined;
+}
+
+function buildOutcomeUsage(input: ConsoleOutcomeEventInput): ConsoleOutcomeUsage | undefined {
+  const { inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens } = input;
+  const reported = [inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens];
+  if (!reported.some((tokens) => typeof tokens === "number")) return undefined;
+  return Object.freeze({
+    input: inputTokens ?? 0,
+    output: outputTokens ?? 0,
+    cacheRead: cacheReadTokens ?? 0,
+    ...compactObject({ cacheCreation: optionalNumber(cacheCreationTokens) }),
+  });
+}
+
+export function buildConsoleOutcomeEvent(input: ConsoleOutcomeEventInput): ConsoleOutcomeEvent {
+  const { runAttempt, entityId } = input;
   return Object.freeze({
     schemaVersion: 1 as const,
     kind: "lane-outcome" as const,
     recordedAt: input.recordedAt,
     lane: input.lane,
     stage: input.stage,
-    ...(legId ? { legId } : {}),
-    outcome,
-    ...(input.failureClass ? { failureClass: input.failureClass } : {}),
-    ...(typeof input.handoff === "boolean" ? { handoff: input.handoff } : {}),
-    ...(handoffReason ? { handoffReason } : {}),
-    ...(fallbackReason ? { fallbackReason } : {}),
-    ...(stopReason ? { stopReason } : {}),
-    ...(credential ? { credential } : {}),
+    ...compactObject({ legId: presentText(input.legId?.trim()) }),
+    outcome: normalizeOutcomeToken(input.outcome),
+    ...compactObject({
+      failureClass: presentText(input.failureClass),
+      handoff: input.handoff ?? undefined,
+      handoffReason: presentToken(input.handoffReason),
+      fallbackReason: presentToken(input.fallbackReason),
+      stopReason: presentToken(input.stopReason),
+      credential: presentText(sanitizeCredentialToken(input.credential)),
+    }),
     traceId: input.traceId,
     spanId: input.spanId,
-    ...(input.parentSpanId ? { parentSpanId: input.parentSpanId } : {}),
-    ...(runId === undefined ? {} : { runId }),
-    ...(input.runAttempt !== undefined && input.runAttempt !== null
-      ? { runAttempt: Number(input.runAttempt) }
-      : {}),
-    ...(input.entityKind ? { entityKind: input.entityKind } : {}),
-    ...(input.entityId !== undefined && input.entityId !== null
-      ? { entityId: String(input.entityId) }
-      : {}),
-    ...(typeof input.durationMs === "number" ? { durationMs: input.durationMs } : {}),
-    ...(typeof input.turns === "number" ? { turns: input.turns } : {}),
-    ...(typeof input.maxTurns === "number" ? { maxTurns: input.maxTurns } : {}),
-    ...(effort ? { effort } : {}),
-    ...(Array.isArray(input.models) && input.models.length > 0
-      ? { models: Object.freeze(input.models.slice(0, 8)) }
-      : {}),
-    ...(hasUsage
-      ? {
-          usage: Object.freeze({
-            input: input.inputTokens ?? 0,
-            output: input.outputTokens ?? 0,
-            cacheRead: input.cacheReadTokens ?? 0,
-            ...(typeof input.cacheCreationTokens === "number"
-              ? { cacheCreation: input.cacheCreationTokens }
-              : {}),
-          }),
-        }
-      : {}),
-    ...(typeof input.costUsd === "number" ? { costUsd: input.costUsd } : {}),
-    ...(Number.isSafeInteger(input.harnessProblems) && (input.harnessProblems as number) >= 0
-      ? { harnessProblems: input.harnessProblems as number }
-      : {}),
+    ...compactObject({
+      parentSpanId: presentText(input.parentSpanId),
+      runId: normalizeRunIdValue(input.runId),
+      runAttempt: runAttempt === undefined || runAttempt === null ? undefined : Number(runAttempt),
+      entityKind: presentText(input.entityKind),
+      entityId: entityId === undefined || entityId === null ? undefined : String(entityId),
+      durationMs: optionalNumber(input.durationMs),
+      turns: optionalNumber(input.turns),
+      maxTurns: optionalNumber(input.maxTurns),
+      effort: presentToken(input.effort),
+      models: presentModels(input.models),
+      usage: buildOutcomeUsage(input),
+      costUsd: optionalNumber(input.costUsd),
+      harnessProblems: optionalCount(input.harnessProblems),
+    }),
   });
 }

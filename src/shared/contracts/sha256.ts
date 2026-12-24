@@ -31,35 +31,43 @@ function padSha256Input(utf8Bytes: Uint8Array): Uint8Array {
   return padded;
 }
 
+function wordAt(words: Uint32Array, index: number): number {
+  return words[index] ?? 0;
+}
+
+function expandMessageSchedule(view: DataView, offset: number, words: Uint32Array): void {
+  for (let i = 0; i < 16; i += 1) {
+    words[i] = view.getUint32(offset + i * 4, false);
+  }
+  for (let i = 16; i < 64; i += 1) {
+    const w15 = wordAt(words, i - 15);
+    const w2 = wordAt(words, i - 2);
+    const s0 = rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >>> 3);
+    const s1 = rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >>> 10);
+    words[i] = (wordAt(words, i - 16) + s0 + wordAt(words, i - 7) + s1) >>> 0;
+  }
+}
+
 function compressBlock(
   view: DataView,
   offset: number,
   state: Uint32Array,
   words: Uint32Array,
 ): void {
-  for (let i = 0; i < 16; i += 1) {
-    words[i] = view.getUint32(offset + i * 4, false);
-  }
-  for (let i = 16; i < 64; i += 1) {
-    const w15 = words[i - 15] ?? 0;
-    const w2 = words[i - 2] ?? 0;
-    const s0 = rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >>> 3);
-    const s1 = rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >>> 10);
-    words[i] = ((words[i - 16] ?? 0) + s0 + (words[i - 7] ?? 0) + s1) >>> 0;
-  }
-  let a = state[0] ?? 0;
-  let b = state[1] ?? 0;
-  let c = state[2] ?? 0;
-  let d = state[3] ?? 0;
-  let e = state[4] ?? 0;
-  let f = state[5] ?? 0;
-  let g = state[6] ?? 0;
-  let h = state[7] ?? 0;
+  expandMessageSchedule(view, offset, words);
+  let a = wordAt(state, 0);
+  let b = wordAt(state, 1);
+  let c = wordAt(state, 2);
+  let d = wordAt(state, 3);
+  let e = wordAt(state, 4);
+  let f = wordAt(state, 5);
+  let g = wordAt(state, 6);
+  let h = wordAt(state, 7);
 
   for (let i = 0; i < 64; i += 1) {
     const bigS1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
     const ch = (e & f) ^ (~e & g);
-    const temp1 = (h + bigS1 + ch + (SHA256_K[i] ?? 0) + (words[i] ?? 0)) >>> 0;
+    const temp1 = (h + bigS1 + ch + wordAt(SHA256_K, i) + wordAt(words, i)) >>> 0;
     const bigS0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
     const maj = (a & b) ^ (a & c) ^ (b & c);
     const temp2 = (bigS0 + maj) >>> 0;
@@ -74,14 +82,9 @@ function compressBlock(
     a = (temp1 + temp2) >>> 0;
   }
 
-  state[0] = ((state[0] ?? 0) + a) >>> 0;
-  state[1] = ((state[1] ?? 0) + b) >>> 0;
-  state[2] = ((state[2] ?? 0) + c) >>> 0;
-  state[3] = ((state[3] ?? 0) + d) >>> 0;
-  state[4] = ((state[4] ?? 0) + e) >>> 0;
-  state[5] = ((state[5] ?? 0) + f) >>> 0;
-  state[6] = ((state[6] ?? 0) + g) >>> 0;
-  state[7] = ((state[7] ?? 0) + h) >>> 0;
+  for (const [i, word] of [a, b, c, d, e, f, g, h].entries()) {
+    state[i] = (wordAt(state, i) + word) >>> 0;
+  }
 }
 
 export function sha256Hex(input: string): string {

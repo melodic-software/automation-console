@@ -118,3 +118,23 @@ test("GitHubEtagClient refuses cross-origin Bearer leaks and aborts streaming bi
     /exceeds maximum size/u,
   );
 });
+
+test("GitHubEtagClient refuses an artifact redirect to plain HTTP and never requests it", async () => {
+  const requested: string[] = [];
+  const { downloadBinary } = createGitHubEtagClient({
+    token: "ghs_secretToken123",
+    fetchImpl: async (url) => {
+      requested.push(String(url));
+      return new Response(null, {
+        status: 302,
+        headers: { location: "http://blob.example/9.zip" },
+      });
+    },
+  });
+  assert.ok(downloadBinary);
+  await assert.rejects(
+    () => downloadBinary("/repos/org/project/actions/artifacts/9/zip"),
+    /unsupported protocol/u,
+  );
+  assert.deepEqual(requested, ["https://api.github.com/repos/org/project/actions/artifacts/9/zip"]);
+});
