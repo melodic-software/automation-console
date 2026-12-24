@@ -2,10 +2,9 @@ import { openNewSessionModal } from "./terminal-session-modal.js";
 import {
   apiJson,
   closeActivePopover,
-  createMountedXterm,
+  describeSessionEnd,
   errMsg,
   isSafeHttpUrl,
-  loadAssetsAndFonts,
   mk,
   mkBtn,
   mountInspectorActions,
@@ -14,6 +13,7 @@ import {
   tryRun,
   ZOOM_KEYS,
 } from "./terminal-workspace-helpers.js";
+import { createMountedXterm, loadAssetsAndFonts } from "./terminal-xterm.js";
 
 interface XtermLike {
   cols: number;
@@ -114,11 +114,7 @@ function createWorkspaceController() {
   };
 
   const handleStateOrErrorFrame = (m: WsMsg) => {
-    const failedExit = m.state === "exited" && typeof m.exitCode === "number" && m.exitCode !== 0;
-    const detail =
-      m.type === "error" || failedExit
-        ? m.message || m.lastErrorOutput || `Session ${m.state || "error"}`
-        : "";
+    const detail = describeSessionEnd(m);
     if (detail) {
       bannerText = detail;
       showInlineError(hostRoot, detail);

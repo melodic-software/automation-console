@@ -502,7 +502,9 @@ test("a broken trusted settings file is reported by path without quoting it", (t
     (error: unknown) => {
       const message = errorMessage(error);
       assert.ok(
-        message.startsWith(`trusted settings file ${file} is not valid JSON. Fix: `),
+        message.startsWith(
+          `trusted settings file ${file} is not valid JSON at line 2 column 1. Fix: `,
+        ),
         message,
       );
       assert.doesNotMatch(message, /zq81/u);
@@ -712,7 +714,7 @@ test("capturePaneText joins wrapped lines (-J) before secret scrubbing and Codex
       runTmux: (_sock, args) => {
         if (args[0] === "kill-session") kills.push(args.join(" "));
         if (args[0] === "list-panes" && deadTmuxName) {
-          return `${deadTmuxName}\t1\t1\t\t${root}\t123\t0\n`;
+          return `${deadTmuxName}\t1\t1\t\t%1\t123\t0\t${root}\n`;
         }
         return "";
       },
@@ -764,7 +766,7 @@ test("tmux-session-store rejects plugin profiles for Windows environment on both
       runTmux: (_sock, args) => {
         if (args[0] === "kill-session") kills.push(args.join(" "));
         if (args[0] === "list-panes" && deadTmuxName) {
-          return `${deadTmuxName}\t1\t1\t\t${root}\t123\t0\n`;
+          return `${deadTmuxName}\t1\t1\t\t%1\t123\t0\t${root}\n`;
         }
         return "";
       },
@@ -818,7 +820,7 @@ test("tmux-session-store leaves lastErrorOutput empty on healthy stop/exit-0 and
           paneState = { name, dead: false, code: 0 };
         }
         if (args[0] === "list-panes" && paneState) {
-          return `${paneState.name}\t${paneState.dead ? 1 : 0}\t${paneState.code}\t\t${root}\t123\t0\n`;
+          return `${paneState.name}\t${paneState.dead ? 1 : 0}\t${paneState.code}\t\t%1\t123\t0\t${root}\n`;
         }
         return "";
       },

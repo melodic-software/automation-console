@@ -27,7 +27,7 @@ import {
   startLiveMonitorServer,
 } from "./cli-serve.ts";
 import { loadSnapshotFile } from "./cli-snapshot-file.ts";
-import { compactObject } from "./shared/guards.ts";
+import { compactObject, describeEmptyPath } from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import { renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";
 import {
@@ -120,7 +120,14 @@ function resolveObservabilityCliOptions(
   };
 }
 
+function refuseEmptyInputPaths(values: ParsedCliValues): void {
+  for (const name of ["snapshot", "telemetry"] as const) {
+    if (values[name]?.trim() === "") throw new RangeError(describeEmptyPath(`--${name}`));
+  }
+}
+
 function buildCliContext(values: ParsedCliValues, runtime: RunCliRuntime): CliExecutionContext {
+  refuseEmptyInputPaths(values);
   const fileConfig = loadMonitorConfig(values.config);
   const since = values.since?.trim() || fileConfig.since;
   const orgs = collectUniqueStrings(values.org, fileConfig.org, fileConfig.orgs);

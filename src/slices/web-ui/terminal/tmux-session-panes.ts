@@ -1,10 +1,12 @@
 import { capturePaneText, type TmuxExecImpl } from "./tmux-runner.ts";
 
+const LINE_BREAK_BEFORE_PANE_RECORD = /\n(?=[^\t\n]+\t[01]\t[^\t\n]*\t[^\t\n]*\t%\d+\t)/u;
 const MAKE_TMUX_REAP_LOST_CHILDREN = ["run-shell", "true"] as const;
 
 /** Live pane metadata queried from `tmux list-panes`. */
 export interface LiveTmuxPaneInfo {
   readonly tmuxName: string;
+  readonly paneId: string;
   readonly paneDead: boolean;
   readonly exitCode: number | null;
   readonly currentPath: string | null;
@@ -57,13 +59,13 @@ function resolveDeadExitCode(
   runTmux: TmuxExecImpl,
   socketName: string,
   pane: {
-    readonly paneId: string | undefined;
+    readonly paneId: string;
     readonly deadStatus: string | undefined;
     readonly deadSignal: string | undefined;
   },
 ): number | null {
   const reported = parseDeadExitCode(pane.deadStatus, pane.deadSignal);
-  if (reported !== null || !pane.paneId) return reported;
+  if (reported !== null) return reported;
   return (
     readExitCodeAfterForcedReap(runTmux, socketName, pane.paneId) ??
     readPrintedExitCode(runTmux, socketName, pane.paneId)
@@ -80,27 +82,27 @@ export function queryLiveTmuxPanes(
     "#{pane_dead}",
     "#{pane_dead_status}",
     "#{pane_dead_signal}",
-    "#{pane_current_path}",
+    "#{pane_id}",
     "#{pane_pid}",
     "#{session_attached}",
-    "#{pane_id}",
+    "#{pane_current_path}",
   ].join("\t");
   const out = runTmux(socketName, ["list-panes", "-a", "-F", format], { allowFail: true });
   const byName = new Map<string, LiveTmuxPaneInfo>();
   if (!out) return byName;
-  for (const line of out.split("\n")) {
-    if (!line.trim()) continue;
-    const [name, dead, deadStatus, deadSignal, currentPath, pid, attached, paneId] =
-      line.split("\t");
-    if (!name || byName.has(name)) continue;
+  for (const record of out.replace(/\n$/u, "").split(LINE_BREAK_BEFORE_PANE_RECORD)) {
+    const [name, dead, deadStatus, deadSignal, paneId, pid, attached, ...pathParts] =
+      record.split("\t");
+    if (!name || !paneId || byName.has(name)) continue;
     const paneDead = dead === "1";
     byName.set(name, {
       tmuxName: name,
+      paneId,
       paneDead,
       exitCode: paneDead
         ? resolveDeadExitCode(runTmux, socketName, { paneId, deadStatus, deadSignal })
         : null,
-      currentPath: currentPath || null,
+      currentPath: pathParts.join("\t") || null,
       panePid: pid ? Number(pid) : null,
       attachedClients: Number(attached) || 0,
     });

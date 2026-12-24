@@ -115,7 +115,7 @@ test("resolveGitHubToken enforces --token-cmd failure, gh-token-exec policy refu
     writeFileSync(badCfgPath, JSON.stringify({ org: "acme", tokenCmd: "echo nope" }));
     assert.throws(
       () => loadMonitorConfig(badCfgPath),
-      /tokenCmd is not allowed in monitor config files/u,
+      /tokenCmd is not allowed in monitor config files.+monitor\.json.+ Fix: .+ Not a fix: /u,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

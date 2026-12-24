@@ -5,7 +5,13 @@ export {
   normalizeWorkStatus,
   parseHandoffCheckpoint,
 } from "../../shared/dossier-lifecycle.ts";
-export { errorMessage, isPlainObject } from "../../shared/guards.ts";
+export {
+  describeBrokenGhOutput,
+  errorMessage,
+  isPlainObject,
+  parseJsonFileText,
+  tryParseJson,
+} from "../../shared/guards.ts";
 export {
   type CapacityGuardPort,
   type CleanupTerminalSessionsInput,

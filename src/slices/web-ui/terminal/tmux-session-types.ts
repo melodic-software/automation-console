@@ -223,9 +223,7 @@ function mapToPortCategory(harnessId: string, category: string): SessionCategory
 function mapToPortState(session: ManagedTerminalSession): SessionState {
   if (session.archived) return "archived";
   if (session.state === "running") return session.parked ? "parked" : "running";
-  if (session.state === "exited") {
-    return session.exitCode && session.exitCode !== 0 ? "failed" : "stopped";
-  }
+  if (session.state === "exited") return session.exitCode === 0 ? "stopped" : "failed";
   return "stopped";
 }
 
@@ -328,10 +326,10 @@ function captureDeadPaneOutputs(
   runTmux: TmuxExecImpl,
   socketName: string,
 ): { readonly lastSnapshot: string; readonly lastErrorOutput: string } {
-  const snap = capturePaneText(runTmux, socketName, base.tmuxName);
+  const snap = capturePaneText(runTmux, socketName, live.paneId);
   const lastSnapshot = snap ?? base.lastSnapshot;
   if (live.exitCode === 0) return { lastSnapshot, lastErrorOutput: "" };
-  const errSnap = capturePaneErrorTail(runTmux, socketName, base.tmuxName);
+  const errSnap = capturePaneErrorTail(runTmux, socketName, live.paneId);
   return { lastSnapshot, lastErrorOutput: errSnap ?? base.lastErrorOutput };
 }
 

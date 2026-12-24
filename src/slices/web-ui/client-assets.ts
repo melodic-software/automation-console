@@ -48,6 +48,7 @@ const ALLOWED_TS_CLIENT_MODULES: ReadonlyMap<string, string> = new Map([
 ]);
 const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set([
   "terminal-workspace-helpers.js",
+  "terminal-xterm.js",
   "terminal-session-modal.js",
   "entity-sections.js",
   "entity-inspector.js",
