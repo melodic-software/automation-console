@@ -1,1 +1,1 @@
-export declare function invalidJsonMessage(text: string): string;
+export declare function invalidJsonMessage(text: string, emptyDocument?: string): string;

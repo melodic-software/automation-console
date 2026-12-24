@@ -7,6 +7,7 @@ export declare class ConfigValidationError extends Error {
 }
 export { isPlainObject };
 export declare const unknownKeyMessage: (label: string, key: string, hint?: string) => string;
+export declare function rejectKeysOutside(raw: Readonly<Record<string, unknown>>, allowed: ReadonlySet<string>, pathPrefix: string, rejections: Rejection[], messageFor: (key: string) => string): void;
 export declare function rejectUnknownKeys(raw: Readonly<Record<string, unknown>>, allowed: ReadonlySet<string>, pathPrefix: string, rejections: Rejection[], label?: string): void;
 export declare function readOptionalBoolean(obj: Readonly<Record<string, unknown>>, key: string, pathPrefix: string, rejections: Rejection[]): boolean | undefined;
 export declare function readOptionalString(obj: Readonly<Record<string, unknown>>, key: string, pathPrefix: string, rejections: Rejection[]): string | undefined;
