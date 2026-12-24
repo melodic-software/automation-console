@@ -55,27 +55,27 @@ test("taxonomy-resolver classifies on-* consumer callers, new stages, and vocabu
 });
 
 test("without a live registry, every function in the synced vocabulary classifies by its stage", () => {
+  const automationStages: Readonly<Record<string, readonly string[]>> = {
+    intake: ["intake"],
+    work: ["work", "dossier", "unblock"],
+    pr: ["pr-pipeline", "merge", "unblock"],
+  };
   for (const [stage, functions] of Object.entries(DEFAULT_ORG_REGISTRY.vocabulary.functions)) {
+    const expected = ["maintenance", "evals", ...(automationStages[stage] ?? [])];
     for (const { name } of functions) {
-      const classified = resolveWorkflowClassification({ stem: name });
-      assert.ok(classified, `${stage} function "${name}" is not recognized`);
-      if (["post-merge", "release", "maintenance", "upstream"].includes(stage)) {
-        assert.notEqual(classified.spendCategory, "automation", name);
-      }
+      const rawStage = resolveWorkflowClassification({ stem: name })?.rawStage ?? "unrecognized";
+      assert.ok(expected.includes(rawStage), `${stage} function "${name}" is ${rawStage}`);
+      assert.equal(isExcludedFromMainBranchCi(name), !isDeterministicCheckWorkflow(name), name);
     }
   }
+});
 
-  for (const [stem, rawStage] of [
-    ["audit-action-pins", "maintenance"],
-    ["warm-caches", "maintenance"],
-    ["verify", "maintenance"],
-    ["recover-red-main", "maintenance"],
-    ["check-contract", "pr-pipeline"],
-    ["test-windows", "pr-pipeline"],
-  ] as const) {
-    assert.equal(resolveWorkflowClassification({ stem })?.rawStage, rawStage, stem);
-    assert.equal(isExcludedFromMainBranchCi(stem), true, stem);
-  }
+test("recover-red-main stays maintenance after its removal from the vocabulary", () => {
+  assert.equal(
+    resolveWorkflowClassification({ stem: "recover-red-main" })?.rawStage,
+    "maintenance",
+  );
+  assert.equal(isExcludedFromMainBranchCi("recover-red-main"), true);
 });
 
 test("workflow names that match Object.prototype members classify by the ordinary rules", () => {

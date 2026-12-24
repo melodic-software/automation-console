@@ -138,20 +138,29 @@ function compileResolver(checkout: string): TextFiles {
   }
 }
 
-function requirePath(checkout: string, required: string, advice: string): string {
+function requirePath(
+  checkout: string,
+  required: string,
+  option: "--source" | "--standards",
+  repository: string,
+): string {
   const found = path.join(checkout, required);
-  if (!existsSync(found)) throw new Error(`${checkout} has no ${required}. ${advice}`);
+  if (!existsSync(found)) {
+    throw new Error(`${checkout} has no ${required}.
+Fix: pass ${option} a checkout of the ${repository} repository at main. If it is one, the path moved there: correct it in scripts/sync-schemas.ts and in the sparse-checkout of .github/workflows/maintenance-check-upstream-drift.yml.
+Not a fix: removing this check.`);
+  }
   return found;
 }
 
 function readMirrors(ciWorkflows: string, standards: string): readonly Mirror[] {
-  const sourceAdvice = "Pass --source a checkout of the ci-workflows repository.";
-  const schemas = requirePath(ciWorkflows, SCHEMAS_DIR, sourceAdvice);
-  requirePath(ciWorkflows, RESOLVER_SOURCE_DIR, sourceAdvice);
+  const schemas = requirePath(ciWorkflows, SCHEMAS_DIR, "--source", "ci-workflows");
+  requirePath(ciWorkflows, RESOLVER_SOURCE_DIR, "--source", "ci-workflows");
   const vocabulary = requirePath(
     standards,
     `${VOCABULARY_SOURCE_DIR}/${VOCABULARY_FILE}`,
-    "Pass --standards a checkout of the standards repository.",
+    "--standards",
+    "standards",
   );
   return [
     { target: SCHEMAS_DIR, repository: "ci-workflows", upstream: readTextFiles(schemas) },

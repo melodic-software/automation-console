@@ -54,7 +54,7 @@ test("checkMirrors fails on drift, names the file and the fix, and passes once t
   assert.equal(checkMirrors(root, mirrors), 0);
 });
 
-test("a --standards checkout without the vocabulary fails and names the option to correct", (t) => {
+test("a --standards checkout without the vocabulary fails and names both possible fixes", (t) => {
   const checkout = mkdtempSync(path.join(tmpdir(), "sync-schemas-"));
   t.after(() => rmSync(checkout, { recursive: true, force: true }));
   replaceFiles(
@@ -68,7 +68,10 @@ test("a --standards checkout without the vocabulary fails and names the option t
 
   assert.equal(main(["--check", "--source", checkout, "--standards", checkout]), 2);
   const [message] = stderr.mock.calls[0]?.arguments ?? [];
-  assert.match(String(message), /has no components\/.*vocabulary\.json\. Pass --standards/u);
+  assert.match(
+    String(message),
+    /has no components\/.*vocabulary\.json\.\nFix: pass --standards .* moved there: .*\nNot a fix: /u,
+  );
 });
 
 test("a wrong command line fails with the reason and the usage", (t) => {
