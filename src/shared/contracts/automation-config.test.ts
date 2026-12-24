@@ -143,11 +143,7 @@ test("loadAutomationConfig states a fix where the shared loader names none", () 
     [
       { execution: { mcpServers: [server] } },
       [
-        rewrite(
-          "execution.mcpServers[0].envSecretRefs",
-          "a list that names each item once",
-          "a list with 3 item(s)",
-        ),
+        "execution.mcpServers[0].envSecretRefs[2]: a value that is hidden because it may be a secret is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item",
         rewrite(
           "execution.mcpServers[0].envSecretRefs[0]",
           "the name of a secret in capital letters, such as API_TOKEN",
@@ -175,21 +171,25 @@ test("loadAutomationConfig never repeats a value that was put where a secret nam
   }
 });
 
-test("loadAutomationConfig never repeats a value that was put under secrets", () => {
+test("loadAutomationConfig never repeats a value from a place that may hold a secret", () => {
   const pasted = "pasted-value";
-  const hidden = "found a value that is hidden because it may be a secret";
-  for (const [at, secrets] of [
-    ["secrets", pasted],
-    ["secrets.provider", { provider: pasted }],
-    ["secrets.credentialModes", { credentialModes: pasted }],
-    ["secrets.credentialModes.openai", { credentialModes: { openai: pasted } }],
-    ["secrets.command", { command: pasted }],
-    ["secrets.envMapping", { envMapping: pasted }],
+  const hidden = "found a value that is hidden because it may be a secret. Fix: ";
+  const inServer = (setting: object) => ({ execution: { mcpServers: [setting] } });
+  for (const [at, config] of [
+    ["secrets", { secrets: pasted }],
+    ["secrets.provider", { secrets: { provider: pasted } }],
+    ["secrets.credentialModes", { secrets: { credentialModes: pasted } }],
+    ["secrets.credentialModes.openai", { secrets: { credentialModes: { openai: pasted } } }],
+    ["secrets.command", { secrets: { command: pasted } }],
+    ["secrets.envMapping", { secrets: { envMapping: pasted } }],
+    ["execution.mcpServers[0].url", inServer({ name: "a", transport: "http", url: pasted })],
+    ["execution.mcpServers[0].url", inServer({ transport: "http", url: pasted })],
+    ["execution.mcpServers[0].args", inServer({ name: "a", transport: "pipe", args: pasted })],
   ] as const) {
-    const reported = readRejections(() => loadAutomationConfig({ schemaVersion: 1, secrets }));
-    assert.equal(reported.length, 1, at);
-    assert.ok(reported[0]?.startsWith(`${at}: Expected `), reported[0]);
-    assert.ok(reported[0]?.includes(`, ${hidden}. Fix: `), reported[0]);
+    const reported = readRejections(() => loadAutomationConfig({ schemaVersion: 1, ...config }));
+    const line = reported.find((text) => text.startsWith(`${at}: `));
+    assert.ok(line?.includes(hidden), `${at}: ${reported.join()}`);
+    assert.doesNotMatch(reported.join(), new RegExp(pasted, "u"));
   }
 });
 

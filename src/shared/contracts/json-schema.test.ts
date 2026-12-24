@@ -13,6 +13,11 @@ for (const [schema, value, message] of [
   [{ const: 1 }, 2, rewrite("1", "2")],
   [{ enum: ["auto", "off"] }, "loud", rewrite("one of auto, off", '"loud"')],
   [{ pattern: "\\S" }, " ", rewrite("text with at least one character that is not a space", '" "')],
+  [
+    { pattern: "\\S", description: "Why it is so." },
+    " ",
+    rewrite("text with at least one character that is not a space", '" "'),
+  ],
   [{ pattern: "^b" }, "a", rewrite("text that the schema pattern ^b accepts", '"a"')],
   [{ pattern: "^b", description: "a word with b" }, "a", rewrite("a word with b", '"a"')],
   [
@@ -62,7 +67,9 @@ for (const [schema, value, message] of [
 ] as const) {
   test(`a value that breaks ${JSON.stringify(schema)} gets a message with its fix`, () => {
     assert.deepEqual(
-      findSchemaViolations(value, schema).map((violation) => violation.message),
+      findSchemaViolations({ setting: value }, { properties: { setting: schema } }).map(
+        (violation) => violation.message,
+      ),
       [message],
     );
   });

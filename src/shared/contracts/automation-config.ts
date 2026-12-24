@@ -12,7 +12,7 @@ import ratchetOverridesSchema from "#schemas/ratchet-overrides" with { type: "js
 import { isPlainObject } from "../guards.ts";
 import {
   findSchemaViolations,
-  mayHoldSecret,
+  formatPath,
   type SchemaPath,
   type SchemaViolation,
 } from "./json-schema.ts";
@@ -34,12 +34,6 @@ export const AUTOMATION_SCHEMA_FILES = {
 const isUnknownNestedKey = ({ kind, path }: SchemaViolation): boolean =>
   kind === "unknown-key" && path.length > 1;
 
-const formatPath = (path: SchemaPath): string =>
-  path
-    .map((key) => (typeof key === "number" ? `[${key}]` : `.${key}`))
-    .join("")
-    .replace(/^\./u, "") || "$";
-
 function readOwnValue(node: unknown, key: string | number): unknown {
   return typeof node === "object" && node !== null && Object.hasOwn(node, key)
     ? Reflect.get(node, key)
@@ -59,15 +53,14 @@ function omitKeys(raw: unknown, paths: readonly SchemaPath[]): unknown {
 const findConfigViolations = (raw: unknown): readonly SchemaViolation[] =>
   findSchemaViolations(raw, automationSchema, AUTOMATION_SCHEMA_FILES);
 
-const isSafeAdvice = ({ path, message }: Rejection): boolean =>
-  message.includes("Fix: ") && !mayHoldSecret(path.split(/[.[]/u));
+const statesFix = ({ message }: Rejection): boolean => message.includes("Fix: ");
 
 function findLoaderAdvice(raw: unknown, sourcePath: string): readonly Rejection[] {
   try {
     loadConfig({ raw, sourcePath });
     return [];
   } catch (error) {
-    return error instanceof ConfigValidationError ? error.rejections.filter(isSafeAdvice) : [];
+    return error instanceof ConfigValidationError ? error.rejections.filter(statesFix) : [];
   }
 }
 
