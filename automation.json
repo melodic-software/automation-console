@@ -4,11 +4,6 @@
   "workTracking": {
     "provider": "github-issues"
   },
-  "compute": {
-    "agentRunner": "ubuntu-24.04",
-    "controlRunner": "ubuntu-slim",
-    "tokenBrokerRunner": "ubuntu-slim"
-  },
   "checks": {
     "languages": ["typescript", "javascript", "markdown", "yaml"],
     "tools": [
