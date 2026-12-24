@@ -62,7 +62,7 @@ export function sendTerminalError(responder: Responder, error: unknown): void {
     });
     return;
   }
-  if (error instanceof RangeError) {
+  if (error instanceof RangeError || error instanceof URIError) {
     responder.sendError(400, "BAD_REQUEST", error.message);
     return;
   }

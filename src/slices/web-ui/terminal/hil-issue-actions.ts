@@ -130,7 +130,9 @@ function toGraphqlIssueListItem(item: unknown): GitHubIssueListItem | null {
   if (!isPlainObject(item) || typeof item.number !== "number") return null;
   const rawLabels =
     isPlainObject(item.labels) && Array.isArray(item.labels.nodes) ? item.labels.nodes : [];
-  const labels = rawLabels.map((l) => normalizeInventoryLabel(isPlainObject(l) ? l : {}));
+  const labels = rawLabels.map((l) =>
+    normalizeInventoryLabel(isPlainObject(l) ? { ...l, default: Boolean(l.isDefault) } : {}),
+  );
   const commentsObj = isPlainObject(item.comments) ? item.comments : null;
   const commentCount = typeof commentsObj?.totalCount === "number" ? commentsObj.totalCount : 0;
   return Object.freeze({

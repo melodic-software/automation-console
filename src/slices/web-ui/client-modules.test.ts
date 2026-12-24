@@ -785,3 +785,38 @@ test("overlays handles ac:overlay-open and ac:overlay-close events with inert ba
     assert.equal(triggerFocused, 1);
   });
 });
+
+test("the new session form disables its submit button until the create request settles", async () => {
+  await withFakePage(async ({ doc, win }) => {
+    const created: FakeNode[] = [];
+    Object.assign(doc, {
+      createElement: (tag: string) => {
+        const node = Object.assign(new FakeNode(tag), {
+          style: {},
+          contains: () => true,
+          prepend: () => void 0,
+        });
+        created.push(node);
+        return node;
+      },
+    });
+    Object.assign(win, { dispatchEvent: () => true });
+    let failRequest = (_err: Error): void => void 0;
+    Object.assign(globalThis, {
+      fetch: () =>
+        new Promise((_, reject) => {
+          failRequest = reject;
+        }),
+    });
+    const { openNewSessionModal } = await load("terminal-session-modal.js");
+    openNewSessionModal({ harnesses: [], pluginProfiles: [], csrf: "t", onCreated: () => void 0 });
+    const submit = created.find((n) => n.type === "submit");
+    const form = created.find((n) => n.tagName === "FORM");
+    assert.ok(submit && form);
+    (form.onsubmit as (ev: unknown) => void)({ preventDefault: () => void 0 });
+    assert.equal(submit.disabled, true);
+    failRequest(new Error("offline"));
+    await settle();
+    assert.equal(submit.disabled, false);
+  });
+});

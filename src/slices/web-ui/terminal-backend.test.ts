@@ -250,6 +250,10 @@ test("terminal-profile parses JSONC Windows Terminal settings and resolves allow
     assert.deepEqual(JSON.parse(stripJsonc(escapedUrlJsonc)), {
       commandline: 'cmd /k "start https://example.com"',
     });
+    assert.deepEqual(JSON.parse(stripJsonc('{ "name": "a \\", ]", "list": [1, ], }')), {
+      name: 'a ", ]',
+      list: [1],
+    });
 
     const provider = createTerminalProfileProvider({
       settingsPath,
@@ -636,6 +640,10 @@ test("TerminalSessionPort adapter preserves hostId/branch/category, clears null 
       itemUrl: "https://github.com/acme/web/pull/1",
     });
     assert.equal(patchedSafe?.itemUrl, "https://github.com/acme/web/pull/1");
+    assert.throws(
+      () => store.updateSession(safeSession.id, { category: 5 as unknown as string }),
+      RangeError,
+    );
     const patchedBad = store.updateSession(safeSession.id, {
       itemUrl: "data:text/html,hi",
     });

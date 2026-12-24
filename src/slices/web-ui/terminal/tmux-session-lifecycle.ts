@@ -18,8 +18,9 @@ export function resolveSpawnAdapterAndEnv(
   registry: HarnessRegistry,
   input: SpawnManagedSessionInput,
 ): { readonly adapter: HarnessAdapter; readonly environment: "wsl" | "windows" } {
-  const adapter = registry.getAdapter(input.harnessId || "shell");
-  if (!adapter) throw new RangeError(`Unknown harness "${input.harnessId ?? ""}"`);
+  const harnessId = sanitizeSessionStr(input.harnessId || "shell");
+  const adapter = registry.getAdapter(harnessId);
+  if (!adapter) throw new RangeError(`Unknown harness "${harnessId}"`);
   if (!adapter.available) {
     throw new Error(`Harness "${adapter.label}" is not installed on this host`);
   }
@@ -119,7 +120,8 @@ export function applySessionPatch(
   const nextTitle =
     patch.title === undefined ? cur.title : scrubSecretText(sanitizeSessionStr(patch.title, 100));
   if (!nextTitle) throw new RangeError("Session title must be a non-empty string");
-  const nextCat = patch.category === undefined ? cur.category : patch.category.trim().toLowerCase();
+  const nextCat =
+    patch.category === undefined ? cur.category : sanitizeSessionStr(patch.category).toLowerCase();
   if (!isAllowedSessionCategory(nextCat)) {
     throw new RangeError(`Invalid category "${patch.category}"`);
   }

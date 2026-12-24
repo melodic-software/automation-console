@@ -362,6 +362,16 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
       });
       assert.equal(badOpt.status, 400);
 
+      const badHarness = await postJson(server, "/api/sessions", { harnessId: 5, cwd: tmpDir });
+      assert.equal(badHarness.status, 400);
+      const badIdDelete = await fetch(`${server.url}/api/sessions/%ZZ`, {
+        method: "DELETE",
+        headers: { origin: server.url, "x-console-token": server.csrfToken },
+      });
+      assert.equal(badIdDelete.status, 400);
+      const badIdPark = await postJson(server, "/api/sessions/%ZZ/park", {});
+      assert.equal(badIdPark.status, 400);
+
       const capBlocked = await postJson(server, "/api/sessions", {
         harnessId: "shell",
         cwd: tmpDir,
