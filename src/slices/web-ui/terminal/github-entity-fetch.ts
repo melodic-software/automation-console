@@ -21,6 +21,10 @@ import {
   type AsyncResumeRequest,
   type CreatedGitHubIssue,
   type EntityActivityItem,
+  executeAsyncResumeComment,
+  executeCreateGitHubIssue,
+  executeJobRerun,
+  fetchGitHubIssuesListViaGh,
   type GitHubIssueListItem,
   type JobRerunRequest,
   normalizeEntityActivity,
@@ -344,4 +348,41 @@ export async function fetchGitHubJobViaGh(
   const workflowPath = typeof run.path === "string" ? run.path.trim() : "";
   if (!workflowPath) throw new Error(`Missing workflow path for run ${runId}`);
   return Object.freeze({ name, workflowName, workflowPath, runJobNames });
+}
+
+export type ResolvedEntityClient = Required<Omit<HilEntityClient, "fetchInventory">>;
+
+/** Fill each action an injected client leaves out with its `gh` CLI version. */
+export function resolveEntityClient(
+  injected: HilEntityClient | undefined,
+  execImpl: HilExecFileImpl,
+): ResolvedEntityClient {
+  return {
+    fetchPrEntity: (repo, num) =>
+      injected?.fetchPrEntity
+        ? injected.fetchPrEntity(repo, num)
+        : fetchGitHubEntityViaGh("pull_request", repo, num, execImpl),
+    fetchIssueEntity: (repo, num) =>
+      injected?.fetchIssueEntity
+        ? injected.fetchIssueEntity(repo, num)
+        : fetchGitHubEntityViaGh("issue", repo, num, execImpl),
+    fetchIssuesList: (repo, state) =>
+      injected?.fetchIssuesList
+        ? injected.fetchIssuesList(repo, state)
+        : fetchGitHubIssuesListViaGh(repo, state, execImpl),
+    createIssue: (params) =>
+      injected?.createIssue
+        ? injected.createIssue(params)
+        : executeCreateGitHubIssue({ ...params, execImpl }),
+    fetchJobDetails: (repo, jobId) =>
+      injected?.fetchJobDetails
+        ? injected.fetchJobDetails(repo, jobId)
+        : fetchGitHubJobViaGh(repo, jobId, execImpl),
+    rerunJob: (params) =>
+      injected?.rerunJob ? injected.rerunJob(params) : executeJobRerun({ ...params, execImpl }),
+    postAsyncResume: (params) =>
+      injected?.postAsyncResume
+        ? injected.postAsyncResume(params)
+        : executeAsyncResumeComment({ ...params, execImpl }),
+  };
 }

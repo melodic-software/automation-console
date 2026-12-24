@@ -14,13 +14,17 @@ const TONE_COLOR_VAR: Readonly<Record<MetricTone, string>> = Object.freeze({
 const FNV_1A_OFFSET_BASIS = 0x811c9dc5;
 const FNV_1A_PRIME = 0x01000193;
 
-export function svgStableId(prefix: string, seed: string): string {
+export function fnv1a32(input: string): number {
   let hash = FNV_1A_OFFSET_BASIS;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash ^= seed.charCodeAt(i);
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
     hash = Math.imul(hash, FNV_1A_PRIME);
   }
-  return `${prefix}-${(hash >>> 0).toString(36)}`;
+  return hash >>> 0;
+}
+
+export function svgStableId(prefix: string, seed: string): string {
+  return `${prefix}-${fnv1a32(seed).toString(36)}`;
 }
 
 export function clamp01(value: number): number {
