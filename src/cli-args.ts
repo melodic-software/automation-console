@@ -1,14 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import {
-  compactObject,
-  describeUnreadableFile,
-  isPlainObject,
-  parseBoundedInt,
-  parseJsonFileText,
-} from "./shared/guards.ts";
-import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
+import { compactObject, parseBoundedInt } from "./shared/guards.ts";
+import type { MonitoredRepoConfig } from "./shared/types.ts";
 import { PACKAGE_VERSION } from "./shared/version.ts";
 
 export const VERSION = PACKAGE_VERSION;
@@ -248,50 +241,5 @@ export function hasAnyLiveScopeTarget(
     Boolean(input.users?.length) ||
     Boolean(input.enterprises?.length) ||
     input.configuredRepos.length > 0
-  );
-}
-
-export function readFileOption(option: string, label: string, filePath: string): string {
-  if (!existsSync(filePath)) throw new Error(`${label} not found: ${filePath}`);
-  try {
-    return readFileSync(filePath, "utf8");
-  } catch (error) {
-    throw new Error(describeUnreadableFile(`${label} ${filePath}`, option, error));
-  }
-}
-
-function isRepoSnapshot(entry: unknown): entry is RepoSnapshotInput {
-  return (
-    isPlainObject(entry) &&
-    typeof entry.owner === "string" &&
-    typeof entry.repo === "string" &&
-    Array.isArray(entry.prs)
-  );
-}
-
-export function requireRepoSnapshots(
-  file: string,
-  entries: readonly unknown[],
-): RepoSnapshotInput[] {
-  const broken = entries.findIndex((entry) => !isRepoSnapshot(entry));
-  if (broken !== -1) {
-    throw new Error(
-      `${file} has no repository snapshot at [${broken}]. Fix: write that entry as an object with the texts "owner" and "repo" and the list "prs", as fixtures/demo-snapshot.json does. Not a fix: placeholder values`,
-    );
-  }
-  return entries.filter(isRepoSnapshot);
-}
-
-export function loadSnapshotFile(snapshotPath: string | undefined): RepoSnapshotInput[] {
-  if (!snapshotPath) return [];
-  const file = `snapshot file ${snapshotPath}`;
-  const parsed = parseJsonFileText(
-    file,
-    readFileOption("--snapshot", "snapshot file", snapshotPath),
-  );
-  const entries = isPlainObject(parsed) ? parsed.repositories : parsed;
-  if (Array.isArray(entries)) return requireRepoSnapshots(file, entries);
-  throw new Error(
-    `${file} has no list of repository snapshots. Fix: write the list as the whole file or under "repositories", as fixtures/demo-snapshot.json does. Not a fix: an empty list`,
   );
 }

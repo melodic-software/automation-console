@@ -247,7 +247,7 @@ export async function collectDaemonTelemetryRecords(params: {
 }): Promise<readonly Record<string, unknown>[]> {
   const fileTelemetryRecords =
     params.telemetryFile && existsSync(params.telemetryFile)
-      ? await readJsonlRecords<Record<string, unknown>>(params.telemetryFile)
+      ? await readJsonlRecords(params.telemetryFile)
       : [];
   if (!params.enableLiveTelemetry) {
     return filterRecordsSince(fileTelemetryRecords, params.sinceCutoffMs);

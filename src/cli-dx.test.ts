@@ -85,6 +85,7 @@ test("a file option that cannot be used is reported by path with a fix, without 
   try {
     const file = path.join(dir, "given.json");
     const snapshot = { owner: "acme", repo: "web", prs: [] };
+    const pr = { number: 1, headSha: "abc" };
     for (const [command, option, rawText, start] of [
       ["status", "--snapshot", null, `Cannot read snapshot file ${dir}: EISDIR`],
       ["dashboard", "--input", null, `Cannot read input file ${dir}: EISDIR`],
@@ -109,6 +110,31 @@ test("a file option that cannot be used is reported by path with a fix, without 
         '{"repositories": [null]}',
         `input file ${file} has no repository snapshot at [0]`,
       ],
+      [
+        "dashboard",
+        "--input",
+        "[null]",
+        `input file ${file} has no repository snapshot, KPI rollup or telemetry record at [0]`,
+      ],
+      [
+        "dashboard",
+        "--input",
+        JSON.stringify([null, snapshot]),
+        `input file ${file} has no repository snapshot at [0]`,
+      ],
+      ["dashboard", "--input", '"zq81"', `input file ${file} holds no known dashboard input`],
+      [
+        "status",
+        "--snapshot",
+        JSON.stringify([snapshot, { ...snapshot, prs: [pr, { number: "zq81" }] }]),
+        `snapshot file ${file} has an unusable pull request at [1].prs[1]`,
+      ],
+      [
+        "dashboard",
+        "--input",
+        JSON.stringify([{ ...snapshot, prs: [null, null] }]),
+        `input file ${file} has an unusable pull request at [0].prs[0]`,
+      ],
       ["dashboard", "--input", '\n{"a": zq81}', `input file ${file} is not valid JSON`],
       [
         "dashboard",
@@ -123,6 +149,13 @@ test("a file option that cannot be used is reported by path with a fix, without 
         `input file ${file} is not valid JSON at line 3`,
       ],
       [
+        "dashboard",
+        "--input",
+        '{"kind": "x"}\nnull\n',
+        `input file ${file} has no JSON object at line 2`,
+      ],
+      ["trace", "--telemetry", '"zq81"\n', `telemetry file ${file} has no JSON object at line 1`],
+      [
         "trace",
         "--telemetry",
         '{"kind": "x"}\n\n{"a": zq81}\n',
@@ -135,6 +168,22 @@ test("a file option that cannot be used is reported by path with a fix, without 
       assert.match(message, /\. Fix: .+\. Not a fix: /u);
       assert.doesNotMatch(message, /zq81/u);
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a --snapshot file may list several pull requests in the form that GitHub returns", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-raw-prs-"));
+  try {
+    const file = path.join(dir, "snapshot.json");
+    const prs = [
+      { number: 7, headRefOid: "abc", draft: true },
+      { number: 8, headRefOid: "def", mergeable: "MERGEABLE" },
+    ];
+    writeFileSync(file, JSON.stringify([{ owner: "acme", repo: "web", prs }]), "utf8");
+    const { stdout } = await runCli(["status", "--snapshot", file, "--json"]);
+    assert.deepEqual(JSON.parse(stdout).repositories[0].draftPrNumbers, [7]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -361,7 +410,7 @@ test("DX-07: unrecognized --input JSON object fails fast and parseSettingsForm e
     writeFileSync(badPath, JSON.stringify({ hello: "world" }), "utf8");
     await assert.rejects(
       () => runCli(["dashboard", "--input", badPath]),
-      /unsupported JSON object in --input file/u,
+      /holds no known dashboard input/u,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

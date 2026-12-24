@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { type CollectionConfig, hasAnyLiveScopeTarget, loadSnapshotFile } from "./cli-args.ts";
+import { type CollectionConfig, hasAnyLiveScopeTarget } from "./cli-args.ts";
 import {
   buildSnapshotReports,
   loadDashboardInputPayload,
@@ -20,6 +20,7 @@ import {
   type StartLiveMonitorServerOptions,
   startLiveMonitorServer,
 } from "./cli-serve.ts";
+import { loadSnapshotFile } from "./cli-snapshot-file.ts";
 import { compactObject } from "./shared/guards.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type {
