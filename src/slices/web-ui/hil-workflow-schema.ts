@@ -39,7 +39,10 @@ const VALID_INPUT_TYPES = new Set(["string", "boolean", "choice", "environment",
 const BLOCKED_RERUN_JOB_RE =
   /(?<![a-z])(?:re|pre|post)?(?:deploy|deploys|deployed|deploying|deployment|deployments|publish|publishes|published|publishing|publisher|release|releases|released|releasing|releaser|goreleaser|migrate|migrates|migrated|migrating|migration|migrations|terraform|rollout|rollouts|rollback|rollbacks|promote|promotes|promoted|promoting|production|prod|apply|upgrade|upgrades|helm)(?![a-z])/iu;
 
-const ON_KEY_RE = /^(?:"on"|'on'|on)\s*:/u;
+const ON_KEY_RE = /^(["']?)on\1\s*:/u;
+const DISPATCH_KEY_RE = /^(["']?)workflow_dispatch\1\s*:/u;
+const INPUTS_KEY_RE = /^(["']?)inputs\1\s*:/u;
+const INPUT_NAME_RE = /^(["']?)([A-Za-z0-9._-]+)\1\s*:/u;
 
 const TRIGGER_PRIORITY: Readonly<Record<WorkflowTriggerKind, number>> = Object.freeze({
   "pr-gate": 1,
@@ -155,10 +158,10 @@ function parseInputKvLine(
   end: number,
   clean: string,
 ): { readonly readingOptions: boolean; readonly nextIndex: number } {
-  const kv = /^([a-z0-9_-]+)\s*:\s*(.*)$/iu.exec(clean.trim());
-  if (!kv?.[1]) return { readingOptions: false, nextIndex: i };
-  const prop = kv[1].toLowerCase();
-  const rawVal = (kv[2] ?? "").trim();
+  const kv = /^(["']?)([a-z0-9_-]+)\1\s*:\s*(.*)$/iu.exec(clean.trim());
+  if (!kv?.[2]) return { readingOptions: false, nextIndex: i };
+  const prop = kv[2].toLowerCase();
+  const rawVal = (kv[3] ?? "").trim();
   if (/^[|>][+-]?\d*$/u.test(rawVal)) {
     const scalar = readBlockScalar(lines, i + 1, end, indentOf(clean));
     if (prop === "description") acc.description = scalar.text;
@@ -204,9 +207,9 @@ export function parseWorkflowDispatchInputs(
   const lines = yamlText.split(/\r?\n/u);
   const onBlock = findBlock(lines, ON_KEY_RE, 0, lines.length);
   if (!onBlock) return Object.freeze([]);
-  const dispatchBlock = findBlock(lines, /^workflow_dispatch\s*:/u, onBlock.start, onBlock.end);
+  const dispatchBlock = findBlock(lines, DISPATCH_KEY_RE, onBlock.start, onBlock.end);
   if (!dispatchBlock) return Object.freeze([]);
-  const inputsBlock = findBlock(lines, /^inputs\s*:/u, dispatchBlock.start, dispatchBlock.end);
+  const inputsBlock = findBlock(lines, INPUTS_KEY_RE, dispatchBlock.start, dispatchBlock.end);
   if (!inputsBlock) return Object.freeze([]);
 
   let itemIndent: number | null = null;
@@ -217,11 +220,11 @@ export function parseWorkflowDispatchInputs(
     const ind = indentOf(clean);
     if (itemIndent === null) itemIndent = ind;
     if (ind !== itemIndent) continue;
-    const match = /^([A-Za-z0-9._-]+)\s*:/u.exec(clean.trim());
-    if (!match?.[1]) continue;
+    const name = INPUT_NAME_RE.exec(clean.trim())?.[2];
+    if (!name) continue;
     const prev = spans.at(-1);
     if (prev) prev.end = i;
-    spans.push({ name: match[1], start: i + 1, end: inputsBlock.end });
+    spans.push({ name, start: i + 1, end: inputsBlock.end });
   }
   return Object.freeze(spans.map((s) => parseSingleInput(s.name, lines, s.start, s.end)));
 }

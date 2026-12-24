@@ -1,4 +1,4 @@
-import { escapeRegexLiteral, isPlainObject, tryParseJson } from "./guards.ts";
+import { escapeRegexLiteral, isPlainObject, ownValue, tryParseJson } from "./guards.ts";
 import { errPortResult, okPortResult, type PortResult } from "./ports/index.ts";
 import { readTrimmedStr } from "./telemetry-usage.ts";
 
@@ -170,7 +170,7 @@ export function normalizeWorkStatus(raw: string | null | undefined): WorkStatus 
     .trim()
     .toLowerCase()
     .replace(/[\s_]+/gu, "-");
-  return STATUS_ALIASES[normalized] ?? null;
+  return ownValue(STATUS_ALIASES, normalized) ?? null;
 }
 
 /** Execute a deterministic FSM transition for a dossier Work status and command. */
