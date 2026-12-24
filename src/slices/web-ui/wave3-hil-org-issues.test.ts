@@ -5,10 +5,12 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { createAuditLogger } from "./audit-log.ts";
+import { sortChecksBySeverity } from "./client/entity-sections.js";
 import { resolveHilAccess } from "./hil-validators.ts";
 import { startDashboardServer } from "./index.ts";
 import { defaultExecGh } from "./terminal/github-entity-fetch.ts";
 import {
+  executeAsyncResumeComment,
   executeCreateGitHubIssue,
   fetchGitHubIssuesListViaGh,
   normalizeEntityActivity,
@@ -299,4 +301,78 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
       e.message.includes("real-gh-stderr-detail") &&
       !e.message.includes("SECRET_SHOULD_NOT_APPEAR"),
   );
+
+  await assert.rejects(
+    executeCreateGitHubIssue({
+      repository: "acme/web",
+      title: "Timeout test",
+      body: "Body",
+      labels: [],
+      execImpl: async () => {
+        throw Object.assign(new Error("timed out"), { killed: true, signal: "SIGTERM" });
+      },
+    }),
+    /gh issue create timed out; the write may have completed on GitHub—verify before retrying/u,
+  );
+  await assert.rejects(
+    executeAsyncResumeComment({
+      repository: "acme/web",
+      targetKind: "issue",
+      targetNumber: 12,
+      decision: "approve",
+      commentBody: "ok",
+      execImpl: async () => {
+        throw Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+      },
+    }),
+    /gh comment timed out; the write may have completed on GitHub—verify before retrying/u,
+  );
+});
+
+test("Wave 3 client behavioral contracts: check severity sorting and terminal-session-modal asset", async () => {
+  const sorted = sortChecksBySeverity([
+    { name: "skip-1", conclusion: "SKIPPED" },
+    { name: "pass-1", conclusion: "SUCCESS" },
+    { name: "pend-1", status: "IN_PROGRESS", conclusion: null },
+    { name: "fail-1", conclusion: "FAILURE" },
+    { name: "cancel-1", conclusion: "CANCELLED" },
+    { name: "stale-1", conclusion: "STALE" },
+    { name: "unknown-1", conclusion: "UNEXPECTED_TERMINAL" },
+    { name: "skip-2", conclusion: "NEUTRAL" },
+    { name: "err-1", conclusion: "TIMED_OUT" },
+  ]);
+  assert.deepEqual(
+    sorted.map((c) => c.name),
+    ["fail-1", "cancel-1", "stale-1", "unknown-1", "err-1", "pend-1", "pass-1", "skip-1", "skip-2"],
+  );
+
+  const server = await startDashboardServer({
+    host: "127.0.0.1",
+    port: 0,
+    getSnapshot: () => emptySnapshot("2026-12-24T09:00:00.000Z"),
+  });
+  try {
+    const res = await fetch(`${server.url}/app/terminal-session-modal.js`);
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    assert.match(body, /export function openNewSessionModal/u);
+    assert.match(body, /ac-modal-actions/u);
+
+    const helpersRes = await fetch(`${server.url}/app/terminal-workspace-helpers.js`);
+    assert.equal(helpersRes.status, 200);
+    const helpersBody = await helpersRes.text();
+    assert.match(helpersBody, /ac:overlay-open/u);
+    assert.match(helpersBody, /ac:overlay-close/u);
+
+    const sectionsRes = await fetch(`${server.url}/app/entity-sections.js`);
+    assert.equal(sectionsRes.status, 200);
+    assert.match(await sectionsRes.text(), /export function sortChecksBySeverity/u);
+
+    const issueModalsRes = await fetch(`${server.url}/app/entity-issue-modals.js`);
+    assert.equal(issueModalsRes.status, 200);
+    const issueModalsBody = await issueModalsRes.text();
+    assert.match(issueModalsBody, /iss\.commentCount === 1 \? "comment" : "comments"/u);
+  } finally {
+    await server.close();
+  }
 });

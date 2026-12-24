@@ -54,7 +54,7 @@ export const REPORT_LAYER_CSS = `
     border-spacing: 0;
   }
   .report-doc th, .report-doc td {
-    padding: var(--row-py) var(--space-3);
+    padding: var(--row-py) var(--space-2);
     text-align: start;
     border-block-end: var(--border-w) solid var(--border-hairline);
     font-size: var(--text-sm);
@@ -69,6 +69,8 @@ export const REPORT_LAYER_CSS = `
     font-weight: var(--fw-semibold);
     text-transform: uppercase;
     letter-spacing: 0.03em;
+    white-space: normal;
+    line-height: 1.25;
     border-block-end: var(--border-w) solid var(--border);
   }
   .report-doc tbody th[scope="row"] {

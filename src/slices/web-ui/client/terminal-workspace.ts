@@ -1,3 +1,4 @@
+import { openNewSessionModal } from "./terminal-session-modal.js";
 import {
   apiJson,
   closeActivePopover,
@@ -7,9 +8,7 @@ import {
   loadAssetsAndFonts,
   mk,
   mkBtn,
-  mkSel,
   mountInspectorActions,
-  openModalShell,
   openPopover,
   showInlineError,
   tryRun,
@@ -184,45 +183,18 @@ function createWorkspaceController() {
     resizeObs.observe(stage);
   };
 
-  const openNewModal = () => {
-    const form = mk("form", "ac-term-modal-form");
-    const backdrop = openModalShell(form);
-    const hSel = mkSel(harnesses.filter((x) => x.available).map((h) => [h.id, h.label]));
-    const eSel = mkSel([
-      ["wsl", "WSL"],
-      ["windows", "Windows"],
-    ]);
-    const pSel = mkSel([
-      ["", "Default plugin profile"],
-      ...pluginProfiles.map((p) => [p.id, p.id] as const),
-    ]);
-    const cwdIn = Object.assign(mk("input"), { placeholder: "Workspace directory" });
-    const titleIn = Object.assign(mk("input"), { placeholder: "Optional session title" });
-    const details = mk("details", "ac-term-options-details");
-    details.append(mk("summary", "", "Startup options & details"), titleIn);
-    const go = Object.assign(mk("button", "btn btn-primary", "Start terminal"), { type: "submit" });
-    const cancel = mkBtn("Cancel", "btn btn-ghost", () => backdrop.remove());
-    form.append(mk("h3", "", "New terminal session"), hSel, eSel, pSel, cwdIn, details, cancel, go);
-    form.onsubmit = (ev) => {
-      ev.preventDefault();
-      const body = {
-        harnessId: hSel.value || "shell",
-        environment: eSel.value || "wsl",
-        ...(pSel.value ? { profileId: pSel.value } : {}),
-        ...(cwdIn.value.trim() ? { cwd: cwdIn.value.trim() } : {}),
-        ...(titleIn.value.trim() ? { title: titleIn.value.trim() } : {}),
-      };
-      void apiJson<{ session: SessionRec }>("/api/sessions", "POST", body, csrf)
-        .then((res) => {
-          backdrop.remove();
-          bannerText = "";
-          clearDetached();
-          activeId = res.session.id;
-          return reload();
-        })
-        .catch((e: unknown) => showInlineError(form, errMsg(e)));
-    };
-  };
+  const openNewModal = () =>
+    openNewSessionModal({
+      harnesses,
+      pluginProfiles,
+      csrf,
+      onCreated: (sid) => {
+        bannerText = "";
+        clearDetached();
+        activeId = sid || null;
+        return reload();
+      },
+    });
 
   const buildHistoryPopover = (anchor: HTMLElement, historyItems: readonly SessionRec[]) => {
     const pop = openPopover(anchor, []);

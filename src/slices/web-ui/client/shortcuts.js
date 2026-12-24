@@ -96,7 +96,12 @@ function handleKeydown(ev) {
     disarmChord();
     return;
   }
-  if ((document.querySelector("dialog[open]") || hasModalOverlay()) && ev.key !== "?") return;
+  if (
+    (document.querySelector("dialog[open]") || hasModalOverlay()) &&
+    (ev.key !== "?" || !isOverlayOpen("shortcuts"))
+  ) {
+    return;
+  }
 
   const key = ev.key;
   if (chordTimer !== null) {

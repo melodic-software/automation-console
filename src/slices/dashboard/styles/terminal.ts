@@ -236,6 +236,44 @@ export const TERMINAL_CSS = `
     color: var(--text-primary);
     font-size: var(--text-xs);
   }
+  .ac-browse-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .ac-browse-controls select {
+    min-height: 2.15rem;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-sm);
+    border: var(--border-w) solid var(--edge);
+    background: var(--bg);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+  .ac-browse-controls select:first-child { flex: 1 1 16rem; min-width: 0; }
+  .ac-issue-row-head {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .ac-issue-row-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    color: var(--text-primary);
+  }
+  .ac-issue-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: none;
+    white-space: nowrap;
+  }
   .ac-check-row {
     display: flex;
     align-items: center;

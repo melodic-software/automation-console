@@ -100,12 +100,29 @@ export const TABLES_CSS = `
     white-space: nowrap;
     font-variant-numeric: tabular-nums lining-nums;
   }
+  .matrix.counts thead th {
+    white-space: normal;
+    line-height: 1.25;
+    vertical-align: bottom;
+  }
   .matrix.counts th, .matrix.counts td {
-    padding: var(--row-py) var(--space-2);
+    padding: var(--row-py) 0.45rem;
   }
   .matrix.counts th:first-child, .matrix.counts td:first-child { padding-inline-start: var(--space-3); }
   .matrix.counts th:last-child, .matrix.counts td:last-child { padding-inline-end: var(--space-3); }
-  .matrix.counts td[data-label="Notes"] { min-width: 7.5rem; white-space: normal; }
+  .matrix.counts .repo-cell a {
+    display: inline-block;
+    max-width: 13.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+  .matrix.counts td[data-label="Notes"] { min-width: 6.5rem; white-space: normal; }
+  @media (max-width: 84rem) {
+    .matrix th, .matrix td { padding-inline: var(--space-2); }
+    .matrix.counts .repo-cell a { max-width: 10.5rem; }
+    .repo-badge { max-width: 11.5rem; overflow: hidden; text-overflow: ellipsis; }
+  }
   .repo-cell {
     white-space: nowrap;
     font-weight: var(--fw-medium);
@@ -252,7 +269,8 @@ export const TABLES_CSS = `
   }
 
   @container workspace (max-width: 44rem) {
-    .table-shell { overflow-x: visible; background-image: none; }
+    .table-shell { overflow-x: clip; background-image: none; }
+    .matrix { display: block; width: 100%; }
     .matrix thead {
       position: absolute;
       width: 1px;
@@ -264,6 +282,7 @@ export const TABLES_CSS = `
     .matrix tbody tr {
       display: grid;
       gap: var(--space-2);
+      min-width: 0;
       padding: var(--space-3);
       border: var(--border-w) solid var(--border);
       border-radius: var(--radius-sm);
@@ -271,18 +290,39 @@ export const TABLES_CSS = `
     }
     .matrix tbody th[scope="row"] {
       display: block;
+      min-width: 0;
       padding: 0 0 var(--space-2);
       border-block-end: var(--border-w) solid var(--border);
       font-weight: var(--fw-semibold);
+      white-space: normal;
+    }
+    .matrix tbody th[scope="row"] .repo-cell-inner {
+      flex-wrap: wrap;
+      max-width: 100%;
     }
     .matrix tbody td {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: var(--space-3);
+      gap: var(--space-1) var(--space-3);
+      min-width: 0;
       padding: var(--space-1) 0;
       border: 0;
       text-align: end;
+    }
+    .matrix tbody td.item-cell {
+      flex-direction: column;
+      align-items: flex-start;
+      text-align: start;
+      gap: var(--space-1);
+    }
+    .matrix tbody td.item-cell .item-meta-line { max-width: 100%; }
+    .matrix tbody td.signal-cell .signal-cell-inner {
+      align-items: flex-end;
+      text-align: end;
+      min-width: 0;
+      max-width: 100%;
     }
     .matrix tbody td::before {
       content: attr(data-label);

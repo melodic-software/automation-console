@@ -4,6 +4,7 @@ import {
   isSafeHttpUrl,
   mk,
   mkBtn,
+  mkField,
   mkSel,
   openModalShell,
   showInlineError,
@@ -157,12 +158,6 @@ export async function openNewIssueModal(preferredRepo = "") {
   });
   actions.append(cancelBtn, submitBtn);
 
-  const lRepo = mk("label", "", "Repository");
-  lRepo.appendChild(repoSel);
-  const lTitle = mk("label", "", "Title");
-  lTitle.appendChild(titleIn);
-  const lBody = mk("label", "", "Description");
-  lBody.appendChild(bodyIn);
   const lLabels = mk("div", "stack-sm");
   lLabels.append(mk("span", "insp-label", "Labels (click to toggle)"), labelBox);
 
@@ -176,7 +171,13 @@ export async function openNewIssueModal(preferredRepo = "") {
       ),
     );
   }
-  form.append(lRepo, lTitle, lBody, lLabels, actions);
+  form.append(
+    mkField("Repository", repoSel),
+    mkField("Title", titleIn),
+    mkField("Description", bodyIn),
+    lLabels,
+    actions,
+  );
   form.onsubmit = (ev) => {
     ev.preventDefault();
     if (!repoSel.value) {
@@ -221,8 +222,8 @@ export async function openNewIssueModal(preferredRepo = "") {
 /** @param {string} repo @param {any} iss @param {HTMLElement} backdrop */
 function renderIssueListRow(repo, iss, backdrop) {
   const row = mk("div", "ac-activity-item");
-  const top = mk("div", "between");
-  const btns = mk("div", "flex-row");
+  const top = mk("div", "ac-issue-row-head");
+  const btns = mk("div", "ac-issue-row-actions");
   btns.appendChild(
     mkBtn("Inspect", "btn btn-secondary btn-sm", () => {
       backdrop.remove();
@@ -239,11 +240,12 @@ function renderIssueListRow(repo, iss, backdrop) {
       }),
     );
   }
-  top.append(mk("strong", "", `#${iss.number} ${iss.title}`), btns);
+  top.append(mk("strong", "ac-issue-row-title", `#${iss.number} ${iss.title}`), btns);
   const meta = mk("div", "badge-strip");
   meta.appendChild(mk("span", "meta-chip", `@${iss.author}`));
   if (iss.commentCount > 0) {
-    meta.appendChild(mk("span", "meta-chip", `${iss.commentCount} comments`));
+    const commentWord = iss.commentCount === 1 ? "comment" : "comments";
+    meta.appendChild(mk("span", "meta-chip", `${iss.commentCount} ${commentWord}`));
   }
   for (const l of (iss.labels ?? []).slice(0, 5)) {
     meta.appendChild(mk("span", "badge badge-neutral", l.name));
@@ -303,7 +305,7 @@ export async function openBrowseIssuesModal(preferredRepo = "") {
     backdrop.remove();
     void openNewIssueModal(repoSel.value);
   });
-  const controls = mk("div", "flex-row");
+  const controls = mk("div", "ac-browse-controls");
   controls.append(repoSel, stateSel, newBtn);
   const list = mk("div", "ac-activity-list");
   let loadSeq = 0;

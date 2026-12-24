@@ -241,29 +241,38 @@ async function fetchRestCommitStatuses(params: CollectLiveStatusChecksParams): P
   return { rawStatuses, combinedState };
 }
 
+async function mergeRestStatusesWithFallback(
+  params: CollectLiveStatusChecksParams,
+  combined: LiveCheckEntry[],
+): Promise<string | null> {
+  const { rollupSignals, onIncompleteChecks } = params;
+  try {
+    const rest = await fetchRestCommitStatuses(params);
+    appendNormalizedRestStatuses(rest.rawStatuses, combined);
+    return rest.combinedState;
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (rollupSignals.hasHeadContexts) {
+      onIncompleteChecks("Only 100 commit status contexts observed");
+      combined.push(...rollupSignals.headStatusContexts);
+      return null;
+    }
+    if (msg.includes("HTTP 404")) return null;
+    throw error;
+  }
+}
+
 export async function mergeCommitStatusChecks(
   params: CollectLiveStatusChecksParams,
 ): Promise<LiveCheckEntry[]> {
-  const { existingChecks, rollupSignals, onIncompleteChecks } = params;
+  const { existingChecks, rollupSignals } = params;
   const combined: LiveCheckEntry[] = [...existingChecks];
   let restCombinedState: string | null = null;
 
-  if (rollupSignals.hasHeadContexts) {
-    if (rollupSignals.headContextsTruncated) {
-      onIncompleteChecks("Only 100 commit status contexts observed");
-    }
+  if (rollupSignals.hasHeadContexts && !rollupSignals.headContextsTruncated) {
     combined.push(...rollupSignals.headStatusContexts);
   } else {
-    try {
-      const rest = await fetchRestCommitStatuses(params);
-      restCombinedState = rest.combinedState;
-      appendNormalizedRestStatuses(rest.rawStatuses, combined);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (!msg.includes("HTTP 404")) {
-        throw error;
-      }
-    }
+    restCombinedState = await mergeRestStatusesWithFallback(params, combined);
   }
 
   applyRollupStateFallback(combined, rollupSignals.headRollupState ?? restCombinedState);

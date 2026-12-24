@@ -19,12 +19,17 @@ export interface MonitorFragmentResult {
   readonly repo: string;
 }
 
+const BUDGET_RESERVE_MSG_RE = /GitHub API budget reserve:/iu;
+const RESERVE_GAP_REASON_RE = /budget reserve|REST fallback/iu;
+
 function summarizePartialReasons(
   partial: readonly Model["snapshot"]["status"]["repositories"][number][],
+  inReserve: boolean,
 ): string {
   const counts = new Map<string, number>();
   for (const repo of partial) {
     for (const gap of repo.gaps ?? []) {
+      if (inReserve && RESERVE_GAP_REASON_RE.test(gap.reason)) continue;
       counts.set(gap.reason, (counts.get(gap.reason) ?? 0) + 1);
     }
   }
@@ -33,8 +38,6 @@ function summarizePartialReasons(
   const [reason, count] = top;
   return count > 1 ? `${reason} (${count} PRs)` : reason;
 }
-
-const BUDGET_RESERVE_MSG_RE = /GitHub API budget reserve:/iu;
 
 function buildIncompleteWarning(vm: Model, q: Query): string {
   const inReserve = vm.collection?.state === "budget-reserve";
@@ -47,7 +50,8 @@ function buildIncompleteWarning(vm: Model, q: Query): string {
   const partial = vm.snapshot.status.repositories.filter(
     (r) =>
       (!q.repo || q.repo === r.repository) &&
-      (r.stale || (r.gaps?.some((g) => !inReserve || !/budget reserve/iu.test(g.reason)) ?? false)),
+      (r.stale ||
+        (r.gaps?.some((g) => !inReserve || !RESERVE_GAP_REASON_RE.test(g.reason)) ?? false)),
   );
   if (errors.length === 0 && partial.length === 0) return "";
   const incompleteRepos = [
@@ -63,7 +67,7 @@ function buildIncompleteWarning(vm: Model, q: Query): string {
       .slice(0, 2)
       .map((r) => esc(shortName(vm, r)))
       .join(", ");
-    const reason = esc(summarizePartialReasons(partial));
+    const reason = esc(summarizePartialReasons(partial, inReserve));
     return `<p class="warning warning-partial">Partial data · ${names}${extra} (${reason}). <a href="${target(q, "health-waste", { tab: "collection" })}">Inspect collection</a></p>`;
   }
   return `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${extra}. Counts may be partial or stale. <a href="${target(q, "health-waste", { tab: "collection" })}">Inspect collection</a></p>`;

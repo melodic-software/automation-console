@@ -364,6 +364,16 @@ export function initOverlays() {
   initialized = true;
   window.addEventListener("keydown", handleOverlayKeydown, true);
   document.addEventListener("click", handleBackdropClick);
+  window.addEventListener("ac:overlay-open", (ev) => {
+    if (!(ev instanceof CustomEvent) || !ev.detail) return;
+    ev.preventDefault();
+    openOverlay(ev.detail);
+  });
+  window.addEventListener("ac:overlay-close", (ev) => {
+    if (!(ev instanceof CustomEvent) || !ev.detail?.id) return;
+    ev.preventDefault();
+    closeOverlay(ev.detail.id, ev.detail.options ?? {});
+  });
   for (const dialog of document.querySelectorAll("dialog.modal")) {
     dialog.addEventListener("cancel", (ev) => {
       const match = overlayStack.find((item) => item.el === dialog);

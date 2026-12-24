@@ -5,6 +5,7 @@ import {
   openNewIssueModal,
   showEntityToast,
 } from "./entity-issue-modals.js";
+import { renderLiveEntityContent, syncInspectorLabelStrip } from "./entity-sections.js";
 import { apiJson, errMsg, mk, mkBtn, mkSel } from "./terminal-workspace-helpers.js";
 
 /** @type {Map<string, Set<string>>} */
@@ -13,87 +14,6 @@ const hydratedEntityLabels = new Map();
 /** @param {string} repo @param {string} kind @param {number} num */
 function entityCacheKey(repo, kind, num) {
   return `${repo}#${kind === "issue" ? "issue" : "pr"}:${num}`;
-}
-
-/** @param {readonly any[]} labels */
-function syncInspectorLabelStrip(labels) {
-  const strip = document.getElementById("inspector-label-strip");
-  if (!strip) return;
-  strip.replaceChildren();
-  if (labels.length === 0) {
-    strip.appendChild(mk("span", "muted", "No labels applied."));
-    return;
-  }
-  for (const l of labels) {
-    const name = typeof l === "string" ? l : String(l?.name ?? "");
-    if (name) strip.appendChild(mk("span", "badge badge-neutral", name));
-  }
-}
-
-/** @param {readonly any[]} checks */
-function buildChecksSection(checks) {
-  const chkSec = mk("section", "insp-section");
-  chkSec.appendChild(mk("span", "insp-label", `Checks (${checks.length})`));
-  const list = mk("div", "stack-sm");
-  for (const c of checks.slice(0, 12)) {
-    const name = String(c.name || c.context || "Check");
-    const status = String(c.conclusion || c.status || c.state || "pending").toLowerCase();
-    const row = mk("div", "ac-check-row");
-    row.append(mk("span", "", name), mk("span", "meta-chip", status));
-    list.appendChild(row);
-  }
-  chkSec.appendChild(list);
-  return chkSec;
-}
-
-/** @param {readonly any[]} activity */
-function buildActivitySection(activity) {
-  const actSec = mk("section", "insp-section");
-  actSec.appendChild(mk("span", "insp-label", `Activity (${activity.length})`));
-  if (activity.length === 0) {
-    actSec.appendChild(mk("p", "muted", "No comments or reviews recorded yet."));
-    return actSec;
-  }
-  const list = mk("div", "ac-activity-list");
-  for (const item of activity.slice(-15)) {
-    const card = mk("div", "ac-activity-item");
-    const head = mk("div", "ac-activity-head");
-    const who = item.state ? `@${item.author} · ${item.state}` : `@${item.author}`;
-    const when = item.createdAt ? new Date(item.createdAt).toLocaleString() : "";
-    head.append(mk("strong", "", who), mk("span", "", when));
-    card.appendChild(head);
-    if (item.body) card.appendChild(mk("div", "ac-activity-body", item.body.slice(0, 600)));
-    list.appendChild(card);
-  }
-  actSec.appendChild(list);
-  return actSec;
-}
-
-/** @param {HTMLElement} root @param {any} entity */
-function renderLiveEntityContent(root, entity) {
-  const sheetTitle = document.querySelector("#item-inspector-sheet .inspector-sheet-title");
-  if (sheetTitle && entity.title) sheetTitle.textContent = entity.title;
-  if (Array.isArray(entity.labels)) syncInspectorLabelStrip(entity.labels);
-
-  root.replaceChildren();
-  const metaRow = mk("div", "badge-strip");
-  if (entity.state) metaRow.appendChild(mk("span", "badge badge-info", String(entity.state)));
-  if (entity.author) metaRow.appendChild(mk("span", "meta-chip", `@${entity.author}`));
-  if (entity.workStatus) metaRow.appendChild(mk("span", "badge badge-warn", entity.workStatus));
-  root.appendChild(metaRow);
-
-  if (typeof entity.body === "string" && entity.body.trim()) {
-    const descSec = mk("section", "insp-section");
-    descSec.append(
-      mk("span", "insp-label", "Description"),
-      mk("div", "ac-entity-prose", entity.body.trim()),
-    );
-    root.appendChild(descSec);
-  }
-
-  const checks = Array.isArray(entity.checks) ? entity.checks : [];
-  if (checks.length > 0) root.appendChild(buildChecksSection(checks));
-  root.appendChild(buildActivitySection(Array.isArray(entity.activity) ? entity.activity : []));
 }
 
 /** @param {HTMLElement} root */
@@ -142,6 +62,51 @@ async function ensureActiveEntityLabels(repo, kind, num) {
   return names;
 }
 
+/** @param {any} label @param {{ repo: string; kind: "issue" | "pull_request"; num: number; csrf: string; activeSet: Set<string>; panel: HTMLElement }} ctx */
+function createSignalLabelChip(label, ctx) {
+  const chip = mkBtn(label.name, "ac-label-chip", () => {
+    const pressed = chip.getAttribute("aria-pressed") === "true";
+    const action = pressed ? "remove-label" : "add-label";
+    chip.disabled = true;
+    void apiJson(
+      "/api/hil/signal",
+      "POST",
+      {
+        repository: ctx.repo,
+        targetKind: ctx.kind,
+        targetNumber: ctx.num,
+        action,
+        label: label.name,
+      },
+      ctx.csrf,
+    )
+      .then(() => {
+        chip.setAttribute("aria-pressed", String(!pressed));
+        if (pressed) ctx.activeSet.delete(label.name);
+        else ctx.activeSet.add(label.name);
+        if (ctx.panel.isConnected) syncInspectorLabelStrip(Array.from(ctx.activeSet));
+        showEntityToast(`${pressed ? "Removed" : "Applied"} label "${label.name}".`, "ok");
+      })
+      .catch((err) => showEntityToast(`Label update failed: ${errMsg(err)}`, "danger"))
+      .finally(() => {
+        chip.disabled = false;
+      });
+  });
+  chip.setAttribute("aria-pressed", String(ctx.activeSet.has(label.name)));
+  if (label.description) chip.title = `${label.role}: ${label.description}`;
+  return chip;
+}
+
+/** @param {any} inv @param {readonly any[]} policies @param {string} kind */
+function resolveAllowedLabels(inv, policies, kind) {
+  const invByName = new Map(
+    (Array.isArray(inv?.labels) ? inv.labels : []).map((/** @type {any} */ l) => [l.name, l]),
+  );
+  return policies
+    .filter((p) => Array.isArray(p.allowedTargets) && p.allowedTargets.includes(kind))
+    .map((p) => invByName.get(p.name) ?? { name: p.name, role: "hil-signal", description: "" });
+}
+
 /** @param {HTMLElement} trigger */
 async function toggleLabelPicker(trigger) {
   const panel = document.getElementById("label-picker-panel");
@@ -152,7 +117,9 @@ async function toggleLabelPicker(trigger) {
   }
   const repo = trigger.dataset.itemRepo ?? "";
   const num = Number(trigger.dataset.itemNumber || "0");
-  const kind = trigger.dataset.itemKind === "issue" ? "issue" : "pull_request";
+  const kind = /** @type {"issue" | "pull_request"} */ (
+    trigger.dataset.itemKind === "issue" ? "issue" : "pull_request"
+  );
   if (!repo || num <= 0) {
     showEntityToast("Select a specific PR or issue to manage labels.", "warn");
     return;
@@ -165,51 +132,20 @@ async function toggleLabelPicker(trigger) {
       ensureActiveEntityLabels(repo, kind, num),
       getRepoInventory(repo).catch(() => ({ labels: [] })),
     ]);
-    const wrap = mk("div", "chip-group");
-    const invByName = new Map(
-      (Array.isArray(inv?.labels) ? inv.labels : []).map((/** @type {any} */ l) => [l.name, l]),
-    );
-    const policies = Array.isArray(allowedLabelsByRepo[repo]) ? allowedLabelsByRepo[repo] : [];
-    const allowedLabels = policies
-      .filter((p) => Array.isArray(p.allowedTargets) && p.allowedTargets.includes(kind))
-      .map((p) => invByName.get(p.name) ?? { name: p.name, role: "hil-signal", description: "" });
+    if (!panel.isConnected || panel.hidden) return;
+    const allowedLabels = resolveAllowedLabels(inv, allowedLabelsByRepo[repo] ?? [], kind);
     if (allowedLabels.length === 0) {
       panel.replaceChildren(
         mk("p", "muted", "No HIL-allowed labels configured for this target type."),
       );
       return;
     }
-    for (const l of allowedLabels) {
-      const isOn = activeSet.has(l.name);
-      const chip = mkBtn(l.name, "ac-label-chip", () => {
-        const pressed = chip.getAttribute("aria-pressed") === "true";
-        const action = pressed ? "remove-label" : "add-label";
-        chip.disabled = true;
-        void apiJson(
-          "/api/hil/signal",
-          "POST",
-          { repository: repo, targetKind: kind, targetNumber: num, action, label: l.name },
-          csrf,
-        )
-          .then(() => {
-            chip.setAttribute("aria-pressed", String(!pressed));
-            if (pressed) activeSet.delete(l.name);
-            else activeSet.add(l.name);
-            syncInspectorLabelStrip(Array.from(activeSet));
-            showEntityToast(`${pressed ? "Removed" : "Applied"} label "${l.name}".`, "ok");
-          })
-          .catch((err) => showEntityToast(`Label update failed: ${errMsg(err)}`, "danger"))
-          .finally(() => {
-            chip.disabled = false;
-          });
-      });
-      chip.setAttribute("aria-pressed", String(isOn));
-      if (l.description) chip.title = `${l.role}: ${l.description}`;
-      wrap.appendChild(chip);
-    }
+    const wrap = mk("div", "chip-group");
+    const ctx = { repo, kind, num, csrf, activeSet, panel };
+    for (const l of allowedLabels) wrap.appendChild(createSignalLabelChip(l, ctx));
     panel.replaceChildren(wrap);
   } catch (e) {
-    panel.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
+    if (panel.isConnected) panel.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
   }
 }
 
@@ -254,6 +190,7 @@ async function toggleWorkflowPicker(trigger) {
   try {
     const { csrf, allowedWorkflowsByRepo } = await ensureEntitySession();
     const inv = await getRepoInventory(repo);
+    if (!panel.isConnected || panel.hidden) return;
     const allowSet = Array.isArray(allowedWorkflowsByRepo[repo])
       ? new Set(allowedWorkflowsByRepo[repo])
       : null;
@@ -317,7 +254,7 @@ async function toggleWorkflowPicker(trigger) {
     });
     panel.replaceChildren(sel, refIn, extraWrap, runBtn);
   } catch (e) {
-    panel.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
+    if (panel.isConnected) panel.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
   }
 }
 

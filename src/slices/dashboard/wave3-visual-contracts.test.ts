@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { buildDashboardViewModel, buildMonitorStylesheet, renderMonitor } from "./index.ts";
 import { issueCount } from "./repos-view.ts";
+import { REPORT_LAYER_CSS } from "./styles/report.ts";
 
 function makeMinimalSnapshot(overrides: Record<string, unknown> = {}) {
   return {
@@ -170,4 +171,34 @@ test("Wave 3 inspector sheet resolves any PR number and issue-#N target cleanly"
   ];
   assert.equal(issueCount({ openReadyIssues: 0, gaps: carriedGap } as never), "0 (cached)");
   assert.equal(issueCount({ openReadyIssues: 3, gaps: carriedGap } as never), "3 (cached)");
+});
+
+test("Wave 3 audit polish: Fleet Matrix truncation, 390px mobile card layout, report headers, and mixed reserve gaps", () => {
+  const css = buildMonitorStylesheet();
+  assert.match(css, /\.matrix\.counts\s+thead\s+th\s*\{[^}]*white-space:\s*normal;/u);
+  assert.match(css, /\.matrix\.counts\s+\.repo-cell\s+a\s*\{[^}]*text-overflow:\s*ellipsis;/u);
+  assert.match(css, /\.table-shell\s*\{\s*overflow-x:\s*clip;/u);
+  assert.match(css, /\.matrix\s*\{\s*display:\s*block;\s*width:\s*100%;\s*\}/u);
+  assert.match(css, /\.matrix\s+tbody\s+td\.item-cell\s*\{[^}]*flex-direction:\s*column;/u);
+  assert.match(css, /\.ac-issue-row-head\s*\{[^}]*flex-wrap:\s*nowrap;/u);
+  assert.match(css, /\.ac-browse-controls\s*\{/u);
+
+  assert.match(REPORT_LAYER_CSS, /\.report-doc\s+thead\s+th\s*\{[^}]*white-space:\s*normal;/u);
+
+  const snap = makeMinimalSnapshot();
+  (snap.status.repositories[0] as Record<string, unknown>).gaps = [
+    { source: "Issues", reason: "Issue signals carried forward during GitHub API budget reserve" },
+    { source: "Threads", reason: "Review threads unavailable · REST fallback" },
+    { source: "Checks", reason: "Only 300 check runs observed" },
+  ];
+  const vm = buildDashboardViewModel(snap as never);
+  const html = renderMonitor(vm, new URLSearchParams("view=health-waste"), {
+    liveConsole: true,
+    hilEnabled: true,
+  });
+  assert.match(html, /title="acme\/service"/u);
+  assert.match(html, /Main branch\u00a0↓/u);
+  assert.match(html, /Partial data · service \(Only 300 check runs observed\)/u);
+  assert.doesNotMatch(html, /Partial data · service \(Issue signals carried forward/u);
+  assert.doesNotMatch(html, /Partial data · service \(Review threads unavailable/u);
 });
