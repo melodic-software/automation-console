@@ -1,5 +1,4 @@
 import { computePercentile } from "../../shared/kpi-rollup.ts";
-import { selectPerfBudgetEvents } from "../../shared/perf-budget-dedupe.ts";
 import { readNonNegNum, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import { RUNNER_QUEUE_WAIT_THRESHOLD_MS } from "../../shared/thresholds.ts";
 import type { PerfBudgetOffender, RunnerQueueWaitSummary } from "../../shared/types.ts";
@@ -143,7 +142,7 @@ function selectFairTopOffenders(
 }
 
 export function extractPerfBudgetOffenders(
-  events: readonly Record<string, unknown>[],
+  perfBudgetEvents: readonly Record<string, unknown>[],
   defaultBudgetMs: number,
   webBaseUrl?: string,
 ): {
@@ -153,7 +152,7 @@ export function extractPerfBudgetOffenders(
   const candidates: PerfBudgetOffender[] = [];
   const breachRepos = new Set<string>();
 
-  for (const ev of selectPerfBudgetEvents(events)) {
+  for (const ev of perfBudgetEvents) {
     const candidate = toPerfOffenderCandidate(ev, defaultBudgetMs, webBaseUrl);
     if (!candidate) continue;
     if (candidate.repository !== "unknown") {

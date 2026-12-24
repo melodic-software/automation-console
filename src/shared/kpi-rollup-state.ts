@@ -2,7 +2,6 @@ import { createDevExAccumulator } from "./kpi-devex-accumulator.ts";
 import { readNonNegFinite } from "./kpi-devex-evals.ts";
 import { createSpendBreakdownAccumulator } from "./kpi-spend-accumulator.ts";
 import type { KpiRunnerBillingSummary, KpiRunnerOsBilling } from "./kpi-types.ts";
-import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
 import { isSubscriptionIncludedCost } from "./telemetry-entity.ts";
 import { readCleanId } from "./telemetry-reconciler-merge.ts";
 import { asObj, readUsageFromSources } from "./telemetry-usage.ts";
@@ -333,10 +332,10 @@ export function recordAuxiliaryEvent(state: RollupState, ev: Record<string, unkn
 
 export function recordPerfBudgets(
   state: RollupState,
-  normalizedEvents: readonly Record<string, unknown>[],
+  perfBudgetEvents: readonly Record<string, unknown>[],
   perfBudgetMs: number,
 ): void {
-  for (const ev of selectPerfBudgetEvents(normalizedEvents)) {
+  for (const ev of perfBudgetEvents) {
     const kind = typeof ev.kind === "string" ? ev.kind : "";
     if (kind === "perf-check") {
       const duration = nonNegNum(ev.durationMs);

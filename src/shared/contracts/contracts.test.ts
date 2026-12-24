@@ -456,3 +456,51 @@ test("parseCanonicalTranscriptEvent keeps error details and rejects a fractional
     BoundaryParseError,
   );
 });
+
+test("parseLifecycleEvent rejects a traceparent that W3C Trace Context calls invalid", () => {
+  const traceId = "a".repeat(32);
+  const spanId = "b".repeat(16);
+  const parse = (traceparent: string) =>
+    parseLifecycleEvent({
+      schemaVersion: 1,
+      eventId: "evt-trace",
+      eventType: "stage.completed",
+      timestamp: "2026-12-23T00:00:00Z",
+      traceparent,
+      repository: "acme/app",
+      stage: "code-review",
+      status: "completed",
+      runRef: { id: "1", url: "https://example.com/runs/1", runner: "ubuntu-24.04", attempt: 1 },
+      deepLinks: [],
+      dispatchMetadata: {},
+    });
+  const valid = `00-${traceId}-${spanId}-01`;
+
+  assert.equal(parse(valid).traceparent, valid);
+  assert.throws(() => parse(`ff-${traceId}-${spanId}-01`), BoundaryParseError);
+  assert.throws(() => parse(`00-${"0".repeat(32)}-${spanId}-01`), BoundaryParseError);
+  assert.throws(() => parse(`00-${traceId}-${"0".repeat(16)}-01`), BoundaryParseError);
+  assert.throws(() => parse(valid.toUpperCase()), BoundaryParseError);
+});
+
+test("parseCanonicalTranscriptEvent accepts null metrics and rejects non-numeric ones", () => {
+  const parse = (fields: Record<string, unknown>) =>
+    parseCanonicalTranscriptEvent({
+      schemaVersion: 1,
+      sequence: 1,
+      timestamp: "2026-12-23T00:00:00Z",
+      kind: "session.result",
+      harness: "claude-code",
+      ...fields,
+    });
+  const accepted = parse({ costUsd: null, durationMs: 1200 });
+
+  assert.equal(accepted.costUsd, null);
+  assert.equal(accepted.durationMs, 1200);
+  assert.throws(() => parse({ costUsd: "abc" }), BoundaryParseError);
+  assert.throws(() => parse({ durationMs: {} }), BoundaryParseError);
+  assert.throws(
+    () => parse({ rateLimit: { window: "5h", status: "throttled", utilization: "high" } }),
+    BoundaryParseError,
+  );
+});

@@ -1,4 +1,4 @@
-import { compactObject } from "../guards.ts";
+import { compactObject, isPlainObject } from "../guards.ts";
 import {
   CANONICAL_TRANSCRIPT_KINDS,
   HARNESS_IDS,
@@ -8,38 +8,39 @@ import {
 } from "./domain-values.ts";
 import {
   failParse,
-  isRecord,
+  optEnum,
+  optNullableNumber,
+  optNullableString,
+  optParsed,
+  optString,
   parseChangeRef,
   parseDeepLinks,
   parseRunRef,
+  parseTraceparent,
   parseUsageCounts,
   parseWorkItemRef,
   reqEnum,
   reqInt,
   reqStr,
-  TRACEPARENT_RE,
 } from "./telemetry-record-helpers.ts";
-import { parseAgentExecutionResult } from "./telemetry-run-result.ts";
 import type { CanonicalTranscriptEvent, LifecycleEvent } from "./telemetry-types.ts";
-
-export { parseAgentExecutionResult };
 
 const ROLES = new Set(["system", "user", "assistant", "tool"]);
 
 export function parseLifecycleEvent(raw: unknown): LifecycleEvent {
   const b = "lifecycle-event";
-  if (!isRecord(raw)) failParse(b, "payload", "expected object");
+  if (!isPlainObject(raw)) failParse(b, "payload", "expected object");
   if (raw.schemaVersion !== 1) failParse(b, "schemaVersion", "expected 1");
   const traceparent = reqStr(raw, "traceparent", b);
-  if (!TRACEPARENT_RE.test(traceparent)) {
+  if (parseTraceparent(traceparent)?.traceparent !== traceparent) {
     failParse(b, "traceparent", "expected W3C traceparent");
   }
-  if (!isRecord(raw.dispatchMetadata)) {
+  if (!isPlainObject(raw.dispatchMetadata)) {
     failParse(b, "dispatchMetadata", "expected object");
   }
   let humanActionRequired: LifecycleEvent["humanActionRequired"];
   if (raw.humanActionRequired !== undefined) {
-    if (!isRecord(raw.humanActionRequired)) {
+    if (!isPlainObject(raw.humanActionRequired)) {
       failParse(b, "humanActionRequired", "expected object");
     }
     const tier = raw.humanActionRequired.tier;
@@ -75,10 +76,12 @@ export function parseLifecycleEvent(raw: unknown): LifecycleEvent {
     repository: reqStr(raw, "repository", b),
     stage: reqStr(raw, "stage", b),
     status: reqEnum(raw.status, LIFECYCLE_EVENT_STATUSES, b, "status"),
-    ...(raw.workItemRef === undefined ? {} : { workItemRef: parseWorkItemRef(raw.workItemRef, b) }),
-    ...(raw.changeRef === undefined ? {} : { changeRef: parseChangeRef(raw.changeRef, b) }),
+    ...compactObject({
+      workItemRef: optParsed(raw.workItemRef, parseWorkItemRef, b),
+      changeRef: optParsed(raw.changeRef, parseChangeRef, b),
+    }),
     runRef: parseRunRef(raw.runRef, b),
-    ...(humanActionRequired === undefined ? {} : { humanActionRequired }),
+    ...compactObject({ humanActionRequired }),
     deepLinks: parseDeepLinks(raw.deepLinks, b, "deepLinks"),
     dispatchMetadata: Object.freeze({ ...raw.dispatchMetadata }),
   });
@@ -86,7 +89,7 @@ export function parseLifecycleEvent(raw: unknown): LifecycleEvent {
 
 function parseTranscriptError(raw: unknown, boundary: string): CanonicalTranscriptEvent["error"] {
   if (raw === undefined) return undefined;
-  if (!isRecord(raw)) failParse(boundary, "error", "expected object");
+  if (!isPlainObject(raw)) failParse(boundary, "error", "expected object");
   if (raw.code !== undefined && typeof raw.code !== "string") {
     failParse(boundary, "error.code", "expected string");
   }
@@ -99,11 +102,7 @@ function parseTranscriptError(raw: unknown, boundary: string): CanonicalTranscri
   if (raw.message !== undefined && typeof raw.message !== "string") {
     failParse(boundary, "error.message", "expected string");
   }
-  return Object.freeze({
-    ...(raw.code === undefined ? {} : { code: raw.code }),
-    ...(raw.status === undefined ? {} : { status: raw.status }),
-    ...(raw.message === undefined ? {} : { message: raw.message }),
-  });
+  return Object.freeze(compactObject({ code: raw.code, status: raw.status, message: raw.message }));
 }
 
 function parseTranscriptRateLimit(
@@ -111,57 +110,42 @@ function parseTranscriptRateLimit(
   boundary: string,
 ): CanonicalTranscriptEvent["rateLimit"] {
   if (raw === undefined) return undefined;
-  if (!isRecord(raw)) failParse(boundary, "rateLimit", "expected object");
+  if (!isPlainObject(raw)) failParse(boundary, "rateLimit", "expected object");
   return Object.freeze({
     window: reqStr(raw, "window", boundary),
     status: reqStr(raw, "status", boundary),
-    ...(raw.utilization === undefined
-      ? {}
-      : { utilization: raw.utilization === null ? null : Number(raw.utilization) }),
-    ...(raw.resetsAt === undefined
-      ? {}
-      : { resetsAt: raw.resetsAt === null ? null : String(raw.resetsAt) }),
+    ...compactObject({
+      utilization: optNullableNumber(raw.utilization, boundary, "rateLimit.utilization"),
+      resetsAt: optNullableString(raw.resetsAt),
+    }),
   });
 }
 
-function readOptionalNullableNumber(raw: unknown): number | null | undefined {
-  if (raw === undefined) return undefined;
-  return raw === null ? null : Number(raw);
-}
-
-function readOptionalTranscriptFields(raw: Record<string, unknown>) {
+function readOptionalTranscriptFields(raw: Record<string, unknown>, boundary: string) {
   return compactObject({
     role: raw.role as CanonicalTranscriptEvent["role"] | undefined,
     turn: typeof raw.turn === "number" ? raw.turn : undefined,
-    messageId: typeof raw.messageId === "string" ? raw.messageId : undefined,
-    parentToolUseId:
-      raw.parentToolUseId === undefined
-        ? undefined
-        : raw.parentToolUseId === null
-          ? null
-          : String(raw.parentToolUseId),
-    model: typeof raw.model === "string" ? raw.model : undefined,
-    toolName: typeof raw.toolName === "string" ? raw.toolName : undefined,
-    toolUseId: typeof raw.toolUseId === "string" ? raw.toolUseId : undefined,
-    text: typeof raw.text === "string" ? raw.text : undefined,
+    messageId: optString(raw.messageId),
+    parentToolUseId: optNullableString(raw.parentToolUseId),
+    model: optString(raw.model),
+    toolName: optString(raw.toolName),
+    toolUseId: optString(raw.toolUseId),
+    text: optString(raw.text),
     isError: typeof raw.isError === "boolean" ? raw.isError : undefined,
-    costUsd: readOptionalNullableNumber(raw.costUsd),
-    durationMs: readOptionalNullableNumber(raw.durationMs),
+    costUsd: optNullableNumber(raw.costUsd, boundary, "costUsd"),
+    durationMs: optNullableNumber(raw.durationMs, boundary, "durationMs"),
   });
 }
 
 export function parseCanonicalTranscriptEvent(raw: unknown): CanonicalTranscriptEvent {
   const b = "canonical-transcript";
-  if (!isRecord(raw)) failParse(b, "payload", "expected object");
+  if (!isPlainObject(raw)) failParse(b, "payload", "expected object");
   if (raw.schemaVersion !== 1) failParse(b, "schemaVersion", "expected 1");
   if (raw.role !== undefined && (typeof raw.role !== "string" || !ROLES.has(raw.role))) {
     failParse(b, "role", "invalid transcript role");
   }
-  const usage = raw.usage === undefined ? undefined : parseUsageCounts(raw.usage, b);
-  const stopReason =
-    raw.stopReason === undefined
-      ? undefined
-      : reqEnum(raw.stopReason, STOP_REASONS, b, "stopReason");
+  const usage = optParsed(raw.usage, parseUsageCounts, b);
+  const stopReason = optEnum(raw.stopReason, STOP_REASONS, b, "stopReason");
   const error = parseTranscriptError(raw.error, b);
   const rateLimit = parseTranscriptRateLimit(raw.rateLimit, b);
   return Object.freeze({
@@ -170,7 +154,7 @@ export function parseCanonicalTranscriptEvent(raw: unknown): CanonicalTranscript
     timestamp: reqStr(raw, "timestamp", b),
     kind: reqEnum(raw.kind, CANONICAL_TRANSCRIPT_KINDS, b, "kind"),
     harness: reqEnum(raw.harness, HARNESS_IDS, b, "harness"),
-    ...readOptionalTranscriptFields(raw),
+    ...readOptionalTranscriptFields(raw, b),
     ...compactObject({ error, stopReason, usage, rateLimit }),
   });
 }

@@ -324,3 +324,17 @@ test("computeKpiRollup ignores failed silent-revert canary runs without positive
   );
   assert.equal(withPositiveFindings.postMergeRevert.silentReverts, 3);
 });
+
+test("computeKpiRollup counts a repeated silent-revert event once when its ids are numbers", () => {
+  const silentReverts = (...ids: Record<string, unknown>[]) =>
+    computeKpiRollup(
+      ids.map((id) => ({ kind: "silent-revert", repository: "acme/api", ...id })),
+      { generatedAt: "2026-12-23T10:00:00Z" },
+    ).postMergeRevert.silentReverts;
+
+  assert.equal(silentReverts({ prNumber: 7 }, { prNumber: 7 }), 1);
+  assert.equal(silentReverts({ runId: 9001 }, { runId: 9001 }), 1);
+  assert.equal(silentReverts({ runId: 9001, prNumber: 7 }, { runId: 9001, prNumber: 7 }), 1);
+  assert.equal(silentReverts({ runId: 9001, prNumber: 7 }, { runId: 9001, prNumber: 8 }), 2);
+  assert.equal(silentReverts({ repository: 101, runId: 9 }, { repository: 102, runId: 9 }), 2);
+});
