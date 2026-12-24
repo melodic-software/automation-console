@@ -31,8 +31,6 @@ export const AUTOMATION_SCHEMA_FILES = {
   "./ratchet-overrides.schema.json": ratchetOverridesSchema,
 };
 
-const EXCLUSION_KEYS = Object.keys(automationSchema.$defs.staticAnalysisExclusion.properties);
-
 const isUnknownExclusionKey = ({ kind, path }: SchemaViolation): boolean =>
   kind === "unknown-key" && path.at(-3) === "exclude";
 
@@ -76,13 +74,6 @@ const isWithin = (inner: string, outer: string): boolean =>
 
 function toRejection(violation: SchemaViolation, loaderAdvice: readonly Rejection[]): Rejection {
   const { kind, message } = violation;
-  if (isUnknownExclusionKey(violation)) {
-    return {
-      path: formatPath(violation.path),
-      message: `Unknown key "${violation.path.at(-1)}" in an exclude entry, which takes ${EXCLUSION_KEYS.join(", ")}. Fix: correct its spelling, delete it if it means none of these, or run schemas:sync in automation-console if ci-workflows already has it. Not a fix: deleting a misspelled "rule", because the entry then leaves out the files for every rule`,
-      code: kind,
-    };
-  }
   const judged = formatPath(
     kind === "broken-combination" ? violation.path.slice(0, -1) : violation.path,
   );

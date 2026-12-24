@@ -264,14 +264,13 @@ const excludeFromRuff = (entry: object) => ({
 
 test("loadAutomationConfig refuses an unknown key in an exclusion instead of leaving out every rule", () => {
   const reason = `false-positive: pytest needs assert: ${LINK}`;
+  const raw = excludeFromRuff({ glob: "tests/**", rul: "S101", reason });
+  const reported = readRejections(() => loadAutomationConfig(raw));
   assert.deepEqual(
-    readRejections(() =>
-      loadAutomationConfig(excludeFromRuff({ glob: "tests/**", rul: "S101", reason })),
-    ),
-    [
-      'checks.staticAnalysis.tools.ruff.exclude[0].rul: Unknown key "rul" in an exclude entry, which takes glob, rule, reason. Fix: correct its spelling, delete it if it means none of these, or run schemas:sync in automation-console if ci-workflows already has it. Not a fix: deleting a misspelled "rule", because the entry then leaves out the files for every rule',
-    ],
+    reported,
+    readRejections(() => loadConfig({ raw, sourcePath: DEFAULT_CONFIG_PATH })),
   );
+  assert.match(reported.join(), /exclude\[0\]\.rul: Unknown exclude key "rul"\. Fix: /u);
 });
 
 test("loadAutomationConfig asks for a category and a link only when an exclusion names a rule", () => {
