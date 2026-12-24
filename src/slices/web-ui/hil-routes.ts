@@ -48,6 +48,7 @@ export interface HilHandlerContext {
   readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
   readonly hil?: HilRouteOptions | undefined;
   readonly getRepoConventions?: (() => readonly RepoConventionSummary[]) | undefined;
+  readonly onRepoMutated?: ((repository: string) => void) | undefined;
 }
 function readConventions(ctx: HilHandlerContext): readonly RepoConventionSummary[] {
   return ctx.getRepoConventions?.() ?? ctx.hil?.getRepoConventions?.() ?? [];

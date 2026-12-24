@@ -49,6 +49,7 @@ function carryForwardPriorPassingCi(
 
 export interface CollectRepoSnapshotsBatchInput {
   readonly targets: readonly MonitoredRepoConfig[];
+  readonly activeTargets?: readonly MonitoredRepoConfig[];
   readonly client: GitHubEtagClient;
   readonly observedAt: string;
   readonly concurrency: number;
@@ -113,7 +114,7 @@ function applyBatchOutcome(
 export async function collectRepoSnapshotsBatch(
   input: CollectRepoSnapshotsBatchInput,
 ): Promise<RepoSnapshotInput[]> {
-  pruneRemovedRepos(input.targets, input.snapshotByRepo);
+  pruneRemovedRepos(input.activeTargets ?? input.targets, input.snapshotByRepo);
   const outcomes = await runWithConcurrency(
     input.targets,
     input.concurrency,

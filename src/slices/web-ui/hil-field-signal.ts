@@ -63,6 +63,7 @@ export function sendHilJsonError(
 
 interface HilResponseContext {
   readonly hil?: HilRouteOptions | undefined;
+  readonly onRepoMutated?: ((repository: string) => void) | undefined;
   readonly sseHub: {
     readonly publishEvent: (
       ev: ReturnType<typeof buildSignalLifecycleEvent>,
@@ -97,6 +98,7 @@ export function publishHilResponse(
   fields: Record<string, unknown>,
 ): void {
   const published = ctx.sseHub.publishEvent(event);
+  if (typeof fields.repository === "string") ctx.onRepoMutated?.(fields.repository);
   ctx.sendJson(
     statusCode,
     scrubSecrets({ schemaVersion: 1, ok: true, ...fields, event: published?.data ?? event }),

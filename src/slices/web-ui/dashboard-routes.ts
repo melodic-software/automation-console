@@ -58,6 +58,7 @@ export interface DashboardServerRuntime {
   readonly renderOptions?: AutomationDashboardOptions | undefined;
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
   readonly triggerRefresh?: (() => void) | undefined;
+  readonly triggerRepoRefresh?: ((repository: string) => void) | undefined;
   readonly fetchRunJobs?: FetchRunJobs | undefined;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
@@ -124,6 +125,7 @@ function buildHilCtx(ctx: RouteRequestContext) {
     sseHub: rt.sseHub,
     hil: resolveRuntimeHil(rt),
     getRepoConventions: () => rt.getSnapshot().repoConventions ?? [],
+    onRepoMutated: rt.triggerRepoRefresh,
     sendJson: (code: number, payload: Record<string, unknown>) => {
       responder.logIfError(code, payload);
       responder.sendJson(code, payload);
@@ -173,6 +175,7 @@ function dispatchTerminalOrEntity(ctx: RouteRequestContext, method: string, url:
     hil: resolveRuntimeHil(rt),
     entityClient: rt.hilEntityClient,
     getRepoConventions: () => rt.getSnapshot().repoConventions ?? [],
+    onRepoMutated: rt.triggerRepoRefresh,
     auditLog: rt.auditLog,
   });
 }

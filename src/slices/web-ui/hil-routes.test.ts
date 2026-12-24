@@ -25,6 +25,7 @@ import { createSseEventHub } from "./sse-events.ts";
 function startHilTestServer(
   hil?: HilRouteOptions,
   getRepoConventions?: () => readonly RepoConventionSummary[],
+  onRepoMutated?: (repository: string) => void,
 ) {
   const csrfToken = generateBootCsrfToken();
   const sseHub = createSseEventHub({ heartbeatIntervalMs: 0 });
@@ -44,7 +45,7 @@ function startHilTestServer(
       });
       res.end(JSON.stringify(payload));
     };
-    const ctx = { port, csrfToken, sseHub, hil, getRepoConventions, sendJson };
+    const ctx = { port, csrfToken, sseHub, hil, getRepoConventions, onRepoMutated, sendJson };
     if (route === "GET /api/session") {
       handleSessionGet(req, ctx);
       return;
@@ -684,4 +685,40 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
   } as never);
   assert.equal(runs.get("5551")?.recordedAt, "2026-12-19T08:00:00Z");
   assert.equal(runs.get("5552")?.recordedAt, null);
+});
+
+test("HIL dispatch and signal invoke onRepoMutated only on accepted mutations", async () => {
+  const mutated: string[] = [];
+  const execFileImpl: HilExecFileImpl = async () => ({ stdout: "", stderr: "" });
+  const srv = await startHilTestServer(
+    { allowedRepositories: ["acme/web"], execFileImpl },
+    undefined,
+    (repo) => mutated.push(repo),
+  );
+  try {
+    const session = await (await fetch(`${srv.url}/api/session`)).json();
+    const denied = await postHil(srv, "dispatch", session.csrfToken, {
+      repository: "other/repo",
+      workflow: "explore.yml",
+    });
+    assert.equal(denied.status, 403);
+    assert.deepEqual(mutated, []);
+
+    const okDispatch = await postHil(srv, "dispatch", session.csrfToken, {
+      repository: "acme/web",
+      workflow: "explore.yml",
+    });
+    assert.equal(okDispatch.status, 202);
+    const okSignal = await postHil(srv, "signal", session.csrfToken, {
+      repository: "acme/web",
+      targetKind: "pull_request",
+      targetNumber: 10,
+      action: "add-label",
+      label: "do-not-merge",
+    });
+    assert.equal(okSignal.status, 200);
+    assert.deepEqual(mutated, ["acme/web", "acme/web"]);
+  } finally {
+    await srv.close();
+  }
 });

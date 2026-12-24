@@ -382,6 +382,7 @@ test("createMonitorDaemon fetches dedicated branch=main completed runs and fails
     repos: [{ owner: "acme", repo: "app", defaultBranch: "main" }],
     token: "ghs_main_red_coverage_token",
     nowMs: () => Date.parse(observedAt),
+    slowAnalyticsIntervalMs: 0,
     fetchImpl,
   });
 

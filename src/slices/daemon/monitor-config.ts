@@ -50,6 +50,7 @@ export interface MonitorDaemonOptions {
   readonly registryReposByOwner?: Readonly<Record<string, string>>;
   readonly telemetryFile?: string;
   readonly pollIntervalMs?: number;
+  readonly slowAnalyticsIntervalMs?: number;
   readonly perfBudgetMs?: number;
   readonly enabled?: boolean;
   readonly budgetReserve?: number;

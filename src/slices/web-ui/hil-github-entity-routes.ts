@@ -44,6 +44,7 @@ export interface HilEntityRouteContext {
   readonly hil?: HilRouteOptions | undefined;
   readonly entityClient?: HilEntityClient | undefined;
   readonly getRepoConventions: () => readonly RepoConventionSummary[];
+  readonly onRepoMutated?: ((repository: string) => void) | undefined;
   readonly auditLog: AuditLogger;
 }
 
@@ -159,6 +160,7 @@ async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
     },
     () => client.rerunJob({ repository, jobId, runId, jobName }),
   );
+  ctx.onRepoMutated?.(repository);
   ctx.responder.sendJson(202, { schemaVersion: 1, ok: true, repository, jobId, jobName });
 }
 
@@ -214,6 +216,7 @@ async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> 
         checkpointId,
       }),
   );
+  ctx.onRepoMutated?.(repository);
   ctx.responder.sendJson(200, {
     schemaVersion: 1,
     ok: true,
@@ -296,6 +299,7 @@ async function handleCreateIssuePost(ctx: HilEntityRouteContext): Promise<void> 
     { action: "hil.create-issue", repository, target: "issue:new", details: { title, labels } },
     () => entityClientFor(ctx).createIssue({ repository, title, body: description, labels }),
   );
+  ctx.onRepoMutated?.(repository);
   ctx.responder.sendJson(201, { schemaVersion: 1, ok: true, issue: created });
 }
 

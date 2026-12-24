@@ -262,6 +262,9 @@ export async function startLiveMonitorServer(
       triggerRefresh: () => {
         daemon.triggerEvent("manual-refresh");
       },
+      triggerRepoRefresh: (repository) => {
+        daemon.triggerRepoRefresh(repository, "hil-mutation");
+      },
       fetchRunJobs: daemon.fetchRunJobs,
       otlpIngest: { env: process.env, spoolPath: defaultOtlpSpoolPath },
       ...buildLiveServerExtensions({ ...opts, hilMutationClient, webBaseUrl }),

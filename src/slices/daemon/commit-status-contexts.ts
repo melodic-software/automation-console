@@ -1,4 +1,5 @@
 import { normalizeRawPrCheckState } from "../../shared/pr-normalization.ts";
+import { deduplicateLatestCheckRuns } from "./check-run-dedupe.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimCommitStatusResponse } from "./github-payload-slim.ts";
 
@@ -13,6 +14,7 @@ export interface CommitRollupSignals {
   readonly priorCommitRollups: readonly string[];
   readonly headRollupState: string | null;
   readonly headStatusContexts: readonly LiveCheckEntry[];
+  readonly headCheckRuns?: readonly LiveCheckEntry[];
   readonly hasHeadContexts: boolean;
   readonly headContextsTruncated: boolean;
 }
@@ -69,26 +71,86 @@ function parseStatusContextNode(rawNode: unknown): LiveCheckEntry | null {
   return normalizeCommitStatusToCheck(name, state, url);
 }
 
+function extractCheckRunApp(rawNode: Record<string, unknown>): Record<string, unknown> | undefined {
+  const suite = rawNode.checkSuite;
+  const rawApp =
+    rawNode.app ??
+    (suite && typeof suite === "object" ? (suite as { app?: unknown }).app : undefined);
+  if (!rawApp || typeof rawApp !== "object") return undefined;
+  const app = rawApp as { databaseId?: unknown; id?: unknown; slug?: unknown; name?: unknown };
+  const id = app.databaseId ?? app.id;
+  if (id === undefined && app.slug === undefined && app.name === undefined) return undefined;
+  return {
+    ...(id === undefined ? {} : { id }),
+    ...(app.slug === undefined ? {} : { slug: app.slug }),
+    ...(app.name === undefined ? {} : { name: app.name }),
+  };
+}
+
+function isCheckRunNode(node: Record<string, unknown>): boolean {
+  return (
+    node.__typename === "CheckRun" ||
+    (node.__typename !== "StatusContext" &&
+      typeof node.name === "string" &&
+      typeof node.status === "string")
+  );
+}
+
+function parseCheckRunNode(rawNode: unknown): Record<string, unknown> | null {
+  if (!rawNode || typeof rawNode !== "object") return null;
+  const node = rawNode as Record<string, unknown>;
+  if (!isCheckRunNode(node)) return null;
+  const name = typeof node.name === "string" ? node.name.trim() : "";
+  const status = typeof node.status === "string" ? node.status.trim() : "";
+  if (!name || !status) return null;
+  const url =
+    typeof node.detailsUrl === "string" && /^https?:\/\//iu.test(node.detailsUrl)
+      ? node.detailsUrl
+      : undefined;
+  const app = extractCheckRunApp(node);
+  return {
+    name,
+    status,
+    conclusion: typeof node.conclusion === "string" ? node.conclusion.trim() : null,
+    ...(url ? { url } : {}),
+    ...(app ? { app } : {}),
+    ...(typeof node.startedAt === "string" ? { started_at: node.startedAt } : {}),
+    ...(typeof node.completedAt === "string" ? { completed_at: node.completedAt } : {}),
+  };
+}
+
 function parseGraphqlStatusContexts(rollup: Record<string, unknown>): {
   readonly contexts: LiveCheckEntry[];
+  readonly checkRuns: LiveCheckEntry[];
   readonly hasContexts: boolean;
   readonly truncated: boolean;
 } {
   const conn = rollup.contexts;
   const nodes = conn && typeof conn === "object" ? (conn as { nodes?: unknown }).nodes : undefined;
   if (!Array.isArray(nodes)) {
-    return { contexts: [], hasContexts: false, truncated: false };
+    return { contexts: [], checkRuns: [], hasContexts: false, truncated: false };
   }
   const seen = new Map<string, LiveCheckEntry>();
+  const rawCheckRuns: Record<string, unknown>[] = [];
   for (const rawNode of nodes) {
-    const entry = parseStatusContextNode(rawNode);
-    if (entry && typeof entry.name === "string" && !seen.has(entry.name)) {
-      seen.set(entry.name, entry);
+    const statusEntry = parseStatusContextNode(rawNode);
+    if (statusEntry && typeof statusEntry.name === "string" && !seen.has(statusEntry.name)) {
+      seen.set(statusEntry.name, statusEntry);
+      continue;
     }
+    const checkRun = parseCheckRunNode(rawNode);
+    if (checkRun) rawCheckRuns.push(checkRun);
   }
+  const checkRuns: LiveCheckEntry[] = deduplicateLatestCheckRuns(rawCheckRuns).map((run) => ({
+    name: run.name,
+    status: run.status,
+    conclusion: run.conclusion,
+    ...(typeof run.url === "string" ? { url: run.url } : {}),
+  }));
   const pageInfo = (conn as { pageInfo?: { hasNextPage?: unknown } }).pageInfo;
   return {
     contexts: [...seen.values()],
+    checkRuns,
     hasContexts: true,
     truncated: Boolean(pageInfo?.hasNextPage),
   };
@@ -116,6 +178,7 @@ interface RollupSignalsBuilder {
   readonly priorCommitRollups: string[];
   headRollupState: string | null;
   headStatusContexts: LiveCheckEntry[];
+  headCheckRuns: LiveCheckEntry[];
   hasHeadContexts: boolean;
   headContextsTruncated: boolean;
 }
@@ -129,6 +192,7 @@ function applyCommitRollupEntry(entry: unknown, headSha: string, acc: RollupSign
     if (parsed.hasContexts) {
       acc.hasHeadContexts = true;
       acc.headStatusContexts = parsed.contexts;
+      acc.headCheckRuns = parsed.checkRuns;
       acc.headContextsTruncated = parsed.truncated;
     }
     return;
@@ -146,6 +210,7 @@ export function extractCommitRollupSignals(
     priorCommitRollups: [],
     headRollupState: null,
     headStatusContexts: [],
+    headCheckRuns: [],
     hasHeadContexts: false,
     headContextsTruncated: false,
   };
@@ -161,6 +226,16 @@ export function extractCommitRollupSignals(
   }
 
   return acc;
+}
+
+export function canSkipRestCheckRuns(signals: CommitRollupSignals): boolean {
+  return (
+    signals.hasHeadContexts &&
+    !signals.headContextsTruncated &&
+    ((signals.headCheckRuns?.length ?? 0) > 0 ||
+      signals.headStatusContexts.length > 0 ||
+      signals.headRollupState === null)
+  );
 }
 
 function applyRollupStateFallback(checks: LiveCheckEntry[], rollupState: string | null): void {

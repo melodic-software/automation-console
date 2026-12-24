@@ -72,8 +72,13 @@ function mergeRepoTargets(
   explicit: readonly MonitoredRepoConfig[],
 ): readonly MonitoredRepoConfig[] {
   const byKey = new Map<string, MonitoredRepoConfig>();
-  for (const repo of discovered) byKey.set(repoTargetKey(repo), repo);
-  for (const repo of explicit) addRepoTarget(byKey, repo, true);
+  for (const repo of discovered) {
+    if (!repo.archived) byKey.set(repoTargetKey(repo), repo);
+  }
+  for (const repo of explicit) {
+    if (repo.archived) byKey.delete(repoTargetKey(repo));
+    else addRepoTarget(byKey, repo, true);
+  }
   return Object.freeze(
     [...byKey.values()].sort((a, b) =>
       `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`),

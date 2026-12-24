@@ -11,7 +11,11 @@ import type {
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import { deduplicateLatestCheckRuns } from "./check-run-dedupe.ts";
-import { extractCommitRollupSignals, mergeCommitStatusChecks } from "./commit-status-contexts.ts";
+import {
+  canSkipRestCheckRuns,
+  extractCommitRollupSignals,
+  mergeCommitStatusChecks,
+} from "./commit-status-contexts.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimPullDetail, slimPullReviews } from "./github-payload-slim.ts";
@@ -222,15 +226,16 @@ async function fetchSinglePrSnapshot(ctx: PrSnapshotContext, item: ValidPullItem
   const incomplete = (source: string, reason: string) =>
     prGaps.push({ source, pr: number, reason });
 
-  const rawCheckRuns = await fetchPaginatedCheckRuns(
-    ctx.client,
-    ctx.owner,
-    ctx.repo,
-    sha,
-    (reason) => incomplete("Checks", reason),
-  );
-  const checkRuns = deduplicateLatestCheckRuns(rawCheckRuns);
   const record = ctx.graphqlByNumber.get(number);
+  const rollupSignals = extractCommitRollupSignals(record, sha);
+  const useGraphqlCheckRuns = record?.headRefOid === sha && canSkipRestCheckRuns(rollupSignals);
+  const existingChecks = useGraphqlCheckRuns
+    ? (rollupSignals.headCheckRuns ?? [])
+    : deduplicateLatestCheckRuns(
+        await fetchPaginatedCheckRuns(ctx.client, ctx.owner, ctx.repo, sha, (reason) =>
+          incomplete("Checks", reason),
+        ),
+      ).map((c) => ({ name: c.name, status: c.status, conclusion: c.conclusion }));
   const { mergeable, reviewDecision, reviewThreads } = await resolvePrReviewState(
     ctx,
     item,
@@ -238,17 +243,12 @@ async function fetchSinglePrSnapshot(ctx: PrSnapshotContext, item: ValidPullItem
     incomplete,
   );
 
-  const rollupSignals = extractCommitRollupSignals(record, sha);
   const liveChecks = await mergeCommitStatusChecks({
     client: ctx.client,
     owner: ctx.owner,
     repo: ctx.repo,
     sha,
-    existingChecks: checkRuns.map((c) => ({
-      name: c.name,
-      status: c.status,
-      conclusion: c.conclusion,
-    })),
+    existingChecks,
     rollupSignals,
     onIncompleteChecks: (reason) => incomplete("Checks", reason),
   });
