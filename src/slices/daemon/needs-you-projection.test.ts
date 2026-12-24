@@ -5,6 +5,7 @@ import { projectNeedsYouSignals } from "../../shared/needs-you-signals.ts";
 import { normalizeDashboardSnapshot } from "../dashboard/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { createGitHubEtagClient, fetchRepoSnapshot } from "./index.ts";
+import { etagJsonResponse } from "./test-etag-response.ts";
 
 function buildPrGraphqlResponse(): Response {
   return new Response(
@@ -107,52 +108,36 @@ function buildIssuesGraphqlResponse(): Response {
   );
 }
 
-function handleRestPulls(headers: Headers, cycle: number): Response {
-  if (cycle === 2 && headers.get("if-none-match") === '"pulls-1"') {
-    return new Response(null, { status: 304, headers: { etag: '"pulls-1"' } });
-  }
-  return new Response(
-    JSON.stringify([
-      {
-        number: 41,
-        title: "Add port contracts",
-        html_url: "https://github.com/acme/console/pull/41",
-        draft: false,
-        mergeable: true,
-        created_at: "2026-12-23T10:00:00Z",
-        updated_at: "2026-12-24T00:00:00Z",
-        head: { sha: "a".repeat(40), ref: "feat/ports" },
-        base: { ref: "main" },
-        labels: [{ name: "size/S" }],
-        requested_reviewers: [{ login: "lead-reviewer" }],
-        requested_teams: [],
-      },
-    ]),
-    { status: 200, headers: { etag: '"pulls-1"' } },
-  );
-}
-
-function handleRestIssues(headers: Headers, cycle: number): Response {
-  if (cycle === 2 && headers.get("if-none-match") === '"issues-1"') {
-    return new Response(null, { status: 304, headers: { etag: '"issues-1"' } });
-  }
-  return new Response(JSON.stringify([{ number: 77 }]), {
-    status: 200,
-    headers: { etag: '"issues-1"' },
-  });
+function handleRestPulls(init: RequestInit | undefined): Response {
+  return etagJsonResponse(init, '"pulls-1"', [
+    {
+      number: 41,
+      title: "Add port contracts",
+      html_url: "https://github.com/acme/console/pull/41",
+      draft: false,
+      mergeable: true,
+      created_at: "2026-12-23T10:00:00Z",
+      updated_at: "2026-12-24T00:00:00Z",
+      head: { sha: "a".repeat(40), ref: "feat/ports" },
+      base: { ref: "main" },
+      labels: [{ name: "size/S" }],
+      requested_reviewers: [{ login: "lead-reviewer" }],
+      requested_teams: [],
+    },
+  ]);
 }
 
 function buildNeedsYouClient() {
   let graphqlCalls = 0;
-  let cycle = 1;
 
   const client = createGitHubEtagClient({
     token: "ghs_needs_you_test",
     fetchImpl: async (url, init) => {
       const target = String(url);
-      const headers = new Headers(init?.headers);
-      if (target.includes("/pulls?state=open")) return handleRestPulls(headers, cycle);
-      if (target.includes("/issues?state=all")) return handleRestIssues(headers, cycle);
+      if (target.includes("/pulls?state=open")) return handleRestPulls(init);
+      if (target.includes("/issues?state=all")) {
+        return etagJsonResponse(init, '"issues-1"', [{ number: 77 }]);
+      }
       if (target.includes("/check-runs?")) {
         return new Response(
           JSON.stringify({
@@ -173,17 +158,11 @@ function buildNeedsYouClient() {
     },
   });
 
-  return {
-    client,
-    setCycle: (next: number) => {
-      cycle = next;
-    },
-    getGraphqlCalls: () => graphqlCalls,
-  };
+  return { client, getGraphqlCalls: () => graphqlCalls };
 }
 
 test("fetchRepoSnapshot projects live PR labels, review requests, and Work status issues at zero extra API cost", async () => {
-  const { client, setCycle, getGraphqlCalls } = buildNeedsYouClient();
+  const { client, getGraphqlCalls } = buildNeedsYouClient();
   const snap1 = await fetchRepoSnapshot(
     client,
     { owner: "acme", repo: "console" },
@@ -219,7 +198,6 @@ test("fetchRepoSnapshot projects live PR labels, review requests, and Work statu
   assert.deepEqual(summary.checkpointedIssueNumbers, [77]);
   assert.equal(summary.totalNeedsYouCount, 2);
 
-  setCycle(2);
   const snap2 = await fetchRepoSnapshot(
     client,
     { owner: "acme", repo: "console" },

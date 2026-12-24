@@ -3,12 +3,10 @@ import { test } from "node:test";
 
 import { computeEnterpriseActionsSpend } from "../../shared/enterprise-actions-spend.ts";
 import { summarizeOrgVariables } from "../../shared/org-variables.ts";
-import { analyzeBottlenecks } from "../bottlenecks/index.ts";
-import { computeFleetStatus } from "../status/index.ts";
-import { queryTraces } from "../trace/index.ts";
 import { checkFailoverInputPolicy } from "./hil-dispatch-inputs.ts";
 import { ALLOWED_DISPATCH_INPUT_KEYS, buildHilCapabilities } from "./hil-validators.ts";
 import { startDashboardServer } from "./index.ts";
+import { emptySnapshot } from "./test-server.ts";
 
 interface FailoverDispatchRequest {
   readonly summary: string;
@@ -52,9 +50,7 @@ test("web-ui exposes observability state on /api/state and /api/status and route
     host: "127.0.0.1",
     port: 0,
     getSnapshot: () => ({
-      status: computeFleetStatus([], { observedAt }),
-      bottlenecks: analyzeBottlenecks({ observedAt }),
-      traces: queryTraces([], { observedAt }),
+      ...emptySnapshot(observedAt),
       enterpriseActionsSpend: computeEnterpriseActionsSpend({
         enterprise: "acme-ent",
         year: 2026,
@@ -116,6 +112,22 @@ test("web-ui exposes observability state on /api/state and /api/status and route
     },
   });
 
+  const dispatch = (
+    tier: string,
+    reason: string,
+    authHeaders: Record<string, string> = { "x-console-token": server.csrfToken },
+  ) =>
+    fetch(`${server.url}/api/hil/dispatch`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: server.url, ...authHeaders },
+      body: JSON.stringify({
+        repository: "acme-org/ci-control",
+        workflow: "on-ci-budget-failover.yml",
+        ref: "main",
+        inputs: { "target-tier": tier, "override-reason": reason, "dry-run": "false" },
+      }),
+    });
+
   try {
     const stateRes = await fetch(`${server.url}/api/state`);
     assert.equal(stateRes.status, 200);
@@ -142,40 +154,10 @@ test("web-ui exposes observability state on /api/state and /api/status and route
         sessionBody.allowedWorkflows.includes("on-ci-budget-failover.yml"),
     );
 
-    const noCsrfRes = await fetch(`${server.url}/api/hil/dispatch`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: server.url },
-      body: JSON.stringify({
-        repository: "acme-org/ci-control",
-        workflow: "on-ci-budget-failover.yml",
-        ref: "main",
-        inputs: {
-          "target-tier": "tier-1",
-          "override-reason": "budget-85pct",
-          "dry-run": "false",
-        },
-      }),
-    });
+    const noCsrfRes = await dispatch("tier-1", "budget-85pct", {});
     assert.equal(noCsrfRes.status, 403);
 
-    const failoverRes = await fetch(`${server.url}/api/hil/dispatch`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        origin: server.url,
-        "x-console-token": server.csrfToken,
-      },
-      body: JSON.stringify({
-        repository: "acme-org/ci-control",
-        workflow: "on-ci-budget-failover.yml",
-        ref: "main",
-        inputs: {
-          "target-tier": "tier-1",
-          "override-reason": "budget-85pct",
-          "dry-run": "false",
-        },
-      }),
-    });
+    const failoverRes = await dispatch("tier-1", "budget-85pct");
     assert.equal(failoverRes.status, 202);
     assert.equal(dispatched.length, 1);
     assert.equal(dispatched[0]?.workflow, "on-ci-budget-failover.yml");
@@ -183,24 +165,7 @@ test("web-ui exposes observability state on /api/state and /api/status and route
     assert.equal(dispatched[0]?.inputs["override-reason"], "budget-85pct");
     assert.equal(dispatched[0]?.inputs["dry-run"], "false");
 
-    const rollbackRes = await fetch(`${server.url}/api/hil/dispatch`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        origin: server.url,
-        "x-console-token": server.csrfToken,
-      },
-      body: JSON.stringify({
-        repository: "acme-org/ci-control",
-        workflow: "on-ci-budget-failover.yml",
-        ref: "main",
-        inputs: {
-          "target-tier": "tier-0",
-          "override-reason": "recovered",
-          "dry-run": "false",
-        },
-      }),
-    });
+    const rollbackRes = await dispatch("tier-0", "recovered");
     assert.equal(rollbackRes.status, 202);
     assert.equal(dispatched.length, 2);
     assert.equal(dispatched[1]?.inputs["target-tier"], "tier-0");
@@ -213,27 +178,22 @@ test("web-ui exposes observability state on /api/state and /api/status and route
 test("buildFailoverDispatchRequest constructs on-ci-budget-failover.yml inputs for POST /api/hil/dispatch", async () => {
   const modPath = "./client/hil-validation.js";
   const { buildFailoverDispatchRequest } = (await import(modPath)) as HilValidationClientMod;
-  const fakeFailoverBtn = {
-    getAttribute(name: string): string | null {
-      const attrs: Record<string, string> = {
-        "data-hil-failover-action": "failover",
-        "data-hil-failover-workflow": "on-ci-budget-failover.yml",
-        "data-hil-failover-repo": "acme-org/ci-control",
-      };
-      return attrs[name] ?? null;
-    },
+  const fakeButton = (attrs: Record<string, string>) => ({
+    getAttribute: (name: string) => attrs[name] ?? null,
+  });
+  const sharedAttrs = {
+    "data-hil-failover-workflow": "on-ci-budget-failover.yml",
+    "data-hil-failover-repo": "acme-org/ci-control",
   };
-  const fakeRollbackBtn = {
-    getAttribute(name: string): string | null {
-      const attrs: Record<string, string> = {
-        "data-hil-failover-action": "rollback",
-        "data-hil-failover-workflow": "on-ci-budget-failover.yml",
-        "data-hil-failover-repo": "acme-org/ci-control",
-        "data-hil-rollback-tier": "tier-0",
-      };
-      return attrs[name] ?? null;
-    },
-  };
+  const fakeFailoverBtn = fakeButton({
+    ...sharedAttrs,
+    "data-hil-failover-action": "failover",
+  });
+  const fakeRollbackBtn = fakeButton({
+    ...sharedAttrs,
+    "data-hil-failover-action": "rollback",
+    "data-hil-rollback-tier": "tier-0",
+  });
   const session = {
     allowedRepositories: ["acme-org/ci-control"],
     failoverWorkflow: "on-ci-budget-failover.yml",

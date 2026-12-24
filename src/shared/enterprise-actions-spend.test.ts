@@ -9,6 +9,14 @@ import {
 } from "./enterprise-actions-spend.ts";
 import type { RepoVisibility } from "./registry-types.ts";
 
+const ACTIONS_ITEM = {
+  product: "actions",
+  sku: "Actions Linux",
+  unitType: "Minutes",
+  netAmount: 0,
+  organizationName: "acme-org",
+};
+
 test("parseEnterpriseBillingUsageResponse parses camelCase and snake_case Actions items and skips non-Actions products", () => {
   const items = parseEnterpriseBillingUsageResponse({
     usageItems: [
@@ -65,58 +73,41 @@ test("computeEnterpriseActionsSpend filters private repos, splits SKUs, tracks n
     repoVisibilityByKey,
     items: [
       {
-        product: "actions",
-        sku: "Actions Linux",
+        ...ACTIONS_ITEM,
         quantity: 1000,
-        unitType: "Minutes",
         grossAmount: 60,
         discountAmount: 45,
         netAmount: 15,
-        organizationName: "acme-org",
         repositoryName: "private-api",
       },
       {
-        product: "actions",
+        ...ACTIONS_ITEM,
         sku: "Actions Linux Slim",
         quantity: 500,
-        unitType: "Minutes",
         grossAmount: 15,
         discountAmount: 15,
-        netAmount: 0,
-        organizationName: "acme-org",
         repositoryName: "private-api",
       },
       {
-        product: "actions",
+        ...ACTIONS_ITEM,
         sku: "Actions Linux ARM64",
         quantity: 250,
-        unitType: "Minutes",
         grossAmount: 10,
         discountAmount: 10,
-        netAmount: 0,
-        organizationName: "acme-org",
         repositoryName: "internal-svc",
       },
       {
-        product: "actions",
-        sku: "Actions Linux",
+        ...ACTIONS_ITEM,
         quantity: 5000,
-        unitType: "Minutes",
         grossAmount: 400,
         discountAmount: 400,
-        netAmount: 0,
-        organizationName: "acme-org",
         repositoryName: "public-oss",
       },
       {
-        product: "actions",
-        sku: "Actions Linux",
+        ...ACTIONS_ITEM,
         quantity: 100,
-        unitType: "Minutes",
         grossAmount: 5,
         discountAmount: 5,
-        netAmount: 0,
-        organizationName: "acme-org",
         repositoryName: "untracked-repo",
       },
     ],
@@ -152,14 +143,10 @@ test("computeEnterpriseActionsSpend routes items without known visibility into u
     repoVisibilityByKey: new Map(),
     items: [
       {
-        product: "actions",
-        sku: "Actions Linux",
+        ...ACTIONS_ITEM,
         quantity: 5000,
-        unitType: "Minutes",
         grossAmount: 817,
         discountAmount: 817,
-        netAmount: 0,
-        organizationName: "acme-org",
         repositoryName: "unknown-public-repo",
       },
     ],

@@ -2,20 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createGitHubEtagClient, createTelemetryCollector } from "./index.ts";
+import { mainRun, runsResponse } from "./test-main-runs.ts";
 
 const OBSERVED_AT = "2026-12-10T12:00:00Z";
 
-function mainRun(id: number, conclusion: string) {
-  return {
-    id,
-    status: "completed",
-    conclusion,
-    event: "push",
-    head_branch: "main",
-    path: ".github/workflows/pr-require-checks.yml",
-    created_at: "2026-12-09T10:00:00Z",
-    updated_at: "2026-12-09T10:05:00Z",
-  };
+function completedRun(id: number, conclusion: string) {
+  return mainRun(id, conclusion, "2026-12-09T10:05:00Z", { created_at: "2026-12-09T10:00:00Z" });
 }
 
 function mergedPr(number: number, title: string) {
@@ -39,10 +31,6 @@ function fullPage(...pulls: object[]) {
   return [...pulls, ...open];
 }
 
-function json(body: unknown, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), { status: 200, headers });
-}
-
 function failure(): Response {
   return new Response("boom", { status: 500 });
 }
@@ -52,25 +40,26 @@ function respondPulls(target: URL, pages: Cycle["prPages"]): Response {
   const pulls = pages[page - 1];
   if (!pulls) return failure();
   const next = `<https://api.github.com${target.pathname}?page=${page + 1}>; rel="next"`;
-  return json(pulls, page < pages.length ? { link: next } : {});
+  return Response.json(pulls, { headers: page < pages.length ? { link: next } : {} });
 }
 
 function respondRuns(runs: readonly object[] | null): Response {
-  return runs ? json({ workflow_runs: runs }) : failure();
+  return runs ? runsResponse(runs) : failure();
 }
 
 function respond(target: URL, cycle: Cycle): Response {
   if (target.pathname.endsWith("/pulls")) return respondPulls(target, cycle.prPages);
-  if (target.pathname.endsWith("/artifacts")) return json({ artifacts: [] });
+  if (target.pathname.endsWith("/artifacts")) return Response.json({ artifacts: [] });
   if (target.pathname.endsWith("/pr-require-checks.yml/runs")) return respondRuns(cycle.main);
   if (target.pathname.endsWith("/actions/runs")) return respondRuns(cycle.general);
-  return json({ workflow_runs: [], jobs: [] });
+  return Response.json({ workflow_runs: [], jobs: [] });
 }
 
 function createHarness() {
   let cycle: Cycle = { general: [], main: [], prPages: [[]] };
   const client = createGitHubEtagClient({
     token: "ghs_test",
+    maxRetries: 0,
     fetchImpl: async (url) => respond(new URL(String(url)), cycle),
   });
   const collector = createTelemetryCollector({ client });
@@ -89,9 +78,9 @@ const ofKind = (events: readonly Record<string, unknown>[], kind: string) =>
 
 test("a failed general runs fetch keeps fresh main-branch results and carries general runs", async () => {
   const collect = createHarness();
-  const success = mainRun(1, "success");
+  const success = completedRun(1, "success");
   const first = await collect({ general: [success], main: [success], prPages: [[]] });
-  const failure = mainRun(2, "failure");
+  const failure = completedRun(2, "failure");
   const second = await collect({ general: null, main: [failure], prPages: [[]] });
 
   assert.deepEqual(

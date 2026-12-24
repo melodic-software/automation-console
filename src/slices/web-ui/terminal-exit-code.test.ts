@@ -7,12 +7,37 @@ import { type TestContext, test } from "node:test";
 import { describeSessionEnd } from "./client/terminal-workspace-helpers.js";
 import { createHarnessRegistry } from "./terminal/harnesses.ts";
 import { createTerminalWsBridge } from "./terminal/terminal-ws-bridge.ts";
+import type { TmuxExecImpl } from "./terminal/tmux-runner.ts";
 import { queryLiveTmuxPanes } from "./terminal/tmux-session-panes.ts";
 import { createTmuxSessionStore } from "./terminal/tmux-session-store.ts";
 
 const BRIDGE_ATTACHED_UNTIL_DETACH = `read -r _detach; echo '{"type":"exit","code":0}'`;
 const BRIDGE_EXITS_AT_ONCE = `echo '{"type":"exit","code":0}'`;
 const SETTLE_LIMIT_MS = 10_000;
+
+function spawnThenKill(
+  t: TestContext,
+  name: string,
+  paneTmux: (args: Parameters<TmuxExecImpl>[1], deadTmuxName: string, root: string) => string,
+) {
+  const root = mkdtempSync(path.join(os.tmpdir(), `${name}-`));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let deadTmuxName = "";
+  const store = createTmuxSessionStore({
+    socketName: name,
+    ledgerPath: path.join(root, "sessions.json"),
+    harnessRegistry: createHarnessRegistry({ homeDir: root }),
+    defaultCwd: root,
+    env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
+    runTmux: (_socket, args) => {
+      if (args[0] === "list-panes" && !deadTmuxName) return "";
+      return paneTmux(args, deadTmuxName, root);
+    },
+  });
+  const session = store.spawnSession({ harnessId: "shell", cwd: root });
+  deadTmuxName = session.tmuxName;
+  return { root, store, session };
+}
 
 async function framesAfterPaneDeath(
   t: TestContext,
@@ -23,29 +48,20 @@ async function framesAfterPaneDeath(
     readonly exitCodeWaitMs?: number;
   },
 ): Promise<readonly Record<string, unknown>[]> {
-  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-exit-code-"));
-  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
-  const ptyBridgePath = path.join(tmpDir, "bridge.sh");
-  writeFileSync(ptyBridgePath, scenario.bridgeScript);
-
-  let deadTmuxName = "";
   let deadQueries = 0;
-  const sessionStore = createTmuxSessionStore({
-    socketName: "ac-exit-code",
-    ledgerPath: path.join(tmpDir, "sessions.json"),
-    harnessRegistry: createHarnessRegistry({ homeDir: tmpDir }),
-    defaultCwd: tmpDir,
-    env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
-    runTmux: (_socket, args) => {
-      if (args[0] === "capture-pane") return "last words\n";
-      if (args[0] !== "list-panes" || !deadTmuxName) return "";
-      deadQueries += 1;
-      const status = deadQueries > scenario.queriesWithoutStatus ? scenario.status : "";
-      return `${deadTmuxName}\t1\t${status}\t\t%1\t123\t1\t${tmpDir}\n`;
-    },
+  const {
+    root,
+    store: sessionStore,
+    session,
+  } = spawnThenKill(t, "ac-exit-code", (args, deadTmuxName, cwd) => {
+    if (args[0] === "capture-pane") return "last words\n";
+    if (args[0] !== "list-panes") return "";
+    deadQueries += 1;
+    const status = deadQueries > scenario.queriesWithoutStatus ? scenario.status : "";
+    return `${deadTmuxName}\t1\t${status}\t\t%1\t123\t1\t${cwd}\n`;
   });
-  const session = sessionStore.spawnSession({ harnessId: "shell", cwd: tmpDir });
-  deadTmuxName = session.tmuxName;
+  const ptyBridgePath = path.join(root, "bridge.sh");
+  writeFileSync(ptyBridgePath, scenario.bridgeScript);
 
   const bridge = createTerminalWsBridge({
     sessionStore,
@@ -167,25 +183,13 @@ for (const [character, folder] of [
 }
 
 async function sessionAfterPaneDeath(t: TestContext, status: string) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "ac-dead-pane-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  let deadTmuxName = "";
-  const store = createTmuxSessionStore({
-    socketName: "ac-dead-pane",
-    ledgerPath: path.join(root, "sessions.json"),
-    harnessRegistry: createHarnessRegistry({ homeDir: root }),
-    defaultCwd: root,
-    env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
-    runTmux: (_socket, args) => {
-      if (args[0] === "capture-pane") {
-        return args[args.indexOf("-t") + 1] === "%1" ? "dead pane\n" : "other window\n";
-      }
-      if (args[0] !== "list-panes" || !deadTmuxName) return "";
-      return `${deadTmuxName}\t1\t${status}\t\t%1\t123\t0\t${root}\n${deadTmuxName}\t0\t\t\t%2\t124\t0\t${root}\n`;
-    },
+  const { store, session } = spawnThenKill(t, "ac-dead-pane", (args, deadTmuxName, root) => {
+    if (args[0] === "capture-pane") {
+      return args[args.indexOf("-t") + 1] === "%1" ? "dead pane\n" : "other window\n";
+    }
+    if (args[0] !== "list-panes") return "";
+    return `${deadTmuxName}\t1\t${status}\t\t%1\t123\t0\t${root}\n${deadTmuxName}\t0\t\t\t%2\t124\t0\t${root}\n`;
   });
-  const session = store.spawnSession({ harnessId: "shell", cwd: root });
-  deadTmuxName = session.tmuxName;
   const listed = await store.list();
   assert.ok(listed.ok);
   return { store, managed: store.getSession(session.id), summary: listed.value[0] };
