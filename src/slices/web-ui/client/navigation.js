@@ -277,14 +277,13 @@ export async function navigateTo(rawHref, options = {}) {
   activeController = controller;
   const fragHref = buildFragmentUrl(targetUrl).href;
   const cached = prefetchCache.get(fragHref);
-  if (cached) {
-    prefetchCache.delete(fragHref);
-    if (applyMainSwap(cached, targetUrl, navOpts)) return;
-  }
-  setProgressVisible(true);
+  prefetchCache.delete(fragHref);
+  setProgressVisible(!cached);
+  if (cached && applyMainSwap(cached, targetUrl, navOpts)) return;
   try {
     await fetchAndApplyFragment(fragHref, targetUrl, controller, navOpts);
   } catch (err) {
+    if (controller.signal.aborted) return;
     setProgressVisible(false);
     if (err instanceof DOMException && err.name === "AbortError") return;
     showNavigationErrorToast("Network unreachable. Staying on current view.", targetUrl.href);

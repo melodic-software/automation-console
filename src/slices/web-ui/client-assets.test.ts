@@ -581,6 +581,37 @@ test("dashboard server serves /report.css, /favicon.svg, and /noise.svg with HTT
   }
 });
 
+test("HEAD /api/events answers with the same status and headers as GET", async () => {
+  const observedAt = "2026-12-21T01:00:00Z";
+  const server = await startDashboardServer({
+    maxSseSubscribers: 1,
+    getSnapshot: () => ({
+      status: computeFleetStatus([], { observedAt }),
+      bottlenecks: analyzeBottlenecks({ observedAt }),
+      traces: queryTraces([], { observedAt }),
+    }),
+  });
+  const ctrl = new AbortController();
+  const request = async (method: string) => {
+    const res = await fetch(`${server.url}/api/events`, { method, signal: ctrl.signal });
+    const transport = /^(?:connection|content-length|date|keep-alive|transfer-encoding)$/u;
+    return { status: res.status, headers: [...res.headers].filter(([k]) => !transport.test(k)) };
+  };
+  try {
+    const openHead = await request("HEAD");
+    const openGet = await request("GET");
+    assert.equal(openGet.status, 200);
+    assert.deepEqual(openHead, openGet);
+    const fullHead = await request("HEAD");
+    const fullGet = await request("GET");
+    assert.equal(fullGet.status, 503);
+    assert.deepEqual(fullHead, fullGet);
+  } finally {
+    ctrl.abort();
+    await server.close();
+  }
+});
+
 test("bundled demo run artifacts expose rich multi-turn transcripts and run results for demo-run-101, demo-run-105, and demo-run-114", () => {
   const artifactsDir = path.resolve(
     import.meta.dirname,

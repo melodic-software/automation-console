@@ -27,7 +27,7 @@ import {
 import { serveRunArtifactsHttp } from "./run-artifacts-route.ts";
 import { type CollectionSettingsChange, handleSettingsPost } from "./settings-route.ts";
 import type { FetchRunJobs } from "./snapshot-run-inspector.ts";
-import { buildSseHeaders, type SseEventHub } from "./sse-events.ts";
+import type { SseEventHub } from "./sse-events.ts";
 
 const HTML_ROUTES = new Set(["/", "/index.html", "/trends.html"]);
 const HTML_TYPE = "text/html; charset=utf-8";
@@ -148,15 +148,6 @@ export function handlePostRoute(ctx: RouteRequestContext, pathname: string): voi
   else if (pathname === "/api/hil/signal") runAsync(handleHilSignalPost(req, hilCtx));
 }
 
-function handleEventsRoute(ctx: RouteRequestContext, headOnly: boolean): void {
-  if (headOnly) {
-    ctx.res.writeHead(200, buildSseHeaders(ctx.rt.cspHeader));
-    ctx.res.end();
-    return;
-  }
-  ctx.rt.sseHub.handleRequest(ctx.req, ctx.res);
-}
-
 function buildReportRenderOptions(
   renderOpts: AutomationDashboardOptions,
   paused: boolean,
@@ -237,7 +228,7 @@ export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
     return;
   }
   if (url.pathname === "/api/events") {
-    handleEventsRoute(ctx, (req.method ?? "GET").toUpperCase() === "HEAD");
+    rt.sseHub.handleRequest(req, ctx.res);
     return;
   }
   if (url.pathname === "/api/session") {

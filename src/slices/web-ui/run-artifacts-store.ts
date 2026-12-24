@@ -9,11 +9,11 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { isPlainObject } from "../../shared/guards.ts";
+import { compactObject, isPlainObject } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
-  mergeHarnessProblemLists,
+  mergeHarnessProblems,
 } from "../../shared/harness-problems.ts";
 import { readModels } from "../../shared/kpi-types.ts";
 import type {
@@ -269,14 +269,10 @@ export function buildRunSummary(
   const metaCostObj = firstObject(latestMeta?.cost);
   const model = readRunModel(resultObj) ?? readRunModel(latestMeta);
 
-  const resultProblems = extractHarnessProblems(resultObj);
-  const eventProblems = extractHarnessProblems(latestEvent);
-  const harnessProblems = mergeHarnessProblemLists(resultProblems.entries, eventProblems.entries);
-  const hasProblems = resultProblems.count !== undefined || eventProblems.count !== undefined;
-  const harnessProblemsCount = hasProblems
-    ? Math.max(harnessProblems?.length ?? 0, resultProblems.count ?? 0, eventProblems.count ?? 0)
-    : undefined;
-  const discloseLimits = extractDiscloseLimits(resultObj) ?? extractDiscloseLimits(latestEvent);
+  const problems = mergeHarnessProblems(
+    extractHarnessProblems(resultObj),
+    extractHarnessProblems(latestEvent),
+  );
 
   return {
     runId,
@@ -308,8 +304,10 @@ export function buildRunSummary(
     deepLinks: Array.isArray(latestEvent?.deepLinks)
       ? (latestEvent.deepLinks as readonly DeepLinkRef[])
       : [],
-    ...(harnessProblemsCount === undefined ? {} : { harnessProblemsCount }),
-    ...(harnessProblems === undefined ? {} : { harnessProblems }),
-    ...(discloseLimits === undefined ? {} : { discloseLimits }),
+    ...compactObject({
+      harnessProblemsCount: problems.count,
+      harnessProblems: problems.entries,
+      discloseLimits: extractDiscloseLimits(resultObj) ?? extractDiscloseLimits(latestEvent),
+    }),
   };
 }

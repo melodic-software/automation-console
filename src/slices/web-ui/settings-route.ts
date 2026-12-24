@@ -1,5 +1,6 @@
 import type http from "node:http";
 
+import { errorMessage } from "../../shared/guards.ts";
 import type { CollectionSettingsUpdate } from "../../shared/types.ts";
 import type { HttpErrorCode } from "./http-errors.ts";
 import {
@@ -45,14 +46,8 @@ function safeReturnPath(raw: string | null): string {
   return raw && /^\/(?![/\\])[\x21-\x7e]*$/u.test(raw) && !raw.includes("\\") ? raw : "/";
 }
 
-function acceptsHtml(headers: http.IncomingHttpHeaders): boolean {
-  const accept = typeof headers.accept === "string" ? headers.accept : "";
-  return /(?:^|,)\s*text\/html\b/iu.test(accept);
-}
-
-function acceptsJson(headers: http.IncomingHttpHeaders): boolean {
-  const accept = typeof headers.accept === "string" ? headers.accept : "";
-  return /(?:^|,)\s*application\/json\b/iu.test(accept);
+function acceptsType(headers: http.IncomingHttpHeaders, mediaType: string): boolean {
+  return new RegExp(`(?:^|,)\\s*${mediaType}\\b`, "iu").test(headers.accept ?? "");
 }
 
 function appendFlashParam(returnPath: string, flash: string): string {
@@ -82,38 +77,55 @@ interface SettingsPostOptions {
   readonly sendJson?: ((statusCode: number, payload: Record<string, unknown>) => void) | undefined;
 }
 
+function createSettingsReply(headers: http.IncomingHttpHeaders, options: SettingsPostOptions) {
+  const wantsHtml = acceptsType(headers, "text/html");
+  const sendJson =
+    !wantsHtml && acceptsType(headers, "application/json") ? options.sendJson : undefined;
+  return {
+    wantsJson: sendJson !== undefined,
+    succeed(returnPath: string, flash: string, extra: Record<string, unknown> = {}): void {
+      if (sendJson) sendJson(200, { schemaVersion: 1, ok: true, ...extra, returnPath });
+      else options.redirect(wantsHtml ? appendFlashParam(returnPath, flash) : returnPath);
+    },
+    fail(
+      returnPath: string,
+      flash: string,
+      ...error: Parameters<SettingsPostOptions["sendError"]>
+    ): void {
+      if (wantsHtml) options.redirect(appendFlashParam(returnPath, flash));
+      else options.sendError(...error);
+    },
+  };
+}
+
+type SettingsReply = ReturnType<typeof createSettingsReply>;
+
 function applySettingsChange(
   body: string,
   returnPath: string,
-  wantsHtml: boolean,
+  reply: SettingsReply,
   options: SettingsPostOptions,
-): boolean {
+): void {
   try {
     options.apply(parseSettingsForm(body));
-    return true;
   } catch (error) {
-    const isValidation = error instanceof RangeError;
-    if (wantsHtml && isValidation) {
-      options.redirect(appendFlashParam(returnPath, "settings-error"));
-      return false;
+    if (error instanceof RangeError) {
+      reply.fail(returnPath, "settings-error", 400, "BAD_REQUEST", error.message);
+    } else {
+      options.sendError(500, "INTERNAL_ERROR", errorMessage(error));
     }
-    options.sendError(
-      isValidation ? 400 : 500,
-      isValidation ? "BAD_REQUEST" : "INTERNAL_ERROR",
-      error instanceof Error ? error.message : String(error),
-    );
-    return false;
+    return;
   }
+  reply.succeed(returnPath, "settings-saved");
 }
 
 function handleRefreshAction(
   returnPath: string,
-  wantsHtml: boolean,
-  wantsJson: boolean,
+  reply: SettingsReply,
   options: SettingsPostOptions,
 ): void {
   if (!options.onRefresh) {
-    if (wantsJson && options.sendJson) {
+    if (reply.wantsJson) {
       options.sendError(405, "METHOD_NOT_ALLOWED", "Live refresh is unavailable on this server");
       return;
     }
@@ -121,28 +133,21 @@ function handleRefreshAction(
     return;
   }
   options.onRefresh();
-  if (wantsJson && options.sendJson) {
-    options.sendJson(200, { schemaVersion: 1, ok: true, refreshed: true, returnPath });
-    return;
-  }
-  options.redirect(wantsHtml ? appendFlashParam(returnPath, "refresh-started") : returnPath);
+  reply.succeed(returnPath, "refresh-started", { refreshed: true });
 }
 
 function processSettingsBody(
   body: string,
   headerTokenPresent: boolean,
-  wantsHtml: boolean,
-  wantsJson: boolean,
+  reply: SettingsReply,
   options: SettingsPostOptions,
 ): void {
   const form = new URLSearchParams(body);
   const returnPath = safeReturnPath(form.get("return"));
   if (!headerTokenPresent && !verifyCsrfToken(options.csrfToken, form.get("_csrf"))) {
-    if (wantsHtml) {
-      options.redirect(appendFlashParam(returnPath, "csrf-expired"));
-      return;
-    }
-    options.sendError(
+    reply.fail(
+      returnPath,
+      "csrf-expired",
       403,
       "FORBIDDEN_CSRF",
       "Forbidden (missing or invalid CSRF token)",
@@ -151,15 +156,10 @@ function processSettingsBody(
     return;
   }
   if (form.get("action") === "refresh") {
-    handleRefreshAction(returnPath, wantsHtml, wantsJson, options);
+    handleRefreshAction(returnPath, reply, options);
     return;
   }
-  if (!applySettingsChange(body, returnPath, wantsHtml, options)) return;
-  if (wantsJson && options.sendJson) {
-    options.sendJson(200, { schemaVersion: 1, ok: true, returnPath });
-    return;
-  }
-  options.redirect(wantsHtml ? appendFlashParam(returnPath, "settings-saved") : returnPath);
+  applySettingsChange(body, returnPath, reply, options);
 }
 
 export function handleSettingsPost(req: http.IncomingMessage, options: SettingsPostOptions): void {
@@ -168,19 +168,16 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
     options.sendError(403, "FORBIDDEN_ORIGIN", "Forbidden (cross-origin settings change)");
     return;
   }
-  const wantsHtml = acceptsHtml(req.headers);
-  const wantsJson = !wantsHtml && acceptsJson(req.headers);
+  const reply = createSettingsReply(req.headers, options);
   const headerToken = readConsoleTokenHeader(req.headers);
   if (
     headerToken.present &&
     (!headerToken.validShape || !verifyCsrfToken(options.csrfToken, headerToken.value))
   ) {
     req.resume();
-    if (wantsHtml) {
-      options.redirect(appendFlashParam("/", "csrf-expired"));
-      return;
-    }
-    options.sendError(
+    reply.fail(
+      "/",
+      "csrf-expired",
       403,
       "FORBIDDEN_CSRF",
       "Forbidden (invalid CSRF token)",
@@ -197,14 +194,10 @@ export function handleSettingsPost(req: http.IncomingMessage, options: SettingsP
   void readBoundedBody(req, MAX_BODY_BYTES)
     .then((result) => {
       if (!result.ok) {
-        if (wantsHtml) {
-          options.redirect(appendFlashParam("/", "settings-error"));
-          return;
-        }
-        options.sendError(result.status, result.code, result.error);
+        reply.fail("/", "settings-error", result.status, result.code, result.error);
         return;
       }
-      processSettingsBody(result.body, headerToken.present, wantsHtml, wantsJson, options);
+      processSettingsBody(result.body, headerToken.present, reply, options);
     })
     .catch((err) => {
       options.sendError(

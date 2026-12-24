@@ -2,7 +2,7 @@ import { compactObject } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
-  mergeHarnessProblemLists,
+  mergeHarnessProblems,
 } from "../../shared/harness-problems.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import { readAttemptStr } from "../../shared/telemetry-entity.ts";
@@ -91,21 +91,13 @@ function mergeRecentRunHarness(
   primary: SnapshotRunRecord,
   fallback: SnapshotRunRecord,
 ): Pick<SnapshotRunFields, "harnessProblems" | "harnessProblemsCount" | "discloseLimits"> {
-  const harnessProblems = mergeHarnessProblemLists(
-    primary.harnessProblems,
-    fallback.harnessProblems,
+  const problems = mergeHarnessProblems(
+    { entries: primary.harnessProblems, count: primary.harnessProblemsCount },
+    { entries: fallback.harnessProblems, count: fallback.harnessProblemsCount },
   );
-  const hasCount =
-    primary.harnessProblemsCount !== undefined || fallback.harnessProblemsCount !== undefined;
   return {
-    harnessProblems,
-    harnessProblemsCount: hasCount
-      ? Math.max(
-          harnessProblems?.length ?? 0,
-          primary.harnessProblemsCount ?? 0,
-          fallback.harnessProblemsCount ?? 0,
-        )
-      : undefined,
+    harnessProblems: problems.entries,
+    harnessProblemsCount: problems.count,
     discloseLimits: primary.discloseLimits ?? fallback.discloseLimits,
   };
 }

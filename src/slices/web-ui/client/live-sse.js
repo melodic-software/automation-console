@@ -75,6 +75,8 @@ function upsertRunCard(list, existing, run, idx) {
     run.runUrl,
     run.workItemRef?.url,
     run.changeRef?.url,
+    run.harnessProblemsCount,
+    run.harnessProblems?.length,
   ]);
   const card = existing.get(run.runId) ?? makeEl("div", "live-event-item");
   if (!card.hasAttribute("data-run-card")) card.setAttribute("data-run-card", run.runId);
