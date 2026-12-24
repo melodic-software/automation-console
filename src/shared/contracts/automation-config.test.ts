@@ -102,6 +102,8 @@ function readRejections(run: () => unknown): string[] {
 test("loadAutomationConfig reports a broken setting in the words of the shared loader", () => {
   const knip = (value: unknown) => ({ checks: { staticAnalysis: { tools: { knip: value } } } });
   for (const [at, config] of [
+    ["checks", { checks: null }],
+    ["checks.codeql.minRateLimitRemaining", { checks: { codeql: { minRateLimitRemaining: "5" } } }],
     ["checks.affectedTestCommand", { checks: { affectedTestCommand: " " } }],
     ["compute.agentRunner", { compute: { agentRunner: "A B" } }],
     ["pipeline.stageOrder[1]", { pipeline: { stageOrder: ["checks", "checks"] } }],
@@ -125,11 +127,8 @@ test("loadAutomationConfig reports a broken setting in the words of the shared l
 test("loadAutomationConfig states a fix where the shared loader names none", () => {
   const rewrite = (at: string, expected: string, found: string): string =>
     `${at}: Expected ${expected}, found ${found}. Fix: write it in that form. Not a fix: deleting it, or loosening the schema`;
-  const codeql = { codeql: { minRateLimitRemaining: "5" } };
   const server = { name: "a", transport: "stdio", envSecretRefs: ["pasted-value", "A", "A"] };
   for (const [config, expected] of [
-    [{ checks: null }, [rewrite("checks", "an object", "null")]],
-    [{ checks: codeql }, [rewrite("checks.codeql.minRateLimitRemaining", "a whole number", '"5"')]],
     [
       { reviewers: { trustedBots: ["my_bot", "A", "A"] } },
       [
@@ -144,11 +143,7 @@ test("loadAutomationConfig states a fix where the shared loader names none", () 
     [
       { execution: { mcpServers: [server] } },
       [
-        rewrite(
-          "execution.mcpServers[0].envSecretRefs",
-          "a list that names each item once",
-          "a list with 3 item(s)",
-        ),
+        "execution.mcpServers[0].envSecretRefs[2]: a value that is hidden because it may be a secret is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item",
         rewrite(
           "execution.mcpServers[0].envSecretRefs[0]",
           "the name of a secret in capital letters, such as API_TOKEN",
@@ -176,21 +171,25 @@ test("loadAutomationConfig never repeats a value that was put where a secret nam
   }
 });
 
-test("loadAutomationConfig never repeats a value that was put under secrets", () => {
+test("loadAutomationConfig never repeats a value from a place that may hold a secret", () => {
   const pasted = "pasted-value";
-  const hidden = "found a value that is hidden because it may be a secret";
-  for (const [at, secrets] of [
-    ["secrets", pasted],
-    ["secrets.provider", { provider: pasted }],
-    ["secrets.credentialModes", { credentialModes: pasted }],
-    ["secrets.credentialModes.openai", { credentialModes: { openai: pasted } }],
-    ["secrets.command", { command: pasted }],
-    ["secrets.envMapping", { envMapping: pasted }],
+  const hidden = "found a value that is hidden because it may be a secret. Fix: ";
+  const inServer = (setting: object) => ({ execution: { mcpServers: [setting] } });
+  for (const [at, config] of [
+    ["secrets", { secrets: pasted }],
+    ["secrets.provider", { secrets: { provider: pasted } }],
+    ["secrets.credentialModes", { secrets: { credentialModes: pasted } }],
+    ["secrets.credentialModes.openai", { secrets: { credentialModes: { openai: pasted } } }],
+    ["secrets.command", { secrets: { command: pasted } }],
+    ["secrets.envMapping", { secrets: { envMapping: pasted } }],
+    ["execution.mcpServers[0].url", inServer({ name: "a", transport: "http", url: pasted })],
+    ["execution.mcpServers[0].url", inServer({ transport: "http", url: pasted })],
+    ["execution.mcpServers[0].args", inServer({ name: "a", transport: "pipe", args: pasted })],
   ] as const) {
-    const reported = readRejections(() => loadAutomationConfig({ schemaVersion: 1, secrets }));
-    assert.equal(reported.length, 1, at);
-    assert.ok(reported[0]?.startsWith(`${at}: Expected `), reported[0]);
-    assert.ok(reported[0]?.includes(`, ${hidden}. Fix: `), reported[0]);
+    const reported = readRejections(() => loadAutomationConfig({ schemaVersion: 1, ...config }));
+    const line = reported.find((text) => text.startsWith(`${at}: `));
+    assert.ok(line?.includes(hidden), `${at}: ${reported.join()}`);
+    assert.doesNotMatch(reported.join(), new RegExp(pasted, "u"));
   }
 });
 

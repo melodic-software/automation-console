@@ -13,7 +13,13 @@ for (const [schema, value, message] of [
   [{ const: 1 }, 2, rewrite("1", "2")],
   [{ enum: ["auto", "off"] }, "loud", rewrite("one of auto, off", '"loud"')],
   [{ pattern: "\\S" }, " ", rewrite("text with at least one character that is not a space", '" "')],
+  [
+    { pattern: "\\S", description: "Why it is so." },
+    " ",
+    rewrite("text with at least one character that is not a space", '" "'),
+  ],
   [{ pattern: "^b" }, "a", rewrite("text that the schema pattern ^b accepts", '"a"')],
+  [{ pattern: "^b", description: "a word with b" }, "a", rewrite("a word with b", '"a"')],
   [
     { format: "date-time" },
     "today",

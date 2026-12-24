@@ -2,10 +2,11 @@ import { WORK_TYPES } from "../kernel/index.js";
 import { CAPABILITY_TIERS, EFFORT_ESCALATION, HARNESS_SET, higherEffort } from "./catalog.js";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./defaults.js";
 import { parseArchitectureStageConfig, parseMutationTestingConfig, parseStageIncrementalConfig, pickStageExtensionPolicyFields, } from "./extension-stage-parsers.js";
+import { COMMAND_RULES, readOptionalStringArray } from "./list-readers.js";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.js";
-import { rejectUnknownStageKeys } from "./stage-keys.js";
+import { rejectUnknownStageKeys } from "./stage-fields.js";
 import { acceptedStageEntries, buildCanonicalExecutionStages, mergeStageMode, normalizeStageKey, resolveStageEnabledAndMode, } from "./stage-normalization.js";
-import { COMMAND_RULES, DEFAULT_THEN_APPLIES, isPlainObject, KEBAB_CASE, readObject, readOptionalBoolean, readOptionalEnumValue, readOptionalInteger, readOptionalString, readOptionalStringArray, readShapedText, rejectUnknownKeys, } from "./validators.js";
+import { acceptsObject, DEFAULT_THEN_APPLIES, KEBAB_CASE, readObject, readOptionalBoolean, readOptionalEnumValue, readOptionalInteger, readOptionalString, readShapedText, rejectUnknownKeys, } from "./validators.js";
 const SPEC_VERIFY_MODES = ["off", "advisory", "enforcing"];
 const STAGE_MODES = [...SPEC_VERIFY_MODES, "deterministic", "tiered", "llm"];
 const WORK_TYPE_SPEC = {
@@ -54,14 +55,8 @@ function parseStageProfile(raw, base, path, rejections) {
 }
 export function parseSingleExecutionStage(mapPath, stageId, rawStage, base, rejections) {
     const path = `${mapPath}.${stageId}`;
-    if (!isPlainObject(rawStage)) {
-        rejections.push({
-            path,
-            message: "Expected stage object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(rawStage, path, "stage", rejections))
         return base;
-    }
     rejectUnknownStageKeys(rawStage, mapPath, stageId, rejections);
     const { enabled, mode } = resolveStageEnabledAndMode({
         rawStage,
@@ -131,14 +126,8 @@ export function parseStageConfigurations(rawStages, rejections, baseExecutionSta
         policyStages[canonicalId] = mergePolicyFromExecution(prevPolicy, execConfig);
     }
     const overrides = rawStages === undefined ? {} : rawStages;
-    if (!isPlainObject(overrides)) {
-        rejections.push({
-            path: "stages",
-            message: "Expected stages map object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(overrides, "stages", "stages", rejections))
         return { policyStages, executionStages };
-    }
     for (const [stageId, rawStage] of acceptedStageEntries(overrides, "stages", rejections)) {
         const canonicalId = normalizeStageKey(stageId);
         const baseExec = executionStages[canonicalId] ?? {};

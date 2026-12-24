@@ -1,5 +1,5 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
-import { DEFAULT_THEN_APPLIES, isPlainObject, readOptionalEnumValue, readOptionalInteger, rejectUnknownKeys, } from "./validators.js";
+import { acceptsObject, DEFAULT_THEN_APPLIES, readObject, readOptionalEnumValue, readOptionalInteger, rejectUnknownKeys, } from "./validators.js";
 const SIMPLIFICATION_KEYS = new Set([
     "cadence",
     "trigger",
@@ -25,23 +25,12 @@ export function parseSimplifyConfig(raw, rejections) {
     if (raw === undefined) {
         return defaults;
     }
-    if (!isPlainObject(raw)) {
-        rejections.push({
-            path: "simplification",
-            message: "Expected simplification section to be an object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(raw, "simplification", "simplification", rejections))
         return defaults;
-    }
     rejectUnknownKeys(raw, SIMPLIFICATION_KEYS, "simplification", rejections, "simplification property");
-    if (raw.cadence !== undefined && !isPlainObject(raw.cadence)) {
-        rejections.push({
-            path: "simplification.cadence",
-            message: "Expected cadence to be an object",
-            code: "invalid-object",
-        });
-    }
-    const cadenceRaw = isPlainObject(raw.cadence) ? raw.cadence : {};
+    const cadenceRaw = raw.cadence === undefined
+        ? {}
+        : (readObject(raw.cadence, "simplification.cadence", "cadence", rejections) ?? {});
     rejectUnknownKeys(cadenceRaw, CADENCE_KEYS, "simplification.cadence", rejections, "cadence property");
     const kind = readOptionalEnumValue(cadenceRaw.kind, "simplification.cadence.kind", CADENCE_KIND_SPEC, rejections) ?? defaults.cadence.kind;
     const threshold = readOptionalInteger(cadenceRaw, "threshold", "simplification.cadence", rejections, {

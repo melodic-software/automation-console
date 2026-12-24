@@ -1,26 +1,25 @@
-import { NON_EMPTY_TEXT, parseSection, readBoolean, readOneOf, readShapedText, readStringArray, readWhen, unknownKeyMessage, } from "./validators.js";
-const VALID_CODEQL_LANGUAGES = new Set([
-    "actions",
-    "csharp",
-    "go",
-    "javascript-typescript",
-    "python",
-]);
+import { readStringArray, repeatedItemMessage } from "./list-readers.js";
+import { DEFAULT_THEN_APPLIES, ENTRY_IN_USE, NON_EMPTY_TEXT, NUMBER_IN_RANGE, parseSection, readBoolean, readEnumValue, readInteger, readOneOf, readShapedText, readWhen, rejectFound, unknownKeyMessage, } from "./validators.js";
+const CODEQL_LANGUAGE_SPEC = {
+    allowed: [
+        "actions",
+        "csharp",
+        "go",
+        "javascript-typescript",
+        "python",
+    ],
+    label: "CodeQL language",
+    notAFix: ENTRY_IN_USE,
+};
 function parseCodeqlLanguageItem(item, index, seen, rejections) {
     const itemPath = `checks.codeql.languages[${index}]`;
-    if (typeof item !== "string" || !VALID_CODEQL_LANGUAGES.has(item)) {
-        rejections.push({
-            path: itemPath,
-            message: 'Expected CodeQL language to be "actions", "csharp", "go", "javascript-typescript", or "python"',
-            code: "invalid-enum",
-        });
+    const lang = readEnumValue(item, itemPath, CODEQL_LANGUAGE_SPEC, rejections);
+    if (lang === undefined)
         return undefined;
-    }
-    const lang = item;
     if (seen.has(lang)) {
         rejections.push({
             path: itemPath,
-            message: `Duplicate CodeQL language '${lang}'`,
+            message: repeatedItemMessage(lang, itemPath),
             code: "duplicate-item",
         });
         return undefined;
@@ -30,12 +29,12 @@ function parseCodeqlLanguageItem(item, index, seen, rejections) {
 }
 function parseCodeqlLanguages(value, path, rejections) {
     if (!Array.isArray(value) || value.length === 0) {
-        rejections.push({
-            path,
-            message: "Expected non-empty array of CodeQL languages",
+        return rejectFound(value, path, {
+            expected: "a list of at least one CodeQL language",
+            fix: `list any of ${CODEQL_LANGUAGE_SPEC.allowed.join(", ")} in square brackets`,
+            notAFix: DEFAULT_THEN_APPLIES,
             code: "invalid-array",
-        });
-        return undefined;
+        }, rejections);
     }
     const seen = new Set();
     const languages = [];
@@ -48,11 +47,10 @@ function parseCodeqlLanguages(value, path, rejections) {
 }
 const readTextList = (value, path, rejections) => readStringArray(value, path, rejections, { mayRepeat: true, item: NON_EMPTY_TEXT });
 const readText = (value, path, rejections) => readShapedText(value, path, NON_EMPTY_TEXT, rejections);
-const isCount = (value) => typeof value === "number" && Number.isInteger(value) && value >= 0;
 const CODEQL_READERS = {
     languages: parseCodeqlLanguages,
-    minRateLimitRemaining: readWhen(isCount, "Expected integer >= 0", "invalid-integer"),
-    maxAgeDays: readWhen((value) => typeof value === "number" && Number.isFinite(value) && value > 0, "Expected positive number", "invalid-number"),
+    minRateLimitRemaining: readInteger({ min: 0 }),
+    maxAgeDays: readWhen((value) => typeof value === "number" && Number.isFinite(value) && value > 0, { ...NUMBER_IN_RANGE, expected: "a number above 0", code: "invalid-number" }),
 };
 const PR_CONTRACT_READERS = {
     draft: readOneOf(["allow", "refuse"]),
@@ -68,7 +66,7 @@ const PR_CONTRACT_READERS = {
     linkageMode: readOneOf(["advisory", "enforce", "off"]),
     issueRefPattern: readText,
     prTemplatePath: readText,
-    rateLimitWaitSeconds: readWhen((value) => isCount(value) && value <= 3600, "Expected integer from 0 to 3600", "invalid-integer"),
+    rateLimitWaitSeconds: readInteger({ min: 0, max: 3600 }),
 };
 export const parseCodeqlChecksConfig = (raw, rejections) => parseSection(raw, "checks.codeql", CODEQL_READERS, (key) => unknownKeyMessage("codeql property", key), rejections);
 export const parsePrContractChecksConfig = (raw, rejections) => parseSection(raw, "checks.prContract", PR_CONTRACT_READERS, (key) => unknownKeyMessage("prContract property", key), rejections);

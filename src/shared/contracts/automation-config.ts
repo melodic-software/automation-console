@@ -10,12 +10,7 @@ import conventionsSchema from "#schemas/conventions" with { type: "json" };
 import ratchetOverridesSchema from "#schemas/ratchet-overrides" with { type: "json" };
 
 import { isPlainObject } from "../guards.ts";
-import {
-  findSchemaViolations,
-  mayHoldSecret,
-  type SchemaPath,
-  type SchemaViolation,
-} from "./json-schema.ts";
+import { findSchemaViolations, type SchemaPath, type SchemaViolation } from "./json-schema.ts";
 
 export {
   ConfigValidationError,
@@ -59,15 +54,14 @@ function omitKeys(raw: unknown, paths: readonly SchemaPath[]): unknown {
 const findConfigViolations = (raw: unknown): readonly SchemaViolation[] =>
   findSchemaViolations(raw, automationSchema, AUTOMATION_SCHEMA_FILES);
 
-const isSafeAdvice = ({ path, message }: Rejection): boolean =>
-  message.includes("Fix: ") && !mayHoldSecret(path.split(/[.[]/u));
+const statesFix = ({ message }: Rejection): boolean => message.includes("Fix: ");
 
 function findLoaderAdvice(raw: unknown, sourcePath: string): readonly Rejection[] {
   try {
     loadConfig({ raw, sourcePath });
     return [];
   } catch (error) {
-    return error instanceof ConfigValidationError ? error.rejections.filter(isSafeAdvice) : [];
+    return error instanceof ConfigValidationError ? error.rejections.filter(statesFix) : [];
   }
 }
 
