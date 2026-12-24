@@ -258,16 +258,23 @@ test("telemetry normalization, reconciliation, and KPI rollup accuracy regressio
     costUsd: 0.3,
   };
   const multiLegFailB: Record<string, unknown> = {
-    kind: "lane-outcome",
-    repository: "acme/app",
-    runId: 7003,
-    runAttempt: 1,
-    lane: "pull-request-review",
-    stage: "pr-pipeline",
+    ...multiLegFailA,
     legId: "leg-b",
-    outcome: "failure",
     costUsd: 0.2,
   };
+  const syntheticFailureSpan = (traceId: string, spanId: string, lane: string) => ({
+    traceId,
+    spanId,
+    status: { code: 2 },
+    attributes: [
+      { key: "automation.repository", value: { stringValue: "acme/app" } },
+      { key: "automation.run_id", value: { stringValue: "7003" } },
+      { key: "automation.run_attempt", value: { intValue: 1 } },
+      { key: "automation.lane", value: { stringValue: lane } },
+      { key: "automation.synthetic", value: { boolValue: true } },
+      { key: "automation.status", value: { stringValue: "error" } },
+    ],
+  });
   const syntheticDupOtlp: Record<string, unknown> = {
     resourceSpans: [
       {
@@ -275,35 +282,12 @@ test("telemetry normalization, reconciliation, and KPI rollup accuracy regressio
         scopeSpans: [
           {
             spans: [
-              {
-                traceId: "a".repeat(32),
-                spanId: "b".repeat(16),
-                status: { code: 2 },
-                attributes: [
-                  { key: "automation.repository", value: { stringValue: "acme/app" } },
-                  { key: "automation.run_id", value: { stringValue: "7003" } },
-                  { key: "automation.run_attempt", value: { intValue: 1 } },
-                  {
-                    key: "automation.lane",
-                    value: { stringValue: "pull-request-review:run-failure" },
-                  },
-                  { key: "automation.synthetic", value: { boolValue: true } },
-                  { key: "automation.status", value: { stringValue: "error" } },
-                ],
-              },
-              {
-                traceId: "c".repeat(32),
-                spanId: "d".repeat(16),
-                status: { code: 2 },
-                attributes: [
-                  { key: "automation.repository", value: { stringValue: "acme/app" } },
-                  { key: "automation.run_id", value: { stringValue: "7003" } },
-                  { key: "automation.run_attempt", value: { intValue: 1 } },
-                  { key: "automation.lane", value: { stringValue: "distinct-other-lane" } },
-                  { key: "automation.synthetic", value: { boolValue: true } },
-                  { key: "automation.status", value: { stringValue: "error" } },
-                ],
-              },
+              syntheticFailureSpan(
+                "a".repeat(32),
+                "b".repeat(16),
+                "pull-request-review:run-failure",
+              ),
+              syntheticFailureSpan("c".repeat(32), "d".repeat(16), "distinct-other-lane"),
             ],
           },
         ],

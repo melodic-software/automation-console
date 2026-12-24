@@ -27,39 +27,19 @@ test("reconciler preserves sibling lanes and multi-partition legs sharing (trace
     credential: "CLAUDE_CODE_OAUTH_TOKEN",
     recordedAt: "2026-12-20T02:00:00Z",
   };
+  const leg = (lane: string, partition: string, costUsd: number) => ({
+    ...base,
+    lane,
+    stage: lane,
+    legId: partition,
+    shardId: partition,
+    costUsd,
+  });
   const events = [
-    {
-      ...base,
-      lane: "security-review",
-      stage: "security-review",
-      legId: "p01-primary",
-      shardId: "p01-primary",
-      costUsd: 0.11,
-    },
-    {
-      ...base,
-      lane: "security-review",
-      stage: "security-review",
-      legId: "p01-primary",
-      shardId: "p01-primary",
-      costUsd: 0.11,
-    },
-    {
-      ...base,
-      lane: "code-review",
-      stage: "code-review",
-      legId: "p01-primary",
-      shardId: "p01-primary",
-      costUsd: 0.22,
-    },
-    {
-      ...base,
-      lane: "code-review",
-      stage: "code-review",
-      legId: "p02-primary",
-      shardId: "p02-primary",
-      costUsd: 0.33,
-    },
+    leg("security-review", "p01-primary", 0.11),
+    leg("security-review", "p01-primary", 0.11),
+    leg("code-review", "p01-primary", 0.22),
+    leg("code-review", "p02-primary", 0.33),
   ];
 
   const reconciled = reconcileTelemetryEvents(events);
@@ -157,46 +137,20 @@ test("cost.source distinguishes subscription-included OAuth vs metered USD and p
 });
 
 test("executionKey detects repeated workflow runs across distinct runIds on same entity/headSha without flagging sibling partitions", () => {
+  const base = {
+    kind: "lane-outcome",
+    repository: "acme/repo",
+    lane: "code-review",
+    stage: "pr-pipeline",
+    entityKind: "pr",
+    entityId: "42",
+    headSha: "abcdef123456",
+    outcome: "success",
+  };
   const events = [
-    {
-      kind: "lane-outcome",
-      repository: "acme/repo",
-      runId: "7001",
-      lane: "code-review",
-      stage: "pr-pipeline",
-      legId: "p01-primary",
-      entityKind: "pr",
-      entityId: "42",
-      headSha: "abcdef123456",
-      outcome: "success",
-      recordedAt: "2026-12-20T01:00:00Z",
-    },
-    {
-      kind: "lane-outcome",
-      repository: "acme/repo",
-      runId: "7001",
-      lane: "code-review",
-      stage: "pr-pipeline",
-      legId: "p02-primary",
-      entityKind: "pr",
-      entityId: "42",
-      headSha: "abcdef123456",
-      outcome: "success",
-      recordedAt: "2026-12-20T01:01:00Z",
-    },
-    {
-      kind: "lane-outcome",
-      repository: "acme/repo",
-      runId: "7002",
-      lane: "code-review",
-      stage: "pr-pipeline",
-      legId: "p01-primary",
-      entityKind: "pr",
-      entityId: "42",
-      headSha: "abcdef123456",
-      outcome: "success",
-      recordedAt: "2026-12-20T01:10:00Z",
-    },
+    { ...base, runId: "7001", legId: "p01-primary", recordedAt: "2026-12-20T01:00:00Z" },
+    { ...base, runId: "7001", legId: "p02-primary", recordedAt: "2026-12-20T01:01:00Z" },
+    { ...base, runId: "7002", legId: "p01-primary", recordedAt: "2026-12-20T01:10:00Z" },
   ];
   const rollup = computeKpiRollup(events, { generatedAt: "2026-12-20T02:00:00Z" });
   assert.equal(rollup.workflowSkipRepeat.totalRuns, 2);
@@ -205,20 +159,13 @@ test("executionKey detects repeated workflow runs across distinct runIds on same
 });
 
 test("workItemRef matching runId or /actions/runs/ URL is never mislabeled as issue #<runId>", () => {
-  const lifecycle = normalizeLifecycleEventRecord({
+  const lifecycleBase = {
     schemaVersion: 1,
-    eventId: "ev-d1",
     eventType: "stage.completed",
     timestamp: "2026-12-20T03:00:00Z",
-    traceparent: "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01",
     repository: "acme/repo",
     stage: "security-review",
     status: "pass",
-    workItemRef: {
-      provider: "github",
-      id: "50570376267",
-      url: "https://github.com/acme/repo/actions/runs/50570376267",
-    },
     runRef: {
       id: "50570376267",
       url: "https://github.com/acme/repo/actions/runs/50570376267",
@@ -226,31 +173,29 @@ test("workItemRef matching runId or /actions/runs/ URL is never mislabeled as is
       attempt: 1,
     },
     dispatchMetadata: { capability: "security-review" },
+  };
+  const lifecycle = normalizeLifecycleEventRecord({
+    ...lifecycleBase,
+    eventId: "ev-d1",
+    traceparent: "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01",
+    workItemRef: {
+      provider: "github",
+      id: "50570376267",
+      url: "https://github.com/acme/repo/actions/runs/50570376267",
+    },
   });
   assert.notEqual(lifecycle.entityKind, "issue");
   assert.notEqual(lifecycle.entityId, "50570376267");
 
   const prUrlLifecycle = normalizeLifecycleEventRecord({
-    schemaVersion: 1,
+    ...lifecycleBase,
     eventId: "ev-d1-pr",
-    eventType: "stage.completed",
-    timestamp: "2026-12-20T03:00:00Z",
     traceparent: "00-cccccccccccccccccccccccccccccccc-dddddddddddddddd-01",
-    repository: "acme/repo",
-    stage: "security-review",
-    status: "pass",
     workItemRef: {
       provider: "github",
       id: "22639",
       url: "https://github.com/acme/repo/pull/22639",
     },
-    runRef: {
-      id: "50570376267",
-      url: "https://github.com/acme/repo/actions/runs/50570376267",
-      runner: "ubuntu-24.04",
-      attempt: 1,
-    },
-    dispatchMetadata: { capability: "security-review" },
   });
   assert.equal(prUrlLifecycle.entityKind, "pr");
   assert.equal(prUrlLifecycle.entityId, "22639");
@@ -359,23 +304,18 @@ test("reconcileTelemetryEvents preserves harnessProblems and discloseLimits rega
     discloseLimits: { maxTurns: true, timeoutMs: 300_000, notice: "budget disclosed" },
   };
 
-  const plainFirst = reconcileTelemetryEvents([plainOutcome, enrichedOutcome]);
-  assert.equal(plainFirst.length, 1);
-  assert.deepEqual(plainFirst[0]?.harnessProblems, ["stale lockfile", "missing ripgrep"]);
-  assert.equal(plainFirst[0]?.harnessProblemsCount, 2);
-  assert.deepEqual(plainFirst[0]?.discloseLimits, {
-    maxTurns: true,
-    timeoutMs: 300_000,
-    notice: "budget disclosed",
-  });
-
-  const enrichedFirst = reconcileTelemetryEvents([enrichedOutcome, plainOutcome]);
-  assert.equal(enrichedFirst.length, 1);
-  assert.deepEqual(enrichedFirst[0]?.harnessProblems, ["stale lockfile", "missing ripgrep"]);
-  assert.equal(enrichedFirst[0]?.harnessProblemsCount, 2);
-  assert.deepEqual(enrichedFirst[0]?.discloseLimits, {
-    maxTurns: true,
-    timeoutMs: 300_000,
-    notice: "budget disclosed",
-  });
+  for (const events of [
+    [plainOutcome, enrichedOutcome],
+    [enrichedOutcome, plainOutcome],
+  ]) {
+    const reconciled = reconcileTelemetryEvents(events);
+    assert.equal(reconciled.length, 1);
+    assert.deepEqual(reconciled[0]?.harnessProblems, ["stale lockfile", "missing ripgrep"]);
+    assert.equal(reconciled[0]?.harnessProblemsCount, 2);
+    assert.deepEqual(reconciled[0]?.discloseLimits, {
+      maxTurns: true,
+      timeoutMs: 300_000,
+      notice: "budget disclosed",
+    });
+  }
 });

@@ -14,35 +14,36 @@ import { pulls } from "./slices/dashboard/work.ts";
 import { synthesizeRunResult } from "./slices/web-ui/snapshot-run-inspector.ts";
 import { collectRunsFromSnapshot } from "./slices/web-ui/snapshot-runs.ts";
 
-function respondForPersonalMockRoute(url: string): Response | null {
-  const encodedCfg = Buffer.from(JSON.stringify({ schemaVersion: 1 }), "utf8").toString("base64");
-  const routeTable: readonly (readonly [string, unknown])[] = [
+const ENCODED_CONFIG = Buffer.from(JSON.stringify({ schemaVersion: 1 }), "utf8").toString("base64");
+const PERSONAL_ROUTES: readonly (readonly [string, unknown])[] = [
+  [
+    "/user/repos?",
     [
-      "/user/repos?",
-      [
-        {
-          name: "personal-svc",
-          owner: { login: "alice", type: "User" },
-          private: true,
-          visibility: "private",
-          archived: false,
-          disabled: false,
-          default_branch: "main",
-        },
-      ],
+      {
+        name: "personal-svc",
+        owner: { login: "alice", type: "User" },
+        private: true,
+        visibility: "private",
+        archived: false,
+        disabled: false,
+        default_branch: "main",
+      },
     ],
-    ["/contents/automation.json", { encoding: "base64", content: encodedCfg }],
-    ["/actions/workflows", { workflows: [] }],
-    ["/labels", []],
-    ["/pulls?", []],
-    ["/issues?", []],
-    ["/actions/runs", { workflow_runs: [] }],
-    ["/actions/artifacts", { artifacts: [] }],
-  ];
+  ],
+  ["/contents/automation.json", { encoding: "base64", content: ENCODED_CONFIG }],
+  ["/actions/workflows", { workflows: [] }],
+  ["/labels", []],
+  ["/pulls?", []],
+  ["/issues?", []],
+  ["/actions/runs", { workflow_runs: [] }],
+  ["/actions/artifacts", { artifacts: [] }],
+];
+
+function respondForPersonalMockRoute(url: string): Response | null {
   if (url.endsWith("/user"))
     return new Response(JSON.stringify({ login: "alice" }), { status: 200 });
   if (url.includes("/rules/branches/main")) return new Response("not found", { status: 404 });
-  for (const [needle, payload] of routeTable) {
+  for (const [needle, payload] of PERSONAL_ROUTES) {
     if (url.includes(needle)) return new Response(JSON.stringify(payload), { status: 200 });
   }
   return null;

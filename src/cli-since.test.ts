@@ -40,60 +40,36 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
       runAttempt: 1,
     });
 
-    const oldSpan = buildOtlpSpanRecord({
-      traceparent: oldRoot.traceparent,
-      spanName: "automation.pr-pipeline",
-      startTimeUnixNano: String(BigInt(oldMs - 2000) * 1_000_000n),
-      endTimeUnixNano: String(BigInt(oldMs) * 1_000_000n),
-      statusCode: "OK",
-      attributes: {
-        ...buildAutomationSpanAttributes({
-          capability: "pull-request-review",
-          stage: "pr-pipeline",
-          harness: "claude-code",
-          provider: "anthropic",
-          workType: "review",
-          routingEnforcement: "catalog-enforced",
-          stopReason: "completed",
-          status: "pass",
-          runId: "101",
-          model: "claude-sonnet-4-6",
-          turnsUsed: 1,
-          durationMs: 2000,
-          inputTokens: 100,
-          outputTokens: 20,
-        }),
-        "automation.entity.kind": "pr",
-        "automation.entity.id": "101",
-      },
-    });
-    const newSpan = buildOtlpSpanRecord({
-      traceparent: newRoot.traceparent,
-      spanName: "automation.pr-pipeline",
-      startTimeUnixNano: String(BigInt(newMs - 2000) * 1_000_000n),
-      endTimeUnixNano: String(BigInt(newMs) * 1_000_000n),
-      statusCode: "OK",
-      attributes: {
-        ...buildAutomationSpanAttributes({
-          capability: "pull-request-review",
-          stage: "pr-pipeline",
-          harness: "claude-code",
-          provider: "anthropic",
-          workType: "review",
-          routingEnforcement: "catalog-enforced",
-          stopReason: "completed",
-          status: "pass",
-          runId: "202",
-          model: "claude-sonnet-4-6",
-          turnsUsed: 1,
-          durationMs: 2000,
-          inputTokens: 100,
-          outputTokens: 20,
-        }),
-        "automation.entity.kind": "pr",
-        "automation.entity.id": "202",
-      },
-    });
+    const prSpan = (runId: string, traceparent: string, endMs: number) =>
+      buildOtlpSpanRecord({
+        traceparent,
+        spanName: "automation.pr-pipeline",
+        startTimeUnixNano: String(BigInt(endMs - 2000) * 1_000_000n),
+        endTimeUnixNano: String(BigInt(endMs) * 1_000_000n),
+        statusCode: "OK",
+        attributes: {
+          ...buildAutomationSpanAttributes({
+            capability: "pull-request-review",
+            stage: "pr-pipeline",
+            harness: "claude-code",
+            provider: "anthropic",
+            workType: "review",
+            routingEnforcement: "catalog-enforced",
+            stopReason: "completed",
+            status: "pass",
+            runId,
+            model: "claude-sonnet-4-6",
+            turnsUsed: 1,
+            durationMs: 2000,
+            inputTokens: 100,
+            outputTokens: 20,
+          }),
+          "automation.entity.kind": "pr",
+          "automation.entity.id": runId,
+        },
+      });
+    const oldSpan = prSpan("101", oldRoot.traceparent, oldMs);
+    const newSpan = prSpan("202", newRoot.traceparent, newMs);
 
     const telemetryPath = path.join(dir, "telemetry.jsonl");
     writeFileSync(
@@ -170,46 +146,39 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
       assert.doesNotMatch(dashRes.stdout, new RegExp(oldRoot.traceId.slice(0, 12), "u"));
     }
 
+    const lifecycleEvent = (
+      eventId: string,
+      runId: string,
+      timestamp: string,
+      traceparent: string,
+    ) => ({
+      schemaVersion: 1,
+      eventId,
+      eventType: "stage.completed",
+      timestamp,
+      traceparent,
+      repository: "org/demo",
+      stage: "work",
+      status: "completed",
+      runRef: {
+        id: runId,
+        url: `https://github.com/org/demo/actions/runs/${runId}`,
+        runner: "ubuntu-24.04",
+        attempt: 1,
+      },
+      deepLinks: [],
+      dispatchMetadata: {},
+    });
     const lifecyclePath = path.join(dir, "lifecycle.jsonl");
     writeFileSync(
       lifecyclePath,
       `${[
-        JSON.stringify({
-          schemaVersion: 1,
-          eventId: "lc-old",
-          eventType: "stage.completed",
-          timestamp: "2026-12-04T09:00:00Z",
-          traceparent: oldRoot.traceparent,
-          repository: "org/demo",
-          stage: "work",
-          status: "completed",
-          runRef: {
-            id: "101",
-            url: "https://github.com/org/demo/actions/runs/101",
-            runner: "ubuntu-24.04",
-            attempt: 1,
-          },
-          deepLinks: [],
-          dispatchMetadata: {},
-        }),
-        JSON.stringify({
-          schemaVersion: 1,
-          eventId: "lc-new",
-          eventType: "stage.completed",
-          timestamp: "2026-12-05T11:00:00Z",
-          traceparent: newRoot.traceparent,
-          repository: "org/demo",
-          stage: "work",
-          status: "completed",
-          runRef: {
-            id: "202",
-            url: "https://github.com/org/demo/actions/runs/202",
-            runner: "ubuntu-24.04",
-            attempt: 1,
-          },
-          deepLinks: [],
-          dispatchMetadata: {},
-        }),
+        JSON.stringify(
+          lifecycleEvent("lc-old", "101", "2026-12-04T09:00:00Z", oldRoot.traceparent),
+        ),
+        JSON.stringify(
+          lifecycleEvent("lc-new", "202", "2026-12-05T11:00:00Z", newRoot.traceparent),
+        ),
       ].join("\n")}\n`,
       "utf8",
     );
