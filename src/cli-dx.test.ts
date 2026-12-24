@@ -181,6 +181,15 @@ test("a file option that cannot be used is reported by path with a fix, without 
   }
 });
 
+test("a --telemetry file that does not exist is reported with a fix", async () => {
+  const missing = path.join(import.meta.dirname, "no-such-telemetry.jsonl");
+  for (const command of ["trace", "bottlenecks", "dashboard"]) {
+    const message = await reportOf(command, "--telemetry", missing);
+    assert.ok(message.startsWith(`Cannot read telemetry file ${missing}: ENOENT`), message);
+    assert.match(message, /\. Fix: pass --telemetry .+\. Not a fix: /u);
+  }
+});
+
 test("a --snapshot file may list several pull requests in the form that GitHub returns", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-raw-prs-"));
   try {
@@ -226,7 +235,11 @@ test("--version loads neither a slice nor the subcommand modules", () => {
 test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unknown keys, and invalid values", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-dx01-"));
   try {
-    assert.throws(() => loadMonitorConfig(path.join(dir, "missing.json")), /not found/u);
+    const missingPath = path.join(dir, "missing.json");
+    assert.throws(
+      () => loadMonitorConfig(missingPath),
+      /^RangeError: Cannot read monitor config .+missing\.json: ENOENT.+ Fix: .+ Not a fix: /u,
+    );
     assert.throws(() => loadMonitorConfig(""), /must not be empty/u);
 
     const writeCfg = (name: string, obj: unknown): string => {
@@ -244,6 +257,10 @@ test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unkn
       since: "2026-12-01T00:00:00Z",
       repositories: [{ owner: "acme", repo: "api", maxConcurrent: 4 }],
     });
+    assert.throws(
+      () => loadMonitorConfig(writeCfg("list.json", [])),
+      /list\.json is not a JSON object\. Fix: .+ Not a fix: /u,
+    );
     const valid = loadMonitorConfig(validPath);
     assert.equal(valid.org, "acme");
     assert.equal(valid.registryRepo, "org-standards");
@@ -283,8 +300,8 @@ test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unkn
     );
 
     await assert.rejects(
-      () => runCli(["dashboard", "--config", path.join(dir, "missing.json")]),
-      /not found/u,
+      () => runCli(["dashboard", "--config", missingPath]),
+      /Cannot read monitor config .+ENOENT/u,
     );
     for (const bad of ["notanumber", "0", "-5", "3.5"]) {
       await assert.rejects(() => runCli(["worktree-audit", `--stale-days=${bad}`]), RangeError);

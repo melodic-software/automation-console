@@ -509,6 +509,11 @@ test("a broken trusted settings file is reported by path without quoting it", (t
       return true;
     },
   );
+  writeFileSync(file, "[]");
+  assert.throws(
+    () => mergeTrustedSettingsWithPlugins(file, {}, new Set()),
+    /settings\.json is not a JSON object\. Fix: .+ Not a fix: /u,
+  );
 });
 
 test("harness argv guards leading dashes, sanitizeSessionCwd blocks #, and sanitizeChildEnv strips console tokens", () => {

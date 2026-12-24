@@ -200,7 +200,9 @@ export function mergeTrustedSettingsWithPlugins(
 ): Record<string, unknown> {
   const raw = readTrustedSettings(settingsPath);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error(`Trusted settings file must be a JSON object: ${settingsPath}`);
+    throw new Error(
+      `trusted settings file ${settingsPath} is not a JSON object. Fix: write the Claude Code settings as "key": value pairs between { and }. Not a fix: an empty object, or deleting the file`,
+    );
   }
   const base = raw as Record<string, unknown>;
   const existing =

@@ -53,13 +53,17 @@ export function parseJsonFileText(file: string, text: string): unknown {
 }
 
 export function describeUnreadableFile(file: string, option: string, error: unknown): string {
-  return `Cannot read ${file}: ${errorMessage(error)}. Fix: pass ${option} a file, not a folder, that this user can read. Not a fix: running the console as root`;
+  return `Cannot read ${file}: ${errorMessage(error)}. Fix: pass ${option} the path of an existing file, not a folder, that this user can read; a relative path starts at the current folder. Not a fix: an empty file at that path, or running the console as root`;
 }
 
 export function describeBrokenJsonWithoutSource(file: string, error: unknown): string {
   const position = /\((line \d+ column \d+)\)$/u.exec(errorMessage(error))?.[1];
   const place = position ? ` at ${position}` : "";
   return `${file} is not valid JSON${place}. Fix: correct the syntax; common causes are text without double quotes, a trailing comma, a comment and an invisible byte order mark (save the file as UTF-8 without BOM). Not a fix: deleting the file`;
+}
+
+export function describeBrokenGhOutput(command: string): string {
+  return `the output of ${command} is not valid JSON. Fix: unset GH_FORCE_TTY and CLICOLOR_FORCE, set GH_HOST to a GitHub server, and remove any proxy or sign-in page that answers in its place. Not a fix: sending the same request again`;
 }
 
 export function describeUnreadableCache(file: string, error: unknown): string {
