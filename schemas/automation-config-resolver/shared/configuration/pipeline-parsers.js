@@ -51,7 +51,6 @@ const AGENT_TOOL_SPEC = {
         "golangci-lint",
         "osv-scanner",
         "knip",
-        "vulture",
         "actionlint",
         "zizmor",
         "gitleaks",
@@ -61,6 +60,7 @@ const AGENT_TOOL_SPEC = {
         "tombi",
     ],
     label: "tool for agent runs",
+    otherFix: "delete the entry if agent runs do not need it",
     notAFix: "switching a check on or off here, because this list only names what agent runs install",
 };
 const MUTATION_CHECK_KEYS = new Set(MUTATION_KEYS);

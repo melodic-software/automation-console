@@ -1,5 +1,5 @@
 import { parseCheckOffReason } from "./check-off-reason.js";
-import { ConfigValidationError, DEFAULT_THEN_APPLIES, isPlainObject, readCheckSwitch, readOptionalBoolean, readOptionalEnumValue, rejectUnknownKeys, STATIC_ANALYSIS_MODES, } from "./validators.js";
+import { ConfigValidationError, DEFAULT_THEN_APPLIES, isPlainObject, readCheckSwitch, readOptionalBoolean, readOptionalEnumValue, rejectUnknownKeys, STATIC_ANALYSIS_MODES, unknownKeyMessage, } from "./validators.js";
 const STATIC_ANALYSIS_KEYS = new Set([
     "mode",
     "tools",
@@ -17,7 +17,6 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
     "ruff",
     "golangci",
     "knip",
-    "vulture",
     "ast-grep",
     "ty",
     "hadolint",
@@ -27,7 +26,6 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
 export const FILE_SCOPED_STATIC_ANALYSIS_TOOLS = [
     "biome",
     "ruff",
-    "vulture",
     "ast-grep",
     "ty",
     "hadolint",
@@ -127,7 +125,7 @@ function parseStaticAnalysisToolsMap(rawTools, rejections) {
         if (!STATIC_ANALYSIS_TOOL_IDS.has(toolId)) {
             rejections.push({
                 path: entryPath,
-                message: `Unknown staticAnalysis tool '${toolId}'`,
+                message: unknownKeyMessage("static analysis tool", toolId),
                 code: "invalid-enum",
             });
             continue;

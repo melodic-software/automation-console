@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 
-import { compactObject, isPlainObject } from "../../shared/guards.ts";
+import { compactObject, errorMessage, isPlainObject } from "../../shared/guards.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   BottlenecksReport,
@@ -24,7 +24,10 @@ import type {
 import type { DiscoverySource } from "./account-discovery.ts";
 import { validateLoopbackCcarUrl } from "./ccar-client.ts";
 import type { CredentialRouter } from "./github-transport.ts";
-import type { RepoConfigProvider } from "./repo-config-provider.ts";
+import {
+  describeBrokenJsonWithoutSource,
+  type RepoConfigProvider,
+} from "./repo-config-provider.ts";
 
 export interface MonitorDaemonOptions {
   readonly repos: readonly MonitoredRepoConfig[];
@@ -292,7 +295,9 @@ function readConfigObject(configPath: string): Record<string, unknown> {
     parsed = JSON.parse(readFileSync(configPath, "utf8")) as unknown;
   } catch (error) {
     throw new RangeError(
-      `Invalid monitor config JSON in ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+      error instanceof SyntaxError
+        ? describeBrokenJsonWithoutSource(`monitor config ${configPath}`, error)
+        : `Cannot read monitor config ${configPath}: ${errorMessage(error)}. Fix: pass --config a JSON file that this user can read. Not a fix: running the console as root`,
     );
   }
   if (!isPlainObject(parsed)) {
