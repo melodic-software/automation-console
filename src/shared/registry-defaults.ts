@@ -29,7 +29,6 @@ const DEFAULT_VOCABULARY: WorkflowVocabulary = Object.freeze({
       Object.freeze({ name: "unblock", status: "reserved" }),
     ]),
     pr: Object.freeze([
-      Object.freeze({ name: "audit-workflows", status: "in-use" }),
       Object.freeze({ name: "automerge", status: "in-use" }),
       Object.freeze({ name: "check-managed-files", status: "in-use" }),
       Object.freeze({ name: "check-spelling", status: "in-use" }),
@@ -275,7 +274,10 @@ export const CAPABILITY_BY_LANE: Readonly<Record<string, string>> = Object.freez
   "analyze-telemetry": "telemetry-analysis",
 });
 
+const RETIRED_NON_AI_CAPABILITIES = ["pr-audit-workflows"] as const;
+
 export const NON_AI_CAPABILITIES: ReadonlySet<string> = new Set([
+  ...RETIRED_NON_AI_CAPABILITIES,
   "repository-checks",
   "run-checks",
   "diff-partitioning",
@@ -293,7 +295,6 @@ export const NON_AI_CAPABILITIES: ReadonlySet<string> = new Set([
   "intake-reenter",
   "label",
   "reenter",
-  "audit-workflows",
   "pr-check-managed-files",
   "check-managed-files",
   "pr-check-spelling",

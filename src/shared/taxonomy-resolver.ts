@@ -28,9 +28,9 @@ export interface ResolvedWorkflowClassification {
 const EVAL_TOKEN_RE = /(?:^|[-_\s])(?:eval|evals|benchmark|ablation)(?:$|[-_\s])/u;
 const AUTOMERGE_PREFIX_RE = /^(?:pr-)?automerge(?:-|$)/u;
 const PR_ONLY_GATE_STEM_RE =
-  /^pr-(?:check|title|label(?:er)?|contract|automerge|audit|lint|scan|review|rate|unblock|merge)(?:-|$)/u;
+  /^pr-(?:check|title|label(?:er)?|contract|automerge|lint|scan|review|rate|unblock|merge)(?:-|$)/u;
 const MAINTENANCE_BOUNDED_RE =
-  /(?:^|[-_\s])(?:release|bump|repin|hygiene|janitor|housekeeping|audit-workflows|dependabot|check-links|docs-sync|mutation|telemetry|tidy-code|scan-architecture)(?:$|[-_\s])/u;
+  /(?:^|[-_\s])(?:release|bump|repin|hygiene|janitor|housekeeping|dependabot|check-links|docs-sync|mutation|telemetry|tidy-code|scan-architecture)(?:$|[-_\s])/u;
 
 export const CANONICAL_MAIN_CI_STEMS: ReadonlySet<string> = new Set([
   "pr-require-checks",
