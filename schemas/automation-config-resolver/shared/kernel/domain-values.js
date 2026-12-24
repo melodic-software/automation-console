@@ -121,26 +121,6 @@ export const CANONICAL_CAPABILITIES = Object.freeze([
     "shell",
     "web",
 ]);
-export const BOT_ACTORS = Object.freeze({
-    DEPENDABOT: Object.freeze({
-        id: 49699333,
-        login: "dependabot[bot]",
-    }),
-    WEB_FLOW: Object.freeze({
-        id: 19864447,
-        login: "web-flow",
-    }),
-    CODEX_CONNECTOR: Object.freeze({
-        id: 199175422,
-        login: "chatgpt-codex-connector[bot]",
-    }),
-});
-export const DEPENDABOT_USER_ID = BOT_ACTORS.DEPENDABOT.id;
-export const DEPENDABOT_USER_LOGIN = BOT_ACTORS.DEPENDABOT.login;
-export const WEB_FLOW_USER_ID = BOT_ACTORS.WEB_FLOW.id;
-export const WEB_FLOW_USER_LOGIN = BOT_ACTORS.WEB_FLOW.login;
-export const CODEX_BOT_USER_ID = BOT_ACTORS.CODEX_CONNECTOR.id;
-export const CODEX_BOT_USER_LOGIN = BOT_ACTORS.CODEX_CONNECTOR.login;
 export const CONFIGURATION_SWITCHES = Object.freeze([
     Object.freeze({
         name: "AUTOMATION_LANES_ENABLED",

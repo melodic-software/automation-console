@@ -226,6 +226,12 @@ const KEYWORDS: Readonly<Record<string, Keyword>> = {
             .flatMap((name) => validate(value[name], schema, descend(at, name))),
         )
       : [],
+  dependentSchemas: (schemas: Readonly<Record<string, Schema>>, value, at) =>
+    isPlainObject(value)
+      ? Object.entries(schemas).flatMap(([name, schema]) =>
+          Object.hasOwn(value, name) ? validate(value, schema, at) : [],
+        )
+      : [],
   additionalProperties: (schema: Schema, value, at) =>
     isPlainObject(value)
       ? Object.keys(value)
