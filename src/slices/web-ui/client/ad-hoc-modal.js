@@ -8,6 +8,7 @@ const CANONICAL_CAPABILITIES = [
   "scan-architecture",
   "doc-ablation",
   "retro-audit",
+  "perf-hill-climb",
 ];
 const MAX_PROMPT_CHARS = 8000;
 
