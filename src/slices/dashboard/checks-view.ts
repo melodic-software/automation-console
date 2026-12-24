@@ -1,6 +1,6 @@
 import { pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { inScope } from "./evidence.ts";
+import { inScope, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
 import {
   renderDistributionBarSvg,
@@ -10,7 +10,6 @@ import {
 import { type Query, target } from "./query.ts";
 import { badge, type Listing, rawCell } from "./records.ts";
 import type { FilterPresetDefinition } from "./registry-types.ts";
-import { repoCell } from "./repos-view.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
 
 const SEVEN_DAYS_MS = 7 * 86_400_000;
@@ -93,7 +92,10 @@ export function slowChecks(vm: Model, q: Query): Listing {
         cells: [
           o.job,
           rawCell(elapsedBar, duration(o.durationMs)),
-          repoCell(vm, o.repository),
+          rawCell(
+            `<span class="repo-cell">${esc(shortName(vm, o.repository))}</span>`,
+            o.repository,
+          ),
           duration(Math.max(0, o.durationMs - limit)),
         ],
         fields: {
@@ -198,7 +200,10 @@ export function mainBranch(vm: Model, q: Query): Listing {
           id: r.repository,
           filter: state.label,
           cells: [
-            repoCell(vm, r.repository),
+            rawCell(
+              `<span class="repo-cell">${esc(shortName(vm, r.repository))}</span>`,
+              r.repository,
+            ),
             badge(state.label, state.tone),
             rawCell(strip, `${greenPct.toFixed(1)}%`),
             duration(r.durationMs),
