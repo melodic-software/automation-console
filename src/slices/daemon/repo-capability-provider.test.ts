@@ -365,7 +365,7 @@ test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/s
     ...BASE_CAPS,
     requiredStatusChecks: [
       "PR Check Contract",
-      "PR Audit Workflows",
+      "PR Scan Dependencies",
       "Alpha Lint",
       "Custom Sweep",
       "CI / test",
@@ -405,7 +405,7 @@ test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/s
       activeWorkflow(2, "CI", "ci.yml"),
       activeWorkflow(3, "Custom Sweep", "custom-sweep.yml"),
       activeWorkflow(4, "PR Check Contract", "on-pr-check-contract.yml"),
-      activeWorkflow(5, "PR Audit Workflows", "pr-audit-workflows.yml"),
+      activeWorkflow(5, "PR Scan Dependencies", "pr-scan-dependencies.yml"),
     ],
   };
 
@@ -413,7 +413,7 @@ test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/s
     resolvePrimaryCiWorkflowFile(
       {
         ...baseCaps,
-        requiredStatusChecks: ["PR Check Contract", "PR Audit Workflows", "CI / test"],
+        requiredStatusChecks: ["PR Check Contract", "PR Scan Dependencies", "CI / test"],
       },
       mixedMeta,
       "pr-require-checks.yml",
@@ -439,7 +439,7 @@ test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/s
   );
   assert.equal(
     resolvePrimaryCiWorkflowFile(
-      { ...baseCaps, requiredStatusChecks: ["PR Check Contract", "PR Audit Workflows"] },
+      { ...baseCaps, requiredStatusChecks: ["PR Check Contract", "PR Scan Dependencies"] },
       mixedMeta,
       "pr-require-checks.yml",
     ),
