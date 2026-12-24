@@ -4,6 +4,7 @@ import { builtinModules } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 
+import { checkBareJsonParse } from "../scripts/check-diff.ts";
 import { PACKAGE_VERSION } from "../src/shared/version.ts";
 
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
@@ -423,4 +424,11 @@ test("Rule 8: src/shared/version.ts PACKAGE_VERSION matches package.json version
     readonly version?: string;
   };
   assert.equal(PACKAGE_VERSION, pkgJson.version);
+});
+
+test("Rule 9: a JSON.parse outside the browser client catches its error, which can quote the text", () => {
+  const files = [SRC_ROOT, path.join(PKG_ROOT, "scripts")]
+    .flatMap((dir) => walkFiles(dir))
+    .map((file) => posixRelative(PKG_ROOT, file));
+  assert.equal(checkBareJsonParse(files).detail, "0 violations");
 });

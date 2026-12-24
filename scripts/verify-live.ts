@@ -5,7 +5,12 @@ import https from "node:https";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { errorMessage, isPlainObject, trimTrailingSlashes } from "../src/shared/guards.ts";
+import {
+  errorMessage,
+  isPlainObject,
+  trimTrailingSlashes,
+  tryParseJson,
+} from "../src/shared/guards.ts";
 
 export const DEFAULT_VERIFY_URL = "http://127.0.0.1:8775";
 export const DEFAULT_MAX_LATENCY_MS = 5_000;
@@ -174,13 +179,14 @@ function parseJsonObject(
   errors: string[],
   requireObservedAt: boolean,
 ): Record<string, unknown> | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(probe.body);
-  } catch (err) {
-    errors.push(`invalid JSON: ${errorMessage(err)}`);
+  const reply = tryParseJson(probe.body);
+  if (!reply.ok) {
+    errors.push(
+      "the reply is not valid JSON. Fix: pass --url the address of a running console; if it is one, correct the handler of this route. Not a fix: repeating the probe",
+    );
     return null;
   }
+  const parsed = reply.value;
   if (!isPlainObject(parsed)) {
     errors.push("root payload must be a JSON object");
     return null;
