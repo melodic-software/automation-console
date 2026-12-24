@@ -37,7 +37,7 @@ import {
   normalizeDashboardSnapshot,
   renderAutomationDashboardHtml,
 } from "./slices/dashboard/index.ts";
-import { assertLoopbackHost, startDashboardServer } from "./slices/web-ui/index.ts";
+import { assertLoopbackHost, scrubSecrets, startDashboardServer } from "./slices/web-ui/index.ts";
 
 export interface RunDashboardCliOptions extends LiveDaemonInputs {
   readonly demo?: boolean;
@@ -277,7 +277,7 @@ export async function runDashboardCommand(opts: RunDashboardCliOptions): Promise
     return serveStaticDashboard(opts, normalized, renderOptions, resolved);
   }
 
-  const html = renderAutomationDashboardHtml(normalized, renderOptions);
+  const html = renderAutomationDashboardHtml(scrubSecrets(normalized), renderOptions);
   if (opts.outputPath) {
     return writeDashboardOutputFile(opts, normalized, html);
   }

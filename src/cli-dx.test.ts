@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -258,6 +258,26 @@ test("dashboard --input renders a snapshot file the same as --snapshot", async (
   const fromInput = await runCli(["dashboard", "--input", snapshotPath], runtime);
   const fromSnapshot = await runCli(["dashboard", "--snapshot", snapshotPath], runtime);
   assert.equal(fromInput.stdout, fromSnapshot.stdout);
+});
+
+test("a dashboard export hides a token the way the served report does", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-export-scrub-"));
+  try {
+    const token = "ghp_pastedbymistake";
+    const inputPath = path.join(dir, "state.json");
+    const outputPath = path.join(dir, "dashboard.html");
+    const convention = { repository: "acme/api", configError: `found "${token}"` };
+    writeFileSync(inputPath, JSON.stringify({ history: [], repoConventions: [convention] }));
+
+    const printed = await runCli(["dashboard", "--input", inputPath]);
+    await runCli(["dashboard", "--input", inputPath, "--output", outputPath]);
+    for (const html of [printed.stdout, readFileSync(outputPath, "utf8")]) {
+      assert.match(html, /found &quot;\[REDACTED\]&quot;/u);
+      assert.doesNotMatch(html, new RegExp(token, "u"));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("dashboard --input reads JSONL telemetry from a pipe", {
