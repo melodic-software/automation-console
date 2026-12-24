@@ -84,7 +84,7 @@ export function renderSortableTh(options: {
   const active = isAsc || isDesc;
   const ariaSort = isAsc ? "ascending" : isDesc ? "descending" : "none";
   const nextSort = isAsc ? descKey : isDesc ? ascKey : defaultDir === "asc" ? ascKey : descKey;
-  const arrow = isAsc ? " ↑" : isDesc ? " ↓" : "";
+  const arrow = isAsc ? "\u00a0↑" : isDesc ? "\u00a0↓" : "";
   const clsAttr = className ? ` class="${escapeHtml(className)}"` : "";
   const btnCls = active ? "sort-th-btn active" : "sort-th-btn";
   return `<th scope="col"${clsAttr} aria-sort="${ariaSort}"><a class="${btnCls}" href="${url(q, { sort: nextSort, page: "1" })}">${escapeHtml(label)}${arrow}</a></th>`;

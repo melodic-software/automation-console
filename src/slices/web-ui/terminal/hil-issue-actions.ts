@@ -145,8 +145,19 @@ function toGraphqlIssueListItem(item: unknown): GitHubIssueListItem | null {
   });
 }
 
-function formatBoundedGhError(op: string, err: unknown): Error {
-  const e = err as { code?: unknown; stderr?: unknown };
+function formatBoundedGhError(op: string, err: unknown, nonIdempotent = false): Error {
+  const e = err as { code?: unknown; killed?: unknown; signal?: unknown; stderr?: unknown };
+  const timedOut =
+    (typeof e?.killed === "boolean" && e.killed) ||
+    e?.code === "ETIMEDOUT" ||
+    e?.signal === "SIGTERM";
+  if (timedOut) {
+    return new Error(
+      nonIdempotent
+        ? `${op} timed out; the write may have completed on GitHub—verify before retrying`
+        : `${op} timed out after ${Math.round(GH_ISSUE_TIMEOUT_MS / 1000)}s`,
+    );
+  }
   const code = typeof e?.code === "number" || typeof e?.code === "string" ? String(e.code) : "1";
   const detail = typeof e?.stderr === "string" ? e.stderr.trim().slice(0, 240) : "";
   return new Error(
@@ -221,7 +232,7 @@ export async function executeCreateGitHubIssue(params: {
   try {
     res = await params.execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
   } catch (err) {
-    throw formatBoundedGhError("gh issue create", err);
+    throw formatBoundedGhError("gh issue create", err, true);
   }
   const lines = String(res?.stdout ?? "")
     .split(/\r?\n/u)
@@ -327,6 +338,6 @@ export async function executeAsyncResumeComment(params: {
       { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
     );
   } catch (err) {
-    throw formatBoundedGhError("gh comment", err);
+    throw formatBoundedGhError("gh comment", err, true);
   }
 }

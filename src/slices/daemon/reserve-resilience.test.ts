@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { mergeCommitStatusChecks } from "./commit-status-contexts.ts";
 import { createHostSystemdCollector, fetchOpenIssueSignals } from "./index.ts";
 import { fetchGatedOpenPrsGraphql } from "./pr-fetch-helpers.ts";
 
@@ -251,4 +252,86 @@ test("createHostSystemdCollector ignores optional not-found default units when a
     assert.equal(res.value.data.units[0]?.unit, "automation-console.service");
     assert.equal(res.value.data.units[0]?.healthy, true);
   }
+});
+
+test("mergeCommitStatusChecks falls back to REST commit statuses when GraphQL rollup contexts exceed 100", async () => {
+  let restCalls = 0;
+  let failRest = false;
+  const mockClient = {
+    async getJson() {
+      restCalls += 1;
+      if (failRest) {
+        throw new Error("GitHub API budget reserve: 1500 of 5000 rest requests left");
+      }
+      return {
+        data: {
+          state: "success",
+          statuses: [
+            { context: "deploy/preview", state: "success", target_url: "https://example.test/1" },
+          ],
+        },
+        hasNextPage: false,
+      };
+    },
+  };
+
+  const gapsOk: string[] = [];
+  const mergedOk = await mergeCommitStatusChecks({
+    client: mockClient as never,
+    owner: "acme",
+    repo: "heavy",
+    sha: "sha1",
+    existingChecks: [{ name: "ci-job", status: "COMPLETED", conclusion: "SUCCESS" }],
+    rollupSignals: {
+      priorCommitRollups: [],
+      headRollupState: "SUCCESS",
+      headStatusContexts: [],
+      hasHeadContexts: true,
+      headContextsTruncated: true,
+    },
+    onIncompleteChecks: (r) => gapsOk.push(r),
+  });
+  assert.equal(restCalls, 1);
+  assert.deepEqual(gapsOk, []);
+  assert.ok(mergedOk.some((c) => c.name === "deploy/preview"));
+
+  const gapsClean: string[] = [];
+  await mergeCommitStatusChecks({
+    client: mockClient as never,
+    owner: "acme",
+    repo: "light",
+    sha: "sha2",
+    existingChecks: [],
+    rollupSignals: {
+      priorCommitRollups: [],
+      headRollupState: "SUCCESS",
+      headStatusContexts: [{ name: "gql/status", status: "COMPLETED", conclusion: "SUCCESS" }],
+      hasHeadContexts: true,
+      headContextsTruncated: false,
+    },
+    onIncompleteChecks: (r) => gapsClean.push(r),
+  });
+  assert.equal(restCalls, 1);
+  assert.deepEqual(gapsClean, []);
+
+  failRest = true;
+  const gapsFallback: string[] = [];
+  const mergedFallback = await mergeCommitStatusChecks({
+    client: mockClient as never,
+    owner: "acme",
+    repo: "heavy",
+    sha: "sha3",
+    existingChecks: [],
+    rollupSignals: {
+      priorCommitRollups: [],
+      headRollupState: "FAILURE",
+      headStatusContexts: [{ name: "partial/status", status: "COMPLETED", conclusion: "FAILURE" }],
+      hasHeadContexts: true,
+      headContextsTruncated: true,
+    },
+    onIncompleteChecks: (r) => gapsFallback.push(r),
+  });
+  assert.equal(restCalls, 2);
+  assert.deepEqual(gapsFallback, ["Only 100 commit status contexts observed"]);
+  assert.ok(mergedFallback.some((c) => c.name === "partial/status"));
 });

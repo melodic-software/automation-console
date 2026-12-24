@@ -67,6 +67,17 @@ export const mkSel = (items) => {
   return s;
 };
 
+/**
+ * @param {string} label
+ * @param {HTMLElement} control
+ * @returns {HTMLLabelElement}
+ */
+export const mkField = (label, control) => {
+  const wrap = mk("label", "", label);
+  wrap.appendChild(control);
+  return wrap;
+};
+
 /** @type {Map<string, Promise<void>>} */
 const loadedTags = new Map();
 
@@ -243,30 +254,46 @@ export function createMountedXterm(stage, fontSize, profile) {
   return { xterm, fit };
 }
 
-/** @type {AbortController | null} */
-let activeModalAbort = null;
+const TERM_MODAL_OVERLAY_ID = "ac-term-modal";
 
 /**
  * @param {HTMLElement} content
  * @returns {HTMLDivElement}
  */
 export function openModalShell(content) {
-  activeModalAbort?.abort();
+  window.dispatchEvent(
+    new CustomEvent("ac:overlay-close", {
+      cancelable: true,
+      detail: { id: TERM_MODAL_OVERLAY_ID, options: { immediate: true, restoreFocus: false } },
+    }),
+  );
   document.querySelector(".ac-term-modal-backdrop")?.remove();
   const ac = new AbortController();
-  activeModalAbort = ac;
   const backdrop = mk("div", "ac-term-modal-backdrop");
   const modal = mk("div", "ac-term-modal");
   modal.style.maxWidth = "720px";
+  modal.tabIndex = -1;
   modal.setAttribute("role", "dialog");
   modal.setAttribute("aria-modal", "true");
   modal.appendChild(content);
   backdrop.appendChild(modal);
   const origRemove = backdrop.remove.bind(backdrop);
-  backdrop.remove = () => {
+  let closed = false;
+  const cleanupDom = () => {
+    if (closed) return;
+    closed = true;
     ac.abort();
-    if (activeModalAbort === ac) activeModalAbort = null;
     origRemove();
+  };
+  backdrop.remove = () => {
+    if (closed) return;
+    window.dispatchEvent(
+      new CustomEvent("ac:overlay-close", {
+        cancelable: true,
+        detail: { id: TERM_MODAL_OVERLAY_ID, options: { immediate: true } },
+      }),
+    );
+    cleanupDom();
   };
   let downOnBackdrop = false;
   backdrop.addEventListener(
@@ -284,14 +311,34 @@ export function openModalShell(content) {
     },
     { signal: ac.signal },
   );
-  document.addEventListener(
-    "keydown",
-    (ev) => {
-      if (ev.key === "Escape") backdrop.remove();
-    },
-    { signal: ac.signal },
-  );
   document.body.appendChild(backdrop);
+  const openEv = new CustomEvent("ac:overlay-open", {
+    cancelable: true,
+    detail: {
+      id: TERM_MODAL_OVERLAY_ID,
+      el: modal,
+      modal: true,
+      keepMounted: true,
+      onClose: cleanupDom,
+    },
+  });
+  if (window.dispatchEvent(openEv)) {
+    document.addEventListener(
+      "keydown",
+      (ev) => {
+        if (ev.key === "Escape") backdrop.remove();
+      },
+      { signal: ac.signal },
+    );
+  }
+  queueMicrotask(() => {
+    if (!backdrop.isConnected || modal.contains(document.activeElement)) return;
+    const first = modal.querySelector(
+      "input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]",
+    );
+    if (first instanceof HTMLElement) first.focus();
+    else modal.focus();
+  });
   return backdrop;
 }
 

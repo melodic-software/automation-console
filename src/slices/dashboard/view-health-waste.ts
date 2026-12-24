@@ -65,7 +65,7 @@ function renderMatrixRowHtml(vm: Model, q: Query, row: HealthMatrixRow): string 
   });
 
   return `<tr${selected ? ' class="chosen" aria-selected="true"' : ' aria-selected="false"'} data-row-id="${esc(r.repository)}" data-row-expand-href="${openHref}">
-    <th scope="row" class="repo-cell"><a class="item-title-link" href="${openHref}">${esc(row.shortRepo)}</a></th>
+    <th scope="row" class="repo-cell"><a class="item-title-link" href="${openHref}" title="${esc(r.repository)}">${esc(row.shortRepo)}</a></th>
     <td data-label="Main branch">${mainBadge}</td>
     <td class="num" data-label="Open PRs">${r.prCount}</td>
     <td class="num" data-label="Ready / Wait / Blocked"><span class="${readyCls}">${r.readyCount}</span> / <span class="${waitCls}">${r.waitingCount}</span> / <span class="${blockCls}">${r.blockedCount}</span></td>
