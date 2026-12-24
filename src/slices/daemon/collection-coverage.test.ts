@@ -253,12 +253,43 @@ test("the last successful snapshot remains dated during an outage and recovers",
   assert.equal(stale.status.repositories[0]?.stale, true);
   assert.equal(stale.status.repositories[0]?.lastSuccessAt, first.status.observedAt);
   assert.equal(stale.collector.lastSuccessAt, first.collector.completedAt);
+  assert.equal(stale.collector.lastCycleAt, stale.collector.completedAt);
   assert.notEqual(stale.collector.completedAt, first.collector.completedAt);
   fail = false;
   const recovered = await daemon.runCycle();
   assert.ok(!recovered.status.repositories[0]?.stale);
   assert.ok(recovered.collector.durationsMs);
   assert.equal(recovered.collector.lastSuccessAt, recovered.collector.completedAt);
+  assert.equal(recovered.collector.lastCycleAt, recovered.collector.completedAt);
+  daemon.stop();
+});
+
+test("fleet collector.lastCycleAt advances independently when one repo succeeds and another fails", async () => {
+  let n = Date.parse(at);
+  const daemon = createMonitorDaemon({
+    repos: [
+      { owner: "org", repo: "healthy" },
+      { owner: "org", repo: "broken" },
+    ],
+    token: null,
+    nowMs: () => n,
+    resolveGhqRoot: () => null,
+    fetchRepo: async (r, observedAt) => {
+      if (r.repo === "broken") throw new Error("repo down");
+      return { ...r, observedAt, prs: [] };
+    },
+  });
+  const c1 = await daemon.runCycle();
+  assert.equal(c1.collector.lastCycleAt, c1.collector.completedAt);
+  assert.equal(c1.collector.lastSuccessAt, undefined);
+  const healthy1 = c1.status.repositories.find((r) => r.repository === "org/healthy");
+  assert.equal(healthy1?.lastSuccessAt, c1.status.observedAt);
+
+  n += 60_000;
+  const c2 = await daemon.runCycle();
+  assert.equal(c2.collector.lastCycleAt, c2.collector.completedAt);
+  assert.notEqual(c2.collector.lastCycleAt, c1.collector.lastCycleAt);
+  assert.equal(c2.collector.lastSuccessAt, undefined);
   daemon.stop();
 });
 test("hosted work uses the latest attempt and never duplicates richer evidence", () => {
@@ -476,7 +507,7 @@ test("attempt-1 artifact failure never masks successful attempt-2 fallback outco
   });
   const allSpans = traceReport.traces.flatMap((t) => t.spans);
   assert.ok(
-    allSpans.some((s) => s.stage === "work" && s.status === "pass"),
+    allSpans.some((s) => s.stage === "work" && s.status === "success"),
     "attempt 2 synthetic span must not be suppressed by attempt 1 artifact span",
   );
 });

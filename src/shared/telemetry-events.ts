@@ -1,4 +1,5 @@
-import { compactObject, optionalCount, optionalNumber } from "./guards.ts";
+import { compactObject } from "./guards.ts";
+import { normalizeHarnessProblemList } from "./harness-problems.ts";
 import { sanitizeClosedTokenKey, sanitizeCredentialToken } from "./kpi-types.ts";
 import { normalizeOutcomeToken } from "./telemetry-normalizer.ts";
 
@@ -37,7 +38,8 @@ export interface ConsoleOutcomeEvent {
   readonly models?: readonly string[] | undefined;
   readonly usage?: ConsoleOutcomeUsage | undefined;
   readonly costUsd?: number | undefined;
-  readonly harnessProblems?: number | undefined;
+  readonly harnessProblems?: readonly string[] | number | undefined;
+  readonly harnessProblemsCount?: number | undefined;
 }
 
 export interface ConsoleOutcomeEventInput {
@@ -75,8 +77,39 @@ export interface ConsoleOutcomeEventInput {
   readonly cacheReadTokens?: number | null | undefined;
   readonly cacheCreationTokens?: number | null | undefined;
   readonly costUsd?: number | null | undefined;
-  readonly harnessProblems?: number | null | undefined;
+  readonly harnessProblems?: readonly string[] | number | null | undefined;
+  readonly harnessProblemsCount?: number | null | undefined;
   readonly recordedAt: string;
+}
+
+function buildHarnessProblemFields(
+  rawProblems: ConsoleOutcomeEventInput["harnessProblems"],
+  rawCount: number | null | undefined,
+): {
+  readonly harnessProblems?: readonly string[] | number;
+  readonly harnessProblemsCount?: number;
+} {
+  const explicitCount =
+    typeof rawCount === "number" && Number.isSafeInteger(rawCount) && rawCount >= 0
+      ? rawCount
+      : undefined;
+  if (Array.isArray(rawProblems)) {
+    const normalized = normalizeHarnessProblemList(rawProblems) ?? Object.freeze([]);
+    const count = Math.max(normalized.length, explicitCount ?? 0);
+    return {
+      harnessProblems: normalized,
+      ...(count > 0 || explicitCount !== undefined ? { harnessProblemsCount: count } : {}),
+    };
+  }
+  if (typeof rawProblems === "number" && Number.isSafeInteger(rawProblems) && rawProblems >= 0) {
+    return {
+      harnessProblems: rawProblems,
+      ...(explicitCount === undefined
+        ? {}
+        : { harnessProblemsCount: Math.max(rawProblems, explicitCount) }),
+    };
+  }
+  return explicitCount === undefined ? {} : { harnessProblemsCount: explicitCount };
 }
 
 function normalizeRunIdValue(raw: number | string | null | undefined): number | string | undefined {
@@ -85,64 +118,73 @@ function normalizeRunIdValue(raw: number | string | null | undefined): number | 
   return /^\d+$/u.test(raw) ? Number(raw) : raw;
 }
 
-function presentText(raw: string | null | undefined): string | undefined {
-  return raw || undefined;
-}
-
-function presentToken(raw: unknown): string | undefined {
-  return sanitizeClosedTokenKey(raw) ?? undefined;
-}
-
-function presentModels(models: readonly string[] | undefined): readonly string[] | undefined {
-  return Array.isArray(models) && models.length > 0 ? Object.freeze(models.slice(0, 8)) : undefined;
-}
-
-function buildOutcomeUsage(input: ConsoleOutcomeEventInput): ConsoleOutcomeUsage | undefined {
-  const { inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens } = input;
-  const reported = [inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens];
-  if (!reported.some((tokens) => typeof tokens === "number")) return undefined;
+function buildUsageField(input: ConsoleOutcomeEventInput): ConsoleOutcomeUsage | undefined {
+  const hasUsage =
+    typeof input.inputTokens === "number" ||
+    typeof input.outputTokens === "number" ||
+    typeof input.cacheReadTokens === "number" ||
+    typeof input.cacheCreationTokens === "number";
+  if (!hasUsage) return undefined;
   return Object.freeze({
-    input: inputTokens ?? 0,
-    output: outputTokens ?? 0,
-    cacheRead: cacheReadTokens ?? 0,
-    ...compactObject({ cacheCreation: optionalNumber(cacheCreationTokens) }),
+    input: input.inputTokens ?? 0,
+    output: input.outputTokens ?? 0,
+    cacheRead: input.cacheReadTokens ?? 0,
+    ...(typeof input.cacheCreationTokens === "number"
+      ? { cacheCreation: input.cacheCreationTokens }
+      : {}),
   });
 }
 
+function buildOptionalOutcomeMetadata(
+  input: ConsoleOutcomeEventInput,
+): Partial<ConsoleOutcomeEvent> {
+  const legId = typeof input.legId === "string" ? input.legId.trim() : "";
+  const runId = normalizeRunIdValue(input.runId);
+  return compactObject({
+    legId: legId || undefined,
+    failureClass: input.failureClass || undefined,
+    handoff: typeof input.handoff === "boolean" ? input.handoff : undefined,
+    handoffReason: sanitizeClosedTokenKey(input.handoffReason) || undefined,
+    fallbackReason: sanitizeClosedTokenKey(input.fallbackReason) || undefined,
+    stopReason: sanitizeClosedTokenKey(input.stopReason) || undefined,
+    credential: sanitizeCredentialToken(input.credential) || undefined,
+    parentSpanId: input.parentSpanId || undefined,
+    runId,
+    runAttempt: input.runAttempt == null ? undefined : Number(input.runAttempt),
+    entityKind: input.entityKind || undefined,
+    entityId: input.entityId == null ? undefined : String(input.entityId),
+    effort: sanitizeClosedTokenKey(input.effort) || undefined,
+  });
+}
+
+function buildOptionalOutcomeMetrics(
+  input: ConsoleOutcomeEventInput,
+): Partial<ConsoleOutcomeEvent> {
+  const usage = buildUsageField(input);
+  return {
+    ...(typeof input.durationMs === "number" ? { durationMs: input.durationMs } : {}),
+    ...(typeof input.turns === "number" ? { turns: input.turns } : {}),
+    ...(typeof input.maxTurns === "number" ? { maxTurns: input.maxTurns } : {}),
+    ...(Array.isArray(input.models) && input.models.length > 0
+      ? { models: Object.freeze(input.models.slice(0, 8)) }
+      : {}),
+    ...(usage ? { usage } : {}),
+    ...(typeof input.costUsd === "number" ? { costUsd: input.costUsd } : {}),
+    ...buildHarnessProblemFields(input.harnessProblems, input.harnessProblemsCount),
+  };
+}
+
 export function buildConsoleOutcomeEvent(input: ConsoleOutcomeEventInput): ConsoleOutcomeEvent {
-  const { runAttempt, entityId } = input;
   return Object.freeze({
     schemaVersion: 1 as const,
     kind: "lane-outcome" as const,
     recordedAt: input.recordedAt,
     lane: input.lane,
     stage: input.stage,
-    ...compactObject({ legId: presentText(input.legId?.trim()) }),
     outcome: normalizeOutcomeToken(input.outcome),
-    ...compactObject({
-      failureClass: presentText(input.failureClass),
-      handoff: input.handoff ?? undefined,
-      handoffReason: presentToken(input.handoffReason),
-      fallbackReason: presentToken(input.fallbackReason),
-      stopReason: presentToken(input.stopReason),
-      credential: presentText(sanitizeCredentialToken(input.credential)),
-    }),
     traceId: input.traceId,
     spanId: input.spanId,
-    ...compactObject({
-      parentSpanId: presentText(input.parentSpanId),
-      runId: normalizeRunIdValue(input.runId),
-      runAttempt: runAttempt === undefined || runAttempt === null ? undefined : Number(runAttempt),
-      entityKind: presentText(input.entityKind),
-      entityId: entityId === undefined || entityId === null ? undefined : String(entityId),
-      durationMs: optionalNumber(input.durationMs),
-      turns: optionalNumber(input.turns),
-      maxTurns: optionalNumber(input.maxTurns),
-      effort: presentToken(input.effort),
-      models: presentModels(input.models),
-      usage: buildOutcomeUsage(input),
-      costUsd: optionalNumber(input.costUsd),
-      harnessProblems: optionalCount(input.harnessProblems),
-    }),
+    ...buildOptionalOutcomeMetadata(input),
+    ...buildOptionalOutcomeMetrics(input),
   });
 }

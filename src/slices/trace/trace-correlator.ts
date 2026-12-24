@@ -9,6 +9,13 @@ import type {
   TraceQueryReport,
   TraceSpanNode,
 } from "../../shared/types.ts";
+import {
+  countOrphanedParents,
+  deriveWrapperSpanDurations,
+  normalizeTraceStatus,
+  readOtlpRawStatus,
+  sanitizeParentSpanId,
+} from "./trace-diagnostics.ts";
 
 export interface QueryTracesOptions {
   readonly traceId?: string;
@@ -31,16 +38,24 @@ interface DedupedSpanEntry {
 
 type TraceSpanMap = Map<string, Map<string, DedupedSpanEntry>>;
 
+interface SpanCollectionState {
+  readonly byTrace: TraceSpanMap;
+  readonly selfParentedByTrace: Map<string, Set<string>>;
+}
+
+function recordSelfParented(state: SpanCollectionState, traceId: string, spanId: string): void {
+  const set = state.selfParentedByTrace.get(traceId) ?? new Set<string>();
+  set.add(spanId);
+  state.selfParentedByTrace.set(traceId, set);
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
 function readOtlpAttrValue(val: Record<string, unknown>): string | null {
-  if (typeof val.stringValue === "string") return val.stringValue;
-  if (val.intValue !== undefined) return String(val.intValue);
-  if (val.doubleValue !== undefined) return String(val.doubleValue);
-  if (val.boolValue !== undefined) return String(val.boolValue);
-  return null;
+  const raw = val.stringValue ?? val.intValue ?? val.doubleValue ?? val.boolValue;
+  return raw === undefined ? null : String(raw);
 }
 
 function readOtlpAttributes(attrs: unknown): Record<string, string> {
@@ -50,8 +65,7 @@ function readOtlpAttributes(attrs: unknown): Record<string, string> {
     const rec = asRecord(entry);
     const key = typeof rec?.key === "string" ? rec.key : "";
     const val = asRecord(rec?.value);
-    if (!key || !val) continue;
-    const parsed = readOtlpAttrValue(val);
+    const parsed = key && val ? readOtlpAttrValue(val) : null;
     if (parsed !== null) out[key] = parsed;
   }
   return out;
@@ -65,6 +79,11 @@ function pickMergedDuration(primary: number | null, secondary: number | null): n
   if (isPositiveDuration(primary)) return primary;
   if (isPositiveDuration(secondary)) return secondary;
   return primary ?? secondary;
+}
+
+function resolveMergedParent(primary: TraceSpanNode, secondary: TraceSpanNode): string | null {
+  const merged = primary.parentSpanId ?? secondary.parentSpanId;
+  return merged === primary.spanId ? null : merged;
 }
 
 function mergeSpanNodes(
@@ -81,7 +100,7 @@ function mergeSpanNodes(
     source: existing.source === "otlp" || incomingSource === "otlp" ? "otlp" : "lane-outcome",
     node: Object.freeze({
       spanId: primary.spanId,
-      parentSpanId: primary.parentSpanId ?? secondary.parentSpanId,
+      parentSpanId: resolveMergedParent(primary, secondary),
       name: primary.name,
       stage: primary.stage || secondary.stage,
       lane: primary.lane || secondary.lane,
@@ -140,7 +159,11 @@ function readOtlpRepository(
 function buildOtlpSpanEntry(
   sp: Record<string, unknown>,
   rsAttrs: Readonly<Record<string, string>>,
-): { readonly traceId: string; readonly node: TraceSpanNode } | null {
+): {
+  readonly traceId: string;
+  readonly node: TraceSpanNode;
+  readonly selfParented: boolean;
+} | null {
   if (typeof sp.traceId !== "string" || typeof sp.spanId !== "string") return null;
   const attrs = readOtlpAttributes(sp.attributes);
   const startMs = parseUnixNanoMs(sp.startTimeUnixNano);
@@ -152,16 +175,20 @@ function buildOtlpSpanEntry(
     attrs["automation.entity.id"],
     runIdAttr,
   );
-  const status =
-    attrs["automation.status"] ??
-    attrs["cicd.pipeline.task.run.result"] ??
-    (spStatus?.code === OTLP_ERROR_STATUS_CODE ? "failure" : "success");
+  const rawStatus = readOtlpRawStatus(attrs);
+  const status = rawStatus
+    ? normalizeTraceStatus(rawStatus)
+    : spStatus?.code === OTLP_ERROR_STATUS_CODE
+      ? "failure"
+      : "success";
+  const parentCheck = sanitizeParentSpanId(sp.spanId, sp.parentSpanId);
 
   return {
     traceId: sp.traceId,
+    selfParented: parentCheck.selfParented,
     node: Object.freeze({
       spanId: sp.spanId,
-      parentSpanId: readTrimmedStr(sp.parentSpanId) ?? null,
+      parentSpanId: parentCheck.parentSpanId,
       name: typeof sp.name === "string" ? sp.name : "span",
       stage: attrs["automation.stage"] ?? attrs["cicd.pipeline.stage"] ?? "",
       lane:
@@ -185,7 +212,7 @@ function buildOtlpSpanEntry(
 function collectOtlpScopeSpans(
   scopes: readonly unknown[],
   rsAttrs: Readonly<Record<string, string>>,
-  byTrace: TraceSpanMap,
+  state: SpanCollectionState,
 ): void {
   for (const ssEntry of scopes) {
     const ss = asRecord(ssEntry);
@@ -193,22 +220,27 @@ function collectOtlpScopeSpans(
     for (const spEntry of spans) {
       const sp = asRecord(spEntry);
       const built = sp ? buildOtlpSpanEntry(sp, rsAttrs) : null;
-      if (built) recordDedupedSpan(byTrace, built.traceId, "otlp", built.node);
+      if (!built) continue;
+      if (built.selfParented) recordSelfParented(state, built.traceId, built.node.spanId);
+      recordDedupedSpan(state.byTrace, built.traceId, "otlp", built.node);
     }
   }
 }
 
-function collectOtlpResourceSpans(resourceSpans: readonly unknown[], byTrace: TraceSpanMap): void {
+function collectOtlpResourceSpans(
+  resourceSpans: readonly unknown[],
+  state: SpanCollectionState,
+): void {
   for (const rsEntry of resourceSpans) {
     const rs = asRecord(rsEntry);
     const rsAttrs = readOtlpAttributes(asRecord(rs?.resource)?.attributes);
     if (Array.isArray(rs?.scopeSpans)) {
-      collectOtlpScopeSpans(rs.scopeSpans, rsAttrs, byTrace);
+      collectOtlpScopeSpans(rs.scopeSpans, rsAttrs, state);
     }
   }
 }
 
-function collectLaneOutcomeSpan(rec: Record<string, unknown>, byTrace: TraceSpanMap): void {
+function collectLaneOutcomeSpan(rec: Record<string, unknown>, state: SpanCollectionState): void {
   const normalized = normalizeConsoleTelemetryRecord(rec);
   if (
     normalized.kind !== "lane-outcome" ||
@@ -221,17 +253,22 @@ function collectLaneOutcomeSpan(rec: Record<string, unknown>, byTrace: TraceSpan
     normalized.runId !== undefined && normalized.runId !== null
       ? String(normalized.runId)
       : undefined;
+  const parentCheck = sanitizeParentSpanId(normalized.spanId, normalized.parentSpanId);
+  if (parentCheck.selfParented) {
+    recordSelfParented(state, normalized.traceId, normalized.spanId);
+  }
+  const rawOutcome = typeof normalized.outcome === "string" ? normalized.outcome.trim() : "";
   recordDedupedSpan(
-    byTrace,
+    state.byTrace,
     normalized.traceId,
     "lane-outcome",
     Object.freeze({
       spanId: normalized.spanId,
-      parentSpanId: readTrimmedStr(normalized.parentSpanId) ?? null,
+      parentSpanId: parentCheck.parentSpanId,
       name: `lane-outcome.${String(normalized.lane ?? "unknown")}`,
       stage: typeof normalized.stage === "string" ? normalized.stage : "",
       lane: typeof normalized.lane === "string" ? normalized.lane : "",
-      status: typeof normalized.outcome === "string" ? normalized.outcome : "unknown",
+      status: rawOutcome ? normalizeTraceStatus(rawOutcome) : "unknown",
       durationMs: typeof normalized.durationMs === "number" ? normalized.durationMs : null,
       recordedAt: typeof normalized.recordedAt === "string" ? normalized.recordedAt : "",
       ...compactObject({
@@ -244,25 +281,25 @@ function collectLaneOutcomeSpan(rec: Record<string, unknown>, byTrace: TraceSpan
   );
 }
 
-function collectSpansByTrace(records: readonly object[]): Map<string, TraceSpanNode[]> {
-  const byTrace: TraceSpanMap = new Map();
+function collectSpansByTrace(records: readonly object[]): {
+  readonly byTrace: Map<string, TraceSpanNode[]>;
+  readonly selfParentedByTrace: Map<string, Set<string>>;
+} {
+  const state: SpanCollectionState = { byTrace: new Map(), selfParentedByTrace: new Map() };
   for (const rawRec of records) {
     const rec = asRecord(rawRec);
     if (!rec) continue;
-    if (Array.isArray(rec.resourceSpans)) {
-      collectOtlpResourceSpans(rec.resourceSpans, byTrace);
-    } else {
-      collectLaneOutcomeSpan(rec, byTrace);
-    }
+    if (Array.isArray(rec.resourceSpans)) collectOtlpResourceSpans(rec.resourceSpans, state);
+    else collectLaneOutcomeSpan(rec, state);
   }
-  const out = new Map<string, TraceSpanNode[]>();
-  for (const [traceId, spanMap] of byTrace.entries()) {
-    out.set(
+  const byTrace = new Map<string, TraceSpanNode[]>();
+  for (const [traceId, spanMap] of state.byTrace.entries()) {
+    byTrace.set(
       traceId,
       [...spanMap.values()].map((entry) => entry.node),
     );
   }
-  return out;
+  return { byTrace, selfParentedByTrace: state.selfParentedByTrace };
 }
 
 function matchesEntityFilter(
@@ -285,22 +322,27 @@ export function queryTraces(
   options: QueryTracesOptions = {},
 ): TraceQueryReport {
   const observedAt = options.observedAt ?? new Date().toISOString();
-  const byTrace = collectSpansByTrace(records);
+  const { byTrace, selfParentedByTrace } = collectSpansByTrace(records);
   const traces: CorrelatedTraceTimeline[] = [];
+  let orphanedParentCount = 0;
+  let selfParentedCount = 0;
 
   for (const [traceId, rawSpans] of [...byTrace.entries()].sort((a, b) =>
     a[0].localeCompare(b[0]),
   )) {
     if (options.traceId && traceId !== options.traceId) continue;
-
-    const spans = [...rawSpans].sort(
-      (a, b) =>
-        (a.parentSpanId === null ? 0 : 1) - (b.parentSpanId === null ? 0 : 1) ||
-        a.recordedAt.localeCompare(b.recordedAt) ||
-        a.spanId.localeCompare(b.spanId),
+    const spans = deriveWrapperSpanDurations(
+      [...rawSpans].sort(
+        (a, b) =>
+          (a.parentSpanId === null ? 0 : 1) - (b.parentSpanId === null ? 0 : 1) ||
+          a.recordedAt.localeCompare(b.recordedAt) ||
+          a.spanId.localeCompare(b.spanId),
+      ),
     );
     if (!matchesEntityFilter(spans, options.entityKind, options.entityId)) continue;
-
+    const traceOrphans = countOrphanedParents(spans);
+    orphanedParentCount += traceOrphans;
+    selfParentedCount += selfParentedByTrace.get(traceId)?.size ?? 0;
     const firstWithEntity = spans.find(
       (s) => s.entityKind !== undefined && s.entityId !== undefined,
     );
@@ -310,14 +352,15 @@ export function queryTraces(
         entityKind: firstWithEntity?.entityKind ?? null,
         entityId: firstWithEntity?.entityId ?? null,
         spanCount: spans.length,
+        ...(traceOrphans > 0 ? { orphanedParentCount: traceOrphans } : {}),
         spans: Object.freeze(spans),
       }),
     );
   }
-
   return Object.freeze({
     schemaVersion: 1 as const,
     observedAt,
+    diagnostics: Object.freeze({ selfParentedCount, orphanedParentCount }),
     traces: Object.freeze(traces),
   });
 }

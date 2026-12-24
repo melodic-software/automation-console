@@ -308,7 +308,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       resolved.token,
     );
     revision += 1;
-    lastErrors = Object.freeze([Object.freeze({ repository: "*", message })]);
+    lastErrors = Object.freeze([Object.freeze({ repository: "*", message, fatal: true })]);
     options.log?.(formatLogLine("cycle", { outcome: "failed", error: JSON.stringify(message) }));
     events.emit("cycle-error", {
       message,

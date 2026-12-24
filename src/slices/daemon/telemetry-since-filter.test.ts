@@ -236,7 +236,7 @@ test("collectCycle retains workflows created before --since when updated_at comp
     fetchImpl: async (url) => {
       const target = String(url);
       requested.push(target);
-      if (target.includes("/actions/runs?per_page=50")) {
+      if (target.includes("/actions/runs?per_page=100")) {
         return Response.json({
           workflow_runs: [
             {
@@ -295,7 +295,7 @@ test("collectCycle retains workflows created before --since when updated_at comp
   const spans = queryTraces(records, {
     observedAt: "2026-12-05T12:00:00Z",
   }).traces.flatMap((t) => t.spans);
-  assert.ok(spans.some((s) => s.status === "pass" && s.entityId === "55"));
+  assert.ok(spans.some((s) => s.status === "success" && s.entityId === "55"));
 });
 
 test("filterRecordsSince keeps records that carry no usable timestamp", () => {

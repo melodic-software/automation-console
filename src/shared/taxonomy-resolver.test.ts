@@ -338,3 +338,25 @@ test("prepareRawPrSnapshotPayload supports custom ownerGateNames", () => {
   const checks = payload.checks as Array<Record<string, unknown>>;
   assert.equal(checks[0]?.kind, "code-review-gate");
 });
+
+test("NON_AI_CAPABILITIES marks deterministic CI, maintenance, release, and automerge workflows as non-agentic", () => {
+  for (const stem of [
+    "pr-automerge.yml",
+    "pr-check-spelling.yml",
+    "pr-audit-workflows.yml",
+    "pr-scan-dependencies.yml",
+    "maintenance-sync-standards.yml",
+    "maintenance-scan-codeql.yml",
+    "maintenance-delete-stale-branches.yml",
+    "release-tag.yml",
+    "release-publish-binaries.yml",
+    "post-merge-test-mutation.yml",
+    "intake-label.yml",
+  ]) {
+    const cls = resolveWorkflowClassification({ stem });
+    assert.ok(cls, `expected classification for ${stem}`);
+    assert.equal(cls.usesAgentInference, false, `${stem} must not require AI agent inference`);
+  }
+  const aiReview = resolveWorkflowClassification({ stem: "pr-review.yml" });
+  assert.equal(aiReview?.usesAgentInference, true);
+});

@@ -9,7 +9,9 @@ import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { buildDashboardViewModel, renderAutomationDashboardHtml } from "../dashboard/index.ts";
 import { createConcurrencyWindowTracker } from "./concurrency-window.ts";
 import { createGitHubEtagClient, createTelemetryCollector } from "./index.ts";
+import { createJobTimingFetcher } from "./job-timing-fetcher.ts";
 import { createRunBillingFetcher, parseRunTimingBilling } from "./run-billing-fetcher.ts";
+import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts";
 import { buildTestZip } from "./test-zip.ts";
 
 test("concurrency window tracks rolling multi-cycle per-repo samples so one busy cycle does not alert 100%", () => {
@@ -569,4 +571,328 @@ test("a cache file that could not be written is written on the next cycle withou
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("runBillingFetcher skips /actions/runs/{id}/timing for public repos only when runner labels are positively standard free runners", async () => {
+  const fetchedUrls: string[] = [];
+  const client = createGitHubEtagClient({
+    token: "ghs_test_public_skip",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      fetchedUrls.push(target);
+      return Response.json({
+        billable: { UBUNTU: { total_ms: 60_000, jobs: 1 } },
+        run_duration_ms: 60_000,
+      });
+    },
+  });
+  const fetcher = createRunBillingFetcher(client);
+
+  const pubMixed = await fetcher.collectForRuns({
+    owner: "acme",
+    repo: "oss",
+    repoKey: "acme/oss",
+    visibility: "public",
+    runs: [
+      { id: 1001, status: "completed", conclusion: "success" },
+      { id: 1002, status: "completed", conclusion: "success", labels: ["ubuntu-latest"] },
+    ],
+  });
+  assert.equal(pubMixed.get(1001)?.totalBillableMs, 60_000);
+  assert.equal(pubMixed.has(1002), false);
+  assert.equal(fetchedUrls.length, 1);
+
+  const pubPaid = await fetcher.collectForRuns({
+    owner: "acme",
+    repo: "oss",
+    repoKey: "acme/oss",
+    visibility: "public",
+    runs: [
+      {
+        id: 1003,
+        status: "completed",
+        conclusion: "success",
+        labels: ["ubuntu-latest-8-cores"],
+      },
+    ],
+  });
+  assert.equal(pubPaid.get(1003)?.totalBillableMs, 60_000);
+  assert.equal(fetchedUrls.length, 2);
+
+  const priv = await fetcher.collectForRuns({
+    owner: "acme",
+    repo: "secret",
+    repoKey: "acme/secret",
+    visibility: "private",
+    runs: [{ id: 1004, status: "completed", conclusion: "success", labels: ["ubuntu-latest"] }],
+  });
+  assert.equal(priv.get(1004)?.totalBillableMs, 60_000);
+  assert.equal(fetchedUrls.length, 3);
+});
+
+test("collectRepoWorkflowRunsWithTiming feeds job runner labels into runBillingFetcher so public larger runners fetch billing while standard runners skip", async () => {
+  const billingFetchedIds: number[] = [];
+  const client = createGitHubEtagClient({
+    token: "ghs_test_public_job_labels",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/actions/runs?per_page=")) {
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 2101,
+              run_attempt: 1,
+              name: "Checks",
+              path: ".github/workflows/pr-require-checks.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              run_started_at: "2026-12-21T10:00:00Z",
+              updated_at: "2026-12-21T10:06:00Z",
+            },
+            {
+              id: 2102,
+              run_attempt: 1,
+              name: "Checks",
+              path: ".github/workflows/pr-require-checks.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              run_started_at: "2026-12-21T10:00:00Z",
+              updated_at: "2026-12-21T10:07:00Z",
+            },
+          ],
+        });
+      }
+      if (target.includes("/actions/runs/2101/jobs")) {
+        return Response.json({
+          total_count: 1,
+          jobs: [
+            {
+              id: 1,
+              name: "unit",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              started_at: "2026-12-21T10:00:05Z",
+              completed_at: "2026-12-21T10:06:00Z",
+              labels: ["ubuntu-latest"],
+            },
+          ],
+        });
+      }
+      if (target.includes("/actions/runs/2102/jobs")) {
+        return Response.json({
+          total_count: 1,
+          jobs: [
+            {
+              id: 2,
+              name: "build-large",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              started_at: "2026-12-21T10:00:05Z",
+              completed_at: "2026-12-21T10:07:00Z",
+              labels: ["ubuntu-latest-8-cores"],
+            },
+          ],
+        });
+      }
+      const timingMatch = /\/actions\/runs\/(\d+)\/timing$/u.exec(target);
+      if (timingMatch?.[1]) {
+        billingFetchedIds.push(Number(timingMatch[1]));
+        return Response.json({
+          billable: { UBUNTU: { total_ms: 420_000, jobs: 1 } },
+          run_duration_ms: 420_000,
+        });
+      }
+      return Response.json({ workflow_runs: [] });
+    },
+  });
+
+  const result = await collectRepoWorkflowRunsWithTiming({
+    client,
+    owner: "acme",
+    repo: "oss",
+    repoKey: "acme/oss",
+    visibility: "public",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-21T10:15:00Z",
+    jobTimingFetcher: createJobTimingFetcher(client),
+    runBillingFetcher: createRunBillingFetcher(client),
+  });
+
+  assert.deepEqual(billingFetchedIds, [2102]);
+  const billingEvents = result.events.filter((ev) => ev.kind === "runner-billing");
+  assert.equal(billingEvents.length, 1);
+  assert.equal(billingEvents[0]?.runId, 2102);
+});
+
+test("collectRepoWorkflowRunsWithTiming fetches billing when a public run has a cancelled larger-runner job or an unlabeled job", async () => {
+  const billingFetchedIds: number[] = [];
+  const client = createGitHubEtagClient({
+    token: "ghs_test_cancelled_larger_job",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/actions/runs?per_page=")) {
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 2201,
+              run_attempt: 1,
+              name: "Checks",
+              path: ".github/workflows/pr-require-checks.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              run_started_at: "2026-12-21T10:00:00Z",
+              updated_at: "2026-12-21T10:06:00Z",
+            },
+            {
+              id: 2202,
+              run_attempt: 1,
+              name: "Checks",
+              path: ".github/workflows/pr-require-checks.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              run_started_at: "2026-12-21T10:00:00Z",
+              updated_at: "2026-12-21T10:06:00Z",
+            },
+          ],
+        });
+      }
+      if (target.includes("/actions/runs/2201/jobs")) {
+        return Response.json({
+          total_count: 2,
+          jobs: [
+            {
+              id: 1,
+              name: "unit",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              started_at: "2026-12-21T10:00:05Z",
+              completed_at: "2026-12-21T10:06:00Z",
+              labels: ["ubuntu-latest"],
+            },
+            {
+              id: 2,
+              name: "cancelled-large",
+              status: "completed",
+              conclusion: "cancelled",
+              created_at: "2026-12-21T10:00:00Z",
+              started_at: "2026-12-21T10:00:05Z",
+              completed_at: "2026-12-21T10:03:00Z",
+              labels: ["ubuntu-latest-8-cores"],
+            },
+          ],
+        });
+      }
+      if (target.includes("/actions/runs/2202/jobs")) {
+        return Response.json({
+          total_count: 2,
+          jobs: [
+            {
+              id: 3,
+              name: "unit",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              started_at: "2026-12-21T10:00:05Z",
+              completed_at: "2026-12-21T10:06:00Z",
+              labels: ["ubuntu-latest"],
+            },
+            {
+              id: 4,
+              name: "unlabeled-job",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              started_at: "2026-12-21T10:00:05Z",
+              completed_at: "2026-12-21T10:02:00Z",
+            },
+          ],
+        });
+      }
+      const timingMatch = /\/actions\/runs\/(\d+)\/timing$/u.exec(target);
+      if (timingMatch?.[1]) {
+        billingFetchedIds.push(Number(timingMatch[1]));
+        return Response.json({
+          billable: { UBUNTU: { total_ms: 180_000, jobs: 2 } },
+          run_duration_ms: 360_000,
+        });
+      }
+      return Response.json({ workflow_runs: [] });
+    },
+  });
+
+  await collectRepoWorkflowRunsWithTiming({
+    client,
+    owner: "acme",
+    repo: "oss",
+    repoKey: "acme/oss",
+    visibility: "public",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-21T10:15:00Z",
+    jobTimingFetcher: createJobTimingFetcher(client),
+    runBillingFetcher: createRunBillingFetcher(client),
+  });
+
+  assert.deepEqual(
+    billingFetchedIds.sort((a, b) => a - b),
+    [2201, 2202],
+  );
+});
+
+test("collectRepoWorkflowRunsWithTiming retains billing fetch for short public runs whose runner labels are unknown", async () => {
+  const billingFetchedIds: number[] = [];
+  const client = createGitHubEtagClient({
+    token: "ghs_test_short_public_run",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/actions/runs?per_page=")) {
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 2301,
+              run_attempt: 1,
+              name: "Checks",
+              path: ".github/workflows/pr-require-checks.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-21T10:00:00Z",
+              run_started_at: "2026-12-21T10:00:00Z",
+              updated_at: "2026-12-21T10:01:00Z",
+            },
+          ],
+        });
+      }
+      if (target.endsWith("/actions/runs/2301/timing")) {
+        billingFetchedIds.push(2301);
+        return Response.json({
+          billable: { UBUNTU: { total_ms: 60_000, jobs: 1 } },
+          run_duration_ms: 60_000,
+        });
+      }
+      return Response.json({ workflow_runs: [] });
+    },
+  });
+
+  await collectRepoWorkflowRunsWithTiming({
+    client,
+    owner: "acme",
+    repo: "oss",
+    repoKey: "acme/oss",
+    visibility: "public",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt: "2026-12-21T10:05:00Z",
+    jobTimingFetcher: createJobTimingFetcher(client),
+    runBillingFetcher: createRunBillingFetcher(client),
+  });
+
+  assert.deepEqual(billingFetchedIds, [2301]);
 });

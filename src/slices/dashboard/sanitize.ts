@@ -346,19 +346,32 @@ export function sanitizeTraceReport(
       const tr = asRecord(entry);
       const rawSpans = Array.isArray(tr.spans) ? tr.spans : [];
       const spans = Object.freeze(rawSpans.map(sanitizeTraceSpan));
+      const orphanCount = toNullableFiniteNumber(tr.orphanedParentCount);
       return Object.freeze({
         traceId: toStr(tr.traceId),
         entityKind: typeof tr.entityKind === "string" ? tr.entityKind : null,
         entityId: typeof tr.entityId === "string" ? tr.entityId : null,
         spanCount: toFiniteNumber(tr.spanCount, spans.length),
+        ...(orphanCount !== null && orphanCount > 0 ? { orphanedParentCount: orphanCount } : {}),
         spans,
       });
     }),
   );
 
+  const diag = asRecord(r.diagnostics);
+  const hasDiag =
+    r.diagnostics !== undefined && r.diagnostics !== null && typeof r.diagnostics === "object";
   return Object.freeze({
     schemaVersion: 1 as const,
     observedAt: toStr(r.observedAt, fallbackObservedAt) || fallbackObservedAt,
+    ...(hasDiag
+      ? {
+          diagnostics: Object.freeze({
+            selfParentedCount: toFiniteNumber(diag.selfParentedCount),
+            orphanedParentCount: toFiniteNumber(diag.orphanedParentCount),
+          }),
+        }
+      : {}),
     traces,
   });
 }

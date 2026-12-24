@@ -64,9 +64,57 @@ test("resolveWorktreeActivityMs returns max across git commit, relative --git-pa
       },
       () => oldMs,
     );
-    assert.equal(pathLookups, 1);
+    assert.equal(pathLookups, 0, "direct .git directory read must avoid git rev-parse fork");
     assert.ok(resolved !== null);
     assert.ok(Math.abs(resolved - indexTimeSec * 1000) < 2000);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("resolveWorktreeActivityMs reads linked .git gitdir pointer directly without spawning rev-parse and falls back when .git is absent", () => {
+  const baseMs = Date.parse("2026-12-20T12:00:00Z");
+  const oldMs = baseMs - 20 * 86_400_000;
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-wt-pointer-"));
+  try {
+    const mainGitWorktreeDir = path.join(tmpDir, "repo", ".git", "worktrees", "wt-1");
+    const linkedWorktreeDir = path.join(tmpDir, "wt-1");
+    mkdirSync(mainGitWorktreeDir, { recursive: true });
+    mkdirSync(linkedWorktreeDir, { recursive: true });
+    writeFileSync(path.join(linkedWorktreeDir, ".git"), `gitdir: ${mainGitWorktreeDir}\n`, "utf8");
+    const headPath = path.join(mainGitWorktreeDir, "HEAD");
+    writeFileSync(headPath, "ref: refs/heads/feat\n", "utf8");
+    const headTimeSec = Math.floor((baseMs - 1_800_000) / 1000);
+    utimesSync(headPath, headTimeSec, headTimeSec);
+
+    let revParseCalls = 0;
+    const fromPointer = resolveWorktreeActivityMs(
+      linkedWorktreeDir,
+      (_cwd, args) => {
+        if (args[0] === "log") return `${Math.floor(oldMs / 1000)}\n`;
+        revParseCalls += 1;
+        return "";
+      },
+      () => oldMs,
+    );
+    assert.equal(revParseCalls, 0);
+    assert.ok(fromPointer !== null);
+    assert.ok(Math.abs(fromPointer - headTimeSec * 1000) < 2000);
+
+    const noDotGitDir = path.join(tmpDir, "no-dot-git");
+    mkdirSync(noDotGitDir, { recursive: true });
+    const fallbackResolved = resolveWorktreeActivityMs(
+      noDotGitDir,
+      (_cwd, args) => {
+        if (args[0] === "log") return `${Math.floor(oldMs / 1000)}\n`;
+        revParseCalls += 1;
+        return `${headPath}\n`;
+      },
+      () => oldMs,
+    );
+    assert.equal(revParseCalls, 1);
+    assert.ok(fallbackResolved !== null);
+    assert.ok(Math.abs(fallbackResolved - headTimeSec * 1000) < 2000);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }

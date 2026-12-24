@@ -75,7 +75,12 @@ test("createLocalWorktreeCollector runs on cycle 1 and interval cadence, bounds 
   assert.equal(r1.dirtyCount, 1);
   assert.equal(r1.lockedCount, 1);
   assert.equal(r1.staleCount, 6);
+  assert.equal(r1.uncheckedCount, 5);
   assert.equal(statusCheckedPaths.length, 25);
+  assert.equal(
+    r1.entries.filter((e) => e.reasons.includes("git status skipped (per-repo cap)")).length,
+    4,
+  );
   assert.equal(worktreeListCalls, 1);
 
   assert.ok(r1.entries[0]?.path.endsWith("wt-10"));
@@ -149,6 +154,7 @@ test("createMonitorDaemon wires live read-only local worktrees into MonitorDaemo
     assert.equal(state.worktrees.readOnly, true);
     assert.equal(state.worktrees.totalWorktrees, 1);
     assert.equal(state.worktrees.dirtyCount, 1);
+    assert.equal(state.worktrees.uncheckedCount, 0);
     daemon.stop();
   } finally {
     rmSync(dir, { recursive: true, force: true });

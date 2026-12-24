@@ -1,4 +1,16 @@
 import { sanitizeCredentialToken } from "./kpi-types.ts";
+import {
+  extractSpanHarnessProblems,
+  isPlaceholderToken,
+  OTLP_STATUS_ATTR_KEYS,
+  type OtlpAttrValue,
+  readAttrBool,
+  readAttrNonNegNum,
+  readAttrPositiveInt,
+  readAttrStr,
+  readNonPlaceholderStr,
+  readOtlpAttrMap,
+} from "./otlp-attrs.ts";
 import { isSpendCategory } from "./taxonomy-resolver.ts";
 import { resolveCostSource, sanitizeEntityPair } from "./telemetry-entity.ts";
 import {
@@ -7,14 +19,12 @@ import {
   inferSpendCategory,
   normalizeOutcomeToken,
   readTrimmedStr,
+  tryNormalizeOutcomeToken,
 } from "./telemetry-schema-records.ts";
 
 const NANOS_PER_MS = 1_000_000n;
 const MAX_ECMA_TIME_MS = 8.64e15;
 export const OTLP_ERROR_STATUS_CODE = 2;
-const PLACEHOLDER_TOKENS = new Set(["unknown", "redacted", "none", "n/a", "run-unknown"]);
-
-type OtlpAttrValue = string | number | boolean;
 
 export interface OtlpSpanOutcomeCandidate {
   readonly record: Record<string, unknown>;
@@ -40,95 +50,6 @@ export function parseUnixNanoMs(raw: unknown): number | null {
   }
 }
 
-function readOtlpAttrValue(raw: unknown): OtlpAttrValue | undefined {
-  const val = asObj(raw);
-  if (!val) return undefined;
-  if (typeof val.stringValue === "string") return val.stringValue;
-  if (typeof val.intValue === "number" || typeof val.intValue === "string") return val.intValue;
-  if (typeof val.doubleValue === "number" || typeof val.doubleValue === "string") {
-    return val.doubleValue;
-  }
-  return typeof val.boolValue === "boolean" ? val.boolValue : undefined;
-}
-
-function readOtlpAttrMap(attrs: unknown): Map<string, OtlpAttrValue> {
-  const out = new Map<string, OtlpAttrValue>();
-  if (!Array.isArray(attrs)) return out;
-  for (const entry of attrs) {
-    const rec = asObj(entry);
-    if (!rec || typeof rec.key !== "string" || rec.key === "") continue;
-    const value = readOtlpAttrValue(rec.value);
-    if (value !== undefined) out.set(rec.key, value);
-  }
-  return out;
-}
-
-function readAttrStr(
-  map: ReadonlyMap<string, OtlpAttrValue>,
-  ...keys: string[]
-): string | undefined {
-  for (const key of keys) {
-    const val = map.get(key);
-    if (val === undefined) continue;
-    const text = String(val).trim();
-    if (text !== "") return text;
-  }
-  return undefined;
-}
-
-function readNonPlaceholderStr(
-  map: ReadonlyMap<string, OtlpAttrValue>,
-  ...keys: string[]
-): string | undefined {
-  for (const key of keys) {
-    const val = readAttrStr(map, key);
-    if (val !== undefined && !PLACEHOLDER_TOKENS.has(val.toLowerCase())) return val;
-  }
-  return undefined;
-}
-
-function readAttrNonNegNum(
-  map: ReadonlyMap<string, OtlpAttrValue>,
-  ...keys: string[]
-): number | undefined {
-  for (const key of keys) {
-    const val = map.get(key);
-    if (typeof val === "number" && Number.isFinite(val) && val >= 0) return val;
-    if (typeof val === "string") {
-      const trimmed = val.trim();
-      if (trimmed !== "") {
-        const parsed = Number(trimmed);
-        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
-      }
-    }
-  }
-  return undefined;
-}
-
-function readAttrPositiveInt(
-  map: ReadonlyMap<string, OtlpAttrValue>,
-  ...keys: string[]
-): number | undefined {
-  const num = readAttrNonNegNum(map, ...keys);
-  return num !== undefined && num >= 1 ? Math.floor(num) : undefined;
-}
-
-function readAttrBool(
-  map: ReadonlyMap<string, OtlpAttrValue>,
-  ...keys: string[]
-): boolean | undefined {
-  for (const key of keys) {
-    const val = map.get(key);
-    if (typeof val === "boolean") return val;
-    if (typeof val === "string") {
-      const lower = val.trim().toLowerCase();
-      if (lower === "true") return true;
-      if (lower === "false") return false;
-    }
-  }
-  return undefined;
-}
-
 function extractSpanUsage(attrs: ReadonlyMap<string, OtlpAttrValue>): {
   readonly usage: Record<string, number> | undefined;
   readonly hasAnyGenAiUsage: boolean;
@@ -136,8 +57,17 @@ function extractSpanUsage(attrs: ReadonlyMap<string, OtlpAttrValue>): {
 } {
   const input = readAttrNonNegNum(attrs, "gen_ai.usage.input_tokens");
   const output = readAttrNonNegNum(attrs, "gen_ai.usage.output_tokens");
-  const cacheRead = readAttrNonNegNum(attrs, "gen_ai.usage.cache_read_input_tokens");
-  const cacheCreation = readAttrNonNegNum(attrs, "gen_ai.usage.cache_creation_input_tokens");
+  const cacheRead = readAttrNonNegNum(
+    attrs,
+    "gen_ai.usage.cache_read.input_tokens",
+    "gen_ai.usage.cache_read_input_tokens",
+  );
+  const cacheCreation = readAttrNonNegNum(
+    attrs,
+    "gen_ai.usage.cache_write.input_tokens",
+    "gen_ai.usage.cache_creation.input_tokens",
+    "gen_ai.usage.cache_creation_input_tokens",
+  );
   const reasoning = readAttrNonNegNum(
     attrs,
     "gen_ai.usage.reasoning_tokens",
@@ -171,8 +101,15 @@ function resolveSpanOutcome(
   sp: Record<string, unknown>,
   attrs: ReadonlyMap<string, OtlpAttrValue>,
 ): "success" | "failure" | "timeout" | "skip" | "cancellation" | "hold" {
-  const rawStatus = readAttrStr(attrs, "automation.status", "cicd.pipeline.task.run.result");
-  if (rawStatus) return normalizeOutcomeToken(rawStatus);
+  let firstRaw: string | undefined;
+  for (const key of OTLP_STATUS_ATTR_KEYS) {
+    const raw = readAttrStr(attrs, key);
+    if (!raw) continue;
+    firstRaw ??= raw;
+    const recognized = tryNormalizeOutcomeToken(raw);
+    if (recognized !== undefined) return recognized;
+  }
+  if (firstRaw) return normalizeOutcomeToken(firstRaw);
   return asObj(sp.status)?.code === OTLP_ERROR_STATUS_CODE ? "failure" : "success";
 }
 
@@ -249,9 +186,7 @@ function buildCandidateFromSpan(
     credential !== undefined;
   const isSyntheticFallback =
     Boolean(syntheticAttr) ||
-    (!hasTelemetryMetrics &&
-      rawModel !== undefined &&
-      PLACEHOLDER_TOKENS.has(rawModel.toLowerCase()));
+    (!hasTelemetryMetrics && rawModel !== undefined && isPlaceholderToken(rawModel));
 
   const runId = readNonPlaceholderStr(attrs, "automation.run_id", "cicd.pipeline.run.id");
   const entity = sanitizeEntityPair(
@@ -259,6 +194,7 @@ function buildCandidateFromSpan(
     readAttrStr(attrs, "automation.entity.id"),
     runId,
   );
+  const { harnessProblems, harnessProblemsCount } = extractSpanHarnessProblems(attrs);
   const record = freezeCompactRecord({
     schemaVersion: 1 as const,
     kind: "lane-outcome",
@@ -304,6 +240,8 @@ function buildCandidateFromSpan(
     headSha: readAttrStr(attrs, "automation.head_sha", "vcs.change.head_sha"),
     spendCategory: resolveSpanSpendCategory(attrs, lane),
     usage,
+    harnessProblems,
+    harnessProblemsCount,
     recordedAt,
   });
 

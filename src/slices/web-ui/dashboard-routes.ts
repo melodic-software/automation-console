@@ -169,9 +169,13 @@ function renderHtmlOrFragment(
   snap: DashboardSnapshot,
   renderOpts: AutomationDashboardOptions,
 ): boolean {
+  const isReport = url.pathname === "/report";
+  const isFragment = url.pathname === "/api/fragment";
+  if (!isReport && !isFragment && !HTML_ROUTES.has(url.pathname)) return false;
+
   const { res, rt, responder } = ctx;
   const cache = rt.ensureRenderCache(snap);
-  if (url.pathname === "/report") {
+  if (isReport) {
     const opts = buildReportRenderOptions(renderOpts, url.searchParams.get("pause") === "1");
     responder.sendResponse(
       200,
@@ -180,8 +184,6 @@ function renderHtmlOrFragment(
     );
     return true;
   }
-  const isFragment = url.pathname === "/api/fragment";
-  if (!isFragment && !HTML_ROUTES.has(url.pathname)) return false;
 
   const access = resolveHilAccess(rt.hil);
   const buildInfo = rt.getBuildInfo();

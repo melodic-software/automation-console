@@ -6,6 +6,7 @@ import { queryTraces } from "../slices/trace/index.ts";
 import { buildAutomationSpanAttributes, buildOtlpSpanRecord } from "./contracts/index.ts";
 import { computeKpiRollup } from "./kpi-rollup.ts";
 import { extractOtlpSpanOutcomes } from "./otlp-span-outcomes.ts";
+import { buildConsoleOutcomeEvent } from "./telemetry-events.ts";
 import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
 import {
   normalizeLifecycleEventRecord,
@@ -318,4 +319,115 @@ test("reconcileTelemetryEvents preserves harnessProblems and discloseLimits rega
       notice: "budget disclosed",
     });
   }
+});
+
+test("buildConsoleOutcomeEvent preserves bounded harnessProblems, OTLP extracts automation.harness_problems, and dotted GenAI cache keys never double-count", () => {
+  const longList = Array.from({ length: 14 }, (_, i) => `problem-${i}-${"x".repeat(320)}`);
+  const outcome = buildConsoleOutcomeEvent({
+    lane: "work-implementation",
+    stage: "work",
+    outcome: "success",
+    traceId: "a".repeat(32),
+    spanId: "b".repeat(16),
+    harnessProblems: longList,
+    recordedAt: "2026-12-22T10:00:00Z",
+  });
+  assert.ok(Array.isArray(outcome.harnessProblems));
+  assert.equal(outcome.harnessProblems.length, 10);
+  assert.equal(outcome.harnessProblems[0]?.length, 300);
+  assert.equal(outcome.harnessProblemsCount, 10);
+
+  const otlpWithProblemsAndDotted = {
+    resourceSpans: [
+      {
+        resource: { attributes: [] },
+        scopeSpans: [
+          {
+            spans: [
+              {
+                traceId: "c".repeat(32),
+                spanId: "d".repeat(16),
+                name: "automation.work",
+                startTimeUnixNano: String(BigInt(Date.parse("2026-12-22T10:00:00Z")) * 1_000_000n),
+                endTimeUnixNano: String(BigInt(Date.parse("2026-12-22T10:01:00Z")) * 1_000_000n),
+                status: { code: 1 },
+                attributes: [
+                  { key: "automation.repository", value: { stringValue: "acme/app" } },
+                  { key: "automation.run_id", value: { stringValue: "7001" } },
+                  { key: "automation.stage", value: { stringValue: "work" } },
+                  { key: "gen_ai.usage.input_tokens", value: { intValue: 1000 } },
+                  { key: "gen_ai.usage.output_tokens", value: { intValue: 250 } },
+                  { key: "gen_ai.usage.cache_read.input_tokens", value: { intValue: 4000 } },
+                  { key: "gen_ai.usage.cache_read_input_tokens", value: { intValue: 4000 } },
+                  { key: "gen_ai.usage.cache_write.input_tokens", value: { intValue: 900 } },
+                  { key: "gen_ai.usage.cache_creation_input_tokens", value: { intValue: 900 } },
+                  {
+                    key: "automation.harness_problems",
+                    value: {
+                      arrayValue: {
+                        values: [
+                          { stringValue: "missing ripgrep" },
+                          { stringValue: "stale lockfile" },
+                        ],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const candidates = extractOtlpSpanOutcomes(otlpWithProblemsAndDotted);
+  assert.equal(candidates.length, 1);
+  assert.deepEqual(candidates[0]?.record.harnessProblems, ["missing ripgrep", "stale lockfile"]);
+  assert.equal(candidates[0]?.record.harnessProblemsCount, 2);
+
+  const rollup = computeKpiRollup(
+    [
+      otlpWithProblemsAndDotted,
+      {
+        kind: "lane-outcome",
+        repository: "acme/app",
+        runId: "7002",
+        lane: "code-review",
+        outcome: "success",
+        "gen_ai.usage.cache_read.input_tokens": 1500,
+        "gen_ai.usage.cache_write.input_tokens": 300,
+        cache_read_input_tokens: 1500,
+        cache_creation_input_tokens: 300,
+      },
+    ],
+    { generatedAt: "2026-12-22T10:05:00Z" },
+  );
+  assert.equal(rollup.tokenUsage.totalCacheReadTokens, 5500);
+  assert.equal(rollup.tokenUsage.totalCacheCreationTokens, 1200);
+
+  const fallbackStatusSpan = {
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            spans: [
+              {
+                traceId: "e".repeat(32),
+                spanId: "f".repeat(16),
+                name: "automation.work",
+                status: { code: 1 },
+                attributes: [
+                  { key: "cicd.pipeline.task.run.result", value: { stringValue: "in_progress" } },
+                  { key: "automation.status", value: { stringValue: "pass" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const statusCandidates = extractOtlpSpanOutcomes(fallbackStatusSpan);
+  assert.equal(statusCandidates[0]?.record.outcome, "success");
 });

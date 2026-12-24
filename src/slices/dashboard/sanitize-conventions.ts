@@ -162,6 +162,7 @@ function sanitizeCollectorExtras(r: Record<string, unknown>): Partial<CollectorM
     ...(typeof r.startedAt === "string" ? { startedAt: r.startedAt } : {}),
     ...(typeof r.latestEventAt === "string" ? { latestEventAt: r.latestEventAt } : {}),
     ...(typeof r.completedAt === "string" ? { completedAt: r.completedAt } : {}),
+    ...(typeof r.lastCycleAt === "string" ? { lastCycleAt: r.lastCycleAt } : {}),
     ...(typeof r.lastSuccessAt === "string" ? { lastSuccessAt: r.lastSuccessAt } : {}),
     ...(typeof r.since === "string" ? { since: r.since } : {}),
     ...(typeof r.cacheEntries === "number" ? { cacheEntries: toFiniteNumber(r.cacheEntries) } : {}),
@@ -183,6 +184,7 @@ export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMeta
     (e): CollectorErrorEntry => ({
       repository: toStr(e.repository, "*"),
       message: toStr(e.message, "unknown error"),
+      ...(isExplicitTrue(e.fatal) ? { fatal: true } : {}),
     }),
   );
   const collection = sanitizeCollection(r.collection);

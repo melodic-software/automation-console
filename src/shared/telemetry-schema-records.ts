@@ -39,13 +39,17 @@ const OUTCOME_BY_TERMINAL_TOKEN: ReadonlyMap<string, OutcomeToken> = new Map([
   ["canceled", "cancellation"],
 ]);
 
+export function tryNormalizeOutcomeToken(raw: unknown): OutcomeToken | undefined {
+  const norm = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return OUTCOME_BY_TERMINAL_TOKEN.get(norm);
+}
+
 export function normalizeOutcomeToken(
   raw: "success" | "failure" | "timeout" | "skip" | "skipped" | "cancellation" | "cancelled",
 ): "success" | "failure" | "timeout" | "skip" | "cancellation";
 export function normalizeOutcomeToken(raw: unknown): OutcomeToken;
 export function normalizeOutcomeToken(raw: unknown): OutcomeToken {
-  const norm = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  return OUTCOME_BY_TERMINAL_TOKEN.get(norm) ?? "failure";
+  return tryNormalizeOutcomeToken(raw) ?? "failure";
 }
 
 export function normalizeCredentialField(rec: Record<string, unknown>): string | undefined {

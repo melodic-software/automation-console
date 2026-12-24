@@ -6,6 +6,7 @@ import type {
   RepoConventionSummary,
   RepoLiveMetadata,
   RepoSnapshotInput,
+  RepoVisibility,
 } from "../../shared/types.ts";
 import {
   collectPositiveRunTimings,
@@ -13,7 +14,7 @@ import {
   type WorkflowRunTiming,
 } from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
-import type { JobTimingFetcher } from "./job-timing-fetcher.ts";
+import type { JobLevelTimingSummary, JobTimingFetcher } from "./job-timing-fetcher.ts";
 import { buildMainBranchCoverageEvent, extractMainBranchCiEvents } from "./main-branch-red.ts";
 import { fetchMainBranchRuns, PRIMARY_MAIN_CI_WORKFLOW_FILE } from "./main-branch-runs-fetcher.ts";
 import { resolvePrimaryCiWorkflowFile } from "./repo-capability-provider.ts";
@@ -27,7 +28,7 @@ import {
 } from "./workflow-pages.ts";
 import { classifyWorkflowStem } from "./workflow-taxonomy.ts";
 
-const GENERAL_RUNS_PER_PAGE = 50;
+const GENERAL_RUNS_PER_PAGE = 100;
 
 const DEDICATED_STAGE_TUPLES = Object.freeze([
   ["intake", "work-triage", "triage-work-item"],
@@ -46,6 +47,7 @@ export interface CollectRepoWorkflowRunsParams {
   readonly registry?: OrgRegistrySnapshot;
   readonly repoMetadata?: RepoLiveMetadata;
   readonly capabilities?: RepoCapabilities;
+  readonly visibility?: RepoVisibility | "unknown";
   readonly artifactSpanRunIds: ReadonlySet<string>;
   readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
   readonly artifactFailedSpanRunIds?: ReadonlySet<string>;
@@ -195,6 +197,19 @@ async function fetchDedicatedStageRunLists(
   );
 }
 
+function collectRunnerLabelsByRunKey(
+  jobTimingsByRunKey: ReadonlyMap<string, JobLevelTimingSummary> | undefined,
+): ReadonlyMap<string, readonly string[]> | undefined {
+  if (!jobTimingsByRunKey || jobTimingsByRunKey.size === 0) return undefined;
+  const out = new Map<string, readonly string[]>();
+  for (const [runKey, summary] of jobTimingsByRunKey) {
+    if (summary.allRunnerLabels && summary.allRunnerLabels.length > 0) {
+      out.set(runKey, summary.allRunnerLabels);
+    }
+  }
+  return out.size > 0 ? out : undefined;
+}
+
 export async function collectRepoWorkflowRunsWithTiming(
   params: CollectRepoWorkflowRunsParams,
 ): Promise<CollectedWorkflowRunsResult> {
@@ -271,22 +286,25 @@ export async function collectRepoWorkflowRunsWithTiming(
     ? dedupedRuns.filter((run) => isRunAtOrAfterCutoff(run, cutoff.ms))
     : dedupedRuns;
   const observedAtMs = Date.parse(observedAt);
-  const [jobTimingsByRunKey, billingByRunId] = await Promise.all([
-    params.jobTimingFetcher?.collectForRuns({
-      owner,
-      repo,
-      repoKey,
-      runs: mergedRuns,
-      observedAtMs: Number.isFinite(observedAtMs) ? observedAtMs : Date.now(),
+  const jobTimingsByRunKey = await params.jobTimingFetcher?.collectForRuns({
+    owner,
+    repo,
+    repoKey,
+    runs: mergedRuns,
+    observedAtMs: Number.isFinite(observedAtMs) ? observedAtMs : Date.now(),
+  });
+  const runnerLabelsByRunKey = collectRunnerLabelsByRunKey(jobTimingsByRunKey);
+  const billingByRunId = await params.runBillingFetcher?.collectForRuns({
+    owner,
+    repo,
+    repoKey,
+    runs: mergedRuns,
+    ...compactObject({
+      visibility: params.visibility ?? params.capabilities?.visibility,
+      runnerLabelsByRunKey,
+      coldBudget: params.billingColdBudget,
     }),
-    params.runBillingFetcher?.collectForRuns({
-      owner,
-      repo,
-      repoKey,
-      runs: mergedRuns,
-      ...compactObject({ coldBudget: params.billingColdBudget }),
-    }),
-  ]);
+  });
   const runEvents = mapWorkflowRunsToEvents({
     runs: mergedRuns,
     repoKey,

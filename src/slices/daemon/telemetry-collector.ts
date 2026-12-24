@@ -270,6 +270,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         convention,
         repoMetadata,
         capabilities,
+        visibility: target.visibility,
         runBillingFetcher,
         billingColdBudget: ctx.billingColdBudget,
         since: ctx.cutoff?.iso,
@@ -317,8 +318,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     input: CollectCycleInput,
   ): Promise<readonly Record<string, unknown>[]> {
     purgeExpiredArtifacts();
-    const cachedByRepo =
-      cfg.cacheFilePath === null ? new Map() : indexCachedArtifactsByRepo(artifactCache.entries());
+    const cachedByRepo = indexCachedArtifactsByRepo(artifactCache.entries());
     const cutoff = input.since === undefined ? cfg.defaultCutoff : parseSinceCutoff(input.since);
     const combined: Record<string, unknown>[] = filterRecordsSince(
       input.fileEvents ?? [],

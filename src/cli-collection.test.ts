@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -191,6 +191,11 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
     const meta = JSON.parse(serveRes.stdout) as { readonly url: string };
     try {
       assert.equal(worktreeListCalls, 0, "polling for snapshot updates must not run git");
+      const preHealth = (await (await fetch(`${meta.url}/healthz`)).json()) as {
+        readonly pillars: { readonly localHost: { readonly state: string } };
+      };
+      assert.equal(preHealth.pillars.localHost.state, "unconfigured");
+      assert.equal(worktreeListCalls, 0, "/healthz must not trigger lazy fallback worktree audit");
       const wt = (await (await fetch(`${meta.url}/api/worktrees`)).json()) as {
         readonly totalWorktrees: number;
         readonly entries: readonly { readonly path: string }[];
@@ -207,6 +212,48 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
       );
     } finally {
       await serveRes.close?.();
+    }
+
+    const reposRoot = path.join(dir, "repos-root");
+    const repoClone = path.join(reposRoot, "github.com", "acme", "api");
+    mkdirSync(path.join(repoClone, ".git"), { recursive: true });
+    const collectedServe = await runCli(
+      [
+        "dashboard",
+        "--serve",
+        "--repo",
+        "acme/api",
+        "--repos-root",
+        reposRoot,
+        "--port",
+        "0",
+        "--json",
+      ],
+      {
+        token: null,
+        fetchImpl: mockFetch,
+        log: () => {},
+        runGit: (_cwd, args) => {
+          if (args[0] === "worktree") {
+            return `worktree ${repoClone}\nHEAD ${"a".repeat(40)}\nbranch refs/heads/main\n`;
+          }
+          if (args[0] === "status") return " M dirty.ts\n";
+          return "";
+        },
+      },
+    );
+    assert.equal(collectedServe.exitCode, 0);
+    const collectedMeta = JSON.parse(collectedServe.stdout) as { readonly url: string };
+    try {
+      const health = (await (await fetch(`${collectedMeta.url}/healthz`)).json()) as {
+        readonly pillars: {
+          readonly localHost: { readonly state: string; readonly detail: string };
+        };
+      };
+      assert.equal(health.pillars.localHost.state, "degraded");
+      assert.match(health.pillars.localHost.detail, /1 dirty/u);
+    } finally {
+      await collectedServe.close?.();
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

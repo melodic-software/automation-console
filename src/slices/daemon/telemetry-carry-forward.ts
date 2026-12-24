@@ -61,7 +61,9 @@ export function backfillCachedArtifactEntries(
       : entry.records;
     const enriched =
       runTimingById.size > 0
-        ? enrichArtifactRecordsWithRunTiming(withRepo, runTimingById)
+        ? enrichArtifactRecordsWithRunTiming(withRepo, runTimingById, {
+            deriveFromChildSpans: false,
+          })
         : withRepo;
     const changed = enriched.some((rec, idx) => rec !== entry.records[idx]);
     if (!changed) continue;
