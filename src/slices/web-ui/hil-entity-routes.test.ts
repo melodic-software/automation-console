@@ -224,11 +224,18 @@ test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe
     },
   });
 
-  const authHeaders = {
-    "content-type": "application/json",
-    origin: server.url,
-    "x-console-token": server.csrfToken,
-  };
+  const post = (route: string, body: unknown) =>
+    fetch(`${server.url}/api/hil/${route}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: server.url,
+        "x-console-token": server.csrfToken,
+      },
+      body: JSON.stringify(body),
+    });
+  const rerun = (jobId: number, jobName = "unit-tests") =>
+    post("rerun-job", { repository: "acme/web", jobId, jobName });
 
   try {
     const invRes = await fetch(`${server.url}/api/inventory/acme%2Fweb`);
@@ -262,70 +269,42 @@ test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe
     const forbiddenInv = await fetch(`${server.url}/api/inventory/other%2Frepo`);
     assert.equal(forbiddenInv.status, 403);
 
-    const spoofedRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ repository: "acme/web", jobId: 501, jobName: "test" }),
-    });
+    const spoofedRerun = await rerun(501, "test");
     assert.equal(spoofedRerun.status, 403);
     assert.equal(rerunCalls.length, 0);
 
-    const lookupFailRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ repository: "acme/web", jobId: 503, jobName: "unit-tests" }),
-    });
+    const lookupFailRerun = await rerun(503);
     assert.equal(lookupFailRerun.status, 502);
     assert.equal(rerunCalls.length, 0);
 
-    const downstreamDeployRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ repository: "acme/web", jobId: 504, jobName: "unit-tests" }),
-    });
+    const downstreamDeployRerun = await rerun(504);
     assert.equal(downstreamDeployRerun.status, 403);
     assert.equal(rerunCalls.length, 0);
 
-    const missingWorkflowRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ repository: "acme/web", jobId: 505, jobName: "unit-tests" }),
-    });
+    const missingWorkflowRerun = await rerun(505);
     assert.equal(missingWorkflowRerun.status, 403);
     assert.equal(rerunCalls.length, 0);
 
-    const safeRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ repository: "acme/web", jobId: 502, jobName: "unit-tests" }),
-    });
+    const safeRerun = await rerun(502);
     assert.equal(safeRerun.status, 202);
     assert.deepEqual(rerunCalls, [{ repository: "acme/web", jobId: 502 }]);
 
-    const badCheckpoint = await fetch(`${server.url}/api/hil/async-resume`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        repository: "acme/web",
-        targetKind: "issue",
-        targetNumber: 9,
-        decision: "approve",
-        checkpointId: "bad --> <!-- injected",
-      }),
+    const badCheckpoint = await post("async-resume", {
+      repository: "acme/web",
+      targetKind: "issue",
+      targetNumber: 9,
+      decision: "approve",
+      checkpointId: "bad --> <!-- injected",
     });
     assert.equal(badCheckpoint.status, 400);
 
-    const resumeRes = await fetch(`${server.url}/api/hil/async-resume`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        repository: "acme/web",
-        targetKind: "issue",
-        targetNumber: 9,
-        decision: "approve",
-        checkpointId: "chk-1",
-        comment: "Proceed <!-- forged --> with option B",
-      }),
+    const resumeRes = await post("async-resume", {
+      repository: "acme/web",
+      targetKind: "issue",
+      targetNumber: 9,
+      decision: "approve",
+      checkpointId: "chk-1",
+      comment: "Proceed <!-- forged --> with option B",
     });
     assert.equal(resumeRes.status, 200);
     assert.equal(resumeCalls.length, 1);

@@ -18,6 +18,19 @@ import {
 } from "./index.ts";
 import { emptySnapshot } from "./test-server.ts";
 
+function postOtlp(
+  baseUrl: string,
+  route: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  return fetch(`${baseUrl}${route}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
 test("OTLP ingest switch helper and loopback address check fail closed", () => {
   assert.equal(DEFAULT_MAX_OTLP_PAYLOAD_BYTES, 256 * 1024);
   assert.equal(DEFAULT_MAX_OTLP_SPOOL_BYTES, 8 * 1024 * 1024);
@@ -49,11 +62,7 @@ test("startDashboardServer rejects OTLP POST when disabled and returns 503 when 
   });
   t.after(() => disabledSrv.close());
 
-  const disabledRes = await fetch(`${disabledSrv.url}/v1/traces`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ resourceSpans: [] }),
-  });
+  const disabledRes = await postOtlp(disabledSrv.url, "/v1/traces", { resourceSpans: [] });
   assert.equal(disabledRes.status, 405);
 
   const noSinkSrv = await startDashboardServer({
@@ -62,11 +71,7 @@ test("startDashboardServer rejects OTLP POST when disabled and returns 503 when 
   });
   t.after(() => noSinkSrv.close());
 
-  const noSinkRes = await fetch(`${noSinkSrv.url}/v1/traces`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ resourceSpans: [] }),
-  });
+  const noSinkRes = await postOtlp(noSinkSrv.url, "/v1/traces", { resourceSpans: [] });
   assert.equal(noSinkRes.status, 503);
 });
 
@@ -118,22 +123,16 @@ test("startDashboardServer redacts sensitive OTLP attributes, blocks cross-origi
     ],
   };
 
-  const traceRes = await fetch(`${srv.url}/v1/traces`, {
-    method: "POST",
-    headers: { "content-type": "application/json; charset=utf-8" },
-    body: JSON.stringify(tracePayload),
+  const traceRes = await postOtlp(srv.url, "/v1/traces", tracePayload, {
+    "content-type": "application/json; charset=utf-8",
   });
   assert.equal(traceRes.status, 200);
   const traceJson = (await traceRes.json()) as { accepted: boolean; recordCount: number };
   assert.equal(traceJson.accepted, true);
   assert.equal(traceJson.recordCount, 1);
 
-  const logsRes = await fetch(`${srv.url}/v1/logs`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: { stringValue: "ok" } }] }] }],
-    }),
+  const logsRes = await postOtlp(srv.url, "/v1/logs", {
+    resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: { stringValue: "ok" } }] }] }],
   });
   assert.equal(logsRes.status, 200);
   assert.equal(receipts.length, 2);
@@ -145,41 +144,28 @@ test("startDashboardServer redacts sensitive OTLP attributes, blocks cross-origi
   assert.ok(!spooledText.includes("ghp_abcdefghij123456"), "GitHub PAT must be scrubbed");
   assert.ok(spooledText.includes("[REDACTED]"));
 
-  const crossOrigin = await fetch(`${srv.url}/v1/traces`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: "https://evil.example" },
-    body: JSON.stringify({ resourceSpans: [] }),
-  });
+  const crossOrigin = await postOtlp(
+    srv.url,
+    "/v1/traces",
+    { resourceSpans: [] },
+    { origin: "https://evil.example" },
+  );
   assert.equal(crossOrigin.status, 403);
 
-  const wrongType = await fetch(`${srv.url}/v1/traces`, {
-    method: "POST",
-    headers: { "content-type": "text/plain" },
-    body: "{}",
-  });
+  const wrongType = await postOtlp(srv.url, "/v1/traces", {}, { "content-type": "text/plain" });
   assert.equal(wrongType.status, 415);
 
-  const badSchema = await fetch(`${srv.url}/v1/traces`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ wrong: [] }),
-  });
+  const badSchema = await postOtlp(srv.url, "/v1/traces", { wrong: [] });
   assert.equal(badSchema.status, 400);
 
-  const tooLarge = await fetch(`${srv.url}/v1/traces`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ resourceSpans: [{ pad: "x".repeat(3000) }] }),
+  const tooLarge = await postOtlp(srv.url, "/v1/traces", {
+    resourceSpans: [{ pad: "x".repeat(3000) }],
   });
   assert.equal(tooLarge.status, 413);
 
   for (let i = 0; i < 6; i += 1) {
-    const r = await fetch(`${srv.url}/v1/logs`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: "y".repeat(700) }] }] }],
-      }),
+    const r = await postOtlp(srv.url, "/v1/logs", {
+      resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: "y".repeat(700) }] }] }],
     });
     assert.equal(r.status, 200);
   }
@@ -206,31 +192,22 @@ test("handleOtlpIngestPost rejects disabled, missing-address, and non-loopback r
     }) as unknown as http.IncomingMessage;
   };
 
-  await handleOtlpIngestPost({
-    req: makeReq("127.0.0.1"),
-    pathname: "/v1/traces",
-    port: 8787,
-    options: { enabled: false, onIngested: () => {} },
-    responder: fakeResponder,
-  });
+  const ingest = (remoteAddress: string | undefined, enabled: boolean) =>
+    handleOtlpIngestPost({
+      req: makeReq(remoteAddress),
+      pathname: "/v1/traces",
+      port: 8787,
+      options: { enabled, onIngested: () => {} },
+      responder: fakeResponder,
+    });
+
+  await ingest("127.0.0.1", false);
   assert.deepEqual(errors.at(-1), { status: 403, code: "FORBIDDEN_POLICY" });
 
-  await handleOtlpIngestPost({
-    req: makeReq(undefined),
-    pathname: "/v1/traces",
-    port: 8787,
-    options: { enabled: true, onIngested: () => {} },
-    responder: fakeResponder,
-  });
+  await ingest(undefined, true);
   assert.deepEqual(errors.at(-1), { status: 403, code: "FORBIDDEN_ORIGIN" });
 
-  await handleOtlpIngestPost({
-    req: makeReq("192.168.1.50"),
-    pathname: "/v1/traces",
-    port: 8787,
-    options: { enabled: true, onIngested: () => {} },
-    responder: fakeResponder,
-  });
+  await ingest("192.168.1.50", true);
   assert.deepEqual(errors.at(-1), { status: 403, code: "FORBIDDEN_ORIGIN" });
 });
 

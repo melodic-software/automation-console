@@ -115,16 +115,7 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
     let handshakeDone = false;
     let buf: Buffer<ArrayBufferLike> = Buffer.alloc(0);
     const messages: WsClientFrame[] = [];
-    const waiters: Array<{
-      readonly substr: string;
-      readonly resolve: (out: string) => void;
-      readonly timer: ReturnType<typeof setTimeout>;
-    }> = [];
-    const msgWaiters: Array<{
-      readonly predicate: (m: WsClientFrame) => boolean;
-      readonly resolve: (m: WsClientFrame) => void;
-      readonly timer: ReturnType<typeof setTimeout>;
-    }> = [];
+    const pendingWaits = new Set<() => void>();
 
     const joinedOutput = () =>
       messages
@@ -132,29 +123,19 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
         .map((m) => m.data ?? "")
         .join("");
 
-    const notifyMsgWaiters = () => {
-      const latest = messages.at(-1);
-      if (!latest) return;
-      for (let i = msgWaiters.length - 1; i >= 0; i -= 1) {
-        const w = msgWaiters[i];
-        if (!w?.predicate(latest)) continue;
-        msgWaiters.splice(i, 1);
-        clearTimeout(w.timer);
-        w.resolve(latest);
-      }
-    };
-
-    const notifyWaiters = () => {
-      const out = joinedOutput();
-      for (let i = waiters.length - 1; i >= 0; i -= 1) {
-        const w = waiters[i];
-        if (!w || !out.includes(w.substr)) continue;
-        waiters.splice(i, 1);
-        clearTimeout(w.timer);
-        w.resolve(out);
-      }
-      notifyMsgWaiters();
-    };
+    const waitFor = <T>(probe: () => T | undefined, timeoutError: () => Error, timeoutMs: number) =>
+      new Promise<T>((res, rej) => {
+        const timer = setTimeout(() => rej(timeoutError()), timeoutMs);
+        const settleIfFound = () => {
+          const found = probe();
+          if (found === undefined) return;
+          pendingWaits.delete(settleIfFound);
+          clearTimeout(timer);
+          res(found);
+        };
+        pendingWaits.add(settleIfFound);
+        settleIfFound();
+      });
 
     const drainFrames = () => {
       for (let frame = readNextServerFrame(buf); frame !== null; frame = readNextServerFrame(buf)) {
@@ -164,7 +145,7 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
           messages.push(
             JSON.parse(frame.payload.toString("utf8")) as { type?: string; data?: string },
           );
-          notifyWaiters();
+          for (const settleIfFound of pendingWaits) settleIfFound();
         } catch {
           void 0;
         }
@@ -204,25 +185,20 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
         resolve({
           sendJson: (obj) => socket.write(encodeClientTextFrame(JSON.stringify(obj))),
           waitForOutput: (substr, timeoutMs = 6000) =>
-            new Promise((res, rej) => {
-              const out = joinedOutput();
-              if (out.includes(substr)) return res(out);
-              const timer = setTimeout(
-                () => rej(new Error(`Timed out waiting for "${substr}" in: ${joinedOutput()}`)),
-                timeoutMs,
-              );
-              waiters.push({ substr, resolve: res, timer });
-            }),
+            waitFor(
+              () => {
+                const out = joinedOutput();
+                return out.includes(substr) ? out : undefined;
+              },
+              () => new Error(`Timed out waiting for "${substr}" in: ${joinedOutput()}`),
+              timeoutMs,
+            ),
           waitForMessage: (predicate, timeoutMs = 6000) =>
-            new Promise((res, rej) => {
-              const found = messages.find(predicate);
-              if (found) return res(found);
-              const timer = setTimeout(
-                () => rej(new Error("Timed out waiting for WS control message")),
-                timeoutMs,
-              );
-              msgWaiters.push({ predicate, resolve: res, timer });
-            }),
+            waitFor(
+              () => messages.find(predicate),
+              () => new Error("Timed out waiting for WS control message"),
+              timeoutMs,
+            ),
           close: () =>
             new Promise<void>((done) => {
               socket.once("close", () => done());
@@ -240,6 +216,39 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
       drainFrames();
     });
     socket.on("error", reject);
+  });
+}
+
+function healthySnapshot(activeLocalAgents: number, cwd: string) {
+  return {
+    observedAt: "2026-12-24T00:00:00Z",
+    cpuCount: 8,
+    loadAvg1m: 1,
+    cpuUtilizationRatio: 0.12,
+    memTotalBytes: 16 * 1024 ** 3,
+    memAvailableBytes: 8 * 1024 ** 3,
+    memAvailableRatio: 0.5,
+    worktreesPath: cwd,
+    worktreesFreeBytes: 50 * 1024 ** 3,
+    tmpFreeBytes: 10 * 1024 ** 3,
+    activeLocalAgents,
+    source: "injected" as const,
+  };
+}
+
+function postJson(
+  server: { readonly url: string; readonly csrfToken: string },
+  route: string,
+  body: unknown,
+): Promise<Response> {
+  return fetch(`${server.url}${route}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: server.url,
+      "x-console-token": server.csrfToken,
+    },
+    body: JSON.stringify(body),
   });
 }
 
@@ -289,21 +298,6 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-term-sec-"));
   const outsideDir = mkdtempSync(path.join(os.tmpdir(), "ac-term-out-"));
   try {
-    const healthySnapshot = (activeLocalAgents: number, cwd: string) => ({
-      observedAt: "2026-12-24T00:00:00Z",
-      cpuCount: 8,
-      loadAvg1m: 1,
-      cpuUtilizationRatio: 0.12,
-      memTotalBytes: 16 * 1024 ** 3,
-      memAvailableBytes: 8 * 1024 ** 3,
-      memAvailableRatio: 0.5,
-      worktreesPath: cwd,
-      worktreesFreeBytes: 50 * 1024 ** 3,
-      tmpFreeBytes: 10 * 1024 ** 3,
-      activeLocalAgents,
-      source: "injected" as const,
-    });
-
     const server = await startDashboardServer({
       getSnapshot: () => emptySnapshot("2026-04-01T00:00:00Z"),
       auditLog: { filePath: path.join(tmpDir, "audit.v1.jsonl") },
@@ -361,47 +355,26 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
       });
       assert.equal(noCsrf.status, 403);
 
-      const badOpt = await fetch(`${server.url}/api/sessions`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: server.url,
-          "x-console-token": server.csrfToken,
-        },
-        body: JSON.stringify({ harnessId: "shell", cwd: tmpDir, options: { bogusFlag: true } }),
+      const badOpt = await postJson(server, "/api/sessions", {
+        harnessId: "shell",
+        cwd: tmpDir,
+        options: { bogusFlag: true },
       });
       assert.equal(badOpt.status, 400);
 
-      const headers = {
-        "content-type": "application/json",
-        origin: server.url,
-        "x-console-token": server.csrfToken,
-      };
-      const badHarness = await fetch(`${server.url}/api/sessions`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ harnessId: 5, cwd: tmpDir }),
-      });
+      const badHarness = await postJson(server, "/api/sessions", { harnessId: 5, cwd: tmpDir });
       assert.equal(badHarness.status, 400);
       const badIdDelete = await fetch(`${server.url}/api/sessions/%ZZ`, {
         method: "DELETE",
-        headers,
+        headers: { origin: server.url, "x-console-token": server.csrfToken },
       });
       assert.equal(badIdDelete.status, 400);
-      const badIdPark = await fetch(`${server.url}/api/sessions/%ZZ/park`, {
-        method: "POST",
-        headers,
-      });
+      const badIdPark = await postJson(server, "/api/sessions/%ZZ/park", {});
       assert.equal(badIdPark.status, 400);
 
-      const capBlocked = await fetch(`${server.url}/api/sessions`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: server.url,
-          "x-console-token": server.csrfToken,
-        },
-        body: JSON.stringify({ harnessId: "shell", cwd: tmpDir }),
+      const capBlocked = await postJson(server, "/api/sessions", {
+        harnessId: "shell",
+        cwd: tmpDir,
       });
       assert.equal(capBlocked.status, 429);
 
@@ -410,15 +383,7 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
       );
       assert.equal(escapeBrowse.status, 403);
 
-      const protoAction = await fetch(`${server.url}/api/sessions/sess-1/toString`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: server.url,
-          "x-console-token": server.csrfToken,
-        },
-        body: "{}",
-      });
+      const protoAction = await postJson(server, "/api/sessions/sess-1/toString", {});
       assert.equal(protoAction.status, 405);
     } finally {
       await server.close();
@@ -463,24 +428,14 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     },
   });
 
-  const hdrs = {
-    "content-type": "application/json",
-    origin: server.url,
-    "x-console-token": server.csrfToken,
-  };
-
   try {
-    const spawnRes = await fetch(`${server.url}/api/sessions`, {
-      method: "POST",
-      headers: hdrs,
-      body: JSON.stringify({
-        harnessId: "shell",
-        title: "Live Proof Shell",
-        cwd: tmpDir,
-        options: { noProfile: true },
-        itemId: "acme/app#42",
-        itemTitle: "Fix build",
-      }),
+    const spawnRes = await postJson(server, "/api/sessions", {
+      harnessId: "shell",
+      title: "Live Proof Shell",
+      cwd: tmpDir,
+      options: { noProfile: true },
+      itemId: "acme/app#42",
+      itemTitle: "Fix build",
     });
     assert.equal(spawnRes.status, 201);
     const { session } = (await spawnRes.json()) as {
@@ -504,15 +459,15 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     await new Promise((r) => setTimeout(r, 250));
     await ws1.close();
 
-    const parkRes = await fetch(`${server.url}/api/sessions/${session.id}/park`, {
-      method: "POST",
-      headers: hdrs,
-      body: "{}",
-    });
+    const parkRes = await postJson(server, `/api/sessions/${session.id}/park`, {});
     assert.equal(parkRes.status, 200);
     const patchRes = await fetch(`${server.url}/api/sessions/${session.id}`, {
       method: "PATCH",
-      headers: hdrs,
+      headers: {
+        "content-type": "application/json",
+        origin: server.url,
+        "x-console-token": server.csrfToken,
+      },
       body: JSON.stringify({ title: "Renamed Live Shell", category: "planning" }),
     });
     assert.equal(patchRes.status, 200);
@@ -541,22 +496,14 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     await ws2.close();
     await wsEvictor.close();
 
-    const stopRes = await fetch(`${server.url}/api/sessions/${session.id}/stop`, {
-      method: "POST",
-      headers: hdrs,
-      body: "{}",
-    });
+    const stopRes = await postJson(server, `/api/sessions/${session.id}/stop`, {});
     assert.equal(stopRes.status, 200);
     const stopped = (await stopRes.json()) as {
       readonly session: { readonly lastErrorOutput: string };
     };
     assert.equal(stopped.session.lastErrorOutput, "");
 
-    const resumeRes = await fetch(`${server.url}/api/sessions/${session.id}/resume`, {
-      method: "POST",
-      headers: hdrs,
-      body: "{}",
-    });
+    const resumeRes = await postJson(server, `/api/sessions/${session.id}/resume`, {});
     assert.equal(resumeRes.status, 200);
     const resumed = (await resumeRes.json()) as { readonly coldResumed: boolean };
     assert.equal(resumed.coldResumed, true);
@@ -598,11 +545,7 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     assert.equal(portList.ok, true);
     if (portList.ok) assert.equal(portList.value.length, 1);
 
-    const cleanRes = await fetch(`${server.url}/api/sessions/cleanup`, {
-      method: "POST",
-      headers: hdrs,
-      body: JSON.stringify({ mode: "purge-finished" }),
-    });
+    const cleanRes = await postJson(server, "/api/sessions/cleanup", { mode: "purge-finished" });
     assert.equal(cleanRes.status, 200);
     const cleaned = (await cleanRes.json()) as { readonly affected: number };
     assert.equal(cleaned.affected, 1);
@@ -685,20 +628,7 @@ test("cold-resume enforces CapacityGuardPort pre-flight BEFORE killing an exited
       harnessRegistry: createHarnessRegistry({ homeDir: tmpDir }),
       defaultCwd: tmpDir,
       capacityGuard: createCapacityPolicy({ maxConcurrentLocalAgents: 1 }),
-      readCapacitySnapshot: (_n, cwd) => ({
-        observedAt: "2026-12-24T00:00:00Z",
-        cpuCount: 8,
-        loadAvg1m: 1,
-        cpuUtilizationRatio: 0.1,
-        memTotalBytes: 16 * 1024 ** 3,
-        memAvailableBytes: 8 * 1024 ** 3,
-        memAvailableRatio: 0.5,
-        worktreesPath: cwd,
-        worktreesFreeBytes: 50 * 1024 ** 3,
-        tmpFreeBytes: 10 * 1024 ** 3,
-        activeLocalAgents: activeAgents,
-        source: "injected",
-      }),
+      readCapacitySnapshot: (_n, cwd) => healthySnapshot(activeAgents, cwd),
       runTmux: (_sock, args) => {
         if (args[0] === "kill-session") killed.push(args.join(" "));
         if (args[0] === "list-panes" && deadTmuxName) {
@@ -718,15 +648,7 @@ test("cold-resume enforces CapacityGuardPort pre-flight BEFORE killing an exited
       terminal: { enabled: true, sessionStore: store, defaultCwd: tmpDir },
     });
     try {
-      const res = await fetch(`${server.url}/api/sessions/${spawned.id}/resume`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: server.url,
-          "x-console-token": server.csrfToken,
-        },
-        body: "{}",
-      });
+      const res = await postJson(server, `/api/sessions/${spawned.id}/resume`, {});
       assert.equal(res.status, 429);
       assert.equal(killed.length, 0);
     } finally {
