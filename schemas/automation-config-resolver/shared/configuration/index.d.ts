@@ -15,7 +15,7 @@ export { parseComputeSeam, parseDependabotSection, parseSecretsSeam, parseWorkTr
 export { parseSimplifyConfig } from "./simplify-parsers.ts";
 export { normalizeStageKey } from "./stage-normalization.ts";
 export { parseSingleExecutionStage, parseStageConfigurations, } from "./stage-parsers.ts";
-export { FILE_SCOPED_STATIC_ANALYSIS_TOOLS, requireStaticAnalysisExclusions, } from "./static-analysis-parsers.ts";
+export { CHECKS_WITH_EXCLUSIONS, FILE_SCOPED_STATIC_ANALYSIS_TOOLS, requireStaticAnalysisExclusions, } from "./static-analysis-parsers.ts";
 export { CONFIGURATION_SWITCH_DEFINITIONS, CONFIGURATION_SWITCH_NAMES, type EffectiveSwitches, resolveEffectiveSwitches, type SwitchDefinition, type SwitchKind, } from "./switches.ts";
 export type { ArchitectureScanningConfig, AuthMode, CapabilityGrantPolicy, CapabilityTier, CodeqlChecksConfig, CodeqlLanguage, CommentPolicyConventionsConfig, CommentPolicyDocScope, CommentPolicyLintMode, CommentPolicyPosture, ConfigWarning, ConventionsConfig, EffortLevel, HarnessId, IncrementalFollowUpMode, McpServerConfig, MutationPartitionRule, MutationTestingConfig, PipelineExecutionMode, PolicyCascadeConfig, PrContractChecksConfig, PrContractDraftPolicy, PrContractLinkageMode, PrContractTitleMode, ProviderId, Rejection, ResolvedAutomationConfig, SecretProvider, SemanticClassifierConfig, SemanticClassifierMode, SourceControlConventionsConfig, StageExecutionConfig, StageIncrementalConfig, StagePolicyEntry, StageProfileConfig, WorkType, } from "./types.ts";
 export { ConfigValidationError } from "./validators.ts";
