@@ -27,6 +27,15 @@ const CLEAN_REPORT =
 const CLEAN_CSS = ":root { --bg: #0f172a; } body { color: #f8fafc; }";
 const CLEAN_JS = 'import { boot } from "./app/boot.js"; boot();';
 
+const EMPTY_SPEND_CATEGORY = {
+  costUsd: 0,
+  runs: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheCreationTokens: 0,
+};
+
 const SAMPLE_SPEND_FIELDS = {
   tokenUsage: {
     totalInputTokens: 1000,
@@ -46,22 +55,8 @@ const SAMPLE_SPEND_FIELDS = {
       cacheReadTokens: 500,
       cacheCreationTokens: 150,
     },
-    evals: {
-      costUsd: 0,
-      runs: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheCreationTokens: 0,
-    },
-    maintenance: {
-      costUsd: 0,
-      runs: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheCreationTokens: 0,
-    },
+    evals: EMPTY_SPEND_CATEGORY,
+    maintenance: EMPTY_SPEND_CATEGORY,
   },
   spendByLane: [],
   spendByCredential: {},
@@ -99,6 +94,18 @@ const SAMPLE_SPEND_FIELDS = {
   },
 };
 
+const SAMPLE_SPEND_BREAKDOWN = {
+  totalCostUsd: 0.05,
+  totalInputTokens: 1000,
+  totalOutputTokens: 200,
+  totalCacheReadTokens: 500,
+  totalCacheCreationTokens: 150,
+  spendByCategory: SAMPLE_SPEND_FIELDS.spendByCategory,
+  spendByLane: [],
+  spendByCredential: {},
+  spendByModel: {},
+};
+
 const VALID_HEALTH = JSON.stringify({
   schemaVersion: 1,
   ok: true,
@@ -129,17 +136,7 @@ const VALID_STATE = JSON.stringify({
     overallStatus: "pass",
     items: [],
   },
-  spendBreakdown: {
-    totalCostUsd: 0.05,
-    totalInputTokens: 1000,
-    totalOutputTokens: 200,
-    totalCacheReadTokens: 500,
-    totalCacheCreationTokens: 150,
-    spendByCategory: SAMPLE_SPEND_FIELDS.spendByCategory,
-    spendByLane: [],
-    spendByCredential: {},
-    spendByModel: {},
-  },
+  spendBreakdown: SAMPLE_SPEND_BREAKDOWN,
   wasteSummary: SAMPLE_SPEND_FIELDS.wasteSummary,
   outerLoopAdoption: {
     totalRepos: 1,
@@ -175,17 +172,7 @@ const VALID_BOTTLENECKS = JSON.stringify({
     perfBudget: { checksCount: 1, budgetBreaches: 0 },
     ...SAMPLE_SPEND_FIELDS,
   },
-  spendBreakdown: {
-    totalCostUsd: 0.05,
-    totalInputTokens: 1000,
-    totalOutputTokens: 200,
-    totalCacheReadTokens: 500,
-    totalCacheCreationTokens: 150,
-    spendByCategory: SAMPLE_SPEND_FIELDS.spendByCategory,
-    spendByLane: [],
-    spendByCredential: {},
-    spendByModel: {},
-  },
+  spendBreakdown: SAMPLE_SPEND_BREAKDOWN,
   wasteSummary: SAMPLE_SPEND_FIELDS.wasteSummary,
   bottlenecks: [],
   mainRedDurationMs: 0,
@@ -251,13 +238,16 @@ const CANONICAL_ROUTES = [
   "/api/events",
 ];
 
+function isInvalidHostProbe(init?: RequestInit): boolean {
+  return new Headers(init?.headers).get("host") === "evil.example.test";
+}
+
 function respondRoute(
   pathname: string,
   healthPayload = VALID_HEALTH,
   init?: RequestInit,
 ): Response {
-  const hostHeader = new Headers(init?.headers).get("host");
-  if (pathname === "/healthz" && hostHeader === "evil.example.test") {
+  if (pathname === "/healthz" && isInvalidHostProbe(init)) {
     return new Response(JSON.stringify({ error: "Invalid Host header" }), { status: 421 });
   }
   if (pathname === "/api/events" && (init?.method ?? "GET").toUpperCase() === "HEAD") {
@@ -298,6 +288,26 @@ function respondRoute(
   });
 }
 
+type VerifyProbe = Parameters<typeof validateHealthJson>[0];
+
+function probe(body: string, overrides: Partial<VerifyProbe> = {}): VerifyProbe {
+  return { status: 200, body, latencyMs: 15, maxLatencyMs: 1000, ...overrides };
+}
+
+function healthFetch(onHealth: (call: number) => Response | undefined) {
+  let calls = 0;
+  const fetchImpl = async (target: string | URL | Request, init?: RequestInit) => {
+    const { pathname } = new URL(String(target));
+    if (pathname === "/healthz" && !isInvalidHostProbe(init)) {
+      calls += 1;
+      const response = onHealth(calls);
+      if (response) return response;
+    }
+    return respondRoute(pathname, VALID_HEALTH, init);
+  };
+  return { fetchImpl, healthCalls: () => calls };
+}
+
 test("parseVerifyArgs parses defaults, --wait-ready-ms, and rejects invalid flags", () => {
   const defaults = parseVerifyArgs([]);
   assert.equal(defaults.url, DEFAULT_VERIFY_URL);
@@ -326,40 +336,26 @@ test("parseVerifyArgs parses defaults, --wait-ready-ms, and rejects invalid flag
 });
 
 test("validateHealthJson flags initializing server with actionable message", () => {
-  const ready = validateHealthJson({
-    status: 200,
-    body: VALID_HEALTH,
-    latencyMs: 12,
-    maxLatencyMs: 1000,
-  });
+  const ready = validateHealthJson(probe(VALID_HEALTH));
   assert.equal(ready.ok, true);
 
-  const init = validateHealthJson({
-    status: 200,
-    body: INITIALIZING_HEALTH,
-    latencyMs: 12,
-    maxLatencyMs: 1000,
-  });
+  const init = validateHealthJson(probe(INITIALIZING_HEALTH));
   assert.equal(init.ok, false);
   assert.ok(init.errors.some((e) => e.includes("--wait-ready-ms")));
 });
 
 test("validateHtmlEndpoint enforces HTTP 200, bounded latency, Pending: 0, and zero NaN/undefined/em-dash", () => {
-  const ok = validateHtmlEndpoint("/", {
-    status: 200,
-    body: CLEAN_HTML,
-    latencyMs: 42,
-    maxLatencyMs: 1000,
-  });
+  const ok = validateHtmlEndpoint("/", probe(CLEAN_HTML));
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.errors, []);
 
-  const bad = validateHtmlEndpoint("/", {
-    status: 503,
-    body: '<!doctype html><section data-section="dod-scorecard">Pending: 2 NaN undefined \u2014</section>',
-    latencyMs: 1500,
-    maxLatencyMs: 1000,
-  });
+  const bad = validateHtmlEndpoint(
+    "/",
+    probe(
+      '<!doctype html><section data-section="dod-scorecard">Pending: 2 NaN undefined \u2014</section>',
+      { status: 503, latencyMs: 1500 },
+    ),
+  );
   assert.equal(bad.ok, false);
   assert.ok(bad.errors.some((e) => e.includes("HTTP 200")));
   assert.ok(bad.errors.some((e) => e.includes("latency")));
@@ -371,29 +367,22 @@ test("validateHtmlEndpoint enforces HTTP 200, bounded latency, Pending: 0, and z
 });
 
 test("validateStateJson and validateBottlenecksJson enforce contracts and list pending KPI ids", () => {
-  assert.equal(
-    validateStateJson({
-      status: 200,
-      body: VALID_STATE,
-      latencyMs: 15,
-      maxLatencyMs: 1000,
-    }).ok,
-    true,
-  );
+  assert.equal(validateStateJson(probe(VALID_STATE)).ok, true);
 
-  const pendingState = validateStateJson({
-    status: 200,
-    body: JSON.stringify({
-      ...(JSON.parse(VALID_STATE) as Record<string, unknown>),
-      dodScorecard: {
-        totalCount: 6,
-        pendingCount: 1,
-        items: [{ id: "merge-queue-health", status: "pending", detail: "no merge_group runs yet" }],
-      },
-    }),
-    latencyMs: 15,
-    maxLatencyMs: 1000,
-  });
+  const pendingState = validateStateJson(
+    probe(
+      JSON.stringify({
+        ...(JSON.parse(VALID_STATE) as Record<string, unknown>),
+        dodScorecard: {
+          totalCount: 6,
+          pendingCount: 1,
+          items: [
+            { id: "merge-queue-health", status: "pending", detail: "no merge_group runs yet" },
+          ],
+        },
+      }),
+    ),
+  );
   assert.equal(pendingState.ok, false);
   assert.ok(
     pendingState.errors.some(
@@ -404,63 +393,39 @@ test("validateStateJson and validateBottlenecksJson enforce contracts and list p
     ),
   );
 
-  const invalidJson = validateStateJson({
-    status: 200,
-    body: "{not-json",
-    latencyMs: 15,
-    maxLatencyMs: 1000,
-  });
+  const invalidJson = validateStateJson(probe("{not-json"));
   assert.equal(invalidJson.ok, false);
   assert.ok(invalidJson.errors.some((e) => e.includes("invalid JSON")));
 
   for (const nonObjectBody of ["null", "[]", "42"]) {
-    const stateNonObj = validateStateJson({
-      status: 200,
-      body: nonObjectBody,
-      latencyMs: 15,
-      maxLatencyMs: 1000,
-    });
+    const stateNonObj = validateStateJson(probe(nonObjectBody));
     assert.equal(stateNonObj.ok, false);
     assert.ok(stateNonObj.errors.some((e) => e.includes("root payload must be a JSON object")));
 
-    const bottlenecksNonObj = validateBottlenecksJson({
-      status: 200,
-      body: nonObjectBody,
-      latencyMs: 15,
-      maxLatencyMs: 1000,
-    });
+    const bottlenecksNonObj = validateBottlenecksJson(probe(nonObjectBody));
     assert.equal(bottlenecksNonObj.ok, false);
     assert.ok(
       bottlenecksNonObj.errors.some((e) => e.includes("root payload must be a JSON object")),
     );
   }
 
-  assert.equal(
-    validateBottlenecksJson({
-      status: 200,
-      body: VALID_BOTTLENECKS,
-      latencyMs: 20,
-      maxLatencyMs: 1000,
-    }).ok,
-    true,
-  );
+  assert.equal(validateBottlenecksJson(probe(VALID_BOTTLENECKS)).ok, true);
 
-  const badBottlenecks = validateBottlenecksJson({
-    status: 200,
-    body: JSON.stringify({
-      schemaVersion: 1,
-      observedAt: "2026-12-09T12:00:00Z",
-      kpiRollup: {
-        e2eLeadTime: {},
-        mergeQueue: {},
-        autonomousMerge: {},
-        perfBudget: {},
-      },
-      bottlenecks: [],
-    }),
-    latencyMs: 20,
-    maxLatencyMs: 1000,
-  });
+  const badBottlenecks = validateBottlenecksJson(
+    probe(
+      JSON.stringify({
+        schemaVersion: 1,
+        observedAt: "2026-12-09T12:00:00Z",
+        kpiRollup: {
+          e2eLeadTime: {},
+          mergeQueue: {},
+          autonomousMerge: {},
+          perfBudget: {},
+        },
+        bottlenecks: [],
+      }),
+    ),
+  );
   assert.equal(badBottlenecks.ok, false);
   assert.ok(badBottlenecks.errors.some((e) => e.includes("mainRedByRepo")));
   assert.ok(badBottlenecks.errors.some((e) => e.includes("laneEligibleAutonomousMergeShare")));
@@ -470,7 +435,9 @@ test("validateStateJson and validateBottlenecksJson enforce contracts and list p
 
 test("verifyLiveMonitor probes all 18 canonical routes and security checks, waits for readiness, and formats PASS/FAIL", async () => {
   const requested: string[] = [];
-  let healthCalls = 0;
+  const health = healthFetch((call) =>
+    call === 1 ? respondRoute("/healthz", INITIALIZING_HEALTH) : undefined,
+  );
   let clock = 1000;
   const passReport = await verifyLiveMonitor({
     url: "http://127.0.0.1:8775",
@@ -485,24 +452,12 @@ test("verifyLiveMonitor probes all 18 canonical routes and security checks, wait
     },
     fetchImpl: async (target, init) => {
       const u = new URL(String(target));
-      const hostHeader = new Headers(init?.headers).get("host");
-      if (hostHeader === "evil.example.test") {
-        return respondRoute(u.pathname, VALID_HEALTH, init);
-      }
-      requested.push(u.pathname);
-      if (u.pathname === "/healthz") {
-        healthCalls += 1;
-        return respondRoute(
-          "/healthz",
-          healthCalls === 1 ? INITIALIZING_HEALTH : VALID_HEALTH,
-          init,
-        );
-      }
-      return respondRoute(u.pathname, VALID_HEALTH, init);
+      if (!isInvalidHostProbe(init)) requested.push(u.pathname);
+      return health.fetchImpl(target, init);
     },
   });
 
-  assert.equal(healthCalls, 2);
+  assert.equal(health.healthCalls(), 2);
   assert.deepEqual(requested, ["/healthz", ...CANONICAL_ROUTES]);
   assert.equal(passReport.ok, true);
   assert.equal(passReport.summary.passed, 18);
@@ -514,21 +469,10 @@ test("verifyLiveMonitor probes all 18 canonical routes and security checks, wait
   assert.match(textSummary, /\[PASS\] security:invalid-host/u);
   assert.doesNotMatch(textSummary, /\u2014/u);
 
-  const omittedHeaders = validateHtmlEndpoint("/", {
-    status: 200,
-    body: CLEAN_HTML,
-    latencyMs: 10,
-    maxLatencyMs: 1000,
-  });
+  const omittedHeaders = validateHtmlEndpoint("/", probe(CLEAN_HTML));
   assert.equal(omittedHeaders.ok, true);
 
-  const missingSecHeaders = validateHtmlEndpoint("/", {
-    status: 200,
-    body: CLEAN_HTML,
-    latencyMs: 10,
-    maxLatencyMs: 1000,
-    headers: {},
-  });
+  const missingSecHeaders = validateHtmlEndpoint("/", probe(CLEAN_HTML, { headers: {} }));
   assert.equal(missingSecHeaders.ok, false);
   assert.ok(missingSecHeaders.errors.some((e) => e.includes("Content-Security-Policy")));
   assert.ok(missingSecHeaders.errors.some((e) => e.includes("X-Frame-Options")));
@@ -596,12 +540,11 @@ test("verifyLiveMonitor reports each JSON route contract error in order for empt
   ]);
 });
 
-function isInvalidHostProbe(init?: RequestInit): boolean {
-  return new Headers(init?.headers).get("host") === "evil.example.test";
-}
-
 test("verifyLiveMonitor retries transient /healthz request errors until ready within waitReadyMs", async () => {
-  let healthCalls = 0;
+  const health = healthFetch((call) => {
+    if (call <= 2) throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
+    return call === 3 ? respondRoute("/healthz", INITIALIZING_HEALTH) : undefined;
+  });
   let clock = 1000;
   const sleeps: number[] = [];
   const report = await verifyLiveMonitor({
@@ -616,19 +559,10 @@ test("verifyLiveMonitor retries transient /healthz request errors until ready wi
       sleeps.push(ms);
       clock += ms;
     },
-    fetchImpl: async (target, init) => {
-      const u = new URL(String(target));
-      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
-      if (u.pathname === "/healthz") {
-        healthCalls += 1;
-        if (healthCalls <= 2) throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
-        if (healthCalls === 3) return respondRoute("/healthz", INITIALIZING_HEALTH, init);
-      }
-      return respondRoute(u.pathname, VALID_HEALTH, init);
-    },
+    fetchImpl: health.fetchImpl,
   });
 
-  assert.equal(healthCalls, 4);
+  assert.equal(health.healthCalls(), 4);
   assert.equal(sleeps.length, 3);
   assert.equal(report.ok, true);
   assert.equal(report.summary.passed, 18);
@@ -636,7 +570,9 @@ test("verifyLiveMonitor retries transient /healthz request errors until ready wi
 });
 
 test("verifyLiveMonitor fails /healthz once waitReadyMs expires on persistent request errors", async () => {
-  let healthCalls = 0;
+  const health = healthFetch(() => {
+    throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
+  });
   let clock = 1000;
   const sleeps: number[] = [];
   const report = await verifyLiveMonitor({
@@ -648,18 +584,10 @@ test("verifyLiveMonitor fails /healthz once waitReadyMs expires on persistent re
       sleeps.push(ms);
       clock += ms;
     },
-    fetchImpl: async (target, init) => {
-      const u = new URL(String(target));
-      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
-      if (u.pathname === "/healthz") {
-        healthCalls += 1;
-        throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
-      }
-      return respondRoute(u.pathname, VALID_HEALTH, init);
-    },
+    fetchImpl: health.fetchImpl,
   });
 
-  assert.equal(healthCalls, 4);
+  assert.equal(health.healthCalls(), 4);
   assert.deepEqual(sleeps, [25, 25, 15]);
   const healthCheck = report.checks.find((c) => c.route === "/healthz");
   assert.equal(healthCheck?.ok, false);
@@ -668,7 +596,9 @@ test("verifyLiveMonitor fails /healthz once waitReadyMs expires on persistent re
 });
 
 test("verifyLiveMonitor fails immediately without sleeping on request error when waitReadyMs is 0", async () => {
-  let healthCalls = 0;
+  const health = healthFetch(() => {
+    throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
+  });
   let sleepCalls = 0;
   const report = await verifyLiveMonitor({
     url: "http://127.0.0.1:8775",
@@ -678,18 +608,10 @@ test("verifyLiveMonitor fails immediately without sleeping on request error when
     sleep: async () => {
       sleepCalls += 1;
     },
-    fetchImpl: async (target, init) => {
-      const u = new URL(String(target));
-      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
-      if (u.pathname === "/healthz") {
-        healthCalls += 1;
-        throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
-      }
-      return respondRoute(u.pathname, VALID_HEALTH, init);
-    },
+    fetchImpl: health.fetchImpl,
   });
 
-  assert.equal(healthCalls, 1);
+  assert.equal(health.healthCalls(), 1);
   assert.equal(sleepCalls, 0);
   const healthCheck = report.checks.find((c) => c.route === "/healthz");
   assert.equal(healthCheck?.ok, false);
@@ -698,7 +620,7 @@ test("verifyLiveMonitor fails immediately without sleeping on request error when
 });
 
 test("verifyLiveMonitor fails immediately without sleeping on non-initializing HTTP 500 even when waitReadyMs > 0", async () => {
-  let healthCalls = 0;
+  const health = healthFetch(() => new Response("internal error", { status: 500 }));
   let sleepCalls = 0;
   const report = await verifyLiveMonitor({
     url: "http://127.0.0.1:8775",
@@ -708,18 +630,10 @@ test("verifyLiveMonitor fails immediately without sleeping on non-initializing H
     sleep: async () => {
       sleepCalls += 1;
     },
-    fetchImpl: async (target, init) => {
-      const u = new URL(String(target));
-      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
-      if (u.pathname === "/healthz") {
-        healthCalls += 1;
-        return new Response("internal error", { status: 500 });
-      }
-      return respondRoute(u.pathname, VALID_HEALTH, init);
-    },
+    fetchImpl: health.fetchImpl,
   });
 
-  assert.equal(healthCalls, 1);
+  assert.equal(health.healthCalls(), 1);
   assert.equal(sleepCalls, 0);
   const healthCheck = report.checks.find((c) => c.route === "/healthz");
   assert.equal(healthCheck?.ok, false);
@@ -727,7 +641,10 @@ test("verifyLiveMonitor fails immediately without sleeping on non-initializing H
 });
 
 test("verifyLiveMonitor retries cleanly with fractional performance.now() timestamps inside remaining waitReadyMs window", async () => {
-  let healthCalls = 0;
+  const health = healthFetch((call) => {
+    if (call === 1) throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
+    return call === 2 ? respondRoute("/healthz", INITIALIZING_HEALTH) : undefined;
+  });
   let clock = 1000.37;
   const sleeps: number[] = [];
   const report = await verifyLiveMonitor({
@@ -742,19 +659,10 @@ test("verifyLiveMonitor retries cleanly with fractional performance.now() timest
       sleeps.push(ms);
       clock += ms + 0.43;
     },
-    fetchImpl: async (target, init) => {
-      const u = new URL(String(target));
-      if (isInvalidHostProbe(init)) return respondRoute(u.pathname, VALID_HEALTH, init);
-      if (u.pathname === "/healthz") {
-        healthCalls += 1;
-        if (healthCalls === 1) throw new Error("connect ECONNREFUSED 127.0.0.1:8775");
-        if (healthCalls === 2) return respondRoute("/healthz", INITIALIZING_HEALTH, init);
-      }
-      return respondRoute(u.pathname, VALID_HEALTH, init);
-    },
+    fetchImpl: health.fetchImpl,
   });
 
-  assert.equal(healthCalls, 3);
+  assert.equal(health.healthCalls(), 3);
   assert.equal(sleeps.length, 2);
   assert.equal(report.ok, true);
   assert.equal(report.summary.passed, 18);
