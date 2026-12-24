@@ -18,6 +18,9 @@ const DEFAULT_PTY_BRIDGE_PATH = path.resolve(
   "pty-bridge.py",
 );
 
+const SESSION_END_POLL_MS = 250;
+const DEFAULT_EXIT_CODE_WAIT_MS = 2000;
+
 /** Options configuring the Python stdlib PTY-to-WebSocket bridge. */
 export interface TerminalWsBridgeOptions {
   readonly sessionStore: TmuxSessionStore;
@@ -25,6 +28,7 @@ export interface TerminalWsBridgeOptions {
   readonly pythonBin?: string | undefined;
   readonly coalesceWindowMs?: number | undefined;
   readonly coalesceMaxBytes?: number | undefined;
+  readonly exitCodeWaitMs?: number | undefined;
 }
 
 /** Manager attaching RFC 6455 WebSockets to isolated tmux sessions via pty-bridge.py. */
@@ -69,34 +73,96 @@ function handleClientMessage(rawText: string, bridge: ChildProcess, ws: WebSocke
   }
 }
 
-function emitTerminalStateFrame(params: {
-  readonly ws: WebSocketConnection;
-  readonly utf8Decoder: StringDecoder;
-  readonly coalescer: ReturnType<typeof createPtyOutputCoalescer>;
-  readonly latest: ReturnType<TmuxSessionStore["getSession"]>;
-  readonly fallbackCode: unknown;
-}): void {
-  const tail = params.utf8Decoder.end();
-  if (tail) params.coalescer.push(tail);
-  params.coalescer.flush();
-  params.ws.sendJson({
+interface SessionEndReporter {
+  readonly bridgeExited: () => void;
+  readonly closeAfterReport: (close: () => void) => void;
+  readonly stop: () => void;
+}
+
+function buildSessionEndFrame(
+  latest: ReturnType<TmuxSessionStore["getSession"]>,
+): Record<string, unknown> {
+  if (latest?.state === "running") {
+    return {
+      type: "detached",
+      reason: "attached-elsewhere",
+      message: "Detached by another tab",
+    };
+  }
+  return {
     type: "state",
-    state: params.latest?.state ?? "detached",
-    code: params.latest?.exitCode ?? params.fallbackCode ?? 0,
-    exitCode: params.latest?.exitCode ?? null,
-    lastSnapshot: scrubSecretText(params.latest?.lastSnapshot ?? ""),
-    lastErrorOutput: scrubSecretText(params.latest?.lastErrorOutput ?? ""),
-  });
+    state: latest?.state ?? "detached",
+    exitCode: latest?.exitCode ?? null,
+    lastSnapshot: scrubSecretText(latest?.lastSnapshot ?? ""),
+    lastErrorOutput: scrubSecretText(latest?.lastErrorOutput ?? ""),
+  };
+}
+
+function startSessionEndReporter(params: {
+  readonly bridge: ChildProcess;
+  readonly sessionId: string;
+  readonly sessionStore: TmuxSessionStore;
+  readonly exitCodeWaitMs: number;
+  readonly report: (frame: Record<string, unknown>) => void;
+}): SessionEndReporter {
+  const { bridge, sessionId, sessionStore, exitCodeWaitMs, report } = params;
+  let bridgeGone = false;
+  let finished = false;
+  let exitCodeDeadline: number | null = null;
+  let closeWhenReported: (() => void) | null = null;
+
+  function isExitCodePending(latest: ReturnType<TmuxSessionStore["getSession"]>): boolean {
+    if (latest?.state !== "exited" || latest.exitCode !== null) return false;
+    exitCodeDeadline ??= Date.now() + exitCodeWaitMs;
+    return Date.now() < exitCodeDeadline;
+  }
+
+  function stop(): void {
+    finished = true;
+    clearInterval(timer);
+  }
+
+  function reportWhenEnded(): void {
+    if (finished) return;
+    const latest = sessionStore.getSession(sessionId);
+    const ended = bridgeGone || latest?.state === "exited";
+    if (!ended || isExitCodePending(latest)) return;
+    stop();
+    report(buildSessionEndFrame(latest));
+    sendBridgeCmd(bridge, { type: "detach" });
+    closeWhenReported?.();
+  }
+
+  const timer = setInterval(() => {
+    if (!bridge.killed) reportWhenEnded();
+  }, SESSION_END_POLL_MS);
+  timer.unref();
+
+  return {
+    bridgeExited: () => {
+      if (finished) return;
+      bridgeGone = true;
+      sessionStore.captureSnapshot(sessionId);
+      reportWhenEnded();
+    },
+    closeAfterReport: (close) => {
+      if (finished || bridge.killed || exitCodeDeadline === null) {
+        stop();
+        close();
+        return;
+      }
+      bridgeGone = true;
+      closeWhenReported = close;
+    },
+    stop,
+  };
 }
 
 function dispatchBridgeLine(params: {
   readonly line: string;
-  readonly sessionId: string;
   readonly utf8Decoder: StringDecoder;
   readonly coalescer: ReturnType<typeof createPtyOutputCoalescer>;
-  readonly sessionStore: TmuxSessionStore;
-  readonly ws: WebSocketConnection;
-  readonly exitSent: { value: boolean };
+  readonly endReporter: SessionEndReporter;
 }): void {
   const msg = parseJsonRecord(params.line);
   if (!msg) return;
@@ -105,56 +171,7 @@ function dispatchBridgeLine(params: {
     if (text) params.coalescer.push(text);
     return;
   }
-  if (msg.type !== "exit" || params.exitSent.value) return;
-  params.exitSent.value = true;
-  params.sessionStore.captureSnapshot(params.sessionId);
-  const latest = params.sessionStore.getSession(params.sessionId);
-  if (latest?.state === "running") {
-    const tail = params.utf8Decoder.end();
-    if (tail) params.coalescer.push(tail);
-    params.coalescer.flush();
-    params.ws.sendJson({
-      type: "detached",
-      reason: "attached-elsewhere",
-      message: "Detached by another tab",
-    });
-    return;
-  }
-  emitTerminalStateFrame({
-    ws: params.ws,
-    utf8Decoder: params.utf8Decoder,
-    coalescer: params.coalescer,
-    latest,
-    fallbackCode: msg.code,
-  });
-}
-
-function startPaneExitWatcher(params: {
-  readonly bridge: ChildProcess;
-  readonly sessionId: string;
-  readonly utf8Decoder: StringDecoder;
-  readonly coalescer: ReturnType<typeof createPtyOutputCoalescer>;
-  readonly sessionStore: TmuxSessionStore;
-  readonly ws: WebSocketConnection;
-  readonly exitSent: { value: boolean };
-}): ReturnType<typeof setInterval> {
-  const timer = setInterval(() => {
-    if (params.exitSent.value || params.bridge.killed) return;
-    const latest = params.sessionStore.getSession(params.sessionId);
-    if (latest?.state !== "exited") return;
-    params.exitSent.value = true;
-    clearInterval(timer);
-    emitTerminalStateFrame({
-      ws: params.ws,
-      utf8Decoder: params.utf8Decoder,
-      coalescer: params.coalescer,
-      latest,
-      fallbackCode: latest.exitCode ?? 0,
-    });
-    sendBridgeCmd(params.bridge, { type: "detach" });
-  }, 250);
-  timer.unref();
-  return timer;
+  if (msg.type === "exit") params.endReporter.bridgeExited();
 }
 
 /** Create a manager bridging RFC 6455 WebSockets to tmux panes via assets/terminal/pty-bridge.py. */
@@ -232,15 +249,17 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
       { windowMs: options.coalesceWindowMs, maxBytes: options.coalesceMaxBytes },
     );
     let stdoutBuf = "";
-    const exitSent = { value: false };
-    const exitWatchTimer = startPaneExitWatcher({
+    const endReporter = startSessionEndReporter({
       bridge,
       sessionId,
-      utf8Decoder,
-      coalescer,
       sessionStore: options.sessionStore,
-      ws,
-      exitSent,
+      exitCodeWaitMs: options.exitCodeWaitMs ?? DEFAULT_EXIT_CODE_WAIT_MS,
+      report: (frame) => {
+        const tail = utf8Decoder.end();
+        if (tail) coalescer.push(tail);
+        coalescer.flush();
+        ws.sendJson(frame);
+      },
     });
 
     bridge.stdout?.on("data", (chunk: Buffer) => {
@@ -249,32 +268,23 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
       while (nlIdx !== -1) {
         const line = stdoutBuf.slice(0, nlIdx).trim();
         stdoutBuf = stdoutBuf.slice(nlIdx + 1);
-        if (line) {
-          dispatchBridgeLine({
-            line,
-            sessionId,
-            utf8Decoder,
-            coalescer,
-            sessionStore: options.sessionStore,
-            ws,
-            exitSent,
-          });
-        }
+        if (line) dispatchBridgeLine({ line, utf8Decoder, coalescer, endReporter });
         nlIdx = stdoutBuf.indexOf("\n");
       }
     });
 
     bridge.on("close", () => {
-      clearInterval(exitWatchTimer);
-      coalescer.flush();
-      coalescer.dispose();
       activeBridges.delete(bridge);
-      ws.close(1000, "Bridge closed");
+      endReporter.closeAfterReport(() => {
+        coalescer.flush();
+        coalescer.dispose();
+        ws.close(1000, "Bridge closed");
+      });
     });
 
     ws.onMessage((rawText) => handleClientMessage(rawText, bridge, ws));
     ws.onClose(() => {
-      clearInterval(exitWatchTimer);
+      endReporter.stop();
       coalescer.dispose();
       options.sessionStore.captureSnapshot(sessionId);
       sendBridgeCmd(bridge, { type: "detach" });

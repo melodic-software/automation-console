@@ -172,19 +172,45 @@ export function startTmuxSessionWithOptions(params: {
   runTmux(socketName, ["set-option", "-t", tmuxName, "mouse", "on"], { allowFail: true });
 }
 
-function resolveDeadExitCode(
-  runTmux: TmuxExecImpl,
-  socketName: string,
-  tmuxName: string,
+function parseDeadExitCode(
   deadStatus: string | undefined,
   deadSignal: string | undefined,
 ): number | null {
-  if (deadStatus !== undefined && deadStatus !== "" && Number.isFinite(Number(deadStatus))) {
-    return Number(deadStatus);
-  }
-  if (deadSignal !== undefined && deadSignal !== "" && Number.isFinite(Number(deadSignal))) {
-    return 128 + Number(deadSignal);
-  }
+  if (deadStatus && Number.isFinite(Number(deadStatus))) return Number(deadStatus);
+  if (deadSignal && Number.isFinite(Number(deadSignal))) return 128 + Number(deadSignal);
+  return null;
+}
+
+// tmux before 3.6 can lose the SIGCHLD of a dead pane and then never reports its status; the end of
+// any other child makes it reap both: https://github.com/tmux/tmux/issues/4559
+function reapAndReadDeadExitCode(
+  runTmux: TmuxExecImpl,
+  socketName: string,
+  tmuxName: string,
+): number | null {
+  const out = runTmux(
+    socketName,
+    [
+      "run-shell",
+      "true",
+      ";",
+      "list-panes",
+      "-t",
+      tmuxName,
+      "-F",
+      "#{pane_dead_status}\t#{pane_dead_signal}",
+    ],
+    { allowFail: true },
+  );
+  const [deadStatus, deadSignal] = (out ?? "").split("\n", 1)[0]?.split("\t") ?? [];
+  return parseDeadExitCode(deadStatus, deadSignal);
+}
+
+function readPrintedExitCode(
+  runTmux: TmuxExecImpl,
+  socketName: string,
+  tmuxName: string,
+): number | null {
   const snap = capturePaneText(runTmux, socketName, tmuxName, 10);
   const match = snap ? /Pane is dead \(status (\d+)/u.exec(snap) : null;
   return match?.[1] ? Number(match[1]) : null;
@@ -216,7 +242,9 @@ export function queryLiveTmuxPanes(
       tmuxName: name,
       paneDead,
       exitCode: paneDead
-        ? resolveDeadExitCode(runTmux, socketName, name, deadStatus, deadSignal)
+        ? (parseDeadExitCode(deadStatus, deadSignal) ??
+          reapAndReadDeadExitCode(runTmux, socketName, name) ??
+          readPrintedExitCode(runTmux, socketName, name))
         : null,
       currentPath: currentPath || null,
       panePid: pid ? Number(pid) : null,

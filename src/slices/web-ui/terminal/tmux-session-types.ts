@@ -357,7 +357,10 @@ export function reconcileSessionWithLivePane(
   const outputs =
     live.paneDead && base.lastKnownState !== "exited"
       ? captureDeadPaneOutputs(base, live, runTmux, socketName)
-      : { lastSnapshot: base.lastSnapshot, lastErrorOutput: base.lastErrorOutput };
+      : {
+          lastSnapshot: base.lastSnapshot,
+          lastErrorOutput: live.exitCode === 0 ? "" : base.lastErrorOutput,
+        };
   return {
     ...base,
     cwd: live.currentPath || base.cwd,
