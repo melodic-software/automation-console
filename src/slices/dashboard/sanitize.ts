@@ -164,6 +164,11 @@ function sanitizeVerdict(raw: unknown): RepoFleetStatus["verdicts"][number] {
   return { ...verdict, ...lists } as RepoFleetStatus["verdicts"][number];
 }
 
+/** Keeps absence distinct from an empty list: absent means draft state was not collected. */
+function sanitizeDraftPrNumbers(raw: unknown): Pick<RepoFleetStatus, "draftPrNumbers"> {
+  return Array.isArray(raw) ? { draftPrNumbers: toFiniteNumberArray(raw) } : {};
+}
+
 export function sanitizeFleetStatus(
   raw: FleetStatusReport,
   fallbackObservedAt: string,
@@ -192,6 +197,7 @@ export function sanitizeFleetStatus(
         frontierPr: toNullableFiniteNumber(repo.frontierPr),
         ciRegressions: toFiniteNumberArray(repo.ciRegressions),
         ownerGatePendingPrs: toFiniteNumberArray(repo.ownerGatePendingPrs),
+        ...sanitizeDraftPrNumbers(repo.draftPrNumbers),
         openReadyIssues: toFiniteNumber(repo.openReadyIssues),
         activeWipSlots: toFiniteNumber(repo.activeWipSlots),
         maxConcurrent: toFiniteNumber(repo.maxConcurrent),

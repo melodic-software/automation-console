@@ -74,6 +74,11 @@ function isDraftVerdict(v: Verdict): boolean {
   return v.tier.toLowerCase().includes("draft") || v.reasons.some((r) => /\bdraft\b/iu.test(r));
 }
 
+/** Snapshots without draft metadata fall back to the verdict text. */
+function isDraftPr(v: Verdict, draftNumbers: ReadonlySet<number> | undefined): boolean {
+  return draftNumbers?.has(v.number) ?? isDraftVerdict(v);
+}
+
 function classifyGateOrDraft(
   v: Verdict,
   sig: PrSignalMetadata | undefined,
@@ -184,12 +189,13 @@ interface PrBuildContext {
   readonly tsByNum: ReadonlyMap<number, PrTimestampInput>;
   readonly sigByNum: ReadonlyMap<number, PrSignalMetadata>;
   readonly runIds: ReadonlyMap<string, string>;
+  readonly draftNumbers: ReadonlySet<number> | undefined;
 }
 
 function buildOnePrItem(v: Verdict, ctx: PrBuildContext): NeedsYouItem | null {
   if (!v || !Number.isInteger(v.number)) return null;
   const sig = ctx.sigByNum.get(v.number);
-  const draft = isDraftVerdict(v);
+  const draft = isDraftPr(v, ctx.draftNumbers);
   const classified = classifyPrSignal(v, sig, draft);
   if (!classified) return null;
   const ts = ctx.tsByNum.get(v.number);
@@ -238,6 +244,7 @@ function buildPrNeedsYouItems(
     tsByNum: new Map((repo.prTimestamps ?? []).map((t) => [t.number, t])),
     sigByNum: new Map((repo.prSignals ?? []).map((s) => [s.number, s])),
     runIds,
+    draftNumbers: repo.draftPrNumbers && new Set(repo.draftPrNumbers),
   };
   return repo.verdicts.flatMap((v) => {
     const item = buildOnePrItem(v, ctx);

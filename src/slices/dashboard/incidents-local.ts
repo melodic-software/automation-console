@@ -83,11 +83,12 @@ export function collectHarnessClusters(vm: Model, q: Pick<Query, "repo">): Incid
       });
     }
   }
-  return [...clusters.values()].map((c, idx) => {
+  return [...clusters.values()].map((c) => {
     const isUnknown = c.repo === "unknown";
     const shortRepo = isUnknown ? "Fleet" : shortName(vm, c.repo);
     return {
-      id: `harness:${shortRepo}:${idx + 1}`,
+      // Built from the cluster key so the ID is the same under every repository scope.
+      id: `harness:${c.repo}:${c.message.toLowerCase()}`,
       kind: "harness",
       severityRank: 2,
       repository: isUnknown ? "" : c.repo,

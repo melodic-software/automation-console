@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { computeFleetStatus } from "../status/index.ts";
+import { collectHarnessClusters } from "./incidents-local.ts";
 import { buildDashboardViewModel, renderMonitor } from "./index.ts";
+import { buildNeedsYouProjection } from "./needs-you-model.ts";
 import { computeSystemHealth } from "./rail-shell.ts";
 
 const SHA = "abcdef0123456789abcdef0123456789abcdef01";
@@ -261,4 +263,92 @@ test("Incidents blast-radius filter, Health & Waste matrix cells, Sessions mount
   const degraded = computeSystemHealth(lowTmpVm, Date.parse(observedAt));
   assert.equal(degraded.tone, "warn");
   assert.equal(degraded.isLowTmp, true);
+});
+
+test("Harness cluster IDs resolve identically in fleet and repository scope", () => {
+  const { vm } = buildRichFourViewModel();
+  const entry = (repository: string) => ({
+    repository,
+    stage: "fix",
+    count: 1,
+    problems: [`blocked command in ${repository}`],
+  });
+  const harnessVm = {
+    ...vm,
+    snapshot: {
+      ...vm.snapshot,
+      bottlenecks: {
+        ...vm.snapshot.bottlenecks,
+        harnessProblems: {
+          totalProblems: 2,
+          affectedRuns: 2,
+          affectedRepos: ["acme/alpha", "acme/beta"],
+          entries: [entry("acme/alpha"), entry("acme/beta")],
+        },
+      },
+    },
+  };
+
+  const fleet = collectHarnessClusters(harnessVm, { repo: "" });
+  const scoped = collectHarnessClusters(harnessVm, { repo: "acme/beta" });
+  assert.deepEqual(
+    scoped.map((i) => i.id),
+    fleet.filter((i) => i.repository === "acme/beta").map((i) => i.id),
+  );
+  assert.equal(new Set(fleet.map((i) => i.id)).size, 2);
+});
+
+test("Drafts stay excluded from Needs You when another blocker wins the verdict", () => {
+  const observedAt = "2026-12-24T08:00:00Z";
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "alpha",
+        observedAt,
+        prs: [
+          {
+            number: 7,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: true,
+            mergeable: "MERGEABLE",
+            reviewDecision: null,
+            checks: [],
+            unresolvedThreads: [{ id: "t1", resolved: false, outdated: false }],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    { observedAt },
+  );
+  const { vm } = buildRichFourViewModel();
+  const draftVm = buildDashboardViewModel({ ...vm.snapshot, status }, { generatedAt: observedAt });
+
+  const projection = buildNeedsYouProjection(draftVm, { repo: "" });
+  assert.deepEqual(
+    projection.drafts.map((i) => i.number),
+    [7],
+  );
+  assert.equal(projection.counts["review-response"], 0);
+});
+
+test("Passing main count excludes unchecked default branches", () => {
+  const { vm } = buildRichFourViewModel();
+  const uncheckedVm = {
+    ...vm,
+    snapshot: {
+      ...vm.snapshot,
+      mainRedByRepo: [],
+      bottlenecks: { ...vm.snapshot.bottlenecks, mainRedIncompleteRepos: ["acme/beta"] },
+    },
+  };
+
+  const html = renderMonitor(uncheckedVm, new URLSearchParams("view=health-waste"));
+  assert.match(html, /metric-value warn">1 \/ 2</u);
+  assert.match(html, /1 unchecked/u);
+  assert.doesNotMatch(html, /All default branches green/u);
 });

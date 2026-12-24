@@ -126,6 +126,7 @@ function projectSingleRepoStatus(snap: RepoSnapshotInput, observedAt: string): R
     frontierPr: resolveRepoFrontierPr(snap, state.frontier.frontierPr),
     ciRegressions: state.ciRegressions,
     ownerGatePendingPrs: state.ownerGatePendingPrs,
+    draftPrNumbers: snap.prs.filter((pr) => pr.isDraft).map((pr) => pr.number),
     openReadyIssues: snap.openReadyIssues ?? 0,
     activeWipSlots: snap.activeWipSlots ?? 0,
     maxConcurrent: snap.maxConcurrent ?? DEFAULT_MAX_CONCURRENT,

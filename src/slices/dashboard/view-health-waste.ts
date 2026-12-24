@@ -136,15 +136,24 @@ function renderMatrixKpis(
   facet: string,
 ): string {
   const redCount = allRows.filter((r) => r.mainRed).length;
-  const passingCount = Math.max(0, allRows.length - redCount);
+  const uncheckedCount = allRows.filter((r) => !r.mainRed && r.mainBlindSpot).length;
+  const passingCount = allRows.length - redCount - uncheckedCount;
+  const mainTone = redCount > 0 ? "danger" : uncheckedCount > 0 ? "warn" : "ok";
+  const mainSummary =
+    [
+      redCount > 0 ? `${redCount} currently failing` : "",
+      uncheckedCount > 0 ? `${uncheckedCount} unchecked` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "All default branches green";
   const activeIncidents = countActiveIncidents(vm, q.repo);
   const spend = vm.spendBreakdown;
   const churn = vm.snapshot.bottlenecks.kpiRollup.workflowSkipRepeat;
   return `<section class="summary-row" aria-label="Fleet health summary">
     <a class="metric-card" href="${url(q, { filter: facet === "attention" ? "" : "attention", page: "1" })}" aria-current="${facet === "attention" ? "true" : "false"}">
       <span class="metric-label">Passing main</span>
-      <strong class="metric-value ${redCount > 0 ? "danger" : "ok"}">${passingCount} / ${allRows.length}</strong>
-      <span class="metric-sub">${redCount > 0 ? `${redCount} currently failing` : "All default branches green"}</span>
+      <strong class="metric-value ${mainTone}">${passingCount} / ${allRows.length}</strong>
+      <span class="metric-sub">${mainSummary}</span>
     </a>
     <a class="metric-card" href="${target(q, "incidents")}">
       <span class="metric-label">Active incidents</span>
