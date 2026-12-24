@@ -71,6 +71,75 @@ test("a broken --snapshot file is reported by path and position without quoting 
   }
 });
 
+async function reportOf(...argv: readonly string[]): Promise<string> {
+  try {
+    await runCli(argv);
+  } catch (error) {
+    return errorMessage(error);
+  }
+  return "";
+}
+
+test("a file option that cannot be used is reported by path with a fix, without quoting the file", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-unusable-file-"));
+  try {
+    const file = path.join(dir, "given.json");
+    const snapshot = { owner: "acme", repo: "web", prs: [] };
+    for (const [command, option, rawText, start] of [
+      ["status", "--snapshot", null, `Cannot read snapshot file ${dir}: EISDIR`],
+      ["dashboard", "--input", null, `Cannot read input file ${dir}: EISDIR`],
+      ["trace", "--telemetry", null, `Cannot read telemetry file ${dir}: EISDIR`],
+      ["status", "--snapshot", "[null]", `snapshot file ${file} has no repository snapshot at [0]`],
+      [
+        "status",
+        "--snapshot",
+        JSON.stringify({ repositories: [snapshot, { ...snapshot, prs: "zq81" }] }),
+        `snapshot file ${file} has no repository snapshot at [1]`,
+      ],
+      ["status", "--snapshot", '"zq81"', `snapshot file ${file} has no list of repository`],
+      [
+        "dashboard",
+        "--input",
+        JSON.stringify([snapshot, null]),
+        `input file ${file} has no repository snapshot at [1]`,
+      ],
+      [
+        "dashboard",
+        "--input",
+        '{"repositories": [null]}',
+        `input file ${file} has no repository snapshot at [0]`,
+      ],
+      ["dashboard", "--input", '\n{"a": zq81}', `input file ${file} is not valid JSON`],
+      [
+        "dashboard",
+        "--input",
+        '\n{"a": "zq81",\n}',
+        `input file ${file} is not valid JSON at line 3 column 1`,
+      ],
+      [
+        "dashboard",
+        "--input",
+        '\n{"kind": "x"}\n{"a": zq81}',
+        `input file ${file} is not valid JSON at line 3`,
+      ],
+      [
+        "trace",
+        "--telemetry",
+        '{"kind": "x"}\n\n{"a": zq81}\n',
+        `telemetry file ${file} is not valid JSON at line 3`,
+      ],
+    ] as const) {
+      if (rawText !== null) writeFileSync(file, rawText, "utf8");
+      const message = await reportOf(command, option, rawText === null ? dir : file);
+      assert.ok(message.startsWith(start), message);
+      assert.match(message, /\. Fix: .+\. Not a fix: /u);
+      assert.doesNotMatch(message, /zq81/u);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("--version loads neither a slice nor the subcommand modules", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-version-modules-"));
   try {

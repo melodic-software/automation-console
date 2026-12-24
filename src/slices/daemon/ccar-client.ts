@@ -3,7 +3,7 @@ import {
   createUnavailableCcarSnapshot,
   normalizeCcarStatusPayload,
 } from "../../shared/ccar-types.ts";
-import { trimTrailingSlashes } from "../../shared/guards.ts";
+import { errorMessage, trimTrailingSlashes, tryParseJson } from "../../shared/guards.ts";
 
 const DEFAULT_CCAR_TIMEOUT_MS = 3000;
 const STATUS_PATH = "/api/status";
@@ -94,6 +94,11 @@ export function createCcarClient(options: CcarClientOptions): CcarClient | null 
     });
   }
 
+  function recordUnavailable(observedAt: string, error: string): CcarHealthSnapshot {
+    lastSnapshot = createUnavailableCcarSnapshot({ endpointUrl, observedAt, error });
+    return lastSnapshot;
+  }
+
   async function fetchStatus(observedAt: string): Promise<CcarHealthSnapshot> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -107,17 +112,18 @@ export function createCcarClient(options: CcarClientOptions): CcarClient | null 
       });
       if (response.status === 304) return buildCached304Snapshot(observedAt);
       if (!response.ok) {
-        lastSnapshot = createUnavailableCcarSnapshot({
-          endpointUrl,
-          observedAt,
-          error: `ccar /api/status HTTP ${response.status}`,
-        });
-        return lastSnapshot;
+        return recordUnavailable(observedAt, `ccar /api/status HTTP ${response.status}`);
       }
       const etag = readEtagHeader(response.headers);
-      const parsed = (await response.json()) as unknown;
+      const parsed = tryParseJson(await response.text());
+      if (!parsed.ok) {
+        return recordUnavailable(
+          observedAt,
+          `${endpointUrl} sent a reply that is not valid JSON. Fix: set ccarUrl (--ccar-url) to the address of a running ccar. Not a fix: sending the same request again`,
+        );
+      }
       lastSnapshot = normalizeCcarStatusPayload({
-        raw: parsed,
+        raw: parsed.value,
         endpointUrl,
         observedAt,
         fromCache: false,
@@ -126,13 +132,7 @@ export function createCcarClient(options: CcarClientOptions): CcarClient | null 
       lastEtag = payloadForLastEtag ? etag : null;
       return lastSnapshot;
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      lastSnapshot = createUnavailableCcarSnapshot({
-        endpointUrl,
-        observedAt,
-        error: `ccar unreachable: ${detail}`,
-      });
-      return lastSnapshot;
+      return recordUnavailable(observedAt, `ccar unreachable: ${errorMessage(error)}`);
     } finally {
       clearTimeout(timer);
     }

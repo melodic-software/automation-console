@@ -1,3 +1,4 @@
+import { tryParseJson } from "../../shared/guards.ts";
 import { asObj } from "../../shared/telemetry-usage.ts";
 
 export interface HilExecFileResult {
@@ -207,7 +208,13 @@ export function createTransportHilMutationClient(
 }
 
 function parseGraphqlData(stdout: string): Record<string, unknown> | null {
-  const parsed = asObj(JSON.parse(stdout) as unknown);
+  const reply = tryParseJson(stdout);
+  if (!reply.ok) {
+    throw new Error(
+      "the output of gh api graphql is not valid JSON. Fix: unset GH_FORCE_TTY and CLICOLOR_FORCE, set GH_HOST to a GitHub server, and remove any proxy or sign-in page that answers in its place. Not a fix: sending the same request again",
+    );
+  }
+  const parsed = asObj(reply.value);
   if (Array.isArray(parsed?.errors) && parsed.errors.length > 0) {
     const message = asObj(parsed.errors[0])?.message;
     throw new Error(

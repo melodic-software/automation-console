@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { buildSnapshotReports, readTelemetrySince } from "./cli-dashboard-input.ts";
-import { compactObject } from "./shared/guards.ts";
+import { compactObject, parseJsonFileText } from "./shared/guards.ts";
 import type { KpiRollup } from "./shared/kpi-types.ts";
 import type {
   AutomationDashboardSnapshotInput,
@@ -53,7 +53,7 @@ function readJsonFile<T>(filePath: string, label: string): T {
   if (!existsSync(filePath)) {
     throw new Error(`demo ${label} file not found: ${filePath}`);
   }
-  return JSON.parse(readFileSync(filePath, "utf8")) as T;
+  return parseJsonFileText(`demo ${label} file ${filePath}`, readFileSync(filePath, "utf8")) as T;
 }
 
 export async function loadDemoDashboardInput(

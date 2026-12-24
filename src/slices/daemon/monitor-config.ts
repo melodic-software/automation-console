@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   compactObject,
   describeBrokenJsonWithoutSource,
-  errorMessage,
+  describeUnreadableFile,
   isPlainObject,
 } from "../../shared/guards.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
@@ -299,7 +299,7 @@ function readConfigObject(configPath: string): Record<string, unknown> {
     throw new RangeError(
       error instanceof SyntaxError
         ? describeBrokenJsonWithoutSource(`monitor config ${configPath}`, error)
-        : `Cannot read monitor config ${configPath}: ${errorMessage(error)}. Fix: pass --config a JSON file that this user can read. Not a fix: running the console as root`,
+        : describeUnreadableFile(`monitor config ${configPath}`, "--config", error),
     );
   }
   if (!isPlainObject(parsed)) {
