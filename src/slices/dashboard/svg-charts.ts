@@ -176,7 +176,7 @@ export function renderSparklineSvg(values: readonly number[], options: Sparkline
   return `<svg class="sparkline" viewBox="0 0 ${width} ${totalHeight}" width="${width}" height="${totalHeight}" role="img" aria-label="${label}" data-points="${pointsJson}"><polygon points="${areaPoints}" fill="${toneColor}" fill-opacity="0.14" /><polyline fill="none" stroke="${toneColor}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pointsAttr}" />${last ? `<circle cx="${last.x}" cy="${last.y}" r="2.5" fill="${toneColor}" />` : ""}${minMaxLabels}</svg>`;
 }
 
-function barFrameAttrs(width: number, height: number): string {
+export function barFrameAttrs(width: number, height: number): string {
   const rx = Math.max(1, Number(((height - 1) / 2).toFixed(1)));
   return `x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${rx}"`;
 }

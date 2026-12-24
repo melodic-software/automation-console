@@ -167,12 +167,11 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
   readonly concise: string;
 } {
   if (v.status === "BLOCKED") {
-    const reasons = v.reasons ?? [];
-    const first = stripGraphqlNodeIds(reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier);
+    const first = stripGraphqlNodeIds(v.reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier);
     return {
       status: "Blocked",
       tone: "danger",
-      reason: reasons.join(" · "),
+      reason: v.reasons.join(" · "),
       concise: first,
     };
   }
@@ -187,7 +186,7 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
   return {
     status: "Waiting",
     tone: "warn",
-    reason: (v.pendingChecks ?? []).join(" · "),
+    reason: v.pendingChecks.join(" · "),
     concise,
   };
 }

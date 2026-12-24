@@ -1,4 +1,5 @@
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
+import { isCollectorInitializing } from "../dashboard/index.ts";
 import type { BuildProvenance } from "./build-info.ts";
 import { buildDashboardViewModel } from "./html-renderer.ts";
 import { type createRequestResponder, JSON_TYPE } from "./http-errors.ts";
@@ -91,13 +92,10 @@ function handleBottlenecksRoute(
 
 function handleHealthRoute(ctx: JsonReadRouteContext, snap: DashboardSnapshot): void {
   const cycleCount = snap.collector?.cycleCount ?? 0;
-  const initializing = Boolean(
-    snap.collector && snap.collector.discoveryMode !== "offline" && cycleCount === 0,
-  );
   ctx.responder.sendJson(200, {
     schemaVersion: 1,
     ok: true,
-    initializing,
+    initializing: isCollectorInitializing(snap.collector ?? null),
     cycleCount,
     host: ctx.host,
     port: ctx.listeningPort,
