@@ -379,6 +379,16 @@ test("NON_AI_CAPABILITIES marks deterministic CI, maintenance, release, and auto
     assert.ok(cls, `expected classification for ${stem}`);
     assert.equal(cls.usesAgentInference, false, `${stem} must not require AI agent inference`);
   }
+  const { functions, capabilities } = DEFAULT_ORG_REGISTRY.vocabulary;
+  const agentCapabilities = ["scan-architecture"];
+  const evalFunctions = ["run-review-evals"];
+  for (const { name } of functions.maintenance ?? []) {
+    const usesAgent = [...agentCapabilities, ...evalFunctions].includes(name);
+    for (const stem of [name, `on-${name}`, `maintenance-${name}`]) {
+      assert.equal(resolveWorkflowClassification({ stem })?.usesAgentInference, usesAgent, stem);
+    }
+  }
+  assert.ok(agentCapabilities.every((name) => capabilities.some((entry) => entry.name === name)));
   const aiReview = resolveWorkflowClassification({ stem: "pr-review.yml" });
   assert.equal(aiReview?.usesAgentInference, true);
 });
