@@ -108,7 +108,8 @@ def handle_control_line(master_fd: int, line_bytes: bytes) -> bool:
     if mtype == "detach":
         return True
     if mtype == "resize":
-        set_winsize(master_fd, msg.get("cols", 120), msg.get("rows", 36))
+        with contextlib.suppress(TypeError, ValueError, OverflowError):
+            set_winsize(master_fd, msg.get("cols", 120), msg.get("rows", 36))
     elif mtype == "input":
         b64 = msg.get("data", "")
         if isinstance(b64, str) and b64:

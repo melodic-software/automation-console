@@ -125,6 +125,20 @@ test("evaluateSingle validates snapshot and respects disabled kill-switch", () =
   if (res.ok) assert.equal(res.value.decision, "allow-local");
 });
 
+test("evaluateSingle names the RAM ratio when only the ratio is below its threshold", () => {
+  const res = createCapacityPolicy().evaluateSingle(
+    makeSnapshot({ memAvailableBytes: 4 * GIB, memAvailableRatio: 0.125 }),
+    {
+      itemId: "ram-ratio",
+      repository: "acme/priv",
+      repoVisibility: "private",
+      preferredLane: "local",
+    },
+  );
+  assert.ok(res.ok);
+  assert.deepEqual(res.value.reasons, ["Available RAM 12.5% of total below required 15.0%"]);
+});
+
 test("evaluateBatch atomically reserves local slots and RAM by priority without oversubscription", () => {
   const policy = createCapacityPolicy({ maxConcurrentLocalAgents: 3 });
   const snap = makeSnapshot({ activeLocalAgents: 1, memAvailableBytes: 10 * GIB });

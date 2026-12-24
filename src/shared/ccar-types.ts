@@ -71,7 +71,7 @@ export interface CcarHealthSnapshot {
 }
 
 function readStr(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value.trim() : fallback;
+  return (typeof value === "string" && value.trim()) || fallback;
 }
 
 function readNullableStr(value: unknown): string | null {

@@ -506,6 +506,7 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
       server.csrfToken,
     );
     await ws2.waitForOutput("OK_ONE");
+    ws2.sendJson({ type: "resize", cols: "Infinity", rows: 36 });
     ws2.sendJson({ type: "input", data: 'echo "PROOF"":$LIVE_PROOF"\r' });
     await ws2.waitForOutput("PROOF:SURVIVED_REATTACH");
 

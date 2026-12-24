@@ -27,6 +27,7 @@ test("normalizeWorkStatus maps canonical and aliased Work status labels", () => 
   assert.equal(normalizeWorkStatus("in review"), "in-review");
   assert.equal(normalizeWorkStatus("Done"), "done");
   assert.equal(normalizeWorkStatus("unknown-value"), null);
+  assert.equal(normalizeWorkStatus("constructor"), null);
   assert.equal(normalizeWorkStatus(null), null);
 });
 

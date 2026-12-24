@@ -204,6 +204,7 @@ test("validateLoopbackCcarUrl strictly enforces loopback hosts and createCcarCli
             lastSeenAt: "2026-12-23T12:00:00Z",
             versionDrift: false,
           },
+          { machineId: "peer-2", label: " " },
         ],
         notices: [],
         alerts: [],
@@ -231,6 +232,10 @@ test("validateLoopbackCcarUrl strictly enforces loopback hosts and createCcarCli
   assert.equal(s1.fromCache, false);
   assert.equal(s1.nextCiPick, "b@example.test");
   assert.equal(s1.burnNow.length, 1);
+  assert.deepEqual(
+    s1.peers.map((peer) => peer.label),
+    ["MacBook", "peer-2"],
+  );
 
   const s2 = await client.fetchStatus("2026-12-23T12:01:00Z");
   assert.equal(s2.available, true);

@@ -109,13 +109,14 @@ function collectLocalConstraintReasons(
     reasons.push(`Host CPU utilization ${pct}% exceeds ${limitPct}% threshold`);
   }
   const requiredMem = Math.max(thresholds.minMemAvailableBytes, estimatedRamBytes);
-  if (
-    snapshot.memAvailableBytes < requiredMem ||
-    snapshot.memAvailableRatio < thresholds.minMemAvailableRatio
-  ) {
+  if (snapshot.memAvailableBytes < requiredMem) {
     reasons.push(
       `Available RAM ${formatGiB(snapshot.memAvailableBytes)} below required ${formatGiB(requiredMem)}`,
     );
+  } else if (snapshot.memAvailableRatio < thresholds.minMemAvailableRatio) {
+    const pct = (snapshot.memAvailableRatio * 100).toFixed(1);
+    const requiredPct = (thresholds.minMemAvailableRatio * 100).toFixed(1);
+    reasons.push(`Available RAM ${pct}% of total below required ${requiredPct}%`);
   }
   checkDiskSpaceReasons(snapshot, thresholds, reasons);
   return reasons;
