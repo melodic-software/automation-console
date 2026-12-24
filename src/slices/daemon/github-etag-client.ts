@@ -174,6 +174,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
       notModifiedHits += 1;
       const refreshed: EtagCacheEntry = { ...outcome.cached, savedAtMs: cfg.nowMs() };
       etagCache.set(req.url, refreshed, refreshed.bytes);
+      etagStore.markDirty();
       return {
         data: outcome.cached.body as T,
         hasNextPage: outcome.cached.hasNextPage,

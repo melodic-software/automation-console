@@ -182,6 +182,7 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
   readonly items: readonly EligibleArtifactItem[];
   readonly completedFullScan: boolean;
   readonly stoppedByCycleBudget: boolean;
+  readonly hitEvictedFloor: boolean;
 }> {
   const state: ArtifactPageScanState = {
     eligible: [],
@@ -190,10 +191,15 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
   };
   const basePath = `/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}/actions/artifacts`;
 
-  const finish = (completedFullScan: boolean, stoppedByCycleBudget = false) => ({
+  const finish = (
+    completedFullScan: boolean,
+    stoppedByCycleBudget = false,
+    hitEvictedFloor = false,
+  ) => ({
     items: state.eligible,
     completedFullScan,
     stoppedByCycleBudget,
+    hitEvictedFloor,
   });
   for (let page = 1; page <= params.maxArtifactPages; page += 1) {
     const fetched = await fetchArtifactPage(params, basePath, page);
@@ -201,7 +207,8 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
     if (fetched.artifacts.length === 0) return finish(true);
     const scan = scanArtifactPage(fetched.artifacts, params, state);
     if (scan.hitColdLimit || scan.hitCycleBudget) return finish(false, scan.hitCycleBudget);
-    if (scan.hitCacheCapacity || scan.hitEvictedFloor) return finish(true);
+    if (scan.hitCacheCapacity || scan.hitEvictedFloor)
+      return finish(true, false, scan.hitEvictedFloor);
     const decision = shouldStopAfterArtifactPage(
       params,
       scan,
@@ -338,6 +345,7 @@ export async function collectRepoArtifactsBatch(
     items: eligible,
     completedFullScan,
     stoppedByCycleBudget,
+    hitEvictedFloor,
   } = await fetchPaginatedEligibleArtifacts({
     ...params,
     canStopOnAllCachedPage: isRepoBacklogDrained(client, repoKey, cutoffMs),
@@ -353,6 +361,6 @@ export async function collectRepoArtifactsBatch(
     emittedIds.add(item.id);
     appendFilteredEntry(entry, cutoffMs, out);
   }
-  appendRemainingCachedEntries(params, emittedIds, out, stoppedByCycleBudget);
+  appendRemainingCachedEntries(params, emittedIds, out, stoppedByCycleBudget || hitEvictedFloor);
   return out;
 }

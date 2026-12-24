@@ -243,6 +243,7 @@ function buildCheckRunGraphqlBody(sha: string, truncated: boolean) {
                               conclusion: "FAILURE",
                               startedAt: "2026-12-08T09:10:00Z",
                               completedAt: "2026-12-08T09:12:00Z",
+                              checkSuite: { app: { databaseId: 101, slug: "actions" } },
                             },
                             {
                               __typename: "CheckRun",
@@ -252,6 +253,17 @@ function buildCheckRunGraphqlBody(sha: string, truncated: boolean) {
                               detailsUrl: "https://github.com/acme/app/actions/runs/1",
                               startedAt: "2026-12-08T09:20:00Z",
                               completedAt: "2026-12-08T09:22:00Z",
+                              checkSuite: { app: { databaseId: 101, slug: "actions" } },
+                            },
+                            {
+                              __typename: "CheckRun",
+                              name: "ci / test",
+                              status: "COMPLETED",
+                              conclusion: "FAILURE",
+                              detailsUrl: "https://external.example.test/check/2",
+                              startedAt: "2026-12-08T09:15:00Z",
+                              completedAt: "2026-12-08T09:16:00Z",
+                              checkSuite: { app: { databaseId: 202, slug: "other-ci" } },
                             },
                             {
                               __typename: "StatusContext",
@@ -332,7 +344,11 @@ test("fetchRepoSnapshot uses GraphQL CheckRun contexts to skip REST check-runs a
     "non-truncated GraphQL CheckRun + StatusContext must skip REST check-runs and commit status",
   );
   const prChecks = full.snapshot.prs[0]?.checks ?? [];
-  assert.equal(prChecks.find((c) => c.name === "ci / test")?.state, "SUCCESS");
+  const ciTestStates = prChecks
+    .filter((c) => c.name === "ci / test")
+    .map((c) => c.state)
+    .sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(ciTestStates, ["FAILURE", "SUCCESS"]);
   assert.equal(prChecks.find((c) => c.name === "deploy/preview")?.state, "SUCCESS");
 
   const truncated = await runCase(true);
@@ -496,6 +512,16 @@ test("etag disk cache defers non-forced writes within cadence, prunes stale entr
     assert.deepEqual(savedUrls, ["/b", "/d"]);
 
     now += 60 * 1000;
+    const bRefreshOnly = await client.getJson("/b");
+    assert.equal(bRefreshOnly.status, 304);
+    assert.equal(client.persistEtagCache?.({ force: true }), true);
+    const flushedAfter304 = JSON.parse(readFileSync(etagCacheFilePath, "utf8")) as {
+      entries: { url: string; savedAtMs?: number }[];
+    };
+    const bEntry = flushedAfter304.entries.find((e) => new URL(e.url).pathname === "/b");
+    assert.equal(bEntry?.savedAtMs, now);
+
+    now += 60 * 1000;
     await client.getJson("/e");
     assert.equal(client.persistEtagCache?.({ force: true }), true);
     const flushed = JSON.parse(readFileSync(etagCacheFilePath, "utf8")) as {
@@ -508,4 +534,44 @@ test("etag disk cache defers non-forced writes within cadence, prunes stale entr
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("in-memory cached artifacts survive when scan stops at eviction floor without disk cache", async () => {
+  const artifacts = [206, 205, 204].map((id) => ({
+    id,
+    name: `automation-telemetry-${id}`,
+    created_at: "2026-12-08T10:00:00Z",
+  }));
+  const downloadedIds: number[] = [];
+  const requestedPaths: string[] = [];
+  const client = createGitHubEtagClient({
+    token: "ghs_inmem_floor",
+    fetchImpl: createArtifactMockFetch({
+      artifacts: () => artifacts,
+      zipPadBytes: 600,
+      downloadedIds,
+      requestedPaths,
+    }),
+  });
+  const collector = createTelemetryCollector({
+    client,
+    cacheFilePath: null,
+    maxArtifactCacheBytes: 2400,
+    maxArtifactCacheEntriesPerRepo: 2,
+    artifactConcurrency: 1,
+  });
+  const target = { owner: "acme", repo: "app" } as const;
+  await collector.collectCycle({
+    targets: [target],
+    snapshots: [],
+    observedAt: "2026-12-08T12:00:00Z",
+  });
+  const beforeSecondCycle = downloadedIds.length;
+  const cycle2Records = await collector.collectCycle({
+    targets: [target],
+    snapshots: [],
+    observedAt: "2026-12-08T12:01:00Z",
+  });
+  assert.equal(downloadedIds.length, beforeSecondCycle);
+  assert.ok(cycle2Records.length > 0);
 });

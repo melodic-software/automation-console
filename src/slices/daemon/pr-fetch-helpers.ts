@@ -31,7 +31,7 @@ query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
                 state
                 contexts(first: 100) {
                   pageInfo { hasNextPage }
-                  nodes { __typename ... on StatusContext { context state targetUrl } ... on CheckRun { name status conclusion detailsUrl startedAt completedAt } }
+                  nodes { __typename ... on StatusContext { context state targetUrl } ... on CheckRun { name status conclusion detailsUrl startedAt completedAt checkSuite { app { databaseId slug name } } } }
                 }
               }
             }

@@ -71,23 +71,35 @@ function parseStatusContextNode(rawNode: unknown): LiveCheckEntry | null {
   return normalizeCommitStatusToCheck(name, state, url);
 }
 
-function parseCheckRunNode(rawNode: unknown): Record<string, unknown> | null {
-  if (!rawNode || typeof rawNode !== "object") return null;
-  const node = rawNode as {
-    __typename?: unknown;
-    name?: unknown;
-    status?: unknown;
-    conclusion?: unknown;
-    detailsUrl?: unknown;
-    startedAt?: unknown;
-    completedAt?: unknown;
+function extractCheckRunApp(rawNode: Record<string, unknown>): Record<string, unknown> | undefined {
+  const suite = rawNode.checkSuite;
+  const rawApp =
+    rawNode.app ??
+    (suite && typeof suite === "object" ? (suite as { app?: unknown }).app : undefined);
+  if (!rawApp || typeof rawApp !== "object") return undefined;
+  const app = rawApp as { databaseId?: unknown; id?: unknown; slug?: unknown; name?: unknown };
+  const id = app.databaseId ?? app.id;
+  if (id === undefined && app.slug === undefined && app.name === undefined) return undefined;
+  return {
+    ...(id === undefined ? {} : { id }),
+    ...(app.slug === undefined ? {} : { slug: app.slug }),
+    ...(app.name === undefined ? {} : { name: app.name }),
   };
-  const isCheckRun =
+}
+
+function isCheckRunNode(node: Record<string, unknown>): boolean {
+  return (
     node.__typename === "CheckRun" ||
     (node.__typename !== "StatusContext" &&
       typeof node.name === "string" &&
-      typeof node.status === "string");
-  if (!isCheckRun) return null;
+      typeof node.status === "string")
+  );
+}
+
+function parseCheckRunNode(rawNode: unknown): Record<string, unknown> | null {
+  if (!rawNode || typeof rawNode !== "object") return null;
+  const node = rawNode as Record<string, unknown>;
+  if (!isCheckRunNode(node)) return null;
   const name = typeof node.name === "string" ? node.name.trim() : "";
   const status = typeof node.status === "string" ? node.status.trim() : "";
   if (!name || !status) return null;
@@ -95,11 +107,13 @@ function parseCheckRunNode(rawNode: unknown): Record<string, unknown> | null {
     typeof node.detailsUrl === "string" && /^https?:\/\//iu.test(node.detailsUrl)
       ? node.detailsUrl
       : undefined;
+  const app = extractCheckRunApp(node);
   return {
     name,
     status,
     conclusion: typeof node.conclusion === "string" ? node.conclusion.trim() : null,
     ...(url ? { url } : {}),
+    ...(app ? { app } : {}),
     ...(typeof node.startedAt === "string" ? { started_at: node.startedAt } : {}),
     ...(typeof node.completedAt === "string" ? { completed_at: node.completedAt } : {}),
   };
