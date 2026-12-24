@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
+import { scrubSecretText } from "../secret-scrub.ts";
 import type { HarnessAdapter, HarnessRegistry } from "./harnesses.ts";
 import {
   isAllowedSessionCategory,
@@ -9,6 +10,7 @@ import {
   resolveSessionUiCategory,
   type SpawnManagedSessionInput,
   sanitizeSessionStr,
+  sanitizeSessionUrl,
 } from "./tmux-session-types.ts";
 
 /** Validate harness and environment selection for spawning a managed session. */
@@ -58,19 +60,21 @@ export function buildInitialSessionRecord(params: {
     harnessLabel: defaultLabel,
     harnessSessionId: randomUUID(),
     harnessResumeId: null,
-    title: sanitizeSessionStr(input.title, 100) || `${defaultLabel} · ${path.basename(cwd)}`,
+    title:
+      scrubSecretText(sanitizeSessionStr(input.title, 100)) ||
+      `${defaultLabel} · ${path.basename(cwd)}`,
     category: resolveSessionUiCategory(input.category, itemId, playbookId),
     ...(input.portCategory ? { portCategory: input.portCategory } : {}),
     playbookId,
-    notes: sanitizeSessionStr(input.notes, 1000),
+    notes: scrubSecretText(sanitizeSessionStr(input.notes, 1000)),
     repo: sanitizeSessionStr(input.repo, 120),
     ...(input.branch ? { branch: sanitizeSessionStr(input.branch, 120) } : {}),
     entityRef: sanitizeSessionStr(input.entityRef, 80),
     itemId,
     itemTitle: sanitizeSessionStr(input.itemTitle, 200),
-    itemUrl: sanitizeSessionStr(input.itemUrl, 300),
+    itemUrl: sanitizeSessionUrl(input.itemUrl, 300),
     cwd,
-    initialPrompt: sanitizeSessionStr(input.initialPrompt, 4000),
+    initialPrompt: scrubSecretText(sanitizeSessionStr(input.initialPrompt, 4000)),
     parked: false,
     archived: false,
     stoppedByUser: false,
@@ -93,7 +97,8 @@ export function applySessionPatch(
   cur: ManagedTerminalSession,
   patch: PatchManagedSessionInput,
 ): ManagedTerminalSession {
-  const nextTitle = patch.title === undefined ? cur.title : sanitizeSessionStr(patch.title, 100);
+  const nextTitle =
+    patch.title === undefined ? cur.title : scrubSecretText(sanitizeSessionStr(patch.title, 100));
   if (!nextTitle) throw new RangeError("Session title must be a non-empty string");
   const nextCat = patch.category === undefined ? cur.category : patch.category.trim().toLowerCase();
   if (!isAllowedSessionCategory(nextCat)) {
@@ -101,14 +106,20 @@ export function applySessionPatch(
   }
   const optStr = (val: string | null | undefined, prev: string, max: number) =>
     val === undefined ? prev : val === null ? "" : sanitizeSessionStr(val, max);
+  const nextItemUrl =
+    patch.itemUrl === undefined
+      ? cur.itemUrl
+      : patch.itemUrl === null
+        ? ""
+        : sanitizeSessionUrl(patch.itemUrl, 300);
   return {
     ...cur,
     title: nextTitle,
     category: nextCat,
     itemId: optStr(patch.itemId, cur.itemId, 160),
     itemTitle: optStr(patch.itemTitle, cur.itemTitle, 200),
-    itemUrl: optStr(patch.itemUrl, cur.itemUrl, 300),
-    notes: optStr(patch.notes, cur.notes, 1000),
+    itemUrl: nextItemUrl,
+    notes: scrubSecretText(optStr(patch.notes, cur.notes, 1000)),
     ...(patch.archived === undefined ? {} : { archived: patch.archived }),
     updatedAt: new Date().toISOString(),
   };

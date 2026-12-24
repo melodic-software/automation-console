@@ -1,6 +1,8 @@
 import {
   apiJson,
+  createMountedXterm,
   errMsg,
+  isSafeHttpUrl,
   loadAssetsAndFonts,
   mk,
   mkBtn,
@@ -44,7 +46,6 @@ interface WsMsg {
   readonly lastErrorOutput?: string;
   readonly state?: string;
 }
-type Ctor<T = unknown> = new (...args: unknown[]) => T;
 
 const ZOOM_KEY = "ac_term_font_offset";
 
@@ -55,6 +56,8 @@ function createWorkspaceController() {
   let pluginProfiles: readonly { id: string }[] = [];
   let sessions: SessionRec[] = [];
   let activeId: string | null = null;
+  let detachedId: string | null = null;
+  let detachedReason = "";
   let bannerText = "";
   let fontOffset = Number(window.localStorage.getItem(ZOOM_KEY) || "0") || 0;
   let term: XtermLike | null = null;
@@ -104,55 +107,44 @@ function createWorkspaceController() {
       .catch((e: unknown) => showInlineError(errBox ?? hostRoot, errMsg(e)));
   };
 
-  const handleWsFrame = (xterm: XtermLike, raw: string) => {
-    const m = JSON.parse(raw) as WsMsg;
-    if (m.type === "output" && typeof m.data === "string") {
-      xterm.write(m.data);
-    } else if (m.type === "error" || m.type === "state") {
-      const detail = m.message || m.lastErrorOutput || (m.state ? `Session ${m.state}` : "");
-      if (detail) {
-        bannerText = detail;
-        showInlineError(hostRoot, detail);
-      }
+  const handleStateOrErrorFrame = (m: WsMsg) => {
+    const detail = m.message || m.lastErrorOutput || (m.state ? `Session ${m.state}` : "");
+    if (detail) {
+      bannerText = detail;
+      showInlineError(hostRoot, detail);
+    }
+    if (m.state !== "running") {
       void reload().catch((e: unknown) => showInlineError(hostRoot, errMsg(e)));
     }
   };
 
-  const mountAddons = (
-    xterm: XtermLike,
-    stage: HTMLElement,
-    g: Record<string, Record<string, Ctor> | Ctor | undefined>,
-  ) => {
-    const getAddon = (ns: string) => (g[ns] as Record<string, Ctor> | undefined)?.[ns];
-    const FitCtor = getAddon("FitAddon") as Ctor<{ fit: () => void }> | undefined;
-    const fit = FitCtor ? new FitCtor() : null;
-    if (fit) xterm.loadAddon(fit);
-    const LinksCtor = getAddon("WebLinksAddon");
-    if (LinksCtor) xterm.loadAddon(new LinksCtor());
-    xterm.open(stage);
-    const WebglCtor = getAddon("WebglAddon");
-    if (WebglCtor) tryRun(() => xterm.loadAddon(new WebglCtor()));
-    fit?.fit();
-    return fit;
+  const handleWsFrame = (xterm: XtermLike, sessionId: string, raw: string) => {
+    const m = JSON.parse(raw) as WsMsg;
+    if (m.type === "output" && typeof m.data === "string") {
+      xterm.write(m.data);
+      return;
+    }
+    if (m.type === "detached") {
+      detach();
+      detachedId = sessionId;
+      detachedReason = m.message || "Detached by another tab";
+      if (hostRoot?.isConnected) render(hostRoot);
+      return;
+    }
+    if (m.type === "error" || m.type === "state") handleStateOrErrorFrame(m);
   };
 
   const attach = (stage: HTMLElement, session: SessionRec) => {
     detach();
     stage.replaceChildren();
-    const g = window as unknown as Record<string, Record<string, Ctor> | Ctor | undefined>;
-    const TermCtor = g.Terminal as Ctor<XtermLike> | undefined;
-    if (!TermCtor) return;
-    const xterm = new TermCtor({
-      fontFamily: '"TerminalNerdRegular", "TerminalNerdFallback", monospace',
-      fontSize: Math.max(10, Math.min(28, baseSize() + fontOffset)),
-      lineHeight: 1.0,
-      customGlyphs: true,
-      allowProposedApi: true,
-      drawBoldTextInBrightColors: profile?.drawBoldTextInBrightColors ?? true,
-      theme: profile?.theme ?? { background: "#0C0C0C", foreground: "#CCCCCC" },
-      cursorBlink: true,
-    });
-    const fit = mountAddons(xterm, stage, g);
+    const mounted = createMountedXterm(
+      stage,
+      Math.max(10, Math.min(28, baseSize() + fontOffset)),
+      profile,
+    );
+    if (!mounted) return;
+    const xterm = mounted.xterm as XtermLike;
+    const fit = mounted.fit;
     xterm.attachCustomKeyEventHandler((ev) => {
       const k =
         ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.type === "keydown"
@@ -167,7 +159,7 @@ function createWorkspaceController() {
     const url = `${proto}//${window.location.host}/ws/terminal/${encodeURIComponent(session.id)}?cols=${xterm.cols}&rows=${xterm.rows}`;
     const protocols = csrf ? ["ac-terminal.v1", `ac-token.${csrf}`] : ["ac-terminal.v1"];
     const sock = new WebSocket(url, protocols);
-    sock.onmessage = (ev) => tryRun(() => handleWsFrame(xterm, String(ev.data)));
+    sock.onmessage = (ev) => tryRun(() => handleWsFrame(xterm, session.id, String(ev.data)));
     xterm.onData((data) => {
       if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "input", data }));
     });
@@ -222,11 +214,39 @@ function createWorkspaceController() {
     document.body.appendChild(backdrop);
   };
 
-  const buildToolbar = (active: SessionRec | null, historyCount: number) => {
+  const buildHistoryPopover = (anchor: HTMLElement, historyItems: readonly SessionRec[]) => {
+    const pop = openPopover(anchor, []);
+    for (const s of historyItems) {
+      const row = mk("div", "ac-term-history-row");
+      row.appendChild(mk("span", "", `${s.title} (${s.state})`));
+      const isRun = s.state === "running";
+      const label = isRun ? "Select" : "Resume";
+      row.appendChild(
+        mkBtn(label, "btn btn-ghost btn-sm", () => {
+          activeId = s.id;
+          detachedId = null;
+          pop.remove();
+          if (isRun) {
+            if (hostRoot?.isConnected) render(hostRoot);
+          } else {
+            postReload(`/api/sessions/${encodeURIComponent(s.id)}/resume`, {});
+          }
+        }),
+      );
+      pop.appendChild(row);
+    }
+    pop.appendChild(
+      mkBtn("Clear finished", "btn btn-ghost btn-sm", () =>
+        postReload("/api/sessions/cleanup", { mode: "purge-finished" }, "POST", pop),
+      ),
+    );
+  };
+
+  const buildToolbar = (active: SessionRec | null, historyItems: readonly SessionRec[]) => {
     const bar = mk("div", "ac-term-toolbar");
     bar.appendChild(mkBtn("+ New session", "btn btn-primary btn-sm", openNewModal));
     if (active) {
-      if (active.itemId && active.itemUrl) {
+      if (active.itemId && isSafeHttpUrl(active.itemUrl)) {
         bar.appendChild(
           Object.assign(mk("a", "btn btn-ghost btn-sm", "View item"), {
             href: active.itemUrl,
@@ -255,26 +275,32 @@ function createWorkspaceController() {
       });
       bar.append(ren, stp);
     }
-    const hist = mkBtn(`History (${historyCount})`, "btn btn-ghost btn-sm", () => {
-      const pop = openPopover(hist, []);
-      pop.appendChild(
-        mkBtn("Clear finished", "btn btn-ghost btn-sm", () =>
-          postReload("/api/sessions/cleanup", { mode: "purge-finished" }, "POST", pop),
-        ),
-      );
-    });
+    const hist = mkBtn(`History (${historyItems.length})`, "btn btn-ghost btn-sm", () =>
+      buildHistoryPopover(hist, historyItems),
+    );
     bar.appendChild(hist);
     return bar;
   };
 
   const renderStage = (stage: HTMLElement, active: SessionRec | null) => {
-    if (active?.state === "running") {
+    if (active?.state === "running" && detachedId !== active.id) {
       attach(stage, active);
       return;
     }
+    detach();
     if (!active) {
-      detach();
       stage.appendChild(mk("p", "ac-term-empty", "No active terminal sessions."));
+      return;
+    }
+    if (active.state === "running" && detachedId === active.id) {
+      stage.append(
+        mk("p", "ac-term-detached-note", detachedReason || "Detached by another tab"),
+        mkBtn("Reattach", "btn btn-primary", () => {
+          detachedId = null;
+          detachedReason = "";
+          if (hostRoot?.isConnected) render(hostRoot);
+        }),
+      );
       return;
     }
     if (active.lastErrorOutput) {
@@ -288,6 +314,8 @@ function createWorkspaceController() {
     const openTabs = sessions.filter(
       (s) => (!s.parked && s.state === "running") || s.id === activeId,
     );
+    const openSet = new Set(openTabs.map((s) => s.id));
+    const historyItems = sessions.filter((s) => !openSet.has(s.id));
     const active = openTabs.find((s) => s.id === activeId) ?? openTabs[0] ?? null;
     activeId = active?.id ?? null;
     const tabs = mk("div", "ac-term-tabs");
@@ -296,12 +324,13 @@ function createWorkspaceController() {
       tabs.appendChild(
         mkBtn(s.title, cls, () => {
           activeId = s.id;
+          detachedId = null;
           render(root);
         }),
       );
     }
     const stage = mk("div", "ac-term-stage");
-    root.replaceChildren(buildToolbar(active, sessions.length - openTabs.length), tabs, stage);
+    root.replaceChildren(buildToolbar(active, historyItems), tabs, stage);
     if (bannerText) showInlineError(root, bannerText);
     renderStage(stage, active);
   };

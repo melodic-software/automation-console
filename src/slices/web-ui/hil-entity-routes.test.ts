@@ -13,6 +13,7 @@ import {
   parseWorkflowDispatchInputs,
   sortInventoryWorkflows,
 } from "./hil-workflow-schema.ts";
+import { fetchGitHubJobViaGh } from "./terminal/github-entity-fetch.ts";
 import { emptySnapshot } from "./test-server.ts";
 
 test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatchable workflows, classifies labels, and blocks deploy reruns", () => {
@@ -157,9 +158,31 @@ test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe
         handoffCheckpoint: null,
       }),
       fetchJobDetails: async (_repo, jobId) => {
-        if (jobId === 501) return { name: "deploy_prod", workflowName: "Release Pipeline" };
+        if (jobId === 501) {
+          return {
+            name: "deploy_prod",
+            workflowName: "Release Pipeline",
+            workflowPath: ".github/workflows/release.yml",
+          };
+        }
         if (jobId === 503) throw new Error("GitHub 500");
-        return { name: "unit-tests", workflowName: "CI" };
+        if (jobId === 504) {
+          return {
+            name: "unit-tests",
+            workflowName: "CI",
+            workflowPath: ".github/workflows/ci.yml",
+            runJobNames: ["unit-tests", "deploy_prod"],
+          };
+        }
+        if (jobId === 505) {
+          return { name: "unit-tests", workflowName: "CI" };
+        }
+        return {
+          name: "unit-tests",
+          workflowName: "CI",
+          workflowPath: ".github/workflows/ci.yml",
+          runJobNames: ["unit-tests", "lint"],
+        };
       },
       rerunJob: async (params) => {
         rerunCalls.push({ repository: params.repository, jobId: params.jobId });
@@ -224,6 +247,22 @@ test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe
     assert.equal(lookupFailRerun.status, 502);
     assert.equal(rerunCalls.length, 0);
 
+    const downstreamDeployRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ repository: "acme/web", jobId: 504, jobName: "unit-tests" }),
+    });
+    assert.equal(downstreamDeployRerun.status, 403);
+    assert.equal(rerunCalls.length, 0);
+
+    const missingWorkflowRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ repository: "acme/web", jobId: 505, jobName: "unit-tests" }),
+    });
+    assert.equal(missingWorkflowRerun.status, 403);
+    assert.equal(rerunCalls.length, 0);
+
     const safeRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
       method: "POST",
       headers: authHeaders,
@@ -231,6 +270,19 @@ test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe
     });
     assert.equal(safeRerun.status, 202);
     assert.deepEqual(rerunCalls, [{ repository: "acme/web", jobId: 502 }]);
+
+    const badCheckpoint = await fetch(`${server.url}/api/hil/async-resume`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        repository: "acme/web",
+        targetKind: "issue",
+        targetNumber: 9,
+        decision: "approve",
+        checkpointId: "bad --> <!-- injected",
+      }),
+    });
+    assert.equal(badCheckpoint.status, 400);
 
     const resumeRes = await fetch(`${server.url}/api/hil/async-resume`, {
       method: "POST",
@@ -241,25 +293,54 @@ test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe
         targetNumber: 9,
         decision: "approve",
         checkpointId: "chk-1",
-        comment: "Proceed with option B",
+        comment: "Proceed <!-- forged --> with option B",
       }),
     });
     assert.equal(resumeRes.status, 200);
     assert.equal(resumeCalls.length, 1);
     assert.match(resumeCalls[0]?.commentBody ?? "", /async-hil-resume:v1/u);
-    assert.match(resumeCalls[0]?.commentBody ?? "", /Proceed with option B/u);
+    assert.equal(resumeCalls[0]?.commentBody.includes("<!-- forged -->"), false);
 
     const auditLines = readFileSync(auditPath, "utf8").trim().split("\n");
-    assert.equal(auditLines.length, 4);
+    assert.equal(auditLines.length, 6);
     assert.ok(auditLines[0]?.includes('"outcome":"denied"'));
     assert.ok(auditLines[0]?.includes('"jobName":"deploy_prod"'));
     assert.ok(auditLines[1]?.includes('"reason":"authoritative-job-lookup-failed"'));
-    assert.ok(auditLines[2]?.includes('"outcome":"allowed"'));
-    assert.ok(auditLines[3]?.includes('"action":"hil.async-resume"'));
+    assert.ok(auditLines[2]?.includes('"matchedName":"deploy_prod"'));
+    assert.ok(auditLines[3]?.includes('"reason":"missing-authoritative-job-metadata"'));
+    assert.ok(auditLines[4]?.includes('"outcome":"allowed"'));
+    assert.ok(auditLines[5]?.includes('"action":"hil.async-resume"'));
   } finally {
     await server.close();
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("fetchGitHubJobViaGh fails closed when run lookup fails or workflow path is missing", async () => {
+  await assert.rejects(
+    () =>
+      fetchGitHubJobViaGh("acme/web", 101, async (_file, args) => {
+        if (args[1]?.includes("/actions/jobs/")) {
+          return { stdout: JSON.stringify({ name: "unit-tests", run_id: 77 }), stderr: "" };
+        }
+        throw new Error("run lookup 500");
+      }),
+    /run lookup 500/u,
+  );
+  const full = await fetchGitHubJobViaGh("acme/web", 102, async (_file, args) => {
+    if (args[1]?.includes("/actions/jobs/")) {
+      return { stdout: JSON.stringify({ name: "unit-tests", run_id: 78 }), stderr: "" };
+    }
+    if (args[1]?.endsWith("/actions/runs/78")) {
+      return { stdout: JSON.stringify({ path: ".github/workflows/ci.yml" }), stderr: "" };
+    }
+    return {
+      stdout: JSON.stringify({ jobs: [{ name: "unit-tests" }, { name: "deploy_prod" }] }),
+      stderr: "",
+    };
+  });
+  assert.equal(full.workflowPath, ".github/workflows/ci.yml");
+  assert.deepEqual(full.runJobNames, ["unit-tests", "deploy_prod"]);
 });
 
 test("terminal-workspace client exports initTerminalWorkspace cleanly", () => {

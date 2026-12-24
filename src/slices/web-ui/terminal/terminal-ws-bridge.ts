@@ -90,6 +90,14 @@ function dispatchBridgeLine(params: {
   params.coalescer.flush();
   params.sessionStore.captureSnapshot(params.sessionId);
   const latest = params.sessionStore.getSession(params.sessionId);
+  if (latest?.state === "running") {
+    params.ws.sendJson({
+      type: "detached",
+      reason: "attached-elsewhere",
+      message: "Detached by another tab",
+    });
+    return;
+  }
   params.ws.sendJson({
     type: "state",
     state: latest?.state ?? "detached",
@@ -120,6 +128,9 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
     }
     const safeSession = {
       ...session,
+      title: scrubSecretText(session.title),
+      notes: scrubSecretText(session.notes),
+      initialPrompt: scrubSecretText(session.initialPrompt),
       lastSnapshot: scrubSecretText(session.lastSnapshot),
       lastErrorOutput: scrubSecretText(session.lastErrorOutput),
     };

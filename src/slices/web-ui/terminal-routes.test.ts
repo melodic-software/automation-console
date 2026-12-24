@@ -92,16 +92,29 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
   return new Promise<{
     readonly sendJson: (obj: unknown) => void;
     readonly waitForOutput: (substr: string, timeoutMs?: number) => Promise<string>;
+    readonly waitForMessage: (
+      predicate: (m: { readonly type?: string; readonly reason?: string }) => boolean,
+      timeoutMs?: number,
+    ) => Promise<{ readonly type?: string; readonly reason?: string }>;
     readonly close: () => Promise<void>;
   }>((resolve, reject) => {
     const socket = net.createConnection({ host: "127.0.0.1", port });
     const key = randomBytes(16).toString("base64");
     let handshakeDone = false;
     let buf: Buffer<ArrayBufferLike> = Buffer.alloc(0);
-    const messages: Array<{ readonly type?: string; readonly data?: string }> = [];
+    const messages: Array<{
+      readonly type?: string;
+      readonly data?: string;
+      readonly reason?: string;
+    }> = [];
     const waiters: Array<{
       readonly substr: string;
       readonly resolve: (out: string) => void;
+      readonly timer: ReturnType<typeof setTimeout>;
+    }> = [];
+    const msgWaiters: Array<{
+      readonly predicate: (m: { readonly type?: string; readonly reason?: string }) => boolean;
+      readonly resolve: (m: { readonly type?: string; readonly reason?: string }) => void;
       readonly timer: ReturnType<typeof setTimeout>;
     }> = [];
 
@@ -111,16 +124,28 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
         .map((m) => m.data ?? "")
         .join("");
 
+    const notifyMsgWaiters = () => {
+      const latest = messages.at(-1);
+      if (!latest) return;
+      for (let i = msgWaiters.length - 1; i >= 0; i -= 1) {
+        const w = msgWaiters[i];
+        if (!w?.predicate(latest)) continue;
+        msgWaiters.splice(i, 1);
+        clearTimeout(w.timer);
+        w.resolve(latest);
+      }
+    };
+
     const notifyWaiters = () => {
       const out = joinedOutput();
       for (let i = waiters.length - 1; i >= 0; i -= 1) {
         const w = waiters[i];
-        if (w && out.includes(w.substr)) {
-          waiters.splice(i, 1);
-          clearTimeout(w.timer);
-          w.resolve(out);
-        }
+        if (!w || !out.includes(w.substr)) continue;
+        waiters.splice(i, 1);
+        clearTimeout(w.timer);
+        w.resolve(out);
       }
+      notifyMsgWaiters();
     };
 
     const drainFrames = () => {
@@ -179,6 +204,16 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
                 timeoutMs,
               );
               waiters.push({ substr, resolve: res, timer });
+            }),
+          waitForMessage: (predicate, timeoutMs = 6000) =>
+            new Promise((res, rej) => {
+              const found = messages.find(predicate);
+              if (found) return res(found);
+              const timer = setTimeout(
+                () => rej(new Error("Timed out waiting for WS control message")),
+                timeoutMs,
+              );
+              msgWaiters.push({ predicate, resolve: res, timer });
             }),
           close: () =>
             new Promise<void>((done) => {
@@ -452,7 +487,16 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     );
     ws2.sendJson({ type: "input", data: "echo PROOF:$LIVE_PROOF\r" });
     await ws2.waitForOutput("PROOF:SURVIVED_REATTACH");
+
+    const wsEvictor = await connectWs(
+      server.port,
+      `/ws/terminal/${session.id}?cols=120&rows=36`,
+      server.csrfToken,
+    );
+    const detachedMsg = await ws2.waitForMessage((m) => m.type === "detached");
+    assert.equal(detachedMsg.reason, "attached-elsewhere");
     await ws2.close();
+    await wsEvictor.close();
 
     const stopRes = await fetch(`${server.url}/api/sessions/${session.id}/stop`, {
       method: "POST",
@@ -474,19 +518,22 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     const fakeSecret = ["ghp", "live", "000000000009"].join("_");
     ws3.sendJson({ type: "input", data: `echo NONZERO_ERR_TEXT ${fakeSecret} && exit 2\r` });
     await ws3.waitForOutput("NONZERO_ERR_TEXT");
-    await new Promise((r) => setTimeout(r, 350));
-    await ws3.close();
 
-    const listRes = await fetch(`${server.url}/api/sessions`);
-    const listed = (await listRes.json()) as {
-      readonly sessions: readonly {
-        readonly id: string;
-        readonly state: string;
-        readonly exitCode: number | null;
-        readonly lastErrorOutput: string;
-      }[];
+    type ListedSession = {
+      readonly id: string;
+      readonly state: string;
+      readonly exitCode: number | null;
+      readonly lastErrorOutput: string;
     };
-    const exited = listed.sessions.find((s) => s.id === session.id);
+    let exited: ListedSession | undefined;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const listRes = await fetch(`${server.url}/api/sessions`);
+      const listed = (await listRes.json()) as { readonly sessions: readonly ListedSession[] };
+      exited = listed.sessions.find((s) => s.id === session.id);
+      if (exited?.state === "exited" && exited.exitCode === 2) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await ws3.close();
     assert.equal(exited?.state, "exited");
     assert.equal(exited?.exitCode, 2);
     assert.ok(exited?.lastErrorOutput.includes("NONZERO_ERR_TEXT"));

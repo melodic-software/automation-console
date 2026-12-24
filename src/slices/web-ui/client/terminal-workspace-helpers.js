@@ -19,6 +19,20 @@ export function tryRun(fn) {
 export const errMsg = (e) => (e instanceof Error ? e.message : String(e));
 
 /**
+ * @param {string | undefined} raw
+ * @returns {boolean}
+ */
+export function isSafeHttpUrl(raw) {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * @template {keyof HTMLElementTagNameMap} K
  * @param {K} tag
  * @param {string} [cls]
@@ -155,4 +169,36 @@ export function showInlineError(container, message) {
     container.prepend(el);
   }
   el.textContent = message;
+}
+
+/**
+ * @param {HTMLElement} stage
+ * @param {number} fontSize
+ * @param {{ readonly drawBoldTextInBrightColors?: boolean; readonly theme?: Record<string, string> } | null} profile
+ * @returns {{ readonly xterm: any; readonly fit: { fit: () => void } | null } | null}
+ */
+export function createMountedXterm(stage, fontSize, profile) {
+  const g = /** @type {Record<string, any>} */ (/** @type {unknown} */ (window));
+  const TermCtor = g.Terminal;
+  if (!TermCtor) return null;
+  const xterm = new TermCtor({
+    fontFamily: '"TerminalNerdRegular", "TerminalNerdFallback", monospace',
+    fontSize,
+    lineHeight: 1.0,
+    customGlyphs: true,
+    allowProposedApi: true,
+    drawBoldTextInBrightColors: profile?.drawBoldTextInBrightColors ?? true,
+    theme: profile?.theme ?? { background: "#0C0C0C", foreground: "#CCCCCC" },
+    cursorBlink: true,
+  });
+  const FitCtor = g.FitAddon?.FitAddon;
+  const LinksCtor = g.WebLinksAddon?.WebLinksAddon;
+  const WebglCtor = g.WebglAddon?.WebglAddon;
+  const fit = FitCtor ? new FitCtor() : null;
+  if (fit) xterm.loadAddon(fit);
+  if (LinksCtor) xterm.loadAddon(new LinksCtor());
+  xterm.open(stage);
+  if (WebglCtor) tryRun(() => xterm.loadAddon(new WebglCtor()));
+  fit?.fit();
+  return { xterm, fit };
 }

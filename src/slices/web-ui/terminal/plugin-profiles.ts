@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -247,6 +247,21 @@ function resolveUserPath(rawPath: string, homeDir: string): string {
   return path.resolve(expanded);
 }
 
+const SAFE_PLUGIN_NAME_RE = /^[a-z0-9][a-z0-9._-]*$/iu;
+
+function resolveContainedPluginDir(realRoot: string, name: string): string | null {
+  if (!SAFE_PLUGIN_NAME_RE.test(name) || name === "." || name === "..") return null;
+  const candidate = path.join(realRoot, name);
+  if (!existsSync(candidate)) return null;
+  try {
+    const realCandidate = realpathSync(candidate);
+    const inRoot = realCandidate === realRoot || realCandidate.startsWith(`${realRoot}${path.sep}`);
+    return inRoot && statSync(realCandidate).isDirectory() ? realCandidate : null;
+  } catch {
+    return null;
+  }
+}
+
 function collectPluginDirArgs(
   profile: ResolvedPluginProfile,
   homeDir: string,
@@ -260,11 +275,17 @@ function collectPluginDirArgs(
     args.push("--plugin-dir", dir);
   };
   for (const rawDir of profile.pluginDirs) add(resolveUserPath(rawDir, homeDir));
-  if (!pluginsRoot) return args;
+  if (!pluginsRoot || !existsSync(pluginsRoot)) return args;
+  let realRoot: string;
+  try {
+    realRoot = realpathSync(pluginsRoot);
+  } catch {
+    return args;
+  }
   for (const pluginId of profile.plugins) {
     const name = pluginId.split("@")[0]?.trim() ?? "";
-    const candidate = name ? path.join(pluginsRoot, name) : "";
-    if (candidate && existsSync(candidate) && statSync(candidate).isDirectory()) add(candidate);
+    const resolved = resolveContainedPluginDir(realRoot, name);
+    if (resolved) add(resolved);
   }
   return args;
 }

@@ -12,10 +12,12 @@ import {
   validateCsrfAndOrigin,
 } from "./loopback-security.ts";
 import {
+  buildAsyncResumeComment,
   defaultExecGh,
+  executeAsyncResumeComment,
+  executeJobRerun,
   fetchGitHubEntityViaGh,
   fetchGitHubJobViaGh,
-  GH_ENTITY_TIMEOUT_MS,
   type HilEntityClient,
   resolveRepoInventoryData,
 } from "./terminal/github-entity-fetch.ts";
@@ -24,6 +26,7 @@ export type { HilEntityClient };
 
 const MAX_BODY_BYTES = 16 * 1024;
 const SAFE_DECISIONS = new Set(["approve", "reject", "continue", "revise", "defer"]);
+const SAFE_CHECKPOINT_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/u;
 type Responder = ReturnType<typeof createRequestResponder>;
 
 /** Context for handling dynamic inventory, entity inspector, and safe HIL action routes. */
@@ -60,6 +63,12 @@ export function resolveHilEntityAllowedMethods(pathname: string): string | null 
   return isHilEntityRoutePath(pathname) ? "GET, HEAD" : null;
 }
 
+function ensureAllowlistedRepo(ctx: HilEntityRouteContext, repo: string): boolean {
+  if (resolveHilAccess(ctx.hil).allowedRepos.includes(repo)) return true;
+  ctx.responder.sendError(403, "FORBIDDEN_POLICY", "Repository is not in the --hil-repo allowlist");
+  return false;
+}
+
 async function handleInventoryGet(ctx: HilEntityRouteContext, rawRepo: string): Promise<void> {
   let repo: string;
   try {
@@ -72,18 +81,11 @@ async function handleInventoryGet(ctx: HilEntityRouteContext, rawRepo: string): 
     ctx.responder.sendError(400, "BAD_REQUEST", "Invalid repository format (expected owner/repo)");
     return;
   }
-  if (!resolveHilAccess(ctx.hil).allowedRepos.includes(repo)) {
-    ctx.responder.sendError(
-      403,
-      "FORBIDDEN_POLICY",
-      "Repository is not in the --hil-repo allowlist",
-    );
-    return;
-  }
+  if (!ensureAllowlistedRepo(ctx, repo)) return;
   const inv = await resolveRepoInventoryData({
     repo,
     entityClient: ctx.entityClient,
-    execFileImpl: ctx.hil?.execFileImpl,
+    execFileImpl: ctx.hil?.execFileImpl ?? defaultExecGh,
     conventions: ctx.getRepoConventions(),
   });
   const labelRoleCounts = { command: 0, "human-gate": 0, event: 0, taxonomy: 0 };
@@ -107,21 +109,10 @@ async function handleEntityGet(
   const rawNum = (ctx.url.searchParams.get("number") ?? "").trim();
   const num = /^\d{1,7}$/u.test(rawNum) ? Number.parseInt(rawNum, 10) : 0;
   if (!isValidRepositoryName(repo) || num <= 0) {
-    ctx.responder.sendError(
-      400,
-      "BAD_REQUEST",
-      "Valid repo (owner/repo) and positive number required",
-    );
+    ctx.responder.sendError(400, "BAD_REQUEST", "Valid repo and positive number required");
     return;
   }
-  if (!resolveHilAccess(ctx.hil).allowedRepos.includes(repo)) {
-    ctx.responder.sendError(
-      403,
-      "FORBIDDEN_POLICY",
-      "Repository is not in the --hil-repo allowlist",
-    );
-    return;
-  }
+  if (!ensureAllowlistedRepo(ctx, repo)) return;
   const custom =
     kind === "pull_request" ? ctx.entityClient?.fetchPrEntity : ctx.entityClient?.fetchIssueEntity;
   const entity = custom
@@ -171,83 +162,98 @@ async function parseVerifiedAction(
   return { repository, body: parsed };
 }
 
+interface VerifiedJobMeta {
+  readonly name: string;
+  readonly workflowName?: string | undefined;
+  readonly workflowPath: string;
+  readonly runJobNames?: readonly string[] | undefined;
+}
+
+function sendAuditDenied(
+  ctx: HilEntityRouteContext,
+  status: 403 | 502,
+  code: "FORBIDDEN_POLICY" | "UPSTREAM_FAILED",
+  info: {
+    readonly repository: string;
+    readonly jobId: number;
+    readonly reason: string;
+    readonly message: string;
+    readonly details?: Record<string, unknown> | undefined;
+  },
+): void {
+  ctx.auditLog.record({
+    action: "hil.rerun-job",
+    outcome: "denied",
+    repository: info.repository,
+    target: `job:${info.jobId}`,
+    reason: info.reason,
+    ...(info.details ? { details: info.details } : {}),
+  });
+  ctx.responder.sendError(status, code, info.message);
+}
+
 async function resolveAuthoritativeJob(
   ctx: HilEntityRouteContext,
   repository: string,
   jobId: number,
   execImpl: typeof defaultExecGh,
-) {
-  let resolved: {
-    readonly name: string;
-    readonly workflowName?: string | undefined;
-    readonly workflowPath?: string | undefined;
-  };
+): Promise<VerifiedJobMeta | null> {
   try {
-    resolved = ctx.entityClient?.fetchJobDetails
+    const resolved = ctx.entityClient?.fetchJobDetails
       ? await ctx.entityClient.fetchJobDetails(repository, jobId)
       : await fetchGitHubJobViaGh(repository, jobId, execImpl);
+    const name = resolved.name.trim();
+    const workflowPath = resolved.workflowPath?.trim() ?? "";
+    if (!name || !workflowPath) {
+      sendAuditDenied(ctx, 403, "FORBIDDEN_POLICY", {
+        repository,
+        jobId,
+        reason: "missing-authoritative-job-metadata",
+        message: `Refused to rerun unverified job ${jobId}`,
+      });
+      return null;
+    }
+    return { ...resolved, name, workflowPath };
   } catch (err) {
-    ctx.auditLog.record({
-      action: "hil.rerun-job",
-      outcome: "denied",
+    sendAuditDenied(ctx, 502, "UPSTREAM_FAILED", {
       repository,
-      target: `job:${jobId}`,
+      jobId,
       reason: "authoritative-job-lookup-failed",
+      message: `Failed to verify job ${jobId} metadata`,
       details: { error: errorMessage(err) },
     });
-    ctx.responder.sendError(502, "UPSTREAM_FAILED", `Failed to verify job ${jobId} metadata`);
     return null;
   }
-  const name = resolved.name.trim();
-  if (!name) {
-    ctx.auditLog.record({
-      action: "hil.rerun-job",
-      outcome: "denied",
-      repository,
-      target: `job:${jobId}`,
-      reason: "missing-authoritative-job-name",
-    });
-    ctx.responder.sendError(403, "FORBIDDEN_POLICY", `Refused to rerun unverified job ${jobId}`);
-    return null;
-  }
-  return { ...resolved, name };
 }
 
 function rejectProtectedRerun(
   ctx: HilEntityRouteContext,
   repository: string,
   jobId: number,
-  resolved: {
-    readonly name: string;
-    readonly workflowName?: string | undefined;
-    readonly workflowPath?: string | undefined;
-  },
+  resolved: VerifiedJobMeta,
   clientJobName: string,
 ): boolean {
   const names = [
     resolved.name,
     resolved.workflowName ?? "",
-    resolved.workflowPath ?? "",
+    resolved.workflowPath,
     clientJobName,
+    ...(resolved.runJobNames ?? []),
   ];
-  if (!names.some((c) => c && isBlockedRerunJobName(c))) return false;
-  ctx.auditLog.record({
-    action: "hil.rerun-job",
-    outcome: "denied",
+  const matched = names.find((c) => c && isBlockedRerunJobName(c));
+  if (!matched) return false;
+  sendAuditDenied(ctx, 403, "FORBIDDEN_POLICY", {
     repository,
-    target: `job:${jobId}`,
+    jobId,
     reason: "blocked-deploy-or-release-job",
+    message: `Refused to rerun protected job "${resolved.name}"`,
     details: {
       jobName: resolved.name,
+      matchedName: matched,
+      workflowPath: resolved.workflowPath,
       ...(resolved.workflowName ? { workflowName: resolved.workflowName } : {}),
-      ...(resolved.workflowPath ? { workflowPath: resolved.workflowPath } : {}),
     },
   });
-  ctx.responder.sendError(
-    403,
-    "FORBIDDEN_POLICY",
-    `Refused to rerun protected job "${resolved.name}"`,
-  );
   return true;
 }
 
@@ -266,12 +272,14 @@ async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
   const resolved = await resolveAuthoritativeJob(ctx, repository, jobId, execImpl);
   if (!resolved || rejectProtectedRerun(ctx, repository, jobId, resolved, clientJobName)) return;
   const jobName = resolved.name;
-  await (ctx.entityClient?.rerunJob
-    ? ctx.entityClient.rerunJob({ repository, jobId, runId, jobName })
-    : execImpl("gh", ["run", "rerun", "--repo", repository, "--job", String(jobId)], {
-        shell: false,
-        timeout: GH_ENTITY_TIMEOUT_MS,
-      }));
+  await executeJobRerun({
+    entityClient: ctx.entityClient,
+    execImpl,
+    repository,
+    jobId,
+    runId,
+    jobName,
+  });
   ctx.auditLog.record({
     action: "hil.rerun-job",
     outcome: "allowed",
@@ -301,38 +309,31 @@ async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> 
     );
     return;
   }
-  const checkpointId =
-    typeof body.checkpointId === "string" ? body.checkpointId.trim().slice(0, 128) : undefined;
-  const note = typeof body.comment === "string" ? body.comment.trim().slice(0, 2000) : "";
-  const envelope = JSON.stringify({
+  const rawCheckpoint = body.checkpointId;
+  if (
+    rawCheckpoint !== undefined &&
+    (typeof rawCheckpoint !== "string" || !SAFE_CHECKPOINT_ID_RE.test(rawCheckpoint.trim()))
+  ) {
+    ctx.responder.sendError(400, "BAD_REQUEST", "Invalid checkpointId format");
+    return;
+  }
+  const checkpointId = typeof rawCheckpoint === "string" ? rawCheckpoint.trim() : undefined;
+  const commentBody = buildAsyncResumeComment({
     decision,
-    ...(checkpointId ? { checkpointId } : {}),
+    checkpointId,
+    rawNote: typeof body.comment === "string" ? body.comment.trim().slice(0, 2000) : "",
     resumedAt: ctx.hil?.nowIso?.() ?? new Date().toISOString(),
   });
-  const commentBody = `<!-- async-hil-resume:v1 ${envelope} -->\n\nHuman decision: **${decision}**${note ? `\n\n${note}` : ""}`;
-  const execImpl = ctx.hil?.execFileImpl ?? defaultExecGh;
-  await (ctx.entityClient?.postAsyncResume
-    ? ctx.entityClient.postAsyncResume({
-        repository,
-        targetKind,
-        targetNumber,
-        decision,
-        commentBody,
-        checkpointId,
-      })
-    : execImpl(
-        "gh",
-        [
-          targetKind === "issue" ? "issue" : "pr",
-          "comment",
-          String(targetNumber),
-          "--repo",
-          repository,
-          "--body",
-          commentBody,
-        ],
-        { shell: false, timeout: GH_ENTITY_TIMEOUT_MS },
-      ));
+  await executeAsyncResumeComment({
+    entityClient: ctx.entityClient,
+    execImpl: ctx.hil?.execFileImpl ?? defaultExecGh,
+    repository,
+    targetKind,
+    targetNumber,
+    decision,
+    commentBody,
+    checkpointId,
+  });
   ctx.auditLog.record({
     action: "hil.async-resume",
     outcome: "allowed",

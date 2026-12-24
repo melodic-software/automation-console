@@ -185,6 +185,18 @@ export function sanitizeSessionStr(value: unknown, maxLen = 160): string {
   return typeof value === "string" ? value.trim().slice(0, maxLen) : "";
 }
 
+/** Sanitize an optional item link URL, permitting only http: and https: schemes. */
+export function sanitizeSessionUrl(value: unknown, maxLen = 300): string {
+  const raw = sanitizeSessionStr(value, maxLen);
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
 const ALLOWED_UI_CATEGORIES = new Set(["item", "planning", "playbook", "general"]);
 
 /** Resolve a valid UI session association category. */
@@ -288,17 +300,17 @@ export function hydrateStoredSession(
     harnessLabel: sanitizeSessionStr(raw.harnessLabel, 64) || "Shell",
     harnessSessionId: sanitizeSessionStr(raw.harnessSessionId, 64),
     harnessResumeId: typeof raw.harnessResumeId === "string" ? raw.harnessResumeId : null,
-    title: sanitizeSessionStr(raw.title, 100),
+    title: scrubSecretText(sanitizeSessionStr(raw.title, 100)),
     category: sanitizeSessionStr(raw.category, 32) || "general",
     playbookId: sanitizeSessionStr(raw.playbookId, 80),
-    notes: sanitizeSessionStr(raw.notes, 1000),
+    notes: scrubSecretText(sanitizeSessionStr(raw.notes, 1000)),
     repo: sanitizeSessionStr(raw.repo, 120),
     entityRef: sanitizeSessionStr(raw.entityRef, 80),
     itemId: sanitizeSessionStr(raw.itemId, 160),
     itemTitle: sanitizeSessionStr(raw.itemTitle, 200),
-    itemUrl: sanitizeSessionStr(raw.itemUrl, 300),
+    itemUrl: sanitizeSessionUrl(raw.itemUrl, 300),
     cwd: sanitizeSessionStr(raw.cwd, 512),
-    initialPrompt: sanitizeSessionStr(raw.initialPrompt, 4000),
+    initialPrompt: scrubSecretText(sanitizeSessionStr(raw.initialPrompt, 4000)),
     parked: Boolean(raw.parked),
     archived: Boolean(raw.archived),
     stoppedByUser: Boolean(raw.stoppedByUser),

@@ -16,6 +16,7 @@ import {
   type ResolvedPluginProfile,
   translatePluginProfileToClaudeArgs,
 } from "./plugin-profiles.ts";
+import { sanitizeChildEnv } from "./tmux-runner.ts";
 
 export type { HarnessOptionSchema };
 
@@ -141,6 +142,7 @@ function detectWindowsUserDir(usersRoot: string): string | null {
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 2000,
         shell: false,
+        env: sanitizeChildEnv(process.env),
       });
       const converted = winPathToWsl(out);
       if (converted && existsSync(converted)) return converted;
@@ -225,6 +227,7 @@ function defaultReadHelpText(binPath: string): string {
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 12_000,
     shell: false,
+    env: sanitizeChildEnv(process.env),
   });
   return `${res.stdout ?? ""}\n${res.stderr ?? ""}`.replace(ANSI_RE, "");
 }

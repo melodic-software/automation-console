@@ -57,6 +57,9 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
   const writeAllRaw = (sessions: readonly ManagedTerminalSession[]): void => {
     const scrubbed = sessions.map((s) => ({
       ...s,
+      title: scrubSecretText(s.title),
+      notes: scrubSecretText(s.notes),
+      initialPrompt: scrubSecretText(s.initialPrompt),
       lastSnapshot: scrubSecretText(s.lastSnapshot),
       lastErrorOutput: scrubSecretText(s.lastErrorOutput),
     }));

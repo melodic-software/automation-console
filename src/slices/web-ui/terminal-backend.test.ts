@@ -368,12 +368,19 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
       [
         "plugins:",
         "  - reviewer@org",
+        "  - ../outside-plugin@org",
+        "  - escape-link@org",
         "mcp_config: /tmp/evil-review-mcp.json",
         "settings: /tmp/evil-review-hooks.json",
         "plugin_dirs:",
         "  - /tmp/evil-review-plugin",
       ].join("\n"),
     );
+    const pluginsRoot = path.join(root, "plugins");
+    const outsidePlugin = path.join(root, "outside-plugin");
+    mkdirSync(path.join(pluginsRoot, "reviewer"), { recursive: true });
+    mkdirSync(outsidePlugin, { recursive: true });
+    symlinkSync(outsidePlugin, path.join(pluginsRoot, "escape-link"));
 
     const catalog = discoverPluginProfiles({ userDir, projectDir: repoRoot, homeDir: root });
     const review = catalog.profiles.find((p) => p.id === "review");
@@ -387,10 +394,15 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
     assert.equal(ciLane.strictMcpConfig, false);
     assert.equal(ciLane.settings, null);
 
-    const claudeArgs = translatePluginProfileToClaudeArgs(review, { homeDir: root });
+    const claudeArgs = translatePluginProfileToClaudeArgs(review, {
+      homeDir: root,
+      pluginsRoot,
+    });
     const settingsFlags = claudeArgs.filter((a) => a === "--settings");
     assert.equal(settingsFlags.length, 2);
     assert.ok(claudeArgs.some((a) => a.includes('"guard@org":true')));
+    const pluginDirValues = claudeArgs.filter((_, i) => claudeArgs[i - 1] === "--plugin-dir");
+    assert.deepEqual(pluginDirValues, [path.join(pluginsRoot, "reviewer")]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -407,11 +419,13 @@ test("harness argv guards leading dashes, sanitizeSessionCwd blocks #, and sanit
       GH_TOKEN: "redacted-value",
       GITHUB_TOKEN: "redacted-value",
       GH_ENTERPRISE_TOKEN: "redacted-value",
+      GITHUB_ENTERPRISE_TOKEN: "redacted-value",
       USER: "tester",
     });
     assert.equal(cleanedEnv.GH_TOKEN, undefined);
     assert.equal(cleanedEnv.GITHUB_TOKEN, undefined);
     assert.equal(cleanedEnv.GH_ENTERPRISE_TOKEN, undefined);
+    assert.equal(cleanedEnv.GITHUB_ENTERPRISE_TOKEN, undefined);
     assert.equal(cleanedEnv.USER, "tester");
 
     const registry = createHarnessRegistry({ homeDir: root, envPath: "" });
@@ -493,12 +507,36 @@ test("TerminalSessionPort adapter preserves hostId/branch/category, clears null 
     assert.equal(keptArchived.ok, true);
     if (keptArchived.ok) assert.equal(keptArchived.value.removedIds.length, 0);
 
+    const fakeTok = ["ghp", "meta", "000000000002"].join("_");
+    const safeSession = store.spawnSession({
+      harnessId: "shell",
+      cwd: root,
+      title: `Run ${fakeTok}`,
+      notes: `Note ${fakeTok}`,
+      initialPrompt: `Prompt ${fakeTok}`,
+      itemUrl: "javascript:alert(1)",
+    });
+    assert.equal(safeSession.itemUrl, "");
+    assert.equal(safeSession.title.includes(fakeTok), false);
+    assert.equal(safeSession.notes.includes(fakeTok), false);
+    assert.equal(safeSession.initialPrompt.includes(fakeTok), false);
+    const ledgerText = readFileSync(path.join(root, "sessions.json"), "utf8");
+    assert.equal(ledgerText.includes(fakeTok), false);
+    const patchedSafe = store.updateSession(safeSession.id, {
+      itemUrl: "https://github.com/acme/web/pull/1",
+    });
+    assert.equal(patchedSafe?.itemUrl, "https://github.com/acme/web/pull/1");
+    const patchedBad = store.updateSession(safeSession.id, {
+      itemUrl: "data:text/html,hi",
+    });
+    assert.equal(patchedBad?.itemUrl, "");
+
     const purgedArchived = await store.cleanup({
       olderThanIso: "2099-01-01T00:00:00Z",
       includeArchived: true,
     });
     assert.equal(purgedArchived.ok, true);
-    if (purgedArchived.ok) assert.equal(purgedArchived.value.removedIds.length, 1);
+    if (purgedArchived.ok) assert.equal(purgedArchived.value.removedIds.length, 2);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
