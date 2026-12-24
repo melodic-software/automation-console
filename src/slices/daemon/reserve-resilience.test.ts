@@ -193,6 +193,23 @@ test("fetchGatedOpenPrsGraphql carries forward on pre-check and mid-pagination r
   assert.equal(r4.get(5)?.reviewDecision, "CHANGES_REQUESTED");
   assert.equal(graphqlCalls, 3);
   assert.equal(g4.length, 0);
+
+  reserveBreached = true;
+  const g5: { source: string; pr?: number; reason: string }[] = [];
+  const r5 = await fetchGatedOpenPrsGraphql({
+    client: mockClient as never,
+    owner: "acme",
+    repo: "web",
+    rawPulls: [
+      { number: 5, head: { sha: "abc123" } },
+      { number: 6, head: { sha: "newsha" } },
+    ],
+    allPullsFromCache: false,
+    gaps: g5,
+  });
+  assert.equal(r5.get(5)?.reviewDecision, "CHANGES_REQUESTED");
+  assert.equal(r5.has(6), false);
+  assert.ok(g5.some((g) => g.pr === 6 && /budget reserve/iu.test(g.reason)));
 });
 
 test("createHostSystemdCollector ignores optional not-found default units when another unit is loaded", async () => {

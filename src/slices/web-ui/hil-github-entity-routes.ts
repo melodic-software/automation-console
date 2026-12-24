@@ -255,6 +255,7 @@ async function handleIssuesListGet(ctx: HilEntityRouteContext): Promise<void> {
 }
 
 const MAX_ISSUE_BODY_CHARS = 16_000;
+const MAX_ISSUE_REQUEST_BYTES = 128 * 1024;
 
 function findDisallowedIssueLabel(
   ctx: HilEntityRouteContext,
@@ -272,7 +273,7 @@ function findDisallowedIssueLabel(
 }
 
 async function handleCreateIssuePost(ctx: HilEntityRouteContext): Promise<void> {
-  const req = await parseVerifiedAction(ctx, "signal", "hil.create-issue");
+  const req = await parseVerifiedAction(ctx, "signal", "hil.create-issue", MAX_ISSUE_REQUEST_BYTES);
   if (!req) return;
   const { repository, body } = req;
   const title = typeof body.title === "string" ? body.title.trim() : "";

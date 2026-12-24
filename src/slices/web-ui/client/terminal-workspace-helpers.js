@@ -268,10 +268,19 @@ export function openModalShell(content) {
     if (activeModalAbort === ac) activeModalAbort = null;
     origRemove();
   };
+  let downOnBackdrop = false;
+  backdrop.addEventListener(
+    "pointerdown",
+    (ev) => {
+      downOnBackdrop = ev.target === backdrop;
+    },
+    { signal: ac.signal },
+  );
   backdrop.addEventListener(
     "click",
     (ev) => {
-      if (ev.target === backdrop) backdrop.remove();
+      if (downOnBackdrop && ev.target === backdrop) backdrop.remove();
+      downOnBackdrop = false;
     },
     { signal: ac.signal },
   );

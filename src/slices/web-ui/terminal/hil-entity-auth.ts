@@ -29,7 +29,6 @@ interface ActionAuthContext {
   readonly auditLog: AuditLogger;
 }
 
-/** Best-effort append to the audit log without throwing on I/O failure. */
 export function tryRecordAudit(
   auditLog: AuditLogger,
   entry: Parameters<AuditLogger["record"]>[0],
@@ -41,11 +40,11 @@ export function tryRecordAudit(
   }
 }
 
-/** Verify loopback origin, CSRF token, bounded JSON body, and repo HIL allowlist for an action. */
 export async function parseVerifiedAction(
   ctx: ActionAuthContext,
   cap: "dispatch" | "signal",
   action: "hil.rerun-job" | "hil.async-resume" | "hil.create-issue",
+  maxBodyBytes = MAX_BODY_BYTES,
 ): Promise<{ readonly repository: string; readonly body: Record<string, unknown> } | null> {
   const auth = validateCsrfAndOrigin(ctx.req.headers, ctx.listeningPort, ctx.csrfToken);
   if (!auth.ok) {
@@ -53,7 +52,7 @@ export async function parseVerifiedAction(
     ctx.responder.sendError(auth.status, auth.code, auth.error);
     return null;
   }
-  const bodyRes = await readBoundedBody(ctx.req, MAX_BODY_BYTES);
+  const bodyRes = await readBoundedBody(ctx.req, maxBodyBytes);
   if (!bodyRes.ok) {
     ctx.responder.sendError(bodyRes.status, bodyRes.code, bodyRes.error);
     return null;
@@ -118,7 +117,6 @@ function sendAuditDenied(
   ctx.responder.sendError(status, code, info.message);
 }
 
-/** Fetch and verify authoritative job metadata from GitHub before allowing a rerun. */
 export async function resolveAuthoritativeJob(
   ctx: Pick<ActionAuthContext, "auditLog" | "responder" | "entityClient">,
   repository: string,
@@ -153,7 +151,6 @@ export async function resolveAuthoritativeJob(
   }
 }
 
-/** Reject reruns targeting protected deploy, publish, release, or migrate jobs. */
 export function rejectProtectedRerun(
   ctx: Pick<ActionAuthContext, "auditLog" | "responder">,
   repository: string,
@@ -185,7 +182,6 @@ export function rejectProtectedRerun(
   return true;
 }
 
-/** Execute a mutation and record an allowed/failed audit log entry. */
 export async function runAuditedMutation(
   ctx: Pick<ActionAuthContext, "auditLog">,
   meta: Omit<Parameters<AuditLogger["record"]>[0], "outcome" | "reason">,

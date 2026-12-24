@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { createAuditLogger } from "./audit-log.ts";
 import { resolveHilAccess } from "./hil-validators.ts";
 import { startDashboardServer } from "./index.ts";
+import { defaultExecGh } from "./terminal/github-entity-fetch.ts";
 import {
   executeCreateGitHubIssue,
   fetchGitHubIssuesListViaGh,
@@ -170,40 +171,34 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
   const seenCalls: { file: string; args: readonly string[] }[] = [];
   const items = await fetchGitHubIssuesListViaGh("acme/web", "open", async (file, args) => {
     seenCalls.push({ file, args });
-    if (args[1]?.endsWith("&page=1")) {
-      const prs = Array.from({ length: 100 }, (_, i) => ({
-        number: i + 1,
-        title: `PR #${i + 1}`,
-        state: "open",
-        pull_request: { url: `https://api.github.com/repos/acme/web/pulls/${i + 1}` },
-      }));
-      return { stdout: JSON.stringify(prs), stderr: "" };
-    }
     return {
-      stdout: JSON.stringify([
-        {
-          number: 110,
-          title: "Real issue on page 2",
-          state: "open",
-          html_url: "https://github.com/acme/web/issues/110",
-          user: { login: "alice" },
-          updated_at: "2026-12-24T08:00:00Z",
-          comments: 4,
-          labels: [{ name: "needs-research" }],
+      stdout: JSON.stringify({
+        data: {
+          repository: {
+            issues: {
+              nodes: [
+                {
+                  number: 110,
+                  title: "Pure GraphQL issue",
+                  state: "OPEN",
+                  url: "https://github.com/acme/web/issues/110",
+                  author: { login: "alice" },
+                  updatedAt: "2026-12-24T08:00:00Z",
+                  comments: { totalCount: 4 },
+                  labels: { nodes: [{ name: "needs-research" }] },
+                },
+              ],
+            },
+          },
         },
-      ]),
+      }),
       stderr: "",
     };
   });
   assert.equal(seenCalls[0]?.file, "gh");
-  assert.deepEqual(seenCalls[0]?.args, [
-    "api",
-    "repos/acme/web/issues?state=open&per_page=100&page=1",
-  ]);
-  assert.deepEqual(seenCalls[1]?.args, [
-    "api",
-    "repos/acme/web/issues?state=open&per_page=100&page=2",
-  ]);
+  assert.equal(seenCalls[0]?.args[0], "api");
+  assert.equal(seenCalls[0]?.args[1], "graphql");
+  assert.ok(seenCalls[0]?.args.includes("states[]=OPEN"));
   assert.equal(items.length, 1);
   assert.equal(items[0]?.number, 110);
   assert.equal(items[0]?.commentCount, 4);
@@ -219,7 +214,7 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
     },
   });
   assert.equal(created.number, 91);
-  assert.deepEqual(seenCalls[2]?.args, [
+  assert.deepEqual(seenCalls[1]?.args, [
     "issue",
     "create",
     "--repo",
@@ -271,4 +266,23 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
   assert.deepEqual(sanitizeIssueLabels(["c++", "P1 (urgent)"]), ["c++", "P1 (urgent)"]);
   assert.equal(sanitizeIssueLabels(["bad,comma"]), null);
   assert.equal(sanitizeIssueLabels(["bad\nnewline"]), null);
+
+  await assert.rejects(
+    executeCreateGitHubIssue({
+      repository: "acme/web",
+      title: "Real exec stderr propagation",
+      body: "SECRET_SHOULD_NOT_APPEAR",
+      labels: [],
+      execImpl: (_file, _args, opts) =>
+        defaultExecGh(
+          process.execPath,
+          ["-e", "process.stderr.write('real-gh-stderr-detail\\n'); process.exit(1);"],
+          opts,
+        ),
+    }),
+    (e: unknown) =>
+      e instanceof Error &&
+      e.message.includes("real-gh-stderr-detail") &&
+      !e.message.includes("SECRET_SHOULD_NOT_APPEAR"),
+  );
 });

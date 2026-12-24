@@ -106,34 +106,44 @@ export function sanitizeIssueLabels(raw: unknown): readonly string[] | null {
   return Object.freeze(out);
 }
 
-function toRestIssueListItem(item: unknown): GitHubIssueListItem | null {
+const GRAPHQL_ISSUES_LIST_QUERY = `
+query ListRepoIssues($owner: String!, $repo: String!, $states: [IssueState!]) {
+  repository(owner: $owner, name: $repo) {
+    issues(first: 50, states: $states, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      nodes {
+        number
+        title
+        state
+        url
+        updatedAt
+        author { login }
+        comments { totalCount }
+        labels(first: 20) {
+          nodes { name color description isDefault }
+        }
+      }
+    }
+  }
+}`;
+
+function toGraphqlIssueListItem(item: unknown): GitHubIssueListItem | null {
   if (!isPlainObject(item) || typeof item.number !== "number") return null;
-  if ("pull_request" in item && item.pull_request !== undefined) return null;
-  const labels = (Array.isArray(item.labels) ? item.labels : []).map((l) =>
-    normalizeInventoryLabel(isPlainObject(l) ? l : {}),
-  );
-  const authorObj = isPlainObject(item.user) ? item.user : item.author;
-  const commentCount =
-    typeof item.comments === "number"
-      ? item.comments
-      : Array.isArray(item.comments)
-        ? item.comments.length
-        : 0;
+  const rawLabels =
+    isPlainObject(item.labels) && Array.isArray(item.labels.nodes) ? item.labels.nodes : [];
+  const labels = rawLabels.map((l) => normalizeInventoryLabel(isPlainObject(l) ? l : {}));
+  const commentsObj = isPlainObject(item.comments) ? item.comments : null;
+  const commentCount = typeof commentsObj?.totalCount === "number" ? commentsObj.totalCount : 0;
   return Object.freeze({
     number: item.number,
     title: String(item.title ?? `#${item.number}`),
-    state: String(item.state ?? "open").toUpperCase(),
-    url: String(item.html_url ?? item.url ?? ""),
-    author: readAuthorLogin(authorObj),
-    updatedAt: typeof item.updated_at === "string" ? item.updated_at : "",
+    state: String(item.state ?? "OPEN").toUpperCase(),
+    url: String(item.url ?? ""),
+    author: readAuthorLogin(item.author),
+    updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
     commentCount,
     labels: Object.freeze(labels),
   });
 }
-
-const MAX_ISSUE_LIST_PAGES = 4;
-const ISSUE_LIST_PAGE_SIZE = 100;
-const MAX_ISSUES_RETURNED = 50;
 
 function formatBoundedGhError(op: string, err: unknown): Error {
   const e = err as { code?: unknown; stderr?: unknown };
@@ -144,34 +154,36 @@ function formatBoundedGhError(op: string, err: unknown): Error {
   );
 }
 
-function appendMappedIssues(parsed: readonly unknown[], out: GitHubIssueListItem[]): void {
-  for (const item of parsed) {
-    if (out.length >= MAX_ISSUES_RETURNED) break;
-    const mapped = toRestIssueListItem(item);
-    if (mapped) out.push(mapped);
-  }
-}
-
-/** List open/closed GitHub issues for a governed repository via paginated REST `gh api` (`shell: false`). */
 export async function fetchGitHubIssuesListViaGh(
   repository: string,
   state: "open" | "closed" | "all",
   execImpl: HilExecFileImpl,
 ): Promise<readonly GitHubIssueListItem[]> {
+  const [owner, repo] = repository.split("/");
+  if (!owner || !repo) return Object.freeze([]);
+  const args = [
+    "api",
+    "graphql",
+    "-f",
+    `query=${GRAPHQL_ISSUES_LIST_QUERY}`,
+    "-F",
+    `owner=${owner}`,
+    "-F",
+    `repo=${repo}`,
+  ];
+  const gqlStates =
+    state === "open" ? ["OPEN"] : state === "closed" ? ["CLOSED"] : ["OPEN", "CLOSED"];
+  for (const s of gqlStates) args.push("-f", `states[]=${s}`);
+  const res = await execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
+  const parsed = JSON.parse(res?.stdout ?? "{}") as {
+    data?: { repository?: { issues?: { nodes?: unknown[] } } };
+  };
+  const nodes = parsed?.data?.repository?.issues?.nodes;
+  if (!Array.isArray(nodes)) return Object.freeze([]);
   const out: GitHubIssueListItem[] = [];
-  for (let page = 1; page <= MAX_ISSUE_LIST_PAGES && out.length < MAX_ISSUES_RETURNED; page += 1) {
-    const res = await execImpl(
-      "gh",
-      [
-        "api",
-        `repos/${repository}/issues?state=${state}&per_page=${ISSUE_LIST_PAGE_SIZE}&page=${page}`,
-      ],
-      { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
-    );
-    const parsed = JSON.parse(res?.stdout ?? "[]") as unknown;
-    if (!Array.isArray(parsed) || parsed.length === 0) break;
-    appendMappedIssues(parsed, out);
-    if (parsed.length < ISSUE_LIST_PAGE_SIZE) break;
+  for (const node of nodes) {
+    const mapped = toGraphqlIssueListItem(node);
+    if (mapped) out.push(mapped);
   }
   return Object.freeze(out);
 }

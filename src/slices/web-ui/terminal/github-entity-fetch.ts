@@ -104,7 +104,7 @@ export const defaultExecGh: HilExecFileImpl = (file, args, options) =>
       [...args],
       { shell: false, timeout: options.timeout, maxBuffer: GH_ENTITY_MAX_BUFFER_BYTES },
       (err, stdout, stderr) => {
-        if (err) reject(err);
+        if (err) reject(Object.assign(err, { stdout, stderr }));
         else resolve({ stdout, stderr });
       },
     );
