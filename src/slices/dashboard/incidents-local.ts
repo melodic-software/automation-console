@@ -5,6 +5,7 @@ import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { inScope, repoGithubUrl, shortName } from "./evidence.ts";
 import type { Query } from "./query.ts";
 import { sanitizeExternalHref } from "./section-renderers.ts";
+import { fnv1a32 } from "./svg-charts.ts";
 
 export type IncidentKind =
   | "main-broken"
@@ -44,15 +45,6 @@ interface HarnessCluster {
   runId: string | undefined;
 }
 
-function hashClusterKey(input: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
-}
-
 export function collectHarnessClusters(vm: Model, q: Pick<Query, "repo">): IncidentItem[] {
   const scoped = scopeHarnessProblemsReport(vm.snapshot.bottlenecks.harnessProblems, q.repo);
   if (scoped.entries.length === 0) return [];
@@ -86,7 +78,7 @@ export function collectHarnessClusters(vm: Model, q: Pick<Query, "repo">): Incid
     const isUnknown = c.repo === "unknown";
     const shortRepo = isUnknown ? "Fleet" : shortName(vm, c.repo);
     return {
-      id: `harness:${c.repo}:${hashClusterKey(key)}`,
+      id: `harness:${c.repo}:${fnv1a32(key).toString(16).padStart(8, "0")}`,
       kind: "harness",
       severityRank: 2,
       repository: isUnknown ? "" : c.repo,

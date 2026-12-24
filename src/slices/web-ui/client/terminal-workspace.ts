@@ -50,6 +50,8 @@ type WsMsg = {
 
 const ZOOM_KEY = "ac_term_font_offset";
 
+const clampFontPx = (px: number) => Math.max(10, Math.min(28, px));
+
 function createWorkspaceController() {
   let csrf = "";
   let profile: ProfileData | null = null;
@@ -76,7 +78,7 @@ function createWorkspaceController() {
   };
   const adjustZoom = (delta: number, reset = false) => {
     const base = baseSize();
-    const next = reset ? base : Math.max(10, Math.min(28, base + fontOffset + delta));
+    const next = reset ? base : clampFontPx(base + fontOffset + delta);
     fontOffset = next - base;
     tryRun(() => window.localStorage.setItem(ZOOM_KEY, String(fontOffset)));
     if (!term) return;
@@ -93,6 +95,13 @@ function createWorkspaceController() {
     bannerText = detachedReason = "";
     detachedId = null;
   };
+  const selectSession = (sid: string | null) => {
+    activeId = sid;
+    clearDetached();
+  };
+  const rerender = () => {
+    if (hostRoot?.isConnected) render(hostRoot);
+  };
   const detachIfDisconnected = () => {
     if (!hostRoot || hostRoot.isConnected) return;
     closeActivePopover();
@@ -101,7 +110,7 @@ function createWorkspaceController() {
   };
   const reload = async () => {
     sessions = (await apiJson<{ sessions: SessionRec[] }>("/api/sessions")).sessions ?? [];
-    if (hostRoot?.isConnected) render(hostRoot);
+    rerender();
   };
   const postReload = (url: string, body: unknown, method = "POST", errBox?: HTMLElement | null) => {
     void apiJson(url, method, body, csrf)
@@ -134,7 +143,7 @@ function createWorkspaceController() {
       detach();
       detachedId = sessionId;
       detachedReason = m.message || "Detached by another tab";
-      if (hostRoot?.isConnected) render(hostRoot);
+      rerender();
       return;
     }
     if (m.type === "error" || m.type === "state") handleStateOrErrorFrame(m);
@@ -143,11 +152,7 @@ function createWorkspaceController() {
   const attach = (stage: HTMLElement, session: SessionRec) => {
     detach();
     stage.replaceChildren();
-    const mounted = createMountedXterm(
-      stage,
-      Math.max(10, Math.min(28, baseSize() + fontOffset)),
-      profile,
-    );
+    const mounted = createMountedXterm(stage, clampFontPx(baseSize() + fontOffset), profile);
     if (!mounted) return;
     const xterm = mounted.xterm as XtermLike;
     xterm.attachCustomKeyEventHandler((ev) => {
@@ -170,7 +175,7 @@ function createWorkspaceController() {
       ws = null;
       detachedId = session.id;
       detachedReason = detachedReason || "Connection closed";
-      if (hostRoot?.isConnected) render(hostRoot);
+      rerender();
     };
     xterm.onData((data) => {
       if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "input", data }));
@@ -185,9 +190,7 @@ function createWorkspaceController() {
       pluginProfiles,
       csrf,
       onCreated: (sid) => {
-        bannerText = "";
-        clearDetached();
-        activeId = sid || null;
+        selectSession(sid || null);
         return reload();
       },
     });
@@ -200,11 +203,10 @@ function createWorkspaceController() {
       row.append(
         mk("span", "", `${s.title} (${s.state})`),
         mkBtn(isRun ? "Select" : "Resume", "btn btn-ghost btn-sm", () => {
-          activeId = s.id;
-          clearDetached();
+          selectSession(s.id);
           pop.remove();
-          if (isRun && hostRoot?.isConnected) render(hostRoot);
-          else if (!isRun) postReload(`/api/sessions/${encodeURIComponent(s.id)}/resume`, {});
+          if (isRun) rerender();
+          else postReload(`/api/sessions/${encodeURIComponent(s.id)}/resume`, {});
         }),
       );
       pop.appendChild(row);
@@ -265,12 +267,12 @@ function createWorkspaceController() {
     detach();
     if (!active)
       return void stage.appendChild(mk("p", "ac-term-empty", "No active terminal sessions."));
-    if (active.state === "running" && detachedId === active.id) {
+    if (active.state === "running") {
       stage.append(
         mk("p", "ac-term-detached-note", detachedReason || "Detached by another tab"),
         mkBtn("Reattach", "btn btn-primary", () => {
           clearDetached();
-          if (hostRoot?.isConnected) render(hostRoot);
+          rerender();
         }),
       );
       return;
@@ -301,8 +303,7 @@ function createWorkspaceController() {
       tabs.appendChild(
         mkBtn(s.title, cls, () => {
           closeActivePopover();
-          activeId = s.id;
-          clearDetached();
+          selectSession(s.id);
           render(root);
         }),
       );
@@ -335,10 +336,6 @@ function createWorkspaceController() {
     } catch (e) {
       root.replaceChildren(mk("p", "terminal-disabled-note", errMsg(e)));
     }
-  };
-  const selectSession = (sid: string) => {
-    activeId = sid;
-    clearDetached();
   };
   return {
     mountSessions,

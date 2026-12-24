@@ -111,60 +111,64 @@ function serveTerminalFont(ctx: TerminalHttpContext, variant: string): void {
   ctx.res.end(ctx.method === "HEAD" ? undefined : bytes);
 }
 
-/** Handle GET/HEAD routes on the terminal API surface. */
-export function handleTerminalGet(ctx: TerminalHttpContext): boolean {
-  const { url, responder, runtime } = ctx;
-  const { pathname } = url;
-
-  if (pathname === "/api/harnesses") {
-    responder.sendJson(200, {
-      schemaVersion: 1,
-      harnesses: runtime.harnessRegistry.listDescriptors(),
-    });
-    return true;
-  }
-  if (pathname === "/api/harnesses/drift") {
-    responder.sendJson(200, runtime.harnessRegistry.checkDrift());
-    return true;
-  }
-  if (pathname === "/api/plugin-profiles") {
-    const projectDir = url.searchParams.get("projectDir") ?? undefined;
-    responder.sendJson(200, runtime.harnessRegistry.listPluginProfiles(projectDir));
-    return true;
-  }
-  if (pathname === "/api/terminal-profile") {
-    responder.sendJson(200, runtime.profileProvider.readTerminalProfile());
-    return true;
-  }
-  const fontMatch = /^\/api\/terminal-font\/(regular|italic|fallback)$/u.exec(pathname);
-  if (fontMatch?.[1]) {
-    serveTerminalFont(ctx, fontMatch[1]);
-    return true;
-  }
-  if (pathname === "/api/locations") {
-    const recent = runtime.sessionStore.listSessions().map((s) => s.cwd);
-    responder.sendJson(200, runtime.workspaceBrowser.getLocations(recent));
-    return true;
-  }
-  if (pathname === "/api/fs/browse") {
-    const targetPath = url.searchParams.get("path") ?? "";
-    const showHidden = url.searchParams.get("showHidden") === "1";
-    responder.sendJson(200, runtime.workspaceBrowser.browseDirectory(targetPath, { showHidden }));
-    return true;
-  }
-  if (pathname === "/api/playbooks") {
-    responder.sendJson(200, runtime.workspaceBrowser.readPlaybooks());
-    return true;
-  }
-  if (pathname === "/api/sessions") {
-    responder.sendJson(200, {
+const GET_PAYLOADS = new Map<string, (ctx: TerminalHttpContext) => unknown>([
+  [
+    "/api/harnesses",
+    ({ runtime }) => ({ schemaVersion: 1, harnesses: runtime.harnessRegistry.listDescriptors() }),
+  ],
+  ["/api/harnesses/drift", ({ runtime }) => runtime.harnessRegistry.checkDrift()],
+  [
+    "/api/plugin-profiles",
+    ({ runtime, url }) =>
+      runtime.harnessRegistry.listPluginProfiles(url.searchParams.get("projectDir") ?? undefined),
+  ],
+  ["/api/terminal-profile", ({ runtime }) => runtime.profileProvider.readTerminalProfile()],
+  [
+    "/api/locations",
+    ({ runtime }) =>
+      runtime.workspaceBrowser.getLocations(runtime.sessionStore.listSessions().map((s) => s.cwd)),
+  ],
+  [
+    "/api/fs/browse",
+    ({ runtime, url }) =>
+      runtime.workspaceBrowser.browseDirectory(url.searchParams.get("path") ?? "", {
+        showHidden: url.searchParams.get("showHidden") === "1",
+      }),
+  ],
+  ["/api/playbooks", ({ runtime }) => runtime.workspaceBrowser.readPlaybooks()],
+  [
+    "/api/sessions",
+    ({ runtime }) => ({
       schemaVersion: 1,
       tmuxSocket: runtime.sessionStore.socketName,
       ...runtime.sessionStore.listSessionsWithCounts(),
-    });
+    }),
+  ],
+]);
+
+export const SESSION_ACTION_PATH_RE =
+  /^\/api\/sessions\/([^/]+)\/(park|unpark|stop|resume|interrupt)$/u;
+
+export function isTerminalApiPath(pathname: string): boolean {
+  return (
+    GET_PAYLOADS.has(pathname) ||
+    pathname.startsWith("/api/terminal-font/") ||
+    pathname.startsWith("/api/sessions/")
+  );
+}
+
+/** Handle GET/HEAD routes on the terminal API surface. */
+export function handleTerminalGet(ctx: TerminalHttpContext): boolean {
+  const { pathname } = ctx.url;
+  const readPayload = GET_PAYLOADS.get(pathname);
+  if (readPayload) {
+    ctx.responder.sendJson(200, readPayload(ctx));
     return true;
   }
-  return false;
+  const fontMatch = /^\/api\/terminal-font\/(regular|italic|fallback)$/u.exec(pathname);
+  if (!fontMatch?.[1]) return false;
+  serveTerminalFont(ctx, fontMatch[1]);
+  return true;
 }
 
 function dispatchSessionAction(ctx: TerminalHttpContext, sessionId: string, action: string): void {
@@ -280,9 +284,7 @@ export async function handleTerminalMutation(ctx: TerminalHttpContext): Promise<
     await handleSessionById(ctx, decodeURIComponent(idMatch[1]));
     return;
   }
-  const actionMatch = /^\/api\/sessions\/([^/]+)\/(park|unpark|stop|resume|interrupt)$/u.exec(
-    pathname,
-  );
+  const actionMatch = SESSION_ACTION_PATH_RE.exec(pathname);
   if (ctx.method === "POST" && actionMatch?.[1] && actionMatch[2]) {
     dispatchSessionAction(ctx, decodeURIComponent(actionMatch[1]), actionMatch[2]);
     return;

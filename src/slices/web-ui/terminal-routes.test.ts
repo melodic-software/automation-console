@@ -67,6 +67,7 @@ function rawUpgradeStatus(
       }
     });
     socket.on("error", reject);
+    socket.on("close", () => reject(new Error("Socket closed before a status line arrived")));
   });
 }
 
@@ -216,6 +217,7 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
       drainFrames();
     });
     socket.on("error", reject);
+    socket.on("close", () => reject(new Error("Socket closed before the WS handshake completed")));
   });
 }
 
@@ -394,14 +396,13 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
   }
 });
 
-test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/cold-resume, non-zero exit capture, and implements TerminalSessionPort", async (t) => {
-  if (
-    spawnSync("tmux", ["-V"], { stdio: "ignore" }).status !== 0 ||
-    spawnSync("python3", ["--version"], { stdio: "ignore" }).status !== 0
-  ) {
-    t.skip("tmux or python3 unavailable in test environment");
-    return;
-  }
+const liveTerminalToolsMissing =
+  spawnSync("tmux", ["-V"], { stdio: "ignore" }).status !== 0 ||
+  spawnSync("python3", ["--version"], { stdio: "ignore" }).status !== 0;
+
+test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/cold-resume, non-zero exit capture, and implements TerminalSessionPort", {
+  skip: liveTerminalToolsMissing && "tmux or python3 unavailable in test environment",
+}, async () => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-term-live-"));
   const socketName = `ac-live-${process.pid}-${Date.now().toString(36)}`;
   const ledgerPath = path.join(tmpDir, "sessions.json");

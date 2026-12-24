@@ -294,14 +294,9 @@ export interface AsyncResumeRequest {
 /** Execute a verified non-deploy job rerun via client adapter or `gh run rerun`. */
 export async function executeJobRerun(
   params: JobRerunRequest & {
-    readonly rerunJob?: ((request: JobRerunRequest) => Promise<void>) | undefined;
     readonly execImpl: HilExecFileImpl;
   },
 ): Promise<void> {
-  if (params.rerunJob) {
-    await params.rerunJob(params);
-    return;
-  }
   await runBoundedGh(
     params.execImpl,
     ["run", "rerun", "--repo", params.repository, "--job", String(params.jobId)],
@@ -312,14 +307,9 @@ export async function executeJobRerun(
 /** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
 export async function executeAsyncResumeComment(
   params: AsyncResumeRequest & {
-    readonly postAsyncResume?: ((request: AsyncResumeRequest) => Promise<void>) | undefined;
     readonly execImpl: HilExecFileImpl;
   },
 ): Promise<void> {
-  if (params.postAsyncResume) {
-    await params.postAsyncResume(params);
-    return;
-  }
   await runBoundedGh(
     params.execImpl,
     [

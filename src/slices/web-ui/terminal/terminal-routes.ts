@@ -19,6 +19,8 @@ import {
 import {
   handleTerminalGet,
   handleTerminalMutation,
+  isTerminalApiPath,
+  SESSION_ACTION_PATH_RE,
   sendTerminalError,
   type TerminalDockRuntime,
   type TerminalHttpContext,
@@ -67,29 +69,12 @@ function isTerminalDockEnabled(options?: TerminalDockOptions): boolean {
   return resolveConsoleSwitches(options?.env).terminalDockEnabled;
 }
 
-function isTerminalApiPath(pathname: string): boolean {
-  return (
-    pathname === "/api/harnesses" ||
-    pathname === "/api/harnesses/drift" ||
-    pathname === "/api/plugin-profiles" ||
-    pathname === "/api/terminal-profile" ||
-    pathname.startsWith("/api/terminal-font/") ||
-    pathname === "/api/locations" ||
-    pathname === "/api/fs/browse" ||
-    pathname === "/api/playbooks" ||
-    pathname === "/api/sessions" ||
-    pathname.startsWith("/api/sessions/")
-  );
-}
-
 /** Return the allowed HTTP methods string for a terminal API pathname, or null if unmatched. */
 export function resolveTerminalAllowedMethods(pathname: string): string | null {
   if (pathname === "/api/sessions") return "GET, HEAD, POST";
   if (pathname === "/api/sessions/cleanup") return "POST";
   if (/^\/api\/sessions\/[^/]+$/u.test(pathname)) return "PATCH, DELETE";
-  if (/^\/api\/sessions\/[^/]+\/(?:park|unpark|stop|resume|interrupt)$/u.test(pathname)) {
-    return "POST";
-  }
+  if (SESSION_ACTION_PATH_RE.test(pathname)) return "POST";
   return isTerminalApiPath(pathname) ? "GET, HEAD" : null;
 }
 

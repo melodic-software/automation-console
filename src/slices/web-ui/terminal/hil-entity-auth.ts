@@ -6,11 +6,7 @@ import { type HilRouteOptions, resolveHilAccess } from "../hil-validators.ts";
 import { isBlockedRerunJobName } from "../hil-workflow-schema.ts";
 import type { createRequestResponder } from "../http-errors.ts";
 import { errorMessage } from "../terminal-shared.ts";
-import {
-  type defaultExecGh,
-  fetchGitHubJobViaGh,
-  type HilEntityClient,
-} from "./github-entity-fetch.ts";
+import type { ResolvedEntityClient } from "./github-entity-fetch.ts";
 
 const MAX_BODY_BYTES = 32 * 1024;
 type Responder = ReturnType<typeof createRequestResponder>;
@@ -21,7 +17,6 @@ interface ActionAuthContext {
   readonly csrfToken: string;
   readonly responder: Responder;
   readonly hil?: HilRouteOptions | undefined;
-  readonly entityClient?: HilEntityClient | undefined;
   readonly auditLog: AuditLogger;
 }
 
@@ -98,15 +93,13 @@ function sendAuditDenied(
 }
 
 export async function resolveAuthoritativeJob(
-  ctx: Pick<ActionAuthContext, "auditLog" | "responder" | "entityClient">,
+  ctx: Pick<ActionAuthContext, "auditLog" | "responder">,
   repository: string,
   jobId: number,
-  execImpl: typeof defaultExecGh,
+  client: ResolvedEntityClient,
 ): Promise<VerifiedJobMeta | null> {
   try {
-    const resolved = ctx.entityClient?.fetchJobDetails
-      ? await ctx.entityClient.fetchJobDetails(repository, jobId)
-      : await fetchGitHubJobViaGh(repository, jobId, execImpl);
+    const resolved = await client.fetchJobDetails(repository, jobId);
     const name = resolved.name.trim();
     const workflowPath = resolved.workflowPath?.trim() ?? "";
     if (!name || !workflowPath) {

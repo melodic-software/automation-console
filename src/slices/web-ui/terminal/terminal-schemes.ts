@@ -27,30 +27,32 @@ export interface XtermThemePalette {
 
 type RawColorScheme = Readonly<Record<string, string | undefined>>;
 
+const CAMPBELL = Object.freeze({
+  name: "Campbell",
+  background: "#0C0C0C",
+  foreground: "#CCCCCC",
+  cursorColor: "#FFFFFF",
+  selectionBackground: "#FFFFFF",
+  black: "#0C0C0C",
+  red: "#C50F1F",
+  green: "#13A10E",
+  yellow: "#C19C00",
+  blue: "#0037DA",
+  purple: "#881798",
+  cyan: "#3A96DD",
+  white: "#CCCCCC",
+  brightBlack: "#767676",
+  brightRed: "#E74856",
+  brightGreen: "#16C60C",
+  brightYellow: "#F9F1A5",
+  brightBlue: "#3B78FF",
+  brightPurple: "#B4009E",
+  brightCyan: "#61D6D6",
+  brightWhite: "#F2F2F2",
+});
+
 const BUILTIN_SCHEMES: Readonly<Record<string, RawColorScheme>> = Object.freeze({
-  campbell: Object.freeze({
-    name: "Campbell",
-    background: "#0C0C0C",
-    foreground: "#CCCCCC",
-    cursorColor: "#FFFFFF",
-    selectionBackground: "#FFFFFF",
-    black: "#0C0C0C",
-    red: "#C50F1F",
-    green: "#13A10E",
-    yellow: "#C19C00",
-    blue: "#0037DA",
-    purple: "#881798",
-    cyan: "#3A96DD",
-    white: "#CCCCCC",
-    brightBlack: "#767676",
-    brightRed: "#E74856",
-    brightGreen: "#16C60C",
-    brightYellow: "#F9F1A5",
-    brightBlue: "#3B78FF",
-    brightPurple: "#B4009E",
-    brightCyan: "#61D6D6",
-    brightWhite: "#F2F2F2",
-  }),
+  campbell: CAMPBELL,
   "one half dark": Object.freeze({
     name: "One Half Dark",
     background: "#282C34",
@@ -149,69 +151,38 @@ export function stripJsonc(text: string): string {
   return out.replace(/("(?:\\.|[^"\\])*")|,\s*(?=[}\]])/gsu, "$1");
 }
 
-const DEFAULT_PALETTE: XtermThemePalette = Object.freeze({
-  background: "#0C0C0C",
-  foreground: "#CCCCCC",
-  cursor: "#FFFFFF",
-  cursorAccent: "#0C0C0C",
-  selectionBackground: "#FFFFFF",
-  black: "#0C0C0C",
-  red: "#C50F1F",
-  green: "#13A10E",
-  yellow: "#C19C00",
-  blue: "#0037DA",
-  magenta: "#881798",
-  cyan: "#3A96DD",
-  white: "#CCCCCC",
-  brightBlack: "#767676",
-  brightRed: "#E74856",
-  brightGreen: "#16C60C",
-  brightYellow: "#F9F1A5",
-  brightBlue: "#3B78FF",
-  brightMagenta: "#B4009E",
-  brightCyan: "#61D6D6",
-  brightWhite: "#F2F2F2",
+const PALETTE_SOURCE_KEYS: Readonly<
+  Record<keyof XtermThemePalette, readonly [keyof typeof CAMPBELL, ...string[]]>
+> = Object.freeze({
+  background: ["background"],
+  foreground: ["foreground"],
+  cursor: ["cursorColor", "cursor"],
+  cursorAccent: ["background"],
+  selectionBackground: ["selectionBackground"],
+  black: ["black"],
+  red: ["red"],
+  green: ["green"],
+  yellow: ["yellow"],
+  blue: ["blue"],
+  magenta: ["purple", "magenta"],
+  cyan: ["cyan"],
+  white: ["white"],
+  brightBlack: ["brightBlack"],
+  brightRed: ["brightRed"],
+  brightGreen: ["brightGreen"],
+  brightYellow: ["brightYellow"],
+  brightBlue: ["brightBlue"],
+  brightMagenta: ["brightPurple", "brightMagenta"],
+  brightCyan: ["brightCyan"],
+  brightWhite: ["brightWhite"],
 });
 
-const PALETTE_KEY_ALIASES: ReadonlyArray<readonly [keyof XtermThemePalette, readonly string[]]> =
-  Object.freeze([
-    ["background", ["background"]],
-    ["foreground", ["foreground"]],
-    ["cursor", ["cursorColor", "cursor"]],
-    ["selectionBackground", ["selectionBackground"]],
-    ["black", ["black"]],
-    ["red", ["red"]],
-    ["green", ["green"]],
-    ["yellow", ["yellow"]],
-    ["blue", ["blue"]],
-    ["magenta", ["purple", "magenta"]],
-    ["cyan", ["cyan"]],
-    ["white", ["white"]],
-    ["brightBlack", ["brightBlack"]],
-    ["brightRed", ["brightRed"]],
-    ["brightGreen", ["brightGreen"]],
-    ["brightYellow", ["brightYellow"]],
-    ["brightBlue", ["brightBlue"]],
-    ["brightMagenta", ["brightPurple", "brightMagenta"]],
-    ["brightCyan", ["brightCyan"]],
-    ["brightWhite", ["brightWhite"]],
-  ]);
-
-function pickColor(scheme: RawColorScheme, keys: readonly string[], fallback: string): string {
-  for (const key of keys) {
-    const val = scheme[key];
-    if (typeof val === "string" && val.length > 0) return val;
-  }
-  return fallback;
-}
-
 function toXtermTheme(scheme: RawColorScheme): XtermThemePalette {
-  const out: Record<string, string> = { ...DEFAULT_PALETTE };
-  for (const [target, aliases] of PALETTE_KEY_ALIASES) {
-    out[target] = pickColor(scheme, aliases, DEFAULT_PALETTE[target]);
-  }
-  out.cursorAccent = out.background ?? DEFAULT_PALETTE.background;
-  return Object.freeze(out as unknown as XtermThemePalette);
+  const colors = Object.entries(PALETTE_SOURCE_KEYS).map(([target, keys]) => {
+    const color = keys.map((key) => scheme[key]).find((v) => typeof v === "string" && v.length > 0);
+    return [target, color ?? CAMPBELL[keys[0]]];
+  });
+  return Object.freeze(Object.fromEntries(colors) as XtermThemePalette);
 }
 
 /** Resolve a Windows Terminal scheme name or custom scheme array into an XtermThemePalette. */
@@ -234,7 +205,6 @@ export function resolveTerminalColorScheme(
     if (custom?.name) return { schemeName: custom.name.trim(), theme: toXtermTheme(custom) };
   }
   const builtin =
-    (Object.hasOwn(BUILTIN_SCHEMES, key) ? BUILTIN_SCHEMES[key] : undefined) ??
-    BUILTIN_SCHEMES.campbell;
-  return { schemeName: builtin?.name ?? "Campbell", theme: toXtermTheme(builtin ?? {}) };
+    (Object.hasOwn(BUILTIN_SCHEMES, key) ? BUILTIN_SCHEMES[key] : undefined) ?? CAMPBELL;
+  return { schemeName: builtin.name ?? CAMPBELL.name, theme: toXtermTheme(builtin) };
 }
