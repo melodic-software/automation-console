@@ -28,14 +28,11 @@ function buildRawOtlpRecord(params: {
   readonly traceId: string;
   readonly spanId: string;
   readonly name?: string;
-  readonly startMs?: number;
-  readonly endMs?: number;
-  readonly statusCode?: number;
   readonly resourceAttrs?: readonly Record<string, unknown>[];
   readonly spanAttrs: readonly Record<string, unknown>[];
 }): Record<string, unknown> {
-  const startMs = params.startMs ?? Date.parse("2026-12-18T10:00:00Z");
-  const endMs = params.endMs ?? Date.parse("2026-12-18T10:02:00Z");
+  const startMs = Date.parse("2026-12-18T10:00:00Z");
+  const endMs = Date.parse("2026-12-18T10:02:00Z");
   return {
     resourceSpans: [
       {
@@ -54,7 +51,7 @@ function buildRawOtlpRecord(params: {
                 startTimeUnixNano: String(BigInt(startMs) * 1_000_000n),
                 endTimeUnixNano: String(BigInt(endMs) * 1_000_000n),
                 attributes: params.spanAttrs,
-                status: { code: params.statusCode ?? 1 },
+                status: { code: 1 },
               },
             ],
           },
@@ -64,23 +61,86 @@ function buildRawOtlpRecord(params: {
   };
 }
 
-test("lifecycle-event with usage, costUsd, turns, maxTurns, models, and credential in dispatchMetadata rolls up into automation KPI breakdowns", () => {
-  const ctx = deriveTraceContext({ stage: "work", runId: "9801", runAttempt: 1 });
-  const lifecycleEvent = {
+type TraceContext = ReturnType<typeof deriveTraceContext>;
+
+function workSpan(
+  ctx: TraceContext,
+  runId: string,
+  attrs: readonly Record<string, unknown>[],
+  extra: {
+    readonly name?: string;
+    readonly resourceAttrs?: readonly Record<string, unknown>[];
+  } = {},
+): Record<string, unknown> {
+  return buildRawOtlpRecord({
+    traceId: ctx.traceId,
+    spanId: ctx.spanId,
+    ...extra,
+    spanAttrs: [
+      otlpStr("automation.lane", "work-implementation"),
+      otlpStr("automation.stage", "work"),
+      otlpStr("automation.run_id", runId),
+      ...attrs,
+    ],
+  });
+}
+
+function buildLifecycleEvent(params: {
+  readonly ctx: TraceContext;
+  readonly runId: string;
+  readonly eventId?: string;
+  readonly stage?: string;
+  readonly status?: "completed" | "failed";
+  readonly timestamp?: string;
+  readonly dispatchMetadata?: Record<string, unknown>;
+}): Record<string, unknown> {
+  const { ctx, runId, stage = "work", status = "completed" } = params;
+  return {
     schemaVersion: 1,
-    eventId: "lc-work-9801",
-    eventType: "stage.failed",
-    timestamp: "2026-12-18T10:05:00Z",
+    eventId: params.eventId ?? `lc-${runId}`,
+    eventType: `stage.${status}`,
+    timestamp: params.timestamp ?? "2026-12-18T10:02:00Z",
     traceparent: ctx.traceparent,
     repository: "acme/service",
-    stage: "work",
-    status: "failed",
+    stage,
+    status,
     runRef: {
-      id: "9801",
-      url: "https://github.com/acme/service/actions/runs/9801",
+      id: runId,
+      url: `https://github.com/acme/service/actions/runs/${runId}`,
       runner: "ubuntu-24.04",
       attempt: 1,
     },
+    dispatchMetadata: params.dispatchMetadata ?? { capability: "work-implementation" },
+  };
+}
+
+function workRunResult(ctx: TraceContext, runId: string): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    repository: "acme/service",
+    runId,
+    runAttempt: 1,
+    traceId: ctx.traceId,
+    spanId: ctx.spanId,
+    capability: "work-implementation",
+    stage: "work",
+    status: "pass",
+    model: "claude-sonnet-4-6",
+    usage: { inputTokens: 10_000, outputTokens: 2_000, cacheReadTokens: 0 },
+    cost: { amountUsd: 0.4, source: "api" },
+    turnsUsed: 6,
+    recordedAt: "2026-12-18T10:02:00Z",
+  };
+}
+
+test("lifecycle-event with usage, costUsd, turns, maxTurns, models, and credential in dispatchMetadata rolls up into automation KPI breakdowns", () => {
+  const ctx = deriveTraceContext({ stage: "work", runId: "9801", runAttempt: 1 });
+  const lifecycleEvent = buildLifecycleEvent({
+    ctx,
+    runId: "9801",
+    eventId: "lc-work-9801",
+    status: "failed",
+    timestamp: "2026-12-18T10:05:00Z",
     dispatchMetadata: {
       capability: "work-implementation",
       usage: {
@@ -97,7 +157,7 @@ test("lifecycle-event with usage, costUsd, turns, maxTurns, models, and credenti
       models: ["claude-sonnet-4-6"],
       credential: "CLAUDE_WORK_OAUTH_TOKEN",
     },
-  };
+  });
 
   const normalized = normalizeConsoleTelemetryRecord(lifecycleEvent);
   assert.equal(normalized.kind, "lane-outcome");
@@ -175,23 +235,13 @@ test("paired OTLP resourceSpans and metric-less lifecycle-event sharing (traceId
       otlpDouble("automation.cost_usd", 1.15),
     ],
   });
-  const lifecycleEvent = {
-    schemaVersion: 1,
+  const lifecycleEvent = buildLifecycleEvent({
+    ctx,
+    runId: "9810",
     eventId: "lc-review-9810",
-    eventType: "stage.completed",
-    timestamp: "2026-12-18T10:02:00Z",
-    traceparent: ctx.traceparent,
-    repository: "acme/service",
     stage: "pr-pipeline",
-    status: "completed",
-    runRef: {
-      id: "9810",
-      url: "https://github.com/acme/service/actions/runs/9810",
-      runner: "ubuntu-24.04",
-      attempt: 1,
-    },
     dispatchMetadata: { capability: "pull-request-review" },
-  };
+  });
 
   for (const [label, records] of [
     ["otlp before lifecycle", [otlpRecord, lifecycleEvent]],
@@ -245,23 +295,14 @@ test("paired OTLP resourceSpans and metric-less lifecycle-event sharing (runId, 
       otlpDouble("automation.cost_usd", 0.35),
     ],
   });
-  const lifecycleEvent = {
-    schemaVersion: 1,
+  const lifecycleEvent = buildLifecycleEvent({
+    ctx: lcCtx,
+    runId: "9820",
     eventId: "lc-dossier-9820",
-    eventType: "stage.failed",
-    timestamp: "2026-12-18T10:02:00Z",
-    traceparent: lcCtx.traceparent,
-    repository: "acme/service",
     stage: "dossier",
     status: "failed",
-    runRef: {
-      id: "9820",
-      url: "https://github.com/acme/service/actions/runs/9820",
-      runner: "ubuntu-24.04",
-      attempt: 1,
-    },
     dispatchMetadata: { capability: "explore" },
-  };
+  });
 
   const rollup = computeKpiRollup([otlpRecord, lifecycleEvent], {
     generatedAt: "2026-12-18T10:10:00Z",
@@ -320,19 +361,12 @@ test("standalone OTLP resourceSpans with gen_ai.usage.* attributes rolls up toke
   });
 
   const leakedCtx = deriveTraceContext({ stage: "work", runId: "9831", runAttempt: 1 });
-  const leakedCredSpan = buildRawOtlpRecord({
-    traceId: leakedCtx.traceId,
-    spanId: leakedCtx.spanId,
-    spanAttrs: [
-      otlpStr("automation.lane", "work-implementation"),
-      otlpStr("automation.stage", "work"),
-      otlpStr("automation.run_id", "9831"),
-      otlpStr("gen_ai.request.model", "unknown"),
-      otlpStr("automation.credential_ref", "sk-ant-api03-leaked-secret-value"),
-      otlpInt("gen_ai.usage.input_tokens", 500),
-      otlpInt("gen_ai.usage.output_tokens", 100),
-    ],
-  });
+  const leakedCredSpan = workSpan(leakedCtx, "9831", [
+    otlpStr("gen_ai.request.model", "unknown"),
+    otlpStr("automation.credential_ref", "sk-ant-api03-leaked-secret-value"),
+    otlpInt("gen_ai.usage.input_tokens", 500),
+    otlpInt("gen_ai.usage.output_tokens", 100),
+  ]);
 
   const rollup = computeKpiRollup([standalone, leakedCredSpan], {
     generatedAt: "2026-12-18T10:10:00Z",
@@ -356,17 +390,7 @@ test("standalone OTLP resourceSpans with gen_ai.usage.* attributes rolls up toke
 test("a trace with both model fields counts under the model that answered, and an older trace under the requested one", () => {
   const span = (runId: string, modelAttrs: readonly Record<string, unknown>[]) => {
     const ctx = deriveTraceContext({ stage: "work", runId, runAttempt: 1 });
-    return buildRawOtlpRecord({
-      traceId: ctx.traceId,
-      spanId: ctx.spanId,
-      spanAttrs: [
-        otlpStr("automation.lane", "work-implementation"),
-        otlpStr("automation.stage", "work"),
-        otlpStr("automation.run_id", runId),
-        ...modelAttrs,
-        otlpDouble("automation.cost_usd", 0.5),
-      ],
-    });
+    return workSpan(ctx, runId, [...modelAttrs, otlpDouble("automation.cost_usd", 0.5)]);
   };
   const rollup = computeKpiRollup(
     [
@@ -386,37 +410,14 @@ test("a trace with both model fields counts under the model that answered, and a
 
 test("parseTelemetryArtifactZip backfills missing costUsd from rollup.jsonl without double-counting when spans or outcomes already carry cost", () => {
   const ctx1 = deriveTraceContext({ stage: "work", runId: "9840", runAttempt: 1 });
-  const spanWithoutCost = buildRawOtlpRecord({
-    traceId: ctx1.traceId,
-    spanId: ctx1.spanId,
-    spanAttrs: [
-      otlpStr("automation.lane", "work-implementation"),
-      otlpStr("automation.stage", "work"),
-      otlpStr("automation.run_id", "9840"),
-      otlpInt("automation.run_attempt", 1),
-      otlpStr("gen_ai.request.model", "claude-sonnet-4-6"),
-      otlpInt("gen_ai.usage.input_tokens", 7_000),
-      otlpInt("gen_ai.usage.output_tokens", 1_400),
-      otlpInt("automation.turns_used", 4),
-    ],
-  });
-  const metriclessLifecycle = {
-    schemaVersion: 1,
-    eventId: "lc-9840",
-    eventType: "stage.completed",
-    timestamp: "2026-12-18T10:02:00Z",
-    traceparent: ctx1.traceparent,
-    repository: "acme/service",
-    stage: "work",
-    status: "completed",
-    runRef: {
-      id: "9840",
-      url: "https://github.com/acme/service/actions/runs/9840",
-      runner: "ubuntu-24.04",
-      attempt: 1,
-    },
-    dispatchMetadata: { capability: "work-implementation" },
-  };
+  const spanWithoutCost = workSpan(ctx1, "9840", [
+    otlpInt("automation.run_attempt", 1),
+    otlpStr("gen_ai.request.model", "claude-sonnet-4-6"),
+    otlpInt("gen_ai.usage.input_tokens", 7_000),
+    otlpInt("gen_ai.usage.output_tokens", 1_400),
+    otlpInt("automation.turns_used", 4),
+  ]);
+  const metriclessLifecycle = buildLifecycleEvent({ ctx: ctx1, runId: "9840" });
   const rollupJsonl = {
     schemaVersion: 1,
     kind: "kpi-rollup",
@@ -430,22 +431,20 @@ test("parseTelemetryArtifactZip backfills missing costUsd from rollup.jsonl with
     },
   };
 
-  const zipWithoutSpanCost = buildTestZip([
-    {
-      name: "telemetry.jsonl",
-      content: `${JSON.stringify(spanWithoutCost)}\n${JSON.stringify(metriclessLifecycle)}\n`,
-    },
-    {
-      name: "rollup.jsonl",
-      content: `${JSON.stringify(rollupJsonl)}\n`,
-    },
-  ]);
+  const parseArtifact = (...records: unknown[]) =>
+    parseTelemetryArtifactZip(
+      buildTestZip([
+        {
+          name: "telemetry.jsonl",
+          content: records.map((record) => `${JSON.stringify(record)}\n`).join(""),
+        },
+        { name: "rollup.jsonl", content: `${JSON.stringify(rollupJsonl)}\n` },
+      ]),
+      { name: "automation-telemetry-work-9840-1", workflow_run: { id: 9840, run_attempt: 1 } },
+      "acme/service",
+    );
 
-  const parsed1 = parseTelemetryArtifactZip(
-    zipWithoutSpanCost,
-    { name: "automation-telemetry-work-9840-1", workflow_run: { id: 9840, run_attempt: 1 } },
-    "acme/service",
-  );
+  const parsed1 = parseArtifact(spanWithoutCost, metriclessLifecycle);
   assert.ok(parsed1.spanRunIds.includes("9840:1"));
   const rollup1 = computeKpiRollup(parsed1.records, { generatedAt: "2026-12-18T10:10:00Z" });
   assert.equal(rollup1.workflowSkipRepeat.totalRuns, 1);
@@ -454,55 +453,19 @@ test("parseTelemetryArtifactZip backfills missing costUsd from rollup.jsonl with
   assert.equal(rollup1.tokenUsage.totalCostUsd, 0.44);
   assert.deepEqual(rollup1.spendByModel["claude-sonnet-4-6"], { costUsd: 0.44, runs: 1 });
 
-  const spanWithCost = buildRawOtlpRecord({
-    traceId: ctx1.traceId,
-    spanId: ctx1.spanId,
-    spanAttrs: [
-      otlpStr("automation.lane", "work-implementation"),
-      otlpStr("automation.stage", "work"),
-      otlpStr("automation.run_id", "9840"),
-      otlpInt("automation.run_attempt", 1),
-      otlpStr("gen_ai.request.model", "claude-sonnet-4-6"),
-      otlpInt("gen_ai.usage.input_tokens", 7_000),
-      otlpInt("gen_ai.usage.output_tokens", 1_400),
-      otlpDouble("automation.cost_usd", 0.44),
-    ],
-  });
-  const zipWithSpanCost = buildTestZip([
-    {
-      name: "telemetry.jsonl",
-      content: `${JSON.stringify(spanWithCost)}\n${JSON.stringify(metriclessLifecycle)}\n`,
-    },
-    {
-      name: "rollup.jsonl",
-      content: `${JSON.stringify(rollupJsonl)}\n`,
-    },
+  const spanWithCost = workSpan(ctx1, "9840", [
+    otlpInt("automation.run_attempt", 1),
+    otlpStr("gen_ai.request.model", "claude-sonnet-4-6"),
+    otlpInt("gen_ai.usage.input_tokens", 7_000),
+    otlpInt("gen_ai.usage.output_tokens", 1_400),
+    otlpDouble("automation.cost_usd", 0.44),
   ]);
-
-  const parsed2 = parseTelemetryArtifactZip(
-    zipWithSpanCost,
-    { name: "automation-telemetry-work-9840-1", workflow_run: { id: 9840, run_attempt: 1 } },
-    "acme/service",
-  );
+  const parsed2 = parseArtifact(spanWithCost, metriclessLifecycle);
   const rollup2 = computeKpiRollup(parsed2.records, { generatedAt: "2026-12-18T10:10:00Z" });
   assert.equal(rollup2.workflowSkipRepeat.totalRuns, 1);
   assert.equal(rollup2.tokenUsage.totalCostUsd, 0.44);
 
-  const zipSpanOnlyWithRollup = buildTestZip([
-    {
-      name: "telemetry.jsonl",
-      content: `${JSON.stringify(spanWithoutCost)}\n`,
-    },
-    {
-      name: "rollup.jsonl",
-      content: `${JSON.stringify(rollupJsonl)}\n`,
-    },
-  ]);
-  const parsed3 = parseTelemetryArtifactZip(
-    zipSpanOnlyWithRollup,
-    { name: "automation-telemetry-work-9840-1", workflow_run: { id: 9840, run_attempt: 1 } },
-    "acme/service",
-  );
+  const parsed3 = parseArtifact(spanWithoutCost);
   const rollup3 = computeKpiRollup(parsed3.records, { generatedAt: "2026-12-18T10:10:00Z" });
   assert.equal(rollup3.workflowSkipRepeat.totalRuns, 1);
   assert.equal(rollup3.tokenUsage.totalInputTokens, 7_000);
@@ -511,23 +474,16 @@ test("parseTelemetryArtifactZip backfills missing costUsd from rollup.jsonl with
 
 test("cached metric-less lane-outcome + OTLP resourceSpans preserves turns/maxTurns, and synthetic fallback spans never pollute models or double-count runs", () => {
   const ctx = deriveTraceContext({ stage: "work", runId: "9850", runAttempt: 1 });
-  const cachedSpan = buildRawOtlpRecord({
-    traceId: ctx.traceId,
-    spanId: ctx.spanId,
-    spanAttrs: [
-      otlpStr("automation.lane", "work-implementation"),
-      otlpStr("automation.stage", "work"),
-      otlpStr("automation.run_id", "9850"),
-      otlpInt("automation.run_attempt", 1),
-      otlpStr("gen_ai.request.model", "claude-sonnet-4-6"),
-      otlpStr("automation.credential_ref", "CLAUDE_WORK_KEY"),
-      otlpInt("gen_ai.usage.input_tokens", 15_000),
-      otlpInt("gen_ai.usage.output_tokens", 3_000),
-      otlpInt("automation.turns_used", 14),
-      otlpInt("automation.max_turns", 35),
-      otlpDouble("automation.cost_usd", 0.52),
-    ],
-  });
+  const cachedSpan = workSpan(ctx, "9850", [
+    otlpInt("automation.run_attempt", 1),
+    otlpStr("gen_ai.request.model", "claude-sonnet-4-6"),
+    otlpStr("automation.credential_ref", "CLAUDE_WORK_KEY"),
+    otlpInt("gen_ai.usage.input_tokens", 15_000),
+    otlpInt("gen_ai.usage.output_tokens", 3_000),
+    otlpInt("automation.turns_used", 14),
+    otlpInt("automation.max_turns", 35),
+    otlpDouble("automation.cost_usd", 0.52),
+  ]);
   const cachedOutcome = {
     schemaVersion: 1,
     kind: "lane-outcome",
@@ -607,54 +563,16 @@ test("cached metric-less lane-outcome + OTLP resourceSpans preserves turns/maxTu
 
 test("offline computeKpiRollup with paired resourceSpans, metric-less lifecycle-event, and run-result never double-counts tokens or cost", () => {
   const ctx = deriveTraceContext({ stage: "work", runId: "9860", runAttempt: 1 });
-  const span = buildRawOtlpRecord({
-    traceId: ctx.traceId,
-    spanId: ctx.spanId,
-    spanAttrs: [
-      otlpStr("automation.lane", "work-implementation"),
-      otlpStr("automation.stage", "work"),
-      otlpStr("automation.run_id", "9860"),
-      otlpInt("automation.run_attempt", 1),
-      otlpStr("gen_ai.request.model", "claude-sonnet-4-6"),
-      otlpStr("automation.credential_ref", "CLAUDE_WORK_KEY"),
-      otlpInt("gen_ai.usage.input_tokens", 10_000),
-      otlpInt("gen_ai.usage.output_tokens", 2_000),
-      otlpDouble("automation.cost_usd", 0.4),
-    ],
-  });
-  const metriclessLifecycle = {
-    schemaVersion: 1,
-    eventId: "lc-9860",
-    eventType: "stage.completed",
-    timestamp: "2026-12-18T10:02:00Z",
-    traceparent: ctx.traceparent,
-    repository: "acme/service",
-    stage: "work",
-    status: "completed",
-    runRef: {
-      id: "9860",
-      url: "https://github.com/acme/service/actions/runs/9860",
-      runner: "ubuntu-24.04",
-      attempt: 1,
-    },
-    dispatchMetadata: { capability: "work-implementation" },
-  };
-  const runResult = {
-    schemaVersion: 1,
-    repository: "acme/service",
-    runId: "9860",
-    runAttempt: 1,
-    traceId: ctx.traceId,
-    spanId: ctx.spanId,
-    capability: "work-implementation",
-    stage: "work",
-    status: "pass",
-    model: "claude-sonnet-4-6",
-    usage: { inputTokens: 10_000, outputTokens: 2_000, cacheReadTokens: 0 },
-    cost: { amountUsd: 0.4, source: "api" },
-    turnsUsed: 6,
-    recordedAt: "2026-12-18T10:02:00Z",
-  };
+  const span = workSpan(ctx, "9860", [
+    otlpInt("automation.run_attempt", 1),
+    otlpStr("gen_ai.request.model", "claude-sonnet-4-6"),
+    otlpStr("automation.credential_ref", "CLAUDE_WORK_KEY"),
+    otlpInt("gen_ai.usage.input_tokens", 10_000),
+    otlpInt("gen_ai.usage.output_tokens", 2_000),
+    otlpDouble("automation.cost_usd", 0.4),
+  ]);
+  const metriclessLifecycle = buildLifecycleEvent({ ctx, runId: "9860" });
+  const runResult = workRunResult(ctx, "9860");
 
   const rollup = computeKpiRollup([metriclessLifecycle, runResult, span], {
     generatedAt: "2026-12-18T10:10:00Z",
@@ -671,21 +589,9 @@ test("offline computeKpiRollup with paired resourceSpans, metric-less lifecycle-
 
 test("paired metric-bearing lifecycle-event and run-result sharing (traceId, spanId) merge without double-counting", () => {
   const ctx = deriveTraceContext({ stage: "work", runId: "9870", runAttempt: 1 });
-  const metricLifecycle = {
-    schemaVersion: 1,
-    eventId: "lc-9870",
-    eventType: "stage.completed",
-    timestamp: "2026-12-18T10:02:00Z",
-    traceparent: ctx.traceparent,
-    repository: "acme/service",
-    stage: "work",
-    status: "completed",
-    runRef: {
-      id: "9870",
-      url: "https://github.com/acme/service/actions/runs/9870",
-      runner: "ubuntu-24.04",
-      attempt: 1,
-    },
+  const metricLifecycle = buildLifecycleEvent({
+    ctx,
+    runId: "9870",
     dispatchMetadata: {
       capability: "work-implementation",
       usage: { inputTokens: 10_000, outputTokens: 2_000, cacheReadTokens: 0 },
@@ -694,23 +600,8 @@ test("paired metric-bearing lifecycle-event and run-result sharing (traceId, spa
       models: ["claude-sonnet-4-6"],
       credential: "CLAUDE_WORK_KEY",
     },
-  };
-  const runResult = {
-    schemaVersion: 1,
-    repository: "acme/service",
-    runId: "9870",
-    runAttempt: 1,
-    traceId: ctx.traceId,
-    spanId: ctx.spanId,
-    capability: "work-implementation",
-    stage: "work",
-    status: "pass",
-    model: "claude-sonnet-4-6",
-    usage: { inputTokens: 10_000, outputTokens: 2_000, cacheReadTokens: 0 },
-    cost: { amountUsd: 0.4, source: "api" },
-    turnsUsed: 6,
-    recordedAt: "2026-12-18T10:02:00Z",
-  };
+  });
+  const runResult = workRunResult(ctx, "9870");
 
   const rollup = computeKpiRollup([metricLifecycle, runResult], {
     generatedAt: "2026-12-18T10:10:00Z",
@@ -724,51 +615,33 @@ test("paired metric-bearing lifecycle-event and run-result sharing (traceId, spa
 test("exact-span enrichment excludes that outcome from absorbing a second distinct span on the same run/lane", () => {
   const ctx1 = deriveTraceContext({ stage: "work", runId: "9880", runAttempt: 1 });
   const ctx2 = deriveTraceContext({ stage: "work", runId: "9880", runAttempt: 2 });
-  const lifecycle = {
-    schemaVersion: 1,
-    eventId: "lc-9880",
-    eventType: "stage.completed",
-    timestamp: "2026-12-18T10:02:00Z",
-    traceparent: ctx1.traceparent,
-    repository: "acme/service",
-    stage: "work",
-    status: "completed",
-    runRef: {
-      id: "9880",
-      url: "https://github.com/acme/service/actions/runs/9880",
-      runner: "ubuntu-24.04",
-      attempt: 1,
+  const lifecycle = buildLifecycleEvent({ ctx: ctx1, runId: "9880" });
+  const span1 = workSpan(
+    ctx1,
+    "9880",
+    [
+      otlpInt("automation.run_attempt", 1),
+      otlpInt("gen_ai.usage.input_tokens", 10_000),
+      otlpDouble("automation.cost_usd", 0.4),
+    ],
+    {
+      name: "automation.work.1",
+      resourceAttrs: [otlpStr("automation.repository", "acme/service")],
     },
-    dispatchMetadata: { capability: "work-implementation" },
-  };
-  const span1 = buildRawOtlpRecord({
-    traceId: ctx1.traceId,
-    spanId: ctx1.spanId,
-    name: "automation.work.1",
-    resourceAttrs: [otlpStr("automation.repository", "acme/service")],
-    spanAttrs: [
-      otlpStr("automation.lane", "work-implementation"),
-      otlpStr("automation.stage", "work"),
-      otlpStr("automation.run_id", "9880"),
+  );
+  const span2 = workSpan(
+    ctx2,
+    "9880",
+    [
       otlpInt("automation.run_attempt", 1),
       otlpInt("gen_ai.usage.input_tokens", 10_000),
       otlpDouble("automation.cost_usd", 0.4),
     ],
-  });
-  const span2 = buildRawOtlpRecord({
-    traceId: ctx2.traceId,
-    spanId: ctx2.spanId,
-    name: "automation.work.2",
-    resourceAttrs: [otlpStr("automation.repository", "acme/service")],
-    spanAttrs: [
-      otlpStr("automation.lane", "work-implementation"),
-      otlpStr("automation.stage", "work"),
-      otlpStr("automation.run_id", "9880"),
-      otlpInt("automation.run_attempt", 1),
-      otlpInt("gen_ai.usage.input_tokens", 10_000),
-      otlpDouble("automation.cost_usd", 0.4),
-    ],
-  });
+    {
+      name: "automation.work.2",
+      resourceAttrs: [otlpStr("automation.repository", "acme/service")],
+    },
+  );
 
   const rollup = computeKpiRollup([lifecycle, span1, span2], {
     generatedAt: "2026-12-18T10:10:00Z",
