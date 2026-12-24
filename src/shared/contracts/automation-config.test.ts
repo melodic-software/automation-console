@@ -176,6 +176,24 @@ test("loadAutomationConfig never repeats a value that was put where a secret nam
   }
 });
 
+test("loadAutomationConfig never repeats a value that was put under secrets", () => {
+  const pasted = "pasted-value";
+  const hidden = "found a value that is hidden because it may be a secret";
+  for (const [at, secrets] of [
+    ["secrets", pasted],
+    ["secrets.provider", { provider: pasted }],
+    ["secrets.credentialModes", { credentialModes: pasted }],
+    ["secrets.credentialModes.openai", { credentialModes: { openai: pasted } }],
+    ["secrets.command", { command: pasted }],
+    ["secrets.envMapping", { envMapping: pasted }],
+  ] as const) {
+    const reported = readRejections(() => loadAutomationConfig({ schemaVersion: 1, secrets }));
+    assert.equal(reported.length, 1, at);
+    assert.ok(reported[0]?.startsWith(`${at}: Expected `), reported[0]);
+    assert.ok(reported[0]?.includes(`, ${hidden}. Fix: `), reported[0]);
+  }
+});
+
 test("loadAutomationConfig words the ratchet rules that the shared loader does not judge", () => {
   const ratchets = { maxParams: 0, maxWorkflowInputsByFile: { "a.yml": 3 } };
   assert.deepEqual(

@@ -20,7 +20,6 @@ interface Location {
   readonly path: SchemaPath;
 }
 
-export const SECRET_NAMES_KEY = "envSecretRefs";
 const ANNOTATIONS = new Set(["$schema", "$id", "$defs", "title", "description", "default", "then"]);
 const RFC3339_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/u;
 const FORMATS: Readonly<
@@ -61,11 +60,14 @@ function hasType(value: unknown, type: string): boolean {
   return typeof value === type;
 }
 
+export const mayHoldSecret = (path: SchemaPath): boolean =>
+  path[0] === "secrets" || path.includes("envSecretRefs");
+
 function describeFound(value: unknown, path: SchemaPath): string {
   if (Array.isArray(value)) return `a list with ${value.length} item(s)`;
   if (isPlainObject(value)) return `an object with ${Object.keys(value).length} key(s)`;
   if (value === undefined) return "nothing";
-  return path.includes(SECRET_NAMES_KEY)
+  return mayHoldSecret(path)
     ? "a value that is hidden because it may be a secret"
     : JSON.stringify(value);
 }
