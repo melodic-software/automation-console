@@ -83,7 +83,6 @@ def spawn_tmux_pty(args: argparse.Namespace) -> tuple[int, int]:
             "-L",
             args.socket,
             "attach-session",
-            "-d",
             "-t",
             args.session,
         ]

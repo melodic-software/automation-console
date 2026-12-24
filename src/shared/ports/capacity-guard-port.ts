@@ -29,6 +29,7 @@ export interface PlacementInput {
   readonly repository: string;
   readonly repoVisibility: PlacementRepoVisibility;
   readonly preferredLane?: "local" | "cloud-actions" | "auto";
+  readonly sessionCategory?: "interactive-shell" | "autonomous-agent";
   readonly estimatedRamBytes?: number;
   readonly allowMeteredCloudBilling?: boolean;
 }

@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
@@ -220,6 +222,30 @@ function formatStartupOutput(
     : formatSchemaJson(payload, { ndjson: opts.ndjson });
 }
 
+function buildTerminalDockOptions(opts: StartLiveMonitorServerOptions) {
+  const homeDir = os.homedir();
+  const repoRoots: string[] = [];
+  if (opts.reposRoot?.trim()) repoRoots.push(opts.reposRoot.trim());
+  if (opts.org?.trim()) {
+    const orgDir = path.join(homeDir, "repos", "github.com", opts.org.trim());
+    if (existsSync(orgDir) && !repoRoots.includes(orgDir)) repoRoots.push(orgDir);
+  }
+  const envPlugins = process.env.AUTOMATION_CONSOLE_PLUGINS_ROOT?.trim() || "";
+  const defaultPlugins = repoRoots
+    .map((root) => path.join(root, "plugins"))
+    .find((candidate) => existsSync(candidate));
+  const pluginsRoot = envPlugins || defaultPlugins;
+  return {
+    env: process.env,
+    ...(opts.reposRoot?.trim() ? { defaultCwd: opts.reposRoot.trim() } : {}),
+    workspaceOptions: {
+      configDir: path.join(homeDir, ".config", "automation-console"),
+      ...(repoRoots.length > 0 ? { repoRoots } : {}),
+    },
+    ...(pluginsRoot ? { harnessOptions: { pluginsRoot } } : {}),
+  };
+}
+
 export async function startLiveMonitorServer(
   opts: StartLiveMonitorServerOptions,
 ): Promise<CliCommandResult> {
@@ -267,6 +293,7 @@ export async function startLiveMonitorServer(
       },
       fetchRunJobs: daemon.fetchRunJobs,
       otlpIngest: { env: process.env, spoolPath: defaultOtlpSpoolPath },
+      terminal: buildTerminalDockOptions(opts),
       ...buildLiveServerExtensions({ ...opts, hilMutationClient, webBaseUrl }),
     });
   } catch (error) {

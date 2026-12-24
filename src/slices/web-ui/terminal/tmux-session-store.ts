@@ -135,16 +135,23 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     return bounded;
   }
 
-  function enforceCapacityPreflight(input: SpawnManagedSessionInput, cwd: string): void {
-    const runningCount = listSessions().filter((s) => s.state === "running").length;
+  function enforceCapacityPreflight(
+    input: SpawnManagedSessionInput,
+    cwd: string,
+    harnessId: string,
+  ): void {
+    const runningAgents = listSessions().filter(
+      (s) => s.state === "running" && s.harnessId !== "shell",
+    ).length;
     const snapshot = options.readCapacitySnapshot
-      ? options.readCapacitySnapshot(runningCount, cwd)
-      : probeHostCapacitySnapshot(cwd, runningCount);
+      ? options.readCapacitySnapshot(runningAgents, cwd)
+      : probeHostCapacitySnapshot(cwd, runningAgents);
     const evalRes = capacityGuard.evaluateSingle(snapshot, {
       itemId: input.itemId || "local-terminal",
       repository: input.repo || "local",
       repoVisibility: input.repoVisibility ?? "private",
       preferredLane: input.preferredLane ?? "local",
+      sessionCategory: harnessId === "shell" ? "interactive-shell" : "autonomous-agent",
       ...(input.allowMeteredCloudBilling === undefined
         ? {}
         : { allowMeteredCloudBilling: input.allowMeteredCloudBilling }),
@@ -167,7 +174,7 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
       profileId,
       cwd,
     });
-    enforceCapacityPreflight(input, cwd);
+    enforceCapacityPreflight(input, cwd, adapter.id);
 
     const record = buildInitialSessionRecord({
       input,
@@ -277,7 +284,7 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
       cwd,
     });
     const resumeArgv = adapter.buildColdResumeArgv({ ...rec, profileArgs });
-    enforceCapacityPreflight({ repo: rec.repo, itemId: rec.itemId }, cwd);
+    enforceCapacityPreflight({ repo: rec.repo, itemId: rec.itemId }, cwd, rec.harnessId);
     if (current.state === "exited") {
       captureSnapshot(id);
       killTmuxSession(rec.tmuxName);

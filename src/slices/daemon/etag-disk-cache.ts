@@ -35,7 +35,7 @@ function parseEtagDiskEntry(
   item: Record<string, unknown>,
   now: number,
   entryTtlMs: number,
-): readonly [string, EtagCacheEntry] | null {
+): { readonly pair: readonly [string, EtagCacheEntry]; readonly stampedLegacy: boolean } | null {
   if (
     typeof item?.url !== "string" ||
     typeof item.etag !== "string" ||
@@ -44,21 +44,23 @@ function parseEtagDiskEntry(
   ) {
     return null;
   }
-  const savedAtMs =
-    typeof item.savedAtMs === "number" && Number.isFinite(item.savedAtMs) && item.savedAtMs > 0
-      ? item.savedAtMs
-      : undefined;
+  const hasSavedAt =
+    typeof item.savedAtMs === "number" && Number.isFinite(item.savedAtMs) && item.savedAtMs > 0;
+  const savedAtMs = hasSavedAt ? (item.savedAtMs as number) : now;
   if (isStaleEtagEntry(savedAtMs, now, entryTtlMs)) return null;
-  return [
-    item.url,
-    Object.freeze({
-      etag: item.etag,
-      body: item.body,
-      bytes: etagEntryBytes(item.url, item.etag, item.body),
-      hasNextPage: typeof item.hasNextPage === "boolean" && item.hasNextPage,
-      ...(savedAtMs === undefined ? {} : { savedAtMs }),
-    }),
-  ];
+  return {
+    stampedLegacy: !hasSavedAt,
+    pair: [
+      item.url,
+      Object.freeze({
+        etag: item.etag,
+        body: item.body,
+        bytes: etagEntryBytes(item.url, item.etag, item.body),
+        hasNextPage: typeof item.hasNextPage === "boolean" && item.hasNextPage,
+        savedAtMs,
+      }),
+    ],
+  };
 }
 
 function loadEtagDiskCache(
@@ -66,23 +68,31 @@ function loadEtagDiskCache(
   now: number,
   entryTtlMs: number,
   onWarning?: (repository: string, message: string) => void,
-): readonly (readonly [string, EtagCacheEntry])[] {
-  if (!existsSync(filePath)) return [];
+): {
+  readonly entries: readonly (readonly [string, EtagCacheEntry])[];
+  readonly stampedLegacy: boolean;
+} {
+  if (!existsSync(filePath)) return { entries: [], stampedLegacy: false };
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(filePath, "utf8"));
   } catch (error) {
     onWarning?.("*", `ETag disk cache read failed: ${describeUnreadableCache(filePath, error)}`);
-    return [];
+    return { entries: [], stampedLegacy: false };
   }
   const raw = parsed as { schemaVersion?: unknown; entries?: unknown };
-  if (raw?.schemaVersion !== 1 || !Array.isArray(raw.entries)) return [];
-  const out: (readonly [string, EtagCacheEntry])[] = [];
-  for (const item of raw.entries as Record<string, unknown>[]) {
-    const entry = parseEtagDiskEntry(item, now, entryTtlMs);
-    if (entry) out.push(entry);
+  if (raw?.schemaVersion !== 1 || !Array.isArray(raw.entries)) {
+    return { entries: [], stampedLegacy: false };
   }
-  return out;
+  const out: (readonly [string, EtagCacheEntry])[] = [];
+  let stampedLegacy = false;
+  for (const item of raw.entries as Record<string, unknown>[]) {
+    const parsedEntry = parseEtagDiskEntry(item, now, entryTtlMs);
+    if (!parsedEntry) continue;
+    if (parsedEntry.stampedLegacy) stampedLegacy = true;
+    out.push(parsedEntry.pair);
+  }
+  return { entries: out, stampedLegacy };
 }
 
 function saveEtagDiskCache(
@@ -135,9 +145,11 @@ export function createEtagDiskStore(
   return Object.freeze({
     hydrate(cache: BoundedLruCache<string, EtagCacheEntry>): void {
       if (filePath === null) return;
-      for (const [url, entry] of loadEtagDiskCache(filePath, nowMs(), entryTtlMs, opts.onWarning)) {
+      const loaded = loadEtagDiskCache(filePath, nowMs(), entryTtlMs, opts.onWarning);
+      for (const [url, entry] of loaded.entries) {
         cache.set(url, entry, entry.bytes);
       }
+      if (loaded.stampedLegacy) dirty = true;
     },
     markDirty(): void {
       dirty = true;

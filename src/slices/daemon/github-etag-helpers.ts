@@ -5,7 +5,7 @@ import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
 import { type RateLimitTracker, resolveQuotaPool } from "./rate-limit-tracker.ts";
 
 const DEFAULT_MAX_ETAG_CACHE_ENTRIES = 4096;
-const DEFAULT_MAX_ETAG_CACHE_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_ETAG_CACHE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_NEGATIVE_404_TTL_MS = 3_600_000;
 const MAX_NEGATIVE_404_ENTRIES = 4096;
 
