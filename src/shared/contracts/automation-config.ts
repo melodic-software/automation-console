@@ -2,6 +2,7 @@ import {
   ConfigValidationError,
   DEFAULT_CONFIG_PATH,
   loadConfig,
+  type Rejection,
   type ResolvedAutomationConfig,
 } from "#automation-config/configuration";
 import automationSchema from "#schemas/automation" with { type: "json" };
@@ -53,6 +54,32 @@ function omitKeys(raw: unknown, paths: readonly SchemaPath[]): unknown {
 const findConfigViolations = (raw: unknown): readonly SchemaViolation[] =>
   findSchemaViolations(raw, automationSchema, AUTOMATION_SCHEMA_FILES);
 
+function findLoaderRejections(raw: unknown, sourcePath: string): readonly Rejection[] {
+  try {
+    loadConfig({ raw, sourcePath });
+    return [];
+  } catch (error) {
+    return error instanceof ConfigValidationError ? error.rejections : [];
+  }
+}
+
+const isWithin = (inner: string, outer: string): boolean =>
+  inner === outer || inner.startsWith(`${outer}.`) || inner.startsWith(`${outer}[`);
+
+function toRejection(
+  violation: SchemaViolation,
+  loaderRejections: readonly Rejection[],
+): Rejection {
+  const { kind, message } = violation;
+  const judged = formatPath(
+    kind === "broken-combination" ? violation.path.slice(0, -1) : violation.path,
+  );
+  const advice = loaderRejections.find(
+    ({ path }) => isWithin(path, judged) || isWithin(judged, path),
+  );
+  return { ...(advice ?? { path: formatPath(violation.path), message }), code: kind };
+}
+
 export function loadAutomationConfig(
   raw: unknown,
   sourcePath: string = DEFAULT_CONFIG_PATH,
@@ -64,9 +91,13 @@ export function loadAutomationConfig(
   );
   const broken = findConfigViolations(known);
   if (broken.length > 0) {
-    throw new ConfigValidationError(
-      broken.map(({ path, kind, message }) => ({ path: formatPath(path), message, code: kind })),
+    const loaderRejections = findLoaderRejections(known, sourcePath);
+    const byText = new Map(
+      broken
+        .map((violation) => toRejection(violation, loaderRejections))
+        .map((rejection) => [`${rejection.path}: ${rejection.message}`, rejection]),
     );
+    throw new ConfigValidationError([...byText.values()]);
   }
   return loadConfig({ raw: known, sourcePath });
 }

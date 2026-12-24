@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { loadConfig } from "#automation-config/configuration";
+
 import { isPlainObject } from "../guards.ts";
 import {
   AUTOMATION_SCHEMA_FILES,
@@ -87,8 +89,53 @@ test("loadAutomationConfig reads checks.tools as a list and rejects a map of boo
   );
 });
 
+function readRejections(run: () => unknown): string[] {
+  try {
+    run();
+    return [];
+  } catch (error) {
+    assert.ok(error instanceof ConfigValidationError);
+    return error.rejections.map(({ path: at, message }) => `${at}: ${message}`);
+  }
+}
+
+test("loadAutomationConfig reports a broken setting in the words of the shared loader", () => {
+  const knip = (value: unknown) => ({ checks: { staticAnalysis: { tools: { knip: value } } } });
+  for (const [at, config] of [
+    ["checks.affectedTestCommand", { checks: { affectedTestCommand: " " } }],
+    ["compute.agentRunner", { compute: { agentRunner: "A B" } }],
+    ["pipeline.stageOrder[1]", { pipeline: { stageOrder: ["checks", "checks"] } }],
+    ["checks.runChecks.typos.reason", { checks: { runChecks: { typos: OFF_WITHOUT_LINK } } }],
+    ["checks.staticAnalysis.tools.knip.reason", knip({ ...OFF, enabled: true })],
+    ["checks.staticAnalysis.tools.knip.exclude", knip({ exclude: [{ glob: " ", reason: "a" }] })],
+  ] as const) {
+    const raw = { schemaVersion: 1, ...config };
+    const reported = readRejections(() => loadAutomationConfig(raw));
+    assert.deepEqual(
+      reported,
+      readRejections(() => loadConfig({ raw, sourcePath: DEFAULT_CONFIG_PATH })),
+    );
+    assert.deepEqual(
+      reported.map((line) => line.split(": ", 1)[0]),
+      [at],
+    );
+  }
+});
+
+test("loadAutomationConfig words the ratchet rules that the shared loader does not judge", () => {
+  const ratchets = { maxParams: 0, maxWorkflowInputsByFile: { "a.yml": 3 } };
+  assert.deepEqual(
+    readRejections(() => loadAutomationConfig({ schemaVersion: 1, checks: { ratchets } })),
+    [
+      "checks.ratchets.maxParams: Expected a number of 1 or more, found 0. Fix: write it in that form. Not a fix: deleting it, or loosening the schema",
+      'checks.ratchets.maxWorkflowInputsByFile.a.yml: Expected the path of a workflow file, such as .github/workflows/release.yml, found "a.yml". Fix: write it in that form. Not a fix: deleting it, or loosening the schema',
+    ],
+  );
+});
+
 const LINK = "https://example.invalid/evidence";
 const OFF = { enabled: false, reason: `outside-limit: another step runs it: ${LINK}` };
+const OFF_WITHOUT_LINK = { ...OFF, reason: "outside-limit: no link" };
 const asCheck = (value: unknown) => ({
   schemaVersion: 1,
   checks: { runChecks: { typos: value } },
@@ -115,7 +162,7 @@ test("loadAutomationConfig rejects a check that is off in any other form", () =>
       { ...OFF, enabled: true },
       { reason: OFF.reason },
       { ...OFF, reason: `too-slow: it takes long: ${LINK}` },
-      { ...OFF, reason: "outside-limit: no link" },
+      OFF_WITHOUT_LINK,
     ].flatMap((value) => [asCheck(value), asTool(value)]),
   ]) {
     assert.throws(
