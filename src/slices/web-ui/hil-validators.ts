@@ -1,12 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { trimTrailingSlashes } from "../../shared/guards.ts";
-import {
-  resolveLifecycleStage,
-  resolveWorkflowClassification,
-} from "../../shared/taxonomy-resolver.ts";
+import { resolveLifecycleStage } from "../../shared/taxonomy-resolver.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { LifecycleEvent } from "./console-types.ts";
+import { isDispatchableWorkflowFile } from "./hil-dispatch-rule.ts";
 import type { HilExecFileImpl, HilExecFileResult, HilMutationClient } from "./hil-github-client.ts";
 
 export type { HilExecFileImpl, HilExecFileResult };
@@ -162,8 +160,7 @@ export function resolveWorkflowsForRepo(
   const match = conventions.find((c) => c.repository.toLowerCase() === repository.toLowerCase());
   for (const wf of match?.discoveredWorkflows ?? []) {
     if (wf.state !== "active" || !isValidWorkflowFileName(wf.fileName)) continue;
-    if (merged.has(wf.fileName)) continue;
-    if (resolveWorkflowClassification({ stem: wf.stem })?.lifecycleStage) merged.add(wf.fileName);
+    if (isDispatchableWorkflowFile(wf.fileName)) merged.add(wf.fileName);
   }
   return Object.freeze([...merged].sort((a, b) => a.localeCompare(b)));
 }
