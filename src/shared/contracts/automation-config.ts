@@ -34,6 +34,9 @@ export const AUTOMATION_SCHEMA_FILES = {
 const isUnknownExclusionKey = ({ kind, path }: SchemaViolation): boolean =>
   kind === "unknown-key" && path.at(-3) === "exclude";
 
+const NEWER_EXCLUSION_KEY_ADVICE =
+  "If ci-workflows already accepts this key, keep it and run schemas:sync in automation-console instead";
+
 const isIgnorableNewerKey = (violation: SchemaViolation): boolean =>
   violation.kind === "unknown-key" &&
   violation.path.length > 1 &&
@@ -78,7 +81,10 @@ function toRejection(violation: SchemaViolation, loaderAdvice: readonly Rejectio
     kind === "broken-combination" ? violation.path.slice(0, -1) : violation.path,
   );
   const advice = loaderAdvice.find(({ path }) => isWithin(path, judged) || isWithin(judged, path));
-  return { ...(advice ?? { path: formatPath(violation.path), message }), code: kind };
+  const rejection = { ...(advice ?? { path: formatPath(violation.path), message }), code: kind };
+  return isUnknownExclusionKey(violation)
+    ? { ...rejection, message: `${rejection.message}. ${NEWER_EXCLUSION_KEY_ADVICE}` }
+    : rejection;
 }
 
 export function loadAutomationConfig(
