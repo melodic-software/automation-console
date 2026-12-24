@@ -93,12 +93,17 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
     assert.equal(sessRes.status, 200);
     const sess = (await sessRes.json()) as { csrfToken: string; allowedRepositories: string[] };
     assert.deepEqual(sess.allowedRepositories, ["acme/web"]);
-    const postHeaders = {
-      "Content-Type": "application/json",
-      Origin: server.url,
-      "Sec-Fetch-Site": "same-origin",
-      "X-Console-Token": sess.csrfToken,
-    };
+    const postIssue = (body: unknown) =>
+      fetch(`${server.url}/api/hil/issue`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: server.url,
+          "Sec-Fetch-Site": "same-origin",
+          "X-Console-Token": sess.csrfToken,
+        },
+        body: JSON.stringify(body),
+      });
 
     const listRes = await fetch(`${server.url}/api/entity/issues?repo=acme/web&state=open`, {
       headers: { "Sec-Fetch-Site": "same-origin" },
@@ -112,47 +117,31 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
         headers: { "Sec-Fetch-Site": "same-origin" },
       });
       assert.equal(deniedRead.status, 403);
-      const deniedWrite = await fetch(`${server.url}/api/hil/issue`, {
-        method: "POST",
-        headers: postHeaders,
-        body: JSON.stringify({ repository: forbiddenRepo, title: "Nope" }),
-      });
+      const deniedWrite = await postIssue({ repository: forbiddenRepo, title: "Nope" });
       assert.equal(deniedWrite.status, 403);
     }
 
     for (const badLabel of ["agent-ready", "needs-human", "arbitrary-label"]) {
-      const badRes = await fetch(`${server.url}/api/hil/issue`, {
-        method: "POST",
-        headers: postHeaders,
-        body: JSON.stringify({
-          repository: "acme/web",
-          title: "Disallowed label test",
-          labels: [badLabel],
-        }),
+      const badRes = await postIssue({
+        repository: "acme/web",
+        title: "Disallowed label test",
+        labels: [badLabel],
       });
       assert.equal(badRes.status, 400);
     }
 
-    const tooLongRes = await fetch(`${server.url}/api/hil/issue`, {
-      method: "POST",
-      headers: postHeaders,
-      body: JSON.stringify({
-        repository: "acme/web",
-        title: "Oversized body",
-        body: "x".repeat(16_001),
-      }),
+    const tooLongRes = await postIssue({
+      repository: "acme/web",
+      title: "Oversized body",
+      body: "x".repeat(16_001),
     });
     assert.equal(tooLongRes.status, 400);
 
-    const createRes = await fetch(`${server.url}/api/hil/issue`, {
-      method: "POST",
-      headers: postHeaders,
-      body: JSON.stringify({
-        repository: "acme/web",
-        title: "Add end-to-end ideation workflow",
-        body: "User-initiated issue from console",
-        labels: ["needs-research"],
-      }),
+    const createRes = await postIssue({
+      repository: "acme/web",
+      title: "Add end-to-end ideation workflow",
+      body: "User-initiated issue from console",
+      labels: ["needs-research"],
     });
     assert.equal(createRes.status, 201);
     const created = (await createRes.json()) as { ok: boolean; issue: { number: number } };

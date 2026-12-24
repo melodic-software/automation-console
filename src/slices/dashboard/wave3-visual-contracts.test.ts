@@ -5,7 +5,7 @@ import { buildDashboardViewModel, buildMonitorStylesheet, renderMonitor } from "
 import { issueCount } from "./repos-view.ts";
 import { REPORT_LAYER_CSS } from "./styles/report.ts";
 
-function makeMinimalSnapshot(overrides: Record<string, unknown> = {}) {
+function makeMinimalSnapshot(repository: Record<string, unknown> = {}) {
   return {
     status: {
       observedAt: "2026-12-24T09:00:00.000Z",
@@ -42,6 +42,7 @@ function makeMinimalSnapshot(overrides: Record<string, unknown> = {}) {
               url: "https://github.com/acme/service/pull/42",
             },
           ],
+          ...repository,
         },
       ],
     },
@@ -95,7 +96,6 @@ function makeMinimalSnapshot(overrides: Record<string, unknown> = {}) {
         resumeAt: "2026-12-24T10:00:00.000Z",
       },
     },
-    ...overrides,
   };
 }
 
@@ -141,16 +141,17 @@ test("Wave 3 inspector sheet resolves any PR number and issue-#N target cleanly"
   );
   assert.match(issueHtml, /Not in the current snapshot; live details appear below\./u);
 
-  const dossierSnap = makeMinimalSnapshot();
-  (dossierSnap.status.repositories[0] as Record<string, unknown>).workStatusIssues = [
-    {
-      number: 55,
-      title: "Orphaned dossier #55",
-      url: "https://github.com/acme/service/issues/55",
-      dossierBranch: "dossier/issue-55",
-      updatedAt: "2026-12-24T08:00:00Z",
-    },
-  ];
+  const dossierSnap = makeMinimalSnapshot({
+    workStatusIssues: [
+      {
+        number: 55,
+        title: "Orphaned dossier #55",
+        url: "https://github.com/acme/service/issues/55",
+        dossierBranch: "dossier/issue-55",
+        updatedAt: "2026-12-24T08:00:00Z",
+      },
+    ],
+  });
   const dossierVm = buildDashboardViewModel(dossierSnap as never);
   const dossierHtml = renderMonitor(
     dossierVm,
@@ -185,12 +186,16 @@ test("Wave 3 audit polish: Fleet Matrix truncation, 390px mobile card layout, re
 
   assert.match(REPORT_LAYER_CSS, /\.report-doc\s+thead\s+th\s*\{[^}]*white-space:\s*normal;/u);
 
-  const snap = makeMinimalSnapshot();
-  (snap.status.repositories[0] as Record<string, unknown>).gaps = [
-    { source: "Issues", reason: "Issue signals carried forward during GitHub API budget reserve" },
-    { source: "Threads", reason: "Review threads unavailable · REST fallback" },
-    { source: "Checks", reason: "Only 300 check runs observed" },
-  ];
+  const snap = makeMinimalSnapshot({
+    gaps: [
+      {
+        source: "Issues",
+        reason: "Issue signals carried forward during GitHub API budget reserve",
+      },
+      { source: "Threads", reason: "Review threads unavailable · REST fallback" },
+      { source: "Checks", reason: "Only 300 check runs observed" },
+    ],
+  });
   const vm = buildDashboardViewModel(snap as never);
   const html = renderMonitor(vm, new URLSearchParams("view=health-waste"), {
     liveConsole: true,

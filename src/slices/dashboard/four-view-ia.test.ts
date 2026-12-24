@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { indexPrRunIds } from "./evidence.ts";
 import { collectHarnessClusters } from "./incidents-local.ts";
@@ -11,6 +12,23 @@ import { parseQuery } from "./query.ts";
 import { computeSystemHealth } from "./rail-shell.ts";
 
 const SHA = "abcdef0123456789abcdef0123456789abcdef01";
+
+function openPr(number: number, overrides: Partial<PrSnapshotIR> = {}): PrSnapshotIR {
+  return {
+    number,
+    headSha: SHA,
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: "REVIEW_REQUIRED",
+    checks: [],
+    unresolvedThreads: [],
+    hadPreviousPassingCi: false,
+    ownerGatePending: false,
+    ...overrides,
+  };
+}
 
 function buildRichFourViewModel() {
   const observedAt = "2026-12-24T08:00:00Z";
@@ -64,45 +82,20 @@ function buildRichFourViewModel() {
           },
         ],
         prs: [
-          {
-            number: 101,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "MERGEABLE",
-            reviewDecision: "REVIEW_REQUIRED",
+          openPr(101, {
             checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
             hadPreviousPassingCi: true,
             ownerGatePending: true,
-          },
-          {
-            number: 102,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
+          }),
+          openPr(102, {
             isDraft: true,
-            mergeable: "MERGEABLE",
-            reviewDecision: "REVIEW_REQUIRED",
-            checks: [],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
-          {
-            number: 103,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
+          }),
+          openPr(103, {
             mergeable: "CONFLICTING",
             reviewDecision: "APPROVED",
             checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
             hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
+          }),
         ],
       },
       {
@@ -310,19 +303,11 @@ test("Drafts stay excluded from Needs You when another blocker wins the verdict"
         repo: "alpha",
         observedAt,
         prs: [
-          {
-            number: 7,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
+          openPr(7, {
             isDraft: true,
-            mergeable: "MERGEABLE",
             reviewDecision: null,
-            checks: [],
             unresolvedThreads: [{ id: "t1", resolved: false, outdated: false }],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
+          }),
         ],
       },
     ],
@@ -437,32 +422,16 @@ test("Draft PRs with threads or failing CI stay isolated, scoped harness IDs res
           },
         ],
         prs: [
-          {
-            number: 201,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
+          openPr(201, {
             isDraft: true,
-            mergeable: "MERGEABLE",
-            reviewDecision: "REVIEW_REQUIRED",
             checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
             unresolvedThreads: [{ id: "t1", resolved: false, outdated: false, path: "a.ts" }],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
-          {
-            number: 202,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
+          }),
+          openPr(202, {
             isDraft: true,
-            mergeable: "MERGEABLE",
             reviewDecision: null,
             checks: [{ name: "build", kind: "check", state: "FAILURE" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
+          }),
         ],
       },
       {
@@ -559,19 +528,12 @@ test("Draft PRs with threads or failing CI stay isolated, scoped harness IDs res
         activeWipSlots: 1,
         maxConcurrent: 3,
         prs: [
-          {
-            number: 301,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
+          openPr(301, {
             mergeable: "CONFLICTING",
             reviewDecision: "APPROVED",
             checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
             hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
+          }),
         ],
       },
     ],
