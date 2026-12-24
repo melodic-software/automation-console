@@ -108,13 +108,21 @@ export function maybeNotifySnapshotUpdate(
   rt.lastSnapshotKey = key;
 }
 
+function resolveRuntimeHil(rt: DashboardServerRuntime): HilRouteOptions | undefined {
+  if (!rt.hil) return undefined;
+  return {
+    ...rt.hil,
+    getDiscoveredRepositories: () => rt.getSnapshot().status.repositories.map((r) => r.repository),
+  };
+}
+
 function buildHilCtx(ctx: RouteRequestContext) {
   const { listeningPort, rt, responder } = ctx;
   return {
     port: listeningPort,
     csrfToken: rt.csrfToken,
     sseHub: rt.sseHub,
-    hil: rt.hil,
+    hil: resolveRuntimeHil(rt),
     getRepoConventions: () => rt.getSnapshot().repoConventions ?? [],
     sendJson: (code: number, payload: Record<string, unknown>) => {
       responder.logIfError(code, payload);
@@ -162,7 +170,7 @@ function dispatchTerminalOrEntity(ctx: RouteRequestContext, method: string, url:
     listeningPort,
     csrfToken: rt.csrfToken,
     responder,
-    hil: rt.hil,
+    hil: resolveRuntimeHil(rt),
     entityClient: rt.hilEntityClient,
     getRepoConventions: () => rt.getSnapshot().repoConventions ?? [],
     auditLog: rt.auditLog,
@@ -255,7 +263,7 @@ function renderHtmlOrFragment(
     return true;
   }
 
-  const access = resolveHilAccess(rt.hil);
+  const access = resolveHilAccess(resolveRuntimeHil(rt));
   const buildInfo = rt.getBuildInfo();
   const extras: RenderMonitorExtras & {
     readonly terminalDockEnabled: boolean;

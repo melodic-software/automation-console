@@ -55,7 +55,7 @@ export function buildSignalCoverage(
       label: "Work status & checkpointed issues",
       count: actionable.filter((i) => i.entityKind === "issue").length,
       detail: `Open issues marked needs-human, triaging, or carrying handoff checkpoints (${reposWithIssues} repos).`,
-      tone: "ok",
+      tone: issueGapRepos > 0 ? "warn" : "ok",
     },
     {
       label: "Ready-to-merge approvals",

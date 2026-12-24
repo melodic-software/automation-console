@@ -153,7 +153,7 @@ function parseAuthorizedRepository(
     );
     return null;
   }
-  if (!access[capability] || !access.allowedRepos.includes(repository)) {
+  if (!access[capability] || !access.isRepoAllowed(repository)) {
     sendHilJsonError(
       ctx.sendJson,
       403,

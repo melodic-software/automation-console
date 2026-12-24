@@ -171,24 +171,28 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
   };
 }
 
-function buildPrActionsHtml(
-  repo: string,
-  prNumber: number,
-  ghUrl: string | null,
-  runId: string | undefined,
-  hilEnabled: boolean,
-): string {
+function buildPrActionsHtml(params: {
+  readonly q: Query;
+  readonly repo: string;
+  readonly prNumber: number;
+  readonly ghUrl: string | null;
+  readonly runId: string | undefined;
+  readonly hilEnabled: boolean;
+}): string {
+  const { q, repo, prNumber, ghUrl, runId, hilEnabled } = params;
   const pr = `#${prNumber}`;
+  const inspectHref = target(q, "needs-you", { open: `${repo}#${prNumber}` });
   const ghLink = ghUrl
     ? `<a class="action-link action-slot-item" href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open <span class="glyph-arrow" aria-hidden="true">↗</span></a>`
     : '<span class="action-slot-item" aria-hidden="true"></span>';
-  const inspectBtn = runId
-    ? `<button type="button" class="btn btn-ghost btn-sm action-slot-item" data-inspect-run="${esc(runId)}" data-inspect-repo="${esc(repo)}" data-inspect-mode="transcript" aria-label="Inspect run ${esc(runId)} for ${pr}">Inspect</button>`
-    : '<span class="action-slot-item" aria-hidden="true"></span>';
+  const inspectBtn = `<a class="action-link action-slot-item" href="${inspectHref}" aria-label="Inspect details for ${esc(repo)} ${pr}">Inspect</a>`;
+  const txBtn = runId
+    ? `<button type="button" class="btn btn-secondary btn-sm action-slot-item" data-inspect-run="${esc(runId)}" data-inspect-repo="${esc(repo)}" data-inspect-mode="transcript" aria-label="Inspect run ${esc(runId)} for ${pr}">Transcript</button>`
+    : "";
   const hilBtn = hilEnabled
     ? `<button type="button" class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill data-hil-repo="${esc(repo)}" data-hil-kind="pull_request" data-hil-number="${prNumber}" aria-label="Open operator actions for ${esc(repo)} ${pr}">Actions</button>`
     : "";
-  return `<div class="action-slot pr-actions">${ghLink}${inspectBtn}${hilBtn}</div>`;
+  return `<div class="action-slot pr-actions">${inspectBtn}${txBtn}${ghLink}${hilBtn}</div>`;
 }
 
 function buildPrLabel(
@@ -260,7 +264,14 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
   const prLabel = buildPrLabel(v.number, ts, primaryAlert);
   const ageText = duration(computePrAgeMs(ts, r.observedAt || vm.observedAt));
   const actions = rawCell(
-    buildPrActionsHtml(repo, v.number, ghUrl, input.runIdByPr.get(key), hilEnabled),
+    buildPrActionsHtml({
+      q,
+      repo,
+      prNumber: v.number,
+      ghUrl,
+      runId: input.runIdByPr.get(key),
+      hilEnabled,
+    }),
     `${repo} ${pr}`,
   );
   const repoShort = shortName(vm, repo);

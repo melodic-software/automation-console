@@ -1,0 +1,273 @@
+import type { HilExecFileImpl } from "../hil-validators.ts";
+import { type NormalizedInventoryLabel, normalizeInventoryLabel } from "../hil-workflow-schema.ts";
+import { isPlainObject } from "../terminal-shared.ts";
+
+const GH_ISSUE_TIMEOUT_MS = 15_000;
+const SAFE_ISSUE_LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/ -]{0,49}$/u;
+
+/** Summary of an open GitHub issue returned by GET /api/entity/issues. */
+export interface GitHubIssueListItem {
+  readonly number: number;
+  readonly title: string;
+  readonly state: string;
+  readonly url: string;
+  readonly author: string;
+  readonly updatedAt: string;
+  readonly commentCount: number;
+  readonly labels: readonly NormalizedInventoryLabel[];
+}
+
+/** Normalized comment or review entry shown inside the in-console entity activity timeline. */
+export interface EntityActivityItem {
+  readonly kind: "comment" | "review";
+  readonly author: string;
+  readonly createdAt: string;
+  readonly state?: string | undefined;
+  readonly body: string;
+}
+
+/** Result returned after creating a GitHub issue via POST /api/hil/issue. */
+export interface CreatedGitHubIssue {
+  readonly repository: string;
+  readonly number: number;
+  readonly url: string;
+  readonly title: string;
+  readonly labels: readonly string[];
+}
+
+function readAuthorLogin(raw: unknown): string {
+  if (!isPlainObject(raw)) return "unknown";
+  return typeof raw.login === "string" && raw.login.trim() ? raw.login.trim() : "unknown";
+}
+
+function mapCommentItems(raw: unknown): EntityActivityItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: EntityActivityItem[] = [];
+  for (const c of raw) {
+    if (!isPlainObject(c)) continue;
+    items.push(
+      Object.freeze({
+        kind: "comment",
+        author: readAuthorLogin(c.author),
+        createdAt: typeof c.createdAt === "string" ? c.createdAt : "",
+        body: typeof c.body === "string" ? c.body.slice(0, 4000) : "",
+      }),
+    );
+  }
+  return items;
+}
+
+function toReviewItem(r: unknown): EntityActivityItem | null {
+  if (!isPlainObject(r)) return null;
+  const state = typeof r.state === "string" ? r.state : "";
+  const body = typeof r.body === "string" ? r.body.slice(0, 4000) : "";
+  if (!body && !state) return null;
+  const submitted = typeof r.submittedAt === "string" ? r.submittedAt : "";
+  const created = typeof r.createdAt === "string" ? r.createdAt : "";
+  return Object.freeze({
+    kind: "review",
+    author: readAuthorLogin(r.author),
+    createdAt: submitted || created,
+    ...(state ? { state } : {}),
+    body,
+  });
+}
+
+function mapReviewItems(raw: unknown): EntityActivityItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: EntityActivityItem[] = [];
+  for (const r of raw) {
+    const item = toReviewItem(r);
+    if (item) items.push(item);
+  }
+  return items;
+}
+
+/** Normalize raw `gh` comments and reviews arrays into a chronological activity timeline. */
+export function normalizeEntityActivity(
+  raw: Record<string, unknown>,
+): readonly EntityActivityItem[] {
+  const items = [...mapCommentItems(raw.comments), ...mapReviewItems(raw.reviews)];
+  items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return Object.freeze(items.slice(-40));
+}
+
+/** Validate and sanitize issue labels submitted to POST /api/hil/issue. */
+export function sanitizeIssueLabels(raw: unknown): readonly string[] | null {
+  if (raw === undefined) return Object.freeze([]);
+  if (!Array.isArray(raw) || raw.length > 15) return null;
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") return null;
+    const trimmed = item.trim();
+    if (!trimmed || !SAFE_ISSUE_LABEL_RE.test(trimmed)) return null;
+    if (!out.includes(trimmed)) out.push(trimmed);
+  }
+  return Object.freeze(out);
+}
+
+/** List open/closed GitHub issues for a governed repository via `gh issue list` (`shell: false`). */
+export async function fetchGitHubIssuesListViaGh(
+  repository: string,
+  state: "open" | "closed" | "all",
+  execImpl: HilExecFileImpl,
+): Promise<readonly GitHubIssueListItem[]> {
+  const res = await execImpl(
+    "gh",
+    [
+      "issue",
+      "list",
+      "--repo",
+      repository,
+      "--state",
+      state,
+      "--limit",
+      "50",
+      "--json",
+      "number,title,state,url,labels,author,updatedAt,comments",
+    ],
+    { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
+  );
+  const parsed = JSON.parse(res?.stdout ?? "[]") as unknown;
+  if (!Array.isArray(parsed)) return Object.freeze([]);
+  const out: GitHubIssueListItem[] = [];
+  for (const item of parsed) {
+    if (!isPlainObject(item) || typeof item.number !== "number") continue;
+    const labels = (Array.isArray(item.labels) ? item.labels : []).map((l) =>
+      normalizeInventoryLabel(isPlainObject(l) ? l : {}),
+    );
+    out.push(
+      Object.freeze({
+        number: item.number,
+        title: String(item.title ?? `#${item.number}`),
+        state: String(item.state ?? "OPEN"),
+        url: String(item.url ?? ""),
+        author: readAuthorLogin(item.author),
+        updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
+        commentCount: Array.isArray(item.comments) ? item.comments.length : 0,
+        labels: Object.freeze(labels),
+      }),
+    );
+  }
+  return Object.freeze(out);
+}
+
+/** Create a GitHub issue in a governed repository via `gh issue create` (`shell: false`). */
+export async function executeCreateGitHubIssue(params: {
+  readonly execImpl: HilExecFileImpl;
+  readonly repository: string;
+  readonly title: string;
+  readonly body: string;
+  readonly labels: readonly string[];
+}): Promise<CreatedGitHubIssue> {
+  const args = [
+    "issue",
+    "create",
+    "--repo",
+    params.repository,
+    "--title",
+    params.title,
+    "--body",
+    params.body,
+  ];
+  for (const label of params.labels) args.push("--label", label);
+  const res = await params.execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
+  const lines = String(res?.stdout ?? "")
+    .split(/\r?\n/u)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const url = lines.find((l) => l.startsWith("https://")) ?? lines.at(-1) ?? "";
+  const match = /\/issues\/(\d+)$/u.exec(url);
+  const number = match?.[1] ? Number.parseInt(match[1], 10) : 0;
+  return Object.freeze({
+    repository: params.repository,
+    number,
+    url,
+    title: params.title,
+    labels: Object.freeze([...params.labels]),
+  });
+}
+
+/** Build an escaped Async HIL resume comment body with neutralized HTML comment markers. */
+export function buildAsyncResumeComment(params: {
+  readonly decision: string;
+  readonly checkpointId?: string | undefined;
+  readonly rawNote: string;
+  readonly resumedAt: string;
+}): string {
+  const note = params.rawNote.replaceAll("<!--", "<\\!--").replaceAll("-->", "--\\>");
+  const envelope = JSON.stringify({
+    decision: params.decision,
+    ...(params.checkpointId ? { checkpointId: params.checkpointId } : {}),
+    resumedAt: params.resumedAt,
+  })
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e");
+  return `<!-- async-hil-resume:v1 ${envelope} -->\n\nHuman decision: **${params.decision}**${note ? `\n\n${note}` : ""}`;
+}
+
+/** Execute a verified non-deploy job rerun via client adapter or `gh run rerun`. */
+export async function executeJobRerun(params: {
+  readonly rerunJob?:
+    | ((p: {
+        readonly repository: string;
+        readonly jobId: number;
+        readonly runId?: number | undefined;
+        readonly jobName: string;
+      }) => Promise<void>)
+    | undefined;
+  readonly execImpl: HilExecFileImpl;
+  readonly repository: string;
+  readonly jobId: number;
+  readonly runId?: number | undefined;
+  readonly jobName: string;
+}): Promise<void> {
+  if (params.rerunJob) {
+    await params.rerunJob(params);
+    return;
+  }
+  await params.execImpl(
+    "gh",
+    ["run", "rerun", "--repo", params.repository, "--job", String(params.jobId)],
+    { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
+  );
+}
+
+/** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
+export async function executeAsyncResumeComment(params: {
+  readonly postAsyncResume?:
+    | ((p: {
+        readonly repository: string;
+        readonly targetKind: "issue" | "pull_request";
+        readonly targetNumber: number;
+        readonly decision: string;
+        readonly commentBody: string;
+        readonly checkpointId?: string | undefined;
+      }) => Promise<void>)
+    | undefined;
+  readonly execImpl: HilExecFileImpl;
+  readonly repository: string;
+  readonly targetKind: "issue" | "pull_request";
+  readonly targetNumber: number;
+  readonly decision: string;
+  readonly commentBody: string;
+  readonly checkpointId?: string | undefined;
+}): Promise<void> {
+  if (params.postAsyncResume) {
+    await params.postAsyncResume(params);
+    return;
+  }
+  await params.execImpl(
+    "gh",
+    [
+      params.targetKind === "issue" ? "issue" : "pr",
+      "comment",
+      String(params.targetNumber),
+      "--repo",
+      params.repository,
+      "--body",
+      params.commentBody,
+    ],
+    { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
+  );
+}

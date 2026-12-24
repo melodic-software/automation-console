@@ -256,20 +256,60 @@ export function openModalShell(content) {
   modal.setAttribute("aria-modal", "true");
   modal.appendChild(content);
   backdrop.appendChild(modal);
+  /** @param {KeyboardEvent} ev */
+  const onKey = (ev) => {
+    if (ev.key === "Escape") close();
+  };
+  const close = () => {
+    document.removeEventListener("keydown", onKey);
+    backdrop.remove();
+  };
+  backdrop.addEventListener("click", (ev) => {
+    if (ev.target === backdrop) close();
+  });
+  document.addEventListener("keydown", onKey);
   document.body.appendChild(backdrop);
   return backdrop;
 }
 
 /** @param {HTMLElement} root */
 export async function mountInspectorActions(root) {
-  if (!root.dataset.repo) return;
-  try {
-    const inv = /** @type {{ workflows?: readonly { dispatchable: boolean }[] }} */ (
-      await apiJson(`/api/inventory/${encodeURIComponent(root.dataset.repo)}`)
-    );
-    const n = (inv.workflows ?? []).filter((w) => w.dispatchable).length;
-    root.replaceChildren(mk("span", "ac-inspector-meta", `${n} dispatchable workflows`));
-  } catch {
-    void 0;
-  }
+  const launchBtn = root.querySelector("[data-launch-terminal]");
+  if (!(launchBtn instanceof HTMLElement) || launchBtn.dataset.termBound === "1") return;
+  launchBtn.dataset.termBound = "1";
+  launchBtn.addEventListener("click", (ev) => {
+    const repo = root.dataset.itemRepo || launchBtn.dataset.itemRepo || "";
+    const itemId = root.dataset.itemId || launchBtn.dataset.itemId || "";
+    const title = root.dataset.itemTitle || itemId || repo || "Terminal session";
+    const itemUrl = root.dataset.itemUrl || "";
+    ev.preventDefault();
+    void apiJson("/api/session")
+      .then((s) =>
+        apiJson(
+          "/api/sessions",
+          "POST",
+          {
+            harnessId: "shell",
+            environment: "wsl",
+            ...(repo ? { repo } : {}),
+            ...(itemId ? { itemId } : {}),
+            ...(itemUrl ? { itemUrl } : {}),
+            title: title.slice(0, 64),
+          },
+          /** @type {{ csrfToken?: string }} */ (s)?.csrfToken || "",
+        ),
+      )
+      .then(() => {
+        const href = repo ? `/?view=sessions&repo=${encodeURIComponent(repo)}` : "/?view=sessions";
+        window.dispatchEvent(
+          new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }),
+        );
+      })
+      .catch(() => {
+        const href = repo ? `/?view=sessions&repo=${encodeURIComponent(repo)}` : "/?view=sessions";
+        window.dispatchEvent(
+          new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }),
+        );
+      });
+  });
 }

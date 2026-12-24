@@ -17,6 +17,12 @@ import {
   normalizeWorkStatus,
   parseHandoffCheckpoint,
 } from "../terminal-shared.ts";
+import {
+  type CreatedGitHubIssue,
+  type EntityActivityItem,
+  type GitHubIssueListItem,
+  normalizeEntityActivity,
+} from "./hil-issue-actions.ts";
 
 const GH_ENTITY_TIMEOUT_MS = 15_000;
 
@@ -27,10 +33,14 @@ interface GitHubEntitySnapshot {
   readonly title: string;
   readonly state: string;
   readonly url: string;
+  readonly author?: string | undefined;
+  readonly createdAt?: string | undefined;
+  readonly updatedAt?: string | undefined;
   readonly body: string;
   readonly workStatus: string | null;
   readonly labels: readonly NormalizedInventoryLabel[];
   readonly handoffCheckpoint: HandoffCheckpoint | null;
+  readonly activity?: readonly EntityActivityItem[] | undefined;
   readonly checks?: readonly Record<string, unknown>[] | undefined;
   readonly reviewThreads?: readonly Record<string, unknown>[] | undefined;
   readonly diffFiles?: readonly Record<string, unknown>[] | undefined;
@@ -57,6 +67,16 @@ export interface HilEntityClient {
     repository: string,
     issueNumber: number,
   ) => Promise<GitHubEntitySnapshot>;
+  readonly fetchIssuesList?: (
+    repository: string,
+    state: "open" | "closed" | "all",
+  ) => Promise<readonly GitHubIssueListItem[]>;
+  readonly createIssue?: (params: {
+    readonly repository: string;
+    readonly title: string;
+    readonly body: string;
+    readonly labels: readonly string[];
+  }) => Promise<CreatedGitHubIssue>;
   readonly fetchJobDetails?: (repository: string, jobId: number) => Promise<GitHubJobDetails>;
   readonly rerunJob?: (params: {
     readonly repository: string;
@@ -232,8 +252,8 @@ export async function fetchGitHubEntityViaGh(
 ): Promise<GitHubEntitySnapshot> {
   const fields =
     kind === "pull_request"
-      ? "number,title,state,url,body,labels,statusCheckRollup,files"
-      : "number,title,state,url,body,labels";
+      ? "number,title,state,url,body,author,createdAt,updatedAt,labels,comments,reviews,statusCheckRollup,files"
+      : "number,title,state,url,body,author,createdAt,updatedAt,labels,comments";
   const raw = await runGhJson<Record<string, unknown>>(execImpl, [
     kind === "pull_request" ? "pr" : "issue",
     "view",
@@ -247,6 +267,11 @@ export async function fetchGitHubEntityViaGh(
   const labels = (Array.isArray(raw.labels) ? raw.labels : []).map((l) =>
     normalizeInventoryLabel(isPlainObject(l) ? l : {}),
   );
+  const author =
+    isPlainObject(raw.author) && typeof raw.author.login === "string"
+      ? raw.author.login
+      : undefined;
+  const activity = normalizeEntityActivity(raw);
   return Object.freeze({
     kind,
     repository,
@@ -254,10 +279,14 @@ export async function fetchGitHubEntityViaGh(
     title: String(raw.title ?? `${kind} #${num}`),
     state: String(raw.state ?? "OPEN"),
     url: String(raw.url ?? ""),
+    ...(author ? { author } : {}),
+    ...(typeof raw.createdAt === "string" ? { createdAt: raw.createdAt } : {}),
+    ...(typeof raw.updatedAt === "string" ? { updatedAt: raw.updatedAt } : {}),
     body,
     workStatus: deriveEntityWorkStatus(raw, labels),
     labels: Object.freeze(labels),
     handoffCheckpoint: parseHandoffCheckpoint(body),
+    ...(activity.length > 0 ? { activity } : {}),
     ...(Array.isArray(raw.statusCheckRollup)
       ? { checks: raw.statusCheckRollup.filter(isPlainObject) }
       : {}),
@@ -323,72 +352,4 @@ export async function fetchGitHubJobViaGh(
     throw new Error(`Missing workflow path for run ${runId}`);
   }
   return Object.freeze({ name, workflowName, workflowPath, runJobNames });
-}
-
-/** Build an escaped Async HIL resume comment body with neutralized HTML comment markers. */
-export function buildAsyncResumeComment(params: {
-  readonly decision: string;
-  readonly checkpointId?: string | undefined;
-  readonly rawNote: string;
-  readonly resumedAt: string;
-}): string {
-  const note = params.rawNote.replaceAll("<!--", "<\\!--").replaceAll("-->", "--\\>");
-  const envelope = JSON.stringify({
-    decision: params.decision,
-    ...(params.checkpointId ? { checkpointId: params.checkpointId } : {}),
-    resumedAt: params.resumedAt,
-  })
-    .replaceAll("<", "\\u003c")
-    .replaceAll(">", "\\u003e");
-  return `<!-- async-hil-resume:v1 ${envelope} -->\n\nHuman decision: **${params.decision}**${note ? `\n\n${note}` : ""}`;
-}
-
-/** Execute a verified non-deploy job rerun via client adapter or `gh run rerun`. */
-export async function executeJobRerun(params: {
-  readonly entityClient?: HilEntityClient | undefined;
-  readonly execImpl: HilExecFileImpl;
-  readonly repository: string;
-  readonly jobId: number;
-  readonly runId?: number | undefined;
-  readonly jobName: string;
-}): Promise<void> {
-  if (params.entityClient?.rerunJob) {
-    await params.entityClient.rerunJob(params);
-    return;
-  }
-  await params.execImpl(
-    "gh",
-    ["run", "rerun", "--repo", params.repository, "--job", String(params.jobId)],
-    { shell: false, timeout: GH_ENTITY_TIMEOUT_MS },
-  );
-}
-
-/** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
-export async function executeAsyncResumeComment(params: {
-  readonly entityClient?: HilEntityClient | undefined;
-  readonly execImpl: HilExecFileImpl;
-  readonly repository: string;
-  readonly targetKind: "issue" | "pull_request";
-  readonly targetNumber: number;
-  readonly decision: string;
-  readonly commentBody: string;
-  readonly checkpointId?: string | undefined;
-}): Promise<void> {
-  if (params.entityClient?.postAsyncResume) {
-    await params.entityClient.postAsyncResume(params);
-    return;
-  }
-  await params.execImpl(
-    "gh",
-    [
-      params.targetKind === "issue" ? "issue" : "pr",
-      "comment",
-      String(params.targetNumber),
-      "--repo",
-      params.repository,
-      "--body",
-      params.commentBody,
-    ],
-    { shell: false, timeout: GH_ENTITY_TIMEOUT_MS },
-  );
 }

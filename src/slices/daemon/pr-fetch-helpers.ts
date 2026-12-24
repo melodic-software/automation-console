@@ -10,6 +10,7 @@ const MAX_OPEN_PR_PAGES = 4;
 const CHECK_RUNS_PER_PAGE = 100;
 const MAX_CHECK_RUN_PAGES = 3;
 const MAX_CYCLES_REUSING_REVIEW_STATE = 6;
+const BUDGET_RESERVE_RE = /GitHub API budget reserve:/iu;
 
 const GRAPHQL_OPEN_PRS_QUERY = `
 query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
@@ -253,10 +254,10 @@ export async function fetchGatedOpenPrsGraphql(params: {
   const cache = getClientPrCache(client);
   const cached = cache.get(repoKey);
   if (
-    allPullsFromCache &&
     cached &&
-    cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_REVIEW_STATE &&
-    cachedGraphqlMatchesRawPulls(cached, rawPulls)
+    cachedGraphqlMatchesRawPulls(cached, rawPulls) &&
+    ((allPullsFromCache && cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_REVIEW_STATE) ||
+      client.getReserveBreach?.()?.pool === "graphql")
   ) {
     applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);
     return graphqlByNumber;
@@ -281,7 +282,13 @@ export async function fetchGatedOpenPrsGraphql(params: {
         cyclesSinceRefresh: 0,
       });
     }
-  } catch {
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (BUDGET_RESERVE_RE.test(msg) && cached && cachedGraphqlMatchesRawPulls(cached, rawPulls)) {
+      graphqlByNumber.clear();
+      applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);
+      return graphqlByNumber;
+    }
     cache.delete(repoKey);
     graphqlByNumber.clear();
   }

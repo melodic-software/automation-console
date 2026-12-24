@@ -5,6 +5,7 @@ import { OVERRIDES_CSS } from "./overrides.ts";
 import { REPORT_LAYER_CSS } from "./report.ts";
 import { MONITOR_GRAIN_CSS, SHELL_CSS } from "./shell.ts";
 import { TABLES_CSS } from "./tables.ts";
+import { TERMINAL_CSS } from "./terminal.ts";
 import { TOKENS_CSS } from "./tokens.ts";
 
 export {
@@ -26,6 +27,7 @@ export const STYLE_LAYERS = Object.freeze({
   components: COMPONENTS_CSS,
   cards: CARDS_CSS,
   tables: TABLES_CSS,
+  terminal: TERMINAL_CSS,
   overlays: OVERLAYS_CSS,
   report: REPORT_LAYER_CSS,
   overrides: OVERRIDES_CSS,
@@ -40,6 +42,7 @@ export function buildMonitorStylesheet(): string {
     COMPONENTS_CSS,
     CARDS_CSS,
     TABLES_CSS,
+    TERMINAL_CSS,
     OVERLAYS_CSS,
     OVERRIDES_CSS,
   ].join("\n");

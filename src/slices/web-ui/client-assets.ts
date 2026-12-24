@@ -18,7 +18,7 @@ const CSS_TYPE = "text/css; charset=utf-8";
 const JS_TYPE = "application/javascript; charset=utf-8";
 const SVG_TYPE = "image/svg+xml; charset=utf-8";
 const APP_ENTRY_SCRIPT =
-  'import { bootConsole } from "/app/main.js";\nimport { initTerminalWorkspace } from "/app/terminal-workspace.js";\nbootConsole();\ninitTerminalWorkspace();\n';
+  'import { bootConsole } from "/app/main.js";\nimport { initTerminalWorkspace } from "/app/terminal-workspace.js";\nimport { initEntityInspector } from "/app/entity-inspector.js";\nbootConsole();\ninitTerminalWorkspace();\ninitEntityInspector();\n';
 const FAVICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><rect x="1" y="1" width="30" height="30" rx="7" fill="#0d1117" stroke="#225e52" stroke-width="1.5"/><rect x="7" y="7" width="18" height="4.5" rx="1.2" fill="#5eead4"/><rect x="7" y="13.75" width="12.5" height="4.5" rx="1.2" fill="#5eead4"/><rect x="7" y="20.5" width="7" height="4.5" rx="1.2" fill="#5eead4"/></svg>\n';
 const NOISE_SVG =
@@ -46,7 +46,11 @@ const ALLOWED_CLIENT_MODULES: ReadonlySet<string> = new Set([
 const ALLOWED_TS_CLIENT_MODULES: ReadonlyMap<string, string> = new Map([
   ["terminal-workspace.js", "terminal-workspace.ts"],
 ]);
-const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set(["terminal-workspace-helpers.js"]);
+const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set([
+  "terminal-workspace-helpers.js",
+  "entity-inspector.js",
+  "entity-issue-modals.js",
+]);
 
 const ALLOWED_VENDOR_ASSETS: ReadonlyMap<string, string> = new Map([
   ["xterm.min.css", CSS_TYPE],

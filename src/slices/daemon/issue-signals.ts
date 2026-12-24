@@ -14,7 +14,8 @@ import {
 } from "./github-payload-slim.ts";
 
 const MAX_READY_ISSUE_PAGES = 5;
-const MAX_CYCLES_REUSING_ISSUE_SIGNALS = 6;
+const MAX_CYCLES_REUSING_ISSUE_SIGNALS = 12;
+const BUDGET_RESERVE_RE = /GitHub API budget reserve:/iu;
 
 interface CachedIssueSignals {
   readonly openReadyIssues: number;
@@ -256,12 +257,15 @@ async function fetchAllIssuePages(
   repo: string,
   state: PageWalkState,
   onWarning?: (message: string) => void,
-): Promise<void> {
+): Promise<{ readonly deferredForReserve: boolean }> {
   const cursors = new Set<string>();
   let endCursor: string | null = null;
   const gqlQuery = state.supportsIssueFields
     ? GRAPHQL_OPEN_READY_ISSUES_QUERY
     : GRAPHQL_OPEN_ISSUES_WITHOUT_FIELDS_QUERY;
+  if (client.getReserveBreach?.()?.pool === "graphql") {
+    return { deferredForReserve: true };
+  }
   try {
     for (let page = 0; page < MAX_READY_ISSUE_PAGES; page += 1) {
       const gqlIssues: GraphqlIssuesPageResponse =
@@ -276,10 +280,43 @@ async function fetchAllIssuePages(
       if (!nextCursor) break;
       endCursor = nextCursor;
     }
+    return { deferredForReserve: false };
   } catch (error) {
-    onWarning?.(`agent-ready issues fetch failed: ${errorMessage(error)}`);
+    const msg = errorMessage(error);
+    if (BUDGET_RESERVE_RE.test(msg)) {
+      return { deferredForReserve: true };
+    }
+    onWarning?.(`agent-ready issues fetch failed: ${msg}`);
     state.reasons.add("Issue request failed");
+    return { deferredForReserve: false };
   }
+}
+
+const EMPTY_ISSUE_SIGNALS: OpenIssueSignalsResult = Object.freeze({
+  openReadyIssues: 0,
+  unattendedMergeDemotions: Object.freeze([]),
+  workStatusIssues: Object.freeze([]),
+});
+
+function reuseCachedOnReserve(
+  cached: CachedIssueSignals | undefined,
+  statusField: string,
+  supportsIssueFields: boolean,
+  gaps: CoverageGap[],
+): OpenIssueSignalsResult | null {
+  if (
+    !cached ||
+    cached.statusField !== statusField ||
+    cached.supportsIssueFields !== supportsIssueFields
+  ) {
+    return null;
+  }
+  for (const gap of cached.gaps) gaps.push(gap);
+  return {
+    openReadyIssues: cached.openReadyIssues,
+    unattendedMergeDemotions: cached.unattendedMergeDemotions,
+    workStatusIssues: cached.workStatusIssues,
+  };
 }
 
 /** Fetch open issue signals (agent-ready counts, Work status issues, labels, checkpoints, demotions). */
@@ -293,22 +330,17 @@ export async function fetchOpenIssueSignals(
   const statusField = opts.statusField ?? "Work status";
   const supportsIssueFields = opts.supportsIssueFields ?? opts.ownerType !== "User";
   if (!client.hasToken || typeof client.postGraphql !== "function") {
-    if (supportsIssueFields) {
-      gaps.push({ source: "Issues", reason: "Issue fields unavailable" });
-    }
-    return {
-      openReadyIssues: 0,
-      unattendedMergeDemotions: Object.freeze([]),
-      workStatusIssues: Object.freeze([]),
-    };
+    if (supportsIssueFields) gaps.push({ source: "Issues", reason: "Issue fields unavailable" });
+    return EMPTY_ISSUE_SIGNALS;
   }
   const repoKey = `${owner}/${repo}`;
   const cache = getIssueCache(client);
+  const cached = cache.get(repoKey);
   const reused = await tryReuseCachedIssues({
     client,
     owner,
     repo,
-    cached: cache.get(repoKey),
+    cached,
     statusField,
     supportsIssueFields,
     gaps,
@@ -326,7 +358,19 @@ export async function fetchOpenIssueSignals(
     humanGateTokens: opts.humanGateTokens ?? [],
     readyCount: 0,
   };
-  await fetchAllIssuePages(client, owner, repo, state, opts.onWarning);
+  const { deferredForReserve } = await fetchAllIssuePages(
+    client,
+    owner,
+    repo,
+    state,
+    opts.onWarning,
+  );
+  if (deferredForReserve) {
+    const carried = reuseCachedOnReserve(cached, statusField, supportsIssueFields, gaps);
+    if (carried) return carried;
+    gaps.push({ source: "Issues", reason: "Deferred for GitHub API budget reserve" });
+    return EMPTY_ISSUE_SIGNALS;
+  }
 
   const issueGaps: CoverageGap[] = [];
   for (const reason of state.reasons) {

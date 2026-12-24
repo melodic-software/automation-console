@@ -173,18 +173,23 @@ export function renderLeftRail(vm: Model, q: Query, extras: RenderExtras): strin
     <div class="rail-footer">
       <button type="button" id="system-status-trigger" class="footer-btn" data-popover-trigger="system-status-popover" data-base-tone="${health.tone}"${completedAttr} aria-expanded="false" aria-controls="system-status-popover" aria-label="${esc(health.label)}">
         <span class="footer-btn-left">
-          <span class="nav-dot ${health.tone}" aria-hidden="true"></span>
+          <span class="footer-icon-slot" aria-hidden="true"><span class="nav-dot ${health.tone}"></span></span>
           <span>System status</span>
         </span>
       </button>
       <button type="button" id="rail-theme-toggle" class="footer-btn" data-toggle-theme>
         <span class="footer-btn-left">
-          ${renderIcon("sun", { size: 14 })}
+          <span class="footer-icon-slot" aria-hidden="true">${renderIcon("sun", { size: 14 })}</span>
           <span id="rail-theme-label">${nextThemeLabel}</span>
         </span>
       </button>
-      <small data-rail-summary>${repoSummary}</small>
-      <a class="btn btn-ghost btn-sm" href="/report" data-no-spa>Static report <span class="glyph-arrow" aria-hidden="true">↗</span></a>
+      <a class="footer-btn" href="/report" data-no-spa>
+        <span class="footer-btn-left">
+          <span class="footer-icon-slot" aria-hidden="true">${renderIcon("arrow-up-right", { size: 14 })}</span>
+          <span>Static report</span>
+        </span>
+      </a>
+      <small class="rail-summary" data-rail-summary>${repoSummary}</small>
     </div>
   </nav>
   ${renderSystemStatusPopover(vm, q, extras)}`;

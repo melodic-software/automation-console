@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
+import process from "node:process";
 
 import type { LifecycleEventStatus, LifecycleEventType } from "./shared/contracts/index.ts";
 import { compactObject, trimTrailingSlashes } from "./shared/guards.ts";
@@ -15,6 +16,7 @@ export interface LiveServerExtensionInputs {
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hilRepos?: readonly string[] | undefined;
+  readonly hilOrgs?: readonly string[] | undefined;
   readonly failoverWorkflow?: string | undefined;
   readonly failoverRepository?: string | undefined;
   readonly failoverTargetTiers?: readonly string[] | undefined;
@@ -33,10 +35,21 @@ export function buildLiveServerExtensions(inputs: LiveServerExtensionInputs): Li
   const repos = (inputs.hilRepos ?? [])
     .map((repo) => repo.trim())
     .filter((repo) => repo.length > 0);
+  const envOrgs = (process.env.AUTOMATION_CONSOLE_HIL_ORG ?? "")
+    .split(/[\s,]+/u)
+    .map((o) => o.trim())
+    .filter((o) => o.length > 0);
+  const orgs = [
+    ...new Set([
+      ...(inputs.hilOrgs ?? []).map((o) => o.trim()).filter((o) => o.length > 0),
+      ...envOrgs,
+    ]),
+  ];
   const hil: HilRouteOptions | undefined =
-    repos.length > 0
+    repos.length > 0 || orgs.length > 0
       ? {
           allowedRepositories: repos,
+          ...(orgs.length > 0 ? { allowedOrgs: orgs } : {}),
           ...compactObject({
             failoverWorkflow: inputs.failoverWorkflow || undefined,
             failoverRepository: inputs.failoverRepository || undefined,

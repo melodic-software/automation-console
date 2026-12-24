@@ -34,13 +34,20 @@ function summarizePartialReasons(
   return count > 1 ? `${reason} (${count} PRs)` : reason;
 }
 
+const BUDGET_RESERVE_MSG_RE = /GitHub API budget reserve:/iu;
+
 function buildIncompleteWarning(vm: Model, q: Query): string {
+  const inReserve = vm.collection?.state === "budget-reserve";
   const errors =
     vm.snapshot.collector?.errors.filter(
-      (e) => !q.repo || e.repository === "*" || e.repository === q.repo,
+      (e) =>
+        (!q.repo || e.repository === "*" || e.repository === q.repo) &&
+        (!inReserve || !BUDGET_RESERVE_MSG_RE.test(e.message)),
     ) ?? [];
   const partial = vm.snapshot.status.repositories.filter(
-    (r) => (!q.repo || q.repo === r.repository) && (r.stale || r.gaps?.length),
+    (r) =>
+      (!q.repo || q.repo === r.repository) &&
+      (r.stale || (r.gaps?.some((g) => !inReserve || !/budget reserve/iu.test(g.reason)) ?? false)),
   );
   if (errors.length === 0 && partial.length === 0) return "";
   const incompleteRepos = [

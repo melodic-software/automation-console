@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { createHostSystemdCollector, fetchOpenIssueSignals } from "./index.ts";
+
+test("fetchOpenIssueSignals carries forward cached counts on GraphQL budget reserve without error spam", async () => {
+  let graphqlCalls = 0;
+  let reserveBreached = false;
+  const warnings: string[] = [];
+
+  const mockClient = {
+    hasToken: true,
+    async getJson() {
+      return { data: null, fromCache: false, status: 200 };
+    },
+    async postGraphql() {
+      graphqlCalls += 1;
+      if (reserveBreached) {
+        throw new Error(
+          "GitHub API budget reserve: 1900 of 5000 graphql requests left, below the reserve of 2000.",
+        );
+      }
+      return {
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                number: 10,
+                title: "Agent ready task",
+                url: "https://github.com/acme/web/issues/10",
+                createdAt: "2026-12-24T00:00:00Z",
+                updatedAt: "2026-12-24T01:00:00Z",
+                body: "",
+                author: { __typename: "User", login: "octocat" },
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  pageInfo: { hasNextPage: false },
+                  nodes: [{ name: "Agent Ready", field: { name: "Work status" } }],
+                },
+              },
+            ],
+          },
+        },
+      };
+    },
+    getBudgetState: () => ({
+      requestsSent: graphqlCalls,
+      notModifiedHits: 0,
+      remaining: reserveBreached ? 1900 : 4000,
+      limit: 5000,
+      resetAtIso: "2026-12-24T10:00:00Z",
+      peakUtilizationRatio: 0.2,
+    }),
+    getReserveBreach: () =>
+      reserveBreached
+        ? {
+            pool: "graphql" as const,
+            remaining: 1900,
+            limit: 5000,
+            reserve: 2000,
+            resetAtIso: "2026-12-24T10:00:00Z",
+          }
+        : null,
+  };
+
+  const gaps1: { source: string; reason: string }[] = [];
+  const first = await fetchOpenIssueSignals(mockClient as never, "acme", "web", gaps1, {
+    onWarning: (m) => warnings.push(m),
+  });
+  assert.equal(first.openReadyIssues, 1);
+  assert.equal(gaps1.length, 0);
+  assert.equal(warnings.length, 0);
+
+  reserveBreached = true;
+  const gaps2: { source: string; reason: string }[] = [];
+  const second = await fetchOpenIssueSignals(mockClient as never, "acme", "web", gaps2, {
+    onWarning: (m) => warnings.push(m),
+  });
+  assert.equal(second.openReadyIssues, 1);
+  assert.equal(gaps2.length, 0);
+  assert.equal(warnings.length, 0);
+  assert.equal(graphqlCalls, 1);
+});
+
+test("createHostSystemdCollector ignores optional not-found default units when another unit is loaded", async () => {
+  const showOutput = [
+    "Id=automation-console.service",
+    "LoadState=loaded",
+    "ActiveState=active",
+    "SubState=running",
+    "UnitFileState=enabled",
+    "",
+    "Id=automation-console-refresh.timer",
+    "LoadState=not-found",
+    "ActiveState=inactive",
+    "SubState=dead",
+    "UnitFileState=not-found",
+  ].join("\n");
+
+  const collector = createHostSystemdCollector({
+    execFileImpl: async () => ({ stdout: showOutput, stderr: "" }),
+  });
+  const res = await collector.collect({ observedAt: "2026-12-24T09:00:00Z" });
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.value.data.units.length, 1);
+    assert.equal(res.value.data.units[0]?.unit, "automation-console.service");
+    assert.equal(res.value.data.units[0]?.healthy, true);
+  }
+});

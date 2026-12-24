@@ -59,6 +59,7 @@ export interface RunDashboardCliOptions extends LiveDaemonInputs {
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hilRepos?: readonly string[] | undefined;
+  readonly hilOrgs?: readonly string[] | undefined;
 }
 
 interface ResolvedDashboardInput {
@@ -201,6 +202,7 @@ async function serveStaticDashboard(
       lifecycleEventsPath: opts.lifecycleEventsPath ?? resolved.demoEventsPath,
       runArtifactsDir: opts.runArtifactsDir ?? resolved.demoArtifactsDir,
       hilRepos: opts.hilRepos,
+      hilOrgs: opts.hilOrgs,
       failoverWorkflow: opts.failoverWorkflow,
       failoverRepository: opts.failoverRepository,
       failoverTargetTiers: opts.failoverTargetTiers,

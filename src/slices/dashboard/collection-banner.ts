@@ -61,7 +61,8 @@ function renderBudgetSummary(vm: Model): string {
   if (!b || b.limit === null || b.limit <= 0 || b.remaining === null) return "";
   const ratio = Math.max(0, Math.min(1, b.remaining / b.limit));
   const pct = Math.round(ratio * 100);
-  const tone: MetricTone = pct < 15 ? "danger" : pct < 35 ? "warn" : "ok";
+  const inReserve = vm.collection?.state === "budget-reserve";
+  const tone: MetricTone = inReserve || pct < 15 ? "danger" : pct < 35 ? "warn" : "ok";
   const meter = renderMeterBarSvg(ratio, {
     tone,
     width: 240,
@@ -105,7 +106,7 @@ export function renderCollectionPopover(vm: Model, q: Query, csrfToken?: string)
         csrfToken,
       )
     : `<a class="btn btn-secondary btn-sm" href="${url(q)}">Refresh now</a>`;
-  const refreshRow = `<div class="flex-row">${refreshAction}<span id="snapshot-stale-pill" class="badge badge-warn" hidden>New data available</span></div>`;
+  const refreshRow = `<div class="pop-action-row">${refreshAction}<span id="snapshot-stale-pill" class="badge badge-warn" hidden>New data available</span></div>`;
 
   if (!c) {
     return `<div class="between"><div><p class="pop-title" id="live-popover-title">Snapshot status</p><small>Observed ${renderTimeTag(synced)}</small></div>${renderBadge(meta.label, meta.tone)}</div>${renderBudgetSummary(vm)}${refreshRow}`;

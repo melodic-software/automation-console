@@ -1,0 +1,256 @@
+import {
+  apiJson,
+  errMsg,
+  isSafeHttpUrl,
+  mk,
+  mkBtn,
+  mkSel,
+  openModalShell,
+  showInlineError,
+} from "./terminal-workspace-helpers.js";
+
+/** @type {string} */
+let cachedCsrf = "";
+/** @type {readonly string[]} */
+let cachedRepos = [];
+/** @type {Map<string, any>} */
+const inventoryCache = new Map();
+
+export async function ensureEntitySession() {
+  const data = /** @type {{ csrfToken?: string; allowedRepositories?: string[] }} */ (
+    await apiJson("/api/session").catch(() => ({}))
+  );
+  if (typeof data.csrfToken === "string" && data.csrfToken) cachedCsrf = data.csrfToken;
+  if (Array.isArray(data.allowedRepositories)) cachedRepos = data.allowedRepositories;
+  return { csrf: cachedCsrf, repos: cachedRepos };
+}
+
+/** @param {string} repo */
+export async function getRepoInventory(repo) {
+  if (inventoryCache.has(repo)) return inventoryCache.get(repo);
+  const inv = await apiJson(`/api/inventory/${encodeURIComponent(repo)}`);
+  inventoryCache.set(repo, inv);
+  return inv;
+}
+
+/** @param {string} msg @param {"ok" | "warn" | "danger" | "info"} [tone] */
+export function showEntityToast(msg, tone = "info") {
+  const stack = document.getElementById("toast-stack");
+  if (!stack) return;
+  const card = mk("div", `toast toast-${tone}`, msg);
+  card.setAttribute("role", tone === "danger" ? "alert" : "status");
+  stack.appendChild(card);
+  window.setTimeout(() => card.remove(), 5500);
+}
+
+/** @param {string} preferredRepo */
+export async function openNewIssueModal(preferredRepo = "") {
+  const { csrf, repos } = await ensureEntitySession();
+  const form = mk("form", "ac-term-modal-form");
+  const backdrop = openModalShell(form);
+  const repoOptions = repos.length > 0 ? repos : preferredRepo ? [preferredRepo] : [];
+  if (repoOptions.length === 0) {
+    form.append(
+      mk("h3", "", "Create new issue"),
+      mk(
+        "p",
+        "ac-term-error",
+        "Read-only mode: configure --hil-org or --hil-repo to create issues.",
+      ),
+      mkBtn("Close", "btn btn-ghost", () => backdrop.remove()),
+    );
+    return;
+  }
+  const repoSel = mkSel(repoOptions.map((r) => [r, r]));
+  if (preferredRepo && repoOptions.includes(preferredRepo)) repoSel.value = preferredRepo;
+  const titleIn = Object.assign(mk("input"), {
+    required: true,
+    maxLength: 256,
+    placeholder: "Concise issue title",
+  });
+  const bodyIn = Object.assign(mk("textarea"), {
+    placeholder: "Problem, context, goals, acceptance criteria…",
+  });
+  const labelBox = mk("div", "chip-group");
+  /** @type {Set<string>} */
+  const chosenLabels = new Set();
+
+  const loadRepoLabels = async () => {
+    chosenLabels.clear();
+    labelBox.replaceChildren(mk("span", "muted", "Loading labels…"));
+    try {
+      const inv = await getRepoInventory(repoSel.value);
+      labelBox.replaceChildren();
+      const labels = Array.isArray(inv?.labels) ? inv.labels : [];
+      for (const l of labels.slice(0, 30)) {
+        const chip = mkBtn(l.name, "ac-label-chip", () => {
+          const on = chosenLabels.has(l.name);
+          if (on) chosenLabels.delete(l.name);
+          else chosenLabels.add(l.name);
+          chip.setAttribute("aria-pressed", String(!on));
+        });
+        chip.setAttribute("aria-pressed", "false");
+        if (l.description) chip.title = `${l.role}: ${l.description}`;
+        labelBox.appendChild(chip);
+      }
+      if (labels.length === 0) labelBox.appendChild(mk("span", "muted", "No labels available."));
+    } catch (e) {
+      labelBox.replaceChildren(mk("span", "muted", errMsg(e)));
+    }
+  };
+  repoSel.addEventListener("change", () => void loadRepoLabels());
+  void loadRepoLabels();
+
+  const actions = mk("div", "ac-modal-actions");
+  const cancelBtn = mkBtn("Cancel", "btn btn-ghost", () => backdrop.remove());
+  const submitBtn = Object.assign(mk("button", "btn btn-primary", "Create issue"), {
+    type: "submit",
+  });
+  actions.append(cancelBtn, submitBtn);
+
+  const lRepo = mk("label", "", "Repository");
+  lRepo.appendChild(repoSel);
+  const lTitle = mk("label", "", "Title");
+  lTitle.appendChild(titleIn);
+  const lBody = mk("label", "", "Description");
+  lBody.appendChild(bodyIn);
+  const lLabels = mk("div", "stack-sm");
+  lLabels.append(mk("span", "insp-label", "Labels (click to toggle)"), labelBox);
+
+  form.append(mk("h3", "", "Create new GitHub issue"), lRepo, lTitle, lBody, lLabels, actions);
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    submitBtn.disabled = true;
+    void apiJson(
+      "/api/hil/issue",
+      "POST",
+      {
+        repository: repoSel.value,
+        title: titleIn.value.trim(),
+        body: bodyIn.value.trim(),
+        labels: Array.from(chosenLabels),
+      },
+      csrf,
+    )
+      .then((res) => {
+        const created =
+          /** @type {{ issue?: { number?: number; repository?: string; url?: string } }} */ (res)
+            .issue;
+        backdrop.remove();
+        showEntityToast(
+          `Created ${created?.repository ?? repoSel.value}#${created?.number ?? ""}`,
+          "ok",
+        );
+        if (created?.repository && created?.number) {
+          const href = `/?open=${encodeURIComponent(`${created.repository}#issue-${created.number}`)}`;
+          window.dispatchEvent(
+            new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }),
+          );
+        }
+      })
+      .catch((e) => showInlineError(form, errMsg(e)))
+      .finally(() => {
+        submitBtn.disabled = false;
+      });
+  };
+}
+
+/** @param {string} repo @param {any} iss @param {HTMLElement} backdrop */
+function renderIssueListRow(repo, iss, backdrop) {
+  const row = mk("div", "ac-activity-item");
+  const top = mk("div", "between");
+  const btns = mk("div", "flex-row");
+  btns.appendChild(
+    mkBtn("Inspect", "btn btn-secondary btn-sm", () => {
+      backdrop.remove();
+      const href = `/?open=${encodeURIComponent(`${repo}#issue-${iss.number}`)}`;
+      window.dispatchEvent(new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }));
+    }),
+  );
+  if (isSafeHttpUrl(iss.url)) {
+    btns.appendChild(
+      Object.assign(mk("a", "btn btn-ghost btn-sm", "GitHub ↗"), {
+        href: iss.url,
+        target: "_blank",
+        rel: "noopener noreferrer",
+      }),
+    );
+  }
+  top.append(mk("strong", "", `#${iss.number} ${iss.title}`), btns);
+  const meta = mk("div", "badge-strip");
+  meta.appendChild(mk("span", "meta-chip", `@${iss.author}`));
+  if (iss.commentCount > 0) {
+    meta.appendChild(mk("span", "meta-chip", `${iss.commentCount} comments`));
+  }
+  for (const l of (iss.labels ?? []).slice(0, 5)) {
+    meta.appendChild(mk("span", "badge badge-neutral", l.name));
+  }
+  row.append(top, meta);
+  return row;
+}
+
+/** @param {string} preferredRepo */
+export async function openBrowseIssuesModal(preferredRepo = "") {
+  const { repos } = await ensureEntitySession();
+  const wrap = mk("div", "stack-md");
+  const backdrop = openModalShell(wrap);
+  const scopeSelect = document.getElementById("scope-repo-select");
+  const fallbackRepos =
+    scopeSelect instanceof HTMLSelectElement
+      ? Array.from(scopeSelect.options)
+          .map((o) => o.value)
+          .filter(Boolean)
+      : [];
+  const allRepos = repos.length > 0 ? repos : fallbackRepos;
+  if (allRepos.length === 0) {
+    wrap.append(
+      mk("h3", "", "Repository issues"),
+      mk("p", "muted", "No repositories available."),
+      mkBtn("Close", "btn btn-ghost", () => backdrop.remove()),
+    );
+    return;
+  }
+  const head = mk("div", "between");
+  head.append(
+    mk("h3", "", "Browse repository issues"),
+    mkBtn("Close", "btn btn-ghost btn-sm", () => backdrop.remove()),
+  );
+  const repoSel = mkSel(allRepos.map((r) => [r, r]));
+  if (preferredRepo && allRepos.includes(preferredRepo)) repoSel.value = preferredRepo;
+  const stateSel = mkSel([
+    ["open", "Open"],
+    ["closed", "Closed"],
+    ["all", "All"],
+  ]);
+  const newBtn = mkBtn("+ New issue", "btn btn-primary btn-sm", () => {
+    backdrop.remove();
+    void openNewIssueModal(repoSel.value);
+  });
+  const controls = mk("div", "flex-row");
+  controls.append(repoSel, stateSel, newBtn);
+  const list = mk("div", "ac-activity-list");
+
+  const load = async () => {
+    list.replaceChildren(mk("p", "muted", "Loading issues…"));
+    try {
+      const res = /** @type {{ issues?: any[] }} */ (
+        await apiJson(
+          `/api/entity/issues?repo=${encodeURIComponent(repoSel.value)}&state=${encodeURIComponent(stateSel.value)}`,
+        )
+      );
+      const issues = Array.isArray(res?.issues) ? res.issues : [];
+      list.replaceChildren();
+      if (issues.length === 0) {
+        list.appendChild(mk("p", "muted", `No ${stateSel.value} issues in ${repoSel.value}.`));
+        return;
+      }
+      for (const iss of issues) list.appendChild(renderIssueListRow(repoSel.value, iss, backdrop));
+    } catch (e) {
+      list.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
+    }
+  };
+  repoSel.addEventListener("change", () => void load());
+  stateSel.addEventListener("change", () => void load());
+  wrap.append(head, controls, list);
+  void load();
+}
