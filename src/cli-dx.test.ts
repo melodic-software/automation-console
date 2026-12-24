@@ -14,6 +14,8 @@ import { queryTraces } from "./slices/trace/index.ts";
 import { resolveAllowedMethods, startDashboardServer } from "./slices/web-ui/index.ts";
 import { parseSettingsForm } from "./slices/web-ui/settings-route.ts";
 
+const PKG_ROOT = path.resolve(import.meta.dirname, "..");
+
 test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unknown keys, and invalid values", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-dx01-"));
   try {
@@ -251,7 +253,7 @@ test("offline bottlenecks names the repositories with incomplete main-branch cov
 });
 
 test("dashboard --input renders a snapshot file the same as --snapshot", async () => {
-  const snapshotPath = path.resolve(import.meta.dirname, "..", "fixtures", "demo-snapshot.json");
+  const snapshotPath = path.join(PKG_ROOT, "fixtures", "demo-snapshot.json");
   const runtime = { observedAt: "2026-12-05T12:00:00Z" };
   const fromInput = await runCli(["dashboard", "--input", snapshotPath], runtime);
   const fromSnapshot = await runCli(["dashboard", "--snapshot", snapshotPath], runtime);
@@ -261,13 +263,12 @@ test("dashboard --input renders a snapshot file the same as --snapshot", async (
 test("dashboard --input reads JSONL telemetry from a pipe", {
   skip: process.platform === "win32",
 }, () => {
-  const root = path.resolve(import.meta.dirname, "..");
   const piped = spawnSync(
     "sh",
     ["-c", 'cat "$1" | "$2" "$3" dashboard --input /dev/stdin', "sh"].concat(
-      path.join(root, "fixtures", "demo-telemetry.jsonl"),
+      path.join(PKG_ROOT, "fixtures", "demo-telemetry.jsonl"),
       process.execPath,
-      path.join(root, "bin", "automation-console.mjs"),
+      path.join(PKG_ROOT, "bin", "automation-console.mjs"),
     ),
     { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
@@ -301,7 +302,7 @@ test("dashboard --serve --input keeps the recent runs of the snapshot", async ()
 });
 
 test("trace --issue filters by the issue when --pr is empty", async () => {
-  const telemetry = path.resolve(import.meta.dirname, "..", "fixtures", "demo-telemetry.jsonl");
+  const telemetry = path.join(PKG_ROOT, "fixtures", "demo-telemetry.jsonl");
   const listEntities = async (args: readonly string[]) => {
     const result = await runCli(["trace", "--telemetry", telemetry, "--json", ...args]);
     const report = JSON.parse(result.stdout) as {

@@ -17,6 +17,59 @@ import { computeKpiRollup } from "./shared/kpi-rollup.ts";
 
 const SHA = "e".repeat(40);
 
+const blockedPrFetch: typeof fetch = async (url) => {
+  const target = String(url);
+  if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
+    return new Response(
+      JSON.stringify([
+        {
+          number: 77,
+          head: { sha: SHA },
+          base: { ref: "main" },
+          draft: false,
+        },
+      ]),
+      { status: 200 },
+    );
+  }
+  if (target.endsWith("/pulls/77")) {
+    return new Response(JSON.stringify({ number: 77, mergeable: true }), { status: 200 });
+  }
+  if (target.endsWith("/pulls/77/reviews?per_page=100")) {
+    return new Response(JSON.stringify([]), { status: 200 });
+  }
+  return new Response(
+    JSON.stringify({
+      check_runs: [
+        {
+          name: "CI Status",
+          status: "completed",
+          conclusion: "failure",
+        },
+      ],
+    }),
+    { status: 200 },
+  );
+};
+
+function initCommittedRepo(repoDir: string, fileName: string, content: string): void {
+  execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
+  writeFileSync(path.join(repoDir, fileName), content);
+  execFileSync("git", ["-C", repoDir, "add", fileName]);
+  const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+  const unsigned = ["-c", "commit.gpgsign=false"];
+  execFileSync("git", ["-C", repoDir, ...identity, ...unsigned, "commit", "-q", "-m", "init"]);
+}
+
+async function pollJson<T>(url: string, done: (body: T) => boolean): Promise<T> {
+  let body = (await (await fetch(url)).json()) as T;
+  for (let i = 0; i < 40 && !done(body); i += 1) {
+    await new Promise((r) => setTimeout(r, 25));
+    body = (await (await fetch(url)).json()) as T;
+  }
+  return body;
+}
+
 test("automation-console CLI executes status, bottlenecks, trace, worktree-audit, and serve --once in --json and --pretty", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-cli-"));
   try {
@@ -125,13 +178,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
     );
 
     const repoDir = path.join(dir, "repo");
-    execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
-    execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
-    execFileSync("git", ["-C", repoDir, "config", "user.email", "test@example.invalid"]);
-    execFileSync("git", ["-C", repoDir, "config", "commit.gpgsign", "false"]);
-    writeFileSync(path.join(repoDir, "a.txt"), "ok\n");
-    execFileSync("git", ["-C", repoDir, "add", "a.txt"]);
-    execFileSync("git", ["-C", repoDir, "commit", "-q", "-m", "init"]);
+    initCommittedRepo(repoDir, "a.txt", "ok\n");
 
     const wtJson = await runCli(["worktree-audit", "--repo-dir", repoDir, "--json"]);
     assert.equal(wtJson.exitCode, 0);
@@ -154,40 +201,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
 
     const liveBottlenecks = await runCli(["bottlenecks", "--repo", "org/app", "--json"], {
       token: null,
-      fetchImpl: async (url) => {
-        const target = String(url);
-        if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
-          return new Response(
-            JSON.stringify([
-              {
-                number: 77,
-                head: { sha: SHA },
-                base: { ref: "main" },
-                draft: false,
-              },
-            ]),
-            { status: 200 },
-          );
-        }
-        if (target.endsWith("/pulls/77")) {
-          return new Response(JSON.stringify({ number: 77, mergeable: true }), { status: 200 });
-        }
-        if (target.endsWith("/pulls/77/reviews?per_page=100")) {
-          return new Response(JSON.stringify([]), { status: 200 });
-        }
-        return new Response(
-          JSON.stringify({
-            check_runs: [
-              {
-                name: "CI Status",
-                status: "completed",
-                conclusion: "failure",
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      },
+      fetchImpl: blockedPrFetch,
     });
     assert.equal(liveBottlenecks.exitCode, 0);
     const livePayload = JSON.parse(liveBottlenecks.stdout) as {
@@ -259,40 +273,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
       {
         observedAt: "2026-12-05T14:30:00.000Z",
         token: null,
-        fetchImpl: async (url) => {
-          const target = String(url);
-          if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
-            return new Response(
-              JSON.stringify([
-                {
-                  number: 77,
-                  head: { sha: SHA },
-                  base: { ref: "main" },
-                  draft: false,
-                },
-              ]),
-              { status: 200 },
-            );
-          }
-          if (target.endsWith("/pulls/77")) {
-            return new Response(JSON.stringify({ number: 77, mergeable: true }), { status: 200 });
-          }
-          if (target.endsWith("/pulls/77/reviews?per_page=100")) {
-            return new Response(JSON.stringify([]), { status: 200 });
-          }
-          return new Response(
-            JSON.stringify({
-              check_runs: [
-                {
-                  name: "CI Status",
-                  status: "completed",
-                  conclusion: "failure",
-                },
-              ],
-            }),
-            { status: 200 },
-          );
-        },
+        fetchImpl: blockedPrFetch,
       },
     );
     assert.equal(dashLiveRepoWithTelemetry.exitCode, 0);
@@ -477,33 +458,14 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
         }
         if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
           prPullCount += 1;
-          const prs =
-            prPullCount === 1
-              ? [
-                  {
-                    number: 1,
-                    created_at: new Date().toISOString(),
-                    head: { sha: SHA },
-                    base: { ref: "main" },
-                    draft: false,
-                  },
-                ]
-              : [
-                  {
-                    number: 1,
-                    created_at: new Date().toISOString(),
-                    head: { sha: SHA },
-                    base: { ref: "main" },
-                    draft: false,
-                  },
-                  {
-                    number: 2,
-                    created_at: new Date().toISOString(),
-                    head: { sha: SHA },
-                    base: { ref: "main" },
-                    draft: false,
-                  },
-                ];
+          const numbers = prPullCount === 1 ? [1] : [1, 2];
+          const prs = numbers.map((number) => ({
+            number,
+            created_at: new Date().toISOString(),
+            head: { sha: SHA },
+            base: { ref: "main" },
+            draft: false,
+          }));
           return new Response(JSON.stringify(prs), {
             status: 200,
             headers: {
@@ -564,12 +526,10 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
       }[];
     }
 
-    let state1 = (await (await fetch(`${meta.url}/api/state`)).json()) as ApiStatePayload;
-    for (let i = 0; i < 40; i += 1) {
-      if ((state1.snapshot.collector?.cycleCount ?? 0) >= 1) break;
-      await new Promise((r) => setTimeout(r, 25));
-      state1 = (await (await fetch(`${meta.url}/api/state`)).json()) as ApiStatePayload;
-    }
+    const state1 = await pollJson<ApiStatePayload>(
+      `${meta.url}/api/state`,
+      (state) => (state.snapshot.collector?.cycleCount ?? 0) >= 1,
+    );
     assert.equal(state1.snapshot.status.summary.totalPrs, 1);
     assert.equal(state1.repoConventions[0]?.repository, "acme/live-app");
     assert.equal(state1.repoConventions[0]?.conwipHighWater, 6);
@@ -590,12 +550,10 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
     assert.match(trendsHtml, /acme\/live-app/u);
 
     liveServe.triggerCycle?.();
-    let state2 = state1;
-    for (let i = 0; i < 40; i += 1) {
-      await new Promise((r) => setTimeout(r, 20));
-      state2 = (await (await fetch(`${meta.url}/api/state`)).json()) as ApiStatePayload;
-      if (state2.snapshot.status.summary.totalPrs === 2) break;
-    }
+    const state2 = await pollJson<ApiStatePayload>(
+      `${meta.url}/api/state`,
+      (state) => state.snapshot.status.summary.totalPrs === 2,
+    );
     assert.equal(state2.snapshot.status.summary.totalPrs, 2);
     assert.ok((state2.snapshot.collector?.cycleCount ?? 0) >= 2);
     assert.ok(state2.snapshot.history.length >= 2);
@@ -661,13 +619,7 @@ test("automation-console dashboard --serve --repos-root serves live local worktr
   try {
     const repoDir = path.join(dir, "github.com", "acme", "local-svc");
     mkdirSync(repoDir, { recursive: true });
-    execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
-    execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
-    execFileSync("git", ["-C", repoDir, "config", "user.email", "test@example.invalid"]);
-    execFileSync("git", ["-C", repoDir, "config", "commit.gpgsign", "false"]);
-    writeFileSync(path.join(repoDir, "README.md"), "# local\n");
-    execFileSync("git", ["-C", repoDir, "add", "README.md"]);
-    execFileSync("git", ["-C", repoDir, "commit", "-q", "-m", "init"]);
+    initCommittedRepo(repoDir, "README.md", "# local\n");
     writeFileSync(path.join(repoDir, "dirty.txt"), "uncommitted\n");
 
     const serveRes = await runCli(
@@ -699,12 +651,10 @@ test("automation-console dashboard --serve --repos-root serves live local worktr
           };
         };
       }
-      let apiState = (await (await fetch(`${meta.url}/api/state`)).json()) as WorktreeState;
-      for (let i = 0; i < 40; i += 1) {
-        if ((apiState.snapshot.collector?.cycleCount ?? 0) >= 1) break;
-        await new Promise((r) => setTimeout(r, 25));
-        apiState = (await (await fetch(`${meta.url}/api/state`)).json()) as WorktreeState;
-      }
+      const apiState = await pollJson<WorktreeState>(
+        `${meta.url}/api/state`,
+        (state) => (state.snapshot.collector?.cycleCount ?? 0) >= 1,
+      );
       assert.equal(apiState.snapshot.worktrees.totalWorktrees, 1);
       assert.equal(apiState.snapshot.worktrees.dirtyCount, 1);
 
@@ -778,12 +728,10 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
 
     releaseCycle1();
 
-    let healthReady = healthInit;
-    for (let i = 0; i < 40; i += 1) {
-      await new Promise((r) => setTimeout(r, 25));
-      healthReady = (await (await fetch(`${meta.url}/healthz`)).json()) as HealthPayload;
-      if (healthReady.cycleCount >= 1) break;
-    }
+    const healthReady = await pollJson<HealthPayload>(
+      `${meta.url}/healthz`,
+      (health) => health.cycleCount >= 1,
+    );
     assert.equal(healthReady.ok, true);
     assert.equal(healthReady.initializing, false);
     assert.equal(healthReady.cycleCount, 1);

@@ -45,20 +45,7 @@ import {
   WORK_TYPES,
 } from "./index.ts";
 
-function findUpContaining(startDir: string, marker: string): string | null {
-  let current = path.resolve(startDir);
-  while (true) {
-    if (existsSync(path.join(current, marker))) {
-      return current;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) return null;
-    current = parent;
-  }
-}
-
-const PKG_ROOT = findUpContaining(import.meta.dirname, "package.json") ?? "";
-assert.ok(PKG_ROOT, "Could not locate automation-console package root");
+const PKG_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const SCHEMAS_DIR = path.join(PKG_ROOT, "schemas", "v1");
 
 function readMirroredSchema(name: string): Record<string, unknown> {
@@ -281,27 +268,26 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
 });
 
 test("PR readiness, stack frontier, and HTTP retry helpers behave deterministically", () => {
-  const readyPr = parseGitHubPrSnapshot({
-    number: 10,
-    headSha: "d".repeat(40),
+  const openPr = {
     baseRef: "main",
     state: "OPEN",
     isDraft: false,
     mergeable: "MERGEABLE",
     reviewDecision: "APPROVED",
-    checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
-    unresolvedThreads: [],
-  });
-  const blockedPr = parseGitHubPrSnapshot({
-    number: 11,
-    headSha: "e".repeat(40),
-    baseRef: "main",
-    state: "OPEN",
-    isDraft: false,
-    mergeable: "CONFLICTING",
-    reviewDecision: "APPROVED",
     checks: [],
     unresolvedThreads: [],
+  };
+  const readyPr = parseGitHubPrSnapshot({
+    ...openPr,
+    number: 10,
+    headSha: "d".repeat(40),
+    checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
+  });
+  const blockedPr = parseGitHubPrSnapshot({
+    ...openPr,
+    number: 11,
+    headSha: "e".repeat(40),
+    mergeable: "CONFLICTING",
   });
   assert.equal(evaluatePrReadiness(readyPr).status, "READY");
   const frontier = evaluateStackFrontier([readyPr, blockedPr]);
@@ -322,31 +308,21 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
   );
 
   const pendingGatePr = parseGitHubPrSnapshot({
+    ...openPr,
     number: 12,
     headSha: "f".repeat(40),
-    baseRef: "main",
-    state: "OPEN",
-    isDraft: false,
-    mergeable: "MERGEABLE",
-    reviewDecision: "APPROVED",
     ownerGatePending: false,
     checks: [{ name: "Review Gate", kind: "code-review-gate", state: "PENDING" }],
-    unresolvedThreads: [],
   });
   const pendingVerdict = evaluatePrReadiness(pendingGatePr);
   assert.equal(pendingVerdict.status, "WAITING");
   assert.equal(pendingVerdict.ownerGatePending, true);
 
   const failedGatePr = parseGitHubPrSnapshot({
+    ...openPr,
     number: 13,
     headSha: "9".repeat(40),
-    baseRef: "main",
-    state: "OPEN",
-    isDraft: false,
-    mergeable: "MERGEABLE",
-    reviewDecision: "APPROVED",
     checks: [{ name: "Review Gate", kind: "code-review-gate", state: "FAILURE" }],
-    unresolvedThreads: [],
   });
   const failedVerdict = evaluatePrReadiness(failedGatePr);
   assert.equal(failedVerdict.status, "BLOCKED");
@@ -356,15 +332,10 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
   }
 
   const completedNoConclusion = parseGitHubPrSnapshot({
+    ...openPr,
     number: 14,
     headSha: "8".repeat(40),
-    baseRef: "main",
-    state: "OPEN",
-    isDraft: false,
-    mergeable: "MERGEABLE",
-    reviewDecision: "APPROVED",
     checks: [{ name: "CI Status", status: "COMPLETED", conclusion: null }],
-    unresolvedThreads: [],
   });
   assert.equal(evaluatePrReadiness(completedNoConclusion).status, "BLOCKED");
 });
