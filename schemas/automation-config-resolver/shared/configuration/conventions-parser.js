@@ -1,6 +1,7 @@
 import { readOptionalStringArray } from "./list-readers.js";
 import { acceptsObject, DEFAULT_THEN_APPLIES, NON_EMPTY_TEXT, readObject, readOptionalBoolean, readOptionalEnumValue, readOptionalInteger, readShapedText, rejectUnknownKeys, } from "./validators.js";
 const CONVENTIONS_KEYS = new Set([
+    "home",
     "standardsRepository",
     "sourceControl",
     "commentPolicy",
@@ -24,6 +25,10 @@ const COMMENT_POLICY_KEYS = new Set([
     "exclude",
     "keepOpening",
 ]);
+const CONVENTIONS_HOME = {
+    pattern: /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\.[A-Za-z0-9_-][A-Za-z0-9._-]*)(?:\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\.[A-Za-z0-9_-][A-Za-z0-9._-]*))*$/u,
+    description: 'a repo-relative convention home directory (e.g. "config" or "docs/conventions")',
+};
 const STANDARDS_REPOSITORY = {
     pattern: /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|none|false)$/u,
     description: '<owner>/<repo> of the standards repository, "none" or "false"',
@@ -109,6 +114,7 @@ export function parseConventionsConfig(raw, rejections) {
         return undefined;
     rejectUnknownKeys(obj, CONVENTIONS_KEYS, "conventions", rejections, "conventions property");
     const parsed = {};
+    assignDefined(parsed, "home", readShapedText(obj.home, "conventions.home", CONVENTIONS_HOME, rejections));
     assignDefined(parsed, "standardsRepository", readShapedText(obj.standardsRepository, "conventions.standardsRepository", STANDARDS_REPOSITORY, rejections));
     assignDefined(parsed, "sourceControl", parseSourceControlConventions(obj.sourceControl, rejections));
     assignDefined(parsed, "commentPolicy", parseCommentPolicyConventions(obj.commentPolicy, rejections));
