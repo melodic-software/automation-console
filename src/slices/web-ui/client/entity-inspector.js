@@ -3,6 +3,7 @@ import {
   getRepoInventory,
   openBrowseIssuesModal,
   openNewIssueModal,
+  resolveAllowedLabels,
   showEntityToast,
 } from "./entity-issue-modals.js";
 import { renderLiveEntityContent, syncInspectorLabelStrip } from "./entity-sections.js";
@@ -16,6 +17,21 @@ function entityCacheKey(repo, kind, num) {
   return `${repo}#${kind === "issue" ? "issue" : "pr"}:${num}`;
 }
 
+/** @param {string} repo @param {"issue" | "pr"} kind @param {number} num */
+async function fetchEntity(repo, kind, num) {
+  const res = /** @type {{ entity?: any }} */ (
+    await apiJson(`/api/entity/${kind}?repo=${encodeURIComponent(repo)}&number=${num}`)
+  );
+  const entity = res?.entity;
+  /** @type {Set<string>} */
+  const names = new Set(
+    (Array.isArray(entity?.labels) ? entity.labels : [])
+      .map((/** @type {any} */ l) => String(l?.name ?? "").trim())
+      .filter(Boolean),
+  );
+  return { entity, names };
+}
+
 /** @param {HTMLElement} root */
 async function hydrateLiveEntity(root) {
   const repo = root.dataset.itemRepo ?? "";
@@ -24,17 +40,10 @@ async function hydrateLiveEntity(root) {
   if (!repo || !Number.isInteger(num) || num <= 0) return;
   root.replaceChildren(mk("p", "muted", "Loading live GitHub details and activity…"));
   try {
-    const res = /** @type {{ entity?: any }} */ (
-      await apiJson(`/api/entity/${kind}?repo=${encodeURIComponent(repo)}&number=${num}`)
-    );
-    if (res?.entity) {
-      const names = new Set(
-        (Array.isArray(res.entity.labels) ? res.entity.labels : [])
-          .map((/** @type {any} */ l) => String(l?.name ?? "").trim())
-          .filter(Boolean),
-      );
+    const { entity, names } = await fetchEntity(repo, kind, num);
+    if (entity) {
       hydratedEntityLabels.set(entityCacheKey(repo, kind, num), names);
-      if (root.isConnected) renderLiveEntityContent(root, res.entity);
+      if (root.isConnected) renderLiveEntityContent(root, entity);
     }
   } catch (e) {
     if (root.isConnected) {
@@ -49,14 +58,7 @@ async function ensureActiveEntityLabels(repo, kind, num) {
   const key = entityCacheKey(repo, shortKind, num);
   const existing = hydratedEntityLabels.get(key);
   if (existing) return existing;
-  const res = /** @type {{ entity?: { labels?: readonly { name?: string }[] } }} */ (
-    await apiJson(`/api/entity/${shortKind}?repo=${encodeURIComponent(repo)}&number=${num}`)
-  );
-  const names = new Set(
-    (Array.isArray(res?.entity?.labels) ? res.entity.labels : [])
-      .map((l) => String(l?.name ?? "").trim())
-      .filter(Boolean),
-  );
+  const { names } = await fetchEntity(repo, shortKind, num);
   hydratedEntityLabels.set(key, names);
   syncInspectorLabelStrip(Array.from(names));
   return names;
@@ -95,16 +97,6 @@ function createSignalLabelChip(label, ctx) {
   chip.setAttribute("aria-pressed", String(ctx.activeSet.has(label.name)));
   if (label.description) chip.title = `${label.role}: ${label.description}`;
   return chip;
-}
-
-/** @param {any} inv @param {readonly any[]} policies @param {string} kind */
-function resolveAllowedLabels(inv, policies, kind) {
-  const invByName = new Map(
-    (Array.isArray(inv?.labels) ? inv.labels : []).map((/** @type {any} */ l) => [l.name, l]),
-  );
-  return policies
-    .filter((p) => Array.isArray(p.allowedTargets) && p.allowedTargets.includes(kind))
-    .map((p) => invByName.get(p.name) ?? { name: p.name, role: "hil-signal", description: "" });
 }
 
 /** @param {HTMLElement} trigger */
@@ -188,8 +180,10 @@ async function toggleWorkflowPicker(trigger) {
   panel.hidden = false;
   panel.replaceChildren(mk("p", "muted", "Loading dispatchable workflows…"));
   try {
-    const { csrf, allowedWorkflowsByRepo } = await ensureEntitySession();
-    const inv = await getRepoInventory(repo);
+    const [{ csrf, allowedWorkflowsByRepo }, inv] = await Promise.all([
+      ensureEntitySession(),
+      getRepoInventory(repo),
+    ]);
     if (!panel.isConnected || panel.hidden) return;
     const allowSet = Array.isArray(allowedWorkflowsByRepo[repo])
       ? new Set(allowedWorkflowsByRepo[repo])

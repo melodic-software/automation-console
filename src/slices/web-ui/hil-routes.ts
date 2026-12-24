@@ -1,6 +1,5 @@
 import type http from "node:http";
 
-import { isPlainObject } from "../../shared/guards.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { SseEventPublisher } from "./console-types.ts";
 import { checkFailoverInputPolicy, validateDispatchInputs } from "./hil-dispatch-inputs.ts";
@@ -13,6 +12,7 @@ import {
   runHilMutation,
   sendHilJsonError,
 } from "./hil-field-signal.ts";
+import { readHilRequest } from "./hil-request-gate.ts";
 import {
   ALLOWED_DISPATCH_INPUT_KEYS,
   ALLOWED_HIL_LABELS,
@@ -24,17 +24,12 @@ import {
   type HilExecFileResult,
   type HilRouteOptions,
   isValidGitRef,
-  isValidRepositoryName,
   resolveAllowedSet,
   resolveHilAccess,
   resolveLabelPoliciesForRepo,
   resolveWorkflowsForRepo,
 } from "./hil-validators.ts";
-import {
-  isSameOriginRequest,
-  readBoundedBody,
-  validateCsrfAndOrigin,
-} from "./loopback-security.ts";
+import { isSameOriginRequest } from "./loopback-security.ts";
 
 export {
   ALLOWED_DISPATCH_INPUT_KEYS,
@@ -90,69 +85,23 @@ export function handleSessionGet(req: http.IncomingMessage, ctx: HilHandlerConte
   });
 }
 
-async function readHilJsonBody(
+async function readAllowlistedRequest(
   req: http.IncomingMessage,
   ctx: HilHandlerContext,
-): Promise<Record<string, unknown> | null> {
-  const contentType = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
-  if (contentType !== "application/json") {
-    req.resume();
-    sendHilJsonError(
-      ctx.sendJson,
-      415,
-      "UNSUPPORTED_MEDIA_TYPE",
-      "Unsupported Media Type (use application/json)",
-      'Send header "Content-Type: application/json".',
-    );
-    return null;
-  }
-  const bodyRes = await readBoundedBody(req, MAX_HIL_BODY_BYTES);
-  if (!bodyRes.ok) {
-    sendHilJsonError(ctx.sendJson, bodyRes.status, bodyRes.code, bodyRes.error);
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(bodyRes.body) as unknown;
-    if (!isPlainObject(parsed)) {
-      sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", "Request body must be a JSON object");
-      return null;
-    }
-    return parsed;
-  } catch {
-    sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", "Malformed JSON body");
-    return null;
-  }
-}
-
-async function authenticateAndParseBody(
-  req: http.IncomingMessage,
-  ctx: HilHandlerContext,
-): Promise<Record<string, unknown> | null> {
-  const authCheck = validateCsrfAndOrigin(req.headers, ctx.port, ctx.csrfToken);
-  if (!authCheck.ok) {
-    req.resume();
-    sendHilJsonError(ctx.sendJson, authCheck.status, authCheck.code, authCheck.error);
-    return null;
-  }
-  return readHilJsonBody(req, ctx);
-}
-
-function parseAuthorizedRepository(
-  body: Record<string, unknown>,
-  ctx: HilHandlerContext,
-  access: ReturnType<typeof resolveHilAccess>,
   capability: "dispatch" | "signal",
-): string | null {
-  const repository = body.repository;
-  if (!isValidRepositoryName(repository)) {
-    sendHilJsonError(
-      ctx.sendJson,
-      400,
-      "BAD_REQUEST",
-      "Invalid repository format (expected owner/repo)",
-    );
+): Promise<{ readonly repository: string; readonly body: Record<string, unknown> } | null> {
+  const request = await readHilRequest(req, {
+    port: ctx.port,
+    csrfToken: ctx.csrfToken,
+    maxBodyBytes: MAX_HIL_BODY_BYTES,
+    requireJsonContentType: true,
+  });
+  if (!request.ok) {
+    sendHilJsonError(ctx.sendJson, request.status, request.code, request.error, request.hint);
     return null;
   }
+  const { repository } = request;
+  const access = resolveHilAccess(ctx.hil);
   if (!access[capability] || !access.isRepoAllowed(repository)) {
     sendHilJsonError(
       ctx.sendJson,
@@ -163,19 +112,18 @@ function parseAuthorizedRepository(
     );
     return null;
   }
-  return repository;
+  return request;
 }
 
 export async function handleHilDispatchPost(
   req: http.IncomingMessage,
   ctx: HilHandlerContext,
 ): Promise<void> {
-  const body = await authenticateAndParseBody(req, ctx);
-  if (!body) return;
+  const request = await readAllowlistedRequest(req, ctx, "dispatch");
+  if (!request) return;
 
+  const { repository, body } = request;
   const conventions = readConventions(ctx);
-  const repository = parseAuthorizedRepository(body, ctx, resolveHilAccess(ctx.hil), "dispatch");
-  if (!repository) return;
   const allowedRepoWorkflows = new Set(resolveWorkflowsForRepo(repository, ctx.hil, conventions));
   const workflow = body.workflow;
   if (typeof workflow !== "string" || !allowedRepoWorkflows.has(workflow)) {
@@ -297,12 +245,11 @@ export async function handleHilSignalPost(
   req: http.IncomingMessage,
   ctx: HilHandlerContext,
 ): Promise<void> {
-  const body = await authenticateAndParseBody(req, ctx);
-  if (!body) return;
+  const request = await readAllowlistedRequest(req, ctx, "signal");
+  if (!request) return;
 
+  const { repository, body } = request;
   const conventions = readConventions(ctx);
-  const repository = parseAuthorizedRepository(body, ctx, resolveHilAccess(ctx.hil), "signal");
-  if (!repository) return;
   const target = parseSignalTarget(body, ctx);
   if (!target) return;
   const action = body.action;

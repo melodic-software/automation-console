@@ -47,7 +47,7 @@ export function validateLoopbackCcarUrl(rawUrl: string): string {
     );
   }
   const normalizedPath = trimTrailingSlashes(parsed.pathname);
-  if (normalizedPath === "" || normalizedPath === "/") {
+  if (normalizedPath === "") {
     parsed.pathname = STATUS_PATH;
   } else if (normalizedPath !== STATUS_PATH) {
     throw new RangeError(
