@@ -1,16 +1,12 @@
 {
+  "extends": "./.github/standards/tsconfig/tsconfig.json",
   "compilerOptions": {
     "target": "ES2024",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "allowImportingTsExtensions": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
-    "noImplicitOverride": true,
-    "noFallthroughCasesInSwitch": true,
+    // Free-form telemetry JSON is read by dotted name, about 2,800 times.
+    "noPropertyAccessFromIndexSignature": false,
     "allowJs": true,
     "checkJs": true,
     "noEmit": true,
