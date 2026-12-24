@@ -1,4 +1,5 @@
 import type { DiscloseLimitsConfig } from "./contracts/telemetry-types.ts";
+import { optionalCount } from "./guards.ts";
 
 const MAX_HARNESS_PROBLEMS = 10;
 const MAX_HARNESS_PROBLEM_LENGTH = 300;
@@ -54,10 +55,6 @@ function asPlainObj(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function toNonNegInt(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-}
-
 export function normalizeHarnessProblemList(raw: unknown): readonly string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const cleaned: string[] = [];
@@ -98,9 +95,11 @@ function normalizeDiscloseLimits(raw: unknown): DiscloseLimitsConfig | undefined
 function readProblemsFromSingleObj(obj: Record<string, unknown>): ExtractedHarnessProblems {
   const rawList = obj.harnessProblems ?? obj.harness_problems;
   const entries = normalizeHarnessProblemList(rawList);
-  const numericRaw = toNonNegInt(rawList);
+  const numericRaw = optionalCount(rawList);
   const explicitCount =
-    toNonNegInt(obj.harnessProblemsCount) ?? toNonNegInt(obj.harness_problems_count) ?? numericRaw;
+    optionalCount(obj.harnessProblemsCount) ??
+    optionalCount(obj.harness_problems_count) ??
+    numericRaw;
   if (entries === undefined && explicitCount === undefined) return {};
   const count = Math.max(entries?.length ?? 0, explicitCount ?? 0);
   return {

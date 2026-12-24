@@ -1,4 +1,4 @@
-import { compactObject } from "../guards.ts";
+import { compactObject, optionalNumber } from "../guards.ts";
 import {
   AGENT_RUN_STATUSES,
   COST_SOURCES,
@@ -170,10 +170,6 @@ function parseRunUsage(raw: unknown, b: string): AgentUsage {
     ...parseUsageCounts(raw, b),
     contextWindowTokens: cw,
   });
-}
-
-function optionalNumber(value: unknown): number | undefined {
-  return typeof value === "number" ? value : undefined;
 }
 
 function optionalString(value: unknown): string | undefined {

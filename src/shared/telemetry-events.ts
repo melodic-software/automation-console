@@ -1,4 +1,4 @@
-import { compactObject } from "./guards.ts";
+import { compactObject, optionalCount, optionalNumber } from "./guards.ts";
 import { sanitizeClosedTokenKey, sanitizeCredentialToken } from "./kpi-types.ts";
 import { normalizeOutcomeToken } from "./telemetry-normalizer.ts";
 
@@ -93,17 +93,8 @@ function presentToken(raw: unknown): string | undefined {
   return sanitizeClosedTokenKey(raw) ?? undefined;
 }
 
-function presentNumber(raw: number | null | undefined): number | undefined {
-  return typeof raw === "number" ? raw : undefined;
-}
-
 function presentModels(models: readonly string[] | undefined): readonly string[] | undefined {
   return Array.isArray(models) && models.length > 0 ? Object.freeze(models.slice(0, 8)) : undefined;
-}
-
-function presentCount(raw: number | null | undefined): number | undefined {
-  const count = presentNumber(raw);
-  return count !== undefined && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
 }
 
 function buildOutcomeUsage(input: ConsoleOutcomeEventInput): ConsoleOutcomeUsage | undefined {
@@ -114,7 +105,7 @@ function buildOutcomeUsage(input: ConsoleOutcomeEventInput): ConsoleOutcomeUsage
     input: inputTokens ?? 0,
     output: outputTokens ?? 0,
     cacheRead: cacheReadTokens ?? 0,
-    ...compactObject({ cacheCreation: presentNumber(cacheCreationTokens) }),
+    ...compactObject({ cacheCreation: optionalNumber(cacheCreationTokens) }),
   });
 }
 
@@ -144,14 +135,14 @@ export function buildConsoleOutcomeEvent(input: ConsoleOutcomeEventInput): Conso
       runAttempt: runAttempt === undefined || runAttempt === null ? undefined : Number(runAttempt),
       entityKind: presentText(input.entityKind),
       entityId: entityId === undefined || entityId === null ? undefined : String(entityId),
-      durationMs: presentNumber(input.durationMs),
-      turns: presentNumber(input.turns),
-      maxTurns: presentNumber(input.maxTurns),
+      durationMs: optionalNumber(input.durationMs),
+      turns: optionalNumber(input.turns),
+      maxTurns: optionalNumber(input.maxTurns),
       effort: presentToken(input.effort),
       models: presentModels(input.models),
       usage: buildOutcomeUsage(input),
-      costUsd: presentNumber(input.costUsd),
-      harnessProblems: presentCount(input.harnessProblems),
+      costUsd: optionalNumber(input.costUsd),
+      harnessProblems: optionalCount(input.harnessProblems),
     }),
   });
 }
