@@ -49,10 +49,17 @@ const DEMO_FIXTURE_PATHS: DemoFixturePaths = Object.freeze({
   artifactsDir: path.join(FIXTURES_DIR, "demo-artifacts"),
 });
 
+export function requireDemoFile(filePath: string, label: string): void {
+  if (existsSync(filePath)) return;
+  const folder = path.dirname(filePath);
+  const trackedPath = `${path.basename(folder)}/${path.basename(filePath)}`;
+  throw new Error(
+    `demo ${label} file not found: ${filePath}. Fix: restore it from git with: git -C "${path.dirname(folder)}" restore --source=HEAD --staged --worktree ${trackedPath}. Not a fix: an empty file at that path`,
+  );
+}
+
 function readJsonFile<T>(filePath: string, label: string): T {
-  if (!existsSync(filePath)) {
-    throw new Error(`demo ${label} file not found: ${filePath}`);
-  }
+  requireDemoFile(filePath, label);
   return parseJsonFileText(`demo ${label} file ${filePath}`, readFileSync(filePath, "utf8")) as T;
 }
 
@@ -70,9 +77,7 @@ export async function loadDemoDashboardInput(
       ? meta.observedAt.trim()
       : new Date().toISOString();
 
-  if (!existsSync(paths.telemetryPath)) {
-    throw new Error(`demo telemetry file not found: ${paths.telemetryPath}`);
-  }
+  requireDemoFile(paths.telemetryPath, "telemetry");
   const reports = buildSnapshotReports({
     events: await readTelemetrySince(paths.telemetryPath, options.sinceCutoffMs ?? null),
     repoSnapshots: snapshots,

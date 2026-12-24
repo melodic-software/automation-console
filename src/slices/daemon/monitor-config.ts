@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import {
   compactObject,
@@ -289,9 +289,6 @@ function readConfigObject(configPath: string): Record<string, unknown> {
   if (configPath.trim() === "") {
     throw new RangeError("--config path must not be empty");
   }
-  if (!existsSync(configPath)) {
-    throw new Error(`monitor config file not found: ${configPath}`);
-  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(configPath, "utf8")) as unknown;
@@ -303,7 +300,9 @@ function readConfigObject(configPath: string): Record<string, unknown> {
     );
   }
   if (!isPlainObject(parsed)) {
-    throw new RangeError(`monitor config root must be a JSON object: ${configPath}`);
+    throw new RangeError(
+      `monitor config ${configPath} is not a JSON object. Fix: write the settings as "key": value pairs between { and }, as docs/configuration.md shows. Not a fix: an empty object`,
+    );
   }
   if ("tokenCmd" in parsed) {
     throw new RangeError(

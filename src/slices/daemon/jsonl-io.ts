@@ -22,7 +22,6 @@ async function readTelemetryFile(filePath: string): Promise<string> {
   try {
     return await readFile(filePath, "utf8");
   } catch (error) {
-    if (isPlainObject(error) && error.code === "ENOENT") return "";
     throw new Error(describeUnreadableFile(`telemetry file ${filePath}`, "--telemetry", error));
   }
 }
