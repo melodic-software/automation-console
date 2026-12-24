@@ -137,15 +137,7 @@ export const SHELL_CSS = `
   }
   .scope-pill:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 0 2px var(--bg); border-color: var(--accent); }
   .scope-pill select {
-    border: 0;
-    background: transparent;
-    color: var(--text-primary);
-    font-size: var(--text-sm);
     font-weight: var(--fw-medium);
-    min-height: 1.9rem;
-    padding-inline: var(--space-1) var(--space-2);
-    min-width: 0;
-    max-width: 13.5rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -258,7 +250,6 @@ export const SHELL_CSS = `
     .rail-mobile-head { display: flex; }
     .crumb-sep, .crumb-hub, .cmd-hint-text { display: none; }
     .scope-pill { max-width: 12rem; }
-    .scope-pill select { max-width: 9rem; }
     .rail {
       position: fixed;
       inset-block: 0;
@@ -279,7 +270,6 @@ export const SHELL_CSS = `
     .topbar { padding-inline: calc(var(--space-2) + env(safe-area-inset-left, 0px)) calc(var(--space-2) + env(safe-area-inset-right, 0px)); gap: var(--space-2); }
     .brand-text, .live-pill-label, .customize-label, .cmd-kbd { display: none; }
     .scope-pill { max-width: 10rem; min-height: 2.75rem; padding-inline: var(--space-2) var(--space-1); }
-    .scope-pill select { max-width: 7.25rem; font-size: var(--text-xs); }
   }
   @media (max-width: 25rem) {
     .topbar-left { display: contents; }
@@ -287,7 +277,7 @@ export const SHELL_CSS = `
     .brand { order: 2; margin-inline-end: auto; }
     .topbar-right { order: 3; }
     .scope-pill { order: 4; flex: 1 0 100%; max-width: 100%; min-height: 2.5rem; }
-    .scope-pill select { flex: 1; max-width: none; }
+    .scope-pill select { flex: 1; }
   }
 }
 `;

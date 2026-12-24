@@ -190,19 +190,10 @@ function readIncrementalFlag(
   return undefined;
 }
 
-function isExplicitTrue(value: unknown): boolean {
-  return typeof value === "boolean" && value;
-}
-
 function hasPolicyConfig(rawConfig: Record<string, unknown> | null | undefined): boolean {
   if (!rawConfig) return false;
   const policy = asPlainObj(rawConfig.policy);
-  if (typeof policy?.path === "string" && policy.path.trim() !== "") return true;
-  const cascade = asPlainObj(rawConfig.policyCascade);
-  if (isExplicitTrue(cascade?.enabled)) return true;
-  const stages = asPlainObj(rawConfig.stages);
-  const review = asPlainObj(stages?.["code-review"]);
-  return isExplicitTrue(asPlainObj(review?.policyCascade)?.enabled);
+  return typeof policy?.path === "string" && policy.path.trim() !== "";
 }
 
 interface DeriveOuterLoopInput {

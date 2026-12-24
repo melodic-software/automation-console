@@ -14,11 +14,7 @@ const SEMANTIC_CLASSIFIER_KNOWN_KEYS = new Set([
     "confidenceThreshold",
     "allowScopeDeltaCarryForward",
 ]);
-const SEMANTIC_CLASSIFIER_MODES = new Set([
-    "off",
-    "advisory",
-    "enforcing",
-]);
+const SEMANTIC_CLASSIFIER_MODES = new Set(["off", "advisory", "enforcing"]);
 export const DEFAULT_POLICY_CASCADE_CONFIG = Object.freeze({
     enabled: true,
     orgDefaultsPath: "standards/review/policy-defaults.md",
@@ -38,10 +34,7 @@ function readOptionalUnitInterval(raw, key, pathPrefix, rejections) {
     const value = raw[key];
     if (value === undefined)
         return undefined;
-    if (typeof value !== "number" ||
-        !Number.isFinite(value) ||
-        value < 0 ||
-        value > 1) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
         rejections.push({
             path: `${pathPrefix}.${key}`,
             message: `${key} must be a finite number between 0 and 1`,
@@ -71,11 +64,15 @@ export function parsePolicyCascadeConfig(raw, rejections) {
             DEFAULT_POLICY_CASCADE_CONFIG.orgDefaultsPath,
         repoPolicyPath: readOptionalString(raw, "repoPolicyPath", "policyCascade", rejections) ??
             DEFAULT_POLICY_CASCADE_CONFIG.repoPolicyPath,
-        fallbackThreatModelPath: readOptionalString(raw, "fallbackThreatModelPath", "policyCascade", rejections) ?? DEFAULT_POLICY_CASCADE_CONFIG.fallbackThreatModelPath,
+        fallbackThreatModelPath: readOptionalString(raw, "fallbackThreatModelPath", "policyCascade", rejections) ??
+            DEFAULT_POLICY_CASCADE_CONFIG.fallbackThreatModelPath,
         nestedFilename: readOptionalString(raw, "nestedFilename", "policyCascade", rejections) ??
             DEFAULT_POLICY_CASCADE_CONFIG.nestedFilename,
-        failClosedOnSelfEdit: readOptionalBoolean(raw, "failClosedOnSelfEdit", "policyCascade", rejections) ?? DEFAULT_POLICY_CASCADE_CONFIG.failClosedOnSelfEdit,
-        breakGlassLabels: Object.freeze(readOptionalStringArray(raw, "breakGlassLabels", "policyCascade", rejections) ?? [...DEFAULT_POLICY_CASCADE_CONFIG.breakGlassLabels]),
+        failClosedOnSelfEdit: readOptionalBoolean(raw, "failClosedOnSelfEdit", "policyCascade", rejections) ??
+            DEFAULT_POLICY_CASCADE_CONFIG.failClosedOnSelfEdit,
+        breakGlassLabels: Object.freeze(readOptionalStringArray(raw, "breakGlassLabels", "policyCascade", rejections) ?? [
+            ...DEFAULT_POLICY_CASCADE_CONFIG.breakGlassLabels,
+        ]),
     });
 }
 export function parseSemanticClassifierConfig(raw, pathPrefix, rejections, base) {
@@ -107,16 +104,14 @@ export function parseSemanticClassifierConfig(raw, pathPrefix, rejections, base)
         }
     }
     const explicitEnabled = readOptionalBoolean(raw, "enabled", scPath, rejections);
-    const enabled = explicitEnabled !== undefined
-        ? explicitEnabled
-        : mode === "off"
-            ? false
-            : fallback.enabled;
+    const enabled = explicitEnabled === undefined ? (mode === "off" ? false : fallback.enabled) : explicitEnabled;
     return Object.freeze({
         enabled,
         mode: enabled ? mode : "off",
-        confidenceThreshold: readOptionalUnitInterval(raw, "confidenceThreshold", scPath, rejections) ?? fallback.confidenceThreshold,
-        allowScopeDeltaCarryForward: readOptionalBoolean(raw, "allowScopeDeltaCarryForward", scPath, rejections) ?? fallback.allowScopeDeltaCarryForward,
+        confidenceThreshold: readOptionalUnitInterval(raw, "confidenceThreshold", scPath, rejections) ??
+            fallback.confidenceThreshold,
+        allowScopeDeltaCarryForward: readOptionalBoolean(raw, "allowScopeDeltaCarryForward", scPath, rejections) ??
+            fallback.allowScopeDeltaCarryForward,
     });
 }
 export function resolveSemanticClassifierConfig(config) {

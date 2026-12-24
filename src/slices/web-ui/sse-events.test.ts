@@ -7,7 +7,11 @@ import path from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 
+import { analyzeBottlenecks } from "../bottlenecks/index.ts";
+import { computeFleetStatus } from "../status/index.ts";
+import { queryTraces } from "../trace/index.ts";
 import { createClientAssetRouter } from "./client-assets.ts";
+import { startDashboardServer } from "./dashboard-server.ts";
 import { REDACTED_VALUE, scrubSecrets, scrubSecretText } from "./secret-scrub.ts";
 import { createSseEventHub, MAX_EVENT_RING_BUFFER, MAX_SSE_SUBSCRIBERS } from "./sse-events.ts";
 
@@ -153,7 +157,7 @@ test("SSE hub emits required headers, heartbeats, scrubbed live events, and tail
     });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-type"), "text/event-stream; charset=utf-8");
-    assert.equal(res.headers.get("cache-control"), "no-cache");
+    assert.equal(res.headers.get("cache-control"), "no-store");
     assert.equal(res.headers.get("connection"), "keep-alive");
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
     assert.equal(res.headers.get("x-accel-buffering"), "no");
@@ -602,5 +606,32 @@ test("SSE tailer bounds oversized incomplete lines and recovers on next newline 
     assert.equal(seen[1]?.eventId, "after-truncate");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("HEAD and GET /api/events send the same response headers", async () => {
+  const observedAt = "2026-12-20T12:00:00Z";
+  const server = await startDashboardServer({
+    getSnapshot: () => ({
+      status: computeFleetStatus([], { observedAt }),
+      bottlenecks: analyzeBottlenecks({ observedAt }),
+      traces: queryTraces([], { observedAt }),
+    }),
+  });
+  const abortCtrl = new AbortController();
+  const readHeaders = async (method: string) => {
+    const res = await fetch(`${server.url}/api/events`, { method, signal: abortCtrl.signal });
+    return Object.fromEntries(
+      [...res.headers].filter(([name]) => !["date", "transfer-encoding"].includes(name)),
+    );
+  };
+  try {
+    const head = await readHeaders("HEAD");
+    assert.deepEqual(head, await readHeaders("GET"));
+    assert.equal(head["x-frame-options"], "DENY");
+    assert.equal(head["cache-control"], "no-store");
+  } finally {
+    abortCtrl.abort();
+    await server.close();
   }
 });

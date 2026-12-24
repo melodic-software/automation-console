@@ -22,8 +22,6 @@ import {
   fetchPaginatedOpenPulls,
 } from "./pr-fetch-helpers.ts";
 
-export { deduplicateLatestCheckRuns };
-
 const PR_CHECK_CONCURRENCY = 6;
 
 function normalizeRestMergeable(

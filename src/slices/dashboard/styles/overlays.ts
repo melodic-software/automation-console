@@ -222,9 +222,8 @@ export const OVERLAYS_CSS = `
     text-align: start;
     cursor: pointer;
   }
-  .cmdk-item > :not(.cmdk-group), .cmd-row-title { order: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cmdk-group, .cmd-category {
-    order: 2;
+  .cmd-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmd-category {
     flex: none;
     padding: 0.1rem var(--space-2);
     border-radius: var(--radius-xs);

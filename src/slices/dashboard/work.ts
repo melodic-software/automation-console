@@ -19,7 +19,7 @@ import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, rawTarget, target } from "./query.ts";
 import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
 import type { RenderExtras } from "./registry-types.ts";
-import { focusLink, issueCount, renderReposHub, repositories } from "./repos-view.ts";
+import { focusLink, issueCount, renderReposHub, repoCell, repositories } from "./repos-view.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
 import { renderSubTabs } from "./ui-primitives.ts";
 
@@ -80,7 +80,7 @@ function buildAlertRow(vm: Model, q: Query, a: BottleneckFinding): Row {
     cells: [
       alertTitle(a),
       badge(statusBadgeLabel(a.severity), sevTone),
-      repo ? rawCell(`<span class="repo-cell">${esc(shortName(vm, repo))}</span>`, repo) : "Fleet",
+      repo ? repoCell(vm, repo) : "Fleet",
       categoryLabel(a.category),
     ],
     filter: a.severity,
@@ -167,12 +167,11 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
   readonly concise: string;
 } {
   if (v.status === "BLOCKED") {
-    const reasons = v.reasons ?? [];
-    const first = stripGraphqlNodeIds(reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier);
+    const first = stripGraphqlNodeIds(v.reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier);
     return {
       status: "Blocked",
       tone: "danger",
-      reason: reasons.join(" · "),
+      reason: v.reasons.join(" · "),
       concise: first,
     };
   }
@@ -187,7 +186,7 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
   return {
     status: "Waiting",
     tone: "warn",
-    reason: (v.pendingChecks ?? []).join(" · "),
+    reason: v.pendingChecks.join(" · "),
     concise,
   };
 }
@@ -285,7 +284,6 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
     `${repo} ${pr}`,
   );
   const repoShort = shortName(vm, repo);
-  const repoCell = rawCell(`<span class="repo-cell">${esc(repoShort)}</span>`, repo);
 
   return {
     rank: prPriorityRank(info.status, hasRegression, v.status === "WAITING" && v.ownerGatePending),
@@ -300,7 +298,7 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
       cells: [
         prLabel,
         badge(info.status, info.tone),
-        ...(q.repo ? [] : [repoCell]),
+        ...(q.repo ? [] : [repoCell(vm, repo)]),
         ...(showAgeColumn ? [ageText] : []),
         info.concise,
         actions,

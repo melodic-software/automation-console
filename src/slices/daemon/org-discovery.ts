@@ -4,13 +4,18 @@ import type {
   RepoCapabilities,
   RepoConventionSummary,
   RepoLiveMetadata,
-  RepoOwnerType,
-  RepoVisibility,
 } from "../../shared/types.ts";
-import { type DiscoverySource, discoverAccountRepositories } from "./account-discovery.ts";
+import {
+  clampDiscoveryConcurrency,
+  type DiscoverySource,
+  discoverAccountRepositories,
+  discoverOrgTargets,
+  loadTargetConventions,
+  resolveMaxPages,
+  sourceLabel,
+} from "./account-discovery.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
-import { slimOrgRepos } from "./github-payload-slim.ts";
 import type { OwnerRegistryProviderMap } from "./org-registry-provider.ts";
 import type { RepoCapabilityProvider } from "./repo-capability-provider.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
@@ -19,30 +24,6 @@ import {
   type RepoMetadataProvider,
 } from "./repo-metadata-provider.ts";
 import { scrubToken } from "./token-provider.ts";
-
-const DEFAULT_CONCURRENCY = 6;
-const MAX_CONCURRENCY = 16;
-const DEFAULT_MAX_PAGES = 10;
-const PER_PAGE = 100;
-
-interface RawOrgRepo {
-  readonly name?: unknown;
-  readonly owner?: { readonly login?: unknown; readonly type?: unknown } | null;
-  readonly archived?: unknown;
-  readonly disabled?: unknown;
-  readonly private?: unknown;
-  readonly visibility?: unknown;
-  readonly default_branch?: unknown;
-}
-
-function readVisibility(item: RawOrgRepo): RepoVisibility | undefined {
-  const v = typeof item.visibility === "string" ? item.visibility.trim().toLowerCase() : "";
-  if (v === "public" || v === "private" || v === "internal") return v;
-  return typeof item.private === "boolean" ? (item.private ? "private" : "public") : undefined;
-}
-function readOwnerType(item: RawOrgRepo): RepoOwnerType {
-  return item.owner?.type === "User" ? "User" : "Organization";
-}
 
 export interface DiscoverOrgRepositoriesOptions {
   readonly client: GitHubEtagClient;
@@ -63,51 +44,6 @@ export interface OrgDiscoveryResult {
   readonly errors: readonly CollectorErrorEntry[];
 }
 
-function toActiveOrgTarget(item: RawOrgRepo, org: string): MonitoredRepoConfig | null {
-  if (
-    (typeof item?.archived === "boolean" && item.archived) ||
-    (typeof item?.disabled === "boolean" && item.disabled)
-  ) {
-    return null;
-  }
-  const repoName = typeof item?.name === "string" ? item.name.trim() : "";
-  if (!repoName) return null;
-  const ownerLogin =
-    typeof item?.owner?.login === "string" && item.owner.login.trim() !== ""
-      ? item.owner.login.trim()
-      : org;
-  const defaultBranch =
-    typeof item?.default_branch === "string" && item.default_branch.trim() !== ""
-      ? item.default_branch.trim()
-      : undefined;
-  const visibility = readVisibility(item);
-  return Object.freeze({
-    owner: ownerLogin,
-    repo: repoName,
-    ...(defaultBranch ? { defaultBranch } : {}),
-    ...(visibility ? { visibility } : {}),
-    ownerType: readOwnerType(item),
-  });
-}
-
-async function fetchOrgRepoPages(
-  client: GitHubEtagClient,
-  org: string,
-  maxPages: number,
-): Promise<RawOrgRepo[]> {
-  const rawRepos: RawOrgRepo[] = [];
-  for (let page = 1; page <= maxPages; page += 1) {
-    const res = await client.getJson<RawOrgRepo[]>(
-      `/orgs/${encodeURIComponent(org)}/repos?type=all&sort=pushed&per_page=${PER_PAGE}&page=${page}`,
-      { project: slimOrgRepos },
-    );
-    const pageItems = Array.isArray(res.data) ? res.data : [];
-    rawRepos.push(...pageItems);
-    if (pageItems.length < PER_PAGE) break;
-  }
-  return rawRepos;
-}
-
 export async function discoverOrgRepositories(
   options: DiscoverOrgRepositoriesOptions,
 ): Promise<OrgDiscoveryResult> {
@@ -115,63 +51,18 @@ export async function discoverOrgRepositories(
   if (!org || /[\s/]/u.test(org)) {
     throw new RangeError(`--org must be a valid organization name (got "${options.org}")`);
   }
-  const concurrency = Math.max(
-    1,
-    Math.min(MAX_CONCURRENCY, options.concurrency ?? DEFAULT_CONCURRENCY),
-  );
-  const rawRepos = await fetchOrgRepoPages(
+  const { scanned, targets } = await discoverOrgTargets(
     options.client,
     org,
-    Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES),
+    resolveMaxPages(options.maxPages),
+    undefined,
   );
-  const activeTargets = rawRepos
-    .map((item) => toActiveOrgTarget(item, org))
-    .filter((t): t is MonitoredRepoConfig => t !== null);
-
-  const outcomes = await runWithConcurrency(activeTargets, concurrency, async (target) => {
-    try {
-      return { target, result: await options.configProvider.loadRepoConfig(target), error: null };
-    } catch (error) {
-      return {
-        target,
-        result: null,
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  });
-  const repositories: MonitoredRepoConfig[] = [];
-  const conventions: RepoConventionSummary[] = [];
-  const errors: CollectorErrorEntry[] = [];
-  let skippedWithoutConfig = 0;
-  for (const outcome of outcomes) {
-    if (outcome.error !== null) {
-      errors.push(
-        Object.freeze({
-          repository: `${outcome.target.owner}/${outcome.target.repo}`,
-          message: outcome.error,
-        }),
-      );
-      continue;
-    }
-    const summary = outcome.result?.summary;
-    if (!summary) continue;
-    if (!summary.hasAutomationConfig) {
-      skippedWithoutConfig += 1;
-      if (!options.includeWithoutConfig) continue;
-    }
-    repositories.push(Object.freeze({ ...outcome.target }));
-    conventions.push(summary);
-  }
-  repositories.sort((a, b) => `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`));
-  conventions.sort((a, b) => a.repository.localeCompare(b.repository));
+  const loaded = await loadTargetConventions(targets, options);
   return Object.freeze({
     org,
-    scannedRepoCount: rawRepos.length,
-    activeRepoCount: activeTargets.length,
-    repositories: Object.freeze(repositories),
-    conventions: Object.freeze(conventions),
-    skippedWithoutConfig,
-    errors: Object.freeze(errors),
+    scannedRepoCount: scanned,
+    activeRepoCount: targets.length,
+    ...loaded,
   });
 }
 
@@ -314,7 +205,7 @@ async function runDiscoverySources(
     const msg = error instanceof Error ? error.message : String(error);
     input.cycleErrors.push(
       Object.freeze({
-        repository: input.org ? `org:${input.org}` : "discovery",
+        repository: effectiveSources.map(sourceLabel).join(", "),
         message: scrubToken(msg, input.token),
       }),
     );
@@ -364,10 +255,7 @@ export async function refreshMonitoredTargets(
   }
   await loadExplicitRepoConfigs(input, isPeriodic);
   if ((input.metadataProvider || input.capabilityProvider) && targets.length > 0) {
-    const conc = Math.max(
-      1,
-      Math.min(MAX_CONCURRENCY, input.discoveryConcurrency ?? DEFAULT_CONCURRENCY),
-    );
+    const conc = clampDiscoveryConcurrency(input.discoveryConcurrency);
     await runWithConcurrency(targets, conc, (target) =>
       refreshTargetMetadataAndCapabilities(input, target, isPeriodic),
     );

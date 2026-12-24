@@ -31,6 +31,7 @@ export {
   createCcarClient,
   validateLoopbackCcarUrl,
 } from "./ccar-client.ts";
+export { deduplicateLatestCheckRuns } from "./check-run-dedupe.ts";
 export {
   type CollectEnterpriseBillingInput,
   createEnterpriseBillingFetcher,
@@ -55,7 +56,7 @@ export {
   resolveGitHubHostConfig,
   resolveGraphqlUrl,
 } from "./github-transport.ts";
-export { readJsonlRecords } from "./jsonl-io.ts";
+export { parseJsonlRecords, readJsonlRecords } from "./jsonl-io.ts";
 export {
   createLocalWorktreeCollector,
   resolveLocalRepoCloneDir,
@@ -67,7 +68,11 @@ export {
   extractMainBranchCiEvents,
   hasCompleteMainWindowCoverage,
 } from "./main-branch-red.ts";
-export { isMergeQueueExpectedFromCapabilities } from "./merge-queue-gates.ts";
+export {
+  isMergeQueueExpectedFromCapabilities,
+  isMergeQueueGateWorkflow,
+  MERGE_QUEUE_NON_GATING_WORKFLOWS,
+} from "./merge-queue-gates.ts";
 export { loadMonitorConfig, loadMonitoredRepos } from "./monitor-config.ts";
 export {
   createMonitorDaemon,
@@ -85,6 +90,7 @@ export {
   type OrgVariablesFetcher,
   type OrgVariablesFetcherOptions,
 } from "./org-variables-fetcher.ts";
+export { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
 export {
   createRepoCapabilityProvider,
   type RepoCapabilityProvider,
@@ -95,26 +101,15 @@ export {
   summarizeAutomationConfig,
 } from "./repo-config-provider.ts";
 export { createRepoMetadataProvider } from "./repo-metadata-provider.ts";
-export {
-  deduplicateLatestCheckRuns,
-  fetchRepoSnapshot,
-} from "./repo-snapshot-fetcher.ts";
+export { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
 export {
   createGitHubRunJobsFetcher,
   type FetchRunJobsFn,
   type RemoteRunJob,
   type RemoteRunStep,
 } from "./run-jobs-fetcher.ts";
-export {
-  buildSnapshotPrCiHoldEvents,
-  createTelemetryCollector,
-  mapClosedPrsToEvents,
-  mapWorkflowRunsToEvents,
-} from "./telemetry-collector.ts";
-export {
-  isMergeQueueGateWorkflow,
-  MERGE_QUEUE_NON_GATING_WORKFLOWS,
-} from "./telemetry-mappers.ts";
+export { createTelemetryCollector } from "./telemetry-collector.ts";
+export { mapWorkflowRunsToEvents } from "./telemetry-mappers.ts";
 export { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 export {
   parseTokenCommand,

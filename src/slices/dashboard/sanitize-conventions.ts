@@ -109,7 +109,6 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
     defaultAdapter: toStr(r.defaultAdapter, "none") || "none",
     configuredReviewers: toStrArray(r.configuredReviewers),
     executionMode: toStr(r.executionMode, "none") || "none",
-    runnerDefault: toStr(r.runnerDefault, "none") || "none",
   });
 }
 

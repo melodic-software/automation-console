@@ -104,7 +104,6 @@ function makeConvention(repo: string, valid = true): RepoConventionSummary {
     defaultAdapter: "claude-code",
     configuredReviewers: ["code-review", "security-review"],
     executionMode: "autonomous",
-    runnerDefault: "ubuntu-latest",
   };
 }
 

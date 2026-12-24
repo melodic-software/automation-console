@@ -104,11 +104,6 @@ export const OVERRIDES_CSS = `
     .stage-chart rect {
       stroke: CanvasText;
     }
-    .stage-bar-fill,
-    .meter-fill {
-      background: Highlight;
-      border: 1px solid CanvasText;
-    }
   }
 
   @media print {

@@ -200,13 +200,14 @@ export function createRunBillingFetcher(
 
   function flush(): boolean {
     if (diskPath === null || !dirty) return false;
-    dirty = false;
-    return saveRunnerBillingDiskCache({
+    const saved = saveRunnerBillingDiskCache({
       filePath: diskPath,
       entries: [...completedCache.entries()].map(([key, summary]) => ({ key, summary })),
       maxEntries: MAX_CACHED_RUN_BILLING,
       ...(options.onWarning ? { onWarning: options.onWarning } : {}),
     });
+    dirty = !saved;
+    return saved;
   }
 
   return Object.freeze({

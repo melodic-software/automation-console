@@ -6,6 +6,7 @@ export {
   formatPercent,
   normalizeDashboardSnapshot,
 } from "./dashboard-model.ts";
+export { isCollectorInitializing } from "./formatters.ts";
 export { escapeHtml, renderAutomationDashboardHtml } from "./html-renderer.ts";
 export {
   type MonitorFragmentResult,

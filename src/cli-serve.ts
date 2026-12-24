@@ -161,7 +161,9 @@ function toDashboardSnapshot(
 ): DashboardSnapshot {
   return {
     ...pickDashboardReports(live),
-    worktrees: readWorktrees(live),
+    get worktrees() {
+      return readWorktrees(live);
+    },
     ...(live.recentRuns ? { recentRuns: live.recentRuns } : {}),
     ...(live.revision === undefined ? {} : { revision: live.revision }),
   };

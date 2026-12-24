@@ -1,5 +1,9 @@
-import { isPlainObject, } from "../kernel/index.js";
-export const STATIC_ANALYSIS_MODES = new Set(["auto", "enforcing", "advisory"]);
+import { isPlainObject } from "../kernel/index.js";
+export const STATIC_ANALYSIS_MODES = new Set([
+    "auto",
+    "enforcing",
+    "advisory",
+]);
 export class ConfigValidationError extends Error {
     rejections;
     constructor(rejections, message) {
@@ -80,9 +84,7 @@ export function readEnumValue(value, path, spec, rejections) {
     return known;
 }
 export function readOptionalEnumValue(value, path, spec, rejections) {
-    return value === undefined
-        ? undefined
-        : readEnumValue(value, path, spec, rejections);
+    return value === undefined ? undefined : readEnumValue(value, path, spec, rejections);
 }
 export function readObject(value, path, label, rejections) {
     if (isPlainObject(value))

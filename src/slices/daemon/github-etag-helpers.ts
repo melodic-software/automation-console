@@ -1,5 +1,5 @@
 import type { EtagCacheEntry } from "./etag-disk-cache.ts";
-import { normalizeResponseHeaders } from "./github-binary-download.ts";
+import { isRetryableGitHubResponse, normalizeResponseHeaders } from "./github-binary-download.ts";
 import { DEFAULT_GITHUB_API_VERSION } from "./github-transport.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
 import { type RateLimitTracker, resolveQuotaPool } from "./rate-limit-tracker.ts";
@@ -105,6 +105,7 @@ export type FetchAttemptOutcome<T> =
   | {
       readonly kind: "err";
       readonly status: number;
+      readonly rateLimited: boolean;
       readonly hdrs: Record<string, string>;
     };
 
@@ -145,8 +146,11 @@ export async function runTimedFetchAttempt<T>(params: {
       const body = params.project ? params.project(rawBody) : (rawBody as T);
       return { kind: "ok" as const, body, status: response.status, hdrs };
     }
+    const rateLimited =
+      response.status === 403 &&
+      (isRetryableGitHubResponse(403, hdrs) || /\brate limit\b/iu.test(await response.text()));
     cancelResponseBody(response);
-    return { kind: "err" as const, status: response.status, hdrs };
+    return { kind: "err" as const, status: response.status, rateLimited, hdrs };
   });
 }
 
