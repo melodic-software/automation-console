@@ -14,6 +14,7 @@ import {
   filterRecordsSince,
   parseJsonlRecords,
   readJsonlRecords,
+  resolveGitHubHostConfig,
 } from "./slices/daemon/index.ts";
 import { computeFleetStatus } from "./slices/status/index.ts";
 import { queryTraces } from "./slices/trace/index.ts";
@@ -98,11 +99,19 @@ function isRepoSnapshotArray(value: unknown): value is RepoSnapshotInput[] {
   return isPlainObject(first) && typeof first.owner === "string" && typeof first.repo === "string";
 }
 
-interface OfflineReportInputs {
-  readonly events: readonly Record<string, unknown>[];
-  readonly repoSnapshots: readonly RepoSnapshotInput[];
+interface OfflineReportOptions {
   readonly observedAt: string;
   readonly perfBudgetMs: number | undefined;
+  readonly githubHost?: string | undefined;
+}
+
+interface OfflineReportInputs extends OfflineReportOptions {
+  readonly events: readonly Record<string, unknown>[];
+  readonly repoSnapshots: readonly RepoSnapshotInput[];
+}
+
+interface DashboardInputOptions extends OfflineReportOptions {
+  readonly sinceCutoffMs: number | null;
 }
 
 export async function readTelemetrySince(
@@ -117,7 +126,7 @@ export async function readTelemetrySince(
 }
 
 export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
-  const { events, repoSnapshots, observedAt, perfBudgetMs } = inputs;
+  const { events, repoSnapshots, observedAt, perfBudgetMs, githubHost } = inputs;
   const { mainRedDurationMs, mainRedByRepo, knownRedDurationMs, incompleteRepos } =
     computeMainRedBreakdown(events, observedAt);
   const bottlenecks = analyzeBottlenecks({
@@ -128,6 +137,7 @@ export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
     knownMainRedDurationMs: knownRedDurationMs,
     mainRedByRepo,
     mainRedIncompleteRepos: incompleteRepos,
+    webBaseUrl: resolveGitHubHostConfig({ host: githubHost }).webBaseUrl,
     ...compactObject({ perfBudgetMs }),
   });
   return { bottlenecks, mainRedDurationMs, mainRedByRepo };
@@ -157,16 +167,14 @@ function buildRollupHistoryInput(rollups: readonly KpiRollup[]): AutomationDashb
 
 function buildTelemetryDashboardInput(
   records: readonly Record<string, unknown>[],
-  observedAt: string,
-  perfBudgetMs: number | undefined,
-  sinceCutoffMs: number | null = null,
+  options: DashboardInputOptions,
 ): AutomationDashboardInput {
-  const events = filterRecordsSince(records, sinceCutoffMs);
+  const events = filterRecordsSince(records, options.sinceCutoffMs);
   const rollups = events.flatMap(extractKpiRollups);
   if (rollups.length > 0) return buildRollupHistoryInput(rollups);
   return {
-    ...analyzeOfflineEvents({ events, repoSnapshots: [], observedAt, perfBudgetMs }),
-    traces: queryTraces(events, { observedAt }),
+    ...analyzeOfflineEvents({ ...options, events, repoSnapshots: [] }),
+    traces: queryTraces(events, { observedAt: options.observedAt }),
   };
 }
 
@@ -201,36 +209,27 @@ function tryParseJson(raw: string): { readonly ok: boolean; readonly value: unkn
 
 function parseDashboardInputArray(
   parsed: unknown[],
-  observedAt: string,
-  perfBudgetMs: number | undefined,
-  sinceCutoffMs: number | null,
+  options: DashboardInputOptions,
 ): AutomationDashboardInput {
   if (parsed.length > 0 && parsed.every(isKpiRollupRecord)) {
     const filteredRollups = filterRecordsSince(
       parsed as unknown as Record<string, unknown>[],
-      sinceCutoffMs,
+      options.sinceCutoffMs,
     ) as unknown as KpiRollup[];
     return buildRollupHistoryInput(filteredRollups);
   }
   if (parsed.length > 0 && parsed.some(isTelemetryRecord)) {
-    return buildTelemetryDashboardInput(
-      parsed.filter(isPlainObject),
-      observedAt,
-      perfBudgetMs,
-      sinceCutoffMs,
-    );
+    return buildTelemetryDashboardInput(parsed.filter(isPlainObject), options);
   }
   if (isRepoSnapshotArray(parsed)) {
-    return buildSnapshotReports({ events: [], repoSnapshots: parsed, observedAt, perfBudgetMs });
+    return buildSnapshotReports({ ...options, events: [], repoSnapshots: parsed });
   }
   throw new Error("unsupported JSON array in --input file");
 }
 
 export async function loadDashboardInputPayload(
   inputPath: string,
-  observedAt: string,
-  perfBudgetMs: number | undefined,
-  sinceCutoffMs: number | null = null,
+  options: DashboardInputOptions,
 ): Promise<AutomationDashboardInput> {
   if (!existsSync(inputPath)) {
     throw new Error(`input file not found: ${inputPath}`);
@@ -241,12 +240,12 @@ export async function loadDashboardInputPayload(
   const jsonResult = tryParseJson(raw);
   if (!jsonResult.ok) {
     const records = parseJsonlRecords<Record<string, unknown>>(raw);
-    return buildTelemetryDashboardInput(records, observedAt, perfBudgetMs, sinceCutoffMs);
+    return buildTelemetryDashboardInput(records, options);
   }
 
   const parsed = jsonResult.value;
   if (Array.isArray(parsed)) {
-    return parseDashboardInputArray(parsed, observedAt, perfBudgetMs, sinceCutoffMs);
+    return parseDashboardInputArray(parsed, options);
   }
   if (
     isPlainObject(parsed) &&
@@ -254,14 +253,13 @@ export async function loadDashboardInputPayload(
     !isPlainObject(parsed.summary)
   ) {
     return buildSnapshotReports({
+      ...options,
       events: [],
       repoSnapshots: parsed.repositories as RepoSnapshotInput[],
-      observedAt,
-      perfBudgetMs,
     });
   }
   if (isTelemetryRecord(parsed)) {
-    return buildTelemetryDashboardInput([parsed], observedAt, perfBudgetMs, sinceCutoffMs);
+    return buildTelemetryDashboardInput([parsed], options);
   }
   if (isRecognizedDashboardObject(parsed)) {
     return parsed;

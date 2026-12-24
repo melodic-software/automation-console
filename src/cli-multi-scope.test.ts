@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -310,4 +310,87 @@ test("isMergeQueueExpectedFromCapabilities distinguishes probed rulesets from un
     }),
     true,
   );
+});
+
+test("offline bottlenecks and dashboard link runs on the configured GitHub host", async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-offline-host-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const events = path.join(dir, "events.jsonl");
+  const config = path.join(dir, "config.json");
+  const html = path.join(dir, "dashboard.html");
+  const records = [
+    { kind: "perf-check", repository: "acme/app", runId: 11, jobName: "build", durationMs: 9e5 },
+    { kind: "lane-outcome", repository: "acme/app", runId: "12", failureClass: "max-turns" },
+  ];
+  writeFileSync(events, records.map((rec) => JSON.stringify(rec)).join("\n"));
+  writeFileSync(config, JSON.stringify({ githubHost: "ghe.example.com" }));
+
+  const runtime = { token: null, observedAt: "2026-12-20T05:00:00Z" };
+  const linkedRuns = (text: string) =>
+    [...new Set(text.match(/https:\/\/[^"\s]+\/actions\/runs\/\d+/gu))].sort((a, b) =>
+      a.localeCompare(b),
+    );
+  const bottleneckLinks = async (...flags: string[]) =>
+    linkedRuns((await runCli(["bottlenecks", "--telemetry", events, ...flags], runtime)).stdout);
+  const dashboardLinks = async (...flags: string[]) => {
+    await runCli(["dashboard", "--output", html, ...flags], runtime);
+    return linkedRuns(readFileSync(html, "utf8"));
+  };
+
+  const onHost = ["11", "12"].map((id) => `https://ghe.example.com/acme/app/actions/runs/${id}`);
+  assert.deepEqual(await bottleneckLinks("--github-host", "ghe.example.com"), onHost);
+  assert.deepEqual(await bottleneckLinks("--config", config), onHost);
+  assert.deepEqual(await bottleneckLinks(), [
+    "https://github.com/acme/app/actions/runs/11",
+    "https://github.com/acme/app/actions/runs/12",
+  ]);
+  assert.deepEqual(await dashboardLinks("--telemetry", events, "--config", config), [onHost[0]]);
+  assert.deepEqual(await dashboardLinks("--input", events, "--config", config), [onHost[0]]);
+});
+
+test("a served offline dashboard links runs and pull requests on the configured GitHub host", async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-served-host-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const events = path.join(dir, "events.jsonl");
+  const span = {
+    kind: "lane-outcome",
+    repository: "acme/app",
+    recordedAt: "2026-12-20T04:00:00Z",
+    durationMs: 1000,
+    traceId: "10000000000000000000000000000001",
+    entityKind: "pr",
+    entityId: "7",
+  };
+  const records = [
+    { ...span, spanId: "1000000000000001", runId: "21", lane: "review" },
+    { ...span, spanId: "1000000000000002", runId: "22", lane: "triage", failureClass: "max-turns" },
+  ];
+  writeFileSync(events, records.map((rec) => JSON.stringify(rec)).join("\n"));
+
+  const servedLinks = async (...flags: string[]) => {
+    const served = await runCli(
+      ["dashboard", "--serve", "--port", "0", "--telemetry", events, ...flags],
+      { token: null, observedAt: "2026-12-20T05:00:00Z" },
+    );
+    t.after(() => served.close?.());
+    const { url } = JSON.parse(served.stdout) as { readonly url: string };
+    const body = (await (await fetch(`${url}/api/runs`)).json()) as {
+      readonly runs: readonly {
+        readonly runId: string;
+        readonly runUrl: string;
+        readonly changeRef: { readonly url: string } | null;
+      }[];
+    };
+    return Object.fromEntries(body.runs.map((r) => [r.runId, [r.runUrl, r.changeRef?.url]]));
+  };
+  const linksOn = (host: string) => ({
+    "21": [`https://${host}/acme/app/actions/runs/21`, `https://${host}/acme/app/pull/7`],
+    "22": [`https://${host}/acme/app/actions/runs/22`, `https://${host}/acme/app/pull/7`],
+  });
+
+  assert.deepEqual(
+    await servedLinks("--github-host", "ghe.example.com"),
+    linksOn("ghe.example.com"),
+  );
+  assert.deepEqual(await servedLinks(), linksOn("github.com"));
 });

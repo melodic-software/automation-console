@@ -12,6 +12,8 @@ interface CachedIssueSignals {
   readonly openReadyIssues: number;
   readonly unattendedMergeDemotions: readonly UnattendedMergeDemotion[];
   readonly gaps: readonly CoverageGap[];
+  readonly statusField: string;
+  readonly supportsIssueFields: boolean;
   cyclesSinceRefresh: number;
 }
 
@@ -117,7 +119,12 @@ export async function fetchOpenIssueSignals(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=all&sort=updated&direction=desc&per_page=1`,
       { project: () => null },
     );
-    if (probe.fromCache && cached && cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_ISSUE_SIGNALS) {
+    if (
+      probe.fromCache &&
+      cached?.statusField === statusField &&
+      cached.supportsIssueFields === supportsIssueFields &&
+      cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_ISSUE_SIGNALS
+    ) {
       cached.cyclesSinceRefresh += 1;
       for (const gap of cached.gaps) gaps.push(gap);
       return {
@@ -211,6 +218,8 @@ export async function fetchOpenIssueSignals(
       openReadyIssues: count,
       unattendedMergeDemotions: frozenDemotions,
       gaps: Object.freeze(issueGaps),
+      statusField,
+      supportsIssueFields,
       cyclesSinceRefresh: 0,
     });
   }

@@ -23,6 +23,7 @@ import {
   attachLiveMetadataToConvention,
   type RepoMetadataProvider,
 } from "./repo-metadata-provider.ts";
+import { addRepoTarget, repoTargetKey } from "./repo-targets.ts";
 import { scrubToken } from "./token-provider.ts";
 
 export interface DiscoverOrgRepositoriesOptions {
@@ -71,12 +72,8 @@ function mergeRepoTargets(
   explicit: readonly MonitoredRepoConfig[],
 ): readonly MonitoredRepoConfig[] {
   const byKey = new Map<string, MonitoredRepoConfig>();
-  for (const repo of discovered) byKey.set(`${repo.owner}/${repo.repo}`, repo);
-  for (const repo of explicit) {
-    const key = `${repo.owner}/${repo.repo}`;
-    const existing = byKey.get(key);
-    byKey.set(key, existing ? Object.freeze({ ...existing, ...repo }) : repo);
-  }
+  for (const repo of discovered) byKey.set(repoTargetKey(repo), repo);
+  for (const repo of explicit) addRepoTarget(byKey, repo, true);
   return Object.freeze(
     [...byKey.values()].sort((a, b) =>
       `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`),
@@ -214,10 +211,13 @@ async function runDiscoverySources(
 
 async function loadExplicitRepoConfigs(
   input: RefreshTargetsInput,
+  targets: readonly MonitoredRepoConfig[],
   isPeriodicCadence: boolean,
 ): Promise<void> {
   if (!input.shouldLoadExplicitConfig) return;
-  for (const target of input.explicitRepos) {
+  const explicitKeys = new Set(input.explicitRepos.map(repoTargetKey));
+  for (const target of targets) {
+    if (!explicitKeys.has(repoTargetKey(target))) continue;
     const key = `${target.owner}/${target.repo}`;
     if (!isPeriodicCadence && input.conventionByRepo.has(key)) continue;
     try {
@@ -253,7 +253,7 @@ export async function refreshMonitoredTargets(
   if (isPeriodic) {
     await input.registryMap?.loadForTargets(targets).catch(() => undefined);
   }
-  await loadExplicitRepoConfigs(input, isPeriodic);
+  await loadExplicitRepoConfigs(input, targets, isPeriodic);
   if ((input.metadataProvider || input.capabilityProvider) && targets.length > 0) {
     const conc = clampDiscoveryConcurrency(input.discoveryConcurrency);
     await runWithConcurrency(targets, conc, (target) =>

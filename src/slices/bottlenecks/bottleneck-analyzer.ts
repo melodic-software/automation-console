@@ -50,6 +50,7 @@ export interface AnalyzeBottlenecksInput {
   readonly knownMainRedDurationMs?: number | null;
   readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
   readonly mainRedIncompleteRepos?: readonly string[];
+  readonly webBaseUrl?: string;
 }
 
 export interface RenderBottlenecksOptions {
@@ -67,6 +68,7 @@ function collectCoreKpiFindings(
   kpiRollup: ComputedKpiRollup,
   events: readonly Record<string, unknown>[],
   findings: BottleneckFinding[],
+  webBaseUrl: string | undefined,
 ): void {
   const p90 = kpiRollup.e2eLeadTime.p90Ms;
   if (p90 !== null && p90 > LEAD_TIME_WARN_MS) {
@@ -114,13 +116,14 @@ function collectCoreKpiFindings(
       }),
     );
   }
-  collectSaturationAndRevertFindings(kpiRollup, events, findings);
+  collectSaturationAndRevertFindings(kpiRollup, events, findings, webBaseUrl);
 }
 
 function collectSaturationAndRevertFindings(
   kpiRollup: ComputedKpiRollup,
   events: readonly Record<string, unknown>[],
   findings: BottleneckFinding[],
+  webBaseUrl: string | undefined,
 ): void {
   const saturatedRepos = findSaturatedRepos(events);
   if (kpiRollup.concurrencySaturation.saturationRate > 0.5 || saturatedRepos.repos.length > 0) {
@@ -155,7 +158,7 @@ function collectSaturationAndRevertFindings(
   }
   if (kpiRollup.perfBudget.budgetBreaches > 0) {
     const threshold = kpiRollup.perfBudget.budgetMs;
-    const { repository, topOffenders } = extractPerfBudgetOffenders(events, threshold);
+    const { repository, topOffenders } = extractPerfBudgetOffenders(events, threshold, webBaseUrl);
     const top = topOffenders[0];
     const slowestDetail = top
       ? ` (slowest: ${top.job} in ${top.repository} at ${Math.round(top.durationMs / 1000)}s)`
@@ -222,7 +225,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
   const fleet = input.fleet ?? computeFleetStatus(snapshots, { observedAt });
   const findings: BottleneckFinding[] = [];
 
-  collectCoreKpiFindings(kpiRollup, events, findings);
+  collectCoreKpiFindings(kpiRollup, events, findings, input.webBaseUrl);
   const runnerQueueWait = collectQueueWaitFinding(events, input.queueWaitThresholdMs, findings);
   const mainRedByRepo = [...(input.mainRedByRepo ?? [])].sort(
     (a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
@@ -243,7 +246,10 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
     collectPrAgeFindingsForSnap(snap, observedAt, draftPrKeys, findings);
   }
   collectBlockedPrFindings(fleet, draftPrKeys, findings);
-  findings.push(...buildWasteBottlenecks(kpiRollup, events), ...buildDevExBottlenecks(kpiRollup));
+  findings.push(
+    ...buildWasteBottlenecks(kpiRollup, events, input.webBaseUrl),
+    ...buildDevExBottlenecks(kpiRollup),
+  );
   const harnessProblems = summarizeHarnessProblems(events);
   const harnessFinding = buildHarnessProblemsBottleneck(harnessProblems);
   if (harnessFinding) findings.push(harnessFinding);

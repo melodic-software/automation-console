@@ -129,7 +129,10 @@ function resolveX64CandidateDurationMs(ev: Record<string, unknown>): number {
   return isStandardX64Labels(labels) ? readEventDurationMs(ev) : 0;
 }
 
-function buildX64Candidate(ev: Record<string, unknown>): X64CandidateRecord | null {
+function buildX64Candidate(
+  ev: Record<string, unknown>,
+  webBaseUrl: string | undefined,
+): X64CandidateRecord | null {
   if (isCancelledEvent(ev)) return null;
   const kind = readStr(ev, "kind");
   const isCandidateKind =
@@ -147,12 +150,15 @@ function buildX64Candidate(ev: Record<string, unknown>): X64CandidateRecord | nu
   const jobId = typeof ev.jobId === "number" ? String(ev.jobId) : "";
   const jobOrWholeRun = isJobRecord(ev) || !runId ? jobId || job : "run";
   const key = `${repository.toLowerCase()}|${runId || job}|${attempt}|${jobOrWholeRun}`;
-  const url = readStr(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId);
+  const url = readStr(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId, webBaseUrl);
   const recordedAt = readStr(ev, "recordedAt") || undefined;
   return { key, repository, job, durationMs, targetTier, url, recordedAt };
 }
 
-function buildCancelledRecord(ev: Record<string, unknown>): CancelledRunRecord | null {
+function buildCancelledRecord(
+  ev: Record<string, unknown>,
+  webBaseUrl: string | undefined,
+): CancelledRunRecord | null {
   if (!isCancelledEvent(ev)) return null;
   const durationMs = readEventDurationMs(ev);
   if (durationMs <= 0) return null;
@@ -161,7 +167,7 @@ function buildCancelledRecord(ev: Record<string, unknown>): CancelledRunRecord |
   const key = runId
     ? `${repository.toLowerCase()}|${runId}|${attempt}`
     : `${repository.toLowerCase()}|${job}|${readStr(ev, "recordedAt")}`;
-  const url = readStr(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId);
+  const url = readStr(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId, webBaseUrl);
   const recordedAt = readStr(ev, "recordedAt") || undefined;
   return { key, repository, job, durationMs, url, recordedAt };
 }
@@ -296,6 +302,7 @@ function upsertLongestRecord<T extends { readonly key: string; readonly duration
 
 export function buildRunnerWasteHotspotFindings(
   events: readonly Record<string, unknown>[],
+  webBaseUrl?: string,
 ): readonly BottleneckFinding[] {
   const candidatesByKey = new Map<string, X64CandidateRecord>();
   const cancelledByKey = new Map<string, CancelledRunRecord>();
@@ -305,14 +312,14 @@ export function buildRunnerWasteHotspotFindings(
 
   for (const ev of events) {
     if (!ev || typeof ev !== "object") continue;
-    const cancelled = buildCancelledRecord(ev);
+    const cancelled = buildCancelledRecord(ev, webBaseUrl);
     if (cancelled) {
       upsertLongestRecord(cancelledByKey, cancelled);
       continue;
     }
     const runKey = readRunKey(ev);
     if (cancelledRuns.has(runKey) || (runsWithJobs.has(runKey) && !isJobRecord(ev))) continue;
-    const candidate = buildX64Candidate(ev);
+    const candidate = buildX64Candidate(ev, webBaseUrl);
     if (candidate) upsertLongestRecord(candidatesByKey, candidate);
   }
 

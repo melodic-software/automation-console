@@ -232,6 +232,7 @@ async function runBottlenecksSubcommand(ctx: CliExecutionContext): Promise<RunCl
     repoSnapshots,
     observedAt: ctx.observedAt,
     perfBudgetMs: ctx.perfBudgetMs,
+    githubHost: ctx.githubHost,
   });
   return okResult(renderBottlenecksOutput(bottlenecks, { pretty: ctx.pretty, ndjson: ctx.ndjson }));
 }

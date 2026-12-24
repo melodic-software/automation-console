@@ -98,3 +98,45 @@ test("perfBudget scores deterministic check jobs only, excluding AI agent lanes"
   assert.equal(report.kpiRollup.perfBudget.checksCount, 1);
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 0);
 });
+
+test("run links for events without a url use the configured GitHub web address", () => {
+  const events = [
+    { kind: "perf-check", repository: "acme/app", runId: 11, jobName: "build", durationMs: 9e5 },
+    { kind: "lane-outcome", repository: "acme/app", runId: "12", failureClass: "max-turns" },
+    {
+      kind: "workflow-run",
+      repository: "acme/app",
+      runId: 13,
+      runnerLabels: ["ubuntu-latest"],
+      durationMs: 6e5,
+    },
+    {
+      kind: "workflow-run",
+      repository: "acme/app",
+      runId: 14,
+      conclusion: "cancelled",
+      durationMs: 6e5,
+    },
+  ];
+  const findingIds = [
+    "kpi-perf-budget",
+    "kpi-max-turns",
+    "kpi-runner-x64-candidates",
+    "kpi-cancelled-run-waste",
+  ];
+  const offenderUrls = (webBaseUrl?: string) => {
+    const report = analyzeBottlenecks({
+      events,
+      observedAt: "2026-12-20T05:00:00Z",
+      ...(webBaseUrl === undefined ? {} : { webBaseUrl }),
+    });
+    return findingIds.map(
+      (id) => report.bottlenecks.find((b) => b.id === id)?.topOffenders?.[0]?.url,
+    );
+  };
+
+  const runUrlsOn = (host: string) =>
+    [11, 12, 13, 14].map((id) => `https://${host}/acme/app/actions/runs/${id}`);
+  assert.deepEqual(offenderUrls("https://ghe.example.com"), runUrlsOn("ghe.example.com"));
+  assert.deepEqual(offenderUrls(), runUrlsOn("github.com"));
+});

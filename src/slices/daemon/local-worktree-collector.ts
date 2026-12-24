@@ -122,7 +122,12 @@ export function resolveLocalRepoCloneDir(
   return null;
 }
 
-function entryIssuePriority(entry: WorktreeAuditEntry, prunable: boolean): number {
+interface AuditedWorktree {
+  readonly entry: WorktreeAuditEntry;
+  readonly prunable: boolean;
+}
+
+function entryIssuePriority({ entry, prunable }: AuditedWorktree): number {
   let score = 0;
   if (entry.dirty) score += 100;
   if (entry.locked) score += 50;
@@ -171,15 +176,7 @@ export function createLocalWorktreeCollector(
     repoDir: string,
     currentNowMs: number,
     repository: string,
-  ): {
-    readonly items: {
-      readonly entry: WorktreeAuditEntry;
-      readonly prunable: boolean;
-    }[];
-    readonly dirtyCount: number;
-    readonly staleCount: number;
-    readonly lockedCount: number;
-  } {
+  ): AuditedWorktree[] {
     const rawPorcelain = runGit(repoDir, ["worktree", "list", "--porcelain"]);
     const parsed = parseWorktreeListPorcelain(rawPorcelain);
 
@@ -189,31 +186,19 @@ export function createLocalWorktreeCollector(
       const mtimeMs = missingOrPrunable
         ? getMtimeMs(item.path)
         : resolveWorktreeActivityMs(item.path, runGit, getMtimeMs, pathExists);
-      return { item, mtimeMs, exists, missingOrPrunable };
+      return { item, mtimeMs, missingOrPrunable };
     });
 
-    const statusEligibleIndices = inspected
-      .map((row, idx) => ({ idx, row }))
-      .filter(({ row }) => !row.missingOrPrunable)
-      .sort(
-        (a, b) =>
-          (b.row.mtimeMs ?? -1) - (a.row.mtimeMs ?? -1) ||
-          a.row.item.path.localeCompare(b.row.item.path),
-      )
-      .slice(0, maxStatusChecksPerRepo);
-    const statusCheckIndexSet = new Set(statusEligibleIndices.map(({ idx }) => idx));
+    const statusCheckRows = new Set(
+      inspected
+        .filter((row) => !row.missingOrPrunable)
+        .sort(
+          (a, b) => (b.mtimeMs ?? -1) - (a.mtimeMs ?? -1) || a.item.path.localeCompare(b.item.path),
+        )
+        .slice(0, maxStatusChecksPerRepo),
+    );
 
-    const items: {
-      readonly entry: WorktreeAuditEntry;
-      readonly prunable: boolean;
-    }[] = [];
-    let dirtyCount = 0;
-    let staleCount = 0;
-    let lockedCount = 0;
-
-    for (let idx = 0; idx < inspected.length; idx += 1) {
-      const row = inspected[idx];
-      if (!row) continue;
+    return inspected.map((row) => {
       const { item, mtimeMs, missingOrPrunable } = row;
       const reasons: string[] = [];
       let dirty = false;
@@ -221,7 +206,7 @@ export function createLocalWorktreeCollector(
 
       if (missingOrPrunable) {
         reasons.push("missing or prunable worktree directory");
-      } else if (statusCheckIndexSet.has(idx)) {
+      } else if (statusCheckRows.has(row)) {
         try {
           const statusOut = runGit(item.path, [
             "status",
@@ -242,11 +227,7 @@ export function createLocalWorktreeCollector(
       if (item.detached) reasons.push("detached HEAD");
       if (item.locked) reasons.push("locked");
 
-      if (dirty) dirtyCount += 1;
-      if (stale) staleCount += 1;
-      if (item.locked) lockedCount += 1;
-
-      items.push({
+      return {
         prunable: missingOrPrunable,
         entry: Object.freeze({
           path: item.path,
@@ -260,10 +241,8 @@ export function createLocalWorktreeCollector(
           stale,
           reasons: Object.freeze(reasons),
         }),
-      });
-    }
-
-    return { items, dirtyCount, staleCount, lockedCount };
+      };
+    });
   }
 
   function auditIfDue(input: LocalWorktreeAuditInput): WorktreeAuditReport | null {
@@ -278,13 +257,7 @@ export function createLocalWorktreeCollector(
 
     const currentNowMs = nowMs();
     const seenRepoDirs = new Set<string>();
-    const allItems: {
-      readonly entry: WorktreeAuditEntry;
-      readonly prunable: boolean;
-    }[] = [];
-    let dirtyCount = 0;
-    let staleCount = 0;
-    let lockedCount = 0;
+    const allItems: AuditedWorktree[] = [];
     let auditedRepoCount = 0;
 
     for (const target of input.targets) {
@@ -292,12 +265,8 @@ export function createLocalWorktreeCollector(
       if (!repoDir || seenRepoDirs.has(repoDir)) continue;
       seenRepoDirs.add(repoDir);
       try {
-        const result = auditSingleRepo(repoDir, currentNowMs, `${target.owner}/${target.repo}`);
+        allItems.push(...auditSingleRepo(repoDir, currentNowMs, `${target.owner}/${target.repo}`));
         auditedRepoCount += 1;
-        dirtyCount += result.dirtyCount;
-        staleCount += result.staleCount;
-        lockedCount += result.lockedCount;
-        allItems.push(...result.items);
       } catch {}
     }
 
@@ -308,19 +277,19 @@ export function createLocalWorktreeCollector(
 
     allItems.sort(
       (a, b) =>
-        entryIssuePriority(b.entry, b.prunable) - entryIssuePriority(a.entry, a.prunable) ||
-        a.entry.path.localeCompare(b.entry.path),
+        entryIssuePriority(b) - entryIssuePriority(a) || a.entry.path.localeCompare(b.entry.path),
     );
 
+    const entries = Object.freeze(allItems.map((item) => item.entry));
     lastReport = Object.freeze({
       schemaVersion: 1 as const,
       observedAt: input.observedAt,
       readOnly: true as const,
-      totalWorktrees: allItems.length,
-      dirtyCount,
-      staleCount,
-      lockedCount,
-      entries: Object.freeze(allItems.map((item) => item.entry)),
+      totalWorktrees: entries.length,
+      dirtyCount: entries.filter((entry) => entry.dirty).length,
+      staleCount: entries.filter((entry) => entry.stale).length,
+      lockedCount: entries.filter((entry) => entry.locked).length,
+      entries,
     });
     return lastReport;
   }

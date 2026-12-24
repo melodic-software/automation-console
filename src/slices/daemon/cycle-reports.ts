@@ -155,6 +155,7 @@ export interface CycleReportsInput {
   readonly observedAt: string;
   readonly history: readonly KpiRollup[];
   readonly perfBudgetMs?: number;
+  readonly webBaseUrl?: string;
 }
 
 export function buildInitialReports(observedAt: string, perfBudgetMs?: number) {
@@ -183,7 +184,7 @@ export function buildCycleReports(input: CycleReportsInput) {
     knownMainRedDurationMs: mainRed.knownRedDurationMs,
     mainRedByRepo: mainRed.mainRedByRepo,
     mainRedIncompleteRepos: mainRed.incompleteRepos,
-    ...(input.perfBudgetMs === undefined ? {} : { perfBudgetMs: input.perfBudgetMs }),
+    ...compactObject({ perfBudgetMs: input.perfBudgetMs, webBaseUrl: input.webBaseUrl }),
   });
   return {
     status,

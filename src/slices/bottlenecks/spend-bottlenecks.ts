@@ -136,7 +136,10 @@ function isMaxTurnsEvent(ev: Record<string, unknown>): boolean {
   return MAX_TURNS_STOP_REASONS.has(sr);
 }
 
-function toMaxTurnsOffender(ev: Record<string, unknown>): PerfBudgetOffender | null {
+function toMaxTurnsOffender(
+  ev: Record<string, unknown>,
+  webBaseUrl: string | undefined,
+): PerfBudgetOffender | null {
   if (!ev || typeof ev !== "object" || !isMaxTurnsEvent(ev)) return null;
   const repository = readTrimmedField(ev, "repository") || "unknown";
   const job = readTrimmedField(ev, "lane") || "unknown";
@@ -144,7 +147,8 @@ function toMaxTurnsOffender(ev: Record<string, unknown>): PerfBudgetOffender | n
     typeof ev.durationMs === "number" && Number.isFinite(ev.durationMs) && ev.durationMs >= 0
       ? ev.durationMs
       : 0;
-  const url = readTrimmedField(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId);
+  const url =
+    readTrimmedField(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId, webBaseUrl);
   const recordedAt = readTrimmedField(ev, "recordedAt") || undefined;
   return Object.freeze({
     job,
@@ -157,10 +161,11 @@ function toMaxTurnsOffender(ev: Record<string, unknown>): PerfBudgetOffender | n
 
 function extractMaxTurnsOffenders(
   events: readonly Record<string, unknown>[],
+  webBaseUrl: string | undefined,
 ): readonly PerfBudgetOffender[] {
   const offenders: PerfBudgetOffender[] = [];
   for (const ev of events) {
-    const offender = toMaxTurnsOffender(ev);
+    const offender = toMaxTurnsOffender(ev, webBaseUrl);
     if (offender) offenders.push(offender);
   }
   offenders.sort(compareOffenders);
@@ -170,6 +175,7 @@ function extractMaxTurnsOffenders(
 function buildMaxTurnsFinding(
   kpiRollup: ComputedKpiRollup,
   events: readonly Record<string, unknown>[],
+  webBaseUrl: string | undefined,
 ): BottleneckFinding {
   const waste = kpiRollup.wasteSummary;
   const repoEntries = Object.entries(waste.maxTurnsByRepo ?? {}).sort(
@@ -185,7 +191,7 @@ function buildMaxTurnsFinding(
     .slice(0, 3)
     .map((lane) => `${lane.lane} (${lane.maxTurnsCount})`)
     .join(", ");
-  const topOffenders = extractMaxTurnsOffenders(events);
+  const topOffenders = extractMaxTurnsOffenders(events, webBaseUrl);
   const severity: BottleneckFinding["severity"] =
     waste.maxTurnsCount >= WASTE_HIGH_COUNT_THRESHOLD ||
     waste.maxTurnsCostUsd >= WASTE_HIGH_COST_USD
@@ -231,15 +237,16 @@ function buildFallbackHandoffFinding(kpiRollup: ComputedKpiRollup): BottleneckFi
 export function buildWasteBottlenecks(
   kpiRollup: ComputedKpiRollup,
   events: readonly Record<string, unknown>[] = [],
+  webBaseUrl?: string,
 ): readonly BottleneckFinding[] {
   const findings: BottleneckFinding[] = [];
   if (kpiRollup.wasteSummary.maxTurnsCount > 0) {
-    findings.push(buildMaxTurnsFinding(kpiRollup, events));
+    findings.push(buildMaxTurnsFinding(kpiRollup, events, webBaseUrl));
   }
   if (kpiRollup.wasteSummary.fallbackHandoffCount > 0) {
     findings.push(buildFallbackHandoffFinding(kpiRollup));
   }
-  findings.push(...buildRunnerWasteHotspotFindings(events));
+  findings.push(...buildRunnerWasteHotspotFindings(events, webBaseUrl));
   return Object.freeze(findings);
 }
 

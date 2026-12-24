@@ -11,6 +11,7 @@ import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimOrgRepos } from "./github-payload-slim.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
+import { addRepoTarget } from "./repo-targets.ts";
 
 const DEFAULT_CONCURRENCY = 6;
 const MAX_CONCURRENCY = 16;
@@ -307,9 +308,7 @@ async function collectTargetsFromSources(
       });
       scannedRepoCount += res.scanned;
       for (const target of res.targets) {
-        const key = `${target.owner}/${target.repo}`;
-        const prev = byKey.get(key);
-        byKey.set(key, prev ? Object.freeze({ ...prev, ...target }) : target);
+        addRepoTarget(byKey, target, source.kind === "explicit");
       }
     } catch (error) {
       errors.push(

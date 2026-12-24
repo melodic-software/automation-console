@@ -145,6 +145,29 @@ test("an unwritable ETag cache file is reported as a cycle error instead of fail
   }
 });
 
+test("an unwritable settings file is logged as not persisted and the change still applies", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fm-settings-unwritable-"));
+  try {
+    const blocker = path.join(dir, "not-a-directory");
+    writeFileSync(blocker, "");
+    const lines: string[] = [];
+    const daemon = createMonitorDaemon({
+      ...BASE,
+      fetchImpl: createGitHub().fetchImpl,
+      cacheFilePath: path.join(blocker, "artifact-cache.jsonl"),
+      log: (line) => lines.push(line),
+    });
+
+    const paused = daemon.updateSettings({ kind: "patch", enabled: false });
+    daemon.stop();
+
+    assert.equal(paused.collector.collection?.state, "paused");
+    assert.match(lines.at(-1) ?? "", / persisted=false$/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a cache read failure at startup is reported by the first cycle with the token removed", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "fm-etag-corrupt-"));
   try {
