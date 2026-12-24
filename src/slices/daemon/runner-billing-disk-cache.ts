@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
-import { isPlainObject } from "../../shared/guards.ts";
+import { describeUnreadableCache, isPlainObject } from "../../shared/guards.ts";
 import { writeFileAtomically } from "./atomic-file.ts";
 
 const DEFAULT_MAX_ENTRIES = 2048;
@@ -79,8 +79,10 @@ export function loadRunnerBillingDiskCache(
   try {
     parsed = JSON.parse(readFileSync(options.filePath, "utf8"));
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    options.onWarning?.("*", `runner-billing disk cache read failed: ${msg}`);
+    options.onWarning?.(
+      "*",
+      `runner-billing disk cache read failed: ${describeUnreadableCache(options.filePath, error)}`,
+    );
     return Object.freeze([]);
   }
   if (!isPlainObject(parsed) || parsed.schemaVersion !== 1 || !Array.isArray(parsed.entries)) {

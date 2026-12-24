@@ -1,6 +1,6 @@
 import type { EtagCacheEntry } from "./etag-disk-cache.ts";
 import { isRetryableGitHubResponse, normalizeResponseHeaders } from "./github-binary-download.ts";
-import { DEFAULT_GITHUB_API_VERSION } from "./github-transport.ts";
+import { DEFAULT_GITHUB_API_VERSION, invalidGitHubJsonError } from "./github-transport.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
 import { type RateLimitTracker, resolveQuotaPool } from "./rate-limit-tracker.ts";
 
@@ -142,7 +142,9 @@ export async function runTimedFetchAttempt<T>(params: {
     }
     params.onRequestSent();
     if (response.ok) {
-      const rawBody = await response.json();
+      const rawBody = await response.json().catch((error: unknown) => {
+        throw error instanceof SyntaxError ? invalidGitHubJsonError(params.routeLabel) : error;
+      });
       const body = params.project ? params.project(rawBody) : (rawBody as T);
       return { kind: "ok" as const, body, status: response.status, hdrs };
     }

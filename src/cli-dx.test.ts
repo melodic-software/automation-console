@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -44,6 +44,54 @@ test("loadMonitorConfig reports broken JSON without quoting the file, and names 
     const unreadable = thrownBy(dir);
     assert.ok(unreadable.startsWith(`Cannot read monitor config ${dir}: EISDIR`), unreadable);
     assert.match(unreadable, /Fix: .+ Not a fix: /u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a broken --snapshot file is reported by path and position without quoting it", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-broken-snapshot-"));
+  try {
+    const file = path.join(dir, "snapshot.json");
+    for (const [rawText, place] of [
+      ["[zq81-pasted-value]", ""],
+      ['{"repositories": ["zq81-pasted-value"],\n}', " at line 2 column 1"],
+    ] as const) {
+      writeFileSync(file, rawText, "utf8");
+      await assert.rejects(runCli(["status", "--snapshot", file]), (error: unknown) => {
+        const message = errorMessage(error);
+        assert.ok(message.startsWith(`snapshot file ${file} is not valid JSON${place}. `), message);
+        assert.match(message, /Fix: .+ Not a fix: /u);
+        assert.doesNotMatch(message, /zq81/u);
+        return true;
+      });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--version loads neither a slice nor the subcommand modules", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-version-modules-"));
+  try {
+    const child = spawnSync(
+      process.execPath,
+      [path.join(PKG_ROOT, "bin", "automation-console.mjs"), "--version"],
+      { encoding: "utf8", env: { ...process.env, NODE_V8_COVERAGE: dir } },
+    );
+    assert.equal(child.status, 0, child.stderr);
+    const loaded = readdirSync(dir).flatMap((name) => {
+      const report = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as {
+        readonly result: readonly { readonly url: string }[];
+      };
+      return report.result.map(({ url }) => url);
+    });
+    assert.ok(loaded.some((url) => url.endsWith("/src/cli-process.ts")));
+    assert.deepEqual(
+      loaded.filter((url) => /\/src\/(?:slices\/|cli\.ts$)/u.test(url)),
+      [],
+      "Fix: import what the CLI start needs from src/shared, or load it with await import(). Not a fix: allowing the module here",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

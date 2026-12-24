@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 import { createGitHubEtagClient } from "./index.ts";
@@ -137,4 +140,47 @@ test("GitHubEtagClient refuses an artifact redirect to plain HTTP and never requ
     /unsupported protocol/u,
   );
   assert.deepEqual(requested, ["https://api.github.com/repos/org/project/actions/artifacts/9/zip"]);
+});
+
+test("a broken ETag cache file is reported without quoting it, and the next save replaces it", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "ac-broken-etag-"));
+  try {
+    const etagCacheFilePath = path.join(dir, "etag-cache.json");
+    writeFileSync(etagCacheFilePath, '{"entries": zq81-cached-body}', "utf8");
+    const warnings: string[] = [];
+    const createClient = () =>
+      createGitHubEtagClient({
+        token: "tok",
+        etagCacheFilePath,
+        onWarning: (_repository, message) => warnings.push(message),
+        fetchImpl: async () => Response.json({ id: 1 }, { headers: { etag: '"v1"' } }),
+      });
+
+    const client = createClient();
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0] ?? "", /^ETag disk cache read failed: .+ Fix: .+ Not a fix: /u);
+    assert.ok(warnings[0]?.includes(etagCacheFilePath), warnings[0]);
+    assert.doesNotMatch(warnings[0] ?? "", /zq81/u);
+
+    await client.getJson("/repos/acme/web");
+    assert.equal(client.persistEtagCache?.(), true);
+    createClient();
+    assert.equal(warnings.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ETag client reports a non-JSON reply without quoting its body", async () => {
+  const client = createGitHubEtagClient({
+    token: "tok",
+    sleep: async () => {},
+    fetchImpl: async () => new Response("<html>planted-body-text</html>"),
+  });
+
+  await assert.rejects(client.getJson("/repos/org/demo/pulls"), (error: Error) => {
+    assert.match(error.message, /^GitHub API response on .+ is not valid JSON\. Fix: /u);
+    assert.doesNotMatch(error.message, /planted/u);
+    return true;
+  });
 });

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
+import { describeUnreadableCache } from "../../shared/guards.ts";
 import { writeFileAtomically } from "./atomic-file.ts";
 import { type BoundedLruCache, estimateJsonBytes } from "./lru-cache.ts";
 
@@ -24,8 +25,7 @@ function loadEtagDiskCache(
   try {
     parsed = JSON.parse(readFileSync(filePath, "utf8"));
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    onWarning?.("*", `ETag disk cache read failed: ${msg}`);
+    onWarning?.("*", `ETag disk cache read failed: ${describeUnreadableCache(filePath, error)}`);
     return [];
   }
   const raw = parsed as { schemaVersion?: unknown; entries?: unknown };

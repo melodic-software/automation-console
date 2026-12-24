@@ -206,6 +206,22 @@ test("createGitHubInstanceTransport sends X-GitHub-Api-Version, supports per-cal
   );
 });
 
+test("requestJson names the route and never quotes a response body that is not JSON", async () => {
+  const transport = createGitHubInstanceTransport({
+    credentials: createCredentialRouter({ defaultToken: { token: "tok", source: "explicit" } }),
+    fetchImpl: async () => new Response("zq81-private-body"),
+  });
+  await assert.rejects(
+    transport.requestJson({ routePath: "/repos/acme/web", method: "GET" }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /\/repos\/acme\/web .+ Fix: .+ Not a fix: /u);
+      assert.doesNotMatch(error.message, /zq81/u);
+      return true;
+    },
+  );
+});
+
 test("createGitHubEtagClient sends X-GitHub-Api-Version header with default and per-call override", async () => {
   const seenVersions: (string | undefined)[] = [];
   const fetchImpl: typeof fetch = async (_input, init) => {

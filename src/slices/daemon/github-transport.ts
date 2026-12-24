@@ -191,14 +191,24 @@ export function buildTransportHeaders(
   return headers;
 }
 
-async function parseJsonResponseBody<T>(response: Response): Promise<T> {
+export function invalidGitHubJsonError(routeLabel: string): Error {
+  return new Error(
+    `GitHub API response on ${routeLabel} is not valid JSON. Fix: set githubHost (--github-host) to a GitHub server and remove any proxy or sign-in page that answers in its place. Not a fix: sending the same request again`,
+  );
+}
+
+async function parseJsonResponseBody<T>(response: Response, routePath: string): Promise<T> {
   if (response.status === 204) {
     cancelResponseBody(response);
     return undefined as T;
   }
   const text = await response.text();
   if (!text.trim()) return undefined as T;
-  return JSON.parse(text) as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw invalidGitHubJsonError(routePath);
+  }
 }
 
 export function createGitHubInstanceTransport(
@@ -246,7 +256,7 @@ export function createGitHubInstanceTransport(
             scrubToken(`GitHub API HTTP ${response.status} on ${params.routePath}`, resolved.token),
           );
         }
-        const data = await parseJsonResponseBody<T>(response);
+        const data = await parseJsonResponseBody<T>(response, params.routePath);
         return { status: response.status, data };
       });
     } catch (error) {
