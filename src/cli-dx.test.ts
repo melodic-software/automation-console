@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import { verifyLiveMonitor } from "../scripts/verify-live.ts";
 import { runCli } from "./cli.ts";
+import { errorMessage } from "./shared/guards.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
 import { loadMonitorConfig } from "./slices/daemon/index.ts";
 import { computeFleetStatus } from "./slices/status/index.ts";
@@ -15,6 +16,38 @@ import { resolveAllowedMethods, startDashboardServer } from "./slices/web-ui/ind
 import { parseSettingsForm } from "./slices/web-ui/settings-route.ts";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
+
+test("loadMonitorConfig reports broken JSON without quoting the file, and names a path it cannot read", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-broken-config-"));
+  const thrownBy = (configPath: string): string => {
+    try {
+      loadMonitorConfig(configPath);
+    } catch (error) {
+      return errorMessage(error);
+    }
+    return "";
+  };
+  try {
+    const file = path.join(dir, "monitor.json");
+    const pastedKey = "zq81-unknown-key-format";
+    for (const [rawText, place] of [
+      [`{\n  "org": ${pastedKey}\n}`, ""],
+      [`{\n  "org": "${pastedKey}",\n}`, " at line 3 column 1"],
+    ] as const) {
+      writeFileSync(file, rawText, "utf8");
+      const message = thrownBy(file);
+      assert.ok(message.startsWith(`monitor config ${file} is not valid JSON${place}. `), message);
+      assert.match(message, /Fix: .+ Not a fix: /u);
+      assert.doesNotMatch(message, /zq81/u);
+    }
+
+    const unreadable = thrownBy(dir);
+    assert.ok(unreadable.startsWith(`Cannot read monitor config ${dir}: EISDIR`), unreadable);
+    assert.match(unreadable, /Fix: .+ Not a fix: /u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unknown keys, and invalid values", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-dx01-"));
