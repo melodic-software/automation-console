@@ -173,6 +173,10 @@ const JSON_PARSE_SOURCE = [
   "try { JSON.parse(text); } finally { text.trim(); }",
   "try { JSON.parse(text); } catch {} finally { text.trim(); }",
   "try { text.trim(); } catch { JSON.parse(text); }",
+  "JSON.parse(text, (_key, value) => value);",
+  "[text].map(JSON.parse);",
+  "export function later() { try { return () => JSON.parse(text); } catch { return null; } }",
+  "export const now = () => { try { return JSON.parse(text); } catch { return null; } };",
   "",
 ].join("\n");
 
@@ -184,7 +188,9 @@ test("checkBareJsonParse reports each JSON.parse whose error nothing catches in 
   assert.match(lines.pop() ?? "", /^Rule: .+ Fix: .+ Not a fix: /u);
   assert.deepEqual(
     lines,
-    [2, 4, 6].map((line) => `${file}:${line} JSON.parse outside a try that catches its error`),
+    [2, 4, 6, 7, 8, 9].map(
+      (line) => `${file}:${line} JSON.parse without a try and catch around it in the same function`,
+    ),
   );
 });
 

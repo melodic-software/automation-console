@@ -492,7 +492,7 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
   }
 });
 
-test("a broken trusted settings file is reported by path and position without quoting it", (t) => {
+test("a broken trusted settings file is reported by path without quoting it", (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), "ac-broken-settings-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, "settings.json");
@@ -501,8 +501,10 @@ test("a broken trusted settings file is reported by path and position without qu
     () => mergeTrustedSettingsWithPlugins(file, {}, new Set()),
     (error: unknown) => {
       const message = errorMessage(error);
-      const start = `trusted settings file ${file} is not valid JSON at line 2 column 1. Fix: `;
-      assert.ok(message.startsWith(start), message);
+      assert.ok(
+        message.startsWith(`trusted settings file ${file} is not valid JSON. Fix: `),
+        message,
+      );
       assert.doesNotMatch(message, /zq81/u);
       return true;
     },

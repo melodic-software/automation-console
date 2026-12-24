@@ -55,9 +55,9 @@ const BOOLEAN_LITERAL_PATTERN =
 const BOOLEAN_LITERAL_REMEDY =
   "Fix: use the value or its negation as the condition, and narrow it to a boolean first if it can be anything else. Not a fix: an ignore comment, or Boolean(value) compared with a literal.";
 const BARE_JSON_PARSE_PATTERN =
-  "`JSON.parse($text)` as $call where { $call <: not within or { JsTryStatement(body = contains $call), JsTryFinallyStatement(body = contains $call, catch_clause = JsCatchClause()) } }";
+  "`JSON.parse` as $parse where { $parse <: not within or { JsTryStatement(body = contains $parse), JsTryFinallyStatement(body = contains $parse, catch_clause = JsCatchClause()) } until or { JsArrowFunctionExpression(), JsFunctionExpression(), JsFunctionDeclaration(), JsMethodClassMember() } }";
 const BARE_JSON_PARSE_REMEDY =
-  "Rule: the error of JSON.parse can quote the text, so code outside the browser client catches it where it parses. Fix: call parseJsonFileText for a file, or tryParseJson and write a message that names the source and the fix; both are in src/shared/guards.ts. Not a fix: an ignore comment, or a catch that passes the error message on.";
+  "Rule: the error of JSON.parse can quote the text, so the function that parses also catches it, except in the browser client. Fix: catch it there and write a message that names the source and the fix; parseJsonFileText (for a file) and tryParseJson in src/shared/guards.ts catch it for you. Not a fix: an ignore comment, or a catch that passes the error message on.";
 const BIOME_REPORT_REMEDY =
   "Rule: Biome runs and prints a JSON report. Fix: correct the problem that Biome names above; run `npm ci --ignore-scripts` if Biome is missing. Not a fix: skipping this check.";
 const BIOME_RATCHET_REMEDY =
@@ -315,7 +315,7 @@ export function checkBareJsonParse(files: readonly string[], root = PKG_ROOT): C
     {
       name: "json-parse",
       pattern: BARE_JSON_PARSE_PATTERN,
-      finding: "JSON.parse outside a try that catches its error",
+      finding: "JSON.parse without a try and catch around it in the same function",
       remedy: BARE_JSON_PARSE_REMEDY,
     },
     files.filter(

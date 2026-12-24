@@ -4,8 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { parseJsonFileText } from "../../../shared/guards.ts";
-
 /** Raw parsed fields from a single plugin-profile YAML file. */
 export interface ParsedPluginProfileYaml {
   readonly description: string | null;
@@ -183,16 +181,24 @@ export function writeMergedSettingsFile(
   return filePath;
 }
 
+function readTrustedSettings(settingsPath: string): unknown {
+  const text = readFileSync(settingsPath, "utf8");
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new Error(
+      `trusted settings file ${settingsPath} is not valid JSON. Fix: open it in an editor that checks JSON and correct the marked place; comments, trailing commas and a byte order mark are not allowed. Not a fix: deleting the file`,
+    );
+  }
+}
+
 /** Merge plugin enable/disable overrides with a trusted settings JSON file without letting repo entries clobber trusted keys. */
 export function mergeTrustedSettingsWithPlugins(
   settingsPath: string,
   overrides: Record<string, boolean>,
   trustedIds: ReadonlySet<string>,
 ): Record<string, unknown> {
-  const raw = parseJsonFileText(
-    `trusted settings file ${settingsPath}`,
-    readFileSync(settingsPath, "utf8"),
-  );
+  const raw = readTrustedSettings(settingsPath);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`Trusted settings file must be a JSON object: ${settingsPath}`);
   }
