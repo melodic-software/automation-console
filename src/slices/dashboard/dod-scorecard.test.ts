@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
+import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
-import { buildDashboardViewModel } from "./index.ts";
+import { attributedRepository, repositorySpans } from "./evidence.ts";
+import { buildDashboardViewModel, renderMonitor } from "./index.ts";
 
 test("dashboard accuracy: 0ms spans do not collapse stage p90DurationMs, green PRs emit zero CI-hold bottlenecks, and mainRedDurationMs drives DoD MQ card", () => {
   const observedAt = "2026-12-06T12:00:00Z";
@@ -216,10 +218,7 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
   assert.match(humanOnlyCard?.detail ?? "", /all-PR 0\.0% \(0\/2, 2 human-authored excluded\)/u);
 });
 
-test("dashboard repository scoping attributes canonical lifecycle spans by explicit repository", async () => {
-  const { computeFleetStatus } = await import("../status/index.ts");
-  const { attributedRepository, repositorySpans } = await import("./evidence.ts");
-  const { renderMonitor } = await import("./index.ts");
+test("dashboard repository scoping attributes canonical lifecycle spans by explicit repository", () => {
   const observedAt = "2026-12-16T02:05:00Z";
   const traceReport = queryTraces(
     [
@@ -274,8 +273,7 @@ test("dashboard repository scoping attributes canonical lifecycle spans by expli
   assert.match(html, /1 spans explicitly name this repository/u);
 });
 
-test("DoD scorecard handles clean 0-PR pr-ci-reliability, per-repo stalled ready issues, and incomplete main-red", async () => {
-  const { computeFleetStatus } = await import("../status/index.ts");
+test("DoD scorecard handles clean 0-PR pr-ci-reliability, per-repo stalled ready issues, and incomplete main-red", () => {
   const observedAt = "2026-12-16T06:00:00Z";
   const prSpanTrace = queryTraces(
     [

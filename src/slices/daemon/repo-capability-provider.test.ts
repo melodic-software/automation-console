@@ -84,43 +84,7 @@ test("createRepoCapabilityProvider degrades gracefully on 403/404 and disables i
   assert.equal(caps.supportsIssueFields, false);
 });
 
-test("createRepoCapabilityProvider keeps probed capabilities through a transient failure and probes again", async () => {
-  const statuses = [200, 503, 503, 404];
-  let calls = 0;
-  const fetchImpl: typeof fetch = async () => {
-    const status = statuses[calls] ?? 500;
-    calls += 1;
-    return status === 200 ? Response.json([{ type: "merge_queue" }]) : new Response("", { status });
-  };
-  let now = 0;
-  const client = createGitHubEtagClient({ fetchImpl, token: "tok", maxRetries: 0 });
-  const provider = createRepoCapabilityProvider({ client, ttlMs: 1000, nowMs: () => now });
-  const target = { owner: "acme", repo: "app", defaultBranch: "main" };
-
-  const probed = await provider.loadCapabilities(target);
-  assert.equal(probed.hasMergeQueue, true);
-
-  now = 2000;
-  assert.equal(await provider.loadCapabilities(target), probed);
-  assert.equal(await provider.loadCapabilities(target), probed);
-  assert.equal(calls, 3);
-
-  const unreadable = await provider.loadCapabilities(target);
-  assert.equal(unreadable.rulesetProbed, false);
-  assert.equal(await provider.loadCapabilities(target), unreadable);
-  assert.equal(calls, 4);
-});
-
-test("createRepoCapabilityProvider probes again after a rate-limited 403 and caches a permission 403", async () => {
-  const responses = [
-    Response.json([{ type: "merge_queue" }]),
-    Response.json(
-      { message: "You have exceeded a secondary rate limit." },
-      { status: 403, headers: { "x-ratelimit-remaining": "4000" } },
-    ),
-    new Response("", { status: 403, headers: { "retry-after": "1" } }),
-    Response.json({ message: "Resource not accessible by integration" }, { status: 403 }),
-  ];
+async function assertReprobesUntilUnreadable(responses: readonly Response[]): Promise<void> {
   let calls = 0;
   const fetchImpl: typeof fetch = async () => {
     const response = responses[calls] ?? new Response("", { status: 500 });
@@ -144,6 +108,27 @@ test("createRepoCapabilityProvider probes again after a rate-limited 403 and cac
   assert.equal(unreadable.rulesetProbed, false);
   assert.equal(await provider.loadCapabilities(target), unreadable);
   assert.equal(calls, 4);
+}
+
+test("createRepoCapabilityProvider keeps probed capabilities through a transient failure and probes again", async () => {
+  await assertReprobesUntilUnreadable([
+    Response.json([{ type: "merge_queue" }]),
+    new Response("", { status: 503 }),
+    new Response("", { status: 503 }),
+    new Response("", { status: 404 }),
+  ]);
+});
+
+test("createRepoCapabilityProvider probes again after a rate-limited 403 and caches a permission 403", async () => {
+  await assertReprobesUntilUnreadable([
+    Response.json([{ type: "merge_queue" }]),
+    Response.json(
+      { message: "You have exceeded a secondary rate limit." },
+      { status: 403, headers: { "x-ratelimit-remaining": "4000" } },
+    ),
+    new Response("", { status: 403, headers: { "retry-after": "1" } }),
+    Response.json({ message: "Resource not accessible by integration" }, { status: 403 }),
+  ]);
 });
 
 test("fetchOpenIssueSignals skips org-only issueFieldValues on User repos without recording coverage gaps", async () => {
@@ -230,37 +215,38 @@ test("fetchOpenIssueSignals reads the issues again when the status field or fiel
   assert.equal(queries, 4, "changed field support reads the issues again");
 });
 
+const BASE_CAPS = {
+  repository: "acme/app",
+  visibility: "public" as const,
+  ownerType: "Organization" as const,
+  hasMergeQueue: true,
+  supportsIssueFields: true,
+  rulesetProbed: true,
+};
+
+function activeWorkflow(id: number, name: string, fileName: string) {
+  return {
+    id,
+    name,
+    path: `.github/workflows/${fileName}`,
+    fileName,
+    stem: fileName.replace(/\.ya?ml$/u, ""),
+    state: "active",
+  };
+}
+
 test("resolvePrimaryCiWorkflowFile preserves active fallbackFile over PR-only required checks and resolves CI checks when fallback is absent", () => {
   const capsWithContract = {
-    repository: "acme/app",
-    visibility: "public" as const,
-    ownerType: "Organization" as const,
-    hasMergeQueue: true,
+    ...BASE_CAPS,
     requiredStatusChecks: ["CI Status", "PR Check Contract"],
-    supportsIssueFields: true,
-    rulesetProbed: true,
   };
   const standardMetadata = {
     repository: "acme/app",
     defaultBranch: "main",
     labels: [],
     workflows: [
-      {
-        id: 1,
-        name: "PR Check Contract",
-        path: ".github/workflows/pr-check-contract.yml",
-        fileName: "pr-check-contract.yml",
-        stem: "pr-check-contract",
-        state: "active",
-      },
-      {
-        id: 2,
-        name: "PR Require Checks",
-        path: ".github/workflows/pr-require-checks.yml",
-        fileName: "pr-require-checks.yml",
-        stem: "pr-require-checks",
-        state: "active",
-      },
+      activeWorkflow(1, "PR Check Contract", "pr-check-contract.yml"),
+      activeWorkflow(2, "PR Require Checks", "pr-require-checks.yml"),
     ],
   };
 
@@ -274,22 +260,8 @@ test("resolvePrimaryCiWorkflowFile preserves active fallbackFile over PR-only re
     defaultBranch: "main",
     labels: [],
     workflows: [
-      {
-        id: 10,
-        name: "PR Check Contract",
-        path: ".github/workflows/pr-check-contract.yml",
-        fileName: "pr-check-contract.yml",
-        stem: "pr-check-contract",
-        state: "active",
-      },
-      {
-        id: 11,
-        name: "CI",
-        path: ".github/workflows/ci.yml",
-        fileName: "ci.yml",
-        stem: "ci",
-        state: "active",
-      },
+      activeWorkflow(10, "PR Check Contract", "pr-check-contract.yml"),
+      activeWorkflow(11, "CI", "ci.yml"),
     ],
   };
 
@@ -312,7 +284,7 @@ test("resolvePrimaryCiWorkflowFile preserves active fallbackFile over PR-only re
   );
 });
 
-function mockCustomGateFetch(seenUrls: string[]): typeof fetch {
+function mockCustomGateFetch(seenUrls: string[], gateRuns: readonly unknown[]): typeof fetch {
   const routes: readonly (readonly [string, () => Response])[] = [
     [
       "/rules/branches/main",
@@ -339,7 +311,7 @@ function mockCustomGateFetch(seenUrls: string[]): typeof fetch {
           ],
         }),
     ],
-    ["/actions/workflows/custom-gate.yml/runs?", () => Response.json({ workflow_runs: [] })],
+    ["/actions/workflows/custom-gate.yml/runs?", () => Response.json({ workflow_runs: gateRuns })],
     [
       "/actions/runs?branch=main&event=push",
       () =>
@@ -370,14 +342,13 @@ function mockCustomGateFetch(seenUrls: string[]): typeof fetch {
   };
 }
 
-test("createMonitorDaemon falls back to branch push runs when an inferred non-default primary workflow has zero completed main runs", async () => {
-  const observedAt = "2026-12-21T12:00:00Z";
+async function assertFallsBackToPushRuns(gateRuns: readonly unknown[]): Promise<void> {
   const seenUrls: string[] = [];
   const daemon = createMonitorDaemon({
     repos: [{ owner: "acme", repo: "custom-gate", defaultBranch: "main" }],
     token: "ghs_test_token",
-    nowMs: () => Date.parse(observedAt),
-    fetchImpl: mockCustomGateFetch(seenUrls),
+    nowMs: () => Date.parse("2026-12-21T12:00:00Z"),
+    fetchImpl: mockCustomGateFetch(seenUrls, gateRuns),
   });
 
   const state = await daemon.runCycle();
@@ -386,14 +357,15 @@ test("createMonitorDaemon falls back to branch push runs when an inferred non-de
   assert.ok(seenUrls.some((u) => u.includes("/actions/workflows/custom-gate.yml/runs?")));
   assert.ok(seenUrls.some((u) => u.includes("/actions/runs?branch=main&event=push")));
   assert.equal(state.mainRedDurationMs, 0);
+}
+
+test("createMonitorDaemon falls back to branch push runs when an inferred non-default primary workflow has zero completed main runs", async () => {
+  await assertFallsBackToPushRuns([]);
 });
 
 test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/scan workflows, .yaml fallback, canonical preference, and custom registry", () => {
   const baseCaps = {
-    repository: "acme/app",
-    visibility: "public" as const,
-    ownerType: "Organization" as const,
-    hasMergeQueue: true,
+    ...BASE_CAPS,
     requiredStatusChecks: [
       "PR Check Contract",
       "PR Audit Workflows",
@@ -401,8 +373,6 @@ test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/s
       "Custom Sweep",
       "CI / test",
     ],
-    supportsIssueFields: true,
-    rulesetProbed: true,
   };
   const customRegistry = buildOrgRegistrySnapshot({
     source: "remote",
@@ -420,22 +390,8 @@ test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/s
     defaultBranch: "main",
     labels: [],
     workflows: [
-      {
-        id: 1,
-        name: "PR Check Contract",
-        path: ".github/workflows/on-pr-check-contract.yml",
-        fileName: "on-pr-check-contract.yml",
-        stem: "on-pr-check-contract",
-        state: "active",
-      },
-      {
-        id: 2,
-        name: "PR Require Checks",
-        path: ".github/workflows/pr-require-checks.yaml",
-        fileName: "pr-require-checks.yaml",
-        stem: "pr-require-checks",
-        state: "active",
-      },
+      activeWorkflow(1, "PR Check Contract", "on-pr-check-contract.yml"),
+      activeWorkflow(2, "PR Require Checks", "pr-require-checks.yaml"),
     ],
   };
   assert.equal(
@@ -448,46 +404,11 @@ test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/s
     defaultBranch: "main",
     labels: [],
     workflows: [
-      {
-        id: 1,
-        name: "Alpha Lint",
-        path: ".github/workflows/alpha-lint.yml",
-        fileName: "alpha-lint.yml",
-        stem: "alpha-lint",
-        state: "active",
-      },
-      {
-        id: 2,
-        name: "CI",
-        path: ".github/workflows/ci.yml",
-        fileName: "ci.yml",
-        stem: "ci",
-        state: "active",
-      },
-      {
-        id: 3,
-        name: "Custom Sweep",
-        path: ".github/workflows/custom-sweep.yml",
-        fileName: "custom-sweep.yml",
-        stem: "custom-sweep",
-        state: "active",
-      },
-      {
-        id: 4,
-        name: "PR Check Contract",
-        path: ".github/workflows/on-pr-check-contract.yml",
-        fileName: "on-pr-check-contract.yml",
-        stem: "on-pr-check-contract",
-        state: "active",
-      },
-      {
-        id: 5,
-        name: "PR Audit Workflows",
-        path: ".github/workflows/pr-audit-workflows.yml",
-        fileName: "pr-audit-workflows.yml",
-        stem: "pr-audit-workflows",
-        state: "active",
-      },
+      activeWorkflow(1, "Alpha Lint", "alpha-lint.yml"),
+      activeWorkflow(2, "CI", "ci.yml"),
+      activeWorkflow(3, "Custom Sweep", "custom-sweep.yml"),
+      activeWorkflow(4, "PR Check Contract", "on-pr-check-contract.yml"),
+      activeWorkflow(5, "PR Audit Workflows", "pr-audit-workflows.yml"),
     ],
   };
 
@@ -530,48 +451,24 @@ test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/s
 });
 
 test("createMonitorDaemon falls back to branch push runs when an inferred non-default primary workflow only has non-qualifying runs on main", async () => {
-  const observedAt = "2026-12-21T12:00:00Z";
-  const seenUrls: string[] = [];
-  const baseFetch = mockCustomGateFetch(seenUrls);
-  const daemon = createMonitorDaemon({
-    repos: [{ owner: "acme", repo: "custom-gate", defaultBranch: "main" }],
-    token: "ghs_test_token",
-    nowMs: () => Date.parse(observedAt),
-    fetchImpl: async (url, init) => {
-      const target = String(url);
-      if (target.includes("/actions/workflows/custom-gate.yml/runs?")) {
-        seenUrls.push(target);
-        return Response.json({
-          workflow_runs: [
-            {
-              id: 401,
-              path: ".github/workflows/custom-gate.yml",
-              head_branch: "main",
-              event: "workflow_dispatch",
-              status: "completed",
-              conclusion: "success",
-              updated_at: "2026-12-21T11:30:00Z",
-            },
-            {
-              id: 402,
-              path: ".github/workflows/custom-gate.yml",
-              head_branch: "main",
-              event: "push",
-              status: "completed",
-              conclusion: "cancelled",
-              updated_at: "2026-12-21T11:15:00Z",
-            },
-          ],
-        });
-      }
-      return baseFetch(url, init);
+  await assertFallsBackToPushRuns([
+    {
+      id: 401,
+      path: ".github/workflows/custom-gate.yml",
+      head_branch: "main",
+      event: "workflow_dispatch",
+      status: "completed",
+      conclusion: "success",
+      updated_at: "2026-12-21T11:30:00Z",
     },
-  });
-
-  const state = await daemon.runCycle();
-  daemon.stop();
-
-  assert.ok(seenUrls.some((u) => u.includes("/actions/workflows/custom-gate.yml/runs?")));
-  assert.ok(seenUrls.some((u) => u.includes("/actions/runs?branch=main&event=push")));
-  assert.equal(state.mainRedDurationMs, 0);
+    {
+      id: 402,
+      path: ".github/workflows/custom-gate.yml",
+      head_branch: "main",
+      event: "push",
+      status: "completed",
+      conclusion: "cancelled",
+      updated_at: "2026-12-21T11:15:00Z",
+    },
+  ]);
 });
