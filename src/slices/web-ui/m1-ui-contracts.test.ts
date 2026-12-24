@@ -3,7 +3,11 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { buildDashboardViewModel, renderMonitor } from "../dashboard/index.ts";
+import {
+  buildDashboardViewModel,
+  buildMonitorStylesheet,
+  renderMonitor,
+} from "../dashboard/index.ts";
 import { createClientAssetRouter } from "./client-assets.ts";
 
 function buildCalmSnapshot() {
@@ -143,7 +147,20 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
   assert.match(modal.body, /scan-architecture/u);
   assert.match(modal.body, /doc-ablation/u);
   assert.match(modal.body, /retro-audit/u);
+  assert.match(modal.body, /perf-hill-climb/u);
   assert.match(modal.body, /ad-hoc-agent\.yml/u);
+
+  const css = buildMonitorStylesheet();
+  assert.match(css, /\.review-tabpanel[\s\S]*min-width:\s*0;\s*max-width:\s*100%;/u);
+  assert.match(css, /\.diff-file summary > span:first-child\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
+  assert.match(css, /@media \(max-width: 72rem\)\s*\{[\s\S]*\.matrix\.data-grid thead th/u);
+
+  const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+  assert.equal(
+    existsSync(path.join(repoRoot, ".claude", "skills", "verify-automation-console", "SKILL.md")),
+    true,
+  );
+  assert.equal(existsSync(path.join(repoRoot, "features", "README.md")), true);
 
   const inspector = router.resolveAsset("/app/entity-inspector.js");
   const mainJs = router.resolveAsset("/app/main.js");

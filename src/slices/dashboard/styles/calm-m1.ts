@@ -41,6 +41,20 @@ export const CALM_M1_CSS = `@layer components {
   .review-tab[aria-selected="true"] {
     color: var(--text-primary); font-weight: 600; border-block-end-color: var(--accent);
   }
+  .inspector-sheet,
+  .inspector-sheet-body,
+  .inspector-sheet-body > *,
+  #entity-live-root,
+  #entity-live-root > *,
+  .review-tabpanel,
+  .review-tabpanel > *,
+  .insp-section,
+  .ac-activity-list,
+  .ac-activity-item {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .inspector-sheet-body { overflow-x: hidden; }
   .review-tabpanel { display: flex; flex-direction: column; gap: 0.75rem; }
   .review-tabpanel[hidden] { display: none; }
 
@@ -60,24 +74,27 @@ export const CALM_M1_CSS = `@layer components {
     font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.5; white-space: pre-wrap;
   }
 
-  .md-render { display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.875rem; line-height: 1.55; }
-  .md-render h3, .md-render h4 { margin: 0.25rem 0 0; font-size: 0.9375rem; font-weight: 600; }
-  .md-render p { margin: 0; }
-  .md-render ul { margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.25rem; }
+  .md-render { display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.875rem; line-height: 1.55; min-width: 0; max-width: 100%; }
+  .md-render h3, .md-render h4 { margin: 0.25rem 0 0; font-size: 0.9375rem; font-weight: 600; overflow-wrap: anywhere; }
+  .md-render p, .md-render li, .md-render a, .md-render code { margin: 0; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+  .md-render ul { margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; max-width: 100%; }
   .md-render pre {
     margin: 0; padding: 0.625rem 0.75rem; border-radius: var(--radius-sm, 6px);
-    border: 1px solid var(--border); background: var(--bg); overflow-x: auto; font-size: 0.75rem;
+    border: 1px solid var(--border); background: var(--bg); overflow-x: auto; max-width: 100%; font-size: 0.75rem;
   }
+  .md-render pre code { overflow-wrap: normal; word-break: normal; }
 
-  .diff-summary { display: flex; align-items: center; gap: 0.75rem; font-size: 0.8125rem; color: var(--text-secondary); }
-  .diff-file { border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); overflow: hidden; }
+  .diff-summary { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; font-size: 0.8125rem; color: var(--text-secondary); }
+  .diff-file { border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); overflow: hidden; min-width: 0; max-width: 100%; }
   .diff-file summary {
     display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
     padding: 0.5rem 0.75rem; cursor: pointer; font-family: var(--font-mono); font-size: 0.75rem;
-    background: var(--surface);
+    background: var(--surface); min-width: 0; max-width: 100%;
   }
+  .diff-file summary > span:first-child { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+  .diff-file summary > span:last-child { flex: 0 0 auto; white-space: nowrap; }
   .diff-patch {
-    margin: 0; padding: 0.5rem 0; overflow-x: auto; font-family: var(--font-mono);
+    margin: 0; padding: 0.5rem 0; overflow-x: auto; max-width: 100%; font-family: var(--font-mono);
     font-size: 0.75rem; line-height: 1.45; border-block-start: 1px solid var(--border);
   }
   .diff-line { display: block; padding-inline: 0.75rem; white-space: pre; }

@@ -123,6 +123,16 @@ export const TABLES_CSS = `
     .matrix.counts .repo-cell a { max-width: 10.5rem; }
     .repo-badge { max-width: 11.5rem; overflow: hidden; text-overflow: ellipsis; }
   }
+  @media (max-width: 72rem) {
+    .matrix.data-grid thead th { white-space: normal; line-height: 1.25; }
+    .matrix.data-grid th, .matrix.data-grid td { padding-inline: 0.4rem; }
+    .matrix.data-grid .repo-cell { white-space: normal; }
+    .matrix.data-grid .repo-cell-inner { flex-wrap: wrap; gap: 0.25rem; }
+    .matrix.data-grid .repo-badge { max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .matrix.data-grid .age-cell { white-space: normal; max-width: 6.25rem; }
+    .matrix.data-grid .col-actions { width: 4.25rem; white-space: nowrap; }
+    .matrix.data-grid .icon-action-btn { width: 1.6rem; height: 1.6rem; }
+  }
   .repo-cell {
     white-space: nowrap;
     font-weight: var(--fw-medium);
