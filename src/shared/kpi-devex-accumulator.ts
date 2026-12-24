@@ -36,8 +36,10 @@ function readPrKey(ev: Record<string, unknown>, repo: string): string | null {
 function readSilentRevertId(ev: Record<string, unknown>): string {
   const textId = readTrimmed(ev.sha) || readTrimmed(ev.runId) || readTrimmed(ev.prNumber);
   if (textId) return textId;
-  const numericIds = `${readCleanId(ev.runId)}#${readCleanId(ev.prNumber)}`;
-  return numericIds === "#" ? "" : numericIds;
+  const runId = readCleanId(ev.runId);
+  const prNumber = readCleanId(ev.prNumber);
+  if (runId === "" && prNumber === "") return "";
+  return JSON.stringify([ev.repository, ev.repo, runId, prNumber]);
 }
 
 function readMonthWindow(iso: unknown): string | null {

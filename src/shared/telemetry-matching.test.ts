@@ -164,12 +164,3 @@ test("a lifecycle event with an invalid traceparent carries no trace or span id"
   assert.deepEqual(idsOf(`00-${traceId}-${"0".repeat(16)}-01`), [undefined, undefined]);
   assert.deepEqual(idsOf(`ff-${traceId}-${spanId}-01`), [undefined, undefined]);
 });
-
-test("an eval result reads repo for an unknown repository only when repo is owner/name", () => {
-  const result = { kind: "eval-result", suite: "s", recall: 0.1, precision: 0.2 };
-  const read = (names: Record<string, unknown>) =>
-    normalizeConsoleTelemetryRecord({ ...result, ...names }).repository;
-  assert.equal(read({ repository: "unknown", repo: REPO }), REPO);
-  assert.equal(read({ repository: "unknown", repo: "repo" }), "unknown");
-  assert.equal(read({ repository: "", repo: "repo" }), "repo");
-});

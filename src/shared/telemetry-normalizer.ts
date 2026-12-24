@@ -14,7 +14,6 @@ import {
   readTrimmedStr,
   readUsageFromSources,
 } from "./telemetry-schema-records.ts";
-import { readRepositoryLabel } from "./telemetry-usage.ts";
 
 export { normalizeOutcomeToken };
 
@@ -164,7 +163,7 @@ function normalizeEvalBaselineRecord(rec: Record<string, unknown>): Record<strin
   return Object.freeze({
     kind: "eval-baseline",
     ...compactObject({
-      repository: readRepositoryLabel(rec),
+      repository: readTrimmedStr(rec.repository, rec.repo),
       suite: readTrimmedStr(rec.suite, rec.workflow, rec.lane) ?? "eval-review-pipeline",
       runId:
         readTrimmedStr(rec.runId) ??

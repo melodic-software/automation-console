@@ -336,17 +336,5 @@ test("computeKpiRollup counts a repeated silent-revert event once when its ids a
   assert.equal(silentReverts({ runId: 9001 }, { runId: 9001 }), 1);
   assert.equal(silentReverts({ runId: 9001, prNumber: 7 }, { runId: 9001, prNumber: 7 }), 1);
   assert.equal(silentReverts({ runId: 9001, prNumber: 7 }, { runId: 9001, prNumber: 8 }), 2);
-});
-
-test("computeKpiRollup bills a run once when one copy adds repo, and keeps numeric repositories apart", () => {
-  const billing = { kind: "runner-billing", runId: 1, byOs: { UBUNTU: 60_000 } };
-  const billed = (...names: Record<string, unknown>[]) =>
-    computeKpiRollup(
-      names.map((name) => ({ ...billing, ...name })),
-      { generatedAt: "2026-12-23T10:00:00Z" },
-    ).runnerBilling?.totalBillableMs;
-
-  const unnamed = { repository: "unknown" };
-  assert.equal(billed(unnamed, { ...unnamed, repo: "acme/api" }), 60_000);
-  assert.equal(billed(unnamed, { repository: 12 }), 120_000);
+  assert.equal(silentReverts({ repository: 101, runId: 9 }, { repository: 102, runId: 9 }), 2);
 });

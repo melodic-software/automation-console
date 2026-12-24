@@ -1,10 +1,5 @@
 import { computePercentile } from "../../shared/kpi-rollup.ts";
-import {
-  REPO_SLUG_PATTERN,
-  readEventRepository,
-  readNonNegNum,
-  readTrimmedStr,
-} from "../../shared/telemetry-usage.ts";
+import { readNonNegNum, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import { RUNNER_QUEUE_WAIT_THRESHOLD_MS } from "../../shared/thresholds.ts";
 import type { PerfBudgetOffender, RunnerQueueWaitSummary } from "../../shared/types.ts";
 
@@ -34,6 +29,8 @@ export function collapseDuplicateReasons(reasons: readonly string[]): string {
   }
   return parts.join("; ");
 }
+
+const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 
 export function compareOffenders(a: PerfBudgetOffender, b: PerfBudgetOffender): number {
   return (
@@ -77,7 +74,7 @@ function toPerfOffenderCandidate(
   const job =
     firstNonEmptyString(ev, ["jobName", "job", "checkName", "name", "workflow", "lane", "stage"]) ??
     "unknown-check";
-  const repository = readEventRepository(ev) ?? "unknown";
+  const repository = firstNonEmptyString(ev, ["repository", "repo"]) ?? "unknown";
   const explicitUrl = firstNonEmptyString(ev, ["url", "htmlUrl", "html_url", "runUrl", "checkUrl"]);
   const url = explicitUrl ?? synthesizeGitHubRunUrl(repository, ev.runId, webBaseUrl);
   const hasJobIdentity =
@@ -212,7 +209,7 @@ function parseQueueWaitSample(
 
   const job =
     firstNonEmptyString(ev, ["name", "workflow", "job", "lane", "stage"]) ?? "workflow-run";
-  const repository = readEventRepository(ev) ?? "unknown";
+  const repository = firstNonEmptyString(ev, ["repository", "repo"]) ?? "unknown";
   const url = firstNonEmptyString(ev, ["url", "htmlUrl", "html_url", "runUrl"]);
   const priority =
     (kind === "runner-queue-wait" ? 4 : 0) +

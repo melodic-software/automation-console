@@ -1,7 +1,5 @@
 import { compactObject, isPlainObject } from "./guards.ts";
 
-export const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
-
 export function asObj(value: unknown): Record<string, unknown> | null {
   return isPlainObject(value) ? value : null;
 }
@@ -18,20 +16,6 @@ export function readTrimmedStr(...values: unknown[]): string | undefined {
     if (typeof val === "string" && val.trim() !== "") return val.trim();
   }
   return undefined;
-}
-
-export function readEventRepository(ev: Record<string, unknown>): string | undefined {
-  const repository = readTrimmedStr(ev.repository);
-  const repo = readTrimmedStr(ev.repo);
-  if (repository?.toLowerCase() === "unknown") {
-    return repo !== undefined && REPO_SLUG_PATTERN.test(repo) ? repo : undefined;
-  }
-  const name = repository ?? repo;
-  return name?.toLowerCase() === "unknown" ? undefined : name;
-}
-
-export function readRepositoryLabel(ev: Record<string, unknown>): string | undefined {
-  return readEventRepository(ev) ?? readTrimmedStr(ev.repository, ev.repo);
 }
 
 export function freezeCompactRecord(fields: Record<string, unknown>): Record<string, unknown> {
