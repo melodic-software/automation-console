@@ -44,7 +44,6 @@ const lp = (name: string, allowedTargets: readonly ("issue" | "pull_request")[])
 const DEFAULT_HIL_LABEL_POLICIES: readonly HilLabelPolicy[] = Object.freeze([
   lp("needs-exploration", BOTH_TARGETS),
   lp("needs-research", BOTH_TARGETS),
-  lp("needs-simplification", BOTH_TARGETS),
   lp("session-owned", BOTH_TARGETS),
   lp("needs-human", PR_ONLY_TARGETS),
   lp("do-not-merge", PR_ONLY_TARGETS),
