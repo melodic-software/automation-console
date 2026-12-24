@@ -248,9 +248,7 @@ export function resolveHilAccess(hil: HilRouteOptions | undefined) {
   const repoSet = collectAllowedRepos(hil, orgSet);
   const allowedRepos = [...repoSet].sort((a, b) => a.localeCompare(b));
   const enabled = (hil?.enabled ?? true) && (allowedRepos.length > 0 || allowedOrgs.length > 0);
-  const isRepoAllowed = (repo: string): boolean =>
-    isValidRepositoryName(repo) &&
-    (repoSet.has(repo) || orgSet.has(repo.split("/")[0]?.toLowerCase() ?? ""));
+  const isRepoAllowed = (repo: string): boolean => isValidRepositoryName(repo) && repoSet.has(repo);
   return {
     dispatch: enabled && (hil?.allowDispatch ?? true),
     signal: enabled && (hil?.allowSignal ?? true),

@@ -229,24 +229,31 @@ export async function openBrowseIssuesModal(preferredRepo = "") {
   const controls = mk("div", "flex-row");
   controls.append(repoSel, stateSel, newBtn);
   const list = mk("div", "ac-activity-list");
+  let loadSeq = 0;
 
   const load = async () => {
+    const seq = ++loadSeq;
+    const reqRepo = repoSel.value;
+    const reqState = stateSel.value;
     list.replaceChildren(mk("p", "muted", "Loading issues…"));
     try {
       const res = /** @type {{ issues?: any[] }} */ (
         await apiJson(
-          `/api/entity/issues?repo=${encodeURIComponent(repoSel.value)}&state=${encodeURIComponent(stateSel.value)}`,
+          `/api/entity/issues?repo=${encodeURIComponent(reqRepo)}&state=${encodeURIComponent(reqState)}`,
         )
       );
+      if (seq !== loadSeq || !list.isConnected) return;
       const issues = Array.isArray(res?.issues) ? res.issues : [];
       list.replaceChildren();
       if (issues.length === 0) {
-        list.appendChild(mk("p", "muted", `No ${stateSel.value} issues in ${repoSel.value}.`));
+        list.appendChild(mk("p", "muted", `No ${reqState} issues in ${reqRepo}.`));
         return;
       }
-      for (const iss of issues) list.appendChild(renderIssueListRow(repoSel.value, iss, backdrop));
+      for (const iss of issues) list.appendChild(renderIssueListRow(reqRepo, iss, backdrop));
     } catch (e) {
-      list.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
+      if (seq === loadSeq && list.isConnected) {
+        list.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
+      }
     }
   };
   repoSel.addEventListener("change", () => void load());

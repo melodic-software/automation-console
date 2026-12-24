@@ -1,4 +1,5 @@
 import { initCommandPalette } from "./command-palette.js";
+import { initEntityInspector } from "./entity-inspector.js";
 import { getSessionCsrfToken, initHil, loadSession, prefillHil, syncHilRepoScope } from "./hil.js";
 import { initInspector } from "./inspector.js";
 import { initLiveSse, syncLiveRepoScope } from "./live-sse.js";
@@ -378,6 +379,7 @@ export function bootConsole() {
   );
 
   initInspector({ showToast });
+  initEntityInspector();
   initHil({ getActiveRepoScope, showToast });
   initLiveSse({ getActiveRepoScope, prefillHil, formatTimes: formatRelativeTimes });
   initCommandPalette({ navigateTo, updatePref });

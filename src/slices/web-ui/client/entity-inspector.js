@@ -207,9 +207,16 @@ async function toggleWorkflowPicker(trigger) {
     });
     const runBtn = mkBtn("Run workflow", "btn btn-primary btn-sm", () => {
       runBtn.disabled = true;
+      const chosenWf = wfs.find((/** @type {any} */ w) => String(w.fileName) === sel.value);
+      const declared = new Set(
+        (Array.isArray(chosenWf?.inputs) ? chosenWf.inputs : []).map((/** @type {any} */ inp) =>
+          String(inp?.name ?? ""),
+        ),
+      );
       /** @type {Record<string, string>} */
       const inputs = {};
-      if (num > 0) inputs[kind === "issue" ? "issue-number" : "pr-number"] = String(num);
+      const entityKey = kind === "issue" ? "issue-number" : "pr-number";
+      if (num > 0 && declared.has(entityKey)) inputs[entityKey] = String(num);
       void apiJson(
         "/api/hil/dispatch",
         "POST",

@@ -18,6 +18,7 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
   assert.equal(access.signal, true);
   assert.deepEqual(access.allowedRepos, ["acme/api", "acme/web"]);
   assert.equal(access.isRepoAllowed("acme/web"), true);
+  assert.equal(access.isRepoAllowed("acme/unmonitored"), false);
   assert.equal(access.isRepoAllowed("other/repo"), false);
 
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-wave3-hil-"));
