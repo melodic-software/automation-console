@@ -83,129 +83,98 @@ function readNullableNum(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function readCount(value: unknown): number {
+  const count = readNullableNum(value);
+  return count !== null && count >= 0 ? Math.round(count) : 0;
+}
+
 function readBool(value: unknown): boolean {
   return typeof value === "boolean" && value;
 }
 
-function parseActiveLanes(raw: unknown): readonly CcarActiveLane[] {
+function parseRows<T extends object>(
+  raw: unknown,
+  parseRow: (item: Record<string, unknown>) => T | null,
+): readonly T[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: CcarActiveLane[] = [];
+  const rows: T[] = [];
   for (const item of raw) {
-    if (!isPlainObject(item)) continue;
-    const account = readStr(item.account);
-    if (account === "") continue;
-    out.push(
-      Object.freeze({
-        machineId: readStr(item.machineId, "local"),
-        machineLabel: readStr(item.machineLabel, "This machine"),
-        side: readStr(item.side, "local"),
-        online: readBool(item.online),
-        account,
-      }),
-    );
+    const row = isPlainObject(item) ? parseRow(item) : null;
+    if (row) rows.push(Object.freeze(row));
   }
-  return Object.freeze(out);
+  return Object.freeze(rows);
 }
 
-function parsePeers(raw: unknown): readonly CcarPeerSummary[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: CcarPeerSummary[] = [];
-  for (const item of raw) {
-    if (!isPlainObject(item)) continue;
-    const machineId = readStr(item.machineId);
-    if (machineId === "") continue;
-    out.push(
-      Object.freeze({
-        machineId,
-        label: readStr(item.label, machineId),
-        online: readBool(item.online),
-        paused: readBool(item.paused),
-        syncLagSeconds: readNullableNum(item.syncLagSeconds),
-        lastSeenAt: readNullableStr(item.lastSeenAt),
-        versionDrift: readBool(item.versionDrift),
-      }),
-    );
-  }
-  return Object.freeze(out);
+function parseActiveLane(item: Record<string, unknown>): CcarActiveLane | null {
+  const account = readStr(item.account);
+  if (account === "") return null;
+  return {
+    machineId: readStr(item.machineId, "local"),
+    machineLabel: readStr(item.machineLabel, "This machine"),
+    side: readStr(item.side, "local"),
+    online: readBool(item.online),
+    account,
+  };
 }
 
-function parseAlerts(raw: unknown): readonly CcarAlertSummary[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: CcarAlertSummary[] = [];
-  for (const item of raw) {
-    if (!isPlainObject(item)) continue;
-    const account = readStr(item.account);
-    if (account === "") continue;
-    out.push(
-      Object.freeze({
-        account,
-        level: readStr(item.level, "warn"),
-        percent: readNullableNum(item.percent),
-        threshold: readNullableNum(item.threshold),
-        window: readStr(item.window),
-        bestSpare: readNullableStr(item.bestSpare),
-      }),
-    );
-  }
-  return Object.freeze(out);
+function parsePeer(item: Record<string, unknown>): CcarPeerSummary | null {
+  const machineId = readStr(item.machineId);
+  if (machineId === "") return null;
+  return {
+    machineId,
+    label: readStr(item.label, machineId),
+    online: readBool(item.online),
+    paused: readBool(item.paused),
+    syncLagSeconds: readNullableNum(item.syncLagSeconds),
+    lastSeenAt: readNullableStr(item.lastSeenAt),
+    versionDrift: readBool(item.versionDrift),
+  };
 }
 
-function parseBurnNow(raw: unknown): readonly CcarBurnNowSummary[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: CcarBurnNowSummary[] = [];
-  for (const item of raw) {
-    if (!isPlainObject(item)) continue;
-    const email = readStr(item.email);
-    if (email === "") continue;
-    out.push(
-      Object.freeze({
-        email,
-        weeklyPercent: readNullableNum(item.weeklyPercent),
-        headroomPercent: readNullableNum(item.headroomPercent),
-        weeklyResetsAt: readNullableStr(item.weeklyResetsAt),
-      }),
-    );
-  }
-  return Object.freeze(out);
+function parseAlert(item: Record<string, unknown>): CcarAlertSummary | null {
+  const account = readStr(item.account);
+  if (account === "") return null;
+  return {
+    account,
+    level: readStr(item.level, "warn"),
+    percent: readNullableNum(item.percent),
+    threshold: readNullableNum(item.threshold),
+    window: readStr(item.window),
+    bestSpare: readNullableStr(item.bestSpare),
+  };
 }
 
-function parseStale(raw: unknown): readonly CcarStaleSummary[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: CcarStaleSummary[] = [];
-  for (const item of raw) {
-    if (!isPlainObject(item)) continue;
-    const email = readStr(item.email);
-    if (email === "") continue;
-    const age = readNullableNum(item.stalenessSeconds);
-    out.push(
-      Object.freeze({
-        email,
-        stalenessSeconds: age !== null && age >= 0 ? Math.round(age) : 0,
-        failureReason: readNullableStr(item.failureReason),
-      }),
-    );
-  }
-  return Object.freeze(out);
+function parseBurnNow(item: Record<string, unknown>): CcarBurnNowSummary | null {
+  const email = readStr(item.email);
+  if (email === "") return null;
+  return {
+    email,
+    weeklyPercent: readNullableNum(item.weeklyPercent),
+    headroomPercent: readNullableNum(item.headroomPercent),
+    weeklyResetsAt: readNullableStr(item.weeklyResetsAt),
+  };
 }
 
-function parseRefreshErrors(raw: unknown): readonly CcarRefreshErrorSummary[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: CcarRefreshErrorSummary[] = [];
-  for (const item of raw) {
-    if (!isPlainObject(item)) continue;
-    const email = readStr(item.email);
-    const reason = readStr(item.reason);
-    if (email === "" && reason === "") continue;
-    out.push(
-      Object.freeze({
-        email: email || "unknown",
-        reason: reason || "unknown",
-        message: readNullableStr(item.message),
-        recoveryHint: readNullableStr(item.recoveryHint),
-      }),
-    );
-  }
-  return Object.freeze(out);
+function parseStale(item: Record<string, unknown>): CcarStaleSummary | null {
+  const email = readStr(item.email);
+  if (email === "") return null;
+  return {
+    email,
+    stalenessSeconds: readCount(item.stalenessSeconds),
+    failureReason: readNullableStr(item.failureReason),
+  };
+}
+
+function parseRefreshError(item: Record<string, unknown>): CcarRefreshErrorSummary | null {
+  const email = readStr(item.email);
+  const reason = readStr(item.reason);
+  if (email === "" && reason === "") return null;
+  return {
+    email: email || "unknown",
+    reason: reason || "unknown",
+    message: readNullableStr(item.message),
+    recoveryHint: readNullableStr(item.recoveryHint),
+  };
 }
 
 export function createUnavailableCcarSnapshot(params: {
@@ -252,7 +221,6 @@ export function normalizeCcarStatusPayload(params: {
   const notices = Object.freeze(
     rawNotices.filter((n): n is string => typeof n === "string" && n.trim() !== ""),
   );
-  const diagCount = readNullableNum(errorsObj.diagnosticsCount);
   const machineId = readStr(obj.machineId);
   const machineLabel = readStr(obj.machineLabel);
   const localSide = readStr(obj.localSide);
@@ -267,13 +235,13 @@ export function normalizeCcarStatusPayload(params: {
     ...(machineLabel ? { machineLabel } : {}),
     ...(localSide ? { localSide } : {}),
     ...(version ? { version } : {}),
-    activeLanes: parseActiveLanes(obj.activeLanes),
-    peers: parsePeers(obj.peers),
-    alerts: parseAlerts(obj.alerts),
-    burnNow: parseBurnNow(obj.burnNow),
-    stale: parseStale(obj.stale),
-    refreshErrors: parseRefreshErrors(errorsObj.refresh),
-    diagnosticsErrorCount: diagCount !== null && diagCount >= 0 ? Math.round(diagCount) : 0,
+    activeLanes: parseRows(obj.activeLanes, parseActiveLane),
+    peers: parseRows(obj.peers, parsePeer),
+    alerts: parseRows(obj.alerts, parseAlert),
+    burnNow: parseRows(obj.burnNow, parseBurnNow),
+    stale: parseRows(obj.stale, parseStale),
+    refreshErrors: parseRows(errorsObj.refresh, parseRefreshError),
+    diagnosticsErrorCount: readCount(errorsObj.diagnosticsCount),
     notices,
     nextCiPick: readNullableStr(obj.nextCiPick),
     refreshInProgress: readBool(refreshObj.inProgress),

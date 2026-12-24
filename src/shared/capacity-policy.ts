@@ -3,6 +3,7 @@ import type {
   BatchPlacementPlan,
   CapacityGuardPort,
   LocalCapacitySnapshot,
+  PlacementDecision,
   PlacementEvaluation,
   PlacementInput,
   PortResult,
@@ -66,29 +67,14 @@ function formatGiB(bytes: number): string {
   return `${(bytes / GIB).toFixed(1)} GiB`;
 }
 
-function checkDiskSpaceReasons(
-  snapshot: LocalCapacitySnapshot,
-  thresholds: CapacityPolicyThresholds,
-  reasons: string[],
-): void {
-  if (thresholds.minWorktreesFreeBytes > 0) {
-    if (snapshot.worktreesFreeBytes === null) {
-      reasons.push("Worktrees free disk space unavailable (fail-closed capacity guard)");
-    } else if (snapshot.worktreesFreeBytes < thresholds.minWorktreesFreeBytes) {
-      reasons.push(
-        `Worktrees free disk ${formatGiB(snapshot.worktreesFreeBytes)} below ${formatGiB(thresholds.minWorktreesFreeBytes)} threshold`,
-      );
-    }
+function diskSpaceReasons(label: string, freeBytes: number | null, minBytes: number): string[] {
+  if (!(minBytes > 0)) return [];
+  if (freeBytes === null) {
+    return [`${label} free disk space unavailable (fail-closed capacity guard)`];
   }
-  if (thresholds.minTmpFreeBytes > 0) {
-    if (snapshot.tmpFreeBytes === null) {
-      reasons.push("/tmp free disk space unavailable (fail-closed capacity guard)");
-    } else if (snapshot.tmpFreeBytes < thresholds.minTmpFreeBytes) {
-      reasons.push(
-        `/tmp free disk ${formatGiB(snapshot.tmpFreeBytes)} below ${formatGiB(thresholds.minTmpFreeBytes)} threshold`,
-      );
-    }
-  }
+  return freeBytes < minBytes
+    ? [`${label} free disk ${formatGiB(freeBytes)} below ${formatGiB(minBytes)} threshold`]
+    : [];
 }
 
 function collectLocalConstraintReasons(
@@ -118,8 +104,34 @@ function collectLocalConstraintReasons(
     const requiredPct = (thresholds.minMemAvailableRatio * 100).toFixed(1);
     reasons.push(`Available RAM ${pct}% of total below required ${requiredPct}%`);
   }
-  checkDiskSpaceReasons(snapshot, thresholds, reasons);
-  return reasons;
+  return [
+    ...reasons,
+    ...diskSpaceReasons("Worktrees", snapshot.worktreesFreeBytes, thresholds.minWorktreesFreeBytes),
+    ...diskSpaceReasons("/tmp", snapshot.tmpFreeBytes, thresholds.minTmpFreeBytes),
+  ];
+}
+
+const LANE_BY_DECISION: Readonly<Record<PlacementDecision, PlacementEvaluation["lane"]>> = {
+  "allow-local": "local",
+  "recommend-cloud-actions": "cloud-actions",
+  "block-capacity": "none",
+  "block-private-billing": "none",
+};
+
+function buildPlacement(
+  input: PlacementInput,
+  decision: PlacementDecision,
+  reasons: readonly string[],
+  cloudActionsFreeEligible: boolean,
+): PlacementEvaluation {
+  return Object.freeze({
+    itemId: input.itemId,
+    repository: input.repository,
+    decision,
+    lane: LANE_BY_DECISION[decision],
+    reasons: Object.freeze(reasons),
+    cloudActionsFreeEligible,
+  });
 }
 
 function evaluateCloudFallback(
@@ -128,45 +140,17 @@ function evaluateCloudFallback(
   cloudFreeEligible: boolean,
 ): PlacementEvaluation {
   if (cloudFreeEligible) {
-    return Object.freeze({
-      itemId: input.itemId,
-      repository: input.repository,
-      decision: "recommend-cloud-actions" as const,
-      lane: "cloud-actions" as const,
-      reasons: Object.freeze([
-        ...localReasons,
-        "Public repository qualifies for free Cloud Actions minutes",
-      ]),
-      cloudActionsFreeEligible: true,
-    });
+    const reason = "Public repository qualifies for free Cloud Actions minutes";
+    return buildPlacement(input, "recommend-cloud-actions", [...localReasons, reason], true);
   }
   if (input.allowMeteredCloudBilling) {
-    return Object.freeze({
-      itemId: input.itemId,
-      repository: input.repository,
-      decision: "recommend-cloud-actions" as const,
-      lane: "cloud-actions" as const,
-      reasons: Object.freeze([
-        ...localReasons,
-        "Metered Cloud Actions explicitly permitted by caller",
-      ]),
-      cloudActionsFreeEligible: false,
-    });
+    const reason = "Metered Cloud Actions explicitly permitted by caller";
+    return buildPlacement(input, "recommend-cloud-actions", [...localReasons, reason], false);
   }
-  const isExplicitCloudRequest = input.preferredLane === "cloud-actions";
-  return Object.freeze({
-    itemId: input.itemId,
-    repository: input.repository,
-    decision: isExplicitCloudRequest
-      ? ("block-private-billing" as const)
-      : ("block-capacity" as const),
-    lane: "none" as const,
-    reasons: Object.freeze([
-      ...localReasons,
-      "Cloud Actions blocked by fail-closed $0 private-repo billing guard",
-    ]),
-    cloudActionsFreeEligible: false,
-  });
+  const decision =
+    input.preferredLane === "cloud-actions" ? "block-private-billing" : "block-capacity";
+  const reason = "Cloud Actions blocked by fail-closed $0 private-repo billing guard";
+  return buildPlacement(input, decision, [...localReasons, reason], false);
 }
 
 function evaluatePlacementAgainstState(
@@ -181,27 +165,13 @@ function evaluatePlacementAgainstState(
   const estimatedRam = input.estimatedRamBytes ?? 0;
   const localReasons = collectLocalConstraintReasons(snapshot, thresholds, estimatedRam);
   if (localReasons.length === 0) {
-    const reasons = thresholds.disabled
-      ? ["Local placement allowed (capacity guard disabled)"]
-      : ["Local host capacity within thresholds"];
-    return Object.freeze({
-      itemId: input.itemId,
-      repository: input.repository,
-      decision: "allow-local" as const,
-      lane: "local" as const,
-      reasons: Object.freeze(reasons),
-      cloudActionsFreeEligible: cloudFreeEligible,
-    });
+    const reason = thresholds.disabled
+      ? "Local placement allowed (capacity guard disabled)"
+      : "Local host capacity within thresholds";
+    return buildPlacement(input, "allow-local", [reason], cloudFreeEligible);
   }
   if (input.preferredLane === "local") {
-    return Object.freeze({
-      itemId: input.itemId,
-      repository: input.repository,
-      decision: "block-capacity" as const,
-      lane: "none" as const,
-      reasons: Object.freeze(localReasons),
-      cloudActionsFreeEligible: cloudFreeEligible,
-    });
+    return buildPlacement(input, "block-capacity", localReasons, cloudFreeEligible);
   }
   return evaluateCloudFallback(input, localReasons, cloudFreeEligible);
 }
