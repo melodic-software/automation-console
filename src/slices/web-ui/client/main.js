@@ -203,6 +203,20 @@ function syncScopeAndFooterChrome(doc) {
   syncSystemStatusFreshness(document);
 }
 
+export async function refreshSystemStatusInPlace() {
+  try {
+    const res = await fetch(window.location.href, {
+      credentials: "same-origin",
+      headers: { Accept: "text/html" },
+    });
+    if (!res.ok) return;
+    const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+    syncSystemStatusFromDoc(doc, document, formatRelativeTimes);
+  } catch {
+    void 0;
+  }
+}
+
 async function refreshCollectionChrome() {
   try {
     const res = await fetch(window.location.href, {
@@ -347,7 +361,7 @@ export function bootConsole() {
   });
 
   window.addEventListener("ac:snapshot-updated", () => {
-    void refreshCollectionChrome();
+    void refreshSystemStatusInPlace();
   });
 
   initNavigation(

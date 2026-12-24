@@ -1,7 +1,7 @@
 import type { PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import { pluralize, stripGraphqlNodeIds } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { indexPrRunIds, inScope, repoGithubUrl, shortName } from "./evidence.ts";
+import { indexPrRunIds, inScope, isDraftPr, repoGithubUrl, shortName } from "./evidence.ts";
 import { formatDurationMs } from "./formatters.ts";
 import {
   collectDossierIncidents,
@@ -122,16 +122,6 @@ function classifyPrIncidentKind(
   return isRegressed ? "ci" : null;
 }
 
-function isDraftPrVerdict(
-  v: RepoFleetStatus["verdicts"][number],
-  draftNumbers: ReadonlySet<number> | undefined,
-): boolean {
-  if (draftNumbers) return draftNumbers.has(v.number);
-  if (v.status === "READY") return false;
-  if (typeof v.isDraft === "boolean") return v.isDraft;
-  return v.status === "BLOCKED" && v.reasons.some((r) => /\bdraft\b/iu.test(r));
-}
-
 function buildPrBlockerIncident(
   v: RepoFleetStatus["verdicts"][number],
   repo: RepoFleetStatus,
@@ -143,7 +133,7 @@ function buildPrBlockerIncident(
     readonly draftNumbers: ReadonlySet<number> | undefined;
   },
 ): IncidentItem | null {
-  if (!v || !Number.isInteger(v.number) || isDraftPrVerdict(v, ctx.draftNumbers)) return null;
+  if (!v || !Number.isInteger(v.number) || isDraftPr(v, ctx.draftNumbers)) return null;
   const isRegressed = repo.ciRegressions.includes(v.number);
   const kind = classifyPrIncidentKind(v, isRegressed);
   if (!kind) return null;

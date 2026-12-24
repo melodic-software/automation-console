@@ -210,7 +210,7 @@ function toggleRowActionMenu(trigger) {
     } else {
       const btn = makeBtn(item.label, "row-menu-item", { role: "menuitem" });
       btn.addEventListener("click", () => {
-        closeAllPopovers();
+        closeOverlay("row-action-menu");
         item.run?.();
       });
       menu.appendChild(btn);

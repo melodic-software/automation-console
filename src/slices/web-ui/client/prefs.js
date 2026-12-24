@@ -191,25 +191,39 @@ export function syncSystemStatusFreshness(root = document) {
   if (freshEl?.classList) freshEl.classList.toggle("warn", stale);
 }
 
+function isElementBusy(el) {
+  if (!el) return false;
+  if (!el.hidden) return true;
+  const active = document.activeElement;
+  return Boolean(active && typeof el.contains === "function" && el.contains(active));
+}
+
+function queryById(root, id) {
+  return typeof root.getElementById === "function"
+    ? root.getElementById(id)
+    : root.querySelector?.(`#${id}`);
+}
+
 export function syncSystemStatusFromDoc(parsedDoc, root = document, onTimes = null) {
   if (!parsedDoc) return;
-  const badgeData = parsedDoc.querySelector?.("#nav-badge-data");
-  const trigger =
-    typeof root.getElementById === "function"
-      ? root.getElementById("system-status-trigger")
-      : root.querySelector?.("#system-status-trigger");
-  if (badgeData && trigger) {
-    const completedAt = badgeData.getAttribute("data-completed-at") ?? "";
-    const baseTone = badgeData.getAttribute("data-base-tone") ?? "";
+  const sourceMeta =
+    parsedDoc.querySelector?.("#nav-badge-data") ??
+    parsedDoc.querySelector?.("#system-status-trigger");
+  const trigger = queryById(root, "system-status-trigger");
+  if (sourceMeta && trigger) {
+    const completedAt = sourceMeta.getAttribute("data-completed-at") ?? "";
+    const baseTone = sourceMeta.getAttribute("data-base-tone") ?? "";
     if (completedAt) trigger.setAttribute("data-completed-at", completedAt);
     if (baseTone) trigger.setAttribute("data-base-tone", baseTone);
   }
+  const nextSummary = parsedDoc.querySelector?.(".rail-footer [data-rail-summary]");
+  const curSummary = root.querySelector?.(".rail-footer [data-rail-summary]");
+  if (nextSummary?.textContent && curSummary) {
+    curSummary.textContent = nextSummary.textContent;
+  }
   const nextPop = parsedDoc.querySelector?.("#system-status-popover");
-  const curPop =
-    typeof root.getElementById === "function"
-      ? root.getElementById("system-status-popover")
-      : root.querySelector?.("#system-status-popover");
-  if (nextPop && curPop) {
+  const curPop = queryById(root, "system-status-popover");
+  if (nextPop && curPop && !isElementBusy(curPop)) {
     adoptChildren(curPop, nextPop);
     onTimes?.(curPop);
   }

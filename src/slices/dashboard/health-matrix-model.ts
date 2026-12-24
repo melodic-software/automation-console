@@ -2,7 +2,7 @@ import { ownValue } from "../../shared/guards.ts";
 import type { RepoFleetStatus } from "../../shared/types.ts";
 import { pluralize } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { shortName } from "./evidence.ts";
+import { isDraftPr, shortName } from "./evidence.ts";
 
 export interface HealthMatrixRow {
   readonly repo: RepoFleetStatus;
@@ -34,17 +34,10 @@ function buildHealthNote(flags: {
 }
 
 function countNonDraftBlockedPrs(r: RepoFleetStatus): number {
-  const draftNums = r.draftPrNumbers ? new Set(r.draftPrNumbers) : null;
+  const draftNums = r.draftPrNumbers ? new Set(r.draftPrNumbers) : undefined;
   let draftBlocked = 0;
   for (const v of r.verdicts) {
-    if (v.status !== "BLOCKED") continue;
-    const isDraft =
-      draftNums?.has(v.number) ??
-      (typeof v.isDraft === "boolean"
-        ? v.isDraft
-        : v.tier.toLowerCase().includes("draft") ||
-          v.reasons.some((msg) => /\bdraft\b/iu.test(msg)));
-    if (isDraft) draftBlocked += 1;
+    if (v.status === "BLOCKED" && isDraftPr(v, draftNums)) draftBlocked += 1;
   }
   return Math.max(0, r.blockedCount - draftBlocked);
 }

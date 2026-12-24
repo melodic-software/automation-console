@@ -2,7 +2,7 @@ import type { PrSignalMetadata, WorkStatusIssueSignal } from "../../shared/needs
 import type { PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import { stripGraphqlNodeIds } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { indexPrRunIds, inScope, repoGithubUrl, shortName } from "./evidence.ts";
+import { indexPrRunIds, inScope, isDraftPr, repoGithubUrl, shortName } from "./evidence.ts";
 import { buildSignalCoverage, type SignalCoverageEntry } from "./needs-you-coverage.ts";
 import type { Query } from "./query.ts";
 import { sanitizeExternalHref } from "./section-renderers.ts";
@@ -62,17 +62,6 @@ function buildGithubUrl(
   webBaseUrl?: string,
 ): string | null {
   return repoGithubUrl(repo, `/${kind}/${number}`, webBaseUrl);
-}
-
-function isDraftVerdict(v: Verdict): boolean {
-  if (v.status === "READY") return false;
-  if (typeof v.isDraft === "boolean") return v.isDraft;
-  if (v.status !== "BLOCKED") return false;
-  return v.tier.toLowerCase().includes("draft") || v.reasons.some((r) => /\bdraft\b/iu.test(r));
-}
-
-function isDraftPr(v: Verdict, draftNumbers: ReadonlySet<number> | undefined): boolean {
-  return draftNumbers?.has(v.number) ?? isDraftVerdict(v);
 }
 
 function classifyGateOrDraft(

@@ -8,7 +8,7 @@ import {
   truncateOnBoundary,
 } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { attributedRepository, inScope, shortName } from "./evidence.ts";
+import { indexPrRunIds, inScope, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, rawTarget, target } from "./query.ts";
 import { badge, type Listing, type Row, rawCell } from "./records.ts";
@@ -116,20 +116,6 @@ function buildPrUrl(repo: string, prNumber: number, webBaseUrl?: string): string
 }
 
 const prKey = (repo: string, prNumber: string | number): string => `${repo}#${prNumber}`;
-
-function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
-  const index = new Map<string, string>();
-  for (const trace of vm.snapshot.traces.traces) {
-    for (const span of trace.spans) {
-      if (!span.runId || !span.entityId) continue;
-      const repo = attributedRepository(vm, trace, span);
-      if (repo === undefined) continue;
-      const key = prKey(repo, span.entityId);
-      if (!index.has(key)) index.set(key, span.runId);
-    }
-  }
-  return index;
-}
 
 function indexPrAlerts(
   findings: readonly BottleneckFinding[],

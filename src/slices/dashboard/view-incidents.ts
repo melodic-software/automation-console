@@ -114,9 +114,8 @@ function renderSummaryCards(q: Query, proj: IncidentsProjectionView, facet: stri
 
 function renderIncidentRow(q: Query, item: IncidentItem): string {
   const selected = q.open === item.id;
-  const openPatch = { open: selected ? "" : item.id };
-  const openHref = url(q, openPatch);
-  const rawOpenHref = rawUrl(q, openPatch);
+  const openHref = url(q, { open: selected ? "" : item.id });
+  const inspectRawHref = rawUrl(q, { open: item.id });
   const repoHtml = item.repository
     ? `<a class="repo-badge" href="${url(q, { repo: item.repository, page: "1", open: "" })}" title="Filter to ${esc(item.repository)}">${esc(item.shortRepo)}</a>`
     : `<span class="repo-badge">${esc(item.shortRepo)}</span>`;
@@ -128,7 +127,7 @@ function renderIncidentRow(q: Query, item: IncidentItem): string {
     repository: item.repository,
     shortRepo: item.shortRepo,
     refLabel: item.number ? `${item.repository}#${item.number}` : item.repository || item.title,
-    inspectHref: rawOpenHref,
+    inspectHref: inspectRawHref,
     externalUrl: item.url,
     runId: item.runId,
   });

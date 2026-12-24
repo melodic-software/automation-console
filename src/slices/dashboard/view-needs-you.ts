@@ -109,9 +109,9 @@ function renderSummaryCards(q: Query, proj: NeedsYouProjectionView, facet: strin
 
 function renderItemRow(q: Query, item: NeedsYouItem): string {
   const selected = q.open === item.id;
-  const openPatch = { open: selected ? "" : item.id };
-  const openHref = url(q, openPatch);
-  const rawOpenHref = rawUrl(q, openPatch);
+  const openHref = url(q, { open: selected ? "" : item.id });
+  const inspectHrefEsc = url(q, { open: item.id });
+  const inspectRawHref = rawUrl(q, { open: item.id });
   const repoHref = url(q, { repo: item.repository, page: "1", open: "" });
   const chips = item.labels
     .slice(0, 4)
@@ -120,7 +120,7 @@ function renderItemRow(q: Query, item: NeedsYouItem): string {
   const numTag = item.entityKind === "issue" ? `Issue #${item.number}` : `#${item.number}`;
   const prAttrs =
     item.entityKind === "pr"
-      ? ` data-pr-item data-pr-label="${esc(`${item.shortRepo} #${item.number} ${item.title}`)}" data-pr-href="${openHref}"`
+      ? ` data-pr-item data-pr-label="${esc(`${item.shortRepo} #${item.number} ${item.title}`)}" data-pr-href="${inspectHrefEsc}"`
       : "";
   const actionsHtml = renderRowActionsCell({
     itemId: item.id,
@@ -129,7 +129,7 @@ function renderItemRow(q: Query, item: NeedsYouItem): string {
     repository: item.repository,
     shortRepo: item.shortRepo,
     refLabel: `${item.repository}#${item.number}`,
-    inspectHref: rawOpenHref,
+    inspectHref: inspectRawHref,
     externalUrl: item.url,
     runId: item.runId,
   });

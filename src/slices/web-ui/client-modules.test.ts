@@ -540,7 +540,7 @@ test("syncSystemStatusFromDoc clears stale dot on newer snapshot and legacy pres
     const dot = Object.assign(new FakeNode("span"), { className: "nav-dot ok" });
     trigger.matches.set(".nav-dot", [dot]);
     ids.set("system-status-trigger", trigger);
-    const curPop = new FakeNode("div");
+    const curPop = Object.assign(new FakeNode("div"), { hidden: true });
     ids.set("system-status-popover", curPop);
 
     syncSystemStatusFreshness(doc);
@@ -657,5 +657,68 @@ test("scoped g-chords preserve repo, row menu populates actions, and open-only h
       false,
     );
     assert.deepEqual(scrolls, [0], "view switch scrolls to top");
+  });
+});
+
+test("refreshSystemStatusInPlace preserves snapshot-stale-pill, edited poll select, and open popover", async () => {
+  const { refreshSystemStatusInPlace } = await load("main.js");
+  await withFakePage(async ({ doc, win, ids }) => {
+    doc.adoptNode = (n: FakeNode) => n;
+    (doc.documentElement as FakeNode).dataset.frozenNow = "2026-12-24T08:30:00Z";
+    Object.assign(win.location as Record<string, unknown>, {
+      href: "http://127.0.0.1:1/?view=needs-you",
+    });
+
+    const stalePill = Object.assign(new FakeNode("button"), { hidden: false });
+    ids.set("snapshot-stale-pill", stalePill);
+    const pollSelect = Object.assign(new FakeNode("select"), { value: "300" });
+    ids.set("poll-interval-select", pollSelect);
+    const trigger = new FakeNode("button");
+    trigger.setAttribute("data-completed-at", "2026-12-24T08:00:00Z");
+    trigger.setAttribute("data-base-tone", "ok");
+    const dot = Object.assign(new FakeNode("span"), { className: "nav-dot warn" });
+    trigger.matches.set(".nav-dot", [dot]);
+    ids.set("system-status-trigger", trigger);
+    const openPop = Object.assign(new FakeNode("div"), { hidden: false });
+    openPop.appendChild(Object.assign(new FakeNode("span"), { textContent: "Open popover kept" }));
+    ids.set("system-status-popover", openPop);
+    const summaryEl = Object.assign(new FakeNode("small"), { textContent: "1 repos · 1 open PRs" });
+    doc.matches.set(".rail-footer [data-rail-summary]", [summaryEl]);
+
+    const parsedDoc = new FakeNode("#document");
+    const freshTrigger = new FakeNode("button");
+    freshTrigger.setAttribute("data-completed-at", "2026-12-24T08:29:00Z");
+    freshTrigger.setAttribute("data-base-tone", "ok");
+    const freshSummary = Object.assign(new FakeNode("small"), {
+      textContent: "2 repos · 4 open PRs",
+    });
+    const freshPop = new FakeNode("div");
+    freshPop.appendChild(Object.assign(new FakeNode("span"), { textContent: "Replaced popover" }));
+    parsedDoc.matches.set("#system-status-trigger", [freshTrigger]);
+    parsedDoc.matches.set(".rail-footer [data-rail-summary]", [freshSummary]);
+    parsedDoc.matches.set("#system-status-popover", [freshPop]);
+
+    const origParser = globalThis.DOMParser;
+    globalThis.DOMParser = class {
+      parseFromString() {
+        return parsedDoc;
+      }
+    } as never;
+    globalThis.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      text: async () => "<html></html>",
+    })) as never;
+    try {
+      await refreshSystemStatusInPlace();
+    } finally {
+      globalThis.DOMParser = origParser;
+    }
+
+    assert.equal(stalePill.hidden, false, "snapshot-stale-pill must stay visible");
+    assert.equal(pollSelect.value, "300", "unsaved poll interval select must keep edited value");
+    assert.equal(dot.className, "nav-dot ok", "newer completedAt restores healthy dot in place");
+    assert.equal(summaryEl.textContent, "2 repos · 4 open PRs");
+    assert.match(openPop.allText, /Open popover kept/u, "open popover replacement is deferred");
   });
 });

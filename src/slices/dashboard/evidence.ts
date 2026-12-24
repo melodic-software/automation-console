@@ -2,6 +2,7 @@ import { trimTrailingSlashes } from "../../shared/guards.ts";
 import type {
   CorrelatedTraceTimeline,
   LocalCapacitySnapshot,
+  RepoFleetStatus,
   TraceSpanNode,
 } from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
@@ -98,6 +99,17 @@ export function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
   const index = new Map<string, string>();
   for (const [k, v] of best) index.set(k, v.runId);
   return index;
+}
+
+export function isDraftPr(
+  v: RepoFleetStatus["verdicts"][number],
+  draftNumbers?: ReadonlySet<number>,
+): boolean {
+  if (draftNumbers) return draftNumbers.has(v.number);
+  if (v.status === "READY") return false;
+  if (typeof v.isDraft === "boolean") return v.isDraft;
+  if (v.status !== "BLOCKED") return false;
+  return v.tier.toLowerCase().includes("draft") || v.reasons.some((r) => /\bdraft\b/iu.test(r));
 }
 
 const LOW_TMP_BYTES = 4 * 1024 ** 3;

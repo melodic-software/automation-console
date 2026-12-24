@@ -36,9 +36,8 @@ const DIAGNOSTICS_TABS = new Set(["collection", "traces", "worktrees", "sources"
 function renderMatrixRowHtml(vm: Model, q: Query, row: HealthMatrixRow): string {
   const r = row.repo;
   const selected = q.open === r.repository;
-  const openPatch = { open: selected ? "" : r.repository };
-  const openHref = url(q, openPatch);
-  const rawOpenHref = rawUrl(q, openPatch);
+  const openHref = url(q, { open: selected ? "" : r.repository });
+  const inspectRawHref = rawUrl(q, { open: r.repository });
   const webBase = (vm.snapshot.collector?.webBaseUrl || "https://github.com").replace(/\/+$/u, "");
   const ghUrl = sanitizeExternalHref(`${webBase}/${r.repository}`);
   const mainBadge = row.mainRed
@@ -61,7 +60,7 @@ function renderMatrixRowHtml(vm: Model, q: Query, row: HealthMatrixRow): string 
     repository: r.repository,
     shortRepo: row.shortRepo,
     refLabel: r.repository,
-    inspectHref: rawOpenHref,
+    inspectHref: inspectRawHref,
     externalUrl: ghUrl,
   });
 
@@ -106,18 +105,19 @@ function renderEfficiencyDrilldowns(vm: Model, q: Query, hilEnabled: boolean): s
     .join("");
   const truncatedNote =
     findings.length > 12
-      ? `<div class="between"><span class="muted">Showing top 12 of ${findings.length} findings by severity</span><a class="btn btn-ghost btn-sm" href="${target(q, "incidents")}">View full queue <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`
+      ? `<div class="between"><span class="muted">Showing top 12 of ${findings.length} findings by severity</span><a class="btn btn-ghost btn-sm" href="${target(q, "incidents", { tab: "alerts" })}">View full queue <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`
       : "";
+  const fleetTag = q.repo ? ' <span class="meta-chip">Fleet-wide</span>' : "";
 
   const levers = renderRunnerLeversCard(vm.snapshot.orgVariables, hilEnabled);
   return `<div class="spend-split-grid">
       <section class="card stack-sm" aria-label="Token and cache efficiency">
-        <div class="card-head"><h2>Tokens &amp; cache-write share</h2><a href="${target(q, "health-waste", { tab: "workflows" })}">Spend details <span class="glyph-arrow" aria-hidden="true">→</span></a></div>
+        <div class="card-head"><h2>Tokens &amp; cache-write share${fleetTag}</h2><a href="${target(q, "health-waste", { tab: "workflows" })}">Spend details <span class="glyph-arrow" aria-hidden="true">→</span></a></div>
         <div class="check-value">${esc(cacheWriteShare)} cache write share</div>
         <div class="muted">Cache write ${esc(formatCompactCount(spend.totalCacheCreationTokens))} · Cache read ${esc(formatCompactCount(tokens?.totalCacheReadTokens ?? 0))} · Total spend ${esc(formatCompactUsd(spend.totalCostUsd))}</div>
       </section>
       <section class="card stack-sm" aria-label="Runner and workflow churn">
-        <div class="card-head"><h2>Runner compute &amp; skip/repeat churn</h2><a href="${target(q, "health-waste", { tab: "traces" })}">Trace spans <span class="glyph-arrow" aria-hidden="true">→</span></a></div>
+        <div class="card-head"><h2>Runner compute &amp; skip/repeat churn${fleetTag}</h2><a href="${target(q, "health-waste", { tab: "traces" })}">Trace spans <span class="glyph-arrow" aria-hidden="true">→</span></a></div>
         <div class="check-value">${esc(runnerMin)} hosted · ${esc(formatPercent(churn.skipRate))} skip / ${esc(formatPercent(churn.repeatRate))} repeat</div>
         <div class="muted">${formatGroupedInt(churn.skippedRuns)} skipped / ${formatGroupedInt(churn.repeatRuns)} repeated across ${formatGroupedInt(churn.totalRuns)} runs</div>
       </section>
@@ -138,12 +138,11 @@ function renderEfficiencyDrilldowns(vm: Model, q: Query, hilEnabled: boolean): s
     </details>`;
 }
 
-function renderMatrixKpis(
-  vm: Model,
-  q: Query,
-  allRows: readonly HealthMatrixRow[],
-  facet: string,
-): string {
+function summarizeMainBranchHealth(allRows: readonly HealthMatrixRow[]): {
+  readonly passingCount: number;
+  readonly mainTone: string;
+  readonly mainSub: string;
+} {
   const redCount = allRows.filter((r) => r.mainRed).length;
   const uncheckedCount = allRows.filter((r) => !r.mainRed && r.mainBlindSpot).length;
   const passingCount = allRows.filter((r) => !r.mainRed && !r.mainBlindSpot).length;
@@ -156,6 +155,16 @@ function renderMatrixKpis(
         : uncheckedCount > 0
           ? `${uncheckedCount} unchecked (incomplete coverage)`
           : "All default branches green";
+  return { passingCount, mainTone, mainSub };
+}
+
+function renderMatrixKpis(
+  vm: Model,
+  q: Query,
+  allRows: readonly HealthMatrixRow[],
+  facet: string,
+): string {
+  const { passingCount, mainTone, mainSub } = summarizeMainBranchHealth(allRows);
   const activeIncidents = countActiveIncidents(vm, q.repo);
   const spend = vm.spendBreakdown;
   const churn = vm.snapshot.bottlenecks.kpiRollup.workflowSkipRepeat;
@@ -171,12 +180,12 @@ function renderMatrixKpis(
       <span class="metric-sub">Open blast-radius queue</span>
     </a>
     <a class="metric-card" href="${target(q, "health-waste", { tab: "workflows" })}">
-      <span class="metric-label">AI spend (window)</span>
+      <span class="metric-label">${q.repo ? "AI spend (fleet-wide)" : "AI spend (window)"}</span>
       <strong class="metric-value">${esc(formatCompactUsd(spend.totalCostUsd))}</strong>
       <span class="metric-sub">${esc(formatCompactUsd(spend.meteredCostUsd ?? spend.totalCostUsd))} metered · ${esc(formatCompactCount(spend.totalCacheCreationTokens))} cache write</span>
     </a>
     <a class="metric-card" href="${target(q, "health-waste", { tab: "collection" })}">
-      <span class="metric-label">Skip / repeat churn</span>
+      <span class="metric-label">${q.repo ? "Skip / repeat (fleet-wide)" : "Skip / repeat churn"}</span>
       <strong class="metric-value">${esc(formatPercent(churn.skipRate))} / ${esc(formatPercent(churn.repeatRate))}</strong>
       <span class="metric-sub">${formatGroupedInt(churn.totalRuns)} observed workflow runs</span>
     </a>
