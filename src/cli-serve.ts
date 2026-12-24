@@ -1,3 +1,4 @@
+import path from "node:path";
 import process from "node:process";
 
 import { type CollectionConfig, extractScopeOptions, type ScopeOptionsInput } from "./cli-args.ts";
@@ -152,6 +153,8 @@ export function pickDashboardReports(live: MonitorDaemonState) {
     ...(live.enterpriseActionsSpend ? { enterpriseActionsSpend: live.enterpriseActionsSpend } : {}),
     ...(live.orgVariables ? { orgVariables: live.orgVariables } : {}),
     ...(live.ccarHealth ? { ccarHealth: live.ccarHealth } : {}),
+    ...(live.localCapacity ? { localCapacity: live.localCapacity } : {}),
+    ...(live.hostSystemd ? { hostSystemd: live.hostSystemd } : {}),
   };
 }
 
@@ -231,6 +234,11 @@ export async function startLiveMonitorServer(
   const hilMutationClient =
     opts.hilMutationClient ?? createTransportHilMutationClient(daemon.transport);
   const webBaseUrl = opts.webBaseUrl ?? daemon.transport.config.webBaseUrl;
+  const resolvedCachePath = resolveCliCachePath(opts);
+  const defaultOtlpSpoolPath = path.join(
+    path.dirname(resolvedCachePath ?? resolveDefaultArtifactCachePath()),
+    "otlp-ingest.jsonl",
+  );
   let server: DashboardServerHandle;
   try {
     server = await startDashboardServer({
@@ -251,6 +259,7 @@ export async function startLiveMonitorServer(
         daemon.triggerEvent("manual-refresh");
       },
       fetchRunJobs: daemon.fetchRunJobs,
+      otlpIngest: { env: process.env, spoolPath: defaultOtlpSpoolPath },
       ...buildLiveServerExtensions({ ...opts, hilMutationClient, webBaseUrl }),
     });
   } catch (error) {

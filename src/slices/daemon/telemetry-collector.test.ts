@@ -482,7 +482,6 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
           readonly query: string;
         };
         assert.match(String(body.query), /issueFieldValues/u);
-        assert.doesNotMatch(String(body.query), /labels\(/u);
         return new Response(
           JSON.stringify({
             data: {

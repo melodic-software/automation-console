@@ -40,6 +40,18 @@ export {
   verifyCsrfToken,
 } from "./loopback-security.ts";
 export {
+  DEFAULT_MAX_OTLP_PAYLOAD_BYTES,
+  DEFAULT_MAX_OTLP_SPOOL_BYTES,
+  type HandleOtlpIngestContext,
+  handleOtlpIngestPost,
+  isLoopbackRemoteAddress,
+  isOtlpIngestEnabled,
+  type OtlpIngestOptions,
+  type OtlpIngestReceipt,
+  type OtlpIngestSignal,
+  resolveOtlpIngestSignal,
+} from "./otlp-ingest-route.ts";
+export {
   handleRunArtifactsRoute,
   parseValidRunId,
   RUN_ID_PATTERN,

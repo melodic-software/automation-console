@@ -58,11 +58,16 @@ export function buildHttpErrorPayload(input: BuildHttpErrorInput): HttpErrorPayl
   });
 }
 
-export function resolveAllowedMethods(pathname: string, hasUpdateCollection: boolean): string {
+export function resolveAllowedMethods(
+  pathname: string,
+  hasUpdateCollection: boolean,
+  otlpIngestEnabled = false,
+): string {
   if (
     pathname === "/api/hil/dispatch" ||
     pathname === "/api/hil/signal" ||
-    (hasUpdateCollection && pathname === "/settings")
+    (hasUpdateCollection && pathname === "/settings") ||
+    (otlpIngestEnabled && (pathname === "/v1/traces" || pathname === "/v1/logs"))
   ) {
     return "POST";
   }

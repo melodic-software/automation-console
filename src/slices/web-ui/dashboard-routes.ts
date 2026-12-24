@@ -20,6 +20,11 @@ import { renderAutomationDashboardHtml } from "./html-renderer.ts";
 import { type createRequestResponder, JSON_TYPE } from "./http-errors.ts";
 import { readConsoleTokenHeader, verifyCsrfToken } from "./loopback-security.ts";
 import {
+  handleOtlpIngestPost,
+  type OtlpIngestOptions,
+  resolveOtlpIngestSignal,
+} from "./otlp-ingest-route.ts";
+import {
   type createSnapshotRenderCache,
   type DashboardSnapshot,
   getScrubbedSnapshot,
@@ -47,6 +52,7 @@ export interface DashboardServerRuntime {
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hil?: HilRouteOptions | undefined;
+  readonly otlpIngest?: OtlpIngestOptions | undefined;
   readonly sseHub: SseEventHub;
   readonly assets: ReturnType<typeof createClientAssetRouter>;
   readonly ensureRenderCache: ReturnType<typeof createSnapshotRenderCache>;
@@ -146,6 +152,17 @@ export function handlePostRoute(ctx: RouteRequestContext, pathname: string): voi
   };
   if (pathname === "/api/hil/dispatch") runAsync(handleHilDispatchPost(req, hilCtx));
   else if (pathname === "/api/hil/signal") runAsync(handleHilSignalPost(req, hilCtx));
+  else if (resolveOtlpIngestSignal(pathname) !== null) {
+    runAsync(
+      handleOtlpIngestPost({
+        req,
+        pathname,
+        port: listeningPort,
+        options: rt.otlpIngest,
+        responder,
+      }),
+    );
+  }
 }
 
 function buildReportRenderOptions(

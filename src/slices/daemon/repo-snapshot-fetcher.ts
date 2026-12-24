@@ -17,6 +17,7 @@ import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimPullDetail, slimPullReviews } from "./github-payload-slim.ts";
 import { fetchOpenIssueSignals } from "./issue-signals.ts";
 import {
+  extractPrSignalMetadata,
   fetchGatedOpenPrsGraphql,
   fetchPaginatedCheckRuns,
   fetchPaginatedOpenPulls,
@@ -338,13 +339,12 @@ export async function fetchRepoSnapshot(
 
   const prs = prResults.map((r) => r.parsedPr);
   for (const r of prResults) gaps.push(...r.prGaps);
+  const prSignals = validPulls.map((item) =>
+    extractPrSignalMetadata(item.number, graphqlByNumber.get(item.number), item.pr),
+  );
 
-  const { openReadyIssues, unattendedMergeDemotions } = await fetchOpenIssueSignals(
-    client,
-    owner,
-    repo,
-    gaps,
-    {
+  const { openReadyIssues, unattendedMergeDemotions, workStatusIssues } =
+    await fetchOpenIssueSignals(client, owner, repo, gaps, {
       onWarning,
       statusField: convention?.workStatusField,
       ownerType: capabilities?.ownerType ?? target.ownerType,
@@ -354,8 +354,7 @@ export async function fetchRepoSnapshot(
             trustedActors: { bots: registry.trustedBotLogins, humans: registry.trustedHumanLogins },
           }
         : {}),
-    },
-  );
+    });
   const { maxConcurrent, usesDefaultLimit } = resolveConcurrencyLimit(target, convention);
   const activeWipSlots = prs.filter((pr) => !pr.isDraft).length;
 
@@ -365,7 +364,9 @@ export async function fetchRepoSnapshot(
     observedAt,
     prs: Object.freeze(prs),
     ...(prTimestamps.length > 0 ? { prTimestamps: Object.freeze(prTimestamps) } : {}),
+    ...(prSignals.length > 0 ? { prSignals: Object.freeze(prSignals) } : {}),
     openReadyIssues,
+    ...(workStatusIssues.length > 0 ? { workStatusIssues } : {}),
     activeWipSlots,
     maxConcurrent,
     ...(usesDefaultLimit ? { defaultLimit: true } : {}),

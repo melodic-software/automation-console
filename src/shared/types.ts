@@ -6,7 +6,9 @@ import type {
   HarnessProblemsReport,
   SnapshotRunRecord,
 } from "./harness-problems.ts";
+import type { HostSystemdSnapshot, LocalCapacitySnapshot } from "./host-health-types.ts";
 import type { KpiRollup, SpendBreakdownSummary } from "./kpi-types.ts";
+import type { PrSignalMetadata, WorkStatusIssueSignal } from "./needs-you-signals.ts";
 import type { OrgVariablesSummary } from "./org-variables.ts";
 import type {
   CollectorErrorEntry,
@@ -36,6 +38,8 @@ export type {
   EnterpriseActionsSpendSummary,
   HarnessProblemEntry,
   HarnessProblemsReport,
+  HostSystemdSnapshot,
+  LocalCapacitySnapshot,
   OrgVariablesSummary,
   SnapshotRunRecord,
   SpendBreakdownSummary,
@@ -125,7 +129,9 @@ export interface RepoSnapshotInput extends RepositoryEvidence {
   readonly observedAt: string;
   readonly prs: readonly PrSnapshotIR[];
   readonly prTimestamps?: readonly PrTimestampInput[];
+  readonly prSignals?: readonly PrSignalMetadata[];
   readonly openReadyIssues?: number;
+  readonly workStatusIssues?: readonly WorkStatusIssueSignal[];
   readonly activeWipSlots?: number;
   readonly maxConcurrent?: number;
   readonly convention?: RepoConventionSummary;
@@ -148,6 +154,8 @@ export interface RepoFleetStatus extends RepositoryEvidence {
   readonly oldestPrAgeMs?: number | null;
   readonly stalePrCount?: number;
   readonly prTimestamps?: readonly PrTimestampInput[];
+  readonly prSignals?: readonly PrSignalMetadata[];
+  readonly workStatusIssues?: readonly WorkStatusIssueSignal[];
   readonly unattendedMergeDemotions?: readonly UnattendedMergeDemotion[];
   readonly verdicts: readonly PrVerdict[];
 }
@@ -366,6 +374,8 @@ export interface AutomationDashboardSnapshotInput {
   readonly enterpriseActionsSpend?: EnterpriseActionsSpendSummary | null;
   readonly orgVariables?: OrgVariablesSummary | null;
   readonly ccarHealth?: CcarHealthSnapshot | null;
+  readonly localCapacity?: LocalCapacitySnapshot | null;
+  readonly hostSystemd?: HostSystemdSnapshot | null;
 }
 
 export type AutomationDashboardInput =

@@ -9,6 +9,8 @@ import type {
   CollectorMetadata,
   EnterpriseActionsSpendSummary,
   FleetStatusReport,
+  HostSystemdSnapshot,
+  LocalCapacitySnapshot,
   MonitoredRepoConfig,
   OrgVariablesSummary,
   RateLimitBudgetState,
@@ -63,6 +65,9 @@ export interface MonitorDaemonOptions {
   readonly resolveGhqRoot?: () => string | null;
   readonly enableLiveTelemetry?: boolean;
   readonly enableWorktreeAudit?: boolean;
+  readonly enableHostProbes?: boolean;
+  readonly enableHostSystemd?: boolean;
+  readonly systemdUnits?: readonly string[];
   readonly collectRunnerBilling?: boolean;
   readonly actionsMonthlyBudgetUsd?: number;
   readonly orgVariablePrefixes?: readonly string[];
@@ -97,6 +102,8 @@ export interface MonitorDaemonState {
   readonly enterpriseActionsSpend?: EnterpriseActionsSpendSummary | null;
   readonly orgVariables?: OrgVariablesSummary | null;
   readonly ccarHealth?: CcarHealthSnapshot | null;
+  readonly localCapacity?: LocalCapacitySnapshot | null;
+  readonly hostSystemd?: HostSystemdSnapshot | null;
   readonly revision?: number;
   readonly tokenSource: string;
   readonly errors: readonly CollectorErrorEntry[];

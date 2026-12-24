@@ -1,0 +1,48 @@
+export type {
+  BatchPlacementItem,
+  BatchPlacementPlan,
+  CapacityGuardPort,
+  LocalCapacitySnapshot,
+  PlacementDecision,
+  PlacementEvaluation,
+  PlacementInput,
+  PlacementRepoVisibility,
+} from "./capacity-guard-port.ts";
+export {
+  type BatchExecutionCoordinator,
+  type BatchExecutionOutcome,
+  type ExecutionCapability,
+  type ExecutionLaneAdapter,
+  type ExecutionLaneDescriptor,
+  type ExecutionLaneKind,
+  type LaneExecutionReceipt,
+  type LaneExecutionRequest,
+  laneSupportsCapabilities,
+  type PortalModuleDescriptor,
+  type PortalNavSection,
+} from "./execution-lane-port.ts";
+export {
+  createObservationEnvelope,
+  type DataSourceCollectContext,
+  type DataSourceCollector,
+  errPortResult,
+  type ObservationEnvelope,
+  type ObservationFreshness,
+  okPortResult,
+  type PortError,
+  type PortResult,
+} from "./observation-envelope.ts";
+export {
+  type CleanupTerminalSessionsInput,
+  type CleanupTerminalSessionsResult,
+  isTerminalSessionActive,
+  type ListTerminalSessionsFilter,
+  type SessionCategory,
+  type SessionEnvironment,
+  type SessionState,
+  type SpawnTerminalSessionInput,
+  type TerminalSessionOptions,
+  type TerminalSessionPort,
+  type TerminalSessionSummary,
+  type UpdateTerminalSessionInput,
+} from "./terminal-session-port.ts";

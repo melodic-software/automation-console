@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://automation-console.local/schemas/console-profile.schema.json",
+  "title": "Console Profile Pack",
+  "description": "Declarative layered configuration pack for workspace locations, playbooks, plugin profile YAML references, capacity overrides, and label conventions.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "profileId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspaces": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "defaultWorkspace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "worktreeRoot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repoRoots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "playbooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "steps"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "trigger": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lane": {
+            "type": "string",
+            "enum": ["local", "cloud-actions", "auto"]
+          },
+          "requiresApproval": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "pluginProfiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "yamlPath"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "yamlPath": {
+            "type": "string",
+            "pattern": "\\.ya?ml$"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "scope": {
+            "type": "string",
+            "enum": ["global", "org", "repo"]
+          }
+        }
+      }
+    },
+    "capacity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxConcurrentLocalAgents": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxCpuUtilizationRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minMemAvailableBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minMemAvailableRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minWorktreesFreeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minTmpFreeBytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workStatusField": {
+          "type": "string",
+          "minLength": 1
+        },
+        "humanGateTokens": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    }
+  }
+}

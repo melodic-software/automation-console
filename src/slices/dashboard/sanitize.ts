@@ -18,6 +18,7 @@ import {
   sanitizeUnattendedMergeDemotions,
 } from "./sanitize-conventions.ts";
 import { sanitizeDevExRollupFields } from "./sanitize-devex.ts";
+import { sanitizePrSignals, sanitizeWorkStatusIssues } from "./sanitize-needs-you.ts";
 import {
   sanitizeBudgetState,
   sanitizeHarnessProblemsReport,
@@ -176,6 +177,8 @@ export function sanitizeFleetStatus(
       const repo = asRecord(entry);
       const demotions = sanitizeUnattendedMergeDemotions(repo.unattendedMergeDemotions);
       const prTimestamps = sanitizePrTimestamps(repo.prTimestamps);
+      const prSignals = sanitizePrSignals(repo.prSignals);
+      const workStatusIssues = sanitizeWorkStatusIssues(repo.workStatusIssues);
       const oldestPrAgeMs = toNullableFiniteNumber(repo.oldestPrAgeMs);
       const stalePrCount = toFiniteNumber(repo.stalePrCount);
       return Object.freeze({
@@ -196,6 +199,8 @@ export function sanitizeFleetStatus(
         ...(stalePrCount > 0 ? { stalePrCount } : {}),
         ...(demotions ? { unattendedMergeDemotions: demotions } : {}),
         ...(prTimestamps ? { prTimestamps } : {}),
+        ...(prSignals ? { prSignals } : {}),
+        ...(workStatusIssues ? { workStatusIssues } : {}),
         verdicts: Array.isArray(repo.verdicts) ? repo.verdicts.map(sanitizeVerdict) : [],
       });
     }),
