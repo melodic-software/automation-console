@@ -52,6 +52,9 @@ export function sanitizeWorktreeReport(
     }),
   );
 
+  const uncheckedDefault = entries.filter(
+    (entry) => typeof entry.statusChecked === "boolean" && !entry.statusChecked,
+  ).length;
   return Object.freeze({
     schemaVersion: 1 as const,
     observedAt: toStr(r.observedAt, fallbackObservedAt) || fallbackObservedAt,
@@ -60,6 +63,9 @@ export function sanitizeWorktreeReport(
     dirtyCount: toFiniteNumber(r.dirtyCount),
     staleCount: toFiniteNumber(r.staleCount),
     lockedCount: toFiniteNumber(r.lockedCount),
+    ...(r.uncheckedCount !== undefined || uncheckedDefault > 0
+      ? { uncheckedCount: toFiniteNumber(r.uncheckedCount, uncheckedDefault) }
+      : {}),
     entries,
   });
 }

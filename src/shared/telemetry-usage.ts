@@ -51,27 +51,39 @@ export function readUsageFromSources(
   flatSource: Record<string, unknown> | null = null,
   requireNumeric = false,
 ): Record<string, number> | undefined {
-  const input = pickUsageField(usageObjects, flatSource, ["input", "inputTokens", "input_tokens"]);
+  const input = pickUsageField(usageObjects, flatSource, [
+    "input",
+    "inputTokens",
+    "input_tokens",
+    "gen_ai.usage.input_tokens",
+  ]);
   const output = pickUsageField(usageObjects, flatSource, [
     "output",
     "outputTokens",
     "output_tokens",
+    "gen_ai.usage.output_tokens",
   ]);
   const cacheRead = pickUsageField(usageObjects, flatSource, [
     "cacheRead",
     "cacheReadTokens",
+    "gen_ai.usage.cache_read.input_tokens",
     "cache_read_input_tokens",
+    "gen_ai.usage.cache_read_input_tokens",
   ]);
   const cacheCreation = pickUsageField(usageObjects, flatSource, [
     "cacheCreation",
     "cacheCreationTokens",
     "cacheWriteTokens",
+    "gen_ai.usage.cache_write.input_tokens",
+    "gen_ai.usage.cache_creation.input_tokens",
     "cache_creation_input_tokens",
+    "gen_ai.usage.cache_creation_input_tokens",
   ]);
   const reasoning = pickUsageField(usageObjects, flatSource, [
     "reasoning",
     "reasoningTokens",
     "reasoning_tokens",
+    "gen_ai.usage.reasoning_tokens",
   ]);
   const hasNumeric =
     input !== undefined ||

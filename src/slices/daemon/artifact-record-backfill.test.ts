@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { CachedArtifactEntry } from "./artifact-disk-cache.ts";
 import { enrichArtifactRecordsWithRunTiming } from "./artifact-timing.ts";
 import { parseTelemetryArtifactZip } from "./artifact-zip-telemetry.ts";
+import { backfillCachedArtifactEntries } from "./telemetry-carry-forward.ts";
 import { buildTestZip } from "./test-zip.ts";
 
 const COST_ATTR = { key: "automation.cost_usd", value: { doubleValue: 1.5 } };
@@ -160,4 +162,225 @@ test("dedupeAndMergeOutcomeRecords preserves harnessProblems and discloseLimits 
   assert.deepEqual(merged[0]?.harnessProblems, ["actions.lock classified as binary"]);
   assert.equal(merged[0]?.harnessProblemsCount, 1);
   assert.deepEqual(merged[0]?.discloseLimits, { maxTurns: true });
+});
+
+test("enrichArtifactRecordsWithRunTiming derives 0ms wrapper span duration from same-runId child spans and normalizes cicd.pipeline.task.run.result", () => {
+  const zeroNs = String(BigInt(Date.parse("2026-12-22T10:00:00Z")) * 1_000_000n);
+  const childStartNs = String(BigInt(Date.parse("2026-12-22T10:00:05Z")) * 1_000_000n);
+  const childEndNs = String(BigInt(Date.parse("2026-12-22T10:00:50Z")) * 1_000_000n);
+  const rec = {
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            spans: [
+              {
+                spanId: "aaaa000000000001",
+                name: "wrapper",
+                startTimeUnixNano: zeroNs,
+                endTimeUnixNano: zeroNs,
+                attributes: [
+                  ...runAttrs("4242", "1"),
+                  { key: "cicd.pipeline.task.run.result", value: { stringValue: "pass" } },
+                ],
+              },
+              {
+                spanId: "aaaa000000000002",
+                parentSpanId: "aaaa000000000001",
+                name: "child",
+                startTimeUnixNano: childStartNs,
+                endTimeUnixNano: childEndNs,
+                attributes: [
+                  ...runAttrs("4242", "1"),
+                  { key: "cicd.pipeline.task.run.result", value: { stringValue: "timed_out" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const out = enrichArtifactRecordsWithRunTiming([rec], new Map());
+  const spans = (
+    out[0]?.resourceSpans as {
+      scopeSpans: {
+        spans: {
+          spanId: string;
+          startTimeUnixNano: string;
+          endTimeUnixNano: string;
+          attributes: { key: string; value: { stringValue?: string } }[];
+        }[];
+      }[];
+    }[]
+  )?.[0]?.scopeSpans?.[0]?.spans;
+  assert.ok(spans);
+  assert.equal(spans[0]?.startTimeUnixNano, childStartNs);
+  assert.equal(spans[0]?.endTimeUnixNano, childEndNs);
+  assert.equal(
+    spans[0]?.attributes.find((a) => a.key === "cicd.pipeline.task.run.result")?.value.stringValue,
+    "success",
+  );
+  assert.equal(
+    spans[1]?.attributes.find((a) => a.key === "cicd.pipeline.task.run.result")?.value.stringValue,
+    "timeout",
+  );
+});
+
+test("artifact-timing leaves unknown or unrecognized cicd.pipeline.task.run.result untouched and cache backfill skips child-derived durations", () => {
+  const zeroNs = String(BigInt(Date.parse("2026-12-22T10:00:00Z")) * 1_000_000n);
+  const childStartNs = String(BigInt(Date.parse("2026-12-22T10:00:05Z")) * 1_000_000n);
+  const childEndNs = String(BigInt(Date.parse("2026-12-22T10:00:25Z")) * 1_000_000n);
+  const rec = {
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            spans: [
+              {
+                spanId: "bbbb000000000001",
+                name: "wrapper",
+                startTimeUnixNano: zeroNs,
+                endTimeUnixNano: zeroNs,
+                attributes: [
+                  ...runAttrs("5151", "1"),
+                  { key: "cicd.pipeline.task.run.result", value: { stringValue: "unknown" } },
+                ],
+              },
+              {
+                spanId: "bbbb000000000002",
+                parentSpanId: "bbbb000000000001",
+                name: "child",
+                startTimeUnixNano: childStartNs,
+                endTimeUnixNano: childEndNs,
+                attributes: [
+                  ...runAttrs("5151", "1"),
+                  { key: "cicd.pipeline.task.run.result", value: { stringValue: "in_progress" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const out = enrichArtifactRecordsWithRunTiming([rec], new Map());
+  const outSpans = (
+    out[0]?.resourceSpans as {
+      scopeSpans: {
+        spans: {
+          startTimeUnixNano: string;
+          endTimeUnixNano: string;
+          attributes: { key: string; value: { stringValue?: string } }[];
+        }[];
+      }[];
+    }[]
+  )?.[0]?.scopeSpans?.[0]?.spans;
+  assert.equal(
+    outSpans?.[0]?.attributes.find((a) => a.key === "cicd.pipeline.task.run.result")?.value
+      .stringValue,
+    "unknown",
+  );
+  assert.equal(
+    outSpans?.[1]?.attributes.find((a) => a.key === "cicd.pipeline.task.run.result")?.value
+      .stringValue,
+    "in_progress",
+  );
+
+  const cached = new Map<number, CachedArtifactEntry>([
+    [
+      77,
+      {
+        id: 77,
+        repository: "acme/app",
+        cachedAtMs: 1,
+        records: [rec],
+        spanRunIds: ["5151:1"],
+        laneOutcomeRunIds: [],
+      },
+    ],
+  ]);
+  backfillCachedArtifactEntries(
+    [...cached.values()],
+    new Map([["9999:1", { startMs: 1000, endMs: 2000, durationMs: 1000 }]]),
+    (id, entry) => cached.set(id, entry),
+  );
+  const persistedBefore = (
+    cached.get(77)?.records[0]?.resourceSpans as {
+      scopeSpans: { spans: { startTimeUnixNano: string; endTimeUnixNano: string }[] }[];
+    }[]
+  )?.[0]?.scopeSpans?.[0]?.spans?.[0];
+  assert.equal(persistedBefore?.startTimeUnixNano, zeroNs);
+  assert.equal(persistedBefore?.endTimeUnixNano, zeroNs);
+
+  const authStartMs = Date.parse("2026-12-22T10:00:00Z");
+  const authEndMs = Date.parse("2026-12-22T10:02:00Z");
+  backfillCachedArtifactEntries(
+    [...cached.values()],
+    new Map([["5151:1", { startMs: authStartMs, endMs: authEndMs, durationMs: 120_000 }]]),
+    (id, entry) => cached.set(id, entry),
+  );
+  const persistedAfter = (
+    cached.get(77)?.records[0]?.resourceSpans as {
+      scopeSpans: { spans: { startTimeUnixNano: string; endTimeUnixNano: string }[] }[];
+    }[]
+  )?.[0]?.scopeSpans?.[0]?.spans?.[0];
+  assert.equal(persistedAfter?.endTimeUnixNano, String(BigInt(authEndMs) * 1_000_000n));
+});
+
+test("enrichArtifactRecordsWithRunTiming does not backfill a childless 0ms root span from an unrelated sibling root in the same run", () => {
+  const t0 = String(BigInt(Date.parse("2026-12-22T10:00:00Z")) * 1_000_000n);
+  const t1 = String(BigInt(Date.parse("2026-12-22T10:00:30Z")) * 1_000_000n);
+  const rec = {
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            spans: [
+              {
+                spanId: "cccc000000000001",
+                name: "root-zero",
+                startTimeUnixNano: t0,
+                endTimeUnixNano: t0,
+                attributes: runAttrs("6161", "1"),
+              },
+              {
+                spanId: "cccc000000000002",
+                name: "root-positive",
+                startTimeUnixNano: t0,
+                endTimeUnixNano: t1,
+                attributes: runAttrs("6161", "1"),
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const out = enrichArtifactRecordsWithRunTiming(
+    [
+      rec,
+      {
+        kind: "lane-outcome",
+        repository: "acme/app",
+        runId: "6161",
+        runAttempt: 1,
+        lane: "checks",
+        spanId: "cccc000000000001",
+        durationMs: 0,
+      },
+    ],
+    new Map(),
+  );
+  const spans = (
+    out[0]?.resourceSpans as {
+      scopeSpans: { spans: { startTimeUnixNano: string; endTimeUnixNano: string }[] }[];
+    }[]
+  )?.[0]?.scopeSpans?.[0]?.spans;
+  assert.equal(spans?.[0]?.startTimeUnixNano, t0);
+  assert.equal(spans?.[0]?.endTimeUnixNano, t0);
+  assert.equal(spans?.[1]?.endTimeUnixNano, t1);
+  assert.equal(out[1]?.durationMs, 0);
 });

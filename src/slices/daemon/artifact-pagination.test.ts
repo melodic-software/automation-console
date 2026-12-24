@@ -356,3 +356,114 @@ test("failed workflow run still emits synthetic CI failure span even when an ear
   const otlpSpans = events.filter((e) => Array.isArray(e.resourceSpans));
   assert.equal(otlpSpans.length, 1, "expected synthetic failure span for failed workflow run");
 });
+
+test("artifact pagination breaks immediately without 10-page thrash when coldBudget is exhausted and remaining items are uncached", async () => {
+  const now = Date.parse("2026-12-20T05:00:00Z");
+  let pagesFetched = 0;
+  const client = createGitHubEtagClient({
+    token: "ghs_cold_budget_break",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/actions/artifacts?")) {
+        pagesFetched += 1;
+        const page = Number(new URL(target).searchParams.get("page") ?? "1");
+        const artifacts = Array.from({ length: 100 }, (_, idx) => ({
+          id: 5000 - (page - 1) * 100 - idx,
+          name: `automation-otel-${5000 - (page - 1) * 100 - idx}`,
+          expired: false,
+          created_at: "2026-12-20T04:00:00Z",
+        }));
+        return Response.json({ total_count: 1000, artifacts });
+      }
+      return new Response("{}", { status: 404 });
+    },
+  });
+
+  const limits: string[] = [];
+  await collectRepoArtifactsBatch({
+    client,
+    owner: "acme",
+    repo: "thrash",
+    repoKey: "acme/thrash",
+    cutoffMs: null,
+    maxColdArtifactsPerRepo: 200,
+    maxArtifactPages: 10,
+    coldBudget: { remaining: 0 },
+    artifactConcurrency: 4,
+    getCachedArtifact: () => undefined,
+    setCachedArtifact: () => {},
+    allCachedEntries: () => [],
+    diskCacheEnabled: false,
+    cacheTtlMs: 86_400_000,
+    nowMs: () => now,
+    onLimit: (_repo, msg) => limits.push(msg),
+  });
+
+  assert.equal(pagesFetched, 1, "must stop after page 1 instead of thrashing all 10 pages");
+  assert.ok(limits.some((m) => m.includes("per-cycle cold download budget reached")));
+});
+
+test("artifact pagination still emits page 2+ in-memory cached entries when hitCycleBudget stops early with diskCacheEnabled false", async () => {
+  const now = Date.parse("2026-12-20T05:00:00Z");
+  let pagesFetched = 0;
+  const client = createGitHubEtagClient({
+    token: "ghs_in_memory_page2",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/actions/artifacts?")) {
+        pagesFetched += 1;
+        return Response.json({
+          total_count: 200,
+          artifacts: Array.from({ length: 100 }, (_, idx) => ({
+            id: 6000 - idx,
+            name: `automation-otel-${6000 - idx}`,
+            expired: false,
+            created_at: "2026-12-20T04:00:00Z",
+          })),
+        });
+      }
+      return new Response("{}", { status: 404 });
+    },
+  });
+
+  const page2Cached: CachedArtifactEntry = {
+    id: 5850,
+    repository: "acme/memonly",
+    cachedAtMs: now,
+    records: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/memonly",
+        runId: "5850",
+        lane: "code-review",
+        outcome: "success",
+        recordedAt: "2026-12-20T03:00:00Z",
+      },
+    ],
+    spanRunIds: ["5850:1"],
+    laneOutcomeRunIds: ["5850:1"],
+  };
+
+  const batch = await collectRepoArtifactsBatch({
+    client,
+    owner: "acme",
+    repo: "memonly",
+    repoKey: "acme/memonly",
+    cutoffMs: null,
+    maxColdArtifactsPerRepo: 200,
+    maxArtifactPages: 10,
+    coldBudget: { remaining: 0 },
+    artifactConcurrency: 4,
+    getCachedArtifact: (id) => (id === 5850 ? page2Cached : undefined),
+    setCachedArtifact: () => {},
+    allCachedEntries: () => [page2Cached],
+    diskCacheEnabled: false,
+    cacheTtlMs: 86_400_000,
+    nowMs: () => now,
+  });
+
+  assert.equal(pagesFetched, 1);
+  assert.equal(batch.records.length, 1);
+  assert.equal(batch.records[0]?.runId, "5850");
+  assert.ok(batch.spanRunIds.has("5850:1"));
+});

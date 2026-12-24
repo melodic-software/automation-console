@@ -4,7 +4,15 @@ export {
 } from "./job-timing-fetcher.ts";
 export { parseIsoMs } from "./telemetry-since.ts";
 
-import { mapRecordSpans, parsePositiveRunAttempt, readSpanRunRef } from "./otlp-record-spans.ts";
+import { parseUnixNanoMs } from "../../shared/otlp-span-outcomes.ts";
+import { tryNormalizeOutcomeToken } from "../../shared/telemetry-schema-records.ts";
+import { asObj, readTrimmedStr } from "../../shared/telemetry-usage.ts";
+import {
+  collectRecordSpans,
+  mapRecordSpans,
+  parsePositiveRunAttempt,
+  readSpanRunRef,
+} from "./otlp-record-spans.ts";
 import { parseIsoMs } from "./telemetry-since.ts";
 
 const NANOS_PER_MS = 1_000_000n;
@@ -69,26 +77,33 @@ export function extractQueueWaitMs(run: Record<string, unknown>): number | null 
   return Math.max(0, startedMs - createdMs);
 }
 
-function isCompletedRun(run: Record<string, unknown>): boolean {
-  return typeof run.status === "string" && run.status.toLowerCase() === "completed";
-}
-
-function nonBlankText(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-}
-
-function readPositiveRunTiming(run: Record<string, unknown>): WorkflowRunTiming | null {
-  const { startMs, endMs, durationMs } = extractWorkflowRunTiming(run);
-  if (startMs === null || endMs === null || durationMs === null || durationMs <= 0) return null;
-  const url = nonBlankText(run.html_url);
-  return {
-    startMs,
-    endMs,
-    durationMs,
-    execStartMs: parseIsoMs(run.run_started_at),
-    execDurationMs: extractExecutionDurationMs(run),
-    ...(url === null ? {} : { url }),
-  };
+function extractCompletedRunTimingEntry(
+  run: Record<string, unknown>,
+): readonly [string, WorkflowRunTiming] | null {
+  if (!run || typeof run !== "object" || typeof run.id !== "number") return null;
+  if (typeof run.status !== "string" || run.status.toLowerCase() !== "completed") return null;
+  const timing = extractWorkflowRunTiming(run);
+  if (
+    timing.startMs === null ||
+    timing.endMs === null ||
+    timing.durationMs === null ||
+    timing.durationMs <= 0
+  ) {
+    return null;
+  }
+  const htmlUrl = readTrimmedStr(run.html_url);
+  const attempt = parsePositiveRunAttempt(run.run_attempt) ?? 1;
+  return [
+    `${run.id}:${attempt}`,
+    {
+      startMs: timing.startMs,
+      endMs: timing.endMs,
+      durationMs: timing.durationMs,
+      execStartMs: parseIsoMs(run.run_started_at),
+      execDurationMs: extractExecutionDurationMs(run),
+      ...(htmlUrl ? { url: htmlUrl } : {}),
+    },
+  ];
 }
 
 export function collectPositiveRunTimings(
@@ -96,10 +111,8 @@ export function collectPositiveRunTimings(
 ): Map<string, WorkflowRunTiming> {
   const out = new Map<string, WorkflowRunTiming>();
   for (const run of runs) {
-    if (!run || typeof run.id !== "number" || !isCompletedRun(run)) continue;
-    const timing = readPositiveRunTiming(run);
-    if (timing === null) continue;
-    out.set(`${run.id}:${parsePositiveRunAttempt(run.run_attempt) ?? 1}`, timing);
+    const entry = extractCompletedRunTimingEntry(run);
+    if (entry) out.set(entry[0], entry[1]);
   }
   return out;
 }
@@ -133,79 +146,218 @@ function toUnixNano(ms: number): string {
   return String(BigInt(Math.max(0, Math.round(ms))) * NANOS_PER_MS);
 }
 
+function readPositiveSpanBounds(
+  span: Record<string, unknown>,
+): { readonly startMs: number; readonly endMs: number } | null {
+  const startMs = parseUnixNanoMs(span.startTimeUnixNano);
+  const endMs = parseUnixNanoMs(span.endTimeUnixNano);
+  if (startMs !== null && endMs !== null && endMs > startMs) return { startMs, endMs };
+  return null;
+}
+
+interface DerivedChildTimings {
+  readonly derivedByRunKey: ReadonlyMap<string, WorkflowRunTiming>;
+  readonly derivedBySpanId: ReadonlyMap<string, WorkflowRunTiming>;
+  readonly rootCountByRunKey: ReadonlyMap<string, number>;
+}
+
+function mergeEnvelope(
+  map: Map<string, { startMs: number; endMs: number }>,
+  key: string,
+  bounds: { readonly startMs: number; readonly endMs: number },
+): void {
+  const prev = map.get(key);
+  map.set(key, {
+    startMs: prev ? Math.min(prev.startMs, bounds.startMs) : bounds.startMs,
+    endMs: prev ? Math.max(prev.endMs, bounds.endMs) : bounds.endMs,
+  });
+}
+
+function toTimingMap(
+  envelopes: ReadonlyMap<string, { readonly startMs: number; readonly endMs: number }>,
+): Map<string, WorkflowRunTiming> {
+  const out = new Map<string, WorkflowRunTiming>();
+  for (const [key, env] of envelopes) {
+    const durationMs = env.endMs - env.startMs;
+    if (durationMs > 0) out.set(key, { startMs: env.startMs, endMs: env.endMs, durationMs });
+  }
+  return out;
+}
+
+function recordChildSpanTiming(
+  span: Record<string, unknown>,
+  runEnvelopes: Map<string, { startMs: number; endMs: number }>,
+  spanEnvelopes: Map<string, { startMs: number; endMs: number }>,
+  rootCountByRunKey: Map<string, number>,
+): void {
+  const runRef = readSpanRunRef(span.attributes);
+  if (!runRef) return;
+  const runKey = `${runRef.runId}:${runRef.attempt ?? 1}`;
+  const parentId = readTrimmedStr(span.parentSpanId);
+  if (!parentId) rootCountByRunKey.set(runKey, (rootCountByRunKey.get(runKey) ?? 0) + 1);
+  const bounds = readPositiveSpanBounds(span);
+  if (!bounds) return;
+  mergeEnvelope(runEnvelopes, runKey, bounds);
+  if (parentId) mergeEnvelope(spanEnvelopes, `${parentId}\0${runKey}`, bounds);
+}
+
+function collectChildSpanTimings(records: readonly Record<string, unknown>[]): DerivedChildTimings {
+  const runEnvelopes = new Map<string, { startMs: number; endMs: number }>();
+  const spanEnvelopes = new Map<string, { startMs: number; endMs: number }>();
+  const rootCountByRunKey = new Map<string, number>();
+  for (const rec of records) {
+    if (!rec || typeof rec !== "object" || !Array.isArray(rec.resourceSpans)) continue;
+    for (const span of collectRecordSpans(rec)) {
+      recordChildSpanTiming(span, runEnvelopes, spanEnvelopes, rootCountByRunKey);
+    }
+  }
+  return {
+    derivedByRunKey: toTimingMap(runEnvelopes),
+    derivedBySpanId: toTimingMap(spanEnvelopes),
+    rootCountByRunKey,
+  };
+}
+
+function normalizeSpanOutcomeAttributes(attributes: unknown): unknown {
+  if (!Array.isArray(attributes)) return attributes;
+  let changed = false;
+  const next = attributes.map((entry) => {
+    const attr = asObj(entry);
+    if (attr?.key !== "cicd.pipeline.task.run.result") return entry;
+    const val = asObj(attr.value);
+    if (!val || typeof val.stringValue !== "string") return entry;
+    const normalized = tryNormalizeOutcomeToken(val.stringValue);
+    if (normalized === undefined || normalized === val.stringValue) return entry;
+    changed = true;
+    return Object.freeze({ ...attr, value: Object.freeze({ ...val, stringValue: normalized }) });
+  });
+  return changed ? Object.freeze(next) : attributes;
+}
+
+function lookupDerivedWrapperTiming(
+  baseSpan: Record<string, unknown>,
+  runKey: string,
+  derived: DerivedChildTimings,
+): WorkflowRunTiming | undefined {
+  const spanId = readTrimmedStr(baseSpan.spanId);
+  const fromDirectChild = spanId ? derived.derivedBySpanId.get(`${spanId}\0${runKey}`) : undefined;
+  if (fromDirectChild) return fromDirectChild;
+  const isSoleRoot =
+    !readTrimmedStr(baseSpan.parentSpanId) && derived.rootCountByRunKey.get(runKey) === 1;
+  return isSoleRoot ? derived.derivedByRunKey.get(runKey) : undefined;
+}
+
 function backfillSpanTiming(
   span: Record<string, unknown>,
   runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
+  derived: DerivedChildTimings,
 ): Record<string, unknown> {
-  if (!spanNeedsDurationBackfill(span)) return span;
-  const runRef = readSpanRunRef(span.attributes);
-  if (!runRef) return span;
-  const timing = lookupRunTiming(runTimingById, runRef.runId, runRef.attempt ?? 1);
+  const nextAttrs = normalizeSpanOutcomeAttributes(span.attributes);
+  const baseSpan: Record<string, unknown> =
+    nextAttrs === span.attributes ? span : Object.freeze({ ...span, attributes: nextAttrs });
+  if (!spanNeedsDurationBackfill(baseSpan)) return baseSpan;
+  const runRef = readSpanRunRef(baseSpan.attributes);
+  if (!runRef) return baseSpan;
+  const attempt = runRef.attempt ?? 1;
+  const runKey = `${runRef.runId}:${attempt}`;
+  const timing =
+    lookupRunTiming(runTimingById, runRef.runId, attempt) ??
+    lookupDerivedWrapperTiming(baseSpan, runKey, derived);
   const startMs = timing ? resolveBackfillStartMs(timing) : null;
-  if (!timing || startMs === null) return span;
+  if (!timing || startMs === null) return baseSpan;
   return Object.freeze({
-    ...span,
+    ...baseSpan,
     startTimeUnixNano: toUnixNano(startMs),
     endTimeUnixNano: toUnixNano(timing.endMs),
   });
 }
 
-function missingOutcomeDuration(
+function lookupDerivedOutcomeTiming(
   rec: Record<string, unknown>,
-  timing: WorkflowRunTiming,
-): number | null {
-  if (typeof rec.durationMs === "number" && rec.durationMs > 0) return null;
-  const durationMs =
-    timing.execDurationMs === undefined ? timing.durationMs : timing.execDurationMs;
-  return durationMs !== null && durationMs > 0 ? durationMs : null;
+  runKey: string,
+  derived: DerivedChildTimings,
+): WorkflowRunTiming | undefined {
+  const spanId = readTrimmedStr(rec.spanId);
+  const bySpan = spanId ? derived.derivedBySpanId.get(`${spanId}\0${runKey}`) : undefined;
+  if (bySpan) return bySpan;
+  return derived.rootCountByRunKey.get(runKey) === 1
+    ? derived.derivedByRunKey.get(runKey)
+    : undefined;
 }
 
-function backfillOutcomeTiming(
+function backfillLaneOutcomeRecord(
   rec: Record<string, unknown>,
   runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
+  derived: DerivedChildTimings,
 ): Record<string, unknown> {
+  if (rec.kind !== "lane-outcome" || rec.runId == null) return rec;
   const attempt = parsePositiveRunAttempt(rec.runAttempt) ?? 1;
-  const timing = lookupRunTiming(runTimingById, String(rec.runId).trim(), attempt);
+  const runId = String(rec.runId).trim();
+  const runKey = `${runId}:${attempt}`;
+  const timing =
+    lookupRunTiming(runTimingById, runId, attempt) ??
+    lookupDerivedOutcomeTiming(rec, runKey, derived);
   if (!timing) return rec;
-  const durationMs = missingOutcomeDuration(rec, timing);
-  const url = typeof rec.url === "string" ? undefined : timing.url;
-  if (durationMs === null && !url) return rec;
+  const currentDur = typeof rec.durationMs === "number" ? rec.durationMs : 0;
+  const backfillDur =
+    timing.execDurationMs === undefined ? timing.durationMs : timing.execDurationMs;
+  const shouldBackfillDur = currentDur <= 0 && backfillDur !== null && backfillDur > 0;
+  const shouldBackfillUrl =
+    typeof rec.url !== "string" && typeof timing.url === "string" && timing.url !== "";
+  if (!shouldBackfillDur && !shouldBackfillUrl) return rec;
   return Object.freeze({
     ...rec,
-    ...(durationMs === null ? {} : { durationMs }),
-    ...(url ? { url } : {}),
+    ...(shouldBackfillDur ? { durationMs: backfillDur } : {}),
+    ...(shouldBackfillUrl ? { url: timing.url } : {}),
   });
 }
+
+const EMPTY_DERIVED_TIMINGS: DerivedChildTimings = {
+  derivedByRunKey: new Map(),
+  derivedBySpanId: new Map(),
+  rootCountByRunKey: new Map(),
+};
 
 export function enrichArtifactRecordsWithRunTiming(
   records: readonly Record<string, unknown>[],
   runTimingById: ReadonlyMap<string, WorkflowRunTiming>,
+  options: { readonly deriveFromChildSpans?: boolean } = {},
 ): Record<string, unknown>[] {
-  if (runTimingById.size === 0) return [...records];
+  const deriveFromChildren = options.deriveFromChildSpans ?? true;
+  if (!deriveFromChildren && runTimingById.size === 0) return [...records];
+  const derived = deriveFromChildren ? collectChildSpanTimings(records) : EMPTY_DERIVED_TIMINGS;
   return records.map((rec) => {
     if (!rec || typeof rec !== "object") return rec;
     if (Array.isArray(rec.resourceSpans)) {
-      return mapRecordSpans(rec, (span) => backfillSpanTiming(span, runTimingById));
+      return mapRecordSpans(rec, (span) => backfillSpanTiming(span, runTimingById, derived));
     }
-    const isOutcomeOfRun = rec.kind === "lane-outcome" && rec.runId != null;
-    return isOutcomeOfRun ? backfillOutcomeTiming(rec, runTimingById) : rec;
+    return backfillLaneOutcomeRecord(rec, runTimingById, derived);
   });
 }
 
-function readHoldPrNumber(ev: Record<string, unknown>): number | null {
-  const raw = ev.prNumber ?? (ev.entityKind === "pr" ? ev.entityId : undefined) ?? ev.pr;
-  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
-  if (typeof raw !== "string" || !/^\d+$/u.test(raw.trim())) return null;
-  const parsed = Number(raw.trim());
-  return Number.isFinite(parsed) ? parsed : null;
+function parsePrNumber(rawPr: unknown): number | null {
+  if (typeof rawPr === "number" && Number.isFinite(rawPr)) return rawPr;
+  if (typeof rawPr === "string" && /^\d+$/u.test(rawPr.trim())) {
+    const parsed = Number(rawPr.trim());
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function extractCiHoldKey(ev: Record<string, unknown>): string | null {
+  if (!ev || typeof ev !== "object" || ev.kind !== "pr-ci-hold") return null;
+  const rawPr = ev.prNumber ?? (ev.entityKind === "pr" ? ev.entityId : undefined) ?? ev.pr;
+  const prNum = parsePrNumber(rawPr);
+  if (prNum === null) return null;
+  const repoName = readTrimmedStr(ev.repository) ?? "*";
+  return `${repoName}#${prNum}`;
 }
 
 export function collectCoveredCiHoldKeys(events: readonly Record<string, unknown>[]): Set<string> {
   const covered = new Set<string>();
   for (const ev of events) {
-    if (ev?.kind !== "pr-ci-hold") continue;
-    const prNum = readHoldPrNumber(ev);
-    if (prNum !== null) covered.add(`${nonBlankText(ev.repository) ?? "*"}#${prNum}`);
+    const key = extractCiHoldKey(ev);
+    if (key !== null) covered.add(key);
   }
   return covered;
 }

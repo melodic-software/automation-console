@@ -159,13 +159,17 @@ function toDashboardSnapshot(
   live: MonitorDaemonState,
   readWorktrees: (live: MonitorDaemonState) => MonitorDaemonState["worktrees"],
 ): DashboardSnapshot {
-  return {
+  const base: DashboardSnapshot = {
     ...pickDashboardReports(live),
+    ...(live.recentRuns ? { recentRuns: live.recentRuns } : {}),
+    ...(live.revision === undefined ? {} : { revision: live.revision }),
+  };
+  if (live.worktrees) return base;
+  return {
+    ...base,
     get worktrees() {
       return readWorktrees(live);
     },
-    ...(live.recentRuns ? { recentRuns: live.recentRuns } : {}),
-    ...(live.revision === undefined ? {} : { revision: live.revision }),
   };
 }
 

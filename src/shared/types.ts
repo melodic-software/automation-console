@@ -93,6 +93,7 @@ export type CollectionSettingsUpdate =
 export interface CollectorMetadata {
   readonly collection?: CollectionStatus;
   readonly completedAt?: string;
+  readonly lastCycleAt?: string;
   readonly latestEventAt?: string;
   readonly lastSuccessAt?: string;
   readonly startedAt?: string;
@@ -288,17 +289,24 @@ export interface TraceSpanNode {
   readonly entityId?: string;
 }
 
+interface TraceDiagnostics {
+  readonly selfParentedCount: number;
+  readonly orphanedParentCount: number;
+}
+
 export interface CorrelatedTraceTimeline {
   readonly traceId: string;
   readonly entityKind: string | null;
   readonly entityId: string | null;
   readonly spanCount: number;
+  readonly orphanedParentCount?: number;
   readonly spans: readonly TraceSpanNode[];
 }
 
 export interface TraceQueryReport {
   readonly schemaVersion: 1;
   readonly observedAt: string;
+  readonly diagnostics?: TraceDiagnostics;
   readonly traces: readonly CorrelatedTraceTimeline[];
 }
 
@@ -323,6 +331,7 @@ export interface WorktreeAuditReport {
   readonly dirtyCount: number;
   readonly staleCount: number;
   readonly lockedCount: number;
+  readonly uncheckedCount?: number;
   readonly entries: readonly WorktreeAuditEntry[];
 }
 

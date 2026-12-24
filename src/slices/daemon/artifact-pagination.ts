@@ -1,23 +1,21 @@
 import type { CachedArtifactEntry } from "./artifact-disk-cache.ts";
+import {
+  type ArtifactPageScanState,
+  type CycleColdArtifactBudget,
+  type EligibleArtifactItem,
+  type PageScanSummary,
+  scanArtifactPage,
+} from "./artifact-page-scan.ts";
 import { parseTelemetryArtifactZip } from "./artifact-zip-telemetry.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimArtifactsResponse } from "./github-payload-slim.ts";
-import { filterRecordsSince, isIsoAtOrAfterCutoff } from "./telemetry-since.ts";
+import { filterRecordsSince } from "./telemetry-since.ts";
 
 export const ARTIFACTS_PER_PAGE = 100;
 export const DEFAULT_MAX_ARTIFACT_PAGES = 10;
 export const DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO = 200;
 export const DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE = 200;
-
-interface CycleColdArtifactBudget {
-  remaining: number;
-}
-
-interface EligibleArtifactItem {
-  readonly id: number;
-  readonly art: Record<string, unknown>;
-}
 
 interface CommonArtifactParams {
   readonly client: GitHubEtagClient;
@@ -70,97 +68,6 @@ function markRepoBacklogDrained(
   }
 }
 
-interface ArtifactPageScanState {
-  readonly eligible: EligibleArtifactItem[];
-  readonly seenIds: Set<number>;
-  coldEligibleCount: number;
-}
-
-function isEligibleFreshArtifact(art: Record<string, unknown>, cutoffMs: number | null): boolean {
-  if (typeof art?.expired === "boolean" && art.expired) return false;
-  return (
-    cutoffMs === null || isIsoAtOrAfterCutoff(art?.updated_at || art?.created_at || "", cutoffMs)
-  );
-}
-
-function getTelemetryArtifactId(
-  art: Record<string, unknown>,
-  seenIds: ReadonlySet<number>,
-): number | null {
-  const id = typeof art?.id === "number" ? art.id : null;
-  const name = typeof art?.name === "string" ? art.name : "";
-  const isTelemetry =
-    name.startsWith("automation-telemetry-") ||
-    name.startsWith("automation-otel-") ||
-    name.startsWith("automation-evals-");
-  return id === null || seenIds.has(id) || !isTelemetry ? null : id;
-}
-
-function consumeColdArtifactSlot(
-  params: FetchPaginatedArtifactsParams,
-  state: ArtifactPageScanState,
-  reachedCacheCap: boolean,
-): boolean {
-  state.coldEligibleCount += 1;
-  if (params.coldBudget) params.coldBudget.remaining -= 1;
-  if (reachedCacheCap || state.coldEligibleCount < params.maxColdArtifactsPerRepo) return false;
-  params.onLimit?.(
-    params.repoKey,
-    `Artifacts · ${state.coldEligibleCount} uncached entries reached the download limit`,
-  );
-  return true;
-}
-
-function handleColdBudgetExhausted(params: FetchPaginatedArtifactsParams, notified: boolean) {
-  if (!notified)
-    params.onLimit?.(params.repoKey, "Artifacts · per-cycle cold download budget reached");
-  return true;
-}
-
-function scanArtifactPage(
-  pageArtifacts: readonly Record<string, unknown>[],
-  params: FetchPaginatedArtifactsParams,
-  state: ArtifactPageScanState,
-) {
-  let hasFreshNonExpiredOnPage = false;
-  let pageEligibleCount = 0;
-  let pageColdCount = 0;
-  let hitColdLimit = false;
-  let hitCacheCapacity = false;
-  let hitCycleBudget = false;
-  const maxEligible = params.maxEligibleArtifacts ?? Number.POSITIVE_INFINITY;
-
-  for (const art of pageArtifacts) {
-    if (!isEligibleFreshArtifact(art, params.cutoffMs)) continue;
-    hasFreshNonExpiredOnPage = true;
-    const id = getTelemetryArtifactId(art, state.seenIds);
-    if (id === null) continue;
-    const cached = params.isArtifactCached(id);
-    if (!cached && (params.coldBudget?.remaining ?? 1) <= 0) {
-      hitCycleBudget = handleColdBudgetExhausted(params, hitCycleBudget);
-      continue;
-    }
-    state.seenIds.add(id);
-    state.eligible.push({ id, art });
-    pageEligibleCount += 1;
-    const reachedCacheCap = state.eligible.length >= maxEligible;
-    if (!cached) {
-      pageColdCount += 1;
-      hitColdLimit = consumeColdArtifactSlot(params, state, reachedCacheCap);
-    }
-    hitCacheCapacity = reachedCacheCap;
-    if (hitColdLimit || hitCacheCapacity) break;
-  }
-  return {
-    hasFreshNonExpiredOnPage,
-    pageEligibleCount,
-    pageColdCount,
-    hitColdLimit,
-    hitCycleBudget,
-    hitCacheCapacity,
-  };
-}
-
 async function fetchArtifactPage(
   params: FetchPaginatedArtifactsParams,
   basePath: string,
@@ -190,7 +97,7 @@ async function fetchArtifactPage(
 
 function shouldStopAfterArtifactPage(
   params: FetchPaginatedArtifactsParams,
-  scan: ReturnType<typeof scanArtifactPage>,
+  scan: PageScanSummary,
   page: number,
   pageLen: number,
   totalCount: number | null,
@@ -212,6 +119,7 @@ function shouldStopAfterArtifactPage(
 async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsParams): Promise<{
   readonly items: readonly EligibleArtifactItem[];
   readonly completedFullScan: boolean;
+  readonly stoppedByCycleBudget: boolean;
 }> {
   const state: ArtifactPageScanState = {
     eligible: [],
@@ -220,18 +128,17 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
   };
   const basePath = `/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}/actions/artifacts`;
 
-  let anyCycleBudgetHit = false;
-  const finish = (reachedEnd: boolean) => ({
+  const finish = (completedFullScan: boolean, stoppedByCycleBudget = false) => ({
     items: state.eligible,
-    completedFullScan: reachedEnd && !anyCycleBudgetHit,
+    completedFullScan,
+    stoppedByCycleBudget,
   });
   for (let page = 1; page <= params.maxArtifactPages; page += 1) {
     const fetched = await fetchArtifactPage(params, basePath, page);
     if (!fetched) return finish(false);
     if (fetched.artifacts.length === 0) return finish(true);
     const scan = scanArtifactPage(fetched.artifacts, params, state);
-    if (scan.hitCycleBudget) anyCycleBudgetHit = true;
-    if (scan.hitColdLimit) return finish(false);
+    if (scan.hitColdLimit || scan.hitCycleBudget) return finish(false, scan.hitCycleBudget);
     if (scan.hitCacheCapacity) return finish(true);
     const decision = shouldStopAfterArtifactPage(
       params,
@@ -312,12 +219,13 @@ function appendFilteredEntry(
   }
 }
 
-function appendDiskCachedEntries(
+function appendRemainingCachedEntries(
   params: CollectRepoArtifactsParams,
   emittedIds: Set<number>,
   out: ArtifactBatchOut,
+  includeInMemory: boolean,
 ): void {
-  if (!params.diskCacheEnabled) return;
+  if (!params.diskCacheEnabled && !includeInMemory) return;
   const now = params.nowMs();
   for (const entry of params.allCachedEntries()) {
     if (entry.repository !== params.repoKey || emittedIds.has(entry.id)) continue;
@@ -364,7 +272,11 @@ export async function collectRepoArtifactsBatch(
     spanRunIds: new Set<string>(),
     laneOutcomeRunIds: new Set<string>(),
   };
-  const { items: eligible, completedFullScan } = await fetchPaginatedEligibleArtifacts({
+  const {
+    items: eligible,
+    completedFullScan,
+    stoppedByCycleBudget,
+  } = await fetchPaginatedEligibleArtifacts({
     ...params,
     canStopOnAllCachedPage: isRepoBacklogDrained(client, repoKey, cutoffMs),
     isArtifactCached: (id) => getCachedArtifact(id) !== undefined,
@@ -379,6 +291,6 @@ export async function collectRepoArtifactsBatch(
     emittedIds.add(item.id);
     appendFilteredEntry(entry, cutoffMs, out);
   }
-  appendDiskCachedEntries(params, emittedIds, out);
+  appendRemainingCachedEntries(params, emittedIds, out, stoppedByCycleBudget);
   return out;
 }

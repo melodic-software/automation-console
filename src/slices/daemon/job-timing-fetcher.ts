@@ -26,6 +26,7 @@ export interface JobLevelTimingSummary {
   readonly totalQueueWaitMs: number;
   readonly trueJobExecMs: number;
   readonly jobs: readonly PerJobTiming[];
+  readonly allRunnerLabels?: readonly string[];
 }
 
 interface ParsedJobTiming {
@@ -153,6 +154,23 @@ function computeSerialHopWaitMs(parsed: readonly ParsedJobTiming[]): number {
   return hopWaitMs;
 }
 
+function collectCompleteRunnerLabels(
+  rawJobs: readonly Record<string, unknown>[],
+): readonly string[] | undefined {
+  const out: string[] = [];
+  for (const job of rawJobs) {
+    if (!job || typeof job !== "object") continue;
+    if (readTrimmedString(job.conclusion).toLowerCase() === "skipped") continue;
+    const raw = Array.isArray(job.labels) ? job.labels : [];
+    const labels = raw
+      .filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
+      .map((entry) => entry.trim());
+    if (labels.length === 0) return undefined;
+    out.push(...labels);
+  }
+  return out.length > 0 ? Object.freeze(out) : undefined;
+}
+
 export function computeJobLevelRunTiming(
   rawJobs: readonly Record<string, unknown>[],
 ): JobLevelTimingSummary | null {
@@ -161,13 +179,12 @@ export function computeJobLevelRunTiming(
     const entry = parseSingleJobTiming(job, parsed.length + 1);
     if (entry) parsed.push(entry);
   }
-
   if (parsed.length === 0) return null;
   parsed.sort((a, b) => a.startedMs - b.startedMs || a.createdMs - b.createdMs || a.id - b.id);
-
   const initialQueueWaitMs = parsed[0]?.queueWaitMs ?? 0;
   const interJobHopWaitMs = computeSerialHopWaitMs(parsed);
   const trueJobExecMs = computeUnionCompletedExecMs(parsed);
+  const allRunnerLabels = collectCompleteRunnerLabels(rawJobs);
   const jobs: PerJobTiming[] = parsed.map((item) =>
     Object.freeze({
       id: item.id,
@@ -178,13 +195,13 @@ export function computeJobLevelRunTiming(
       ...(item.labels ? { labels: item.labels } : {}),
     }),
   );
-
   return Object.freeze({
     initialQueueWaitMs,
     interJobHopWaitMs,
     totalQueueWaitMs: initialQueueWaitMs + interJobHopWaitMs,
     trueJobExecMs,
     jobs: Object.freeze(jobs),
+    ...(allRunnerLabels ? { allRunnerLabels } : {}),
   });
 }
 

@@ -45,11 +45,12 @@ function buildMainRedFinding(
     )
     .join(", ");
   const extraRepos = mainRedByRepo.length > 3 ? `, +${mainRedByRepo.length - 3} more` : "";
+  const hasCurrentlyRed = mainRedByRepo.some((r) => Boolean(r.currentlyRed));
   const liveNote = formatMainRedLiveNote(mainRedByRepo);
   return Object.freeze({
     id: "kpi-main-red",
     category: "merge-queue" as const,
-    severity: "medium" as const,
+    severity: hasCurrentlyRed ? ("high" as const) : ("medium" as const),
     repository: repoScope,
     metric: "mainRedDurationMs",
     threshold: MAIN_RED_DOD_LIMIT_MS,
@@ -88,9 +89,10 @@ export function buildMainRedAndDemotionFindings(
   const computedKnownRed =
     mainRedByRepo.length > 0 ? mainRedByRepo.reduce((sum, r) => sum + r.durationMs, 0) : null;
   const effectiveRedMs = mainRedDurationMs ?? knownMainRedDurationMs ?? computedKnownRed;
+  const hasCurrentlyRed = mainRedByRepo.some((r) => Boolean(r.currentlyRed));
   if (
     effectiveRedMs !== null &&
-    effectiveRedMs >= MAIN_RED_DOD_LIMIT_MS &&
+    (hasCurrentlyRed || effectiveRedMs >= MAIN_RED_DOD_LIMIT_MS) &&
     mainRedByRepo.length > 0
   ) {
     findings.push(buildMainRedFinding(effectiveRedMs, mainRedByRepo));

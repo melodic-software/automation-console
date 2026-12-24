@@ -823,3 +823,83 @@ test("analyzeBottlenecks preserves harnessProblems when duplicate lane-outcome r
     assert.ok(finding, "expected kpi-harness-problems finding regardless of arrival order");
   }
 });
+
+test("analyzeBottlenecks ranks live currentlyRed main outages above minor cancelled-run waste by normalized impact score", () => {
+  const cancelledRuns = Array.from({ length: 5 }, (_, idx) => ({
+    kind: "workflow-run",
+    repository: "acme/noisy",
+    runId: 9900 + idx,
+    runAttempt: 1,
+    workflow: "pr-require-checks",
+    outcome: "cancellation",
+    durationMs: 180_000,
+    recordedAt: `2026-12-22T11:0${idx}:00Z`,
+  }));
+
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-22T12:00:00Z",
+    events: cancelledRuns,
+    mainRedDurationMs: 600_000,
+    mainRedByRepo: [
+      {
+        repository: "acme/core",
+        durationMs: 600_000,
+        currentlyRed: true,
+        intervals: [
+          {
+            startAt: "2026-12-22T11:50:00Z",
+            endAt: "2026-12-22T12:00:00Z",
+            durationMs: 600_000,
+          },
+        ],
+      },
+    ],
+  });
+
+  const mainRedIdx = report.bottlenecks.findIndex((b) => b.id === "kpi-main-red");
+  const cancelledIdx = report.bottlenecks.findIndex((b) => b.id === "kpi-cancelled-run-waste");
+  assert.ok(mainRedIdx >= 0, "expected live kpi-main-red finding");
+  assert.ok(cancelledIdx >= 0, "expected kpi-cancelled-run-waste finding");
+  assert.equal(report.bottlenecks[mainRedIdx]?.severity, "high");
+  assert.ok(
+    mainRedIdx < cancelledIdx,
+    "live currentlyRed main outage must rank strictly above cancelled-run waste",
+  );
+});
+
+test("analyzeBottlenecks scores count-based findings monotonically so 5 demotions outrank 1 demotion", () => {
+  const makeDemotions = (n: number) =>
+    Array.from({ length: n }, (_, idx) => ({
+      number: idx + 1,
+      signal: "ci-red",
+      sha: SHA,
+      title: `Demotion ${idx + 1}`,
+    }));
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-22T12:00:00Z",
+    repoSnapshots: [
+      {
+        owner: "acme",
+        repo: "one-demotion",
+        observedAt: "2026-12-22T12:00:00Z",
+        prs: [],
+        unattendedMergeDemotions: makeDemotions(1),
+      },
+      {
+        owner: "acme",
+        repo: "five-demotions",
+        observedAt: "2026-12-22T12:00:00Z",
+        prs: [],
+        unattendedMergeDemotions: makeDemotions(5),
+      },
+    ],
+  });
+  const fiveIdx = report.bottlenecks.findIndex(
+    (b) => b.id === "unattended-merge-demoted-acme/five-demotions",
+  );
+  const oneIdx = report.bottlenecks.findIndex(
+    (b) => b.id === "unattended-merge-demoted-acme/one-demotion",
+  );
+  assert.ok(fiveIdx >= 0 && oneIdx >= 0);
+  assert.ok(fiveIdx < oneIdx, "5 demotions must rank strictly above 1 demotion");
+});

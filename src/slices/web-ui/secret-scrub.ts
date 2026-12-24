@@ -93,50 +93,87 @@ export function scrubSecretText(text: string): string {
 }
 
 const CREDENTIAL_LABEL_MAP_KEYS = new Set(["spendbycredential"]);
+const HEALTH_PILLAR_STATES = new Set(["healthy", "degraded", "failing", "unconfigured"]);
+
+function isHealthPillarCredentialsStatus(key: string, value: unknown): boolean {
+  if (normalizeKeyName(key) !== "credentials" || !value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return false;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length !== 2) return false;
+  const rec = value as Record<string, unknown>;
+  return (
+    typeof rec.state === "string" &&
+    HEALTH_PILLAR_STATES.has(rec.state) &&
+    typeof rec.detail === "string"
+  );
+}
+
+interface ScrubContext {
+  readonly seen: WeakSet<object>;
+  readonly preserveHealthPillarCredentials: boolean;
+}
 
 function scrubObject(
   value: Record<string, unknown>,
-  seen: WeakSet<object>,
+  ctx: ScrubContext,
   depth: number,
-  preserveCredentialMapKeys = false,
+  options: { readonly preserveCredMap: boolean; readonly inPillars: boolean },
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [rawKey, rawVal] of Object.entries(value)) {
     const scrubbedKey = scrubSecretText(rawKey);
     const safeKey = scrubbedKey === rawKey ? scrubbedKey : REDACTED_VALUE;
-    const isCredMap = CREDENTIAL_LABEL_MAP_KEYS.has(normalizeKeyName(rawKey));
-    const redactValue = !preserveCredentialMapKeys && isSensitiveKey(rawKey);
+    const normKey = normalizeKeyName(rawKey);
+    const isCredMap = CREDENTIAL_LABEL_MAP_KEYS.has(normKey);
+    const allowHealthPillarCred =
+      ctx.preserveHealthPillarCredentials &&
+      options.inPillars &&
+      isHealthPillarCredentialsStatus(rawKey, rawVal);
+    const redactValue =
+      !options.preserveCredMap && isSensitiveKey(rawKey) && !allowHealthPillarCred;
     out[safeKey] = redactValue
       ? rawVal === null || rawVal === undefined
         ? rawVal
         : REDACTED_VALUE
-      : scrubNode(rawVal, seen, depth + 1, isCredMap);
+      : scrubNode(rawVal, ctx, depth + 1, {
+          preserveCredMap: isCredMap,
+          inPillars: ctx.preserveHealthPillarCredentials && normKey === "pillars",
+        });
   }
   return out;
 }
 
 function scrubNode(
   value: unknown,
-  seen: WeakSet<object>,
+  ctx: ScrubContext,
   depth: number,
-  preserveCredentialMapKeys = false,
+  options: { readonly preserveCredMap: boolean; readonly inPillars: boolean },
 ): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "string") return scrubSecretText(value);
   if (typeof value !== "object") return value;
   if (depth >= MAX_SCRUB_DEPTH) return REDACTED_VALUE;
   if (value instanceof Date) return value.toISOString();
-  if (seen.has(value)) return "[Circular]";
-  seen.add(value);
+  if (ctx.seen.has(value)) return "[Circular]";
+  ctx.seen.add(value);
   try {
     return Array.isArray(value)
-      ? value.map((item) => scrubNode(item, seen, depth + 1))
-      : scrubObject(value as Record<string, unknown>, seen, depth, preserveCredentialMapKeys);
+      ? value.map((item) =>
+          scrubNode(item, ctx, depth + 1, { preserveCredMap: false, inPillars: false }),
+        )
+      : scrubObject(value as Record<string, unknown>, ctx, depth, options);
   } finally {
-    seen.delete(value);
+    ctx.seen.delete(value);
   }
 }
 
-export function scrubSecrets<T>(value: T): T {
-  return scrubNode(value, new WeakSet<object>(), 0) as T;
+export function scrubSecrets<T>(
+  value: T,
+  options?: { readonly preserveHealthPillarCredentials?: boolean },
+): T {
+  const ctx: ScrubContext = {
+    seen: new WeakSet<object>(),
+    preserveHealthPillarCredentials: Boolean(options?.preserveHealthPillarCredentials),
+  };
+  return scrubNode(value, ctx, 0, { preserveCredMap: false, inPillars: false }) as T;
 }

@@ -36,7 +36,65 @@ const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> = O
   low: 1,
 });
 
+const CATEGORY_IMPACT_BASE: Readonly<Record<BottleneckFinding["category"], number>> = Object.freeze(
+  {
+    "revert-rate": 900,
+    "merge-queue": 800,
+    "pr-blocker": 750,
+    concurrency: 700,
+    "ci-hold-churn": 650,
+    "harness-problems": 600,
+    "lead-time": 550,
+    "perf-budget": 500,
+    "runner-queue-wait": 500,
+    tokens: 450,
+    "eval-baseline": 400,
+    "review-rounds": 400,
+    "skip-repeat": 400,
+    "pr-age": 350,
+    "runner-waste": 200,
+    "draft-pr": 100,
+  },
+);
+
 const MS_PER_MINUTE = 60_000;
+const MS_PER_HOUR = 3_600_000;
+const MS_PER_DAY = 86_400_000;
+
+const RATE_CATEGORIES = new Set<BottleneckFinding["category"]>([
+  "revert-rate",
+  "concurrency",
+  "skip-repeat",
+  "eval-baseline",
+]);
+
+function normalizeFindingMagnitude(finding: BottleneckFinding): number {
+  const val =
+    Number.isFinite(finding.metricValue) && finding.metricValue > 0 ? finding.metricValue : 0;
+  if (val === 0) return 0;
+  if (finding.id === "kpi-mq-evictions" || RATE_CATEGORIES.has(finding.category)) {
+    return Math.min(100, val * 100);
+  }
+  if (finding.id === "kpi-main-red" || finding.category === "runner-queue-wait") {
+    const scale = finding.threshold && finding.threshold > 0 ? finding.threshold : MS_PER_HOUR;
+    return Math.min(100, (val / scale) * 10);
+  }
+  if (finding.category === "lead-time" || finding.category === "pr-age") {
+    return Math.min(100, (val / MS_PER_DAY) * 20);
+  }
+  if (finding.category === "runner-waste") {
+    return Math.min(100, (val / MS_PER_HOUR) * 10);
+  }
+  return Math.min(100, Math.log10(val + 1) * 35);
+}
+
+function computeImpactScore(finding: BottleneckFinding, hasCurrentlyRedMain: boolean): number {
+  const base =
+    finding.id === "kpi-main-red" && hasCurrentlyRedMain
+      ? 1000
+      : CATEGORY_IMPACT_BASE[finding.category];
+  return base + normalizeFindingMagnitude(finding);
+}
 
 export interface AnalyzeBottlenecksInput {
   readonly events?: readonly Record<string, unknown>[];
@@ -253,9 +311,11 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
   const harnessProblems = summarizeHarnessProblems(events);
   const harnessFinding = buildHarnessProblemsBottleneck(harnessProblems);
   if (harnessFinding) findings.push(harnessFinding);
+  const hasCurrentlyRedMain = mainRedByRepo.some((r) => Boolean(r.currentlyRed));
   findings.sort(
     (a, b) =>
       SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] ||
+      computeImpactScore(b, hasCurrentlyRedMain) - computeImpactScore(a, hasCurrentlyRedMain) ||
       b.metricValue - a.metricValue ||
       a.id.localeCompare(b.id),
   );

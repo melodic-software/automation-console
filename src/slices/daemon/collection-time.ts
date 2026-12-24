@@ -42,6 +42,7 @@ export function startCollection(startedAt: string) {
       ...latestSourceEvent(records),
       startedAt,
       completedAt,
+      lastCycleAt: completedAt,
       ...(lastSuccessAt ? { lastSuccessAt } : {}),
       ...(sinceCutoffMs === null ? {} : { since: new Date(sinceCutoffMs).toISOString() }),
       cacheEntries,

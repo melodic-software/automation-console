@@ -5,6 +5,7 @@ export type KpiSpendCategory = "automation" | "evals" | "maintenance";
 export interface CollectorErrorEntry {
   readonly repository: string;
   readonly message: string;
+  readonly fatal?: boolean;
 }
 
 export interface CoverageGap {

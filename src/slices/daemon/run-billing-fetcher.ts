@@ -1,5 +1,6 @@
 import { readLowerToken } from "../../shared/kpi-types.ts";
 import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
+import type { RepoVisibility } from "../../shared/types.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { parseRunAttempt } from "./job-timing-fetcher.ts";
@@ -18,11 +19,16 @@ const MAX_CACHED_RUN_BILLING = 2048;
 const MAX_CACHED_RUN_BILLING_BYTES = 4 * 1024 * 1024;
 const DEFAULT_MAX_COLD_BILLING_FETCHES_PER_CYCLE = 8;
 
+const STANDARD_FREE_RUNNER_RE =
+  /^(?:ubuntu-(?:latest|slim|\d{2}\.\d{2}(?:-arm)?)|windows-(?:latest|\d{4}(?:-arm)?)|macos-(?:latest|\d{2}(?:-intel)?)|self-hosted|linux|x64|arm64)$/iu;
+
 interface CollectRunBillingParams {
   readonly owner: string;
   readonly repo: string;
   readonly repoKey: string;
   readonly runs: readonly Record<string, unknown>[];
+  readonly visibility?: RepoVisibility | "unknown";
+  readonly runnerLabelsByRunKey?: ReadonlyMap<string, readonly string[]>;
   readonly coldBudget?: { remaining: number };
 }
 
@@ -78,6 +84,34 @@ function isEligibleCompletedRun(run: Record<string, unknown>): boolean {
   return readLowerToken(run.conclusion) !== "skipped";
 }
 
+function readRunLabels(run: Record<string, unknown>): readonly string[] {
+  const raw = Array.isArray(run.labels)
+    ? run.labels
+    : Array.isArray(run.runner_labels)
+      ? run.runner_labels
+      : Array.isArray(run.runnerLabels)
+        ? run.runnerLabels
+        : [];
+  const labels: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string" && entry.trim() !== "") labels.push(entry.trim());
+  }
+  return labels;
+}
+
+function isStandardFreePublicRun(
+  visibility: RepoVisibility | "unknown" | undefined,
+  run: Record<string, unknown>,
+  runKey: string,
+  runnerLabelsByRunKey: ReadonlyMap<string, readonly string[]> | undefined,
+): boolean {
+  if (visibility !== "public") return false;
+  const runLabels = readRunLabels(run);
+  const jobLabels = runnerLabelsByRunKey?.get(runKey) ?? [];
+  const labels = runLabels.length > 0 ? runLabels : jobLabels;
+  return labels.length > 0 && labels.every((label) => STANDARD_FREE_RUNNER_RE.test(label));
+}
+
 function planBillingFetches(
   params: CollectRunBillingParams,
   out: Map<number, RunBillingSummary>,
@@ -88,7 +122,12 @@ function planBillingFetches(
   for (const run of params.runs) {
     if (!isEligibleCompletedRun(run)) continue;
     const runId = run.id as number;
-    const cacheKey = `${params.repoKey}:${runId}:${parseRunAttempt(run.run_attempt)}`;
+    const attempt = parseRunAttempt(run.run_attempt);
+    const runKey = `${runId}:${attempt}`;
+    if (isStandardFreePublicRun(params.visibility, run, runKey, params.runnerLabelsByRunKey)) {
+      continue;
+    }
+    const cacheKey = `${params.repoKey}:${runKey}`;
     const cached = completedCache.get(cacheKey);
     if (cached !== undefined) {
       if (cached !== null) out.set(runId, cached);

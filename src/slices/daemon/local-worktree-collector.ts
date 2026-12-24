@@ -41,6 +41,29 @@ export interface LocalWorktreeCollector {
   readonly getResolvedReposRoot: () => string | null;
 }
 
+interface CollectorRuntime {
+  readonly staleDays: number;
+  readonly auditIntervalCycles: number;
+  readonly maxStatusChecksPerRepo: number;
+  readonly nowMs: () => number;
+  readonly runGit: (cwd: string, args: readonly string[]) => string;
+  readonly resolveGhqRoot: () => string | null;
+  readonly getMtimeMs: (targetPath: string) => number | null;
+  readonly pathExists: (targetPath: string) => boolean;
+  readonly host: string;
+}
+
+interface AuditedWorktree {
+  readonly entry: WorktreeAuditEntry;
+  readonly prunable: boolean;
+}
+
+interface InspectedWorktreeRow {
+  readonly item: ReturnType<typeof parseWorktreeListPorcelain>[number];
+  readonly mtimeMs: number | null;
+  readonly missingOrPrunable: boolean;
+}
+
 function defaultRunGit(cwd: string, args: readonly string[]): string {
   return execFileSync(
     "git",
@@ -122,11 +145,6 @@ export function resolveLocalRepoCloneDir(
   return null;
 }
 
-interface AuditedWorktree {
-  readonly entry: WorktreeAuditEntry;
-  readonly prunable: boolean;
-}
-
 function entryIssuePriority({ entry, prunable }: AuditedWorktree): number {
   let score = 0;
   if (entry.dirty) score += 100;
@@ -137,90 +155,107 @@ function entryIssuePriority({ entry, prunable }: AuditedWorktree): number {
   return score;
 }
 
-type WorktreeStatusRead = "clean" | "dirty" | "unreadable" | "not-read";
-
-function readWorktreeStatus(
-  worktreePath: string,
-  runGit: (cwd: string, args: readonly string[]) => string,
-): WorktreeStatusRead {
+function probeWorktreeStatus(
+  row: InspectedWorktreeRow,
+  shouldCheck: boolean,
+  runGit: CollectorRuntime["runGit"],
+): { readonly dirty: boolean; readonly statusChecked: boolean; readonly reasons: string[] } {
+  if (row.missingOrPrunable) {
+    return {
+      dirty: false,
+      statusChecked: false,
+      reasons: ["missing or prunable worktree directory"],
+    };
+  }
+  if (!shouldCheck) {
+    return { dirty: false, statusChecked: false, reasons: ["git status skipped (per-repo cap)"] };
+  }
   try {
-    const out = runGit(worktreePath, ["status", "--porcelain", "--ignore-submodules=dirty"]);
-    return out.trim() === "" ? "clean" : "dirty";
+    const statusOut = runGit(row.item.path, ["status", "--porcelain", "--ignore-submodules=dirty"]);
+    const dirty = statusOut.trim() !== "";
+    return { dirty, statusChecked: true, reasons: dirty ? ["uncommitted changes"] : [] };
   } catch {
-    return "unreadable";
+    return { dirty: false, statusChecked: false, reasons: ["git status unreadable"] };
   }
 }
 
-interface InspectedWorktree {
-  readonly item: ReturnType<typeof parseWorktreeListPorcelain>[number];
-  readonly mtimeMs: number | null;
-  readonly missingOrPrunable: boolean;
-}
-
-function selectMostRecentlyActive(
-  rows: readonly InspectedWorktree[],
-  limit: number,
-): ReadonlySet<InspectedWorktree> {
-  return new Set(
-    rows
-      .filter((row) => !row.missingOrPrunable)
-      .sort(
-        (a, b) => (b.mtimeMs ?? -1) - (a.mtimeMs ?? -1) || a.item.path.localeCompare(b.item.path),
-      )
-      .slice(0, limit),
-  );
-}
-
-function describeWorktree(
-  { item, mtimeMs, missingOrPrunable }: InspectedWorktree,
-  context: {
-    readonly repository: string;
-    readonly status: WorktreeStatusRead;
+function buildAuditedWorktree(
+  row: InspectedWorktreeRow,
+  shouldCheck: boolean,
+  ctx: {
+    readonly runtime: CollectorRuntime;
     readonly currentNowMs: number;
-    readonly staleDays: number;
+    readonly repository: string;
   },
 ): AuditedWorktree {
-  const { repository, status, currentNowMs, staleDays } = context;
-  const dirty = status === "dirty";
-  const ageDays = mtimeMs === null ? 0 : Math.floor((currentNowMs - mtimeMs) / MS_PER_DAY);
-  const stale = missingOrPrunable || ageDays >= staleDays;
-  const reasons = [
-    { applies: missingOrPrunable, reason: "missing or prunable worktree directory" },
-    { applies: dirty, reason: "uncommitted changes" },
-    { applies: status === "unreadable", reason: "git status unreadable" },
-    { applies: stale, reason: `stale (>=${staleDays}d or missing)` },
-    { applies: item.detached, reason: "detached HEAD" },
-    { applies: item.locked, reason: "locked" },
-  ];
+  const { item, mtimeMs, missingOrPrunable } = row;
+  const status = probeWorktreeStatus(row, shouldCheck, ctx.runtime.runGit);
+  const reasons = [...status.reasons];
+  const ageDays = mtimeMs === null ? 0 : Math.floor((ctx.currentNowMs - mtimeMs) / MS_PER_DAY);
+  const stale = missingOrPrunable || ageDays >= ctx.runtime.staleDays;
+  if (stale) reasons.push(`stale (>=${ctx.runtime.staleDays}d or missing)`);
+  if (item.detached) reasons.push("detached HEAD");
+  if (item.locked) reasons.push("locked");
+
   return {
     prunable: missingOrPrunable,
     entry: Object.freeze({
       path: item.path,
-      repository,
-      statusChecked: status === "clean" || dirty,
+      repository: ctx.repository,
+      statusChecked: status.statusChecked,
       branch: item.branch || "(detached)",
       headSha: item.headSha,
-      dirty,
+      dirty: status.dirty,
       detached: item.detached,
       locked: item.locked,
       stale,
-      reasons: Object.freeze(reasons.filter(({ applies }) => applies).map(({ reason }) => reason)),
+      reasons: Object.freeze(reasons),
     }),
   };
 }
 
-function buildAuditReport(
-  audited: readonly AuditedWorktree[],
-  observedAt: string,
-): WorktreeAuditReport {
-  const entries = Object.freeze(
-    [...audited]
+function auditSingleRepo(
+  repoDir: string,
+  currentNowMs: number,
+  repository: string,
+  runtime: CollectorRuntime,
+): AuditedWorktree[] {
+  const rawPorcelain = runtime.runGit(repoDir, ["worktree", "list", "--porcelain"]);
+  const parsed = parseWorktreeListPorcelain(rawPorcelain);
+  const inspected: InspectedWorktreeRow[] = parsed.map((item) => {
+    const exists = runtime.pathExists(item.path) || runtime.getMtimeMs(item.path) !== null;
+    const missingOrPrunable = item.prunable || !exists;
+    const mtimeMs = missingOrPrunable
+      ? runtime.getMtimeMs(item.path)
+      : resolveWorktreeActivityMs(
+          item.path,
+          runtime.runGit,
+          runtime.getMtimeMs,
+          runtime.pathExists,
+        );
+    return { item, mtimeMs, missingOrPrunable };
+  });
+
+  const statusCheckRows = new Set(
+    inspected
+      .filter((row) => !row.missingOrPrunable)
       .sort(
-        (a, b) =>
-          entryIssuePriority(b) - entryIssuePriority(a) || a.entry.path.localeCompare(b.entry.path),
+        (a, b) => (b.mtimeMs ?? -1) - (a.mtimeMs ?? -1) || a.item.path.localeCompare(b.item.path),
       )
-      .map((item) => item.entry),
+      .slice(0, runtime.maxStatusChecksPerRepo),
   );
+
+  return inspected.map((row) =>
+    buildAuditedWorktree(row, statusCheckRows.has(row), { runtime, currentNowMs, repository }),
+  );
+}
+
+function buildAuditReport(allItems: AuditedWorktree[], observedAt: string): WorktreeAuditReport {
+  allItems.sort(
+    (a, b) =>
+      entryIssuePriority(b) - entryIssuePriority(a) || a.entry.path.localeCompare(b.entry.path),
+  );
+  const entries = Object.freeze(allItems.map((item) => item.entry));
   return Object.freeze({
     schemaVersion: 1 as const,
     observedAt,
@@ -229,28 +264,52 @@ function buildAuditReport(
     dirtyCount: entries.filter((entry) => entry.dirty).length,
     staleCount: entries.filter((entry) => entry.stale).length,
     lockedCount: entries.filter((entry) => entry.locked).length,
+    uncheckedCount: entries.filter((entry) => !entry.statusChecked).length,
     entries,
   });
+}
+
+function collectAuditedItems(
+  targets: readonly MonitoredRepoConfig[],
+  reposRoot: string,
+  currentNowMs: number,
+  runtime: CollectorRuntime,
+): { readonly items: AuditedWorktree[]; readonly auditedRepoCount: number } {
+  const seenRepoDirs = new Set<string>();
+  const items: AuditedWorktree[] = [];
+  let auditedRepoCount = 0;
+
+  for (const target of targets) {
+    const repoDir = resolveLocalRepoCloneDir(reposRoot, target, runtime.pathExists, runtime.host);
+    if (!repoDir || seenRepoDirs.has(repoDir)) continue;
+    seenRepoDirs.add(repoDir);
+    try {
+      items.push(
+        ...auditSingleRepo(repoDir, currentNowMs, `${target.owner}/${target.repo}`, runtime),
+      );
+      auditedRepoCount += 1;
+    } catch {}
+  }
+  return { items, auditedRepoCount };
 }
 
 export function createLocalWorktreeCollector(
   options: LocalWorktreeCollectorOptions = {},
 ): LocalWorktreeCollector {
-  const staleDays = Math.max(1, options.staleDays ?? DEFAULT_STALE_DAYS);
-  const auditIntervalCycles = Math.max(
-    1,
-    options.auditIntervalCycles ?? DEFAULT_AUDIT_INTERVAL_CYCLES,
-  );
-  const maxStatusChecksPerRepo = Math.max(
-    1,
-    options.maxStatusChecksPerRepo ?? DEFAULT_MAX_STATUS_CHECKS_PER_REPO,
-  );
-  const nowMs = options.nowMs ?? Date.now;
-  const runGit = options.runGit ?? defaultRunGit;
-  const resolveGhqRoot = options.resolveGhqRoot ?? defaultResolveGhqRoot;
-  const getMtimeMs = options.getMtimeMs ?? defaultGetMtimeMs;
-  const pathExists = options.pathExists ?? existsSync;
-  const host = options.host?.trim() || "github.com";
+  const runtime: CollectorRuntime = {
+    staleDays: Math.max(1, options.staleDays ?? DEFAULT_STALE_DAYS),
+    auditIntervalCycles: Math.max(1, options.auditIntervalCycles ?? DEFAULT_AUDIT_INTERVAL_CYCLES),
+    maxStatusChecksPerRepo: Math.max(
+      1,
+      options.maxStatusChecksPerRepo ?? DEFAULT_MAX_STATUS_CHECKS_PER_REPO,
+    ),
+    nowMs: options.nowMs ?? Date.now,
+    runGit: options.runGit ?? defaultRunGit,
+    resolveGhqRoot: options.resolveGhqRoot ?? defaultResolveGhqRoot,
+    getMtimeMs: options.getMtimeMs ?? defaultGetMtimeMs,
+    pathExists: options.pathExists ?? existsSync,
+    host: options.host?.trim() || "github.com",
+  };
 
   let reposRootResolved = false;
   let cachedReposRoot: string | null = null;
@@ -259,71 +318,28 @@ export function createLocalWorktreeCollector(
   function getReposRoot(): string | null {
     if (reposRootResolved) return cachedReposRoot;
     reposRootResolved = true;
-    if (options.reposRoot && options.reposRoot.trim() !== "") {
-      cachedReposRoot = path.resolve(options.reposRoot.trim());
-    } else {
-      const ghqRoot = resolveGhqRoot();
-      cachedReposRoot = ghqRoot ? path.resolve(ghqRoot) : null;
-    }
+    const explicit = options.reposRoot?.trim();
+    const raw = explicit || runtime.resolveGhqRoot();
+    cachedReposRoot = raw ? path.resolve(raw) : null;
     return cachedReposRoot;
   }
 
-  function auditSingleRepo(
-    repoDir: string,
-    currentNowMs: number,
-    repository: string,
-  ): AuditedWorktree[] {
-    const rawPorcelain = runGit(repoDir, ["worktree", "list", "--porcelain"]);
-    const parsed = parseWorktreeListPorcelain(rawPorcelain);
-
-    const inspected = parsed.map((item) => {
-      const exists = pathExists(item.path) || getMtimeMs(item.path) !== null;
-      const missingOrPrunable = item.prunable || !exists;
-      const mtimeMs = missingOrPrunable
-        ? getMtimeMs(item.path)
-        : resolveWorktreeActivityMs(item.path, runGit, getMtimeMs, pathExists);
-      return { item, mtimeMs, missingOrPrunable };
-    });
-
-    const statusCheckRows = selectMostRecentlyActive(inspected, maxStatusChecksPerRepo);
-    return inspected.map((row) =>
-      describeWorktree(row, {
-        repository,
-        status: statusCheckRows.has(row) ? readWorktreeStatus(row.item.path, runGit) : "not-read",
-        currentNowMs,
-        staleDays,
-      }),
-    );
-  }
-
-  function auditClonedRepos(
-    reposRoot: string,
-    targets: readonly MonitoredRepoConfig[],
-  ): readonly AuditedWorktree[] | null {
-    const currentNowMs = nowMs();
-    const seenRepoDirs = new Set<string>();
-    const audited: AuditedWorktree[] = [];
-    let auditedRepoCount = 0;
-
-    for (const target of targets) {
-      const repoDir = resolveLocalRepoCloneDir(reposRoot, target, pathExists, host);
-      if (!repoDir || seenRepoDirs.has(repoDir)) continue;
-      seenRepoDirs.add(repoDir);
-      try {
-        audited.push(...auditSingleRepo(repoDir, currentNowMs, `${target.owner}/${target.repo}`));
-        auditedRepoCount += 1;
-      } catch {}
-    }
-    return auditedRepoCount === 0 ? null : audited;
-  }
-
   function auditIfDue(input: LocalWorktreeAuditInput): WorktreeAuditReport | null {
-    const isDue = input.cycleCount === 1 || (input.cycleCount - 1) % auditIntervalCycles === 0;
+    const isDue =
+      input.cycleCount === 1 || (input.cycleCount - 1) % runtime.auditIntervalCycles === 0;
     if (!isDue) return lastReport;
-
     const reposRoot = getReposRoot();
-    const audited = reposRoot ? auditClonedRepos(reposRoot, input.targets) : null;
-    lastReport = audited === null ? null : buildAuditReport(audited, input.observedAt);
+    if (!reposRoot) {
+      lastReport = null;
+      return null;
+    }
+    const { items, auditedRepoCount } = collectAuditedItems(
+      input.targets,
+      reposRoot,
+      runtime.nowMs(),
+      runtime,
+    );
+    lastReport = auditedRepoCount > 0 ? buildAuditReport(items, input.observedAt) : null;
     return lastReport;
   }
 

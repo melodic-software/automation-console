@@ -166,7 +166,7 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
         return stageWorkflowResponse(target, stageFile, init);
       }
 
-      if (target.includes("/actions/runs?per_page=50")) {
+      if (target.includes("/actions/runs?per_page=100")) {
         return Response.json({ workflow_runs: isBusyRepo ? BUSY_REPO_RUNS : [] });
       }
       return Response.json([]);

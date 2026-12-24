@@ -1,6 +1,7 @@
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import { isCollectorInitializing } from "../dashboard/index.ts";
 import type { BuildProvenance } from "./build-info.ts";
+import { evaluateHealthReport } from "./health-report.ts";
 import { buildDashboardViewModel } from "./html-renderer.ts";
 import { type createRequestResponder, JSON_TYPE } from "./http-errors.ts";
 import {
@@ -92,25 +93,42 @@ function handleBottlenecksRoute(
 
 function handleHealthRoute(ctx: JsonReadRouteContext, snap: DashboardSnapshot): void {
   const cycleCount = snap.collector?.cycleCount ?? 0;
-  ctx.responder.sendJson(200, {
-    schemaVersion: 1,
-    ok: true,
-    initializing: isCollectorInitializing(snap.collector ?? null),
-    cycleCount,
-    host: ctx.host,
-    port: ctx.listeningPort,
-    observedAt: snap.status.observedAt,
-    repoCount: snap.status.summary.repoCount,
-    ...(ctx.getBuildInfo ? { build: ctx.getBuildInfo() } : {}),
-    budget: snap.budget ?? null,
-    collection: snap.collector?.collection ?? null,
-    collector: snap.collector ?? null,
-  });
+  const health = evaluateHealthReport(snap);
+  const payload = scrubSecrets(
+    {
+      schemaVersion: 1,
+      ok: health.ok,
+      status: health.status,
+      pillars: health.pillars,
+      initializing: isCollectorInitializing(snap.collector ?? null),
+      cycleCount,
+      host: ctx.host,
+      port: ctx.listeningPort,
+      observedAt: snap.status.observedAt,
+      lastCycleAt: snap.collector?.lastCycleAt ?? snap.collector?.completedAt ?? null,
+      repoCount: snap.status.summary.repoCount,
+      ...(ctx.getBuildInfo ? { build: ctx.getBuildInfo() } : {}),
+      budget: snap.budget ?? null,
+      collection: snap.collector?.collection ?? null,
+      collector: snap.collector ?? null,
+    },
+    { preserveHealthPillarCredentials: true },
+  );
+  ctx.responder.sendResponse(200, JSON_TYPE, JSON.stringify(payload));
 }
 
 function buildWorktreesEnvelope(snap: DashboardSnapshot): Record<string, unknown> {
   if (snap.worktrees) {
-    return { ...snap.worktrees, schemaVersion: 1, available: true };
+    return {
+      ...snap.worktrees,
+      schemaVersion: 1,
+      available: true,
+      uncheckedCount:
+        snap.worktrees.uncheckedCount ??
+        snap.worktrees.entries.filter(
+          (entry) => typeof entry.statusChecked === "boolean" && !entry.statusChecked,
+        ).length,
+    };
   }
   return {
     schemaVersion: 1,
@@ -121,6 +139,7 @@ function buildWorktreesEnvelope(snap: DashboardSnapshot): Record<string, unknown
     dirtyCount: 0,
     staleCount: 0,
     lockedCount: 0,
+    uncheckedCount: 0,
     entries: [],
   };
 }

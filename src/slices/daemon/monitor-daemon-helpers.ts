@@ -98,6 +98,7 @@ export function buildCollectorMetadata(params: {
   readonly errors: readonly CollectorErrorEntry[];
   readonly timing: Partial<CollectorMetadata>;
 }): CollectorMetadata {
+  const lastCycleAt = params.timing.lastCycleAt ?? params.timing.completedAt;
   return Object.freeze({
     discoveryMode: params.discoveryMode,
     ...(params.primaryOrg ? { org: params.primaryOrg } : {}),
@@ -108,6 +109,7 @@ export function buildCollectorMetadata(params: {
     cycleCount: params.cycleCount,
     errors: params.errors,
     ...params.timing,
+    ...(lastCycleAt ? { lastCycleAt } : {}),
   });
 }
 
@@ -151,7 +153,12 @@ function createDaemonTransportAndClient(params: {
 }
 
 function resolveDaemonToken(options: MonitorDaemonOptions): ResolvedGitHubToken {
-  if (options.token !== undefined) return { token: options.token, source: "explicit" };
+  if (options.token !== undefined) {
+    const clean = options.token?.trim() ?? "";
+    return clean
+      ? { token: clean, source: "explicit" }
+      : { token: null, source: "unauthenticated" };
+  }
   const { host } = resolveGitHubHostConfig({ host: options.githubHost });
   const routerSuppliesTokenPerRequest =
     options.credentialRouter !== undefined && !acceptsGitHubComToken(host);

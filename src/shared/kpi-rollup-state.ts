@@ -5,6 +5,7 @@ import type { KpiRunnerBillingSummary, KpiRunnerOsBilling } from "./kpi-types.ts
 import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
 import { isSubscriptionIncludedCost } from "./telemetry-entity.ts";
 import { readCleanId } from "./telemetry-reconciler-merge.ts";
+import { asObj, readUsageFromSources } from "./telemetry-usage.ts";
 
 function nonNegNum(value: unknown): number {
   return readNonNegFinite(value) ?? 0;
@@ -24,32 +25,25 @@ function readRepoPrefix(ev: Record<string, unknown>): string {
 }
 
 function readEventUsage(ev: Record<string, unknown>) {
-  const usage = ev.usage as Record<string, unknown> | undefined;
-  if (!usage || typeof usage !== "object") {
-    return {
-      hasUsage: false,
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheCreation: nonNegNum(ev.cacheCreationTokens),
-      reasoning: nonNegNum(ev.reasoningTokens),
-    };
+  const usage = asObj(ev.usage);
+  const parsed = readUsageFromSources([usage], ev, true);
+  if (!usage && !parsed) {
+    return { hasUsage: false, input: 0, output: 0, cacheRead: 0, cacheCreation: 0, reasoning: 0 };
   }
+  const hasCoreOrCacheRead =
+    usage !== null ||
+    (parsed?.input ?? 0) > 0 ||
+    (parsed?.output ?? 0) > 0 ||
+    (parsed?.cacheRead ?? 0) > 0 ||
+    ev["gen_ai.usage.cache_write.input_tokens"] !== undefined ||
+    ev["gen_ai.usage.cache_creation.input_tokens"] !== undefined;
   return {
-    hasUsage: true,
-    input: nonNegNum(usage.input ?? usage.inputTokens),
-    output: nonNegNum(usage.output ?? usage.outputTokens),
-    cacheRead: nonNegNum(usage.cacheRead ?? usage.cacheReadTokens),
-    cacheCreation: nonNegNum(
-      usage.cacheCreation ??
-        usage.cacheCreationTokens ??
-        usage.cacheWriteTokens ??
-        usage.cache_creation_input_tokens ??
-        ev.cacheCreationTokens,
-    ),
-    reasoning: nonNegNum(
-      usage.reasoning ?? usage.reasoningTokens ?? usage.reasoning_tokens ?? ev.reasoningTokens,
-    ),
+    hasUsage: hasCoreOrCacheRead,
+    input: parsed?.input ?? 0,
+    output: parsed?.output ?? 0,
+    cacheRead: parsed?.cacheRead ?? 0,
+    cacheCreation: parsed?.cacheCreation ?? 0,
+    reasoning: parsed?.reasoning ?? 0,
   };
 }
 
