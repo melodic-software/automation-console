@@ -170,3 +170,17 @@ test("a broken ETag cache file is reported without quoting it, and the next save
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("ETag client reports a non-JSON reply without quoting its body", async () => {
+  const client = createGitHubEtagClient({
+    token: "tok",
+    sleep: async () => {},
+    fetchImpl: async () => new Response("<html>planted-body-text</html>"),
+  });
+
+  await assert.rejects(client.getJson("/repos/org/demo/pulls"), (error: Error) => {
+    assert.match(error.message, /^GitHub API response on .+ is not valid JSON\. Fix: /u);
+    assert.doesNotMatch(error.message, /planted/u);
+    return true;
+  });
+});

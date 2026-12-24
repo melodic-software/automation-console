@@ -191,6 +191,12 @@ export function buildTransportHeaders(
   return headers;
 }
 
+export function invalidGitHubJsonError(routeLabel: string): Error {
+  return new Error(
+    `GitHub API response on ${routeLabel} is not valid JSON. Fix: set githubHost (--github-host) to a GitHub server and remove any proxy or sign-in page that answers in its place. Not a fix: sending the same request again`,
+  );
+}
+
 async function parseJsonResponseBody<T>(response: Response, routePath: string): Promise<T> {
   if (response.status === 204) {
     cancelResponseBody(response);
@@ -201,9 +207,7 @@ async function parseJsonResponseBody<T>(response: Response, routePath: string): 
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new Error(
-      `GitHub API response on ${routePath} is not valid JSON. Fix: set githubHost (--github-host) to a GitHub server and remove any proxy or sign-in page that answers in its place. Not a fix: sending the same request again`,
-    );
+    throw invalidGitHubJsonError(routePath);
   }
 }
 
