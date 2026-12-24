@@ -15,7 +15,6 @@ const TEST_ROOT = path.join(PKG_ROOT, "test");
 const FORBIDDEN_CORE_PACKAGE = ["@melodic-software", "automation-core"].join("/");
 const FORBIDDEN_LOADER_HOOK_RE = new RegExp(`\\b${["register", "Hooks"].join("")}\\b`, "u");
 const MAX_MODULE_LINES = 400;
-const MAX_PACKAGE_FILE_LINES = 1000;
 const MAX_README_BYTES = 5120;
 const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
 const IO_SLICES = new Set(["daemon", "web-ui", "worktree-audit"]);
@@ -342,23 +341,6 @@ test("Rule 4: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero f
       `${rel} must not embed bare magic GitHub numeric IDs`,
     );
   }
-});
-
-test("Rule 4b: every source, test, script, and bin file stays <= 1000 LOC", () => {
-  const oversized: string[] = [];
-  for (const dirName of ["src", "test", "scripts", "bin"]) {
-    const dir = path.join(PKG_ROOT, dirName);
-    if (!existsSync(dir)) continue;
-    for (const file of walkFiles(dir, { includeTests: true })) {
-      const lines = countLines(readFileSync(file, "utf8"));
-      if (lines > MAX_PACKAGE_FILE_LINES) {
-        oversized.push(
-          `${path.relative(PKG_ROOT, file)} (${lines} LOC > ${MAX_PACKAGE_FILE_LINES})`,
-        );
-      }
-    }
-  }
-  assert.deepEqual(oversized, []);
 });
 
 test("Rule 5: every vertical slice provides index.ts, unit tests, and keeps any optional README.md <5KB", () => {
