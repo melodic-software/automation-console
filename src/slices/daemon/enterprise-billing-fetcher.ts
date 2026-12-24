@@ -4,6 +4,7 @@ import {
   type EnterpriseActionsSpendSummary,
   parseEnterpriseBillingUsageResponse,
 } from "../../shared/enterprise-actions-spend.ts";
+import { errorMessage } from "../../shared/guards.ts";
 import type { RepoVisibility } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 
@@ -106,8 +107,7 @@ export function createEnterpriseBillingFetcher(
       lastFailure = null;
       return lastSummary;
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      lastFailure = `enterprise actions billing fetch failed: ${detail}`;
+      lastFailure = `enterprise actions billing fetch failed: ${errorMessage(error)}`;
       options.onWarning?.(`enterprise:${enterprise}`, lastFailure);
       return lastSummary;
     }

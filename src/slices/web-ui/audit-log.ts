@@ -29,9 +29,7 @@ type AuditActionKind =
   | "hil.async-resume"
   | "hil.create-issue";
 
-interface AuditLogEntry {
-  readonly schemaVersion: 1;
-  readonly timestamp: string;
+interface AuditRecordInput {
   readonly action: AuditActionKind;
   readonly outcome: "allowed" | "denied" | "failed";
   readonly repository?: string | undefined;
@@ -41,14 +39,9 @@ interface AuditLogEntry {
   readonly details?: Readonly<Record<string, unknown>> | undefined;
 }
 
-interface AuditRecordInput {
-  readonly action: AuditActionKind;
-  readonly outcome: "allowed" | "denied" | "failed";
-  readonly repository?: string | undefined;
-  readonly target?: string | undefined;
-  readonly sessionId?: string | undefined;
-  readonly reason?: string | undefined;
-  readonly details?: Readonly<Record<string, unknown>> | undefined;
+interface AuditLogEntry extends AuditRecordInput {
+  readonly schemaVersion: 1;
+  readonly timestamp: string;
 }
 
 /** Options configuring the append-only secret-scrubbed audit logger. */

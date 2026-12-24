@@ -1,3 +1,4 @@
+import { ownValue } from "../../shared/guards.ts";
 import type { PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import { pluralize, stripGraphqlNodeIds } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
@@ -15,11 +16,17 @@ import { sanitizeExternalHref } from "./section-renderers.ts";
 
 export type { IncidentItem };
 
+const INCIDENT_FACET_GROUPS = {
+  critical: ["main-broken", "post-merge"],
+  "pr-blockers": ["wip-cap", "conflicts", "ci"],
+  "local-harness": ["harness", "worktree", "dossier"],
+} as const satisfies Readonly<Record<string, readonly IncidentKind[]>>;
+
 export interface IncidentsProjectionView {
   readonly active: readonly IncidentItem[];
   readonly recovered: readonly IncidentItem[];
   readonly counts: Readonly<
-    Record<"active" | "critical" | "pr-blockers" | "local-harness" | IncidentKind, number>
+    Record<"active" | keyof typeof INCIDENT_FACET_GROUPS | IncidentKind, number>
   >;
   readonly repoCount: number;
 }
@@ -88,8 +95,7 @@ function collectDemotionAndWipIncidents(
     reasons: [`Post-merge demotion (${d.signal})`],
     updatedAt: d.createdAt ?? repo.observedAt,
     url:
-      (d.url ? sanitizeExternalHref(d.url) : null) ??
-      repoGithubUrl(repo.repository, `/pull/${d.number}`, webBase),
+      sanitizeExternalHref(d.url) ?? repoGithubUrl(repo.repository, `/pull/${d.number}`, webBase),
     headSha: d.sha,
   }));
   if (repo.activeWipSlots > repo.maxConcurrent) {
@@ -157,7 +163,7 @@ function buildPrBlockerIncident(
     reasons: reasons.length > 0 ? reasons : ["Check failure reported"],
     updatedAt: ts?.updatedAt ?? ts?.createdAt ?? repo.observedAt,
     url:
-      (ts?.url ? sanitizeExternalHref(ts.url) : null) ??
+      sanitizeExternalHref(ts?.url) ??
       repoGithubUrl(repo.repository, `/pull/${v.number}`, ctx.webBase),
     headSha: v.headSha,
     runId: ctx.runIds.get(key),
@@ -201,36 +207,40 @@ export function buildIncidentsProjection(
   ];
   const active = items.filter((item) => item.kind !== "recovered");
   const recovered = items.filter((item) => item.kind === "recovered");
-  const countKind = (kind: IncidentKind): number =>
-    items.filter((item) => item.kind === kind).length;
-  const mainBroken = countKind("main-broken");
-  const postMerge = countKind("post-merge");
-  const wipCap = countKind("wip-cap");
-  const conflicts = countKind("conflicts");
-  const ci = countKind("ci");
-  const harness = countKind("harness");
-  const worktree = countKind("worktree");
-  const dossier = countKind("dossier");
+  const countKinds = (...kinds: readonly IncidentKind[]): number =>
+    items.filter((item) => kinds.includes(item.kind)).length;
   return {
     active,
     recovered,
     counts: {
       active: active.length,
-      critical: mainBroken + postMerge,
-      "pr-blockers": wipCap + conflicts + ci,
-      "local-harness": harness + worktree + dossier,
-      "main-broken": mainBroken,
-      "post-merge": postMerge,
-      "wip-cap": wipCap,
-      conflicts,
-      ci,
-      harness,
-      worktree,
-      dossier,
+      critical: countKinds(...INCIDENT_FACET_GROUPS.critical),
+      "pr-blockers": countKinds(...INCIDENT_FACET_GROUPS["pr-blockers"]),
+      "local-harness": countKinds(...INCIDENT_FACET_GROUPS["local-harness"]),
+      "main-broken": countKinds("main-broken"),
+      "post-merge": countKinds("post-merge"),
+      "wip-cap": countKinds("wip-cap"),
+      conflicts: countKinds("conflicts"),
+      ci: countKinds("ci"),
+      harness: countKinds("harness"),
+      worktree: countKinds("worktree"),
+      dossier: countKinds("dossier"),
       recovered: recovered.length,
     },
     repoCount: scopedRepos.length,
   };
+}
+
+export function selectIncidentPool(
+  proj: IncidentsProjectionView,
+  facet: string,
+): readonly IncidentItem[] {
+  if (facet === "active") return proj.active;
+  if (facet === "recovered") return proj.recovered;
+  const kinds: readonly string[] = ownValue<readonly string[]>(INCIDENT_FACET_GROUPS, facet) ?? [
+    facet,
+  ];
+  return proj.active.filter((item) => kinds.includes(item.kind));
 }
 
 export function countActiveIncidents(vm: Model, repoFilter = ""): number {

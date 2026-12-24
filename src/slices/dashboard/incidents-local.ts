@@ -103,9 +103,13 @@ export function collectHarnessClusters(vm: Model, q: Pick<Query, "repo">): Incid
   });
 }
 
-function resolveWorktreeLabel(entry: WorktreeAuditEntry, unchecked: boolean): string | null {
+function isUncheckedWorktree(entry: WorktreeAuditEntry): boolean {
+  return typeof entry.statusChecked === "boolean" && !entry.statusChecked;
+}
+
+function resolveWorktreeLabel(entry: WorktreeAuditEntry): string | null {
   if (entry.dirty) return "Dirty worktree";
-  if (unchecked) return "Unchecked worktree";
+  if (isUncheckedWorktree(entry)) return "Unchecked worktree";
   if (entry.locked) return "Locked worktree";
   if (entry.stale) return "Stale worktree";
   return null;
@@ -116,8 +120,7 @@ function buildWorktreeIncident(
   entry: WorktreeAuditEntry,
   observedAt: string,
 ): IncidentItem | null {
-  const unchecked = typeof entry.statusChecked === "boolean" && !entry.statusChecked;
-  const label = resolveWorktreeLabel(entry, unchecked);
+  const label = resolveWorktreeLabel(entry);
   if (!label) return null;
   const repo = entry.repository ?? "";
   return {
@@ -145,9 +148,7 @@ export function collectWorktreeIncidents(vm: Model, q: Pick<Query, "repo">): Inc
   const out = wtReport.entries.flatMap((entry) => {
     if (q.repo && entry.repository && entry.repository !== q.repo) return [];
     const item = buildWorktreeIncident(vm, entry, observedAt);
-    if (item && typeof entry.statusChecked === "boolean" && !entry.statusChecked) {
-      listedUnchecked += 1;
-    }
+    if (item && isUncheckedWorktree(entry)) listedUnchecked += 1;
     return item ? [item] : [];
   });
   const remainingUnchecked = Math.max(0, (wtReport.uncheckedCount ?? 0) - listedUnchecked);
@@ -192,7 +193,7 @@ export function collectDossierIncidents(vm: Model, q: Pick<Query, "repo">): Inci
           reasons: [`Dossier branch ${issue.dossierBranch} has no active pull request`],
           updatedAt: issue.updatedAt ?? repo.observedAt,
           url:
-            (issue.url ? sanitizeExternalHref(issue.url) : null) ??
+            sanitizeExternalHref(issue.url) ??
             repoGithubUrl(repo.repository, `/issues/${issue.number}`, webBase),
         }));
     });

@@ -61,6 +61,10 @@ export function inScope(q: Pick<Query, "repo">, repo?: string): boolean {
   return !q.repo || repo === q.repo;
 }
 
+export function hasRedMain(vm: Model, q: Pick<Query, "repo">): boolean {
+  return vm.snapshot.mainRedByRepo.some((r) => r.currentlyRed && inScope(q, r.repository));
+}
+
 export function shortName(vm: Model, repo: string): string {
   const leaf = repo.split("/").at(-1) ?? repo;
   return vm.snapshot.status.repositories.some(
@@ -86,7 +90,11 @@ function recordNewestRunId(
   if (!prev || recordedAt > prev.recordedAt) best.set(key, { runId, recordedAt });
 }
 
+const prRunIdsBySnapshot = new WeakMap<Model["snapshot"], ReadonlyMap<string, string>>();
+
 export function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
+  const cached = prRunIdsBySnapshot.get(vm.snapshot);
+  if (cached) return cached;
   const best = new Map<string, { readonly runId: string; readonly recordedAt: string }>();
   for (const trace of vm.snapshot.traces.traces) {
     for (const span of trace.spans) {
@@ -98,6 +106,7 @@ export function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
   }
   const index = new Map<string, string>();
   for (const [k, v] of best) index.set(k, v.runId);
+  prRunIdsBySnapshot.set(vm.snapshot, index);
   return index;
 }
 

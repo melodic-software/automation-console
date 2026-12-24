@@ -1,5 +1,5 @@
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { shortName, sortedRepositoryNames } from "./evidence.ts";
+import { hasRedMain, shortName, sortedRepositoryNames } from "./evidence.ts";
 import { countActiveIncidents } from "./incidents-model.ts";
 import { renderInspectorSheet } from "./inspector-sheet.ts";
 import { countNeedsYouActionable } from "./needs-you-model.ts";
@@ -106,9 +106,7 @@ export function renderMonitorFragment(
   const inspectorHtml = renderInspectorSheet(vm, q);
   const nyCount = countNeedsYouActionable(vm, q.repo);
   const incCount = countActiveIncidents(vm, q.repo);
-  const healthRed = vm.snapshot.mainRedByRepo.some(
-    (r) => r.currentlyRed && (!q.repo || r.repository === q.repo),
-  );
+  const healthRed = hasRedMain(vm, q);
   const health = computeSystemHealth(vm, extras.nowMs);
   const completedAt = vm.snapshot.collector?.completedAt ?? "";
   const completedAttr = completedAt ? ` data-completed-at="${esc(completedAt)}"` : "";

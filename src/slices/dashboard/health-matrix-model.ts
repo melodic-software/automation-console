@@ -3,6 +3,7 @@ import type { RepoFleetStatus } from "../../shared/types.ts";
 import { pluralize } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { isDraftPr, shortName } from "./evidence.ts";
+import { matchesSearch } from "./hub-list.ts";
 
 export interface HealthMatrixRow {
   readonly repo: RepoFleetStatus;
@@ -134,11 +135,5 @@ export function matchesHealthMatrixFilter(
   if (facet === "degraded" && row.healthBucket !== "degraded") return false;
   if (facet === "healthy" && row.healthBucket !== "healthy") return false;
   if ((facet === "has-prs" || facet === "Open PRs") && row.repo.prCount <= 0) return false;
-  if (!search) return true;
-  const hay = `${row.repo.repository} ${row.shortRepo} ${row.note}`.toLowerCase();
-  return search
-    .toLowerCase()
-    .split(/\s+/u)
-    .filter(Boolean)
-    .every((tok) => hay.includes(tok));
+  return matchesSearch(search, [row.repo.repository, row.shortRepo, row.note]);
 }

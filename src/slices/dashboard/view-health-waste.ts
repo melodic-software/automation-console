@@ -2,7 +2,6 @@ import {
   categoryLabel,
   formatCompactUsd,
   formatGroupedInt,
-  formatPaginationRange,
   renderTimeTag,
   stripGraphqlNodeIds,
 } from "./copy-vocabulary.ts";
@@ -16,9 +15,10 @@ import {
   type HealthMatrixRow,
   matchesHealthMatrixFilter,
 } from "./health-matrix-model.ts";
+import { createFacetControls, paginate, renderSizeOptions } from "./hub-list.ts";
 import { countActiveIncidents } from "./incidents-model.ts";
 import { renderDeliveryContent, renderSpendContent } from "./measures.ts";
-import { hidden, PAGE_SIZES, type Query, rawUrl, target, url } from "./query.ts";
+import { hidden, type Query, rawUrl, target, url } from "./query.ts";
 import { issueCount, renderConfigContent } from "./repos-view.ts";
 import { renderRunnerLeversCard } from "./runner-levers-panel.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
@@ -29,9 +29,46 @@ import {
   renderSubTabs,
 } from "./ui-primitives.ts";
 
-const SPEND_TABS = new Set(["workflows", "limits", "models", "credentials"]);
-const DELIVERY_TABS = new Set(["targets", "activity", "metrics", "devex"]);
-const DIAGNOSTICS_TABS = new Set(["collection", "traces", "worktrees", "sources"]);
+const SUB_TAB_SECTIONS: readonly {
+  readonly topTab: string;
+  readonly ariaLabel: string;
+  readonly entries: readonly (readonly [string, string])[];
+  readonly render: (vm: Model, q: Query) => string;
+}[] = [
+  {
+    topTab: "workflows",
+    ariaLabel: "Spend views",
+    entries: [
+      ["workflows", "By workflow"],
+      ["limits", "Turn limits"],
+      ["models", "By model"],
+      ["credentials", "By credential"],
+    ],
+    render: renderSpendContent,
+  },
+  {
+    topTab: "targets",
+    ariaLabel: "Delivery views",
+    entries: [
+      ["targets", "Exit targets"],
+      ["activity", "Stage activity"],
+      ["metrics", "KPI scorecard"],
+      ["devex", "DevEx & outer loop"],
+    ],
+    render: renderDeliveryContent,
+  },
+  {
+    topTab: "collection",
+    ariaLabel: "Diagnostics views",
+    entries: [
+      ["collection", "Collection health"],
+      ["traces", "Correlated traces"],
+      ["worktrees", "Local worktrees"],
+      ["sources", "Data sources"],
+    ],
+    render: renderDiagnosticsContent,
+  },
+];
 
 function renderMatrixRowHtml(vm: Model, q: Query, row: HealthMatrixRow): string {
   const r = row.repo;
@@ -193,16 +230,12 @@ function renderMatrixKpis(
 }
 
 function renderMatrixToolbar(q: Query, allRows: readonly HealthMatrixRow[], facet: string): string {
-  const pill = (key: string, label: string, n: number) =>
-    `<a class="facet-btn" href="${url(q, { filter: key === "all" ? "" : key, page: "1", open: "" })}" aria-current="${facet === key ? "true" : "false"}">${esc(label)} <span class="tab-count">${n}</span></a>`;
-  const sizeOpts = PAGE_SIZES.map(
-    (sz) => `<option value="${sz}"${q.size === sz ? " selected" : ""}>${sz} / page</option>`,
-  ).join("");
+  const { pill } = createFacetControls(q, facet, "all");
   return `<section class="toolbar-shell" aria-label="Filter repositories">
     <form class="filter-bar filters" method="get">
       ${hidden(q, ["q", "size", "page", "open"])}
       <label class="search">Search repositories<input class="field-input" name="q" type="search" maxlength="240" value="${esc(q.q)}" placeholder="Filter repositories by name or status…"></label>
-      <label>Rows<select class="field-select" name="size">${sizeOpts}</select></label>
+      <label>Rows<select class="field-select" name="size">${renderSizeOptions(q)}</select></label>
       <div class="filter-actions"><button class="btn btn-secondary">Apply</button>${q.q || facet !== "all" ? `<a href="${target(q, "health-waste")}">Reset</a>` : ""}</div>
     </form>
     <div class="facet-strip" role="group" aria-label="Filter by repository health">
@@ -234,23 +267,7 @@ function renderMatrixTab(vm: Model, q: Query, hilEnabled: boolean): string {
   const filtered = allRows
     .filter((row) => matchesHealthMatrixFilter(row, facet, q.q))
     .sort((a, b) => compareHealthMatrixRows(a, b, activeSort));
-  const size = Number(q.size);
-  const pages = Math.max(1, Math.ceil(filtered.length / size));
-  const page = Math.min(Math.max(1, Number(q.page)), pages);
-  const slice = filtered.slice((page - 1) * size, page * size);
-  const range = formatPaginationRange(
-    (page - 1) * size + 1,
-    Math.min(filtered.length, page * size),
-    filtered.length,
-  );
-  const prev =
-    page > 1
-      ? `<a class="btn btn-secondary btn-sm" href="${url(q, { page: String(page - 1), open: "" })}">Previous</a>`
-      : "";
-  const next =
-    page < pages
-      ? `<a class="btn btn-secondary btn-sm" href="${url(q, { page: String(page + 1), open: "" })}">Next</a>`
-      : "";
+  const { slice, pager } = paginate(q, filtered);
   const thead = `<tr>
     ${renderSortableTh({ q, label: "Repository", ascKey: "repo-asc", descKey: "repo-desc", defaultDir: "asc", activeSort })}
     ${renderSortableTh({ q, label: "Main branch", ascKey: "health-asc", descKey: "health", defaultDir: "desc", activeSort })}
@@ -273,7 +290,7 @@ function renderMatrixTab(vm: Model, q: Query, hilEnabled: boolean): string {
             <tbody>${slice.map((row) => renderMatrixRowHtml(vm, q, row)).join("")}</tbody>
           </table>
         </div>
-        <div class="between paging"><span>Showing ${esc(range)}</span><div class="flex-row">${prev}<span class="muted">Page ${page} of ${pages}</span>${next}</div></div>`;
+        ${pager}`;
 
   return `${renderMatrixKpis(vm, q, allRows, facet)}${renderMatrixToolbar(q, allRows, facet)}${tableHtml}${renderEfficiencyDrilldowns(vm, q, hilEnabled)}`;
 }
@@ -299,59 +316,16 @@ function resolveHealthWasteSection(
   tab: string,
   hilEnabled: boolean,
 ): { readonly topTab: string; readonly subPills: string; readonly body: string } {
-  if (SPEND_TABS.has(tab)) {
+  const section = SUB_TAB_SECTIONS.find(({ entries }) => entries.some(([id]) => id === tab));
+  if (section) {
     return {
-      topTab: "workflows",
-      subPills: renderSubSectionPills(
-        q,
-        tab,
-        [
-          ["workflows", "By workflow"],
-          ["limits", "Turn limits"],
-          ["models", "By model"],
-          ["credentials", "By credential"],
-        ],
-        "Spend views",
-      ),
-      body: renderSpendContent(vm, { ...q, tab }),
-    };
-  }
-  if (DELIVERY_TABS.has(tab)) {
-    return {
-      topTab: "targets",
-      subPills: renderSubSectionPills(
-        q,
-        tab,
-        [
-          ["targets", "Exit targets"],
-          ["activity", "Stage activity"],
-          ["metrics", "KPI scorecard"],
-          ["devex", "DevEx & outer loop"],
-        ],
-        "Delivery views",
-      ),
-      body: renderDeliveryContent(vm, { ...q, tab }),
+      topTab: section.topTab,
+      subPills: renderSubSectionPills(q, tab, section.entries, section.ariaLabel),
+      body: section.render(vm, { ...q, tab }),
     };
   }
   if (tab === "configuration") {
     return { topTab: "configuration", subPills: "", body: renderConfigContent(vm, q) };
-  }
-  if (DIAGNOSTICS_TABS.has(tab)) {
-    return {
-      topTab: "collection",
-      subPills: renderSubSectionPills(
-        q,
-        tab,
-        [
-          ["collection", "Collection health"],
-          ["traces", "Correlated traces"],
-          ["worktrees", "Local worktrees"],
-          ["sources", "Data sources"],
-        ],
-        "Diagnostics views",
-      ),
-      body: renderDiagnosticsContent(vm, { ...q, tab }),
-    };
   }
   return { topTab: "matrix", subPills: "", body: renderMatrixTab(vm, q, hilEnabled) };
 }

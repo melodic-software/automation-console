@@ -24,9 +24,6 @@ export interface NeedsYouItem {
   readonly reason: string;
   readonly reasons: readonly string[];
   readonly labels: readonly string[];
-  readonly humanGateLabels: readonly string[];
-  readonly reviewRequestedBy: readonly string[];
-  readonly isDraft: boolean;
   readonly updatedAt: string;
   readonly url: string | null;
   readonly headSha?: string | undefined;
@@ -53,15 +50,6 @@ interface ClassifiedSignal {
   readonly label: string;
   readonly tone: NeedsYouItem["signalTone"];
   readonly reason: string;
-}
-
-function buildGithubUrl(
-  repo: string,
-  kind: "pull" | "issues",
-  number: number,
-  webBaseUrl?: string,
-): string | null {
-  return repoGithubUrl(repo, `/${kind}/${number}`, webBaseUrl);
 }
 
 function classifyGateOrDraft(
@@ -187,16 +175,10 @@ function buildOnePrItem(v: Verdict, ctx: PrBuildContext): NeedsYouItem | null {
     reason: classified.reason,
     reasons: reasons.length > 0 ? reasons : [classified.reason],
     labels: (sig?.labels ?? []).map((l) => l.name),
-    humanGateLabels: sig?.humanGateLabels ?? [],
-    reviewRequestedBy: [
-      ...(sig?.reviewRequestedLogins ?? []),
-      ...(sig?.reviewRequestedTeams ?? []),
-    ],
-    isDraft: draft && classified.category === "drafts",
     updatedAt: ts?.updatedAt ?? ts?.createdAt ?? ctx.repo.observedAt,
     url:
-      (ts?.url ? sanitizeExternalHref(ts.url) : null) ??
-      buildGithubUrl(ctx.repo.repository, "pull", v.number, ctx.webBase),
+      sanitizeExternalHref(ts?.url) ??
+      repoGithubUrl(ctx.repo.repository, `/pull/${v.number}`, ctx.webBase),
     headSha: v.headSha,
     pendingChecks: v.status === "WAITING" ? (v.pendingChecks ?? []) : [],
     runId: ctx.runIds.get(id),
@@ -280,13 +262,10 @@ function buildIssueNeedsYouItems(vm: Model, repo: RepoFleetStatus): NeedsYouItem
         reason: classified.reason,
         reasons: [classified.reason],
         labels: issue.labels.map((l) => l.name),
-        humanGateLabels: issue.humanGateLabels,
-        reviewRequestedBy: [],
-        isDraft: false,
         updatedAt: issue.updatedAt ?? repo.observedAt,
         url:
-          (issue.url ? sanitizeExternalHref(issue.url) : null) ??
-          buildGithubUrl(repo.repository, "issues", issue.number, webBase),
+          sanitizeExternalHref(issue.url) ??
+          repoGithubUrl(repo.repository, `/issues/${issue.number}`, webBase),
         pendingChecks: [],
         dossierBranch: issue.dossierBranch,
         checkpointSummary: cpSummary,
@@ -302,8 +281,8 @@ export function buildNeedsYouProjection(vm: Model, q: Pick<Query, "repo">): Need
     ...buildPrNeedsYouItems(vm, repo, runIds),
     ...buildIssueNeedsYouItems(vm, repo),
   ]);
-  const actionable = allItems.filter((item) => !item.isDraft);
-  const drafts = allItems.filter((item) => item.isDraft);
+  const actionable = allItems.filter((item) => item.category !== "drafts");
+  const drafts = allItems.filter((item) => item.category === "drafts");
   const openPrs = scopedRepos.reduce((n, r) => n + r.prCount, 0);
   const activeWip = scopedRepos.reduce((n, r) => n + r.activeWipSlots, 0);
   const excludedDraftCount = Math.max(drafts.length, Math.max(0, openPrs - activeWip));
