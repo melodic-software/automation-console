@@ -243,12 +243,18 @@ export function createMountedXterm(stage, fontSize, profile) {
   return { xterm, fit };
 }
 
+/** @type {AbortController | null} */
+let activeModalAbort = null;
+
 /**
  * @param {HTMLElement} content
  * @returns {HTMLDivElement}
  */
 export function openModalShell(content) {
+  activeModalAbort?.abort();
   document.querySelector(".ac-term-modal-backdrop")?.remove();
+  const ac = new AbortController();
+  activeModalAbort = ac;
   const backdrop = mk("div", "ac-term-modal-backdrop");
   const modal = mk("div", "ac-term-modal");
   modal.style.maxWidth = "720px";
@@ -256,20 +262,83 @@ export function openModalShell(content) {
   modal.setAttribute("aria-modal", "true");
   modal.appendChild(content);
   backdrop.appendChild(modal);
+  const origRemove = backdrop.remove.bind(backdrop);
+  backdrop.remove = () => {
+    ac.abort();
+    if (activeModalAbort === ac) activeModalAbort = null;
+    origRemove();
+  };
+  let downOnBackdrop = false;
+  backdrop.addEventListener(
+    "pointerdown",
+    (ev) => {
+      downOnBackdrop = ev.target === backdrop;
+    },
+    { signal: ac.signal },
+  );
+  backdrop.addEventListener(
+    "click",
+    (ev) => {
+      if (downOnBackdrop && ev.target === backdrop) backdrop.remove();
+      downOnBackdrop = false;
+    },
+    { signal: ac.signal },
+  );
+  document.addEventListener(
+    "keydown",
+    (ev) => {
+      if (ev.key === "Escape") backdrop.remove();
+    },
+    { signal: ac.signal },
+  );
   document.body.appendChild(backdrop);
   return backdrop;
 }
 
-/** @param {HTMLElement} root */
-export async function mountInspectorActions(root) {
-  if (!root.dataset.repo) return;
-  try {
-    const inv = /** @type {{ workflows?: readonly { dispatchable: boolean }[] }} */ (
-      await apiJson(`/api/inventory/${encodeURIComponent(root.dataset.repo)}`)
-    );
-    const n = (inv.workflows ?? []).filter((w) => w.dispatchable).length;
-    root.replaceChildren(mk("span", "ac-inspector-meta", `${n} dispatchable workflows`));
-  } catch {
-    void 0;
-  }
+/** @param {HTMLElement} root @param {(sessionId: string) => void} [onSessionCreated] */
+export async function mountInspectorActions(root, onSessionCreated) {
+  const launchBtn = root.querySelector("[data-launch-terminal]");
+  if (!(launchBtn instanceof HTMLElement) || launchBtn.dataset.termBound === "1") return;
+  launchBtn.dataset.termBound = "1";
+  launchBtn.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    if (launchBtn.dataset.launching === "1") return;
+    launchBtn.dataset.launching = "1";
+    launchBtn.setAttribute("aria-busy", "true");
+    const repo = root.dataset.itemRepo || launchBtn.dataset.itemRepo || "";
+    const itemId = root.dataset.itemId || launchBtn.dataset.itemId || "";
+    const title = root.dataset.itemTitle || itemId || repo || "Terminal session";
+    const itemUrl = root.dataset.itemUrl || "";
+    void apiJson("/api/session")
+      .then((s) =>
+        apiJson(
+          "/api/sessions",
+          "POST",
+          {
+            harnessId: "shell",
+            environment: "wsl",
+            ...(repo ? { repo } : {}),
+            ...(itemId ? { itemId } : {}),
+            ...(itemUrl ? { itemUrl } : {}),
+            title: title.slice(0, 64),
+          },
+          /** @type {{ csrfToken?: string }} */ (s)?.csrfToken || "",
+        ),
+      )
+      .then((created) => {
+        const sid = /** @type {{ session?: { id?: string } }} */ (created)?.session?.id;
+        if (typeof sid === "string" && sid) onSessionCreated?.(sid);
+        const href = repo ? `/?view=sessions&repo=${encodeURIComponent(repo)}` : "/?view=sessions";
+        window.dispatchEvent(
+          new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }),
+        );
+      })
+      .catch((e) => {
+        showInlineError(root, `Could not start terminal session: ${errMsg(e)}`);
+      })
+      .finally(() => {
+        delete launchBtn.dataset.launching;
+        launchBtn.removeAttribute("aria-busy");
+      });
+  });
 }

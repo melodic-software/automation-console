@@ -121,6 +121,7 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       "events-file": { type: "string" },
       "artifacts-dir": { type: "string" },
       "hil-repo": { type: "string", multiple: true },
+      "hil-org": { type: "string", multiple: true },
       "runner-billing": { type: "boolean", default: false },
       "actions-budget-usd": { type: "string" },
       "org-var-prefix": { type: "string", multiple: true },

@@ -10,6 +10,7 @@ const MAX_OPEN_PR_PAGES = 4;
 const CHECK_RUNS_PER_PAGE = 100;
 const MAX_CHECK_RUN_PAGES = 3;
 const MAX_CYCLES_REUSING_REVIEW_STATE = 6;
+const BUDGET_RESERVE_RE = /GitHub API budget reserve:/iu;
 
 const GRAPHQL_OPEN_PRS_QUERY = `
 query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
@@ -17,24 +18,10 @@ query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
     pullRequests(states: OPEN, first: 50, after: $endCursor, orderBy: { field: UPDATED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        number
-        headRefOid
-        mergeable
-        reviewDecision
-        labels(first: 20) {
-          nodes {
-            name
-            description
-          }
-        }
+        number headRefOid mergeable reviewDecision
+        labels(first: 20) { nodes { name description } }
         reviewRequests(first: 20) {
-          nodes {
-            requestedReviewer {
-              __typename
-              ... on User { login }
-              ... on Team { slug name }
-            }
-          }
+          nodes { requestedReviewer { __typename ... on User { login } ... on Team { slug name } } }
         }
         commits(last: 20) {
           nodes {
@@ -44,14 +31,7 @@ query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
                 state
                 contexts(first: 100) {
                   pageInfo { hasNextPage }
-                  nodes {
-                    __typename
-                    ... on StatusContext {
-                      context
-                      state
-                      targetUrl
-                    }
-                  }
+                  nodes { __typename ... on StatusContext { context state targetUrl } }
                 }
               }
             }
@@ -59,12 +39,7 @@ query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
         }
         reviewThreads(first: 100) {
           pageInfo { hasNextPage }
-          nodes {
-            id
-            isResolved
-            isOutdated
-            path
-          }
+          nodes { id isResolved isOutdated path }
         }
       }
     }
@@ -134,24 +109,31 @@ interface OpenPrsGraphqlPage {
   };
 }
 
+function matchCachedPrNode(
+  cached: CachedPrGraphqlEntry,
+  pr: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (typeof pr?.number !== "number") return null;
+  const node = cached.byNumber.get(pr.number);
+  if (!node) return null;
+  const head = pr.head as { sha?: unknown } | undefined;
+  if (
+    typeof head?.sha === "string" &&
+    typeof node.headRefOid === "string" &&
+    head.sha !== node.headRefOid
+  ) {
+    return null;
+  }
+  return node;
+}
+
 function cachedGraphqlMatchesRawPulls(
   cached: CachedPrGraphqlEntry,
   rawPulls: readonly Record<string, unknown>[],
 ): boolean {
-  for (const pr of rawPulls) {
-    if (typeof pr?.number !== "number") continue;
-    const node = cached.byNumber.get(pr.number);
-    if (!node) return false;
-    const head = pr.head as { sha?: unknown } | undefined;
-    if (
-      typeof head?.sha === "string" &&
-      typeof node.headRefOid === "string" &&
-      head.sha !== node.headRefOid
-    ) {
-      return false;
-    }
-  }
-  return true;
+  return rawPulls.every(
+    (pr) => typeof pr?.number !== "number" || matchCachedPrNode(cached, pr) !== null,
+  );
 }
 
 function applyCachedGraphqlEntry(
@@ -235,6 +217,62 @@ async function fetchAllGraphqlOpenPrPages(params: {
   return { allNodes, duplicateNumbers, truncated };
 }
 
+function carryForwardMatchingPrsOnReserve(
+  cached: CachedPrGraphqlEntry,
+  rawPulls: readonly Record<string, unknown>[],
+  gaps: CoverageGap[],
+  graphqlByNumber: Map<number, Record<string, unknown>>,
+): boolean {
+  let matched = 0;
+  const localGaps: CoverageGap[] = [];
+  for (const pr of rawPulls) {
+    if (typeof pr?.number !== "number") continue;
+    const node = matchCachedPrNode(cached, pr);
+    if (node) {
+      graphqlByNumber.set(pr.number, node);
+      matched += 1;
+      localGaps.push({
+        source: "Pull requests",
+        pr: pr.number,
+        reason: "Review state carried forward during GitHub API budget reserve",
+      });
+    } else {
+      localGaps.push({
+        source: "Pull requests",
+        pr: pr.number,
+        reason: "Review state deferred during GitHub API budget reserve",
+      });
+    }
+  }
+  gaps.push(...localGaps);
+  if (matched === 0) return false;
+  cached.cyclesSinceRefresh = MAX_CYCLES_REUSING_REVIEW_STATE;
+  return true;
+}
+
+function tryReusePrGraphqlCache(params: {
+  readonly cached: CachedPrGraphqlEntry | undefined;
+  readonly rawPulls: readonly Record<string, unknown>[];
+  readonly allPullsFromCache: boolean;
+  readonly reserveBreached: boolean;
+  readonly gaps: CoverageGap[];
+  readonly graphqlByNumber: Map<number, Record<string, unknown>>;
+}): boolean {
+  const { cached, rawPulls, allPullsFromCache, reserveBreached, gaps, graphqlByNumber } = params;
+  if (!cached) return false;
+  if (
+    allPullsFromCache &&
+    cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_REVIEW_STATE &&
+    cachedGraphqlMatchesRawPulls(cached, rawPulls)
+  ) {
+    applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);
+    return true;
+  }
+  if (!reserveBreached) return false;
+  carryForwardMatchingPrsOnReserve(cached, rawPulls, gaps, graphqlByNumber);
+  return true;
+}
+
 export async function fetchGatedOpenPrsGraphql(params: {
   readonly client: GitHubEtagClient;
   readonly owner: string;
@@ -253,12 +291,15 @@ export async function fetchGatedOpenPrsGraphql(params: {
   const cache = getClientPrCache(client);
   const cached = cache.get(repoKey);
   if (
-    allPullsFromCache &&
-    cached &&
-    cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_REVIEW_STATE &&
-    cachedGraphqlMatchesRawPulls(cached, rawPulls)
+    tryReusePrGraphqlCache({
+      cached,
+      rawPulls,
+      allPullsFromCache,
+      reserveBreached: client.getReserveBreach?.()?.pool === "graphql",
+      gaps,
+      graphqlByNumber,
+    })
   ) {
-    applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);
     return graphqlByNumber;
   }
 
@@ -281,9 +322,17 @@ export async function fetchGatedOpenPrsGraphql(params: {
         cyclesSinceRefresh: 0,
       });
     }
-  } catch {
-    cache.delete(repoKey);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     graphqlByNumber.clear();
+    if (
+      BUDGET_RESERVE_RE.test(msg) &&
+      cached &&
+      carryForwardMatchingPrsOnReserve(cached, rawPulls, gaps, graphqlByNumber)
+    ) {
+      return graphqlByNumber;
+    }
+    cache.delete(repoKey);
   }
 
   return graphqlByNumber;

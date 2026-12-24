@@ -39,6 +39,7 @@ Pass network bind and display options on the command line (`--host`, `--port`, `
 | `AUTOMATION_CONSOLE_ENABLED` | Initial collection state (`on` or `off`) | `on` |
 | `AUTOMATION_CONSOLE_BUDGET_RESERVE` | Minimum remaining REST/GraphQL quota kept in reserve | `2000` |
 | `AUTOMATION_CONSOLE_RUNNER_BILLING` | Opt into cached `/actions/runs/{id}/timing` GitHub Actions runner-minute telemetry (`on`/`true`/`1` or `off`/`false`/`0`; strictly `$0.00`, LRU-cached per completed run) | `off` |
+| `AUTOMATION_CONSOLE_HIL_ORG` | Comma/space-separated GitHub organizations whose discovered repositories are allowlisted for HIL actions (used only when neither `--hil-repo` nor `--hil-org` is passed on the CLI) | unset |
 | `XDG_STATE_HOME` | Base directory for `automation-console/{etag-cache.json,artifact-cache.jsonl,runner-billing-cache.json,settings.json}` | `~/.local/state` |
 
 ## Token Resolution Order
@@ -53,7 +54,7 @@ Steps 2 to 5 apply only to `github.com` and `*.ghe.com`. For any other host, onl
 
 ## Safe Human-in-the-Loop (HIL) Opt-In
 
-Write endpoints (`POST /api/hil/dispatch` and `POST /api/hil/signal`) fail closed unless repositories are explicitly allowlisted with `--hil-repo <owner/repo>` (repeatable). Every mutation requires same-origin loopback headers plus the per-session `X-Console-Token` from `GET /api/session`.
+Write endpoints (`POST /api/hil/dispatch`, `POST /api/hil/signal`, `POST /api/hil/issue`, `POST /api/hil/rerun-job`, and `POST /api/hil/async-resume`) fail closed unless repositories are explicitly allowlisted with `--hil-repo <owner/repo>` (repeatable) or discovered repositories in an organization are opted in via `--hil-org <org>` (or `AUTOMATION_CONSOLE_HIL_ORG`, used only when neither `--hil-repo` nor `--hil-org` is passed). Every mutation requires same-origin loopback headers plus the per-session `X-Console-Token` from `GET /api/session`.
 
 ## Vendored Contracts
 

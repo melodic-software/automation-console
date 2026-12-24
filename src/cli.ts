@@ -287,6 +287,7 @@ function buildLiveServerSharedOptions(ctx: CliExecutionContext) {
       lifecycleEventsPath: ctx.values["events-file"] || undefined,
       runArtifactsDir: ctx.values["artifacts-dir"] || undefined,
       hilRepos: ctx.values["hil-repo"],
+      hilOrgs: ctx.values["hil-org"],
     }),
   };
 }

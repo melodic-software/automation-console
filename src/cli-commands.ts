@@ -136,6 +136,11 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "Allow HIL dispatch/signal routes for repository (repeatable)",
     "<owner/repo>",
   ),
+  "hil-org": opt(
+    "--hil-org",
+    "Allow HIL routes for all discovered repositories in organization (repeatable)",
+    "<org>",
+  ),
   "runner-billing": opt(
     "--runner-billing",
     "Query cached GitHub Actions /actions/runs/{id}/timing billable runner minutes ($0.00)",
@@ -210,6 +215,7 @@ const LIVE_SERVER_OPTIONS = [
   "events-file",
   "artifacts-dir",
   "hil-repo",
+  "hil-org",
   "runner-billing",
   "actions-budget-usd",
   "org-var-prefix",
@@ -294,6 +300,7 @@ const ENV_HELP_BLOCK = `Environment (used when the matching option is absent; ov
   AUTOMATION_CONSOLE_INTERVAL        Live poll interval in seconds
   AUTOMATION_CONSOLE_BUDGET_RESERVE  Same as --budget-reserve
   AUTOMATION_CONSOLE_RUNNER_BILLING  on or off: query cached GitHub Actions runner minutes timing
+  AUTOMATION_CONSOLE_HIL_ORG         Comma/space-separated orgs for HIL actions (used when --hil-repo/--hil-org are omitted)
 
 Changes made in the live dashboard's collection controls are saved beside the artifact
 cache and override these defaults until "Use configured defaults" is chosen.`;

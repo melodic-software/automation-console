@@ -87,23 +87,24 @@ export const CARDS_CSS = `
     border: var(--border-w) solid var(--border);
     border-radius: var(--radius-md);
     background: var(--surface);
-    overflow: hidden;
   }
   details.calm-details summary {
     padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
     cursor: pointer;
     font-size: var(--text-sm);
     font-weight: var(--fw-medium);
     color: var(--text-secondary);
     list-style: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-3);
+    gap: var(--space-2) var(--space-3);
   }
   details.calm-details summary::-webkit-details-marker { display: none; }
   details.calm-details summary:hover { color: var(--text-primary); background: var(--surface-hover); }
-  details.calm-details[open] summary { border-block-end: var(--border-w) solid var(--border-hairline); }
+  details.calm-details[open] summary { border-radius: var(--radius-md) var(--radius-md) 0 0; border-block-end: var(--border-w) solid var(--border-hairline); }
   .details-body { padding: var(--space-4); }
   .sessions-workspace-root { display: grid; gap: var(--space-4); }
   .group-title { font-size: var(--text-xs); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }

@@ -12,6 +12,7 @@ import { renderBadge } from "./ui-primitives.ts";
 interface InspectorTarget {
   readonly id: string;
   readonly kind: "pr" | "issue" | "incident" | "repo";
+  readonly entityKind?: "issue" | "pr" | undefined;
   readonly eyebrow: string;
   readonly title: string;
   readonly repository: string;
@@ -33,52 +34,63 @@ function supportsInspectorSheet(q: Query): boolean {
   return false;
 }
 
-function resolveInspectorTarget(vm: Model, q: Query): InspectorTarget | null {
-  if (!q.open || !supportsInspectorSheet(q)) return null;
+function resolveIssueTarget(vm: Model, open: string): InspectorTarget | null {
+  const m = /^([^/\s]+\/[^/\s]+)#issue-(\d+)$/u.exec(open);
+  if (!m?.[1] || !m[2]) return null;
+  const repository = m[1];
+  const number = Number.parseInt(m[2], 10);
+  const webBase = (vm.snapshot.collector?.webBaseUrl || "https://github.com").replace(/\/+$/u, "");
+  return {
+    id: open,
+    kind: "issue",
+    entityKind: "issue",
+    eyebrow: `${repository} · Issue #${number}`,
+    title: `Issue #${number}`,
+    repository,
+    number,
+    bullets: ["Not in the current snapshot; live details appear below."],
+    labels: [],
+    externalUrl: sanitizeExternalHref(`${webBase}/${repository}/issues/${number}`),
+    pendingChecks: [],
+  };
+}
 
-  const ny = buildNeedsYouProjection(vm, { repo: "" });
-  const nyMatch = [...ny.actionable, ...ny.drafts].find((item) => item.id === q.open);
-  if (nyMatch) {
-    return {
-      id: nyMatch.id,
-      kind: nyMatch.entityKind,
-      eyebrow: `${nyMatch.repository} · #${nyMatch.number}`,
-      title: nyMatch.title,
-      repository: nyMatch.repository,
-      number: nyMatch.number,
-      bullets: nyMatch.reasons,
-      labels: nyMatch.labels,
-      externalUrl: nyMatch.url,
-      headSha: nyMatch.headSha,
-      pendingChecks: nyMatch.pendingChecks,
-      dossierBranch: nyMatch.dossierBranch,
-      checkpointSummary: nyMatch.checkpointSummary,
-      runId: nyMatch.runId,
-    };
-  }
+function resolvePrTarget(vm: Model, open: string): InspectorTarget | null {
+  const m = /^([^/\s]+\/[^/\s]+)#(\d+)$/u.exec(open);
+  if (!m?.[1] || !m[2]) return null;
+  const repository = m[1];
+  const number = Number.parseInt(m[2], 10);
+  const repoRow = vm.snapshot.status.repositories.find((r) => r.repository === repository);
+  const verdict = repoRow?.verdicts.find((v) => v.number === number);
+  if (!verdict) return null;
+  const ts = repoRow?.prTimestamps?.find((t) => t.number === number);
+  const webBase = (vm.snapshot.collector?.webBaseUrl || "https://github.com").replace(/\/+$/u, "");
+  const bullets =
+    verdict.status === "BLOCKED"
+      ? verdict.reasons
+      : verdict.status === "READY"
+        ? ["All required checks passing"]
+        : verdict.pendingChecks.length > 0
+          ? verdict.pendingChecks.map((c) => `Waiting on ${c}`)
+          : ["Waiting on checks"];
+  return {
+    id: open,
+    kind: "pr",
+    entityKind: "pr",
+    eyebrow: `${repository} · #${number}`,
+    title: ts?.title?.trim() || `Pull request #${number}`,
+    repository,
+    number,
+    bullets,
+    labels: [],
+    externalUrl: sanitizeExternalHref(ts?.url || `${webBase}/${repository}/pull/${number}`),
+    headSha: verdict.headSha,
+    pendingChecks: verdict.status === "WAITING" ? verdict.pendingChecks : [],
+  };
+}
 
-  const inc = buildIncidentsProjection(vm, { repo: "" });
-  const incMatch = [...inc.active, ...inc.recovered].find((item) => item.id === q.open);
-  if (incMatch) {
-    return {
-      id: incMatch.id,
-      kind: "incident",
-      eyebrow: incMatch.number
-        ? `${incMatch.repository || incMatch.shortRepo} · #${incMatch.number}`
-        : incMatch.repository || incMatch.shortRepo,
-      title: incMatch.title,
-      repository: incMatch.repository,
-      number: incMatch.number,
-      bullets: incMatch.reasons,
-      labels: [],
-      externalUrl: incMatch.url,
-      headSha: incMatch.headSha,
-      pendingChecks: [],
-      runId: incMatch.runId,
-    };
-  }
-
-  const repoMatch = vm.snapshot.status.repositories.find((r) => r.repository === q.open);
+function resolveRepoTarget(vm: Model, open: string): InspectorTarget | null {
+  const repoMatch = vm.snapshot.status.repositories.find((r) => r.repository === open);
   if (!repoMatch) return null;
   const webBase = (vm.snapshot.collector?.webBaseUrl || "https://github.com").replace(/\/+$/u, "");
   const bullets = [
@@ -104,6 +116,68 @@ function resolveInspectorTarget(vm: Model, q: Query): InspectorTarget | null {
   };
 }
 
+function resolveNeedsYouTarget(vm: Model, open: string): InspectorTarget | null {
+  const ny = buildNeedsYouProjection(vm, { repo: "" });
+  const nyMatch = [...ny.actionable, ...ny.drafts].find((item) => item.id === open);
+  if (!nyMatch) return null;
+  return {
+    id: nyMatch.id,
+    kind: nyMatch.entityKind,
+    entityKind: nyMatch.entityKind,
+    eyebrow: `${nyMatch.repository} · #${nyMatch.number}`,
+    title: nyMatch.title,
+    repository: nyMatch.repository,
+    number: nyMatch.number,
+    bullets: nyMatch.reasons,
+    labels: nyMatch.labels,
+    externalUrl: nyMatch.url,
+    headSha: nyMatch.headSha,
+    pendingChecks: nyMatch.pendingChecks,
+    dossierBranch: nyMatch.dossierBranch,
+    checkpointSummary: nyMatch.checkpointSummary,
+    runId: nyMatch.runId,
+  };
+}
+
+function resolveIncidentTarget(vm: Model, open: string): InspectorTarget | null {
+  const inc = buildIncidentsProjection(vm, { repo: "" });
+  const incMatch = [...inc.active, ...inc.recovered].find((item) => item.id === open);
+  if (!incMatch) return null;
+  const isIssueIncident =
+    incMatch.kind === "dossier" ||
+    incMatch.kind === "post-merge" ||
+    (incMatch.url ?? "").includes("/issues/");
+  const entityKind = incMatch.number ? (isIssueIncident ? "issue" : "pr") : undefined;
+  return {
+    id: incMatch.id,
+    kind: "incident",
+    entityKind,
+    eyebrow: incMatch.number
+      ? `${incMatch.repository || incMatch.shortRepo} · #${incMatch.number}`
+      : incMatch.repository || incMatch.shortRepo,
+    title: incMatch.title,
+    repository: incMatch.repository,
+    number: incMatch.number,
+    bullets: incMatch.reasons,
+    labels: [],
+    externalUrl: incMatch.url,
+    headSha: incMatch.headSha,
+    pendingChecks: [],
+    runId: incMatch.runId,
+  };
+}
+
+function resolveInspectorTarget(vm: Model, q: Query): InspectorTarget | null {
+  if (!q.open || !supportsInspectorSheet(q)) return null;
+  return (
+    resolveNeedsYouTarget(vm, q.open) ??
+    resolveIncidentTarget(vm, q.open) ??
+    resolveIssueTarget(vm, q.open) ??
+    resolvePrTarget(vm, q.open) ??
+    resolveRepoTarget(vm, q.open)
+  );
+}
+
 function renderRepoActionCards(item: InspectorTarget, q: Query, runInspectBtn: string): string {
   if (!item.repository) {
     return `<section class="insp-card">
@@ -118,22 +192,32 @@ function renderRepoActionCards(item: InspectorTarget, q: Query, runInspectBtn: s
       ? item.labels.map((l) => renderBadge(l, "neutral")).join(" ")
       : '<span class="muted">No labels projected in snapshot.</span>';
   const numAttr = item.number ? ` data-item-number="${item.number}"` : "";
-  return `<section id="workflow-dispatch-root" class="insp-card" data-item-repo="${esc(item.repository)}"${numAttr}>
+  const dataKind = item.entityKind ?? item.kind;
+  const createIssueBtn =
+    item.kind === "repo"
+      ? `<button type="button" class="btn btn-secondary btn-sm" data-new-issue-trigger data-issue-repo="${esc(item.repository)}">+ New issue</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-browse-issues-trigger data-issue-repo="${esc(item.repository)}">Browse issues</button>`
+      : "";
+  return `<section id="workflow-dispatch-root" class="insp-card" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${dataKind}">
       <span class="insp-label">GitHub Actions workflow</span>
       <p class="insp-explain">Directly triggers a repository workflow run via GitHub Actions workflow dispatch. Distinct from applying GitHub labels.</p>
       <div class="flex-row">
-        <a class="btn btn-secondary btn-sm" href="${liveControlsHref}">${renderIcon("play", { size: 14 })} Trigger workflow…</a>
+        <button type="button" id="workflow-picker-trigger" class="btn btn-secondary btn-sm" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${dataKind}">${renderIcon("play", { size: 14 })} Trigger workflow…</button>
+        <a class="btn btn-ghost btn-sm" href="${liveControlsHref}">Live controls</a>
         ${runInspectBtn}
       </div>
+      <div id="workflow-picker-panel" class="ac-wf-panel" hidden></div>
     </section>
 
     <section class="insp-card">
       <span class="insp-label">GitHub labels</span>
       <p class="insp-explain">Command labels trigger event-driven automation when applied; human-gate labels pause autonomous merges until you approve.</p>
-      <div class="badge-strip">${labelChipsHtml}</div>
+      <div id="inspector-label-strip" class="badge-strip">${labelChipsHtml}</div>
       <div class="flex-row">
-        <button type="button" id="label-picker-trigger" class="btn btn-secondary btn-sm" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr}>${renderIcon("tag", { size: 14 })} Manage labels…</button>
+        <button type="button" id="label-picker-trigger" class="btn btn-secondary btn-sm" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${dataKind}">${renderIcon("tag", { size: 14 })} Manage labels…</button>
+        ${createIssueBtn}
       </div>
+      <div id="label-picker-panel" class="ac-label-picker" hidden></div>
     </section>`;
 }
 
@@ -169,7 +253,9 @@ export function renderInspectorSheet(vm: Model, q: Query): string {
         <ul class="bullet-list">${bulletsHtml}</ul>
       </section>
 
-      <section id="inspector-actions-root" class="insp-card" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr}>
+      <div id="entity-live-root" class="stack-sm" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${item.entityKind ?? item.kind}"></div>
+
+      <section id="inspector-actions-root" class="insp-card" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr} data-item-title="${esc(item.title)}" data-item-url="${esc(item.externalUrl ?? "")}">
         <span class="insp-label">Local terminal</span>
         <p class="insp-explain">Starts an interactive local CLI terminal inside the Sessions workspace for this item.</p>
         <div class="flex-row">

@@ -26,6 +26,10 @@ export const OVERLAYS_CSS = `
   .pop-title { font-size: var(--text-base); font-weight: var(--fw-semibold); color: var(--text-primary); }
   .pop-section { display: grid; gap: var(--space-2); }
   .pop-label { font-size: var(--text-xs); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+  #customize-popover .chip-group { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-1); }
+  #customize-popover .chip { justify-content: center; padding-inline: var(--space-1); min-width: 0; }
+  #live-popover .pop-action-row { display: grid; gap: var(--space-2); }
+  #live-popover form .btn { width: 100%; }
   .pop-divider { height: 1px; background: var(--border-hairline); }
   .status-kv { display: grid; gap: var(--space-2); font-size: var(--text-xs); }
   .status-kv-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
@@ -201,18 +205,29 @@ export const OVERLAYS_CSS = `
   .inspector-summary dt { font-size: var(--text-xs); color: var(--text-muted); }
   .inspector-summary dd { font-size: var(--text-sm); font-weight: var(--fw-semibold); overflow-wrap: break-word; min-width: 0; }
   .drawer-toolbar { padding: var(--space-3) var(--space-5); border-block-end: var(--border-w) solid var(--border); background: var(--surface-elevated); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-  .drawer-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4) var(--space-5); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; }
-  .drawer-body pre { overflow-x: auto; max-width: 100%; }
+  .drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-4) var(--space-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .drawer-body > * { flex: 0 0 auto; min-width: 0; }
+  .drawer-body pre:not(.tx-line) { overflow-x: auto; max-width: 100%; }
   .tx-line {
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
     border: var(--border-w) solid var(--border);
     background: var(--surface-elevated);
-    font: var(--fw-regular) 0.8rem/1.48 var(--font-mono);
+    font: var(--fw-regular) 0.8rem/1.5 var(--font-mono);
     font-variant-numeric: slashed-zero tabular-nums;
     font-variant-ligatures: none;
     white-space: pre-wrap;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+    overflow: visible;
   }
   .tx-tool { border-color: var(--accent-ring); }
   .tx-error { border-color: var(--tone-danger); background: var(--tone-danger-bg); }

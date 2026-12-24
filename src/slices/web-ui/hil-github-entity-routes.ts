@@ -3,21 +3,35 @@ import type http from "node:http";
 import { errorMessage } from "../../shared/guards.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { AuditLogger } from "./audit-log.ts";
-import { type HilRouteOptions, isValidRepositoryName, resolveHilAccess } from "./hil-validators.ts";
-import { isBlockedRerunJobName } from "./hil-workflow-schema.ts";
+import {
+  type HilRouteOptions,
+  isValidRepositoryName,
+  resolveHilAccess,
+  resolveLabelPoliciesForRepo,
+} from "./hil-validators.ts";
 import type { createRequestResponder } from "./http-errors.ts";
 import { isSameOriginRequest } from "./loopback-security.ts";
 import {
-  buildAsyncResumeComment,
   defaultExecGh,
-  executeAsyncResumeComment,
-  executeJobRerun,
   fetchGitHubEntityViaGh,
-  fetchGitHubJobViaGh,
   type HilEntityClient,
   resolveRepoInventoryData,
 } from "./terminal/github-entity-fetch.ts";
-import { parseVerifiedAction, tryRecordAudit } from "./terminal/hil-entity-auth.ts";
+import {
+  parseVerifiedAction,
+  rejectProtectedRerun,
+  resolveAuthoritativeJob,
+  runAuditedMutation,
+  tryRecordAudit,
+} from "./terminal/hil-entity-auth.ts";
+import {
+  buildAsyncResumeComment,
+  executeAsyncResumeComment,
+  executeCreateGitHubIssue,
+  executeJobRerun,
+  fetchGitHubIssuesListViaGh,
+  sanitizeIssueLabels,
+} from "./terminal/hil-issue-actions.ts";
 
 export type { HilEntityClient };
 
@@ -48,6 +62,8 @@ function isHilEntityRoutePath(pathname: string): boolean {
     pathname.startsWith("/api/inventory/") ||
     pathname === "/api/entity/pr" ||
     pathname === "/api/entity/issue" ||
+    pathname === "/api/entity/issues" ||
+    pathname === "/api/hil/issue" ||
     pathname === "/api/hil/rerun-job" ||
     pathname === "/api/hil/async-resume"
   );
@@ -55,12 +71,18 @@ function isHilEntityRoutePath(pathname: string): boolean {
 
 /** Return allowed HTTP methods for an entity/action pathname, or null if unmatched. */
 export function resolveHilEntityAllowedMethods(pathname: string): string | null {
-  if (pathname === "/api/hil/rerun-job" || pathname === "/api/hil/async-resume") return "POST";
+  if (
+    pathname === "/api/hil/issue" ||
+    pathname === "/api/hil/rerun-job" ||
+    pathname === "/api/hil/async-resume"
+  ) {
+    return "POST";
+  }
   return isHilEntityRoutePath(pathname) ? "GET, HEAD" : null;
 }
 
 function ensureAllowlistedRepo(ctx: HilEntityRouteContext, repo: string): boolean {
-  if (resolveHilAccess(ctx.hil).allowedRepos.includes(repo)) return true;
+  if (resolveHilAccess(ctx.hil).isRepoAllowed(repo)) return true;
   ctx.responder.sendError(403, "FORBIDDEN_POLICY", "Repository is not in the --hil-repo allowlist");
   return false;
 }
@@ -117,115 +139,6 @@ async function handleEntityGet(
   ctx.responder.sendJson(200, { schemaVersion: 1, entity });
 }
 
-interface VerifiedJobMeta {
-  readonly name: string;
-  readonly workflowName?: string | undefined;
-  readonly workflowPath: string;
-  readonly runJobNames?: readonly string[] | undefined;
-}
-
-function sendAuditDenied(
-  ctx: HilEntityRouteContext,
-  status: 403 | 502,
-  code: "FORBIDDEN_POLICY" | "UPSTREAM_FAILED",
-  info: {
-    readonly repository: string;
-    readonly jobId: number;
-    readonly reason: string;
-    readonly message: string;
-    readonly details?: Record<string, unknown> | undefined;
-  },
-): void {
-  tryRecordAudit(ctx.auditLog, {
-    action: "hil.rerun-job",
-    outcome: "denied",
-    repository: info.repository,
-    target: `job:${info.jobId}`,
-    reason: info.reason,
-    ...(info.details ? { details: info.details } : {}),
-  });
-  ctx.responder.sendError(status, code, info.message);
-}
-
-async function resolveAuthoritativeJob(
-  ctx: HilEntityRouteContext,
-  repository: string,
-  jobId: number,
-  execImpl: typeof defaultExecGh,
-): Promise<VerifiedJobMeta | null> {
-  try {
-    const resolved = ctx.entityClient?.fetchJobDetails
-      ? await ctx.entityClient.fetchJobDetails(repository, jobId)
-      : await fetchGitHubJobViaGh(repository, jobId, execImpl);
-    const name = resolved.name.trim();
-    const workflowPath = resolved.workflowPath?.trim() ?? "";
-    if (!name || !workflowPath) {
-      sendAuditDenied(ctx, 403, "FORBIDDEN_POLICY", {
-        repository,
-        jobId,
-        reason: "missing-authoritative-job-metadata",
-        message: `Refused to rerun unverified job ${jobId}`,
-      });
-      return null;
-    }
-    return { ...resolved, name, workflowPath };
-  } catch (err) {
-    sendAuditDenied(ctx, 502, "UPSTREAM_FAILED", {
-      repository,
-      jobId,
-      reason: "authoritative-job-lookup-failed",
-      message: `Failed to verify job ${jobId} metadata`,
-      details: { error: errorMessage(err) },
-    });
-    return null;
-  }
-}
-
-function rejectProtectedRerun(
-  ctx: HilEntityRouteContext,
-  repository: string,
-  jobId: number,
-  resolved: VerifiedJobMeta,
-  clientJobName: string,
-): boolean {
-  const names = [
-    resolved.name,
-    resolved.workflowName ?? "",
-    resolved.workflowPath,
-    clientJobName,
-    ...(resolved.runJobNames ?? []),
-  ];
-  const matched = names.find((c) => c && isBlockedRerunJobName(c));
-  if (!matched) return false;
-  sendAuditDenied(ctx, 403, "FORBIDDEN_POLICY", {
-    repository,
-    jobId,
-    reason: "blocked-deploy-or-release-job",
-    message: `Refused to rerun protected job "${resolved.name}"`,
-    details: {
-      jobName: resolved.name,
-      matchedName: matched,
-      workflowPath: resolved.workflowPath,
-      ...(resolved.workflowName ? { workflowName: resolved.workflowName } : {}),
-    },
-  });
-  return true;
-}
-
-async function runAuditedMutation(
-  ctx: HilEntityRouteContext,
-  meta: Omit<Parameters<AuditLogger["record"]>[0], "outcome" | "reason">,
-  fn: () => Promise<void>,
-): Promise<void> {
-  try {
-    await fn();
-  } catch (err) {
-    tryRecordAudit(ctx.auditLog, { ...meta, outcome: "failed", reason: errorMessage(err) });
-    throw err;
-  }
-  tryRecordAudit(ctx.auditLog, { ...meta, outcome: "allowed" });
-}
-
 async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
   const req = await parseVerifiedAction(ctx, "dispatch", "hil.rerun-job");
   if (!req) return;
@@ -251,7 +164,7 @@ async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
     },
     () =>
       executeJobRerun({
-        entityClient: ctx.entityClient,
+        rerunJob: ctx.entityClient?.rerunJob,
         execImpl,
         repository,
         jobId,
@@ -306,7 +219,7 @@ async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> 
     },
     () =>
       executeAsyncResumeComment({
-        entityClient: ctx.entityClient,
+        postAsyncResume: ctx.entityClient?.postAsyncResume,
         execImpl: ctx.hil?.execFileImpl ?? defaultExecGh,
         repository,
         targetKind,
@@ -326,6 +239,94 @@ async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> 
   });
 }
 
+async function handleIssuesListGet(ctx: HilEntityRouteContext): Promise<void> {
+  const repo = (ctx.url.searchParams.get("repo") ?? "").trim();
+  const rawState = (ctx.url.searchParams.get("state") ?? "open").trim().toLowerCase();
+  const state = rawState === "closed" || rawState === "all" ? rawState : "open";
+  if (!isValidRepositoryName(repo)) {
+    ctx.responder.sendError(400, "BAD_REQUEST", "Valid repo required");
+    return;
+  }
+  if (!ensureAllowlistedRepo(ctx, repo)) return;
+  const issues = ctx.entityClient?.fetchIssuesList
+    ? await ctx.entityClient.fetchIssuesList(repo, state)
+    : await fetchGitHubIssuesListViaGh(repo, state, ctx.hil?.execFileImpl ?? defaultExecGh);
+  ctx.responder.sendJson(200, { schemaVersion: 1, repository: repo, state, issues });
+}
+
+const MAX_ISSUE_BODY_CHARS = 16_000;
+const MAX_ISSUE_REQUEST_BYTES = 128 * 1024;
+
+function findDisallowedIssueLabel(
+  ctx: HilEntityRouteContext,
+  repository: string,
+  labels: readonly string[],
+): string | null {
+  if (labels.length === 0) return null;
+  const policies = resolveLabelPoliciesForRepo(repository, ctx.hil, ctx.getRepoConventions());
+  const byName = new Map(policies.map((p) => [p.name, p]));
+  for (const label of labels) {
+    const policy = byName.get(label);
+    if (!policy?.allowedTargets.includes("issue")) return label;
+  }
+  return null;
+}
+
+async function handleCreateIssuePost(ctx: HilEntityRouteContext): Promise<void> {
+  const req = await parseVerifiedAction(ctx, "signal", "hil.create-issue", MAX_ISSUE_REQUEST_BYTES);
+  if (!req) return;
+  const { repository, body } = req;
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const description = typeof body.body === "string" ? body.body.trim() : "";
+  if (description.length > MAX_ISSUE_BODY_CHARS) {
+    ctx.responder.sendError(
+      400,
+      "BAD_REQUEST",
+      `Description must be ${MAX_ISSUE_BODY_CHARS} characters or fewer`,
+    );
+    return;
+  }
+  const labels = sanitizeIssueLabels(body.labels);
+  if (!title || title.length > 256 || labels === null) {
+    ctx.responder.sendError(400, "BAD_REQUEST", "Title (1-256 chars) and valid labels[] required");
+    return;
+  }
+  const disallowed = findDisallowedIssueLabel(ctx, repository, labels);
+  if (disallowed !== null) {
+    tryRecordAudit(ctx.auditLog, {
+      action: "hil.create-issue",
+      outcome: "denied",
+      repository,
+      target: "issue:new",
+      reason: `Disallowed issue label: ${disallowed}`,
+      details: { title, labels },
+    });
+    ctx.responder.sendError(
+      400,
+      "BAD_REQUEST",
+      `Label "${disallowed}" is not allowed for issue creation by HIL label policy`,
+    );
+    return;
+  }
+  let created: Awaited<ReturnType<typeof executeCreateGitHubIssue>> | null = null;
+  await runAuditedMutation(
+    ctx,
+    { action: "hil.create-issue", repository, target: "issue:new", details: { title, labels } },
+    async () => {
+      created = ctx.entityClient?.createIssue
+        ? await ctx.entityClient.createIssue({ repository, title, body: description, labels })
+        : await executeCreateGitHubIssue({
+            execImpl: ctx.hil?.execFileImpl ?? defaultExecGh,
+            repository,
+            title,
+            body: description,
+            labels,
+          });
+    },
+  );
+  ctx.responder.sendJson(201, { schemaVersion: 1, ok: true, issue: created });
+}
+
 function dispatchEntityGet(
   ctx: HilEntityRouteContext,
   pathname: string,
@@ -339,6 +340,7 @@ function dispatchEntityGet(
   if (invMatch?.[1]) run(handleInventoryGet(ctx, invMatch[1]));
   else if (pathname === "/api/entity/pr") run(handleEntityGet(ctx, "pull_request"));
   else if (pathname === "/api/entity/issue") run(handleEntityGet(ctx, "issue"));
+  else if (pathname === "/api/entity/issues") run(handleIssuesListGet(ctx));
   else ctx.responder.sendError(400, "BAD_REQUEST", "Repository required for /api/inventory/:repo");
 }
 
@@ -361,7 +363,8 @@ export function handleHilEntityRoute(ctx: HilEntityRouteContext): boolean {
     dispatchEntityGet(ctx, pathname, run);
     return true;
   }
-  if (ctx.method === "POST" && pathname === "/api/hil/rerun-job") run(handleRerunJobPost(ctx));
+  if (ctx.method === "POST" && pathname === "/api/hil/issue") run(handleCreateIssuePost(ctx));
+  else if (ctx.method === "POST" && pathname === "/api/hil/rerun-job") run(handleRerunJobPost(ctx));
   else if (ctx.method === "POST" && pathname === "/api/hil/async-resume") {
     run(handleAsyncResumePost(ctx));
   }

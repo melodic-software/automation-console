@@ -27,7 +27,7 @@ export interface HostSystemdCollectorOptions {
 /** Default allowlisted user-level systemd units probed when none are explicitly configured. */
 export const DEFAULT_SYSTEMD_UNITS: readonly string[] = Object.freeze([
   "automation-console.service",
-  "automation-console.timer",
+  "automation-console-refresh.timer",
 ]);
 
 const SYSTEMD_UNIT_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9@._-]{0,127}\.(?:service|timer)$/u;
@@ -174,6 +174,7 @@ export function createHostSystemdCollector(
   options: HostSystemdCollectorOptions = {},
 ): DataSourceCollector<HostSystemdSnapshot> {
   const requested = options.units ?? DEFAULT_SYSTEMD_UNITS;
+  const usingDefaults = options.units === undefined;
   const validUnits = [...new Set(requested.map((u) => u.trim()).filter(isAllowlistedSystemdUnit))];
   const allowlist = new Set(validUnits);
   const timeoutMs = Math.max(250, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
@@ -199,7 +200,10 @@ export function createHostSystemdCollector(
         timeout: timeoutMs,
         maxBuffer: MAX_OUTPUT_BYTES,
       });
-      const units = parseSystemctlShowOutput(stdout, allowlist);
+      const parsedUnits = parseSystemctlShowOutput(stdout, allowlist);
+      const loadedUnits = parsedUnits.filter((u) => u.loadState !== "not-found");
+      const units =
+        usingDefaults && loadedUnits.length > 0 ? Object.freeze(loadedUnits) : parsedUnits;
       const snapshot: HostSystemdSnapshot = Object.freeze({
         available: true,
         observedAt: ctx.observedAt,

@@ -195,7 +195,8 @@ function renderRunFetchOutcome(res, data, mode, tail, body) {
     return;
   }
   currentLines = extractTranscriptLines(data);
-  const badges = [`${currentLines.length} lines`, sourceChip];
+  const lineCountLabel = `${currentLines.length} ${currentLines.length === 1 ? "line" : "lines"}`;
+  const badges = [lineCountLabel, sourceChip];
   if (data?.truncated) badges.push(tail ? "Showing tail (truncated)" : "Showing head (truncated)");
   renderMetaBadges(badges);
   setHidden("inspector-load-head-btn", !(data?.truncated && tail));

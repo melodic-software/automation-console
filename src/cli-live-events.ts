@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
+import process from "node:process";
 
 import type { LifecycleEventStatus, LifecycleEventType } from "./shared/contracts/index.ts";
 import { compactObject, trimTrailingSlashes } from "./shared/guards.ts";
@@ -15,6 +16,7 @@ export interface LiveServerExtensionInputs {
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hilRepos?: readonly string[] | undefined;
+  readonly hilOrgs?: readonly string[] | undefined;
   readonly failoverWorkflow?: string | undefined;
   readonly failoverRepository?: string | undefined;
   readonly failoverTargetTiers?: readonly string[] | undefined;
@@ -29,14 +31,27 @@ export interface LiveServerExtensions {
   readonly hil?: HilRouteOptions | undefined;
 }
 
+function resolveHilOrgs(
+  repos: readonly string[],
+  rawOrgs: readonly string[] | undefined,
+): readonly string[] {
+  const cliOrgs = (rawOrgs ?? []).map((o) => o.trim()).filter(Boolean);
+  if (repos.length > 0 || cliOrgs.length > 0) return [...new Set(cliOrgs)];
+  const envOrgs = (process.env.AUTOMATION_CONSOLE_HIL_ORG ?? "")
+    .split(/[\s,]+/u)
+    .map((o) => o.trim())
+    .filter(Boolean);
+  return [...new Set(envOrgs)];
+}
+
 export function buildLiveServerExtensions(inputs: LiveServerExtensionInputs): LiveServerExtensions {
-  const repos = (inputs.hilRepos ?? [])
-    .map((repo) => repo.trim())
-    .filter((repo) => repo.length > 0);
+  const repos = (inputs.hilRepos ?? []).map((repo) => repo.trim()).filter(Boolean);
+  const orgs = resolveHilOrgs(repos, inputs.hilOrgs);
   const hil: HilRouteOptions | undefined =
-    repos.length > 0
+    repos.length > 0 || orgs.length > 0
       ? {
           allowedRepositories: repos,
+          ...(orgs.length > 0 ? { allowedOrgs: orgs } : {}),
           ...compactObject({
             failoverWorkflow: inputs.failoverWorkflow || undefined,
             failoverRepository: inputs.failoverRepository || undefined,

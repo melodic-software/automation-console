@@ -363,12 +363,16 @@ export function renderNeedsYouView(vm: Model, q: Query): string {
         <h1>Needs You</h1>
         <p class="muted">${pluralize(proj.counts.actionable, "actionable item")} across ${esc(scopeLabel)} · Observed ${observed}</p>
       </div>
-      <div class="popover-anchor">
-        <button type="button" id="open-coverage-btn" class="btn btn-secondary btn-sm" data-popover-trigger="coverage-popover" aria-expanded="false" aria-controls="coverage-popover">
-          ${renderIcon("radar", { size: 14 })}
-          <span>Signal coverage (${proj.activeSignals.length} active)</span>
-        </button>
-        ${renderCoveragePopover(proj)}
+      <div class="flex-row">
+        <button type="button" id="new-issue-btn" class="btn btn-primary btn-sm" data-new-issue-trigger data-issue-repo="${esc(q.repo)}">+ New issue</button>
+        <button type="button" id="browse-issues-btn" class="btn btn-secondary btn-sm" data-browse-issues-trigger data-issue-repo="${esc(q.repo)}">Browse issues</button>
+        <div class="popover-anchor">
+          <button type="button" id="open-coverage-btn" class="btn btn-secondary btn-sm" data-popover-trigger="coverage-popover" aria-expanded="false" aria-controls="coverage-popover">
+            ${renderIcon("radar", { size: 14 })}
+            <span>Signal coverage (${proj.activeSignals.length} active)</span>
+          </button>
+          ${renderCoveragePopover(proj)}
+        </div>
       </div>
     </div>
     ${renderSummaryCards(q, proj, facet)}

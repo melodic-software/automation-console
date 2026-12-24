@@ -236,7 +236,7 @@ export const SHELL_CSS = `
     min-height: 2.15rem;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: var(--space-2);
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius-sm);
@@ -247,9 +247,12 @@ export const SHELL_CSS = `
     font-weight: var(--fw-medium);
     cursor: pointer;
     text-align: start;
+    text-decoration: none;
   }
-  .footer-btn:hover { background: var(--surface-hover); color: var(--text-primary); border-color: var(--border-hairline); }
+  .footer-btn:hover { background: var(--surface-hover); color: var(--text-primary); border-color: var(--border-hairline); text-decoration: none; }
   .footer-btn-left { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+  .footer-icon-slot { width: 1rem; height: 1rem; display: inline-grid; place-items: center; flex: none; }
+  .rail-summary { display: block; padding: var(--space-1) var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
 
   .main-wrap { display: flex; flex-direction: column; min-width: 0; }
   .workspace-split { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
@@ -308,7 +311,7 @@ export const SHELL_CSS = `
   .insp-label { font-size: var(--text-xs); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
   .insp-explain { font-size: var(--text-xs); color: var(--text-muted); line-height: 1.45; }
   .bullet-list { padding-inline-start: var(--space-4); list-style: disc; display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--text-secondary); }
-  @media (max-width: 79.99rem) {
+  @media (max-width: 96rem) {
     .workspace-split.inspector-open { grid-template-columns: minmax(0, 1fr); }
     .inspector-sheet {
       position: fixed;
@@ -332,7 +335,8 @@ export const SHELL_CSS = `
     font-size: var(--text-sm);
     color: var(--text-muted);
   }
-  .footer-links { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+  .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
+  .footer-links > a, .footer-links > button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 2rem; padding-block: 0; font-size: var(--text-sm); line-height: 1.25; }
 
   @media (max-width: 60rem) {
     .shell { grid-template-columns: minmax(0, 1fr); }

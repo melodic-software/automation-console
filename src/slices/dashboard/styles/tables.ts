@@ -9,9 +9,9 @@ export const TABLES_CSS = `
     min-width: 0;
   }
   .filter-bar .search, .filters .search {
-    flex: 1 1 13rem;
-    min-width: 11rem;
-    max-width: 20rem;
+    flex: 1 1 18rem;
+    min-width: 12rem;
+    max-width: 28rem;
   }
   .filter-actions {
     display: inline-flex;
@@ -100,6 +100,12 @@ export const TABLES_CSS = `
     white-space: nowrap;
     font-variant-numeric: tabular-nums lining-nums;
   }
+  .matrix.counts th, .matrix.counts td {
+    padding: var(--row-py) var(--space-2);
+  }
+  .matrix.counts th:first-child, .matrix.counts td:first-child { padding-inline-start: var(--space-3); }
+  .matrix.counts th:last-child, .matrix.counts td:last-child { padding-inline-end: var(--space-3); }
+  .matrix.counts td[data-label="Notes"] { min-width: 7.5rem; white-space: normal; }
   .repo-cell {
     white-space: nowrap;
     font-weight: var(--fw-medium);

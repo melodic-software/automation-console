@@ -12,6 +12,7 @@ import type { HilExecFileImpl, HilExecFileResult, HilMutationClient } from "./hi
 export type { HilExecFileImpl, HilExecFileResult };
 
 const REPOSITORY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
+const ORG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$/u;
 const GIT_REF_PATTERN = /^(?:refs\/heads\/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
 const WORKFLOW_FILE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}\.ya?ml$/iu;
 
@@ -89,6 +90,8 @@ export interface HilRouteOptions {
   readonly allowDispatch?: boolean | undefined;
   readonly allowSignal?: boolean | undefined;
   readonly allowedRepositories?: readonly string[] | undefined;
+  readonly allowedOrgs?: readonly string[] | undefined;
+  readonly getDiscoveredRepositories?: (() => readonly string[]) | undefined;
   readonly allowedWorkflows?: readonly string[] | undefined;
   readonly failoverWorkflow?: string | undefined;
   readonly failoverRepository?: string | undefined;
@@ -219,13 +222,39 @@ function collectAllowedLabelsUnion(
   return [...unionLabels];
 }
 
+function isValidOrgName(value: unknown): value is string {
+  return typeof value === "string" && ORG_PATTERN.test(value) && !value.includes("..");
+}
+
+function collectAllowedRepos(
+  hil: HilRouteOptions | undefined,
+  orgSet: ReadonlySet<string>,
+): Set<string> {
+  const repoSet = new Set<string>((hil?.allowedRepositories ?? []).filter(isValidRepositoryName));
+  if (orgSet.size === 0) return repoSet;
+  for (const candidate of hil?.getDiscoveredRepositories?.() ?? []) {
+    if (!isValidRepositoryName(candidate)) continue;
+    const owner = candidate.split("/")[0]?.toLowerCase() ?? "";
+    if (orgSet.has(owner)) repoSet.add(candidate);
+  }
+  return repoSet;
+}
+
 export function resolveHilAccess(hil: HilRouteOptions | undefined) {
-  const allowedRepos = (hil?.allowedRepositories ?? []).filter(isValidRepositoryName);
-  const enabled = (hil?.enabled ?? true) && allowedRepos.length > 0;
+  const allowedOrgs = [
+    ...new Set((hil?.allowedOrgs ?? []).map((o) => o.trim()).filter(isValidOrgName)),
+  ];
+  const orgSet = new Set(allowedOrgs.map((o) => o.toLowerCase()));
+  const repoSet = collectAllowedRepos(hil, orgSet);
+  const allowedRepos = [...repoSet].sort((a, b) => a.localeCompare(b));
+  const enabled = (hil?.enabled ?? true) && (allowedRepos.length > 0 || allowedOrgs.length > 0);
+  const isRepoAllowed = (repo: string): boolean => isValidRepositoryName(repo) && repoSet.has(repo);
   return {
     dispatch: enabled && (hil?.allowDispatch ?? true),
     signal: enabled && (hil?.allowSignal ?? true),
     allowedRepos,
+    allowedOrgs,
+    isRepoAllowed,
   };
 }
 

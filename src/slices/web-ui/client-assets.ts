@@ -46,7 +46,11 @@ const ALLOWED_CLIENT_MODULES: ReadonlySet<string> = new Set([
 const ALLOWED_TS_CLIENT_MODULES: ReadonlyMap<string, string> = new Map([
   ["terminal-workspace.js", "terminal-workspace.ts"],
 ]);
-const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set(["terminal-workspace-helpers.js"]);
+const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set([
+  "terminal-workspace-helpers.js",
+  "entity-inspector.js",
+  "entity-issue-modals.js",
+]);
 
 const ALLOWED_VENDOR_ASSETS: ReadonlyMap<string, string> = new Map([
   ["xterm.min.css", CSS_TYPE],

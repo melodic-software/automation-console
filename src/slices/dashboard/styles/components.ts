@@ -1,6 +1,6 @@
 export const COMPONENTS_CSS = `
 @layer components {
-  .prose, .empty-state, .intro p, .note, .section-note { max-width: 70ch; }
+  .prose, .empty-state, .intro p, .note, .section-note { max-width: 70ch; overflow-wrap: anywhere; }
   .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-width: 0; }
   .flex-row, .actions, .badge-strip, .chip-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
   .flex-grow { flex: 1; min-width: 0; }
@@ -194,7 +194,7 @@ export const COMPONENTS_CSS = `
   .chip:hover { border-color: var(--accent); color: var(--text-primary); }
   .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); font-weight: var(--fw-semibold); }
 
-  .warning, .empty-state { padding: var(--space-4); border: var(--border-w) solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--highlight-inset); }
+  .warning, .empty-state { padding: var(--space-4); border: var(--border-w) solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--highlight-inset); overflow-wrap: anywhere; min-width: 0; }
   .warning { border-color: var(--tone-danger); background: var(--tone-danger-bg); }
   .warning-partial { border-color: var(--tone-warn); background: var(--tone-warn-bg); }
   .collection-banner {
@@ -205,6 +205,8 @@ export const COMPONENTS_CSS = `
     padding: var(--space-3) clamp(var(--space-4), 2.4vw, 2.25rem);
     background: var(--tone-warn-bg);
     border-block: var(--border-w) solid var(--tone-warn);
+    overflow-wrap: anywhere;
+    max-width: 100%;
   }
   .collection-banner[data-collection="budget-reserve"] { background: var(--tone-danger-bg); border-color: var(--tone-danger); }
 
