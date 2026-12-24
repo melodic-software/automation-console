@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
+import { parseJsonFileText } from "../../../shared/guards.ts";
+
 /** Raw parsed fields from a single plugin-profile YAML file. */
 export interface ParsedPluginProfileYaml {
   readonly description: string | null;
@@ -187,7 +189,10 @@ export function mergeTrustedSettingsWithPlugins(
   overrides: Record<string, boolean>,
   trustedIds: ReadonlySet<string>,
 ): Record<string, unknown> {
-  const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as unknown;
+  const raw = parseJsonFileText(
+    `trusted settings file ${settingsPath}`,
+    readFileSync(settingsPath, "utf8"),
+  );
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`Trusted settings file must be a JSON object: ${settingsPath}`);
   }

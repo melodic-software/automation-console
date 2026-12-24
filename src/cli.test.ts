@@ -353,7 +353,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
 
     await assert.rejects(
       () => runCli(["dashboard", "--input", path.join(dir, "missing.json")]),
-      /input file not found/u,
+      /input file not found: .+ Fix: .+ Not a fix: /u,
     );
 
     const badArrayPath = path.join(dir, "bad-array.json");

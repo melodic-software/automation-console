@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { errorMessage } from "../../shared/guards.ts";
 import { createAuditLogger } from "./audit-log.ts";
 import { REDACTED_VALUE } from "./secret-scrub.ts";
 import { createHarnessRegistry, validateHarnessOptions } from "./terminal/harnesses.ts";
@@ -22,6 +23,7 @@ import {
   parsePluginProfileYaml,
   translatePluginProfileToClaudeArgs,
 } from "./terminal/plugin-profiles.ts";
+import { mergeTrustedSettingsWithPlugins } from "./terminal/plugin-profiles-yaml.ts";
 import { createTerminalProfileProvider, stripJsonc } from "./terminal/terminal-profile.ts";
 import {
   capturePaneText,
@@ -488,6 +490,23 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a broken trusted settings file is reported by path and position without quoting it", (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ac-broken-settings-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "settings.json");
+  writeFileSync(file, '{"env": {"TOKEN": "zq81-secret"},\n}');
+  assert.throws(
+    () => mergeTrustedSettingsWithPlugins(file, {}, new Set()),
+    (error: unknown) => {
+      const message = errorMessage(error);
+      const start = `trusted settings file ${file} is not valid JSON at line 2 column 1. Fix: `;
+      assert.ok(message.startsWith(start), message);
+      assert.doesNotMatch(message, /zq81/u);
+      return true;
+    },
+  );
 });
 
 test("harness argv guards leading dashes, sanitizeSessionCwd blocks #, and sanitizeChildEnv strips console tokens", () => {

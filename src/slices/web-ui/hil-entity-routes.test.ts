@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { errorMessage } from "../../shared/guards.ts";
 import { initTerminalWorkspace } from "./client/terminal-workspace.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import {
@@ -448,4 +449,19 @@ test("fetchGitHubEntityViaGh derives non-null workStatus from live gh labels", a
 
 test("terminal-workspace client exports initTerminalWorkspace cleanly", () => {
   assert.equal(typeof initTerminalWorkspace, "function");
+});
+
+test("fetchGitHubJobViaGh never quotes output that is not JSON", async () => {
+  await assert.rejects(
+    fetchGitHubJobViaGh("acme/web", 7, async () => ({ stdout: "zq81-private-output" })),
+    (error: unknown) => {
+      const message = errorMessage(error);
+      assert.match(
+        message,
+        /^the output of gh api \/repos\/acme\/web\/\S+ is not valid JSON\. Fix: .+ Not a fix: /u,
+      );
+      assert.doesNotMatch(message, /zq81/u);
+      return true;
+    },
+  );
 });

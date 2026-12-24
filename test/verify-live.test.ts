@@ -393,9 +393,11 @@ test("validateStateJson and validateBottlenecksJson enforce contracts and list p
     ),
   );
 
-  const invalidJson = validateStateJson(probe("{not-json"));
+  const invalidJson = validateStateJson(probe("zq81-private-body"));
   assert.equal(invalidJson.ok, false);
-  assert.ok(invalidJson.errors.some((e) => e.includes("invalid JSON")));
+  const [notJson = ""] = invalidJson.errors;
+  assert.match(notJson, /^the reply is not valid JSON\. Fix: .+ Not a fix: /u);
+  assert.doesNotMatch(notJson, /zq81/u);
 
   for (const nonObjectBody of ["null", "[]", "42"]) {
     const stateNonObj = validateStateJson(probe(nonObjectBody));
