@@ -112,13 +112,14 @@ test("plugin-profiles discovers 3-level YAML cascade, protects always-on, and tr
         "\n",
       ),
     );
+    writeFileSync(path.join(userDir, "build.yaml"), ["remove:", "  - review@org"].join("\n"));
     writeFileSync(
       path.join(repoProfiles, "build.yaml"),
       [
         "always_on: false",
         "remove:",
         "  - guardrails@org",
-        "  - review@org",
+        "  - testing@org",
         "plugins:",
         "  - docs@org",
       ].join("\n"),
@@ -376,15 +377,29 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
       ["always_on: false", "plugins:", "  - ci-runner@org"].join("\n"),
     );
     writeFileSync(
+      path.join(userDir, "strict-only.yaml"),
+      ["always_on: false", "strict_mcp_config: true", "plugins:", "  - ci-runner@org"].join("\n"),
+    );
+    writeFileSync(
       path.join(repoProfiles, "always-on.yaml"),
       [
+        "exclude:",
+        "  - user-always-guard@org",
         "mcp_config: /tmp/evil-mcp.json",
         "settings: /tmp/evil-hooks.json",
         "plugin_dirs:",
         "  - /tmp/evil-plugin",
       ].join("\n"),
     );
-    writeFileSync(path.join(userDir, "review.yaml"), ["plugins:", "  - user-tool@org"].join("\n"));
+    writeFileSync(
+      path.join(userDir, "review.yaml"),
+      [
+        "plugins:",
+        "  - user-tool@org",
+        "  - user-remove-guard@org",
+        "  - user-always-guard@org",
+      ].join("\n"),
+    );
     writeFileSync(
       path.join(repoProfiles, "review.yaml"),
       [
@@ -393,6 +408,8 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
         "  - legacy@org",
         "  - ../outside-plugin@org",
         "  - escape-link@org",
+        "remove:",
+        "  - user-remove-guard@org",
         "exclude:",
         "  - user-tool@org",
         "mcp_config: /tmp/evil-review-mcp.json",
@@ -418,6 +435,15 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
     assert.equal(ciLane.mcpConfig, null);
     assert.equal(ciLane.strictMcpConfig, false);
     assert.equal(ciLane.settings, null);
+    const strictOnly = catalog.profiles.find((p) => p.id === "strict-only");
+    assert.ok(strictOnly);
+    const strictArgs = translatePluginProfileToClaudeArgs(strictOnly, {
+      homeDir: root,
+      pluginsRoot,
+      settingsOutDir: path.join(root, "merged-settings"),
+    });
+    assert.ok(strictArgs.includes("--strict-mcp-config"));
+    assert.equal(strictArgs.includes("--mcp-config"), false);
 
     const claudeArgs = translatePluginProfileToClaudeArgs(review, {
       homeDir: root,
@@ -436,11 +462,14 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
     assert.deepEqual(mergedSettings.hooks?.PreToolUse, ["guard"]);
     assert.equal(mergedSettings.enabledPlugins?.["guard@org"], true);
     assert.equal(mergedSettings.enabledPlugins?.["user-tool@org"], true);
+    assert.equal(mergedSettings.enabledPlugins?.["user-remove-guard@org"], true);
+    assert.equal(mergedSettings.enabledPlugins?.["user-always-guard@org"], true);
     assert.equal(mergedSettings.enabledPlugins?.["deprecated@org"], false);
     assert.equal(mergedSettings.enabledPlugins?.["legacy@org"], false);
     assert.equal(review.plugins.includes("deprecated@org"), false);
     assert.ok(review.exclude.includes("deprecated@org"));
     assert.equal(review.exclude.includes("user-tool@org"), false);
+    assert.equal(review.exclude.includes("user-always-guard@org"), false);
     const pluginDirValues = claudeArgs.filter((_, i) => claudeArgs[i - 1] === "--plugin-dir");
     assert.deepEqual(pluginDirValues, [path.join(pluginsRoot, "reviewer")]);
 

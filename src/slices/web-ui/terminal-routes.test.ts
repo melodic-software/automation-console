@@ -465,7 +465,11 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
       `/ws/terminal/${session.id}?cols=100&rows=30`,
       server.csrfToken,
     );
-    ws1.sendJson({ type: "input", data: "export LIVE_PROOF=SURVIVED_REATTACH && echo OK_ONE\r" });
+    await ws1.waitForOutput("$");
+    ws1.sendJson({
+      type: "input",
+      data: 'export LIVE_PROOF=SURVIVED_REATTACH && echo "OK"_"ONE"\r',
+    });
     await ws1.waitForOutput("OK_ONE");
     ws1.endHalfOpenFin();
     await new Promise((r) => setTimeout(r, 250));
@@ -494,7 +498,8 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
       `/ws/terminal/${session.id}?cols=120&rows=36`,
       server.csrfToken,
     );
-    ws2.sendJson({ type: "input", data: "echo PROOF:$LIVE_PROOF\r" });
+    await ws2.waitForOutput("OK_ONE");
+    ws2.sendJson({ type: "input", data: 'echo "PROOF"":$LIVE_PROOF"\r' });
     await ws2.waitForOutput("PROOF:SURVIVED_REATTACH");
 
     const wsEvictor = await connectWs(
@@ -524,10 +529,14 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     assert.equal(resumed.coldResumed, true);
 
     const ws3 = await connectWs(server.port, `/ws/terminal/${session.id}`, server.csrfToken);
-    ws3.sendJson({ type: "input", data: "echo RESUME_READY\r" });
+    await ws3.waitForOutput("$");
+    ws3.sendJson({ type: "input", data: 'echo "RESUME"_"READY"\r' });
     await ws3.waitForOutput("RESUME_READY");
     const fakeSecret = ["ghp", "live", "000000000009"].join("_");
-    ws3.sendJson({ type: "input", data: `echo NONZERO_ERR_TEXT ${fakeSecret} && exit 2\r` });
+    ws3.sendJson({
+      type: "input",
+      data: `echo "NONZERO"_"ERR_TEXT ${fakeSecret}" && exit 2\r`,
+    });
     await ws3.waitForOutput("NONZERO_ERR_TEXT");
 
     type ListedSession = {

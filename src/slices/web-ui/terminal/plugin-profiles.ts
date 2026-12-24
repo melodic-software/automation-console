@@ -63,6 +63,7 @@ interface MutableResolved {
   readonly plugins: Set<string>;
   readonly optional: Set<string>;
   readonly exclude: Set<string>;
+  readonly repoExclude: Set<string>;
   readonly trustedPluginIds: Set<string>;
   readonly hideSkills: Set<string>;
   readonly pluginDirs: Set<string>;
@@ -80,6 +81,7 @@ function emptyMutable(id: string): MutableResolved {
     plugins: new Set(),
     optional: new Set(),
     exclude: new Set(),
+    repoExclude: new Set(),
     trustedPluginIds: new Set(),
     hideSkills: new Set(),
     pluginDirs: new Set(),
@@ -96,13 +98,14 @@ function applyRemovals(
   guarded: ReadonlySet<string>,
 ): void {
   for (const id of parsed.remove) {
-    if (isRepo && guarded.has(id)) continue;
+    if (isRepo && (guarded.has(id) || target.trustedPluginIds.has(id))) continue;
     target.plugins.delete(id);
     target.optional.delete(id);
   }
   for (const id of parsed.exclude) {
     if (isRepo && (guarded.has(id) || target.trustedPluginIds.has(id))) continue;
-    target.exclude.add(id);
+    if (isRepo) target.repoExclude.add(id);
+    else target.exclude.add(id);
   }
 }
 
@@ -140,6 +143,7 @@ function mergeAlwaysOnSets(
     readonly plugins: Set<string>;
     readonly optional: Set<string>;
     readonly exclude: Set<string>;
+    readonly repoExclude: Set<string>;
     readonly trusted: Set<string>;
     readonly hideSkills: Set<string>;
     readonly pluginDirs: Set<string>;
@@ -148,6 +152,7 @@ function mergeAlwaysOnSets(
   for (const id of base.plugins) if (!base.exclude.has(id)) sets.plugins.add(id);
   for (const id of base.optional) if (!base.exclude.has(id)) sets.optional.add(id);
   for (const ex of base.exclude) sets.exclude.add(ex);
+  for (const ex of base.repoExclude) sets.repoExclude.add(ex);
   for (const id of base.trustedPluginIds) sets.trusted.add(id);
   for (const skill of base.hideSkills) sets.hideSkills.add(skill);
   for (const dir of base.pluginDirs) sets.pluginDirs.add(dir);
@@ -161,12 +166,14 @@ function finalizeProfile(
     plugins: new Set(prof.plugins),
     optional: new Set(prof.optional),
     exclude: new Set(prof.exclude),
+    repoExclude: new Set(prof.repoExclude),
     trusted: new Set(prof.trustedPluginIds),
     hideSkills: new Set(prof.hideSkills),
     pluginDirs: new Set(prof.pluginDirs),
   };
   const base = prof.keepsAlwaysOn && prof.id !== ALWAYS_ON_NAME ? alwaysOn : null;
   if (base) mergeAlwaysOnSets(base, sets);
+  for (const ex of sets.repoExclude) if (!sets.trusted.has(ex)) sets.exclude.add(ex);
   for (const ex of sets.exclude) {
     sets.plugins.delete(ex);
     sets.optional.delete(ex);
@@ -345,8 +352,8 @@ export function translatePluginProfileToClaudeArgs(
   const args = collectPluginDirArgs(profile, homeDir, options.pluginsRoot);
   if (profile.mcpConfig) {
     args.push("--mcp-config", resolveUserPath(profile.mcpConfig, homeDir));
-    if (profile.strictMcpConfig) args.push("--strict-mcp-config");
   }
+  if (profile.strictMcpConfig) args.push("--strict-mcp-config");
   const hasPluginOverrides = profile.plugins.length > 0 || profile.exclude.length > 0;
   if (profile.settings && hasPluginOverrides) {
     const resolvedPath = resolveUserPath(profile.settings, homeDir);
