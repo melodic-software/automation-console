@@ -102,6 +102,8 @@ function readRejections(run: () => unknown): string[] {
 test("loadAutomationConfig reports a broken setting in the words of the shared loader", () => {
   const knip = (value: unknown) => ({ checks: { staticAnalysis: { tools: { knip: value } } } });
   for (const [at, config] of [
+    ["checks", { checks: null }],
+    ["checks.codeql.minRateLimitRemaining", { checks: { codeql: { minRateLimitRemaining: "5" } } }],
     ["checks.affectedTestCommand", { checks: { affectedTestCommand: " " } }],
     ["compute.agentRunner", { compute: { agentRunner: "A B" } }],
     ["pipeline.stageOrder[1]", { pipeline: { stageOrder: ["checks", "checks"] } }],
@@ -125,11 +127,8 @@ test("loadAutomationConfig reports a broken setting in the words of the shared l
 test("loadAutomationConfig states a fix where the shared loader names none", () => {
   const rewrite = (at: string, expected: string, found: string): string =>
     `${at}: Expected ${expected}, found ${found}. Fix: write it in that form. Not a fix: deleting it, or loosening the schema`;
-  const codeql = { codeql: { minRateLimitRemaining: "5" } };
   const server = { name: "a", transport: "stdio", envSecretRefs: ["pasted-value", "A", "A"] };
   for (const [config, expected] of [
-    [{ checks: null }, [rewrite("checks", "an object", "null")]],
-    [{ checks: codeql }, [rewrite("checks.codeql.minRateLimitRemaining", "a whole number", '"5"')]],
     [
       { reviewers: { trustedBots: ["my_bot", "A", "A"] } },
       [

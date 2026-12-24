@@ -1,5 +1,5 @@
 import { parseCheckOffReason } from "./check-off-reason.js";
-import { ConfigValidationError, DEFAULT_THEN_APPLIES, isPlainObject, readCheckSwitch, readOptionalBoolean, readOptionalEnumValue, rejectUnknownKeys, STATIC_ANALYSIS_MODES, unknownKeyMessage, } from "./validators.js";
+import { acceptsObject, ConfigValidationError, DEFAULT_THEN_APPLIES, isPlainObject, readCheckSwitch, readOptionalBoolean, readOptionalEnumValue, rejectUnknownKeys, STATIC_ANALYSIS_MODES, unknownKeyMessage, } from "./validators.js";
 const STATIC_ANALYSIS_KEYS = new Set([
     "mode",
     "tools",
@@ -84,14 +84,8 @@ function parseStaticAnalysisMode(raw, path, rejections) {
     }, rejections);
 }
 function parseStaticAnalysisToolEntry(toolId, raw, path, rejections) {
-    if (!isPlainObject(raw)) {
-        rejections.push({
-            path,
-            message: "Expected staticAnalysis tool entry to be an object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(raw, path, toolId, rejections))
         return undefined;
-    }
     rejectUnknownKeys(raw, TOOL_KEYS, path, rejections, "static analysis setting");
     const enabled = raw.enabled === undefined
         ? undefined
@@ -111,14 +105,8 @@ function parseStaticAnalysisToolEntry(toolId, raw, path, rejections) {
 function parseStaticAnalysisToolsMap(rawTools, rejections) {
     if (rawTools === undefined)
         return undefined;
-    if (!isPlainObject(rawTools)) {
-        rejections.push({
-            path: "checks.staticAnalysis.tools",
-            message: "Expected checks.staticAnalysis.tools to be an object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(rawTools, "checks.staticAnalysis.tools", "tools", rejections))
         return undefined;
-    }
     const tools = {};
     for (const [toolId, entry] of Object.entries(rawTools)) {
         const entryPath = `checks.staticAnalysis.tools.${toolId}`;
@@ -139,14 +127,8 @@ function parseStaticAnalysisToolsMap(rawTools, rejections) {
 export function parseStaticAnalysisChecksConfig(raw, rejections) {
     if (raw === undefined)
         return undefined;
-    if (!isPlainObject(raw)) {
-        rejections.push({
-            path: "checks.staticAnalysis",
-            message: "Expected checks.staticAnalysis to be an object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(raw, "checks.staticAnalysis", "staticAnalysis", rejections))
         return undefined;
-    }
     rejectUnknownKeys(raw, STATIC_ANALYSIS_KEYS, "checks.staticAnalysis", rejections, "staticAnalysis property");
     const mode = parseStaticAnalysisMode(raw, "checks.staticAnalysis", rejections);
     const tools = parseStaticAnalysisToolsMap(raw.tools, rejections);

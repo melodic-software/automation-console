@@ -3,13 +3,14 @@ import { parseCapabilitiesConfig } from "./capability-parsers.js";
 import { parseConventionsConfig } from "./conventions-parser.js";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH } from "./defaults.js";
 import { parseExecutionSeam } from "./execution-seam-parser.js";
+import { invalidJsonMessage } from "./json-syntax.js";
 import { parseChecksConfig, parsePipelineConfig, parseReviewersConfig, parseTelemetryConfig, } from "./pipeline-parsers.js";
 import { parsePolicyCascadeConfig } from "./policy-cascade-parsers.js";
 import { parseComputeSeam, parseDependabotSection, parseSecretsSeam, parseWorkTrackingSeam, } from "./seam-parsers.js";
 import { parseSimplifyConfig } from "./simplify-parsers.js";
 import { parseStageConfigurations } from "./stage-parsers.js";
 import { resolveEffectiveSwitches } from "./switches.js";
-import { ConfigValidationError, isAddress, isPlainObject, requireSchemaVersion, unknownKeyMessage, validateRawRootObject, } from "./validators.js";
+import { ConfigValidationError, isAddress, isPlainObject, rejectFound, requireSchemaVersion, unknownKeyMessage, validateRawRootObject, } from "./validators.js";
 import { parseImplementationConfig, parseInvestigationConfig } from "./work-parsers.js";
 const KNOWN_TOP_LEVEL_KEYS = new Set([
     "$schema",
@@ -58,11 +59,12 @@ function collectVendorExtensions(rawObj, rejections) {
 function checkSchemaAddress(value, rejections) {
     if (value === undefined || isAddress(value))
         return;
-    rejections.push({
-        path: "$schema",
-        message: "Expected the address of the schema. Fix: copy the $schema line of automation.json in melodic-software/ci-workflows. Not a fix: a path in this repository",
+    rejectFound(value, "$schema", {
+        expected: "the address of the schema",
+        fix: "copy the $schema line of automation.json in melodic-software/ci-workflows",
+        notAFix: "a path in this repository",
         code: "invalid-url",
-    });
+    }, rejections);
 }
 function decodeRawInput(input, rejections) {
     if (typeof input === "string") {
@@ -76,10 +78,10 @@ function decodeRawInput(input, rejections) {
         try {
             return { raw: JSON.parse(opts.jsonText), options: opts };
         }
-        catch (error) {
+        catch {
             rejections.push({
                 path: "$",
-                message: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+                message: invalidJsonMessage(opts.jsonText),
                 code: "invalid-json",
             });
             return { raw: undefined, options: opts };

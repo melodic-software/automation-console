@@ -1,4 +1,5 @@
-import { DEFAULT_THEN_APPLIES, isPlainObject, NON_EMPTY_TEXT, readObject, readOptionalBoolean, readOptionalEnumValue, readOptionalInteger, readOptionalStringArray, readShapedText, rejectUnknownKeys, } from "./validators.js";
+import { readOptionalStringArray } from "./list-readers.js";
+import { acceptsObject, DEFAULT_THEN_APPLIES, NON_EMPTY_TEXT, readObject, readOptionalBoolean, readOptionalEnumValue, readOptionalInteger, readShapedText, rejectUnknownKeys, } from "./validators.js";
 const CONVENTIONS_KEYS = new Set([
     "standardsRepository",
     "sourceControl",
@@ -23,6 +24,10 @@ const COMMENT_POLICY_KEYS = new Set([
     "exclude",
     "keepOpening",
 ]);
+const STANDARDS_REPOSITORY = {
+    pattern: /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|none|false)$/u,
+    description: '<owner>/<repo> of the standards repository, "none" or "false"',
+};
 const TEXT_ITEMS = { item: NON_EMPTY_TEXT };
 const COMMENT_POSTURES = ["explanatory", "necessary", "none"];
 const COMMENT_LINT_MODES = ["off", "report", "block"];
@@ -90,14 +95,8 @@ function parseEcosystemConventions(raw, rejections) {
         return undefined;
     const parsed = {};
     for (const [ecosystem, entry] of Object.entries(obj)) {
-        if (!isPlainObject(entry)) {
-            rejections.push({
-                path: `conventions.ecosystems.${ecosystem}`,
-                message: `Expected conventions.ecosystems.${ecosystem} to be an object`,
-                code: "invalid-object",
-            });
+        if (!acceptsObject(entry, `conventions.ecosystems.${ecosystem}`, ecosystem, rejections))
             continue;
-        }
         parsed[ecosystem] = Object.freeze({ ...entry });
     }
     return Object.freeze(parsed);
@@ -110,7 +109,7 @@ export function parseConventionsConfig(raw, rejections) {
         return undefined;
     rejectUnknownKeys(obj, CONVENTIONS_KEYS, "conventions", rejections, "conventions property");
     const parsed = {};
-    assignDefined(parsed, "standardsRepository", readShapedText(obj.standardsRepository, "conventions.standardsRepository", NON_EMPTY_TEXT, rejections));
+    assignDefined(parsed, "standardsRepository", readShapedText(obj.standardsRepository, "conventions.standardsRepository", STANDARDS_REPOSITORY, rejections));
     assignDefined(parsed, "sourceControl", parseSourceControlConventions(obj.sourceControl, rejections));
     assignDefined(parsed, "commentPolicy", parseCommentPolicyConventions(obj.commentPolicy, rejections));
     assignDefined(parsed, "ecosystems", parseEcosystemConventions(obj.ecosystems, rejections));

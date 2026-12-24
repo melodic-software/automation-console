@@ -1,4 +1,5 @@
-import { DEFAULT_THEN_APPLIES, isPlainObject, readOptionalBoolean, readOptionalEnumValue, readOptionalInteger, readOptionalString, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
+import { acceptsList, readOptionalStringArray } from "./list-readers.js";
+import { acceptsObject, DEFAULT_THEN_APPLIES, readOptionalBoolean, readOptionalEnumValue, readOptionalInteger, readOptionalString, rejectUnknownKeys, } from "./validators.js";
 const PARTITION_RULE_KEYS = new Set([
     "name",
     "paths",
@@ -31,26 +32,15 @@ function parsePartitionRules(rawRules, pathPrefix, rejections) {
     if (rawRules === undefined) {
         return undefined;
     }
-    if (!Array.isArray(rawRules)) {
-        rejections.push({
-            path: `${pathPrefix}.partitionRules`,
-            message: "Expected partitionRules array",
-            code: "invalid-array",
-        });
+    if (!acceptsList(rawRules, `${pathPrefix}.partitionRules`, "partition rules", rejections)) {
         return undefined;
     }
     const rules = [];
     for (let index = 0; index < rawRules.length; index += 1) {
         const item = rawRules[index];
         const itemPath = `${pathPrefix}.partitionRules[${index}]`;
-        if (!isPlainObject(item)) {
-            rejections.push({
-                path: itemPath,
-                message: "Expected partition rule object",
-                code: "invalid-object",
-            });
+        if (!acceptsObject(item, itemPath, "partition rule", rejections))
             continue;
-        }
         rejectUnknownKeys(item, PARTITION_RULE_KEYS, itemPath, rejections, "partition rule property");
         if (item.paths === undefined) {
             rejections.push({
@@ -83,14 +73,8 @@ export function parseMutationTestingConfig(raw, pathPrefix, rejections, base = {
     if (raw === undefined) {
         return Object.keys(base).length === 0 ? undefined : base;
     }
-    if (!isPlainObject(raw)) {
-        rejections.push({
-            path: pathPrefix,
-            message: "Expected mutation configuration object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(raw, pathPrefix, "mutation settings", rejections))
         return undefined;
-    }
     const setupCommand = readOptionalString(raw, "setupCommand", pathPrefix, rejections) ?? base.setupCommand;
     const coveringTestCommand = readOptionalString(raw, "coveringTestCommand", pathPrefix, rejections) ??
         base.coveringTestCommand;
@@ -164,14 +148,8 @@ export function parseStageIncrementalConfig(raw, pathPrefix, rejections, base) {
     if (raw === undefined)
         return base;
     const incPath = `${pathPrefix}.incremental`;
-    if (!isPlainObject(raw)) {
-        rejections.push({
-            path: incPath,
-            message: "Expected incremental configuration object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(raw, incPath, "incremental", rejections))
         return base;
-    }
     rejectUnknownKeys(raw, INCREMENTAL_KNOWN_KEYS, incPath, rejections, "incremental option");
     const fallback = base ?? DEFAULT_STAGE_INCREMENTAL_CONFIG;
     const convergeAfterRound = readOptionalInteger(raw, "convergeAfterRound", incPath, rejections, { min: 1, max: 20 }) ??

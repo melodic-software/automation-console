@@ -1,5 +1,6 @@
 import { parseCheckSwitch } from "./check-off-reason.js";
-import { DEFAULT_THEN_APPLIES, isNonBlankString, isPlainObject, parseSection, readBoolean, readCheckSwitch, readEnumValue, readOneOf, readWhen, STATIC_ANALYSIS_MODES, unknownKeyMessage, } from "./validators.js";
+import { isTextList, rejectBlankItem, rejectRepeatedItem } from "./list-readers.js";
+import { DEFAULT_THEN_APPLIES, isPlainObject, parseSection, readBoolean, readCheckSwitch, readEnumValue, readOneOf, readWhen, rejectFound, STATIC_ANALYSIS_MODES, unknownKeyMessage, } from "./validators.js";
 export const WORKFLOW_POLICY_MODES = ["advisory", "enforcing"];
 const MODE_SPEC = {
     allowed: STATIC_ANALYSIS_MODES,
@@ -13,18 +14,35 @@ const LINE_CAP_MODE_SPEC = {
     notAFix: "turning maxFileLines off, because the line cap blocks in every repository",
 };
 const readLineCapMode = (value, path, rejections) => readEnumValue(value, path, LINE_CAP_MODE_SPEC, rejections);
-const readString = readWhen((value) => typeof value === "string", "Expected string", "invalid-string");
-const readStringOrArray = readWhen((value) => typeof value === "string" ||
-    (Array.isArray(value) && value.every(isNonBlankString) && new Set(value).size === value.length), "Expected string or array of distinct non-empty strings", "invalid-string-or-array");
+const readString = readWhen((value) => typeof value === "string", {
+    expected: "text",
+    fix: "write one text in quotes",
+    notAFix: DEFAULT_THEN_APPLIES,
+    code: "invalid-string",
+});
+const TEXT_OR_TEXTS = {
+    expected: "one text, or a list of texts",
+    fix: "write one text in quotes, or each text inside one pair of square brackets",
+    notAFix: DEFAULT_THEN_APPLIES,
+    code: "invalid-string-or-array",
+};
+const readStringOrArray = (value, path, rejections) => {
+    if (typeof value === "string")
+        return value;
+    if (!isTextList(value))
+        return rejectFound(value, path, TEXT_OR_TEXTS, rejections);
+    const isRejected = rejectBlankItem(value, path, rejections) || rejectRepeatedItem(value, path, rejections);
+    return isRejected ? undefined : value;
+};
 function readToolSwitch(value, path, rejections) {
     if (!isPlainObject(value))
         return readCheckSwitch(value, path, rejections);
-    rejections.push({
-        path,
-        message: "Expected true or false. Fix: write the object under this tool's name in checks.staticAnalysis.tools, and delete this setting. Not a fix: false without its reason",
+    return rejectFound(value, path, {
+        expected: "true or false",
+        fix: "write the object under this tool's name in checks.staticAnalysis.tools, and delete this setting",
+        notAFix: "false without its reason",
         code: "invalid-boolean",
-    });
-    return undefined;
+    }, rejections);
 }
 function readMaxFindings(value, path, rejections) {
     const isCount = typeof value === "number" && Number.isInteger(value) && value >= 0;
@@ -32,12 +50,12 @@ function readMaxFindings(value, path, rejections) {
         return String(value);
     if (typeof value === "string" && /^\d*$/u.test(value))
         return value;
-    rejections.push({
-        path,
-        message: "Expected a whole number of 0 or more. Fix: write the highest number of comment findings that a full run may have. Not a fix: raising it to pass new findings",
+    return rejectFound(value, path, {
+        expected: "a whole number of 0 or more",
+        fix: "write the highest number of comment findings that a full run may have",
+        notAFix: "raising it to pass new findings",
         code: "invalid-integer",
-    });
-    return undefined;
+    }, rejections);
 }
 const RUN_CHECKS_READERS = {
     typos: parseCheckSwitch,

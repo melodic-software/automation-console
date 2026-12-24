@@ -1,5 +1,5 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
-import { isPlainObject, readObject, readOptionalBoolean, readShapedText, rejectUnknownKeys, } from "./validators.js";
+import { acceptsObject, readObject, readOptionalBoolean, readShapedText, rejectUnknownKeys, } from "./validators.js";
 const INVESTIGATION_KEYS = new Set([
     "enabled",
     "branchPrefix",
@@ -19,14 +19,8 @@ export function parseInvestigationConfig(raw, rejections) {
     if (raw === undefined) {
         return defaults;
     }
-    if (!isPlainObject(raw)) {
-        rejections.push({
-            path: "investigation",
-            message: "Expected investigation to be an object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(raw, "investigation", "investigation", rejections))
         return defaults;
-    }
     rejectUnknownKeys(raw, INVESTIGATION_KEYS, "investigation", rejections, "investigation property");
     return {
         enabled: readOptionalBoolean(raw, "enabled", "investigation", rejections) ?? defaults.enabled,

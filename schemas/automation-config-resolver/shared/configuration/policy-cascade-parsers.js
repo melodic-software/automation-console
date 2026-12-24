@@ -1,4 +1,5 @@
-import { DEFAULT_THEN_APPLIES, isPlainObject, readOptionalBoolean, readOptionalEnumValue, readOptionalString, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
+import { readOptionalStringArray } from "./list-readers.js";
+import { acceptsObject, DEFAULT_THEN_APPLIES, NUMBER_IN_RANGE, readOptionalBoolean, readOptionalEnumValue, readOptionalString, rejectFound, rejectUnknownKeys, } from "./validators.js";
 const POLICY_CASCADE_KNOWN_KEYS = new Set([
     "enabled",
     "orgDefaultsPath",
@@ -38,28 +39,16 @@ function readOptionalUnitInterval(raw, key, pathPrefix, rejections) {
     const value = raw[key];
     if (value === undefined)
         return undefined;
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
-        rejections.push({
-            path: `${pathPrefix}.${key}`,
-            message: `${key} must be a finite number between 0 and 1`,
-            code: "out-of-range",
-        });
-        return undefined;
-    }
-    return value;
+    return typeof value === "number" && value >= 0 && value <= 1
+        ? value
+        : rejectFound(value, `${pathPrefix}.${key}`, { ...NUMBER_IN_RANGE, expected: "a number from 0 to 1", code: "out-of-range" }, rejections);
 }
 export function parsePolicyCascadeConfig(raw, rejections) {
     if (raw === undefined) {
         return DEFAULT_POLICY_CASCADE_CONFIG;
     }
-    if (!isPlainObject(raw)) {
-        rejections.push({
-            path: "policyCascade",
-            message: "Expected policyCascade configuration object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(raw, "policyCascade", "policyCascade", rejections))
         return DEFAULT_POLICY_CASCADE_CONFIG;
-    }
     rejectUnknownKeys(raw, POLICY_CASCADE_KNOWN_KEYS, "policyCascade", rejections);
     return Object.freeze({
         enabled: readOptionalBoolean(raw, "enabled", "policyCascade", rejections) ??
@@ -83,14 +72,8 @@ export function parseSemanticClassifierConfig(raw, pathPrefix, rejections, base)
     if (raw === undefined)
         return base;
     const scPath = `${pathPrefix}.semanticClassifier`;
-    if (!isPlainObject(raw)) {
-        rejections.push({
-            path: scPath,
-            message: "Expected semanticClassifier configuration object",
-            code: "invalid-object",
-        });
+    if (!acceptsObject(raw, scPath, "semanticClassifier", rejections))
         return base;
-    }
     rejectUnknownKeys(raw, SEMANTIC_CLASSIFIER_KNOWN_KEYS, scPath, rejections);
     const fallback = base ?? DEFAULT_SEMANTIC_CLASSIFIER_CONFIG;
     const mode = readOptionalEnumValue(raw.mode, `${scPath}.mode`, {
