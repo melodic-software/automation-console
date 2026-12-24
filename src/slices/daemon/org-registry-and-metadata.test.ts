@@ -388,6 +388,22 @@ test("summarizeAutomationConfig marks a config that breaks the published schema 
   }
 });
 
+test("summarizeAutomationConfig reports broken JSON without quoting the file", () => {
+  const pastedKey = "zq81-unknown-key-format";
+  for (const [rawText, place] of [
+    [`{\n  "a": ${pastedKey}\n}`, "automation.json is not valid JSON. "],
+    [`{\n  "a": "${pastedKey}",\n}`, "automation.json is not valid JSON at line 3 column 1. "],
+    [pastedKey, "automation.json is not valid JSON. "],
+    ["", "automation.json is not valid JSON. "],
+  ] as const) {
+    const { summary } = summarizeAutomationConfig("acme/app", rawText);
+    assert.equal(summary.configValid, false);
+    assert.ok(summary.configError?.startsWith(place), summary.configError ?? rawText);
+    assert.match(summary.configError ?? "", /Fix: .+ Not a fix: /u);
+    assert.doesNotMatch(summary.configError ?? "", /zq81/u);
+  }
+});
+
 test("summarizeAutomationConfig keeps the resolved summary when nested keys are newer than the vendored contracts", () => {
   const summarize = (config: Record<string, unknown>) =>
     summarizeAutomationConfig("acme/app", JSON.stringify({ schemaVersion: 1, ...config }));
