@@ -122,6 +122,46 @@ test("loadAutomationConfig reports a broken setting in the words of the shared l
   }
 });
 
+test("loadAutomationConfig states a fix where the shared loader names none", () => {
+  const rewrite = (at: string, expected: string, found: string): string =>
+    `${at}: Expected ${expected}, found ${found}. Fix: write it in that form. Not a fix: deleting it, or loosening the schema`;
+  const codeql = { codeql: { minRateLimitRemaining: "5" } };
+  const server = { name: "a", transport: "stdio", envSecretRefs: ["token", "A", "A"] };
+  const repeated =
+    '"A" is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item';
+  for (const [config, expected] of [
+    [{ checks: null }, [rewrite("checks", "an object", "null")]],
+    [{ checks: codeql }, [rewrite("checks.codeql.minRateLimitRemaining", "a whole number", '"5"')]],
+    [
+      { reviewers: { trustedBots: ["my_bot", "A", "A"] } },
+      [
+        `reviewers.trustedBots[2]: ${repeated}`,
+        rewrite(
+          "reviewers.trustedBots[0]",
+          "the login of a bot, such as renovate or renovate[bot]",
+          '"my_bot"',
+        ),
+      ],
+    ],
+    [
+      { execution: { mcpServers: [server] } },
+      [
+        `execution.mcpServers[0].envSecretRefs[2]: ${repeated}`,
+        rewrite(
+          "execution.mcpServers[0].envSecretRefs[0]",
+          "the name of a secret in capital letters, such as API_TOKEN",
+          '"token"',
+        ),
+      ],
+    ],
+  ] as const) {
+    assert.deepEqual(
+      readRejections(() => loadAutomationConfig({ schemaVersion: 1, ...config })),
+      expected,
+    );
+  }
+});
+
 test("loadAutomationConfig words the ratchet rules that the shared loader does not judge", () => {
   const ratchets = { maxParams: 0, maxWorkflowInputsByFile: { "a.yml": 3 } };
   assert.deepEqual(

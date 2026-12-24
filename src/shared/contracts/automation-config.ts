@@ -54,29 +54,26 @@ function omitKeys(raw: unknown, paths: readonly SchemaPath[]): unknown {
 const findConfigViolations = (raw: unknown): readonly SchemaViolation[] =>
   findSchemaViolations(raw, automationSchema, AUTOMATION_SCHEMA_FILES);
 
-function findLoaderRejections(raw: unknown, sourcePath: string): readonly Rejection[] {
+const statesFix = ({ message }: Rejection): boolean => message.includes("Fix: ");
+
+function findLoaderAdvice(raw: unknown, sourcePath: string): readonly Rejection[] {
   try {
     loadConfig({ raw, sourcePath });
     return [];
   } catch (error) {
-    return error instanceof ConfigValidationError ? error.rejections : [];
+    return error instanceof ConfigValidationError ? error.rejections.filter(statesFix) : [];
   }
 }
 
 const isWithin = (inner: string, outer: string): boolean =>
   inner === outer || inner.startsWith(`${outer}.`) || inner.startsWith(`${outer}[`);
 
-function toRejection(
-  violation: SchemaViolation,
-  loaderRejections: readonly Rejection[],
-): Rejection {
+function toRejection(violation: SchemaViolation, loaderAdvice: readonly Rejection[]): Rejection {
   const { kind, message } = violation;
   const judged = formatPath(
     kind === "broken-combination" ? violation.path.slice(0, -1) : violation.path,
   );
-  const advice = loaderRejections.find(
-    ({ path }) => isWithin(path, judged) || isWithin(judged, path),
-  );
+  const advice = loaderAdvice.find(({ path }) => isWithin(path, judged) || isWithin(judged, path));
   return { ...(advice ?? { path: formatPath(violation.path), message }), code: kind };
 }
 
@@ -91,10 +88,10 @@ export function loadAutomationConfig(
   );
   const broken = findConfigViolations(known);
   if (broken.length > 0) {
-    const loaderRejections = findLoaderRejections(known, sourcePath);
+    const loaderAdvice = findLoaderAdvice(known, sourcePath);
     const byText = new Map(
       broken
-        .map((violation) => toRejection(violation, loaderRejections))
+        .map((violation) => toRejection(violation, loaderAdvice))
         .map((rejection) => [`${rejection.path}: ${rejection.message}`, rejection]),
     );
     throw new ConfigValidationError([...byText.values()]);

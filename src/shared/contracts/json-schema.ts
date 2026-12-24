@@ -43,6 +43,9 @@ const PATTERN_WORDS: Readonly<Record<string, string>> = {
   "\\S": "text with at least one character that is not a space",
   "^\\.github/workflows/[^/\\\\]+\\.ya?ml$":
     "the path of a workflow file, such as .github/workflows/release.yml",
+  "^[A-Z][A-Z0-9_]*$": "the name of a secret in capital letters, such as API_TOKEN",
+  "^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\\[bot\\])?$":
+    "the login of a bot, such as renovate or renovate[bot]",
 };
 const REWRITE = {
   fix: "write it in that form",
