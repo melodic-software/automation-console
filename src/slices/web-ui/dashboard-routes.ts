@@ -1,7 +1,14 @@
 import type http from "node:http";
+import os from "node:os";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
-import { HUB_LABELS, renderMonitor, renderMonitorFragment } from "../dashboard/index.ts";
+import {
+  HUB_LABELS,
+  type RenderMonitorExtras,
+  renderMonitor,
+  renderMonitorFragment,
+} from "../dashboard/index.ts";
+import type { AuditLogger } from "./audit-log.ts";
 import type { BuildProvenance } from "./build-info.ts";
 import type { createClientAssetRouter } from "./client-assets.ts";
 import {
@@ -9,6 +16,7 @@ import {
   getCachedViewModel,
   handleJsonReadRoute,
 } from "./dashboard-json-routes.ts";
+import { type HilEntityClient, handleHilEntityRoute } from "./hil-github-entity-routes.ts";
 import {
   type HilRouteOptions,
   handleHilDispatchPost,
@@ -33,12 +41,14 @@ import { serveRunArtifactsHttp } from "./run-artifacts-route.ts";
 import { type CollectionSettingsChange, handleSettingsPost } from "./settings-route.ts";
 import type { FetchRunJobs } from "./snapshot-run-inspector.ts";
 import type { SseEventHub } from "./sse-events.ts";
+import { handleTerminalHttpRoute, type TerminalDockRuntime } from "./terminal/terminal-routes.ts";
 
 const HTML_ROUTES = new Set(["/", "/index.html", "/trends.html"]);
 const HTML_TYPE = "text/html; charset=utf-8";
 
 type Responder = ReturnType<typeof createRequestResponder>;
 
+/** Runtime dependencies shared across HTTP and WebSocket dashboard routes. */
 export interface DashboardServerRuntime {
   readonly host: string;
   readonly cspHeader: string;
@@ -52,13 +62,17 @@ export interface DashboardServerRuntime {
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hil?: HilRouteOptions | undefined;
+  readonly hilEntityClient?: HilEntityClient | undefined;
   readonly otlpIngest?: OtlpIngestOptions | undefined;
+  readonly terminal: TerminalDockRuntime;
+  readonly auditLog: AuditLogger;
   readonly sseHub: SseEventHub;
   readonly assets: ReturnType<typeof createClientAssetRouter>;
   readonly ensureRenderCache: ReturnType<typeof createSnapshotRenderCache>;
   lastSnapshotKey: string;
 }
 
+/** Per-request context passed into dashboard HTTP handlers. */
 export interface RouteRequestContext {
   readonly req: http.IncomingMessage;
   readonly res: http.ServerResponse;
@@ -81,6 +95,7 @@ function buildEffectiveRenderOptions(
   };
 }
 
+/** Broadcast an SSE snapshot update when the snapshot timestamp or cycle changes. */
 export function maybeNotifySnapshotUpdate(
   rt: DashboardServerRuntime,
   snap: DashboardSnapshot,
@@ -121,9 +136,45 @@ function sendSessionJson(
   responder.sendResponse(code, JSON_TYPE, JSON.stringify(body));
 }
 
-export function handlePostRoute(ctx: RouteRequestContext, pathname: string): void {
+function dispatchTerminalOrEntity(ctx: RouteRequestContext, method: string, url: URL): boolean {
   const { req, res, listeningPort, rt, responder } = ctx;
-  if (pathname === "/settings" && rt.updateCollection) {
+  if (
+    handleTerminalHttpRoute({
+      req,
+      res,
+      method,
+      url,
+      listeningPort,
+      csrfToken: rt.csrfToken,
+      cspHeader: rt.cspHeader,
+      responder,
+      runtime: rt.terminal,
+      auditLog: rt.auditLog,
+    })
+  ) {
+    return true;
+  }
+  return handleHilEntityRoute({
+    req,
+    res,
+    method,
+    url,
+    listeningPort,
+    csrfToken: rt.csrfToken,
+    responder,
+    hil: rt.hil,
+    entityClient: rt.hilEntityClient,
+    getRepoConventions: () => rt.getSnapshot().repoConventions ?? [],
+    auditLog: rt.auditLog,
+  });
+}
+
+/** Dispatch mutating HTTP routes (`POST`, `PATCH`, `DELETE`). */
+export function handleMutationRoute(ctx: RouteRequestContext, method: string, url: URL): void {
+  const { req, res, listeningPort, rt, responder } = ctx;
+  const { pathname } = url;
+  if (dispatchTerminalOrEntity(ctx, method, url)) return;
+  if (method === "POST" && pathname === "/settings" && rt.updateCollection) {
     handleSettingsPost(req, {
       port: listeningPort,
       csrfToken: rt.csrfToken,
@@ -150,9 +201,11 @@ export function handlePostRoute(ctx: RouteRequestContext, pathname: string): voi
       if (!res.headersSent) responder.sendError(500, "INTERNAL_ERROR", msg);
     });
   };
-  if (pathname === "/api/hil/dispatch") runAsync(handleHilDispatchPost(req, hilCtx));
-  else if (pathname === "/api/hil/signal") runAsync(handleHilSignalPost(req, hilCtx));
-  else if (resolveOtlpIngestSignal(pathname) !== null) {
+  if (method === "POST" && pathname === "/api/hil/dispatch") {
+    runAsync(handleHilDispatchPost(req, hilCtx));
+  } else if (method === "POST" && pathname === "/api/hil/signal") {
+    runAsync(handleHilSignalPost(req, hilCtx));
+  } else if (method === "POST" && resolveOtlpIngestSignal(pathname) !== null) {
     runAsync(
       handleOtlpIngestPost({
         req,
@@ -204,11 +257,16 @@ function renderHtmlOrFragment(
 
   const access = resolveHilAccess(rt.hil);
   const buildInfo = rt.getBuildInfo();
-  const extras = {
+  const extras: RenderMonitorExtras & {
+    readonly terminalDockEnabled: boolean;
+    readonly hostId: string;
+  } = {
     liveConsole: true,
     hilEnabled: access.dispatch || access.signal,
     csrfToken: rt.csrfToken,
     build: buildInfo,
+    terminalDockEnabled: rt.terminal.enabled,
+    hostId: os.hostname(),
   };
   if (isFragment) {
     const vm = getCachedViewModel(cache, snap, renderOpts);
@@ -239,6 +297,7 @@ function renderHtmlOrFragment(
   return true;
 }
 
+/** Dispatch read-only HTTP routes (`GET`, `HEAD`). */
 export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
   const { req, rt, responder } = ctx;
   const asset = rt.assets.resolveAsset(url.pathname);
@@ -257,6 +316,8 @@ export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
     });
     return;
   }
+  if (dispatchTerminalOrEntity(ctx, (req.method ?? "GET").toUpperCase(), url)) return;
+
   const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
   const headerToken = readConsoleTokenHeader(req.headers);
   const allowRemoteFetch =
