@@ -135,6 +135,14 @@ test("a file option that cannot be used is reported by path with a fix, without 
         JSON.stringify([{ ...snapshot, prs: [null, null] }]),
         `input file ${file} has an unusable pull request at [0].prs[0]`,
       ],
+      [
+        "status",
+        "--snapshot",
+        JSON.stringify([
+          { ...snapshot, prs: [{ number: 1, unresolvedThreads: [], ownerGatePending: false }] },
+        ]),
+        `snapshot file ${file} has an unusable pull request at [0].prs[0]`,
+      ],
       ["dashboard", "--input", '\n{"a": zq81}', `input file ${file} is not valid JSON`],
       [
         "dashboard",

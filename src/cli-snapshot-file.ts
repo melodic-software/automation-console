@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 
+import { parseGitHubPrSnapshot } from "./shared/contracts/index.ts";
 import {
   describeUnreadableFile,
   errorMessage,
@@ -34,7 +35,7 @@ function normalizeSnapshotPrs(
 ): RepoSnapshotInput {
   const prs = snapshot.prs.flatMap((pr, prIndex) => {
     try {
-      return normalizePrSnapshots([pr]);
+      return normalizePrSnapshots([pr]).map(parseGitHubPrSnapshot);
     } catch (error) {
       throw new Error(
         `${file} has an unusable pull request at [${index}].prs[${prIndex}]: ${errorMessage(error)}. Fix: correct that entry; fixtures/demo-snapshot.json shows complete ones. Not a fix: placeholder values, or leaving the pull request out`,
