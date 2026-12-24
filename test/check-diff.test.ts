@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { type TestContext, test } from "node:test";
 
 import {
+  checkBareJsonParse,
   checkBooleanLiteralComparisons,
   collectChangedFiles,
   evaluateKnipRun,
@@ -105,12 +106,19 @@ test("resolveToolBinary checks local node_modules, falls back to linked worktree
   );
 });
 
-function checkSource(t: TestContext, name: string, source: string) {
+function checkSource(
+  t: TestContext,
+  name: string,
+  source: string,
+  check = checkBooleanLiteralComparisons,
+  config = JSON.stringify({ root: true }),
+) {
   const root = mkdtempSync(path.join(tmpdir(), "check-diff-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(path.join(root, "biome.json"), JSON.stringify({ root: true }));
+  writeFileSync(path.join(root, "biome.json"), config);
+  mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
   writeFileSync(path.join(root, name), source);
-  return checkBooleanLiteralComparisons([name], root);
+  return check([name], root);
 }
 
 for (const name of ["example.ts", "example.js"]) {
@@ -145,6 +153,46 @@ test("checkBooleanLiteralComparisons ignores comments, strings and regular expre
   ].join("\n");
   assert.equal(checkSource(t, "example.ts", source).status, "PASS");
 });
+
+test("a Biome run without a report shows its output and how to repair it", (t) => {
+  const result = checkSource(
+    t,
+    "example.ts",
+    "export {};\n",
+    checkBooleanLiteralComparisons,
+    '{ "zq": 1 }',
+  );
+  assert.equal(result.status, "FAIL");
+  assert.match(result.detail, /zq[\s\S]+\nRule: .+ Fix: .+ Not a fix: /u);
+});
+
+const JSON_PARSE_SOURCE = [
+  "const text = process.argv[2] ?? '';",
+  "JSON.parse(text);",
+  "try { JSON.parse(text); } catch {}",
+  "try { JSON.parse(text); } finally { text.trim(); }",
+  "try { JSON.parse(text); } catch {} finally { text.trim(); }",
+  "try { text.trim(); } catch { JSON.parse(text); }",
+  "",
+].join("\n");
+
+test("checkBareJsonParse reports each JSON.parse whose error nothing catches in place", (t) => {
+  const file = "src/example.ts";
+  const result = checkSource(t, file, JSON_PARSE_SOURCE, checkBareJsonParse);
+  assert.equal(result.status, "FAIL");
+  const lines = result.detail.split("\n");
+  assert.match(lines.pop() ?? "", /^Rule: .+ Fix: .+ Not a fix: /u);
+  assert.deepEqual(
+    lines,
+    [2, 4, 6].map((line) => `${file}:${line} JSON.parse outside a try that catches its error`),
+  );
+});
+
+for (const file of ["src/slices/web-ui/client/example.ts", "src/example.test.ts"]) {
+  test(`checkBareJsonParse leaves ${file} alone`, (t) => {
+    assert.equal(checkSource(t, file, JSON_PARSE_SOURCE, checkBareJsonParse).status, "PASS");
+  });
+}
 
 const KNIP_REPORT = JSON.stringify({
   issues: [{ file: "src/a.ts", exports: [{ name: "foo" }] }],

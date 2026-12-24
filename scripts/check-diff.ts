@@ -6,8 +6,11 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { parseJsonFileText, tryParseJson } from "../src/shared/guards.ts";
+
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
-const RATCHETS_PATH = path.join(PKG_ROOT, ".github", "static-analysis-ratchets.json");
+const RATCHETS_FILE = ".github/static-analysis-ratchets.json";
+const RATCHETS_PATH = path.join(PKG_ROOT, RATCHETS_FILE);
 
 function readGitCommonDir(cwd: string): string | null {
   const res = spawnSync("git", ["rev-parse", "--git-common-dir"], {
@@ -44,12 +47,19 @@ export function resolveToolBinary(
 }
 
 const SOURCE_ROOTS = ["bin", "scripts", "src", "test"];
+const BROWSER_CLIENT_ROOT = "src/slices/web-ui/client/";
 const BIOME_BIN = resolveToolBinary("biome");
 const LOCAL_KNIP_BIN = resolveToolBinary("knip");
 const BOOLEAN_LITERAL_PATTERN =
   "or { `$left === true`, `$left === false`, `$left !== true`, `$left !== false`, `true === $right`, `false === $right`, `true !== $right`, `false !== $right` }";
 const BOOLEAN_LITERAL_REMEDY =
   "Fix: use the value or its negation as the condition, and narrow it to a boolean first if it can be anything else. Not a fix: an ignore comment, or Boolean(value) compared with a literal.";
+const BARE_JSON_PARSE_PATTERN =
+  "`JSON.parse($text)` as $call where { $call <: not within or { JsTryStatement(body = contains $call), JsTryFinallyStatement(body = contains $call, catch_clause = JsCatchClause()) } }";
+const BARE_JSON_PARSE_REMEDY =
+  "Rule: the error of JSON.parse can quote the text, so code outside the browser client catches it where it parses. Fix: call parseJsonFileText for a file, or tryParseJson and write a message that names the source and the fix; both are in src/shared/guards.ts. Not a fix: an ignore comment, or a catch that passes the error message on.";
+const BIOME_REPORT_REMEDY =
+  "Rule: Biome runs and prints a JSON report. Fix: correct the problem that Biome names above; run `npm ci --ignore-scripts` if Biome is missing. Not a fix: skipping this check.";
 const BIOME_RATCHET_REMEDY =
   "Rule: the whole repository stays at or under tools.biome.maxFindings in .github/static-analysis-ratchets.json. Fix: run `npm run lint:complexity` to list the findings, then split or simplify the functions this change made too complex. Not a fix: raising maxFindings, or an ignore comment.";
 const KNIP_DIFF_REMEDY =
@@ -137,7 +147,10 @@ export function parsePorcelainPaths(raw: string): string[] {
 
 function readRatchets(): StaticAnalysisRatchets {
   if (!existsSync(RATCHETS_PATH)) return {};
-  return JSON.parse(readFileSync(RATCHETS_PATH, "utf8")) as StaticAnalysisRatchets;
+  return parseJsonFileText(
+    RATCHETS_FILE,
+    readFileSync(RATCHETS_PATH, "utf8"),
+  ) as StaticAnalysisRatchets;
 }
 
 function isRegularFile(rel: string): boolean {
@@ -172,8 +185,12 @@ export function collectChangedFiles(explicitBase: string | null): string[] {
 }
 
 function parseBiomeReport(output: string): BiomeReport | null {
-  const match = /\{[\s\S]*\}/u.exec(output);
-  return match ? (JSON.parse(match[0]) as BiomeReport) : null;
+  const report = tryParseJson(/\{[\s\S]*\}/u.exec(output)?.[0] ?? "");
+  return report.ok ? (report.value as BiomeReport) : null;
+}
+
+function missingReportStep(name: string, res: ProcessResult): CheckStepResult {
+  return { name, status: "FAIL", detail: `${res.output.trim()}\n${BIOME_REPORT_REMEDY}` };
 }
 
 function isCodeFile(file: string): boolean {
@@ -233,9 +250,7 @@ function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepRe
     ...SOURCE_ROOTS,
   ]);
   const parsed = parseBiomeReport(res.stdout);
-  if (!parsed) {
-    return { name: "biome-complexity-ratchet", status: "FAIL", detail: res.output.trim() };
-  }
+  if (!parsed) return missingReportStep("biome-complexity-ratchet", res);
   return ratchetStep(
     "biome-complexity-ratchet",
     parsed.summary?.errors ?? 0,
@@ -244,12 +259,17 @@ function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepRe
   );
 }
 
-export function checkBooleanLiteralComparisons(
-  files: readonly string[],
-  root = PKG_ROOT,
+function searchCode(
+  rule: {
+    readonly name: string;
+    readonly pattern: string;
+    readonly finding: string;
+    readonly remedy: string;
+  },
+  targets: readonly string[],
+  root: string,
 ): CheckStepResult {
-  const name = "style-rules";
-  const targets = files.filter(isCodeFile);
+  const { name } = rule;
   if (targets.length === 0) return { name, status: "PASS", detail: "no changed code files" };
   const res = runProcess(
     BIOME_BIN,
@@ -259,20 +279,54 @@ export function checkBooleanLiteralComparisons(
       "--reporter=json",
       "--max-diagnostics=none",
       "--no-errors-on-unmatched",
-      BOOLEAN_LITERAL_PATTERN,
+      rule.pattern,
       ...targets,
     ],
     root,
   );
   const report = parseBiomeReport(res.stdout);
-  if (res.status !== 0 || !report) return { name, status: "FAIL", detail: res.output.trim() };
+  if (res.status !== 0 || !report) return missingReportStep(name, res);
   const findings = (report.diagnostics ?? []).map(
-    ({ location }) =>
-      `${location?.path}:${location?.start?.line} comparison with a boolean literal`,
+    ({ location }) => `${location?.path}:${location?.start?.line} ${rule.finding}`,
   );
   return findings.length === 0
     ? { name, status: "PASS", detail: "0 violations" }
-    : { name, status: "FAIL", detail: [...findings, BOOLEAN_LITERAL_REMEDY].join("\n") };
+    : { name, status: "FAIL", detail: [...findings, rule.remedy].join("\n") };
+}
+
+export function checkBooleanLiteralComparisons(
+  files: readonly string[],
+  root = PKG_ROOT,
+): CheckStepResult {
+  return searchCode(
+    {
+      name: "style-rules",
+      pattern: BOOLEAN_LITERAL_PATTERN,
+      finding: "comparison with a boolean literal",
+      remedy: BOOLEAN_LITERAL_REMEDY,
+    },
+    files.filter(isCodeFile),
+    root,
+  );
+}
+
+export function checkBareJsonParse(files: readonly string[], root = PKG_ROOT): CheckStepResult {
+  return searchCode(
+    {
+      name: "json-parse",
+      pattern: BARE_JSON_PARSE_PATTERN,
+      finding: "JSON.parse outside a try that catches its error",
+      remedy: BARE_JSON_PARSE_REMEDY,
+    },
+    files.filter(
+      (file) =>
+        /^(?:scripts|src)\//u.test(file) &&
+        isCodeFile(file) &&
+        !file.startsWith(BROWSER_CLIENT_ROOT) &&
+        !/\.test\.\w+$/u.test(file),
+    ),
+    root,
+  );
 }
 
 function countIssueEntries(issue: Record<string, unknown>): number {
@@ -360,6 +414,7 @@ function main(): void {
     runBiomeComplexityDiff(changed),
     runBiomeComplexityRatchet(ratchets.tools?.biome?.maxFindings),
     checkBooleanLiteralComparisons(changed),
+    checkBareJsonParse(changed),
     ...evaluateKnipRun(
       runKnipCommand(),
       changed,
