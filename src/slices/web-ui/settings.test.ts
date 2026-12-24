@@ -364,7 +364,7 @@ test("POST /settings action=refresh triggers manual refresh callback without mut
   }
 });
 
-test("server-truthful hilEnabled decouples read-only live console from HIL mode and /api/session exposes commandIndex.prs", async () => {
+test("server-truthful hilEnabled decouples read-only live console from HIL mode and /api/session exposes commandIndex.prs", async (t) => {
   const status = computeFleetStatus(
     [
       {
@@ -397,58 +397,55 @@ test("server-truthful hilEnabled decouples read-only live console from HIL mode 
   };
 
   const roServer = await startDashboardServer({ getSnapshot: () => baseSnap });
+  t.after(() => roServer.close());
   const hilServer = await startDashboardServer({
     getSnapshot: () => baseSnap,
     hil: { allowedRepositories: ["acme/platform-api"] },
   });
-  try {
-    const roRoot = await (await fetch(`${roServer.url}/`)).text();
-    assert.match(roRoot, /data-hil-enabled="false"/u);
-    assert.match(roRoot, /Local console \(read-only\)/u);
-    assert.match(roRoot, /id="nav-progress"/u);
-    assert.match(roRoot, /id="route-announcer"/u);
-    assert.match(roRoot, /id="shortcuts-dialog"/u);
+  t.after(() => hilServer.close());
+  const roRoot = await (await fetch(`${roServer.url}/`)).text();
+  assert.match(roRoot, /data-hil-enabled="false"/u);
+  assert.match(roRoot, /Local console \(read-only\)/u);
+  assert.match(roRoot, /id="nav-progress"/u);
+  assert.match(roRoot, /id="route-announcer"/u);
+  assert.match(roRoot, /id="shortcuts-dialog"/u);
 
-    const roPulls = await (await fetch(`${roServer.url}/?view=pulls`)).text();
-    assert.doesNotMatch(roPulls, /data-hil-prefill/u);
+  const roPulls = await (await fetch(`${roServer.url}/?view=pulls`)).text();
+  assert.doesNotMatch(roPulls, /data-hil-prefill/u);
 
-    const roLive = await (await fetch(`${roServer.url}/?view=live`)).text();
-    assert.match(roLive, /data-hil-readonly="true"/u);
-    assert.doesNotMatch(roLive, /id="hil-dispatch-form"/u);
+  const roLive = await (await fetch(`${roServer.url}/?view=live`)).text();
+  assert.match(roLive, /data-hil-readonly="true"/u);
+  assert.doesNotMatch(roLive, /id="hil-dispatch-form"/u);
 
-    const hilRoot = await (await fetch(`${hilServer.url}/`)).text();
-    assert.match(hilRoot, /data-hil-enabled="true"/u);
-    assert.match(hilRoot, /Local console \(actions enabled\)/u);
+  const hilRoot = await (await fetch(`${hilServer.url}/`)).text();
+  assert.match(hilRoot, /data-hil-enabled="true"/u);
+  assert.match(hilRoot, /Local console \(actions enabled\)/u);
 
-    const hilPulls = await (await fetch(`${hilServer.url}/?view=pulls`)).text();
-    assert.match(hilPulls, /data-hil-prefill/u);
+  const hilPulls = await (await fetch(`${hilServer.url}/?view=pulls`)).text();
+  assert.match(hilPulls, /data-hil-prefill/u);
 
-    const hilLive = await (await fetch(`${hilServer.url}/?view=live`)).text();
-    assert.match(hilLive, /id="hil-dispatch-form"/u);
+  const hilLive = await (await fetch(`${hilServer.url}/?view=live`)).text();
+  assert.match(hilLive, /id="hil-dispatch-form"/u);
 
-    const sessionRes = await fetch(`${roServer.url}/api/session`);
-    assert.equal(sessionRes.status, 200);
-    const session = (await sessionRes.json()) as {
-      readonly commandIndex: {
-        readonly prs: readonly {
-          readonly label: string;
-          readonly sub: string;
-          readonly href: string;
-          readonly repo: string;
-          readonly status: string;
-        }[];
-      };
+  const sessionRes = await fetch(`${roServer.url}/api/session`);
+  assert.equal(sessionRes.status, 200);
+  const session = (await sessionRes.json()) as {
+    readonly commandIndex: {
+      readonly prs: readonly {
+        readonly label: string;
+        readonly sub: string;
+        readonly href: string;
+        readonly repo: string;
+        readonly status: string;
+      }[];
     };
-    assert.equal(session.commandIndex.prs.length, 1);
-    assert.deepEqual(session.commandIndex.prs[0], {
-      label: "#108 fix(rate-limit): tighten burst accounting",
-      sub: "platform-api · Blocked",
-      href: "/?view=pulls&repo=acme%2Fplatform-api&open=acme%2Fplatform-api%23108",
-      repo: "acme/platform-api",
-      status: "Blocked",
-    });
-  } finally {
-    await roServer.close();
-    await hilServer.close();
-  }
+  };
+  assert.equal(session.commandIndex.prs.length, 1);
+  assert.deepEqual(session.commandIndex.prs[0], {
+    label: "#108 fix(rate-limit): tighten burst accounting",
+    sub: "platform-api · Blocked",
+    href: "/?view=pulls&repo=acme%2Fplatform-api&open=acme%2Fplatform-api%23108",
+    repo: "acme/platform-api",
+    status: "Blocked",
+  });
 });

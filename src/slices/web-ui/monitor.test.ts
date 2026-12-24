@@ -87,21 +87,51 @@ test("the landing and scoped views use scoped counts and links, including duplic
   assert.match(mainOf(render("repo=missing")), /Repository unavailable/u);
 });
 
+const LEGACY_VIEWS = [
+  "overview",
+  "bottlenecks",
+  "pulls",
+  "alerts",
+  "slow",
+  "main",
+  "repositories",
+  "configuration",
+  "delivery",
+  "targets",
+  "activity",
+  "metrics",
+  "devex",
+  "spend",
+  "workflows",
+  "limits",
+  "models",
+  "credentials",
+  "diagnostics",
+  "collection",
+  "trace",
+  "traces",
+  "worktrees",
+  "sources",
+  "live",
+];
+
 test("all 4 Left-Rail hub links and legacy views render cleanly and retain preferences, search, and page bounds", () => {
-  const html = render("theme=dark&spacing=compact&accent=blue&signals=semantic");
+  const prefs = "theme=dark&spacing=compact&accent=blue&signals=semantic";
+  const html = render(prefs);
   assert.doesNotMatch(html, /http-equiv="refresh"/u);
   const nav = html.split("<nav ")[1]?.split("</nav>")[0] ?? "";
   const matches = [...nav.matchAll(/href="(\/(?:\?[^"]*)?)"/gu)];
   assert.ok(matches.length >= 4);
-  for (const [, rawLink] of matches) {
-    assert.ok(rawLink);
-    const qs = rawLink.includes("?") ? (rawLink.split("?")[1] ?? "") : "";
-    const page = render(qs.replaceAll("&amp;", "&"));
+  const hubQueries = matches.map(([, link]) => link?.split("?")[1]?.replaceAll("&amp;", "&") ?? "");
+  const legacyQueries = LEGACY_VIEWS.map((view) => `view=${view}&${prefs}`);
+  for (const query of [...hubQueries, ...legacyQueries]) {
+    const page = render(query);
     assert.match(
       page,
       /data-theme="dark" data-accent="cyan" data-signals="semantic" data-density="compact"/u,
+      query,
     );
-    assert.doesNotMatch(page, /http-equiv="refresh"|<script\b|\bundefined\b|\bNaN\b/iu);
+    assert.doesNotMatch(page, /http-equiv="refresh"|<script\b|\bundefined\b|\bNaN\b/iu, query);
   }
   assert.match(mainOf(render("view=repositories&size=12&page=200")), /1[\u2013-]9 of 9/u);
   assert.match(

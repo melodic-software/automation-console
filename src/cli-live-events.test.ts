@@ -9,8 +9,9 @@ import { runCli } from "./cli.ts";
 import { bridgeDaemonEventsToSse } from "./cli-live-events.ts";
 import { parseLifecycleEvent } from "./shared/contracts/index.ts";
 
-test("CLI --events-file, --artifacts-dir, and --hil-repo wire live SSE, run artifacts, and fail-closed HIL allowlists", async () => {
+test("CLI --events-file, --artifacts-dir, and --hil-repo wire live SSE, run artifacts, and fail-closed HIL allowlists", async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "cli-live-ext-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const artifactsDir = path.join(dir, "artifacts");
   mkdirSync(path.join(artifactsDir, "run-77"), { recursive: true });
   writeFileSync(
@@ -48,8 +49,8 @@ test("CLI --events-file, --artifacts-dir, and --hil-repo wire live SSE, run arti
     "0",
     "--json",
   ]);
-  assert.equal(defaultRes.exitCode, 0);
   try {
+    assert.equal(defaultRes.exitCode, 0);
     const meta = JSON.parse(defaultRes.stdout) as { readonly url: string };
     const sess = (await (await fetch(`${meta.url}/api/session`)).json()) as {
       readonly capabilities: { readonly dispatch: boolean };
@@ -74,8 +75,8 @@ test("CLI --events-file, --artifacts-dir, and --hil-repo wire live SSE, run arti
     "0",
     "--json",
   ]);
-  assert.equal(hilRes.exitCode, 0);
   try {
+    assert.equal(hilRes.exitCode, 0);
     const meta = JSON.parse(hilRes.stdout) as { readonly url: string };
     const sess = (await (await fetch(`${meta.url}/api/session`)).json()) as {
       readonly capabilities: { readonly dispatch: boolean };
@@ -85,7 +86,6 @@ test("CLI --events-file, --artifacts-dir, and --hil-repo wire live SSE, run arti
     assert.deepEqual(sess.allowedRepositories, ["acme/service"]);
   } finally {
     await hilRes.close?.();
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 

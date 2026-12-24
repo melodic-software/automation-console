@@ -16,6 +16,7 @@ import { startDashboardServer } from "./dashboard-server.ts";
 import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
 import { handleSettingsPost } from "./settings-route.ts";
 import { createSseEventHub } from "./sse-events.ts";
+import { readChunksUntil } from "./test-server.ts";
 
 const OBSERVED_AT = "2026-12-21T01:00:00Z";
 
@@ -176,13 +177,7 @@ test("SSE hub replays buffered events on ?replay=N and broadcasts snapshot.updat
     assert.equal(res.status, 200);
     const reader = res.body?.getReader();
     assert.ok(reader);
-    const dec = new TextDecoder();
-    let text = "";
-    while (!text.includes("id: ev-3\n")) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      text += dec.decode(chunk.value, { stream: true });
-    }
+    const text = await readChunksUntil(reader, (buf) => buf.includes("id: ev-3\n"));
     assert.doesNotMatch(text, /id: ev-1\n/u);
     assert.match(text, /id: ev-2\n/u);
     assert.match(text, /id: ev-3\n/u);
@@ -195,13 +190,9 @@ test("SSE hub replays buffered events on ?replay=N and broadcasts snapshot.updat
       false,
     );
 
-    while (!text.includes("event: snapshot.updated")) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      text += dec.decode(chunk.value, { stream: true });
-    }
-    assert.match(text, /event: snapshot\.updated\n/u);
-    assert.match(text, /"cycleCount":3/u);
+    const update = await readChunksUntil(reader, (buf) => buf.includes("event: snapshot.updated"));
+    assert.match(update, /event: snapshot\.updated\n/u);
+    assert.match(update, /"cycleCount":3/u);
   } finally {
     ctrl.abort();
     hub.close();

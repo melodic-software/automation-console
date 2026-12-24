@@ -62,8 +62,9 @@ function initCommittedRepo(repoDir: string, fileName: string, content: string): 
 }
 
 async function pollJson<T>(url: string, done: (body: T) => boolean): Promise<T> {
+  const deadline = Date.now() + 10_000;
   let body = (await (await fetch(url)).json()) as T;
-  for (let i = 0; i < 40 && !done(body); i += 1) {
+  while (!done(body) && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 25));
     body = (await (await fetch(url)).json()) as T;
   }
