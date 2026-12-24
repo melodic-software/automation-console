@@ -1,9 +1,8 @@
-import { trimTrailingSlashes } from "../../shared/guards.ts";
 import { scopeHarnessProblemsReport } from "../../shared/harness-problems.ts";
 import type { WorktreeAuditEntry } from "../../shared/types.ts";
 import { pluralize, stripGraphqlNodeIds } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { inScope, shortName } from "./evidence.ts";
+import { inScope, repoGithubUrl, shortName } from "./evidence.ts";
 import type { Query } from "./query.ts";
 import { sanitizeExternalHref } from "./section-renderers.ts";
 
@@ -34,12 +33,6 @@ export interface IncidentItem {
   readonly url: string | null;
   readonly headSha?: string | undefined;
   readonly runId?: string | undefined;
-}
-
-function repoGithubUrl(repo: string, suffix = "", webBaseUrl?: string): string | null {
-  if (!/^[^/\s]+\/[^/\s]+$/u.test(repo)) return null;
-  const base = trimTrailingSlashes(webBaseUrl?.trim() || "https://github.com");
-  return sanitizeExternalHref(`${base}/${repo}${suffix}`);
 }
 
 interface HarnessCluster {

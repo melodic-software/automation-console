@@ -1,5 +1,6 @@
 import { formatGroupedInt, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
+import { evaluateCapacityTone, formatGiB } from "./evidence.ts";
 import { renderIcon } from "./icons.ts";
 import { countActiveIncidents } from "./incidents-model.ts";
 import { countNeedsYouActionable } from "./needs-you-model.ts";
@@ -19,12 +20,6 @@ interface SystemHealthSummary {
 }
 
 const STALE_FRESHNESS_MS = 15 * 60_000;
-const LOW_TMP_BYTES = 4 * 1024 ** 3;
-
-function formatGiB(bytes: number | null | undefined): string {
-  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "n/a";
-  return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
-}
 
 function evaluateApiTone(vm: Model): "ok" | "warn" | "danger" {
   const b = vm.snapshot.budget;
@@ -36,26 +31,10 @@ function evaluateApiTone(vm: Model): "ok" | "warn" | "danger" {
   return "ok";
 }
 
-function evaluateCapacityTone(vm: Model): {
-  readonly tone: "ok" | "warn" | "danger";
-  readonly isLowTmp: boolean;
-} {
-  const cap = vm.snapshot.localCapacity;
-  if (!cap) return { tone: "ok", isLowTmp: false };
-  const isLowTmp = typeof cap.tmpFreeBytes === "number" && cap.tmpFreeBytes < LOW_TMP_BYTES;
-  if (cap.cpuUtilizationRatio >= 0.9 || cap.memAvailableRatio < 0.1) {
-    return { tone: "danger", isLowTmp };
-  }
-  if (cap.cpuUtilizationRatio >= 0.75 || cap.memAvailableRatio < 0.2 || isLowTmp) {
-    return { tone: "warn", isLowTmp };
-  }
-  return { tone: "ok", isLowTmp };
-}
-
 /** Evaluates system health strictly from host, collector, API, disk, systemd, and freshness signals (never repo incidents). */
 export function computeSystemHealth(vm: Model, nowMs?: number): SystemHealthSummary {
   const apiTone = evaluateApiTone(vm);
-  const { tone: capTone, isLowTmp } = evaluateCapacityTone(vm);
+  const { tone: capTone, isLowTmp } = evaluateCapacityTone(vm.snapshot.localCapacity);
   const collectorErrors = vm.snapshot.collector?.errors.length ?? 0;
   const systemd = vm.snapshot.hostSystemd;
   const degradedUnits = systemd?.available ? systemd.units.filter((u) => !u.healthy).length : 0;
@@ -137,7 +116,7 @@ function renderSystemStatusPopover(vm: Model, q: Query, extras: RenderExtras): s
     <div class="between"><p class="pop-title" id="system-status-title">System status</p><small>Host &amp; collector health</small></div>
     <div class="status-kv">
       <div class="status-kv-row"><span class="status-kv-k">Host</span><span class="mono">${esc(hostId)}</span></div>
-      <div class="status-kv-row"><span class="status-kv-k">Data freshness</span><span class="mono${health.isStaleFreshness ? " warn" : ""}">${freshness}</span></div>
+      <div class="status-kv-row"><span class="status-kv-k">Data freshness</span><span class="mono${health.isStaleFreshness ? " warn" : ""}" data-freshness-el>${freshness}</span></div>
       ${renderCapacityRows(vm, health)}
       <div class="status-kv-row"><span class="status-kv-k">GitHub API headroom</span><span class="${apiCls}">${esc(apiVal)}</span></div>
       ${renderSystemdRow(vm)}
@@ -180,6 +159,8 @@ export function renderLeftRail(vm: Model, q: Query, extras: RenderExtras): strin
 
   const nextThemeLabel = q.theme === "light" ? "Obsidian theme" : "Daylight theme";
   const repoSummary = `${vm.snapshot.status.repositories.length} repos · ${vm.snapshot.status.summary.totalPrs} open PRs`;
+  const completedAt = vm.snapshot.collector?.completedAt ?? "";
+  const completedAttr = completedAt ? ` data-completed-at="${esc(completedAt)}"` : "";
 
   return `<div class="rail-backdrop" aria-hidden="true"></div>
   <nav id="topics" class="rail" aria-label="Primary navigation" data-open="false" tabindex="-1">
@@ -191,23 +172,21 @@ export function renderLeftRail(vm: Model, q: Query, extras: RenderExtras): strin
       <ul class="rail-list">${navItems}</ul>
     </div>
     <div class="rail-footer">
-      <div class="popover-anchor rail-status-anchor">
-        <button type="button" id="system-status-trigger" class="footer-btn" data-popover-trigger="system-status-popover" aria-expanded="false" aria-controls="system-status-popover" aria-label="${esc(health.label)}">
-          <span class="footer-btn-left">
-            <span class="nav-dot ${health.tone}" aria-hidden="true"></span>
-            <span>System status</span>
-          </span>
-        </button>
-        ${renderSystemStatusPopover(vm, q, extras)}
-      </div>
+      <button type="button" id="system-status-trigger" class="footer-btn" data-popover-trigger="system-status-popover" data-base-tone="${health.tone}"${completedAttr} aria-expanded="false" aria-controls="system-status-popover" aria-label="${esc(health.label)}">
+        <span class="footer-btn-left">
+          <span class="nav-dot ${health.tone}" aria-hidden="true"></span>
+          <span>System status</span>
+        </span>
+      </button>
       <button type="button" id="rail-theme-toggle" class="footer-btn" data-toggle-theme>
         <span class="footer-btn-left">
           ${renderIcon("sun", { size: 14 })}
           <span id="rail-theme-label">${nextThemeLabel}</span>
         </span>
       </button>
-      <small>${repoSummary}</small>
+      <small data-rail-summary>${repoSummary}</small>
       <a class="btn btn-ghost btn-sm" href="/report" data-no-spa>Static report <span class="glyph-arrow" aria-hidden="true">↗</span></a>
     </div>
-  </nav>`;
+  </nav>
+  ${renderSystemStatusPopover(vm, q, extras)}`;
 }

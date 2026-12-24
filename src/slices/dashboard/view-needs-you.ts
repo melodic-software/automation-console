@@ -243,7 +243,7 @@ function renderToolbar(q: Query, proj: NeedsYouProjectionView, facet: string): s
   const sizeOpts = PAGE_SIZES.map(
     (sz) => `<option value="${sz}"${q.size === sz ? " selected" : ""}>${sz} / page</option>`,
   ).join("");
-  const hasFilters = Boolean(q.q || q.repo || facet !== "actionable" || q.sort);
+  const hasFilters = Boolean(q.q || facet !== "actionable" || q.sort);
 
   return `<section class="toolbar-shell" aria-label="Filter and sort Needs You">
     <form class="filter-bar filters" method="get">

@@ -19,16 +19,34 @@ export interface HealthMatrixRow {
 function buildHealthNote(flags: {
   readonly mainRed: boolean;
   readonly demotions: number;
+  readonly blockedPrs: number;
   readonly overCap: boolean;
   readonly blindSpot: boolean;
   readonly stalePrs: number;
 }): string {
   if (flags.mainRed) return "Main branch failing";
   if (flags.demotions > 0) return pluralize(flags.demotions, "post-merge failure");
+  if (flags.blockedPrs > 0) return pluralize(flags.blockedPrs, "blocked PR");
   if (flags.overCap) return "Over concurrency cap";
   if (flags.blindSpot) return "Partial coverage";
   if (flags.stalePrs > 0) return pluralize(flags.stalePrs, "aging PR");
   return "Normal";
+}
+
+function countNonDraftBlockedPrs(r: RepoFleetStatus): number {
+  const draftNums = r.draftPrNumbers ? new Set(r.draftPrNumbers) : null;
+  let draftBlocked = 0;
+  for (const v of r.verdicts) {
+    if (v.status !== "BLOCKED") continue;
+    const isDraft =
+      draftNums?.has(v.number) ??
+      (typeof v.isDraft === "boolean"
+        ? v.isDraft
+        : v.tier.toLowerCase().includes("draft") ||
+          v.reasons.some((msg) => /\bdraft\b/iu.test(msg)));
+    if (isDraft) draftBlocked += 1;
+  }
+  return Math.max(0, r.blockedCount - draftBlocked);
 }
 
 function resolveHealthState(
@@ -54,7 +72,8 @@ export function classifyHealthMatrixRow(
   const overCap = r.activeWipSlots > r.maxConcurrent;
   const demotions = r.unattendedMergeDemotions?.length ?? 0;
   const stalePrs = r.stalePrCount ?? 0;
-  const isAttention = mainRed || demotions > 0 || r.blockedCount > 0;
+  const blockedPrs = countNonDraftBlockedPrs(r);
+  const isAttention = mainRed || demotions > 0 || blockedPrs > 0;
   const isDegraded = overCap || mainBlindSpot || issuesBlindSpot || stalePrs > 0;
   const state = resolveHealthState(mainRed, isAttention, isDegraded);
   return {
@@ -69,6 +88,7 @@ export function classifyHealthMatrixRow(
     note: buildHealthNote({
       mainRed,
       demotions,
+      blockedPrs,
       overCap,
       blindSpot: mainBlindSpot || issuesBlindSpot,
       stalePrs,

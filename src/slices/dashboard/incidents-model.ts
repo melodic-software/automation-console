@@ -1,8 +1,7 @@
-import { trimTrailingSlashes } from "../../shared/guards.ts";
 import type { PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import { pluralize, stripGraphqlNodeIds } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { attributedRepository, inScope, shortName } from "./evidence.ts";
+import { indexPrRunIds, inScope, repoGithubUrl, shortName } from "./evidence.ts";
 import { formatDurationMs } from "./formatters.ts";
 import {
   collectDossierIncidents,
@@ -23,26 +22,6 @@ export interface IncidentsProjectionView {
     Record<"active" | "critical" | "pr-blockers" | "local-harness" | IncidentKind, number>
   >;
   readonly repoCount: number;
-}
-
-function repoGithubUrl(repo: string, suffix = "", webBaseUrl?: string): string | null {
-  if (!/^[^/\s]+\/[^/\s]+$/u.test(repo)) return null;
-  const base = trimTrailingSlashes(webBaseUrl?.trim() || "https://github.com");
-  return sanitizeExternalHref(`${base}/${repo}${suffix}`);
-}
-
-function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
-  const index = new Map<string, string>();
-  for (const trace of vm.snapshot.traces.traces) {
-    for (const span of trace.spans) {
-      if (!span.runId || !span.entityId) continue;
-      const repo = attributedRepository(vm, trace, span);
-      if (!repo) continue;
-      const key = `${repo}#${span.entityId}`;
-      if (!index.has(key)) index.set(key, span.runId);
-    }
-  }
-  return index;
 }
 
 function collectMainBranchIncidents(vm: Model, q: Pick<Query, "repo">): IncidentItem[] {
@@ -143,6 +122,16 @@ function classifyPrIncidentKind(
   return isRegressed ? "ci" : null;
 }
 
+function isDraftPrVerdict(
+  v: RepoFleetStatus["verdicts"][number],
+  draftNumbers: ReadonlySet<number> | undefined,
+): boolean {
+  if (draftNumbers) return draftNumbers.has(v.number);
+  if (v.status === "READY") return false;
+  if (typeof v.isDraft === "boolean") return v.isDraft;
+  return v.status === "BLOCKED" && v.reasons.some((r) => /\bdraft\b/iu.test(r));
+}
+
 function buildPrBlockerIncident(
   v: RepoFleetStatus["verdicts"][number],
   repo: RepoFleetStatus,
@@ -151,9 +140,10 @@ function buildPrBlockerIncident(
     readonly webBase: string | undefined;
     readonly tsByNum: ReadonlyMap<number, PrTimestampInput>;
     readonly runIds: ReadonlyMap<string, string>;
+    readonly draftNumbers: ReadonlySet<number> | undefined;
   },
 ): IncidentItem | null {
-  if (!v || !Number.isInteger(v.number)) return null;
+  if (!v || !Number.isInteger(v.number) || isDraftPrVerdict(v, ctx.draftNumbers)) return null;
   const isRegressed = repo.ciRegressions.includes(v.number);
   const kind = classifyPrIncidentKind(v, isRegressed);
   if (!kind) return null;
@@ -197,6 +187,7 @@ function collectRepoPrAndWipIncidents(
     webBase,
     tsByNum: new Map((repo.prTimestamps ?? []).map((t) => [t.number, t])),
     runIds,
+    draftNumbers: repo.draftPrNumbers ? new Set(repo.draftPrNumbers) : undefined,
   };
   for (const v of repo.verdicts) {
     const item = buildPrBlockerIncident(v, repo, ctx);

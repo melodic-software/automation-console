@@ -474,3 +474,57 @@ test("syncRailBadges updates, adds, and removes rail badge counts and health dot
     assert.equal(dot.isConnected, false, "healthy main removes red dot");
   });
 });
+
+test("syncSystemStatusFreshness degrades cached HTML when completedAt exceeds 15m and rail summary targets data-rail-summary", async () => {
+  const { syncSystemStatusFreshness } = await load("main.js");
+  const { navigateTo } = await load("navigation.js");
+  await withFakePage(async ({ doc, win, ids }) => {
+    (doc.documentElement as FakeNode).dataset.frozenNow = "2026-12-24T08:30:00Z";
+    const trigger = new FakeNode("button");
+    trigger.setAttribute("data-completed-at", "2026-12-24T08:00:00Z");
+    trigger.setAttribute("data-base-tone", "ok");
+    const dot = Object.assign(new FakeNode("span"), { className: "nav-dot ok" });
+    trigger.matches.set(".nav-dot", [dot]);
+    ids.set("system-status-trigger", trigger);
+    const freshEl = new FakeNode("span");
+    let warnToggled = false;
+    freshEl.classList = {
+      toggle: (...args: unknown[]) => {
+        warnToggled = Boolean(args[1]);
+        return warnToggled;
+      },
+      remove: () => void 0,
+      contains: () => false,
+    };
+    doc.matches.set("[data-freshness-el]", [freshEl]);
+
+    syncSystemStatusFreshness(doc);
+    assert.equal(dot.className, "nav-dot warn");
+    assert.equal(trigger.getAttribute("aria-label"), "System status: notice");
+    assert.equal(warnToggled, true);
+
+    const mainEl = new FakeNode("main");
+    ids.set("main", mainEl);
+    const popoverSmall = Object.assign(new FakeNode("small"), {
+      textContent: "Host & collector health",
+    });
+    const summarySmall = Object.assign(new FakeNode("small"), { textContent: "1 repos · 0 open" });
+    doc.matches.set(".rail-footer small", [popoverSmall]);
+    doc.matches.set(".rail-footer [data-rail-summary]", [summarySmall]);
+    Object.assign(win.location as Record<string, unknown>, {
+      href: "http://127.0.0.1:1/",
+      pathname: "/",
+      search: "",
+    });
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        html: "<main id='main'>next</main>",
+        title: "Needs You",
+        hub: "needs-you",
+        railSummary: "2 repos · 5 open PRs",
+      })) as never;
+    await navigateTo("/?view=needs-you", { pushState: false });
+    assert.equal(summarySmall.textContent, "2 repos · 5 open PRs");
+    assert.equal(popoverSmall.textContent, "Host & collector health");
+  });
+});

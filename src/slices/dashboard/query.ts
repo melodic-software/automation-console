@@ -119,7 +119,11 @@ function defaultTabOf(hub: HubId): string {
 }
 
 export const PAGE_SIZES = Object.freeze(["10", "15", "25", "50"] as const);
-const ACCEPTED_PAGE_SIZES = Object.freeze(["10", "12", "15", "24", "25", "50", "100"] as const);
+const LEGACY_PAGE_SIZE_MAP: Readonly<Record<string, (typeof PAGE_SIZES)[number]>> = Object.freeze({
+  "12": "15",
+  "24": "25",
+  "100": "50",
+});
 const THEMES: readonly ThemeMode[] = Object.freeze(["auto", "dark", "light"]);
 const SIGNALS: readonly SignalMode[] = Object.freeze(["semantic", "monochrome"]);
 const DENSITIES: readonly DensityMode[] = Object.freeze(["compact", "comfortable", "spacious"]);
@@ -226,6 +230,8 @@ export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "
   const route = resolveHubRoute(params.get("view"), params.get("tab"));
   const pageRaw = Number(params.get("page"));
   const rawSort = (params.get("sort") ?? "").trim().toLowerCase();
+  const rawSize = params.get("size");
+  const mappedSize = rawSize ? (ownValue(LEGACY_PAGE_SIZE_MAP, rawSize) ?? rawSize) : null;
   const prefs = resolveMappedPref(params);
 
   return Object.freeze({
@@ -240,7 +246,7 @@ export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "
     layout: pick(params.get("layout"), LAYOUTS, DEFAULTS.layout),
     open: params.get("open") ?? "",
     page: Number.isSafeInteger(pageRaw) && pageRaw > 0 ? String(pageRaw) : "1",
-    size: pick(params.get("size"), ACCEPTED_PAGE_SIZES, DEFAULTS.size),
+    size: pick(mappedSize, PAGE_SIZES, DEFAULTS.size),
     theme: pick(params.get("theme"), THEMES, fallbackTheme),
     accent: prefs.accent,
     signals: prefs.signals,

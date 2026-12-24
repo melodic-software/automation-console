@@ -1,9 +1,8 @@
-import { trimTrailingSlashes } from "../../shared/guards.ts";
 import type { PrSignalMetadata, WorkStatusIssueSignal } from "../../shared/needs-you-signals.ts";
 import type { PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import { stripGraphqlNodeIds } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { attributedRepository, inScope, shortName } from "./evidence.ts";
+import { indexPrRunIds, inScope, repoGithubUrl, shortName } from "./evidence.ts";
 import { buildSignalCoverage, type SignalCoverageEntry } from "./needs-you-coverage.ts";
 import type { Query } from "./query.ts";
 import { sanitizeExternalHref } from "./section-renderers.ts";
@@ -62,9 +61,7 @@ function buildGithubUrl(
   number: number,
   webBaseUrl?: string,
 ): string | null {
-  if (!/^[^/\s]+\/[^/\s]+$/u.test(repo)) return null;
-  const base = trimTrailingSlashes(webBaseUrl?.trim() || "https://github.com");
-  return sanitizeExternalHref(`${base}/${repo}/${kind}/${number}`);
+  return repoGithubUrl(repo, `/${kind}/${number}`, webBaseUrl);
 }
 
 function isDraftVerdict(v: Verdict): boolean {
@@ -159,20 +156,6 @@ function classifyPrSignal(
     };
   }
   return null;
-}
-
-function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
-  const index = new Map<string, string>();
-  for (const trace of vm.snapshot.traces.traces) {
-    for (const span of trace.spans) {
-      if (!span.runId || !span.entityId) continue;
-      const repo = attributedRepository(vm, trace, span);
-      if (!repo) continue;
-      const key = `${repo}#${span.entityId}`;
-      if (!index.has(key)) index.set(key, span.runId);
-    }
-  }
-  return index;
 }
 
 function resolvePrTitle(num: number, ts: PrTimestampInput | undefined): string {

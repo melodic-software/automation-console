@@ -164,7 +164,6 @@ function sanitizeVerdict(raw: unknown): RepoFleetStatus["verdicts"][number] {
   return { ...verdict, ...lists } as RepoFleetStatus["verdicts"][number];
 }
 
-/** Keeps absence distinct from an empty list: absent means draft state was not collected. */
 function sanitizeDraftPrNumbers(raw: unknown): Pick<RepoFleetStatus, "draftPrNumbers"> {
   return Array.isArray(raw) ? { draftPrNumbers: toFiniteNumberArray(raw) } : {};
 }

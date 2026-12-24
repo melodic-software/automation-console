@@ -250,13 +250,6 @@ export const SHELL_CSS = `
   }
   .footer-btn:hover { background: var(--surface-hover); color: var(--text-primary); border-color: var(--border-hairline); }
   .footer-btn-left { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
-  .rail-status-anchor .system-status-pop {
-    inset-block-start: auto;
-    inset-block-end: calc(100% + var(--space-2));
-    inset-inline-start: 0;
-    inset-inline-end: auto;
-    transform-origin: bottom left;
-  }
 
   .main-wrap { display: flex; flex-direction: column; min-width: 0; }
   .workspace-split { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }

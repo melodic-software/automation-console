@@ -110,6 +110,15 @@ function applyDataset(prefs) {
   root.dataset.density = prefs.density;
 }
 
+export function resolveEffectiveTheme(theme) {
+  if (theme === "light" || theme === "dark") return theme;
+  const light =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: light)").matches;
+  return light ? "light" : "dark";
+}
+
 function syncControls(prefs) {
   for (const el of document.querySelectorAll("[data-pref-key]")) {
     const key = el.getAttribute("data-pref-key");
@@ -129,8 +138,13 @@ function syncControls(prefs) {
       ? document.getElementById("rail-theme-label")
       : null;
   if (railLabel) {
-    railLabel.textContent = prefs.theme === "light" ? "Obsidian theme" : "Daylight theme";
+    railLabel.textContent =
+      resolveEffectiveTheme(prefs.theme) === "light" ? "Obsidian theme" : "Daylight theme";
   }
+}
+
+export function syncPrefControls() {
+  syncControls(currentPrefs);
 }
 
 function captureWidgetTops(widgets, animateFlip) {

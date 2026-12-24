@@ -170,7 +170,7 @@ function renderIncidentToolbar(q: Query, proj: IncidentsProjectionView, facet: s
   const sizeOpts = PAGE_SIZES.map(
     (sz) => `<option value="${sz}"${q.size === sz ? " selected" : ""}>${sz} / page</option>`,
   ).join("");
-  const hasFilters = Boolean(q.q || q.repo || facet !== "active" || q.sort);
+  const hasFilters = Boolean(q.q || facet !== "active" || q.sort);
 
   return `<section class="toolbar-shell" aria-label="Filter and sort incidents">
     <form class="filter-bar filters" method="get">
@@ -232,7 +232,7 @@ function renderActiveIncidentsTab(vm: Model, q: Query): string {
 
   const body =
     filtered.length === 0
-      ? q.q || facet !== "active" || q.repo
+      ? q.q || facet !== "active"
         ? `<div class="empty-state stack-sm"><h2>No incidents match these filters.</h2><p class="muted">Reset your search or category selection to inspect all active incidents.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "incidents")}">Reset filters</a></div></div>`
         : `<div class="empty-state stack-sm"><h2>No active incidents.</h2><p class="muted">All main branches are passing and no pull requests, harness runs, or worktrees require remediation.</p></div>`
       : `<div class="table-shell" tabindex="0" role="region" aria-label="Active incidents">

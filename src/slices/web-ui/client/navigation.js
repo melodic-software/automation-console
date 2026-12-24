@@ -59,7 +59,7 @@ function updateTopbarAndNav(activeHub, explicitLabel, railSummary, source) {
   for (const el of document.querySelectorAll("#topbar-hub-label, .crumb-hub, .topbar-crumb")) {
     el.textContent = label;
   }
-  const railCount = railSummary ? document.querySelector(".rail-footer small") : null;
+  const railCount = railSummary ? document.querySelector(".rail-footer [data-rail-summary]") : null;
   if (railCount) railCount.textContent = railSummary;
   const announcer = byId("route-announcer");
   if (announcer) announcer.textContent = `Navigated to ${label}`;

@@ -542,6 +542,61 @@ test("Draft PRs with threads or failing CI stay isolated, scoped harness IDs res
   assert.equal(nyProj.actionable.length, 0, "draft PRs with threads or failing CI must not leak");
   assert.equal(nyProj.drafts.length, 2);
 
+  const alphaIncidents = buildIncidentsProjection(vm, { repo: "acme/alpha" });
+  assert.equal(
+    alphaIncidents.active.filter((i) => i.kind === "ci" || i.kind === "conflicts").length,
+    0,
+    "draft PRs 201 and 202 must not appear as active PR-blocker incidents",
+  );
+
+  const blockedOnlyStatus = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "gamma",
+        observedAt,
+        activeWipSlots: 1,
+        maxConcurrent: 3,
+        prs: [
+          {
+            number: 301,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "CONFLICTING",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    { observedAt },
+  );
+  const blockedOnlyVm = buildDashboardViewModel(
+    { status: blockedOnlyStatus },
+    { generatedAt: observedAt },
+  );
+  const blockedMatrixHtml = renderMonitor(blockedOnlyVm, new URLSearchParams("view=health-waste"));
+  assert.match(blockedMatrixHtml, /1 blocked PR/u);
+
+  const listingTabOpenHtml = renderMonitor(
+    blockedOnlyVm,
+    new URLSearchParams("view=incidents&tab=pulls&open=acme/gamma%23301"),
+  );
+  assert.match(
+    listingTabOpenHtml,
+    /id="item-inspector-sheet"[^>]*hidden/u,
+    "listing tabs must not double-open inline details and Inspector Sheet",
+  );
+
+  assert.equal(parseQuery(new URLSearchParams("size=12")).size, "15");
+  assert.equal(parseQuery(new URLSearchParams("size=24")).size, "25");
+  assert.equal(parseQuery(new URLSearchParams("size=100")).size, "50");
+
   const betaIncidents = buildIncidentsProjection(vm, { repo: "acme/beta" });
   const betaHarness = betaIncidents.active.find((i) => i.kind === "harness");
   assert.ok(betaHarness, "expected scoped harness cluster for acme/beta");

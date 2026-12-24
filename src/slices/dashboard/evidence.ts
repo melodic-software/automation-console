@@ -1,6 +1,12 @@
-import type { CorrelatedTraceTimeline, TraceSpanNode } from "../../shared/types.ts";
+import { trimTrailingSlashes } from "../../shared/guards.ts";
+import type {
+  CorrelatedTraceTimeline,
+  LocalCapacitySnapshot,
+  TraceSpanNode,
+} from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import type { Query } from "./query.ts";
+import { sanitizeExternalHref } from "./section-renderers.ts";
 
 export function attributedRepository(
   vm: Model,
@@ -61,4 +67,46 @@ export function shortName(vm: Model, repo: string): string {
   )
     ? repo
     : leaf;
+}
+
+export function repoGithubUrl(repo: string, suffix = "", webBaseUrl?: string): string | null {
+  if (!/^[^/\s]+\/[^/\s]+$/u.test(repo)) return null;
+  const base = trimTrailingSlashes(webBaseUrl?.trim() || "https://github.com");
+  return sanitizeExternalHref(`${base}/${repo}${suffix}`);
+}
+
+export function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
+  const index = new Map<string, string>();
+  for (const trace of vm.snapshot.traces.traces) {
+    for (const span of trace.spans) {
+      if (!span.runId || !span.entityId) continue;
+      const repo = attributedRepository(vm, trace, span);
+      if (!repo) continue;
+      const key = `${repo}#${span.entityId}`;
+      if (!index.has(key)) index.set(key, span.runId);
+    }
+  }
+  return index;
+}
+
+const LOW_TMP_BYTES = 4 * 1024 ** 3;
+
+export function formatGiB(bytes: number | null | undefined): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "n/a";
+  return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+}
+
+export function evaluateCapacityTone(cap: LocalCapacitySnapshot | null | undefined): {
+  readonly tone: "ok" | "warn" | "danger";
+  readonly isLowTmp: boolean;
+} {
+  if (!cap) return { tone: "ok", isLowTmp: false };
+  const isLowTmp = typeof cap.tmpFreeBytes === "number" && cap.tmpFreeBytes < LOW_TMP_BYTES;
+  if (cap.cpuUtilizationRatio >= 0.9 || cap.memAvailableRatio < 0.1) {
+    return { tone: "danger", isLowTmp };
+  }
+  if (cap.cpuUtilizationRatio >= 0.75 || cap.memAvailableRatio < 0.2 || isLowTmp) {
+    return { tone: "warn", isLowTmp };
+  }
+  return { tone: "ok", isLowTmp };
 }

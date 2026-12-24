@@ -31,6 +31,17 @@ export const OVERLAYS_CSS = `
   .status-kv-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
   .status-kv-k { color: var(--text-muted); }
   .coverage-pop { width: min(94vw, 30rem); max-height: 76dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .system-status-pop {
+    position: fixed;
+    inset-block-start: auto;
+    inset-block-end: 5.5rem;
+    inset-inline-start: var(--space-3);
+    inset-inline-end: auto;
+    width: min(24rem, calc(100vw - 1.5rem));
+    max-height: calc(100dvh - var(--topbar-h) - 2rem);
+    overflow-y: auto;
+    transform-origin: bottom left;
+  }
   .cov-list { display: grid; gap: var(--space-2); }
   .cov-card { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--bg); border: var(--border-w) solid var(--border-hairline); display: grid; gap: var(--space-1); }
   .cov-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }

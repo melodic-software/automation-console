@@ -1,7 +1,12 @@
 import { classifyRunStatus } from "../../shared/run-status.ts";
 import type { SnapshotRunRecord } from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { repositorySpans, sortedRepositoryNames } from "./evidence.ts";
+import {
+  evaluateCapacityTone,
+  formatGiB,
+  repositorySpans,
+  sortedRepositoryNames,
+} from "./evidence.ts";
 import { renderIcon } from "./icons.ts";
 import {
   type LiveOutcomeSegment,
@@ -75,11 +80,6 @@ function summarizeStageSpans(vm: Model, repo: string): LiveOutcomeSummary {
   };
 }
 
-function formatGiB(bytes: number | null | undefined): string {
-  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "n/a";
-  return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
-}
-
 function renderCapacityCard(vm: Model): string {
   const cap = vm.snapshot.localCapacity;
   if (!cap) return "";
@@ -87,9 +87,7 @@ function renderCapacityCard(vm: Model): string {
   const totalRam = formatGiB(cap.memTotalBytes);
   const diskFree = formatGiB(cap.worktreesFreeBytes);
   const tmpFree = formatGiB(cap.tmpFreeBytes);
-  const ratio = cap.cpuUtilizationRatio;
-  const tone =
-    ratio >= 0.9 || cap.memAvailableRatio < 0.1 ? "danger" : ratio >= 0.75 ? "warn" : "ok";
+  const { tone } = evaluateCapacityTone(cap);
   return `<section class="card stack-sm" aria-label="Local host capacity">
     <div class="card-head">
       <h2>Local host capacity</h2>

@@ -26,8 +26,15 @@ interface InspectorTarget {
   readonly runId?: string | undefined;
 }
 
+function supportsInspectorSheet(q: Query): boolean {
+  if (q.hub === "needs-you") return true;
+  if (q.hub === "incidents") return !q.tab || q.tab === "active";
+  if (q.hub === "health-waste") return !q.tab || q.tab === "matrix";
+  return false;
+}
+
 function resolveInspectorTarget(vm: Model, q: Query): InspectorTarget | null {
-  if (!q.open || q.hub === "sessions") return null;
+  if (!q.open || !supportsInspectorSheet(q)) return null;
 
   const ny = buildNeedsYouProjection(vm, { repo: "" });
   const nyMatch = [...ny.actionable, ...ny.drafts].find((item) => item.id === q.open);
