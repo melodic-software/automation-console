@@ -117,7 +117,6 @@ test("taxonomy-resolver prevents harness eval false positive and honors explicit
   assert.equal(isExcludedFromMainBranchCi("work-implement.yml"), true);
   assert.equal(isPrOnlyGateWorkflow("on-pr-check-contract.yml"), true);
   assert.equal(isPrOnlyGateWorkflow("pr-scan-dependencies.yml"), true);
-  assert.equal(isPrOnlyGateWorkflow("pr-audit-example.yml"), true);
   assert.equal(isPrOnlyGateWorkflow("pr-require-checks.yml"), false);
   assert.equal(isPrOnlyGateWorkflow("ci.yml"), false);
   assert.equal(DEFAULT_ORG_REGISTRY.trustedBotLogins.has("github-actions[bot]"), false);
@@ -197,7 +196,6 @@ test("perf-budget-dedupe deduplicates repo-attributed checks lane-outcomes again
     "hygiene",
     "janitor",
     "housekeeping",
-    "audit-workflows",
     "pr-bump-deps",
   ]) {
     assert.equal(
@@ -359,4 +357,17 @@ test("NON_AI_CAPABILITIES marks deterministic CI, maintenance, release, and auto
   }
   const aiReview = resolveWorkflowClassification({ stem: "pr-review.yml" });
   assert.equal(aiReview?.usesAgentInference, true);
+});
+
+test("a past run of the retired PR Audit Workflows keeps its lane, in the pull request stage and without an agent", () => {
+  assert.deepEqual(resolveWorkflowClassification({ stem: "pr-audit-workflows.yml" }), {
+    lifecycleStage: "pr-pipeline",
+    rawStage: "pr-pipeline",
+    lane: "pr-audit-workflows",
+    capability: "pr-audit-workflows",
+    spendCategory: "automation",
+    isDeterministicCheck: false,
+    usesAgentInference: false,
+  });
+  assert.equal(isExcludedFromMainBranchCi("pr-audit-workflows.yml"), true);
 });
