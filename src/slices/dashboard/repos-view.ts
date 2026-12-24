@@ -10,6 +10,10 @@ import { escapeHtml as esc } from "./section-renderers.ts";
 import { resolveLifecycleStageId } from "./stage-taxonomy.ts";
 import { renderSubTabs } from "./ui-primitives.ts";
 
+export function repoCell(vm: Model, repo: string) {
+  return rawCell(`<span class="repo-cell">${esc(shortName(vm, repo))}</span>`, repo);
+}
+
 export function focusLink(q: Query, repo: string): string {
   return q.repo ? "" : `<a href="${target(q, "overview", { repo })}">Focus repository</a>`;
 }
@@ -232,10 +236,7 @@ function configuration(vm: Model, q: Query): Listing {
           filter: configType(c),
           group: [...c.enabledStages],
           cells: [
-            rawCell(
-              `<span class="repo-cell">${esc(shortName(vm, c.repository))}</span>`,
-              c.repository,
-            ),
+            repoCell(vm, c.repository),
             badge(cfg.label, cfg.tone),
             configType(c),
             rawCell(renderStageCoveragePills(c), c.enabledStages.join(" ")),
