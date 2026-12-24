@@ -114,6 +114,7 @@ for (const callerPrefix of ["", "on-"]) {
         "deploy",
         "maintenance-scan-secrets",
         "post-merge-verify",
+        "pr-audit-workflows",
         "pr-bump-versions",
         "pr-run-evals",
         "recover-red-main",
