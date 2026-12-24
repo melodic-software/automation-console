@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -14,6 +13,7 @@ import {
   renderDashboardHtml,
   startDashboardServer,
 } from "./index.ts";
+import { emptySnapshot, rawGetStatus, readChunksUntil } from "./test-server.ts";
 
 const SHA = "d".repeat(40);
 
@@ -149,23 +149,8 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
     const postRes = await fetch(`${server.url}/api/status`, { method: "POST" });
     assert.equal(postRes.status, 405);
 
-    const parsedUrl = new URL(server.url);
-    const rebindStatus = await new Promise<number | undefined>((resolve, reject) => {
-      const req = http.request(
-        {
-          host: "127.0.0.1",
-          port: Number(parsedUrl.port),
-          path: "/api/status",
-          method: "GET",
-          headers: { Host: `attacker.example:${parsedUrl.port}` },
-        },
-        (incoming) => {
-          incoming.resume();
-          resolve(incoming.statusCode);
-        },
-      );
-      req.on("error", reject);
-      req.end();
+    const rebindStatus = await rawGetStatus(server.url, "/api/status", {
+      Host: `attacker.example:${new URL(server.url).port}`,
     });
     assert.equal(rebindStatus, 421);
   } finally {
@@ -340,9 +325,7 @@ test("web-ui renders Initializing cycle #1... and /healthz reports initializing:
   const observedAt = "2026-12-05T16:00:00Z";
   const server = await startDashboardServer({
     getSnapshot: () => ({
-      status: computeFleetStatus([], { observedAt }),
-      bottlenecks: analyzeBottlenecks({ observedAt }),
-      traces: queryTraces([], { observedAt }),
+      ...emptySnapshot(observedAt),
       collector: {
         discoveryMode: "org",
         org: "acme",
@@ -522,9 +505,8 @@ test("web-ui exposes per-repo mainRedByRepo and runnerQueueWait on /api/state, /
   });
   const server = await startDashboardServer({
     getSnapshot: () => ({
-      status: computeFleetStatus([], { observedAt }),
+      ...emptySnapshot(observedAt),
       bottlenecks,
-      traces: queryTraces([], { observedAt }),
       mainRedDurationMs: 1_200_000,
       mainRedByRepo,
     }),
@@ -642,9 +624,8 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
   });
   const server = await startDashboardServer({
     getSnapshot: () => ({
-      status: computeFleetStatus([], { observedAt }),
+      ...emptySnapshot(observedAt),
       bottlenecks,
-      traces: queryTraces([], { observedAt }),
     }),
   });
   try {
@@ -744,9 +725,7 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
 
 test("web-ui render cache compares budget fields by value across fresh snapshot objects and invalidates when budget changes", async () => {
   const observedAt = "2026-12-12T12:00:00Z";
-  const status = computeFleetStatus([], { observedAt });
-  const bottlenecks = analyzeBottlenecks({ observedAt, events: [] });
-  const traces = queryTraces([], { observedAt });
+  const { status, bottlenecks, traces } = emptySnapshot(observedAt);
   let remaining = 4800;
   let statusSummaryReads = 0;
   const spiedStatus = {
@@ -872,9 +851,7 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
       },
     },
     getSnapshot: () => ({
-      status: computeFleetStatus([], { observedAt }),
-      bottlenecks: analyzeBottlenecks({ observedAt, events: [] }),
-      traces: queryTraces([], { observedAt }),
+      ...emptySnapshot(observedAt),
       collector: {
         discoveryMode: "configured",
         cycleCount: 1,
@@ -953,30 +930,12 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
     assert.equal(dispatchRes.status, 202);
     assert.equal(execCalls.length, 1);
 
-    const decoder = new TextDecoder();
-    let sseBuf = "";
-    const deadline = Date.now() + 3000;
-    while (!sseBuf.includes("stage.queued") && Date.now() < deadline) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      sseBuf += decoder.decode(chunk.value, { stream: true });
-    }
+    const sseBuf = await readChunksUntil(reader, (buf) => buf.includes("stage.queued"));
     assert.match(sseBuf, /event: stage\.queued/u);
     assert.match(sseBuf, /explore\.yml/u);
     await reader.cancel();
 
-    const rawPort = Number(new URL(server.url).port);
-    const badReqStatus = await new Promise<number>((resolve, reject) => {
-      const req = http.request(
-        { host: "127.0.0.1", port: rawPort, method: "GET", path: "//[" },
-        (res) => {
-          res.resume();
-          resolve(res.statusCode ?? 0);
-        },
-      );
-      req.on("error", reject);
-      req.end();
-    });
+    const badReqStatus = await rawGetStatus(server.url, "//[");
     assert.equal(badReqStatus, 400);
     assert.equal((await fetch(`${server.url}/healthz`)).status, 200);
   } finally {

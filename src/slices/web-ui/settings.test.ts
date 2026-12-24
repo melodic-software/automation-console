@@ -2,19 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { CollectionStatus } from "../../shared/types.ts";
-import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
-import { queryTraces } from "../trace/index.ts";
 import { type DashboardSnapshot, startDashboardServer } from "./index.ts";
+import { emptySnapshot } from "./test-server.ts";
 
 const OBSERVED_AT = "2026-12-13T19:00:00Z";
 const FORM = { "content-type": "application/x-www-form-urlencoded" };
 
 function snapshot(collection: CollectionStatus | undefined): DashboardSnapshot {
   return {
-    status: computeFleetStatus([], { observedAt: OBSERVED_AT }),
-    bottlenecks: analyzeBottlenecks({ observedAt: OBSERVED_AT }),
-    traces: queryTraces([], { observedAt: OBSERVED_AT }),
+    ...emptySnapshot(OBSERVED_AT),
     collector: {
       discoveryMode: "org",
       org: "acme",
@@ -25,6 +22,19 @@ function snapshot(collection: CollectionStatus | undefined): DashboardSnapshot {
       ...(collection ? { collection } : {}),
     },
   };
+}
+
+function postSettings(
+  server: { readonly url: string },
+  headers: Record<string, string>,
+  body: string,
+): Promise<Response> {
+  return fetch(`${server.url}/settings`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { ...FORM, ...headers },
+    body,
+  });
 }
 
 const PAUSED: CollectionStatus = {
@@ -68,12 +78,7 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
     },
   });
   const post = (headers: Record<string, string>, body: string) =>
-    fetch(`${server.url}/settings`, {
-      method: "POST",
-      redirect: "manual",
-      headers: { ...FORM, ...headers },
-      body,
-    });
+    postSettings(server, headers, body);
   try {
     const sessionRes = await fetch(`${server.url}/api/session`);
     assert.equal(sessionRes.status, 200);
@@ -246,16 +251,14 @@ test("POST /settings returns HTTP 500 for unexpected non-RangeError failures eve
     },
   });
   try {
-    const res = await fetch(`${server.url}/settings`, {
-      method: "POST",
-      redirect: "manual",
-      headers: {
-        ...FORM,
+    const res = await postSettings(
+      server,
+      {
         accept: "text/html",
         origin: server.url,
       },
-      body: `enabled=on&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
-    });
+      `enabled=on&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
+    );
     assert.equal(res.status, 500);
     assert.equal(res.headers.get("location"), null);
     const body = (await res.json()) as { readonly code: string; readonly error: string };
@@ -275,38 +278,20 @@ test("POST /settings returns HTTP 200 JSON when Accept is application/json while
     updateCollection: (change) => {
       applied.push(change);
       if (change.kind === "patch" && typeof change.enabled === "boolean") {
-        collection = change.enabled
-          ? {
-              pollIntervalMs: collection.pollIntervalMs,
-              budgetReserve: collection.budgetReserve,
-              source: collection.source,
-              message: collection.message,
-              enabled: true,
-              state: "active",
-            }
-          : {
-              pollIntervalMs: collection.pollIntervalMs,
-              budgetReserve: collection.budgetReserve,
-              source: collection.source,
-              message: collection.message,
-              enabled: false,
-              state: "paused",
-            };
+        collection = change.enabled ? { ...PAUSED, enabled: true, state: "active" } : PAUSED;
       }
     },
   });
   try {
-    const jsonRes = await fetch(`${server.url}/settings`, {
-      method: "POST",
-      redirect: "manual",
-      headers: {
-        ...FORM,
+    const jsonRes = await postSettings(
+      server,
+      {
         accept: "application/json",
         origin: server.url,
         "x-console-token": server.csrfToken,
       },
-      body: "enabled=on&return=%2F%3Fview%3Dpulls",
-    });
+      "enabled=on&return=%2F%3Fview%3Dpulls",
+    );
     assert.equal(jsonRes.status, 200);
     assert.equal(jsonRes.headers.get("content-type"), "application/json; charset=utf-8");
     const payload = (await jsonRes.json()) as {
@@ -319,16 +304,14 @@ test("POST /settings returns HTTP 200 JSON when Accept is application/json while
     assert.equal(payload.collection?.state, "active");
     assert.deepEqual(applied, [{ kind: "patch", enabled: true }]);
 
-    const htmlRes = await fetch(`${server.url}/settings`, {
-      method: "POST",
-      redirect: "manual",
-      headers: {
-        ...FORM,
+    const htmlRes = await postSettings(
+      server,
+      {
         accept: "text/html,application/json",
         origin: server.url,
       },
-      body: `enabled=off&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
-    });
+      `enabled=off&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
+    );
     assert.equal(htmlRes.status, 303);
     assert.equal(htmlRes.headers.get("location"), "/?flash=settings-saved");
   } finally {
@@ -349,17 +332,15 @@ test("POST /settings action=refresh triggers manual refresh callback without mut
     },
   });
   try {
-    const jsonRes = await fetch(`${server.url}/settings`, {
-      method: "POST",
-      redirect: "manual",
-      headers: {
-        ...FORM,
+    const jsonRes = await postSettings(
+      server,
+      {
         accept: "application/json",
         origin: server.url,
         "x-console-token": server.csrfToken,
       },
-      body: "action=refresh&return=%2F",
-    });
+      "action=refresh&return=%2F",
+    );
     assert.equal(jsonRes.status, 200);
     const payload = (await jsonRes.json()) as { readonly ok: boolean; readonly refreshed: boolean };
     assert.equal(payload.ok, true);
@@ -367,16 +348,14 @@ test("POST /settings action=refresh triggers manual refresh callback without mut
     assert.equal(refreshes, 1);
     assert.equal(updates, 0);
 
-    const htmlRes = await fetch(`${server.url}/settings`, {
-      method: "POST",
-      redirect: "manual",
-      headers: {
-        ...FORM,
+    const htmlRes = await postSettings(
+      server,
+      {
         accept: "text/html",
         origin: server.url,
       },
-      body: `action=refresh&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
-    });
+      `action=refresh&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
+    );
     assert.equal(htmlRes.status, 303);
     assert.equal(htmlRes.headers.get("location"), "/?flash=refresh-started");
     assert.equal(refreshes, 2);
@@ -413,9 +392,8 @@ test("server-truthful hilEnabled decouples read-only live console from HIL mode 
     { observedAt: OBSERVED_AT },
   );
   const baseSnap: DashboardSnapshot = {
+    ...emptySnapshot(OBSERVED_AT),
     status,
-    bottlenecks: analyzeBottlenecks({ observedAt: OBSERVED_AT }),
-    traces: queryTraces([], { observedAt: OBSERVED_AT }),
   };
 
   const roServer = await startDashboardServer({ getSnapshot: () => baseSnap });

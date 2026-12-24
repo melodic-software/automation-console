@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -18,6 +17,7 @@ import {
   readBoundedUtf8,
   readLifecycleEventsFromFile,
 } from "./run-artifacts-store.ts";
+import { listenOnLoopback, rawGetStatus } from "./test-server.ts";
 
 function startArtifactsServer(options: {
   readonly runArtifactsDir?: string;
@@ -26,7 +26,7 @@ function startArtifactsServer(options: {
   readonly maxTranscriptLines?: number;
   readonly readLifecycleEvents?: (filePath: string | undefined) => Record<string, unknown>[];
 }) {
-  const server = http.createServer((req, res) => {
+  return listenOnLoopback((req, res) => {
     const pathname = (req.url ?? "/").split("?")[0] ?? "/";
     const resp = handleRunArtifactsRoute(pathname, options);
     const status = resp?.status ?? 404;
@@ -36,27 +36,6 @@ function startArtifactsServer(options: {
       "cache-control": "no-store",
     });
     res.end(body);
-  });
-  return new Promise<{
-    readonly url: string;
-    readonly close: () => Promise<void>;
-  }>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      if (!addr || typeof addr === "string") {
-        reject(new Error("failed to bind artifacts test server"));
-        return;
-      }
-      resolve({
-        url: `http://127.0.0.1:${addr.port}`,
-        close: () =>
-          new Promise<void>((done) => {
-            server.close(() => done());
-            server.closeAllConnections();
-          }),
-      });
-    });
   });
 }
 
@@ -100,24 +79,6 @@ test("run-artifacts routes return 400 on invalid IDs, 404 on missing runs, and 4
   );
 
   const srv = await startArtifactsServer({ runArtifactsDir: artifactsDir });
-  const rawGetStatus = (reqPath: string) =>
-    new Promise<number>((resolve, reject) => {
-      const parsed = new URL(srv.url);
-      const req = http.request(
-        {
-          host: "127.0.0.1",
-          port: Number(parsed.port),
-          path: reqPath,
-          method: "GET",
-        },
-        (res) => {
-          res.resume();
-          resolve(res.statusCode ?? 0);
-        },
-      );
-      req.on("error", reject);
-      req.end();
-    });
   try {
     for (const badPath of [
       "/api/runs/..%2foutside/result",
@@ -126,7 +87,7 @@ test("run-artifacts routes return 400 on invalid IDs, 404 on missing runs, and 4
       "/api/runs/-bad/result",
       "/api/runs/foo%00bar/result",
     ]) {
-      const status = await rawGetStatus(badPath);
+      const status = await rawGetStatus(srv.url, badPath);
       assert.equal(status, 400, `expected 400 for ${badPath}`);
     }
 
@@ -428,6 +389,28 @@ test("readBoundedUtf8 reads empty, full, head-truncated, and tail-truncated file
   }
 });
 
+function ciJob(
+  runId: string,
+  id: number,
+  outcome: {
+    readonly status: string;
+    readonly conclusion: string | null;
+    readonly completedAt: string | null;
+  },
+) {
+  return {
+    id,
+    name: "CI Checks",
+    startedAt: "2026-12-21T09:00:00Z",
+    runnerName: "melo-desk-001",
+    htmlUrl: `https://github.com/acme/web/actions/runs/${runId}/job/${id}`,
+    steps: [],
+    ...outcome,
+  };
+}
+
+const JOB_IN_PROGRESS = { status: "in_progress", conclusion: null, completedAt: null };
+
 test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-demand GitHub Actions jobs without --artifacts-dir", async () => {
   const observedAt = "2026-12-21T09:00:00Z";
   const snapshot = {
@@ -614,35 +597,37 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   assert.ok(remoteLines.some((l) => l.kind === "error" && l.text?.includes("Unit tests")));
   assert.ok(remoteLines.some((l) => l.kind === "message" && l.text?.includes("Set up job")));
 
-  const staleSnap = {
+  const withRecentRun = (run: {
+    readonly runId: string;
+    readonly status: string;
+    readonly durationMs?: number;
+  }) => ({
     ...snapshot,
     recentRuns: [
       {
-        runId: "50821117749",
         repository: "acme/web",
         stage: "pull-request-review",
-        status: "in_progress",
         recordedAt: observedAt,
-        durationMs: 10_000,
+        ...run,
       },
     ],
-  };
+  });
+
+  const staleSnap = withRecentRun({
+    runId: "50821117749",
+    status: "in_progress",
+    durationMs: 10_000,
+  });
   const reconciledRes = await handleRunArtifactsRouteAsync(
     "/api/runs/50821117749/result",
     {
       getSnapshot: () => staleSnap,
       fetchRunJobs: async () => [
-        {
-          id: 88,
-          name: "CI Checks",
+        ciJob("50821117749", 88, {
           status: "completed",
           conclusion: "failure",
-          startedAt: "2026-12-21T09:00:00Z",
           completedAt: "2026-12-21T09:02:00Z",
-          runnerName: "melo-desk-001",
-          htmlUrl: "https://github.com/acme/web/actions/runs/50821117749/job/88",
-          steps: [],
-        },
+        }),
       ],
     },
     new URLSearchParams("repo=acme/web"),
@@ -656,71 +641,28 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   assert.equal(reconciled.status, "failure");
   assert.equal(reconciled.durationMs, 120_000);
 
-  const completedSnap = {
-    ...snapshot,
-    recentRuns: [
-      {
-        runId: "50821117755",
-        repository: "acme/web",
-        stage: "pull-request-review",
-        status: "success",
-        recordedAt: observedAt,
-        durationMs: 30_000,
-      },
-    ],
-  };
+  const completedSnap = withRecentRun({
+    runId: "50821117755",
+    status: "success",
+    durationMs: 30_000,
+  });
   const cachedRunningRes = await handleRunArtifactsRouteAsync(
     "/api/runs/50821117755/result",
     {
       getSnapshot: () => completedSnap,
-      fetchRunJobs: async () => [
-        {
-          id: 95,
-          name: "CI Checks",
-          status: "in_progress",
-          conclusion: null,
-          startedAt: "2026-12-21T09:00:00Z",
-          completedAt: null,
-          runnerName: "melo-desk-001",
-          htmlUrl: "https://github.com/acme/web/actions/runs/50821117755/job/95",
-          steps: [],
-        },
-      ],
+      fetchRunJobs: async () => [ciJob("50821117755", 95, JOB_IN_PROGRESS)],
     },
     new URLSearchParams("repo=acme/web"),
   );
   assert.ok(cachedRunningRes);
   assert.equal((cachedRunningRes.body.result as { readonly status: string }).status, "success");
 
-  const unknownSnap = {
-    ...snapshot,
-    recentRuns: [
-      {
-        runId: "50821117756",
-        repository: "acme/web",
-        stage: "pull-request-review",
-        status: "unknown",
-        recordedAt: observedAt,
-      },
-    ],
-  };
+  const unknownSnap = withRecentRun({ runId: "50821117756", status: "unknown" });
   const unknownRunningRes = await handleRunArtifactsRouteAsync(
     "/api/runs/50821117756/result",
     {
       getSnapshot: () => unknownSnap,
-      fetchRunJobs: async () => [
-        {
-          id: 96,
-          name: "CI Checks",
-          status: "in_progress",
-          conclusion: null,
-          startedAt: "2026-12-21T09:00:00Z",
-          completedAt: null,
-          runnerName: "melo-desk-001",
-          htmlUrl: "https://github.com/acme/web/actions/runs/50821117756/job/96",
-          steps: [],
-        },
-      ],
+      fetchRunJobs: async () => [ciJob("50821117756", 96, JOB_IN_PROGRESS)],
     },
     new URLSearchParams("repo=acme/web"),
   );
@@ -731,19 +673,7 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
     "/api/runs/50821117756/transcript",
     {
       getSnapshot: () => unknownSnap,
-      fetchRunJobs: async () => [
-        {
-          id: 96,
-          name: "CI Checks",
-          status: "in_progress",
-          conclusion: null,
-          startedAt: "2026-12-21T09:00:00Z",
-          completedAt: null,
-          runnerName: "melo-desk-001",
-          htmlUrl: "https://github.com/acme/web/actions/runs/50821117756/job/96",
-          steps: [],
-        },
-      ],
+      fetchRunJobs: async () => [ciJob("50821117756", 96, JOB_IN_PROGRESS)],
     },
     new URLSearchParams("repo=acme/web"),
   );
@@ -751,16 +681,17 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   const unknownTxLines = unknownRunningTx.body.transcript as { readonly text?: string }[];
   assert.ok(unknownTxLines[0]?.text?.includes("status=running"));
 
+  const monitoredSnapshot = {
+    ...snapshot,
+    status: computeFleetStatus([{ owner: "acme", repo: "web", observedAt, prs: [] }], {
+      observedAt,
+    }),
+  };
   let blockedCalls = 0;
   const blockedRes = await handleRunArtifactsRouteAsync(
     "/api/runs/50821117750/result",
     {
-      getSnapshot: () => ({
-        ...snapshot,
-        status: computeFleetStatus([{ owner: "acme", repo: "web", observedAt, prs: [] }], {
-          observedAt,
-        }),
-      }),
+      getSnapshot: () => monitoredSnapshot,
       allowRemoteFetch: false,
       fetchRunJobs: async () => {
         blockedCalls += 1;
@@ -777,12 +708,7 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   const fallbackSkippedRes = await handleRunArtifactsRouteAsync(
     "/api/runs/50825394856/transcript",
     {
-      getSnapshot: () => ({
-        ...snapshot,
-        status: computeFleetStatus([{ owner: "acme", repo: "web", observedAt, prs: [] }], {
-          observedAt,
-        }),
-      }),
+      getSnapshot: () => monitoredSnapshot,
       allowRemoteFetch: false,
       fetchRunJobs: async () => {
         blockedCalls += 1;
@@ -799,12 +725,7 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   const unmonitoredRes = await handleRunArtifactsRouteAsync(
     "/api/runs/50821117751/result",
     {
-      getSnapshot: () => ({
-        ...snapshot,
-        status: computeFleetStatus([{ owner: "acme", repo: "web", observedAt, prs: [] }], {
-          observedAt,
-        }),
-      }),
+      getSnapshot: () => monitoredSnapshot,
       fetchRunJobs: async () => {
         blockedCalls += 1;
         return null;
@@ -820,17 +741,11 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
     {
       getSnapshot: () => snapshot,
       fetchRunJobs: async () => [
-        {
-          id: 91,
-          name: "CI Checks",
+        ciJob("50821117752", 91, {
           status: "completed",
           conclusion: "cancelled",
-          startedAt: "2026-12-21T09:00:00Z",
           completedAt: "2026-12-21T09:00:10Z",
-          runnerName: "melo-desk-001",
-          htmlUrl: "https://github.com/acme/web/actions/runs/50821117752/job/91",
-          steps: [],
-        },
+        }),
       ],
     },
     new URLSearchParams("repo=acme/web"),

@@ -1,25 +1,28 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import http from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { Writable } from "node:stream";
 import { test } from "node:test";
 
-import { analyzeBottlenecks } from "../bottlenecks/index.ts";
-import { computeFleetStatus } from "../status/index.ts";
-import { queryTraces } from "../trace/index.ts";
 import { createClientAssetRouter } from "./client-assets.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import { REDACTED_VALUE, scrubSecrets, scrubSecretText } from "./secret-scrub.ts";
 import { createSseEventHub, MAX_EVENT_RING_BUFFER, MAX_SSE_SUBSCRIBERS } from "./sse-events.ts";
+import { createJsonlFileTailer, MAX_TAIL_LINE_CHARS } from "./sse-tail.ts";
+import {
+  emptySnapshot,
+  listenOnLoopback,
+  readChunksUntil,
+  type TestServer,
+} from "./test-server.ts";
 
-function startHubServer(hub: ReturnType<typeof createSseEventHub>): Promise<{
-  readonly url: string;
-  readonly close: () => Promise<void>;
-}> {
-  const server = http.createServer((req, res) => {
+async function startHubServer(hub: ReturnType<typeof createSseEventHub>): Promise<TestServer> {
+  const server = await listenOnLoopback((req, res) => {
     const pathname = (req.url ?? "/").split("?")[0];
     if (req.method === "GET" && pathname === "/api/events") {
       hub.handleRequest(req, res);
@@ -28,50 +31,13 @@ function startHubServer(hub: ReturnType<typeof createSseEventHub>): Promise<{
     res.writeHead(404);
     res.end();
   });
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      if (!addr || typeof addr === "string") {
-        reject(new Error("failed to bind test SSE server"));
-        return;
-      }
-      resolve({
-        url: `http://127.0.0.1:${addr.port}`,
-        close: () =>
-          new Promise<void>((done) => {
-            hub.close();
-            server.close(() => done());
-            server.closeAllConnections();
-          }),
-      });
-    });
-  });
-}
-
-async function readChunksUntil(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  predicate: (accumulated: string) => boolean,
-  timeoutMs = 3000,
-): Promise<string> {
-  const decoder = new TextDecoder();
-  let buf = "";
-  const deadline = Date.now() + timeoutMs;
-  while (!predicate(buf)) {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      throw new Error(`Timed out waiting for SSE chunk. Received:\n${buf}`);
-    }
-    const next = await Promise.race([
-      reader.read(),
-      new Promise<never>((_, rej) =>
-        setTimeout(() => rej(new Error("SSE read timeout")), remaining),
-      ),
-    ]);
-    if (next.done) break;
-    buf += decoder.decode(next.value, { stream: true });
-  }
-  return buf;
+  return {
+    url: server.url,
+    close: () => {
+      hub.close();
+      return server.close();
+    },
+  };
 }
 
 test("scrubSecrets redacts tokens and credential keys while preserving telemetry metrics", () => {
@@ -516,17 +482,14 @@ test("SSE tailer decodes multibyte UTF-8 characters split across 64 KiB read chu
   }
 });
 
-test("SSE hub disconnects slow subscribers exceeding pending write budget on broadcast and replay", async () => {
-  const { EventEmitter } = await import("node:events");
-  const { Writable } = await import("node:stream");
-
+test("SSE hub disconnects slow subscribers exceeding pending write budget on broadcast and replay", () => {
   const createNeverDrainingResponse = () => {
     const stream = new Writable({
       highWaterMark: 16,
       write(_chunk, _enc, _cb) {
         void 0;
       },
-    }) as unknown as import("node:http").ServerResponse & {
+    }) as unknown as ServerResponse & {
       writeHead: (code: number, headers?: Record<string, string>) => void;
     };
     stream.writeHead = () => stream;
@@ -534,7 +497,7 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
   };
 
   const makeMockReq = (headers: Record<string, string> = {}) => {
-    const req = new EventEmitter() as import("node:http").IncomingMessage & {
+    const req = new EventEmitter() as IncomingMessage & {
       setTimeout: () => unknown;
     };
     req.headers = headers;
@@ -576,14 +539,9 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
   }
 });
 
-test("SSE tailer bounds oversized incomplete lines and recovers on next newline or truncation", async () => {
-  const { appendFileSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { createJsonlFileTailer, MAX_TAIL_LINE_CHARS } = await import("./sse-tail.ts");
-
-  const dir = mkdtempSync(join(tmpdir(), "sse-tail-bound-"));
-  const filePath = join(dir, "lifecycle.jsonl");
+test("SSE tailer bounds oversized incomplete lines and recovers on next newline or truncation", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "sse-tail-bound-"));
+  const filePath = path.join(dir, "lifecycle.jsonl");
   const seen: Record<string, unknown>[] = [];
   try {
     const tailer = createJsonlFileTailer(filePath, (rec) => seen.push(rec));
@@ -612,11 +570,7 @@ test("SSE tailer bounds oversized incomplete lines and recovers on next newline 
 test("HEAD and GET /api/events send the same response headers", async () => {
   const observedAt = "2026-12-20T12:00:00Z";
   const server = await startDashboardServer({
-    getSnapshot: () => ({
-      status: computeFleetStatus([], { observedAt }),
-      bottlenecks: analyzeBottlenecks({ observedAt }),
-      traces: queryTraces([], { observedAt }),
-    }),
+    getSnapshot: () => emptySnapshot(observedAt),
   });
   const abortCtrl = new AbortController();
   const readHeaders = async (method: string) => {
