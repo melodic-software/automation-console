@@ -31,38 +31,37 @@ const EXPECTED_SLICES = [
   "worktree-audit",
 ];
 
+function posixRelative(root: string, file: string): string {
+  return path.relative(root, file).replaceAll("\\", "/");
+}
+
+function* filesUnder(dir: string, ignoredNames?: ReadonlySet<string>): Generator<string> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (ignoredNames?.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) yield* filesUnder(full, ignoredNames);
+    else yield full;
+  }
+}
+
 function walkFiles(
   dir: string,
   { includeTests = false }: { readonly includeTests?: boolean } = {},
 ): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      out.push(...walkFiles(full, { includeTests }));
-    } else if (/\.(?:mjs|ts|js)$/u.test(entry.name)) {
-      if (!includeTests && /\.test\.(?:mjs|ts|js)$/u.test(entry.name)) continue;
-      out.push(full);
-    }
-  }
-  return out.sort((a, b) => a.localeCompare(b));
+  return [...filesUnder(dir)]
+    .filter((file) => /\.(?:mjs|ts|js)$/u.test(file))
+    .filter((file) => includeTests || !/\.test\.(?:mjs|ts|js)$/u.test(file))
+    .sort((a, b) => a.localeCompare(b));
 }
 
 const IGNORED_WALK_DIRS = new Set(["node_modules", ".git", ".claude", ".worktrees"]);
 
 function listMjsFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (IGNORED_WALK_DIRS.has(entry.name)) continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      out.push(...listMjsFiles(full));
-    } else if (entry.name.endsWith(".mjs")) {
-      out.push(path.relative(PKG_ROOT, full).replaceAll("\\", "/"));
-    }
-  }
-  return out.sort((a, b) => a.localeCompare(b));
+  return [...filesUnder(dir, IGNORED_WALK_DIRS)]
+    .filter((file) => file.endsWith(".mjs"))
+    .map((file) => posixRelative(PKG_ROOT, file))
+    .sort((a, b) => a.localeCompare(b));
 }
 
 function extractImports(source: string): string[] {
@@ -75,6 +74,16 @@ function extractImports(source: string): string[] {
     .map((m) => m[1])
     .filter((spec): spec is string => typeof spec === "string");
   return [...staticMatches, ...dynamicMatches];
+}
+
+const importsByFile = new Map<string, readonly string[]>();
+
+function importsOf(file: string): readonly string[] {
+  const cached = importsByFile.get(file);
+  if (cached) return cached;
+  const imports = extractImports(readFileSync(file, "utf8"));
+  importsByFile.set(file, imports);
+  return imports;
 }
 
 function isNodeBuiltin(spec: string): boolean {
@@ -102,11 +111,11 @@ function checkPureSliceFile(file: string): void {
   const text = readFileSync(file, "utf8");
   const relFile = path.relative(SRC_ROOT, file);
   assert.doesNotMatch(text, /\bfetch\s*\(/u, `${relFile} must not call fetch()`);
-  for (const spec of extractImports(text)) {
+  for (const spec of importsOf(file)) {
     assert.equal(isNodeBuiltin(spec), false, `${relFile} must remain zero-I/O (imported ${spec})`);
     const resolved = resolveRelativeImport(file, spec);
     if (resolved === null) continue;
-    const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
+    const rel = posixRelative(SRC_ROOT, resolved);
     if (!rel.startsWith("slices/")) continue;
     const targetSlice = rel.split("/")[1] ?? "";
     assert.equal(
@@ -137,7 +146,7 @@ function checkOneSliceImport(
   }
   const resolved = resolveRelativeImport(file, spec);
   if (resolved === null) return;
-  const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
+  const rel = posixRelative(SRC_ROOT, resolved);
   if (!rel.startsWith("slices/")) {
     if (!rel.startsWith("shared/")) reportForeignImport();
     return;
@@ -152,7 +161,7 @@ function checkOneSliceImport(
 }
 
 function collectSliceImportViolations(sliceName: string, file: string, violations: string[]): void {
-  for (const spec of extractImports(readFileSync(file, "utf8"))) {
+  for (const spec of importsOf(file)) {
     checkOneSliceImport(sliceName, file, spec, violations);
   }
 }
@@ -161,12 +170,12 @@ function checkTestBarrelImport(file: string, spec: string, violations: string[])
   if (isNodeBuiltin(spec)) return;
   const resolved = resolveRelativeImport(file, spec);
   if (resolved === null) return;
-  const relPkg = path.relative(PKG_ROOT, resolved).replaceAll("\\", "/");
+  const relPkg = posixRelative(PKG_ROOT, resolved);
   if (!relPkg.startsWith("src/slices/")) return;
   const parts = relPkg.split("/");
   const leaf = parts.slice(3).join("/");
   if (leaf !== "index.ts" && !/^test-[a-z0-9-]+\.ts$/u.test(leaf)) {
-    const relTest = path.relative(PKG_ROOT, file).replaceAll("\\", "/");
+    const relTest = posixRelative(PKG_ROOT, file);
     violations.push(
       `${relTest} imported internal slice file ${relPkg}; test/ suites must target src/slices/${parts[2]}/index.ts`,
     );
@@ -175,8 +184,8 @@ function checkTestBarrelImport(file: string, spec: string, violations: string[])
 
 function checkCrossPackageImports(dir: string): void {
   for (const file of walkFiles(dir, { includeTests: true })) {
-    const rel = path.relative(PKG_ROOT, file).replaceAll("\\", "/");
-    for (const spec of extractImports(readFileSync(file, "utf8"))) {
+    const rel = posixRelative(PKG_ROOT, file);
+    for (const spec of importsOf(file)) {
       assert.equal(
         spec === FORBIDDEN_CORE_PACKAGE || spec.startsWith(`${FORBIDDEN_CORE_PACKAGE}/`),
         false,
@@ -201,7 +210,7 @@ function checkCrossPackageImports(dir: string): void {
 test("Rule 1: shared/ and schemas/ never import from slices/, and pure slices stay zero-I/O", () => {
   for (const file of [...walkFiles(SHARED_ROOT), ...walkFiles(SYNCED_ROOT)]) {
     const relFile = path.relative(SRC_ROOT, file);
-    for (const spec of extractImports(readFileSync(file, "utf8"))) {
+    for (const spec of importsOf(file)) {
       const resolved = resolveRelativeImport(file, spec);
       if (resolved !== null) {
         assert.equal(
@@ -248,7 +257,7 @@ test("Rule 2a: a slice reaches the synced contracts only through shared/, not th
 test("Rule 2b: top-level test/*.test.ts files import slices only via index.ts barrels", () => {
   const violations: string[] = [];
   for (const file of walkFiles(TEST_ROOT, { includeTests: true })) {
-    for (const spec of extractImports(readFileSync(file, "utf8"))) {
+    for (const spec of importsOf(file)) {
       checkTestBarrelImport(file, spec, violations);
     }
   }
@@ -260,7 +269,7 @@ test("Rule 3: zero circular imports across all automation-console modules", () =
   const graph = new Map<string, string[]>();
   for (const file of files) {
     const deps: string[] = [];
-    for (const spec of extractImports(readFileSync(file, "utf8"))) {
+    for (const spec of importsOf(file)) {
       const resolved = resolveRelativeImport(file, spec);
       if (resolved && existsSync(resolved) && !resolved.endsWith(".d.ts")) {
         deps.push(resolved);

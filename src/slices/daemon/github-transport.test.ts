@@ -43,10 +43,7 @@ test("GHES postGraphql routes to /api/graphql on both transport and ETag client"
   const seenUrls: string[] = [];
   const fetchImpl: typeof fetch = async (input) => {
     seenUrls.push(String(input));
-    return new Response(JSON.stringify({ data: { viewer: { login: "octo" } } }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
+    return Response.json({ data: { viewer: { login: "octo" } } });
   };
 
   const transport = createGitHubInstanceTransport({
@@ -77,10 +74,7 @@ test("createGitHubEtagClient reports hasToken=true when credentialRouter is conf
   const fetchImpl: typeof fetch = async (_input, init) => {
     const hdrs = (init?.headers ?? {}) as Record<string, string>;
     seenAuth.push(hdrs.authorization);
-    return new Response(JSON.stringify({ ok: true }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
+    return Response.json({ ok: true });
   };
   const router = createCredentialRouter({
     tokensByOwner: { acme: "owner-scoped-token" },
@@ -172,10 +166,7 @@ test("createGitHubInstanceTransport sends X-GitHub-Api-Version, supports per-cal
     if (String(input).includes("/fail")) {
       return new Response("boom", { status: 500 });
     }
-    return new Response(JSON.stringify({ ok: true }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
+    return Response.json({ ok: true });
   };
 
   const transport = createGitHubInstanceTransport({
@@ -220,10 +211,7 @@ test("createGitHubEtagClient sends X-GitHub-Api-Version header with default and 
   const fetchImpl: typeof fetch = async (_input, init) => {
     const hdrs = (init?.headers ?? {}) as Record<string, string>;
     seenVersions.push(hdrs["x-github-api-version"]);
-    return new Response(JSON.stringify({ ok: true }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
+    return Response.json({ ok: true });
   };
 
   const client = createGitHubEtagClient({ fetchImpl, token: "test-token" });

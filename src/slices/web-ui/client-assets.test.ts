@@ -17,6 +17,49 @@ import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
 import { handleSettingsPost } from "./settings-route.ts";
 import { createSseEventHub } from "./sse-events.ts";
 
+const OBSERVED_AT = "2026-12-21T01:00:00Z";
+
+const emptySnapshot = () => ({
+  status: computeFleetStatus([], { observedAt: OBSERVED_AT }),
+  bottlenecks: analyzeBottlenecks({ observedAt: OBSERVED_AT }),
+  traces: queryTraces([], { observedAt: OBSERVED_AT }),
+});
+
+async function listenLoopback(
+  server: http.Server,
+): Promise<{ readonly url: string; readonly close: () => void }> {
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const addr = server.address();
+  assert.ok(addr && typeof addr === "object");
+  return {
+    url: `http://127.0.0.1:${addr.port}`,
+    close: () => {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}
+
+async function withGlobals(
+  fakes: Readonly<Record<string, unknown>>,
+  run: () => Promise<void>,
+): Promise<void> {
+  const g = globalThis as Record<string, unknown>;
+  const saved = Object.keys(fakes).map((key) => [key, Object.hasOwn(g, key), g[key]] as const);
+  Object.assign(g, fakes);
+  try {
+    await run();
+  } finally {
+    for (const [key, existed, value] of saved) {
+      if (existed) g[key] = value;
+      else delete g[key];
+    }
+  }
+}
+
 test("client-assets serves /styles.css, /report.css, /favicon.svg, /noise.svg, /app.js, and allowlisted /app/*.js modules and blocks traversal", () => {
   const router = createClientAssetRouter({
     getStylesheet: () => ":root { color-scheme: dark light; }",
@@ -123,13 +166,11 @@ test("SSE hub replays buffered events on ?replay=N and broadcasts snapshot.updat
   const server = http.createServer((req, res) => {
     hub.handleRequest(req, res);
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  const addr = server.address();
-  assert.ok(addr && typeof addr === "object");
+  const { url, close } = await listenLoopback(server);
 
   const ctrl = new AbortController();
   try {
-    const res = await fetch(`http://127.0.0.1:${addr.port}/api/events?replay=2`, {
+    const res = await fetch(`${url}/api/events?replay=2`, {
       signal: ctrl.signal,
     });
     assert.equal(res.status, 200);
@@ -164,8 +205,7 @@ test("SSE hub replays buffered events on ?replay=N and broadcasts snapshot.updat
   } finally {
     ctrl.abort();
     hub.close();
-    server.close();
-    server.closeAllConnections();
+    close();
   }
 });
 
@@ -237,65 +277,45 @@ test("POST /settings redirects with flash query param for browser HTML accepts o
       },
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  const addr = server.address();
-  assert.ok(addr && typeof addr === "object");
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-
-  try {
-    const expiredHtml = await fetch(`${baseUrl}/settings`, {
+  const { url: baseUrl, close } = await listenLoopback(server);
+  const postSettings = (accept: string, body: string) =>
+    fetch(`${baseUrl}/settings`, {
       method: "POST",
       redirect: "manual",
       headers: {
-        accept: "text/html,application/xhtml+xml",
+        accept,
         "content-type": "application/x-www-form-urlencoded",
         origin: baseUrl,
       },
-      body: "enabled=off&return=%2F%3Fview%3Dpulls&_csrf=stale",
+      body,
     });
+
+  try {
+    const expiredHtml = await postSettings(
+      "text/html,application/xhtml+xml",
+      "enabled=off&return=%2F%3Fview%3Dpulls&_csrf=stale",
+    );
     assert.equal(expiredHtml.status, 303);
     assert.equal(expiredHtml.headers.get("location"), "/?view=pulls&flash=csrf-expired");
 
-    const invalidHtml = await fetch(`${baseUrl}/settings`, {
-      method: "POST",
-      redirect: "manual",
-      headers: {
-        accept: "text/html",
-        "content-type": "application/x-www-form-urlencoded",
-        origin: baseUrl,
-      },
-      body: `interval=5&return=%2F&_csrf=${encodeURIComponent(csrfToken)}`,
-    });
+    const invalidHtml = await postSettings(
+      "text/html",
+      `interval=5&return=%2F&_csrf=${encodeURIComponent(csrfToken)}`,
+    );
     assert.equal(invalidHtml.status, 303);
     assert.equal(invalidHtml.headers.get("location"), "/?flash=settings-error");
 
-    const savedHtml = await fetch(`${baseUrl}/settings`, {
-      method: "POST",
-      redirect: "manual",
-      headers: {
-        accept: "text/html",
-        "content-type": "application/x-www-form-urlencoded",
-        origin: baseUrl,
-      },
-      body: `enabled=on&return=%2F%3Frepo%3Dacme%252Fapp&_csrf=${encodeURIComponent(csrfToken)}`,
-    });
+    const savedHtml = await postSettings(
+      "text/html",
+      `enabled=on&return=%2F%3Frepo%3Dacme%252Fapp&_csrf=${encodeURIComponent(csrfToken)}`,
+    );
     assert.equal(savedHtml.status, 303);
     assert.equal(savedHtml.headers.get("location"), "/?repo=acme%2Fapp&flash=settings-saved");
 
-    const jsonBadCsrf = await fetch(`${baseUrl}/settings`, {
-      method: "POST",
-      redirect: "manual",
-      headers: {
-        accept: "application/json",
-        "content-type": "application/x-www-form-urlencoded",
-        origin: baseUrl,
-      },
-      body: "enabled=off&_csrf=stale",
-    });
+    const jsonBadCsrf = await postSettings("application/json", "enabled=off&_csrf=stale");
     assert.equal(jsonBadCsrf.status, 403);
   } finally {
-    server.close();
-    server.closeAllConnections();
+    close();
   }
 });
 
@@ -350,8 +370,6 @@ test("navigation.js and prefs.js reject javascript: and protocol-relative //evil
       ],
     }),
   );
-  const prevWin = globalThis.window;
-  const prevDoc = globalThis.document;
   interface FakeDomNode {
     href?: string;
     className: string;
@@ -383,8 +401,8 @@ test("navigation.js and prefs.js reject javascript: and protocol-relative //evil
     return node;
   };
   const presetListNode = makeNode("div");
-  try {
-    (globalThis as unknown as Record<string, unknown>).window = {
+  const fakes = {
+    window: {
       location: {
         origin: "http://127.0.0.1:8775",
         search: "",
@@ -396,15 +414,16 @@ test("navigation.js and prefs.js reject javascript: and protocol-relative //evil
         setItem: (k: string, v: string) => storedMap.set(k, v),
       },
       addEventListener: () => void 0,
-    };
-    (globalThis as unknown as Record<string, unknown>).document = {
+    },
+    document: {
       documentElement: { dataset: {} },
       createElement: (tag: string) => makeNode(tag),
       querySelectorAll: (sel: string) => (sel === "[data-preset-list]" ? [presetListNode] : []),
       querySelector: () => null,
       addEventListener: () => void 0,
-    };
-
+    },
+  };
+  await withGlobals(fakes, async () => {
     prefsMod.initPrefs();
     assert.deepEqual(renderedHrefs, ["/?view=pulls&filter=Blocked"]);
 
@@ -412,12 +431,7 @@ test("navigation.js and prefs.js reject javascript: and protocol-relative //evil
     await navMod.navigateTo("//evil.test/phish");
     await navMod.navigateTo("https://evil.test/other");
     assert.deepEqual(assigned, []);
-  } finally {
-    if (prevWin === undefined) delete (globalThis as unknown as Record<string, unknown>).window;
-    else (globalThis as unknown as Record<string, unknown>).window = prevWin;
-    if (prevDoc === undefined) delete (globalThis as unknown as Record<string, unknown>).document;
-    else (globalThis as unknown as Record<string, unknown>).document = prevDoc;
-  }
+  });
 });
 
 test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via SPA fragment fetch", async () => {
@@ -427,12 +441,6 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
   };
   const listeners = new Map<string, (ev: unknown) => void>();
   const fetchedUrls: string[] = [];
-  const prevWin = globalThis.window;
-  const prevDoc = globalThis.document;
-  const prevFetch = globalThis.fetch;
-  const prevElement = globalThis.Element;
-  const prevHtmlElement = globalThis.HTMLElement;
-  const prevAnchor = globalThis.HTMLAnchorElement;
 
   class FakeElement {
     private readonly attrs: Readonly<Record<string, string>>;
@@ -453,11 +461,11 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
     }
   }
 
-  try {
-    (globalThis as unknown as Record<string, unknown>).Element = FakeElement;
-    (globalThis as unknown as Record<string, unknown>).HTMLElement = FakeElement;
-    (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement = FakeElement;
-    (globalThis as unknown as Record<string, unknown>).window = {
+  const fakes = {
+    Element: FakeElement,
+    HTMLElement: FakeElement,
+    HTMLAnchorElement: FakeElement,
+    window: {
       location: {
         origin: "http://127.0.0.1:8775",
         search: "",
@@ -467,22 +475,23 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
       setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
       clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
       addEventListener: () => void 0,
-    };
-    (globalThis as unknown as Record<string, unknown>).document = {
+    },
+    document: {
       getElementById: () => null,
       querySelector: () => null,
       querySelectorAll: () => [],
       addEventListener: (type: string, fn: (ev: unknown) => void) => listeners.set(type, fn),
-    };
-    (globalThis as unknown as Record<string, unknown>).fetch = (url: string) => {
+    },
+    fetch: (url: string) => {
       fetchedUrls.push(url);
       return Promise.resolve({
         ok: true,
         headers: { get: () => "application/json" },
         json: () => Promise.resolve({ html: "" }),
       });
-    };
-
+    },
+  };
+  await withGlobals(fakes, async () => {
     navMod.initNavigation();
     const onClick = listeners.get("click");
     assert.ok(onClick);
@@ -503,32 +512,12 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
     assert.equal(fetchedUrls.length, 1);
     assert.equal(fetchedUrls[0], "http://127.0.0.1:8775/api/fragment?repo=foo%2Fbar&view=delivery");
     await new Promise((r) => setTimeout(r, 10));
-  } finally {
-    if (prevWin === undefined) delete (globalThis as unknown as Record<string, unknown>).window;
-    else (globalThis as unknown as Record<string, unknown>).window = prevWin;
-    if (prevDoc === undefined) delete (globalThis as unknown as Record<string, unknown>).document;
-    else (globalThis as unknown as Record<string, unknown>).document = prevDoc;
-    globalThis.fetch = prevFetch;
-    if (prevElement === undefined)
-      delete (globalThis as unknown as Record<string, unknown>).Element;
-    else (globalThis as unknown as Record<string, unknown>).Element = prevElement;
-    if (prevHtmlElement === undefined)
-      delete (globalThis as unknown as Record<string, unknown>).HTMLElement;
-    else (globalThis as unknown as Record<string, unknown>).HTMLElement = prevHtmlElement;
-    if (prevAnchor === undefined)
-      delete (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement;
-    else (globalThis as unknown as Record<string, unknown>).HTMLAnchorElement = prevAnchor;
-  }
+  });
 });
 
 test("dashboard server serves /report.css, /favicon.svg, and /noise.svg with HTTP 200 and strict CSP", async () => {
-  const observedAt = "2026-12-21T01:00:00Z";
   const server = await startDashboardServer({
-    getSnapshot: () => ({
-      status: computeFleetStatus([], { observedAt }),
-      bottlenecks: analyzeBottlenecks({ observedAt }),
-      traces: queryTraces([], { observedAt }),
-    }),
+    getSnapshot: emptySnapshot,
   });
   try {
     const expectedCsp =
@@ -582,14 +571,9 @@ test("dashboard server serves /report.css, /favicon.svg, and /noise.svg with HTT
 });
 
 test("HEAD /api/events answers with the same status and headers as GET", async () => {
-  const observedAt = "2026-12-21T01:00:00Z";
   const server = await startDashboardServer({
     maxSseSubscribers: 1,
-    getSnapshot: () => ({
-      status: computeFleetStatus([], { observedAt }),
-      bottlenecks: analyzeBottlenecks({ observedAt }),
-      traces: queryTraces([], { observedAt }),
-    }),
+    getSnapshot: emptySnapshot,
   });
   const ctrl = new AbortController();
   const request = async (method: string) => {
