@@ -147,6 +147,27 @@ for (const [name, registryRepo, responses, expected] of [
   });
 }
 
+test("a vocabulary file from before status was removed still gives its names", async () => {
+  const older = {
+    ...VOCABULARY,
+    functions: { pr: [{ name: "review", status: "in-use" }] },
+    capabilities: [{ name: "explore", status: "reserved", purpose: "Explore a work item." }],
+  };
+  const regMap = createOwnerRegistryProviderMap({
+    client: createGitHubEtagClient({
+      token: "tok",
+      fetchImpl: async (input) =>
+        new Response(encodeJson(String(input).endsWith("/vocabulary.json") ? older : ACTORS)),
+    }),
+  });
+
+  await regMap.loadForTargets([{ owner: "acme", repo: "app", ownerType: "Organization" }], "all");
+
+  const { functions, capabilities } = regMap.getForOwner("acme").vocabulary;
+  assert.deepEqual(functions, { pr: [{ name: "review" }] });
+  assert.deepEqual(capabilities, [{ name: "explore", purpose: "Explore a work item." }]);
+});
+
 test("a registry file that fails later keeps the names loaded last", async () => {
   let isVocabularyMissing = false;
   const regMap = createOwnerRegistryProviderMap({

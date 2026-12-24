@@ -28,7 +28,6 @@ export interface VocabularyStageEntry {
 
 export interface VocabularyFunctionEntry {
   readonly name: string;
-  readonly status?: string;
 }
 
 export interface WorkflowVocabulary {

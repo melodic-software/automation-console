@@ -16,10 +16,6 @@ import { fetchRepoFileText } from "./repo-contents.ts";
 
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 
-type NamedVocabularyEntry<K extends string> = { readonly name: string } & {
-  readonly [P in K]?: string;
-};
-
 export interface OrgRegistryProviderOptions {
   readonly client: GitHubEtagClient;
   readonly registryRepo?: string | undefined;
@@ -34,31 +30,20 @@ export interface OrgRegistryProvider {
   readonly getCached: () => OrgRegistrySnapshot;
 }
 
-function parseNamedEntry<K extends string>(
-  item: unknown,
-  detailKey: K,
-): NamedVocabularyEntry<K> | null {
-  if (typeof item === "string" && item.trim()) {
-    return Object.freeze({ name: item.trim() }) as NamedVocabularyEntry<K>;
-  }
+function parseVocabularyEntry(item: unknown): VocabularyStageEntry | null {
+  if (typeof item === "string" && item.trim()) return Object.freeze({ name: item.trim() });
   const obj = asObj(item);
   const name = readTrimmedStr(obj?.name);
   if (!name) return null;
-  const detail = readTrimmedStr(obj?.[detailKey]);
-  return Object.freeze({
-    name,
-    ...(detail ? { [detailKey]: detail } : {}),
-  }) as NamedVocabularyEntry<K>;
+  const purpose = readTrimmedStr(obj?.purpose);
+  return Object.freeze({ name, ...(purpose ? { purpose } : {}) });
 }
 
-function parseNamedEntries<K extends string>(
-  raw: unknown,
-  detailKey: K,
-): readonly NamedVocabularyEntry<K>[] {
+function parseVocabularyEntries(raw: unknown): readonly VocabularyStageEntry[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: NamedVocabularyEntry<K>[] = [];
+  const out: VocabularyStageEntry[] = [];
   for (const item of raw) {
-    const parsed = parseNamedEntry(item, detailKey);
+    const parsed = parseVocabularyEntry(item);
     if (parsed) out.push(parsed);
   }
   return Object.freeze(out);
@@ -70,7 +55,7 @@ function parseFunctionsMap(
   const functionsObj = asObj(raw) ?? {};
   const functions: Record<string, readonly VocabularyFunctionEntry[]> = {};
   for (const [k, v] of Object.entries(functionsObj)) {
-    functions[k] = parseNamedEntries(v, "status");
+    functions[k] = parseVocabularyEntries(v);
   }
   return Object.freeze(functions);
 }
@@ -78,9 +63,9 @@ function parseFunctionsMap(
 function parseVocabularyJson(raw: unknown): WorkflowVocabulary | null {
   const obj = asObj(raw);
   if (!obj) return null;
-  const stages: readonly VocabularyStageEntry[] = parseNamedEntries(obj.stages, "purpose");
+  const stages = parseVocabularyEntries(obj.stages);
   const functions = parseFunctionsMap(obj.functions);
-  const capabilities = parseNamedEntries(obj.capabilities, "status");
+  const capabilities = parseVocabularyEntries(obj.capabilities);
   const engines = Array.isArray(obj.engines)
     ? obj.engines.filter((e): e is string => typeof e === "string" && e.trim() !== "")
     : [];
