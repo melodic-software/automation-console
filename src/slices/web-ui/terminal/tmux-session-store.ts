@@ -116,7 +116,9 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     const idx = raw.findIndex((s) => s.id === id);
     const rec = idx === -1 ? null : (raw[idx] ?? null);
     if (!rec) return null;
-    const bounded = capturePaneText(runTmux, socketName, rec.tmuxName);
+    const pane = queryLiveTmuxPanes(runTmux, socketName).get(rec.tmuxName);
+    const target = pane?.paneDead ? pane.paneId : rec.tmuxName;
+    const bounded = capturePaneText(runTmux, socketName, target);
     if (bounded === null) return rec.lastSnapshot;
     const now = new Date().toISOString();
     raw[idx] = {

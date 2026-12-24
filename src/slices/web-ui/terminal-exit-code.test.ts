@@ -143,7 +143,6 @@ for (const [character, folder] of [
 ] as const) {
   test(`a session in a folder with ${character} in its name keeps its pane data`, () => {
     const tmuxValues: Record<string, string> = {
-      session_name: "ac_live",
       pane_dead: "0",
       pane_current_path: folder,
       pane_pid: "123",
@@ -152,9 +151,15 @@ for (const [character, folder] of [
     };
     const panes = queryLiveTmuxPanes((_socket, args) => {
       const format = args[args.indexOf("-F") + 1] ?? "";
-      return `${format.replace(/#\{(\w+)\}/gu, (_match, name) => tmuxValues[name] ?? "")}\n`;
+      return ["ac_live", "ac_next"]
+        .map((name) => ({ ...tmuxValues, session_name: name }) as Record<string, string>)
+        .map((pane) => format.replace(/#\{(\w+)\}/gu, (_match, name) => pane[name] ?? ""))
+        .map((record) => `${record}\n`)
+        .join("");
     }, "ac-exit-code");
-    assert.deepEqual([...panes.keys()], ["ac_live"]);
+    assert.deepEqual([...panes.keys()], ["ac_live", "ac_next"]);
+    assert.equal(panes.get("ac_live")?.currentPath, folder);
+    assert.equal(panes.get("ac_next")?.currentPath, folder);
     assert.equal(panes.get("ac_live")?.paneId, "%7");
     assert.equal(panes.get("ac_live")?.panePid, 123);
     assert.equal(panes.get("ac_live")?.attachedClients, 1);
@@ -183,13 +188,18 @@ async function sessionAfterPaneDeath(t: TestContext, status: string) {
   deadTmuxName = session.tmuxName;
   const listed = await store.list();
   assert.ok(listed.ok);
-  return { managed: store.getSession(session.id), summary: listed.value[0] };
+  return { store, managed: store.getSession(session.id), summary: listed.value[0] };
 }
 
 test("the output of a dead pane is read from that pane and not from another window", async (t) => {
   const { managed } = await sessionAfterPaneDeath(t, "2");
   assert.equal(managed?.lastSnapshot, "dead pane");
   assert.equal(managed?.lastErrorOutput, "dead pane");
+});
+
+test("parking an exited session keeps the output of its dead pane", async (t) => {
+  const { store, managed } = await sessionAfterPaneDeath(t, "2");
+  assert.equal(store.parkSession(managed?.id ?? "")?.lastSnapshot, "dead pane");
 });
 
 for (const [status, exitCode, state] of [

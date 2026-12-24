@@ -1,5 +1,6 @@
 import { capturePaneText, type TmuxExecImpl } from "./tmux-runner.ts";
 
+const LINE_BREAK_BEFORE_PANE_RECORD = /\n(?=[^\t\n]+\t[01]\t[^\t\n]*\t[^\t\n]*\t%\d+\t)/u;
 const MAKE_TMUX_REAP_LOST_CHILDREN = ["run-shell", "true"] as const;
 
 /** Live pane metadata queried from `tmux list-panes`. */
@@ -89,10 +90,9 @@ export function queryLiveTmuxPanes(
   const out = runTmux(socketName, ["list-panes", "-a", "-F", format], { allowFail: true });
   const byName = new Map<string, LiveTmuxPaneInfo>();
   if (!out) return byName;
-  for (const line of out.split("\n")) {
-    if (!line.trim()) continue;
+  for (const record of out.replace(/\n$/u, "").split(LINE_BREAK_BEFORE_PANE_RECORD)) {
     const [name, dead, deadStatus, deadSignal, paneId, pid, attached, ...pathParts] =
-      line.split("\t");
+      record.split("\t");
     if (!name || !paneId || byName.has(name)) continue;
     const paneDead = dead === "1";
     byName.set(name, {
