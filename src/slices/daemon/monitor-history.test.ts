@@ -8,6 +8,7 @@ test("daemon snapshots reuse immutable KPI history until the next cycle", async 
     repos: [{ owner: "acme", repo: "sample" }],
     token: null,
     enableLiveTelemetry: false,
+    enableWorktreeAudit: false,
     fetchRepo: async (target, observedAt) => ({
       ...target,
       observedAt,

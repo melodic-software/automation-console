@@ -8,8 +8,7 @@ import {
 } from "../../shared/contracts/index.ts";
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
 import { buildConsoleOutcomeEvent } from "../../shared/telemetry-events.ts";
-import { analyzeBottlenecks } from "../bottlenecks/index.ts";
-import { buildDashboardViewModel, summarizeLifecycleStages } from "../dashboard/index.ts";
+import { summarizeLifecycleStages } from "../dashboard/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
 import {
@@ -22,6 +21,16 @@ import {
   hasCompleteMainWindowCoverage,
   mapClosedPrsToEvents,
 } from "./index.ts";
+import {
+  buildRunPage,
+  createMainRunFetch,
+  mainRun,
+  mergeQueueStatus,
+  pageNumbers,
+  runMainFetchCycle,
+  runsResponse,
+  servePages,
+} from "./test-main-runs.ts";
 import { buildTestZip } from "./test-zip.ts";
 
 const SHA = "a".repeat(40);
@@ -286,28 +295,24 @@ test("mapClosedPrsToEvents classifies version-bump and sync-standards branches a
 test("computeMainRedDurationMs preserves pre-window failure state across the 7d boundary and evaluates 0-failure, <15m, >=15m, ongoing, and no-runs", () => {
   const observedAt = "2026-12-07T12:00:00Z";
 
+  const redMs = (...runs: ReturnType<typeof mainRun>[]) =>
+    computeMainRedDurationMs(
+      extractMainBranchCiEvents(runs, "acme/app", "main", observedAt),
+      observedAt,
+    );
+
   assert.equal(computeMainRedDurationMs([], observedAt), null);
 
   const nonMainOnly = extractMainBranchCiEvents(
     [
-      {
-        id: 1,
-        path: ".github/workflows/pr-require-checks.yml",
+      mainRun(1, "failure", "2026-12-06T10:00:00Z", {
         head_branch: "feat/branch",
         event: "pull_request",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-12-06T10:00:00Z",
-      },
-      {
-        id: 2,
+      }),
+      mainRun(2, "failure", "2026-12-06T10:00:00Z", {
         path: ".github/workflows/admit-work-items.yml",
-        head_branch: "main",
         event: "schedule",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-12-06T10:00:00Z",
-      },
+      }),
     ],
     "acme/app",
     "main",
@@ -316,258 +321,76 @@ test("computeMainRedDurationMs preserves pre-window failure state across the 7d 
   assert.equal(nonMainOnly.length, 0);
   assert.equal(computeMainRedDurationMs(nonMainOnly, observedAt), null);
 
-  const greenAfterRecoveredPreWindow = extractMainBranchCiEvents(
-    [
-      {
-        id: 10,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-11-20T10:00:00Z",
-      },
-      {
-        id: 11,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "success",
-        updated_at: "2026-11-20T10:15:00Z",
-      },
-      {
-        id: 12,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "success",
-        updated_at: "2026-12-06T10:00:00Z",
-      },
-    ],
-    "acme/app",
-    "main",
-    observedAt,
+  const greenAfterRecoveredPreWindowMs = redMs(
+    mainRun(10, "failure", "2026-11-20T10:00:00Z"),
+    mainRun(11, "success", "2026-11-20T10:15:00Z"),
+    mainRun(12, "success", "2026-12-06T10:00:00Z"),
   );
-  assert.equal(computeMainRedDurationMs(greenAfterRecoveredPreWindow, observedAt), 0);
+  assert.equal(greenAfterRecoveredPreWindowMs, 0);
 
-  const boundaryCrossingEvents = extractMainBranchCiEvents(
-    [
-      {
-        id: 15,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-11-30T11:30:00Z",
-      },
-      {
-        id: 16,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "success",
-        updated_at: "2026-11-30T13:00:00Z",
-      },
-    ],
-    "acme/app",
-    "main",
-    observedAt,
+  const boundaryCrossingMs = redMs(
+    mainRun(15, "failure", "2026-11-30T11:30:00Z"),
+    mainRun(16, "success", "2026-11-30T13:00:00Z"),
   );
-  assert.equal(computeMainRedDurationMs(boundaryCrossingEvents, observedAt), 3_600_000);
+  assert.equal(boundaryCrossingMs, 3_600_000);
 
-  const ongoingPreWindowEvents = extractMainBranchCiEvents(
-    [
-      {
-        id: 18,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-11-29T10:00:00Z",
-      },
-    ],
-    "acme/app",
-    "main",
-    observedAt,
-  );
-  assert.equal(computeMainRedDurationMs(ongoingPreWindowEvents, observedAt), 7 * 86_400_000);
+  const ongoingPreWindowMs = redMs(mainRun(18, "failure", "2026-11-29T10:00:00Z"));
+  assert.equal(ongoingPreWindowMs, 7 * 86_400_000);
 
-  const shortRedEvents = extractMainBranchCiEvents(
-    [
-      {
-        id: 20,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-12-06T10:00:00Z",
-      },
-      {
-        id: 21,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "success",
-        updated_at: "2026-12-06T10:10:00Z",
-      },
-    ],
-    "acme/app",
-    "main",
-    observedAt,
+  const shortRedMs = redMs(
+    mainRun(20, "failure", "2026-12-06T10:00:00Z"),
+    mainRun(21, "success", "2026-12-06T10:10:00Z"),
   );
-  assert.equal(computeMainRedDurationMs(shortRedEvents, observedAt), 600_000);
+  assert.equal(shortRedMs, 600_000);
 
-  const longRedEvents = extractMainBranchCiEvents(
-    [
-      {
-        id: 30,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-12-06T10:00:00Z",
-      },
-      {
-        id: 31,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "timed_out",
-        updated_at: "2026-12-06T10:08:00Z",
-      },
-      {
-        id: 32,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "success",
-        updated_at: "2026-12-06T10:20:00Z",
-      },
-    ],
-    "acme/app",
-    "main",
-    observedAt,
+  const longRedMs = redMs(
+    mainRun(30, "failure", "2026-12-06T10:00:00Z"),
+    mainRun(31, "timed_out", "2026-12-06T10:08:00Z"),
+    mainRun(32, "success", "2026-12-06T10:20:00Z"),
   );
-  assert.equal(computeMainRedDurationMs(longRedEvents, observedAt), 1_200_000);
+  assert.equal(longRedMs, 1_200_000);
 
-  const ongoingInWindowEvents = extractMainBranchCiEvents(
-    [
-      {
-        id: 40,
-        path: ".github/workflows/ci.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-12-07T11:45:00Z",
-      },
-    ],
-    "acme/app",
-    "main",
-    observedAt,
+  const ongoingInWindowMs = redMs(
+    mainRun(40, "failure", "2026-12-07T11:45:00Z", { path: ".github/workflows/ci.yml" }),
   );
-  assert.equal(computeMainRedDurationMs(ongoingInWindowEvents, observedAt), 900_000);
+  assert.equal(ongoingInWindowMs, 900_000);
 });
 
 test("createMonitorDaemon fetches dedicated branch=main completed runs and fails closed (null) when 7d coverage is incomplete", async () => {
   const observedAt = "2026-12-07T12:00:00Z";
-  const incompleteRuns = Array.from({ length: 100 }, (_, idx) => ({
-    id: 9000 + idx,
-    path: ".github/workflows/pr-require-checks.yml",
-    head_branch: "main",
-    event: "push",
-    status: "completed",
-    conclusion: "success",
-    updated_at: new Date(Date.parse(observedAt) - idx * 30 * 60_000).toISOString(),
-  }));
+  const incompleteRuns = Array.from({ length: 100 }, (_, idx) =>
+    mainRun(
+      9000 + idx,
+      "success",
+      new Date(Date.parse(observedAt) - idx * 30 * 60_000).toISOString(),
+    ),
+  );
   assert.equal(hasCompleteMainWindowCoverage(incompleteRuns, observedAt, 100), false);
 
   const completeRuns = [
     ...incompleteRuns.slice(0, 99),
-    {
-      id: 9999,
-      path: ".github/workflows/pr-require-checks.yml",
-      head_branch: "main",
-      event: "push",
-      status: "completed",
-      conclusion: "success",
-      updated_at: "2026-11-30T11:00:00Z",
-    },
+    mainRun(9999, "success", "2026-11-30T11:00:00Z"),
   ];
   assert.equal(hasCompleteMainWindowCoverage(completeRuns, observedAt, 100), true);
 
   let mode = "complete-red";
-  const mainRunUrls: string[] = [];
+  const { fetchImpl, primaryUrls: mainRunUrls } = createMainRunFetch({
+    onPrimaryPage: () =>
+      runsResponse(
+        mode === "incomplete"
+          ? incompleteRuns
+          : [
+              mainRun(8001, "failure", "2026-12-06T10:00:00Z"),
+              mainRun(8002, "success", "2026-12-06T10:10:00Z"),
+            ],
+      ),
+  });
 
   const daemon = createMonitorDaemon({
     repos: [{ owner: "acme", repo: "app", defaultBranch: "main" }],
     token: "ghs_main_red_coverage_token",
     nowMs: () => Date.parse(observedAt),
-    fetchImpl: async (url) => {
-      const target = String(url);
-      if (
-        target.includes(
-          "/actions/workflows/pr-require-checks.yml/runs?branch=main&status=completed&per_page=100",
-        )
-      ) {
-        mainRunUrls.push(target);
-        if (mode === "incomplete") {
-          return new Response(JSON.stringify({ workflow_runs: incompleteRuns }), { status: 200 });
-        }
-        return new Response(
-          JSON.stringify({
-            workflow_runs: [
-              {
-                id: 8001,
-                path: ".github/workflows/pr-require-checks.yml",
-                head_branch: "main",
-                event: "push",
-                status: "completed",
-                conclusion: "failure",
-                updated_at: "2026-12-06T10:00:00Z",
-              },
-              {
-                id: 8002,
-                path: ".github/workflows/pr-require-checks.yml",
-                head_branch: "main",
-                event: "push",
-                status: "completed",
-                conclusion: "success",
-                updated_at: "2026-12-06T10:10:00Z",
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      if (target.includes("/actions/runs?per_page=")) {
-        return new Response(JSON.stringify({ workflow_runs: [] }), {
-          status: 200,
-        });
-      }
-      if (target.includes("/actions/artifacts?")) {
-        return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
-      }
-      if (target.endsWith("/graphql")) {
-        return new Response(JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }), {
-          status: 200,
-        });
-      }
-      if (target.includes("/contents/automation.json")) {
-        return new Response("not found", { status: 404 });
-      }
-      return new Response(JSON.stringify([]), { status: 200 });
-    },
+    fetchImpl,
   });
 
   const liveState = await daemon.runCycle();
@@ -577,144 +400,46 @@ test("createMonitorDaemon fetches dedicated branch=main completed runs and fails
   mode = "incomplete";
   const incompleteState = await daemon.runCycle();
   assert.equal(mainRunUrls.length, 6);
-  assert.deepEqual(
-    mainRunUrls.slice(1).map((u) => Number(new URL(u).searchParams.get("page"))),
-    [1, 2, 3, 4, 5],
-  );
+  assert.deepEqual(pageNumbers(mainRunUrls.slice(1)), [1, 2, 3, 4, 5]);
   assert.equal(incompleteState.mainRedDurationMs, null);
   daemon.stop();
 });
-
-interface BuildMainRunPageOpts {
-  readonly startId: number;
-  readonly count: number;
-  readonly startMs: number;
-  readonly stepMs: number;
-  readonly conclusions?: ReadonlyMap<number, string>;
-}
-
-function buildMainRunPage(opts: BuildMainRunPageOpts): Record<string, unknown>[] {
-  return Array.from({ length: opts.count }, (_, idx) => {
-    const id = opts.startId - idx;
-    return {
-      id,
-      path: ".github/workflows/pr-require-checks.yml",
-      head_branch: "main",
-      event: "push",
-      status: "completed",
-      conclusion: opts.conclusions?.get(id) ?? "success",
-      updated_at: new Date(opts.startMs - idx * opts.stepMs).toISOString(),
-    };
-  });
-}
-
-interface RunPaginatedMainCycleOpts {
-  readonly observedAt: string;
-  readonly onMainPage: (page: number) => Response;
-}
-
-async function runPaginatedMainCycle(opts: RunPaginatedMainCycleOpts) {
-  const requestedPages: number[] = [];
-  const daemon = createMonitorDaemon({
-    repos: [{ owner: "acme", repo: "busy-repo", defaultBranch: "main" }],
-    token: "ghs_main_red_pagination_token",
-    nowMs: () => Date.parse(opts.observedAt),
-    fetchImpl: async (url) => {
-      const target = String(url);
-      if (
-        target.includes(
-          "/actions/workflows/pr-require-checks.yml/runs?branch=main&status=completed&per_page=100",
-        )
-      ) {
-        const page = Number(new URL(target).searchParams.get("page"));
-        requestedPages.push(page);
-        return opts.onMainPage(page);
-      }
-      if (target.includes("/actions/runs?per_page=")) {
-        return new Response(JSON.stringify({ workflow_runs: [] }), {
-          status: 200,
-        });
-      }
-      if (target.includes("/actions/artifacts?")) {
-        return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
-      }
-      if (target.endsWith("/graphql")) {
-        return new Response(JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }), {
-          status: 200,
-        });
-      }
-      if (target.includes("/contents/automation.json")) {
-        return new Response("not found", { status: 404 });
-      }
-      return new Response(JSON.stringify([]), { status: 200 });
-    },
-  });
-  const state = await daemon.runCycle();
-  daemon.stop();
-  return { state, requestedPages };
-}
 
 test("fetchMainBranchRuns paginates page 1+2 to cover 7d, deduplicates overlapping run IDs, stops early before page 3+, and computes exact red duration", async () => {
   const observedAt = "2026-12-07T12:00:00Z";
   const observedMs = Date.parse(observedAt);
   const hourMs = 3_600_000;
 
-  const greenPage1 = buildMainRunPage({
+  const greenPage1 = buildRunPage({
     startId: 5200,
     count: 100,
     startMs: observedMs,
     stepMs: hourMs,
   });
-  const greenPage2 = buildMainRunPage({
+  const greenPage2 = buildRunPage({
     startId: 5101,
     count: 100,
     startMs: observedMs - 99 * hourMs,
     stepMs: hourMs,
   });
 
-  const greenResult = await runPaginatedMainCycle({
+  const greenResult = await runMainFetchCycle({
     observedAt,
-    onMainPage: (page) => {
-      if (page === 1) {
-        return new Response(JSON.stringify({ workflow_runs: greenPage1 }), {
-          status: 200,
-        });
-      }
-      if (page === 2) {
-        return new Response(JSON.stringify({ workflow_runs: greenPage2 }), {
-          status: 200,
-        });
-      }
-      throw new Error(`unexpected page ${page} requested after early stop`);
-    },
+    repo: "busy-repo",
+    onPrimaryPage: servePages(greenPage1, greenPage2),
   });
 
-  const greenBottlenecks = analyzeBottlenecks({
-    observedAt,
-    events: [{ kind: "merge-queue", evicted: false, residencyMs: 60_000 }],
-  });
-
-  assert.deepEqual(greenResult.requestedPages, [1, 2]);
+  assert.deepEqual(pageNumbers(greenResult.primaryUrls), [1, 2]);
   assert.equal(greenResult.state.mainRedDurationMs, 0);
-  const greenVm = buildDashboardViewModel(
-    {
-      bottlenecks: greenBottlenecks,
-      mainRedDurationMs: greenResult.state.mainRedDurationMs,
-    },
-    { generatedAt: observedAt },
-  );
-  assert.equal(
-    greenVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status,
-    "pass",
-  );
+  assert.equal(mergeQueueStatus(greenResult.state.mainRedDurationMs, observedAt), "pass");
 
-  const redPage1 = buildMainRunPage({
+  const redPage1 = buildRunPage({
     startId: 5200,
     count: 100,
     startMs: observedMs,
     stepMs: hourMs,
   });
-  const redPage2 = buildMainRunPage({
+  const redPage2 = buildRunPage({
     startId: 5101,
     count: 100,
     startMs: observedMs - 99 * hourMs,
@@ -722,57 +447,28 @@ test("fetchMainBranchRuns paginates page 1+2 to cover 7d, deduplicates overlappi
     conclusions: new Map([[5100, "failure"]]),
   });
 
-  const redResult = await runPaginatedMainCycle({
+  const redResult = await runMainFetchCycle({
     observedAt,
-    onMainPage: (page) => {
-      if (page === 1) {
-        return new Response(JSON.stringify({ workflow_runs: redPage1 }), {
-          status: 200,
-        });
-      }
-      if (page === 2) {
-        return new Response(JSON.stringify({ workflow_runs: redPage2 }), {
-          status: 200,
-        });
-      }
-      throw new Error(`unexpected page ${page} requested after early stop`);
-    },
+    repo: "busy-repo",
+    onPrimaryPage: servePages(redPage1, redPage2),
   });
 
-  assert.deepEqual(redResult.requestedPages, [1, 2]);
+  assert.deepEqual(pageNumbers(redResult.primaryUrls), [1, 2]);
   assert.equal(redResult.state.mainRedDurationMs, 3_600_000);
-  const redVm = buildDashboardViewModel(
-    {
-      bottlenecks: greenBottlenecks,
-      mainRedDurationMs: redResult.state.mainRedDurationMs,
-    },
-    { generatedAt: observedAt },
-  );
-  assert.equal(redVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status, "fail");
+  assert.equal(mergeQueueStatus(redResult.state.mainRedDurationMs, observedAt), "fail");
 
-  const shortPage2 = buildMainRunPage({
+  const shortPage2 = buildRunPage({
     startId: 5100,
     count: 40,
     startMs: observedMs - 100 * hourMs,
     stepMs: hourMs,
   });
-  const shortHistoryResult = await runPaginatedMainCycle({
+  const shortHistoryResult = await runMainFetchCycle({
     observedAt,
-    onMainPage: (page) => {
-      if (page === 1) {
-        return new Response(JSON.stringify({ workflow_runs: greenPage1 }), {
-          status: 200,
-        });
-      }
-      if (page === 2) {
-        return new Response(JSON.stringify({ workflow_runs: shortPage2 }), {
-          status: 200,
-        });
-      }
-      throw new Error(`unexpected page ${page} after short page 2`);
-    },
+    repo: "busy-repo",
+    onPrimaryPage: servePages(greenPage1, shortPage2),
   });
-  assert.deepEqual(shortHistoryResult.requestedPages, [1, 2]);
+  assert.deepEqual(pageNumbers(shortHistoryResult.primaryUrls), [1, 2]);
   assert.equal(shortHistoryResult.state.mainRedDurationMs, 0);
 });
 
@@ -781,72 +477,55 @@ test("fetchMainBranchRuns fails closed to null (pending) when 5-page cap is exce
   const observedMs = Date.parse(observedAt);
   const fifteenMinMs = 15 * 60_000;
 
-  const exceededResult = await runPaginatedMainCycle({
+  const exceededResult = await runMainFetchCycle({
     observedAt,
-    onMainPage: (page) => {
+    repo: "busy-repo",
+    onPrimaryPage: (page) => {
       if (page > 5) {
         throw new Error(`must cap pagination at 5 pages (got page ${page})`);
       }
-      const pageRuns = buildMainRunPage({
+      const pageRuns = buildRunPage({
         startId: 9000 - (page - 1) * 100,
         count: 100,
         startMs: observedMs - (page - 1) * 100 * fifteenMinMs,
         stepMs: fifteenMinMs,
       });
-      return new Response(JSON.stringify({ workflow_runs: pageRuns }), {
-        status: 200,
-      });
+      return runsResponse(pageRuns);
     },
   });
-  const greenBottlenecks = analyzeBottlenecks({
-    observedAt,
-    events: [{ kind: "merge-queue", evicted: false, residencyMs: 60_000 }],
-  });
-  assert.deepEqual(exceededResult.requestedPages, [1, 2, 3, 4, 5]);
+  assert.deepEqual(pageNumbers(exceededResult.primaryUrls), [1, 2, 3, 4, 5]);
   assert.equal(exceededResult.state.mainRedDurationMs, null);
-  const pendingVm = buildDashboardViewModel(
-    {
-      bottlenecks: greenBottlenecks,
-      mainRedDurationMs: exceededResult.state.mainRedDurationMs,
-    },
-    { generatedAt: observedAt },
-  );
-  assert.equal(
-    pendingVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status,
-    "pending",
-  );
+  assert.equal(mergeQueueStatus(exceededResult.state.mainRedDurationMs, observedAt), "pending");
 
   const twentyFiveMinMs = 25 * 60_000;
-  const fifthPageCovered = await runPaginatedMainCycle({
+  const fifthPageCovered = await runMainFetchCycle({
     observedAt,
-    onMainPage: (page) => {
-      const pageRuns = buildMainRunPage({
+    repo: "busy-repo",
+    onPrimaryPage: (page) => {
+      const pageRuns = buildRunPage({
         startId: 9000 - (page - 1) * 100,
         count: 100,
         startMs: observedMs - (page - 1) * 100 * twentyFiveMinMs,
         stepMs: twentyFiveMinMs,
       });
-      return new Response(JSON.stringify({ workflow_runs: pageRuns }), {
-        status: 200,
-      });
+      return runsResponse(pageRuns);
     },
   });
-  assert.deepEqual(fifthPageCovered.requestedPages, [1, 2, 3, 4, 5]);
+  assert.deepEqual(pageNumbers(fifthPageCovered.primaryUrls), [1, 2, 3, 4, 5]);
   assert.equal(fifthPageCovered.state.mainRedDurationMs, 0);
 
-  const failedPage2 = await runPaginatedMainCycle({
+  const failedPage2 = await runMainFetchCycle({
     observedAt,
-    onMainPage: (page) => {
+    repo: "busy-repo",
+    onPrimaryPage: (page) => {
       if (page === 1) {
-        const pageRuns = buildMainRunPage({
+        const pageRuns = buildRunPage({
           startId: 9000,
           count: 100,
           startMs: observedMs,
           stepMs: fifteenMinMs,
         });
-        return new Response(JSON.stringify({ workflow_runs: pageRuns }), {
-          status: 200,
-        });
+        return runsResponse(pageRuns);
       }
       if (page === 2) {
         return new Response("unprocessable pagination request", {
@@ -856,7 +535,7 @@ test("fetchMainBranchRuns fails closed to null (pending) when 5-page cap is exce
       throw new Error(`must stop on page 2 error (got page ${page})`);
     },
   });
-  assert.deepEqual(failedPage2.requestedPages, [1, 2]);
+  assert.deepEqual(pageNumbers(failedPage2.primaryUrls), [1, 2]);
   assert.equal(failedPage2.state.mainRedDurationMs, null);
 });
 
@@ -907,33 +586,11 @@ test("extractMainBranchCiEvents excludes AI maintenance, post-merge, and eval wo
   const observedAt = "2026-12-20T12:00:00Z";
   const events = extractMainBranchCiEvents(
     [
-      {
-        id: 1,
+      mainRun(1, "failure", "2026-12-20T10:00:00Z", {
         path: ".github/workflows/post-merge-detect-silent-revert.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-12-20T10:00:00Z",
-      },
-      {
-        id: 2,
-        path: ".github/workflows/tidy-code.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "failure",
-        updated_at: "2026-12-20T10:05:00Z",
-      },
-      {
-        id: 3,
-        path: ".github/workflows/pr-require-checks.yml",
-        head_branch: "main",
-        event: "push",
-        status: "completed",
-        conclusion: "success",
-        updated_at: "2026-12-20T10:10:00Z",
-      },
+      }),
+      mainRun(2, "failure", "2026-12-20T10:05:00Z", { path: ".github/workflows/tidy-code.yml" }),
+      mainRun(3, "success", "2026-12-20T10:10:00Z"),
     ],
     "acme/app",
     "main",

@@ -104,17 +104,7 @@ test("negative-caches workflow 404s for 1h, ETag LRU exceeds 512 entries, and ar
     },
   });
 
-  const cachedMap = new Map<
-    number,
-    {
-      readonly id: number;
-      readonly repository: string;
-      readonly cachedAtMs: number;
-      readonly records: readonly Record<string, unknown>[];
-      readonly spanRunIds: readonly string[];
-      readonly laneOutcomeRunIds: readonly string[];
-    }
-  >();
+  const cachedMap = new Map<number, CachedArtifactEntry>();
   for (let id = 701; id <= 900; id += 1) {
     cachedMap.set(id, {
       id,
