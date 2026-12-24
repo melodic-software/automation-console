@@ -1,4 +1,5 @@
 import http from "node:http";
+import process from "node:process";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import { buildMonitorStylesheet, buildStandaloneReportStylesheet } from "../dashboard/index.ts";
@@ -19,6 +20,7 @@ import {
   generateBootCsrfToken,
   isExpectedLoopbackHost,
 } from "./loopback-security.ts";
+import { isOtlpIngestEnabled, type OtlpIngestOptions } from "./otlp-ingest-route.ts";
 import { createSnapshotRenderCache, type DashboardSnapshot } from "./render-cache.ts";
 import type { CollectionSettingsChange } from "./settings-route.ts";
 import type { FetchRunJobs } from "./snapshot-run-inspector.ts";
@@ -49,6 +51,7 @@ export interface StartDashboardServerOptions {
   readonly maxEventRingBuffer?: number | undefined;
   readonly snapshotWatchIntervalMs?: number | undefined;
   readonly hil?: HilRouteOptions | undefined;
+  readonly otlpIngest?: OtlpIngestOptions | undefined;
 }
 
 export interface DashboardServerHandle {
@@ -63,9 +66,10 @@ export interface DashboardServerHandle {
 function rejectDisallowedMethod(
   pathname: string,
   hasUpdate: boolean,
+  otlpEnabled: boolean,
   responder: ReturnType<typeof createRequestResponder>,
 ): void {
-  const allow = resolveAllowedMethods(pathname, hasUpdate);
+  const allow = resolveAllowedMethods(pathname, hasUpdate, otlpEnabled);
   const hint =
     pathname === "/settings" && !hasUpdate
       ? "Live collection controls require a live daemon server."
@@ -76,11 +80,16 @@ function rejectDisallowedMethod(
   });
 }
 
-function isSupportedMethod(method: string, pathname: string, hasUpdate: boolean): boolean {
+function isSupportedMethod(
+  method: string,
+  pathname: string,
+  hasUpdate: boolean,
+  otlpEnabled: boolean,
+): boolean {
   return (
     method === "GET" ||
     method === "HEAD" ||
-    (method === "POST" && resolveAllowedMethods(pathname, hasUpdate) === "POST")
+    (method === "POST" && resolveAllowedMethods(pathname, hasUpdate, otlpEnabled) === "POST")
   );
 }
 
@@ -95,8 +104,9 @@ function dispatchHttpRequest(
   const pathname = (req.url ?? "/").split("?")[0] ?? "/";
   const responder = createRequestResponder({ req, res, pathname, cspHeader: CSP_HEADER, log });
   const hasUpdate = rt.updateCollection !== undefined;
-  if (!isSupportedMethod(method, pathname, hasUpdate)) {
-    rejectDisallowedMethod(pathname, hasUpdate, responder);
+  const otlpEnabled = isOtlpIngestEnabled(rt.otlpIngest);
+  if (!isSupportedMethod(method, pathname, hasUpdate, otlpEnabled)) {
+    rejectDisallowedMethod(pathname, hasUpdate, otlpEnabled, responder);
     return;
   }
 
@@ -142,6 +152,7 @@ export function startDashboardServer(
     lifecycleEventsPath: options.lifecycleEventsPath,
     runArtifactsDir: options.runArtifactsDir,
     hil: options.hil,
+    otlpIngest: options.otlpIngest ?? { env: process.env },
     sseHub: createSseEventHub({
       lifecycleEventsPath: options.lifecycleEventsPath,
       heartbeatIntervalMs: options.heartbeatIntervalMs,

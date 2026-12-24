@@ -72,6 +72,30 @@ function resolveRepoFrontierPr(snap: RepoSnapshotInput, frontierPr: number | nul
   return blockedByGap ? null : frontierPr;
 }
 
+function buildOptionalRepoSignals(
+  snap: RepoSnapshotInput,
+  ageStats: { readonly oldestPrAgeMs: number | null; readonly stalePrCount: number },
+): Partial<RepoFleetStatus> {
+  return {
+    ...(snap.stale ? { stale: true } : {}),
+    ...(snap.lastSuccessAt ? { lastSuccessAt: snap.lastSuccessAt } : {}),
+    ...(snap.defaultLimit ? { defaultLimit: true } : {}),
+    ...(snap.gaps?.length ? { gaps: snap.gaps } : {}),
+    ...(ageStats.oldestPrAgeMs === null ? {} : { oldestPrAgeMs: ageStats.oldestPrAgeMs }),
+    ...(ageStats.stalePrCount > 0 ? { stalePrCount: ageStats.stalePrCount } : {}),
+    ...(snap.prTimestamps && snap.prTimestamps.length > 0
+      ? { prTimestamps: snap.prTimestamps }
+      : {}),
+    ...(snap.prSignals && snap.prSignals.length > 0 ? { prSignals: snap.prSignals } : {}),
+    ...(snap.workStatusIssues && snap.workStatusIssues.length > 0
+      ? { workStatusIssues: snap.workStatusIssues }
+      : {}),
+    ...(snap.unattendedMergeDemotions && snap.unattendedMergeDemotions.length > 0
+      ? { unattendedMergeDemotions: snap.unattendedMergeDemotions }
+      : {}),
+  };
+}
+
 function projectSingleRepoStatus(snap: RepoSnapshotInput, observedAt: string): RepoFleetStatus {
   const state = reduceWatchPrState(
     null,
@@ -94,10 +118,7 @@ function projectSingleRepoStatus(snap: RepoSnapshotInput, observedAt: string): R
   return Object.freeze({
     repository: `${snap.owner}/${snap.repo}`,
     observedAt: snap.observedAt,
-    ...(snap.stale ? { stale: true } : {}),
-    ...(snap.lastSuccessAt ? { lastSuccessAt: snap.lastSuccessAt } : {}),
-    ...(snap.defaultLimit ? { defaultLimit: true } : {}),
-    ...(snap.gaps?.length ? { gaps: snap.gaps } : {}),
+    ...buildOptionalRepoSignals(snap, ageStats),
     prCount: verdicts.length,
     readyCount: verdicts.filter((v) => v.status === "READY").length,
     waitingCount: verdicts.filter((v) => v.status === "WAITING").length,
@@ -108,14 +129,6 @@ function projectSingleRepoStatus(snap: RepoSnapshotInput, observedAt: string): R
     openReadyIssues: snap.openReadyIssues ?? 0,
     activeWipSlots: snap.activeWipSlots ?? 0,
     maxConcurrent: snap.maxConcurrent ?? DEFAULT_MAX_CONCURRENT,
-    ...(ageStats.oldestPrAgeMs === null ? {} : { oldestPrAgeMs: ageStats.oldestPrAgeMs }),
-    ...(ageStats.stalePrCount > 0 ? { stalePrCount: ageStats.stalePrCount } : {}),
-    ...(snap.prTimestamps && snap.prTimestamps.length > 0
-      ? { prTimestamps: snap.prTimestamps }
-      : {}),
-    ...(snap.unattendedMergeDemotions && snap.unattendedMergeDemotions.length > 0
-      ? { unattendedMergeDemotions: snap.unattendedMergeDemotions }
-      : {}),
     verdicts,
   });
 }

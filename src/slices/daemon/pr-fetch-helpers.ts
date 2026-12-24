@@ -1,6 +1,9 @@
+import { extractPrSignalMetadata } from "../../shared/needs-you-extractors.ts";
 import type { CoverageGap } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimCheckRunsResponse, slimOpenPulls } from "./github-payload-slim.ts";
+
+export { extractPrSignalMetadata };
 
 const OPEN_PRS_PER_PAGE = 50;
 const MAX_OPEN_PR_PAGES = 4;
@@ -18,6 +21,21 @@ query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
         headRefOid
         mergeable
         reviewDecision
+        labels(first: 20) {
+          nodes {
+            name
+            description
+          }
+        }
+        reviewRequests(first: 20) {
+          nodes {
+            requestedReviewer {
+              __typename
+              ... on User { login }
+              ... on Team { slug name }
+            }
+          }
+        }
         commits(last: 20) {
           nodes {
             commit {

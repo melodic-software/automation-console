@@ -52,6 +52,7 @@ import {
   sanitizeMainRedByRepo,
   sanitizeRepoConventions,
 } from "./sanitize-conventions.ts";
+import { sanitizeHostObservability } from "./sanitize-needs-you.ts";
 import {
   sanitizeCcarHealth,
   sanitizeEnterpriseActionsSpend,
@@ -126,6 +127,8 @@ interface ExtractedSnapshotFields {
   readonly enterpriseActionsSpend: AutomationDashboardSnapshotInput["enterpriseActionsSpend"];
   readonly orgVariables: AutomationDashboardSnapshotInput["orgVariables"];
   readonly ccarHealth: AutomationDashboardSnapshotInput["ccarHealth"];
+  readonly localCapacity: AutomationDashboardSnapshotInput["localCapacity"];
+  readonly hostSystemd: AutomationDashboardSnapshotInput["hostSystemd"];
 }
 
 function wrapRollupAsBottlenecks(rollup: KpiRollup, fallbackNow: string): BottlenecksReport {
@@ -137,18 +140,7 @@ function wrapRollupAsBottlenecks(rollup: KpiRollup, fallbackNow: string): Bottle
   });
 }
 
-function extractAuxSnapshotFields(
-  snap: AutomationDashboardSnapshotInput,
-): Pick<
-  ExtractedSnapshotFields,
-  | "collector"
-  | "mainRedDurationMs"
-  | "mainRedByRepo"
-  | "recentRuns"
-  | "enterpriseActionsSpend"
-  | "orgVariables"
-  | "ccarHealth"
-> {
+function extractAuxSnapshotFields(snap: AutomationDashboardSnapshotInput) {
   return {
     collector: isPlainObject(snap.collector) ? (snap.collector as CollectorMetadata) : null,
     mainRedDurationMs: optNonNegNum(snap.mainRedDurationMs),
@@ -157,6 +149,8 @@ function extractAuxSnapshotFields(
     enterpriseActionsSpend: snap.enterpriseActionsSpend ?? null,
     orgVariables: snap.orgVariables ?? null,
     ccarHealth: snap.ccarHealth ?? null,
+    localCapacity: snap.localCapacity ?? null,
+    hostSystemd: snap.hostSystemd ?? null,
   };
 }
 
@@ -206,6 +200,8 @@ function extractInputFields(
     enterpriseActionsSpend: null,
     orgVariables: null,
     ccarHealth: null,
+    localCapacity: null,
+    hostSystemd: null,
   };
   if (!isPlainObject(input)) return empty;
   if (input.kind === "kpi-rollup" && isKpiRollup(input.rollup)) {
@@ -283,6 +279,7 @@ export function normalizeDashboardSnapshot(
     ...(enterpriseActionsSpend ? { enterpriseActionsSpend } : {}),
     ...(orgVariables ? { orgVariables } : {}),
     ...(ccarHealth ? { ccarHealth } : {}),
+    ...sanitizeHostObservability(raw.localCapacity, raw.hostSystemd, observedAt),
   });
 }
 

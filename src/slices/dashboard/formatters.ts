@@ -5,6 +5,8 @@ import type {
   CollectorMetadata,
   EnterpriseActionsSpendSummary,
   FleetStatusReport,
+  HostSystemdSnapshot,
+  LocalCapacitySnapshot,
   OrgVariablesSummary,
   RateLimitBudgetState,
   RepoConventionSummary,
@@ -32,6 +34,8 @@ export interface NormalizedDashboardSnapshot {
   readonly enterpriseActionsSpend?: EnterpriseActionsSpendSummary | null;
   readonly orgVariables?: OrgVariablesSummary | null;
   readonly ccarHealth?: CcarHealthSnapshot | null;
+  readonly localCapacity?: LocalCapacitySnapshot | null;
+  readonly hostSystemd?: HostSystemdSnapshot | null;
 }
 
 export type SparklineUnit = "ms" | "ratio" | "count" | "usd";

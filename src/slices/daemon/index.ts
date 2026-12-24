@@ -56,7 +56,26 @@ export {
   resolveGitHubHostConfig,
   resolveGraphqlUrl,
 } from "./github-transport.ts";
+export {
+  createHostSystemdCollector,
+  DEFAULT_SYSTEMD_UNITS,
+  type HostSystemdCollectorOptions,
+  isAllowlistedSystemdUnit,
+  parseSystemctlShowOutput,
+  type SystemctlExecFileImpl,
+} from "./host-systemd-collector.ts";
+export {
+  type FetchOpenIssueSignalsOptions,
+  fetchOpenIssueSignals,
+  type OpenIssueSignalsResult,
+} from "./issue-signals.ts";
 export { parseJsonlRecords, readJsonlRecords } from "./jsonl-io.ts";
+export {
+  createLocalCapacityCollector,
+  type LocalCapacityCollectorOptions,
+  type ParsedProcMeminfo,
+  parseProcMeminfo,
+} from "./local-capacity-collector.ts";
 export {
   createLocalWorktreeCollector,
   resolveLocalRepoCloneDir,
@@ -91,6 +110,7 @@ export {
   type OrgVariablesFetcherOptions,
 } from "./org-variables-fetcher.ts";
 export { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
+export { extractPrSignalMetadata } from "./pr-fetch-helpers.ts";
 export {
   createRepoCapabilityProvider,
   type RepoCapabilityProvider,

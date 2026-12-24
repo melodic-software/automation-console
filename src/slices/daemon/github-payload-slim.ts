@@ -112,6 +112,38 @@ export function slimRepoContents(raw: unknown): Record<string, unknown> {
   };
 }
 
+function slimOpenPullLabels(raw: unknown): unknown[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry) => {
+    if (typeof entry === "string") return entry;
+    const labelRec = asObj(entry);
+    if (!labelRec) return null;
+    return {
+      name: labelRec.name,
+      ...(typeof labelRec.description === "string" ? { description: labelRec.description } : {}),
+    };
+  });
+}
+
+function slimRequestedReviewers(raw: unknown): unknown[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const rec = asObj(entry);
+    return rec && typeof rec.login === "string" ? [{ login: rec.login }] : [];
+  });
+}
+
+function slimRequestedTeams(raw: unknown): unknown[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const rec = asObj(entry);
+    if (!rec) return [];
+    const slug = typeof rec.slug === "string" ? rec.slug : undefined;
+    const name = typeof rec.name === "string" ? rec.name : undefined;
+    return slug || name ? [{ ...(slug ? { slug } : {}), ...(name ? { name } : {}) }] : [];
+  });
+}
+
 export function slimOpenPulls(raw: unknown): Record<string, unknown>[] {
   if (!Array.isArray(raw)) throw new Error("Open PR list unavailable");
   return projectRecords(raw, (pr) => {
@@ -128,6 +160,9 @@ export function slimOpenPulls(raw: unknown): Record<string, unknown>[] {
       updated_at: pr.updated_at,
       head: head ? { sha: head.sha, ref: head.ref } : undefined,
       base: base ? { ref: base.ref } : undefined,
+      labels: slimOpenPullLabels(pr.labels),
+      requested_reviewers: slimRequestedReviewers(pr.requested_reviewers),
+      requested_teams: slimRequestedTeams(pr.requested_teams),
     };
   });
 }

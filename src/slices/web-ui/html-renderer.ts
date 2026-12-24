@@ -6,6 +6,8 @@ import type {
   CollectorMetadata,
   EnterpriseActionsSpendSummary,
   FleetStatusReport,
+  HostSystemdSnapshot,
+  LocalCapacitySnapshot,
   OrgVariablesSummary,
   RateLimitBudgetState,
   RepoConventionSummary,
@@ -39,6 +41,8 @@ export interface DashboardRenderData {
   readonly enterpriseActionsSpend?: EnterpriseActionsSpendSummary | null;
   readonly orgVariables?: OrgVariablesSummary | null;
   readonly ccarHealth?: CcarHealthSnapshot | null;
+  readonly localCapacity?: LocalCapacitySnapshot | null;
+  readonly hostSystemd?: HostSystemdSnapshot | null;
 }
 
 export function renderDashboardHtml(
