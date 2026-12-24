@@ -58,9 +58,9 @@ Write endpoints (`POST /api/hil/dispatch`, `POST /api/hil/signal`, `POST /api/hi
 
 ## Vendored Contracts
 
-`ci-workflows` owns every file under `schemas/`: `v1/*.schema.json`, and `automation-config-resolver/`, its `automation.json` parser compiled to JavaScript. Change them there, then synchronize from a checkout of its `main` (needs `npm ci --ignore-scripts`):
+`ci-workflows` owns `schemas/v1/*.schema.json` and `schemas/automation-config-resolver/`, its `automation.json` parser compiled to JavaScript. `standards` owns `schemas/github-actions-conventions/vocabulary.json`, the workflow names used when the registry repository of an owner cannot be read. Change them there, then synchronize from checkouts of both `main` branches (needs `npm ci --ignore-scripts`):
 
 ```bash
-npm run schemas:check -- --source /path/to/ci-workflows
-npm run schemas:sync -- --source /path/to/ci-workflows
+npm run schemas:check -- --source /path/to/ci-workflows --standards /path/to/standards
+npm run schemas:sync -- --source /path/to/ci-workflows --standards /path/to/standards
 ```

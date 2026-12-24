@@ -1,0 +1,498 @@
+{
+  "$schema": "./vocabulary.schema.json",
+  "schemaVersion": 1,
+  "stages": [
+    { "name": "intake", "purpose": "Classify and label incoming issues and requests." },
+    { "name": "plan", "purpose": "Turn accepted work into a plan before implementation starts." },
+    {
+      "name": "work",
+      "purpose": "Do the work outside a pull request, such as answering a mention."
+    },
+    { "name": "pr", "purpose": "Run on a pull request until it merges." },
+    { "name": "post-merge", "purpose": "Check the default branch after a merge." },
+    { "name": "release", "purpose": "Tag, publish and deploy." },
+    { "name": "maintenance", "purpose": "Scheduled sync, repin, audit, and scan sweeps." },
+    { "name": "upstream", "purpose": "Track and take in changes from upstream sources." }
+  ],
+  "functions": {
+    "intake": [
+      { "name": "label", "status": "in-use" },
+      { "name": "reenter", "status": "in-use" },
+      { "name": "triage", "status": "in-use" }
+    ],
+    "plan": [],
+    "work": [
+      {
+        "name": "prototype-issue",
+        "status": "in-use",
+        "purpose": "Build or update one issue's throwaway prototype on its dossier branch."
+      },
+      {
+        "name": "resolve-issue",
+        "status": "reserved",
+        "purpose": "Work one labeled issue to a draft pull request, or push it back to a human."
+      },
+      { "name": "respond-mention", "status": "in-use" },
+      {
+        "name": "unblock",
+        "status": "reserved",
+        "purpose": "Promote issues whose last blocker closed."
+      }
+    ],
+    "pr": [
+      { "name": "automerge", "status": "in-use" },
+      { "name": "bump-plugin-version", "status": "in-use" },
+      { "name": "check-contract", "status": "in-use" },
+      { "name": "check-managed-files", "status": "in-use" },
+      { "name": "check-spelling", "status": "in-use" },
+      { "name": "dispatch-feedback", "status": "in-use" },
+      {
+        "name": "explain",
+        "status": "reserved",
+        "purpose": "Explain the pull request for human readers; runs alongside verify."
+      },
+      { "name": "lint-dockerfile", "status": "in-use" },
+      { "name": "merge", "status": "reserved", "purpose": "Merge the pull request." },
+      { "name": "rate-merge-risk", "status": "in-use" },
+      {
+        "name": "refine",
+        "status": "reserved",
+        "purpose": "Make behavior-preserving changes that leave a ready pull request review-ready, then dispatch the review lanes."
+      },
+      { "name": "regenerate-nuget-lockfiles", "status": "in-use" },
+      { "name": "require-checks", "status": "in-use" },
+      { "name": "review", "status": "in-use" },
+      { "name": "review-security", "status": "in-use" },
+      { "name": "run-activity", "status": "in-use" },
+      { "name": "run-checks", "status": "in-use" },
+      { "name": "run-plugin-evals", "status": "in-use" },
+      { "name": "scan-dependencies", "status": "in-use" },
+      {
+        "name": "test-platforms",
+        "status": "reserved",
+        "purpose": "Select and run the tests that need a Windows or macOS runner."
+      },
+      { "name": "test-windows", "status": "in-use" },
+      { "name": "unblock", "status": "in-use" },
+      { "name": "validate-onboard-catalog", "status": "in-use" },
+      {
+        "name": "verify",
+        "status": "reserved",
+        "purpose": "Host the non-review verify activities: check-intent, test-e2e and release-readiness."
+      }
+    ],
+    "post-merge": [
+      { "name": "detect-silent-revert", "status": "in-use" },
+      { "name": "file-demotion-issues", "status": "in-use" },
+      { "name": "select-mutation-range", "status": "in-use" },
+      {
+        "name": "sweep-comments",
+        "status": "reserved",
+        "purpose": "File late review comments as issues."
+      },
+      { "name": "test-mutation", "status": "in-use" },
+      {
+        "name": "verify",
+        "status": "reserved",
+        "purpose": "Check the default branch after a lane merges."
+      },
+      { "name": "warm-caches", "status": "in-use" }
+    ],
+    "release": [
+      { "name": "deploy", "status": "in-use" },
+      { "name": "generate-dependabot-changelog-fragments", "status": "in-use" },
+      { "name": "publish-binaries", "status": "in-use" },
+      { "name": "publish-image", "status": "in-use" },
+      {
+        "name": "publish-plugins",
+        "status": "reserved",
+        "purpose": "Publish Claude Code plugins to their marketplace."
+      },
+      { "name": "tag", "status": "in-use" }
+    ],
+    "maintenance": [
+      { "name": "audit-action-pins", "status": "in-use" },
+      { "name": "audit-fleet", "status": "in-use" },
+      { "name": "audit-lane-runs", "status": "in-use" },
+      { "name": "audit-link-check-excludes", "status": "in-use" },
+      { "name": "audit-pr-convention-pins", "status": "in-use" },
+      { "name": "audit-scheduled-workflows", "status": "in-use" },
+      { "name": "audit-test-selection", "status": "in-use" },
+      { "name": "bump-pinned-versions", "status": "in-use" },
+      { "name": "check-dependency-freshness", "status": "in-use" },
+      {
+        "name": "check-links",
+        "status": "in-use",
+        "purpose": "Check every Markdown link with the network on."
+      },
+      { "name": "check-upstream-drift", "status": "in-use" },
+      { "name": "delete-stale-branches", "status": "in-use" },
+      { "name": "discover-gh-extensions", "status": "in-use" },
+      { "name": "file-dead-links", "status": "in-use" },
+      { "name": "file-recurring-issues", "status": "in-use" },
+      { "name": "file-upstream-drift-issues", "status": "in-use" },
+      { "name": "monitor-signals", "status": "in-use" },
+      { "name": "reconcile-lost-runs", "status": "in-use" },
+      { "name": "reconcile-pr-creation-policy", "status": "in-use" },
+      { "name": "repin-account-rotation", "status": "in-use" },
+      {
+        "name": "repin-actions-lock",
+        "status": "in-use",
+        "purpose": "Advance .github/workflows/actions.lock on a weekly schedule so pinned first-party and official action commits do not freeze stale."
+      },
+      { "name": "run-mutation-dotnet", "status": "in-use" },
+      { "name": "run-review-evals", "status": "in-use" },
+      {
+        "name": "scan-architecture",
+        "status": "reserved",
+        "purpose": "Run the architecture deepening scan on a cadence and file its verified candidates for a person to decide."
+      },
+      {
+        "name": "scan-codeql",
+        "status": "in-use",
+        "purpose": "Run nightly activity-delta and budget-gated CodeQL code scanning."
+      },
+      { "name": "scan-secrets", "status": "in-use" },
+      { "name": "sweep-closed-pr-branches", "status": "in-use" },
+      { "name": "sync-config-resolver", "status": "in-use" },
+      { "name": "sync-standards", "status": "in-use" },
+      { "name": "verify-governance", "status": "in-use" },
+      { "name": "verify-ruleset-drift", "status": "in-use" }
+    ],
+    "upstream": [
+      {
+        "name": "apply-changelog",
+        "status": "reserved",
+        "purpose": "Apply an upstream release's changelog: a branch and pull request per owner plugin, and handoff issues for the rest."
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "name": "admit-work-items",
+      "status": "reserved",
+      "purpose": "Admit ready and dependency-unblocked work items into automation queues."
+    },
+    {
+      "name": "analyze-telemetry",
+      "status": "reserved",
+      "purpose": "Analyze automation run telemetry and publish reliability findings."
+    },
+    {
+      "name": "bump-pinned-versions",
+      "status": "reserved",
+      "purpose": "Resolve, verify and publish the version bumps of the pinned tools of a repository."
+    },
+    {
+      "name": "check-links-online",
+      "status": "reserved",
+      "purpose": "Run the weekly online link checker across repository Markdown."
+    },
+    {
+      "name": "explore",
+      "status": "reserved",
+      "purpose": "Build and iterate a disposable exploration workspace for a candidate work item."
+    },
+    {
+      "name": "implement-work-item",
+      "status": "reserved",
+      "purpose": "Execute an autonomous implementation capability to produce or update a pull request."
+    },
+    {
+      "name": "merge-pull-request",
+      "status": "reserved",
+      "purpose": "Merge an approved pull request once gate checks and merge policy pass."
+    },
+    {
+      "name": "recover-red-main",
+      "status": "reserved",
+      "purpose": "Attribute red default-branch failures, file demotion issues, label reverts, and open signed auto-revert pull requests."
+    },
+    {
+      "name": "research",
+      "status": "reserved",
+      "purpose": "Investigate codebase and upstream context for a work item into structured findings."
+    },
+    {
+      "name": "review-pull-request",
+      "status": "reserved",
+      "purpose": "Run multi-engine pull request code and security review lanes."
+    },
+    {
+      "name": "run-agent-stage",
+      "status": "reserved",
+      "purpose": "Execute a parameterized control-plus-agent stage across capability invocations."
+    },
+    {
+      "name": "run-checks",
+      "status": "reserved",
+      "purpose": "Run ecosystem validation and policy check suites for pull requests."
+    },
+    {
+      "name": "run-mutation-tests",
+      "status": "reserved",
+      "purpose": "Run mutation testing over targeted default-branch changes."
+    },
+    {
+      "name": "scan-architecture",
+      "status": "reserved",
+      "purpose": "Scan repository module structure and file verified deepening proposals."
+    },
+    {
+      "name": "simplify-code",
+      "status": "reserved",
+      "purpose": "Run behavior-preserving code simplification over changed files."
+    },
+    {
+      "name": "sync-standards",
+      "status": "reserved",
+      "purpose": "Sync managed files and components from standards to target repositories."
+    },
+    {
+      "name": "tidy-code",
+      "status": "reserved",
+      "purpose": "Run scheduled code-tidying passes and file cleanup pull requests."
+    },
+    {
+      "name": "triage-work-item",
+      "status": "reserved",
+      "purpose": "Classify, label, and route incoming work items through intake triage."
+    },
+    {
+      "name": "unblock-pull-request",
+      "status": "reserved",
+      "purpose": "Remediate review comments and failing checks on open automation pull requests."
+    },
+    {
+      "name": "verify-trigger",
+      "status": "reserved",
+      "purpose": "Validate actor authority, kill switches, and label gates before running automation capabilities."
+    }
+  ],
+  "privateWorkflows": {
+    "prefix": "_",
+    "pattern": "^_[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+    "allowedTriggers": ["workflow_call"]
+  },
+  "verbs": [
+    "address",
+    "adjudicate",
+    "admit",
+    "aggregate",
+    "analyze",
+    "apply",
+    "assess",
+    "attest",
+    "audit",
+    "automerge",
+    "build",
+    "bump",
+    "check",
+    "clean",
+    "close",
+    "collect",
+    "compare",
+    "delete",
+    "deploy",
+    "detect",
+    "discover",
+    "dispatch",
+    "download",
+    "enable",
+    "explain",
+    "explore",
+    "file",
+    "fix",
+    "format",
+    "fuzz",
+    "generate",
+    "implement",
+    "install",
+    "label",
+    "lint",
+    "log",
+    "mark",
+    "measure",
+    "merge",
+    "monitor",
+    "notify",
+    "open",
+    "pick",
+    "post",
+    "promote",
+    "prototype",
+    "prune",
+    "publish",
+    "push",
+    "rate",
+    "reconcile",
+    "record",
+    "recover",
+    "reenter",
+    "refine",
+    "refresh",
+    "regenerate",
+    "relay",
+    "repin",
+    "report",
+    "request",
+    "require",
+    "rerun",
+    "research",
+    "resolve",
+    "respond",
+    "review",
+    "run",
+    "scan",
+    "seal",
+    "select",
+    "setup",
+    "sign",
+    "simplify",
+    "sweep",
+    "sync",
+    "tag",
+    "test",
+    "tidy",
+    "triage",
+    "unblock",
+    "update",
+    "upload",
+    "validate",
+    "verify",
+    "wait",
+    "wake",
+    "warm"
+  ],
+  "toolNames": [
+    "actionlint",
+    "ast-grep",
+    "biome",
+    "check-jsonschema",
+    "dotnet-build",
+    "dotnet-format",
+    "editorconfig-checker",
+    "gitleaks",
+    "golangci-lint",
+    "govulncheck",
+    "hadolint",
+    "jsonschema",
+    "lychee",
+    "lychee-offline",
+    "markdownlint",
+    "osv-scanner",
+    "psscriptanalyzer",
+    "pyright",
+    "ruff",
+    "shellcheck",
+    "shfmt",
+    "tsc",
+    "typos",
+    "zizmor"
+  ],
+  "engines": ["bugbot", "claude", "codex", "gemini"],
+  "reservedJobIds": ["ci-status"],
+  "activityGrammar": {
+    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(#[a-z]+)?$",
+    "modes": [["diff", "tree"], ["report", "fix"], ["baseline", "compare"]],
+    "rules": [
+      "Verb-first and literal: the name says what the activity does.",
+      "No stage word at the start of an activity name: the slot already carries the stage.",
+      "Exception: a review-engine unit is named for the engine only (`engines`), with no slot word."
+    ],
+    "examples": [
+      "simplify",
+      "tidy",
+      "fix-docs",
+      "check-intent",
+      "test-e2e",
+      "explain",
+      "measure-coverage",
+      "measure-complexity",
+      "test-mutation",
+      "simplify#diff",
+      "fix-docs#report"
+    ]
+  },
+  "displayWords": {
+    "acl": "ACL",
+    "api": "API",
+    "ci": "CI",
+    "cli": "CLI",
+    "codeql": "CodeQL",
+    "dotnet": ".NET",
+    "editorconfig": "EditorConfig",
+    "gh": "GH",
+    "macos": "macOS",
+    "markdownlint": "markdownlint",
+    "nuget": "NuGet",
+    "oidc": "OIDC",
+    "pr": "PR",
+    "psscriptanalyzer": "PSScriptAnalyzer",
+    "wip": "WIP",
+    "yq": "yq"
+  },
+  "properNouns": [
+    "App",
+    "Bash",
+    "Biome",
+    "Bun",
+    "Buildx",
+    "Chromium",
+    "Claude",
+    "Claude Code",
+    "CodeQL",
+    "Codex",
+    "Dependabot",
+    "Docker",
+    "Gemini",
+    "Gitleaks",
+    "Go",
+    "Lefthook",
+    "Linux",
+    "Lua",
+    "Markdown",
+    "Muse",
+    "Node",
+    "Pester",
+    "Playwright",
+    "Pulumi",
+    "Pulumi Cloud",
+    "Pyright",
+    "Python",
+    "Ruff",
+    "WinGet",
+    "WinGet Configuration",
+    "Windows"
+  ],
+  "displayNameLevel": "error",
+  "partitionNamingLevel": "error",
+  "jobNameExceptions": [],
+  "exemptions": [
+    {
+      "path": ".github/workflows/file-demotion-issues.yml",
+      "repository": "melodic-software/claude-code-plugins",
+      "rules": ["workflow-filename"],
+      "reason": "Bespoke stage-free post-merge workflow in claude-code-plugins whose verb-first name states its action cleanly."
+    },
+    {
+      "path": "docs/conventions/source-control/commit-convention.yml",
+      "rules": ["yaml-platform-boundary"],
+      "reason": "Legacy synced commit-convention destination retained as .yml until Wave 3 migration."
+    },
+    {
+      "path": ".github/standards/*",
+      "rules": ["yaml-platform-boundary"],
+      "reason": "Synced component mirror paths governed by sync-manifest destination mapping."
+    }
+  ],
+  "apps": {
+    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+    "names": [
+      {
+        "name": "melodic-automation-lanes",
+        "purpose": "Mints short-lived, per-job scoped tokens for agent lanes."
+      }
+    ]
+  }
+}

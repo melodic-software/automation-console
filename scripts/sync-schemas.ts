@@ -22,6 +22,7 @@ type TextFiles = ReadonlyMap<string, string>;
 
 interface Mirror {
   readonly target: string;
+  readonly repository: string;
   readonly upstream: TextFiles;
 }
 
@@ -31,14 +32,18 @@ const RESOLVER_DIR = "schemas/automation-config-resolver";
 const RESOLVER_SOURCE_DIR = "packages/automation-core/src";
 const RESOLVER_ENTRY = "shared/configuration/index.ts";
 const TSC_ENTRY = path.join(PACKAGE_ROOT, "node_modules", "typescript", "bin", "tsc");
+const VOCABULARY_DIR = "schemas/github-actions-conventions";
+const VOCABULARY_SOURCE_DIR = "components/github-actions-conventions";
+const VOCABULARY_FILE = "vocabulary.json";
 const SHARED_ALIAS_RE = /(["'])#shared\//gu;
 
-const HELP_TEXT = `Usage: node scripts/sync-schemas.ts (--check | --sync) --source <ci-workflows checkout>
+const HELP_TEXT = `Usage: node scripts/sync-schemas.ts (--check | --sync) --source <ci-workflows checkout> --standards <standards checkout>
 
-Compares or replaces ${SCHEMAS_DIR} and ${RESOLVER_DIR} with what the checkout holds.
+Compares or replaces ${SCHEMAS_DIR} and ${RESOLVER_DIR} with what the ci-workflows checkout holds,
+and ${VOCABULARY_DIR} with what the standards checkout holds.
 `;
 
-const SYNC_ADVICE = `Fix: run \`npm ci --ignore-scripts\` and \`npm run schemas:sync -- --source <ci-workflows checkout at main>\`, make \`npm run check\` pass, and commit the result.
+const SYNC_ADVICE = `Fix: run \`npm ci --ignore-scripts\` and \`npm run schemas:sync -- --source <ci-workflows checkout at main> --standards <standards checkout at main>\`, make \`npm run check\` pass, and commit the result.
 Not a fix: editing the listed files here, or removing them from this check.
 `;
 
@@ -133,30 +138,43 @@ function compileResolver(checkout: string): TextFiles {
   }
 }
 
-function readMirrors(checkout: string): readonly Mirror[] {
-  for (const required of [SCHEMAS_DIR, RESOLVER_SOURCE_DIR]) {
-    if (!existsSync(path.join(checkout, required))) {
-      throw new Error(
-        `${checkout} has no ${required}. Pass --source a checkout of the ci-workflows repository.`,
-      );
-    }
-  }
+function requirePath(checkout: string, required: string, advice: string): string {
+  const found = path.join(checkout, required);
+  if (!existsSync(found)) throw new Error(`${checkout} has no ${required}. ${advice}`);
+  return found;
+}
+
+function readMirrors(ciWorkflows: string, standards: string): readonly Mirror[] {
+  const sourceAdvice = "Pass --source a checkout of the ci-workflows repository.";
+  const schemas = requirePath(ciWorkflows, SCHEMAS_DIR, sourceAdvice);
+  requirePath(ciWorkflows, RESOLVER_SOURCE_DIR, sourceAdvice);
+  const vocabulary = requirePath(
+    standards,
+    `${VOCABULARY_SOURCE_DIR}/${VOCABULARY_FILE}`,
+    "Pass --standards a checkout of the standards repository.",
+  );
   return [
-    { target: SCHEMAS_DIR, upstream: readTextFiles(path.join(checkout, SCHEMAS_DIR)) },
-    { target: RESOLVER_DIR, upstream: compileResolver(checkout) },
+    { target: SCHEMAS_DIR, repository: "ci-workflows", upstream: readTextFiles(schemas) },
+    { target: RESOLVER_DIR, repository: "ci-workflows", upstream: compileResolver(ciWorkflows) },
+    {
+      target: VOCABULARY_DIR,
+      repository: "standards",
+      upstream: new Map([[VOCABULARY_FILE, readFileSync(vocabulary, "utf8")]]),
+    },
   ];
 }
 
 export function checkMirrors(packageRoot: string, mirrors: readonly Mirror[]): 0 | 1 {
-  const drifted = mirrors.flatMap(({ target, upstream }) =>
-    findDrift(path.join(packageRoot, target), upstream).map((name) => `${target}/${name}`),
+  const drifted = mirrors.flatMap(({ target, repository, upstream }) =>
+    findDrift(path.join(packageRoot, target), upstream).map(
+      (name) => `${target}/${name}: differs from the ${repository} checkout\n`,
+    ),
   );
   if (drifted.length === 0) {
-    process.stdout.write("Vendored contracts match the ci-workflows checkout.\n");
+    process.stdout.write("Vendored contracts match the ci-workflows and standards checkouts.\n");
     return 0;
   }
-  const lines = drifted.map((file) => `${file}: differs from the ci-workflows checkout\n`);
-  process.stderr.write(`${lines.join("")}${SYNC_ADVICE}`);
+  process.stderr.write(`${drifted.join("")}${SYNC_ADVICE}`);
   return 1;
 }
 
@@ -175,6 +193,7 @@ function parseOptions(argv: readonly string[]) {
         check: { type: "boolean", default: false },
         sync: { type: "boolean", default: false },
         source: { type: "string" },
+        standards: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -186,15 +205,17 @@ function parseOptions(argv: readonly string[]) {
 
 export function main(argv: readonly string[]): 0 | 1 | 2 {
   try {
-    const { check, sync, source, help } = parseOptions(argv);
+    const { check, sync, source, standards, help } = parseOptions(argv);
     if (help) {
       process.stdout.write(HELP_TEXT);
       return 0;
     }
-    if (check === sync || !source) {
-      throw new RangeError(`Pass --source and either --check or --sync.\n${HELP_TEXT}`);
+    if (check === sync || !source || !standards) {
+      throw new RangeError(
+        `Pass --source, --standards and either --check or --sync.\n${HELP_TEXT}`,
+      );
     }
-    const mirrors = readMirrors(path.resolve(source));
+    const mirrors = readMirrors(path.resolve(source), path.resolve(standards));
     if (check) return checkMirrors(PACKAGE_ROOT, mirrors);
     syncMirrors(mirrors);
     return 0;
