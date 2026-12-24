@@ -252,12 +252,12 @@ async function mergeRestStatusesWithFallback(
     return rest.combinedState;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes("HTTP 404")) return null;
     if (rollupSignals.hasHeadContexts) {
       onIncompleteChecks("Only 100 commit status contexts observed");
       combined.push(...rollupSignals.headStatusContexts);
       return null;
     }
+    if (msg.includes("HTTP 404")) return null;
     throw error;
   }
 }

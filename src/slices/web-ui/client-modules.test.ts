@@ -722,3 +722,66 @@ test("refreshSystemStatusInPlace preserves snapshot-stale-pill, edited poll sele
     assert.match(openPop.allText, /Open popover kept/u, "open popover replacement is deferred");
   });
 });
+
+test("overlays handles ac:overlay-open and ac:overlay-close events with inert background and focus restore", async () => {
+  const overlays = await load("overlays.js?ac-overlay-events");
+  await withFakePage(async ({ doc, win }) => {
+    const shell = Object.assign(new FakeNode("div"), { inert: false });
+    doc.matches.set(".shell, header.topbar", [shell]);
+    let triggerFocused = 0;
+    const trigger = new FakeNode("button");
+    trigger.focus = () => {
+      triggerFocused += 1;
+    };
+    doc.activeElement = trigger;
+
+    let modalFocused = 0;
+    const modal = Object.assign(new FakeNode("div"), { hidden: false });
+    modal.focus = () => {
+      modalFocused += 1;
+    };
+    modal.matches.set(
+      "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
+      [modal],
+    );
+
+    overlays.initOverlays();
+    let onCloseCalls = 0;
+    const openEv = new CustomEvent("ac:overlay-open", {
+      cancelable: true,
+      detail: {
+        id: "ac-term-modal",
+        el: modal,
+        modal: true,
+        keepMounted: true,
+        onClose: () => {
+          onCloseCalls += 1;
+        },
+      },
+    });
+    for (const fn of (win.listeners as Map<string, Listener[]>).get("ac:overlay-open") ?? []) {
+      fn(openEv as unknown as Record<string, unknown>);
+    }
+
+    assert.equal(openEv.defaultPrevented, true);
+    assert.equal(overlays.isOverlayOpen("ac-term-modal"), true);
+    assert.equal(overlays.hasModalOverlay(), true);
+    assert.equal(shell.inert, true);
+    assert.equal(modalFocused, 1);
+
+    const closeEv = new CustomEvent("ac:overlay-close", {
+      cancelable: true,
+      detail: { id: "ac-term-modal", options: { immediate: true } },
+    });
+    for (const fn of (win.listeners as Map<string, Listener[]>).get("ac:overlay-close") ?? []) {
+      fn(closeEv as unknown as Record<string, unknown>);
+    }
+
+    assert.equal(closeEv.defaultPrevented, true);
+    assert.equal(overlays.isOverlayOpen("ac-term-modal"), false);
+    assert.equal(overlays.hasModalOverlay(), false);
+    assert.equal(shell.inert, false);
+    assert.equal(onCloseCalls, 1);
+    assert.equal(triggerFocused, 1);
+  });
+});

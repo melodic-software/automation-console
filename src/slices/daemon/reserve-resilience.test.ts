@@ -256,13 +256,11 @@ test("createHostSystemdCollector ignores optional not-found default units when a
 
 test("mergeCommitStatusChecks falls back to REST commit statuses when GraphQL rollup contexts exceed 100", async () => {
   let restCalls = 0;
-  let failRest = false;
+  let restError: Error | null = null;
   const mockClient = {
     async getJson() {
       restCalls += 1;
-      if (failRest) {
-        throw new Error("GitHub API budget reserve: 1500 of 5000 rest requests left");
-      }
+      if (restError) throw restError;
       return {
         data: {
           state: "success",
@@ -314,7 +312,7 @@ test("mergeCommitStatusChecks falls back to REST commit statuses when GraphQL ro
   assert.equal(restCalls, 1);
   assert.deepEqual(gapsClean, []);
 
-  failRest = true;
+  restError = new Error("GitHub API budget reserve: 1500 of 5000 rest requests left");
   const gapsFallback: string[] = [];
   const mergedFallback = await mergeCommitStatusChecks({
     client: mockClient as never,
@@ -334,4 +332,25 @@ test("mergeCommitStatusChecks falls back to REST commit statuses when GraphQL ro
   assert.equal(restCalls, 2);
   assert.deepEqual(gapsFallback, ["Only 100 commit status contexts observed"]);
   assert.ok(mergedFallback.some((c) => c.name === "partial/status"));
+
+  restError = new Error("HTTP 404 Not Found");
+  const gaps404: string[] = [];
+  const merged404 = await mergeCommitStatusChecks({
+    client: mockClient as never,
+    owner: "acme",
+    repo: "heavy",
+    sha: "sha4",
+    existingChecks: [],
+    rollupSignals: {
+      priorCommitRollups: [],
+      headRollupState: "FAILURE",
+      headStatusContexts: [{ name: "gql/404-kept", status: "COMPLETED", conclusion: "FAILURE" }],
+      hasHeadContexts: true,
+      headContextsTruncated: true,
+    },
+    onIncompleteChecks: (r) => gaps404.push(r),
+  });
+  assert.equal(restCalls, 3);
+  assert.deepEqual(gaps404, ["Only 100 commit status contexts observed"]);
+  assert.ok(merged404.some((c) => c.name === "gql/404-kept"));
 });

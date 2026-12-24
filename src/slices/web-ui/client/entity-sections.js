@@ -9,10 +9,17 @@ function checkStatusText(check) {
 
 /** @param {string} status */
 function checkSeverityRank(status) {
-  if (/fail|error|timed_out|action_required|startup_failure/u.test(status)) return 0;
-  if (/pending|in_progress|queued|waiting|requested|expected/u.test(status)) return 1;
-  if (/success/u.test(status)) return 2;
-  return 3;
+  if (
+    /^(?:failure|fail|error|timed_out|cancelled|stale|action_required|startup_failure)$/u.test(
+      status,
+    )
+  ) {
+    return 0;
+  }
+  if (/^(?:pending|in_progress|queued|waiting|requested|expected)$/u.test(status)) return 1;
+  if (/^success$/u.test(status)) return 2;
+  if (/^(?:skipped|neutral)$/u.test(status)) return 3;
+  return 0;
 }
 
 /** @param {readonly any[]} checks */

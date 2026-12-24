@@ -335,12 +335,15 @@ test("Wave 3 client behavioral contracts: check severity sorting and terminal-se
     { name: "pass-1", conclusion: "SUCCESS" },
     { name: "pend-1", status: "IN_PROGRESS", conclusion: null },
     { name: "fail-1", conclusion: "FAILURE" },
+    { name: "cancel-1", conclusion: "CANCELLED" },
+    { name: "stale-1", conclusion: "STALE" },
+    { name: "unknown-1", conclusion: "UNEXPECTED_TERMINAL" },
     { name: "skip-2", conclusion: "NEUTRAL" },
     { name: "err-1", conclusion: "TIMED_OUT" },
   ]);
   assert.deepEqual(
     sorted.map((c) => c.name),
-    ["fail-1", "err-1", "pend-1", "pass-1", "skip-1", "skip-2"],
+    ["fail-1", "cancel-1", "stale-1", "unknown-1", "err-1", "pend-1", "pass-1", "skip-1", "skip-2"],
   );
 
   const server = await startDashboardServer({
