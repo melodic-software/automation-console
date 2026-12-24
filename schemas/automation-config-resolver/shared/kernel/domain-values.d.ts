@@ -39,30 +39,6 @@ export declare const AUTONOMY_TIERS: readonly [1, 2, 3];
 export type AutonomyTier = (typeof AUTONOMY_TIERS)[number];
 export declare const CANONICAL_CAPABILITIES: readonly ["read", "search", "edit", "write", "shell", "web"];
 export type CanonicalCapability = (typeof CANONICAL_CAPABILITIES)[number];
-export interface BotActorAccount {
-    readonly id: number;
-    readonly login: string;
-}
-export declare const BOT_ACTORS: Readonly<{
-    DEPENDABOT: Readonly<{
-        id: 49699333;
-        login: "dependabot[bot]";
-    }>;
-    WEB_FLOW: Readonly<{
-        id: 19864447;
-        login: "web-flow";
-    }>;
-    CODEX_CONNECTOR: Readonly<{
-        id: 199175422;
-        login: "chatgpt-codex-connector[bot]";
-    }>;
-}>;
-export declare const DEPENDABOT_USER_ID: number;
-export declare const DEPENDABOT_USER_LOGIN: string;
-export declare const WEB_FLOW_USER_ID: number;
-export declare const WEB_FLOW_USER_LOGIN: string;
-export declare const CODEX_BOT_USER_ID: number;
-export declare const CODEX_BOT_USER_LOGIN: string;
 export interface ConfigurationSwitchDefinition {
     readonly name: string;
     readonly scope: SwitchScope;

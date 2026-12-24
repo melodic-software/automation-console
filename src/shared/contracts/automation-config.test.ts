@@ -15,7 +15,7 @@ import {
 import { findSchemaViolations, isSupportedKeyword } from "./json-schema.ts";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
-const SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs"]);
+const SCHEMA_MAPS = new Set(["properties", "patternProperties", "dependentSchemas", "$defs"]);
 const LITERALS = new Set(["const", "default", "enum", "required"]);
 
 function listRules(schema: unknown): (readonly [keyword: string, expected: unknown])[] {
@@ -257,6 +257,35 @@ test("loadAutomationConfig reads an exclusion of one rule and the exclusions of 
   assert.deepEqual(loaded.checks.staticAnalysis?.tools, tools);
 });
 
+const excludeFromRuff = (entry: object) => ({
+  schemaVersion: 1,
+  checks: { staticAnalysis: { tools: { ruff: { exclude: [entry] } } } },
+});
+
+test("loadAutomationConfig refuses an unknown key in an exclusion instead of leaving out every rule", () => {
+  const reason = `false-positive: pytest needs assert: ${LINK}`;
+  assert.deepEqual(
+    readRejections(() =>
+      loadAutomationConfig(excludeFromRuff({ glob: "tests/**", rul: "S101", reason })),
+    ),
+    [
+      'checks.staticAnalysis.tools.ruff.exclude[0].rul: Unknown key "rul" in an exclude entry, which takes glob, rule, reason. Fix: correct its spelling, delete it if it means none of these, or run schemas:sync in automation-console if ci-workflows already has it. Not a fix: deleting a misspelled "rule", because the entry then leaves out the files for every rule',
+    ],
+  );
+});
+
+test("loadAutomationConfig asks for a category and a link only when an exclusion names a rule", () => {
+  const entry = { glob: "tests/**", reason: "generated" };
+  loadAutomationConfig(excludeFromRuff(entry));
+  const raw = excludeFromRuff({ ...entry, rule: "S101" });
+  const reported = readRejections(() => loadAutomationConfig(raw));
+  assert.deepEqual(
+    reported,
+    readRejections(() => loadConfig({ raw, sourcePath: DEFAULT_CONFIG_PATH })),
+  );
+  assert.match(reported.join(), /exclude\[0\]\.reason: Expected "<category>: <why>: <link/u);
+});
+
 test("the validator can judge every rule and reference in the vendored automation schemas", () => {
   const rules = Object.values(AUTOMATION_SCHEMA_FILES).flatMap(listRules);
   const files = new Set<unknown>(Object.keys(AUTOMATION_SCHEMA_FILES));
@@ -279,6 +308,7 @@ test("findSchemaViolations judges each keyword by its own rule", () => {
     [{ additionalProperties: { type: "boolean" } }, { any: true }, { any: 1 }],
     [{ propertyNames: { pattern: "^a" } }, { ab: 1 }, { b: 1 }],
     [{ minProperties: 1 }, { a: 1 }, {}],
+    [{ dependentSchemas: { a: { required: ["b"] } } }, { c: 1 }, { a: 1 }],
     [{ patternProperties: { "^x-": {} }, additionalProperties: false }, { "x-a": 1 }, { y: 1 }],
   ] as const) {
     const label = JSON.stringify(schema);
