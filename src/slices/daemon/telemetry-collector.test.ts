@@ -19,6 +19,7 @@ import {
   mapWorkflowRunsToEvents,
   parseJsonlText,
 } from "./index.ts";
+import { etagJsonResponse } from "./test-etag-response.ts";
 import { buildTestZip } from "./test-zip.ts";
 
 const SHA = "a".repeat(40);
@@ -299,54 +300,35 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
     },
   ];
 
+  const artifacts = [
+    {
+      id: 701,
+      name: "automation-telemetry-work-1003-1",
+      expired: false,
+      workflow_run: { id: 1003 },
+    },
+    {
+      id: 702,
+      name: "automation-otel-expired",
+      expired: true,
+    },
+    {
+      id: 703,
+      name: "unrelated-build-log",
+      expired: false,
+    },
+  ];
+
   const client = createGitHubEtagClient({
     token: "ghs_test_telemetry_token",
     fetchImpl: async (url, init) => {
       const target = String(url);
-      const headers = (init?.headers ?? {}) as Record<string, string>;
       if (target.includes("/actions/runs")) {
         runsCalls += 1;
-        if (headers["if-none-match"] === '"runs-v1"') {
-          return new Response(null, {
-            status: 304,
-            headers: { etag: '"runs-v1"' },
-          });
-        }
-        return new Response(JSON.stringify({ workflow_runs: workflowRuns }), {
-          status: 200,
-          headers: { etag: '"runs-v1"' },
-        });
+        return etagJsonResponse(init, '"runs-v1"', { workflow_runs: workflowRuns });
       }
       if (target.includes("/actions/artifacts?")) {
-        if (headers["if-none-match"] === '"arts-v1"') {
-          return new Response(null, {
-            status: 304,
-            headers: { etag: '"arts-v1"' },
-          });
-        }
-        return new Response(
-          JSON.stringify({
-            artifacts: [
-              {
-                id: 701,
-                name: "automation-telemetry-work-1003-1",
-                expired: false,
-                workflow_run: { id: 1003 },
-              },
-              {
-                id: 702,
-                name: "automation-otel-expired",
-                expired: true,
-              },
-              {
-                id: 703,
-                name: "unrelated-build-log",
-                expired: false,
-              },
-            ],
-          }),
-          { status: 200, headers: { etag: '"arts-v1"' } },
-        );
+        return etagJsonResponse(init, '"arts-v1"', { artifacts });
       }
       if (target.endsWith("/actions/artifacts/701/zip")) {
         zipDownloads += 1;
@@ -356,20 +338,11 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
         });
       }
       if (target === "https://blob.example.test/701.zip") {
-        assert.equal(headers.authorization, undefined);
+        assert.equal(new Headers(init?.headers).get("authorization"), null);
         return new Response(Buffer.from(artifactZip), { status: 200 });
       }
       if (target.includes("/pulls?state=closed")) {
-        if (headers["if-none-match"] === '"closed-v1"') {
-          return new Response(null, {
-            status: 304,
-            headers: { etag: '"closed-v1"' },
-          });
-        }
-        return new Response(JSON.stringify(closedPrs), {
-          status: 200,
-          headers: { etag: '"closed-v1"' },
-        });
+        return etagJsonResponse(init, '"closed-v1"', closedPrs);
       }
       return new Response("{}", { status: 404 });
     },

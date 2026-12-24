@@ -27,20 +27,94 @@ interface SampleOptions {
   readonly partial?: boolean;
 }
 
-async function sample({
-  count = 1,
-  checks = 1,
-  threads = 0,
-  duplicate = false,
-  changed = false,
-  reviews,
-  partial = false,
-}: SampleOptions) {
-  const items = Array.from({ length: Math.min(count, 50) }, (_, i) => ({
+interface SamplePull {
+  readonly number: number;
+  readonly head: { readonly sha: string };
+  readonly base: { readonly ref: string };
+}
+
+function samplePulls(count: number): readonly SamplePull[] {
+  return Array.from({ length: Math.min(count, 50) }, (_, i) => ({
     number: i + 1,
     head: { sha: (i + 1).toString(16).padStart(40, "0") },
     base: { ref: "main" },
   }));
+}
+
+function graphqlResponse(query: string, pulls: readonly SamplePull[], options: SampleOptions) {
+  const { count = 1, threads = 0, changed = false, reviews, partial = false } = options;
+  if (query.includes("MonitorOpenReadyIssues")) {
+    return Response.json({
+      data: { repository: { issues: { pageInfo: complete, nodes: [] } } },
+    });
+  }
+  assert.match(query, /headRefOid/u);
+  assert.match(query, /UPDATED_AT/u);
+  const nodes = pulls
+    .map((p) => ({
+      number: p.number,
+      headRefOid: changed ? "new" : p.head.sha,
+      mergeable: "MERGEABLE",
+      reviewDecision: "APPROVED",
+      reviewThreads: {
+        pageInfo: { hasNextPage: threads > 100 },
+        nodes: Array.from({ length: Math.min(threads, 100) }, (_, i) => ({
+          id: String(i),
+          isResolved: true,
+          isOutdated: false,
+          path: "file.ts",
+        })),
+      },
+    }))
+    .reverse();
+  return Response.json({
+    data: {
+      repository: {
+        pullRequests: {
+          pageInfo: { hasNextPage: count > 50 },
+          nodes: reviews === undefined ? nodes : [],
+        },
+      },
+    },
+    ...(partial ? { errors: [{ message: "partial response" }] } : {}),
+  });
+}
+
+function pullsResponse(
+  route: string,
+  pulls: readonly SamplePull[],
+  { count = 1, duplicate = false }: SampleOptions,
+) {
+  assert.match(route, /sort=updated&direction=desc&per_page=50/u);
+  return Response.json(duplicate ? [...pulls, ...pulls] : pulls, {
+    headers: count > 50 ? more : {},
+  });
+}
+
+function checkRunsResponse(checks: number) {
+  return Response.json({
+    total_count: checks,
+    check_runs: Array.from({ length: Math.min(checks, 100) }, (_, i) => ({
+      id: i + 1,
+      name: i ? `Job ${i}` : "CI Status",
+      status: "completed",
+      conclusion: "success",
+    })),
+  });
+}
+
+function reviewsResponse(reviews: number) {
+  return Response.json(
+    Array.from({ length: Math.min(reviews, 100) }, (_, i) => ({
+      user: { login: "user" },
+      state: i ? "APPROVED" : "CHANGES_REQUESTED",
+    })),
+    { headers: reviews > 100 ? more : {} },
+  );
+}
+
+async function sample(options: SampleOptions) {
+  const pulls = samplePulls(options.count ?? 1);
   let reads = 0;
   const client = createGitHubEtagClient({
     token: "test",
@@ -48,76 +122,20 @@ async function sample({
     fetchImpl: async (url, init) => {
       const route = String(url);
       if (route.endsWith("/graphql")) {
-        const body = JSON.parse(String(init?.body)) as {
-          readonly query: string;
-        };
-        if (body.query.includes("MonitorOpenReadyIssues")) {
-          return Response.json({
-            data: { repository: { issues: { pageInfo: complete, nodes: [] } } },
-          });
-        }
-        assert.match(body.query, /headRefOid/u);
-        assert.match(body.query, /UPDATED_AT/u);
-        const nodes = items
-          .map((p) => ({
-            number: p.number,
-            headRefOid: changed ? "new" : p.head.sha,
-            mergeable: "MERGEABLE",
-            reviewDecision: "APPROVED",
-            reviewThreads: {
-              pageInfo: { hasNextPage: threads > 100 },
-              nodes: Array.from({ length: Math.min(threads, 100) }, (_, i) => ({
-                id: String(i),
-                isResolved: true,
-                isOutdated: false,
-                path: "file.ts",
-              })),
-            },
-          }))
-          .reverse();
-        return Response.json({
-          data: {
-            repository: {
-              pullRequests: {
-                pageInfo: { hasNextPage: count > 50 },
-                nodes: reviews === undefined ? nodes : [],
-              },
-            },
-          },
-          ...(partial ? { errors: [{ message: "partial response" }] } : {}),
-        });
+        const body = JSON.parse(String(init?.body)) as { readonly query: string };
+        return graphqlResponse(body.query, pulls, options);
       }
-      if (route.includes("pulls?")) {
-        assert.match(route, /sort=updated&direction=desc&per_page=50/u);
-        return Response.json(duplicate ? [...items, ...items] : items, {
-          headers: count > 50 ? more : {},
-        });
-      }
+      if (route.includes("pulls?")) return pullsResponse(route, pulls, options);
       if (route.includes("/check-runs?")) {
         reads++;
-        return Response.json({
-          total_count: checks,
-          check_runs: Array.from({ length: Math.min(checks, 100) }, (_, i) => ({
-            id: i + 1,
-            name: i ? `Job ${i}` : "CI Status",
-            status: "completed",
-            conclusion: "success",
-          })),
-        });
+        return checkRunsResponse(options.checks ?? 1);
       }
-      if (route.includes("/reviews?"))
-        return Response.json(
-          Array.from({ length: Math.min(reviews ?? 0, 100) }, (_, i) => ({
-            user: { login: "user" },
-            state: i ? "APPROVED" : "CHANGES_REQUESTED",
-          })),
-          { headers: (reviews ?? 0) > 100 ? more : {} },
-        );
+      if (route.includes("/reviews?")) return reviewsResponse(options.reviews ?? 0);
       return Response.json({ mergeable: true });
     },
   });
   const snapshot = await fetchRepoSnapshot(client, repo, at);
-  assert.equal(reads, items.length);
+  assert.equal(reads, pulls.length);
   return computeFleetStatus([snapshot]).repositories[0];
 }
 

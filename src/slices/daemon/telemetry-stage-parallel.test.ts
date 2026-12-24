@@ -6,9 +6,118 @@ import { summarizeLifecycleStages } from "../dashboard/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
 import { createGitHubEtagClient, createTelemetryCollector } from "./index.ts";
+import { etagJsonResponse } from "./test-etag-response.ts";
 import { buildTestZip } from "./test-zip.ts";
 
 const SHA = "f".repeat(40);
+
+const STAGE_WORKFLOW_RUNS = new Map([
+  [
+    "triage-work-item.yml",
+    [
+      {
+        id: 5001,
+        path: ".github/workflows/triage-work-item.yml",
+        status: "completed",
+        conclusion: "success",
+        run_started_at: "2026-12-05T09:00:00Z",
+        updated_at: "2026-12-05T09:00:25Z",
+        display_title: "Triage #88",
+      },
+      {
+        id: 5099,
+        path: ".github/workflows/review-pull-request.yml",
+        status: "completed",
+        conclusion: "success",
+        run_started_at: "2026-12-05T11:00:00Z",
+        updated_at: "2026-12-05T11:01:00Z",
+        pull_requests: [{ number: 12 }],
+      },
+    ],
+  ],
+  [
+    "explore.yml",
+    [
+      {
+        id: 5002,
+        path: ".github/workflows/explore.yml",
+        status: "completed",
+        conclusion: "success",
+        run_started_at: "2026-12-05T09:10:00Z",
+        updated_at: "2026-12-05T09:11:00Z",
+        display_title: "Dossier #88",
+      },
+    ],
+  ],
+]);
+
+const BUSY_REPO_RUNS = [
+  {
+    id: 5099,
+    path: ".github/workflows/review-pull-request.yml",
+    status: "completed",
+    conclusion: "success",
+    run_started_at: "2026-12-05T11:00:00Z",
+    updated_at: "2026-12-05T11:01:00Z",
+    pull_requests: [{ number: 12 }],
+  },
+  {
+    id: 5100,
+    path: ".github/workflows/implement-work-item.yml",
+    status: "completed",
+    conclusion: "success",
+    run_started_at: "2026-12-05T10:30:00Z",
+    updated_at: "2026-12-05T10:32:00Z",
+    pull_requests: [{ number: 12 }],
+  },
+  {
+    id: 5101,
+    path: ".github/workflows/unblock-pull-request.yml",
+    status: "completed",
+    conclusion: "success",
+    run_started_at: "2026-12-05T11:05:00Z",
+    updated_at: "2026-12-05T11:06:00Z",
+    pull_requests: [{ number: 12 }],
+  },
+  {
+    id: 5102,
+    path: ".github/workflows/merge-pull-request.yml",
+    status: "completed",
+    conclusion: "success",
+    run_started_at: "2026-12-05T11:10:00Z",
+    updated_at: "2026-12-05T11:11:00Z",
+    pull_requests: [{ number: 12 }],
+  },
+  {
+    id: 5103,
+    path: ".github/workflows/admit-work-items.yml",
+    status: "completed",
+    conclusion: "success",
+    run_started_at: "2026-12-05T11:15:00Z",
+    updated_at: "2026-12-05T11:16:00Z",
+  },
+];
+
+function stageWorkflowResponse(target: string, file: string, init: RequestInit | undefined) {
+  const runs = STAGE_WORKFLOW_RUNS.get(file);
+  return runs === undefined || target.includes("/repos/acme/no-stage-wf/")
+    ? new Response("Not Found", { status: 404 })
+    : etagJsonResponse(init, `"${file}-v1"`, { workflow_runs: runs });
+}
+
+function trackConcurrency(delayMs: number) {
+  let inFlight = 0;
+  let max = 0;
+  return {
+    max: () => max,
+    wait: async () => {
+      inFlight += 1;
+      max = Math.max(max, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      inFlight -= 1;
+    },
+  };
+}
 
 test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20 per repo) and covers dedicated intake/dossier runs with 404 resilience", async () => {
   const sampleZip = buildTestZip([
@@ -18,10 +127,8 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
     },
   ]);
 
-  let repoInFlight = 0;
-  let maxRepoInFlight = 0;
-  let zipInFlight = 0;
-  let maxZipInFlight = 0;
+  const repoReads = trackConcurrency(20);
+  const zipReads = trackConcurrency(15);
   const downloadedArtifactIds: number[] = [];
   const workflowStageCalls: string[] = [];
   const warnings: { readonly repository: string; readonly message: string }[] = [];
@@ -37,170 +144,32 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
     token: "ghs_parallel_stage_token",
     fetchImpl: async (url, init) => {
       const target = String(url);
-      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const isBusyRepo = target.includes("/repos/acme/busy/");
 
       if (target.includes("/actions/artifacts?")) {
-        repoInFlight += 1;
-        if (repoInFlight > maxRepoInFlight) maxRepoInFlight = repoInFlight;
-        await new Promise((r) => setTimeout(r, 20));
-        repoInFlight -= 1;
-        if (target.includes("/repos/acme/busy/")) {
-          if (headers["if-none-match"] === '"busy-arts"') {
-            return new Response(null, {
-              status: 304,
-              headers: { etag: '"busy-arts"' },
-            });
-          }
-          return new Response(JSON.stringify({ artifacts: manyArtifacts }), {
-            status: 200,
-            headers: { etag: '"busy-arts"' },
-          });
-        }
-        return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
+        await repoReads.wait();
+        return isBusyRepo
+          ? etagJsonResponse(init, '"busy-arts"', { artifacts: manyArtifacts })
+          : Response.json({ artifacts: [] });
       }
 
       const zipMatch = /\/actions\/artifacts\/(\d+)\/zip$/u.exec(target);
       if (zipMatch?.[1]) {
-        const artId = Number(zipMatch[1]);
-        downloadedArtifactIds.push(artId);
-        zipInFlight += 1;
-        if (zipInFlight > maxZipInFlight) maxZipInFlight = zipInFlight;
-        await new Promise((r) => setTimeout(r, 15));
-        zipInFlight -= 1;
+        downloadedArtifactIds.push(Number(zipMatch[1]));
+        await zipReads.wait();
         return new Response(Buffer.from(sampleZip), { status: 200 });
       }
 
-      if (target.includes("/actions/workflows/triage-work-item.yml/runs?")) {
+      const stageFile = /\/actions\/workflows\/([^/]+)\/runs\?/u.exec(target)?.[1];
+      if (stageFile) {
         workflowStageCalls.push(target);
-        if (target.includes("/repos/acme/no-stage-wf/")) {
-          return new Response("Not Found", { status: 404 });
-        }
-        if (headers["if-none-match"] === '"intake-v1"') {
-          return new Response(null, {
-            status: 304,
-            headers: { etag: '"intake-v1"' },
-          });
-        }
-        return new Response(
-          JSON.stringify({
-            workflow_runs: [
-              {
-                id: 5001,
-                path: ".github/workflows/triage-work-item.yml",
-                status: "completed",
-                conclusion: "success",
-                run_started_at: "2026-12-05T09:00:00Z",
-                updated_at: "2026-12-05T09:00:25Z",
-                display_title: "Triage #88",
-              },
-              {
-                id: 5099,
-                path: ".github/workflows/review-pull-request.yml",
-                status: "completed",
-                conclusion: "success",
-                run_started_at: "2026-12-05T11:00:00Z",
-                updated_at: "2026-12-05T11:01:00Z",
-                pull_requests: [{ number: 12 }],
-              },
-            ],
-          }),
-          { status: 200, headers: { etag: '"intake-v1"' } },
-        );
-      }
-
-      if (target.includes("/actions/workflows/explore.yml/runs?")) {
-        workflowStageCalls.push(target);
-        if (target.includes("/repos/acme/no-stage-wf/")) {
-          return new Response("Not Found", { status: 404 });
-        }
-        if (headers["if-none-match"] === '"dossier-v1"') {
-          return new Response(null, {
-            status: 304,
-            headers: { etag: '"dossier-v1"' },
-          });
-        }
-        return new Response(
-          JSON.stringify({
-            workflow_runs: [
-              {
-                id: 5002,
-                path: ".github/workflows/explore.yml",
-                status: "completed",
-                conclusion: "success",
-                run_started_at: "2026-12-05T09:10:00Z",
-                updated_at: "2026-12-05T09:11:00Z",
-                display_title: "Dossier #88",
-              },
-            ],
-          }),
-          { status: 200, headers: { etag: '"dossier-v1"' } },
-        );
-      }
-
-      if (target.includes("/actions/workflows/research.yml/runs?")) {
-        return new Response("Not Found", { status: 404 });
+        return stageWorkflowResponse(target, stageFile, init);
       }
 
       if (target.includes("/actions/runs?per_page=50")) {
-        if (target.includes("/repos/acme/busy/")) {
-          return new Response(
-            JSON.stringify({
-              workflow_runs: [
-                {
-                  id: 5099,
-                  path: ".github/workflows/review-pull-request.yml",
-                  status: "completed",
-                  conclusion: "success",
-                  run_started_at: "2026-12-05T11:00:00Z",
-                  updated_at: "2026-12-05T11:01:00Z",
-                  pull_requests: [{ number: 12 }],
-                },
-                {
-                  id: 5100,
-                  path: ".github/workflows/implement-work-item.yml",
-                  status: "completed",
-                  conclusion: "success",
-                  run_started_at: "2026-12-05T10:30:00Z",
-                  updated_at: "2026-12-05T10:32:00Z",
-                  pull_requests: [{ number: 12 }],
-                },
-                {
-                  id: 5101,
-                  path: ".github/workflows/unblock-pull-request.yml",
-                  status: "completed",
-                  conclusion: "success",
-                  run_started_at: "2026-12-05T11:05:00Z",
-                  updated_at: "2026-12-05T11:06:00Z",
-                  pull_requests: [{ number: 12 }],
-                },
-                {
-                  id: 5102,
-                  path: ".github/workflows/merge-pull-request.yml",
-                  status: "completed",
-                  conclusion: "success",
-                  run_started_at: "2026-12-05T11:10:00Z",
-                  updated_at: "2026-12-05T11:11:00Z",
-                  pull_requests: [{ number: 12 }],
-                },
-                {
-                  id: 5103,
-                  path: ".github/workflows/admit-work-items.yml",
-                  status: "completed",
-                  conclusion: "success",
-                  run_started_at: "2026-12-05T11:15:00Z",
-                  updated_at: "2026-12-05T11:16:00Z",
-                },
-              ],
-            }),
-            { status: 200 },
-          );
-        }
-        return new Response(JSON.stringify({ workflow_runs: [] }), {
-          status: 200,
-        });
+        return Response.json({ workflow_runs: isBusyRepo ? BUSY_REPO_RUNS : [] });
       }
-
-      return new Response(JSON.stringify([]), { status: 200 });
+      return Response.json([]);
     },
   });
 
@@ -272,12 +241,12 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
 
   assert.equal(warnings.length, 0, "404 on missing stage workflow must not warn");
   assert.ok(
-    maxRepoInFlight > 1 && maxRepoInFlight <= 4,
-    `expected per-repo telemetry concurrency in (1..4], got ${maxRepoInFlight}`,
+    repoReads.max() > 1 && repoReads.max() <= 4,
+    `expected per-repo telemetry concurrency in (1..4], got ${repoReads.max()}`,
   );
   assert.ok(
-    maxZipInFlight > 1 && maxZipInFlight <= 4,
-    `expected artifact ZIP concurrency in (1..4], got ${maxZipInFlight}`,
+    zipReads.max() > 1 && zipReads.max() <= 4,
+    `expected artifact ZIP concurrency in (1..4], got ${zipReads.max()}`,
   );
   assert.equal(
     downloadedArtifactIds.length,

@@ -63,128 +63,188 @@ function findEndOfCentralDirectory(buf: Uint8Array): number {
   return -1;
 }
 
+interface ZipLimits {
+  readonly maxEntries: number;
+  readonly maxEntryBytes: number;
+  readonly maxTotalBytes: number;
+  readonly maxArchiveBytes: number;
+}
+
+function resolveZipLimits(options: ExtractZipOptions): ZipLimits {
+  const maxEntryBytes = Math.max(1, options.maxEntryBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES);
+  return {
+    maxEntries: Math.max(1, options.maxEntries ?? MAX_ZIP_ENTRIES),
+    maxEntryBytes,
+    maxTotalBytes: Math.max(maxEntryBytes, options.maxTotalBytes ?? MAX_TOTAL_UNCOMPRESSED_BYTES),
+    maxArchiveBytes: Math.max(1, options.maxArchiveBytes ?? MAX_ZIP_ARCHIVE_BYTES),
+  };
+}
+
+interface CentralDirectory {
+  readonly entryCount: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+function readCentralDirectory(buf: Uint8Array, maxScannedEntries: number): CentralDirectory {
+  const eocdOffset = findEndOfCentralDirectory(buf);
+  if (eocdOffset < 0) {
+    throw new Error("Invalid ZIP archive: End-of-Central-Directory not found");
+  }
+  const entryCount = readUint16LE(buf, eocdOffset + 10);
+  if (entryCount > maxScannedEntries) {
+    throw new Error(
+      `Invalid ZIP archive: entry count ${entryCount} exceeds maximum ${maxScannedEntries}`,
+    );
+  }
+  const start = readUint32LE(buf, eocdOffset + 16);
+  const end = start + readUint32LE(buf, eocdOffset + 12);
+  if (end > eocdOffset) {
+    throw new Error("Invalid ZIP archive: Central Directory out of bounds");
+  }
+  return { entryCount, start, end };
+}
+
+interface CentralDirectoryRecord {
+  readonly name: string;
+  readonly method: number;
+  readonly compressedSize: number;
+  readonly uncompressedSize: number;
+  readonly localHeaderOffset: number;
+}
+
+function* centralDirectoryRecords(
+  buf: Uint8Array,
+  directory: CentralDirectory,
+): Generator<CentralDirectoryRecord> {
+  let cursor = directory.start;
+  for (let i = 0; i < directory.entryCount; i += 1) {
+    const nameStart = cursor + CENTRAL_DIR_FIXED_SIZE;
+    if (nameStart > directory.end) return;
+    if (readUint32LE(buf, cursor) !== CENTRAL_DIR_SIGNATURE) {
+      throw new Error("Invalid ZIP archive: corrupt Central Directory header");
+    }
+    const nameEnd = nameStart + readUint16LE(buf, cursor + 28);
+    if (nameEnd > buf.length) return;
+    yield {
+      name: UTF8_DECODER.decode(buf.subarray(nameStart, nameEnd)),
+      method: readUint16LE(buf, cursor + 10),
+      compressedSize: readUint32LE(buf, cursor + 20),
+      uncompressedSize: readUint32LE(buf, cursor + 24),
+      localHeaderOffset: readUint32LE(buf, cursor + 42),
+    };
+    cursor = nameEnd + readUint16LE(buf, cursor + 30) + readUint16LE(buf, cursor + 32);
+  }
+}
+
+function isReadableFile({ name, method }: CentralDirectoryRecord): boolean {
+  const isFile = name !== "" && !name.endsWith("/");
+  return isFile && (method === METHOD_STORED || method === METHOD_DEFLATED);
+}
+
+interface PayloadClaims {
+  readonly localOffsets: Set<number>;
+  readonly ranges: [number, number][];
+}
+
+function claimPayload(
+  buf: Uint8Array,
+  record: CentralDirectoryRecord,
+  directory: CentralDirectory,
+  claims: PayloadClaims,
+): Uint8Array {
+  const { localHeaderOffset } = record;
+  if (localHeaderOffset + LOCAL_HEADER_FIXED_SIZE > directory.start) {
+    throw new Error("Invalid ZIP archive: Local File Header out of bounds");
+  }
+  if (claims.localOffsets.has(localHeaderOffset)) {
+    throw new Error(`Invalid ZIP archive: duplicate Local File Header offset ${localHeaderOffset}`);
+  }
+  claims.localOffsets.add(localHeaderOffset);
+  if (readUint32LE(buf, localHeaderOffset) !== LOCAL_FILE_SIGNATURE) {
+    throw new Error("Invalid ZIP archive: corrupt Local File Header");
+  }
+
+  const localNameLen = readUint16LE(buf, localHeaderOffset + 26);
+  const localExtraLen = readUint16LE(buf, localHeaderOffset + 28);
+  const dataStart = localHeaderOffset + LOCAL_HEADER_FIXED_SIZE + localNameLen + localExtraLen;
+  const dataEnd = dataStart + record.compressedSize;
+  if (dataEnd > directory.start) {
+    throw new Error("Invalid ZIP archive: compressed payload out of bounds");
+  }
+  if (claims.ranges.some(([start, end]) => localHeaderOffset < end && dataEnd > start)) {
+    throw new Error("Invalid ZIP archive: overlapping entry ranges");
+  }
+  claims.ranges.push([localHeaderOffset, dataEnd]);
+  return buf.subarray(dataStart, dataEnd);
+}
+
+function inflateWithin(compressed: Uint8Array, maxOutputLength: number): Uint8Array | null {
+  try {
+    const inflated = inflateRawSync(compressed, { maxOutputLength });
+    return new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength);
+  } catch {
+    return null;
+  }
+}
+
+interface ExtractionProgress {
+  readonly entries: ExtractedZipEntry[];
+  uncompressedBytes: number;
+  decompressionWork: number;
+}
+
+function extractPayload(
+  record: CentralDirectoryRecord,
+  payload: Uint8Array,
+  limits: ZipLimits,
+  progress: ExtractionProgress,
+): "within-budget" | "budget-spent" {
+  const { maxEntryBytes, maxTotalBytes } = limits;
+  const isStored = record.method === METHOD_STORED;
+  if (isStored && payload.byteLength > maxEntryBytes) return "within-budget";
+
+  const data = isStored ? payload.slice() : inflateWithin(payload, maxEntryBytes);
+  if (data === null) {
+    progress.decompressionWork += maxEntryBytes;
+    return progress.decompressionWork >= maxTotalBytes ? "budget-spent" : "within-budget";
+  }
+  progress.decompressionWork += data.byteLength;
+  if (progress.decompressionWork > maxTotalBytes) return "budget-spent";
+  if (progress.uncompressedBytes + data.byteLength <= maxTotalBytes) {
+    progress.uncompressedBytes += data.byteLength;
+    progress.entries.push(Object.freeze({ name: record.name, data }));
+  }
+  return "within-budget";
+}
+
 export function extractZipEntries(
   zipBytes: Uint8Array,
   options: ExtractZipOptions = {},
 ): readonly ExtractedZipEntry[] {
-  const maxEntries = Math.max(1, options.maxEntries ?? MAX_ZIP_ENTRIES);
-  const maxEntryBytes = Math.max(1, options.maxEntryBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES);
-  const maxTotalBytes = Math.max(
-    maxEntryBytes,
-    options.maxTotalBytes ?? MAX_TOTAL_UNCOMPRESSED_BYTES,
-  );
-  const maxArchiveBytes = Math.max(1, options.maxArchiveBytes ?? MAX_ZIP_ARCHIVE_BYTES);
+  const limits = resolveZipLimits(options);
+  const { maxEntries, maxEntryBytes, maxTotalBytes, maxArchiveBytes } = limits;
   if (zipBytes.byteLength > maxArchiveBytes) {
     throw new Error(
       `Invalid ZIP archive: size ${zipBytes.byteLength} exceeds maximum ${maxArchiveBytes} bytes`,
     );
   }
-  const maxScannedEntries = Math.max(maxEntries * 4, MAX_CENTRAL_DIR_RECORDS);
+  const directory = readCentralDirectory(
+    zipBytes,
+    Math.max(maxEntries * 4, MAX_CENTRAL_DIR_RECORDS),
+  );
+  const claims: PayloadClaims = { localOffsets: new Set(), ranges: [] };
+  const progress: ExtractionProgress = { entries: [], uncompressedBytes: 0, decompressionWork: 0 };
 
-  const eocdOffset = findEndOfCentralDirectory(zipBytes);
-  if (eocdOffset < 0) {
-    throw new Error("Invalid ZIP archive: End-of-Central-Directory not found");
+  for (const record of centralDirectoryRecords(zipBytes, directory)) {
+    const { uncompressedSize } = record;
+    if (!isReadableFile(record) || uncompressedSize > maxEntryBytes) continue;
+    if (progress.uncompressedBytes + uncompressedSize > maxTotalBytes) continue;
+    const payload = claimPayload(zipBytes, record, directory, claims);
+    if (extractPayload(record, payload, limits, progress) === "budget-spent") break;
+    if (progress.entries.length >= maxEntries) break;
   }
-
-  const totalEntries = readUint16LE(zipBytes, eocdOffset + 10);
-  if (totalEntries > maxScannedEntries) {
-    throw new Error(
-      `Invalid ZIP archive: entry count ${totalEntries} exceeds maximum ${maxScannedEntries}`,
-    );
-  }
-  const centralDirSize = readUint32LE(zipBytes, eocdOffset + 12);
-  const centralDirOffset = readUint32LE(zipBytes, eocdOffset + 16);
-
-  if (centralDirOffset + centralDirSize > eocdOffset) {
-    throw new Error("Invalid ZIP archive: Central Directory out of bounds");
-  }
-
-  const entries: ExtractedZipEntry[] = [];
-  const seenLocalOffsets = new Set<number>();
-  const usedPayloadRanges: [number, number][] = [];
-  let cursor = centralDirOffset;
-  let totalUncompressed = 0;
-  let totalDecompressionWork = 0;
-
-  for (let i = 0; i < totalEntries && entries.length < maxEntries; i += 1) {
-    if (cursor + CENTRAL_DIR_FIXED_SIZE > centralDirOffset + centralDirSize) {
-      break;
-    }
-    if (readUint32LE(zipBytes, cursor) !== CENTRAL_DIR_SIGNATURE) {
-      throw new Error("Invalid ZIP archive: corrupt Central Directory header");
-    }
-
-    const method = readUint16LE(zipBytes, cursor + 10);
-    const compressedSize = readUint32LE(zipBytes, cursor + 20);
-    const uncompressedSize = readUint32LE(zipBytes, cursor + 24);
-    const fileNameLen = readUint16LE(zipBytes, cursor + 28);
-    const extraLen = readUint16LE(zipBytes, cursor + 30);
-    const commentLen = readUint16LE(zipBytes, cursor + 32);
-    const localHeaderOffset = readUint32LE(zipBytes, cursor + 42);
-
-    const nameStart = cursor + CENTRAL_DIR_FIXED_SIZE;
-    const nameEnd = nameStart + fileNameLen;
-    if (nameEnd > zipBytes.length) break;
-    const name = UTF8_DECODER.decode(zipBytes.subarray(nameStart, nameEnd));
-    cursor = nameEnd + extraLen + commentLen;
-
-    if (name.endsWith("/") || name === "") continue;
-    if (method !== METHOD_STORED && method !== METHOD_DEFLATED) continue;
-    if (uncompressedSize > maxEntryBytes) continue;
-    if (totalUncompressed + uncompressedSize > maxTotalBytes) continue;
-
-    if (localHeaderOffset + LOCAL_HEADER_FIXED_SIZE > centralDirOffset) {
-      throw new Error("Invalid ZIP archive: Local File Header out of bounds");
-    }
-    if (seenLocalOffsets.has(localHeaderOffset)) {
-      throw new Error(
-        `Invalid ZIP archive: duplicate Local File Header offset ${localHeaderOffset}`,
-      );
-    }
-    seenLocalOffsets.add(localHeaderOffset);
-    if (readUint32LE(zipBytes, localHeaderOffset) !== LOCAL_FILE_SIGNATURE) {
-      throw new Error("Invalid ZIP archive: corrupt Local File Header");
-    }
-
-    const localNameLen = readUint16LE(zipBytes, localHeaderOffset + 26);
-    const localExtraLen = readUint16LE(zipBytes, localHeaderOffset + 28);
-    const dataStart = localHeaderOffset + LOCAL_HEADER_FIXED_SIZE + localNameLen + localExtraLen;
-    const dataEnd = dataStart + compressedSize;
-    if (dataEnd > centralDirOffset) {
-      throw new Error("Invalid ZIP archive: compressed payload out of bounds");
-    }
-    if (usedPayloadRanges.some(([start, end]) => localHeaderOffset < end && dataEnd > start)) {
-      throw new Error("Invalid ZIP archive: overlapping entry ranges");
-    }
-    usedPayloadRanges.push([localHeaderOffset, dataEnd]);
-
-    const compressedSlice = zipBytes.subarray(dataStart, dataEnd);
-    let data: Uint8Array;
-    if (method === METHOD_STORED) {
-      if (compressedSlice.byteLength > maxEntryBytes) continue;
-      data = compressedSlice.slice();
-    } else {
-      try {
-        const inflated = inflateRawSync(compressedSlice, {
-          maxOutputLength: maxEntryBytes,
-        });
-        data = new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength);
-      } catch {
-        const failedInflateWork = maxEntryBytes;
-        totalDecompressionWork += failedInflateWork;
-        if (totalDecompressionWork >= maxTotalBytes) break;
-        continue;
-      }
-    }
-
-    totalDecompressionWork += data.byteLength;
-    if (totalDecompressionWork > maxTotalBytes) break;
-    if (totalUncompressed + data.byteLength > maxTotalBytes) continue;
-    totalUncompressed += data.byteLength;
-    entries.push(Object.freeze({ name, data }));
-  }
-
-  return Object.freeze(entries);
+  return Object.freeze(progress.entries);
 }
 
 export function parseJsonlText(text: string): Record<string, unknown>[] {

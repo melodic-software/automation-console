@@ -106,6 +106,37 @@ export function describeReserveBreach(breach: BudgetReserveBreach): string {
   return `GitHub API budget reserve: ${breach.remaining} of ${breach.limit ?? "unknown"} ${breach.pool} requests left, below the reserve of ${breach.reserve}.${resume}`;
 }
 
+function resetPeakForNewWindow(
+  pool: QuotaPoolState,
+  nextResetAtMs: number | null,
+  nowMs: number,
+): void {
+  if (pool.resetAtMs === null) return;
+  if (nextResetAtMs === null) {
+    if (nowMs < pool.resetAtMs) return;
+    pool.resetAtMs = null;
+  } else if (nextResetAtMs <= pool.resetAtMs) {
+    return;
+  }
+  pool.peakUtilizationRatio = 0;
+}
+
+function raisePeakUtilization(pool: QuotaPoolState): void {
+  if (pool.limit === null || pool.limit <= 0 || pool.remaining === null) return;
+  const clampedRemaining = Math.max(0, Math.min(pool.limit, pool.remaining));
+  const ratio = Math.round(((pool.limit - clampedRemaining) / pool.limit) * 10_000) / 10_000;
+  pool.peakUtilizationRatio = Math.max(pool.peakUtilizationRatio, ratio);
+}
+
+function chooseTighterPool(
+  rest: PoolSnapshot | null,
+  graphql: PoolSnapshot | null,
+): PoolSnapshot | null {
+  if (rest === null || graphql === null) return rest ?? graphql;
+  if (rest.active !== graphql.active) return rest.active ? rest : graphql;
+  return graphql.peakUtilizationRatio > rest.peakUtilizationRatio ? graphql : rest;
+}
+
 export function createRateLimitTracker(): RateLimitTracker {
   const pools: Record<QuotaPoolName, QuotaPoolState> = {
     rest: createEmptyPool(),
@@ -127,29 +158,12 @@ export function createRateLimitTracker(): RateLimitTracker {
       return;
     }
 
-    if (pool.resetAtMs !== null) {
-      if (nextResetAtMs === null) {
-        if (nowMs >= pool.resetAtMs) {
-          pool.peakUtilizationRatio = 0;
-          pool.resetAtMs = null;
-        }
-      } else if (nextResetAtMs > pool.resetAtMs) {
-        pool.peakUtilizationRatio = 0;
-      }
-    }
-
-    if (nextRem !== null) pool.remaining = nextRem;
-    if (nextLim !== null) pool.limit = nextLim;
-    if (nextResetAtMs !== null) pool.resetAtMs = nextResetAtMs;
+    resetPeakForNewWindow(pool, nextResetAtMs, nowMs);
+    pool.remaining = nextRem ?? pool.remaining;
+    pool.limit = nextLim ?? pool.limit;
+    pool.resetAtMs = nextResetAtMs ?? pool.resetAtMs;
     pool.hasData = true;
-
-    if (pool.limit !== null && pool.limit > 0 && pool.remaining !== null) {
-      const clampedRemaining = Math.max(0, Math.min(pool.limit, pool.remaining));
-      const ratio = Math.round(((pool.limit - clampedRemaining) / pool.limit) * 10_000) / 10_000;
-      if (ratio > pool.peakUtilizationRatio) {
-        pool.peakUtilizationRatio = ratio;
-      }
-    }
+    raisePeakUtilization(pool);
   }
 
   function getBudgetState(
@@ -157,22 +171,10 @@ export function createRateLimitTracker(): RateLimitTracker {
     requestsSent: number,
     notModifiedHits: number,
   ): RateLimitBudgetState {
-    const restSnap = snapshotPool(pools.rest, nowMs);
-    const gqlSnap = snapshotPool(pools.graphql, nowMs);
-
-    let chosen: PoolSnapshot | null = null;
-    if (restSnap && gqlSnap) {
-      if (restSnap.active && !gqlSnap.active) {
-        chosen = restSnap;
-      } else if (!restSnap.active && gqlSnap.active) {
-        chosen = gqlSnap;
-      } else {
-        chosen = gqlSnap.peakUtilizationRatio > restSnap.peakUtilizationRatio ? gqlSnap : restSnap;
-      }
-    } else {
-      chosen = restSnap ?? gqlSnap;
-    }
-
+    const chosen = chooseTighterPool(
+      snapshotPool(pools.rest, nowMs),
+      snapshotPool(pools.graphql, nowMs),
+    );
     return Object.freeze({
       requestsSent,
       notModifiedHits,

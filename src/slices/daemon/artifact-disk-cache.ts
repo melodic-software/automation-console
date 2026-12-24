@@ -3,8 +3,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { isPlainObject } from "../../shared/guards.ts";
+import { errorMessage, isPlainObject } from "../../shared/guards.ts";
 import { writeFileAtomically } from "./atomic-file.ts";
+import { parseJsonlText } from "./zip-extractor.ts";
 
 export const MAX_ARTIFACT_CACHE_SIZE = 6000;
 export const MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO = 400;
@@ -56,6 +57,32 @@ function toStringArray(value: unknown): readonly string[] {
   );
 }
 
+function readCacheFile(options: ArtifactDiskCacheOptions): string {
+  if (!existsSync(options.filePath)) return "";
+  try {
+    return readFileSync(options.filePath, "utf8");
+  } catch (error) {
+    options.onWarning?.("*", `artifact disk cache read failed: ${errorMessage(error)}`);
+    return "";
+  }
+}
+
+function parseCachedEntry(parsed: Record<string, unknown>): CachedArtifactEntry | null {
+  const { id, cachedAtMs, records } = parsed;
+  const repository = typeof parsed.repository === "string" ? parsed.repository.trim() : "";
+  if (typeof id !== "number" || !Number.isFinite(id) || !repository) return null;
+  if (typeof cachedAtMs !== "number" || !Number.isFinite(cachedAtMs)) return null;
+  if (!Array.isArray(records)) return null;
+  return Object.freeze({
+    id,
+    repository,
+    cachedAtMs,
+    records: Object.freeze(records.filter(isPlainObject)),
+    spanRunIds: toStringArray(parsed.spanRunIds),
+    laneOutcomeRunIds: toStringArray(parsed.laneOutcomeRunIds),
+  });
+}
+
 export function loadArtifactDiskCache(
   options: ArtifactDiskCacheOptions,
 ): readonly CachedArtifactEntry[] {
@@ -63,63 +90,14 @@ export function loadArtifactDiskCache(
   const ttlMs = Math.max(1, options.ttlMs ?? ARTIFACT_CACHE_TTL_MS);
   const now = (options.nowMs ?? Date.now)();
 
-  if (!existsSync(options.filePath)) {
-    return Object.freeze([]);
-  }
-
-  let raw: string;
-  try {
-    raw = readFileSync(options.filePath, "utf8");
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    options.onWarning?.("*", `artifact disk cache read failed: ${msg}`);
-    return Object.freeze([]);
-  }
-
   const byId = new Map<number, CachedArtifactEntry>();
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      continue;
-    }
-    if (!isPlainObject(parsed)) continue;
-    const id = typeof parsed.id === "number" && Number.isFinite(parsed.id) ? parsed.id : null;
-    const repository = typeof parsed.repository === "string" ? parsed.repository.trim() : "";
-    const cachedAtMs =
-      typeof parsed.cachedAtMs === "number" && Number.isFinite(parsed.cachedAtMs)
-        ? parsed.cachedAtMs
-        : null;
-    if (
-      id === null ||
-      !repository ||
-      cachedAtMs === null ||
-      now - cachedAtMs > ttlMs ||
-      !Array.isArray(parsed.records)
-    ) {
-      continue;
-    }
-    const cleanRecords = parsed.records.filter(isPlainObject);
-    if (byId.has(id)) byId.delete(id);
-    byId.set(
-      id,
-      Object.freeze({
-        id,
-        repository,
-        cachedAtMs,
-        records: Object.freeze(cleanRecords),
-        spanRunIds: toStringArray(parsed.spanRunIds),
-        laneOutcomeRunIds: toStringArray(parsed.laneOutcomeRunIds),
-      }),
-    );
+  for (const parsed of parseJsonlText(readCacheFile(options))) {
+    const entry = parseCachedEntry(parsed);
+    if (entry === null || now - entry.cachedAtMs > ttlMs) continue;
+    byId.delete(entry.id);
+    byId.set(entry.id, entry);
   }
-
-  const values = [...byId.values()];
-  const bounded = values.length > maxEntries ? values.slice(values.length - maxEntries) : values;
-  return Object.freeze(bounded);
+  return Object.freeze([...byId.values()].slice(-maxEntries));
 }
 
 export function saveArtifactDiskCache(
@@ -161,8 +139,7 @@ export function saveArtifactDiskCache(
     writeFileAtomically(options.filePath, tmpPath, body);
     return true;
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    options.onWarning?.("*", `artifact disk cache write failed: ${msg}`);
+    options.onWarning?.("*", `artifact disk cache write failed: ${errorMessage(error)}`);
     return false;
   }
 }

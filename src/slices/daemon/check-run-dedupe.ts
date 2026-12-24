@@ -91,42 +91,36 @@ function isCheckRunNewer(
   return candidateTs !== null || existingTs === null;
 }
 
+function mapAppSlugsToIds(
+  checkRuns: readonly Record<string, unknown>[],
+): ReadonlyMap<string, string | null> {
+  const slugToId = new Map<string, string | null>();
+  for (const run of checkRuns) {
+    const { id, slug } = readCheckRunAppIdentity(run);
+    if (id === null || slug === null) continue;
+    const isAmbiguous = slugToId.has(slug) && slugToId.get(slug) !== id;
+    slugToId.set(slug, isAmbiguous ? null : id);
+  }
+  return slugToId;
+}
+
 export function deduplicateLatestCheckRuns(
   checkRuns: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {
-  const slugToId = new Map<string, string | null>();
-  for (const run of checkRuns) {
-    if (!run || typeof run !== "object") continue;
-    const identity = readCheckRunAppIdentity(run);
-    if (identity.id !== null && identity.slug !== null) {
-      const existingId = slugToId.get(identity.slug);
-      if (existingId === undefined) {
-        slugToId.set(identity.slug, identity.id);
-      } else if (existingId !== identity.id) {
-        slugToId.set(identity.slug, null);
-      }
-    }
-  }
-
+  const runs = checkRuns.filter((run) => run && typeof run === "object");
+  const slugToId = mapAppSlugsToIds(runs);
   const indexByKey = new Map<string, number>();
   const latest: Record<string, unknown>[] = [];
-  for (const run of checkRuns) {
-    if (!run || typeof run !== "object") continue;
+  for (const run of runs) {
     const name = typeof run.name === "string" ? run.name.trim() : "";
-    if (name === "") {
-      latest.push(run);
-      continue;
-    }
     const appKey = resolveCheckRunAppKey(readCheckRunAppIdentity(run), slugToId);
     const dedupeKey = JSON.stringify([appKey, name]);
-    const existingIdx = indexByKey.get(dedupeKey);
-    if (existingIdx === undefined) {
+    const existingIdx = name === "" ? undefined : indexByKey.get(dedupeKey);
+    const existing = existingIdx === undefined ? undefined : latest[existingIdx];
+    if (existingIdx === undefined || existing === undefined) {
       indexByKey.set(dedupeKey, latest.length);
       latest.push(run);
-      continue;
-    }
-    const existing = latest[existingIdx];
-    if (existing && isCheckRunNewer(run, existing)) {
+    } else if (isCheckRunNewer(run, existing)) {
       latest[existingIdx] = run;
     }
   }

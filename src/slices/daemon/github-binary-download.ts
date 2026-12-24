@@ -4,6 +4,7 @@ import {
   parseRateLimitResetMs,
   parseRetryAfterMs,
 } from "../../shared/contracts/index.ts";
+import { errorMessage } from "../../shared/guards.ts";
 import { PACKAGE_VERSION } from "../../shared/version.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
 import { type RateLimitTracker, resolveQuotaPool } from "./rate-limit-tracker.ts";
@@ -99,6 +100,73 @@ function binaryTooLargeError(): Error {
   return new Error(`Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`);
 }
 
+async function readBoundedStream(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_BINARY_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw binaryTooLargeError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+function declaresTooManyBytes(response: Response): boolean {
+  const length = normalizeResponseHeaders(response.headers)["content-length"];
+  return length !== undefined && /^\d+$/u.test(length) && Number(length) > MAX_BINARY_BYTES;
+}
+
+async function readBoundedBinary(response: Response, routePath: string): Promise<Uint8Array> {
+  if (!response.ok) {
+    cancelResponseBody(response);
+    throw new Error(`GitHub API HTTP ${response.status} on ${routePath}`);
+  }
+  if (declaresTooManyBytes(response)) {
+    cancelResponseBody(response);
+    throw binaryTooLargeError();
+  }
+  if (response.body) return readBoundedStream(response.body);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > MAX_BINARY_BYTES) throw binaryTooLargeError();
+  return bytes;
+}
+
+function resolveArtifactRedirect(location: string, requestUrl: string): string {
+  const redirectUrl = new URL(location, requestUrl);
+  const isLoopbackHttp =
+    redirectUrl.protocol === "http:" &&
+    (redirectUrl.hostname === "127.0.0.1" || redirectUrl.hostname === "localhost");
+  if (redirectUrl.protocol !== "https:" && !isLoopbackHttp) {
+    throw new Error(`Refused artifact redirect to unsupported protocol "${redirectUrl.protocol}"`);
+  }
+  return redirectUrl.toString();
+}
+
+async function withScrubbedErrors<T>(token: string | null, task: () => Promise<T>): Promise<T> {
+  try {
+    return await task();
+  } catch (error) {
+    throw new Error(scrubToken(errorMessage(error), token));
+  }
+}
+
 export async function downloadGitHubBinary(params: {
   readonly apiBaseUrl: string;
   readonly apiVersion?: string;
@@ -131,59 +199,8 @@ export async function downloadGitHubBinary(params: {
     reqHeaders.authorization = `Bearer ${token}`;
   }
 
-  async function readBoundedBinary(response: Response): Promise<Uint8Array> {
-    if (!response.ok) {
-      cancelResponseBody(response);
-      throw new Error(scrubToken(`GitHub API HTTP ${response.status} on ${routePath}`, token));
-    }
-    const lenHeader = normalizeResponseHeaders(response.headers)["content-length"];
-    if (
-      lenHeader !== undefined &&
-      /^\d+$/u.test(lenHeader) &&
-      Number(lenHeader) > MAX_BINARY_BYTES
-    ) {
-      cancelResponseBody(response);
-      throw binaryTooLargeError();
-    }
-    if (!response.body) {
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (bytes.byteLength > MAX_BINARY_BYTES) {
-        throw binaryTooLargeError();
-      }
-      return bytes;
-    }
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let totalBytes = 0;
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value || value.byteLength === 0) continue;
-        totalBytes += value.byteLength;
-        if (totalBytes > MAX_BINARY_BYTES) {
-          await reader.cancel().catch(() => {});
-          throw binaryTooLargeError();
-        }
-        chunks.push(value);
-      }
-    } finally {
-      reader.releaseLock();
-    }
-    const bytes = new Uint8Array(totalBytes);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return bytes;
-  }
-
-  let initialResult:
-    | { readonly kind: "bytes"; readonly bytes: Uint8Array }
-    | { readonly kind: "redirect"; readonly location: string };
-  try {
-    initialResult = await withManagedTimeout(timeoutMs, async (signal) => {
+  const initialResult = await withScrubbedErrors(token, () =>
+    withManagedTimeout(timeoutMs, async (signal) => {
       const response = await fetchImpl(url, {
         method: "GET",
         headers: reqHeaders,
@@ -193,50 +210,30 @@ export async function downloadGitHubBinary(params: {
       const hdrs = normalizeResponseHeaders(response.headers);
       quotaTracker.update(resolveQuotaPool(routePath, url, hdrs), hdrs, nowMs());
       onRequestSent();
-      if (response.status >= 300 && response.status < 400) {
-        cancelResponseBody(response);
-        const location = hdrs.location;
-        if (!location) {
-          throw new Error(
-            scrubToken(
-              `GitHub API HTTP ${response.status} redirect missing Location on ${routePath}`,
-              token,
-            ),
-          );
-        }
-        return { kind: "redirect" as const, location };
+      if (response.status < 300 || response.status >= 400) {
+        return { kind: "bytes" as const, bytes: await readBoundedBinary(response, routePath) };
       }
-      return {
-        kind: "bytes" as const,
-        bytes: await readBoundedBinary(response),
-      };
-    });
-  } catch (error) {
-    throw new Error(scrubToken(error instanceof Error ? error.message : String(error), token));
-  }
+      cancelResponseBody(response);
+      if (!hdrs.location) {
+        throw new Error(
+          `GitHub API HTTP ${response.status} redirect missing Location on ${routePath}`,
+        );
+      }
+      return { kind: "redirect" as const, location: hdrs.location };
+    }),
+  );
+  if (initialResult.kind === "bytes") return initialResult.bytes;
 
-  if (initialResult.kind === "bytes") {
-    return initialResult.bytes;
-  }
-
-  const redirectUrl = new URL(initialResult.location, url);
-  const isLoopbackHttp =
-    redirectUrl.protocol === "http:" &&
-    (redirectUrl.hostname === "127.0.0.1" || redirectUrl.hostname === "localhost");
-  if (redirectUrl.protocol !== "https:" && !isLoopbackHttp) {
-    throw new Error(`Refused artifact redirect to unsupported protocol "${redirectUrl.protocol}"`);
-  }
-  try {
-    return await withManagedTimeout(timeoutMs, async (signal) => {
-      const finalResponse = await fetchImpl(redirectUrl.toString(), {
+  const redirectUrl = resolveArtifactRedirect(initialResult.location, url);
+  return withScrubbedErrors(token, () =>
+    withManagedTimeout(timeoutMs, async (signal) => {
+      const finalResponse = await fetchImpl(redirectUrl, {
         method: "GET",
         headers: { "user-agent": `automation-console/${PACKAGE_VERSION}` },
         redirect: "follow",
         signal,
       });
-      return readBoundedBinary(finalResponse);
-    });
-  } catch (error) {
-    throw new Error(scrubToken(error instanceof Error ? error.message : String(error), token));
-  }
+      return readBoundedBinary(finalResponse, routePath);
+    }),
+  );
 }
