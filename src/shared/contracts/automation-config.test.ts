@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { loadConfig } from "#automation-config/configuration";
+
 import { isPlainObject } from "../guards.ts";
 import {
   AUTOMATION_SCHEMA_FILES,
@@ -87,8 +89,107 @@ test("loadAutomationConfig reads checks.tools as a list and rejects a map of boo
   );
 });
 
+function readRejections(run: () => unknown): string[] {
+  try {
+    run();
+    return [];
+  } catch (error) {
+    assert.ok(error instanceof ConfigValidationError);
+    return error.rejections.map(({ path: at, message }) => `${at}: ${message}`);
+  }
+}
+
+test("loadAutomationConfig reports a broken setting in the words of the shared loader", () => {
+  const knip = (value: unknown) => ({ checks: { staticAnalysis: { tools: { knip: value } } } });
+  for (const [at, config] of [
+    ["checks.affectedTestCommand", { checks: { affectedTestCommand: " " } }],
+    ["compute.agentRunner", { compute: { agentRunner: "A B" } }],
+    ["pipeline.stageOrder[1]", { pipeline: { stageOrder: ["checks", "checks"] } }],
+    ["checks.runChecks.typos.reason", { checks: { runChecks: { typos: OFF_WITHOUT_LINK } } }],
+    ["checks.staticAnalysis.tools.knip.reason", knip({ ...OFF, enabled: true })],
+    ["checks.staticAnalysis.tools.knip.exclude", knip({ exclude: [{ glob: " ", reason: "a" }] })],
+  ] as const) {
+    const raw = { schemaVersion: 1, ...config };
+    const reported = readRejections(() => loadAutomationConfig(raw));
+    assert.deepEqual(
+      reported,
+      readRejections(() => loadConfig({ raw, sourcePath: DEFAULT_CONFIG_PATH })),
+    );
+    assert.deepEqual(
+      reported.map((line) => line.split(": ", 1)[0]),
+      [at],
+    );
+  }
+});
+
+test("loadAutomationConfig states a fix where the shared loader names none", () => {
+  const rewrite = (at: string, expected: string, found: string): string =>
+    `${at}: Expected ${expected}, found ${found}. Fix: write it in that form. Not a fix: deleting it, or loosening the schema`;
+  const codeql = { codeql: { minRateLimitRemaining: "5" } };
+  const server = { name: "a", transport: "stdio", envSecretRefs: ["pasted-value", "A", "A"] };
+  for (const [config, expected] of [
+    [{ checks: null }, [rewrite("checks", "an object", "null")]],
+    [{ checks: codeql }, [rewrite("checks.codeql.minRateLimitRemaining", "a whole number", '"5"')]],
+    [
+      { reviewers: { trustedBots: ["my_bot", "A", "A"] } },
+      [
+        'reviewers.trustedBots[2]: "A" is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item',
+        rewrite(
+          "reviewers.trustedBots[0]",
+          "the login of a bot, such as renovate or renovate[bot]",
+          '"my_bot"',
+        ),
+      ],
+    ],
+    [
+      { execution: { mcpServers: [server] } },
+      [
+        rewrite(
+          "execution.mcpServers[0].envSecretRefs",
+          "a list that names each item once",
+          "a list with 3 item(s)",
+        ),
+        rewrite(
+          "execution.mcpServers[0].envSecretRefs[0]",
+          "the name of a secret in capital letters, such as API_TOKEN",
+          "a value that is hidden because it may be a secret",
+        ),
+      ],
+    ],
+  ] as const) {
+    assert.deepEqual(
+      readRejections(() => loadAutomationConfig({ schemaVersion: 1, ...config })),
+      expected,
+    );
+  }
+});
+
+test("loadAutomationConfig never repeats a value that was put where a secret name belongs", () => {
+  const pasted = "pasted-value";
+  for (const envSecretRefs of [pasted, [pasted], [pasted, pasted]]) {
+    for (const server of [{ name: "a", transport: "stdio" }, { transport: "http" }, {}]) {
+      const execution = { mcpServers: [{ ...server, envSecretRefs }] };
+      const reported = readRejections(() => loadAutomationConfig({ schemaVersion: 1, execution }));
+      assert.notDeepEqual(reported, []);
+      assert.doesNotMatch(reported.join(), new RegExp(pasted, "u"));
+    }
+  }
+});
+
+test("loadAutomationConfig words the ratchet rules that the shared loader does not judge", () => {
+  const ratchets = { maxParams: 0, maxWorkflowInputsByFile: { "a.yml": 3 } };
+  assert.deepEqual(
+    readRejections(() => loadAutomationConfig({ schemaVersion: 1, checks: { ratchets } })),
+    [
+      "checks.ratchets.maxParams: Expected a number of 1 or more, found 0. Fix: write it in that form. Not a fix: deleting it, or loosening the schema",
+      'checks.ratchets.maxWorkflowInputsByFile.a.yml: Expected the path of a workflow file, such as .github/workflows/release.yml, found "a.yml". Fix: write it in that form. Not a fix: deleting it, or loosening the schema',
+    ],
+  );
+});
+
 const LINK = "https://example.invalid/evidence";
 const OFF = { enabled: false, reason: `outside-limit: another step runs it: ${LINK}` };
+const OFF_WITHOUT_LINK = { ...OFF, reason: "outside-limit: no link" };
 const asCheck = (value: unknown) => ({
   schemaVersion: 1,
   checks: { runChecks: { typos: value } },
@@ -115,7 +216,7 @@ test("loadAutomationConfig rejects a check that is off in any other form", () =>
       { ...OFF, enabled: true },
       { reason: OFF.reason },
       { ...OFF, reason: `too-slow: it takes long: ${LINK}` },
-      { ...OFF, reason: "outside-limit: no link" },
+      OFF_WITHOUT_LINK,
     ].flatMap((value) => [asCheck(value), asTool(value)]),
   ]) {
     assert.throws(
