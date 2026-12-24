@@ -6,6 +6,7 @@ import {
   normalizeStageKey,
   type ResolvedAutomationConfig,
 } from "../../shared/contracts/index.ts";
+import { errorMessage } from "../../shared/guards.ts";
 import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
 import { asObj, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type { MonitoredRepoConfig, RepoConventionSummary } from "../../shared/types.ts";
@@ -191,6 +192,12 @@ function partitionStages(
   };
 }
 
+function describeBrokenJsonWithoutSource(configPath: string, error: unknown): string {
+  const position = /\((line \d+ column \d+)\)$/u.exec(errorMessage(error))?.[1];
+  const place = position ? ` at ${position}` : "";
+  return `${configPath} is not valid JSON${place}. Fix: correct the syntax; common causes are text without double quotes, a trailing comma, a comment and an invisible byte order mark (save the file as UTF-8 without BOM). Not a fix: deleting the file`;
+}
+
 export function summarizeAutomationConfig(
   repository: string,
   rawText: string | null,
@@ -221,9 +228,12 @@ export function summarizeAutomationConfig(
   try {
     parsedRaw = asObj(JSON.parse(rawText) as unknown);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     return Object.freeze({
-      summary: extractLenientSummary(repository, null, `Invalid JSON: ${message}`),
+      summary: extractLenientSummary(
+        repository,
+        null,
+        describeBrokenJsonWithoutSource(configPath, error),
+      ),
       rawConfig: null,
       resolvedConfig: null,
     });
