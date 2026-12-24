@@ -5,8 +5,10 @@ import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
 import { type DashboardSnapshot, renderDashboardHtml, startDashboardServer } from "./index.ts";
+import { readChunksUntil } from "./test-server.ts";
 
 const observedAt = "2026-12-08T01:23:45Z";
+const SSE_TIMEOUT_MS = 10_000;
 
 function fixture(): DashboardSnapshot {
   const status = computeFleetStatus(
@@ -180,13 +182,11 @@ test("filtered requests cannot replace the default page, cache follows updates, 
     };
     assert.match(await get("/api/state"), /updated/u);
 
-    const dec = new TextDecoder();
-    let sseChunk = "";
-    while (!sseChunk.includes("event: snapshot.updated")) {
-      const next = await reader.read();
-      if (next.done) break;
-      sseChunk += dec.decode(next.value, { stream: true });
-    }
+    const sseChunk = await readChunksUntil(
+      reader,
+      (buf) => buf.includes("event: snapshot.updated"),
+      SSE_TIMEOUT_MS,
+    );
     assert.match(sseChunk, /event: snapshot\.updated/u);
     assert.match(sseChunk, /"cycleCount":2/u);
 
@@ -292,21 +292,18 @@ test("startDashboardServer proactively pushes snapshot.updated over SSE without 
     const reader = sseRes.body?.getReader();
     assert.ok(reader);
 
-    const dec = new TextDecoder();
-    let sseChunk = "";
-    const first = await reader.read();
-    if (!first.done) sseChunk += dec.decode(first.value, { stream: true });
+    await readChunksUntil(reader, (buf) => buf.length > 0, SSE_TIMEOUT_MS);
 
     snapshot = {
       ...snapshot,
       collector: { discoveryMode: "configured", errors: [], cycleCount: 2 },
     };
 
-    while (!sseChunk.includes("event: snapshot.updated")) {
-      const next = await reader.read();
-      if (next.done) break;
-      sseChunk += dec.decode(next.value, { stream: true });
-    }
+    const sseChunk = await readChunksUntil(
+      reader,
+      (buf) => buf.includes("event: snapshot.updated"),
+      SSE_TIMEOUT_MS,
+    );
     assert.match(sseChunk, /event: snapshot\.updated/u);
     assert.match(sseChunk, /"cycleCount":2/u);
   } finally {

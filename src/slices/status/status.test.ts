@@ -1,9 +1,32 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import { computeFleetStatus, renderStatusOutput } from "./index.ts";
 
 const SHA = "a".repeat(40);
+const DRAFT = { isDraft: true, reviewDecision: null, hadPreviousPassingCi: false } as const;
+
+function openPr(
+  number: number,
+  checkState: PrSnapshotIR["checks"][number]["state"],
+  overrides: Partial<PrSnapshotIR> = {},
+): PrSnapshotIR {
+  return {
+    number,
+    headSha: SHA,
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: "APPROVED",
+    checks: [{ name: "CI", kind: "check", state: checkState }],
+    unresolvedThreads: [],
+    hadPreviousPassingCi: true,
+    ownerGatePending: false,
+    ...overrides,
+  };
+}
 
 test("status slice projects sorted multi-repo fleet status and formats --json and --pretty", () => {
   const report = computeFleetStatus(
@@ -17,19 +40,9 @@ test("status slice projects sorted multi-repo fleet status and formats --json an
         maxConcurrent: 4,
         prTimestamps: [{ number: 7, createdAt: "2026-12-03T09:00:00Z", title: "feat: demo pr" }],
         prs: [
-          {
-            number: 7,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "MERGEABLE",
-            reviewDecision: "APPROVED",
+          openPr(7, "SUCCESS", {
             checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
+          }),
         ],
       },
       {
@@ -37,19 +50,9 @@ test("status slice projects sorted multi-repo fleet status and formats --json an
         repo: "repo-a",
         observedAt: "2026-12-03T12:00:00Z",
         prs: [
-          {
-            number: 5,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "MERGEABLE",
-            reviewDecision: "APPROVED",
+          openPr(5, "FAILURE", {
             checks: [{ name: "CI Status", kind: "check", state: "FAILURE" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
+          }),
         ],
       },
     ],
@@ -87,34 +90,7 @@ test("status slice sorts non-stacked PRs deterministically (non-draft first) and
         owner: "acme",
         repo: "app",
         observedAt: "2026-12-03T12:00:00Z",
-        prs: [
-          {
-            number: 99,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: true,
-            mergeable: "MERGEABLE",
-            reviewDecision: null,
-            checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
-          {
-            number: 12,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "MERGEABLE",
-            reviewDecision: "APPROVED",
-            checks: [{ name: "CI", kind: "check", state: "FAILURE" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
-        ],
+        prs: [openPr(99, "SUCCESS", DRAFT), openPr(12, "FAILURE")],
       },
     ],
     { observedAt: "2026-12-03T12:00:00Z" },
@@ -130,58 +106,10 @@ test("status slice sorts non-stacked PRs deterministically (non-draft first) and
         defaultBranch: "trunk",
         observedAt: "2026-12-03T12:00:00Z",
         prs: [
-          {
-            number: 30,
-            headSha: SHA,
-            baseRef: "feat/base",
-            state: "OPEN",
-            isDraft: true,
-            mergeable: "MERGEABLE",
-            reviewDecision: null,
-            checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
-          {
-            number: 25,
-            headSha: SHA,
-            baseRef: "feat/base",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "MERGEABLE",
-            reviewDecision: "APPROVED",
-            checks: [{ name: "CI", kind: "check", state: "FAILURE" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
-          {
-            number: 20,
-            headSha: SHA,
-            baseRef: "feat/base",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "MERGEABLE",
-            reviewDecision: "APPROVED",
-            checks: [{ name: "CI", kind: "check", state: "FAILURE" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
-          {
-            number: 10,
-            headSha: SHA,
-            baseRef: "trunk",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "MERGEABLE",
-            reviewDecision: "APPROVED",
-            checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
+          openPr(30, "SUCCESS", { baseRef: "feat/base", ...DRAFT }),
+          openPr(25, "FAILURE", { baseRef: "feat/base" }),
+          openPr(20, "FAILURE", { baseRef: "feat/base" }),
+          openPr(10, "SUCCESS", { baseRef: "trunk" }),
         ],
       },
     ],

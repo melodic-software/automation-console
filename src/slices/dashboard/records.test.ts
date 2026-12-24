@@ -35,23 +35,7 @@ test("records.filterRows searches row.links href targets", () => {
         links: '<a href="https://github.com/acme/repo/actions/runs/50570376267">View run</a>',
       },
     ],
-    {
-      hub: "pulls",
-      tab: "slow",
-      view: "slow",
-      repo: "",
-      q: "50570376267",
-      filter: "",
-      group: "",
-      open: "",
-      page: "1",
-      size: "24",
-      theme: "auto",
-      accent: "emerald",
-      density: "comfortable",
-      signals: "semantic",
-      flash: "",
-    },
+    makeBaseQuery("50570376267"),
   );
   assert.equal(matched.length, 1);
 });

@@ -8,6 +8,7 @@ import { startDashboardServer } from "./dashboard-server.ts";
 import { createSnapshotRenderCache, type DashboardSnapshot } from "./render-cache.ts";
 import { resolveRunRepository } from "./snapshot-run-inspector.ts";
 import { collectRunsFromSnapshot } from "./snapshot-runs.ts";
+import { emptySnapshot } from "./test-server.ts";
 
 test("render-cache invalidates getter-backed history, /api/runs serves real snapshot runs without synthetic cycle-* rows, and client debounces loadRuns", async () => {
   const cache = createSnapshotRenderCache();
@@ -267,9 +268,7 @@ test("resolveRunRepository matches offender URLs on the whole run id", () => {
 });
 
 test("render-cache invalidates / HTML and /api/state when collector.collection flips without a revision bump", async () => {
-  const status = computeFleetStatus([], { observedAt: "2026-12-20T05:00:00Z" });
-  const bottlenecks = analyzeBottlenecks({ observedAt: "2026-12-20T05:00:00Z" });
-  const traces = queryTraces([], { observedAt: "2026-12-20T05:00:00Z" });
+  const base = emptySnapshot("2026-12-20T05:00:00Z");
   let inReserve = true;
 
   const srv = await startDashboardServer({
@@ -277,9 +276,7 @@ test("render-cache invalidates / HTML and /api/state when collector.collection f
     port: 0,
     getSnapshot: () => ({
       revision: 7,
-      status,
-      bottlenecks,
-      traces,
+      ...base,
       collector: {
         cycleCount: 7,
         discoveryMode: "org",

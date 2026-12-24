@@ -28,6 +28,10 @@ function makeReviewSpanAttrs(runId: string) {
   });
 }
 
+function otlpRecord(spans: readonly unknown[], resource?: { readonly attributes: unknown[] }) {
+  return { resourceSpans: [{ ...(resource ? { resource } : {}), scopeSpans: [{ spans }] }] };
+}
+
 test("trace slice correlates OTLP spans and lane-outcome records across stages", () => {
   const root = deriveTraceContext({
     stage: "intake",
@@ -214,26 +218,16 @@ test("queryTraces merges missing duration or metadata across OTLP span and lane-
 test("queryTraces skips malformed non-integer span nanosecond timestamps without throwing", () => {
   const report = queryTraces(
     [
-      {
-        resourceSpans: [
-          {
-            scopeSpans: [
-              {
-                spans: [
-                  {
-                    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-                    spanId: "00f067aa012902b7",
-                    name: "automation.work",
-                    startTimeUnixNano: "1.7e18",
-                    endTimeUnixNano: "not-a-number",
-                    status: { code: 1 },
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
+      otlpRecord([
+        {
+          traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+          spanId: "00f067aa012902b7",
+          name: "automation.work",
+          startTimeUnixNano: "1.7e18",
+          endTimeUnixNano: "not-a-number",
+          status: { code: 1 },
+        },
+      ]),
     ],
     { observedAt: "2026-12-16T01:00:00Z" },
   );
@@ -242,34 +236,24 @@ test("queryTraces skips malformed non-integer span nanosecond timestamps without
 
   const numericAndOversized = queryTraces(
     [
-      {
-        resourceSpans: [
-          {
-            scopeSpans: [
-              {
-                spans: [
-                  {
-                    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-                    spanId: "00f067aa012902b8",
-                    name: "automation.num",
-                    startTimeUnixNano: 1_700_000_000_000_000_000,
-                    endTimeUnixNano: 1_700_000_002_000_000_000,
-                    status: { code: 1 },
-                  },
-                  {
-                    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-                    spanId: "00f067aa012902b9",
-                    name: "automation.huge",
-                    startTimeUnixNano: "9999999999999999999999999",
-                    endTimeUnixNano: "9999999999999999999999999",
-                    status: { code: 1 },
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
+      otlpRecord([
+        {
+          traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+          spanId: "00f067aa012902b8",
+          name: "automation.num",
+          startTimeUnixNano: 1_700_000_000_000_000_000,
+          endTimeUnixNano: 1_700_000_002_000_000_000,
+          status: { code: 1 },
+        },
+        {
+          traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+          spanId: "00f067aa012902b9",
+          name: "automation.huge",
+          startTimeUnixNano: "9999999999999999999999999",
+          endTimeUnixNano: "9999999999999999999999999",
+          status: { code: 1 },
+        },
+      ]),
     ],
     { observedAt: "2026-12-16T01:00:00Z" },
   );
@@ -316,34 +300,26 @@ test("queryTraces preserves repository attribution on canonical lifecycle events
         durationMs: 4200,
         recordedAt: "2026-12-16T02:01:00Z",
       },
-      {
-        resourceSpans: [
+      otlpRecord(
+        [
           {
-            resource: {
-              attributes: [
-                {
-                  key: "automation.repository",
-                  value: { stringValue: "acme/other" },
-                },
-              ],
-            },
-            scopeSpans: [
-              {
-                spans: [
-                  {
-                    traceId: "8bf92f3577b34da6a3ce929d0e0e4736",
-                    spanId: "20f067aa012902b8",
-                    name: "automation.review.agent",
-                    startTimeUnixNano: "1700000000000000000",
-                    endTimeUnixNano: "1700000005000000000",
-                    status: { code: 1 },
-                  },
-                ],
-              },
-            ],
+            traceId: "8bf92f3577b34da6a3ce929d0e0e4736",
+            spanId: "20f067aa012902b8",
+            name: "automation.review.agent",
+            startTimeUnixNano: "1700000000000000000",
+            endTimeUnixNano: "1700000005000000000",
+            status: { code: 1 },
           },
         ],
-      },
+        {
+          attributes: [
+            {
+              key: "automation.repository",
+              value: { stringValue: "acme/other" },
+            },
+          ],
+        },
+      ),
     ],
     { observedAt: "2026-12-16T02:05:00Z" },
   );
@@ -361,30 +337,22 @@ test("queryTraces preserves runId across merged spans and reads automation.lane 
   const spanId = "00f067aa01290299";
   const report = queryTraces(
     [
-      {
-        resourceSpans: [
+      otlpRecord(
+        [
           {
-            resource: { attributes: [] },
-            scopeSpans: [
-              {
-                spans: [
-                  {
-                    traceId,
-                    spanId,
-                    name: "automation.work",
-                    status: { code: 1 },
-                    attributes: [
-                      { key: "automation.stage", value: { stringValue: "work" } },
-                      { key: "automation.lane", value: { stringValue: "work-implementation" } },
-                      { key: "automation.duration_ms", value: { intValue: 4500 } },
-                    ],
-                  },
-                ],
-              },
+            traceId,
+            spanId,
+            name: "automation.work",
+            status: { code: 1 },
+            attributes: [
+              { key: "automation.stage", value: { stringValue: "work" } },
+              { key: "automation.lane", value: { stringValue: "work-implementation" } },
+              { key: "automation.duration_ms", value: { intValue: 4500 } },
             ],
           },
         ],
-      },
+        { attributes: [] },
+      ),
       {
         kind: "lane-outcome",
         traceId,
