@@ -144,12 +144,16 @@ export function applySessionPatch(
 
 /** Compute cleanup cutoff timestamp from an ISO string or relative age in days. */
 export function resolveCleanupCutoffMs(opts: {
+  readonly mode?: string | undefined;
   readonly olderThanDays?: number | undefined;
   readonly olderThanIso?: string | undefined;
 }): number {
+  if (opts.mode !== "purge-old") return 0;
   const parsed = opts.olderThanIso ? Date.parse(opts.olderThanIso) : Number.NaN;
   if (Number.isFinite(parsed)) return parsed;
-  return Date.now() - Math.max(0, Number(opts.olderThanDays) || 7) * 86_400_000;
+  const days = opts.olderThanDays ?? 7;
+  if (!(days > 0)) throw new RangeError("olderThanDays must be greater than 0");
+  return Date.now() - days * 86_400_000;
 }
 
 /** Determine whether cleanup keeps, archives, or purges a given session record. */

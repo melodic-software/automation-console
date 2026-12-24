@@ -285,7 +285,8 @@ export function createGitHubInstanceTransport(
     });
     if (Array.isArray(res.data?.errors) && res.data.errors.length > 0) {
       const msg = res.data.errors.map((e) => e.message ?? "unknown").join("; ");
-      throw new Error(`GitHub GraphQL error: ${msg}`);
+      const { token } = await credentials.resolveFor({ host: config.host, owner: opts.owner });
+      throw new Error(scrubToken(`GitHub GraphQL error: ${msg}`, token));
     }
     return (res.data?.data ?? (res.data as unknown)) as T;
   }

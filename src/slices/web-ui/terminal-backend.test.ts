@@ -660,6 +660,36 @@ test("TerminalSessionPort adapter preserves hostId/branch/category, clears null 
   }
 });
 
+test("cleanupSessions refuses a purge age that is not above zero and purges by a valid age", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ac-purge-age-"));
+  const ledgerPath = path.join(root, "sessions.json");
+  try {
+    const store = createTmuxSessionStore({
+      socketName: `ac-purge-age-${process.pid}`,
+      ledgerPath,
+      harnessRegistry: createHarnessRegistry({ homeDir: root }),
+      defaultCwd: root,
+      runTmux: () => "",
+      env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
+    });
+    const { id } = store.spawnSession({ harnessId: "shell", cwd: root });
+    store.stopSession(id);
+    const ledger = JSON.parse(readFileSync(ledgerPath, "utf8"));
+    ledger.sessions[0].updatedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    writeFileSync(ledgerPath, JSON.stringify(ledger));
+
+    for (const olderThanDays of [0, -1]) {
+      assert.throws(() => store.cleanupSessions({ mode: "purge-old", olderThanDays }), RangeError);
+    }
+    assert.equal(store.cleanupSessions({ mode: "purge-old" }).affected, 0);
+    assert.equal(store.cleanupSessions({ mode: "archive-finished", olderThanDays: 0 }).affected, 1);
+    assert.equal(store.cleanupSessions({ mode: "purge-old", olderThanDays: 4 }).affected, 0);
+    assert.equal(store.cleanupSessions({ mode: "purge-old", olderThanDays: 1 }).affected, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("assets/terminal/manifest.json SHA-256 checksums match all 5 vendored xterm bundles", () => {
   const assetsDir = path.resolve(import.meta.dirname, "..", "..", "..", "assets", "terminal");
   const manifest = JSON.parse(readFileSync(path.join(assetsDir, "manifest.json"), "utf8")) as {
