@@ -261,7 +261,7 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
       "UNSUPPORTED_MEDIA_TYPE",
       "Unsupported Media Type (use application/json)",
     ]);
-    assert.deepEqual(await refusal({}, { pad: "x".repeat(9000) }), [
+    assert.deepEqual(await refusal({}, { pad: "x".repeat(17_000) }), [
       413,
       "PAYLOAD_TOO_LARGE",
       "Payload Too Large",
@@ -345,17 +345,18 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
     assert.equal(calls[0]?.file, "gh");
     assert.equal(calls[0]?.shell, false);
     assert.deepEqual(calls[0]?.args, [
-      "workflow",
-      "run",
-      "implement-work-item.yml",
-      "--repo",
-      "acme/web",
-      "--ref",
-      "main",
+      "api",
+      "--method",
+      "POST",
+      "/repos/acme/web/actions/workflows/implement-work-item.yml/dispatches",
       "-f",
-      "issue-number=42",
+      "ref=main",
+      "-F",
+      "return_run_details=true",
       "-f",
-      "scope=packages/automation-console",
+      "inputs[issue-number]=42",
+      "-f",
+      "inputs[scope]=packages/automation-console",
     ]);
 
     const buffered = srv.sseHub.getBufferedEvents();

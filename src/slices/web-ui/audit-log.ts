@@ -15,7 +15,7 @@ import { scrubSecrets } from "./secret-scrub.ts";
 const DEFAULT_MAX_AUDIT_BYTES = 16 * 1024 * 1024;
 const AUDIT_FILE_NAME = "audit.v1.jsonl";
 
-type AuditActionKind =
+export type AuditActionKind =
   | "terminal.spawn"
   | "terminal.update"
   | "terminal.park"
@@ -27,7 +27,10 @@ type AuditActionKind =
   | "terminal.cleanup"
   | "hil.rerun-job"
   | "hil.async-resume"
-  | "hil.create-issue";
+  | "hil.create-issue"
+  | "hil.cancel-run"
+  | "hil.delete-run"
+  | "hil.delete-artifact";
 
 interface AuditRecordInput {
   readonly action: AuditActionKind;

@@ -432,3 +432,28 @@ test("Rule 9: a JSON.parse outside the browser client catches its error, which c
     .map((file) => posixRelative(PKG_ROOT, file));
   assert.equal(checkBareJsonParse(files).detail, "0 violations");
 });
+
+test("Rule 10: strict loopback CSP includes media-src 'self' without unsafe-inline, and HTML responses send Cache-Control: no-cache", () => {
+  const serverSource = readFileSync(
+    path.join(SLICES_ROOT, "web-ui", "dashboard-server.ts"),
+    "utf8",
+  );
+  const cspMatches = [
+    ...serverSource.matchAll(/const (?:BASE|TERMINAL)_CSP_HEADER\s*=\s*"([^"]+)"/gu),
+  ];
+  assert.equal(cspMatches.length, 2, "expected BASE_CSP_HEADER and TERMINAL_CSP_HEADER");
+  for (const match of cspMatches) {
+    const csp = match[1] ?? "";
+    assert.match(csp, /default-src 'none'/u);
+    assert.match(csp, /script-src 'self'/u);
+    assert.match(csp, /style-src 'self'/u);
+    assert.match(csp, /img-src 'self'/u);
+    assert.match(csp, /media-src 'self'/u);
+    assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|https?:\/\//u);
+  }
+  const routesSource = readFileSync(
+    path.join(SLICES_ROOT, "web-ui", "dashboard-routes.ts"),
+    "utf8",
+  );
+  assert.match(routesSource, /"cache-control":\s*"no-cache"/u);
+});

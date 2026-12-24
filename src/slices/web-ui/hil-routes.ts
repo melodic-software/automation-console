@@ -10,6 +10,7 @@ import {
   resolveAllowedIssueFields,
   resolveHilMutationClient,
   runHilMutation,
+  runHilMutationResult,
   sendHilJsonError,
 } from "./hil-field-signal.ts";
 import { readHilRequest } from "./hil-request-gate.ts";
@@ -40,7 +41,7 @@ export {
   type HilRouteOptions,
 };
 
-const MAX_HIL_BODY_BYTES = 8 * 1024;
+const MAX_HIL_BODY_BYTES = 16 * 1024;
 export interface HilHandlerContext {
   readonly port: number;
   readonly csrfToken: string;
@@ -145,6 +146,7 @@ export async function handleHilDispatchPost(
   const inputsCheck = validateDispatchInputs(
     body.inputs,
     resolveAllowedSet(ALLOWED_DISPATCH_INPUT_KEYS, ctx.hil?.allowedDispatchInputs),
+    workflow,
   );
   if (!inputsCheck.ok) {
     sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", inputsCheck.error);
@@ -156,7 +158,7 @@ export async function handleHilDispatchPost(
     return;
   }
 
-  const ok = await runHilMutation(ctx, "workflow dispatch", () =>
+  const dispatchRes = await runHilMutationResult(ctx, "workflow dispatch", () =>
     resolveHilMutationClient(ctx.hil).dispatchWorkflow({
       repository,
       workflow,
@@ -164,7 +166,8 @@ export async function handleHilDispatchPost(
       inputs: inputsCheck.inputs,
     }),
   );
-  if (!ok) return;
+  if (!dispatchRes.ok) return;
+  const runDetails = dispatchRes.value ?? {};
   const event = buildDispatchLifecycleEvent({
     repository,
     workflow,
@@ -172,8 +175,19 @@ export async function handleHilDispatchPost(
     inputs: inputsCheck.inputs,
     nowIso: hilNowIso(ctx.hil),
     webBaseUrl: ctx.hil?.webBaseUrl,
+    ...(runDetails.workflowRunId ? { workflowRunId: runDetails.workflowRunId } : {}),
+    ...(runDetails.runUrl ? { runUrl: runDetails.runUrl } : {}),
+    ...(runDetails.htmlUrl ? { htmlUrl: runDetails.htmlUrl } : {}),
   });
-  publishHilResponse(ctx, 202, event, { dispatched: true, repository, workflow, ref });
+  publishHilResponse(ctx, 202, event, {
+    dispatched: true,
+    repository,
+    workflow,
+    ref,
+    ...(runDetails.workflowRunId ? { workflowRunId: runDetails.workflowRunId } : {}),
+    ...(runDetails.runUrl ? { runUrl: runDetails.runUrl } : {}),
+    ...(runDetails.htmlUrl ? { htmlUrl: runDetails.htmlUrl } : {}),
+  });
 }
 
 function parseSignalTarget(

@@ -2,6 +2,7 @@ import type http from "node:http";
 import os from "node:os";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
+import type { RunArtifactsFetcher } from "../daemon/index.ts";
 import {
   HUB_LABELS,
   type RenderMonitorExtras,
@@ -23,6 +24,7 @@ import {
   handleHilSignalPost,
   handleSessionGet,
 } from "./hil-routes.ts";
+import { handleHilRunActionsRoute } from "./hil-run-actions-routes.ts";
 import { resolveHilAccess } from "./hil-validators.ts";
 import { renderAutomationDashboardHtml } from "./html-renderer.ts";
 import { type createRequestResponder, JSON_TYPE } from "./http-errors.ts";
@@ -38,6 +40,7 @@ import {
   getScrubbedSnapshot,
 } from "./render-cache.ts";
 import { serveRunArtifactsHttp } from "./run-artifacts-route.ts";
+import { handleRunMediaRoute } from "./run-media-route.ts";
 import { type CollectionSettingsChange, handleSettingsPost } from "./settings-route.ts";
 import type { FetchRunJobs } from "./snapshot-run-inspector.ts";
 import type { SseEventHub } from "./sse-events.ts";
@@ -60,6 +63,7 @@ export interface DashboardServerRuntime {
   readonly triggerRefresh?: (() => void) | undefined;
   readonly triggerRepoRefresh?: ((repository: string) => void) | undefined;
   readonly fetchRunJobs?: FetchRunJobs | undefined;
+  readonly fetchRunArtifacts?: RunArtifactsFetcher | undefined;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
   readonly hil?: HilRouteOptions | undefined;
@@ -185,6 +189,22 @@ export function handleMutationRoute(ctx: RouteRequestContext, method: string, ur
   const { req, res, listeningPort, rt, responder } = ctx;
   const { pathname } = url;
   if (dispatchTerminalOrEntity(ctx, method, url)) return;
+  const hilOpts = resolveRuntimeHil(rt);
+  if (
+    handleHilRunActionsRoute({
+      req,
+      res,
+      method,
+      url,
+      listeningPort,
+      csrfToken: rt.csrfToken,
+      responder,
+      hil: hilOpts,
+      onRepoMutated: rt.triggerRepoRefresh,
+      auditLog: rt.auditLog,
+    })
+  )
+    return;
   if (method === "POST" && pathname === "/settings" && rt.updateCollection) {
     handleSettingsPost(req, {
       port: listeningPort,
@@ -262,6 +282,7 @@ function renderHtmlOrFragment(
       200,
       HTML_TYPE,
       renderAutomationDashboardHtml(getScrubbedSnapshot(cache, snap), opts),
+      { "cache-control": "no-cache" },
     );
     return true;
   }
@@ -304,7 +325,7 @@ function renderHtmlOrFragment(
       : renderMonitor(getCachedViewModel(cache, snap, renderOpts), params, extras);
   if (canCacheRoot) cache.html = html;
   res.setHeader("Server-Timing", `render;dur=${(performance.now() - renderStart).toFixed(2)}`);
-  responder.sendResponse(200, HTML_TYPE, html);
+  responder.sendResponse(200, HTML_TYPE, html, { "cache-control": "no-cache" });
   return true;
 }
 
@@ -344,6 +365,21 @@ export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
     fetchRunJobs: rt.fetchRunJobs,
     allowRemoteFetch,
   };
+  if (
+    handleRunMediaRoute({
+      req,
+      res: ctx.res,
+      method: (req.method ?? "GET").toUpperCase(),
+      url,
+      cspHeader: rt.cspHeader,
+      allowRemoteFetch,
+      responder,
+      getSnapshot: rt.getSnapshot,
+      hil: resolveRuntimeHil(rt),
+      fetchRunArtifacts: rt.fetchRunArtifacts,
+    })
+  )
+    return;
   if (serveRunArtifactsHttp(url, runOpts, ctx.res, responder)) return;
 
   const snap = rt.getSnapshot();

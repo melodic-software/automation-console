@@ -70,13 +70,19 @@ export interface GitHubMutationTransport {
   ) => Promise<T>;
 }
 
+interface HilDispatchResult {
+  readonly workflowRunId?: number | undefined;
+  readonly runUrl?: string | undefined;
+  readonly htmlUrl?: string | undefined;
+}
+
 export interface HilMutationClient {
   readonly dispatchWorkflow: (params: {
     readonly repository: string;
     readonly workflow: string;
     readonly ref: string;
     readonly inputs: Readonly<Record<string, string>>;
-  }) => Promise<void>;
+  }) => Promise<HilDispatchResult | undefined>;
   readonly updateLabel: (params: {
     readonly repository: string;
     readonly targetKind: "issue" | "pull_request";
@@ -90,6 +96,42 @@ export interface HilMutationClient {
     readonly field: string;
     readonly value: string;
   }) => Promise<void>;
+  readonly cancelRun?: (params: {
+    readonly repository: string;
+    readonly runId: number;
+  }) => Promise<void>;
+  readonly deleteRun?: (params: {
+    readonly repository: string;
+    readonly runId: number;
+  }) => Promise<void>;
+  readonly deleteArtifact?: (params: {
+    readonly repository: string;
+    readonly artifactId: number;
+  }) => Promise<void>;
+}
+
+function parseDispatchRunDetails(raw: unknown): HilDispatchResult {
+  const obj = asObj(raw);
+  if (!obj) return {};
+  const id =
+    typeof obj.workflow_run_id === "number" &&
+    Number.isSafeInteger(obj.workflow_run_id) &&
+    obj.workflow_run_id > 0
+      ? obj.workflow_run_id
+      : undefined;
+  const runUrl =
+    typeof obj.run_url === "string" && /^https?:\/\//iu.test(obj.run_url.trim())
+      ? obj.run_url.trim()
+      : undefined;
+  const htmlUrl =
+    typeof obj.html_url === "string" && /^https?:\/\//iu.test(obj.html_url.trim())
+      ? obj.html_url.trim()
+      : undefined;
+  return {
+    ...(id === undefined ? {} : { workflowRunId: id }),
+    ...(runUrl === undefined ? {} : { runUrl }),
+    ...(htmlUrl === undefined ? {} : { htmlUrl }),
+  };
 }
 
 function splitRepository(repository: string): readonly [string, string] {
@@ -158,15 +200,16 @@ export function createTransportHilMutationClient(
   transport: GitHubMutationTransport,
 ): HilMutationClient {
   const client: HilMutationClient = {
-    async dispatchWorkflow(params): Promise<void> {
+    async dispatchWorkflow(params): Promise<HilDispatchResult> {
       const [owner, repo] = splitRepository(params.repository);
       const routePath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(params.workflow)}/dispatches`;
-      await transport.requestJson({
+      const res = await transport.requestJson({
         routePath,
         method: "POST",
         owner,
-        body: { ref: params.ref, inputs: params.inputs },
+        body: { ref: params.ref, inputs: params.inputs, return_run_details: true },
       });
+      return parseDispatchRunDetails(res?.data);
     },
 
     async updateLabel(params): Promise<void> {
@@ -203,6 +246,33 @@ export function createTransportHilMutationClient(
       );
       assertIssueFieldUpdated(result);
     },
+
+    async cancelRun({ repository, runId }): Promise<void> {
+      const [owner, repo] = splitRepository(repository);
+      await transport.requestJson({
+        routePath: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${runId}/cancel`,
+        method: "POST",
+        owner,
+      });
+    },
+
+    async deleteRun({ repository, runId }): Promise<void> {
+      const [owner, repo] = splitRepository(repository);
+      await transport.requestJson({
+        routePath: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${runId}`,
+        method: "DELETE",
+        owner,
+      });
+    },
+
+    async deleteArtifact({ repository, artifactId }): Promise<void> {
+      const [owner, repo] = splitRepository(repository);
+      await transport.requestJson({
+        routePath: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts/${artifactId}`,
+        method: "DELETE",
+        owner,
+      });
+    },
   };
   return Object.freeze(client);
 }
@@ -234,9 +304,28 @@ export function createGhHilMutationClient(
     return parseGraphqlData(result?.stdout ?? "{}");
   };
   const client: HilMutationClient = {
-    async dispatchWorkflow({ repository, workflow, ref, inputs }): Promise<void> {
-      const inputArgs = Object.entries(inputs).flatMap(([key, value]) => ["-f", `${key}=${value}`]);
-      await runGh(["workflow", "run", workflow, "--repo", repository, "--ref", ref, ...inputArgs]);
+    async dispatchWorkflow({ repository, workflow, ref, inputs }): Promise<HilDispatchResult> {
+      const [owner, repo] = splitRepository(repository);
+      const route = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`;
+      const inputArgs = Object.entries(inputs).flatMap(([key, value]) => [
+        "-f",
+        `inputs[${key}]=${value}`,
+      ]);
+      const result = await runGh([
+        "api",
+        "--method",
+        "POST",
+        route,
+        "-f",
+        `ref=${ref}`,
+        "-F",
+        "return_run_details=true",
+        ...inputArgs,
+      ]);
+      const stdout = (result?.stdout ?? "").trim();
+      if (!stdout) return {};
+      const parsed = tryParseJson(stdout);
+      return parsed.ok ? parseDispatchRunDetails(parsed.value) : {};
     },
 
     async updateLabel({ repository, targetKind, targetNumber, action, label }): Promise<void> {
@@ -264,6 +353,36 @@ export function createGhHilMutationClient(
         `optionId=${target.optionId}`,
       ]);
       assertIssueFieldUpdated(updated);
+    },
+
+    async cancelRun({ repository, runId }): Promise<void> {
+      const [owner, repo] = splitRepository(repository);
+      await runGh([
+        "api",
+        "--method",
+        "POST",
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${runId}/cancel`,
+      ]);
+    },
+
+    async deleteRun({ repository, runId }): Promise<void> {
+      const [owner, repo] = splitRepository(repository);
+      await runGh([
+        "api",
+        "--method",
+        "DELETE",
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${runId}`,
+      ]);
+    },
+
+    async deleteArtifact({ repository, artifactId }): Promise<void> {
+      const [owner, repo] = splitRepository(repository);
+      await runGh([
+        "api",
+        "--method",
+        "DELETE",
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts/${artifactId}`,
+      ]);
     },
   };
   return Object.freeze(client);

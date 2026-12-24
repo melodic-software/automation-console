@@ -15,6 +15,8 @@ const GIT_REF_PATTERN = /^(?:refs\/heads\/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u
 const WORKFLOW_FILE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}\.ya?ml$/iu;
 
 export const ALLOWED_HIL_WORKFLOWS = Object.freeze([
+  "ad-hoc-agent.yml",
+  "on-ad-hoc-agent.yml",
   "explore.yml",
   "research.yml",
   "triage-work-item.yml",
@@ -80,6 +82,11 @@ export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
   "target-tier",
   "override-reason",
   "simulated-spend",
+  "task_instructions",
+  "capability",
+  "mode",
+  "retention_days",
+  "issue_artifact_ref",
 ] as const);
 
 export interface HilRouteOptions {
@@ -296,6 +303,9 @@ export function buildDispatchLifecycleEvent(params: {
   readonly inputs: Record<string, string>;
   readonly nowIso: string;
   readonly webBaseUrl?: string | undefined;
+  readonly workflowRunId?: number | undefined;
+  readonly runUrl?: string | undefined;
+  readonly htmlUrl?: string | undefined;
 }): LifecycleEvent {
   const eventId = `dispatch-${randomUUID()}`;
   const repoUrl = repositoryWebUrl(params.webBaseUrl, params.repository);
@@ -303,6 +313,9 @@ export function buildDispatchLifecycleEvent(params: {
   const issueNum = params.inputs["issue-number"];
   const itemPath = prNum ? `pull/${prNum}` : issueNum ? `issues/${issueNum}` : "actions";
   const wfUrl = `${repoUrl}/actions/workflows/${params.workflow}`;
+  const resolvedRunUrl =
+    params.htmlUrl ??
+    (params.workflowRunId ? `${repoUrl}/actions/runs/${params.workflowRunId}` : wfUrl);
   const resolvedStage =
     resolveLifecycleStage("", params.workflow) ?? params.workflow.replace(/\.ya?ml$/iu, "");
   return {
@@ -319,13 +332,21 @@ export function buildDispatchLifecycleEvent(params: {
       id: prNum || issueNum || params.inputs["work-item-id"] || params.repository,
       url: `${repoUrl}/${itemPath}`,
     },
-    runRef: { id: eventId, url: wfUrl, runner: "hil-console", attempt: 1 },
-    deepLinks: [{ label: `Workflow ${params.workflow}`, url: wfUrl }],
+    runRef: {
+      id: params.workflowRunId ? String(params.workflowRunId) : eventId,
+      url: resolvedRunUrl,
+      runner: "hil-console",
+      attempt: 1,
+    },
+    deepLinks: [{ label: `Workflow ${params.workflow}`, url: resolvedRunUrl }],
     dispatchMetadata: {
       source: "hil-console",
       workflow: params.workflow,
       ref: params.ref,
       inputs: params.inputs,
+      ...(params.workflowRunId ? { workflowRunId: params.workflowRunId } : {}),
+      ...(params.runUrl ? { runUrl: params.runUrl } : {}),
+      ...(params.htmlUrl ? { htmlUrl: params.htmlUrl } : {}),
     },
   };
 }

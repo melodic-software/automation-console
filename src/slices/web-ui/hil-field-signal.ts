@@ -72,14 +72,13 @@ interface HilResponseContext {
   readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
 }
 
-export async function runHilMutation(
+export async function runHilMutationResult<T>(
   ctx: HilResponseContext,
   actionLabel: string,
-  run: () => Promise<void>,
-): Promise<boolean> {
+  run: () => Promise<T>,
+): Promise<{ readonly ok: true; readonly value: T } | { readonly ok: false }> {
   try {
-    await run();
-    return true;
+    return { ok: true, value: await run() };
   } catch (error) {
     sendHilJsonError(
       ctx.sendJson,
@@ -87,8 +86,16 @@ export async function runHilMutation(
       "UPSTREAM_FAILED",
       `gh ${actionLabel} failed: ${errorMessage(error)}`,
     );
-    return false;
+    return { ok: false };
   }
+}
+
+export async function runHilMutation(
+  ctx: HilResponseContext,
+  actionLabel: string,
+  run: () => Promise<void>,
+): Promise<boolean> {
+  return (await runHilMutationResult(ctx, actionLabel, run)).ok;
 }
 
 export function publishHilResponse(

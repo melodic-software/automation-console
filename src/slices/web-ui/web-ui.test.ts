@@ -241,7 +241,7 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
   try {
     const aliasRes = await fetch(`${server.url}/trends.html`);
     assert.equal(aliasRes.status, 200);
-    assert.equal(aliasRes.headers.get("cache-control"), "no-store");
+    assert.equal(aliasRes.headers.get("cache-control"), "no-cache");
     const aliasHtml = await aliasRes.text();
     assert.doesNotMatch(aliasHtml, /http-equiv="refresh"/u);
     assert.match(aliasHtml, /Delivery &amp; DevEx/u);

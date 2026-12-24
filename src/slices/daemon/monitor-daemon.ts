@@ -40,6 +40,7 @@ import {
   watchTelemetryFile,
 } from "./monitor-daemon-helpers.ts";
 import { describeReserveBreach } from "./rate-limit-tracker.ts";
+import { createGitHubRunArtifactsFetcher } from "./run-artifacts-fetcher.ts";
 import { createGitHubRunJobsFetcher } from "./run-jobs-fetcher.ts";
 import { parseSinceCutoff } from "./telemetry-since.ts";
 import { scrubToken } from "./token-provider.ts";
@@ -86,6 +87,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const { transport, client, enableLiveTelemetry, registryMap } = deps;
   const { resolved, telemetryCollector, obsCollector } = deps;
   const fetchRunJobs = createGitHubRunJobsFetcher(client, nowMs);
+  const fetchRunArtifacts = createGitHubRunArtifactsFetcher(client);
   const auditCycle = (options.enableWorktreeAudit ?? true) ? createWorktreeCycle(options) : null;
   const stores = createDaemonRuntimeStores();
   const { snapshotByRepo, conventionByRepo, metadataByRepo, capabilitiesByRepo, discoveryState } =
@@ -388,6 +390,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     stop,
     getState,
     fetchRunJobs,
+    fetchRunArtifacts,
     getMemoryStats,
   });
 }

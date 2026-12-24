@@ -4,6 +4,28 @@ import type { HilRouteOptions } from "./hil-validators.ts";
 
 const MAX_DISPATCH_INPUTS = 20;
 const MAX_INPUT_VALUE_LEN = 1000;
+const MAX_AD_HOC_PROMPT_LEN = 8000;
+const AD_HOC_WORKFLOW_RE = /^(?:on-)?ad-hoc-agent\.ya?ml$/iu;
+
+function isAdHocAgentWorkflow(workflow: string | undefined): boolean {
+  return typeof workflow === "string" && AD_HOC_WORKFLOW_RE.test(workflow.trim());
+}
+
+function validateAdHocMultilinePrompt(
+  val: unknown,
+): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+  if (typeof val !== "string") {
+    return { ok: false, error: 'Input "task_instructions" must be a string' };
+  }
+  const cleaned = val.replaceAll("\0", "").replace(/\r\n?/gu, "\n");
+  if (cleaned.length > MAX_AD_HOC_PROMPT_LEN) {
+    return {
+      ok: false,
+      error: `Input "task_instructions" exceeds maximum length (${MAX_AD_HOC_PROMPT_LEN} chars)`,
+    };
+  }
+  return { ok: true, value: cleaned };
+}
 
 function isScalarValue(val: unknown): boolean {
   return (
@@ -17,8 +39,15 @@ function validateSingleDispatchInput(
   key: string,
   val: unknown,
   allowedKeys: ReadonlySet<string>,
+  workflow?: string,
 ): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
   if (!allowedKeys.has(key)) return { ok: false, error: `Input key "${key}" is not allowlisted` };
+  if (key === "task_instructions") {
+    if (!isAdHocAgentWorkflow(workflow)) {
+      return { ok: false, error: 'Input "task_instructions" is only accepted by ad-hoc-agent' };
+    }
+    return validateAdHocMultilinePrompt(val);
+  }
   if (!isScalarValue(val)) return { ok: false, error: `Input "${key}" must be a scalar value` };
   const strVal = String(val);
   if (strVal.length > MAX_INPUT_VALUE_LEN || /[\0\r\n]/u.test(strVal)) {
@@ -40,6 +69,7 @@ function validateSingleDispatchInput(
 export function validateDispatchInputs(
   raw: unknown,
   allowedKeys: ReadonlySet<string>,
+  workflow?: string,
 ):
   | { readonly ok: true; readonly inputs: Record<string, string> }
   | { readonly ok: false; readonly error: string } {
@@ -49,7 +79,7 @@ export function validateDispatchInputs(
   if (entries.length > MAX_DISPATCH_INPUTS) return { ok: false, error: "Too many dispatch inputs" };
   const out: Record<string, string> = {};
   for (const [key, val] of entries) {
-    const check = validateSingleDispatchInput(key, val, allowedKeys);
+    const check = validateSingleDispatchInput(key, val, allowedKeys, workflow);
     if (!check.ok) return check;
     out[key] = check.value;
   }

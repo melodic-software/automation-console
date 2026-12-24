@@ -39,6 +39,7 @@ export {
   type EnterpriseBillingFetcher,
   type EnterpriseBillingFetcherOptions,
 } from "./enterprise-billing-fetcher.ts";
+export { DEFAULT_MAX_MEDIA_ARTIFACT_BYTES } from "./github-binary-download.ts";
 export { createGitHubEtagClient } from "./github-etag-client.ts";
 export {
   type CredentialRouter,
@@ -122,6 +123,11 @@ export {
 } from "./repo-config-provider.ts";
 export { createRepoMetadataProvider } from "./repo-metadata-provider.ts";
 export { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
+export {
+  createGitHubRunArtifactsFetcher,
+  type RunArtifactDescriptor,
+  type RunArtifactsFetcher,
+} from "./run-artifacts-fetcher.ts";
 export {
   createGitHubRunJobsFetcher,
   type FetchRunJobsFn,
