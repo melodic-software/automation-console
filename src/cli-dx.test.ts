@@ -49,6 +49,28 @@ test("loadMonitorConfig reports broken JSON without quoting the file, and names 
   }
 });
 
+test("a broken --snapshot file is reported by path and position without quoting it", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-broken-snapshot-"));
+  try {
+    const file = path.join(dir, "snapshot.json");
+    for (const [rawText, place] of [
+      ["[zq81-pasted-value]", ""],
+      ['{"repositories": ["zq81-pasted-value"],\n}', " at line 2 column 1"],
+    ] as const) {
+      writeFileSync(file, rawText, "utf8");
+      await assert.rejects(runCli(["status", "--snapshot", file]), (error: unknown) => {
+        const message = errorMessage(error);
+        assert.ok(message.startsWith(`snapshot file ${file} is not valid JSON${place}. `), message);
+        assert.match(message, /Fix: .+ Not a fix: /u);
+        assert.doesNotMatch(message, /zq81/u);
+        return true;
+      });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unknown keys, and invalid values", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-dx01-"));
   try {

@@ -469,7 +469,7 @@ test("runner-billing cache persists atomically beside artifact-cache.jsonl and h
     );
     assert.equal(computeKpiRollup(secondEvents).runnerBilling?.runCount, 1);
 
-    writeFileSync(billingCachePath, "{corrupt json", "utf8");
+    writeFileSync(billingCachePath, '{"entries": zq81-cached-value}', "utf8");
     const warnings: string[] = [];
     const recoveredCollector = createTelemetryCollector({
       client: makeClient(),
@@ -483,7 +483,12 @@ test("runner-billing cache persists atomically beside artifact-cache.jsonl and h
       observedAt: "2026-12-21T10:15:00Z",
     });
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0] ?? "", /runner-billing disk cache read failed/u);
+    assert.match(
+      warnings[0] ?? "",
+      /runner-billing disk cache read failed: .+ Fix: .+ Not a fix: /u,
+    );
+    assert.ok(warnings[0]?.includes(billingCachePath), warnings[0]);
+    assert.doesNotMatch(warnings[0] ?? "", /zq81/u);
     assert.equal(timingCalls, 4);
   } finally {
     rmSync(dir, { recursive: true, force: true });

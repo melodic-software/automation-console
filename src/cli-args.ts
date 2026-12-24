@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { compactObject, parseBoundedInt } from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import { PACKAGE_VERSION } from "./shared/version.ts";
+import { describeBrokenJsonWithoutSource } from "./slices/daemon/repo-config-provider.ts";
 
 export const VERSION = PACKAGE_VERSION;
 const DEFAULT_INTERVAL_MS = 60_000;
@@ -245,12 +246,21 @@ export function hasAnyLiveScopeTarget(
   );
 }
 
+function parseSnapshotJson(snapshotPath: string): unknown {
+  const text = readFileSync(snapshotPath, "utf8");
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (error) {
+    throw new Error(describeBrokenJsonWithoutSource(`snapshot file ${snapshotPath}`, error));
+  }
+}
+
 export function loadSnapshotFile(snapshotPath: string | undefined): RepoSnapshotInput[] {
   if (!snapshotPath) return [];
   if (!existsSync(snapshotPath)) {
     throw new Error(`snapshot file not found: ${snapshotPath}`);
   }
-  const parsed = JSON.parse(readFileSync(snapshotPath, "utf8")) as unknown;
+  const parsed = parseSnapshotJson(snapshotPath);
   if (Array.isArray(parsed)) return parsed as RepoSnapshotInput[];
   if (
     parsed &&
