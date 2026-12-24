@@ -195,7 +195,7 @@ function partitionStages(
 function describeBrokenJsonWithoutSource(configPath: string, error: unknown): string {
   const position = /\((line \d+ column \d+)\)$/u.exec(errorMessage(error))?.[1];
   const place = position ? ` at ${position}` : "";
-  return `${configPath} is not valid JSON${place}. Fix: correct the syntax; common causes are text without double quotes, a trailing comma and a comment. Not a fix: deleting the file`;
+  return `${configPath} is not valid JSON${place}. Fix: correct the syntax; common causes are text without double quotes, a trailing comma, a comment and an invisible byte order mark (save the file as UTF-8 without BOM). Not a fix: deleting the file`;
 }
 
 export function summarizeAutomationConfig(

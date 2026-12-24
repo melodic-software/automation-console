@@ -404,6 +404,16 @@ test("summarizeAutomationConfig reports broken JSON without quoting the file", (
   }
 });
 
+test("summarizeAutomationConfig names the invisible byte order mark as a cause of broken JSON", () => {
+  const validJson = JSON.stringify({ schemaVersion: 1 });
+  const { summary } = summarizeAutomationConfig("acme/app", `\uFEFF${validJson}`);
+  assert.match(
+    summary.configError ?? "",
+    /byte order mark \(save the file as UTF-8 without BOM\)/u,
+  );
+  assert.equal(summarizeAutomationConfig("acme/app", validJson).summary.configError, null);
+});
+
 test("summarizeAutomationConfig keeps the resolved summary when nested keys are newer than the vendored contracts", () => {
   const summarize = (config: Record<string, unknown>) =>
     summarizeAutomationConfig("acme/app", JSON.stringify({ schemaVersion: 1, ...config }));
