@@ -714,7 +714,7 @@ test("capturePaneText joins wrapped lines (-J) before secret scrubbing and Codex
       runTmux: (_sock, args) => {
         if (args[0] === "kill-session") kills.push(args.join(" "));
         if (args[0] === "list-panes" && deadTmuxName) {
-          return `${deadTmuxName}\t1\t1\t\t${root}\t123\t0\t%1\n`;
+          return `${deadTmuxName}\t1\t1\t\t%1\t123\t0\t${root}\n`;
         }
         return "";
       },
@@ -766,7 +766,7 @@ test("tmux-session-store rejects plugin profiles for Windows environment on both
       runTmux: (_sock, args) => {
         if (args[0] === "kill-session") kills.push(args.join(" "));
         if (args[0] === "list-panes" && deadTmuxName) {
-          return `${deadTmuxName}\t1\t1\t\t${root}\t123\t0\t%1\n`;
+          return `${deadTmuxName}\t1\t1\t\t%1\t123\t0\t${root}\n`;
         }
         return "";
       },
@@ -820,7 +820,7 @@ test("tmux-session-store leaves lastErrorOutput empty on healthy stop/exit-0 and
           paneState = { name, dead: false, code: 0 };
         }
         if (args[0] === "list-panes" && paneState) {
-          return `${paneState.name}\t${paneState.dead ? 1 : 0}\t${paneState.code}\t\t${root}\t123\t0\t%1\n`;
+          return `${paneState.name}\t${paneState.dead ? 1 : 0}\t${paneState.code}\t\t%1\t123\t0\t${root}\n`;
         }
         return "";
       },

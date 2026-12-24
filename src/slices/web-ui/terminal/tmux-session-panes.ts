@@ -81,17 +81,17 @@ export function queryLiveTmuxPanes(
     "#{pane_dead}",
     "#{pane_dead_status}",
     "#{pane_dead_signal}",
-    "#{pane_current_path}",
+    "#{pane_id}",
     "#{pane_pid}",
     "#{session_attached}",
-    "#{pane_id}",
+    "#{pane_current_path}",
   ].join("\t");
   const out = runTmux(socketName, ["list-panes", "-a", "-F", format], { allowFail: true });
   const byName = new Map<string, LiveTmuxPaneInfo>();
   if (!out) return byName;
   for (const line of out.split("\n")) {
     if (!line.trim()) continue;
-    const [name, dead, deadStatus, deadSignal, currentPath, pid, attached, paneId] =
+    const [name, dead, deadStatus, deadSignal, paneId, pid, attached, ...pathParts] =
       line.split("\t");
     if (!name || !paneId || byName.has(name)) continue;
     const paneDead = dead === "1";
@@ -102,7 +102,7 @@ export function queryLiveTmuxPanes(
       exitCode: paneDead
         ? resolveDeadExitCode(runTmux, socketName, { paneId, deadStatus, deadSignal })
         : null,
-      currentPath: currentPath || null,
+      currentPath: pathParts.join("\t") || null,
       panePid: pid ? Number(pid) : null,
       attachedClients: Number(attached) || 0,
     });

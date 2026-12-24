@@ -41,7 +41,7 @@ async function framesAfterPaneDeath(
       if (args[0] !== "list-panes" || !deadTmuxName) return "";
       deadQueries += 1;
       const status = deadQueries > scenario.queriesWithoutStatus ? scenario.status : "";
-      return `${deadTmuxName}\t1\t${status}\t\t${tmpDir}\t123\t1\t%1\n`;
+      return `${deadTmuxName}\t1\t${status}\t\t%1\t123\t1\t${tmpDir}\n`;
     },
   });
   const session = sessionStore.spawnSession({ harnessId: "shell", cwd: tmpDir });
@@ -128,12 +128,36 @@ for (const [source, answeringCommand, answer] of [
   test(`a lost status is recovered from ${source}, for that pane and not for another window`, () => {
     const panes = queryLiveTmuxPanes((_socket, args) => {
       if (args[0] === "list-panes") {
-        return "ac_dead\t1\t\t\t/tmp\t123\t0\t%1\nac_dead\t1\t0\t\t/tmp\t124\t0\t%2\n";
+        return "ac_dead\t1\t\t\t%1\t123\t0\t/tmp\nac_dead\t1\t0\t\t%2\t124\t0\t/tmp\n";
       }
       if (args[0] !== answeringCommand) return "";
       return args[args.indexOf("-t") + 1] === "%1" ? answer : answer.replace("2", "0");
     }, "ac-exit-code");
     assert.equal(panes.get("ac_dead")?.exitCode, 2);
+  });
+}
+
+for (const [character, folder] of [
+  ["a line break", "/work/a\nb"],
+  ["a tab", "/work/a\tb"],
+] as const) {
+  test(`a session in a folder with ${character} in its name keeps its pane data`, () => {
+    const tmuxValues: Record<string, string> = {
+      session_name: "ac_live",
+      pane_dead: "0",
+      pane_current_path: folder,
+      pane_pid: "123",
+      session_attached: "1",
+      pane_id: "%7",
+    };
+    const panes = queryLiveTmuxPanes((_socket, args) => {
+      const format = args[args.indexOf("-F") + 1] ?? "";
+      return `${format.replace(/#\{(\w+)\}/gu, (_match, name) => tmuxValues[name] ?? "")}\n`;
+    }, "ac-exit-code");
+    assert.deepEqual([...panes.keys()], ["ac_live"]);
+    assert.equal(panes.get("ac_live")?.paneId, "%7");
+    assert.equal(panes.get("ac_live")?.panePid, 123);
+    assert.equal(panes.get("ac_live")?.attachedClients, 1);
   });
 }
 
@@ -152,7 +176,7 @@ async function sessionAfterPaneDeath(t: TestContext, status: string) {
         return args[args.indexOf("-t") + 1] === "%1" ? "dead pane\n" : "other window\n";
       }
       if (args[0] !== "list-panes" || !deadTmuxName) return "";
-      return `${deadTmuxName}\t1\t${status}\t\t${root}\t123\t0\t%1\n${deadTmuxName}\t0\t\t\t${root}\t124\t0\t%2\n`;
+      return `${deadTmuxName}\t1\t${status}\t\t%1\t123\t0\t${root}\n${deadTmuxName}\t0\t\t\t%2\t124\t0\t${root}\n`;
     },
   });
   const session = store.spawnSession({ harnessId: "shell", cwd: root });

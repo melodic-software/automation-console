@@ -680,7 +680,7 @@ test("cold-resume enforces CapacityGuardPort pre-flight BEFORE killing an exited
       runTmux: (_sock, args) => {
         if (args[0] === "kill-session") killed.push(args.join(" "));
         if (args[0] === "list-panes" && deadTmuxName) {
-          return `${deadTmuxName}\t1\t1\t\t${tmpDir}\t123\t0\t%1\n`;
+          return `${deadTmuxName}\t1\t1\t\t%1\t123\t0\t${tmpDir}\n`;
         }
         return "";
       },
