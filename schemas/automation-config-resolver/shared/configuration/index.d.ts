@@ -1,5 +1,5 @@
 export { parseAdmissionConfig } from "./admission-parsers.ts";
-export { CAPABILITY_TIER_RANK, CAPABILITY_TIERS, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION, HARNESS_PROVIDER_MAP, normalizeCapabilityTier, PROVIDER_CREDENTIAL_ENV, resolveTierForAdapter, } from "./catalog.ts";
+export { CAPABILITY_TIER_RANK, CAPABILITY_TIERS, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION, HARNESS_PROVIDER_MAP, PROVIDER_CREDENTIAL_ENV, resolveTierForAdapter, } from "./catalog.ts";
 export { parseCodeqlChecksConfig, parsePrContractChecksConfig, } from "./codeql-pr-contract-parsers.ts";
 export { parseConventionsConfig } from "./conventions-parser.ts";
 export { CONFIG_DISCOVERY_PATHS, DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH, DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING, } from "./defaults.ts";
@@ -9,7 +9,7 @@ export { resolveStageGrants, type StageGrantResolution, } from "./grant-resolver
 export { type ConfigLoadResult, type ConfigSourceFormat, type LoadConfigInput, loadConfig, loadConfigStrict, parseAutomationConfig, } from "./loader.ts";
 export { parseChecksConfig, parsePipelineConfig, parseReviewersConfig, parseTelemetryConfig, } from "./pipeline-parsers.ts";
 export { DEFAULT_POLICY_CASCADE_CONFIG, DEFAULT_SEMANTIC_CLASSIFIER_CONFIG, parsePolicyCascadeConfig, parseSemanticClassifierConfig, resolveSemanticClassifierConfig, } from "./policy-cascade-parsers.ts";
-export { activeBreaker, validateStageEscalation, } from "./routing-policy.ts";
+export { activeBreaker } from "./routing-policy.ts";
 export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.ts";
 export { parseComputeSeam, parseDependabotSection, parseSecretsSeam, parseWorkTrackingSeam, } from "./seam-parsers.ts";
 export { parseSimplifyConfig } from "./simplify-parsers.ts";

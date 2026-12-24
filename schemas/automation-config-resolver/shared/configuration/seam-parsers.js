@@ -1,42 +1,72 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
-import { isPlainObject, readOptionalBoolean, readOptionalEnum, readOptionalString, readOptionalStringArray, } from "./validators.js";
-const SECRET_PROVIDERS = new Set([
+import { COMMAND_RULES, DEFAULT_THEN_APPLIES, describeFound, ENTRY_IN_USE, isPlainObject, NON_EMPTY_TEXT, readEnumValue, readOptionalBoolean, readOptionalEnumValue, readOptionalString, readOptionalStringArray, readRequiredText, readShapedText, rejectUnknownKeys, } from "./validators.js";
+const SECRETS_KEYS = new Set([
+    "provider",
+    "credentialModes",
+    "command",
+    "envMapping",
+]);
+const WORK_TRACKING_KEYS = new Set([
+    "provider",
+    "statusField",
+    "project",
+]);
+const COMPUTE_KEYS = new Set([
+    "agentRunner",
+    "controlRunner",
+    "tokenBrokerRunner",
+    "harnessRunners",
+]);
+const DEPENDABOT_KEYS = new Set([
+    "autoTierEnabled",
+    "reviewOnlyDependencies",
+    "protectedPathPrefixes",
+]);
+const RUNNER_LABEL = {
+    pattern: /^[a-z0-9][a-z0-9._-]{0,63}$/u,
+    description: 'a runner label of at most 64 lower-case letters, digits, ".", "_" and "-" that starts with a letter or digit',
+};
+const SECRET_PROVIDERS = [
     "oidc-token-broker",
     "vault-exec",
     "custom-command",
     "env",
-]);
-const WORK_TRACKING_PROVIDERS = new Set(["github-issues", "linear", "jira", "azure-devops", "custom"]);
-const AUTH_MODES = new Set([
+];
+const WORK_TRACKING_PROVIDERS = [
+    "github-issues",
+    "linear",
+    "jira",
+    "azure-devops",
+    "custom",
+];
+const AUTH_MODES = [
     "oauth-secret",
     "local-session",
     "metered-api-key",
     "self-hosted-none",
-]);
-export function readStringMap(raw, fallback, path, rejections) {
+];
+const AUTH_MODE_SPEC = {
+    allowed: AUTH_MODES,
+    label: "credential mode",
+    notAFix: ENTRY_IN_USE,
+};
+export function readStringMap(raw, fallback, path, rejections, shape = NON_EMPTY_TEXT) {
     if (raw === undefined) {
         return fallback;
     }
     if (!isPlainObject(raw)) {
         rejections.push({
             path,
-            message: "Expected string map",
+            message: `Expected names with their texts, found ${describeFound(raw)}. Fix: write it as {"name": "text"}. Not a fix: ${DEFAULT_THEN_APPLIES}`,
             code: "invalid-object",
         });
         return fallback;
     }
     const map = {};
     for (const [key, val] of Object.entries(raw)) {
-        if (typeof val === "string") {
-            map[key] = val;
-        }
-        else {
-            rejections.push({
-                path: `${path}.${key}`,
-                message: "Expected string",
-                code: "invalid-string",
-            });
-        }
+        const text = readRequiredText(val, `${path}.${key}`, shape, ENTRY_IN_USE, rejections);
+        if (text !== undefined)
+            map[key] = text;
     }
     return map;
 }
@@ -53,22 +83,16 @@ export function parseSecretsSeam(raw, rejections) {
         });
         return defaults;
     }
-    const provider = readOptionalEnum(raw, "provider", "secrets", { allowed: SECRET_PROVIDERS, message: "Unknown secrets provider" }, rejections) ?? defaults.provider;
+    rejectUnknownKeys(raw, SECRETS_KEYS, "secrets", rejections, "secrets property");
+    const provider = readOptionalEnumValue(raw.provider, "secrets.provider", { allowed: SECRET_PROVIDERS, label: "secrets provider", notAFix: DEFAULT_THEN_APPLIES }, rejections) ?? defaults.provider;
     const credentialModes = {
         ...defaults.credentialModes,
     };
     if (isPlainObject(raw.credentialModes)) {
         for (const [key, value] of Object.entries(raw.credentialModes)) {
-            if (typeof value === "string" && AUTH_MODES.has(value)) {
-                credentialModes[key] = value;
-            }
-            else {
-                rejections.push({
-                    path: `secrets.credentialModes.${key}`,
-                    message: "Invalid AuthMode",
-                    code: "invalid-enum",
-                });
-            }
+            const mode = readEnumValue(value, `secrets.credentialModes.${key}`, AUTH_MODE_SPEC, rejections);
+            if (mode !== undefined)
+                credentialModes[key] = mode;
         }
     }
     else if (raw.credentialModes !== undefined) {
@@ -78,7 +102,7 @@ export function parseSecretsSeam(raw, rejections) {
             code: "invalid-object",
         });
     }
-    const command = readOptionalStringArray(raw, "command", "secrets", rejections);
+    const command = readOptionalStringArray(raw, "command", "secrets", rejections, COMMAND_RULES);
     const envMapping = readStringMap(raw.envMapping, defaults.envMapping, "secrets.envMapping", rejections);
     return {
         provider,
@@ -100,9 +124,11 @@ export function parseWorkTrackingSeam(raw, rejections) {
         });
         return defaults;
     }
-    const provider = readOptionalEnum(raw, "provider", "workTracking", {
+    rejectUnknownKeys(raw, WORK_TRACKING_KEYS, "workTracking", rejections, "workTracking property");
+    const provider = readOptionalEnumValue(raw.provider, "workTracking.provider", {
         allowed: WORK_TRACKING_PROVIDERS,
-        message: "Unknown workTracking provider",
+        label: "work tracking provider",
+        notAFix: DEFAULT_THEN_APPLIES,
     }, rejections) ?? defaults.provider;
     const statusField = readOptionalString(raw, "statusField", "workTracking", rejections) ?? defaults.statusField;
     const project = readOptionalString(raw, "project", "workTracking", rejections);
@@ -125,12 +151,13 @@ export function parseComputeSeam(raw, rejections) {
         });
         return defaults;
     }
+    rejectUnknownKeys(raw, COMPUTE_KEYS, "compute", rejections, "compute property");
+    const readRunner = (key) => readShapedText(raw[key], `compute.${key}`, RUNNER_LABEL, rejections) ?? defaults[key];
     return {
-        agentRunner: readOptionalString(raw, "agentRunner", "compute", rejections) ?? defaults.agentRunner,
-        controlRunner: readOptionalString(raw, "controlRunner", "compute", rejections) ?? defaults.controlRunner,
-        tokenBrokerRunner: readOptionalString(raw, "tokenBrokerRunner", "compute", rejections) ??
-            defaults.tokenBrokerRunner,
-        harnessRunners: readStringMap(raw.harnessRunners, defaults.harnessRunners, "compute.harnessRunners", rejections),
+        agentRunner: readRunner("agentRunner"),
+        controlRunner: readRunner("controlRunner"),
+        tokenBrokerRunner: readRunner("tokenBrokerRunner"),
+        harnessRunners: readStringMap(raw.harnessRunners, defaults.harnessRunners, "compute.harnessRunners", rejections, RUNNER_LABEL),
     };
 }
 export function parseDependabotSection(raw, rejections) {
@@ -146,6 +173,7 @@ export function parseDependabotSection(raw, rejections) {
         });
         return defaults;
     }
+    rejectUnknownKeys(raw, DEPENDABOT_KEYS, "dependabot", rejections, "dependabot property");
     return {
         autoTierEnabled: readOptionalBoolean(raw, "autoTierEnabled", "dependabot", rejections) ??
             defaults.autoTierEnabled,

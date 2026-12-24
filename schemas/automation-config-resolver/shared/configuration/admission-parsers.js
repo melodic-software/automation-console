@@ -1,5 +1,12 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
-import { isPlainObject, readOptionalBoolean, readOptionalPositiveInt, readOptionalStringArray, } from "./validators.js";
+import { isPlainObject, readOptionalBoolean, readOptionalInteger, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
+const WORK_ADMISSION_KEYS = new Set([
+    "enabled",
+    "lowWater",
+    "highWater",
+    "bypassTags",
+    "scopeMemoryPaths",
+]);
 export function parseAdmissionConfig(raw, rejections) {
     const defaults = DEFAULT_AUTOMATION_CONFIG.workAdmission;
     if (raw === undefined) {
@@ -13,8 +20,11 @@ export function parseAdmissionConfig(raw, rejections) {
         });
         return defaults;
     }
-    const lowWater = readOptionalPositiveInt(raw, "lowWater", "workAdmission", rejections, 0) ?? defaults.lowWater;
-    const highWater = readOptionalPositiveInt(raw, "highWater", "workAdmission", rejections, 1) ?? defaults.highWater;
+    rejectUnknownKeys(raw, WORK_ADMISSION_KEYS, "workAdmission", rejections, "workAdmission property");
+    const lowWater = readOptionalInteger(raw, "lowWater", "workAdmission", rejections, { min: 0, max: 500 }) ??
+        defaults.lowWater;
+    const highWater = readOptionalInteger(raw, "highWater", "workAdmission", rejections, { min: 1, max: 1000 }) ??
+        defaults.highWater;
     if (highWater < lowWater) {
         rejections.push({
             path: "workAdmission.highWater",

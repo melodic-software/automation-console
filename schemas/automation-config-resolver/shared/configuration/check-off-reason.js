@@ -1,4 +1,4 @@
-import { isPlainObject } from "./validators.js";
+import { isPlainObject, readCheckSwitch } from "./validators.js";
 const REASON_PATTERN = /^(?:outside-limit|false-positive|owner-keep): \S.*https?:\/\/\S/u;
 export function parseCheckOffReason(raw, path, rejections) {
     const { enabled, reason } = raw;
@@ -22,16 +22,8 @@ export function parseCheckOffReason(raw, path, rejections) {
     return undefined;
 }
 export function parseCheckSwitch(value, path, rejections) {
-    if (typeof value === "boolean")
-        return value;
-    if (!isPlainObject(value)) {
-        rejections.push({
-            path,
-            message: "Expected boolean value",
-            code: "invalid-boolean",
-        });
-        return undefined;
-    }
+    if (!isPlainObject(value))
+        return readCheckSwitch(value, path, rejections);
     const isComplete = value.reason !== undefined &&
         Object.keys(value).every((key) => key === "enabled" || key === "reason");
     if (!isComplete) {
@@ -42,7 +34,5 @@ export function parseCheckSwitch(value, path, rejections) {
         });
         return undefined;
     }
-    return parseCheckOffReason(value, path, rejections) === undefined
-        ? undefined
-        : false;
+    return parseCheckOffReason(value, path, rejections) === undefined ? undefined : false;
 }

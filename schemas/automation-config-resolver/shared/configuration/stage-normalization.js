@@ -1,4 +1,4 @@
-import { STAGE_IDS } from "../kernel/index.js";
+import { compareCodeUnits, STAGE_IDS } from "../kernel/index.js";
 import { closestName } from "./closest-name.js";
 import { DEFAULT_STAGE_ROUTING } from "./defaults.js";
 import { DEFAULT_THEN_APPLIES, readOptionalBoolean, readOptionalEnumValue, unknownKeyMessage, } from "./validators.js";
@@ -16,7 +16,7 @@ export const ACCEPTED_STAGE_NAMES = new Set([
 ]);
 const CANONICAL_STAGE_NAMES = [...ACCEPTED_STAGE_NAMES]
     .filter((name) => normalizeStageKey(name) === name)
-    .sort();
+    .sort(compareCodeUnits);
 function stageNameHint(name) {
     const closest = closestName(name, CANONICAL_STAGE_NAMES);
     return closest === undefined

@@ -1,5 +1,16 @@
 import { parseCheckOffReason } from "./check-off-reason.js";
-import { ConfigValidationError, isPlainObject, readOptionalBoolean, readOptionalEnum, STATIC_ANALYSIS_MODES, } from "./validators.js";
+import { ConfigValidationError, DEFAULT_THEN_APPLIES, isPlainObject, readCheckSwitch, readOptionalBoolean, readOptionalEnumValue, rejectUnknownKeys, STATIC_ANALYSIS_MODES, } from "./validators.js";
+const STATIC_ANALYSIS_KEYS = new Set([
+    "mode",
+    "tools",
+]);
+const TOOL_KEYS = new Set([
+    "enabled",
+    "reason",
+    "mode",
+    "includePlugins",
+    "exclude",
+]);
 const STATIC_ANALYSIS_TOOL_IDS = new Set([
     "osv-scanner",
     "biome",
@@ -68,9 +79,10 @@ function parseToolExclusions(toolId, raw, path, rejections) {
     return undefined;
 }
 function parseStaticAnalysisMode(raw, path, rejections) {
-    return readOptionalEnum(raw, "mode", path, {
+    return readOptionalEnumValue(raw.mode, `${path}.mode`, {
         allowed: STATIC_ANALYSIS_MODES,
-        message: "Expected staticAnalysis mode to be auto, enforcing, or advisory",
+        label: "static analysis mode",
+        notAFix: DEFAULT_THEN_APPLIES,
     }, rejections);
 }
 function parseStaticAnalysisToolEntry(toolId, raw, path, rejections) {
@@ -82,7 +94,10 @@ function parseStaticAnalysisToolEntry(toolId, raw, path, rejections) {
         });
         return undefined;
     }
-    const enabled = readOptionalBoolean(raw, "enabled", path, rejections);
+    rejectUnknownKeys(raw, TOOL_KEYS, path, rejections, "static analysis setting");
+    const enabled = raw.enabled === undefined
+        ? undefined
+        : readCheckSwitch(raw.enabled, `${path}.enabled`, rejections);
     const reason = parseCheckOffReason(raw, path, rejections);
     const mode = parseStaticAnalysisMode(raw, path, rejections);
     const includePlugins = readOptionalBoolean(raw, "includePlugins", path, rejections);
@@ -134,6 +149,7 @@ export function parseStaticAnalysisChecksConfig(raw, rejections) {
         });
         return undefined;
     }
+    rejectUnknownKeys(raw, STATIC_ANALYSIS_KEYS, "checks.staticAnalysis", rejections, "staticAnalysis property");
     const mode = parseStaticAnalysisMode(raw, "checks.staticAnalysis", rejections);
     const tools = parseStaticAnalysisToolsMap(raw.tools, rejections);
     return {

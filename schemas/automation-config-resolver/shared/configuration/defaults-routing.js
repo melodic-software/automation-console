@@ -1,4 +1,9 @@
-export const DEFAULT_PR_PIPELINE_STAGE_ORDER = Object.freeze(["code-review", "security-review", "spec-verify", "external-reviewers"]);
+export const DEFAULT_PR_PIPELINE_STAGE_ORDER = Object.freeze([
+    "code-review",
+    "security-review",
+    "spec-verify",
+    "external-reviewers",
+]);
 const DEFAULT_TRIAGE_EXECUTION = Object.freeze({
     enabled: true,
     profile: Object.freeze({ capabilityTier: "balanced" }),

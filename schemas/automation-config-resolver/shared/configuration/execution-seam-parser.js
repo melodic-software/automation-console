@@ -1,9 +1,59 @@
-import { HARNESS_SET } from "./catalog.js";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
 import { readStringMap } from "./seam-parsers.js";
 import { acceptedStageEntries, buildCanonicalExecutionStages, normalizeStageKey, } from "./stage-normalization.js";
-import { parseSingleExecutionStage } from "./stage-parsers.js";
-import { isPlainObject, readOptionalEnum, readOptionalString, readOptionalStringArray, } from "./validators.js";
+import { HARNESS_SPEC, parseSingleExecutionStage } from "./stage-parsers.js";
+import { isAddress, isPlainObject, KEBAB_CASE, readEnumList, readEnumValue, readOptionalEnumValue, readOptionalString, readOptionalStringArray, readRequiredText, rejectUnknownKeys, } from "./validators.js";
+const EXECUTION_KEYS = new Set([
+    "defaultHarness",
+    "harnesses",
+    "mcpServers",
+    "stages",
+    "stageOverrides",
+    "promptOverrides",
+]);
+const MCP_SERVER_KEYS = new Set([
+    "name",
+    "transport",
+    "command",
+    "args",
+    "url",
+    "envSecretRefs",
+    "allowedStages",
+]);
+const EVERY_SERVER_NEEDS_ONE = "deleting it, because every server needs one";
+const TRANSPORT_SPEC = {
+    allowed: ["stdio", "http", "sse"],
+    label: "transport",
+    notAFix: EVERY_SERVER_NEEDS_ONE,
+};
+const SECRET_NAME = {
+    pattern: /^[A-Z][A-Z0-9_]*$/u,
+    description: 'a secret name in upper-case letters, digits and "_"',
+};
+function readServerArguments(value, path, rejections) {
+    if (value === undefined)
+        return undefined;
+    if (Array.isArray(value) && value.every((item) => typeof item === "string"))
+        return value;
+    rejections.push({
+        path,
+        message: "Expected a list of texts. Fix: write each argument as text inside one pair of square brackets. Not a fix: all arguments in one text",
+        code: "invalid-string-array",
+    });
+    return undefined;
+}
+function readServerUrl(value, path, rejections) {
+    if (value === undefined)
+        return undefined;
+    if (isAddress(value))
+        return value;
+    rejections.push({
+        path,
+        message: "Expected a full address. Fix: write it with its scheme, such as https://example.com/mcp. Not a fix: only the host name",
+        code: "invalid-url",
+    });
+    return undefined;
+}
 function parseMcpServerList(raw, rejections) {
     if (raw === undefined) {
         return DEFAULT_AUTOMATION_CONFIG.execution.mcpServers;
@@ -28,27 +78,21 @@ function parseMcpServerList(raw, rejections) {
             });
             continue;
         }
-        const name = readOptionalString(item, "name", path, rejections);
-        const transportRaw = readOptionalString(item, "transport", path, rejections);
-        if (name === undefined ||
-            (transportRaw !== "stdio" &&
-                transportRaw !== "http" &&
-                transportRaw !== "sse")) {
-            rejections.push({
-                path,
-                message: 'MCP server requires name and transport ("stdio"|"http"|"sse")',
-                code: "invalid-mcp-server",
-            });
+        rejectUnknownKeys(item, MCP_SERVER_KEYS, path, rejections, "MCP server property");
+        const name = readRequiredText(item.name, `${path}.name`, KEBAB_CASE, EVERY_SERVER_NEEDS_ONE, rejections);
+        const transport = readEnumValue(item.transport, `${path}.transport`, TRANSPORT_SPEC, rejections);
+        if (name === undefined || transport === undefined)
             continue;
-        }
         const command = readOptionalString(item, "command", path, rejections);
-        const args = readOptionalStringArray(item, "args", path, rejections);
-        const url = readOptionalString(item, "url", path, rejections);
-        const envSecretRefs = readOptionalStringArray(item, "envSecretRefs", path, rejections);
+        const args = readServerArguments(item.args, `${path}.args`, rejections);
+        const url = readServerUrl(item.url, `${path}.url`, rejections);
+        const envSecretRefs = readOptionalStringArray(item, "envSecretRefs", path, rejections, {
+            item: SECRET_NAME,
+        });
         const allowedStages = readOptionalStringArray(item, "allowedStages", path, rejections);
         result.push({
             name,
-            transport: transportRaw,
+            transport,
             ...(command === undefined ? {} : { command }),
             ...(args === undefined ? {} : { args }),
             ...(url === undefined ? {} : { url }),
@@ -59,7 +103,15 @@ function parseMcpServerList(raw, rejections) {
     return result;
 }
 function applyStageMap(rawMap, path, stages, rejections) {
+    if (rawMap === undefined) {
+        return;
+    }
     if (!isPlainObject(rawMap)) {
+        rejections.push({
+            path,
+            message: `Expected ${path} to be an object`,
+            code: "invalid-object",
+        });
         return;
     }
     for (const [stageId, value] of acceptedStageEntries(rawMap, path, rejections)) {
@@ -80,28 +132,12 @@ export function parseExecutionSeam(raw, rejections) {
         });
         return defaults;
     }
-    const defaultHarness = readOptionalEnum(raw, "defaultHarness", "execution", { allowed: HARNESS_SET, message: "Unknown harness id" }, rejections) ?? defaults.defaultHarness;
-    const harnessesRaw = readOptionalStringArray(raw, "harnesses", "execution", rejections);
-    const isHarnessId = (id) => HARNESS_SET.has(id);
-    for (const id of harnessesRaw?.filter((h) => !isHarnessId(h)) ?? []) {
-        rejections.push({
-            path: "execution.harnesses",
-            message: `Unknown harness id "${id}"`,
-            code: "invalid-enum",
-        });
-    }
-    const harnesses = harnessesRaw?.filter(isHarnessId) ?? defaults.harnesses;
+    rejectUnknownKeys(raw, EXECUTION_KEYS, "execution", rejections, "execution property");
+    const defaultHarness = readOptionalEnumValue(raw.defaultHarness, "execution.defaultHarness", HARNESS_SPEC, rejections) ?? defaults.defaultHarness;
+    const harnesses = readEnumList(raw.harnesses, "execution.harnesses", HARNESS_SPEC, rejections) ??
+        defaults.harnesses;
     const stages = buildCanonicalExecutionStages(defaults.stages);
-    if (raw.stageOverrides !== undefined && !isPlainObject(raw.stageOverrides)) {
-        rejections.push({
-            path: "execution.stageOverrides",
-            message: "Expected execution.stageOverrides to be an object",
-            code: "invalid-object",
-        });
-    }
-    else {
-        applyStageMap(raw.stageOverrides, "execution.stageOverrides", stages, rejections);
-    }
+    applyStageMap(raw.stageOverrides, "execution.stageOverrides", stages, rejections);
     applyStageMap(raw.stages, "execution.stages", stages, rejections);
     const promptOverrides = readStringMap(raw.promptOverrides, defaults.promptOverrides, "execution.promptOverrides", rejections);
     return {

@@ -9,12 +9,11 @@ import { parseComputeSeam, parseDependabotSection, parseSecretsSeam, parseWorkTr
 import { parseSimplifyConfig } from "./simplify-parsers.js";
 import { parseStageConfigurations } from "./stage-parsers.js";
 import { resolveEffectiveSwitches } from "./switches.js";
-import { ConfigValidationError, isPlainObject, requireSchemaVersion, validateRawRootObject, } from "./validators.js";
+import { ConfigValidationError, isAddress, isPlainObject, requireSchemaVersion, unknownKeyMessage, validateRawRootObject, } from "./validators.js";
 import { parseImplementationConfig, parseInvestigationConfig } from "./work-parsers.js";
 const KNOWN_TOP_LEVEL_KEYS = new Set([
     "$schema",
     "schemaVersion",
-    "policy",
     "secrets",
     "workTracking",
     "compute",
@@ -49,12 +48,21 @@ function collectVendorExtensions(rawObj, rejections) {
         if (!KNOWN_TOP_LEVEL_KEYS.has(key)) {
             rejections.push({
                 path: key,
-                message: `Unknown top-level key "${key}" (prefix vendor extensions with "x-")`,
+                message: unknownKeyMessage("top-level key", key, 'a key that starts with "x-" sets nothing'),
                 code: "unknown-top-level-key",
             });
         }
     }
     return extensions;
+}
+function checkSchemaAddress(value, rejections) {
+    if (value === undefined || isAddress(value))
+        return;
+    rejections.push({
+        path: "$schema",
+        message: "Expected the address of the schema. Fix: copy the $schema line of automation.json in melodic-software/ci-workflows. Not a fix: a path in this repository",
+        code: "invalid-url",
+    });
 }
 function decodeRawInput(input, rejections) {
     if (typeof input === "string") {
@@ -95,6 +103,7 @@ export function parseAutomationConfig(input = {
         return { ok: false, rejections, warnings, sourceFormat };
     }
     const root = decoded.raw;
+    checkSchemaAddress(root.$schema, rejections);
     requireSchemaVersion(root.schemaVersion, rejections);
     const checks = parseChecksConfig(root.checks, rejections);
     const reviewers = parseReviewersConfig(root.reviewers, rejections);

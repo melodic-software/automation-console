@@ -105,13 +105,7 @@ export const CAPABILITY_METADATA = Object.freeze({
         workType: "review",
         defaultCapabilityTier: "balanced",
         defaultAutonomyTier: 1,
-        allowedEffects: [
-            "read-only",
-            "comment",
-            "label",
-            "issue-write",
-            "pull-request-write",
-        ],
+        allowedEffects: ["read-only", "comment", "label", "issue-write", "pull-request-write"],
         usesAgentInference: true,
         requiresSplitRunners: true,
     }),
@@ -131,13 +125,7 @@ export const CAPABILITY_METADATA = Object.freeze({
         workType: "coding",
         defaultCapabilityTier: "balanced",
         defaultAutonomyTier: 1,
-        allowedEffects: [
-            "read-only",
-            "comment",
-            "label",
-            "branch-push",
-            "pull-request-write",
-        ],
+        allowedEffects: ["read-only", "comment", "label", "branch-push", "pull-request-write"],
         usesAgentInference: true,
         requiresSplitRunners: true,
     }),
@@ -167,12 +155,7 @@ export const CAPABILITY_METADATA = Object.freeze({
         workType: "simplification",
         defaultCapabilityTier: "balanced",
         defaultAutonomyTier: 1,
-        allowedEffects: [
-            "read-only",
-            "comment",
-            "branch-push",
-            "pull-request-write",
-        ],
+        allowedEffects: ["read-only", "comment", "branch-push", "pull-request-write"],
         usesAgentInference: true,
         requiresSplitRunners: true,
     }),
@@ -182,12 +165,7 @@ export const CAPABILITY_METADATA = Object.freeze({
         workType: "tidying",
         defaultCapabilityTier: "balanced",
         defaultAutonomyTier: 1,
-        allowedEffects: [
-            "read-only",
-            "comment",
-            "branch-push",
-            "pull-request-write",
-        ],
+        allowedEffects: ["read-only", "comment", "branch-push", "pull-request-write"],
         usesAgentInference: true,
         requiresSplitRunners: true,
     }),
@@ -268,9 +246,7 @@ export function inferWorkTypeForStage(stageOrCapability, explicitWorkType, fallb
 export function getCapabilityMetadata(id) {
     return CAPABILITY_METADATA[id];
 }
-const READ_ONLY_EFFECTS = Object.freeze([
-    "read-only",
-]);
+const READ_ONLY_EFFECTS = Object.freeze(["read-only"]);
 const STAGE_AGENT_EFFECTS = Object.freeze({
     "code-review": READ_ONLY_EFFECTS,
     "security-review": READ_ONLY_EFFECTS,

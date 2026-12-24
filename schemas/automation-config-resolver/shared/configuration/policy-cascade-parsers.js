@@ -1,4 +1,4 @@
-import { isPlainObject, readOptionalBoolean, readOptionalString, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
+import { DEFAULT_THEN_APPLIES, isPlainObject, readOptionalBoolean, readOptionalEnumValue, readOptionalString, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
 const POLICY_CASCADE_KNOWN_KEYS = new Set([
     "enabled",
     "orgDefaultsPath",
@@ -14,7 +14,11 @@ const SEMANTIC_CLASSIFIER_KNOWN_KEYS = new Set([
     "confidenceThreshold",
     "allowScopeDeltaCarryForward",
 ]);
-const SEMANTIC_CLASSIFIER_MODES = new Set(["off", "advisory", "enforcing"]);
+const SEMANTIC_CLASSIFIER_MODES = [
+    "off",
+    "advisory",
+    "enforcing",
+];
 export const DEFAULT_POLICY_CASCADE_CONFIG = Object.freeze({
     enabled: true,
     orgDefaultsPath: "standards/review/policy-defaults.md",
@@ -89,20 +93,11 @@ export function parseSemanticClassifierConfig(raw, pathPrefix, rejections, base)
     }
     rejectUnknownKeys(raw, SEMANTIC_CLASSIFIER_KNOWN_KEYS, scPath, rejections);
     const fallback = base ?? DEFAULT_SEMANTIC_CLASSIFIER_CONFIG;
-    const rawMode = readOptionalString(raw, "mode", scPath, rejections);
-    let mode = fallback.mode;
-    if (rawMode !== undefined) {
-        if (SEMANTIC_CLASSIFIER_MODES.has(rawMode)) {
-            mode = rawMode;
-        }
-        else {
-            rejections.push({
-                path: `${scPath}.mode`,
-                message: `Invalid semanticClassifier mode "${rawMode}"`,
-                code: "invalid-enum",
-            });
-        }
-    }
+    const mode = readOptionalEnumValue(raw.mode, `${scPath}.mode`, {
+        allowed: SEMANTIC_CLASSIFIER_MODES,
+        label: "semanticClassifier mode",
+        notAFix: DEFAULT_THEN_APPLIES,
+    }, rejections) ?? fallback.mode;
     const explicitEnabled = readOptionalBoolean(raw, "enabled", scPath, rejections);
     const enabled = explicitEnabled === undefined ? (mode === "off" ? false : fallback.enabled) : explicitEnabled;
     return Object.freeze({
