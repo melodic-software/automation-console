@@ -113,19 +113,15 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
     },
   };
 
-  await handleHilDispatchPost(
-    createFakePostReq(
-      {
-        repository: "acme/app",
-        workflow: "explore.yml",
-        ref: "main",
-        inputs: { "issue-number": "42" },
-      },
-      port,
-      csrfToken,
-    ),
-    ctx,
-  );
+  const post = (handler: typeof handleHilSignalPost, body: Record<string, unknown>) =>
+    handler(createFakePostReq(body, port, csrfToken), ctx);
+
+  await post(handleHilDispatchPost, {
+    repository: "acme/app",
+    workflow: "explore.yml",
+    ref: "main",
+    inputs: { "issue-number": "42" },
+  });
   assert.equal(responses[0]?.status, 202);
   const dispatchEv = responses[0]?.payload.event as {
     workItemRef?: { url?: string };
@@ -137,55 +133,34 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
     "https://acme.ghe.com/acme/app/actions/workflows/explore.yml",
   );
 
-  await handleHilSignalPost(
-    createFakePostReq(
-      {
-        repository: "acme/app",
-        targetKind: "pull_request",
-        targetNumber: 9,
-        action: "add-label",
-        label: "needs-human",
-      },
-      port,
-      csrfToken,
-    ),
-    ctx,
-  );
+  await post(handleHilSignalPost, {
+    repository: "acme/app",
+    targetKind: "pull_request",
+    targetNumber: 9,
+    action: "add-label",
+    label: "needs-human",
+  });
   assert.equal(responses[1]?.status, 200);
   const labelEv = responses[1]?.payload.event as { workItemRef?: { url?: string } };
   assert.equal(labelEv.workItemRef?.url, "https://acme.ghe.com/acme/app/pull/9");
 
-  await handleHilSignalPost(
-    createFakePostReq(
-      {
-        repository: "acme/app",
-        targetKind: "pull_request",
-        targetNumber: 9,
-        action: "remove-label",
-        label: "needs-human",
-      },
-      port,
-      csrfToken,
-    ),
-    ctx,
-  );
+  await post(handleHilSignalPost, {
+    repository: "acme/app",
+    targetKind: "pull_request",
+    targetNumber: 9,
+    action: "remove-label",
+    label: "needs-human",
+  });
   assert.equal(responses[2]?.status, 200);
 
-  await handleHilSignalPost(
-    createFakePostReq(
-      {
-        repository: "acme/app",
-        targetKind: "issue",
-        targetNumber: 42,
-        action: "set-field",
-        field: "Work status",
-        value: "agent-ready",
-      },
-      port,
-      csrfToken,
-    ),
-    ctx,
-  );
+  await post(handleHilSignalPost, {
+    repository: "acme/app",
+    targetKind: "issue",
+    targetNumber: 42,
+    action: "set-field",
+    field: "Work status",
+    value: "agent-ready",
+  });
   assert.equal(responses[3]?.status, 200);
 
   assert.equal(ghCliInvoked, false);

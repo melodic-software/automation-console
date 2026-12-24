@@ -89,6 +89,41 @@ function startHilTestServer(
   });
 }
 
+function postHil(
+  srv: { readonly url: string },
+  route: "dispatch" | "signal",
+  token: string,
+  body: unknown,
+): Promise<Response> {
+  return fetch(`${srv.url}/api/hil/${route}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-console-token": token,
+      origin: srv.url,
+      "sec-fetch-site": "same-origin",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+const FIELD_LOOKUP_STDOUT = JSON.stringify({
+  data: {
+    repository: {
+      issue: { id: "I_kwDO123" },
+      issueFields: {
+        nodes: [
+          {
+            id: "IF_ws1",
+            name: "Work status",
+            options: [{ id: "OPT_ready", name: "agent-ready" }],
+          },
+        ],
+      },
+    },
+  },
+});
+
 test("loopback security supports 127.0.0.1 and ::1 exclusively and validates Host headers", () => {
   assert.doesNotThrow(() => assertLoopbackHost("127.0.0.1"));
   assert.doesNotThrow(() => assertLoopbackHost("::1"));
@@ -181,7 +216,6 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
       body: JSON.stringify({ repository: "acme/web", workflow: "explore.yml" }),
     });
     assert.equal(noToken.status, 403);
-    assert.equal((await post({ "x-console-token": "wrong" }, {})).status, 403);
     assert.equal(
       (
         await post(
@@ -202,8 +236,9 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
     );
 
     const refusal = async (headers: Record<string, string>, body: unknown) => {
-      const { code, error } = await (await post(headers, body)).json();
-      return [code, error];
+      const res = await post(headers, body);
+      const { code, error } = await res.json();
+      return [res.status, code, error];
     };
     const noTokenBody = await noToken.json();
     assert.deepEqual(
@@ -211,15 +246,17 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
       ["FORBIDDEN_CSRF", "Forbidden (missing or invalid CSRF token)"],
     );
     assert.deepEqual(await refusal({ "x-console-token": "wrong" }, {}), [
+      403,
       "FORBIDDEN_CSRF",
       "Forbidden (invalid CSRF token)",
     ]);
     assert.deepEqual(await refusal({ origin: "http://attacker.example" }, {}), [
+      403,
       "FORBIDDEN_ORIGIN",
       "Forbidden (cross-origin request)",
     ]);
-    assert.equal((await post({}, { pad: "x".repeat(9000) })).status, 413);
     assert.deepEqual(await refusal({}, { pad: "x".repeat(9000) }), [
+      413,
       "PAYLOAD_TOO_LARGE",
       "Payload Too Large",
     ]);
@@ -345,78 +382,24 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
   });
   try {
     const session = await (await fetch(`${srv.url}/api/session`)).json();
-    const postSignal = (body: unknown, token = session.csrfToken) =>
-      fetch(`${srv.url}/api/hil/signal`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-console-token": token,
-          origin: srv.url,
-          "sec-fetch-site": "same-origin",
-        },
-        body: JSON.stringify(body),
+    const postSignal = (body: unknown) => postHil(srv, "signal", session.csrfToken, body);
+    const signalStatus = async (overrides: Record<string, unknown>) => {
+      const res = await postSignal({
+        repository: "acme/web",
+        targetKind: "issue",
+        targetNumber: 12,
+        action: "add-label",
+        label: "needs-exploration",
+        ...overrides,
       });
+      return res.status;
+    };
 
-    assert.equal(
-      (
-        await postSignal({
-          repository: "acme/web",
-          targetKind: "commit",
-          targetNumber: 1,
-          action: "add-label",
-          label: "needs-exploration",
-        })
-      ).status,
-      400,
-    );
-    assert.equal(
-      (
-        await postSignal({
-          repository: "acme/web",
-          targetKind: "issue",
-          targetNumber: 0,
-          action: "add-label",
-          label: "needs-exploration",
-        })
-      ).status,
-      400,
-    );
-    assert.equal(
-      (
-        await postSignal({
-          repository: "acme/web",
-          targetKind: "issue",
-          targetNumber: 12,
-          action: "delete-branch",
-          label: "needs-exploration",
-        })
-      ).status,
-      400,
-    );
-    assert.equal(
-      (
-        await postSignal({
-          repository: "acme/web",
-          targetKind: "issue",
-          targetNumber: 12,
-          action: "add-label",
-          label: "arbitrary-label",
-        })
-      ).status,
-      400,
-    );
-    assert.equal(
-      (
-        await postSignal({
-          repository: "acme/web",
-          targetKind: "issue",
-          targetNumber: 12,
-          action: "add-label",
-          label: "needs-owner-decision",
-        })
-      ).status,
-      400,
-    );
+    assert.equal(await signalStatus({ targetKind: "commit", targetNumber: 1 }), 400);
+    assert.equal(await signalStatus({ targetNumber: 0 }), 400);
+    assert.equal(await signalStatus({ action: "delete-branch" }), 400);
+    assert.equal(await signalStatus({ label: "arbitrary-label" }), 400);
+    assert.equal(await signalStatus({ label: "needs-owner-decision" }), 400);
     const agentReadyLabelRes = await postSignal({
       repository: "acme/web",
       targetKind: "issue",
@@ -429,18 +412,7 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
     assert.equal(agentReadyLabelJson.code, "BAD_REQUEST");
     assert.match(agentReadyLabelJson.hint ?? "", /set-field/u);
 
-    assert.equal(
-      (
-        await postSignal({
-          repository: "acme/web",
-          targetKind: "issue",
-          targetNumber: 12,
-          action: "add-label",
-          label: "needs-human",
-        })
-      ).status,
-      400,
-    );
+    assert.equal(await signalStatus({ label: "needs-human" }), 400);
 
     assert.ok(ALLOWED_HIL_LABELS.includes("do-not-merge"));
     const applyRes = await postSignal({
@@ -506,24 +478,7 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
   const execFileImpl: HilExecFileImpl = async (file, args) => {
     calls.push({ file, args });
     if (args.includes("graphql") && args.some((a) => a.includes("issueFields"))) {
-      return {
-        stdout: JSON.stringify({
-          data: {
-            repository: {
-              issue: { id: "I_kwDO123" },
-              issueFields: {
-                nodes: [
-                  {
-                    id: "IF_ws1",
-                    name: "Work status",
-                    options: [{ id: "OPT_ready", name: "agent-ready" }],
-                  },
-                ],
-              },
-            },
-          },
-        }),
-      };
+      return { stdout: FIELD_LOOKUP_STDOUT };
     }
     if (args.includes("graphql") && args.some((a) => a.includes("setIssueFieldValue"))) {
       return {
@@ -600,54 +555,31 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
     assert.ok(session.allowedWorkflowsByRepo["acme/web"].includes("on-issue-triage.yml"));
     for (const dangerousWf of ["deploy.yml", "publish-release.yml", "rotate-secrets.yml"]) {
       assert.equal(session.allowedWorkflowsByRepo["acme/web"].includes(dangerousWf), false);
-      const blockedRes = await fetch(`${srv.url}/api/hil/dispatch`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-console-token": session.csrfToken,
-          origin: srv.url,
-          "sec-fetch-site": "same-origin",
-        },
-        body: JSON.stringify({ repository: "acme/web", workflow: dangerousWf, ref: "main" }),
+      const blockedRes = await postHil(srv, "dispatch", session.csrfToken, {
+        repository: "acme/web",
+        workflow: dangerousWf,
+        ref: "main",
       });
       assert.equal(blockedRes.status, 400);
     }
     assert.ok(session.allowedIssueFields["Work status"].includes("agent-ready"));
 
-    const dispatchRes = await fetch(`${srv.url}/api/hil/dispatch`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-console-token": session.csrfToken,
-        origin: srv.url,
-        "sec-fetch-site": "same-origin",
-      },
-      body: JSON.stringify({
-        repository: "acme/web",
-        workflow: "on-pull-request-review.yml",
-        ref: "main",
-      }),
+    const dispatchRes = await postHil(srv, "dispatch", session.csrfToken, {
+      repository: "acme/web",
+      workflow: "on-pull-request-review.yml",
+      ref: "main",
     });
     assert.equal(dispatchRes.status, 202);
     const dispatchJson = await dispatchRes.json();
     assert.equal(dispatchJson.event.stage, "pr-pipeline");
 
-    const fieldRes = await fetch(`${srv.url}/api/hil/signal`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-console-token": session.csrfToken,
-        origin: srv.url,
-        "sec-fetch-site": "same-origin",
-      },
-      body: JSON.stringify({
-        repository: "acme/web",
-        targetKind: "issue",
-        targetNumber: 42,
-        action: "set-field",
-        field: "Work status",
-        value: "agent-ready",
-      }),
+    const fieldRes = await postHil(srv, "signal", session.csrfToken, {
+      repository: "acme/web",
+      targetKind: "issue",
+      targetNumber: 42,
+      action: "set-field",
+      field: "Work status",
+      value: "agent-ready",
     });
     assert.equal(fieldRes.status, 200);
     const gqlCalls = calls.filter((c) => c.args.includes("graphql"));
@@ -663,22 +595,13 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
     assert.equal(mutationArgs[mutationArgs.indexOf("optionId=OPT_ready") - 1], "-f");
 
     for (const protoField of ["toString", "constructor", "__proto__"]) {
-      const protoRes = await fetch(`${srv.url}/api/hil/signal`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-console-token": session.csrfToken,
-          origin: srv.url,
-          "sec-fetch-site": "same-origin",
-        },
-        body: JSON.stringify({
-          repository: "acme/web",
-          targetKind: "issue",
-          targetNumber: 42,
-          action: "set-field",
-          field: protoField,
-          value: "agent-ready",
-        }),
+      const protoRes = await postHil(srv, "signal", session.csrfToken, {
+        repository: "acme/web",
+        targetKind: "issue",
+        targetNumber: 42,
+        action: "set-field",
+        field: protoField,
+        value: "agent-ready",
       });
       assert.equal(protoRes.status, 400);
       const protoJson = await protoRes.json();
@@ -693,24 +616,7 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
     allowedLabels: ["custom-triage", { name: "needs-human", allowedTargets: ["pull_request"] }],
     execFileImpl: async (_file, args) => {
       if (args.some((a) => a.includes("issueFields"))) {
-        return {
-          stdout: JSON.stringify({
-            data: {
-              repository: {
-                issue: { id: "I_kwDO123" },
-                issueFields: {
-                  nodes: [
-                    {
-                      id: "IF_ws1",
-                      name: "Work status",
-                      options: [{ id: "OPT_ready", name: "agent-ready" }],
-                    },
-                  ],
-                },
-              },
-            },
-          }),
-        };
+        return { stdout: FIELD_LOOKUP_STDOUT };
       }
       return {
         stdout: JSON.stringify({ errors: [{ message: "Field mutation denied" }] }),
@@ -722,22 +628,13 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
     const customSession = await (await fetch(`${gqlErrSrv.url}/api/session`)).json();
     assert.deepEqual(customSession.allowedLabels, ["custom-triage", "needs-human"]);
 
-    const errFieldRes = await fetch(`${gqlErrSrv.url}/api/hil/signal`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-console-token": customSession.csrfToken,
-        origin: gqlErrSrv.url,
-        "sec-fetch-site": "same-origin",
-      },
-      body: JSON.stringify({
-        repository: "acme/web",
-        targetKind: "issue",
-        targetNumber: 42,
-        action: "set-field",
-        field: "Work status",
-        value: "agent-ready",
-      }),
+    const errFieldRes = await postHil(gqlErrSrv, "signal", customSession.csrfToken, {
+      repository: "acme/web",
+      targetKind: "issue",
+      targetNumber: 42,
+      action: "set-field",
+      field: "Work status",
+      value: "agent-ready",
     });
     assert.equal(errFieldRes.status, 502);
     const errFieldJson = await errFieldRes.json();
