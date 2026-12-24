@@ -31,8 +31,15 @@ export const AUTOMATION_SCHEMA_FILES = {
   "./ratchet-overrides.schema.json": ratchetOverridesSchema,
 };
 
-const isUnknownNestedKey = ({ kind, path }: SchemaViolation): boolean =>
-  kind === "unknown-key" && path.length > 1;
+const EXCLUSION_KEYS = Object.keys(automationSchema.$defs.staticAnalysisExclusion.properties);
+
+const isUnknownExclusionKey = ({ kind, path }: SchemaViolation): boolean =>
+  kind === "unknown-key" && path.at(-3) === "exclude";
+
+const isIgnorableNewerKey = (violation: SchemaViolation): boolean =>
+  violation.kind === "unknown-key" &&
+  violation.path.length > 1 &&
+  !isUnknownExclusionKey(violation);
 
 function readOwnValue(node: unknown, key: string | number): unknown {
   return typeof node === "object" && node !== null && Object.hasOwn(node, key)
@@ -69,6 +76,13 @@ const isWithin = (inner: string, outer: string): boolean =>
 
 function toRejection(violation: SchemaViolation, loaderAdvice: readonly Rejection[]): Rejection {
   const { kind, message } = violation;
+  if (isUnknownExclusionKey(violation)) {
+    return {
+      path: formatPath(violation.path),
+      message: `Unknown key "${violation.path.at(-1)}" in an exclude entry, which takes ${EXCLUSION_KEYS.join(", ")}. Fix: correct its spelling, delete it if it means none of these, or run schemas:sync in automation-console if ci-workflows already has it. Not a fix: deleting a misspelled "rule", because the entry then leaves out the files for every rule`,
+      code: kind,
+    };
+  }
   const judged = formatPath(
     kind === "broken-combination" ? violation.path.slice(0, -1) : violation.path,
   );
@@ -80,7 +94,7 @@ export function loadAutomationConfig(
   raw: unknown,
   sourcePath: string = DEFAULT_CONFIG_PATH,
 ): ResolvedAutomationConfig {
-  const newerKeys = findConfigViolations(raw).filter(isUnknownNestedKey);
+  const newerKeys = findConfigViolations(raw).filter(isIgnorableNewerKey);
   const known = omitKeys(
     raw,
     newerKeys.map(({ path }) => path),
