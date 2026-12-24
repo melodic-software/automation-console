@@ -10,7 +10,6 @@ import { renderDodBulletMeter } from "./dod-scorecard.ts";
 import { formatDurationMs } from "./formatters.ts";
 import { renderAutomationDashboardHtml } from "./html-renderer.ts";
 import { getIconInnerSvg, type IconName, renderIcon } from "./icons.ts";
-import { renderSpendHub } from "./measures.ts";
 import {
   renderBulletMeterSvg,
   renderCapacityMeterSvg,
@@ -18,7 +17,6 @@ import {
   renderProportionalBarSvg,
   renderUptimeStripSvg,
 } from "./micro-viz.ts";
-import { renderOverviewHub } from "./overview.ts";
 import { parseQuery } from "./query.ts";
 import { HUB_REGISTRY, HUB_LABELS as REGISTRY_HUB_LABELS } from "./registries.ts";
 import {
@@ -48,16 +46,15 @@ import {
   renderSubTabs,
   renderSwitch,
 } from "./ui-primitives.ts";
+import { renderHealthWasteView } from "./view-health-waste.ts";
+import { renderNeedsYouView } from "./view-needs-you.ts";
 
 test("icons.ts renders normalized 24x24 keyline SVGs with active accents and zero inline styles", () => {
   const allIcons: readonly IconName[] = [
-    "overview",
-    "pulls",
-    "repositories",
-    "live",
-    "delivery",
-    "spend",
-    "diagnostics",
+    "needs-you",
+    "incidents",
+    "health-waste",
+    "sessions",
     "menu",
     "close",
     "search",
@@ -68,6 +65,14 @@ test("icons.ts renders normalized 24x24 keyline SVGs with active accents and zer
     "arrow-right",
     "arrow-up-right",
     "chevron-right",
+    "dots",
+    "play",
+    "tag",
+    "radar",
+    "sun",
+    "copy",
+    "filter",
+    "refresh",
   ];
   for (const name of allIcons) {
     const svg = renderIcon(name, { size: 18, active: true, className: "nav-icon" });
@@ -80,10 +85,10 @@ test("icons.ts renders normalized 24x24 keyline SVGs with active accents and zer
     assert.doesNotMatch(svg, /\bstyle=/iu, name);
     assert.ok(getIconInnerSvg(name).length > 0, name);
   }
-  const activeOverview = renderIcon("overview", { active: true });
-  const idleOverview = renderIcon("overview", { active: false });
-  assert.notEqual(activeOverview, idleOverview);
-  assert.match(activeOverview, /fill-opacity=/u);
+  const activeNeeds = renderIcon("needs-you", { active: true });
+  const idleNeeds = renderIcon("needs-you", { active: false });
+  assert.notEqual(activeNeeds, idleNeeds);
+  assert.match(activeNeeds, /fill-opacity=/u);
 });
 
 test("ui-primitives.ts renders WAI-ARIA sub-tabs, badges, native switches, section headers, and SSOT HUB_LABELS", () => {
@@ -94,13 +99,13 @@ test("ui-primitives.ts renders WAI-ARIA sub-tabs, badges, native switches, secti
   }
 
   const q = parseQuery(new URLSearchParams("view=pulls&tab=alerts"));
-  const tabsHtml = renderSubTabs("pulls", "alerts", q, { pulls: 12, alerts: 3 });
+  const tabsHtml = renderSubTabs("incidents", "alerts", q, { pulls: 12, alerts: 3 });
   assert.match(tabsHtml, /^<nav class="tabs" aria-label="Section views">/u);
   assert.match(tabsHtml, /aria-current="page"/u);
   assert.match(tabsHtml, /<span class="tab-count">12<\/span>/u);
   assert.doesNotMatch(tabsHtml, /role="tablist"/u);
   assert.doesNotMatch(tabsHtml, /role="tab"/u);
-  assert.equal(renderSubTabs("overview", "", q), "");
+  assert.equal(renderSubTabs("needs-you", "", q), "");
 
   assert.equal(renderBadge("Info", "info"), '<span class="badge badge-info">Info</span>');
   assert.equal(renderBadge("Pass", "ok"), '<span class="badge badge-ok">Pass</span>');
@@ -555,9 +560,9 @@ test("UX polish: stage pipeline badge matches failure state, DoD details avoid d
   for (const item of vm.dodScorecard.items) {
     assert.doesNotMatch(item.detail, /\(target\b/iu, `${item.id} detail repeats target text`);
   }
-  const overviewHtml = renderOverviewHub(vm, parseQuery(new URLSearchParams("view=overview")), []);
-  assert.match(overviewHtml, /Observed <time datetime="2026-12-21T09:00:00Z"/u);
-  const spendViewHtml = renderSpendHub(vm, parseQuery(new URLSearchParams("view=spend")));
+  const needsHtml = renderNeedsYouView(vm, parseQuery(new URLSearchParams("view=needs-you")));
+  assert.match(needsHtml, /Observed <time datetime="2026-12-21T09:00:00Z"/u);
+  const spendViewHtml = renderHealthWasteView(vm, parseQuery(new URLSearchParams("view=spend")));
   assert.match(spendViewHtml, /Observed <time datetime="2026-12-21T09:00:00Z"/u);
 
   const spendHtml = renderSpendSummaryBento(

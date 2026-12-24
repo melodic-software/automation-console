@@ -182,7 +182,7 @@ async function submitHilRequest(path, payload, btnId) {
     }
     reportHilSuccess(data, payload);
   } catch (err) {
-    setFeedback(`HIL request failed: ${String(err)}`, "danger");
+    setFeedback(`Action request failed: ${String(err)}`, "danger");
   } finally {
     if (btn instanceof HTMLButtonElement) {
       btn.setAttribute("aria-busy", "false");
@@ -222,7 +222,7 @@ function hydrateHilControls() {
   const statusEl = byId("hil-session-status");
   if (statusEl) {
     statusEl.textContent = active
-      ? `HIL active (${sessionState.allowedRepositories.length} allowlisted)`
+      ? `Operator actions active (${sessionState.allowedRepositories.length} allowlisted)`
       : "Read-only mode (configure --hil-repo to enable actions)";
   }
   for (const fs of document.querySelectorAll("#hil-controls fieldset")) {

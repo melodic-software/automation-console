@@ -11,7 +11,7 @@ import { escapeHtml as esc, renderDodScorecardSection } from "./section-renderer
 import { renderSpendBadges, renderSpendSummaryBento } from "./spend-renderer.ts";
 import { resolveLifecycleStageId, type StageMetricsSummary } from "./stage-taxonomy.ts";
 import { renderSparklineSvg, renderStagePipelineBars } from "./svg-charts.ts";
-import { renderBadge, renderSubTabs } from "./ui-primitives.ts";
+import { renderBadge } from "./ui-primitives.ts";
 import { inScope, issueCount, shortName } from "./work.ts";
 
 function renderCostCell(
@@ -120,7 +120,7 @@ function activity(vm: Model, q: Query): Listing {
             Mode: config?.executionMode ?? "Not recorded",
             Reviewers: config?.configuredReviewers.join(", ") || "None",
           },
-          links: `<a class="action-link" href="${target(q, "diagnostics", { tab: "traces", q: id })}">Search traces</a>`,
+          links: `<a class="action-link" href="${target(q, "health-waste", { tab: "traces", q: id })}">Search traces</a>`,
         };
       }),
     };
@@ -154,7 +154,7 @@ function activity(vm: Model, q: Query): Listing {
         Average: duration(s.avgDurationMs),
         P90: duration(s.p90DurationMs),
       },
-      links: `<a class="action-link" href="${target(q, "diagnostics", { tab: "traces", q: s.id })}">Search traces</a>`,
+      links: `<a class="action-link" href="${target(q, "health-waste", { tab: "traces", q: s.id })}">Search traces</a>`,
     })),
   };
 }
@@ -228,7 +228,7 @@ function limits(vm: Model, q: Query): Listing {
         Runs: formatGroupedInt(item.count),
         "Cost (USD)": formatUsd(item.costUsd),
       },
-      links: `<a class="action-link" href="${target(q, "diagnostics", { tab: "traces", repo: id })}">View traces</a>`,
+      links: `<a class="action-link" href="${target(q, "health-waste", { tab: "traces", repo: id })}">View traces</a>`,
     })),
   };
 }
@@ -279,7 +279,7 @@ function workflows(vm: Model, q: Query): Listing {
         "Cache writes": formatGroupedInt(l.cacheCreationTokens),
         "Cost (USD)": formatUsd(l.costUsd),
       },
-      links: `<a class="action-link" href="${target(q, "diagnostics", { tab: "traces", q: l.lane })}">Search traces</a>`,
+      links: `<a class="action-link" href="${target(q, "health-waste", { tab: "traces", q: l.lane })}">Search traces</a>`,
     })),
   };
 }
@@ -308,30 +308,29 @@ function costBy(vm: Model, q: Query): Listing {
   };
 }
 
-export function renderDeliveryHub(vm: Model, q: Query): string {
+/** Render delivery targets, stage activity, KPI scorecard, or DevEx content inside Health & Waste. */
+export function renderDeliveryContent(vm: Model, q: Query): string {
   const activeTab =
     q.tab === "activity" || q.tab === "metrics" || q.tab === "devex" ? q.tab : "targets";
-  const spendStrip = `<div class="card between" data-section="spend-waste"><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)}</div><a class="btn btn-ghost btn-sm" href="${target(q, "spend", { tab: "workflows" })}">Spend &amp; waste <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`;
+  const spendStrip = `<div class="card between" data-section="spend-waste"><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)}</div><a class="btn btn-ghost btn-sm" href="${target(q, "health-waste", { tab: "workflows" })}">Spend &amp; waste <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`;
 
-  let body: string;
   if (activeTab === "activity") {
     const stageCards = vm.stages.map(renderStageDurationCard).join("");
-    body = `<div class="card stack-sm"><h2>Pipeline volume</h2>${renderStagePipelineBars(vm.stages)}</div><div class="stage-grid">${stageCards}</div>${renderListing(q, activity(vm, q))}${spendStrip}`;
-  } else if (activeTab === "metrics") {
-    body = q.repo
+    return `<div class="card stack-sm"><h2>Pipeline volume</h2>${renderStagePipelineBars(vm.stages)}</div><div class="stage-grid">${stageCards}</div>${renderListing(q, activity(vm, q))}${spendStrip}`;
+  }
+  if (activeTab === "metrics") {
+    return q.repo
       ? `${renderListing(q, repoMetrics(vm, q))}${spendStrip}`
       : `<div class="kpi-grid">${vm.kpiCards.map(renderKpiCard).join("")}</div>${spendStrip}`;
-  } else if (activeTab === "devex") {
-    body = `${renderDevExOuterLoopSection(vm, q.repo)}${spendStrip}`;
-  } else {
-    body = `${renderDodScorecardSection(vm.dodScorecard)}${spendStrip}`;
   }
-
-  const observed = renderTimeTag(vm.observedAt, "Not recorded");
-  return `<div class="section-head"><div><h1>Delivery &amp; Trends</h1><p class="muted">Delivery exit criteria, 7-stage lifecycle activity, empirical DevEx latency, and KPI trends · Observed ${observed}</p></div>${renderSubTabs("delivery", activeTab, q)}</div>${body}`;
+  if (activeTab === "devex") {
+    return `${renderDevExOuterLoopSection(vm, q.repo)}${spendStrip}`;
+  }
+  return `${renderDodScorecardSection(vm.dodScorecard)}${spendStrip}`;
 }
 
-export function renderSpendHub(vm: Model, q: Query): string {
+/** Render spend and waste attribution content inside Health & Waste. */
+export function renderSpendContent(vm: Model, q: Query): string {
   const activeTab =
     q.tab === "limits" || q.tab === "models" || q.tab === "credentials" ? q.tab : "workflows";
   const listing =
@@ -343,6 +342,5 @@ export function renderSpendHub(vm: Model, q: Query): string {
   const fleetNote = q.repo
     ? `<span class="badge badge-neutral">Fleet-wide spend · scope preserved (${esc(shortName(vm, q.repo))})</span>`
     : "";
-  const observed = renderTimeTag(vm.observedAt, "Not recorded");
-  return `<div class="section-head"><div><h1>Spend &amp; Waste</h1><p class="muted">Quota, metered vs OAuth spend, and workflow attribution · Observed ${observed}</p><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)} ${fleetNote}</div></div>${renderSubTabs("spend", activeTab, q)}</div><div data-section="spend-waste" class="stack-md">${renderSpendSummaryBento(vm.spendBreakdown, vm.wasteSummary)}${renderListing(q, listing)}</div>`;
+  return `<div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)} ${fleetNote}</div><div data-section="spend-waste" class="stack-md">${renderSpendSummaryBento(vm.spendBreakdown, vm.wasteSummary)}${renderListing(q, listing)}</div>`;
 }

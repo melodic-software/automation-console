@@ -1,10 +1,15 @@
-export type HubId =
-  "overview" | "pulls" | "repositories" | "delivery" | "spend" | "live" | "diagnostics";
+export type HubId = "needs-you" | "incidents" | "health-waste" | "sessions";
 
 export type AccentId = "emerald" | "cyan" | "violet" | "amber" | "slate";
+
 export type ThemeMode = "auto" | "dark" | "light";
+
 export type SignalMode = "semantic" | "monochrome";
+
 export type DensityMode = "compact" | "comfortable" | "spacious";
+
+export type LayoutMode = "grid" | "grouped";
+
 export type ToneKind = "ok" | "warn" | "danger" | "info" | "neutral";
 
 export interface DesignTokens {
@@ -66,6 +71,8 @@ export interface MonitorQuery {
   readonly q: string;
   readonly filter: string;
   readonly group: string;
+  readonly sort: string;
+  readonly layout: LayoutMode;
   readonly page: string;
   readonly size: string;
   readonly open: string;
@@ -87,28 +94,23 @@ interface BuildInfoSummary {
 export interface RenderExtras {
   readonly liveConsole?: boolean | undefined;
   readonly hilEnabled?: boolean | undefined;
+  readonly terminalDockEnabled?: boolean | undefined;
+  readonly hostId?: string | undefined;
   readonly csrfToken?: string | undefined;
   readonly fragmentOnly?: boolean | undefined;
   readonly stylesheetHref?: string | undefined;
+  readonly nowMs?: number | undefined;
   readonly build?: BuildInfoSummary | undefined;
 }
 
 export interface HubDefinition<TViewModel = unknown> {
   readonly id: HubId;
   readonly label: string;
-  readonly group: "workspace" | "operations" | "analytics" | "system";
+  readonly group: "primary";
+  readonly chordKey: string;
   readonly iconSvgPath: string;
   readonly fleetOnly?: boolean | undefined;
   readonly render: (vm: TViewModel, q: MonitorQuery, extras: RenderExtras) => string;
-}
-
-export interface WidgetDefinition<TViewModel = unknown> {
-  readonly id: string;
-  readonly title: string;
-  readonly description: string;
-  readonly defaultVisible: boolean;
-  readonly defaultOrder: number;
-  readonly render: (vm: TViewModel, q: MonitorQuery) => string;
 }
 
 export interface FilterPresetDefinition {

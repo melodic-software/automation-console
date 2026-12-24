@@ -1,6 +1,10 @@
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { shortName, sortedRepositoryNames } from "./evidence.ts";
+import { countActiveIncidents } from "./incidents-model.ts";
+import { renderInspectorSheet } from "./inspector-sheet.ts";
+import { countNeedsYouActionable } from "./needs-you-model.ts";
 import { parseQuery, type Query, target } from "./query.ts";
+import { computeSystemHealth, renderSystemStatusPopover } from "./rail-shell.ts";
 import { findHubDefinition } from "./registries.ts";
 import type { RenderExtras } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
@@ -53,9 +57,9 @@ function buildIncompleteWarning(vm: Model, q: Query): string {
       .map((r) => esc(shortName(vm, r)))
       .join(", ");
     const reason = esc(summarizePartialReasons(partial));
-    return `<p class="warning warning-partial">Partial data · ${names}${extra} (${reason}). <a href="${target(q, "diagnostics", { tab: "collection" })}">Inspect collection</a></p>`;
+    return `<p class="warning warning-partial">Partial data · ${names}${extra} (${reason}). <a href="${target(q, "health-waste", { tab: "collection" })}">Inspect collection</a></p>`;
   }
-  return `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${extra}. Counts may be partial or stale. <a href="${target(q, "diagnostics", { tab: "collection" })}">Inspect collection</a></p>`;
+  return `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${extra}. Counts may be partial or stale. <a href="${target(q, "health-waste", { tab: "collection" })}">Inspect collection</a></p>`;
 }
 
 function renderMainContent(
@@ -88,7 +92,18 @@ export function renderMonitorFragment(
   const q = parseQuery(params, vm.theme);
   const repos = sortedRepositoryNames(vm);
   const { hub, title, mainHtml } = renderMainContent(vm, q, repos, extras);
-  const html = `<!doctype html><html lang="en"><head><title>${esc(title)}</title></head><body><main id="main" tabindex="-1">${mainHtml}</main></body></html>`;
+  const inspectorHtml = renderInspectorSheet(vm, q);
+  const nyCount = countNeedsYouActionable(vm, q.repo);
+  const incCount = countActiveIncidents(vm, q.repo);
+  const healthRed = vm.snapshot.mainRedByRepo.some(
+    (r) => r.currentlyRed && (!q.repo || r.repository === q.repo),
+  );
+  const health = computeSystemHealth(vm, extras.nowMs);
+  const completedAt = vm.snapshot.collector?.completedAt ?? "";
+  const completedAttr = completedAt ? ` data-completed-at="${esc(completedAt)}"` : "";
+  const navData = `<div id="nav-badge-data" hidden data-nav-needs-you="${nyCount}" data-nav-incidents="${incCount}" data-nav-health-red="${healthRed ? "true" : "false"}" data-base-tone="${health.tone}"${completedAttr}></div>`;
+  const statusPopHtml = renderSystemStatusPopover(vm, q, extras);
+  const html = `<!doctype html><html lang="en"><head><title>${esc(title)}</title></head><body><main id="main" tabindex="-1">${mainHtml}</main>${inspectorHtml}${navData}${statusPopHtml}</body></html>`;
   return Object.freeze({ html, title, hub: hub.id, repo: q.repo });
 }
 

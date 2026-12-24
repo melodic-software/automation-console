@@ -221,13 +221,13 @@ export function isOverlayOpen(id) {
 }
 
 export function closeAllPopovers() {
-  for (const pop of document.querySelectorAll("[data-popover]")) {
+  for (const pop of document.querySelectorAll("[data-popover], #row-action-menu")) {
     if (pop instanceof HTMLElement && !pop.hidden) {
       if (isOverlayOpen(pop.id)) closeOverlay(pop.id, { restoreFocus: false });
       else pop.hidden = true;
     }
   }
-  for (const btn of document.querySelectorAll("[data-popover-trigger]")) {
+  for (const btn of document.querySelectorAll("[data-popover-trigger], [data-row-menu-trigger]")) {
     btn.setAttribute("aria-expanded", "false");
   }
 }
@@ -346,7 +346,8 @@ export function handleOverlayTriggerClick(target, ev) {
     }
     return true;
   }
-  if (!target.closest("[data-popover]")) closeAllPopovers();
+  if (!target.closest("[data-popover], #row-action-menu, [data-row-menu-trigger]"))
+    closeAllPopovers();
   if (target.closest("#mobile-nav-toggle")) {
     setMobileNavOpen(byId("topics")?.dataset.open !== "true");
     return true;

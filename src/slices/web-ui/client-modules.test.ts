@@ -234,7 +234,7 @@ test("prefs normalize stored and URL values and persist only allowed updates in 
     updatePref("size", "999");
     assert.equal(
       storage.get(key),
-      '{"theme":"auto","accent":"cyan","signals":"monochrome","density":"spacious","size":"50","hiddenWidgets":[],"widgetOrder":[],"savedPresets":[]}',
+      '{"theme":"auto","accent":"cyan","signals":"monochrome","density":"spacious","size":"50","savedPresets":[]}',
     );
   });
 });
@@ -289,7 +289,7 @@ test("the g chord arms one hub shortcut and then disarms", async () => {
     press("g");
     press("p");
     press("p");
-    assert.deepEqual(hrefs, ["/?view=pulls"]);
+    assert.deepEqual(hrefs, ["/?view=incidents&tab=pulls"]);
   });
 });
 
@@ -438,5 +438,287 @@ test("text typed in the search box just before another run opens does not filter
     for (const fire of [...timers.values()]) fire();
     assert.equal(search.value, "");
     assert.match(el("body").allText, /lines of \/api\/runs\/run-e/u);
+  });
+});
+
+test("syncRailBadges updates, adds, and removes rail badge counts and health dot on fragment swaps", async () => {
+  const { syncRailBadges } = await load("shortcuts.js");
+  await withFakePage(({ doc }) => {
+    const nyLink = new FakeNode("a");
+    const incLink = new FakeNode("a");
+    const existingIncBadge = Object.assign(new FakeNode("span"), {
+      className: "nav-count danger",
+      textContent: "5",
+    });
+    incLink.matches.set(".nav-count", [existingIncBadge]);
+    const healthLink = new FakeNode("a");
+    doc.matches.set('#topics a[data-hub="needs-you"]', [nyLink]);
+    doc.matches.set('#topics a[data-hub="incidents"]', [incLink]);
+    doc.matches.set('#topics a[data-hub="health-waste"]', [healthLink]);
+
+    const badgeData = new FakeNode("div");
+    badgeData.dataset = { navNeedsYou: "3", navIncidents: "0", navHealthRed: "true" };
+    syncRailBadges(badgeData);
+
+    assert.equal(nyLink.children.length, 1);
+    assert.equal(nyLink.children[0]?.textContent, "3");
+    assert.equal(existingIncBadge.isConnected, false, "zero count removes existing badge");
+    assert.equal(healthLink.children.length, 1);
+    assert.equal(healthLink.children[0]?.className, "nav-dot danger");
+
+    const dot = healthLink.children[0];
+    assert.ok(dot);
+    healthLink.matches.set(".nav-dot", [dot]);
+    badgeData.dataset = { navNeedsYou: "3", navIncidents: "0", navHealthRed: "false" };
+    syncRailBadges(badgeData);
+    assert.equal(dot.isConnected, false, "healthy main removes red dot");
+  });
+});
+
+test("syncSystemStatusFreshness degrades cached HTML when completedAt exceeds 15m and rail summary targets data-rail-summary", async () => {
+  const { syncSystemStatusFreshness } = await load("prefs.js");
+  const { navigateTo } = await load("navigation.js");
+  await withFakePage(async ({ doc, win, ids }) => {
+    (doc.documentElement as FakeNode).dataset.frozenNow = "2026-12-24T08:30:00Z";
+    const trigger = new FakeNode("button");
+    trigger.setAttribute("data-completed-at", "2026-12-24T08:00:00Z");
+    trigger.setAttribute("data-base-tone", "ok");
+    const dot = Object.assign(new FakeNode("span"), { className: "nav-dot ok" });
+    trigger.matches.set(".nav-dot", [dot]);
+    ids.set("system-status-trigger", trigger);
+    const freshEl = new FakeNode("span");
+    let warnToggled = false;
+    freshEl.classList = {
+      toggle: (...args: unknown[]) => {
+        warnToggled = Boolean(args[1]);
+        return warnToggled;
+      },
+      remove: () => void 0,
+      contains: () => false,
+    };
+    doc.matches.set("[data-freshness-el]", [freshEl]);
+
+    syncSystemStatusFreshness(doc);
+    assert.equal(dot.className, "nav-dot warn");
+    assert.equal(trigger.getAttribute("aria-label"), "System status: notice");
+    assert.equal(warnToggled, true);
+
+    const mainEl = new FakeNode("main");
+    ids.set("main", mainEl);
+    const popoverSmall = Object.assign(new FakeNode("small"), {
+      textContent: "Host & collector health",
+    });
+    const summarySmall = Object.assign(new FakeNode("small"), { textContent: "1 repos · 0 open" });
+    doc.matches.set(".rail-footer small", [popoverSmall]);
+    doc.matches.set(".rail-footer [data-rail-summary]", [summarySmall]);
+    Object.assign(win.location as Record<string, unknown>, {
+      href: "http://127.0.0.1:1/",
+      pathname: "/",
+      search: "",
+    });
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        html: "<main id='main'>next</main>",
+        title: "Needs You",
+        hub: "needs-you",
+        railSummary: "2 repos · 5 open PRs",
+      })) as never;
+    await navigateTo("/?view=needs-you", { pushState: false });
+    assert.equal(summarySmall.textContent, "2 repos · 5 open PRs");
+    assert.equal(popoverSmall.textContent, "Host & collector health");
+  });
+});
+
+test("syncSystemStatusFromDoc clears stale dot on newer snapshot and legacy presets migrate to canonical hubs", async () => {
+  const { initPrefs, syncSystemStatusFreshness, syncSystemStatusFromDoc } = await load("prefs.js");
+  await withFakePage(({ doc, ids, storage }) => {
+    doc.adoptNode = (n: FakeNode) => n;
+    (doc.documentElement as FakeNode).dataset.frozenNow = "2026-12-24T08:30:00Z";
+    const trigger = new FakeNode("button");
+    trigger.setAttribute("data-completed-at", "2026-12-24T08:00:00Z");
+    trigger.setAttribute("data-base-tone", "ok");
+    const dot = Object.assign(new FakeNode("span"), { className: "nav-dot ok" });
+    trigger.matches.set(".nav-dot", [dot]);
+    ids.set("system-status-trigger", trigger);
+    const curPop = Object.assign(new FakeNode("div"), { hidden: true });
+    ids.set("system-status-popover", curPop);
+
+    syncSystemStatusFreshness(doc);
+    assert.equal(dot.className, "nav-dot warn");
+
+    const nextBadge = new FakeNode("div");
+    nextBadge.setAttribute("data-completed-at", "2026-12-24T08:28:00Z");
+    nextBadge.setAttribute("data-base-tone", "ok");
+    const nextPop = new FakeNode("div");
+    nextPop.appendChild(Object.assign(new FakeNode("span"), { textContent: "Cycle #4" }));
+    const parsedDoc = new FakeNode("#document");
+    parsedDoc.matches.set("#nav-badge-data", [nextBadge]);
+    parsedDoc.matches.set("#system-status-popover", [nextPop]);
+
+    syncSystemStatusFromDoc(parsedDoc, doc);
+    assert.equal(dot.className, "nav-dot ok");
+    assert.equal(trigger.getAttribute("aria-label"), "System status: healthy");
+    assert.match(curPop.allText, /Cycle #4/u);
+
+    const activeNav = new FakeNode("a");
+    activeNav.setAttribute("data-hub", "incidents");
+    doc.matches.set('#topics a[aria-current="page"]', [activeNav]);
+    const presetList = new FakeNode("div");
+    doc.matches.set("[data-preset-list]", [presetList]);
+    storage.set(
+      "automation-console.prefs",
+      JSON.stringify({
+        savedPresets: [
+          { label: "Legacy PRs", href: "/?view=pulls", hub: "pulls" },
+          { label: "Legacy Overview", href: "/?view=overview", hub: "overview" },
+        ],
+      }),
+    );
+    initPrefs();
+    assert.match(presetList.allText, /Legacy PRs/u);
+    assert.doesNotMatch(presetList.allText, /Legacy Overview/u);
+  });
+});
+
+test("scoped g-chords preserve repo, row menu populates actions, and open-only helpers preserve scroll", async () => {
+  const { closeOverlay } = await load("overlays.js");
+  const { initShortcuts, isOnlyOpenChanged, restoreScrollAndFocus } = await load("shortcuts.js");
+  await withFakePage(({ doc, win, ids }) => {
+    closeOverlay("run-inspector");
+    const navigated: string[] = [];
+    const navEvents: string[] = [];
+    win.dispatchEvent = (ev: CustomEvent) => {
+      const detail = ev.detail as { href?: string } | undefined;
+      if (detail?.href) navEvents.push(detail.href);
+    };
+    Object.assign(win.location as Record<string, unknown>, {
+      search: "?view=needs-you&repo=acme%2Falpha",
+      origin: "http://127.0.0.1:1",
+    });
+
+    const menu = Object.assign(new FakeNode("div"), { style: {} as Record<string, string> });
+    ids.set("row-action-menu", menu);
+    initShortcuts({ navigateTo: (href: string) => navigated.push(href) });
+
+    doc.emit("keydown", { key: "g", preventDefault: () => void 0 });
+    doc.emit("keydown", { key: "p", preventDefault: () => void 0 });
+    assert.equal(navEvents[0], "/?view=incidents&tab=pulls&repo=acme%2Falpha");
+
+    const trigger = Object.assign(new FakeNode("button"), {
+      getBoundingClientRect: () => ({ right: 300, bottom: 120 }),
+    });
+    trigger.setAttribute("data-menu-href", "/?view=incidents&open=acme/alpha%2310");
+    trigger.setAttribute("data-menu-repo", "acme/alpha");
+    trigger.setAttribute("data-menu-short-repo", "alpha");
+    trigger.setAttribute("data-menu-ref", "acme/alpha#10");
+    trigger.setAttribute("data-menu-url", "https://github.com/acme/alpha/pull/10");
+    trigger.matches.set("closest:[data-row-menu-trigger]", [trigger]);
+    doc.emit("click", {
+      target: trigger,
+      preventDefault: () => void 0,
+      stopPropagation: () => void 0,
+    });
+    assert.match(menu.allText, /Inspect details/u);
+    assert.match(menu.allText, /Launch Terminal Session/u);
+    assert.match(menu.allText, /Filter to alpha/u);
+    assert.match(menu.allText, /Open on GitHub/u);
+    menu.children[0]?.emit("click");
+    assert.equal(navigated[0], "/?view=incidents&open=acme/alpha%2310");
+
+    assert.equal(
+      isOnlyOpenChanged(
+        new URL("http://127.0.0.1:1/?view=needs-you&q=auth"),
+        new URL("http://127.0.0.1:1/?view=needs-you&q=auth&open=acme/alpha%231"),
+      ),
+      true,
+    );
+    assert.equal(
+      isOnlyOpenChanged(
+        new URL("http://127.0.0.1:1/?view=needs-you"),
+        new URL("http://127.0.0.1:1/?view=incidents&open=acme/alpha%231"),
+      ),
+      false,
+    );
+
+    const scrolls: number[] = [];
+    win.scrollTo = (_x: number, y: number) => scrolls.push(y);
+    const main = new FakeNode("main");
+    restoreScrollAndFocus(
+      new URL("http://127.0.0.1:1/?view=needs-you&open=1"),
+      main,
+      { pushState: true },
+      true,
+    );
+    assert.deepEqual(scrolls, [], "open-only swap must preserve scroll position");
+    restoreScrollAndFocus(
+      new URL("http://127.0.0.1:1/?view=incidents"),
+      main,
+      { pushState: true },
+      false,
+    );
+    assert.deepEqual(scrolls, [0], "view switch scrolls to top");
+  });
+});
+
+test("refreshSystemStatusInPlace preserves snapshot-stale-pill, edited poll select, and open popover", async () => {
+  const { refreshSystemStatusInPlace } = await load("main.js");
+  await withFakePage(async ({ doc, win, ids }) => {
+    doc.adoptNode = (n: FakeNode) => n;
+    (doc.documentElement as FakeNode).dataset.frozenNow = "2026-12-24T08:30:00Z";
+    Object.assign(win.location as Record<string, unknown>, {
+      href: "http://127.0.0.1:1/?view=needs-you",
+    });
+
+    const stalePill = Object.assign(new FakeNode("button"), { hidden: false });
+    ids.set("snapshot-stale-pill", stalePill);
+    const pollSelect = Object.assign(new FakeNode("select"), { value: "300" });
+    ids.set("poll-interval-select", pollSelect);
+    const trigger = new FakeNode("button");
+    trigger.setAttribute("data-completed-at", "2026-12-24T08:00:00Z");
+    trigger.setAttribute("data-base-tone", "ok");
+    const dot = Object.assign(new FakeNode("span"), { className: "nav-dot warn" });
+    trigger.matches.set(".nav-dot", [dot]);
+    ids.set("system-status-trigger", trigger);
+    const openPop = Object.assign(new FakeNode("div"), { hidden: false });
+    openPop.appendChild(Object.assign(new FakeNode("span"), { textContent: "Open popover kept" }));
+    ids.set("system-status-popover", openPop);
+    const summaryEl = Object.assign(new FakeNode("small"), { textContent: "1 repos · 1 open PRs" });
+    doc.matches.set(".rail-footer [data-rail-summary]", [summaryEl]);
+
+    const parsedDoc = new FakeNode("#document");
+    const freshTrigger = new FakeNode("button");
+    freshTrigger.setAttribute("data-completed-at", "2026-12-24T08:29:00Z");
+    freshTrigger.setAttribute("data-base-tone", "ok");
+    const freshSummary = Object.assign(new FakeNode("small"), {
+      textContent: "2 repos · 4 open PRs",
+    });
+    const freshPop = new FakeNode("div");
+    freshPop.appendChild(Object.assign(new FakeNode("span"), { textContent: "Replaced popover" }));
+    parsedDoc.matches.set("#system-status-trigger", [freshTrigger]);
+    parsedDoc.matches.set(".rail-footer [data-rail-summary]", [freshSummary]);
+    parsedDoc.matches.set("#system-status-popover", [freshPop]);
+
+    const origParser = globalThis.DOMParser;
+    globalThis.DOMParser = class {
+      parseFromString() {
+        return parsedDoc;
+      }
+    } as never;
+    globalThis.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      text: async () => "<html></html>",
+    })) as never;
+    try {
+      await refreshSystemStatusInPlace();
+    } finally {
+      globalThis.DOMParser = origParser;
+    }
+
+    assert.equal(stalePill.hidden, false, "snapshot-stale-pill must stay visible");
+    assert.equal(pollSelect.value, "300", "unsaved poll interval select must keep edited value");
+    assert.equal(dot.className, "nav-dot ok", "newer completedAt restores healthy dot in place");
+    assert.equal(summaryEl.textContent, "2 repos · 4 open PRs");
+    assert.match(openPop.allText, /Open popover kept/u, "open popover replacement is deferred");
   });
 });

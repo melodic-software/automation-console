@@ -1,12 +1,6 @@
 import { trimTrailingSlashes } from "../../shared/guards.ts";
 import type { BottleneckFinding, PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import {
-  mainBranch,
-  renderPullsQuickFilters,
-  renderPullsTabViz,
-  slowChecks,
-} from "./checks-view.ts";
-import {
   categoryLabel,
   renderTimeTag,
   statusBadgeLabel,
@@ -14,16 +8,14 @@ import {
   truncateOnBoundary,
 } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { attributedRepository, inScope, shortName } from "./evidence.ts";
+import { indexPrRunIds, inScope, shortName } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, rawTarget, target } from "./query.ts";
-import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
-import type { RenderExtras } from "./registry-types.ts";
-import { focusLink, issueCount, renderReposHub, repoCell, repositories } from "./repos-view.ts";
+import { badge, type Listing, type Row, rawCell } from "./records.ts";
+import { focusLink, issueCount, repoCell } from "./repos-view.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
-import { renderSubTabs } from "./ui-primitives.ts";
 
-export { inScope, issueCount, renderReposHub, repositories, shortName };
+export { inScope, issueCount, shortName };
 
 function numberOf(a: BottleneckFinding): string | undefined {
   return /\bPR\s+#(\d+)\b/iu.exec(a.summary)?.[1];
@@ -58,16 +50,18 @@ function buildAlertLinks(q: Query, a: BottleneckFinding, repo: string): string {
   const parts: string[] = [];
   if (repo) parts.push(focusLink(q, repo));
   if (pr && repo) {
-    parts.push(`<a href="${target(q, "pulls", { repo, open: `${repo}#${pr}` })}">Inspect PR</a>`);
+    parts.push(
+      `<a href="${target(q, "incidents", { tab: "pulls", repo, open: `${repo}#${pr}` })}">Inspect PR</a>`,
+    );
   }
   if (a.id === "kpi-max-turns") {
-    parts.push(`<a href="${target(q, "spend", { tab: "limits" })}">Turn limit costs</a>`);
+    parts.push(`<a href="${target(q, "health-waste", { tab: "limits" })}">Turn limit costs</a>`);
   }
   if (a.category === "perf-budget") {
-    parts.push(`<a href="${target(q, "pulls", { tab: "slow" })}">Slow checks</a>`);
+    parts.push(`<a href="${target(q, "incidents", { tab: "slow" })}">Slow checks</a>`);
   }
   if (a.category === "harness-problems") {
-    parts.push(`<a href="${target(q, "diagnostics", { tab: "collection" })}">Diagnostics</a>`);
+    parts.push(`<a href="${target(q, "health-waste", { tab: "collection" })}">Diagnostics</a>`);
   }
   return parts.join("");
 }
@@ -95,7 +89,7 @@ function buildAlertRow(vm: Model, q: Query, a: BottleneckFinding): Row {
   };
 }
 
-function alerts(vm: Model, q: Query): Listing {
+export function alerts(vm: Model, q: Query): Listing {
   const rows = alertsFor(vm, q);
   return {
     title: "Alerts",
@@ -122,20 +116,6 @@ function buildPrUrl(repo: string, prNumber: number, webBaseUrl?: string): string
 }
 
 const prKey = (repo: string, prNumber: string | number): string => `${repo}#${prNumber}`;
-
-function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
-  const index = new Map<string, string>();
-  for (const trace of vm.snapshot.traces.traces) {
-    for (const span of trace.spans) {
-      if (!span.runId || !span.entityId) continue;
-      const repo = attributedRepository(vm, trace, span);
-      if (repo === undefined) continue;
-      const key = prKey(repo, span.entityId);
-      if (!index.has(key)) index.set(key, span.runId);
-    }
-  }
-  return index;
-}
 
 function indexPrAlerts(
   findings: readonly BottleneckFinding[],
@@ -206,7 +186,7 @@ function buildPrActionsHtml(
     ? `<button type="button" class="btn btn-ghost btn-sm action-slot-item" data-inspect-run="${esc(runId)}" data-inspect-repo="${esc(repo)}" data-inspect-mode="transcript" aria-label="Inspect run ${esc(runId)} for ${pr}">Inspect</button>`
     : '<span class="action-slot-item" aria-hidden="true"></span>';
   const hilBtn = hilEnabled
-    ? `<button type="button" class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill data-hil-repo="${esc(repo)}" data-hil-kind="pull_request" data-hil-number="${prNumber}" aria-label="Open HIL controls for ${esc(repo)} ${pr}">HIL</button>`
+    ? `<button type="button" class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill data-hil-repo="${esc(repo)}" data-hil-kind="pull_request" data-hil-number="${prNumber}" aria-label="Open operator actions for ${esc(repo)} ${pr}">Actions</button>`
     : "";
   return `<div class="action-slot pr-actions">${ghLink}${inspectBtn}${hilBtn}</div>`;
 }
@@ -259,7 +239,7 @@ function buildPrLinks(
     ? `<a href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub <span class="glyph-arrow" aria-hidden="true">↗</span></a>`
     : "";
   const alert = primaryAlert
-    ? `<a href="${target(q, "pulls", { tab: "alerts", repo, open: primaryAlert.id })}">PR alert</a>`
+    ? `<a href="${target(q, "incidents", { tab: "alerts", repo, open: primaryAlert.id })}">PR alert</a>`
     : "";
   return focusLink(q, repo) + gh + alert;
 }
@@ -293,7 +273,7 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
       group: q.repo ? (primaryAlert?.severity ?? "None") : repoShort,
       prCommandItem: {
         label: `${repoShort} ${prLabel}`,
-        href: rawTarget(q, "pulls", { tab: "pulls", open: key }),
+        href: rawTarget(q, "incidents", { tab: "pulls", open: key }),
       },
       cells: [
         prLabel,
@@ -361,32 +341,4 @@ export function pulls(vm: Model, q: Query, hilEnabled = false): Listing {
     rows: scored.map((s) => s.row),
     empty: "No open pull requests reported.",
   };
-}
-
-export function renderPullsHub(vm: Model, q: Query, extras: RenderExtras = {}): string {
-  const activeTab = q.tab || "pulls";
-  const scopedPrs = vm.snapshot.status.repositories
-    .filter((r) => inScope(q, r.repository))
-    .reduce((sum, r) => sum + r.prCount, 0);
-  const scopedAlerts = alertsFor(vm, q);
-  const tabBar = renderSubTabs("pulls", activeTab, q, {
-    pulls: scopedPrs,
-    alerts: scopedAlerts.length,
-  });
-  const listing =
-    activeTab === "alerts"
-      ? alerts(vm, q)
-      : activeTab === "slow"
-        ? slowChecks(vm, q)
-        : activeTab === "main"
-          ? mainBranch(vm, q)
-          : pulls(vm, q, Boolean(extras.hilEnabled));
-  const quickFilters = renderPullsQuickFilters(q, activeTab);
-  const viz = renderPullsTabViz(
-    vm,
-    q,
-    activeTab,
-    scopedAlerts.map((a) => a.severity),
-  );
-  return `<div class="between section-head"><div><h1>PRs &amp; Checks</h1><p class="muted">Pull request triage, active alerts, slow checks, and 7-day main branch stability</p></div>${tabBar}</div>${quickFilters}${viz}${renderListing(q, listing)}`;
 }

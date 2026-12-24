@@ -66,16 +66,18 @@ function mainOf(html: string): string {
   return html.split("<main ")[1]?.split("</main>")[0] ?? "";
 }
 
-test("the overview uses scoped counts and links, including duplicate repository names and PR numbers", () => {
+test("the landing and scoped views use scoped counts and links, including duplicate repository names and PR numbers", () => {
   const both = mainOf(render());
-  assert.match(both, /2 of 9 repositories/u);
+  assert.match(both, /1 actionable item across 9 repositories/u);
   assert.match(both, /one\/common/u);
-  assert.match(both, /two\/common/u);
+
+  const health = mainOf(render("view=health-waste"));
+  assert.match(health, /one\/common/u);
+  assert.match(health, /two\/common/u);
 
   const one = mainOf(render("repo=one%2Fcommon"));
-  assert.match(one, /Open PRs[\s\S]*?<strong class="kpi-tile-val ">1</u);
-  assert.match(one, /Blocked PRs[\s\S]*?<strong class="kpi-tile-val ok">0</u);
-  assert.doesNotMatch(one, /two\/common|Requires action/u);
+  assert.match(one, /Waiting on you[\s\S]*?<strong class="metric-value warn">1</u);
+  assert.doesNotMatch(one, /two\/common/u);
   assert.match(one, /repo=one%2Fcommon/u);
 
   const pulls = mainOf(render("view=pulls&repo=two%2Fcommon&open=two%2Fcommon%2317"));
@@ -85,12 +87,12 @@ test("the overview uses scoped counts and links, including duplicate repository 
   assert.match(mainOf(render("repo=missing")), /Repository unavailable/u);
 });
 
-test("all 7 hub links and 18 legacy views render cleanly and retain preferences, search, and page bounds", () => {
+test("all 4 Left-Rail hub links and legacy views render cleanly and retain preferences, search, and page bounds", () => {
   const html = render("theme=dark&spacing=compact&accent=blue&signals=semantic");
   assert.doesNotMatch(html, /http-equiv="refresh"/u);
   const nav = html.split("<nav ")[1]?.split("</nav>")[0] ?? "";
   const matches = [...nav.matchAll(/href="(\/(?:\?[^"]*)?)"/gu)];
-  assert.ok(matches.length >= 7);
+  assert.ok(matches.length >= 4);
   for (const [, rawLink] of matches) {
     assert.ok(rawLink);
     const qs = rawLink.includes("?") ? (rawLink.split("?")[1] ?? "") : "";
@@ -111,7 +113,7 @@ test("all 7 hub links and 18 legacy views render cleanly and retain preferences,
   assert.match(input, /data-accent="emerald"/u);
   assert.match(input, /&quot;&gt;&lt;script&gt;/u);
   assert.doesNotMatch(input, /<script>/u);
-  assert.match(render("view=constructor"), /Repository health/u);
+  assert.match(render("view=constructor"), /Needs You/u);
 });
 
 test("semantic status signals are default and monochrome mode can be selected independently", () => {
@@ -159,10 +161,10 @@ test("filtered requests cannot replace the default page, cache follows updates, 
     const get = async (routePath: string): Promise<string> =>
       (await fetch(server.url + routePath)).text();
     assert.match(await get("/?view=alerts&accent=blue"), /data-accent="cyan"/u);
-    assert.match(await get("/?view=workflows"), /Spend &amp; Waste/u);
+    assert.match(await get("/?view=workflows"), /Spend &amp; waste/iu);
     const base = await get("/");
     assert.match(base, /data-accent="emerald"/u);
-    assert.match(base, /Repository health/u);
+    assert.match(base, /Needs You/u);
     assert.match(await get("/index.html?view=repositories&repo=two%2Fcommon"), /two\/common/u);
     assert.equal(await get("/"), base);
     assert.match(await get("/api/state"), /prior/u);
@@ -229,10 +231,9 @@ test("coverage gaps survive normalization, remain inspectable and prevent a fals
   const snapshot: DashboardSnapshot = { ...sample, status, collector };
   const server = await startDashboardServer({ getSnapshot: () => snapshot });
   try {
-    const page = await (await fetch(`${server.url}/?repo=one%2Fcommon`)).text();
+    const page = await (await fetch(`${server.url}/?view=health-waste&repo=one%2Fcommon`)).text();
     assert.match(page, /Inspect collection/u);
     assert.match(page, /Unknown/u);
-    assert.match(page, /default limit/u);
 
     const json = (await (await fetch(`${server.url}/api/state`)).json()) as {
       readonly snapshot: {

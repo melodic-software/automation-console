@@ -156,6 +156,8 @@ export interface RepoFleetStatus extends RepositoryEvidence {
   readonly stalePrCount?: number;
   readonly prTimestamps?: readonly PrTimestampInput[];
   readonly prSignals?: readonly PrSignalMetadata[];
+  /** Draft PR numbers. Verdicts report only the winning blocker, which can hide draft state. */
+  readonly draftPrNumbers?: readonly number[];
   readonly workStatusIssues?: readonly WorkStatusIssueSignal[];
   readonly unattendedMergeDemotions?: readonly UnattendedMergeDemotion[];
   readonly verdicts: readonly PrVerdict[];

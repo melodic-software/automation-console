@@ -78,6 +78,7 @@ export interface DashboardViewModel {
   readonly subtitle: string;
   readonly theme: DashboardTheme;
   readonly observedAt: string;
+  readonly generatedAt: string;
   readonly overallTone: MetricTone;
   readonly overallLabel: string;
   readonly refreshIntervalSec: number | null;
@@ -375,6 +376,7 @@ export function buildDashboardViewModel(
     subtitle: options.subtitle ?? "Read-only repository activity and checks",
     theme: options.theme ?? "auto",
     observedAt: snapshot.observedAt,
+    generatedAt: options.generatedAt ?? new Date().toISOString(),
     overallTone,
     overallLabel,
     refreshIntervalSec: normalizeRefreshInterval(options.refreshIntervalSec),

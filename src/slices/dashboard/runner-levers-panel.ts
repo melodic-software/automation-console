@@ -32,7 +32,7 @@ function tierLabel(tier: RunnerFailoverTier): string {
 }
 
 function renderRunnerRoleRow(role: RunnerRoleEntry): string {
-  return `<tr><th scope="row"><code>${esc(role.roleKey)}</code></th><td data-label="Variable"><code>${esc(role.name)}</code></td><td data-label="Value"><code>${esc(role.value)}</code></td><td data-label="Tier">${renderBadge(tierLabel(role.tier), tierTone(role.tier))}</td></tr>`;
+  return `<tr><th scope="row"><code>${esc(role.roleKey)}</code></th><td data-label="Variable"><code>${esc(role.name)}</code></td><td data-label="Value"><code>${esc(role.value)}</code></td><td data-label="Profile">${renderBadge(tierLabel(role.tier), tierTone(role.tier))}</td></tr>`;
 }
 
 function renderSafetyBrakeChip(brake: SafetyBrakeEntry): string {
@@ -56,13 +56,13 @@ function renderFailoverQuickActions(orgVars: OrgVariablesSummary, hilEnabled: bo
   const defaultTarget = tiers[0] ?? "tier-1";
   const tierOpts = tiers.map((tierId) => `<option value="${esc(tierId)}"></option>`).join("");
   return `<div class="hil-row" data-hil-failover-controls>
-    <label>Target tier<input id="hil-failover-tier" class="field-input" type="text" list="hil-failover-tier-list" value="${esc(defaultTarget)}" maxlength="64"></label>
+    <label>Target profile<input id="hil-failover-tier" class="field-input" type="text" list="hil-failover-tier-list" value="${esc(defaultTarget)}" maxlength="64"></label>
     <datalist id="hil-failover-tier-list">${tierOpts}</datalist>
     <label>Override reason<input id="hil-failover-reason" class="field-input" type="text" placeholder="e.g. budget-threshold" maxlength="200"></label>
     <label class="switch-row"><input id="hil-failover-dry-run" type="checkbox"><span>Dry run</span></label>
-    <button type="button" id="hil-failover-btn" class="btn btn-primary btn-sm" data-hil-failover-action="failover" data-hil-failover-workflow="${esc(workflow)}"${repoAttr}>1-Click Failover</button>
-    <button type="button" id="hil-rollback-btn" class="btn btn-secondary btn-sm" data-hil-failover-action="rollback" data-hil-failover-workflow="${esc(workflow)}" data-hil-rollback-tier="${esc(rollbackTier)}"${repoAttr}>1-Click Rollback</button>
-    <span class="field-hint">Dispatches <code>${esc(workflow)}</code> via guarded <code>POST /api/hil/dispatch</code>.</span>
+    <button type="button" id="hil-failover-btn" class="btn btn-primary btn-sm" data-hil-failover-action="failover" data-hil-failover-workflow="${esc(workflow)}"${repoAttr}>Switch runner profile</button>
+    <button type="button" id="hil-rollback-btn" class="btn btn-secondary btn-sm" data-hil-failover-action="rollback" data-hil-failover-workflow="${esc(workflow)}" data-hil-rollback-tier="${esc(rollbackTier)}"${repoAttr}>Restore default profile</button>
+    <span class="field-hint">Triggers <code>${esc(workflow)}</code> via GitHub Actions workflow dispatch.</span>
   </div>`;
 }
 
@@ -80,16 +80,16 @@ export function renderRunnerLeversCard(
   return `<section id="runner-levers-panel" class="card stack-sm" data-section="runner-levers" aria-labelledby="runner-levers-heading">
     <div class="card-head">
       <div>
-        <h2 id="runner-levers-heading">CI Runner Failover Tier &amp; Org-Var Levers</h2>
+        <h2 id="runner-levers-heading">Runner Profile &amp; Org-Var Levers</h2>
         <p class="muted">Org <code>${esc(orgVars.org)}</code> · prefixes: ${orgVars.prefixes.map((p) => `<code>${esc(p)}</code>`).join(", ")}</p>
       </div>
-      ${renderBadge(`Active tier: ${tierLabel(orgVars.activeTier)}`, tierTone(orgVars.activeTier))}
+      ${renderBadge(`Active profile: ${tierLabel(orgVars.activeTier)}`, tierTone(orgVars.activeTier))}
     </div>
     ${orgVars.incomplete ? '<p class="muted" role="status">Incomplete: page limit reached, so some roles or safety brakes may be missing.</p>' : ""}
     <div class="table-wrap table-shell" tabindex="0">
       <table class="matrix">
         <caption class="sr-only">Runner Role Org Variables</caption>
-        <thead><tr><th scope="col">Role</th><th scope="col">Variable</th><th scope="col">Value</th><th scope="col">Derived tier</th></tr></thead>
+        <thead><tr><th scope="col">Role</th><th scope="col">Variable</th><th scope="col">Value</th><th scope="col">Derived profile</th></tr></thead>
         <tbody>${roleRows || '<tr><td colspan="4" class="muted">No runner role variables matched.</td></tr>'}</tbody>
       </table>
     </div>

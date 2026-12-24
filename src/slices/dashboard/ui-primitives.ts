@@ -1,6 +1,7 @@
 import { escapeHtml } from "./escape.ts";
 import { formatInteger, type MetricTone } from "./formatters.ts";
-import { HUB_SUB_TABS, type Query, target } from "./query.ts";
+import { renderIcon } from "./icons.ts";
+import { HUB_SUB_TABS, type Query, target, url } from "./query.ts";
 import type { HubId } from "./registry-types.ts";
 
 export interface SwitchOptions {
@@ -13,13 +14,10 @@ export interface SwitchOptions {
 }
 
 export const HUB_LABELS: Readonly<Record<HubId, string>> = Object.freeze({
-  overview: "Overview",
-  pulls: "PRs & Checks",
-  repositories: "Repos & Config",
-  delivery: "Delivery & Trends",
-  spend: "Spend & Waste",
-  live: "Live & HIL",
-  diagnostics: "Diagnostics",
+  "needs-you": "Needs You",
+  incidents: "Incidents",
+  "health-waste": "Health & Waste",
+  sessions: "Sessions",
 });
 
 const SAFE_DATA_ATTR_RE = /^[a-z][a-z0-9-]*$/u;
@@ -69,6 +67,46 @@ export function renderSwitch(options: SwitchOptions): string {
   const cls = options.className ? `switch ${escapeHtml(options.className)}` : "switch";
   const dataStr = formatDataAttrs(options.dataAttrs);
   return `<label class="${cls}"><input type="checkbox" role="switch" class="switch-input"${idAttr}${nameAttr}${checkedAttr}${dataStr}><span class="switch-label">${escapeHtml(options.label)}</span></label>`;
+}
+
+export function renderSortableTh(options: {
+  readonly q: Query;
+  readonly label: string;
+  readonly ascKey: string;
+  readonly descKey: string;
+  readonly defaultDir: "asc" | "desc";
+  readonly activeSort: string;
+  readonly className?: string;
+}): string {
+  const { q, label, ascKey, descKey, defaultDir, activeSort, className } = options;
+  const isAsc = activeSort === ascKey;
+  const isDesc = activeSort === descKey;
+  const active = isAsc || isDesc;
+  const ariaSort = isAsc ? "ascending" : isDesc ? "descending" : "none";
+  const nextSort = isAsc ? descKey : isDesc ? ascKey : defaultDir === "asc" ? ascKey : descKey;
+  const arrow = isAsc ? " ↑" : isDesc ? " ↓" : "";
+  const clsAttr = className ? ` class="${escapeHtml(className)}"` : "";
+  const btnCls = active ? "sort-th-btn active" : "sort-th-btn";
+  return `<th scope="col"${clsAttr} aria-sort="${ariaSort}"><a class="${btnCls}" href="${url(q, { sort: nextSort, page: "1" })}">${escapeHtml(label)}${arrow}</a></th>`;
+}
+
+export function renderRowActionsCell(options: {
+  readonly itemId: string;
+  readonly kind: "item" | "repo";
+  readonly title: string;
+  readonly repository: string;
+  readonly shortRepo: string;
+  readonly refLabel: string;
+  readonly inspectHref: string;
+  readonly externalUrl?: string | null;
+  readonly runId?: string | undefined;
+}): string {
+  const ghLink = options.externalUrl
+    ? `<a class="icon-action-btn" href="${escapeHtml(options.externalUrl)}" target="_blank" rel="noopener noreferrer" title="Open on GitHub" aria-label="Open ${escapeHtml(options.refLabel)} on GitHub">${renderIcon("arrow-up-right", { size: 14 })}</a>`
+    : "";
+  const runAttr = options.runId ? ` data-menu-run-id="${escapeHtml(options.runId)}"` : "";
+  const extAttr = options.externalUrl ? ` data-menu-url="${escapeHtml(options.externalUrl)}"` : "";
+  return `<div class="row-actions-group">${ghLink}<button type="button" class="icon-action-btn" data-row-menu-trigger data-menu-kind="${options.kind}" data-menu-id="${escapeHtml(options.itemId)}" data-menu-repo="${escapeHtml(options.repository)}" data-menu-short-repo="${escapeHtml(options.shortRepo)}" data-menu-ref="${escapeHtml(options.refLabel)}" data-menu-href="${escapeHtml(options.inspectHref)}"${extAttr}${runAttr} aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHtml(options.title)}">${renderIcon("dots", { size: 14 })}</button></div>`;
 }
 
 export function renderSectionHeader(

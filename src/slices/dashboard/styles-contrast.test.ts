@@ -420,7 +420,7 @@ test("Stylesheets enforce @layer overrides, P3 boost, forced-colors, standalone 
     assert.match(css, /@media \(color-gamut: p3\)/u, name);
     assert.match(css, /@media \(prefers-contrast: more\)/u, name);
     assert.match(css, /--topbar-h:\s*3\.5rem/u, name);
-    assert.match(css, /--rail-w:\s*14\.75rem/u, name);
+    assert.match(css, /--rail-w:\s*13\.75rem/u, name);
     assert.match(css, /--tone-info:/u, name);
     assert.match(
       css,

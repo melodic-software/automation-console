@@ -94,7 +94,7 @@ test("dashboard renders enterprise Actions spend card, runner levers with 1-clic
 
   const liveHtml = renderMonitor(vm, new URLSearchParams("view=live"), { hilEnabled: true });
   assert.match(liveHtml, /data-section="runner-levers"/u);
-  assert.match(liveHtml, /Active tier: Slim/u);
+  assert.match(liveHtml, /Active profile: Slim/u);
   assert.match(liveHtml, /data-hil-failover-action="failover"/u);
   assert.match(liveHtml, /data-hil-failover-action="rollback"/u);
   assert.match(liveHtml, /on-ci-budget-failover\.yml/u);

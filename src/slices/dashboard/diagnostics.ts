@@ -19,7 +19,7 @@ import { renderCapacityMeterSvg, renderProportionalBarSvg } from "./micro-viz.ts
 import type { Query } from "./query.ts";
 import { badge, type Listing, type Row, rawCell, renderListing } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
-import { renderBadge, renderSubTabs } from "./ui-primitives.ts";
+import { renderBadge } from "./ui-primitives.ts";
 
 const DATA_SOURCE_ENDPOINTS: readonly [string, string][] = [
   ["/api/state", "All reports, scores, credential labels, trace IDs and local paths"],
@@ -337,12 +337,13 @@ function renderApiHeadroomCard(vm: Model): string {
   </section>`;
 }
 
-export function renderDiagnosticsHub(vm: Model, q: Query): string {
+/** Render diagnostics content (collection health, traces, worktrees, data sources) inside Health & Waste. */
+export function renderDiagnosticsContent(vm: Model, q: Query): string {
   const activeTab =
     q.tab === "traces" || q.tab === "worktrees" || q.tab === "sources" ? q.tab : "collection";
   const scopeBadge =
     q.repo && (activeTab === "collection" || activeTab === "sources")
-      ? `<span class="badge badge-neutral">Fleet-wide view · scope preserved (${esc(shortName(vm, q.repo))})</span>`
+      ? `<div class="badge-strip"><span class="badge badge-neutral">Fleet-wide view · scope preserved (${esc(shortName(vm, q.repo))})</span></div>`
       : "";
   const listing =
     activeTab === "traces"
@@ -360,5 +361,5 @@ export function renderDiagnosticsHub(vm: Model, q: Query): string {
         ? `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}${renderOuterLoopDiagnosticsCard(vm)}${ccarCard}</div>${harnessCard}`
         : `<div class="spend-split-grid">${renderTimingWaterfallCard(vm)}${renderApiHeadroomCard(vm)}${renderOuterLoopDiagnosticsCard(vm)}${harnessCard}</div>`
       : "";
-  return `<div class="section-head"><div><h1>Diagnostics</h1><div class="badge-strip"><span class="muted">Collector health, traces, local worktrees, and data endpoints</span> ${scopeBadge}</div></div>${renderSubTabs("diagnostics", activeTab, q)}</div>${topVisuals}${renderListing(q, listing)}`;
+  return `${scopeBadge}${topVisuals}${renderListing(q, listing)}`;
 }

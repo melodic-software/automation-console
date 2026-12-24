@@ -4,7 +4,14 @@ import { initInspector } from "./inspector.js";
 import { initLiveSse, syncLiveRepoScope } from "./live-sse.js";
 import { getActiveRepoScope, initNavigation, navigateTo } from "./navigation.js";
 import { adoptChildren, initOverlays, makeBtn, makeEl, makeExternalLink } from "./overlays.js";
-import { applyOverviewWidgetPrefs, initPrefs, updatePref } from "./prefs.js";
+import {
+  initPrefs,
+  resolveEffectiveTheme,
+  syncPrefControls,
+  syncSystemStatusFreshness,
+  syncSystemStatusFromDoc,
+  updatePref,
+} from "./prefs.js";
 import { initShortcuts } from "./shortcuts.js";
 import { hydrateSparklines, initSparklineTooltips } from "./sparkline-tooltip.js";
 
@@ -188,6 +195,26 @@ function syncScopeAndFooterChrome(doc) {
   const nextRailFooter = doc.querySelector(".rail-footer");
   const curRailFooter = document.querySelector(".rail-footer");
   if (nextRailFooter && curRailFooter) adoptChildren(curRailFooter, nextRailFooter);
+  const nextStatusPop = doc.getElementById("system-status-popover");
+  const curStatusPop = document.getElementById("system-status-popover");
+  if (nextStatusPop && curStatusPop) adoptChildren(curStatusPop, nextStatusPop);
+  syncPrefControls();
+  formatRelativeTimes(document);
+  syncSystemStatusFreshness(document);
+}
+
+export async function refreshSystemStatusInPlace() {
+  try {
+    const res = await fetch(window.location.href, {
+      credentials: "same-origin",
+      headers: { Accept: "text/html" },
+    });
+    if (!res.ok) return;
+    const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+    syncSystemStatusFromDoc(doc, document, formatRelativeTimes);
+  } catch {
+    void 0;
+  }
 }
 
 async function refreshCollectionChrome() {
@@ -277,12 +304,53 @@ function startColdStartWatcher() {
   }, 2000);
 }
 
+function focusAfterInspectorSwap(mainEl, adopted, navCtx) {
+  if (!navCtx) return;
+  if (navCtx.nextOpen && !adopted.hidden && navCtx.nextOpen !== navCtx.prevOpen) {
+    const target = adopted.querySelector("#item-inspector-close") ?? adopted;
+    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    return;
+  }
+  if (navCtx.prevOpen && !navCtx.nextOpen) {
+    const rowLink = mainEl.querySelector(
+      `tr[data-row-id="${CSS.escape(navCtx.prevOpen)}"] .item-title-link`,
+    );
+    if (rowLink instanceof HTMLElement) rowLink.focus({ preventScroll: true });
+  }
+}
+
+function syncInspectorOnSwap(mainEl, parsedDoc, navCtx) {
+  const nextSheet = parsedDoc?.querySelector("#item-inspector-sheet");
+  const curSheet = document.getElementById("item-inspector-sheet");
+  const split = document.querySelector(".workspace-split");
+  if (nextSheet instanceof HTMLElement && curSheet instanceof HTMLElement) {
+    const adopted = document.adoptNode(nextSheet);
+    curSheet.replaceWith(adopted);
+    split?.classList.toggle("inspector-open", !adopted.hidden);
+    focusAfterInspectorSwap(mainEl, adopted, navCtx);
+  } else if (curSheet instanceof HTMLElement) {
+    curSheet.hidden = true;
+    split?.classList.remove("inspector-open");
+  }
+}
+
 export function bootConsole() {
   initOverlays();
   initPrefs({ showToast });
   formatRelativeTimes(document);
+  syncSystemStatusFreshness(document);
+  window.setInterval(() => syncSystemStatusFreshness(document), 60_000);
   consumeFlashBanner();
   startColdStartWatcher();
+
+  document.addEventListener("click", (ev) => {
+    const target = ev.target instanceof Element ? ev.target : null;
+    if (!target) return;
+    if (target.closest("[data-toggle-theme]")) {
+      const effective = resolveEffectiveTheme(document.documentElement.dataset.theme);
+      updatePref("theme", effective === "light" ? "dark" : "light");
+    }
+  });
 
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
@@ -292,10 +360,15 @@ export function bootConsole() {
     void submitSettingsAjax(form, ev.submitter ?? null, false);
   });
 
+  window.addEventListener("ac:snapshot-updated", () => {
+    void refreshSystemStatusInPlace();
+  });
+
   initNavigation(
-    (mainEl) => {
+    (mainEl, parsedDoc, navCtx) => {
+      syncInspectorOnSwap(mainEl, parsedDoc, navCtx);
+      syncSystemStatusFromDoc(parsedDoc, document, formatRelativeTimes);
       formatRelativeTimes(mainEl);
-      applyOverviewWidgetPrefs(mainEl);
       hydrateSparklines(mainEl);
       const scope = getActiveRepoScope();
       syncLiveRepoScope(scope);
@@ -308,6 +381,6 @@ export function bootConsole() {
   initHil({ getActiveRepoScope, showToast });
   initLiveSse({ getActiveRepoScope, prefillHil, formatTimes: formatRelativeTimes });
   initCommandPalette({ navigateTo, updatePref });
-  initShortcuts();
+  initShortcuts({ navigateTo, showToast });
   initSparklineTooltips();
 }
