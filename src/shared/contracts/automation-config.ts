@@ -12,9 +12,9 @@ import ratchetOverridesSchema from "#schemas/ratchet-overrides" with { type: "js
 import { isPlainObject } from "../guards.ts";
 import {
   findSchemaViolations,
+  mayHoldSecret,
   type SchemaPath,
   type SchemaViolation,
-  SECRET_NAMES_KEY,
 } from "./json-schema.ts";
 
 export {
@@ -60,7 +60,7 @@ const findConfigViolations = (raw: unknown): readonly SchemaViolation[] =>
   findSchemaViolations(raw, automationSchema, AUTOMATION_SCHEMA_FILES);
 
 const isSafeAdvice = ({ path, message }: Rejection): boolean =>
-  message.includes("Fix: ") && !path.includes(SECRET_NAMES_KEY);
+  message.includes("Fix: ") && !mayHoldSecret(path.split(/[.[]/u));
 
 function findLoaderAdvice(raw: unknown, sourcePath: string): readonly Rejection[] {
   try {
