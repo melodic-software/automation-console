@@ -31,20 +31,22 @@ export interface LiveServerExtensions {
   readonly hil?: HilRouteOptions | undefined;
 }
 
-export function buildLiveServerExtensions(inputs: LiveServerExtensionInputs): LiveServerExtensions {
-  const repos = (inputs.hilRepos ?? [])
-    .map((repo) => repo.trim())
-    .filter((repo) => repo.length > 0);
+function resolveHilOrgs(
+  repos: readonly string[],
+  rawOrgs: readonly string[] | undefined,
+): readonly string[] {
+  const cliOrgs = (rawOrgs ?? []).map((o) => o.trim()).filter(Boolean);
+  if (repos.length > 0 || cliOrgs.length > 0) return [...new Set(cliOrgs)];
   const envOrgs = (process.env.AUTOMATION_CONSOLE_HIL_ORG ?? "")
     .split(/[\s,]+/u)
     .map((o) => o.trim())
-    .filter((o) => o.length > 0);
-  const orgs = [
-    ...new Set([
-      ...(inputs.hilOrgs ?? []).map((o) => o.trim()).filter((o) => o.length > 0),
-      ...envOrgs,
-    ]),
-  ];
+    .filter(Boolean);
+  return [...new Set(envOrgs)];
+}
+
+export function buildLiveServerExtensions(inputs: LiveServerExtensionInputs): LiveServerExtensions {
+  const repos = (inputs.hilRepos ?? []).map((repo) => repo.trim()).filter(Boolean);
+  const orgs = resolveHilOrgs(repos, inputs.hilOrgs);
   const hil: HilRouteOptions | undefined =
     repos.length > 0 || orgs.length > 0
       ? {

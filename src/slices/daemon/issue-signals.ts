@@ -136,9 +136,7 @@ function inspectIssueFieldCoverage(node: RawGraphqlIssueNode | null, reasons: Se
     typeof fields.pageInfo?.hasNextPage === "boolean"
       ? fields.pageInfo.hasNextPage
       : fields.nodes.length >= 10;
-  if (hasMore) {
-    reasons.add("Only the first 10 issue fields were read");
-  }
+  if (hasMore) reasons.add("Only the first 10 issue fields were read");
 }
 
 interface PageWalkState {
@@ -263,9 +261,7 @@ async function fetchAllIssuePages(
   const gqlQuery = state.supportsIssueFields
     ? GRAPHQL_OPEN_READY_ISSUES_QUERY
     : GRAPHQL_OPEN_ISSUES_WITHOUT_FIELDS_QUERY;
-  if (client.getReserveBreach?.()?.pool === "graphql") {
-    return { deferredForReserve: true };
-  }
+  if (client.getReserveBreach?.()?.pool === "graphql") return { deferredForReserve: true };
   try {
     for (let page = 0; page < MAX_READY_ISSUE_PAGES; page += 1) {
       const gqlIssues: GraphqlIssuesPageResponse =
@@ -283,9 +279,7 @@ async function fetchAllIssuePages(
     return { deferredForReserve: false };
   } catch (error) {
     const msg = errorMessage(error);
-    if (BUDGET_RESERVE_RE.test(msg)) {
-      return { deferredForReserve: true };
-    }
+    if (BUDGET_RESERVE_RE.test(msg)) return { deferredForReserve: true };
     onWarning?.(`agent-ready issues fetch failed: ${msg}`);
     state.reasons.add("Issue request failed");
     return { deferredForReserve: false };
@@ -311,7 +305,11 @@ function reuseCachedOnReserve(
   ) {
     return null;
   }
-  for (const gap of cached.gaps) gaps.push(gap);
+  cached.cyclesSinceRefresh = MAX_CYCLES_REUSING_ISSUE_SIGNALS;
+  gaps.push(...cached.gaps, {
+    source: "Issues",
+    reason: "Issue signals carried forward during GitHub API budget reserve",
+  });
   return {
     openReadyIssues: cached.openReadyIssues,
     unattendedMergeDemotions: cached.unattendedMergeDemotions,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -7,9 +7,15 @@ import { test } from "node:test";
 import { createAuditLogger } from "./audit-log.ts";
 import { resolveHilAccess } from "./hil-validators.ts";
 import { startDashboardServer } from "./index.ts";
+import {
+  executeCreateGitHubIssue,
+  fetchGitHubIssuesListViaGh,
+  normalizeEntityActivity,
+  sanitizeIssueLabels,
+} from "./terminal/hil-issue-actions.ts";
 import { emptySnapshot } from "./test-server.ts";
 
-test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/hil/issue work end-to-end", async () => {
+test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/hil/issue enforce policy", async () => {
   const access = resolveHilAccess({
     allowedOrgs: ["acme"],
     getDiscoveredRepositories: () => ["acme/web", "acme/api", "other/repo"],
@@ -22,6 +28,7 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
   assert.equal(access.isRepoAllowed("other/repo"), false);
 
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-wave3-hil-"));
+  const auditPath = path.join(tmpDir, "audit.v1.jsonl");
   const createdIssues: unknown[] = [];
   const snap = emptySnapshot("2026-12-24T09:00:00.000Z");
   const snapWithRepo = {
@@ -51,7 +58,7 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
     port: 0,
     getSnapshot: () => snapWithRepo as never,
     hil: { allowedOrgs: ["acme"] },
-    auditLog: createAuditLogger({ filePath: path.join(tmpDir, "audit.v1.jsonl") }),
+    auditLog: createAuditLogger({ filePath: auditPath }),
     hilEntityClient: {
       fetchIssuesList: async (repo, state) => [
         {
@@ -62,18 +69,7 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
           author: "octocat",
           updatedAt: "2026-12-24T09:00:00Z",
           commentCount: 2,
-          labels: [
-            {
-              id: 1,
-              name: "needs-research",
-              color: "0e8a16",
-              description: "",
-              isDefault: false,
-              role: "command",
-              roleLabel: "Command",
-              roleHint: "Triggers automated stage",
-            },
-          ],
+          labels: [],
         },
       ],
       createIssue: async (params) => {
@@ -94,27 +90,60 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
     assert.equal(sessRes.status, 200);
     const sess = (await sessRes.json()) as { csrfToken: string; allowedRepositories: string[] };
     assert.deepEqual(sess.allowedRepositories, ["acme/web"]);
+    const postHeaders = {
+      "Content-Type": "application/json",
+      Origin: server.url,
+      "Sec-Fetch-Site": "same-origin",
+      "X-Console-Token": sess.csrfToken,
+    };
 
     const listRes = await fetch(`${server.url}/api/entity/issues?repo=acme/web&state=open`, {
       headers: { "Sec-Fetch-Site": "same-origin" },
     });
     assert.equal(listRes.status, 200);
-    const listBody = (await listRes.json()) as { issues: { number: number; title: string }[] };
+    const listBody = (await listRes.json()) as { issues: { number: number }[] };
     assert.equal(listBody.issues[0]?.number, 77);
 
-    const deniedList = await fetch(`${server.url}/api/entity/issues?repo=other/repo`, {
-      headers: { "Sec-Fetch-Site": "same-origin" },
+    for (const forbiddenRepo of ["other/repo", "acme/undiscovered"]) {
+      const deniedRead = await fetch(`${server.url}/api/entity/issues?repo=${forbiddenRepo}`, {
+        headers: { "Sec-Fetch-Site": "same-origin" },
+      });
+      assert.equal(deniedRead.status, 403);
+      const deniedWrite = await fetch(`${server.url}/api/hil/issue`, {
+        method: "POST",
+        headers: postHeaders,
+        body: JSON.stringify({ repository: forbiddenRepo, title: "Nope" }),
+      });
+      assert.equal(deniedWrite.status, 403);
+    }
+
+    for (const badLabel of ["agent-ready", "needs-human", "arbitrary-label"]) {
+      const badRes = await fetch(`${server.url}/api/hil/issue`, {
+        method: "POST",
+        headers: postHeaders,
+        body: JSON.stringify({
+          repository: "acme/web",
+          title: "Disallowed label test",
+          labels: [badLabel],
+        }),
+      });
+      assert.equal(badRes.status, 400);
+    }
+
+    const tooLongRes = await fetch(`${server.url}/api/hil/issue`, {
+      method: "POST",
+      headers: postHeaders,
+      body: JSON.stringify({
+        repository: "acme/web",
+        title: "Oversized body",
+        body: "x".repeat(16_001),
+      }),
     });
-    assert.equal(deniedList.status, 403);
+    assert.equal(tooLongRes.status, 400);
 
     const createRes = await fetch(`${server.url}/api/hil/issue`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Origin: server.url,
-        "Sec-Fetch-Site": "same-origin",
-        "X-Console-Token": sess.csrfToken,
-      },
+      headers: postHeaders,
       body: JSON.stringify({
         repository: "acme/web",
         title: "Add end-to-end ideation workflow",
@@ -128,19 +157,108 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
     assert.equal(created.issue.number, 88);
     assert.equal(createdIssues.length, 1);
 
-    const deniedCreate = await fetch(`${server.url}/api/hil/issue`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Origin: server.url,
-        "Sec-Fetch-Site": "same-origin",
-        "X-Console-Token": sess.csrfToken,
-      },
-      body: JSON.stringify({ repository: "other/repo", title: "Nope" }),
-    });
-    assert.equal(deniedCreate.status, 403);
+    const auditText = readFileSync(auditPath, "utf8");
+    assert.match(auditText, /"outcome":"denied"/u);
+    assert.match(auditText, /Disallowed issue label: agent-ready/u);
   } finally {
     await server.close();
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("Wave 3 production gh helpers: list filtering, issue creation argv/error scrubbing, activity sort, and label validation", async () => {
+  const seenCalls: { file: string; args: readonly string[] }[] = [];
+  const items = await fetchGitHubIssuesListViaGh("acme/web", "open", async (file, args) => {
+    seenCalls.push({ file, args });
+    return {
+      stdout: JSON.stringify([
+        {
+          number: 11,
+          title: "Real issue",
+          state: "open",
+          html_url: "https://github.com/acme/web/issues/11",
+          user: { login: "alice" },
+          updated_at: "2026-12-24T08:00:00Z",
+          comments: 4,
+          labels: [{ name: "needs-research" }],
+        },
+        {
+          number: 12,
+          title: "A pull request returned by REST issues endpoint",
+          state: "open",
+          pull_request: { url: "https://api.github.com/repos/acme/web/pulls/12" },
+        },
+      ]),
+      stderr: "",
+    };
+  });
+  assert.equal(seenCalls[0]?.file, "gh");
+  assert.deepEqual(seenCalls[0]?.args, ["api", "repos/acme/web/issues?state=open&per_page=50"]);
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.number, 11);
+  assert.equal(items[0]?.commentCount, 4);
+
+  const created = await executeCreateGitHubIssue({
+    repository: "acme/web",
+    title: "Test issue",
+    body: "Body text",
+    labels: ["needs-research"],
+    execImpl: async (file, args) => {
+      seenCalls.push({ file, args });
+      return { stdout: "https://github.com/acme/web/issues/91\n", stderr: "" };
+    },
+  });
+  assert.equal(created.number, 91);
+  assert.deepEqual(seenCalls[1]?.args, [
+    "issue",
+    "create",
+    "--repo",
+    "acme/web",
+    "--title",
+    "Test issue",
+    "--body",
+    "Body text",
+    "--label",
+    "needs-research",
+  ]);
+
+  await assert.rejects(
+    executeCreateGitHubIssue({
+      repository: "acme/web",
+      title: "Secret test",
+      body: "SUPER_PRIVATE_BODY_TEXT",
+      labels: [],
+      execImpl: async () => {
+        const err = Object.assign(
+          new Error("Command failed: gh issue create --body SUPER_PRIVATE_BODY_TEXT"),
+          { code: 1, stderr: "label not found" },
+        );
+        throw err;
+      },
+    }),
+    (e: unknown) =>
+      e instanceof Error &&
+      /code 1.*label not found/u.test(e.message) &&
+      !e.message.includes("SUPER_PRIVATE_BODY_TEXT"),
+  );
+
+  const timeline = normalizeEntityActivity({
+    comments: [{ author: { login: "b" }, createdAt: "2026-12-24T02:00:00Z", body: "second" }],
+    reviews: [
+      {
+        author: { login: "a" },
+        submittedAt: "2026-12-24T01:00:00Z",
+        state: "APPROVED",
+        body: "first",
+      },
+    ],
+  });
+  assert.deepEqual(
+    timeline.map((t) => `${t.kind}:${t.author}`),
+    ["review:a", "comment:b"],
+  );
+
+  assert.deepEqual(sanitizeIssueLabels(["c++", "P1 (urgent)"]), ["c++", "P1 (urgent)"]);
+  assert.equal(sanitizeIssueLabels(["bad,comma"]), null);
+  assert.equal(sanitizeIssueLabels(["bad\nnewline"]), null);
 });

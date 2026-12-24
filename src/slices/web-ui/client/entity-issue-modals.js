@@ -13,16 +13,34 @@ import {
 let cachedCsrf = "";
 /** @type {readonly string[]} */
 let cachedRepos = [];
+/** @type {Record<string, readonly { name: string; allowedTargets: readonly string[] }[]>} */
+let cachedAllowedLabelsByRepo = {};
+/** @type {Record<string, readonly string[]>} */
+let cachedAllowedWorkflowsByRepo = {};
 /** @type {Map<string, any>} */
 const inventoryCache = new Map();
 
 export async function ensureEntitySession() {
-  const data = /** @type {{ csrfToken?: string; allowedRepositories?: string[] }} */ (
-    await apiJson("/api/session").catch(() => ({}))
-  );
+  const data = /** @type {{
+    csrfToken?: string;
+    allowedRepositories?: string[];
+    allowedLabelsByRepo?: Record<string, readonly { name: string; allowedTargets: readonly string[] }[]>;
+    allowedWorkflowsByRepo?: Record<string, readonly string[]>;
+  }} */ (await apiJson("/api/session").catch(() => ({})));
   if (typeof data.csrfToken === "string" && data.csrfToken) cachedCsrf = data.csrfToken;
   if (Array.isArray(data.allowedRepositories)) cachedRepos = data.allowedRepositories;
-  return { csrf: cachedCsrf, repos: cachedRepos };
+  if (data.allowedLabelsByRepo && typeof data.allowedLabelsByRepo === "object") {
+    cachedAllowedLabelsByRepo = data.allowedLabelsByRepo;
+  }
+  if (data.allowedWorkflowsByRepo && typeof data.allowedWorkflowsByRepo === "object") {
+    cachedAllowedWorkflowsByRepo = data.allowedWorkflowsByRepo;
+  }
+  return {
+    csrf: cachedCsrf,
+    repos: cachedRepos,
+    allowedLabelsByRepo: cachedAllowedLabelsByRepo,
+    allowedWorkflowsByRepo: cachedAllowedWorkflowsByRepo,
+  };
 }
 
 /** @param {string} repo */
@@ -43,9 +61,28 @@ export function showEntityToast(msg, tone = "info") {
   window.setTimeout(() => card.remove(), 5500);
 }
 
+/** @param {HTMLElement} labelBox @param {readonly any[]} issueLabels @param {Set<string>} chosenLabels */
+function renderIssueLabelChips(labelBox, issueLabels, chosenLabels) {
+  labelBox.replaceChildren();
+  for (const l of issueLabels) {
+    const chip = mkBtn(l.name, "ac-label-chip", () => {
+      const on = chosenLabels.has(l.name);
+      if (on) chosenLabels.delete(l.name);
+      else chosenLabels.add(l.name);
+      chip.setAttribute("aria-pressed", String(!on));
+    });
+    chip.setAttribute("aria-pressed", "false");
+    if (l.description) chip.title = `${l.role}: ${l.description}`;
+    labelBox.appendChild(chip);
+  }
+  if (issueLabels.length === 0) {
+    labelBox.appendChild(mk("span", "muted", "No HIL issue labels configured."));
+  }
+}
+
 /** @param {string} preferredRepo */
 export async function openNewIssueModal(preferredRepo = "") {
-  const { csrf, repos } = await ensureEntitySession();
+  const { csrf, repos, allowedLabelsByRepo } = await ensureEntitySession();
   const form = mk("form", "ac-term-modal-form");
   const backdrop = openModalShell(form);
   const repoOptions = repos.length > 0 ? repos : preferredRepo ? [preferredRepo] : [];
@@ -69,33 +106,34 @@ export async function openNewIssueModal(preferredRepo = "") {
     placeholder: "Concise issue title",
   });
   const bodyIn = Object.assign(mk("textarea"), {
+    maxLength: 16000,
     placeholder: "Problem, context, goals, acceptance criteria…",
   });
   const labelBox = mk("div", "chip-group");
   /** @type {Set<string>} */
   const chosenLabels = new Set();
+  let labelLoadSeq = 0;
 
   const loadRepoLabels = async () => {
+    const seq = ++labelLoadSeq;
+    const reqRepo = repoSel.value;
     chosenLabels.clear();
     labelBox.replaceChildren(mk("span", "muted", "Loading labels…"));
     try {
-      const inv = await getRepoInventory(repoSel.value);
-      labelBox.replaceChildren();
-      const labels = Array.isArray(inv?.labels) ? inv.labels : [];
-      for (const l of labels.slice(0, 30)) {
-        const chip = mkBtn(l.name, "ac-label-chip", () => {
-          const on = chosenLabels.has(l.name);
-          if (on) chosenLabels.delete(l.name);
-          else chosenLabels.add(l.name);
-          chip.setAttribute("aria-pressed", String(!on));
-        });
-        chip.setAttribute("aria-pressed", "false");
-        if (l.description) chip.title = `${l.role}: ${l.description}`;
-        labelBox.appendChild(chip);
-      }
-      if (labels.length === 0) labelBox.appendChild(mk("span", "muted", "No labels available."));
+      const inv = await getRepoInventory(reqRepo).catch(() => ({ labels: [] }));
+      if (seq !== labelLoadSeq || !labelBox.isConnected) return;
+      const invByName = new Map(
+        (Array.isArray(inv?.labels) ? inv.labels : []).map((/** @type {any} */ l) => [l.name, l]),
+      );
+      const policies = allowedLabelsByRepo[reqRepo] ?? [];
+      const issueLabels = policies
+        .filter((p) => p.allowedTargets.includes("issue"))
+        .map((p) => invByName.get(p.name) ?? { name: p.name, role: "hil-signal", description: "" });
+      renderIssueLabelChips(labelBox, issueLabels, chosenLabels);
     } catch (e) {
-      labelBox.replaceChildren(mk("span", "muted", errMsg(e)));
+      if (seq === labelLoadSeq && labelBox.isConnected) {
+        labelBox.replaceChildren(mk("span", "muted", errMsg(e)));
+      }
     }
   };
   repoSel.addEventListener("change", () => void loadRepoLabels());

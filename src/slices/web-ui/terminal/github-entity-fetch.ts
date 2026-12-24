@@ -94,13 +94,20 @@ export interface HilEntityClient {
   }) => Promise<void>;
 }
 
+const GH_ENTITY_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+
 /** Default `gh` CLI subprocess executor with `shell: false`. */
 export const defaultExecGh: HilExecFileImpl = (file, args, options) =>
   new Promise((resolve, reject) => {
-    execFile(file, [...args], { shell: false, timeout: options.timeout }, (err, stdout, stderr) => {
-      if (err) reject(err);
-      else resolve({ stdout, stderr });
-    });
+    execFile(
+      file,
+      [...args],
+      { shell: false, timeout: options.timeout, maxBuffer: GH_ENTITY_MAX_BUFFER_BYTES },
+      (err, stdout, stderr) => {
+        if (err) reject(err);
+        else resolve({ stdout, stderr });
+      },
+    );
   });
 
 async function runGhJson<T>(execImpl: HilExecFileImpl, args: readonly string[]): Promise<T> {

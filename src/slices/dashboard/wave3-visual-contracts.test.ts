@@ -137,4 +137,30 @@ test("Wave 3 inspector sheet resolves any PR number and issue-#N target cleanly"
     issueHtml,
     /id="entity-live-root"[^>]*data-item-number="99"[^>]*data-item-kind="issue"/u,
   );
+  assert.match(issueHtml, /Not in the current snapshot; live details appear below\./u);
+
+  const dossierSnap = makeMinimalSnapshot();
+  (dossierSnap.status.repositories[0] as Record<string, unknown>).workStatusIssues = [
+    {
+      number: 55,
+      title: "Orphaned dossier #55",
+      url: "https://github.com/acme/service/issues/55",
+      dossierBranch: "dossier/issue-55",
+      updatedAt: "2026-12-24T08:00:00Z",
+    },
+  ];
+  const dossierVm = buildDashboardViewModel(dossierSnap as never);
+  const dossierHtml = renderMonitor(
+    dossierVm,
+    new URLSearchParams("view=incidents&open=dossier:acme/service#55"),
+    { liveConsole: true, hilEnabled: true },
+  );
+  assert.match(
+    dossierHtml,
+    /id="entity-live-root"[^>]*data-item-number="55"[^>]*data-item-kind="issue"/u,
+  );
+  assert.match(
+    dossierHtml,
+    /id="label-picker-trigger"[^>]*data-item-number="55"[^>]*data-item-kind="issue"/u,
+  );
 });

@@ -2,16 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createHostSystemdCollector, fetchOpenIssueSignals } from "./index.ts";
+import { fetchGatedOpenPrsGraphql } from "./pr-fetch-helpers.ts";
 
-test("fetchOpenIssueSignals carries forward cached counts on GraphQL budget reserve without error spam", async () => {
+test("fetchOpenIssueSignals carries forward cached counts on GraphQL reserve and refreshes immediately upon recovery", async () => {
   let graphqlCalls = 0;
   let reserveBreached = false;
+  let restFromCache = false;
   const warnings: string[] = [];
 
   const mockClient = {
     hasToken: true,
     async getJson() {
-      return { data: null, fromCache: false, status: 200 };
+      return { data: [], fromCache: restFromCache, status: restFromCache ? 304 : 200 };
     },
     async postGraphql() {
       graphqlCalls += 1;
@@ -78,9 +80,119 @@ test("fetchOpenIssueSignals carries forward cached counts on GraphQL budget rese
     onWarning: (m) => warnings.push(m),
   });
   assert.equal(second.openReadyIssues, 1);
-  assert.equal(gaps2.length, 0);
   assert.equal(warnings.length, 0);
   assert.equal(graphqlCalls, 1);
+  assert.ok(gaps2.some((g) => /budget reserve/iu.test(g.reason)));
+
+  reserveBreached = false;
+  restFromCache = true;
+  const gaps3: { source: string; reason: string }[] = [];
+  const third = await fetchOpenIssueSignals(mockClient as never, "acme", "web", gaps3, {
+    onWarning: (m) => warnings.push(m),
+  });
+  assert.equal(third.openReadyIssues, 1);
+  assert.equal(graphqlCalls, 2);
+  assert.equal(gaps3.length, 0);
+});
+
+test("fetchGatedOpenPrsGraphql carries forward on pre-check and mid-pagination reserve, then refreshes on recovery", async () => {
+  let graphqlCalls = 0;
+  let reserveBreached = false;
+  let throwReserveMidPage = false;
+  let reviewDecision = "APPROVED";
+
+  const rawPulls = [{ number: 5, head: { sha: "abc123" } }];
+  const mockClient = {
+    hasToken: true,
+    async postGraphql() {
+      graphqlCalls += 1;
+      if (throwReserveMidPage) {
+        throw new Error(
+          "GitHub API budget reserve: 1950 of 5000 graphql requests left, below the reserve of 2000.",
+        );
+      }
+      return {
+        repository: {
+          pullRequests: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                number: 5,
+                headRefOid: "abc123",
+                reviewDecision,
+              },
+            ],
+          },
+        },
+      };
+    },
+    getReserveBreach: () =>
+      reserveBreached
+        ? {
+            pool: "graphql" as const,
+            remaining: 1950,
+            limit: 5000,
+            reserve: 2000,
+            resetAtIso: "2026-12-24T10:00:00Z",
+          }
+        : null,
+  };
+
+  const g1: { source: string; reason: string }[] = [];
+  const r1 = await fetchGatedOpenPrsGraphql({
+    client: mockClient as never,
+    owner: "acme",
+    repo: "web",
+    rawPulls,
+    allPullsFromCache: false,
+    gaps: g1,
+  });
+  assert.equal(r1.get(5)?.reviewDecision, "APPROVED");
+  assert.equal(graphqlCalls, 1);
+
+  reserveBreached = true;
+  const g2: { source: string; reason: string }[] = [];
+  const r2 = await fetchGatedOpenPrsGraphql({
+    client: mockClient as never,
+    owner: "acme",
+    repo: "web",
+    rawPulls,
+    allPullsFromCache: false,
+    gaps: g2,
+  });
+  assert.equal(r2.get(5)?.reviewDecision, "APPROVED");
+  assert.equal(graphqlCalls, 1);
+  assert.ok(g2.some((g) => /budget reserve/iu.test(g.reason)));
+
+  reserveBreached = false;
+  throwReserveMidPage = true;
+  const g3: { source: string; reason: string }[] = [];
+  const r3 = await fetchGatedOpenPrsGraphql({
+    client: mockClient as never,
+    owner: "acme",
+    repo: "web",
+    rawPulls,
+    allPullsFromCache: true,
+    gaps: g3,
+  });
+  assert.equal(r3.get(5)?.reviewDecision, "APPROVED");
+  assert.equal(graphqlCalls, 2);
+  assert.ok(g3.some((g) => /budget reserve/iu.test(g.reason)));
+
+  throwReserveMidPage = false;
+  reviewDecision = "CHANGES_REQUESTED";
+  const g4: { source: string; reason: string }[] = [];
+  const r4 = await fetchGatedOpenPrsGraphql({
+    client: mockClient as never,
+    owner: "acme",
+    repo: "web",
+    rawPulls,
+    allPullsFromCache: true,
+    gaps: g4,
+  });
+  assert.equal(r4.get(5)?.reviewDecision, "CHANGES_REQUESTED");
+  assert.equal(graphqlCalls, 3);
+  assert.equal(g4.length, 0);
 });
 
 test("createHostSystemdCollector ignores optional not-found default units when another unit is loaded", async () => {

@@ -278,11 +278,14 @@ export async function mountInspectorActions(root) {
   if (!(launchBtn instanceof HTMLElement) || launchBtn.dataset.termBound === "1") return;
   launchBtn.dataset.termBound = "1";
   launchBtn.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    if (launchBtn.dataset.launching === "1") return;
+    launchBtn.dataset.launching = "1";
+    launchBtn.setAttribute("aria-busy", "true");
     const repo = root.dataset.itemRepo || launchBtn.dataset.itemRepo || "";
     const itemId = root.dataset.itemId || launchBtn.dataset.itemId || "";
     const title = root.dataset.itemTitle || itemId || repo || "Terminal session";
     const itemUrl = root.dataset.itemUrl || "";
-    ev.preventDefault();
     void apiJson("/api/session")
       .then((s) =>
         apiJson(
@@ -305,11 +308,12 @@ export async function mountInspectorActions(root) {
           new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }),
         );
       })
-      .catch(() => {
-        const href = repo ? `/?view=sessions&repo=${encodeURIComponent(repo)}` : "/?view=sessions";
-        window.dispatchEvent(
-          new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }),
-        );
+      .catch((e) => {
+        showInlineError(root, `Could not start terminal session: ${errMsg(e)}`);
+      })
+      .finally(() => {
+        delete launchBtn.dataset.launching;
+        launchBtn.removeAttribute("aria-busy");
       });
   });
 }

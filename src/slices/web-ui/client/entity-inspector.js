@@ -122,19 +122,27 @@ async function toggleLabelPicker(trigger) {
   panel.hidden = false;
   panel.replaceChildren(mk("p", "muted", "Loading repository labels…"));
   try {
-    const { csrf } = await ensureEntitySession();
-    const inv = await getRepoInventory(repo);
+    const { csrf, allowedLabelsByRepo } = await ensureEntitySession();
+    const inv = await getRepoInventory(repo).catch(() => ({ labels: [] }));
     const strip = document.getElementById("inspector-label-strip");
     const activeSet = new Set(
       Array.from(strip?.querySelectorAll(".badge") ?? []).map((b) => (b.textContent ?? "").trim()),
     );
     const wrap = mk("div", "chip-group");
-    const labels = Array.isArray(inv?.labels) ? inv.labels : [];
-    if (labels.length === 0) {
-      panel.replaceChildren(mk("p", "muted", "No labels discovered for this repository."));
+    const invByName = new Map(
+      (Array.isArray(inv?.labels) ? inv.labels : []).map((/** @type {any} */ l) => [l.name, l]),
+    );
+    const policies = Array.isArray(allowedLabelsByRepo[repo]) ? allowedLabelsByRepo[repo] : [];
+    const allowedLabels = policies
+      .filter((p) => Array.isArray(p.allowedTargets) && p.allowedTargets.includes(kind))
+      .map((p) => invByName.get(p.name) ?? { name: p.name, role: "hil-signal", description: "" });
+    if (allowedLabels.length === 0) {
+      panel.replaceChildren(
+        mk("p", "muted", "No HIL-allowed labels configured for this target type."),
+      );
       return;
     }
-    for (const l of labels) {
+    for (const l of allowedLabels) {
       const isOn = activeSet.has(l.name);
       const chip = mkBtn(l.name, "ac-label-chip", () => {
         const pressed = chip.getAttribute("aria-pressed") === "true";
@@ -172,6 +180,24 @@ async function toggleLabelPicker(trigger) {
   }
 }
 
+/** @param {any} wf @param {string} entityKey @param {number} num @param {HTMLElement} wrap @param {Map<string, HTMLInputElement>} extraInputs */
+function populateExtraWorkflowInputs(wf, entityKey, num, wrap, extraInputs) {
+  wrap.replaceChildren();
+  extraInputs.clear();
+  const declared = Array.isArray(wf?.inputs) ? wf.inputs : [];
+  for (const inp of declared) {
+    const name = String(inp?.name ?? "");
+    if (!name || !inp?.required || (num > 0 && name === entityKey)) continue;
+    const field = Object.assign(mk("input"), {
+      required: true,
+      value: typeof inp.default === "string" ? inp.default : "",
+      placeholder: `${name} (required)`,
+    });
+    extraInputs.set(name, field);
+    wrap.appendChild(field);
+  }
+}
+
 /** @param {HTMLElement} trigger */
 async function toggleWorkflowPicker(trigger) {
   const panel = document.getElementById("workflow-picker-panel");
@@ -187,14 +213,17 @@ async function toggleWorkflowPicker(trigger) {
   panel.hidden = false;
   panel.replaceChildren(mk("p", "muted", "Loading dispatchable workflows…"));
   try {
-    const { csrf } = await ensureEntitySession();
+    const { csrf, allowedWorkflowsByRepo } = await ensureEntitySession();
     const inv = await getRepoInventory(repo);
+    const allowSet = Array.isArray(allowedWorkflowsByRepo[repo])
+      ? new Set(allowedWorkflowsByRepo[repo])
+      : null;
     const wfs = (Array.isArray(inv?.workflows) ? inv.workflows : []).filter(
-      (/** @type {any} */ w) => w.dispatchable,
+      (/** @type {any} */ w) => w.dispatchable && (!allowSet || allowSet.has(String(w.fileName))),
     );
     if (wfs.length === 0) {
       panel.replaceChildren(
-        mk("p", "muted", "No dispatchable workflows found for this repository."),
+        mk("p", "muted", "No HIL-allowed dispatchable workflows found for this repository."),
       );
       return;
     }
@@ -205,8 +234,18 @@ async function toggleWorkflowPicker(trigger) {
       value: "main",
       placeholder: "Git ref (default: main)",
     });
+    const extraWrap = mk("div", "stack-sm");
+    const entityKey = kind === "issue" ? "issue-number" : "pr-number";
+    /** @type {Map<string, HTMLInputElement>} */
+    const extraInputs = new Map();
+    const syncExtras = () => {
+      const wf = wfs.find((/** @type {any} */ w) => String(w.fileName) === sel.value);
+      populateExtraWorkflowInputs(wf, entityKey, num, extraWrap, extraInputs);
+    };
+    sel.addEventListener("change", syncExtras);
+    syncExtras();
+
     const runBtn = mkBtn("Run workflow", "btn btn-primary btn-sm", () => {
-      runBtn.disabled = true;
       const chosenWf = wfs.find((/** @type {any} */ w) => String(w.fileName) === sel.value);
       const declared = new Set(
         (Array.isArray(chosenWf?.inputs) ? chosenWf.inputs : []).map((/** @type {any} */ inp) =>
@@ -215,8 +254,16 @@ async function toggleWorkflowPicker(trigger) {
       );
       /** @type {Record<string, string>} */
       const inputs = {};
-      const entityKey = kind === "issue" ? "issue-number" : "pr-number";
       if (num > 0 && declared.has(entityKey)) inputs[entityKey] = String(num);
+      for (const [k, field] of extraInputs) {
+        const val = field.value.trim();
+        if (!val) {
+          showEntityToast(`Required input "${k}" is empty.`, "warn");
+          return;
+        }
+        inputs[k] = val;
+      }
+      runBtn.disabled = true;
       void apiJson(
         "/api/hil/dispatch",
         "POST",
@@ -229,7 +276,7 @@ async function toggleWorkflowPicker(trigger) {
           runBtn.disabled = false;
         });
     });
-    panel.replaceChildren(sel, refIn, runBtn);
+    panel.replaceChildren(sel, refIn, extraWrap, runBtn);
   } catch (e) {
     panel.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
   }

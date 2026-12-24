@@ -3,7 +3,7 @@ import { type NormalizedInventoryLabel, normalizeInventoryLabel } from "../hil-w
 import { isPlainObject } from "../terminal-shared.ts";
 
 const GH_ISSUE_TIMEOUT_MS = 15_000;
-const SAFE_ISSUE_LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/ -]{0,49}$/u;
+const CONTROL_OR_COMMA_RE = /[\p{Cc},]/u;
 
 /** Summary of an open GitHub issue returned by GET /api/entity/issues. */
 export interface GitHubIssueListItem {
@@ -100,13 +100,38 @@ export function sanitizeIssueLabels(raw: unknown): readonly string[] | null {
   for (const item of raw) {
     if (typeof item !== "string") return null;
     const trimmed = item.trim();
-    if (!trimmed || !SAFE_ISSUE_LABEL_RE.test(trimmed)) return null;
+    if (!trimmed || trimmed.length > 50 || CONTROL_OR_COMMA_RE.test(trimmed)) return null;
     if (!out.includes(trimmed)) out.push(trimmed);
   }
   return Object.freeze(out);
 }
 
-/** List open/closed GitHub issues for a governed repository via `gh issue list` (`shell: false`). */
+function toRestIssueListItem(item: unknown): GitHubIssueListItem | null {
+  if (!isPlainObject(item) || typeof item.number !== "number") return null;
+  if ("pull_request" in item && item.pull_request !== undefined) return null;
+  const labels = (Array.isArray(item.labels) ? item.labels : []).map((l) =>
+    normalizeInventoryLabel(isPlainObject(l) ? l : {}),
+  );
+  const authorObj = isPlainObject(item.user) ? item.user : item.author;
+  const commentCount =
+    typeof item.comments === "number"
+      ? item.comments
+      : Array.isArray(item.comments)
+        ? item.comments.length
+        : 0;
+  return Object.freeze({
+    number: item.number,
+    title: String(item.title ?? `#${item.number}`),
+    state: String(item.state ?? "open").toUpperCase(),
+    url: String(item.html_url ?? item.url ?? ""),
+    author: readAuthorLogin(authorObj),
+    updatedAt: typeof item.updated_at === "string" ? item.updated_at : "",
+    commentCount,
+    labels: Object.freeze(labels),
+  });
+}
+
+/** List open/closed GitHub issues for a governed repository via REST `gh api` (`shell: false`). */
 export async function fetchGitHubIssuesListViaGh(
   repository: string,
   state: "open" | "closed" | "all",
@@ -114,40 +139,15 @@ export async function fetchGitHubIssuesListViaGh(
 ): Promise<readonly GitHubIssueListItem[]> {
   const res = await execImpl(
     "gh",
-    [
-      "issue",
-      "list",
-      "--repo",
-      repository,
-      "--state",
-      state,
-      "--limit",
-      "50",
-      "--json",
-      "number,title,state,url,labels,author,updatedAt,comments",
-    ],
+    ["api", `repos/${repository}/issues?state=${state}&per_page=50`],
     { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
   );
   const parsed = JSON.parse(res?.stdout ?? "[]") as unknown;
   if (!Array.isArray(parsed)) return Object.freeze([]);
   const out: GitHubIssueListItem[] = [];
   for (const item of parsed) {
-    if (!isPlainObject(item) || typeof item.number !== "number") continue;
-    const labels = (Array.isArray(item.labels) ? item.labels : []).map((l) =>
-      normalizeInventoryLabel(isPlainObject(l) ? l : {}),
-    );
-    out.push(
-      Object.freeze({
-        number: item.number,
-        title: String(item.title ?? `#${item.number}`),
-        state: String(item.state ?? "OPEN"),
-        url: String(item.url ?? ""),
-        author: readAuthorLogin(item.author),
-        updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
-        commentCount: Array.isArray(item.comments) ? item.comments.length : 0,
-        labels: Object.freeze(labels),
-      }),
-    );
+    const mapped = toRestIssueListItem(item);
+    if (mapped) out.push(mapped);
   }
   return Object.freeze(out);
 }
@@ -171,7 +171,19 @@ export async function executeCreateGitHubIssue(params: {
     params.body,
   ];
   for (const label of params.labels) args.push("--label", label);
-  const res = await params.execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
+  let res: Awaited<ReturnType<HilExecFileImpl>>;
+  try {
+    res = await params.execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
+  } catch (err) {
+    const e = err as { code?: unknown; stderr?: unknown };
+    const code = typeof e?.code === "number" || typeof e?.code === "string" ? String(e.code) : "1";
+    const detail = typeof e?.stderr === "string" ? e.stderr.trim().slice(0, 240) : "";
+    throw new Error(
+      detail
+        ? `gh issue create failed (code ${code}): ${detail}`
+        : `gh issue create failed (code ${code})`,
+    );
+  }
   const lines = String(res?.stdout ?? "")
     .split(/\r?\n/u)
     .map((l) => l.trim())

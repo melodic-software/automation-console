@@ -3,7 +3,12 @@ import type http from "node:http";
 import { errorMessage } from "../../shared/guards.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { AuditLogger } from "./audit-log.ts";
-import { type HilRouteOptions, isValidRepositoryName, resolveHilAccess } from "./hil-validators.ts";
+import {
+  type HilRouteOptions,
+  isValidRepositoryName,
+  resolveHilAccess,
+  resolveLabelPoliciesForRepo,
+} from "./hil-validators.ts";
 import type { createRequestResponder } from "./http-errors.ts";
 import { isSameOriginRequest } from "./loopback-security.ts";
 import {
@@ -248,15 +253,57 @@ async function handleIssuesListGet(ctx: HilEntityRouteContext): Promise<void> {
   ctx.responder.sendJson(200, { schemaVersion: 1, repository: repo, state, issues });
 }
 
+const MAX_ISSUE_BODY_CHARS = 16_000;
+
+function findDisallowedIssueLabel(
+  ctx: HilEntityRouteContext,
+  repository: string,
+  labels: readonly string[],
+): string | null {
+  if (labels.length === 0) return null;
+  const policies = resolveLabelPoliciesForRepo(repository, ctx.hil, ctx.getRepoConventions());
+  const byName = new Map(policies.map((p) => [p.name, p]));
+  for (const label of labels) {
+    const policy = byName.get(label);
+    if (!policy?.allowedTargets.includes("issue")) return label;
+  }
+  return null;
+}
+
 async function handleCreateIssuePost(ctx: HilEntityRouteContext): Promise<void> {
   const req = await parseVerifiedAction(ctx, "signal", "hil.create-issue");
   if (!req) return;
   const { repository, body } = req;
   const title = typeof body.title === "string" ? body.title.trim() : "";
-  const description = typeof body.body === "string" ? body.body.trim().slice(0, 16_000) : "";
+  const description = typeof body.body === "string" ? body.body.trim() : "";
+  if (description.length > MAX_ISSUE_BODY_CHARS) {
+    ctx.responder.sendError(
+      400,
+      "BAD_REQUEST",
+      `Description must be ${MAX_ISSUE_BODY_CHARS} characters or fewer`,
+    );
+    return;
+  }
   const labels = sanitizeIssueLabels(body.labels);
   if (!title || title.length > 256 || labels === null) {
     ctx.responder.sendError(400, "BAD_REQUEST", "Title (1-256 chars) and valid labels[] required");
+    return;
+  }
+  const disallowed = findDisallowedIssueLabel(ctx, repository, labels);
+  if (disallowed !== null) {
+    ctx.auditLog.record({
+      action: "hil.create-issue",
+      outcome: "denied",
+      repository,
+      target: "issue:new",
+      reason: `Disallowed issue label: ${disallowed}`,
+      details: { title, labels },
+    });
+    ctx.responder.sendError(
+      400,
+      "BAD_REQUEST",
+      `Label "${disallowed}" is not allowed for issue creation by HIL label policy`,
+    );
     return;
   }
   let created: Awaited<ReturnType<typeof executeCreateGitHubIssue>> | null = null;

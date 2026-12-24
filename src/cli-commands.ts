@@ -300,6 +300,7 @@ const ENV_HELP_BLOCK = `Environment (used when the matching option is absent; ov
   AUTOMATION_CONSOLE_INTERVAL        Live poll interval in seconds
   AUTOMATION_CONSOLE_BUDGET_RESERVE  Same as --budget-reserve
   AUTOMATION_CONSOLE_RUNNER_BILLING  on or off: query cached GitHub Actions runner minutes timing
+  AUTOMATION_CONSOLE_HIL_ORG         Comma/space-separated orgs for HIL actions (used when --hil-repo/--hil-org are omitted)
 
 Changes made in the live dashboard's collection controls are saved beside the artifact
 cache and override these defaults until "Use configured defaults" is chosen.`;

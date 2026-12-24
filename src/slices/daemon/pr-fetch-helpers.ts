@@ -236,6 +236,30 @@ async function fetchAllGraphqlOpenPrPages(params: {
   return { allNodes, duplicateNumbers, truncated };
 }
 
+function tryReusePrGraphqlCache(params: {
+  readonly cached: CachedPrGraphqlEntry | undefined;
+  readonly rawPulls: readonly Record<string, unknown>[];
+  readonly allPullsFromCache: boolean;
+  readonly reserveBreached: boolean;
+  readonly gaps: CoverageGap[];
+  readonly graphqlByNumber: Map<number, Record<string, unknown>>;
+}): boolean {
+  const { cached, rawPulls, allPullsFromCache, reserveBreached, gaps, graphqlByNumber } = params;
+  if (!cached || !cachedGraphqlMatchesRawPulls(cached, rawPulls)) return false;
+  const normalReuse =
+    allPullsFromCache && cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_REVIEW_STATE;
+  if (!normalReuse && !reserveBreached) return false;
+  applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);
+  if (!normalReuse) {
+    cached.cyclesSinceRefresh = MAX_CYCLES_REUSING_REVIEW_STATE;
+    gaps.push({
+      source: "Pull requests",
+      reason: "Review state carried forward during GitHub API budget reserve",
+    });
+  }
+  return true;
+}
+
 export async function fetchGatedOpenPrsGraphql(params: {
   readonly client: GitHubEtagClient;
   readonly owner: string;
@@ -254,12 +278,15 @@ export async function fetchGatedOpenPrsGraphql(params: {
   const cache = getClientPrCache(client);
   const cached = cache.get(repoKey);
   if (
-    cached &&
-    cachedGraphqlMatchesRawPulls(cached, rawPulls) &&
-    ((allPullsFromCache && cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_REVIEW_STATE) ||
-      client.getReserveBreach?.()?.pool === "graphql")
+    tryReusePrGraphqlCache({
+      cached,
+      rawPulls,
+      allPullsFromCache,
+      reserveBreached: client.getReserveBreach?.()?.pool === "graphql",
+      gaps,
+      graphqlByNumber,
+    })
   ) {
-    applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);
     return graphqlByNumber;
   }
 
@@ -287,6 +314,11 @@ export async function fetchGatedOpenPrsGraphql(params: {
     if (BUDGET_RESERVE_RE.test(msg) && cached && cachedGraphqlMatchesRawPulls(cached, rawPulls)) {
       graphqlByNumber.clear();
       applyCachedGraphqlEntry(cached, gaps, graphqlByNumber);
+      cached.cyclesSinceRefresh = MAX_CYCLES_REUSING_REVIEW_STATE;
+      gaps.push({
+        source: "Pull requests",
+        reason: "Review state carried forward during GitHub API budget reserve",
+      });
       return graphqlByNumber;
     }
     cache.delete(repoKey);
