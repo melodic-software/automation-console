@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { deriveOuterLoopAdoption, readModels } from "../../shared/kpi-types.ts";
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
+import { collectionBanner } from "./collection-banner.ts";
+import { categoryLabel } from "./copy-vocabulary.ts";
 import {
   buildDashboardViewModel,
   renderAutomationDashboardHtml,
   renderMonitor,
   resolveHubRoute,
 } from "./index.ts";
+import { parseQuery } from "./query.ts";
+import { alertTitle } from "./work.ts";
 
 test("analyzeBottlenecks emits eval-baseline, review-rounds, and fix-forward findings and dashboard renders DevEx & Outer Loop cleanly", () => {
   const observedAt = "2026-12-20T12:00:00Z";
@@ -227,9 +232,7 @@ test("dashboard boundary sanitization strips NaN/out-of-range DevEx fields and e
   assert.doesNotMatch(html, /\bNaN\b|\bundefined\b|\u2014/u);
 });
 
-test("Delivery hub renders DevEx & outer loop sub-tab and deriveOuterLoopAdoption honors disabledStages", async () => {
-  const { renderMonitor } = await import("./index.ts");
-  const { deriveOuterLoopAdoption, readModels } = await import("../../shared/kpi-types.ts");
+test("Delivery hub renders DevEx & outer loop sub-tab and deriveOuterLoopAdoption honors disabledStages", () => {
   const html = renderMonitor(
     buildDashboardViewModel(
       {
@@ -255,13 +258,7 @@ test("Delivery hub renders DevEx & outer loop sub-tab and deriveOuterLoopAdoptio
   ]);
 });
 
-test("dashboard polish: partial warning tone, banner time formatting, PR age label, and clean alert titles", async () => {
-  const { categoryLabel } = await import("./copy-vocabulary.ts");
-  const { alertTitle } = await import("./work.ts");
-  const { collectionBanner } = await import("./collection-banner.ts");
-  const { parseQuery } = await import("./query.ts");
-  const { renderMonitor } = await import("./index.ts");
-
+test("dashboard polish: partial warning tone, banner time formatting, PR age label, and clean alert titles", () => {
   assert.equal(categoryLabel("pr-age"), "PR age");
   assert.equal(
     alertTitle({

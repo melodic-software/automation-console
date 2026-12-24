@@ -15,27 +15,20 @@ import {
 
 test("computeMainRedBreakdown attributes per-repo durations and merged intervals sorted descending and fails closed on incomplete coverage", () => {
   const observedAt = "2026-12-09T12:00:00Z";
+  const mainRun = (id: number, conclusion: string, updated_at: string) => ({
+    id,
+    path: ".github/workflows/pr-require-checks.yml",
+    head_branch: "main",
+    event: "push",
+    status: "completed",
+    conclusion,
+    updated_at,
+  });
   const events = [
     ...extractMainBranchCiEvents(
       [
-        {
-          id: 101,
-          path: ".github/workflows/pr-require-checks.yml",
-          head_branch: "main",
-          event: "push",
-          status: "completed",
-          conclusion: "failure",
-          updated_at: "2026-12-08T10:00:00Z",
-        },
-        {
-          id: 102,
-          path: ".github/workflows/pr-require-checks.yml",
-          head_branch: "main",
-          event: "push",
-          status: "completed",
-          conclusion: "success",
-          updated_at: "2026-12-08T10:10:00Z",
-        },
+        mainRun(101, "failure", "2026-12-08T10:00:00Z"),
+        mainRun(102, "success", "2026-12-08T10:10:00Z"),
       ],
       "acme/alpha",
       "main",
@@ -43,59 +36,17 @@ test("computeMainRedBreakdown attributes per-repo durations and merged intervals
     ),
     ...extractMainBranchCiEvents(
       [
-        {
-          id: 201,
-          path: ".github/workflows/pr-require-checks.yml",
-          head_branch: "main",
-          event: "push",
-          status: "completed",
-          conclusion: "failure",
-          updated_at: "2026-12-08T08:00:00Z",
-        },
-        {
-          id: 202,
-          path: ".github/workflows/pr-require-checks.yml",
-          head_branch: "main",
-          event: "push",
-          status: "completed",
-          conclusion: "success",
-          updated_at: "2026-12-08T08:20:00Z",
-        },
-        {
-          id: 203,
-          path: ".github/workflows/pr-require-checks.yml",
-          head_branch: "main",
-          event: "push",
-          status: "completed",
-          conclusion: "timed_out",
-          updated_at: "2026-12-08T09:00:00Z",
-        },
-        {
-          id: 204,
-          path: ".github/workflows/pr-require-checks.yml",
-          head_branch: "main",
-          event: "push",
-          status: "completed",
-          conclusion: "success",
-          updated_at: "2026-12-08T09:10:00Z",
-        },
+        mainRun(201, "failure", "2026-12-08T08:00:00Z"),
+        mainRun(202, "success", "2026-12-08T08:20:00Z"),
+        mainRun(203, "timed_out", "2026-12-08T09:00:00Z"),
+        mainRun(204, "success", "2026-12-08T09:10:00Z"),
       ],
       "acme/beta",
       "main",
       observedAt,
     ),
     ...extractMainBranchCiEvents(
-      [
-        {
-          id: 301,
-          path: ".github/workflows/pr-require-checks.yml",
-          head_branch: "main",
-          event: "push",
-          status: "completed",
-          conclusion: "success",
-          updated_at: "2026-12-08T11:00:00Z",
-        },
-      ],
+      [mainRun(301, "success", "2026-12-08T11:00:00Z")],
       "acme/green",
       "main",
       observedAt,

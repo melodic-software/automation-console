@@ -265,54 +265,31 @@ test("renderAutomationDashboardHtml neutralizes XSS payloads across every dynami
     "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;&lt;img src=x onerror=&#39;boom()&#39;&gt;",
   );
 
-  const status = computeFleetStatus(
-    [
-      {
-        owner: "org",
-        repo: payload,
-        observedAt: "2026-12-05T15:00:00Z",
-        prs: [
-          {
-            number: 9,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "CONFLICTING",
-            reviewDecision: "CHANGES_REQUESTED",
-            checks: [{ name: "CI Status", kind: "check", state: "FAILURE" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
-        ],
-      },
-    ],
-    { observedAt: "2026-12-05T15:00:00Z" },
-  );
+  const snapshots = [
+    {
+      owner: "org",
+      repo: payload,
+      observedAt: "2026-12-05T15:00:00Z",
+      prs: [
+        {
+          number: 9,
+          headSha: SHA,
+          baseRef: "main",
+          state: "OPEN" as const,
+          isDraft: false,
+          mergeable: "CONFLICTING" as const,
+          reviewDecision: "CHANGES_REQUESTED" as const,
+          checks: [{ name: "CI Status", kind: "check" as const, state: "FAILURE" as const }],
+          unresolvedThreads: [],
+          hadPreviousPassingCi: true,
+          ownerGatePending: false,
+        },
+      ],
+    },
+  ];
+  const status = computeFleetStatus(snapshots, { observedAt: "2026-12-05T15:00:00Z" });
   const bottlenecks = analyzeBottlenecks({
-    repoSnapshots: [
-      {
-        owner: "org",
-        repo: payload,
-        observedAt: "2026-12-05T15:00:00Z",
-        prs: [
-          {
-            number: 9,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "CONFLICTING",
-            reviewDecision: "CHANGES_REQUESTED",
-            checks: [{ name: "CI Status", kind: "check", state: "FAILURE" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
-        ],
-      },
-    ],
+    repoSnapshots: snapshots,
     observedAt: "2026-12-05T15:00:00Z",
   });
 

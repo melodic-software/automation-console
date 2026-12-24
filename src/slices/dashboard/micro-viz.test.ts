@@ -8,6 +8,7 @@ import { renderPullsTabViz } from "./checks-view.ts";
 import { buildDashboardViewModel } from "./dashboard-model.ts";
 import { renderDodBulletMeter } from "./dod-scorecard.ts";
 import { formatDurationMs } from "./formatters.ts";
+import { renderAutomationDashboardHtml } from "./html-renderer.ts";
 import { getIconInnerSvg, type IconName, renderIcon } from "./icons.ts";
 import { renderSpendHub } from "./measures.ts";
 import {
@@ -30,6 +31,8 @@ import {
 } from "./section-renderers.ts";
 import { renderSpendSummaryBento } from "./spend-renderer.ts";
 import { CARDS_CSS } from "./styles/cards.ts";
+import { REPORT_LAYER_CSS } from "./styles/report.ts";
+import { TABLES_CSS } from "./styles/tables.ts";
 import {
   renderMeterBarSvg,
   renderSparklineSvg,
@@ -571,10 +574,7 @@ test("UX polish: stage pipeline badge matches failure state, DoD details avoid d
   assert.match(CARDS_CSS, /td\.num \.viz-inline \{ justify-content: flex-end; \}/u);
 });
 
-test("/report tables include accessible captions, narrow-viewport data-label attributes, and card-table CSS", async () => {
-  const { renderAutomationDashboardHtml } = await import("./html-renderer.ts");
-  const { REPORT_LAYER_CSS } = await import("./styles/report.ts");
-  const { TABLES_CSS } = await import("./styles/tables.ts");
+test("/report tables include accessible captions, narrow-viewport data-label attributes, and card-table CSS", () => {
   const observedAt = "2026-12-21T09:00:00Z";
   const status = computeFleetStatus(
     [
@@ -681,9 +681,10 @@ test("/report tables include accessible captions, narrow-viewport data-label att
   assert.match(TABLES_CSS, /content: attr\(data-label\)/u);
   assert.match(TABLES_CSS, /\.matrix tbody td > \.cell-group \{ justify-content: flex-end; \}/u);
   assert.match(html, /data-label="Enabled Stages"><span class="cell-group">/u);
-  const runnerCard = html.match(
-    /<article class="check-card" data-spend-category="runner-minutes">([\s\S]*?)<\/article>/u,
-  );
+  const runnerCard =
+    /<article class="check-card" data-spend-category="runner-minutes">([\s\S]*?)<\/article>/u.exec(
+      html,
+    );
   assert.ok(runnerCard, "expected runner-minutes spend card in /report");
   const runnerDirectDivs = [...(runnerCard[1] ?? "").matchAll(/<div\b/gu)];
   assert.equal(
@@ -691,7 +692,6 @@ test("/report tables include accessible captions, narrow-viewport data-label att
     4,
     "runner-minutes card must have 4 child blocks to match .spend-category-grid 4-row subgrid",
   );
-  const { CARDS_CSS } = await import("./styles/cards.ts");
   assert.match(
     CARDS_CSS,
     /\.spend-category-grid\s*\{[\s\S]*minmax\(min\(100%, 13\.5rem\), 1fr\)/u,

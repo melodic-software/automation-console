@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
-import { createGitHubEtagClient, createTelemetryCollector, parseSinceCutoff } from "./index.ts";
+import { queryTraces } from "../trace/index.ts";
+import {
+  createGitHubEtagClient,
+  createTelemetryCollector,
+  filterRecordsSince,
+  parseSinceCutoff,
+} from "./index.ts";
 import { buildTestZip } from "./test-zip.ts";
 
 function buildZip(name: string, content: string): Uint8Array {
@@ -43,7 +49,7 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
     fetchImpl: async (url) => {
       const target = String(url);
       requestedUrls.push(target);
-      if (target.includes("/actions/runs?") || target.includes("/runs?")) {
+      if (target.includes("/runs?")) {
         return new Response(
           JSON.stringify({
             workflow_runs: [
@@ -90,12 +96,9 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
           { status: 200 },
         );
       }
-      if (target.endsWith("/actions/artifacts/802/zip")) {
-        downloadedArtifactIds.push(802);
-        return new Response(Buffer.from(postCutoverZip), { status: 200 });
-      }
-      if (target.endsWith("/actions/artifacts/801/zip")) {
-        downloadedArtifactIds.push(801);
+      const zipMatch = /\/actions\/artifacts\/(801|802)\/zip$/u.exec(target);
+      if (zipMatch) {
+        downloadedArtifactIds.push(Number(zipMatch[1]));
         return new Response(Buffer.from(postCutoverZip), { status: 200 });
       }
       if (target.includes("/pulls?state=closed")) {
@@ -177,8 +180,7 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
   assert.equal(rollup.perfBudget.maxDurationMs, 12_000);
 });
 
-test("filterRecordsSince filters OTLP resourceSpans per individual span regardless of span ordering and drops empty containers", async () => {
-  const { filterRecordsSince } = await import("./index.ts");
+test("filterRecordsSince filters OTLP resourceSpans per individual span regardless of span ordering and drops empty containers", () => {
   const cutoffMs = Date.parse("2026-12-05T10:00:00Z");
   const oldNano = String(BigInt(Date.parse("2026-12-04T09:00:00Z")) * 1_000_000n);
   const newNano = String(BigInt(Date.parse("2026-12-05T11:00:00Z")) * 1_000_000n);
@@ -227,8 +229,6 @@ test("filterRecordsSince filters OTLP resourceSpans per individual span regardle
 });
 
 test("collectCycle retains workflows created before --since when updated_at completes at or after cutover", async () => {
-  const { createGitHubEtagClient, createTelemetryCollector } = await import("./index.ts");
-  const { queryTraces } = await import("../trace/index.ts");
   const requested: string[] = [];
 
   const client = createGitHubEtagClient({
@@ -298,8 +298,7 @@ test("collectCycle retains workflows created before --since when updated_at comp
   assert.ok(spans.some((s) => s.status === "pass" && s.entityId === "55"));
 });
 
-test("filterRecordsSince keeps records that carry no usable timestamp", async () => {
-  const { filterRecordsSince } = await import("./index.ts");
+test("filterRecordsSince keeps records that carry no usable timestamp", () => {
   const undated = [{ kind: "a" }, { recordedAt: "not a date" }, { resourceSpans: "invalid" }];
   const old = { recordedAt: "2020-01-01T00:00:00Z" };
   assert.deepEqual(

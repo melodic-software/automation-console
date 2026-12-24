@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import { deriveTraceContext } from "../../shared/contracts/index.ts";
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
+import { buildConsoleOutcomeEvent } from "../../shared/telemetry-events.ts";
 import {
   AUTOMATION_LIFECYCLE_STAGES,
   resolveAiWorkflowCategory,
@@ -26,6 +27,7 @@ import {
   resolveDefaultArtifactCachePath,
   saveArtifactDiskCache,
 } from "./index.ts";
+import { dedupeAndMergeOutcomeRecords } from "./outcome-dedupe.ts";
 import { buildTestZip } from "./test-zip.ts";
 
 test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to maxArtifactPages and stops early on expired/pre-cutoff pages", async () => {
@@ -460,55 +462,127 @@ test("records of a retired lane or harness keep their labels", () => {
   ]);
 });
 
+type TraceContext = ReturnType<typeof deriveTraceContext>;
+
+const RUN_RESULT_USAGE = {
+  inputTokens: 500,
+  outputTokens: 100,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  reasoningTokens: 0,
+  contextWindowTokens: 200_000,
+};
+
+function runResult(ctx: TraceContext, overrides: Record<string, unknown>): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    traceId: ctx.traceId,
+    spanId: ctx.spanId,
+    capability: "work-implementation",
+    stage: "work",
+    status: "pass",
+    harness: "claude-code",
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+    routing: {
+      workType: "coding",
+      capabilityTier: "balanced",
+      enforcement: "catalog-enforced",
+    },
+    stopReason: "completed",
+    usage: RUN_RESULT_USAGE,
+    cost: { amountUsd: 2, source: "api" },
+    durationMs: 4000,
+    turnsUsed: 2,
+    ...overrides,
+  };
+}
+
+function lifecycleEvent(
+  ctx: TraceContext,
+  runId: string,
+  overrides: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    traceparent: ctx.traceparent,
+    repository: "acme/service",
+    stage: "work",
+    runRef: {
+      id: runId,
+      url: `https://github.com/acme/service/actions/runs/${runId}`,
+      runner: "ubuntu-24.04",
+      attempt: 1,
+    },
+    dispatchMetadata: {},
+    ...overrides,
+  };
+}
+
+function collectSingleArtifact(
+  artifact: { readonly id: number } & Record<string, unknown>,
+  zip: Uint8Array,
+  cycle: {
+    readonly observedAt: string;
+    readonly fileEvents?: readonly Record<string, unknown>[];
+  },
+) {
+  const collector = createTelemetryCollector({
+    cacheFilePath: null,
+    client: createGitHubEtagClient({
+      token: "ghs_test_token",
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.includes("/actions/artifacts?")) {
+          return Response.json({
+            artifacts: [
+              {
+                expired: false,
+                archive_download_url: `https://api.github.com/repos/acme/service/actions/artifacts/${artifact.id}/zip`,
+                ...artifact,
+              },
+            ],
+          });
+        }
+        if (u.endsWith(`/${artifact.id}/zip`)) {
+          return new Response(Buffer.from(zip), { status: 200 });
+        }
+        return Response.json({ workflow_runs: [], pulls: [] });
+      },
+    }),
+  });
+  return collector.collectCycle({
+    targets: [{ owner: "acme", repo: "service" }],
+    snapshots: [],
+    ...cycle,
+  });
+}
+
 test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/failure totals, counts hyphenated max-turns, and strips secret-like credentials", async () => {
   const ctx = deriveTraceContext({
     runId: "9501",
     runAttempt: 1,
     stage: "work",
   });
-  const sharedRef = {
-    id: "9501",
-    url: "https://github.com/acme/service/actions/runs/9501",
-    runner: "ubuntu-24.04",
-    attempt: 1,
-  };
   const lifecycleEvents = [
-    {
-      schemaVersion: 1,
+    lifecycleEvent(ctx, "9501", {
       eventId: "lc-1",
       eventType: "stage.queued",
       timestamp: "2026-12-16T01:00:00Z",
-      traceparent: ctx.traceparent,
-      repository: "acme/service",
-      stage: "work",
       status: "queued",
-      runRef: sharedRef,
-      dispatchMetadata: {},
-    },
-    {
-      schemaVersion: 1,
+    }),
+    lifecycleEvent(ctx, "9501", {
       eventId: "lc-2",
       eventType: "stage.started",
       timestamp: "2026-12-16T01:00:05Z",
-      traceparent: ctx.traceparent,
-      repository: "acme/service",
-      stage: "work",
       status: "running",
-      runRef: sharedRef,
-      dispatchMetadata: {},
-    },
-    {
-      schemaVersion: 1,
+    }),
+    lifecycleEvent(ctx, "9501", {
       eventId: "lc-3",
       eventType: "stage.completed",
       timestamp: "2026-12-16T01:01:05Z",
-      traceparent: ctx.traceparent,
-      repository: "acme/service",
-      stage: "work",
       status: "completed",
-      runRef: sharedRef,
-      dispatchMetadata: {},
-    },
+    }),
   ];
 
   const lcRollup = computeKpiRollup(lifecycleEvents, {
@@ -584,147 +658,52 @@ test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/fai
   assert.equal(parallelPartitionsRollup.workflowSkipRepeat.repeatRuns, 0);
   assert.equal(parallelPartitionsRollup.tokenUsage.totalCostUsd, 0.75);
 
-  for (const [label, filesFirst] of [
-    ["lifecycle before run-result", true],
-    ["run-result before lifecycle", false],
+  const lifecycle = `${JSON.stringify(
+    lifecycleEvent(ctx, "9501", {
+      eventId: "lc-term",
+      eventType: "stage.completed",
+      timestamp: "2026-12-16T02:00:00Z",
+      status: "completed",
+      dispatchMetadata: { capability: "work-implementation" },
+    }),
+  )}\n`;
+  const result = JSON.stringify(
+    runResult(ctx, {
+      runId: "9501",
+      runAttempt: 1,
+      usage: {
+        ...RUN_RESULT_USAGE,
+        inputTokens: 1200,
+        outputTokens: 300,
+        cacheReadTokens: 100,
+      },
+      cost: { amountUsd: 0.85, source: "api" },
+      durationMs: 4200,
+      turnsUsed: 3,
+      recordedAt: "2026-12-16T02:00:00Z",
+    }),
+  );
+  for (const [label, files] of [
+    [
+      "lifecycle before run-result",
+      [
+        { name: "a-lifecycle.jsonl", content: lifecycle },
+        { name: "b-run-result.json", content: result },
+      ],
+    ],
+    [
+      "run-result before lifecycle",
+      [
+        { name: "a-run-result.json", content: result },
+        { name: "b-lifecycle.jsonl", content: lifecycle },
+      ],
+    ],
   ] as const) {
-    const artZip = buildTestZip(
-      filesFirst
-        ? [
-            {
-              name: "a-lifecycle.jsonl",
-              content: `${JSON.stringify({
-                schemaVersion: 1,
-                eventId: "lc-term",
-                eventType: "stage.completed",
-                timestamp: "2026-12-16T02:00:00Z",
-                traceparent: ctx.traceparent,
-                repository: "acme/service",
-                stage: "work",
-                status: "completed",
-                runRef: sharedRef,
-                dispatchMetadata: { capability: "work-implementation" },
-              })}\n`,
-            },
-            {
-              name: "b-run-result.json",
-              content: JSON.stringify({
-                schemaVersion: 1,
-                runId: "9501",
-                runAttempt: 1,
-                traceId: ctx.traceId,
-                spanId: ctx.spanId,
-                capability: "work-implementation",
-                stage: "work",
-                status: "pass",
-                harness: "claude-code",
-                provider: "anthropic",
-                model: "claude-sonnet-4-6",
-                routing: {
-                  workType: "coding",
-                  capabilityTier: "balanced",
-                  enforcement: "catalog-enforced",
-                },
-                stopReason: "completed",
-                usage: {
-                  inputTokens: 1200,
-                  outputTokens: 300,
-                  cacheReadTokens: 100,
-                  cacheWriteTokens: 0,
-                  reasoningTokens: 0,
-                  contextWindowTokens: 200_000,
-                },
-                cost: { amountUsd: 0.85, source: "api" },
-                durationMs: 4200,
-                turnsUsed: 3,
-                recordedAt: "2026-12-16T02:00:00Z",
-              }),
-            },
-          ]
-        : [
-            {
-              name: "a-run-result.json",
-              content: JSON.stringify({
-                schemaVersion: 1,
-                runId: "9501",
-                runAttempt: 1,
-                traceId: ctx.traceId,
-                spanId: ctx.spanId,
-                capability: "work-implementation",
-                stage: "work",
-                status: "pass",
-                harness: "claude-code",
-                provider: "anthropic",
-                model: "claude-sonnet-4-6",
-                routing: {
-                  workType: "coding",
-                  capabilityTier: "balanced",
-                  enforcement: "catalog-enforced",
-                },
-                stopReason: "completed",
-                usage: {
-                  inputTokens: 1200,
-                  outputTokens: 300,
-                  cacheReadTokens: 100,
-                  cacheWriteTokens: 0,
-                  reasoningTokens: 0,
-                  contextWindowTokens: 200_000,
-                },
-                cost: { amountUsd: 0.85, source: "api" },
-                durationMs: 4200,
-                turnsUsed: 3,
-                recordedAt: "2026-12-16T02:00:00Z",
-              }),
-            },
-            {
-              name: "b-lifecycle.jsonl",
-              content: `${JSON.stringify({
-                schemaVersion: 1,
-                eventId: "lc-term",
-                eventType: "stage.completed",
-                timestamp: "2026-12-16T02:00:00Z",
-                traceparent: ctx.traceparent,
-                repository: "acme/service",
-                stage: "work",
-                status: "completed",
-                runRef: sharedRef,
-                dispatchMetadata: { capability: "work-implementation" },
-              })}\n`,
-            },
-          ],
+    const out = await collectSingleArtifact(
+      { id: 7771, name: "automation-telemetry-1", created_at: "2026-12-16T02:00:00Z" },
+      buildTestZip(files),
+      { observedAt: "2026-12-16T02:01:00Z" },
     );
-    const collector = createTelemetryCollector({
-      cacheFilePath: null,
-      client: createGitHubEtagClient({
-        token: "ghs_test_token",
-        fetchImpl: async (url) => {
-          const u = String(url);
-          if (u.includes("/actions/artifacts?")) {
-            return Response.json({
-              artifacts: [
-                {
-                  id: 7771,
-                  name: "automation-telemetry-1",
-                  expired: false,
-                  created_at: "2026-12-16T02:00:00Z",
-                  archive_download_url:
-                    "https://api.github.com/repos/acme/service/actions/artifacts/7771/zip",
-                },
-              ],
-            });
-          }
-          if (u.endsWith("/7771/zip")) {
-            return new Response(Buffer.from(artZip), { status: 200 });
-          }
-          return Response.json({ workflow_runs: [], pulls: [] });
-        },
-      }),
-    });
-    const out = await collector.collectCycle({
-      targets: [{ owner: "acme", repo: "service" }],
-      snapshots: [],
-      observedAt: "2026-12-16T02:01:00Z",
-    });
     const outcomeRollup = computeKpiRollup(out, {
       generatedAt: "2026-12-16T02:01:00Z",
     });
@@ -734,10 +713,6 @@ test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/fai
 });
 
 test("dedupeAndMergeOutcomeRecords merges numeric and string runId representations across console outcomes and run-results", async () => {
-  const { buildConsoleOutcomeEvent } = await import("../../shared/telemetry-events.ts");
-  const { deriveTraceContext } = await import("../../shared/contracts/index.ts");
-  const { dedupeAndMergeOutcomeRecords } = await import("./outcome-dedupe.ts");
-
   const ctx = deriveTraceContext({
     stage: "work",
     runId: "123",
@@ -779,37 +754,9 @@ test("dedupeAndMergeOutcomeRecords merges numeric and string runId representatio
     },
     {
       name: "b-run-result.json",
-      content: JSON.stringify({
-        schemaVersion: 1,
-        runId: "123",
-        runAttempt: 1,
-        traceId: ctx.traceId,
-        spanId: ctx.spanId,
-        capability: "work-implementation",
-        stage: "work",
-        status: "pass",
-        harness: "claude-code",
-        provider: "anthropic",
-        model: "claude-sonnet-4-6",
-        routing: {
-          workType: "coding",
-          capabilityTier: "balanced",
-          enforcement: "catalog-enforced",
-        },
-        stopReason: "completed",
-        usage: {
-          inputTokens: 500,
-          outputTokens: 100,
-          cacheReadTokens: 0,
-          cacheWriteTokens: 0,
-          reasoningTokens: 0,
-          contextWindowTokens: 200_000,
-        },
-        cost: { amountUsd: 2, source: "api" },
-        durationMs: 4000,
-        turnsUsed: 2,
-        recordedAt: "2026-12-16T03:00:00Z",
-      }),
+      content: JSON.stringify(
+        runResult(ctx, { runId: "123", runAttempt: 1, recordedAt: "2026-12-16T03:00:00Z" }),
+      ),
     },
   ]);
 
@@ -819,39 +766,16 @@ test("dedupeAndMergeOutcomeRecords merges numeric and string runId representatio
   ]);
   assert.equal(directMerged.length, 1);
 
-  const collector = createTelemetryCollector({
-    cacheFilePath: null,
-    client: createGitHubEtagClient({
-      token: "ghs_test_token",
-      fetchImpl: async (url) => {
-        const u = String(url);
-        if (u.includes("/actions/artifacts?")) {
-          return Response.json({
-            artifacts: [
-              {
-                id: 7772,
-                name: "automation-telemetry-123-1",
-                expired: false,
-                created_at: "2026-12-16T03:00:00Z",
-                workflow_run: { id: 123, run_attempt: 1 },
-                archive_download_url:
-                  "https://api.github.com/repos/acme/service/actions/artifacts/7772/zip",
-              },
-            ],
-          });
-        }
-        if (u.endsWith("/7772/zip")) {
-          return new Response(Buffer.from(artZip), { status: 200 });
-        }
-        return Response.json({ workflow_runs: [], pulls: [] });
-      },
-    }),
-  });
-  const out = await collector.collectCycle({
-    targets: [{ owner: "acme", repo: "service" }],
-    snapshots: [],
-    observedAt: "2026-12-16T03:01:00Z",
-  });
+  const out = await collectSingleArtifact(
+    {
+      id: 7772,
+      name: "automation-telemetry-123-1",
+      created_at: "2026-12-16T03:00:00Z",
+      workflow_run: { id: 123, run_attempt: 1 },
+    },
+    artZip,
+    { observedAt: "2026-12-16T03:01:00Z" },
+  );
   const rollup = computeKpiRollup(out, {
     generatedAt: "2026-12-16T03:01:00Z",
   });
@@ -862,60 +786,23 @@ test("dedupeAndMergeOutcomeRecords merges numeric and string runId representatio
 });
 
 test("collectCycle normalizes canonical file telemetry before deduplicating with artifact outcomes", async () => {
-  const { deriveTraceContext } = await import("../../shared/contracts/index.ts");
   const ctx = deriveTraceContext({
     stage: "work",
     runId: "456",
     runAttempt: 1,
   });
-  const canonicalRunResult = {
-    schemaVersion: 1,
+  const canonicalRunResult = runResult(ctx, {
     repository: "acme/service",
     runId: "456",
-    traceId: ctx.traceId,
-    spanId: ctx.spanId,
-    capability: "work-implementation",
-    stage: "work",
-    status: "pass",
-    harness: "claude-code",
-    provider: "anthropic",
-    model: "claude-sonnet-4-6",
-    routing: {
-      workType: "coding",
-      capabilityTier: "balanced",
-      enforcement: "catalog-enforced",
-    },
-    stopReason: "completed",
-    usage: {
-      inputTokens: 500,
-      outputTokens: 100,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      reasoningTokens: 0,
-      contextWindowTokens: 200_000,
-    },
-    cost: { amountUsd: 2, source: "api" },
-    durationMs: 4000,
-    turnsUsed: 2,
     recordedAt: "2026-12-16T04:00:00Z",
-  };
-  const canonicalLifecycle = {
-    schemaVersion: 1,
+  });
+  const canonicalLifecycle = lifecycleEvent(ctx, "456", {
     eventId: "lc-file-456",
     eventType: "stage.completed",
     timestamp: "2026-12-16T04:00:00Z",
-    traceparent: ctx.traceparent,
-    repository: "acme/service",
-    stage: "work",
     status: "completed",
-    runRef: {
-      id: "456",
-      url: "https://github.com/acme/service/actions/runs/456",
-      runner: "ubuntu-24.04",
-      attempt: 1,
-    },
     dispatchMetadata: { capability: "work-implementation" },
-  };
+  });
   const artZip = buildTestZip([
     {
       name: "run-result.json",
@@ -923,41 +810,16 @@ test("collectCycle normalizes canonical file telemetry before deduplicating with
     },
   ]);
 
-  const collector = createTelemetryCollector({
-    cacheFilePath: null,
-    client: createGitHubEtagClient({
-      token: "ghs_test_token",
-      fetchImpl: async (url) => {
-        const u = String(url);
-        if (u.includes("/actions/artifacts?")) {
-          return Response.json({
-            artifacts: [
-              {
-                id: 7773,
-                name: "automation-telemetry-456-1",
-                expired: false,
-                created_at: "2026-12-16T04:00:00Z",
-                workflow_run: { id: 456, run_attempt: 1 },
-                archive_download_url:
-                  "https://api.github.com/repos/acme/service/actions/artifacts/7773/zip",
-              },
-            ],
-          });
-        }
-        if (u.endsWith("/7773/zip")) {
-          return new Response(Buffer.from(artZip), { status: 200 });
-        }
-        return Response.json({ workflow_runs: [], pulls: [] });
-      },
-    }),
-  });
-
-  const out = await collector.collectCycle({
-    targets: [{ owner: "acme", repo: "service" }],
-    snapshots: [],
-    fileEvents: [canonicalRunResult, canonicalLifecycle],
-    observedAt: "2026-12-16T04:01:00Z",
-  });
+  const out = await collectSingleArtifact(
+    {
+      id: 7773,
+      name: "automation-telemetry-456-1",
+      created_at: "2026-12-16T04:00:00Z",
+      workflow_run: { id: 456, run_attempt: 1 },
+    },
+    artZip,
+    { fileEvents: [canonicalRunResult, canonicalLifecycle], observedAt: "2026-12-16T04:01:00Z" },
+  );
   const rollup = computeKpiRollup(out, {
     generatedAt: "2026-12-16T04:01:00Z",
   });
