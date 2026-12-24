@@ -1,5 +1,6 @@
-import { isPlainObject } from "./guards.ts";
+import { escapeRegexLiteral, isPlainObject, tryParseJson } from "./guards.ts";
 import { errPortResult, okPortResult, type PortResult } from "./ports/index.ts";
+import { readTrimmedStr } from "./telemetry-usage.ts";
 
 /** Canonical native Work status states modeled by the dossier lifecycle FSM. */
 export type WorkStatus =
@@ -197,7 +198,6 @@ export function transitionDossierStatus(
 const MAX_HANDOFF_PAYLOAD_CHARS = 4096;
 const HANDOFF_HEADER_RE = /^([a-z0-9-]{1,48}-)?handoff:v1(?:\s|$)/iu;
 const KV_TOKEN_RE = /(?<![\w-])([\w-]{1,64})=(?:"([^"]{0,512})"|'([^']{0,512})'|([^\s]{1,512}))/gu;
-const DOSSIER_BRANCH_RE = /\b(dossier\/[A-Za-z0-9._/-]{1,128})\b/u;
 
 function findHandoffComment(
   body: string,
@@ -232,8 +232,7 @@ function normalizeFieldMap(raw: Record<string, unknown>): Record<string, unknown
 
 function parseKeyValueTokens(payload: string): Record<string, string> {
   const out: Record<string, string> = {};
-  KV_TOKEN_RE.lastIndex = 0;
-  for (let match = KV_TOKEN_RE.exec(payload); match !== null; match = KV_TOKEN_RE.exec(payload)) {
+  for (const match of payload.matchAll(KV_TOKEN_RE)) {
     const key = match[1]?.trim().toLowerCase();
     const val = (match[2] ?? match[3] ?? match[4] ?? "").trim();
     if (key && val) out[key] = val;
@@ -252,12 +251,8 @@ function readPositiveInt(value: unknown): number | undefined {
 
 function extractCheckpointFields(rawPayload: string): Record<string, unknown> {
   if (rawPayload.startsWith("{")) {
-    try {
-      const parsed = JSON.parse(rawPayload) as unknown;
-      if (isPlainObject(parsed)) return normalizeFieldMap(parsed);
-    } catch {
-      return parseKeyValueTokens(rawPayload);
-    }
+    const parsed = tryParseJson(rawPayload);
+    if (parsed.ok && isPlainObject(parsed.value)) return normalizeFieldMap(parsed.value);
   }
   return parseKeyValueTokens(rawPayload);
 }
@@ -266,11 +261,7 @@ function optFieldStr(
   fields: Record<string, unknown>,
   ...keys: readonly string[]
 ): string | undefined {
-  for (const key of keys) {
-    const val = fields[key.toLowerCase()];
-    if (typeof val === "string" && val.trim().length > 0) return val.trim();
-  }
-  return undefined;
+  return readTrimmedStr(...keys.map((key) => fields[key.toLowerCase()]));
 }
 
 /** Parse an Async HIL handoff checkpoint envelope (`<!-- *-handoff:v1 ... -->`) from markdown text. */
@@ -307,12 +298,9 @@ export function extractDossierBranch(
   prefix = "dossier/",
 ): string | null {
   if (typeof text !== "string" || text.length === 0) return null;
-  if (prefix === "dossier/") {
-    return DOSSIER_BRANCH_RE.exec(text)?.[1] ?? null;
-  }
-  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const dynamicRe = new RegExp(`\\b(${escaped}[A-Za-z0-9._/-]{1,128})\\b`, "u");
-  return dynamicRe.exec(text)?.[1] ?? null;
+  const escaped = escapeRegexLiteral(prefix);
+  const branchRe = new RegExp(`\\b(${escaped}[A-Za-z0-9._/-]{1,128})\\b`, "u");
+  return branchRe.exec(text)?.[1] ?? null;
 }
 
 function evaluateOrphanCandidate(

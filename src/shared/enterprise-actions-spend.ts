@@ -1,3 +1,4 @@
+import { isPlainObject } from "./guards.ts";
 import type { RepoVisibility } from "./registry-types.ts";
 
 export const DEFAULT_ACTIONS_MONTHLY_BUDGET_USD = 300;
@@ -98,39 +99,38 @@ function roundMinutes(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function readNumField(obj: Record<string, unknown>, camel: string, snake: string): number {
+function readNumField(obj: Record<string, unknown>, camel: string, snake = camel): number {
   const raw = obj[camel] ?? obj[snake];
   return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : 0;
 }
 
-function readStrField(obj: Record<string, unknown>, camel: string, snake: string): string {
+function readStrField(obj: Record<string, unknown>, camel: string, snake = camel): string {
   const raw = obj[camel] ?? obj[snake];
   return typeof raw === "string" ? raw.trim() : "";
 }
 
 function parseSingleUsageItem(raw: unknown): EnterpriseActionsUsageItem | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-  const product = readStrField(obj, "product", "product");
+  if (!isPlainObject(raw)) return null;
+  const product = readStrField(raw, "product");
   if (product !== "" && product.toLowerCase() !== "actions") return null;
-  const sku = readStrField(obj, "sku", "sku");
-  const date = readStrField(obj, "date", "date");
-  const unitType = readStrField(obj, "unitType", "unit_type");
-  const organizationName = readStrField(obj, "organizationName", "organization_name");
-  const repositoryName = readStrField(obj, "repositoryName", "repository_name");
-  const rawVis = readStrField(obj, "visibility", "visibility").toLowerCase();
+  const sku = readStrField(raw, "sku");
+  const date = readStrField(raw, "date");
+  const unitType = readStrField(raw, "unitType", "unit_type");
+  const organizationName = readStrField(raw, "organizationName", "organization_name");
+  const repositoryName = readStrField(raw, "repositoryName", "repository_name");
+  const rawVis = readStrField(raw, "visibility").toLowerCase();
   const visibility: RepoVisibility | undefined =
     rawVis === "public" || rawVis === "private" || rawVis === "internal" ? rawVis : undefined;
   return Object.freeze({
     ...(date ? { date } : {}),
     ...(product ? { product } : {}),
     ...(sku ? { sku } : {}),
-    quantity: readNumField(obj, "quantity", "quantity"),
+    quantity: readNumField(raw, "quantity"),
     ...(unitType ? { unitType } : {}),
-    pricePerUnit: readNumField(obj, "pricePerUnit", "price_per_unit"),
-    grossAmount: readNumField(obj, "grossAmount", "gross_amount"),
-    discountAmount: readNumField(obj, "discountAmount", "discount_amount"),
-    netAmount: readNumField(obj, "netAmount", "net_amount"),
+    pricePerUnit: readNumField(raw, "pricePerUnit", "price_per_unit"),
+    grossAmount: readNumField(raw, "grossAmount", "gross_amount"),
+    discountAmount: readNumField(raw, "discountAmount", "discount_amount"),
+    netAmount: readNumField(raw, "netAmount", "net_amount"),
     ...(organizationName ? { organizationName } : {}),
     ...(repositoryName ? { repositoryName } : {}),
     ...(visibility ? { visibility } : {}),
@@ -140,12 +140,11 @@ function parseSingleUsageItem(raw: unknown): EnterpriseActionsUsageItem | null {
 export function parseEnterpriseBillingUsageResponse(
   raw: unknown,
 ): readonly EnterpriseActionsUsageItem[] {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return Object.freeze([]);
-  const rec = raw as Record<string, unknown>;
-  const list = Array.isArray(rec.usageItems)
-    ? rec.usageItems
-    : Array.isArray(rec.usage_items)
-      ? rec.usage_items
+  if (!isPlainObject(raw)) return Object.freeze([]);
+  const list = Array.isArray(raw.usageItems)
+    ? raw.usageItems
+    : Array.isArray(raw.usage_items)
+      ? raw.usage_items
       : [];
   const items: EnterpriseActionsUsageItem[] = [];
   for (const entry of list) {
@@ -190,16 +189,12 @@ function classifyItemVisibility(
   repoKey: string,
   visibilityByKey: ReadonlyMap<string, RepoVisibility | "unknown"> | undefined,
 ): "private" | "public" | "unknown" {
-  if (item.visibility === "private" || item.visibility === "internal") return "private";
-  if (item.visibility === "public") return "public";
-  const hasVisibilityLookup = visibilityByKey !== undefined && visibilityByKey.size > 0;
-  if (!hasVisibilityLookup) return "unknown";
-  const matched =
-    visibilityByKey.get(repoKey.toLowerCase()) ??
-    visibilityByKey.get((item.repositoryName ?? "").trim().toLowerCase());
-  if (matched === "private" || matched === "internal") return "private";
-  if (matched === "public") return "public";
-  return "unknown";
+  const visibility =
+    item.visibility ??
+    visibilityByKey?.get(repoKey.toLowerCase()) ??
+    visibilityByKey?.get((item.repositoryName ?? "").trim().toLowerCase());
+  if (visibility === "private" || visibility === "internal") return "private";
+  return visibility === "public" ? "public" : "unknown";
 }
 
 function computeElapsedDaysInMonth(year: number, month: number, observedAt: string): number {
@@ -229,13 +224,22 @@ function emptySkuTotals(): MutableSkuTotals {
   return { grossUsd: 0, netUsd: 0, minutes: 0 };
 }
 
+function addUsage(totals: MutableSkuTotals, gross: number, net: number, minutes: number): void {
+  totals.grossUsd += gross;
+  totals.netUsd += net;
+  totals.minutes += minutes;
+}
+
+function roundTotals(totals: MutableSkuTotals): MutableSkuTotals {
+  return {
+    grossUsd: roundUsd(totals.grossUsd),
+    netUsd: roundUsd(totals.netUsd),
+    minutes: roundMinutes(totals.minutes),
+  };
+}
+
 function freezeSkuEntry(label: string, bucket: MutableSkuTotals): ActionsSkuSpendEntry {
-  return Object.freeze({
-    label,
-    grossUsd: roundUsd(bucket.grossUsd),
-    netUsd: roundUsd(bucket.netUsd),
-    minutes: roundMinutes(bucket.minutes),
-  });
+  return Object.freeze({ label, ...roundTotals(bucket) });
 }
 
 function resolveBudgetUsd(raw: number | undefined): number {
@@ -281,13 +285,9 @@ export function computeEnterpriseActionsSpend(
     privateMtdNetOverageUsd += net;
     privateMtdDiscountUsd += discount;
     const skuKey = classifyActionsRunnerSku(item.sku);
-    skuBuckets[skuKey].grossUsd += gross;
-    skuBuckets[skuKey].netUsd += net;
-    skuBuckets[skuKey].minutes += minutes;
+    addUsage(skuBuckets[skuKey], gross, net, minutes);
     const repoTotals = byRepo.get(repoKey) ?? emptySkuTotals();
-    repoTotals.grossUsd += gross;
-    repoTotals.netUsd += net;
-    repoTotals.minutes += minutes;
+    addUsage(repoTotals, gross, net, minutes);
     byRepo.set(repoKey, repoTotals);
   }
 
@@ -305,14 +305,7 @@ export function computeEnterpriseActionsSpend(
     [...byRepo.entries()]
       .sort((a, b) => b[1].grossUsd - a[1].grossUsd || a[0].localeCompare(b[0]))
       .slice(0, MAX_TOP_REPOS)
-      .map(([repository, stats]) =>
-        Object.freeze({
-          repository,
-          grossUsd: roundUsd(stats.grossUsd),
-          netUsd: roundUsd(stats.netUsd),
-          minutes: roundMinutes(stats.minutes),
-        }),
-      ),
+      .map(([repository, totals]) => Object.freeze({ repository, ...roundTotals(totals) })),
   );
 
   return Object.freeze({

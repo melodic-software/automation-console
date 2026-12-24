@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { stripComment, unquoteYaml } from "../hil-workflow-schema.ts";
 import { isPlainObject, parseJsonFileText } from "../terminal-shared.ts";
+import { stripComment, unquoteScalar } from "./yaml-scalars.ts";
 
 /** Raw parsed fields from a single plugin-profile YAML file. */
 export interface ParsedPluginProfileYaml {
@@ -48,12 +48,12 @@ const LIST_KEYS: Readonly<Record<string, ListFieldKey>> = Object.freeze({
 });
 
 function parseBool(raw: string): boolean | null {
-  const clean = unquoteYaml(raw).toLowerCase();
+  const clean = unquoteScalar(raw).toLowerCase();
   return clean === "true" ? true : clean === "false" ? false : null;
 }
 
 function assignScalar(out: MutableYamlProfile, key: string, rawVal: string): void {
-  const val = unquoteYaml(rawVal);
+  const val = unquoteScalar(rawVal);
   if (key === "description" && val) out.description = val;
   else if (key === "always_on") out.alwaysOn = parseBool(rawVal);
   else if (key === "mcp_config" && val) out.mcpConfig = val;
@@ -69,7 +69,7 @@ function applyYamlKeyLine(out: MutableYamlProfile, cleaned: string): ListFieldKe
   const mapped = Object.hasOwn(LIST_KEYS, key) ? LIST_KEYS[key] : undefined;
   if (mapped) {
     if (rest.startsWith("[") && rest.endsWith("]")) {
-      out[mapped].push(...rest.slice(1, -1).split(",").map(unquoteYaml).filter(Boolean));
+      out[mapped].push(...rest.slice(1, -1).split(",").map(unquoteScalar).filter(Boolean));
     }
     return mapped;
   }
@@ -98,7 +98,7 @@ export function parsePluginProfileYaml(text: string): ParsedPluginProfileYaml {
     if (!cleaned.trim()) continue;
     const itemMatch = /^\s*-\s+(.+)$/u.exec(cleaned);
     if (itemMatch?.[1] && activeList) {
-      out[activeList].push(unquoteYaml(itemMatch[1]));
+      out[activeList].push(unquoteScalar(itemMatch[1]));
       continue;
     }
     activeList = applyYamlKeyLine(out, cleaned);

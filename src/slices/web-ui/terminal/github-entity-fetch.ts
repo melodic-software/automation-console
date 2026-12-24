@@ -2,12 +2,10 @@ import { execFile } from "node:child_process";
 
 import { type HilExecFileImpl, isValidRepositoryName } from "../hil-validators.ts";
 import {
-  hasWorkflowDispatchTrigger,
   type NormalizedInventoryLabel,
   type NormalizedInventoryWorkflow,
   normalizeInventoryLabel,
   normalizeInventoryWorkflow,
-  parseWorkflowDispatchInputs,
   sortInventoryWorkflows,
 } from "../hil-workflow-schema.ts";
 import type { RepoConventionSummary } from "../terminal-shared.ts";
@@ -119,12 +117,8 @@ function normalizeSortedLabels(raw: readonly Record<string, unknown>[]) {
 }
 
 function toNormalizedWorkflow(w: Record<string, unknown>, requireExplicitDispatch = false) {
-  const hasYaml = typeof w.yaml === "string";
-  const hasWorkflowDispatch = hasYaml
-    ? hasWorkflowDispatchTrigger(w.yaml as string)
-    : typeof w.hasWorkflowDispatch === "boolean"
-      ? w.hasWorkflowDispatch
-      : !requireExplicitDispatch;
+  const hasWorkflowDispatch =
+    typeof w.hasWorkflowDispatch === "boolean" ? w.hasWorkflowDispatch : !requireExplicitDispatch;
   return normalizeInventoryWorkflow({
     id: typeof w.id === "number" ? w.id : null,
     ...(typeof w.name === "string" ? { name: w.name } : {}),
@@ -132,8 +126,7 @@ function toNormalizedWorkflow(w: Record<string, unknown>, requireExplicitDispatc
     ...(typeof w.path === "string" ? { path: w.path } : {}),
     state: typeof w.state === "string" ? w.state : "active",
     html_url: typeof w.html_url === "string" ? w.html_url : "",
-    hasWorkflowDispatch,
-    inputs: hasYaml ? parseWorkflowDispatchInputs(w.yaml as string) : [],
+    ...(typeof w.yaml === "string" ? { yaml: w.yaml } : { hasWorkflowDispatch }),
   });
 }
 

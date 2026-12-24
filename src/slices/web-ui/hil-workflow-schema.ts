@@ -2,6 +2,7 @@ import {
   resolveWorkflowClassification,
   type WorkflowTriggerKind,
 } from "./terminal/inventory-labels.ts";
+import { stripComment, unquoteScalar } from "./terminal/yaml-scalars.ts";
 
 export {
   classifyInventoryLabelRole,
@@ -38,6 +39,8 @@ const VALID_INPUT_TYPES = new Set(["string", "boolean", "choice", "environment",
 const BLOCKED_RERUN_JOB_RE =
   /(?<![a-z])(?:re|pre|post)?(?:deploy|deploys|deployed|deploying|deployment|deployments|publish|publishes|published|publishing|publisher|release|releases|released|releasing|releaser|goreleaser|migrate|migrates|migrated|migrating|migration|migrations|terraform|rollout|rollouts|rollback|rollbacks|promote|promotes|promoted|promoting|production|prod|apply|upgrade|upgrades|helm)(?![a-z])/iu;
 
+const ON_KEY_RE = /^(?:"on"|'on'|on)\s*:/u;
+
 const TRIGGER_PRIORITY: Readonly<Record<WorkflowTriggerKind, number>> = Object.freeze({
   "pr-gate": 1,
   ci: 2,
@@ -56,33 +59,8 @@ function indentOf(line: string): number {
   return /^(\s*)/u.exec(line)?.[1]?.length ?? 0;
 }
 
-export function unquoteYaml(raw: string): string {
-  const s = raw.trim();
-  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
-    try {
-      const parsed = JSON.parse(s) as unknown;
-      return typeof parsed === "string" ? parsed : s.slice(1, -1);
-    } catch {
-      return s.slice(1, -1);
-    }
-  }
-  return s.length >= 2 && s.startsWith("'") && s.endsWith("'")
-    ? s.slice(1, -1).replaceAll("''", "'")
-    : s;
-}
-
-export function stripComment(line: string): string {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === "'" && !inDouble) inSingle = !inSingle;
-    else if (ch === '"' && !inSingle && line[i - 1] !== "\\") inDouble = !inDouble;
-    else if (ch === "#" && !inSingle && !inDouble && (i === 0 || /\s/u.test(line[i - 1] ?? ""))) {
-      return line.slice(0, i);
-    }
-  }
-  return line;
+function cleanLine(lines: readonly string[], index: number): string {
+  return stripComment(lines[index] ?? "").trimEnd();
 }
 
 function findBlockEnd(
@@ -94,7 +72,7 @@ function findBlockEnd(
 ): number {
   let end = start;
   while (end < endIdx) {
-    const next = stripComment(lines[end] ?? "").trimEnd();
+    const next = cleanLine(lines, end);
     const nt = next.trim();
     if (nt) {
       const nInd = indentOf(next);
@@ -113,7 +91,7 @@ function findBlock(
   allowSameIndentSeq = false,
 ): { readonly start: number; readonly end: number } | null {
   for (let i = startIdx; i < endIdx; i += 1) {
-    const clean = stripComment(lines[i] ?? "").trimEnd();
+    const clean = cleanLine(lines, i);
     const trimmed = clean.trim();
     if (!trimmed) continue;
     const ind = indentOf(clean);
@@ -137,15 +115,15 @@ interface MutableInput {
 }
 
 function applyProp(acc: MutableInput, prop: string, rawVal: string): boolean {
-  const val = unquoteYaml(rawVal);
+  const val = unquoteScalar(rawVal);
   if (prop === "description") acc.description = val;
   else if (prop === "required") acc.required = val.toLowerCase() === "true";
   else if (prop === "default" && val !== "") acc.defaultValue = val;
   else if (prop === "type" && VALID_INPUT_TYPES.has(val.toLowerCase())) {
     acc.type = val.toLowerCase() as WorkflowDispatchInputSchema["type"];
   } else if (prop === "options") {
-    if (rawVal.trim().startsWith("[") && rawVal.trim().endsWith("]")) {
-      acc.options.push(...rawVal.trim().slice(1, -1).split(",").map(unquoteYaml).filter(Boolean));
+    if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
+      acc.options.push(...rawVal.slice(1, -1).split(",").map(unquoteScalar).filter(Boolean));
       return false;
     }
     return true;
@@ -198,11 +176,11 @@ function parseSingleInput(
   const acc: MutableInput = { name, description: "", required: false, type: "string", options: [] };
   let readingOptions = false;
   for (let i = start; i < end; i += 1) {
-    const clean = stripComment(lines[i] ?? "").trimEnd();
+    const clean = cleanLine(lines, i);
     if (!clean.trim()) continue;
     const opt = /^\s*-\s+(.+)$/u.exec(clean);
     if (readingOptions && opt?.[1]) {
-      acc.options.push(unquoteYaml(opt[1]));
+      acc.options.push(unquoteScalar(opt[1]));
       continue;
     }
     const step = parseInputKvLine(acc, lines, i, end, clean);
@@ -224,7 +202,7 @@ export function parseWorkflowDispatchInputs(
   yamlText: string,
 ): readonly WorkflowDispatchInputSchema[] {
   const lines = yamlText.split(/\r?\n/u);
-  const onBlock = findBlock(lines, /^(?:"on"|'on'|on)\s*:/u, 0, lines.length);
+  const onBlock = findBlock(lines, ON_KEY_RE, 0, lines.length);
   if (!onBlock) return Object.freeze([]);
   const dispatchBlock = findBlock(lines, /^workflow_dispatch\s*:/u, onBlock.start, onBlock.end);
   if (!dispatchBlock) return Object.freeze([]);
@@ -234,7 +212,7 @@ export function parseWorkflowDispatchInputs(
   let itemIndent: number | null = null;
   const spans: Array<{ readonly name: string; readonly start: number; end: number }> = [];
   for (let i = inputsBlock.start; i < inputsBlock.end; i += 1) {
-    const clean = stripComment(lines[i] ?? "").trimEnd();
+    const clean = cleanLine(lines, i);
     if (!clean.trim()) continue;
     const ind = indentOf(clean);
     if (itemIndent === null) itemIndent = ind;
@@ -254,7 +232,7 @@ function blockContainsWorkflowDispatch(
   end: number,
 ): boolean {
   for (let j = start; j < end; j += 1) {
-    const t = stripComment(lines[j] ?? "").trim();
+    const t = cleanLine(lines, j).trim();
     if (
       /^(?:-\s+)?(?:"workflow_dispatch"|'workflow_dispatch'|workflow_dispatch)(?:\s*:|$)/u.test(t)
     ) {
@@ -267,9 +245,9 @@ function blockContainsWorkflowDispatch(
 /** Return true if a workflow YAML document declares an `on.workflow_dispatch` trigger. */
 export function hasWorkflowDispatchTrigger(yamlText: string): boolean {
   const lines = yamlText.split(/\r?\n/u);
-  const block = findBlock(lines, /^(?:"on"|'on'|on)\s*:/u, 0, lines.length, true);
+  const block = findBlock(lines, ON_KEY_RE, 0, lines.length, true);
   if (!block) return false;
-  const headerLine = stripComment(lines[block.start - 1] ?? "").trim();
+  const headerLine = cleanLine(lines, block.start - 1).trim();
   const inline = /^(?:"on"|'on'|on)\s*:\s*(.*)$/u.exec(headerLine)?.[1]?.trim() ?? "";
   if (inline) return /\bworkflow_dispatch\b/u.test(inline);
   return blockContainsWorkflowDispatch(lines, block.start, block.end);

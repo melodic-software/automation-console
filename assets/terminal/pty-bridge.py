@@ -30,18 +30,7 @@ def set_winsize(fd: int, cols: int, rows: int) -> None:
 
 def emit(payload: dict) -> None:
     line = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
-    view = memoryview(line)
-    written = 0
-    while written < len(line):
-        try:
-            n = os.write(1, view[written:])
-            if n <= 0:
-                break
-            written += n
-        except OSError as exc:
-            if exc.errno == errno.EINTR:
-                continue
-            break
+    write_all(1, line)
 
 
 def write_all(fd: int, data: bytes) -> None:

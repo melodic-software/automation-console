@@ -1,6 +1,7 @@
 import type { CapacityPolicyThresholds } from "./capacity-policy.ts";
 import { isPlainObject } from "./guards.ts";
 import { errPortResult, okPortResult, type PortResult } from "./ports/index.ts";
+import { readTrimmedStr } from "./telemetry-usage.ts";
 
 /** Precedence layers in the declarative profile merge cascade (lowest to highest). */
 export type ProfileLayerSource =
@@ -82,84 +83,59 @@ const VALID_LANES = new Set<NonNullable<ConsolePlaybook["lane"]>>([
 ]);
 const VALID_SCOPES = new Set<NonNullable<PluginProfileRef["scope"]>>(["global", "org", "repo"]);
 
-function readOptTrimmed(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+function invalidProfile(message: string): PortResult<never> {
+  return errPortResult({ code: "INVALID_PROFILE", message });
 }
 
 function parseStringArray(raw: unknown, field: string): PortResult<readonly string[]> {
-  if (!Array.isArray(raw)) {
-    return errPortResult({ code: "INVALID_PROFILE", message: `${field} must be an array` });
-  }
-  const out: string[] = [];
-  for (let i = 0; i < raw.length; i += 1) {
-    const val = readOptTrimmed(raw[i]);
-    if (!val || val.includes("\0")) {
-      return errPortResult({
-        code: "INVALID_PROFILE",
-        message: `${field}[${i}] must be a non-empty string without NUL bytes`,
-      });
-    }
-    out.push(val);
-  }
-  return okPortResult(Object.freeze(out));
+  return parseList(raw, field, (entry, idx) => {
+    const val = readTrimmedStr(entry);
+    return !val || val.includes("\0")
+      ? invalidProfile(`${field}[${idx}] must be a non-empty string without NUL bytes`)
+      : okPortResult(val);
+  });
 }
 
 function parseWorkspaces(raw: unknown): PortResult<Partial<ProfileWorkspaceConfig>> {
   if (!isPlainObject(raw)) {
-    return errPortResult({ code: "INVALID_PROFILE", message: "workspaces must be an object" });
+    return invalidProfile("workspaces must be an object");
   }
-  const defaultWorkspace = readOptTrimmed(raw.defaultWorkspace);
-  const worktreeRoot = readOptTrimmed(raw.worktreeRoot);
+  const defaultWorkspace = readTrimmedStr(raw.defaultWorkspace);
+  const worktreeRoot = readTrimmedStr(raw.worktreeRoot);
   if (defaultWorkspace?.includes("\0") || worktreeRoot?.includes("\0")) {
-    return errPortResult({
-      code: "INVALID_PROFILE",
-      message: "workspace path must not contain NUL bytes",
-    });
+    return invalidProfile("workspace path must not contain NUL bytes");
   }
-  let repoRoots: readonly string[] | undefined;
-  if (raw.repoRoots !== undefined) {
-    const parsed = parseStringArray(raw.repoRoots, "workspaces.repoRoots");
-    if (!parsed.ok) return parsed;
-    repoRoots = parsed.value;
-  }
+  const repoRoots = parseOptionalSection(raw.repoRoots, (v) =>
+    parseStringArray(v, "workspaces.repoRoots"),
+  );
+  if (!repoRoots.ok) return repoRoots;
   return okPortResult(
     Object.freeze({
       ...(defaultWorkspace ? { defaultWorkspace } : {}),
       ...(worktreeRoot ? { worktreeRoot } : {}),
-      ...(repoRoots ? { repoRoots } : {}),
+      ...(repoRoots.value ? { repoRoots: repoRoots.value } : {}),
     }),
   );
 }
 
 function parsePlaybookEntry(entry: unknown, idx: number): PortResult<ConsolePlaybook> {
   if (!isPlainObject(entry)) {
-    return errPortResult({
-      code: "INVALID_PROFILE",
-      message: `playbooks[${idx}] must be an object`,
-    });
+    return invalidProfile(`playbooks[${idx}] must be an object`);
   }
-  const id = readOptTrimmed(entry.id);
-  const title = readOptTrimmed(entry.title);
+  const id = readTrimmedStr(entry.id);
+  const title = readTrimmedStr(entry.title);
   if (!id || !title) {
-    return errPortResult({
-      code: "INVALID_PROFILE",
-      message: `playbooks[${idx}] requires non-empty id and title`,
-    });
+    return invalidProfile(`playbooks[${idx}] requires non-empty id and title`);
   }
   const steps = parseStringArray(entry.steps, `playbooks[${idx}].steps`);
   if (!steps.ok) return steps;
-  const rawLane = readOptTrimmed(entry.lane);
+  const rawLane = readTrimmedStr(entry.lane);
   if (rawLane && !VALID_LANES.has(rawLane as NonNullable<ConsolePlaybook["lane"]>)) {
-    return errPortResult({
-      code: "INVALID_PROFILE",
-      message: `playbooks[${idx}].lane must be local, cloud-actions, or auto`,
-    });
+    return invalidProfile(`playbooks[${idx}].lane must be local, cloud-actions, or auto`);
   }
   const lane = rawLane as NonNullable<ConsolePlaybook["lane"]> | undefined;
-  const description = readOptTrimmed(entry.description);
-  const trigger = readOptTrimmed(entry.trigger);
+  const description = readTrimmedStr(entry.description);
+  const trigger = readTrimmedStr(entry.trigger);
   return okPortResult(
     Object.freeze({
       id,
@@ -177,25 +153,16 @@ function parsePlaybookEntry(entry: unknown, idx: number): PortResult<ConsolePlay
 
 function parsePluginProfileEntry(entry: unknown, idx: number): PortResult<PluginProfileRef> {
   if (!isPlainObject(entry)) {
-    return errPortResult({
-      code: "INVALID_PROFILE",
-      message: `pluginProfiles[${idx}] must be an object`,
-    });
+    return invalidProfile(`pluginProfiles[${idx}] must be an object`);
   }
-  const id = readOptTrimmed(entry.id);
-  const yamlPath = readOptTrimmed(entry.yamlPath);
+  const id = readTrimmedStr(entry.id);
+  const yamlPath = readTrimmedStr(entry.yamlPath);
   if (!id || !yamlPath || yamlPath.includes("\0") || !/\.ya?ml$/iu.test(yamlPath)) {
-    return errPortResult({
-      code: "INVALID_PROFILE",
-      message: `pluginProfiles[${idx}] requires id and a .yaml/.yml yamlPath`,
-    });
+    return invalidProfile(`pluginProfiles[${idx}] requires id and a .yaml/.yml yamlPath`);
   }
-  const rawScope = readOptTrimmed(entry.scope);
+  const rawScope = readTrimmedStr(entry.scope);
   if (rawScope && !VALID_SCOPES.has(rawScope as NonNullable<PluginProfileRef["scope"]>)) {
-    return errPortResult({
-      code: "INVALID_PROFILE",
-      message: `pluginProfiles[${idx}].scope must be global, org, or repo`,
-    });
+    return invalidProfile(`pluginProfiles[${idx}].scope must be global, org, or repo`);
   }
   const scope = rawScope as NonNullable<PluginProfileRef["scope"]> | undefined;
   return okPortResult(
@@ -208,17 +175,32 @@ function parsePluginProfileEntry(entry: unknown, idx: number): PortResult<Plugin
   );
 }
 
+interface CapacityFieldRule {
+  readonly kind: "positive-int" | "ratio" | "non-negative-int";
+  readonly tighten: "min" | "max";
+}
+
+export const CAPACITY_FIELD_RULES: Readonly<
+  Record<keyof ProfileCapacityOverrides, CapacityFieldRule>
+> = Object.freeze({
+  maxConcurrentLocalAgents: { kind: "positive-int", tighten: "min" },
+  maxCpuUtilizationRatio: { kind: "ratio", tighten: "min" },
+  minMemAvailableBytes: { kind: "non-negative-int", tighten: "max" },
+  minMemAvailableRatio: { kind: "ratio", tighten: "max" },
+  minWorktreesFreeBytes: { kind: "non-negative-int", tighten: "max" },
+  minTmpFreeBytes: { kind: "non-negative-int", tighten: "max" },
+});
+
 function validateCapacityField(field: keyof ProfileCapacityOverrides, val: unknown): string | null {
   if (typeof val !== "number" || !Number.isFinite(val)) {
     return `capacity.${field} must be a finite number`;
   }
-  if (field === "maxConcurrentLocalAgents") {
-    return Number.isInteger(val) && val >= 1
-      ? null
-      : "capacity.maxConcurrentLocalAgents must be an integer >= 1";
-  }
-  if (field === "maxCpuUtilizationRatio" || field === "minMemAvailableRatio") {
+  const { kind } = CAPACITY_FIELD_RULES[field];
+  if (kind === "ratio") {
     return val >= 0 && val <= 1 ? null : `capacity.${field} must be between 0 and 1`;
+  }
+  if (kind === "positive-int") {
+    return Number.isInteger(val) && val >= 1 ? null : `capacity.${field} must be an integer >= 1`;
   }
   return Number.isInteger(val) && val >= 0
     ? null
@@ -226,23 +208,13 @@ function validateCapacityField(field: keyof ProfileCapacityOverrides, val: unkno
 }
 
 function parseCapacity(raw: unknown): PortResult<ProfileCapacityOverrides> {
-  if (!isPlainObject(raw)) {
-    return errPortResult({ code: "INVALID_PROFILE", message: "capacity must be an object" });
-  }
+  if (!isPlainObject(raw)) return invalidProfile("capacity must be an object");
   const out: Record<string, number> = {};
-  const numericFields: readonly (keyof ProfileCapacityOverrides)[] = [
-    "maxConcurrentLocalAgents",
-    "maxCpuUtilizationRatio",
-    "minMemAvailableBytes",
-    "minMemAvailableRatio",
-    "minWorktreesFreeBytes",
-    "minTmpFreeBytes",
-  ];
-  for (const field of numericFields) {
+  for (const field of Object.keys(CAPACITY_FIELD_RULES) as (keyof ProfileCapacityOverrides)[]) {
     const val = raw[field];
     if (val === undefined) continue;
     const err = validateCapacityField(field, val);
-    if (err) return errPortResult({ code: "INVALID_PROFILE", message: err });
+    if (err) return invalidProfile(err);
     out[field] = val as number;
   }
   return okPortResult(Object.freeze(out as ProfileCapacityOverrides));
@@ -250,19 +222,17 @@ function parseCapacity(raw: unknown): PortResult<ProfileCapacityOverrides> {
 
 function parseLabels(raw: unknown): PortResult<ProfileLabelConventions> {
   if (!isPlainObject(raw)) {
-    return errPortResult({ code: "INVALID_PROFILE", message: "labels must be an object" });
+    return invalidProfile("labels must be an object");
   }
-  const workStatusField = readOptTrimmed(raw.workStatusField);
-  let humanGateTokens: readonly string[] | undefined;
-  if (raw.humanGateTokens !== undefined) {
-    const parsed = parseStringArray(raw.humanGateTokens, "labels.humanGateTokens");
-    if (!parsed.ok) return parsed;
-    humanGateTokens = parsed.value;
-  }
+  const workStatusField = readTrimmedStr(raw.workStatusField);
+  const humanGateTokens = parseOptionalSection(raw.humanGateTokens, (v) =>
+    parseStringArray(v, "labels.humanGateTokens"),
+  );
+  if (!humanGateTokens.ok) return humanGateTokens;
   return okPortResult(
     Object.freeze({
       ...(workStatusField ? { workStatusField } : {}),
-      ...(humanGateTokens ? { humanGateTokens } : {}),
+      ...(humanGateTokens.value ? { humanGateTokens: humanGateTokens.value } : {}),
     }),
   );
 }
@@ -273,7 +243,7 @@ function parseList<T>(
   parseItem: (entry: unknown, idx: number) => PortResult<T>,
 ): PortResult<readonly T[]> {
   if (!Array.isArray(raw)) {
-    return errPortResult({ code: "INVALID_PROFILE", message: `${field} must be an array` });
+    return invalidProfile(`${field} must be an array`);
   }
   const out: T[] = [];
   for (let i = 0; i < raw.length; i += 1) {
@@ -289,24 +259,15 @@ function validateLayerEnvelope(
   layerName: ProfileLayerSource,
 ): PortResult<Record<string, unknown>> {
   if (!isPlainObject(raw)) {
-    return errPortResult({
-      code: "INVALID_PROFILE",
-      message: `${layerName} profile layer must be a JSON object`,
-    });
+    return invalidProfile(`${layerName} profile layer must be a JSON object`);
   }
   for (const key of Object.keys(raw)) {
     if (!KNOWN_LAYER_KEYS.has(key)) {
-      return errPortResult({
-        code: "INVALID_PROFILE",
-        message: `Unknown key "${key}" in ${layerName} profile layer`,
-      });
+      return invalidProfile(`Unknown key "${key}" in ${layerName} profile layer`);
     }
   }
   if (raw.schemaVersion !== undefined && raw.schemaVersion !== 1) {
-    return errPortResult({
-      code: "INVALID_PROFILE",
-      message: `${layerName} schemaVersion must be 1`,
-    });
+    return invalidProfile(`${layerName} schemaVersion must be 1`);
   }
   if (
     layerName === "repoAutomation" &&
@@ -351,8 +312,8 @@ export function parseConsoleProfileLayer(
   const labels = parseOptionalSection(obj.labels, parseLabels);
   if (!labels.ok) return labels;
 
-  const profileId = readOptTrimmed(obj.profileId);
-  const description = readOptTrimmed(obj.description);
+  const profileId = readTrimmedStr(obj.profileId);
+  const description = readTrimmedStr(obj.description);
   return okPortResult(
     Object.freeze({
       ...(obj.schemaVersion === 1 ? { schemaVersion: 1 as const } : {}),

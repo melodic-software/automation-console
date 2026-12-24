@@ -1,4 +1,5 @@
 import type { HandoffCheckpoint, WorkStatus } from "./dossier-lifecycle.ts";
+import { escapeRegexLiteral } from "./guards.ts";
 
 /** Live label attached to a pull request or issue, including optional repository description. */
 export interface ItemLabel {
@@ -79,9 +80,7 @@ export const DEFAULT_HUMAN_GATE_TOKENS: readonly string[] = Object.freeze([
 
 const PREFIX_STEM_TOKENS: ReadonlySet<string> = new Set(["escalat", "wayfind"]);
 
-function escapeRegexLiteral(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
+type TokenMatcher = readonly [string, RegExp];
 
 function buildTokenBoundaryRegex(rawToken: string): RegExp | null {
   const cleaned = rawToken.trim().toLowerCase();
@@ -97,26 +96,21 @@ function buildTokenBoundaryRegex(rawToken: string): RegExp | null {
   return new RegExp(`(?<![a-z0-9])${pattern}${suffix}`, "iu");
 }
 
-const DEFAULT_TOKEN_MATCHERS: readonly (readonly [string, RegExp])[] = Object.freeze(
-  DEFAULT_HUMAN_GATE_TOKENS.flatMap((token) => {
-    const regex = buildTokenBoundaryRegex(token);
-    return regex ? [Object.freeze([token, regex] as const)] : [];
-  }),
-);
-
-function buildMatchers(extraTokens: readonly string[]): readonly (readonly [string, RegExp])[] {
-  if (extraTokens.length === 0) return DEFAULT_TOKEN_MATCHERS;
-  const extras = extraTokens.flatMap((token) => {
+function compileMatchers(tokens: readonly string[]): readonly TokenMatcher[] {
+  return tokens.flatMap((token) => {
     const regex = buildTokenBoundaryRegex(token);
     return regex ? [Object.freeze([token, regex] as const)] : [];
   });
-  return [...DEFAULT_TOKEN_MATCHERS, ...extras];
 }
 
-function collectMatchedTokens(
-  text: string,
-  matchers: readonly (readonly [string, RegExp])[],
-): string[] {
+const DEFAULT_TOKEN_MATCHERS = Object.freeze(compileMatchers(DEFAULT_HUMAN_GATE_TOKENS));
+
+function buildMatchers(extraTokens: readonly string[]): readonly TokenMatcher[] {
+  if (extraTokens.length === 0) return DEFAULT_TOKEN_MATCHERS;
+  return [...DEFAULT_TOKEN_MATCHERS, ...compileMatchers(extraTokens)];
+}
+
+function collectMatchedTokens(text: string, matchers: readonly TokenMatcher[]): string[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
   const matched: string[] = [];

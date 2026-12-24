@@ -127,13 +127,13 @@ function resolveSingleConsoleSwitch(
 export function resolveConsoleSwitches(
   env: Readonly<Record<string, string | undefined>> = {},
 ): ConsoleSwitches {
-  const values = new Map<ConsoleSwitchName, boolean>();
+  const values = {} as Record<ConsoleSwitchName, boolean>;
   const resolvedFrom = {} as Record<ConsoleSwitchName, ConsoleSwitchSource>;
   const invalidSwitches: InvalidConsoleSwitch[] = [];
 
   for (const def of CONSOLE_SWITCH_DEFINITIONS) {
     const outcome = resolveSingleConsoleSwitch(def, env);
-    values.set(def.canonicalName, outcome.value);
+    values[def.canonicalName] = outcome.value;
     resolvedFrom[def.canonicalName] = outcome.source;
     if (outcome.invalidRaw !== undefined) {
       invalidSwitches.push(
@@ -143,13 +143,13 @@ export function resolveConsoleSwitches(
   }
 
   return Object.freeze({
-    terminalDockEnabled: values.get("AUTOMATION_CONSOLE_TERMINAL_DOCK_ENABLED") ?? false,
-    ttydSidecarEnabled: values.get("AUTOMATION_CONSOLE_TTYD_SIDECAR_ENABLED") ?? false,
-    wtHandoffEnabled: values.get("AUTOMATION_CONSOLE_WT_HANDOFF_ENABLED") ?? false,
-    antigravityEnabled: values.get("AUTOMATION_CONSOLE_ANTIGRAVITY_ENABLED") ?? false,
-    batchHilEnabled: values.get("AUTOMATION_CONSOLE_BATCH_HIL_ENABLED") ?? false,
-    otlpIngestEnabled: values.get("AUTOMATION_CONSOLE_OTLP_INGEST_ENABLED") ?? false,
-    capacityGuardDisabled: values.get("AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED") ?? false,
+    terminalDockEnabled: values.AUTOMATION_CONSOLE_TERMINAL_DOCK_ENABLED,
+    ttydSidecarEnabled: values.AUTOMATION_CONSOLE_TTYD_SIDECAR_ENABLED,
+    wtHandoffEnabled: values.AUTOMATION_CONSOLE_WT_HANDOFF_ENABLED,
+    antigravityEnabled: values.AUTOMATION_CONSOLE_ANTIGRAVITY_ENABLED,
+    batchHilEnabled: values.AUTOMATION_CONSOLE_BATCH_HIL_ENABLED,
+    otlpIngestEnabled: values.AUTOMATION_CONSOLE_OTLP_INGEST_ENABLED,
+    capacityGuardDisabled: values.AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED,
     resolvedFrom: Object.freeze(resolvedFrom),
     invalidSwitches: Object.freeze(invalidSwitches),
   });

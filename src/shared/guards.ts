@@ -31,6 +31,10 @@ export function trimTrailingSlashes(value: string): string {
   return value.slice(0, end);
 }
 
+export function escapeRegexLiteral(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
