@@ -62,7 +62,6 @@ const PR_CONTRACT_READERS = {
     types: readTextList,
     requireScope: readBoolean,
     doNotMergeLabel: readText,
-    linkageLabel: readText,
     linkageMode: readOneOf(["advisory", "enforce", "off"]),
     issueRefPattern: readText,
     rateLimitWaitSeconds: readInteger({ min: 0, max: 3600 }),
