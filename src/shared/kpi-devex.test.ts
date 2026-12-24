@@ -325,12 +325,28 @@ test("computeKpiRollup ignores failed silent-revert canary runs without positive
   assert.equal(withPositiveFindings.postMergeRevert.silentReverts, 3);
 });
 
-test("computeKpiRollup counts a repeated silent-revert event once when its id is a number", () => {
-  const byPr = { kind: "silent-revert", repository: "acme/api", prNumber: 7 };
-  const byRun = { kind: "silent-revert", repository: "acme/api", runId: 9001 };
-  const rollup = computeKpiRollup([byPr, byPr, byRun, byRun], {
-    generatedAt: "2026-12-23T10:00:00Z",
-  });
+test("computeKpiRollup counts a repeated silent-revert event once when its ids are numbers", () => {
+  const silentReverts = (...ids: Record<string, unknown>[]) =>
+    computeKpiRollup(
+      ids.map((id) => ({ kind: "silent-revert", repository: "acme/api", ...id })),
+      { generatedAt: "2026-12-23T10:00:00Z" },
+    ).postMergeRevert.silentReverts;
 
-  assert.equal(rollup.postMergeRevert.silentReverts, 2);
+  assert.equal(silentReverts({ prNumber: 7 }, { prNumber: 7 }), 1);
+  assert.equal(silentReverts({ runId: 9001 }, { runId: 9001 }), 1);
+  assert.equal(silentReverts({ runId: 9001, prNumber: 7 }, { runId: 9001, prNumber: 7 }), 1);
+  assert.equal(silentReverts({ runId: 9001, prNumber: 7 }, { runId: 9001, prNumber: 8 }), 2);
+});
+
+test("computeKpiRollup bills a run once when one copy adds repo, and keeps numeric repositories apart", () => {
+  const billing = { kind: "runner-billing", runId: 1, byOs: { UBUNTU: 60_000 } };
+  const billed = (...names: Record<string, unknown>[]) =>
+    computeKpiRollup(
+      names.map((name) => ({ ...billing, ...name })),
+      { generatedAt: "2026-12-23T10:00:00Z" },
+    ).runnerBilling?.totalBillableMs;
+
+  const unnamed = { repository: "unknown" };
+  assert.equal(billed(unnamed, { ...unnamed, repo: "acme/api" }), 60_000);
+  assert.equal(billed(unnamed, { repository: 12 }), 120_000);
 });

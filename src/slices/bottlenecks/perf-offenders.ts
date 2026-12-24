@@ -1,5 +1,6 @@
 import { computePercentile } from "../../shared/kpi-rollup.ts";
 import {
+  REPO_SLUG_PATTERN,
   readEventRepository,
   readNonNegNum,
   readTrimmedStr,
@@ -33,8 +34,6 @@ export function collapseDuplicateReasons(reasons: readonly string[]): string {
   }
   return parts.join("; ");
 }
-
-const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 
 export function compareOffenders(a: PerfBudgetOffender, b: PerfBudgetOffender): number {
   return (

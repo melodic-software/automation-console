@@ -9,7 +9,6 @@ import {
   asObj,
   freezeCompactRecord,
   readNonNegNum,
-  readRepositoryLabel,
   readTrimmedStr,
   readUsageFromSources,
 } from "./telemetry-usage.ts";
@@ -149,7 +148,7 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
   const out: Record<string, unknown> = compactObject({
     schemaVersion: 1 as const,
     kind: "lane-outcome",
-    repository: readRepositoryLabel(rec),
+    repository: readTrimmedStr(rec.repository),
     runAttempt: typeof rec.runAttempt === "number" ? rec.runAttempt : undefined,
     traceId: readTrimmedStr(rec.traceId, traceContext?.traceId),
     spanId: readTrimmedStr(rec.spanId, traceContext?.spanId),
@@ -215,7 +214,7 @@ function buildLifecycleSharedFields(
   });
   const shared: Record<string, unknown> = compactObject({
     schemaVersion: 1 as const,
-    repository: readRepositoryLabel(rec),
+    repository: readTrimmedStr(rec.repository),
     traceId: traceContext?.traceId,
     spanId: traceContext?.spanId,
     parentSpanId:

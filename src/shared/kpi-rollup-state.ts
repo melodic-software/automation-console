@@ -4,7 +4,7 @@ import { createSpendBreakdownAccumulator } from "./kpi-spend-accumulator.ts";
 import type { KpiRunnerBillingSummary, KpiRunnerOsBilling } from "./kpi-types.ts";
 import { isSubscriptionIncludedCost } from "./telemetry-entity.ts";
 import { readCleanId } from "./telemetry-reconciler-merge.ts";
-import { asObj, readEventRepository, readUsageFromSources } from "./telemetry-usage.ts";
+import { asObj, readUsageFromSources } from "./telemetry-usage.ts";
 
 function nonNegNum(value: unknown): number {
   return readNonNegFinite(value) ?? 0;
@@ -19,7 +19,8 @@ function readFirstId(ev: Record<string, unknown>, keys: readonly string[]): stri
 }
 
 function readRepoPrefix(ev: Record<string, unknown>): string {
-  return readEventRepository(ev) ?? "";
+  const raw = readFirstId(ev, ["repository", "repo"]);
+  return raw !== "" && raw.toLowerCase() !== "unknown" ? raw : "";
 }
 
 function readEventUsage(ev: Record<string, unknown>) {

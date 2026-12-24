@@ -33,6 +33,13 @@ function readPrKey(ev: Record<string, unknown>, repo: string): string | null {
   return null;
 }
 
+function readSilentRevertId(ev: Record<string, unknown>): string {
+  const textId = readTrimmed(ev.sha) || readTrimmed(ev.runId) || readTrimmed(ev.prNumber);
+  if (textId) return textId;
+  const numericIds = `${readCleanId(ev.runId)}#${readCleanId(ev.prNumber)}`;
+  return numericIds === "#" ? "" : numericIds;
+}
+
 function readMonthWindow(iso: unknown): string | null {
   if (typeof iso !== "string") return null;
   const match = /^(\d{4}-\d{2})/u.exec(iso.trim());
@@ -278,7 +285,7 @@ export function createDevExAccumulator() {
     const count = readSilentRevertCount(ev);
     if (count <= 0) return;
     const repo = readRepoName(ev);
-    const id = readTrimmed(ev.sha) || readCleanId(ev.runId) || readCleanId(ev.prNumber);
+    const id = readSilentRevertId(ev);
     if (id) {
       const dedupeKey = `${repo}:${id}`;
       if (seenSilentRevertKeys.has(dedupeKey)) return;

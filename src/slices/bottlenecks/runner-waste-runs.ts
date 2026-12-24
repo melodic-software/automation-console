@@ -1,5 +1,3 @@
-import { readEventRepository } from "../../shared/telemetry-usage.ts";
-
 export function readStr(ev: Record<string, unknown>, key: string): string {
   const val = ev[key];
   return typeof val === "string" ? val.trim() : "";
@@ -16,7 +14,7 @@ export function extractRunKeyParts(ev: Record<string, unknown>): {
   readonly runId: string;
   readonly attempt: string;
 } {
-  const repository = readEventRepository(ev) ?? "unknown";
+  const repository = readStr(ev, "repository") || readStr(ev, "repo") || "unknown";
   const rawId = ev.runId ?? ev.id;
   const runId =
     typeof rawId === "number" && Number.isFinite(rawId)

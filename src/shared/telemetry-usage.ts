@@ -1,5 +1,7 @@
 import { compactObject, isPlainObject } from "./guards.ts";
 
+export const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
+
 export function asObj(value: unknown): Record<string, unknown> | null {
   return isPlainObject(value) ? value : null;
 }
@@ -19,11 +21,13 @@ export function readTrimmedStr(...values: unknown[]): string | undefined {
 }
 
 export function readEventRepository(ev: Record<string, unknown>): string | undefined {
-  for (const raw of [ev.repository, ev.repo]) {
-    const name = readTrimmedStr(raw);
-    if (name !== undefined && name.toLowerCase() !== "unknown") return name;
+  const repository = readTrimmedStr(ev.repository);
+  const repo = readTrimmedStr(ev.repo);
+  if (repository?.toLowerCase() === "unknown") {
+    return repo !== undefined && REPO_SLUG_PATTERN.test(repo) ? repo : undefined;
   }
-  return undefined;
+  const name = repository ?? repo;
+  return name?.toLowerCase() === "unknown" ? undefined : name;
 }
 
 export function readRepositoryLabel(ev: Record<string, unknown>): string | undefined {

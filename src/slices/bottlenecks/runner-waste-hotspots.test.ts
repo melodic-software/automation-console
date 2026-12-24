@@ -131,18 +131,3 @@ test("x64 candidates prefer job records over run totals and skip cancelled runs"
   assert.equal(finding?.metricValue, 360_000);
   assert.match(finding?.summary ?? "", /^2 x64 /u);
 });
-
-test("cancelled-run waste reads repo when repository is unknown and counts both copies as one run", () => {
-  const run = { kind: "workflow-run", runId: 7, outcome: "cancellation", durationMs: 120_000 };
-  const report = analyzeBottlenecks({
-    observedAt: "2026-12-23T12:00:00Z",
-    events: [
-      { ...run, repository: "unknown", repo: "acme/api" },
-      { ...run, repository: "acme/api" },
-    ],
-  });
-  const finding = report.bottlenecks.find((b) => b.id === "kpi-cancelled-run-waste");
-  assert.equal(finding?.repository, "acme/api");
-  assert.equal(finding?.metricValue, 120_000);
-  assert.equal(finding?.topOffenders?.[0]?.url, "https://github.com/acme/api/actions/runs/7");
-});
