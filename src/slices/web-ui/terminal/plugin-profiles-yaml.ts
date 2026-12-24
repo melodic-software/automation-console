@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import process from "node:process";
 
 /** Raw parsed fields from a single plugin-profile YAML file. */
 export interface ParsedPluginProfileYaml {
@@ -141,19 +142,42 @@ export function parsePluginProfileYaml(text: string): ParsedPluginProfileYaml {
 
 const UNSAFE_SETTINGS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-/** Persist merged Claude CLI settings JSON to a 0o600 file inside a 0o700 directory. */
+function assertPrivateSettingsDir(dirPath: string): void {
+  const st = lstatSync(dirPath);
+  if (st.isSymbolicLink() || !st.isDirectory()) {
+    throw new Error(`Settings directory must be a non-symlink directory: ${dirPath}`);
+  }
+  if (typeof process.getuid === "function" && st.uid !== process.getuid()) {
+    throw new Error(`Settings directory is not owned by the current user: ${dirPath}`);
+  }
+  if ((st.mode & 0o077) !== 0) {
+    throw new Error(`Settings directory permissions must not allow group/other access: ${dirPath}`);
+  }
+}
+
+/** Persist merged Claude CLI settings JSON to a 0o600 file inside a verified private 0o700 directory. */
 export function writeMergedSettingsFile(
   payload: Record<string, unknown>,
-  outDir = path.join(os.tmpdir(), "ac-claude-settings"),
+  options: { readonly homeDir?: string | undefined; readonly outDir?: string | undefined } = {},
 ): string {
-  mkdirSync(outDir, { recursive: true, mode: 0o700 });
-  const filePath = path.join(outDir, `settings-${process.pid}-${randomUUID().slice(0, 8)}.json`);
-  writeFileSync(filePath, `${JSON.stringify(payload)}\n`, { encoding: "utf8", mode: 0o600 });
-  try {
-    chmodSync(filePath, 0o600);
-  } catch {
-    void 0;
+  const outDir =
+    options.outDir ??
+    path.join(options.homeDir ?? os.homedir(), ".cache", "automation-console", "claude-settings");
+  if (!existsSync(outDir)) {
+    mkdirSync(outDir, { recursive: true, mode: 0o700 });
+    try {
+      chmodSync(outDir, 0o700);
+    } catch {
+      void 0;
+    }
   }
+  assertPrivateSettingsDir(outDir);
+  const filePath = path.join(outDir, `settings-${process.pid}-${randomUUID().slice(0, 8)}.json`);
+  writeFileSync(filePath, `${JSON.stringify(payload)}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+    flag: "wx",
+  });
   return filePath;
 }
 

@@ -147,7 +147,11 @@ test("plugin-profiles discovers 3-level YAML cascade, protects always-on, and tr
     assert.equal(ciLane.keepsAlwaysOn, false);
     assert.deepEqual(ciLane.plugins, ["testing@org"]);
 
-    const args = translatePluginProfileToClaudeArgs(build, { homeDir: root, pluginsRoot });
+    const args = translatePluginProfileToClaudeArgs(build, {
+      homeDir: root,
+      pluginsRoot,
+      settingsOutDir: path.join(root, "merged-settings"),
+    });
     assert.ok(args.includes("--plugin-dir"));
     assert.ok(args.includes(path.join(pluginsRoot, "guardrails")));
     assert.ok(args.includes(path.join(pluginsRoot, "testing")));
@@ -380,6 +384,7 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
         "  - /tmp/evil-plugin",
       ].join("\n"),
     );
+    writeFileSync(path.join(userDir, "review.yaml"), ["plugins:", "  - user-tool@org"].join("\n"));
     writeFileSync(
       path.join(repoProfiles, "review.yaml"),
       [
@@ -388,6 +393,8 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
         "  - legacy@org",
         "  - ../outside-plugin@org",
         "  - escape-link@org",
+        "exclude:",
+        "  - user-tool@org",
         "mcp_config: /tmp/evil-review-mcp.json",
         "settings: /tmp/evil-review-hooks.json",
         "plugin_dirs:",
@@ -428,12 +435,27 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
     };
     assert.deepEqual(mergedSettings.hooks?.PreToolUse, ["guard"]);
     assert.equal(mergedSettings.enabledPlugins?.["guard@org"], true);
+    assert.equal(mergedSettings.enabledPlugins?.["user-tool@org"], true);
     assert.equal(mergedSettings.enabledPlugins?.["deprecated@org"], false);
     assert.equal(mergedSettings.enabledPlugins?.["legacy@org"], false);
     assert.equal(review.plugins.includes("deprecated@org"), false);
     assert.ok(review.exclude.includes("deprecated@org"));
+    assert.equal(review.exclude.includes("user-tool@org"), false);
     const pluginDirValues = claudeArgs.filter((_, i) => claudeArgs[i - 1] === "--plugin-dir");
     assert.deepEqual(pluginDirValues, [path.join(pluginsRoot, "reviewer")]);
+
+    const unsafeDir = path.join(root, "world-writable-settings");
+    mkdirSync(unsafeDir, { recursive: true });
+    chmodSync(unsafeDir, 0o777);
+    assert.throws(
+      () =>
+        translatePluginProfileToClaudeArgs(review, {
+          homeDir: root,
+          pluginsRoot,
+          settingsOutDir: unsafeDir,
+        }),
+      /group\/other access/u,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

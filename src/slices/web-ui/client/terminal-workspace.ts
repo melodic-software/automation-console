@@ -92,6 +92,7 @@ function createWorkspaceController() {
     resizeObs = ws = term = fitAddon = null;
   };
   const clearDetached = () => {
+    bannerText = "";
     detachedId = null;
     detachedReason = "";
   };

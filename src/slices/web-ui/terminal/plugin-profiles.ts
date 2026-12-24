@@ -101,7 +101,8 @@ function applyRemovals(
     target.optional.delete(id);
   }
   for (const id of parsed.exclude) {
-    if (!isRepo || !guarded.has(id)) target.exclude.add(id);
+    if (isRepo && (guarded.has(id) || target.trustedPluginIds.has(id))) continue;
+    target.exclude.add(id);
   }
 }
 
@@ -352,7 +353,10 @@ export function translatePluginProfileToClaudeArgs(
     const overrides = buildEnabledPluginsMap(profile.plugins, profile.exclude);
     const trustedIds = new Set(profile.trustedPluginIds ?? []);
     const merged = mergeTrustedSettingsWithPlugins(resolvedPath, overrides, trustedIds);
-    args.push("--settings", writeMergedSettingsFile(merged, options.settingsOutDir));
+    args.push(
+      "--settings",
+      writeMergedSettingsFile(merged, { homeDir, outDir: options.settingsOutDir }),
+    );
   } else if (profile.settings) {
     args.push("--settings", resolveUserPath(profile.settings, homeDir));
   } else if (hasPluginOverrides) {
@@ -360,7 +364,7 @@ export function translatePluginProfileToClaudeArgs(
       "--settings",
       writeMergedSettingsFile(
         { enabledPlugins: buildEnabledPluginsMap(profile.plugins, profile.exclude) },
-        options.settingsOutDir,
+        { homeDir, outDir: options.settingsOutDir },
       ),
     );
   }

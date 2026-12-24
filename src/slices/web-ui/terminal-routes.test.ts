@@ -570,7 +570,7 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
       cwd: tmpDir,
       options: { noProfile: true },
     });
-    const rawServer = net.createServer((sock) => {
+    const rawServer = net.createServer({ allowHalfOpen: true }, (sock) => {
       sock.once("data", () => {
         const ws = acceptWebSocketUpgrade(
           {
@@ -614,6 +614,7 @@ test("cold-resume enforces CapacityGuardPort pre-flight BEFORE killing an exited
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-resume-cap-"));
   const killed: string[] = [];
   let activeAgents = 0;
+  let deadTmuxName = "";
   try {
     const store = createTmuxSessionStore({
       socketName: `ac-cap-res-${process.pid}`,
@@ -637,14 +638,15 @@ test("cold-resume enforces CapacityGuardPort pre-flight BEFORE killing an exited
       }),
       runTmux: (_sock, args) => {
         if (args[0] === "kill-session") killed.push(args.join(" "));
-        if (args[0] === "list-panes") {
-          return `${args.length ? "ac_pane" : ""}\t1\t1\t${tmpDir}\t123\t0\n`;
+        if (args[0] === "list-panes" && deadTmuxName) {
+          return `${deadTmuxName}\t1\t1\t\t${tmpDir}\t123\t0\n`;
         }
         return "";
       },
     });
     const spawned = store.spawnSession({ harnessId: "shell", cwd: tmpDir });
-    store.stopSession(spawned.id);
+    deadTmuxName = spawned.tmuxName;
+    assert.equal(store.getSession(spawned.id)?.state, "exited");
     killed.length = 0;
     activeAgents = 1;
 
