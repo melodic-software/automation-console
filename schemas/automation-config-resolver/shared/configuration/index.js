@@ -1,5 +1,5 @@
 export { parseAdmissionConfig } from "./admission-parsers.js";
-export { CAPABILITY_TIER_RANK, CAPABILITY_TIERS, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION, HARNESS_PROVIDER_MAP, normalizeCapabilityTier, PROVIDER_CREDENTIAL_ENV, resolveTierForAdapter, } from "./catalog.js";
+export { CAPABILITY_TIER_RANK, CAPABILITY_TIERS, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION, HARNESS_PROVIDER_MAP, PROVIDER_CREDENTIAL_ENV, resolveTierForAdapter, } from "./catalog.js";
 export { parseCodeqlChecksConfig, parsePrContractChecksConfig, } from "./codeql-pr-contract-parsers.js";
 export { parseConventionsConfig } from "./conventions-parser.js";
 export { CONFIG_DISCOVERY_PATHS, DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH, DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING, } from "./defaults.js";
@@ -9,7 +9,7 @@ export { resolveStageGrants, } from "./grant-resolver.js";
 export { loadConfig, loadConfigStrict, parseAutomationConfig, } from "./loader.js";
 export { parseChecksConfig, parsePipelineConfig, parseReviewersConfig, parseTelemetryConfig, } from "./pipeline-parsers.js";
 export { DEFAULT_POLICY_CASCADE_CONFIG, DEFAULT_SEMANTIC_CLASSIFIER_CONFIG, parsePolicyCascadeConfig, parseSemanticClassifierConfig, resolveSemanticClassifierConfig, } from "./policy-cascade-parsers.js";
-export { activeBreaker, validateStageEscalation, } from "./routing-policy.js";
+export { activeBreaker } from "./routing-policy.js";
 export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.js";
 export { parseComputeSeam, parseDependabotSection, parseSecretsSeam, parseWorkTrackingSeam, } from "./seam-parsers.js";
 export { parseSimplifyConfig } from "./simplify-parsers.js";

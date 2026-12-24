@@ -1,9 +1,9 @@
 import { isPlainObject } from "../kernel/index.js";
-export const STATIC_ANALYSIS_MODES = new Set([
+export const STATIC_ANALYSIS_MODES = [
     "auto",
     "enforcing",
     "advisory",
-]);
+];
 export class ConfigValidationError extends Error {
     rejections;
     constructor(rejections, message) {
@@ -29,49 +29,14 @@ export function rejectUnknownKeys(raw, allowed, pathPrefix, rejections, label = 
 }
 export function readOptionalBoolean(obj, key, pathPrefix, rejections) {
     const value = obj[key];
-    if (value === undefined) {
-        return undefined;
-    }
-    if (typeof value !== "boolean") {
-        rejections.push({
-            path: `${pathPrefix}.${key}`,
-            message: "Expected boolean value",
-            code: "invalid-boolean",
-        });
-        return undefined;
-    }
-    return value;
+    return value === undefined ? undefined : readBoolean(value, `${pathPrefix}.${key}`, rejections);
 }
 export function readOptionalString(obj, key, pathPrefix, rejections) {
-    const value = obj[key];
-    if (value === undefined) {
-        return undefined;
-    }
-    if (typeof value !== "string" || value.trim().length === 0) {
-        rejections.push({
-            path: `${pathPrefix}.${key}`,
-            message: "Expected non-empty string",
-            code: "invalid-string",
-        });
-        return undefined;
-    }
-    return value.trim();
-}
-export function readOptionalEnum(obj, key, pathPrefix, spec, rejections) {
-    const value = readOptionalString(obj, key, pathPrefix, rejections);
-    if (value === undefined)
-        return undefined;
-    if (spec.allowed.has(value))
-        return value;
-    rejections.push({
-        path: `${pathPrefix}.${key}`,
-        message: spec.message,
-        code: "invalid-enum",
-    });
-    return undefined;
+    return readShapedText(obj[key], `${pathPrefix}.${key}`, NON_EMPTY_TEXT, rejections)?.trim();
 }
 export const DEFAULT_THEN_APPLIES = "deleting the setting, because the default then applies";
-const describeFound = (value) => value === undefined ? "nothing" : JSON.stringify(value);
+export const ENTRY_IN_USE = "a placeholder, or deleting an entry that is in use";
+export const describeFound = (value) => value === undefined ? "nothing" : JSON.stringify(value);
 export function readEnumValue(value, path, spec, rejections) {
     const known = spec.allowed.find((item) => item === value);
     if (known === undefined) {
@@ -97,35 +62,137 @@ export function readObject(value, path, label, rejections) {
     });
     return undefined;
 }
-export function readOptionalPositiveInt(obj, key, pathPrefix, rejections, min = 0) {
+export const readWhen = (accepts, message, code) => (value, path, rejections) => {
+    if (accepts(value))
+        return value;
+    rejections.push({ path, message, code });
+    return undefined;
+};
+const booleanReader = (advice) => (value, path, rejections) => {
+    if (typeof value === "boolean")
+        return value;
+    rejections.push({
+        path,
+        message: `Expected true or false, found ${describeFound(value)}. ${advice}`,
+        code: "invalid-boolean",
+    });
+    return undefined;
+};
+export const readBoolean = booleanReader(`Fix: write true or false without quotes. Not a fix: ${DEFAULT_THEN_APPLIES}`);
+export const readCheckSwitch = booleanReader("Fix: write true without quotes, and correct what the check reports. Not a fix: false without its reason");
+export const readOneOf = (allowed) => readWhen((value) => allowed.some((item) => item === value), `Expected ${allowed.map((item) => `"${item}"`).join(" or ")}`, "invalid-enum");
+export function parseSection(raw, path, readers, unknownMessage, rejections) {
+    if (raw === undefined)
+        return undefined;
+    if (!isPlainObject(raw)) {
+        rejections.push({
+            path,
+            message: `Expected ${path} to be an object`,
+            code: "invalid-object",
+        });
+        return undefined;
+    }
+    const out = {};
+    for (const [key, value] of Object.entries(raw)) {
+        if (value === undefined)
+            continue;
+        const fieldPath = `${path}.${key}`;
+        if (!Object.hasOwn(readers, key)) {
+            rejections.push({ path: fieldPath, message: unknownMessage(key), code: "unknown-property" });
+            continue;
+        }
+        const parsed = readers[key](value, fieldPath, rejections);
+        if (parsed !== undefined)
+            out[key] = parsed;
+    }
+    return out;
+}
+export function readOptionalInteger(obj, key, pathPrefix, rejections, { min, max }) {
     const value = obj[key];
     if (value === undefined) {
         return undefined;
     }
-    if (typeof value !== "number" || !Number.isInteger(value) || value < min) {
+    if (typeof value !== "number" ||
+        !Number.isInteger(value) ||
+        value < min ||
+        value > (max ?? value)) {
+        const range = max === undefined ? `of ${min} or more` : `from ${min} to ${max}`;
         rejections.push({
             path: `${pathPrefix}.${key}`,
-            message: `Expected integer >= ${min}`,
+            message: `Expected a whole number ${range}, found ${describeFound(value)}. Fix: use a number in that range. Not a fix: ${DEFAULT_THEN_APPLIES}`,
             code: "invalid-integer",
         });
         return undefined;
     }
     return value;
 }
-export function readOptionalStringArray(obj, key, pathPrefix, rejections, message = "Expected array of strings") {
+export const isNonBlankString = (value) => typeof value === "string" && value.trim() !== "";
+export const isAddress = (value) => typeof value === "string" && !/\s/u.test(value) && URL.canParse(value);
+export const KEBAB_CASE = {
+    pattern: /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u,
+    description: "lower-case words joined by single hyphens",
+};
+export const NON_EMPTY_TEXT = {
+    pattern: /\S/u,
+    description: "text with at least one character that is not a space",
+};
+export function readRequiredText(value, path, { pattern, description }, notAFix, rejections) {
+    if (typeof value === "string" && pattern.test(value))
+        return value;
+    rejections.push({
+        path,
+        message: `Expected ${description}, found ${describeFound(value)}. Fix: write it in that form. Not a fix: ${notAFix}`,
+        code: "invalid-string",
+    });
+    return undefined;
+}
+export function readShapedText(value, path, shape, rejections) {
+    return value === undefined
+        ? undefined
+        : readRequiredText(value, path, shape, DEFAULT_THEN_APPLIES, rejections);
+}
+export const COMMAND_RULES = { minItems: 1, mayRepeat: true };
+export function readOptionalStringArray(obj, key, pathPrefix, rejections, rules) {
     const value = obj[key];
-    if (value === undefined) {
+    return value === undefined
+        ? undefined
+        : readStringArray(value, `${pathPrefix}.${key}`, rejections, rules);
+}
+export function readStringArray(value, path, rejections, { minItems = 0, mayRepeat = false, item: itemShape } = {}) {
+    const reject = (at, message, code) => {
+        rejections.push({ path: at, message, code });
         return undefined;
-    }
+    };
     if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+        return reject(path, `Expected a list of texts. Fix: write each item as text inside one pair of square brackets. Not a fix: ${DEFAULT_THEN_APPLIES}`, "invalid-string-array");
+    }
+    if (value.length < minItems) {
+        return reject(path, "Expected at least one item, found an empty list. Fix: add an item, or delete the setting if it is optional. Not a fix: an item that names nothing", "invalid-string-array");
+    }
+    const blank = value.findIndex((item) => !isNonBlankString(item));
+    if (blank >= 0) {
+        return reject(`${path}[${blank}]`, "Expected text, found an empty item. Fix: write the missing text, or delete the item. Not a fix: a placeholder", "invalid-string");
+    }
+    const repeated = value.findIndex((item, index) => value.indexOf(item) !== index);
+    if (!mayRepeat && repeated >= 0) {
+        return reject(`${path}[${repeated}]`, `${JSON.stringify(value[repeated])} is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item`, "duplicate-items");
+    }
+    return itemShape === undefined
+        ? value.map((item) => item.trim())
+        : value.flatMap((item, index) => readRequiredText(item, `${path}[${index}]`, itemShape, ENTRY_IN_USE, rejections) ?? []);
+}
+export function readEnumList(value, path, spec, rejections) {
+    if (value === undefined)
+        return undefined;
+    if (!Array.isArray(value) || new Set(value).size !== value.length) {
         rejections.push({
-            path: `${pathPrefix}.${key}`,
-            message,
-            code: "invalid-string-array",
+            path,
+            message: `Expected a list that names each ${spec.label} once. Fix: list any of ${spec.allowed.join(", ")} in square brackets. Not a fix: ${spec.notAFix}`,
+            code: "invalid-array",
         });
         return undefined;
     }
-    return value.map((item) => item.trim()).filter((item) => item.length > 0);
+    return value.flatMap((item, index) => readEnumValue(item, `${path}[${index}]`, spec, rejections) ?? []);
 }
 export function requireSchemaVersion(value, rejections) {
     if (value === 1)

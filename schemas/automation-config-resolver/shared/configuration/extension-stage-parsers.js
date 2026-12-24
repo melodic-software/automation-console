@@ -1,4 +1,32 @@
-import { isPlainObject, readOptionalBoolean, readOptionalPositiveInt, readOptionalString, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
+import { DEFAULT_THEN_APPLIES, isPlainObject, readOptionalBoolean, readOptionalEnumValue, readOptionalInteger, readOptionalString, readOptionalStringArray, rejectUnknownKeys, } from "./validators.js";
+const PARTITION_RULE_KEYS = new Set([
+    "name",
+    "paths",
+    "excludePaths",
+    "setupCommand",
+    "coveringTestCommand",
+    "maxMutants",
+]);
+export const MUTATION_KEYS = [
+    "setupCommand",
+    "coveringTestCommand",
+    "mutateGlobs",
+    "excludePaths",
+    "partitionRules",
+    "maxMutants",
+    "maxMutantsPerPartition",
+    "timeoutMs",
+];
+export const ARCHITECTURE_KEYS = [
+    "maxOpenIssues",
+    "maxProposalsPerRun",
+    "cadenceDays",
+    "labels",
+    "telemetrySummaryEnabled",
+    "telemetrySummaryPath",
+    "sealPublicKey",
+];
+const MAX_MUTANTS_RANGE = { min: 1, max: 500 };
 function parsePartitionRules(rawRules, pathPrefix, rejections) {
     if (rawRules === undefined) {
         return undefined;
@@ -23,20 +51,23 @@ function parsePartitionRules(rawRules, pathPrefix, rejections) {
             });
             continue;
         }
-        const paths = readOptionalStringArray(item, "paths", itemPath, rejections);
-        if (paths === undefined || paths.length === 0) {
+        rejectUnknownKeys(item, PARTITION_RULE_KEYS, itemPath, rejections, "partition rule property");
+        if (item.paths === undefined) {
             rejections.push({
                 path: `${itemPath}.paths`,
-                message: "Partition rule requires non-empty paths array",
+                message: "Expected the paths of this partition rule, found nothing. Fix: list the globs it covers. Not a fix: a glob that matches no file",
                 code: "missing-required-field",
             });
             continue;
         }
+        const paths = readOptionalStringArray(item, "paths", itemPath, rejections, { minItems: 1 });
+        if (paths === undefined)
+            continue;
         const name = readOptionalString(item, "name", itemPath, rejections);
         const excludePaths = readOptionalStringArray(item, "excludePaths", itemPath, rejections);
         const setupCommand = readOptionalString(item, "setupCommand", itemPath, rejections);
         const coveringTestCommand = readOptionalString(item, "coveringTestCommand", itemPath, rejections);
-        const maxMutants = readOptionalPositiveInt(item, "maxMutants", itemPath, rejections, 1);
+        const maxMutants = readOptionalInteger(item, "maxMutants", itemPath, rejections, MAX_MUTANTS_RANGE);
         rules.push({
             ...(name === undefined ? {} : { name }),
             paths,
@@ -66,10 +97,14 @@ export function parseMutationTestingConfig(raw, pathPrefix, rejections, base = {
     const mutateGlobs = readOptionalStringArray(raw, "mutateGlobs", pathPrefix, rejections) ?? base.mutateGlobs;
     const excludePaths = readOptionalStringArray(raw, "excludePaths", pathPrefix, rejections) ?? base.excludePaths;
     const partitionRules = parsePartitionRules(raw.partitionRules, pathPrefix, rejections) ?? base.partitionRules;
-    const maxMutants = readOptionalPositiveInt(raw, "maxMutants", pathPrefix, rejections, 1) ?? base.maxMutants;
-    const maxMutantsPerPartition = readOptionalPositiveInt(raw, "maxMutantsPerPartition", pathPrefix, rejections, 1) ??
-        base.maxMutantsPerPartition;
-    const timeoutMs = readOptionalPositiveInt(raw, "timeoutMs", pathPrefix, rejections, 1000) ?? base.timeoutMs;
+    const maxMutants = readOptionalInteger(raw, "maxMutants", pathPrefix, rejections, MAX_MUTANTS_RANGE) ??
+        base.maxMutants;
+    const maxMutantsPerPartition = readOptionalInteger(raw, "maxMutantsPerPartition", pathPrefix, rejections, {
+        min: 1,
+        max: 100,
+    }) ?? base.maxMutantsPerPartition;
+    const timeoutMs = readOptionalInteger(raw, "timeoutMs", pathPrefix, rejections, { min: 1000, max: 1800000 }) ??
+        base.timeoutMs;
     return {
         ...(setupCommand === undefined ? {} : { setupCommand }),
         ...(coveringTestCommand === undefined ? {} : { coveringTestCommand }),
@@ -82,10 +117,12 @@ export function parseMutationTestingConfig(raw, pathPrefix, rejections, base = {
     };
 }
 export function parseArchitectureStageConfig(raw, pathPrefix, rejections, base = {}) {
-    const maxOpenIssues = readOptionalPositiveInt(raw, "maxOpenIssues", pathPrefix, rejections, 1) ?? base.maxOpenIssues;
-    const maxProposalsPerRun = readOptionalPositiveInt(raw, "maxProposalsPerRun", pathPrefix, rejections, 1) ??
+    const maxOpenIssues = readOptionalInteger(raw, "maxOpenIssues", pathPrefix, rejections, { min: 1, max: 100 }) ??
+        base.maxOpenIssues;
+    const maxProposalsPerRun = readOptionalInteger(raw, "maxProposalsPerRun", pathPrefix, rejections, { min: 1, max: 50 }) ??
         base.maxProposalsPerRun;
-    const cadenceDays = readOptionalPositiveInt(raw, "cadenceDays", pathPrefix, rejections, 1) ?? base.cadenceDays;
+    const cadenceDays = readOptionalInteger(raw, "cadenceDays", pathPrefix, rejections, { min: 1, max: 365 }) ??
+        base.cadenceDays;
     const labels = readOptionalStringArray(raw, "labels", pathPrefix, rejections) ?? base.labels;
     const telemetrySummaryEnabled = readOptionalBoolean(raw, "telemetrySummaryEnabled", pathPrefix, rejections) ??
         base.telemetrySummaryEnabled;
@@ -102,11 +139,11 @@ export function parseArchitectureStageConfig(raw, pathPrefix, rejections, base =
         ...(sealPublicKey === undefined ? {} : { sealPublicKey }),
     };
 }
-const INCREMENTAL_FOLLOW_UP_MODES = new Set([
+const INCREMENTAL_FOLLOW_UP_MODES = [
     "full",
     "delta-focused",
     "blocking-only",
-]);
+];
 const INCREMENTAL_KNOWN_KEYS = new Set([
     "enabled",
     "partitionCache",
@@ -123,20 +160,6 @@ export const DEFAULT_STAGE_INCREMENTAL_CONFIG = Object.freeze({
     followUpMode: "delta-focused",
     convergeAfterRound: 2,
 });
-function parseIncrementalFollowUpMode(raw, incPath, fallback, rejections) {
-    const followUpModeRaw = readOptionalString(raw, "followUpMode", incPath, rejections);
-    if (followUpModeRaw === undefined)
-        return fallback;
-    if (INCREMENTAL_FOLLOW_UP_MODES.has(followUpModeRaw)) {
-        return followUpModeRaw;
-    }
-    rejections.push({
-        path: `${incPath}.followUpMode`,
-        message: `Invalid incremental followUpMode "${followUpModeRaw}"`,
-        code: "invalid-enum",
-    });
-    return fallback;
-}
 export function parseStageIncrementalConfig(raw, pathPrefix, rejections, base) {
     if (raw === undefined)
         return base;
@@ -151,15 +174,8 @@ export function parseStageIncrementalConfig(raw, pathPrefix, rejections, base) {
     }
     rejectUnknownKeys(raw, INCREMENTAL_KNOWN_KEYS, incPath, rejections, "incremental option");
     const fallback = base ?? DEFAULT_STAGE_INCREMENTAL_CONFIG;
-    const convergeAfterRound = readOptionalPositiveInt(raw, "convergeAfterRound", incPath, rejections, 1) ??
+    const convergeAfterRound = readOptionalInteger(raw, "convergeAfterRound", incPath, rejections, { min: 1, max: 20 }) ??
         fallback.convergeAfterRound;
-    if (convergeAfterRound > 20) {
-        rejections.push({
-            path: `${incPath}.convergeAfterRound`,
-            message: "convergeAfterRound must be <= 20",
-            code: "out-of-range",
-        });
-    }
     return Object.freeze({
         enabled: readOptionalBoolean(raw, "enabled", incPath, rejections) ?? fallback.enabled,
         partitionCache: readOptionalBoolean(raw, "partitionCache", incPath, rejections) ?? fallback.partitionCache,
@@ -167,8 +183,12 @@ export function parseStageIncrementalConfig(raw, pathPrefix, rejections, base) {
             fallback.carryForwardSecurityOnNonSensitiveDelta,
         allowTestOnlyDelta: readOptionalBoolean(raw, "allowTestOnlyDelta", incPath, rejections) ??
             fallback.allowTestOnlyDelta,
-        followUpMode: parseIncrementalFollowUpMode(raw, incPath, fallback.followUpMode, rejections),
-        convergeAfterRound: Math.min(20, convergeAfterRound),
+        followUpMode: readOptionalEnumValue(raw.followUpMode, `${incPath}.followUpMode`, {
+            allowed: INCREMENTAL_FOLLOW_UP_MODES,
+            label: "incremental followUpMode",
+            notAFix: DEFAULT_THEN_APPLIES,
+        }, rejections) ?? fallback.followUpMode,
+        convergeAfterRound,
     });
 }
 const STAGE_POLICY_FIELDS = [

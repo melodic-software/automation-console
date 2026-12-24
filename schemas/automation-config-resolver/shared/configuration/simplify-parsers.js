@@ -1,15 +1,25 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
-import { isPlainObject, readOptionalEnum, readOptionalPositiveInt } from "./validators.js";
-const CADENCE_KINDS = new Set([
-    "commit-count",
-    "merge-count",
-    "interval-hours",
+import { DEFAULT_THEN_APPLIES, isPlainObject, readOptionalEnumValue, readOptionalInteger, rejectUnknownKeys, } from "./validators.js";
+const SIMPLIFICATION_KEYS = new Set([
+    "cadence",
+    "trigger",
+    "everyMerges",
+    "intervalHours",
 ]);
-const TRIGGER_MODES = new Set([
-    "pre-review",
-    "post-merge-count",
-    "post-merge-interval",
+const CADENCE_KEYS = new Set([
+    "kind",
+    "threshold",
 ]);
+const CADENCE_KIND_SPEC = {
+    allowed: ["commit-count", "merge-count", "interval-hours"],
+    label: "cadence kind",
+    notAFix: DEFAULT_THEN_APPLIES,
+};
+const TRIGGER_SPEC = {
+    allowed: ["pre-review", "post-merge-count", "post-merge-interval"],
+    label: "simplification trigger",
+    notAFix: DEFAULT_THEN_APPLIES,
+};
 export function parseSimplifyConfig(raw, rejections) {
     const defaults = DEFAULT_AUTOMATION_CONFIG.simplification;
     if (raw === undefined) {
@@ -23,6 +33,7 @@ export function parseSimplifyConfig(raw, rejections) {
         });
         return defaults;
     }
+    rejectUnknownKeys(raw, SIMPLIFICATION_KEYS, "simplification", rejections, "simplification property");
     if (raw.cadence !== undefined && !isPlainObject(raw.cadence)) {
         rejections.push({
             path: "simplification.cadence",
@@ -31,23 +42,24 @@ export function parseSimplifyConfig(raw, rejections) {
         });
     }
     const cadenceRaw = isPlainObject(raw.cadence) ? raw.cadence : {};
-    const kind = readOptionalEnum(cadenceRaw, "kind", "simplification.cadence", {
-        allowed: CADENCE_KINDS,
-        message: 'Expected "commit-count", "merge-count", or "interval-hours"',
-    }, rejections) ?? defaults.cadence.kind;
-    const threshold = readOptionalPositiveInt(cadenceRaw, "threshold", "simplification.cadence", rejections, 1) ??
-        readOptionalPositiveInt(raw, "prCadence", "simplification", rejections, 1) ??
-        defaults.cadence.threshold;
-    const trigger = readOptionalEnum(raw, "trigger", "simplification", {
-        allowed: TRIGGER_MODES,
-        message: 'Expected "pre-review", "post-merge-count", or "post-merge-interval"',
-    }, rejections) ?? defaults.trigger;
+    rejectUnknownKeys(cadenceRaw, CADENCE_KEYS, "simplification.cadence", rejections, "cadence property");
+    const kind = readOptionalEnumValue(cadenceRaw.kind, "simplification.cadence.kind", CADENCE_KIND_SPEC, rejections) ?? defaults.cadence.kind;
+    const threshold = readOptionalInteger(cadenceRaw, "threshold", "simplification.cadence", rejections, {
+        min: 1,
+        max: 720,
+    }) ?? defaults.cadence.threshold;
+    const trigger = readOptionalEnumValue(raw.trigger, "simplification.trigger", TRIGGER_SPEC, rejections) ??
+        defaults.trigger;
     return {
         cadence: { kind, threshold },
         trigger,
-        everyMerges: readOptionalPositiveInt(raw, "everyMerges", "simplification", rejections, 1) ??
-            defaults.everyMerges,
-        intervalHours: readOptionalPositiveInt(raw, "intervalHours", "simplification", rejections, 1) ??
-            defaults.intervalHours,
+        everyMerges: readOptionalInteger(raw, "everyMerges", "simplification", rejections, {
+            min: 1,
+            max: 200,
+        }) ?? defaults.everyMerges,
+        intervalHours: readOptionalInteger(raw, "intervalHours", "simplification", rejections, {
+            min: 1,
+            max: 720,
+        }) ?? defaults.intervalHours,
     };
 }

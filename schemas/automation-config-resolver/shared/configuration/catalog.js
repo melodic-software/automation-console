@@ -26,9 +26,6 @@ export const HARNESS_PROVIDER_MAP = {
     "claude-code": "anthropic",
 };
 export const HARNESS_SET = new Set(Object.keys(HARNESS_PROVIDER_MAP));
-export function normalizeCapabilityTier(tier) {
-    return tier === "standard" ? "balanced" : CAPABILITY_TIERS.find((known) => known === tier);
-}
 export function resolveTierForAdapter(requestedTier, minimumTier = DEFAULT_CAPABILITY_TIER) {
     const requestedRank = CAPABILITY_TIER_RANK[requestedTier];
     const minRank = CAPABILITY_TIER_RANK[minimumTier];

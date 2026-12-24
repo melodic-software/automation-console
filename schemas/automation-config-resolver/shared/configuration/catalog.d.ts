@@ -7,5 +7,4 @@ export declare function higherEffort(escalation: EffortLevel | undefined, effort
 export declare const PROVIDER_CREDENTIAL_ENV: Readonly<Record<ProviderId, string>>;
 export declare const HARNESS_PROVIDER_MAP: Readonly<Record<HarnessId, ProviderId>>;
 export declare const HARNESS_SET: ReadonlySet<HarnessId>;
-export declare function normalizeCapabilityTier(tier: string): CapabilityTier | undefined;
 export declare function resolveTierForAdapter(requestedTier: CapabilityTier, minimumTier?: CapabilityTier): CapabilityTier;

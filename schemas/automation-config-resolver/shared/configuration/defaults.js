@@ -1,4 +1,4 @@
-import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING, } from "./defaults-routing.js";
+import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.js";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.js";
 export const DEFAULT_CONFIG_PATH = "automation.json";
 export const CONFIG_DISCOVERY_PATHS = [
@@ -57,7 +57,7 @@ export const DEFAULT_AUTOMATION_CONFIG = {
         },
         "spec-verify": {
             enabled: false,
-            mode: "enforcing",
+            mode: "advisory",
             skipPaths: ["docs/**", "**/*.md"],
         },
         "pull-request-unblocking": { enabled: true },
@@ -104,11 +104,7 @@ export const DEFAULT_AUTOMATION_CONFIG = {
         protectedPathPrefixes: [".github/workflows/", "schemas/"],
     },
     reviewers: {
-        trustedBots: [
-            "github-actions[bot]",
-            "dependabot[bot]",
-            "chatgpt-codex-connector[bot]",
-        ],
+        trustedBots: ["github-actions[bot]", "dependabot[bot]", "chatgpt-codex-connector[bot]"],
     },
     policyCascade: DEFAULT_POLICY_CASCADE_CONFIG,
     extensions: {},
