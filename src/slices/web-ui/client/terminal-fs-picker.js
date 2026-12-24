@@ -19,6 +19,22 @@ import { apiJson, errMsg, mk, mkBtn, mkSel } from "./terminal-workspace-helpers.
  */
 
 /**
+ * @param {readonly LocationEntry[]} entries
+ * @param {string} shortName
+ * @returns {string}
+ */
+function findUniqueBasenamePath(entries, shortName) {
+  /** @type {Set<string>} */
+  const matches = new Set();
+  for (const item of entries) {
+    const p = (item.path || "").toLowerCase();
+    const n = (item.name || item.label || "").toLowerCase();
+    if (n === shortName || p.endsWith(`/${shortName}`)) matches.add(item.path);
+  }
+  return matches.size === 1 ? ([...matches][0] ?? "") : "";
+}
+
+/**
  * @param {LocationsData | null | undefined} locations
  * @param {string | undefined} repo
  * @returns {string}
@@ -26,20 +42,18 @@ import { apiJson, errMsg, mk, mkBtn, mkSel } from "./terminal-workspace-helpers.
 export function matchRepoLocationPath(locations, repo) {
   const clean = (repo || "").trim().toLowerCase();
   if (!clean || !locations) return "";
-  const shortName = clean.includes("/") ? clean.slice(clean.lastIndexOf("/") + 1) : clean;
   const all = [
     ...(locations.repos ?? []),
     ...(locations.recent ?? []),
     ...(locations.common ?? []),
   ];
-  for (const item of all) {
-    const p = (item.path || "").toLowerCase();
-    const n = (item.name || item.label || "").toLowerCase();
-    if (p.endsWith(`/${clean}`) || n === shortName || p.endsWith(`/${shortName}`)) {
-      return item.path;
-    }
+  const hasOwner = clean.includes("/");
+  if (hasOwner) {
+    const exact = all.find((item) => (item.path || "").toLowerCase().endsWith(`/${clean}`));
+    if (exact) return exact.path;
   }
-  return "";
+  const shortName = hasOwner ? clean.slice(clean.lastIndexOf("/") + 1) : clean;
+  return findUniqueBasenamePath(all, shortName);
 }
 
 /**

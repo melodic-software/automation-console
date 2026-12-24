@@ -276,9 +276,10 @@ test("terminal stage manager persists live xterm and WebSocket across parkAll na
   }
 });
 
-test("matchRepoLocationPath matches full org/repo or basename from /api/locations", () => {
+test("matchRepoLocationPath prefers exact org/repo match and rejects ambiguous basename fallback", () => {
   const locs = {
     repos: [
+      { name: "automation-console", path: "/workspace/other/automation-console" },
       { name: "automation-console", path: "/workspace/acme/automation-console" },
       { name: "standards", path: "/workspace/acme/standards" },
     ],
@@ -289,6 +290,7 @@ test("matchRepoLocationPath matches full org/repo or basename from /api/location
     matchRepoLocationPath(locs, "acme/automation-console"),
     "/workspace/acme/automation-console",
   );
+  assert.equal(matchRepoLocationPath(locs, "automation-console"), "");
   assert.equal(matchRepoLocationPath(locs, "standards"), "/workspace/acme/standards");
   assert.equal(matchRepoLocationPath(locs, "unknown/repo"), "");
 });
