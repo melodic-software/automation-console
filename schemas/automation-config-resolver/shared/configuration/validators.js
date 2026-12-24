@@ -40,9 +40,10 @@ export const describeFound = (value) => value === undefined ? "nothing" : JSON.s
 export function readEnumValue(value, path, spec, rejections) {
     const known = spec.allowed.find((item) => item === value);
     if (known === undefined) {
+        const otherFix = spec.otherFix === undefined ? "" : `, or ${spec.otherFix}`;
         rejections.push({
             path,
-            message: `Invalid ${spec.label}: found ${describeFound(value)}. Fix: use one of ${spec.allowed.join(", ")}. Not a fix: ${spec.notAFix}`,
+            message: `Invalid ${spec.label}: found ${describeFound(value)}. Fix: use one of ${spec.allowed.join(", ")}${otherFix}. Not a fix: ${spec.notAFix}`,
             code: "invalid-enum",
         });
     }

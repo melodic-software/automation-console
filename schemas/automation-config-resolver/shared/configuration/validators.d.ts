@@ -15,6 +15,7 @@ export declare const ENTRY_IN_USE = "a placeholder, or deleting an entry that is
 interface EnumSpec<T extends string> {
     readonly allowed: readonly T[];
     readonly label: string;
+    readonly otherFix?: string;
     readonly notAFix: string;
 }
 export declare const describeFound: (value: unknown) => string;
