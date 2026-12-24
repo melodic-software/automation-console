@@ -1,4 +1,6 @@
+import { errorMessage } from "../../shared/guards.ts";
 import { buildOrgRegistrySnapshot, DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { TRUSTED_ACTORS_PATH, VOCABULARY_PATH } from "../../shared/registry-file-paths.ts";
 import { asObj, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
   MonitoredRepoConfig,
@@ -12,8 +14,6 @@ import type {
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { fetchRepoFileText } from "./repo-contents.ts";
 
-const VOCABULARY_PATH = "components/github-actions-conventions/vocabulary.json";
-const TRUSTED_ACTORS_PATH = "components/trusted-actors/trusted-actors.json";
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 
 type NamedVocabularyEntry<K extends string> = { readonly name: string } & {
@@ -30,6 +30,7 @@ export interface OrgRegistryProviderOptions {
 
 export interface OrgRegistryProvider {
   readonly loadRegistry: () => Promise<OrgRegistrySnapshot>;
+  readonly isReadDue: () => boolean;
   readonly getCached: () => OrgRegistrySnapshot;
 }
 
@@ -127,53 +128,99 @@ function parseTrustedActorsJson(raw: unknown): readonly TrustedActorEntry[] | nu
   return out.length > 0 ? Object.freeze(out) : null;
 }
 
-function resolveRegistrySlug(options: OrgRegistryProviderOptions): string | null {
-  const explicit = options.registryRepo?.trim();
-  if (explicit && REPO_SLUG_RE.test(explicit)) return explicit;
-  const org = options.org?.trim();
-  return org ? `${org}/standards` : null;
+interface RegistryRepository {
+  readonly slug: string;
+  readonly isConfigured: boolean;
 }
 
-async function fetchJsonContent(
+function resolveRegistryRepository(options: OrgRegistryProviderOptions): RegistryRepository | null {
+  const explicit = options.registryRepo?.trim();
+  if (explicit && REPO_SLUG_RE.test(explicit)) return { slug: explicit, isConfigured: true };
+  const org = options.org?.trim();
+  return org ? { slug: `${org}/standards`, isConfigured: false } : null;
+}
+
+interface RegistryFile<T> {
+  readonly path: string;
+  readonly parsed: T | null;
+  readonly failure: string | null;
+}
+
+async function readRegistryFile<T>(
   client: GitHubEtagClient,
-  repoSlug: string,
-  filePath: string,
-): Promise<unknown> {
-  const [owner, repo] = repoSlug.split("/");
-  if (!owner || !repo) return null;
+  slug: string,
+  path: string,
+  parse: (raw: unknown) => T | null,
+  requiredContent: string,
+): Promise<RegistryFile<T>> {
+  const [owner = "", repo = ""] = slug.split("/");
   try {
-    const text = await fetchRepoFileText(client, owner, repo, filePath);
-    return text ? (JSON.parse(text) as unknown) : null;
-  } catch {
-    return null;
+    const text = await fetchRepoFileText(client, owner, repo, path);
+    const parsed = text ? parse(JSON.parse(text)) : null;
+    return { path, parsed, failure: parsed ? null : `it holds no ${requiredContent}` };
+  } catch (error) {
+    return { path, parsed: null, failure: errorMessage(error) };
   }
+}
+
+function listReadFailures(
+  { isConfigured }: RegistryRepository,
+  files: readonly RegistryFile<unknown>[],
+): readonly string[] {
+  const hasNoRegistry =
+    !isConfigured && files.every(({ failure }) => failure?.includes("HTTP 404"));
+  if (hasNoRegistry) return [];
+  return files.flatMap(({ path, failure }) =>
+    failure
+      ? [
+          `registry file ${path} read failed: ${failure}. The names loaded last, or else the built-in ones, stay in use, and the next cycle reads the file again. Fix: for HTTP 401, 403 or 404, give the token read access, or set registryRepo or registryReposByOwner to the repository that holds the file at this path and restart; for bad content, correct the file there. Not a fix: an empty file at that path`,
+        ]
+      : [],
+  );
 }
 
 export function createOrgRegistryProvider(
   options: OrgRegistryProviderOptions,
 ): OrgRegistryProvider {
-  const slug = resolveRegistrySlug(options);
+  const repository = resolveRegistryRepository(options);
   const nowIso = options.nowIso ?? (() => new Date().toISOString());
   let cached: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY;
+  let isReadDue = true;
 
   return Object.freeze({
     async loadRegistry(): Promise<OrgRegistrySnapshot> {
-      if (!slug) return cached;
-      const [rawVocab, rawActors] = await Promise.all([
-        fetchJsonContent(options.client, slug, VOCABULARY_PATH),
-        fetchJsonContent(options.client, slug, TRUSTED_ACTORS_PATH),
+      if (!repository) return cached;
+      const { slug } = repository;
+      const files = await Promise.all([
+        readRegistryFile(
+          options.client,
+          slug,
+          VOCABULARY_PATH,
+          parseVocabularyJson,
+          "stages or functions",
+        ),
+        readRegistryFile(
+          options.client,
+          slug,
+          TRUSTED_ACTORS_PATH,
+          parseTrustedActorsJson,
+          "login in bots, humans or actors",
+        ),
       ]);
-      const vocabulary = parseVocabularyJson(rawVocab);
-      const trustedActors = parseTrustedActorsJson(rawActors);
+      const failures = listReadFailures(repository, files);
+      isReadDue = failures.length > 0;
+      for (const message of failures) options.onWarning?.(slug, message);
+      const [{ parsed: vocabulary }, { parsed: trustedActors }] = files;
       if (!vocabulary && !trustedActors) return cached;
       cached = buildOrgRegistrySnapshot({
         source: "remote",
         loadedAt: nowIso(),
-        ...(vocabulary ? { vocabulary } : {}),
-        ...(trustedActors ? { trustedActors } : {}),
+        vocabulary: vocabulary ?? cached.vocabulary,
+        trustedActors: trustedActors ?? cached.trustedActors,
       });
       return cached;
     },
+    isReadDue: () => isReadDue,
     getCached: () => cached,
   });
 }
@@ -192,7 +239,10 @@ export interface OwnerRegistryProviderMap {
     owner: string,
     ownerType?: RepoOwnerType,
   ) => OrgRegistryProvider | null;
-  readonly loadForTargets: (targets: readonly MonitoredRepoConfig[]) => Promise<void>;
+  readonly loadForTargets: (
+    targets: readonly MonitoredRepoConfig[],
+    scope: "all" | "due",
+  ) => Promise<void>;
   readonly getForOwner: (owner: string) => OrgRegistrySnapshot;
   readonly getCached: () => OrgRegistrySnapshot;
 }
@@ -266,12 +316,16 @@ export function createOwnerRegistryProviderMap(
 
   return Object.freeze({
     getProviderForOwner,
-    async loadForTargets(targets: readonly MonitoredRepoConfig[]): Promise<void> {
+    async loadForTargets(
+      targets: readonly MonitoredRepoConfig[],
+      scope: "all" | "due",
+    ): Promise<void> {
       const owners = collectUniqueOwnerTargets(targets, options.defaultOrg, defaultOrgKey);
       await Promise.all(
         owners.map(async ({ owner, type }) => {
           const provider = getProviderForOwner(owner, type);
-          if (provider) await provider.loadRegistry().catch(() => undefined);
+          if (!provider || (scope === "due" && !provider.isReadDue())) return;
+          await provider.loadRegistry().catch(() => undefined);
         }),
       );
     },

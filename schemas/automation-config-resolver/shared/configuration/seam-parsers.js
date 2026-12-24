@@ -51,7 +51,7 @@ const AUTH_MODE_SPEC = {
     label: "credential mode",
     notAFix: ENTRY_IN_USE,
 };
-export function readStringMap(raw, fallback, path, rejections, shape = NON_EMPTY_TEXT) {
+function readStringMap(raw, fallback, path, rejections, shape = NON_EMPTY_TEXT) {
     if (raw === undefined) {
         return fallback;
     }

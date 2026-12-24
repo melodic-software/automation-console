@@ -1,6 +1,5 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
 import { acceptsList, LIST_OF_TEXTS, readEnumList, readOptionalStringArray, } from "./list-readers.js";
-import { readStringMap } from "./seam-parsers.js";
 import { acceptedStageEntries, buildCanonicalExecutionStages, normalizeStageKey, } from "./stage-normalization.js";
 import { HARNESS_SPEC, parseSingleExecutionStage } from "./stage-parsers.js";
 import { acceptsObject, isAddress, KEBAB_CASE, readEnumValue, readOptionalEnumValue, readOptionalString, readRequiredText, rejectFound, rejectUnknownKeys, } from "./validators.js";
@@ -10,7 +9,6 @@ const EXECUTION_KEYS = new Set([
     "mcpServers",
     "stages",
     "stageOverrides",
-    "promptOverrides",
 ]);
 const MCP_SERVER_KEYS = new Set([
     "name",
@@ -111,12 +109,10 @@ export function parseExecutionSeam(raw, rejections) {
     const stages = buildCanonicalExecutionStages(defaults.stages);
     applyStageMap(raw.stageOverrides, "execution.stageOverrides", stages, rejections);
     applyStageMap(raw.stages, "execution.stages", stages, rejections);
-    const promptOverrides = readStringMap(raw.promptOverrides, defaults.promptOverrides, "execution.promptOverrides", rejections);
     return {
         defaultHarness,
         harnesses,
         mcpServers: parseMcpServerList(raw.mcpServers, rejections),
         stages,
-        promptOverrides,
     };
 }

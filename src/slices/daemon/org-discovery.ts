@@ -250,9 +250,9 @@ export async function refreshMonitoredTargets(
     await runDiscoverySources(input, sources);
   }
   const targets = mergeRepoTargets(input.state.discoveredRepos, input.explicitRepos);
-  if (isPeriodic) {
-    await input.registryMap?.loadForTargets(targets).catch(() => undefined);
-  }
+  await input.registryMap
+    ?.loadForTargets(targets, isPeriodic ? "all" : "due")
+    .catch(() => undefined);
   await loadExplicitRepoConfigs(input, targets, isPeriodic);
   if ((input.metadataProvider || input.capabilityProvider) && targets.length > 0) {
     const conc = clampDiscoveryConcurrency(input.discoveryConcurrency);

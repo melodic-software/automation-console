@@ -54,6 +54,30 @@ test("taxonomy-resolver classifies on-* consumer callers, new stages, and vocabu
   assert.equal(resolveLifecycleStage("", "custom-janitor-fn", customRegistry), null);
 });
 
+test("without a live registry, every function in the synced vocabulary classifies by its stage", () => {
+  const automationStages: Readonly<Record<string, readonly string[]>> = {
+    intake: ["intake"],
+    work: ["work", "dossier", "unblock"],
+    pr: ["pr-pipeline", "merge", "unblock"],
+  };
+  for (const [stage, functions] of Object.entries(DEFAULT_ORG_REGISTRY.vocabulary.functions)) {
+    const expected = ["maintenance", "evals", ...(automationStages[stage] ?? [])];
+    for (const { name } of functions) {
+      const rawStage = resolveWorkflowClassification({ stem: name })?.rawStage ?? "unrecognized";
+      assert.ok(expected.includes(rawStage), `${stage} function "${name}" is ${rawStage}`);
+      assert.equal(isExcludedFromMainBranchCi(name), !isDeterministicCheckWorkflow(name), name);
+    }
+  }
+});
+
+test("recover-red-main stays maintenance after its removal from the vocabulary", () => {
+  assert.equal(
+    resolveWorkflowClassification({ stem: "recover-red-main" })?.rawStage,
+    "maintenance",
+  );
+  assert.equal(isExcludedFromMainBranchCi("recover-red-main"), true);
+});
+
 test("workflow names that match Object.prototype members classify by the ordinary rules", () => {
   assert.equal(resolveLifecycleStage("", "constructor"), null);
   assert.equal(resolveWorkflowClassification({ stem: "constructor.yml" }), null);
@@ -355,6 +379,16 @@ test("NON_AI_CAPABILITIES marks deterministic CI, maintenance, release, and auto
     assert.ok(cls, `expected classification for ${stem}`);
     assert.equal(cls.usesAgentInference, false, `${stem} must not require AI agent inference`);
   }
+  const { functions, capabilities } = DEFAULT_ORG_REGISTRY.vocabulary;
+  const agentCapabilities = ["scan-architecture"];
+  const evalFunctions = ["run-review-evals"];
+  for (const { name } of functions.maintenance ?? []) {
+    const usesAgent = [...agentCapabilities, ...evalFunctions].includes(name);
+    for (const stem of [name, `on-${name}`, `maintenance-${name}`]) {
+      assert.equal(resolveWorkflowClassification({ stem })?.usesAgentInference, usesAgent, stem);
+    }
+  }
+  assert.ok(agentCapabilities.every((name) => capabilities.some((entry) => entry.name === name)));
   const aiReview = resolveWorkflowClassification({ stem: "pr-review.yml" });
   assert.equal(aiReview?.usesAgentInference, true);
 });

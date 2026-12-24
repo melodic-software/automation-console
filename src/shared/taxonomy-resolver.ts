@@ -79,6 +79,14 @@ function isMaintenanceToken(raw: string, registry: OrgRegistrySnapshot): boolean
   );
 }
 
+function isScriptedMaintenance(lane: string, { vocabulary }: OrgRegistrySnapshot): boolean {
+  const name = stripCallerPrefix(normalizeWorkflowStem(lane)).replace(/^maintenance-/u, "");
+  return (
+    (vocabulary.functions.maintenance ?? []).some((fn) => fn.name === name) &&
+    !vocabulary.capabilities.some((capability) => capability.name === name)
+  );
+}
+
 export function isDeterministicCheckWorkflow(stemOrLane: string): boolean {
   const stem = normalizeWorkflowStem(stemOrLane);
   if (!stem) return false;
@@ -229,6 +237,10 @@ export function resolveWorkflowClassification(
 
   const rawStage = lifecycleStage ?? spendCategory;
   const isDetCheck = isDeterministicCheckWorkflow(stem) || isDeterministicCheckWorkflow(lane);
+  const isScripted =
+    isDetCheck ||
+    NON_AI_CAPABILITIES.has(capability) ||
+    (spendCategory === "maintenance" && isScriptedMaintenance(lane, registry));
   return Object.freeze({
     lifecycleStage,
     rawStage,
@@ -236,7 +248,7 @@ export function resolveWorkflowClassification(
     capability: capability || rawStage,
     spendCategory,
     isDeterministicCheck: isDetCheck,
-    usesAgentInference: !isDetCheck && !NON_AI_CAPABILITIES.has(capability),
+    usesAgentInference: !isScripted,
   });
 }
 
