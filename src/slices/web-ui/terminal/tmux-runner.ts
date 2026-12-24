@@ -68,7 +68,7 @@ export function defaultRunTmux(
   options: { readonly allowFail?: boolean | undefined; readonly cwd?: string | undefined } = {},
 ): string | null {
   try {
-    return execFileSync("tmux", ["-L", socketName, ...args], {
+    return execFileSync("tmux", ["-u", "-L", socketName, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 5000,

@@ -88,7 +88,16 @@ def spawn_tmux_pty(args: argparse.Namespace) -> tuple[int, int]:
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
         env.pop("TMUX", None)
-        argv = [tmux_bin, "-L", args.socket, "attach-session", "-d", "-t", args.session]
+        argv = [
+            tmux_bin,
+            "-u",
+            "-L",
+            args.socket,
+            "attach-session",
+            "-d",
+            "-t",
+            args.session,
+        ]
         os.execve(tmux_bin, argv, env)  # noqa: S606  # false-positive: fixed tmux attach-session argv without shell
         os._exit(127)
 

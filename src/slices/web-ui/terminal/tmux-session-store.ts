@@ -18,6 +18,8 @@ import {
   applySessionPatch,
   buildInitialSessionRecord,
   classifyCleanupAction,
+  resolveCleanupCutoffMs,
+  resolveProfileArgsForEnvironment,
   resolveSpawnAdapterAndEnv,
 } from "./tmux-session-lifecycle.ts";
 import { buildTerminalSessionPortAdapter } from "./tmux-session-port.ts";
@@ -155,12 +157,13 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     const validatedOptions = adapter.validateOptions(input.options);
     const cwd = sanitizeSessionCwd(input.cwd, options.defaultCwd);
     const profileId = sanitizeSessionStr(input.profileId, 64);
-    if (profileId && !adapter.supportsPluginProfiles) {
-      throw new RangeError(`Harness "${adapter.id}" does not support plugin profiles`);
-    }
-    const profileArgs = profileId
-      ? options.harnessRegistry.resolvePluginProfileArgs(profileId, cwd)
-      : [];
+    const profileArgs = resolveProfileArgsForEnvironment({
+      registry: options.harnessRegistry,
+      adapter,
+      environment,
+      profileId,
+      cwd,
+    });
     enforceCapacityPreflight(input, cwd);
 
     const record = buildInitialSessionRecord({
@@ -264,10 +267,13 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
       );
     }
     const cwd = sanitizeSessionCwd(rec.cwd, options.defaultCwd);
-    const profileArgs =
-      rec.profileId && adapter.supportsPluginProfiles
-        ? options.harnessRegistry.resolvePluginProfileArgs(rec.profileId, cwd)
-        : [];
+    const profileArgs = resolveProfileArgsForEnvironment({
+      registry: options.harnessRegistry,
+      adapter,
+      environment: rec.environment,
+      profileId: rec.profileId,
+      cwd,
+    });
     const resumeArgv = adapter.buildColdResumeArgv({ ...rec, profileArgs });
     enforceCapacityPreflight({ repo: rec.repo, itemId: rec.itemId }, cwd);
     if (current.state === "exited") {
@@ -317,15 +323,6 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     raw.splice(idx, 1);
     writeAllRaw(raw);
     return true;
-  }
-
-  function resolveCleanupCutoffMs(opts: {
-    readonly olderThanDays?: number | undefined;
-    readonly olderThanIso?: string | undefined;
-  }): number {
-    const parsed = opts.olderThanIso ? Date.parse(opts.olderThanIso) : Number.NaN;
-    if (Number.isFinite(parsed)) return parsed;
-    return Date.now() - Math.max(0, Number(opts.olderThanDays) || 7) * 86_400_000;
   }
 
   function cleanupSessions(

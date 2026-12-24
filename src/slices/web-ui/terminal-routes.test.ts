@@ -594,20 +594,25 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
         if (ws) bridge.attach(ws, sFin.id, 80, 24);
       });
     });
-    await new Promise<void>((res) => rawServer.listen(0, "127.0.0.1", () => res()));
-    const addr = rawServer.address() as net.AddressInfo;
-    const client = net.createConnection({ host: "127.0.0.1", port: addr.port });
-    await new Promise<void>((res) => client.once("connect", () => res()));
-    client.write("GET / HTTP/1.1\r\n\r\n");
-    await new Promise<void>((res) => client.once("data", () => res()));
-    assert.equal(bridge.activeCount(), 1);
-    client.end();
-    for (let i = 0; i < 30 && bridge.activeCount() > 0; i += 1) {
-      await new Promise((r) => setTimeout(r, 50));
+    let client: net.Socket | null = null;
+    try {
+      await new Promise<void>((res) => rawServer.listen(0, "127.0.0.1", () => res()));
+      const addr = rawServer.address() as net.AddressInfo;
+      client = net.createConnection({ host: "127.0.0.1", port: addr.port });
+      await new Promise<void>((res) => client?.once("connect", () => res()));
+      client.write("GET / HTTP/1.1\r\n\r\n");
+      await new Promise<void>((res) => client?.once("data", () => res()));
+      assert.equal(bridge.activeCount(), 1);
+      client.end();
+      for (let i = 0; i < 30 && bridge.activeCount() > 0; i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.equal(bridge.activeCount(), 0);
+    } finally {
+      client?.destroy();
+      bridge.closeAll();
+      rawServer.close();
     }
-    assert.equal(bridge.activeCount(), 0);
-    bridge.closeAll();
-    rawServer.close();
   } finally {
     await server.close();
     try {

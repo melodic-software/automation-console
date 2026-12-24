@@ -32,6 +32,25 @@ export function resolveSpawnAdapterAndEnv(
   return { adapter, environment: envInfo.id };
 }
 
+/** Validate and resolve plugin-profile args, rejecting unsupported harnesses or Windows interop. */
+export function resolveProfileArgsForEnvironment(params: {
+  readonly registry: HarnessRegistry;
+  readonly adapter: HarnessAdapter;
+  readonly environment: "wsl" | "windows";
+  readonly profileId: string;
+  readonly cwd: string;
+}): readonly string[] {
+  const { registry, adapter, environment, profileId, cwd } = params;
+  if (!profileId) return [];
+  if (!adapter.supportsPluginProfiles) {
+    throw new RangeError(`Harness "${adapter.id}" does not support plugin profiles`);
+  }
+  if (environment === "windows") {
+    throw new RangeError("Plugin profiles are not supported in the Windows environment");
+  }
+  return registry.resolvePluginProfileArgs(profileId, cwd);
+}
+
 /** Construct a fresh ManagedTerminalSession ledger record from validated spawn inputs. */
 export function buildInitialSessionRecord(params: {
   readonly input: SpawnManagedSessionInput;
@@ -123,6 +142,16 @@ export function applySessionPatch(
     ...(patch.archived === undefined ? {} : { archived: patch.archived }),
     updatedAt: new Date().toISOString(),
   };
+}
+
+/** Compute cleanup cutoff timestamp from an ISO string or relative age in days. */
+export function resolveCleanupCutoffMs(opts: {
+  readonly olderThanDays?: number | undefined;
+  readonly olderThanIso?: string | undefined;
+}): number {
+  const parsed = opts.olderThanIso ? Date.parse(opts.olderThanIso) : Number.NaN;
+  if (Number.isFinite(parsed)) return parsed;
+  return Date.now() - Math.max(0, Number(opts.olderThanDays) || 7) * 86_400_000;
 }
 
 /** Determine whether cleanup keeps, archives, or purges a given session record. */

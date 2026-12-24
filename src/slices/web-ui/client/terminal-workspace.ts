@@ -20,8 +20,6 @@ interface XtermLike {
   cols: number;
   rows: number;
   options: { fontSize?: number };
-  loadAddon(a: unknown): void;
-  open(el: HTMLElement): void;
   write(t: string): void;
   onData(fn: (d: string) => void): void;
   attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void;
@@ -48,6 +46,7 @@ interface WsMsg {
   readonly message?: string;
   readonly lastErrorOutput?: string;
   readonly state?: string;
+  readonly exitCode?: number | null;
 }
 
 const ZOOM_KEY = "ac_term_font_offset";
@@ -117,7 +116,11 @@ function createWorkspaceController() {
   };
 
   const handleStateOrErrorFrame = (m: WsMsg) => {
-    const detail = m.message || m.lastErrorOutput || (m.state ? `Session ${m.state}` : "");
+    const failedExit = m.state === "exited" && typeof m.exitCode === "number" && m.exitCode !== 0;
+    const detail =
+      m.type === "error" || failedExit
+        ? m.message || m.lastErrorOutput || `Session ${m.state || "error"}`
+        : "";
     if (detail) {
       bannerText = detail;
       showInlineError(hostRoot, detail);
@@ -153,7 +156,6 @@ function createWorkspaceController() {
     );
     if (!mounted) return;
     const xterm = mounted.xterm as XtermLike;
-    const fit = mounted.fit;
     xterm.attachCustomKeyEventHandler((ev) => {
       const k =
         ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.type === "keydown"
@@ -179,7 +181,7 @@ function createWorkspaceController() {
     xterm.onData((data) => {
       if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "input", data }));
     });
-    [term, fitAddon, ws, resizeObs] = [xterm, fit, sock, new ResizeObserver(sendResize)];
+    [term, fitAddon, ws, resizeObs] = [xterm, mounted.fit, sock, new ResizeObserver(sendResize)];
     resizeObs.observe(stage);
   };
 
@@ -362,13 +364,11 @@ function createWorkspaceController() {
         })),
         apiJson<{ sessions: SessionRec[] }>("/api/sessions"),
       ]);
-      [csrf, profile, harnesses, pluginProfiles, sessions] = [
-        sInfo.csrfToken || "",
-        prof,
-        hRes.harnesses ?? [],
-        pRes.profiles ?? [],
-        sRes.sessions ?? [],
-      ];
+      csrf = sInfo.csrfToken || "";
+      profile = prof;
+      harnesses = hRes.harnesses ?? [];
+      pluginProfiles = pRes.profiles ?? [];
+      sessions = sRes.sessions ?? [];
       await loadAssetsAndFonts(prof);
       if (root.isConnected) render(root);
     } catch (e) {

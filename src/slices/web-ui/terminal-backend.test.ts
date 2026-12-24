@@ -705,3 +705,72 @@ test("capturePaneText joins wrapped lines (-J) before secret scrubbing and Codex
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("tmux-session-store rejects plugin profiles for Windows environment on both spawn and cold-resume", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ac-win-prof-"));
+  const binDir = path.join(root, "bin");
+  const winUsers = path.join(root, "win-users");
+  const winBin = path.join(winUsers, "operator", ".local", "bin");
+  const userProfiles = path.join(root, ".claude", "plugin-profiles");
+  mkdirSync(binDir, { recursive: true });
+  mkdirSync(winBin, { recursive: true });
+  mkdirSync(userProfiles, { recursive: true });
+  const fakeClaude = path.join(binDir, "claude");
+  const fakeWinClaude = path.join(winBin, "claude.exe");
+  writeFileSync(fakeClaude, "#!/bin/sh\nexit 0\n");
+  writeFileSync(fakeWinClaude, "#!/bin/sh\nexit 0\n");
+  chmodSync(fakeClaude, 0o755);
+  chmodSync(fakeWinClaude, 0o755);
+  writeFileSync(path.join(userProfiles, "build.yaml"), "plugins:\n  - testing@org\n");
+  try {
+    const kills: string[] = [];
+    let deadTmuxName = "";
+    const ledgerPath = path.join(root, "sessions.json");
+    const store = createTmuxSessionStore({
+      socketName: `ac-win-prof-${process.pid}`,
+      ledgerPath,
+      harnessRegistry: createHarnessRegistry({
+        homeDir: root,
+        envPath: binDir,
+        windowsUsersRoot: winUsers,
+      }),
+      defaultCwd: root,
+      runTmux: (_sock, args) => {
+        if (args[0] === "kill-session") kills.push(args.join(" "));
+        if (args[0] === "list-panes" && deadTmuxName) {
+          return `${deadTmuxName}\t1\t1\t\t${root}\t123\t0\n`;
+        }
+        return "";
+      },
+      env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
+    });
+    assert.throws(
+      () =>
+        store.spawnSession({
+          harnessId: "claude",
+          environment: "windows",
+          profileId: "build",
+          cwd: root,
+        }),
+      /Windows/u,
+    );
+
+    const winSess = store.spawnSession({
+      harnessId: "claude",
+      environment: "windows",
+      cwd: root,
+      title: "Win Claude",
+    });
+    const rawLedger = JSON.parse(readFileSync(ledgerPath, "utf8")) as {
+      sessions: Array<Record<string, unknown>>;
+    };
+    if (rawLedger.sessions[0]) rawLedger.sessions[0].profileId = "build";
+    writeFileSync(ledgerPath, JSON.stringify(rawLedger));
+    deadTmuxName = winSess.tmuxName;
+    kills.length = 0;
+    assert.throws(() => store.resumeSession(winSess.id), /Windows/u);
+    assert.equal(kills.length, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
