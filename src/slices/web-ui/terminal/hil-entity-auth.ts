@@ -9,7 +9,7 @@ import {
 import { isBlockedRerunJobName } from "../hil-workflow-schema.ts";
 import type { createRequestResponder } from "../http-errors.ts";
 import { readBoundedBody, validateCsrfAndOrigin } from "../loopback-security.ts";
-import { errorMessage, isPlainObject } from "../terminal-shared.ts";
+import { errorMessage, isPlainObject, tryParseJson } from "../terminal-shared.ts";
 import {
   type defaultExecGh,
   fetchGitHubJobViaGh,
@@ -57,18 +57,17 @@ export async function parseVerifiedAction(
     ctx.responder.sendError(bodyRes.status, bodyRes.code, bodyRes.error);
     return null;
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(bodyRes.body) as unknown;
-  } catch {
+  const json = tryParseJson(bodyRes.body);
+  if (!json.ok) {
     ctx.responder.sendError(400, "BAD_REQUEST", "Malformed JSON body");
     return null;
   }
-  if (!isPlainObject(parsed)) {
+  const body = json.value;
+  if (!isPlainObject(body)) {
     ctx.responder.sendError(400, "BAD_REQUEST", "Request body must be a JSON object");
     return null;
   }
-  const repository = parsed.repository;
+  const repository = body.repository;
   if (!isValidRepositoryName(repository)) {
     ctx.responder.sendError(400, "BAD_REQUEST", "Invalid repository format (expected owner/repo)");
     return null;
@@ -84,7 +83,7 @@ export async function parseVerifiedAction(
     ctx.responder.sendError(403, "FORBIDDEN_POLICY", "Repository not allowlisted for HIL actions");
     return null;
   }
-  return { repository, body: parsed };
+  return { repository, body };
 }
 
 interface VerifiedJobMeta {
@@ -182,16 +181,18 @@ export function rejectProtectedRerun(
   return true;
 }
 
-export async function runAuditedMutation(
+export async function runAuditedMutation<T>(
   ctx: Pick<ActionAuthContext, "auditLog">,
   meta: Omit<Parameters<AuditLogger["record"]>[0], "outcome" | "reason">,
-  fn: () => Promise<void>,
-): Promise<void> {
+  fn: () => Promise<T>,
+): Promise<T> {
+  let result: T;
   try {
-    await fn();
+    result = await fn();
   } catch (err) {
     tryRecordAudit(ctx.auditLog, { ...meta, outcome: "failed", reason: errorMessage(err) });
     throw err;
   }
   tryRecordAudit(ctx.auditLog, { ...meta, outcome: "allowed" });
+  return result;
 }

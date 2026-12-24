@@ -1,8 +1,9 @@
-import type {
-  OrgVariablesSummary,
-  RunnerFailoverTier,
-  RunnerRoleEntry,
-  SafetyBrakeEntry,
+import {
+  type OrgVariablesSummary,
+  type RunnerFailoverTier,
+  type RunnerRoleEntry,
+  resolveFailoverRollbackTier,
+  type SafetyBrakeEntry,
 } from "../../shared/org-variables.ts";
 import type { MetricTone } from "./formatters.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
@@ -13,7 +14,6 @@ const DEFAULT_FAILOVER_TARGET_TIERS: readonly string[] = Object.freeze([
   "tier-2",
   "tier-3",
 ]);
-const DEFAULT_FAILOVER_ROLLBACK_TIER = "tier-0";
 
 function tierTone(tier: RunnerFailoverTier): MetricTone {
   if (tier === "slim" || tier === "arm" || tier === "self-hosted") return "ok";
@@ -52,7 +52,7 @@ function renderFailoverQuickActions(orgVars: OrgVariablesSummary, hilEnabled: bo
   const tiers = orgVars.failoverTargetTiers?.length
     ? orgVars.failoverTargetTiers
     : DEFAULT_FAILOVER_TARGET_TIERS;
-  const rollbackTier = orgVars.failoverRollbackTier?.trim() || DEFAULT_FAILOVER_ROLLBACK_TIER;
+  const rollbackTier = resolveFailoverRollbackTier(orgVars.failoverRollbackTier);
   const defaultTarget = tiers[0] ?? "tier-1";
   const tierOpts = tiers.map((tierId) => `<option value="${esc(tierId)}"></option>`).join("");
   return `<div class="hil-row" data-hil-failover-controls>

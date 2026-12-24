@@ -1,5 +1,6 @@
 import { DEFAULT_CAPACITY_POLICY_THRESHOLDS } from "./capacity-policy.ts";
 import {
+  CAPACITY_FIELD_RULES,
   type ConsolePlaybook,
   type ConsoleProfileLayer,
   type PluginProfileRef,
@@ -77,15 +78,7 @@ function mergeUniqueStrings(
   base: readonly string[],
   incoming: readonly string[],
 ): readonly string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of [...base, ...incoming]) {
-    if (!seen.has(item)) {
-      seen.add(item);
-      out.push(item);
-    }
-  }
-  return Object.freeze(out);
+  return Object.freeze([...new Set([...base, ...incoming])]);
 }
 
 interface MutableProfileAccumulator {
@@ -102,8 +95,6 @@ interface MutableProfileAccumulator {
   readonly appliedLayers: ProfileLayerSource[];
   readonly fieldSources: Record<string, ProfileLayerSource>;
 }
-
-const UPPER_CAP_FIELDS = new Set(["maxConcurrentLocalAgents", "maxCpuUtilizationRatio"]);
 
 function mergePlaybooksForLayer(
   base: readonly ConsolePlaybook[],
@@ -127,7 +118,9 @@ function resolveTightenedCapacityValue(
   incoming: number,
 ): number {
   const baseline = current ?? DEFAULT_CAPACITY_POLICY_THRESHOLDS[key];
-  return UPPER_CAP_FIELDS.has(key) ? Math.min(baseline, incoming) : Math.max(baseline, incoming);
+  return CAPACITY_FIELD_RULES[key].tighten === "min"
+    ? Math.min(baseline, incoming)
+    : Math.max(baseline, incoming);
 }
 
 function applyCapacityOverrides(

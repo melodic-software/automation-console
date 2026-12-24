@@ -28,11 +28,7 @@ function readOtlpArrayValue(raw: unknown): readonly string[] | undefined {
 }
 
 function readOtlpAttrValue(raw: unknown): OtlpAttrValue | undefined {
-  const val = asObj(raw);
-  if (!val) return undefined;
-  const scalar = readOtlpScalarValue(val);
-  if (scalar !== undefined) return scalar;
-  return readOtlpArrayValue(val.arrayValue);
+  return readOtlpScalarValue(raw) ?? readOtlpArrayValue(asObj(raw)?.arrayValue);
 }
 
 export const OTLP_STATUS_ATTR_KEYS = Object.freeze([

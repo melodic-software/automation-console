@@ -1,3 +1,5 @@
+import { isPlainObject } from "./guards.ts";
+
 const DEFAULT_ORG_VARIABLE_PREFIXES = Object.freeze([
   "RUNNER_ROLE_",
   "AUTOMATION_",
@@ -5,6 +7,7 @@ const DEFAULT_ORG_VARIABLE_PREFIXES = Object.freeze([
 ] as const);
 
 const DEFAULT_RUNNER_ROLE_PREFIX = "RUNNER_ROLE_";
+const DEFAULT_FAILOVER_ROLLBACK_TIER = "tier-0";
 
 const SENSITIVE_VAR_NAME_RE =
   /(?:TOKEN|SECRET|PASSWORD|PASSPHRASE|PRIVATE_KEY|API_KEY|CREDENTIAL|AUTH_HEADER)/iu;
@@ -102,6 +105,10 @@ export function classifyRunnerValueTier(value: string): Exclude<RunnerFailoverTi
   return "unknown";
 }
 
+export function resolveFailoverRollbackTier(raw: string | undefined): string {
+  return raw?.trim() || DEFAULT_FAILOVER_ROLLBACK_TIER;
+}
+
 function deriveOverallActiveTier(roles: readonly RunnerRoleEntry[]): RunnerFailoverTier {
   const knownTiers = new Set<Exclude<RunnerFailoverTier, "mixed">>();
   for (const role of roles) {
@@ -121,9 +128,8 @@ function readVariableTimestamp(entry: Record<string, unknown>): string {
   return typeof raw === "string" ? raw.trim() : "";
 }
 
-function parseSingleOrgVariable(item: unknown): OrgActionVariable | null {
-  if (!item || typeof item !== "object" || Array.isArray(item)) return null;
-  const entry = item as Record<string, unknown>;
+function parseSingleOrgVariable(entry: unknown): OrgActionVariable | null {
+  if (!isPlainObject(entry)) return null;
   const name = typeof entry.name === "string" ? entry.name.trim() : "";
   if (name === "" || isSensitiveVariableName(name)) return null;
   const value = typeof entry.value === "string" ? entry.value.trim() : "";
@@ -132,9 +138,8 @@ function parseSingleOrgVariable(item: unknown): OrgActionVariable | null {
 }
 
 export function parseOrgVariablesResponse(raw: unknown): readonly OrgActionVariable[] {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return Object.freeze([]);
-  const rec = raw as Record<string, unknown>;
-  const list = Array.isArray(rec.variables) ? rec.variables : [];
+  if (!isPlainObject(raw)) return Object.freeze([]);
+  const list = Array.isArray(raw.variables) ? raw.variables : [];
   const out: OrgActionVariable[] = [];
   for (const item of list) {
     const parsed = parseSingleOrgVariable(item);
