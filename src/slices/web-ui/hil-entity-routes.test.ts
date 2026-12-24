@@ -94,12 +94,22 @@ test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatcha
   assert.equal(isBlockedRerunJobName("deployProd"), true);
   assert.equal(isBlockedRerunJobName("PublishPackage"), true);
   assert.equal(isBlockedRerunJobName("redeploy"), true);
+  assert.equal(isBlockedRerunJobName("predeploy"), true);
+  assert.equal(isBlockedRerunJobName("AWSDeploy"), true);
+  assert.equal(isBlockedRerunJobName("helmUpgrade"), true);
   assert.equal(isBlockedRerunJobName("goreleaser"), true);
   assert.equal(isBlockedRerunJobName("deploy2"), true);
   assert.equal(isBlockedRerunJobName("unit-tests"), false);
   assert.equal(hasWorkflowDispatchTrigger("on: workflow_dispatch\n"), true);
   assert.equal(hasWorkflowDispatchTrigger("on: [push, workflow_dispatch]\n"), true);
   assert.equal(hasWorkflowDispatchTrigger("on:\n  - push\n  - workflow_dispatch\n"), true);
+  assert.equal(hasWorkflowDispatchTrigger("on:\n- push\n- workflow_dispatch\n"), true);
+  assert.equal(
+    hasWorkflowDispatchTrigger(
+      "jobs:\n  test:\n    steps:\n      - run: |\n          on: workflow_dispatch\n",
+    ),
+    false,
+  );
   assert.equal(hasWorkflowDispatchTrigger("on:\n  push:\n    branches: [main]\n"), false);
   assert.equal(isBlockedRerunJobName("lint-and-typecheck"), false);
 });

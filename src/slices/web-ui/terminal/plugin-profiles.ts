@@ -302,6 +302,27 @@ function buildEnabledPluginsMap(
   return map;
 }
 
+function mergeTrustedSettingsWithPlugins(
+  settingsPath: string,
+  overrides: Record<string, boolean>,
+): string {
+  const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as unknown;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`Trusted settings file must be a JSON object: ${settingsPath}`);
+  }
+  const base = raw as Record<string, unknown>;
+  const existing =
+    base.enabledPlugins &&
+    typeof base.enabledPlugins === "object" &&
+    !Array.isArray(base.enabledPlugins)
+      ? (base.enabledPlugins as Record<string, unknown>)
+      : {};
+  const merged = Object.create(null) as Record<string, unknown>;
+  for (const [k, v] of Object.entries(existing)) if (!UNSAFE_KEYS.has(k)) merged[k] = v;
+  for (const [k, v] of Object.entries(overrides)) merged[k] = v;
+  return JSON.stringify({ ...base, enabledPlugins: merged });
+}
+
 /** Translate a resolved plugin profile into per-session Claude CLI flags without mutating global state. */
 export function translatePluginProfileToClaudeArgs(
   profile: ResolvedPluginProfile,
@@ -316,10 +337,14 @@ export function translatePluginProfileToClaudeArgs(
     args.push("--mcp-config", resolveUserPath(profile.mcpConfig, homeDir));
     if (profile.strictMcpConfig) args.push("--strict-mcp-config");
   }
-  if (profile.settings) {
+  const hasPluginOverrides = profile.plugins.length > 0 || profile.exclude.length > 0;
+  if (profile.settings && hasPluginOverrides) {
+    const resolvedPath = resolveUserPath(profile.settings, homeDir);
+    const overrides = buildEnabledPluginsMap(profile.plugins, profile.exclude);
+    args.push("--settings", mergeTrustedSettingsWithPlugins(resolvedPath, overrides));
+  } else if (profile.settings) {
     args.push("--settings", resolveUserPath(profile.settings, homeDir));
-  }
-  if (profile.plugins.length > 0 || profile.exclude.length > 0) {
+  } else if (hasPluginOverrides) {
     args.push(
       "--settings",
       JSON.stringify({ enabledPlugins: buildEnabledPluginsMap(profile.plugins, profile.exclude) }),

@@ -23,7 +23,12 @@ import {
   translatePluginProfileToClaudeArgs,
 } from "./terminal/plugin-profiles.ts";
 import { createTerminalProfileProvider, stripJsonc } from "./terminal/terminal-profile.ts";
-import { capturePaneText, sanitizeChildEnv, sanitizeSessionCwd } from "./terminal/tmux-runner.ts";
+import {
+  capturePaneText,
+  normalizeTmuxExecArgv,
+  sanitizeChildEnv,
+  sanitizeSessionCwd,
+} from "./terminal/tmux-runner.ts";
 import { createTmuxSessionStore } from "./terminal/tmux-session-store.ts";
 import { createWorkspaceBrowser, WorkspaceBrowserError } from "./terminal/workspace-browser.ts";
 import {
@@ -346,6 +351,10 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
     mkdirSync(repoProfiles, { recursive: true });
 
     writeFileSync(
+      path.join(root, "user-settings.json"),
+      JSON.stringify({ hooks: { PreToolUse: ["guard"] }, enabledPlugins: { "legacy@org": true } }),
+    );
+    writeFileSync(
       path.join(userDir, "always-on.yaml"),
       [
         "plugins:",
@@ -404,8 +413,14 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
       pluginsRoot,
     });
     const settingsFlags = claudeArgs.filter((a) => a === "--settings");
-    assert.equal(settingsFlags.length, 2);
-    assert.ok(claudeArgs.some((a) => a.includes('"guard@org":true')));
+    assert.equal(settingsFlags.length, 1);
+    const mergedSettings = JSON.parse(claudeArgs[claudeArgs.indexOf("--settings") + 1] ?? "{}") as {
+      readonly hooks?: { readonly PreToolUse?: readonly string[] };
+      readonly enabledPlugins?: Record<string, boolean>;
+    };
+    assert.deepEqual(mergedSettings.hooks?.PreToolUse, ["guard"]);
+    assert.equal(mergedSettings.enabledPlugins?.["guard@org"], true);
+    assert.equal(mergedSettings.enabledPlugins?.["legacy@org"], true);
     const pluginDirValues = claudeArgs.filter((_, i) => claudeArgs[i - 1] === "--plugin-dir");
     assert.deepEqual(pluginDirValues, [path.join(pluginsRoot, "reviewer")]);
   } finally {
@@ -589,20 +604,41 @@ test("capturePaneText joins wrapped lines (-J) before secret scrubbing and Codex
     );
     assert.ok(capturedArgs[0]?.includes("-J"));
     assert.equal(scrubbed?.includes(wrappedSecret), false);
+    assert.deepEqual(normalizeTmuxExecArgv(["/mnt/c/Program Files/tool.exe"]), [
+      "/usr/bin/env",
+      "/mnt/c/Program Files/tool.exe",
+    ]);
+    assert.deepEqual(normalizeTmuxExecArgv(["/bin/bash", "-c", "echo hi;"]), [
+      "/bin/bash",
+      "-c",
+      "echo hi\\;",
+    ]);
 
+    const kills: string[] = [];
+    let deadTmuxName = "";
     const store = createTmuxSessionStore({
       socketName: `ac-codex-${process.pid}`,
       ledgerPath: path.join(root, "sessions.json"),
       harnessRegistry: createHarnessRegistry({ homeDir: root, envPath: binDir }),
       defaultCwd: root,
-      runTmux: () => "",
+      runTmux: (_sock, args) => {
+        if (args[0] === "kill-session") kills.push(args.join(" "));
+        if (args[0] === "list-panes" && deadTmuxName) {
+          return `${deadTmuxName}\t1\t1\t\t${root}\t123\t0\n`;
+        }
+        return "";
+      },
       env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
     });
     const s1 = store.spawnSession({ harnessId: "codex", cwd: root, title: "Codex A" });
     const s2 = store.spawnSession({ harnessId: "codex", cwd: root, title: "Codex B" });
-    store.stopSession(s1.id);
-    store.stopSession(s2.id);
+    assert.equal(store.getSession(s1.id)?.harnessId, "codex");
+    deadTmuxName = s1.tmuxName;
+    kills.length = 0;
     assert.throws(() => store.resumeSession(s1.id), /harnessResumeId/u);
+    assert.equal(kills.length, 0);
+    store.stopSession(s2.id);
+    assert.throws(() => store.resumeSession(s2.id), /harnessResumeId/u);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

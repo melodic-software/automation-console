@@ -7,6 +7,7 @@ import {
   mk,
   mkBtn,
   mkSel,
+  mountInspectorActions,
   openModalShell,
   openPopover,
   showInlineError,
@@ -88,6 +89,10 @@ function createWorkspaceController() {
     ws?.close();
     term?.dispose();
     resizeObs = ws = term = fitAddon = null;
+  };
+  const clearDetached = () => {
+    detachedId = null;
+    detachedReason = "";
   };
   const detachIfDisconnected = () => {
     if (!hostRoot || hostRoot.isConnected) return;
@@ -207,6 +212,7 @@ function createWorkspaceController() {
         .then((res) => {
           backdrop.remove();
           bannerText = "";
+          clearDetached();
           activeId = res.session.id;
           return reload();
         })
@@ -224,7 +230,7 @@ function createWorkspaceController() {
       row.appendChild(
         mkBtn(label, "btn btn-ghost btn-sm", () => {
           activeId = s.id;
-          detachedId = null;
+          clearDetached();
           pop.remove();
           if (isRun) {
             if (hostRoot?.isConnected) render(hostRoot);
@@ -296,8 +302,7 @@ function createWorkspaceController() {
       stage.append(
         mk("p", "ac-term-detached-note", detachedReason || "Detached by another tab"),
         mkBtn("Reattach", "btn btn-primary", () => {
-          detachedId = null;
-          detachedReason = "";
+          clearDetached();
           if (hostRoot?.isConnected) render(hostRoot);
         }),
       );
@@ -307,7 +312,12 @@ function createWorkspaceController() {
       stage.appendChild(mk("pre", "ac-term-error-tail", active.lastErrorOutput));
     }
     const url = `/api/sessions/${encodeURIComponent(active.id)}/resume`;
-    stage.appendChild(mkBtn("Resume session", "btn btn-primary", () => postReload(url, {})));
+    stage.appendChild(
+      mkBtn("Resume session", "btn btn-primary", () => {
+        clearDetached();
+        postReload(url, {});
+      }),
+    );
   };
 
   const render = (root: HTMLElement) => {
@@ -324,7 +334,7 @@ function createWorkspaceController() {
       tabs.appendChild(
         mkBtn(s.title, cls, () => {
           activeId = s.id;
-          detachedId = null;
+          clearDetached();
           render(root);
         }),
       );
@@ -360,31 +370,18 @@ function createWorkspaceController() {
       root.replaceChildren(mk("p", "terminal-disabled-note", errMsg(e)));
     }
   };
-  const mountInspectorActions = async (root: HTMLElement) => {
-    if (!root.dataset.repo) return;
-    try {
-      const inv = await apiJson<{ workflows: readonly { dispatchable: boolean }[] }>(
-        `/api/inventory/${encodeURIComponent(root.dataset.repo)}`,
-      );
-      const n = (inv.workflows ?? []).filter((w) => w.dispatchable).length;
-      root.replaceChildren(mk("span", "ac-inspector-meta", `${n} dispatchable workflows`));
-    } catch {
-      void 0;
-    }
-  };
   return { mountSessions, mountInspectorActions, detachIfDisconnected };
 }
 
 /** Initialize and auto-mount the terminal workspace and inspector actions on SPA fragment swaps. */
 export function initTerminalWorkspace(): void {
   const ctrl = createWorkspaceController();
-  const targets = [
-    ["sessions-workspace-root", ctrl.mountSessions],
-    ["inspector-actions-root", ctrl.mountInspectorActions],
-  ] as const;
   const mount = () => {
     ctrl.detachIfDisconnected();
-    for (const [id, fn] of targets) {
+    for (const [id, fn] of [
+      ["sessions-workspace-root", ctrl.mountSessions],
+      ["inspector-actions-root", ctrl.mountInspectorActions],
+    ] as const) {
       const el = document.getElementById(id);
       if (el && el.dataset.mounted !== "1") {
         el.dataset.mounted = "1";

@@ -6,6 +6,7 @@ import {
   capturePaneErrorTail,
   capturePaneText,
   defaultRunTmux,
+  escapeTmuxCommandArg,
   probeHostCapacitySnapshot,
   queryLiveTmuxPanes,
   readRawLedgerSessions,
@@ -180,9 +181,11 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
       argv: spawnArgv,
     });
     if (adapter.id === "shell" && record.initialPrompt) {
-      runTmux(socketName, ["send-keys", "-t", record.tmuxName, "-l", record.initialPrompt], {
-        allowFail: true,
-      });
+      runTmux(
+        socketName,
+        ["send-keys", "-t", record.tmuxName, "-l", escapeTmuxCommandArg(record.initialPrompt)],
+        { allowFail: true },
+      );
       runTmux(socketName, ["send-keys", "-t", record.tmuxName, "Enter"], { allowFail: true });
     }
     const raw = readAllRaw();
@@ -255,17 +258,22 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     if (!adapter?.available) {
       throw new Error(`Harness "${rec.harnessId}" is unavailable for cold resume`);
     }
-    const cwd = sanitizeSessionCwd(rec.cwd, options.defaultCwd);
-    enforceCapacityPreflight({ repo: rec.repo, itemId: rec.itemId }, cwd);
-    if (current.state === "exited") {
-      captureSnapshot(id);
-      runTmux(socketName, ["kill-session", "-t", rec.tmuxName], { allowFail: true });
+    if (!adapter.supportsColdResume && !rec.harnessResumeId) {
+      throw new RangeError(
+        `Harness "${adapter.label}" cannot safely cold-resume without a captured harnessResumeId`,
+      );
     }
+    const cwd = sanitizeSessionCwd(rec.cwd, options.defaultCwd);
     const profileArgs =
       rec.profileId && adapter.supportsPluginProfiles
         ? options.harnessRegistry.resolvePluginProfileArgs(rec.profileId, cwd)
         : [];
     const resumeArgv = adapter.buildColdResumeArgv({ ...rec, profileArgs });
+    enforceCapacityPreflight({ repo: rec.repo, itemId: rec.itemId }, cwd);
+    if (current.state === "exited") {
+      captureSnapshot(id);
+      runTmux(socketName, ["kill-session", "-t", rec.tmuxName], { allowFail: true });
+    }
     startTmuxSessionWithOptions({
       runTmux,
       socketName,

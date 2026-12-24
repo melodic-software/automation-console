@@ -235,3 +235,17 @@ export function openModalShell(content) {
   document.body.appendChild(backdrop);
   return backdrop;
 }
+
+/** @param {HTMLElement} root */
+export async function mountInspectorActions(root) {
+  if (!root.dataset.repo) return;
+  try {
+    const inv = /** @type {{ workflows?: readonly { dispatchable: boolean }[] }} */ (
+      await apiJson(`/api/inventory/${encodeURIComponent(root.dataset.repo)}`)
+    );
+    const n = (inv.workflows ?? []).filter((w) => w.dispatchable).length;
+    root.replaceChildren(mk("span", "ac-inspector-meta", `${n} dispatchable workflows`));
+  } catch {
+    void 0;
+  }
+}

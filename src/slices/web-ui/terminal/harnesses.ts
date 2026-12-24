@@ -152,14 +152,15 @@ function detectWindowsUserDir(usersRoot: string): string | null {
   }
   if (!existsSync(usersRoot)) return null;
   try {
-    for (const entry of readdirSync(usersRoot, { withFileTypes: true })) {
-      if (!entry.isDirectory() || IGNORED_WIN_USERS.has(entry.name.toLowerCase())) continue;
-      return path.join(usersRoot, entry.name);
-    }
+    const candidates = readdirSync(usersRoot, { withFileTypes: true }).filter(
+      (entry) => entry.isDirectory() && !IGNORED_WIN_USERS.has(entry.name.toLowerCase()),
+    );
+    return candidates.length === 1 && candidates[0]
+      ? path.join(usersRoot, candidates[0].name)
+      : null;
   } catch {
     return null;
   }
-  return null;
 }
 
 function validateSingleOption(

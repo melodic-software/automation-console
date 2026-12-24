@@ -85,6 +85,17 @@ export function defaultRunTmux(
   }
 }
 
+/** Escape trailing semicolons so tmux does not split an argument as a command separator. */
+export function escapeTmuxCommandArg(arg: string): string {
+  return arg.endsWith(";") ? `${arg.slice(0, -1)}\\;` : arg;
+}
+
+/** Ensure tmux receives >= 2 exec argv elements (no `/bin/sh` splitting) with safe `;` escaping. */
+export function normalizeTmuxExecArgv(argv: readonly string[]): readonly string[] {
+  const safe = argv.map(escapeTmuxCommandArg);
+  return safe.length === 1 ? ["/usr/bin/env", safe[0] ?? "/bin/sh"] : safe;
+}
+
 /** Atomically configure global tmux fidelity options before creating the session pane. */
 export function startTmuxSessionWithOptions(params: {
   readonly runTmux: TmuxExecImpl;
@@ -94,6 +105,7 @@ export function startTmuxSessionWithOptions(params: {
   readonly argv: readonly string[];
 }): void {
   const { runTmux, socketName, tmuxName, cwd, argv } = params;
+  const execArgv = normalizeTmuxExecArgv(argv);
   runTmux(
     socketName,
     [
@@ -153,11 +165,29 @@ export function startTmuxSessionWithOptions(params: {
       "-y",
       "36",
       "--",
-      ...argv,
+      ...execArgv,
     ],
     { cwd },
   );
   runTmux(socketName, ["set-option", "-t", tmuxName, "mouse", "on"], { allowFail: true });
+}
+
+function resolveDeadExitCode(
+  runTmux: TmuxExecImpl,
+  socketName: string,
+  tmuxName: string,
+  deadStatus: string | undefined,
+  deadSignal: string | undefined,
+): number | null {
+  if (deadStatus !== undefined && deadStatus !== "" && Number.isFinite(Number(deadStatus))) {
+    return Number(deadStatus);
+  }
+  if (deadSignal !== undefined && deadSignal !== "" && Number.isFinite(Number(deadSignal))) {
+    return 128 + Number(deadSignal);
+  }
+  const snap = capturePaneText(runTmux, socketName, tmuxName, 10);
+  const match = snap ? /Pane is dead \(status (\d+)/u.exec(snap) : null;
+  return match?.[1] ? Number(match[1]) : null;
 }
 
 /** Query live tmux panes across the isolated socket. */
@@ -169,6 +199,7 @@ export function queryLiveTmuxPanes(
     "#{session_name}",
     "#{pane_dead}",
     "#{pane_dead_status}",
+    "#{pane_dead_signal}",
     "#{pane_current_path}",
     "#{pane_pid}",
     "#{session_attached}",
@@ -178,12 +209,15 @@ export function queryLiveTmuxPanes(
   if (!out) return byName;
   for (const line of out.split("\n")) {
     if (!line.trim()) continue;
-    const [name, dead, deadStatus, currentPath, pid, attached] = line.split("\t");
+    const [name, dead, deadStatus, deadSignal, currentPath, pid, attached] = line.split("\t");
     if (!name || byName.has(name)) continue;
+    const paneDead = dead === "1";
     byName.set(name, {
       tmuxName: name,
-      paneDead: dead === "1",
-      exitCode: dead === "1" && deadStatus !== "" ? Number(deadStatus) : null,
+      paneDead,
+      exitCode: paneDead
+        ? resolveDeadExitCode(runTmux, socketName, name, deadStatus, deadSignal)
+        : null,
       currentPath: currentPath || null,
       panePid: pid ? Number(pid) : null,
       attachedClients: Number(attached) || 0,

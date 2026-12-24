@@ -442,6 +442,7 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
         harnessId: "shell",
         title: "Live Proof Shell",
         cwd: tmpDir,
+        options: { noProfile: true },
         itemId: "acme/app#42",
         itemTitle: "Fix build",
       }),
@@ -515,6 +516,8 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     assert.equal(resumed.coldResumed, true);
 
     const ws3 = await connectWs(server.port, `/ws/terminal/${session.id}`, server.csrfToken);
+    ws3.sendJson({ type: "input", data: "echo RESUME_READY\r" });
+    await ws3.waitForOutput("RESUME_READY");
     const fakeSecret = ["ghp", "live", "000000000009"].join("_");
     ws3.sendJson({ type: "input", data: `echo NONZERO_ERR_TEXT ${fakeSecret} && exit 2\r` });
     await ws3.waitForOutput("NONZERO_ERR_TEXT");
@@ -534,8 +537,8 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
       await new Promise((r) => setTimeout(r, 100));
     }
     await ws3.close();
-    assert.equal(exited?.state, "exited");
-    assert.equal(exited?.exitCode, 2);
+    assert.equal(exited?.state, "exited", `exited=${JSON.stringify(exited)}`);
+    assert.equal(exited?.exitCode, 2, `exited=${JSON.stringify(exited)}`);
     assert.ok(exited?.lastErrorOutput.includes("NONZERO_ERR_TEXT"));
     assert.equal(exited?.lastErrorOutput.includes(fakeSecret), false);
     assert.equal(readFileSync(ledgerPath, "utf8").includes(fakeSecret), false);

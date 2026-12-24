@@ -44,7 +44,7 @@ export {
 
 const VALID_INPUT_TYPES = new Set(["string", "boolean", "choice", "environment", "number"]);
 const BLOCKED_RERUN_JOB_RE =
-  /(?<![a-z])(?:re)?(?:deploy|deploys|deployed|deploying|deployment|deployments|publish|publishes|published|publishing|publisher|release|releases|released|releasing|releaser|goreleaser|migrate|migrates|migrated|migrating|migration|migrations|terraform|rollout|rollouts|rollback|rollbacks|promote|promotes|promoted|promoting|production)(?![a-z])/iu;
+  /(?<![a-z])(?:re|pre|post)?(?:deploy|deploys|deployed|deploying|deployment|deployments|publish|publishes|published|publishing|publisher|release|releases|released|releasing|releaser|goreleaser|migrate|migrates|migrated|migrating|migration|migrations|terraform|rollout|rollouts|rollback|rollbacks|promote|promotes|promoted|promoting|production|prod|apply|upgrade|upgrades|helm)(?![a-z])/iu;
 
 const TRIGGER_PRIORITY: Readonly<Record<WorkflowTriggerKind, number>> = Object.freeze({
   "pr-gate": 1,
@@ -93,23 +93,44 @@ function stripComment(line: string): string {
   return line;
 }
 
+function findBlockEnd(
+  lines: readonly string[],
+  start: number,
+  endIdx: number,
+  ind: number,
+  allowSeq: boolean,
+): number {
+  let end = start;
+  while (end < endIdx) {
+    const next = stripComment(lines[end] ?? "").trimEnd();
+    const nt = next.trim();
+    if (nt) {
+      const nInd = indentOf(next);
+      if (nInd < ind || (nInd === ind && (!allowSeq || !nt.startsWith("-")))) break;
+    }
+    end += 1;
+  }
+  return end;
+}
+
 function findBlock(
   lines: readonly string[],
   keyPattern: RegExp,
   startIdx: number,
   endIdx: number,
+  allowSameIndentSeq = false,
 ): { readonly start: number; readonly end: number } | null {
   for (let i = startIdx; i < endIdx; i += 1) {
     const clean = stripComment(lines[i] ?? "").trimEnd();
-    if (!clean.trim() || !keyPattern.test(clean.trim())) continue;
+    const trimmed = clean.trim();
+    if (!trimmed) continue;
     const ind = indentOf(clean);
-    let end = i + 1;
-    while (end < endIdx) {
-      const next = stripComment(lines[end] ?? "").trimEnd();
-      if (next.trim() && indentOf(next) <= ind) break;
-      end += 1;
+    if (keyPattern.test(trimmed)) {
+      return { start: i + 1, end: findBlockEnd(lines, i + 1, endIdx, ind, allowSameIndentSeq) };
     }
-    return { start: i + 1, end };
+    if (/:\s*[|>][+-]?\d*$/u.test(trimmed)) {
+      i = findBlockEnd(lines, i + 1, endIdx, ind, false) - 1;
+    }
   }
   return null;
 }
@@ -249,17 +270,12 @@ function blockContainsWorkflowDispatch(
 /** Return true if a workflow YAML document declares an `on.workflow_dispatch` trigger. */
 export function hasWorkflowDispatchTrigger(yamlText: string): boolean {
   const lines = yamlText.split(/\r?\n/u);
-  for (let i = 0; i < lines.length; i += 1) {
-    const clean = stripComment(lines[i] ?? "").trimEnd();
-    if (!clean.trim() || indentOf(clean) !== 0) continue;
-    const m = /^(?:"on"|'on'|on)\s*:\s*(.*)$/u.exec(clean.trim());
-    if (!m) continue;
-    const inline = (m[1] ?? "").trim();
-    if (inline) return /\bworkflow_dispatch\b/u.test(inline);
-    const block = findBlock(lines, /^(?:"on"|'on'|on)\s*:/u, i, lines.length);
-    return block ? blockContainsWorkflowDispatch(lines, block.start, block.end) : false;
-  }
-  return false;
+  const block = findBlock(lines, /^(?:"on"|'on'|on)\s*:/u, 0, lines.length, true);
+  if (!block) return false;
+  const headerLine = stripComment(lines[block.start - 1] ?? "").trim();
+  const inline = /^(?:"on"|'on'|on)\s*:\s*(.*)$/u.exec(headerLine)?.[1]?.trim() ?? "";
+  if (inline) return /\bworkflow_dispatch\b/u.test(inline);
+  return blockContainsWorkflowDispatch(lines, block.start, block.end);
 }
 
 function resolveWorkflowClassification(
@@ -375,6 +391,7 @@ export function sortInventoryWorkflows(
 export function isBlockedRerunJobName(jobName: string): boolean {
   const spaced = jobName
     .trim()
+    .replace(/([A-Z]+)([A-Z][a-z])/gu, "$1 $2")
     .replace(/([a-z])([A-Z])/gu, "$1 $2")
     .replace(/([A-Za-z])(\d)/gu, "$1 $2")
     .replace(/(\d)([A-Za-z])/gu, "$1 $2");

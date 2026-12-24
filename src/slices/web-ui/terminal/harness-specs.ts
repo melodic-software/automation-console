@@ -172,8 +172,8 @@ function createCodexSpec(homeDir: string, winUserDir: string | null): HarnessSpe
   return Object.freeze({
     id: "codex",
     label: "Codex CLI",
-    capabilities: Object.freeze(["interactive-hil", "cold-resume", "copy-command"]),
-    supportsColdResume: true,
+    capabilities: Object.freeze(["interactive-hil", "copy-command"]),
+    supportsColdResume: false,
     supportsPluginProfiles: false,
     envCandidates: Object.freeze({
       wsl: Object.freeze({
@@ -252,8 +252,8 @@ function createAgySpec(homeDir: string, winUserDir: string | null): HarnessSpec 
   return Object.freeze({
     id: "agy",
     label: "Antigravity CLI",
-    capabilities: Object.freeze(["interactive-hil", "cold-resume", "copy-command"]),
-    supportsColdResume: true,
+    capabilities: Object.freeze(["interactive-hil", "copy-command"]),
+    supportsColdResume: false,
     supportsPluginProfiles: false,
     envCandidates: Object.freeze({
       wsl: Object.freeze({
