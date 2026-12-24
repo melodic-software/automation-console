@@ -183,7 +183,7 @@ function mapSingleRawRepoItem(
   });
 }
 
-async function discoverOrgTargets(
+export async function discoverOrgTargets(
   client: GitHubEtagClient,
   login: string,
   maxPages: number,
@@ -264,7 +264,7 @@ async function discoverSourceTargets(
   return { scanned, targets };
 }
 
-function sourceLabel(source: DiscoverySource): string {
+export function sourceLabel(source: DiscoverySource): string {
   if (source.kind === "org") return `org:${source.login}`;
   if (source.kind === "user") return `user:${source.login}`;
   if (source.kind === "enterprise") return `enterprise:${source.slug}`;
@@ -323,22 +323,25 @@ async function collectTargetsFromSources(
   return { scannedRepoCount, activeTargets: [...byKey.values()] };
 }
 
-export async function discoverAccountRepositories(
-  options: DiscoverAccountRepositoriesOptions,
-): Promise<AccountDiscoveryResult> {
-  const concurrency = Math.max(
-    1,
-    Math.min(MAX_CONCURRENCY, options.concurrency ?? DEFAULT_CONCURRENCY),
-  );
-  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES);
-  const includeWithoutConfig = Boolean(options.includeWithoutConfig);
-  const errors: CollectorErrorEntry[] = [];
-  const { scannedRepoCount, activeTargets } = await collectTargetsFromSources(
-    options,
-    maxPages,
-    errors,
-  );
-  const outcomes = await runWithConcurrency(activeTargets, concurrency, async (target) => {
+export function clampDiscoveryConcurrency(concurrency: number | undefined): number {
+  return Math.max(1, Math.min(MAX_CONCURRENCY, concurrency ?? DEFAULT_CONCURRENCY));
+}
+
+export function resolveMaxPages(maxPages: number | undefined): number {
+  return Math.max(1, maxPages ?? DEFAULT_MAX_PAGES);
+}
+
+export async function loadTargetConventions(
+  targets: readonly MonitoredRepoConfig[],
+  options: Pick<
+    DiscoverAccountRepositoriesOptions,
+    "configProvider" | "concurrency" | "includeWithoutConfig"
+  >,
+  sourceErrors: readonly CollectorErrorEntry[] = [],
+) {
+  const concurrency = clampDiscoveryConcurrency(options.concurrency);
+  const errors = [...sourceErrors];
+  const outcomes = await runWithConcurrency(targets, concurrency, async (target) => {
     try {
       return { target, result: await options.configProvider.loadRepoConfig(target), error: null };
     } catch (error) {
@@ -366,19 +369,30 @@ export async function discoverAccountRepositories(
     if (!summary) continue;
     if (!summary.hasAutomationConfig) {
       skippedWithoutConfig += 1;
-      if (!includeWithoutConfig) continue;
+      if (!options.includeWithoutConfig) continue;
     }
     repositories.push(Object.freeze({ ...outcome.target }));
     conventions.push(summary);
   }
   repositories.sort((a, b) => `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`));
   conventions.sort((a, b) => a.repository.localeCompare(b.repository));
-  return Object.freeze({
-    scannedRepoCount,
-    activeRepoCount: activeTargets.length,
+  return {
     repositories: Object.freeze(repositories),
     conventions: Object.freeze(conventions),
     skippedWithoutConfig,
     errors: Object.freeze(errors),
-  });
+  };
+}
+
+export async function discoverAccountRepositories(
+  options: DiscoverAccountRepositoriesOptions,
+): Promise<AccountDiscoveryResult> {
+  const sourceErrors: CollectorErrorEntry[] = [];
+  const { scannedRepoCount, activeTargets } = await collectTargetsFromSources(
+    options,
+    resolveMaxPages(options.maxPages),
+    sourceErrors,
+  );
+  const loaded = await loadTargetConventions(activeTargets, options, sourceErrors);
+  return Object.freeze({ scannedRepoCount, activeRepoCount: activeTargets.length, ...loaded });
 }

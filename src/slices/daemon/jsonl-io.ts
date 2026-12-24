@@ -1,13 +1,16 @@
 import { readFile } from "node:fs/promises";
 
+export function parseJsonlRecords<T = unknown>(content: string): readonly T[] {
+  return content
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as T);
+}
+
 export async function readJsonlRecords<T = unknown>(filePath: string): Promise<readonly T[]> {
   try {
-    const content = await readFile(filePath, "utf8");
-    return content
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-      .map((line) => JSON.parse(line) as T);
+    return parseJsonlRecords<T>(await readFile(filePath, "utf8"));
   } catch (error) {
     if (
       typeof error === "object" &&

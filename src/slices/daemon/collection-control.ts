@@ -1,21 +1,22 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import process from "node:process";
 
+import { compactObject } from "../../shared/guards.ts";
 import type {
   CollectionSettingsUpdate,
   CollectionStatus,
   RateLimitBudgetState,
 } from "../../shared/types.ts";
+import { writeFileAtomically } from "./atomic-file.ts";
 import {
   type BudgetReserveBreach,
   describeReserveBreach,
   type PoolBudget,
 } from "./rate-limit-tracker.ts";
 
-export const DEFAULT_POLL_INTERVAL_MS = 60_000;
-export const MIN_APP_POLL_INTERVAL_MS = 30_000;
-export const MAX_APP_POLL_INTERVAL_MS = 3_600_000;
+const DEFAULT_POLL_INTERVAL_MS = 60_000;
+const MIN_APP_POLL_INTERVAL_MS = 30_000;
+const MAX_APP_POLL_INTERVAL_MS = 3_600_000;
 
 export interface CollectionSettings {
   readonly enabled: boolean;
@@ -58,31 +59,48 @@ function loadPersisted(filePath: string | null): PersistedSettings | null {
 }
 
 function writePersisted(filePath: string, value: PersistedSettings | null): string | null {
-  const tmpPath = `${filePath}.${process.pid}.tmp`;
   try {
     if (value === null) {
       rmSync(filePath, { force: true });
       return null;
     }
-    mkdirSync(path.dirname(filePath), { recursive: true });
-    writeFileSync(tmpPath, `${JSON.stringify({ schemaVersion: 1, ...value })}\n`, {
-      encoding: "utf8",
-      mode: 0o600,
-    });
-    renameSync(tmpPath, filePath);
+    writeFileAtomically(
+      filePath,
+      `${filePath}.${process.pid}.tmp`,
+      `${JSON.stringify({ schemaVersion: 1, ...value })}\n`,
+    );
     return null;
   } catch (error) {
-    rmSync(tmpPath, { force: true });
     return error instanceof Error ? error.message : String(error);
   }
 }
 
-export function isAppPollIntervalMs(value: number): boolean {
+function isAppPollIntervalMs(value: number): boolean {
   return (
     Number.isInteger(value / 1000) &&
     value >= MIN_APP_POLL_INTERVAL_MS &&
     value <= MAX_APP_POLL_INTERVAL_MS
   );
+}
+
+function applySettingsChange(
+  current: PersistedSettings | null,
+  change: CollectionSettingsUpdate,
+  nowMs: () => number,
+): PersistedSettings | null {
+  if (change.kind === "reset") return null;
+  if (change.pollIntervalMs !== undefined && !isAppPollIntervalMs(change.pollIntervalMs)) {
+    throw new RangeError(
+      `poll interval must be whole seconds from ${MIN_APP_POLL_INTERVAL_MS / 1000} to ${MAX_APP_POLL_INTERVAL_MS / 1000}`,
+    );
+  }
+  return Object.freeze({
+    ...compactObject({
+      enabled: change.enabled ?? current?.enabled,
+      pollIntervalMs: change.pollIntervalMs ?? current?.pollIntervalMs,
+    }),
+    updatedAt: new Date(nowMs()).toISOString(),
+  });
 }
 
 export function formatLogLine(
@@ -225,22 +243,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
 
   function update(change: CollectionSettingsUpdate): CollectionStatus {
     const before = settings();
-    if (change.kind === "reset") {
-      override = null;
-    } else {
-      if (change.pollIntervalMs !== undefined && !isAppPollIntervalMs(change.pollIntervalMs)) {
-        throw new RangeError(
-          `poll interval must be whole seconds from ${MIN_APP_POLL_INTERVAL_MS / 1000} to ${MAX_APP_POLL_INTERVAL_MS / 1000}`,
-        );
-      }
-      const enabled = change.enabled ?? override?.enabled;
-      const pollIntervalMs = change.pollIntervalMs ?? override?.pollIntervalMs;
-      override = Object.freeze({
-        ...(enabled === undefined ? {} : { enabled }),
-        ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
-        updatedAt: new Date(options.nowMs()).toISOString(),
-      });
-    }
+    override = applySettingsChange(override, change, options.nowMs);
     const writeError =
       options.settingsFilePath === null ? null : writePersisted(options.settingsFilePath, override);
     const after = settings();

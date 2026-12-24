@@ -79,6 +79,9 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const discoveryMode = resolveDiscoveryMode(discoverySources);
   const primaryOrg = options.org ?? options.orgs?.[0];
   tokenForScrub = deps.resolved.token;
+  activeCycleErrors = activeCycleErrors.map(({ repository, message }) =>
+    Object.freeze({ repository, message: scrubToken(message, tokenForScrub) }),
+  );
   const { transport, client, configProvider, enableLiveTelemetry, registryMap } = deps;
   const { metadataProvider, capabilityProvider, resolved, telemetryCollector, obsCollector } = deps;
   const fetchRunJobs = createGitHubRunJobsFetcher(client, nowMs);
@@ -276,8 +279,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     try {
       const budgetBefore = client.getBudgetState();
       const observedAt = new Date(nowMs()).toISOString();
-      const cycleErrors: CollectorErrorEntry[] = [];
-      activeCycleErrors = cycleErrors;
+      const cycleErrors = activeCycleErrors;
       limitCollector.reset();
       await executeCycleBody(cycleCount + 1, observedAt, cycleErrors);
       return publishCycleLogAndEvents({

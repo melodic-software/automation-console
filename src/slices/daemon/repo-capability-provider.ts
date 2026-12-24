@@ -1,3 +1,4 @@
+import { errorMessage } from "../../shared/guards.ts";
 import {
   CANONICAL_MAIN_CI_STEMS,
   isExcludedFromMainBranchCi,
@@ -12,6 +13,8 @@ import type {
   RepoLiveMetadata,
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+
+const RULES_UNREADABLE_RE = /\bHTTP 40[34]\b/u;
 
 function collectCheckTargets(requiredChecks: readonly string[]): ReadonlySet<string> {
   const targets = new Set<string>();
@@ -165,8 +168,10 @@ export function createRepoCapabilityProvider(
           repository,
           Array.isArray(res.data) ? res.data : [],
         );
-      } catch {
-        capabilities = buildCapabilities(target, repository, null);
+      } catch (error) {
+        const unreadable = buildCapabilities(target, repository, null);
+        if (!RULES_UNREADABLE_RE.test(errorMessage(error))) return hit?.capabilities ?? unreadable;
+        capabilities = unreadable;
       }
       cache.set(repository, { capabilities, expiresAtMs: now + ttlMs });
       return capabilities;

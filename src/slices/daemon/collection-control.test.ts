@@ -145,6 +145,31 @@ test("an unwritable ETag cache file is reported as a cycle error instead of fail
   }
 });
 
+test("a cache read failure at startup is reported by the first cycle with the token removed", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fm-etag-corrupt-"));
+  try {
+    const files = stateFiles(dir);
+    const token = "secret-token-value";
+    writeFileSync(files.etags, token);
+    const daemon = createMonitorDaemon({
+      ...BASE,
+      token,
+      fetchImpl: createGitHub().fetchImpl,
+      cacheFilePath: files.cacheFilePath,
+    });
+
+    const first = await daemon.runCycle();
+    const second = await daemon.runCycle();
+    daemon.stop();
+
+    assert.equal(first.errors.length, 1);
+    assert.match(first.errors[0]?.message ?? "", /^ETag disk cache read failed: .*\[REDACTED\]/u);
+    assert.deepEqual(second.errors, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the client refuses requests below the budget reserve until the rate-limit window resets", async () => {
   let now = Date.parse("2026-12-13T19:00:00Z");
   let calls = 0;

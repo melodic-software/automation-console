@@ -12,6 +12,7 @@ import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
 import {
   computeMainRedBreakdown,
   filterRecordsSince,
+  parseJsonlRecords,
   readJsonlRecords,
 } from "./slices/daemon/index.ts";
 import { computeFleetStatus } from "./slices/status/index.ts";
@@ -117,13 +118,16 @@ export async function readTelemetrySince(
 
 export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
   const { events, repoSnapshots, observedAt, perfBudgetMs } = inputs;
-  const { mainRedDurationMs, mainRedByRepo } = computeMainRedBreakdown(events, observedAt);
+  const { mainRedDurationMs, mainRedByRepo, knownRedDurationMs, incompleteRepos } =
+    computeMainRedBreakdown(events, observedAt);
   const bottlenecks = analyzeBottlenecks({
     events,
     repoSnapshots,
     observedAt,
     mainRedDurationMs,
+    knownMainRedDurationMs: knownRedDurationMs,
     mainRedByRepo,
+    mainRedIncompleteRepos: incompleteRepos,
     ...compactObject({ perfBudgetMs }),
   });
   return { bottlenecks, mainRedDurationMs, mainRedByRepo };
@@ -195,22 +199,6 @@ function tryParseJson(raw: string): { readonly ok: boolean; readonly value: unkn
   }
 }
 
-function buildRepoSnapshotsInput(
-  repos: RepoSnapshotInput[],
-  observedAt: string,
-  perfBudgetMs: number | undefined,
-): AutomationDashboardInput {
-  return {
-    status: computeFleetStatus(repos, { observedAt }),
-    bottlenecks: analyzeBottlenecks({
-      repoSnapshots: repos,
-      observedAt,
-      ...compactObject({ perfBudgetMs }),
-    }),
-    traces: queryTraces([], { observedAt }),
-  };
-}
-
 function parseDashboardInputArray(
   parsed: unknown[],
   observedAt: string,
@@ -233,7 +221,7 @@ function parseDashboardInputArray(
     );
   }
   if (isRepoSnapshotArray(parsed)) {
-    return buildRepoSnapshotsInput(parsed, observedAt, perfBudgetMs);
+    return buildSnapshotReports({ events: [], repoSnapshots: parsed, observedAt, perfBudgetMs });
   }
   throw new Error("unsupported JSON array in --input file");
 }
@@ -252,7 +240,7 @@ export async function loadDashboardInputPayload(
 
   const jsonResult = tryParseJson(raw);
   if (!jsonResult.ok) {
-    const records = await readJsonlRecords<Record<string, unknown>>(inputPath);
+    const records = parseJsonlRecords<Record<string, unknown>>(raw);
     return buildTelemetryDashboardInput(records, observedAt, perfBudgetMs, sinceCutoffMs);
   }
 
@@ -265,11 +253,12 @@ export async function loadDashboardInputPayload(
     Array.isArray(parsed.repositories) &&
     !isPlainObject(parsed.summary)
   ) {
-    return buildRepoSnapshotsInput(
-      parsed.repositories as RepoSnapshotInput[],
+    return buildSnapshotReports({
+      events: [],
+      repoSnapshots: parsed.repositories as RepoSnapshotInput[],
       observedAt,
       perfBudgetMs,
-    );
+    });
   }
   if (isTelemetryRecord(parsed)) {
     return buildTelemetryDashboardInput([parsed], observedAt, perfBudgetMs, sinceCutoffMs);

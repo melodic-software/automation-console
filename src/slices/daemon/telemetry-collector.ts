@@ -38,6 +38,7 @@ import { createJobTimingFetcher } from "./job-timing-fetcher.ts";
 import { estimateJsonBytes } from "./lru-cache.ts";
 import type { OwnerRegistryProviderMap } from "./org-registry-provider.ts";
 import { dedupeAndMergeOutcomeRecords } from "./outcome-dedupe.ts";
+import { buildSnapshotPrCiHoldEvents } from "./pr-event-mappers.ts";
 import { createRepoPartitionedCache } from "./repo-partitioned-cache.ts";
 import { createRunBillingFetcher } from "./run-billing-fetcher.ts";
 import {
@@ -47,11 +48,6 @@ import {
   indexCachedArtifactsByRepo,
   rotateTargets,
 } from "./telemetry-carry-forward.ts";
-import {
-  buildSnapshotPrCiHoldEvents,
-  mapClosedPrsToEvents,
-  mapWorkflowRunsToEvents,
-} from "./telemetry-mappers.ts";
 import { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts";
 
@@ -97,8 +93,6 @@ export interface TelemetryCollector {
   readonly getArtifactCacheSize: () => number;
   readonly getArtifactCacheBytes: () => number;
 }
-
-export { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents, mapWorkflowRunsToEvents };
 
 function resolveCollectorSettings(options: TelemetryCollectorOptions) {
   const maxCacheSize = Math.max(1, options.maxArtifactCacheSize ?? MAX_ARTIFACT_CACHE_SIZE);
@@ -351,8 +345,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     for (const batch of perRepoRecords) combined.push(...batch);
 
     if (cfg.cacheFilePath !== null && cacheDirty) {
-      cacheDirty = false;
-      saveArtifactDiskCache({
+      cacheDirty = !saveArtifactDiskCache({
         filePath: cfg.cacheFilePath,
         entries: [...artifactCache.entries()].map(([, entry]) => entry),
         maxEntries: cfg.maxCacheSize,

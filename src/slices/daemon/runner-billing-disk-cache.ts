@@ -1,15 +1,8 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
 import { isPlainObject } from "../../shared/guards.ts";
+import { writeFileAtomically } from "./atomic-file.ts";
 
 const DEFAULT_MAX_ENTRIES = 2048;
 export const SAFE_OS_KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/u;
@@ -108,17 +101,11 @@ export function saveRunnerBillingDiskCache(
     schemaVersion: 1,
     entries: bounded.map((e) => ({ key: e.key, summary: e.summary })),
   });
-  const dir = path.dirname(options.filePath);
   const tmpPath = `${options.filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(tmpPath, `${payload}\n`, { encoding: "utf8", mode: 0o600 });
-    renameSync(tmpPath, options.filePath);
+    writeFileAtomically(options.filePath, tmpPath, `${payload}\n`);
     return true;
   } catch (error) {
-    try {
-      if (existsSync(tmpPath)) unlinkSync(tmpPath);
-    } catch {}
     const msg = error instanceof Error ? error.message : String(error);
     options.onWarning?.("*", `runner-billing disk cache write failed: ${msg}`);
     return false;
