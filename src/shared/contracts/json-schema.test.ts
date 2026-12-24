@@ -67,8 +67,17 @@ for (const [schema, value, message] of [
 ] as const) {
   test(`a value that breaks ${JSON.stringify(schema)} gets a message with its fix`, () => {
     assert.deepEqual(
-      findSchemaViolations(value, schema).map((violation) => violation.message),
+      findSchemaViolations({ setting: value }, { properties: { setting: schema } }).map(
+        (violation) => violation.message,
+      ),
       [message],
     );
   });
 }
+
+test("a value that stands in place of the whole file is hidden, because it may be a secret", () => {
+  assert.deepEqual(
+    findSchemaViolations("pasted-value", { type: "object" }).map(({ message }) => message),
+    [rewrite("an object", "a value that is hidden because it may be a secret")],
+  );
+});

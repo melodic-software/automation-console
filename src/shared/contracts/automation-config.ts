@@ -10,7 +10,12 @@ import conventionsSchema from "#schemas/conventions" with { type: "json" };
 import ratchetOverridesSchema from "#schemas/ratchet-overrides" with { type: "json" };
 
 import { isPlainObject } from "../guards.ts";
-import { findSchemaViolations, type SchemaPath, type SchemaViolation } from "./json-schema.ts";
+import {
+  findSchemaViolations,
+  formatPath,
+  type SchemaPath,
+  type SchemaViolation,
+} from "./json-schema.ts";
 
 export {
   ConfigValidationError,
@@ -28,12 +33,6 @@ export const AUTOMATION_SCHEMA_FILES = {
 
 const isUnknownNestedKey = ({ kind, path }: SchemaViolation): boolean =>
   kind === "unknown-key" && path.length > 1;
-
-const formatPath = (path: SchemaPath): string =>
-  path
-    .map((key) => (typeof key === "number" ? `[${key}]` : `.${key}`))
-    .join("")
-    .replace(/^\./u, "") || "$";
 
 function readOwnValue(node: unknown, key: string | number): unknown {
   return typeof node === "object" && node !== null && Object.hasOwn(node, key)
