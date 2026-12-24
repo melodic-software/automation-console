@@ -244,6 +244,15 @@ test("loadAutomationConfig rejects a check that is off in any other form", () =>
   }
 });
 
+test("loadAutomationConfig reads an exclusion of one rule and the exclusions of psscriptanalyzer", () => {
+  const tools = {
+    ruff: { exclude: [{ glob: "tests/**", rule: "S101", reason: "pytest needs assert" }] },
+    psscriptanalyzer: { exclude: [{ glob: "vendor/**", reason: "copied from another owner" }] },
+  };
+  const loaded = loadAutomationConfig({ schemaVersion: 1, checks: { staticAnalysis: { tools } } });
+  assert.deepEqual(loaded.checks.staticAnalysis?.tools, tools);
+});
+
 test("the validator can judge every rule and reference in the vendored automation schemas", () => {
   const rules = Object.values(AUTOMATION_SCHEMA_FILES).flatMap(listRules);
   const files = new Set<unknown>(Object.keys(AUTOMATION_SCHEMA_FILES));

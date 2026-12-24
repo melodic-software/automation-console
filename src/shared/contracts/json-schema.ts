@@ -43,8 +43,6 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
 };
 const PATTERN_WORDS: Readonly<Record<string, string>> = {
   "\\S": "text with at least one character that is not a space",
-  "^\\.github/workflows/[^/\\\\]+\\.ya?ml$":
-    "the path of a workflow file, such as .github/workflows/release.yml",
 };
 const REWRITE = {
   fix: "write it in that form",
@@ -64,6 +62,9 @@ export const formatPath = (path: SchemaPath): string =>
     .map((key) => (typeof key === "number" ? `[${key}]` : `.${key}`))
     .join("")
     .replace(/^\./u, "") || "$";
+
+const asPhrase = (sentence: string): string =>
+  sentence.replace(/^[A-Z](?=[a-z ])/u, (letter) => letter.toLowerCase()).replace(/\.$/u, "");
 
 function failWhen(
   failed: boolean,
@@ -132,7 +133,7 @@ const KEYWORDS: Readonly<Record<string, Keyword>> = {
       value,
       PATTERN_WORDS[pattern] ??
         (typeof at.schema.description === "string"
-          ? at.schema.description
+          ? asPhrase(at.schema.description)
           : `text that the schema pattern ${pattern} accepts`),
     ),
   format: (name: string, value, at) => {

@@ -15,7 +15,7 @@ export { parseComputeSeam, parseDependabotSection, parseSecretsSeam, parseWorkTr
 export { parseSimplifyConfig } from "./simplify-parsers.js";
 export { normalizeStageKey } from "./stage-normalization.js";
 export { parseSingleExecutionStage, parseStageConfigurations, } from "./stage-parsers.js";
-export { FILE_SCOPED_STATIC_ANALYSIS_TOOLS, requireStaticAnalysisExclusions, } from "./static-analysis-parsers.js";
+export { CHECKS_WITH_EXCLUSIONS, FILE_SCOPED_STATIC_ANALYSIS_TOOLS, requireStaticAnalysisExclusions, } from "./static-analysis-parsers.js";
 export { CONFIGURATION_SWITCH_DEFINITIONS, CONFIGURATION_SWITCH_NAMES, resolveEffectiveSwitches, } from "./switches.js";
 export { ConfigValidationError } from "./validators.js";
 export { parseInvestigationConfig } from "./work-parsers.js";
