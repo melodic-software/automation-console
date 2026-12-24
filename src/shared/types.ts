@@ -29,8 +29,7 @@ export type {
   RepoOwnerType,
   RepoVisibility,
   TrustedActorEntry,
-  VocabularyFunctionEntry,
-  VocabularyStageEntry,
+  VocabularyEntry,
   WorkflowVocabulary,
 } from "./registry-types.ts";
 export type {

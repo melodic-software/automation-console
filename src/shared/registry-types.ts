@@ -21,19 +21,15 @@ export interface RepositoryEvidence {
   readonly defaultLimit?: boolean;
 }
 
-export interface VocabularyStageEntry {
+export interface VocabularyEntry {
   readonly name: string;
   readonly purpose?: string;
 }
 
-export interface VocabularyFunctionEntry {
-  readonly name: string;
-}
-
 export interface WorkflowVocabulary {
-  readonly stages: readonly VocabularyStageEntry[];
-  readonly functions: Readonly<Record<string, readonly VocabularyFunctionEntry[]>>;
-  readonly capabilities: readonly VocabularyFunctionEntry[];
+  readonly stages: readonly VocabularyEntry[];
+  readonly functions: Readonly<Record<string, readonly VocabularyEntry[]>>;
+  readonly capabilities: readonly VocabularyEntry[];
   readonly engines: readonly string[];
 }
 

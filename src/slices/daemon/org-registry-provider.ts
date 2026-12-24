@@ -7,8 +7,7 @@ import type {
   OrgRegistrySnapshot,
   RepoOwnerType,
   TrustedActorEntry,
-  VocabularyFunctionEntry,
-  VocabularyStageEntry,
+  VocabularyEntry,
   WorkflowVocabulary,
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
@@ -30,7 +29,7 @@ export interface OrgRegistryProvider {
   readonly getCached: () => OrgRegistrySnapshot;
 }
 
-function parseVocabularyEntry(item: unknown): VocabularyStageEntry | null {
+function parseVocabularyEntry(item: unknown): VocabularyEntry | null {
   if (typeof item === "string" && item.trim()) return Object.freeze({ name: item.trim() });
   const obj = asObj(item);
   const name = readTrimmedStr(obj?.name);
@@ -39,9 +38,9 @@ function parseVocabularyEntry(item: unknown): VocabularyStageEntry | null {
   return Object.freeze({ name, ...(purpose ? { purpose } : {}) });
 }
 
-function parseVocabularyEntries(raw: unknown): readonly VocabularyStageEntry[] {
+function parseVocabularyEntries(raw: unknown): readonly VocabularyEntry[] {
   if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: VocabularyStageEntry[] = [];
+  const out: VocabularyEntry[] = [];
   for (const item of raw) {
     const parsed = parseVocabularyEntry(item);
     if (parsed) out.push(parsed);
@@ -49,11 +48,9 @@ function parseVocabularyEntries(raw: unknown): readonly VocabularyStageEntry[] {
   return Object.freeze(out);
 }
 
-function parseFunctionsMap(
-  raw: unknown,
-): Readonly<Record<string, readonly VocabularyFunctionEntry[]>> {
+function parseFunctionsMap(raw: unknown): Readonly<Record<string, readonly VocabularyEntry[]>> {
   const functionsObj = asObj(raw) ?? {};
-  const functions: Record<string, readonly VocabularyFunctionEntry[]> = {};
+  const functions: Record<string, readonly VocabularyEntry[]> = {};
   for (const [k, v] of Object.entries(functionsObj)) {
     functions[k] = parseVocabularyEntries(v);
   }
