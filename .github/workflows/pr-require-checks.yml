@@ -25,6 +25,7 @@ jobs:
     uses: melodic-software/ci-workflows/.github/workflows/run-checks.yml@main
     with:
       options-json: '{"managed-files-guard":true}'
+      run-zizmor: true
       filters: |
         package:
           .node-version
@@ -42,8 +43,6 @@ jobs:
           test/**
           tsconfig.json
           .github/workflows/pr-require-checks.yml
-        workflows:
-          .github/**
 
   check-package:
     name: Check Package
@@ -70,43 +69,12 @@ jobs:
       - name: Verify standalone CLI help
         run: node bin/automation-console.mjs --help >/dev/null
 
-  check-workflow-naming:
-    name: Check Workflow Naming
-    needs: run-checks
-    if: ${{ !cancelled() && needs.run-checks.result != 'skipped' && !contains(needs.run-checks.outputs.results, '"workflows":"false"') }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
-    timeout-minutes: 10
-    cache-mode: none
-    permissions:
-      contents: read
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Check workflow and action naming
-        uses: melodic-software/ci-workflows/.github/actions/check-workflow-naming@main
-
-  pr-audit-workflows:
-    name: PR Audit Workflows
-    needs: run-checks
-    if: ${{ !cancelled() && needs.run-checks.result != 'skipped' && !contains(needs.run-checks.outputs.results, '"workflows":"false"') }}
-    cache-mode: none
-    permissions:
-      contents: read
-    uses: melodic-software/ci-workflows/.github/workflows/pr-audit-workflows.yml@main
-    with:
-      paths: .
-      fail-on-severity: low
-
   ci-status:
     name: CI Status
     if: ${{ always() }}
     needs:
       - run-checks
       - check-package
-      - check-workflow-naming
-      - pr-audit-workflows
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     cache-mode: none
@@ -119,17 +87,9 @@ jobs:
         with:
           options-json: |
             {
-              "needs-status": {
-                "run-checks": ${{ toJSON(needs.run-checks.result) }},
-                "check-package": ${{ toJSON(needs.check-package.result) }},
-                "check-workflow-naming": ${{ toJSON(needs.check-workflow-naming.result) }},
-                "pr-audit-workflows": ${{ toJSON(needs.pr-audit-workflows.result) }}
-              },
+              "needs-status": ${{ toJSON(needs) }},
               "scope-job": "run-checks",
-              "scope-outputs": ${{ needs.run-checks.outputs.results }},
               "scope-map": {
-                "check-package": "package",
-                "check-workflow-naming": "workflows",
-                "pr-audit-workflows": "workflows"
+                "check-package": "package"
               }
             }

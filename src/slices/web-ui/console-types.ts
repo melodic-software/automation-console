@@ -4,8 +4,6 @@ import type {
   DiscloseLimitsConfig,
   HumanActionRequired,
   LifecycleEvent,
-  LifecycleEventStatus,
-  LifecycleEventType,
   RunRef,
   WorkItemRef,
 } from "../../shared/contracts/index.ts";
@@ -17,8 +15,6 @@ export type {
   DiscloseLimitsConfig,
   HumanActionRequired,
   LifecycleEvent,
-  LifecycleEventStatus,
-  LifecycleEventType,
   RunRef,
   WorkItemRef,
 };

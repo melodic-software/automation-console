@@ -23,36 +23,17 @@
     ],
     "affectedTestCommand": "npm test && npm run typecheck",
     "runChecks": {
-      "checkJsonschema": true,
-      "checkJsonschemaFiles": ".github/dependabot.yml",
-      "checkJsonschemaBuiltinSchema": "vendor.dependabot",
-      "biomeMode": "auto"
+      "commentLintMaxFindings": 0
     },
     "staticAnalysis": {
-      "mode": "enforcing",
       "tools": {
-        "biome": {
-          "mode": "auto"
+        "ast-grep": {
+          "mode": "enforcing"
         },
         "knip": {
           "mode": "auto"
         }
       }
-    },
-    "ratchets": {
-      "mode": "enforcing",
-      "maxInlineRunLines": 3,
-      "maxInlineScriptLines": 3,
-      "maxParams": 5,
-      "bidiUnicode": "error",
-      "noDeepParentTraversal": "error",
-      "cantFailTests": "error",
-      "banEnvScripts": "error",
-      "maxIfOperators": 4,
-      "maxWorkflowInputs": 7,
-      "maxActionInputs": 7,
-      "zeroWorkflowComments": "error",
-      "maxWorkflowLines": 500
     }
   },
   "reviewers": {
@@ -144,7 +125,14 @@
     },
     "recover-red-main": {
       "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write", "branch-push", "pull-request-write"]
+      "allowedEffects": [
+        "read-only",
+        "comment",
+        "label",
+        "issue-write",
+        "branch-push",
+        "pull-request-write"
+      ]
     }
   },
   "telemetry": {

@@ -1,9 +1,6 @@
 import { isPlainObject } from "./guards.ts";
 
-export const OWNER_GATE_NAMES: ReadonlySet<string> = new Set([
-  "Code Review Gate",
-  "Owner Approval Gate",
-]);
+const OWNER_GATE_NAMES: ReadonlySet<string> = new Set(["Code Review Gate", "Owner Approval Gate"]);
 
 export function normalizeRawPrCheckState(
   rawStatus: unknown,

@@ -132,6 +132,12 @@ test("ui-primitives.ts renders WAI-ARIA sub-tabs, badges, native switches, secti
   assert.match(header, /<p class="muted">Exit targets<\/p>/u);
 });
 
+test("svgStableId writes the published FNV-1a 32-bit hash of its seed in base 36", () => {
+  assert.equal(svgStableId("sb", ""), `sb-${(0x811c9dc5).toString(36)}`);
+  assert.equal(svgStableId("sb", "a"), `sb-${(0xe40c292c).toString(36)}`);
+  assert.equal(svgStableId("sb", "foobar"), `sb-${(0xbf9cf968).toString(36)}`);
+});
+
 test("svg-charts.ts and micro-viz.ts produce collision-free IDs, honest scales, and zero inline styles", () => {
   const idA = svgStableId("sb", "Repository pull request status distribution alpha");
   const idB = svgStableId("sb", "Repository pull request status distribution beta");
