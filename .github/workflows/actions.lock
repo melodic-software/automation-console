@@ -7,8 +7,7 @@ workflows:
         - 'actions/checkout@v7'
         - 'actions/setup-node@v7'
     '.github/workflows/maintenance-scan-codeql.yml': []
-    '.github/workflows/on-pull-request-review.yml':
-        - 'melodic-software/ci-workflows@main'
+    '.github/workflows/on-pull-request-review.yml': []
     '.github/workflows/on-pull-request-unblock.yml': []
     '.github/workflows/on-red-main-recovery.yml': []
     '.github/workflows/on-telemetry-schedule.yml': []
@@ -32,6 +31,6 @@ dependencies:
         repo_id: 189476904
     'melodic-software/ci-workflows@main':
         ref: 'main'
-        commit: 'sha1-5179ca7001e68431f10c79a116daac178f194603'
+        commit: 'sha1-6e2275d2ce55a6330c5221a3c76096f2d5a9719c'
         owner_id: 58273638
         repo_id: 1277198087
