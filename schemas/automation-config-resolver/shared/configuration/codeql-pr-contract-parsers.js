@@ -65,7 +65,6 @@ const PR_CONTRACT_READERS = {
     linkageLabel: readText,
     linkageMode: readOneOf(["advisory", "enforce", "off"]),
     issueRefPattern: readText,
-    prTemplatePath: readText,
     rateLimitWaitSeconds: readInteger({ min: 0, max: 3600 }),
 };
 export const parseCodeqlChecksConfig = (raw, rejections) => parseSection(raw, "checks.codeql", CODEQL_READERS, (key) => unknownKeyMessage("codeql property", key), rejections);
