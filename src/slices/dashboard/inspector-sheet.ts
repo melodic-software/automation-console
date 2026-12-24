@@ -60,7 +60,7 @@ function resolveInspectorTarget(vm: Model, q: Query): InspectorTarget | null {
         ? `${incMatch.repository || incMatch.shortRepo} · #${incMatch.number}`
         : incMatch.repository || incMatch.shortRepo,
       title: incMatch.title,
-      repository: incMatch.repository || incMatch.shortRepo,
+      repository: incMatch.repository,
       number: incMatch.number,
       bullets: incMatch.reasons,
       labels: [],
@@ -97,29 +97,58 @@ function resolveInspectorTarget(vm: Model, q: Query): InspectorTarget | null {
   };
 }
 
-/** Render the on-demand Inspector Sheet (never auto-opened; docked >=1280px, slide-over <1280px). */
-export function renderInspectorSheet(vm: Model, q: Query): string {
-  const item = resolveInspectorTarget(vm, q);
-  if (!item) {
-    return `<aside id="item-inspector-sheet" class="inspector-sheet" aria-label="Item details" hidden></aside>`;
+function renderRepoActionCards(item: InspectorTarget, q: Query, runInspectBtn: string): string {
+  if (!item.repository) {
+    return `<section class="insp-card">
+      <span class="insp-label">Repository actions</span>
+      <p class="insp-explain">This item is scoped to the local host or fleet rather than a single GitHub repository, so workflow dispatch and label actions are unavailable.</p>
+      ${runInspectBtn ? `<div class="flex-row">${runInspectBtn}</div>` : ""}
+    </section>`;
   }
-
-  const closeHref = url(q, { open: "" });
-  const sessionsHref = target(q, "sessions", { repo: item.repository });
   const liveControlsHref = target(q, "sessions", { tab: "live", repo: item.repository });
-  const bulletsHtml = item.bullets.map((b) => `<li>${esc(b)}</li>`).join("");
   const labelChipsHtml =
     item.labels.length > 0
       ? item.labels.map((l) => renderBadge(l, "neutral")).join(" ")
       : '<span class="muted">No labels projected in snapshot.</span>';
+  const numAttr = item.number ? ` data-item-number="${item.number}"` : "";
+  return `<section id="workflow-dispatch-root" class="insp-card" data-item-repo="${esc(item.repository)}"${numAttr}>
+      <span class="insp-label">GitHub Actions workflow</span>
+      <p class="insp-explain">Directly triggers a repository workflow run via GitHub Actions workflow dispatch. Distinct from applying GitHub labels.</p>
+      <div class="flex-row">
+        <a class="btn btn-secondary btn-sm" href="${liveControlsHref}">${renderIcon("play", { size: 14 })} Trigger workflow…</a>
+        ${runInspectBtn}
+      </div>
+    </section>
+
+    <section class="insp-card">
+      <span class="insp-label">GitHub labels</span>
+      <p class="insp-explain">Command labels trigger event-driven automation when applied; human-gate labels pause autonomous merges until you approve.</p>
+      <div class="badge-strip">${labelChipsHtml}</div>
+      <div class="flex-row">
+        <button type="button" id="label-picker-trigger" class="btn btn-secondary btn-sm" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr}>${renderIcon("tag", { size: 14 })} Manage labels…</button>
+      </div>
+    </section>`;
+}
+
+export function renderInspectorSheet(vm: Model, q: Query): string {
+  const item = resolveInspectorTarget(vm, q);
+  if (!item) {
+    return `<aside id="item-inspector-sheet" class="inspector-sheet" aria-label="Item details" tabindex="-1" hidden></aside>`;
+  }
+
+  const closeHref = url(q, { open: "" });
+  const sessionsHref = target(q, "sessions", { repo: item.repository });
+  const bulletsHtml = item.bullets.map((b) => `<li>${esc(b)}</li>`).join("");
+  const numAttr = item.number ? ` data-item-number="${item.number}"` : "";
   const ghLink = item.externalUrl
     ? `<a class="btn btn-ghost btn-sm" href="${esc(item.externalUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub ${renderIcon("arrow-up-right", { size: 14 })}</a>`
     : "";
   const runInspectBtn = item.runId
     ? `<button type="button" class="btn btn-secondary btn-sm" data-inspect-run="${esc(item.runId)}" data-inspect-repo="${esc(item.repository)}" data-inspect-mode="transcript">Inspect run transcript</button>`
     : "";
+  const repoActionsHtml = renderRepoActionCards(item, q, runInspectBtn);
 
-  return `<aside id="item-inspector-sheet" class="inspector-sheet" aria-label="Item details" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${item.number ? ` data-item-number="${item.number}"` : ""} data-item-kind="${item.kind}">
+  return `<aside id="item-inspector-sheet" class="inspector-sheet" aria-label="Item details" tabindex="-1" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${item.kind}">
     <div class="inspector-sheet-head">
       <div class="stack-sm">
         <span class="mono muted">${esc(item.eyebrow)}</span>
@@ -133,7 +162,7 @@ export function renderInspectorSheet(vm: Model, q: Query): string {
         <ul class="bullet-list">${bulletsHtml}</ul>
       </section>
 
-      <section id="inspector-actions-root" class="insp-card" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${item.number ? ` data-item-number="${item.number}"` : ""}>
+      <section id="inspector-actions-root" class="insp-card" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr}>
         <span class="insp-label">Local terminal</span>
         <p class="insp-explain">Starts an interactive local CLI terminal inside the Sessions workspace for this item.</p>
         <div class="flex-row">
@@ -142,23 +171,7 @@ export function renderInspectorSheet(vm: Model, q: Query): string {
         </div>
       </section>
 
-      <section id="workflow-dispatch-root" class="insp-card" data-item-repo="${esc(item.repository)}"${item.number ? ` data-item-number="${item.number}"` : ""}>
-        <span class="insp-label">GitHub Actions workflow</span>
-        <p class="insp-explain">Directly triggers a repository workflow run via GitHub Actions workflow dispatch. Distinct from applying GitHub labels.</p>
-        <div class="flex-row">
-          <a class="btn btn-secondary btn-sm" href="${liveControlsHref}">${renderIcon("play", { size: 14 })} Trigger workflow…</a>
-          ${runInspectBtn}
-        </div>
-      </section>
-
-      <section class="insp-card">
-        <span class="insp-label">GitHub labels</span>
-        <p class="insp-explain">Command labels trigger event-driven automation when applied; human-gate labels pause autonomous merges until you approve.</p>
-        <div class="badge-strip">${labelChipsHtml}</div>
-        <div class="flex-row">
-          <button type="button" id="label-picker-trigger" class="btn btn-secondary btn-sm" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${item.number ? ` data-item-number="${item.number}"` : ""}>${renderIcon("tag", { size: 14 })} Manage labels…</button>
-        </div>
-      </section>
+      ${repoActionsHtml}
 
       <details class="calm-details">
         <summary><span>Technical details</span><span class="muted">Commit, checks &amp; dossier metadata</span></summary>

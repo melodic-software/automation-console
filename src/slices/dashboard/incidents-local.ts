@@ -7,7 +7,6 @@ import { inScope, shortName } from "./evidence.ts";
 import type { Query } from "./query.ts";
 import { sanitizeExternalHref } from "./section-renderers.ts";
 
-/** Blast-radius category for an active or recovered incident. */
 export type IncidentKind =
   | "main-broken"
   | "post-merge"
@@ -19,7 +18,6 @@ export type IncidentKind =
   | "dossier"
   | "recovered";
 
-/** Projected incident item ordered by operational blast radius. */
 export interface IncidentItem {
   readonly id: string;
   readonly kind: IncidentKind;
@@ -53,7 +51,15 @@ interface HarnessCluster {
   runId: string | undefined;
 }
 
-/** Group repeated harness-problem telemetry entries into deduplicated incident clusters. */
+function hashClusterKey(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
 export function collectHarnessClusters(vm: Model, q: Pick<Query, "repo">): IncidentItem[] {
   const scoped = scopeHarnessProblemsReport(vm.snapshot.bottlenecks.harnessProblems, q.repo);
   if (scoped.entries.length === 0) return [];
@@ -83,12 +89,11 @@ export function collectHarnessClusters(vm: Model, q: Pick<Query, "repo">): Incid
       });
     }
   }
-  return [...clusters.values()].map((c) => {
+  return [...clusters.entries()].map(([key, c]) => {
     const isUnknown = c.repo === "unknown";
     const shortRepo = isUnknown ? "Fleet" : shortName(vm, c.repo);
     return {
-      // Built from the cluster key so the ID is the same under every repository scope.
-      id: `harness:${c.repo}:${c.message.toLowerCase()}`,
+      id: `harness:${c.repo}:${hashClusterKey(key)}`,
       kind: "harness",
       severityRank: 2,
       repository: isUnknown ? "" : c.repo,
@@ -139,28 +144,31 @@ function buildWorktreeIncident(
   };
 }
 
-/** Collect dirty, stale, locked, and unchecked local worktree incidents. */
 export function collectWorktreeIncidents(vm: Model, q: Pick<Query, "repo">): IncidentItem[] {
   const wtReport = vm.snapshot.worktrees;
   if (!wtReport) return [];
   const observedAt = wtReport.observedAt || vm.observedAt;
+  let listedUnchecked = 0;
   const out = wtReport.entries.flatMap((entry) => {
     if (q.repo && entry.repository && entry.repository !== q.repo) return [];
     const item = buildWorktreeIncident(vm, entry, observedAt);
+    if (item && typeof entry.statusChecked === "boolean" && !entry.statusChecked) {
+      listedUnchecked += 1;
+    }
     return item ? [item] : [];
   });
-  const uncheckedCount = wtReport.uncheckedCount ?? 0;
-  if (uncheckedCount > 0 && !q.repo) {
+  const remainingUnchecked = Math.max(0, (wtReport.uncheckedCount ?? 0) - listedUnchecked);
+  if (remainingUnchecked > 0 && !q.repo) {
     out.push({
       id: "worktree:unchecked-cap",
       kind: "worktree",
       severityRank: 3,
       repository: "",
       shortRepo: "local",
-      title: pluralize(uncheckedCount, "unchecked local worktree"),
+      title: pluralize(remainingUnchecked, "unchecked local worktree"),
       badgeLabel: "Unchecked worktrees",
       badgeTone: "warn",
-      summary: `Git status scan cap skipped ${pluralize(uncheckedCount, "worktree")}`,
+      summary: `Status scan cap skipped ${pluralize(remainingUnchecked, "worktree")}`,
       reasons: ["Per-repository worktree audit cap reached"],
       updatedAt: observedAt,
       url: null,
@@ -169,7 +177,6 @@ export function collectWorktreeIncidents(vm: Model, q: Pick<Query, "repo">): Inc
   return out;
 }
 
-/** Collect orphaned dossier branch incidents with no linked pull request. */
 export function collectDossierIncidents(vm: Model, q: Pick<Query, "repo">): IncidentItem[] {
   const webBase = vm.snapshot.collector?.webBaseUrl;
   return vm.snapshot.status.repositories

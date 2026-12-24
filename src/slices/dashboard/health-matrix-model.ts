@@ -1,9 +1,9 @@
+import { ownValue } from "../../shared/guards.ts";
 import type { RepoFleetStatus } from "../../shared/types.ts";
 import { pluralize } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { shortName } from "./evidence.ts";
 
-/** Classified repository health row for the Health & Waste matrix. */
 export interface HealthMatrixRow {
   readonly repo: RepoFleetStatus;
   readonly shortRepo: string;
@@ -42,7 +42,6 @@ function resolveHealthState(
   return { bucket: "healthy", rank: 3 };
 }
 
-/** Classify a repository status entry into a calm matrix row with blind-spot flags. */
 export function classifyHealthMatrixRow(
   vm: Model,
   r: RepoFleetStatus,
@@ -99,13 +98,12 @@ const MATRIX_COMPARATORS: Readonly<
   "health-asc": (a, b) => b.healthRank - a.healthRank || a.shortRepo.localeCompare(b.shortRepo),
 });
 
-/** Sort two Health & Waste matrix rows using the requested bidirectional sort key. */
 export function compareHealthMatrixRows(
   a: HealthMatrixRow,
   b: HealthMatrixRow,
   sort: string,
 ): number {
-  const cmp = MATRIX_COMPARATORS[sort];
+  const cmp = ownValue(MATRIX_COMPARATORS, sort);
   if (cmp) return cmp(a, b);
   return (
     a.healthRank - b.healthRank ||
@@ -114,7 +112,6 @@ export function compareHealthMatrixRows(
   );
 }
 
-/** Filter a classified Health & Waste matrix row against active health facet and search text. */
 export function matchesHealthMatrixFilter(
   row: HealthMatrixRow,
   facet: string,

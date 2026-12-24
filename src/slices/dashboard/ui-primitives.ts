@@ -4,7 +4,6 @@ import { renderIcon } from "./icons.ts";
 import { HUB_SUB_TABS, type Query, target, url } from "./query.ts";
 import type { HubId } from "./registry-types.ts";
 
-/** Options for rendering an accessible checkbox switch control. */
 export interface SwitchOptions {
   readonly id?: string;
   readonly name?: string;
@@ -14,7 +13,6 @@ export interface SwitchOptions {
   readonly className?: string;
 }
 
-/** Human-readable display labels for the 4 canonical operator use-case views. */
 export const HUB_LABELS: Readonly<Record<HubId, string>> = Object.freeze({
   "needs-you": "Needs You",
   incidents: "Incidents",
@@ -35,7 +33,6 @@ function formatDataAttrs(dataAttrs: Readonly<Record<string, string>> | undefined
   return parts.join("");
 }
 
-/** Render primary sub-tabs for a hub with optional count badges. */
 export function renderSubTabs(
   hubId: HubId,
   activeTab: string,
@@ -59,12 +56,10 @@ export function renderSubTabs(
   return `<nav class="tabs" aria-label="Section views">${links}</nav>`;
 }
 
-/** Render a semantic tone badge with accessible shape indicator. */
 export function renderBadge(label: string | number, tone: MetricTone = "neutral"): string {
   return `<span class="badge badge-${escapeHtml(tone)}">${escapeHtml(label)}</span>`;
 }
 
-/** Render an accessible switch toggle backed by a native checkbox input. */
 export function renderSwitch(options: SwitchOptions): string {
   const idAttr = options.id ? ` id="${escapeHtml(options.id)}"` : "";
   const nameAttr = options.name ? ` name="${escapeHtml(options.name)}"` : "";
@@ -74,7 +69,6 @@ export function renderSwitch(options: SwitchOptions): string {
   return `<label class="${cls}"><input type="checkbox" role="switch" class="switch-input"${idAttr}${nameAttr}${checkedAttr}${dataStr}><span class="switch-label">${escapeHtml(options.label)}</span></label>`;
 }
 
-/** Render a bidirectional sortable table column header with aria-sort. */
 export function renderSortableTh(options: {
   readonly q: Query;
   readonly label: string;
@@ -96,7 +90,6 @@ export function renderSortableTh(options: {
   return `<th scope="col"${clsAttr} aria-sort="${ariaSort}"><a class="${btnCls}" href="${url(q, { sort: nextSort, page: "1" })}">${escapeHtml(label)}${arrow}</a></th>`;
 }
 
-/** Render contextual GitHub external link and ellipsis row action menu trigger. */
 export function renderRowActionsCell(options: {
   readonly itemId: string;
   readonly kind: "item" | "repo";
@@ -116,7 +109,6 @@ export function renderRowActionsCell(options: {
   return `<div class="row-actions-group">${ghLink}<button type="button" class="icon-action-btn" data-row-menu-trigger data-menu-kind="${options.kind}" data-menu-id="${escapeHtml(options.itemId)}" data-menu-repo="${escapeHtml(options.repository)}" data-menu-short-repo="${escapeHtml(options.shortRepo)}" data-menu-ref="${escapeHtml(options.refLabel)}" data-menu-href="${escapeHtml(options.inspectHref)}"${extAttr}${runAttr} aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHtml(options.title)}">${renderIcon("dots", { size: 14 })}</button></div>`;
 }
 
-/** Render a standardized section header with optional subtitle and trailing controls. */
 export function renderSectionHeader(
   title: string,
   subtitle?: string,

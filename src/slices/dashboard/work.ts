@@ -89,7 +89,6 @@ function buildAlertRow(vm: Model, q: Query, a: BottleneckFinding): Row {
   };
 }
 
-/** Build the scoped alerts listing for Incidents. */
 export function alerts(vm: Model, q: Query): Listing {
   const rows = alertsFor(vm, q);
   return {

@@ -5,7 +5,6 @@ interface CoverageItemSummary {
   readonly entityKind: "pr" | "issue";
 }
 
-/** Active or uncollected signal coverage entry for the Signal coverage popover. */
 export interface SignalCoverageEntry {
   readonly label: string;
   readonly count: number;
@@ -22,7 +21,6 @@ function collectDiscoveredGateLabels(scopedRepos: readonly RepoFleetStatus[]): r
   return [...labels].sort((a, b) => a.localeCompare(b));
 }
 
-/** Compute active signal counts, discovered gate labels, and honest collector coverage gaps. */
 export function buildSignalCoverage(
   scopedRepos: readonly RepoFleetStatus[],
   actionable: readonly CoverageItemSummary[],

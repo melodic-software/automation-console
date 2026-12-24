@@ -440,3 +440,37 @@ test("text typed in the search box just before another run opens does not filter
     assert.match(el("body").allText, /lines of \/api\/runs\/run-e/u);
   });
 });
+
+test("syncRailBadges updates, adds, and removes rail badge counts and health dot on fragment swaps", async () => {
+  const { syncRailBadges } = await load("shortcuts.js");
+  await withFakePage(({ doc }) => {
+    const nyLink = new FakeNode("a");
+    const incLink = new FakeNode("a");
+    const existingIncBadge = Object.assign(new FakeNode("span"), {
+      className: "nav-count danger",
+      textContent: "5",
+    });
+    incLink.matches.set(".nav-count", [existingIncBadge]);
+    const healthLink = new FakeNode("a");
+    doc.matches.set('#topics a[data-hub="needs-you"]', [nyLink]);
+    doc.matches.set('#topics a[data-hub="incidents"]', [incLink]);
+    doc.matches.set('#topics a[data-hub="health-waste"]', [healthLink]);
+
+    const badgeData = new FakeNode("div");
+    badgeData.dataset = { navNeedsYou: "3", navIncidents: "0", navHealthRed: "true" };
+    syncRailBadges(badgeData);
+
+    assert.equal(nyLink.children.length, 1);
+    assert.equal(nyLink.children[0]?.textContent, "3");
+    assert.equal(existingIncBadge.isConnected, false, "zero count removes existing badge");
+    assert.equal(healthLink.children.length, 1);
+    assert.equal(healthLink.children[0]?.className, "nav-dot danger");
+
+    const dot = healthLink.children[0];
+    assert.ok(dot);
+    healthLink.matches.set(".nav-dot", [dot]);
+    badgeData.dataset = { navNeedsYou: "3", navIncidents: "0", navHealthRed: "false" };
+    syncRailBadges(badgeData);
+    assert.equal(dot.isConnected, false, "healthy main removes red dot");
+  });
+});

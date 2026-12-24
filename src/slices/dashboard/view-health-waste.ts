@@ -18,7 +18,7 @@ import {
 } from "./health-matrix-model.ts";
 import { countActiveIncidents } from "./incidents-model.ts";
 import { renderDeliveryContent, renderSpendContent } from "./measures.ts";
-import { hidden, PAGE_SIZES, type Query, target, url } from "./query.ts";
+import { hidden, PAGE_SIZES, type Query, rawUrl, target, url } from "./query.ts";
 import { issueCount, renderConfigContent } from "./repos-view.ts";
 import { renderRunnerLeversCard } from "./runner-levers-panel.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
@@ -36,7 +36,9 @@ const DIAGNOSTICS_TABS = new Set(["collection", "traces", "worktrees", "sources"
 function renderMatrixRowHtml(vm: Model, q: Query, row: HealthMatrixRow): string {
   const r = row.repo;
   const selected = q.open === r.repository;
-  const openHref = url(q, { open: selected ? "" : r.repository });
+  const openPatch = { open: selected ? "" : r.repository };
+  const openHref = url(q, openPatch);
+  const rawOpenHref = rawUrl(q, openPatch);
   const webBase = (vm.snapshot.collector?.webBaseUrl || "https://github.com").replace(/\/+$/u, "");
   const ghUrl = sanitizeExternalHref(`${webBase}/${r.repository}`);
   const mainBadge = row.mainRed
@@ -59,11 +61,11 @@ function renderMatrixRowHtml(vm: Model, q: Query, row: HealthMatrixRow): string 
     repository: r.repository,
     shortRepo: row.shortRepo,
     refLabel: r.repository,
-    inspectHref: openHref,
+    inspectHref: rawOpenHref,
     externalUrl: ghUrl,
   });
 
-  return `<tr${selected ? ' class="chosen" aria-selected="true"' : ' aria-selected="false"'} data-row-expand-href="${openHref}">
+  return `<tr${selected ? ' class="chosen" aria-selected="true"' : ' aria-selected="false"'} data-row-id="${esc(r.repository)}" data-row-expand-href="${openHref}">
     <th scope="row" class="repo-cell"><a class="item-title-link" href="${openHref}">${esc(row.shortRepo)}</a></th>
     <td data-label="Main branch">${mainBadge}</td>
     <td class="num" data-label="Open PRs">${r.prCount}</td>
@@ -137,15 +139,16 @@ function renderMatrixKpis(
 ): string {
   const redCount = allRows.filter((r) => r.mainRed).length;
   const uncheckedCount = allRows.filter((r) => !r.mainRed && r.mainBlindSpot).length;
-  const passingCount = allRows.length - redCount - uncheckedCount;
+  const passingCount = allRows.filter((r) => !r.mainRed && !r.mainBlindSpot).length;
   const mainTone = redCount > 0 ? "danger" : uncheckedCount > 0 ? "warn" : "ok";
-  const mainSummary =
-    [
-      redCount > 0 ? `${redCount} currently failing` : "",
-      uncheckedCount > 0 ? `${uncheckedCount} unchecked` : "",
-    ]
-      .filter(Boolean)
-      .join(" · ") || "All default branches green";
+  const mainSub =
+    redCount > 0 && uncheckedCount > 0
+      ? `${redCount} failing · ${uncheckedCount} unchecked`
+      : redCount > 0
+        ? `${redCount} currently failing`
+        : uncheckedCount > 0
+          ? `${uncheckedCount} unchecked (incomplete coverage)`
+          : "All default branches green";
   const activeIncidents = countActiveIncidents(vm, q.repo);
   const spend = vm.spendBreakdown;
   const churn = vm.snapshot.bottlenecks.kpiRollup.workflowSkipRepeat;
@@ -153,7 +156,7 @@ function renderMatrixKpis(
     <a class="metric-card" href="${url(q, { filter: facet === "attention" ? "" : "attention", page: "1" })}" aria-current="${facet === "attention" ? "true" : "false"}">
       <span class="metric-label">Passing main</span>
       <strong class="metric-value ${mainTone}">${passingCount} / ${allRows.length}</strong>
-      <span class="metric-sub">${mainSummary}</span>
+      <span class="metric-sub">${esc(mainSub)}</span>
     </a>
     <a class="metric-card" href="${target(q, "incidents")}">
       <span class="metric-label">Active incidents</span>
@@ -337,7 +340,6 @@ function resolveHealthWasteSection(
   return { topTab: "matrix", subPills: "", body: renderMatrixTab(vm, q, hilEnabled) };
 }
 
-/** Render the Health & Waste view consolidating fleet matrix, spend, delivery/DevEx, config, and diagnostics. */
 export function renderHealthWasteView(vm: Model, q: Query, hilEnabled = false): string {
   const tab = q.tab || "matrix";
   const { topTab, subPills, body } = resolveHealthWasteSection(vm, q, tab, hilEnabled);

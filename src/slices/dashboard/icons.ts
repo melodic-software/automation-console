@@ -21,10 +21,8 @@ type UiIconName =
   | "filter"
   | "refresh";
 
-/** Unified inline SVG icon identifiers (zero emoji). */
 export type IconName = HubId | UiIconName;
 
-/** Rendering options for inline SVG icons. */
 export interface IconOptions {
   readonly size?: number;
   readonly active?: boolean;
@@ -119,14 +117,12 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
   }),
 });
 
-/** Return the inner SVG elements for a named console icon. */
 export function getIconInnerSvg(name: IconName, active = false): string {
   const shape = ICON_SHAPES[name];
   if (active && shape.activeAccent) return `${shape.activeAccent}${shape.base}`;
   return shape.base;
 }
 
-/** Render an accessible decorative inline SVG icon. */
 export function renderIcon(name: IconName, options: IconOptions = {}): string {
   const rawSize = options.size ?? 16;
   const size = Number.isFinite(rawSize) && rawSize > 0 ? Math.round(rawSize) : 16;

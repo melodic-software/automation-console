@@ -132,7 +132,6 @@ function renderWorkspaceShell(vm: Model, q: Query, terminalEnabled: boolean): st
   </div>`;
 }
 
-/** Render the Sessions view containing the terminal workspace mount hook and live activity tab. */
 export function renderSessionsView(vm: Model, q: Query, extras: RenderExtras = {}): string {
   const activeTab = q.tab === "live" ? "live" : "workspace";
   const tabBar = renderSubTabs("sessions", activeTab, q);

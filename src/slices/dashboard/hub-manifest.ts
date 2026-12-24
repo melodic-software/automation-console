@@ -11,7 +11,6 @@ function defineHub(def: HubDefinition<Model>): HubDefinition<Model> {
   return Object.freeze(def);
 }
 
-/** Single-SSOT manifest of the 4 operator use-case views in the Left Navigation Rail. */
 export const HUB_MANIFEST: readonly HubDefinition<Model>[] = Object.freeze([
   defineHub({
     id: "needs-you",
@@ -47,7 +46,6 @@ export const HUB_MANIFEST: readonly HubDefinition<Model>[] = Object.freeze([
   }),
 ]);
 
-/** Look up a hub definition by canonical HubId, defaulting to Needs You. */
 export function findHubDefinition(hubId: HubId): HubDefinition<Model> {
   return HUB_MANIFEST.find((h) => h.id === hubId) ?? (HUB_MANIFEST[0] as HubDefinition<Model>);
 }

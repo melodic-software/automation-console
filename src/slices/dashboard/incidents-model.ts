@@ -16,7 +16,6 @@ import { sanitizeExternalHref } from "./section-renderers.ts";
 
 export type { IncidentItem };
 
-/** Aggregate projection backing the Incidents view and rail counter. */
 export interface IncidentsProjectionView {
   readonly active: readonly IncidentItem[];
   readonly recovered: readonly IncidentItem[];
@@ -206,7 +205,6 @@ function collectRepoPrAndWipIncidents(
   return out;
 }
 
-/** Build the blast-radius ordered Incidents projection for the current scope. */
 export function buildIncidentsProjection(
   vm: Model,
   q: Pick<Query, "repo">,
@@ -254,7 +252,6 @@ export function buildIncidentsProjection(
   };
 }
 
-/** Count active blast-radius incidents for the Left-Rail counter badge. */
 export function countActiveIncidents(vm: Model, repoFilter = ""): number {
   return buildIncidentsProjection(vm, { repo: repoFilter }).counts.active;
 }

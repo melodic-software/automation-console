@@ -3,8 +3,10 @@ import { test } from "node:test";
 
 import { computeFleetStatus } from "../status/index.ts";
 import { collectHarnessClusters } from "./incidents-local.ts";
-import { buildDashboardViewModel, renderMonitor } from "./index.ts";
+import { buildIncidentsProjection } from "./incidents-model.ts";
+import { buildDashboardViewModel, renderMonitor, renderMonitorFragment } from "./index.ts";
 import { buildNeedsYouProjection } from "./needs-you-model.ts";
+import { parseQuery } from "./query.ts";
 import { computeSystemHealth } from "./rail-shell.ts";
 
 const SHA = "abcdef0123456789abcdef0123456789abcdef01";
@@ -351,4 +353,224 @@ test("Passing main count excludes unchecked default branches", () => {
   assert.match(html, /metric-value warn">1 \/ 2</u);
   assert.match(html, /1 unchecked/u);
   assert.doesNotMatch(html, /All default branches green/u);
+});
+
+test("Security and functional regressions: sort prototype keys, data-menu-href escaping, blind spots, and stale freshness", () => {
+  const { vm, observedAt } = buildRichFourViewModel();
+
+  assert.equal(parseQuery(new URLSearchParams("view=health-waste&sort=__proto__")).sort, "");
+  assert.equal(parseQuery(new URLSearchParams("view=health-waste&sort=constructor")).sort, "");
+  const protoHtml = renderMonitor(vm, new URLSearchParams("view=health-waste&sort=__proto__"));
+  const ctorHtml = renderMonitor(vm, new URLSearchParams("view=health-waste&sort=constructor"));
+  assert.match(protoHtml, /Health &amp; Waste/u);
+  assert.match(ctorHtml, /Health &amp; Waste/u);
+
+  const incidentsHtml = renderMonitor(vm, new URLSearchParams("view=incidents"));
+  assert.match(incidentsHtml, /data-menu-href="\/\?view=incidents&amp;open=/u);
+  assert.doesNotMatch(incidentsHtml, /data-menu-href="[^"]*&amp;amp;/u);
+
+  const blindSpotVm = buildDashboardViewModel(
+    {
+      ...vm.snapshot,
+      mainRedByRepo: [],
+      bottlenecks: {
+        ...vm.snapshot.bottlenecks,
+        mainRedIncompleteRepos: ["acme/beta"],
+      },
+    },
+    { generatedAt: observedAt },
+  );
+  const blindHtml = renderMonitor(blindSpotVm, new URLSearchParams("view=health-waste"));
+  assert.match(blindHtml, /Passing main<\/span>\s*<strong class="metric-value warn">1 \/ 2/u);
+  assert.match(blindHtml, /1 unchecked \(incomplete coverage\)/u);
+  assert.doesNotMatch(blindHtml, /All default branches green/u);
+
+  const staleCompletedAt = "2026-12-24T07:30:00Z";
+  const staleVm = buildDashboardViewModel(
+    {
+      ...vm.snapshot,
+      collector: {
+        discoveryMode: "org",
+        cycleCount: 3,
+        completedAt: staleCompletedAt,
+        errors: [],
+      },
+    },
+    { generatedAt: observedAt },
+  );
+  const stalePageHtml = renderMonitor(staleVm, new URLSearchParams("view=needs-you"));
+  assert.match(stalePageHtml, /id="system-status-trigger"[^>]*aria-label="System status: notice"/u);
+  assert.match(stalePageHtml, /nav-dot warn/u);
+
+  const freshPageHtml = renderMonitor(staleVm, new URLSearchParams("view=needs-you"), {
+    nowMs: Date.parse("2026-12-24T07:35:00Z"),
+  });
+  assert.match(
+    freshPageHtml,
+    /id="system-status-trigger"[^>]*aria-label="System status: healthy"/u,
+  );
+});
+
+test("Draft PRs with threads or failing CI stay isolated, scoped harness IDs resolve in inspector, and non-repo incidents omit repo actions", () => {
+  const observedAt = "2026-12-24T08:00:00Z";
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "alpha",
+        observedAt,
+        activeWipSlots: 0,
+        maxConcurrent: 3,
+        prTimestamps: [
+          { number: 201, createdAt: observedAt, title: "draft: has threads" },
+          { number: 202, createdAt: observedAt, title: "draft: failing CI" },
+        ],
+        prSignals: [
+          {
+            number: 201,
+            labels: [{ name: "needs-human" }],
+            humanGateLabels: ["needs-human"],
+            reviewRequestedLogins: ["alice"],
+            reviewRequestedTeams: [],
+            hasDirectReviewRequest: true,
+          },
+        ],
+        prs: [
+          {
+            number: 201,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: true,
+            mergeable: "MERGEABLE",
+            reviewDecision: "REVIEW_REQUIRED",
+            checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
+            unresolvedThreads: [{ id: "t1", resolved: false, outdated: false, path: "a.ts" }],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+          {
+            number: 202,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: true,
+            mergeable: "MERGEABLE",
+            reviewDecision: null,
+            checks: [{ name: "build", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+        ],
+      },
+      {
+        owner: "acme",
+        repo: "beta",
+        observedAt,
+        activeWipSlots: 0,
+        maxConcurrent: 3,
+        prs: [],
+      },
+    ],
+    { observedAt },
+  );
+
+  const baseVm = buildDashboardViewModel(
+    {
+      status,
+      worktrees: {
+        schemaVersion: 1,
+        observedAt,
+        readOnly: true,
+        totalWorktrees: 4,
+        dirtyCount: 0,
+        staleCount: 0,
+        lockedCount: 0,
+        uncheckedCount: 3,
+        entries: [
+          {
+            repository: "acme/alpha",
+            path: "/tmp/wt/unchecked-1",
+            branch: "feat/x",
+            headSha: SHA,
+            dirty: false,
+            stale: false,
+            locked: false,
+            detached: false,
+            statusChecked: false,
+            reasons: ["status unchecked"],
+          },
+        ],
+      },
+    },
+    { generatedAt: observedAt },
+  );
+
+  const vm = buildDashboardViewModel(
+    {
+      ...baseVm.snapshot,
+      bottlenecks: {
+        ...baseVm.snapshot.bottlenecks,
+        harnessProblems: {
+          totalProblems: 2,
+          affectedRuns: 2,
+          affectedRepos: ["acme/alpha", "acme/beta"],
+          entries: [
+            {
+              repository: "acme/alpha",
+              stage: "code-review",
+              count: 1,
+              problems: ["tool timeout in alpha"],
+              recordedAt: observedAt,
+            },
+            {
+              repository: "acme/beta",
+              stage: "code-review",
+              count: 1,
+              problems: ["tool timeout in beta"],
+              recordedAt: observedAt,
+            },
+          ],
+        },
+      },
+    },
+    { generatedAt: observedAt },
+  );
+
+  const nyProj = buildNeedsYouProjection(vm, { repo: "" });
+  assert.equal(nyProj.actionable.length, 0, "draft PRs with threads or failing CI must not leak");
+  assert.equal(nyProj.drafts.length, 2);
+
+  const betaIncidents = buildIncidentsProjection(vm, { repo: "acme/beta" });
+  const betaHarness = betaIncidents.active.find((i) => i.kind === "harness");
+  assert.ok(betaHarness, "expected scoped harness cluster for acme/beta");
+  const scopedInspectorHtml = renderMonitor(
+    vm,
+    new URLSearchParams(`view=incidents&repo=acme/beta&open=${encodeURIComponent(betaHarness.id)}`),
+  );
+  assert.match(scopedInspectorHtml, /tool timeout in beta/u);
+  assert.doesNotMatch(scopedInspectorHtml, /id="item-inspector-sheet"[^>]*hidden/u);
+
+  const allIncidents = buildIncidentsProjection(vm, { repo: "" });
+  const capRow = allIncidents.active.find((i) => i.id === "worktree:unchecked-cap");
+  assert.ok(capRow, "expected summary row for remaining unchecked worktrees");
+  assert.equal(capRow.title, "2 unchecked local worktrees");
+
+  const localInspectorHtml = renderMonitor(
+    vm,
+    new URLSearchParams("view=incidents&open=worktree:unchecked-cap"),
+  );
+  assert.match(localInspectorHtml, /id="item-inspector-sheet"[^>]*data-item-repo=""/u);
+  assert.doesNotMatch(localInspectorHtml, /repo=local/u);
+  assert.doesNotMatch(localInspectorHtml, /id="workflow-dispatch-root"/u);
+  assert.doesNotMatch(localInspectorHtml, /id="label-picker-trigger"/u);
+
+  const fragAll = renderMonitorFragment(vm, new URLSearchParams("view=incidents"));
+  assert.match(fragAll.html, /data-nav-needs-you="0"/u);
+  assert.match(fragAll.html, /data-nav-incidents="\d+"/u);
+  assert.match(fragAll.html, /data-nav-health-red="false"/u);
+
+  const fragBeta = renderMonitorFragment(vm, new URLSearchParams("view=incidents&repo=acme/beta"));
+  assert.match(fragBeta.html, /data-nav-incidents="1"/u);
 });

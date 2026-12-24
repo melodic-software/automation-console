@@ -52,7 +52,7 @@ function evaluateCapacityTone(vm: Model): {
   return { tone: "ok", isLowTmp };
 }
 
-/** Compute system health strictly from host, collector, API, disk, systemd, and freshness signals. */
+/** Evaluates system health strictly from host, collector, API, disk, systemd, and freshness signals (never repo incidents). */
 export function computeSystemHealth(vm: Model, nowMs?: number): SystemHealthSummary {
   const apiTone = evaluateApiTone(vm);
   const { tone: capTone, isLowTmp } = evaluateCapacityTone(vm);
@@ -61,8 +61,13 @@ export function computeSystemHealth(vm: Model, nowMs?: number): SystemHealthSumm
   const degradedUnits = systemd?.available ? systemd.units.filter((u) => !u.healthy).length : 0;
   const completedIso = vm.snapshot.collector?.completedAt;
   const completedMs = completedIso ? Date.parse(completedIso) : Number.NaN;
+  const generatedMs = Date.parse(vm.generatedAt);
   const refMs =
-    typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.parse(vm.observedAt);
+    typeof nowMs === "number" && Number.isFinite(nowMs)
+      ? nowMs
+      : Number.isFinite(generatedMs)
+        ? generatedMs
+        : Date.parse(vm.observedAt);
   const isStaleFreshness =
     Number.isFinite(completedMs) &&
     Number.isFinite(refMs) &&
@@ -114,7 +119,7 @@ function renderSystemdRow(vm: Model): string {
 }
 
 function renderSystemStatusPopover(vm: Model, q: Query, extras: RenderExtras): string {
-  const health = computeSystemHealth(vm);
+  const health = computeSystemHealth(vm, extras.nowMs);
   const hostId = extras.hostId || "local";
   const budget = vm.snapshot.budget;
   const apiVal =
@@ -156,15 +161,16 @@ function renderNavBadge(hubId: HubId, vm: Model, q: Query): string {
     return count > 0 ? `<span class="nav-count danger">${count}</span>` : "";
   }
   if (hubId === "health-waste") {
-    const hasRedMain = vm.snapshot.mainRedByRepo.some((r) => r.currentlyRed);
+    const hasRedMain = vm.snapshot.mainRedByRepo.some(
+      (r) => r.currentlyRed && (!q.repo || r.repository === q.repo),
+    );
     return hasRedMain ? '<span class="nav-dot danger" aria-hidden="true"></span>' : "";
   }
   return '<span id="nav-count-sessions" class="nav-count accent" hidden>0</span>';
 }
 
-/** Render the calm 220px Left Navigation Rail with 4 operator views and honest rail footer. */
 export function renderLeftRail(vm: Model, q: Query, extras: RenderExtras): string {
-  const health = computeSystemHealth(vm);
+  const health = computeSystemHealth(vm, extras.nowMs);
   const navItems = HUB_REGISTRY.map((hub) => {
     const isCurrent = hub.id === q.hub;
     const current = isCurrent ? ' aria-current="page"' : "";

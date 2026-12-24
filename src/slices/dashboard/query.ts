@@ -11,7 +11,6 @@ import type {
 } from "./registry-types.ts";
 import { ACCENT_IDS } from "./styles/index.ts";
 
-/** Parsed query parameters for rendering monitor views and links. */
 export type Query = MonitorQuery;
 
 interface SubTabEntry {
@@ -64,7 +63,6 @@ const LEGACY_VIEW_MAP: Readonly<Record<string, ResolvedHubRoute>> = Object.freez
   hil: { hub: "sessions", tab: "live" },
 });
 
-/** Primary sub-tabs rendered inside each of the 4 operator use-case views. */
 export const HUB_SUB_TABS: Readonly<Record<HubId, readonly SubTabEntry[]>> = Object.freeze({
   "needs-you": Object.freeze([]),
   incidents: Object.freeze([
@@ -120,14 +118,34 @@ function defaultTabOf(hub: HubId): string {
   return HUB_SUB_TABS[hub][0]?.id ?? "";
 }
 
-/** Standard row pagination page sizes displayed in table controls. */
 export const PAGE_SIZES = Object.freeze(["10", "15", "25", "50"] as const);
 const ACCEPTED_PAGE_SIZES = Object.freeze(["10", "12", "15", "24", "25", "50", "100"] as const);
 const THEMES: readonly ThemeMode[] = Object.freeze(["auto", "dark", "light"]);
 const SIGNALS: readonly SignalMode[] = Object.freeze(["semantic", "monochrome"]);
 const DENSITIES: readonly DensityMode[] = Object.freeze(["compact", "comfortable", "spacious"]);
 const LAYOUTS: readonly LayoutMode[] = Object.freeze(["grid", "grouped"]);
-const SAFE_SORT_RE = /^[a-z0-9_-]{1,32}$/u;
+const VALID_SORT_KEYS = new Set([
+  "priority",
+  "priority-asc",
+  "severity",
+  "severity-asc",
+  "updated-desc",
+  "updated-asc",
+  "repo-asc",
+  "repo-desc",
+  "title-asc",
+  "title-desc",
+  "health",
+  "health-asc",
+  "prs-desc",
+  "prs-asc",
+  "blocked-desc",
+  "blocked-asc",
+  "wip-desc",
+  "wip-asc",
+  "oldest-desc",
+  "oldest-asc",
+]);
 
 const LEGACY_ACCENT_MAP: Readonly<Record<string, AccentId>> = Object.freeze({
   green: "emerald",
@@ -170,7 +188,6 @@ function isTabValidForHub(hub: HubId, tab: string): boolean {
   return HUB_SUB_TABS[hub].some((entry) => entry.id === tab) || EXTRA_VALID_TABS[hub].includes(tab);
 }
 
-/** Resolve any canonical or legacy ?view= and ?tab= combination into one of the 4 hubs. */
 export function resolveHubRoute(
   viewParam: string | null,
   tabParam?: string | null,
@@ -205,7 +222,6 @@ function resolveMappedPref(params: URLSearchParams): {
   };
 }
 
-/** Parse URL search parameters into a sanitized, immutable console query object. */
 export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "auto"): Query {
   const route = resolveHubRoute(params.get("view"), params.get("tab"));
   const pageRaw = Number(params.get("page"));
@@ -220,7 +236,7 @@ export function parseQuery(params: URLSearchParams, fallbackTheme: ThemeMode = "
     q: (params.get("q") ?? "").trim().slice(0, 240),
     filter: params.get("filter") ?? "",
     group: params.get("group") ?? "",
-    sort: SAFE_SORT_RE.test(rawSort) ? rawSort : "",
+    sort: VALID_SORT_KEYS.has(rawSort) ? rawSort : "",
     layout: pick(params.get("layout"), LAYOUTS, DEFAULTS.layout),
     open: params.get("open") ?? "",
     page: Number.isSafeInteger(pageRaw) && pageRaw > 0 ? String(pageRaw) : "1",
@@ -260,18 +276,16 @@ function serializeEntries(q: Query): [string, string][] {
   return out;
 }
 
-function rawUrl(q: Query, patch: Partial<Query> = {}): string {
+export function rawUrl(q: Query, patch: Partial<Query> = {}): string {
   const merged: Query = { ...q, ...patch };
   const qs = new URLSearchParams(serializeEntries(merged)).toString();
   return qs ? `/?${qs}` : "/";
 }
 
-/** Build an HTML-escaped console URL preserving active preferences and applying a patch. */
 export function url(q: Query, patch: Partial<Query> = {}): string {
   return esc(rawUrl(q, patch));
 }
 
-/** Build an unescaped URL targeting a specific hub while clearing view-local filters. */
 export function rawTarget(q: Query, hub: HubId, patch: Partial<Query> = {}): string {
   const tab = patch.tab ?? defaultTabOf(hub);
   return rawUrl(q, {
@@ -289,12 +303,10 @@ export function rawTarget(q: Query, hub: HubId, patch: Partial<Query> = {}): str
   });
 }
 
-/** Build an HTML-escaped URL targeting a specific hub while clearing view-local filters. */
 export function target(q: Query, hub: HubId, patch: Partial<Query> = {}): string {
   return esc(rawTarget(q, hub, patch));
 }
 
-/** Render hidden form inputs preserving active query fields outside the excluded keys. */
 export function hidden(q: Query, exclude: readonly (keyof Query)[]): string {
   const skip = new Set<string>(exclude);
   return serializeEntries(q)

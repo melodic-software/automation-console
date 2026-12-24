@@ -212,6 +212,89 @@ function toggleRowActionMenu(trigger) {
   });
 }
 
+export async function fetchFragment(fragHref, signal) {
+  const res = await fetch(fragHref, {
+    credentials: "same-origin",
+    signal,
+    headers: { Accept: "application/json, text/html" },
+  });
+  if (!res.ok) return { ok: false, status: res.status, fragment: null };
+  const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
+  if (!isJson) return { ok: true, status: res.status, fragment: { html: await res.text() } };
+  const p = (await res.json().catch(() => null)) ?? {};
+  const s = (k) => (typeof p[k] === "string" ? p[k] : "");
+  const fragment = {
+    html: s("html"),
+    title: s("title"),
+    hub: s("hub"),
+    hubLabel: s("hubLabel"),
+    repo: s("repo"),
+    railSummary: s("railSummary"),
+  };
+  return { ok: true, status: res.status, fragment };
+}
+
+export function restoreScrollAndFocus(targetUrl, currentMain, options, openOnly) {
+  if (targetUrl.hash) {
+    const el = byId(targetUrl.hash.slice(1));
+    if (el instanceof HTMLElement) {
+      el.focus({ preventScroll: false });
+      el.scrollIntoView({ block: "nearest" });
+    }
+    return;
+  }
+  if (typeof options.restoreScrollY === "number") window.scrollTo(0, options.restoreScrollY);
+  else if (options.pushState && !openOnly) {
+    window.scrollTo(0, 0);
+    currentMain.focus({ preventScroll: true });
+  }
+}
+
+export function isOnlyOpenChanged(prevUrl, targetUrl) {
+  if (!prevUrl || prevUrl.pathname !== targetUrl.pathname) return false;
+  const a = new URLSearchParams(prevUrl.search);
+  const b = new URLSearchParams(targetUrl.search);
+  const changed = (a.get("open") ?? "") !== (b.get("open") ?? "");
+  a.delete("open");
+  b.delete("open");
+  a.sort();
+  b.sort();
+  return changed && a.toString() === b.toString();
+}
+
+function syncBadgeCount(hubId, countRaw, tone) {
+  const link = document.querySelector(`#topics a[data-hub="${hubId}"]`);
+  if (!(link instanceof HTMLElement) || countRaw === undefined) return;
+  const count = Number(countRaw);
+  const existing = link.querySelector(".nav-count");
+  if (!Number.isFinite(count) || count <= 0) {
+    existing?.remove();
+    return;
+  }
+  const el = existing ?? document.createElement("span");
+  el.className = `nav-count ${tone}`;
+  el.textContent = String(count);
+  if (!existing) link.appendChild(el);
+}
+
+export function syncRailBadges(source) {
+  if (!(source instanceof HTMLElement)) return;
+  syncBadgeCount("needs-you", source.dataset.navNeedsYou, "warn");
+  syncBadgeCount("incidents", source.dataset.navIncidents, "danger");
+  const healthRed = source.dataset.navHealthRed;
+  const healthLink = document.querySelector('#topics a[data-hub="health-waste"]');
+  if (!(healthLink instanceof HTMLElement) || healthRed === undefined) return;
+  const dot = healthLink.querySelector(".nav-dot");
+  if (healthRed === "true" && !dot) {
+    const span = document.createElement("span");
+    span.className = "nav-dot danger";
+    span.setAttribute("aria-hidden", "true");
+    healthLink.appendChild(span);
+  } else if (healthRed !== "true" && dot) {
+    dot.remove();
+  }
+}
+
 export function initShortcuts(hooks = {}) {
   rowMenuHooks = hooks;
   if (initialized) return;

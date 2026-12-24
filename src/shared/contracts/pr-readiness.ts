@@ -144,6 +144,7 @@ function blockedVerdict(
     tier,
     reasons: Object.freeze([...reasons]),
     hadPreviousPassingCi: pr.hadPreviousPassingCi,
+    ...(pr.isDraft ? { isDraft: true as const } : {}),
   });
 }
 
@@ -205,6 +206,7 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
       headSha: pr.headSha,
       pendingChecks: Object.freeze(pendingChecks),
       ownerGatePending,
+      ...(pr.isDraft ? { isDraft: true as const } : {}),
     });
   }
 

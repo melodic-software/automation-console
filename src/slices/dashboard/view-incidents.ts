@@ -12,7 +12,7 @@ import {
   type IncidentItem,
   type IncidentsProjectionView,
 } from "./incidents-model.ts";
-import { hidden, PAGE_SIZES, type Query, target, url } from "./query.ts";
+import { hidden, PAGE_SIZES, type Query, rawUrl, target, url } from "./query.ts";
 import { renderListing } from "./records.ts";
 import type { RenderExtras } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
@@ -114,7 +114,9 @@ function renderSummaryCards(q: Query, proj: IncidentsProjectionView, facet: stri
 
 function renderIncidentRow(q: Query, item: IncidentItem): string {
   const selected = q.open === item.id;
-  const openHref = url(q, { open: selected ? "" : item.id });
+  const openPatch = { open: selected ? "" : item.id };
+  const openHref = url(q, openPatch);
+  const rawOpenHref = rawUrl(q, openPatch);
   const repoHtml = item.repository
     ? `<a class="repo-badge" href="${url(q, { repo: item.repository, page: "1", open: "" })}" title="Filter to ${esc(item.repository)}">${esc(item.shortRepo)}</a>`
     : `<span class="repo-badge">${esc(item.shortRepo)}</span>`;
@@ -123,15 +125,15 @@ function renderIncidentRow(q: Query, item: IncidentItem): string {
     itemId: item.id,
     kind: "item",
     title: item.title,
-    repository: item.repository || item.shortRepo,
+    repository: item.repository,
     shortRepo: item.shortRepo,
     refLabel: item.number ? `${item.repository}#${item.number}` : item.repository || item.title,
-    inspectHref: openHref,
+    inspectHref: rawOpenHref,
     externalUrl: item.url,
     runId: item.runId,
   });
 
-  return `<tr${selected ? ' class="chosen" aria-selected="true"' : ' aria-selected="false"'} data-row-expand-href="${openHref}">
+  return `<tr${selected ? ' class="chosen" aria-selected="true"' : ' aria-selected="false"'} data-row-id="${esc(item.id)}" data-row-expand-href="${openHref}">
     <th scope="row" class="repo-cell"><div class="repo-cell-inner">${repoHtml}${numTag}</div></th>
     <td class="item-cell" data-label="Incident"><a class="item-title-link" href="${openHref}">${esc(item.title)}</a></td>
     <td class="signal-cell" data-label="Failure & root cause">
@@ -152,14 +154,18 @@ function renderIncidentToolbar(q: Query, proj: IncidentsProjectionView, facet: s
     return `<a class="facet-btn" href="${href}" aria-current="${facet === key ? "true" : "false"}">${esc(label)} <span class="tab-count">${count}</span></a>`;
   };
   const sortChoices: readonly (readonly [string, string])[] = [
-    ["", "Sort: Blast radius"],
+    ["", "Sort: Blast radius (highest)"],
+    ["severity-asc", "Sort: Blast radius (lowest)"],
     ["updated-desc", "Sort: Newest updated"],
     ["updated-asc", "Sort: Oldest updated"],
     ["repo-asc", "Sort: Repository (A-Z)"],
+    ["repo-desc", "Sort: Repository (Z-A)"],
     ["title-asc", "Sort: Title (A-Z)"],
+    ["title-desc", "Sort: Title (Z-A)"],
   ];
+  const selectedSort = q.sort === "severity" ? "" : q.sort;
   const sortOpts = sortChoices
-    .map(([v, l]) => `<option value="${v}"${q.sort === v ? " selected" : ""}>${l}</option>`)
+    .map(([v, l]) => `<option value="${v}"${selectedSort === v ? " selected" : ""}>${l}</option>`)
     .join("");
   const sizeOpts = PAGE_SIZES.map(
     (sz) => `<option value="${sz}"${q.size === sz ? " selected" : ""}>${sz} / page</option>`,
@@ -241,7 +247,6 @@ function renderActiveIncidentsTab(vm: Model, q: Query): string {
   return `${renderSummaryCards(q, proj, facet)}${renderIncidentToolbar(q, proj, facet)}${body}`;
 }
 
-/** Render the Incidents view and its legacy PR, alert, slow-check, and main-branch tabs. */
 export function renderIncidentsView(vm: Model, q: Query, extras: RenderExtras = {}): string {
   const activeTab = q.tab || "active";
   const proj = buildIncidentsProjection(vm, q);

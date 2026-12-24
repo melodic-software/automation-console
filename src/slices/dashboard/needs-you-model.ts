@@ -11,7 +11,6 @@ import { sanitizeExternalHref } from "./section-renderers.ts";
 type NeedsYouCategory = "decision" | "review-response" | "ready-approval" | "drafts";
 type Verdict = RepoFleetStatus["verdicts"][number];
 
-/** Projected item waiting on operator review, decision, or approval. */
 export interface NeedsYouItem {
   readonly id: string;
   readonly entityKind: "pr" | "issue";
@@ -38,7 +37,6 @@ export interface NeedsYouItem {
   readonly runId?: string | undefined;
 }
 
-/** Full projection backing the Needs You view and Signal coverage popover. */
 export interface NeedsYouProjectionView {
   readonly actionable: readonly NeedsYouItem[];
   readonly drafts: readonly NeedsYouItem[];
@@ -70,11 +68,12 @@ function buildGithubUrl(
 }
 
 function isDraftVerdict(v: Verdict): boolean {
+  if (v.status === "READY") return false;
+  if (typeof v.isDraft === "boolean") return v.isDraft;
   if (v.status !== "BLOCKED") return false;
   return v.tier.toLowerCase().includes("draft") || v.reasons.some((r) => /\bdraft\b/iu.test(r));
 }
 
-/** Snapshots without draft metadata fall back to the verdict text. */
 function isDraftPr(v: Verdict, draftNumbers: ReadonlySet<number> | undefined): boolean {
   return draftNumbers?.has(v.number) ?? isDraftVerdict(v);
 }
@@ -84,6 +83,15 @@ function classifyGateOrDraft(
   sig: PrSignalMetadata | undefined,
   draft: boolean,
 ): ClassifiedSignal | null {
+  if (draft) {
+    return {
+      category: "drafts",
+      priorityRank: 4,
+      label: "Draft",
+      tone: "neutral",
+      reason: "Work in progress",
+    };
+  }
   const gateLabels = sig?.humanGateLabels ?? [];
   if (gateLabels.length > 0) {
     return {
@@ -92,15 +100,6 @@ function classifyGateOrDraft(
       label: "Human gate",
       tone: "warn",
       reason: `Label: ${gateLabels.join(", ")}`,
-    };
-  }
-  if (draft) {
-    return {
-      category: "drafts",
-      priorityRank: 4,
-      label: "Draft",
-      tone: "neutral",
-      reason: "Work in progress",
     };
   }
   if (v.status === "WAITING" && v.ownerGatePending) {
@@ -324,7 +323,6 @@ function buildIssueNeedsYouItems(vm: Model, repo: RepoFleetStatus): NeedsYouItem
   });
 }
 
-/** Build the complete Needs You projection for the current scope. */
 export function buildNeedsYouProjection(vm: Model, q: Pick<Query, "repo">): NeedsYouProjectionView {
   const scopedRepos = vm.snapshot.status.repositories.filter((r) => inScope(q, r.repository));
   const runIds = indexPrRunIds(vm);
@@ -356,7 +354,6 @@ export function buildNeedsYouProjection(vm: Model, q: Pick<Query, "repo">): Need
   };
 }
 
-/** Count actionable Needs You items (excluding Draft PRs) for the Left-Rail badge. */
 export function countNeedsYouActionable(vm: Model, repoFilter = ""): number {
   return buildNeedsYouProjection(vm, { repo: repoFilter }).counts.actionable;
 }

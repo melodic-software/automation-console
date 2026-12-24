@@ -7,6 +7,12 @@ import {
   setHidden,
   setMobileNavOpen,
 } from "./overlays.js";
+import {
+  fetchFragment,
+  isOnlyOpenChanged,
+  restoreScrollAndFocus,
+  syncRailBadges,
+} from "./shortcuts.js";
 
 const PREFETCH_LIMIT = 8;
 const SPA_HREF_RE = /^\/(?:\?|trends\.html(?:\?|$)|$)/u;
@@ -38,11 +44,12 @@ function renderProgress(visible) {
   if (!visible) setHidden("nav-progress", true);
 }
 
-function updateTopbarAndNav(activeHub, explicitLabel, railSummary) {
+function updateTopbarAndNav(activeHub, explicitLabel, railSummary, source) {
   for (const link of document.querySelectorAll("#topics a[data-hub]")) {
     if (link.getAttribute("data-hub") === activeHub) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  syncRailBadges(source);
   const nav = document.querySelector(`#topics a[data-hub="${CSS.escape(activeHub)}"]`);
   const navText =
     nav instanceof HTMLElement
@@ -113,21 +120,19 @@ function startMainTransition(commit) {
     });
 }
 
-function restoreScrollAndFocus(targetUrl, currentMain, options) {
-  if (targetUrl.hash) {
-    const el = byId(targetUrl.hash.slice(1));
-    if (el instanceof HTMLElement) {
-      el.focus({ preventScroll: false });
-      el.scrollIntoView({ block: "nearest" });
-    }
-    return;
+function collectPrevMetrics(root) {
+  const prevMetrics = new Map();
+  for (const el of root.querySelectorAll(".kpi-tile-val")) {
+    const k = metricKey(el);
+    if (k) prevMetrics.set(k, el.textContent?.trim() ?? "");
   }
-  if (typeof options.restoreScrollY === "number") {
-    window.scrollTo(0, options.restoreScrollY);
-  } else if (options.pushState) {
-    window.scrollTo(0, 0);
-    currentMain.focus({ preventScroll: true });
-  }
+  return prevMetrics;
+}
+
+function pushSwapHistory(prevHref, targetUrl, openOnly) {
+  const y = window.scrollY;
+  window.history.replaceState({ ...(window.history.state ?? {}), scrollY: y }, "", prevHref);
+  window.history.pushState({ href: targetUrl.href, scrollY: openOnly ? y : 0 }, "", targetUrl.href);
 }
 
 function applyMainSwap(fragment, targetUrl, options) {
@@ -135,37 +140,35 @@ function applyMainSwap(fragment, targetUrl, options) {
   const source = parsedDoc.querySelector("#main") ?? parsedDoc.body;
   const currentMain = byId("main");
   if (!source || !currentMain) return false;
+  const badgeSource = parsedDoc.querySelector("#nav-badge-data") ?? source;
+  const loc = window.location;
+  const curHref = loc.href ?? `${loc.origin ?? ""}${loc.pathname ?? "/"}${loc.search ?? ""}`;
+  const prevUrl = resolveSafeSameOriginUrl(curHref);
   const search = new URLSearchParams(targetUrl.search);
+  const navCtx = {
+    prevOpen: prevUrl?.searchParams.get("open") ?? "",
+    nextOpen: search.get("open") ?? "",
+    openOnly: isOnlyOpenChanged(prevUrl, targetUrl),
+  };
   const fallbackHub =
     targetUrl.pathname === "/trends.html" ? "health-waste" : (search.get("view") ?? "needs-you");
   const activeHub = fragment.hub || fallbackHub;
   const activeRepo = fragment.repo || (search.get("repo") ?? "");
-  const prevMetrics = new Map();
-  for (const el of currentMain.querySelectorAll(".kpi-tile-val")) {
-    const k = metricKey(el);
-    if (k) prevMetrics.set(k, el.textContent?.trim() ?? "");
-  }
+  const prevMetrics = collectPrevMetrics(currentMain);
 
   startMainTransition(() => {
     adoptChildren(currentMain, source);
     const resolvedTitle = fragment.title || parsedDoc.title;
     if (resolvedTitle) document.title = resolvedTitle;
-    if (options.pushState) {
-      window.history.replaceState(
-        { ...(window.history.state ?? {}), scrollY: window.scrollY },
-        "",
-        window.location.href,
-      );
-      window.history.pushState({ href: targetUrl.href, scrollY: 0 }, "", targetUrl.href);
-    }
-    updateTopbarAndNav(activeHub, fragment.hubLabel, fragment.railSummary);
+    if (options.pushState) pushSwapHistory(prevUrl?.href ?? curHref, targetUrl, navCtx.openOnly);
+    updateTopbarAndNav(activeHub, fragment.hubLabel, fragment.railSummary, badgeSource);
     syncScopeControls(activeRepo);
     closeAllPopovers();
     setMobileNavOpen(false);
     setHidden("snapshot-stale-pill", true);
     applyCounterPunch(currentMain, prevMetrics);
-    restoreScrollAndFocus(targetUrl, currentMain, options);
-    swapCallback?.(currentMain, parsedDoc);
+    restoreScrollAndFocus(targetUrl, currentMain, options, navCtx.openOnly);
+    swapCallback?.(currentMain, parsedDoc, navCtx);
     window.dispatchEvent(
       new CustomEvent("ac:fragment-swapped", {
         detail: { hub: activeHub, repo: activeRepo, url: targetUrl.href },
@@ -175,35 +178,13 @@ function applyMainSwap(fragment, targetUrl, options) {
   return true;
 }
 
-async function fetchFragment(fragHref, signal) {
-  const res = await fetch(fragHref, {
-    credentials: "same-origin",
-    signal,
-    headers: { Accept: "application/json, text/html" },
-  });
-  if (!res.ok) return { ok: false, status: res.status, fragment: null };
-  const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
-  if (!isJson) {
-    return { ok: true, status: res.status, fragment: { html: await res.text() } };
-  }
-  const p = (await res.json().catch(() => null)) ?? {};
-  const s = (k) => (typeof p[k] === "string" ? p[k] : "");
-  const fragment = {
-    html: s("html"),
-    title: s("title"),
-    hub: s("hub"),
-    hubLabel: s("hubLabel"),
-    repo: s("repo"),
-    railSummary: s("railSummary"),
-  };
-  return { ok: true, status: res.status, fragment };
-}
-
 function resolveSafeSameOriginUrl(rawHref) {
   try {
     const u = new URL(rawHref, window.location.origin);
-    const okProto = u.protocol === "http:" || u.protocol === "https:";
-    return okProto && u.origin === window.location.origin ? u : null;
+    return (u.protocol === "http:" || u.protocol === "https:") &&
+      u.origin === window.location.origin
+      ? u
+      : null;
   } catch {
     return null;
   }
@@ -212,9 +193,8 @@ function resolveSafeSameOriginUrl(rawHref) {
 function buildFragmentUrl(targetUrl) {
   const frag = new URL("/api/fragment", window.location.origin);
   frag.search = targetUrl.search;
-  if (targetUrl.pathname === "/trends.html" && !frag.searchParams.has("view")) {
+  if (targetUrl.pathname === "/trends.html" && !frag.searchParams.has("view"))
     frag.searchParams.set("view", "delivery");
-  }
   return frag;
 }
 
@@ -247,22 +227,23 @@ function showNavigationErrorToast(message, retryHref) {
   });
 }
 
-async function fetchAndApplyFragment(fragHref, targetUrl, controller, navOpts) {
-  const result = await fetchFragment(fragHref, controller.signal);
-  if (controller.signal.aborted || activeController !== controller) return;
-  renderProgress(false);
-  if (!result.ok) {
-    return showNavigationErrorToast(
-      `Could not load view (HTTP ${result.status}). Staying on current view.`,
-      targetUrl.href,
-    );
-  }
-  if (!result.fragment?.html || !applyMainSwap(result.fragment, targetUrl, navOpts)) {
-    showNavigationErrorToast(
-      "Could not render updated view. Staying on current view.",
-      targetUrl.href,
-    );
-  }
+function fetchAndApplyFragment(fragHref, targetUrl, controller, navOpts) {
+  return fetchFragment(fragHref, controller.signal).then((result) => {
+    if (controller.signal.aborted || activeController !== controller) return;
+    renderProgress(false);
+    if (!result.ok) {
+      return showNavigationErrorToast(
+        `Could not load view (HTTP ${result.status}). Staying on current view.`,
+        targetUrl.href,
+      );
+    }
+    if (!result.fragment?.html || !applyMainSwap(result.fragment, targetUrl, navOpts)) {
+      showNavigationErrorToast(
+        "Could not render updated view. Staying on current view.",
+        targetUrl.href,
+      );
+    }
+  });
 }
 
 export async function navigateTo(rawHref, options = {}) {
@@ -378,13 +359,14 @@ export function initNavigation(onSwap, hooks = {}) {
     true,
   );
   document.addEventListener("change", (ev) => {
-    if (ev.target instanceof HTMLSelectElement && ev.target.hasAttribute("data-scope-select")) {
+    if (ev.target instanceof HTMLSelectElement && ev.target.hasAttribute("data-scope-select"))
       updateRepoScopeUrl(ev.target.value);
-    }
   });
   window.addEventListener("popstate", (ev) => {
-    const y = typeof ev.state?.scrollY === "number" ? ev.state.scrollY : 0;
-    void navigateTo(window.location.href, { pushState: false, restoreScrollY: y });
+    void navigateTo(window.location.href, {
+      pushState: false,
+      restoreScrollY: typeof ev.state?.scrollY === "number" ? ev.state.scrollY : 0,
+    });
   });
   window.addEventListener("ac:navigate", (ev) => {
     const href = ev instanceof CustomEvent ? ev.detail?.href : "";

@@ -277,6 +277,36 @@ function startColdStartWatcher() {
   }, 2000);
 }
 
+function focusAfterInspectorSwap(mainEl, adopted, navCtx) {
+  if (!navCtx) return;
+  if (navCtx.nextOpen && !adopted.hidden && navCtx.nextOpen !== navCtx.prevOpen) {
+    const target = adopted.querySelector("#item-inspector-close") ?? adopted;
+    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    return;
+  }
+  if (navCtx.prevOpen && !navCtx.nextOpen) {
+    const rowLink = mainEl.querySelector(
+      `tr[data-row-id="${CSS.escape(navCtx.prevOpen)}"] .item-title-link`,
+    );
+    if (rowLink instanceof HTMLElement) rowLink.focus({ preventScroll: true });
+  }
+}
+
+function syncInspectorOnSwap(mainEl, parsedDoc, navCtx) {
+  const nextSheet = parsedDoc?.querySelector("#item-inspector-sheet");
+  const curSheet = document.getElementById("item-inspector-sheet");
+  const split = document.querySelector(".workspace-split");
+  if (nextSheet instanceof HTMLElement && curSheet instanceof HTMLElement) {
+    const adopted = document.adoptNode(nextSheet);
+    curSheet.replaceWith(adopted);
+    split?.classList.toggle("inspector-open", !adopted.hidden);
+    focusAfterInspectorSwap(mainEl, adopted, navCtx);
+  } else if (curSheet instanceof HTMLElement) {
+    curSheet.hidden = true;
+    split?.classList.remove("inspector-open");
+  }
+}
+
 export function bootConsole() {
   initOverlays();
   initPrefs({ showToast });
@@ -302,17 +332,8 @@ export function bootConsole() {
   });
 
   initNavigation(
-    (mainEl, parsedDoc) => {
-      const nextSheet = parsedDoc?.querySelector("#item-inspector-sheet");
-      const curSheet = document.getElementById("item-inspector-sheet");
-      const split = document.querySelector(".workspace-split");
-      if (nextSheet instanceof HTMLElement && curSheet instanceof HTMLElement) {
-        curSheet.replaceWith(document.adoptNode(nextSheet));
-        split?.classList.toggle("inspector-open", !nextSheet.hidden);
-      } else if (curSheet instanceof HTMLElement) {
-        curSheet.hidden = true;
-        split?.classList.remove("inspector-open");
-      }
+    (mainEl, parsedDoc, navCtx) => {
+      syncInspectorOnSwap(mainEl, parsedDoc, navCtx);
       formatRelativeTimes(mainEl);
       applyOverviewWidgetPrefs(mainEl);
       hydrateSparklines(mainEl);

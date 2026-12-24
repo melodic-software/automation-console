@@ -1,6 +1,8 @@
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { shortName, sortedRepositoryNames } from "./evidence.ts";
+import { countActiveIncidents } from "./incidents-model.ts";
 import { renderInspectorSheet } from "./inspector-sheet.ts";
+import { countNeedsYouActionable } from "./needs-you-model.ts";
 import { parseQuery, type Query, target } from "./query.ts";
 import { findHubDefinition } from "./registries.ts";
 import type { RenderExtras } from "./registry-types.ts";
@@ -90,7 +92,13 @@ export function renderMonitorFragment(
   const repos = sortedRepositoryNames(vm);
   const { hub, title, mainHtml } = renderMainContent(vm, q, repos, extras);
   const inspectorHtml = renderInspectorSheet(vm, q);
-  const html = `<!doctype html><html lang="en"><head><title>${esc(title)}</title></head><body><main id="main" tabindex="-1">${mainHtml}</main>${inspectorHtml}</body></html>`;
+  const nyCount = countNeedsYouActionable(vm, q.repo);
+  const incCount = countActiveIncidents(vm, q.repo);
+  const healthRed = vm.snapshot.mainRedByRepo.some(
+    (r) => r.currentlyRed && (!q.repo || r.repository === q.repo),
+  );
+  const navData = `<div id="nav-badge-data" hidden data-nav-needs-you="${nyCount}" data-nav-incidents="${incCount}" data-nav-health-red="${healthRed ? "true" : "false"}"></div>`;
+  const html = `<!doctype html><html lang="en"><head><title>${esc(title)}</title></head><body><main id="main" tabindex="-1">${mainHtml}</main>${inspectorHtml}${navData}</body></html>`;
   return Object.freeze({ html, title, hub: hub.id, repo: q.repo });
 }
 

@@ -1,25 +1,17 @@
-/** Canonical operator use-case views in the Left Navigation Rail. */
 export type HubId = "needs-you" | "incidents" | "health-waste" | "sessions";
 
-/** Supported console accent palettes. */
 export type AccentId = "emerald" | "cyan" | "violet" | "amber" | "slate";
 
-/** Supported console color themes. */
 export type ThemeMode = "auto" | "dark" | "light";
 
-/** Supported signal color rendering modes. */
 export type SignalMode = "semantic" | "monochrome";
 
-/** Supported row and spacing density modes. */
 export type DensityMode = "compact" | "comfortable" | "spacious";
 
-/** Supported list layout modes for operator queues. */
 export type LayoutMode = "grid" | "grouped";
 
-/** Semantic status tone used across badges, pills, and charts. */
 export type ToneKind = "ok" | "warn" | "danger" | "info" | "neutral";
 
-/** Accent palette token descriptor for CSS emission and contrast verification. */
 export interface DesignTokens {
   readonly accent: AccentId;
   readonly label: string;
@@ -40,7 +32,6 @@ export interface DesignTokens {
   readonly darkInkHex: string;
 }
 
-/** Surface color hex palette for contrast verification. */
 export interface SurfaceHexPalette {
   readonly bg: string;
   readonly surface: string;
@@ -54,7 +45,6 @@ export interface SurfaceHexPalette {
   readonly textMuted: string;
 }
 
-/** Semantic signal color hex palette for contrast verification. */
 export interface SignalHexPalette {
   readonly ok: string;
   readonly okBg: string;
@@ -68,13 +58,11 @@ export interface SignalHexPalette {
   readonly neutralBg: string;
 }
 
-/** Structured badge cell for tabular listings. */
 export interface BadgeCell {
   readonly text: string | number;
   readonly tone: ToneKind;
 }
 
-/** Parsed URL query state for the monitor console. */
 export interface MonitorQuery {
   readonly hub: HubId;
   readonly tab: string;
@@ -103,7 +91,6 @@ interface BuildInfoSummary {
   readonly stale: boolean;
 }
 
-/** Runtime server options passed into the pure dashboard HTML renderer. */
 export interface RenderExtras {
   readonly liveConsole?: boolean | undefined;
   readonly hilEnabled?: boolean | undefined;
@@ -112,10 +99,10 @@ export interface RenderExtras {
   readonly csrfToken?: string | undefined;
   readonly fragmentOnly?: boolean | undefined;
   readonly stylesheetHref?: string | undefined;
+  readonly nowMs?: number | undefined;
   readonly build?: BuildInfoSummary | undefined;
 }
 
-/** Single-SSOT descriptor for a primary Left-Rail navigation hub. */
 export interface HubDefinition<TViewModel = unknown> {
   readonly id: HubId;
   readonly label: string;
@@ -126,7 +113,6 @@ export interface HubDefinition<TViewModel = unknown> {
   readonly render: (vm: TViewModel, q: MonitorQuery, extras: RenderExtras) => string;
 }
 
-/** Quick-filter preset descriptor for listings. */
 export interface FilterPresetDefinition {
   readonly id: string;
   readonly hub: HubId;

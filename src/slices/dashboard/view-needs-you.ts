@@ -13,7 +13,7 @@ import {
   type NeedsYouItem,
   type NeedsYouProjectionView,
 } from "./needs-you-model.ts";
-import { hidden, PAGE_SIZES, type Query, target, url } from "./query.ts";
+import { hidden, PAGE_SIZES, type Query, rawUrl, target, url } from "./query.ts";
 import { escapeHtml as esc, renderDodCard } from "./section-renderers.ts";
 import { renderBadge, renderRowActionsCell, renderSortableTh } from "./ui-primitives.ts";
 
@@ -109,7 +109,9 @@ function renderSummaryCards(q: Query, proj: NeedsYouProjectionView, facet: strin
 
 function renderItemRow(q: Query, item: NeedsYouItem): string {
   const selected = q.open === item.id;
-  const openHref = url(q, { open: selected ? "" : item.id });
+  const openPatch = { open: selected ? "" : item.id };
+  const openHref = url(q, openPatch);
+  const rawOpenHref = rawUrl(q, openPatch);
   const repoHref = url(q, { repo: item.repository, page: "1", open: "" });
   const chips = item.labels
     .slice(0, 4)
@@ -127,12 +129,12 @@ function renderItemRow(q: Query, item: NeedsYouItem): string {
     repository: item.repository,
     shortRepo: item.shortRepo,
     refLabel: `${item.repository}#${item.number}`,
-    inspectHref: openHref,
+    inspectHref: rawOpenHref,
     externalUrl: item.url,
     runId: item.runId,
   });
 
-  return `<tr${selected ? ' class="chosen" aria-selected="true"' : ' aria-selected="false"'} data-row-expand-href="${openHref}"${prAttrs}>
+  return `<tr${selected ? ' class="chosen" aria-selected="true"' : ' aria-selected="false"'} data-row-id="${esc(item.id)}" data-row-expand-href="${openHref}"${prAttrs}>
     <th scope="row" class="repo-cell">
       <div class="repo-cell-inner">
         <a class="repo-badge" href="${repoHref}" title="Filter to ${esc(item.repository)}">${esc(item.shortRepo)}</a>
@@ -176,19 +178,27 @@ function renderGridTable(
   </div>`;
 }
 
-function renderGroupedTables(q: Query, items: readonly NeedsYouItem[], activeSort: string): string {
-  const candidates: readonly (readonly [string, readonly NeedsYouItem[]])[] = [
-    ["Decisions & human gates", items.filter((i) => i.category === "decision")],
-    ["Review requests & threads", items.filter((i) => i.category === "review-response")],
-    ["Ready to approve & merge", items.filter((i) => i.category === "ready-approval")],
-    ["Draft pull requests", items.filter((i) => i.category === "drafts")],
+function renderGroupedTables(
+  q: Query,
+  items: readonly NeedsYouItem[],
+  allFiltered: readonly NeedsYouItem[],
+  activeSort: string,
+): string {
+  const groups: readonly (readonly [NeedsYouItem["category"], string])[] = [
+    ["decision", "Decisions & human gates"],
+    ["review-response", "Review requests & threads"],
+    ["ready-approval", "Ready to approve & merge"],
+    ["drafts", "Draft pull requests"],
   ];
-  return candidates
-    .filter(([, list]) => list.length > 0)
-    .map(
-      ([heading, list]) =>
-        `<section class="stack-sm"><h2 class="group-title">${esc(heading)} (${list.length})</h2>${renderGridTable(q, list, heading, activeSort)}</section>`,
-    )
+  return groups
+    .map(([category, heading]) => {
+      const list = items.filter((i) => i.category === category);
+      if (list.length === 0) return "";
+      const total = allFiltered.filter((i) => i.category === category).length;
+      const countLabel = list.length < total ? `${list.length} of ${total}` : `${total}`;
+      return `<section class="stack-sm"><h2 class="group-title">${esc(heading)} (${countLabel})</h2>${renderGridTable(q, list, heading, activeSort)}</section>`;
+    })
+    .filter(Boolean)
     .join("");
 }
 
@@ -214,16 +224,20 @@ function renderToolbar(q: Query, proj: NeedsYouProjectionView, facet: string): s
     return `<a class="facet-btn" href="${href}" aria-current="${active ? "true" : "false"}">${esc(label)} <span class="tab-count">${count}</span></a>`;
   };
   const sortChoices: readonly (readonly [string, string])[] = [
-    ["", "Sort: Priority"],
+    ["", "Sort: Priority (highest)"],
+    ["priority-asc", "Sort: Priority (lowest)"],
     ["updated-desc", "Sort: Newest updated"],
     ["updated-asc", "Sort: Oldest updated"],
     ["repo-asc", "Sort: Repository (A-Z)"],
+    ["repo-desc", "Sort: Repository (Z-A)"],
     ["title-asc", "Sort: Title (A-Z)"],
+    ["title-desc", "Sort: Title (Z-A)"],
   ];
+  const selectedSort = q.sort === "priority" ? "" : q.sort;
   const sortOpts = sortChoices
     .map(
       ([val, label]) =>
-        `<option value="${val}"${q.sort === val ? " selected" : ""}>${label}</option>`,
+        `<option value="${val}"${selectedSort === val ? " selected" : ""}>${label}</option>`,
     )
     .join("");
   const sizeOpts = PAGE_SIZES.map(
@@ -310,7 +324,6 @@ function renderColdStartState(vm: Model, q: Query): string {
     ${renderVerificationSummaryDisclosure(vm, q)}`;
 }
 
-/** Render the Needs You default operator landing view. */
 export function renderNeedsYouView(vm: Model, q: Query): string {
   if (vm.snapshot.status.repositories.length === 0) {
     return renderColdStartState(vm, q);
@@ -336,11 +349,12 @@ export function renderNeedsYouView(vm: Model, q: Query): string {
       ? q.q || facet !== "actionable"
         ? `<div class="empty-state stack-sm"><h2>No items match the current filters.</h2><p class="muted">Reset search or category filters to view all items waiting on you.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "needs-you")}">Reset filters</a></div></div>`
         : `<div class="empty-state stack-sm"><h2>Nothing waiting on you right now.</h2><p class="muted">All monitored pull requests and issues are moving cleanly. Check Incidents, Health &amp; Waste, or start a terminal session.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "sessions")}">Open Sessions</a><a class="btn btn-secondary btn-sm" href="${target(q, "health-waste")}">View Health &amp; Waste</a></div></div>`
-      : `${q.layout === "grouped" ? renderGroupedTables(q, slice, activeSort) : renderGridTable(q, slice, "Needs You queue", activeSort)}${renderPager(q, filtered.length, page, size)}`;
+      : `${q.layout === "grouped" ? renderGroupedTables(q, slice, filtered, activeSort) : renderGridTable(q, slice, "Needs You queue", activeSort)}${renderPager(q, filtered.length, page, size)}`;
 
+  const sortedDrafts = [...proj.drafts].sort((a, b) => compareNeedsYou(a, b, activeSort));
   const draftsDisclosure =
-    facet !== "drafts" && proj.drafts.length > 0
-      ? `<details class="calm-details"><summary><span>Draft pull requests (${proj.drafts.length})</span><span class="muted">Not counted as blockers</span></summary><div class="details-body">${renderGridTable(q, proj.drafts, "Draft pull requests", activeSort)}</div></details>`
+    facet !== "drafts" && sortedDrafts.length > 0
+      ? `<details class="calm-details"><summary><span>Draft pull requests (${sortedDrafts.length})</span><span class="muted">Not counted as blockers</span></summary><div class="details-body">${renderGridTable(q, sortedDrafts, "Draft pull requests", activeSort)}</div></details>`
       : "";
 
   const observed = renderTimeTag(vm.observedAt, "Not recorded");

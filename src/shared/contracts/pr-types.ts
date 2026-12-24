@@ -69,6 +69,7 @@ export interface BlockedPr {
   readonly tier: BlockerTier;
   readonly reasons: readonly string[];
   readonly hadPreviousPassingCi: boolean;
+  readonly isDraft?: boolean | undefined;
 }
 
 interface WaitingPr {
@@ -78,6 +79,7 @@ interface WaitingPr {
   readonly headSha: string;
   readonly pendingChecks: readonly string[];
   readonly ownerGatePending: boolean;
+  readonly isDraft?: boolean | undefined;
 }
 
 export type PrVerdict = ReadyPr | BlockedPr | WaitingPr;

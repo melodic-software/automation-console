@@ -8,12 +8,10 @@ import { badge, type Listing, rawCell, renderListing } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 import { resolveLifecycleStageId } from "./stage-taxonomy.ts";
 
-/** Render a compact repository cell for listings. */
 export function repoCell(vm: Model, repo: string) {
   return rawCell(`<span class="repo-cell">${esc(shortName(vm, repo))}</span>`, repo);
 }
 
-/** Render a link that scopes the console to a single repository. */
 export function focusLink(q: Query, repo: string): string {
   return q.repo ? "" : `<a href="${target(q, "needs-you", { repo })}">Focus repository</a>`;
 }
@@ -33,7 +31,6 @@ function configType(c: RepoConventionSummary): string {
   return "Other stages";
 }
 
-/** Format a repository's ready issue count, guarding against stale or incomplete reads. */
 export function issueCount(r: RepoFleetStatus): string | number {
   if (r.stale) return `${r.openReadyIssues} (stale)`;
   if (r.gaps?.some((g) => g.source === "Issues")) {
@@ -141,7 +138,6 @@ function configuration(vm: Model, q: Query): Listing {
   };
 }
 
-/** Render repository configuration coverage content inside Health & Waste. */
 export function renderConfigContent(vm: Model, q: Query): string {
   return `${renderConfigCoverageViz(vm, q)}${renderListing(q, configuration(vm, q))}`;
 }

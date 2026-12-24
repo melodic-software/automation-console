@@ -214,7 +214,6 @@ interface ShellDocumentInput {
   readonly extras: RenderExtras;
 }
 
-/** Render the full Left-Rail 4-view HTML shell document. */
 export function renderShellDocument(input: ShellDocumentInput): string {
   const { vm, q, hub, repos, title, mainHtml, extras } = input;
   const initializing = isCollectorInitializing(vm.snapshot.collector);
