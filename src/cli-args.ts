@@ -1,10 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { compactObject, parseBoundedInt } from "./shared/guards.ts";
+import {
+  compactObject,
+  describeBrokenJsonWithoutSource,
+  parseBoundedInt,
+} from "./shared/guards.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import { PACKAGE_VERSION } from "./shared/version.ts";
-import { describeBrokenJsonWithoutSource } from "./slices/daemon/repo-config-provider.ts";
 
 export const VERSION = PACKAGE_VERSION;
 const DEFAULT_INTERVAL_MS = 60_000;

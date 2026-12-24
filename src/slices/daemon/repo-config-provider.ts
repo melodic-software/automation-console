@@ -6,7 +6,7 @@ import {
   normalizeStageKey,
   type ResolvedAutomationConfig,
 } from "../../shared/contracts/index.ts";
-import { errorMessage } from "../../shared/guards.ts";
+import { describeBrokenJsonWithoutSource } from "../../shared/guards.ts";
 import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
 import { asObj, readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type { MonitoredRepoConfig, RepoConventionSummary } from "../../shared/types.ts";
@@ -190,12 +190,6 @@ function partitionStages(
     enabledStages: Object.freeze(names.filter((name) => stages[name]?.enabled)),
     disabledStages: Object.freeze(names.filter((name) => !stages[name]?.enabled)),
   };
-}
-
-export function describeBrokenJsonWithoutSource(file: string, error: unknown): string {
-  const position = /\((line \d+ column \d+)\)$/u.exec(errorMessage(error))?.[1];
-  const place = position ? ` at ${position}` : "";
-  return `${file} is not valid JSON${place}. Fix: correct the syntax; common causes are text without double quotes, a trailing comma, a comment and an invisible byte order mark (save the file as UTF-8 without BOM). Not a fix: deleting the file`;
 }
 
 export function summarizeAutomationConfig(

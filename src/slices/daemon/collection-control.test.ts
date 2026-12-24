@@ -169,10 +169,10 @@ test("an unwritable settings file is logged as not persisted and the change stil
 });
 
 test("a cache read failure at startup is reported by the first cycle with the token removed", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "fm-etag-corrupt-"));
+  const token = "secret-token-value";
+  const dir = mkdtempSync(path.join(os.tmpdir(), `fm-etag-corrupt-${token}-`));
   try {
     const files = stateFiles(dir);
-    const token = "secret-token-value";
     writeFileSync(files.etags, token);
     const daemon = createMonitorDaemon({
       ...BASE,
@@ -187,6 +187,7 @@ test("a cache read failure at startup is reported by the first cycle with the to
 
     assert.equal(first.errors.length, 1);
     assert.match(first.errors[0]?.message ?? "", /^ETag disk cache read failed: .*\[REDACTED\]/u);
+    assert.doesNotMatch(first.errors[0]?.message ?? "", /secret-token-value/u);
     assert.deepEqual(second.errors, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });

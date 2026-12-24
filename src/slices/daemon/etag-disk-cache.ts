@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
-import { errorMessage } from "../../shared/guards.ts";
+import { describeUnreadableCache } from "../../shared/guards.ts";
 import { writeFileAtomically } from "./atomic-file.ts";
 import { type BoundedLruCache, estimateJsonBytes } from "./lru-cache.ts";
 
@@ -25,11 +25,7 @@ function loadEtagDiskCache(
   try {
     parsed = JSON.parse(readFileSync(filePath, "utf8"));
   } catch (error) {
-    const msg =
-      error instanceof SyntaxError
-        ? `${filePath} is not valid JSON, so the cache starts empty. Fix: delete the file; the console writes a new one. Not a fix: turning the cache off`
-        : errorMessage(error);
-    onWarning?.("*", `ETag disk cache read failed: ${msg}`);
+    onWarning?.("*", `ETag disk cache read failed: ${describeUnreadableCache(filePath, error)}`);
     return [];
   }
   const raw = parsed as { schemaVersion?: unknown; entries?: unknown };

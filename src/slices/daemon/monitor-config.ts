@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 
-import { compactObject, errorMessage, isPlainObject } from "../../shared/guards.ts";
+import {
+  compactObject,
+  describeBrokenJsonWithoutSource,
+  errorMessage,
+  isPlainObject,
+} from "../../shared/guards.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   BottlenecksReport,
@@ -24,10 +29,7 @@ import type {
 import type { DiscoverySource } from "./account-discovery.ts";
 import { validateLoopbackCcarUrl } from "./ccar-client.ts";
 import type { CredentialRouter } from "./github-transport.ts";
-import {
-  describeBrokenJsonWithoutSource,
-  type RepoConfigProvider,
-} from "./repo-config-provider.ts";
+import type { RepoConfigProvider } from "./repo-config-provider.ts";
 
 export interface MonitorDaemonOptions {
   readonly repos: readonly MonitoredRepoConfig[];

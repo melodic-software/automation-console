@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -66,6 +66,32 @@ test("a broken --snapshot file is reported by path and position without quoting 
         return true;
       });
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--version loads neither a slice nor the subcommand modules", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-version-modules-"));
+  try {
+    const child = spawnSync(
+      process.execPath,
+      [path.join(PKG_ROOT, "bin", "automation-console.mjs"), "--version"],
+      { encoding: "utf8", env: { ...process.env, NODE_V8_COVERAGE: dir } },
+    );
+    assert.equal(child.status, 0, child.stderr);
+    const loaded = readdirSync(dir).flatMap((name) => {
+      const report = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as {
+        readonly result: readonly { readonly url: string }[];
+      };
+      return report.result.map(({ url }) => url);
+    });
+    assert.ok(loaded.some((url) => url.endsWith("/src/cli-process.ts")));
+    assert.deepEqual(
+      loaded.filter((url) => /\/src\/(?:slices\/|cli\.ts$)/u.test(url)),
+      [],
+      "Fix: import what the CLI start needs from src/shared, or load it with await import(). Not a fix: allowing the module here",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -35,6 +35,18 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export function describeBrokenJsonWithoutSource(file: string, error: unknown): string {
+  const position = /\((line \d+ column \d+)\)$/u.exec(errorMessage(error))?.[1];
+  const place = position ? ` at ${position}` : "";
+  return `${file} is not valid JSON${place}. Fix: correct the syntax; common causes are text without double quotes, a trailing comma, a comment and an invisible byte order mark (save the file as UTF-8 without BOM). Not a fix: deleting the file`;
+}
+
+export function describeUnreadableCache(file: string, error: unknown): string {
+  return error instanceof SyntaxError
+    ? `${file} is not valid JSON, so the cache starts empty. Fix: delete the file; the console writes a new one. Not a fix: pointing XDG_STATE_HOME at another folder`
+    : errorMessage(error);
+}
+
 export function parseBoundedInt(
   raw: string | undefined,
   name: string,
