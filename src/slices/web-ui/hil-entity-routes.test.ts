@@ -58,10 +58,7 @@ test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatcha
   assert.equal(inputs[2]?.required, false);
   assert.match(inputs[2]?.description ?? "", /Example prose with key: value/u);
   for (const quote of ['"', "'"]) {
-    const quotedKeys = yaml.replace(
-      /^( *)(workflow_dispatch|inputs|pr-number|mode|dry-run):/gmu,
-      `$1${quote}$2${quote}:`,
-    );
+    const quotedKeys = yaml.replace(/^( {0,8})([\w-]+):/gmu, `$1${quote}$2${quote}:`);
     assert.deepEqual(parseWorkflowDispatchInputs(quotedKeys), inputs);
   }
 

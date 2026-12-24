@@ -158,10 +158,10 @@ function parseInputKvLine(
   end: number,
   clean: string,
 ): { readonly readingOptions: boolean; readonly nextIndex: number } {
-  const kv = /^([a-z0-9_-]+)\s*:\s*(.*)$/iu.exec(clean.trim());
-  if (!kv?.[1]) return { readingOptions: false, nextIndex: i };
-  const prop = kv[1].toLowerCase();
-  const rawVal = (kv[2] ?? "").trim();
+  const kv = /^(["']?)([a-z0-9_-]+)\1\s*:\s*(.*)$/iu.exec(clean.trim());
+  if (!kv?.[2]) return { readingOptions: false, nextIndex: i };
+  const prop = kv[2].toLowerCase();
+  const rawVal = (kv[3] ?? "").trim();
   if (/^[|>][+-]?\d*$/u.test(rawVal)) {
     const scalar = readBlockScalar(lines, i + 1, end, indentOf(clean));
     if (prop === "description") acc.description = scalar.text;
