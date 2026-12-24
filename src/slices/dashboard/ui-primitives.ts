@@ -1,12 +1,7 @@
 import { escapeHtml } from "./escape.ts";
 import { formatInteger, type MetricTone } from "./formatters.ts";
-import { type Query, target } from "./query.ts";
+import { HUB_SUB_TABS, type Query, target } from "./query.ts";
 import type { HubId } from "./registry-types.ts";
-
-interface SubTabEntry {
-  readonly id: string;
-  readonly label: string;
-}
 
 export interface SwitchOptions {
   readonly id?: string;
@@ -25,39 +20,6 @@ export const HUB_LABELS: Readonly<Record<HubId, string>> = Object.freeze({
   spend: "Spend & Waste",
   live: "Live & HIL",
   diagnostics: "Diagnostics",
-});
-
-const HUB_SUB_TABS: Readonly<Record<HubId, readonly SubTabEntry[]>> = Object.freeze({
-  overview: Object.freeze([]),
-  pulls: Object.freeze([
-    Object.freeze({ id: "pulls", label: "Pull requests" }),
-    Object.freeze({ id: "alerts", label: "Alerts" }),
-    Object.freeze({ id: "slow", label: "Slow checks" }),
-    Object.freeze({ id: "main", label: "Main branch" }),
-  ]),
-  repositories: Object.freeze([
-    Object.freeze({ id: "repositories", label: "Repositories" }),
-    Object.freeze({ id: "configuration", label: "Configuration" }),
-  ]),
-  delivery: Object.freeze([
-    Object.freeze({ id: "targets", label: "Exit targets" }),
-    Object.freeze({ id: "activity", label: "Stage activity" }),
-    Object.freeze({ id: "metrics", label: "KPI scorecard" }),
-    Object.freeze({ id: "devex", label: "DevEx & outer loop" }),
-  ]),
-  spend: Object.freeze([
-    Object.freeze({ id: "workflows", label: "By workflow" }),
-    Object.freeze({ id: "limits", label: "Turn limits" }),
-    Object.freeze({ id: "models", label: "By model" }),
-    Object.freeze({ id: "credentials", label: "By credential" }),
-  ]),
-  live: Object.freeze([Object.freeze({ id: "stream", label: "Live stream" })]),
-  diagnostics: Object.freeze([
-    Object.freeze({ id: "collection", label: "Collection health" }),
-    Object.freeze({ id: "traces", label: "Correlated traces" }),
-    Object.freeze({ id: "worktrees", label: "Local worktrees" }),
-    Object.freeze({ id: "sources", label: "Data sources" }),
-  ]),
 });
 
 const SAFE_DATA_ATTR_RE = /^[a-z][a-z0-9-]*$/u;

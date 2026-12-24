@@ -11,17 +11,11 @@ export const CAPABILITY_TIER_RANK = {
     strong: 3,
     frontier: 4,
 };
-export const EFFORT_ESCALATION = [
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-];
+export const EFFORT_ESCALATION = ["low", "medium", "high", "xhigh"];
 export function higherEffort(escalation, effort) {
     if (escalation === undefined || effort === undefined)
         return escalation;
-    return EFFORT_ESCALATION.indexOf(effort) >
-        EFFORT_ESCALATION.indexOf(escalation)
+    return EFFORT_ESCALATION.indexOf(effort) > EFFORT_ESCALATION.indexOf(escalation)
         ? effort
         : escalation;
 }
@@ -33,9 +27,7 @@ export const HARNESS_PROVIDER_MAP = {
 };
 export const HARNESS_SET = new Set(Object.keys(HARNESS_PROVIDER_MAP));
 export function normalizeCapabilityTier(tier) {
-    return tier === "standard"
-        ? "balanced"
-        : CAPABILITY_TIERS.find((known) => known === tier);
+    return tier === "standard" ? "balanced" : CAPABILITY_TIERS.find((known) => known === tier);
 }
 export function resolveTierForAdapter(requestedTier, minimumTier = DEFAULT_CAPABILITY_TIER) {
     const requestedRank = CAPABILITY_TIER_RANK[requestedTier];

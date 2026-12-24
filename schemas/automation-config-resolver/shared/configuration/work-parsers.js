@@ -20,10 +20,8 @@ export function parseInvestigationConfig(raw, rejections) {
         return defaults;
     }
     return {
-        enabled: readOptionalBoolean(raw, "enabled", "investigation", rejections) ??
-            defaults.enabled,
-        branchPrefix: readOptionalString(raw, "branchPrefix", "investigation", rejections) ??
-            defaults.branchPrefix,
+        enabled: readOptionalBoolean(raw, "enabled", "investigation", rejections) ?? defaults.enabled,
+        branchPrefix: readOptionalString(raw, "branchPrefix", "investigation", rejections) ?? defaults.branchPrefix,
     };
 }
 export function parseImplementationConfig(raw, rejections) {
@@ -46,7 +44,8 @@ export function parseImplementationConfig(raw, rejections) {
     rejectUnknownKeys(inlineRefine, INLINE_REFINE_KEYS, "implementation.inlineRefine", rejections, "inlineRefine property");
     return {
         inlineRefine: {
-            enabled: readOptionalBoolean(inlineRefine, "enabled", "implementation.inlineRefine", rejections) ?? defaults.inlineRefine.enabled,
+            enabled: readOptionalBoolean(inlineRefine, "enabled", "implementation.inlineRefine", rejections) ??
+                defaults.inlineRefine.enabled,
         },
     };
 }

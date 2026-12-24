@@ -36,7 +36,6 @@ function createFakeConfigProvider(configuredRepos: ReadonlySet<string>): RepoCon
           defaultAdapter: "none",
           configuredReviewers: [],
           executionMode: "none",
-          runnerDefault: "none",
         },
         fromCache: false,
       };

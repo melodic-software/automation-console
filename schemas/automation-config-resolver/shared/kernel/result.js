@@ -4,9 +4,7 @@ export function ok(value) {
     return Object.freeze({ ok: true, value });
 }
 export function err(detail) {
-    const code = FAILURE_CLASS_SET.has(detail.code)
-        ? detail.code
-        : "other";
+    const code = FAILURE_CLASS_SET.has(detail.code) ? detail.code : "other";
     return Object.freeze({
         ok: false,
         error: Object.freeze({
@@ -30,7 +28,7 @@ export class BoundaryParseError extends Error {
     boundary;
     field;
     constructor(boundaryOrMessage, field, message) {
-        const resolvedBoundary = field !== undefined ? boundaryOrMessage : "input";
+        const resolvedBoundary = field === undefined ? "input" : boundaryOrMessage;
         const resolvedField = field ?? "payload";
         const resolvedMessage = message ?? boundaryOrMessage;
         super(`boundary parse failure [${resolvedBoundary}:${resolvedField}]: ${resolvedMessage}`);

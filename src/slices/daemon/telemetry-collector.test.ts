@@ -570,7 +570,6 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
       defaultAdapter: "claude",
       configuredReviewers: [],
       executionMode: "parallel",
-      runnerDefault: "ubuntu-24.04",
     },
   );
   assert.equal(restIssuesCalled, false);

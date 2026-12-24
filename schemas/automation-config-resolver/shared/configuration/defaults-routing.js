@@ -11,7 +11,7 @@ const DEFAULT_SPEC_VERIFY_EXECUTION = Object.freeze({
     enabled: false,
     profile: Object.freeze({ capabilityTier: "frontier" }),
     effort: "medium",
-    mode: "enforcing",
+    mode: "advisory",
     skipPaths: Object.freeze(["docs/**", "**/*.md"]),
     maxTurns: 35,
     prompt: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
@@ -31,7 +31,7 @@ export const DEFAULT_STAGE_ROUTING = Object.freeze({
     }),
     research: Object.freeze({
         enabled: true,
-        profile: Object.freeze({ capabilityTier: "frontier" }),
+        profile: Object.freeze({ capabilityTier: "strong" }),
         effort: "high",
         maxTurns: 35,
         prompt: "packages/automation-core/src/capabilities/research/research.md",
@@ -39,8 +39,8 @@ export const DEFAULT_STAGE_ROUTING = Object.freeze({
     }),
     "work-implementation": Object.freeze({
         enabled: true,
-        profile: Object.freeze({ capabilityTier: "frontier" }),
-        effort: "high",
+        profile: Object.freeze({ capabilityTier: "strong" }),
+        effort: "medium",
         escalationEffort: "xhigh",
         escalateOn: Object.freeze(["deterministic-failure"]),
         maxTurns: 80,
@@ -105,7 +105,7 @@ export const DEFAULT_STAGE_ROUTING = Object.freeze({
     }),
     "architecture-scanning": Object.freeze({
         enabled: true,
-        profile: Object.freeze({ capabilityTier: "frontier" }),
+        profile: Object.freeze({ capabilityTier: "strong" }),
         effort: "high",
         maxTurns: 30,
         prompt: "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.md",

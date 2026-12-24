@@ -95,7 +95,6 @@ test("analyzeBottlenecks emits eval-baseline, review-rounds, and fix-forward fin
           defaultAdapter: "claude-code",
           configuredReviewers: ["claude"],
           executionMode: "parallel",
-          runnerDefault: "ubuntu-24.04",
         },
       ],
     },

@@ -13,7 +13,7 @@ export interface RawCell {
   readonly searchText?: string | undefined;
 }
 
-type ColumnSpec =
+export type ColumnSpec =
   | string
   | {
       readonly label: string;
@@ -57,6 +57,10 @@ function show(cell: Value | BadgeCell | RawCell): string {
   if (typeof cell !== "object") return esc(cell);
   if (isRawCell(cell)) return cell.html;
   return renderBadge(cell.text, cell.tone);
+}
+
+export function renderColumnHeader(col: ColumnSpec): string {
+  return `<th scope="col"${columnClass(col)}>${esc(columnLabel(col))}</th>`;
 }
 
 function columnLabel(col: ColumnSpec): string {
@@ -128,9 +132,7 @@ function rowHtml(q: Query, row: Row, columns: readonly ColumnSpec[]): string {
 export function table(q: Query, list: Listing, rows: readonly Row[]): string {
   const caption = list.title ?? HUB_LABELS[q.hub];
   const slug = listingSlug(q, list);
-  const headers = list.columns
-    .map((c) => `<th scope="col"${columnClass(c)}>${esc(columnLabel(c))}</th>`)
-    .join("");
+  const headers = list.columns.map(renderColumnHeader).join("");
   const layoutClass = list.layout === "counts" ? " counts" : "";
   return `<div class="table-shell" tabindex="0" role="region" aria-label="${esc(caption)}"><table class="matrix${layoutClass}" data-listing-id="${esc(slug)}"><caption class="sr-only">${esc(caption)}</caption><thead><tr>${headers}</tr></thead><tbody>${rows.map((r) => rowHtml(q, r, list.columns)).join("")}</tbody></table></div>`;
 }

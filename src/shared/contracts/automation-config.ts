@@ -5,6 +5,7 @@ import {
   type ResolvedAutomationConfig,
 } from "#automation-config/configuration";
 import automationSchema from "#schemas/automation" with { type: "json" };
+import conventionsSchema from "#schemas/conventions" with { type: "json" };
 import ratchetOverridesSchema from "#schemas/ratchet-overrides" with { type: "json" };
 
 import { isPlainObject } from "../guards.ts";
@@ -20,6 +21,7 @@ export {
 
 export const AUTOMATION_SCHEMA_FILES = {
   "./automation.schema.json": automationSchema,
+  "./conventions.schema.json": conventionsSchema,
   "./ratchet-overrides.schema.json": ratchetOverridesSchema,
 };
 

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { RUN_STATUS_TOKENS } from "../../shared/run-status.ts";
+
 interface HilValidationModule {
   readonly normalizePositiveInt: (raw: unknown) => number | null;
   readonly workflowDescription: (workflowId: unknown) => string;
@@ -346,6 +348,24 @@ function collectNodes(root: FakeDomNode): FakeDomNode[] {
   for (const child of root.childNodes) out.push(...collectNodes(child));
   return out;
 }
+
+test("run cards sort every shared run status token into the bucket the outcome strip counts", () => {
+  const buckets = Object.fromEntries(
+    Object.entries(RUN_STATUS_TOKENS).map(([kind, tokens]) => [
+      kind,
+      [...new Set(tokens.map((token) => liveCardsMod.normalizeRunStatusBucket(token)))],
+    ]),
+  );
+  assert.deepEqual(buckets, {
+    ok: ["completed"],
+    wait: ["waiting-human"],
+    active: ["running"],
+    fail: ["failed"],
+    skip: ["skipped"],
+    cancel: ["cancelled"],
+  });
+  assert.equal(liveCardsMod.statusTone("cancel"), "neutral");
+});
 
 test("live-cards.js ages stale active transitions, shortens Inspect button labels, adds timestamps, and wraps disabled artifact tooltips", () => {
   const nowMs = Date.parse("2026-12-21T09:00:00Z");

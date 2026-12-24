@@ -12,6 +12,7 @@ import type {
 } from "../../shared/kpi-types.ts";
 import {
   asRecord,
+  collectRecords,
   isExplicitTrue,
   nonNegInt,
   nonNegNum,
@@ -50,29 +51,24 @@ function sanitizeDevExLatency(raw: unknown): KpiDevExLatency {
 }
 
 function sanitizeRepoReviewRounds(raw: unknown): readonly KpiRepoReviewRounds[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: KpiRepoReviewRounds[] = [];
-  for (const entry of raw) {
-    const rec = asRecord(entry);
-    const repository = optStr(rec.repository);
-    if (!repository) continue;
-    out.push(
-      Object.freeze({
+  return collectRecords<KpiRepoReviewRounds>(
+    raw,
+    (rec) => {
+      const repository = optStr(rec.repository);
+      if (!repository) return null;
+      return {
         repository,
         prCount: nonNegInt(rec.prCount),
         reviewRoundsP50: optNonNegNum(rec.reviewRoundsP50),
         reviewRoundsP95: optNonNegNum(rec.reviewRoundsP95),
         maxReviewRounds: optNonNegNum(rec.maxReviewRounds),
-      }),
-    );
-  }
-  out.sort(
+      };
+    },
     (a, b) =>
       (b.reviewRoundsP95 ?? -1) - (a.reviewRoundsP95 ?? -1) ||
       b.prCount - a.prCount ||
       a.repository.localeCompare(b.repository),
   );
-  return Object.freeze(out);
 }
 
 function sanitizeReviewRounds(raw: unknown): KpiReviewRounds {
@@ -87,20 +83,18 @@ function sanitizeReviewRounds(raw: unknown): KpiReviewRounds {
 }
 
 function sanitizeRepoReverts(raw: unknown): readonly KpiRepoRevertRework[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: KpiRepoRevertRework[] = [];
-  for (const entry of raw) {
-    const rec = asRecord(entry);
-    const repository = optStr(rec.repository);
-    if (!repository) continue;
-    const totalMerges = nonNegInt(rec.totalMerges);
-    const explicitReverts = nonNegInt(rec.explicitReverts);
-    const labeledReverts = nonNegInt(rec.labeledReverts);
-    const silentReverts = nonNegInt(rec.silentReverts);
-    const totalReverts = Math.max(nonNegInt(rec.totalReverts), silentReverts);
-    const fixForwardMerges = nonNegInt(rec.fixForwardMerges);
-    out.push(
-      Object.freeze({
+  return collectRecords<KpiRepoRevertRework>(
+    raw,
+    (rec) => {
+      const repository = optStr(rec.repository);
+      if (!repository) return null;
+      const totalMerges = nonNegInt(rec.totalMerges);
+      const explicitReverts = nonNegInt(rec.explicitReverts);
+      const labeledReverts = nonNegInt(rec.labeledReverts);
+      const silentReverts = nonNegInt(rec.silentReverts);
+      const totalReverts = Math.max(nonNegInt(rec.totalReverts), silentReverts);
+      const fixForwardMerges = nonNegInt(rec.fixForwardMerges);
+      return {
         repository,
         totalMerges,
         explicitReverts,
@@ -111,27 +105,22 @@ function sanitizeRepoReverts(raw: unknown): readonly KpiRepoRevertRework[] {
         revertRatePer1k: nonNegNum(rec.revertRatePer1k),
         fixForwardMerges,
         fixForwardRate: nonNegNum(rec.fixForwardRate),
-      }),
-    );
-  }
-  out.sort(
+      };
+    },
     (a, b) =>
       b.totalReverts - a.totalReverts ||
       b.fixForwardRate - a.fixForwardRate ||
       a.repository.localeCompare(b.repository),
   );
-  return Object.freeze(out);
 }
 
 function sanitizeRevertWindows(raw: unknown): readonly KpiRevertTrendBucket[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: KpiRevertTrendBucket[] = [];
-  for (const entry of raw) {
-    const rec = asRecord(entry);
-    const win = optStr(rec.window);
-    if (!win) continue;
-    out.push(
-      Object.freeze({
+  return collectRecords<KpiRevertTrendBucket>(
+    raw,
+    (rec) => {
+      const win = optStr(rec.window);
+      if (!win) return null;
+      return {
         window: win,
         totalMerges: nonNegInt(rec.totalMerges),
         totalReverts: nonNegInt(rec.totalReverts),
@@ -141,11 +130,10 @@ function sanitizeRevertWindows(raw: unknown): readonly KpiRevertTrendBucket[] {
         revertRatePer1k: nonNegNum(rec.revertRatePer1k),
         fixForwardMerges: nonNegInt(rec.fixForwardMerges),
         fixForwardRate: nonNegNum(rec.fixForwardRate),
-      }),
-    );
-  }
-  out.sort((a, b) => a.window.localeCompare(b.window));
-  return Object.freeze(out);
+      };
+    },
+    (a, b) => a.window.localeCompare(b.window),
+  );
 }
 
 function sanitizePostMergeRevert(raw: unknown): ComputedKpiPostMergeRevert {
@@ -187,14 +175,12 @@ function sanitizePostMergeRevert(raw: unknown): ComputedKpiPostMergeRevert {
 }
 
 function sanitizeEvalSuites(raw: unknown): readonly KpiEvalBaselineSuite[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: KpiEvalBaselineSuite[] = [];
-  for (const entry of raw) {
-    const rec = asRecord(entry);
-    const suite = optStr(rec.suite);
-    if (!suite) continue;
-    out.push(
-      Object.freeze({
+  return collectRecords<KpiEvalBaselineSuite>(
+    raw,
+    (rec) => {
+      const suite = optStr(rec.suite);
+      if (!suite) return null;
+      return {
         suite,
         repository: optStr(rec.repository) ?? "unknown",
         recall: optUnitRatio(rec.recall),
@@ -203,11 +189,10 @@ function sanitizeEvalSuites(raw: unknown): readonly KpiEvalBaselineSuite[] {
         casesEvaluated: nonNegInt(rec.casesEvaluated),
         lastRunAt: optStr(rec.lastRunAt),
         runCount: nonNegInt(rec.runCount),
-      }),
-    );
-  }
-  out.sort((a, b) => a.repository.localeCompare(b.repository) || a.suite.localeCompare(b.suite));
-  return Object.freeze(out);
+      };
+    },
+    (a, b) => a.repository.localeCompare(b.repository) || a.suite.localeCompare(b.suite),
+  );
 }
 
 function sanitizeEvalBaselines(raw: unknown): KpiEvalBaselines {

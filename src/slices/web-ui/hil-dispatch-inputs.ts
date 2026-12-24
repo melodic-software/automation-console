@@ -55,7 +55,7 @@ export function validateDispatchInputs(
   return { ok: true, inputs: out };
 }
 
-const FAILOVER_ONLY_INPUT_KEYS = Object.freeze(["simulated-spend", "tier-usage-json"] as const);
+const FAILOVER_ONLY_INPUT_KEYS = Object.freeze(["simulated-spend"] as const);
 const DEFAULT_ROLLBACK_TIER = "tier-0";
 
 /** Returns an error when inputs fall outside the configured failover policy. */

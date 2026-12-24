@@ -1,19 +1,8 @@
 export const HARNESS_IDS = Object.freeze(["claude-code"]);
 export const PROVIDER_IDS = Object.freeze(["anthropic"]);
-export const CAPABILITY_TIERS = Object.freeze([
-    "frontier",
-    "strong",
-    "balanced",
-    "fast",
-]);
+export const CAPABILITY_TIERS = Object.freeze(["frontier", "strong", "balanced", "fast"]);
 export const DEFAULT_CAPABILITY_TIER = "balanced";
-export const EFFORT_LEVELS = Object.freeze([
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-]);
+export const EFFORT_LEVELS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
 export const WORK_TYPES = Object.freeze([
     "coding",
     "security",
