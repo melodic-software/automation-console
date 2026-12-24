@@ -1,4 +1,5 @@
 import { deriveOuterLoopAdoption } from "../../shared/kpi-types.ts";
+import { asObj } from "../../shared/telemetry-usage.ts";
 import type {
   DiscoveredLabel,
   DiscoveredWorkflow,
@@ -40,12 +41,6 @@ export function attachLiveMetadataToConvention(
 export interface RepoMetadataProvider {
   readonly loadRepoMetadata: (target: MonitoredRepoConfig) => Promise<RepoLiveMetadata>;
   readonly getCached: (repository: string) => RepoLiveMetadata | undefined;
-}
-
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function parseDiscoveredWorkflow(item: unknown): DiscoveredWorkflow | null {

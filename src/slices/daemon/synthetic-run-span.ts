@@ -7,6 +7,7 @@ import {
   SECRET_LIKE_PATTERN,
 } from "../../shared/contracts/index.ts";
 import { isDeterministicCheckWorkflow } from "../../shared/taxonomy-resolver.ts";
+import { asObj } from "../../shared/telemetry-usage.ts";
 
 const DEFAULT_HARNESS_ALIASES: ReadonlySet<string> = new Set(["", "none", "unknown", "claude"]);
 const NANOS_PER_MS = 1_000_000n;
@@ -17,16 +18,10 @@ function resolveSyntheticHarness(raw: string | undefined): HarnessId {
   return norm as HarnessId;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function extractEntityFromRun(run: Record<string, unknown>, stage: string, repoKey: string) {
   const prs = Array.isArray(run.pull_requests) ? run.pull_requests : [];
   for (const prEntry of prs) {
-    const pr = asRecord(prEntry);
+    const pr = asObj(prEntry);
     if (typeof pr?.number === "number" && Number.isFinite(pr.number)) {
       return {
         entityKind: "pr",

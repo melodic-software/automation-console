@@ -1,3 +1,4 @@
+import { asObj } from "../../shared/telemetry-usage.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 
 export interface RemoteRunStep {
@@ -37,12 +38,6 @@ const MAX_JOB_PAGES = 10;
 interface CacheEntry {
   readonly expiresAtMs: number;
   readonly jobs: readonly RemoteRunJob[] | null;
-}
-
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function strOrNull(value: unknown): string | null {
