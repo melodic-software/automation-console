@@ -44,16 +44,6 @@ export function sanitizeChildEnv(
   return out;
 }
 
-/** Live pane metadata queried from `tmux list-panes`. */
-export interface LiveTmuxPaneInfo {
-  readonly tmuxName: string;
-  readonly paneDead: boolean;
-  readonly exitCode: number | null;
-  readonly currentPath: string | null;
-  readonly panePid: number | null;
-  readonly attachedClients: number;
-}
-
 /** Injectable tmux command executor using literal argv arrays (`shell: false`). */
 export type TmuxExecImpl = (
   socketName: string,
@@ -172,70 +162,16 @@ export function startTmuxSessionWithOptions(params: {
   runTmux(socketName, ["set-option", "-t", tmuxName, "mouse", "on"], { allowFail: true });
 }
 
-function resolveDeadExitCode(
-  runTmux: TmuxExecImpl,
-  socketName: string,
-  tmuxName: string,
-  deadStatus: string | undefined,
-  deadSignal: string | undefined,
-): number | null {
-  if (deadStatus !== undefined && deadStatus !== "" && Number.isFinite(Number(deadStatus))) {
-    return Number(deadStatus);
-  }
-  if (deadSignal !== undefined && deadSignal !== "" && Number.isFinite(Number(deadSignal))) {
-    return 128 + Number(deadSignal);
-  }
-  const snap = capturePaneText(runTmux, socketName, tmuxName, 10);
-  const match = snap ? /Pane is dead \(status (\d+)/u.exec(snap) : null;
-  return match?.[1] ? Number(match[1]) : null;
-}
-
-/** Query live tmux panes across the isolated socket. */
-export function queryLiveTmuxPanes(
-  runTmux: TmuxExecImpl,
-  socketName: string,
-): Map<string, LiveTmuxPaneInfo> {
-  const format = [
-    "#{session_name}",
-    "#{pane_dead}",
-    "#{pane_dead_status}",
-    "#{pane_dead_signal}",
-    "#{pane_current_path}",
-    "#{pane_pid}",
-    "#{session_attached}",
-  ].join("\t");
-  const out = runTmux(socketName, ["list-panes", "-a", "-F", format], { allowFail: true });
-  const byName = new Map<string, LiveTmuxPaneInfo>();
-  if (!out) return byName;
-  for (const line of out.split("\n")) {
-    if (!line.trim()) continue;
-    const [name, dead, deadStatus, deadSignal, currentPath, pid, attached] = line.split("\t");
-    if (!name || byName.has(name)) continue;
-    const paneDead = dead === "1";
-    byName.set(name, {
-      tmuxName: name,
-      paneDead,
-      exitCode: paneDead
-        ? resolveDeadExitCode(runTmux, socketName, name, deadStatus, deadSignal)
-        : null,
-      currentPath: currentPath || null,
-      panePid: pid ? Number(pid) : null,
-      attachedClients: Number(attached) || 0,
-    });
-  }
-  return byName;
-}
-
 /** Capture bounded tail text from a tmux pane. */
 export function capturePaneText(
   runTmux: TmuxExecImpl,
   socketName: string,
-  tmuxName: string,
+  target: string,
   lines = MAX_SNAPSHOT_LINES,
 ): string | null {
   const captured = runTmux(
     socketName,
-    ["capture-pane", "-p", "-J", "-S", `-${lines}`, "-t", tmuxName],
+    ["capture-pane", "-p", "-J", "-S", `-${lines}`, "-t", target],
     {
       allowFail: true,
     },
