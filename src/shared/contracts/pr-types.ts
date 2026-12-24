@@ -1,5 +1,5 @@
-export type CheckKind = "check" | "code-review-gate";
-export type CheckState = "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
+type CheckKind = "check" | "code-review-gate";
+type CheckState = "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
 
 export interface CheckRunIR {
   readonly name: string;
@@ -8,8 +8,8 @@ export interface CheckRunIR {
   readonly url?: string | undefined;
 }
 
-export type MergeableState = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
-export type ReviewDecision = "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
+type MergeableState = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+type ReviewDecision = "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
 
 export interface ReviewThreadIR {
   readonly id: string;
@@ -39,7 +39,7 @@ export interface CiClean {
   })[];
 }
 
-export interface ReadyPrProof {
+interface ReadyPrProof {
   readonly mergeability: "clear";
   readonly threads: readonly [];
   readonly ci: CiClean;
@@ -71,7 +71,7 @@ export interface BlockedPr {
   readonly hadPreviousPassingCi: boolean;
 }
 
-export interface WaitingPr {
+interface WaitingPr {
   readonly status: "WAITING";
   readonly exitCode: 6;
   readonly number: number;

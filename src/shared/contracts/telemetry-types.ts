@@ -160,12 +160,12 @@ export interface ReworkMetrics {
   readonly reverted?: boolean | undefined;
 }
 
-export interface AgentExecutionCost {
+interface AgentExecutionCost {
   readonly amountUsd: number | null;
   readonly source: CostSource;
 }
 
-export interface AgentExecutionRouting {
+interface AgentExecutionRouting {
   readonly workType: WorkType;
   readonly effort?: EffortLevel | undefined;
   readonly enforcement: RoutingEnforcement;
@@ -226,7 +226,7 @@ export interface AgentExecutionResult {
   readonly recordedAt: string;
 }
 
-export interface HumanActionRequired {
+interface HumanActionRequired {
   readonly tier: 2 | 3;
   readonly kind: string;
   readonly summary: string;

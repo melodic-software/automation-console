@@ -21,30 +21,13 @@ export {
   parseLifecycleEvent,
 } from "./telemetry-records.ts";
 export type {
-  AgentExecutionArtifacts,
-  AgentExecutionCost,
-  AgentExecutionPartition,
-  AgentExecutionResult,
-  AgentExecutionRouting,
-  AgentUsage,
   AutomationSpanAttributeInput,
-  CanonicalTranscriptEvent,
-  CanonicalTranscriptUsage,
   ChangeRef,
   DeepLink,
-  DeliveryMetrics,
   DiscloseLimitsConfig,
-  HumanActionRequired,
-  JudgeProvenance,
   LifecycleEvent,
-  OtlpKeyValue,
   OtlpSpanAttributes,
-  OtlpSpanEntry,
   OtlpSpanRecord,
-  RecoveryMetrics,
-  ReworkMetrics,
-  RunRef,
-  TelemetryPrimitive,
   TraceContext,
   WorkItemRef,
 } from "./telemetry-types.ts";
@@ -102,7 +85,7 @@ export function deriveTraceContext(seed?: {
   });
 }
 
-export function sanitizeCredentialName(raw: unknown): string {
+function sanitizeCredentialName(raw: unknown): string {
   if (typeof raw !== "string") return "redacted";
   const trimmed = raw.trim();
   if (
@@ -115,7 +98,7 @@ export function sanitizeCredentialName(raw: unknown): string {
   return trimmed;
 }
 
-export function sanitizeClosedToken<T extends string>(
+function sanitizeClosedToken<T extends string>(
   raw: unknown,
   allowed: readonly T[],
   fallback: T,
@@ -222,7 +205,7 @@ function toOtlpAttributeValue(value: TelemetryPrimitive): OtlpKeyValue["value"] 
   return Object.freeze({ stringValue: value });
 }
 
-export function toOtlpAttributes(attrs: OtlpSpanAttributes): readonly OtlpKeyValue[] {
+function toOtlpAttributes(attrs: OtlpSpanAttributes): readonly OtlpKeyValue[] {
   const result: OtlpKeyValue[] = [];
   for (const [key, value] of Object.entries(attrs)) {
     result.push(Object.freeze({ key, value: toOtlpAttributeValue(value) }));
