@@ -178,6 +178,7 @@ export function sanitizeOrgVariables(
     ...(failoverRepository ? { failoverRepository } : {}),
     ...(failoverTargetTiers.length > 0 ? { failoverTargetTiers } : {}),
     ...(failoverRollbackTier ? { failoverRollbackTier } : {}),
+    ...(isExplicitTrue(raw.incomplete) ? { incomplete: true } : {}),
     ...(typeof raw.fromCache === "boolean" ? { fromCache: raw.fromCache } : {}),
   });
 }

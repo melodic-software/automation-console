@@ -187,7 +187,7 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
                   author: { login: "alice" },
                   updatedAt: "2026-12-24T08:00:00Z",
                   comments: { totalCount: 4 },
-                  labels: { nodes: [{ name: "needs-research" }] },
+                  labels: { nodes: [{ name: "bug", isDefault: true }, { name: "needs-research" }] },
                 },
               ],
             },
@@ -207,6 +207,10 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
   assert.equal(items.length, 1);
   assert.equal(items[0]?.number, 110);
   assert.equal(items[0]?.commentCount, 4);
+  assert.deepEqual(
+    items[0]?.labels.map((l) => l.isDefault),
+    [true, false],
+  );
 
   await assert.rejects(
     fetchGitHubIssuesListViaGh("acme/2048", "open", async () => {

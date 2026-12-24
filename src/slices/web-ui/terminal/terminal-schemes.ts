@@ -146,7 +146,7 @@ export function stripJsonc(text: string): string {
     out += ch;
     i += 1;
   }
-  return out.replace(/,\s*([}\]])/gu, "$1");
+  return out.replace(/("(?:\\.|[^"\\])*")|,\s*(?=[}\]])/gsu, "$1");
 }
 
 const DEFAULT_PALETTE: XtermThemePalette = Object.freeze({

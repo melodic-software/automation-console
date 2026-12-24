@@ -36,6 +36,12 @@ function resolveGitDir(startDir: string): string | null {
   return null;
 }
 
+function resolveCommonDir(gitDir: string): string {
+  const commonDirFile = path.join(gitDir, "commondir");
+  if (!existsSync(commonDirFile)) return gitDir;
+  return path.resolve(gitDir, readFileSync(commonDirFile, "utf8").trim());
+}
+
 function readPackedRef(gitDir: string, refName: string): string | null {
   const packedPath = path.join(gitDir, "packed-refs");
   if (!existsSync(packedPath)) return null;
@@ -61,12 +67,13 @@ function readGitHeadShortSha(repoDir: string): string | null {
     const refMatch = /^ref:\s*(\S+)$/u.exec(headRaw);
     if (!refMatch?.[1]) return null;
     const refName = refMatch[1];
-    const refPath = path.join(gitDir, refName);
+    const commonDir = resolveCommonDir(gitDir);
+    const refPath = path.join(commonDir, refName);
     if (existsSync(refPath)) {
       const sha = readFileSync(refPath, "utf8").trim();
       if (HEX_SHA_RE.test(sha)) return sha.slice(0, 7);
     }
-    return readPackedRef(gitDir, refName);
+    return readPackedRef(commonDir, refName);
   } catch {
     return null;
   }

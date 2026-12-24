@@ -47,6 +47,7 @@ test("dashboard renders enterprise Actions spend card, runner levers with 1-clic
     observedAt: "2026-12-16T00:00:00Z",
     failoverWorkflow: "on-ci-budget-failover.yml",
     failoverRepository: "acme-org/ci-control",
+    incomplete: true,
     rawVariables: [
       { name: "RUNNER_ROLE_CHECKS", value: "ubuntu-slim" },
       { name: "AUTOMATION_FREEZE", value: "true" },
@@ -95,6 +96,7 @@ test("dashboard renders enterprise Actions spend card, runner levers with 1-clic
   const liveHtml = renderMonitor(vm, new URLSearchParams("view=live"), { hilEnabled: true });
   assert.match(liveHtml, /data-section="runner-levers"/u);
   assert.match(liveHtml, /Active profile: Slim/u);
+  assert.match(liveHtml, /Incomplete: page limit reached/u);
   assert.match(liveHtml, /data-hil-failover-action="failover"/u);
   assert.match(liveHtml, /data-hil-failover-action="rollback"/u);
   assert.match(liveHtml, /on-ci-budget-failover\.yml/u);

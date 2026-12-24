@@ -233,6 +233,7 @@ test("Incidents blast-radius filter, Health & Waste matrix cells, Sessions mount
   );
   assert.match(criticalIncidentsHtml, /default branch failing/u);
   assert.match(criticalIncidentsHtml, /post-merge regression/u);
+  assert.match(criticalIncidentsHtml, /acme\/alpha\/issues\/99"/u);
 
   const allIncidentsHtml = renderMonitor(vm, new URLSearchParams("view=incidents"));
   assert.match(allIncidentsHtml, /WIP saturated/u);

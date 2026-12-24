@@ -35,9 +35,12 @@ export function openNewSessionModal(opts) {
   const details = mk("details", "ac-term-options-details");
   details.append(mk("summary", "", "Startup options & details"), mkField("Session title", titleIn));
   const actions = mk("div", "ac-modal-actions");
+  const submitBtn = Object.assign(mk("button", "btn btn-primary", "Start terminal"), {
+    type: "submit",
+  });
   actions.append(
     mkBtn("Cancel", "btn btn-ghost", () => backdrop.remove()),
-    Object.assign(mk("button", "btn btn-primary", "Start terminal"), { type: "submit" }),
+    submitBtn,
   );
   form.append(
     mk("h3", "", "New terminal session"),
@@ -50,6 +53,7 @@ export function openNewSessionModal(opts) {
   );
   form.onsubmit = (ev) => {
     ev.preventDefault();
+    submitBtn.disabled = true;
     const body = {
       harnessId: hSel.value || "shell",
       environment: eSel.value || "wsl",
@@ -63,7 +67,10 @@ export function openNewSessionModal(opts) {
         backdrop.remove();
         return opts.onCreated(sid);
       })
-      .catch((e) => showInlineError(form, errMsg(e)));
+      .catch((e) => showInlineError(form, errMsg(e)))
+      .finally(() => {
+        submitBtn.disabled = false;
+      });
   };
   return backdrop;
 }

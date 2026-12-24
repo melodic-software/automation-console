@@ -95,7 +95,7 @@ function collectDemotionAndWipIncidents(
     reasons: [`Post-merge demotion (${d.signal})`],
     updatedAt: d.createdAt ?? repo.observedAt,
     url:
-      sanitizeExternalHref(d.url) ?? repoGithubUrl(repo.repository, `/pull/${d.number}`, webBase),
+      sanitizeExternalHref(d.url) ?? repoGithubUrl(repo.repository, `/issues/${d.number}`, webBase),
     headSha: d.sha,
   }));
   if (repo.activeWipSlots > repo.maxConcurrent) {

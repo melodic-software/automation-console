@@ -59,3 +59,25 @@ test("createBuildProvenanceReader reports bootedCommit and flips stale when HEAD
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("createBuildProvenanceReader resolves a linked worktree's branch from the common git dir", (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-build-info-wt-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const commonDir = path.join(dir, "main", ".git");
+  const worktreeGitDir = path.join(commonDir, "worktrees", "wt");
+  const worktree = path.join(dir, "wt");
+  mkdirSync(worktreeGitDir, { recursive: true });
+  mkdirSync(path.join(commonDir, "refs", "heads"), { recursive: true });
+  mkdirSync(worktree);
+  writeFileSync(path.join(worktree, ".git"), `gitdir: ${worktreeGitDir}\n`);
+  writeFileSync(path.join(worktreeGitDir, "HEAD"), "ref: refs/heads/topic\n");
+  writeFileSync(path.join(worktreeGitDir, "commondir"), "../..\n");
+  writeFileSync(path.join(commonDir, "packed-refs"), `${"1".repeat(40)} refs/heads/topic\n`);
+  let now = 1_700_000_000_000;
+  const readBuild = createBuildProvenanceReader(worktree, () => now);
+  assert.equal(readBuild().bootedCommit, "1111111");
+  writeFileSync(path.join(commonDir, "refs", "heads", "topic"), `${"a".repeat(40)}\n`);
+  now += 6_000;
+  assert.equal(readBuild().headCommit, "aaaaaaa");
+  assert.equal(readBuild().stale, true);
+});
