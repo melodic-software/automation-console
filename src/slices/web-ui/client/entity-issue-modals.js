@@ -47,7 +47,9 @@ export async function ensureEntitySession() {
 export async function getRepoInventory(repo) {
   if (inventoryCache.has(repo)) return inventoryCache.get(repo);
   const inv = await apiJson(`/api/inventory/${encodeURIComponent(repo)}`);
-  inventoryCache.set(repo, inv);
+  if (/** @type {{ source?: string }} */ (inv)?.source === "github-live") {
+    inventoryCache.set(repo, inv);
+  }
   return inv;
 }
 

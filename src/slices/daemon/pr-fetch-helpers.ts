@@ -224,26 +224,29 @@ function carryForwardMatchingPrsOnReserve(
   graphqlByNumber: Map<number, Record<string, unknown>>,
 ): boolean {
   let matched = 0;
+  const localGaps: CoverageGap[] = [];
   for (const pr of rawPulls) {
     if (typeof pr?.number !== "number") continue;
     const node = matchCachedPrNode(cached, pr);
     if (node) {
       graphqlByNumber.set(pr.number, node);
       matched += 1;
+      localGaps.push({
+        source: "Pull requests",
+        pr: pr.number,
+        reason: "Review state carried forward during GitHub API budget reserve",
+      });
     } else {
-      gaps.push({
+      localGaps.push({
         source: "Pull requests",
         pr: pr.number,
         reason: "Review state deferred during GitHub API budget reserve",
       });
     }
   }
+  gaps.push(...localGaps);
   if (matched === 0) return false;
   cached.cyclesSinceRefresh = MAX_CYCLES_REUSING_REVIEW_STATE;
-  gaps.push({
-    source: "Pull requests",
-    reason: "Review state carried forward during GitHub API budget reserve",
-  });
   return true;
 }
 
@@ -266,7 +269,8 @@ function tryReusePrGraphqlCache(params: {
     return true;
   }
   if (!reserveBreached) return false;
-  return carryForwardMatchingPrsOnReserve(cached, rawPulls, gaps, graphqlByNumber);
+  carryForwardMatchingPrsOnReserve(cached, rawPulls, gaps, graphqlByNumber);
+  return true;
 }
 
 export async function fetchGatedOpenPrsGraphql(params: {

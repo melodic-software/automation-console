@@ -166,18 +166,28 @@ export async function fetchGitHubIssuesListViaGh(
     "graphql",
     "-f",
     `query=${GRAPHQL_ISSUES_LIST_QUERY}`,
-    "-F",
+    "-f",
     `owner=${owner}`,
-    "-F",
+    "-f",
     `repo=${repo}`,
   ];
   const gqlStates =
     state === "open" ? ["OPEN"] : state === "closed" ? ["CLOSED"] : ["OPEN", "CLOSED"];
   for (const s of gqlStates) args.push("-f", `states[]=${s}`);
-  const res = await execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
-  const parsed = JSON.parse(res?.stdout ?? "{}") as {
-    data?: { repository?: { issues?: { nodes?: unknown[] } } };
-  };
+  let res: Awaited<ReturnType<HilExecFileImpl>>;
+  try {
+    res = await execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
+  } catch (err) {
+    throw formatBoundedGhError("gh issue list", err);
+  }
+  let parsed: { data?: { repository?: { issues?: { nodes?: unknown[] } } } };
+  try {
+    parsed = JSON.parse(res?.stdout ?? "{}") as {
+      data?: { repository?: { issues?: { nodes?: unknown[] } } };
+    };
+  } catch {
+    throw new Error("gh api graphql returned invalid JSON while listing repository issues");
+  }
   const nodes = parsed?.data?.repository?.issues?.nodes;
   if (!Array.isArray(nodes)) return Object.freeze([]);
   const out: GitHubIssueListItem[] = [];

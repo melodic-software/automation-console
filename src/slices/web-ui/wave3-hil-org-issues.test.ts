@@ -169,7 +169,7 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
 
 test("Wave 3 production gh helpers: list filtering, issue creation argv/error scrubbing, activity sort, and label validation", async () => {
   const seenCalls: { file: string; args: readonly string[] }[] = [];
-  const items = await fetchGitHubIssuesListViaGh("acme/web", "open", async (file, args) => {
+  const items = await fetchGitHubIssuesListViaGh("acme/2048", "open", async (file, args) => {
     seenCalls.push({ file, args });
     return {
       stdout: JSON.stringify({
@@ -181,7 +181,7 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
                   number: 110,
                   title: "Pure GraphQL issue",
                   state: "OPEN",
-                  url: "https://github.com/acme/web/issues/110",
+                  url: "https://github.com/acme/2048/issues/110",
                   author: { login: "alice" },
                   updatedAt: "2026-12-24T08:00:00Z",
                   comments: { totalCount: 4 },
@@ -198,10 +198,24 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
   assert.equal(seenCalls[0]?.file, "gh");
   assert.equal(seenCalls[0]?.args[0], "api");
   assert.equal(seenCalls[0]?.args[1], "graphql");
+  assert.ok(seenCalls[0]?.args.includes("-f"));
+  assert.ok(!seenCalls[0]?.args.includes("-F"));
+  assert.ok(seenCalls[0]?.args.includes("repo=2048"));
   assert.ok(seenCalls[0]?.args.includes("states[]=OPEN"));
   assert.equal(items.length, 1);
   assert.equal(items[0]?.number, 110);
   assert.equal(items[0]?.commentCount, 4);
+
+  await assert.rejects(
+    fetchGitHubIssuesListViaGh("acme/2048", "open", async () => {
+      throw Object.assign(new Error("Command failed: gh api graphql -f query=HUGE_QUERY"), {
+        code: 1,
+        stderr: "rate limited",
+      });
+    }),
+    (e: unknown) =>
+      e instanceof Error && e.message.includes("rate limited") && !e.message.includes("HUGE_QUERY"),
+  );
 
   const created = await executeCreateGitHubIssue({
     repository: "acme/web",
