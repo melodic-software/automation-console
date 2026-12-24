@@ -185,15 +185,7 @@ function readIncrementalFlag(
   const execReview = asPlainObj(execStages?.["code-review"]);
   const execInc = asPlainObj(execReview?.incremental);
   if (typeof execInc?.enabled === "boolean") return execInc.enabled;
-  const topInc = asPlainObj(rawConfig.incremental);
-  if (typeof topInc?.enabled === "boolean") return topInc.enabled;
   return undefined;
-}
-
-function hasPolicyConfig(rawConfig: Record<string, unknown> | null | undefined): boolean {
-  if (!rawConfig) return false;
-  const policy = asPlainObj(rawConfig.policy);
-  return typeof policy?.path === "string" && policy.path.trim() !== "";
 }
 
 interface DeriveOuterLoopInput {
@@ -264,9 +256,7 @@ export function deriveOuterLoopAdoption(input: DeriveOuterLoopInput): RepoOuterL
     capabilityDeclared: capSet.has("analyze-telemetry"),
     workflowPresent: hasStem(TELEMETRY_WORKFLOW_STEMS),
   });
-  const policyFile = Boolean(
-    input.existing?.policyFile || input.hasPolicyFile || hasPolicyConfig(input.rawConfig),
-  );
+  const policyFile = Boolean(input.existing?.policyFile || input.hasPolicyFile);
 
   return Object.freeze({
     incremental,
