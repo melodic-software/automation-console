@@ -315,15 +315,15 @@ test("DX-02: serve validates loopback --host before starting any daemon cycle", 
 
 test("DX-03: dashboard --serve --demo boots offline preview passing verifyLiveMonitor with Pending: 0", async () => {
   const res = await runCli(["dashboard", "--serve", "--demo", "--port", "0", "--json"]);
-  assert.equal(res.exitCode, 0);
-  const meta = JSON.parse(res.stdout) as {
-    readonly kind: string;
-    readonly demo: boolean;
-    readonly url: string;
-  };
-  assert.equal(meta.kind, "dashboard-serve");
-  assert.equal(meta.demo, true);
   try {
+    assert.equal(res.exitCode, 0);
+    const meta = JSON.parse(res.stdout) as {
+      readonly kind: string;
+      readonly demo: boolean;
+      readonly url: string;
+    };
+    assert.equal(meta.kind, "dashboard-serve");
+    assert.equal(meta.demo, true);
     const report = await verifyLiveMonitor({ url: meta.url, maxLatencyMs: 5000 });
     assert.equal(
       report.ok,

@@ -187,9 +187,9 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
         },
       },
     );
-    assert.equal(serveRes.exitCode, 0);
-    const meta = JSON.parse(serveRes.stdout) as { readonly url: string };
     try {
+      assert.equal(serveRes.exitCode, 0);
+      const meta = JSON.parse(serveRes.stdout) as { readonly url: string };
       assert.equal(worktreeListCalls, 0, "polling for snapshot updates must not run git");
       const preHealth = (await (await fetch(`${meta.url}/healthz`)).json()) as {
         readonly pillars: { readonly localHost: { readonly state: string } };
@@ -242,9 +242,9 @@ test("CLI status skips telemetry and worktrees, bottlenecks honors cacheFilePath
         },
       },
     );
-    assert.equal(collectedServe.exitCode, 0);
-    const collectedMeta = JSON.parse(collectedServe.stdout) as { readonly url: string };
     try {
+      assert.equal(collectedServe.exitCode, 0);
+      const collectedMeta = JSON.parse(collectedServe.stdout) as { readonly url: string };
       const health = (await (await fetch(`${collectedMeta.url}/healthz`)).json()) as {
         readonly pillars: {
           readonly localHost: { readonly state: string; readonly detail: string };
