@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createGitHubEtagClient, createMonitorDaemon, createTelemetryCollector } from "./index.ts";
+import { buildTestZip } from "./test-zip.ts";
 
 function makeTrackableBody() {
   let cancelled = false;
@@ -15,38 +16,8 @@ function makeTrackableBody() {
   };
 }
 
-function makeStoredZip(filename: string, content: string): Uint8Array {
-  const nameBytes = Buffer.from(filename, "utf8");
-  const dataBytes = Buffer.from(content, "utf8");
-  const localHeader = Buffer.alloc(30 + nameBytes.length);
-  localHeader.writeUInt32LE(0x04034b50, 0);
-  localHeader.writeUInt16LE(20, 4);
-  localHeader.writeUInt16LE(0, 8);
-  localHeader.writeUInt32LE(dataBytes.length, 18);
-  localHeader.writeUInt32LE(dataBytes.length, 22);
-  localHeader.writeUInt16LE(nameBytes.length, 26);
-  nameBytes.copy(localHeader, 30);
-
-  const centralDirOffset = localHeader.length + dataBytes.length;
-  const centralHeader = Buffer.alloc(46 + nameBytes.length);
-  centralHeader.writeUInt32LE(0x02014b50, 0);
-  centralHeader.writeUInt16LE(20, 4);
-  centralHeader.writeUInt16LE(20, 6);
-  centralHeader.writeUInt16LE(0, 10);
-  centralHeader.writeUInt32LE(dataBytes.length, 20);
-  centralHeader.writeUInt32LE(dataBytes.length, 24);
-  centralHeader.writeUInt16LE(nameBytes.length, 28);
-  centralHeader.writeUInt32LE(0, 42);
-  nameBytes.copy(centralHeader, 46);
-
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(1, 8);
-  eocd.writeUInt16LE(1, 10);
-  eocd.writeUInt32LE(centralHeader.length, 12);
-  eocd.writeUInt32LE(centralDirOffset, 16);
-
-  return new Uint8Array(Buffer.concat([localHeader, dataBytes, centralHeader, eocd]));
+function makeStoredZip(name: string, content: string): Uint8Array {
+  return buildTestZip([{ name, content, method: 0 }]);
 }
 
 test("GitHubEtagClient enforces maxEtagCacheBytes, skips oversized payloads, supports projection, and cancels unconsumed bodies", async () => {

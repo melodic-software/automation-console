@@ -1,96 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { analyzeBottlenecks } from "../bottlenecks/index.ts";
-import { buildDashboardViewModel } from "../dashboard/index.ts";
+import { computeMainRedDurationMs, extractMainBranchCiEvents } from "./index.ts";
 import {
-  computeMainRedDurationMs,
-  createMonitorDaemon,
-  extractMainBranchCiEvents,
-} from "./index.ts";
-
-interface BuildRunPageOpts {
-  readonly startId: number;
-  readonly count: number;
-  readonly startMs: number;
-  readonly stepMs: number;
-  readonly path?: string;
-  readonly event?: string;
-  readonly conclusions?: ReadonlyMap<number, string>;
-}
-
-function buildRunPage(opts: BuildRunPageOpts): Record<string, unknown>[] {
-  const workflowPath = opts.path ?? ".github/workflows/pr-require-checks.yml";
-  const event = opts.event ?? "push";
-  return Array.from({ length: opts.count }, (_, idx) => {
-    const id = opts.startId - idx;
-    return {
-      id,
-      path: workflowPath,
-      head_branch: "main",
-      event,
-      status: "completed",
-      conclusion: opts.conclusions?.get(id) ?? "success",
-      updated_at: new Date(opts.startMs - idx * opts.stepMs).toISOString(),
-    };
-  });
-}
-
-interface RunMainFetchCycleOpts {
-  readonly observedAt: string;
-  readonly repo?: string;
-  readonly onPrimaryPage: (page: number) => Response;
-  readonly onFallbackPage?: (page: number) => Response;
-}
-
-async function runMainFetchCycle(opts: RunMainFetchCycleOpts) {
-  const primaryUrls: string[] = [];
-  const fallbackUrls: string[] = [];
-  const repo = opts.repo ?? "app";
-
-  const daemon = createMonitorDaemon({
-    repos: [{ owner: "acme", repo, defaultBranch: "main" }],
-    token: "ghs_main_red_fetch_test_token",
-    nowMs: () => Date.parse(opts.observedAt),
-    fetchImpl: async (url) => {
-      const target = String(url);
-      if (target.includes("/actions/workflows/pr-require-checks.yml/runs?")) {
-        primaryUrls.push(target);
-        const page = Number(new URL(target).searchParams.get("page"));
-        return opts.onPrimaryPage(page);
-      }
-      if (target.includes("/actions/runs?branch=")) {
-        fallbackUrls.push(target);
-        const page = Number(new URL(target).searchParams.get("page"));
-        if (opts.onFallbackPage) {
-          return opts.onFallbackPage(page);
-        }
-        throw new Error(`unexpected fallback request: ${target}`);
-      }
-      if (target.includes("/actions/runs?per_page=")) {
-        return new Response(JSON.stringify({ workflow_runs: [] }), {
-          status: 200,
-        });
-      }
-      if (target.includes("/actions/artifacts?")) {
-        return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
-      }
-      if (target.endsWith("/graphql")) {
-        return new Response(JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }), {
-          status: 200,
-        });
-      }
-      if (target.includes("/contents/automation.json")) {
-        return new Response("not found", { status: 404 });
-      }
-      return new Response(JSON.stringify([]), { status: 200 });
-    },
-  });
-
-  const state = await daemon.runCycle();
-  daemon.stop();
-  return { state, primaryUrls, fallbackUrls };
-}
+  buildRunPage,
+  mainRun,
+  mergeQueueStatus,
+  pageNumbers,
+  runMainFetchCycle,
+  runsResponse,
+  servePages,
+} from "./test-main-runs.ts";
 
 test("fetchMainBranchRuns queries pr-require-checks.yml first, paginates 1-2 pages, stops early at 7d boundary, and skips repo-wide fallback", async () => {
   const observedAt = "2026-12-07T12:00:00Z";
@@ -114,19 +34,7 @@ test("fetchMainBranchRuns queries pr-require-checks.yml first, paginates 1-2 pag
   const result = await runMainFetchCycle({
     observedAt,
     repo: "busy-workflows",
-    onPrimaryPage: (page) => {
-      if (page === 1) {
-        return new Response(JSON.stringify({ workflow_runs: page1 }), {
-          status: 200,
-        });
-      }
-      if (page === 2) {
-        return new Response(JSON.stringify({ workflow_runs: page2 }), {
-          status: 200,
-        });
-      }
-      throw new Error(`unexpected primary page ${page} after 7d boundary`);
-    },
+    onPrimaryPage: servePages(page1, page2),
   });
 
   assert.equal(result.primaryUrls.length, 2);
@@ -153,14 +61,14 @@ test("fetchMainBranchRuns falls back to branch=main&event=push on HTTP 404 for p
     count: 100,
     startMs: observedMs,
     stepMs: hourMs,
-    path: ".github/workflows/ci.yml",
+    overrides: { path: ".github/workflows/ci.yml" },
   });
   const fallbackPage2 = buildRunPage({
     startId: 7101,
     count: 75,
     startMs: observedMs - 99 * hourMs,
     stepMs: hourMs,
-    path: ".github/workflows/ci.yml",
+    overrides: { path: ".github/workflows/ci.yml" },
     conclusions: new Map([[7100, "failure"]]),
   });
 
@@ -171,19 +79,7 @@ test("fetchMainBranchRuns falls back to branch=main&event=push on HTTP 404 for p
       assert.equal(page, 1);
       return new Response("Not Found", { status: 404 });
     },
-    onFallbackPage: (page) => {
-      if (page === 1) {
-        return new Response(JSON.stringify({ workflow_runs: fallbackPage1 }), {
-          status: 200,
-        });
-      }
-      if (page === 2) {
-        return new Response(JSON.stringify({ workflow_runs: fallbackPage2 }), {
-          status: 200,
-        });
-      }
-      throw new Error(`unexpected fallback page ${page} after early stop`);
-    },
+    onFallbackPage: servePages(fallbackPage1, fallbackPage2),
   });
 
   assert.equal(coveredFallback.primaryUrls.length, 1);
@@ -210,11 +106,9 @@ test("fetchMainBranchRuns falls back to branch=main&event=push on HTTP 404 for p
         count: 100,
         startMs: observedMs - (page - 1) * 100 * fifteenMinMs,
         stepMs: fifteenMinMs,
-        path: ".github/workflows/ci.yml",
+        overrides: { path: ".github/workflows/ci.yml" },
       });
-      return new Response(JSON.stringify({ workflow_runs: pageRuns }), {
-        status: 200,
-      });
+      return runsResponse(pageRuns);
     },
   });
 
@@ -345,68 +239,41 @@ test("createMonitorDaemon produces live pass/fail mainRedDurationMs for a repo r
   const observedAt = "2026-12-07T12:00:00Z";
   const observedMs = Date.parse(observedAt);
   const twelveHoursMs = 12 * 3_600_000;
-  const greenBottlenecks = analyzeBottlenecks({
-    observedAt,
-    events: [{ kind: "merge-queue", evicted: false, residencyMs: 60_000 }],
-  });
 
   const greenScheduledRuns = buildRunPage({
     startId: 4014,
     count: 14,
     startMs: observedMs,
     stepMs: twelveHoursMs,
-    event: "schedule",
+    overrides: { event: "schedule" },
   });
   const greenResult = await runMainFetchCycle({
     observedAt,
     repo: "scheduled-only",
-    onPrimaryPage: () =>
-      new Response(JSON.stringify({ workflow_runs: greenScheduledRuns }), {
-        status: 200,
-      }),
+    onPrimaryPage: () => runsResponse(greenScheduledRuns),
   });
 
   assert.equal(greenResult.primaryUrls.length, 1);
   assert.equal(greenResult.fallbackUrls.length, 0);
   assert.equal(greenResult.state.mainRedDurationMs, 0);
-  const greenVm = buildDashboardViewModel(
-    {
-      bottlenecks: greenBottlenecks,
-      mainRedDurationMs: greenResult.state.mainRedDurationMs,
-    },
-    { generatedAt: observedAt },
-  );
-  assert.equal(
-    greenVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status,
-    "pass",
-  );
+  assert.equal(mergeQueueStatus(greenResult.state.mainRedDurationMs, observedAt), "pass");
 
   const redScheduledRuns = buildRunPage({
     startId: 4014,
     count: 14,
     startMs: observedMs,
     stepMs: twelveHoursMs,
-    event: "schedule",
+    overrides: { event: "schedule" },
     conclusions: new Map([[4012, "failure"]]),
   });
   const redResult = await runMainFetchCycle({
     observedAt,
     repo: "scheduled-only",
-    onPrimaryPage: () =>
-      new Response(JSON.stringify({ workflow_runs: redScheduledRuns }), {
-        status: 200,
-      }),
+    onPrimaryPage: () => runsResponse(redScheduledRuns),
   });
 
   assert.equal(redResult.state.mainRedDurationMs, twelveHoursMs);
-  const redVm = buildDashboardViewModel(
-    {
-      bottlenecks: greenBottlenecks,
-      mainRedDurationMs: redResult.state.mainRedDurationMs,
-    },
-    { generatedAt: observedAt },
-  );
-  assert.equal(redVm.dodScorecard.items.find((i) => i.id === "merge-queue-health")?.status, "fail");
+  assert.equal(mergeQueueStatus(redResult.state.mainRedDurationMs, observedAt), "fail");
 });
 
 test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow boundary page to surface older workflow failures and fails closed when capped", async () => {
@@ -420,39 +287,23 @@ test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow b
     count: 100,
     startMs: observedMs,
     stepMs: 2 * hourMs,
-    path: ".github/workflows/build.yml",
+    overrides: { path: ".github/workflows/build.yml" },
   });
   const testFailurePage2 = [
-    {
-      id: 9001,
+    mainRun(9001, "failure", new Date(observedMs - 8 * 86_400_000).toISOString(), {
       path: ".github/workflows/test.yml",
-      head_branch: "main",
-      event: "push",
-      status: "completed",
-      conclusion: "failure",
-      updated_at: new Date(observedMs - 8 * 86_400_000).toISOString(),
-    },
+    }),
   ];
 
   const mixedResult = await runMainFetchCycle({
     observedAt,
     repo: "mixed-legacy-ci",
     onPrimaryPage: () => new Response("Not Found", { status: 404 }),
-    onFallbackPage: (page) => {
-      if (page === 1) {
-        return new Response(JSON.stringify({ workflow_runs: buildPage1 }), {
-          status: 200,
-        });
-      }
-      if (page === 2) {
-        return new Response(JSON.stringify({ workflow_runs: testFailurePage2 }), { status: 200 });
-      }
-      throw new Error(`unexpected fallback page ${page}`);
-    },
+    onFallbackPage: servePages(buildPage1, testFailurePage2),
   });
 
   assert.deepEqual(
-    mixedResult.fallbackUrls.map((u) => Number(new URL(u).searchParams.get("page"))),
+    pageNumbers(mixedResult.fallbackUrls),
     [1, 2],
     "paging continues past the 7d boundary to the older failure on page 2",
   );
@@ -468,11 +319,9 @@ test("fetchMainBranchRuns fallback continues paging past a full mixed-workflow b
         count: 100,
         startMs: observedMs - (page - 1) * 200 * hourMs,
         stepMs: 2 * hourMs,
-        path: ".github/workflows/build.yml",
+        overrides: { path: ".github/workflows/build.yml" },
       });
-      return new Response(JSON.stringify({ workflow_runs: pageRuns }), {
-        status: 200,
-      });
+      return runsResponse(pageRuns);
     },
   });
 
@@ -500,9 +349,7 @@ test("fetchMainBranchRuns fails closed when page > 1 returns HTTP 404 after full
     repo: "deleted-mid-pagination",
     onPrimaryPage: (page) => {
       if (page === 1) {
-        return new Response(JSON.stringify({ workflow_runs: page1 }), {
-          status: 200,
-        });
+        return runsResponse(page1);
       }
       return new Response("Not Found", { status: 404 });
     },
@@ -518,55 +365,18 @@ test("fetchMainBranchRuns keeps paging past cancelled boundary runs until a qual
   const hourMs = 3_600_000;
   const sixDaysMs = 6 * 86_400_000;
 
-  const recentSuccess = {
-    id: 9600,
-    path: ".github/workflows/pr-require-checks.yml",
-    head_branch: "main",
-    event: "push",
-    status: "completed",
-    conclusion: "success",
-    updated_at: new Date(observedMs - 24 * hourMs).toISOString(),
-  };
-  const cancelledCrossing = Array.from({ length: 99 }, (_, idx) => ({
-    id: 9599 - idx,
-    path: ".github/workflows/pr-require-checks.yml",
-    head_branch: "main",
-    event: "push",
-    status: "completed",
-    conclusion: "cancelled",
-    updated_at: new Date(observedMs - (25 + idx * 2) * hourMs).toISOString(),
-  }));
+  const recentSuccess = mainRun(9600, "success", new Date(observedMs - 24 * hourMs).toISOString());
+  const cancelledCrossing = Array.from({ length: 99 }, (_, idx) =>
+    mainRun(9599 - idx, "cancelled", new Date(observedMs - (25 + idx * 2) * hourMs).toISOString()),
+  );
   const olderFailurePage2 = [
-    {
-      id: 9400,
-      path: ".github/workflows/pr-require-checks.yml",
-      head_branch: "main",
-      event: "push",
-      status: "completed",
-      conclusion: "failure",
-      updated_at: new Date(observedMs - 8 * 86_400_000).toISOString(),
-    },
+    mainRun(9400, "failure", new Date(observedMs - 8 * 86_400_000).toISOString()),
   ];
 
   const cancelledBoundary = await runMainFetchCycle({
     observedAt,
     repo: "cancelled-boundary",
-    onPrimaryPage: (page) => {
-      if (page === 1) {
-        return new Response(
-          JSON.stringify({
-            workflow_runs: [recentSuccess, ...cancelledCrossing],
-          }),
-          { status: 200 },
-        );
-      }
-      if (page === 2) {
-        return new Response(JSON.stringify({ workflow_runs: olderFailurePage2 }), {
-          status: 200,
-        });
-      }
-      throw new Error(`unexpected primary page ${page}`);
-    },
+    onPrimaryPage: servePages([recentSuccess, ...cancelledCrossing], olderFailurePage2),
   });
 
   assert.equal(
