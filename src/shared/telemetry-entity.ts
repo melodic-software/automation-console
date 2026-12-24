@@ -1,4 +1,4 @@
-import { asObj, readTrimmedStr } from "./telemetry-usage.ts";
+import { asObj, readRepositoryLabel, readTrimmedStr } from "./telemetry-usage.ts";
 
 const GITHUB_ACTIONS_RUN_URL_RE = /\/actions\/runs\/\d+/iu;
 const GITHUB_PULL_URL_RE = /\/pull\/(\d+)(?:[/?#]|$)/iu;
@@ -122,7 +122,7 @@ export function readAttemptStr(ev: Record<string, unknown>): string {
 }
 
 export function buildOutcomeIdentityKey(rec: Record<string, unknown>): string {
-  const repo = readIdToken(rec.repository) || readIdToken(rec.repo);
+  const repo = readRepositoryLabel(rec) ?? "";
   const runId = readIdToken(rec.runId);
   const spanId = readIdToken(rec.spanId);
   const traceId = readIdToken(rec.traceId);

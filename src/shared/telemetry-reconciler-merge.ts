@@ -4,6 +4,7 @@ import {
   mergeHarnessProblems,
 } from "./harness-problems.ts";
 import { asObj, readTrimmedStr } from "./telemetry-schema-records.ts";
+import { readEventRepository } from "./telemetry-usage.ts";
 
 function usageTotal(usage: unknown): number {
   const u = asObj(usage);
@@ -57,10 +58,7 @@ export function areReposCompatible(
   a: Record<string, unknown>,
   b: Record<string, unknown>,
 ): boolean {
-  return knownValuesMatch(
-    readTrimmedStr(a.repository, a.repo),
-    readTrimmedStr(b.repository, b.repo),
-  );
+  return knownValuesMatch(readEventRepository(a), readEventRepository(b));
 }
 
 export function areSubIdsCompatible(
@@ -96,7 +94,6 @@ const BACKFILL_STRING_KEYS = [
   "traceId",
   "spanId",
   "parentSpanId",
-  "repository",
   "spendCategory",
 ] as const;
 
@@ -220,6 +217,10 @@ export function enrichOutcomeFromSpan(
     patch.models = span.models;
   }
   mergeMissingStringFields(existing, span, patch);
+  const spanRepository = readEventRepository(span);
+  if (!isKnownValue(readTrimmedStr(existing.repository)) && spanRepository) {
+    patch.repository = spanRepository;
+  }
   if (existing.handoff === undefined && typeof span.handoff === "boolean") {
     patch.handoff = span.handoff;
   }

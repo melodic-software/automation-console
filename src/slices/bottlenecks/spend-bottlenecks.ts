@@ -1,5 +1,5 @@
 import type { ComputedKpiRollup } from "../../shared/kpi-types.ts";
-import { readEventRepository, readTrimmedStr } from "../../shared/telemetry-usage.ts";
+import { readEventRepository, readRepositoryLabel } from "../../shared/telemetry-usage.ts";
 import { DOD_MAIN_RED_MAX_MS } from "../../shared/thresholds.ts";
 import type {
   BottleneckFinding,
@@ -257,7 +257,7 @@ function readRepoConcurrencySample(
   ev: Record<string, unknown>,
 ): { readonly repo: string; readonly saturated: boolean } | null {
   if (ev.kind !== "concurrency-sample") return null;
-  const repo = readEventRepository(ev) ?? readTrimmedStr(ev.repository, ev.repo);
+  const repo = readRepositoryLabel(ev);
   if (!repo) return null;
   const active = typeof ev.activeSlots === "number" && ev.activeSlots >= 0 ? ev.activeSlots : 0;
   const maxC = Math.max(

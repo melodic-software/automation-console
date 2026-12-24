@@ -4,10 +4,11 @@ import { test } from "node:test";
 import { resolveEntityFromRefs } from "./telemetry-entity.ts";
 import { normalizeConsoleTelemetryRecord } from "./telemetry-normalizer.ts";
 import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
-import { enrichOutcomeFromSpan } from "./telemetry-reconciler-merge.ts";
+import { areReposCompatible, enrichOutcomeFromSpan } from "./telemetry-reconciler-merge.ts";
 import {
   normalizeLifecycleEventRecord,
   normalizeOutcomeToken,
+  normalizeRunResultRecord,
 } from "./telemetry-schema-records.ts";
 
 const REPO = "acme/repo";
@@ -163,4 +164,39 @@ test("a lifecycle event with an invalid traceparent carries no trace or span id"
   assert.deepEqual(idsOf(`00-${"0".repeat(32)}-${spanId}-01`), [undefined, undefined]);
   assert.deepEqual(idsOf(`00-${traceId}-${"0".repeat(16)}-01`), [undefined, undefined]);
   assert.deepEqual(idsOf(`ff-${traceId}-${spanId}-01`), [undefined, undefined]);
+});
+
+test("an eval result reads repo when repository is unknown and keeps a lone placeholder", () => {
+  const result = { kind: "eval-result", suite: "s", recall: 0.1, precision: 0.2 };
+  const read = (names: Record<string, unknown>) =>
+    normalizeConsoleTelemetryRecord({ ...result, ...names }).repository;
+  assert.equal(read({ repository: "unknown", repo: REPO }), REPO);
+  assert.equal(read({ repository: "unknown" }), "unknown");
+});
+
+test("one outcome recorded twice merges when a copy names its repository only in repo", () => {
+  const run = { ...outcome("1", 1, "code-review"), spanId: "b1", traceId: "t1", costUsd: 1 };
+  for (const placeholder of ["unknown", ""]) {
+    const copy = { ...run, repository: placeholder, repo: REPO };
+    assert.equal(reconcileTelemetryEvents([copy, run]).length, 1);
+    assert.equal(reconcileTelemetryEvents([copy, { ...run, repository: "acme/web" }]).length, 2);
+  }
+  const unnamed = { ...run, repository: "unknown", traceId: undefined };
+  assert.equal(reconcileTelemetryEvents([unnamed, unnamed]).length, 1);
+});
+
+test("run results and lifecycle events read repo when repository is empty or unknown", () => {
+  for (const repository of ["", "unknown"]) {
+    const names = { repository, repo: REPO };
+    assert.equal(normalizeRunResultRecord({ ...names, status: "success" }).repository, REPO);
+    assert.equal(normalizeLifecycleEventRecord({ ...names, status: "success" }).repository, REPO);
+  }
+});
+
+test("a span matches an outcome by the name in repo and replaces an unknown repository", () => {
+  const unnamed = { repository: "unknown" };
+  assert.equal(areReposCompatible({ ...unnamed, repo: "acme/web" }, { repository: REPO }), false);
+  assert.equal(areReposCompatible(unnamed, { repository: REPO }), true);
+  assert.equal(enrichOutcomeFromSpan(unnamed, { repository: REPO }).repository, REPO);
+  assert.equal(enrichOutcomeFromSpan(unnamed, unnamed), unnamed);
 });

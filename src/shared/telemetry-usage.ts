@@ -26,6 +26,10 @@ export function readEventRepository(ev: Record<string, unknown>): string | undef
   return undefined;
 }
 
+export function readRepositoryLabel(ev: Record<string, unknown>): string | undefined {
+  return readEventRepository(ev) ?? readTrimmedStr(ev.repository, ev.repo);
+}
+
 export function freezeCompactRecord(fields: Record<string, unknown>): Record<string, unknown> {
   return Object.freeze(compactObject(fields));
 }

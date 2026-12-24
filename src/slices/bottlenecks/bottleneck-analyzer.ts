@@ -219,12 +219,8 @@ function collectSaturationAndRevertFindings(
   }
   if (kpiRollup.perfBudget.budgetBreaches > 0) {
     const threshold = kpiRollup.perfBudget.budgetMs;
-    const { repository, topOffenders } = extractPerfBudgetOffenders(
-      perfBudgetEvents,
-      threshold,
-      webBaseUrl,
-    );
-    const top = topOffenders[0];
+    const offenders = extractPerfBudgetOffenders(perfBudgetEvents, threshold, webBaseUrl);
+    const top = offenders.topOffenders[0];
     const slowestDetail = top
       ? ` (slowest: ${top.job} in ${top.repository} at ${Math.round(top.durationMs / 1000)}s)`
       : "";
@@ -233,10 +229,10 @@ function collectSaturationAndRevertFindings(
         id: "kpi-perf-budget",
         category: "perf-budget" as const,
         severity: "medium" as const,
-        repository,
+        repository: offenders.repository,
         metric: "perfBudget.durationMs",
         threshold,
-        topOffenders,
+        topOffenders: offenders.topOffenders,
         summary: `${kpiRollup.perfBudget.budgetBreaches} perf budget breach(es)${slowestDetail}`,
         metricValue: kpiRollup.perfBudget.budgetBreaches,
       }),
