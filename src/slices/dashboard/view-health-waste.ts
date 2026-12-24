@@ -86,13 +86,15 @@ function renderEfficiencyDrilldowns(vm: Model, q: Query, hilEnabled: boolean): s
   const cacheWriteShare =
     cacheTotal > 0 ? formatPercent((tokens?.totalCacheCreationTokens ?? 0) / cacheTotal) : "0.0%";
   const churn = rollup.workflowSkipRepeat;
-  const churnRate = churn.skipRate + churn.repeatRate;
   const runnerBilling = spend.runnerBilling;
   const runnerMin = runnerBilling
     ? `${(runnerBilling.totalBillableMs / 60_000).toFixed(1)} min`
     : "0.0 min";
 
-  const findings = vm.snapshot.bottlenecks.bottlenecks.filter((b) => inScope(q, b.repository));
+  const severityRank: Readonly<Record<string, number>> = { high: 0, medium: 1, low: 2 };
+  const findings = vm.snapshot.bottlenecks.bottlenecks
+    .filter((b) => inScope(q, b.repository))
+    .sort((a, b) => (severityRank[a.severity] ?? 3) - (severityRank[b.severity] ?? 3));
   const findingRows = findings
     .slice(0, 12)
     .map((b) => {
@@ -102,6 +104,10 @@ function renderEfficiencyDrilldowns(vm: Model, q: Query, hilEnabled: boolean): s
       return `<tr><th scope="row">${esc(scope)}</th><td data-label="Category">${renderBadge(categoryLabel(b.category), tone)}</td><td data-label="Finding">${esc(stripGraphqlNodeIds(b.summary))}</td></tr>`;
     })
     .join("");
+  const truncatedNote =
+    findings.length > 12
+      ? `<div class="between"><span class="muted">Showing top 12 of ${findings.length} findings by severity</span><a class="btn btn-ghost btn-sm" href="${target(q, "incidents")}">View full queue <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`
+      : "";
 
   const levers = renderRunnerLeversCard(vm.snapshot.orgVariables, hilEnabled);
   return `<div class="spend-split-grid">
@@ -112,14 +118,14 @@ function renderEfficiencyDrilldowns(vm: Model, q: Query, hilEnabled: boolean): s
       </section>
       <section class="card stack-sm" aria-label="Runner and workflow churn">
         <div class="card-head"><h2>Runner compute &amp; skip/repeat churn</h2><a href="${target(q, "health-waste", { tab: "traces" })}">Trace spans <span class="glyph-arrow" aria-hidden="true">→</span></a></div>
-        <div class="check-value">${esc(runnerMin)} hosted · ${esc(formatPercent(churnRate))} skip/repeat</div>
+        <div class="check-value">${esc(runnerMin)} hosted · ${esc(formatPercent(churn.skipRate))} skip / ${esc(formatPercent(churn.repeatRate))} repeat</div>
         <div class="muted">${formatGroupedInt(churn.skippedRuns)} skipped / ${formatGroupedInt(churn.repeatRuns)} repeated across ${formatGroupedInt(churn.totalRuns)} runs</div>
       </section>
     </div>
     ${levers}
     <details class="calm-details" open>
       <summary><span>Efficiency findings &amp; bottlenecks (${findings.length})</span><span class="muted">Runner waste, aging PRs, and CI bottlenecks</span></summary>
-      <div class="details-body">
+      <div class="details-body stack-sm">
         <div class="table-shell" tabindex="0">
           <table class="matrix">
             <caption class="sr-only">Efficiency findings and bottlenecks</caption>
@@ -127,6 +133,7 @@ function renderEfficiencyDrilldowns(vm: Model, q: Query, hilEnabled: boolean): s
             <tbody>${findingRows || '<tr><td colspan="3" class="muted">No efficiency or waste findings reported.</td></tr>'}</tbody>
           </table>
         </div>
+        ${truncatedNote}
       </div>
     </details>`;
 }
@@ -169,8 +176,8 @@ function renderMatrixKpis(
       <span class="metric-sub">${esc(formatCompactUsd(spend.meteredCostUsd ?? spend.totalCostUsd))} metered · ${esc(formatCompactCount(spend.totalCacheCreationTokens))} cache write</span>
     </a>
     <a class="metric-card" href="${target(q, "health-waste", { tab: "collection" })}">
-      <span class="metric-label">Skip &amp; repeat churn</span>
-      <strong class="metric-value">${esc(formatPercent(churn.skipRate + churn.repeatRate))}</strong>
+      <span class="metric-label">Skip / repeat churn</span>
+      <strong class="metric-value">${esc(formatPercent(churn.skipRate))} / ${esc(formatPercent(churn.repeatRate))}</strong>
       <span class="metric-sub">${formatGroupedInt(churn.totalRuns)} observed workflow runs</span>
     </a>
   </section>`;

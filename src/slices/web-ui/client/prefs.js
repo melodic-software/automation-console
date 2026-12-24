@@ -1,4 +1,4 @@
-import { isFrozenMotion, makeBtn, makeEl } from "./overlays.js";
+import { adoptChildren, makeBtn, makeEl } from "./overlays.js";
 
 const STORAGE_KEY = "automation-console.prefs";
 const PREF_VALUES = Object.freeze({
@@ -9,27 +9,30 @@ const PREF_VALUES = Object.freeze({
   size: new Set(["10", "12", "15", "24", "25", "50", "100"]),
 });
 
+const LEGACY_PRESET_HUB_MAP = Object.freeze({
+  overview: "needs-you",
+  pulls: "incidents",
+  repositories: "health-waste",
+  delivery: "health-waste",
+  spend: "health-waste",
+  diagnostics: "health-waste",
+  live: "sessions",
+});
+
 const DEFAULT_PREFS = Object.freeze({
   theme: "auto",
   accent: "emerald",
   signals: "semantic",
   density: "comfortable",
   size: "24",
-  hiddenWidgets: [],
-  widgetOrder: [],
   savedPresets: [],
 });
 
 let prefsHooks = {};
-let currentPrefs = { ...DEFAULT_PREFS, hiddenWidgets: [], widgetOrder: [], savedPresets: [] };
+let currentPrefs = { ...DEFAULT_PREFS, savedPresets: [] };
 
 function pickAllowed(value, allowed, fallback) {
   return typeof value === "string" && allowed.has(value) ? value : fallback;
-}
-
-function normalizeStringList(raw) {
-  if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.filter((v) => typeof v === "string" && v.trim() !== ""))];
 }
 
 const SAFE_RELATIVE_HREF_RE = /^\/(?![/\\])[\x21-\x7e]*$/u;
@@ -52,6 +55,11 @@ function resolveCurrentHub() {
   return new URLSearchParams(window.location.search).get("view") ?? "needs-you";
 }
 
+function normalizePresetHub(rawHub) {
+  const trimmed = typeof rawHub === "string" ? rawHub.trim() : "";
+  return Object.hasOwn(LEGACY_PRESET_HUB_MAP, trimmed) ? LEGACY_PRESET_HUB_MAP[trimmed] : trimmed;
+}
+
 function normalizePresets(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -63,7 +71,7 @@ function normalizePresets(raw) {
     .map((p) => ({
       label: p.label.trim().slice(0, 48),
       href: p.href,
-      hub: typeof p.hub === "string" ? p.hub.trim() : "",
+      hub: normalizePresetHub(p.hub),
     }));
 }
 
@@ -147,52 +155,65 @@ export function syncPrefControls() {
   syncControls(currentPrefs);
 }
 
-function captureWidgetTops(widgets, animateFlip) {
-  const tops = new Map();
-  if (!animateFlip || isFrozenMotion()) return tops;
-  for (const w of widgets) tops.set(w, w.getBoundingClientRect().top);
-  return tops;
+const STALE_FRESHNESS_MS = 15 * 60_000;
+
+function readFrozenOrNow() {
+  const raw = document.documentElement.dataset.frozenNow;
+  if (!raw) return Date.now();
+  const asNum = Number(raw);
+  if (Number.isFinite(asNum)) return asNum;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : Date.now();
 }
 
-function animateWidgetFlip(beforeTops) {
-  for (const [node, prevTop] of beforeTops) {
-    if (node.hidden || typeof node.animate !== "function") continue;
-    const deltaY = prevTop - node.getBoundingClientRect().top;
-    if (Math.abs(deltaY) < 1) continue;
-    node.animate([{ transform: `translateY(${deltaY}px)` }, { transform: "translateY(0)" }], {
-      duration: 200,
-      easing: "cubic-bezier(0.16, 1, 0.3, 1)",
-    });
-  }
+export function syncSystemStatusFreshness(root = document) {
+  const trigger =
+    typeof root.getElementById === "function"
+      ? root.getElementById("system-status-trigger")
+      : root.querySelector?.("#system-status-trigger");
+  if (!trigger) return;
+  const completedAt = trigger.getAttribute("data-completed-at") ?? "";
+  const completedMs = completedAt ? Date.parse(completedAt) : Number.NaN;
+  if (!Number.isFinite(completedMs)) return;
+  const stale = readFrozenOrNow() - completedMs > STALE_FRESHNESS_MS;
+  const baseTone = trigger.getAttribute("data-base-tone") ?? "ok";
+  const nextTone = stale && baseTone === "ok" ? "warn" : baseTone;
+  const dot = trigger.querySelector(".nav-dot");
+  if (dot) dot.className = `nav-dot ${nextTone}`;
+  const label =
+    nextTone === "danger"
+      ? "System status: degraded"
+      : nextTone === "warn"
+        ? "System status: notice"
+        : "System status: healthy";
+  trigger.setAttribute("aria-label", label);
+  const freshEl = root.querySelector?.("[data-freshness-el]");
+  if (freshEl?.classList) freshEl.classList.toggle("warn", stale);
 }
 
-function syncWidgetToggles(hiddenSet) {
-  for (const cb of document.querySelectorAll("[data-widget-toggle]")) {
-    const checked = !hiddenSet.has(cb.getAttribute("data-widget-toggle") ?? "");
-    if (cb instanceof HTMLInputElement) cb.checked = checked;
-    else cb.setAttribute("aria-checked", String(checked));
+export function syncSystemStatusFromDoc(parsedDoc, root = document, onTimes = null) {
+  if (!parsedDoc) return;
+  const badgeData = parsedDoc.querySelector?.("#nav-badge-data");
+  const trigger =
+    typeof root.getElementById === "function"
+      ? root.getElementById("system-status-trigger")
+      : root.querySelector?.("#system-status-trigger");
+  if (badgeData && trigger) {
+    const completedAt = badgeData.getAttribute("data-completed-at") ?? "";
+    const baseTone = badgeData.getAttribute("data-base-tone") ?? "";
+    if (completedAt) trigger.setAttribute("data-completed-at", completedAt);
+    if (baseTone) trigger.setAttribute("data-base-tone", baseTone);
   }
-}
-
-export function applyOverviewWidgetPrefs(root = document, animateFlip = false) {
-  const container = root.querySelector("[data-overview-widgets]");
-  if (!container) return;
-  const hiddenSet = new Set(currentPrefs.hiddenWidgets);
-  const widgets = [...container.querySelectorAll("[data-widget-id]")].filter(
-    (el) => el instanceof HTMLElement,
-  );
-  const beforeTops = captureWidgetTops(widgets, animateFlip);
-
-  const byId = new Map(widgets.map((w) => [w.getAttribute("data-widget-id"), w]));
-  for (const id of currentPrefs.widgetOrder) {
-    const node = byId.get(id);
-    if (node) container.appendChild(node);
+  const nextPop = parsedDoc.querySelector?.("#system-status-popover");
+  const curPop =
+    typeof root.getElementById === "function"
+      ? root.getElementById("system-status-popover")
+      : root.querySelector?.("#system-status-popover");
+  if (nextPop && curPop) {
+    adoptChildren(curPop, nextPop);
+    onTimes?.(curPop);
   }
-  for (const w of widgets) {
-    w.hidden = hiddenSet.has(w.getAttribute("data-widget-id") ?? "");
-  }
-  syncWidgetToggles(hiddenSet);
-  animateWidgetFlip(beforeTops);
+  syncSystemStatusFreshness(root);
 }
 
 function removePresetWithUndo(globalIndex) {
@@ -240,61 +261,6 @@ function renderPresetList() {
   }
 }
 
-function syncCustomizeWidgetRows(order) {
-  const popover = document.querySelector("#customize-popover");
-  if (!popover) return;
-  const rows = [...popover.querySelectorAll("[data-widget-toggle]")]
-    .map((input) => ({
-      id: input.getAttribute("data-widget-toggle") ?? "",
-      row: input.closest(".between"),
-    }))
-    .filter((entry) => entry.id && entry.row);
-  const parent = rows[0]?.row?.parentElement;
-  if (!parent) return;
-  const byId = new Map(rows.map((entry) => [entry.id, entry.row]));
-  const placed = new Set();
-  for (const id of order) {
-    const row = byId.get(id);
-    if (!row || placed.has(id)) continue;
-    parent.appendChild(row);
-    placed.add(id);
-  }
-  for (const entry of rows) {
-    if (!placed.has(entry.id)) parent.appendChild(entry.row);
-  }
-}
-
-function mergeWidgetOrder(savedOrder, domIds) {
-  const seen = new Set();
-  const out = [];
-  for (const id of [...savedOrder, ...domIds]) {
-    if (!id || seen.has(id) || !domIds.includes(id)) continue;
-    seen.add(id);
-    out.push(id);
-  }
-  return out;
-}
-
-function moveWidget(id, delta) {
-  const container = document.querySelector("[data-overview-widgets]");
-  const domIds = container
-    ? [...container.querySelectorAll("[data-widget-id]")].map(
-        (w) => w.getAttribute("data-widget-id") ?? "",
-      )
-    : [...document.querySelectorAll("#customize-popover [data-widget-toggle]")].map(
-        (w) => w.getAttribute("data-widget-toggle") ?? "",
-      );
-  const order = container ? domIds : mergeWidgetOrder(currentPrefs.widgetOrder, domIds);
-  const idx = order.indexOf(id);
-  const next = idx + delta;
-  if (idx < 0 || next < 0 || next >= order.length) return;
-  [order[idx], order[next]] = [order[next], order[idx]];
-  currentPrefs.widgetOrder = order;
-  writeStoredPrefs(currentPrefs);
-  syncCustomizeWidgetRows(order);
-  if (container) applyOverviewWidgetPrefs(document, true);
-}
-
 export function updatePref(key, value) {
   if (!Object.hasOwn(PREF_VALUES, key)) return;
   currentPrefs = {
@@ -330,13 +296,6 @@ function handleCustomizeClick(ev) {
     updatePref(prefBtn.getAttribute("data-pref-key"), prefBtn.getAttribute("data-pref-value"));
     return;
   }
-  const moveBtn = target.closest("button[data-widget-move]");
-  if (moveBtn) {
-    const id = moveBtn.getAttribute("data-widget-id") ?? "";
-    const dir = moveBtn.getAttribute("data-widget-move") === "up" ? -1 : 1;
-    moveWidget(id, dir);
-    return;
-  }
   const saveBtn = target.closest("button[data-save-preset]");
   if (saveBtn) saveCurrentPreset(saveBtn);
 }
@@ -345,16 +304,6 @@ function handleCustomizeChange(ev) {
   const target = ev.target;
   if (target instanceof HTMLSelectElement && target.hasAttribute("data-pref-key")) {
     updatePref(target.getAttribute("data-pref-key"), target.value);
-    return;
-  }
-  if (target instanceof HTMLInputElement && target.hasAttribute("data-widget-toggle")) {
-    const id = target.getAttribute("data-widget-toggle") ?? "";
-    const set = new Set(currentPrefs.hiddenWidgets);
-    if (target.checked) set.delete(id);
-    else set.add(id);
-    currentPrefs.hiddenWidgets = [...set];
-    writeStoredPrefs(currentPrefs);
-    applyOverviewWidgetPrefs(document, false);
   }
 }
 
@@ -371,20 +320,14 @@ export function initPrefs(hooks = {}) {
   currentPrefs = {
     ...DEFAULT_PREFS,
     ...scalarPrefs,
-    hiddenWidgets: normalizeStringList(stored.hiddenWidgets),
-    widgetOrder: normalizeStringList(stored.widgetOrder),
     savedPresets: normalizePresets(stored.savedPresets),
   };
   applyDataset(currentPrefs);
   syncControls(currentPrefs);
-  syncCustomizeWidgetRows(currentPrefs.widgetOrder);
-  applyOverviewWidgetPrefs(document, false);
   renderPresetList();
   document.addEventListener("click", handleCustomizeClick);
   document.addEventListener("change", handleCustomizeChange);
-  window.addEventListener("ac:fragment-swapped", (ev) => {
-    const hub = ev instanceof CustomEvent ? ev.detail?.hub : "";
-    if (!hub || hub === "overview") applyOverviewWidgetPrefs(document, false);
+  window.addEventListener("ac:fragment-swapped", () => {
     renderPresetList();
   });
 }

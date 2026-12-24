@@ -75,17 +75,28 @@ export function repoGithubUrl(repo: string, suffix = "", webBaseUrl?: string): s
   return sanitizeExternalHref(`${base}/${repo}${suffix}`);
 }
 
+function recordNewestRunId(
+  best: Map<string, { readonly runId: string; readonly recordedAt: string }>,
+  key: string,
+  runId: string,
+  recordedAt: string,
+): void {
+  const prev = best.get(key);
+  if (!prev || recordedAt > prev.recordedAt) best.set(key, { runId, recordedAt });
+}
+
 export function indexPrRunIds(vm: Model): ReadonlyMap<string, string> {
-  const index = new Map<string, string>();
+  const best = new Map<string, { readonly runId: string; readonly recordedAt: string }>();
   for (const trace of vm.snapshot.traces.traces) {
     for (const span of trace.spans) {
       if (!span.runId || !span.entityId) continue;
       const repo = attributedRepository(vm, trace, span);
       if (!repo) continue;
-      const key = `${repo}#${span.entityId}`;
-      if (!index.has(key)) index.set(key, span.runId);
+      recordNewestRunId(best, `${repo}#${span.entityId}`, span.runId, span.recordedAt ?? "");
     }
   }
+  const index = new Map<string, string>();
+  for (const [k, v] of best) index.set(k, v.runId);
   return index;
 }
 

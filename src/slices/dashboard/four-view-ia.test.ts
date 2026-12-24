@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { computeFleetStatus } from "../status/index.ts";
+import { indexPrRunIds } from "./evidence.ts";
 import { collectHarnessClusters } from "./incidents-local.ts";
 import { buildIncidentsProjection } from "./incidents-model.ts";
 import { buildDashboardViewModel, renderMonitor, renderMonitorFragment } from "./index.ts";
@@ -628,4 +629,87 @@ test("Draft PRs with threads or failing CI stay isolated, scoped harness IDs res
 
   const fragBeta = renderMonitorFragment(vm, new URLSearchParams("view=incidents&repo=acme/beta"));
   assert.match(fragBeta.html, /data-nav-incidents="1"/u);
+  assert.match(fragBeta.html, /id="system-status-popover"/u);
+});
+
+test("indexPrRunIds picks newest span by recordedAt and Health & Waste separates skip/repeat rates", () => {
+  const { vm, observedAt } = buildRichFourViewModel();
+  const multiRunVm = buildDashboardViewModel(
+    {
+      ...vm.snapshot,
+      traces: {
+        schemaVersion: 1,
+        observedAt,
+        traces: [
+          {
+            traceId: "trace-1",
+            entityKind: "pr",
+            entityId: "101",
+            spanCount: 2,
+            spans: [
+              {
+                spanId: "s-old",
+                parentSpanId: null,
+                lane: "checks",
+                durationMs: 1000,
+                name: "ci-old",
+                stage: "checks",
+                status: "failure",
+                repository: "acme/alpha",
+                entityKind: "pr",
+                entityId: "101",
+                runId: "run-old",
+                recordedAt: "2026-12-24T06:05:00Z",
+              },
+              {
+                spanId: "s-new",
+                parentSpanId: null,
+                lane: "checks",
+                durationMs: 1000,
+                name: "ci-new",
+                stage: "checks",
+                status: "success",
+                repository: "acme/alpha",
+                entityKind: "pr",
+                entityId: "101",
+                runId: "run-new",
+                recordedAt: "2026-12-24T07:25:00Z",
+              },
+            ],
+          },
+        ],
+      },
+      bottlenecks: {
+        ...vm.snapshot.bottlenecks,
+        bottlenecks: [
+          {
+            id: "b-low",
+            repository: "acme/alpha",
+            category: "pr-blocker",
+            severity: "low",
+            metricValue: 1,
+            summary: "Low priority note",
+          },
+          {
+            id: "b-high",
+            repository: "acme/alpha",
+            category: "pr-blocker",
+            severity: "high",
+            metricValue: 5,
+            summary: "High severity bottleneck",
+          },
+        ],
+      },
+    },
+    { generatedAt: observedAt },
+  );
+
+  const runMap = indexPrRunIds(multiRunVm);
+  assert.equal(runMap.get("acme/alpha#101"), "run-new");
+
+  const healthHtml = renderMonitor(multiRunVm, new URLSearchParams("view=health-waste"));
+  assert.match(healthHtml, /0\.0% skip \/ 0\.0% repeat/u);
+  const highIdx = healthHtml.indexOf("High severity bottleneck");
+  const lowIdx = healthHtml.indexOf("Low priority note");
+  assert.ok(highIdx > 0 && lowIdx > highIdx, "high severity findings must sort before low");
 });

@@ -10,20 +10,20 @@ import {
 } from "./overlays.js";
 
 const GO_HUB_MAP = Object.freeze({
-  n: "needs-you",
-  i: "incidents",
-  h: "health-waste",
-  s: "sessions",
-  o: "needs-you",
-  p: "pulls",
-  r: "health-waste",
-  d: "delivery",
-  l: "live",
-  x: "diagnostics",
+  n: Object.freeze({ hub: "needs-you", tab: "" }),
+  i: Object.freeze({ hub: "incidents", tab: "" }),
+  h: Object.freeze({ hub: "health-waste", tab: "" }),
+  s: Object.freeze({ hub: "sessions", tab: "" }),
+  o: Object.freeze({ hub: "needs-you", tab: "" }),
+  p: Object.freeze({ hub: "incidents", tab: "pulls" }),
+  r: Object.freeze({ hub: "health-waste", tab: "" }),
+  d: Object.freeze({ hub: "health-waste", tab: "targets" }),
+  l: Object.freeze({ hub: "sessions", tab: "live" }),
+  x: Object.freeze({ hub: "health-waste", tab: "collection" }),
 });
 
 let chordTimer = null;
-let initialized = false;
+let boundDocument = null;
 
 function isEditableTarget(target) {
   if (!(target instanceof Element)) return false;
@@ -44,9 +44,24 @@ function disarmChord() {
   }
 }
 
-function navigateToHub(hubId) {
-  const link = document.querySelector(`#topics a[data-hub="${hubId}"]`);
-  const href = link instanceof HTMLAnchorElement ? link.href : `/?view=${hubId}`;
+function navigateToHub(spec) {
+  if (!spec.tab) {
+    const link = document.querySelector(`#topics a[data-hub="${spec.hub}"]`);
+    if (link instanceof HTMLAnchorElement) {
+      window.dispatchEvent(
+        new CustomEvent("ac:navigate", { cancelable: true, detail: { href: link.href } }),
+      );
+      return;
+    }
+  }
+  const params = new URLSearchParams();
+  params.set("view", spec.hub);
+  if (spec.tab) params.set("tab", spec.tab);
+  const activeRepo =
+    new URLSearchParams(window.location.search).get("repo") ||
+    (document.body.dataset.scopeRepo ?? "");
+  if (activeRepo) params.set("repo", activeRepo);
+  const href = `/?${params.toString()}`;
   window.dispatchEvent(new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }));
 }
 
@@ -297,8 +312,8 @@ export function syncRailBadges(source) {
 
 export function initShortcuts(hooks = {}) {
   rowMenuHooks = hooks;
-  if (initialized) return;
-  initialized = true;
+  if (boundDocument === document) return;
+  boundDocument = document;
   document.addEventListener("keydown", handleKeydown);
   document.addEventListener("click", (ev) => {
     const target = ev.target instanceof Element ? ev.target : null;

@@ -31,7 +31,6 @@ function evaluateApiTone(vm: Model): "ok" | "warn" | "danger" {
   return "ok";
 }
 
-/** Evaluates system health strictly from host, collector, API, disk, systemd, and freshness signals (never repo incidents). */
 export function computeSystemHealth(vm: Model, nowMs?: number): SystemHealthSummary {
   const apiTone = evaluateApiTone(vm);
   const { tone: capTone, isLowTmp } = evaluateCapacityTone(vm.snapshot.localCapacity);
@@ -97,7 +96,7 @@ function renderSystemdRow(vm: Model): string {
   return `<div class="status-kv-row"><span class="status-kv-k">Host services</span><span class="${cls}">${healthy}/${total} units healthy</span></div>`;
 }
 
-function renderSystemStatusPopover(vm: Model, q: Query, extras: RenderExtras): string {
+export function renderSystemStatusPopover(vm: Model, q: Query, extras: RenderExtras): string {
   const health = computeSystemHealth(vm, extras.nowMs);
   const hostId = extras.hostId || "local";
   const budget = vm.snapshot.budget;

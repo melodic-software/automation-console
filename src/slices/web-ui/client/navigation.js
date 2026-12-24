@@ -72,7 +72,9 @@ function syncScopeControls(repo) {
   }
   const clearBtn = document.querySelector("[data-scope-clear]");
   if (clearBtn instanceof HTMLElement) clearBtn.hidden = !repo;
-  for (const el of document.querySelectorAll("#topics a[href], a.brand[href], footer a[href]")) {
+  for (const el of document.querySelectorAll(
+    "#topics a[href], #system-status-popover a[href], a.brand[href], footer a[href]",
+  )) {
     if (!(el instanceof HTMLAnchorElement) || el.matches("[data-scope-clear],[data-no-spa]")) {
       continue;
     }

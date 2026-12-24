@@ -84,8 +84,6 @@ export const COMPONENTS_CSS = `
   .switch-input:checked, [role="switch"]:not(input)[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
   .switch-input:checked::before, [role="switch"]:not(input)[aria-checked="true"]::before { background: var(--ink); transform: translateX(calc(var(--switch-w) - 20px)); }
   :dir(rtl) .switch-input:checked::before, :dir(rtl) [role="switch"]:not(input)[aria-checked="true"]::before { transform: translateX(calc(-1 * (var(--switch-w) - 20px))); }
-  [data-widget-move] { color: var(--text-secondary); border-color: var(--border); min-width: 1.75rem; padding: var(--space-1) var(--space-2); }
-  [data-widget-move]:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); border-color: var(--edge); }
 
   .field-input, .field-select, .filters input, .filters select, .filter-bar input, .filter-bar select,
   .hil-form input, .hil-form select, .drawer-toolbar input, .live-controls-row input, .live-controls-row select,

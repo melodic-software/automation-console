@@ -5,10 +5,11 @@ import { initLiveSse, syncLiveRepoScope } from "./live-sse.js";
 import { getActiveRepoScope, initNavigation, navigateTo } from "./navigation.js";
 import { adoptChildren, initOverlays, makeBtn, makeEl, makeExternalLink } from "./overlays.js";
 import {
-  applyOverviewWidgetPrefs,
   initPrefs,
   resolveEffectiveTheme,
   syncPrefControls,
+  syncSystemStatusFreshness,
+  syncSystemStatusFromDoc,
   updatePref,
 } from "./prefs.js";
 import { initShortcuts } from "./shortcuts.js";
@@ -149,33 +150,6 @@ export function formatRelativeTimes(root = document) {
     }
     el.textContent = `${formatAgeLabel(now - parsed)} · ${localTime}`;
   }
-}
-
-const STALE_FRESHNESS_MS = 15 * 60_000;
-
-export function syncSystemStatusFreshness(root = document) {
-  const trigger =
-    typeof root.getElementById === "function"
-      ? root.getElementById("system-status-trigger")
-      : root.querySelector?.("#system-status-trigger");
-  if (!trigger) return;
-  const completedAt = trigger.getAttribute("data-completed-at") ?? "";
-  const completedMs = completedAt ? Date.parse(completedAt) : Number.NaN;
-  if (!Number.isFinite(completedMs)) return;
-  const stale = resolveClockNow() - completedMs > STALE_FRESHNESS_MS;
-  const baseTone = trigger.getAttribute("data-base-tone") ?? "ok";
-  const nextTone = stale && baseTone === "ok" ? "warn" : baseTone;
-  const dot = trigger.querySelector(".nav-dot");
-  if (dot) dot.className = `nav-dot ${nextTone}`;
-  const label =
-    nextTone === "danger"
-      ? "System status: degraded"
-      : nextTone === "warn"
-        ? "System status: notice"
-        : "System status: healthy";
-  trigger.setAttribute("aria-label", label);
-  const freshEl = root.querySelector?.("[data-freshness-el]");
-  if (freshEl?.classList) freshEl.classList.toggle("warn", stale);
 }
 
 function consumeFlashBanner() {
@@ -372,11 +346,15 @@ export function bootConsole() {
     void submitSettingsAjax(form, ev.submitter ?? null, false);
   });
 
+  window.addEventListener("ac:snapshot-updated", () => {
+    void refreshCollectionChrome();
+  });
+
   initNavigation(
     (mainEl, parsedDoc, navCtx) => {
       syncInspectorOnSwap(mainEl, parsedDoc, navCtx);
+      syncSystemStatusFromDoc(parsedDoc, document, formatRelativeTimes);
       formatRelativeTimes(mainEl);
-      applyOverviewWidgetPrefs(mainEl);
       hydrateSparklines(mainEl);
       const scope = getActiveRepoScope();
       syncLiveRepoScope(scope);
