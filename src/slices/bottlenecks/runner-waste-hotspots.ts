@@ -1,8 +1,4 @@
-import type {
-  BottleneckFinding,
-  PerfBudgetOffender,
-  RepoSnapshotInput,
-} from "../../shared/types.ts";
+import type { BottleneckFinding, PerfBudgetOffender } from "../../shared/types.ts";
 import { compareOffenders, synthesizeGitHubRunUrl } from "./perf-offenders.ts";
 import {
   collectRunKeys,
@@ -99,19 +95,6 @@ function readUbuntuBillableMs(ev: Record<string, unknown>): number {
   return 0;
 }
 
-function buildRepoDefaultRunnerMap(
-  repoSnapshots: readonly RepoSnapshotInput[],
-): ReadonlyMap<string, string> {
-  const out = new Map<string, string>();
-  for (const snap of repoSnapshots) {
-    const runner = snap.convention?.runnerDefault?.trim() ?? "";
-    if (runner !== "" && runner !== "none") {
-      out.set(`${snap.owner}/${snap.repo}`.toLowerCase(), runner);
-    }
-  }
-  return out;
-}
-
 function isStandardX64Labels(labels: readonly string[]): boolean {
   if (labels.length === 0) return false;
   if (labels.some((lbl) => NON_CANDIDATE_RUNNER_RE.test(lbl))) return false;
@@ -138,26 +121,16 @@ function extractEventJobName(ev: Record<string, unknown>): string {
   );
 }
 
-function resolveX64CandidateDurationMs(
-  ev: Record<string, unknown>,
-  repository: string,
-  kind: string,
-  defaultRunners: ReadonlyMap<string, string>,
-): number {
+function resolveX64CandidateDurationMs(ev: Record<string, unknown>): number {
   const labels = readRunnerLabels(ev);
   const ubuntuBillableMs = readUbuntuBillableMs(ev);
   const hasNonCandidateLabel = labels.some((label) => NON_CANDIDATE_RUNNER_RE.test(label));
   if (ubuntuBillableMs > 0 && !hasNonCandidateLabel) return ubuntuBillableMs;
-  if (isStandardX64Labels(labels)) return readEventDurationMs(ev);
-  const repoDefault = defaultRunners.get(repository.toLowerCase()) ?? "";
-  const canUseRepoDefault =
-    labels.length === 0 && kind !== "runner-billing" && isStandardX64Labels([repoDefault]);
-  return canUseRepoDefault ? readEventDurationMs(ev) : 0;
+  return isStandardX64Labels(labels) ? readEventDurationMs(ev) : 0;
 }
 
 function buildX64Candidate(
   ev: Record<string, unknown>,
-  defaultRunners: ReadonlyMap<string, string>,
   webBaseUrl: string | undefined,
 ): X64CandidateRecord | null {
   if (isCancelledEvent(ev)) return null;
@@ -167,7 +140,7 @@ function buildX64Candidate(
   if (!isCandidateKind) return null;
 
   const { repository, runId, attempt } = extractRunKeyParts(ev);
-  const durationMs = resolveX64CandidateDurationMs(ev, repository, kind, defaultRunners);
+  const durationMs = resolveX64CandidateDurationMs(ev);
   if (durationMs <= 0) return null;
 
   const job = extractEventJobName(ev);
@@ -329,10 +302,8 @@ function upsertLongestRecord<T extends { readonly key: string; readonly duration
 
 export function buildRunnerWasteHotspotFindings(
   events: readonly Record<string, unknown>[],
-  repoSnapshots: readonly RepoSnapshotInput[] = [],
   webBaseUrl?: string,
 ): readonly BottleneckFinding[] {
-  const defaultRunners = buildRepoDefaultRunnerMap(repoSnapshots);
   const candidatesByKey = new Map<string, X64CandidateRecord>();
   const cancelledByKey = new Map<string, CancelledRunRecord>();
 
@@ -348,7 +319,7 @@ export function buildRunnerWasteHotspotFindings(
     }
     const runKey = readRunKey(ev);
     if (cancelledRuns.has(runKey) || (runsWithJobs.has(runKey) && !isJobRecord(ev))) continue;
-    const candidate = buildX64Candidate(ev, defaultRunners, webBaseUrl);
+    const candidate = buildX64Candidate(ev, webBaseUrl);
     if (candidate) upsertLongestRecord(candidatesByKey, candidate);
   }
 

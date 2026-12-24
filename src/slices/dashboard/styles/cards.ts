@@ -14,11 +14,6 @@ export const CARDS_CSS = `
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--step);
   }
-  .cards-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-    gap: var(--step);
-  }
   .cards-grid-6 {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -78,8 +73,7 @@ export const CARDS_CSS = `
   }
 
   .card .dod-card,
-  .card .check-card,
-  .flat-card {
+  .card .check-card {
     background: var(--surface-elevated);
     border-color: var(--border-hairline);
     border-radius: var(--radius-sm);
@@ -94,7 +88,6 @@ export const CARDS_CSS = `
     .bento-grid > .kpi-tile,
     .cards-grid-6 > .dod-card,
     .cards-grid-6 > .check-card,
-    .cards-grid > .kpi-card,
     .kpi-grid > .kpi-card,
     .spend-category-grid > .check-card {
       grid-row: span 4;

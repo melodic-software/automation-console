@@ -247,7 +247,7 @@ export function analyzeBottlenecks(input: AnalyzeBottlenecksInput = {}): Bottlen
   }
   collectBlockedPrFindings(fleet, draftPrKeys, findings);
   findings.push(
-    ...buildWasteBottlenecks(kpiRollup, events, snapshots, input.webBaseUrl),
+    ...buildWasteBottlenecks(kpiRollup, events, input.webBaseUrl),
     ...buildDevExBottlenecks(kpiRollup),
   );
   const harnessProblems = summarizeHarnessProblems(events);

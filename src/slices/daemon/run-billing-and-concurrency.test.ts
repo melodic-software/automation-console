@@ -10,6 +10,7 @@ import { buildDashboardViewModel, renderAutomationDashboardHtml } from "../dashb
 import { createConcurrencyWindowTracker } from "./concurrency-window.ts";
 import { createGitHubEtagClient, createTelemetryCollector } from "./index.ts";
 import { createRunBillingFetcher, parseRunTimingBilling } from "./run-billing-fetcher.ts";
+import { buildTestZip } from "./test-zip.ts";
 
 test("concurrency window tracks rolling multi-cycle per-repo samples so one busy cycle does not alert 100%", () => {
   const tracker = createConcurrencyWindowTracker(4);
@@ -482,6 +483,89 @@ test("runner-billing cache persists atomically beside artifact-cache.jsonl and h
     assert.equal(warnings.length, 1);
     assert.match(warnings[0] ?? "", /runner-billing disk cache read failed/u);
     assert.equal(timingCalls, 4);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a cache file that could not be written is written on the next cycle without new data", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "ac-cache-retry-"));
+  const stateDir = path.join(dir, "state");
+  const files = ["artifact-cache.jsonl", "runner-billing-cache.json", "etag-cache.json"];
+  const paths = files.map((name) => path.join(stateDir, name));
+  const archive = buildTestZip([
+    {
+      name: "outcome.jsonl",
+      content: JSON.stringify({ kind: "e2e-lead-time", leadTimeMs: 1000 }),
+    },
+  ]);
+  try {
+    writeFileSync(stateDir, "");
+    const client = createGitHubEtagClient({
+      token: "ghs_test_cache_retry",
+      etagCacheFilePath: paths[2] ?? null,
+      fetchImpl: async (url) => {
+        const target = String(url);
+        const headers = { etag: `"${target}"` };
+        if (target.endsWith("/timing")) return Response.json({ run_duration_ms: 5 }, { headers });
+        if (target.endsWith("/zip")) return new Response(Buffer.from(archive));
+        if (target.includes("/actions/artifacts?")) {
+          return Response.json({
+            artifacts: [
+              {
+                id: 71,
+                name: "automation-telemetry-71",
+                expired: false,
+                size_in_bytes: archive.length,
+                archive_download_url:
+                  "https://api.github.com/repos/acme/api/actions/artifacts/71/zip",
+                created_at: "2026-12-21T10:00:00Z",
+                workflow_run: { id: 961 },
+              },
+            ],
+          });
+        }
+        if (target.includes("/actions/runs?per_page=")) {
+          return Response.json({
+            workflow_runs: [
+              {
+                id: 961,
+                run_attempt: 1,
+                path: ".github/workflows/pr-require-checks.yml",
+                status: "completed",
+                conclusion: "success",
+                created_at: "2026-12-21T10:00:00Z",
+                updated_at: "2026-12-21T10:00:54Z",
+              },
+            ],
+          });
+        }
+        return Response.json([]);
+      },
+    });
+    const collector = createTelemetryCollector({
+      client,
+      collectRunnerBilling: true,
+      cacheFilePath: paths[0] ?? null,
+      nowMs: () => Date.parse("2026-12-21T10:05:00Z"),
+    });
+    const runCycle = async () => {
+      await collector.collectCycle({
+        targets: [{ owner: "acme", repo: "api" }],
+        snapshots: [],
+        observedAt: "2026-12-21T10:05:00Z",
+      });
+      client.persistEtagCache?.();
+    };
+    await runCycle();
+    assert.equal(collector.getArtifactCacheSize(), 1);
+
+    rmSync(stateDir);
+    await runCycle();
+    assert.deepEqual(
+      paths.map((file) => existsSync(file)),
+      [true, true, true],
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

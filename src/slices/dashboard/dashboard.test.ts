@@ -444,7 +444,6 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
       defaultAdapter: "claude-code",
       configuredReviewers: [],
       executionMode: "auto",
-      runnerDefault: "ubuntu-24.04",
     },
   ]);
   const intake = stages.find((s) => s.id === "intake");
@@ -586,7 +585,6 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
           defaultAdapter: "claude",
           configuredReviewers: ["code-review:claude", "security-review:codex"],
           executionMode: "parallel",
-          runnerDefault: "ubuntu-24.04",
         },
         {
           repository: `acme/${xssPayload}`,
@@ -601,7 +599,6 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
           defaultAdapter: "gemini",
           configuredReviewers: [xssPayload],
           executionMode: "sync",
-          runnerDefault: "ubuntu-24.04",
         },
       ],
       collector: {

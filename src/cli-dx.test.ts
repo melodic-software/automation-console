@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -58,6 +59,18 @@ test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unkn
     assert.throws(
       () => loadMonitorConfig(writeCfg("bad-repo.json", { repositories: [{ owner: "acme" }] })),
       /repositories\[0\]/u,
+    );
+    assert.throws(
+      () =>
+        loadMonitorConfig(
+          writeCfg("bad-config-path.json", {
+            repositories: [
+              { owner: "acme", repo: "api" },
+              { owner: "acme", repo: "web", configPath: "" },
+            ],
+          }),
+        ),
+      /"repositories\[1\]\.configPath" must be a non-empty string/u,
     );
 
     await assert.rejects(
@@ -210,6 +223,94 @@ test("DX-07: unrecognized --input JSON object fails fast and parseSettingsForm e
     enabled: true,
     pollIntervalMs: 60_000,
   });
+});
+
+test("offline bottlenecks names the repositories with incomplete main-branch coverage", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-incomplete-"));
+  try {
+    const telemetryPath = path.join(dir, "telemetry.jsonl");
+    writeFileSync(
+      telemetryPath,
+      `${JSON.stringify({
+        kind: "main-branch-ci-coverage",
+        repository: "acme/api",
+        branch: "main",
+        complete: false,
+        recordedAt: "2026-12-05T11:00:00Z",
+      })}\n`,
+      "utf8",
+    );
+    const result = await runCli(["bottlenecks", "--telemetry", telemetryPath, "--json"], {
+      observedAt: "2026-12-05T12:00:00Z",
+    });
+    const report = JSON.parse(result.stdout) as { readonly mainRedIncompleteRepos?: string[] };
+    assert.deepEqual(report.mainRedIncompleteRepos, ["acme/api"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("dashboard --input renders a snapshot file the same as --snapshot", async () => {
+  const snapshotPath = path.resolve(import.meta.dirname, "..", "fixtures", "demo-snapshot.json");
+  const runtime = { observedAt: "2026-12-05T12:00:00Z" };
+  const fromInput = await runCli(["dashboard", "--input", snapshotPath], runtime);
+  const fromSnapshot = await runCli(["dashboard", "--snapshot", snapshotPath], runtime);
+  assert.equal(fromInput.stdout, fromSnapshot.stdout);
+});
+
+test("dashboard --input reads JSONL telemetry from a pipe", {
+  skip: process.platform === "win32",
+}, () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const piped = spawnSync(
+    "sh",
+    ["-c", 'cat "$1" | "$2" "$3" dashboard --input /dev/stdin', "sh"].concat(
+      path.join(root, "fixtures", "demo-telemetry.jsonl"),
+      process.execPath,
+      path.join(root, "bin", "automation-console.mjs"),
+    ),
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  assert.equal(piped.status, 0, piped.stderr);
+  assert.doesNotMatch(piped.stdout, /\b0 traces \/ 0 spans\b/u);
+  assert.match(piped.stdout, /\b\d+ traces \/ \d+ spans\b/u);
+});
+
+test("dashboard --serve --input keeps the recent runs of the snapshot", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-recent-runs-"));
+  try {
+    const inputPath = path.join(dir, "state.json");
+    const run = { runId: "4242", stage: "work", repository: "acme/api", status: "failure" };
+    writeFileSync(inputPath, JSON.stringify({ history: [], recentRuns: [run] }), "utf8");
+    const served = await runCli(["dashboard", "--serve", "--input", inputPath, "--port", "0"]);
+    try {
+      const { url } = JSON.parse(served.stdout) as { readonly url: string };
+      const state = (await (await fetch(`${url}/api/state`)).json()) as {
+        readonly snapshot: { readonly recentRuns?: readonly { readonly runId: string }[] };
+      };
+      assert.deepEqual(
+        state.snapshot.recentRuns?.map((r) => r.runId),
+        ["4242"],
+      );
+    } finally {
+      await served.close?.();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("trace --issue filters by the issue when --pr is empty", async () => {
+  const telemetry = path.resolve(import.meta.dirname, "..", "fixtures", "demo-telemetry.jsonl");
+  const listEntities = async (args: readonly string[]) => {
+    const result = await runCli(["trace", "--telemetry", telemetry, "--json", ...args]);
+    const report = JSON.parse(result.stdout) as {
+      readonly traces: readonly { readonly entityKind: string; readonly entityId: string }[];
+    };
+    return report.traces.map((t) => `${t.entityKind}:${t.entityId}`);
+  };
+  assert.deepEqual(await listEntities(["--pr", "", "--issue", "88"]), ["issue:88"]);
+  assert.deepEqual(await listEntities(["--pr", "", "--issue", "89"]), []);
 });
 
 test("DX-08: web-ui emits structured HTTP errors, Allow header, stderr logs, and visible client catch diagnostics", async () => {

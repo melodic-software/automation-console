@@ -656,7 +656,6 @@ test("/report tables include accessible captions, narrow-viewport data-label att
           defaultAdapter: "claude",
           configuredReviewers: ["code-review:claude"],
           executionMode: "parallel",
-          runnerDefault: "ubuntu-24.04",
         },
       ],
     },

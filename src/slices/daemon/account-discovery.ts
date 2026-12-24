@@ -72,10 +72,6 @@ interface EnterpriseOrgsResponse {
   } | null;
 }
 
-export function resolveDiscoveryConcurrency(requested: number | undefined): number {
-  return Math.max(1, Math.min(MAX_CONCURRENCY, requested ?? DEFAULT_CONCURRENCY));
-}
-
 function assertValidAccountIdentifier(value: string, label: string): string {
   const clean = value.trim();
   if (!clean || /[\s/]/u.test(clean)) {
@@ -191,8 +187,8 @@ function mapSingleRawRepoItem(
 export async function discoverOrgTargets(
   client: GitHubEtagClient,
   login: string,
-  maxPages: number = DEFAULT_MAX_PAGES,
-  host?: string,
+  maxPages: number,
+  host: string | undefined,
 ): Promise<{ readonly scanned: number; readonly targets: MonitoredRepoConfig[] }> {
   const org = assertValidAccountIdentifier(login, "--org");
   const raw = await fetchPaginatedRepos(
@@ -269,7 +265,7 @@ async function discoverSourceTargets(
   return { scanned, targets };
 }
 
-function sourceLabel(source: DiscoverySource): string {
+export function sourceLabel(source: DiscoverySource): string {
   if (source.kind === "org") return `org:${source.login}`;
   if (source.kind === "user") return `user:${source.login}`;
   if (source.kind === "enterprise") return `enterprise:${source.slug}`;
@@ -292,9 +288,9 @@ export function resolveDiscoveryMode(
 
 async function collectTargetsFromSources(
   options: DiscoverAccountRepositoriesOptions,
+  maxPages: number,
   errors: CollectorErrorEntry[],
 ): Promise<{ readonly scannedRepoCount: number; readonly activeTargets: MonitoredRepoConfig[] }> {
-  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES);
   let viewerCache: Promise<string | null> | null = null;
   const getViewerLogin = () => {
     viewerCache ??= resolveAuthenticatedViewerLogin(options.client);
@@ -326,11 +322,24 @@ async function collectTargetsFromSources(
   return { scannedRepoCount, activeTargets: [...byKey.values()] };
 }
 
+export function clampDiscoveryConcurrency(concurrency: number | undefined): number {
+  return Math.max(1, Math.min(MAX_CONCURRENCY, concurrency ?? DEFAULT_CONCURRENCY));
+}
+
+export function resolveMaxPages(maxPages: number | undefined): number {
+  return Math.max(1, maxPages ?? DEFAULT_MAX_PAGES);
+}
+
 export async function loadTargetConventions(
   targets: readonly MonitoredRepoConfig[],
-  options: Omit<DiscoverAccountRepositoriesOptions, "client" | "sources">,
+  options: Pick<
+    DiscoverAccountRepositoriesOptions,
+    "configProvider" | "concurrency" | "includeWithoutConfig"
+  >,
+  sourceErrors: readonly CollectorErrorEntry[] = [],
 ) {
-  const concurrency = resolveDiscoveryConcurrency(options.concurrency);
+  const concurrency = clampDiscoveryConcurrency(options.concurrency);
+  const errors = [...sourceErrors];
   const outcomes = await runWithConcurrency(targets, concurrency, async (target) => {
     try {
       return { target, result: await options.configProvider.loadRepoConfig(target), error: null };
@@ -344,7 +353,6 @@ export async function loadTargetConventions(
   });
   const repositories: MonitoredRepoConfig[] = [];
   const conventions: RepoConventionSummary[] = [];
-  const errors: CollectorErrorEntry[] = [];
   let skippedWithoutConfig = 0;
   for (const outcome of outcomes) {
     if (outcome.error !== null) {
@@ -378,13 +386,12 @@ export async function loadTargetConventions(
 export async function discoverAccountRepositories(
   options: DiscoverAccountRepositoriesOptions,
 ): Promise<AccountDiscoveryResult> {
-  const errors: CollectorErrorEntry[] = [];
-  const { scannedRepoCount, activeTargets } = await collectTargetsFromSources(options, errors);
-  const loaded = await loadTargetConventions(activeTargets, options);
-  return Object.freeze({
-    scannedRepoCount,
-    activeRepoCount: activeTargets.length,
-    ...loaded,
-    errors: Object.freeze([...errors, ...loaded.errors]),
-  });
+  const sourceErrors: CollectorErrorEntry[] = [];
+  const { scannedRepoCount, activeTargets } = await collectTargetsFromSources(
+    options,
+    resolveMaxPages(options.maxPages),
+    sourceErrors,
+  );
+  const loaded = await loadTargetConventions(activeTargets, options, sourceErrors);
+  return Object.freeze({ scannedRepoCount, activeRepoCount: activeTargets.length, ...loaded });
 }

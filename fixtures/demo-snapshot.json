@@ -32,8 +32,7 @@
       "conwipHighWater": 3,
       "defaultAdapter": "claude-code",
       "configuredReviewers": ["claude", "chatgpt-codex-connector"],
-      "executionMode": "parallel",
-      "runnerDefault": "ubuntu-24.04"
+      "executionMode": "parallel"
     },
     "prTimestamps": [
       {
@@ -154,8 +153,7 @@
       "conwipHighWater": 3,
       "defaultAdapter": "claude-code",
       "configuredReviewers": ["claude"],
-      "executionMode": "parallel",
-      "runnerDefault": "ubuntu-24.04"
+      "executionMode": "parallel"
     },
     "prTimestamps": [
       {
@@ -242,8 +240,7 @@
       "conwipHighWater": 2,
       "defaultAdapter": "claude-code",
       "configuredReviewers": ["claude", "chatgpt-codex-connector"],
-      "executionMode": "parallel",
-      "runnerDefault": "ubuntu-24.04"
+      "executionMode": "parallel"
     },
     "prTimestamps": [
       {
@@ -323,8 +320,7 @@
       "conwipHighWater": 2,
       "defaultAdapter": "claude-code",
       "configuredReviewers": ["claude"],
-      "executionMode": "sync",
-      "runnerDefault": "ubuntu-24.04"
+      "executionMode": "sync"
     },
     "prTimestamps": [
       {
@@ -391,8 +387,7 @@
       "conwipHighWater": 3,
       "defaultAdapter": "claude-code",
       "configuredReviewers": ["claude", "chatgpt-codex-connector"],
-      "executionMode": "parallel",
-      "runnerDefault": "ubuntu-24.04"
+      "executionMode": "parallel"
     },
     "prTimestamps": [],
     "prs": []

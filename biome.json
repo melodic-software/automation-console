@@ -15,5 +15,17 @@
       "!!**/.git",
       "!!**/.worktrees"
     ]
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/slices/web-ui/client/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": { "level": "error", "options": { "allow": [] } }
+          }
+        }
+      }
+    }
+  ]
 }

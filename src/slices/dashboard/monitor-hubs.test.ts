@@ -754,3 +754,25 @@ test("overview reports the first collection cycle until a cycle completes", () =
   assert.match(render(0), /Starting first collection cycle/u);
   assert.match(render(1), /No repository data yet/u);
 });
+
+test("pull request list renders verdicts that omit their detail lists", () => {
+  const observedAt = "2026-12-20T12:00:00Z";
+  const verdicts = [
+    { status: "WAITING", number: 7, headSha: SHA },
+    { status: "BLOCKED", number: 8, headSha: SHA },
+  ];
+  const status = {
+    schemaVersion: 1,
+    observedAt,
+    summary: { repoCount: 1, totalPrs: 2 },
+    repositories: [{ repository: "acme/alpha", observedAt, prCount: 2, verdicts }],
+  };
+  const vm = buildDashboardViewModel(
+    { status } as unknown as Parameters<typeof buildDashboardViewModel>[0],
+    { generatedAt: observedAt },
+  );
+  const html = renderMonitor(vm, new URLSearchParams("view=pulls"));
+  assert.match(html, /Waiting on checks/u);
+  assert.match(html, /acme\/alpha#8|acme%2Falpha%238/u);
+  assert.doesNotMatch(html, /\bundefined\b/u);
+});

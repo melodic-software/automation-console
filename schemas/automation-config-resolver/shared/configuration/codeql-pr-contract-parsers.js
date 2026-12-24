@@ -9,16 +9,9 @@ const VALID_CODEQL_LANGUAGES = new Set([
 const PR_CONTRACT_ENUMS = new Map([
     ["draft", ["allow", "refuse"]],
     ["titleMode", ["enforce", "off"]],
-    [
-        "linkageMode",
-        ["advisory", "enforce", "off"],
-    ],
+    ["linkageMode", ["advisory", "enforce", "off"]],
 ]);
-const PR_CONTRACT_BOOLEAN_KEYS = new Set([
-    "enforceHoldLabel",
-    "allowForks",
-    "requireScope",
-]);
+const PR_CONTRACT_BOOLEAN_KEYS = new Set(["enforceHoldLabel", "allowForks", "requireScope"]);
 const PR_CONTRACT_STRING_KEYS = new Set([
     "holdLabel",
     "doNotMergeLabel",
@@ -29,8 +22,7 @@ const PR_CONTRACT_STRING_KEYS = new Set([
 const PR_CONTRACT_STRING_ARRAY_KEYS = new Set(["exemptAuthors", "types"]);
 function parseCodeqlLanguageItem(item, index, seen, rejections) {
     const itemPath = `checks.codeql.languages[${index}]`;
-    if (typeof item !== "string" ||
-        !VALID_CODEQL_LANGUAGES.has(item)) {
+    if (typeof item !== "string" || !VALID_CODEQL_LANGUAGES.has(item)) {
         rejections.push({
             path: itemPath,
             message: 'Expected CodeQL language to be "actions", "csharp", "go", "javascript-typescript", or "python"',
@@ -166,10 +158,7 @@ function parsePrContractSpecialField(key, value, out, rejections) {
         return true;
     }
     if (key === "rateLimitWaitSeconds") {
-        if (typeof value === "number" &&
-            Number.isInteger(value) &&
-            value >= 0 &&
-            value <= 3600) {
+        if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3600) {
             out.rateLimitWaitSeconds = value;
         }
         else {

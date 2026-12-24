@@ -237,7 +237,6 @@ function buildFallbackHandoffFinding(kpiRollup: ComputedKpiRollup): BottleneckFi
 export function buildWasteBottlenecks(
   kpiRollup: ComputedKpiRollup,
   events: readonly Record<string, unknown>[] = [],
-  repoSnapshots: readonly RepoSnapshotInput[] = [],
   webBaseUrl?: string,
 ): readonly BottleneckFinding[] {
   const findings: BottleneckFinding[] = [];
@@ -247,7 +246,7 @@ export function buildWasteBottlenecks(
   if (kpiRollup.wasteSummary.fallbackHandoffCount > 0) {
     findings.push(buildFallbackHandoffFinding(kpiRollup));
   }
-  findings.push(...buildRunnerWasteHotspotFindings(events, repoSnapshots, webBaseUrl));
+  findings.push(...buildRunnerWasteHotspotFindings(events, webBaseUrl));
   return Object.freeze(findings);
 }
 

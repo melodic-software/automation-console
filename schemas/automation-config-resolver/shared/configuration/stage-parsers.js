@@ -1,22 +1,13 @@
 import { WORK_TYPES } from "../kernel/index.js";
 import { EFFORT_ESCALATION, HARNESS_SET, higherEffort, normalizeCapabilityTier, } from "./catalog.js";
-import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING, } from "./defaults.js";
+import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./defaults.js";
 import { parseArchitectureStageConfig, parseMutationTestingConfig, parseStageIncrementalConfig, pickStageExtensionPolicyFields, } from "./extension-stage-parsers.js";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.js";
 import { validateStageEscalation } from "./routing-policy.js";
 import { acceptedStageEntries, buildCanonicalExecutionStages, mergeStageMode, normalizeStageKey, resolveStageEnabledAndMode, } from "./stage-normalization.js";
 import { DEFAULT_THEN_APPLIES, isPlainObject, readObject, readOptionalBoolean, readOptionalEnum, readOptionalEnumValue, readOptionalPositiveInt, readOptionalString, readOptionalStringArray, } from "./validators.js";
-const SPEC_VERIFY_MODES = [
-    "off",
-    "advisory",
-    "enforcing",
-];
-const STAGE_MODES = [
-    ...SPEC_VERIFY_MODES,
-    "deterministic",
-    "tiered",
-    "llm",
-];
+const SPEC_VERIFY_MODES = ["off", "advisory", "enforcing"];
+const STAGE_MODES = [...SPEC_VERIFY_MODES, "deterministic", "tiered", "llm"];
 const WORK_TYPE_SPEC = {
     allowed: WORK_TYPES,
     label: "work type",
@@ -67,15 +58,11 @@ export function parseSingleExecutionStage(mapPath, stageId, rawStage, base, reje
         rawStage,
         base,
         path,
-        allowedModes: normalizeStageKey(stageId) === "spec-verify"
-            ? SPEC_VERIFY_MODES
-            : STAGE_MODES,
+        allowedModes: normalizeStageKey(stageId) === "spec-verify" ? SPEC_VERIFY_MODES : STAGE_MODES,
         rejections,
     });
     const legacyTierRaw = readOptionalString(rawStage, "tier", path, rejections);
-    const legacyTier = legacyTierRaw === undefined
-        ? undefined
-        : normalizeCapabilityTier(legacyTierRaw);
+    const legacyTier = legacyTierRaw === undefined ? undefined : normalizeCapabilityTier(legacyTierRaw);
     if (legacyTierRaw !== undefined && legacyTier === undefined) {
         rejections.push({
             path: `${path}.tier`,
@@ -84,22 +71,18 @@ export function parseSingleExecutionStage(mapPath, stageId, rawStage, base, reje
         });
     }
     const profile = parseStageProfile(rawStage.profile, base.profile, legacyTier, `${path}.profile`, rejections);
-    const effort = readOptionalEnumValue(rawStage.effort, `${path}.effort`, EFFORT_SPEC, rejections) ?? base.effort;
+    const effort = readOptionalEnumValue(rawStage.effort, `${path}.effort`, EFFORT_SPEC, rejections) ??
+        base.effort;
     const escalationEffort = higherEffort(readOptionalEnumValue(rawStage.escalationEffort, `${path}.escalationEffort`, EFFORT_SPEC, rejections) ?? base.escalationEffort, effort);
     const provider = readOptionalString(rawStage, "provider", path, rejections) ?? base.provider;
-    const command = readOptionalStringArray(rawStage, "command", path, rejections) ??
-        base.command;
+    const command = readOptionalStringArray(rawStage, "command", path, rejections) ?? base.command;
     const prompt = readOptionalString(rawStage, "prompt", path, rejections) ?? base.prompt;
     const model = readOptionalString(rawStage, "model", path, rejections) ?? base.model;
-    const maxTurns = readOptionalPositiveInt(rawStage, "maxTurns", path, rejections, 1) ??
-        base.maxTurns;
+    const maxTurns = readOptionalPositiveInt(rawStage, "maxTurns", path, rejections, 1) ?? base.maxTurns;
     const harness = readOptionalEnum(rawStage, "harness", path, { allowed: HARNESS_SET, message: "Unknown harness" }, rejections) ?? base.harness;
-    const skipPaths = readOptionalStringArray(rawStage, "skipPaths", path, rejections) ??
-        base.skipPaths;
-    const escalateOn = readOptionalStringArray(rawStage, "escalateOn", path, rejections) ??
-        base.escalateOn;
-    const prePushSimplify = readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ??
-        base.prePushSimplify;
+    const skipPaths = readOptionalStringArray(rawStage, "skipPaths", path, rejections) ?? base.skipPaths;
+    const escalateOn = readOptionalStringArray(rawStage, "escalateOn", path, rejections) ?? base.escalateOn;
+    const prePushSimplify = readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ?? base.prePushSimplify;
     const incremental = parseStageIncrementalConfig(rawStage.incremental, path, rejections, base.incremental);
     const semanticClassifier = parseSemanticClassifierConfig(rawStage.semanticClassifier, path, rejections, base.semanticClassifier);
     const mutationExt = parseMutationTestingConfig(rawStage, path, rejections, base);

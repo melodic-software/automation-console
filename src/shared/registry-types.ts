@@ -118,5 +118,4 @@ export interface RepoConventionSummary {
   readonly defaultAdapter: string;
   readonly configuredReviewers: readonly string[];
   readonly executionMode: string;
-  readonly runnerDefault: string;
 }

@@ -6,11 +6,13 @@ import type {
   RepoLiveMetadata,
 } from "../../shared/types.ts";
 import {
+  clampDiscoveryConcurrency,
   type DiscoverySource,
   discoverAccountRepositories,
   discoverOrgTargets,
   loadTargetConventions,
-  resolveDiscoveryConcurrency,
+  resolveMaxPages,
+  sourceLabel,
 } from "./account-discovery.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
@@ -53,13 +55,15 @@ export async function discoverOrgRepositories(
   const { scanned, targets } = await discoverOrgTargets(
     options.client,
     org,
-    options.maxPages === undefined ? undefined : Math.max(1, options.maxPages),
+    resolveMaxPages(options.maxPages),
+    undefined,
   );
+  const loaded = await loadTargetConventions(targets, options);
   return Object.freeze({
     org,
     scannedRepoCount: scanned,
     activeRepoCount: targets.length,
-    ...(await loadTargetConventions(targets, options)),
+    ...loaded,
   });
 }
 
@@ -198,7 +202,7 @@ async function runDiscoverySources(
     const msg = error instanceof Error ? error.message : String(error);
     input.cycleErrors.push(
       Object.freeze({
-        repository: input.org ? `org:${input.org}` : "discovery",
+        repository: effectiveSources.map(sourceLabel).join(", "),
         message: scrubToken(msg, input.token),
       }),
     );
@@ -251,7 +255,7 @@ export async function refreshMonitoredTargets(
   }
   await loadExplicitRepoConfigs(input, targets, isPeriodic);
   if ((input.metadataProvider || input.capabilityProvider) && targets.length > 0) {
-    const conc = resolveDiscoveryConcurrency(input.discoveryConcurrency);
+    const conc = clampDiscoveryConcurrency(input.discoveryConcurrency);
     await runWithConcurrency(targets, conc, (target) =>
       refreshTargetMetadataAndCapabilities(input, target, isPeriodic),
     );

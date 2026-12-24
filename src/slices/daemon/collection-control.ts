@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import process from "node:process";
 
+import { compactObject } from "../../shared/guards.ts";
 import type {
   CollectionSettingsUpdate,
   CollectionStatus,
@@ -63,8 +64,11 @@ function writePersisted(filePath: string, value: PersistedSettings | null): stri
       rmSync(filePath, { force: true });
       return null;
     }
-    const tmpPath = `${filePath}.${process.pid}.tmp`;
-    writeFileAtomically(filePath, tmpPath, `${JSON.stringify({ schemaVersion: 1, ...value })}\n`);
+    writeFileAtomically(
+      filePath,
+      `${filePath}.${process.pid}.tmp`,
+      `${JSON.stringify({ schemaVersion: 1, ...value })}\n`,
+    );
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -77,6 +81,26 @@ function isAppPollIntervalMs(value: number): boolean {
     value >= MIN_APP_POLL_INTERVAL_MS &&
     value <= MAX_APP_POLL_INTERVAL_MS
   );
+}
+
+function applySettingsChange(
+  current: PersistedSettings | null,
+  change: CollectionSettingsUpdate,
+  nowMs: () => number,
+): PersistedSettings | null {
+  if (change.kind === "reset") return null;
+  if (change.pollIntervalMs !== undefined && !isAppPollIntervalMs(change.pollIntervalMs)) {
+    throw new RangeError(
+      `poll interval must be whole seconds from ${MIN_APP_POLL_INTERVAL_MS / 1000} to ${MAX_APP_POLL_INTERVAL_MS / 1000}`,
+    );
+  }
+  return Object.freeze({
+    ...compactObject({
+      enabled: change.enabled ?? current?.enabled,
+      pollIntervalMs: change.pollIntervalMs ?? current?.pollIntervalMs,
+    }),
+    updatedAt: new Date(nowMs()).toISOString(),
+  });
 }
 
 export function formatLogLine(
@@ -219,22 +243,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
 
   function update(change: CollectionSettingsUpdate): CollectionStatus {
     const before = settings();
-    if (change.kind === "reset") {
-      override = null;
-    } else {
-      if (change.pollIntervalMs !== undefined && !isAppPollIntervalMs(change.pollIntervalMs)) {
-        throw new RangeError(
-          `poll interval must be whole seconds from ${MIN_APP_POLL_INTERVAL_MS / 1000} to ${MAX_APP_POLL_INTERVAL_MS / 1000}`,
-        );
-      }
-      const enabled = change.enabled ?? override?.enabled;
-      const pollIntervalMs = change.pollIntervalMs ?? override?.pollIntervalMs;
-      override = Object.freeze({
-        ...(enabled === undefined ? {} : { enabled }),
-        ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
-        updatedAt: new Date(options.nowMs()).toISOString(),
-      });
-    }
+    override = applySettingsChange(override, change, options.nowMs);
     const writeError =
       options.settingsFilePath === null ? null : writePersisted(options.settingsFilePath, override);
     const after = settings();

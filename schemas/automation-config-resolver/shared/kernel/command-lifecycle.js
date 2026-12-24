@@ -117,8 +117,8 @@ export function transitionCommandLifecycle(snapshot, transition) {
         state: nextState,
         createdAt: snapshot.createdAt,
         updatedAt: transition.at,
-        ...(stopReason !== undefined ? { stopReason } : {}),
-        ...(handoffReason !== undefined ? { handoffReason } : {}),
+        ...(stopReason === undefined ? {} : { stopReason }),
+        ...(handoffReason === undefined ? {} : { handoffReason }),
         history: Object.freeze([...snapshot.history, entry]),
     }));
 }

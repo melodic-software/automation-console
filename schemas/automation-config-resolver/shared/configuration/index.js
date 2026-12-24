@@ -1,6 +1,7 @@
 export { parseAdmissionConfig } from "./admission-parsers.js";
 export { CAPABILITY_TIER_RANK, CAPABILITY_TIERS, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION, HARNESS_PROVIDER_MAP, normalizeCapabilityTier, PROVIDER_CREDENTIAL_ENV, resolveTierForAdapter, } from "./catalog.js";
 export { parseCodeqlChecksConfig, parsePrContractChecksConfig, } from "./codeql-pr-contract-parsers.js";
+export { parseConventionsConfig } from "./conventions-parser.js";
 export { CONFIG_DISCOVERY_PATHS, DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH, DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING, } from "./defaults.js";
 export { parseExecutionSeam } from "./execution-seam-parser.js";
 export { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.js";

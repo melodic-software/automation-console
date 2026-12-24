@@ -27,7 +27,7 @@ import {
 import { serveRunArtifactsHttp } from "./run-artifacts-route.ts";
 import { type CollectionSettingsChange, handleSettingsPost } from "./settings-route.ts";
 import type { FetchRunJobs } from "./snapshot-run-inspector.ts";
-import type { SseEventHub } from "./sse-events.ts";
+import { buildSseHeaders, type SseEventHub } from "./sse-events.ts";
 
 const HTML_ROUTES = new Set(["/", "/index.html", "/trends.html"]);
 const HTML_TYPE = "text/html; charset=utf-8";
@@ -150,14 +150,7 @@ export function handlePostRoute(ctx: RouteRequestContext, pathname: string): voi
 
 function handleEventsRoute(ctx: RouteRequestContext, headOnly: boolean): void {
   if (headOnly) {
-    ctx.res.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-      "x-content-type-options": "nosniff",
-      "x-accel-buffering": "no",
-      "content-security-policy": ctx.rt.cspHeader,
-    });
+    ctx.res.writeHead(200, buildSseHeaders(ctx.rt.cspHeader));
     ctx.res.end();
     return;
   }

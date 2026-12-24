@@ -12,6 +12,7 @@ import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
 import {
   computeMainRedBreakdown,
   filterRecordsSince,
+  parseJsonlRecords,
   readJsonlRecords,
   resolveGitHubHostConfig,
 } from "./slices/daemon/index.ts";
@@ -126,13 +127,16 @@ export async function readTelemetrySince(
 
 export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
   const { events, repoSnapshots, observedAt, perfBudgetMs, githubHost } = inputs;
-  const { mainRedDurationMs, mainRedByRepo } = computeMainRedBreakdown(events, observedAt);
+  const { mainRedDurationMs, mainRedByRepo, knownRedDurationMs, incompleteRepos } =
+    computeMainRedBreakdown(events, observedAt);
   const bottlenecks = analyzeBottlenecks({
     events,
     repoSnapshots,
     observedAt,
     mainRedDurationMs,
+    knownMainRedDurationMs: knownRedDurationMs,
     mainRedByRepo,
+    mainRedIncompleteRepos: incompleteRepos,
     webBaseUrl: resolveGitHubHostConfig({ host: githubHost }).webBaseUrl,
     ...compactObject({ perfBudgetMs }),
   });
@@ -203,21 +207,6 @@ function tryParseJson(raw: string): { readonly ok: boolean; readonly value: unkn
   }
 }
 
-function buildRepoSnapshotsInput(
-  repos: RepoSnapshotInput[],
-  { observedAt, perfBudgetMs }: OfflineReportOptions,
-): AutomationDashboardInput {
-  return {
-    status: computeFleetStatus(repos, { observedAt }),
-    bottlenecks: analyzeBottlenecks({
-      repoSnapshots: repos,
-      observedAt,
-      ...compactObject({ perfBudgetMs }),
-    }),
-    traces: queryTraces([], { observedAt }),
-  };
-}
-
 function parseDashboardInputArray(
   parsed: unknown[],
   options: DashboardInputOptions,
@@ -233,7 +222,7 @@ function parseDashboardInputArray(
     return buildTelemetryDashboardInput(parsed.filter(isPlainObject), options);
   }
   if (isRepoSnapshotArray(parsed)) {
-    return buildRepoSnapshotsInput(parsed, options);
+    return buildSnapshotReports({ ...options, events: [], repoSnapshots: parsed });
   }
   throw new Error("unsupported JSON array in --input file");
 }
@@ -250,7 +239,7 @@ export async function loadDashboardInputPayload(
 
   const jsonResult = tryParseJson(raw);
   if (!jsonResult.ok) {
-    const records = await readJsonlRecords<Record<string, unknown>>(inputPath);
+    const records = parseJsonlRecords<Record<string, unknown>>(raw);
     return buildTelemetryDashboardInput(records, options);
   }
 
@@ -263,7 +252,11 @@ export async function loadDashboardInputPayload(
     Array.isArray(parsed.repositories) &&
     !isPlainObject(parsed.summary)
   ) {
-    return buildRepoSnapshotsInput(parsed.repositories as RepoSnapshotInput[], options);
+    return buildSnapshotReports({
+      ...options,
+      events: [],
+      repoSnapshots: parsed.repositories as RepoSnapshotInput[],
+    });
   }
   if (isTelemetryRecord(parsed)) {
     return buildTelemetryDashboardInput([parsed], options);

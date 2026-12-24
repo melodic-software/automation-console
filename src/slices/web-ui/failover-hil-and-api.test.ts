@@ -7,7 +7,7 @@ import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
 import { checkFailoverInputPolicy } from "./hil-dispatch-inputs.ts";
-import { buildHilCapabilities } from "./hil-validators.ts";
+import { ALLOWED_DISPATCH_INPUT_KEYS, buildHilCapabilities } from "./hil-validators.ts";
 import { startDashboardServer } from "./index.ts";
 
 interface FailoverDispatchRequest {
@@ -287,4 +287,5 @@ test("failover policy limits the workflow to its repository and inputs to config
   assert.match(check({ "target-tier": "tier-9" }) ?? "", /target-tier/u);
   assert.equal(check({ "simulated-spend": "1" }), null);
   assert.match(check({ "simulated-spend": "1" }, "run-checks.yml") ?? "", /simulated-spend/u);
+  assert.ok(!(ALLOWED_DISPATCH_INPUT_KEYS as readonly string[]).includes("tier-usage-json"));
 });

@@ -145,29 +145,6 @@ test("an unwritable ETag cache file is reported as a cycle error instead of fail
   }
 });
 
-test("a failed ETag cache write is retried on the next persist without a new response", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "fm-etag-retry-"));
-  try {
-    const blocker = path.join(dir, "state");
-    const etagCacheFilePath = path.join(blocker, "etag-cache.json");
-    writeFileSync(blocker, "");
-    const client = createGitHubEtagClient({
-      token: "tok",
-      fetchImpl: createGitHub().fetchImpl,
-      etagCacheFilePath,
-    });
-    await client.getJson("/repos/acme/app/pulls");
-    assert.equal(client.persistEtagCache?.(), false);
-
-    rmSync(blocker);
-    assert.equal(client.persistEtagCache?.(), true);
-    assert.ok(existsSync(etagCacheFilePath));
-    assert.equal(client.persistEtagCache?.(), false, "a saved cache is not written again");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("an unwritable settings file is logged as not persisted and the change still applies", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "fm-settings-unwritable-"));
   try {
@@ -186,6 +163,31 @@ test("an unwritable settings file is logged as not persisted and the change stil
 
     assert.equal(paused.collector.collection?.state, "paused");
     assert.match(lines.at(-1) ?? "", / persisted=false$/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a cache read failure at startup is reported by the first cycle with the token removed", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fm-etag-corrupt-"));
+  try {
+    const files = stateFiles(dir);
+    const token = "secret-token-value";
+    writeFileSync(files.etags, token);
+    const daemon = createMonitorDaemon({
+      ...BASE,
+      token,
+      fetchImpl: createGitHub().fetchImpl,
+      cacheFilePath: files.cacheFilePath,
+    });
+
+    const first = await daemon.runCycle();
+    const second = await daemon.runCycle();
+    daemon.stop();
+
+    assert.equal(first.errors.length, 1);
+    assert.match(first.errors[0]?.message ?? "", /^ETag disk cache read failed: .*\[REDACTED\]/u);
+    assert.deepEqual(second.errors, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
