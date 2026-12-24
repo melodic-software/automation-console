@@ -4,11 +4,15 @@
   "extends": ["./.github/standards/biome/biome.json"],
   "files": {
     "includes": [
+      "*.json",
+      ".github/static-analysis-ratchets.json",
       "bin/**/*.mjs",
+      "fixtures/**/*.json",
       "scripts/**/*.ts",
       "src/**/*.ts",
       "src/**/*.d.ts",
       "src/slices/web-ui/client/**/*.js",
+      "src/slices/web-ui/client/tsconfig.json",
       "test/**/*.ts",
       "!**/node_modules",
       "!!**/.claude",
