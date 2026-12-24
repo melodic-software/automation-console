@@ -113,25 +113,29 @@ function skipComment(text: string, idx: number): number {
   return idx;
 }
 
+function scanJsonStringEnd(text: string, start: number): number {
+  let i = start + 1;
+  let escaped = false;
+  while (i < text.length) {
+    const ch = text[i] ?? "";
+    i += 1;
+    if (escaped) escaped = false;
+    else if (ch === "\\") escaped = true;
+    else if (ch === '"') return i;
+  }
+  return i;
+}
+
 /** Strip line/block comments and trailing commas from JSONC text. */
 export function stripJsonc(text: string): string {
   let out = "";
-  let inString = false;
-  let escaped = false;
   let i = 0;
   while (i < text.length) {
     const ch = text[i] ?? "";
-    if (inString) {
-      out += ch;
-      escaped = !escaped && ch === "\\";
-      if (!escaped && ch === '"') inString = false;
-      i += 1;
-      continue;
-    }
     if (ch === '"') {
-      inString = true;
-      out += ch;
-      i += 1;
+      const end = scanJsonStringEnd(text, i);
+      out += text.slice(i, end);
+      i = end;
       continue;
     }
     const skipped = skipComment(text, i);

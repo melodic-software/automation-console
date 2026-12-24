@@ -23,7 +23,7 @@ import {
   translatePluginProfileToClaudeArgs,
 } from "./terminal/plugin-profiles.ts";
 import { createTerminalProfileProvider, stripJsonc } from "./terminal/terminal-profile.ts";
-import { sanitizeChildEnv, sanitizeSessionCwd } from "./terminal/tmux-runner.ts";
+import { capturePaneText, sanitizeChildEnv, sanitizeSessionCwd } from "./terminal/tmux-runner.ts";
 import { createTmuxSessionStore } from "./terminal/tmux-session-store.ts";
 import { createWorkspaceBrowser, WorkspaceBrowserError } from "./terminal/workspace-browser.ts";
 import {
@@ -233,6 +233,11 @@ test("terminal-profile parses JSONC Windows Terminal settings and resolves allow
     );
 
     assert.doesNotThrow(() => JSON.parse(stripJsonc(readFileSync(settingsPath, "utf8"))));
+    const escapedUrlJsonc =
+      '{\n  "commandline": "cmd /k \\"start https://example.com\\"", // keep url\n}\n';
+    assert.deepEqual(JSON.parse(stripJsonc(escapedUrlJsonc)), {
+      commandline: 'cmd /k "start https://example.com"',
+    });
 
     const provider = createTerminalProfileProvider({
       settingsPath,
@@ -561,5 +566,44 @@ test("assets/terminal/manifest.json SHA-256 checksums match all 5 vendored xterm
     assert.equal(digest, entry.sha256, `SHA-256 mismatch for ${entry.file}`);
     assert.ok(entry.package.startsWith("@xterm/"));
     assert.ok(entry.sourceUrl.startsWith("https://"));
+  }
+});
+
+test("capturePaneText joins wrapped lines (-J) before secret scrubbing and Codex refuses ambiguous cold-resume without harnessResumeId", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ac-codex-res-"));
+  const binDir = path.join(root, "bin");
+  mkdirSync(binDir, { recursive: true });
+  const fakeCodex = path.join(binDir, "codex");
+  writeFileSync(fakeCodex, "#!/bin/sh\nexit 0\n");
+  chmodSync(fakeCodex, 0o755);
+  try {
+    const capturedArgs: string[][] = [];
+    const wrappedSecret = ["ghp", "wrapped", "000000000011"].join("_");
+    const scrubbed = capturePaneText(
+      (_sock, args) => {
+        capturedArgs.push([...args]);
+        return `token=${wrappedSecret}`;
+      },
+      "sock",
+      "pane",
+    );
+    assert.ok(capturedArgs[0]?.includes("-J"));
+    assert.equal(scrubbed?.includes(wrappedSecret), false);
+
+    const store = createTmuxSessionStore({
+      socketName: `ac-codex-${process.pid}`,
+      ledgerPath: path.join(root, "sessions.json"),
+      harnessRegistry: createHarnessRegistry({ homeDir: root, envPath: binDir }),
+      defaultCwd: root,
+      runTmux: () => "",
+      env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
+    });
+    const s1 = store.spawnSession({ harnessId: "codex", cwd: root, title: "Codex A" });
+    const s2 = store.spawnSession({ harnessId: "codex", cwd: root, title: "Codex B" });
+    store.stopSession(s1.id);
+    store.stopSession(s2.id);
+    assert.throws(() => store.resumeSession(s1.id), /harnessResumeId/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

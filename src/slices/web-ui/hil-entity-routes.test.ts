@@ -8,12 +8,13 @@ import { initTerminalWorkspace } from "./client/terminal-workspace.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import {
   classifyInventoryLabelRole,
+  hasWorkflowDispatchTrigger,
   isBlockedRerunJobName,
   normalizeInventoryWorkflow,
   parseWorkflowDispatchInputs,
   sortInventoryWorkflows,
 } from "./hil-workflow-schema.ts";
-import { fetchGitHubJobViaGh } from "./terminal/github-entity-fetch.ts";
+import { fetchGitHubJobViaGh, resolveRepoInventoryData } from "./terminal/github-entity-fetch.ts";
 import { emptySnapshot } from "./test-server.ts";
 
 test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatchable workflows, classifies labels, and blocks deploy reruns", () => {
@@ -90,7 +91,16 @@ test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatcha
   assert.equal(isBlockedRerunJobName("db_migrate"), true);
   assert.equal(isBlockedRerunJobName("deploys"), true);
   assert.equal(isBlockedRerunJobName("migrations"), true);
+  assert.equal(isBlockedRerunJobName("deployProd"), true);
+  assert.equal(isBlockedRerunJobName("PublishPackage"), true);
+  assert.equal(isBlockedRerunJobName("redeploy"), true);
+  assert.equal(isBlockedRerunJobName("goreleaser"), true);
+  assert.equal(isBlockedRerunJobName("deploy2"), true);
   assert.equal(isBlockedRerunJobName("unit-tests"), false);
+  assert.equal(hasWorkflowDispatchTrigger("on: workflow_dispatch\n"), true);
+  assert.equal(hasWorkflowDispatchTrigger("on: [push, workflow_dispatch]\n"), true);
+  assert.equal(hasWorkflowDispatchTrigger("on:\n  - push\n  - workflow_dispatch\n"), true);
+  assert.equal(hasWorkflowDispatchTrigger("on:\n  push:\n    branches: [main]\n"), false);
   assert.equal(isBlockedRerunJobName("lint-and-typecheck"), false);
 });
 
@@ -341,6 +351,48 @@ test("fetchGitHubJobViaGh fails closed when run lookup fails or workflow path is
   });
   assert.equal(full.workflowPath, ".github/workflows/ci.yml");
   assert.deepEqual(full.runJobNames, ["unit-tests", "deploy_prod"]);
+});
+
+test("resolveRepoInventoryData inspects live workflow YAML via execFileImpl and excludes push-only workflows from dispatchable", async () => {
+  const pushYaml = Buffer.from("name: Push CI\non:\n  push:\n    branches: [main]\n").toString(
+    "base64",
+  );
+  const dispYaml = Buffer.from(
+    "name: Manual Gate\non:\n  workflow_dispatch:\n    inputs:\n      pr:\n        type: string\n",
+  ).toString("base64");
+  const inv = await resolveRepoInventoryData({
+    repo: "acme/web",
+    conventions: [],
+    execFileImpl: async (_file, args) => {
+      const ep = args[1] ?? "";
+      if (ep.includes("/labels")) return { stdout: "[]", stderr: "" };
+      if (ep.includes("/actions/workflows")) {
+        return {
+          stdout: JSON.stringify({
+            workflows: [
+              { id: 1, name: "Push CI", path: ".github/workflows/push-ci.yml", state: "active" },
+              { id: 2, name: "Manual Gate", path: ".github/workflows/gate.yml", state: "active" },
+            ],
+          }),
+          stderr: "",
+        };
+      }
+      if (ep.endsWith("/contents/.github/workflows/push-ci.yml")) {
+        return { stdout: JSON.stringify({ content: pushYaml, encoding: "base64" }), stderr: "" };
+      }
+      if (ep.endsWith("/contents/.github/workflows/gate.yml")) {
+        return { stdout: JSON.stringify({ content: dispYaml, encoding: "base64" }), stderr: "" };
+      }
+      throw new Error(`unexpected ${ep}`);
+    },
+  });
+  assert.equal(inv.source, "github-live");
+  const pushWf = inv.workflows.find((w) => w.fileName === "push-ci.yml");
+  const gateWf = inv.workflows.find((w) => w.fileName === "gate.yml");
+  assert.equal(pushWf?.dispatchable, false);
+  assert.equal(gateWf?.dispatchable, true);
+  assert.equal(gateWf?.inputs.length, 1);
+  assert.equal(gateWf?.inputs[0]?.name, "pr");
 });
 
 test("terminal-workspace client exports initTerminalWorkspace cleanly", () => {

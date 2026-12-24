@@ -241,7 +241,9 @@ function createCodexSpec(homeDir: string, winUserDir: string | null): HarnessSpe
     },
     buildColdResumeArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
       if (session.harnessResumeId) return [binPath, "resume", session.harnessResumeId, ...optArgs];
-      return [binPath, "resume", "--last", ...optArgs];
+      throw new RangeError(
+        "Cannot safely cold-resume Codex CLI without a captured per-session harnessResumeId",
+      );
     },
   });
 }
@@ -298,9 +300,12 @@ function createAgySpec(homeDir: string, winUserDir: string | null): HarnessSpec 
       return argv;
     },
     buildColdResumeArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
-      if (session.harnessResumeId)
+      if (session.harnessResumeId) {
         return [binPath, "--resume", session.harnessResumeId, ...optArgs];
-      return [binPath, "--continue", ...optArgs];
+      }
+      throw new RangeError(
+        "Cannot safely cold-resume Antigravity CLI without a captured per-session harnessResumeId",
+      );
     },
   });
 }

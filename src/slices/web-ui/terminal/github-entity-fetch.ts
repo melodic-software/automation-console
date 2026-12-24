@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 
 import { type HilExecFileImpl, isValidRepositoryName } from "../hil-validators.ts";
 import {
+  hasWorkflowDispatchTrigger,
   type NormalizedInventoryLabel,
   type NormalizedInventoryWorkflow,
   normalizeInventoryLabel,
@@ -96,7 +97,13 @@ function normalizeSortedLabels(raw: readonly Record<string, unknown>[]) {
   );
 }
 
-function toNormalizedWorkflow(w: Record<string, unknown>) {
+function toNormalizedWorkflow(w: Record<string, unknown>, requireExplicitDispatch = false) {
+  const hasYaml = typeof w.yaml === "string";
+  const hasWorkflowDispatch = hasYaml
+    ? hasWorkflowDispatchTrigger(w.yaml as string)
+    : typeof w.hasWorkflowDispatch === "boolean"
+      ? w.hasWorkflowDispatch
+      : !requireExplicitDispatch;
   return normalizeInventoryWorkflow({
     id: typeof w.id === "number" ? w.id : null,
     ...(typeof w.name === "string" ? { name: w.name } : {}),
@@ -104,8 +111,49 @@ function toNormalizedWorkflow(w: Record<string, unknown>) {
     ...(typeof w.path === "string" ? { path: w.path } : {}),
     state: typeof w.state === "string" ? w.state : "active",
     html_url: typeof w.html_url === "string" ? w.html_url : "",
-    inputs: typeof w.yaml === "string" ? parseWorkflowDispatchInputs(w.yaml) : [],
+    hasWorkflowDispatch,
+    inputs: hasYaml ? parseWorkflowDispatchInputs(w.yaml as string) : [],
   });
+}
+
+async function fetchWorkflowYaml(
+  execFileImpl: HilExecFileImpl,
+  repo: string,
+  wfPath: string,
+): Promise<string | null> {
+  if (!wfPath.startsWith(".github/workflows/") || !/\.ya?ml$/iu.test(wfPath)) return null;
+  const fileName = wfPath.split("/").at(-1) ?? "";
+  if (fileName.startsWith("_")) return null;
+  try {
+    const raw = await runGhJson<Record<string, unknown>>(execFileImpl, [
+      "api",
+      `/repos/${repo}/contents/${wfPath}`,
+    ]);
+    if (typeof raw.content !== "string") return null;
+    const encoding = raw.encoding === "base64" || !raw.encoding ? "base64" : "utf8";
+    return Buffer.from(raw.content.replace(/\s+/gu, ""), encoding).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
+async function hydrateLiveWorkflows(
+  execFileImpl: HilExecFileImpl,
+  repo: string,
+  workflows: readonly Record<string, unknown>[],
+): Promise<readonly NormalizedInventoryWorkflow[]> {
+  const hydrated = await Promise.all(
+    workflows.map(async (w) => {
+      const wfPath = typeof w.path === "string" ? w.path : "";
+      const active = (typeof w.state === "string" ? w.state : "active") === "active";
+      const yaml = active ? await fetchWorkflowYaml(execFileImpl, repo, wfPath) : null;
+      return toNormalizedWorkflow(
+        yaml === null ? { ...w, hasWorkflowDispatch: false } : { ...w, yaml },
+        true,
+      );
+    }),
+  );
+  return sortInventoryWorkflows(hydrated);
 }
 
 /** Resolve live or snapshot-fallback label and dispatchable workflow inventory for a repository. */
@@ -131,8 +179,10 @@ export async function resolveRepoInventoryData(params: {
       ]);
       return {
         labels: normalizeSortedLabels(Array.isArray(rawLabels) ? rawLabels : []),
-        workflows: sortInventoryWorkflows(
-          (Array.isArray(rawWf?.workflows) ? rawWf.workflows : []).map(toNormalizedWorkflow),
+        workflows: await hydrateLiveWorkflows(
+          execFileImpl,
+          repo,
+          Array.isArray(rawWf?.workflows) ? rawWf.workflows : [],
         ),
         source: "github-live",
       };
@@ -200,6 +250,36 @@ export async function fetchGitHubEntityViaGh(
   });
 }
 
+function extractJobNames(jobs: unknown): readonly string[] {
+  if (!Array.isArray(jobs)) return [];
+  return jobs
+    .map((j) => (isPlainObject(j) && typeof j.name === "string" ? j.name.trim() : ""))
+    .filter(Boolean);
+}
+
+async function fetchAllRunJobNames(
+  repository: string,
+  runId: number,
+  execImpl: HilExecFileImpl,
+): Promise<readonly string[]> {
+  const names: string[] = [];
+  let totalCount = 0;
+  for (let page = 1; page <= 10; page += 1) {
+    const res = await runGhJson<{ readonly total_count?: number; readonly jobs?: unknown }>(
+      execImpl,
+      ["api", `/repos/${repository}/actions/runs/${runId}/jobs?per_page=100&page=${page}`],
+    );
+    const batch = extractJobNames(res?.jobs);
+    if (typeof res?.total_count === "number") totalCount = res.total_count;
+    names.push(...batch);
+    if (batch.length < 100 || (totalCount > 0 && names.length >= totalCount)) break;
+  }
+  if (totalCount > names.length) {
+    throw new Error(`Incomplete run job list (${names.length} of ${totalCount}) for run ${runId}`);
+  }
+  return Object.freeze(names);
+}
+
 /** Fetch authoritative job, run workflow path, and sibling run jobs before permitting any rerun. */
 export async function fetchGitHubJobViaGh(
   repository: string,
@@ -216,29 +296,18 @@ export async function fetchGitHubJobViaGh(
   if (!name || runId <= 0) {
     throw new Error(`Incomplete authoritative job metadata for job ${jobId}`);
   }
-  const [run, runJobs] = await Promise.all([
+  const [run, runJobNames] = await Promise.all([
     runGhJson<Record<string, unknown>>(execImpl, [
       "api",
       `/repos/${repository}/actions/runs/${runId}`,
     ]),
-    runGhJson<{ readonly jobs?: readonly Record<string, unknown>[] }>(execImpl, [
-      "api",
-      `/repos/${repository}/actions/runs/${runId}/jobs?per_page=100`,
-    ]),
+    fetchAllRunJobNames(repository, runId, execImpl),
   ]);
   const workflowPath = typeof run.path === "string" ? run.path.trim() : "";
   if (!workflowPath) {
     throw new Error(`Missing workflow path for run ${runId}`);
   }
-  const runJobNames = (Array.isArray(runJobs?.jobs) ? runJobs.jobs : [])
-    .map((j) => (typeof j.name === "string" ? j.name.trim() : ""))
-    .filter(Boolean);
-  return Object.freeze({
-    name,
-    workflowName,
-    workflowPath,
-    runJobNames: Object.freeze(runJobNames),
-  });
+  return Object.freeze({ name, workflowName, workflowPath, runJobNames });
 }
 
 /** Build an escaped Async HIL resume comment body with neutralized HTML comment markers. */

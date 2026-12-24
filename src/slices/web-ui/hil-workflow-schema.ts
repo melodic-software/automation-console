@@ -36,24 +36,15 @@ export interface NormalizedInventoryWorkflow {
   readonly inputs: readonly WorkflowDispatchInputSchema[];
 }
 
-/** Dynamic role classification for a GitHub repository label. */
-export type InventoryLabelRole = "command" | "human-gate" | "event" | "taxonomy";
-
-/** Normalized repository label entry returned by GET /api/inventory/:repo. */
-export interface NormalizedInventoryLabel {
-  readonly id: number | string | null;
-  readonly name: string;
-  readonly color: string;
-  readonly description: string;
-  readonly isDefault: boolean;
-  readonly role: InventoryLabelRole;
-  readonly roleLabel: string;
-  readonly roleHint: string;
-}
+export {
+  classifyInventoryLabelRole,
+  type NormalizedInventoryLabel,
+  normalizeInventoryLabel,
+} from "./terminal/inventory-labels.ts";
 
 const VALID_INPUT_TYPES = new Set(["string", "boolean", "choice", "environment", "number"]);
 const BLOCKED_RERUN_JOB_RE =
-  /(?<![a-z0-9])(?:deploy|deploys|deployed|deploying|deployment|deployments|publish|publishes|published|publishing|publisher|release|releases|released|releasing|migrate|migrates|migrated|migrating|migration|migrations|terraform(?:[-_\s]?apply)?|rollout|rollouts|rollback|rollbacks|promote|promotes|promoted|promoting|production[-_\s]?push|npm[-_\s]?publish)(?![a-z0-9])/iu;
+  /(?<![a-z])(?:re)?(?:deploy|deploys|deployed|deploying|deployment|deployments|publish|publishes|published|publishing|publisher|release|releases|released|releasing|releaser|goreleaser|migrate|migrates|migrated|migrating|migration|migrations|terraform|rollout|rollouts|rollback|rollbacks|promote|promotes|promoted|promoting|production)(?![a-z])/iu;
 
 const TRIGGER_PRIORITY: Readonly<Record<WorkflowTriggerKind, number>> = Object.freeze({
   "pr-gate": 1,
@@ -239,6 +230,91 @@ function classifyDispatchable(file: string): {
   };
 }
 
+function blockContainsWorkflowDispatch(
+  lines: readonly string[],
+  start: number,
+  end: number,
+): boolean {
+  for (let j = start; j < end; j += 1) {
+    const t = stripComment(lines[j] ?? "").trim();
+    if (
+      /^(?:-\s+)?(?:"workflow_dispatch"|'workflow_dispatch'|workflow_dispatch)(?:\s*:|$)/u.test(t)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Return true if a workflow YAML document declares an `on.workflow_dispatch` trigger. */
+export function hasWorkflowDispatchTrigger(yamlText: string): boolean {
+  const lines = yamlText.split(/\r?\n/u);
+  for (let i = 0; i < lines.length; i += 1) {
+    const clean = stripComment(lines[i] ?? "").trimEnd();
+    if (!clean.trim() || indentOf(clean) !== 0) continue;
+    const m = /^(?:"on"|'on'|on)\s*:\s*(.*)$/u.exec(clean.trim());
+    if (!m) continue;
+    const inline = (m[1] ?? "").trim();
+    if (inline) return /\bworkflow_dispatch\b/u.test(inline);
+    const block = findBlock(lines, /^(?:"on"|'on'|on)\s*:/u, i, lines.length);
+    return block ? blockContainsWorkflowDispatch(lines, block.start, block.end) : false;
+  }
+  return false;
+}
+
+function resolveWorkflowClassification(
+  wfPath: string,
+  fileName: string,
+  state: string,
+  hasDispatch: boolean,
+): {
+  readonly dispatchable: boolean;
+  readonly triggerKind: WorkflowTriggerKind;
+  readonly summary: string;
+} {
+  const lowerFile = fileName.toLowerCase();
+  const lowerPath = wfPath.toLowerCase();
+  if (lowerPath.startsWith("dynamic/")) {
+    return {
+      dispatchable: false,
+      triggerKind: "github-managed",
+      summary: "GitHub-managed automatic service workflow (cannot be manually dispatched).",
+    };
+  }
+  if (lowerFile.startsWith("_")) {
+    return {
+      dispatchable: false,
+      triggerKind: "reusable",
+      summary: "Internal reusable workflow invoked via workflow_call.",
+    };
+  }
+  if (state !== "active") {
+    return {
+      dispatchable: false,
+      triggerKind: "disabled",
+      summary: "Workflow is currently disabled in this repository.",
+    };
+  }
+  if (!hasDispatch) {
+    return {
+      dispatchable: false,
+      triggerKind: "other",
+      summary: "Workflow does not declare an on.workflow_dispatch trigger.",
+    };
+  }
+  const isWorkflowFile =
+    (lowerPath.startsWith(".github/workflows/") || !wfPath.includes("/")) &&
+    /\.ya?ml$/u.test(lowerFile);
+  if (!isWorkflowFile) {
+    return {
+      dispatchable: false,
+      triggerKind: "other",
+      summary: "Non-standard workflow path; manual dispatch unavailable.",
+    };
+  }
+  return { dispatchable: true, ...classifyDispatchable(lowerFile) };
+}
+
 /** Classify and prioritize a GitHub Actions workflow, excluding dynamic/* and _* reusable files. */
 export function normalizeInventoryWorkflow(raw: {
   readonly id?: number | string | null;
@@ -248,38 +324,24 @@ export function normalizeInventoryWorkflow(raw: {
   readonly state?: string;
   readonly html_url?: string;
   readonly htmlUrl?: string;
+  readonly yaml?: string | undefined;
+  readonly hasWorkflowDispatch?: boolean | undefined;
   readonly inputs?: readonly WorkflowDispatchInputSchema[];
 }): NormalizedInventoryWorkflow {
   const wfPath = String(raw.path ?? "");
   const fileName = String(raw.fileName ?? "").trim() || wfPath.split("/").at(-1) || wfPath;
   const name = String(raw.name ?? fileName);
   const state = String(raw.state ?? "active");
-  const lowerFile = fileName.toLowerCase();
-  const lowerPath = wfPath.toLowerCase();
-
-  let dispatchable = false;
-  let triggerKind: WorkflowTriggerKind = "other";
-  let summary = "Non-standard workflow path; manual dispatch unavailable.";
-
-  if (lowerPath.startsWith("dynamic/")) {
-    triggerKind = "github-managed";
-    summary = "GitHub-managed automatic service workflow (cannot be manually dispatched).";
-  } else if (lowerFile.startsWith("_")) {
-    triggerKind = "reusable";
-    summary = "Internal reusable workflow invoked via workflow_call.";
-  } else if (state !== "active") {
-    triggerKind = "disabled";
-    summary = "Workflow is currently disabled in this repository.";
-  } else if (
-    (lowerPath.startsWith(".github/workflows/") || !wfPath.includes("/")) &&
-    /\.ya?ml$/u.test(lowerFile)
-  ) {
-    dispatchable = true;
-    const c = classifyDispatchable(lowerFile);
-    triggerKind = c.triggerKind;
-    summary = c.summary;
-  }
-
+  const hasYaml = typeof raw.yaml === "string";
+  const hasDispatch =
+    raw.hasWorkflowDispatch ?? (hasYaml ? hasWorkflowDispatchTrigger(raw.yaml ?? "") : true);
+  const { dispatchable, triggerKind, summary } = resolveWorkflowClassification(
+    wfPath,
+    fileName,
+    state,
+    hasDispatch,
+  );
+  const inputs = raw.inputs ?? (hasYaml ? parseWorkflowDispatchInputs(raw.yaml ?? "") : []);
   return Object.freeze({
     id: raw.id ?? null,
     name,
@@ -291,7 +353,7 @@ export function normalizeInventoryWorkflow(raw: {
     triggerKind,
     triggerPriority: TRIGGER_PRIORITY[triggerKind],
     summary,
-    inputs: Object.freeze(raw.inputs ?? []),
+    inputs: Object.freeze(inputs),
   });
 }
 
@@ -309,82 +371,12 @@ export function sortInventoryWorkflows(
   );
 }
 
-function deterministicHexColor(seed: string): string {
-  const palette = ["6366f1", "0ea5e9", "10b981", "f59e0b", "ec4899", "8b5cf6", "14b8a6", "f97316"];
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) hash = ((hash << 5) - hash + seed.charCodeAt(i)) | 0;
-  return palette[Math.abs(hash) % palette.length] ?? "6366f1";
-}
-
-/** Dynamically classify a GitHub label role from its description and semantic name tokens. */
-export function classifyInventoryLabelRole(
-  name: string,
-  description: string,
-): { readonly role: InventoryLabelRole; readonly roleLabel: string; readonly roleHint: string } {
-  const lowerName = name.trim().toLowerCase();
-  const lower = description.trim().toLowerCase();
-  if (/^\s*command label\b|\btriggers\b|^\s*runs\s+/u.test(lower)) {
-    return {
-      role: "command",
-      roleLabel: "Command (triggers workflow)",
-      roleHint: "Adding this label triggers an automated GitHub workflow.",
-    };
-  }
-  const autonomous = /\bautonomous-capable\b|\bnot a person\b/u.test(lower);
-  const humanDesc =
-    /\b(?:human[- ]in[- ]the[- ]loop|hard merge gate|do not merge|needs the owner|owner decision|waiting on (?:human|owner|decision)|automation lanes skip it|security-relevant)\b/u.test(
-      lower,
-    );
-  const humanName =
-    /\b(?:needs[- ]?(?:human|decision|triage|session|review|approval|owner)|do[- ]?not[- ]?merge|human[- ]?gate|awaiting[- ]?(?:human|decision|review|owner)|hold)\b/u.test(
-      lowerName,
-    );
-  if (!autonomous && (humanDesc || humanName)) {
-    return {
-      role: "human-gate",
-      roleLabel: "Human gate / hold",
-      roleHint: "Flags work waiting on a human decision, review, or local session.",
-    };
-  }
-  if (/^\s*event label\b|\bcompleted\b|\breverted\b|\bfailed for the head\b/u.test(lower)) {
-    return {
-      role: "event",
-      roleLabel: "Event / outcome",
-      roleHint: "Recorded by automation to show an automated step completed or failed.",
-    };
-  }
-  return {
-    role: "taxonomy",
-    roleLabel: "Status / taxonomy",
-    roleHint: "Classifies ownership, scope, or provenance without triggering a workflow.",
-  };
-}
-
-/** Normalize a raw GitHub label record with dynamic role classification. */
-export function normalizeInventoryLabel(raw: {
-  readonly id?: number | string | null;
-  readonly name?: string;
-  readonly color?: string;
-  readonly description?: string | null;
-  readonly default?: boolean;
-}): NormalizedInventoryLabel {
-  const name = String(raw.name ?? "").trim();
-  const description = typeof raw.description === "string" ? raw.description : "";
-  const color =
-    typeof raw.color === "string" && raw.color.trim()
-      ? raw.color.trim().replace(/^#/u, "").toLowerCase()
-      : deterministicHexColor(name);
-  return Object.freeze({
-    id: raw.id ?? null,
-    name,
-    color,
-    description,
-    isDefault: Boolean(raw.default),
-    ...classifyInventoryLabelRole(name, description),
-  });
-}
-
 /** Return true if a CI job name matches deployment/publish/release/migration safety blocks. */
 export function isBlockedRerunJobName(jobName: string): boolean {
-  return BLOCKED_RERUN_JOB_RE.test(jobName.trim());
+  const spaced = jobName
+    .trim()
+    .replace(/([a-z])([A-Z])/gu, "$1 $2")
+    .replace(/([A-Za-z])(\d)/gu, "$1 $2")
+    .replace(/(\d)([A-Za-z])/gu, "$1 $2");
+  return BLOCKED_RERUN_JOB_RE.test(spaced);
 }

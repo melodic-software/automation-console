@@ -67,20 +67,36 @@ export const mkSel = (items) => {
   return s;
 };
 
+/** @type {Map<string, Promise<void>>} */
+const loadedTags = new Map();
+
 function loadTag(
   tag = /** @type {"link" | "script"} */ ("link"),
   attrs = /** @type {Record<string, string>} */ ({}),
 ) {
-  const q = tag === "link" ? `link[href="${attrs.href}"]` : `script[src="${attrs.src}"]`;
-  if (document.querySelector(q)) return Promise.resolve();
-  return new Promise((res, rej) => {
+  const url = tag === "link" ? (attrs.href ?? "") : (attrs.src ?? "");
+  const cached = loadedTags.get(url);
+  if (cached) return cached;
+  const q = tag === "link" ? `link[href="${url}"]` : `script[src="${url}"]`;
+  if (document.querySelector(q)) {
+    const done = Promise.resolve();
+    loadedTags.set(url, done);
+    return done;
+  }
+  const promise = new Promise((res, rej) => {
     const el = Object.assign(mk(tag), attrs, {
       onload: () => res(undefined),
-      onerror: () => rej(new Error(tag)),
+      onerror: () => {
+        loadedTags.delete(url);
+        el.remove();
+        rej(new Error(tag));
+      },
     });
     document.head.appendChild(el);
     if (tag === "link") res(undefined);
   });
+  loadedTags.set(url, promise);
+  return promise;
 }
 
 /** @param {{ readonly fonts?: Record<string, string | null | undefined> } | null} profile */
@@ -201,4 +217,21 @@ export function createMountedXterm(stage, fontSize, profile) {
   if (WebglCtor) tryRun(() => xterm.loadAddon(new WebglCtor()));
   fit?.fit();
   return { xterm, fit };
+}
+
+/**
+ * @param {HTMLElement} content
+ * @returns {HTMLDivElement}
+ */
+export function openModalShell(content) {
+  document.querySelector(".ac-term-modal-backdrop")?.remove();
+  const backdrop = mk("div", "ac-term-modal-backdrop");
+  const modal = mk("div", "ac-term-modal");
+  modal.style.maxWidth = "720px";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.appendChild(content);
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+  return backdrop;
 }

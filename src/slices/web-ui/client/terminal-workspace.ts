@@ -7,6 +7,7 @@ import {
   mk,
   mkBtn,
   mkSel,
+  openModalShell,
   openPopover,
   showInlineError,
   tryRun,
@@ -160,6 +161,13 @@ function createWorkspaceController() {
     const protocols = csrf ? ["ac-terminal.v1", `ac-token.${csrf}`] : ["ac-terminal.v1"];
     const sock = new WebSocket(url, protocols);
     sock.onmessage = (ev) => tryRun(() => handleWsFrame(xterm, session.id, String(ev.data)));
+    sock.onclose = () => {
+      if (ws !== sock) return;
+      ws = null;
+      detachedId = session.id;
+      detachedReason = detachedReason || "Connection closed";
+      if (hostRoot?.isConnected) render(hostRoot);
+    };
     xterm.onData((data) => {
       if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "input", data }));
     });
@@ -168,13 +176,8 @@ function createWorkspaceController() {
   };
 
   const openNewModal = () => {
-    document.querySelector(".ac-term-modal-backdrop")?.remove();
-    const backdrop = mk("div", "ac-term-modal-backdrop");
-    const modal = mk("div", "ac-term-modal");
-    modal.style.maxWidth = "720px";
-    modal.setAttribute("role", "dialog");
-    modal.setAttribute("aria-modal", "true");
     const form = mk("form", "ac-term-modal-form");
+    const backdrop = openModalShell(form);
     const hSel = mkSel(harnesses.filter((x) => x.available).map((h) => [h.id, h.label]));
     const eSel = mkSel([
       ["wsl", "WSL"],
@@ -209,9 +212,6 @@ function createWorkspaceController() {
         })
         .catch((e: unknown) => showInlineError(form, errMsg(e)));
     };
-    modal.appendChild(form);
-    backdrop.appendChild(modal);
-    document.body.appendChild(backdrop);
   };
 
   const buildHistoryPopover = (anchor: HTMLElement, historyItems: readonly SessionRec[]) => {
@@ -378,12 +378,13 @@ function createWorkspaceController() {
 /** Initialize and auto-mount the terminal workspace and inspector actions on SPA fragment swaps. */
 export function initTerminalWorkspace(): void {
   const ctrl = createWorkspaceController();
+  const targets = [
+    ["sessions-workspace-root", ctrl.mountSessions],
+    ["inspector-actions-root", ctrl.mountInspectorActions],
+  ] as const;
   const mount = () => {
     ctrl.detachIfDisconnected();
-    for (const [id, fn] of [
-      ["sessions-workspace-root", ctrl.mountSessions],
-      ["inspector-actions-root", ctrl.mountInspectorActions],
-    ] as const) {
+    for (const [id, fn] of targets) {
       const el = document.getElementById(id);
       if (el && el.dataset.mounted !== "1") {
         el.dataset.mounted = "1";

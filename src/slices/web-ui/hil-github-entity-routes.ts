@@ -1,16 +1,12 @@
 import type http from "node:http";
 
-import { errorMessage, isPlainObject } from "../../shared/guards.ts";
+import { errorMessage } from "../../shared/guards.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { AuditLogger } from "./audit-log.ts";
 import { type HilRouteOptions, isValidRepositoryName, resolveHilAccess } from "./hil-validators.ts";
 import { isBlockedRerunJobName } from "./hil-workflow-schema.ts";
 import type { createRequestResponder } from "./http-errors.ts";
-import {
-  isSameOriginRequest,
-  readBoundedBody,
-  validateCsrfAndOrigin,
-} from "./loopback-security.ts";
+import { isSameOriginRequest } from "./loopback-security.ts";
 import {
   buildAsyncResumeComment,
   defaultExecGh,
@@ -21,10 +17,10 @@ import {
   type HilEntityClient,
   resolveRepoInventoryData,
 } from "./terminal/github-entity-fetch.ts";
+import { parseVerifiedAction, tryRecordAudit } from "./terminal/hil-entity-auth.ts";
 
 export type { HilEntityClient };
 
-const MAX_BODY_BYTES = 16 * 1024;
 const SAFE_DECISIONS = new Set(["approve", "reject", "continue", "revise", "defer"]);
 const SAFE_CHECKPOINT_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/u;
 type Responder = ReturnType<typeof createRequestResponder>;
@@ -121,47 +117,6 @@ async function handleEntityGet(
   ctx.responder.sendJson(200, { schemaVersion: 1, entity });
 }
 
-async function parseVerifiedAction(
-  ctx: HilEntityRouteContext,
-  cap: "dispatch" | "signal",
-  action: "hil.rerun-job" | "hil.async-resume",
-): Promise<{ readonly repository: string; readonly body: Record<string, unknown> } | null> {
-  const auth = validateCsrfAndOrigin(ctx.req.headers, ctx.listeningPort, ctx.csrfToken);
-  if (!auth.ok) {
-    ctx.req.resume();
-    ctx.responder.sendError(auth.status, auth.code, auth.error);
-    return null;
-  }
-  const bodyRes = await readBoundedBody(ctx.req, MAX_BODY_BYTES);
-  if (!bodyRes.ok) {
-    ctx.responder.sendError(bodyRes.status, bodyRes.code, bodyRes.error);
-    return null;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(bodyRes.body) as unknown;
-  } catch {
-    ctx.responder.sendError(400, "BAD_REQUEST", "Malformed JSON body");
-    return null;
-  }
-  if (!isPlainObject(parsed)) {
-    ctx.responder.sendError(400, "BAD_REQUEST", "Request body must be a JSON object");
-    return null;
-  }
-  const repository = parsed.repository;
-  if (!isValidRepositoryName(repository)) {
-    ctx.responder.sendError(400, "BAD_REQUEST", "Invalid repository format (expected owner/repo)");
-    return null;
-  }
-  const access = resolveHilAccess(ctx.hil);
-  if (!access[cap] || !access.allowedRepos.includes(repository)) {
-    ctx.auditLog.record({ action, outcome: "denied", repository, reason: "repo-not-allowlisted" });
-    ctx.responder.sendError(403, "FORBIDDEN_POLICY", "Repository not allowlisted for HIL actions");
-    return null;
-  }
-  return { repository, body: parsed };
-}
-
 interface VerifiedJobMeta {
   readonly name: string;
   readonly workflowName?: string | undefined;
@@ -181,7 +136,7 @@ function sendAuditDenied(
     readonly details?: Record<string, unknown> | undefined;
   },
 ): void {
-  ctx.auditLog.record({
+  tryRecordAudit(ctx.auditLog, {
     action: "hil.rerun-job",
     outcome: "denied",
     repository: info.repository,
@@ -257,6 +212,20 @@ function rejectProtectedRerun(
   return true;
 }
 
+async function runAuditedMutation(
+  ctx: HilEntityRouteContext,
+  meta: Omit<Parameters<AuditLogger["record"]>[0], "outcome" | "reason">,
+  fn: () => Promise<void>,
+): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    tryRecordAudit(ctx.auditLog, { ...meta, outcome: "failed", reason: errorMessage(err) });
+    throw err;
+  }
+  tryRecordAudit(ctx.auditLog, { ...meta, outcome: "allowed" });
+}
+
 async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
   const req = await parseVerifiedAction(ctx, "dispatch", "hil.rerun-job");
   if (!req) return;
@@ -272,21 +241,24 @@ async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
   const resolved = await resolveAuthoritativeJob(ctx, repository, jobId, execImpl);
   if (!resolved || rejectProtectedRerun(ctx, repository, jobId, resolved, clientJobName)) return;
   const jobName = resolved.name;
-  await executeJobRerun({
-    entityClient: ctx.entityClient,
-    execImpl,
-    repository,
-    jobId,
-    runId,
-    jobName,
-  });
-  ctx.auditLog.record({
-    action: "hil.rerun-job",
-    outcome: "allowed",
-    repository,
-    target: `job:${jobId}`,
-    details: { jobName, ...(runId ? { runId } : {}) },
-  });
+  await runAuditedMutation(
+    ctx,
+    {
+      action: "hil.rerun-job",
+      repository,
+      target: `job:${jobId}`,
+      details: { jobName, ...(runId ? { runId } : {}) },
+    },
+    () =>
+      executeJobRerun({
+        entityClient: ctx.entityClient,
+        execImpl,
+        repository,
+        jobId,
+        runId,
+        jobName,
+      }),
+  );
   ctx.responder.sendJson(202, { schemaVersion: 1, ok: true, repository, jobId, jobName });
 }
 
@@ -324,23 +296,26 @@ async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> 
     rawNote: typeof body.comment === "string" ? body.comment.trim().slice(0, 2000) : "",
     resumedAt: ctx.hil?.nowIso?.() ?? new Date().toISOString(),
   });
-  await executeAsyncResumeComment({
-    entityClient: ctx.entityClient,
-    execImpl: ctx.hil?.execFileImpl ?? defaultExecGh,
-    repository,
-    targetKind,
-    targetNumber,
-    decision,
-    commentBody,
-    checkpointId,
-  });
-  ctx.auditLog.record({
-    action: "hil.async-resume",
-    outcome: "allowed",
-    repository,
-    target: `${targetKind}#${targetNumber}`,
-    details: { decision },
-  });
+  await runAuditedMutation(
+    ctx,
+    {
+      action: "hil.async-resume",
+      repository,
+      target: `${targetKind}#${targetNumber}`,
+      details: { decision },
+    },
+    () =>
+      executeAsyncResumeComment({
+        entityClient: ctx.entityClient,
+        execImpl: ctx.hil?.execFileImpl ?? defaultExecGh,
+        repository,
+        targetKind,
+        targetNumber,
+        decision,
+        commentBody,
+        checkpointId,
+      }),
+  );
   ctx.responder.sendJson(200, {
     schemaVersion: 1,
     ok: true,

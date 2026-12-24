@@ -4,6 +4,7 @@ import type { Duplex } from "node:stream";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_FRAME_BYTES = 1024 * 1024;
+const MAX_FRAGMENTS = 256;
 const DEFAULT_COALESCE_WINDOW_MS = 4;
 const DEFAULT_COALESCE_MAX_BYTES = 16 * 1024;
 
@@ -150,6 +151,7 @@ export function acceptWebSocketUpgrade(
   let closed = false;
   let fragOpcode: number | null = null;
   let fragChunks: Buffer[] = [];
+  let fragBytes = 0;
 
   function emitClose(code = 1000): void {
     if (closed) return;
@@ -203,27 +205,46 @@ export function acceptWebSocketUpgrade(
       close(1002, "Unexpected continuation frame");
       return;
     }
+    fragBytes += frame.payload.length;
+    if (fragBytes > MAX_FRAME_BYTES || fragChunks.length >= MAX_FRAGMENTS) {
+      fragOpcode = null;
+      fragChunks = [];
+      fragBytes = 0;
+      close(1009, "Fragmented message too large");
+      return;
+    }
     fragChunks.push(frame.payload);
     if (!frame.fin) return;
     const op = fragOpcode;
     const full = Buffer.concat(fragChunks);
     fragOpcode = null;
     fragChunks = [];
+    fragBytes = 0;
     dispatchDataFrame(op, full);
   }
 
-  function handleParsedFrame(frame: Extract<FrameParseOutcome, { readonly kind: "frame" }>): void {
+  function handleControlFrame(
+    frame: Extract<FrameParseOutcome, { readonly kind: "frame" }>,
+  ): boolean {
     if (frame.opcode === 0x8) {
       close(frame.payload.length >= 2 ? frame.payload.readUInt16BE(0) : 1000);
-      return;
+      return true;
     }
     if (frame.opcode === 0x9) {
       sendRaw(0x0a, frame.payload);
-      return;
+      return true;
     }
-    if (frame.opcode === 0x0a) return;
+    return frame.opcode === 0x0a;
+  }
+
+  function handleParsedFrame(frame: Extract<FrameParseOutcome, { readonly kind: "frame" }>): void {
+    if (handleControlFrame(frame)) return;
     if (frame.opcode === 0x0) {
       handleContinuation(frame);
+      return;
+    }
+    if (fragOpcode !== null) {
+      close(1002, "Interleaved data frame during fragmented message");
       return;
     }
     if (frame.fin) {
@@ -231,6 +252,7 @@ export function acceptWebSocketUpgrade(
     } else {
       fragOpcode = frame.opcode;
       fragChunks = [frame.payload];
+      fragBytes = frame.payload.length;
     }
   }
 

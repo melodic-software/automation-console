@@ -99,7 +99,7 @@ export function startTmuxSessionWithOptions(params: {
     [
       "start-server",
       ";",
-      "set-option",
+      "set-window-option",
       "-g",
       "remain-on-exit",
       "on",
@@ -199,9 +199,13 @@ export function capturePaneText(
   tmuxName: string,
   lines = MAX_SNAPSHOT_LINES,
 ): string | null {
-  const captured = runTmux(socketName, ["capture-pane", "-p", "-S", `-${lines}`, "-t", tmuxName], {
-    allowFail: true,
-  });
+  const captured = runTmux(
+    socketName,
+    ["capture-pane", "-p", "-J", "-S", `-${lines}`, "-t", tmuxName],
+    {
+      allowFail: true,
+    },
+  );
   if (captured === null) return null;
   const trimmed = scrubSecretText(captured.trimEnd());
   return trimmed.length > MAX_SNAPSHOT_CHARS ? trimmed.slice(-MAX_SNAPSHOT_CHARS) : trimmed;
