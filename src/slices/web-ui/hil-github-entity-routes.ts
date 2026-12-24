@@ -57,27 +57,27 @@ export interface HilEntityRouteContext {
 const posInt = (v: unknown): number | null =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null;
 
+const execGhFor = (ctx: HilEntityRouteContext) => ctx.hil?.execFileImpl ?? defaultExecGh;
+
+const POST_HANDLERS: ReadonlyMap<string, (ctx: HilEntityRouteContext) => Promise<void>> = new Map([
+  ["/api/hil/issue", handleCreateIssuePost],
+  ["/api/hil/rerun-job", handleRerunJobPost],
+  ["/api/hil/async-resume", handleAsyncResumePost],
+]);
+
 function isHilEntityRoutePath(pathname: string): boolean {
   return (
     pathname.startsWith("/api/inventory/") ||
     pathname === "/api/entity/pr" ||
     pathname === "/api/entity/issue" ||
     pathname === "/api/entity/issues" ||
-    pathname === "/api/hil/issue" ||
-    pathname === "/api/hil/rerun-job" ||
-    pathname === "/api/hil/async-resume"
+    POST_HANDLERS.has(pathname)
   );
 }
 
 /** Return allowed HTTP methods for an entity/action pathname, or null if unmatched. */
 export function resolveHilEntityAllowedMethods(pathname: string): string | null {
-  if (
-    pathname === "/api/hil/issue" ||
-    pathname === "/api/hil/rerun-job" ||
-    pathname === "/api/hil/async-resume"
-  ) {
-    return "POST";
-  }
+  if (POST_HANDLERS.has(pathname)) return "POST";
   return isHilEntityRoutePath(pathname) ? "GET, HEAD" : null;
 }
 
@@ -103,7 +103,7 @@ async function handleInventoryGet(ctx: HilEntityRouteContext, rawRepo: string): 
   const inv = await resolveRepoInventoryData({
     repo,
     entityClient: ctx.entityClient,
-    execFileImpl: ctx.hil?.execFileImpl ?? defaultExecGh,
+    execFileImpl: execGhFor(ctx),
     conventions: ctx.getRepoConventions(),
   });
   const labelRoleCounts = { command: 0, "human-gate": 0, event: 0, taxonomy: 0 };
@@ -135,7 +135,7 @@ async function handleEntityGet(
     kind === "pull_request" ? ctx.entityClient?.fetchPrEntity : ctx.entityClient?.fetchIssueEntity;
   const entity = custom
     ? await custom(repo, num)
-    : await fetchGitHubEntityViaGh(kind, repo, num, ctx.hil?.execFileImpl ?? defaultExecGh);
+    : await fetchGitHubEntityViaGh(kind, repo, num, execGhFor(ctx));
   ctx.responder.sendJson(200, { schemaVersion: 1, entity });
 }
 
@@ -150,7 +150,7 @@ async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
     ctx.responder.sendError(400, "BAD_REQUEST", "Positive integer jobId required");
     return;
   }
-  const execImpl = ctx.hil?.execFileImpl ?? defaultExecGh;
+  const execImpl = execGhFor(ctx);
   const resolved = await resolveAuthoritativeJob(ctx, repository, jobId, execImpl);
   if (!resolved || rejectProtectedRerun(ctx, repository, jobId, resolved, clientJobName)) return;
   const jobName = resolved.name;
@@ -220,7 +220,7 @@ async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> 
     () =>
       executeAsyncResumeComment({
         postAsyncResume: ctx.entityClient?.postAsyncResume,
-        execImpl: ctx.hil?.execFileImpl ?? defaultExecGh,
+        execImpl: execGhFor(ctx),
         repository,
         targetKind,
         targetNumber,
@@ -250,7 +250,7 @@ async function handleIssuesListGet(ctx: HilEntityRouteContext): Promise<void> {
   if (!ensureAllowlistedRepo(ctx, repo)) return;
   const issues = ctx.entityClient?.fetchIssuesList
     ? await ctx.entityClient.fetchIssuesList(repo, state)
-    : await fetchGitHubIssuesListViaGh(repo, state, ctx.hil?.execFileImpl ?? defaultExecGh);
+    : await fetchGitHubIssuesListViaGh(repo, state, execGhFor(ctx));
   ctx.responder.sendJson(200, { schemaVersion: 1, repository: repo, state, issues });
 }
 
@@ -308,21 +308,19 @@ async function handleCreateIssuePost(ctx: HilEntityRouteContext): Promise<void> 
     );
     return;
   }
-  let created: Awaited<ReturnType<typeof executeCreateGitHubIssue>> | null = null;
-  await runAuditedMutation(
+  const created = await runAuditedMutation(
     ctx,
     { action: "hil.create-issue", repository, target: "issue:new", details: { title, labels } },
-    async () => {
-      created = ctx.entityClient?.createIssue
-        ? await ctx.entityClient.createIssue({ repository, title, body: description, labels })
-        : await executeCreateGitHubIssue({
-            execImpl: ctx.hil?.execFileImpl ?? defaultExecGh,
+    async () =>
+      ctx.entityClient?.createIssue
+        ? ctx.entityClient.createIssue({ repository, title, body: description, labels })
+        : executeCreateGitHubIssue({
+            execImpl: execGhFor(ctx),
             repository,
             title,
             body: description,
             labels,
-          });
-    },
+          }),
   );
   ctx.responder.sendJson(201, { schemaVersion: 1, ok: true, issue: created });
 }
@@ -363,10 +361,7 @@ export function handleHilEntityRoute(ctx: HilEntityRouteContext): boolean {
     dispatchEntityGet(ctx, pathname, run);
     return true;
   }
-  if (ctx.method === "POST" && pathname === "/api/hil/issue") run(handleCreateIssuePost(ctx));
-  else if (ctx.method === "POST" && pathname === "/api/hil/rerun-job") run(handleRerunJobPost(ctx));
-  else if (ctx.method === "POST" && pathname === "/api/hil/async-resume") {
-    run(handleAsyncResumePost(ctx));
-  }
+  const postHandler = ctx.method === "POST" ? POST_HANDLERS.get(pathname) : undefined;
+  if (postHandler) run(postHandler(ctx));
   return true;
 }

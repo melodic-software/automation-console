@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { parseJsonFileText, tryParseJson } from "../terminal-shared.ts";
+import { parseJsonFileText } from "../terminal-shared.ts";
+import { stripComment, unquoteScalar } from "./yaml-scalars.ts";
 
 /** Raw parsed fields from a single plugin-profile YAML file. */
 export interface ParsedPluginProfileYaml {
@@ -45,31 +46,6 @@ const LIST_KEYS: Readonly<Record<string, ListFieldKey>> = Object.freeze({
   hide_skills: "hideSkills",
   plugin_dirs: "pluginDirs",
 });
-
-function unquoteScalar(raw: string): string {
-  const s = raw.trim();
-  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
-    const parsed = tryParseJson(s);
-    return parsed.ok && typeof parsed.value === "string" ? parsed.value : s.slice(1, -1);
-  }
-  return s.length >= 2 && s.startsWith("'") && s.endsWith("'")
-    ? s.slice(1, -1).replaceAll("''", "'")
-    : s;
-}
-
-function stripComment(line: string): string {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === "'" && !inDouble) inSingle = !inSingle;
-    else if (ch === '"' && !inSingle && line[i - 1] !== "\\") inDouble = !inDouble;
-    else if (ch === "#" && !inSingle && !inDouble && (i === 0 || /\s/u.test(line[i - 1] ?? ""))) {
-      return line.slice(0, i);
-    }
-  }
-  return line;
-}
 
 function parseBool(raw: string): boolean | null {
   const clean = unquoteScalar(raw).toLowerCase();

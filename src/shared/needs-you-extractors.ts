@@ -12,6 +12,7 @@ import {
   type WorkStatusIssueSignal,
 } from "./needs-you-signals.ts";
 import { DEFAULT_ORG_REGISTRY } from "./registry-defaults.ts";
+import { readTrimmedStr } from "./telemetry-usage.ts";
 
 /** Trusted bot and human actor sets used to validate body-derived issue signals. */
 export interface TrustedIssueActors {
@@ -41,20 +42,11 @@ export interface RawGraphqlIssueNode {
 const LINKED_PR_REF_RE = /(?:\/pull\/(\d+)|\bPR\s*#(\d+))/iu;
 
 function readLabelNode(entry: unknown): ItemLabel | null {
-  if (typeof entry === "string" && entry.trim().length > 0) {
-    return Object.freeze({ name: entry.trim() });
-  }
-  if (!isPlainObject(entry) || typeof entry.name !== "string" || entry.name.trim().length === 0) {
-    return null;
-  }
-  const description =
-    typeof entry.description === "string" && entry.description.trim().length > 0
-      ? entry.description.trim()
-      : undefined;
-  return Object.freeze({
-    name: entry.name.trim(),
-    ...(description ? { description } : {}),
-  });
+  const fields = isPlainObject(entry) ? entry : { name: entry };
+  const name = readTrimmedStr(fields.name);
+  if (!name) return null;
+  const description = readTrimmedStr(fields.description);
+  return Object.freeze({ name, ...(description ? { description } : {}) });
 }
 
 /** Extract normalized ItemLabel entries from GraphQL (`{ nodes }`) or REST label arrays. */
@@ -77,9 +69,8 @@ export function extractRawItemLabels(raw: unknown): readonly ItemLabel[] {
   return Object.freeze(out);
 }
 
-function readNonEmptyField(obj: Record<string, unknown>, key: string): string | null {
-  const val = obj[key];
-  return typeof val === "string" && val.trim().length > 0 ? val.trim() : null;
+function readTeamName(team: Record<string, unknown>): string | undefined {
+  return readTrimmedStr(team.slug, team.name);
 }
 
 function recordReviewerObj(
@@ -87,22 +78,21 @@ function recordReviewerObj(
   logins: Set<string>,
   teams: Set<string>,
 ): void {
-  const login = readNonEmptyField(reviewer, "login");
+  const login = readTrimmedStr(reviewer.login);
   if (login) {
     logins.add(login);
     return;
   }
-  const team = readNonEmptyField(reviewer, "slug") ?? readNonEmptyField(reviewer, "name");
+  const team = readTeamName(reviewer);
   if (team) teams.add(team);
 }
 
 function collectGraphqlReviewRequests(
-  node: Record<string, unknown> | undefined,
+  connection: Record<string, unknown>,
   logins: Set<string>,
   teams: Set<string>,
 ): void {
-  const conn = node && isPlainObject(node.reviewRequests) ? node.reviewRequests : null;
-  const nodes = conn && Array.isArray(conn.nodes) ? conn.nodes : [];
+  const nodes = Array.isArray(connection.nodes) ? connection.nodes : [];
   for (const entry of nodes) {
     if (isPlainObject(entry) && isPlainObject(entry.requestedReviewer)) {
       recordReviewerObj(entry.requestedReviewer, logins, teams);
@@ -117,13 +107,13 @@ function collectRestReviewRequests(
 ): void {
   const users = Array.isArray(rawRestPr?.requested_reviewers) ? rawRestPr.requested_reviewers : [];
   for (const user of users) {
-    const login = isPlainObject(user) ? readNonEmptyField(user, "login") : null;
+    const login = isPlainObject(user) ? readTrimmedStr(user.login) : undefined;
     if (login) logins.add(login);
   }
   const restTeams = Array.isArray(rawRestPr?.requested_teams) ? rawRestPr.requested_teams : [];
   for (const team of restTeams) {
     if (!isPlainObject(team)) continue;
-    const label = readNonEmptyField(team, "slug") ?? readNonEmptyField(team, "name");
+    const label = readTeamName(team);
     if (label) teams.add(label);
   }
 }
@@ -142,7 +132,7 @@ export function extractPrSignalMetadata(
   const logins = new Set<string>();
   const teams = new Set<string>();
   if (graphqlNode && isPlainObject(graphqlNode.reviewRequests)) {
-    collectGraphqlReviewRequests(graphqlNode, logins, teams);
+    collectGraphqlReviewRequests(graphqlNode.reviewRequests, logins, teams);
   } else {
     collectRestReviewRequests(rawRestPr, logins, teams);
   }
@@ -159,12 +149,8 @@ export function extractPrSignalMetadata(
   });
 }
 
-function readOptTrimmed(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
 function readOptHttpUrl(value: unknown): string | undefined {
-  const trimmed = readOptTrimmed(value);
+  const trimmed = readTrimmedStr(value);
   return trimmed && /^https?:\/\//iu.test(trimmed) ? trimmed : undefined;
 }
 
@@ -264,10 +250,10 @@ export function projectWorkStatusIssueSignal(
   }
 
   const url = readOptHttpUrl(node.url);
-  const updatedAt = readOptTrimmed(node.updatedAt) ?? readOptTrimmed(node.createdAt);
+  const updatedAt = readTrimmedStr(node.updatedAt) ?? readTrimmedStr(node.createdAt);
   return Object.freeze({
     number: node.number,
-    title: readOptTrimmed(node.title) ?? `Issue #${node.number}`,
+    title: readTrimmedStr(node.title) ?? `Issue #${node.number}`,
     labels,
     humanGateLabels,
     workStatus,

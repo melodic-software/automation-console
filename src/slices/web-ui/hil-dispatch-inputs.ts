@@ -1,4 +1,5 @@
 import { isPlainObject } from "../../shared/guards.ts";
+import { resolveFailoverRollbackTier } from "../../shared/org-variables.ts";
 import type { HilRouteOptions } from "./hil-validators.ts";
 
 const MAX_DISPATCH_INPUTS = 20;
@@ -56,7 +57,6 @@ export function validateDispatchInputs(
 }
 
 const FAILOVER_ONLY_INPUT_KEYS = Object.freeze(["simulated-spend"] as const);
-const DEFAULT_ROLLBACK_TIER = "tier-0";
 
 /** Returns an error when inputs fall outside the configured failover policy. */
 export function checkFailoverInputPolicy(
@@ -70,7 +70,7 @@ export function checkFailoverInputPolicy(
   }
   const tier = inputs["target-tier"];
   if (tier === undefined || !hil?.failoverTargetTiers?.length) return null;
-  const rollbackTier = hil.failoverRollbackTier?.trim() || DEFAULT_ROLLBACK_TIER;
+  const rollbackTier = resolveFailoverRollbackTier(hil.failoverRollbackTier);
   return tier === rollbackTier || hil.failoverTargetTiers.includes(tier)
     ? null
     : 'Input "target-tier" is not a configured failover tier';
