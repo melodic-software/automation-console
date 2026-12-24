@@ -49,10 +49,12 @@ const DEMO_FIXTURE_PATHS: DemoFixturePaths = Object.freeze({
   artifactsDir: path.join(FIXTURES_DIR, "demo-artifacts"),
 });
 
-function requireDemoFile(filePath: string, label: string): void {
+export function requireDemoFile(filePath: string, label: string): void {
   if (existsSync(filePath)) return;
+  const folder = path.dirname(filePath);
+  const trackedPath = `${path.basename(folder)}/${path.basename(filePath)}`;
   throw new Error(
-    `demo ${label} file not found: ${filePath}. Fix: restore it from git with: git -C "${FIXTURES_DIR}" restore ${path.basename(filePath)}. Not a fix: an empty file at that path`,
+    `demo ${label} file not found: ${filePath}. Fix: restore it from git with: git -C "${path.dirname(folder)}" restore --source=HEAD --staged --worktree ${trackedPath}. Not a fix: an empty file at that path`,
   );
 }
 
