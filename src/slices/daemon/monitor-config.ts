@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   compactObject,
   describeBrokenJsonWithoutSource,
+  describeEmptyPath,
   describeUnreadableFile,
   isPlainObject,
 } from "../../shared/guards.ts";
@@ -275,19 +276,24 @@ function parseRepoEntry(entry: unknown, index: number): MonitoredRepoConfig {
   });
 }
 
-function parseRepositoriesField(raw: Record<string, unknown>): readonly MonitoredRepoConfig[] {
+function parseRepositoriesField(
+  raw: Record<string, unknown>,
+  configPath: string,
+): readonly MonitoredRepoConfig[] {
   if (raw.repositories === undefined) {
     return Object.freeze([]);
   }
   if (!Array.isArray(raw.repositories)) {
-    throw new RangeError('monitor config "repositories" must be an array');
+    throw new RangeError(
+      `"repositories" in monitor config ${configPath} must be an array. Fix: write a list of objects with "owner" and "repo" between [ and ], as docs/configuration.md shows. Not a fix: an empty list`,
+    );
   }
   return Object.freeze(raw.repositories.map((entry, idx) => parseRepoEntry(entry, idx)));
 }
 
 function readConfigObject(configPath: string): Record<string, unknown> {
   if (configPath.trim() === "") {
-    throw new RangeError("--config path must not be empty");
+    throw new RangeError(describeEmptyPath("--config"));
   }
   let parsed: unknown;
   try {
@@ -306,7 +312,7 @@ function readConfigObject(configPath: string): Record<string, unknown> {
   }
   if ("tokenCmd" in parsed) {
     throw new RangeError(
-      "tokenCmd is not allowed in monitor config files; pass --token-cmd on the CLI",
+      `tokenCmd is not allowed in monitor config files, because reading a file must not run a command; ${configPath} sets it. Fix: remove tokenCmd from the file and pass the command with --token-cmd. Not a fix: writing the token itself into the file`,
     );
   }
   for (const key of Object.keys(parsed)) {
@@ -334,7 +340,7 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   const apiVersion = readOptionalNonEmptyString(parsed, "apiVersion");
   const registryRepo = readOptionalNonEmptyString(parsed, "registryRepo");
   const registryReposByOwner = readOptionalStringRecord(parsed, "registryReposByOwner");
-  const repositories = parseRepositoriesField(parsed);
+  const repositories = parseRepositoriesField(parsed, configPath);
   const pollIntervalMs = readOptionalInt(parsed, "pollIntervalMs", 1000);
   const enabled = readOptionalBool(parsed, "enabled");
   const budgetReserve = readOptionalInt(parsed, "budgetReserve", 0);

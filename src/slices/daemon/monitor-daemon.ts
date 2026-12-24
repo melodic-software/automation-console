@@ -1,5 +1,4 @@
 import { EventEmitter } from "node:events";
-import { existsSync, watch } from "node:fs";
 
 import { compactObject } from "../../shared/guards.ts";
 import type {
@@ -30,6 +29,7 @@ import {
   publishCycleLogAndEvents,
   resolveCycleLastSuccessAt,
   resolveDaemonDiscoverySources,
+  watchTelemetryFile,
 } from "./monitor-daemon-helpers.ts";
 import { type RefreshTargetsState, refreshMonitoredTargets } from "./org-discovery.ts";
 import { describeReserveBreach } from "./rate-limit-tracker.ts";
@@ -111,7 +111,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     history: Object.freeze([]),
   };
 
-  let watcher: ReturnType<typeof watch> | null = null;
+  let watcher: ReturnType<typeof watchTelemetryFile> = null;
   let running = false;
   const control = createCollectionControl({
     enabled: options.enabled,
@@ -254,6 +254,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       metadataByRepo,
       capabilitiesByRepo,
       observedAt,
+      cycleErrors,
     });
     mark("History");
     lastWorktrees = auditCycle
@@ -353,9 +354,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   async function start(): Promise<MonitorDaemonState> {
     await control.start();
     if (!control.isStarted()) return getState();
-    if (options.telemetryFile && existsSync(options.telemetryFile)) {
-      watcher = watch(options.telemetryFile, control.wake);
-    }
+    if (options.telemetryFile) watcher = watchTelemetryFile(options.telemetryFile, control.wake);
     events.on("wake", control.wake);
     return getState();
   }

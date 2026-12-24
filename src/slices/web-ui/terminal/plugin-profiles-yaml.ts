@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
+import { parseJsonFileText, tryParseJson } from "../terminal-shared.ts";
+
 /** Raw parsed fields from a single plugin-profile YAML file. */
 export interface ParsedPluginProfileYaml {
   readonly description: string | null;
@@ -47,12 +49,8 @@ const LIST_KEYS: Readonly<Record<string, ListFieldKey>> = Object.freeze({
 function unquoteScalar(raw: string): string {
   const s = raw.trim();
   if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
-    try {
-      const p = JSON.parse(s) as unknown;
-      return typeof p === "string" ? p : s.slice(1, -1);
-    } catch {
-      return s.slice(1, -1);
-    }
+    const parsed = tryParseJson(s);
+    return parsed.ok && typeof parsed.value === "string" ? parsed.value : s.slice(1, -1);
   }
   return s.length >= 2 && s.startsWith("'") && s.endsWith("'")
     ? s.slice(1, -1).replaceAll("''", "'")
@@ -182,14 +180,10 @@ export function writeMergedSettingsFile(
 }
 
 function readTrustedSettings(settingsPath: string): unknown {
-  const text = readFileSync(settingsPath, "utf8");
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new Error(
-      `trusted settings file ${settingsPath} is not valid JSON. Fix: open it in an editor that checks JSON and correct the marked place; comments, trailing commas and a byte order mark are not allowed. Not a fix: deleting the file`,
-    );
-  }
+  return parseJsonFileText(
+    `trusted settings file ${settingsPath}`,
+    readFileSync(settingsPath, "utf8"),
+  );
 }
 
 /** Merge plugin enable/disable overrides with a trusted settings JSON file without letting repo entries clobber trusted keys. */

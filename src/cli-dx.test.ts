@@ -190,6 +190,25 @@ test("a --telemetry file that does not exist is reported with a fix", async () =
   }
 });
 
+test("an empty --snapshot, --telemetry or --config path is refused with a fix", async () => {
+  for (const [command, option] of [
+    ["status", "--snapshot"],
+    ["bottlenecks", "--snapshot"],
+    ["dashboard", "--snapshot"],
+    ["trace", "--telemetry"],
+    ["bottlenecks", "--telemetry"],
+    ["dashboard", "--telemetry"],
+    ["serve", "--telemetry"],
+    ["status", "--config"],
+  ] as const) {
+    for (const empty of ["", " "]) {
+      const message = await reportOf(command, option, empty);
+      assert.ok(message.startsWith(`The path given to ${option} must not be empty.`), message);
+      assert.match(message, /\. Fix: .+\. Not a fix: /u);
+    }
+  }
+});
+
 test("a --snapshot file may list several pull requests in the form that GitHub returns", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-raw-prs-"));
   try {
@@ -257,6 +276,10 @@ test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unkn
       since: "2026-12-01T00:00:00Z",
       repositories: [{ owner: "acme", repo: "api", maxConcurrent: 4 }],
     });
+    assert.throws(
+      () => loadMonitorConfig(writeCfg("one-repo.json", { repositories: { owner: "acme" } })),
+      /"repositories" in monitor config .+one-repo\.json must be an array\. Fix: .+ Not a fix: /u,
+    );
     assert.throws(
       () => loadMonitorConfig(writeCfg("list.json", [])),
       /list\.json is not a JSON object\. Fix: .+ Not a fix: /u,

@@ -1,5 +1,5 @@
 import type { EventEmitter } from "node:events";
-import { existsSync } from "node:fs";
+import { type FSWatcher, watch } from "node:fs";
 
 import { compactObject } from "../../shared/guards.ts";
 import type {
@@ -232,6 +232,37 @@ export function initializeDaemonDeps(params: {
   };
 }
 
+const MISSING_FILE_CODES: ReadonlySet<unknown> = new Set(["ENOENT", "ENOTDIR"]);
+
+function isMissingFileError(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause instanceof Error && "code" in cause && MISSING_FILE_CODES.has(cause.code);
+}
+
+async function readTelemetryFileIfPresent(
+  telemetryFile: string,
+  cycleErrors: CollectorErrorEntry[],
+): Promise<readonly Record<string, unknown>[]> {
+  try {
+    return await readJsonlRecords(telemetryFile);
+  } catch (error) {
+    if (!isMissingFileError(error)) throw error;
+    cycleErrors.push({
+      repository: "*",
+      message: `telemetry file ${telemetryFile} does not exist, so its records are missing here. A running dashboard reads it in the first cycle after it appears. Fix: start the run that writes the file, or restart with --telemetry and the right path; a relative path starts at the current folder. Not a fix: an empty file at that path`,
+    });
+    return [];
+  }
+}
+
+export function watchTelemetryFile(telemetryFile: string, onChange: () => void): FSWatcher | null {
+  try {
+    return watch(telemetryFile, onChange);
+  } catch {
+    return null;
+  }
+}
+
 export async function collectDaemonTelemetryRecords(params: {
   readonly telemetryFile?: string;
   readonly sinceCutoffMs: number | null;
@@ -244,11 +275,11 @@ export async function collectDaemonTelemetryRecords(params: {
   readonly metadataByRepo: ReadonlyMap<string, RepoLiveMetadata>;
   readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
   readonly observedAt: string;
+  readonly cycleErrors: CollectorErrorEntry[];
 }): Promise<readonly Record<string, unknown>[]> {
-  const fileTelemetryRecords =
-    params.telemetryFile && existsSync(params.telemetryFile)
-      ? await readJsonlRecords(params.telemetryFile)
-      : [];
+  const fileTelemetryRecords = params.telemetryFile
+    ? await readTelemetryFileIfPresent(params.telemetryFile, params.cycleErrors)
+    : [];
   if (!params.enableLiveTelemetry) {
     return filterRecordsSince(fileTelemetryRecords, params.sinceCutoffMs);
   }

@@ -12,10 +12,12 @@ import {
 } from "../hil-workflow-schema.ts";
 import type { RepoConventionSummary } from "../terminal-shared.ts";
 import {
+  describeBrokenGhOutput,
   type HandoffCheckpoint,
   isPlainObject,
   normalizeWorkStatus,
   parseHandoffCheckpoint,
+  tryParseJson,
 } from "../terminal-shared.ts";
 import {
   type CreatedGitHubIssue,
@@ -112,13 +114,9 @@ export const defaultExecGh: HilExecFileImpl = (file, args, options) =>
 
 async function runGhJson<T>(execImpl: HilExecFileImpl, args: readonly string[]): Promise<T> {
   const res = await execImpl("gh", args, { shell: false, timeout: GH_ENTITY_TIMEOUT_MS });
-  try {
-    return JSON.parse(res?.stdout ?? "{}") as T;
-  } catch {
-    throw new Error(
-      `the output of gh ${args.slice(0, 2).join(" ")} is not valid JSON. Fix: unset GH_FORCE_TTY and CLICOLOR_FORCE, set GH_HOST to a GitHub server, and remove any proxy or sign-in page that answers in its place. Not a fix: sending the same request again`,
-    );
-  }
+  const reply = tryParseJson(res?.stdout ?? "{}");
+  if (!reply.ok) throw new Error(describeBrokenGhOutput(`gh ${args.slice(0, 2).join(" ")}`));
+  return reply.value as T;
 }
 
 function normalizeSortedLabels(raw: readonly Record<string, unknown>[]) {

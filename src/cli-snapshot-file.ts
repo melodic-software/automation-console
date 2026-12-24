@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { parseGitHubPrSnapshot } from "./shared/contracts/index.ts";
 import {
@@ -11,11 +11,6 @@ import type { RepoSnapshotInput } from "./shared/types.ts";
 import { normalizePrSnapshots } from "./slices/watch-pr/index.ts";
 
 export function readFileOption(option: string, label: string, filePath: string): string {
-  if (!existsSync(filePath)) {
-    throw new Error(
-      `${label} not found: ${filePath}. Fix: pass ${option} the path of an existing file; a relative path starts at the current folder. Not a fix: an empty file at that path`,
-    );
-  }
   try {
     return readFileSync(filePath, "utf8");
   } catch (error) {

@@ -502,7 +502,9 @@ test("a broken trusted settings file is reported by path without quoting it", (t
     (error: unknown) => {
       const message = errorMessage(error);
       assert.ok(
-        message.startsWith(`trusted settings file ${file} is not valid JSON. Fix: `),
+        message.startsWith(
+          `trusted settings file ${file} is not valid JSON at line 2 column 1. Fix: `,
+        ),
         message,
       );
       assert.doesNotMatch(message, /zq81/u);

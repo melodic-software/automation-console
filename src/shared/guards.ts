@@ -56,6 +56,10 @@ export function describeUnreadableFile(file: string, option: string, error: unkn
   return `Cannot read ${file}: ${errorMessage(error)}. Fix: pass ${option} the path of an existing file, not a folder, that this user can read; a relative path starts at the current folder. Not a fix: an empty file at that path, or running the console as root`;
 }
 
+export function describeEmptyPath(option: string): string {
+  return `The path given to ${option} must not be empty. Fix: pass ${option} the path of an existing file, or leave the option out; a common cause is a shell variable that is not set. Not a fix: the path of an empty file`;
+}
+
 export function describeBrokenJsonWithoutSource(file: string, error: unknown): string {
   const position = /\((line \d+ column \d+)\)$/u.exec(errorMessage(error))?.[1];
   const place = position ? ` at ${position}` : "";
