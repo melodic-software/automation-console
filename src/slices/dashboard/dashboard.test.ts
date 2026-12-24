@@ -7,6 +7,7 @@ import {
   CAPABILITY_METADATA,
   deriveTraceContext,
   inferWorkTypeForStage,
+  type PrSnapshotIR,
 } from "../../shared/contracts/index.ts";
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
@@ -32,6 +33,62 @@ const RETIRED_LEGACY_LANE_NAMES = [
   "claude-sweep",
   "pr-review-gate",
 ];
+
+function openPr(number: number, overrides: Partial<PrSnapshotIR> = {}): PrSnapshotIR {
+  return {
+    number,
+    headSha: SHA,
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: "APPROVED",
+    checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
+    unresolvedThreads: [],
+    hadPreviousPassingCi: false,
+    ownerGatePending: false,
+    ...overrides,
+  };
+}
+
+function passingSpan(span: {
+  readonly stage: string;
+  readonly lane: string;
+  readonly runId: number;
+  readonly prNumber: number;
+  readonly startSec: number;
+  readonly durSec: number;
+  readonly spanName?: string;
+}) {
+  const runId = String(span.runId);
+  return buildOtlpSpanRecord({
+    traceparent: deriveTraceContext({ stage: span.stage, runId, runAttempt: 1 }).traceparent,
+    spanName: span.spanName ?? `automation.${span.stage}`,
+    startTimeUnixNano: String(BigInt(span.startSec) * 1_000_000_000n),
+    endTimeUnixNano: String(BigInt(span.startSec + span.durSec) * 1_000_000_000n),
+    statusCode: "OK",
+    attributes: {
+      ...buildAutomationSpanAttributes({
+        capability: span.lane,
+        stage: span.stage,
+        harness: "claude-code",
+        provider: "anthropic",
+        workType: inferWorkTypeForStage(span.lane),
+        routingEnforcement: "catalog-enforced",
+        stopReason: "completed",
+        status: "pass",
+        runId,
+        model: "claude-sonnet-4-6",
+        turnsUsed: 1,
+        durationMs: span.durSec * 1000,
+        inputTokens: 100,
+        outputTokens: 20,
+      }),
+      "automation.entity.kind": "pr",
+      "automation.entity.id": String(span.prNumber),
+    },
+  });
+}
 
 function buildSampleTraces() {
   const specs = [
@@ -59,42 +116,16 @@ function buildSampleTraces() {
     { stage: "sweep", lane: "work-admission", durSec: 7, status: "ok" },
   ] as const;
 
-  const records = specs.map((item, idx) => {
-    const ctx = deriveTraceContext({
-      stage: item.stage,
-      runId: String(500 + idx),
-      runAttempt: 1,
-    });
-    const startNs = BigInt(1_700_000_000 + idx * 10) * 1_000_000_000n;
-    const endNs = startNs + BigInt(item.durSec) * 1_000_000_000n;
-    return buildOtlpSpanRecord({
-      traceparent: ctx.traceparent,
-      spanName: `automation.${item.stage}`,
-      startTimeUnixNano: String(startNs),
-      endTimeUnixNano: String(endNs),
-      statusCode: "OK",
-      attributes: {
-        ...buildAutomationSpanAttributes({
-          capability: item.lane,
-          stage: item.stage,
-          harness: "claude-code",
-          provider: "anthropic",
-          workType: inferWorkTypeForStage(item.lane),
-          routingEnforcement: "catalog-enforced",
-          stopReason: "completed",
-          status: "pass",
-          runId: String(500 + idx),
-          model: "claude-sonnet-4-6",
-          turnsUsed: 1,
-          durationMs: item.durSec * 1000,
-          inputTokens: 100,
-          outputTokens: 20,
-        }),
-        "automation.entity.kind": "pr",
-        "automation.entity.id": "42",
-      },
-    });
-  });
+  const records = specs.map(({ stage, lane, durSec }, idx) =>
+    passingSpan({
+      stage,
+      lane,
+      durSec,
+      runId: 500 + idx,
+      prNumber: 42,
+      startSec: 1_700_000_000 + idx * 10,
+    }),
+  );
 
   return queryTraces(records, { observedAt: "2026-12-05T15:00:00Z" });
 }
@@ -125,21 +156,7 @@ test("renderAutomationDashboardHtml renders all 7 active stages, 10 KPI cards, i
         openReadyIssues: 6,
         activeWipSlots: 2,
         maxConcurrent: 4,
-        prs: [
-          {
-            number: 42,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "MERGEABLE",
-            reviewDecision: "APPROVED",
-            checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
-        ],
+        prs: [openPr(42)],
       },
     ],
     { observedAt: "2026-12-05T15:00:00Z" },
@@ -271,19 +288,12 @@ test("renderAutomationDashboardHtml neutralizes XSS payloads across every dynami
       repo: payload,
       observedAt: "2026-12-05T15:00:00Z",
       prs: [
-        {
-          number: 9,
-          headSha: SHA,
-          baseRef: "main",
-          state: "OPEN" as const,
-          isDraft: false,
-          mergeable: "CONFLICTING" as const,
-          reviewDecision: "CHANGES_REQUESTED" as const,
-          checks: [{ name: "CI Status", kind: "check" as const, state: "FAILURE" as const }],
-          unresolvedThreads: [],
+        openPr(9, {
+          mergeable: "CONFLICTING",
+          reviewDecision: "CHANGES_REQUESTED",
+          checks: [{ name: "CI Status", kind: "check", state: "FAILURE" }],
           hadPreviousPassingCi: true,
-          ownerGatePending: false,
-        },
+        }),
       ],
     },
   ];
@@ -485,44 +495,12 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
         { number: 43, createdAt: "2026-12-05T12:00:00Z" },
       ],
       prs: [
-        {
-          number: 42,
-          headSha: SHA,
-          baseRef: "main",
-          state: "OPEN" as const,
-          isDraft: false,
-          mergeable: "MERGEABLE" as const,
-          reviewDecision: "APPROVED" as const,
-          checks: [
-            {
-              name: "CI Status",
-              kind: "check" as const,
-              state: "SUCCESS" as const,
-            },
-          ],
-          unresolvedThreads: [],
-          hadPreviousPassingCi: false,
-          ownerGatePending: false,
-        },
-        {
-          number: 43,
-          headSha: SHA,
-          baseRef: "main",
-          state: "OPEN" as const,
-          isDraft: false,
-          mergeable: "UNKNOWN" as const,
+        openPr(42),
+        openPr(43, {
+          mergeable: "UNKNOWN",
           reviewDecision: null,
-          checks: [
-            {
-              name: "CI Status",
-              kind: "check" as const,
-              state: "PENDING" as const,
-            },
-          ],
-          unresolvedThreads: [],
-          hadPreviousPassingCi: false,
-          ownerGatePending: false,
-        },
+          checks: [{ name: "CI Status", kind: "check", state: "PENDING" }],
+        }),
       ],
     },
   ];
@@ -653,38 +631,14 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
 test("html-renderer displays section badges, caps traces at 60 newest spans, caps worktrees at 50 actionable-first entries, and states KPI units/stats", () => {
   const manySpanRecords = Array.from({ length: 65 }, (_, idx) => {
     const num = idx + 1;
-    const ctx = deriveTraceContext({
+    return passingSpan({
       stage: "work",
-      runId: String(2000 + num),
-      runAttempt: 1,
-    });
-    const startSec = 1_700_000_000 + num * 60;
-    return buildOtlpSpanRecord({
-      traceparent: ctx.traceparent,
+      lane: "work-implementation",
+      runId: 2000 + num,
+      prNumber: num,
+      startSec: 1_700_000_000 + num * 60,
+      durSec: 10,
       spanName: `automation.work.span-${String(num).padStart(2, "0")}`,
-      startTimeUnixNano: String(BigInt(startSec) * 1_000_000_000n),
-      endTimeUnixNano: String(BigInt(startSec + 10) * 1_000_000_000n),
-      statusCode: "OK",
-      attributes: {
-        ...buildAutomationSpanAttributes({
-          capability: "work-implementation",
-          stage: "work",
-          harness: "claude-code",
-          provider: "anthropic",
-          workType: "coding",
-          routingEnforcement: "catalog-enforced",
-          stopReason: "completed",
-          status: "pass",
-          runId: String(2000 + num),
-          model: "claude-sonnet-4-6",
-          turnsUsed: 1,
-          durationMs: 10_000,
-          inputTokens: 100,
-          outputTokens: 20,
-        }),
-        "automation.entity.kind": "pr",
-        "automation.entity.id": String(num),
-      },
     });
   });
   const traces = queryTraces(manySpanRecords, {
@@ -832,25 +786,10 @@ test("buildDashboardViewModel computes 6-KPI Program DoD Scorecard across pendin
       activeWipSlots: 0,
       maxConcurrent: 4,
       prs: [
-        {
-          number: 77,
-          headSha: SHA,
-          baseRef: "main",
-          state: "OPEN" as const,
-          isDraft: false,
-          mergeable: "MERGEABLE" as const,
-          reviewDecision: "APPROVED" as const,
-          checks: [
-            {
-              name: "CI Status",
-              kind: "check" as const,
-              state: "FAILURE" as const,
-            },
-          ],
-          unresolvedThreads: [],
+        openPr(77, {
+          checks: [{ name: "CI Status", kind: "check", state: "FAILURE" }],
           hadPreviousPassingCi: true,
-          ownerGatePending: false,
-        },
+        }),
       ],
     },
   ];

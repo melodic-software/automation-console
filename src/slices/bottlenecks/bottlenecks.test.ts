@@ -1,9 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import { analyzeBottlenecks, renderBottlenecksOutput } from "./index.ts";
 
 const SHA = "b".repeat(40);
+
+function openPr(number: number, overrides: Partial<PrSnapshotIR> = {}): PrSnapshotIR {
+  return {
+    number,
+    headSha: SHA,
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: "APPROVED",
+    checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
+    unresolvedThreads: [],
+    hadPreviousPassingCi: false,
+    ownerGatePending: false,
+    ...overrides,
+  };
+}
+
+function findingById(report: ReturnType<typeof analyzeBottlenecks>, id: string) {
+  const finding = report.bottlenecks.find((b) => b.id === id);
+  assert.ok(finding, `expected ${id} finding`);
+  return finding;
+}
 
 test("bottlenecks slice ranks KPI anomalies and PR blockers and formats --json / --pretty", () => {
   const report = analyzeBottlenecks({
@@ -19,21 +43,7 @@ test("bottlenecks slice ranks KPI anomalies and PR blockers and formats --json /
         owner: "org",
         repo: "repo-a",
         observedAt: "2026-12-03T12:00:00Z",
-        prs: [
-          {
-            number: 19,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "CONFLICTING",
-            reviewDecision: "APPROVED",
-            checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: true,
-            ownerGatePending: false,
-          },
-        ],
+        prs: [openPr(19, { mergeable: "CONFLICTING", hadPreviousPassingCi: true })],
       },
     ],
   });
@@ -94,14 +104,7 @@ test("bottlenecks collapses duplicate failing check names and downgrades draft P
         repo: "api",
         observedAt: "2026-12-06T12:00:00Z",
         prs: [
-          {
-            number: 21,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: false,
-            mergeable: "MERGEABLE",
-            reviewDecision: "APPROVED",
+          openPr(21, {
             checks: [
               { name: "CI Status", kind: "check", state: "FAILURE" },
               { name: "CI Status", kind: "check", state: "FAILURE" },
@@ -109,39 +112,16 @@ test("bottlenecks collapses duplicate failing check names and downgrades draft P
               { name: "CI Status", kind: "check", state: "FAILURE" },
               { name: "Lint", kind: "check", state: "FAILURE" },
             ],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
-          {
-            number: 22,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
+          }),
+          openPr(22, {
             isDraft: true,
-            mergeable: "MERGEABLE",
             reviewDecision: null,
             checks: [
               { name: "CI Status", kind: "check", state: "FAILURE" },
               { name: "CI Status", kind: "check", state: "FAILURE" },
             ],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
-          {
-            number: 23,
-            headSha: SHA,
-            baseRef: "main",
-            state: "OPEN",
-            isDraft: true,
-            mergeable: "MERGEABLE",
-            reviewDecision: null,
-            checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
-            unresolvedThreads: [],
-            hadPreviousPassingCi: false,
-            ownerGatePending: false,
-          },
+          }),
+          openPr(23, { isDraft: true, reviewDecision: null }),
         ],
       },
     ],
@@ -197,8 +177,7 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
     events,
   });
 
-  const perfFinding = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
-  assert.ok(perfFinding, "expected kpi-perf-budget finding");
+  const perfFinding = findingById(report, "kpi-perf-budget");
   assert.equal(perfFinding.repository, "fleet");
   assert.equal(perfFinding.metric, "perfBudget.durationMs");
   assert.equal(perfFinding.threshold, 300_000);
@@ -222,9 +201,9 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
       },
     ],
   });
-  const soloPerf = singleRepoReport.bottlenecks.find((b) => b.id === "kpi-perf-budget");
-  assert.equal(soloPerf?.repository, "acme/solo");
-  assert.equal(soloPerf?.topOffenders?.length, 1);
+  const soloPerf = findingById(singleRepoReport, "kpi-perf-budget");
+  assert.equal(soloPerf.repository, "acme/solo");
+  assert.equal(soloPerf.topOffenders?.length, 1);
 
   const pretty = renderBottlenecksOutput(report, { pretty: true });
   assert.match(pretty, /Perf Budget Top Offenders/u);
@@ -257,8 +236,7 @@ test("bottlenecks deduplicates OTel checks lane-outcomes missing repository agai
 
   assert.equal(report.kpiRollup.perfBudget.checksCount, 1);
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
-  const perfFinding = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
-  assert.ok(perfFinding);
+  const perfFinding = findingById(report, "kpi-perf-budget");
   assert.equal(perfFinding.repository, "acme/api");
   assert.equal(perfFinding.topOffenders?.length, 1);
   assert.equal(perfFinding.topOffenders?.[0]?.job, "PR Require Checks");
@@ -306,8 +284,7 @@ test("bottlenecks preserves distinct multi-shard deterministic check spans while
   assert.equal(report.kpiRollup.perfBudget.checksCount, 2);
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
   assert.equal(report.kpiRollup.perfBudget.maxDurationMs, 600_000);
-  const perfFinding = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
-  assert.ok(perfFinding);
+  const perfFinding = findingById(report, "kpi-perf-budget");
   assert.equal(perfFinding.repository, "acme/api");
   assert.equal(perfFinding.topOffenders?.length, 1);
   assert.equal(perfFinding.topOffenders?.[0]?.durationMs, 600_000);
@@ -406,8 +383,7 @@ test("bottlenecks distinguishes sustained (>5m) from transient runner queue wait
 
   assert.equal(sustainedReport.runnerQueueWait?.sustained, true);
   assert.equal(sustainedReport.runnerQueueWait?.breachCount, 2);
-  const queueFinding = sustainedReport.bottlenecks.find((b) => b.id === "kpi-runner-queue-wait");
-  assert.ok(queueFinding);
+  const queueFinding = findingById(sustainedReport, "kpi-runner-queue-wait");
   assert.equal(queueFinding.category, "runner-queue-wait");
   assert.equal(queueFinding.repository, "acme/api");
   assert.equal(queueFinding.topOffenders?.[0]?.durationMs, 600_000);
@@ -415,8 +391,7 @@ test("bottlenecks distinguishes sustained (>5m) from transient runner queue wait
   assert.equal(sustainedReport.mainRedDurationMs, 1_500_000);
   assert.equal(sustainedReport.mainRedByRepo?.[0]?.repository, "acme/api");
   assert.equal(sustainedReport.mainRedByRepo?.[1]?.repository, "acme/web");
-  const mainRedFinding = sustainedReport.bottlenecks.find((b) => b.id === "kpi-main-red");
-  assert.ok(mainRedFinding);
+  const mainRedFinding = findingById(sustainedReport, "kpi-main-red");
   assert.match(mainRedFinding.summary, /acme\/api 20\.0m/u);
 });
 
@@ -466,16 +441,14 @@ test("bottlenecks surfaces max-turns and fallback-handoff spikes and exposes spe
     ],
   });
 
-  const maxTurnsFinding = report.bottlenecks.find((b) => b.id === "kpi-max-turns");
-  assert.ok(maxTurnsFinding);
+  const maxTurnsFinding = findingById(report, "kpi-max-turns");
   assert.equal(maxTurnsFinding.category, "tokens");
   assert.equal(maxTurnsFinding.severity, "high");
   assert.equal(maxTurnsFinding.metricValue, 2);
   assert.match(maxTurnsFinding.summary, /2 run\(s\) hit max-turns/u);
   assert.match(maxTurnsFinding.summary, /\$5\.50 capped/u);
 
-  const handoffFinding = report.bottlenecks.find((b) => b.id === "kpi-fallback-handoffs");
-  assert.ok(handoffFinding);
+  const handoffFinding = findingById(report, "kpi-fallback-handoffs");
   assert.equal(handoffFinding.category, "tokens");
   assert.equal(handoffFinding.severity, "high");
   assert.equal(handoffFinding.metricValue, 2);
@@ -507,8 +480,7 @@ test("bottlenecks formats 24h-48h main-red durations in hours matching DoD score
       },
     ],
   });
-  const finding = report.bottlenecks.find((b) => b.id === "kpi-main-red");
-  assert.ok(finding);
+  const finding = findingById(report, "kpi-main-red");
   assert.match(finding.summary, /2\.1d\/7d/u);
   assert.match(finding.summary, /acme\/long 35\.2h/u);
 });
@@ -602,17 +574,14 @@ test("bottlenecks reconciles OTLP spans for max-turns/perf offenders, handles hy
     ],
   });
 
-  const maxTurns = report.bottlenecks.find((b) => b.id === "kpi-max-turns");
-  assert.ok(maxTurns);
+  const maxTurns = findingById(report, "kpi-max-turns");
   assert.equal(maxTurns.topOffenders?.length, 1);
   assert.equal(maxTurns.topOffenders?.[0]?.recordedAt, "2026-12-16T04:50:00Z");
 
-  const perf = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
-  assert.ok(perf);
+  const perf = findingById(report, "kpi-perf-budget");
   assert.equal(perf.topOffenders?.length, 1);
 
-  const conc = report.bottlenecks.find((b) => b.id === "kpi-concurrency-saturation");
-  assert.ok(conc);
+  const conc = findingById(report, "kpi-concurrency-saturation");
   assert.equal(conc.repository, "acme/busy");
   assert.deepEqual(report.mainRedIncompleteRepos, ["acme/truncated"]);
 });
@@ -634,8 +603,7 @@ test("repo-scoped concurrency samples detect per-repo saturation without distort
 
   assert.equal(report.kpiRollup.concurrencySaturation.avgUtilization, 0.25);
   assert.equal(report.kpiRollup.concurrencySaturation.saturationRate, 0);
-  const conc = report.bottlenecks.find((b) => b.id === "kpi-concurrency-saturation");
-  assert.ok(conc, "expected per-repo saturation finding for acme/busy");
+  const conc = findingById(report, "kpi-concurrency-saturation");
   assert.equal(conc.repository, "acme/busy");
 
   const partialRedReport = analyzeBottlenecks({
@@ -659,8 +627,7 @@ test("repo-scoped concurrency samples detect per-repo saturation without distort
     ],
   });
   assert.equal(partialRedReport.mainRedDurationMs, null);
-  const mainRedAlert = partialRedReport.bottlenecks.find((b) => b.id === "kpi-main-red");
-  assert.ok(mainRedAlert, "complete-repo main red outage must still trigger bottleneck alert");
+  const mainRedAlert = findingById(partialRedReport, "kpi-main-red");
   assert.equal(mainRedAlert.repository, "acme/red-now");
 });
 
@@ -713,8 +680,7 @@ test("analyzeBottlenecks emits harness-problems finding and markdown table for u
     ],
   });
 
-  const finding = report.bottlenecks.find((b) => b.id === "kpi-harness-problems");
-  assert.ok(finding, "expected kpi-harness-problems bottleneck finding");
+  const finding = findingById(report, "kpi-harness-problems");
   assert.equal(finding.category, "harness-problems");
   assert.equal(finding.severity, "medium");
   assert.equal(finding.repository, "acme/alpha");
