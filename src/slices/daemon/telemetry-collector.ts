@@ -1,6 +1,5 @@
 import { compactObject } from "../../shared/guards.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
-import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type {
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
@@ -10,21 +9,14 @@ import type {
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import {
-  ARTIFACT_CACHE_TTL_MS,
   type CachedArtifactEntry,
-  loadArtifactDiskCache,
-  MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
-  MAX_ARTIFACT_CACHE_SIZE,
+  createArtifactEvictionFloorStore,
+  hydrateArtifactCacheFromDisk,
   resolveSiblingStatePath,
   saveArtifactDiskCache,
 } from "./artifact-disk-cache.ts";
 import { normalizeArtifactRecord } from "./artifact-normalizer.ts";
-import {
-  collectRepoArtifactsBatch,
-  DEFAULT_MAX_ARTIFACT_PAGES,
-  DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE,
-  DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
-} from "./artifact-pagination.ts";
+import { collectRepoArtifactsBatch, resolveCollectorSettings } from "./artifact-pagination.ts";
 import { collectCoveredCiHoldKeys, enrichArtifactRecordsWithRunTiming } from "./artifact-timing.ts";
 import { enrichResourceSpansRepo } from "./artifact-zip-telemetry.ts";
 import { runWithConcurrency } from "./concurrency.ts";
@@ -50,10 +42,6 @@ import {
 } from "./telemetry-carry-forward.ts";
 import { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts";
-
-const DEFAULT_REPO_CONCURRENCY = 4;
-const DEFAULT_ARTIFACT_CONCURRENCY = 4;
-const DEFAULT_MAX_ARTIFACT_CACHE_BYTES = 16 * 1024 * 1024;
 
 export interface TelemetryCollectorOptions {
   readonly client: GitHubEtagClient;
@@ -86,56 +74,25 @@ interface CollectCycleInput {
   readonly fileEvents?: readonly Record<string, unknown>[];
   readonly observedAt: string;
   readonly since?: string;
+  readonly skipGitHubFetch?: boolean;
 }
 
 export interface TelemetryCollector {
   readonly collectCycle: (input: CollectCycleInput) => Promise<readonly Record<string, unknown>[]>;
+  readonly pruneRepos: (activeRepoKeys: ReadonlySet<string>) => number;
   readonly getArtifactCacheSize: () => number;
   readonly getArtifactCacheBytes: () => number;
-}
-
-function resolveCollectorSettings(options: TelemetryCollectorOptions) {
-  const maxCacheSize = Math.max(1, options.maxArtifactCacheSize ?? MAX_ARTIFACT_CACHE_SIZE);
-  const rawMaxBytes = options.maxArtifactCacheBytes;
-  const maxCacheBytes =
-    typeof rawMaxBytes === "number" && Number.isFinite(rawMaxBytes)
-      ? Math.max(1024, Math.trunc(rawMaxBytes))
-      : DEFAULT_MAX_ARTIFACT_CACHE_BYTES;
-  const maxColdArtifactsPerRepo = Math.max(
-    1,
-    options.maxColdArtifactsPerRepo ?? DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
-  );
-  const cacheFilePath = readTrimmedStr(options.cacheFilePath) ?? null;
-  return {
-    nowMs: options.nowMs ?? Date.now,
-    defaultCutoff: parseSinceCutoff(options.since),
-    maxCacheSize,
-    maxCacheBytes,
-    cacheTtlMs: Math.max(1, options.artifactCacheTtlMs ?? ARTIFACT_CACHE_TTL_MS),
-    cacheFilePath,
-    repoConcurrency: Math.max(1, options.repoConcurrency ?? DEFAULT_REPO_CONCURRENCY),
-    artifactConcurrency: Math.max(1, options.artifactConcurrency ?? DEFAULT_ARTIFACT_CONCURRENCY),
-    maxColdArtifactsPerRepo,
-    maxColdArtifactsPerCycle: Math.max(
-      1,
-      options.maxColdArtifactsPerCycle ??
-        Math.max(DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE, maxColdArtifactsPerRepo),
-    ),
-    maxArtifactPages: Math.max(1, options.maxArtifactPages ?? DEFAULT_MAX_ARTIFACT_PAGES),
-    maxEntriesPerRepo: Math.max(
-      maxColdArtifactsPerRepo,
-      options.maxArtifactCacheEntriesPerRepo ?? MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
-    ),
-  };
 }
 
 export function createTelemetryCollector(options: TelemetryCollectorOptions): TelemetryCollector {
   const { client, onWarning, onLimit } = options;
   const cfg = resolveCollectorSettings(options);
+  const evictionFloors = createArtifactEvictionFloorStore(cfg.cacheFilePath, cfg.nowMs, onWarning);
   const artifactCache = createRepoPartitionedCache<number, CachedArtifactEntry>({
     maxEntries: cfg.maxCacheSize,
     maxEntriesPerRepo: cfg.maxEntriesPerRepo,
     maxBytes: cfg.maxCacheBytes,
+    onEvict: (id, entry) => evictionFloors.recordEviction(entry.repository, id),
   });
   const concurrencyWindow = createConcurrencyWindowTracker();
   const carryForward = createRepoTelemetryCarryForward();
@@ -155,19 +112,15 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     : undefined;
   let cacheDirty = false;
   let targetRotationOffset = 0;
+  let lastGitHubRecords: readonly Record<string, unknown>[] = [];
 
-  if (cfg.cacheFilePath !== null) {
-    const hydrated = loadArtifactDiskCache({
-      filePath: cfg.cacheFilePath,
-      maxEntries: cfg.maxCacheSize,
-      ttlMs: cfg.cacheTtlMs,
-      nowMs: cfg.nowMs,
-      ...compactObject({ onWarning }),
-    });
-    for (const entry of hydrated) {
-      artifactCache.set(entry.id, entry, estimateJsonBytes(entry));
-    }
-  }
+  hydrateArtifactCacheFromDisk(artifactCache, estimateJsonBytes, {
+    filePath: cfg.cacheFilePath,
+    maxEntries: cfg.maxCacheSize,
+    ttlMs: cfg.cacheTtlMs,
+    nowMs: cfg.nowMs,
+    ...compactObject({ onWarning }),
+  });
 
   function purgeExpiredArtifacts(): void {
     const now = cfg.nowMs();
@@ -224,6 +177,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         maxArtifactPages: cfg.maxArtifactPages,
         maxEligibleArtifacts: cfg.maxEntriesPerRepo,
         coldBudget: ctx.coldBudget,
+        evictedFloorId: evictionFloors.get(repoKey),
         artifactConcurrency: cfg.artifactConcurrency,
         getCachedArtifact,
         setCachedArtifact,
@@ -317,45 +271,53 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
   async function collectCycle(
     input: CollectCycleInput,
   ): Promise<readonly Record<string, unknown>[]> {
-    purgeExpiredArtifacts();
-    const cachedByRepo = indexCachedArtifactsByRepo(artifactCache.entries());
     const cutoff = input.since === undefined ? cfg.defaultCutoff : parseSinceCutoff(input.since);
     const combined: Record<string, unknown>[] = filterRecordsSince(
       input.fileEvents ?? [],
       cutoff?.ms ?? null,
     ).map(normalizeArtifactRecord);
-    const snapshotByRepo = new Map(input.snapshots.map((s) => [`${s.owner}/${s.repo}`, s]));
-    const coldBudget = { remaining: cfg.maxColdArtifactsPerCycle };
-    const billingColdBudget = runBillingFetcher?.createCycleBudget();
-    const orderedTargets = rotateTargets(input.targets, targetRotationOffset);
-    targetRotationOffset += 1;
-    const defaultRegistry = input.registry ?? DEFAULT_ORG_REGISTRY;
 
-    const perRepoRecords = await runWithConcurrency(orderedTargets, cfg.repoConcurrency, (target) =>
-      collectSingleRepo(target, {
-        input,
-        snapshotByRepo,
-        cachedByRepo,
-        cutoff,
-        coldBudget,
-        billingColdBudget,
-        registry: input.registryMap?.getForOwner(target.owner) ?? defaultRegistry,
-      }),
-    );
-    for (const batch of perRepoRecords) combined.push(...batch);
-
-    if (cfg.cacheFilePath !== null && cacheDirty) {
-      cacheDirty = !saveArtifactDiskCache({
-        filePath: cfg.cacheFilePath,
-        entries: [...artifactCache.entries()].map(([, entry]) => entry),
-        maxEntries: cfg.maxCacheSize,
-        ttlMs: cfg.cacheTtlMs,
-        nowMs: cfg.nowMs,
-        ...compactObject({ onWarning }),
-      });
+    if (input.skipGitHubFetch) {
+      combined.push(...filterRecordsSince(lastGitHubRecords, cutoff?.ms ?? null));
+    } else {
+      purgeExpiredArtifacts();
+      const cachedByRepo = indexCachedArtifactsByRepo(artifactCache.entries());
+      const snapshotByRepo = new Map(input.snapshots.map((s) => [`${s.owner}/${s.repo}`, s]));
+      const coldBudget = { remaining: cfg.maxColdArtifactsPerCycle };
+      const billingColdBudget = runBillingFetcher?.createCycleBudget();
+      const activeTargets = input.targets.filter((target) => !target.archived);
+      const orderedTargets = rotateTargets(activeTargets, targetRotationOffset);
+      targetRotationOffset += 1;
+      const defaultRegistry = input.registry ?? DEFAULT_ORG_REGISTRY;
+      const perRepoRecords = await runWithConcurrency(
+        orderedTargets,
+        cfg.repoConcurrency,
+        (target) =>
+          collectSingleRepo(target, {
+            input,
+            snapshotByRepo,
+            cachedByRepo,
+            cutoff,
+            coldBudget,
+            billingColdBudget,
+            registry: input.registryMap?.getForOwner(target.owner) ?? defaultRegistry,
+          }),
+      );
+      lastGitHubRecords = perRepoRecords.flat();
+      combined.push(...lastGitHubRecords);
+      if (cfg.cacheFilePath !== null && cacheDirty) {
+        cacheDirty = !saveArtifactDiskCache({
+          filePath: cfg.cacheFilePath,
+          entries: [...artifactCache.entries()].map(([, entry]) => entry),
+          maxEntries: cfg.maxCacheSize,
+          ttlMs: cfg.cacheTtlMs,
+          nowMs: cfg.nowMs,
+          ...compactObject({ onWarning }),
+        });
+      }
+      evictionFloors.flush();
+      runBillingFetcher?.flush();
     }
-
-    runBillingFetcher?.flush();
     if (input.snapshots.length > 0) {
       const coveredCiHoldKeys = collectCoveredCiHoldKeys(combined);
       combined.push(
@@ -366,8 +328,20 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
     return Object.freeze(dedupeAndMergeOutcomeRecords(combined));
   }
 
+  function pruneRepos(activeRepoKeys: ReadonlySet<string>): number {
+    let removed = 0;
+    const cachedRepos = new Set([...artifactCache.entries()].map(([, entry]) => entry.repository));
+    for (const repo of cachedRepos) {
+      if (!activeRepoKeys.has(repo)) removed += artifactCache.deleteRepository(repo);
+    }
+    if (removed > 0) cacheDirty = true;
+    evictionFloors.prune(activeRepoKeys);
+    return removed;
+  }
+
   return Object.freeze({
     collectCycle,
+    pruneRepos,
     getArtifactCacheSize: () => artifactCache.size(),
     getArtifactCacheBytes: () => artifactCache.bytes(),
   });

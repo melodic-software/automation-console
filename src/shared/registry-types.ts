@@ -90,6 +90,7 @@ export interface MonitoredRepoConfig {
   readonly visibility?: RepoVisibility;
   readonly ownerType?: RepoOwnerType;
   readonly host?: string;
+  readonly archived?: boolean;
 }
 
 export interface RepoConventionSummary {

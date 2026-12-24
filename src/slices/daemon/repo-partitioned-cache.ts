@@ -1,9 +1,14 @@
 import type { BoundedLruCache } from "./lru-cache.ts";
 
-export interface RepoPartitionedCacheLimits {
+export interface RepoPartitionedCacheLimits<K = unknown, V = unknown> {
   readonly maxEntriesPerRepo: number;
   readonly maxEntries: number;
   readonly maxBytes?: number;
+  readonly onEvict?: (key: K, value: V) => void;
+}
+
+export interface RepoPartitionedCache<K, V> extends BoundedLruCache<K, V> {
+  readonly deleteRepository: (repository: string) => number;
 }
 
 interface Slot<V> {
@@ -18,8 +23,8 @@ function positiveInt(value: number | undefined, fallback: number): number {
 }
 
 export function createRepoPartitionedCache<K, V extends { readonly repository: string }>(
-  limits: RepoPartitionedCacheLimits,
-): BoundedLruCache<K, V> {
+  limits: RepoPartitionedCacheLimits<K, V>,
+): RepoPartitionedCache<K, V> {
   const perRepoCap = positiveInt(limits.maxEntriesPerRepo, 1);
   const totalCap = positiveInt(limits.maxEntries, 1);
   const byteCap = positiveInt(limits.maxBytes, Number.POSITIVE_INFINITY);
@@ -40,8 +45,24 @@ export function createRepoPartitionedCache<K, V extends { readonly repository: s
   }
 
   function evictOldest(partition: Map<K, Slot<V>> | undefined): void {
-    const oldest = partition?.keys().next();
-    if (oldest && !oldest.done) removeKey(oldest.value);
+    const oldest = partition?.entries().next();
+    if (oldest && !oldest.done) {
+      const [key, slot] = oldest.value;
+      if (removeKey(key)) limits.onEvict?.(key, slot.value);
+    }
+  }
+
+  function deleteRepository(repository: string): number {
+    const partition = partitions.get(repository);
+    if (!partition) return 0;
+    let removed = 0;
+    for (const [key, slot] of partition) {
+      repoByKey.delete(key);
+      totalBytes = Math.max(0, totalBytes - slot.bytes);
+      removed += 1;
+    }
+    partitions.delete(repository);
+    return removed;
   }
 
   function largestPartition(): Map<K, Slot<V>> | undefined {
@@ -91,6 +112,7 @@ export function createRepoPartitionedCache<K, V extends { readonly repository: s
     get,
     set,
     delete: removeKey,
+    deleteRepository,
     size: () => repoByKey.size,
     bytes: () => totalBytes,
     entries,

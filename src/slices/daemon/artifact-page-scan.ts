@@ -15,6 +15,7 @@ export interface ArtifactPageScanParams {
   readonly maxColdArtifactsPerRepo: number;
   readonly maxEligibleArtifacts?: number;
   readonly coldBudget?: CycleColdArtifactBudget;
+  readonly evictedFloorId?: number | null;
   readonly isArtifactCached: (id: number) => boolean;
   readonly onLimit?: (repository: string, message: string) => void;
 }
@@ -32,6 +33,7 @@ export interface PageScanSummary {
   hitColdLimit: boolean;
   hitCycleBudget: boolean;
   hitCacheCapacity: boolean;
+  hitEvictedFloor: boolean;
 }
 
 function isEligibleFreshArtifact(art: Record<string, unknown>, cutoffMs: number | null): boolean {
@@ -95,6 +97,10 @@ function stepArtifactPageItem(
   const id = getTelemetryArtifactId(art, state.seenIds);
   if (id === null) return "continue";
   const cached = params.isArtifactCached(id);
+  if (!cached && params.evictedFloorId != null && id <= params.evictedFloorId) {
+    summary.hitEvictedFloor = true;
+    return "break";
+  }
   if (!cached && (params.coldBudget?.remaining ?? 1) <= 0) {
     if (!summary.hitCycleBudget) {
       params.onLimit?.(params.repoKey, "Artifacts · per-cycle cold download budget reached");
@@ -120,6 +126,7 @@ export function scanArtifactPage(
     hitColdLimit: false,
     hitCycleBudget: false,
     hitCacheCapacity: false,
+    hitEvictedFloor: false,
   };
   for (const art of pageArtifacts) {
     if (stepArtifactPageItem(art, params, state, summary) === "break") break;

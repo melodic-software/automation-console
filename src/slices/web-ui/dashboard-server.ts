@@ -55,6 +55,7 @@ export interface StartDashboardServerOptions {
   readonly renderOptions?: AutomationDashboardOptions | undefined;
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
   readonly triggerRefresh?: (() => void) | undefined;
+  readonly triggerRepoRefresh?: ((repository: string) => void) | undefined;
   readonly fetchRunJobs?: FetchRunJobs | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly lifecycleEventsPath?: string | undefined;
@@ -182,6 +183,7 @@ export function startDashboardServer(
     renderOptions: options.renderOptions,
     updateCollection: options.updateCollection,
     triggerRefresh: options.triggerRefresh,
+    triggerRepoRefresh: options.triggerRepoRefresh,
     fetchRunJobs: options.fetchRunJobs,
     lifecycleEventsPath: options.lifecycleEventsPath,
     runArtifactsDir: options.runArtifactsDir,

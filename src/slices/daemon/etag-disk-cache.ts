@@ -5,19 +5,66 @@ import { describeUnreadableCache } from "../../shared/guards.ts";
 import { writeFileAtomically } from "./atomic-file.ts";
 import { type BoundedLruCache, estimateJsonBytes } from "./lru-cache.ts";
 
+const DEFAULT_ETAG_PERSIST_INTERVAL_MS = 30 * 60 * 1000;
+const DEFAULT_ETAG_ENTRY_TTL_MS = 24 * 60 * 60 * 1000;
+
 export interface EtagCacheEntry {
   readonly etag: string;
   readonly body: unknown;
   readonly bytes: number;
   readonly hasNextPage: boolean;
+  readonly savedAtMs?: number;
+}
+
+export interface EtagDiskStoreOptions {
+  readonly onWarning?: ((repository: string, message: string) => void) | undefined;
+  readonly nowMs?: (() => number) | undefined;
+  readonly persistIntervalMs?: number | undefined;
+  readonly entryTtlMs?: number | undefined;
 }
 
 export function etagEntryBytes(url: string, etag: string, body: unknown) {
   return estimateJsonBytes(body) + Buffer.byteLength(url, "utf8") + Buffer.byteLength(etag, "utf8");
 }
 
+function isStaleEtagEntry(savedAtMs: number | undefined, now: number, ttlMs: number): boolean {
+  return savedAtMs !== undefined && now - savedAtMs > ttlMs;
+}
+
+function parseEtagDiskEntry(
+  item: Record<string, unknown>,
+  now: number,
+  entryTtlMs: number,
+): readonly [string, EtagCacheEntry] | null {
+  if (
+    typeof item?.url !== "string" ||
+    typeof item.etag !== "string" ||
+    item.etag === "" ||
+    !("body" in item)
+  ) {
+    return null;
+  }
+  const savedAtMs =
+    typeof item.savedAtMs === "number" && Number.isFinite(item.savedAtMs) && item.savedAtMs > 0
+      ? item.savedAtMs
+      : undefined;
+  if (isStaleEtagEntry(savedAtMs, now, entryTtlMs)) return null;
+  return [
+    item.url,
+    Object.freeze({
+      etag: item.etag,
+      body: item.body,
+      bytes: etagEntryBytes(item.url, item.etag, item.body),
+      hasNextPage: typeof item.hasNextPage === "boolean" && item.hasNextPage,
+      ...(savedAtMs === undefined ? {} : { savedAtMs }),
+    }),
+  ];
+}
+
 function loadEtagDiskCache(
   filePath: string,
+  now: number,
+  entryTtlMs: number,
   onWarning?: (repository: string, message: string) => void,
 ): readonly (readonly [string, EtagCacheEntry])[] {
   if (!existsSync(filePath)) return [];
@@ -32,23 +79,8 @@ function loadEtagDiskCache(
   if (raw?.schemaVersion !== 1 || !Array.isArray(raw.entries)) return [];
   const out: (readonly [string, EtagCacheEntry])[] = [];
   for (const item of raw.entries as Record<string, unknown>[]) {
-    if (
-      typeof item?.url !== "string" ||
-      typeof item.etag !== "string" ||
-      item.etag === "" ||
-      !("body" in item)
-    ) {
-      continue;
-    }
-    out.push([
-      item.url,
-      Object.freeze({
-        etag: item.etag,
-        body: item.body,
-        bytes: etagEntryBytes(item.url, item.etag, item.body),
-        hasNextPage: typeof item.hasNextPage === "boolean" && item.hasNextPage,
-      }),
-    ]);
+    const entry = parseEtagDiskEntry(item, now, entryTtlMs);
+    if (entry) out.push(entry);
   }
   return out;
 }
@@ -56,6 +88,7 @@ function loadEtagDiskCache(
 function saveEtagDiskCache(
   filePath: string,
   entries: Iterable<readonly [string, EtagCacheEntry]>,
+  now: number,
   onWarning?: (repository: string, message: string) => void,
 ): boolean {
   const body = JSON.stringify({
@@ -64,10 +97,11 @@ function saveEtagDiskCache(
       url,
       etag: entry.etag,
       hasNextPage: entry.hasNextPage,
+      ...(entry.savedAtMs === undefined ? {} : { savedAtMs: entry.savedAtMs }),
       body: entry.body,
     })),
   });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${now}.tmp`;
   try {
     writeFileAtomically(filePath, tmpPath, body);
     return true;
@@ -80,22 +114,52 @@ function saveEtagDiskCache(
 
 export function createEtagDiskStore(
   filePath: string | null,
-  onWarning?: (repository: string, message: string) => void,
+  optionsOrOnWarning?: ((repository: string, message: string) => void) | EtagDiskStoreOptions,
 ) {
+  const opts: EtagDiskStoreOptions =
+    typeof optionsOrOnWarning === "function"
+      ? { onWarning: optionsOrOnWarning }
+      : (optionsOrOnWarning ?? {});
+  const nowMs = opts.nowMs ?? Date.now;
+  const persistIntervalMs = Math.max(0, opts.persistIntervalMs ?? DEFAULT_ETAG_PERSIST_INTERVAL_MS);
+  const entryTtlMs = Math.max(1, opts.entryTtlMs ?? DEFAULT_ETAG_ENTRY_TTL_MS);
   let dirty = false;
+  let lastPersistAtMs: number | null = null;
+
+  function pruneStaleEntries(cache: BoundedLruCache<string, EtagCacheEntry>, now: number): void {
+    for (const [url, entry] of [...cache.entries()]) {
+      if (isStaleEtagEntry(entry.savedAtMs, now, entryTtlMs)) cache.delete(url);
+    }
+  }
+
   return Object.freeze({
     hydrate(cache: BoundedLruCache<string, EtagCacheEntry>): void {
       if (filePath === null) return;
-      for (const [url, entry] of loadEtagDiskCache(filePath, onWarning)) {
+      for (const [url, entry] of loadEtagDiskCache(filePath, nowMs(), entryTtlMs, opts.onWarning)) {
         cache.set(url, entry, entry.bytes);
       }
     },
     markDirty(): void {
       dirty = true;
     },
-    persist(cache: BoundedLruCache<string, EtagCacheEntry>): boolean {
+    persist(
+      cache: BoundedLruCache<string, EtagCacheEntry>,
+      persistOpts?: { readonly force?: boolean },
+    ): boolean {
       if (filePath === null || !dirty) return false;
-      const saved = saveEtagDiskCache(filePath, cache.entries(), onWarning);
+      const now = nowMs();
+      const force = persistOpts?.force ?? true;
+      if (
+        !force &&
+        lastPersistAtMs !== null &&
+        persistIntervalMs > 0 &&
+        now - lastPersistAtMs < persistIntervalMs
+      ) {
+        return false;
+      }
+      pruneStaleEntries(cache, now);
+      const saved = saveEtagDiskCache(filePath, cache.entries(), now, opts.onWarning);
+      if (saved) lastPersistAtMs = now;
       dirty = !saved;
       return saved;
     },

@@ -1,4 +1,10 @@
-import type { CachedArtifactEntry } from "./artifact-disk-cache.ts";
+import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
+import {
+  ARTIFACT_CACHE_TTL_MS,
+  type CachedArtifactEntry,
+  MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
+  MAX_ARTIFACT_CACHE_SIZE,
+} from "./artifact-disk-cache.ts";
 import {
   type ArtifactPageScanState,
   type CycleColdArtifactBudget,
@@ -10,12 +16,67 @@ import { parseTelemetryArtifactZip } from "./artifact-zip-telemetry.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimArtifactsResponse } from "./github-payload-slim.ts";
-import { filterRecordsSince } from "./telemetry-since.ts";
+import { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 
 export const ARTIFACTS_PER_PAGE = 100;
 export const DEFAULT_MAX_ARTIFACT_PAGES = 10;
 export const DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO = 200;
-export const DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE = 200;
+export const DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE = 25;
+const DEFAULT_REPO_CONCURRENCY = 4;
+const DEFAULT_ARTIFACT_CONCURRENCY = 4;
+const DEFAULT_MAX_ARTIFACT_CACHE_BYTES = 64 * 1024 * 1024;
+
+export interface CollectorSettingsInput {
+  readonly maxArtifactCacheSize?: number;
+  readonly maxArtifactCacheEntriesPerRepo?: number;
+  readonly maxArtifactCacheBytes?: number;
+  readonly repoConcurrency?: number;
+  readonly artifactConcurrency?: number;
+  readonly maxColdArtifactsPerRepo?: number;
+  readonly maxColdArtifactsPerCycle?: number;
+  readonly maxArtifactPages?: number;
+  readonly cacheFilePath?: string | null;
+  readonly artifactCacheTtlMs?: number;
+  readonly nowMs?: () => number;
+  readonly since?: string;
+}
+
+export function resolveCollectorSettings(options: CollectorSettingsInput) {
+  const maxCacheSize = Math.max(1, options.maxArtifactCacheSize ?? MAX_ARTIFACT_CACHE_SIZE);
+  const rawMaxBytes = options.maxArtifactCacheBytes;
+  const maxCacheBytes =
+    typeof rawMaxBytes === "number" && Number.isFinite(rawMaxBytes)
+      ? Math.max(1024, Math.trunc(rawMaxBytes))
+      : DEFAULT_MAX_ARTIFACT_CACHE_BYTES;
+  const maxColdArtifactsPerRepo = Math.max(
+    1,
+    options.maxColdArtifactsPerRepo ?? DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
+  );
+  const cacheFilePath = readTrimmedStr(options.cacheFilePath) ?? null;
+  return {
+    nowMs: options.nowMs ?? Date.now,
+    defaultCutoff: parseSinceCutoff(options.since),
+    maxCacheSize,
+    maxCacheBytes,
+    cacheTtlMs: Math.max(1, options.artifactCacheTtlMs ?? ARTIFACT_CACHE_TTL_MS),
+    cacheFilePath,
+    repoConcurrency: Math.max(1, options.repoConcurrency ?? DEFAULT_REPO_CONCURRENCY),
+    artifactConcurrency: Math.max(1, options.artifactConcurrency ?? DEFAULT_ARTIFACT_CONCURRENCY),
+    maxColdArtifactsPerRepo,
+    maxColdArtifactsPerCycle: Math.max(
+      1,
+      options.maxColdArtifactsPerCycle ??
+        (options.maxColdArtifactsPerRepo === undefined
+          ? DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE
+          : Math.max(DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE, maxColdArtifactsPerRepo)),
+    ),
+    maxArtifactPages: Math.max(1, options.maxArtifactPages ?? DEFAULT_MAX_ARTIFACT_PAGES),
+    maxEntriesPerRepo: Math.max(
+      maxColdArtifactsPerRepo,
+      options.maxArtifactCacheEntriesPerRepo ?? MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
+    ),
+  };
+}
 
 interface CommonArtifactParams {
   readonly client: GitHubEtagClient;
@@ -27,6 +88,7 @@ interface CommonArtifactParams {
   readonly maxArtifactPages: number;
   readonly maxEligibleArtifacts?: number;
   readonly coldBudget?: CycleColdArtifactBudget;
+  readonly evictedFloorId?: number | null;
   readonly onLimit?: (repository: string, message: string) => void;
   readonly onWarning?: (repository: string, message: string) => void;
 }
@@ -139,7 +201,7 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
     if (fetched.artifacts.length === 0) return finish(true);
     const scan = scanArtifactPage(fetched.artifacts, params, state);
     if (scan.hitColdLimit || scan.hitCycleBudget) return finish(false, scan.hitCycleBudget);
-    if (scan.hitCacheCapacity) return finish(true);
+    if (scan.hitCacheCapacity || scan.hitEvictedFloor) return finish(true);
     const decision = shouldStopAfterArtifactPage(
       params,
       scan,

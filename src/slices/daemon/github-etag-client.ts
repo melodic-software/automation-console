@@ -50,6 +50,8 @@ export interface GitHubEtagClientOptions {
   readonly binaryTimeoutMs?: number;
   readonly budgetReserve?: number;
   readonly etagCacheFilePath?: string | null;
+  readonly etagPersistIntervalMs?: number;
+  readonly etagEntryTtlMs?: number;
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
@@ -82,7 +84,7 @@ export interface GitHubEtagClient {
   readonly getBudgetState: () => RateLimitBudgetState;
   readonly getPoolBudgets?: () => readonly PoolBudget[];
   readonly getReserveBreach?: () => BudgetReserveBreach | null;
-  readonly persistEtagCache?: () => boolean;
+  readonly persistEtagCache?: (options?: { readonly force?: boolean }) => boolean;
   readonly getEtagCacheSize?: () => number;
   readonly getEtagCacheBytes?: () => number;
 }
@@ -122,10 +124,12 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     cfg.maxEtagCacheBytes,
   );
   const negative404Cache = new Map<string, number>();
-  const etagStore = createEtagDiskStore(
-    options.etagCacheFilePath?.trim() || null,
-    options.onWarning,
-  );
+  const etagStore = createEtagDiskStore(options.etagCacheFilePath?.trim() || null, {
+    onWarning: options.onWarning,
+    nowMs: cfg.nowMs,
+    persistIntervalMs: options.etagPersistIntervalMs,
+    entryTtlMs: options.etagEntryTtlMs,
+  });
   etagStore.hydrate(etagCache);
   const quotaTracker = createRateLimitTracker();
   const findBreach = (pool: QuotaPoolName) =>
@@ -168,7 +172,8 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
   ): SendRequestResult<T> {
     if (outcome.kind === "304") {
       notModifiedHits += 1;
-      etagCache.set(req.url, outcome.cached, outcome.cached.bytes);
+      const refreshed: EtagCacheEntry = { ...outcome.cached, savedAtMs: cfg.nowMs() };
+      etagCache.set(req.url, refreshed, refreshed.bytes);
       return {
         data: outcome.cached.body as T,
         hasNextPage: outcome.cached.hasNextPage,
@@ -181,7 +186,13 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
       const bytes = etagEntryBytes(req.url, outcome.hdrs.etag, outcome.body);
       etagCache.set(
         req.url,
-        { etag: outcome.hdrs.etag, body: outcome.body, bytes, hasNextPage },
+        {
+          etag: outcome.hdrs.etag,
+          body: outcome.body,
+          bytes,
+          hasNextPage,
+          savedAtMs: cfg.nowMs(),
+        },
         bytes,
       );
       etagStore.markDirty();
@@ -359,7 +370,8 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
         quotaTracker.getPoolBudget("graphql", cfg.nowMs()),
       ]),
     getReserveBreach: () => findBreach("rest") ?? findBreach("graphql"),
-    persistEtagCache: () => etagStore.persist(etagCache),
+    persistEtagCache: (persistOpts?: { readonly force?: boolean }) =>
+      etagStore.persist(etagCache, persistOpts),
     getEtagCacheSize: () => etagCache.size(),
     getEtagCacheBytes: () => etagCache.bytes(),
   });

@@ -277,6 +277,7 @@ export async function collectDaemonTelemetryRecords(params: {
   readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
   readonly observedAt: string;
   readonly cycleErrors: CollectorErrorEntry[];
+  readonly skipGitHubFetch?: boolean;
 }): Promise<readonly Record<string, unknown>[]> {
   const fileTelemetryRecords = params.telemetryFile
     ? await readTelemetryFileIfPresent(params.telemetryFile, params.cycleErrors)
@@ -293,6 +294,7 @@ export async function collectDaemonTelemetryRecords(params: {
     ...(params.capabilitiesByRepo ? { capabilitiesByRepo: params.capabilitiesByRepo } : {}),
     fileEvents: fileTelemetryRecords,
     observedAt: params.observedAt,
+    ...(params.skipGitHubFetch ? { skipGitHubFetch: true } : {}),
   });
 }
 

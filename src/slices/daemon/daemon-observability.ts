@@ -31,6 +31,7 @@ interface ObservabilityCollectInput {
   readonly observedAt: string;
   readonly targets: readonly MonitoredRepoConfig[];
   readonly capabilitiesByRepo: ReadonlyMap<string, RepoCapabilities>;
+  readonly includeGitHub?: boolean;
 }
 
 export interface DaemonObservabilityCollector {
@@ -105,11 +106,14 @@ export function createDaemonObservabilityCollector(params: {
 
   async function collect(input: ObservabilityCollectInput): Promise<DaemonObservabilityState> {
     const { observedAt } = input;
+    const includeGitHub = input.includeGitHub ?? true;
     const repoVisibilityByKey = buildRepoVisibilityMap(input.targets, input.capabilitiesByRepo);
     const [enterpriseActionsSpend, orgVariables, ccarHealth, capacityRes, systemdRes] =
       await Promise.all([
-        billingFetcher?.collect({ observedAt, repoVisibilityByKey }) ?? null,
-        orgVarsFetcher?.collect(observedAt) ?? null,
+        includeGitHub
+          ? (billingFetcher?.collect({ observedAt, repoVisibilityByKey }) ?? null)
+          : state.enterpriseActionsSpend,
+        includeGitHub ? (orgVarsFetcher?.collect(observedAt) ?? null) : state.orgVariables,
         ccarClient?.fetchStatus(observedAt) ?? null,
         capacityCollector?.collect({ observedAt }),
         systemdCollector?.collect({ observedAt }),
