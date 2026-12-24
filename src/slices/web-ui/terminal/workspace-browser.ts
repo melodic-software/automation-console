@@ -1,8 +1,9 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { isPlainObject } from "../terminal-shared.ts";
+import { errorMessage, isPlainObject } from "../terminal-shared.ts";
+import { readJsonRecord } from "./local-files.ts";
 
 const MAX_BROWSE_ENTRIES = 200;
 const MAX_RECENT_CWDS = 8;
@@ -152,16 +153,6 @@ function isGitRepoDir(dirPath: string): boolean {
   return existsSync(path.join(dirPath, ".git"));
 }
 
-function readJsonRecord(filePath: string | null): Record<string, unknown> {
-  if (!filePath || !existsSync(filePath)) return {};
-  try {
-    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
-    return isPlainObject(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 function buildBreadcrumbs(
   currentReal: string,
   homeReal: string,
@@ -223,13 +214,12 @@ function listContainedSubdirs(currentPath: string, homeReal: string, showHidden:
   try {
     dirEntries = readdirSync(currentPath, { withFileTypes: true });
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    throw new WorkspaceBrowserError(`Unable to read directory: ${msg}`, 403);
+    throw new WorkspaceBrowserError(`Unable to read directory: ${errorMessage(error)}`, 403);
   }
   const dirs: Array<{ readonly name: string; readonly path: string; readonly isGitRepo: boolean }> =
     [];
   for (const entry of dirEntries) {
-    if (!showHidden && entry.name.startsWith(".")) continue;
+    if (entry.isFile() || (!showHidden && entry.name.startsWith("."))) continue;
     const resolved = resolveContainedSubdirEntry(currentPath, entry.name, homeReal);
     if (resolved) dirs.push(resolved);
   }

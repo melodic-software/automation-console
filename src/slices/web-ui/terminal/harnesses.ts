@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -10,6 +10,7 @@ import {
   type HarnessOptionSchema,
   type HarnessSpec,
 } from "./harness-specs.ts";
+import { listWindowsUserDirs } from "./local-files.ts";
 import {
   discoverPluginProfiles,
   type PluginProfileCatalog,
@@ -20,13 +21,6 @@ import { sanitizeChildEnv } from "./tmux-runner.ts";
 
 export type { HarnessOptionSchema };
 
-const IGNORED_WIN_USERS = new Set([
-  "public",
-  "default",
-  "default user",
-  "all users",
-  "desktop.ini",
-]);
 const SAFE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u;
 const ANSI_ESC = String.fromCharCode(0x1b);
 const ANSI_RE = new RegExp(`${ANSI_ESC}\\[[0-9;]*[A-Za-z]`, "gu");
@@ -150,17 +144,8 @@ function detectWindowsUserDir(usersRoot: string): string | null {
       void 0;
     }
   }
-  if (!existsSync(usersRoot)) return null;
-  try {
-    const candidates = readdirSync(usersRoot, { withFileTypes: true }).filter(
-      (entry) => entry.isDirectory() && !IGNORED_WIN_USERS.has(entry.name.toLowerCase()),
-    );
-    return candidates.length === 1 && candidates[0]
-      ? path.join(usersRoot, candidates[0].name)
-      : null;
-  } catch {
-    return null;
-  }
+  const dirs = listWindowsUserDirs(usersRoot);
+  return dirs.length === 1 ? (dirs[0] ?? null) : null;
 }
 
 function validateSingleOption(
@@ -291,10 +276,11 @@ export function createHarnessRegistry(options: HarnessRegistryOptions = {}): Har
   const readHelp = options.readHelpText ?? defaultReadHelpText;
   const specs = buildDefaultHarnessSpecs(homeDir, detectWindowsUserDir(usersRoot));
 
+  const readPathDirs = (): readonly string[] =>
+    (options.envPath ?? process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+
   function probeAll(): readonly HarnessAdapter[] {
-    const pathDirs = (options.envPath ?? process.env.PATH ?? "")
-      .split(path.delimiter)
-      .filter(Boolean);
+    const pathDirs = readPathDirs();
     return Object.freeze(specs.map((spec) => buildAdapter(spec, pathDirs, checkExec)));
   }
 
@@ -318,7 +304,8 @@ export function createHarnessRegistry(options: HarnessRegistryOptions = {}): Har
 
   function getAdapter(harnessId: string): HarnessAdapter | null {
     const clean = harnessId.trim().toLowerCase();
-    return probeAll().find((adapter) => adapter.id === clean) ?? null;
+    const spec = specs.find((s) => s.id === clean);
+    return spec ? buildAdapter(spec, readPathDirs(), checkExec) : null;
   }
 
   function checkDrift(): HarnessDriftReport {

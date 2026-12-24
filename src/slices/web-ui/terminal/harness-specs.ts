@@ -80,10 +80,10 @@ const optTxt = (
   placeholder: string,
 ): HarnessOptionSchema => Object.freeze({ id, type: "text" as const, flag, label, placeholder });
 
-function safeNonFlagValue(raw: string, fallback = "session"): string {
+function safeNonFlagValue(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed) return fallback;
-  return trimmed.startsWith("-") ? trimmed.replace(/^-+/u, "").trim() || fallback : trimmed;
+  if (!trimmed) return "session";
+  return trimmed.startsWith("-") ? trimmed.replace(/^-+/u, "").trim() || "session" : trimmed;
 }
 
 function safePromptArg(raw: string): string {
@@ -149,7 +149,7 @@ function createClaudeSpec(homeDir: string, winUserDir: string | null): HarnessSp
         "--session-id",
         session.harnessSessionId,
         "--name",
-        safeNonFlagValue(session.title, "session"),
+        safeNonFlagValue(session.title),
         ...(session.profileArgs ?? []),
         ...optArgs,
       ];
@@ -310,6 +310,15 @@ function createAgySpec(homeDir: string, winUserDir: string | null): HarnessSpec 
   });
 }
 
+function buildShellArgv(
+  session: HarnessArgvSession,
+  binPath: string,
+  optArgs: readonly string[],
+): readonly string[] {
+  if (session.environment === "windows") return [binPath, "-NoLogo", ...optArgs];
+  return [binPath, ...optArgs, "-i", "-l"];
+}
+
 function createShellSpec(): HarnessSpec {
   return Object.freeze({
     id: "shell",
@@ -332,14 +341,8 @@ function createShellSpec(): HarnessSpec {
         windowsFlag: "-NoProfile",
       }),
     ]),
-    buildSpawnArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
-      if (session.environment === "windows") return [binPath, "-NoLogo", ...optArgs];
-      return [binPath, ...optArgs, "-i", "-l"];
-    },
-    buildColdResumeArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
-      if (session.environment === "windows") return [binPath, "-NoLogo", ...optArgs];
-      return [binPath, ...optArgs, "-i", "-l"];
-    },
+    buildSpawnArgv: buildShellArgv,
+    buildColdResumeArgv: buildShellArgv,
   });
 }
 

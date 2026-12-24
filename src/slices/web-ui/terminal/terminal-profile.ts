@@ -1,8 +1,9 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import { isPlainObject } from "../terminal-shared.ts";
+import { listWindowsUserDirs, readJsonRecord } from "./local-files.ts";
 import {
   resolveTerminalColorScheme,
   stripJsonc,
@@ -51,26 +52,6 @@ export interface TerminalProfileProviderOptions {
 export interface TerminalProfileProvider {
   readonly readTerminalProfile: () => TerminalProfileResponse;
   readonly resolveFontFile: (variant: string) => ResolvedTerminalFontFile | null;
-  readonly reload: () => TerminalProfileResponse;
-}
-
-const IGNORED_WIN_USERS = new Set([
-  "public",
-  "default",
-  "default user",
-  "all users",
-  "desktop.ini",
-]);
-
-function listWindowsUserDirs(usersRoot: string): readonly string[] {
-  if (!existsSync(usersRoot)) return [];
-  try {
-    return readdirSync(usersRoot, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && !IGNORED_WIN_USERS.has(d.name.toLowerCase()))
-      .map((d) => path.join(usersRoot, d.name));
-  } catch {
-    return [];
-  }
 }
 
 function collectSettingsForUser(userDir: string): readonly string[] {
@@ -169,16 +150,6 @@ function pickProfileOverride(settings: Record<string, unknown>): Record<string, 
   return defGuid ? (list.find((p) => p.guid === defGuid) ?? {}) : {};
 }
 
-function readSettingsObject(settingsPath: string | null): Record<string, unknown> {
-  if (!settingsPath || !existsSync(settingsPath)) return {};
-  try {
-    const parsed = JSON.parse(stripJsonc(readFileSync(settingsPath, "utf8"))) as unknown;
-    return isPlainObject(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 function extractTypography(defaults: Record<string, unknown>, override: Record<string, unknown>) {
   const merged = {
     ...(isPlainObject(defaults.font) ? defaults.font : {}),
@@ -231,7 +202,7 @@ export function createTerminalProfileProvider(
 
   function load(): TerminalProfileResponse {
     const settingsPath = options.settingsPath ?? locateWindowsTerminalSettings(usersRoot);
-    const settings = readSettingsObject(settingsPath);
+    const settings = readJsonRecord(settingsPath, stripJsonc);
     const profiles = isPlainObject(settings.profiles) ? settings.profiles : {};
     const defaults = isPlainObject(profiles.defaults) ? profiles.defaults : {};
     const override = pickProfileOverride(settings);
@@ -277,6 +248,5 @@ export function createTerminalProfileProvider(
       const contentType = filePath.toLowerCase().endsWith(".otf") ? "font/otf" : "font/ttf";
       return Object.freeze({ filePath, contentType });
     },
-    reload: load,
   });
 }

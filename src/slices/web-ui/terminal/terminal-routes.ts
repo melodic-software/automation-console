@@ -31,6 +31,7 @@ import {
 import { createTerminalWsBridge } from "./terminal-ws-bridge.ts";
 import {
   createTmuxSessionStore,
+  SAFE_SESSION_ID_RE,
   type TmuxSessionStore,
   type TmuxSessionStoreOptions,
 } from "./tmux-session-store.ts";
@@ -156,7 +157,6 @@ export function handleTerminalHttpRoute(ctx: TerminalHttpContext): boolean {
 
 const WS_TERMINAL_PROTOCOL = "ac-terminal.v1";
 const WS_TOKEN_PREFIX = "ac-token.";
-const SAFE_WS_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/u;
 
 function verifyWsUpgradeToken(
   headers: http.IncomingHttpHeaders,
@@ -237,7 +237,7 @@ export function handleTerminalWebSocketUpgrade(params: {
     rejectUpgrade(socket, "400 Bad Request");
     return;
   }
-  if (!SAFE_WS_SESSION_ID_RE.test(sessionId)) {
+  if (!SAFE_SESSION_ID_RE.test(sessionId)) {
     rejectUpgrade(socket, "400 Bad Request");
     return;
   }

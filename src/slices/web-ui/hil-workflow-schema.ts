@@ -56,7 +56,7 @@ function indentOf(line: string): number {
   return /^(\s*)/u.exec(line)?.[1]?.length ?? 0;
 }
 
-function unquoteYaml(raw: string): string {
+export function unquoteYaml(raw: string): string {
   const s = raw.trim();
   if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
     try {
@@ -71,7 +71,7 @@ function unquoteYaml(raw: string): string {
     : s;
 }
 
-function stripComment(line: string): string {
+export function stripComment(line: string): string {
   let inSingle = false;
   let inDouble = false;
   for (let i = 0; i < line.length; i += 1) {

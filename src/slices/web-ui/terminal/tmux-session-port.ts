@@ -1,6 +1,7 @@
 import {
   type CleanupTerminalSessionsInput,
   type CleanupTerminalSessionsResult,
+  errorMessage,
   errPortResult,
   type ListTerminalSessionsFilter,
   okPortResult,
@@ -12,34 +13,24 @@ import {
 } from "../terminal-shared.ts";
 import {
   type ManagedTerminalSession,
-  type PatchManagedSessionInput,
-  type SpawnManagedSessionInput,
+  type TmuxSessionStore,
   toTerminalPortSummary,
 } from "./tmux-session-types.ts";
 
 /** Core imperative store surface wrapped into Wave 1B's TerminalSessionPort. */
-export interface TmuxSessionStoreCore {
-  readonly listSessions: () => readonly ManagedTerminalSession[];
-  readonly getSession: (id: string) => ManagedTerminalSession | null;
-  readonly spawnSession: (input: SpawnManagedSessionInput) => ManagedTerminalSession;
-  readonly updateSession: (
-    id: string,
-    patch: PatchManagedSessionInput,
-  ) => ManagedTerminalSession | null;
-  readonly parkSession: (id: string) => ManagedTerminalSession | null;
-  readonly unparkSession: (id: string) => ManagedTerminalSession | null;
-  readonly stopSession: (id: string) => ManagedTerminalSession | null;
-  readonly resumeSession: (id: string) => {
-    readonly session: ManagedTerminalSession | null;
-  } | null;
-  readonly deleteSession: (id: string) => boolean;
-  readonly cleanupSessions: (opts?: {
-    readonly mode?: string | undefined;
-    readonly olderThanDays?: number | undefined;
-    readonly olderThanIso?: string | undefined;
-    readonly includeArchived?: boolean | undefined;
-  }) => { readonly sessions: readonly ManagedTerminalSession[] };
-}
+export type TmuxSessionStoreCore = Pick<
+  TmuxSessionStore,
+  | "listSessions"
+  | "getSession"
+  | "spawnSession"
+  | "updateSession"
+  | "parkSession"
+  | "unparkSession"
+  | "stopSession"
+  | "resumeSession"
+  | "deleteSession"
+  | "cleanupSessions"
+>;
 
 function wrapPortAction(
   fn: () => ManagedTerminalSession | null,
@@ -59,7 +50,7 @@ function wrapPortAction(
     return Promise.resolve(
       errPortResult({
         code: "TERMINAL_SESSION_ERROR",
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       }),
     );
   }

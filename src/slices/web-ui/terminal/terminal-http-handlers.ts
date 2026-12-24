@@ -4,7 +4,7 @@ import type http from "node:http";
 import type { AuditLogger } from "../audit-log.ts";
 import type { createRequestResponder } from "../http-errors.ts";
 import { readBoundedBody, validateCsrfAndOrigin } from "../loopback-security.ts";
-import { isPlainObject } from "../terminal-shared.ts";
+import { errorMessage, isPlainObject } from "../terminal-shared.ts";
 import type { HarnessRegistry } from "./harnesses.ts";
 import type { TerminalProfileProvider } from "./terminal-profile.ts";
 import type { TerminalWsBridge } from "./terminal-ws-bridge.ts";
@@ -66,11 +66,7 @@ export function sendTerminalError(responder: Responder, error: unknown): void {
     responder.sendError(400, "BAD_REQUEST", error.message);
     return;
   }
-  responder.sendError(
-    500,
-    "INTERNAL_ERROR",
-    error instanceof Error ? error.message : String(error),
-  );
+  responder.sendError(500, "INTERNAL_ERROR", errorMessage(error));
 }
 
 async function readJsonObjectBody(

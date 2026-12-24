@@ -124,13 +124,9 @@ export function applySessionPatch(
     throw new RangeError(`Invalid category "${patch.category}"`);
   }
   const optStr = (val: string | null | undefined, prev: string, max: number) =>
-    val === undefined ? prev : val === null ? "" : sanitizeSessionStr(val, max);
+    val === undefined ? prev : sanitizeSessionStr(val, max);
   const nextItemUrl =
-    patch.itemUrl === undefined
-      ? cur.itemUrl
-      : patch.itemUrl === null
-        ? ""
-        : sanitizeSessionUrl(patch.itemUrl, 300);
+    patch.itemUrl === undefined ? cur.itemUrl : sanitizeSessionUrl(patch.itemUrl, 300);
   return {
     ...cur,
     title: nextTitle,

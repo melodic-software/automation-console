@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { parseJsonFileText, tryParseJson } from "../terminal-shared.ts";
+import { stripComment, unquoteYaml } from "../hil-workflow-schema.ts";
+import { isPlainObject, parseJsonFileText } from "../terminal-shared.ts";
 
 /** Raw parsed fields from a single plugin-profile YAML file. */
 export interface ParsedPluginProfileYaml {
@@ -46,38 +47,13 @@ const LIST_KEYS: Readonly<Record<string, ListFieldKey>> = Object.freeze({
   plugin_dirs: "pluginDirs",
 });
 
-function unquoteScalar(raw: string): string {
-  const s = raw.trim();
-  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
-    const parsed = tryParseJson(s);
-    return parsed.ok && typeof parsed.value === "string" ? parsed.value : s.slice(1, -1);
-  }
-  return s.length >= 2 && s.startsWith("'") && s.endsWith("'")
-    ? s.slice(1, -1).replaceAll("''", "'")
-    : s;
-}
-
-function stripComment(line: string): string {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === "'" && !inDouble) inSingle = !inSingle;
-    else if (ch === '"' && !inSingle && line[i - 1] !== "\\") inDouble = !inDouble;
-    else if (ch === "#" && !inSingle && !inDouble && (i === 0 || /\s/u.test(line[i - 1] ?? ""))) {
-      return line.slice(0, i);
-    }
-  }
-  return line;
-}
-
 function parseBool(raw: string): boolean | null {
-  const clean = unquoteScalar(raw).toLowerCase();
+  const clean = unquoteYaml(raw).toLowerCase();
   return clean === "true" ? true : clean === "false" ? false : null;
 }
 
 function assignScalar(out: MutableYamlProfile, key: string, rawVal: string): void {
-  const val = unquoteScalar(rawVal);
+  const val = unquoteYaml(rawVal);
   if (key === "description" && val) out.description = val;
   else if (key === "always_on") out.alwaysOn = parseBool(rawVal);
   else if (key === "mcp_config" && val) out.mcpConfig = val;
@@ -93,7 +69,7 @@ function applyYamlKeyLine(out: MutableYamlProfile, cleaned: string): ListFieldKe
   const mapped = Object.hasOwn(LIST_KEYS, key) ? LIST_KEYS[key] : undefined;
   if (mapped) {
     if (rest.startsWith("[") && rest.endsWith("]")) {
-      out[mapped].push(...rest.slice(1, -1).split(",").map(unquoteScalar).filter(Boolean));
+      out[mapped].push(...rest.slice(1, -1).split(",").map(unquoteYaml).filter(Boolean));
     }
     return mapped;
   }
@@ -122,7 +98,7 @@ export function parsePluginProfileYaml(text: string): ParsedPluginProfileYaml {
     if (!cleaned.trim()) continue;
     const itemMatch = /^\s*-\s+(.+)$/u.exec(cleaned);
     if (itemMatch?.[1] && activeList) {
-      out[activeList].push(unquoteScalar(itemMatch[1]));
+      out[activeList].push(unquoteYaml(itemMatch[1]));
       continue;
     }
     activeList = applyYamlKeyLine(out, cleaned);
@@ -138,7 +114,12 @@ export function parsePluginProfileYaml(text: string): ParsedPluginProfileYaml {
   });
 }
 
-const UNSAFE_SETTINGS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+/** Object keys never copied into an `enabledPlugins` map. */
+export const UNSAFE_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 
 function assertPrivateSettingsDir(dirPath: string): void {
   const st = lstatSync(dirPath);
@@ -179,35 +160,25 @@ export function writeMergedSettingsFile(
   return filePath;
 }
 
-function readTrustedSettings(settingsPath: string): unknown {
-  return parseJsonFileText(
-    `trusted settings file ${settingsPath}`,
-    readFileSync(settingsPath, "utf8"),
-  );
-}
-
 /** Merge plugin enable/disable overrides with a trusted settings JSON file without letting repo entries clobber trusted keys. */
 export function mergeTrustedSettingsWithPlugins(
   settingsPath: string,
   overrides: Record<string, boolean>,
   trustedIds: ReadonlySet<string>,
 ): Record<string, unknown> {
-  const raw = readTrustedSettings(settingsPath);
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  const raw = parseJsonFileText(
+    `trusted settings file ${settingsPath}`,
+    readFileSync(settingsPath, "utf8"),
+  );
+  if (!isPlainObject(raw)) {
     throw new Error(
       `trusted settings file ${settingsPath} is not a JSON object. Fix: write the Claude Code settings as "key": value pairs between { and }. Not a fix: an empty object, or deleting the file`,
     );
   }
-  const base = raw as Record<string, unknown>;
-  const existing =
-    base.enabledPlugins &&
-    typeof base.enabledPlugins === "object" &&
-    !Array.isArray(base.enabledPlugins)
-      ? (base.enabledPlugins as Record<string, unknown>)
-      : {};
+  const existing = isPlainObject(raw.enabledPlugins) ? raw.enabledPlugins : {};
   const merged = Object.create(null) as Record<string, unknown>;
   for (const [k, v] of Object.entries(overrides)) if (!trustedIds.has(k)) merged[k] = v;
   for (const [k, v] of Object.entries(existing)) if (!UNSAFE_SETTINGS_KEYS.has(k)) merged[k] = v;
   for (const [k, v] of Object.entries(overrides)) if (trustedIds.has(k)) merged[k] = v;
-  return { ...base, enabledPlugins: merged };
+  return { ...raw, enabledPlugins: merged };
 }

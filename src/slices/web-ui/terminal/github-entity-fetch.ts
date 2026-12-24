@@ -20,9 +20,11 @@ import {
   tryParseJson,
 } from "../terminal-shared.ts";
 import {
+  type AsyncResumeRequest,
   type CreatedGitHubIssue,
   type EntityActivityItem,
   type GitHubIssueListItem,
+  type JobRerunRequest,
   normalizeEntityActivity,
 } from "./hil-issue-actions.ts";
 
@@ -80,20 +82,8 @@ export interface HilEntityClient {
     readonly labels: readonly string[];
   }) => Promise<CreatedGitHubIssue>;
   readonly fetchJobDetails?: (repository: string, jobId: number) => Promise<GitHubJobDetails>;
-  readonly rerunJob?: (params: {
-    readonly repository: string;
-    readonly jobId: number;
-    readonly runId?: number | undefined;
-    readonly jobName: string;
-  }) => Promise<void>;
-  readonly postAsyncResume?: (params: {
-    readonly repository: string;
-    readonly targetKind: "issue" | "pull_request";
-    readonly targetNumber: number;
-    readonly decision: string;
-    readonly commentBody: string;
-    readonly checkpointId?: string | undefined;
-  }) => Promise<void>;
+  readonly rerunJob?: (params: JobRerunRequest) => Promise<void>;
+  readonly postAsyncResume?: (params: AsyncResumeRequest) => Promise<void>;
 }
 
 const GH_ENTITY_MAX_BUFFER_BYTES = 8 * 1024 * 1024;

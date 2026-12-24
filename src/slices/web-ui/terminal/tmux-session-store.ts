@@ -24,12 +24,14 @@ import { queryLiveTmuxPanes } from "./tmux-session-panes.ts";
 import { buildTerminalSessionPortAdapter } from "./tmux-session-port.ts";
 import {
   CapacityGuardDeniedError,
+  type CleanupManagedSessionsInput,
   hydrateStoredSession,
   type ManagedTerminalSession,
   type PatchManagedSessionInput,
   reconcileSessionWithLivePane,
   type SpawnManagedSessionInput,
   sanitizeSessionStr,
+  scrubSessionText,
   type TmuxSessionStore,
   type TmuxSessionStoreOptions,
 } from "./tmux-session-types.ts";
@@ -42,7 +44,8 @@ export {
   type TmuxSessionStoreOptions,
 };
 
-const SAFE_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/u;
+/** Grammar of session ids accepted by the store and the terminal WebSocket route. */
+export const SAFE_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/u;
 
 /** Create a durable tmux-backed terminal session store implementing TerminalSessionPort. */
 export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSessionStore {
@@ -57,20 +60,22 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     readRawLedgerSessions(options.ledgerPath).map((raw) => hydrateStoredSession(raw, localHostId));
 
   const writeAllRaw = (sessions: readonly ManagedTerminalSession[]): void => {
-    const scrubbed = sessions.map((s) => ({
-      ...s,
-      title: scrubSecretText(s.title),
-      notes: scrubSecretText(s.notes),
-      initialPrompt: scrubSecretText(s.initialPrompt),
-      lastSnapshot: scrubSecretText(s.lastSnapshot),
-      lastErrorOutput: scrubSecretText(s.lastErrorOutput),
-    }));
     writeAtomicLedgerJson(options.ledgerPath, {
       schemaVersion: 1,
       updatedAt: new Date().toISOString(),
-      sessions: scrubbed,
+      sessions: sessions.map(scrubSessionText),
     });
   };
+
+  function findStored(id: string) {
+    const raw = readAllRaw();
+    const idx = raw.findIndex((s) => s.id === id);
+    const rec = raw[idx];
+    return rec ? { raw, idx, rec } : null;
+  }
+
+  const killTmuxSession = (tmuxName: string) =>
+    runTmux(socketName, ["kill-session", "-t", tmuxName], { allowFail: true });
 
   function listSessions(): readonly ManagedTerminalSession[] {
     const raw = readAllRaw();
@@ -112,10 +117,9 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
   }
 
   function captureSnapshot(id: string): string | null {
-    const raw = readAllRaw();
-    const idx = raw.findIndex((s) => s.id === id);
-    const rec = idx === -1 ? null : (raw[idx] ?? null);
-    if (!rec) return null;
+    const found = findStored(id);
+    if (!found) return null;
+    const { raw, idx, rec } = found;
     const pane = queryLiveTmuxPanes(runTmux, socketName).get(rec.tmuxName);
     const target = pane?.paneDead ? pane.paneId : rec.tmuxName;
     const bounded = capturePaneText(runTmux, socketName, target);
@@ -201,11 +205,10 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     updater: (cur: ManagedTerminalSession) => ManagedTerminalSession,
   ): ManagedTerminalSession | null {
     if (!SAFE_SESSION_ID_RE.test(id)) return null;
-    const raw = readAllRaw();
-    const idx = raw.findIndex((s) => s.id === id);
-    const cur = idx === -1 ? null : (raw[idx] ?? null);
-    if (!cur) return null;
-    raw[idx] = updater(cur);
+    const found = findStored(id);
+    if (!found) return null;
+    const { raw, idx, rec } = found;
+    raw[idx] = updater(rec);
     writeAllRaw(raw);
     return getSession(id);
   }
@@ -233,7 +236,7 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
   const stopSession = (id: string) => {
     captureSnapshot(id);
     return mutateSession(id, (cur) => {
-      runTmux(socketName, ["kill-session", "-t", cur.tmuxName], { allowFail: true });
+      killTmuxSession(cur.tmuxName);
       return {
         ...cur,
         parked: true,
@@ -277,7 +280,7 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     enforceCapacityPreflight({ repo: rec.repo, itemId: rec.itemId }, cwd);
     if (current.state === "exited") {
       captureSnapshot(id);
-      runTmux(socketName, ["kill-session", "-t", rec.tmuxName], { allowFail: true });
+      killTmuxSession(rec.tmuxName);
     }
     startTmuxSessionWithOptions({
       runTmux,
@@ -315,24 +318,16 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
   }
 
   function deleteSession(id: string): boolean {
-    const raw = readAllRaw();
-    const idx = raw.findIndex((s) => s.id === id);
-    const target = idx === -1 ? null : (raw[idx] ?? null);
-    if (!target) return false;
-    runTmux(socketName, ["kill-session", "-t", target.tmuxName], { allowFail: true });
+    const found = findStored(id);
+    if (!found) return false;
+    const { raw, idx, rec } = found;
+    killTmuxSession(rec.tmuxName);
     raw.splice(idx, 1);
     writeAllRaw(raw);
     return true;
   }
 
-  function cleanupSessions(
-    opts: {
-      readonly mode?: string | undefined;
-      readonly olderThanDays?: number | undefined;
-      readonly olderThanIso?: string | undefined;
-      readonly includeArchived?: boolean | undefined;
-    } = {},
-  ) {
+  function cleanupSessions(opts: CleanupManagedSessionsInput = {}) {
     const mode = opts.mode || "purge-finished";
     const cutoffMs = resolveCleanupCutoffMs(opts);
     const includeArchived = opts.includeArchived ?? true;
@@ -345,7 +340,7 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
         continue;
       }
       if (s.state === "exited") {
-        runTmux(socketName, ["kill-session", "-t", s.tmuxName], { allowFail: true });
+        killTmuxSession(s.tmuxName);
       }
       if (action === "archive") {
         next.push({
@@ -381,12 +376,6 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     listSessionsWithCounts,
     captureSnapshot,
     interruptSession,
-    getSocketHealth: () => ({
-      hostId: localHostId,
-      socketName,
-      tmuxReachable: true,
-      livePaneCount: queryLiveTmuxPanes(runTmux, socketName).size,
-    }),
     ...buildTerminalSessionPortAdapter(core),
   });
 }

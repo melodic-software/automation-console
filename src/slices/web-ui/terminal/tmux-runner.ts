@@ -15,6 +15,7 @@ import path from "node:path";
 import { scrubSecretText } from "../secret-scrub.ts";
 import type { LocalCapacitySnapshot } from "../terminal-shared.ts";
 import { isPlainObject } from "../terminal-shared.ts";
+import { expandHomePath, readJsonRecord } from "./local-files.ts";
 
 const MAX_SNAPSHOT_LINES = 200;
 const MAX_ERROR_LINES = 60;
@@ -208,24 +209,14 @@ export function writeAtomicLedgerJson(filePath: string, payload: unknown): void 
 
 /** Read raw session ledger entries from disk, tolerating missing or corrupt files. */
 export function readRawLedgerSessions(filePath: string): Record<string, unknown>[] {
-  if (!existsSync(filePath)) return [];
-  try {
-    const raw = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
-    if (isPlainObject(raw) && Array.isArray(raw.sessions)) {
-      return raw.sessions.filter(isPlainObject);
-    }
-  } catch {
-    void 0;
-  }
-  return [];
+  const { sessions } = readJsonRecord(filePath);
+  return Array.isArray(sessions) ? sessions.filter(isPlainObject) : [];
 }
 
 /** Validate and normalize a session working directory, expanding `~`. */
 export function sanitizeSessionCwd(rawCwd: unknown, fallbackCwd: string): string {
   const raw = typeof rawCwd === "string" ? rawCwd.trim() : "";
-  const expanded =
-    raw === "~" ? os.homedir() : raw.startsWith("~/") ? path.join(os.homedir(), raw.slice(2)) : raw;
-  const candidate = expanded ? path.resolve(expanded) : fallbackCwd;
+  const candidate = raw ? path.resolve(expandHomePath(raw, os.homedir())) : fallbackCwd;
   if (candidate.includes("#")) {
     throw new RangeError("Working directory must not contain '#' characters");
   }

@@ -2,10 +2,12 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import os from "node:os";
 import path from "node:path";
 
+import { expandHomePath } from "./local-files.ts";
 import {
   mergeTrustedSettingsWithPlugins,
   type ParsedPluginProfileYaml,
   parsePluginProfileYaml,
+  UNSAFE_SETTINGS_KEYS,
   writeMergedSettingsFile,
 } from "./plugin-profiles-yaml.ts";
 
@@ -38,7 +40,6 @@ export interface PluginProfileDiscoveryOptions {
   readonly shippedDirs?: readonly string[] | undefined;
   readonly userDir?: string | undefined;
   readonly projectDir?: string | undefined;
-  readonly conventionHome?: string | undefined;
   readonly homeDir?: string | undefined;
 }
 
@@ -91,28 +92,33 @@ function emptyMutable(id: string): MutableResolved {
   };
 }
 
+function addAll(target: Set<string>, source: Iterable<string>): void {
+  for (const item of source) target.add(item);
+}
+
 function applyRemovals(
   target: MutableResolved,
   parsed: ParsedPluginProfileYaml,
   isRepo: boolean,
   guarded: ReadonlySet<string>,
 ): void {
+  const isGuarded = (id: string) => isRepo && (guarded.has(id) || target.trustedPluginIds.has(id));
   for (const id of parsed.remove) {
-    if (isRepo && (guarded.has(id) || target.trustedPluginIds.has(id))) continue;
+    if (isGuarded(id)) continue;
     target.plugins.delete(id);
     target.optional.delete(id);
   }
   for (const id of parsed.exclude) {
-    if (isRepo && (guarded.has(id) || target.trustedPluginIds.has(id))) continue;
+    if (isGuarded(id)) continue;
     if (isRepo) target.repoExclude.add(id);
     else target.exclude.add(id);
   }
 }
 
 function applyTrustedConfigFields(target: MutableResolved, parsed: ParsedPluginProfileYaml): void {
-  for (const id of parsed.plugins) target.trustedPluginIds.add(id);
-  for (const id of parsed.exclude) target.trustedPluginIds.add(id);
-  for (const dir of parsed.pluginDirs) target.pluginDirs.add(dir);
+  addAll(target.trustedPluginIds, parsed.plugins);
+  addAll(target.trustedPluginIds, parsed.exclude);
+  addAll(target.pluginDirs, parsed.pluginDirs);
   if (parsed.mcpConfig) target.mcpConfig = parsed.mcpConfig;
   if (parsed.strictMcpConfig !== null) target.strictMcpConfig = parsed.strictMcpConfig;
   if (parsed.settings) target.settings = parsed.settings;
@@ -130,32 +136,33 @@ function applyLayer(
   if (parsed.alwaysOn !== null && (!isRepo || parsed.alwaysOn)) {
     target.keepsAlwaysOn = parsed.alwaysOn;
   }
-  for (const id of parsed.plugins) target.plugins.add(id);
-  for (const id of parsed.optional) target.optional.add(id);
+  addAll(target.plugins, parsed.plugins);
+  addAll(target.optional, parsed.optional);
   applyRemovals(target, parsed, isRepo, guarded);
-  for (const skill of parsed.hideSkills) target.hideSkills.add(skill);
+  addAll(target.hideSkills, parsed.hideSkills);
   if (!isRepo) applyTrustedConfigFields(target, parsed);
 }
 
 function mergeAlwaysOnSets(
   base: MutableResolved,
-  sets: {
-    readonly plugins: Set<string>;
-    readonly optional: Set<string>;
-    readonly exclude: Set<string>;
-    readonly repoExclude: Set<string>;
-    readonly trusted: Set<string>;
-    readonly hideSkills: Set<string>;
-    readonly pluginDirs: Set<string>;
-  },
+  sets: Pick<
+    MutableResolved,
+    | "plugins"
+    | "optional"
+    | "exclude"
+    | "repoExclude"
+    | "trustedPluginIds"
+    | "hideSkills"
+    | "pluginDirs"
+  >,
 ): void {
   for (const id of base.plugins) if (!base.exclude.has(id)) sets.plugins.add(id);
   for (const id of base.optional) if (!base.exclude.has(id)) sets.optional.add(id);
-  for (const ex of base.exclude) sets.exclude.add(ex);
-  for (const ex of base.repoExclude) sets.repoExclude.add(ex);
-  for (const id of base.trustedPluginIds) sets.trusted.add(id);
-  for (const skill of base.hideSkills) sets.hideSkills.add(skill);
-  for (const dir of base.pluginDirs) sets.pluginDirs.add(dir);
+  addAll(sets.exclude, base.exclude);
+  addAll(sets.repoExclude, base.repoExclude);
+  addAll(sets.trustedPluginIds, base.trustedPluginIds);
+  addAll(sets.hideSkills, base.hideSkills);
+  addAll(sets.pluginDirs, base.pluginDirs);
 }
 
 function finalizeProfile(
@@ -167,13 +174,13 @@ function finalizeProfile(
     optional: new Set(prof.optional),
     exclude: new Set(prof.exclude),
     repoExclude: new Set(prof.repoExclude),
-    trusted: new Set(prof.trustedPluginIds),
+    trustedPluginIds: new Set(prof.trustedPluginIds),
     hideSkills: new Set(prof.hideSkills),
     pluginDirs: new Set(prof.pluginDirs),
   };
   const base = prof.keepsAlwaysOn && prof.id !== ALWAYS_ON_NAME ? alwaysOn : null;
   if (base) mergeAlwaysOnSets(base, sets);
-  for (const ex of sets.repoExclude) if (!sets.trusted.has(ex)) sets.exclude.add(ex);
+  for (const ex of sets.repoExclude) if (!sets.trustedPluginIds.has(ex)) sets.exclude.add(ex);
   for (const ex of sets.exclude) {
     sets.plugins.delete(ex);
     sets.optional.delete(ex);
@@ -188,7 +195,7 @@ function finalizeProfile(
     plugins: sortSet(sets.plugins),
     optional: sortSet(sets.optional),
     exclude: sortSet(sets.exclude),
-    trustedPluginIds: sortSet(sets.trusted),
+    trustedPluginIds: sortSet(sets.trustedPluginIds),
     hideSkills: sortSet(sets.hideSkills),
     pluginDirs: sortSet(sets.pluginDirs),
     mcpConfig: prof.mcpConfig ?? base?.mcpConfig ?? null,
@@ -236,10 +243,9 @@ function buildSearchLevels(options: PluginProfileDiscoveryOptions) {
     dir: path.resolve(options.userDir ?? path.join(homeDir, ".claude", "plugin-profiles")),
   });
   if (options.projectDir?.trim()) {
-    const conv = options.conventionHome?.trim() || path.join("docs", "conventions");
     dirs.push({
       level: "repository",
-      dir: path.resolve(options.projectDir, conv, "plugin-profiles"),
+      dir: path.resolve(options.projectDir, "docs", "conventions", "plugin-profiles"),
     });
   }
   return Object.freeze(dirs);
@@ -275,13 +281,7 @@ export function discoverPluginProfiles(
 }
 
 function resolveUserPath(rawPath: string, homeDir: string): string {
-  const expanded =
-    rawPath === "~"
-      ? homeDir
-      : rawPath.startsWith("~/")
-        ? path.join(homeDir, rawPath.slice(2))
-        : rawPath;
-  return path.resolve(expanded);
+  return path.resolve(expandHomePath(rawPath, homeDir));
 }
 
 const SAFE_PLUGIN_NAME_RE = /^[a-z0-9][a-z0-9._-]*$/iu;
@@ -327,15 +327,13 @@ function collectPluginDirArgs(
   return args;
 }
 
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
 function buildEnabledPluginsMap(
   plugins: readonly string[],
   exclude: readonly string[],
 ): Record<string, boolean> {
   const map = Object.create(null) as Record<string, boolean>;
-  for (const id of plugins) if (!UNSAFE_KEYS.has(id)) map[id] = true;
-  for (const id of exclude) if (!UNSAFE_KEYS.has(id)) map[id] = false;
+  for (const id of plugins) if (!UNSAFE_SETTINGS_KEYS.has(id)) map[id] = true;
+  for (const id of exclude) if (!UNSAFE_SETTINGS_KEYS.has(id)) map[id] = false;
   return map;
 }
 
@@ -355,25 +353,22 @@ export function translatePluginProfileToClaudeArgs(
   }
   if (profile.strictMcpConfig) args.push("--strict-mcp-config");
   const hasPluginOverrides = profile.plugins.length > 0 || profile.exclude.length > 0;
-  if (profile.settings && hasPluginOverrides) {
-    const resolvedPath = resolveUserPath(profile.settings, homeDir);
+  const settingsPath = profile.settings ? resolveUserPath(profile.settings, homeDir) : null;
+  if (hasPluginOverrides) {
     const overrides = buildEnabledPluginsMap(profile.plugins, profile.exclude);
-    const trustedIds = new Set(profile.trustedPluginIds ?? []);
-    const merged = mergeTrustedSettingsWithPlugins(resolvedPath, overrides, trustedIds);
+    const payload = settingsPath
+      ? mergeTrustedSettingsWithPlugins(
+          settingsPath,
+          overrides,
+          new Set(profile.trustedPluginIds ?? []),
+        )
+      : { enabledPlugins: overrides };
     args.push(
       "--settings",
-      writeMergedSettingsFile(merged, { homeDir, outDir: options.settingsOutDir }),
+      writeMergedSettingsFile(payload, { homeDir, outDir: options.settingsOutDir }),
     );
-  } else if (profile.settings) {
-    args.push("--settings", resolveUserPath(profile.settings, homeDir));
-  } else if (hasPluginOverrides) {
-    args.push(
-      "--settings",
-      writeMergedSettingsFile(
-        { enabledPlugins: buildEnabledPluginsMap(profile.plugins, profile.exclude) },
-        { homeDir, outDir: options.settingsOutDir },
-      ),
-    );
+  } else if (settingsPath) {
+    args.push("--settings", settingsPath);
   }
   return Object.freeze(args);
 }
