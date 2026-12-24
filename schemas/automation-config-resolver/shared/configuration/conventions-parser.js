@@ -34,9 +34,21 @@ const STANDARDS_REPOSITORY = {
     description: '<owner>/<repo> of the standards repository, "none" or "false"',
 };
 const TEXT_ITEMS = { item: NON_EMPTY_TEXT };
-const COMMENT_POSTURES = ["explanatory", "necessary", "none"];
-const COMMENT_LINT_MODES = ["off", "report", "block"];
-const COMMENT_DOC_SCOPES = ["all", "public", "none"];
+const COMMENT_POSTURE = {
+    allowed: ["explanatory", "necessary", "none"],
+    label: "commentPolicy posture",
+    notAFix: DEFAULT_THEN_APPLIES,
+};
+const COMMENT_LINT_MODE = {
+    allowed: ["off", "report", "block"],
+    label: "commentPolicy lint mode",
+    notAFix: DEFAULT_THEN_APPLIES,
+};
+const COMMENT_DOC_SCOPE = {
+    allowed: ["all", "public", "none"],
+    label: "commentPolicy docScope",
+    notAFix: DEFAULT_THEN_APPLIES,
+};
 function assignDefined(target, key, value) {
     if (value !== undefined)
         target[key] = value;
@@ -68,21 +80,9 @@ function parseCommentPolicyConventions(raw, rejections) {
         return undefined;
     rejectUnknownKeys(obj, COMMENT_POLICY_KEYS, prefix, rejections, "commentPolicy property");
     const parsed = {};
-    assignDefined(parsed, "posture", readOptionalEnumValue(obj.posture, `${prefix}.posture`, {
-        allowed: COMMENT_POSTURES,
-        label: "commentPolicy posture",
-        notAFix: DEFAULT_THEN_APPLIES,
-    }, rejections));
-    assignDefined(parsed, "lint", readOptionalEnumValue(obj.lint, `${prefix}.lint`, {
-        allowed: COMMENT_LINT_MODES,
-        label: "commentPolicy lint mode",
-        notAFix: DEFAULT_THEN_APPLIES,
-    }, rejections));
-    assignDefined(parsed, "docScope", readOptionalEnumValue(obj.docScope, `${prefix}.docScope`, {
-        allowed: COMMENT_DOC_SCOPES,
-        label: "commentPolicy docScope",
-        notAFix: DEFAULT_THEN_APPLIES,
-    }, rejections));
+    assignDefined(parsed, "posture", readOptionalEnumValue(obj.posture, `${prefix}.posture`, COMMENT_POSTURE, rejections));
+    assignDefined(parsed, "lint", readOptionalEnumValue(obj.lint, `${prefix}.lint`, COMMENT_LINT_MODE, rejections));
+    assignDefined(parsed, "docScope", readOptionalEnumValue(obj.docScope, `${prefix}.docScope`, COMMENT_DOC_SCOPE, rejections));
     assignDefined(parsed, "keepList", readShapedText(obj.keepList, `${prefix}.keepList`, NON_EMPTY_TEXT, rejections));
     for (const key of ["classCMaxLines", "docMaxLines"]) {
         assignDefined(parsed, key, readOptionalInteger(obj, key, prefix, rejections, { min: 1 }));

@@ -137,7 +137,7 @@ for (const callerPrefix of ["", "on-"]) {
       .map(({ name }) => name)
       .filter((name) => !DISPATCHABLE_VOCABULARY_NAMES.includes(name))
       .filter((name) => !BUILT_IN_WORKFLOWS.includes(`${name}.yml`));
-    assert.ok(added.includes("dispatch-feedback"));
+    assert.ok(added.includes("check-contract"));
     assert.deepEqual(
       added.filter((name) => isDispatchable(`${callerPrefix}${name}`)),
       [],
