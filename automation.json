@@ -2,7 +2,8 @@
   "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
   "schemaVersion": 1,
   "workTracking": {
-    "provider": "github-issues"
+    "provider": "github-issues",
+    "statusField": "Work status"
   },
   "checks": {
     "languages": ["typescript", "javascript", "markdown", "yaml"],
@@ -38,6 +39,27 @@
     "defaultHarness": "claude-code",
     "harnesses": ["claude-code"],
     "stages": {
+      "work-triage": {
+        "profile": {
+          "workType": "triage"
+        },
+        "effort": "medium"
+      },
+      "exploration": {
+        "profile": {
+          "workType": "exploration"
+        }
+      },
+      "research": {
+        "profile": {
+          "workType": "research"
+        }
+      },
+      "work-implementation": {
+        "profile": {
+          "workType": "coding"
+        }
+      },
       "code-review": {
         "profile": {
           "workType": "review"
@@ -49,11 +71,40 @@
           "workType": "security"
         },
         "effort": "high"
+      },
+      "pull-request-unblocking": {
+        "profile": {
+          "workType": "coding",
+          "capabilityTier": "strong"
+        }
+      },
+      "code-simplification": {
+        "profile": {
+          "workType": "simplification"
+        }
       }
     }
   },
   "stages": {
     "checks": {
+      "enabled": true
+    },
+    "work-triage": {
+      "enabled": true
+    },
+    "exploration": {
+      "enabled": true
+    },
+    "research": {
+      "enabled": true
+    },
+    "work-admission": {
+      "enabled": true
+    },
+    "work-implementation": {
+      "enabled": true
+    },
+    "code-simplification": {
       "enabled": true
     },
     "code-review": {
@@ -83,9 +134,18 @@
     "pull-request-merging": {
       "enabled": true
     },
+    "merge": {
+      "enabled": true
+    },
     "telemetry-analysis": {
       "enabled": true
     }
+  },
+  "workAdmission": {
+    "enabled": true,
+    "lowWater": 3,
+    "highWater": 8,
+    "bypassTags": []
   },
   "capabilities": {
     "run-checks": {
@@ -95,6 +155,37 @@
     "verify-trigger": {
       "enabled": true,
       "allowedEffects": ["read-only"]
+    },
+    "triage-work-item": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
+    },
+    "explore": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
+    },
+    "research": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
+    },
+    "admit-work-items": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
+    },
+    "implement-work-item": {
+      "enabled": true,
+      "allowedEffects": [
+        "read-only",
+        "comment",
+        "label",
+        "issue-write",
+        "branch-push",
+        "pull-request-write"
+      ]
+    },
+    "simplify-code": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "branch-push", "pull-request-write"]
     },
     "review-pull-request": {
       "enabled": true,
