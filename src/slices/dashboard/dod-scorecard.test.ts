@@ -7,6 +7,19 @@ import { queryTraces } from "../trace/index.ts";
 import { attributedRepository, repositorySpans } from "./evidence.ts";
 import { buildDashboardViewModel, renderMonitor } from "./index.ts";
 
+const AUTONOMOUS_MERGE = {
+  kind: "pr-merge",
+  laneEligible: true,
+  humanAuthored: false,
+  autonomous: true,
+  reverted: false,
+};
+const MANUAL_MERGE = { ...AUTONOMOUS_MERGE, autonomous: false, manualIntervention: true };
+
+function dodItem(vm: ReturnType<typeof buildDashboardViewModel>, id: string) {
+  return vm.dodScorecard.items.find((item) => item.id === id);
+}
+
 test("dashboard accuracy: 0ms spans do not collapse stage p90DurationMs, green PRs emit zero CI-hold bottlenecks, and mainRedDurationMs drives DoD MQ card", () => {
   const observedAt = "2026-12-06T12:00:00Z";
   const mixedTraces = queryTraces(
@@ -73,73 +86,32 @@ test("dashboard accuracy: 0ms spans do not collapse stage p90DurationMs, green P
   assert.equal(prStage?.p90DurationMs, 45_000);
   assert.equal(sweepStage?.p90DurationMs, null);
 
-  const zeroRedCard = passZeroRedVm.dodScorecard.items.find(
-    (item) => item.id === "merge-queue-health",
-  );
+  const zeroRedCard = dodItem(passZeroRedVm, "merge-queue-health");
   assert.equal(zeroRedCard?.status, "pass");
 
-  const autoCard = passZeroRedVm.dodScorecard.items.find(
-    (item) => item.id === "autonomous-merge-share",
-  );
+  const autoCard = dodItem(passZeroRedVm, "autonomous-merge-share");
   assert.match(autoCard?.detail ?? "", /lane-eligible auto/u);
   assert.match(autoCard?.detail ?? "", /all-PR 50\.0%/u);
 
-  const underThresholdVm = buildDashboardViewModel(
-    {
-      bottlenecks: greenBottlenecks,
-      mainRedDurationMs: 600_000,
-    },
-    { generatedAt: observedAt },
-  );
-  assert.equal(
-    underThresholdVm.dodScorecard.items.find((item) => item.id === "merge-queue-health")?.status,
-    "pass",
-  );
-
-  const atThresholdVm = buildDashboardViewModel(
-    {
-      bottlenecks: greenBottlenecks,
-      mainRedDurationMs: 900_000,
-    },
-    { generatedAt: observedAt },
-  );
-  assert.equal(
-    atThresholdVm.dodScorecard.items.find((item) => item.id === "merge-queue-health")?.status,
-    "fail",
-  );
-
-  const pendingVm = buildDashboardViewModel(
-    {
-      bottlenecks: greenBottlenecks,
-      mainRedDurationMs: null,
-    },
-    { generatedAt: observedAt },
-  );
-  assert.equal(
-    pendingVm.dodScorecard.items.find((item) => item.id === "merge-queue-health")?.status,
-    "pending",
-  );
+  const mainRedStatus = (mainRedDurationMs: number | null) =>
+    dodItem(
+      buildDashboardViewModel(
+        { bottlenecks: greenBottlenecks, mainRedDurationMs },
+        { generatedAt: observedAt },
+      ),
+      "merge-queue-health",
+    )?.status;
+  assert.equal(mainRedStatus(600_000), "pass");
+  assert.equal(mainRedStatus(900_000), "fail");
+  assert.equal(mainRedStatus(null), "pending");
 });
 
 test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while reporting all-PR share in detail", () => {
   const observedAt = "2026-12-09T12:00:00Z";
 
   const mixedPassEvents = [
-    ...Array.from({ length: 49 }, () => ({
-      kind: "pr-merge",
-      laneEligible: true,
-      humanAuthored: false,
-      autonomous: true,
-      reverted: false,
-    })),
-    {
-      kind: "pr-merge",
-      laneEligible: true,
-      humanAuthored: false,
-      autonomous: false,
-      manualIntervention: true,
-      reverted: false,
-    },
+    ...Array.from({ length: 49 }, () => AUTONOMOUS_MERGE),
+    MANUAL_MERGE,
     ...Array.from({ length: 20 }, () => ({
       kind: "pr-merge",
       laneEligible: false,
@@ -154,28 +126,16 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
     },
     { generatedAt: observedAt },
   );
-  const passCard = passVm.dodScorecard.items.find((item) => item.id === "autonomous-merge-share");
+  const passCard = dodItem(passVm, "autonomous-merge-share");
   assert.equal(passCard?.status, "pass");
   assert.equal(passCard?.currentValue, "98.0%");
   assert.match(passCard?.detail ?? "", /49\/50 lane-eligible auto \(1 manual\)/u);
   assert.match(passCard?.detail ?? "", /all-PR 70\.0% \(49\/70, 20 human-authored excluded\)/u);
 
   const failEvents = [
-    ...Array.from({ length: 48 }, () => ({
-      kind: "pr-merge",
-      laneEligible: true,
-      humanAuthored: false,
-      autonomous: true,
-      reverted: false,
-    })),
-    ...Array.from({ length: 2 }, () => ({
-      kind: "pr-merge",
-      laneEligible: true,
-      humanAuthored: false,
-      autonomous: false,
-      manualIntervention: true,
-      reverted: false,
-    })),
+    ...Array.from({ length: 48 }, () => AUTONOMOUS_MERGE),
+    MANUAL_MERGE,
+    MANUAL_MERGE,
   ];
   const failVm = buildDashboardViewModel(
     {
@@ -183,7 +143,7 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
     },
     { generatedAt: observedAt },
   );
-  const failCard = failVm.dodScorecard.items.find((item) => item.id === "autonomous-merge-share");
+  const failCard = dodItem(failVm, "autonomous-merge-share");
   assert.equal(failCard?.status, "fail");
   assert.equal(failCard?.currentValue, "96.0%");
   assert.match(failCard?.detail ?? "", /48\/50 lane-eligible auto \(2 manual\)/u);
@@ -210,9 +170,7 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
     },
     { generatedAt: observedAt },
   );
-  const humanOnlyCard = humanOnlyVm.dodScorecard.items.find(
-    (item) => item.id === "autonomous-merge-share",
-  );
+  const humanOnlyCard = dodItem(humanOnlyVm, "autonomous-merge-share");
   assert.equal(humanOnlyCard?.status, "pending");
   assert.equal(humanOnlyCard?.currentValue, "Pending (0 lane-eligible)");
   assert.match(humanOnlyCard?.detail ?? "", /all-PR 0\.0% \(0\/2, 2 human-authored excluded\)/u);
@@ -311,10 +269,7 @@ test("DoD scorecard handles clean 0-PR pr-ci-reliability, per-repo stalled ready
     },
     { generatedAt: observedAt },
   );
-  assert.equal(
-    zeroPrCleanVm.dodScorecard.items.find((i) => i.id === "pr-ci-reliability")?.status,
-    "pass",
-  );
+  assert.equal(dodItem(zeroPrCleanVm, "pr-ci-reliability")?.status, "pass");
 
   const stalledOneRepoVm = buildDashboardViewModel(
     {
@@ -357,10 +312,17 @@ test("DoD scorecard handles clean 0-PR pr-ci-reliability, per-repo stalled ready
     },
     { generatedAt: observedAt },
   );
-  const burndown = stalledOneRepoVm.dodScorecard.items.find((i) => i.id === "issue-burndown");
+  const burndown = dodItem(stalledOneRepoVm, "issue-burndown");
   assert.equal(burndown?.status, "fail");
   assert.match(burndown?.detail ?? "", /stalled: acme\/stalled/u);
 
+  const mainRedByRepo = [
+    {
+      repository: "acme/red",
+      durationMs: 1_200_000,
+      intervals: [{ startAt: observedAt, endAt: observedAt, durationMs: 1_200_000 }],
+    },
+  ];
   const incompleteRedVm = buildDashboardViewModel(
     {
       bottlenecks: analyzeBottlenecks({
@@ -368,26 +330,14 @@ test("DoD scorecard handles clean 0-PR pr-ci-reliability, per-repo stalled ready
         events: [{ kind: "merge-queue", evicted: false, residencyMs: 10_000 }],
         mainRedDurationMs: null,
         mainRedIncompleteRepos: ["acme/truncated"],
-        mainRedByRepo: [
-          {
-            repository: "acme/red",
-            durationMs: 1_200_000,
-            intervals: [{ startAt: observedAt, endAt: observedAt, durationMs: 1_200_000 }],
-          },
-        ],
+        mainRedByRepo,
       }),
       mainRedDurationMs: null,
-      mainRedByRepo: [
-        {
-          repository: "acme/red",
-          durationMs: 1_200_000,
-          intervals: [{ startAt: observedAt, endAt: observedAt, durationMs: 1_200_000 }],
-        },
-      ],
+      mainRedByRepo,
     },
     { generatedAt: observedAt },
   );
-  const mqCard = incompleteRedVm.dodScorecard.items.find((i) => i.id === "merge-queue-health");
+  const mqCard = dodItem(incompleteRedVm, "merge-queue-health");
   assert.equal(mqCard?.status, "fail");
   assert.match(mqCard?.detail ?? "", /acme\/truncated/u);
 });

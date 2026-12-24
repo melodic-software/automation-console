@@ -179,20 +179,16 @@ test("svg-charts.ts and micro-viz.ts produce collision-free IDs, honest scales, 
   assert.match(meter, /clip-path="url\(#meter-clip-/u);
   assert.doesNotMatch(meter, /\bstyle=/iu);
 
-  const stackedA = renderStackedBarSvg(
-    [
-      { label: "Ready", value: 3, tone: "ok" },
-      { label: "Blocked", value: 1, tone: "danger" },
-    ],
-    { ariaLabel: "Long shared prefix for stacked bar chart alpha" },
-  );
-  const stackedB = renderStackedBarSvg(
-    [
-      { label: "Ready", value: 3, tone: "ok" },
-      { label: "Blocked", value: 1, tone: "danger" },
-    ],
-    { ariaLabel: "Long shared prefix for stacked bar chart beta" },
-  );
+  const segments = [
+    { label: "Ready", value: 3, tone: "ok" },
+    { label: "Blocked", value: 1, tone: "danger" },
+  ] as const;
+  const stackedA = renderStackedBarSvg(segments, {
+    ariaLabel: "Long shared prefix for stacked bar chart alpha",
+  });
+  const stackedB = renderStackedBarSvg(segments, {
+    ariaLabel: "Long shared prefix for stacked bar chart beta",
+  });
   assert.match(stackedA, /<clipPath id="clip-sb-/u);
   assert.notEqual(stackedA, stackedB);
 
@@ -244,38 +240,24 @@ test("svg-charts.ts and micro-viz.ts produce collision-free IDs, honest scales, 
 });
 
 test("renderDodBulletMeter plots ready issues plus high alerts so 0 ready / 2 high alerts shows failing value 2", () => {
-  const highOnly = renderDodBulletMeter({
-    id: "issue-burndown",
-    label: "Ready issues and high alerts",
-    target: "0 open ready issues / 0 high alerts",
-    currentValue: "0 ready / 2 high alerts",
-    status: "fail",
-    tone: "danger",
-    detail: "2 repos",
-  });
+  const renderBurndown = (currentValue: string, detail: string) =>
+    renderDodBulletMeter({
+      id: "issue-burndown",
+      label: "Ready issues and high alerts",
+      target: "0 open ready issues / 0 high alerts",
+      currentValue,
+      status: "fail",
+      tone: "danger",
+      detail,
+    });
+  const highOnly = renderBurndown("0 ready / 2 high alerts", "2 repos");
   assert.match(highOnly, /aria-valuenow="2"/u);
   assert.match(highOnly, /fill="url\(#pat-danger-/u);
 
-  const singularAlert = renderDodBulletMeter({
-    id: "issue-burndown",
-    label: "Ready issues and high alerts",
-    target: "0 open ready issues / 0 high alerts",
-    currentValue: "0 ready / 1 high alert",
-    status: "fail",
-    tone: "danger",
-    detail: "1 repo",
-  });
+  const singularAlert = renderBurndown("0 ready / 1 high alert", "1 repo");
   assert.match(singularAlert, /aria-valuenow="1"/u);
 
-  const combined = renderDodBulletMeter({
-    id: "issue-burndown",
-    label: "Ready issues and high alerts",
-    target: "0 open ready issues / 0 high alerts",
-    currentValue: "3 ready / 2 high alerts",
-    status: "fail",
-    tone: "danger",
-    detail: "2 repos",
-  });
+  const combined = renderBurndown("3 ready / 2 high alerts", "2 repos");
   assert.match(combined, /aria-valuenow="5"/u);
 
   const mqMainRedFail = renderDodBulletMeter({
@@ -316,30 +298,17 @@ test("renderPullsTabViz normalizes fleet 7-day main-branch uptime by covered rep
     {
       status,
       mainRedDurationMs: 2 * threeHalfDaysMs,
-      mainRedByRepo: [
-        {
-          repository: "acme/alpha",
-          durationMs: threeHalfDaysMs,
-          intervals: [
-            {
-              startAt: "2026-12-16T00:00:00Z",
-              endAt: "2026-12-19T12:00:00Z",
-              durationMs: threeHalfDaysMs,
-            },
-          ],
-        },
-        {
-          repository: "acme/beta",
-          durationMs: threeHalfDaysMs,
-          intervals: [
-            {
-              startAt: "2026-12-16T00:00:00Z",
-              endAt: "2026-12-19T12:00:00Z",
-              durationMs: threeHalfDaysMs,
-            },
-          ],
-        },
-      ],
+      mainRedByRepo: ["acme/alpha", "acme/beta"].map((repository) => ({
+        repository,
+        durationMs: threeHalfDaysMs,
+        intervals: [
+          {
+            startAt: "2026-12-16T00:00:00Z",
+            endAt: "2026-12-19T12:00:00Z",
+            durationMs: threeHalfDaysMs,
+          },
+        ],
+      })),
     },
     { generatedAt: observedAt },
   );
