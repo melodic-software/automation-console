@@ -1,12 +1,17 @@
 import { isPlainObject, readCheckSwitch } from "./validators.js";
-const REASON_PATTERN = /^(?:outside-limit|false-positive|owner-keep): (?=\S).*[A-Za-z]{2}.*https?:\/\/\S/u;
+const REASON_PATTERN = /^(?:outside-limit|false-positive|owner-keep): (?=\S)(.*[A-Za-z]{2}.*https?:\/\/\S.*)/u;
+const PLACEHOLDER_OR_LINK_PATTERN = /<[ \t]*(?!https?:)\p{L}[^<>\n]*>|https?:\/\/\S+/gu;
 const REASON_FORM = '"<category>: <why>: <link to the evidence>", where the category is outside-limit, false-positive or owner-keep';
+function isReason(text) {
+    const [, explanation = ""] = REASON_PATTERN.exec(text) ?? [];
+    return /\p{L}{2}/u.test(explanation.replaceAll(PLACEHOLDER_OR_LINK_PATTERN, " "));
+}
 export function parseRuleOffReason(reason, path, rejections) {
-    if (REASON_PATTERN.test(reason))
+    if (isReason(reason))
         return reason.trim();
     rejections.push({
         path: `${path}.reason`,
-        message: `Expected ${REASON_FORM}, beside "rule". Fix: correct the code that breaks the rule and remove the entry; only when a category applies, write its reason in this form. Not a fix: a reason that is not true, or removing "rule", which leaves out the files for every rule`,
+        message: `Expected ${REASON_FORM}, beside "rule". Fix: correct the code that breaks the rule and remove the entry; only when a category applies, write its reason in this form. Not a fix: text left in angle brackets, a reason that is not true, or removing "rule", which leaves out the files for every rule`,
         code: "invalid-reason",
     });
     return undefined;
@@ -23,11 +28,11 @@ export function parseCheckOffReason(raw, path, rejections) {
         });
         return undefined;
     }
-    if (typeof reason === "string" && REASON_PATTERN.test(reason))
+    if (typeof reason === "string" && isReason(reason))
         return reason;
     rejections.push({
         path: `${path}.reason`,
-        message: `Expected ${REASON_FORM}. Fix: switch the check on and correct what it reports; only when a category applies, write its reason in this form. Not a fix: a reason that is not true`,
+        message: `Expected ${REASON_FORM}. Fix: switch the check on and correct what it reports; only when a category applies, write its reason in this form. Not a fix: text left in angle brackets, or a reason that is not true`,
         code: "invalid-reason",
     });
     return undefined;

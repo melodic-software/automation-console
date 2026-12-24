@@ -16,16 +16,19 @@ export class ConfigValidationError extends Error {
 }
 export { isPlainObject };
 export const unknownKeyMessage = (label, key, hint) => `Unknown ${label} "${key}"${hint === undefined ? "" : ` (${hint})`}. Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file`;
-export function rejectUnknownKeys(raw, allowed, pathPrefix, rejections, label = "configuration property") {
+export function rejectKeysOutside(raw, allowed, pathPrefix, rejections, messageFor) {
     for (const key of Object.keys(raw)) {
         if (!allowed.has(key)) {
             rejections.push({
                 path: `${pathPrefix}.${key}`,
-                message: unknownKeyMessage(label, key),
+                message: messageFor(key),
                 code: "unknown-property",
             });
         }
     }
+}
+export function rejectUnknownKeys(raw, allowed, pathPrefix, rejections, label = "configuration property") {
+    rejectKeysOutside(raw, allowed, pathPrefix, rejections, (key) => unknownKeyMessage(label, key));
 }
 export function readOptionalBoolean(obj, key, pathPrefix, rejections) {
     const value = obj[key];

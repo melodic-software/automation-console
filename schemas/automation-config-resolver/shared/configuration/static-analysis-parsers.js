@@ -1,5 +1,5 @@
 import { parseCheckOffReason, parseRuleOffReason } from "./check-off-reason.js";
-import { acceptsObject, ConfigValidationError, DEFAULT_THEN_APPLIES, isPlainObject, readCheckSwitch, readOptionalBoolean, readOptionalEnumValue, rejectUnknownKeys, STATIC_ANALYSIS_MODES, unknownKeyMessage, } from "./validators.js";
+import { acceptsObject, ConfigValidationError, DEFAULT_THEN_APPLIES, isPlainObject, readCheckSwitch, readOptionalBoolean, readOptionalEnumValue, rejectKeysOutside, rejectUnknownKeys, STATIC_ANALYSIS_MODES, unknownKeyMessage, } from "./validators.js";
 const STATIC_ANALYSIS_KEYS = new Set([
     "mode",
     "tools",
@@ -41,6 +41,7 @@ const UNSUPPORTED_SETTINGS = {
     psscriptanalyzer: ["mode", "includePlugins"],
 };
 const EXCLUSION_KEYS = new Set(["glob", "rule", "reason"]);
+const unknownExclusionKeyMessage = (key) => `Unknown exclude key "${key}". Fix: spell it "glob", "rule" or "reason", whichever it means; delete it only when it means none of them. Not a fix: deleting a misspelled "rule", because the entry then leaves out the files for every rule`;
 const hasText = (value) => typeof value === "string" && value.trim() !== "";
 function parseStaticAnalysisExclusions(raw, path, rejections) {
     if (!Array.isArray(raw)) {
@@ -53,11 +54,12 @@ function parseStaticAnalysisExclusions(raw, path, rejections) {
     }
     return raw.flatMap((entry, index) => {
         const entryPath = `${path}[${String(index)}]`;
+        if (isPlainObject(entry))
+            rejectKeysOutside(entry, EXCLUSION_KEYS, entryPath, rejections, unknownExclusionKeyMessage);
         if (isPlainObject(entry) &&
             hasText(entry.glob) &&
             hasText(entry.reason) &&
-            (entry.rule === undefined || hasText(entry.rule)) &&
-            Object.keys(entry).every((key) => EXCLUSION_KEYS.has(key))) {
+            (entry.rule === undefined || hasText(entry.rule))) {
             const glob = entry.glob.trim();
             if (entry.rule === undefined)
                 return [{ glob, reason: entry.reason.trim() }];
