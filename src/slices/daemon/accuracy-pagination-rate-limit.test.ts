@@ -26,7 +26,7 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
     fetchImpl: async (url, init) => {
       const target = String(url);
       if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
-        return new Response(JSON.stringify([]), { status: 200 });
+        return Response.json([]);
       }
       if (target.endsWith("/graphql")) {
         const body = JSON.parse(String(init?.body ?? "{}")) as {
@@ -38,50 +38,41 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
         assert.match(String(body.query), /\$endCursor:\s*String/u);
         assert.match(String(body.query), /pageInfo\s*\{/u);
         if (cursor === null) {
-          return new Response(
-            JSON.stringify({
-              data: {
-                repository: {
-                  issues: {
-                    pageInfo: { hasNextPage: true, endCursor: "cursor-p2" },
-                    nodes: makeNodes(23, 77),
-                  },
-                },
-              },
-            }),
-            { status: 200 },
-          );
-        }
-        if (cursor === "cursor-p2") {
-          return new Response(
-            JSON.stringify({
-              data: {
-                repository: {
-                  issues: {
-                    pageInfo: { hasNextPage: true, endCursor: "cursor-p3" },
-                    nodes: makeNodes(35, 65),
-                  },
-                },
-              },
-            }),
-            { status: 200 },
-          );
-        }
-        return new Response(
-          JSON.stringify({
+          return Response.json({
             data: {
               repository: {
                 issues: {
-                  pageInfo: { hasNextPage: false, endCursor: "cursor-end" },
-                  nodes: makeNodes(25, 10),
+                  pageInfo: { hasNextPage: true, endCursor: "cursor-p2" },
+                  nodes: makeNodes(23, 77),
                 },
               },
             },
-          }),
-          { status: 200 },
-        );
+          });
+        }
+        if (cursor === "cursor-p2") {
+          return Response.json({
+            data: {
+              repository: {
+                issues: {
+                  pageInfo: { hasNextPage: true, endCursor: "cursor-p3" },
+                  nodes: makeNodes(35, 65),
+                },
+              },
+            },
+          });
+        }
+        return Response.json({
+          data: {
+            repository: {
+              issues: {
+                pageInfo: { hasNextPage: false, endCursor: "cursor-end" },
+                nodes: makeNodes(25, 10),
+              },
+            },
+          },
+        });
       }
-      return new Response(JSON.stringify([]), { status: 200 });
+      return Response.json([]);
     },
   });
 
@@ -99,28 +90,25 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
     fetchImpl: async (url) => {
       const target = String(url);
       if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
-        return new Response(JSON.stringify([]), { status: 200 });
+        return Response.json([]);
       }
       if (target.endsWith("/graphql")) {
         cappedPageCalls += 1;
-        return new Response(
-          JSON.stringify({
-            data: {
-              repository: {
-                issues: {
-                  pageInfo: {
-                    hasNextPage: true,
-                    endCursor: `cursor-${cappedPageCalls + 1}`,
-                  },
-                  nodes: makeNodes(10, 90),
+        return Response.json({
+          data: {
+            repository: {
+              issues: {
+                pageInfo: {
+                  hasNextPage: true,
+                  endCursor: `cursor-${cappedPageCalls + 1}`,
                 },
+                nodes: makeNodes(10, 90),
               },
             },
-          }),
-          { status: 200 },
-        );
+          },
+        });
       }
-      return new Response(JSON.stringify([]), { status: 200 });
+      return Response.json([]);
     },
   });
 
@@ -149,30 +137,33 @@ test("GitHubEtagClient separates REST and GraphQL rate-limit pools and resets pe
       if (target.endsWith("/graphql")) {
         gqlStep += 1;
         if (gqlStep === 1) {
-          return new Response(JSON.stringify({ data: { ok: true } }), {
-            status: 200,
+          return Response.json(
+            { data: { ok: true } },
+            {
+              headers: {
+                "x-ratelimit-resource": "graphql",
+                "x-ratelimit-limit": "5000",
+                "x-ratelimit-remaining": "1935",
+                "x-ratelimit-reset": String(window1ResetSec),
+              },
+            },
+          );
+        }
+        return Response.json(
+          { data: { ok: true } },
+          {
             headers: {
               "x-ratelimit-resource": "graphql",
               "x-ratelimit-limit": "5000",
-              "x-ratelimit-remaining": "1935",
-              "x-ratelimit-reset": String(window1ResetSec),
+              "x-ratelimit-remaining": "4660",
+              "x-ratelimit-reset": String(window2ResetSec),
             },
-          });
-        }
-        return new Response(JSON.stringify({ data: { ok: true } }), {
-          status: 200,
-          headers: {
-            "x-ratelimit-resource": "graphql",
-            "x-ratelimit-limit": "5000",
-            "x-ratelimit-remaining": "4660",
-            "x-ratelimit-reset": String(window2ResetSec),
           },
-        });
+        );
       }
       restStep += 1;
       if (restStep === 1) {
-        return new Response(JSON.stringify([]), {
-          status: 200,
+        return Response.json([], {
           headers: {
             "x-ratelimit-resource": "core",
             "x-ratelimit-limit": "15000",
@@ -181,8 +172,7 @@ test("GitHubEtagClient separates REST and GraphQL rate-limit pools and resets pe
           },
         });
       }
-      return new Response(JSON.stringify([]), {
-        status: 200,
+      return Response.json([], {
         headers: {
           "x-ratelimit-resource": "core",
           "x-ratelimit-limit": "15000",

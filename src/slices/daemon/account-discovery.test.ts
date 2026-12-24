@@ -92,69 +92,60 @@ test("discoverAccountRepositories supports org, user (authenticated /user/repos)
     const url = String(input);
     requestedRoutes.push(url);
     if (url.endsWith("/user")) {
-      return new Response(JSON.stringify({ login: "alice" }), { status: 200 });
+      return Response.json({ login: "alice" });
     }
     if (url.includes("/user/repos?")) {
-      return new Response(
-        JSON.stringify([
-          {
-            name: "dotfiles",
-            owner: { login: "alice", type: "User" },
-            private: true,
-            visibility: "private",
-            archived: false,
-            disabled: false,
-            default_branch: "main",
-          },
-          {
-            name: "other-org-repo",
-            owner: { login: "someone-else", type: "Organization" },
-            private: false,
-            visibility: "public",
-            archived: false,
-            disabled: false,
-            default_branch: "main",
-          },
-        ]),
-        { status: 200 },
-      );
+      return Response.json([
+        {
+          name: "dotfiles",
+          owner: { login: "alice", type: "User" },
+          private: true,
+          visibility: "private",
+          archived: false,
+          disabled: false,
+          default_branch: "main",
+        },
+        {
+          name: "other-org-repo",
+          owner: { login: "someone-else", type: "Organization" },
+          private: false,
+          visibility: "public",
+          archived: false,
+          disabled: false,
+          default_branch: "main",
+        },
+      ]);
     }
     if (url.endsWith("/graphql")) {
       const payload = JSON.parse(String(init?.body ?? "{}")) as {
         variables?: { slug?: string };
       };
       assert.equal(payload.variables?.slug, "acme-ent");
-      return new Response(
-        JSON.stringify({
-          data: {
-            enterprise: {
-              organizations: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [{ login: "acme-org" }],
-              },
+      return Response.json({
+        data: {
+          enterprise: {
+            organizations: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [{ login: "acme-org" }],
             },
           },
-        }),
-        { status: 200 },
-      );
+        },
+      });
     }
     if (url.includes("/orgs/acme-org/repos?")) {
-      return new Response(
-        JSON.stringify([
-          {
-            name: "platform",
-            owner: { login: "acme-org", type: "Organization" },
-            private: true,
-            visibility: "internal",
-            archived: false,
-            disabled: false,
-            default_branch: "main",
-          },
-        ]),
-        { status: 200 },
-      );
+      return Response.json([
+        {
+          name: "platform",
+          owner: { login: "acme-org", type: "Organization" },
+          private: true,
+          visibility: "internal",
+          archived: false,
+          disabled: false,
+          default_branch: "main",
+        },
+      ]);
     }
-    return new Response(JSON.stringify([]), { status: 200 });
+    return Response.json([]);
   };
 
   const client = createGitHubEtagClient({ fetchImpl, token: "tok" });
@@ -241,16 +232,10 @@ test("refreshMonitoredTargets preserves failed-source repos and retries on the n
     if (url.includes("/orgs/alpha/repos")) {
       alphaCalls += 1;
       if (alphaCalls === 2) return new Response("bad gateway", { status: 502 });
-      return new Response(
-        JSON.stringify([{ name: "svc", owner: { login: "alpha", type: "Organization" } }]),
-        { status: 200 },
-      );
+      return Response.json([{ name: "svc", owner: { login: "alpha", type: "Organization" } }]);
     }
     if (url.includes("/orgs/beta/repos")) {
-      return new Response(
-        JSON.stringify([{ name: "api", owner: { login: "beta", type: "Organization" } }]),
-        { status: 200 },
-      );
+      return Response.json([{ name: "api", owner: { login: "beta", type: "Organization" } }]);
     }
     return new Response("not found", { status: 404 });
   };
@@ -355,8 +340,7 @@ test("refreshMonitoredTargets reports a failed single source under the source it
 test("a repository typed with different letter case is monitored once under its GitHub name", async () => {
   const client = createGitHubEtagClient({
     token: "tok",
-    fetchImpl: async () =>
-      new Response(JSON.stringify([{ name: "svc", owner: { login: "acme" } }]), { status: 200 }),
+    fetchImpl: async () => Response.json([{ name: "svc", owner: { login: "acme" } }]),
   });
   const typed = { owner: "Acme", repo: "SVC", maxConcurrent: 3 };
   const configProvider = createFakeConfigProvider(new Set(["acme/svc"]));

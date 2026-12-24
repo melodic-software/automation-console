@@ -53,33 +53,30 @@ test("createJobTimingFetcher selectively fetches and permanently caches /jobs fo
       const target = String(url);
       if (target.includes("/actions/runs/5001/jobs")) {
         jobApiCalls += 1;
-        return new Response(
-          JSON.stringify({
-            jobs: [
-              {
-                id: 10,
-                name: "detect-changes",
-                status: "completed",
-                conclusion: "success",
-                created_at: "2026-12-20T02:00:00Z",
-                started_at: "2026-12-20T02:00:10Z",
-                completed_at: "2026-12-20T02:00:40Z",
-              },
-              {
-                id: 11,
-                name: "unit-tests",
-                status: "completed",
-                conclusion: "success",
-                created_at: "2026-12-20T02:00:40Z",
-                started_at: "2026-12-20T02:10:40Z",
-                completed_at: "2026-12-20T02:12:40Z",
-              },
-            ],
-          }),
-          { status: 200 },
-        );
+        return Response.json({
+          jobs: [
+            {
+              id: 10,
+              name: "detect-changes",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-20T02:00:00Z",
+              started_at: "2026-12-20T02:00:10Z",
+              completed_at: "2026-12-20T02:00:40Z",
+            },
+            {
+              id: 11,
+              name: "unit-tests",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-20T02:00:40Z",
+              started_at: "2026-12-20T02:10:40Z",
+              completed_at: "2026-12-20T02:12:40Z",
+            },
+          ],
+        });
       }
-      return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+      return Response.json({ jobs: [] });
     },
   });
 
@@ -180,26 +177,28 @@ test("createJobTimingFetcher paginates multi-page /jobs before caching and skips
       if (target.includes("/runs/7001/jobs")) {
         multiPageCalls += 1;
         if (target.includes("&page=2")) {
-          return new Response(JSON.stringify({ total_count: 101, jobs: page2Jobs }), {
-            status: 200,
-          });
+          return Response.json({ total_count: 101, jobs: page2Jobs });
         }
-        return new Response(JSON.stringify({ total_count: 101, jobs: page1Jobs }), {
-          status: 200,
-          headers: {
-            link: '<https://api.github.com/repos/acme/repo/actions/runs/7001/jobs?per_page=100&page=2>; rel="next"',
+        return Response.json(
+          { total_count: 101, jobs: page1Jobs },
+          {
+            headers: {
+              link: '<https://api.github.com/repos/acme/repo/actions/runs/7001/jobs?per_page=100&page=2>; rel="next"',
+            },
           },
-        });
+        );
       }
       if (target.includes("/runs/7002/jobs")) {
-        return new Response(JSON.stringify({ total_count: 350, jobs: page1Jobs }), {
-          status: 200,
-          headers: {
-            link: '<https://api.github.com/repos/acme/repo/actions/runs/7002/jobs?per_page=100&page=2>; rel="next"',
+        return Response.json(
+          { total_count: 350, jobs: page1Jobs },
+          {
+            headers: {
+              link: '<https://api.github.com/repos/acme/repo/actions/runs/7002/jobs?per_page=100&page=2>; rel="next"',
+            },
           },
-        });
+        );
       }
-      return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+      return Response.json({ jobs: [] });
     },
   });
 

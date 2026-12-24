@@ -165,58 +165,50 @@ test("createTelemetryCollector backfills 0ms pr-pipeline artifact spans from rea
     fetchImpl: async (url) => {
       const target = String(url);
       if (target.includes("/actions/artifacts?")) {
-        return new Response(
-          JSON.stringify({
-            artifacts: [
-              {
-                id: 8801,
-                name: "automation-telemetry-pr-pipeline-55-1",
-                expired: false,
-                workflow_run: { id: 4001 },
-              },
-            ],
-          }),
-          { status: 200 },
-        );
+        return Response.json({
+          artifacts: [
+            {
+              id: 8801,
+              name: "automation-telemetry-pr-pipeline-55-1",
+              expired: false,
+              workflow_run: { id: 4001 },
+            },
+          ],
+        });
       }
       if (target.endsWith("/actions/artifacts/8801/zip")) {
         return new Response(Buffer.from(zipBytes), { status: 200 });
       }
       if (target.includes("/actions/runs?per_page=")) {
-        return new Response(
-          JSON.stringify({
-            workflow_runs: [
-              {
-                id: 4001,
-                path: ".github/workflows/review-pull-request.yml",
-                status: "completed",
-                conclusion: "success",
-                created_at: "2026-12-06T11:00:00Z",
-                run_started_at: "2026-12-06T11:00:30Z",
-                updated_at: "2026-12-06T11:02:00Z",
-                pull_requests: [{ number: 55 }],
-              },
-              {
-                id: 4002,
-                path: ".github/workflows/review-pull-request.yml",
-                status: "completed",
-                conclusion: "success",
-                created_at: "2026-12-06T11:05:00Z",
-                run_started_at: "2026-12-06T11:06:00Z",
-                updated_at: "2026-12-06T11:06:00Z",
-                pull_requests: [{ number: 56 }],
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      if (target.includes("/actions/runs?branch=")) {
-        return new Response(JSON.stringify({ workflow_runs: [] }), {
-          status: 200,
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 4001,
+              path: ".github/workflows/review-pull-request.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-06T11:00:00Z",
+              run_started_at: "2026-12-06T11:00:30Z",
+              updated_at: "2026-12-06T11:02:00Z",
+              pull_requests: [{ number: 55 }],
+            },
+            {
+              id: 4002,
+              path: ".github/workflows/review-pull-request.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-06T11:05:00Z",
+              run_started_at: "2026-12-06T11:06:00Z",
+              updated_at: "2026-12-06T11:06:00Z",
+              pull_requests: [{ number: 56 }],
+            },
+          ],
         });
       }
-      return new Response(JSON.stringify([]), { status: 200 });
+      if (target.includes("/actions/runs?branch=")) {
+        return Response.json({ workflow_runs: [] });
+      }
+      return Response.json([]);
     },
   });
 

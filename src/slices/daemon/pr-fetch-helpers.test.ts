@@ -13,40 +13,37 @@ import {
 
 function buildGqlPrPageResponse(isP2: boolean): Response {
   const list = isP2 ? [51, 52] : Array.from({ length: 50 }, (_, i) => i + 1);
-  return new Response(
-    JSON.stringify({
-      data: {
-        repository: {
-          pullRequests: {
-            pageInfo: isP2
-              ? { hasNextPage: false, endCursor: null }
-              : { hasNextPage: true, endCursor: "pr-cursor-2" },
-            nodes: list.map((n) => ({
-              number: n,
-              headRefOid: `sha-${n}`.padEnd(40, "0"),
-              mergeable: "MERGEABLE",
-              reviewDecision: "APPROVED",
-              commits: {
-                nodes: [
-                  {
-                    commit: {
-                      oid: `sha-${n}`.padEnd(40, "0"),
-                      statusCheckRollup: {
-                        state: "SUCCESS",
-                        contexts: { pageInfo: { hasNextPage: false }, nodes: [] },
-                      },
+  return Response.json({
+    data: {
+      repository: {
+        pullRequests: {
+          pageInfo: isP2
+            ? { hasNextPage: false, endCursor: null }
+            : { hasNextPage: true, endCursor: "pr-cursor-2" },
+          nodes: list.map((n) => ({
+            number: n,
+            headRefOid: `sha-${n}`.padEnd(40, "0"),
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            commits: {
+              nodes: [
+                {
+                  commit: {
+                    oid: `sha-${n}`.padEnd(40, "0"),
+                    statusCheckRollup: {
+                      state: "SUCCESS",
+                      contexts: { pageInfo: { hasNextPage: false }, nodes: [] },
                     },
                   },
-                ],
-              },
-              reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
-            })),
-          },
+                },
+              ],
+            },
+            reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+          })),
         },
       },
-    }),
-    { status: 200 },
-  );
+    },
+  });
 }
 
 interface D8SnapshotState {
@@ -74,28 +71,24 @@ function handleD8PullsRoute(target: string, headers: Headers, cycle: number): Re
     return new Response(null, { status: 304, headers: { etag: ifNoneMatch } });
   }
   if (target.includes("&page=2")) {
-    return new Response(JSON.stringify([makeD8Pr(51), makeD8Pr(52)]), {
-      status: 200,
-      headers: { etag: '"pulls-p2"' },
-    });
+    return Response.json([makeD8Pr(51), makeD8Pr(52)], { headers: { etag: '"pulls-p2"' } });
   }
-  return new Response(JSON.stringify(Array.from({ length: 50 }, (_, i) => makeD8Pr(i + 1))), {
-    status: 200,
-    headers: {
-      etag: '"pulls-p1"',
-      link: '<https://api.github.com/repos/acme/big/pulls?state=open&page=2>; rel="next"',
+  return Response.json(
+    Array.from({ length: 50 }, (_, i) => makeD8Pr(i + 1)),
+    {
+      headers: {
+        etag: '"pulls-p1"',
+        link: '<https://api.github.com/repos/acme/big/pulls?state=open&page=2>; rel="next"',
+      },
     },
-  });
+  );
 }
 
 function handleD8IssuesRoute(headers: Headers, cycle: number): Response {
   if (cycle === 2 && headers.get("if-none-match") === '"issues-p1"') {
     return new Response(null, { status: 304, headers: { etag: '"issues-p1"' } });
   }
-  return new Response(JSON.stringify([{ number: 1 }]), {
-    status: 200,
-    headers: { etag: '"issues-p1"' },
-  });
+  return Response.json([{ number: 1 }], { headers: { etag: '"issues-p1"' } });
 }
 
 async function handleD8CheckRunsRoute(target: string, state: D8SnapshotState): Promise<Response> {
@@ -103,12 +96,12 @@ async function handleD8CheckRunsRoute(target: string, state: D8SnapshotState): P
   state.peakActiveChecks = Math.max(state.peakActiveChecks, state.activeChecks);
   await new Promise((r) => setTimeout(r, 5));
   state.activeChecks -= 1;
-  return new Response(
-    JSON.stringify({
+  return Response.json(
+    {
       total_count: 1,
       check_runs: [{ name: "CI", status: "completed", conclusion: "success" }],
-    }),
-    { status: 200, headers: { etag: `"cr-${target}"` } },
+    },
+    { headers: { etag: `"cr-${target}"` } },
   );
 }
 
@@ -122,16 +115,13 @@ function handleD8GraphqlRoute(init: RequestInit | undefined, state: D8SnapshotSt
     return buildGqlPrPageResponse(body.variables?.endCursor === "pr-cursor-2");
   }
   state.graphqlIssueCalls += 1;
-  return new Response(
-    JSON.stringify({
-      data: {
-        repository: {
-          issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
-        },
+  return Response.json({
+    data: {
+      repository: {
+        issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
       },
-    }),
-    { status: 200 },
-  );
+    },
+  });
 }
 
 function buildD8SnapshotClient(state: D8SnapshotState) {
@@ -152,7 +142,7 @@ function buildD8SnapshotClient(state: D8SnapshotState) {
       if (target.endsWith("/graphql")) {
         return handleD8GraphqlRoute(init, state);
       }
-      return new Response(JSON.stringify([]), { status: 200 });
+      return Response.json([]);
     },
   });
 }

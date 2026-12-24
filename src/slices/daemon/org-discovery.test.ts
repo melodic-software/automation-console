@@ -85,8 +85,8 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
             },
           });
         }
-        return new Response(
-          JSON.stringify([
+        return Response.json(
+          [
             {
               name: "alpha",
               owner: { login: "acme" },
@@ -115,9 +115,8 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
               disabled: false,
               default_branch: "main",
             },
-          ]),
+          ],
           {
-            status: 200,
             headers: {
               etag: '"org-v1"',
               "x-ratelimit-limit": "5000",
@@ -127,21 +126,21 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
         );
       }
       if (target.endsWith("/repos/acme/alpha/contents/automation.json")) {
-        return new Response(
-          JSON.stringify({
+        return Response.json(
+          {
             encoding: "base64",
             content: Buffer.from(validConfig, "utf8").toString("base64"),
-          }),
-          { status: 200, headers: { etag: '"alpha-cfg"' } },
+          },
+          { headers: { etag: '"alpha-cfg"' } },
         );
       }
       if (target.endsWith("/repos/acme/beta/contents/automation.json")) {
-        return new Response(
-          JSON.stringify({
+        return Response.json(
+          {
             encoding: "base64",
             content: Buffer.from(divergentConfig, "utf8").toString("base64"),
-          }),
-          { status: 200, headers: { etag: '"beta-cfg"' } },
+          },
+          { headers: { etag: '"beta-cfg"' } },
         );
       }
       return new Response(JSON.stringify({ message: "Not Found" }), {

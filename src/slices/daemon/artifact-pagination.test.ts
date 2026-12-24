@@ -23,10 +23,7 @@ test("negative-caches workflow 404s for 1h, ETag LRU exceeds 512 entries, and ar
         workflow404Fetches += 1;
         return new Response("{}", { status: 404 });
       }
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { etag: `"etag-${target}"` },
-      });
+      return Response.json({ ok: true }, { headers: { etag: `"etag-${target}"` } });
     },
   });
 
@@ -60,45 +57,39 @@ test("negative-caches workflow 404s for 1h, ETag LRU exceeds 512 entries, and ar
       const target = String(url);
       if (target.includes("&page=1")) {
         pagesFetched += 1;
-        return new Response(
-          JSON.stringify({
-            total_count: 300,
-            artifacts: [
-              {
-                id: newestArtifactId,
-                name: `automation-otel-${newestArtifactId}`,
-                expired: false,
-                created_at: "2026-12-20T03:00:00Z",
-              },
-              ...Array.from({ length: 99 }, (_, i) => ({
-                id: 900 - i,
-                name: `automation-otel-${900 - i}`,
-                expired: false,
-                created_at: "2026-12-20T02:00:00Z",
-              })),
-            ],
-          }),
-          { status: 200 },
-        );
+        return Response.json({
+          total_count: 300,
+          artifacts: [
+            {
+              id: newestArtifactId,
+              name: `automation-otel-${newestArtifactId}`,
+              expired: false,
+              created_at: "2026-12-20T03:00:00Z",
+            },
+            ...Array.from({ length: 99 }, (_, i) => ({
+              id: 900 - i,
+              name: `automation-otel-${900 - i}`,
+              expired: false,
+              created_at: "2026-12-20T02:00:00Z",
+            })),
+          ],
+        });
       }
       if (target.includes("&page=2")) {
         pagesFetched += 1;
-        return new Response(
-          JSON.stringify({
-            total_count: 300,
-            artifacts: Array.from({ length: 100 }, (_, i) => ({
-              id: 800 - i,
-              name: `automation-otel-${800 - i}`,
-              expired: false,
-              created_at: "2026-12-20T01:00:00Z",
-            })),
-          }),
-          { status: 200 },
-        );
+        return Response.json({
+          total_count: 300,
+          artifacts: Array.from({ length: 100 }, (_, i) => ({
+            id: 800 - i,
+            name: `automation-otel-${800 - i}`,
+            expired: false,
+            created_at: "2026-12-20T01:00:00Z",
+          })),
+        });
       }
       if (target.includes("&page=3")) {
         pagesFetched += 1;
-        return new Response(JSON.stringify({ total_count: 300, artifacts: [] }), { status: 200 });
+        return Response.json({ total_count: 300, artifacts: [] });
       }
       return new Response(new Uint8Array(), { status: 404 });
     },
@@ -175,10 +166,7 @@ test("artifact pagination drains all pages across multiple cold-limited cycles i
         pagesFetched += 1;
         const page = Number(new URL(target).searchParams.get("page") ?? "1");
         const slice = allArtifacts.slice((page - 1) * 100, page * 100);
-        return new Response(
-          JSON.stringify({ total_count: allArtifacts.length, artifacts: slice }),
-          { status: 200 },
-        );
+        return Response.json({ total_count: allArtifacts.length, artifacts: slice });
       }
       if (target.endsWith("/zip")) {
         return new Response(Buffer.from(zipBytes), { status: 200 });
