@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { buildDashboardViewModel, buildMonitorStylesheet, renderMonitor } from "./index.ts";
+import { issueCount } from "./repos-view.ts";
 
 function makeMinimalSnapshot(overrides: Record<string, unknown> = {}) {
   return {
@@ -163,4 +164,10 @@ test("Wave 3 inspector sheet resolves any PR number and issue-#N target cleanly"
     dossierHtml,
     /id="label-picker-trigger"[^>]*data-item-number="55"[^>]*data-item-kind="issue"/u,
   );
+
+  const carriedGap = [
+    { source: "Issues", reason: "Issue signals carried forward during GitHub API budget reserve" },
+  ];
+  assert.equal(issueCount({ openReadyIssues: 0, gaps: carriedGap } as never), "0 (cached)");
+  assert.equal(issueCount({ openReadyIssues: 3, gaps: carriedGap } as never), "3 (cached)");
 });

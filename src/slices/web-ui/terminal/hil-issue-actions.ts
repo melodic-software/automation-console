@@ -131,23 +131,47 @@ function toRestIssueListItem(item: unknown): GitHubIssueListItem | null {
   });
 }
 
-/** List open/closed GitHub issues for a governed repository via REST `gh api` (`shell: false`). */
+const MAX_ISSUE_LIST_PAGES = 4;
+const ISSUE_LIST_PAGE_SIZE = 100;
+const MAX_ISSUES_RETURNED = 50;
+
+function formatBoundedGhError(op: string, err: unknown): Error {
+  const e = err as { code?: unknown; stderr?: unknown };
+  const code = typeof e?.code === "number" || typeof e?.code === "string" ? String(e.code) : "1";
+  const detail = typeof e?.stderr === "string" ? e.stderr.trim().slice(0, 240) : "";
+  return new Error(
+    detail ? `${op} failed (code ${code}): ${detail}` : `${op} failed (code ${code})`,
+  );
+}
+
+function appendMappedIssues(parsed: readonly unknown[], out: GitHubIssueListItem[]): void {
+  for (const item of parsed) {
+    if (out.length >= MAX_ISSUES_RETURNED) break;
+    const mapped = toRestIssueListItem(item);
+    if (mapped) out.push(mapped);
+  }
+}
+
+/** List open/closed GitHub issues for a governed repository via paginated REST `gh api` (`shell: false`). */
 export async function fetchGitHubIssuesListViaGh(
   repository: string,
   state: "open" | "closed" | "all",
   execImpl: HilExecFileImpl,
 ): Promise<readonly GitHubIssueListItem[]> {
-  const res = await execImpl(
-    "gh",
-    ["api", `repos/${repository}/issues?state=${state}&per_page=50`],
-    { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
-  );
-  const parsed = JSON.parse(res?.stdout ?? "[]") as unknown;
-  if (!Array.isArray(parsed)) return Object.freeze([]);
   const out: GitHubIssueListItem[] = [];
-  for (const item of parsed) {
-    const mapped = toRestIssueListItem(item);
-    if (mapped) out.push(mapped);
+  for (let page = 1; page <= MAX_ISSUE_LIST_PAGES && out.length < MAX_ISSUES_RETURNED; page += 1) {
+    const res = await execImpl(
+      "gh",
+      [
+        "api",
+        `repos/${repository}/issues?state=${state}&per_page=${ISSUE_LIST_PAGE_SIZE}&page=${page}`,
+      ],
+      { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
+    );
+    const parsed = JSON.parse(res?.stdout ?? "[]") as unknown;
+    if (!Array.isArray(parsed) || parsed.length === 0) break;
+    appendMappedIssues(parsed, out);
+    if (parsed.length < ISSUE_LIST_PAGE_SIZE) break;
   }
   return Object.freeze(out);
 }
@@ -175,14 +199,7 @@ export async function executeCreateGitHubIssue(params: {
   try {
     res = await params.execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
   } catch (err) {
-    const e = err as { code?: unknown; stderr?: unknown };
-    const code = typeof e?.code === "number" || typeof e?.code === "string" ? String(e.code) : "1";
-    const detail = typeof e?.stderr === "string" ? e.stderr.trim().slice(0, 240) : "";
-    throw new Error(
-      detail
-        ? `gh issue create failed (code ${code}): ${detail}`
-        : `gh issue create failed (code ${code})`,
-    );
+    throw formatBoundedGhError("gh issue create", err);
   }
   const lines = String(res?.stdout ?? "")
     .split(/\r?\n/u)
@@ -238,11 +255,15 @@ export async function executeJobRerun(params: {
     await params.rerunJob(params);
     return;
   }
-  await params.execImpl(
-    "gh",
-    ["run", "rerun", "--repo", params.repository, "--job", String(params.jobId)],
-    { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
-  );
+  try {
+    await params.execImpl(
+      "gh",
+      ["run", "rerun", "--repo", params.repository, "--job", String(params.jobId)],
+      { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
+    );
+  } catch (err) {
+    throw formatBoundedGhError("gh run rerun", err);
+  }
 }
 
 /** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
@@ -269,17 +290,21 @@ export async function executeAsyncResumeComment(params: {
     await params.postAsyncResume(params);
     return;
   }
-  await params.execImpl(
-    "gh",
-    [
-      params.targetKind === "issue" ? "issue" : "pr",
-      "comment",
-      String(params.targetNumber),
-      "--repo",
-      params.repository,
-      "--body",
-      params.commentBody,
-    ],
-    { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
-  );
+  try {
+    await params.execImpl(
+      "gh",
+      [
+        params.targetKind === "issue" ? "issue" : "pr",
+        "comment",
+        String(params.targetNumber),
+        "--repo",
+        params.repository,
+        "--body",
+        params.commentBody,
+      ],
+      { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
+    );
+  } catch (err) {
+    throw formatBoundedGhError("gh comment", err);
+  }
 }

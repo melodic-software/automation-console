@@ -33,7 +33,10 @@ function configType(c: RepoConventionSummary): string {
 
 export function issueCount(r: RepoFleetStatus): string | number {
   if (r.stale) return `${r.openReadyIssues} (stale)`;
-  if (r.gaps?.some((g) => g.source === "Issues")) {
+  const issueGaps = (r.gaps ?? []).filter((g) => g.source === "Issues");
+  if (issueGaps.length > 0) {
+    const carriedOnly = issueGaps.every((g) => /carried forward.*budget reserve/iu.test(g.reason));
+    if (carriedOnly) return `${r.openReadyIssues} (cached)`;
     return r.openReadyIssues > 0 ? `≥${r.openReadyIssues}` : "Unknown";
   }
   return r.openReadyIssues;

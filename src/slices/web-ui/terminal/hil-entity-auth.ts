@@ -29,7 +29,11 @@ interface ActionAuthContext {
   readonly auditLog: AuditLogger;
 }
 
-function tryRecordAudit(auditLog: AuditLogger, entry: Parameters<AuditLogger["record"]>[0]): void {
+/** Best-effort append to the audit log without throwing on I/O failure. */
+export function tryRecordAudit(
+  auditLog: AuditLogger,
+  entry: Parameters<AuditLogger["record"]>[0],
+): void {
   try {
     auditLog.record(entry);
   } catch {

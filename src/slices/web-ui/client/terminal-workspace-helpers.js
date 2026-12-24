@@ -243,12 +243,18 @@ export function createMountedXterm(stage, fontSize, profile) {
   return { xterm, fit };
 }
 
+/** @type {AbortController | null} */
+let activeModalAbort = null;
+
 /**
  * @param {HTMLElement} content
  * @returns {HTMLDivElement}
  */
 export function openModalShell(content) {
+  activeModalAbort?.abort();
   document.querySelector(".ac-term-modal-backdrop")?.remove();
+  const ac = new AbortController();
+  activeModalAbort = ac;
   const backdrop = mk("div", "ac-term-modal-backdrop");
   const modal = mk("div", "ac-term-modal");
   modal.style.maxWidth = "720px";
@@ -256,24 +262,32 @@ export function openModalShell(content) {
   modal.setAttribute("aria-modal", "true");
   modal.appendChild(content);
   backdrop.appendChild(modal);
-  /** @param {KeyboardEvent} ev */
-  const onKey = (ev) => {
-    if (ev.key === "Escape") close();
+  const origRemove = backdrop.remove.bind(backdrop);
+  backdrop.remove = () => {
+    ac.abort();
+    if (activeModalAbort === ac) activeModalAbort = null;
+    origRemove();
   };
-  const close = () => {
-    document.removeEventListener("keydown", onKey);
-    backdrop.remove();
-  };
-  backdrop.addEventListener("click", (ev) => {
-    if (ev.target === backdrop) close();
-  });
-  document.addEventListener("keydown", onKey);
+  backdrop.addEventListener(
+    "click",
+    (ev) => {
+      if (ev.target === backdrop) backdrop.remove();
+    },
+    { signal: ac.signal },
+  );
+  document.addEventListener(
+    "keydown",
+    (ev) => {
+      if (ev.key === "Escape") backdrop.remove();
+    },
+    { signal: ac.signal },
+  );
   document.body.appendChild(backdrop);
   return backdrop;
 }
 
-/** @param {HTMLElement} root */
-export async function mountInspectorActions(root) {
+/** @param {HTMLElement} root @param {(sessionId: string) => void} [onSessionCreated] */
+export async function mountInspectorActions(root, onSessionCreated) {
   const launchBtn = root.querySelector("[data-launch-terminal]");
   if (!(launchBtn instanceof HTMLElement) || launchBtn.dataset.termBound === "1") return;
   launchBtn.dataset.termBound = "1";
@@ -302,7 +316,9 @@ export async function mountInspectorActions(root) {
           /** @type {{ csrfToken?: string }} */ (s)?.csrfToken || "",
         ),
       )
-      .then(() => {
+      .then((created) => {
+        const sid = /** @type {{ session?: { id?: string } }} */ (created)?.session?.id;
+        if (typeof sid === "string" && sid) onSessionCreated?.(sid);
         const href = repo ? `/?view=sessions&repo=${encodeURIComponent(repo)}` : "/?view=sessions";
         window.dispatchEvent(
           new CustomEvent("ac:navigate", { cancelable: true, detail: { href } }),

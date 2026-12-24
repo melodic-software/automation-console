@@ -22,6 +22,7 @@ import {
   rejectProtectedRerun,
   resolveAuthoritativeJob,
   runAuditedMutation,
+  tryRecordAudit,
 } from "./terminal/hil-entity-auth.ts";
 import {
   buildAsyncResumeComment,
@@ -291,7 +292,7 @@ async function handleCreateIssuePost(ctx: HilEntityRouteContext): Promise<void> 
   }
   const disallowed = findDisallowedIssueLabel(ctx, repository, labels);
   if (disallowed !== null) {
-    ctx.auditLog.record({
+    tryRecordAudit(ctx.auditLog, {
       action: "hil.create-issue",
       outcome: "denied",
       repository,

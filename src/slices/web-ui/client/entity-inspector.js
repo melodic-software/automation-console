@@ -7,6 +7,14 @@ import {
 } from "./entity-issue-modals.js";
 import { apiJson, errMsg, mk, mkBtn, mkSel } from "./terminal-workspace-helpers.js";
 
+/** @type {Map<string, Set<string>>} */
+const hydratedEntityLabels = new Map();
+
+/** @param {string} repo @param {string} kind @param {number} num */
+function entityCacheKey(repo, kind, num) {
+  return `${repo}#${kind === "issue" ? "issue" : "pr"}:${num}`;
+}
+
 /** @param {readonly any[]} labels */
 function syncInspectorLabelStrip(labels) {
   const strip = document.getElementById("inspector-label-strip");
@@ -16,7 +24,10 @@ function syncInspectorLabelStrip(labels) {
     strip.appendChild(mk("span", "muted", "No labels applied."));
     return;
   }
-  for (const l of labels) strip.appendChild(mk("span", "badge badge-neutral", l.name));
+  for (const l of labels) {
+    const name = typeof l === "string" ? l : String(l?.name ?? "");
+    if (name) strip.appendChild(mk("span", "badge badge-neutral", name));
+  }
 }
 
 /** @param {readonly any[]} checks */
@@ -96,12 +107,39 @@ async function hydrateLiveEntity(root) {
     const res = /** @type {{ entity?: any }} */ (
       await apiJson(`/api/entity/${kind}?repo=${encodeURIComponent(repo)}&number=${num}`)
     );
-    if (res?.entity && root.isConnected) renderLiveEntityContent(root, res.entity);
+    if (res?.entity) {
+      const names = new Set(
+        (Array.isArray(res.entity.labels) ? res.entity.labels : [])
+          .map((/** @type {any} */ l) => String(l?.name ?? "").trim())
+          .filter(Boolean),
+      );
+      hydratedEntityLabels.set(entityCacheKey(repo, kind, num), names);
+      if (root.isConnected) renderLiveEntityContent(root, res.entity);
+    }
   } catch (e) {
     if (root.isConnected) {
       root.replaceChildren(mk("p", "muted", `Live details unavailable: ${errMsg(e)}`));
     }
   }
+}
+
+/** @param {string} repo @param {"issue" | "pull_request"} kind @param {number} num */
+async function ensureActiveEntityLabels(repo, kind, num) {
+  const shortKind = kind === "issue" ? "issue" : "pr";
+  const key = entityCacheKey(repo, shortKind, num);
+  const existing = hydratedEntityLabels.get(key);
+  if (existing) return existing;
+  const res = /** @type {{ entity?: { labels?: readonly { name?: string }[] } }} */ (
+    await apiJson(`/api/entity/${shortKind}?repo=${encodeURIComponent(repo)}&number=${num}`)
+  );
+  const names = new Set(
+    (Array.isArray(res?.entity?.labels) ? res.entity.labels : [])
+      .map((l) => String(l?.name ?? "").trim())
+      .filter(Boolean),
+  );
+  hydratedEntityLabels.set(key, names);
+  syncInspectorLabelStrip(Array.from(names));
+  return names;
 }
 
 /** @param {HTMLElement} trigger */
@@ -122,12 +160,11 @@ async function toggleLabelPicker(trigger) {
   panel.hidden = false;
   panel.replaceChildren(mk("p", "muted", "Loading repository labels…"));
   try {
-    const { csrf, allowedLabelsByRepo } = await ensureEntitySession();
-    const inv = await getRepoInventory(repo).catch(() => ({ labels: [] }));
-    const strip = document.getElementById("inspector-label-strip");
-    const activeSet = new Set(
-      Array.from(strip?.querySelectorAll(".badge") ?? []).map((b) => (b.textContent ?? "").trim()),
-    );
+    const [{ csrf, allowedLabelsByRepo }, activeSet, inv] = await Promise.all([
+      ensureEntitySession(),
+      ensureActiveEntityLabels(repo, kind, num),
+      getRepoInventory(repo).catch(() => ({ labels: [] })),
+    ]);
     const wrap = mk("div", "chip-group");
     const invByName = new Map(
       (Array.isArray(inv?.labels) ? inv.labels : []).map((/** @type {any} */ l) => [l.name, l]),
@@ -158,11 +195,7 @@ async function toggleLabelPicker(trigger) {
             chip.setAttribute("aria-pressed", String(!pressed));
             if (pressed) activeSet.delete(l.name);
             else activeSet.add(l.name);
-            if (strip) {
-              strip.replaceChildren(
-                ...Array.from(activeSet).map((name) => mk("span", "badge badge-neutral", name)),
-              );
-            }
+            syncInspectorLabelStrip(Array.from(activeSet));
             showEntityToast(`${pressed ? "Removed" : "Applied"} label "${l.name}".`, "ok");
           })
           .catch((err) => showEntityToast(`Label update failed: ${errMsg(err)}`, "danger"))
@@ -188,9 +221,15 @@ function populateExtraWorkflowInputs(wf, entityKey, num, wrap, extraInputs) {
   for (const inp of declared) {
     const name = String(inp?.name ?? "");
     if (!name || !inp?.required || (num > 0 && name === entityKey)) continue;
+    const defVal =
+      typeof inp.defaultValue === "string"
+        ? inp.defaultValue
+        : typeof inp.default === "string"
+          ? inp.default
+          : "";
     const field = Object.assign(mk("input"), {
       required: true,
-      value: typeof inp.default === "string" ? inp.default : "",
+      value: defVal,
       placeholder: `${name} (required)`,
     });
     extraInputs.set(name, field);

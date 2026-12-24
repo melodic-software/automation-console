@@ -170,32 +170,42 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
   const seenCalls: { file: string; args: readonly string[] }[] = [];
   const items = await fetchGitHubIssuesListViaGh("acme/web", "open", async (file, args) => {
     seenCalls.push({ file, args });
+    if (args[1]?.endsWith("&page=1")) {
+      const prs = Array.from({ length: 100 }, (_, i) => ({
+        number: i + 1,
+        title: `PR #${i + 1}`,
+        state: "open",
+        pull_request: { url: `https://api.github.com/repos/acme/web/pulls/${i + 1}` },
+      }));
+      return { stdout: JSON.stringify(prs), stderr: "" };
+    }
     return {
       stdout: JSON.stringify([
         {
-          number: 11,
-          title: "Real issue",
+          number: 110,
+          title: "Real issue on page 2",
           state: "open",
-          html_url: "https://github.com/acme/web/issues/11",
+          html_url: "https://github.com/acme/web/issues/110",
           user: { login: "alice" },
           updated_at: "2026-12-24T08:00:00Z",
           comments: 4,
           labels: [{ name: "needs-research" }],
-        },
-        {
-          number: 12,
-          title: "A pull request returned by REST issues endpoint",
-          state: "open",
-          pull_request: { url: "https://api.github.com/repos/acme/web/pulls/12" },
         },
       ]),
       stderr: "",
     };
   });
   assert.equal(seenCalls[0]?.file, "gh");
-  assert.deepEqual(seenCalls[0]?.args, ["api", "repos/acme/web/issues?state=open&per_page=50"]);
+  assert.deepEqual(seenCalls[0]?.args, [
+    "api",
+    "repos/acme/web/issues?state=open&per_page=100&page=1",
+  ]);
+  assert.deepEqual(seenCalls[1]?.args, [
+    "api",
+    "repos/acme/web/issues?state=open&per_page=100&page=2",
+  ]);
   assert.equal(items.length, 1);
-  assert.equal(items[0]?.number, 11);
+  assert.equal(items[0]?.number, 110);
   assert.equal(items[0]?.commentCount, 4);
 
   const created = await executeCreateGitHubIssue({
@@ -209,7 +219,7 @@ test("Wave 3 production gh helpers: list filtering, issue creation argv/error sc
     },
   });
   assert.equal(created.number, 91);
-  assert.deepEqual(seenCalls[1]?.args, [
+  assert.deepEqual(seenCalls[2]?.args, [
     "issue",
     "create",
     "--repo",

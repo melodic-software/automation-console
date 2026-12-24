@@ -98,7 +98,12 @@ export async function openNewIssueModal(preferredRepo = "") {
     );
     return;
   }
-  const repoSel = mkSel(repoOptions.map((r) => [r, r]));
+  const unallowedPref = Boolean(preferredRepo && !repoOptions.includes(preferredRepo));
+  const selectOpts = unallowedPref
+    ? [["", "Select an enabled repository…"], ...repoOptions.map((r) => [r, r])]
+    : repoOptions.map((r) => [r, r]);
+  const repoSel = mkSel(/** @type {[string, string][]} */ (selectOpts));
+  repoSel.required = true;
   if (preferredRepo && repoOptions.includes(preferredRepo)) repoSel.value = preferredRepo;
   const titleIn = Object.assign(mk("input"), {
     required: true,
@@ -118,6 +123,10 @@ export async function openNewIssueModal(preferredRepo = "") {
     const seq = ++labelLoadSeq;
     const reqRepo = repoSel.value;
     chosenLabels.clear();
+    if (!reqRepo) {
+      labelBox.replaceChildren(mk("span", "muted", "Choose an enabled repository first."));
+      return;
+    }
     labelBox.replaceChildren(mk("span", "muted", "Loading labels…"));
     try {
       const inv = await getRepoInventory(reqRepo).catch(() => ({ labels: [] }));
@@ -155,9 +164,23 @@ export async function openNewIssueModal(preferredRepo = "") {
   const lLabels = mk("div", "stack-sm");
   lLabels.append(mk("span", "insp-label", "Labels (click to toggle)"), labelBox);
 
-  form.append(mk("h3", "", "Create new GitHub issue"), lRepo, lTitle, lBody, lLabels, actions);
+  form.append(mk("h3", "", "Create new GitHub issue"));
+  if (unallowedPref) {
+    form.append(
+      mk(
+        "p",
+        "muted",
+        `"${preferredRepo}" is not enabled for HIL actions. Select an enabled repository below.`,
+      ),
+    );
+  }
+  form.append(lRepo, lTitle, lBody, lLabels, actions);
   form.onsubmit = (ev) => {
     ev.preventDefault();
+    if (!repoSel.value) {
+      showInlineError(form, "Select an enabled repository before creating an issue.");
+      return;
+    }
     submitBtn.disabled = true;
     void apiJson(
       "/api/hil/issue",
@@ -227,6 +250,16 @@ function renderIssueListRow(repo, iss, backdrop) {
   return row;
 }
 
+/** @param {HTMLElement} list @param {string} repo @param {string} state @param {readonly any[]} issues @param {HTMLElement} backdrop */
+function renderBrowseIssuesList(list, repo, state, issues, backdrop) {
+  list.replaceChildren();
+  if (issues.length === 0) {
+    list.appendChild(mk("p", "muted", `No ${state} issues in ${repo}.`));
+    return;
+  }
+  for (const iss of issues) list.appendChild(renderIssueListRow(repo, iss, backdrop));
+}
+
 /** @param {string} preferredRepo */
 export async function openBrowseIssuesModal(preferredRepo = "") {
   const { repos } = await ensureEntitySession();
@@ -253,7 +286,11 @@ export async function openBrowseIssuesModal(preferredRepo = "") {
     mk("h3", "", "Browse repository issues"),
     mkBtn("Close", "btn btn-ghost btn-sm", () => backdrop.remove()),
   );
-  const repoSel = mkSel(allRepos.map((r) => [r, r]));
+  const unallowedPref = Boolean(preferredRepo && !allRepos.includes(preferredRepo));
+  const selectOpts = unallowedPref
+    ? [["", "Select an enabled repository…"], ...allRepos.map((r) => [r, r])]
+    : allRepos.map((r) => [r, r]);
+  const repoSel = mkSel(/** @type {[string, string][]} */ (selectOpts));
   if (preferredRepo && allRepos.includes(preferredRepo)) repoSel.value = preferredRepo;
   const stateSel = mkSel([
     ["open", "Open"],
@@ -268,11 +305,18 @@ export async function openBrowseIssuesModal(preferredRepo = "") {
   controls.append(repoSel, stateSel, newBtn);
   const list = mk("div", "ac-activity-list");
   let loadSeq = 0;
+  const emptyPrompt = unallowedPref
+    ? `"${preferredRepo}" is not enabled for HIL reads. Select an enabled repository above.`
+    : "Select a repository above.";
 
   const load = async () => {
     const seq = ++loadSeq;
     const reqRepo = repoSel.value;
     const reqState = stateSel.value;
+    if (!reqRepo) {
+      list.replaceChildren(mk("p", "muted", emptyPrompt));
+      return;
+    }
     list.replaceChildren(mk("p", "muted", "Loading issues…"));
     try {
       const res = /** @type {{ issues?: any[] }} */ (
@@ -281,13 +325,13 @@ export async function openBrowseIssuesModal(preferredRepo = "") {
         )
       );
       if (seq !== loadSeq || !list.isConnected) return;
-      const issues = Array.isArray(res?.issues) ? res.issues : [];
-      list.replaceChildren();
-      if (issues.length === 0) {
-        list.appendChild(mk("p", "muted", `No ${reqState} issues in ${reqRepo}.`));
-        return;
-      }
-      for (const iss of issues) list.appendChild(renderIssueListRow(reqRepo, iss, backdrop));
+      renderBrowseIssuesList(
+        list,
+        reqRepo,
+        reqState,
+        Array.isArray(res?.issues) ? res.issues : [],
+        backdrop,
+      );
     } catch (e) {
       if (seq === loadSeq && list.isConnected) {
         list.replaceChildren(mk("p", "ac-term-error", errMsg(e)));

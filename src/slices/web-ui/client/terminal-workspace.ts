@@ -25,7 +25,7 @@ interface XtermLike {
   attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void;
   dispose(): void;
 }
-interface SessionRec {
+type SessionRec = {
   readonly id: string;
   readonly title: string;
   readonly state: string;
@@ -33,21 +33,21 @@ interface SessionRec {
   readonly itemId?: string;
   readonly itemUrl?: string;
   readonly lastErrorOutput?: string;
-}
-interface ProfileData {
+};
+type ProfileData = {
   readonly fontSizePx?: number;
   readonly drawBoldTextInBrightColors?: boolean;
   readonly theme?: Record<string, string>;
   readonly fonts?: Record<string, string | null | undefined>;
-}
-interface WsMsg {
+};
+type WsMsg = {
   readonly type?: string;
   readonly data?: string;
   readonly message?: string;
   readonly lastErrorOutput?: string;
   readonly state?: string;
   readonly exitCode?: number | null;
-}
+};
 
 const ZOOM_KEY = "ac_term_font_offset";
 
@@ -91,9 +91,8 @@ function createWorkspaceController() {
     resizeObs = ws = term = fitAddon = null;
   };
   const clearDetached = () => {
-    bannerText = "";
+    bannerText = detachedReason = "";
     detachedId = null;
-    detachedReason = "";
   };
   const detachIfDisconnected = () => {
     if (!hostRoot || hostRoot.isConnected) return;
@@ -229,19 +228,15 @@ function createWorkspaceController() {
     const pop = openPopover(anchor, []);
     for (const s of historyItems) {
       const row = mk("div", "ac-term-history-row");
-      row.appendChild(mk("span", "", `${s.title} (${s.state})`));
       const isRun = s.state === "running";
-      const label = isRun ? "Select" : "Resume";
-      row.appendChild(
-        mkBtn(label, "btn btn-ghost btn-sm", () => {
+      row.append(
+        mk("span", "", `${s.title} (${s.state})`),
+        mkBtn(isRun ? "Select" : "Resume", "btn btn-ghost btn-sm", () => {
           activeId = s.id;
           clearDetached();
           pop.remove();
-          if (isRun) {
-            if (hostRoot?.isConnected) render(hostRoot);
-          } else {
-            postReload(`/api/sessions/${encodeURIComponent(s.id)}/resume`, {});
-          }
+          if (isRun && hostRoot?.isConnected) render(hostRoot);
+          else if (!isRun) postReload(`/api/sessions/${encodeURIComponent(s.id)}/resume`, {});
         }),
       );
       pop.appendChild(row);
@@ -300,10 +295,8 @@ function createWorkspaceController() {
       return;
     }
     detach();
-    if (!active) {
-      stage.appendChild(mk("p", "ac-term-empty", "No active terminal sessions."));
-      return;
-    }
+    if (!active)
+      return void stage.appendChild(mk("p", "ac-term-empty", "No active terminal sessions."));
     if (active.state === "running" && detachedId === active.id) {
       stage.append(
         mk("p", "ac-term-detached-note", detachedReason || "Detached by another tab"),
@@ -375,7 +368,15 @@ function createWorkspaceController() {
       root.replaceChildren(mk("p", "terminal-disabled-note", errMsg(e)));
     }
   };
-  return { mountSessions, mountInspectorActions, detachIfDisconnected };
+  const selectSession = (sid: string) => {
+    activeId = sid;
+    clearDetached();
+  };
+  return {
+    mountSessions,
+    mountInspectorActions: (el: HTMLElement) => mountInspectorActions(el, selectSession),
+    detachIfDisconnected,
+  };
 }
 
 /** Initialize and auto-mount the terminal workspace and inspector actions on SPA fragment swaps. */
@@ -388,10 +389,9 @@ export function initTerminalWorkspace(): void {
       ["inspector-actions-root", ctrl.mountInspectorActions],
     ] as const) {
       const el = document.getElementById(id);
-      if (el && el.dataset.mounted !== "1") {
-        el.dataset.mounted = "1";
-        void fn(el);
-      }
+      if (!el || el.dataset.mounted === "1") continue;
+      el.dataset.mounted = "1";
+      void fn(el);
     }
   };
   mount();
