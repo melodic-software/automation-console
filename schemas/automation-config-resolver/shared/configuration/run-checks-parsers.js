@@ -7,6 +7,12 @@ const MODE_SPEC = {
     notAFix: DEFAULT_THEN_APPLIES,
 };
 const readMode = (value, path, rejections) => readEnumValue(value, path, MODE_SPEC, rejections);
+const LINE_CAP_MODE_SPEC = {
+    allowed: ["auto", "enforcing"],
+    label: "line cap mode",
+    notAFix: "turning maxFileLines off, because the line cap blocks in every repository",
+};
+const readLineCapMode = (value, path, rejections) => readEnumValue(value, path, LINE_CAP_MODE_SPEC, rejections);
 const readString = readWhen((value) => typeof value === "string", "Expected string", "invalid-string");
 const readStringOrArray = readWhen((value) => typeof value === "string" ||
     (Array.isArray(value) && value.every(isNonBlankString) && new Set(value).size === value.length), "Expected string or array of distinct non-empty strings", "invalid-string-or-array");
@@ -66,7 +72,7 @@ const RUN_CHECKS_READERS = {
     hadolint: readToolSwitch,
     yamllint: readToolSwitch,
     tombi: readToolSwitch,
-    maxFileLinesMode: readMode,
+    maxFileLinesMode: readLineCapMode,
     policyRatchetsMode: readMode,
     osvScannerMode: readMode,
     biomeMode: readMode,
