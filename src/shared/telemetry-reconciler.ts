@@ -11,8 +11,6 @@ import {
   readSpanKey,
 } from "./telemetry-reconciler-merge.ts";
 
-export { enrichOutcomeFromSpan };
-
 function isRunLaneEligible(
   ev: Record<string, unknown>,
   span: OtlpSpanOutcomeCandidate,

@@ -2,26 +2,13 @@ import type {
   ChangeRef,
   DeepLink,
   DiscloseLimitsConfig,
-  HumanActionRequired,
   LifecycleEvent,
-  LifecycleEventStatus,
-  LifecycleEventType,
-  RunRef,
   WorkItemRef,
 } from "../../shared/contracts/index.ts";
 
 export type DeepLinkRef = DeepLink;
 
-export type {
-  ChangeRef,
-  DiscloseLimitsConfig,
-  HumanActionRequired,
-  LifecycleEvent,
-  LifecycleEventStatus,
-  LifecycleEventType,
-  RunRef,
-  WorkItemRef,
-};
+export type { ChangeRef, DiscloseLimitsConfig, LifecycleEvent, WorkItemRef };
 
 export interface SseEventEnvelope {
   readonly id: string;
