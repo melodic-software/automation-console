@@ -9,6 +9,7 @@ import type {
   TerminalSessionPort,
   TerminalSessionSummary,
 } from "../terminal-shared.ts";
+import { isPlainObject } from "../terminal-shared.ts";
 import type { HarnessRegistry } from "./harnesses.ts";
 import { capturePaneErrorTail, capturePaneText, type TmuxExecImpl } from "./tmux-runner.ts";
 import type { LiveTmuxPaneInfo } from "./tmux-session-panes.ts";
@@ -60,12 +61,7 @@ export interface TmuxSessionStore extends TerminalSessionPort {
     readonly message?: string;
   } | null;
   readonly deleteSession: (id: string) => boolean;
-  readonly cleanupSessions: (opts?: {
-    readonly mode?: string | undefined;
-    readonly olderThanDays?: number | undefined;
-    readonly olderThanIso?: string | undefined;
-    readonly includeArchived?: boolean | undefined;
-  }) => {
+  readonly cleanupSessions: (opts?: CleanupManagedSessionsInput) => {
     readonly mode: string;
     readonly affected: number;
     readonly hostId: string;
@@ -73,12 +69,6 @@ export interface TmuxSessionStore extends TerminalSessionPort {
     readonly activeCount: number;
     readonly parkedRunningCount: number;
     readonly resumableCount: number;
-  };
-  readonly getSocketHealth: () => {
-    readonly hostId: string;
-    readonly socketName: string;
-    readonly tmuxReachable: boolean;
-    readonly livePaneCount: number;
   };
 }
 
@@ -123,6 +113,14 @@ export interface ManagedTerminalSession {
   readonly attachedClients: number;
   readonly livePane: boolean;
   readonly spawnArgv?: readonly string[] | undefined;
+}
+
+/** Selection of finished or old sessions for a cleanup pass. */
+export interface CleanupManagedSessionsInput {
+  readonly mode?: string | undefined;
+  readonly olderThanDays?: number | undefined;
+  readonly olderThanIso?: string | undefined;
+  readonly includeArchived?: boolean | undefined;
 }
 
 /** Input payload for spawning a new managed terminal session via HTTP API. */
@@ -191,6 +189,18 @@ export function sanitizeSessionUrl(value: unknown, maxLen = 300): string {
   } catch {
     return "";
   }
+}
+
+/** Scrub secrets from every free-text field of a session before it is stored or sent. */
+export function scrubSessionText(session: ManagedTerminalSession): ManagedTerminalSession {
+  return {
+    ...session,
+    title: scrubSecretText(session.title),
+    notes: scrubSecretText(session.notes),
+    initialPrompt: scrubSecretText(session.initialPrompt),
+    lastSnapshot: scrubSecretText(session.lastSnapshot),
+    lastErrorOutput: scrubSecretText(session.lastErrorOutput),
+  };
 }
 
 const ALLOWED_UI_CATEGORIES = new Set(["item", "planning", "playbook", "general"]);
@@ -279,10 +289,7 @@ export function hydrateStoredSession(
   localHostId: string,
 ): ManagedTerminalSession {
   const env = raw.environment === "windows" ? "windows" : "wsl";
-  const opts =
-    raw.options && typeof raw.options === "object" && !Array.isArray(raw.options)
-      ? (raw.options as Record<string, string | boolean>)
-      : {};
+  const opts = isPlainObject(raw.options) ? (raw.options as Record<string, string | boolean>) : {};
   return {
     id: sanitizeSessionStr(raw.id, 64),
     tmuxName: sanitizeSessionStr(raw.tmuxName, 64),

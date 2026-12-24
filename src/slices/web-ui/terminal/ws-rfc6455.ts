@@ -200,6 +200,12 @@ export function acceptWebSocketUpgrade(
     for (const fn of messageListeners) fn(text);
   }
 
+  function resetFragments(): void {
+    fragOpcode = null;
+    fragChunks = [];
+    fragBytes = 0;
+  }
+
   function handleContinuation(frame: Extract<FrameParseOutcome, { readonly kind: "frame" }>): void {
     if (fragOpcode === null) {
       close(1002, "Unexpected continuation frame");
@@ -207,9 +213,7 @@ export function acceptWebSocketUpgrade(
     }
     fragBytes += frame.payload.length;
     if (fragBytes > MAX_FRAME_BYTES || fragChunks.length >= MAX_FRAGMENTS) {
-      fragOpcode = null;
-      fragChunks = [];
-      fragBytes = 0;
+      resetFragments();
       close(1009, "Fragmented message too large");
       return;
     }
@@ -217,9 +221,7 @@ export function acceptWebSocketUpgrade(
     if (!frame.fin) return;
     const op = fragOpcode;
     const full = Buffer.concat(fragChunks);
-    fragOpcode = null;
-    fragChunks = [];
-    fragBytes = 0;
+    resetFragments();
     dispatchDataFrame(op, full);
   }
 
@@ -306,11 +308,14 @@ export function createPtyOutputCoalescer(
   let bytes = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
+  function clearTimer(): void {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+  }
+
   function flush(): void {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    clearTimer();
     if (!buf) return;
     const out = buf;
     buf = "";
@@ -332,10 +337,7 @@ export function createPtyOutputCoalescer(
   }
 
   function dispose(): void {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    clearTimer();
     buf = "";
     bytes = 0;
   }

@@ -6,7 +6,7 @@ import { resolveConsoleSwitches } from "../../shared/config-switches.ts";
 import { isPlainObject } from "../../shared/guards.ts";
 import type { createRequestResponder } from "./http-errors.ts";
 import { isSameOriginRequest, readBoundedBody } from "./loopback-security.ts";
-import { REDACTED_VALUE, scrubSecrets } from "./secret-scrub.ts";
+import { isSensitiveKey, REDACTED_VALUE, scrubSecrets } from "./secret-scrub.ts";
 
 /** Supported OTLP/HTTP JSON ingest signal paths. */
 export type OtlpIngestSignal = "traces" | "logs";
@@ -40,6 +40,16 @@ const MAX_ATTR_WALK_DEPTH = 24;
 const OTLP_PATH_SIGNAL: Readonly<Record<string, OtlpIngestSignal>> = Object.freeze({
   "/v1/traces": "traces",
   "/v1/logs": "logs",
+});
+
+const OTLP_SIGNAL_SHAPE: Readonly<
+  Record<
+    OtlpIngestSignal,
+    { readonly resourceKey: string; readonly scopeKey: string; readonly itemKey: string }
+  >
+> = Object.freeze({
+  traces: { resourceKey: "resourceSpans", scopeKey: "scopeSpans", itemKey: "spans" },
+  logs: { resourceKey: "resourceLogs", scopeKey: "scopeLogs", itemKey: "logRecords" },
 });
 
 type Responder = ReturnType<typeof createRequestResponder>;
@@ -81,14 +91,9 @@ function isJsonContentType(contentType: string | string[] | undefined): boolean 
   return media === "application/json";
 }
 
-function isSensitiveAttributeKey(key: string): boolean {
-  const probed = scrubSecrets({ [key]: "probe" }) as Record<string, unknown>;
-  return probed[key] === REDACTED_VALUE || probed[REDACTED_VALUE] === REDACTED_VALUE;
-}
-
 function redactOtlpAttributeEntry(entry: unknown, depth: number): unknown {
   if (!isPlainObject(entry)) return redactOtlpAttributesNode(entry, depth + 1);
-  if (typeof entry.key === "string" && isSensitiveAttributeKey(entry.key)) {
+  if (typeof entry.key === "string" && isSensitiveKey(entry.key)) {
     return { key: entry.key, value: { stringValue: REDACTED_VALUE } };
   }
   return redactOtlpAttributesNode(entry, depth + 1);
@@ -136,14 +141,9 @@ function countOtlpRecords(
   payload: Record<string, unknown>,
   signal: OtlpIngestSignal,
 ): number | null {
-  if (signal === "traces") {
-    return Array.isArray(payload.resourceSpans)
-      ? countNestedOtlpItems(payload.resourceSpans, "scopeSpans", "spans")
-      : null;
-  }
-  return Array.isArray(payload.resourceLogs)
-    ? countNestedOtlpItems(payload.resourceLogs, "scopeLogs", "logRecords")
-    : null;
+  const { resourceKey, scopeKey, itemKey } = OTLP_SIGNAL_SHAPE[signal];
+  const resources = payload[resourceKey];
+  return Array.isArray(resources) ? countNestedOtlpItems(resources, scopeKey, itemKey) : null;
 }
 
 function appendBoundedSpoolLine(spoolPath: string, line: string, maxSpoolBytes: number): void {
@@ -231,11 +231,10 @@ export async function handleOtlpIngestPost(ctx: HandleOtlpIngestContext): Promis
 
   const recordCount = countOtlpRecords(parsed, signal);
   if (recordCount === null) {
-    const expectedKey = signal === "traces" ? "resourceSpans" : "resourceLogs";
     responder.sendError(
       400,
       "BAD_REQUEST",
-      `OTLP ${signal} payload requires "${expectedKey}" array`,
+      `OTLP ${signal} payload requires "${OTLP_SIGNAL_SHAPE[signal].resourceKey}" array`,
     );
     return;
   }

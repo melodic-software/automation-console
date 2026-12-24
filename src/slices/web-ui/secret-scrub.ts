@@ -77,7 +77,7 @@ function normalizeKeyName(key: string): string {
     .replace(/[^a-z0-9]/gu, "");
 }
 
-function isSensitiveKey(key: string): boolean {
+export function isSensitiveKey(key: string): boolean {
   const norm = normalizeKeyName(key);
   return (
     EXACT_SENSITIVE_KEYS.has(norm) || SENSITIVE_KEY_SUFFIXES.some((suffix) => norm.endsWith(suffix))

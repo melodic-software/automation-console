@@ -1,6 +1,6 @@
 import type { HilExecFileImpl } from "../hil-validators.ts";
 import { type NormalizedInventoryLabel, normalizeInventoryLabel } from "../hil-workflow-schema.ts";
-import { isPlainObject } from "../terminal-shared.ts";
+import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
 
 const GH_ISSUE_TIMEOUT_MS = 15_000;
 const CONTROL_OR_COMMA_RE = /[\p{Cc},]/u;
@@ -165,6 +165,23 @@ function formatBoundedGhError(op: string, err: unknown, nonIdempotent = false): 
   );
 }
 
+async function runBoundedGh(
+  execImpl: HilExecFileImpl,
+  args: readonly string[],
+  op: string,
+  nonIdempotent = false,
+): ReturnType<HilExecFileImpl> {
+  try {
+    return await execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
+  } catch (err) {
+    throw formatBoundedGhError(op, err, nonIdempotent);
+  }
+}
+
+interface GraphqlIssuesResponse {
+  readonly data?: { readonly repository?: { readonly issues?: { readonly nodes?: unknown } } };
+}
+
 export async function fetchGitHubIssuesListViaGh(
   repository: string,
   state: "open" | "closed" | "all",
@@ -185,21 +202,12 @@ export async function fetchGitHubIssuesListViaGh(
   const gqlStates =
     state === "open" ? ["OPEN"] : state === "closed" ? ["CLOSED"] : ["OPEN", "CLOSED"];
   for (const s of gqlStates) args.push("-f", `states[]=${s}`);
-  let res: Awaited<ReturnType<HilExecFileImpl>>;
-  try {
-    res = await execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
-  } catch (err) {
-    throw formatBoundedGhError("gh issue list", err);
-  }
-  let parsed: { data?: { repository?: { issues?: { nodes?: unknown[] } } } };
-  try {
-    parsed = JSON.parse(res?.stdout ?? "{}") as {
-      data?: { repository?: { issues?: { nodes?: unknown[] } } };
-    };
-  } catch {
+  const res = await runBoundedGh(execImpl, args, "gh issue list");
+  const parsed = tryParseJson(res?.stdout ?? "{}");
+  if (!parsed.ok) {
     throw new Error("gh api graphql returned invalid JSON while listing repository issues");
   }
-  const nodes = parsed?.data?.repository?.issues?.nodes;
+  const nodes = (parsed.value as GraphqlIssuesResponse | null)?.data?.repository?.issues?.nodes;
   if (!Array.isArray(nodes)) return Object.freeze([]);
   const out: GitHubIssueListItem[] = [];
   for (const node of nodes) {
@@ -228,12 +236,7 @@ export async function executeCreateGitHubIssue(params: {
     params.body,
   ];
   for (const label of params.labels) args.push("--label", label);
-  let res: Awaited<ReturnType<HilExecFileImpl>>;
-  try {
-    res = await params.execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
-  } catch (err) {
-    throw formatBoundedGhError("gh issue create", err, true);
-  }
+  const res = await runBoundedGh(params.execImpl, args, "gh issue create", true);
   const lines = String(res?.stdout ?? "")
     .split(/\r?\n/u)
     .map((l) => l.trim())
@@ -268,76 +271,65 @@ export function buildAsyncResumeComment(params: {
   return `<!-- async-hil-resume:v1 ${envelope} -->\n\nHuman decision: **${params.decision}**${note ? `\n\n${note}` : ""}`;
 }
 
-/** Execute a verified non-deploy job rerun via client adapter or `gh run rerun`. */
-export async function executeJobRerun(params: {
-  readonly rerunJob?:
-    | ((p: {
-        readonly repository: string;
-        readonly jobId: number;
-        readonly runId?: number | undefined;
-        readonly jobName: string;
-      }) => Promise<void>)
-    | undefined;
-  readonly execImpl: HilExecFileImpl;
+/** A verified GitHub Actions job to rerun. */
+export interface JobRerunRequest {
   readonly repository: string;
   readonly jobId: number;
   readonly runId?: number | undefined;
   readonly jobName: string;
-}): Promise<void> {
-  if (params.rerunJob) {
-    await params.rerunJob(params);
-    return;
-  }
-  try {
-    await params.execImpl(
-      "gh",
-      ["run", "rerun", "--repo", params.repository, "--job", String(params.jobId)],
-      { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
-    );
-  } catch (err) {
-    throw formatBoundedGhError("gh run rerun", err);
-  }
 }
 
-/** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
-export async function executeAsyncResumeComment(params: {
-  readonly postAsyncResume?:
-    | ((p: {
-        readonly repository: string;
-        readonly targetKind: "issue" | "pull_request";
-        readonly targetNumber: number;
-        readonly decision: string;
-        readonly commentBody: string;
-        readonly checkpointId?: string | undefined;
-      }) => Promise<void>)
-    | undefined;
-  readonly execImpl: HilExecFileImpl;
+/** An Async HIL resume comment to post on an issue or pull request. */
+export interface AsyncResumeRequest {
   readonly repository: string;
   readonly targetKind: "issue" | "pull_request";
   readonly targetNumber: number;
   readonly decision: string;
   readonly commentBody: string;
   readonly checkpointId?: string | undefined;
-}): Promise<void> {
+}
+
+/** Execute a verified non-deploy job rerun via client adapter or `gh run rerun`. */
+export async function executeJobRerun(
+  params: JobRerunRequest & {
+    readonly rerunJob?: ((request: JobRerunRequest) => Promise<void>) | undefined;
+    readonly execImpl: HilExecFileImpl;
+  },
+): Promise<void> {
+  if (params.rerunJob) {
+    await params.rerunJob(params);
+    return;
+  }
+  await runBoundedGh(
+    params.execImpl,
+    ["run", "rerun", "--repo", params.repository, "--job", String(params.jobId)],
+    "gh run rerun",
+  );
+}
+
+/** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
+export async function executeAsyncResumeComment(
+  params: AsyncResumeRequest & {
+    readonly postAsyncResume?: ((request: AsyncResumeRequest) => Promise<void>) | undefined;
+    readonly execImpl: HilExecFileImpl;
+  },
+): Promise<void> {
   if (params.postAsyncResume) {
     await params.postAsyncResume(params);
     return;
   }
-  try {
-    await params.execImpl(
-      "gh",
-      [
-        params.targetKind === "issue" ? "issue" : "pr",
-        "comment",
-        String(params.targetNumber),
-        "--repo",
-        params.repository,
-        "--body",
-        params.commentBody,
-      ],
-      { shell: false, timeout: GH_ISSUE_TIMEOUT_MS },
-    );
-  } catch (err) {
-    throw formatBoundedGhError("gh comment", err, true);
-  }
+  await runBoundedGh(
+    params.execImpl,
+    [
+      params.targetKind === "issue" ? "issue" : "pr",
+      "comment",
+      String(params.targetNumber),
+      "--repo",
+      params.repository,
+      "--body",
+      params.commentBody,
+    ],
+    "gh comment",
+    true,
+  );
 }

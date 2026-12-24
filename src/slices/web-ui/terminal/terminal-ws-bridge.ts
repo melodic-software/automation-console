@@ -3,8 +3,10 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 import { scrubSecretText } from "../secret-scrub.ts";
+import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
 import { sanitizeChildEnv } from "./tmux-runner.ts";
 import type { TmuxSessionStore } from "./tmux-session-store.ts";
+import { scrubSessionText } from "./tmux-session-types.ts";
 import { createPtyOutputCoalescer, type WebSocketConnection } from "./ws-rfc6455.ts";
 
 const DEFAULT_PTY_BRIDGE_PATH = path.resolve(
@@ -44,15 +46,18 @@ function sendBridgeCmd(bridge: ChildProcess, cmd: Record<string, unknown>): void
   }
 }
 
-function parseJsonRecord(raw: string): Record<string, unknown> | null {
+function detachBridge(bridge: ChildProcess): void {
+  sendBridgeCmd(bridge, { type: "detach" });
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
+    bridge.stdin?.end();
   } catch {
-    return null;
+    void 0;
   }
+}
+
+function parseJsonRecord(raw: string): Record<string, unknown> | null {
+  const parsed = tryParseJson(raw);
+  return parsed.ok && isPlainObject(parsed.value) ? parsed.value : null;
 }
 
 function handleClientMessage(rawText: string, bridge: ChildProcess, ws: WebSocketConnection): void {
@@ -192,14 +197,7 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
       ws.close(1008, "Session not found");
       return;
     }
-    const safeSession = {
-      ...session,
-      title: scrubSecretText(session.title),
-      notes: scrubSecretText(session.notes),
-      initialPrompt: scrubSecretText(session.initialPrompt),
-      lastSnapshot: scrubSecretText(session.lastSnapshot),
-      lastErrorOutput: scrubSecretText(session.lastErrorOutput),
-    };
+    const safeSession = scrubSessionText(session);
     if (session.state === "resumable-cold" || session.state === "stopped") {
       ws.sendJson({
         type: "state",
@@ -287,12 +285,7 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
       endReporter.stop();
       coalescer.dispose();
       options.sessionStore.captureSnapshot(sessionId);
-      sendBridgeCmd(bridge, { type: "detach" });
-      try {
-        bridge.stdin?.end();
-      } catch {
-        void 0;
-      }
+      detachBridge(bridge);
       setTimeout(() => {
         if (!bridge.killed) bridge.kill("SIGTERM");
       }, 300).unref();
@@ -301,12 +294,7 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
 
   function closeAll(): void {
     for (const bridge of activeBridges) {
-      sendBridgeCmd(bridge, { type: "detach" });
-      try {
-        bridge.stdin?.end();
-      } catch {
-        void 0;
-      }
+      detachBridge(bridge);
       if (!bridge.killed) bridge.kill("SIGTERM");
     }
     activeBridges.clear();
