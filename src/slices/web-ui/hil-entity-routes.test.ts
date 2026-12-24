@@ -80,9 +80,15 @@ test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatcha
   assert.equal(classifyInventoryLabelRole("area:ui", "UI scope").role, "taxonomy");
 
   assert.equal(isBlockedRerunJobName("deploy-production"), true);
+  assert.equal(isBlockedRerunJobName("deploy_prod"), true);
   assert.equal(isBlockedRerunJobName("npm-publish"), true);
+  assert.equal(isBlockedRerunJobName("publish_npm"), true);
   assert.equal(isBlockedRerunJobName("release-artifacts"), true);
+  assert.equal(isBlockedRerunJobName("release_build"), true);
   assert.equal(isBlockedRerunJobName("db-migrate"), true);
+  assert.equal(isBlockedRerunJobName("db_migrate"), true);
+  assert.equal(isBlockedRerunJobName("deploys"), true);
+  assert.equal(isBlockedRerunJobName("migrations"), true);
   assert.equal(isBlockedRerunJobName("unit-tests"), false);
   assert.equal(isBlockedRerunJobName("lint-and-typecheck"), false);
 });
@@ -150,6 +156,11 @@ test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe
         labels: [],
         handoffCheckpoint: null,
       }),
+      fetchJobDetails: async (_repo, jobId) => {
+        if (jobId === 501) return { name: "deploy_prod", workflowName: "Release Pipeline" };
+        if (jobId === 503) throw new Error("GitHub 500");
+        return { name: "unit-tests", workflowName: "CI" };
+      },
       rerunJob: async (params) => {
         rerunCalls.push({ repository: params.repository, jobId: params.jobId });
       },
@@ -188,12 +199,29 @@ test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe
     const issueRes = await fetch(`${server.url}/api/entity/issue?repo=acme%2Fweb&number=9`);
     assert.equal(issueRes.status, 200);
 
-    const blockedRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
+    const emptyInv = await fetch(`${server.url}/api/inventory/`);
+    assert.equal(emptyInv.status, 400);
+
+    const badEncInv = await fetch(`${server.url}/api/inventory/%ZZ`);
+    assert.equal(badEncInv.status, 400);
+
+    const forbiddenInv = await fetch(`${server.url}/api/inventory/other%2Frepo`);
+    assert.equal(forbiddenInv.status, 403);
+
+    const spoofedRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
       method: "POST",
       headers: authHeaders,
-      body: JSON.stringify({ repository: "acme/web", jobId: 501, jobName: "deploy-production" }),
+      body: JSON.stringify({ repository: "acme/web", jobId: 501, jobName: "test" }),
     });
-    assert.equal(blockedRerun.status, 403);
+    assert.equal(spoofedRerun.status, 403);
+    assert.equal(rerunCalls.length, 0);
+
+    const lookupFailRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ repository: "acme/web", jobId: 503, jobName: "unit-tests" }),
+    });
+    assert.equal(lookupFailRerun.status, 502);
     assert.equal(rerunCalls.length, 0);
 
     const safeRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
@@ -222,10 +250,12 @@ test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe
     assert.match(resumeCalls[0]?.commentBody ?? "", /Proceed with option B/u);
 
     const auditLines = readFileSync(auditPath, "utf8").trim().split("\n");
-    assert.equal(auditLines.length, 3);
+    assert.equal(auditLines.length, 4);
     assert.ok(auditLines[0]?.includes('"outcome":"denied"'));
-    assert.ok(auditLines[1]?.includes('"outcome":"allowed"'));
-    assert.ok(auditLines[2]?.includes('"action":"hil.async-resume"'));
+    assert.ok(auditLines[0]?.includes('"jobName":"deploy_prod"'));
+    assert.ok(auditLines[1]?.includes('"reason":"authoritative-job-lookup-failed"'));
+    assert.ok(auditLines[2]?.includes('"outcome":"allowed"'));
+    assert.ok(auditLines[3]?.includes('"action":"hil.async-resume"'));
   } finally {
     await server.close();
     rmSync(tmpDir, { recursive: true, force: true });

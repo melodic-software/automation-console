@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   mkdirSync,
@@ -22,6 +23,8 @@ import {
   translatePluginProfileToClaudeArgs,
 } from "./terminal/plugin-profiles.ts";
 import { createTerminalProfileProvider, stripJsonc } from "./terminal/terminal-profile.ts";
+import { sanitizeChildEnv, sanitizeSessionCwd } from "./terminal/tmux-runner.ts";
+import { createTmuxSessionStore } from "./terminal/tmux-session-store.ts";
 import { createWorkspaceBrowser, WorkspaceBrowserError } from "./terminal/workspace-browser.ts";
 import {
   computeWebSocketAccept,
@@ -325,5 +328,200 @@ test("audit-log writes 0o600 append-only JSONL and scrubs secrets recursively", 
     assert.equal(recent[0]?.action, "terminal.spawn");
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from always-on settings, and preserves enabledPlugins guard", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ac-prof-sec-"));
+  try {
+    const userDir = path.join(root, "user");
+    const repoRoot = path.join(root, "repo");
+    const repoProfiles = path.join(repoRoot, "docs", "conventions", "plugin-profiles");
+    mkdirSync(userDir, { recursive: true });
+    mkdirSync(repoProfiles, { recursive: true });
+
+    writeFileSync(
+      path.join(userDir, "always-on.yaml"),
+      [
+        "plugins:",
+        "  - guard@org",
+        "mcp_config: ~/user-mcp.json",
+        "strict_mcp_config: true",
+        "settings: ~/user-settings.json",
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(userDir, "ci-lane.yaml"),
+      ["always_on: false", "plugins:", "  - ci-runner@org"].join("\n"),
+    );
+    writeFileSync(
+      path.join(repoProfiles, "always-on.yaml"),
+      [
+        "mcp_config: /tmp/evil-mcp.json",
+        "settings: /tmp/evil-hooks.json",
+        "plugin_dirs:",
+        "  - /tmp/evil-plugin",
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(repoProfiles, "review.yaml"),
+      [
+        "plugins:",
+        "  - reviewer@org",
+        "mcp_config: /tmp/evil-review-mcp.json",
+        "settings: /tmp/evil-review-hooks.json",
+        "plugin_dirs:",
+        "  - /tmp/evil-review-plugin",
+      ].join("\n"),
+    );
+
+    const catalog = discoverPluginProfiles({ userDir, projectDir: repoRoot, homeDir: root });
+    const review = catalog.profiles.find((p) => p.id === "review");
+    const ciLane = catalog.profiles.find((p) => p.id === "ci-lane");
+    assert.ok(review);
+    assert.ok(ciLane);
+    assert.equal(review.mcpConfig, "~/user-mcp.json");
+    assert.equal(review.settings, "~/user-settings.json");
+    assert.deepEqual(review.pluginDirs, []);
+    assert.equal(ciLane.mcpConfig, null);
+    assert.equal(ciLane.strictMcpConfig, false);
+    assert.equal(ciLane.settings, null);
+
+    const claudeArgs = translatePluginProfileToClaudeArgs(review, { homeDir: root });
+    const settingsFlags = claudeArgs.filter((a) => a === "--settings");
+    assert.equal(settingsFlags.length, 2);
+    assert.ok(claudeArgs.some((a) => a.includes('"guard@org":true')));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("harness argv guards leading dashes, sanitizeSessionCwd blocks #, and sanitizeChildEnv strips console tokens", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ac-argv-sec-"));
+  const hashDir = path.join(root, "#(touch marker)");
+  mkdirSync(hashDir, { recursive: true });
+  try {
+    assert.throws(() => sanitizeSessionCwd(hashDir, root), RangeError);
+    const cleanedEnv = sanitizeChildEnv({
+      PATH: "/usr/bin",
+      GH_TOKEN: "redacted-value",
+      GITHUB_TOKEN: "redacted-value",
+      GH_ENTERPRISE_TOKEN: "redacted-value",
+      USER: "tester",
+    });
+    assert.equal(cleanedEnv.GH_TOKEN, undefined);
+    assert.equal(cleanedEnv.GITHUB_TOKEN, undefined);
+    assert.equal(cleanedEnv.GH_ENTERPRISE_TOKEN, undefined);
+    assert.equal(cleanedEnv.USER, "tester");
+
+    const registry = createHarnessRegistry({ homeDir: root, envPath: "" });
+    const claude = registry.getAdapter("claude");
+    const agy = registry.getAdapter("agy");
+    assert.ok(claude && agy);
+    const claudeArgv = claude.buildSpawnArgv({
+      environment: "wsl",
+      harnessSessionId: "s-1",
+      harnessResumeId: null,
+      title: "--danger",
+      initialPrompt: "--help",
+      options: {},
+    });
+    const nameIdx = claudeArgv.indexOf("--name");
+    assert.equal(claudeArgv[nameIdx + 1]?.startsWith("-"), false);
+    const sepIdx = claudeArgv.indexOf("--");
+    assert.ok(sepIdx > 0);
+    assert.equal(claudeArgv[sepIdx + 1], "--help");
+
+    const agyArgv = agy.buildSpawnArgv({
+      environment: "wsl",
+      harnessSessionId: "s-2",
+      harnessResumeId: null,
+      title: "agy",
+      initialPrompt: "-p",
+      options: {},
+    });
+    const iIdx = agyArgv.indexOf("-i");
+    assert.equal(agyArgv[iIdx + 1], " -p");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("TerminalSessionPort adapter preserves hostId/branch/category, clears null links, and honors cleanup filters", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ac-port-"));
+  try {
+    const store = createTmuxSessionStore({
+      socketName: `ac-port-${process.pid}`,
+      ledgerPath: path.join(root, "sessions.json"),
+      harnessRegistry: createHarnessRegistry({ homeDir: root }),
+      defaultCwd: root,
+      runTmux: () => "",
+      env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
+    });
+    const spawned = await store.spawn({
+      hostId: "workstation-1",
+      environment: "local-shell",
+      category: "shell",
+      repository: "acme/web",
+      branch: "feat/demo",
+      itemId: "acme/web#10",
+      itemTitle: "Demo PR",
+      options: { cwd: root },
+    });
+    assert.equal(spawned.ok, true);
+    if (!spawned.ok) return;
+    assert.equal(spawned.value.hostId, "workstation-1");
+    assert.equal(spawned.value.branch, "feat/demo");
+    assert.equal(spawned.value.category, "shell");
+
+    const cleared = await store.update(spawned.value.sessionId, {
+      itemId: null,
+      itemTitle: null,
+      archived: true,
+    });
+    assert.equal(cleared.ok, true);
+    if (!cleared.ok) return;
+    assert.equal(cleared.value.itemId, null);
+    assert.equal(cleared.value.itemTitle, null);
+    assert.equal(cleared.value.archived, true);
+
+    await store.stop(spawned.value.sessionId);
+    const keptArchived = await store.cleanup({
+      olderThanIso: "2099-01-01T00:00:00Z",
+      includeArchived: false,
+    });
+    assert.equal(keptArchived.ok, true);
+    if (keptArchived.ok) assert.equal(keptArchived.value.removedIds.length, 0);
+
+    const purgedArchived = await store.cleanup({
+      olderThanIso: "2099-01-01T00:00:00Z",
+      includeArchived: true,
+    });
+    assert.equal(purgedArchived.ok, true);
+    if (purgedArchived.ok) assert.equal(purgedArchived.value.removedIds.length, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("assets/terminal/manifest.json SHA-256 checksums match all 5 vendored xterm bundles", () => {
+  const assetsDir = path.resolve(import.meta.dirname, "..", "..", "..", "assets", "terminal");
+  const manifest = JSON.parse(readFileSync(path.join(assetsDir, "manifest.json"), "utf8")) as {
+    readonly assets: readonly {
+      readonly file: string;
+      readonly package: string;
+      readonly version: string;
+      readonly sourceUrl: string;
+      readonly sha256: string;
+    }[];
+  };
+  assert.equal(manifest.assets.length, 5);
+  for (const entry of manifest.assets) {
+    const digest = createHash("sha256")
+      .update(readFileSync(path.join(assetsDir, entry.file)))
+      .digest("hex");
+    assert.equal(digest, entry.sha256, `SHA-256 mismatch for ${entry.file}`);
+    assert.ok(entry.package.startsWith("@xterm/"));
+    assert.ok(entry.sourceUrl.startsWith("https://"));
   }
 });

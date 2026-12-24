@@ -1,3 +1,4 @@
+import { scrubSecretText } from "../secret-scrub.ts";
 import type {
   CapacityGuardPort,
   LocalCapacitySnapshot,
@@ -66,6 +67,8 @@ export interface TmuxSessionStore extends TerminalSessionPort {
   readonly cleanupSessions: (opts?: {
     readonly mode?: string | undefined;
     readonly olderThanDays?: number | undefined;
+    readonly olderThanIso?: string | undefined;
+    readonly includeArchived?: boolean | undefined;
   }) => {
     readonly mode: string;
     readonly affected: number;
@@ -97,9 +100,11 @@ export interface ManagedTerminalSession {
   readonly harnessResumeId: string | null;
   readonly title: string;
   readonly category: string;
+  readonly portCategory?: SessionCategory | undefined;
   readonly playbookId: string;
   readonly notes: string;
   readonly repo: string;
+  readonly branch?: string | undefined;
   readonly entityRef: string;
   readonly itemId: string;
   readonly itemTitle: string;
@@ -130,11 +135,14 @@ export interface SpawnManagedSessionInput {
   readonly environment?: string | undefined;
   readonly options?: unknown;
   readonly profileId?: string | undefined;
+  readonly hostId?: string | undefined;
   readonly title?: string | undefined;
   readonly category?: string | undefined;
+  readonly portCategory?: SessionCategory | undefined;
   readonly playbookId?: string | undefined;
   readonly notes?: string | undefined;
   readonly repo?: string | undefined;
+  readonly branch?: string | undefined;
   readonly repoVisibility?: PlacementRepoVisibility | undefined;
   readonly entityRef?: string | undefined;
   readonly itemId?: string | undefined;
@@ -150,10 +158,11 @@ export interface SpawnManagedSessionInput {
 export interface PatchManagedSessionInput {
   readonly title?: string | undefined;
   readonly category?: string | undefined;
-  readonly itemId?: string | undefined;
-  readonly itemTitle?: string | undefined;
-  readonly itemUrl?: string | undefined;
+  readonly itemId?: string | null | undefined;
+  readonly itemTitle?: string | null | undefined;
+  readonly itemUrl?: string | null | undefined;
   readonly notes?: string | undefined;
+  readonly archived?: boolean | undefined;
 }
 
 /** Error raised when CapacityGuardPort blocks a local session spawn. */
@@ -222,7 +231,7 @@ export function toTerminalPortSummary(session: ManagedTerminalSession): Terminal
     sessionId: session.id,
     hostId: session.hostId,
     environment: mapToPortEnvironment(session.environment),
-    category: mapToPortCategory(session.harnessId, session.category),
+    category: session.portCategory ?? mapToPortCategory(session.harnessId, session.category),
     state: mapToPortState(session),
     itemId: session.itemId || null,
     itemTitle: session.itemTitle || null,
@@ -232,8 +241,30 @@ export function toTerminalPortSummary(session: ManagedTerminalSession): Terminal
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     ...(session.repo ? { repository: session.repo } : {}),
+    ...(session.branch ? { branch: session.branch } : {}),
     exitCode: session.exitCode,
   });
+}
+
+function hydrateOptionalMeta(raw: Record<string, unknown>) {
+  const branch = typeof raw.branch === "string" ? sanitizeSessionStr(raw.branch, 120) : "";
+  return {
+    ...(typeof raw.portCategory === "string"
+      ? { portCategory: raw.portCategory as SessionCategory }
+      : {}),
+    ...(branch ? { branch } : {}),
+    ...(typeof raw.lastResumedAt === "string" ? { lastResumedAt: raw.lastResumedAt } : {}),
+  };
+}
+
+function hydrateScrubbedOutputs(raw: Record<string, unknown>) {
+  return {
+    exitCode: typeof raw.exitCode === "number" ? raw.exitCode : null,
+    lastSnapshot: typeof raw.lastSnapshot === "string" ? scrubSecretText(raw.lastSnapshot) : "",
+    lastErrorOutput:
+      typeof raw.lastErrorOutput === "string" ? scrubSecretText(raw.lastErrorOutput) : "",
+    snapshotAt: typeof raw.snapshotAt === "string" ? raw.snapshotAt : null,
+  };
 }
 
 /** Hydrate a raw ledger JSON object into a normalized ManagedTerminalSession. */
@@ -273,16 +304,13 @@ export function hydrateStoredSession(
     stoppedByUser: Boolean(raw.stoppedByUser),
     createdAt: sanitizeSessionStr(raw.createdAt, 64),
     updatedAt: sanitizeSessionStr(raw.updatedAt, 64),
-    ...(typeof raw.lastResumedAt === "string" ? { lastResumedAt: raw.lastResumedAt } : {}),
     resumeCount: typeof raw.resumeCount === "number" ? raw.resumeCount : 0,
     lastKnownState: sanitizeSessionStr(raw.lastKnownState, 32) || "running",
     state: "resumable-cold",
-    exitCode: typeof raw.exitCode === "number" ? raw.exitCode : null,
-    lastSnapshot: typeof raw.lastSnapshot === "string" ? raw.lastSnapshot : "",
-    lastErrorOutput: typeof raw.lastErrorOutput === "string" ? raw.lastErrorOutput : "",
-    snapshotAt: typeof raw.snapshotAt === "string" ? raw.snapshotAt : null,
     attachedClients: 0,
     livePane: false,
+    ...hydrateOptionalMeta(raw),
+    ...hydrateScrubbedOutputs(raw),
   };
 }
 

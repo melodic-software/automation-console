@@ -12,12 +12,36 @@ import {
 import os from "node:os";
 import path from "node:path";
 
+import { scrubSecretText } from "../secret-scrub.ts";
 import type { LocalCapacitySnapshot } from "../terminal-shared.ts";
 import { isPlainObject } from "../terminal-shared.ts";
 
 const MAX_SNAPSHOT_LINES = 200;
 const MAX_ERROR_LINES = 60;
 const MAX_SNAPSHOT_CHARS = 32_768;
+
+const STRIPPED_CHILD_ENV_KEYS = new Set([
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
+  "GH_ENTERPRISE_TOKEN",
+  "GITHUB_PAT",
+  "AUTOMATION_CONSOLE_TOKEN",
+  "AUTOMATION_CONSOLE_CSRF_TOKEN",
+  "AUTOMATION_CONSOLE_OTLP_TOKEN",
+]);
+
+/** Build a child process environment with console GitHub and auth tokens stripped. */
+export function sanitizeChildEnv(
+  sourceEnv: Readonly<Record<string, string | undefined>> = process.env,
+): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(sourceEnv)) {
+    if (v !== undefined && !STRIPPED_CHILD_ENV_KEYS.has(k.toUpperCase())) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
 /** Live pane metadata queried from `tmux list-panes`. */
 export interface LiveTmuxPaneInfo {
@@ -33,14 +57,14 @@ export interface LiveTmuxPaneInfo {
 export type TmuxExecImpl = (
   socketName: string,
   args: readonly string[],
-  options?: { readonly allowFail?: boolean },
+  options?: { readonly allowFail?: boolean | undefined; readonly cwd?: string | undefined },
 ) => string | null;
 
 /** Default tmux command runner executing literal argv arrays with shell disabled. */
 export function defaultRunTmux(
   socketName: string,
   args: readonly string[],
-  options: { readonly allowFail?: boolean } = {},
+  options: { readonly allowFail?: boolean | undefined; readonly cwd?: string | undefined } = {},
 ): string | null {
   try {
     return execFileSync("tmux", ["-L", socketName, ...args], {
@@ -48,6 +72,8 @@ export function defaultRunTmux(
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 5000,
       shell: false,
+      env: sanitizeChildEnv(process.env),
+      ...(options.cwd ? { cwd: options.cwd } : {}),
     });
   } catch (error) {
     if (options.allowFail) return null;
@@ -58,29 +84,79 @@ export function defaultRunTmux(
   }
 }
 
-/** Configure isolated tmux server and session fidelity options (truecolor, aggressive-resize, remain-on-exit). */
-export function configureTmuxServerAndSession(
-  runTmux: TmuxExecImpl,
-  socketName: string,
-  tmuxName: string,
-): void {
-  const options: readonly (readonly string[])[] = [
-    ["set-option", "-g", "focus-events", "on"],
-    ["set-option", "-g", "default-terminal", "tmux-256color"],
-    ["set-option", "-as", "terminal-overrides", ",xterm-256color:Tc"],
-    ["set-option", "-sg", "escape-time", "10"],
-    ["set-option", "-g", "window-size", "latest"],
-    ["set-window-option", "-g", "aggressive-resize", "on"],
-    ["set-option", "-g", "status", "off"],
-    ["set-option", "-t", tmuxName, "remain-on-exit", "on"],
-    ["set-option", "-t", tmuxName, "window-size", "latest"],
-    ["set-option", "-t", tmuxName, "history-limit", "50000"],
-    ["set-option", "-t", tmuxName, "mouse", "on"],
-    ["set-option", "-t", tmuxName, "status", "off"],
-  ];
-  for (const args of options) {
-    runTmux(socketName, args, { allowFail: true });
-  }
+/** Atomically configure global tmux fidelity options before creating the session pane. */
+export function startTmuxSessionWithOptions(params: {
+  readonly runTmux: TmuxExecImpl;
+  readonly socketName: string;
+  readonly tmuxName: string;
+  readonly cwd: string;
+  readonly argv: readonly string[];
+}): void {
+  const { runTmux, socketName, tmuxName, cwd, argv } = params;
+  runTmux(
+    socketName,
+    [
+      "start-server",
+      ";",
+      "set-option",
+      "-g",
+      "remain-on-exit",
+      "on",
+      ";",
+      "set-option",
+      "-g",
+      "history-limit",
+      "50000",
+      ";",
+      "set-option",
+      "-g",
+      "default-terminal",
+      "tmux-256color",
+      ";",
+      "set-option",
+      "-as",
+      "terminal-overrides",
+      ",xterm-256color:Tc",
+      ";",
+      "set-option",
+      "-sg",
+      "escape-time",
+      "10",
+      ";",
+      "set-option",
+      "-g",
+      "focus-events",
+      "on",
+      ";",
+      "set-option",
+      "-g",
+      "window-size",
+      "latest",
+      ";",
+      "set-window-option",
+      "-g",
+      "aggressive-resize",
+      "on",
+      ";",
+      "set-option",
+      "-g",
+      "status",
+      "off",
+      ";",
+      "new-session",
+      "-d",
+      "-s",
+      tmuxName,
+      "-x",
+      "120",
+      "-y",
+      "36",
+      "--",
+      ...argv,
+    ],
+    { cwd },
+  );
+  runTmux(socketName, ["set-option", "-t", tmuxName, "mouse", "on"], { allowFail: true });
 }
 
 /** Query live tmux panes across the isolated socket. */
@@ -126,7 +202,7 @@ export function capturePaneText(
     allowFail: true,
   });
   if (captured === null) return null;
-  const trimmed = captured.trimEnd();
+  const trimmed = scrubSecretText(captured.trimEnd());
   return trimmed.length > MAX_SNAPSHOT_CHARS ? trimmed.slice(-MAX_SNAPSHOT_CHARS) : trimmed;
 }
 
@@ -175,6 +251,9 @@ export function sanitizeSessionCwd(rawCwd: unknown, fallbackCwd: string): string
   const expanded =
     raw === "~" ? os.homedir() : raw.startsWith("~/") ? path.join(os.homedir(), raw.slice(2)) : raw;
   const candidate = expanded ? path.resolve(expanded) : fallbackCwd;
+  if (candidate.includes("#")) {
+    throw new RangeError("Working directory must not contain '#' characters");
+  }
   if (!existsSync(candidate) || !statSync(candidate).isDirectory()) {
     throw new RangeError(`Working directory does not exist or is not a directory: ${candidate}`);
   }

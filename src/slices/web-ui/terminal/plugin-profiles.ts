@@ -97,6 +97,13 @@ function applyRemovals(
   }
 }
 
+function applyTrustedConfigFields(target: MutableResolved, parsed: ParsedPluginProfileYaml): void {
+  for (const dir of parsed.pluginDirs) target.pluginDirs.add(dir);
+  if (parsed.mcpConfig) target.mcpConfig = parsed.mcpConfig;
+  if (parsed.strictMcpConfig !== null) target.strictMcpConfig = parsed.strictMcpConfig;
+  if (parsed.settings) target.settings = parsed.settings;
+}
+
 function applyLayer(
   target: MutableResolved,
   entry: RawProfileEntry,
@@ -113,10 +120,7 @@ function applyLayer(
   for (const id of parsed.optional) target.optional.add(id);
   applyRemovals(target, parsed, isRepo, guarded);
   for (const skill of parsed.hideSkills) target.hideSkills.add(skill);
-  for (const dir of parsed.pluginDirs) target.pluginDirs.add(dir);
-  if (parsed.mcpConfig) target.mcpConfig = parsed.mcpConfig;
-  if (parsed.strictMcpConfig !== null) target.strictMcpConfig = parsed.strictMcpConfig;
-  if (parsed.settings) target.settings = parsed.settings;
+  if (!isRepo) applyTrustedConfigFields(target, parsed);
 }
 
 function finalizeProfile(
@@ -127,11 +131,12 @@ function finalizeProfile(
   const optional = new Set(prof.optional);
   const hideSkills = new Set(prof.hideSkills);
   const pluginDirs = new Set(prof.pluginDirs);
-  if (alwaysOn && prof.keepsAlwaysOn && prof.id !== ALWAYS_ON_NAME) {
-    for (const id of alwaysOn.plugins) plugins.add(id);
-    for (const id of alwaysOn.optional) optional.add(id);
-    for (const skill of alwaysOn.hideSkills) hideSkills.add(skill);
-    for (const dir of alwaysOn.pluginDirs) pluginDirs.add(dir);
+  const base = prof.keepsAlwaysOn && prof.id !== ALWAYS_ON_NAME ? alwaysOn : null;
+  if (base) {
+    for (const id of base.plugins) plugins.add(id);
+    for (const id of base.optional) optional.add(id);
+    for (const skill of base.hideSkills) hideSkills.add(skill);
+    for (const dir of base.pluginDirs) pluginDirs.add(dir);
   }
   for (const ex of prof.exclude) {
     plugins.delete(ex);
@@ -149,9 +154,9 @@ function finalizeProfile(
     exclude: sortSet(prof.exclude),
     hideSkills: sortSet(hideSkills),
     pluginDirs: sortSet(pluginDirs),
-    mcpConfig: prof.mcpConfig ?? alwaysOn?.mcpConfig ?? null,
-    strictMcpConfig: prof.strictMcpConfig || Boolean(alwaysOn?.strictMcpConfig),
-    settings: prof.settings ?? alwaysOn?.settings ?? null,
+    mcpConfig: prof.mcpConfig ?? base?.mcpConfig ?? null,
+    strictMcpConfig: prof.strictMcpConfig || Boolean(base?.strictMcpConfig),
+    settings: prof.settings ?? base?.settings ?? null,
   });
 }
 
@@ -292,7 +297,8 @@ export function translatePluginProfileToClaudeArgs(
   }
   if (profile.settings) {
     args.push("--settings", resolveUserPath(profile.settings, homeDir));
-  } else if (profile.plugins.length > 0 || profile.exclude.length > 0) {
+  }
+  if (profile.plugins.length > 0 || profile.exclude.length > 0) {
     args.push(
       "--settings",
       JSON.stringify({ enabledPlugins: buildEnabledPluginsMap(profile.plugins, profile.exclude) }),

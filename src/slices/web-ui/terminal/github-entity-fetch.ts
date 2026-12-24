@@ -42,6 +42,12 @@ interface RepoInventoryData {
   readonly source: string;
 }
 
+interface GitHubJobDetails {
+  readonly name: string;
+  readonly workflowName?: string | undefined;
+  readonly workflowPath?: string | undefined;
+}
+
 /** Injectable GitHub read/action adapter for entity inspection, reruns, and Async HIL resume. */
 export interface HilEntityClient {
   readonly fetchInventory?: (repository: string) => Promise<RepoInventoryData>;
@@ -50,6 +56,7 @@ export interface HilEntityClient {
     repository: string,
     issueNumber: number,
   ) => Promise<GitHubEntitySnapshot>;
+  readonly fetchJobDetails?: (repository: string, jobId: number) => Promise<GitHubJobDetails>;
   readonly rerunJob?: (params: {
     readonly repository: string;
     readonly jobId: number;
@@ -187,4 +194,32 @@ export async function fetchGitHubEntityViaGh(
       : {}),
     ...(Array.isArray(raw.files) ? { diffFiles: raw.files.filter(isPlainObject) } : {}),
   });
+}
+
+/** Fetch authoritative job metadata from GitHub Actions API before permitting any rerun. */
+export async function fetchGitHubJobViaGh(
+  repository: string,
+  jobId: number,
+  execImpl: HilExecFileImpl,
+): Promise<GitHubJobDetails> {
+  const raw = await runGhJson<Record<string, unknown>>(execImpl, [
+    "api",
+    `/repos/${repository}/actions/jobs/${jobId}`,
+  ]);
+  const name = typeof raw.name === "string" ? raw.name.trim() : "";
+  const workflowName = typeof raw.workflow_name === "string" ? raw.workflow_name.trim() : undefined;
+  const runId = typeof raw.run_id === "number" && Number.isSafeInteger(raw.run_id) ? raw.run_id : 0;
+  let workflowPath: string | undefined;
+  if (runId > 0) {
+    try {
+      const run = await runGhJson<Record<string, unknown>>(execImpl, [
+        "api",
+        `/repos/${repository}/actions/runs/${runId}`,
+      ]);
+      if (typeof run.path === "string" && run.path.trim()) workflowPath = run.path.trim();
+    } catch {
+      void 0;
+    }
+  }
+  return Object.freeze({ name, workflowName, workflowPath });
 }

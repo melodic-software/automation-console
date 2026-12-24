@@ -14,6 +14,7 @@ import {
 import {
   defaultExecGh,
   fetchGitHubEntityViaGh,
+  fetchGitHubJobViaGh,
   GH_ENTITY_TIMEOUT_MS,
   type HilEntityClient,
   resolveRepoInventoryData,
@@ -60,7 +61,25 @@ export function resolveHilEntityAllowedMethods(pathname: string): string | null 
 }
 
 async function handleInventoryGet(ctx: HilEntityRouteContext, rawRepo: string): Promise<void> {
-  const repo = decodeURIComponent(rawRepo).trim();
+  let repo: string;
+  try {
+    repo = decodeURIComponent(rawRepo).trim();
+  } catch {
+    ctx.responder.sendError(400, "BAD_REQUEST", "Malformed repository encoding");
+    return;
+  }
+  if (!isValidRepositoryName(repo)) {
+    ctx.responder.sendError(400, "BAD_REQUEST", "Invalid repository format (expected owner/repo)");
+    return;
+  }
+  if (!resolveHilAccess(ctx.hil).allowedRepos.includes(repo)) {
+    ctx.responder.sendError(
+      403,
+      "FORBIDDEN_POLICY",
+      "Repository is not in the --hil-repo allowlist",
+    );
+    return;
+  }
   const inv = await resolveRepoInventoryData({
     repo,
     entityClient: ctx.entityClient,
@@ -152,34 +171,101 @@ async function parseVerifiedAction(
   return { repository, body: parsed };
 }
 
+async function resolveAuthoritativeJob(
+  ctx: HilEntityRouteContext,
+  repository: string,
+  jobId: number,
+  execImpl: typeof defaultExecGh,
+) {
+  let resolved: {
+    readonly name: string;
+    readonly workflowName?: string | undefined;
+    readonly workflowPath?: string | undefined;
+  };
+  try {
+    resolved = ctx.entityClient?.fetchJobDetails
+      ? await ctx.entityClient.fetchJobDetails(repository, jobId)
+      : await fetchGitHubJobViaGh(repository, jobId, execImpl);
+  } catch (err) {
+    ctx.auditLog.record({
+      action: "hil.rerun-job",
+      outcome: "denied",
+      repository,
+      target: `job:${jobId}`,
+      reason: "authoritative-job-lookup-failed",
+      details: { error: errorMessage(err) },
+    });
+    ctx.responder.sendError(502, "UPSTREAM_FAILED", `Failed to verify job ${jobId} metadata`);
+    return null;
+  }
+  const name = resolved.name.trim();
+  if (!name) {
+    ctx.auditLog.record({
+      action: "hil.rerun-job",
+      outcome: "denied",
+      repository,
+      target: `job:${jobId}`,
+      reason: "missing-authoritative-job-name",
+    });
+    ctx.responder.sendError(403, "FORBIDDEN_POLICY", `Refused to rerun unverified job ${jobId}`);
+    return null;
+  }
+  return { ...resolved, name };
+}
+
+function rejectProtectedRerun(
+  ctx: HilEntityRouteContext,
+  repository: string,
+  jobId: number,
+  resolved: {
+    readonly name: string;
+    readonly workflowName?: string | undefined;
+    readonly workflowPath?: string | undefined;
+  },
+  clientJobName: string,
+): boolean {
+  const names = [
+    resolved.name,
+    resolved.workflowName ?? "",
+    resolved.workflowPath ?? "",
+    clientJobName,
+  ];
+  if (!names.some((c) => c && isBlockedRerunJobName(c))) return false;
+  ctx.auditLog.record({
+    action: "hil.rerun-job",
+    outcome: "denied",
+    repository,
+    target: `job:${jobId}`,
+    reason: "blocked-deploy-or-release-job",
+    details: {
+      jobName: resolved.name,
+      ...(resolved.workflowName ? { workflowName: resolved.workflowName } : {}),
+      ...(resolved.workflowPath ? { workflowPath: resolved.workflowPath } : {}),
+    },
+  });
+  ctx.responder.sendError(
+    403,
+    "FORBIDDEN_POLICY",
+    `Refused to rerun protected job "${resolved.name}"`,
+  );
+  return true;
+}
+
 async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
   const req = await parseVerifiedAction(ctx, "dispatch", "hil.rerun-job");
   if (!req) return;
   const { repository, body } = req;
   const jobId = posInt(body.jobId);
   const runId = posInt(body.runId) ?? undefined;
-  const jobName = typeof body.jobName === "string" ? body.jobName.trim() : "";
-  if (jobId === null || !jobName) {
-    ctx.responder.sendError(
-      400,
-      "BAD_REQUEST",
-      "Positive integer jobId and non-empty jobName required",
-    );
-    return;
-  }
-  if (isBlockedRerunJobName(jobName)) {
-    ctx.auditLog.record({
-      action: "hil.rerun-job",
-      outcome: "denied",
-      repository,
-      target: `job:${jobId}`,
-      reason: "blocked-deploy-or-release-job",
-      details: { jobName },
-    });
-    ctx.responder.sendError(403, "FORBIDDEN_POLICY", `Refused to rerun protected job "${jobName}"`);
+  const clientJobName = typeof body.jobName === "string" ? body.jobName.trim() : "";
+  if (jobId === null) {
+    ctx.responder.sendError(400, "BAD_REQUEST", "Positive integer jobId required");
     return;
   }
   const execImpl = ctx.hil?.execFileImpl ?? defaultExecGh;
+  const resolved = await resolveAuthoritativeJob(ctx, repository, jobId, execImpl);
+  if (!resolved || rejectProtectedRerun(ctx, repository, jobId, resolved, clientJobName)) return;
+  const jobName = resolved.name;
   await (ctx.entityClient?.rerunJob
     ? ctx.entityClient.rerunJob({ repository, jobId, runId, jobName })
     : execImpl("gh", ["run", "rerun", "--repo", repository, "--job", String(jobId)], {
@@ -264,6 +350,22 @@ async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> 
   });
 }
 
+function dispatchEntityGet(
+  ctx: HilEntityRouteContext,
+  pathname: string,
+  run: (p: Promise<void>) => void,
+): void {
+  if (!isSameOriginRequest(ctx.req.headers, ctx.listeningPort)) {
+    ctx.responder.sendError(403, "FORBIDDEN_ORIGIN", "Forbidden (cross-origin request)");
+    return;
+  }
+  const invMatch = /^\/api\/inventory\/(.+)$/u.exec(pathname);
+  if (invMatch?.[1]) run(handleInventoryGet(ctx, invMatch[1]));
+  else if (pathname === "/api/entity/pr") run(handleEntityGet(ctx, "pull_request"));
+  else if (pathname === "/api/entity/issue") run(handleEntityGet(ctx, "issue"));
+  else ctx.responder.sendError(400, "BAD_REQUEST", "Repository required for /api/inventory/:repo");
+}
+
 /** Route dynamic GitHub inventory, entity inspection, and safe HIL action HTTP endpoints. */
 export function handleHilEntityRoute(ctx: HilEntityRouteContext): boolean {
   const { pathname } = ctx.url;
@@ -280,14 +382,7 @@ export function handleHilEntityRoute(ctx: HilEntityRouteContext): boolean {
     });
   };
   if (ctx.method === "GET" || ctx.method === "HEAD") {
-    if (!isSameOriginRequest(ctx.req.headers, ctx.listeningPort)) {
-      ctx.responder.sendError(403, "FORBIDDEN_ORIGIN", "Forbidden (cross-origin request)");
-      return true;
-    }
-    const invMatch = /^\/api\/inventory\/(.+)$/u.exec(pathname);
-    if (invMatch?.[1]) run(handleInventoryGet(ctx, invMatch[1]));
-    else if (pathname === "/api/entity/pr") run(handleEntityGet(ctx, "pull_request"));
-    else if (pathname === "/api/entity/issue") run(handleEntityGet(ctx, "issue"));
+    dispatchEntityGet(ctx, pathname, run);
     return true;
   }
   if (ctx.method === "POST" && pathname === "/api/hil/rerun-job") run(handleRerunJobPost(ctx));

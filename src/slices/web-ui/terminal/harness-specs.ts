@@ -52,6 +52,44 @@ export interface HarnessSpec {
   ) => readonly string[];
 }
 
+const optSel = (
+  id: string,
+  flag: string,
+  label: string,
+  pairs: readonly (readonly [string, string])[],
+): HarnessOptionSchema =>
+  Object.freeze({
+    id,
+    type: "select" as const,
+    flag,
+    label,
+    choices: Object.freeze(pairs.map(([value, lbl]) => Object.freeze({ value, label: lbl }))),
+  });
+
+const optTog = (
+  id: string,
+  flag: string,
+  label: string,
+  extra?: { readonly danger?: boolean; readonly windowsFlag?: string },
+): HarnessOptionSchema => Object.freeze({ id, type: "toggle" as const, flag, label, ...extra });
+
+const optTxt = (
+  id: string,
+  flag: string,
+  label: string,
+  placeholder: string,
+): HarnessOptionSchema => Object.freeze({ id, type: "text" as const, flag, label, placeholder });
+
+function safeNonFlagValue(raw: string, fallback = "session"): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  return trimmed.startsWith("-") ? trimmed.replace(/^-+/u, "").trim() || fallback : trimmed;
+}
+
+function safePromptArg(raw: string): string {
+  return raw.startsWith("-") ? ` ${raw}` : raw;
+}
+
 function createClaudeSpec(homeDir: string, winUserDir: string | null): HarnessSpec {
   return Object.freeze({
     id: "claude",
@@ -79,72 +117,43 @@ function createClaudeSpec(homeDir: string, winUserDir: string | null): HarnessSp
       }),
     }),
     options: Object.freeze([
-      Object.freeze({
-        id: "permissionMode",
-        type: "select" as const,
-        flag: "--permission-mode",
-        label: "Permission mode",
-        choices: Object.freeze([
-          Object.freeze({ value: "", label: "Default / Ask" }),
-          Object.freeze({ value: "default", label: "Default" }),
-          Object.freeze({ value: "plan", label: "Plan only" }),
-          Object.freeze({ value: "acceptEdits", label: "Accept edits" }),
-          Object.freeze({ value: "auto", label: "Auto" }),
-          Object.freeze({ value: "bypassPermissions", label: "Bypass permissions" }),
-        ]),
-      }),
-      Object.freeze({
-        id: "effort",
-        type: "select" as const,
-        flag: "--effort",
-        label: "Effort level",
-        choices: Object.freeze([
-          Object.freeze({ value: "", label: "Default" }),
-          Object.freeze({ value: "low", label: "Low" }),
-          Object.freeze({ value: "medium", label: "Medium" }),
-          Object.freeze({ value: "high", label: "High" }),
-          Object.freeze({ value: "max", label: "Max" }),
-        ]),
-      }),
-      Object.freeze({
-        id: "worktree",
-        type: "toggle" as const,
-        flag: "--worktree",
-        label: "Isolated git worktree",
-      }),
-      Object.freeze({
-        id: "remoteControl",
-        type: "toggle" as const,
-        flag: "--remote-control",
-        label: "Enable Remote Control",
-      }),
-      Object.freeze({
-        id: "dangerouslySkipPermissions",
-        type: "toggle" as const,
-        flag: "--dangerously-skip-permissions",
-        label: "Bypass all permission checks",
-        danger: true,
-      }),
-      Object.freeze({
-        id: "model",
-        type: "text" as const,
-        flag: "--model",
-        label: "Model",
-        placeholder: "Default model",
-      }),
+      optSel("permissionMode", "--permission-mode", "Permission mode", [
+        ["", "Default / Ask"],
+        ["default", "Default"],
+        ["plan", "Plan only"],
+        ["acceptEdits", "Accept edits"],
+        ["auto", "Auto"],
+        ["bypassPermissions", "Bypass permissions"],
+      ]),
+      optSel("effort", "--effort", "Effort level", [
+        ["", "Default"],
+        ["low", "Low"],
+        ["medium", "Medium"],
+        ["high", "High"],
+        ["max", "Max"],
+      ]),
+      optTog("worktree", "--worktree", "Isolated git worktree"),
+      optTog(
+        "dangerouslySkipPermissions",
+        "--dangerously-skip-permissions",
+        "Bypass all permission checks",
+        {
+          danger: true,
+        },
+      ),
+      optTxt("model", "--model", "Model", "Default model"),
     ]),
     buildSpawnArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
-      const profileArgs = session.profileArgs ?? [];
       const argv = [
         binPath,
         "--session-id",
         session.harnessSessionId,
         "--name",
-        session.title,
-        ...profileArgs,
+        safeNonFlagValue(session.title, "session"),
+        ...(session.profileArgs ?? []),
         ...optArgs,
       ];
-      if (session.initialPrompt) argv.push(session.initialPrompt);
+      if (session.initialPrompt) argv.push("--", session.initialPrompt);
       return argv;
     },
     buildColdResumeArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
@@ -202,59 +211,32 @@ function createCodexSpec(homeDir: string, winUserDir: string | null): HarnessSpe
       }),
     }),
     options: Object.freeze([
-      Object.freeze({
-        id: "approval",
-        type: "select" as const,
-        flag: "--ask-for-approval",
-        label: "Approval policy",
-        choices: Object.freeze([
-          Object.freeze({ value: "", label: "Default" }),
-          Object.freeze({ value: "on-request", label: "On request" }),
-          Object.freeze({ value: "never", label: "Never ask" }),
-        ]),
-      }),
-      Object.freeze({
-        id: "sandbox",
-        type: "select" as const,
-        flag: "--sandbox",
-        label: "Sandbox",
-        choices: Object.freeze([
-          Object.freeze({ value: "", label: "Default" }),
-          Object.freeze({ value: "read-only", label: "Read-only" }),
-          Object.freeze({ value: "workspace-write", label: "Workspace write" }),
-          Object.freeze({ value: "danger-full-access", label: "Full access" }),
-        ]),
-      }),
-      Object.freeze({
-        id: "worktree",
-        type: "toggle" as const,
-        flag: "--worktree",
-        label: "Isolated git worktree",
-      }),
-      Object.freeze({
-        id: "search",
-        type: "toggle" as const,
-        flag: "--search",
-        label: "Enable web search",
-      }),
-      Object.freeze({
-        id: "dangerouslyBypass",
-        type: "toggle" as const,
-        flag: "--dangerously-bypass-approvals-and-sandbox",
-        label: "Bypass approvals & sandbox",
-        danger: true,
-      }),
-      Object.freeze({
-        id: "model",
-        type: "text" as const,
-        flag: "--model",
-        label: "Model",
-        placeholder: "Default model",
-      }),
+      optSel("approval", "--ask-for-approval", "Approval policy", [
+        ["", "Default"],
+        ["on-request", "On request"],
+        ["never", "Never ask"],
+      ]),
+      optSel("sandbox", "--sandbox", "Sandbox", [
+        ["", "Default"],
+        ["read-only", "Read-only"],
+        ["workspace-write", "Workspace write"],
+        ["danger-full-access", "Full access"],
+      ]),
+      optTog("worktree", "--worktree", "Isolated git worktree"),
+      optTog("search", "--search", "Enable web search"),
+      optTog(
+        "dangerouslyBypass",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "Bypass approvals & sandbox",
+        {
+          danger: true,
+        },
+      ),
+      optTxt("model", "--model", "Model", "Default model"),
     ]),
     buildSpawnArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
       const argv = [binPath, ...optArgs];
-      if (session.initialPrompt) argv.push(session.initialPrompt);
+      if (session.initialPrompt) argv.push("--", session.initialPrompt);
       return argv;
     },
     buildColdResumeArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
@@ -285,56 +267,34 @@ function createAgySpec(homeDir: string, winUserDir: string | null): HarnessSpec 
       }),
     }),
     options: Object.freeze([
-      Object.freeze({
-        id: "mode",
-        type: "select" as const,
-        flag: "--mode",
-        label: "Execution mode",
-        choices: Object.freeze([
-          Object.freeze({ value: "", label: "Default" }),
-          Object.freeze({ value: "accept-edits", label: "Accept edits" }),
-          Object.freeze({ value: "auto", label: "Auto" }),
-          Object.freeze({ value: "plan", label: "Plan only" }),
-        ]),
-      }),
-      Object.freeze({
-        id: "effort",
-        type: "select" as const,
-        flag: "--effort",
-        label: "Reasoning effort",
-        choices: Object.freeze([
-          Object.freeze({ value: "", label: "Default" }),
-          Object.freeze({ value: "low", label: "Low" }),
-          Object.freeze({ value: "medium", label: "Medium" }),
-          Object.freeze({ value: "high", label: "High" }),
-          Object.freeze({ value: "xhigh", label: "Extra high" }),
-          Object.freeze({ value: "max", label: "Max" }),
-        ]),
-      }),
-      Object.freeze({
-        id: "remoteControl",
-        type: "toggle" as const,
-        flag: "--remote-control",
-        label: "Enable Remote Control",
-      }),
-      Object.freeze({
-        id: "dangerouslySkipPermissions",
-        type: "toggle" as const,
-        flag: "--dangerously-skip-permissions",
-        label: "Auto-approve all tool permissions",
-        danger: true,
-      }),
-      Object.freeze({
-        id: "model",
-        type: "text" as const,
-        flag: "--model",
-        label: "Model",
-        placeholder: "Default model",
-      }),
+      optSel("mode", "--mode", "Execution mode", [
+        ["", "Default"],
+        ["accept-edits", "Accept edits"],
+        ["auto", "Auto"],
+        ["plan", "Plan only"],
+      ]),
+      optSel("effort", "--effort", "Reasoning effort", [
+        ["", "Default"],
+        ["low", "Low"],
+        ["medium", "Medium"],
+        ["high", "High"],
+        ["xhigh", "Extra high"],
+        ["max", "Max"],
+      ]),
+      optTog("remoteControl", "--remote-control", "Enable Remote Control"),
+      optTog(
+        "dangerouslySkipPermissions",
+        "--dangerously-skip-permissions",
+        "Auto-approve all tool permissions",
+        {
+          danger: true,
+        },
+      ),
+      optTxt("model", "--model", "Model", "Default model"),
     ]),
     buildSpawnArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
       const argv = [binPath, ...optArgs];
-      if (session.initialPrompt) argv.push("-i", session.initialPrompt);
+      if (session.initialPrompt) argv.push("-i", safePromptArg(session.initialPrompt));
       return argv;
     },
     buildColdResumeArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {
@@ -363,12 +323,8 @@ function createShellSpec(): HarnessSpec {
       }),
     }),
     options: Object.freeze([
-      Object.freeze({
-        id: "noProfile",
-        type: "toggle" as const,
-        flag: "--noprofile",
+      optTog("noProfile", "--noprofile", "Clean shell (skip profile)", {
         windowsFlag: "-NoProfile",
-        label: "Clean shell (skip profile)",
       }),
     ]),
     buildSpawnArgv(session: HarnessArgvSession, binPath: string, optArgs: readonly string[]) {

@@ -53,7 +53,7 @@ export interface NormalizedInventoryLabel {
 
 const VALID_INPUT_TYPES = new Set(["string", "boolean", "choice", "environment", "number"]);
 const BLOCKED_RERUN_JOB_RE =
-  /\b(?:deploy|deployment|publish|release|migrate|migration|terraform[-_\s]?apply|rollout|promote[-_\s]?prod|production[-_\s]?push|npm[-_\s]?publish)\b/iu;
+  /(?<![a-z0-9])(?:deploy|deploys|deployed|deploying|deployment|deployments|publish|publishes|published|publishing|publisher|release|releases|released|releasing|migrate|migrates|migrated|migrating|migration|migrations|terraform(?:[-_\s]?apply)?|rollout|rollouts|rollback|rollbacks|promote|promotes|promoted|promoting|production[-_\s]?push|npm[-_\s]?publish)(?![a-z0-9])/iu;
 
 const TRIGGER_PRIORITY: Readonly<Record<WorkflowTriggerKind, number>> = Object.freeze({
   "pr-gate": 1,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -88,7 +88,7 @@ function readNextServerFrame(
   return { opcode, payload: buf.subarray(offset, offset + len), next: buf.subarray(offset + len) };
 }
 
-function connectWs(port: number, wsPath: string) {
+function connectWs(port: number, wsPath: string, csrfToken: string) {
   return new Promise<{
     readonly sendJson: (obj: unknown) => void;
     readonly waitForOutput: (substr: string, timeoutMs?: number) => Promise<string>;
@@ -148,6 +148,7 @@ function connectWs(port: number, wsPath: string) {
           "Upgrade: websocket",
           "Connection: Upgrade",
           `Sec-WebSocket-Key: ${key}`,
+          `Sec-WebSocket-Protocol: ac-terminal.v1, ac-token.${csrfToken}`,
           "Sec-WebSocket-Version: 13",
           "",
           "",
@@ -226,8 +227,12 @@ test("terminal dock fails closed by default (403 on HTTP and WS) and serves vend
     assert.equal(wsClient.status, 200);
     const clientCode = await wsClient.text();
     assert.match(clientCode, /initTerminalWorkspace/u);
+    assert.match(clientCode, /ac:fragment-swapped/u);
     assert.doesNotMatch(clientCode, /\.innerHTML\b/u);
     assert.doesNotMatch(clientCode, /\u2014/u);
+
+    const helpersClient = await fetch(`${server.url}/app/terminal-workspace-helpers.js`);
+    assert.equal(helpersClient.status, 200);
   } finally {
     await server.close();
   }
@@ -281,6 +286,25 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
         Origin: "https://evil.example",
       });
       assert.equal(badOriginWs, 403);
+
+      const missingOriginWs = await rawUpgradeStatus(server.port, "/ws/terminal/sess-1", {
+        Host: `127.0.0.1:${server.port}`,
+        "X-Console-Token": server.csrfToken,
+      });
+      assert.equal(missingOriginWs, 403);
+
+      const missingTokenWs = await rawUpgradeStatus(server.port, "/ws/terminal/sess-1", {
+        Host: `127.0.0.1:${server.port}`,
+        Origin: server.url,
+      });
+      assert.equal(missingTokenWs, 403);
+
+      const malformedIdWs = await rawUpgradeStatus(server.port, "/ws/terminal/%ZZ", {
+        Host: `127.0.0.1:${server.port}`,
+        Origin: server.url,
+        "Sec-WebSocket-Protocol": `ac-terminal.v1, ac-token.${server.csrfToken}`,
+      });
+      assert.equal(malformedIdWs, 400);
 
       const noCsrf = await fetch(`${server.url}/api/sessions`, {
         method: "POST",
@@ -394,7 +418,11 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     assert.equal(session.state, "running");
     assert.ok(session.hostId.length > 0);
 
-    const ws1 = await connectWs(server.port, `/ws/terminal/${session.id}?cols=100&rows=30`);
+    const ws1 = await connectWs(
+      server.port,
+      `/ws/terminal/${session.id}?cols=100&rows=30`,
+      server.csrfToken,
+    );
     ws1.sendJson({ type: "input", data: "export LIVE_PROOF=SURVIVED_REATTACH && echo OK_ONE\r" });
     await ws1.waitForOutput("OK_ONE");
     await ws1.close();
@@ -417,7 +445,11 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     assert.equal(patched.session.title, "Renamed Live Shell");
     assert.equal(patched.session.category, "planning");
 
-    const ws2 = await connectWs(server.port, `/ws/terminal/${session.id}?cols=120&rows=36`);
+    const ws2 = await connectWs(
+      server.port,
+      `/ws/terminal/${session.id}?cols=120&rows=36`,
+      server.csrfToken,
+    );
     ws2.sendJson({ type: "input", data: "echo PROOF:$LIVE_PROOF\r" });
     await ws2.waitForOutput("PROOF:SURVIVED_REATTACH");
     await ws2.close();
@@ -438,8 +470,9 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     const resumed = (await resumeRes.json()) as { readonly coldResumed: boolean };
     assert.equal(resumed.coldResumed, true);
 
-    const ws3 = await connectWs(server.port, `/ws/terminal/${session.id}`);
-    ws3.sendJson({ type: "input", data: "echo NONZERO_ERR_TEXT && exit 2\r" });
+    const ws3 = await connectWs(server.port, `/ws/terminal/${session.id}`, server.csrfToken);
+    const fakeSecret = ["ghp", "live", "000000000009"].join("_");
+    ws3.sendJson({ type: "input", data: `echo NONZERO_ERR_TEXT ${fakeSecret} && exit 2\r` });
     await ws3.waitForOutput("NONZERO_ERR_TEXT");
     await new Promise((r) => setTimeout(r, 350));
     await ws3.close();
@@ -457,6 +490,8 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     assert.equal(exited?.state, "exited");
     assert.equal(exited?.exitCode, 2);
     assert.ok(exited?.lastErrorOutput.includes("NONZERO_ERR_TEXT"));
+    assert.equal(exited?.lastErrorOutput.includes(fakeSecret), false);
+    assert.equal(readFileSync(ledgerPath, "utf8").includes(fakeSecret), false);
 
     const portList = await sessionStore.list();
     assert.equal(portList.ok, true);
@@ -477,6 +512,68 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     } catch {
       void 0;
     }
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("cold-resume enforces CapacityGuardPort pre-flight BEFORE killing an exited pane", async () => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-resume-cap-"));
+  const killed: string[] = [];
+  let activeAgents = 0;
+  try {
+    const store = createTmuxSessionStore({
+      socketName: `ac-cap-res-${process.pid}`,
+      ledgerPath: path.join(tmpDir, "sessions.json"),
+      harnessRegistry: createHarnessRegistry({ homeDir: tmpDir }),
+      defaultCwd: tmpDir,
+      capacityGuard: createCapacityPolicy({ maxConcurrentLocalAgents: 1 }),
+      readCapacitySnapshot: (_n, cwd) => ({
+        observedAt: "2026-12-24T00:00:00Z",
+        cpuCount: 8,
+        loadAvg1m: 1,
+        cpuUtilizationRatio: 0.1,
+        memTotalBytes: 16 * 1024 ** 3,
+        memAvailableBytes: 8 * 1024 ** 3,
+        memAvailableRatio: 0.5,
+        worktreesPath: cwd,
+        worktreesFreeBytes: 50 * 1024 ** 3,
+        tmpFreeBytes: 10 * 1024 ** 3,
+        activeLocalAgents: activeAgents,
+        source: "injected",
+      }),
+      runTmux: (_sock, args) => {
+        if (args[0] === "kill-session") killed.push(args.join(" "));
+        if (args[0] === "list-panes") {
+          return `${args.length ? "ac_pane" : ""}\t1\t1\t${tmpDir}\t123\t0\n`;
+        }
+        return "";
+      },
+    });
+    const spawned = store.spawnSession({ harnessId: "shell", cwd: tmpDir });
+    store.stopSession(spawned.id);
+    killed.length = 0;
+    activeAgents = 1;
+
+    const server = await startDashboardServer({
+      getSnapshot: () => emptySnapshot("2026-04-01T00:00:00Z"),
+      terminal: { enabled: true, sessionStore: store, defaultCwd: tmpDir },
+    });
+    try {
+      const res = await fetch(`${server.url}/api/sessions/${spawned.id}/resume`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: server.url,
+          "x-console-token": server.csrfToken,
+        },
+        body: "{}",
+      });
+      assert.equal(res.status, 429);
+      assert.equal(killed.length, 0);
+    } finally {
+      await server.close();
+    }
+  } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });

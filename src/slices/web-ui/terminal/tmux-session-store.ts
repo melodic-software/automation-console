@@ -1,15 +1,16 @@
 import os from "node:os";
 
+import { scrubSecretText } from "../secret-scrub.ts";
 import { createCapacityPolicy, resolveConsoleSwitches } from "../terminal-shared.ts";
 import {
   capturePaneErrorTail,
   capturePaneText,
-  configureTmuxServerAndSession,
   defaultRunTmux,
   probeHostCapacitySnapshot,
   queryLiveTmuxPanes,
   readRawLedgerSessions,
   sanitizeSessionCwd,
+  startTmuxSessionWithOptions,
   writeAtomicLedgerJson,
 } from "./tmux-runner.ts";
 import {
@@ -54,10 +55,15 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     readRawLedgerSessions(options.ledgerPath).map((raw) => hydrateStoredSession(raw, localHostId));
 
   const writeAllRaw = (sessions: readonly ManagedTerminalSession[]): void => {
+    const scrubbed = sessions.map((s) => ({
+      ...s,
+      lastSnapshot: scrubSecretText(s.lastSnapshot),
+      lastErrorOutput: scrubSecretText(s.lastErrorOutput),
+    }));
     writeAtomicLedgerJson(options.ledgerPath, {
       schemaVersion: 1,
       updatedAt: new Date().toISOString(),
-      sessions,
+      sessions: scrubbed,
     });
   };
 
@@ -111,8 +117,8 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     const now = new Date().toISOString();
     raw[idx] = {
       ...rec,
-      lastSnapshot: bounded,
-      lastErrorOutput: errOut,
+      lastSnapshot: scrubSecretText(bounded),
+      lastErrorOutput: scrubSecretText(errOut),
       snapshotAt: now,
       updatedAt: now,
     };
@@ -163,21 +169,13 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
       hostId: localHostId,
     });
     const spawnArgv = adapter.buildSpawnArgv({ ...record, profileArgs });
-    runTmux(socketName, [
-      "new-session",
-      "-d",
-      "-s",
-      record.tmuxName,
-      "-c",
+    startTmuxSessionWithOptions({
+      runTmux,
+      socketName,
+      tmuxName: record.tmuxName,
       cwd,
-      "-x",
-      "120",
-      "-y",
-      "36",
-      "--",
-      ...spawnArgv,
-    ]);
-    configureTmuxServerAndSession(runTmux, socketName, record.tmuxName);
+      argv: spawnArgv,
+    });
     if (adapter.id === "shell" && record.initialPrompt) {
       runTmux(socketName, ["send-keys", "-t", record.tmuxName, "-l", record.initialPrompt], {
         allowFail: true,
@@ -254,31 +252,24 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     if (!adapter?.available) {
       throw new Error(`Harness "${rec.harnessId}" is unavailable for cold resume`);
     }
+    const cwd = sanitizeSessionCwd(rec.cwd, options.defaultCwd);
+    enforceCapacityPreflight({ repo: rec.repo, itemId: rec.itemId }, cwd);
     if (current.state === "exited") {
       captureSnapshot(id);
       runTmux(socketName, ["kill-session", "-t", rec.tmuxName], { allowFail: true });
     }
-    const cwd = sanitizeSessionCwd(rec.cwd, options.defaultCwd);
     const profileArgs =
       rec.profileId && adapter.supportsPluginProfiles
         ? options.harnessRegistry.resolvePluginProfileArgs(rec.profileId, cwd)
         : [];
     const resumeArgv = adapter.buildColdResumeArgv({ ...rec, profileArgs });
-    runTmux(socketName, [
-      "new-session",
-      "-d",
-      "-s",
-      rec.tmuxName,
-      "-c",
+    startTmuxSessionWithOptions({
+      runTmux,
+      socketName,
+      tmuxName: rec.tmuxName,
       cwd,
-      "-x",
-      "120",
-      "-y",
-      "36",
-      "--",
-      ...resumeArgv,
-    ]);
-    configureTmuxServerAndSession(runTmux, socketName, rec.tmuxName);
+      argv: resumeArgv,
+    });
     const now = new Date().toISOString();
     const session = mutateSession(id, (cur) => ({
       ...cur,
@@ -317,15 +308,30 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     return true;
   }
 
+  function resolveCleanupCutoffMs(opts: {
+    readonly olderThanDays?: number | undefined;
+    readonly olderThanIso?: string | undefined;
+  }): number {
+    const parsed = opts.olderThanIso ? Date.parse(opts.olderThanIso) : Number.NaN;
+    if (Number.isFinite(parsed)) return parsed;
+    return Date.now() - Math.max(0, Number(opts.olderThanDays) || 7) * 86_400_000;
+  }
+
   function cleanupSessions(
-    opts: { readonly mode?: string | undefined; readonly olderThanDays?: number | undefined } = {},
+    opts: {
+      readonly mode?: string | undefined;
+      readonly olderThanDays?: number | undefined;
+      readonly olderThanIso?: string | undefined;
+      readonly includeArchived?: boolean | undefined;
+    } = {},
   ) {
     const mode = opts.mode || "purge-finished";
-    const cutoffMs = Date.now() - Math.max(0, Number(opts.olderThanDays) || 7) * 86_400_000;
+    const cutoffMs = resolveCleanupCutoffMs(opts);
+    const includeArchived = opts.includeArchived ?? true;
     const next: ManagedTerminalSession[] = [];
     let affected = 0;
     for (const s of listSessions()) {
-      const action = classifyCleanupAction(s, mode, cutoffMs);
+      const action = classifyCleanupAction(s, mode, cutoffMs, includeArchived);
       if (action === "keep") {
         next.push({ ...s, lastKnownState: s.state });
         continue;

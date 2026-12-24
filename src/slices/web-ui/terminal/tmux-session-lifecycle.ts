@@ -50,7 +50,7 @@ export function buildInitialSessionRecord(params: {
   return {
     id: `sess-${shortId}`,
     tmuxName: `ac_${shortId}`,
-    hostId,
+    hostId: sanitizeSessionStr(input.hostId, 128) || hostId,
     environment,
     options: validatedOptions,
     profileId,
@@ -60,9 +60,11 @@ export function buildInitialSessionRecord(params: {
     harnessResumeId: null,
     title: sanitizeSessionStr(input.title, 100) || `${defaultLabel} · ${path.basename(cwd)}`,
     category: resolveSessionUiCategory(input.category, itemId, playbookId),
+    ...(input.portCategory ? { portCategory: input.portCategory } : {}),
     playbookId,
     notes: sanitizeSessionStr(input.notes, 1000),
     repo: sanitizeSessionStr(input.repo, 120),
+    ...(input.branch ? { branch: sanitizeSessionStr(input.branch, 120) } : {}),
     entityRef: sanitizeSessionStr(input.entityRef, 80),
     itemId,
     itemTitle: sanitizeSessionStr(input.itemTitle, 200),
@@ -97,8 +99,8 @@ export function applySessionPatch(
   if (!isAllowedSessionCategory(nextCat)) {
     throw new RangeError(`Invalid category "${patch.category}"`);
   }
-  const optStr = (val: string | undefined, prev: string, max: number) =>
-    val === undefined ? prev : sanitizeSessionStr(val, max);
+  const optStr = (val: string | null | undefined, prev: string, max: number) =>
+    val === undefined ? prev : val === null ? "" : sanitizeSessionStr(val, max);
   return {
     ...cur,
     title: nextTitle,
@@ -107,6 +109,7 @@ export function applySessionPatch(
     itemTitle: optStr(patch.itemTitle, cur.itemTitle, 200),
     itemUrl: optStr(patch.itemUrl, cur.itemUrl, 300),
     notes: optStr(patch.notes, cur.notes, 1000),
+    ...(patch.archived === undefined ? {} : { archived: patch.archived }),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -116,7 +119,9 @@ export function classifyCleanupAction(
   session: ManagedTerminalSession,
   mode: string,
   cutoffMs: number,
+  includeArchived = true,
 ): "keep" | "archive" | "purge" {
+  if (session.archived && !includeArchived) return "keep";
   const finished = session.state === "exited" || session.state === "stopped";
   if (mode === "archive-finished" && finished) return "archive";
   if (mode === "purge-finished" && finished) return "purge";

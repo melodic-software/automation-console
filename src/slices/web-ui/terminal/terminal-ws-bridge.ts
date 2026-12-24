@@ -2,6 +2,8 @@ import { type ChildProcess, spawn } from "node:child_process";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
+import { scrubSecretText } from "../secret-scrub.ts";
+import { sanitizeChildEnv } from "./tmux-runner.ts";
 import type { TmuxSessionStore } from "./tmux-session-store.ts";
 import { createPtyOutputCoalescer, type WebSocketConnection } from "./ws-rfc6455.ts";
 
@@ -93,8 +95,8 @@ function dispatchBridgeLine(params: {
     state: latest?.state ?? "detached",
     code: latest?.exitCode ?? msg.code ?? 0,
     exitCode: latest?.exitCode ?? null,
-    lastSnapshot: latest?.lastSnapshot ?? "",
-    lastErrorOutput: latest?.lastErrorOutput ?? "",
+    lastSnapshot: scrubSecretText(latest?.lastSnapshot ?? ""),
+    lastErrorOutput: scrubSecretText(latest?.lastErrorOutput ?? ""),
   });
 }
 
@@ -116,13 +118,18 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
       ws.close(1008, "Session not found");
       return;
     }
+    const safeSession = {
+      ...session,
+      lastSnapshot: scrubSecretText(session.lastSnapshot),
+      lastErrorOutput: scrubSecretText(session.lastErrorOutput),
+    };
     if (session.state === "resumable-cold" || session.state === "stopped") {
       ws.sendJson({
         type: "state",
         state: session.state,
-        session,
-        previousSnapshot: session.lastSnapshot,
-        lastErrorOutput: session.lastErrorOutput,
+        session: safeSession,
+        previousSnapshot: safeSession.lastSnapshot,
+        lastErrorOutput: safeSession.lastErrorOutput,
         message: "Session is not running. Call POST /api/sessions/:id/resume first.",
       });
       ws.close(1000, "Not running");
@@ -131,9 +138,9 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
 
     ws.sendJson({
       type: "ready",
-      session,
-      previousSnapshot: session.lastSnapshot,
-      lastErrorOutput: session.lastErrorOutput,
+      session: safeSession,
+      previousSnapshot: safeSession.lastSnapshot,
+      lastErrorOutput: safeSession.lastErrorOutput,
     });
 
     const cols = Math.max(10, Math.min(500, Math.trunc(initialCols) || 120));
@@ -151,7 +158,7 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
         "--rows",
         String(rows),
       ],
-      { stdio: ["pipe", "pipe", "pipe"], shell: false },
+      { stdio: ["pipe", "pipe", "pipe"], shell: false, env: sanitizeChildEnv(process.env) },
     );
     activeBridges.add(bridge);
     bridge.stdin?.on("error", () => void 0);

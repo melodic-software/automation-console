@@ -1,0 +1,158 @@
+/** @type {ReadonlyMap<string, readonly [number, boolean]>} */
+export const ZOOM_KEYS = new Map([
+  ["+", [1, false]],
+  ["=", [1, false]],
+  ["-", [-1, false]],
+  ["0", [0, true]],
+]);
+
+/** @param {() => void} fn */
+export function tryRun(fn) {
+  try {
+    fn();
+  } catch {
+    void 0;
+  }
+}
+
+/** @param {unknown} e */
+export const errMsg = (e) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {K} tag
+ * @param {string} [cls]
+ * @param {string} [text]
+ * @returns {HTMLElementTagNameMap[K]}
+ */
+export const mk = (tag, cls = "", text = "") =>
+  Object.assign(
+    document.createElement(tag),
+    cls ? { className: cls } : {},
+    text ? { textContent: text } : {},
+  );
+
+/**
+ * @param {string} label
+ * @param {string} cls
+ * @param {() => void} onclick
+ * @returns {HTMLButtonElement}
+ */
+export const mkBtn = (label, cls, onclick) =>
+  Object.assign(mk("button", cls, label), { type: "button", onclick });
+
+/**
+ * @param {ReadonlyArray<readonly [string, string]>} items
+ * @returns {HTMLSelectElement}
+ */
+export const mkSel = (items) => {
+  const s = mk("select");
+  for (const [value, text] of items) {
+    s.appendChild(Object.assign(mk("option", "", text), { value }));
+  }
+  return s;
+};
+
+function loadTag(
+  tag = /** @type {"link" | "script"} */ ("link"),
+  attrs = /** @type {Record<string, string>} */ ({}),
+) {
+  const q = tag === "link" ? `link[href="${attrs.href}"]` : `script[src="${attrs.src}"]`;
+  if (document.querySelector(q)) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const el = Object.assign(mk(tag), attrs, {
+      onload: () => res(undefined),
+      onerror: () => rej(new Error(tag)),
+    });
+    document.head.appendChild(el);
+    if (tag === "link") res(undefined);
+  });
+}
+
+/** @param {{ readonly fonts?: Record<string, string | null | undefined> } | null} profile */
+export async function loadAssetsAndFonts(profile) {
+  await loadTag("link", { rel: "stylesheet", href: "/vendor/xterm.min.css" });
+  for (const f of ["xterm", "addon-fit", "addon-webgl", "addon-web-links"]) {
+    await loadTag("script", { src: `/vendor/${f}.min.js` });
+  }
+  const fonts = profile?.fonts;
+  if (!fonts || typeof FontFace === "undefined" || !document.fonts) return;
+  const specs = [
+    ["TerminalNerdRegular", fonts.regularUrl, "normal"],
+    ["TerminalNerdRegular", fonts.italicUrl, "italic"],
+    ["TerminalNerdFallback", fonts.fallbackRegularUrl, "normal"],
+  ];
+  await Promise.allSettled(
+    specs
+      .filter(([, u]) => typeof u === "string" && u.length > 0)
+      .map(async ([fam, u, style]) => {
+        const face = await new FontFace(String(fam), `url("${String(u)}")`, {
+          style: String(style),
+          weight: "400 700",
+          display: "block",
+        }).load();
+        document.fonts.add(face);
+      }),
+  );
+  await Promise.allSettled([
+    document.fonts.load('16px "TerminalNerdRegular"'),
+    document.fonts.load('16px "TerminalNerdFallback"'),
+  ]);
+}
+
+/**
+ * @template T
+ * @param {string} url
+ * @param {string} [method]
+ * @param {unknown} [body]
+ * @param {string} [csrf]
+ * @returns {Promise<T>}
+ */
+export async function apiJson(url, method = "GET", body, csrf = "") {
+  /** @type {Record<string, string>} */
+  const headers = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const csrfEl = document.querySelector('input[name="_csrf"]');
+  const token = csrf || (csrfEl instanceof HTMLInputElement ? csrfEl.value : "");
+  if (token && method !== "GET") headers["X-Console-Token"] = token;
+  const res = await fetch(url, {
+    method,
+    credentials: "same-origin",
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(String(json?.error || `Request failed (${res.status})`));
+  return json;
+}
+
+/**
+ * @param {HTMLElement} anchor
+ * @param {readonly HTMLElement[]} children
+ * @returns {HTMLElement}
+ */
+export function openPopover(anchor, children) {
+  document.querySelector(".ac-term-popover")?.remove();
+  const pop = mk("div", "ac-term-popover");
+  const r = anchor.getBoundingClientRect();
+  pop.setAttribute("role", "dialog");
+  pop.style.cssText = `position:fixed;top:${Math.round(r.bottom + 6)}px;left:${Math.max(12, Math.round(r.left))}px`;
+  pop.append(...children);
+  document.body.appendChild(pop);
+  return pop;
+}
+
+/**
+ * @param {HTMLElement | null} container
+ * @param {string} message
+ */
+export function showInlineError(container, message) {
+  if (!container) return;
+  let el = container.querySelector(".ac-term-error");
+  if (!el) {
+    el = mk("p", "ac-term-error");
+    el.setAttribute("role", "alert");
+    container.prepend(el);
+  }
+  el.textContent = message;
+}

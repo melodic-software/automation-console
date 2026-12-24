@@ -111,17 +111,17 @@ function parseClientFrame(buffer: Buffer): FrameParseOutcome {
   };
 }
 
-function writeHandshakeSuccess(socket: Duplex, accept: string): void {
-  socket.write(
-    [
-      "HTTP/1.1 101 Switching Protocols",
-      "Upgrade: websocket",
-      "Connection: Upgrade",
-      `Sec-WebSocket-Accept: ${accept}`,
-      "",
-      "",
-    ].join("\r\n"),
-  );
+function writeHandshakeSuccess(socket: Duplex, accept: string, protocol?: string): void {
+  const lines = [
+    "HTTP/1.1 101 Switching Protocols",
+    "Upgrade: websocket",
+    "Connection: Upgrade",
+    `Sec-WebSocket-Accept: ${accept}`,
+    ...(protocol ? [`Sec-WebSocket-Protocol: ${protocol}`] : []),
+    "",
+    "",
+  ];
+  socket.write(lines.join("\r\n"));
   if ("setNoDelay" in socket && typeof socket.setNoDelay === "function") {
     socket.setNoDelay(true);
   }
@@ -132,6 +132,7 @@ export function acceptWebSocketUpgrade(
   req: http.IncomingMessage,
   socket: Duplex,
   head: Buffer,
+  options?: { readonly protocol?: string | undefined },
 ): WebSocketConnection | null {
   const key = req.headers["sec-websocket-key"];
   const version = req.headers["sec-websocket-version"];
@@ -141,7 +142,7 @@ export function acceptWebSocketUpgrade(
     return null;
   }
 
-  writeHandshakeSuccess(socket, computeWebSocketAccept(key.trim()));
+  writeHandshakeSuccess(socket, computeWebSocketAccept(key.trim()), options?.protocol);
 
   const messageListeners: Array<(text: string) => void> = [];
   const closeListeners: Array<(code: number) => void> = [];

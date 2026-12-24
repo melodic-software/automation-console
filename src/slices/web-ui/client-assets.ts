@@ -43,6 +43,11 @@ const ALLOWED_CLIENT_MODULES: ReadonlySet<string> = new Set([
   "shortcuts.js",
 ]);
 
+const ALLOWED_TS_CLIENT_MODULES: ReadonlyMap<string, string> = new Map([
+  ["terminal-workspace.js", "terminal-workspace.ts"],
+]);
+const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set(["terminal-workspace-helpers.js"]);
+
 const ALLOWED_VENDOR_ASSETS: ReadonlyMap<string, string> = new Map([
   ["xterm.min.css", CSS_TYPE],
   ["xterm.min.js", JS_TYPE],
@@ -148,20 +153,23 @@ export function createClientAssetRouter(options: ClientAssetRouterOptions = {}):
     return body === null ? notFoundAsset() : { status: 200, contentType, body };
   };
 
+  const resolveAppModule = (moduleName: string): ClientAssetResponse => {
+    const tsFile = ALLOWED_TS_CLIENT_MODULES.get(moduleName);
+    const body = tsFile
+      ? readStrippedTsModule(tsFile)
+      : EXTRA_CLIENT_JS_MODULES.has(moduleName) || ALLOWED_CLIENT_MODULES.has(moduleName)
+        ? readContainedText(clientDir, moduleName, `app:${moduleName}`)
+        : null;
+    return body === null ? notFoundAsset() : { status: 200, contentType: JS_TYPE, body };
+  };
+
   const resolveAsset = (pathname: string): ClientAssetResponse | null => {
     const staticAsset = resolveStaticAsset(pathname);
     if (staticAsset !== null) return staticAsset;
     const vendorAsset = resolveVendorAsset(pathname);
     if (vendorAsset !== null) return vendorAsset;
     if (!pathname.startsWith("/app/")) return null;
-    const moduleName = pathname.slice("/app/".length);
-    if (moduleName === "terminal-workspace.js") {
-      const body = readStrippedTsModule("terminal-workspace.ts");
-      return body === null ? notFoundAsset() : { status: 200, contentType: JS_TYPE, body };
-    }
-    if (!ALLOWED_CLIENT_MODULES.has(moduleName)) return notFoundAsset();
-    const body = readContainedText(clientDir, moduleName, `app:${moduleName}`);
-    return body === null ? notFoundAsset() : { status: 200, contentType: JS_TYPE, body };
+    return resolveAppModule(pathname.slice("/app/".length));
   };
 
   const listClientModulePaths = (): readonly string[] => {

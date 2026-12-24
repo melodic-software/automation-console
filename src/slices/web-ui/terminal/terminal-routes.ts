@@ -7,6 +7,8 @@ import {
   formatLoopbackUrl,
   isExpectedLoopbackHost,
   isSameOriginRequest,
+  readConsoleTokenHeader,
+  verifyCsrfToken,
 } from "../loopback-security.ts";
 import { resolveConsoleSwitches } from "../terminal-shared.ts";
 import {
@@ -152,6 +154,42 @@ export function handleTerminalHttpRoute(ctx: TerminalHttpContext): boolean {
   return true;
 }
 
+const WS_TERMINAL_PROTOCOL = "ac-terminal.v1";
+const WS_TOKEN_PREFIX = "ac-token.";
+const SAFE_WS_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/u;
+
+function verifyWsUpgradeToken(
+  headers: http.IncomingHttpHeaders,
+  expectedCsrfToken: string,
+): { readonly ok: boolean; readonly protocol?: string | undefined } {
+  const rawProto = headers["sec-websocket-protocol"];
+  const protoList =
+    typeof rawProto === "string"
+      ? rawProto
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [];
+  const selectedProtocol = protoList.includes(WS_TERMINAL_PROTOCOL)
+    ? WS_TERMINAL_PROTOCOL
+    : undefined;
+  const headerToken = readConsoleTokenHeader(headers);
+  if (headerToken.validShape && verifyCsrfToken(expectedCsrfToken, headerToken.value)) {
+    return { ok: true, protocol: selectedProtocol };
+  }
+  const tokenProto = protoList.find((p) => p.startsWith(WS_TOKEN_PREFIX));
+  const candidate = tokenProto ? tokenProto.slice(WS_TOKEN_PREFIX.length) : "";
+  if (verifyCsrfToken(expectedCsrfToken, candidate)) {
+    return { ok: true, protocol: selectedProtocol };
+  }
+  return { ok: false };
+}
+
+function rejectUpgrade(socket: Duplex, statusLine: string): void {
+  socket.write(`HTTP/1.1 ${statusLine}\r\nConnection: close\r\n\r\n`);
+  socket.destroy();
+}
+
 /** Handle WebSocket HTTP Upgrade requests to `/ws/terminal/:id` with CSWSH defenses. */
 export function handleTerminalWebSocketUpgrade(params: {
   readonly req: http.IncomingMessage;
@@ -159,35 +197,55 @@ export function handleTerminalWebSocketUpgrade(params: {
   readonly head: Buffer;
   readonly host: string;
   readonly listeningPort: number;
+  readonly csrfToken: string;
   readonly runtime: TerminalDockRuntime;
 }): void {
-  const { req, socket, head, host, listeningPort, runtime } = params;
+  const { req, socket, head, host, listeningPort, csrfToken, runtime } = params;
   if (!isExpectedLoopbackHost(req.headers.host, listeningPort)) {
-    socket.write("HTTP/1.1 421 Misdirected Request\r\nConnection: close\r\n\r\n");
-    socket.destroy();
+    rejectUpgrade(socket, "421 Misdirected Request");
     return;
   }
-  if (!isSameOriginRequest(req.headers, listeningPort) || !runtime.enabled) {
-    socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
-    socket.destroy();
+  const rawOrigin = req.headers.origin;
+  const hasOrigin = typeof rawOrigin === "string" && rawOrigin.trim().length > 0;
+  if (!hasOrigin || !isSameOriginRequest(req.headers, listeningPort) || !runtime.enabled) {
+    rejectUpgrade(socket, "403 Forbidden");
+    return;
+  }
+  const tokenAuth = verifyWsUpgradeToken(req.headers, csrfToken);
+  if (!tokenAuth.ok) {
+    rejectUpgrade(socket, "403 Forbidden");
     return;
   }
   let url: URL;
   try {
     url = new URL(req.url ?? "/", formatLoopbackUrl(host, listeningPort));
   } catch {
-    socket.destroy();
+    rejectUpgrade(socket, "400 Bad Request");
     return;
   }
   const match = /^\/ws\/terminal\/([^/]+)$/u.exec(url.pathname);
   if (!match?.[1]) {
-    socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
-    socket.destroy();
+    rejectUpgrade(socket, "404 Not Found");
     return;
   }
-  const ws = acceptWebSocketUpgrade(req, socket, head);
+  let sessionId: string;
+  try {
+    sessionId = decodeURIComponent(match[1]);
+  } catch {
+    rejectUpgrade(socket, "400 Bad Request");
+    return;
+  }
+  if (!SAFE_WS_SESSION_ID_RE.test(sessionId)) {
+    rejectUpgrade(socket, "400 Bad Request");
+    return;
+  }
+  const ws = acceptWebSocketUpgrade(req, socket, head, { protocol: tokenAuth.protocol });
   if (!ws) return;
   const cols = Number(url.searchParams.get("cols")) || 120;
   const rows = Number(url.searchParams.get("rows")) || 36;
-  runtime.wsBridge.attach(ws, decodeURIComponent(match[1]), cols, rows);
+  try {
+    runtime.wsBridge.attach(ws, sessionId, cols, rows);
+  } catch {
+    ws.close(1011, "Terminal attach failed");
+  }
 }

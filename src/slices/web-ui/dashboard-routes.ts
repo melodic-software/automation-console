@@ -1,7 +1,13 @@
 import type http from "node:http";
+import os from "node:os";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
-import { HUB_LABELS, renderMonitor, renderMonitorFragment } from "../dashboard/index.ts";
+import {
+  HUB_LABELS,
+  type RenderMonitorExtras,
+  renderMonitor,
+  renderMonitorFragment,
+} from "../dashboard/index.ts";
 import type { AuditLogger } from "./audit-log.ts";
 import type { BuildProvenance } from "./build-info.ts";
 import type { createClientAssetRouter } from "./client-assets.ts";
@@ -251,11 +257,16 @@ function renderHtmlOrFragment(
 
   const access = resolveHilAccess(rt.hil);
   const buildInfo = rt.getBuildInfo();
-  const extras = {
+  const extras: RenderMonitorExtras & {
+    readonly terminalDockEnabled: boolean;
+    readonly hostId: string;
+  } = {
     liveConsole: true,
     hilEnabled: access.dispatch || access.signal,
     csrfToken: rt.csrfToken,
     build: buildInfo,
+    terminalDockEnabled: rt.terminal.enabled,
+    hostId: os.hostname(),
   };
   if (isFragment) {
     const vm = getCachedViewModel(cache, snap, renderOpts);

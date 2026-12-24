@@ -36,6 +36,8 @@ export interface TmuxSessionStoreCore {
   readonly cleanupSessions: (opts?: {
     readonly mode?: string | undefined;
     readonly olderThanDays?: number | undefined;
+    readonly olderThanIso?: string | undefined;
+    readonly includeArchived?: boolean | undefined;
   }) => { readonly sessions: readonly ManagedTerminalSession[] };
 }
 
@@ -83,8 +85,11 @@ export function buildTerminalSessionPortAdapter(core: TmuxSessionStoreCore): Ter
           core.spawnSession({
             harnessId: input.category === "shell" ? "shell" : "claude",
             environment: input.environment === "windows-terminal" ? "windows" : "wsl",
+            hostId: input.hostId,
+            portCategory: input.category,
             cwd: input.options?.cwd,
             repo: input.repository,
+            branch: input.branch,
             itemId: input.itemId ?? undefined,
             itemTitle: input.itemTitle ?? undefined,
           }),
@@ -98,8 +103,9 @@ export function buildTerminalSessionPortAdapter(core: TmuxSessionStoreCore): Ter
       wrapPortAction(
         () =>
           core.updateSession(id, {
-            itemId: patch.itemId ?? undefined,
-            itemTitle: patch.itemTitle ?? undefined,
+            ...(patch.itemId === undefined ? {} : { itemId: patch.itemId }),
+            ...(patch.itemTitle === undefined ? {} : { itemTitle: patch.itemTitle }),
+            ...(patch.archived === undefined ? {} : { archived: patch.archived }),
           }),
         id,
       ),
@@ -107,8 +113,11 @@ export function buildTerminalSessionPortAdapter(core: TmuxSessionStoreCore): Ter
       input?: CleanupTerminalSessionsInput,
     ): Promise<PortResult<CleanupTerminalSessionsResult>> => {
       const before = core.listSessions().map((s) => s.id);
+      const hasCutoff = typeof input?.olderThanIso === "string" && input.olderThanIso.trim() !== "";
       const res = core.cleanupSessions({
-        mode: input?.includeArchived ? "purge-old" : "purge-finished",
+        mode: hasCutoff ? "purge-old" : "purge-finished",
+        ...(hasCutoff ? { olderThanIso: input.olderThanIso } : {}),
+        includeArchived: Boolean(input?.includeArchived),
       });
       const afterSet = new Set(res.sessions.map((s) => s.id));
       return okPortResult(

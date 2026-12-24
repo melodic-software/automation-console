@@ -1,3 +1,16 @@
+import {
+  apiJson,
+  errMsg,
+  loadAssetsAndFonts,
+  mk,
+  mkBtn,
+  mkSel,
+  openPopover,
+  showInlineError,
+  tryRun,
+  ZOOM_KEYS,
+} from "./terminal-workspace-helpers.js";
+
 interface XtermLike {
   cols: number;
   rows: number;
@@ -9,119 +22,31 @@ interface XtermLike {
   attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void;
   dispose(): void;
 }
-type SessionRec = {
+interface SessionRec {
   readonly id: string;
   readonly title: string;
   readonly state: string;
   readonly parked: boolean;
   readonly itemId?: string;
   readonly itemUrl?: string;
-};
-type ProfileData = {
+  readonly lastErrorOutput?: string;
+}
+interface ProfileData {
   readonly fontSizePx?: number;
   readonly drawBoldTextInBrightColors?: boolean;
   readonly theme?: Record<string, string>;
   readonly fonts?: Record<string, string | null | undefined>;
-};
+}
+interface WsMsg {
+  readonly type?: string;
+  readonly data?: string;
+  readonly message?: string;
+  readonly lastErrorOutput?: string;
+  readonly state?: string;
+}
 type Ctor<T = unknown> = new (...args: unknown[]) => T;
 
 const ZOOM_KEY = "ac_term_font_offset";
-const ZOOM_KEYS = new Map<string, [number, boolean]>([
-  ["+", [1, false]],
-  ["=", [1, false]],
-  ["-", [-1, false]],
-  ["0", [0, true]],
-]);
-const tryRun = (fn: () => void) => {
-  try {
-    fn();
-  } catch {
-    void 0;
-  }
-};
-
-const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") =>
-  Object.assign(
-    document.createElement(tag),
-    cls && { className: cls },
-    text && { textContent: text },
-  );
-const mkBtn = (label: string, cls: string, onclick: () => void) =>
-  Object.assign(mk("button", cls, label), { type: "button", onclick });
-const mkSel = (items: ReadonlyArray<readonly [string, string]>) => {
-  const s = mk("select");
-  for (const [value, text] of items)
-    s.appendChild(Object.assign(mk("option", "", text), { value }));
-  return s;
-};
-
-function loadTag(tag: "link" | "script", attrs: Record<string, string>): Promise<void> {
-  const q = tag === "link" ? `link[href="${attrs.href}"]` : `script[src="${attrs.src}"]`;
-  if (document.querySelector(q)) return Promise.resolve();
-  return new Promise((res, rej) => {
-    document.head.appendChild(
-      Object.assign(mk(tag), attrs, { onload: () => res(), onerror: () => rej(new Error(tag)) }),
-    );
-    if (tag === "link") res();
-  });
-}
-
-async function loadAssetsAndFonts(profile: ProfileData | null): Promise<void> {
-  await loadTag("link", { rel: "stylesheet", href: "/vendor/xterm.min.css" });
-  for (const f of ["xterm", "addon-fit", "addon-webgl", "addon-web-links"]) {
-    await loadTag("script", { src: `/vendor/${f}.min.js` });
-  }
-  const fonts = profile?.fonts;
-  if (!fonts || typeof FontFace === "undefined" || !document.fonts) return;
-  const specs = [
-    ["TerminalNerdRegular", fonts.regularUrl, "normal"],
-    ["TerminalNerdRegular", fonts.italicUrl, "italic"],
-    ["TerminalNerdFallback", fonts.fallbackRegularUrl, "normal"],
-  ] as const;
-  await Promise.allSettled(
-    specs
-      .filter(([, u]) => Boolean(u))
-      .map(async ([fam, u, style]) => {
-        const face = await new FontFace(fam, `url("${u}")`, {
-          style,
-          weight: "400 700",
-          display: "block",
-        }).load();
-        document.fonts.add(face);
-      }),
-  );
-  await Promise.allSettled([
-    document.fonts.load('16px "TerminalNerdRegular"'),
-    document.fonts.load('16px "TerminalNerdFallback"'),
-  ]);
-}
-
-async function apiJson<T>(url: string, method = "GET", body?: unknown, csrf = ""): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const csrfEl = document.querySelector('input[name="_csrf"]');
-  const token = csrf || (csrfEl instanceof HTMLInputElement ? csrfEl.value : "");
-  if (token && method !== "GET") headers["X-Console-Token"] = token;
-  const res = await fetch(url, {
-    method,
-    credentials: "same-origin",
-    headers,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!res.ok) throw new Error(String(json?.error || `Request failed (${res.status})`));
-  return json as T;
-}
-
-function openPopover(anchor: HTMLElement, children: readonly HTMLElement[]): void {
-  document.querySelector(".ac-term-popover")?.remove();
-  const pop = mk("div", "ac-term-popover");
-  const r = anchor.getBoundingClientRect();
-  pop.setAttribute("role", "dialog");
-  pop.style.cssText = `position:fixed;top:${Math.round(r.bottom + 6)}px;left:${Math.max(12, Math.round(r.left))}px`;
-  pop.append(...children);
-  document.body.appendChild(pop);
-}
 
 function createWorkspaceController() {
   let csrf = "";
@@ -130,6 +55,7 @@ function createWorkspaceController() {
   let pluginProfiles: readonly { id: string }[] = [];
   let sessions: SessionRec[] = [];
   let activeId: string | null = null;
+  let bannerText = "";
   let fontOffset = Number(window.localStorage.getItem(ZOOM_KEY) || "0") || 0;
   let term: XtermLike | null = null;
   let fitAddon: { fit: () => void } | null = null;
@@ -159,15 +85,55 @@ function createWorkspaceController() {
     term?.dispose();
     resizeObs = ws = term = fitAddon = null;
   };
+  const detachIfDisconnected = () => {
+    if (!hostRoot || hostRoot.isConnected) return;
+    detach();
+    hostRoot = null;
+  };
   const reload = async () => {
     sessions = (await apiJson<{ sessions: SessionRec[] }>("/api/sessions")).sessions ?? [];
-    if (hostRoot) render(hostRoot);
+    if (hostRoot?.isConnected) render(hostRoot);
   };
-  const postReload = (url: string, body: unknown, method = "POST") => {
-    void apiJson(url, method, body, csrf).then(() => {
-      document.querySelector(".ac-term-popover")?.remove();
-      return reload();
-    });
+  const postReload = (url: string, body: unknown, method = "POST", errBox?: HTMLElement | null) => {
+    void apiJson(url, method, body, csrf)
+      .then(() => {
+        bannerText = "";
+        document.querySelector(".ac-term-popover")?.remove();
+        return reload();
+      })
+      .catch((e: unknown) => showInlineError(errBox ?? hostRoot, errMsg(e)));
+  };
+
+  const handleWsFrame = (xterm: XtermLike, raw: string) => {
+    const m = JSON.parse(raw) as WsMsg;
+    if (m.type === "output" && typeof m.data === "string") {
+      xterm.write(m.data);
+    } else if (m.type === "error" || m.type === "state") {
+      const detail = m.message || m.lastErrorOutput || (m.state ? `Session ${m.state}` : "");
+      if (detail) {
+        bannerText = detail;
+        showInlineError(hostRoot, detail);
+      }
+      void reload().catch((e: unknown) => showInlineError(hostRoot, errMsg(e)));
+    }
+  };
+
+  const mountAddons = (
+    xterm: XtermLike,
+    stage: HTMLElement,
+    g: Record<string, Record<string, Ctor> | Ctor | undefined>,
+  ) => {
+    const getAddon = (ns: string) => (g[ns] as Record<string, Ctor> | undefined)?.[ns];
+    const FitCtor = getAddon("FitAddon") as Ctor<{ fit: () => void }> | undefined;
+    const fit = FitCtor ? new FitCtor() : null;
+    if (fit) xterm.loadAddon(fit);
+    const LinksCtor = getAddon("WebLinksAddon");
+    if (LinksCtor) xterm.loadAddon(new LinksCtor());
+    xterm.open(stage);
+    const WebglCtor = getAddon("WebglAddon");
+    if (WebglCtor) tryRun(() => xterm.loadAddon(new WebglCtor()));
+    fit?.fit();
+    return fit;
   };
 
   const attach = (stage: HTMLElement, session: SessionRec) => {
@@ -186,16 +152,7 @@ function createWorkspaceController() {
       theme: profile?.theme ?? { background: "#0C0C0C", foreground: "#CCCCCC" },
       cursorBlink: true,
     });
-    const getAddon = (ns: string) => (g[ns] as Record<string, Ctor> | undefined)?.[ns];
-    const FitCtor = getAddon("FitAddon") as Ctor<{ fit: () => void }> | undefined;
-    const fit = FitCtor ? new FitCtor() : null;
-    if (fit) xterm.loadAddon(fit);
-    const LinksCtor = getAddon("WebLinksAddon");
-    if (LinksCtor) xterm.loadAddon(new LinksCtor());
-    xterm.open(stage);
-    const WebglCtor = getAddon("WebglAddon");
-    if (WebglCtor) tryRun(() => xterm.loadAddon(new WebglCtor()));
-    fit?.fit();
+    const fit = mountAddons(xterm, stage, g);
     xterm.attachCustomKeyEventHandler((ev) => {
       const k =
         ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.type === "keydown"
@@ -208,19 +165,13 @@ function createWorkspaceController() {
     });
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${proto}//${window.location.host}/ws/terminal/${encodeURIComponent(session.id)}?cols=${xterm.cols}&rows=${xterm.rows}`;
-    const sock = new WebSocket(url);
-    sock.onmessage = (ev) =>
-      tryRun(() => {
-        const m = JSON.parse(String(ev.data)) as { type?: string; data?: string };
-        if (m.type === "output" && typeof m.data === "string") xterm.write(m.data);
-      });
+    const protocols = csrf ? ["ac-terminal.v1", `ac-token.${csrf}`] : ["ac-terminal.v1"];
+    const sock = new WebSocket(url, protocols);
+    sock.onmessage = (ev) => tryRun(() => handleWsFrame(xterm, String(ev.data)));
     xterm.onData((data) => {
       if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "input", data }));
     });
-    term = xterm;
-    fitAddon = fit;
-    ws = sock;
-    resizeObs = new ResizeObserver(sendResize);
+    [term, fitAddon, ws, resizeObs] = [xterm, fit, sock, new ResizeObserver(sendResize)];
     resizeObs.observe(stage);
   };
 
@@ -257,11 +208,14 @@ function createWorkspaceController() {
         ...(cwdIn.value.trim() ? { cwd: cwdIn.value.trim() } : {}),
         ...(titleIn.value.trim() ? { title: titleIn.value.trim() } : {}),
       };
-      void apiJson<{ session: SessionRec }>("/api/sessions", "POST", body, csrf).then((res) => {
-        backdrop.remove();
-        activeId = res.session.id;
-        return reload();
-      });
+      void apiJson<{ session: SessionRec }>("/api/sessions", "POST", body, csrf)
+        .then((res) => {
+          backdrop.remove();
+          bannerText = "";
+          activeId = res.session.id;
+          return reload();
+        })
+        .catch((e: unknown) => showInlineError(form, errMsg(e)));
     };
     modal.appendChild(form);
     backdrop.appendChild(modal);
@@ -273,37 +227,61 @@ function createWorkspaceController() {
     bar.appendChild(mkBtn("+ New session", "btn btn-primary btn-sm", openNewModal));
     if (active) {
       if (active.itemId && active.itemUrl) {
-        const a = Object.assign(mk("a", "btn btn-ghost btn-sm", "View item"), {
-          href: active.itemUrl,
-          target: "_blank",
-          rel: "noopener noreferrer",
-        });
-        bar.appendChild(a);
+        bar.appendChild(
+          Object.assign(mk("a", "btn btn-ghost btn-sm", "View item"), {
+            href: active.itemUrl,
+            target: "_blank",
+            rel: "noopener noreferrer",
+          }),
+        );
       }
       const id = encodeURIComponent(active.id);
       const ren = mkBtn("Rename", "btn btn-ghost btn-sm", () => {
         const inp = Object.assign(mk("input"), { value: active.title });
-        const save = mkBtn("Save", "btn btn-primary btn-sm", () =>
-          postReload(`/api/sessions/${id}`, { title: inp.value.trim() }, "PATCH"),
+        const pop = openPopover(ren, [inp]);
+        pop.appendChild(
+          mkBtn("Save", "btn btn-primary btn-sm", () =>
+            postReload(`/api/sessions/${id}`, { title: inp.value.trim() }, "PATCH", pop),
+          ),
         );
-        openPopover(ren, [inp, save]);
       });
       const stp = mkBtn("Stop", "btn btn-ghost btn-sm", () => {
-        const ok = mkBtn("Stop session", "btn btn-danger btn-sm", () =>
-          postReload(`/api/sessions/${id}/stop`, {}),
+        const pop = openPopover(stp, [mk("span", "", "Stop and keep in History?")]);
+        pop.appendChild(
+          mkBtn("Stop session", "btn btn-danger btn-sm", () =>
+            postReload(`/api/sessions/${id}/stop`, {}, "POST", pop),
+          ),
         );
-        openPopover(stp, [mk("span", "", "Stop and keep in History?"), ok]);
       });
       bar.append(ren, stp);
     }
     const hist = mkBtn(`History (${historyCount})`, "btn btn-ghost btn-sm", () => {
-      const clr = mkBtn("Clear finished", "btn btn-ghost btn-sm", () =>
-        postReload("/api/sessions/cleanup", { mode: "purge-finished" }),
+      const pop = openPopover(hist, []);
+      pop.appendChild(
+        mkBtn("Clear finished", "btn btn-ghost btn-sm", () =>
+          postReload("/api/sessions/cleanup", { mode: "purge-finished" }, "POST", pop),
+        ),
       );
-      openPopover(hist, [clr]);
     });
     bar.appendChild(hist);
     return bar;
+  };
+
+  const renderStage = (stage: HTMLElement, active: SessionRec | null) => {
+    if (active?.state === "running") {
+      attach(stage, active);
+      return;
+    }
+    if (!active) {
+      detach();
+      stage.appendChild(mk("p", "ac-term-empty", "No active terminal sessions."));
+      return;
+    }
+    if (active.lastErrorOutput) {
+      stage.appendChild(mk("pre", "ac-term-error-tail", active.lastErrorOutput));
+    }
+    const url = `/api/sessions/${encodeURIComponent(active.id)}/resume`;
+    stage.appendChild(mkBtn("Resume session", "btn btn-primary", () => postReload(url, {})));
   };
 
   const render = (root: HTMLElement) => {
@@ -324,14 +302,8 @@ function createWorkspaceController() {
     }
     const stage = mk("div", "ac-term-stage");
     root.replaceChildren(buildToolbar(active, sessions.length - openTabs.length), tabs, stage);
-    if (active?.state === "running") attach(stage, active);
-    else if (active) {
-      const url = `/api/sessions/${encodeURIComponent(active.id)}/resume`;
-      stage.appendChild(mkBtn("Resume session", "btn btn-primary", () => postReload(url, {})));
-    } else {
-      detach();
-      stage.appendChild(mk("p", "ac-term-empty", "No active terminal sessions."));
-    }
+    if (bannerText) showInlineError(root, bannerText);
+    renderStage(stage, active);
   };
 
   const mountSessions = async (root: HTMLElement) => {
@@ -354,11 +326,9 @@ function createWorkspaceController() {
         sRes.sessions ?? [],
       ];
       await loadAssetsAndFonts(prof);
-      render(root);
-    } catch (err) {
-      root.replaceChildren(
-        mk("p", "terminal-disabled-note", err instanceof Error ? err.message : String(err)),
-      );
+      if (root.isConnected) render(root);
+    } catch (e) {
+      root.replaceChildren(mk("p", "terminal-disabled-note", errMsg(e)));
     }
   };
   const mountInspectorActions = async (root: HTMLElement) => {
@@ -373,13 +343,14 @@ function createWorkspaceController() {
       void 0;
     }
   };
-  return { mountSessions, mountInspectorActions };
+  return { mountSessions, mountInspectorActions, detachIfDisconnected };
 }
 
-/** Initialize and auto-mount the terminal workspace and inspector actions when mount points appear. */
+/** Initialize and auto-mount the terminal workspace and inspector actions on SPA fragment swaps. */
 export function initTerminalWorkspace(): void {
   const ctrl = createWorkspaceController();
   const mount = () => {
+    ctrl.detachIfDisconnected();
     for (const [id, fn] of [
       ["sessions-workspace-root", ctrl.mountSessions],
       ["inspector-actions-root", ctrl.mountInspectorActions],
@@ -392,5 +363,5 @@ export function initTerminalWorkspace(): void {
     }
   };
   mount();
-  window.addEventListener("ac:navigate", mount);
+  window.addEventListener("ac:fragment-swapped", mount);
 }

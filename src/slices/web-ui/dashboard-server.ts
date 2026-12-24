@@ -216,6 +216,7 @@ export function startDashboardServer(
       head,
       host: rt.host,
       listeningPort,
+      csrfToken: rt.csrfToken,
       runtime: rt.terminal,
     });
   });
