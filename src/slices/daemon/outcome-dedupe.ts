@@ -3,12 +3,7 @@ import {
   extractHarnessProblems,
   mergeHarnessProblems,
 } from "../../shared/harness-problems.ts";
-
-function asObj(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
+import { asObj } from "../../shared/telemetry-usage.ts";
 
 function usageScore(usage: unknown): number {
   const u = asObj(usage);

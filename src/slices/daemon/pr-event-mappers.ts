@@ -4,6 +4,7 @@ import {
   isFixForwardTitle,
 } from "../../shared/kpi-types.ts";
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { asObj } from "../../shared/telemetry-usage.ts";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
 import { parseIsoMs } from "./artifact-timing.ts";
 
@@ -33,12 +34,6 @@ export interface MapClosedPrsOptions {
   readonly trustedBotLogins?: ReadonlySet<string> | undefined;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function extractLabelNames(labels: unknown): string[] {
   if (!Array.isArray(labels)) return [];
   const names: string[] = [];
@@ -47,7 +42,7 @@ function extractLabelNames(labels: unknown): string[] {
       const trimmed = entry.trim().toLowerCase();
       if (trimmed) names.push(trimmed);
     } else {
-      const rec = asRecord(entry);
+      const rec = asObj(entry);
       if (typeof rec?.name === "string") {
         const trimmed = rec.name.trim().toLowerCase();
         if (trimmed) names.push(trimmed);
@@ -58,7 +53,7 @@ function extractLabelNames(labels: unknown): string[] {
 }
 
 function extractMergeProvenance(pr: Record<string, unknown>): Record<string, unknown> {
-  const base = asRecord(pr.base);
+  const base = asObj(pr.base);
   const baseBranch = typeof base?.ref === "string" ? base.ref.trim() : "";
   const mergeCommitSha = typeof pr.merge_commit_sha === "string" ? pr.merge_commit_sha.trim() : "";
   return {
@@ -100,8 +95,8 @@ function classifyPrAutonomy(
   trustedBots: ReadonlySet<string>,
   labelNames: readonly string[],
 ) {
-  const headRef = typeof asRecord(pr.head)?.ref === "string" ? String(asRecord(pr.head)?.ref) : "";
-  const author = asRecord(pr.user);
+  const headRef = typeof asObj(pr.head)?.ref === "string" ? String(asObj(pr.head)?.ref) : "";
+  const author = asObj(pr.user);
   const authorType = typeof author?.type === "string" ? String(author.type) : "";
   const authorLogin = typeof author?.login === "string" ? String(author.login).toLowerCase() : "";
   const hasHumanAuthoredLabel = labelNames.includes("human-authored");

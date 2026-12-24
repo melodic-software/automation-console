@@ -13,43 +13,35 @@ import type {
   RunnerQueueWaitSummary,
   UnattendedMergeDemotion,
 } from "../../shared/types.ts";
-import { asRecord, isExplicitTrue, optTrimmed, toStr, toStrArray } from "./coerce.ts";
+import {
+  asRecord,
+  collectRecords,
+  isExplicitTrue,
+  optTrimmed,
+  toStr,
+  toStrArray,
+} from "./coerce.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 import { sanitizeOuterLoopFlags } from "./sanitize-devex.ts";
 
-function sanitizeDiscoveredWorkflows(raw: unknown): readonly DiscoveredWorkflow[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const out: DiscoveredWorkflow[] = [];
-  for (const entry of raw) {
-    const w = asRecord(entry);
-    const fileName = toStr(w.fileName).trim();
-    const stem = toStr(w.stem).trim();
-    if (!fileName || !stem) continue;
-    const p = toStr(w.path).trim();
-    out.push(
-      Object.freeze({
-        path: p || `.github/workflows/${fileName}`,
-        fileName,
-        stem,
-        name: toStr(w.name, stem),
-        state: toStr(w.state, "active"),
-      }),
-    );
-  }
-  return Object.freeze(out);
+function sanitizeDiscoveredWorkflow(w: Record<string, unknown>): DiscoveredWorkflow | null {
+  const fileName = toStr(w.fileName).trim();
+  const stem = toStr(w.stem).trim();
+  if (!fileName || !stem) return null;
+  return {
+    path: toStr(w.path).trim() || `.github/workflows/${fileName}`,
+    fileName,
+    stem,
+    name: toStr(w.name, stem),
+    state: toStr(w.state, "active"),
+  };
 }
 
-function sanitizeDiscoveredLabels(raw: unknown): readonly DiscoveredLabel[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const out: DiscoveredLabel[] = [];
-  for (const entry of raw) {
-    const l = asRecord(entry);
-    const name = toStr(l.name).trim();
-    if (!name) continue;
-    const description = toStr(l.description).trim();
-    out.push(Object.freeze({ name, ...(description ? { description } : {}) }));
-  }
-  return Object.freeze(out);
+function sanitizeDiscoveredLabel(l: Record<string, unknown>): DiscoveredLabel | null {
+  const name = toStr(l.name).trim();
+  if (!name) return null;
+  const description = toStr(l.description).trim();
+  return { name, ...(description ? { description } : {}) };
 }
 
 function optHttpUrl(value: unknown): string | undefined {
@@ -71,8 +63,12 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
   const explicitEnabledStages = optStrArray(r.explicitEnabledStages);
   const explicitDisabledStages = optStrArray(r.explicitDisabledStages);
   const declaredCapabilities = optStrArray(r.declaredCapabilities);
-  const discoveredWorkflows = sanitizeDiscoveredWorkflows(r.discoveredWorkflows);
-  const discoveredLabels = sanitizeDiscoveredLabels(r.discoveredLabels);
+  const discoveredWorkflows = Array.isArray(r.discoveredWorkflows)
+    ? collectRecords(r.discoveredWorkflows, sanitizeDiscoveredWorkflow)
+    : undefined;
+  const discoveredLabels = Array.isArray(r.discoveredLabels)
+    ? collectRecords(r.discoveredLabels, sanitizeDiscoveredLabel)
+    : undefined;
   const workStatusField = optTrimmed(r.workStatusField);
   const investigationBranchPrefix = optTrimmed(r.investigationBranchPrefix);
   const enabledStages = toStrArray(r.enabledStages);
@@ -182,14 +178,11 @@ export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMeta
   const mode = VALID_DISCOVERY_MODES.has(String(r.discoveryMode))
     ? (r.discoveryMode as CollectorMetadata["discoveryMode"])
     : "configured";
-  const rawErrors = Array.isArray(r.errors) ? r.errors : [];
-  const errors: readonly CollectorErrorEntry[] = Object.freeze(
-    rawErrors.map((entry) => {
-      const e = asRecord(entry);
-      return Object.freeze({
-        repository: toStr(e.repository, "*"),
-        message: toStr(e.message, "unknown error"),
-      });
+  const errors = collectRecords(
+    r.errors,
+    (e): CollectorErrorEntry => ({
+      repository: toStr(e.repository, "*"),
+      message: toStr(e.message, "unknown error"),
     }),
   );
   const collection = sanitizeCollection(r.collection);
@@ -216,47 +209,37 @@ export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMeta
   });
 }
 
-function sanitizeMainRedIntervals(raw: unknown): readonly MainRedInterval[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const intervals: MainRedInterval[] = [];
-  for (const iv of raw) {
-    const ivRec = asRecord(iv);
-    const startAt = toStr(ivRec.startAt).trim();
-    const endAt = toStr(ivRec.endAt).trim();
-    const spanMs = toNullableFiniteNumber(ivRec.durationMs);
-    if (!startAt || !endAt || spanMs === null || spanMs < 0) continue;
-    intervals.push(Object.freeze({ startAt, endAt, durationMs: Math.round(spanMs) }));
-  }
-  return Object.freeze(intervals);
+function sanitizeMainRedInterval(rec: Record<string, unknown>): MainRedInterval | null {
+  const startAt = toStr(rec.startAt).trim();
+  const endAt = toStr(rec.endAt).trim();
+  const spanMs = toNullableFiniteNumber(rec.durationMs);
+  if (!startAt || !endAt || spanMs === null || spanMs < 0) return null;
+  return { startAt, endAt, durationMs: Math.round(spanMs) };
 }
 
-function sanitizeSingleMainRedRepo(entry: unknown): RepoMainRedBreakdown | null {
-  const rec = asRecord(entry);
+function sanitizeSingleMainRedRepo(rec: Record<string, unknown>): RepoMainRedBreakdown | null {
   const repository = toStr(rec.repository).trim();
   const durationMs = toNullableFiniteNumber(rec.durationMs);
   if (!repository || durationMs === null || durationMs < 0) return null;
   const currentlyRed = typeof rec.currentlyRed === "boolean" ? rec.currentlyRed : undefined;
   const rollsOffAt = optNullableTrimmed(rec.rollsOffAt);
   const nextRollOffAt = optNullableTrimmed(rec.nextRollOffAt);
-  return Object.freeze({
+  return {
     repository,
     durationMs: Math.round(durationMs),
-    intervals: sanitizeMainRedIntervals(rec.intervals),
+    intervals: collectRecords(rec.intervals, sanitizeMainRedInterval),
     ...(currentlyRed === undefined ? {} : { currentlyRed }),
     ...(rollsOffAt === undefined ? {} : { rollsOffAt }),
     ...(nextRollOffAt === undefined ? {} : { nextRollOffAt }),
-  });
+  };
 }
 
 export function sanitizeMainRedByRepo(raw: unknown): readonly RepoMainRedBreakdown[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: RepoMainRedBreakdown[] = [];
-  for (const entry of raw) {
-    const sanitized = sanitizeSingleMainRedRepo(entry);
-    if (sanitized) out.push(sanitized);
-  }
-  out.sort((a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository));
-  return Object.freeze(out);
+  return collectRecords(
+    raw,
+    sanitizeSingleMainRedRepo,
+    (a, b) => b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
+  );
 }
 
 export function sanitizeRunnerQueueWait(raw: unknown): RunnerQueueWaitSummary | undefined {
@@ -284,57 +267,47 @@ export function sanitizeRunnerQueueWait(raw: unknown): RunnerQueueWaitSummary | 
   });
 }
 
-function sanitizeSingleDemotion(entry: unknown): UnattendedMergeDemotion | null {
-  const rec = asRecord(entry);
+function sanitizeSingleDemotion(rec: Record<string, unknown>): UnattendedMergeDemotion | null {
   const num = toNullableFiniteNumber(rec.number);
   if (num === null || num <= 0) return null;
   const url = optHttpUrl(rec.url);
   const createdAt = optTrimmed(rec.createdAt);
-  return Object.freeze({
+  return {
     number: Math.trunc(num),
     signal: toStr(rec.signal, "unknown").trim() || "unknown",
     sha: toStr(rec.sha).trim(),
     title: toStr(rec.title, `Demotion #${Math.trunc(num)}`),
     ...(url ? { url } : {}),
     ...(createdAt ? { createdAt } : {}),
-  });
+  };
 }
 
 export function sanitizeUnattendedMergeDemotions(
   raw: unknown,
 ): readonly UnattendedMergeDemotion[] | undefined {
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  const out: UnattendedMergeDemotion[] = [];
-  for (const entry of raw) {
-    const item = sanitizeSingleDemotion(entry);
-    if (item) out.push(item);
-  }
-  return out.length > 0 ? Object.freeze(out) : undefined;
+  const out = collectRecords(raw, sanitizeSingleDemotion);
+  return out.length > 0 ? out : undefined;
 }
 
-function sanitizePrTimestampEntry(item: unknown): PrTimestampInput | null {
-  const rec = asRecord(item);
+function sanitizePrTimestampEntry(rec: Record<string, unknown>): PrTimestampInput | null {
   const num = toNullableFiniteNumber(rec.number);
   if (num === null || num <= 0) return null;
   const createdAt = optTrimmed(rec.createdAt);
   const updatedAt = optTrimmed(rec.updatedAt);
   const title = optTrimmed(rec.title);
   const url = optHttpUrl(rec.url);
-  return Object.freeze({
+  return {
     number: Math.trunc(num),
     ...(createdAt ? { createdAt } : {}),
     ...(updatedAt ? { updatedAt } : {}),
     ...(title ? { title } : {}),
     ...(url ? { url } : {}),
-  });
+  };
 }
 
 export function sanitizePrTimestamps(raw: unknown): readonly PrTimestampInput[] | undefined {
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  const out = raw
-    .map(sanitizePrTimestampEntry)
-    .filter((entry): entry is PrTimestampInput => entry !== null);
-  return out.length > 0 ? Object.freeze(out) : undefined;
+  const out = collectRecords(raw, sanitizePrTimestampEntry);
+  return out.length > 0 ? out : undefined;
 }
 
 export function sanitizeEvidence(repo: Record<string, unknown>) {
