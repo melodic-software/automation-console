@@ -185,9 +185,9 @@ export function capturePaneText(
 export function capturePaneErrorTail(
   runTmux: TmuxExecImpl,
   socketName: string,
-  tmuxName: string,
+  target: string,
 ): string | null {
-  return capturePaneText(runTmux, socketName, tmuxName, MAX_ERROR_LINES);
+  return capturePaneText(runTmux, socketName, target, MAX_ERROR_LINES);
 }
 
 /** Atomically persist a JSON file with 0o600 permissions inside a 0o700 directory. */

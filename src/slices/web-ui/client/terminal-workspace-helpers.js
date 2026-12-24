@@ -223,6 +223,20 @@ export function showInlineError(container, message) {
 }
 
 /**
+ * @param {{ readonly type?: string; readonly state?: string; readonly message?: string; readonly lastErrorOutput?: string; readonly exitCode?: number | null }} frame
+ * @returns {string}
+ */
+export function describeSessionEnd(frame) {
+  const { type, state, message, lastErrorOutput, exitCode } = frame;
+  if (type !== "error" && (state !== "exited" || exitCode === 0)) return "";
+  if (type !== "error" && typeof exitCode !== "number") {
+    const output = lastErrorOutput ? ` Last output: ${lastErrorOutput}` : "";
+    return `Session exited, but its exit code is unknown, so it may have failed.${output}`;
+  }
+  return message || lastErrorOutput || `Session ${state || "error"}`;
+}
+
+/**
  * @param {HTMLElement} stage
  * @param {number} fontSize
  * @param {{ readonly drawBoldTextInBrightColors?: boolean; readonly theme?: Record<string, string> } | null} profile

@@ -3,6 +3,7 @@ import {
   apiJson,
   closeActivePopover,
   createMountedXterm,
+  describeSessionEnd,
   errMsg,
   isSafeHttpUrl,
   loadAssetsAndFonts,
@@ -114,11 +115,7 @@ function createWorkspaceController() {
   };
 
   const handleStateOrErrorFrame = (m: WsMsg) => {
-    const failedExit = m.state === "exited" && typeof m.exitCode === "number" && m.exitCode !== 0;
-    const detail =
-      m.type === "error" || failedExit
-        ? m.message || m.lastErrorOutput || `Session ${m.state || "error"}`
-        : "";
+    const detail = describeSessionEnd(m);
     if (detail) {
       bannerText = detail;
       showInlineError(hostRoot, detail);

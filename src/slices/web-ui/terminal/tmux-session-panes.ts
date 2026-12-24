@@ -5,6 +5,7 @@ const MAKE_TMUX_REAP_LOST_CHILDREN = ["run-shell", "true"] as const;
 /** Live pane metadata queried from `tmux list-panes`. */
 export interface LiveTmuxPaneInfo {
   readonly tmuxName: string;
+  readonly paneId: string;
   readonly paneDead: boolean;
   readonly exitCode: number | null;
   readonly currentPath: string | null;
@@ -57,13 +58,13 @@ function resolveDeadExitCode(
   runTmux: TmuxExecImpl,
   socketName: string,
   pane: {
-    readonly paneId: string | undefined;
+    readonly paneId: string;
     readonly deadStatus: string | undefined;
     readonly deadSignal: string | undefined;
   },
 ): number | null {
   const reported = parseDeadExitCode(pane.deadStatus, pane.deadSignal);
-  if (reported !== null || !pane.paneId) return reported;
+  if (reported !== null) return reported;
   return (
     readExitCodeAfterForcedReap(runTmux, socketName, pane.paneId) ??
     readPrintedExitCode(runTmux, socketName, pane.paneId)
@@ -92,10 +93,11 @@ export function queryLiveTmuxPanes(
     if (!line.trim()) continue;
     const [name, dead, deadStatus, deadSignal, currentPath, pid, attached, paneId] =
       line.split("\t");
-    if (!name || byName.has(name)) continue;
+    if (!name || !paneId || byName.has(name)) continue;
     const paneDead = dead === "1";
     byName.set(name, {
       tmuxName: name,
+      paneId,
       paneDead,
       exitCode: paneDead
         ? resolveDeadExitCode(runTmux, socketName, { paneId, deadStatus, deadSignal })
