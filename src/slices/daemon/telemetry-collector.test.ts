@@ -475,53 +475,50 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
     fetchImpl: async (url, init) => {
       const target = String(url);
       if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
-        return new Response(JSON.stringify([]), { status: 200 });
+        return Response.json([]);
       }
       if (target.endsWith("/graphql")) {
         const body = JSON.parse(String(init?.body ?? "{}")) as {
           readonly query: string;
         };
         assert.match(String(body.query), /issueFieldValues/u);
-        return new Response(
-          JSON.stringify({
-            data: {
-              repository: {
-                issues: {
-                  nodes: [
-                    {
-                      number: 1,
-                      issueFieldValues: {
-                        nodes: [
-                          {
-                            name: "agent-ready",
-                            field: { name: "Work status" },
-                          },
-                        ],
-                      },
+        return Response.json({
+          data: {
+            repository: {
+              issues: {
+                nodes: [
+                  {
+                    number: 1,
+                    issueFieldValues: {
+                      nodes: [
+                        {
+                          name: "agent-ready",
+                          field: { name: "Work status" },
+                        },
+                      ],
                     },
-                    {
-                      number: 2,
-                      labels: { nodes: [{ name: "agent-ready" }] },
-                      issueFieldValues: { nodes: [] },
+                  },
+                  {
+                    number: 2,
+                    labels: { nodes: [{ name: "agent-ready" }] },
+                    issueFieldValues: { nodes: [] },
+                  },
+                  {
+                    number: 3,
+                    issueFieldValues: {
+                      nodes: [{ name: "backlog", field: { name: "Work status" } }],
                     },
-                    {
-                      number: 3,
-                      issueFieldValues: {
-                        nodes: [{ name: "backlog", field: { name: "Work status" } }],
-                      },
-                    },
-                  ],
-                },
+                  },
+                ],
               },
             },
-          }),
-          { status: 200 },
-        );
+          },
+        });
       }
       if (target.includes("/issues?") && target.includes("labels=")) {
         restIssuesCalled = true;
       }
-      return new Response(JSON.stringify([]), { status: 200 });
+      return Response.json([]);
     },
   });
 
@@ -562,7 +559,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
     fetchImpl: async (url) => {
       const target = String(url);
       if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
-        return new Response(JSON.stringify([]), { status: 200 });
+        return Response.json([]);
       }
       if (target.endsWith("/graphql")) {
         return new Response("upstream error", { status: 422 });
@@ -570,7 +567,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
       if (target.includes("/issues?") && target.includes("labels=")) {
         errorRestIssuesCalled = true;
       }
-      return new Response(JSON.stringify([]), { status: 200 });
+      return Response.json([]);
     },
   });
   const failedSnap = await fetchRepoSnapshot(
@@ -665,31 +662,26 @@ test("createTelemetryCollector applies snapshot pr-ci-hold fallback per (reposit
     fetchImpl: async (url) => {
       const target = String(url);
       if (target.includes("/repos/acme/alpha/actions/artifacts?")) {
-        return new Response(
-          JSON.stringify({
-            artifacts: [
-              {
-                id: 901,
-                name: "automation-telemetry-pr-pipeline-42-1",
-                expired: false,
-              },
-            ],
-          }),
-          { status: 200 },
-        );
+        return Response.json({
+          artifacts: [
+            {
+              id: 901,
+              name: "automation-telemetry-pr-pipeline-42-1",
+              expired: false,
+            },
+          ],
+        });
       }
       if (target.endsWith("/repos/acme/alpha/actions/artifacts/901/zip")) {
         return new Response(Buffer.from(repoAArtifactZip), { status: 200 });
       }
       if (target.includes("/actions/artifacts?")) {
-        return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
+        return Response.json({ artifacts: [] });
       }
       if (target.includes("/actions/runs?")) {
-        return new Response(JSON.stringify({ workflow_runs: [] }), {
-          status: 200,
-        });
+        return Response.json({ workflow_runs: [] });
       }
-      return new Response(JSON.stringify([]), { status: 200 });
+      return Response.json([]);
     },
   });
 

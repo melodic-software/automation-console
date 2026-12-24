@@ -111,18 +111,15 @@ test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to m
           return new Response(null, { status: 304, headers: { etag: tag } });
         }
         const payload = artifactPages.get(pageNum) ?? [];
-        return new Response(JSON.stringify({ total_count: 500, artifacts: payload }), {
-          status: 200,
-          headers: { etag: tag },
-        });
+        return Response.json({ total_count: 500, artifacts: payload }, { headers: { etag: tag } });
       }
       if (target.endsWith("/actions/artifacts/20001/zip")) {
         return new Response(Buffer.from(page2OtelZip), { status: 200 });
       }
       if (target.includes("/actions/runs") || target.includes("/actions/workflows/")) {
-        return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+        return Response.json({ workflow_runs: [] });
       }
-      return new Response(JSON.stringify([]), { status: 200 });
+      return Response.json([]);
     },
   });
 
@@ -201,33 +198,28 @@ test("artifact disk cache persists across collector restarts, prunes expired/cor
         fetchImpl: async (url) => {
           const target = String(url);
           if (target.includes("/actions/artifacts?")) {
-            return new Response(
-              JSON.stringify({
-                artifacts: includeArtifactInList
-                  ? [
-                      {
-                        id: 40_001,
-                        name: "automation-otel-work-8801",
-                        expired: false,
-                        updated_at: "2026-12-10T11:00:00Z",
-                        workflow_run: { id: 8801 },
-                      },
-                    ]
-                  : [],
-              }),
-              { status: 200 },
-            );
+            return Response.json({
+              artifacts: includeArtifactInList
+                ? [
+                    {
+                      id: 40_001,
+                      name: "automation-otel-work-8801",
+                      expired: false,
+                      updated_at: "2026-12-10T11:00:00Z",
+                      workflow_run: { id: 8801 },
+                    },
+                  ]
+                : [],
+            });
           }
           if (target.endsWith("/actions/artifacts/40001/zip")) {
             zipDownloads += 1;
             return new Response(Buffer.from(otelZip), { status: 200 });
           }
           if (target.includes("/actions/runs") || target.includes("/actions/workflows/")) {
-            return new Response(JSON.stringify({ workflow_runs: [] }), {
-              status: 200,
-            });
+            return Response.json({ workflow_runs: [] });
           }
-          return new Response(JSON.stringify([]), { status: 200 });
+          return Response.json([]);
         },
       });
 

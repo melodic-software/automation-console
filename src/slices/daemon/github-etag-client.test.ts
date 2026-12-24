@@ -23,8 +23,7 @@ test("ETag client sends If-None-Match, reuses body on 304 Not Modified, and back
       seenHeaders.push((init?.headers ?? {}) as Record<string, string>);
       step += 1;
       if (step === 1) {
-        return new Response(JSON.stringify([{ number: 42 }]), {
-          status: 200,
+        return Response.json([{ number: 42 }], {
           headers: {
             etag: '"abc-123"',
             "x-ratelimit-limit": "5000",
@@ -51,8 +50,7 @@ test("ETag client sends If-None-Match, reuses body on 304 Not Modified, and back
           },
         });
       }
-      return new Response(JSON.stringify([{ number: 43 }]), {
-        status: 200,
+      return Response.json([{ number: 43 }], {
         headers: {
           etag: '"def-456"',
           "x-ratelimit-limit": "5000",

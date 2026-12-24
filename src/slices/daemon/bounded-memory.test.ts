@@ -64,21 +64,15 @@ test("GitHubEtagClient enforces maxEtagCacheBytes, skips oversized payloads, sup
       } as unknown as Response;
     }
     if (reqUrl.includes("/huge")) {
-      return new Response(JSON.stringify({ huge: "z".repeat(400 * 1024) }), {
-        status: 200,
-        headers: { etag: '"etag-huge"' },
-      });
+      return Response.json({ huge: "z".repeat(400 * 1024) }, { headers: { etag: '"etag-huge"' } });
     }
     if (reqUrl.includes("/projected")) {
-      return new Response(JSON.stringify({ id: 42, keep: "yes", bloatedBody: bigBlob }), {
-        status: 200,
-        headers: { etag: '"etag-keep"' },
-      });
+      return Response.json(
+        { id: 42, keep: "yes", bloatedBody: bigBlob },
+        { headers: { etag: '"etag-keep"' } },
+      );
     }
-    return new Response(JSON.stringify({ url: reqUrl, blob: bigBlob }), {
-      status: 200,
-      headers: { etag: `"etag-${reqUrl}"` },
-    });
+    return Response.json({ url: reqUrl, blob: bigBlob }, { headers: { etag: `"etag-${reqUrl}"` } });
   };
 
   const maxBytes = 256 * 1024;
@@ -191,13 +185,10 @@ test("createTelemetryCollector actively evicts expired TTL entries and enforces 
     fetchImpl: async (url) => {
       const reqUrl = String(url);
       if (reqUrl.includes("/actions/artifacts?") && !reqUrl.endsWith("/zip")) {
-        return new Response(
-          JSON.stringify({
-            total_count: activeArtifacts.length,
-            artifacts: activeArtifacts,
-          }),
-          { status: 200 },
-        );
+        return Response.json({
+          total_count: activeArtifacts.length,
+          artifacts: activeArtifacts,
+        });
       }
       const zipMatch = /\/actions\/artifacts\/(\d+)\/zip$/u.exec(reqUrl);
       if (zipMatch) {
@@ -205,11 +196,9 @@ test("createTelemetryCollector actively evicts expired TTL entries and enforces 
         return new Response(bytes ? Buffer.from(bytes) : null, { status: 200 });
       }
       if (reqUrl.includes("/pulls?state=closed")) {
-        return new Response(JSON.stringify([]), { status: 200 });
+        return Response.json([]);
       }
-      return new Response(JSON.stringify({ workflow_runs: [] }), {
-        status: 200,
-      });
+      return Response.json({ workflow_runs: [] });
     },
   });
 
@@ -265,28 +254,25 @@ test("createMonitorDaemon retains strictly projected ETag payloads across repeat
   const fetchImpl: typeof fetch = async (url) => {
     const reqUrl = String(url);
     if (reqUrl.endsWith("/graphql")) {
-      return new Response(
-        JSON.stringify({
-          data: {
-            repository: {
-              pullRequests: { nodes: [] },
-              issues: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [],
-              },
+      return Response.json({
+        data: {
+          repository: {
+            pullRequests: { nodes: [] },
+            issues: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [],
             },
           },
-        }),
-        { status: 200 },
-      );
+        },
+      });
     }
     if (reqUrl.includes("/contents/automation.json")) {
       return new Response(null, { status: 404 });
     }
     if (reqUrl.includes("/pulls?state=open")) {
       const sha = String(cycle).padStart(40, "a");
-      return new Response(
-        JSON.stringify([
+      return Response.json(
+        [
           {
             number: 10,
             draft: false,
@@ -297,13 +283,13 @@ test("createMonitorDaemon retains strictly projected ETag payloads across repeat
             head: { sha, ref: "automation/issue-10" },
             base: { ref: "main" },
           },
-        ]),
-        { status: 200, headers: { etag: `"open-${cycle}"` } },
+        ],
+        { headers: { etag: `"open-${cycle}"` } },
       );
     }
     if (reqUrl.includes("/check-runs")) {
-      return new Response(
-        JSON.stringify({
+      return Response.json(
+        {
           check_runs: [
             {
               id: 100 + cycle,
@@ -317,13 +303,13 @@ test("createMonitorDaemon retains strictly projected ETag payloads across repeat
               },
             },
           ],
-        }),
-        { status: 200, headers: { etag: `"checks-${cycle}"` } },
+        },
+        { headers: { etag: `"checks-${cycle}"` } },
       );
     }
     if (reqUrl.includes("/pulls?state=closed")) {
-      return new Response(
-        JSON.stringify([
+      return Response.json(
+        [
           {
             number: 9,
             title: "feat: merged",
@@ -334,20 +320,14 @@ test("createMonitorDaemon retains strictly projected ETag payloads across repeat
             user: { type: "Bot", login: "automation-bot[bot]" },
             labels: [],
           },
-        ]),
-        { status: 200, headers: { etag: '"closed-1"' } },
+        ],
+        { headers: { etag: '"closed-1"' } },
       );
     }
     if (reqUrl.includes("/actions/artifacts")) {
-      return new Response(JSON.stringify({ total_count: 0, artifacts: [] }), {
-        status: 200,
-        headers: { etag: '"art-1"' },
-      });
+      return Response.json({ total_count: 0, artifacts: [] }, { headers: { etag: '"art-1"' } });
     }
-    return new Response(JSON.stringify({ workflow_runs: [] }), {
-      status: 200,
-      headers: { etag: `"runs-${reqUrl}"` },
-    });
+    return Response.json({ workflow_runs: [] }, { headers: { etag: `"runs-${reqUrl}"` } });
   };
 
   const daemon = createMonitorDaemon({
@@ -420,7 +400,7 @@ test("GitHubEtagClient keeps AbortSignal active through response body reads and 
             }),
         } as unknown as Response;
       }
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      return Response.json({ ok: true });
     },
   });
 

@@ -17,8 +17,8 @@ test("createRepoCapabilityProvider probes /rules/branches/{branch}, extracts mer
   const fetchImpl: typeof fetch = async (input) => {
     calls += 1;
     assert.ok(String(input).endsWith("/repos/acme/app/rules/branches/main"));
-    return new Response(
-      JSON.stringify([
+    return Response.json(
+      [
         { type: "merge_queue", parameters: { merge_method: "SQUASH" } },
         {
           type: "required_status_checks",
@@ -26,8 +26,8 @@ test("createRepoCapabilityProvider probes /rules/branches/{branch}, extracts mer
             required_status_checks: [{ context: "CI / test" }, { context: "CI / lint" }],
           },
         },
-      ]),
-      { status: 200, headers: { etag: '"rules-1"' } },
+      ],
+      { headers: { etag: '"rules-1"' } },
     );
   };
 
@@ -136,33 +136,30 @@ test("fetchOpenIssueSignals skips org-only issueFieldValues on User repos withou
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input);
     if (url.includes("/issues?")) {
-      return new Response(JSON.stringify([]), { status: 200 });
+      return Response.json([]);
     }
     if (url.endsWith("/graphql")) {
       const body = JSON.parse(String(init?.body ?? "{}")) as { query?: string };
       seenQueries.push(body.query ?? "");
-      return new Response(
-        JSON.stringify({
-          data: {
-            repository: {
-              issues: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [
-                  {
-                    number: 12,
-                    title: "Normal issue",
-                    url: "https://github.com/alice/tool/issues/12",
-                    createdAt: "2026-04-01T00:00:00Z",
-                    body: "Just a regular personal issue",
-                    author: { __typename: "User", login: "alice" },
-                  },
-                ],
-              },
+      return Response.json({
+        data: {
+          repository: {
+            issues: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  number: 12,
+                  title: "Normal issue",
+                  url: "https://github.com/alice/tool/issues/12",
+                  createdAt: "2026-04-01T00:00:00Z",
+                  body: "Just a regular personal issue",
+                  author: { __typename: "User", login: "alice" },
+                },
+              ],
             },
           },
-        }),
-        { status: 200 },
-      );
+        },
+      });
     }
     return new Response("not found", { status: 404 });
   };
@@ -199,7 +196,7 @@ test("fetchOpenIssueSignals reads the issues again when the status field or fiel
       },
     };
     const issues = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node] };
-    return new Response(JSON.stringify({ data: { repository: { issues } } }), { status: 200 });
+    return Response.json({ data: { repository: { issues } } });
   };
   const client = createGitHubEtagClient({ fetchImpl, token: "tok" });
   const readyCount = async (statusField: string, supportsIssueFields = true) =>

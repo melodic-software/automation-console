@@ -281,7 +281,7 @@ test("createOrgVariablesFetcher follows pages and never caches excluded variable
         : [{ name: "AUTOMATION_PAUSED", value: "true" }];
     const headers: Record<string, string> = { etag: `"p${page}"` };
     if (page === "1") headers.link = '<https://api.github.com/next>; rel="next"';
-    return new Response(JSON.stringify({ variables }), { status: 200, headers });
+    return Response.json({ variables }, { headers });
   };
   const dir = mkdtempSync(join(tmpdir(), "org-vars-"));
   try {

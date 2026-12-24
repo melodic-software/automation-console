@@ -30,7 +30,7 @@ function createGitHub(budget: { readonly remaining?: string; readonly limit?: st
     }
     served.full += 1;
     const body = target.endsWith("/graphql") ? { data: {} } : [];
-    return new Response(JSON.stringify(body), { status: 200, headers });
+    return Response.json(body, { headers });
   };
   return { served, fetchImpl };
 }
