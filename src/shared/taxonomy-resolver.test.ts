@@ -117,6 +117,7 @@ test("taxonomy-resolver prevents harness eval false positive and honors explicit
   assert.equal(isExcludedFromMainBranchCi("work-implement.yml"), true);
   assert.equal(isPrOnlyGateWorkflow("on-pr-check-contract.yml"), true);
   assert.equal(isPrOnlyGateWorkflow("pr-scan-dependencies.yml"), true);
+  assert.equal(isPrOnlyGateWorkflow("pr-audit-example.yml"), true);
   assert.equal(isPrOnlyGateWorkflow("pr-require-checks.yml"), false);
   assert.equal(isPrOnlyGateWorkflow("ci.yml"), false);
   assert.equal(DEFAULT_ORG_REGISTRY.trustedBotLogins.has("github-actions[bot]"), false);

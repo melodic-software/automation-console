@@ -360,7 +360,7 @@ test("createMonitorDaemon falls back to branch push runs when an inferred non-de
   await assertFallsBackToPushRuns([]);
 });
 
-test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only audit/lint/scan workflows, .yaml fallback, canonical preference, and custom registry", () => {
+test("resolvePrimaryCiWorkflowFile handles on-pr-* callers, PR-only workflows, .yaml fallback, canonical preference, and custom registry", () => {
   const baseCaps = {
     ...BASE_CAPS,
     requiredStatusChecks: [
