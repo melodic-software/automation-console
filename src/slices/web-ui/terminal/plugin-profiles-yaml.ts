@@ -1,3 +1,8 @@
+import { randomUUID } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 /** Raw parsed fields from a single plugin-profile YAML file. */
 export interface ParsedPluginProfileYaml {
   readonly description: string | null;
@@ -132,4 +137,46 @@ export function parsePluginProfileYaml(text: string): ParsedPluginProfileYaml {
     hideSkills: Object.freeze(out.hideSkills),
     pluginDirs: Object.freeze(out.pluginDirs),
   });
+}
+
+const UNSAFE_SETTINGS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Persist merged Claude CLI settings JSON to a 0o600 file inside a 0o700 directory. */
+export function writeMergedSettingsFile(
+  payload: Record<string, unknown>,
+  outDir = path.join(os.tmpdir(), "ac-claude-settings"),
+): string {
+  mkdirSync(outDir, { recursive: true, mode: 0o700 });
+  const filePath = path.join(outDir, `settings-${process.pid}-${randomUUID().slice(0, 8)}.json`);
+  writeFileSync(filePath, `${JSON.stringify(payload)}\n`, { encoding: "utf8", mode: 0o600 });
+  try {
+    chmodSync(filePath, 0o600);
+  } catch {
+    void 0;
+  }
+  return filePath;
+}
+
+/** Merge plugin enable/disable overrides with a trusted settings JSON file without letting repo entries clobber trusted keys. */
+export function mergeTrustedSettingsWithPlugins(
+  settingsPath: string,
+  overrides: Record<string, boolean>,
+  trustedIds: ReadonlySet<string>,
+): Record<string, unknown> {
+  const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as unknown;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`Trusted settings file must be a JSON object: ${settingsPath}`);
+  }
+  const base = raw as Record<string, unknown>;
+  const existing =
+    base.enabledPlugins &&
+    typeof base.enabledPlugins === "object" &&
+    !Array.isArray(base.enabledPlugins)
+      ? (base.enabledPlugins as Record<string, unknown>)
+      : {};
+  const merged = Object.create(null) as Record<string, unknown>;
+  for (const [k, v] of Object.entries(overrides)) if (!trustedIds.has(k)) merged[k] = v;
+  for (const [k, v] of Object.entries(existing)) if (!UNSAFE_SETTINGS_KEYS.has(k)) merged[k] = v;
+  for (const [k, v] of Object.entries(overrides)) if (trustedIds.has(k)) merged[k] = v;
+  return { ...base, enabledPlugins: merged };
 }

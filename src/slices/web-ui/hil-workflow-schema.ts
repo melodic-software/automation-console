@@ -1,3 +1,14 @@
+import {
+  resolveWorkflowClassification,
+  type WorkflowTriggerKind,
+} from "./terminal/inventory-labels.ts";
+
+export {
+  classifyInventoryLabelRole,
+  type NormalizedInventoryLabel,
+  normalizeInventoryLabel,
+} from "./terminal/inventory-labels.ts";
+
 /** Parsed input descriptor from a GitHub Actions `on.workflow_dispatch.inputs` block. */
 export interface WorkflowDispatchInputSchema {
   readonly name: string;
@@ -7,19 +18,6 @@ export interface WorkflowDispatchInputSchema {
   readonly defaultValue?: string | undefined;
   readonly options?: readonly string[] | undefined;
 }
-
-type WorkflowTriggerKind =
-  | "pr-gate"
-  | "ci"
-  | "incident"
-  | "automation"
-  | "security"
-  | "release"
-  | "maintenance"
-  | "github-managed"
-  | "reusable"
-  | "disabled"
-  | "other";
 
 /** Normalized dispatchable workflow descriptor returned by GET /api/inventory/:repo. */
 export interface NormalizedInventoryWorkflow {
@@ -35,12 +33,6 @@ export interface NormalizedInventoryWorkflow {
   readonly summary: string;
   readonly inputs: readonly WorkflowDispatchInputSchema[];
 }
-
-export {
-  classifyInventoryLabelRole,
-  type NormalizedInventoryLabel,
-  normalizeInventoryLabel,
-} from "./terminal/inventory-labels.ts";
 
 const VALID_INPUT_TYPES = new Set(["string", "boolean", "choice", "environment", "number"]);
 const BLOCKED_RERUN_JOB_RE =
@@ -161,6 +153,42 @@ function applyProp(acc: MutableInput, prop: string, rawVal: string): boolean {
   return false;
 }
 
+function readBlockScalar(
+  lines: readonly string[],
+  startIdx: number,
+  endIdx: number,
+  parentIndent: number,
+): { readonly text: string; readonly nextIndex: number } {
+  const parts: string[] = [];
+  let i = startIdx;
+  while (i < endIdx) {
+    const raw = lines[i] ?? "";
+    if (raw.trim() && indentOf(raw) <= parentIndent) break;
+    parts.push(raw.trim());
+    i += 1;
+  }
+  return { text: parts.filter(Boolean).join(" "), nextIndex: i - 1 };
+}
+
+function parseInputKvLine(
+  acc: MutableInput,
+  lines: readonly string[],
+  i: number,
+  end: number,
+  clean: string,
+): { readonly readingOptions: boolean; readonly nextIndex: number } {
+  const kv = /^([a-z0-9_-]+)\s*:\s*(.*)$/iu.exec(clean.trim());
+  if (!kv?.[1]) return { readingOptions: false, nextIndex: i };
+  const prop = kv[1].toLowerCase();
+  const rawVal = (kv[2] ?? "").trim();
+  if (/^[|>][+-]?\d*$/u.test(rawVal)) {
+    const scalar = readBlockScalar(lines, i + 1, end, indentOf(clean));
+    if (prop === "description") acc.description = scalar.text;
+    return { readingOptions: false, nextIndex: scalar.nextIndex };
+  }
+  return { readingOptions: applyProp(acc, prop, rawVal), nextIndex: i };
+}
+
 function parseSingleInput(
   name: string,
   lines: readonly string[],
@@ -177,9 +205,9 @@ function parseSingleInput(
       acc.options.push(unquoteYaml(opt[1]));
       continue;
     }
-    readingOptions = false;
-    const kv = /^([a-z0-9_-]+)\s*:\s*(.*)$/iu.exec(clean.trim());
-    if (kv?.[1]) readingOptions = applyProp(acc, kv[1].toLowerCase(), kv[2] ?? "");
+    const step = parseInputKvLine(acc, lines, i, end, clean);
+    readingOptions = step.readingOptions;
+    i = step.nextIndex;
   }
   return Object.freeze({
     name: acc.name,
@@ -220,37 +248,6 @@ export function parseWorkflowDispatchInputs(
   return Object.freeze(spans.map((s) => parseSingleInput(s.name, lines, s.start, s.end)));
 }
 
-function classifyDispatchable(file: string): {
-  readonly triggerKind: WorkflowTriggerKind;
-  readonly summary: string;
-} {
-  if (/review|unblock/u.test(file) || (file.includes("merge") && !file.includes("post-merge"))) {
-    return {
-      triggerKind: "pr-gate",
-      summary: "Runs pull request review, unblock, or merge gates.",
-    };
-  }
-  if (/check-contract|require-checks|run-checks|(?:^|[-_])ci(?:[-_.]|$)/u.test(file)) {
-    return { triggerKind: "ci", summary: "Runs repository CI checks and required status gates." };
-  }
-  if (/red-main|incident/u.test(file)) {
-    return { triggerKind: "incident", summary: "Runs incident or red-main recovery diagnostics." };
-  }
-  if (/codeql|scan|security|secret/u.test(file)) {
-    return { triggerKind: "security", summary: "Runs security, secret, or vulnerability scans." };
-  }
-  if (/release|deploy|publish/u.test(file)) {
-    return { triggerKind: "release", summary: "Builds, publishes, or deploys release artifacts." };
-  }
-  if (/maintenance|drift|telemetry|sync/u.test(file)) {
-    return { triggerKind: "maintenance", summary: "Runs scheduled maintenance or telemetry sync." };
-  }
-  return {
-    triggerKind: "automation",
-    summary: "Dispatches an automated workflow on GitHub Actions.",
-  };
-}
-
 function blockContainsWorkflowDispatch(
   lines: readonly string[],
   start: number,
@@ -276,59 +273,6 @@ export function hasWorkflowDispatchTrigger(yamlText: string): boolean {
   const inline = /^(?:"on"|'on'|on)\s*:\s*(.*)$/u.exec(headerLine)?.[1]?.trim() ?? "";
   if (inline) return /\bworkflow_dispatch\b/u.test(inline);
   return blockContainsWorkflowDispatch(lines, block.start, block.end);
-}
-
-function resolveWorkflowClassification(
-  wfPath: string,
-  fileName: string,
-  state: string,
-  hasDispatch: boolean,
-): {
-  readonly dispatchable: boolean;
-  readonly triggerKind: WorkflowTriggerKind;
-  readonly summary: string;
-} {
-  const lowerFile = fileName.toLowerCase();
-  const lowerPath = wfPath.toLowerCase();
-  if (lowerPath.startsWith("dynamic/")) {
-    return {
-      dispatchable: false,
-      triggerKind: "github-managed",
-      summary: "GitHub-managed automatic service workflow (cannot be manually dispatched).",
-    };
-  }
-  if (lowerFile.startsWith("_")) {
-    return {
-      dispatchable: false,
-      triggerKind: "reusable",
-      summary: "Internal reusable workflow invoked via workflow_call.",
-    };
-  }
-  if (state !== "active") {
-    return {
-      dispatchable: false,
-      triggerKind: "disabled",
-      summary: "Workflow is currently disabled in this repository.",
-    };
-  }
-  if (!hasDispatch) {
-    return {
-      dispatchable: false,
-      triggerKind: "other",
-      summary: "Workflow does not declare an on.workflow_dispatch trigger.",
-    };
-  }
-  const isWorkflowFile =
-    (lowerPath.startsWith(".github/workflows/") || !wfPath.includes("/")) &&
-    /\.ya?ml$/u.test(lowerFile);
-  if (!isWorkflowFile) {
-    return {
-      dispatchable: false,
-      triggerKind: "other",
-      summary: "Non-standard workflow path; manual dispatch unavailable.",
-    };
-  }
-  return { dispatchable: true, ...classifyDispatchable(lowerFile) };
 }
 
 /** Classify and prioritize a GitHub Actions workflow, excluding dynamic/* and _* reusable files. */

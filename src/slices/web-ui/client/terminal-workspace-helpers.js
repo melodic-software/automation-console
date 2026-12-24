@@ -156,19 +156,43 @@ export async function apiJson(url, method = "GET", body, csrf = "") {
   return json;
 }
 
+/** @type {(() => void) | null} */
+let activePopoverCleanup = null;
+
+export function closeActivePopover() {
+  activePopoverCleanup?.();
+  activePopoverCleanup = null;
+  document.querySelector(".ac-term-popover")?.remove();
+}
+
 /**
  * @param {HTMLElement} anchor
  * @param {readonly HTMLElement[]} children
  * @returns {HTMLElement}
  */
 export function openPopover(anchor, children) {
-  document.querySelector(".ac-term-popover")?.remove();
+  closeActivePopover();
   const pop = mk("div", "ac-term-popover");
   const r = anchor.getBoundingClientRect();
   pop.setAttribute("role", "dialog");
   pop.style.cssText = `position:fixed;top:${Math.round(r.bottom + 6)}px;left:${Math.max(12, Math.round(r.left))}px`;
   pop.append(...children);
   document.body.appendChild(pop);
+  /** @param {KeyboardEvent} ev */
+  const onKey = (ev) => {
+    if (ev.key === "Escape") closeActivePopover();
+  };
+  /** @param {MouseEvent} ev */
+  const onDocClick = (ev) => {
+    const t = ev.target;
+    if (t instanceof Node && !pop.contains(t) && !anchor.contains(t)) closeActivePopover();
+  };
+  document.addEventListener("keydown", onKey);
+  setTimeout(() => document.addEventListener("click", onDocClick), 0);
+  activePopoverCleanup = () => {
+    document.removeEventListener("keydown", onKey);
+    document.removeEventListener("click", onDocClick);
+  };
   return pop;
 }
 

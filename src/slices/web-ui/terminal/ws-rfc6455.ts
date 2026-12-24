@@ -273,6 +273,10 @@ export function acceptWebSocketUpgrade(
     buffer = buffer.length > 0 ? Buffer.concat([buffer, chunk]) : chunk;
     drainFrames();
   });
+  socket.on("end", () => {
+    emitClose(1006);
+    socket.end();
+  });
   socket.on("close", () => emitClose(1006));
   socket.on("error", () => emitClose(1006));
 

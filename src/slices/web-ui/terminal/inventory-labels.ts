@@ -87,3 +87,106 @@ export function normalizeInventoryLabel(raw: {
     ...classifyInventoryLabelRole(name, description),
   });
 }
+
+/** Semantic trigger category assigned to a repository workflow. */
+export type WorkflowTriggerKind =
+  | "pr-gate"
+  | "ci"
+  | "incident"
+  | "automation"
+  | "security"
+  | "release"
+  | "maintenance"
+  | "github-managed"
+  | "reusable"
+  | "disabled"
+  | "other";
+
+const DISPATCH_CLASSIFIERS: readonly (readonly [RegExp, WorkflowTriggerKind, string])[] = [
+  [/review|unblock/u, "pr-gate", "Runs pull request review, unblock, or merge gates."],
+  [
+    /check-contract|require-checks|run-checks|(?:^|[-_])ci(?:[-_.]|$)/u,
+    "ci",
+    "Runs repository CI checks and required status gates.",
+  ],
+  [/red-main|incident/u, "incident", "Runs incident or red-main recovery diagnostics."],
+  [/codeql|scan|security|secret/u, "security", "Runs security, secret, or vulnerability scans."],
+  [/release|deploy|publish/u, "release", "Builds, publishes, or deploys release artifacts."],
+  [
+    /maintenance|drift|telemetry|sync/u,
+    "maintenance",
+    "Runs scheduled maintenance or telemetry sync.",
+  ],
+];
+
+function classifyDispatchable(file: string): {
+  readonly triggerKind: WorkflowTriggerKind;
+  readonly summary: string;
+} {
+  if (file.includes("merge") && !file.includes("post-merge")) {
+    return {
+      triggerKind: "pr-gate",
+      summary: "Runs pull request review, unblock, or merge gates.",
+    };
+  }
+  const hit = DISPATCH_CLASSIFIERS.find(([re]) => re.test(file));
+  if (hit) return { triggerKind: hit[1], summary: hit[2] };
+  return {
+    triggerKind: "automation",
+    summary: "Dispatches an automated workflow on GitHub Actions.",
+  };
+}
+
+/** Classify workflow dispatchability and semantic trigger kind. */
+export function resolveWorkflowClassification(
+  wfPath: string,
+  fileName: string,
+  state: string,
+  hasDispatch: boolean,
+): {
+  readonly dispatchable: boolean;
+  readonly triggerKind: WorkflowTriggerKind;
+  readonly summary: string;
+} {
+  const lowerFile = fileName.toLowerCase();
+  const lowerPath = wfPath.toLowerCase();
+  if (lowerPath.startsWith("dynamic/")) {
+    return {
+      dispatchable: false,
+      triggerKind: "github-managed",
+      summary: "GitHub-managed automatic service workflow (cannot be manually dispatched).",
+    };
+  }
+  if (lowerFile.startsWith("_")) {
+    return {
+      dispatchable: false,
+      triggerKind: "reusable",
+      summary: "Internal reusable workflow invoked via workflow_call.",
+    };
+  }
+  if (state !== "active") {
+    return {
+      dispatchable: false,
+      triggerKind: "disabled",
+      summary: "Workflow is currently disabled in this repository.",
+    };
+  }
+  if (!hasDispatch) {
+    return {
+      dispatchable: false,
+      triggerKind: "other",
+      summary: "Workflow does not declare an on.workflow_dispatch trigger.",
+    };
+  }
+  const isWorkflowFile =
+    (lowerPath.startsWith(".github/workflows/") || !wfPath.includes("/")) &&
+    /\.ya?ml$/u.test(lowerFile);
+  if (!isWorkflowFile) {
+    return {
+      dispatchable: false,
+      triggerKind: "other",
+      summary: "Non-standard workflow path; manual dispatch unavailable.",
+    };
+  }
+  return { dispatchable: true, ...classifyDispatchable(lowerFile) };
+}

@@ -35,6 +35,10 @@ test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatcha
     "          - auto",
     "          - plan",
     "      dry-run:",
+    "        description: |-",
+    "          Example prose with key: value",
+    "          required: true",
+    "          type: number",
     "        type: boolean",
     '        default: "false"',
   ].join("\n");
@@ -46,6 +50,8 @@ test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatcha
   assert.equal(inputs[1]?.type, "choice");
   assert.deepEqual(inputs[1]?.options, ["auto", "plan"]);
   assert.equal(inputs[2]?.type, "boolean");
+  assert.equal(inputs[2]?.required, false);
+  assert.match(inputs[2]?.description ?? "", /Example prose with key: value/u);
 
   const sorted = sortInventoryWorkflows([
     normalizeInventoryWorkflow({

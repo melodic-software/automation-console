@@ -352,13 +352,16 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
 
     writeFileSync(
       path.join(root, "user-settings.json"),
-      JSON.stringify({ hooks: { PreToolUse: ["guard"] }, enabledPlugins: { "legacy@org": true } }),
+      JSON.stringify({ hooks: { PreToolUse: ["guard"] }, enabledPlugins: { "legacy@org": false } }),
     );
     writeFileSync(
       path.join(userDir, "always-on.yaml"),
       [
         "plugins:",
         "  - guard@org",
+        "  - deprecated@org",
+        "exclude:",
+        "  - deprecated@org",
         "mcp_config: ~/user-mcp.json",
         "strict_mcp_config: true",
         "settings: ~/user-settings.json",
@@ -382,6 +385,7 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
       [
         "plugins:",
         "  - reviewer@org",
+        "  - legacy@org",
         "  - ../outside-plugin@org",
         "  - escape-link@org",
         "mcp_config: /tmp/evil-review-mcp.json",
@@ -411,16 +415,23 @@ test("plugin-profiles blocks hostile repo YAML injection, isolates ci-lane from 
     const claudeArgs = translatePluginProfileToClaudeArgs(review, {
       homeDir: root,
       pluginsRoot,
+      settingsOutDir: path.join(root, "merged-settings"),
     });
     const settingsFlags = claudeArgs.filter((a) => a === "--settings");
     assert.equal(settingsFlags.length, 1);
-    const mergedSettings = JSON.parse(claudeArgs[claudeArgs.indexOf("--settings") + 1] ?? "{}") as {
+    const settingsFilePath = claudeArgs[claudeArgs.indexOf("--settings") + 1] ?? "";
+    assert.ok(settingsFilePath.endsWith(".json"));
+    assert.equal(statSync(settingsFilePath).mode & 0o777, 0o600);
+    const mergedSettings = JSON.parse(readFileSync(settingsFilePath, "utf8")) as {
       readonly hooks?: { readonly PreToolUse?: readonly string[] };
       readonly enabledPlugins?: Record<string, boolean>;
     };
     assert.deepEqual(mergedSettings.hooks?.PreToolUse, ["guard"]);
     assert.equal(mergedSettings.enabledPlugins?.["guard@org"], true);
-    assert.equal(mergedSettings.enabledPlugins?.["legacy@org"], true);
+    assert.equal(mergedSettings.enabledPlugins?.["deprecated@org"], false);
+    assert.equal(mergedSettings.enabledPlugins?.["legacy@org"], false);
+    assert.equal(review.plugins.includes("deprecated@org"), false);
+    assert.ok(review.exclude.includes("deprecated@org"));
     const pluginDirValues = claudeArgs.filter((_, i) => claudeArgs[i - 1] === "--plugin-dir");
     assert.deepEqual(pluginDirValues, [path.join(pluginsRoot, "reviewer")]);
   } finally {

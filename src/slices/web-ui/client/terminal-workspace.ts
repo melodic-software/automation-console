@@ -1,5 +1,6 @@
 import {
   apiJson,
+  closeActivePopover,
   createMountedXterm,
   errMsg,
   isSafeHttpUrl,
@@ -96,6 +97,7 @@ function createWorkspaceController() {
   };
   const detachIfDisconnected = () => {
     if (!hostRoot || hostRoot.isConnected) return;
+    closeActivePopover();
     detach();
     hostRoot = null;
   };
@@ -107,7 +109,7 @@ function createWorkspaceController() {
     void apiJson(url, method, body, csrf)
       .then(() => {
         bannerText = "";
-        document.querySelector(".ac-term-popover")?.remove();
+        closeActivePopover();
         return reload();
       })
       .catch((e: unknown) => showInlineError(errBox ?? hostRoot, errMsg(e)));
@@ -273,7 +275,8 @@ function createWorkspaceController() {
       });
       const stp = mkBtn("Stop", "btn btn-ghost btn-sm", () => {
         const pop = openPopover(stp, [mk("span", "", "Stop and keep in History?")]);
-        pop.appendChild(
+        pop.append(
+          mkBtn("Cancel", "btn btn-ghost btn-sm", closeActivePopover),
           mkBtn("Stop session", "btn btn-danger btn-sm", () =>
             postReload(`/api/sessions/${id}/stop`, {}, "POST", pop),
           ),
@@ -333,6 +336,7 @@ function createWorkspaceController() {
       const cls = s.id === active?.id ? "ac-term-tab active" : "ac-term-tab";
       tabs.appendChild(
         mkBtn(s.title, cls, () => {
+          closeActivePopover();
           activeId = s.id;
           clearDetached();
           render(root);

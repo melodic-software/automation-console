@@ -11,7 +11,9 @@ import { test } from "node:test";
 import { createCapacityPolicy } from "../../shared/capacity-policy.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import { createHarnessRegistry } from "./terminal/harnesses.ts";
+import { createTerminalWsBridge } from "./terminal/terminal-ws-bridge.ts";
 import { createTmuxSessionStore } from "./terminal/tmux-session-store.ts";
+import { acceptWebSocketUpgrade } from "./terminal/ws-rfc6455.ts";
 import { emptySnapshot } from "./test-server.ts";
 
 function encodeClientTextFrame(text: string): Buffer {
@@ -97,6 +99,7 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
       timeoutMs?: number,
     ) => Promise<{ readonly type?: string; readonly reason?: string }>;
     readonly close: () => Promise<void>;
+    readonly endHalfOpenFin: () => void;
   }>((resolve, reject) => {
     const socket = net.createConnection({ host: "127.0.0.1", port });
     const key = randomBytes(16).toString("base64");
@@ -224,6 +227,9 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
                 done();
               }, 200);
             }),
+          endHalfOpenFin: () => {
+            socket.end();
+          },
         });
       }
       drainFrames();
@@ -461,6 +467,8 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     );
     ws1.sendJson({ type: "input", data: "export LIVE_PROOF=SURVIVED_REATTACH && echo OK_ONE\r" });
     await ws1.waitForOutput("OK_ONE");
+    ws1.endHalfOpenFin();
+    await new Promise((r) => setTimeout(r, 250));
     await ws1.close();
 
     const parkRes = await fetch(`${server.url}/api/sessions/${session.id}/park`, {
@@ -555,6 +563,42 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     assert.equal(cleanRes.status, 200);
     const cleaned = (await cleanRes.json()) as { readonly affected: number };
     assert.equal(cleaned.affected, 1);
+
+    const bridge = createTerminalWsBridge({ sessionStore });
+    const sFin = sessionStore.spawnSession({
+      harnessId: "shell",
+      cwd: tmpDir,
+      options: { noProfile: true },
+    });
+    const rawServer = net.createServer((sock) => {
+      sock.once("data", () => {
+        const ws = acceptWebSocketUpgrade(
+          {
+            headers: {
+              "sec-websocket-key": randomBytes(16).toString("base64"),
+              "sec-websocket-version": "13",
+            },
+          } as never,
+          sock,
+          Buffer.alloc(0),
+        );
+        if (ws) bridge.attach(ws, sFin.id, 80, 24);
+      });
+    });
+    await new Promise<void>((res) => rawServer.listen(0, "127.0.0.1", () => res()));
+    const addr = rawServer.address() as net.AddressInfo;
+    const client = net.createConnection({ host: "127.0.0.1", port: addr.port });
+    await new Promise<void>((res) => client.once("connect", () => res()));
+    client.write("GET / HTTP/1.1\r\n\r\n");
+    await new Promise<void>((res) => client.once("data", () => res()));
+    assert.equal(bridge.activeCount(), 1);
+    client.end();
+    for (let i = 0; i < 30 && bridge.activeCount() > 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(bridge.activeCount(), 0);
+    bridge.closeAll();
+    rawServer.close();
   } finally {
     await server.close();
     try {

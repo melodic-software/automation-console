@@ -2,7 +2,12 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import os from "node:os";
 import path from "node:path";
 
-import { type ParsedPluginProfileYaml, parsePluginProfileYaml } from "./plugin-profiles-yaml.ts";
+import {
+  mergeTrustedSettingsWithPlugins,
+  type ParsedPluginProfileYaml,
+  parsePluginProfileYaml,
+  writeMergedSettingsFile,
+} from "./plugin-profiles-yaml.ts";
 
 export { parsePluginProfileYaml };
 
@@ -20,6 +25,7 @@ export interface ResolvedPluginProfile {
   readonly plugins: readonly string[];
   readonly optional: readonly string[];
   readonly exclude: readonly string[];
+  readonly trustedPluginIds?: readonly string[] | undefined;
   readonly hideSkills: readonly string[];
   readonly pluginDirs: readonly string[];
   readonly mcpConfig: string | null;
@@ -57,6 +63,7 @@ interface MutableResolved {
   readonly plugins: Set<string>;
   readonly optional: Set<string>;
   readonly exclude: Set<string>;
+  readonly trustedPluginIds: Set<string>;
   readonly hideSkills: Set<string>;
   readonly pluginDirs: Set<string>;
   mcpConfig: string | null;
@@ -73,6 +80,7 @@ function emptyMutable(id: string): MutableResolved {
     plugins: new Set(),
     optional: new Set(),
     exclude: new Set(),
+    trustedPluginIds: new Set(),
     hideSkills: new Set(),
     pluginDirs: new Set(),
     mcpConfig: null,
@@ -98,6 +106,8 @@ function applyRemovals(
 }
 
 function applyTrustedConfigFields(target: MutableResolved, parsed: ParsedPluginProfileYaml): void {
+  for (const id of parsed.plugins) target.trustedPluginIds.add(id);
+  for (const id of parsed.exclude) target.trustedPluginIds.add(id);
   for (const dir of parsed.pluginDirs) target.pluginDirs.add(dir);
   if (parsed.mcpConfig) target.mcpConfig = parsed.mcpConfig;
   if (parsed.strictMcpConfig !== null) target.strictMcpConfig = parsed.strictMcpConfig;
@@ -123,24 +133,42 @@ function applyLayer(
   if (!isRepo) applyTrustedConfigFields(target, parsed);
 }
 
+function mergeAlwaysOnSets(
+  base: MutableResolved,
+  sets: {
+    readonly plugins: Set<string>;
+    readonly optional: Set<string>;
+    readonly exclude: Set<string>;
+    readonly trusted: Set<string>;
+    readonly hideSkills: Set<string>;
+    readonly pluginDirs: Set<string>;
+  },
+): void {
+  for (const id of base.plugins) if (!base.exclude.has(id)) sets.plugins.add(id);
+  for (const id of base.optional) if (!base.exclude.has(id)) sets.optional.add(id);
+  for (const ex of base.exclude) sets.exclude.add(ex);
+  for (const id of base.trustedPluginIds) sets.trusted.add(id);
+  for (const skill of base.hideSkills) sets.hideSkills.add(skill);
+  for (const dir of base.pluginDirs) sets.pluginDirs.add(dir);
+}
+
 function finalizeProfile(
   prof: MutableResolved,
   alwaysOn: MutableResolved | null,
 ): ResolvedPluginProfile {
-  const plugins = new Set(prof.plugins);
-  const optional = new Set(prof.optional);
-  const hideSkills = new Set(prof.hideSkills);
-  const pluginDirs = new Set(prof.pluginDirs);
+  const sets = {
+    plugins: new Set(prof.plugins),
+    optional: new Set(prof.optional),
+    exclude: new Set(prof.exclude),
+    trusted: new Set(prof.trustedPluginIds),
+    hideSkills: new Set(prof.hideSkills),
+    pluginDirs: new Set(prof.pluginDirs),
+  };
   const base = prof.keepsAlwaysOn && prof.id !== ALWAYS_ON_NAME ? alwaysOn : null;
-  if (base) {
-    for (const id of base.plugins) plugins.add(id);
-    for (const id of base.optional) optional.add(id);
-    for (const skill of base.hideSkills) hideSkills.add(skill);
-    for (const dir of base.pluginDirs) pluginDirs.add(dir);
-  }
-  for (const ex of prof.exclude) {
-    plugins.delete(ex);
-    optional.delete(ex);
+  if (base) mergeAlwaysOnSets(base, sets);
+  for (const ex of sets.exclude) {
+    sets.plugins.delete(ex);
+    sets.optional.delete(ex);
   }
   const sortSet = (s: ReadonlySet<string>) =>
     Object.freeze([...s].sort((a, b) => a.localeCompare(b)));
@@ -149,11 +177,12 @@ function finalizeProfile(
     description: prof.description,
     keepsAlwaysOn: prof.keepsAlwaysOn,
     sources: Object.freeze([...prof.sources]),
-    plugins: sortSet(plugins),
-    optional: sortSet(optional),
-    exclude: sortSet(prof.exclude),
-    hideSkills: sortSet(hideSkills),
-    pluginDirs: sortSet(pluginDirs),
+    plugins: sortSet(sets.plugins),
+    optional: sortSet(sets.optional),
+    exclude: sortSet(sets.exclude),
+    trustedPluginIds: sortSet(sets.trusted),
+    hideSkills: sortSet(sets.hideSkills),
+    pluginDirs: sortSet(sets.pluginDirs),
     mcpConfig: prof.mcpConfig ?? base?.mcpConfig ?? null,
     strictMcpConfig: prof.strictMcpConfig || Boolean(base?.strictMcpConfig),
     settings: prof.settings ?? base?.settings ?? null,
@@ -302,33 +331,13 @@ function buildEnabledPluginsMap(
   return map;
 }
 
-function mergeTrustedSettingsWithPlugins(
-  settingsPath: string,
-  overrides: Record<string, boolean>,
-): string {
-  const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as unknown;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error(`Trusted settings file must be a JSON object: ${settingsPath}`);
-  }
-  const base = raw as Record<string, unknown>;
-  const existing =
-    base.enabledPlugins &&
-    typeof base.enabledPlugins === "object" &&
-    !Array.isArray(base.enabledPlugins)
-      ? (base.enabledPlugins as Record<string, unknown>)
-      : {};
-  const merged = Object.create(null) as Record<string, unknown>;
-  for (const [k, v] of Object.entries(existing)) if (!UNSAFE_KEYS.has(k)) merged[k] = v;
-  for (const [k, v] of Object.entries(overrides)) merged[k] = v;
-  return JSON.stringify({ ...base, enabledPlugins: merged });
-}
-
 /** Translate a resolved plugin profile into per-session Claude CLI flags without mutating global state. */
 export function translatePluginProfileToClaudeArgs(
   profile: ResolvedPluginProfile,
   options: {
     readonly homeDir?: string | undefined;
     readonly pluginsRoot?: string | undefined;
+    readonly settingsOutDir?: string | undefined;
   } = {},
 ): readonly string[] {
   const homeDir = options.homeDir ?? os.homedir();
@@ -341,13 +350,18 @@ export function translatePluginProfileToClaudeArgs(
   if (profile.settings && hasPluginOverrides) {
     const resolvedPath = resolveUserPath(profile.settings, homeDir);
     const overrides = buildEnabledPluginsMap(profile.plugins, profile.exclude);
-    args.push("--settings", mergeTrustedSettingsWithPlugins(resolvedPath, overrides));
+    const trustedIds = new Set(profile.trustedPluginIds ?? []);
+    const merged = mergeTrustedSettingsWithPlugins(resolvedPath, overrides, trustedIds);
+    args.push("--settings", writeMergedSettingsFile(merged, options.settingsOutDir));
   } else if (profile.settings) {
     args.push("--settings", resolveUserPath(profile.settings, homeDir));
   } else if (hasPluginOverrides) {
     args.push(
       "--settings",
-      JSON.stringify({ enabledPlugins: buildEnabledPluginsMap(profile.plugins, profile.exclude) }),
+      writeMergedSettingsFile(
+        { enabledPlugins: buildEnabledPluginsMap(profile.plugins, profile.exclude) },
+        options.settingsOutDir,
+      ),
     );
   }
   return Object.freeze(args);

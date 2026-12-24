@@ -26,9 +26,7 @@ type AuditActionKind =
   | "terminal.delete"
   | "terminal.cleanup"
   | "hil.rerun-job"
-  | "hil.async-resume"
-  | "hil.dispatch"
-  | "hil.signal";
+  | "hil.async-resume";
 
 interface AuditLogEntry {
   readonly schemaVersion: 1;
