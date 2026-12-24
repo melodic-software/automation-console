@@ -1,4 +1,3 @@
-import { describeFound } from "../../../schemas/automation-config-resolver/shared/configuration/validators.js";
 import { isPlainObject } from "../guards.ts";
 
 type SchemaObject = Readonly<Record<string, unknown>>;
@@ -58,11 +57,17 @@ function hasType(value: unknown, type: string): boolean {
   return typeof value === type;
 }
 
-export const formatPath = (path: SchemaPath): string =>
-  path
-    .map((key) => (typeof key === "number" ? `[${key}]` : `.${key}`))
-    .join("")
-    .replace(/^\./u, "") || "$";
+const mayHoldSecret = (path: SchemaPath): boolean =>
+  path[0] === "secrets" || path.includes("mcpServers");
+
+function describeFound(value: unknown, path: SchemaPath): string {
+  if (Array.isArray(value)) return `a list with ${value.length} item(s)`;
+  if (isPlainObject(value)) return `an object with ${Object.keys(value).length} key(s)`;
+  if (value === undefined) return "nothing";
+  return mayHoldSecret(path)
+    ? "a value that is hidden because it may be a secret"
+    : JSON.stringify(value);
+}
 
 function failWhen(
   failed: boolean,
@@ -72,7 +77,7 @@ function failWhen(
   { fix, notAFix }: typeof REWRITE = REWRITE,
 ): readonly SchemaViolation[] {
   if (!failed) return [];
-  const message = `Expected ${expected}, found ${describeFound(value, formatPath(path))}. Fix: ${fix}. Not a fix: ${notAFix}`;
+  const message = `Expected ${expected}, found ${describeFound(value, path)}. Fix: ${fix}. Not a fix: ${notAFix}`;
   return [{ path, kind: "broken-rule", message }];
 }
 

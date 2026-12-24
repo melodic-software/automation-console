@@ -67,9 +67,7 @@ for (const [schema, value, message] of [
 ] as const) {
   test(`a value that breaks ${JSON.stringify(schema)} gets a message with its fix`, () => {
     assert.deepEqual(
-      findSchemaViolations({ setting: value }, { properties: { setting: schema } }).map(
-        (violation) => violation.message,
-      ),
+      findSchemaViolations(value, schema).map((violation) => violation.message),
       [message],
     );
   });
