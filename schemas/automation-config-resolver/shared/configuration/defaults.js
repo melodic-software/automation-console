@@ -40,7 +40,6 @@ export const DEFAULT_AUTOMATION_CONFIG = {
         harnesses: ["claude-code"],
         mcpServers: [],
         stages: DEFAULT_STAGE_ROUTING,
-        promptOverrides: {},
     },
     stages: {
         "work-triage": { enabled: true },
