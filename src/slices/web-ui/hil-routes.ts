@@ -41,7 +41,7 @@ export {
   type HilRouteOptions,
 };
 
-const MAX_HIL_BODY_BYTES = 16 * 1024;
+const MAX_HIL_BODY_BYTES = 64 * 1024;
 export interface HilHandlerContext {
   readonly port: number;
   readonly csrfToken: string;

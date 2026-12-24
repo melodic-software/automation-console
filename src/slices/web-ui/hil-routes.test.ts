@@ -261,7 +261,7 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
       "UNSUPPORTED_MEDIA_TYPE",
       "Unsupported Media Type (use application/json)",
     ]);
-    assert.deepEqual(await refusal({}, { pad: "x".repeat(17_000) }), [
+    assert.deepEqual(await refusal({}, { pad: "x".repeat(66_000) }), [
       413,
       "PAYLOAD_TOO_LARGE",
       "Payload Too Large",
