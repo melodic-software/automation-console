@@ -158,7 +158,7 @@ function writeSseError(
   res.end(JSON.stringify(buildHttpErrorPayload({ code: "SERVICE_UNAVAILABLE", message: error })));
 }
 
-export function buildSseHeaders(cspHeader: string | undefined): Record<string, string> {
+function buildSseHeaders(cspHeader: string | undefined): Record<string, string> {
   return {
     "content-type": "text/event-stream; charset=utf-8",
     "cache-control": "no-store",
