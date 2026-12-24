@@ -229,6 +229,7 @@ export const PRIMITIVE_SCALES = Object.freeze({
     backdrop: 70,
     drawer: 80,
     popover: 90,
+    menu: 95,
     modal: 110,
     toast: 150,
   }),

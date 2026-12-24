@@ -245,7 +245,8 @@ export const TOKENS_CSS = `
     --card-p: var(--space-4);
     --control-h: 2.25rem;
     --topbar-h: 3.5rem;
-    --rail-w: 14.75rem;
+    --rail-w: 13.75rem;
+    --inspector-w: 26.25rem;
     --accent-h: 168;
     --accent-light: ${DEFAULT_ACCENT.lightFallbackHex};
     --accent-light-hover: ${DEFAULT_ACCENT.lightHoverHex};

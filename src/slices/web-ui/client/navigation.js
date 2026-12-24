@@ -32,7 +32,7 @@ export function getActiveRepoScope() {
   return fromUrl || (document.body.dataset.scopeRepo ?? "");
 }
 
-function setProgressVisible(visible) {
+function renderProgress(visible) {
   window.clearTimeout(progressTimer);
   progressTimer = visible ? window.setTimeout(() => setHidden("nav-progress", false), 150) : null;
   if (!visible) setHidden("nav-progress", true);
@@ -48,7 +48,7 @@ function updateTopbarAndNav(activeHub, explicitLabel, railSummary) {
     nav instanceof HTMLElement
       ? nav.dataset.hubLabel || nav.querySelector(".rail-link-label")?.textContent?.trim()
       : "";
-  const label = explicitLabel || navText || "Overview";
+  const label = explicitLabel || navText || "Needs You";
   for (const el of document.querySelectorAll("#topbar-hub-label, .crumb-hub, .topbar-crumb")) {
     el.textContent = label;
   }
@@ -137,7 +137,7 @@ function applyMainSwap(fragment, targetUrl, options) {
   if (!source || !currentMain) return false;
   const search = new URLSearchParams(targetUrl.search);
   const fallbackHub =
-    targetUrl.pathname === "/trends.html" ? "delivery" : (search.get("view") ?? "overview");
+    targetUrl.pathname === "/trends.html" ? "health-waste" : (search.get("view") ?? "needs-you");
   const activeHub = fragment.hub || fallbackHub;
   const activeRepo = fragment.repo || (search.get("repo") ?? "");
   const prevMetrics = new Map();
@@ -151,8 +151,11 @@ function applyMainSwap(fragment, targetUrl, options) {
     const resolvedTitle = fragment.title || parsedDoc.title;
     if (resolvedTitle) document.title = resolvedTitle;
     if (options.pushState) {
-      const curState = { ...(window.history.state ?? {}), scrollY: window.scrollY };
-      window.history.replaceState(curState, "", window.location.href);
+      window.history.replaceState(
+        { ...(window.history.state ?? {}), scrollY: window.scrollY },
+        "",
+        window.location.href,
+      );
       window.history.pushState({ href: targetUrl.href, scrollY: 0 }, "", targetUrl.href);
     }
     updateTopbarAndNav(activeHub, fragment.hubLabel, fragment.railSummary);
@@ -162,9 +165,12 @@ function applyMainSwap(fragment, targetUrl, options) {
     setHidden("snapshot-stale-pill", true);
     applyCounterPunch(currentMain, prevMetrics);
     restoreScrollAndFocus(targetUrl, currentMain, options);
-    swapCallback?.(currentMain);
-    const detail = { hub: activeHub, repo: activeRepo, url: targetUrl.href };
-    window.dispatchEvent(new CustomEvent("ac:fragment-swapped", { detail }));
+    swapCallback?.(currentMain, parsedDoc);
+    window.dispatchEvent(
+      new CustomEvent("ac:fragment-swapped", {
+        detail: { hub: activeHub, repo: activeRepo, url: targetUrl.href },
+      }),
+    );
   });
   return true;
 }
@@ -178,11 +184,7 @@ async function fetchFragment(fragHref, signal) {
   if (!res.ok) return { ok: false, status: res.status, fragment: null };
   const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
   if (!isJson) {
-    return {
-      ok: true,
-      status: res.status,
-      fragment: { html: await res.text(), title: "", hub: "", hubLabel: "", repo: "" },
-    };
+    return { ok: true, status: res.status, fragment: { html: await res.text() } };
   }
   const p = (await res.json().catch(() => null)) ?? {};
   const s = (k) => (typeof p[k] === "string" ? p[k] : "");
@@ -230,9 +232,8 @@ function schedulePrefetch(link) {
       if (!result.ok || !result.fragment?.html) return;
       prefetchCache.delete(fragHref);
       prefetchCache.set(fragHref, result.fragment);
-      if (prefetchCache.size > PREFETCH_LIMIT) {
+      if (prefetchCache.size > PREFETCH_LIMIT)
         prefetchCache.delete(prefetchCache.keys().next().value);
-      }
     } catch {
       void 0;
     }
@@ -249,7 +250,7 @@ function showNavigationErrorToast(message, retryHref) {
 async function fetchAndApplyFragment(fragHref, targetUrl, controller, navOpts) {
   const result = await fetchFragment(fragHref, controller.signal);
   if (controller.signal.aborted || activeController !== controller) return;
-  setProgressVisible(false);
+  renderProgress(false);
   if (!result.ok) {
     return showNavigationErrorToast(
       `Could not load view (HTTP ${result.status}). Staying on current view.`,
@@ -278,29 +279,27 @@ export async function navigateTo(rawHref, options = {}) {
   const fragHref = buildFragmentUrl(targetUrl).href;
   const cached = prefetchCache.get(fragHref);
   prefetchCache.delete(fragHref);
-  setProgressVisible(!cached);
+  renderProgress(!cached);
   if (cached && applyMainSwap(cached, targetUrl, navOpts)) return;
   try {
     await fetchAndApplyFragment(fragHref, targetUrl, controller, navOpts);
   } catch (err) {
     if (controller.signal.aborted) return;
-    setProgressVisible(false);
+    renderProgress(false);
     if (err instanceof DOMException && err.name === "AbortError") return;
     showNavigationErrorToast("Network unreachable. Staying on current view.", targetUrl.href);
   }
 }
 
 function shouldInterceptLink(link, ev) {
+  const modified =
+    ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey;
   if (
-    ev.defaultPrevented ||
-    ev.button !== 0 ||
-    ev.metaKey ||
-    ev.ctrlKey ||
-    ev.shiftKey ||
-    ev.altKey
+    modified ||
+    link.hasAttribute("data-no-spa") ||
+    link.target === "_blank" ||
+    link.hasAttribute("download")
   )
-    return false;
-  if (link.hasAttribute("data-no-spa") || link.target === "_blank" || link.hasAttribute("download"))
     return false;
   const href = link.getAttribute("href") ?? "";
   return (
@@ -367,8 +366,11 @@ export function initNavigation(onSwap, hooks = {}) {
   document.addEventListener(
     "pointerleave",
     (ev) => {
-      if (prefetchTimer === null) return;
-      if (ev.target instanceof Element && ev.target.matches("a.rail-link, a.tab-btn")) {
+      if (
+        prefetchTimer !== null &&
+        ev.target instanceof Element &&
+        ev.target.matches("a.rail-link, a.tab-btn")
+      ) {
         window.clearTimeout(prefetchTimer);
         prefetchTimer = null;
       }

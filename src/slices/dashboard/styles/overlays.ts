@@ -26,6 +26,47 @@ export const OVERLAYS_CSS = `
   .pop-title { font-size: var(--text-base); font-weight: var(--fw-semibold); color: var(--text-primary); }
   .pop-section { display: grid; gap: var(--space-2); }
   .pop-label { font-size: var(--text-xs); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+  .pop-divider { height: 1px; background: var(--border-hairline); }
+  .status-kv { display: grid; gap: var(--space-2); font-size: var(--text-xs); }
+  .status-kv-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .status-kv-k { color: var(--text-muted); }
+  .coverage-pop { width: min(94vw, 30rem); max-height: 76dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .cov-list { display: grid; gap: var(--space-2); }
+  .cov-card { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--bg); border: var(--border-w) solid var(--border-hairline); display: grid; gap: var(--space-1); }
+  .cov-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .cov-card-title { font-size: var(--text-xs); font-weight: var(--fw-semibold); color: var(--text-primary); }
+  .cov-card-desc { font-size: var(--text-xs); color: var(--text-muted); line-height: 1.4; }
+  .row-menu {
+    position: fixed;
+    z-index: var(--z-menu);
+    min-width: 13.5rem;
+    max-width: min(92vw, 18rem);
+    padding: var(--space-1);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: var(--border-w) solid var(--edge);
+    box-shadow: var(--highlight-inset), var(--elevation-2);
+    display: grid;
+    gap: 2px;
+  }
+  .row-menu-item {
+    width: 100%;
+    text-align: start;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: var(--fw-medium);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    text-decoration: none;
+  }
+  .row-menu-item:hover { background: var(--surface-hover); text-decoration: none; }
+  .row-menu-sep { height: 1px; background: var(--border-hairline); margin: var(--space-1) var(--space-2); }
   .segmented {
     display: grid;
     grid-auto-flow: column;

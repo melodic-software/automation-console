@@ -55,14 +55,14 @@ function renderHilControls(repoOptions: string): string {
   return `<div id="hil-controls" class="card stack-md hil-panel" data-hil-panel>
     <div class="between">
       <div>
-        <h2>Human-in-the-Loop Controls</h2>
+        <h2>Operator actions</h2>
         <p id="hil-session-status" class="muted">Checking local session capabilities…</p>
       </div>
     </div>
     <div id="hil-forms-body" class="hil-grid">
       <form id="hil-dispatch-form" class="hil-form">
         <fieldset class="hil-fieldset">
-          <legend>Dispatch workflow</legend>
+          <legend>Trigger GitHub Actions workflow</legend>
           <div class="hil-row">
             <label>Repository<select id="hil-dispatch-repo" class="field-select">${repoOptions}</select></label>
             <label>Workflow<select id="hil-dispatch-workflow" class="field-select"></select></label>
@@ -78,7 +78,7 @@ function renderHilControls(repoOptions: string): string {
       </form>
       <form id="hil-signal-form" class="hil-form">
         <fieldset class="hil-fieldset">
-          <legend>Apply or remove signal</legend>
+          <legend>Apply or remove GitHub label</legend>
           <div class="hil-row">
             <label>Repository<select id="hil-signal-repo" class="field-select">${repoOptions}</select></label>
             <label>Target<select id="hil-signal-kind" class="field-select"><option value="issue">Issue</option><option value="pull_request">Pull request</option></select></label>
@@ -122,10 +122,10 @@ export function renderLiveConsoleSection(
     : `<div id="hil-controls" class="card between hil-panel" data-hil-panel data-hil-readonly="true"><p class="muted">Read-only mode: start the server with <code>--hil-repo</code> to enable workflow dispatch and signal controls.</p></div>`;
 
   return `<section id="live-console" class="stack-md live-console" data-section="live-console" aria-labelledby="live-console-heading">
-  <div class="section-head">
+  <div class="between">
     <div>
-      <h1 id="live-console-heading">Live &amp; HIL</h1>
-      <p class="muted">Real-time stage transitions, local run artifacts, and guarded Human-in-the-Loop controls</p>
+      <h2 id="live-console-heading">Live activity &amp; operator controls</h2>
+      <p class="muted">Real-time stage transitions, local run artifacts, and guarded GitHub Actions and label controls</p>
     </div>
     <div class="flex-row">
       ${allReposSwitch}

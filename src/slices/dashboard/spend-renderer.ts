@@ -100,7 +100,7 @@ function wasteTones(waste: KpiWasteSummary): {
   };
 }
 
-export function spendCategorySegments(
+function spendCategorySegments(
   spend: SpendBreakdownSummary["spendByCategory"],
 ): DistributionBarOptions["segments"] {
   return SPEND_CATEGORIES.map((id) => {

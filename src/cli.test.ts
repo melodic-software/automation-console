@@ -559,7 +559,7 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
     assert.ok(state2.snapshot.history.length >= 2);
 
     const refreshedHtml = await (await fetch(`${meta.url}/`)).text();
-    assert.match(refreshedHtml, /Open PRs[\s\S]*?<strong[^>]*>2<\/strong>/u);
+    assert.match(refreshedHtml, /2 open PRs/u);
     const reportHtml = await (await fetch(`${meta.url}/report`)).text();
     assert.match(reportHtml, /PRs: 2/u);
   } finally {

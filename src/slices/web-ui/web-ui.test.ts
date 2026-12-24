@@ -81,8 +81,8 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
     assert.doesNotMatch(body, /\bNaN\b/u);
     assert.doesNotMatch(body, /\bundefined\b/u);
     assert.doesNotMatch(body, /\u2014/u);
-    assert.match(body, /data-stage="intake"/u);
-    assert.match(body, /data-stage="sweep"/u);
+    assert.match(body, /data-section="dod-scorecard"/u);
+    assert.match(body, /data-section="spend-waste"/u);
 
     const cssRes = await fetch(`${server.url}/styles.css`);
     assert.equal(cssRes.status, 200);
@@ -111,8 +111,8 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
       readonly html: string;
     };
     assert.equal(fragJson.schemaVersion, 1);
-    assert.equal(fragJson.hub, "pulls");
-    assert.equal(fragJson.hubLabel, "PRs & Checks");
+    assert.equal(fragJson.hub, "incidents");
+    assert.equal(fragJson.hubLabel, "Incidents");
     assert.match(fragJson.html, /Pull requests/u);
 
     const reportRes = await fetch(`${server.url}/report`);
@@ -244,7 +244,7 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
     assert.equal(aliasRes.headers.get("cache-control"), "no-store");
     const aliasHtml = await aliasRes.text();
     assert.doesNotMatch(aliasHtml, /http-equiv="refresh"/u);
-    assert.match(aliasHtml, /Delivery &amp; Trends/u);
+    assert.match(aliasHtml, /Delivery &amp; DevEx/u);
     assert.match(aliasHtml, /acme\/web/u);
     assert.equal(aliasHtml.includes("/trends.html"), false);
 
@@ -315,7 +315,7 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
     const rootRes2 = await fetch(`${server.url}/`);
     const rootHtml2 = await rootRes2.text();
     assert.match(rootHtml2, /2026-12-05T15:01:00Z/u);
-    assert.match(rootHtml2, /Open PRs[\s\S]*?<strong[^>]*>3<\/strong>/u);
+    assert.match(rootHtml2, /Waiting on you[\s\S]*?<strong[^>]*>3<\/strong>/u);
   } finally {
     await server.close();
   }

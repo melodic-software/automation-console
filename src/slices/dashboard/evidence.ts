@@ -50,7 +50,7 @@ export function sortedRepositoryNames(vm: Model): string[] {
     .sort((a, b) => a.localeCompare(b));
 }
 
-export function inScope(q: Query, repo?: string): boolean {
+export function inScope(q: Pick<Query, "repo">, repo?: string): boolean {
   return !q.repo || repo === q.repo;
 }
 

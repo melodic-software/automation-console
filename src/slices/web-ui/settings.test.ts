@@ -418,7 +418,7 @@ test("server-truthful hilEnabled decouples read-only live console from HIL mode 
 
     const hilRoot = await (await fetch(`${hilServer.url}/`)).text();
     assert.match(hilRoot, /data-hil-enabled="true"/u);
-    assert.match(hilRoot, /Local console \(HIL enabled\)/u);
+    assert.match(hilRoot, /Local console \(actions enabled\)/u);
 
     const hilPulls = await (await fetch(`${hilServer.url}/?view=pulls`)).text();
     assert.match(hilPulls, /data-hil-prefill/u);

@@ -284,6 +284,15 @@ export function bootConsole() {
   consumeFlashBanner();
   startColdStartWatcher();
 
+  document.addEventListener("click", (ev) => {
+    const target = ev.target instanceof Element ? ev.target : null;
+    if (!target) return;
+    if (target.closest("[data-toggle-theme]")) {
+      const cur = document.documentElement.dataset.theme;
+      updatePref("theme", cur === "light" ? "dark" : "light");
+    }
+  });
+
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
     if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== "post") return;
@@ -293,7 +302,17 @@ export function bootConsole() {
   });
 
   initNavigation(
-    (mainEl) => {
+    (mainEl, parsedDoc) => {
+      const nextSheet = parsedDoc?.querySelector("#item-inspector-sheet");
+      const curSheet = document.getElementById("item-inspector-sheet");
+      const split = document.querySelector(".workspace-split");
+      if (nextSheet instanceof HTMLElement && curSheet instanceof HTMLElement) {
+        curSheet.replaceWith(document.adoptNode(nextSheet));
+        split?.classList.toggle("inspector-open", !nextSheet.hidden);
+      } else if (curSheet instanceof HTMLElement) {
+        curSheet.hidden = true;
+        split?.classList.remove("inspector-open");
+      }
       formatRelativeTimes(mainEl);
       applyOverviewWidgetPrefs(mainEl);
       hydrateSparklines(mainEl);
@@ -308,6 +327,6 @@ export function bootConsole() {
   initHil({ getActiveRepoScope, showToast });
   initLiveSse({ getActiveRepoScope, prefillHil, formatTimes: formatRelativeTimes });
   initCommandPalette({ navigateTo, updatePref });
-  initShortcuts();
+  initShortcuts({ navigateTo, showToast });
   initSparklineTooltips();
 }

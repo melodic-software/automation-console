@@ -2,21 +2,12 @@ import { collectionBanner, renderCollectionPopover } from "./collection-banner.t
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { isCollectorInitializing } from "./formatters.ts";
 import { renderIcon } from "./icons.ts";
+import { renderInspectorSheet } from "./inspector-sheet.ts";
 import { hidden, type Query, target, url } from "./query.ts";
-import { ACCENT_REGISTRY, HUB_REGISTRY, OVERVIEW_WIDGET_REGISTRY } from "./registries.ts";
-import type { HubDefinition, HubId, RenderExtras } from "./registry-types.ts";
+import { renderLeftRail } from "./rail-shell.ts";
+import { ACCENT_REGISTRY, HUB_REGISTRY } from "./registries.ts";
+import type { HubDefinition, RenderExtras } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
-import { renderSwitch } from "./ui-primitives.ts";
-
-const HUB_CHORD_KEYS: Readonly<Record<HubId, string>> = Object.freeze({
-  overview: "o",
-  pulls: "p",
-  repositories: "r",
-  delivery: "d",
-  spend: "s",
-  live: "l",
-  diagnostics: "x",
-});
 
 function renderSegButtons(
   key: "theme" | "signals" | "density",
@@ -50,15 +41,6 @@ function renderCustomizePopover(q: Query): string {
     ["comfortable", "Comfortable"],
     ["spacious", "Spacious"],
   ]);
-  const widgets = OVERVIEW_WIDGET_REGISTRY.map((w) => {
-    const toggle = renderSwitch({
-      label: w.title,
-      checked: w.defaultVisible,
-      dataAttrs: { "widget-toggle": w.id },
-      className: "switch-row",
-    });
-    return `<div class="between">${toggle}<div class="flex-row"><button type="button" class="btn btn-ghost btn-sm" data-widget-move="up" data-widget-id="${esc(w.id)}" aria-label="Move ${esc(w.title)} up">↑</button><button type="button" class="btn btn-ghost btn-sm" data-widget-move="down" data-widget-id="${esc(w.id)}" aria-label="Move ${esc(w.title)} down">↓</button></div></div>`;
-  }).join("");
 
   return `<div id="customize-popover" class="popover" data-popover role="dialog" aria-labelledby="customize-popover-title" hidden>
     <div class="between"><p class="pop-title" id="customize-popover-title">Appearance</p><small>Saved locally</small></div>
@@ -66,7 +48,6 @@ function renderCustomizePopover(q: Query): string {
     <div class="pop-section"><span class="pop-label">Accent</span><div class="chip-group" role="group" aria-label="Accent">${accentBtns}</div></div>
     <div class="pop-section"><span class="pop-label">Signals</span><div class="segmented" role="group" aria-label="Status signals">${signalBtns}</div></div>
     <div class="pop-section"><span class="pop-label">Density</span><div class="segmented" role="group" aria-label="Density">${densityBtns}</div></div>
-    <div class="pop-section"><span class="pop-label">Overview widgets</span><div class="stack-sm">${widgets}</div></div>
   </div>`;
 }
 
@@ -106,7 +87,7 @@ function renderTopBar(
       <button type="button" id="mobile-nav-toggle" class="btn btn-icon btn-ghost menu-toggle" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="topics">
         ${renderIcon("menu", { size: 18 })}
       </button>
-      <a class="brand" href="${target(q, "overview")}">
+      <a class="brand" href="${target(q, "needs-you")}">
         <span class="brand-mark" aria-hidden="true">${renderIcon("brand", { size: 14 })}</span>
         <span class="brand-text">${esc(vm.title)}</span>
       </a>
@@ -146,49 +127,13 @@ function renderTopBar(
   </header>`;
 }
 
-function renderRail(vm: Model, q: Query): string {
-  const groups: readonly [HubDefinition<Model>["group"], string][] = [
-    ["workspace", "Workspace"],
-    ["operations", "Operations"],
-    ["analytics", "Analytics"],
-    ["system", "System"],
-  ];
-  const sections = groups
-    .map(([groupKey, heading]) => {
-      const items = HUB_REGISTRY.filter((h) => h.group === groupKey)
-        .map((hub) => {
-          const isCurrent = hub.id === q.hub;
-          const current = isCurrent ? ' aria-current="page"' : "";
-          const fleetTag = hub.fleetOnly ? '<span class="badge badge-neutral">Fleet</span>' : "";
-          return `<li><a class="rail-link" href="${target(q, hub.id)}" data-hub="${hub.id}" data-hub-label="${esc(hub.label)}"${current}>${renderIcon(hub.id, { size: 16, active: isCurrent })}<span class="rail-link-label">${esc(hub.label)}</span>${fleetTag}</a></li>`;
-        })
-        .join("");
-      return `<div><p class="rail-group-label">${heading}</p><ul class="rail-list">${items}</ul></div>`;
-    })
-    .join("");
-
-  return `<div class="rail-backdrop" aria-hidden="true"></div>
-  <nav id="topics" class="rail" aria-label="Workspace hubs" data-open="false" tabindex="-1">
-    <div class="stack-sm">
-      <div class="between rail-mobile-head">
-        <span class="rail-group-label">Navigation</span>
-        <button type="button" id="mobile-nav-close" class="btn btn-ghost btn-sm rail-close" aria-label="Close navigation menu">×</button>
-      </div>
-      ${sections}
-    </div>
-    <div class="rail-footer">
-      <small>${vm.snapshot.status.repositories.length} repos · ${vm.snapshot.status.summary.totalPrs} open PRs</small>
-      <a class="btn btn-ghost btn-sm" href="/report" data-no-spa>Static report <span class="glyph-arrow" aria-hidden="true">↗</span></a>
-    </div>
-  </nav>`;
-}
-
 function renderOverlays(): string {
   const hubRows = HUB_REGISTRY.map(
     (h) =>
-      `<div class="shortcuts-row"><span>Go to ${esc(h.label)}</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">${HUB_CHORD_KEYS[h.id]}</kbd></span></div>`,
+      `<div class="shortcuts-row"><span>Go to ${esc(h.label)}</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">${h.chordKey}</kbd></span></div>`,
   ).join("\n        ");
   return `<div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <div id="row-action-menu" class="row-menu" role="menu" aria-label="Row actions" hidden></div>
   <div id="run-inspector-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="inspector-title" hidden>
     <div class="drawer-head">
       <div>
@@ -222,8 +167,8 @@ function renderOverlays(): string {
 
   <dialog id="cmdk-dialog" class="modal" aria-label="Command palette">
     <div class="cmd-input-row">
-      <label class="sr-only" for="cmdk-input">Search hubs, repositories, pull requests, and actions</label>
-      <input id="cmdk-input" class="field-input flex-grow" type="search" autocomplete="off" placeholder="Jump to hub, repository, PR, or action…">
+      <label class="sr-only" for="cmdk-input">Search views, repositories, pull requests, and actions</label>
+      <input id="cmdk-input" class="field-input flex-grow" type="search" autocomplete="off" placeholder="Jump to view, repository, PR, or action…">
       <button type="button" id="cmdk-close" class="btn btn-ghost btn-sm" aria-label="Close command palette"><span aria-hidden="true">×</span> Close</button>
     </div>
     <div id="cmdk-results" class="cmd-results" role="listbox" aria-label="Command results"></div>
@@ -269,6 +214,7 @@ interface ShellDocumentInput {
   readonly extras: RenderExtras;
 }
 
+/** Render the full Left-Rail 4-view HTML shell document. */
 export function renderShellDocument(input: ShellDocumentInput): string {
   const { vm, q, hub, repos, title, mainHtml, extras } = input;
   const initializing = isCollectorInitializing(vm.snapshot.collector);
@@ -277,7 +223,7 @@ export function renderShellDocument(input: ShellDocumentInput): string {
   const hilEnabled = Boolean(extras.hilEnabled);
   const footerMode = extras.liveConsole
     ? hilEnabled
-      ? "Local console (HIL enabled)"
+      ? "Local console (actions enabled)"
       : "Local console (read-only)"
     : "Read-only repository automation monitor";
   const build = extras.build;
@@ -286,6 +232,8 @@ export function renderShellDocument(input: ShellDocumentInput): string {
       ? ` <span class="badge badge-warn" title="Running ${esc(build.bootedCommit)}; checkout is at ${esc(build.headCommit)}">Update ready (${esc(build.bootedCommit)} -> ${esc(build.headCommit)})</span>`
       : ` <span class="meta-chip" title="Running commit ${esc(build.bootedCommit)} (started ${esc(build.startedAt)})">${esc(build.bootedCommit)}</span>`
     : "";
+  const inspectorHtml = renderInspectorSheet(vm, q);
+  const inspectorOpen = !inspectorHtml.includes(" hidden></aside>");
 
   return `<!doctype html>
 <html lang="en" data-theme="${esc(q.theme)}" data-accent="${esc(q.accent)}" data-signals="${esc(q.signals)}" data-density="${esc(q.density)}">
@@ -307,14 +255,17 @@ export function renderShellDocument(input: ShellDocumentInput): string {
   ${renderTopBar(vm, q, hub, repos, extras)}
   ${collectionBanner(vm, q, extras.csrfToken)}
   <div class="shell">
-    ${renderRail(vm, q)}
+    ${renderLeftRail(vm, q, extras)}
     <div class="main-wrap">
-      <main id="main" tabindex="-1">${mainHtml}</main>
+      <div class="workspace-split${inspectorOpen ? " inspector-open" : ""}">
+        <main id="main" tabindex="-1">${mainHtml}</main>
+        ${inspectorHtml}
+      </div>
       <footer class="shell-footer">
         <span class="flex-row">${footerMode}${buildBadge}</span>
         <div class="footer-links">
           <button type="button" class="btn btn-ghost btn-sm" data-open-shortcuts>${renderIcon("help", { size: 14 })} Shortcuts</button>
-          <a href="${target(q, "diagnostics", { tab: "sources" })}">Data sources</a>
+          <a href="${target(q, "health-waste", { tab: "sources" })}">Data sources</a>
           <a href="/report" data-no-spa>Static report</a>
           <a href="/api/state" data-no-spa>JSON API</a>
           <a href="/healthz" data-no-spa>Health</a>

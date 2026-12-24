@@ -11,10 +11,20 @@ type UiIconName =
   | "presets"
   | "arrow-right"
   | "arrow-up-right"
-  | "chevron-right";
+  | "chevron-right"
+  | "dots"
+  | "play"
+  | "tag"
+  | "radar"
+  | "sun"
+  | "copy"
+  | "filter"
+  | "refresh";
 
+/** Unified inline SVG icon identifiers (zero emoji). */
 export type IconName = HubId | UiIconName;
 
+/** Rendering options for inline SVG icons. */
 export interface IconOptions {
   readonly size?: number;
   readonly active?: boolean;
@@ -27,37 +37,22 @@ interface IconShape {
 }
 
 const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
-  overview: Object.freeze({
-    base: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.75"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.75"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.75"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.75"/>',
+  "needs-you": Object.freeze({
+    base: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3.5 14h5l1.5 2.5h4l1.5-2.5h5"/>',
     activeAccent:
-      '<rect x="3" y="3" width="7.5" height="7.5" rx="1.75" fill="currentColor" fill-opacity="0.18" stroke="none"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.75" fill="currentColor" fill-opacity="0.18" stroke="none"/>',
+      '<rect x="3" y="4" width="18" height="16" rx="2.5" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
   }),
-  pulls: Object.freeze({
-    base: '<circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/><path d="M6.5 9v10M13 6.5h2.5a2 2 0 0 1 2 2V15"/><path d="m14.5 4.5-2 2 2 2"/>',
+  incidents: Object.freeze({
+    base: '<path d="M12 3.2 21 19H3L12 3.2Z"/><path d="M12 9.5v4.5M12 16.6h.01"/>',
     activeAccent:
-      '<circle cx="6.5" cy="6.5" r="2.5" fill="currentColor" fill-opacity="0.2" stroke="none"/><circle cx="17.5" cy="17.5" r="2.5" fill="currentColor" fill-opacity="0.2" stroke="none"/>',
+      '<path d="M12 3.2 21 19H3L12 3.2Z" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
   }),
-  repositories: Object.freeze({
-    base: '<path d="M4.5 19V5a2.5 2.5 0 0 1 2.5-2.5H19.5v19H7a2.5 2.5 0 0 1 0-5h12.5"/>',
-    activeAccent:
-      '<rect x="4.5" y="2.5" width="15" height="14" rx="2" fill="currentColor" fill-opacity="0.15" stroke="none"/>',
-  }),
-  live: Object.freeze({
+  "health-waste": Object.freeze({
     base: '<path d="M2.5 12h4l2.75-7 5.5 14 2.75-7h4"/>',
     activeAccent:
-      '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.12" stroke="none"/>',
+      '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.14" stroke="none"/>',
   }),
-  delivery: Object.freeze({
-    base: '<path d="M3.5 3.5v17h17"/><path d="m7 14.5 3.5-3.5 3.5 2.5 5-6"/>',
-    activeAccent:
-      '<polygon points="7,14.5 10.5,11 14,13.5 19,7.5 19,20.5 7,20.5" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
-  }),
-  spend: Object.freeze({
-    base: '<path d="M12 3v18M16.5 7.5a3.5 3.5 0 0 0-3.5-2.5h-2a3 3 0 0 0 0 6h2a3 3 0 0 1 0 6h-2.5a3.5 3.5 0 0 1-3.5-2.5"/>',
-    activeAccent:
-      '<circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" stroke="none"/>',
-  }),
-  diagnostics: Object.freeze({
+  sessions: Object.freeze({
     base: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7.5 15 3.5-3-3.5-3M13 15h3.5"/>',
     activeAccent:
       '<rect x="3" y="4" width="18" height="16" rx="2.5" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
@@ -98,14 +93,40 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
   "chevron-right": Object.freeze({
     base: '<path d="m9.5 6 6 6-6 6"/>',
   }),
+  dots: Object.freeze({
+    base: '<circle cx="5.5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
+  }),
+  play: Object.freeze({
+    base: '<path d="M7 4.8 19 12 7 19.2V4.8Z"/>',
+  }),
+  tag: Object.freeze({
+    base: '<path d="M4 12.4V5.5A1.5 1.5 0 0 1 5.5 4h6.9l7.6 7.6a1.5 1.5 0 0 1 0 2.1l-6.3 6.3a1.5 1.5 0 0 1-2.1 0L4 12.4Z"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/>',
+  }),
+  radar: Object.freeze({
+    base: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 12 17.5 6.5"/>',
+  }),
+  sun: Object.freeze({
+    base: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/>',
+  }),
+  copy: Object.freeze({
+    base: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
+  }),
+  filter: Object.freeze({
+    base: '<path d="M3.5 5h17l-6.2 7.2v5.8l-4.6 1.8v-7.6L3.5 5Z"/>',
+  }),
+  refresh: Object.freeze({
+    base: '<path d="M19.5 12a7.5 7.5 0 1 1-2.1-5.2M19.5 4.2v4.2h-4.2"/>',
+  }),
 });
 
+/** Return the inner SVG elements for a named console icon. */
 export function getIconInnerSvg(name: IconName, active = false): string {
   const shape = ICON_SHAPES[name];
   if (active && shape.activeAccent) return `${shape.activeAccent}${shape.base}`;
   return shape.base;
 }
 
+/** Render an accessible decorative inline SVG icon. */
 export function renderIcon(name: IconName, options: IconOptions = {}): string {
   const rawSize = options.size ?? 16;
   const size = Number.isFinite(rawSize) && rawSize > 0 ? Math.round(rawSize) : 16;

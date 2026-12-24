@@ -91,27 +91,19 @@ function details(row: Row): string {
 }
 
 function buildRowExpandHref(q: Query, row: Row, open: boolean): string {
-  if (q.hub === "overview") {
-    return `${target(q, q.repo ? "pulls" : "repositories", { open: row.id })}#${safeAnchorId(row.id)}`;
-  }
   return `${url(q, { open: open ? "" : row.id })}${open ? "" : `#${safeAnchorId(row.id)}`}`;
 }
 
 function renderFirstCell(
-  isOverview: boolean,
   expandHref: string,
   cell: Value | BadgeCell | RawCell,
   open: boolean,
 ): string {
-  if (isOverview) {
-    return `<th scope="row"><a href="${expandHref}">${show(cell)} <span class="glyph-chevron" aria-hidden="true">›</span></a></th>`;
-  }
   return `<th scope="row"><a href="${expandHref}" aria-expanded="${open}"><span aria-hidden="true">${open ? "▾" : "▸"}</span> ${show(cell)}</a></th>`;
 }
 
 function rowHtml(q: Query, row: Row, columns: readonly ColumnSpec[]): string {
   const open = Boolean(q.open) && q.open === row.id;
-  const isOverview = q.hub === "overview";
   const expandHref = buildRowExpandHref(q, row, open);
   const prAttrs = row.prCommandItem
     ? ` data-pr-item data-pr-label="${esc(row.prCommandItem.label)}" data-pr-href="${esc(row.prCommandItem.href)}"`
@@ -119,7 +111,7 @@ function rowHtml(q: Query, row: Row, columns: readonly ColumnSpec[]): string {
   const cells = row.cells
     .map((cell, i) => {
       const spec = columns[i] ?? "";
-      if (i === 0) return renderFirstCell(isOverview, expandHref, cell, open);
+      if (i === 0) return renderFirstCell(expandHref, cell, open);
       return `<td${columnClass(spec)} data-label="${esc(columnLabel(spec))}">${show(cell)}</td>`;
     })
     .join("");
@@ -129,7 +121,7 @@ function rowHtml(q: Query, row: Row, columns: readonly ColumnSpec[]): string {
   return `<tr${open ? ' class="chosen"' : ""} data-row-expand-href="${expandHref}"${prAttrs}>${cells}</tr>${detailRow}`;
 }
 
-export function table(q: Query, list: Listing, rows: readonly Row[]): string {
+function table(q: Query, list: Listing, rows: readonly Row[]): string {
   const caption = list.title ?? HUB_LABELS[q.hub];
   const slug = listingSlug(q, list);
   const headers = list.columns.map(renderColumnHeader).join("");

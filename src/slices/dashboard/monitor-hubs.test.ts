@@ -90,31 +90,41 @@ function buildHealthyViewModel() {
   );
 }
 
-test("HUB_REGISTRY exposes all 7 hubs and resolveHubRoute maps all 18 legacy ?view= aliases cleanly", () => {
+test("HUB_REGISTRY exposes all 4 operator views and resolveHubRoute maps all legacy ?view= aliases cleanly", () => {
   assert.deepEqual(
     HUB_REGISTRY.map((h) => h.id),
-    ["overview", "pulls", "repositories", "delivery", "spend", "live", "diagnostics"],
+    ["needs-you", "incidents", "health-waste", "sessions"],
   );
 
   const legacyCases: readonly [string, string, string][] = [
-    ["overview", "overview", ""],
-    ["pulls", "pulls", "pulls"],
-    ["alerts", "pulls", "alerts"],
-    ["slow", "pulls", "slow"],
-    ["main", "pulls", "main"],
-    ["repositories", "repositories", "repositories"],
-    ["configuration", "repositories", "configuration"],
-    ["targets", "delivery", "targets"],
-    ["activity", "delivery", "activity"],
-    ["metrics", "delivery", "metrics"],
-    ["workflows", "spend", "workflows"],
-    ["limits", "spend", "limits"],
-    ["models", "spend", "models"],
-    ["credentials", "spend", "credentials"],
-    ["collection", "diagnostics", "collection"],
-    ["traces", "diagnostics", "traces"],
-    ["worktrees", "diagnostics", "worktrees"],
-    ["sources", "diagnostics", "sources"],
+    ["overview", "needs-you", ""],
+    ["needs-you", "needs-you", ""],
+    ["incidents", "incidents", "active"],
+    ["bottlenecks", "incidents", "active"],
+    ["pulls", "incidents", "pulls"],
+    ["alerts", "incidents", "alerts"],
+    ["slow", "incidents", "slow"],
+    ["main", "incidents", "main"],
+    ["repositories", "health-waste", "matrix"],
+    ["configuration", "health-waste", "configuration"],
+    ["delivery", "health-waste", "targets"],
+    ["targets", "health-waste", "targets"],
+    ["activity", "health-waste", "activity"],
+    ["metrics", "health-waste", "metrics"],
+    ["devex", "health-waste", "devex"],
+    ["spend", "health-waste", "workflows"],
+    ["workflows", "health-waste", "workflows"],
+    ["limits", "health-waste", "limits"],
+    ["models", "health-waste", "models"],
+    ["credentials", "health-waste", "credentials"],
+    ["diagnostics", "health-waste", "collection"],
+    ["collection", "health-waste", "collection"],
+    ["trace", "health-waste", "traces"],
+    ["traces", "health-waste", "traces"],
+    ["worktrees", "health-waste", "worktrees"],
+    ["sources", "health-waste", "sources"],
+    ["sessions", "sessions", "workspace"],
+    ["live", "sessions", "live"],
   ];
 
   for (const [legacy, expectedHub, expectedTab] of legacyCases) {
@@ -124,7 +134,7 @@ test("HUB_REGISTRY exposes all 7 hubs and resolveHubRoute maps all 18 legacy ?vi
   }
 });
 
-test("renderMonitor renders all 7 hubs with proper landmarks, client hooks, and verify-live contracts", () => {
+test("renderMonitor renders all 4 hubs with proper landmarks, client hooks, pure operator copy, and verify-live contracts", () => {
   const vm = buildHealthyViewModel();
 
   for (const hub of HUB_REGISTRY) {
@@ -138,11 +148,13 @@ test("renderMonitor renders all 7 hubs with proper landmarks, client hooks, and 
     assert.match(html, /<main id="main" tabindex="-1">/u, hub.id);
     assert.match(
       html,
-      /<\/main>\s*<footer class="shell-footer">/u,
+      /<\/main>\s*<aside id="item-inspector-sheet"[\s\S]*?<\/aside>\s*<\/div>\s*<footer class="shell-footer">/u,
       `${hub.id} footer outside main`,
     );
-    assert.match(html, /Local console \(HIL enabled\)/u, hub.id);
+    assert.match(html, /Local console \(actions enabled\)/u, hub.id);
     assert.match(html, /data-hil-enabled="true"/u, hub.id);
+    assert.match(html, /id="system-status-trigger"/u, hub.id);
+    assert.match(html, /id="rail-theme-toggle"/u, hub.id);
     assert.match(html, /id="run-inspector-drawer"/u, hub.id);
     assert.match(html, /id="cmdk-dialog"/u, hub.id);
     assert.match(html, /id="hil-confirm-dialog"/u, hub.id);
@@ -152,6 +164,12 @@ test("renderMonitor renders all 7 hubs with proper landmarks, client hooks, and 
     assert.doesNotMatch(html, /\bundefined\b/u, hub.id);
     assert.doesNotMatch(html, /\u2014/u, hub.id);
     assert.doesNotMatch(html, /\bstyle=/iu, `${hub.id} must have zero inline style attributes`);
+    assert.doesNotMatch(html, /Open in Browser Session/iu, `${hub.id} banned phrase`);
+    assert.doesNotMatch(
+      html,
+      /\b(?:5-Pillar|Event Bus|L[0-3]|Tier [1-3]|HIL enabled)\b/u,
+      `${hub.id} banned jargon`,
+    );
     const firstH1 = html.indexOf("<h1");
     assert.ok(firstH1 > 0, `${hub.id} missing h1`);
     assert.doesNotMatch(
@@ -164,7 +182,7 @@ test("renderMonitor renders all 7 hubs with proper landmarks, client hooks, and 
     assert.doesNotMatch(navMatch[0], /<h2\b/u, `${hub.id} nav must not contain h2 before h1`);
   }
 
-  for (const view of ["overview", "delivery"] as const) {
+  for (const view of ["needs-you", "overview", "delivery"] as const) {
     const html = renderMonitor(vm, new URLSearchParams(`view=${view}`));
     assert.match(html, /data-section="dod-scorecard"/u, view);
     assert.match(html, /Pending: 0/u, view);
@@ -193,10 +211,10 @@ test("renderMonitorFragment and standalone /report expose accessible landmarks a
     liveConsole: true,
     hilEnabled: true,
   });
-  assert.equal(frag.hub, "pulls");
+  assert.equal(frag.hub, "incidents");
   assert.equal(frag.repo, "acme/alpha");
-  assert.match(frag.title, /PRs & Checks \(alpha\)/u);
-  assert.match(frag.html, /<title>PRs &amp; Checks \(alpha\)/u);
+  assert.match(frag.title, /Incidents \(alpha\)/u);
+  assert.match(frag.html, /<title>Incidents \(alpha\)/u);
   assert.match(frag.html, /<main id="main" tabindex="-1">/u);
   assert.match(frag.html, /https:\/\/github\.com\/acme\/alpha\/pull\/42/u);
   assert.match(frag.html, /data-hil-prefill/u);
@@ -240,11 +258,14 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   });
   assert.match(pullsHtml, /class="btn btn-secondary btn-sm action-slot-item" data-hil-prefill/u);
   assert.match(pullsHtml, /class="btn btn-secondary btn-sm" data-save-preset/u);
-  assert.match(pullsHtml, /data-pr-href="\/\?view=pulls&amp;open=acme%2Falpha%2342"/u);
+  assert.match(
+    pullsHtml,
+    /data-pr-href="\/\?view=incidents&amp;tab=pulls&amp;open=acme%2Falpha%2342"/u,
+  );
   assert.doesNotMatch(pullsHtml, /&amp;amp;/u);
   assert.doesNotMatch(pullsHtml, /id="results"/u);
   assert.ok(
-    pullsHtml.indexOf("<h1>PRs &amp; Checks</h1>") < pullsHtml.indexOf("Quick filters:"),
+    pullsHtml.indexOf("<h1>Incidents</h1>") < pullsHtml.indexOf("Quick filters:"),
     "Quick filters must render below h1",
   );
 
@@ -253,7 +274,7 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   });
   assert.match(
     scopedPullsHtml,
-    /data-pr-href="\/\?view=pulls&amp;repo=acme%2Falpha&amp;open=acme%2Falpha%2342"/u,
+    /data-pr-href="\/\?view=incidents&amp;tab=pulls&amp;repo=acme%2Falpha&amp;open=acme%2Falpha%2342"/u,
   );
   assert.doesNotMatch(scopedPullsHtml, /&amp;amp;/u);
 
@@ -300,7 +321,7 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
 
 test("PR 35 review regressions: prototype-safe query resolution, historyLimits visibility, and /report served vs static controls", () => {
   for (const dangerous of ["__proto__", "constructor", "toString", "valueOf", "hasOwnProperty"]) {
-    assert.deepEqual(resolveHubRoute(dangerous, "x"), { hub: "overview", tab: "" });
+    assert.deepEqual(resolveHubRoute(dangerous, "x"), { hub: "needs-you", tab: "" });
   }
   const vm = buildHealthyViewModel();
   const protoHtml = renderMonitor(
@@ -520,23 +541,19 @@ test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, 
   assert.match(stripAlpha, /Failed 0/u);
   assert.match(stripAlpha, /Skipped 1/u);
 
-  const overviewHtml = renderMonitor(vmNoRuns, new URLSearchParams("view=overview"));
-  assert.match(overviewHtml, /aria-label="Blocked vs open PRs"/u);
-  assert.match(overviewHtml, /aria-label="Repositories with ready issues"/u);
-  assert.doesNotMatch(overviewHtml, /aria-label="Alert severity"/u);
-  assert.doesNotMatch(overviewHtml, /aria-label="Lead-time trend/u);
-  assert.match(overviewHtml, /href="\/\?view=delivery#dod-e2e-lead-time"/u);
+  const overviewHtml = renderMonitor(vmNoRuns, new URLSearchParams("view=needs-you"));
+  assert.match(overviewHtml, /href="\/\?view=health-waste&amp;tab=targets#dod-e2e-lead-time"/u);
   assert.doesNotMatch(overviewHtml, /open=e2e-lead-time/u);
 
   const targetsHtml = renderMonitor(vmNoRuns, new URLSearchParams("view=delivery&tab=targets"));
   assert.match(targetsHtml, /id="dod-e2e-lead-time"/u);
 
-  assert.deepEqual(resolveHubRoute("repos"), { hub: "repositories", tab: "repositories" });
-  assert.deepEqual(resolveHubRoute("prs"), { hub: "pulls", tab: "pulls" });
-  assert.deepEqual(resolveHubRoute("config"), { hub: "repositories", tab: "configuration" });
-  assert.deepEqual(resolveHubRoute("checks"), { hub: "pulls", tab: "slow" });
-  assert.deepEqual(resolveHubRoute("hil"), { hub: "live", tab: "stream" });
-  assert.deepEqual(resolveHubRoute("health"), { hub: "diagnostics", tab: "collection" });
+  assert.deepEqual(resolveHubRoute("repos"), { hub: "health-waste", tab: "matrix" });
+  assert.deepEqual(resolveHubRoute("prs"), { hub: "incidents", tab: "pulls" });
+  assert.deepEqual(resolveHubRoute("config"), { hub: "health-waste", tab: "configuration" });
+  assert.deepEqual(resolveHubRoute("checks"), { hub: "incidents", tab: "slow" });
+  assert.deepEqual(resolveHubRoute("hil"), { hub: "sessions", tab: "live" });
+  assert.deepEqual(resolveHubRoute("health"), { hub: "health-waste", tab: "collection" });
 });
 
 test("Diagnostics hub renders Harness problems section for empty and populated bottleneck reports", () => {
@@ -574,7 +591,7 @@ test("Diagnostics hub renders Harness problems section for empty and populated b
 
   const alertsHtml = renderMonitor(vmWithProblems, new URLSearchParams("view=pulls&tab=alerts"));
   assert.match(alertsHtml, /Harness problems/u);
-  assert.match(alertsHtml, /view=diagnostics/u);
+  assert.match(alertsHtml, /view=health-waste/u);
 });
 
 test("Diagnostics hub preserves per-repository harness-problem aggregates when fleet exceeds 50 affected runs", () => {

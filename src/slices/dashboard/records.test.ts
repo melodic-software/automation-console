@@ -7,13 +7,15 @@ import { filterRows } from "./records.ts";
 
 function makeBaseQuery(q: string) {
   return {
-    hub: "pulls" as const,
+    hub: "incidents" as const,
     tab: "slow",
     view: "slow",
     repo: "",
     q,
     filter: "",
     group: "",
+    sort: "",
+    layout: "grid" as const,
     open: "",
     page: "1",
     size: "24",
@@ -88,12 +90,12 @@ test("overview shows all 7 active repos (no slice(0,5)), taxonomy maps live work
     { generatedAt: observedAt },
   );
 
-  const overviewHtml = renderMonitor(vm, new URLSearchParams("view=overview"));
+  const healthHtml = renderMonitor(vm, new URLSearchParams("view=health-waste"));
   for (let i = 1; i <= 7; i += 1) {
-    assert.match(overviewHtml, new RegExp(`repo-${i}`, "u"), `expected repo-${i} in overview`);
+    assert.match(healthHtml, new RegExp(`repo-${i}`, "u"), `expected repo-${i} in health-waste`);
   }
   assert.doesNotMatch(
-    overviewHtml,
+    healthHtml,
     /filter=Incomplete/u,
     "Inspect collection must not hide History rows",
   );
@@ -103,7 +105,7 @@ test("overview shows all 7 active repos (no slice(0,5)), taxonomy maps live work
     new URLSearchParams("view=repositories&open=acme/repo-1"),
   );
   assert.doesNotMatch(repoDetailHtml, /Unknown · open PRs include drafts/u);
-  assert.match(repoDetailHtml, /2 active \/ 6 available/u);
+  assert.match(repoDetailHtml, /2 of 8 slots used/u);
 
   const metricsHtml = renderMonitor(
     vm,

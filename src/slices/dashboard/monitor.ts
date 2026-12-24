@@ -1,5 +1,6 @@
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { shortName, sortedRepositoryNames } from "./evidence.ts";
+import { renderInspectorSheet } from "./inspector-sheet.ts";
 import { parseQuery, type Query, target } from "./query.ts";
 import { findHubDefinition } from "./registries.ts";
 import type { RenderExtras } from "./registry-types.ts";
@@ -53,9 +54,9 @@ function buildIncompleteWarning(vm: Model, q: Query): string {
       .map((r) => esc(shortName(vm, r)))
       .join(", ");
     const reason = esc(summarizePartialReasons(partial));
-    return `<p class="warning warning-partial">Partial data · ${names}${extra} (${reason}). <a href="${target(q, "diagnostics", { tab: "collection" })}">Inspect collection</a></p>`;
+    return `<p class="warning warning-partial">Partial data · ${names}${extra} (${reason}). <a href="${target(q, "health-waste", { tab: "collection" })}">Inspect collection</a></p>`;
   }
-  return `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${extra}. Counts may be partial or stale. <a href="${target(q, "diagnostics", { tab: "collection" })}">Inspect collection</a></p>`;
+  return `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${extra}. Counts may be partial or stale. <a href="${target(q, "health-waste", { tab: "collection" })}">Inspect collection</a></p>`;
 }
 
 function renderMainContent(
@@ -88,7 +89,8 @@ export function renderMonitorFragment(
   const q = parseQuery(params, vm.theme);
   const repos = sortedRepositoryNames(vm);
   const { hub, title, mainHtml } = renderMainContent(vm, q, repos, extras);
-  const html = `<!doctype html><html lang="en"><head><title>${esc(title)}</title></head><body><main id="main" tabindex="-1">${mainHtml}</main></body></html>`;
+  const inspectorHtml = renderInspectorSheet(vm, q);
+  const html = `<!doctype html><html lang="en"><head><title>${esc(title)}</title></head><body><main id="main" tabindex="-1">${mainHtml}</main>${inspectorHtml}</body></html>`;
   return Object.freeze({ html, title, hub: hub.id, repo: q.repo });
 }
 

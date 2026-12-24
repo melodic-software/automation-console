@@ -6,7 +6,7 @@ const PREF_VALUES = Object.freeze({
   accent: new Set(["emerald", "cyan", "violet", "amber", "slate"]),
   signals: new Set(["semantic", "monochrome"]),
   density: new Set(["compact", "comfortable", "spacious"]),
-  size: new Set(["12", "24", "50", "100"]),
+  size: new Set(["10", "12", "15", "24", "25", "50", "100"]),
 });
 
 const DEFAULT_PREFS = Object.freeze({
@@ -49,7 +49,7 @@ function resolveCurrentHub() {
   const activeLink = document.querySelector('#topics a[aria-current="page"]');
   const fromNav = activeLink?.getAttribute("data-hub");
   if (fromNav) return fromNav;
-  return new URLSearchParams(window.location.search).get("view") ?? "overview";
+  return new URLSearchParams(window.location.search).get("view") ?? "needs-you";
 }
 
 function normalizePresets(raw) {
@@ -123,6 +123,13 @@ function syncControls(prefs) {
       el.setAttribute("aria-pressed", String(active));
       el.classList.toggle("is-active", active);
     }
+  }
+  const railLabel =
+    typeof document.getElementById === "function"
+      ? document.getElementById("rail-theme-label")
+      : null;
+  if (railLabel) {
+    railLabel.textContent = prefs.theme === "light" ? "Obsidian theme" : "Daylight theme";
   }
 }
 

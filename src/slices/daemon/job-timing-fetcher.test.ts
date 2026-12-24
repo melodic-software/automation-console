@@ -371,7 +371,7 @@ test("mapWorkflowRunsToEvents falls back to run htmlUrl when job.url is empty an
     { generatedAt: observedAt },
   );
   const fleetHtml = renderMonitor(vm, new URLSearchParams("view=overview"));
-  assert.match(fleetHtml, /No open pull requests, ready issues, or blocked items\./u);
+  assert.match(fleetHtml, /Nothing waiting on you right now\./u);
   const repoHtml = renderMonitor(vm, new URLSearchParams("view=overview&repo=acme/idle"));
-  assert.match(repoHtml, /No open pull requests\./u);
+  assert.match(repoHtml, /Nothing waiting on you right now\./u);
 });
