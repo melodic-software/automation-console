@@ -1,3 +1,4 @@
+import { initAdHocModal } from "./ad-hoc-modal.js";
 import { initCommandPalette } from "./command-palette.js";
 import { initEntityInspector } from "./entity-inspector.js";
 import { getSessionCsrfToken, initHil, loadSession, prefillHil, syncHilRepoScope } from "./hil.js";
@@ -13,6 +14,7 @@ import {
   syncSystemStatusFromDoc,
   updatePref,
 } from "./prefs.js";
+import { initRunTracker } from "./run-tracker.js";
 import { initShortcuts } from "./shortcuts.js";
 import { hydrateSparklines, initSparklineTooltips } from "./sparkline-tooltip.js";
 
@@ -328,10 +330,11 @@ function syncInspectorOnSwap(mainEl, parsedDoc, navCtx) {
     const adopted = document.adoptNode(nextSheet);
     curSheet.replaceWith(adopted);
     split?.classList.toggle("inspector-open", !adopted.hidden);
+    if (adopted.hidden) split?.classList.remove("focus-expanded");
     focusAfterInspectorSwap(mainEl, adopted, navCtx);
   } else if (curSheet instanceof HTMLElement) {
     curSheet.hidden = true;
-    split?.classList.remove("inspector-open");
+    split?.classList.remove("inspector-open", "focus-expanded");
   }
 }
 
@@ -379,7 +382,9 @@ export function bootConsole() {
   );
 
   initInspector({ showToast });
-  initEntityInspector();
+  initEntityInspector({ showToast });
+  initAdHocModal({ showToast });
+  initRunTracker({ showToast });
   initHil({ getActiveRepoScope, showToast });
   initLiveSse({ getActiveRepoScope, prefillHil, formatTimes: formatRelativeTimes });
   initCommandPalette({ navigateTo, updatePref });

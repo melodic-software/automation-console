@@ -92,7 +92,7 @@ function buildTraceSpanRow(
       Recorded: s.recordedAt,
       Elapsed: duration(s.durationMs),
     },
-    links: `<a class="action-link" href="${target(q, "health-waste", { tab: "traces", q: trace.traceId })}">Same trace</a>`,
+    links: `<a class="action-link" href="${target(q, "system", { tab: "traces", q: trace.traceId })}">Same trace</a>`,
   };
 }
 

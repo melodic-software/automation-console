@@ -68,9 +68,9 @@ function buildIncompleteWarning(vm: Model, q: Query): string {
       .map((r) => esc(shortName(vm, r)))
       .join(", ");
     const reason = esc(summarizePartialReasons(partial, inReserve));
-    return `<p class="warning warning-partial">Partial data · ${names}${extra} (${reason}). <a href="${target(q, "health-waste", { tab: "collection" })}">Inspect collection</a></p>`;
+    return `<p class="warning warning-partial">Partial data · ${names}${extra} (${reason}). <a href="${target(q, "system", { tab: "collection" })}">Inspect collection</a></p>`;
   }
-  return `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${extra}. Counts may be partial or stale. <a href="${target(q, "health-waste", { tab: "collection" })}">Inspect collection</a></p>`;
+  return `<p class="warning">Incomplete data · ${incompleteRepos.slice(0, 2).map(esc).join(", ")}${extra}. Counts may be partial or stale. <a href="${target(q, "system", { tab: "collection" })}">Inspect collection</a></p>`;
 }
 
 function renderMainContent(

@@ -52,9 +52,9 @@ import { renderNeedsYouView } from "./view-needs-you.ts";
 test("icons.ts renders normalized 24x24 keyline SVGs with active accents and zero inline styles", () => {
   const allIcons: readonly IconName[] = [
     "needs-you",
-    "incidents",
-    "health-waste",
     "sessions",
+    "runs",
+    "system",
     "menu",
     "close",
     "search",
@@ -73,6 +73,10 @@ test("icons.ts renders normalized 24x24 keyline SVGs with active accents and zer
     "copy",
     "filter",
     "refresh",
+    "sparkles",
+    "video",
+    "lock",
+    "expand",
   ];
   for (const name of allIcons) {
     const svg = renderIcon(name, { size: 18, active: true, className: "nav-icon" });
@@ -98,8 +102,8 @@ test("ui-primitives.ts renders WAI-ARIA sub-tabs, badges, native switches, secti
     assert.equal(hub.iconSvgPath, getIconInnerSvg(hub.id));
   }
 
-  const q = parseQuery(new URLSearchParams("view=pulls&tab=alerts"));
-  const tabsHtml = renderSubTabs("incidents", "alerts", q, { pulls: 12, alerts: 3 });
+  const q = parseQuery(new URLSearchParams("view=system&tab=matrix"));
+  const tabsHtml = renderSubTabs("system", "matrix", q, { incidents: 12, matrix: 3 });
   assert.match(tabsHtml, /^<nav class="tabs" aria-label="Section views">/u);
   assert.match(tabsHtml, /aria-current="page"/u);
   assert.match(tabsHtml, /<span class="tab-count">12<\/span>/u);

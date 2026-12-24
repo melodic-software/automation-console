@@ -63,7 +63,6 @@ function buildRichFourViewModel() {
             labels: [{ name: "area: security" }],
             humanGateLabels: ["area: security"],
             workStatus: "needs-human",
-            dossierBranch: "dossier/issue-55",
             handoffCheckpoint: {
               version: "v1",
               kind: "design-approval",
@@ -233,7 +232,7 @@ test("Incidents blast-radius filter, Health & Waste matrix cells, Sessions mount
   assert.match(allIncidentsHtml, /Merge conflict/u);
   assert.match(allIncidentsHtml, /Dirty worktree/u);
   assert.match(allIncidentsHtml, /5 unchecked local worktrees/u);
-  assert.match(allIncidentsHtml, /Orphaned dossier/u);
+  assert.doesNotMatch(allIncidentsHtml, /Orphaned dossier/u);
 
   const healthHtml = renderMonitor(vm, new URLSearchParams("view=health-waste"));
   assert.match(healthHtml, /class="num wip-over"/u);
@@ -349,11 +348,11 @@ test("Security and functional regressions: sort prototype keys, data-menu-href e
   assert.equal(parseQuery(new URLSearchParams("view=health-waste&sort=constructor")).sort, "");
   const protoHtml = renderMonitor(vm, new URLSearchParams("view=health-waste&sort=__proto__"));
   const ctorHtml = renderMonitor(vm, new URLSearchParams("view=health-waste&sort=constructor"));
-  assert.match(protoHtml, /Health &amp; Waste/u);
-  assert.match(ctorHtml, /Health &amp; Waste/u);
+  assert.match(protoHtml, /System/u);
+  assert.match(ctorHtml, /System/u);
 
   const incidentsHtml = renderMonitor(vm, new URLSearchParams("view=incidents"));
-  assert.match(incidentsHtml, /data-menu-href="\/\?view=incidents&amp;open=/u);
+  assert.match(incidentsHtml, /data-menu-href="\/\?view=system&amp;open=/u);
   assert.doesNotMatch(incidentsHtml, /data-menu-href="[^"]*&amp;amp;/u);
 
   const blindSpotVm = buildDashboardViewModel(

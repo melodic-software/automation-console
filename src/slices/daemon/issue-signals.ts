@@ -1,4 +1,3 @@
-import { normalizeWorkStatus } from "../../shared/dossier-lifecycle.ts";
 import { errorMessage } from "../../shared/guards.ts";
 import {
   projectWorkStatusIssueSignal,
@@ -7,6 +6,7 @@ import {
 } from "../../shared/needs-you-extractors.ts";
 import type { WorkStatusIssueSignal } from "../../shared/needs-you-signals.ts";
 import type { CoverageGap, RepoOwnerType, UnattendedMergeDemotion } from "../../shared/types.ts";
+import { normalizeWorkStatus } from "../../shared/work-lifecycle.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import {
   extractUnattendedMergeDemotion,

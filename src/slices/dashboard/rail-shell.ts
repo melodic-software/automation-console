@@ -122,7 +122,7 @@ export function renderSystemStatusPopover(vm: Model, q: Query, extras: RenderExt
     <div class="pop-divider"></div>
     <div class="between">
       <small>Cycle #${vm.snapshot.collector?.cycleCount ?? 0}</small>
-      <a class="btn btn-ghost btn-sm" href="${target(q, "health-waste", { tab: "collection" })}">Collection diagnostics <span class="glyph-arrow" aria-hidden="true">→</span></a>
+      <a class="btn btn-ghost btn-sm" href="${target(q, "system", { tab: "collection" })}">Collection diagnostics <span class="glyph-arrow" aria-hidden="true">→</span></a>
     </div>
   </div>`;
 }
@@ -132,24 +132,35 @@ function renderNavBadge(hubId: HubId, vm: Model, q: Query): string {
     const count = countNeedsYouActionable(vm, q.repo);
     return count > 0 ? `<span class="nav-count warn">${count}</span>` : "";
   }
-  if (hubId === "incidents") {
-    const count = countActiveIncidents(vm, q.repo);
-    return count > 0 ? `<span class="nav-count danger">${count}</span>` : "";
+  if (hubId === "sessions") {
+    return '<span id="nav-count-sessions" class="nav-count accent" hidden>0</span>';
   }
-  if (hubId === "health-waste") {
-    return hasRedMain(vm, q) ? '<span class="nav-dot danger" aria-hidden="true"></span>' : "";
+  if (hubId === "runs") {
+    return '<span id="nav-count-runs" class="nav-count info" hidden>0</span>';
   }
-  return '<span id="nav-count-sessions" class="nav-count accent" hidden>0</span>';
+  const incCount = countActiveIncidents(vm, q.repo);
+  if (incCount > 0) return `<span class="nav-count danger">${incCount}</span>`;
+  return hasRedMain(vm, q) ? '<span class="nav-dot danger" aria-hidden="true"></span>' : "";
 }
 
 export function renderLeftRail(vm: Model, q: Query, extras: RenderExtras): string {
   const health = computeSystemHealth(vm, extras.nowMs);
-  const navItems = HUB_REGISTRY.map((hub) => {
-    const isCurrent = hub.id === q.hub;
-    const current = isCurrent ? ' aria-current="page"' : "";
-    const indicator = renderNavBadge(hub.id, vm, q);
-    return `<li><a class="rail-link" href="${target(q, hub.id)}" data-hub="${hub.id}" data-hub-label="${esc(hub.label)}"${current}>${renderIcon(hub.id, { size: 16, active: isCurrent })}<span class="rail-link-label">${esc(hub.label)}</span>${indicator}</a></li>`;
-  }).join("");
+  const activeIncidents = countActiveIncidents(vm, q.repo);
+  const systemAlert = activeIncidents > 0 || hasRedMain(vm, q) || health.tone !== "ok";
+  const primaryHubs = HUB_REGISTRY.filter((h) => h.group === "primary");
+  const systemHub = HUB_REGISTRY.find((h) => h.id === "system");
+  const navItems = primaryHubs
+    .map((hub) => {
+      const isCurrent = hub.id === q.hub;
+      const current = isCurrent ? ' aria-current="page"' : "";
+      const indicator = renderNavBadge(hub.id, vm, q);
+      return `<li><a class="rail-link" href="${target(q, hub.id)}" data-hub="${hub.id}" data-hub-label="${esc(hub.label)}"${current}>${renderIcon(hub.id, { size: 16, active: isCurrent })}<span class="rail-link-label">${esc(hub.label)}</span>${indicator}</a></li>`;
+    })
+    .join("");
+  const systemCurrent = q.hub === "system";
+  const systemLinkHtml = systemHub
+    ? `<div class="rail-system"><a class="rail-link rail-system-btn" href="${target(q, "system")}" data-hub="system" data-hub-label="${esc(systemHub.label)}" data-system-alert="${systemAlert ? "true" : "false"}"${systemCurrent ? ' aria-current="page"' : ""}>${renderIcon("system", { size: 16, active: systemCurrent })}<span class="rail-link-label">${esc(systemHub.label)}</span>${renderNavBadge("system", vm, q)}</a></div>`
+    : "";
 
   const nextThemeLabel = q.theme === "light" ? "Obsidian theme" : "Daylight theme";
   const repoSummary = `${vm.snapshot.status.repositories.length} repos · ${vm.snapshot.status.summary.totalPrs} open PRs`;
@@ -166,6 +177,7 @@ export function renderLeftRail(vm: Model, q: Query, extras: RenderExtras): strin
       <ul class="rail-list">${navItems}</ul>
     </div>
     <div class="rail-footer">
+      ${systemLinkHtml}
       <button type="button" id="system-status-trigger" class="footer-btn" data-popover-trigger="system-status-popover" data-base-tone="${health.tone}"${completedAttr} aria-expanded="false" aria-controls="system-status-popover" aria-label="${esc(health.label)}">
         <span class="footer-btn-left">
           <span class="footer-icon-slot" aria-hidden="true"><span class="nav-dot ${health.tone}"></span></span>

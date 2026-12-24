@@ -51,17 +51,17 @@ function buildAlertLinks(q: Query, a: BottleneckFinding, repo: string): string {
   if (repo) parts.push(focusLink(q, repo));
   if (pr && repo) {
     parts.push(
-      `<a href="${target(q, "incidents", { tab: "pulls", repo, open: `${repo}#${pr}` })}">Inspect PR</a>`,
+      `<a href="${target(q, "system", { tab: "pulls", repo, open: `${repo}#${pr}` })}">Inspect PR</a>`,
     );
   }
   if (a.id === "kpi-max-turns") {
-    parts.push(`<a href="${target(q, "health-waste", { tab: "limits" })}">Turn limit costs</a>`);
+    parts.push(`<a href="${target(q, "system", { tab: "limits" })}">Turn limit costs</a>`);
   }
   if (a.category === "perf-budget") {
-    parts.push(`<a href="${target(q, "incidents", { tab: "slow" })}">Slow checks</a>`);
+    parts.push(`<a href="${target(q, "system", { tab: "slow" })}">Slow checks</a>`);
   }
   if (a.category === "harness-problems") {
-    parts.push(`<a href="${target(q, "health-waste", { tab: "collection" })}">Diagnostics</a>`);
+    parts.push(`<a href="${target(q, "system", { tab: "collection" })}">Diagnostics</a>`);
   }
   return parts.join("");
 }
@@ -243,7 +243,7 @@ function buildPrLinks(
     ? `<a href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub <span class="glyph-arrow" aria-hidden="true">↗</span></a>`
     : "";
   const alert = primaryAlert
-    ? `<a href="${target(q, "incidents", { tab: "alerts", repo, open: primaryAlert.id })}">PR alert</a>`
+    ? `<a href="${target(q, "system", { tab: "alerts", repo, open: primaryAlert.id })}">PR alert</a>`
     : "";
   return focusLink(q, repo) + gh + alert;
 }
@@ -284,7 +284,7 @@ function buildPrRow(input: PrRowInput): { readonly rank: number; readonly row: R
       group: q.repo ? (primaryAlert?.severity ?? "None") : repoShort,
       prCommandItem: {
         label: `${repoShort} ${prLabel}`,
-        href: rawTarget(q, "incidents", { tab: "pulls", open: key }),
+        href: rawTarget(q, "system", { tab: "pulls", open: key }),
       },
       cells: [
         prLabel,

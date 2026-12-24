@@ -19,7 +19,11 @@ type UiIconName =
   | "sun"
   | "copy"
   | "filter"
-  | "refresh";
+  | "refresh"
+  | "sparkles"
+  | "video"
+  | "lock"
+  | "expand";
 
 export type IconName = HubId | UiIconName;
 
@@ -40,20 +44,20 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
     activeAccent:
       '<rect x="3" y="4" width="18" height="16" rx="2.5" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
   }),
-  incidents: Object.freeze({
-    base: '<path d="M12 3.2 21 19H3L12 3.2Z"/><path d="M12 9.5v4.5M12 16.6h.01"/>',
-    activeAccent:
-      '<path d="M12 3.2 21 19H3L12 3.2Z" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
-  }),
-  "health-waste": Object.freeze({
-    base: '<path d="M2.5 12h4l2.75-7 5.5 14 2.75-7h4"/>',
-    activeAccent:
-      '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.14" stroke="none"/>',
-  }),
   sessions: Object.freeze({
     base: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7.5 15 3.5-3-3.5-3M13 15h3.5"/>',
     activeAccent:
       '<rect x="3" y="4" width="18" height="16" rx="2.5" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
+  }),
+  runs: Object.freeze({
+    base: '<circle cx="12" cy="12" r="8.5"/><path d="m10 8.5 5.5 3.5-5.5 3.5V8.5Z"/>',
+    activeAccent:
+      '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
+  }),
+  system: Object.freeze({
+    base: '<path d="M2.5 12h4l2.75-7 5.5 14 2.75-7h4"/>',
+    activeAccent:
+      '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.14" stroke="none"/>',
   }),
   menu: Object.freeze({
     base: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
@@ -115,7 +119,43 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
   refresh: Object.freeze({
     base: '<path d="M19.5 12a7.5 7.5 0 1 1-2.1-5.2M19.5 4.2v4.2h-4.2"/>',
   }),
+  sparkles: Object.freeze({
+    base: '<path d="M12 3 13.8 8.2 19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/>',
+  }),
+  video: Object.freeze({
+    base: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-2.5v9L16 14v-4Z"/>',
+  }),
+  lock: Object.freeze({
+    base: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  }),
+  expand: Object.freeze({
+    base: '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>',
+  }),
 });
+
+const SPRITE_ICON_NAMES: readonly IconName[] = Object.freeze([
+  "needs-you",
+  "sessions",
+  "runs",
+  "system",
+  "play",
+  "sparkles",
+  "video",
+  "lock",
+  "expand",
+  "search",
+  "sliders",
+  "close",
+  "arrow-up-right",
+]);
+
+export function renderIconSprite(): string {
+  const symbols = SPRITE_ICON_NAMES.map(
+    (name) =>
+      `<symbol id="ic-${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICON_SHAPES[name].base}</symbol>`,
+  ).join("");
+  return `<svg class="icon-sprite" aria-hidden="true"><defs>${symbols}</defs></svg>`;
+}
 
 export function getIconInnerSvg(name: IconName, active = false): string {
   const shape = ICON_SHAPES[name];

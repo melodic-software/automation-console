@@ -28,7 +28,6 @@ export interface NeedsYouItem {
   readonly url: string | null;
   readonly headSha?: string | undefined;
   readonly pendingChecks: readonly string[];
-  readonly dossierBranch?: string | undefined;
   readonly checkpointSummary?: string | undefined;
   readonly runId?: string | undefined;
 }
@@ -267,7 +266,6 @@ function buildIssueNeedsYouItems(vm: Model, repo: RepoFleetStatus): NeedsYouItem
           sanitizeExternalHref(issue.url) ??
           repoGithubUrl(repo.repository, `/issues/${issue.number}`, webBase),
         pendingChecks: [],
-        dossierBranch: issue.dossierBranch,
         checkpointSummary: cpSummary,
       },
     ];

@@ -22,12 +22,7 @@ import { hidden, type Query, rawUrl, target, url } from "./query.ts";
 import { issueCount, renderConfigContent } from "./repos-view.ts";
 import { renderRunnerLeversCard } from "./runner-levers-panel.ts";
 import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
-import {
-  renderBadge,
-  renderRowActionsCell,
-  renderSortableTh,
-  renderSubTabs,
-} from "./ui-primitives.ts";
+import { renderBadge, renderRowActionsCell, renderSortableTh } from "./ui-primitives.ts";
 
 const SUB_TAB_SECTIONS: readonly {
   readonly topTab: string;
@@ -142,19 +137,19 @@ function renderEfficiencyDrilldowns(vm: Model, q: Query, hilEnabled: boolean): s
     .join("");
   const truncatedNote =
     findings.length > 12
-      ? `<div class="between"><span class="muted">Showing top 12 of ${findings.length} findings by severity</span><a class="btn btn-ghost btn-sm" href="${target(q, "incidents", { tab: "alerts" })}">View full queue <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`
+      ? `<div class="between"><span class="muted">Showing top 12 of ${findings.length} findings by severity</span><a class="btn btn-ghost btn-sm" href="${target(q, "system", { tab: "alerts" })}">View full queue <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`
       : "";
   const fleetTag = q.repo ? ' <span class="meta-chip">Fleet-wide</span>' : "";
 
   const levers = renderRunnerLeversCard(vm.snapshot.orgVariables, hilEnabled);
   return `<div class="spend-split-grid">
       <section class="card stack-sm" aria-label="Token and cache efficiency">
-        <div class="card-head"><h2>Tokens &amp; cache-write share${fleetTag}</h2><a href="${target(q, "health-waste", { tab: "workflows" })}">Spend details <span class="glyph-arrow" aria-hidden="true">→</span></a></div>
+        <div class="card-head"><h2>Tokens &amp; cache-write share${fleetTag}</h2><a href="${target(q, "system", { tab: "workflows" })}">Spend details <span class="glyph-arrow" aria-hidden="true">→</span></a></div>
         <div class="check-value">${esc(cacheWriteShare)} cache write share</div>
         <div class="muted">Cache write ${esc(formatCompactCount(spend.totalCacheCreationTokens))} · Cache read ${esc(formatCompactCount(tokens?.totalCacheReadTokens ?? 0))} · Total spend ${esc(formatCompactUsd(spend.totalCostUsd))}</div>
       </section>
       <section class="card stack-sm" aria-label="Runner and workflow churn">
-        <div class="card-head"><h2>Runner compute &amp; skip/repeat churn${fleetTag}</h2><a href="${target(q, "health-waste", { tab: "traces" })}">Trace spans <span class="glyph-arrow" aria-hidden="true">→</span></a></div>
+        <div class="card-head"><h2>Runner compute &amp; skip/repeat churn${fleetTag}</h2><a href="${target(q, "system", { tab: "traces" })}">Trace spans <span class="glyph-arrow" aria-hidden="true">→</span></a></div>
         <div class="check-value">${esc(runnerMin)} hosted · ${esc(formatPercent(churn.skipRate))} skip / ${esc(formatPercent(churn.repeatRate))} repeat</div>
         <div class="muted">${formatGroupedInt(churn.skippedRuns)} skipped / ${formatGroupedInt(churn.repeatRuns)} repeated across ${formatGroupedInt(churn.totalRuns)} runs</div>
       </section>
@@ -211,17 +206,17 @@ function renderMatrixKpis(
       <strong class="metric-value ${mainTone}">${passingCount} / ${allRows.length}</strong>
       <span class="metric-sub">${esc(mainSub)}</span>
     </a>
-    <a class="metric-card" href="${target(q, "incidents")}">
+    <a class="metric-card" href="${target(q, "system", { tab: "incidents" })}">
       <span class="metric-label">Active incidents</span>
       <strong class="metric-value ${activeIncidents > 0 ? "warn" : "ok"}">${activeIncidents}</strong>
       <span class="metric-sub">Open blast-radius queue</span>
     </a>
-    <a class="metric-card" href="${target(q, "health-waste", { tab: "workflows" })}">
+    <a class="metric-card" href="${target(q, "system", { tab: "workflows" })}">
       <span class="metric-label">${q.repo ? "AI spend (fleet-wide)" : "AI spend (window)"}</span>
       <strong class="metric-value">${esc(formatCompactUsd(spend.totalCostUsd))}</strong>
       <span class="metric-sub">${esc(formatCompactUsd(spend.meteredCostUsd ?? spend.totalCostUsd))} metered · ${esc(formatCompactCount(spend.totalCacheCreationTokens))} cache write</span>
     </a>
-    <a class="metric-card" href="${target(q, "health-waste", { tab: "collection" })}">
+    <a class="metric-card" href="${target(q, "system", { tab: "collection" })}">
       <span class="metric-label">${q.repo ? "Skip / repeat (fleet-wide)" : "Skip / repeat churn"}</span>
       <strong class="metric-value">${esc(formatPercent(churn.skipRate))} / ${esc(formatPercent(churn.repeatRate))}</strong>
       <span class="metric-sub">${formatGroupedInt(churn.totalRuns)} observed workflow runs</span>
@@ -236,7 +231,7 @@ function renderMatrixToolbar(q: Query, allRows: readonly HealthMatrixRow[], face
       ${hidden(q, ["q", "size", "page", "open"])}
       <label class="search">Search repositories<input class="field-input" name="q" type="search" maxlength="240" value="${esc(q.q)}" placeholder="Filter repositories by name or status…"></label>
       <label>Rows<select class="field-select" name="size">${renderSizeOptions(q)}</select></label>
-      <div class="filter-actions"><button class="btn btn-secondary">Apply</button>${q.q || facet !== "all" ? `<a href="${target(q, "health-waste")}">Reset</a>` : ""}</div>
+      <div class="filter-actions"><button class="btn btn-secondary">Apply</button>${q.q || facet !== "all" ? `<a href="${target(q, "system", { tab: "matrix" })}">Reset</a>` : ""}</div>
     </form>
     <div class="facet-strip" role="group" aria-label="Filter by repository health">
       ${pill("all", "All", allRows.length)}
@@ -282,7 +277,7 @@ function renderMatrixTab(vm: Model, q: Query, hilEnabled: boolean): string {
 
   const tableHtml =
     filtered.length === 0
-      ? `<p class="empty-state">No matching records. <a href="${target(q, "health-waste")}">Clear filters</a></p>`
+      ? `<p class="empty-state">No matching records. <a href="${target(q, "system", { tab: "matrix" })}">Clear filters</a></p>`
       : `<div class="table-shell" tabindex="0" role="region" aria-label="Repository fleet matrix">
           <table class="matrix data-grid counts">
             <caption class="sr-only">Repository fleet health matrix</caption>
@@ -304,7 +299,7 @@ function renderSubSectionPills(
   const links = entries
     .map(
       ([id, label]) =>
-        `<a class="facet-btn" href="${target(q, "health-waste", { tab: id })}" aria-current="${activeTab === id ? "true" : "false"}">${esc(label)}</a>`,
+        `<a class="facet-btn" href="${target(q, "system", { tab: id })}" aria-current="${activeTab === id ? "true" : "false"}">${esc(label)}</a>`,
     )
     .join("");
   return `<nav class="facet-strip" aria-label="${esc(ariaLabel)}">${links}</nav>`;
@@ -315,27 +310,32 @@ function resolveHealthWasteSection(
   q: Query,
   tab: string,
   hilEnabled: boolean,
-): { readonly topTab: string; readonly subPills: string; readonly body: string } {
+): { readonly subPills: string; readonly body: string } {
   const section = SUB_TAB_SECTIONS.find(({ entries }) => entries.some(([id]) => id === tab));
   if (section) {
     return {
-      topTab: section.topTab,
       subPills: renderSubSectionPills(q, tab, section.entries, section.ariaLabel),
       body: section.render(vm, { ...q, tab }),
     };
   }
+  const fleetPills = renderSubSectionPills(
+    q,
+    tab === "configuration" ? "configuration" : "matrix",
+    [
+      ["matrix", "Fleet matrix & levers"],
+      ["configuration", "Configuration"],
+    ],
+    "Fleet views",
+  );
   if (tab === "configuration") {
-    return { topTab: "configuration", subPills: "", body: renderConfigContent(vm, q) };
+    return { subPills: fleetPills, body: renderConfigContent(vm, q) };
   }
-  return { topTab: "matrix", subPills: "", body: renderMatrixTab(vm, q, hilEnabled) };
+  return { subPills: fleetPills, body: renderMatrixTab(vm, q, hilEnabled) };
 }
 
 export function renderHealthWasteView(vm: Model, q: Query, hilEnabled = false): string {
   const tab = q.tab || "matrix";
-  const { topTab, subPills, body } = resolveHealthWasteSection(vm, q, tab, hilEnabled);
-  const tabBar = renderSubTabs("health-waste", topTab, q, {
-    matrix: vm.snapshot.status.repositories.filter((r) => inScope(q, r.repository)).length,
-  });
+  const { subPills, body } = resolveHealthWasteSection(vm, q, tab, hilEnabled);
   const observed = renderTimeTag(vm.observedAt, "Not recorded");
-  return `<div class="between section-head"><div><h1>Health &amp; Waste</h1><p class="muted">Fleet matrix, spend &amp; runner efficiency, delivery &amp; DevEx trends, configuration, and diagnostics · Observed ${observed}</p></div>${tabBar}</div>${subPills}${body}`;
+  return `<div class="between section-head"><div><h2>Fleet &amp; diagnostics</h2><p class="muted">Observed ${observed}</p></div>${subPills}</div>${body}`;
 }

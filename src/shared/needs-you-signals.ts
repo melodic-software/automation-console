@@ -1,5 +1,5 @@
-import type { HandoffCheckpoint, WorkStatus } from "./dossier-lifecycle.ts";
 import { escapeRegexLiteral } from "./guards.ts";
+import type { HandoffCheckpoint, WorkStatus } from "./work-lifecycle.ts";
 
 /** Live label attached to a pull request or issue, including optional repository description. */
 export interface ItemLabel {
@@ -23,7 +23,6 @@ export interface WorkStatusIssueSignal {
   readonly workStatus: WorkStatus | null;
   readonly authorTrusted?: boolean;
   readonly rawWorkStatus?: string;
-  readonly dossierBranch?: string;
   readonly handoffCheckpoint?: HandoffCheckpoint;
   readonly linkedPrNumber?: number;
   readonly url?: string;

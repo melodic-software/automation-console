@@ -182,7 +182,6 @@ test("fetchRepoSnapshot projects live PR labels, review requests, and Work statu
   assert.ok(hilIssue);
   assert.equal(hilIssue.workStatus, "needs-human");
   assert.deepEqual(hilIssue.humanGateLabels, ["decision-required"]);
-  assert.equal(hilIssue.dossierBranch, "dossier/issue-77");
   assert.equal(hilIssue.linkedPrNumber, 41);
   assert.equal(hilIssue.handoffCheckpoint?.checkpointId, "cp-77");
   assert.equal(hilIssue.authorTrusted, true);

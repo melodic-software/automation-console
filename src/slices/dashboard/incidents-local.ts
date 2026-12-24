@@ -2,9 +2,8 @@ import { scopeHarnessProblemsReport } from "../../shared/harness-problems.ts";
 import type { WorktreeAuditEntry } from "../../shared/types.ts";
 import { pluralize, stripGraphqlNodeIds } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { inScope, repoGithubUrl, shortName } from "./evidence.ts";
+import { repoGithubUrl, shortName } from "./evidence.ts";
 import type { Query } from "./query.ts";
-import { sanitizeExternalHref } from "./section-renderers.ts";
 import { fnv1a32 } from "./svg-charts.ts";
 
 export type IncidentKind =
@@ -15,7 +14,6 @@ export type IncidentKind =
   | "ci"
   | "harness"
   | "worktree"
-  | "dossier"
   | "recovered";
 
 export interface IncidentItem {
@@ -161,32 +159,4 @@ export function collectWorktreeIncidents(vm: Model, q: Pick<Query, "repo">): Inc
     });
   }
   return out;
-}
-
-export function collectDossierIncidents(vm: Model, q: Pick<Query, "repo">): IncidentItem[] {
-  const webBase = vm.snapshot.collector?.webBaseUrl;
-  return vm.snapshot.status.repositories
-    .filter((repo) => inScope(q, repo.repository))
-    .flatMap((repo) => {
-      const shortRepo = shortName(vm, repo.repository);
-      return (repo.workStatusIssues ?? [])
-        .filter((issue) => Boolean(issue.dossierBranch) && issue.linkedPrNumber === undefined)
-        .map((issue) => ({
-          id: `dossier:${repo.repository}#${issue.number}`,
-          kind: "dossier" as const,
-          severityRank: 3,
-          repository: repo.repository,
-          shortRepo,
-          number: issue.number,
-          title: `Orphaned dossier branch: ${issue.dossierBranch}`,
-          badgeLabel: "Orphaned dossier",
-          badgeTone: "warn" as const,
-          summary: `Issue #${issue.number} has no linked pull request`,
-          reasons: [`Dossier branch ${issue.dossierBranch} has no active pull request`],
-          updatedAt: issue.updatedAt ?? repo.observedAt,
-          url:
-            sanitizeExternalHref(issue.url) ??
-            repoGithubUrl(repo.repository, `/issues/${issue.number}`, webBase),
-        }));
-    });
 }

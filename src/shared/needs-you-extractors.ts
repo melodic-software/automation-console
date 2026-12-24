@@ -1,9 +1,3 @@
-import {
-  extractDossierBranch,
-  type HandoffCheckpoint,
-  normalizeWorkStatus,
-  parseHandoffCheckpoint,
-} from "./dossier-lifecycle.ts";
 import { isPlainObject } from "./guards.ts";
 import {
   extractHumanGateLabels,
@@ -13,6 +7,11 @@ import {
 } from "./needs-you-signals.ts";
 import { DEFAULT_ORG_REGISTRY } from "./registry-defaults.ts";
 import { readTrimmedStr } from "./telemetry-usage.ts";
+import {
+  type HandoffCheckpoint,
+  normalizeWorkStatus,
+  parseHandoffCheckpoint,
+} from "./work-lifecycle.ts";
 
 /** Trusted bot and human actor sets used to validate body-derived issue signals. */
 export interface TrustedIssueActors {
@@ -205,16 +204,13 @@ function extractTrustedBodySignals(
   authorTrusted: boolean,
 ): {
   readonly handoffCheckpoint?: HandoffCheckpoint;
-  readonly dossierBranch?: string;
   readonly linkedPrNumber?: number;
 } {
   if (!authorTrusted || body.length === 0) return {};
   const handoffCheckpoint = parseHandoffCheckpoint(body) ?? undefined;
-  const dossierBranch = handoffCheckpoint?.branch ?? extractDossierBranch(body) ?? undefined;
   const linkedPrNumber = handoffCheckpoint?.linkedPrNumber ?? extractBodyLinkedPr(body);
   return {
     ...(handoffCheckpoint ? { handoffCheckpoint } : {}),
-    ...(dossierBranch ? { dossierBranch } : {}),
     ...(linkedPrNumber === undefined ? {} : { linkedPrNumber }),
   };
 }
@@ -240,12 +236,7 @@ export function projectWorkStatusIssueSignal(
   const body = typeof node.body === "string" ? node.body : "";
   const bodySignals = extractTrustedBodySignals(body, authorTrusted);
 
-  if (
-    !workStatus &&
-    humanGateLabels.length === 0 &&
-    !bodySignals.handoffCheckpoint &&
-    !bodySignals.dossierBranch
-  ) {
+  if (!workStatus && humanGateLabels.length === 0 && !bodySignals.handoffCheckpoint) {
     return null;
   }
 

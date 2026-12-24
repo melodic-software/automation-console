@@ -153,7 +153,7 @@ function applyMainSwap(fragment, targetUrl, options) {
     openOnly: isOnlyOpenChanged(prevUrl, targetUrl),
   };
   const fallbackHub =
-    targetUrl.pathname === "/trends.html" ? "health-waste" : (search.get("view") ?? "needs-you");
+    targetUrl.pathname === "/trends.html" ? "system" : (search.get("view") ?? "needs-you");
   const activeHub = fragment.hub || fallbackHub;
   const activeRepo = fragment.repo || (search.get("repo") ?? "");
   const prevMetrics = collectPrevMetrics(currentMain);

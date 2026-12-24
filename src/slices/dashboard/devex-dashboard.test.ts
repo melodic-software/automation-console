@@ -110,7 +110,7 @@ test("analyzeBottlenecks emits eval-baseline, review-rounds, and fix-forward fin
   assert.equal(vm.outerLoopAdoption.incrementalCount, 1);
   assert.equal(vm.outerLoopAdoption.unblockCount, 1);
   assert.equal(vm.outerLoopAdoption.policyFileCount, 1);
-  assert.equal(resolveHubRoute("devex").hub, "health-waste");
+  assert.equal(resolveHubRoute("devex").hub, "system");
   assert.equal(resolveHubRoute("devex").tab, "devex");
 
   const devexHtml = renderMonitor(vm, new URLSearchParams("view=delivery&tab=devex"));

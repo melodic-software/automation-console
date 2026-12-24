@@ -53,9 +53,12 @@ const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set([
   "terminal-workspace-helpers.js",
   "terminal-xterm.js",
   "terminal-session-modal.js",
+  "entity-evidence.js",
   "entity-sections.js",
   "entity-inspector.js",
   "entity-issue-modals.js",
+  "ad-hoc-modal.js",
+  "run-tracker.js",
 ]);
 
 const ALLOWED_VENDOR_ASSETS: ReadonlyMap<string, string> = new Map([

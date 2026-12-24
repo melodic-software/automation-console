@@ -110,38 +110,40 @@ function outcomeStrip(html: string): string {
 test("HUB_REGISTRY exposes all 4 operator views and resolveHubRoute maps all legacy ?view= aliases cleanly", () => {
   assert.deepEqual(
     HUB_REGISTRY.map((h) => h.id),
-    ["needs-you", "incidents", "health-waste", "sessions"],
+    ["needs-you", "sessions", "runs", "system"],
   );
 
   const legacyCases: readonly [string, string, string][] = [
     ["overview", "needs-you", ""],
     ["needs-you", "needs-you", ""],
-    ["incidents", "incidents", "active"],
-    ["bottlenecks", "incidents", "active"],
-    ["pulls", "incidents", "pulls"],
-    ["alerts", "incidents", "alerts"],
-    ["slow", "incidents", "slow"],
-    ["main", "incidents", "main"],
-    ["repositories", "health-waste", "matrix"],
-    ["configuration", "health-waste", "configuration"],
-    ["delivery", "health-waste", "targets"],
-    ["targets", "health-waste", "targets"],
-    ["activity", "health-waste", "activity"],
-    ["metrics", "health-waste", "metrics"],
-    ["devex", "health-waste", "devex"],
-    ["spend", "health-waste", "workflows"],
-    ["workflows", "health-waste", "workflows"],
-    ["limits", "health-waste", "limits"],
-    ["models", "health-waste", "models"],
-    ["credentials", "health-waste", "credentials"],
-    ["diagnostics", "health-waste", "collection"],
-    ["collection", "health-waste", "collection"],
-    ["trace", "health-waste", "traces"],
-    ["traces", "health-waste", "traces"],
-    ["worktrees", "health-waste", "worktrees"],
-    ["sources", "health-waste", "sources"],
+    ["inbox", "needs-you", ""],
+    ["incidents", "system", "incidents"],
+    ["bottlenecks", "system", "incidents"],
+    ["pulls", "system", "pulls"],
+    ["alerts", "system", "alerts"],
+    ["slow", "system", "slow"],
+    ["main", "system", "main"],
+    ["repositories", "system", "matrix"],
+    ["configuration", "system", "configuration"],
+    ["delivery", "system", "targets"],
+    ["targets", "system", "targets"],
+    ["activity", "system", "activity"],
+    ["metrics", "system", "metrics"],
+    ["devex", "system", "devex"],
+    ["spend", "system", "workflows"],
+    ["workflows", "system", "workflows"],
+    ["limits", "system", "limits"],
+    ["models", "system", "models"],
+    ["credentials", "system", "credentials"],
+    ["diagnostics", "system", "collection"],
+    ["collection", "system", "collection"],
+    ["trace", "system", "traces"],
+    ["traces", "system", "traces"],
+    ["worktrees", "system", "worktrees"],
+    ["sources", "system", "sources"],
     ["sessions", "sessions", "workspace"],
-    ["live", "sessions", "live"],
+    ["runs", "runs", "live"],
+    ["live", "runs", "live"],
   ];
 
   for (const [legacy, expectedHub, expectedTab] of legacyCases) {
@@ -228,10 +230,10 @@ test("renderMonitorFragment and standalone /report expose accessible landmarks a
     liveConsole: true,
     hilEnabled: true,
   });
-  assert.equal(frag.hub, "incidents");
+  assert.equal(frag.hub, "system");
   assert.equal(frag.repo, "acme/alpha");
-  assert.match(frag.title, /Incidents \(alpha\)/u);
-  assert.match(frag.html, /<title>Incidents \(alpha\)/u);
+  assert.match(frag.title, /System \(alpha\)/u);
+  assert.match(frag.html, /<title>System \(alpha\)/u);
   assert.match(frag.html, /<main id="main" tabindex="-1">/u);
   assert.match(frag.html, /https:\/\/github\.com\/acme\/alpha\/pull\/42/u);
   assert.match(frag.html, /data-hil-prefill/u);
@@ -274,12 +276,12 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   assert.match(pullsHtml, /class="btn btn-secondary btn-sm" data-save-preset/u);
   assert.match(
     pullsHtml,
-    /data-pr-href="\/\?view=incidents&amp;tab=pulls&amp;open=acme%2Falpha%2342"/u,
+    /data-pr-href="\/\?view=system&amp;tab=pulls&amp;open=acme%2Falpha%2342"/u,
   );
   assert.doesNotMatch(pullsHtml, /&amp;amp;/u);
   assert.doesNotMatch(pullsHtml, /id="results"/u);
   assert.ok(
-    pullsHtml.indexOf("<h1>Incidents</h1>") < pullsHtml.indexOf("Quick filters:"),
+    pullsHtml.indexOf("<h1>System</h1>") < pullsHtml.indexOf("Quick filters:"),
     "Quick filters must render below h1",
   );
 
@@ -288,7 +290,7 @@ test("Stage 2 polish contracts: topbar breadcrumb/icons, desktop rail hide, spen
   });
   assert.match(
     scopedPullsHtml,
-    /data-pr-href="\/\?view=incidents&amp;tab=pulls&amp;repo=acme%2Falpha&amp;open=acme%2Falpha%2342"/u,
+    /data-pr-href="\/\?view=system&amp;tab=pulls&amp;repo=acme%2Falpha&amp;open=acme%2Falpha%2342"/u,
   );
   assert.doesNotMatch(scopedPullsHtml, /&amp;amp;/u);
 
@@ -533,18 +535,18 @@ test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, 
   assert.match(stripAlpha, /Skipped 1/u);
 
   const overviewHtml = renderMonitor(vmNoRuns, new URLSearchParams("view=needs-you"));
-  assert.match(overviewHtml, /href="\/\?view=health-waste&amp;tab=targets#dod-e2e-lead-time"/u);
+  assert.match(overviewHtml, /href="\/\?view=system&amp;tab=targets#dod-e2e-lead-time"/u);
   assert.doesNotMatch(overviewHtml, /open=e2e-lead-time/u);
 
   const targetsHtml = renderMonitor(vmNoRuns, new URLSearchParams("view=delivery&tab=targets"));
   assert.match(targetsHtml, /id="dod-e2e-lead-time"/u);
 
-  assert.deepEqual(resolveHubRoute("repos"), { hub: "health-waste", tab: "matrix" });
-  assert.deepEqual(resolveHubRoute("prs"), { hub: "incidents", tab: "pulls" });
-  assert.deepEqual(resolveHubRoute("config"), { hub: "health-waste", tab: "configuration" });
-  assert.deepEqual(resolveHubRoute("checks"), { hub: "incidents", tab: "slow" });
-  assert.deepEqual(resolveHubRoute("hil"), { hub: "sessions", tab: "live" });
-  assert.deepEqual(resolveHubRoute("health"), { hub: "health-waste", tab: "collection" });
+  assert.deepEqual(resolveHubRoute("repos"), { hub: "system", tab: "matrix" });
+  assert.deepEqual(resolveHubRoute("prs"), { hub: "system", tab: "pulls" });
+  assert.deepEqual(resolveHubRoute("config"), { hub: "system", tab: "configuration" });
+  assert.deepEqual(resolveHubRoute("checks"), { hub: "system", tab: "slow" });
+  assert.deepEqual(resolveHubRoute("hil"), { hub: "runs", tab: "live" });
+  assert.deepEqual(resolveHubRoute("health"), { hub: "system", tab: "collection" });
 });
 
 test("Diagnostics hub renders Harness problems section for empty and populated bottleneck reports", () => {
@@ -582,7 +584,7 @@ test("Diagnostics hub renders Harness problems section for empty and populated b
 
   const alertsHtml = renderMonitor(vmWithProblems, new URLSearchParams("view=pulls&tab=alerts"));
   assert.match(alertsHtml, /Harness problems/u);
-  assert.match(alertsHtml, /view=health-waste/u);
+  assert.match(alertsHtml, /view=system/u);
 });
 
 test("Diagnostics hub preserves per-repository harness-problem aggregates when fleet exceeds 50 affected runs", () => {

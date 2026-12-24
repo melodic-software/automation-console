@@ -203,6 +203,23 @@ function appendRunArtifactButtons(actions, run) {
   }
 }
 
+function appendRunControlButtons(actions, run) {
+  if (!run.repository || !/^\d{1,20}$/u.test(String(run.runId ?? ""))) return;
+  actions.appendChild(
+    makeBtn("Artifacts", "btn btn-secondary btn-sm", {
+      "data-toggle-run-artifacts": String(run.runId),
+      "data-run-repo": run.repository,
+    }),
+  );
+  const running = normalizeRunStatusBucket(run.status) === "running";
+  actions.appendChild(
+    makeBtn(running ? "Cancel" : "Delete", "btn btn-ghost btn-sm", {
+      [running ? "data-cancel-run" : "data-delete-run"]: String(run.runId),
+      "data-run-repo": run.repository,
+    }),
+  );
+}
+
 export function populateRunCard(card, run, formatTimes) {
   card.replaceChildren();
   const head = makeEl("div", "live-event-head");
@@ -236,6 +253,7 @@ export function populateRunCard(card, run, formatTimes) {
   card.appendChild(head);
   const actions = makeEl("div", "live-links");
   appendRunArtifactButtons(actions, run);
+  appendRunControlButtons(actions, run);
   appendUniqueLinks(actions, [
     ["GitHub Run", run.runUrl, `GitHub Run for ${run.runId}`],
     ["Work Item", run.workItemRef?.url, `Work Item for ${run.runId}`],

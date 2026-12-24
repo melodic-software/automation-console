@@ -1,7 +1,7 @@
 import { collectionBanner, renderCollectionPopover } from "./collection-banner.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { isCollectorInitializing } from "./formatters.ts";
-import { renderIcon } from "./icons.ts";
+import { renderIcon, renderIconSprite } from "./icons.ts";
 import { renderInspectorSheet } from "./inspector-sheet.ts";
 import { hidden, type Query, target, url } from "./query.ts";
 import { renderLeftRail } from "./rail-shell.ts";
@@ -102,6 +102,17 @@ function renderTopBar(
       </form>
     </div>
     <div class="topbar-right">
+      <div class="popover-anchor">
+        <button type="button" id="running-runs-pill" class="running-pill tnum" data-popover-trigger="running-runs-popover" data-active="false" aria-expanded="false" aria-controls="running-runs-popover" title="Active background runs">
+          <span class="running-dot" aria-hidden="true"></span>
+          <span id="running-runs-label">0 running</span>
+        </button>
+        <div id="running-runs-popover" class="popover running-pop" data-popover role="dialog" aria-labelledby="running-pop-title" hidden>
+          <div class="between"><p class="pop-title" id="running-pop-title">Active cloud runs</p><a class="btn btn-ghost btn-sm" href="${target(q, "runs")}">All runs →</a></div>
+          <div id="running-runs-pop-list" class="running-pop-list"><p class="muted">No active runs right now.</p></div>
+        </div>
+      </div>
+      <button type="button" id="topbar-run-task-btn" class="btn btn-primary btn-sm" data-open-ad-hoc-modal data-task-repo="${esc(q.repo)}">${renderIcon("sparkles", { size: 14 })} + Run task</button>
       <button type="button" id="cmdk-trigger" class="cmd-trigger" aria-label="Search commands and pull requests">
         ${renderIcon("search", { size: 16 })}
         <span class="cmd-hint-text">Search…</span>
@@ -248,6 +259,7 @@ export function renderShellDocument(input: ShellDocumentInput): string {
   ${clientScript}
 </head>
 <body data-scope-repo="${esc(q.repo)}" data-hil-enabled="${hilEnabled ? "true" : "false"}"${initializing ? ' data-initializing="true"' : ""}>
+  ${renderIconSprite()}
   <a class="skip" href="#main">Skip to content</a>
   <div id="nav-progress" class="nav-progress-bar" aria-hidden="true" hidden></div>
   <div id="route-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
@@ -264,7 +276,7 @@ export function renderShellDocument(input: ShellDocumentInput): string {
         <span class="flex-row">${footerMode}${buildBadge}</span>
         <div class="footer-links">
           <button type="button" class="btn btn-ghost btn-sm" data-open-shortcuts>${renderIcon("help", { size: 14 })} Shortcuts</button>
-          <a href="${target(q, "health-waste", { tab: "sources" })}">Data sources</a>
+          <a href="${target(q, "system", { tab: "sources" })}">Data sources</a>
           <a href="/report" data-no-spa>Static report</a>
           <a href="/api/state" data-no-spa>JSON API</a>
           <a href="/healthz" data-no-spa>Health</a>

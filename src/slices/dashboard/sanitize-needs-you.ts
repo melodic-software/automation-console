@@ -1,4 +1,3 @@
-import { type HandoffCheckpoint, normalizeWorkStatus } from "../../shared/dossier-lifecycle.ts";
 import { compactObject, isPlainObject } from "../../shared/guards.ts";
 import type {
   HostSystemdSnapshot,
@@ -11,6 +10,7 @@ import {
   type PrSignalMetadata,
   type WorkStatusIssueSignal,
 } from "../../shared/needs-you-signals.ts";
+import { type HandoffCheckpoint, normalizeWorkStatus } from "../../shared/work-lifecycle.ts";
 import {
   collectRecords,
   isExplicitTrue,
@@ -83,10 +83,9 @@ function sanitizePrSignalEntry(rec: Record<string, unknown>): PrSignalMetadata |
 function sanitizeTrustedIssueBodyFields(
   rec: Record<string, unknown>,
   allowBodySignals: boolean,
-): Pick<WorkStatusIssueSignal, "dossierBranch" | "handoffCheckpoint" | "linkedPrNumber"> {
+): Pick<WorkStatusIssueSignal, "handoffCheckpoint" | "linkedPrNumber"> {
   if (!allowBodySignals) return {};
   return compactObject({
-    dossierBranch: optTrimmed(rec.dossierBranch),
     handoffCheckpoint: sanitizeCheckpoint(rec.handoffCheckpoint),
     linkedPrNumber: optPositiveInt(rec.linkedPrNumber),
   });

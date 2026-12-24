@@ -296,7 +296,7 @@ test("the g chord arms one hub shortcut and then disarms", async () => {
     press("g");
     press("p");
     press("p");
-    assert.deepEqual(hrefs, ["/?view=incidents&tab=pulls"]);
+    assert.deepEqual(hrefs, ["/?view=system&tab=pulls"]);
   });
 });
 
@@ -452,16 +452,14 @@ test("syncRailBadges updates, adds, and removes rail badge counts and health dot
   const { syncRailBadges } = await load("shortcuts.js");
   await withFakePage(({ doc }) => {
     const nyLink = new FakeNode("a");
-    const incLink = new FakeNode("a");
+    const sysLink = new FakeNode("a");
     const existingIncBadge = Object.assign(new FakeNode("span"), {
       className: "nav-count danger",
       textContent: "5",
     });
-    incLink.matches.set(".nav-count", [existingIncBadge]);
-    const healthLink = new FakeNode("a");
+    sysLink.matches.set(".nav-count", [existingIncBadge]);
     doc.matches.set('#topics a[data-hub="needs-you"]', [nyLink]);
-    doc.matches.set('#topics a[data-hub="incidents"]', [incLink]);
-    doc.matches.set('#topics a[data-hub="health-waste"]', [healthLink]);
+    doc.matches.set('#topics a[data-hub="system"]', [sysLink]);
 
     const badgeData = new FakeNode("div");
     badgeData.dataset = { navNeedsYou: "3", navIncidents: "0", navHealthRed: "true" };
@@ -470,15 +468,17 @@ test("syncRailBadges updates, adds, and removes rail badge counts and health dot
     assert.equal(nyLink.children.length, 1);
     assert.equal(nyLink.children[0]?.textContent, "3");
     assert.equal(existingIncBadge.isConnected, false, "zero count removes existing badge");
-    assert.equal(healthLink.children.length, 1);
-    assert.equal(healthLink.children[0]?.className, "nav-dot danger");
+    assert.equal(sysLink.children.length, 1);
+    assert.equal(sysLink.children[0]?.className, "nav-dot danger");
+    assert.equal(sysLink.dataset.systemAlert, "true");
 
-    const dot = healthLink.children[0];
+    const dot = sysLink.children[0];
     assert.ok(dot);
-    healthLink.matches.set(".nav-dot", [dot]);
+    sysLink.matches.set(".nav-dot", [dot]);
     badgeData.dataset = { navNeedsYou: "3", navIncidents: "0", navHealthRed: "false" };
     syncRailBadges(badgeData);
     assert.equal(dot.isConnected, false, "healthy main removes red dot");
+    assert.equal(sysLink.dataset.systemAlert, "false");
   });
 });
 
@@ -609,7 +609,7 @@ test("scoped g-chords preserve repo, row menu populates actions, and open-only h
 
     doc.emit("keydown", { key: "g", preventDefault: () => void 0 });
     doc.emit("keydown", { key: "p", preventDefault: () => void 0 });
-    assert.equal(navEvents[0], "/?view=incidents&tab=pulls&repo=acme%2Falpha");
+    assert.equal(navEvents[0], "/?view=system&tab=pulls&repo=acme%2Falpha");
 
     const trigger = Object.assign(new FakeNode("button"), {
       getBoundingClientRect: () => ({ right: 300, bottom: 120 }),
