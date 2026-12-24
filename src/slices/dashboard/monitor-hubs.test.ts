@@ -90,6 +90,23 @@ function buildHealthyViewModel() {
   );
 }
 
+function renderReport(
+  vm: ReturnType<typeof buildHealthyViewModel>,
+  options: Parameters<typeof renderAutomationDashboardHtml>[1] = {},
+): string {
+  return renderAutomationDashboardHtml(vm.snapshot, {
+    generatedAt: vm.observedAt,
+    apiStateUrl: "/api/state",
+    ...options,
+  });
+}
+
+function outcomeStrip(html: string): string {
+  const strip = /id="live-outcome-strip"[\s\S]*?<\/div>\s*<div class="live-grid">/u.exec(html)?.[0];
+  assert.ok(strip, "live-outcome-strip must render");
+  return strip;
+}
+
 test("HUB_REGISTRY exposes all 4 operator views and resolveHubRoute maps all legacy ?view= aliases cleanly", () => {
   assert.deepEqual(
     HUB_REGISTRY.map((h) => h.id),
@@ -225,10 +242,7 @@ test("renderMonitorFragment and standalone /report expose accessible landmarks a
   });
   assert.doesNotMatch(roFrag.html, /data-hil-prefill/u);
 
-  const report = renderAutomationDashboardHtml(vm.snapshot, {
-    generatedAt: vm.observedAt,
-    apiStateUrl: "/api/state",
-  });
+  const report = renderReport(vm);
   assert.match(report, /<a class="skip" href="#main">/u);
   assert.match(report, /<nav class="report-toc" aria-label="Report sections">/u);
   assert.match(report, /<main id="main" tabindex="-1">/u);
@@ -356,10 +370,7 @@ test("PR 35 review regressions: prototype-safe query resolution, historyLimits v
   assert.match(collectionHtml, /Limited/u);
   assert.match(collectionHtml, /Artifact history capped at 100 runs \(truncated\)/u);
 
-  const staticExport = renderAutomationDashboardHtml(vm.snapshot, {
-    generatedAt: vm.observedAt,
-    apiStateUrl: "/api/state",
-  });
+  const staticExport = renderReport(vm);
   assert.doesNotMatch(staticExport, /Pause refresh/u);
   assert.doesNotMatch(staticExport, /href="\/"/u);
   assert.doesNotMatch(staticExport, /href="\/healthz"/u);
@@ -367,11 +378,7 @@ test("PR 35 review regressions: prototype-safe query resolution, historyLimits v
   assert.match(staticExport, /<style>/u);
   assert.doesNotMatch(staticExport, /role="region"/u);
 
-  const servedUnconfigured = renderAutomationDashboardHtml(vm.snapshot, {
-    generatedAt: vm.observedAt,
-    apiStateUrl: "/api/state",
-    served: true,
-  });
+  const servedUnconfigured = renderReport(vm, { served: true });
   assert.match(servedUnconfigured, /<link rel="stylesheet" href="\/report\.css">/u);
   assert.match(
     servedUnconfigured,
@@ -381,23 +388,13 @@ test("PR 35 review regressions: prototype-safe query resolution, historyLimits v
   assert.doesNotMatch(servedUnconfigured, /Refresh paused/u);
   assert.doesNotMatch(servedUnconfigured, /\bstyle=/iu);
 
-  const servedActive = renderAutomationDashboardHtml(vm.snapshot, {
-    generatedAt: vm.observedAt,
-    apiStateUrl: "/api/state",
-    refreshIntervalSec: 30,
-    served: true,
-  });
+  const servedActive = renderReport(vm, { refreshIntervalSec: 30, served: true });
   assert.match(servedActive, /<meta http-equiv="refresh" content="30">/u);
   assert.match(servedActive, /href="\/report\?pause=1">Pause refresh<\/a>/u);
   assert.match(servedActive, /href="\/">Live console<\/a>/u);
   assert.doesNotMatch(servedActive, /<style>/u);
 
-  const servedPaused = renderAutomationDashboardHtml(vm.snapshot, {
-    generatedAt: vm.observedAt,
-    apiStateUrl: "/api/state",
-    refreshIntervalSec: null,
-    served: true,
-  });
+  const servedPaused = renderReport(vm, { refreshIntervalSec: null, served: true });
   assert.doesNotMatch(servedPaused, /<meta http-equiv="refresh"/u);
   assert.match(servedPaused, /Refresh paused/u);
   assert.match(servedPaused, /href="\/report">Resume refresh<\/a>/u);
@@ -502,10 +499,7 @@ test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, 
   const liveNoRuns = renderMonitor(vmNoRuns, new URLSearchParams("view=live"), {
     liveConsole: true,
   });
-  const stripNoRuns = /id="live-outcome-strip"[\s\S]*?<\/div>\s*<div class="live-grid">/u.exec(
-    liveNoRuns,
-  )?.[0];
-  assert.ok(stripNoRuns, "live-outcome-strip must render");
+  const stripNoRuns = outcomeStrip(liveNoRuns);
   assert.match(stripNoRuns, /Passed 1/u);
   assert.match(stripNoRuns, /Failed 0/u);
   assert.doesNotMatch(stripNoRuns, /Running/u);
@@ -530,10 +524,7 @@ test("PR 38 review regressions: truthful Live outcomes, Overview KPI micro-viz, 
     new URLSearchParams("view=live&repo=acme/alpha"),
     { liveConsole: true },
   );
-  const stripAlpha = /id="live-outcome-strip"[\s\S]*?<\/div>\s*<div class="live-grid">/u.exec(
-    liveScopedAlpha,
-  )?.[0];
-  assert.ok(stripAlpha);
+  const stripAlpha = outcomeStrip(liveScopedAlpha);
   assert.match(stripAlpha, /Recent 3 discovered runs/u);
   assert.match(stripAlpha, /Succeeded 1/u);
   assert.match(stripAlpha, /Running 0/u);
