@@ -81,10 +81,14 @@ function collectLocalConstraintReasons(
   snapshot: LocalCapacitySnapshot,
   thresholds: CapacityPolicyThresholds,
   estimatedRamBytes: number,
+  sessionCategory?: PlacementInput["sessionCategory"],
 ): string[] {
   if (thresholds.disabled) return [];
   const reasons: string[] = [];
-  if (snapshot.activeLocalAgents >= thresholds.maxConcurrentLocalAgents) {
+  if (
+    sessionCategory !== "interactive-shell" &&
+    snapshot.activeLocalAgents >= thresholds.maxConcurrentLocalAgents
+  ) {
     reasons.push(
       `Local agent concurrency limit reached (${snapshot.activeLocalAgents}/${thresholds.maxConcurrentLocalAgents})`,
     );
@@ -163,7 +167,12 @@ function evaluatePlacementAgainstState(
     return evaluateCloudFallback(input, [], cloudFreeEligible);
   }
   const estimatedRam = input.estimatedRamBytes ?? 0;
-  const localReasons = collectLocalConstraintReasons(snapshot, thresholds, estimatedRam);
+  const localReasons = collectLocalConstraintReasons(
+    snapshot,
+    thresholds,
+    estimatedRam,
+    input.sessionCategory,
+  );
   if (localReasons.length === 0) {
     const reason = thresholds.disabled
       ? "Local placement allowed (capacity guard disabled)"
@@ -193,7 +202,10 @@ function consumeLocalReservation(
   const nextMemRatio = snapshot.memTotalBytes > 0 ? nextMemAvail / snapshot.memTotalBytes : 0;
   return {
     ...snapshot,
-    activeLocalAgents: snapshot.activeLocalAgents + 1,
+    activeLocalAgents:
+      item.sessionCategory === "interactive-shell"
+        ? snapshot.activeLocalAgents
+        : snapshot.activeLocalAgents + 1,
     memAvailableBytes: nextMemAvail,
     memAvailableRatio: nextMemRatio,
   };

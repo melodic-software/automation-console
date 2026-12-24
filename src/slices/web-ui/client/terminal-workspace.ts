@@ -1,31 +1,24 @@
+import { matchRepoLocationPath } from "./terminal-fs-picker.js";
 import { openNewSessionModal } from "./terminal-session-modal.js";
+import { createTerminalStageManager } from "./terminal-stage.js";
+import { buildTerminalToolbar } from "./terminal-toolbar.js";
 import {
   apiJson,
   closeActivePopover,
   describeSessionEnd,
   errMsg,
-  isSafeHttpUrl,
   mk,
   mkBtn,
   mountInspectorActions,
-  openPopover,
+  requestNavigation,
   showInlineError,
   tryRun,
-  ZOOM_KEYS,
 } from "./terminal-workspace-helpers.js";
-import { createMountedXterm, loadAssetsAndFonts } from "./terminal-xterm.js";
+import { loadAssetsAndFonts } from "./terminal-xterm.js";
 
-interface XtermLike {
-  cols: number;
-  rows: number;
-  options: { fontSize?: number };
-  write(t: string): void;
-  onData(fn: (d: string) => void): void;
-  attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void;
-  dispose(): void;
-}
 type SessionRec = {
   readonly id: string;
+  readonly tmuxName?: string;
   readonly title: string;
   readonly state: string;
   readonly parked: boolean;
@@ -39,57 +32,48 @@ type ProfileData = {
   readonly theme?: Record<string, string>;
   readonly fonts?: Record<string, string | null | undefined>;
 };
-type WsMsg = {
-  readonly type?: string;
-  readonly data?: string;
-  readonly message?: string;
-  readonly lastErrorOutput?: string;
-  readonly state?: string;
-  readonly exitCode?: number | null;
+type HarnessDescriptor = {
+  readonly id: string;
+  readonly label: string;
+  readonly available: boolean;
+  readonly supportsPluginProfiles?: boolean;
+  readonly environments?: readonly { id: string; label: string; available: boolean }[];
+  readonly options?: readonly {
+    id: string;
+    type: "toggle" | "select" | "text";
+    label: string;
+    placeholder?: string;
+    danger?: boolean;
+    choices?: readonly { value: string; label: string }[];
+  }[];
 };
 
 const ZOOM_KEY = "ac_term_font_offset";
-
 const clampFontPx = (px: number) => Math.max(10, Math.min(28, px));
 
 function createWorkspaceController() {
   let csrf = "";
+  let tmuxSocket = "ac-console";
   let profile: ProfileData | null = null;
-  let harnesses: readonly { id: string; label: string; available: boolean }[] = [];
-  let pluginProfiles: readonly { id: string }[] = [];
+  let harnesses: readonly HarnessDescriptor[] = [];
+  let pluginProfiles: readonly { readonly id: string; readonly label?: string }[] = [];
   let sessions: SessionRec[] = [];
   let activeId: string | null = null;
   let detachedId: string | null = null;
   let detachedReason = "";
   let bannerText = "";
   let fontOffset = Number(window.localStorage.getItem(ZOOM_KEY) || "0") || 0;
-  let term: XtermLike | null = null;
-  let fitAddon: { fit: () => void } | null = null;
-  let ws: WebSocket | null = null;
-  let resizeObs: ResizeObserver | null = null;
   let hostRoot: HTMLElement | null = null;
+  const stageMgr = createTerminalStageManager();
 
   const baseSize = () => Math.max(12, Math.min(18, Number(profile?.fontSizePx) || 16));
-  const sendResize = () => {
-    fitAddon?.fit();
-    if (term && ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
-    }
-  };
+  const currentFontPx = () => clampFontPx(baseSize() + fontOffset);
   const adjustZoom = (delta: number, reset = false) => {
     const base = baseSize();
     const next = reset ? base : clampFontPx(base + fontOffset + delta);
     fontOffset = next - base;
     tryRun(() => window.localStorage.setItem(ZOOM_KEY, String(fontOffset)));
-    if (!term) return;
-    term.options.fontSize = next;
-    sendResize();
-  };
-  const detach = () => {
-    resizeObs?.disconnect();
-    ws?.close();
-    term?.dispose();
-    resizeObs = ws = term = fitAddon = null;
+    stageMgr.setFontSize(next);
   };
   const clearDetached = () => {
     bannerText = detachedReason = "";
@@ -102,19 +86,30 @@ function createWorkspaceController() {
   const rerender = () => {
     if (hostRoot?.isConnected) render(hostRoot);
   };
-  const detachIfDisconnected = () => {
+  const parkIfDisconnected = () => {
     if (!hostRoot || hostRoot.isConnected) return;
     closeActivePopover();
-    detach();
+    stageMgr.parkAll();
     hostRoot = null;
   };
   const reload = async () => {
-    sessions = (await apiJson<{ sessions: SessionRec[] }>("/api/sessions")).sessions ?? [];
+    const res = await apiJson<{ tmuxSocket?: string; sessions: SessionRec[] }>("/api/sessions");
+    if (res.tmuxSocket) tmuxSocket = res.tmuxSocket;
+    sessions = res.sessions ?? [];
+    const runningIds = new Set(sessions.filter((s) => s.state === "running").map((s) => s.id));
+    stageMgr.pruneToRunning(runningIds);
     rerender();
   };
-  const postReload = (url: string, body: unknown, method = "POST", errBox?: HTMLElement | null) => {
+  const postReload = (
+    url: string,
+    body: unknown,
+    method = "POST",
+    errBox?: HTMLElement | null,
+    disposeId?: string,
+  ) => {
     void apiJson(url, method, body, csrf)
       .then(() => {
+        if (disposeId) stageMgr.disposeSession(disposeId);
         bannerText = "";
         closeActivePopover();
         return reload();
@@ -122,151 +117,47 @@ function createWorkspaceController() {
       .catch((e: unknown) => showInlineError(errBox ?? hostRoot, errMsg(e)));
   };
 
-  const handleStateOrErrorFrame = (m: WsMsg) => {
+  const handleStageFrame = (sessionId: string, m: Record<string, unknown>) => {
+    if (m.type === "detached") {
+      stageMgr.disposeSession(sessionId);
+      detachedId = sessionId;
+      detachedReason = typeof m.message === "string" ? m.message : "Detached by another tab";
+      rerender();
+      return;
+    }
+    if (m.type !== "error" && m.type !== "state") return;
     const detail = describeSessionEnd(m);
     if (detail) {
       bannerText = detail;
       showInlineError(hostRoot, detail);
     }
     if (m.state !== "running") {
+      stageMgr.disposeSession(sessionId);
       void reload().catch((e: unknown) => showInlineError(hostRoot, errMsg(e)));
     }
   };
 
-  const handleWsFrame = (xterm: XtermLike, sessionId: string, raw: string) => {
-    const m = JSON.parse(raw) as WsMsg;
-    if (m.type === "output" && typeof m.data === "string") {
-      xterm.write(m.data);
-      return;
-    }
-    if (m.type === "detached") {
-      detach();
-      detachedId = sessionId;
-      detachedReason = m.message || "Detached by another tab";
-      rerender();
-      return;
-    }
-    if (m.type === "error" || m.type === "state") handleStateOrErrorFrame(m);
-  };
-
-  const attach = (stage: HTMLElement, session: SessionRec) => {
-    detach();
-    stage.replaceChildren();
-    const mounted = createMountedXterm(stage, clampFontPx(baseSize() + fontOffset), profile);
-    if (!mounted) return;
-    const xterm = mounted.xterm as XtermLike;
-    xterm.attachCustomKeyEventHandler((ev) => {
-      const k =
-        ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.type === "keydown"
-          ? ZOOM_KEYS.get(ev.key)
-          : undefined;
-      if (!k) return true;
-      ev.preventDefault();
-      adjustZoom(k[0], k[1]);
-      return false;
-    });
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${window.location.host}/ws/terminal/${encodeURIComponent(session.id)}?cols=${xterm.cols}&rows=${xterm.rows}`;
-    const protocols = csrf ? ["ac-terminal.v1", `ac-token.${csrf}`] : ["ac-terminal.v1"];
-    const sock = new WebSocket(url, protocols);
-    sock.onmessage = (ev) => tryRun(() => handleWsFrame(xterm, session.id, String(ev.data)));
-    sock.onclose = () => {
-      if (ws !== sock) return;
-      ws = null;
-      detachedId = session.id;
-      detachedReason = detachedReason || "Connection closed";
-      rerender();
-    };
-    xterm.onData((data) => {
-      if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "input", data }));
-    });
-    [term, fitAddon, ws, resizeObs] = [xterm, mounted.fit, sock, new ResizeObserver(sendResize)];
-    resizeObs.observe(stage);
-  };
-
-  const openNewModal = () =>
-    openNewSessionModal({
-      harnesses,
-      pluginProfiles,
-      csrf,
-      onCreated: (sid) => {
-        selectSession(sid || null);
-        return reload();
-      },
-    });
-
-  const buildHistoryPopover = (anchor: HTMLElement, historyItems: readonly SessionRec[]) => {
-    const pop = openPopover(anchor, []);
-    for (const s of historyItems) {
-      const row = mk("div", "ac-term-history-row");
-      const isRun = s.state === "running";
-      row.append(
-        mk("span", "", `${s.title} (${s.state})`),
-        mkBtn(isRun ? "Select" : "Resume", "btn btn-ghost btn-sm", () => {
-          selectSession(s.id);
-          pop.remove();
-          if (isRun) rerender();
-          else postReload(`/api/sessions/${encodeURIComponent(s.id)}/resume`, {});
-        }),
-      );
-      pop.appendChild(row);
-    }
-    pop.appendChild(
-      mkBtn("Clear finished", "btn btn-ghost btn-sm", () =>
-        postReload("/api/sessions/cleanup", { mode: "purge-finished" }, "POST", pop),
-      ),
-    );
-  };
-
-  const buildToolbar = (active: SessionRec | null, historyItems: readonly SessionRec[]) => {
-    const bar = mk("div", "ac-term-toolbar");
-    bar.appendChild(mkBtn("+ New session", "btn btn-primary btn-sm", openNewModal));
-    if (active) {
-      if (active.itemId && isSafeHttpUrl(active.itemUrl)) {
-        bar.appendChild(
-          Object.assign(mk("a", "btn btn-ghost btn-sm", "View item"), {
-            href: active.itemUrl,
-            target: "_blank",
-            rel: "noopener noreferrer",
-          }),
-        );
-      }
-      const id = encodeURIComponent(active.id);
-      const ren = mkBtn("Rename", "btn btn-ghost btn-sm", () => {
-        const inp = Object.assign(mk("input"), { value: active.title });
-        const pop = openPopover(ren, [inp]);
-        pop.appendChild(
-          mkBtn("Save", "btn btn-primary btn-sm", () =>
-            postReload(`/api/sessions/${id}`, { title: inp.value.trim() }, "PATCH", pop),
-          ),
-        );
-      });
-      const stp = mkBtn("Stop", "btn btn-ghost btn-sm", () => {
-        const pop = openPopover(stp, [mk("span", "", "Stop and keep in History?")]);
-        pop.append(
-          mkBtn("Cancel", "btn btn-ghost btn-sm", closeActivePopover),
-          mkBtn("Stop session", "btn btn-danger btn-sm", () =>
-            postReload(`/api/sessions/${id}/stop`, {}, "POST", pop),
-          ),
-        );
-      });
-      bar.append(ren, stp);
-    }
-    const hist = mkBtn(`History (${historyItems.length})`, "btn btn-ghost btn-sm", () =>
-      buildHistoryPopover(hist, historyItems),
-    );
-    bar.appendChild(hist);
-    return bar;
-  };
-
   const renderStage = (stage: HTMLElement, active: SessionRec | null) => {
     if (active?.state === "running" && detachedId !== active.id) {
-      attach(stage, active);
+      stageMgr.attachOrReveal(stage, active.id, {
+        fontSize: currentFontPx(),
+        profile,
+        csrf,
+        onZoom: adjustZoom,
+        onFrame: handleStageFrame,
+        onClose: (sid) => {
+          detachedId = sid;
+          detachedReason = detachedReason || "Connection closed";
+          rerender();
+        },
+      });
       return;
     }
-    detach();
-    if (!active)
-      return void stage.appendChild(mk("p", "ac-term-empty", "No active terminal sessions."));
+    stageMgr.parkAll();
+    if (!active) {
+      stage.appendChild(mk("p", "ac-term-empty", "No active terminal sessions."));
+      return;
+    }
     if (active.state === "running") {
       stage.append(
         mk("p", "ac-term-detached-note", detachedReason || "Detached by another tab"),
@@ -280,14 +171,24 @@ function createWorkspaceController() {
     if (active.lastErrorOutput) {
       stage.appendChild(mk("pre", "ac-term-error-tail", active.lastErrorOutput));
     }
-    const url = `/api/sessions/${encodeURIComponent(active.id)}/resume`;
     stage.appendChild(
       mkBtn("Resume session", "btn btn-primary", () => {
         clearDetached();
-        postReload(url, {});
+        postReload(`/api/sessions/${encodeURIComponent(active.id)}/resume`, {});
       }),
     );
   };
+
+  const openNewModal = () =>
+    openNewSessionModal({
+      harnesses,
+      pluginProfiles,
+      csrf,
+      onCreated: (sid) => {
+        selectSession(sid || null);
+        return reload();
+      },
+    });
 
   const render = (root: HTMLElement) => {
     const openTabs = sessions.filter(
@@ -308,8 +209,18 @@ function createWorkspaceController() {
         }),
       );
     }
+    stageMgr.parkAll();
     const stage = mk("div", "ac-term-stage");
-    root.replaceChildren(buildToolbar(active, historyItems), tabs, stage);
+    const toolbar = buildTerminalToolbar(active, historyItems, {
+      tmuxSocket,
+      csrf,
+      hostRoot,
+      openNewModal,
+      selectSession,
+      rerender,
+      postReload,
+    });
+    root.replaceChildren(toolbar, tabs, stage);
     if (bannerText) showInlineError(root, bannerText);
     renderStage(stage, active);
   };
@@ -320,16 +231,17 @@ function createWorkspaceController() {
       const [sInfo, prof, hRes, pRes, sRes] = await Promise.all([
         apiJson<{ csrfToken?: string }>("/api/session").catch(() => ({ csrfToken: "" })),
         apiJson<ProfileData>("/api/terminal-profile"),
-        apiJson<{ harnesses: typeof harnesses }>("/api/harnesses"),
+        apiJson<{ harnesses: HarnessDescriptor[] }>("/api/harnesses"),
         apiJson<{ profiles: typeof pluginProfiles }>("/api/plugin-profiles").catch(() => ({
           profiles: [],
         })),
-        apiJson<{ sessions: SessionRec[] }>("/api/sessions"),
+        apiJson<{ tmuxSocket?: string; sessions: SessionRec[] }>("/api/sessions"),
       ]);
       csrf = sInfo.csrfToken || "";
       profile = prof;
       harnesses = hRes.harnesses ?? [];
       pluginProfiles = pRes.profiles ?? [];
+      if (sRes.tmuxSocket) tmuxSocket = sRes.tmuxSocket;
       sessions = sRes.sessions ?? [];
       await loadAssetsAndFonts(prof);
       if (root.isConnected) render(root);
@@ -337,10 +249,55 @@ function createWorkspaceController() {
       root.replaceChildren(mk("p", "terminal-disabled-note", errMsg(e)));
     }
   };
+
+  const openInspectorLaunchModal = async (prefill: {
+    readonly repo?: string;
+    readonly itemId?: string;
+    readonly itemTitle?: string;
+    readonly itemUrl?: string;
+    readonly title?: string;
+    readonly initialPrompt?: string;
+  }) => {
+    const [sInfo, hRes, locs, pRes] = await Promise.all([
+      apiJson<{ csrfToken?: string }>("/api/session").catch(() => ({ csrfToken: csrf })),
+      harnesses.length > 0
+        ? Promise.resolve({ harnesses })
+        : apiJson<{ harnesses: HarnessDescriptor[] }>("/api/harnesses"),
+      apiJson<import("./terminal-fs-picker.js").LocationsData>("/api/locations").catch(() => null),
+      apiJson<{ profiles: typeof pluginProfiles }>("/api/plugin-profiles").catch(() => ({
+        profiles: pluginProfiles,
+      })),
+    ]);
+    csrf = sInfo.csrfToken || csrf;
+    harnesses = hRes.harnesses ?? harnesses;
+    pluginProfiles = pRes.profiles ?? pluginProfiles;
+    const matchedCwd = matchRepoLocationPath(locs, prefill.repo);
+    const preferredHarness = harnesses.find((h) => h.id === "claude" && h.available)?.id;
+    openNewSessionModal({
+      harnesses,
+      pluginProfiles,
+      csrf,
+      ...(locs ? { locations: locs } : {}),
+      prefill: {
+        ...prefill,
+        ...(matchedCwd ? { cwd: matchedCwd } : {}),
+        ...(preferredHarness ? { harnessId: preferredHarness } : {}),
+      },
+      onCreated: (sid) => {
+        if (sid) selectSession(sid);
+        const href = prefill.repo
+          ? `/?view=sessions&repo=${encodeURIComponent(prefill.repo)}`
+          : "/?view=sessions";
+        requestNavigation(href);
+      },
+    });
+  };
+
   return {
     mountSessions,
-    mountInspectorActions: (el: HTMLElement) => mountInspectorActions(el, selectSession),
-    detachIfDisconnected,
+    mountInspectorActions: (el: HTMLElement) =>
+      mountInspectorActions(el, (prefill) => openInspectorLaunchModal(prefill)),
+    parkIfDisconnected,
   };
 }
 
@@ -348,7 +305,7 @@ function createWorkspaceController() {
 export function initTerminalWorkspace(): void {
   const ctrl = createWorkspaceController();
   const mount = () => {
-    ctrl.detachIfDisconnected();
+    ctrl.parkIfDisconnected();
     for (const [id, fn] of [
       ["sessions-workspace-root", ctrl.mountSessions],
       ["inspector-actions-root", ctrl.mountInspectorActions],

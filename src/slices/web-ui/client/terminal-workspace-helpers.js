@@ -266,8 +266,66 @@ export function openModalShell(content) {
   return backdrop;
 }
 
-/** @param {HTMLElement} root @param {(sessionId: string) => void} [onSessionCreated] */
-export async function mountInspectorActions(root, onSessionCreated) {
+/**
+ * @param {HTMLElement | null} container
+ * @param {string} message
+ */
+export function showInlineNotice(container, message) {
+  if (!container) return;
+  let el = container.querySelector(".ac-term-notice");
+  if (!el) {
+    el = mk("p", "ac-term-notice");
+    el.setAttribute("role", "status");
+    container.prepend(el);
+  }
+  el.textContent = message;
+}
+
+/**
+ * @param {string} socketName
+ * @param {string} tmuxName
+ * @returns {string}
+ */
+export function buildTmuxAttachCommand(socketName, tmuxName) {
+  return `tmux -u -L ${socketName || "ac-console"} attach-session -t ${tmuxName}`;
+}
+
+/**
+ * @param {HTMLElement} root
+ * @param {HTMLElement} launchBtn
+ */
+function buildInspectorPrefill(root, launchBtn) {
+  const repo = root.dataset.itemRepo || launchBtn.dataset.itemRepo || "";
+  const itemId = root.dataset.itemId || launchBtn.dataset.itemId || "";
+  const itemTitle = root.dataset.itemTitle || "";
+  const title = (itemTitle || itemId || repo || "Terminal session").slice(0, 64);
+  const itemUrl = root.dataset.itemUrl || "";
+  const summaryParts = [repo, itemId, itemTitle].filter(Boolean).join(" — ");
+  const initialPrompt = summaryParts
+    ? `Investigate ${summaryParts}${itemUrl ? ` (${itemUrl})` : ""}`
+    : "";
+  return {
+    ...(repo ? { repo } : {}),
+    ...(itemId ? { itemId } : {}),
+    ...(itemTitle ? { itemTitle } : {}),
+    ...(itemUrl ? { itemUrl } : {}),
+    title,
+    ...(initialPrompt ? { initialPrompt } : {}),
+  };
+}
+
+/**
+ * @param {HTMLElement} root
+ * @param {(prefill: {
+ *   readonly repo?: string;
+ *   readonly itemId?: string;
+ *   readonly itemTitle?: string;
+ *   readonly itemUrl?: string;
+ *   readonly title?: string;
+ *   readonly initialPrompt?: string;
+ * }, anchorRoot: HTMLElement) => Promise<void> | void} onLaunchRequest
+ */
+export function mountInspectorActions(root, onLaunchRequest) {
   const launchBtn = root.querySelector("[data-launch-terminal]");
   if (!(launchBtn instanceof HTMLElement) || launchBtn.dataset.termBound === "1") return;
   launchBtn.dataset.termBound = "1";
@@ -276,34 +334,9 @@ export async function mountInspectorActions(root, onSessionCreated) {
     if (launchBtn.dataset.launching === "1") return;
     launchBtn.dataset.launching = "1";
     launchBtn.setAttribute("aria-busy", "true");
-    const repo = root.dataset.itemRepo || launchBtn.dataset.itemRepo || "";
-    const itemId = root.dataset.itemId || launchBtn.dataset.itemId || "";
-    const title = root.dataset.itemTitle || itemId || repo || "Terminal session";
-    const itemUrl = root.dataset.itemUrl || "";
-    void apiJson("/api/session")
-      .then((s) =>
-        apiJson(
-          "/api/sessions",
-          "POST",
-          {
-            harnessId: "shell",
-            environment: "wsl",
-            ...(repo ? { repo } : {}),
-            ...(itemId ? { itemId } : {}),
-            ...(itemUrl ? { itemUrl } : {}),
-            title: title.slice(0, 64),
-          },
-          /** @type {{ csrfToken?: string }} */ (s)?.csrfToken || "",
-        ),
-      )
-      .then((created) => {
-        const sid = /** @type {{ session?: { id?: string } }} */ (created)?.session?.id;
-        if (typeof sid === "string" && sid) onSessionCreated?.(sid);
-        const href = repo ? `/?view=sessions&repo=${encodeURIComponent(repo)}` : "/?view=sessions";
-        requestNavigation(href);
-      })
+    void Promise.resolve(onLaunchRequest(buildInspectorPrefill(root, launchBtn), root))
       .catch((e) => {
-        showInlineError(root, `Could not start terminal session: ${errMsg(e)}`);
+        showInlineError(root, `Could not open terminal launcher: ${errMsg(e)}`);
       })
       .finally(() => {
         delete launchBtn.dataset.launching;

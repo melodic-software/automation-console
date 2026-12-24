@@ -309,6 +309,7 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
         ledgerPath: path.join(tmpDir, "sessions.json"),
         defaultCwd: tmpDir,
         workspaceOptions: { homeDir: tmpDir },
+        harnessOptions: { isExecutable: () => true },
         sessionStoreOptions: {
           runTmux: () => "",
           capacityGuard: createCapacityPolicy({ maxConcurrentLocalAgents: 1 }),
@@ -374,8 +375,14 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
       const badIdPark = await postJson(server, "/api/sessions/%ZZ/park", {});
       assert.equal(badIdPark.status, 400);
 
-      const capBlocked = await postJson(server, "/api/sessions", {
+      const shellAllowed = await postJson(server, "/api/sessions", {
         harnessId: "shell",
+        cwd: tmpDir,
+      });
+      assert.equal(shellAllowed.status, 201);
+
+      const capBlocked = await postJson(server, "/api/sessions", {
+        harnessId: "claude",
         cwd: tmpDir,
       });
       assert.equal(capBlocked.status, 429);
@@ -488,15 +495,17 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     ws2.sendJson({ type: "input", data: 'echo "PROOF"":$LIVE_PROOF"\r' });
     await ws2.waitForOutput("PROOF:SURVIVED_REATTACH");
 
-    const wsEvictor = await connectWs(
+    const wsCoClient = await connectWs(
       server.port,
       `/ws/terminal/${session.id}?cols=120&rows=36`,
       server.csrfToken,
     );
-    const detachedMsg = await ws2.waitForMessage((m) => m.type === "detached");
-    assert.equal(detachedMsg.reason, "attached-elsewhere");
+    await wsCoClient.waitForOutput("PROOF:SURVIVED_REATTACH");
+    wsCoClient.sendJson({ type: "input", data: 'echo "SHARED"_"ATTACH_OK"\r' });
+    await ws2.waitForOutput("SHARED_ATTACH_OK");
+    await wsCoClient.waitForOutput("SHARED_ATTACH_OK");
     await ws2.close();
-    await wsEvictor.close();
+    await wsCoClient.close();
 
     const stopRes = await postJson(server, `/api/sessions/${session.id}/stop`, {});
     assert.equal(stopRes.status, 200);
@@ -627,7 +636,7 @@ test("cold-resume enforces CapacityGuardPort pre-flight BEFORE killing an exited
     const store = createTmuxSessionStore({
       socketName: `ac-cap-res-${process.pid}`,
       ledgerPath: path.join(tmpDir, "sessions.json"),
-      harnessRegistry: createHarnessRegistry({ homeDir: tmpDir }),
+      harnessRegistry: createHarnessRegistry({ homeDir: tmpDir, isExecutable: () => true }),
       defaultCwd: tmpDir,
       capacityGuard: createCapacityPolicy({ maxConcurrentLocalAgents: 1 }),
       readCapacitySnapshot: (_n, cwd) => healthySnapshot(activeAgents, cwd),
@@ -639,7 +648,7 @@ test("cold-resume enforces CapacityGuardPort pre-flight BEFORE killing an exited
         return "";
       },
     });
-    const spawned = store.spawnSession({ harnessId: "shell", cwd: tmpDir });
+    const spawned = store.spawnSession({ harnessId: "claude", cwd: tmpDir });
     deadTmuxName = spawned.tmuxName;
     assert.equal(store.getSession(spawned.id)?.state, "exited");
     killed.length = 0;

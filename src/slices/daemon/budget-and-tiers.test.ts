@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -7,6 +7,7 @@ import { deflateRawSync } from "node:zlib";
 
 import { DEFAULT_MAX_COLD_ARTIFACTS_PER_CYCLE } from "./artifact-pagination.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
+import { normalizeEtagClientConfig } from "./github-etag-helpers.ts";
 import { createMonitorDaemon } from "./monitor-daemon.ts";
 import { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
 import { createTelemetryCollector } from "./telemetry-collector.ts";
@@ -574,4 +575,51 @@ test("in-memory cached artifacts survive when scan stops at eviction floor witho
   });
   assert.equal(downloadedIds.length, beforeSecondCycle);
   assert.ok(cycle2Records.length > 0);
+});
+
+test("legacy etag cache entries without savedAtMs are stamped on hydrate, flushed, and pruned after 24h TTL under 16 MiB default cap", () => {
+  assert.equal(normalizeEtagClientConfig({}).maxEtagCacheBytes, 16 * 1024 * 1024);
+  const tmpDir = mkdtempSync(path.join(tmpdir(), "ac-etag-legacy-"));
+  const etagCacheFilePath = path.join(tmpDir, "etag-cache.json");
+  try {
+    let now = Date.parse("2026-12-08T12:00:00Z");
+    writeFileSync(
+      etagCacheFilePath,
+      JSON.stringify({
+        schemaVersion: 1,
+        entries: [
+          {
+            url: "https://api.github.com/legacy-entry",
+            etag: '"legacy-1"',
+            hasNextPage: false,
+            body: { ok: true },
+          },
+        ],
+      }),
+      "utf8",
+    );
+    const client1 = createGitHubEtagClient({
+      token: "ghs_legacy_etag",
+      nowMs: () => now,
+      etagCacheFilePath,
+      etagEntryTtlMs: 24 * 60 * 60 * 1000,
+    });
+    assert.equal(client1.getEtagCacheSize?.(), 1);
+    assert.equal(client1.persistEtagCache?.({ force: true }), true);
+    const stamped = JSON.parse(readFileSync(etagCacheFilePath, "utf8")) as {
+      entries: { url: string; savedAtMs?: number }[];
+    };
+    assert.equal(stamped.entries[0]?.savedAtMs, now);
+
+    now += 25 * 60 * 60 * 1000;
+    const client2 = createGitHubEtagClient({
+      token: "ghs_legacy_etag_expired",
+      nowMs: () => now,
+      etagCacheFilePath,
+      etagEntryTtlMs: 24 * 60 * 60 * 1000,
+    });
+    assert.equal(client2.getEtagCacheSize?.(), 0);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

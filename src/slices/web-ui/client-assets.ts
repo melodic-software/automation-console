@@ -47,6 +47,9 @@ const ALLOWED_TS_CLIENT_MODULES: ReadonlyMap<string, string> = new Map([
   ["terminal-workspace.js", "terminal-workspace.ts"],
 ]);
 const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set([
+  "terminal-stage.js",
+  "terminal-fs-picker.js",
+  "terminal-toolbar.js",
   "terminal-workspace-helpers.js",
   "terminal-xterm.js",
   "terminal-session-modal.js",
