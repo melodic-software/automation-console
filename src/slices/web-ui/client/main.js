@@ -330,10 +330,11 @@ function syncInspectorOnSwap(mainEl, parsedDoc, navCtx) {
     const adopted = document.adoptNode(nextSheet);
     curSheet.replaceWith(adopted);
     split?.classList.toggle("inspector-open", !adopted.hidden);
+    if (adopted.hidden) split?.classList.remove("focus-expanded");
     focusAfterInspectorSwap(mainEl, adopted, navCtx);
   } else if (curSheet instanceof HTMLElement) {
     curSheet.hidden = true;
-    split?.classList.remove("inspector-open");
+    split?.classList.remove("inspector-open", "focus-expanded");
   }
 }
 
@@ -381,7 +382,7 @@ export function bootConsole() {
   );
 
   initInspector({ showToast });
-  initEntityInspector();
+  initEntityInspector({ showToast });
   initAdHocModal({ showToast });
   initRunTracker({ showToast });
   initHil({ getActiveRepoScope, showToast });

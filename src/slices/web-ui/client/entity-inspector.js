@@ -32,6 +32,15 @@ async function fetchEntity(repo, kind, num) {
   return { entity, names };
 }
 
+/** @type {{ showToast?: (msg: string, tone: string, opts?: any) => void }} */
+let inspectorHooks = {};
+
+/** @param {string} msg @param {string} tone @param {any} [opts] */
+function notifyInspector(msg, tone, opts = null) {
+  if (inspectorHooks.showToast) inspectorHooks.showToast(msg, tone, opts);
+  else showEntityToast(msg, /** @type {"ok" | "warn" | "danger" | "info"} */ (tone));
+}
+
 /** @param {HTMLElement} root */
 async function hydrateLiveEntity(root) {
   const repo = root.dataset.itemRepo ?? "";
@@ -50,7 +59,7 @@ async function hydrateLiveEntity(root) {
         renderLiveEntityContent(root, entity, {
           csrf: session.csrf,
           runId: root.dataset.runId || "",
-          notify: showEntityToast,
+          notify: notifyInspector,
         });
       }
     }
@@ -324,7 +333,16 @@ async function toggleWorkflowPicker(trigger) {
   }
 }
 
+function clearFocusExpanded() {
+  const split = document.querySelector(".workspace-split.focus-expanded");
+  if (!split) return;
+  split.classList.remove("focus-expanded");
+  document.getElementById("item-inspector-expand")?.setAttribute("aria-pressed", "false");
+}
+
 function hydrateCurrentSheet() {
+  const sheet = document.getElementById("item-inspector-sheet");
+  if (!sheet || sheet.hidden) clearFocusExpanded();
   const root = document.getElementById("entity-live-root");
   if (root && root.dataset.hydrated !== "1") {
     root.dataset.hydrated = "1";
@@ -338,26 +356,24 @@ function handleInspectorClick(ev, t) {
   if (expandBtn instanceof HTMLElement) {
     ev.preventDefault();
     const next = document.querySelector(".workspace-split")?.classList.toggle("focus-expanded");
-    expandBtn.setAttribute("aria-pressed", String(Boolean(next)));
-    return;
+    return expandBtn.setAttribute("aria-pressed", String(Boolean(next)));
   }
   const labelBtn = t.closest("#label-picker-trigger");
   if (labelBtn instanceof HTMLElement) {
     ev.preventDefault();
-    void toggleLabelPicker(labelBtn);
-    return;
+    return void toggleLabelPicker(labelBtn);
   }
   const wfBtn = t.closest("#workflow-picker-trigger");
   if (wfBtn instanceof HTMLElement) {
     ev.preventDefault();
-    void toggleWorkflowPicker(wfBtn);
-    return;
+    return void toggleWorkflowPicker(wfBtn);
   }
   const newIss = t.closest("[data-new-issue-trigger]");
   if (newIss instanceof HTMLElement) {
     ev.preventDefault();
-    void openNewIssueModal(newIss.dataset.issueRepo || document.body.dataset.scopeRepo || "");
-    return;
+    return void openNewIssueModal(
+      newIss.dataset.issueRepo || document.body.dataset.scopeRepo || "",
+    );
   }
   const browseIss = t.closest("[data-browse-issues-trigger]");
   if (browseIss instanceof HTMLElement) {
@@ -368,15 +384,13 @@ function handleInspectorClick(ev, t) {
   }
 }
 
-export function initEntityInspector() {
+/** @param {{ showToast?: (msg: string, tone: string, opts?: any) => void }} [hooks] */
+export function initEntityInspector(hooks = {}) {
+  inspectorHooks = hooks;
   hydrateCurrentSheet();
   window.addEventListener("ac:fragment-swapped", hydrateCurrentSheet);
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape") return;
-    const split = document.querySelector(".workspace-split.focus-expanded");
-    if (!split) return;
-    split.classList.remove("focus-expanded");
-    document.getElementById("item-inspector-expand")?.setAttribute("aria-pressed", "false");
+    if (ev.key === "Escape") clearFocusExpanded();
   });
   document.addEventListener("click", (ev) => {
     if (ev.target instanceof Element) handleInspectorClick(ev, ev.target);

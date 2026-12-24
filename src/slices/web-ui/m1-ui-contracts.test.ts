@@ -136,12 +136,22 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
 
   const modal = router.resolveAsset("/app/ad-hoc-modal.js");
   assert.ok(modal);
+  assert.match(modal.body, /session\.repos/u);
+  assert.doesNotMatch(modal.body, /session\.allowedRepositories/u);
   assert.match(modal.body, /simplify-code/u);
   assert.match(modal.body, /tidy-code/u);
   assert.match(modal.body, /scan-architecture/u);
   assert.match(modal.body, /doc-ablation/u);
   assert.match(modal.body, /retro-audit/u);
   assert.match(modal.body, /ad-hoc-agent\.yml/u);
+
+  const inspector = router.resolveAsset("/app/entity-inspector.js");
+  const mainJs = router.resolveAsset("/app/main.js");
+  assert.ok(inspector && mainJs);
+  assert.match(inspector.body, /clearFocusExpanded/u);
+  assert.match(inspector.body, /inspectorHooks\.showToast/u);
+  assert.match(mainJs.body, /initEntityInspector\(\{\s*showToast\s*\}\)/u);
+  assert.match(mainJs.body, /focus-expanded/u);
 
   const tracker = router.resolveAsset("/app/run-tracker.js");
   assert.ok(tracker);

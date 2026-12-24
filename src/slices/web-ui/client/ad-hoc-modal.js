@@ -36,7 +36,7 @@ async function openAdHocTaskModal(initialRepo) {
     notify(`Could not load session: ${errMsg(err)}`, "danger");
     return;
   }
-  const repos = session.allowedRepositories ?? [];
+  const repos = session.repos ?? [];
   if (repos.length === 0) {
     notify("Start the console with --hil-repo to launch cloud tasks.", "warn");
     return;
