@@ -1,7 +1,7 @@
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
-  mergeHarnessProblemLists,
+  mergeHarnessProblems,
 } from "../../shared/harness-problems.ts";
 
 function asObj(value: unknown): Record<string, unknown> | null {
@@ -101,17 +101,12 @@ function mergeHarnessMetadata(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
 ): void {
-  const existingHp = extractHarnessProblems(existing);
-  const incomingHp = extractHarnessProblems(incoming);
-  const mergedProblems = mergeHarnessProblemLists(existingHp.entries, incomingHp.entries);
-  if (mergedProblems !== undefined) merged.harnessProblems = mergedProblems;
-  if (existingHp.count !== undefined || incomingHp.count !== undefined) {
-    merged.harnessProblemsCount = Math.max(
-      mergedProblems?.length ?? 0,
-      existingHp.count ?? 0,
-      incomingHp.count ?? 0,
-    );
-  }
+  const problems = mergeHarnessProblems(
+    extractHarnessProblems(existing),
+    extractHarnessProblems(incoming),
+  );
+  if (problems.entries !== undefined) merged.harnessProblems = problems.entries;
+  if (problems.count !== undefined) merged.harnessProblemsCount = problems.count;
   const existingLimits = extractDiscloseLimits(existing);
   const incomingLimits = extractDiscloseLimits(incoming);
   if (existingLimits && incomingLimits) {

@@ -1,12 +1,10 @@
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
+
+import { isPlainObject } from "../../shared/guards.ts";
 
 const TAIL_READ_CHUNK_BYTES = 64 * 1024;
 export const MAX_TAIL_LINE_CHARS = 256 * 1024;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 export interface JsonlFileTailer {
   readonly poll: (broadcast: boolean) => void;
@@ -33,35 +31,23 @@ export function createJsonlFileTailer(
     }
   };
 
+  const appendToLine = (segment: string): void => {
+    if (partialLine.length + segment.length > MAX_TAIL_LINE_CHARS) discardingOversizedLine = true;
+    partialLine = discardingOversizedLine ? "" : partialLine + segment;
+  };
+
   const ingestLines = (text: string, broadcast: boolean): void => {
     let start = 0;
-    while (start < text.length) {
-      const nlIdx = text.indexOf("\n", start);
-      if (nlIdx === -1) {
-        if (!discardingOversizedLine) {
-          const tail = start === 0 ? text : text.slice(start);
-          if (partialLine.length + tail.length > MAX_TAIL_LINE_CHARS) {
-            partialLine = "";
-            discardingOversizedLine = true;
-          } else {
-            partialLine += tail;
-          }
-        }
-        return;
-      }
-
-      if (discardingOversizedLine) {
-        discardingOversizedLine = false;
-        partialLine = "";
-      } else {
-        const segment = text.slice(start, nlIdx);
-        if (partialLine.length + segment.length <= MAX_TAIL_LINE_CHARS) {
-          processCompleteLine(partialLine + segment, broadcast);
-        }
-        partialLine = "";
-      }
+    let nlIdx = text.indexOf("\n");
+    while (nlIdx !== -1) {
+      appendToLine(text.slice(start, nlIdx));
+      processCompleteLine(partialLine, broadcast);
+      partialLine = "";
+      discardingOversizedLine = false;
       start = nlIdx + 1;
+      nlIdx = text.indexOf("\n", start);
     }
+    appendToLine(text.slice(start));
   };
 
   const readRange = (
@@ -97,7 +83,7 @@ export function createJsonlFileTailer(
   };
 
   const poll = (broadcast: boolean): void => {
-    if (!filePath || !existsSync(filePath)) return;
+    if (!filePath) return;
     let size = 0;
     let nextIdentity = "";
     try {

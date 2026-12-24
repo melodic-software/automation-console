@@ -102,11 +102,11 @@ function findRepoFromSnapshotChecks(
   snapshot: DashboardSnapshot | null | undefined,
 ): string | null {
   if (!snapshot || !NUMERIC_RUN_ID_RE.test(runId)) return null;
-  const needle = `/actions/runs/${runId}`;
+  const runUrlRe = new RegExp(`/actions/runs/${runId}(?!\\d)`, "u");
   for (const finding of snapshot.bottlenecks.bottlenecks) {
     for (const offender of finding.topOffenders ?? []) {
       if (
-        offender.url?.includes(needle) &&
+        runUrlRe.test(offender.url ?? "") &&
         offender.repository &&
         REPO_SLUG_RE.test(offender.repository)
       ) {

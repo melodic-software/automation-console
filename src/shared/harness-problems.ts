@@ -161,6 +161,20 @@ export function mergeHarnessProblemLists(
   return Object.freeze(out);
 }
 
+export function mergeHarnessProblems(
+  primary: ExtractedHarnessProblems,
+  secondary: ExtractedHarnessProblems,
+): ExtractedHarnessProblems {
+  const entries = mergeHarnessProblemLists(primary.entries, secondary.entries);
+  const hasCount = primary.count !== undefined || secondary.count !== undefined;
+  return {
+    entries,
+    count: hasCount
+      ? Math.max(entries?.length ?? 0, primary.count ?? 0, secondary.count ?? 0)
+      : undefined,
+  };
+}
+
 export function countDistinctHarnessRuns(entries: readonly HarnessProblemEntry[]): number {
   const keys = new Set<string>();
   entries.forEach((entry, idx) => {

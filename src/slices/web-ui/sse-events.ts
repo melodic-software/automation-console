@@ -158,7 +158,7 @@ function writeSseError(
   res.end(JSON.stringify(buildHttpErrorPayload({ code: "SERVICE_UNAVAILABLE", message: error })));
 }
 
-export function buildSseHeaders(cspHeader: string | undefined): Record<string, string> {
+function buildSseHeaders(cspHeader: string | undefined): Record<string, string> {
   return {
     "content-type": "text/event-stream; charset=utf-8",
     "cache-control": "no-store",
@@ -328,6 +328,11 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
       return;
     }
 
+    if (req.method === "HEAD") {
+      res.writeHead(200, buildSseHeaders(options.cspHeader)).end();
+      return;
+    }
+
     req.setTimeout?.(0);
     res.setTimeout?.(0);
     res.writeHead(200, buildSseHeaders(options.cspHeader));
@@ -336,10 +341,10 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     if (isCleaned()) return;
     if (!writeBoundedSseChunk(entry, `: connected ${nowIso()}\n\n`, maxPendingBytes)) return;
 
-    for (const item of selectReplayItems(req)) {
-      if (!writeBoundedSseChunk(entry, formatSseFrame(item), maxPendingBytes)) return;
-    }
-    if (!isCleaned()) subscribers.add(entry);
+    const replayed = selectReplayItems(req).every((item) =>
+      writeBoundedSseChunk(entry, formatSseFrame(item), maxPendingBytes),
+    );
+    if (replayed && !isCleaned()) subscribers.add(entry);
   };
 
   const close = (): void => {

@@ -1,7 +1,7 @@
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
-  mergeHarnessProblemLists,
+  mergeHarnessProblems,
 } from "./harness-problems.ts";
 import { asObj, readTrimmedStr } from "./telemetry-schema-records.ts";
 
@@ -146,7 +146,7 @@ function sameStringList(
   return a.every((item, idx) => item === b[idx]);
 }
 
-function mergeHarnessProblems(
+function patchHarnessProblems(
   existing: Record<string, unknown>,
   span: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -154,18 +154,12 @@ function mergeHarnessProblems(
   const existingProblems = extractHarnessProblems(existing);
   const spanProblems = extractHarnessProblems(span);
   if (spanProblems.count === undefined && spanProblems.entries === undefined) return;
-  const mergedList = mergeHarnessProblemLists(existingProblems.entries, spanProblems.entries);
-  const mergedCount = Math.max(
-    mergedList?.length ?? 0,
-    existingProblems.count ?? 0,
-    spanProblems.count ?? 0,
-  );
+  const { entries, count: mergedCount = 0 } = mergeHarnessProblems(existingProblems, spanProblems);
   if (
-    mergedList !== undefined &&
-    (!sameStringList(existingProblems.entries, mergedList) ||
-      existing.harnessProblems === undefined)
+    entries !== undefined &&
+    (!sameStringList(existingProblems.entries, entries) || existing.harnessProblems === undefined)
   ) {
-    patch.harnessProblems = mergedList;
+    patch.harnessProblems = entries;
   }
   if (mergedCount > (existingProblems.count ?? -1) || existing.harnessProblemsCount === undefined) {
     patch.harnessProblemsCount = mergedCount;
@@ -208,7 +202,7 @@ function mergeHarnessAndEntityFields(
       patch.entityId = spanId;
     }
   }
-  mergeHarnessProblems(existing, span, patch);
+  patchHarnessProblems(existing, span, patch);
   mergeDiscloseLimits(existing, span, patch);
 }
 

@@ -38,6 +38,21 @@ class FakeNode {
     this.children.push(node);
     return node;
   }
+  insertBefore(node: FakeNode, ref: FakeNode | null): void {
+    this.children.splice(ref ? this.children.indexOf(ref) : this.children.length, 0, node);
+  }
+  replaceChildren(...nodes: FakeNode[]): void {
+    this.children = nodes;
+  }
+  get childNodes(): FakeNode[] {
+    return this.children;
+  }
+  get allText(): string {
+    return [this.textContent, ...this.children.map((c) => c.allText)].join(" ");
+  }
+  hasAttribute(k: string): boolean {
+    return this.attrs.has(k);
+  }
   querySelector(sel: string): FakeNode | null {
     return this.matches.get(sel)?.[0] ?? null;
   }
@@ -61,17 +76,26 @@ class FakeNode {
 
 class FakeDialog extends FakeNode {}
 
+class FakeParser {
+  parseFromString(): { querySelector: () => null; body: FakeNode; title: string } {
+    return { querySelector: () => null, body: new FakeNode("body"), title: "" };
+  }
+}
+
 interface FakePage {
   readonly doc: FakeNode;
   readonly win: FakeNode;
   readonly ids: Map<string, FakeNode>;
   readonly storage: Map<string, string>;
+  readonly timers: Map<number, () => void>;
 }
 
 async function withFakePage(run: (page: FakePage) => void | Promise<void>): Promise<void> {
   const g = globalThis as Record<string, unknown>;
   const ids = new Map<string, FakeNode>();
   const storage = new Map<string, string>();
+  const timers = new Map<number, () => void>();
+  let lastTimerId = 0;
   const doc = new FakeNode("#document");
   const win = new FakeNode("#window");
   Object.assign(doc, {
@@ -79,6 +103,8 @@ async function withFakePage(run: (page: FakePage) => void | Promise<void>): Prom
     body: new FakeNode("body"),
     activeElement: null,
     createElement: (tag: string) => new FakeNode(tag),
+    createDocumentFragment: () => new FakeNode("#fragment"),
+    createTextNode: (text: string) => Object.assign(new FakeNode("#text"), { textContent: text }),
     getElementById: (id: string) => ids.get(id) ?? null,
   });
   Object.assign(win, {
@@ -87,8 +113,12 @@ async function withFakePage(run: (page: FakePage) => void | Promise<void>): Prom
       getItem: (k: string) => storage.get(k) ?? null,
       setItem: (k: string, v: string) => storage.set(k, v),
     },
-    setTimeout: () => 1,
-    clearTimeout: () => void 0,
+    setTimeout: (fn: () => void) => {
+      lastTimerId += 1;
+      timers.set(lastTimerId, fn);
+      return lastTimerId;
+    },
+    clearTimeout: (id: number) => timers.delete(id),
     matchMedia: () => ({ matches: true }),
   });
   const fakes: Record<string, unknown> = {
@@ -99,17 +129,43 @@ async function withFakePage(run: (page: FakePage) => void | Promise<void>): Prom
     HTMLInputElement: FakeDialog,
     HTMLAnchorElement: FakeDialog,
     HTMLDialogElement: FakeDialog,
+    HTMLSelectElement: FakeDialog,
+    HTMLButtonElement: FakeDialog,
+    DOMParser: FakeParser,
+    CSS: { escape: (raw: string) => raw },
+    fetch: globalThis.fetch,
   };
   const saved = new Map(Object.keys(fakes).map((k) => [k, g[k]]));
   Object.assign(g, fakes);
   try {
-    await run({ doc, win, ids, storage });
+    await run({ doc, win, ids, storage, timers });
   } finally {
     Object.assign(g, Object.fromEntries(saved));
   }
 }
 
 const load = (name: string) => import(new URL(`./client/${name}`, import.meta.url).href);
+
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+const jsonResponse = (payload: unknown) => ({
+  ok: true,
+  status: 200,
+  headers: { get: () => "application/json" },
+  json: () => Promise.resolve(payload),
+});
+
+const rejectOnAbort = (signal: AbortSignal) =>
+  new Promise<never>((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+
+function clickTarget(selector: string, attrs: Record<string, string> = {}): FakeNode {
+  const node = new FakeNode("button");
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.matches.set(`closest:${selector}`, [node]);
+  return node;
+}
 
 test("showToast builds the message, link, action, and dismiss controls", async () => {
   const { showToast } = await load("main.js");
@@ -234,5 +290,153 @@ test("the g chord arms one hub shortcut and then disarms", async () => {
     press("p");
     press("p");
     assert.deepEqual(hrefs, ["/?view=pulls"]);
+  });
+});
+
+test("a replaced navigation leaves the progress bar to the navigation that replaced it", async () => {
+  const { initNavigation, navigateTo } = await load("navigation.js");
+  await withFakePage(async ({ doc, win, ids, timers }) => {
+    win.dispatchEvent = () => true;
+    const bar = new FakeNode();
+    bar.hidden = true;
+    ids.set("nav-progress", bar);
+    ids.set("main", new FakeNode("main"));
+    const fireTimers = () => {
+      for (const [id, fn] of [...timers]) {
+        timers.delete(id);
+        fn();
+      }
+    };
+    const link = Object.assign(new FakeDialog("a"), { href: "http://127.0.0.1:1/?view=pulls" });
+    link.matches.set("closest:a.rail-link, a.tab-btn", [link]);
+    initNavigation();
+    globalThis.fetch = (async () => jsonResponse({ html: "<p>x</p>" })) as never;
+    doc.emit("pointerenter", { target: link });
+    fireTimers();
+    await settle();
+
+    globalThis.fetch = ((_url: string, init: { signal: AbortSignal }) =>
+      rejectOnAbort(init.signal)) as never;
+    const first = navigateTo("/?view=live", { pushState: false });
+    globalThis.fetch = (async (_url: string, init: { signal: AbortSignal }) => ({
+      ...jsonResponse(null),
+      json: () => rejectOnAbort(init.signal),
+    })) as never;
+    const second = navigateTo("/?view=trace", { pushState: false });
+    await first;
+    fireTimers();
+    assert.equal(bar.hidden, false);
+
+    await navigateTo(link.href, { pushState: false });
+    await second;
+    assert.equal(bar.hidden, true);
+  });
+});
+
+test("a run card is redrawn when only its harness problem count changes", async () => {
+  const { initLiveSse } = await load("live-sse.js");
+  await withFakePage(async ({ doc, ids }) => {
+    const list = new FakeNode();
+    ids.set("runs-list", list);
+    const run: Record<string, unknown> = { runId: "run-1", status: "completed" };
+    globalThis.fetch = (async () => jsonResponse({ runs: [{ ...run }] })) as never;
+    initLiveSse();
+    await settle();
+    assert.doesNotMatch(list.allText, /harness problem/u);
+    const refresh = () =>
+      doc.emit("click", { target: clickTarget("#refresh-runs-btn, #live-refresh-runs") });
+    run.harnessProblemsCount = 2;
+    refresh();
+    await settle();
+    assert.match(list.allText, /2 harness problems/u);
+    run.harnessProblems = ["a", "b", "c"];
+    refresh();
+    await settle();
+    assert.match(list.allText, /3 harness problems/u);
+  });
+});
+
+function mountInspector(ids: Map<string, FakeNode>): (id: string) => FakeNode {
+  for (const id of ["body", "title", "copy-btn", "tab-transcript", "tab-result"]) {
+    ids.set(`inspector-${id}`, new FakeNode());
+  }
+  ids.set("run-inspector-drawer", new FakeNode());
+  return (id) => ids.get(`inspector-${id}`) ?? assert.fail(`no inspector-${id}`);
+}
+
+const inspectRun = (doc: FakeNode, runId: string) =>
+  doc.emit("click", { target: clickTarget("[data-inspect-run]", { "data-inspect-run": runId }) });
+
+test("opening another run drops the previous transcript for filters and copy while it loads", async () => {
+  const { initInspector } = await load("inspector.js");
+  await withFakePage(async ({ doc, ids }) => {
+    const el = mountInspector(ids);
+    const toasts: string[] = [];
+    initInspector({ showToast: (msg: string) => toasts.push(msg) });
+    globalThis.fetch = (async () =>
+      jsonResponse({ transcript: [{ kind: "message", text: "from run A" }] })) as never;
+    inspectRun(doc, "run-a");
+    await settle();
+    assert.match(el("body").allText, /from run A/u);
+
+    globalThis.fetch = (async () => ({
+      ...jsonResponse({ error: "run B failed" }),
+      ok: false,
+      status: 500,
+    })) as never;
+    inspectRun(doc, "run-b");
+    await settle();
+    doc.emit("click", { target: clickTarget("[data-tx-kind]", { "data-tx-kind": "message" }) });
+    el("copy-btn").emit("click");
+    await settle();
+    assert.match(el("body").allText, /run B failed/u);
+    assert.deepEqual(toasts, []);
+  });
+});
+
+test("switching inspector tabs quickly keeps the newer request's loading skeleton", async () => {
+  const { initInspector } = await load("inspector.js");
+  await withFakePage(async ({ doc, ids, timers }) => {
+    const el = mountInspector(ids);
+    initInspector();
+    globalThis.fetch = ((_url: string, init: { signal: AbortSignal }) =>
+      rejectOnAbort(init.signal)) as never;
+    inspectRun(doc, "run-c");
+    el("tab-result").emit("click");
+    await settle();
+    for (const fire of timers.values()) fire();
+    assert.equal(el("body").children[0]?.className, "skeleton-stack");
+    assert.deepEqual(
+      ["tab-transcript", "tab-result"].map((id) => [
+        el(id).getAttribute("aria-selected"),
+        el(id).getAttribute("tabindex"),
+      ]),
+      [
+        ["false", "-1"],
+        ["true", "0"],
+      ],
+    );
+    assert.equal(el("body").getAttribute("aria-labelledby"), "inspector-tab-result");
+  });
+});
+
+test("text typed in the search box just before another run opens does not filter that run", async () => {
+  const { initInspector } = await load("inspector.js");
+  await withFakePage(async ({ doc, ids, timers }) => {
+    const el = mountInspector(ids);
+    const search = Object.assign(new FakeDialog("input"), { value: "" });
+    ids.set("inspector-search", search);
+    initInspector();
+    globalThis.fetch = (async (url: string) =>
+      jsonResponse({ transcript: [{ kind: "message", text: `lines of ${url}` }] })) as never;
+    inspectRun(doc, "run-d");
+    await settle();
+    search.value = "no such text";
+    search.emit("input", { target: search });
+    inspectRun(doc, "run-e");
+    await settle();
+    for (const fire of [...timers.values()]) fire();
+    assert.equal(search.value, "");
+    assert.match(el("body").allText, /lines of \/api\/runs\/run-e/u);
   });
 });
