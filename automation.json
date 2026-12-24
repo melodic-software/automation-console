@@ -147,6 +147,9 @@
     "highWater": 8,
     "bypassTags": []
   },
+  "investigation": {
+    "enabled": true
+  },
   "capabilities": {
     "run-checks": {
       "enabled": true,
@@ -162,11 +165,11 @@
     },
     "explore": {
       "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
+      "allowedEffects": ["read-only", "comment", "label", "issue-write", "branch-push"]
     },
     "research": {
       "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
+      "allowedEffects": ["read-only", "comment", "label", "issue-write", "branch-push"]
     },
     "admit-work-items": {
       "enabled": true,

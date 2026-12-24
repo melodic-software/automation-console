@@ -1,9 +1,9 @@
 rules:
   dangerous-triggers:
     ignore:
-      # outside-limit: zizmor does not read guards; verify-trigger accepts only runs of main in this repository: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs
+      # outside-limit: zizmor does not read guards; on-triage-explore verifies only On Issue Triage runs of main in this repo: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs
       - on-triage-explore.yml:4
-      # outside-limit: zizmor does not read guards; verify-trigger accepts only runs of main in this repository: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs
+      # outside-limit: zizmor does not read guards; on-work-admission verifies only PR Require Checks runs of main in this repo: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs
       - on-work-admission.yml:6
-      # outside-limit: zizmor does not read guards; verify-trigger accepts only runs of main in this repository: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs
+      # outside-limit: zizmor does not read guards; on-work-implement verifies only PR Require Checks runs of main in this repo: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs
       - on-work-implement.yml:6

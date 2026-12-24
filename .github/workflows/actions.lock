@@ -14,10 +14,6 @@ workflows:
     '.github/workflows/on-pull-request-unblock.yml': []
     '.github/workflows/on-red-main-recovery.yml': []
     '.github/workflows/on-telemetry-schedule.yml': []
-    '.github/workflows/on-triage-explore.yml':
-        - 'melodic-software/ci-workflows@main'
-    '.github/workflows/on-work-admission.yml': []
-    '.github/workflows/on-work-implement.yml': []
     '.github/workflows/pr-check-contract.yml':
         - 'melodic-software/ci-workflows@main'
     '.github/workflows/pr-require-checks.yml':
@@ -37,6 +33,6 @@ dependencies:
         repo_id: 189476904
     'melodic-software/ci-workflows@main':
         ref: 'main'
-        commit: 'sha1-21c0d27de19655d7c30f6fbc8f27346f7e13a8ce'
+        commit: 'sha1-7bb24093bd985083fb288bc5d84c2de244ab852c'
         owner_id: 58273638
         repo_id: 1277198087
