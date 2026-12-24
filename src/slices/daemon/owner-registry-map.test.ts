@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
+import { TRUSTED_ACTORS_PATH, VOCABULARY_PATH } from "../../shared/registry-file-paths.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
 import { createMonitorDaemon } from "./monitor-daemon.ts";
 import { createOwnerRegistryProviderMap } from "./org-registry-provider.ts";
@@ -33,12 +34,15 @@ test("createOwnerRegistryProviderMap keys providers by owner and skips standards
     registryReposByOwner: { "org-b": "org-b/custom-reg" },
   });
 
-  await regMap.loadForTargets([
-    { owner: "org-a", repo: "svc", ownerType: "Organization" },
-    { owner: "org-b", repo: "api", ownerType: "Organization" },
-    { owner: "alice", repo: "dotfiles", ownerType: "User" },
-    { owner: "org-missing", repo: "app", ownerType: "Organization" },
-  ]);
+  await regMap.loadForTargets(
+    [
+      { owner: "org-a", repo: "svc", ownerType: "Organization" },
+      { owner: "org-b", repo: "api", ownerType: "Organization" },
+      { owner: "alice", repo: "dotfiles", ownerType: "User" },
+      { owner: "org-missing", repo: "app", ownerType: "Organization" },
+    ],
+    "all",
+  );
 
   assert.equal(regMap.getForOwner("org-a").source, "remote");
   assert.ok(regMap.getForOwner("org-a").trustedBotLogins.has("org-a-bot"));
@@ -68,7 +72,7 @@ test("createOwnerRegistryProviderMap preserves explicit registryRepo override wh
     registryRepo: "central/policies",
   });
 
-  await regMap.loadForTargets([{ owner: "acme", repo: "app" }]);
+  await regMap.loadForTargets([{ owner: "acme", repo: "app" }], "all");
 
   assert.equal(regMap.getForOwner("acme").source, "remote");
   assert.ok(regMap.getForOwner("acme").trustedBotLogins.has("central-bot"));
@@ -77,8 +81,6 @@ test("createOwnerRegistryProviderMap preserves explicit registryRepo override wh
 
 const VOCABULARY = { stages: [{ name: "pr" }], functions: {} };
 const ACTORS = { bots: ["ci-bot"] };
-const VOCABULARY_FILE = "components/github-actions-conventions/vocabulary.json";
-const ACTORS_FILE = "components/trusted-actors/trusted-actors.json";
 
 for (const [name, registryRepo, responses, expected] of [
   ["both files read", undefined, [() => encodeJson(VOCABULARY), () => encodeJson(ACTORS)], []],
@@ -88,27 +90,33 @@ for (const [name, registryRepo, responses, expected] of [
     "acme/registry",
     [null, null],
     [
-      [VOCABULARY_FILE, /HTTP 404/u],
-      [ACTORS_FILE, /HTTP 404/u],
+      [VOCABULARY_PATH, /HTTP 404/u],
+      [TRUSTED_ACTORS_PATH, /HTTP 404/u],
     ],
   ],
   [
     "a vocabulary file that moved",
     undefined,
     [null, () => encodeJson(ACTORS)],
-    [[VOCABULARY_FILE, /HTTP 404/u]],
+    [[VOCABULARY_PATH, /HTTP 404/u]],
   ],
   [
     "a vocabulary file without stages and functions",
     undefined,
     [() => encodeJson({}), () => encodeJson(ACTORS)],
-    [[VOCABULARY_FILE, /no usable entries/u]],
+    [[VOCABULARY_PATH, /holds no stages or functions/u]],
+  ],
+  [
+    "a trusted actors file without logins",
+    undefined,
+    [() => encodeJson(VOCABULARY), () => encodeJson({})],
+    [[TRUSTED_ACTORS_PATH, /holds no login/u]],
   ],
   [
     "a trusted actors file that is not JSON",
     undefined,
     [() => encodeJson(VOCABULARY), () => JSON.stringify({ encoding: "utf-8", content: "{broken" })],
-    [[ACTORS_FILE, /JSON/u]],
+    [[TRUSTED_ACTORS_PATH, /JSON/u]],
   ],
 ] as const) {
   test(`loadForTargets warns once per registry file that failed: ${name}`, async () => {
@@ -127,7 +135,7 @@ for (const [name, registryRepo, responses, expected] of [
       onWarning: (repository, message) => warnings.push([repository, message]),
     });
 
-    await regMap.loadForTargets([{ owner: "acme", repo: "app", ownerType: "Organization" }]);
+    await regMap.loadForTargets([{ owner: "acme", repo: "app", ownerType: "Organization" }], "all");
 
     assert.equal(warnings.length, expected.length);
     for (const [index, [file, reason]] of expected.entries()) {
@@ -139,15 +147,54 @@ for (const [name, registryRepo, responses, expected] of [
   });
 }
 
-test("the daemon reports a configured registry repository that it cannot read", async () => {
+test("a registry file that fails later keeps the names loaded last", async () => {
+  let isVocabularyMissing = false;
+  const regMap = createOwnerRegistryProviderMap({
+    client: createGitHubEtagClient({
+      token: "tok",
+      fetchImpl: async (input) => {
+        if (!String(input).endsWith("/vocabulary.json")) return new Response(encodeJson(ACTORS));
+        return isVocabularyMissing
+          ? new Response("not found", { status: 404 })
+          : new Response(encodeJson(VOCABULARY));
+      },
+    }),
+  });
+  const targets = [{ owner: "acme", repo: "app", ownerType: "Organization" }] as const;
+
+  await regMap.loadForTargets(targets, "all");
+  isVocabularyMissing = true;
+  await regMap.loadForTargets(targets, "all");
+
+  assert.deepEqual(regMap.getForOwner("acme").vocabulary.stages, VOCABULARY.stages);
+});
+
+test("the daemon reports an unreadable registry in every cycle until a read succeeds", async () => {
+  let isReadable = false;
+  let registryReads = 0;
   const daemon = createMonitorDaemon({
     repos: [{ owner: "acme", repo: "app" }],
     registryRepo: "acme/registry",
     token: "tok",
-    fetchImpl: async () => new Response("not found", { status: 404 }),
+    fetchImpl: async (input) => {
+      const url = String(input);
+      if (!url.includes("/repos/acme/registry/")) return new Response("[]", { status: 404 });
+      registryReads += 1;
+      if (!isReadable) return new Response("not found", { status: 404 });
+      return new Response(encodeJson(url.endsWith("/vocabulary.json") ? VOCABULARY : ACTORS));
+    },
   });
-  const { errors } = await daemon.runCycle();
-  daemon.stop();
+  const countRegistryErrors = async () => {
+    const { errors } = await daemon.runCycle();
+    return errors.filter(({ repository }) => repository === "acme/registry").length;
+  };
 
-  assert.equal(errors.filter(({ repository }) => repository === "acme/registry").length, 2);
+  assert.equal(await countRegistryErrors(), 2);
+  assert.equal(await countRegistryErrors(), 2);
+  isReadable = true;
+  assert.equal(await countRegistryErrors(), 0);
+  const readsUntilSuccess = registryReads;
+  assert.equal(await countRegistryErrors(), 0);
+  assert.equal(registryReads, readsUntilSuccess);
+  daemon.stop();
 });

@@ -9,7 +9,7 @@ Pass a JSON object with any subset of the validated keys (unknown keys fail fast
 ```json
 {
   "org": "acme-org",
-  "registryRepo": "acme-org/ci-workflows",
+  "registryRepo": "acme-org/standards",
   "repositories": [
     { "owner": "acme-org", "repo": "api", "defaultBranch": "main", "maxConcurrent": 3 }
   ],

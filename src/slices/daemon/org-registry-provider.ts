@@ -30,6 +30,7 @@ export interface OrgRegistryProviderOptions {
 
 export interface OrgRegistryProvider {
   readonly loadRegistry: () => Promise<OrgRegistrySnapshot>;
+  readonly isReadDue: () => boolean;
   readonly getCached: () => OrgRegistrySnapshot;
 }
 
@@ -150,12 +151,13 @@ async function readRegistryFile<T>(
   slug: string,
   path: string,
   parse: (raw: unknown) => T | null,
+  requiredContent: string,
 ): Promise<RegistryFile<T>> {
   const [owner = "", repo = ""] = slug.split("/");
   try {
     const text = await fetchRepoFileText(client, owner, repo, path);
     const parsed = text ? parse(JSON.parse(text)) : null;
-    return { path, parsed, failure: parsed ? null : "it holds no usable entries" };
+    return { path, parsed, failure: parsed ? null : `it holds no ${requiredContent}` };
   } catch (error) {
     return { path, parsed: null, failure: errorMessage(error) };
   }
@@ -169,7 +171,11 @@ function listReadFailures(
     !isConfigured && files.every(({ failure }) => failure?.includes("HTTP 404"));
   if (hasNoRegistry) return [];
   return files.flatMap(({ path, failure }) =>
-    failure ? [`registry file ${path} read failed: ${failure}`] : [],
+    failure
+      ? [
+          `registry file ${path} read failed: ${failure}. The names loaded last, or else the built-in ones, stay in use, and the next cycle reads the file again. Fix: for HTTP 401, 403 or 404, give the token read access, or set registryRepo or registryReposByOwner to the repository that holds the file at this path and restart; for bad content, correct the file there. Not a fix: an empty file at that path`,
+        ]
+      : [],
   );
 }
 
@@ -179,26 +185,42 @@ export function createOrgRegistryProvider(
   const repository = resolveRegistryRepository(options);
   const nowIso = options.nowIso ?? (() => new Date().toISOString());
   let cached: OrgRegistrySnapshot = DEFAULT_ORG_REGISTRY;
+  let isReadDue = true;
 
   return Object.freeze({
     async loadRegistry(): Promise<OrgRegistrySnapshot> {
       if (!repository) return cached;
       const { slug } = repository;
       const files = await Promise.all([
-        readRegistryFile(options.client, slug, VOCABULARY_PATH, parseVocabularyJson),
-        readRegistryFile(options.client, slug, TRUSTED_ACTORS_PATH, parseTrustedActorsJson),
+        readRegistryFile(
+          options.client,
+          slug,
+          VOCABULARY_PATH,
+          parseVocabularyJson,
+          "stages or functions",
+        ),
+        readRegistryFile(
+          options.client,
+          slug,
+          TRUSTED_ACTORS_PATH,
+          parseTrustedActorsJson,
+          "login in bots, humans or actors",
+        ),
       ]);
-      for (const message of listReadFailures(repository, files)) options.onWarning?.(slug, message);
+      const failures = listReadFailures(repository, files);
+      isReadDue = failures.length > 0;
+      for (const message of failures) options.onWarning?.(slug, message);
       const [{ parsed: vocabulary }, { parsed: trustedActors }] = files;
       if (!vocabulary && !trustedActors) return cached;
       cached = buildOrgRegistrySnapshot({
         source: "remote",
         loadedAt: nowIso(),
-        ...(vocabulary ? { vocabulary } : {}),
-        ...(trustedActors ? { trustedActors } : {}),
+        vocabulary: vocabulary ?? cached.vocabulary,
+        trustedActors: trustedActors ?? cached.trustedActors,
       });
       return cached;
     },
+    isReadDue: () => isReadDue,
     getCached: () => cached,
   });
 }
@@ -217,7 +239,10 @@ export interface OwnerRegistryProviderMap {
     owner: string,
     ownerType?: RepoOwnerType,
   ) => OrgRegistryProvider | null;
-  readonly loadForTargets: (targets: readonly MonitoredRepoConfig[]) => Promise<void>;
+  readonly loadForTargets: (
+    targets: readonly MonitoredRepoConfig[],
+    scope: "all" | "due",
+  ) => Promise<void>;
   readonly getForOwner: (owner: string) => OrgRegistrySnapshot;
   readonly getCached: () => OrgRegistrySnapshot;
 }
@@ -291,12 +316,16 @@ export function createOwnerRegistryProviderMap(
 
   return Object.freeze({
     getProviderForOwner,
-    async loadForTargets(targets: readonly MonitoredRepoConfig[]): Promise<void> {
+    async loadForTargets(
+      targets: readonly MonitoredRepoConfig[],
+      scope: "all" | "due",
+    ): Promise<void> {
       const owners = collectUniqueOwnerTargets(targets, options.defaultOrg, defaultOrgKey);
       await Promise.all(
         owners.map(async ({ owner, type }) => {
           const provider = getProviderForOwner(owner, type);
-          if (provider) await provider.loadRegistry().catch(() => undefined);
+          if (!provider || (scope === "due" && !provider.isReadDue())) return;
+          await provider.loadRegistry().catch(() => undefined);
         }),
       );
     },
