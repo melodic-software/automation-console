@@ -1,0 +1,238 @@
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statfsSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import type { LocalCapacitySnapshot } from "../terminal-shared.ts";
+import { isPlainObject } from "../terminal-shared.ts";
+
+const MAX_SNAPSHOT_LINES = 200;
+const MAX_ERROR_LINES = 60;
+const MAX_SNAPSHOT_CHARS = 32_768;
+
+/** Live pane metadata queried from `tmux list-panes`. */
+export interface LiveTmuxPaneInfo {
+  readonly tmuxName: string;
+  readonly paneDead: boolean;
+  readonly exitCode: number | null;
+  readonly currentPath: string | null;
+  readonly panePid: number | null;
+  readonly attachedClients: number;
+}
+
+/** Injectable tmux command executor using literal argv arrays (`shell: false`). */
+export type TmuxExecImpl = (
+  socketName: string,
+  args: readonly string[],
+  options?: { readonly allowFail?: boolean },
+) => string | null;
+
+/** Default tmux command runner executing literal argv arrays with shell disabled. */
+export function defaultRunTmux(
+  socketName: string,
+  args: readonly string[],
+  options: { readonly allowFail?: boolean } = {},
+): string | null {
+  try {
+    return execFileSync("tmux", ["-L", socketName, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 5000,
+      shell: false,
+    });
+  } catch (error) {
+    if (options.allowFail) return null;
+    const errObj = error as { readonly stderr?: unknown; readonly message?: string };
+    const stderr = errObj?.stderr ? String(errObj.stderr).trim() : "";
+    const msg = stderr || errObj?.message || "unknown error";
+    throw new Error(`tmux -L ${socketName} ${args[0] ?? ""} failed: ${msg}`);
+  }
+}
+
+/** Configure isolated tmux server and session fidelity options (truecolor, aggressive-resize, remain-on-exit). */
+export function configureTmuxServerAndSession(
+  runTmux: TmuxExecImpl,
+  socketName: string,
+  tmuxName: string,
+): void {
+  const options: readonly (readonly string[])[] = [
+    ["set-option", "-g", "focus-events", "on"],
+    ["set-option", "-g", "default-terminal", "tmux-256color"],
+    ["set-option", "-as", "terminal-overrides", ",xterm-256color:Tc"],
+    ["set-option", "-sg", "escape-time", "10"],
+    ["set-option", "-g", "window-size", "latest"],
+    ["set-window-option", "-g", "aggressive-resize", "on"],
+    ["set-option", "-g", "status", "off"],
+    ["set-option", "-t", tmuxName, "remain-on-exit", "on"],
+    ["set-option", "-t", tmuxName, "window-size", "latest"],
+    ["set-option", "-t", tmuxName, "history-limit", "50000"],
+    ["set-option", "-t", tmuxName, "mouse", "on"],
+    ["set-option", "-t", tmuxName, "status", "off"],
+  ];
+  for (const args of options) {
+    runTmux(socketName, args, { allowFail: true });
+  }
+}
+
+/** Query live tmux panes across the isolated socket. */
+export function queryLiveTmuxPanes(
+  runTmux: TmuxExecImpl,
+  socketName: string,
+): Map<string, LiveTmuxPaneInfo> {
+  const format = [
+    "#{session_name}",
+    "#{pane_dead}",
+    "#{pane_dead_status}",
+    "#{pane_current_path}",
+    "#{pane_pid}",
+    "#{session_attached}",
+  ].join("\t");
+  const out = runTmux(socketName, ["list-panes", "-a", "-F", format], { allowFail: true });
+  const byName = new Map<string, LiveTmuxPaneInfo>();
+  if (!out) return byName;
+  for (const line of out.split("\n")) {
+    if (!line.trim()) continue;
+    const [name, dead, deadStatus, currentPath, pid, attached] = line.split("\t");
+    if (!name || byName.has(name)) continue;
+    byName.set(name, {
+      tmuxName: name,
+      paneDead: dead === "1",
+      exitCode: dead === "1" && deadStatus !== "" ? Number(deadStatus) : null,
+      currentPath: currentPath || null,
+      panePid: pid ? Number(pid) : null,
+      attachedClients: Number(attached) || 0,
+    });
+  }
+  return byName;
+}
+
+/** Capture bounded tail text from a tmux pane. */
+export function capturePaneText(
+  runTmux: TmuxExecImpl,
+  socketName: string,
+  tmuxName: string,
+  lines = MAX_SNAPSHOT_LINES,
+): string | null {
+  const captured = runTmux(socketName, ["capture-pane", "-p", "-S", `-${lines}`, "-t", tmuxName], {
+    allowFail: true,
+  });
+  if (captured === null) return null;
+  const trimmed = captured.trimEnd();
+  return trimmed.length > MAX_SNAPSHOT_CHARS ? trimmed.slice(-MAX_SNAPSHOT_CHARS) : trimmed;
+}
+
+/** Capture bounded diagnostic tail lines for exited sessions. */
+export function capturePaneErrorTail(
+  runTmux: TmuxExecImpl,
+  socketName: string,
+  tmuxName: string,
+): string | null {
+  return capturePaneText(runTmux, socketName, tmuxName, MAX_ERROR_LINES);
+}
+
+/** Atomically persist a JSON file with 0o600 permissions inside a 0o700 directory. */
+export function writeAtomicLedgerJson(filePath: string, payload: unknown): void {
+  mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  renameSync(tmpPath, filePath);
+  try {
+    chmodSync(filePath, 0o600);
+  } catch {
+    void 0;
+  }
+}
+
+/** Read raw session ledger entries from disk, tolerating missing or corrupt files. */
+export function readRawLedgerSessions(filePath: string): Record<string, unknown>[] {
+  if (!existsSync(filePath)) return [];
+  try {
+    const raw = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+    if (isPlainObject(raw) && Array.isArray(raw.sessions)) {
+      return raw.sessions.filter(isPlainObject);
+    }
+  } catch {
+    void 0;
+  }
+  return [];
+}
+
+/** Validate and normalize a session working directory, expanding `~`. */
+export function sanitizeSessionCwd(rawCwd: unknown, fallbackCwd: string): string {
+  const raw = typeof rawCwd === "string" ? rawCwd.trim() : "";
+  const expanded =
+    raw === "~" ? os.homedir() : raw.startsWith("~/") ? path.join(os.homedir(), raw.slice(2)) : raw;
+  const candidate = expanded ? path.resolve(expanded) : fallbackCwd;
+  if (!existsSync(candidate) || !statSync(candidate).isDirectory()) {
+    throw new RangeError(`Working directory does not exist or is not a directory: ${candidate}`);
+  }
+  return candidate;
+}
+
+function readFreeDiskBytes(targetPath: string): number | null {
+  try {
+    const stats = statfsSync(targetPath);
+    return Math.floor(Number(stats.bavail) * Number(stats.bsize));
+  } catch {
+    return null;
+  }
+}
+
+function readLinuxAvailableMemBytes(): {
+  readonly total: number;
+  readonly available: number;
+  readonly source: "linux-proc" | "os-fallback";
+} {
+  try {
+    const text = readFileSync("/proc/meminfo", "utf8");
+    const totalMatch = /^MemTotal:\s*(\d+)\s*kB$/mu.exec(text);
+    const availMatch = /^MemAvailable:\s*(\d+)\s*kB$/mu.exec(text);
+    if (totalMatch?.[1] && availMatch?.[1]) {
+      return {
+        total: Number.parseInt(totalMatch[1], 10) * 1024,
+        available: Number.parseInt(availMatch[1], 10) * 1024,
+        source: "linux-proc",
+      };
+    }
+  } catch {
+    void 0;
+  }
+  return { total: os.totalmem(), available: os.freemem(), source: "os-fallback" };
+}
+
+/** Capture a point-in-time LocalCapacitySnapshot for CapacityGuardPort pre-flight checks. */
+export function probeHostCapacitySnapshot(
+  worktreesPath: string,
+  activeLocalAgents: number,
+  nowIso = new Date().toISOString(),
+): LocalCapacitySnapshot {
+  const cpuCount = Math.max(1, os.cpus().length);
+  const loadAvg1m = Math.max(0, os.loadavg()[0] ?? 0);
+  const mem = readLinuxAvailableMemBytes();
+  return Object.freeze({
+    observedAt: nowIso,
+    cpuCount,
+    loadAvg1m: Math.round(loadAvg1m * 100) / 100,
+    cpuUtilizationRatio: Math.min(1, loadAvg1m / cpuCount),
+    memTotalBytes: mem.total,
+    memAvailableBytes: mem.available,
+    memAvailableRatio: mem.total > 0 ? mem.available / mem.total : 0,
+    worktreesPath,
+    worktreesFreeBytes: readFreeDiskBytes(worktreesPath),
+    tmpFreeBytes: readFreeDiskBytes(os.tmpdir()),
+    activeLocalAgents,
+    source: mem.source,
+  });
+}

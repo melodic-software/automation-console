@@ -1,0 +1,27 @@
+export { createCapacityPolicy } from "../../shared/capacity-policy.ts";
+export { resolveConsoleSwitches } from "../../shared/config-switches.ts";
+export {
+  type HandoffCheckpoint,
+  normalizeWorkStatus,
+  parseHandoffCheckpoint,
+} from "../../shared/dossier-lifecycle.ts";
+export { isPlainObject } from "../../shared/guards.ts";
+export {
+  type CapacityGuardPort,
+  type CleanupTerminalSessionsInput,
+  type CleanupTerminalSessionsResult,
+  errPortResult,
+  type ListTerminalSessionsFilter,
+  type LocalCapacitySnapshot,
+  okPortResult,
+  type PlacementRepoVisibility,
+  type PortResult,
+  type SessionCategory,
+  type SessionEnvironment,
+  type SessionState,
+  type SpawnTerminalSessionInput,
+  type TerminalSessionPort,
+  type TerminalSessionSummary,
+  type UpdateTerminalSessionInput,
+} from "../../shared/ports/index.ts";
+export type { RepoConventionSummary } from "../../shared/types.ts";

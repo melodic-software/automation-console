@@ -1,0 +1,482 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import { test } from "node:test";
+
+import { createCapacityPolicy } from "../../shared/capacity-policy.ts";
+import { startDashboardServer } from "./dashboard-server.ts";
+import { createHarnessRegistry } from "./terminal/harnesses.ts";
+import { createTmuxSessionStore } from "./terminal/tmux-session-store.ts";
+import { emptySnapshot } from "./test-server.ts";
+
+function encodeClientTextFrame(text: string): Buffer {
+  const payload = Buffer.from(text, "utf8");
+  const mask = randomBytes(4);
+  const len = payload.length;
+  let header: Buffer;
+  if (len < 126) {
+    header = Buffer.allocUnsafe(2);
+    header[0] = 0x81;
+    header[1] = 0x80 | len;
+  } else {
+    header = Buffer.allocUnsafe(4);
+    header[0] = 0x81;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(len, 2);
+  }
+  const masked = Buffer.allocUnsafe(len);
+  for (let i = 0; i < len; i += 1) masked[i] = (payload[i] ?? 0) ^ (mask[i & 3] ?? 0);
+  return Buffer.concat([header, mask, masked]);
+}
+
+function rawUpgradeStatus(
+  port: number,
+  wsPath: string,
+  headers: Readonly<Record<string, string>>,
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host: "127.0.0.1", port });
+    let buf = "";
+    socket.on("connect", () => {
+      const lines = [
+        `GET ${wsPath} HTTP/1.1`,
+        ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`),
+        "Upgrade: websocket",
+        "Connection: Upgrade",
+        `Sec-WebSocket-Key: ${randomBytes(16).toString("base64")}`,
+        "Sec-WebSocket-Version: 13",
+        "",
+        "",
+      ];
+      socket.write(lines.join("\r\n"));
+    });
+    socket.on("data", (chunk: Buffer) => {
+      buf += chunk.toString("utf8");
+      const firstLine = buf.split("\r\n")[0] ?? "";
+      const match = /^HTTP\/1\.1\s+(\d{3})/u.exec(firstLine);
+      if (match?.[1]) {
+        socket.destroy();
+        resolve(Number(match[1]));
+      }
+    });
+    socket.on("error", reject);
+  });
+}
+
+function readNextServerFrame(
+  buf: Buffer,
+): { readonly opcode: number; readonly payload: Buffer; readonly next: Buffer } | null {
+  if (buf.length < 2) return null;
+  const opcode = (buf[0] ?? 0) & 0x0f;
+  let len = (buf[1] ?? 0) & 0x7f;
+  let offset = 2;
+  if (len === 126) {
+    if (buf.length < 4) return null;
+    len = buf.readUInt16BE(2);
+    offset = 4;
+  } else if (len === 127) {
+    if (buf.length < 10) return null;
+    len = Number(buf.readBigUInt64BE(2));
+    offset = 10;
+  }
+  if (buf.length < offset + len) return null;
+  return { opcode, payload: buf.subarray(offset, offset + len), next: buf.subarray(offset + len) };
+}
+
+function connectWs(port: number, wsPath: string) {
+  return new Promise<{
+    readonly sendJson: (obj: unknown) => void;
+    readonly waitForOutput: (substr: string, timeoutMs?: number) => Promise<string>;
+    readonly close: () => Promise<void>;
+  }>((resolve, reject) => {
+    const socket = net.createConnection({ host: "127.0.0.1", port });
+    const key = randomBytes(16).toString("base64");
+    let handshakeDone = false;
+    let buf: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+    const messages: Array<{ readonly type?: string; readonly data?: string }> = [];
+    const waiters: Array<{
+      readonly substr: string;
+      readonly resolve: (out: string) => void;
+      readonly timer: ReturnType<typeof setTimeout>;
+    }> = [];
+
+    const joinedOutput = () =>
+      messages
+        .filter((m) => m.type === "output")
+        .map((m) => m.data ?? "")
+        .join("");
+
+    const notifyWaiters = () => {
+      const out = joinedOutput();
+      for (let i = waiters.length - 1; i >= 0; i -= 1) {
+        const w = waiters[i];
+        if (w && out.includes(w.substr)) {
+          waiters.splice(i, 1);
+          clearTimeout(w.timer);
+          w.resolve(out);
+        }
+      }
+    };
+
+    const drainFrames = () => {
+      for (let frame = readNextServerFrame(buf); frame !== null; frame = readNextServerFrame(buf)) {
+        buf = frame.next;
+        if (frame.opcode !== 0x1) continue;
+        try {
+          messages.push(
+            JSON.parse(frame.payload.toString("utf8")) as { type?: string; data?: string },
+          );
+          notifyWaiters();
+        } catch {
+          void 0;
+        }
+      }
+    };
+
+    socket.on("connect", () => {
+      socket.write(
+        [
+          `GET ${wsPath} HTTP/1.1`,
+          `Host: 127.0.0.1:${port}`,
+          `Origin: http://127.0.0.1:${port}`,
+          "Sec-Fetch-Site: same-origin",
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Key: ${key}`,
+          "Sec-WebSocket-Version: 13",
+          "",
+          "",
+        ].join("\r\n"),
+      );
+    });
+    socket.on("data", (chunk: Buffer) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (!handshakeDone) {
+        const idx = buf.indexOf("\r\n\r\n");
+        if (idx === -1) return;
+        const head = buf.subarray(0, idx).toString("utf8");
+        buf = buf.subarray(idx + 4);
+        if (!head.startsWith("HTTP/1.1 101")) {
+          socket.destroy();
+          reject(new Error(`WS upgrade failed: ${head.split("\r\n")[0]}`));
+          return;
+        }
+        handshakeDone = true;
+        resolve({
+          sendJson: (obj) => socket.write(encodeClientTextFrame(JSON.stringify(obj))),
+          waitForOutput: (substr, timeoutMs = 6000) =>
+            new Promise((res, rej) => {
+              const out = joinedOutput();
+              if (out.includes(substr)) return res(out);
+              const timer = setTimeout(
+                () => rej(new Error(`Timed out waiting for "${substr}" in: ${joinedOutput()}`)),
+                timeoutMs,
+              );
+              waiters.push({ substr, resolve: res, timer });
+            }),
+          close: () =>
+            new Promise<void>((done) => {
+              socket.once("close", () => done());
+              socket.end();
+              setTimeout(() => {
+                socket.destroy();
+                done();
+              }, 200);
+            }),
+        });
+      }
+      drainFrames();
+    });
+    socket.on("error", reject);
+  });
+}
+
+test("terminal dock fails closed by default (403 on HTTP and WS) and serves vendored static assets safely", async () => {
+  const server = await startDashboardServer({
+    getSnapshot: () => emptySnapshot("2026-04-01T00:00:00Z"),
+    terminal: { env: {} },
+  });
+  try {
+    const sessRes = await fetch(`${server.url}/api/sessions`);
+    assert.equal(sessRes.status, 403);
+
+    const wsStatus = await rawUpgradeStatus(server.port, "/ws/terminal/sess-1", {
+      Host: `127.0.0.1:${server.port}`,
+      Origin: server.url,
+    });
+    assert.equal(wsStatus, 403);
+
+    const xtermJs = await fetch(`${server.url}/vendor/xterm.min.js`);
+    assert.equal(xtermJs.status, 200);
+    assert.equal(xtermJs.headers.get("content-type"), "application/javascript; charset=utf-8");
+
+    const xtermCss = await fetch(`${server.url}/vendor/xterm.min.css`);
+    assert.equal(xtermCss.status, 200);
+    assert.equal(xtermCss.headers.get("content-type"), "text/css; charset=utf-8");
+
+    const traversal = await fetch(`${server.url}/vendor/pty-bridge.py`);
+    assert.equal(traversal.status, 404);
+
+    const wsClient = await fetch(`${server.url}/app/terminal-workspace.js`);
+    assert.equal(wsClient.status, 200);
+    const clientCode = await wsClient.text();
+    assert.match(clientCode, /initTerminalWorkspace/u);
+    assert.doesNotMatch(clientCode, /\.innerHTML\b/u);
+    assert.doesNotMatch(clientCode, /\u2014/u);
+  } finally {
+    await server.close();
+  }
+});
+
+test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403), $HOME containment (403), and capacity guard (429)", async () => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-term-sec-"));
+  const outsideDir = mkdtempSync(path.join(os.tmpdir(), "ac-term-out-"));
+  try {
+    const healthySnapshot = (activeLocalAgents: number, cwd: string) => ({
+      observedAt: "2026-12-24T00:00:00Z",
+      cpuCount: 8,
+      loadAvg1m: 1,
+      cpuUtilizationRatio: 0.12,
+      memTotalBytes: 16 * 1024 ** 3,
+      memAvailableBytes: 8 * 1024 ** 3,
+      memAvailableRatio: 0.5,
+      worktreesPath: cwd,
+      worktreesFreeBytes: 50 * 1024 ** 3,
+      tmpFreeBytes: 10 * 1024 ** 3,
+      activeLocalAgents,
+      source: "injected" as const,
+    });
+
+    const server = await startDashboardServer({
+      getSnapshot: () => emptySnapshot("2026-04-01T00:00:00Z"),
+      auditLog: { filePath: path.join(tmpDir, "audit.v1.jsonl") },
+      terminal: {
+        enabled: true,
+        socketName: `ac-sec-${process.pid}`,
+        ledgerPath: path.join(tmpDir, "sessions.json"),
+        defaultCwd: tmpDir,
+        workspaceOptions: { homeDir: tmpDir },
+        sessionStoreOptions: {
+          runTmux: () => "",
+          capacityGuard: createCapacityPolicy({ maxConcurrentLocalAgents: 1 }),
+          readCapacitySnapshot: () => healthySnapshot(1, tmpDir),
+        },
+      },
+    });
+
+    try {
+      const badHostWs = await rawUpgradeStatus(server.port, "/ws/terminal/sess-1", {
+        Host: `evil.example:${server.port}`,
+        Origin: server.url,
+      });
+      assert.equal(badHostWs, 421);
+
+      const badOriginWs = await rawUpgradeStatus(server.port, "/ws/terminal/sess-1", {
+        Host: `127.0.0.1:${server.port}`,
+        Origin: "https://evil.example",
+      });
+      assert.equal(badOriginWs, 403);
+
+      const noCsrf = await fetch(`${server.url}/api/sessions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: server.url },
+        body: JSON.stringify({ harnessId: "shell", cwd: tmpDir }),
+      });
+      assert.equal(noCsrf.status, 403);
+
+      const badOpt = await fetch(`${server.url}/api/sessions`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: server.url,
+          "x-console-token": server.csrfToken,
+        },
+        body: JSON.stringify({ harnessId: "shell", cwd: tmpDir, options: { bogusFlag: true } }),
+      });
+      assert.equal(badOpt.status, 400);
+
+      const capBlocked = await fetch(`${server.url}/api/sessions`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: server.url,
+          "x-console-token": server.csrfToken,
+        },
+        body: JSON.stringify({ harnessId: "shell", cwd: tmpDir }),
+      });
+      assert.equal(capBlocked.status, 429);
+
+      const escapeBrowse = await fetch(
+        `${server.url}/api/fs/browse?path=${encodeURIComponent(outsideDir)}`,
+      );
+      assert.equal(escapeBrowse.status, 403);
+
+      const protoAction = await fetch(`${server.url}/api/sessions/sess-1/toString`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: server.url,
+          "x-console-token": server.csrfToken,
+        },
+        body: "{}",
+      });
+      assert.equal(protoAction.status, 405);
+    } finally {
+      await server.close();
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+    rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/cold-resume, non-zero exit capture, and implements TerminalSessionPort", async (t) => {
+  if (
+    spawnSync("tmux", ["-V"], { stdio: "ignore" }).status !== 0 ||
+    spawnSync("python3", ["--version"], { stdio: "ignore" }).status !== 0
+  ) {
+    t.skip("tmux or python3 unavailable in test environment");
+    return;
+  }
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-term-live-"));
+  const socketName = `ac-live-${process.pid}-${Date.now().toString(36)}`;
+  const ledgerPath = path.join(tmpDir, "sessions.json");
+  const auditPath = path.join(tmpDir, "audit.v1.jsonl");
+  const harnessRegistry = createHarnessRegistry();
+  const sessionStore = createTmuxSessionStore({
+    socketName,
+    ledgerPath,
+    harnessRegistry,
+    defaultCwd: tmpDir,
+    env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
+  });
+
+  const server = await startDashboardServer({
+    getSnapshot: () => emptySnapshot("2026-04-01T00:00:00Z"),
+    auditLog: { filePath: auditPath },
+    terminal: {
+      enabled: true,
+      socketName,
+      ledgerPath,
+      defaultCwd: tmpDir,
+      harnessRegistry,
+      sessionStore,
+    },
+  });
+
+  const hdrs = {
+    "content-type": "application/json",
+    origin: server.url,
+    "x-console-token": server.csrfToken,
+  };
+
+  try {
+    const spawnRes = await fetch(`${server.url}/api/sessions`, {
+      method: "POST",
+      headers: hdrs,
+      body: JSON.stringify({
+        harnessId: "shell",
+        title: "Live Proof Shell",
+        cwd: tmpDir,
+        itemId: "acme/app#42",
+        itemTitle: "Fix build",
+      }),
+    });
+    assert.equal(spawnRes.status, 201);
+    const { session } = (await spawnRes.json()) as {
+      readonly session: { readonly id: string; readonly hostId: string; readonly state: string };
+    };
+    assert.equal(session.state, "running");
+    assert.ok(session.hostId.length > 0);
+
+    const ws1 = await connectWs(server.port, `/ws/terminal/${session.id}?cols=100&rows=30`);
+    ws1.sendJson({ type: "input", data: "export LIVE_PROOF=SURVIVED_REATTACH && echo OK_ONE\r" });
+    await ws1.waitForOutput("OK_ONE");
+    await ws1.close();
+
+    const parkRes = await fetch(`${server.url}/api/sessions/${session.id}/park`, {
+      method: "POST",
+      headers: hdrs,
+      body: "{}",
+    });
+    assert.equal(parkRes.status, 200);
+    const patchRes = await fetch(`${server.url}/api/sessions/${session.id}`, {
+      method: "PATCH",
+      headers: hdrs,
+      body: JSON.stringify({ title: "Renamed Live Shell", category: "planning" }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patched = (await patchRes.json()) as {
+      readonly session: { readonly title: string; readonly category: string };
+    };
+    assert.equal(patched.session.title, "Renamed Live Shell");
+    assert.equal(patched.session.category, "planning");
+
+    const ws2 = await connectWs(server.port, `/ws/terminal/${session.id}?cols=120&rows=36`);
+    ws2.sendJson({ type: "input", data: "echo PROOF:$LIVE_PROOF\r" });
+    await ws2.waitForOutput("PROOF:SURVIVED_REATTACH");
+    await ws2.close();
+
+    const stopRes = await fetch(`${server.url}/api/sessions/${session.id}/stop`, {
+      method: "POST",
+      headers: hdrs,
+      body: "{}",
+    });
+    assert.equal(stopRes.status, 200);
+
+    const resumeRes = await fetch(`${server.url}/api/sessions/${session.id}/resume`, {
+      method: "POST",
+      headers: hdrs,
+      body: "{}",
+    });
+    assert.equal(resumeRes.status, 200);
+    const resumed = (await resumeRes.json()) as { readonly coldResumed: boolean };
+    assert.equal(resumed.coldResumed, true);
+
+    const ws3 = await connectWs(server.port, `/ws/terminal/${session.id}`);
+    ws3.sendJson({ type: "input", data: "echo NONZERO_ERR_TEXT && exit 2\r" });
+    await ws3.waitForOutput("NONZERO_ERR_TEXT");
+    await new Promise((r) => setTimeout(r, 350));
+    await ws3.close();
+
+    const listRes = await fetch(`${server.url}/api/sessions`);
+    const listed = (await listRes.json()) as {
+      readonly sessions: readonly {
+        readonly id: string;
+        readonly state: string;
+        readonly exitCode: number | null;
+        readonly lastErrorOutput: string;
+      }[];
+    };
+    const exited = listed.sessions.find((s) => s.id === session.id);
+    assert.equal(exited?.state, "exited");
+    assert.equal(exited?.exitCode, 2);
+    assert.ok(exited?.lastErrorOutput.includes("NONZERO_ERR_TEXT"));
+
+    const portList = await sessionStore.list();
+    assert.equal(portList.ok, true);
+    if (portList.ok) assert.equal(portList.value.length, 1);
+
+    const cleanRes = await fetch(`${server.url}/api/sessions/cleanup`, {
+      method: "POST",
+      headers: hdrs,
+      body: JSON.stringify({ mode: "purge-finished" }),
+    });
+    assert.equal(cleanRes.status, 200);
+    const cleaned = (await cleanRes.json()) as { readonly affected: number };
+    assert.equal(cleaned.affected, 1);
+  } finally {
+    await server.close();
+    try {
+      execFileSync("tmux", ["-L", socketName, "kill-server"], { stdio: "ignore" });
+    } catch {
+      void 0;
+    }
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,4 @@
+# false-positive: minified @xterm/addon-webgl WebGL shader/canvas code triggers generic-api-key entropy heuristic: https://www.npmjs.com/package/@xterm/addon-webgl/v/0.18.0
+assets/terminal/addon-webgl.min.js:generic-api-key:1
+# false-positive: minified @xterm/xterm terminal emulator bundle triggers generic-api-key entropy heuristic: https://www.npmjs.com/package/@xterm/xterm/v/5.5.0
+assets/terminal/xterm.min.js:generic-api-key:1

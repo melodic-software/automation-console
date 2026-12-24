@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { initTerminalWorkspace } from "./client/terminal-workspace.ts";
+import { startDashboardServer } from "./dashboard-server.ts";
+import {
+  classifyInventoryLabelRole,
+  isBlockedRerunJobName,
+  normalizeInventoryWorkflow,
+  parseWorkflowDispatchInputs,
+  sortInventoryWorkflows,
+} from "./hil-workflow-schema.ts";
+import { emptySnapshot } from "./test-server.ts";
+
+test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatchable workflows, classifies labels, and blocks deploy reruns", () => {
+  const yaml = [
+    "name: Unblock PR",
+    "on:",
+    "  workflow_dispatch:",
+    "    inputs:",
+    "      pr-number:",
+    '        description: "Pull request number"',
+    "        required: true",
+    "        type: string",
+    "      mode:",
+    "        description: Execution mode",
+    "        type: choice",
+    "        default: auto",
+    "        options:",
+    "          - auto",
+    "          - plan",
+    "      dry-run:",
+    "        type: boolean",
+    '        default: "false"',
+  ].join("\n");
+
+  const inputs = parseWorkflowDispatchInputs(yaml);
+  assert.equal(inputs.length, 3);
+  assert.equal(inputs[0]?.name, "pr-number");
+  assert.equal(inputs[0]?.required, true);
+  assert.equal(inputs[1]?.type, "choice");
+  assert.deepEqual(inputs[1]?.options, ["auto", "plan"]);
+  assert.equal(inputs[2]?.type, "boolean");
+
+  const sorted = sortInventoryWorkflows([
+    normalizeInventoryWorkflow({
+      path: "dynamic/dependabot/dependabot-updates",
+      name: "Dependabot",
+    }),
+    normalizeInventoryWorkflow({ path: ".github/workflows/_reusable.yml", name: "Reusable" }),
+    normalizeInventoryWorkflow({ path: ".github/workflows/maintenance-drift.yml", name: "Drift" }),
+    normalizeInventoryWorkflow({ path: ".github/workflows/release-publish.yml", name: "Release" }),
+    normalizeInventoryWorkflow({ path: ".github/workflows/on-red-main.yml", name: "Red Main" }),
+    normalizeInventoryWorkflow({ path: ".github/workflows/pr-require-checks.yml", name: "CI" }),
+    normalizeInventoryWorkflow({
+      path: ".github/workflows/on-pull-request-review.yml",
+      name: "Review",
+    }),
+  ]);
+
+  assert.deepEqual(
+    sorted.filter((w) => w.dispatchable).map((w) => w.triggerKind),
+    ["pr-gate", "ci", "incident", "release", "maintenance"],
+  );
+  assert.equal(sorted.find((w) => w.name === "Dependabot")?.dispatchable, false);
+  assert.equal(sorted.find((w) => w.name === "Reusable")?.dispatchable, false);
+
+  assert.equal(
+    classifyInventoryLabelRole("needs-human", "Waiting on human decision").role,
+    "human-gate",
+  );
+  assert.equal(
+    classifyInventoryLabelRole("run-review", "Command label: triggers review").role,
+    "command",
+  );
+  assert.equal(classifyInventoryLabelRole("work:done", "Event label: completed").role, "event");
+  assert.equal(classifyInventoryLabelRole("area:ui", "UI scope").role, "taxonomy");
+
+  assert.equal(isBlockedRerunJobName("deploy-production"), true);
+  assert.equal(isBlockedRerunJobName("npm-publish"), true);
+  assert.equal(isBlockedRerunJobName("release-artifacts"), true);
+  assert.equal(isBlockedRerunJobName("db-migrate"), true);
+  assert.equal(isBlockedRerunJobName("unit-tests"), false);
+  assert.equal(isBlockedRerunJobName("lint-and-typecheck"), false);
+});
+
+test("hil-github-entity-routes serves dynamic inventory, PR/issue entities, safe reruns (blocking deploy jobs), and Async HIL resume", async () => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-entity-"));
+  const auditPath = path.join(tmpDir, "audit.v1.jsonl");
+  const rerunCalls: Array<{ readonly repository: string; readonly jobId: number }> = [];
+  const resumeCalls: Array<{ readonly decision: string; readonly commentBody: string }> = [];
+
+  const server = await startDashboardServer({
+    getSnapshot: () => emptySnapshot("2026-04-01T00:00:00Z"),
+    auditLog: { filePath: auditPath },
+    hil: { allowedRepositories: ["acme/web"] },
+    hilEntityClient: {
+      fetchInventory: async () => ({
+        source: "github-live",
+        labels: [
+          {
+            id: 1,
+            name: "needs-human",
+            color: "f59e0b",
+            description: "Waiting on human decision",
+            isDefault: false,
+            role: "human-gate",
+            roleLabel: "Human gate / hold",
+            roleHint: "Flags work waiting on a human decision.",
+          },
+        ],
+        workflows: [
+          normalizeInventoryWorkflow({
+            path: ".github/workflows/on-pull-request-review.yml",
+            name: "PR Review",
+          }),
+        ],
+      }),
+      fetchPrEntity: async (repository, number) => ({
+        kind: "pull_request",
+        repository,
+        number,
+        title: "Fix latency",
+        state: "OPEN",
+        url: `https://github.com/${repository}/pull/${number}`,
+        body: '<!-- async-handoff:v1 checkpointId="chk-1" phase="review" -->',
+        workStatus: "needs-human",
+        labels: [],
+        handoffCheckpoint: {
+          version: "v1",
+          kind: "async-handoff",
+          checkpointId: "chk-1",
+          phase: "review",
+        },
+        checks: [{ name: "unit-tests", status: "COMPLETED", conclusion: "FAILURE" }],
+        diffFiles: [{ filename: "src/app.ts", status: "modified", additions: 5, deletions: 2 }],
+      }),
+      fetchIssueEntity: async (repository, number) => ({
+        kind: "issue",
+        repository,
+        number,
+        title: "Need design choice",
+        state: "OPEN",
+        url: `https://github.com/${repository}/issues/${number}`,
+        body: "Please approve approach",
+        workStatus: "needs-human",
+        labels: [],
+        handoffCheckpoint: null,
+      }),
+      rerunJob: async (params) => {
+        rerunCalls.push({ repository: params.repository, jobId: params.jobId });
+      },
+      postAsyncResume: async (params) => {
+        resumeCalls.push({ decision: params.decision, commentBody: params.commentBody });
+      },
+    },
+  });
+
+  const authHeaders = {
+    "content-type": "application/json",
+    origin: server.url,
+    "x-console-token": server.csrfToken,
+  };
+
+  try {
+    const invRes = await fetch(`${server.url}/api/inventory/acme%2Fweb`);
+    assert.equal(invRes.status, 200);
+    const inv = (await invRes.json()) as {
+      readonly dispatchableWorkflowCount: number;
+      readonly labelRoleCounts: { readonly "human-gate": number };
+    };
+    assert.equal(inv.dispatchableWorkflowCount, 1);
+    assert.equal(inv.labelRoleCounts["human-gate"], 1);
+
+    const prRes = await fetch(`${server.url}/api/entity/pr?repo=acme%2Fweb&number=17`);
+    assert.equal(prRes.status, 200);
+    const prData = (await prRes.json()) as {
+      readonly entity: { readonly handoffCheckpoint?: { readonly checkpointId?: string } };
+    };
+    assert.equal(prData.entity.handoffCheckpoint?.checkpointId, "chk-1");
+
+    const blockedRepoPr = await fetch(`${server.url}/api/entity/pr?repo=other%2Frepo&number=17`);
+    assert.equal(blockedRepoPr.status, 403);
+
+    const issueRes = await fetch(`${server.url}/api/entity/issue?repo=acme%2Fweb&number=9`);
+    assert.equal(issueRes.status, 200);
+
+    const blockedRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ repository: "acme/web", jobId: 501, jobName: "deploy-production" }),
+    });
+    assert.equal(blockedRerun.status, 403);
+    assert.equal(rerunCalls.length, 0);
+
+    const safeRerun = await fetch(`${server.url}/api/hil/rerun-job`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ repository: "acme/web", jobId: 502, jobName: "unit-tests" }),
+    });
+    assert.equal(safeRerun.status, 202);
+    assert.deepEqual(rerunCalls, [{ repository: "acme/web", jobId: 502 }]);
+
+    const resumeRes = await fetch(`${server.url}/api/hil/async-resume`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        repository: "acme/web",
+        targetKind: "issue",
+        targetNumber: 9,
+        decision: "approve",
+        checkpointId: "chk-1",
+        comment: "Proceed with option B",
+      }),
+    });
+    assert.equal(resumeRes.status, 200);
+    assert.equal(resumeCalls.length, 1);
+    assert.match(resumeCalls[0]?.commentBody ?? "", /async-hil-resume:v1/u);
+    assert.match(resumeCalls[0]?.commentBody ?? "", /Proceed with option B/u);
+
+    const auditLines = readFileSync(auditPath, "utf8").trim().split("\n");
+    assert.equal(auditLines.length, 3);
+    assert.ok(auditLines[0]?.includes('"outcome":"denied"'));
+    assert.ok(auditLines[1]?.includes('"outcome":"allowed"'));
+    assert.ok(auditLines[2]?.includes('"action":"hil.async-resume"'));
+  } finally {
+    await server.close();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("terminal-workspace client exports initTerminalWorkspace cleanly", () => {
+  assert.equal(typeof initTerminalWorkspace, "function");
+});
