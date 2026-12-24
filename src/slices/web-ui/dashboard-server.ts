@@ -2,6 +2,7 @@ import http from "node:http";
 import process from "node:process";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
+import type { RunArtifactsFetcher } from "../daemon/index.ts";
 import { buildMonitorStylesheet, buildStandaloneReportStylesheet } from "../dashboard/index.ts";
 import { type AuditLoggerOptions, createAuditLogger } from "./audit-log.ts";
 import { createBuildProvenanceReader } from "./build-info.ts";
@@ -18,6 +19,7 @@ import {
   resolveHilEntityAllowedMethods,
 } from "./hil-github-entity-routes.ts";
 import type { HilRouteOptions } from "./hil-routes.ts";
+import { resolveHilRunActionsAllowedMethods } from "./hil-run-actions-routes.ts";
 import { createRequestResponder, resolveAllowedMethods } from "./http-errors.ts";
 import {
   assertLoopbackHost,
@@ -27,6 +29,7 @@ import {
 } from "./loopback-security.ts";
 import { isOtlpIngestEnabled, type OtlpIngestOptions } from "./otlp-ingest-route.ts";
 import { createSnapshotRenderCache, type DashboardSnapshot } from "./render-cache.ts";
+import { resolveRunMediaAllowedMethods } from "./run-media-route.ts";
 import type { CollectionSettingsChange } from "./settings-route.ts";
 import type { FetchRunJobs } from "./snapshot-run-inspector.ts";
 import { createSseEventHub, type SseEventHub } from "./sse-events.ts";
@@ -42,9 +45,9 @@ export { assertLoopbackHost, type DashboardSnapshot };
 const LOOPBACK_HOST = "127.0.0.1";
 const DEFAULT_SNAPSHOT_WATCH_INTERVAL_MS = 1000;
 const BASE_CSP_HEADER =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const TERMINAL_CSP_HEADER =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 /** Options configuring the loopback automation console HTTP and WebSocket server. */
 export interface StartDashboardServerOptions {
@@ -57,6 +60,7 @@ export interface StartDashboardServerOptions {
   readonly triggerRefresh?: (() => void) | undefined;
   readonly triggerRepoRefresh?: ((repository: string) => void) | undefined;
   readonly fetchRunJobs?: FetchRunJobs | undefined;
+  readonly fetchRunArtifacts?: RunArtifactsFetcher | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly lifecycleEventsPath?: string | undefined;
   readonly runArtifactsDir?: string | undefined;
@@ -91,6 +95,10 @@ function resolveEffectiveAllowedMethods(
   if (terminalAllow) return terminalAllow;
   const entityAllow = resolveHilEntityAllowedMethods(pathname);
   if (entityAllow) return entityAllow;
+  const runActionAllow = resolveHilRunActionsAllowedMethods(pathname);
+  if (runActionAllow) return runActionAllow;
+  const mediaAllow = resolveRunMediaAllowedMethods(pathname);
+  if (mediaAllow) return mediaAllow;
   return resolveAllowedMethods(pathname, hasUpdate, otlpEnabled);
 }
 
@@ -185,6 +193,7 @@ export function startDashboardServer(
     triggerRefresh: options.triggerRefresh,
     triggerRepoRefresh: options.triggerRepoRefresh,
     fetchRunJobs: options.fetchRunJobs,
+    fetchRunArtifacts: options.fetchRunArtifacts,
     lifecycleEventsPath: options.lifecycleEventsPath,
     runArtifactsDir: options.runArtifactsDir,
     hil: options.hil,

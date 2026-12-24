@@ -80,7 +80,10 @@ export interface GitHubEtagClient {
     variables: Record<string, unknown>,
     options?: PostGraphqlOptions,
   ) => Promise<T>;
-  readonly downloadBinary?: (routePath: string) => Promise<Uint8Array>;
+  readonly downloadBinary?: (
+    routePath: string,
+    options?: { readonly maxBytes?: number },
+  ) => Promise<Uint8Array>;
   readonly getBudgetState: () => RateLimitBudgetState;
   readonly getPoolBudgets?: () => readonly PoolBudget[];
   readonly getReserveBreach?: () => BudgetReserveBreach | null;
@@ -340,7 +343,10 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
     return (payload?.data ?? (res.data as unknown)) as T;
   }
 
-  async function downloadBinary(routePath: string): Promise<Uint8Array> {
+  async function downloadBinary(
+    routePath: string,
+    binaryOpts?: { readonly maxBytes?: number },
+  ): Promise<Uint8Array> {
     const breach = findBreach("rest");
     if (breach) throw new Error(describeReserveBreach(breach));
     const reqToken = await resolveTokenForOwner(inferOwnerFromRoute(routePath));
@@ -353,6 +359,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
       quotaTracker,
       nowMs: cfg.nowMs,
       timeoutMs: cfg.binaryTimeoutMs,
+      ...(binaryOpts?.maxBytes === undefined ? {} : { maxBytes: binaryOpts.maxBytes }),
       onRequestSent: () => {
         requestsSent += 1;
       },

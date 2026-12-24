@@ -95,12 +95,16 @@ export function resolveTrustedApiUrl(
 }
 
 const MAX_BINARY_BYTES = 10 * 1024 * 1024;
+export const DEFAULT_MAX_MEDIA_ARTIFACT_BYTES = 50 * 1024 * 1024;
 
-function binaryTooLargeError(): Error {
-  return new Error(`Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`);
+function binaryTooLargeError(maxBytes: number): Error {
+  return new Error(`Artifact download exceeds maximum size (${maxBytes} bytes)`);
 }
 
-async function readBoundedStream(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+async function readBoundedStream(
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<Uint8Array> {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
@@ -110,9 +114,9 @@ async function readBoundedStream(body: ReadableStream<Uint8Array>): Promise<Uint
       if (done) break;
       if (!value || value.byteLength === 0) continue;
       totalBytes += value.byteLength;
-      if (totalBytes > MAX_BINARY_BYTES) {
+      if (totalBytes > maxBytes) {
         await reader.cancel().catch(() => {});
-        throw binaryTooLargeError();
+        throw binaryTooLargeError(maxBytes);
       }
       chunks.push(value);
     }
@@ -128,23 +132,27 @@ async function readBoundedStream(body: ReadableStream<Uint8Array>): Promise<Uint
   return bytes;
 }
 
-function declaresTooManyBytes(response: Response): boolean {
+function declaresTooManyBytes(response: Response, maxBytes: number): boolean {
   const length = normalizeResponseHeaders(response.headers)["content-length"];
-  return length !== undefined && /^\d+$/u.test(length) && Number(length) > MAX_BINARY_BYTES;
+  return length !== undefined && /^\d+$/u.test(length) && Number(length) > maxBytes;
 }
 
-async function readBoundedBinary(response: Response, routePath: string): Promise<Uint8Array> {
+async function readBoundedBinary(
+  response: Response,
+  routePath: string,
+  maxBytes: number,
+): Promise<Uint8Array> {
   if (!response.ok) {
     cancelResponseBody(response);
     throw new Error(`GitHub API HTTP ${response.status} on ${routePath}`);
   }
-  if (declaresTooManyBytes(response)) {
+  if (declaresTooManyBytes(response, maxBytes)) {
     cancelResponseBody(response);
-    throw binaryTooLargeError();
+    throw binaryTooLargeError(maxBytes);
   }
-  if (response.body) return readBoundedStream(response.body);
+  if (response.body) return readBoundedStream(response.body, maxBytes);
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_BINARY_BYTES) throw binaryTooLargeError();
+  if (bytes.byteLength > maxBytes) throw binaryTooLargeError(maxBytes);
   return bytes;
 }
 
@@ -176,6 +184,7 @@ export async function downloadGitHubBinary(params: {
   readonly quotaTracker: RateLimitTracker;
   readonly nowMs: () => number;
   readonly timeoutMs?: number;
+  readonly maxBytes?: number;
   readonly onRequestSent: () => void;
 }): Promise<Uint8Array> {
   const {
@@ -187,8 +196,10 @@ export async function downloadGitHubBinary(params: {
     quotaTracker,
     nowMs,
     timeoutMs = 15_000,
+    maxBytes = MAX_BINARY_BYTES,
     onRequestSent,
   } = params;
+  const boundedMaxBytes = Math.max(1024, Math.trunc(maxBytes));
   const url = resolveTrustedApiUrl(apiBaseUrl, routePath, "binary download");
   const reqHeaders: Record<string, string> = {
     accept: "application/vnd.github+json",
@@ -211,7 +222,10 @@ export async function downloadGitHubBinary(params: {
       quotaTracker.update(resolveQuotaPool(routePath, url, hdrs), hdrs, nowMs());
       onRequestSent();
       if (response.status < 300 || response.status >= 400) {
-        return { kind: "bytes" as const, bytes: await readBoundedBinary(response, routePath) };
+        return {
+          kind: "bytes" as const,
+          bytes: await readBoundedBinary(response, routePath, boundedMaxBytes),
+        };
       }
       cancelResponseBody(response);
       if (!hdrs.location) {
@@ -233,7 +247,7 @@ export async function downloadGitHubBinary(params: {
         redirect: "follow",
         signal,
       });
-      return readBoundedBinary(finalResponse, routePath);
+      return readBoundedBinary(finalResponse, routePath, boundedMaxBytes);
     }),
   );
 }

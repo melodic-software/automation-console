@@ -512,7 +512,7 @@ test("dashboard server serves /report.css, /favicon.svg, and /noise.svg with HTT
   });
   try {
     const expectedCsp =
-      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
     const rootRes = await fetch(`${server.url}/`);
     assert.equal(rootRes.status, 200);
