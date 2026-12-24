@@ -23,7 +23,15 @@ import {
   type RunnerRoleEntry,
   type SafetyBrakeEntry,
 } from "../../shared/org-variables.ts";
-import { asRecord, isExplicitTrue, nonNegNum, optTrimmed, toStr, toStrArray } from "./coerce.ts";
+import {
+  asRecord,
+  collectRecords,
+  isExplicitTrue,
+  nonNegNum,
+  optTrimmed,
+  toStr,
+  toStrArray,
+} from "./coerce.ts";
 
 const VALID_WARNING_LEVELS = new Set<ActionsBudgetWarningLevel>([
   "ok",
@@ -51,22 +59,16 @@ function sanitizeSkuEntry(raw: unknown, fallbackLabel: string): ActionsSkuSpendE
 }
 
 function sanitizeTopRepos(raw: unknown): readonly EnterpriseActionsRepoSpend[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: EnterpriseActionsRepoSpend[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
+  return collectRecords(raw, (rec) => {
     const repository = optTrimmed(rec.repository);
-    if (!repository) continue;
-    out.push(
-      Object.freeze({
-        repository,
-        grossUsd: roundUsd(nonNegNum(rec.grossUsd)),
-        netUsd: roundUsd(nonNegNum(rec.netUsd)),
-        minutes: Math.round(nonNegNum(rec.minutes) * 100) / 100,
-      }),
-    );
-  }
-  return Object.freeze(out);
+    if (!repository) return null;
+    return {
+      repository,
+      grossUsd: roundUsd(nonNegNum(rec.grossUsd)),
+      netUsd: roundUsd(nonNegNum(rec.netUsd)),
+      minutes: Math.round(nonNegNum(rec.minutes) * 100) / 100,
+    };
+  });
 }
 
 function resolveWarningLevelField(raw: unknown, fallbackPct: number): ActionsBudgetWarningLevel {
@@ -122,59 +124,31 @@ export function sanitizeEnterpriseActionsSpend(
   });
 }
 
-function sanitizeOrgVarList(raw: unknown): readonly OrgActionVariable[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: OrgActionVariable[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
-    const name = optTrimmed(rec.name);
-    if (!name || isSensitiveVariableName(name)) continue;
-    const updatedAt = optTrimmed(rec.updatedAt);
-    out.push(Object.freeze({ name, value: toStr(rec.value), ...(updatedAt ? { updatedAt } : {}) }));
-  }
-  return Object.freeze(out);
+function readOrgVariable(rec: Record<string, unknown>): OrgActionVariable | null {
+  const name = optTrimmed(rec.name);
+  if (!name || isSensitiveVariableName(name)) return null;
+  const updatedAt = optTrimmed(rec.updatedAt);
+  return { name, value: toStr(rec.value), ...(updatedAt ? { updatedAt } : {}) };
 }
 
-function sanitizeRunnerRoles(raw: unknown): readonly RunnerRoleEntry[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: RunnerRoleEntry[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
-    const name = optTrimmed(rec.name);
-    if (!name || isSensitiveVariableName(name)) continue;
-    const value = toStr(rec.value);
-    const updatedAt = optTrimmed(rec.updatedAt);
-    out.push(
-      Object.freeze({
-        name,
-        roleKey: optTrimmed(rec.roleKey) ?? name,
-        value,
-        tier: classifyRunnerValueTier(value),
-        ...(updatedAt ? { updatedAt } : {}),
-      }),
-    );
-  }
-  return Object.freeze(out);
+function sanitizeRunnerRole(rec: Record<string, unknown>): RunnerRoleEntry | null {
+  const variable = readOrgVariable(rec);
+  if (!variable) return null;
+  const { name, value, ...timestamp } = variable;
+  return {
+    name,
+    roleKey: optTrimmed(rec.roleKey) ?? name,
+    value,
+    tier: classifyRunnerValueTier(value),
+    ...timestamp,
+  };
 }
 
-function sanitizeSafetyBrakes(raw: unknown): readonly SafetyBrakeEntry[] {
-  if (!Array.isArray(raw)) return Object.freeze([]);
-  const out: SafetyBrakeEntry[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
-    const name = optTrimmed(rec.name);
-    if (!name || isSensitiveVariableName(name)) continue;
-    const updatedAt = optTrimmed(rec.updatedAt);
-    out.push(
-      Object.freeze({
-        name,
-        value: toStr(rec.value),
-        active: isExplicitTrue(rec.active),
-        ...(updatedAt ? { updatedAt } : {}),
-      }),
-    );
-  }
-  return Object.freeze(out);
+function sanitizeSafetyBrake(rec: Record<string, unknown>): SafetyBrakeEntry | null {
+  const variable = readOrgVariable(rec);
+  if (!variable) return null;
+  const { name, value, ...timestamp } = variable;
+  return { name, value, active: isExplicitTrue(rec.active), ...timestamp };
 }
 
 export function sanitizeOrgVariables(
@@ -196,10 +170,10 @@ export function sanitizeOrgVariables(
     org,
     observedAt: optTrimmed(raw.observedAt) ?? fallbackObservedAt,
     prefixes: normalizeOrgVariablePrefixes(toStrArray(raw.prefixes)),
-    variables: sanitizeOrgVarList(raw.variables),
-    runnerRoles: sanitizeRunnerRoles(raw.runnerRoles),
+    variables: collectRecords(raw.variables, readOrgVariable),
+    runnerRoles: collectRecords(raw.runnerRoles, sanitizeRunnerRole),
     activeTier,
-    safetyBrakes: sanitizeSafetyBrakes(raw.safetyBrakes),
+    safetyBrakes: collectRecords(raw.safetyBrakes, sanitizeSafetyBrake),
     ...(failoverWorkflow ? { failoverWorkflow } : {}),
     ...(failoverRepository ? { failoverRepository } : {}),
     ...(failoverTargetTiers.length > 0 ? { failoverTargetTiers } : {}),

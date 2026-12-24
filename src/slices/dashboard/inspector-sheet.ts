@@ -1,6 +1,6 @@
 import { pluralize } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { shortName } from "./evidence.ts";
+import { repoGithubUrl, shortName } from "./evidence.ts";
 import { formatDurationMs } from "./formatters.ts";
 import { renderIcon } from "./icons.ts";
 import { buildIncidentsProjection } from "./incidents-model.ts";
@@ -39,7 +39,6 @@ function resolveIssueTarget(vm: Model, open: string): InspectorTarget | null {
   if (!m?.[1] || !m[2]) return null;
   const repository = m[1];
   const number = Number.parseInt(m[2], 10);
-  const webBase = (vm.snapshot.collector?.webBaseUrl || "https://github.com").replace(/\/+$/u, "");
   return {
     id: open,
     kind: "issue",
@@ -50,7 +49,7 @@ function resolveIssueTarget(vm: Model, open: string): InspectorTarget | null {
     number,
     bullets: ["Not in the current snapshot; live details appear below."],
     labels: [],
-    externalUrl: sanitizeExternalHref(`${webBase}/${repository}/issues/${number}`),
+    externalUrl: repoGithubUrl(repository, `/issues/${number}`, vm.snapshot.collector?.webBaseUrl),
     pendingChecks: [],
   };
 }
@@ -64,7 +63,6 @@ function resolvePrTarget(vm: Model, open: string): InspectorTarget | null {
   const verdict = repoRow?.verdicts.find((v) => v.number === number);
   if (!verdict) return null;
   const ts = repoRow?.prTimestamps?.find((t) => t.number === number);
-  const webBase = (vm.snapshot.collector?.webBaseUrl || "https://github.com").replace(/\/+$/u, "");
   const bullets =
     verdict.status === "BLOCKED"
       ? verdict.reasons
@@ -83,7 +81,9 @@ function resolvePrTarget(vm: Model, open: string): InspectorTarget | null {
     number,
     bullets,
     labels: [],
-    externalUrl: sanitizeExternalHref(ts?.url || `${webBase}/${repository}/pull/${number}`),
+    externalUrl: ts?.url
+      ? sanitizeExternalHref(ts.url)
+      : repoGithubUrl(repository, `/pull/${number}`, vm.snapshot.collector?.webBaseUrl),
     headSha: verdict.headSha,
     pendingChecks: verdict.status === "WAITING" ? verdict.pendingChecks : [],
   };

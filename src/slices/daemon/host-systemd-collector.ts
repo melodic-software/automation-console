@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 
+import { errorMessage } from "../../shared/guards.ts";
 import type { HostSystemdSnapshot, HostSystemdUnitStatus } from "../../shared/host-health-types.ts";
 import {
   createObservationEnvelope,
@@ -162,7 +163,7 @@ function describeSystemctlError(error: unknown): string {
       : "";
   if (code === "ENOENT") return "systemctl binary not installed on host";
   if (code === "EACCES") return "systemctl execution not permitted";
-  const msg = error instanceof Error ? error.message : String(error);
+  const msg = errorMessage(error);
   if (/Failed to connect to bus|System has not been booted with systemd/iu.test(msg)) {
     return "systemd user session unavailable on host";
   }

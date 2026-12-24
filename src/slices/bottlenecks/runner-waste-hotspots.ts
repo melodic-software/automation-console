@@ -33,23 +33,17 @@ const X86_ONLY_BLOCKER_RE = /\b(?:x86|amd64[-_ ]?only|win32|msvc|intel[-_ ]?only
 
 type CandidateTargetTier = "slim" | "arm";
 
-interface X64CandidateRecord {
+interface RunWasteRecord {
   readonly key: string;
   readonly repository: string;
   readonly job: string;
   readonly durationMs: number;
-  readonly targetTier: CandidateTargetTier;
   readonly url?: string | undefined;
   readonly recordedAt?: string | undefined;
 }
 
-interface CancelledRunRecord {
-  readonly key: string;
-  readonly repository: string;
-  readonly job: string;
-  readonly durationMs: number;
-  readonly url?: string | undefined;
-  readonly recordedAt?: string | undefined;
+interface X64CandidateRecord extends RunWasteRecord {
+  readonly targetTier: CandidateTargetTier;
 }
 
 function readPosMs(value: unknown): number {
@@ -84,15 +78,12 @@ function readUbuntuBillableMs(ev: Record<string, unknown>): number {
   const byOs = ev.byOs;
   if (!byOs || typeof byOs !== "object" || Array.isArray(byOs)) return 0;
   const rec = byOs as Record<string, unknown>;
-  const direct = readPosMs(rec.UBUNTU ?? rec.ubuntu);
-  if (direct > 0) return direct;
-  const nested = rec.UBUNTU ?? rec.ubuntu;
-  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
-    return readPosMs(
-      (nested as Record<string, unknown>).totalMs ?? (nested as Record<string, unknown>).total_ms,
-    );
+  const ubuntu = rec.UBUNTU ?? rec.ubuntu;
+  if (ubuntu && typeof ubuntu === "object" && !Array.isArray(ubuntu)) {
+    const nested = ubuntu as Record<string, unknown>;
+    return readPosMs(nested.totalMs ?? nested.total_ms);
   }
-  return 0;
+  return readPosMs(ubuntu);
 }
 
 function isStandardX64Labels(labels: readonly string[]): boolean {
@@ -158,29 +149,19 @@ function buildX64Candidate(
 function buildCancelledRecord(
   ev: Record<string, unknown>,
   webBaseUrl: string | undefined,
-): CancelledRunRecord | null {
+): RunWasteRecord | null {
   if (!isCancelledEvent(ev)) return null;
   const durationMs = readEventDurationMs(ev);
   if (durationMs <= 0) return null;
-  const { repository, runId, attempt } = extractRunKeyParts(ev);
+  const { repository } = extractRunKeyParts(ev);
   const job = extractEventJobName(ev);
-  const key = runId
-    ? `${repository.toLowerCase()}|${runId}|${attempt}`
-    : `${repository.toLowerCase()}|${job}|${readStr(ev, "recordedAt")}`;
+  const key = readRunKey(ev) || `${repository.toLowerCase()}|${job}|${readStr(ev, "recordedAt")}`;
   const url = readStr(ev, "url") || synthesizeGitHubRunUrl(repository, ev.runId, webBaseUrl);
   const recordedAt = readStr(ev, "recordedAt") || undefined;
   return { key, repository, job, durationMs, url, recordedAt };
 }
 
-function toOffenders<
-  T extends {
-    readonly job: string;
-    readonly repository: string;
-    readonly durationMs: number;
-    readonly url?: string | undefined;
-    readonly recordedAt?: string | undefined;
-  },
->(items: readonly T[]): readonly PerfBudgetOffender[] {
+function toOffenders(items: readonly RunWasteRecord[]): readonly PerfBudgetOffender[] {
   const offenders: PerfBudgetOffender[] = items.map((item) =>
     Object.freeze({
       job: item.job,
@@ -194,10 +175,8 @@ function toOffenders<
   return Object.freeze(offenders.slice(0, MAX_TOP_OFFENDERS));
 }
 
-function summarizeTopRepos(
-  items: readonly { readonly repository: string; readonly durationMs: number }[],
-): {
-  readonly scopeRepo: string | undefined;
+function summarizeTopRepos(items: readonly RunWasteRecord[]): {
+  readonly scopeRepo: string;
   readonly suffix: string;
 } {
   const byRepo = new Map<string, number>();
@@ -205,7 +184,7 @@ function summarizeTopRepos(
     byRepo.set(item.repository, (byRepo.get(item.repository) ?? 0) + item.durationMs);
   }
   const ranked = [...byRepo.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const scopeRepo = ranked.length === 1 ? ranked[0]?.[0] : "fleet";
+  const scopeRepo = (ranked.length === 1 && ranked[0]?.[0]) || "fleet";
   const topText = ranked
     .slice(0, 3)
     .map(([repo, ms]) => `${repo} (${(ms / MS_PER_MINUTE).toFixed(1)}m)`)
@@ -245,17 +224,17 @@ function buildX64CandidatesFinding(
     id: "kpi-runner-x64-candidates",
     category: "runner-waste" as const,
     severity,
-    ...(scopeRepo ? { repository: scopeRepo } : {}),
+    repository: scopeRepo,
     metric: "runnerWaste.x64CandidateMs",
     threshold: X64_CANDIDATE_MIN_MS,
-    ...(topOffenders.length > 0 ? { topOffenders } : {}),
+    topOffenders,
     summary: `${candidates.length} x64 runner job/run candidate(s) (${totalMinutes}m total; ${tierParts.join(", ")}${suffix})`,
     metricValue: totalMs,
   });
 }
 
 function buildCancelledWasteFinding(
-  cancelled: readonly CancelledRunRecord[],
+  cancelled: readonly RunWasteRecord[],
 ): BottleneckFinding | null {
   if (cancelled.length === 0) return null;
   const totalMs = cancelled.reduce((sum, item) => sum + item.durationMs, 0);
@@ -281,10 +260,10 @@ function buildCancelledWasteFinding(
     id: "kpi-cancelled-run-waste",
     category: "runner-waste" as const,
     severity,
-    ...(scopeRepo ? { repository: scopeRepo } : {}),
+    repository: scopeRepo,
     metric: "runnerWaste.cancelledDurationMs",
     threshold: CANCELLED_WASTE_MIN_MS,
-    ...(topOffenders.length > 0 ? { topOffenders } : {}),
+    topOffenders,
     summary: `${cancelled.length} cancelled run(s) wasted ${exactMinutes}m (${billableMinutes} billed min${suffix})`,
     metricValue: totalMs,
   });
@@ -305,7 +284,7 @@ export function buildRunnerWasteHotspotFindings(
   webBaseUrl?: string,
 ): readonly BottleneckFinding[] {
   const candidatesByKey = new Map<string, X64CandidateRecord>();
-  const cancelledByKey = new Map<string, CancelledRunRecord>();
+  const cancelledByKey = new Map<string, RunWasteRecord>();
 
   const cancelledRuns = collectRunKeys(events, isCancelledEvent);
   const runsWithJobs = collectRunKeys(events, isJobRecord);

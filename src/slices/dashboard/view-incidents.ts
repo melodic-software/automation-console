@@ -4,15 +4,23 @@ import {
   renderPullsTabViz,
   slowChecks,
 } from "./checks-view.ts";
-import { formatPaginationRange, pluralize, renderTimeTag } from "./copy-vocabulary.ts";
+import { pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { inScope } from "./evidence.ts";
+import {
+  createFacetControls,
+  matchesSearch,
+  paginate,
+  renderSizeOptions,
+  renderSortOptions,
+} from "./hub-list.ts";
 import {
   buildIncidentsProjection,
   type IncidentItem,
   type IncidentsProjectionView,
+  selectIncidentPool,
 } from "./incidents-model.ts";
-import { hidden, PAGE_SIZES, type Query, rawUrl, target, url } from "./query.ts";
+import { hidden, type Query, rawUrl, target, url } from "./query.ts";
 import { renderListing } from "./records.ts";
 import type { RenderExtras } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
@@ -24,50 +32,9 @@ import {
 } from "./ui-primitives.ts";
 import { alerts, alertsFor, pulls } from "./work.ts";
 
-const VALID_FACETS = new Set([
-  "active",
-  "critical",
-  "pr-blockers",
-  "local-harness",
-  "main-broken",
-  "post-merge",
-  "wip-cap",
-  "conflicts",
-  "ci",
-  "harness",
-  "worktree",
-  "dossier",
-  "recovered",
-]);
-
-function resolveFacet(raw: string): string {
-  return VALID_FACETS.has(raw) ? raw : "active";
-}
-
-function selectIncidentPool(proj: IncidentsProjectionView, facet: string): readonly IncidentItem[] {
-  if (facet === "active") return proj.active;
-  if (facet === "recovered") return proj.recovered;
-  if (facet === "critical") {
-    return proj.active.filter((i) => i.kind === "main-broken" || i.kind === "post-merge");
-  }
-  if (facet === "pr-blockers") {
-    return proj.active.filter(
-      (i) => i.kind === "wip-cap" || i.kind === "conflicts" || i.kind === "ci",
-    );
-  }
-  if (facet === "local-harness") {
-    return proj.active.filter(
-      (i) => i.kind === "harness" || i.kind === "worktree" || i.kind === "dossier",
-    );
-  }
-  return proj.active.filter((i) => i.kind === facet);
-}
-
 function filterIncidents(items: readonly IncidentItem[], search: string): IncidentItem[] {
-  const tokens = search.trim().toLowerCase().split(/\s+/u).filter(Boolean);
-  if (tokens.length === 0) return [...items];
-  return items.filter((item) => {
-    const hay = [
+  return items.filter((item) =>
+    matchesSearch(search, [
       item.repository,
       item.shortRepo,
       item.number ? `#${item.number}` : "",
@@ -75,11 +42,8 @@ function filterIncidents(items: readonly IncidentItem[], search: string): Incide
       item.badgeLabel,
       item.summary,
       ...item.reasons,
-    ]
-      .join(" ")
-      .toLowerCase();
-    return tokens.every((tok) => hay.includes(tok));
-  });
+    ]),
+  );
 }
 
 function compareIncidents(a: IncidentItem, b: IncidentItem, sort: string): number {
@@ -99,11 +63,7 @@ function compareIncidents(a: IncidentItem, b: IncidentItem, sort: string): numbe
 
 function renderSummaryCards(q: Query, proj: IncidentsProjectionView, facet: string): string {
   const c = proj.counts;
-  const card = (key: string, label: string, value: number, tone: string, sub: string): string => {
-    const active = facet === key;
-    const href = url(q, { filter: key === "active" ? "" : key, page: "1", open: "" });
-    return `<a class="metric-card" href="${href}" aria-current="${active ? "true" : "false"}"><span class="metric-label">${esc(label)}</span><strong class="metric-value ${tone}">${value}</strong><span class="metric-sub">${esc(sub)}</span></a>`;
-  };
+  const { card } = createFacetControls(q, facet, "active");
   return `<section class="summary-row" aria-label="Incidents summary">
     ${card("active", "Active incidents", c.active, c.active > 0 ? "danger" : "ok", `${c.recovered} recently recovered main`)}
     ${card("critical", "Broken main & post-merge", c.critical, c.critical > 0 ? "danger" : "ok", `${c["main-broken"]} red main · ${c["post-merge"]} post-merge`)}
@@ -148,10 +108,7 @@ function renderIncidentRow(q: Query, item: IncidentItem): string {
 
 function renderIncidentToolbar(q: Query, proj: IncidentsProjectionView, facet: string): string {
   const c = proj.counts;
-  const pill = (key: string, label: string, count: number): string => {
-    const href = url(q, { filter: key === "active" ? "" : key, page: "1", open: "" });
-    return `<a class="facet-btn" href="${href}" aria-current="${facet === key ? "true" : "false"}">${esc(label)} <span class="tab-count">${count}</span></a>`;
-  };
+  const { pill } = createFacetControls(q, facet, "active");
   const sortChoices: readonly (readonly [string, string])[] = [
     ["", "Sort: Blast radius (highest)"],
     ["severity-asc", "Sort: Blast radius (lowest)"],
@@ -163,20 +120,14 @@ function renderIncidentToolbar(q: Query, proj: IncidentsProjectionView, facet: s
     ["title-desc", "Sort: Title (Z-A)"],
   ];
   const selectedSort = q.sort === "severity" ? "" : q.sort;
-  const sortOpts = sortChoices
-    .map(([v, l]) => `<option value="${v}"${selectedSort === v ? " selected" : ""}>${l}</option>`)
-    .join("");
-  const sizeOpts = PAGE_SIZES.map(
-    (sz) => `<option value="${sz}"${q.size === sz ? " selected" : ""}>${sz} / page</option>`,
-  ).join("");
   const hasFilters = Boolean(q.q || facet !== "active" || q.sort);
 
   return `<section class="toolbar-shell" aria-label="Filter and sort incidents">
     <form class="filter-bar filters" method="get">
       ${hidden(q, ["q", "sort", "size", "page", "open"])}
       <label class="search">Search incidents<input class="field-input" name="q" type="search" maxlength="240" value="${esc(q.q)}" placeholder="Filter by repo, #PR, check, or error…"></label>
-      <label>Order<select class="field-select" name="sort">${sortOpts}</select></label>
-      <label>Rows<select class="field-select" name="size">${sizeOpts}</select></label>
+      <label>Order<select class="field-select" name="sort">${renderSortOptions(sortChoices, selectedSort)}</select></label>
+      <label>Rows<select class="field-select" name="size">${renderSizeOptions(q)}</select></label>
       <div class="filter-actions">
         <button class="btn btn-secondary">Apply</button>
         ${hasFilters ? `<a href="${target(q, "incidents")}">Reset</a>` : ""}
@@ -196,30 +147,13 @@ function renderIncidentToolbar(q: Query, proj: IncidentsProjectionView, facet: s
   </section>`;
 }
 
-function renderActiveIncidentsTab(vm: Model, q: Query): string {
-  const proj = buildIncidentsProjection(vm, q);
-  const facet = resolveFacet(q.filter);
+function renderActiveIncidentsTab(q: Query, proj: IncidentsProjectionView): string {
+  const facet = Object.hasOwn(proj.counts, q.filter) ? q.filter : "active";
   const activeSort = q.sort || "severity";
   const filtered = filterIncidents(selectIncidentPool(proj, facet), q.q).sort((a, b) =>
     compareIncidents(a, b, activeSort),
   );
-  const size = Number(q.size);
-  const pages = Math.max(1, Math.ceil(filtered.length / size));
-  const page = Math.min(Math.max(1, Number(q.page)), pages);
-  const slice = filtered.slice((page - 1) * size, page * size);
-  const range = formatPaginationRange(
-    (page - 1) * size + 1,
-    Math.min(filtered.length, page * size),
-    filtered.length,
-  );
-  const prev =
-    page > 1
-      ? `<a class="btn btn-secondary btn-sm" href="${url(q, { page: String(page - 1), open: "" })}">Previous</a>`
-      : "";
-  const next =
-    page < pages
-      ? `<a class="btn btn-secondary btn-sm" href="${url(q, { page: String(page + 1), open: "" })}">Next</a>`
-      : "";
+  const { slice, pager } = paginate(q, filtered);
 
   const thead = `<tr>
     ${renderSortableTh({ q, label: "Repository", ascKey: "repo-asc", descKey: "repo-desc", defaultDir: "asc", activeSort })}
@@ -241,7 +175,7 @@ function renderActiveIncidentsTab(vm: Model, q: Query): string {
             <tbody>${slice.map((item) => renderIncidentRow(q, item)).join("")}</tbody>
           </table>
         </div>
-        <div class="between paging"><span>Showing ${esc(range)}</span><div class="flex-row">${prev}<span class="muted">Page ${page} of ${pages}</span>${next}</div></div>`;
+        ${pager}`;
 
   return `${renderSummaryCards(q, proj, facet)}${renderIncidentToolbar(q, proj, facet)}${body}`;
 }
@@ -261,7 +195,7 @@ export function renderIncidentsView(vm: Model, q: Query, extras: RenderExtras = 
 
   let content: string;
   if (activeTab === "active") {
-    content = renderActiveIncidentsTab(vm, q);
+    content = renderActiveIncidentsTab(q, proj);
   } else {
     const listing =
       activeTab === "alerts"

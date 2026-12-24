@@ -1,3 +1,4 @@
+import { errorMessage } from "../../shared/guards.ts";
 import {
   isSensitiveVariableName,
   normalizeOrgVariablePrefixes,
@@ -72,22 +73,20 @@ export function createOrgVariablesFetcher(
         observedAt,
         rawVariables,
         prefixes,
-        ...(options.runnerRolePrefix ? { runnerRolePrefix: options.runnerRolePrefix } : {}),
-        ...(options.failoverWorkflow ? { failoverWorkflow: options.failoverWorkflow } : {}),
-        ...(options.failoverRepository ? { failoverRepository: options.failoverRepository } : {}),
-        ...(options.failoverTargetTiers?.length
-          ? { failoverTargetTiers: options.failoverTargetTiers }
-          : {}),
-        ...(options.failoverRollbackTier
-          ? { failoverRollbackTier: options.failoverRollbackTier }
-          : {}),
+        runnerRolePrefix: options.runnerRolePrefix,
+        failoverWorkflow: options.failoverWorkflow,
+        failoverRepository: options.failoverRepository,
+        failoverTargetTiers: options.failoverTargetTiers,
+        failoverRollbackTier: options.failoverRollbackTier,
         fromCache,
         incomplete,
       });
       return lastSummary;
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      options.onWarning?.(`org:${org}`, `org actions variables fetch failed: ${detail}`);
+      options.onWarning?.(
+        `org:${org}`,
+        `org actions variables fetch failed: ${errorMessage(error)}`,
+      );
       return lastSummary;
     }
   }

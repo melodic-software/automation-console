@@ -69,31 +69,6 @@ function consumeColdArtifactSlot(
   return true;
 }
 
-function hasRemainingCachedTelemetry(
-  rest: readonly Record<string, unknown>[],
-  params: ArtifactPageScanParams,
-  seenIds: ReadonlySet<number>,
-): boolean {
-  return rest.some((art) => {
-    if (!isEligibleFreshArtifact(art, params.cutoffMs)) return false;
-    const id = getTelemetryArtifactId(art, seenIds);
-    return id !== null && params.isArtifactCached(id);
-  });
-}
-
-function handleExhaustedColdBudget(
-  rest: readonly Record<string, unknown>[],
-  params: ArtifactPageScanParams,
-  seenIds: ReadonlySet<number>,
-  summary: PageScanSummary,
-): "break" | "continue" {
-  if (!summary.hitCycleBudget) {
-    params.onLimit?.(params.repoKey, "Artifacts · per-cycle cold download budget reached");
-    summary.hitCycleBudget = true;
-  }
-  return hasRemainingCachedTelemetry(rest, params, seenIds) ? "continue" : "break";
-}
-
 function recordEligibleArtifact(
   art: Record<string, unknown>,
   id: number,
@@ -110,20 +85,22 @@ function recordEligibleArtifact(
 }
 
 function stepArtifactPageItem(
-  pageArtifacts: readonly Record<string, unknown>[],
-  idx: number,
+  art: Record<string, unknown>,
   params: ArtifactPageScanParams,
   state: ArtifactPageScanState,
   summary: PageScanSummary,
 ): "break" | "continue" {
-  const art = pageArtifacts[idx] as Record<string, unknown>;
   if (!isEligibleFreshArtifact(art, params.cutoffMs)) return "continue";
   summary.hasFreshNonExpiredOnPage = true;
   const id = getTelemetryArtifactId(art, state.seenIds);
   if (id === null) return "continue";
   const cached = params.isArtifactCached(id);
   if (!cached && (params.coldBudget?.remaining ?? 1) <= 0) {
-    return handleExhaustedColdBudget(pageArtifacts.slice(idx + 1), params, state.seenIds, summary);
+    if (!summary.hitCycleBudget) {
+      params.onLimit?.(params.repoKey, "Artifacts · per-cycle cold download budget reached");
+      summary.hitCycleBudget = true;
+    }
+    return "continue";
   }
   summary.pageEligibleCount += 1;
   if (!cached) summary.pageColdCount += 1;
@@ -144,8 +121,8 @@ export function scanArtifactPage(
     hitCycleBudget: false,
     hitCacheCapacity: false,
   };
-  for (let idx = 0; idx < pageArtifacts.length; idx += 1) {
-    if (stepArtifactPageItem(pageArtifacts, idx, params, state, summary) === "break") break;
+  for (const art of pageArtifacts) {
+    if (stepArtifactPageItem(art, params, state, summary) === "break") break;
   }
   return summary;
 }

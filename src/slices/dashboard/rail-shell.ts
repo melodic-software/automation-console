@@ -1,6 +1,7 @@
 import { formatGroupedInt, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
-import { evaluateCapacityTone, formatGiB } from "./evidence.ts";
+import { evaluateCapacityTone, formatGiB, hasRedMain } from "./evidence.ts";
+import { apiHeadroomTone } from "./formatters.ts";
 import { renderIcon } from "./icons.ts";
 import { countActiveIncidents } from "./incidents-model.ts";
 import { countNeedsYouActionable } from "./needs-you-model.ts";
@@ -25,10 +26,7 @@ function evaluateApiTone(vm: Model): "ok" | "warn" | "danger" {
   const b = vm.snapshot.budget;
   if (vm.collection?.state === "budget-reserve") return "danger";
   if (!b || b.limit === null || b.limit <= 0 || b.remaining === null) return "ok";
-  const ratio = b.remaining / b.limit;
-  if (ratio < 0.15) return "danger";
-  if (ratio < 0.35) return "warn";
-  return "ok";
+  return apiHeadroomTone(b.remaining / b.limit);
 }
 
 export function computeSystemHealth(vm: Model, nowMs?: number): SystemHealthSummary {
@@ -139,10 +137,7 @@ function renderNavBadge(hubId: HubId, vm: Model, q: Query): string {
     return count > 0 ? `<span class="nav-count danger">${count}</span>` : "";
   }
   if (hubId === "health-waste") {
-    const hasRedMain = vm.snapshot.mainRedByRepo.some(
-      (r) => r.currentlyRed && (!q.repo || r.repository === q.repo),
-    );
-    return hasRedMain ? '<span class="nav-dot danger" aria-hidden="true"></span>' : "";
+    return hasRedMain(vm, q) ? '<span class="nav-dot danger" aria-hidden="true"></span>' : "";
   }
   return '<span id="nav-count-sessions" class="nav-count accent" hidden>0</span>';
 }

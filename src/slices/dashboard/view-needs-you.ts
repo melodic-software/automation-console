@@ -1,39 +1,26 @@
-import {
-  formatCompactUsd,
-  formatPaginationRange,
-  formatUsd,
-  pluralize,
-  renderTimeTag,
-} from "./copy-vocabulary.ts";
+import { formatCompactUsd, formatUsd, pluralize, renderTimeTag } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { isCollectorInitializing } from "./formatters.ts";
+import {
+  createFacetControls,
+  matchesSearch,
+  paginate,
+  renderSizeOptions,
+  renderSortOptions,
+} from "./hub-list.ts";
 import { renderIcon } from "./icons.ts";
 import {
   buildNeedsYouProjection,
   type NeedsYouItem,
   type NeedsYouProjectionView,
 } from "./needs-you-model.ts";
-import { hidden, PAGE_SIZES, type Query, rawUrl, target, url } from "./query.ts";
+import { hidden, type Query, rawUrl, target, url } from "./query.ts";
 import { escapeHtml as esc, renderDodCard } from "./section-renderers.ts";
 import { renderBadge, renderRowActionsCell, renderSortableTh } from "./ui-primitives.ts";
 
-const VALID_FACETS = new Set([
-  "actionable",
-  "decision",
-  "review-response",
-  "ready-approval",
-  "drafts",
-]);
-
-function resolveFacet(raw: string): string {
-  return VALID_FACETS.has(raw) ? raw : "actionable";
-}
-
 function filterNeedsYouItems(items: readonly NeedsYouItem[], search: string): NeedsYouItem[] {
-  const tokens = search.trim().toLowerCase().split(/\s+/u).filter(Boolean);
-  if (tokens.length === 0) return [...items];
-  return items.filter((item) => {
-    const hay = [
+  return items.filter((item) =>
+    matchesSearch(search, [
       item.repository,
       item.shortRepo,
       `#${item.number}`,
@@ -41,11 +28,8 @@ function filterNeedsYouItems(items: readonly NeedsYouItem[], search: string): Ne
       item.signalLabel,
       item.reason,
       ...item.labels,
-    ]
-      .join(" ")
-      .toLowerCase();
-    return tokens.every((tok) => hay.includes(tok));
-  });
+    ]),
+  );
 }
 
 function compareNeedsYou(a: NeedsYouItem, b: NeedsYouItem, sort: string): number {
@@ -94,11 +78,7 @@ function renderCoveragePopover(proj: NeedsYouProjectionView): string {
 
 function renderSummaryCards(q: Query, proj: NeedsYouProjectionView, facet: string): string {
   const c = proj.counts;
-  const card = (key: string, label: string, value: number, tone: string, sub: string): string => {
-    const active = facet === key;
-    const href = url(q, { filter: key === "actionable" ? "" : key, page: "1", open: "" });
-    return `<a class="metric-card" href="${href}" aria-current="${active ? "true" : "false"}"><span class="metric-label">${esc(label)}</span><strong class="metric-value ${tone}">${value}</strong><span class="metric-sub">${esc(sub)}</span></a>`;
-  };
+  const { card } = createFacetControls(q, facet, "actionable");
   return `<section class="summary-row" aria-label="Needs You summary">
     ${card("actionable", "Waiting on you", c.actionable, c.actionable > 0 ? "warn" : "ok", `Excludes ${pluralize(proj.excludedDraftCount, "draft")}`)}
     ${card("decision", "Decisions & human gates", c.decision, c.decision > 0 ? "warn" : "", "Owner gates, labels & checkpoints")}
@@ -202,27 +182,9 @@ function renderGroupedTables(
     .join("");
 }
 
-function renderPager(q: Query, total: number, page: number, size: number): string {
-  const pages = Math.max(1, Math.ceil(total / size));
-  const range = formatPaginationRange((page - 1) * size + 1, Math.min(total, page * size), total);
-  const prev =
-    page > 1
-      ? `<a class="btn btn-secondary btn-sm" href="${url(q, { page: String(page - 1), open: "" })}">Previous</a>`
-      : "";
-  const next =
-    page < pages
-      ? `<a class="btn btn-secondary btn-sm" href="${url(q, { page: String(page + 1), open: "" })}">Next</a>`
-      : "";
-  return `<div class="between paging"><span>Showing ${esc(range)}</span><div class="flex-row">${prev}<span class="muted">Page ${page} of ${pages}</span>${next}</div></div>`;
-}
-
 function renderToolbar(q: Query, proj: NeedsYouProjectionView, facet: string): string {
   const c = proj.counts;
-  const facetLink = (key: string, label: string, count: number): string => {
-    const active = facet === key;
-    const href = url(q, { filter: key === "actionable" ? "" : key, page: "1", open: "" });
-    return `<a class="facet-btn" href="${href}" aria-current="${active ? "true" : "false"}">${esc(label)} <span class="tab-count">${count}</span></a>`;
-  };
+  const { pill } = createFacetControls(q, facet, "actionable");
   const sortChoices: readonly (readonly [string, string])[] = [
     ["", "Sort: Priority (highest)"],
     ["priority-asc", "Sort: Priority (lowest)"],
@@ -234,23 +196,14 @@ function renderToolbar(q: Query, proj: NeedsYouProjectionView, facet: string): s
     ["title-desc", "Sort: Title (Z-A)"],
   ];
   const selectedSort = q.sort === "priority" ? "" : q.sort;
-  const sortOpts = sortChoices
-    .map(
-      ([val, label]) =>
-        `<option value="${val}"${selectedSort === val ? " selected" : ""}>${label}</option>`,
-    )
-    .join("");
-  const sizeOpts = PAGE_SIZES.map(
-    (sz) => `<option value="${sz}"${q.size === sz ? " selected" : ""}>${sz} / page</option>`,
-  ).join("");
   const hasFilters = Boolean(q.q || facet !== "actionable" || q.sort);
 
   return `<section class="toolbar-shell" aria-label="Filter and sort Needs You">
     <form class="filter-bar filters" method="get">
       ${hidden(q, ["q", "sort", "size", "page", "open"])}
       <label class="search">Search items<input class="field-input" name="q" type="search" maxlength="240" value="${esc(q.q)}" placeholder="Filter by repo, #PR, title, label, or reason…"></label>
-      <label>Order<select class="field-select" name="sort">${sortOpts}</select></label>
-      <label>Rows<select class="field-select" name="size">${sizeOpts}</select></label>
+      <label>Order<select class="field-select" name="sort">${renderSortOptions(sortChoices, selectedSort)}</select></label>
+      <label>Rows<select class="field-select" name="size">${renderSizeOptions(q)}</select></label>
       <div class="filter-actions">
         <button class="btn btn-secondary">Apply</button>
         ${hasFilters ? `<a href="${target(q, "needs-you")}">Reset</a>` : ""}
@@ -258,11 +211,11 @@ function renderToolbar(q: Query, proj: NeedsYouProjectionView, facet: string): s
     </form>
     <div class="between">
       <div class="facet-strip" role="group" aria-label="Filter by attention category">
-        ${facetLink("actionable", "All actionable", c.actionable)}
-        ${facetLink("decision", "Decisions", c.decision)}
-        ${facetLink("review-response", "Reviews", c["review-response"])}
-        ${facetLink("ready-approval", "Ready", c["ready-approval"])}
-        ${facetLink("drafts", "Drafts", c.drafts)}
+        ${pill("actionable", "All actionable", c.actionable)}
+        ${pill("decision", "Decisions", c.decision)}
+        ${pill("review-response", "Reviews", c["review-response"])}
+        ${pill("ready-approval", "Ready", c["ready-approval"])}
+        ${pill("drafts", "Drafts", c.drafts)}
       </div>
       <div class="seg-inline" role="group" aria-label="List layout">
         <a class="seg-inline-btn" href="${url(q, { layout: "grid" })}" aria-current="${q.layout === "grid" ? "true" : "false"}">Grid</a>
@@ -329,7 +282,7 @@ export function renderNeedsYouView(vm: Model, q: Query): string {
     return renderColdStartState(vm, q);
   }
   const proj = buildNeedsYouProjection(vm, q);
-  const facet = resolveFacet(q.filter);
+  const facet = Object.hasOwn(proj.counts, q.filter) ? q.filter : "actionable";
   const activeSort = q.sort || "priority";
   const pool =
     facet === "drafts"
@@ -338,10 +291,7 @@ export function renderNeedsYouView(vm: Model, q: Query): string {
         ? proj.actionable
         : proj.actionable.filter((i) => i.category === facet);
   const filtered = filterNeedsYouItems(pool, q.q).sort((a, b) => compareNeedsYou(a, b, activeSort));
-  const size = Number(q.size);
-  const pages = Math.max(1, Math.ceil(filtered.length / size));
-  const page = Math.min(Math.max(1, Number(q.page)), pages);
-  const slice = filtered.slice((page - 1) * size, page * size);
+  const { slice, pager } = paginate(q, filtered);
   const scopeLabel = q.repo || pluralize(proj.repoCount, "repository", "repositories");
 
   const listHtml =
@@ -349,7 +299,7 @@ export function renderNeedsYouView(vm: Model, q: Query): string {
       ? q.q || facet !== "actionable"
         ? `<div class="empty-state stack-sm"><h2>No items match the current filters.</h2><p class="muted">Reset search or category filters to view all items waiting on you.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "needs-you")}">Reset filters</a></div></div>`
         : `<div class="empty-state stack-sm"><h2>Nothing waiting on you right now.</h2><p class="muted">All monitored pull requests and issues are moving cleanly. Check Incidents, Health &amp; Waste, or start a terminal session.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "sessions")}">Open Sessions</a><a class="btn btn-secondary btn-sm" href="${target(q, "health-waste")}">View Health &amp; Waste</a></div></div>`
-      : `${q.layout === "grouped" ? renderGroupedTables(q, slice, filtered, activeSort) : renderGridTable(q, slice, "Needs You queue", activeSort)}${renderPager(q, filtered.length, page, size)}`;
+      : `${q.layout === "grouped" ? renderGroupedTables(q, slice, filtered, activeSort) : renderGridTable(q, slice, "Needs You queue", activeSort)}${pager}`;
 
   const sortedDrafts = [...proj.drafts].sort((a, b) => compareNeedsYou(a, b, activeSort));
   const draftsDisclosure =

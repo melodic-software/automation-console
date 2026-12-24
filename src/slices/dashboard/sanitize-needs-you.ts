@@ -1,5 +1,5 @@
 import { type HandoffCheckpoint, normalizeWorkStatus } from "../../shared/dossier-lifecycle.ts";
-import { isPlainObject } from "../../shared/guards.ts";
+import { compactObject, isPlainObject } from "../../shared/guards.ts";
 import type {
   HostSystemdSnapshot,
   HostSystemdUnitStatus,
@@ -12,40 +12,51 @@ import {
   type WorkStatusIssueSignal,
 } from "../../shared/needs-you-signals.ts";
 import {
-  asRecord,
   collectRecords,
   isExplicitTrue,
   nonNegNum,
+  optNonNegNum,
   optTrimmed,
   toStr,
   toStrArray,
 } from "./coerce.ts";
 import { toNullableFiniteNumber } from "./formatters.ts";
 
+function optPositiveInt(value: unknown): number | undefined {
+  const num = toNullableFiniteNumber(value);
+  return num !== null && num > 0 ? Math.trunc(num) : undefined;
+}
+
+function optNonNegInt(value: unknown): number | null {
+  const num = optNonNegNum(value);
+  return num === null ? null : Math.trunc(num);
+}
+
+function resolveHumanGateLabels(
+  rec: Record<string, unknown>,
+  labels: PrSignalMetadata["labels"],
+): readonly string[] {
+  return Array.isArray(rec.humanGateLabels)
+    ? toStrArray(rec.humanGateLabels)
+    : extractHumanGateLabels(labels);
+}
+
 function sanitizeCheckpoint(raw: unknown): HandoffCheckpoint | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const rec = asRecord(raw);
-  const kind = optTrimmed(rec.kind);
+  if (!isPlainObject(raw)) return undefined;
+  const kind = optTrimmed(raw.kind);
   if (!kind) return undefined;
-  const checkpointId = optTrimmed(rec.checkpointId);
-  const phase = optTrimmed(rec.phase);
-  const reason = optTrimmed(rec.reason);
-  const requestedAction = optTrimmed(rec.requestedAction);
-  const branch = optTrimmed(rec.branch);
-  const updatedAt = optTrimmed(rec.updatedAt);
-  const linkedPrRaw = toNullableFiniteNumber(rec.linkedPrNumber);
-  const linkedPrNumber =
-    linkedPrRaw !== null && linkedPrRaw > 0 ? Math.trunc(linkedPrRaw) : undefined;
   return Object.freeze({
     version: "v1" as const,
     kind,
-    ...(checkpointId ? { checkpointId } : {}),
-    ...(phase ? { phase } : {}),
-    ...(reason ? { reason } : {}),
-    ...(requestedAction ? { requestedAction } : {}),
-    ...(branch ? { branch } : {}),
-    ...(linkedPrNumber === undefined ? {} : { linkedPrNumber }),
-    ...(updatedAt ? { updatedAt } : {}),
+    ...compactObject({
+      checkpointId: optTrimmed(raw.checkpointId),
+      phase: optTrimmed(raw.phase),
+      reason: optTrimmed(raw.reason),
+      requestedAction: optTrimmed(raw.requestedAction),
+      branch: optTrimmed(raw.branch),
+      linkedPrNumber: optPositiveInt(raw.linkedPrNumber),
+      updatedAt: optTrimmed(raw.updatedAt),
+    }),
   });
 }
 
@@ -53,9 +64,7 @@ function sanitizePrSignalEntry(rec: Record<string, unknown>): PrSignalMetadata |
   const num = toNullableFiniteNumber(rec.number);
   if (num === null || num <= 0) return null;
   const labels = extractRawItemLabels(rec.labels);
-  const humanGateLabels = Array.isArray(rec.humanGateLabels)
-    ? toStrArray(rec.humanGateLabels)
-    : extractHumanGateLabels(labels);
+  const humanGateLabels = resolveHumanGateLabels(rec, labels);
   const reviewRequestedLogins = toStrArray(rec.reviewRequestedLogins);
   const reviewRequestedTeams = toStrArray(rec.reviewRequestedTeams);
   return Object.freeze({
@@ -76,16 +85,11 @@ function sanitizeTrustedIssueBodyFields(
   allowBodySignals: boolean,
 ): Pick<WorkStatusIssueSignal, "dossierBranch" | "handoffCheckpoint" | "linkedPrNumber"> {
   if (!allowBodySignals) return {};
-  const dossierBranch = optTrimmed(rec.dossierBranch);
-  const handoffCheckpoint = sanitizeCheckpoint(rec.handoffCheckpoint);
-  const linkedPrRaw = toNullableFiniteNumber(rec.linkedPrNumber);
-  const linkedPrNumber =
-    linkedPrRaw !== null && linkedPrRaw > 0 ? Math.trunc(linkedPrRaw) : undefined;
-  return {
-    ...(dossierBranch ? { dossierBranch } : {}),
-    ...(handoffCheckpoint ? { handoffCheckpoint } : {}),
-    ...(linkedPrNumber === undefined ? {} : { linkedPrNumber }),
-  };
+  return compactObject({
+    dossierBranch: optTrimmed(rec.dossierBranch),
+    handoffCheckpoint: sanitizeCheckpoint(rec.handoffCheckpoint),
+    linkedPrNumber: optPositiveInt(rec.linkedPrNumber),
+  });
 }
 
 function sanitizeWorkStatusIssueEntry(rec: Record<string, unknown>): WorkStatusIssueSignal | null {
@@ -93,9 +97,7 @@ function sanitizeWorkStatusIssueEntry(rec: Record<string, unknown>): WorkStatusI
   if (num === null || num <= 0) return null;
   const number = Math.trunc(num);
   const labels = extractRawItemLabels(rec.labels);
-  const humanGateLabels = Array.isArray(rec.humanGateLabels)
-    ? toStrArray(rec.humanGateLabels)
-    : extractHumanGateLabels(labels);
+  const humanGateLabels = resolveHumanGateLabels(rec, labels);
   const rawWorkStatus = optTrimmed(rec.rawWorkStatus);
   const workStatus = normalizeWorkStatus(
     typeof rec.workStatus === "string" ? rec.workStatus : rawWorkStatus,
@@ -104,7 +106,6 @@ function sanitizeWorkStatusIssueEntry(rec: Record<string, unknown>): WorkStatusI
   const bodyFields = sanitizeTrustedIssueBodyFields(rec, authorTrusted ?? true);
   const rawUrl = optTrimmed(rec.url);
   const url = rawUrl && /^https?:\/\//iu.test(rawUrl) ? rawUrl : undefined;
-  const updatedAt = optTrimmed(rec.updatedAt);
 
   return Object.freeze({
     number,
@@ -112,11 +113,9 @@ function sanitizeWorkStatusIssueEntry(rec: Record<string, unknown>): WorkStatusI
     labels,
     humanGateLabels,
     workStatus,
-    ...(authorTrusted === undefined ? {} : { authorTrusted }),
-    ...(rawWorkStatus ? { rawWorkStatus } : {}),
+    ...compactObject({ authorTrusted, rawWorkStatus }),
     ...bodyFields,
-    ...(url ? { url } : {}),
-    ...(updatedAt ? { updatedAt } : {}),
+    ...compactObject({ url, updatedAt: optTrimmed(rec.updatedAt) }),
   });
 }
 
@@ -146,8 +145,6 @@ function sanitizeLocalCapacity(
 ): LocalCapacitySnapshot | null {
   if (!isPlainObject(raw)) return null;
   const cpuCount = Math.max(1, Math.trunc(nonNegNum(raw.cpuCount)));
-  const worktreesFreeRaw = toNullableFiniteNumber(raw.worktreesFreeBytes);
-  const tmpFreeRaw = toNullableFiniteNumber(raw.tmpFreeBytes);
   const source = VALID_CAPACITY_SOURCES.has(raw.source as LocalCapacitySnapshot["source"])
     ? (raw.source as LocalCapacitySnapshot["source"])
     : "os-fallback";
@@ -160,9 +157,8 @@ function sanitizeLocalCapacity(
     memAvailableBytes: Math.trunc(nonNegNum(raw.memAvailableBytes)),
     memAvailableRatio: Math.min(1, nonNegNum(raw.memAvailableRatio)),
     worktreesPath: optTrimmed(raw.worktreesPath) ?? "",
-    worktreesFreeBytes:
-      worktreesFreeRaw !== null && worktreesFreeRaw >= 0 ? Math.trunc(worktreesFreeRaw) : null,
-    tmpFreeBytes: tmpFreeRaw !== null && tmpFreeRaw >= 0 ? Math.trunc(tmpFreeRaw) : null,
+    worktreesFreeBytes: optNonNegInt(raw.worktreesFreeBytes),
+    tmpFreeBytes: optNonNegInt(raw.tmpFreeBytes),
     activeLocalAgents: Math.trunc(nonNegNum(raw.activeLocalAgents)),
     source,
   });
@@ -171,9 +167,6 @@ function sanitizeLocalCapacity(
 function sanitizeSystemdUnit(rec: Record<string, unknown>): HostSystemdUnitStatus | null {
   const unit = optTrimmed(rec.unit);
   if (!unit) return null;
-  const activeSince = optTrimmed(rec.activeSince);
-  const nextElapse = optTrimmed(rec.nextElapse);
-  const result = optTrimmed(rec.result);
   return Object.freeze({
     unit,
     kind: rec.kind === "timer" ? ("timer" as const) : ("service" as const),
@@ -182,9 +175,11 @@ function sanitizeSystemdUnit(rec: Record<string, unknown>): HostSystemdUnitStatu
     subState: toStr(rec.subState, "unknown"),
     unitFileState: toStr(rec.unitFileState, "unknown"),
     healthy: isExplicitTrue(rec.healthy),
-    ...(activeSince ? { activeSince } : {}),
-    ...(nextElapse ? { nextElapse } : {}),
-    ...(result ? { result } : {}),
+    ...compactObject({
+      activeSince: optTrimmed(rec.activeSince),
+      nextElapse: optTrimmed(rec.nextElapse),
+      result: optTrimmed(rec.result),
+    }),
   });
 }
 
