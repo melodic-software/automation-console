@@ -69,6 +69,26 @@ function handleClientMessage(rawText: string, bridge: ChildProcess, ws: WebSocke
   }
 }
 
+function emitTerminalStateFrame(params: {
+  readonly ws: WebSocketConnection;
+  readonly utf8Decoder: StringDecoder;
+  readonly coalescer: ReturnType<typeof createPtyOutputCoalescer>;
+  readonly latest: ReturnType<TmuxSessionStore["getSession"]>;
+  readonly fallbackCode: unknown;
+}): void {
+  const tail = params.utf8Decoder.end();
+  if (tail) params.coalescer.push(tail);
+  params.coalescer.flush();
+  params.ws.sendJson({
+    type: "state",
+    state: params.latest?.state ?? "detached",
+    code: params.latest?.exitCode ?? params.fallbackCode ?? 0,
+    exitCode: params.latest?.exitCode ?? null,
+    lastSnapshot: scrubSecretText(params.latest?.lastSnapshot ?? ""),
+    lastErrorOutput: scrubSecretText(params.latest?.lastErrorOutput ?? ""),
+  });
+}
+
 function dispatchBridgeLine(params: {
   readonly line: string;
   readonly sessionId: string;
@@ -76,6 +96,7 @@ function dispatchBridgeLine(params: {
   readonly coalescer: ReturnType<typeof createPtyOutputCoalescer>;
   readonly sessionStore: TmuxSessionStore;
   readonly ws: WebSocketConnection;
+  readonly exitSent: { value: boolean };
 }): void {
   const msg = parseJsonRecord(params.line);
   if (!msg) return;
@@ -84,13 +105,14 @@ function dispatchBridgeLine(params: {
     if (text) params.coalescer.push(text);
     return;
   }
-  if (msg.type !== "exit") return;
-  const tail = params.utf8Decoder.end();
-  if (tail) params.coalescer.push(tail);
-  params.coalescer.flush();
+  if (msg.type !== "exit" || params.exitSent.value) return;
+  params.exitSent.value = true;
   params.sessionStore.captureSnapshot(params.sessionId);
   const latest = params.sessionStore.getSession(params.sessionId);
   if (latest?.state === "running") {
+    const tail = params.utf8Decoder.end();
+    if (tail) params.coalescer.push(tail);
+    params.coalescer.flush();
     params.ws.sendJson({
       type: "detached",
       reason: "attached-elsewhere",
@@ -98,14 +120,41 @@ function dispatchBridgeLine(params: {
     });
     return;
   }
-  params.ws.sendJson({
-    type: "state",
-    state: latest?.state ?? "detached",
-    code: latest?.exitCode ?? msg.code ?? 0,
-    exitCode: latest?.exitCode ?? null,
-    lastSnapshot: scrubSecretText(latest?.lastSnapshot ?? ""),
-    lastErrorOutput: scrubSecretText(latest?.lastErrorOutput ?? ""),
+  emitTerminalStateFrame({
+    ws: params.ws,
+    utf8Decoder: params.utf8Decoder,
+    coalescer: params.coalescer,
+    latest,
+    fallbackCode: msg.code,
   });
+}
+
+function startPaneExitWatcher(params: {
+  readonly bridge: ChildProcess;
+  readonly sessionId: string;
+  readonly utf8Decoder: StringDecoder;
+  readonly coalescer: ReturnType<typeof createPtyOutputCoalescer>;
+  readonly sessionStore: TmuxSessionStore;
+  readonly ws: WebSocketConnection;
+  readonly exitSent: { value: boolean };
+}): ReturnType<typeof setInterval> {
+  const timer = setInterval(() => {
+    if (params.exitSent.value || params.bridge.killed) return;
+    const latest = params.sessionStore.getSession(params.sessionId);
+    if (latest?.state !== "exited") return;
+    params.exitSent.value = true;
+    clearInterval(timer);
+    emitTerminalStateFrame({
+      ws: params.ws,
+      utf8Decoder: params.utf8Decoder,
+      coalescer: params.coalescer,
+      latest,
+      fallbackCode: latest.exitCode ?? 0,
+    });
+    sendBridgeCmd(params.bridge, { type: "detach" });
+  }, 250);
+  timer.unref();
+  return timer;
 }
 
 /** Create a manager bridging RFC 6455 WebSockets to tmux panes via assets/terminal/pty-bridge.py. */
@@ -183,6 +232,16 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
       { windowMs: options.coalesceWindowMs, maxBytes: options.coalesceMaxBytes },
     );
     let stdoutBuf = "";
+    const exitSent = { value: false };
+    const exitWatchTimer = startPaneExitWatcher({
+      bridge,
+      sessionId,
+      utf8Decoder,
+      coalescer,
+      sessionStore: options.sessionStore,
+      ws,
+      exitSent,
+    });
 
     bridge.stdout?.on("data", (chunk: Buffer) => {
       stdoutBuf += chunk.toString("utf8");
@@ -198,6 +257,7 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
             coalescer,
             sessionStore: options.sessionStore,
             ws,
+            exitSent,
           });
         }
         nlIdx = stdoutBuf.indexOf("\n");
@@ -205,6 +265,7 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
     });
 
     bridge.on("close", () => {
+      clearInterval(exitWatchTimer);
       coalescer.flush();
       coalescer.dispose();
       activeBridges.delete(bridge);
@@ -213,6 +274,7 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
 
     ws.onMessage((rawText) => handleClientMessage(rawText, bridge, ws));
     ws.onClose(() => {
+      clearInterval(exitWatchTimer);
       coalescer.dispose();
       options.sessionStore.captureSnapshot(sessionId);
       sendBridgeCmd(bridge, { type: "detach" });

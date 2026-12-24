@@ -3,7 +3,6 @@ import os from "node:os";
 import { scrubSecretText } from "../secret-scrub.ts";
 import { createCapacityPolicy, resolveConsoleSwitches } from "../terminal-shared.ts";
 import {
-  capturePaneErrorTail,
   capturePaneText,
   defaultRunTmux,
   escapeTmuxCommandArg,
@@ -119,12 +118,10 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     if (!rec) return null;
     const bounded = capturePaneText(runTmux, socketName, rec.tmuxName);
     if (bounded === null) return rec.lastSnapshot;
-    const errOut = capturePaneErrorTail(runTmux, socketName, rec.tmuxName) ?? rec.lastErrorOutput;
     const now = new Date().toISOString();
     raw[idx] = {
       ...rec,
       lastSnapshot: scrubSecretText(bounded),
-      lastErrorOutput: scrubSecretText(errOut),
       snapshotAt: now,
       updatedAt: now,
     };
@@ -295,6 +292,7 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
       archived: false,
       stoppedByUser: false,
       exitCode: null,
+      lastErrorOutput: "",
       updatedAt: now,
       lastResumedAt: now,
       resumeCount: cur.resumeCount + 1,

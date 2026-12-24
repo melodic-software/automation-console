@@ -326,6 +326,19 @@ export function hydrateStoredSession(
   };
 }
 
+function captureDeadPaneOutputs(
+  base: ManagedTerminalSession,
+  live: LiveTmuxPaneInfo,
+  runTmux: TmuxExecImpl,
+  socketName: string,
+): { readonly lastSnapshot: string; readonly lastErrorOutput: string } {
+  const snap = capturePaneText(runTmux, socketName, base.tmuxName);
+  const lastSnapshot = snap ?? base.lastSnapshot;
+  if (live.exitCode === 0) return { lastSnapshot, lastErrorOutput: "" };
+  const errSnap = capturePaneErrorTail(runTmux, socketName, base.tmuxName);
+  return { lastSnapshot, lastErrorOutput: errSnap ?? base.lastErrorOutput };
+}
+
 /** Reconcile a stored ledger session against live tmux pane state, capturing exit output on death. */
 export function reconcileSessionWithLivePane(
   base: ManagedTerminalSession,
@@ -341,22 +354,16 @@ export function reconcileSessionWithLivePane(
       livePane: false,
     };
   }
-  const state = live.paneDead ? "exited" : "running";
-  let lastSnapshot = base.lastSnapshot;
-  let lastErrorOutput = base.lastErrorOutput;
-  if (live.paneDead && base.lastKnownState !== "exited") {
-    const snap = capturePaneText(runTmux, socketName, base.tmuxName);
-    if (snap !== null) lastSnapshot = snap;
-    const errSnap = capturePaneErrorTail(runTmux, socketName, base.tmuxName);
-    if (errSnap !== null) lastErrorOutput = errSnap;
-  }
+  const outputs =
+    live.paneDead && base.lastKnownState !== "exited"
+      ? captureDeadPaneOutputs(base, live, runTmux, socketName)
+      : { lastSnapshot: base.lastSnapshot, lastErrorOutput: base.lastErrorOutput };
   return {
     ...base,
     cwd: live.currentPath || base.cwd,
-    state,
+    state: live.paneDead ? "exited" : "running",
     exitCode: live.paneDead ? live.exitCode : null,
-    lastSnapshot,
-    lastErrorOutput,
+    ...outputs,
     attachedClients: live.attachedClients,
     livePane: true,
   };

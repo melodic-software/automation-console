@@ -208,6 +208,21 @@ export async function resolveRepoInventoryData(params: {
   };
 }
 
+function deriveEntityWorkStatus(
+  raw: Record<string, unknown>,
+  labels: readonly NormalizedInventoryLabel[],
+): string | null {
+  const direct = normalizeWorkStatus(typeof raw.workStatus === "string" ? raw.workStatus : null);
+  if (direct) return direct;
+  for (const label of labels) {
+    const matched =
+      normalizeWorkStatus(label.name) ??
+      normalizeWorkStatus(label.name.replace(/^status[:/]/iu, ""));
+    if (matched) return matched;
+  }
+  return labels.some((l) => l.role === "human-gate") ? "needs-human" : null;
+}
+
 /** Fetch a live pull request or issue entity snapshot via `gh` CLI (`shell: false`). */
 export async function fetchGitHubEntityViaGh(
   kind: "pull_request" | "issue",
@@ -240,7 +255,7 @@ export async function fetchGitHubEntityViaGh(
     state: String(raw.state ?? "OPEN"),
     url: String(raw.url ?? ""),
     body,
-    workStatus: normalizeWorkStatus(typeof raw.workStatus === "string" ? raw.workStatus : null),
+    workStatus: deriveEntityWorkStatus(raw, labels),
     labels: Object.freeze(labels),
     handoffCheckpoint: parseHandoffCheckpoint(body),
     ...(Array.isArray(raw.statusCheckRollup)
@@ -338,12 +353,7 @@ export async function executeJobRerun(params: {
   readonly jobName: string;
 }): Promise<void> {
   if (params.entityClient?.rerunJob) {
-    await params.entityClient.rerunJob({
-      repository: params.repository,
-      jobId: params.jobId,
-      runId: params.runId,
-      jobName: params.jobName,
-    });
+    await params.entityClient.rerunJob(params);
     return;
   }
   await params.execImpl(
@@ -365,14 +375,7 @@ export async function executeAsyncResumeComment(params: {
   readonly checkpointId?: string | undefined;
 }): Promise<void> {
   if (params.entityClient?.postAsyncResume) {
-    await params.entityClient.postAsyncResume({
-      repository: params.repository,
-      targetKind: params.targetKind,
-      targetNumber: params.targetNumber,
-      decision: params.decision,
-      commentBody: params.commentBody,
-      checkpointId: params.checkpointId,
-    });
+    await params.entityClient.postAsyncResume(params);
     return;
   }
   await params.execImpl(

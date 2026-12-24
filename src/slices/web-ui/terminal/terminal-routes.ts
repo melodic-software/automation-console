@@ -186,8 +186,9 @@ function verifyWsUpgradeToken(
 }
 
 function rejectUpgrade(socket: Duplex, statusLine: string): void {
-  socket.write(`HTTP/1.1 ${statusLine}\r\nConnection: close\r\n\r\n`);
-  socket.destroy();
+  if (!socket.destroyed) {
+    socket.end(`HTTP/1.1 ${statusLine}\r\nConnection: close\r\n\r\n`);
+  }
 }
 
 /** Handle WebSocket HTTP Upgrade requests to `/ws/terminal/:id` with CSWSH defenses. */
@@ -201,6 +202,7 @@ export function handleTerminalWebSocketUpgrade(params: {
   readonly runtime: TerminalDockRuntime;
 }): void {
   const { req, socket, head, host, listeningPort, csrfToken, runtime } = params;
+  socket.on("error", () => socket.destroy());
   if (!isExpectedLoopbackHost(req.headers.host, listeningPort)) {
     rejectUpgrade(socket, "421 Misdirected Request");
     return;

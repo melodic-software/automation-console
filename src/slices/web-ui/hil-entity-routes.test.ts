@@ -14,7 +14,11 @@ import {
   parseWorkflowDispatchInputs,
   sortInventoryWorkflows,
 } from "./hil-workflow-schema.ts";
-import { fetchGitHubJobViaGh, resolveRepoInventoryData } from "./terminal/github-entity-fetch.ts";
+import {
+  fetchGitHubEntityViaGh,
+  fetchGitHubJobViaGh,
+  resolveRepoInventoryData,
+} from "./terminal/github-entity-fetch.ts";
 import { emptySnapshot } from "./test-server.ts";
 
 test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatchable workflows, classifies labels, and blocks deploy reruns", () => {
@@ -409,6 +413,37 @@ test("resolveRepoInventoryData inspects live workflow YAML via execFileImpl and 
   assert.equal(gateWf?.dispatchable, true);
   assert.equal(gateWf?.inputs.length, 1);
   assert.equal(gateWf?.inputs[0]?.name, "pr");
+});
+
+test("fetchGitHubEntityViaGh derives non-null workStatus from live gh labels", async () => {
+  const prEntity = await fetchGitHubEntityViaGh("pull_request", "acme/web", 19, async () => ({
+    stdout: JSON.stringify({
+      number: 19,
+      title: "Fix queue",
+      state: "OPEN",
+      url: "https://github.com/acme/web/pull/19",
+      body: '<!-- async-handoff:v1 checkpointId="chk-9" -->',
+      labels: [{ name: "status:in-progress", description: "Actively worked" }],
+      statusCheckRollup: [{ name: "ci", status: "COMPLETED", conclusion: "SUCCESS" }],
+      files: [{ path: "src/app.ts", additions: 2, deletions: 1 }],
+    }),
+    stderr: "",
+  }));
+  assert.equal(prEntity.workStatus, "in-progress");
+  assert.equal(prEntity.handoffCheckpoint?.checkpointId, "chk-9");
+
+  const issueEntity = await fetchGitHubEntityViaGh("issue", "acme/web", 20, async () => ({
+    stdout: JSON.stringify({
+      number: 20,
+      title: "Owner approval",
+      state: "OPEN",
+      url: "https://github.com/acme/web/issues/20",
+      body: "Waiting",
+      labels: [{ name: "owner-gate", description: "Waiting on owner decision" }],
+    }),
+    stderr: "",
+  }));
+  assert.equal(issueEntity.workStatus, "needs-human");
 });
 
 test("terminal-workspace client exports initTerminalWorkspace cleanly", () => {

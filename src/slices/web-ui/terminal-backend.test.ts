@@ -774,3 +774,49 @@ test("tmux-session-store rejects plugin profiles for Windows environment on both
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("tmux-session-store leaves lastErrorOutput empty on healthy stop/exit-0 and clears it on resume", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ac-err-out-"));
+  try {
+    let paneState: { name: string; dead: boolean; code: number } | null = null;
+    const store = createTmuxSessionStore({
+      socketName: `ac-err-out-${process.pid}`,
+      ledgerPath: path.join(root, "sessions.json"),
+      harnessRegistry: createHarnessRegistry({ homeDir: root }),
+      defaultCwd: root,
+      runTmux: (_sock, args) => {
+        if (args[0] === "capture-pane") return "ordinary shell output\n";
+        if (args[0] === "kill-session") paneState = null;
+        if (args.includes("new-session") && !paneState) {
+          const name = args[args.indexOf("-s") + 1] ?? "";
+          paneState = { name, dead: false, code: 0 };
+        }
+        if (args[0] === "list-panes" && paneState) {
+          return `${paneState.name}\t${paneState.dead ? 1 : 0}\t${paneState.code}\t\t${root}\t123\t0\n`;
+        }
+        return "";
+      },
+      env: { AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED: "true" },
+    });
+
+    const healthy = store.spawnSession({ harnessId: "shell", cwd: root, title: "Healthy" });
+    paneState = { name: healthy.tmuxName, dead: false, code: 0 };
+    const stopped = store.stopSession(healthy.id);
+    assert.equal(stopped?.state, "stopped");
+    assert.equal(stopped?.lastErrorOutput, "");
+    assert.equal(stopped?.lastSnapshot.includes("ordinary shell output"), true);
+
+    const exitedOk = store.spawnSession({ harnessId: "shell", cwd: root, title: "Clean Exit" });
+    paneState = { name: exitedOk.tmuxName, dead: true, code: 0 };
+    assert.equal(store.getSession(exitedOk.id)?.lastErrorOutput, "");
+
+    const exitedErr = store.spawnSession({ harnessId: "shell", cwd: root, title: "Error Exit" });
+    paneState = { name: exitedErr.tmuxName, dead: true, code: 2 };
+    assert.equal(store.getSession(exitedErr.id)?.lastErrorOutput.includes("ordinary shell"), true);
+    const resumed = store.resumeSession(exitedErr.id);
+    assert.equal(resumed?.coldResumed, true);
+    assert.equal(resumed?.session?.lastErrorOutput, "");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

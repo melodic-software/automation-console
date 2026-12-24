@@ -90,14 +90,23 @@ function readNextServerFrame(
   return { opcode, payload: buf.subarray(offset, offset + len), next: buf.subarray(offset + len) };
 }
 
+interface WsClientFrame {
+  readonly type?: string;
+  readonly data?: string;
+  readonly reason?: string;
+  readonly state?: string;
+  readonly exitCode?: number | null;
+  readonly lastErrorOutput?: string;
+}
+
 function connectWs(port: number, wsPath: string, csrfToken: string) {
   return new Promise<{
     readonly sendJson: (obj: unknown) => void;
     readonly waitForOutput: (substr: string, timeoutMs?: number) => Promise<string>;
     readonly waitForMessage: (
-      predicate: (m: { readonly type?: string; readonly reason?: string }) => boolean,
+      predicate: (m: WsClientFrame) => boolean,
       timeoutMs?: number,
-    ) => Promise<{ readonly type?: string; readonly reason?: string }>;
+    ) => Promise<WsClientFrame>;
     readonly close: () => Promise<void>;
     readonly endHalfOpenFin: () => void;
   }>((resolve, reject) => {
@@ -105,19 +114,15 @@ function connectWs(port: number, wsPath: string, csrfToken: string) {
     const key = randomBytes(16).toString("base64");
     let handshakeDone = false;
     let buf: Buffer<ArrayBufferLike> = Buffer.alloc(0);
-    const messages: Array<{
-      readonly type?: string;
-      readonly data?: string;
-      readonly reason?: string;
-    }> = [];
+    const messages: WsClientFrame[] = [];
     const waiters: Array<{
       readonly substr: string;
       readonly resolve: (out: string) => void;
       readonly timer: ReturnType<typeof setTimeout>;
     }> = [];
     const msgWaiters: Array<{
-      readonly predicate: (m: { readonly type?: string; readonly reason?: string }) => boolean;
-      readonly resolve: (m: { readonly type?: string; readonly reason?: string }) => void;
+      readonly predicate: (m: WsClientFrame) => boolean;
+      readonly resolve: (m: WsClientFrame) => void;
       readonly timer: ReturnType<typeof setTimeout>;
     }> = [];
 
@@ -250,6 +255,7 @@ test("terminal dock fails closed by default (403 on HTTP and WS) and serves vend
     const wsStatus = await rawUpgradeStatus(server.port, "/ws/terminal/sess-1", {
       Host: `127.0.0.1:${server.port}`,
       Origin: server.url,
+      "X-Console-Token": server.csrfToken,
     });
     assert.equal(wsStatus, 403);
 
@@ -325,6 +331,7 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
       const badOriginWs = await rawUpgradeStatus(server.port, "/ws/terminal/sess-1", {
         Host: `127.0.0.1:${server.port}`,
         Origin: "https://evil.example",
+        "X-Console-Token": server.csrfToken,
       });
       assert.equal(badOriginWs, 403);
 
@@ -518,6 +525,10 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
       body: "{}",
     });
     assert.equal(stopRes.status, 200);
+    const stopped = (await stopRes.json()) as {
+      readonly session: { readonly lastErrorOutput: string };
+    };
+    assert.equal(stopped.session.lastErrorOutput, "");
 
     const resumeRes = await fetch(`${server.url}/api/sessions/${session.id}/resume`, {
       method: "POST",
@@ -538,6 +549,12 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
       data: `echo "NONZERO"_"ERR_TEXT ${fakeSecret}" && exit 2\r`,
     });
     await ws3.waitForOutput("NONZERO_ERR_TEXT");
+    const exitedStateFrame = await ws3.waitForMessage(
+      (m) => m.type === "state" && m.state === "exited",
+    );
+    assert.equal(exitedStateFrame.exitCode, 2);
+    assert.ok(exitedStateFrame.lastErrorOutput?.includes("NONZERO_ERR_TEXT"));
+    assert.equal(exitedStateFrame.lastErrorOutput?.includes(fakeSecret), false);
 
     type ListedSession = {
       readonly id: string;
@@ -545,14 +562,9 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
       readonly exitCode: number | null;
       readonly lastErrorOutput: string;
     };
-    let exited: ListedSession | undefined;
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      const listRes = await fetch(`${server.url}/api/sessions`);
-      const listed = (await listRes.json()) as { readonly sessions: readonly ListedSession[] };
-      exited = listed.sessions.find((s) => s.id === session.id);
-      if (exited?.state === "exited" && exited.exitCode === 2) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
+    const listRes = await fetch(`${server.url}/api/sessions`);
+    const listed = (await listRes.json()) as { readonly sessions: readonly ListedSession[] };
+    const exited = listed.sessions.find((s) => s.id === session.id);
     await ws3.close();
     assert.equal(exited?.state, "exited", `exited=${JSON.stringify(exited)}`);
     assert.equal(exited?.exitCode, 2, `exited=${JSON.stringify(exited)}`);
@@ -572,6 +584,21 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     assert.equal(cleanRes.status, 200);
     const cleaned = (await cleanRes.json()) as { readonly affected: number };
     assert.equal(cleaned.affected, 1);
+
+    const auditActions = readFileSync(auditPath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => (JSON.parse(line) as { readonly action: string }).action);
+    for (const expectedAction of [
+      "terminal.spawn",
+      "terminal.park",
+      "terminal.update",
+      "terminal.stop",
+      "terminal.resume",
+      "terminal.cleanup",
+    ]) {
+      assert.ok(auditActions.includes(expectedAction), `missing audit action ${expectedAction}`);
+    }
 
     const bridge = createTerminalWsBridge({ sessionStore });
     const sFin = sessionStore.spawnSession({
