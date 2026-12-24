@@ -14,10 +14,10 @@ export interface SwitchOptions {
 }
 
 export const HUB_LABELS: Readonly<Record<HubId, string>> = Object.freeze({
-  "needs-you": "Needs You",
-  incidents: "Incidents",
-  "health-waste": "Health & Waste",
+  "needs-you": "Inbox",
   sessions: "Sessions",
+  runs: "Runs",
+  system: "System",
 });
 
 const SAFE_DATA_ATTR_RE = /^[a-z][a-z0-9-]*$/u;

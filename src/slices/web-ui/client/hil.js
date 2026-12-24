@@ -143,6 +143,9 @@ function setFeedback(text, tone, opts = null) {
 }
 
 function reportHilSuccess(data, payload) {
+  if (data?.workflowRunId && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent("ac:run-dispatched", { detail: { ...payload, ...data } }));
+  }
   const { summary, linkOpt } = buildHilSuccessFeedback(data, payload);
   setFeedback(summary, "ok", linkOpt);
 }
@@ -196,10 +199,7 @@ async function submitHilRequest(path, payload, btnId) {
 function requestConfirmation(summary, onConfirm) {
   const dialog = byId("hil-confirm-dialog");
   const msg = byId("hil-confirm-summary");
-  if (!(dialog instanceof HTMLDialogElement) || !msg) {
-    onConfirm();
-    return;
-  }
+  if (!(dialog instanceof HTMLDialogElement) || !msg) return onConfirm();
   pendingAction = onConfirm;
   msg.textContent = summary;
   openOverlay({
@@ -272,7 +272,7 @@ export function prefillHil(opts = {}) {
   const panel = byId("hil-controls");
   if (!(panel instanceof HTMLElement)) {
     savePendingPrefill(opts);
-    const next = new URL("/?view=live", window.location.origin);
+    const next = new URL("/?view=runs", window.location.origin);
     const repo = opts.repository || (hilHooks.getActiveRepoScope?.() ?? "");
     if (repo) next.searchParams.set("repo", repo);
     const navEv = new CustomEvent("ac:navigate", { cancelable: true, detail: { href: next.href } });
@@ -353,10 +353,7 @@ function handleFailoverButtonClick(failoverBtn) {
 function handleHilDocumentClick(ev) {
   if (!(ev.target instanceof Element)) return;
   const failoverBtn = ev.target.closest("[data-hil-failover-action]");
-  if (failoverBtn instanceof HTMLElement) {
-    handleFailoverButtonClick(failoverBtn);
-    return;
-  }
+  if (failoverBtn instanceof HTMLElement) return handleFailoverButtonClick(failoverBtn);
   const btn = ev.target.closest("[data-hil-prefill]");
   if (btn) prefillHil(readPrefillButtonOpts(btn));
 }

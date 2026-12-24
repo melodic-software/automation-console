@@ -1,8 +1,8 @@
-import { escapeRegexLiteral, isPlainObject, ownValue, tryParseJson } from "./guards.ts";
+import { isPlainObject, ownValue, tryParseJson } from "./guards.ts";
 import { errPortResult, okPortResult, type PortResult } from "./ports/index.ts";
 import { readTrimmedStr } from "./telemetry-usage.ts";
 
-/** Canonical native Work status states modeled by the dossier lifecycle FSM. */
+/** Canonical native Work status states modeled by the work lifecycle FSM. */
 export type WorkStatus =
   | "backlog"
   | "triaging"
@@ -14,8 +14,8 @@ export type WorkStatus =
   | "done"
   | "cancelled";
 
-/** Command inputs accepted by the dossier lifecycle FSM. */
-export type DossierCommand =
+/** Command inputs accepted by the work lifecycle FSM. */
+export type WorkCommand =
   | "triage"
   | "ready"
   | "start"
@@ -27,8 +27,8 @@ export type DossierCommand =
   | "cancel"
   | "reopen";
 
-/** Canonical event label emitted when a dossier command succeeds. */
-export type DossierEventLabel =
+/** Canonical event label emitted when a work lifecycle command succeeds. */
+export type WorkEventLabel =
   | "work:triaged"
   | "work:ready"
   | "work:started"
@@ -40,12 +40,12 @@ export type DossierEventLabel =
   | "work:cancelled"
   | "work:reopened";
 
-/** Result of applying a valid command transition to a dossier Work status. */
-export interface DossierTransitionResult {
+/** Result of applying a valid command transition to a Work status. */
+export interface WorkTransitionResult {
   readonly previousStatus: WorkStatus;
-  readonly command: DossierCommand;
+  readonly command: WorkCommand;
   readonly nextStatus: WorkStatus;
-  readonly eventLabel: DossierEventLabel;
+  readonly eventLabel: WorkEventLabel;
 }
 
 /** Parsed Async HIL handoff checkpoint embedded in an issue or comment body. */
@@ -61,30 +61,8 @@ export interface HandoffCheckpoint {
   readonly updatedAt?: string;
 }
 
-/** Candidate dossier branch evaluated for post-close orphan cleanup. */
-export interface DossierBranchCandidate {
-  readonly repository: string;
-  readonly branch: string;
-  readonly issueNumber?: number;
-  readonly issueState: "open" | "closed" | "missing";
-  readonly closedAt?: string | null;
-  readonly lastCommitAt?: string | null;
-}
-
-/** Detected orphaned dossier branch exceeding the post-close retention threshold. */
-export interface OrphanedDossierBranch {
-  readonly repository: string;
-  readonly branch: string;
-  readonly issueNumber?: number;
-  readonly ageAfterCloseMs: number;
-  readonly reason: string;
-}
-
-/** Default retention threshold (24 hours) after which closed-issue dossier branches are flagged orphaned. */
-export const ORPHANED_DOSSIER_THRESHOLD_MS = 24 * 60 * 60 * 1000;
-
-/** Canonical mapping from dossier lifecycle commands to emitted event labels. */
-export const DOSSIER_COMMAND_EVENT_LABELS: Readonly<Record<DossierCommand, DossierEventLabel>> =
+/** Canonical mapping from work lifecycle commands to emitted event labels. */
+export const WORK_COMMAND_EVENT_LABELS: Readonly<Record<WorkCommand, WorkEventLabel>> =
   Object.freeze({
     triage: "work:triaged",
     ready: "work:ready",
@@ -123,7 +101,7 @@ const STATUS_ALIASES: Readonly<Record<string, WorkStatus>> = Object.freeze({
   canceled: "cancelled",
 });
 
-const TRANSITION_TABLE: Readonly<Record<WorkStatus, Partial<Record<DossierCommand, WorkStatus>>>> =
+const TRANSITION_TABLE: Readonly<Record<WorkStatus, Partial<Record<WorkCommand, WorkStatus>>>> =
   Object.freeze({
     backlog: { triage: "triaging", ready: "agent-ready", cancel: "cancelled" },
     triaging: { ready: "agent-ready", "request-human": "needs-human", cancel: "cancelled" },
@@ -173,15 +151,15 @@ export function normalizeWorkStatus(raw: string | null | undefined): WorkStatus 
   return ownValue(STATUS_ALIASES, normalized) ?? null;
 }
 
-/** Execute a deterministic FSM transition for a dossier Work status and command. */
-export function transitionDossierStatus(
+/** Execute a deterministic FSM transition for a Work status and command. */
+export function transitionWorkStatus(
   current: WorkStatus,
-  command: DossierCommand,
-): PortResult<DossierTransitionResult> {
+  command: WorkCommand,
+): PortResult<WorkTransitionResult> {
   const nextStatus = TRANSITION_TABLE[current][command];
   if (!nextStatus) {
     return errPortResult({
-      code: "INVALID_DOSSIER_TRANSITION",
+      code: "INVALID_WORK_TRANSITION",
       message: `Command "${command}" is not allowed from Work status "${current}"`,
     });
   }
@@ -190,7 +168,7 @@ export function transitionDossierStatus(
       previousStatus: current,
       command,
       nextStatus,
-      eventLabel: DOSSIER_COMMAND_EVENT_LABELS[command],
+      eventLabel: WORK_COMMAND_EVENT_LABELS[command],
     }),
   );
 }
@@ -275,7 +253,7 @@ export function parseHandoffCheckpoint(body: string | null | undefined): Handoff
   const phase = optFieldStr(fields, "phase", "stage");
   const reason = optFieldStr(fields, "reason", "summary");
   const requestedAction = optFieldStr(fields, "requestedAction", "requested_action", "action");
-  const branch = optFieldStr(fields, "branch", "dossierBranch", "dossier_branch");
+  const branch = optFieldStr(fields, "branch");
   const updatedAt = optFieldStr(fields, "updatedAt", "updated_at", "timestamp");
   const linkedPrNumber = readPositiveInt(fields.linkedprnumber ?? fields.linked_pr ?? fields.pr);
 
@@ -290,58 +268,4 @@ export function parseHandoffCheckpoint(body: string | null | undefined): Handoff
     ...(linkedPrNumber === undefined ? {} : { linkedPrNumber }),
     ...(updatedAt ? { updatedAt } : {}),
   });
-}
-
-/** Extract a `dossier/*` branch name from issue/PR text when present. */
-export function extractDossierBranch(
-  text: string | null | undefined,
-  prefix = "dossier/",
-): string | null {
-  if (typeof text !== "string" || text.length === 0) return null;
-  const escaped = escapeRegexLiteral(prefix);
-  const branchRe = new RegExp(`\\b(${escaped}[A-Za-z0-9._/-]{1,128})\\b`, "u");
-  return branchRe.exec(text)?.[1] ?? null;
-}
-
-function evaluateOrphanCandidate(
-  candidate: DossierBranchCandidate,
-  nowMs: number,
-  thresholdMs: number,
-): OrphanedDossierBranch | null {
-  if (!candidate.branch.startsWith("dossier/") || candidate.issueState === "open") return null;
-  const referenceIso =
-    candidate.issueState === "closed" ? candidate.closedAt : candidate.lastCommitAt;
-  if (!referenceIso) return null;
-  const refMs = Date.parse(referenceIso);
-  if (!Number.isFinite(refMs)) return null;
-  const ageAfterCloseMs = nowMs - refMs;
-  if (ageAfterCloseMs <= thresholdMs) return null;
-  const hours = Math.round(ageAfterCloseMs / 3_600_000);
-  const reason =
-    candidate.issueState === "closed"
-      ? `Dossier branch remained after linked issue closed (${hours}h)`
-      : `Dossier branch has no matching issue (${hours}h stale)`;
-  return Object.freeze({
-    repository: candidate.repository,
-    branch: candidate.branch,
-    ...(candidate.issueNumber === undefined ? {} : { issueNumber: candidate.issueNumber }),
-    ageAfterCloseMs,
-    reason,
-  });
-}
-
-/** Detect orphaned `dossier/*` branches lingering beyond the post-close threshold (default >24h). */
-export function detectOrphanedDossierBranches(
-  candidates: readonly DossierBranchCandidate[],
-  observedAt: string,
-  thresholdMs = ORPHANED_DOSSIER_THRESHOLD_MS,
-): readonly OrphanedDossierBranch[] {
-  const nowMs = Date.parse(observedAt);
-  if (!Number.isFinite(nowMs)) return Object.freeze([]);
-  const orphaned: OrphanedDossierBranch[] = [];
-  for (const candidate of candidates) {
-    const entry = evaluateOrphanCandidate(candidate, nowMs, thresholdMs);
-    if (entry) orphaned.push(entry);
-  }
-  return Object.freeze(orphaned);
 }

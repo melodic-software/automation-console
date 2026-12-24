@@ -120,7 +120,7 @@ function activity(vm: Model, q: Query): Listing {
             Mode: config?.executionMode ?? "Not recorded",
             Reviewers: config?.configuredReviewers.join(", ") || "None",
           },
-          links: `<a class="action-link" href="${target(q, "health-waste", { tab: "traces", q: id })}">Search traces</a>`,
+          links: `<a class="action-link" href="${target(q, "system", { tab: "traces", q: id })}">Search traces</a>`,
         };
       }),
     };
@@ -154,7 +154,7 @@ function activity(vm: Model, q: Query): Listing {
         Average: duration(s.avgDurationMs),
         P90: duration(s.p90DurationMs),
       },
-      links: `<a class="action-link" href="${target(q, "health-waste", { tab: "traces", q: s.id })}">Search traces</a>`,
+      links: `<a class="action-link" href="${target(q, "system", { tab: "traces", q: s.id })}">Search traces</a>`,
     })),
   };
 }
@@ -228,7 +228,7 @@ function limits(vm: Model, q: Query): Listing {
         Runs: formatGroupedInt(item.count),
         "Cost (USD)": formatUsd(item.costUsd),
       },
-      links: `<a class="action-link" href="${target(q, "health-waste", { tab: "traces", repo: id })}">View traces</a>`,
+      links: `<a class="action-link" href="${target(q, "system", { tab: "traces", repo: id })}">View traces</a>`,
     })),
   };
 }
@@ -279,7 +279,7 @@ function workflows(vm: Model, q: Query): Listing {
         "Cache writes": formatGroupedInt(l.cacheCreationTokens),
         "Cost (USD)": formatUsd(l.costUsd),
       },
-      links: `<a class="action-link" href="${target(q, "health-waste", { tab: "traces", q: l.lane })}">Search traces</a>`,
+      links: `<a class="action-link" href="${target(q, "system", { tab: "traces", q: l.lane })}">Search traces</a>`,
     })),
   };
 }
@@ -312,7 +312,7 @@ function costBy(vm: Model, q: Query): Listing {
 export function renderDeliveryContent(vm: Model, q: Query): string {
   const activeTab =
     q.tab === "activity" || q.tab === "metrics" || q.tab === "devex" ? q.tab : "targets";
-  const spendStrip = `<div class="card between" data-section="spend-waste"><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)}</div><a class="btn btn-ghost btn-sm" href="${target(q, "health-waste", { tab: "workflows" })}">Spend &amp; waste <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`;
+  const spendStrip = `<div class="card between" data-section="spend-waste"><div class="badge-strip">${renderSpendBadges(vm.spendBreakdown, vm.wasteSummary)}</div><a class="btn btn-ghost btn-sm" href="${target(q, "system", { tab: "workflows" })}">Spend &amp; waste <span class="glyph-arrow" aria-hidden="true">→</span></a></div>`;
 
   if (activeTab === "activity") {
     const stageCards = vm.stages.map(renderStageDurationCard).join("");

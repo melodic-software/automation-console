@@ -1,4 +1,4 @@
-export type HubId = "needs-you" | "incidents" | "health-waste" | "sessions";
+export type HubId = "needs-you" | "sessions" | "runs" | "system";
 
 export type AccentId = "emerald" | "cyan" | "violet" | "amber" | "slate";
 
@@ -106,7 +106,7 @@ export interface RenderExtras {
 export interface HubDefinition<TViewModel = unknown> {
   readonly id: HubId;
   readonly label: string;
-  readonly group: "primary";
+  readonly group: "primary" | "system";
   readonly chordKey: string;
   readonly iconSvgPath: string;
   readonly fleetOnly?: boolean | undefined;

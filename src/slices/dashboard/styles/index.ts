@@ -1,3 +1,4 @@
+import { CALM_M1_CSS } from "./calm-m1.ts";
 import { CARDS_CSS } from "./cards.ts";
 import { COMPONENTS_CSS } from "./components.ts";
 import { OVERLAYS_CSS } from "./overlays.ts";
@@ -25,6 +26,7 @@ export const STYLE_LAYERS = Object.freeze({
   shell: SHELL_CSS,
   monitorGrain: MONITOR_GRAIN_CSS,
   components: COMPONENTS_CSS,
+  calmM1: CALM_M1_CSS,
   cards: CARDS_CSS,
   tables: TABLES_CSS,
   terminal: TERMINAL_CSS,
@@ -40,6 +42,7 @@ export function buildMonitorStylesheet(): string {
     SHELL_CSS,
     MONITOR_GRAIN_CSS,
     COMPONENTS_CSS,
+    CALM_M1_CSS,
     CARDS_CSS,
     TABLES_CSS,
     TERMINAL_CSS,
@@ -54,6 +57,7 @@ export function buildStandaloneReportStylesheet(): string {
     TOKENS_CSS,
     SHELL_CSS,
     COMPONENTS_CSS,
+    CALM_M1_CSS,
     CARDS_CSS,
     TABLES_CSS,
     REPORT_LAYER_CSS,

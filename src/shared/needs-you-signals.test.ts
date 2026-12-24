@@ -71,7 +71,7 @@ test("classifyHumanGateLabel matches word boundaries without substring false pos
   assert.deepEqual(extractHumanGateLabels(labels), ["triage"]);
 });
 
-test("projectWorkStatusIssueSignal gates body checkpoints and dossier branches on trusted authors", () => {
+test("projectWorkStatusIssueSignal gates body checkpoints on trusted authors", () => {
   const trustedActors = { bots: new Set(["automation-bot"]), humans: new Set(["maintainer"]) };
   assert.equal(
     isTrustedIssueAuthor({ __typename: "User", login: "maintainer" }, trustedActors),
@@ -83,7 +83,7 @@ test("projectWorkStatusIssueSignal gates body checkpoints and dossier branches o
   );
 
   const body =
-    'See PR #42\n<!-- automation-handoff:v1 checkpoint_id="cp-1" branch="dossier/issue-9" linked_pr=42 -->';
+    'See PR #42\n<!-- automation-handoff:v1 checkpoint_id="cp-1" branch="feat/issue-9" linked_pr=42 -->';
   const untrusted = projectWorkStatusIssueSignal(
     {
       number: 9,
@@ -99,7 +99,6 @@ test("projectWorkStatusIssueSignal gates body checkpoints and dossier branches o
   assert.equal(untrusted.authorTrusted, false);
   assert.equal(untrusted.workStatus, "triaging");
   assert.equal(untrusted.handoffCheckpoint, undefined);
-  assert.equal(untrusted.dossierBranch, undefined);
   assert.equal(untrusted.linkedPrNumber, undefined);
 
   const trusted = projectWorkStatusIssueSignal(
@@ -116,7 +115,7 @@ test("projectWorkStatusIssueSignal gates body checkpoints and dossier branches o
   assert.ok(trusted);
   assert.equal(trusted.authorTrusted, true);
   assert.equal(trusted.handoffCheckpoint?.checkpointId, "cp-1");
-  assert.equal(trusted.dossierBranch, "dossier/issue-9");
+  assert.equal(trusted.handoffCheckpoint?.branch, "feat/issue-9");
   assert.equal(trusted.linkedPrNumber, 42);
 });
 

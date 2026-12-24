@@ -111,8 +111,8 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
       readonly html: string;
     };
     assert.equal(fragJson.schemaVersion, 1);
-    assert.equal(fragJson.hub, "incidents");
-    assert.equal(fragJson.hubLabel, "Incidents");
+    assert.equal(fragJson.hub, "system");
+    assert.equal(fragJson.hubLabel, "System");
     assert.match(fragJson.html, /Pull requests/u);
 
     const reportRes = await fetch(`${server.url}/report`);
@@ -244,7 +244,7 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
     assert.equal(aliasRes.headers.get("cache-control"), "no-cache");
     const aliasHtml = await aliasRes.text();
     assert.doesNotMatch(aliasHtml, /http-equiv="refresh"/u);
-    assert.match(aliasHtml, /Delivery &amp; DevEx/u);
+    assert.match(aliasHtml, /Delivery &amp; Traces/u);
     assert.match(aliasHtml, /acme\/web/u);
     assert.equal(aliasHtml.includes("/trends.html"), false);
 

@@ -122,8 +122,8 @@ function renderWorkspaceShell(vm: Model, q: Query, terminalEnabled: boolean): st
       </div>
       <p class="prose">${esc(description)}</p>
       <div class="flex-row">
-        <a class="btn btn-secondary btn-sm" href="${target(q, "sessions", { tab: "live" })}">View live activity &amp; controls</a>
-        <a class="btn btn-ghost btn-sm" href="${target(q, "needs-you")}">Back to Needs You</a>
+        <a class="btn btn-secondary btn-sm" href="${target(q, "runs")}">View cloud runs &amp; controls</a>
+        <a class="btn btn-ghost btn-sm" href="${target(q, "needs-you")}">Back to Inbox</a>
       </div>
     </section>
     ${renderCapacityCard(vm)}

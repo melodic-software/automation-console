@@ -5,7 +5,6 @@ import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { indexPrRunIds, inScope, isDraftPr, repoGithubUrl, shortName } from "./evidence.ts";
 import { formatDurationMs } from "./formatters.ts";
 import {
-  collectDossierIncidents,
   collectHarnessClusters,
   collectWorktreeIncidents,
   type IncidentItem,
@@ -19,7 +18,7 @@ export type { IncidentItem };
 const INCIDENT_FACET_GROUPS = {
   critical: ["main-broken", "post-merge"],
   "pr-blockers": ["wip-cap", "conflicts", "ci"],
-  "local-harness": ["harness", "worktree", "dossier"],
+  "local-harness": ["harness", "worktree"],
 } as const satisfies Readonly<Record<string, readonly IncidentKind[]>>;
 
 export interface IncidentsProjectionView {
@@ -203,7 +202,6 @@ export function buildIncidentsProjection(
     ...scopedRepos.flatMap((repo) => collectRepoPrAndWipIncidents(vm, repo, runIds)),
     ...collectHarnessClusters(vm, q),
     ...collectWorktreeIncidents(vm, q),
-    ...collectDossierIncidents(vm, q),
   ];
   const active = items.filter((item) => item.kind !== "recovered");
   const recovered = items.filter((item) => item.kind === "recovered");
@@ -224,7 +222,6 @@ export function buildIncidentsProjection(
       ci: countKinds("ci"),
       harness: countKinds("harness"),
       worktree: countKinds("worktree"),
-      dossier: countKinds("dossier"),
       recovered: recovered.length,
     },
     repoCount: scopedRepos.length,

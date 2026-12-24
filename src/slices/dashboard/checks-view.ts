@@ -223,21 +223,21 @@ export function mainBranch(vm: Model, q: Query): Listing {
 const PULLS_QUICK_PRESETS: readonly FilterPresetDefinition[] = Object.freeze([
   Object.freeze({
     id: "blocked-prs",
-    hub: "incidents",
+    hub: "system",
     tab: "pulls",
     label: "Blocked PRs",
     patch: { filter: "Blocked" },
   }),
   Object.freeze({
     id: "ready-prs",
-    hub: "incidents",
+    hub: "system",
     tab: "pulls",
     label: "Ready to merge",
     patch: { filter: "Ready" },
   }),
   Object.freeze({
     id: "high-alerts",
-    hub: "incidents",
+    hub: "system",
     tab: "alerts",
     label: "High alerts",
     patch: { filter: "high" },

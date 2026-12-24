@@ -130,6 +130,9 @@ async function refreshRunsNow() {
     if (controller.signal.aborted) return;
     cachedRuns = Array.isArray(payload?.runs) ? payload.runs : [];
     renderRuns(cachedRuns);
+    if (typeof window.dispatchEvent === "function") {
+      window.dispatchEvent(new CustomEvent("ac:runs-updated", { detail: { runs: cachedRuns } }));
+    }
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") return;
     if (!byId("runs-list")) return;

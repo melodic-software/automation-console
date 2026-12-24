@@ -332,7 +332,7 @@ test("navigation.js, prefs.js, hil.js, and live-sse.js enforce URL guards, prefi
   assert.match(hil.body, /pendingPrefill/u);
   assert.match(hil.body, /PENDING_PREFILL_KEY/u);
   assert.match(hil.body, /sessionStorage\.setItem/u);
-  assert.match(hil.body, /new URL\("\/\?view=live"/u);
+  assert.match(hil.body, /new URL\("\/\?view=runs"/u);
   assert.match(hil.body, /new CustomEvent\("ac:navigate"/u);
 
   assert.doesNotMatch(live.body, /LAST_EVENT_KEY|sessionStorage/u);

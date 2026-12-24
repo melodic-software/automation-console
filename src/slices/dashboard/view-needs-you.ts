@@ -233,7 +233,7 @@ function renderVerificationSummaryDisclosure(vm: Model, q: Query): string {
   const oauth = spend.subscriptionIncludedCostUsd ?? 0;
   const dodCards = score.items
     .map((item) =>
-      renderDodCard(item, `${target(q, "health-waste", { tab: "targets" })}#dod-${esc(item.id)}`),
+      renderDodCard(item, `${target(q, "system", { tab: "targets" })}#dod-${esc(item.id)}`),
     )
     .join("");
   return `<details class="calm-details">
@@ -249,7 +249,7 @@ function renderVerificationSummaryDisclosure(vm: Model, q: Query): string {
             ${renderBadge(`Fail: ${score.failedCount}`, score.failedCount > 0 ? "danger" : "neutral")}
             ${renderBadge(`Pending: ${score.pendingCount}`, "neutral")}
           </div>
-          <a href="${target(q, "health-waste", { tab: "targets" })}">Open Delivery &amp; DevEx <span class="glyph-arrow" aria-hidden="true">→</span></a>
+          <a href="${target(q, "system", { tab: "targets" })}">Open Delivery &amp; DevEx <span class="glyph-arrow" aria-hidden="true">→</span></a>
         </div>
         <div class="cards-grid-6">${dodCards}</div>
       </div>
@@ -260,7 +260,7 @@ function renderVerificationSummaryDisclosure(vm: Model, q: Query): string {
           <span class="badge badge-ok" title="${esc(formatUsd(oauth))}">OAuth Subscription: ${esc(formatCompactUsd(oauth))}</span>
           <span class="badge badge-${waste.maxTurnsCount > 0 ? "warn" : "ok"}">Turn limits: ${waste.maxTurnsCount}</span>
         </div>
-        <a href="${target(q, "health-waste", { tab: "workflows" })}">Inspect Spend &amp; Waste <span class="glyph-arrow" aria-hidden="true">→</span></a>
+        <a href="${target(q, "system", { tab: "workflows" })}">Inspect Spend &amp; Waste <span class="glyph-arrow" aria-hidden="true">→</span></a>
       </div>
     </div>
   </details>`;
@@ -273,7 +273,7 @@ function renderColdStartState(vm: Model, q: Query): string {
     ? "Discovering monitored repositories and pull request status. This page advances automatically once cycle #1 completes."
     : "Start the console with --demo for fixture data, or configure --org / --repo and GH_TOKEN for live polling.";
   return `<div class="section-head"><div><h1>Needs You</h1><p class="muted">Waiting for initial repository snapshot</p></div></div>
-    <div class="card stack-sm"><h2>${heading}</h2><p class="prose">${body}</p><div class="flex-row"><a class="btn btn-secondary btn-sm" href="${target(q, "health-waste", { tab: "collection" })}">Check collection status</a></div></div>
+    <div class="card stack-sm"><h2>${heading}</h2><p class="prose">${body}</p><div class="flex-row"><a class="btn btn-secondary btn-sm" href="${target(q, "system", { tab: "collection" })}">Check collection status</a></div></div>
     ${renderVerificationSummaryDisclosure(vm, q)}`;
 }
 
@@ -298,7 +298,7 @@ export function renderNeedsYouView(vm: Model, q: Query): string {
     filtered.length === 0
       ? q.q || facet !== "actionable"
         ? `<div class="empty-state stack-sm"><h2>No items match the current filters.</h2><p class="muted">Reset search or category filters to view all items waiting on you.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "needs-you")}">Reset filters</a></div></div>`
-        : `<div class="empty-state stack-sm"><h2>Nothing waiting on you right now.</h2><p class="muted">All monitored pull requests and issues are moving cleanly. Check Incidents, Health &amp; Waste, or start a terminal session.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "sessions")}">Open Sessions</a><a class="btn btn-secondary btn-sm" href="${target(q, "health-waste")}">View Health &amp; Waste</a></div></div>`
+        : `<div class="empty-state stack-sm"><h2>Nothing waiting on you right now.</h2><p class="muted">All monitored pull requests and issues are moving cleanly. Check Runs, System, or start a terminal session.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "sessions")}">Open Sessions</a><a class="btn btn-secondary btn-sm" href="${target(q, "system")}">View System</a></div></div>`
       : `${q.layout === "grouped" ? renderGroupedTables(q, slice, filtered, activeSort) : renderGridTable(q, slice, "Needs You queue", activeSort)}${pager}`;
 
   const sortedDrafts = [...proj.drafts].sort((a, b) => compareNeedsYou(a, b, activeSort));

@@ -22,15 +22,15 @@ interface InspectorTarget {
   readonly externalUrl: string | null;
   readonly headSha?: string | undefined;
   readonly pendingChecks: readonly string[];
-  readonly dossierBranch?: string | undefined;
   readonly checkpointSummary?: string | undefined;
   readonly runId?: string | undefined;
 }
 
 function supportsInspectorSheet(q: Query): boolean {
   if (q.hub === "needs-you") return true;
-  if (q.hub === "incidents") return !q.tab || q.tab === "active";
-  if (q.hub === "health-waste") return !q.tab || q.tab === "matrix";
+  if (q.hub === "system") {
+    return !q.tab || q.tab === "incidents" || q.tab === "active" || q.tab === "matrix";
+  }
   return false;
 }
 
@@ -133,7 +133,6 @@ function resolveNeedsYouTarget(vm: Model, open: string): InspectorTarget | null 
     externalUrl: nyMatch.url,
     headSha: nyMatch.headSha,
     pendingChecks: nyMatch.pendingChecks,
-    dossierBranch: nyMatch.dossierBranch,
     checkpointSummary: nyMatch.checkpointSummary,
     runId: nyMatch.runId,
   };
@@ -144,9 +143,7 @@ function resolveIncidentTarget(vm: Model, open: string): InspectorTarget | null 
   const incMatch = [...inc.active, ...inc.recovered].find((item) => item.id === open);
   if (!incMatch) return null;
   const isIssueIncident =
-    incMatch.kind === "dossier" ||
-    incMatch.kind === "post-merge" ||
-    (incMatch.url ?? "").includes("/issues/");
+    incMatch.kind === "post-merge" || (incMatch.url ?? "").includes("/issues/");
   const entityKind = incMatch.number ? (isIssueIncident ? "issue" : "pr") : undefined;
   return {
     id: incMatch.id,
@@ -186,7 +183,7 @@ function renderRepoActionCards(item: InspectorTarget, q: Query, runInspectBtn: s
       ${runInspectBtn ? `<div class="flex-row">${runInspectBtn}</div>` : ""}
     </section>`;
   }
-  const liveControlsHref = target(q, "sessions", { tab: "live", repo: item.repository });
+  const liveControlsHref = target(q, "runs", { repo: item.repository });
   const labelChipsHtml =
     item.labels.length > 0
       ? item.labels.map((l) => renderBadge(l, "neutral")).join(" ")
@@ -239,13 +236,18 @@ export function renderInspectorSheet(vm: Model, q: Query): string {
     : "";
   const repoActionsHtml = renderRepoActionCards(item, q, runInspectBtn);
 
-  return `<aside id="item-inspector-sheet" class="inspector-sheet" aria-label="Item details" tabindex="-1" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${item.kind}">
+  const runIdAttr = item.runId ? ` data-run-id="${esc(item.runId)}"` : "";
+
+  return `<aside id="item-inspector-sheet" class="inspector-sheet" aria-label="Item details" tabindex="-1" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${item.kind}"${runIdAttr}>
     <div class="inspector-sheet-head">
       <div class="stack-sm">
         <span class="mono muted">${esc(item.eyebrow)}</span>
         <h2 class="inspector-sheet-title">${esc(item.title)}</h2>
       </div>
-      <a id="item-inspector-close" class="btn btn-ghost btn-sm" href="${closeHref}" aria-label="Close item details">${renderIcon("close", { size: 16 })}</a>
+      <div class="inspector-head-actions">
+        <button type="button" id="item-inspector-expand" class="btn btn-ghost btn-sm" data-toggle-focus-expand aria-pressed="false" aria-label="Toggle full-canvas focus review">${renderIcon("expand", { size: 15 })} Focus</button>
+        <a id="item-inspector-close" class="btn btn-ghost btn-sm" href="${closeHref}" aria-label="Close item details">${renderIcon("close", { size: 16 })}</a>
+      </div>
     </div>
     <div class="inspector-sheet-body">
       <section class="insp-section">
@@ -253,7 +255,7 @@ export function renderInspectorSheet(vm: Model, q: Query): string {
         <ul class="bullet-list">${bulletsHtml}</ul>
       </section>
 
-      <div id="entity-live-root" class="stack-sm" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${item.entityKind ?? item.kind}"></div>
+      <div id="entity-live-root" class="stack-sm" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${item.entityKind ?? item.kind}"${runIdAttr}></div>
 
       <section id="inspector-actions-root" class="insp-card" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr} data-item-title="${esc(item.title)}" data-item-url="${esc(item.externalUrl ?? "")}">
         <span class="insp-label">Local terminal</span>
@@ -267,14 +269,14 @@ export function renderInspectorSheet(vm: Model, q: Query): string {
       ${repoActionsHtml}
 
       <details class="calm-details">
-        <summary><span>Technical details</span><span class="muted">Commit, checks &amp; dossier metadata</span></summary>
+        <summary><span>Technical details</span><span class="muted">Commit, checks &amp; checkpoint metadata</span></summary>
         <div class="details-body stack-sm muted">
           ${item.headSha ? `<div>Head commit: <code>${esc(item.headSha.slice(0, 12))}</code></div>` : ""}
           ${item.pendingChecks.length > 0 ? `<div>Pending checks: ${esc(item.pendingChecks.join(", "))}</div>` : ""}
-          ${item.dossierBranch ? `<div>Dossier branch: <code>${esc(item.dossierBranch)}</code></div>` : ""}
           ${item.checkpointSummary ? `<div>Checkpoint: ${esc(item.checkpointSummary)}</div>` : ""}
         </div>
       </details>
     </div>
+    <div id="entity-decision-dock" class="decision-dock" hidden></div>
   </aside>`;
 }

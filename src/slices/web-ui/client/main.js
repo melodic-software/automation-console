@@ -1,3 +1,4 @@
+import { initAdHocModal } from "./ad-hoc-modal.js";
 import { initCommandPalette } from "./command-palette.js";
 import { initEntityInspector } from "./entity-inspector.js";
 import { getSessionCsrfToken, initHil, loadSession, prefillHil, syncHilRepoScope } from "./hil.js";
@@ -13,6 +14,7 @@ import {
   syncSystemStatusFromDoc,
   updatePref,
 } from "./prefs.js";
+import { initRunTracker } from "./run-tracker.js";
 import { initShortcuts } from "./shortcuts.js";
 import { hydrateSparklines, initSparklineTooltips } from "./sparkline-tooltip.js";
 
@@ -380,6 +382,8 @@ export function bootConsole() {
 
   initInspector({ showToast });
   initEntityInspector();
+  initAdHocModal({ showToast });
+  initRunTracker({ showToast });
   initHil({ getActiveRepoScope, showToast });
   initLiveSse({ getActiveRepoScope, prefillHil, formatTimes: formatRelativeTimes });
   initCommandPalette({ navigateTo, updatePref });

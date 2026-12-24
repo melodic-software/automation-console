@@ -1,11 +1,6 @@
 export { createCapacityPolicy } from "../../shared/capacity-policy.ts";
 export { resolveConsoleSwitches } from "../../shared/config-switches.ts";
 export {
-  type HandoffCheckpoint,
-  normalizeWorkStatus,
-  parseHandoffCheckpoint,
-} from "../../shared/dossier-lifecycle.ts";
-export {
   describeBrokenGhOutput,
   errorMessage,
   isPlainObject,
@@ -31,3 +26,8 @@ export {
   type UpdateTerminalSessionInput,
 } from "../../shared/ports/index.ts";
 export type { RepoConventionSummary } from "../../shared/types.ts";
+export {
+  type HandoffCheckpoint,
+  normalizeWorkStatus,
+  parseHandoffCheckpoint,
+} from "../../shared/work-lifecycle.ts";

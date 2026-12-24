@@ -135,7 +135,7 @@ function configuration(vm: Model, q: Query): Listing {
           },
           links:
             focusLink(q, c.repository) +
-            `<a href="${target(q, "health-waste", { tab: "activity", repo: c.repository })}">View activity</a>`,
+            `<a href="${target(q, "system", { tab: "activity", repo: c.repository })}">View activity</a>`,
         };
       }),
   };

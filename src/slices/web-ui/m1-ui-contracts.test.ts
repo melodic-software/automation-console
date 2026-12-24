@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+
+import { buildDashboardViewModel, renderMonitor } from "../dashboard/index.ts";
+import { createClientAssetRouter } from "./client-assets.ts";
+
+function buildCalmSnapshot() {
+  return {
+    status: {
+      schemaVersion: 1,
+      observedAt: "2026-12-24T18:00:00Z",
+      repositories: [
+        {
+          repository: "acme/web",
+          observedAt: "2026-12-24T18:00:00Z",
+          prCount: 1,
+          readyCount: 1,
+          waitingCount: 0,
+          blockedCount: 0,
+          frontierPr: 42,
+          ciRegressions: [],
+          ownerGatePendingPrs: [],
+          openReadyIssues: 0,
+          activeWipSlots: 1,
+          maxConcurrent: 3,
+          verdicts: [
+            {
+              number: 42,
+              headSha: "abcdef0123456789abcdef0123456789abcdef01",
+              status: "READY",
+              tier: "ready",
+              reasons: [],
+              pendingChecks: [],
+              ownerGatePending: false,
+            },
+          ],
+          prTimestamps: [
+            { number: 42, createdAt: "2026-12-24T17:00:00Z", title: "feat: calm review" },
+          ],
+        },
+      ],
+      summary: {
+        repoCount: 1,
+        totalPrs: 1,
+        readyPrs: 1,
+        waitingPrs: 0,
+        blockedPrs: 0,
+        ciRegressions: 0,
+        ownerGatePendingPrs: 0,
+      },
+    },
+  };
+}
+
+test("M1 calm 3+1 rail, slim topbar, SVG sprite, Runs hub, System 5-tab hub, and focus inspector render with zero inline styles", () => {
+  const vm = buildDashboardViewModel(buildCalmSnapshot() as never, {
+    generatedAt: "2026-12-24T18:00:00Z",
+  });
+  const inboxHtml = renderMonitor(vm, new URLSearchParams("view=needs-you&open=acme/web%2342"), {
+    liveConsole: true,
+    hilEnabled: true,
+    nowMs: Date.parse("2026-12-24T18:01:00Z"),
+  });
+
+  assert.match(inboxHtml, /<svg class="icon-sprite" aria-hidden="true"><defs>/u);
+  assert.match(inboxHtml, /id="ic-runs"/u);
+  assert.match(inboxHtml, /id="running-runs-pill"/u);
+  assert.match(inboxHtml, /id="topbar-run-task-btn"[^>]*data-open-ad-hoc-modal/u);
+  assert.match(
+    inboxHtml,
+    /class="rail-list"[\s\S]*data-hub="needs-you"[\s\S]*data-hub="sessions"[\s\S]*data-hub="runs"/u,
+  );
+  assert.match(
+    inboxHtml,
+    /class="rail-system"[\s\S]*data-hub="system"[^>]*data-system-alert="false"/u,
+  );
+  assert.match(inboxHtml, /id="item-inspector-expand"[^>]*data-toggle-focus-expand/u);
+  assert.match(inboxHtml, /id="entity-decision-dock" class="decision-dock" hidden/u);
+  assert.doesNotMatch(inboxHtml, /\bstyle=/iu);
+  assert.doesNotMatch(inboxHtml, /Dossier branch:/u);
+
+  const runsHtml = renderMonitor(vm, new URLSearchParams("view=runs"), {
+    liveConsole: true,
+    hilEnabled: true,
+  });
+  assert.match(runsHtml, /<h1>Runs<\/h1>/u);
+  assert.match(runsHtml, /id="runs-new-task-btn"[^>]*data-open-ad-hoc-modal/u);
+  assert.match(runsHtml, /id="tracked-runs-section"/u);
+  assert.doesNotMatch(runsHtml, /\bstyle=/iu);
+
+  const sysHtml = renderMonitor(vm, new URLSearchParams("view=system"), {
+    liveConsole: true,
+    hilEnabled: true,
+  });
+  assert.match(sysHtml, /<h1>System<\/h1>/u);
+  assert.match(sysHtml, /Incidents/u);
+  assert.match(sysHtml, /Fleet &amp; Levers/u);
+  assert.match(sysHtml, /Spend &amp; Waste/u);
+  assert.match(sysHtml, /Delivery &amp; Traces/u);
+  assert.match(sysHtml, /Worktrees &amp; CCAR/u);
+  assert.doesNotMatch(sysHtml, /\bstyle=/iu);
+});
+
+test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-tracker modules with zero inline style mutations", () => {
+  const router = createClientAssetRouter();
+  for (const mod of [
+    "entity-evidence.js",
+    "entity-sections.js",
+    "entity-inspector.js",
+    "ad-hoc-modal.js",
+    "run-tracker.js",
+  ]) {
+    const asset = router.resolveAsset(`/app/${mod}`);
+    assert.ok(asset && asset.status === 200, `expected 200 for /app/${mod}`);
+    assert.doesNotMatch(
+      asset.body,
+      /\.style\./u,
+      `${mod} must not mutate .style.* under strict CSP`,
+    );
+    assert.doesNotMatch(asset.body, /innerHTML/u, `${mod} must not use innerHTML`);
+  }
+
+  const evidence = router.resolveAsset("/app/entity-evidence.js");
+  assert.ok(evidence);
+  assert.match(evidence.body, /preload = "none"/u);
+  assert.match(evidence.body, /\/api\/hil\/async-resume/u);
+  assert.match(evidence.body, /Undo/u);
+
+  const sections = router.resolveAsset("/app/entity-sections.js");
+  assert.ok(sections);
+  assert.match(sections.body, /\/api\/hil\/rerun-job/u);
+  assert.match(sections.body, /role", "tablist"/u);
+  assert.match(sections.body, /Locked: protected deploy\/release check/u);
+
+  const modal = router.resolveAsset("/app/ad-hoc-modal.js");
+  assert.ok(modal);
+  assert.match(modal.body, /simplify-code/u);
+  assert.match(modal.body, /tidy-code/u);
+  assert.match(modal.body, /scan-architecture/u);
+  assert.match(modal.body, /doc-ablation/u);
+  assert.match(modal.body, /retro-audit/u);
+  assert.match(modal.body, /ad-hoc-agent\.yml/u);
+
+  const tracker = router.resolveAsset("/app/run-tracker.js");
+  assert.ok(tracker);
+  assert.match(tracker.body, /\/api\/hil\/cancel-run/u);
+  assert.match(tracker.body, /\/api\/hil\/runs\//u);
+  assert.match(tracker.body, /\/api\/hil\/artifacts\//u);
+
+  const sharedDir = path.resolve(import.meta.dirname, "..", "..", "shared");
+  assert.equal(existsSync(path.join(sharedDir, "work-lifecycle.ts")), true);
+  assert.equal(existsSync(path.join(sharedDir, "dossier-lifecycle.ts")), false);
+});

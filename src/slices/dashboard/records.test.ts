@@ -7,7 +7,7 @@ import { filterRows } from "./records.ts";
 
 function makeBaseQuery(q: string) {
   return {
-    hub: "incidents" as const,
+    hub: "system" as const,
     tab: "slow",
     view: "slow",
     repo: "",

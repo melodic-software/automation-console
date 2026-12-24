@@ -141,29 +141,29 @@ test("Wave 3 inspector sheet resolves any PR number and issue-#N target cleanly"
   );
   assert.match(issueHtml, /Not in the current snapshot; live details appear below\./u);
 
-  const dossierSnap = makeMinimalSnapshot({
+  const checkpointSnap = makeMinimalSnapshot({
     workStatusIssues: [
       {
         number: 55,
-        title: "Orphaned dossier #55",
+        title: "Checkpoint issue #55",
         url: "https://github.com/acme/service/issues/55",
-        dossierBranch: "dossier/issue-55",
+        workStatus: "needs-human",
         updatedAt: "2026-12-24T08:00:00Z",
       },
     ],
   });
-  const dossierVm = buildDashboardViewModel(dossierSnap as never);
-  const dossierHtml = renderMonitor(
-    dossierVm,
-    new URLSearchParams("view=incidents&open=dossier:acme/service#55"),
+  const checkpointVm = buildDashboardViewModel(checkpointSnap as never);
+  const checkpointHtml = renderMonitor(
+    checkpointVm,
+    new URLSearchParams("view=needs-you&open=acme/service%23issue-55"),
     { liveConsole: true, hilEnabled: true },
   );
   assert.match(
-    dossierHtml,
+    checkpointHtml,
     /id="entity-live-root"[^>]*data-item-number="55"[^>]*data-item-kind="issue"/u,
   );
   assert.match(
-    dossierHtml,
+    checkpointHtml,
     /id="label-picker-trigger"[^>]*data-item-number="55"[^>]*data-item-kind="issue"/u,
   );
 

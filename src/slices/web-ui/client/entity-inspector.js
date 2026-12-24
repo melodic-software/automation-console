@@ -40,10 +40,19 @@ async function hydrateLiveEntity(root) {
   if (!repo || !Number.isInteger(num) || num <= 0) return;
   root.replaceChildren(mk("p", "muted", "Loading live GitHub details and activity…"));
   try {
-    const { entity, names } = await fetchEntity(repo, kind, num);
+    const [{ entity, names }, session] = await Promise.all([
+      fetchEntity(repo, kind, num),
+      ensureEntitySession().catch(() => ({ csrf: "" })),
+    ]);
     if (entity) {
       hydratedEntityLabels.set(entityCacheKey(repo, kind, num), names);
-      if (root.isConnected) renderLiveEntityContent(root, entity);
+      if (root.isConnected) {
+        renderLiveEntityContent(root, entity, {
+          csrf: session.csrf,
+          runId: root.dataset.runId || "",
+          notify: showEntityToast,
+        });
+      }
     }
   } catch (e) {
     if (root.isConnected) {
@@ -141,28 +150,83 @@ async function toggleLabelPicker(trigger) {
   }
 }
 
-/** @param {any} wf @param {string} entityKey @param {number} num @param {HTMLElement} wrap @param {Map<string, HTMLInputElement>} extraInputs */
+/** @param {any} inp @param {string} name @param {boolean} required @param {string} type */
+function buildWorkflowInputControl(inp, name, required, type) {
+  const defVal =
+    typeof inp.defaultValue === "string"
+      ? inp.defaultValue
+      : typeof inp.default === "string"
+        ? inp.default
+        : "";
+  if (Array.isArray(inp.options) && inp.options.length > 0) {
+    const mapped = inp.options.map((/** @type {unknown} */ o) => [String(o), String(o)]);
+    const sel = mkSel(required ? mapped : [["", "(default)"], ...mapped]);
+    if (defVal) sel.value = defVal;
+    return sel;
+  }
+  if (type === "boolean") {
+    return Object.assign(mk("input"), { type: "checkbox", checked: defVal === "true" });
+  }
+  if (name === "task_instructions") {
+    return Object.assign(mk("textarea", "field-input ad-hoc-prompt"), {
+      required,
+      value: defVal,
+      maxLength: 8000,
+      placeholder: inp.description || name,
+    });
+  }
+  return Object.assign(mk("input", "field-input"), {
+    required,
+    value: defVal,
+    placeholder: inp.description || `${name} (${required ? "required" : "optional"})`,
+  });
+}
+
+/** @param {any} wf @param {string} entityKey @param {number} num @param {HTMLElement} wrap @param {Map<string, { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; required: boolean; type: string }>} extraInputs */
 function populateExtraWorkflowInputs(wf, entityKey, num, wrap, extraInputs) {
   wrap.replaceChildren();
   extraInputs.clear();
   const declared = Array.isArray(wf?.inputs) ? wf.inputs : [];
-  for (const inp of declared) {
+  const ordered = [...declared].sort(
+    (a, b) => Number(Boolean(b?.required)) - Number(Boolean(a?.required)),
+  );
+  for (const inp of ordered) {
     const name = String(inp?.name ?? "");
-    if (!name || !inp?.required || (num > 0 && name === entityKey)) continue;
-    const defVal =
-      typeof inp.defaultValue === "string"
-        ? inp.defaultValue
-        : typeof inp.default === "string"
-          ? inp.default
-          : "";
-    const field = Object.assign(mk("input"), {
-      required: true,
-      value: defVal,
-      placeholder: `${name} (required)`,
-    });
-    extraInputs.set(name, field);
-    wrap.appendChild(field);
+    if (!name || (num > 0 && name === entityKey)) continue;
+    const required = Boolean(inp?.required);
+    const type = String(inp?.type ?? "string").toLowerCase();
+    const row = mk("label", "stack-sm");
+    row.appendChild(mk("span", "muted", required ? `${name} *` : `${name} (optional)`));
+    const field = buildWorkflowInputControl(inp, name, required, type);
+    extraInputs.set(name, { el: field, required, type });
+    row.appendChild(field);
+    wrap.appendChild(row);
   }
+}
+
+/** @param {any} chosenWf @param {string} entityKey @param {number} num @param {Map<string, { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; required: boolean; type: string }>} extraInputs */
+function collectWorkflowInputs(chosenWf, entityKey, num, extraInputs) {
+  const declared = new Set(
+    (Array.isArray(chosenWf?.inputs) ? chosenWf.inputs : []).map((/** @type {any} */ i) =>
+      String(i?.name ?? ""),
+    ),
+  );
+  /** @type {Record<string, string>} */
+  const inputs = {};
+  if (num > 0 && declared.has(entityKey)) inputs[entityKey] = String(num);
+  for (const [k, meta] of extraInputs) {
+    if (meta.type === "boolean" && meta.el instanceof HTMLInputElement) {
+      inputs[k] = String(meta.el.checked);
+      continue;
+    }
+    const val = meta.el.value.trim();
+    if (!val) {
+      if (meta.required) return { ok: false, missing: k };
+      continue;
+    }
+    inputs[k] = val;
+  }
+  return { ok: true, inputs };
 }
 
 /** @param {HTMLElement} trigger */
@@ -206,7 +270,7 @@ async function toggleWorkflowPicker(trigger) {
     });
     const extraWrap = mk("div", "stack-sm");
     const entityKey = kind === "issue" ? "issue-number" : "pr-number";
-    /** @type {Map<string, HTMLInputElement>} */
+    /** @type {Map<string, { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; required: boolean; type: string }>} */
     const extraInputs = new Map();
     const syncExtras = () => {
       const wf = wfs.find((/** @type {any} */ w) => String(w.fileName) === sel.value);
@@ -217,30 +281,38 @@ async function toggleWorkflowPicker(trigger) {
 
     const runBtn = mkBtn("Run workflow", "btn btn-primary btn-sm", () => {
       const chosenWf = wfs.find((/** @type {any} */ w) => String(w.fileName) === sel.value);
-      const declared = new Set(
-        (Array.isArray(chosenWf?.inputs) ? chosenWf.inputs : []).map((/** @type {any} */ inp) =>
-          String(inp?.name ?? ""),
-        ),
-      );
-      /** @type {Record<string, string>} */
-      const inputs = {};
-      if (num > 0 && declared.has(entityKey)) inputs[entityKey] = String(num);
-      for (const [k, field] of extraInputs) {
-        const val = field.value.trim();
-        if (!val) {
-          showEntityToast(`Required input "${k}" is empty.`, "warn");
-          return;
-        }
-        inputs[k] = val;
+      const collected = collectWorkflowInputs(chosenWf, entityKey, num, extraInputs);
+      if (!collected.ok) {
+        showEntityToast(`Required input "${collected.missing}" is empty.`, "warn");
+        return;
       }
       runBtn.disabled = true;
+      const chosenRef = refIn.value.trim() || "main";
       void apiJson(
         "/api/hil/dispatch",
         "POST",
-        { repository: repo, workflow: sel.value, ref: refIn.value.trim() || "main", inputs },
+        { repository: repo, workflow: sel.value, ref: chosenRef, inputs: collected.inputs },
         csrf,
       )
-        .then(() => showEntityToast(`Dispatched ${sel.value} on ${repo}.`, "ok"))
+        .then((res) => {
+          const data =
+            /** @type {{ workflowRunId?: number; htmlUrl?: string; runUrl?: string }} */ (
+              res ?? {}
+            );
+          if (data.workflowRunId) {
+            window.dispatchEvent(
+              new CustomEvent("ac:run-dispatched", {
+                detail: { repository: repo, workflow: sel.value, ref: chosenRef, ...data },
+              }),
+            );
+          }
+          showEntityToast(
+            data.workflowRunId
+              ? `Dispatched ${sel.value} (#${data.workflowRunId}) on ${repo}.`
+              : `Dispatched ${sel.value} on ${repo}.`,
+            "ok",
+          );
+        })
         .catch((err) => showEntityToast(`Dispatch failed: ${errMsg(err)}`, "danger"))
         .finally(() => {
           runBtn.disabled = false;
@@ -260,36 +332,53 @@ function hydrateCurrentSheet() {
   }
 }
 
+/** @param {MouseEvent} ev @param {Element} t */
+function handleInspectorClick(ev, t) {
+  const expandBtn = t.closest("[data-toggle-focus-expand]");
+  if (expandBtn instanceof HTMLElement) {
+    ev.preventDefault();
+    const next = document.querySelector(".workspace-split")?.classList.toggle("focus-expanded");
+    expandBtn.setAttribute("aria-pressed", String(Boolean(next)));
+    return;
+  }
+  const labelBtn = t.closest("#label-picker-trigger");
+  if (labelBtn instanceof HTMLElement) {
+    ev.preventDefault();
+    void toggleLabelPicker(labelBtn);
+    return;
+  }
+  const wfBtn = t.closest("#workflow-picker-trigger");
+  if (wfBtn instanceof HTMLElement) {
+    ev.preventDefault();
+    void toggleWorkflowPicker(wfBtn);
+    return;
+  }
+  const newIss = t.closest("[data-new-issue-trigger]");
+  if (newIss instanceof HTMLElement) {
+    ev.preventDefault();
+    void openNewIssueModal(newIss.dataset.issueRepo || document.body.dataset.scopeRepo || "");
+    return;
+  }
+  const browseIss = t.closest("[data-browse-issues-trigger]");
+  if (browseIss instanceof HTMLElement) {
+    ev.preventDefault();
+    void openBrowseIssuesModal(
+      browseIss.dataset.issueRepo || document.body.dataset.scopeRepo || "",
+    );
+  }
+}
+
 export function initEntityInspector() {
   hydrateCurrentSheet();
   window.addEventListener("ac:fragment-swapped", hydrateCurrentSheet);
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    const split = document.querySelector(".workspace-split.focus-expanded");
+    if (!split) return;
+    split.classList.remove("focus-expanded");
+    document.getElementById("item-inspector-expand")?.setAttribute("aria-pressed", "false");
+  });
   document.addEventListener("click", (ev) => {
-    const t = ev.target instanceof Element ? ev.target : null;
-    if (!t) return;
-    const labelBtn = t.closest("#label-picker-trigger");
-    if (labelBtn instanceof HTMLElement) {
-      ev.preventDefault();
-      void toggleLabelPicker(labelBtn);
-      return;
-    }
-    const wfBtn = t.closest("#workflow-picker-trigger");
-    if (wfBtn instanceof HTMLElement) {
-      ev.preventDefault();
-      void toggleWorkflowPicker(wfBtn);
-      return;
-    }
-    const newIss = t.closest("[data-new-issue-trigger]");
-    if (newIss instanceof HTMLElement) {
-      ev.preventDefault();
-      void openNewIssueModal(newIss.dataset.issueRepo || document.body.dataset.scopeRepo || "");
-      return;
-    }
-    const browseIss = t.closest("[data-browse-issues-trigger]");
-    if (browseIss instanceof HTMLElement) {
-      ev.preventDefault();
-      void openBrowseIssuesModal(
-        browseIss.dataset.issueRepo || document.body.dataset.scopeRepo || "",
-      );
-    }
+    if (ev.target instanceof Element) handleInspectorClick(ev, ev.target);
   });
 }

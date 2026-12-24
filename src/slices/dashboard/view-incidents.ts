@@ -24,12 +24,7 @@ import { hidden, type Query, rawUrl, target, url } from "./query.ts";
 import { renderListing } from "./records.ts";
 import type { RenderExtras } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
-import {
-  renderBadge,
-  renderRowActionsCell,
-  renderSortableTh,
-  renderSubTabs,
-} from "./ui-primitives.ts";
+import { renderBadge, renderRowActionsCell, renderSortableTh } from "./ui-primitives.ts";
 import { alerts, alertsFor, pulls } from "./work.ts";
 
 function filterIncidents(items: readonly IncidentItem[], search: string): IncidentItem[] {
@@ -68,7 +63,7 @@ function renderSummaryCards(q: Query, proj: IncidentsProjectionView, facet: stri
     ${card("active", "Active incidents", c.active, c.active > 0 ? "danger" : "ok", `${c.recovered} recently recovered main`)}
     ${card("critical", "Broken main & post-merge", c.critical, c.critical > 0 ? "danger" : "ok", `${c["main-broken"]} red main · ${c["post-merge"]} post-merge`)}
     ${card("pr-blockers", "WIP & PR blockers", c["pr-blockers"], c["pr-blockers"] > 0 ? "warn" : "", `${c.conflicts} conflicts · ${c.ci} CI · ${c["wip-cap"]} WIP cap`)}
-    ${card("local-harness", "Harness & worktrees", c["local-harness"], c["local-harness"] > 0 ? "warn" : "", `${c.harness} clusters · ${c.worktree} worktrees · ${c.dossier} dossiers`)}
+    ${card("local-harness", "Harness & worktrees", c["local-harness"], c["local-harness"] > 0 ? "warn" : "", `${c.harness} clusters · ${c.worktree} worktrees`)}
   </section>`;
 }
 
@@ -130,7 +125,7 @@ function renderIncidentToolbar(q: Query, proj: IncidentsProjectionView, facet: s
       <label>Rows<select class="field-select" name="size">${renderSizeOptions(q)}</select></label>
       <div class="filter-actions">
         <button class="btn btn-secondary">Apply</button>
-        ${hasFilters ? `<a href="${target(q, "incidents")}">Reset</a>` : ""}
+        ${hasFilters ? `<a href="${target(q, "system", { tab: "incidents" })}">Reset</a>` : ""}
       </div>
     </form>
     <div class="facet-strip" role="group" aria-label="Filter by incident category">
@@ -141,7 +136,6 @@ function renderIncidentToolbar(q: Query, proj: IncidentsProjectionView, facet: s
       ${pill("ci", "CI failures", c.ci)}
       ${pill("harness", "Harness clusters", c.harness)}
       ${pill("worktree", "Worktrees", c.worktree)}
-      ${c.dossier > 0 ? pill("dossier", "Orphaned dossiers", c.dossier) : ""}
       ${c.recovered > 0 ? pill("recovered", "Recovered main", c.recovered) : ""}
     </div>
   </section>`;
@@ -166,7 +160,7 @@ function renderActiveIncidentsTab(q: Query, proj: IncidentsProjectionView): stri
   const body =
     filtered.length === 0
       ? q.q || facet !== "active"
-        ? `<div class="empty-state stack-sm"><h2>No incidents match these filters.</h2><p class="muted">Reset your search or category selection to inspect all active incidents.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "incidents")}">Reset filters</a></div></div>`
+        ? `<div class="empty-state stack-sm"><h2>No incidents match these filters.</h2><p class="muted">Reset your search or category selection to inspect all active incidents.</p><div class="flex-row"><a class="btn btn-primary btn-sm" href="${target(q, "system", { tab: "incidents" })}">Reset filters</a></div></div>`
         : `<div class="empty-state stack-sm"><h2>No active incidents.</h2><p class="muted">All main branches are passing and no pull requests, harness runs, or worktrees require remediation.</p></div>`
       : `<div class="table-shell" tabindex="0" role="region" aria-label="Active incidents">
           <table class="matrix data-grid">
@@ -187,14 +181,23 @@ export function renderIncidentsView(vm: Model, q: Query, extras: RenderExtras = 
     .filter((r) => inScope(q, r.repository))
     .reduce((sum, r) => sum + r.prCount, 0);
   const scopedAlerts = alertsFor(vm, q);
-  const tabBar = renderSubTabs("incidents", activeTab, q, {
-    active: proj.counts.active,
-    pulls: scopedPrs,
-    alerts: scopedAlerts.length,
-  });
+  const subEntries: readonly (readonly [string, string, number | undefined])[] = [
+    ["incidents", "Active incidents", proj.counts.active],
+    ["pulls", "Pull requests", scopedPrs],
+    ["alerts", "Alerts", scopedAlerts.length],
+    ["slow", "Slow checks", undefined],
+    ["main", "Main branch", undefined],
+  ];
+  const currentPill = activeTab === "active" ? "incidents" : activeTab;
+  const tabBar = `<nav class="facet-strip" aria-label="Incident views">${subEntries
+    .map(
+      ([id, label, count]) =>
+        `<a class="facet-btn" href="${target(q, "system", { tab: id })}" aria-current="${currentPill === id ? "true" : "false"}">${esc(label)}${typeof count === "number" ? ` <span class="tab-count">${count}</span>` : ""}</a>`,
+    )
+    .join("")}</nav>`;
 
   let content: string;
-  if (activeTab === "active") {
+  if (activeTab === "active" || activeTab === "incidents") {
     content = renderActiveIncidentsTab(q, proj);
   } else {
     const listing =
@@ -215,5 +218,5 @@ export function renderIncidentsView(vm: Model, q: Query, extras: RenderExtras = 
     content = `${quickFilters}${viz}${renderListing(q, listing)}`;
   }
 
-  return `<div class="between section-head"><div><h1>Incidents</h1><p class="muted">Blast-radius triage for broken main branches, post-merge failures, WIP saturation, blocked PRs, harness clusters, and worktrees · ${pluralize(proj.counts.active, "active incident")}</p></div>${tabBar}</div>${content}`;
+  return `<div class="between section-head"><div><h2>Incidents</h2><p class="muted">Blast-radius triage for broken main branches, post-merge failures, WIP saturation, blocked PRs, harness clusters, and worktrees · ${pluralize(proj.counts.active, "active incident")}</p></div>${tabBar}</div>${content}`;
 }

@@ -10,16 +10,17 @@ import {
 } from "./overlays.js";
 
 const GO_HUB_MAP = Object.freeze({
+  i: Object.freeze({ hub: "needs-you", tab: "" }),
   n: Object.freeze({ hub: "needs-you", tab: "" }),
-  i: Object.freeze({ hub: "incidents", tab: "" }),
-  h: Object.freeze({ hub: "health-waste", tab: "" }),
-  s: Object.freeze({ hub: "sessions", tab: "" }),
   o: Object.freeze({ hub: "needs-you", tab: "" }),
-  p: Object.freeze({ hub: "incidents", tab: "pulls" }),
-  r: Object.freeze({ hub: "health-waste", tab: "" }),
-  d: Object.freeze({ hub: "health-waste", tab: "targets" }),
-  l: Object.freeze({ hub: "sessions", tab: "live" }),
-  x: Object.freeze({ hub: "health-waste", tab: "collection" }),
+  s: Object.freeze({ hub: "sessions", tab: "" }),
+  r: Object.freeze({ hub: "runs", tab: "" }),
+  l: Object.freeze({ hub: "runs", tab: "" }),
+  y: Object.freeze({ hub: "system", tab: "incidents" }),
+  h: Object.freeze({ hub: "system", tab: "matrix" }),
+  p: Object.freeze({ hub: "system", tab: "pulls" }),
+  d: Object.freeze({ hub: "system", tab: "targets" }),
+  x: Object.freeze({ hub: "system", tab: "collection" }),
 });
 
 let chordTimer = null;
@@ -300,17 +301,20 @@ function syncBadgeCount(hubId, countRaw, tone) {
 export function syncRailBadges(source) {
   if (!(source instanceof HTMLElement)) return;
   syncBadgeCount("needs-you", source.dataset.navNeedsYou, "warn");
-  syncBadgeCount("incidents", source.dataset.navIncidents, "danger");
-  const healthRed = source.dataset.navHealthRed;
-  const healthLink = document.querySelector('#topics a[data-hub="health-waste"]');
-  if (!(healthLink instanceof HTMLElement) || healthRed === undefined) return;
-  const dot = healthLink.querySelector(".nav-dot");
-  if (healthRed === "true" && !dot) {
+  syncBadgeCount("system", source.dataset.navIncidents, "danger");
+  const sysLink = document.querySelector('#topics a[data-hub="system"]');
+  if (!(sysLink instanceof HTMLElement)) return;
+  const incCount = Number(source.dataset.navIncidents ?? "0");
+  const healthRed = source.dataset.navHealthRed === "true";
+  const baseTone = source.dataset.baseTone ?? "ok";
+  sysLink.dataset.systemAlert = String(incCount > 0 || healthRed || baseTone !== "ok");
+  const dot = sysLink.querySelector(".nav-dot");
+  if (incCount <= 0 && healthRed && !dot) {
     const span = document.createElement("span");
     span.className = "nav-dot danger";
     span.setAttribute("aria-hidden", "true");
-    healthLink.appendChild(span);
-  } else if (healthRed !== "true" && dot) {
+    sysLink.appendChild(span);
+  } else if ((incCount > 0 || !healthRed) && dot) {
     dot.remove();
   }
 }
