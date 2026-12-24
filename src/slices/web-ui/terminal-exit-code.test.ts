@@ -6,7 +6,7 @@ import { type TestContext, test } from "node:test";
 
 import { createHarnessRegistry } from "./terminal/harnesses.ts";
 import { createTerminalWsBridge } from "./terminal/terminal-ws-bridge.ts";
-import { queryLiveTmuxPanes } from "./terminal/tmux-runner.ts";
+import { queryLiveTmuxPanes } from "./terminal/tmux-session-panes.ts";
 import { createTmuxSessionStore } from "./terminal/tmux-session-store.ts";
 
 const BRIDGE_ATTACHED_UNTIL_DETACH = `read -r _detach; echo '{"type":"exit","code":0}'`;

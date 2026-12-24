@@ -10,12 +10,8 @@ import type {
   TerminalSessionSummary,
 } from "../terminal-shared.ts";
 import type { HarnessRegistry } from "./harnesses.ts";
-import {
-  capturePaneErrorTail,
-  capturePaneText,
-  type LiveTmuxPaneInfo,
-  type TmuxExecImpl,
-} from "./tmux-runner.ts";
+import { capturePaneErrorTail, capturePaneText, type TmuxExecImpl } from "./tmux-runner.ts";
+import type { LiveTmuxPaneInfo } from "./tmux-session-panes.ts";
 
 /** Options configuring the durable tmux-backed terminal session store. */
 export interface TmuxSessionStoreOptions {

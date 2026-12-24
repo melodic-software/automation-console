@@ -7,7 +7,6 @@ import {
   defaultRunTmux,
   escapeTmuxCommandArg,
   probeHostCapacitySnapshot,
-  queryLiveTmuxPanes,
   readRawLedgerSessions,
   sanitizeSessionCwd,
   startTmuxSessionWithOptions,
@@ -21,6 +20,7 @@ import {
   resolveProfileArgsForEnvironment,
   resolveSpawnAdapterAndEnv,
 } from "./tmux-session-lifecycle.ts";
+import { queryLiveTmuxPanes } from "./tmux-session-panes.ts";
 import { buildTerminalSessionPortAdapter } from "./tmux-session-port.ts";
 import {
   CapacityGuardDeniedError,

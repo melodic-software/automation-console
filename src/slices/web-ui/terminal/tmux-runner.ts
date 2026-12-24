@@ -44,16 +44,6 @@ export function sanitizeChildEnv(
   return out;
 }
 
-/** Live pane metadata queried from `tmux list-panes`. */
-export interface LiveTmuxPaneInfo {
-  readonly tmuxName: string;
-  readonly paneDead: boolean;
-  readonly exitCode: number | null;
-  readonly currentPath: string | null;
-  readonly panePid: number | null;
-  readonly attachedClients: number;
-}
-
 /** Injectable tmux command executor using literal argv arrays (`shell: false`). */
 export type TmuxExecImpl = (
   socketName: string,
@@ -170,105 +160,6 @@ export function startTmuxSessionWithOptions(params: {
     { cwd },
   );
   runTmux(socketName, ["set-option", "-t", tmuxName, "mouse", "on"], { allowFail: true });
-}
-
-function parseDeadExitCode(
-  deadStatus: string | undefined,
-  deadSignal: string | undefined,
-): number | null {
-  if (deadStatus && Number.isFinite(Number(deadStatus))) return Number(deadStatus);
-  if (deadSignal && Number.isFinite(Number(deadSignal))) return 128 + Number(deadSignal);
-  return null;
-}
-
-// tmux before 3.6 can lose the SIGCHLD of a dead pane and then never reports its status; the end of
-// any other child makes it reap both: https://github.com/tmux/tmux/issues/4559
-function reapAndReadDeadExitCode(
-  runTmux: TmuxExecImpl,
-  socketName: string,
-  paneId: string,
-): number | null {
-  const out = runTmux(
-    socketName,
-    [
-      "run-shell",
-      "true",
-      ";",
-      "display-message",
-      "-p",
-      "-t",
-      paneId,
-      "#{pane_dead_status}\t#{pane_dead_signal}",
-    ],
-    { allowFail: true },
-  );
-  const [deadStatus, deadSignal] = (out ?? "").split("\n", 1)[0]?.split("\t") ?? [];
-  return parseDeadExitCode(deadStatus, deadSignal);
-}
-
-function readPrintedExitCode(
-  runTmux: TmuxExecImpl,
-  socketName: string,
-  paneId: string,
-): number | null {
-  const snap = capturePaneText(runTmux, socketName, paneId, 10);
-  const match = snap ? /Pane is dead \(status (\d+)/u.exec(snap) : null;
-  return match?.[1] ? Number(match[1]) : null;
-}
-
-function resolveDeadExitCode(
-  runTmux: TmuxExecImpl,
-  socketName: string,
-  pane: {
-    readonly paneId: string | undefined;
-    readonly deadStatus: string | undefined;
-    readonly deadSignal: string | undefined;
-  },
-): number | null {
-  const reported = parseDeadExitCode(pane.deadStatus, pane.deadSignal);
-  if (reported !== null || !pane.paneId) return reported;
-  return (
-    reapAndReadDeadExitCode(runTmux, socketName, pane.paneId) ??
-    readPrintedExitCode(runTmux, socketName, pane.paneId)
-  );
-}
-
-/** Query live tmux panes across the isolated socket. */
-export function queryLiveTmuxPanes(
-  runTmux: TmuxExecImpl,
-  socketName: string,
-): Map<string, LiveTmuxPaneInfo> {
-  const format = [
-    "#{session_name}",
-    "#{pane_dead}",
-    "#{pane_dead_status}",
-    "#{pane_dead_signal}",
-    "#{pane_current_path}",
-    "#{pane_pid}",
-    "#{session_attached}",
-    "#{pane_id}",
-  ].join("\t");
-  const out = runTmux(socketName, ["list-panes", "-a", "-F", format], { allowFail: true });
-  const byName = new Map<string, LiveTmuxPaneInfo>();
-  if (!out) return byName;
-  for (const line of out.split("\n")) {
-    if (!line.trim()) continue;
-    const [name, dead, deadStatus, deadSignal, currentPath, pid, attached, paneId] =
-      line.split("\t");
-    if (!name || byName.has(name)) continue;
-    const paneDead = dead === "1";
-    byName.set(name, {
-      tmuxName: name,
-      paneDead,
-      exitCode: paneDead
-        ? resolveDeadExitCode(runTmux, socketName, { paneId, deadStatus, deadSignal })
-        : null,
-      currentPath: currentPath || null,
-      panePid: pid ? Number(pid) : null,
-      attachedClients: Number(attached) || 0,
-    });
-  }
-  return byName;
 }
 
 /** Capture bounded tail text from a tmux pane. */
