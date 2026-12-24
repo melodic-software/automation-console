@@ -17,6 +17,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { errorMessage } from "../src/shared/guards.ts";
+import { VOCABULARY_PATH } from "../src/shared/registry-file-paths.ts";
 
 type TextFiles = ReadonlyMap<string, string>;
 
@@ -33,8 +34,6 @@ const RESOLVER_SOURCE_DIR = "packages/automation-core/src";
 const RESOLVER_ENTRY = "shared/configuration/index.ts";
 const TSC_ENTRY = path.join(PACKAGE_ROOT, "node_modules", "typescript", "bin", "tsc");
 const VOCABULARY_DIR = "schemas/github-actions-conventions";
-const VOCABULARY_SOURCE_DIR = "components/github-actions-conventions";
-const VOCABULARY_FILE = "vocabulary.json";
 const SHARED_ALIAS_RE = /(["'])#shared\//gu;
 
 const HELP_TEXT = `Usage: node scripts/sync-schemas.ts (--check | --sync) --source <ci-workflows checkout> --standards <standards checkout>
@@ -147,7 +146,7 @@ function requirePath(
   const found = path.join(checkout, required);
   if (!existsSync(found)) {
     throw new Error(`${checkout} has no ${required}.
-Fix: pass ${option} a checkout of the ${repository} repository at main. If it is one, the path moved there: correct it in scripts/sync-schemas.ts and in the sparse-checkout of .github/workflows/maintenance-check-upstream-drift.yml.
+Fix: pass ${option} a checkout of the ${repository} repository at main. If it is one, the path moved there: correct it in scripts/sync-schemas.ts or src/shared/registry-file-paths.ts, and in the sparse-checkout of .github/workflows/maintenance-check-upstream-drift.yml.
 Not a fix: removing this check.`);
   }
   return found;
@@ -156,19 +155,14 @@ Not a fix: removing this check.`);
 function readMirrors(ciWorkflows: string, standards: string): readonly Mirror[] {
   const schemas = requirePath(ciWorkflows, SCHEMAS_DIR, "--source", "ci-workflows");
   requirePath(ciWorkflows, RESOLVER_SOURCE_DIR, "--source", "ci-workflows");
-  const vocabulary = requirePath(
-    standards,
-    `${VOCABULARY_SOURCE_DIR}/${VOCABULARY_FILE}`,
-    "--standards",
-    "standards",
-  );
+  const vocabulary = requirePath(standards, VOCABULARY_PATH, "--standards", "standards");
   return [
     { target: SCHEMAS_DIR, repository: "ci-workflows", upstream: readTextFiles(schemas) },
     { target: RESOLVER_DIR, repository: "ci-workflows", upstream: compileResolver(ciWorkflows) },
     {
       target: VOCABULARY_DIR,
       repository: "standards",
-      upstream: new Map([[VOCABULARY_FILE, readFileSync(vocabulary, "utf8")]]),
+      upstream: new Map([[path.basename(VOCABULARY_PATH), readFileSync(vocabulary, "utf8")]]),
     },
   ];
 }

@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { DEFAULT_ORG_REGISTRY } from "../../shared/registry-defaults.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
+import { createMonitorDaemon } from "./monitor-daemon.ts";
 import { createOwnerRegistryProviderMap } from "./org-registry-provider.ts";
 
 function encodeJson(value: unknown): string {
@@ -72,4 +73,81 @@ test("createOwnerRegistryProviderMap preserves explicit registryRepo override wh
   assert.equal(regMap.getForOwner("acme").source, "remote");
   assert.ok(regMap.getForOwner("acme").trustedBotLogins.has("central-bot"));
   assert.ok(!requestedUrls.some((u) => u.includes("/repos/acme/standards")));
+});
+
+const VOCABULARY = { stages: [{ name: "pr" }], functions: {} };
+const ACTORS = { bots: ["ci-bot"] };
+const VOCABULARY_FILE = "components/github-actions-conventions/vocabulary.json";
+const ACTORS_FILE = "components/trusted-actors/trusted-actors.json";
+
+for (const [name, registryRepo, responses, expected] of [
+  ["both files read", undefined, [() => encodeJson(VOCABULARY), () => encodeJson(ACTORS)], []],
+  ["an organization without a registry repository", undefined, [null, null], []],
+  [
+    "a configured registry repository that is missing",
+    "acme/registry",
+    [null, null],
+    [
+      [VOCABULARY_FILE, /HTTP 404/u],
+      [ACTORS_FILE, /HTTP 404/u],
+    ],
+  ],
+  [
+    "a vocabulary file that moved",
+    undefined,
+    [null, () => encodeJson(ACTORS)],
+    [[VOCABULARY_FILE, /HTTP 404/u]],
+  ],
+  [
+    "a vocabulary file without stages and functions",
+    undefined,
+    [() => encodeJson({}), () => encodeJson(ACTORS)],
+    [[VOCABULARY_FILE, /no usable entries/u]],
+  ],
+  [
+    "a trusted actors file that is not JSON",
+    undefined,
+    [() => encodeJson(VOCABULARY), () => JSON.stringify({ encoding: "utf-8", content: "{broken" })],
+    [[ACTORS_FILE, /JSON/u]],
+  ],
+] as const) {
+  test(`loadForTargets warns once per registry file that failed: ${name}`, async () => {
+    const [vocabulary, actors] = responses;
+    const warnings: [string, string][] = [];
+    const client = createGitHubEtagClient({
+      token: "tok",
+      fetchImpl: async (input) => {
+        const body = String(input).endsWith("/vocabulary.json") ? vocabulary : actors;
+        return body ? new Response(body()) : new Response("not found", { status: 404 });
+      },
+    });
+    const regMap = createOwnerRegistryProviderMap({
+      client,
+      registryRepo,
+      onWarning: (repository, message) => warnings.push([repository, message]),
+    });
+
+    await regMap.loadForTargets([{ owner: "acme", repo: "app", ownerType: "Organization" }]);
+
+    assert.equal(warnings.length, expected.length);
+    for (const [index, [file, reason]] of expected.entries()) {
+      const [repository, message] = warnings[index] ?? [];
+      assert.equal(repository, registryRepo ?? "acme/standards");
+      assert.ok(message?.startsWith(`registry file ${file} read failed: `), message);
+      assert.match(String(message), reason);
+    }
+  });
+}
+
+test("the daemon reports a configured registry repository that it cannot read", async () => {
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "acme", repo: "app" }],
+    registryRepo: "acme/registry",
+    token: "tok",
+    fetchImpl: async () => new Response("not found", { status: 404 }),
+  });
+  const { errors } = await daemon.runCycle();
+  daemon.stop();
+
+  assert.equal(errors.filter(({ repository }) => repository === "acme/registry").length, 2);
 });

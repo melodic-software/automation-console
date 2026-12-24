@@ -87,7 +87,7 @@ export function createMainRunFetch(handlers: MainRunPageHandlers) {
     if (target.endsWith("/graphql")) {
       return Response.json({ data: { repository: { issues: { nodes: [] } } } });
     }
-    if (target.includes("/contents/automation.json")) {
+    if (target.includes("/contents/")) {
       return new Response("not found", { status: 404 });
     }
     return Response.json([]);

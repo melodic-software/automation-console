@@ -194,6 +194,7 @@ export function initializeDaemonDeps(params: {
         registryRepo: options.registryRepo,
         registryReposByOwner: options.registryReposByOwner,
         nowIso: () => new Date(nowMs()).toISOString(),
+        onWarning,
       })
     : undefined;
   const metadataProvider = enableLiveTelemetry ? createRepoMetadataProvider(client) : undefined;
