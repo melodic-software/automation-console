@@ -186,7 +186,7 @@ function parseDeadExitCode(
 function reapAndReadDeadExitCode(
   runTmux: TmuxExecImpl,
   socketName: string,
-  tmuxName: string,
+  paneId: string,
 ): number | null {
   const out = runTmux(
     socketName,
@@ -194,10 +194,10 @@ function reapAndReadDeadExitCode(
       "run-shell",
       "true",
       ";",
-      "list-panes",
+      "display-message",
+      "-p",
       "-t",
-      tmuxName,
-      "-F",
+      paneId,
       "#{pane_dead_status}\t#{pane_dead_signal}",
     ],
     { allowFail: true },
@@ -209,11 +209,28 @@ function reapAndReadDeadExitCode(
 function readPrintedExitCode(
   runTmux: TmuxExecImpl,
   socketName: string,
-  tmuxName: string,
+  paneId: string,
 ): number | null {
-  const snap = capturePaneText(runTmux, socketName, tmuxName, 10);
+  const snap = capturePaneText(runTmux, socketName, paneId, 10);
   const match = snap ? /Pane is dead \(status (\d+)/u.exec(snap) : null;
   return match?.[1] ? Number(match[1]) : null;
+}
+
+function resolveDeadExitCode(
+  runTmux: TmuxExecImpl,
+  socketName: string,
+  pane: {
+    readonly paneId: string | undefined;
+    readonly deadStatus: string | undefined;
+    readonly deadSignal: string | undefined;
+  },
+): number | null {
+  const reported = parseDeadExitCode(pane.deadStatus, pane.deadSignal);
+  if (reported !== null || !pane.paneId) return reported;
+  return (
+    reapAndReadDeadExitCode(runTmux, socketName, pane.paneId) ??
+    readPrintedExitCode(runTmux, socketName, pane.paneId)
+  );
 }
 
 /** Query live tmux panes across the isolated socket. */
@@ -229,22 +246,22 @@ export function queryLiveTmuxPanes(
     "#{pane_current_path}",
     "#{pane_pid}",
     "#{session_attached}",
+    "#{pane_id}",
   ].join("\t");
   const out = runTmux(socketName, ["list-panes", "-a", "-F", format], { allowFail: true });
   const byName = new Map<string, LiveTmuxPaneInfo>();
   if (!out) return byName;
   for (const line of out.split("\n")) {
     if (!line.trim()) continue;
-    const [name, dead, deadStatus, deadSignal, currentPath, pid, attached] = line.split("\t");
+    const [name, dead, deadStatus, deadSignal, currentPath, pid, attached, paneId] =
+      line.split("\t");
     if (!name || byName.has(name)) continue;
     const paneDead = dead === "1";
     byName.set(name, {
       tmuxName: name,
       paneDead,
       exitCode: paneDead
-        ? (parseDeadExitCode(deadStatus, deadSignal) ??
-          reapAndReadDeadExitCode(runTmux, socketName, name) ??
-          readPrintedExitCode(runTmux, socketName, name))
+        ? resolveDeadExitCode(runTmux, socketName, { paneId, deadStatus, deadSignal })
         : null,
       currentPath: currentPath || null,
       panePid: pid ? Number(pid) : null,
@@ -258,12 +275,12 @@ export function queryLiveTmuxPanes(
 export function capturePaneText(
   runTmux: TmuxExecImpl,
   socketName: string,
-  tmuxName: string,
+  target: string,
   lines = MAX_SNAPSHOT_LINES,
 ): string | null {
   const captured = runTmux(
     socketName,
-    ["capture-pane", "-p", "-J", "-S", `-${lines}`, "-t", tmuxName],
+    ["capture-pane", "-p", "-J", "-S", `-${lines}`, "-t", target],
     {
       allowFail: true,
     },

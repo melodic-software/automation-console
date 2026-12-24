@@ -120,10 +120,18 @@ test("a late status 0 leaves no error output behind", async (t) => {
   assert.equal(frames[0]?.lastErrorOutput, "");
 });
 
-test("a dead pane without a status is read again after tmux has reaped its child", () => {
-  const panes = queryLiveTmuxPanes((_socket, args) => {
-    if (args[0] === "list-panes") return "ac_dead\t1\t\t\t/tmp\t123\t0\n";
-    return args[0] === "run-shell" && args.includes("list-panes") ? "2\t\n" : "";
-  }, "ac-exit-code");
-  assert.equal(panes.get("ac_dead")?.exitCode, 2);
-});
+for (const [source, answeringCommand, answer] of [
+  ["tmux after it has reaped the child", "run-shell", "2\t\n"],
+  ["the text tmux printed in the pane", "capture-pane", "Pane is dead (status 2, now)\n"],
+] as const) {
+  test(`a lost status is recovered from ${source}, for that pane and not for another window`, () => {
+    const panes = queryLiveTmuxPanes((_socket, args) => {
+      if (args[0] === "list-panes") {
+        return "ac_dead\t1\t\t\t/tmp\t123\t0\t%1\nac_dead\t1\t0\t\t/tmp\t124\t0\t%2\n";
+      }
+      if (args[0] !== answeringCommand) return "";
+      return args[args.indexOf("-t") + 1] === "%1" ? answer : answer.replace("2", "0");
+    }, "ac-exit-code");
+    assert.equal(panes.get("ac_dead")?.exitCode, 2);
+  });
+}
