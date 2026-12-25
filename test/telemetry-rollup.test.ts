@@ -271,21 +271,21 @@ test("paired OTLP resourceSpans and metric-less lifecycle-event sharing (traceId
 });
 
 test("paired OTLP resourceSpans and metric-less lifecycle-event sharing (runId, lane) with distinct spanIds enrich without double-counting runs", () => {
-  const spanCtx = deriveTraceContext({ stage: "dossier", runId: "9820-span", runAttempt: 1 });
-  const lcCtx = deriveTraceContext({ stage: "dossier", runId: "9820-lc", runAttempt: 1 });
+  const spanCtx = deriveTraceContext({ stage: "discovery", runId: "9820-span", runAttempt: 1 });
+  const lcCtx = deriveTraceContext({ stage: "discovery", runId: "9820-lc", runAttempt: 1 });
   const otlpRecord = buildRawOtlpRecord({
     traceId: spanCtx.traceId,
     spanId: spanCtx.spanId,
-    name: "automation.dossier.explore",
+    name: "automation.discovery.explore",
     spanAttrs: [
       otlpStr("automation.capability", "explore"),
-      otlpStr("automation.stage", "dossier"),
+      otlpStr("automation.stage", "discovery"),
       otlpStr("automation.run_id", "9820"),
       otlpInt("automation.run_attempt", 1),
       otlpStr("automation.status", "fail"),
       otlpStr("automation.stop_reason", "max-turns"),
       otlpStr("gen_ai.request.model", "claude-sonnet-4-6"),
-      otlpStr("automation.credential_ref", "CLAUDE_DOSSIER_KEY"),
+      otlpStr("automation.credential_ref", "CLAUDE_DISCOVERY_KEY"),
       otlpInt("gen_ai.usage.input_tokens", 9_000),
       otlpInt("gen_ai.usage.output_tokens", 2_000),
       otlpInt("gen_ai.usage.cache_read_input_tokens", 4_000),
@@ -298,8 +298,8 @@ test("paired OTLP resourceSpans and metric-less lifecycle-event sharing (runId, 
   const lifecycleEvent = buildLifecycleEvent({
     ctx: lcCtx,
     runId: "9820",
-    eventId: "lc-dossier-9820",
-    stage: "dossier",
+    eventId: "lc-discovery-9820",
+    stage: "discovery",
     status: "failed",
     dispatchMetadata: { capability: "explore" },
   });
@@ -320,7 +320,7 @@ test("paired OTLP resourceSpans and metric-less lifecycle-event sharing (runId, 
   assert.equal(rollup.spendByLane[0]?.runs, 1);
   assert.equal(rollup.spendByLane[0]?.maxTurnsCount, 1);
   assert.deepEqual(rollup.spendByModel["claude-sonnet-4-6"], { costUsd: 0.35, runs: 1 });
-  assert.deepEqual(rollup.spendByCredential.CLAUDE_DOSSIER_KEY, {
+  assert.deepEqual(rollup.spendByCredential.CLAUDE_DISCOVERY_KEY, {
     costUsd: 0.35,
     runs: 1,
     handoffs: 0,

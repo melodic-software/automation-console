@@ -267,6 +267,8 @@ test("M1 dispatch sends return_run_details=true on transport and gh clients and 
   assert.ok(ALLOWED_HIL_WORKFLOWS.includes("ad-hoc-agent.yml"));
   assert.ok(ALLOWED_HIL_WORKFLOWS.includes("on-ad-hoc-agent.yml"));
   assert.equal(isDispatchableWorkflowFile("ad-hoc-agent.yml"), true);
+  assert.equal(isDispatchableWorkflowFile("discovery.yml"), true);
+  assert.equal(isDispatchableWorkflowFile("dossier.yml"), false);
 
   let transportBody: Record<string, unknown> | undefined;
   const transportClient = createTransportHilMutationClient({

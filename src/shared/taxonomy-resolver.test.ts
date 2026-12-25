@@ -34,7 +34,14 @@ test("taxonomy-resolver classifies on-* consumer callers, new stages, and vocabu
   assert.equal(resolveLifecycleStage("", "on-pr-merge"), "merge");
   assert.equal(resolveLifecycleStage("", "implementation"), "work");
   assert.equal(resolveLifecycleStage("", "simplification"), "sweep");
-  assert.equal(resolveLifecycleStage("", "investigation"), "dossier");
+  assert.equal(resolveLifecycleStage("", "investigation"), "discovery");
+  assert.equal(resolveLifecycleStage("", "discovery"), "discovery");
+  assert.equal(resolveLifecycleStage("dossier", ""), "discovery");
+  assert.equal(resolveLifecycleStage("", "dossier"), "discovery");
+  assert.equal(
+    resolveWorkflowClassification({ stem: "dossier-issue.yml" })?.lifecycleStage,
+    "discovery",
+  );
 
   const customRegistry = buildOrgRegistrySnapshot({
     source: "remote",
@@ -57,7 +64,7 @@ test("taxonomy-resolver classifies on-* consumer callers, new stages, and vocabu
 test("without a live registry, every function in the synced vocabulary classifies by its stage", () => {
   const automationStages: Readonly<Record<string, readonly string[]>> = {
     intake: ["intake"],
-    work: ["work", "dossier", "unblock"],
+    work: ["work", "discovery", "unblock"],
     pr: ["pr-pipeline", "merge", "unblock"],
   };
   for (const [stage, functions] of Object.entries(DEFAULT_ORG_REGISTRY.vocabulary.functions)) {

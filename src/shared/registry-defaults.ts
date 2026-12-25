@@ -51,11 +51,11 @@ export const DEFAULT_ORG_REGISTRY: OrgRegistrySnapshot = buildOrgRegistrySnapsho
 });
 
 export type CoreLifecycleStageId =
-  "intake" | "dossier" | "work" | "pr-pipeline" | "unblock" | "merge" | "sweep";
+  "intake" | "discovery" | "work" | "pr-pipeline" | "unblock" | "merge" | "sweep";
 
 export const CORE_STAGE_SET: ReadonlySet<string> = new Set<CoreLifecycleStageId>([
   "intake",
-  "dossier",
+  "discovery",
   "work",
   "pr-pipeline",
   "unblock",
@@ -109,14 +109,15 @@ export const STAGE_EXACT_MAP: Readonly<Record<string, CoreLifecycleStageId>> = O
   "issue-triage": "intake",
   "triage-work-item": "intake",
   "work-triage": "intake",
-  dossier: "dossier",
-  explore: "dossier",
-  exploration: "dossier",
-  research: "dossier",
-  investigation: "dossier",
-  "triage-explore": "dossier",
-  "triage-research": "dossier",
-  "prototype-issue": "dossier",
+  discovery: "discovery",
+  dossier: "discovery",
+  explore: "discovery",
+  exploration: "discovery",
+  research: "discovery",
+  investigation: "discovery",
+  "triage-explore": "discovery",
+  "triage-research": "discovery",
+  "prototype-issue": "discovery",
   work: "work",
   implement: "work",
   implementation: "work",

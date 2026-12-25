@@ -13,7 +13,7 @@ import type {
 export { resolveAiWorkflowCategory } from "./ai-workflow-taxonomy.ts";
 
 export type AutomationLifecycleStageId =
-  "intake" | "dossier" | "work" | "pr-pipeline" | "unblock" | "merge" | "sweep";
+  "intake" | "discovery" | "work" | "pr-pipeline" | "unblock" | "merge" | "sweep";
 
 export interface AutomationLifecycleStageDef {
   readonly id: AutomationLifecycleStageId;
@@ -30,7 +30,7 @@ const RAW_LIFECYCLE_STAGES: readonly AutomationLifecycleStageDef[] = [
     order: 1,
   }),
   Object.freeze({
-    id: "dossier",
+    id: "discovery",
     workflowLane: "exploration",
     label: "Issue context",
     order: 2,
@@ -141,7 +141,7 @@ function buildFleetSignal(
   switch (stageId) {
     case "intake":
       return `${totalOpenReadyIssues} ready issues${coverage}`;
-    case "dossier":
+    case "discovery":
       return `${status.summary.repoCount} repos tracked${coverage}`;
     case "work":
       return maxWip > 0

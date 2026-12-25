@@ -45,7 +45,7 @@ const STAGE_WORKFLOW_RUNS = new Map([
         conclusion: "success",
         run_started_at: "2026-12-05T09:10:00Z",
         updated_at: "2026-12-05T09:11:00Z",
-        display_title: "Dossier #88",
+        display_title: "Discovery #88",
       },
     ],
   ],
@@ -119,7 +119,7 @@ function trackConcurrency(delayMs: number) {
   };
 }
 
-test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20 per repo) and covers dedicated intake/dossier runs with 404 resilience", async () => {
+test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20 per repo) and covers dedicated intake/discovery runs with 404 resilience", async () => {
   const sampleZip = buildTestZip([
     {
       name: "telemetry.jsonl",
@@ -178,7 +178,7 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
     hasAutomationConfig: true,
     configValid: true,
     configError: null,
-    enabledStages: ["intake", "dossier", "work", "code-review"],
+    enabledStages: ["intake", "discovery", "work", "code-review"],
     disabledStages: [],
     conwipEnabled: true,
     conwipLowWater: 2,
@@ -270,9 +270,9 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
     "dedicated triage-work-item.yml runs must populate intake stage",
   );
   assert.equal(
-    busyWorkflowRuns.filter((e) => e.stage === "dossier").length,
+    busyWorkflowRuns.filter((e) => e.stage === "discovery").length,
     1,
-    "dedicated explore.yml runs must populate dossier stage",
+    "dedicated explore.yml runs must populate discovery stage",
   );
   assert.ok(
     workflowStageCalls.some((u) =>
@@ -321,6 +321,6 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
   );
   assert.ok(
     client.getBudgetState().notModifiedHits >= hitsBeforeCycle2 + 3,
-    "cycle 2+ must get ETag 304 hits on artifacts and dedicated intake/dossier endpoints",
+    "cycle 2+ must get ETag 304 hits on artifacts and dedicated intake/discovery endpoints",
   );
 });

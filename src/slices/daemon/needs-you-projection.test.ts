@@ -70,7 +70,7 @@ function buildIssuesGraphqlResponse(): Response {
                 url: "https://github.com/acme/console/issues/77",
                 createdAt: "2026-12-23T09:00:00Z",
                 updatedAt: "2026-12-24T00:30:00Z",
-                body: 'Review PR #41\n<!-- automation-handoff:v1 checkpoint_id="cp-77" phase="release-gate" branch="dossier/issue-77" linked_pr=41 -->',
+                body: 'Review PR #41\n<!-- automation-handoff:v1 checkpoint_id="cp-77" phase="release-gate" branch="feat/issue-77" linked_pr=41 -->',
                 author: { __typename: "Bot", login: "github-actions[bot]" },
                 labels: {
                   nodes: [

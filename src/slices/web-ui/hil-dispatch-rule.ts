@@ -11,6 +11,7 @@ const DISPATCHABLE_NAMES: ReadonlySet<string> = new Set([
   "code-simplification",
   "command-label",
   "diff-partitioning",
+  "discovery",
   "exploration",
   "explore",
   "external-reviewers",
@@ -63,7 +64,7 @@ const DISPATCHABLE_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 const DISPATCHABLE_PREFIX_RE =
-  /^(?:automation\.checks\.|automerge(?:-|$)|checks-|dossier|intake-|investigation|pr-|work-)/u;
+  /^(?:automation\.checks\.|automerge(?:-|$)|checks-|discovery|intake-|investigation|pr-|work-)/u;
 const EVAL_OR_MAINTENANCE_WORD_RE =
   /(?:^|[-_])(?:ablation|audit-workflows|benchmark|bump|check-links|dependabot|docs-sync|evals?|housekeeping|hygiene|janitor|mutation|release|repin|scan-architecture|telemetry|tidy-code)(?:$|[-_])/u;
 
