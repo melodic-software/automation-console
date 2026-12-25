@@ -18,6 +18,10 @@
       "zizmor"
     ],
     "affectedTestCommand": "npm test && npm run typecheck",
+    "statefulVerification": {
+      "mode": "web",
+      "command": "node scripts/verify-stateful.ts"
+    },
     "runChecks": {
       "commentLintMaxFindings": 0
     },
