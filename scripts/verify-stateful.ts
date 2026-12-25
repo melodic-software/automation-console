@@ -79,18 +79,31 @@ function resolveChromiumBinary(): string | null {
   return null;
 }
 
-function hasCommand(name: string): boolean {
-  const probe = spawnSync("which", [name], { stdio: "ignore" });
-  return probe.status === 0;
+function resolveCommandPath(name: string): string | null {
+  const probe = spawnSync("which", [name], { encoding: "utf8" });
+  if (probe.status !== 0) return null;
+  const resolved = probe.stdout.trim();
+  return resolved.length > 0 ? resolved : null;
 }
 
-function delegateToContainer(evidenceDir: string): number {
+function delegateToContainer(dockerBin: string, evidenceDir: string): number {
   fs.mkdirSync(evidenceDir, { recursive: true });
+  const userArgs: string[] = [];
+  if (
+    typeof process.getuid === "function" &&
+    typeof process.getgid === "function" &&
+    process.getuid() !== 0
+  ) {
+    userArgs.push("--user", `${process.getuid()}:${process.getgid()}`);
+  }
   const args = [
     "run",
     "--rm",
     "--init",
     "--ipc=host",
+    ...userArgs,
+    "-e",
+    "HOME=/tmp",
     "-e",
     "STATEFUL_VERIFY_IN_CONTAINER=1",
     "-e",
@@ -107,7 +120,7 @@ function delegateToContainer(evidenceDir: string): number {
     "node",
     "/work/scripts/verify-stateful.ts",
   ];
-  const res = spawnSync("docker", args, { stdio: "inherit" });
+  const res = spawnSync(dockerBin, args, { stdio: "inherit" });
   return res.status ?? 1;
 }
 
@@ -202,6 +215,16 @@ class CdpSession {
   constructor(ws: WebSocket) {
     this.#ws = ws;
     ws.addEventListener("message", (event) => this.#handleMessage(String(event.data)));
+    ws.addEventListener("close", () => this.#rejectAllPending("CDP WebSocket closed unexpectedly"));
+    ws.addEventListener("error", () => this.#rejectAllPending("CDP WebSocket error"));
+  }
+
+  #rejectAllPending(reason: string): void {
+    const err = new Error(reason);
+    for (const entry of this.#pending.values()) {
+      entry.reject(err);
+    }
+    this.#pending.clear();
   }
 
   #handleMessage(raw: string): void {
@@ -480,7 +503,6 @@ async function checkFocusReview(
     readonly sheetVisible: boolean;
     readonly panelOverflow: number;
     readonly focusHiddenMain: boolean;
-    readonly restoredMain: boolean;
   }>(`(async () => {
     const sheet = document.getElementById("item-inspector-sheet");
     const sheetVisible = Boolean(sheet && !sheet.hidden);
@@ -488,14 +510,13 @@ async function checkFocusReview(
     const panelOverflow = body ? Math.max(0, body.scrollWidth - body.clientWidth) : 0;
     const expandBtn = document.querySelector("[data-toggle-focus-expand]");
     let focusHiddenMain = false;
-    let restoredMain = false;
     if (expandBtn instanceof HTMLElement) {
       expandBtn.click();
       await new Promise((r) => setTimeout(r, 150));
       const main = document.getElementById("main");
       focusHiddenMain = Boolean(main && getComputedStyle(main).display === "none");
     }
-    return { sheetVisible, panelOverflow, focusHiddenMain, restoredMain };
+    return { sheetVisible, panelOverflow, focusHiddenMain };
   })()`);
 
   await cdp.screenshot(path.join(evidenceDir, "focus-review-1440.png"));
@@ -512,7 +533,12 @@ async function checkFocusReview(
 
   checks.push({
     name: "focus-review-inspector",
-    ok: opened && expandedState.sheetVisible && expandedState.focusHiddenMain && restoredMain,
+    ok:
+      opened &&
+      expandedState.sheetVisible &&
+      expandedState.panelOverflow === 0 &&
+      expandedState.focusHiddenMain &&
+      restoredMain,
     detail: `opened=${opened} sheet=${expandedState.sheetVisible} panelOverflow=${expandedState.panelOverflow} focusHidden=${expandedState.focusHiddenMain} restored=${restoredMain}`,
   });
 }
@@ -630,10 +656,11 @@ async function walkNarrowViews(
 }
 
 function encodeWalkthroughMp4(framesDir: string, frameCount: number, evidenceDir: string): boolean {
-  if (frameCount === 0 || !hasCommand("ffmpeg")) return false;
+  const ffmpegBin = resolveCommandPath("ffmpeg");
+  if (frameCount === 0 || !ffmpegBin) return false;
   const outMp4 = path.join(evidenceDir, "walkthrough.mp4");
   const res = spawnSync(
-    "ffmpeg",
+    ffmpegBin,
     [
       "-nostdin",
       "-y",
@@ -771,15 +798,16 @@ async function main(): Promise<void> {
   fs.mkdirSync(evidenceDir, { recursive: true });
 
   const inContainer = process.env.STATEFUL_VERIFY_IN_CONTAINER === "1";
+  const dockerBin = inContainer ? null : resolveCommandPath("docker");
   const wantContainer =
     !inContainer &&
-    hasCommand("docker") &&
+    dockerBin !== null &&
     (process.env.STATEFUL_VERIFY_USE_CONTAINER === "1" ||
       process.env.GITHUB_ACTIONS === "true" ||
       resolveChromiumBinary() === null);
 
-  if (wantContainer) {
-    process.exitCode = delegateToContainer(evidenceDir);
+  if (wantContainer && dockerBin !== null) {
+    process.exitCode = delegateToContainer(dockerBin, evidenceDir);
     return;
   }
 
