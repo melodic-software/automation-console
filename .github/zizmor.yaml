@@ -1,8 +1,10 @@
 rules:
   dangerous-triggers:
     ignore:
-      # outside-limit: zizmor does not read guards; on-triage-explore verifies only On Issue Triage runs of main in this repo: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs
-      - on-triage-explore.yml:4
+      # outside-limit: zizmor does not read guards; on-pull-request-merge checks out no PR code and gates Dependabot by numeric id, same-repo head, and OIDC broker: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/reconcile-auto-merge/dependabot.mjs
+      - on-pull-request-merge.yml:4
+      # outside-limit: zizmor does not read guards; on-pull-request-merge verifies only On Pull Request Review runs of this repo: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs
+      - on-pull-request-merge.yml:6
       # outside-limit: zizmor does not read guards; on-work-admission verifies only PR Require Checks runs of main in this repo: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs
       - on-work-admission.yml:6
       # outside-limit: zizmor does not read guards; on-work-implement verifies only PR Require Checks runs of main in this repo: https://github.com/melodic-software/ci-workflows/blob/main/.github/actions/check-trusted-trigger/trusted-workflow-run.mjs

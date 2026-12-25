@@ -165,11 +165,11 @@
     },
     "explore": {
       "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write", "branch-push"]
+      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
     },
     "research": {
       "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write", "branch-push"]
+      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
     },
     "admit-work-items": {
       "enabled": true,
