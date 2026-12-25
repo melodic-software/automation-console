@@ -37,6 +37,7 @@ interface CdpMessage {
 
 interface LayoutMetrics {
   readonly theme: string;
+  readonly activeTab: string;
   readonly docOverflow: number;
   readonly clippedTables: readonly string[];
 }
@@ -480,6 +481,7 @@ async function measureLayout(cdp: CdpSession): Promise<LayoutMetrics> {
     }
     return {
       theme: document.documentElement.getAttribute("data-theme") ?? "",
+      activeTab: (document.querySelector('.tab-btn[aria-current="page"]')?.textContent ?? "").trim(),
       docOverflow,
       clippedTables,
     };
@@ -612,22 +614,30 @@ async function walkDesktopViews(
     detail: `theme=${inboxLight.theme} overflow=${inboxLight.docOverflow}`,
   });
 
-  for (const [label, query, shot] of [
-    ["desktop-sessions", "/?view=sessions&theme=dark", "sessions-1440.png"],
-    ["desktop-runs", "/?view=runs&theme=dark", "runs-1440.png"],
-    ["desktop-system-incidents", "/?view=system&theme=dark", "system-1440.png"],
-    ["desktop-system-fleet", "/?view=system&tab=fleet&theme=dark", ""],
-    ["desktop-system-spend", "/?view=system&tab=spend&theme=dark", ""],
-    ["desktop-system-delivery", "/?view=system&tab=delivery&theme=dark", ""],
-    ["desktop-system-worktrees", "/?view=system&tab=worktrees&theme=dark", ""],
+  for (const [label, query, shot, expectedTab] of [
+    ["desktop-sessions", "/?view=sessions&theme=dark", "sessions-1440.png", ""],
+    ["desktop-runs", "/?view=runs&theme=dark", "runs-1440.png", ""],
+    [
+      "desktop-system-incidents",
+      "/?view=system&tab=incidents&theme=dark",
+      "system-1440.png",
+      "Incidents",
+    ],
+    ["desktop-system-matrix", "/?view=system&tab=matrix&theme=dark", "", "Fleet & Levers"],
+    ["desktop-system-workflows", "/?view=system&tab=workflows&theme=dark", "", "Spend & Waste"],
+    ["desktop-system-targets", "/?view=system&tab=targets&theme=dark", "", "Delivery & Traces"],
+    ["desktop-system-worktrees", "/?view=system&tab=worktrees&theme=dark", "", "Worktrees & CCAR"],
   ] as const) {
     await cdp.navigate(`${baseUrl}${query}`);
     const metrics = await measureLayout(cdp);
     if (shot) await cdp.screenshot(path.join(evidenceDir, shot));
+    const tabOk = !expectedTab || metrics.activeTab === expectedTab;
     checks.push({
       name: label,
-      ok: metrics.docOverflow === 0,
-      detail: `overflow=${metrics.docOverflow}`,
+      ok: metrics.docOverflow === 0 && tabOk,
+      detail: expectedTab
+        ? `tab=${metrics.activeTab} overflow=${metrics.docOverflow}`
+        : `overflow=${metrics.docOverflow}`,
     });
   }
 }
