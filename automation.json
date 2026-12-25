@@ -226,6 +226,10 @@
         "branch-push",
         "pull-request-write"
       ]
+    },
+    "ad-hoc-agent": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "comment", "branch-push", "pull-request-write"]
     }
   },
   "telemetry": {
