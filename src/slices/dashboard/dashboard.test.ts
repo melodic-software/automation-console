@@ -93,7 +93,7 @@ function passingSpan(span: {
 function buildSampleTraces() {
   const specs = [
     { stage: "intake", lane: "work-triage", durSec: 2, status: "ok" },
-    { stage: "dossier", lane: "exploration", durSec: 4, status: "ok" },
+    { stage: "discovery", lane: "exploration", durSec: 4, status: "ok" },
     { stage: "work", lane: "work-implementation", durSec: 12, status: "ok" },
     {
       stage: "code-review",
@@ -133,7 +133,7 @@ function buildSampleTraces() {
 test("AUTOMATION_LIFECYCLE_STAGES derives all 7 active stages in canonical order from capability metadata", () => {
   assert.deepEqual(
     AUTOMATION_LIFECYCLE_STAGES.map((s) => s.id),
-    ["intake", "dossier", "work", "pr-pipeline", "unblock", "merge", "sweep"],
+    ["intake", "discovery", "work", "pr-pipeline", "unblock", "merge", "sweep"],
   );
   for (const stage of AUTOMATION_LIFECYCLE_STAGES) {
     assert.ok(
@@ -383,7 +383,7 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
         traceId: "2".repeat(32),
         spanId: "2".repeat(16),
         lane: "exploration",
-        stage: "dossier",
+        stage: "discovery",
         outcome: "cancellation",
         durationMs: 4_000,
         recordedAt: "2026-12-05T15:00:00Z",
@@ -436,17 +436,17 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
   const intake = stages.find((s) => s.id === "intake");
   assert.match(intake?.fleetSignal ?? "", /\(1\/1 repos\)/u);
   const work = stages.find((s) => s.id === "work");
-  const dossier = stages.find((s) => s.id === "dossier");
+  const discovery = stages.find((s) => s.id === "discovery");
   const sweep = stages.find((s) => s.id === "sweep");
 
   assert.equal(work?.successCount, 0);
   assert.equal(work?.failureCount, 1);
   assert.equal(work?.tone, "danger");
 
-  assert.equal(dossier?.successCount, 0);
-  assert.equal(dossier?.failureCount, 0);
-  assert.equal(dossier?.cancelledCount, 2);
-  assert.equal(dossier?.tone, "warn");
+  assert.equal(discovery?.successCount, 0);
+  assert.equal(discovery?.failureCount, 0);
+  assert.equal(discovery?.cancelledCount, 2);
+  assert.equal(discovery?.tone, "warn");
 
   assert.equal(sweep?.successCount, 0);
   assert.equal(sweep?.failureCount, 0);
@@ -464,7 +464,7 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
         traceId: "5".repeat(32),
         spanId: "5".repeat(16),
         lane: "exploration",
-        stage: "dossier",
+        stage: "discovery",
         outcome: "cancelled",
         durationMs: 1_500,
         recordedAt: "2026-12-05T15:00:00Z",

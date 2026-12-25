@@ -143,7 +143,13 @@ export function resolveSpendCategory(
 function resolveStageByPrefix(stripped: string): CoreLifecycleStageId | null {
   if (AUTOMERGE_PREFIX_RE.test(stripped)) return "merge";
   if (stripped.startsWith("intake-")) return "intake";
-  if (stripped.startsWith("dossier") || stripped.startsWith("investigation")) return "dossier";
+  if (
+    stripped.startsWith("discovery") ||
+    stripped.startsWith("dossier") ||
+    stripped.startsWith("investigation")
+  ) {
+    return "discovery";
+  }
   if (stripped.startsWith("work-") && stripped !== "work-admission" && stripped !== "work-triage") {
     return "work";
   }

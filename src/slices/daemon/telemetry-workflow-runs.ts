@@ -32,8 +32,8 @@ const GENERAL_RUNS_PER_PAGE = 100;
 
 const DEDICATED_STAGE_TUPLES = Object.freeze([
   ["intake", "work-triage", "triage-work-item"],
-  ["dossier", "exploration", "explore"],
-  ["dossier", "research", "research"],
+  ["discovery", "exploration", "explore"],
+  ["discovery", "research", "research"],
 ] as const);
 
 export interface CollectRepoWorkflowRunsParams {
@@ -99,7 +99,7 @@ function shouldPollDiscoveredWorkflow(
 ): boolean {
   if (wf.state !== "active" || completedStems.has(wf.stem)) return false;
   const cls = classifyWorkflowStem(wf.stem, registry);
-  if (cls?.lifecycleStage !== "intake" && cls?.lifecycleStage !== "dossier") return false;
+  if (cls?.lifecycleStage !== "intake" && cls?.lifecycleStage !== "discovery") return false;
   const stageSwitch = readStageSwitch(
     [cls.lifecycleStage, cls.rawStage, cls.capability, wf.stem],
     convention,
