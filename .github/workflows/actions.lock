@@ -7,7 +7,6 @@ workflows:
         - 'actions/checkout@v7'
         - 'actions/setup-node@v7'
     '.github/workflows/maintenance-scan-codeql.yml': []
-    '.github/workflows/on-ad-hoc-agent.yml': []
     '.github/workflows/on-command-label.yml': []
     '.github/workflows/on-issue-triage.yml': []
     '.github/workflows/on-pull-request-merge.yml': []
@@ -23,7 +22,6 @@ workflows:
         - 'actions/checkout@v7'
         - 'actions/setup-node@v7'
         - 'melodic-software/ci-workflows@main'
-    '.github/workflows/pr-verify-stateful.yml': []
 dependencies:
     'actions/checkout@v7':
         ref: 'v7'
