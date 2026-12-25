@@ -206,6 +206,20 @@ test("createGitHubInstanceTransport sends X-GitHub-Api-Version, supports per-cal
   );
 });
 
+test("postGraphql redacts the token of the requested owner from a GraphQL error and keeps the rest", async () => {
+  const transport = createGitHubInstanceTransport({
+    credentials: createCredentialRouter({
+      defaultToken: { token: "default-value-1", source: "explicit" },
+      tokensByOwner: { acme: "owner-value-2" },
+    }),
+    fetchImpl: async () =>
+      Response.json({ errors: [{ message: "Field 'x' rejected owner-value-2" }, {}] }),
+  });
+  await assert.rejects(transport.postGraphql("query { x }", {}, { owner: "acme" }), {
+    message: "GitHub GraphQL error: Field 'x' rejected [REDACTED]; unknown",
+  });
+});
+
 test("requestJson names the route and never quotes a response body that is not JSON", async () => {
   const transport = createGitHubInstanceTransport({
     credentials: createCredentialRouter({ defaultToken: { token: "tok", source: "explicit" } }),

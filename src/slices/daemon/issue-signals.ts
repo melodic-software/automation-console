@@ -22,8 +22,7 @@ interface CachedIssueSignals {
   readonly unattendedMergeDemotions: readonly UnattendedMergeDemotion[];
   readonly workStatusIssues: readonly WorkStatusIssueSignal[];
   readonly gaps: readonly CoverageGap[];
-  readonly statusField: string;
-  readonly supportsIssueFields: boolean;
+  readonly settingsKey: string;
   cyclesSinceRefresh: number;
 }
 
@@ -36,6 +35,17 @@ function getIssueCache(client: GitHubEtagClient): Map<string, CachedIssueSignals
     issueSignalsCacheByClient.set(client, map);
   }
   return map;
+}
+
+function buildSettingsKey(
+  statusField: string,
+  supportsIssueFields: boolean,
+  { trustedActors, humanGateTokens = [] }: FetchOpenIssueSignalsOptions,
+): string {
+  const actors = [trustedActors?.bots, trustedActors?.humans].map(
+    (logins) => logins && [...logins].sort((a, b) => a.localeCompare(b)),
+  );
+  return JSON.stringify([statusField, supportsIssueFields, humanGateTokens, actors]);
 }
 
 const GRAPHQL_OPEN_READY_ISSUES_QUERY = `
@@ -187,15 +197,14 @@ interface ReuseCachedIssuesInput {
   readonly owner: string;
   readonly repo: string;
   readonly cached: CachedIssueSignals | undefined;
-  readonly statusField: string;
-  readonly supportsIssueFields: boolean;
+  readonly settingsKey: string;
   readonly gaps: CoverageGap[];
 }
 
 async function tryReuseCachedIssues(
   input: ReuseCachedIssuesInput,
 ): Promise<OpenIssueSignalsResult | null> {
-  const { client, owner, repo, cached, statusField, supportsIssueFields, gaps } = input;
+  const { client, owner, repo, cached, settingsKey, gaps } = input;
   try {
     const probe = await client.getJson<null>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=all&sort=updated&direction=desc&per_page=1`,
@@ -203,8 +212,7 @@ async function tryReuseCachedIssues(
     );
     if (
       probe.fromCache &&
-      cached?.statusField === statusField &&
-      cached.supportsIssueFields === supportsIssueFields &&
+      cached?.settingsKey === settingsKey &&
       cached.cyclesSinceRefresh < MAX_CYCLES_REUSING_ISSUE_SIGNALS
     ) {
       cached.cyclesSinceRefresh += 1;
@@ -294,17 +302,10 @@ const EMPTY_ISSUE_SIGNALS: OpenIssueSignalsResult = Object.freeze({
 
 function reuseCachedOnReserve(
   cached: CachedIssueSignals | undefined,
-  statusField: string,
-  supportsIssueFields: boolean,
+  settingsKey: string,
   gaps: CoverageGap[],
 ): OpenIssueSignalsResult | null {
-  if (
-    !cached ||
-    cached.statusField !== statusField ||
-    cached.supportsIssueFields !== supportsIssueFields
-  ) {
-    return null;
-  }
+  if (cached?.settingsKey !== settingsKey) return null;
   cached.cyclesSinceRefresh = MAX_CYCLES_REUSING_ISSUE_SIGNALS;
   gaps.push(...cached.gaps, {
     source: "Issues",
@@ -332,6 +333,7 @@ export async function fetchOpenIssueSignals(
     return EMPTY_ISSUE_SIGNALS;
   }
   const repoKey = `${owner}/${repo}`;
+  const settingsKey = buildSettingsKey(statusField, supportsIssueFields, opts);
   const cache = getIssueCache(client);
   const cached = cache.get(repoKey);
   const reused = await tryReuseCachedIssues({
@@ -339,8 +341,7 @@ export async function fetchOpenIssueSignals(
     owner,
     repo,
     cached,
-    statusField,
-    supportsIssueFields,
+    settingsKey,
     gaps,
   });
   if (reused) return reused;
@@ -364,7 +365,7 @@ export async function fetchOpenIssueSignals(
     opts.onWarning,
   );
   if (deferredForReserve) {
-    const carried = reuseCachedOnReserve(cached, statusField, supportsIssueFields, gaps);
+    const carried = reuseCachedOnReserve(cached, settingsKey, gaps);
     if (carried) return carried;
     gaps.push({ source: "Issues", reason: "Deferred for GitHub API budget reserve" });
     return EMPTY_ISSUE_SIGNALS;
@@ -384,8 +385,7 @@ export async function fetchOpenIssueSignals(
       unattendedMergeDemotions: frozenDemotions,
       workStatusIssues: frozenIssues,
       gaps: Object.freeze(issueGaps),
-      statusField,
-      supportsIssueFields,
+      settingsKey,
       cyclesSinceRefresh: 0,
     });
   }

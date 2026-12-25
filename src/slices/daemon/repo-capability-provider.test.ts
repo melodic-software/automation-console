@@ -212,6 +212,35 @@ test("fetchOpenIssueSignals reads the issues again when the status field or fiel
   assert.equal(queries, 4, "changed field support reads the issues again");
 });
 
+test("fetchOpenIssueSignals reads the issues again when the trusted actors change and the probe is unchanged", async () => {
+  let queries = 0;
+  const node = {
+    number: 9,
+    body: `<!-- post-merge-failure sha=${"a".repeat(40)} signal=ci -->`,
+    author: { __typename: "User", login: "maintainer" },
+  };
+  const client = {
+    hasToken: true,
+    getJson: async () => ({ data: null, fromCache: true, status: 304 }),
+    postGraphql: async () => {
+      queries += 1;
+      return { repository: { issues: { pageInfo: { hasNextPage: false }, nodes: [node] } } };
+    },
+  };
+  const demotions = async (...humans: string[]) => {
+    const trustedActors = { bots: new Set<string>(), humans: new Set(humans) };
+    const opts = { ownerType: "User" as const, trustedActors };
+    const signals = await fetchOpenIssueSignals(client as never, "acme", "app", [], opts);
+    return signals.unattendedMergeDemotions.length;
+  };
+
+  assert.equal(await demotions("maintainer", "octocat"), 1);
+  assert.equal(await demotions("octocat", "maintainer"), 1);
+  assert.equal(queries, 1, "the same actors in another order reuse the cached signals");
+  assert.equal(await demotions("octocat"), 0);
+  assert.equal(queries, 2, "changed actors read the issues again");
+});
+
 const BASE_CAPS = {
   repository: "acme/app",
   visibility: "public" as const,
