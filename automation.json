@@ -129,8 +129,8 @@
       }
     },
     "spec-verify": {
-      "enabled": false,
-      "mode": "off"
+      "enabled": true,
+      "mode": "advisory"
     },
     "pull-request-unblocking": {
       "enabled": true
