@@ -13,6 +13,7 @@ import {
 } from "../../shared/hil-hints.ts";
 import { type DashboardSnapshot, startDashboardServer } from "./dashboard-server.ts";
 import { createTransportHilMutationClient } from "./hil-github-client.ts";
+import { fetchGitHubEntityViaGh } from "./terminal/github-entity-fetch.ts";
 import { extractFallbackPreviewUrls } from "./terminal/github-preview-fallback.ts";
 import { parseAutomationPreviewMarkers } from "./terminal/github-preview-markers.ts";
 
@@ -166,6 +167,215 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
     performance.now() - t0 < 150,
     "repeated scheme payloads must scan linearly in one pass",
   );
+
+  assert.deepEqual(
+    extractFallbackPreviewUrls(
+      {
+        body: "İ https://unicode-ok.demo.pages.dev and http://127.0.0.1/no-port and http://127.0.0.1:4173/ok",
+        author: { login: "outsider" },
+        authorAssociation: "NONE",
+      },
+      [],
+    ),
+    {
+      hosted: "https://unicode-ok.demo.pages.dev/",
+      hostedTrusted: false,
+      local: "http://127.0.0.1:4173/ok",
+      localTrusted: false,
+    },
+  );
+});
+
+test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs and client syncPrivacyBadge warns on untrusted links", async () => {
+  const entity = await fetchGitHubEntityViaGh("pull_request", "acme/demo", 301, async (_, args) => {
+    if (args[0] === "api" && args[1] === "graphql") {
+      return {
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                body: "Stale body preview: https://stale-body.demo.pages.dev",
+                author: { __typename: "User", login: "maintainer" },
+                authorAssociation: "MEMBER",
+                comments: {
+                  nodes: [
+                    {
+                      author: { __typename: "Bot", login: "github-actions" },
+                      authorAssociation: "NONE",
+                      createdAt: "2026-12-26T02:00:00Z",
+                      body: "Bot preview: https://bot-live.demo.pages.dev",
+                    },
+                    {
+                      author: { __typename: "User", login: "outsider" },
+                      authorAssociation: "NONE",
+                      createdAt: "2026-12-26T03:00:00Z",
+                      body: "Spoofed: https://outsider.demo.pages.dev and http://127.0.0.1:9999/x",
+                    },
+                  ],
+                },
+                reviews: { nodes: [] },
+              },
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    return {
+      stdout: JSON.stringify({
+        number: 301,
+        title: "Unmarked fallback trust",
+        state: "OPEN",
+        url: "https://github.com/acme/demo/pull/301",
+        body: "Stale body preview: https://stale-body.demo.pages.dev",
+        labels: [],
+        comments: [
+          {
+            author: { login: "github-actions" },
+            authorAssociation: "NONE",
+            createdAt: "2026-12-26T02:00:00Z",
+            body: "Bot preview: https://bot-live.demo.pages.dev",
+          },
+          {
+            author: { login: "outsider" },
+            authorAssociation: "NONE",
+            createdAt: "2026-12-26T03:00:00Z",
+            body: "Spoofed: https://outsider.demo.pages.dev and http://127.0.0.1:9999/x",
+          },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+
+  assert.deepEqual(entity.previewUrls, {
+    hosted: "https://bot-live.demo.pages.dev/",
+    hostedTrusted: true,
+    local: "http://127.0.0.1:9999/x",
+    localTrusted: false,
+  });
+
+  const previewClient = (await import(
+    new URL("./client/prototype-preview-live.js", import.meta.url).href
+  )) as {
+    detectPreviewState: (e: unknown) => {
+      trustedSlots: Record<"local" | "tunnel" | "hosted", boolean>;
+    };
+    syncPrivacyBadge: (
+      badge: { textContent: string; className: string },
+      spec: { privacy: string; tone: string },
+      modeKey: "local" | "tunnel" | "hosted",
+      hasUrl: boolean,
+      trustedSlots: Record<"local" | "tunnel" | "hosted", boolean>,
+    ) => void;
+  };
+
+  const state = previewClient.detectPreviewState(entity);
+  assert.deepEqual(state.trustedSlots, { local: false, tunnel: false, hosted: true });
+
+  const overridden = previewClient.detectPreviewState({
+    previewUrls: { hosted: "https://outsider.demo.pages.dev/", hostedTrusted: false },
+    previews: [
+      {
+        provider: "cloudflare-workers-assets",
+        url: "https://trusted.sub.workers.dev/",
+        sha: "abcdef1",
+        mode: "hosted",
+        trusted: true,
+      },
+    ],
+  });
+  assert.equal(overridden.trustedSlots.hosted, true);
+
+  const badge = { textContent: "", className: "" };
+  const hostedSpec = { privacy: "Access-gated", tone: "info" };
+  previewClient.syncPrivacyBadge(badge, hostedSpec, "hosted", true, {
+    local: false,
+    tunnel: false,
+    hosted: false,
+  });
+  assert.match(badge.textContent, /Unverified external link/u);
+  assert.equal(badge.className, "badge badge-warn");
+
+  previewClient.syncPrivacyBadge(badge, hostedSpec, "hosted", true, state.trustedSlots);
+  assert.equal(badge.textContent, "Access-gated");
+  assert.equal(badge.className, "badge badge-info");
+
+  previewClient.syncPrivacyBadge(
+    badge,
+    { privacy: "Localhost only", tone: "ok" },
+    "local",
+    true,
+    state.trustedSlots,
+  );
+  assert.match(badge.textContent, /Unverified external link/u);
+  assert.equal(badge.className, "badge badge-warn");
+
+  previewClient.syncPrivacyBadge(badge, hostedSpec, "hosted", false, {
+    local: false,
+    tunnel: false,
+    hosted: false,
+  });
+  assert.equal(badge.textContent, "Access-gated");
+  assert.equal(badge.className, "badge badge-info");
+
+  const outsideGraphqlWindow = await fetchGitHubEntityViaGh(
+    "pull_request",
+    "acme/demo",
+    302,
+    async (_, args) => {
+      if (args[0] === "api" && args[1] === "graphql") {
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: {
+                pullRequest: {
+                  body: "",
+                  author: { __typename: "User", login: "maintainer" },
+                  authorAssociation: "MEMBER",
+                  comments: {
+                    nodes: [
+                      {
+                        author: { __typename: "User", login: "reviewer" },
+                        authorAssociation: "MEMBER",
+                        createdAt: "2026-12-26T05:00:00Z",
+                        body: "Recent comment without preview link",
+                      },
+                    ],
+                  },
+                  reviews: { nodes: [] },
+                },
+              },
+            },
+          }),
+          stderr: "",
+        };
+      }
+      return {
+        stdout: JSON.stringify({
+          number: 302,
+          title: "Busy PR with older preview outside last-100 GraphQL window",
+          state: "OPEN",
+          url: "https://github.com/acme/demo/pull/302",
+          body: "",
+          labels: [],
+          comments: [
+            {
+              author: { login: "github-actions" },
+              authorAssociation: "NONE",
+              createdAt: "2026-12-26T01:00:00Z",
+              body: "Older preview: https://older-comment.demo.pages.dev",
+            },
+          ],
+        }),
+        stderr: "",
+      };
+    },
+  );
+  assert.deepEqual(outsideGraphqlWindow.previewUrls, {
+    hosted: "https://older-comment.demo.pages.dev/",
+    hostedTrusted: false,
+  });
 });
 
 test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + snapshot.updated, and return --hil-org hints on 403", async () => {

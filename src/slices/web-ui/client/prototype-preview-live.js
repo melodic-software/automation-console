@@ -27,7 +27,9 @@ function sanitizeLocalLoopbackUrl(rawUrl) {
   } catch {
     return "";
   }
-  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1") return "";
+  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" || parsed.port === "") {
+    return "";
+  }
   if (parsed.username !== "" || parsed.password !== "") return "";
   return parsed.toString();
 }
@@ -91,7 +93,7 @@ export function detectPreviewState(entity) {
   };
   /** @type {Record<"local" | "tunnel" | "hosted", boolean>} */
   const trustedSlots = {
-    local: Boolean(slots.local),
+    local: Boolean(rawFallback.localTrusted),
     tunnel: Boolean(rawFallback.tunnelTrusted),
     hosted: Boolean(rawFallback.hostedTrusted),
   };
@@ -176,9 +178,9 @@ export function buildPreviewFeedbackBody(note, currentUrl, activeMode, livePrevi
  */
 export function syncPrivacyBadge(badge, spec, modeKey, hasUrl, trustedSlots) {
   if (!spec) return;
-  const untrustedRemote = hasUrl && modeKey !== "local" && !trustedSlots?.[modeKey];
-  badge.textContent = untrustedRemote
+  const untrustedLink = hasUrl && !trustedSlots?.[modeKey];
+  badge.textContent = untrustedLink
     ? "Unverified external link · confirm host before opening"
     : spec.privacy;
-  badge.className = untrustedRemote ? "badge badge-warn" : `badge badge-${spec.tone}`;
+  badge.className = untrustedLink ? "badge badge-warn" : `badge badge-${spec.tone}`;
 }

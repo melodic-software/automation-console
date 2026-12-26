@@ -15,6 +15,7 @@ export interface GitHubPreviewUrls {
   readonly tunnel?: string | undefined;
   readonly tunnelTrusted?: boolean | undefined;
   readonly local?: string | undefined;
+  readonly localTrusted?: boolean | undefined;
 }
 
 const MAX_ENTITY_SCAN_CHARS = 131_072;
@@ -32,6 +33,7 @@ interface FallbackSlots {
   tunnel: string;
   tunnelTrusted: boolean;
   local: string;
+  localTrusted: boolean;
 }
 
 function validateLocalPreviewUrl(rawUrl: string): string | null {
@@ -41,14 +43,16 @@ function validateLocalPreviewUrl(rawUrl: string): string | null {
   } catch {
     return null;
   }
-  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1") return null;
+  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" || parsed.port === "") {
+    return null;
+  }
   if (parsed.username !== "" || parsed.password !== "") return null;
   return parsed.toString();
 }
 
-function resolveSchemeStart(lower: string, sepIdx: number): number {
-  if (sepIdx >= 5 && lower.slice(sepIdx - 5, sepIdx) === "https") return sepIdx - 5;
-  if (sepIdx >= 4 && lower.slice(sepIdx - 4, sepIdx) === "http") return sepIdx - 4;
+function resolveSchemeStart(text: string, sepIdx: number): number {
+  if (sepIdx >= 5 && text.slice(sepIdx - 5, sepIdx).toLowerCase() === "https") return sepIdx - 5;
+  if (sepIdx >= 4 && text.slice(sepIdx - 4, sepIdx).toLowerCase() === "http") return sepIdx - 4;
   return -1;
 }
 
@@ -75,7 +79,10 @@ function applyFallbackCandidate(candidate: string, trusted: boolean, slots: Fall
   }
   if (!slots.local) {
     const safeLocal = validateLocalPreviewUrl(candidate);
-    if (safeLocal) slots.local = safeLocal;
+    if (safeLocal) {
+      slots.local = safeLocal;
+      slots.localTrusted = trusted;
+    }
   }
 }
 
@@ -84,12 +91,11 @@ function allSlotsFilled(slots: FallbackSlots): boolean {
 }
 
 function scanTextLinear(text: string, trusted: boolean, slots: FallbackSlots): void {
-  const lower = text.toLowerCase();
   let pos = 0;
   while (pos < text.length && !allSlotsFilled(slots)) {
-    const sepIdx = lower.indexOf("://", pos);
+    const sepIdx = text.indexOf("://", pos);
     if (sepIdx < 0) break;
-    const start = resolveSchemeStart(lower, sepIdx);
+    const start = resolveSchemeStart(text, sepIdx);
     if (start < pos) {
       pos = sepIdx + 3;
       continue;
@@ -168,6 +174,11 @@ function buildRankedFallbackTexts(
     : [...trustedComments, ...untrustedComments];
 }
 
+/** Quick check whether raw entity body, comments, or reviews contain any allowlisted fallback URL. */
+export function hasRawFallbackPreviewUrl(raw: Record<string, unknown>): boolean {
+  return extractFallbackPreviewUrls(raw, []) !== undefined;
+}
+
 /** Extract allowlisted fallback preview URLs linearly with trust ranking and total entity scan cap. */
 export function extractFallbackPreviewUrls(
   raw: Record<string, unknown>,
@@ -179,6 +190,7 @@ export function extractFallbackPreviewUrls(
     tunnel: "",
     tunnelTrusted: false,
     local: "",
+    localTrusted: false,
   };
   let remaining = MAX_ENTITY_SCAN_CHARS;
   for (const item of buildRankedFallbackTexts(raw, fallbackActivity)) {
@@ -191,6 +203,6 @@ export function extractFallbackPreviewUrls(
   return Object.freeze({
     ...(slots.hosted ? { hosted: slots.hosted, hostedTrusted: slots.hostedTrusted } : {}),
     ...(slots.tunnel ? { tunnel: slots.tunnel, tunnelTrusted: slots.tunnelTrusted } : {}),
-    ...(slots.local ? { local: slots.local } : {}),
+    ...(slots.local ? { local: slots.local, localTrusted: slots.localTrusted } : {}),
   });
 }
