@@ -3,6 +3,7 @@ import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
 import type { EntityActivityItem } from "./hil-issue-actions.ts";
 
 const GH_SUB_ISSUES_TIMEOUT_MS = 15_000;
+const MAX_SUB_ISSUES_PAGES = 5;
 
 /** Normalized child sub-issue linked to a parent issue via GitHub Sub-Issues GraphQL. */
 export interface GitHubSubIssueItem {
@@ -14,10 +15,10 @@ export interface GitHubSubIssueItem {
 }
 
 const GRAPHQL_SUB_ISSUES_QUERY = `
-query ListSubIssues($owner: String!, $repo: String!, $number: Int!) {
+query ListSubIssues($owner: String!, $repo: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $repo) {
     issue(number: $number) {
-      subIssues(first: 50) {
+      subIssues(first: 100, after: $after) {
         nodes {
           number
           title
@@ -25,10 +26,20 @@ query ListSubIssues($owner: String!, $repo: String!, $number: Int!) {
           url
           repository { nameWithOwner }
         }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
       }
     }
   }
 }`;
+
+interface SubIssuesPage {
+  readonly nodes: readonly unknown[];
+  readonly hasNextPage: boolean;
+  readonly endCursor: string | null;
+}
 
 function toSubIssueItem(node: unknown, fallbackRepo: string): GitHubSubIssueItem | null {
   if (!isPlainObject(node) || typeof node.number !== "number") return null;
@@ -46,13 +57,54 @@ function toSubIssueItem(node: unknown, fallbackRepo: string): GitHubSubIssueItem
   });
 }
 
-function extractSubIssueNodes(parsed: unknown): readonly unknown[] {
-  if (!isPlainObject(parsed)) return [];
+function extractSubIssuesPage(parsed: unknown): SubIssuesPage {
+  const empty: SubIssuesPage = { nodes: [], hasNextPage: false, endCursor: null };
+  if (!isPlainObject(parsed)) return empty;
   const data = isPlainObject(parsed.data) ? parsed.data : null;
   const repoNode = data && isPlainObject(data.repository) ? data.repository : null;
   const issueNode = repoNode && isPlainObject(repoNode.issue) ? repoNode.issue : null;
   const subNode = issueNode && isPlainObject(issueNode.subIssues) ? issueNode.subIssues : null;
-  return subNode && Array.isArray(subNode.nodes) ? subNode.nodes : [];
+  if (!subNode) return empty;
+  const pageInfo = isPlainObject(subNode.pageInfo) ? subNode.pageInfo : null;
+  const endCursor =
+    typeof pageInfo?.endCursor === "string" && pageInfo.endCursor.length > 0
+      ? pageInfo.endCursor
+      : null;
+  const hasNext =
+    typeof pageInfo?.hasNextPage === "boolean" && pageInfo.hasNextPage && endCursor !== null;
+  return {
+    nodes: Array.isArray(subNode.nodes) ? subNode.nodes : [],
+    hasNextPage: hasNext,
+    endCursor,
+  };
+}
+
+async function fetchSubIssuesPage(params: {
+  readonly owner: string;
+  readonly repo: string;
+  readonly issueNumber: number;
+  readonly after: string | null;
+  readonly execImpl: HilExecFileImpl;
+}): Promise<SubIssuesPage | null> {
+  const args = [
+    "api",
+    "graphql",
+    "-f",
+    `query=${GRAPHQL_SUB_ISSUES_QUERY}`,
+    "-f",
+    `owner=${params.owner}`,
+    "-f",
+    `repo=${params.repo}`,
+    "-F",
+    `number=${params.issueNumber}`,
+  ];
+  if (params.after !== null) args.push("-f", `after=${params.after}`);
+  const res = await params.execImpl("gh", args, {
+    shell: false,
+    timeout: GH_SUB_ISSUES_TIMEOUT_MS,
+  });
+  const parsed = tryParseJson(res?.stdout ?? "{}");
+  return parsed.ok ? extractSubIssuesPage(parsed.value) : null;
 }
 
 export function extractEntityOptionals(
@@ -77,7 +129,7 @@ export function extractEntityOptionals(
   };
 }
 
-/** Fail-soft fetch of GitHub Sub-Issues for an issue via GraphQL (`shell: false`). */
+/** Fail-soft paginated fetch of GitHub Sub-Issues for an issue via GraphQL (`shell: false`). */
 export async function fetchGitHubSubIssuesViaGh(
   repository: string,
   issueNumber: number,
@@ -87,32 +139,21 @@ export async function fetchGitHubSubIssuesViaGh(
   if (!owner || !repo || !Number.isSafeInteger(issueNumber) || issueNumber <= 0) {
     return Object.freeze([]);
   }
+  const out: GitHubSubIssueItem[] = [];
+  let after: string | null = null;
   try {
-    const res = await execImpl(
-      "gh",
-      [
-        "api",
-        "graphql",
-        "-f",
-        `query=${GRAPHQL_SUB_ISSUES_QUERY}`,
-        "-f",
-        `owner=${owner}`,
-        "-f",
-        `repo=${repo}`,
-        "-F",
-        `number=${issueNumber}`,
-      ],
-      { shell: false, timeout: GH_SUB_ISSUES_TIMEOUT_MS },
-    );
-    const parsed = tryParseJson(res?.stdout ?? "{}");
-    if (!parsed.ok) return Object.freeze([]);
-    const out: GitHubSubIssueItem[] = [];
-    for (const node of extractSubIssueNodes(parsed.value)) {
-      const item = toSubIssueItem(node, repository);
-      if (item) out.push(item);
+    for (let page = 0; page < MAX_SUB_ISSUES_PAGES; page += 1) {
+      const result = await fetchSubIssuesPage({ owner, repo, issueNumber, after, execImpl });
+      if (!result) break;
+      for (const node of result.nodes) {
+        const item = toSubIssueItem(node, repository);
+        if (item) out.push(item);
+      }
+      if (!result.hasNextPage || !result.endCursor) break;
+      after = result.endCursor;
     }
     return Object.freeze(out);
   } catch {
-    return Object.freeze([]);
+    return Object.freeze(out);
   }
 }
