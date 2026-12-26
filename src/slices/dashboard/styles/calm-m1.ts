@@ -179,6 +179,7 @@ export const CALM_M1_CSS = `@layer components {
   .proto-preview-panel {
     border: var(--border-w) solid var(--edge); border-radius: var(--radius-md);
     background: var(--surface); padding: var(--space-3); display: grid; gap: var(--space-3);
+    container-type: inline-size;
   }
   .proto-live-card {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap;
@@ -191,7 +192,7 @@ export const CALM_M1_CSS = `@layer components {
     border: var(--border-w) solid var(--border); font-family: var(--font-mono); font-size: var(--text-xs);
     overflow-wrap: anywhere;
   }
-  .proto-workspace { display: grid; gap: var(--space-3); container-type: inline-size; }
+  .proto-workspace { display: grid; gap: var(--space-3); }
   @container (min-width: 44rem) {
     .proto-workspace[data-layout="split"] { grid-template-columns: minmax(0, 1.45fr) minmax(16rem, 1fr); align-items: start; }
   }
