@@ -8,7 +8,7 @@ import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import type { DiscloseLimitsConfig, RunSummary } from "./console-types.ts";
 import type { DashboardSnapshot } from "./render-cache.ts";
 
-const SYNTHETIC_CYCLE_RUN_RE = /^cycle-(?:error-|\d+-)/u;
+const SYNTHETIC_CYCLE_RUN_RE = /^(?:cycle-(?:error-|\d+-)|event-source-)/u;
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 const RUN_URL_ID_RE = /\/actions\/runs\/(\d+)/u;
 

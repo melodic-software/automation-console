@@ -360,7 +360,7 @@ export function createSseEventHub(options: SseHubOptions = {}): SseEventHub {
     handleRequest,
     publishEvent: (
       event: Record<string, unknown> | LifecycleEvent,
-      opts?: { readonly eventName?: string; readonly id?: string },
+      opts?: { readonly eventName?: string; readonly id?: string; readonly persist?: boolean },
     ) => recordEnvelope(event, opts, true),
     publishSnapshotUpdated: (observedAt: string, cycleCount?: number) =>
       recordEnvelope(

@@ -11,11 +11,11 @@ function makeSnapshot(): DashboardSnapshot {
       repositories: [],
       summary: { repoCount: 0, totalPrs: 0, totalIssues: 0, totalRuns: 0 },
     },
-    bottlenecks: { items: [], summary: { total: 0 } },
+    bottlenecks: { bottlenecks: [], summary: { total: 0 } },
     traces: { traces: [] },
     worktrees: null,
     budget: { totalRequests: 0, conditionalHits: 0, limit: 5000, remaining: 5000 },
-    history: { snapshots: [] },
+    history: [],
     repoConventions: [],
     collector: { cycleCount: 1 },
   } as unknown as DashboardSnapshot;
@@ -100,6 +100,33 @@ test("POST /api/events/trigger enforces loopback CSRF/Origin, JSON content-type,
     assert.equal(received.length, 1);
     assert.equal(received[0]?.repository, "acme/console");
     assert.equal(received[0]?.type, "com.github.pull_request.review.submitted.v1");
+
+    server.publishEvent(
+      {
+        schemaVersion: 1,
+        eventId: "ext-1",
+        eventType: "stage.progressed",
+        timestamp: "2026-12-26T23:45:00Z",
+        repository: "acme/console",
+        stage: "event-source",
+        status: "running",
+        runRef: {
+          id: "event-source-1",
+          url: "https://github.com/acme/console",
+          runner: "github-actions",
+          attempt: 1,
+        },
+        deepLinks: [],
+      },
+      { eventName: "event-source.received", persist: false },
+    );
+    const runsRes = await fetch(`${server.url}/api/runs`);
+    assert.equal(runsRes.status, 200);
+    const runsJson = (await runsRes.json()) as { runs: readonly { runId: string }[] };
+    assert.equal(
+      runsJson.runs.some((r) => r.runId.startsWith("event-source-")),
+      false,
+    );
   } finally {
     await server.close();
   }

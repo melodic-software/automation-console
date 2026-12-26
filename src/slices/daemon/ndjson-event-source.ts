@@ -8,7 +8,7 @@ import {
   type IncomingDaemonEvent,
   parseIncomingEventLine,
 } from "./event-source-port.ts";
-import { parseTokenCommand } from "./token-provider.ts";
+import { parseTokenCommand, scrubToken } from "./token-provider.ts";
 
 const MAX_LINE_BYTES = 64 * 1024;
 const STOP_KILL_GRACE_MS = 1500;
@@ -26,6 +26,7 @@ export interface NdjsonCommandEventSourceOptions {
   readonly name?: string | undefined;
   readonly spawnImpl?: EventProcessSpawnImpl | undefined;
   readonly maxLineBytes?: number | undefined;
+  readonly token?: string | null | undefined;
   readonly log?: ((line: string) => void) | undefined;
 }
 
@@ -150,7 +151,10 @@ export function createNdjsonCommandEventSource(
     });
     proc.stderr?.on("data", (chunk: Buffer | string) => {
       const msg = (typeof chunk === "string" ? chunk : chunk.toString("utf8")).trim();
-      if (msg !== "") options.log?.(`automation-console: event-source stderr=${msg.slice(0, 240)}`);
+      if (msg !== "") {
+        const clean = scrubToken(msg, options.token).slice(0, 240);
+        options.log?.(`automation-console: event-source stderr=${JSON.stringify(clean)}`);
+      }
     });
     proc.on("error", (err: unknown) => {
       handleClose();
@@ -212,18 +216,28 @@ export function attachDaemonEventSource(params: {
   readonly eventSource?: EventSourcePort | undefined;
   readonly eventCmd?: string | undefined;
   readonly eventDebounceMs?: number | undefined;
+  readonly token?: string | null | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly onActiveChange: (active: boolean) => void;
   readonly enqueueRepoRefresh: (repository: string) => void;
+  readonly isMonitoredRepo?: ((repository: string) => boolean) | undefined;
   readonly events: { readonly emit: (event: string, ...args: unknown[]) => boolean };
 }) {
   const source: EventSourcePort | null =
     params.eventSource ??
     (params.eventCmd?.trim()
-      ? createNdjsonCommandEventSource({ command: params.eventCmd, log: params.log })
+      ? createNdjsonCommandEventSource({
+          command: params.eventCmd,
+          token: params.token,
+          log: params.log,
+        })
       : null);
   const onTargetedRefresh = (repos: readonly string[], reason: string): void => {
-    for (const repo of repos) params.enqueueRepoRefresh(repo);
+    const matched = params.isMonitoredRepo
+      ? repos.filter((repo) => params.isMonitoredRepo?.(repo))
+      : repos;
+    if (matched.length === 0) return;
+    for (const repo of matched) params.enqueueRepoRefresh(repo);
     params.events.emit("wake", reason);
   };
   const onFullRefresh = (reason: string): void => void params.events.emit("wake", reason);
@@ -241,7 +255,11 @@ export function attachDaemonEventSource(params: {
     await source.start({
       onEvent: (event) => coordinator.push(event),
       onActiveChange: (active) => params.onActiveChange(active),
-      onError: (err) => params.log?.(`automation-console: event-source error=${String(err)}`),
+      onError: (err) => {
+        const raw = err instanceof Error ? err.message : String(err);
+        const clean = scrubToken(raw, params.token).slice(0, 240);
+        params.log?.(`automation-console: event-source error=${JSON.stringify(clean)}`);
+      },
     });
     params.onActiveChange(source.isActive());
   };

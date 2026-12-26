@@ -345,10 +345,16 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     tierScheduler.enqueueRepoRefresh(repository);
     events.emit("wake", reason);
   };
+  const isMonitoredRepo = (repo: string): boolean => {
+    const key = repo.toLowerCase();
+    return lastTargets.some((t) => `${t.owner}/${t.repo}`.toLowerCase() === key);
+  };
   const eventBridge = attachDaemonEventSource({
     ...options,
+    token: resolved.token,
     onActiveChange: control.setEventSourceActive,
     enqueueRepoRefresh: tierScheduler.enqueueRepoRefresh,
+    isMonitoredRepo,
     events,
   });
   async function start(): Promise<MonitorDaemonState> {

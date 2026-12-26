@@ -154,19 +154,23 @@ export function createCollectionControl(options: CollectionControlOptions) {
   let timer: ReturnType<typeof setInterval> | null = null;
   let started = false;
   let eventSourceActive = false;
+  let inFlight = false;
+  let pendingWake = false;
 
   function settings(): CollectionSettings {
-    const basePoll = override?.pollIntervalMs ?? configured.pollIntervalMs;
-    const pollIntervalMs = eventSourceActive
-      ? Math.max(
-          1000,
-          options.reconcileIntervalMs ?? Math.max(basePoll * 3, MIN_RECONCILE_INTERVAL_MS),
-        )
-      : basePoll;
     return {
       enabled: override?.enabled ?? configured.enabled,
-      pollIntervalMs,
+      pollIntervalMs: override?.pollIntervalMs ?? configured.pollIntervalMs,
     };
+  }
+
+  function effectivePollIntervalMs(): number {
+    const basePoll = settings().pollIntervalMs;
+    if (!eventSourceActive) return basePoll;
+    return Math.max(
+      1000,
+      options.reconcileIntervalMs ?? Math.max(basePoll * 3, MIN_RECONCILE_INTERVAL_MS),
+    );
   }
 
   function setEventSourceActive(active: boolean): void {
@@ -181,16 +185,20 @@ export function createCollectionControl(options: CollectionControlOptions) {
       : `Collecting every ${seconds} s.`;
   }
 
-  function describe(): CollectionStatus {
-    const { enabled, pollIntervalMs } = settings();
-    const breach = enabled ? options.getReserveBreach() : null;
-    const seconds = Math.round(pollIntervalMs / 1000);
-    const base = {
+  function buildStatusBase(pollIntervalMs: number, effectiveInterval: number) {
+    return {
       pollIntervalMs,
+      ...(eventSourceActive ? { effectivePollIntervalMs: effectiveInterval } : {}),
       budgetReserve: Math.max(0, Math.trunc(options.budgetReserve) || 0),
       source: override ? ("app" as const) : ("config" as const),
       ...(override?.updatedAt ? { updatedAt: override.updatedAt } : {}),
     };
+  }
+
+  function describe(): CollectionStatus {
+    const { enabled, pollIntervalMs } = settings();
+    const effectiveInterval = effectivePollIntervalMs();
+    const base = buildStatusBase(pollIntervalMs, effectiveInterval);
     if (!enabled) {
       return Object.freeze({
         ...base,
@@ -200,6 +208,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
           "Collection is switched off. The data shown is not updating until collection is switched back on.",
       });
     }
+    const breach = options.getReserveBreach();
     if (breach) {
       return Object.freeze({
         ...base,
@@ -209,6 +218,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
         ...(breach.resetAtIso ? { resumeAt: breach.resetAtIso } : {}),
       });
     }
+    const seconds = Math.round(effectiveInterval / 1000);
     return Object.freeze({
       ...base,
       state: "active" as const,
@@ -219,6 +229,10 @@ export function createCollectionControl(options: CollectionControlOptions) {
 
   async function tick(): Promise<void> {
     if (!settings().enabled) return;
+    if (inFlight) {
+      pendingWake = true;
+      return;
+    }
     const breach = options.getReserveBreach();
     if (breach) {
       options.log?.(
@@ -234,10 +248,19 @@ export function createCollectionControl(options: CollectionControlOptions) {
       );
       return;
     }
+    inFlight = true;
     try {
       await options.runCycle();
     } catch (error) {
       options.onError(error);
+    } finally {
+      inFlight = false;
+      if (pendingWake && started && settings().enabled) {
+        pendingWake = false;
+        queueMicrotask(() => {
+          void tick();
+        });
+      }
     }
   }
 
@@ -248,7 +271,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
     if (!started || !current.enabled) return;
     timer = setInterval(() => {
       void tick();
-    }, current.pollIntervalMs);
+    }, effectivePollIntervalMs());
     timer.unref();
   }
 
@@ -260,6 +283,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
 
   function stop(): void {
     started = false;
+    pendingWake = false;
     schedule();
   }
 

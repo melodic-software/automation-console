@@ -87,10 +87,13 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
 
   const received: IncomingDaemonEvent[] = [];
   const activeChanges: boolean[] = [];
+  const logs: string[] = [];
   const source = createNdjsonCommandEventSource({
     command: "gh event listen --follow --resource https://github.com/acme/app/pull/7",
     spawnImpl,
     maxLineBytes: 1024,
+    token: "super_secret_token_999",
+    log: (line) => logs.push(line),
   });
 
   assert.equal(source.isActive(), false);
@@ -124,6 +127,12 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
   assert.equal(received[0]?.repository, "acme/app");
   assert.equal(received[1]?.repository, "acme/web");
   assert.equal(received[1]?.source, "café🚀");
+
+  proc.stderr.emit("data", Buffer.from("auth failed super_secret_token_999\nforged=line"));
+  assert.equal(logs.length, 1);
+  assert.doesNotMatch(logs[0] ?? "", /super_secret_token_999/u);
+  assert.doesNotMatch(logs[0] ?? "", /\n/u);
+  assert.match(logs[0] ?? "", /\[REDACTED\]/u);
 
   await source.stop();
   assert.equal(source.isActive(), false);
@@ -205,6 +214,8 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
   };
 
   const fetchedRepos: string[] = [];
+  let releaseBlockedApp: (() => void) | null = null;
+  let blockNextApp = false;
   const daemon = createMonitorDaemon({
     repos: [
       { owner: "acme", repo: "app" },
@@ -220,7 +231,14 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
     settingsFilePath: null,
     etagCacheFilePath: null,
     fetchRepo: async (target, observedAt) => {
-      fetchedRepos.push(`${target.owner}/${target.repo}`);
+      const slug = `${target.owner}/${target.repo}`;
+      fetchedRepos.push(slug);
+      if (blockNextApp && slug === "acme/app") {
+        blockNextApp = false;
+        await new Promise<void>((resolve) => {
+          releaseBlockedApp = resolve;
+        });
+      }
       return {
         owner: target.owner,
         repo: target.repo,
@@ -235,7 +253,8 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
 
   try {
     const initial = await daemon.start();
-    assert.equal(initial.collector.collection?.pollIntervalMs, 1_200_000);
+    assert.equal(initial.collector.collection?.pollIntervalMs, 60_000);
+    assert.equal(initial.collector.collection?.effectivePollIntervalMs, 1_200_000);
     assert.match(initial.collector.collection?.message ?? "", /Event-driven mode/u);
     assert.deepEqual(fetchedRepos, ["acme/app", "acme/docs"]);
 
@@ -252,10 +271,40 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
       ["acme/app", "acme/docs"],
     );
 
+    const beforeUnmonitored = fetchedRepos.length;
+    portState.handlers?.onEvent({ type: "pr.review", repository: "other/unmonitored" });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(
+      fetchedRepos.length,
+      beforeUnmonitored,
+      "unmonitored repo event must not trigger full-fleet cycle",
+    );
+
+    blockNextApp = true;
+    const midCycleUpdates: number[] = [];
+    const midDone = new Promise<void>((resolve) => {
+      const onUpd = () => {
+        midCycleUpdates.push(fetchedRepos.length);
+        if (midCycleUpdates.length === 2) {
+          daemon.events.off("update", onUpd);
+          resolve();
+        }
+      };
+      daemon.events.on("update", onUpd);
+    });
+    portState.handlers?.onEvent({ type: "pr.review", repository: "acme/app" });
+    await new Promise((r) => setTimeout(r, 35));
+    portState.handlers?.onEvent({ type: "pr.comment", repository: "acme/docs" });
+    await new Promise((r) => setTimeout(r, 35));
+    (releaseBlockedApp as (() => void) | null)?.();
+    await midDone;
+    assert.deepEqual(fetchedRepos.slice(beforeUnmonitored), ["acme/app", "acme/docs"]);
+
     active = false;
     portState.handlers?.onActiveChange?.(false);
     const restored = daemon.getState();
     assert.equal(restored.collector.collection?.pollIntervalMs, 60_000);
+    assert.equal(restored.collector.collection?.effectivePollIntervalMs, undefined);
     assert.match(restored.collector.collection?.message ?? "", /Collecting every 60 s/u);
   } finally {
     daemon.stop();
