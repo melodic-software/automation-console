@@ -209,21 +209,21 @@ export function extractFallbackPreviewUrls(
       ? {
           hosted: slots.hosted,
           hostedTrusted: slots.hostedTrusted,
-          hostedEmbeddable: isEmbeddablePreviewUrl(slots.hosted),
+          hostedEmbeddable: slots.hostedTrusted && isEmbeddablePreviewUrl(slots.hosted),
         }
       : {}),
     ...(slots.tunnel
       ? {
           tunnel: slots.tunnel,
           tunnelTrusted: slots.tunnelTrusted,
-          tunnelEmbeddable: isEmbeddablePreviewUrl(slots.tunnel),
+          tunnelEmbeddable: slots.tunnelTrusted && isEmbeddablePreviewUrl(slots.tunnel),
         }
       : {}),
     ...(slots.local
       ? {
           local: slots.local,
           localTrusted: slots.localTrusted,
-          localEmbeddable: isEmbeddablePreviewUrl(slots.local),
+          localEmbeddable: slots.localTrusted && isEmbeddablePreviewUrl(slots.local),
         }
       : {}),
   });

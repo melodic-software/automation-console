@@ -186,7 +186,7 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
       hostedEmbeddable: false,
       local: "http://127.0.0.1:4173/ok",
       localTrusted: false,
-      localEmbeddable: true,
+      localEmbeddable: false,
     },
   );
 });
@@ -259,7 +259,7 @@ test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs a
     hostedEmbeddable: false,
     local: "http://127.0.0.1:9999/x",
     localTrusted: false,
-    localEmbeddable: true,
+    localEmbeddable: false,
   });
 
   const previewClient = (await import(

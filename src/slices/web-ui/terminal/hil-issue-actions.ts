@@ -265,7 +265,7 @@ export function buildAsyncResumeComment(params: {
   const note = params.rawNote
     .replaceAll("<!--", "<\\!--")
     .replaceAll("-->", "--\\>")
-    .replace(/<\/untrusted-reviewer-feedback>/giu, "<\\/untrusted-reviewer-feedback>")
+    .replace(/<\/\s*untrusted-reviewer-feedback\b[^>]*>/giu, "<\\/untrusted-reviewer-feedback>")
     .trim();
   const envelope = JSON.stringify({
     decision: params.decision,

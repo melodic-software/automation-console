@@ -110,7 +110,7 @@ export function isEmbeddablePreviewUrl(rawUrl: string): boolean {
     const port = Number(parsed.port);
     return port >= 1 && port <= 65535;
   }
-  if (parsed.protocol !== "https:") return false;
+  if (parsed.protocol !== "https:" || parsed.port !== "") return false;
   const labels = host.split(".");
   if (!labels.every((label) => label.length > 0)) return false;
   if (host.endsWith(".workers.dev")) return labels.length >= 4;
@@ -147,16 +147,17 @@ function parseMarkerAttrs(
   const validated = attrs.url ? validateAllowlistedPreviewUrl(attrs.url) : null;
   if (!SAFE_PROVIDER_RE.test(provider) || !SAFE_SHA_RE.test(sha) || !validated) return null;
   const lifecycle = parseLifecycle(attrs.lifecycle);
+  const trusted = isTrustedPreviewAuthor(meta);
   return Object.freeze({
     provider,
     url: validated.url,
     sha,
     mode: validated.mode,
-    embeddable: isEmbeddablePreviewUrl(validated.url),
+    embeddable: trusted && isEmbeddablePreviewUrl(validated.url),
     ...(lifecycle ? { lifecycle } : {}),
     ...(meta?.author ? { author: meta.author } : {}),
     ...(meta?.createdAt ? { createdAt: meta.createdAt } : {}),
-    trusted: isTrustedPreviewAuthor(meta),
+    trusted,
   });
 }
 

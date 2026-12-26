@@ -157,7 +157,10 @@ export function renderPrototypePreview(host, entity, ctx) {
       openLink.setAttribute("aria-disabled", "true");
     }
     syncPrivacyBadge(privacyBadge, spec, modeKey, hasUrl, urls.trustedSlots);
-    stage.setUrl(currentUrl, Boolean(urls.embeddableSlots?.[modeKey]));
+    stage.setUrl(
+      currentUrl,
+      Boolean(urls.embeddableSlots?.[modeKey]) && Boolean(urls.trustedSlots?.[modeKey]),
+    );
     for (const b of modeButtons) {
       b.setAttribute("aria-pressed", String(b.dataset.mode === activeMode));
     }

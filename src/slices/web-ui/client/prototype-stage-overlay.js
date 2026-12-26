@@ -36,7 +36,7 @@ function syncStageFrame(refs, url, canEmbed) {
       ? "External preview opens in a new tab"
       : "No live preview URL detected";
     refs.emptyHint.textContent = url
-      ? "This preview host is outside the embedded frame allowlist. Use Sign in / Open in New Tab."
+      ? "This preview link is unverified or outside the embedded frame allowlist. Confirm the host and use Sign in / Open in New Tab."
       : "Deploy a hosted or local preview to inspect it live here.";
   }
   if (url) {
@@ -310,9 +310,15 @@ export function createPrototypeStage(opts) {
   });
   const yLbl = mk("label", "");
   yLbl.append(mk("span", "", "Pin Y (%)"), yInput);
+  const parsePinCoord = (/** @type {string} */ raw) => {
+    const trimmed = String(raw ?? "").trim();
+    if (!trimmed) return 50;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 50;
+  };
   const addPinBtn = mkBtn("Add pin", "btn btn-secondary btn-sm", () => {
-    const x = Math.max(0, Math.min(100, Number(xInput.value) || 50));
-    const y = Math.max(0, Math.min(100, Number(yInput.value) || 50));
+    const x = parsePinCoord(xInput.value);
+    const y = parsePinCoord(yInput.value);
     pins.push({ x, y, n: pins.length + 1 });
     history.push("pin");
     redraw();

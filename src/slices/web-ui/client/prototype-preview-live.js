@@ -185,7 +185,7 @@ function sanitizeUntrustedText(raw) {
     pos = end + 3;
   }
   return out
-    .replace(/<\/untrusted-reviewer-feedback>/giu, "<\\/untrusted-reviewer-feedback>")
+    .replace(/<\/\s*untrusted-reviewer-feedback\b[^>]*>/giu, "<\\/untrusted-reviewer-feedback>")
     .trim();
 }
 
