@@ -12,10 +12,8 @@ import { AD_HOC_DISPATCH_INPUT_KEYS } from "./ad-hoc-dispatch-route.ts";
 import { type DashboardSnapshot, startDashboardServer } from "./dashboard-server.ts";
 import { createTransportHilMutationClient } from "./hil-github-client.ts";
 import { fetchGitHubEntityViaGh } from "./terminal/github-entity-fetch.ts";
-import {
-  extractFallbackPreviewUrls,
-  parseAutomationPreviewMarkers,
-} from "./terminal/github-preview-markers.ts";
+import { extractFallbackPreviewUrls } from "./terminal/github-preview-fallback.ts";
+import { parseAutomationPreviewMarkers } from "./terminal/github-preview-markers.ts";
 
 function makeSnapshot(repos: readonly string[]): DashboardSnapshot {
   return {

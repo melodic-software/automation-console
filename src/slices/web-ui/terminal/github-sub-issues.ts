@@ -1,9 +1,8 @@
 import type { HilExecFileImpl } from "../hil-validators.ts";
 import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
+import { extractFallbackPreviewUrls, type GitHubPreviewUrls } from "./github-preview-fallback.ts";
 import {
-  extractFallbackPreviewUrls,
   type GitHubPreviewDeployment,
-  type GitHubPreviewUrls,
   hasRawPreviewMarker,
   parsePreviewMarkersFromRawEntity,
 } from "./github-preview-markers.ts";

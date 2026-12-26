@@ -1,0 +1,193 @@
+import { isPlainObject } from "../terminal-shared.ts";
+import {
+  extractRawCommentEntries,
+  isAuthorBotActor,
+  isTrustedPreviewAuthor,
+  type PreviewSourceEntry,
+  validateAllowlistedPreviewUrl,
+} from "./github-preview-markers.ts";
+import type { EntityActivityItem } from "./hil-issue-actions.ts";
+
+/** Server-normalized fallback preview URLs extracted from entity text (empty keys omitted). */
+export interface GitHubPreviewUrls {
+  readonly hosted?: string | undefined;
+  readonly hostedTrusted?: boolean | undefined;
+  readonly tunnel?: string | undefined;
+  readonly tunnelTrusted?: boolean | undefined;
+  readonly local?: string | undefined;
+}
+
+const MAX_ENTITY_SCAN_CHARS = 131_072;
+const MAX_URL_TOKEN_LEN = 2048;
+const URL_DELIMITERS = new Set([" ", "\t", "\n", "\r", ")", ">", "<", '"', "'", "`"]);
+
+interface RankedFallbackText {
+  readonly text: string;
+  readonly trusted: boolean;
+}
+
+interface FallbackSlots {
+  hosted: string;
+  hostedTrusted: boolean;
+  tunnel: string;
+  tunnelTrusted: boolean;
+  local: string;
+}
+
+function validateLocalPreviewUrl(rawUrl: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1") return null;
+  if (parsed.username !== "" || parsed.password !== "") return null;
+  return parsed.toString();
+}
+
+function findNextSchemeIndex(lower: string, from: number): number {
+  const httpsIdx = lower.indexOf("https://", from);
+  const httpIdx = lower.indexOf("http://", from);
+  if (httpsIdx < 0) return httpIdx;
+  if (httpIdx < 0) return httpsIdx;
+  return Math.min(httpsIdx, httpIdx);
+}
+
+function readTokenEnd(text: string, start: number): number {
+  const limit = Math.min(text.length, start + MAX_URL_TOKEN_LEN);
+  let end = start;
+  while (end < limit && !URL_DELIMITERS.has(text.charAt(end))) {
+    end += 1;
+  }
+  return end;
+}
+
+function applyFallbackCandidate(candidate: string, trusted: boolean, slots: FallbackSlots): void {
+  const remote = validateAllowlistedPreviewUrl(candidate, true);
+  if (remote) {
+    if (remote.mode === "tunnel" && !slots.tunnel) {
+      slots.tunnel = remote.url;
+      slots.tunnelTrusted = trusted;
+    } else if (remote.mode === "hosted" && !slots.hosted) {
+      slots.hosted = remote.url;
+      slots.hostedTrusted = trusted;
+    }
+    return;
+  }
+  if (!slots.local) {
+    const safeLocal = validateLocalPreviewUrl(candidate);
+    if (safeLocal) slots.local = safeLocal;
+  }
+}
+
+function allSlotsFilled(slots: FallbackSlots): boolean {
+  return slots.hosted !== "" && slots.tunnel !== "" && slots.local !== "";
+}
+
+function scanTextLinear(text: string, trusted: boolean, slots: FallbackSlots): void {
+  const lower = text.toLowerCase();
+  let pos = 0;
+  while (pos < text.length && !allSlotsFilled(slots)) {
+    const start = findNextSchemeIndex(lower, pos);
+    if (start < 0) break;
+    const end = readTokenEnd(text, start);
+    pos = end;
+    if (end <= start + 8) continue;
+    applyFallbackCandidate(text.slice(start, end), trusted, slots);
+  }
+}
+
+function entryToRanked(entry: PreviewSourceEntry): RankedFallbackText {
+  return {
+    text: entry.body,
+    trusted: isTrustedPreviewAuthor({
+      author: entry.author,
+      authorIsBot: entry.authorIsBot,
+      createdAt: entry.createdAt,
+      authorAssociation: entry.authorAssociation,
+    }),
+  };
+}
+
+function collectRankedCommentTexts(
+  raw: Record<string, unknown>,
+  fallbackActivity: readonly EntityActivityItem[],
+): RankedFallbackText[] {
+  const rawEntries = extractRawCommentEntries(raw);
+  if (rawEntries.length > 0) {
+    const out: RankedFallbackText[] = [];
+    for (let i = rawEntries.length - 1; i >= 0; i -= 1) {
+      const entry = rawEntries[i];
+      if (entry) out.push(entryToRanked(entry));
+    }
+    return out;
+  }
+  const out: RankedFallbackText[] = [];
+  for (let i = fallbackActivity.length - 1; i >= 0; i -= 1) {
+    const item = fallbackActivity[i];
+    if (!item?.body) continue;
+    out.push({
+      text: item.body,
+      trusted: isTrustedPreviewAuthor({ author: item.author, createdAt: item.createdAt }),
+    });
+  }
+  return out;
+}
+
+function extractRankedBody(raw: Record<string, unknown>): RankedFallbackText | null {
+  if (typeof raw.body !== "string" || !raw.body) return null;
+  const bodyAuthor =
+    isPlainObject(raw.author) && typeof raw.author.login === "string"
+      ? raw.author.login
+      : undefined;
+  const assoc = typeof raw.authorAssociation === "string" ? raw.authorAssociation : undefined;
+  return {
+    text: raw.body,
+    trusted: isTrustedPreviewAuthor({
+      author: bodyAuthor,
+      authorIsBot: isAuthorBotActor(raw.author),
+      authorAssociation: assoc,
+    }),
+  };
+}
+
+function buildRankedFallbackTexts(
+  raw: Record<string, unknown>,
+  fallbackActivity: readonly EntityActivityItem[],
+): RankedFallbackText[] {
+  const comments = collectRankedCommentTexts(raw, fallbackActivity);
+  const trustedComments = comments.filter((c) => c.trusted);
+  const untrustedComments = comments.filter((c) => !c.trusted);
+  const body = extractRankedBody(raw);
+  return body
+    ? [...trustedComments, body, ...untrustedComments]
+    : [...trustedComments, ...untrustedComments];
+}
+
+/** Extract allowlisted fallback preview URLs linearly with trust ranking and total entity scan cap. */
+export function extractFallbackPreviewUrls(
+  raw: Record<string, unknown>,
+  fallbackActivity: readonly EntityActivityItem[],
+): GitHubPreviewUrls | undefined {
+  const slots: FallbackSlots = {
+    hosted: "",
+    hostedTrusted: false,
+    tunnel: "",
+    tunnelTrusted: false,
+    local: "",
+  };
+  let remaining = MAX_ENTITY_SCAN_CHARS;
+  for (const item of buildRankedFallbackTexts(raw, fallbackActivity)) {
+    if (remaining <= 0 || allSlotsFilled(slots)) break;
+    const slice = item.text.length > remaining ? item.text.slice(0, remaining) : item.text;
+    remaining -= slice.length;
+    scanTextLinear(slice, item.trusted, slots);
+  }
+  if (!slots.hosted && !slots.tunnel && !slots.local) return undefined;
+  return Object.freeze({
+    ...(slots.hosted ? { hosted: slots.hosted, hostedTrusted: slots.hostedTrusted } : {}),
+    ...(slots.tunnel ? { tunnel: slots.tunnel, tunnelTrusted: slots.tunnelTrusted } : {}),
+    ...(slots.local ? { local: slots.local } : {}),
+  });
+}
