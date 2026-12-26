@@ -1,8 +1,9 @@
 import { apiJson, errMsg, mk, mkBtn } from "./terminal-workspace-helpers.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+const MAX_COMMENT_CHARS = 2000;
 const PREVIEW_URL_RE =
-  /https?:\/\/[^\s)>"']+(?:pages\.dev|trycloudflare\.com|127\.0\.0\.1:\d+)[^\s)>"']*/giu;
+  /https?:\/\/(?:127\.0\.0\.1:\d+|[^\s)>"']+(?:pages\.dev|trycloudflare\.com))[^\s)>"']*/giu;
 
 const HOSTING_MODES = Object.freeze([
   {
@@ -53,11 +54,13 @@ function detectPreviewUrls(entity) {
   const found = scanPreviewCorpus([String(entity?.body || ""), ...activity].join("\n"));
   const repoSlug = String(entity?.repository || "repo").split("/")[1] || "repo";
   const num = Number(entity?.number || 0);
+  const detectedMode = found.pages ? "pages" : found.tunnel ? "tunnel" : found.local ? "local" : "";
   return {
     local: found.local || `http://127.0.0.1:4173/?item=${encodeURIComponent(`${repoSlug}-${num}`)}`,
     tunnel: found.tunnel || `https://preview-${num}.trycloudflare.com`,
     pages: found.pages || `https://pr-${num}.${repoSlug}.pages.dev`,
-    detectedLive: Boolean(found.local || found.tunnel || found.pages),
+    detectedLive: Boolean(detectedMode),
+    detectedMode,
   };
 }
 
@@ -95,7 +98,7 @@ export function renderPrototypePreview(host, entity, ctx) {
   }
   const urls = detectPreviewUrls(entity);
   const draftKey = `ac:proto-feedback:${repo}#${num}`;
-  let activeMode = urls.detectedLive ? (urls.pages.includes("pr-") ? "local" : "pages") : "local";
+  let activeMode = urls.detectedMode || "local";
   let expanded = urls.detectedLive;
   /** @type {Array<{ x: number; y: number; n: number }>} */
   const pins = [];
@@ -344,6 +347,13 @@ export function renderPrototypePreview(host, entity, ctx) {
         ? `\n\nPins: ${pins.map((p) => `#${p.n} (${p.x}%, ${p.y}%)`).join(", ")}`
         : "";
     const fullBody = `${note}\n\nPreview (${activeMode}): ${urlSpan.textContent}${pinSuffix}`;
+    if (!rIssue.checked && fullBody.length > MAX_COMMENT_CHARS) {
+      textarea.setAttribute("aria-invalid", "true");
+      errLine.textContent = `Comment with preview metadata is ${fullBody.length} characters (max ${MAX_COMMENT_CHARS}). Shorten feedback or select "New triaged issue".`;
+      errLine.hidden = false;
+      textarea.focus();
+      return;
+    }
     submitBtn.disabled = true;
     const req = rIssue.checked
       ? apiJson(

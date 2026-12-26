@@ -278,23 +278,47 @@ function renderColdStartState(vm: Model, q: Query): string {
     ${renderVerificationSummaryDisclosure(vm, q)}`;
 }
 
-function renderFleetOverviewStrip(vm: Model, q: Query): string {
+function summarizeOverviewMain(vm: Model) {
   const repos = vm.snapshot.status.repositories;
-  const redCount = vm.snapshot.mainRedByRepo.filter((r) => r.currentlyRed).length;
-  const passingCount = Math.max(0, repos.length - redCount);
+  const red = new Set(
+    vm.snapshot.mainRedByRepo.filter((r) => r.currentlyRed).map((r) => r.repository),
+  );
+  const inc = new Set(
+    vm.snapshot.bottlenecks.mainRedIncompleteRepos ?? vm.snapshot.bottlenecks.incompleteRepos ?? [],
+  );
+  const redCount = repos.filter((r) => red.has(r.repository)).length;
+  const uncheckedCount = repos.filter(
+    (r) => !red.has(r.repository) && (r.stale || inc.has(r.repository)),
+  ).length;
+  const passingCount = repos.length - redCount - uncheckedCount;
+  const tone = redCount > 0 ? "danger" : uncheckedCount > 0 ? "warn" : "ok";
+  const sub =
+    redCount > 0 && uncheckedCount > 0
+      ? `${redCount} failing · ${uncheckedCount} unchecked`
+      : redCount > 0
+        ? `${redCount} currently failing`
+        : uncheckedCount > 0
+          ? `${uncheckedCount} unchecked (incomplete coverage)`
+          : "All default branches green";
+  return { total: repos.length, passingCount, uncheckedCount, tone, sub };
+}
+
+function renderFleetOverviewStrip(vm: Model, q: Query): string {
+  const main = summarizeOverviewMain(vm);
   const incidents = countActiveIncidents(vm, q.repo);
   const score = vm.dodScorecard;
   const spend = vm.spendBreakdown;
+  const unchTag = main.uncheckedCount > 0 ? ` (${main.uncheckedCount} unchecked)` : "";
   return `<details id="fleet-overview-strip" class="calm-details overview-strip">
     <summary>
       <span>Fleet overview strip</span>
-      <span class="muted tnum">${passingCount}/${repos.length} main passing · ${incidents} incidents · ${score.passedCount}/${score.totalCount} targets · ${esc(formatCompactUsd(spend.totalCostUsd))}</span>
+      <span class="muted tnum">${main.passingCount}/${main.total} main passing${unchTag} · ${incidents} incidents · ${score.passedCount}/${score.totalCount} targets · ${esc(formatCompactUsd(spend.totalCostUsd))}</span>
     </summary>
     <div class="details-body overview-strip-grid">
       <a class="metric-card" href="${target(q, "system", { tab: "main" })}">
         <span class="metric-label">Main branches</span>
-        <strong class="metric-value ${redCount > 0 ? "danger" : "ok"}">${passingCount} / ${repos.length}</strong>
-        <span class="metric-sub">${redCount > 0 ? `${redCount} currently failing` : "All default branches green"}</span>
+        <strong class="metric-value ${main.tone}">${main.passingCount} / ${main.total}</strong>
+        <span class="metric-sub">${esc(main.sub)}</span>
       </a>
       <a class="metric-card" href="${target(q, "system", { tab: "incidents" })}">
         <span class="metric-label">Active incidents</span>

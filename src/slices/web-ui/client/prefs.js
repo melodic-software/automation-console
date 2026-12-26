@@ -205,11 +205,13 @@ export function syncSystemStatusFreshness(root = document) {
   if (dot) dot.className = `nav-dot ${nextTone}`;
   const label =
     nextTone === "danger"
-      ? "System status: degraded"
+      ? "Collector: Degraded"
       : nextTone === "warn"
-        ? "System status: notice"
-        : "System status: healthy";
+        ? "Collector: Notice"
+        : "Collector: OK";
   trigger.setAttribute("aria-label", label);
+  const labelEl = trigger.querySelector?.("[data-collector-label]");
+  if (labelEl) labelEl.textContent = label;
   const freshEl = root.querySelector?.("[data-freshness-el]");
   if (freshEl?.classList) freshEl.classList.toggle("warn", stale);
 }

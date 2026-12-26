@@ -385,16 +385,13 @@ test("Security and functional regressions: sort prototype keys, data-menu-href e
     { generatedAt: observedAt },
   );
   const stalePageHtml = renderMonitor(staleVm, new URLSearchParams("view=needs-you"));
-  assert.match(stalePageHtml, /id="system-status-trigger"[^>]*aria-label="System status: notice"/u);
+  assert.match(stalePageHtml, /id="system-status-trigger"[^>]*aria-label="Collector: Notice"/u);
   assert.match(stalePageHtml, /nav-dot warn/u);
 
   const freshPageHtml = renderMonitor(staleVm, new URLSearchParams("view=needs-you"), {
     nowMs: Date.parse("2026-12-24T07:35:00Z"),
   });
-  assert.match(
-    freshPageHtml,
-    /id="system-status-trigger"[^>]*aria-label="System status: healthy"/u,
-  );
+  assert.match(freshPageHtml, /id="system-status-trigger"[^>]*aria-label="Collector: OK"/u);
 });
 
 test("Draft PRs with threads or failing CI stay isolated, scoped harness IDs resolve in inspector, and non-repo incidents omit repo actions", () => {
