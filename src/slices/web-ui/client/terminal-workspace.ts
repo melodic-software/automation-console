@@ -312,6 +312,7 @@ export function initTerminalWorkspace(): void {
     ] as const) {
       const el = document.getElementById(id);
       if (!el || el.dataset.mounted === "1") continue;
+      if (id === "sessions-workspace-root" && el.dataset.terminalEnabled === "false") continue;
       el.dataset.mounted = "1";
       void fn(el);
     }

@@ -17,7 +17,7 @@ export const OVERLAYS_CSS = `
     opacity: 1;
     transform: translateY(0) scale(1);
     transform-origin: top right;
-    transition: opacity var(--dur-enter) var(--motion-out), transform var(--dur-enter) var(--motion-out), display var(--dur-exit) allow-discrete;
+    transition: opacity var(--dur-enter) var(--motion-out), transform var(--dur-enter) var(--motion-out);
   }
   @starting-style {
     .popover:not([hidden]) { opacity: 0; transform: translateY(-4px) scale(0.98); }
@@ -180,7 +180,7 @@ export const OVERLAYS_CSS = `
     flex-direction: column;
     opacity: 1;
     transform: translateX(0);
-    transition: opacity var(--dur-enter) var(--motion-out), transform var(--dur-enter) var(--motion-out), display var(--dur-exit) allow-discrete;
+    transition: opacity var(--dur-enter) var(--motion-out), transform var(--dur-enter) var(--motion-out);
   }
   @starting-style {
     .drawer:not([hidden]) { opacity: 0; transform: translateX(24px); }
@@ -332,7 +332,7 @@ export const OVERLAYS_CSS = `
     font-size: var(--text-sm);
     opacity: 1;
     transform: translateY(0);
-    transition: opacity var(--dur-enter) var(--motion-out), transform var(--dur-enter) var(--motion-out), display var(--dur-exit) allow-discrete;
+    transition: opacity var(--dur-enter) var(--motion-out), transform var(--dur-enter) var(--motion-out);
   }
   @starting-style {
     .toast { opacity: 0; transform: translateY(8px); }

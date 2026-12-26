@@ -110,6 +110,7 @@ test("ui-primitives.ts renders WAI-ARIA sub-tabs, badges, native switches, secti
   assert.doesNotMatch(tabsHtml, /role="tablist"/u);
   assert.doesNotMatch(tabsHtml, /role="tab"/u);
   assert.equal(renderSubTabs("needs-you", "", q), "");
+  assert.equal(renderSubTabs("sessions", "workspace", q), "");
 
   assert.equal(renderBadge("Info", "info"), '<span class="badge badge-info">Info</span>');
   assert.equal(renderBadge("Pass", "ok"), '<span class="badge badge-ok">Pass</span>');

@@ -104,30 +104,32 @@ function renderCapacityCard(vm: Model): string {
 }
 
 function renderWorkspaceShell(vm: Model, q: Query, terminalEnabled: boolean): string {
-  const statusPill = terminalEnabled
-    ? renderBadge("Interactive terminal ready", "ok")
-    : renderBadge("Opt-in disabled", "neutral");
-  const description = terminalEnabled
-    ? "Launch resumable interactive terminal sessions for Claude Code, Codex CLI, Antigravity CLI, or a login shell directly inside this console."
-    : "Interactive terminal sessions are disabled by default. Set AUTOMATION_CONSOLE_TERMINAL_DOCK_ENABLED=true when starting the local console to enable embedded terminal workspaces.";
-
-  return `<div id="sessions-workspace-root" class="sessions-workspace-root" data-terminal-enabled="${terminalEnabled ? "true" : "false"}" data-scope-repo="${esc(q.repo)}">
-    <section class="card stack-md sessions-empty-card" aria-label="Terminal workspace">
+  const inner = terminalEnabled
+    ? `<section class="card stack-sm" aria-label="Terminal workspace" aria-busy="true">
+      <div class="skeleton-stack">
+        <div class="skeleton-line"></div>
+        <div class="skeleton-line"></div>
+      </div>
+    </section>`
+    : `<section class="card stack-md sessions-empty-card" aria-label="Terminal workspace">
       <div class="between">
         <div class="flex-row">
           ${renderIcon("sessions", { size: 20 })}
           <h2>Interactive terminal workspace</h2>
         </div>
-        ${statusPill}
+        ${renderBadge("Opt-in disabled", "neutral")}
       </div>
-      <p class="prose">${esc(description)}</p>
+      <p class="prose">Interactive terminal sessions are disabled by default. Set AUTOMATION_CONSOLE_TERMINAL_DOCK_ENABLED=true when starting the local console to enable embedded terminal workspaces.</p>
       <div class="flex-row">
         <a class="btn btn-secondary btn-sm" href="${target(q, "runs")}">View cloud runs &amp; controls</a>
         <a class="btn btn-ghost btn-sm" href="${target(q, "needs-you")}">Back to Inbox</a>
       </div>
-    </section>
-    ${renderCapacityCard(vm)}
-  </div>`;
+    </section>`;
+
+  return `<div id="sessions-workspace-root" class="sessions-workspace-root" data-terminal-enabled="${terminalEnabled ? "true" : "false"}" data-scope-repo="${esc(q.repo)}">
+    ${inner}
+  </div>
+  ${renderCapacityCard(vm)}`;
 }
 
 export function renderSessionsView(vm: Model, q: Query, extras: RenderExtras = {}): string {

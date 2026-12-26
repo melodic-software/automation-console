@@ -8,8 +8,11 @@ import {
   setMobileNavOpen,
 } from "./overlays.js";
 import {
+  buildFragmentUrl,
   fetchFragment,
   isOnlyOpenChanged,
+  isSameCanonicalRoute,
+  resolveSafeSameOriginUrl,
   restoreScrollAndFocus,
   syncRailBadges,
 } from "./shortcuts.js";
@@ -23,6 +26,7 @@ let activeController = null;
 let activeTransition = null;
 let swapCallback = null;
 let navHooks = {};
+let renderedRouteUrl = null;
 
 function cancelActiveTransition() {
   try {
@@ -65,13 +69,22 @@ function updateTopbarAndNav(activeHub, explicitLabel, railSummary, source) {
   if (announcer) announcer.textContent = `Navigated to ${label}`;
 }
 
-function syncScopeControls(repo) {
+function syncClearScopeLink(repo, currentUrl) {
+  const clearBtn = document.querySelector("[data-scope-clear]");
+  if (!(clearBtn instanceof HTMLElement)) return;
+  clearBtn.hidden = !repo;
+  if (!(clearBtn instanceof HTMLAnchorElement)) return;
+  const u = new URL(currentUrl?.href ?? window.location.href, window.location.origin);
+  for (const k of ["repo", "page", "open"]) u.searchParams.delete(k);
+  clearBtn.setAttribute("href", `${u.pathname}${u.search}${u.hash}`);
+}
+
+function syncScopeControls(repo, currentUrl = null) {
   document.body.dataset.scopeRepo = repo;
   for (const sel of document.querySelectorAll("[data-scope-select]")) {
     if (sel instanceof HTMLSelectElement) sel.value = repo;
   }
-  const clearBtn = document.querySelector("[data-scope-clear]");
-  if (clearBtn instanceof HTMLElement) clearBtn.hidden = !repo;
+  syncClearScopeLink(repo, currentUrl);
   for (const el of document.querySelectorAll(
     "#topics a[href], #system-status-popover a[href], a.brand[href], footer a[href]",
   )) {
@@ -160,11 +173,12 @@ function applyMainSwap(fragment, targetUrl, options) {
 
   startMainTransition(() => {
     adoptChildren(currentMain, source);
+    renderedRouteUrl = targetUrl;
     const resolvedTitle = fragment.title || parsedDoc.title;
     if (resolvedTitle) document.title = resolvedTitle;
     if (options.pushState) pushSwapHistory(prevUrl?.href ?? curHref, targetUrl, navCtx.openOnly);
     updateTopbarAndNav(activeHub, fragment.hubLabel, fragment.railSummary, badgeSource);
-    syncScopeControls(activeRepo);
+    syncScopeControls(activeRepo, targetUrl);
     closeAllPopovers();
     setMobileNavOpen(false);
     setHidden("snapshot-stale-pill", true);
@@ -178,26 +192,6 @@ function applyMainSwap(fragment, targetUrl, options) {
     );
   });
   return true;
-}
-
-function resolveSafeSameOriginUrl(rawHref) {
-  try {
-    const u = new URL(rawHref, window.location.origin);
-    return (u.protocol === "http:" || u.protocol === "https:") &&
-      u.origin === window.location.origin
-      ? u
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function buildFragmentUrl(targetUrl) {
-  const frag = new URL("/api/fragment", window.location.origin);
-  frag.search = targetUrl.search;
-  if (targetUrl.pathname === "/trends.html" && !frag.searchParams.has("view"))
-    frag.searchParams.set("view", "delivery");
-  return frag;
 }
 
 function schedulePrefetch(link) {
@@ -222,10 +216,14 @@ function schedulePrefetch(link) {
   }, 65);
 }
 
-function showNavigationErrorToast(message, retryHref) {
+function showNavigationErrorToast(message, retryHref, navOpts) {
   navHooks.showToast?.(message, "danger", {
     durationMs: 8000,
-    action: { label: "Retry", onClick: () => void navigateTo(retryHref) },
+    action: {
+      label: "Retry",
+      onClick: () =>
+        void navigateTo(retryHref, window.location.href === retryHref ? navOpts : undefined),
+    },
   });
 }
 
@@ -237,12 +235,14 @@ function fetchAndApplyFragment(fragHref, targetUrl, controller, navOpts) {
       return showNavigationErrorToast(
         `Could not load view (HTTP ${result.status}). Staying on current view.`,
         targetUrl.href,
+        navOpts,
       );
     }
     if (!result.fragment?.html || !applyMainSwap(result.fragment, targetUrl, navOpts)) {
       showNavigationErrorToast(
         "Could not render updated view. Staying on current view.",
         targetUrl.href,
+        navOpts,
       );
     }
   });
@@ -255,8 +255,22 @@ export async function navigateTo(rawHref, options = {}) {
   };
   const targetUrl = resolveSafeSameOriginUrl(rawHref);
   if (!targetUrl) return;
+  const curUrl = resolveSafeSameOriginUrl(window.location.href);
   cancelActiveTransition();
   activeController?.abort();
+  activeController = null;
+  const sameRoute =
+    navOpts.pushState &&
+    renderedRouteUrl &&
+    curUrl &&
+    isSameCanonicalRoute(targetUrl, renderedRouteUrl) &&
+    isSameCanonicalRoute(targetUrl, curUrl);
+  if (sameRoute) {
+    renderProgress(false);
+    closeAllPopovers();
+    setMobileNavOpen(false);
+    return;
+  }
   const controller = new AbortController();
   activeController = controller;
   const fragHref = buildFragmentUrl(targetUrl).href;
@@ -270,7 +284,11 @@ export async function navigateTo(rawHref, options = {}) {
     if (controller.signal.aborted) return;
     renderProgress(false);
     if (err instanceof DOMException && err.name === "AbortError") return;
-    showNavigationErrorToast("Network unreachable. Staying on current view.", targetUrl.href);
+    showNavigationErrorToast(
+      "Network unreachable. Staying on current view.",
+      targetUrl.href,
+      navOpts,
+    );
   }
 }
 
@@ -337,6 +355,7 @@ function handleDocumentClick(ev) {
 export function initNavigation(onSwap, hooks = {}) {
   swapCallback = onSwap ?? null;
   navHooks = hooks;
+  renderedRouteUrl = resolveSafeSameOriginUrl(window.location.href);
   document.addEventListener("click", handleDocumentClick);
   document.addEventListener("submit", handleGetFormSubmit);
   const onIntent = (ev) => {
@@ -349,14 +368,10 @@ export function initNavigation(onSwap, hooks = {}) {
   document.addEventListener(
     "pointerleave",
     (ev) => {
-      if (
-        prefetchTimer !== null &&
-        ev.target instanceof Element &&
-        ev.target.matches("a.rail-link, a.tab-btn")
-      ) {
-        window.clearTimeout(prefetchTimer);
-        prefetchTimer = null;
-      }
+      if (prefetchTimer === null || !(ev.target instanceof Element)) return;
+      if (!ev.target.matches("a.rail-link, a.tab-btn")) return;
+      window.clearTimeout(prefetchTimer);
+      prefetchTimer = null;
     },
     true,
   );

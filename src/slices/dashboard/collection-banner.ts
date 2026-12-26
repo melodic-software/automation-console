@@ -105,7 +105,7 @@ export function renderCollectionPopover(vm: Model, q: Query, csrfToken?: string)
         '<button class="btn btn-secondary btn-sm" name="action" value="refresh">Refresh now</button>',
         csrfToken,
       )
-    : `<a class="btn btn-secondary btn-sm" href="${url(q)}">Refresh now</a>`;
+    : `<a class="btn btn-secondary btn-sm" href="${url(q)}" data-no-spa>Refresh now</a>`;
   const refreshRow = `<div class="pop-action-row">${refreshAction}<span id="snapshot-stale-pill" class="badge badge-warn" hidden>New data available</span></div>`;
 
   if (!c) {
