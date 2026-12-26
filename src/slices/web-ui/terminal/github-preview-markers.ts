@@ -1,15 +1,26 @@
-import type { HilExecFileImpl } from "../hil-validators.ts";
-import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
+import { isPlainObject } from "../terminal-shared.ts";
 import type { EntityActivityItem } from "./hil-issue-actions.ts";
+
+type PreviewHostingMode = "hosted" | "tunnel";
+type PreviewLifecycle = "ephemeral" | "persistent";
 
 /** Preview deployment parsed from `<!-- automation-preview:v1 ... -->` markers. */
 export interface GitHubPreviewDeployment {
   readonly provider: string;
   readonly url: string;
   readonly sha: string;
+  readonly mode: PreviewHostingMode;
+  readonly lifecycle?: PreviewLifecycle | undefined;
   readonly author?: string | undefined;
   readonly createdAt?: string | undefined;
   readonly trusted?: boolean | undefined;
+}
+
+/** Server-normalized fallback preview URLs extracted from entity text (empty keys omitted). */
+export interface GitHubPreviewUrls {
+  readonly hosted?: string | undefined;
+  readonly tunnel?: string | undefined;
+  readonly local?: string | undefined;
 }
 
 const MARKER_OPEN = "<!--";
@@ -17,7 +28,9 @@ const MARKER_CLOSE = "-->";
 const MARKER_PREFIX = "automation-preview:v1";
 const MAX_MARKER_LEN = 512;
 const MAX_SCAN_TEXT_LEN = 65_536;
-const PREVIEW_ATTR_RE = /\b(provider|url|sha)=([^\s"'>]+)/giu;
+const PREVIEW_ATTR_RE = /\b(provider|url|sha|lifecycle)=([^\s"'>]+)/giu;
+const FALLBACK_URL_RE =
+  /https?:\/\/(?:127\.0\.0\.1:\d+|[^\s)>"']+(?:workers\.dev|pages\.dev|trycloudflare\.com))[^\s)>"']*/giu;
 const SAFE_PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const SAFE_SHA_RE = /^[0-9a-f]{7,40}$/iu;
 const TRUSTED_PREVIEW_BOTS = new Set([
@@ -40,22 +53,37 @@ interface PreviewSourceEntry {
   readonly authorAssociation?: string | undefined;
 }
 
-const ALLOWLISTED_HOST_RULES: ReadonlyArray<readonly [suffix: string, minLabels: number]> = [
-  [".workers.dev", 4],
-  [".melodicsoftware.com", 3],
-  [".pages.dev", 3],
-  [".trycloudflare.com", 3],
+const ALLOWLISTED_HOST_RULES: ReadonlyArray<
+  readonly [
+    suffix: string,
+    minLabels: number,
+    mode: PreviewHostingMode,
+    allowPlainFallback: boolean,
+  ]
+> = [
+  [".workers.dev", 4, "hosted", true],
+  [".melodicsoftware.com", 3, "hosted", false],
+  [".pages.dev", 3, "hosted", true],
+  [".trycloudflare.com", 3, "tunnel", true],
 ];
 
-function isAllowlistedPreviewHost(host: string): boolean {
+function classifyAllowlistedPreviewHost(
+  host: string,
+  plainFallbackOnly = false,
+): PreviewHostingMode | null {
   const labels = host.split(".");
-  if (!labels.every((label) => label.length > 0)) return false;
-  return ALLOWLISTED_HOST_RULES.some(
-    ([suffix, minLabels]) => host.endsWith(suffix) && labels.length >= minLabels,
-  );
+  if (!labels.every((label) => label.length > 0)) return null;
+  for (const [suffix, minLabels, mode, allowFallback] of ALLOWLISTED_HOST_RULES) {
+    if (plainFallbackOnly && !allowFallback) continue;
+    if (host.endsWith(suffix) && labels.length >= minLabels) return mode;
+  }
+  return null;
 }
 
-function isAllowlistedPreviewUrl(rawUrl: string): string | null {
+function validateAllowlistedPreviewUrl(
+  rawUrl: string,
+  plainFallbackOnly = false,
+): { readonly url: string; readonly mode: PreviewHostingMode } | null {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -64,7 +92,26 @@ function isAllowlistedPreviewUrl(rawUrl: string): string | null {
   }
   if (parsed.protocol !== "https:") return null;
   if (parsed.username !== "" || parsed.password !== "") return null;
-  return isAllowlistedPreviewHost(parsed.hostname.toLowerCase()) ? parsed.toString() : null;
+  const mode = classifyAllowlistedPreviewHost(parsed.hostname.toLowerCase(), plainFallbackOnly);
+  return mode ? { url: parsed.toString(), mode } : null;
+}
+
+function validateLocalPreviewUrl(rawUrl: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1") return null;
+  if (parsed.username !== "" || parsed.password !== "") return null;
+  return parsed.toString();
+}
+
+function parseLifecycle(raw: string | undefined): PreviewLifecycle | undefined {
+  const clean = (raw ?? "").trim().toLowerCase();
+  if (clean === "ephemeral" || clean === "persistent") return clean;
+  return undefined;
 }
 
 function isTrustedPreviewAuthor(meta?: Omit<PreviewSourceEntry, "body">): boolean {
@@ -87,12 +134,15 @@ function parseMarkerAttrs(
   }
   const provider = (attrs.provider ?? "").toLowerCase();
   const sha = (attrs.sha ?? "").toLowerCase();
-  const safeUrl = attrs.url ? isAllowlistedPreviewUrl(attrs.url) : null;
-  if (!SAFE_PROVIDER_RE.test(provider) || !SAFE_SHA_RE.test(sha) || !safeUrl) return null;
+  const validated = attrs.url ? validateAllowlistedPreviewUrl(attrs.url) : null;
+  if (!SAFE_PROVIDER_RE.test(provider) || !SAFE_SHA_RE.test(sha) || !validated) return null;
+  const lifecycle = parseLifecycle(attrs.lifecycle);
   return Object.freeze({
     provider,
-    url: safeUrl,
+    url: validated.url,
     sha,
+    mode: validated.mode,
+    ...(lifecycle ? { lifecycle } : {}),
     ...(meta?.author ? { author: meta.author } : {}),
     ...(meta?.createdAt ? { createdAt: meta.createdAt } : {}),
     trusted: isTrustedPreviewAuthor(meta),
@@ -214,6 +264,25 @@ function dedupeNewestFirst(
   return Object.freeze(ordered);
 }
 
+/** Quick check whether raw entity body, comments, or reviews contain any preview marker. */
+export function hasRawPreviewMarker(raw: Record<string, unknown>): boolean {
+  if (typeof raw.body === "string" && raw.body.toLowerCase().includes(MARKER_PREFIX)) return true;
+  for (const field of ["comments", "reviews"] as const) {
+    const list = raw[field];
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (
+        isPlainObject(item) &&
+        typeof item.body === "string" &&
+        item.body.toLowerCase().includes(MARKER_PREFIX)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Parse preview deployments from raw GitHub entity comments/reviews/body before truncation. */
 export function parsePreviewMarkersFromRawEntity(
   raw: Record<string, unknown>,
@@ -250,114 +319,6 @@ export function parsePreviewMarkersFromRawEntity(
   return dedupeNewestFirst(collected);
 }
 
-const GH_PREVIEW_GRAPHQL_TIMEOUT_MS = 15_000;
-const GRAPHQL_PR_PREVIEW_QUERY = `
-query FetchPrPreviewMarkers($owner: String!, $repo: String!, $number: Int!) {
-  repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      body
-      author { __typename login }
-      authorAssociation
-      comments(last: 100) {
-        nodes { body createdAt authorAssociation author { __typename login } }
-      }
-      reviews(last: 100) {
-        nodes { body submittedAt authorAssociation author { __typename login } }
-      }
-    }
-  }
-}`;
-const GRAPHQL_ISSUE_PREVIEW_QUERY = `
-query FetchIssuePreviewMarkers($owner: String!, $repo: String!, $number: Int!) {
-  repository(owner: $owner, name: $repo) {
-    issue(number: $number) {
-      body
-      author { __typename login }
-      authorAssociation
-      comments(last: 100) {
-        nodes { body createdAt authorAssociation author { __typename login } }
-      }
-    }
-  }
-}`;
-
-function extractGraphqlNodes(container: unknown): readonly unknown[] {
-  if (!isPlainObject(container) || !Array.isArray(container.nodes)) return [];
-  return container.nodes;
-}
-
-function normalizeGraphqlPreviewEntity(
-  kind: "pull_request" | "issue",
-  parsed: unknown,
-): Record<string, unknown> | null {
-  if (!isPlainObject(parsed)) return null;
-  const data = isPlainObject(parsed.data) ? parsed.data : null;
-  const repoNode = data && isPlainObject(data.repository) ? data.repository : null;
-  const field = kind === "pull_request" ? "pullRequest" : "issue";
-  const node = repoNode && isPlainObject(repoNode[field]) ? repoNode[field] : null;
-  if (!node) return null;
-  return {
-    body: typeof node.body === "string" ? node.body : "",
-    author: node.author,
-    authorAssociation: node.authorAssociation,
-    comments: extractGraphqlNodes(node.comments),
-    ...(kind === "pull_request" ? { reviews: extractGraphqlNodes(node.reviews) } : {}),
-  };
-}
-
-/** Quick check whether raw entity body, comments, or reviews contain any preview marker. */
-export function hasRawPreviewMarker(raw: Record<string, unknown>): boolean {
-  if (typeof raw.body === "string" && raw.body.toLowerCase().includes(MARKER_PREFIX)) return true;
-  for (const field of ["comments", "reviews"] as const) {
-    const list = raw[field];
-    if (!Array.isArray(list)) continue;
-    for (const item of list) {
-      if (
-        isPlainObject(item) &&
-        typeof item.body === "string" &&
-        item.body.toLowerCase().includes(MARKER_PREFIX)
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/** Fail-soft GraphQL fetch returning comments/reviews with authoritative actor `__typename`. */
-export async function fetchGitHubPreviewSourceViaGh(
-  kind: "pull_request" | "issue",
-  repository: string,
-  num: number,
-  execImpl: HilExecFileImpl,
-): Promise<Record<string, unknown> | null> {
-  const [owner, repo] = repository.split("/");
-  if (!owner || !repo || !Number.isSafeInteger(num) || num <= 0) return null;
-  const query = kind === "pull_request" ? GRAPHQL_PR_PREVIEW_QUERY : GRAPHQL_ISSUE_PREVIEW_QUERY;
-  try {
-    const res = await execImpl(
-      "gh",
-      [
-        "api",
-        "graphql",
-        "-f",
-        `query=${query}`,
-        "-f",
-        `owner=${owner}`,
-        "-f",
-        `repo=${repo}`,
-        "-F",
-        `number=${num}`,
-      ],
-      { shell: false, timeout: GH_PREVIEW_GRAPHQL_TIMEOUT_MS },
-    );
-    const parsed = tryParseJson(res?.stdout ?? "{}");
-    return parsed.ok ? normalizeGraphqlPreviewEntity(kind, parsed.value) : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Parse preview deployments from activity entries and body (newest first, O(n) linear scan). */
 export function parseAutomationPreviewMarkers(
   activity: readonly EntityActivityItem[],
@@ -372,4 +333,56 @@ export function parseAutomationPreviewMarkers(
     );
   }
   return dedupeNewestFirst(collected);
+}
+
+function collectEntityTexts(
+  raw: Record<string, unknown>,
+  fallbackActivity: readonly EntityActivityItem[],
+): string[] {
+  const texts: string[] = [];
+  if (typeof raw.body === "string" && raw.body) texts.push(raw.body);
+  const rawEntries = extractRawCommentEntries(raw);
+  if (rawEntries.length > 0) {
+    for (const entry of rawEntries) texts.push(entry.body);
+    return texts;
+  }
+  for (const item of fallbackActivity) {
+    if (item.body) texts.push(item.body);
+  }
+  return texts;
+}
+
+function scanTextForFallbackUrls(
+  rawText: string,
+  slots: { hosted: string; tunnel: string; local: string },
+): void {
+  const text = rawText.length > MAX_SCAN_TEXT_LEN ? rawText.slice(0, MAX_SCAN_TEXT_LEN) : rawText;
+  for (const m of text.matchAll(FALLBACK_URL_RE)) {
+    const candidate = m[0];
+    const remote = validateAllowlistedPreviewUrl(candidate, true);
+    if (remote) {
+      if (remote.mode === "tunnel" && !slots.tunnel) slots.tunnel = remote.url;
+      else if (remote.mode === "hosted" && !slots.hosted) slots.hosted = remote.url;
+      continue;
+    }
+    const safeLocal = validateLocalPreviewUrl(candidate);
+    if (safeLocal && !slots.local) slots.local = safeLocal;
+  }
+}
+
+/** Extract allowlisted fallback preview URLs from raw entity text without inventing placeholders. */
+export function extractFallbackPreviewUrls(
+  raw: Record<string, unknown>,
+  fallbackActivity: readonly EntityActivityItem[],
+): GitHubPreviewUrls | undefined {
+  const slots = { hosted: "", tunnel: "", local: "" };
+  for (const rawText of collectEntityTexts(raw, fallbackActivity)) {
+    scanTextForFallbackUrls(rawText, slots);
+  }
+  if (!slots.hosted && !slots.tunnel && !slots.local) return undefined;
+  return Object.freeze({
+    ...(slots.hosted ? { hosted: slots.hosted } : {}),
+    ...(slots.tunnel ? { tunnel: slots.tunnel } : {}),
+    ...(slots.local ? { local: slots.local } : {}),
+  });
 }

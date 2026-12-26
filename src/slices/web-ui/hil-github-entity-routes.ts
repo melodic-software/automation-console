@@ -1,8 +1,10 @@
 import type http from "node:http";
 
 import { errorMessage } from "../../shared/guards.ts";
+import { HIL_REPO_NOT_ALLOWLISTED_MESSAGE } from "../../shared/hil-hints.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { AuditLogger } from "./audit-log.ts";
+import { emitHilMutationRefresh, type HilMutationRefreshContext } from "./hil-field-signal.ts";
 import {
   type HilRouteOptions,
   isValidRepositoryName,
@@ -45,6 +47,7 @@ export interface HilEntityRouteContext {
   readonly entityClient?: HilEntityClient | undefined;
   readonly getRepoConventions: () => readonly RepoConventionSummary[];
   readonly onRepoMutated?: ((repository: string) => void) | undefined;
+  readonly sseHub?: HilMutationRefreshContext["sseHub"] | undefined;
   readonly auditLog: AuditLogger;
 }
 
@@ -80,7 +83,7 @@ export function resolveHilEntityAllowedMethods(pathname: string): string | null 
 
 function ensureAllowlistedRepo(ctx: HilEntityRouteContext, repo: string): boolean {
   if (resolveHilAccess(ctx.hil).isRepoAllowed(repo)) return true;
-  ctx.responder.sendError(403, "FORBIDDEN_POLICY", "Repository is not in the --hil-repo allowlist");
+  ctx.responder.sendError(403, "FORBIDDEN_POLICY", HIL_REPO_NOT_ALLOWLISTED_MESSAGE);
   return false;
 }
 
@@ -160,7 +163,13 @@ async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
     },
     () => client.rerunJob({ repository, jobId, runId, jobName }),
   );
-  ctx.onRepoMutated?.(repository);
+  emitHilMutationRefresh(ctx, {
+    repository,
+    eventType: "stage.queued",
+    stage: "hil-rerun-job",
+    status: "queued",
+    dispatchMetadata: { jobId, jobName, ...(runId ? { runId } : {}) },
+  });
   ctx.responder.sendJson(202, { schemaVersion: 1, ok: true, repository, jobId, jobName });
 }
 
@@ -216,7 +225,13 @@ async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> 
         checkpointId,
       }),
   );
-  ctx.onRepoMutated?.(repository);
+  emitHilMutationRefresh(ctx, {
+    repository,
+    eventType: "signal.applied",
+    stage: "hil-async-resume",
+    status: "completed",
+    dispatchMetadata: { targetKind, targetNumber, decision },
+  });
   ctx.responder.sendJson(200, {
     schemaVersion: 1,
     ok: true,
@@ -299,7 +314,14 @@ async function handleCreateIssuePost(ctx: HilEntityRouteContext): Promise<void> 
     { action: "hil.create-issue", repository, target: "issue:new", details: { title, labels } },
     () => entityClientFor(ctx).createIssue({ repository, title, body: description, labels }),
   );
-  ctx.onRepoMutated?.(repository);
+  emitHilMutationRefresh(ctx, {
+    repository,
+    eventType: "signal.applied",
+    stage: "hil-create-issue",
+    status: "completed",
+    targetUrl: created.url,
+    dispatchMetadata: { issueNumber: created.number, title: created.title, labels },
+  });
   ctx.responder.sendJson(201, { schemaVersion: 1, ok: true, issue: created });
 }
 

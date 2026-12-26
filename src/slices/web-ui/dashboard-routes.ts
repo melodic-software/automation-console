@@ -174,6 +174,7 @@ function dispatchTerminalOrEntity(ctx: RouteRequestContext, method: string, url:
     entityClient: rt.hilEntityClient,
     getRepoConventions: () => rt.getSnapshot().repoConventions ?? [],
     onRepoMutated: rt.triggerRepoRefresh,
+    sseHub: rt.sseHub,
     auditLog: rt.auditLog,
   });
 }
@@ -195,6 +196,7 @@ export function handleMutationRoute(ctx: RouteRequestContext, method: string, ur
       responder,
       hil: hilOpts,
       onRepoMutated: rt.triggerRepoRefresh,
+      sseHub: rt.sseHub,
       auditLog: rt.auditLog,
     })
   )

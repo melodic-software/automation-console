@@ -83,6 +83,7 @@ export interface DashboardServerHandle {
   readonly port: number;
   readonly csrfToken: string;
   readonly publishEvent: SseEventHub["publishEvent"];
+  readonly notifySnapshotUpdated: () => void;
   readonly close: () => Promise<void>;
 }
 
@@ -270,6 +271,7 @@ export function startDashboardServer(
         port: addr.port,
         csrfToken: rt.csrfToken,
         publishEvent: rt.sseHub.publishEvent,
+        notifySnapshotUpdated: pollSnapshotUpdate,
         close: () =>
           new Promise<void>((done) => {
             stopRuntime();

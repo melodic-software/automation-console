@@ -1,5 +1,6 @@
 import type http from "node:http";
 
+import { formatHilRepoAllowlistHint } from "../../shared/hil-hints.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import { resolveAdHocContextInputs } from "./ad-hoc-context-resolve.ts";
 import { buildRepoMetaResolver, handleAdHocDispatchPost } from "./ad-hoc-dispatch-route.ts";
@@ -104,7 +105,7 @@ async function readAllowlistedRequest(
       403,
       "FORBIDDEN_POLICY",
       `Forbidden (repository not allowlisted or ${capability} disabled)`,
-      `Start with --hil-repo ${repository} to allowlist this repository.`,
+      formatHilRepoAllowlistHint(repository),
     );
     return null;
   }

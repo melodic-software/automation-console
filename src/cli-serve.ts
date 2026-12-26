@@ -305,6 +305,10 @@ export async function startLiveMonitorServer(
   const unbridgeEvents = bridgeDaemonEventsToSse(daemon.events, server.publishEvent, {
     webBaseUrl,
   });
+  const onDaemonUpdate = (): void => {
+    server.notifySnapshotUpdated();
+  };
+  daemon.events.on("update", onDaemonUpdate);
   if (!opts.once) {
     void daemon.start().catch((error: unknown) => {
       const message = daemon.recordError(error);
@@ -316,6 +320,7 @@ export async function startLiveMonitorServer(
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    daemon.events.off("update", onDaemonUpdate);
     unbridgeEvents();
     await server.close();
     daemon.stop();

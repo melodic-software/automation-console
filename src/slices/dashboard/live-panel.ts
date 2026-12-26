@@ -1,3 +1,4 @@
+import { formatHilFieldHint, formatHilReadOnlyNotice } from "../../shared/hil-hints.ts";
 import type { OrgVariablesSummary } from "../../shared/org-variables.ts";
 import { pluralize } from "./copy-vocabulary.ts";
 import type { MetricTone } from "./formatters.ts";
@@ -72,7 +73,7 @@ function renderHilControls(repoOptions: string): string {
           </div>
           <div class="hil-actions">
             <button type="submit" id="hil-dispatch-btn" class="btn btn-primary" aria-describedby="hil-dispatch-hint" disabled>Dispatch workflow</button>
-            <span id="hil-dispatch-hint" class="field-hint">Requires an allowed repository (start with --hil-repo) and a selected workflow.</span>
+            <span id="hil-dispatch-hint" class="field-hint">${esc(formatHilFieldHint("a selected workflow"))}</span>
           </div>
         </fieldset>
       </form>
@@ -92,7 +93,7 @@ function renderHilControls(repoOptions: string): string {
           </div>
           <div class="hil-actions">
             <button type="submit" id="hil-signal-btn" class="btn btn-primary" aria-describedby="hil-signal-hint" disabled>Send signal</button>
-            <span id="hil-signal-hint" class="field-hint">Requires an allowed repository (start with --hil-repo) and a numeric issue or PR target.</span>
+            <span id="hil-signal-hint" class="field-hint">${esc(formatHilFieldHint("a numeric issue or PR target"))}</span>
           </div>
         </fieldset>
       </form>
@@ -119,7 +120,7 @@ export function renderLiveConsoleSection(
   const leversBlock = renderRunnerLeversCard(orgVariables, hilEnabled);
   const hilBlock = hilEnabled
     ? renderHilControls(repoOptions)
-    : `<div id="hil-controls" class="card between hil-panel" data-hil-panel data-hil-readonly="true"><p class="muted">Read-only mode: start the server with <code>--hil-repo</code> to enable workflow dispatch and signal controls.</p></div>`;
+    : `<div id="hil-controls" class="card between hil-panel" data-hil-panel data-hil-readonly="true"><p class="muted">${esc(formatHilReadOnlyNotice("enable workflow dispatch and signal controls"))}</p></div>`;
 
   return `<section id="live-console" class="stack-md live-console" data-section="live-console" aria-labelledby="live-console-heading">
   <div class="between">

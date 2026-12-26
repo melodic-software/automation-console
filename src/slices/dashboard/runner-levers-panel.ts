@@ -1,3 +1,4 @@
+import { HIL_CONFIG_FLAGS } from "../../shared/hil-hints.ts";
 import {
   type OrgVariablesSummary,
   type RunnerFailoverTier,
@@ -44,7 +45,7 @@ function renderFailoverQuickActions(orgVars: OrgVariablesSummary, hilEnabled: bo
   const workflow = orgVars.failoverWorkflow?.trim() ?? "";
   if (workflow === "") return "";
   if (!hilEnabled) {
-    return `<p class="muted">Failover workflow <code>${esc(workflow)}</code> configured (read-only: start with <code>--hil-repo</code> to enable 1-click failover/rollback).</p>`;
+    return `<p class="muted">Failover workflow <code>${esc(workflow)}</code> configured (read-only: start with <code>${esc(HIL_CONFIG_FLAGS)}</code> to enable 1-click failover/rollback).</p>`;
   }
   const repoAttr = orgVars.failoverRepository
     ? ` data-hil-failover-repo="${esc(orgVars.failoverRepository)}"`

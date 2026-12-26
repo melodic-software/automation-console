@@ -1,6 +1,13 @@
 import { ensureEntitySession } from "./entity-issue-modals.js";
 import { closeOverlay, openOverlay } from "./overlays.js";
-import { apiJson, errMsg, mk, mkBtn, mkSel } from "./terminal-workspace-helpers.js";
+import {
+  apiJson,
+  errMsg,
+  formatClientHilHint,
+  mk,
+  mkBtn,
+  mkSel,
+} from "./terminal-workspace-helpers.js";
 
 const CANONICAL_CAPABILITIES = [
   "simplify-code",
@@ -237,7 +244,7 @@ async function openAdHocTaskModal(initialRepo) {
   }
   const repos = session.repos ?? [];
   if (repos.length === 0) {
-    notify("Start the console with --hil-repo to launch cloud tasks.", "warn");
+    notify(formatClientHilHint("launch cloud tasks"), "warn");
     return;
   }
 
