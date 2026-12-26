@@ -47,6 +47,7 @@
     "deadcode": "knip",
     "schemas:check": "node scripts/sync-schemas.ts --check",
     "schemas:sync": "node scripts/sync-schemas.ts --sync",
-    "verify": "node scripts/verify-live.ts"
+    "verify": "node scripts/verify-live.ts",
+    "verify:stateful": "node scripts/verify-stateful.ts"
   }
 }

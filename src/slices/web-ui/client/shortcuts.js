@@ -93,7 +93,12 @@ function openShortcutsDialog(trigger = null) {
 }
 
 function handleKeydown(ev) {
+  if (ev.isComposing || ev.keyCode === 229) return;
   if (ev.metaKey || ev.ctrlKey || ev.altKey || isEditableTarget(ev.target)) {
+    disarmChord();
+    return;
+  }
+  if (document.documentElement.dataset.singleKeyShortcuts === "off") {
     disarmChord();
     return;
   }

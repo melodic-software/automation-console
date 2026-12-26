@@ -36,6 +36,18 @@ export const OVERRIDES_CSS = `
     }
   }
 
+  @media (prefers-reduced-transparency: reduce) {
+    :root {
+      --surface-glass: var(--surface);
+    }
+    .drawer-backdrop,
+    .ac-term-modal-backdrop,
+    .popover {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
   @media (forced-colors: active) {
     body::before,
     body::after {
@@ -59,10 +71,17 @@ export const OVERRIDES_CSS = `
     }
     .tab-btn[aria-current="page"],
     .tab-btn[aria-selected="true"],
+    .review-tab[aria-selected="true"],
+    .facet-btn[aria-current="true"],
     .seg-btn[aria-pressed="true"],
-    .chip[aria-pressed="true"] {
+    .chip[aria-pressed="true"],
+    .cap-chip[aria-pressed="true"] {
       outline: 2px solid Highlight;
       outline-offset: -2px;
+    }
+    .tree-node,
+    .proto-preview-panel {
+      border-color: CanvasText;
     }
     [role="switch"] {
       border: 2px solid ButtonText;

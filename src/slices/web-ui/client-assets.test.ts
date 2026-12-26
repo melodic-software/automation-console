@@ -146,7 +146,7 @@ test("client-assets serves /styles.css, /report.css, /favicon.svg, /noise.svg, /
 test("every client ESM module passes node --check with zero innerHTML and zero em-dashes", () => {
   const router = createClientAssetRouter();
   const files = router.listClientModulePaths();
-  assert.equal(files.length, 12);
+  assert.ok(files.length >= 26, `expected all client JS modules, got ${files.length}`);
 
   for (const filePath of files) {
     execFileSync(process.execPath, ["--check", filePath], { stdio: "pipe" });

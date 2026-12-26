@@ -3,7 +3,7 @@ import { hasRedMain, shortName, sortedRepositoryNames } from "./evidence.ts";
 import { countActiveIncidents } from "./incidents-model.ts";
 import { renderInspectorSheet } from "./inspector-sheet.ts";
 import { countNeedsYouActionable } from "./needs-you-model.ts";
-import { parseQuery, type Query, target } from "./query.ts";
+import { parseQuery, type Query, resolveBreadcrumbLabel, target } from "./query.ts";
 import { computeSystemHealth, renderSystemStatusPopover } from "./rail-shell.ts";
 import { findHubDefinition } from "./registries.ts";
 import type { RenderExtras } from "./registry-types.ts";
@@ -16,6 +16,7 @@ export interface MonitorFragmentResult {
   readonly html: string;
   readonly title: string;
   readonly hub: string;
+  readonly hubLabel: string;
   readonly repo: string;
 }
 
@@ -113,7 +114,8 @@ export function renderMonitorFragment(
   const navData = `<div id="nav-badge-data" hidden data-nav-needs-you="${nyCount}" data-nav-incidents="${incCount}" data-nav-health-red="${healthRed ? "true" : "false"}" data-base-tone="${health.tone}"${completedAttr}></div>`;
   const statusPopHtml = renderSystemStatusPopover(vm, q, extras);
   const html = `<!doctype html><html lang="en"><head><title>${esc(title)}</title></head><body><main id="main" tabindex="-1">${mainHtml}</main>${inspectorHtml}${navData}${statusPopHtml}</body></html>`;
-  return Object.freeze({ html, title, hub: hub.id, repo: q.repo });
+  const hubLabel = resolveBreadcrumbLabel(q.hub, q.tab, hub.label);
+  return Object.freeze({ html, title, hub: hub.id, hubLabel, repo: q.repo });
 }
 
 export function renderMonitor(

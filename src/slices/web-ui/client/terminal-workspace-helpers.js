@@ -300,7 +300,7 @@ function buildInspectorPrefill(root, launchBtn) {
   const itemTitle = root.dataset.itemTitle || "";
   const title = (itemTitle || itemId || repo || "Terminal session").slice(0, 64);
   const itemUrl = root.dataset.itemUrl || "";
-  const summaryParts = [repo, itemId, itemTitle].filter(Boolean).join(" — ");
+  const summaryParts = [repo, itemId, itemTitle].filter(Boolean).join(" - ");
   const initialPrompt = summaryParts
     ? `Investigate ${summaryParts}${itemUrl ? ` (${itemUrl})` : ""}`
     : "";

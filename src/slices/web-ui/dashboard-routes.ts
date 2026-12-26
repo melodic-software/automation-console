@@ -4,14 +4,13 @@ import os from "node:os";
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import type { RunArtifactsFetcher } from "../daemon/index.ts";
 import {
-  HUB_LABELS,
   type RenderMonitorExtras,
   renderMonitor,
   renderMonitorFragment,
 } from "../dashboard/index.ts";
 import type { AuditLogger } from "./audit-log.ts";
 import type { BuildProvenance } from "./build-info.ts";
-import type { createClientAssetRouter } from "./client-assets.ts";
+import { type createClientAssetRouter, serveClientAssetIfMatched } from "./client-assets.ts";
 import {
   buildPrCommandIndex,
   getCachedViewModel,
@@ -258,12 +257,6 @@ function buildReportRenderOptions(
     : { ...renderOpts, served: true };
 }
 
-function resolveHubLabel(hub: string, title: string): string {
-  return Object.hasOwn(HUB_LABELS, hub)
-    ? HUB_LABELS[hub as keyof typeof HUB_LABELS]
-    : title.split("·")[0]?.trim() || "Overview";
-}
-
 function renderHtmlOrFragment(
   ctx: RouteRequestContext,
   url: URL,
@@ -301,14 +294,15 @@ function renderHtmlOrFragment(
     hostId: os.hostname(),
   };
   if (isFragment) {
+    const t0 = performance.now();
     const vm = getCachedViewModel(cache, snap, renderOpts);
     const frag = renderMonitorFragment(vm, url.searchParams, extras);
-    const hubLabel = resolveHubLabel(frag.hub, frag.title);
     const railSummary = `${vm.snapshot.status.repositories.length} repos · ${vm.snapshot.status.summary.totalPrs} open PRs`;
+    res.setHeader("Server-Timing", `fragment;dur=${(performance.now() - t0).toFixed(2)}`);
     responder.sendResponse(
       200,
       JSON_TYPE,
-      JSON.stringify({ schemaVersion: 1, ...frag, hubLabel, railSummary }),
+      JSON.stringify({ schemaVersion: 1, ...frag, railSummary }),
     );
     return true;
   }
@@ -332,9 +326,14 @@ function renderHtmlOrFragment(
 /** Dispatch read-only HTTP routes (`GET`, `HEAD`). */
 export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
   const { req, rt, responder } = ctx;
-  const asset = rt.assets.resolveAsset(url.pathname);
-  if (asset) {
-    responder.sendResponse(asset.status, asset.contentType, asset.body);
+  if (
+    serveClientAssetIfMatched(
+      url.pathname,
+      req.headers["if-none-match"],
+      rt.assets,
+      responder.sendResponse,
+    )
+  ) {
     return;
   }
   if (url.pathname === "/api/events") {

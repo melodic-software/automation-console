@@ -35,7 +35,7 @@ export function renderSystemView(vm: Model, q: Query, extras: RenderExtras = {})
     <div class="between section-head system-hub-bar">
       <div>
         <h1>System</h1>
-        <p class="muted">Incidents, fleet matrix, spend &amp; waste, delivery traces, worktrees, and CCAR health</p>
+        <p class="muted">Incidents, fleet matrix, spend &amp; waste, delivery &amp; traces, worktrees, and collection diagnostics</p>
       </div>
       ${systemTabs}
     </div>

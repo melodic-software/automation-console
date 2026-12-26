@@ -352,23 +352,41 @@ test("W3C DTCG 3-tier token manifest exposes primitive, semantic, and component 
   assert.ok(totalLeaves >= 60, `Expected >= 60 DTCG leaf tokens, got ${totalLeaves}`);
 });
 
+function collectDeclaredCssTokens(): ReadonlySet<string> {
+  const tokens = new Set<string>();
+  for (const css of Object.values(STYLE_LAYERS)) {
+    for (const m of css.matchAll(/(--[a-z0-9-]+)\s*:/gu)) {
+      if (m[1]) tokens.add(m[1]);
+    }
+  }
+  return tokens;
+}
+
 test("Strict token consumption boundary: zero --p-*, raw hex/rgba, magic z-index, fractional weights, or fixed bg attachment outside tokens", () => {
   const nonTokenLayers = [
     ["shell", STYLE_LAYERS.shell],
     ["monitorGrain", STYLE_LAYERS.monitorGrain],
     ["components", STYLE_LAYERS.components],
+    ["calmM1", STYLE_LAYERS.calmM1],
     ["cards", STYLE_LAYERS.cards],
     ["tables", STYLE_LAYERS.tables],
+    ["terminal", STYLE_LAYERS.terminal],
     ["overlays", STYLE_LAYERS.overlays],
     ["report", STYLE_LAYERS.report],
     ["overrides", STYLE_LAYERS.overrides],
   ] as const;
+
+  const declaredTokens = collectDeclaredCssTokens();
 
   for (const [name, rawCss] of nonTokenLayers) {
     const css = name === "overrides" ? stripPrintBlocks(rawCss) : rawCss;
     assert.doesNotMatch(css, /--p-[a-z0-9-]+/u, `${name} must not consume --p-* primitives`);
     assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/u, `${name} must not embed raw hex colors`);
     assert.doesNotMatch(css, /\b(?:rgba?|hsla?)\s*\(/iu, `${name} must not embed raw rgb/rgba/hsl`);
+    for (const match of css.matchAll(/var\(\s*(--[a-z0-9-]+)\s*[,)]/gu)) {
+      const token = match[1] ?? "";
+      assert.ok(declaredTokens.has(token), `${name} references undefined CSS token ${token}`);
+    }
     for (const match of css.matchAll(/z-index\s*:\s*([^;}\n]+)/gu)) {
       const value = (match[1] ?? "").trim();
       assert.match(

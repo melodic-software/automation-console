@@ -7,6 +7,8 @@ const PREF_VALUES = Object.freeze({
   signals: new Set(["semantic", "monochrome"]),
   density: new Set(["compact", "comfortable", "spacious"]),
   size: new Set(["10", "12", "15", "24", "25", "50", "100"]),
+  overviewStrip: new Set(["on", "off"]),
+  singleKeyShortcuts: new Set(["on", "off"]),
 });
 
 const LEGACY_PRESET_HUB_MAP = Object.freeze({
@@ -25,6 +27,8 @@ const DEFAULT_PREFS = Object.freeze({
   signals: "semantic",
   density: "comfortable",
   size: "24",
+  overviewStrip: "on",
+  singleKeyShortcuts: "on",
   savedPresets: [],
 });
 
@@ -88,7 +92,17 @@ function readStoredPrefs() {
 
 function writeStoredPrefs(prefs) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    const out = {
+      theme: prefs.theme,
+      accent: prefs.accent,
+      signals: prefs.signals,
+      density: prefs.density,
+      size: prefs.size,
+      ...(prefs.overviewStrip === "off" ? { overviewStrip: "off" } : {}),
+      ...(prefs.singleKeyShortcuts === "off" ? { singleKeyShortcuts: "off" } : {}),
+      savedPresets: prefs.savedPresets,
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(out));
   } catch {
     void 0;
   }
@@ -116,6 +130,8 @@ function applyDataset(prefs) {
   root.dataset.accent = prefs.accent;
   root.dataset.signals = prefs.signals;
   root.dataset.density = prefs.density;
+  root.dataset.overviewStrip = prefs.overviewStrip;
+  root.dataset.singleKeyShortcuts = prefs.singleKeyShortcuts;
 }
 
 export function resolveEffectiveTheme(theme) {
@@ -145,6 +161,13 @@ function syncControls(prefs) {
     typeof document.getElementById === "function"
       ? document.getElementById("rail-theme-label")
       : null;
+  const disableBox =
+    typeof document.getElementById === "function"
+      ? document.getElementById("shortcuts-disable-single-key")
+      : null;
+  if (disableBox && "checked" in disableBox) {
+    disableBox.checked = prefs.singleKeyShortcuts === "off";
+  }
   if (railLabel) {
     railLabel.textContent =
       resolveEffectiveTheme(prefs.theme) === "light" ? "Obsidian theme" : "Daylight theme";
@@ -182,11 +205,13 @@ export function syncSystemStatusFreshness(root = document) {
   if (dot) dot.className = `nav-dot ${nextTone}`;
   const label =
     nextTone === "danger"
-      ? "System status: degraded"
+      ? "Collector: Degraded"
       : nextTone === "warn"
-        ? "System status: notice"
-        : "System status: healthy";
+        ? "Collector: Notice"
+        : "Collector: OK";
   trigger.setAttribute("aria-label", label);
+  const labelEl = trigger.querySelector?.("[data-collector-label]");
+  if (labelEl) labelEl.textContent = label;
   const freshEl = root.querySelector?.("[data-freshness-el]");
   if (freshEl?.classList) freshEl.classList.toggle("warn", stale);
 }
@@ -316,6 +341,15 @@ function handleCustomizeClick(ev) {
 
 function handleCustomizeChange(ev) {
   const target = ev.target;
+  if (
+    target &&
+    typeof target.hasAttribute === "function" &&
+    target.hasAttribute("data-toggle-single-key") &&
+    "checked" in target
+  ) {
+    updatePref("singleKeyShortcuts", target.checked ? "off" : "on");
+    return;
+  }
   if (target instanceof HTMLSelectElement && target.hasAttribute("data-pref-key")) {
     updatePref(target.getAttribute("data-pref-key"), target.value);
   }

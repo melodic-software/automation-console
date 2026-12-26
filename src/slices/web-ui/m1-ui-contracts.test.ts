@@ -103,21 +103,40 @@ test("M1 calm 3+1 rail, slim topbar, SVG sprite, Runs hub, System 5-tab hub, and
   assert.match(sysHtml, /Fleet &amp; Levers/u);
   assert.match(sysHtml, /Spend &amp; Waste/u);
   assert.match(sysHtml, /Delivery &amp; Traces/u);
-  assert.match(sysHtml, /Worktrees &amp; CCAR/u);
+  assert.match(sysHtml, /Worktrees &amp; Diagnostics/u);
   assert.doesNotMatch(sysHtml, /\bstyle=/iu);
+
+  const tracesHtml = renderMonitor(vm, new URLSearchParams("view=system&tab=traces"), {
+    liveConsole: true,
+    hilEnabled: true,
+  });
+  assert.match(
+    tracesHtml,
+    /id="topbar-hub-label"[^>]*>System \/ Delivery &amp; Traces \/ Correlated traces<\/span>/u,
+  );
+  assert.match(tracesHtml, /aria-label="Delivery views"[\s\S]*Correlated traces/u);
+  assert.match(inboxHtml, /id="fleet-overview-strip"/u);
+  assert.match(inboxHtml, /rel="modulepreload" href="\/app\/main\.js"/u);
+  assert.match(inboxHtml, /Collector: OK/u);
+  assert.match(inboxHtml, /shortcuts-disable-single-key/u);
+  assert.match(runsHtml, /id="pause-events-btn"/u);
 });
 
 test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-tracker modules with zero inline style mutations", () => {
   const router = createClientAssetRouter();
   for (const mod of [
     "entity-evidence.js",
+    "entity-decision-dock.js",
     "entity-sections.js",
     "entity-inspector.js",
     "ad-hoc-modal.js",
     "run-tracker.js",
+    "delegation-tree.js",
+    "prototype-preview.js",
   ]) {
     const asset = router.resolveAsset(`/app/${mod}`);
     assert.ok(asset && asset.status === 200, `expected 200 for /app/${mod}`);
+    assert.ok(asset.etag?.startsWith('"sha256-'), `expected ETag for /app/${mod}`);
     assert.doesNotMatch(
       asset.body,
       /\.style\./u,
@@ -126,11 +145,18 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
     assert.doesNotMatch(asset.body, /innerHTML/u, `${mod} must not use innerHTML`);
   }
 
+  const allPaths = router.listClientModulePaths();
+  assert.ok(allPaths.some((p) => p.endsWith("delegation-tree.js")));
+  assert.ok(allPaths.some((p) => p.endsWith("prototype-preview.js")));
+  assert.ok(allPaths.some((p) => p.endsWith("entity-evidence.js")));
+
   const evidence = router.resolveAsset("/app/entity-evidence.js");
-  assert.ok(evidence);
+  const decisionDock = router.resolveAsset("/app/entity-decision-dock.js");
+  assert.ok(evidence && decisionDock);
   assert.match(evidence.body, /preload = "none"/u);
-  assert.match(evidence.body, /\/api\/hil\/async-resume/u);
-  assert.match(evidence.body, /Undo/u);
+  assert.match(decisionDock.body, /\/api\/hil\/async-resume/u);
+  assert.match(decisionDock.body, /Undo/u);
+  assert.match(decisionDock.body, /Rejecting/u);
 
   const sections = router.resolveAsset("/app/entity-sections.js");
   assert.ok(sections);

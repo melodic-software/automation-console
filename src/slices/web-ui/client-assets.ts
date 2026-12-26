@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
@@ -54,11 +55,14 @@ const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set([
   "terminal-xterm.js",
   "terminal-session-modal.js",
   "entity-evidence.js",
+  "entity-decision-dock.js",
   "entity-sections.js",
   "entity-inspector.js",
   "entity-issue-modals.js",
   "ad-hoc-modal.js",
   "run-tracker.js",
+  "delegation-tree.js",
+  "prototype-preview.js",
 ]);
 
 const ALLOWED_VENDOR_ASSETS: ReadonlyMap<string, string> = new Map([
@@ -73,6 +77,16 @@ interface ClientAssetResponse {
   readonly status: number;
   readonly contentType: string;
   readonly body: string;
+  readonly etag?: string | undefined;
+  readonly cacheControl?: string | undefined;
+}
+
+const APP_CACHE_CONTROL = "no-cache, must-revalidate";
+const VENDOR_MAX_AGE_SEC = 365 * 86_400;
+const VENDOR_CACHE_CONTROL = `public, max-age=${VENDOR_MAX_AGE_SEC}, immutable`;
+
+function computeAssetEtag(body: string): string {
+  return `"sha256-${createHash("sha256").update(body).digest("hex").slice(0, 16)}"`;
 }
 
 interface ClientAssetRouterOptions {
@@ -103,13 +117,68 @@ function resolveRealDir(rawDir: string): string | null {
   }
 }
 
+function buildAssetResponseHeaders(asset: ClientAssetResponse): Readonly<Record<string, string>> {
+  return {
+    ...(asset.etag ? { etag: asset.etag } : {}),
+    ...(asset.cacheControl ? { "cache-control": asset.cacheControl } : {}),
+  };
+}
+
+function isAssetNotModified(
+  asset: ClientAssetResponse,
+  ifNoneMatchHeader: string | readonly string[] | undefined,
+): boolean {
+  if (asset.status !== 200 || !asset.etag || !ifNoneMatchHeader) return false;
+  const raw = Array.isArray(ifNoneMatchHeader) ? ifNoneMatchHeader.join(",") : ifNoneMatchHeader;
+  return raw.includes(asset.etag);
+}
+
+export function serveClientAssetIfMatched(
+  pathname: string,
+  ifNoneMatchHeader: string | readonly string[] | undefined,
+  assets: ClientAssetRouter,
+  send: (
+    status: number,
+    contentType: string,
+    body: string,
+    extraHeaders?: Readonly<Record<string, string>>,
+  ) => void,
+): boolean {
+  const asset = assets.resolveAsset(pathname);
+  if (!asset) return false;
+  const hdrs = buildAssetResponseHeaders(asset);
+  const notMod = isAssetNotModified(asset, ifNoneMatchHeader);
+  send(
+    notMod ? 304 : asset.status,
+    notMod ? "" : asset.contentType,
+    notMod ? "" : asset.body,
+    hdrs,
+  );
+  return true;
+}
+
 /** Create the static stylesheet, client ESM module, and vendored terminal asset router. */
 export function createClientAssetRouter(options: ClientAssetRouterOptions = {}): ClientAssetRouter {
   const clientDir = options.clientDir ?? DEFAULT_CLIENT_DIR;
   const terminalAssetsDir = options.terminalAssetsDir ?? DEFAULT_TERMINAL_ASSETS_DIR;
   const cache = new Map<string, string>();
+  const etagCache = new Map<string, string>();
   const getStylesheet = options.getStylesheet ?? (() => "");
   const getReportStylesheet = options.getReportStylesheet ?? (() => "");
+
+  const withCacheHeaders = (
+    cacheKey: string,
+    contentType: string,
+    body: string,
+    cacheControl = APP_CACHE_CONTROL,
+  ): ClientAssetResponse => {
+    let etag = etagCache.get(cacheKey);
+    if (!etag) {
+      etag = computeAssetEtag(body);
+      etagCache.set(cacheKey, etag);
+    }
+    return { status: 200, contentType, body, etag, cacheControl };
+  };
 
   const readContainedText = (dir: string, fileName: string, cacheKey: string): string | null => {
     const cached = cache.get(cacheKey);
@@ -140,20 +209,20 @@ export function createClientAssetRouter(options: ClientAssetRouterOptions = {}):
 
   const resolveStaticAsset = (pathname: string): ClientAssetResponse | null => {
     if (pathname === "/styles.css") {
-      return { status: 200, contentType: CSS_TYPE, body: getStylesheet() };
+      return withCacheHeaders("static:/styles.css", CSS_TYPE, getStylesheet());
     }
     if (pathname === "/report.css") {
-      return { status: 200, contentType: CSS_TYPE, body: getReportStylesheet() };
+      return withCacheHeaders("static:/report.css", CSS_TYPE, getReportStylesheet());
     }
     if (pathname === "/favicon.ico") {
       return { status: 204, contentType: "", body: "" };
     }
     const svg = STATIC_SVG_ASSETS.get(pathname);
     if (svg !== undefined) {
-      return { status: 200, contentType: SVG_TYPE, body: svg };
+      return withCacheHeaders(`static:${pathname}`, SVG_TYPE, svg);
     }
     return pathname === "/app.js"
-      ? { status: 200, contentType: JS_TYPE, body: APP_ENTRY_SCRIPT }
+      ? withCacheHeaders("static:/app.js", JS_TYPE, APP_ENTRY_SCRIPT)
       : null;
   };
 
@@ -163,7 +232,9 @@ export function createClientAssetRouter(options: ClientAssetRouterOptions = {}):
     const contentType = ALLOWED_VENDOR_ASSETS.get(fileName);
     if (!contentType) return notFoundAsset();
     const body = readContainedText(terminalAssetsDir, fileName, `vendor:${fileName}`);
-    return body === null ? notFoundAsset() : { status: 200, contentType, body };
+    return body === null
+      ? notFoundAsset()
+      : withCacheHeaders(`vendor:${fileName}`, contentType, body, VENDOR_CACHE_CONTROL);
   };
 
   const resolveAppModule = (moduleName: string): ClientAssetResponse => {
@@ -173,7 +244,7 @@ export function createClientAssetRouter(options: ClientAssetRouterOptions = {}):
       : EXTRA_CLIENT_JS_MODULES.has(moduleName) || ALLOWED_CLIENT_MODULES.has(moduleName)
         ? readContainedText(clientDir, moduleName, `app:${moduleName}`)
         : null;
-    return body === null ? notFoundAsset() : { status: 200, contentType: JS_TYPE, body };
+    return body === null ? notFoundAsset() : withCacheHeaders(`app:${moduleName}`, JS_TYPE, body);
   };
 
   const resolveAsset = (pathname: string): ClientAssetResponse | null => {
@@ -189,7 +260,8 @@ export function createClientAssetRouter(options: ClientAssetRouterOptions = {}):
     const baseReal = resolveRealDir(clientDir);
     if (!baseReal) return Object.freeze([]);
     const paths: string[] = [];
-    for (const name of ALLOWED_CLIENT_MODULES) {
+    const names = [...ALLOWED_CLIENT_MODULES, ...EXTRA_CLIENT_JS_MODULES];
+    for (const name of names) {
       const resolved = resolveContainedFile(baseReal, name);
       if (resolved.kind === "ok") paths.push(resolved.realPath);
     }

@@ -507,7 +507,7 @@ test("syncSystemStatusFreshness degrades cached HTML when completedAt exceeds 15
 
     syncSystemStatusFreshness(doc);
     assert.equal(dot.className, "nav-dot warn");
-    assert.equal(trigger.getAttribute("aria-label"), "System status: notice");
+    assert.equal(trigger.getAttribute("aria-label"), "Collector: Notice");
     assert.equal(warnToggled, true);
 
     const mainEl = new FakeNode("main");
@@ -564,7 +564,7 @@ test("syncSystemStatusFromDoc clears stale dot on newer snapshot and legacy pres
 
     syncSystemStatusFromDoc(parsedDoc, doc);
     assert.equal(dot.className, "nav-dot ok");
-    assert.equal(trigger.getAttribute("aria-label"), "System status: healthy");
+    assert.equal(trigger.getAttribute("aria-label"), "Collector: OK");
     assert.match(curPop.allText, /Cycle #4/u);
 
     const activeNav = new FakeNode("a");
