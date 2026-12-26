@@ -20,18 +20,21 @@ const PREVIEW_ATTR_RE = /\b(provider|url|sha)=([^\s"'>]+)/giu;
 const SAFE_PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const SAFE_SHA_RE = /^[0-9a-f]{7,40}$/iu;
 const TRUSTED_PREVIEW_BOTS = new Set([
-  "github-actions",
   "github-actions[bot]",
-  "cloudflare-pages",
   "cloudflare-pages[bot]",
-  "melodic-automation-lanes",
   "melodic-automation-lanes[bot]",
+]);
+const TRUSTED_PREVIEW_BOT_BARE_LOGINS = new Set([
+  "github-actions",
+  "cloudflare-pages",
+  "melodic-automation-lanes",
 ]);
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 interface PreviewSourceEntry {
   readonly body: string;
   readonly author?: string | undefined;
+  readonly authorIsBot?: boolean | undefined;
   readonly createdAt?: string | undefined;
   readonly authorAssociation?: string | undefined;
 }
@@ -54,6 +57,7 @@ function isAllowlistedPreviewUrl(rawUrl: string): string | null {
 function isTrustedPreviewAuthor(meta?: Omit<PreviewSourceEntry, "body">): boolean {
   const login = (meta?.author ?? "").trim().toLowerCase();
   if (login && TRUSTED_PREVIEW_BOTS.has(login)) return true;
+  if (login && meta?.authorIsBot && TRUSTED_PREVIEW_BOT_BARE_LOGINS.has(login)) return true;
   const assoc = (meta?.authorAssociation ?? "").trim().toUpperCase();
   return assoc !== "" && TRUSTED_ASSOCIATIONS.has(assoc);
 }
@@ -115,12 +119,25 @@ function extractMarkersFromText(
   return out;
 }
 
+function isAuthorBotActor(author: unknown): boolean {
+  if (!isPlainObject(author)) return false;
+  if (typeof author.is_bot === "boolean" && author.is_bot) return true;
+  const typeName =
+    typeof author.__typename === "string"
+      ? author.__typename
+      : typeof author.type === "string"
+        ? author.type
+        : "";
+  return typeName.toLowerCase() === "bot";
+}
+
 function toRawCommentEntry(item: unknown): PreviewSourceEntry | null {
   if (!isPlainObject(item) || typeof item.body !== "string" || !item.body) return null;
   const author =
     isPlainObject(item.author) && typeof item.author.login === "string"
       ? item.author.login
       : undefined;
+  const authorIsBot = isAuthorBotActor(item.author);
   const createdAt =
     typeof item.createdAt === "string"
       ? item.createdAt
@@ -129,36 +146,59 @@ function toRawCommentEntry(item: unknown): PreviewSourceEntry | null {
         : undefined;
   const authorAssociation =
     typeof item.authorAssociation === "string" ? item.authorAssociation : undefined;
-  return { body: item.body, author, createdAt, authorAssociation };
+  return { body: item.body, author, authorIsBot, createdAt, authorAssociation };
+}
+
+function parseTimestampMs(raw?: string): number {
+  if (!raw) return Number.NEGATIVE_INFINITY;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
 
 function extractRawCommentEntries(raw: Record<string, unknown>): PreviewSourceEntry[] {
-  const out: PreviewSourceEntry[] = [];
+  const indexed: Array<{
+    readonly entry: PreviewSourceEntry;
+    readonly ts: number;
+    readonly idx: number;
+  }> = [];
   for (const field of ["comments", "reviews"] as const) {
     const list = raw[field];
     if (!Array.isArray(list)) continue;
     for (const item of list) {
       const entry = toRawCommentEntry(item);
-      if (entry) out.push(entry);
+      if (entry) {
+        indexed.push({ entry, ts: parseTimestampMs(entry.createdAt), idx: indexed.length });
+      }
     }
   }
-  return out;
+  indexed.sort((a, b) => (a.ts === b.ts ? a.idx - b.idx : a.ts - b.ts));
+  return indexed.map((item) => item.entry);
+}
+
+function collectGroupNewestFirst(
+  collected: readonly GitHubPreviewDeployment[],
+  wantTrusted: boolean,
+  seen: Set<string>,
+  out: GitHubPreviewDeployment[],
+): void {
+  for (let i = collected.length - 1; i >= 0; i -= 1) {
+    const entry = collected[i];
+    if (!entry || Boolean(entry.trusted) !== wantTrusted) continue;
+    const key = `${entry.provider}:${entry.url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
+  }
 }
 
 function dedupeNewestFirst(
   collected: readonly GitHubPreviewDeployment[],
 ): readonly GitHubPreviewDeployment[] {
   const seen = new Set<string>();
-  const newestFirst: GitHubPreviewDeployment[] = [];
-  for (let i = collected.length - 1; i >= 0; i -= 1) {
-    const entry = collected[i];
-    if (!entry) continue;
-    const key = `${entry.provider}:${entry.url}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    newestFirst.push(entry);
-  }
-  return Object.freeze(newestFirst);
+  const ordered: GitHubPreviewDeployment[] = [];
+  collectGroupNewestFirst(collected, true, seen, ordered);
+  collectGroupNewestFirst(collected, false, seen, ordered);
+  return Object.freeze(ordered);
 }
 
 /** Parse preview deployments from raw GitHub entity comments/reviews/body before truncation. */
@@ -177,13 +217,18 @@ export function parsePreviewMarkersFromRawEntity(
         : undefined;
     const assoc = typeof raw.authorAssociation === "string" ? raw.authorAssociation : undefined;
     collected.push(
-      ...extractMarkersFromText(body, { author: bodyAuthor, authorAssociation: assoc }),
+      ...extractMarkersFromText(body, {
+        author: bodyAuthor,
+        authorIsBot: isAuthorBotActor(raw.author),
+        authorAssociation: assoc,
+      }),
     );
   }
   for (const entry of rawEntries) {
     collected.push(
       ...extractMarkersFromText(entry.body, {
         author: entry.author,
+        authorIsBot: entry.authorIsBot,
         createdAt: entry.createdAt,
         authorAssociation: entry.authorAssociation,
       }),

@@ -12,6 +12,26 @@ const SAFE_PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const SAFE_SHA_RE = /^[0-9a-f]{7,40}$/iu;
 
 /** @param {string} rawUrl */
+function isTunnelHostname(rawUrl) {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host.endsWith(".trycloudflare.com") && host.length > ".trycloudflare.com".length;
+  } catch {
+    return false;
+  }
+}
+
+/** @param {string} rawUrl */
+function isPagesHostname(rawUrl) {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host.endsWith(".pages.dev") && host.length > ".pages.dev".length;
+  } catch {
+    return false;
+  }
+}
+
+/** @param {string} rawUrl */
 function sanitizePreviewUrl(rawUrl) {
   let parsed;
   try {
@@ -22,10 +42,8 @@ function sanitizePreviewUrl(rawUrl) {
   if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") {
     return null;
   }
-  const host = parsed.hostname.toLowerCase();
-  const isPages = host.endsWith(".pages.dev") && host.length > ".pages.dev".length;
-  const isTunnel = host.endsWith(".trycloudflare.com") && host.length > ".trycloudflare.com".length;
-  return isPages || isTunnel ? parsed.toString() : null;
+  const normalized = parsed.toString();
+  return isPagesHostname(normalized) || isTunnelHostname(normalized) ? normalized : null;
 }
 
 /** @param {string} rawUrl */
@@ -111,9 +129,8 @@ function scanFallbackUrls(corpus) {
     const u = m[0];
     const safeRemote = sanitizePreviewUrl(u);
     if (safeRemote) {
-      const host = new URL(safeRemote).hostname.toLowerCase();
-      if (host.endsWith(".trycloudflare.com") && !found.tunnel) found.tunnel = safeRemote;
-      else if (host.endsWith(".pages.dev") && !found.pages) found.pages = safeRemote;
+      if (isTunnelHostname(safeRemote) && !found.tunnel) found.tunnel = safeRemote;
+      else if (isPagesHostname(safeRemote) && !found.pages) found.pages = safeRemote;
       continue;
     }
     const safeLocal = sanitizeLocalPreviewUrl(u);
@@ -128,8 +145,9 @@ function resolvePrimaryLivePreview(entity, corpus) {
     ? entity.previews.map(normalizePreviewRecord).filter(Boolean)
     : [];
   const list = serverPreviews.length > 0 ? serverPreviews : parseMarkersFromCorpus(corpus);
+  const trusted = list.find((/** @type {any} */ p) => Boolean(p?.trusted));
   return /** @type {{ provider: string; url: string; sha: string; author: string; trusted: boolean } | null} */ (
-    list[0] ?? null
+    trusted ?? list[0] ?? null
   );
 }
 
@@ -153,11 +171,7 @@ export function detectPreviewState(entity) {
   const corpus = buildEntityCorpus(entity);
   const livePreview = resolvePrimaryLivePreview(entity, corpus);
   const found = scanFallbackUrls(corpus);
-  const liveSlot = livePreview
-    ? livePreview.url.includes("trycloudflare.com")
-      ? "tunnel"
-      : "pages"
-    : "";
+  const liveSlot = livePreview ? (isTunnelHostname(livePreview.url) ? "tunnel" : "pages") : "";
   if (livePreview && liveSlot) found[liveSlot] = livePreview.url;
   const repoSlug = String(entity?.repository || "repo").split("/")[1] || "repo";
   const num = Number(entity?.number || 0);

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import {
@@ -6,6 +8,7 @@ import {
   parseAndValidatePrefetchUrls,
   parseVerifiedRepoMeta,
 } from "./ad-hoc-context-resolve.ts";
+import { AD_HOC_DISPATCH_INPUT_KEYS } from "./ad-hoc-dispatch-route.ts";
 import { type DashboardSnapshot, startDashboardServer } from "./dashboard-server.ts";
 import { createTransportHilMutationClient } from "./hil-github-client.ts";
 import { fetchGitHubEntityViaGh } from "./terminal/github-entity-fetch.ts";
@@ -511,4 +514,201 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
   } finally {
     g.document = prevDoc;
   }
+});
+
+function findRepoRoot(startDir: string): string {
+  let dir = startDir;
+  while (!existsSync(path.join(dir, "package.json"))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) throw new Error("Unable to locate repository root");
+    dir = parent;
+  }
+  return dir;
+}
+
+test("on-ad-hoc-agent.yml declares every forwarded /api/ad-hoc/dispatch input key", () => {
+  const repoRoot = findRepoRoot(path.dirname(new URL(import.meta.url).pathname));
+  const wfPath = path.join(repoRoot, ".github/workflows/on-ad-hoc-agent.yml");
+  const yaml = readFileSync(wfPath, "utf8");
+  const lines = yaml.split(/\r?\n/u);
+  const inputsIdx = lines.findIndex((line) => /^\s{4}inputs:\s*$/u.test(line));
+  assert.ok(inputsIdx >= 0, "workflow_dispatch.inputs block must exist");
+  const declared = new Set<string>();
+  for (let i = inputsIdx + 1; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    if (/^\S/u.test(line)) break;
+    const match = /^\s{6}([a-zA-Z0-9_-]+):\s*$/u.exec(line);
+    if (match?.[1]) declared.add(match[1]);
+  }
+  for (const key of AD_HOC_DISPATCH_INPUT_KEYS) {
+    assert.equal(
+      declared.has(key),
+      true,
+      `on-ad-hoc-agent.yml must declare workflow_dispatch input "${key}"`,
+    );
+  }
+});
+
+test("preview markers harden bot trust, chronological sorting, trust precedence, and tunnel hostname matching", async () => {
+  const bareLoginPr = await fetchGitHubEntityViaGh("pull_request", "acme/demo", 101, async () => ({
+    stdout: JSON.stringify({
+      number: 101,
+      title: "Bare login check",
+      state: "OPEN",
+      url: "https://github.com/acme/demo/pull/101",
+      body: "",
+      labels: [],
+      comments: [
+        {
+          author: { login: "github-actions" },
+          authorAssociation: "NONE",
+          createdAt: "2026-12-26T01:00:00Z",
+          body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://bare.demo.pages.dev sha=aaaaaaa -->",
+        },
+        {
+          author: { login: "github-actions", type: "User" },
+          authorAssociation: "NONE",
+          createdAt: "2026-12-26T01:05:00Z",
+          body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://user.demo.pages.dev sha=bbbbbbb -->",
+        },
+      ],
+    }),
+    stderr: "",
+  }));
+  assert.equal(bareLoginPr.previews?.length, 2);
+  assert.equal(bareLoginPr.previews?.[0]?.trusted, false);
+  assert.equal(bareLoginPr.previews?.[1]?.trusted, false);
+
+  const reviewVsCommentPr = await fetchGitHubEntityViaGh(
+    "pull_request",
+    "acme/demo",
+    102,
+    async () => ({
+      stdout: JSON.stringify({
+        number: 102,
+        title: "Review vs comment timestamp ordering",
+        state: "OPEN",
+        url: "https://github.com/acme/demo/pull/102",
+        body: "",
+        labels: [],
+        comments: [
+          {
+            author: { login: "github-actions[bot]" },
+            createdAt: "2026-12-26T03:00:00Z",
+            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://newer-comment.demo.pages.dev sha=bbbbbbb -->",
+          },
+        ],
+        reviews: [
+          {
+            author: { login: "github-actions", __typename: "Bot" },
+            submittedAt: "2026-12-26T01:00:00Z",
+            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://older-review.demo.pages.dev sha=aaaaaaa -->",
+          },
+        ],
+      }),
+      stderr: "",
+    }),
+  );
+  assert.equal(reviewVsCommentPr.previews?.[0]?.url, "https://newer-comment.demo.pages.dev/");
+  assert.equal(reviewVsCommentPr.previews?.[0]?.sha, "bbbbbbb");
+  assert.equal(reviewVsCommentPr.previews?.[1]?.url, "https://older-review.demo.pages.dev/");
+  assert.equal(reviewVsCommentPr.previews?.[1]?.trusted, true);
+
+  const trustPrecedencePr = await fetchGitHubEntityViaGh(
+    "pull_request",
+    "acme/demo",
+    103,
+    async () => ({
+      stdout: JSON.stringify({
+        number: 103,
+        title: "Untrusted comments cannot displace trusted bot preview",
+        state: "OPEN",
+        url: "https://github.com/acme/demo/pull/103",
+        body: "",
+        labels: [],
+        comments: [
+          {
+            author: { login: "github-actions[bot]" },
+            createdAt: "2026-12-26T01:00:00Z",
+            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://genuine.demo.pages.dev sha=1111111 -->",
+          },
+          {
+            author: { login: "external-user" },
+            authorAssociation: "NONE",
+            createdAt: "2026-12-26T02:00:00Z",
+            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://genuine.demo.pages.dev sha=9999999 -->",
+          },
+          {
+            author: { login: "external-user" },
+            authorAssociation: "NONE",
+            createdAt: "2026-12-26T03:00:00Z",
+            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://attacker.demo.pages.dev sha=8888888 -->",
+          },
+        ],
+      }),
+      stderr: "",
+    }),
+  );
+  assert.equal(trustPrecedencePr.previews?.length, 2);
+  assert.equal(trustPrecedencePr.previews?.[0]?.url, "https://genuine.demo.pages.dev/");
+  assert.equal(trustPrecedencePr.previews?.[0]?.sha, "1111111");
+  assert.equal(trustPrecedencePr.previews?.[0]?.trusted, true);
+  assert.equal(trustPrecedencePr.previews?.[1]?.url, "https://attacker.demo.pages.dev/");
+  assert.equal(trustPrecedencePr.previews?.[1]?.trusted, false);
+
+  const previewClient = (await import(
+    new URL("./client/prototype-preview-live.js", import.meta.url).href
+  )) as {
+    detectPreviewState: (entity: unknown) => {
+      detectedMode: string;
+      pages: string;
+      tunnel: string;
+      livePreview: { url: string; sha: string; trusted: boolean } | null;
+    };
+  };
+
+  const clientPrefersTrusted = previewClient.detectPreviewState({
+    repository: "acme/demo",
+    number: 103,
+    body: "",
+    activity: [],
+    previews: [
+      {
+        provider: "cloudflare-pages",
+        url: "https://attacker.demo.pages.dev/",
+        sha: "8888888",
+        author: "external-user",
+        trusted: false,
+      },
+      {
+        provider: "cloudflare-pages",
+        url: "https://genuine.demo.pages.dev/",
+        sha: "1111111",
+        author: "github-actions[bot]",
+        trusted: true,
+      },
+    ],
+  });
+  assert.equal(clientPrefersTrusted.livePreview?.url, "https://genuine.demo.pages.dev/");
+  assert.equal(clientPrefersTrusted.livePreview?.sha, "1111111");
+  assert.equal(clientPrefersTrusted.livePreview?.trusted, true);
+
+  const pagesWithTunnelQuery = previewClient.detectPreviewState({
+    repository: "acme/demo",
+    number: 104,
+    body: "",
+    activity: [],
+    previews: [
+      {
+        provider: "cloudflare-pages",
+        url: "https://pr-1.demo.pages.dev/?from=x.trycloudflare.com",
+        sha: "abcdef1",
+        author: "github-actions[bot]",
+        trusted: true,
+      },
+    ],
+  });
+  assert.equal(pagesWithTunnelQuery.detectedMode, "pages");
+  assert.equal(pagesWithTunnelQuery.pages, "https://pr-1.demo.pages.dev/?from=x.trycloudflare.com");
+  assert.equal(pagesWithTunnelQuery.tunnel, "https://preview-104.trycloudflare.com");
 });

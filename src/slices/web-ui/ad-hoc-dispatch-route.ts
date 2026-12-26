@@ -26,7 +26,7 @@ const MAX_AD_HOC_BODY_BYTES = 64 * 1024;
 const AD_HOC_WORKFLOW_RE = /^(?:on-)?ad-hoc-agent\.ya?ml$/iu;
 const ALLOWED_MODES = new Set(["readonly", "draft-pr"]);
 const GH_META_TIMEOUT_MS = 15_000;
-const AD_HOC_KEY_SET: ReadonlySet<string> = new Set([
+export const AD_HOC_DISPATCH_INPUT_KEYS: ReadonlySet<string> = new Set([
   "mode",
   "capability",
   "task_instructions",
@@ -78,7 +78,7 @@ function collectRawAdHocInputs(
   | { readonly ok: false; readonly error: string } {
   const baseInputs = isPlainObject(body.inputs) ? body.inputs : {};
   for (const key of Object.keys(baseInputs)) {
-    if (!AD_HOC_KEY_SET.has(key)) {
+    if (!AD_HOC_DISPATCH_INPUT_KEYS.has(key)) {
       return { ok: false, error: `Input key "${key}" is not allowed on /api/ad-hoc/dispatch` };
     }
   }
