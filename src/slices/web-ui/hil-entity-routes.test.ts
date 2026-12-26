@@ -496,6 +496,89 @@ test("fetchGitHubEntityViaGh hydrates GraphQL subIssues on issues and fails soft
   assert.equal(failSoft.subIssues, undefined);
 });
 
+function mockSubIssuesPageReply(
+  num: number,
+  title: string,
+  state: string,
+  hasNextPage: boolean,
+  endCursor: string | null,
+) {
+  return {
+    stdout: JSON.stringify({
+      data: {
+        repository: {
+          issue: {
+            subIssues: {
+              nodes: [
+                {
+                  number: num,
+                  title,
+                  state,
+                  url: `https://github.com/acme/web/issues/${num}`,
+                  repository: { nameWithOwner: "acme/web" },
+                },
+              ],
+              pageInfo: { hasNextPage, endCursor },
+            },
+          },
+        },
+      },
+    }),
+    stderr: "",
+  };
+}
+
+function mockParentIssueReply(num: number, title: string) {
+  return {
+    stdout: JSON.stringify({
+      number: num,
+      title,
+      state: "OPEN",
+      url: `https://github.com/acme/web/issues/${num}`,
+      body: "Parent",
+      labels: [],
+    }),
+    stderr: "",
+  };
+}
+
+test("fetchGitHubEntityViaGh paginates GraphQL subIssues with cursor and caps at 5 pages", async () => {
+  const seenCursors: (string | null)[] = [];
+  const multiPage = await fetchGitHubEntityViaGh("issue", "acme/web", 40, async (_f, args) => {
+    if (args[0] !== "api" || args[1] !== "graphql") {
+      return mockParentIssueReply(40, "Large parent epic");
+    }
+    const afterArg = args.find((a) => a.startsWith("after="));
+    const cursor = afterArg ? afterArg.slice("after=".length) : null;
+    seenCursors.push(cursor);
+    return cursor === null
+      ? mockSubIssuesPageReply(41, "Page 1 child", "OPEN", true, "cursor-p1")
+      : mockSubIssuesPageReply(42, "Page 2 child", "CLOSED", false, null);
+  });
+  assert.deepEqual(seenCursors, [null, "cursor-p1"]);
+  assert.deepEqual(
+    multiPage.subIssues?.map((s) => s.number),
+    [41, 42],
+  );
+
+  let graphqlCalls = 0;
+  const bounded = await fetchGitHubEntityViaGh("issue", "acme/web", 50, async (_f, args) => {
+    if (args[0] !== "api" || args[1] !== "graphql") {
+      return mockParentIssueReply(50, "Huge parent");
+    }
+    graphqlCalls += 1;
+    return mockSubIssuesPageReply(
+      100 + graphqlCalls,
+      `Child ${graphqlCalls}`,
+      "OPEN",
+      true,
+      `cursor-${graphqlCalls}`,
+    );
+  });
+  assert.equal(graphqlCalls, 5);
+  assert.equal(bounded.subIssues?.length, 5);
+});
+
 test("terminal-workspace client exports initTerminalWorkspace cleanly", () => {
   assert.equal(typeof initTerminalWorkspace, "function");
 });
