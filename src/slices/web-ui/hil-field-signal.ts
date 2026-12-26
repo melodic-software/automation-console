@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import { errorMessage } from "../../shared/guards.ts";
+import { errorMessage, trimTrailingSlashes } from "../../shared/guards.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
-import type { SseEventPublisher } from "./console-types.ts";
+import type { LifecycleEvent, SseEventPublisher } from "./console-types.ts";
 import { createGhHilMutationClient, type HilMutationClient } from "./hil-github-client.ts";
 import {
   buildSignalLifecycleEvent,
+  createTraceparent,
   type HilExecFileResult,
   type HilRouteOptions,
 } from "./hil-validators.ts";
@@ -71,12 +72,9 @@ export interface HilMutationRefreshContext {
   readonly sseHub?:
     | {
         readonly publishEvent: (
-          ev: Record<string, unknown>,
+          ev: LifecycleEvent,
           opts?: { readonly eventName?: string; readonly id?: string },
         ) => { readonly data: unknown } | null;
-        readonly publishSnapshotUpdated?:
-          | ((observedAt: string, cycleCount?: number) => unknown)
-          | undefined;
       }
     | undefined;
 }
@@ -84,11 +82,7 @@ export interface HilMutationRefreshContext {
 export interface HilHandlerContext {
   readonly port: number;
   readonly csrfToken: string;
-  readonly sseHub: SseEventPublisher & {
-    readonly publishSnapshotUpdated?:
-      | ((observedAt: string, cycleCount?: number) => unknown)
-      | undefined;
-  };
+  readonly sseHub: SseEventPublisher;
   readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
   readonly hil?: HilRouteOptions | undefined;
   readonly getRepoConventions?: (() => readonly RepoConventionSummary[]) | undefined;
@@ -102,9 +96,6 @@ interface HilResponseContext {
     readonly publishEvent: (
       ev: ReturnType<typeof buildSignalLifecycleEvent>,
     ) => { readonly data: unknown } | null;
-    readonly publishSnapshotUpdated?:
-      | ((observedAt: string, cycleCount?: number) => unknown)
-      | undefined;
   };
   readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
 }
@@ -135,32 +126,37 @@ export async function runHilMutation(
   return (await runHilMutationResult(ctx, actionLabel, run)).ok;
 }
 
-/** Publish an immediate SSE lifecycle + snapshot update and trigger non-blocking repo refresh. */
+/** Publish an immediate schema-valid SSE lifecycle event and trigger non-blocking repo refresh. */
 export function emitHilMutationRefresh(
   ctx: HilMutationRefreshContext,
   params: {
     readonly repository: string;
     readonly eventType: "stage.queued" | "signal.applied";
     readonly stage: string;
-    readonly status: string;
+    readonly status: "queued" | "completed";
     readonly dispatchMetadata: Readonly<Record<string, unknown>>;
     readonly targetUrl?: string | undefined;
   },
 ): { readonly data: unknown } | null {
   const timestamp = hilNowIso(ctx.hil);
-  const event: Record<string, unknown> = {
+  const eventId = `${params.stage}-${randomUUID()}`;
+  const baseUrl = trimTrailingSlashes(ctx.hil?.webBaseUrl?.trim() || "https://github.com");
+  const repoUrl = `${baseUrl}/${params.repository}`;
+  const runUrl = params.targetUrl ?? repoUrl;
+  const event: LifecycleEvent = {
     schemaVersion: 1,
-    eventId: randomUUID(),
+    eventId,
     eventType: params.eventType,
     timestamp,
+    traceparent: createTraceparent(),
     repository: params.repository,
     stage: params.stage,
     status: params.status,
-    ...(params.targetUrl ? { deepLinks: [{ label: params.stage, url: params.targetUrl }] } : {}),
-    dispatchMetadata: params.dispatchMetadata,
+    runRef: { id: eventId, url: runUrl, runner: "hil-console", attempt: 1 },
+    deepLinks: params.targetUrl ? [{ label: params.stage, url: params.targetUrl }] : [],
+    dispatchMetadata: { source: "hil-console", ...params.dispatchMetadata },
   };
   const published = ctx.sseHub?.publishEvent(event, { eventName: params.eventType }) ?? null;
-  ctx.sseHub?.publishSnapshotUpdated?.(timestamp);
   try {
     ctx.onRepoMutated?.(params.repository);
   } catch {
@@ -176,7 +172,6 @@ export function publishHilResponse(
   fields: Record<string, unknown>,
 ): void {
   const published = ctx.sseHub.publishEvent(event);
-  ctx.sseHub.publishSnapshotUpdated?.(event.timestamp);
   if (typeof fields.repository === "string") {
     try {
       ctx.onRepoMutated?.(fields.repository);

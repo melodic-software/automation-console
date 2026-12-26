@@ -1,4 +1,9 @@
-import { detectPreviewState, renderLivePreviewCard } from "./prototype-preview-live.js";
+import {
+  buildPreviewFeedbackBody,
+  detectPreviewState,
+  renderLivePreviewCard,
+  syncPrivacyBadge,
+} from "./prototype-preview-live.js";
 import { apiJson, errMsg, formatClientHilHint, mk, mkBtn } from "./terminal-workspace-helpers.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -45,24 +50,6 @@ function syncDraft(key, val) {
     void 0;
   }
   return "";
-}
-
-/**
- * @param {string} note
- * @param {string} currentUrl
- * @param {string} activeMode
- * @param {{ provider: string; url: string; sha: string } | null} livePreview
- * @param {readonly { x: number; y: number; n: number }[]} pins
- */
-function buildPreviewFeedbackBody(note, currentUrl, activeMode, livePreview, pins) {
-  const pinSuffix =
-    pins.length > 0 ? `\n\nPins: ${pins.map((p) => `#${p.n} (${p.x}%, ${p.y}%)`).join(", ")}` : "";
-  const liveTag =
-    livePreview && currentUrl === livePreview.url
-      ? `${livePreview.provider} @ ${livePreview.sha.slice(0, 7)}`
-      : activeMode;
-  const previewLine = currentUrl ? `\n\nPreview (${liveTag}): ${currentUrl}` : "";
-  return `${note}${previewLine}${pinSuffix}`;
 }
 
 /**
@@ -153,10 +140,13 @@ export function renderPrototypePreview(host, entity, ctx) {
       openLink.hidden = true;
       openLink.setAttribute("aria-disabled", "true");
     }
-    if (spec) {
-      privacyBadge.textContent = spec.privacy;
-      privacyBadge.className = `badge badge-${spec.tone}`;
-    }
+    syncPrivacyBadge(
+      privacyBadge,
+      spec,
+      /** @type {"local" | "tunnel" | "hosted"} */ (activeMode),
+      hasUrl,
+      urls.trustedSlots,
+    );
     for (const b of modeButtons) {
       b.setAttribute("aria-pressed", String(b.dataset.mode === activeMode));
     }

@@ -16,21 +16,12 @@ export interface GitHubPreviewDeployment {
   readonly trusted?: boolean | undefined;
 }
 
-/** Server-normalized fallback preview URLs extracted from entity text (empty keys omitted). */
-export interface GitHubPreviewUrls {
-  readonly hosted?: string | undefined;
-  readonly tunnel?: string | undefined;
-  readonly local?: string | undefined;
-}
-
 const MARKER_OPEN = "<!--";
 const MARKER_CLOSE = "-->";
 const MARKER_PREFIX = "automation-preview:v1";
 const MAX_MARKER_LEN = 512;
 const MAX_SCAN_TEXT_LEN = 65_536;
 const PREVIEW_ATTR_RE = /\b(provider|url|sha|lifecycle)=([^\s"'>]+)/giu;
-const FALLBACK_URL_RE =
-  /https?:\/\/(?:127\.0\.0\.1:\d+|[^\s)>"']+(?:workers\.dev|pages\.dev|trycloudflare\.com))[^\s)>"']*/giu;
 const SAFE_PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const SAFE_SHA_RE = /^[0-9a-f]{7,40}$/iu;
 const TRUSTED_PREVIEW_BOTS = new Set([
@@ -45,7 +36,7 @@ const TRUSTED_PREVIEW_BOT_BARE_LOGINS = new Set([
 ]);
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
-interface PreviewSourceEntry {
+export interface PreviewSourceEntry {
   readonly body: string;
   readonly author?: string | undefined;
   readonly authorIsBot?: boolean | undefined;
@@ -80,7 +71,7 @@ function classifyAllowlistedPreviewHost(
   return null;
 }
 
-function validateAllowlistedPreviewUrl(
+export function validateAllowlistedPreviewUrl(
   rawUrl: string,
   plainFallbackOnly = false,
 ): { readonly url: string; readonly mode: PreviewHostingMode } | null {
@@ -96,25 +87,13 @@ function validateAllowlistedPreviewUrl(
   return mode ? { url: parsed.toString(), mode } : null;
 }
 
-function validateLocalPreviewUrl(rawUrl: string): string | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1") return null;
-  if (parsed.username !== "" || parsed.password !== "") return null;
-  return parsed.toString();
-}
-
 function parseLifecycle(raw: string | undefined): PreviewLifecycle | undefined {
   const clean = (raw ?? "").trim().toLowerCase();
   if (clean === "ephemeral" || clean === "persistent") return clean;
   return undefined;
 }
 
-function isTrustedPreviewAuthor(meta?: Omit<PreviewSourceEntry, "body">): boolean {
+export function isTrustedPreviewAuthor(meta?: Omit<PreviewSourceEntry, "body">): boolean {
   const login = (meta?.author ?? "").trim().toLowerCase();
   if (login && TRUSTED_PREVIEW_BOTS.has(login)) return true;
   if (login && meta?.authorIsBot && TRUSTED_PREVIEW_BOT_BARE_LOGINS.has(login)) return true;
@@ -182,7 +161,7 @@ function extractMarkersFromText(
   return out;
 }
 
-function isAuthorBotActor(author: unknown): boolean {
+export function isAuthorBotActor(author: unknown): boolean {
   if (!isPlainObject(author)) return false;
   if (typeof author.is_bot === "boolean" && author.is_bot) return true;
   const typeName =
@@ -218,7 +197,7 @@ function parseTimestampMs(raw?: string): number {
   return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
 
-function extractRawCommentEntries(raw: Record<string, unknown>): PreviewSourceEntry[] {
+export function extractRawCommentEntries(raw: Record<string, unknown>): PreviewSourceEntry[] {
   const indexed: Array<{
     readonly entry: PreviewSourceEntry;
     readonly ts: number;
@@ -333,60 +312,4 @@ export function parseAutomationPreviewMarkers(
     );
   }
   return dedupeNewestFirst(collected);
-}
-
-function collectEntityTexts(
-  raw: Record<string, unknown>,
-  fallbackActivity: readonly EntityActivityItem[],
-): string[] {
-  const texts: string[] = [];
-  const rawEntries = extractRawCommentEntries(raw);
-  if (rawEntries.length > 0) {
-    for (let i = rawEntries.length - 1; i >= 0; i -= 1) {
-      const entry = rawEntries[i];
-      if (entry) texts.push(entry.body);
-    }
-  } else {
-    for (let i = fallbackActivity.length - 1; i >= 0; i -= 1) {
-      const item = fallbackActivity[i];
-      if (item?.body) texts.push(item.body);
-    }
-  }
-  if (typeof raw.body === "string" && raw.body) texts.push(raw.body);
-  return texts;
-}
-
-function scanTextForFallbackUrls(
-  rawText: string,
-  slots: { hosted: string; tunnel: string; local: string },
-): void {
-  const text = rawText.length > MAX_SCAN_TEXT_LEN ? rawText.slice(0, MAX_SCAN_TEXT_LEN) : rawText;
-  for (const m of text.matchAll(FALLBACK_URL_RE)) {
-    const candidate = m[0];
-    const remote = validateAllowlistedPreviewUrl(candidate, true);
-    if (remote) {
-      if (remote.mode === "tunnel" && !slots.tunnel) slots.tunnel = remote.url;
-      else if (remote.mode === "hosted" && !slots.hosted) slots.hosted = remote.url;
-      continue;
-    }
-    const safeLocal = validateLocalPreviewUrl(candidate);
-    if (safeLocal && !slots.local) slots.local = safeLocal;
-  }
-}
-
-/** Extract allowlisted fallback preview URLs from raw entity text without inventing placeholders. */
-export function extractFallbackPreviewUrls(
-  raw: Record<string, unknown>,
-  fallbackActivity: readonly EntityActivityItem[],
-): GitHubPreviewUrls | undefined {
-  const slots = { hosted: "", tunnel: "", local: "" };
-  for (const rawText of collectEntityTexts(raw, fallbackActivity)) {
-    scanTextForFallbackUrls(rawText, slots);
-  }
-  if (!slots.hosted && !slots.tunnel && !slots.local) return undefined;
-  return Object.freeze({
-    ...(slots.hosted ? { hosted: slots.hosted } : {}),
-    ...(slots.tunnel ? { tunnel: slots.tunnel } : {}),
-    ...(slots.local ? { local: slots.local } : {}),
-  });
 }

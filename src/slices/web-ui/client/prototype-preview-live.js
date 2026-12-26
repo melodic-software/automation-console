@@ -89,12 +89,22 @@ export function detectPreviewState(entity) {
     tunnel: sanitizeRemoteHttpsUrl(rawFallback.tunnel),
     hosted: sanitizeRemoteHttpsUrl(rawFallback.hosted),
   };
-  if (livePreview) slots[livePreview.mode] = livePreview.url;
+  /** @type {Record<"local" | "tunnel" | "hosted", boolean>} */
+  const trustedSlots = {
+    local: Boolean(slots.local),
+    tunnel: Boolean(rawFallback.tunnelTrusted),
+    hosted: Boolean(rawFallback.hostedTrusted),
+  };
+  if (livePreview) {
+    slots[livePreview.mode] = livePreview.url;
+    trustedSlots[livePreview.mode] = livePreview.trusted;
+  }
   const detectedMode = livePreview ? livePreview.mode : pickDetectedMode(slots);
   return {
     local: slots.local,
     tunnel: slots.tunnel,
     hosted: slots.hosted,
+    trustedSlots,
     detectedLive: Boolean(livePreview || detectedMode),
     detectedMode,
     livePreview,
@@ -137,4 +147,38 @@ export function renderLivePreviewCard(preview) {
   openAnchor.rel = "noopener noreferrer";
   card.append(left, openAnchor);
   return card;
+}
+
+/**
+ * @param {string} note
+ * @param {string} currentUrl
+ * @param {string} activeMode
+ * @param {{ provider: string; url: string; sha: string } | null} livePreview
+ * @param {readonly { x: number; y: number; n: number }[]} pins
+ */
+export function buildPreviewFeedbackBody(note, currentUrl, activeMode, livePreview, pins) {
+  const pinSuffix =
+    pins.length > 0 ? `\n\nPins: ${pins.map((p) => `#${p.n} (${p.x}%, ${p.y}%)`).join(", ")}` : "";
+  const liveTag =
+    livePreview && currentUrl === livePreview.url
+      ? `${livePreview.provider} @ ${livePreview.sha.slice(0, 7)}`
+      : activeMode;
+  const previewLine = currentUrl ? `\n\nPreview (${liveTag}): ${currentUrl}` : "";
+  return `${note}${previewLine}${pinSuffix}`;
+}
+
+/**
+ * @param {HTMLElement} badge
+ * @param {{ privacy: string; tone: string } | undefined} spec
+ * @param {"local" | "tunnel" | "hosted"} modeKey
+ * @param {boolean} hasUrl
+ * @param {Record<"local" | "tunnel" | "hosted", boolean> | undefined} trustedSlots
+ */
+export function syncPrivacyBadge(badge, spec, modeKey, hasUrl, trustedSlots) {
+  if (!spec) return;
+  const untrustedRemote = hasUrl && modeKey !== "local" && !trustedSlots?.[modeKey];
+  badge.textContent = untrustedRemote
+    ? "Unverified external link · confirm host before opening"
+    : spec.privacy;
+  badge.className = untrustedRemote ? "badge badge-warn" : `badge badge-${spec.tone}`;
 }

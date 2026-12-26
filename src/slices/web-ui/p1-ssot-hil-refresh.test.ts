@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { parseLifecycleEvent } from "../../shared/contracts/telemetry.ts";
 import {
   formatHilFieldHint,
   formatHilReadOnlyNotice,
@@ -12,10 +13,8 @@ import {
 } from "../../shared/hil-hints.ts";
 import { type DashboardSnapshot, startDashboardServer } from "./dashboard-server.ts";
 import { createTransportHilMutationClient } from "./hil-github-client.ts";
-import {
-  extractFallbackPreviewUrls,
-  parseAutomationPreviewMarkers,
-} from "./terminal/github-preview-markers.ts";
+import { extractFallbackPreviewUrls } from "./terminal/github-preview-fallback.ts";
+import { parseAutomationPreviewMarkers } from "./terminal/github-preview-markers.ts";
 
 function makeSnapshot(observedAt: string, cycleCount: number): DashboardSnapshot {
   return {
@@ -107,20 +106,66 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
   const fallback = extractFallbackPreviewUrls(
     {
       body: "Docs: https://www.melodicsoftware.com/docs and old tunnel https://old-body.trycloudflare.com",
+      author: { login: "maintainer" },
+      authorAssociation: "MEMBER",
       comments: [
         {
+          author: { login: "github-actions[bot]" },
           createdAt: "2026-12-26T01:00:00Z",
           body: "Expired tunnel: https://expired-1.trycloudflare.com",
         },
         {
+          author: { login: "github-actions[bot]" },
           createdAt: "2026-12-26T05:00:00Z",
           body: "Fresh replacement tunnel: https://fresh-42.trycloudflare.com",
+        },
+        {
+          author: { login: "outsider" },
+          authorAssociation: "NONE",
+          createdAt: "2026-12-26T06:00:00Z",
+          body: "Phishing tunnel: https://attacker.trycloudflare.com and https://evil.demo.pages.dev",
         },
       ],
     },
     [],
   );
-  assert.deepEqual(fallback, { tunnel: "https://fresh-42.trycloudflare.com/" });
+  assert.deepEqual(fallback, {
+    tunnel: "https://fresh-42.trycloudflare.com/",
+    tunnelTrusted: true,
+    hosted: "https://evil.demo.pages.dev/",
+    hostedTrusted: false,
+  });
+
+  const bodyBeatsOutsider = extractFallbackPreviewUrls(
+    {
+      body: "PR author preview: https://pr-body.demo.pages.dev",
+      author: { login: "maintainer" },
+      authorAssociation: "MEMBER",
+      comments: [
+        {
+          author: { login: "outsider" },
+          authorAssociation: "NONE",
+          createdAt: "2026-12-26T07:00:00Z",
+          body: "Hijack preview: https://outsider.demo.pages.dev",
+        },
+      ],
+    },
+    [],
+  );
+  assert.deepEqual(bodyBeatsOutsider, {
+    hosted: "https://pr-body.demo.pages.dev/",
+    hostedTrusted: true,
+  });
+
+  const t0 = performance.now();
+  assert.equal(extractFallbackPreviewUrls({ body: "http://".repeat(9000) }, []), undefined);
+  assert.equal(extractFallbackPreviewUrls({ body: "https://".repeat(9000) }, []), undefined);
+  assert.equal(extractFallbackPreviewUrls({ body: "https://x ".repeat(13_000) }, []), undefined);
+  assert.equal(extractFallbackPreviewUrls({ body: "http://x ".repeat(13_000) }, []), undefined);
+  assert.ok(
+    performance.now() - t0 < 150,
+    "repeated scheme payloads must scan linearly in one pass",
+  );
 });
 
 test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + snapshot.updated, and return --hil-org hints on 403", async () => {
@@ -306,19 +351,34 @@ test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + sn
         buf.includes("hil-create-issue") &&
         buf.includes("hil-async-resume") &&
         buf.includes("hil-rerun-job") &&
-        buf.includes("hil-cancel-run") &&
-        buf.includes("event: snapshot.updated"),
+        buf.includes("hil-cancel-run"),
     );
     assert.match(mutationStream, /hil-create-issue/u);
     assert.match(mutationStream, /hil-async-resume/u);
     assert.match(mutationStream, /hil-rerun-job/u);
     assert.match(mutationStream, /hil-cancel-run/u);
-    assert.match(mutationStream, /event: snapshot\.updated/u);
+    assert.doesNotMatch(
+      mutationStream,
+      /event: snapshot\.updated/u,
+      "mutations must not emit premature snapshot.updated before a real snapshot changes",
+    );
+    const dataLines = mutationStream
+      .split("\n")
+      .filter((line) => line.startsWith("data: "))
+      .map((line) => JSON.parse(line.slice("data: ".length)) as Record<string, unknown>);
+    assert.ok(dataLines.length >= 7, "expected at least 7 emitted HIL lifecycle SSE events");
+    for (const rawEvent of dataLines) {
+      const parsed = parseLifecycleEvent(rawEvent);
+      assert.equal(parsed.schemaVersion, 1);
+      assert.ok(parsed.traceparent.length > 0);
+      assert.ok(parsed.runRef.id.length > 0);
+    }
 
     observedAt = "2026-12-26T22:01:00Z";
     cycleCount = 2;
     server.notifySnapshotUpdated();
     const pushedStream = await readSseUntil(reader, (buf) => buf.includes("2026-12-26T22:01:00Z"));
+    assert.match(pushedStream, /event: snapshot\.updated/u);
     assert.match(pushedStream, /2026-12-26T22:01:00Z/u);
   } finally {
     sseAc.abort();
