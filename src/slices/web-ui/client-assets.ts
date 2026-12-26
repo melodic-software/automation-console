@@ -63,6 +63,7 @@ const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set([
   "run-tracker.js",
   "delegation-tree.js",
   "prototype-preview.js",
+  "prototype-preview-live.js",
 ]);
 
 const ALLOWED_VENDOR_ASSETS: ReadonlyMap<string, string> = new Map([

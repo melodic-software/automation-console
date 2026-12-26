@@ -1,9 +1,8 @@
+import { detectPreviewState, renderLivePreviewCard } from "./prototype-preview-live.js";
 import { apiJson, errMsg, mk, mkBtn } from "./terminal-workspace-helpers.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_COMMENT_CHARS = 2000;
-const PREVIEW_URL_RE =
-  /https?:\/\/(?:127\.0\.0\.1:\d+|[^\s)>"']+(?:pages\.dev|trycloudflare\.com))[^\s)>"']*/giu;
 
 const HOSTING_MODES = Object.freeze([
   {
@@ -33,37 +32,6 @@ function svgEl(tag, attrs) {
   return el;
 }
 
-/** @param {string} corpus */
-function scanPreviewCorpus(corpus) {
-  /** @type {Record<string, string>} */
-  const found = { local: "", tunnel: "", pages: "" };
-  for (const m of corpus.matchAll(PREVIEW_URL_RE)) {
-    const u = m[0];
-    if (u.includes("trycloudflare.com") && !found.tunnel) found.tunnel = u;
-    else if (u.includes("pages.dev") && !found.pages) found.pages = u;
-    else if (u.includes("127.0.0.1") && !found.local) found.local = u;
-  }
-  return found;
-}
-
-/** @param {any} entity */
-function detectPreviewUrls(entity) {
-  const activity = Array.isArray(entity?.activity)
-    ? entity.activity.map((/** @type {any} */ a) => String(a?.body || ""))
-    : [];
-  const found = scanPreviewCorpus([String(entity?.body || ""), ...activity].join("\n"));
-  const repoSlug = String(entity?.repository || "repo").split("/")[1] || "repo";
-  const num = Number(entity?.number || 0);
-  const detectedMode = found.pages ? "pages" : found.tunnel ? "tunnel" : found.local ? "local" : "";
-  return {
-    local: found.local || `http://127.0.0.1:4173/?item=${encodeURIComponent(`${repoSlug}-${num}`)}`,
-    tunnel: found.tunnel || `https://preview-${num}.trycloudflare.com`,
-    pages: found.pages || `https://pr-${num}.${repoSlug}.pages.dev`,
-    detectedLive: Boolean(detectedMode),
-    detectedMode,
-  };
-}
-
 /** @param {string} key @param {string} [val] */
 function syncDraft(key, val) {
   try {
@@ -89,7 +57,7 @@ export function renderPrototypePreview(host, entity, ctx) {
     host.replaceChildren();
     return;
   }
-  const urls = detectPreviewUrls(entity);
+  const urls = detectPreviewState(entity);
   const draftKey = `ac:proto-feedback:${repo}#${num}`;
   let activeMode = urls.detectedMode || "local";
   let expanded = urls.detectedLive;
@@ -340,7 +308,11 @@ export function renderPrototypePreview(host, entity, ctx) {
       pins.length > 0
         ? `\n\nPins: ${pins.map((p) => `#${p.n} (${p.x}%, ${p.y}%)`).join(", ")}`
         : "";
-    const fullBody = `${note}\n\nPreview (${activeMode}): ${urlSpan.textContent}${pinSuffix}`;
+    const liveTag =
+      urls.livePreview && urlSpan.textContent === urls.livePreview.url
+        ? `${urls.livePreview.provider} @ ${urls.livePreview.sha.slice(0, 7)}`
+        : activeMode;
+    const fullBody = `${note}\n\nPreview (${liveTag}): ${urlSpan.textContent}${pinSuffix}`;
     if (!rIssue.checked && fullBody.length > MAX_COMMENT_CHARS) {
       textarea.setAttribute("aria-invalid", "true");
       errLine.textContent = `Comment with preview metadata is ${fullBody.length} characters (max ${MAX_COMMENT_CHARS}). Shorten feedback or select "New triaged issue".`;
@@ -387,6 +359,7 @@ export function renderPrototypePreview(host, entity, ctx) {
   });
 
   form.append(fbLabel, textarea, errLine, radioRow, submitBtn);
+  if (urls.livePreview) panel.appendChild(renderLivePreviewCard(urls.livePreview));
   panel.append(modeBar, privacyBadge, urlBar, stageSvg, pinControls, pinStatus, pinChips, form);
   card.append(head, panel);
   host.replaceChildren(card);

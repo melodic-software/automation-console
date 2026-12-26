@@ -1,9 +1,11 @@
 import type http from "node:http";
 
 import type { RepoConventionSummary } from "../../shared/types.ts";
-import type { SseEventPublisher } from "./console-types.ts";
+import { resolveAdHocContextInputs } from "./ad-hoc-context-resolve.ts";
+import { buildRepoMetaResolver, handleAdHocDispatchPost } from "./ad-hoc-dispatch-route.ts";
 import { checkFailoverInputPolicy, validateDispatchInputs } from "./hil-dispatch-inputs.ts";
 import {
+  type HilHandlerContext,
   handleSetFieldSignal,
   hilNowIso,
   publishHilResponse,
@@ -32,6 +34,7 @@ import {
 } from "./hil-validators.ts";
 import { isSameOriginRequest } from "./loopback-security.ts";
 
+export type { HilHandlerContext };
 export {
   ALLOWED_DISPATCH_INPUT_KEYS,
   ALLOWED_HIL_LABELS,
@@ -42,15 +45,6 @@ export {
 };
 
 const MAX_HIL_BODY_BYTES = 64 * 1024;
-export interface HilHandlerContext {
-  readonly port: number;
-  readonly csrfToken: string;
-  readonly sseHub: SseEventPublisher;
-  readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
-  readonly hil?: HilRouteOptions | undefined;
-  readonly getRepoConventions?: (() => readonly RepoConventionSummary[]) | undefined;
-  readonly onRepoMutated?: ((repository: string) => void) | undefined;
-}
 function readConventions(ctx: HilHandlerContext): readonly RepoConventionSummary[] {
   return ctx.getRepoConventions?.() ?? ctx.hil?.getRepoConventions?.() ?? [];
 }
@@ -117,6 +111,45 @@ async function readAllowlistedRequest(
   return request;
 }
 
+async function resolveVerifiedHilDispatchInputs(
+  ctx: HilHandlerContext,
+  repository: string,
+  rawInputs: Record<string, string>,
+): Promise<Record<string, string> | null> {
+  const hasContext =
+    "context_repos" in rawInputs || "context_repo_ids" in rawInputs || "prefetch_urls" in rawInputs;
+  if (!hasContext) return rawInputs;
+  if (rawInputs.context_repo_ids && !rawInputs.context_repos) {
+    sendHilJsonError(
+      ctx.sendJson,
+      400,
+      "BAD_REQUEST",
+      'Input "context_repo_ids" requires "context_repos" and cannot be supplied alone',
+    );
+    return null;
+  }
+  const res = await resolveAdHocContextInputs({
+    targetRepository: repository,
+    rawContextRepos: rawInputs.context_repos,
+    rawPrefetchUrls: rawInputs.prefetch_urls,
+    resolveRepoMeta: buildRepoMetaResolver(ctx),
+  });
+  if (!res.ok) {
+    sendHilJsonError(
+      ctx.sendJson,
+      res.status,
+      res.status === 400 ? "BAD_REQUEST" : "UPSTREAM_FAILED",
+      res.error,
+    );
+    return null;
+  }
+  const merged = { ...rawInputs };
+  delete merged.context_repos;
+  delete merged.context_repo_ids;
+  delete merged.prefetch_urls;
+  return { ...merged, ...res.inputs };
+}
+
 export async function handleHilDispatchPost(
   req: http.IncomingMessage,
   ctx: HilHandlerContext,
@@ -157,36 +190,43 @@ export async function handleHilDispatchPost(
     sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", policyError);
     return;
   }
+  const verifiedInputs = await resolveVerifiedHilDispatchInputs(
+    ctx,
+    repository,
+    inputsCheck.inputs,
+  );
+  if (!verifiedInputs) return;
 
   const dispatchRes = await runHilMutationResult(ctx, "workflow dispatch", () =>
     resolveHilMutationClient(ctx.hil).dispatchWorkflow({
       repository,
       workflow,
       ref,
-      inputs: inputsCheck.inputs,
+      inputs: verifiedInputs,
     }),
   );
   if (!dispatchRes.ok) return;
   const runDetails = dispatchRes.value ?? {};
+  const runFields = {
+    ...(runDetails.workflowRunId ? { workflowRunId: runDetails.workflowRunId } : {}),
+    ...(runDetails.runUrl ? { runUrl: runDetails.runUrl } : {}),
+    ...(runDetails.htmlUrl ? { htmlUrl: runDetails.htmlUrl } : {}),
+  };
   const event = buildDispatchLifecycleEvent({
     repository,
     workflow,
     ref,
-    inputs: inputsCheck.inputs,
+    inputs: verifiedInputs,
     nowIso: hilNowIso(ctx.hil),
     webBaseUrl: ctx.hil?.webBaseUrl,
-    ...(runDetails.workflowRunId ? { workflowRunId: runDetails.workflowRunId } : {}),
-    ...(runDetails.runUrl ? { runUrl: runDetails.runUrl } : {}),
-    ...(runDetails.htmlUrl ? { htmlUrl: runDetails.htmlUrl } : {}),
+    ...runFields,
   });
   publishHilResponse(ctx, 202, event, {
     dispatched: true,
     repository,
     workflow,
     ref,
-    ...(runDetails.workflowRunId ? { workflowRunId: runDetails.workflowRunId } : {}),
-    ...(runDetails.runUrl ? { runUrl: runDetails.runUrl } : {}),
-    ...(runDetails.htmlUrl ? { htmlUrl: runDetails.htmlUrl } : {}),
+    ...runFields,
   });
 }
 
@@ -254,6 +294,17 @@ function resolveValidatedLabelPolicy(
     return null;
   }
   return policy.name;
+}
+
+export function dispatchHilPostRoute(
+  pathname: string,
+  req: http.IncomingMessage,
+  ctx: HilHandlerContext,
+): Promise<void> | null {
+  if (pathname === "/api/hil/dispatch") return handleHilDispatchPost(req, ctx);
+  if (pathname === "/api/ad-hoc/dispatch") return handleAdHocDispatchPost(req, ctx);
+  if (pathname === "/api/hil/signal") return handleHilSignalPost(req, ctx);
+  return null;
 }
 
 export async function handleHilSignalPost(

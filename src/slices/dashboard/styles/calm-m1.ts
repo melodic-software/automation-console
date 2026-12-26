@@ -136,6 +136,8 @@ export const CALM_M1_CSS = `@layer components {
   .decision-note-area { inline-size: 100%; min-block-size: 4.5rem; resize: vertical; }
 
   .ad-hoc-modal { max-inline-size: 38rem; inline-size: min(38rem, 94vw); }
+  .ad-hoc-modal .confirm-body { max-block-size: 78dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .ad-hoc-prefetch { inline-size: 100%; min-block-size: 4rem; font-family: var(--font-mono); font-size: var(--text-xs); resize: vertical; }
   .cap-chip-grid { display: flex; flex-wrap: wrap; gap: var(--space-1); }
   .cap-chip {
     padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); border: var(--border-w) solid var(--edge);
@@ -177,6 +179,11 @@ export const CALM_M1_CSS = `@layer components {
   .proto-preview-panel {
     border: var(--border-w) solid var(--edge); border-radius: var(--radius-md);
     background: var(--surface); padding: var(--space-3); display: grid; gap: var(--space-3);
+  }
+  .proto-live-card {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap;
+    padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm);
+    border: var(--border-w) solid var(--accent-ring); background: var(--accent-soft);
   }
   .proto-url-bar {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap;

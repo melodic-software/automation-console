@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 
 import { errorMessage } from "../../shared/guards.ts";
+import type { RepoConventionSummary } from "../../shared/types.ts";
+import type { SseEventPublisher } from "./console-types.ts";
 import { createGhHilMutationClient, type HilMutationClient } from "./hil-github-client.ts";
 import {
   buildSignalLifecycleEvent,
@@ -59,6 +61,16 @@ export function sendHilJsonError(
 ): void {
   const payload = buildHttpErrorPayload({ code, message, ...(hint ? { hint } : {}) });
   sendJson(statusCode, scrubSecrets(payload) as unknown as Record<string, unknown>);
+}
+
+export interface HilHandlerContext {
+  readonly port: number;
+  readonly csrfToken: string;
+  readonly sseHub: SseEventPublisher;
+  readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
+  readonly hil?: HilRouteOptions | undefined;
+  readonly getRepoConventions?: (() => readonly RepoConventionSummary[]) | undefined;
+  readonly onRepoMutated?: ((repository: string) => void) | undefined;
 }
 
 interface HilResponseContext {
