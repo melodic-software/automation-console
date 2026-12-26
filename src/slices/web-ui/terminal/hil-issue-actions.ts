@@ -262,7 +262,11 @@ export function buildAsyncResumeComment(params: {
   readonly rawNote: string;
   readonly resumedAt: string;
 }): string {
-  const note = params.rawNote.replaceAll("<!--", "<\\!--").replaceAll("-->", "--\\>");
+  const note = params.rawNote
+    .replaceAll("<!--", "<\\!--")
+    .replaceAll("-->", "--\\>")
+    .replace(/<\/untrusted-reviewer-feedback>/giu, "<\\/untrusted-reviewer-feedback>")
+    .trim();
   const envelope = JSON.stringify({
     decision: params.decision,
     ...(params.checkpointId ? { checkpointId: params.checkpointId } : {}),
@@ -270,7 +274,10 @@ export function buildAsyncResumeComment(params: {
   })
     .replaceAll("<", "\\u003c")
     .replaceAll(">", "\\u003e");
-  return `<!-- async-hil-resume:v1 ${envelope} -->\n\nHuman decision: **${params.decision}**${note ? `\n\n${note}` : ""}`;
+  const framedNote = note
+    ? `\n\n<untrusted-reviewer-feedback>\n${note}\n</untrusted-reviewer-feedback>`
+    : "";
+  return `<!-- async-hil-resume:v1 ${envelope} -->\n\nHuman decision: **${params.decision}**${framedNote}`;
 }
 
 /** A verified GitHub Actions job to rerun. */

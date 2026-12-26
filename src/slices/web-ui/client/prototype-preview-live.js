@@ -55,7 +55,8 @@ function normalizeServerPreview(raw) {
   const lifecycle = normalizeLifecycle(raw.lifecycle);
   const author = typeof raw.author === "string" && raw.author.trim() ? raw.author.trim() : "";
   const trusted = typeof raw.trusted === "boolean" && raw.trusted;
-  return { provider, url, sha, mode, lifecycle, author, trusted };
+  const embeddable = typeof raw.embeddable === "boolean" && raw.embeddable;
+  return { provider, url, sha, mode, lifecycle, author, trusted, embeddable };
 }
 
 /** @param {any} entity */
@@ -64,7 +65,7 @@ function resolvePrimaryLivePreview(entity) {
     ? entity.previews.map(normalizeServerPreview).filter(Boolean)
     : [];
   const trusted = list.find((/** @type {any} */ p) => Boolean(p?.trusted));
-  return /** @type {{ provider: string; url: string; sha: string; mode: "hosted" | "tunnel"; lifecycle: string; author: string; trusted: boolean } | null} */ (
+  return /** @type {{ provider: string; url: string; sha: string; mode: "hosted" | "tunnel"; lifecycle: string; author: string; trusted: boolean; embeddable: boolean } | null} */ (
     trusted ?? list[0] ?? null
   );
 }
@@ -97,9 +98,16 @@ export function detectPreviewState(entity) {
     tunnel: Boolean(rawFallback.tunnelTrusted),
     hosted: Boolean(rawFallback.hostedTrusted),
   };
+  /** @type {Record<"local" | "tunnel" | "hosted", boolean>} */
+  const embeddableSlots = {
+    local: Boolean(rawFallback.localEmbeddable),
+    tunnel: Boolean(rawFallback.tunnelEmbeddable),
+    hosted: Boolean(rawFallback.hostedEmbeddable),
+  };
   if (livePreview) {
     slots[livePreview.mode] = livePreview.url;
     trustedSlots[livePreview.mode] = livePreview.trusted;
+    embeddableSlots[livePreview.mode] = livePreview.embeddable;
   }
   const detectedMode = livePreview ? livePreview.mode : pickDetectedMode(slots);
   return {
@@ -107,6 +115,7 @@ export function detectPreviewState(entity) {
     tunnel: slots.tunnel,
     hosted: slots.hosted,
     trustedSlots,
+    embeddableSlots,
     detectedLive: Boolean(livePreview || detectedMode),
     detectedMode,
     livePreview,
@@ -151,22 +160,87 @@ export function renderLivePreviewCard(preview) {
   return card;
 }
 
+export const PROTOTYPE_DECISIONS = Object.freeze([
+  { id: "approve", label: "Approve", route: "resume", decision: "approve" },
+  { id: "approve-with-notes", label: "Yes, but…", route: "resume", decision: "approve-with-notes" },
+  { id: "revise", label: "Revise", route: "resume", decision: "revise" },
+  { id: "reject", label: "No, because…", route: "resume", decision: "reject" },
+  { id: "defer", label: "Not now", route: "resume", decision: "defer" },
+  { id: "new-issue", label: "New issue", route: "issue", decision: "new-issue" },
+]);
+
+/** @param {string} raw */
+function sanitizeUntrustedText(raw) {
+  let out = "";
+  let pos = 0;
+  while (pos < raw.length) {
+    const start = raw.indexOf("<!--", pos);
+    if (start === -1) {
+      out += raw.slice(pos);
+      break;
+    }
+    out += raw.slice(pos, start);
+    const end = raw.indexOf("-->", start + 4);
+    if (end === -1) break;
+    pos = end + 3;
+  }
+  return out
+    .replace(/<\/untrusted-reviewer-feedback>/giu, "<\\/untrusted-reviewer-feedback>")
+    .trim();
+}
+
 /**
- * @param {string} note
- * @param {string} currentUrl
- * @param {string} activeMode
- * @param {{ provider: string; url: string; sha: string } | null} livePreview
- * @param {readonly { x: number; y: number; n: number }[]} pins
+ * Build ADR-0010 framed structured feedback payload combining decision, preview metadata,
+ * coordinate pins, freehand stroke count, attachment metadata, and reviewer notes.
+ * @param {{
+ *   decisionLabel: string;
+ *   note: string;
+ *   currentUrl: string;
+ *   activeMode: string;
+ *   livePreview: { provider: string; url: string; sha: string } | null;
+ *   pins: readonly { x: number; y: number; n: number }[];
+ *   strokeCount?: number;
+ *   attachments?: readonly { name: string; type: string; size: number }[];
+ *   wrapUntrusted?: boolean;
+ * }} opts
  */
-export function buildPreviewFeedbackBody(note, currentUrl, activeMode, livePreview, pins) {
-  const pinSuffix =
-    pins.length > 0 ? `\n\nPins: ${pins.map((p) => `#${p.n} (${p.x}%, ${p.y}%)`).join(", ")}` : "";
+export function buildPreviewFeedbackBody(opts) {
+  const lines = [`Decision: **${opts.decisionLabel}**`];
   const liveTag =
-    livePreview && currentUrl === livePreview.url
-      ? `${livePreview.provider} @ ${livePreview.sha.slice(0, 7)}`
-      : activeMode;
-  const previewLine = currentUrl ? `\n\nPreview (${liveTag}): ${currentUrl}` : "";
-  return `${note}${previewLine}${pinSuffix}`;
+    opts.livePreview && opts.currentUrl === opts.livePreview.url
+      ? `${opts.livePreview.provider} @ ${opts.livePreview.sha.slice(0, 7)}`
+      : opts.activeMode;
+  if (opts.currentUrl) {
+    lines.push(`Preview (${liveTag}): ${opts.currentUrl}`);
+  }
+  if (opts.pins.length > 0) {
+    lines.push(`Pins: ${opts.pins.map((p) => `#${p.n} (${p.x}%, ${p.y}%)`).join(", ")}`);
+  }
+  if (typeof opts.strokeCount === "number" && opts.strokeCount > 0) {
+    lines.push(`Freehand annotations: ${opts.strokeCount} stroke(s)`);
+  }
+  if (opts.attachments && opts.attachments.length > 0) {
+    const summary = opts.attachments
+      .map((a) => {
+        const cleanName = sanitizeUntrustedText(String(a.name || "attachment")).replace(
+          /[\r\n]+/gu,
+          " ",
+        );
+        const cleanType = sanitizeUntrustedText(String(a.type || "file")).replace(/[\r\n]+/gu, " ");
+        const kb = Math.max(1, Math.round(Number(a.size || 0) / 1024));
+        return `${cleanName} (${cleanType}, ${kb} KB)`;
+      })
+      .join(", ");
+    lines.push(`Attachments: ${summary}`);
+  }
+  const safeNote = sanitizeUntrustedText(String(opts.note || ""));
+  const shouldWrap = opts.wrapUntrusted ?? true;
+  if (shouldWrap) {
+    lines.push(`<untrusted-reviewer-feedback>\n${safeNote}\n</untrusted-reviewer-feedback>`);
+  } else if (safeNote) {
+    lines.push(safeNote);
+  }
+  return lines.join("\n\n");
 }
 
 /**

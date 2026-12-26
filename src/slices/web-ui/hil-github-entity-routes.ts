@@ -30,7 +30,14 @@ import { buildAsyncResumeComment, sanitizeIssueLabels } from "./terminal/hil-iss
 
 export type { HilEntityClient };
 
-const SAFE_DECISIONS = new Set(["approve", "reject", "continue", "revise", "defer"]);
+const SAFE_DECISIONS = new Set([
+  "approve",
+  "approve-with-notes",
+  "reject",
+  "continue",
+  "revise",
+  "defer",
+]);
 const SAFE_CHECKPOINT_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/u;
 type Responder = ReturnType<typeof createRequestResponder>;
 
