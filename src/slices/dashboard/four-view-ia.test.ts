@@ -260,6 +260,10 @@ test("Incidents blast-radius filter, Health & Waste matrix cells, Sessions mount
   });
   assert.match(sessionsDisabledHtml, /Opt-in disabled/u);
   assert.match(sessionsDisabledHtml, /aria-label="Local host capacity"/u);
+  assert.match(
+    sessionsDisabledHtml,
+    /<a class="btn btn-secondary btn-sm" href="[^"]*" data-no-spa>Refresh now<\/a>/u,
+  );
 
   const baseCap = vm.snapshot.localCapacity;
   assert.ok(baseCap, "expected localCapacity fixture");

@@ -324,6 +324,26 @@ export function syncRailBadges(source) {
   }
 }
 
+export function resolveSafeSameOriginUrl(rawHref) {
+  try {
+    const u = new URL(rawHref, window.location.origin);
+    return (u.protocol === "http:" || u.protocol === "https:") &&
+      u.origin === window.location.origin
+      ? u
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildFragmentUrl(targetUrl) {
+  const frag = new URL("/api/fragment", window.location.origin);
+  frag.search = targetUrl.search;
+  if (targetUrl.pathname === "/trends.html" && !frag.searchParams.has("view"))
+    frag.searchParams.set("view", "delivery");
+  return frag;
+}
+
 export function isSameCanonicalRoute(a, b) {
   if (!a || !b || a.pathname !== b.pathname) return false;
   const key = (u) => {
