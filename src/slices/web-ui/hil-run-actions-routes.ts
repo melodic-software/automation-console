@@ -1,8 +1,13 @@
 import type http from "node:http";
 
 import { errorMessage } from "../../shared/guards.ts";
+import { formatHilRepoAllowlistHint } from "../../shared/hil-hints.ts";
 import type { AuditActionKind, AuditLogger } from "./audit-log.ts";
-import { resolveHilMutationClient } from "./hil-field-signal.ts";
+import {
+  emitHilMutationRefresh,
+  type HilMutationRefreshContext,
+  resolveHilMutationClient,
+} from "./hil-field-signal.ts";
 import { readHilRequest } from "./hil-request-gate.ts";
 import { type HilRouteOptions, isValidRepositoryName, resolveHilAccess } from "./hil-validators.ts";
 import type { createRequestResponder } from "./http-errors.ts";
@@ -26,6 +31,7 @@ export interface HilRunActionsRouteContext {
   readonly responder: Responder;
   readonly hil?: HilRouteOptions | undefined;
   readonly onRepoMutated?: ((repository: string) => void) | undefined;
+  readonly sseHub?: HilMutationRefreshContext["sseHub"] | undefined;
   readonly auditLog: AuditLogger;
 }
 
@@ -70,7 +76,7 @@ function ensureDispatchPolicy(
     403,
     "FORBIDDEN_POLICY",
     "Forbidden (repository not allowlisted or dispatch disabled)",
-    { hint: `Start with --hil-repo ${repository} to allowlist this repository.` },
+    { hint: formatHilRepoAllowlistHint(repository) },
   );
   return false;
 }
@@ -105,7 +111,13 @@ async function handleCancelRunPost(ctx: HilRunActionsRouteContext): Promise<void
     { action: "hil.cancel-run", repository, target: `run:${runId}`, details: { runId } },
     () => cancelRun({ repository, runId }),
   );
-  ctx.onRepoMutated?.(repository);
+  emitHilMutationRefresh(ctx, {
+    repository,
+    eventType: "signal.applied",
+    stage: "hil-cancel-run",
+    status: "completed",
+    dispatchMetadata: { runId },
+  });
   ctx.responder.sendJson(202, {
     schemaVersion: 1,
     ok: true,
@@ -113,6 +125,23 @@ async function handleCancelRunPost(ctx: HilRunActionsRouteContext): Promise<void
     repository,
     runId,
   });
+}
+
+function resolveDeleteAction(
+  hil: HilRouteOptions | undefined,
+  kind: "run" | "artifact",
+  repository: string,
+  id: number,
+): (() => Promise<void>) | null {
+  const client = resolveHilMutationClient(hil);
+  if (kind === "run") {
+    return client.deleteRun
+      ? async () => void (await client.deleteRun?.({ repository, runId: id }))
+      : null;
+  }
+  return client.deleteArtifact
+    ? async () => void (await client.deleteArtifact?.({ repository, artifactId: id }))
+    : null;
 }
 
 async function handleDeleteTarget(
@@ -137,35 +166,31 @@ async function handleDeleteTarget(
     return;
   }
   const action: AuditActionKind = kind === "run" ? "hil.delete-run" : "hil.delete-artifact";
-  const target = `${kind}:${id}`;
-  if (!ensureDispatchPolicy(ctx, action, repository, target)) return;
-  const client = resolveHilMutationClient(ctx.hil);
-  const runDelete =
-    kind === "run"
-      ? client.deleteRun
-        ? () => client.deleteRun?.({ repository, runId: id })
-        : null
-      : client.deleteArtifact
-        ? () => client.deleteArtifact?.({ repository, artifactId: id })
-        : null;
+  if (!ensureDispatchPolicy(ctx, action, repository, `${kind}:${id}`)) return;
+  const runDelete = resolveDeleteAction(ctx.hil, kind, repository, id);
   if (!runDelete) {
     ctx.responder.sendError(503, "SERVICE_UNAVAILABLE", `Deleting ${kind}s is not supported`);
     return;
   }
+  const idField = kind === "run" ? { runId: id } : { artifactId: id };
   await runAuditedMutation(
     ctx,
-    { action, repository, target, details: kind === "run" ? { runId: id } : { artifactId: id } },
-    async () => {
-      await runDelete();
-    },
+    { action, repository, target: `${kind}:${id}`, details: idField },
+    runDelete,
   );
-  ctx.onRepoMutated?.(repository);
+  emitHilMutationRefresh(ctx, {
+    repository,
+    eventType: "signal.applied",
+    stage: kind === "run" ? "hil-delete-run" : "hil-delete-artifact",
+    status: "completed",
+    dispatchMetadata: idField,
+  });
   ctx.responder.sendJson(200, {
     schemaVersion: 1,
     ok: true,
     deleted: true,
     repository,
-    ...(kind === "run" ? { runId: id } : { artifactId: id }),
+    ...idField,
   });
 }
 

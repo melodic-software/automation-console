@@ -22,6 +22,7 @@ import {
   fetchGitHubPreviewSourceViaGh,
   fetchGitHubSubIssuesViaGh,
   type GitHubPreviewDeployment,
+  type GitHubPreviewUrls,
   type GitHubSubIssueItem,
   hasRawPreviewMarker,
 } from "./github-sub-issues.ts";
@@ -60,6 +61,7 @@ interface GitHubEntitySnapshot {
   readonly diffFiles?: readonly Record<string, unknown>[] | undefined;
   readonly subIssues?: readonly GitHubSubIssueItem[] | undefined;
   readonly previews?: readonly GitHubPreviewDeployment[] | undefined;
+  readonly previewUrls?: GitHubPreviewUrls | undefined;
 }
 
 interface RepoInventoryData {

@@ -152,7 +152,8 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
   assert.match(previewMod.body, /renderLivePreviewCard/u);
   const livePreviewMod = router.resolveAsset("/app/prototype-preview-live.js");
   assert.ok(livePreviewMod);
-  assert.match(livePreviewMod.body, /automation-preview:v1/u);
+  assert.match(livePreviewMod.body, /export function detectPreviewState/u);
+  assert.doesNotMatch(livePreviewMod.body, /automation-preview:v1/u);
 
   const allPaths = router.listClientModulePaths();
   assert.ok(allPaths.some((p) => p.endsWith("delegation-tree.js")));

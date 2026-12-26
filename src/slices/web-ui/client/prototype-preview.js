@@ -1,5 +1,5 @@
 import { detectPreviewState, renderLivePreviewCard } from "./prototype-preview-live.js";
-import { apiJson, errMsg, mk, mkBtn } from "./terminal-workspace-helpers.js";
+import { apiJson, errMsg, formatClientHilHint, mk, mkBtn } from "./terminal-workspace-helpers.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_COMMENT_CHARS = 2000;
@@ -9,18 +9,21 @@ const HOSTING_MODES = Object.freeze([
     id: "local",
     label: "Local dev",
     privacy: "Localhost only · zero external exposure",
+    emptyText: "No local dev URL detected for this item.",
     tone: "ok",
   },
   {
     id: "tunnel",
     label: "Quick Tunnel",
     privacy: "Unlisted public · ephemeral · 200 req · no SSE",
+    emptyText: "No Quick Tunnel preview URL detected for this item.",
     tone: "warn",
   },
   {
-    id: "pages",
+    id: "hosted",
     label: "Hosted preview",
     privacy: "Access-gated or static preview · persistent per commit",
+    emptyText: "No hosted preview URL detected for this item.",
     tone: "info",
   },
 ]);
@@ -45,6 +48,24 @@ function syncDraft(key, val) {
 }
 
 /**
+ * @param {string} note
+ * @param {string} currentUrl
+ * @param {string} activeMode
+ * @param {{ provider: string; url: string; sha: string } | null} livePreview
+ * @param {readonly { x: number; y: number; n: number }[]} pins
+ */
+function buildPreviewFeedbackBody(note, currentUrl, activeMode, livePreview, pins) {
+  const pinSuffix =
+    pins.length > 0 ? `\n\nPins: ${pins.map((p) => `#${p.n} (${p.x}%, ${p.y}%)`).join(", ")}` : "";
+  const liveTag =
+    livePreview && currentUrl === livePreview.url
+      ? `${livePreview.provider} @ ${livePreview.sha.slice(0, 7)}`
+      : activeMode;
+  const previewLine = currentUrl ? `\n\nPreview (${liveTag}): ${currentUrl}` : "";
+  return `${note}${previewLine}${pinSuffix}`;
+}
+
+/**
  * Render unified Prototype Preview + keyboard-accessible pin annotation + Quick Feedback form.
  * @param {HTMLElement} host
  * @param {any} entity
@@ -59,7 +80,7 @@ export function renderPrototypePreview(host, entity, ctx) {
   }
   const urls = detectPreviewState(entity);
   const draftKey = `ac:proto-feedback:${repo}#${num}`;
-  let activeMode = urls.detectedMode || "local";
+  let activeMode = urls.detectedMode || "hosted";
   let expanded = urls.detectedLive;
   /** @type {Array<{ x: number; y: number; n: number }>} */
   const pins = [];
@@ -101,13 +122,37 @@ export function renderPrototypePreview(host, entity, ctx) {
   openLink.target = "_blank";
   openLink.rel = "noopener noreferrer";
 
+  const copyBtn = mkBtn("Copy link", "btn btn-ghost btn-sm", () => {
+    const val = urls[/** @type {"local" | "tunnel" | "hosted"} */ (activeMode)] || "";
+    if (!val) return;
+    if (!navigator.clipboard?.writeText) {
+      ctx.notify("Clipboard unavailable in this browser context.", "warn");
+      return;
+    }
+    void navigator.clipboard
+      .writeText(val)
+      .then(() => ctx.notify("Copied preview URL.", "ok"))
+      .catch(() => ctx.notify("Clipboard write failed; select URL manually.", "warn"));
+  });
+
   /** @type {HTMLButtonElement[]} */
   const modeButtons = [];
   const syncMode = () => {
     const spec = HOSTING_MODES.find((m) => m.id === activeMode) ?? HOSTING_MODES[0];
-    const currentUrl = urls[/** @type {"local" | "tunnel" | "pages"} */ (activeMode)];
-    urlSpan.textContent = currentUrl;
-    openLink.href = currentUrl;
+    const currentUrl = urls[/** @type {"local" | "tunnel" | "hosted"} */ (activeMode)] || "";
+    const hasUrl = currentUrl !== "";
+    urlSpan.textContent = hasUrl ? currentUrl : (spec?.emptyText ?? "No preview URL detected.");
+    urlSpan.className = hasUrl ? "" : "muted";
+    copyBtn.disabled = !hasUrl;
+    if (hasUrl) {
+      openLink.href = currentUrl;
+      openLink.hidden = false;
+      openLink.removeAttribute("aria-disabled");
+    } else {
+      openLink.removeAttribute("href");
+      openLink.hidden = true;
+      openLink.setAttribute("aria-disabled", "true");
+    }
     if (spec) {
       privacyBadge.textContent = spec.privacy;
       privacyBadge.className = `badge badge-${spec.tone}`;
@@ -128,17 +173,6 @@ export function renderPrototypePreview(host, entity, ctx) {
   syncMode();
 
   const urlBar = mk("div", "proto-url-bar");
-  const copyBtn = mkBtn("Copy link", "btn btn-ghost btn-sm", () => {
-    const val = urlSpan.textContent || "";
-    if (!navigator.clipboard?.writeText) {
-      ctx.notify("Clipboard unavailable in this browser context.", "warn");
-      return;
-    }
-    void navigator.clipboard
-      .writeText(val)
-      .then(() => ctx.notify("Copied preview URL.", "ok"))
-      .catch(() => ctx.notify("Clipboard write failed; select URL manually.", "warn"));
-  });
   const urlActions = mk("div", "flex-row");
   urlActions.append(copyBtn, openLink);
   urlBar.append(urlSpan, urlActions);
@@ -287,7 +321,7 @@ export function renderPrototypePreview(host, entity, ctx) {
 
   const hilEnabled = document.body.dataset.hilEnabled === "true";
   const submitBtn = mkBtn(
-    hilEnabled ? "Send feedback to GitHub" : "Read-only mode (--hil-repo required)",
+    hilEnabled ? "Send feedback to GitHub" : formatClientHilHint("send feedback"),
     "btn btn-primary btn-sm",
     () => void 0,
   );
@@ -304,15 +338,8 @@ export function renderPrototypePreview(host, entity, ctx) {
       textarea.focus();
       return;
     }
-    const pinSuffix =
-      pins.length > 0
-        ? `\n\nPins: ${pins.map((p) => `#${p.n} (${p.x}%, ${p.y}%)`).join(", ")}`
-        : "";
-    const liveTag =
-      urls.livePreview && urlSpan.textContent === urls.livePreview.url
-        ? `${urls.livePreview.provider} @ ${urls.livePreview.sha.slice(0, 7)}`
-        : activeMode;
-    const fullBody = `${note}\n\nPreview (${liveTag}): ${urlSpan.textContent}${pinSuffix}`;
+    const currentUrl = urls[/** @type {"local" | "tunnel" | "hosted"} */ (activeMode)] || "";
+    const fullBody = buildPreviewFeedbackBody(note, currentUrl, activeMode, urls.livePreview, pins);
     if (!rIssue.checked && fullBody.length > MAX_COMMENT_CHARS) {
       textarea.setAttribute("aria-invalid", "true");
       errLine.textContent = `Comment with preview metadata is ${fullBody.length} characters (max ${MAX_COMMENT_CHARS}). Shorten feedback or select "New triaged issue".`;

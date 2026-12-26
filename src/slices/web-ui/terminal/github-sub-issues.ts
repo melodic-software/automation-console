@@ -1,17 +1,47 @@
 import type { HilExecFileImpl } from "../hil-validators.ts";
 import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
 import {
-  fetchGitHubPreviewSourceViaGh,
+  extractFallbackPreviewUrls,
   type GitHubPreviewDeployment,
+  type GitHubPreviewUrls,
   hasRawPreviewMarker,
   parsePreviewMarkersFromRawEntity,
 } from "./github-preview-markers.ts";
 import type { EntityActivityItem } from "./hil-issue-actions.ts";
 
-export { fetchGitHubPreviewSourceViaGh, type GitHubPreviewDeployment, hasRawPreviewMarker };
+export { type GitHubPreviewDeployment, type GitHubPreviewUrls, hasRawPreviewMarker };
 
 const GH_SUB_ISSUES_TIMEOUT_MS = 15_000;
 const MAX_SUB_ISSUES_PAGES = 5;
+const GRAPHQL_PR_PREVIEW_QUERY = `
+query FetchPrPreviewMarkers($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      body
+      author { __typename login }
+      authorAssociation
+      comments(last: 100) {
+        nodes { body createdAt authorAssociation author { __typename login } }
+      }
+      reviews(last: 100) {
+        nodes { body submittedAt authorAssociation author { __typename login } }
+      }
+    }
+  }
+}`;
+const GRAPHQL_ISSUE_PREVIEW_QUERY = `
+query FetchIssuePreviewMarkers($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    issue(number: $number) {
+      body
+      author { __typename login }
+      authorAssociation
+      comments(last: 100) {
+        nodes { body createdAt authorAssociation author { __typename login } }
+      }
+    }
+  }
+}`;
 
 /** Normalized child sub-issue linked to a parent issue via GitHub Sub-Issues GraphQL. */
 export interface GitHubSubIssueItem {
@@ -115,6 +145,64 @@ async function fetchSubIssuesPage(params: {
   return parsed.ok ? extractSubIssuesPage(parsed.value) : null;
 }
 
+function extractGraphqlNodes(container: unknown): readonly unknown[] {
+  if (!isPlainObject(container) || !Array.isArray(container.nodes)) return [];
+  return container.nodes;
+}
+
+function normalizeGraphqlPreviewEntity(
+  kind: "pull_request" | "issue",
+  parsed: unknown,
+): Record<string, unknown> | null {
+  if (!isPlainObject(parsed)) return null;
+  const data = isPlainObject(parsed.data) ? parsed.data : null;
+  const repoNode = data && isPlainObject(data.repository) ? data.repository : null;
+  const field = kind === "pull_request" ? "pullRequest" : "issue";
+  const node = repoNode && isPlainObject(repoNode[field]) ? repoNode[field] : null;
+  if (!node) return null;
+  return {
+    body: typeof node.body === "string" ? node.body : "",
+    author: node.author,
+    authorAssociation: node.authorAssociation,
+    comments: extractGraphqlNodes(node.comments),
+    ...(kind === "pull_request" ? { reviews: extractGraphqlNodes(node.reviews) } : {}),
+  };
+}
+
+/** Fail-soft GraphQL fetch returning comments/reviews with authoritative actor `__typename`. */
+export async function fetchGitHubPreviewSourceViaGh(
+  kind: "pull_request" | "issue",
+  repository: string,
+  num: number,
+  execImpl: HilExecFileImpl,
+): Promise<Record<string, unknown> | null> {
+  const [owner, repo] = repository.split("/");
+  if (!owner || !repo || !Number.isSafeInteger(num) || num <= 0) return null;
+  const query = kind === "pull_request" ? GRAPHQL_PR_PREVIEW_QUERY : GRAPHQL_ISSUE_PREVIEW_QUERY;
+  try {
+    const res = await execImpl(
+      "gh",
+      [
+        "api",
+        "graphql",
+        "-f",
+        `query=${query}`,
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `repo=${repo}`,
+        "-F",
+        `number=${num}`,
+      ],
+      { shell: false, timeout: GH_SUB_ISSUES_TIMEOUT_MS },
+    );
+    const parsed = tryParseJson(res?.stdout ?? "{}");
+    return parsed.ok ? normalizeGraphqlPreviewEntity(kind, parsed.value) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function extractEntityOptionals(
   raw: Record<string, unknown>,
   activity: readonly EntityActivityItem[],
@@ -125,7 +213,9 @@ export function extractEntityOptionals(
     isPlainObject(raw.author) && typeof raw.author.login === "string"
       ? raw.author.login
       : undefined;
-  const previews = parsePreviewMarkersFromRawEntity(previewSource ?? raw, activity);
+  const source = previewSource ?? raw;
+  const previews = parsePreviewMarkersFromRawEntity(source, activity);
+  const previewUrls = extractFallbackPreviewUrls(source, activity);
   return {
     ...(author ? { author } : {}),
     ...(typeof raw.createdAt === "string" ? { createdAt: raw.createdAt } : {}),
@@ -137,6 +227,7 @@ export function extractEntityOptionals(
     ...(Array.isArray(raw.files) ? { diffFiles: raw.files.filter(isPlainObject) } : {}),
     ...(subIssues.length > 0 ? { subIssues } : {}),
     ...(previews.length > 0 ? { previews } : {}),
+    ...(previewUrls ? { previewUrls } : {}),
   };
 }
 

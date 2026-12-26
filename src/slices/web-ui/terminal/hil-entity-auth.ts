@@ -5,7 +5,7 @@ import { readHilRequest } from "../hil-request-gate.ts";
 import { type HilRouteOptions, resolveHilAccess } from "../hil-validators.ts";
 import { isBlockedRerunJobName } from "../hil-workflow-schema.ts";
 import type { createRequestResponder } from "../http-errors.ts";
-import { errorMessage } from "../terminal-shared.ts";
+import { errorMessage, formatHilRepoAllowlistHint } from "../terminal-shared.ts";
 import type { ResolvedEntityClient } from "./github-entity-fetch.ts";
 
 const MAX_BODY_BYTES = 32 * 1024;
@@ -56,7 +56,9 @@ export async function parseVerifiedAction(
       repository,
       reason: "repo-not-allowlisted",
     });
-    ctx.responder.sendError(403, "FORBIDDEN_POLICY", "Repository not allowlisted for HIL actions");
+    ctx.responder.sendError(403, "FORBIDDEN_POLICY", "Repository not allowlisted for HIL actions", {
+      hint: formatHilRepoAllowlistHint(repository),
+    });
     return null;
   }
   return { repository, body };

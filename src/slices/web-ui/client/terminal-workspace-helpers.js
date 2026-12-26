@@ -1,3 +1,9 @@
+const HIL_CONFIG_FLAGS = "--hil-org / AUTOMATION_CONSOLE_HIL_ORG (or --hil-repo)";
+
+/** @param {string} action */
+export const formatClientHilHint = (action) =>
+  `Read-only mode: configure ${HIL_CONFIG_FLAGS} to ${action}.`;
+
 /** @type {ReadonlyMap<string, readonly [number, boolean]>} */
 export const ZOOM_KEYS = new Map([
   ["+", [1, false]],

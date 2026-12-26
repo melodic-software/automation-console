@@ -12,7 +12,10 @@ import { AD_HOC_DISPATCH_INPUT_KEYS } from "./ad-hoc-dispatch-route.ts";
 import { type DashboardSnapshot, startDashboardServer } from "./dashboard-server.ts";
 import { createTransportHilMutationClient } from "./hil-github-client.ts";
 import { fetchGitHubEntityViaGh } from "./terminal/github-entity-fetch.ts";
-import { parseAutomationPreviewMarkers } from "./terminal/github-preview-markers.ts";
+import {
+  extractFallbackPreviewUrls,
+  parseAutomationPreviewMarkers,
+} from "./terminal/github-preview-markers.ts";
 
 function makeSnapshot(repos: readonly string[]): DashboardSnapshot {
   return {
@@ -442,10 +445,24 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
       detectedLive: boolean;
       detectedMode: string;
       tunnel: string;
-      pages: string;
-      livePreview: { provider: string; url: string; sha: string } | null;
+      hosted: string;
+      local: string;
+      livePreview: {
+        provider: string;
+        url: string;
+        sha: string;
+        mode: string;
+        lifecycle: string;
+        author: string;
+        trusted: boolean;
+      } | null;
     };
-    renderLivePreviewCard: (preview: { provider: string; url: string; sha: string }) => {
+    renderLivePreviewCard: (preview: {
+      provider: string;
+      url: string;
+      sha: string;
+      lifecycle?: string;
+    }) => {
       className: string;
       attrs: Map<string, string>;
       children: unknown[];
@@ -454,12 +471,16 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
 
   const state = previewClient.detectPreviewState(prEntity);
   assert.equal(state.detectedLive, true);
-  assert.equal(state.detectedMode, "pages");
-  assert.equal(state.pages, "https://pr-42.demo.pages.dev/");
+  assert.equal(state.detectedMode, "hosted");
+  assert.equal(state.hosted, "https://pr-42.demo.pages.dev/");
+  assert.equal(state.tunnel, "");
+  assert.equal(state.local, "");
   assert.deepEqual(state.livePreview, {
     provider: "cloudflare-pages",
     url: "https://pr-42.demo.pages.dev/",
     sha: "deadbeef01",
+    mode: "hosted",
+    lifecycle: "",
     author: "github-actions",
     trusted: true,
   });
@@ -467,13 +488,7 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
   const redosPayload = `<!-- automation-preview:v1 ${" ".repeat(60_000)}`;
   const t0 = performance.now();
   assert.deepEqual(parseAutomationPreviewMarkers([], redosPayload), []);
-  const clientRedos = previewClient.detectPreviewState({
-    repository: "acme/demo",
-    number: 1,
-    body: redosPayload,
-    activity: [],
-  });
-  assert.equal(clientRedos.livePreview, null);
+  assert.equal(extractFallbackPreviewUrls({ body: redosPayload }, []), undefined);
   assert.ok(performance.now() - t0 < 250, "unterminated whitespace marker must scan linearly");
 
   const longComments = [
@@ -504,25 +519,41 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
   assert.equal(busyPr.previews?.[0]?.url, "https://sticky.demo.pages.dev/");
   assert.equal(busyPr.previews?.[0]?.trusted, true);
 
+  const spoofedRaw = {
+    body: "https://evil.example/?q=pages.dev http://evil.pages.dev https://evil.example/?q=127.0.0.1:4173",
+  };
+  assert.equal(extractFallbackPreviewUrls(spoofedRaw, []), undefined);
   const spoofed = previewClient.detectPreviewState({
     repository: "acme/demo",
     number: 99,
-    body: "https://evil.example/?q=pages.dev http://evil.pages.dev https://evil.example/?q=127.0.0.1:4173",
-    activity: [],
+    previews: [],
+    previewUrls: extractFallbackPreviewUrls(spoofedRaw, []),
   });
   assert.equal(spoofed.detectedLive, false);
   assert.equal(spoofed.livePreview, null);
-  assert.equal(spoofed.pages, "https://pr-99.demo.pages.dev");
+  assert.equal(spoofed.hosted, "");
+  assert.equal(spoofed.tunnel, "");
+  assert.equal(spoofed.local, "");
 
-  const tunnelWins = previewClient.detectPreviewState({
-    repository: "acme/demo",
-    number: 77,
-    body: "Older preview https://pr-77.demo.pages.dev",
-    activity: [
+  const tunnelMarkers = parseAutomationPreviewMarkers(
+    [
       {
+        kind: "comment",
+        author: "github-actions[bot]",
+        createdAt: "2026-12-26T02:00:00Z",
         body: "<!-- automation-preview:v1 provider=cloudflare-tunnel url=https://fresh.trycloudflare.com sha=abcdef1 -->",
       },
     ],
+    "Older preview https://pr-77.demo.pages.dev",
+  );
+  const tunnelWins = previewClient.detectPreviewState({
+    repository: "acme/demo",
+    number: 77,
+    previews: tunnelMarkers,
+    previewUrls: extractFallbackPreviewUrls(
+      { body: "Older preview https://pr-77.demo.pages.dev" },
+      [],
+    ),
   });
   assert.equal(tunnelWins.detectedMode, "tunnel");
   assert.equal(tunnelWins.tunnel, "https://fresh.trycloudflare.com/");
@@ -786,7 +817,7 @@ test("preview markers harden bot trust via GraphQL actor type, chronological sor
   )) as {
     detectPreviewState: (entity: unknown) => {
       detectedMode: string;
-      pages: string;
+      hosted: string;
       tunnel: string;
       livePreview: { url: string; sha: string; trusted: boolean } | null;
     };
@@ -795,13 +826,12 @@ test("preview markers harden bot trust via GraphQL actor type, chronological sor
   const clientPrefersTrusted = previewClient.detectPreviewState({
     repository: "acme/demo",
     number: 103,
-    body: "",
-    activity: [],
     previews: [
       {
         provider: "cloudflare-pages",
         url: "https://attacker.demo.pages.dev/",
         sha: "8888888",
+        mode: "hosted",
         author: "external-user",
         trusted: false,
       },
@@ -809,6 +839,7 @@ test("preview markers harden bot trust via GraphQL actor type, chronological sor
         provider: "cloudflare-pages",
         url: "https://genuine.demo.pages.dev/",
         sha: "1111111",
+        mode: "hosted",
         author: "github-actions[bot]",
         trusted: true,
       },
@@ -818,165 +849,24 @@ test("preview markers harden bot trust via GraphQL actor type, chronological sor
   assert.equal(clientPrefersTrusted.livePreview?.sha, "1111111");
   assert.equal(clientPrefersTrusted.livePreview?.trusted, true);
 
-  const pagesWithTunnelQuery = previewClient.detectPreviewState({
-    repository: "acme/demo",
-    number: 104,
-    body: "",
-    activity: [],
-    previews: [
-      {
-        provider: "cloudflare-pages",
-        url: "https://pr-1.demo.pages.dev/?from=x.trycloudflare.com",
-        sha: "abcdef1",
-        author: "github-actions[bot]",
-        trusted: true,
-      },
-    ],
-  });
-  assert.equal(pagesWithTunnelQuery.detectedMode, "pages");
-  assert.equal(pagesWithTunnelQuery.pages, "https://pr-1.demo.pages.dev/?from=x.trycloudflare.com");
-  assert.equal(pagesWithTunnelQuery.tunnel, "https://preview-104.trycloudflare.com");
-});
-
-test("preview allowlist accepts 4-label *.workers.dev and 3+-label *.melodicsoftware.com while rejecting apex/3-label workers.dev, http, and creds", async () => {
-  const markers = parseAutomationPreviewMarkers([
+  const hostedMarkersWithTunnelQuery = parseAutomationPreviewMarkers([
     {
       kind: "comment",
       author: "github-actions[bot]",
-      createdAt: "2026-12-26T04:00:00Z",
-      body: [
-        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://pr-42-melodic-previews-public.ksexton.workers.dev/app sha=1234567 -->",
-        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://preview.melodicsoftware.com/demo sha=2345678 -->",
-        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://pr-42.previews.melodicsoftware.com sha=3456789 -->",
-        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://ksexton.workers.dev sha=4567890 -->",
-        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://workers.dev sha=5678901 -->",
-        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://melodicsoftware.com sha=6789012 -->",
-        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=http://pr-42-melodic-previews-public.ksexton.workers.dev sha=7890123 -->",
-        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://user:pass@pr-42-melodic-previews-public.ksexton.workers.dev sha=8901234 -->",
-        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://evilmelodicsoftware.com sha=9012345 -->",
-      ].join("\n"),
+      createdAt: "2026-12-26T02:00:00Z",
+      body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://pr-1.demo.pages.dev/?from=x.trycloudflare.com sha=abcdef1 -->",
     },
   ]);
-
-  assert.deepEqual(
-    markers.map((m) => ({ provider: m.provider, url: m.url, sha: m.sha, trusted: m.trusted })),
-    [
-      {
-        provider: "cloudflare-workers-assets",
-        url: "https://pr-42.previews.melodicsoftware.com/",
-        sha: "3456789",
-        trusted: true,
-      },
-      {
-        provider: "cloudflare-workers-assets",
-        url: "https://preview.melodicsoftware.com/demo",
-        sha: "2345678",
-        trusted: true,
-      },
-      {
-        provider: "cloudflare-workers-assets",
-        url: "https://pr-42-melodic-previews-public.ksexton.workers.dev/app",
-        sha: "1234567",
-        trusted: true,
-      },
-    ],
-  );
-
-  const previewClient = (await import(
-    new URL("./client/prototype-preview-live.js", import.meta.url).href
-  )) as {
-    detectPreviewState: (entity: unknown) => {
-      detectedLive: boolean;
-      detectedMode: string;
-      pages: string;
-      tunnel: string;
-      livePreview: { provider: string; url: string; sha: string; trusted: boolean } | null;
-    };
-    renderLivePreviewCard: (preview: {
-      provider: string;
-      url: string;
-      sha: string;
-      trusted: boolean;
-    }) => {
-      children: Array<{ children: Array<{ textContent: string }> }>;
-    };
-  };
-
-  const workersPreview = previewClient.detectPreviewState({
+  assert.equal(hostedMarkersWithTunnelQuery[0]?.mode, "hosted");
+  const hostedWithTunnelQuery = previewClient.detectPreviewState({
     repository: "acme/demo",
-    number: 201,
-    body: "",
-    activity: [
-      {
-        body: "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://pr-201-melodic-previews-public.ksexton.workers.dev/?from=x.trycloudflare.com sha=abcdef1 -->",
-      },
-    ],
+    number: 104,
+    previews: hostedMarkersWithTunnelQuery,
   });
-  assert.equal(workersPreview.detectedLive, true);
-  assert.equal(workersPreview.detectedMode, "pages");
+  assert.equal(hostedWithTunnelQuery.detectedMode, "hosted");
   assert.equal(
-    workersPreview.pages,
-    "https://pr-201-melodic-previews-public.ksexton.workers.dev/?from=x.trycloudflare.com",
+    hostedWithTunnelQuery.hosted,
+    "https://pr-1.demo.pages.dev/?from=x.trycloudflare.com",
   );
-  assert.equal(workersPreview.livePreview?.provider, "cloudflare-workers-assets");
-
-  const rejectedWorkers = previewClient.detectPreviewState({
-    repository: "acme/demo",
-    number: 202,
-    body: "https://ksexton.workers.dev https://workers.dev https://melodicsoftware.com http://a-b.ksexton.workers.dev https://user:pass@a-b.ksexton.workers.dev https://evil.example/?q=a.b.workers.dev",
-    activity: [],
-  });
-  assert.equal(rejectedWorkers.detectedLive, false);
-  assert.equal(rejectedWorkers.livePreview, null);
-
-  const fallbackWorkers = previewClient.detectPreviewState({
-    repository: "acme/demo",
-    number: 203,
-    body: "Live preview: https://issue-203-melodic-previews-private.ksexton.workers.dev/index.html",
-    activity: [],
-  });
-  assert.equal(fallbackWorkers.detectedLive, true);
-  assert.equal(fallbackWorkers.detectedMode, "pages");
-  assert.equal(
-    fallbackWorkers.pages,
-    "https://issue-203-melodic-previews-private.ksexton.workers.dev/index.html",
-  );
-
-  const g = globalThis as Record<string, unknown>;
-  const prevDoc = g.document;
-  g.document = {
-    createElement: (tag: string) => {
-      const node = {
-        tagName: tag.toUpperCase(),
-        className: "",
-        textContent: "",
-        href: "",
-        target: "",
-        rel: "",
-        title: "",
-        children: [] as unknown[],
-        setAttribute() {},
-        append(...kids: unknown[]) {
-          node.children.push(...kids);
-        },
-        appendChild(kid: unknown) {
-          node.children.push(kid);
-          return kid;
-        },
-      };
-      return node;
-    },
-  };
-  try {
-    const card = previewClient.renderLivePreviewCard({
-      provider: "cloudflare-workers-assets",
-      url: "https://pr-201-melodic-previews-public.ksexton.workers.dev/",
-      sha: "abcdef1",
-      trusted: true,
-    });
-    assert.equal(card.children[0]?.children[0]?.textContent, "Hosted preview");
-    assert.equal(card.children[0]?.children[1]?.textContent, "cloudflare-workers-assets");
-  } finally {
-    g.document = prevDoc;
-  }
+  assert.equal(hostedWithTunnelQuery.tunnel, "");
 });

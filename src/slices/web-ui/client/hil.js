@@ -18,6 +18,7 @@ import {
   workflowDescription,
 } from "./hil-validation.js";
 import { byId, closeOverlay, fieldValue, openOverlay, setHidden } from "./overlays.js";
+import { formatClientHilHint } from "./terminal-workspace-helpers.js";
 
 const PENDING_PREFILL_KEY = "automation-console.hil.pending-prefill";
 const SIGNAL_IDS = new Set([
@@ -223,7 +224,7 @@ function hydrateHilControls() {
   if (statusEl) {
     statusEl.textContent = active
       ? `Operator actions active (${sessionState.allowedRepositories.length} allowlisted)`
-      : "Read-only mode (configure --hil-repo to enable actions)";
+      : formatClientHilHint("enable actions");
   }
   for (const fs of document.querySelectorAll("#hil-controls fieldset")) {
     if (fs instanceof HTMLFieldSetElement) fs.disabled = !active;

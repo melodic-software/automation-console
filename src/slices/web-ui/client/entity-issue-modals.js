@@ -1,6 +1,7 @@
 import {
   apiJson,
   errMsg,
+  formatClientHilHint,
   isSafeHttpUrl,
   mk,
   mkBtn,
@@ -119,11 +120,7 @@ export async function openNewIssueModal(preferredRepo = "") {
   if (repoOptions.length === 0) {
     form.append(
       mk("h3", "", "Create new issue"),
-      mk(
-        "p",
-        "ac-term-error",
-        "Read-only mode: configure --hil-org or --hil-repo to create issues.",
-      ),
+      mk("p", "ac-term-error", formatClientHilHint("create issues")),
       mkBtn("Close", "btn btn-ghost", () => backdrop.remove()),
     );
     return;
