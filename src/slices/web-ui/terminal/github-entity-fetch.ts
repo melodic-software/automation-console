@@ -24,6 +24,7 @@ import {
   type GitHubPreviewDeployment,
   type GitHubPreviewUrls,
   type GitHubSubIssueItem,
+  hasRawFallbackPreviewUrl,
   hasRawPreviewMarker,
 } from "./github-sub-issues.ts";
 import {
@@ -276,9 +277,10 @@ export async function fetchGitHubEntityViaGh(
     ]),
     kind === "issue" ? fetchGitHubSubIssuesViaGh(repository, num, execImpl) : Promise.resolve([]),
   ]);
-  const previewSource = hasRawPreviewMarker(raw)
-    ? await fetchGitHubPreviewSourceViaGh(kind, repository, num, execImpl)
-    : null;
+  const previewSource =
+    hasRawPreviewMarker(raw) || hasRawFallbackPreviewUrl(raw)
+      ? await fetchGitHubPreviewSourceViaGh(kind, repository, num, execImpl)
+      : null;
   const body = typeof raw.body === "string" ? raw.body : "";
   const labels = (Array.isArray(raw.labels) ? raw.labels : []).map((l) =>
     normalizeInventoryLabel(isPlainObject(l) ? l : {}),
