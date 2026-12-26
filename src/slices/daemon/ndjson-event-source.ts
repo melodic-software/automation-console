@@ -220,7 +220,9 @@ export function attachDaemonEventSource(params: {
   readonly log?: ((line: string) => void) | undefined;
   readonly onActiveChange: (active: boolean) => void;
   readonly enqueueRepoRefresh: (repository: string) => void;
-  readonly isMonitoredRepo?: ((repository: string) => boolean) | undefined;
+  readonly getTargets?:
+    | (() => readonly { readonly owner: string; readonly repo: string }[])
+    | undefined;
   readonly events: { readonly emit: (event: string, ...args: unknown[]) => boolean };
 }) {
   const source: EventSourcePort | null =
@@ -233,8 +235,12 @@ export function attachDaemonEventSource(params: {
         })
       : null);
   const onTargetedRefresh = (repos: readonly string[], reason: string): void => {
-    const matched = params.isMonitoredRepo
-      ? repos.filter((repo) => params.isMonitoredRepo?.(repo))
+    const targets = params.getTargets?.();
+    const matched = targets
+      ? repos.filter((repo) => {
+          const key = repo.toLowerCase();
+          return targets.some((t) => `${t.owner}/${t.repo}`.toLowerCase() === key);
+        })
       : repos;
     if (matched.length === 0) return;
     for (const repo of matched) params.enqueueRepoRefresh(repo);

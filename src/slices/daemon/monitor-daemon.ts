@@ -82,9 +82,8 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const fetchRunJobs = createGitHubRunJobsFetcher(client, nowMs);
   const fetchRunArtifacts = createGitHubRunArtifactsFetcher(client);
   const auditCycle = (options.enableWorktreeAudit ?? true) ? createWorktreeCycle(options) : null;
-  const stores = createDaemonRuntimeStores();
   const { snapshotByRepo, conventionByRepo, metadataByRepo, capabilitiesByRepo, discoveryState } =
-    stores;
+    createDaemonRuntimeStores();
   const tierScheduler = createCollectionTierScheduler({
     slowAnalyticsIntervalMs: options.slowAnalyticsIntervalMs,
     nowMs,
@@ -345,16 +344,12 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     tierScheduler.enqueueRepoRefresh(repository);
     events.emit("wake", reason);
   };
-  const isMonitoredRepo = (repo: string): boolean => {
-    const key = repo.toLowerCase();
-    return lastTargets.some((t) => `${t.owner}/${t.repo}`.toLowerCase() === key);
-  };
   const eventBridge = attachDaemonEventSource({
     ...options,
     token: resolved.token,
     onActiveChange: control.setEventSourceActive,
     enqueueRepoRefresh: tierScheduler.enqueueRepoRefresh,
-    isMonitoredRepo,
+    getTargets: () => lastTargets,
     events,
   });
   async function start(): Promise<MonitorDaemonState> {
@@ -378,14 +373,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     client.persistEtagCache?.({ force: true });
     events.removeAllListeners();
   };
-  const getMemoryStats = () =>
-    buildDaemonMemoryStats({
-      client,
-      telemetryCollector,
-      snapshotCount: snapshotByRepo.size,
-      conventionCount: conventionByRepo.size,
-      historyLength: reports.history.length,
-    });
   return Object.freeze({
     events,
     transport,
@@ -400,6 +387,13 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     getState,
     fetchRunJobs,
     fetchRunArtifacts,
-    getMemoryStats,
+    getMemoryStats: () =>
+      buildDaemonMemoryStats({
+        client,
+        telemetryCollector,
+        snapshotCount: snapshotByRepo.size,
+        conventionCount: conventionByRepo.size,
+        historyLength: reports.history.length,
+      }),
   });
 }
