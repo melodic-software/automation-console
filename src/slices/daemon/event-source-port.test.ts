@@ -48,9 +48,14 @@ test("parseIncomingEventLine normalizes gh event listen CloudEvents and rejects 
     type: "com.github.pull_request.review.submitted.v1",
     repository: "acme/console",
     entityUrl: "https://github.com/acme/console/pull/42#pullrequestreview-7",
-    observedAt: "2026-12-26T23:30:00Z",
+    observedAt: "2026-12-26T23:30:00.000Z",
     source: "https://github.com",
   });
+
+  const invalidTime = parseIncomingEventLine(
+    JSON.stringify({ type: "pr.review", time: "not-a-date", timestamp: "" }),
+  );
+  assert.equal(invalidTime?.observedAt, undefined);
 
   const generic = parseIncomingEventLine(
     JSON.stringify({ type: "workflow.completed", repository: "acme/api" }),
@@ -110,11 +115,15 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
   proc.stdout.emit("data", Buffer.from('{"type":"pr.updated","repo":"acme/'));
   proc.stdout.emit("data", Buffer.from('app"}\nnot-valid-json\n'));
   proc.stdout.emit("data", Buffer.from(`{"type":"huge","pad":"${"x".repeat(2048)}"}\n`));
-  proc.stdout.emit("data", Buffer.from('{"type":"check.done","repository":"acme/web"}\n'));
+  const utf8Buf = Buffer.from('{"type":"check.done","repository":"acme/web","source":"café🚀"}\n');
+  const splitAt = utf8Buf.indexOf(0xf0) + 2;
+  proc.stdout.emit("data", utf8Buf.subarray(0, splitAt));
+  proc.stdout.emit("data", utf8Buf.subarray(splitAt));
 
   assert.equal(received.length, 2);
   assert.equal(received[0]?.repository, "acme/app");
   assert.equal(received[1]?.repository, "acme/web");
+  assert.equal(received[1]?.source, "café🚀");
 
   await source.stop();
   assert.equal(source.isActive(), false);

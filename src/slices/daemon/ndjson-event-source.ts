@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 
 import {
   createEventRefreshCoordinator,
@@ -17,7 +18,7 @@ export type EventProcessSpawnImpl = (
   command: string,
   args: readonly string[],
   options: { readonly shell: false; readonly stdio: ["ignore", "pipe", "pipe"] },
-) => Pick<ChildProcess, "stdout" | "stderr" | "kill" | "on" | "removeAllListeners">;
+) => Pick<ChildProcess, "stdout" | "stderr" | "kill" | "on" | "once" | "removeAllListeners">;
 
 /** Configuration for an NDJSON child-process EventSourcePort adapter. */
 export interface NdjsonCommandEventSourceOptions {
@@ -32,6 +33,7 @@ function createLineDecoder(
   maxLineBytes: number,
   onLine: (line: string) => void,
 ): { readonly push: (chunk: Buffer | string) => void; readonly flush: () => void } {
+  const utf8 = new StringDecoder("utf8");
   let buffered = "";
   let droppingOversized = false;
 
@@ -55,8 +57,7 @@ function createLineDecoder(
     if (Buffer.byteLength(line, "utf8") <= maxLineBytes) onLine(line);
   };
 
-  const push = (chunk: Buffer | string): void => {
-    const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  const pushText = (text: string): void => {
     let pos = 0;
     while (pos < text.length) {
       const nl = text.indexOf("\n", pos);
@@ -69,7 +70,14 @@ function createLineDecoder(
     }
   };
 
+  const push = (chunk: Buffer | string): void => {
+    const text = typeof chunk === "string" ? chunk : utf8.write(chunk);
+    if (text !== "") pushText(text);
+  };
+
   const flush = (): void => {
+    const tail = utf8.end();
+    if (tail !== "") pushText(tail);
     if (!droppingOversized && buffered !== "") {
       const line = buffered;
       buffered = "";
@@ -164,13 +172,18 @@ export function createNdjsonCommandEventSource(
     proc.stdout?.removeAllListeners();
     proc.stderr?.removeAllListeners();
     proc.removeAllListeners();
-    proc.on("exit", clearKillTimer);
+    let exited = false;
+    proc.once("exit", () => {
+      exited = true;
+      clearKillTimer();
+    });
     try {
       proc.kill("SIGTERM");
     } catch {
       clearKillTimer();
       return;
     }
+    if (exited) return;
     killTimer = setTimeout(() => {
       killTimer = null;
       try {

@@ -103,7 +103,12 @@ function resolveEventRepository(
 
 function resolveEventObservedAt(parsed: Record<string, unknown>): string | undefined {
   for (const key of ["observedAt", "time", "timestamp"] as const) {
-    if (typeof parsed[key] === "string") return parsed[key];
+    const raw = parsed[key];
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (trimmed === "" || trimmed.length > 64) continue;
+    const ms = Date.parse(trimmed);
+    if (Number.isFinite(ms)) return new Date(ms).toISOString();
   }
   return undefined;
 }
