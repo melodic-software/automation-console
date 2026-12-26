@@ -140,3 +140,40 @@ test("run links for events without a url use the configured GitHub web address",
   assert.deepEqual(offenderUrls("https://ghe.example.com"), runUrlsOn("ghe.example.com"));
   assert.deepEqual(offenderUrls(), runUrlsOn("github.com"));
 });
+
+test("run-checks checks + checks-repo-code spans collapse to 1 perf-budget sample and 1 offender", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-26T20:00:00Z",
+    events: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/api",
+        runId: 9901,
+        runAttempt: 1,
+        lane: "run-checks",
+        stage: "checks",
+        spanId: "1111000000000001",
+        outcome: "success",
+        durationMs: 838_000,
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/api",
+        runId: 9901,
+        runAttempt: 1,
+        lane: "run-checks",
+        stage: "checks-repo-code",
+        spanId: "1111000000000002",
+        outcome: "success",
+        durationMs: 838_000,
+      },
+    ],
+  });
+
+  assert.equal(report.kpiRollup.perfBudget.checksCount, 1);
+  assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
+  const finding = report.bottlenecks.find((b) => b.id === "kpi-perf-budget");
+  assert.equal(finding?.topOffenders?.length, 1);
+  assert.equal(finding?.topOffenders?.[0]?.durationMs, 838_000);
+  assert.equal(finding?.topOffenders?.[0]?.url, "https://github.com/acme/api/actions/runs/9901");
+});

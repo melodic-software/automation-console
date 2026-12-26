@@ -338,3 +338,102 @@ test("computeKpiRollup counts a repeated silent-revert event once when its ids a
   assert.equal(silentReverts({ runId: 9001, prNumber: 7 }, { runId: 9001, prNumber: 8 }), 2);
   assert.equal(silentReverts({ repository: 101, runId: 9 }, { repository: 102, runId: 9 }), 2);
 });
+
+test("computeKpiRollup derives fallback reviewRounds from pull-request-review lane-outcomes and honors explicit precedence", () => {
+  const outcomeEvents: Record<string, unknown>[] = [
+    {
+      kind: "lane-outcome",
+      repository: "acme/api",
+      lane: "pull-request-review",
+      stage: "pr-pipeline",
+      entityKind: "pr",
+      entityId: "10",
+      runId: "5001",
+      runAttempt: 1,
+      legId: "p01",
+      outcome: "success",
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/api",
+      lane: "pull-request-review",
+      stage: "pr-pipeline",
+      entityKind: "pr",
+      entityId: "10",
+      runId: "5001",
+      runAttempt: 1,
+      legId: "p02",
+      outcome: "success",
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/api",
+      lane: "pull-request-review",
+      stage: "pr-pipeline",
+      entityKind: "pr",
+      entityId: "10",
+      runId: "5001",
+      runAttempt: 2,
+      outcome: "success",
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/api",
+      lane: "pull-request-review",
+      stage: "pr-pipeline",
+      entityKind: "pr",
+      entityId: "10",
+      runId: "5002",
+      runAttempt: 1,
+      skipped: true,
+      outcome: "skip",
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/web",
+      lane: "pull-request-review",
+      stage: "pr-pipeline",
+      entityKind: "pr",
+      entityId: "20",
+      runId: "6001",
+      runAttempt: 1,
+      outcome: "success",
+    },
+    {
+      kind: "lane-outcome",
+      repository: "acme/web",
+      lane: "pull-request-review",
+      stage: "pr-pipeline",
+      entityKind: "issue",
+      entityId: "99",
+      runId: "6002",
+      runAttempt: 1,
+      outcome: "success",
+    },
+  ];
+
+  const fallbackOnly = computeKpiRollup(outcomeEvents, { generatedAt: "2026-12-26T12:00:00Z" });
+  assert.equal(fallbackOnly.reviewRounds.prCount, 2);
+  assert.equal(fallbackOnly.reviewRounds.reviewRoundsP50, 1);
+  assert.equal(fallbackOnly.reviewRounds.reviewRoundsP95, 2);
+  assert.equal(fallbackOnly.reviewRounds.maxReviewRounds, 2);
+  assert.equal(fallbackOnly.reviewRounds.byRepo.length, 2);
+
+  const explicitEvent = {
+    kind: "pr-review-rounds",
+    repository: "acme/api",
+    prNumber: 10,
+    reviewRounds: 5,
+    recordedAt: "2026-12-26T11:00:00Z",
+  };
+  for (const ordered of [
+    [explicitEvent, ...outcomeEvents],
+    [...outcomeEvents, explicitEvent],
+  ]) {
+    const merged = computeKpiRollup(ordered, { generatedAt: "2026-12-26T12:00:00Z" });
+    assert.equal(merged.reviewRounds.prCount, 2);
+    assert.equal(merged.reviewRounds.maxReviewRounds, 5);
+    assert.equal(merged.reviewRounds.byRepo[0]?.repository, "acme/api");
+    assert.equal(merged.reviewRounds.byRepo[0]?.reviewRoundsP95, 5);
+  }
+});

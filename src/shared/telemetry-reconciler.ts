@@ -208,6 +208,12 @@ function hasNonSyntheticFailedOutcomeForRun(
   );
 }
 
+function hasReportedHarnessProblems(record: Record<string, unknown>): boolean {
+  const count = record.harnessProblemsCount;
+  if (typeof count === "number" && Number.isFinite(count) && count > 0) return true;
+  return Array.isArray(record.harnessProblems) && record.harnessProblems.length > 0;
+}
+
 function appendUnmatchedSpans(
   spanCandidates: readonly OtlpSpanOutcomeCandidate[],
   normalized: Record<string, unknown>[],
@@ -221,15 +227,22 @@ function appendUnmatchedSpans(
     const candidate = spanCandidates[i];
     if (!candidate) continue;
     const isFailedSpan = isFailureOutcome(candidate.record.outcome);
+    const hasHarnessProblems = hasReportedHarnessProblems(candidate.record);
     if (
       !candidate.hasTelemetryMetrics &&
+      !hasHarnessProblems &&
       candidate.isSyntheticFallback &&
       isFailedSpan &&
       hasNonSyntheticFailedOutcomeForRun(nonSyntheticFailedOutcomes, candidate.record)
     ) {
       continue;
     }
-    if (candidate.hasTelemetryMetrics || !candidate.isSyntheticFallback || isFailedSpan) {
+    if (
+      candidate.hasTelemetryMetrics ||
+      !candidate.isSyntheticFallback ||
+      isFailedSpan ||
+      hasHarnessProblems
+    ) {
       normalized.push(candidate.record);
       if (!candidate.isSyntheticFallback && isFailedSpan) {
         nonSyntheticFailedOutcomes.push(candidate.record);

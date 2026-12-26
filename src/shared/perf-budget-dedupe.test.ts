@@ -37,3 +37,60 @@ test("selectPerfBudgetEvents keeps the best duplicate and lets perf-checks repla
     [slowJob, lintJob, strongOutcome],
   );
 });
+
+test("selectPerfBudgetEvents collapses checks and checks-repo-code run-checks lane-outcomes with distinct spanIds", () => {
+  const checksStage = {
+    kind: "lane-outcome",
+    repository: "acme/service",
+    runId: 5001,
+    runAttempt: 1,
+    lane: "run-checks",
+    stage: "checks",
+    spanId: "aaaa000000000001",
+    durationMs: 750_000,
+  };
+  const repoCodeStage = {
+    ...checksStage,
+    stage: "checks-repo-code",
+    spanId: "aaaa000000000002",
+    durationMs: 838_000,
+  };
+  const secondAttempt = {
+    ...checksStage,
+    runAttempt: 2,
+    spanId: "aaaa000000000003",
+    durationMs: 420_000,
+  };
+  const otherRepoSameRunId = {
+    ...checksStage,
+    repository: "acme/other",
+    spanId: "aaaa000000000004",
+    durationMs: 510_000,
+  };
+  const shardA = {
+    ...checksStage,
+    runId: 5002,
+    shardId: "shard-a",
+    spanId: "bbbb000000000001",
+    durationMs: 310_000,
+  };
+  const shardB = {
+    ...checksStage,
+    runId: 5002,
+    shardId: "shard-b",
+    spanId: "bbbb000000000002",
+    durationMs: 390_000,
+  };
+
+  assert.deepEqual(
+    selectPerfBudgetEvents([
+      checksStage,
+      repoCodeStage,
+      secondAttempt,
+      otherRepoSameRunId,
+      shardA,
+      shardB,
+    ]),
+    [repoCodeStage, secondAttempt, otherRepoSameRunId, shardA, shardB],
+  );
+});

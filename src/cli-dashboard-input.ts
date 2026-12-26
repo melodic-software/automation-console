@@ -15,6 +15,8 @@ import type {
 } from "./shared/types.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
 import {
+  buildSnapshotPrCiHoldEvents,
+  collectCoveredCiHoldKeys,
   computeMainRedBreakdown,
   filterRecordsSince,
   parseJsonlRecords,
@@ -32,6 +34,11 @@ const TELEMETRY_EVENT_KINDS = new Set([
   "lifecycle-event",
   "workflow-run",
   "e2e-lead-time",
+  "pr-devex-latency",
+  "pr-review-rounds",
+  "release-deployment",
+  "silent-revert",
+  "eval-baseline",
   "pr-ci-hold",
   "merge-queue",
   "concurrency-sample",
@@ -41,6 +48,7 @@ const TELEMETRY_EVENT_KINDS = new Set([
   "runner-billing",
   "main-branch-ci",
   "main-branch-ci-coverage",
+  "main-branch-coverage",
 ]);
 
 const RECOGNIZED_DASHBOARD_OBJECT_KEYS = new Set([
@@ -66,9 +74,42 @@ function isRecognizedDashboardObject(value: unknown): value is AutomationDashboa
   return Object.keys(value).some((key) => RECOGNIZED_DASHBOARD_OBJECT_KEYS.has(key));
 }
 
+function isCachedArtifactEnvelope(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.id === "number" &&
+    Number.isFinite(value.id) &&
+    typeof value.repository === "string" &&
+    value.repository.trim() !== "" &&
+    typeof value.cachedAtMs === "number" &&
+    Number.isFinite(value.cachedAtMs) &&
+    Array.isArray(value.records)
+  );
+}
+
+function expandTelemetryRecords(
+  records: readonly Record<string, unknown>[],
+): readonly Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const rec of records) {
+    if (!isCachedArtifactEnvelope(rec)) {
+      out.push(rec);
+      continue;
+    }
+    const repo = (rec.repository as string).trim();
+    for (const inner of rec.records as readonly unknown[]) {
+      if (!isPlainObject(inner)) continue;
+      const missingRepo =
+        !Array.isArray(inner.resourceSpans) &&
+        (typeof inner.repository !== "string" || inner.repository.trim() === "");
+      out.push(missingRepo ? Object.freeze({ ...inner, repository: repo }) : inner);
+    }
+  }
+  return out;
+}
+
 function isTelemetryRecord(value: unknown): value is Record<string, unknown> {
   if (!isPlainObject(value)) return false;
-  if (Array.isArray(value.resourceSpans)) return true;
+  if (Array.isArray(value.resourceSpans) || isCachedArtifactEnvelope(value)) return true;
   if (
     typeof value.stage === "string" &&
     typeof value.status === "string" &&
@@ -121,15 +162,22 @@ export async function readTelemetrySince(
   sinceCutoffMs: number | null,
 ): Promise<readonly Record<string, unknown>[]> {
   if (!telemetryPath) return [];
-  return filterRecordsSince(await readJsonlRecords(telemetryPath), sinceCutoffMs);
+  return filterRecordsSince(
+    expandTelemetryRecords(await readJsonlRecords(telemetryPath)),
+    sinceCutoffMs,
+  );
 }
 
 export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
   const { events, repoSnapshots, observedAt, perfBudgetMs, githubHost } = inputs;
+  const mergedEvents =
+    repoSnapshots.length > 0 && collectCoveredCiHoldKeys(events).size === 0
+      ? [...events, ...buildSnapshotPrCiHoldEvents(repoSnapshots, observedAt)]
+      : events;
   const { mainRedDurationMs, mainRedByRepo, knownRedDurationMs, incompleteRepos } =
-    computeMainRedBreakdown(events, observedAt);
+    computeMainRedBreakdown(mergedEvents, observedAt);
   const bottlenecks = analyzeBottlenecks({
-    events,
+    events: mergedEvents,
     repoSnapshots,
     observedAt,
     mainRedDurationMs,
@@ -168,7 +216,7 @@ function buildTelemetryDashboardInput(
   records: readonly Record<string, unknown>[],
   options: DashboardInputOptions,
 ): AutomationDashboardInput {
-  const events = filterRecordsSince(records, options.sinceCutoffMs);
+  const events = filterRecordsSince(expandTelemetryRecords(records), options.sinceCutoffMs);
   const rollups = events.flatMap(extractKpiRollups);
   if (rollups.length > 0) return buildRollupHistoryInput(rollups);
   return {

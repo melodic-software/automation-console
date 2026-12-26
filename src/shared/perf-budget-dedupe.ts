@@ -61,28 +61,6 @@ function readFirstNormalizedId(ev: Record<string, unknown>, keys: readonly strin
   return "";
 }
 
-function readCredentialIdentity(ev: Record<string, unknown>): string {
-  const kind = readFirstNormalizedId(ev, ["credentialKind", "credential_kind"]);
-  const topSecret = readFirstNormalizedId(ev, [
-    "credentialSecretName",
-    "credential_secret_name",
-    "credentialRef",
-  ]);
-  const rawCred = ev.credential;
-  if (typeof rawCred === "string") {
-    const cred = readNormalizedId(rawCred);
-    const base = kind && cred && kind !== cred ? `${kind}:${cred}` : kind || cred;
-    return topSecret && base && base !== topSecret ? `${base}:${topSecret}` : base || topSecret;
-  }
-  if (rawCred !== null && typeof rawCred === "object" && !Array.isArray(rawCred)) {
-    const credObj = rawCred as Record<string, unknown>;
-    const objKind = readNormalizedId(credObj.kind);
-    const objSecret = readNormalizedId(credObj.secret) || topSecret;
-    return [kind || objKind, objSecret].filter(Boolean).join(":");
-  }
-  return [kind, topSecret].filter(Boolean).join(":");
-}
-
 function parseSingleRunAttempt(raw: unknown): string | null {
   if (typeof raw === "number" && Number.isFinite(raw) && raw >= 1) {
     return String(Math.floor(raw));
@@ -110,21 +88,21 @@ function buildRunAttemptKey(runId: string, ev: Record<string, unknown>): string 
 }
 
 function buildPerfCheckDedupeKey(runId: string, ev: Record<string, unknown>): string {
+  const repo = (readEventRepository(ev) ?? "").toLowerCase();
   const jobKey = readFirstNormalizedId(ev, ["jobId", "job_id", "jobName", "job", "checkName"]);
-  return jobKey ? `${buildRunAttemptKey(runId, ev)}:${jobKey}` : buildRunAttemptKey(runId, ev);
+  const runAttemptKey = buildRunAttemptKey(runId, ev);
+  return jobKey ? `${repo}:${runAttemptKey}:${jobKey}` : `${repo}:${runAttemptKey}`;
 }
 
 function buildLaneOutcomeDedupeKey(runId: string, ev: Record<string, unknown>): string {
   return JSON.stringify([
+    (readEventRepository(ev) ?? "").toLowerCase(),
     runId,
+    readRunAttemptKey(ev),
     readLowerToken(ev.lane),
-    readLowerToken(ev.stage),
-    readFirstNormalizedId(ev, ["spanId", "span_id"]),
     readFirstNormalizedId(ev, ["shard", "shardId", "shard_id"]),
     readFirstNormalizedId(ev, ["leg", "legId", "leg_id"]),
-    readRunAttemptKey(ev),
-    readCredentialIdentity(ev),
-    readFirstNormalizedId(ev, ["jobId", "job", "jobName", "job_id"]),
+    readFirstNormalizedId(ev, ["jobId", "job", "jobName", "job_id", "checkName"]),
   ]);
 }
 

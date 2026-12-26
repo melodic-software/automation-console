@@ -18,6 +18,7 @@ export {
   DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
 } from "./artifact-pagination.ts";
 export {
+  collectCoveredCiHoldKeys,
   collectPositiveRunTimings,
   enrichArtifactRecordsWithRunTiming,
   extractExecutionDurationMs,
