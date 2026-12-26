@@ -161,7 +161,8 @@ export function parseIncomingEventLine(
 /** Options for the debounced event-to-refresh coordinator. */
 export interface EventRefreshCoordinatorOptions {
   readonly debounceMs?: number | undefined;
-  readonly onTargetedRefresh: (repository: string, reason: string) => void;
+  readonly maxWaitMs?: number | undefined;
+  readonly onTargetedRefresh: (repositories: readonly string[], reason: string) => void;
   readonly onFullRefresh: (reason: string) => void;
   readonly onEventAccepted?: ((event: IncomingDaemonEvent) => void) | undefined;
 }
@@ -174,24 +175,34 @@ export interface EventRefreshCoordinator {
 }
 
 /**
- * Debounce burst incoming events and trigger either targeted single-repo refreshes
- * or a full cycle refresh while cleanly releasing timers on stop.
+ * Debounce burst incoming events with a bounded maximum wait and trigger either
+ * a single batched targeted-repo refresh or a full cycle refresh, cleanly releasing timers on stop.
  */
 export function createEventRefreshCoordinator(
   options: EventRefreshCoordinatorOptions,
 ): EventRefreshCoordinator {
   const debounceMs = Math.max(0, Math.trunc(options.debounceMs ?? DEFAULT_DEBOUNCE_MS));
+  const maxWaitMs = Math.max(debounceMs, Math.trunc(options.maxWaitMs ?? debounceMs * 5));
   const pendingRepos = new Set<string>();
   let fullRefreshPending = false;
   let lastReason = "event-source";
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let maxTimer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
 
-  const flush = (): void => {
+  const clearTimers = (): void => {
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
     }
+    if (maxTimer !== null) {
+      clearTimeout(maxTimer);
+      maxTimer = null;
+    }
+  };
+
+  const flush = (): void => {
+    clearTimers();
     if (stopped) return;
     const doFull = fullRefreshPending || pendingRepos.size > MAX_COALESCED_REPOS;
     const repos = [...pendingRepos];
@@ -202,8 +213,8 @@ export function createEventRefreshCoordinator(
       options.onFullRefresh(reason);
       return;
     }
-    for (const repo of repos) {
-      options.onTargetedRefresh(repo, reason);
+    if (repos.length > 0) {
+      options.onTargetedRefresh(Object.freeze(repos), reason);
     }
   };
 
@@ -220,14 +231,15 @@ export function createEventRefreshCoordinator(
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(flush, debounceMs);
     timer.unref();
+    if (maxTimer === null) {
+      maxTimer = setTimeout(flush, maxWaitMs);
+      maxTimer.unref();
+    }
   };
 
   const stop = (): void => {
     stopped = true;
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    clearTimers();
     pendingRepos.clear();
     fullRefreshPending = false;
   };

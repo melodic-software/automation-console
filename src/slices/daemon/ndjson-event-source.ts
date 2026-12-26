@@ -172,6 +172,7 @@ export function createNdjsonCommandEventSource(
     proc.stdout?.removeAllListeners();
     proc.stderr?.removeAllListeners();
     proc.removeAllListeners();
+    proc.on("error", () => void 0);
     let exited = false;
     proc.once("exit", () => {
       exited = true;
@@ -221,8 +222,8 @@ export function attachDaemonEventSource(params: {
     (params.eventCmd?.trim()
       ? createNdjsonCommandEventSource({ command: params.eventCmd, log: params.log })
       : null);
-  const onTargetedRefresh = (repo: string, reason: string): void => {
-    params.enqueueRepoRefresh(repo);
+  const onTargetedRefresh = (repos: readonly string[], reason: string): void => {
+    for (const repo of repos) params.enqueueRepoRefresh(repo);
     params.events.emit("wake", reason);
   };
   const onFullRefresh = (reason: string): void => void params.events.emit("wake", reason);

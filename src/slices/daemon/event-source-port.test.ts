@@ -129,6 +129,7 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
   assert.equal(source.isActive(), false);
   assert.deepEqual(proc.signals, ["SIGTERM"]);
   assert.deepEqual(activeChanges, [true, false]);
+  assert.doesNotThrow(() => proc.emit("error", new Error("late ENOENT")));
 
   const proc2 = new FakeProcess();
   const source2 = createNdjsonCommandEventSource({
@@ -146,12 +147,13 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
   assert.deepEqual(changes2, [true, false]);
 });
 
-test("createEventRefreshCoordinator debounces bursts into unique repo refreshes and cancels on stop", async () => {
-  const targeted: Array<{ repo: string; reason: string }> = [];
+test("createEventRefreshCoordinator debounces bursts into unique repo batches, enforces maxWaitMs, and cancels on stop", async () => {
+  const targeted: Array<{ repos: readonly string[]; reason: string }> = [];
   let fullCount = 0;
   const coordinator = createEventRefreshCoordinator({
     debounceMs: 25,
-    onTargetedRefresh: (repo, reason) => targeted.push({ repo, reason }),
+    maxWaitMs: 60,
+    onTargetedRefresh: (repos, reason) => targeted.push({ repos, reason }),
     onFullRefresh: () => {
       fullCount += 1;
     },
@@ -163,20 +165,25 @@ test("createEventRefreshCoordinator debounces bursts into unique repo refreshes 
   assert.equal(targeted.length, 0);
 
   await new Promise((r) => setTimeout(r, 45));
-  assert.deepEqual(
-    targeted.map((t) => t.repo),
-    ["acme/app", "acme/api"],
-  );
+  assert.equal(targeted.length, 1);
+  assert.deepEqual(targeted[0]?.repos, ["acme/app", "acme/api"]);
   assert.equal(fullCount, 0);
+
+  for (let i = 0; i < 5; i += 1) {
+    coordinator.push({ type: "busy.stream", repository: "acme/busy" });
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.ok(targeted.length >= 2, "continuous traffic must still flush within maxWaitMs");
 
   coordinator.push({ type: "org.sync" });
   coordinator.flush();
   assert.equal(fullCount, 1);
 
+  const countBeforeStop = targeted.length;
   coordinator.push({ type: "late.event", repository: "acme/web" });
   coordinator.stop();
   await new Promise((r) => setTimeout(r, 45));
-  assert.equal(targeted.length, 2);
+  assert.equal(targeted.length, countBeforeStop);
 });
 
 test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourcePort is active, refreshes targeted repos, and restores polling on disconnect", async () => {
@@ -206,7 +213,7 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
     pollIntervalMs: 60_000,
     reconcileIntervalMs: 1_200_000,
     eventSource: fakePort,
-    eventDebounceMs: 0,
+    eventDebounceMs: 15,
     enableLiveTelemetry: false,
     enableWorktreeAudit: false,
     cacheFilePath: null,
@@ -236,11 +243,14 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
       daemon.events.once("update", () => resolve());
     });
     portState.handlers?.onEvent({ type: "pr.review", repository: "acme/app" });
+    portState.handlers?.onEvent({ type: "pr.comment", repository: "acme/docs" });
     await updatePromise;
 
-    assert.equal(externalEvents.length, 1);
-    assert.equal(externalEvents[0]?.repository, "acme/app");
-    assert.deepEqual(fetchedRepos, ["acme/app", "acme/docs", "acme/app"]);
+    assert.equal(externalEvents.length, 2);
+    assert.deepEqual(
+      fetchedRepos.slice(2).sort((a, b) => a.localeCompare(b)),
+      ["acme/app", "acme/docs"],
+    );
 
     active = false;
     portState.handlers?.onActiveChange?.(false);
