@@ -91,7 +91,7 @@ async function startAdHocServer(
     hil: {
       enabled: true,
       allowDispatch: true,
-      allowedRepositories: ["acme/private-app", "acme/public-app"],
+      allowedRepositories: ["acme/private-app", "acme/public-app", "acme/unknown-target"],
       allowedWorkflows: ["on-ad-hoc-agent.yml", "run-checks.yml"],
       mutationClient,
     },
@@ -168,6 +168,10 @@ test("POST /api/ad-hoc/dispatch resolves verified context_repo_ids, enforces vis
     "acme/unknown-vis": {
       id: 203,
       full_name: "acme/unknown-vis",
+    } as never,
+    "acme/unknown-target": {
+      id: 102,
+      full_name: "acme/unknown-target",
     } as never,
   });
   const post = (path: string, body: unknown) =>
@@ -249,6 +253,22 @@ test("POST /api/ad-hoc/dispatch resolves verified context_repo_ids, enforces vis
       prefetchUrls: ["http://insecure.example.com"],
     });
     assert.equal(badUrl.status, 400);
+
+    const callerMissingVis = await post("/api/ad-hoc/dispatch", {
+      repository: "acme/unknown-target",
+      mode: "readonly",
+      capability: "simplify-code",
+      contextRepos: ["acme/secrets-lib"],
+    });
+    assert.equal(callerMissingVis.status, 502);
+
+    const disallowedAdHocKey = await post("/api/ad-hoc/dispatch", {
+      repository: "acme/private-app",
+      mode: "readonly",
+      capability: "simplify-code",
+      inputs: { "simulated-spend": "1" },
+    });
+    assert.equal(disallowedAdHocKey.status, 400);
 
     const wrongWf = await post("/api/hil/dispatch", {
       repository: "acme/private-app",
@@ -385,7 +405,48 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
     provider: "cloudflare-pages",
     url: "https://pr-42.demo.pages.dev/",
     sha: "deadbeef01",
+    author: "github-actions[bot]",
+    trusted: true,
   });
+
+  const redosPayload = `<!-- automation-preview:v1 ${" ".repeat(60_000)}`;
+  const t0 = performance.now();
+  assert.deepEqual(parseAutomationPreviewMarkers([], redosPayload), []);
+  const clientRedos = previewClient.detectPreviewState({
+    repository: "acme/demo",
+    number: 1,
+    body: redosPayload,
+    activity: [],
+  });
+  assert.equal(clientRedos.livePreview, null);
+  assert.ok(performance.now() - t0 < 250, "unterminated whitespace marker must scan linearly");
+
+  const longComments = [
+    {
+      author: { login: "github-actions[bot]" },
+      createdAt: "2026-12-26T00:00:00Z",
+      body: `${"x".repeat(5000)}\n<!-- automation-preview:v1 provider=cloudflare-pages url=https://sticky.demo.pages.dev sha=0123456 -->`,
+    },
+    ...Array.from({ length: 45 }, (_, idx) => ({
+      author: { login: "reviewer" },
+      createdAt: `2026-12-26T01:${String(idx).padStart(2, "0")}:00Z`,
+      body: `Regular review comment #${idx}`,
+    })),
+  ];
+  const busyPr = await fetchGitHubEntityViaGh("pull_request", "acme/demo", 88, async () => ({
+    stdout: JSON.stringify({
+      number: 88,
+      title: "Busy PR",
+      state: "OPEN",
+      url: "https://github.com/acme/demo/pull/88",
+      body: "",
+      labels: [],
+      comments: longComments,
+    }),
+    stderr: "",
+  }));
+  assert.equal(busyPr.previews?.[0]?.url, "https://sticky.demo.pages.dev/");
+  assert.equal(busyPr.previews?.[0]?.trusted, true);
 
   const spoofed = previewClient.detectPreviewState({
     repository: "acme/demo",
@@ -429,6 +490,10 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
       },
       append(...kids: unknown[]) {
         node.children.push(...kids);
+      },
+      appendChild(kid: unknown) {
+        node.children.push(kid);
+        return kid;
       },
     };
     return node;

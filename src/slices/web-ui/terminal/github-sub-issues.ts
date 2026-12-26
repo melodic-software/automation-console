@@ -2,7 +2,7 @@ import type { HilExecFileImpl } from "../hil-validators.ts";
 import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
 import {
   type GitHubPreviewDeployment,
-  parseAutomationPreviewMarkers,
+  parsePreviewMarkersFromRawEntity,
 } from "./github-preview-markers.ts";
 import type { EntityActivityItem } from "./hil-issue-actions.ts";
 
@@ -122,8 +122,7 @@ export function extractEntityOptionals(
     isPlainObject(raw.author) && typeof raw.author.login === "string"
       ? raw.author.login
       : undefined;
-  const body = typeof raw.body === "string" ? raw.body : "";
-  const previews = parseAutomationPreviewMarkers(activity, body);
+  const previews = parsePreviewMarkersFromRawEntity(raw, activity);
   return {
     ...(author ? { author } : {}),
     ...(typeof raw.createdAt === "string" ? { createdAt: raw.createdAt } : {}),

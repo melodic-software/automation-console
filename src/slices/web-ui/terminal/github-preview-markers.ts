@@ -1,18 +1,40 @@
+import { isPlainObject } from "../terminal-shared.ts";
 import type { EntityActivityItem } from "./hil-issue-actions.ts";
 
-/** Verified live preview deployment parsed from `<!-- automation-preview:v1 ... -->` markers. */
+/** Preview deployment parsed from `<!-- automation-preview:v1 ... -->` markers. */
 export interface GitHubPreviewDeployment {
   readonly provider: string;
   readonly url: string;
   readonly sha: string;
   readonly author?: string | undefined;
   readonly createdAt?: string | undefined;
+  readonly trusted?: boolean | undefined;
 }
 
-const PREVIEW_MARKER_RE = /<!--\s*automation-preview:v1\s+([^>]*?)\s*-->/giu;
+const MARKER_OPEN = "<!--";
+const MARKER_CLOSE = "-->";
+const MARKER_PREFIX = "automation-preview:v1";
+const MAX_MARKER_LEN = 512;
+const MAX_SCAN_TEXT_LEN = 65_536;
 const PREVIEW_ATTR_RE = /\b(provider|url|sha)=([^\s"'>]+)/giu;
 const SAFE_PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const SAFE_SHA_RE = /^[0-9a-f]{7,40}$/iu;
+const TRUSTED_PREVIEW_BOTS = new Set([
+  "github-actions",
+  "github-actions[bot]",
+  "cloudflare-pages",
+  "cloudflare-pages[bot]",
+  "melodic-automation-lanes",
+  "melodic-automation-lanes[bot]",
+]);
+const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+interface PreviewSourceEntry {
+  readonly body: string;
+  readonly author?: string | undefined;
+  readonly createdAt?: string | undefined;
+  readonly authorAssociation?: string | undefined;
+}
 
 function isAllowlistedPreviewUrl(rawUrl: string): string | null {
   let parsed: URL;
@@ -29,9 +51,16 @@ function isAllowlistedPreviewUrl(rawUrl: string): string | null {
   return isPages || isTunnel ? parsed.toString() : null;
 }
 
+function isTrustedPreviewAuthor(meta?: Omit<PreviewSourceEntry, "body">): boolean {
+  const login = (meta?.author ?? "").trim().toLowerCase();
+  if (login && TRUSTED_PREVIEW_BOTS.has(login)) return true;
+  const assoc = (meta?.authorAssociation ?? "").trim().toUpperCase();
+  return assoc !== "" && TRUSTED_ASSOCIATIONS.has(assoc);
+}
+
 function parseMarkerAttrs(
   rawAttrs: string,
-  meta?: { readonly author?: string | undefined; readonly createdAt?: string | undefined },
+  meta?: Omit<PreviewSourceEntry, "body">,
 ): GitHubPreviewDeployment | null {
   const attrs: Record<string, string> = {};
   for (const m of rawAttrs.matchAll(PREVIEW_ATTR_RE)) {
@@ -49,22 +78,121 @@ function parseMarkerAttrs(
     sha,
     ...(meta?.author ? { author: meta.author } : {}),
     ...(meta?.createdAt ? { createdAt: meta.createdAt } : {}),
+    trusted: isTrustedPreviewAuthor(meta),
   });
 }
 
+function extractMarkerAttrsLinear(inner: string): string | null {
+  const trimmed = inner.trim();
+  if (trimmed.length <= MARKER_PREFIX.length) return null;
+  if (!trimmed.slice(0, MARKER_PREFIX.length).toLowerCase().startsWith(MARKER_PREFIX)) return null;
+  const sep = trimmed.charAt(MARKER_PREFIX.length);
+  return sep === " " || sep === "\t" || sep === "\n" || sep === "\r"
+    ? trimmed.slice(MARKER_PREFIX.length + 1).trim()
+    : null;
+}
+
 function extractMarkersFromText(
-  text: string,
-  meta?: { readonly author?: string | undefined; readonly createdAt?: string | undefined },
+  rawText: string,
+  meta?: Omit<PreviewSourceEntry, "body">,
 ): GitHubPreviewDeployment[] {
+  const text = rawText.length > MAX_SCAN_TEXT_LEN ? rawText.slice(0, MAX_SCAN_TEXT_LEN) : rawText;
   const out: GitHubPreviewDeployment[] = [];
-  for (const match of text.matchAll(PREVIEW_MARKER_RE)) {
-    const parsed = parseMarkerAttrs(match[1] ?? "", meta);
+  let pos = 0;
+  while (pos < text.length) {
+    const openIdx = text.indexOf(MARKER_OPEN, pos);
+    if (openIdx < 0) break;
+    const closeIdx = text.indexOf(MARKER_CLOSE, openIdx + MARKER_OPEN.length);
+    if (closeIdx < 0) break;
+    pos = closeIdx + MARKER_CLOSE.length;
+    const contentStart = openIdx + MARKER_OPEN.length;
+    if (closeIdx - contentStart > MAX_MARKER_LEN) continue;
+    const attrs = extractMarkerAttrsLinear(text.slice(contentStart, closeIdx));
+    if (!attrs) continue;
+    const parsed = parseMarkerAttrs(attrs, meta);
     if (parsed) out.push(parsed);
   }
   return out;
 }
 
-/** Parse verified live preview deployments from PR/issue comments and body (newest first). */
+function toRawCommentEntry(item: unknown): PreviewSourceEntry | null {
+  if (!isPlainObject(item) || typeof item.body !== "string" || !item.body) return null;
+  const author =
+    isPlainObject(item.author) && typeof item.author.login === "string"
+      ? item.author.login
+      : undefined;
+  const createdAt =
+    typeof item.createdAt === "string"
+      ? item.createdAt
+      : typeof item.submittedAt === "string"
+        ? item.submittedAt
+        : undefined;
+  const authorAssociation =
+    typeof item.authorAssociation === "string" ? item.authorAssociation : undefined;
+  return { body: item.body, author, createdAt, authorAssociation };
+}
+
+function extractRawCommentEntries(raw: Record<string, unknown>): PreviewSourceEntry[] {
+  const out: PreviewSourceEntry[] = [];
+  for (const field of ["comments", "reviews"] as const) {
+    const list = raw[field];
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const entry = toRawCommentEntry(item);
+      if (entry) out.push(entry);
+    }
+  }
+  return out;
+}
+
+function dedupeNewestFirst(
+  collected: readonly GitHubPreviewDeployment[],
+): readonly GitHubPreviewDeployment[] {
+  const seen = new Set<string>();
+  const newestFirst: GitHubPreviewDeployment[] = [];
+  for (let i = collected.length - 1; i >= 0; i -= 1) {
+    const entry = collected[i];
+    if (!entry) continue;
+    const key = `${entry.provider}:${entry.url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    newestFirst.push(entry);
+  }
+  return Object.freeze(newestFirst);
+}
+
+/** Parse preview deployments from raw GitHub entity comments/reviews/body before truncation. */
+export function parsePreviewMarkersFromRawEntity(
+  raw: Record<string, unknown>,
+  fallbackActivity: readonly EntityActivityItem[],
+): readonly GitHubPreviewDeployment[] {
+  const rawEntries = extractRawCommentEntries(raw);
+  const body = typeof raw.body === "string" ? raw.body : "";
+  if (rawEntries.length === 0) return parseAutomationPreviewMarkers(fallbackActivity, body);
+  const collected: GitHubPreviewDeployment[] = [];
+  if (body) {
+    const bodyAuthor =
+      isPlainObject(raw.author) && typeof raw.author.login === "string"
+        ? raw.author.login
+        : undefined;
+    const assoc = typeof raw.authorAssociation === "string" ? raw.authorAssociation : undefined;
+    collected.push(
+      ...extractMarkersFromText(body, { author: bodyAuthor, authorAssociation: assoc }),
+    );
+  }
+  for (const entry of rawEntries) {
+    collected.push(
+      ...extractMarkersFromText(entry.body, {
+        author: entry.author,
+        createdAt: entry.createdAt,
+        authorAssociation: entry.authorAssociation,
+      }),
+    );
+  }
+  return dedupeNewestFirst(collected);
+}
+
+/** Parse preview deployments from activity entries and body (newest first, O(n) linear scan). */
 export function parseAutomationPreviewMarkers(
   activity: readonly EntityActivityItem[],
   body = "",
@@ -77,15 +205,5 @@ export function parseAutomationPreviewMarkers(
       ...extractMarkersFromText(item.body, { author: item.author, createdAt: item.createdAt }),
     );
   }
-  const seen = new Set<string>();
-  const newestFirst: GitHubPreviewDeployment[] = [];
-  for (let i = collected.length - 1; i >= 0; i -= 1) {
-    const entry = collected[i];
-    if (!entry) continue;
-    const key = `${entry.provider}:${entry.url}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    newestFirst.push(entry);
-  }
-  return Object.freeze(newestFirst);
+  return dedupeNewestFirst(collected);
 }

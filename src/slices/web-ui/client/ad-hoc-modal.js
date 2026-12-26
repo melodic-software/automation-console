@@ -94,11 +94,20 @@ function buildContextPrefetchSection(fleetRepos, getTargetRepo) {
 
   const renderRepoChips = () => {
     const target = getTargetRepo();
-    selected.delete(target);
+    const targetOwner = (target.split("/")[0] || "").toLowerCase();
+    const candidates = fleetRepos.filter(
+      (r) =>
+        r !== target && (!targetOwner || (r.split("/")[0] || "").toLowerCase() === targetOwner),
+    );
+    const candidateSet = new Set(candidates);
+    for (const s of [...selected]) {
+      if (!candidateSet.has(s)) selected.delete(s);
+    }
     chipWrap.replaceChildren();
-    const candidates = fleetRepos.filter((r) => r !== target);
     if (candidates.length === 0) {
-      chipWrap.appendChild(mk("span", "muted", "No other fleet repos available for quick chips."));
+      chipWrap.appendChild(
+        mk("span", "muted", "No other same-owner fleet repos available for quick chips."),
+      );
     }
     for (const slug of candidates) {
       const shortName = slug.split("/")[1] || slug;

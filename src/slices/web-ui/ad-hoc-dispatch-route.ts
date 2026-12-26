@@ -26,6 +26,15 @@ const MAX_AD_HOC_BODY_BYTES = 64 * 1024;
 const AD_HOC_WORKFLOW_RE = /^(?:on-)?ad-hoc-agent\.ya?ml$/iu;
 const ALLOWED_MODES = new Set(["readonly", "draft-pr"]);
 const GH_META_TIMEOUT_MS = 15_000;
+const AD_HOC_KEY_SET: ReadonlySet<string> = new Set([
+  "mode",
+  "capability",
+  "task_instructions",
+  "issue_artifact_ref",
+  "context_repos",
+  "context_repo_ids",
+  "prefetch_urls",
+]);
 
 function pickAdHocWorkflow(
   requested: unknown,
@@ -67,29 +76,31 @@ function collectRawAdHocInputs(
 ):
   | { readonly ok: true; readonly inputs: Record<string, unknown> }
   | { readonly ok: false; readonly error: string } {
-  const baseInputs = isPlainObject(body.inputs) ? { ...body.inputs } : {};
+  const baseInputs = isPlainObject(body.inputs) ? body.inputs : {};
+  for (const key of Object.keys(baseInputs)) {
+    if (!AD_HOC_KEY_SET.has(key)) {
+      return { ok: false, error: `Input key "${key}" is not allowed on /api/ad-hoc/dispatch` };
+    }
+  }
   const mode = pickTrimmed(body.mode, baseInputs.mode) || "readonly";
   if (!ALLOWED_MODES.has(mode)) {
     return { ok: false, error: 'mode must be "readonly" or "draft-pr"' };
   }
-  const out: Record<string, unknown> = { ...baseInputs, mode };
-  const cap = pickTrimmed(body.capability, out.capability);
+  const out: Record<string, unknown> = { mode };
+  const cap = pickTrimmed(body.capability, baseInputs.capability);
   if (cap) out.capability = cap;
   const instructions = pickTrimmed(
     body.taskInstructions,
     body.task_instructions,
-    out.task_instructions,
+    baseInputs.task_instructions,
   );
   if (instructions) out.task_instructions = instructions;
   const artRef = pickTrimmed(
     body.issueArtifactRef,
     body.issue_artifact_ref,
-    out.issue_artifact_ref,
+    baseInputs.issue_artifact_ref,
   );
   if (artRef) out.issue_artifact_ref = artRef;
-  delete out.context_repos;
-  delete out.context_repo_ids;
-  delete out.prefetch_urls;
   if (!out.capability && !out.task_instructions) {
     return { ok: false, error: "Provide capability or taskInstructions" };
   }

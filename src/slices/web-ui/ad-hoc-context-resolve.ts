@@ -6,11 +6,14 @@ const MAX_PREFETCH_URLS = 10;
 const MAX_SERIALIZED_INPUT_LEN = 1000;
 const CONTEXT_REPO_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/u;
 
+const VALID_VISIBILITIES = new Set(["public", "internal", "private"]);
+
 export interface ResolvedRepoMeta {
   readonly id: number;
   readonly fullName: string;
   readonly isPrivate: boolean;
   readonly visibility: string;
+  readonly hasExplicitVisibility: boolean;
 }
 
 export function parseVerifiedRepoMeta(slug: string, raw: unknown): ResolvedRepoMeta {
@@ -25,10 +28,22 @@ export function parseVerifiedRepoMeta(slug: string, raw: unknown): ResolvedRepoM
       `Repository "${slug}" resolved to unexpected full_name "${fullName}"; refusing redirect`,
     );
   }
-  const isPrivate = typeof obj?.private === "boolean" ? obj.private : true;
+  const hasPrivateBool = typeof obj?.private === "boolean";
+  const isPrivate = hasPrivateBool ? (obj.private as boolean) : true;
   const rawVis = typeof obj?.visibility === "string" ? obj.visibility.trim().toLowerCase() : "";
-  const visibility = rawVis || (isPrivate ? "private" : "public");
-  return Object.freeze({ id, fullName, isPrivate, visibility });
+  const hasValidVis = VALID_VISIBILITIES.has(rawVis);
+  const visConsistent =
+    hasPrivateBool &&
+    hasValidVis &&
+    ((isPrivate && rawVis !== "public") || (!isPrivate && rawVis === "public"));
+  const visibility = hasValidVis ? rawVis : isPrivate ? "private" : "public";
+  return Object.freeze({
+    id,
+    fullName,
+    isPrivate,
+    visibility,
+    hasExplicitVisibility: visConsistent,
+  });
 }
 
 function normalizeListInput(
@@ -162,6 +177,33 @@ type AdHocContextResolveResult =
     }
   | { readonly ok: false; readonly status: 400 | 502; readonly error: string };
 
+function collectPermittedSiblingIds(
+  callerMeta: ResolvedRepoMeta,
+  siblingMetas: readonly ResolvedRepoMeta[],
+):
+  | { readonly ok: true; readonly ids: readonly number[] }
+  | { readonly ok: false; readonly status: 400 | 502; readonly error: string } {
+  if (!callerMeta.hasExplicitVisibility) {
+    return {
+      ok: false,
+      status: 502,
+      error: `Target repository "${callerMeta.fullName}" returned missing or inconsistent visibility metadata`,
+    };
+  }
+  const ids: number[] = [];
+  for (const sibling of siblingMetas) {
+    if (!isSiblingVisibilityPermitted(callerMeta, sibling)) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Refusing to stage "${sibling.fullName}" (${sibling.visibility}) for ${callerMeta.visibility} target repository`,
+      };
+    }
+    ids.push(sibling.id);
+  }
+  return { ok: true, ids };
+}
+
 export async function resolveAdHocContextInputs(params: {
   readonly targetRepository: string;
   readonly rawContextRepos: unknown;
@@ -174,7 +216,7 @@ export async function resolveAdHocContextInputs(params: {
   if (!urlCheck.ok) return { ok: false, status: 400, error: urlCheck.error };
 
   const extraInputs: Record<string, string> = {};
-  const resolvedIds: number[] = [];
+  let resolvedIds: readonly number[] = [];
 
   if (repoCheck.repos.length > 0) {
     let callerMeta: ResolvedRepoMeta;
@@ -191,16 +233,9 @@ export async function resolveAdHocContextInputs(params: {
         error: `Failed to verify context repository IDs: ${errorMessage(error)}`,
       };
     }
-    for (const sibling of siblingMetas) {
-      if (!isSiblingVisibilityPermitted(callerMeta, sibling)) {
-        return {
-          ok: false,
-          status: 400,
-          error: `Refusing to stage "${sibling.fullName}" (${sibling.visibility}) for ${callerMeta.visibility} target repository`,
-        };
-      }
-      resolvedIds.push(sibling.id);
-    }
+    const visCheck = collectPermittedSiblingIds(callerMeta, siblingMetas);
+    if (!visCheck.ok) return visCheck;
+    resolvedIds = visCheck.ids;
     extraInputs.context_repos = repoCheck.repos.join(",");
     if (callerMeta.visibility === "private" || callerMeta.visibility === "internal") {
       extraInputs.context_repo_ids = resolvedIds.join(",");

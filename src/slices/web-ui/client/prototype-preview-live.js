@@ -2,7 +2,11 @@ import { mk } from "./terminal-workspace-helpers.js";
 
 const PREVIEW_URL_RE =
   /https?:\/\/(?:127\.0\.0\.1:\d+|[^\s)>"']+(?:pages\.dev|trycloudflare\.com))[^\s)>"']*/giu;
-const MARKER_RE = /<!--\s*automation-preview:v1\s+([^>]*?)\s*-->/giu;
+const MARKER_OPEN = "<!--";
+const MARKER_CLOSE = "-->";
+const MARKER_PREFIX = "automation-preview:v1";
+const MAX_MARKER_LEN = 512;
+const MAX_SCAN_TEXT_LEN = 65_536;
 const ATTR_RE = /\b(provider|url|sha)=([^\s"'>]+)/giu;
 const SAFE_PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const SAFE_SHA_RE = /^[0-9a-f]{7,40}$/iu;
@@ -24,38 +28,6 @@ function sanitizePreviewUrl(rawUrl) {
   return isPages || isTunnel ? parsed.toString() : null;
 }
 
-/** @param {any} raw */
-function normalizePreviewRecord(raw) {
-  if (!raw || typeof raw !== "object") return null;
-  const provider = String(raw.provider || "")
-    .trim()
-    .toLowerCase();
-  const sha = String(raw.sha || "")
-    .trim()
-    .toLowerCase();
-  const url = sanitizePreviewUrl(String(raw.url || "").trim());
-  if (!SAFE_PROVIDER_RE.test(provider) || !SAFE_SHA_RE.test(sha) || !url) return null;
-  return { provider, url, sha };
-}
-
-/** @param {string} corpus */
-function parseMarkersFromCorpus(corpus) {
-  /** @type {Array<{ provider: string; url: string; sha: string }>} */
-  const found = [];
-  for (const match of corpus.matchAll(MARKER_RE)) {
-    /** @type {Record<string, string>} */
-    const attrs = {};
-    for (const m of (match[1] || "").matchAll(ATTR_RE)) {
-      const k = (m[1] || "").toLowerCase();
-      const v = (m[2] || "").trim();
-      if (k && v) attrs[k] = v;
-    }
-    const rec = normalizePreviewRecord(attrs);
-    if (rec) found.push(rec);
-  }
-  return found.reverse();
-}
-
 /** @param {string} rawUrl */
 function sanitizeLocalPreviewUrl(rawUrl) {
   let parsed;
@@ -69,11 +41,73 @@ function sanitizeLocalPreviewUrl(rawUrl) {
   return parsed.toString();
 }
 
+/** @param {any} raw */
+function normalizePreviewRecord(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const provider = String(raw.provider || "")
+    .trim()
+    .toLowerCase();
+  const sha = String(raw.sha || "")
+    .trim()
+    .toLowerCase();
+  const url = sanitizePreviewUrl(String(raw.url || "").trim());
+  if (!SAFE_PROVIDER_RE.test(provider) || !SAFE_SHA_RE.test(sha) || !url) return null;
+  const author = typeof raw.author === "string" && raw.author.trim() ? raw.author.trim() : "";
+  const trusted = typeof raw.trusted === "boolean" && raw.trusted;
+  return { provider, url, sha, author, trusted };
+}
+
+/** @param {string} inner */
+function extractMarkerAttrsLinear(inner) {
+  const trimmed = inner.trim();
+  if (trimmed.length <= MARKER_PREFIX.length) return null;
+  if (!trimmed.slice(0, MARKER_PREFIX.length).toLowerCase().startsWith(MARKER_PREFIX)) return null;
+  const sep = trimmed.charAt(MARKER_PREFIX.length);
+  return sep === " " || sep === "\t" || sep === "\n" || sep === "\r"
+    ? trimmed.slice(MARKER_PREFIX.length + 1).trim()
+    : null;
+}
+
+/** @param {string} rawAttrs */
+function parseMarkerAttrsObj(rawAttrs) {
+  /** @type {Record<string, string>} */
+  const attrs = {};
+  for (const m of rawAttrs.matchAll(ATTR_RE)) {
+    const k = (m[1] || "").toLowerCase();
+    const v = (m[2] || "").trim();
+    if (k && v) attrs[k] = v;
+  }
+  return normalizePreviewRecord(attrs);
+}
+
+/** @param {string} rawCorpus */
+function parseMarkersFromCorpus(rawCorpus) {
+  const corpus =
+    rawCorpus.length > MAX_SCAN_TEXT_LEN ? rawCorpus.slice(0, MAX_SCAN_TEXT_LEN) : rawCorpus;
+  /** @type {Array<{ provider: string; url: string; sha: string; author: string; trusted: boolean }>} */
+  const found = [];
+  let pos = 0;
+  while (pos < corpus.length) {
+    const openIdx = corpus.indexOf(MARKER_OPEN, pos);
+    if (openIdx < 0) break;
+    const closeIdx = corpus.indexOf(MARKER_CLOSE, openIdx + MARKER_OPEN.length);
+    if (closeIdx < 0) break;
+    pos = closeIdx + MARKER_CLOSE.length;
+    const start = openIdx + MARKER_OPEN.length;
+    if (closeIdx - start > MAX_MARKER_LEN) continue;
+    const rawAttrs = extractMarkerAttrsLinear(corpus.slice(start, closeIdx));
+    const rec = rawAttrs ? parseMarkerAttrsObj(rawAttrs) : null;
+    if (rec) found.push(rec);
+  }
+  return found.reverse();
+}
+
 /** @param {string} corpus */
 function scanFallbackUrls(corpus) {
+  const bounded = corpus.length > MAX_SCAN_TEXT_LEN ? corpus.slice(0, MAX_SCAN_TEXT_LEN) : corpus;
   /** @type {Record<string, string>} */
   const found = { local: "", tunnel: "", pages: "" };
-  for (const m of corpus.matchAll(PREVIEW_URL_RE)) {
+  for (const m of bounded.matchAll(PREVIEW_URL_RE)) {
     const u = m[0];
     const safeRemote = sanitizePreviewUrl(u);
     if (safeRemote) {
@@ -94,7 +128,9 @@ function resolvePrimaryLivePreview(entity, corpus) {
     ? entity.previews.map(normalizePreviewRecord).filter(Boolean)
     : [];
   const list = serverPreviews.length > 0 ? serverPreviews : parseMarkersFromCorpus(corpus);
-  return /** @type {{ provider: string; url: string; sha: string } | null} */ (list[0] ?? null);
+  return /** @type {{ provider: string; url: string; sha: string; author: string; trusted: boolean } | null} */ (
+    list[0] ?? null
+  );
 }
 
 /** @param {any} entity */
@@ -136,19 +172,26 @@ export function detectPreviewState(entity) {
   };
 }
 
-/** @param {{ provider: string; url: string; sha: string }} preview */
+/** @param {{ provider: string; url: string; sha: string; author?: string; trusted?: boolean }} preview */
 export function renderLivePreviewCard(preview) {
   const card = mk("div", "proto-live-card");
   card.setAttribute("data-live-preview-card", "true");
   const left = mk("div", "flex-row");
-  const liveBadge = mk("span", "badge badge-ok", "Live preview");
+  const statusBadge = mk(
+    "span",
+    preview.trusted ? "badge badge-ok" : "badge badge-warn",
+    preview.trusted ? "Preview" : "Unverified preview",
+  );
   const providerBadge = mk("span", "badge badge-info", preview.provider);
   const shaChip = mk("span", "meta-chip mono", preview.sha.slice(0, 7));
   shaChip.title = `Preview commit ${preview.sha}`;
-  left.append(liveBadge, providerBadge, shaChip);
+  left.append(statusBadge, providerBadge, shaChip);
+  if (preview.author) {
+    left.appendChild(mk("span", "muted", `via @${preview.author}`));
+  }
 
   const openAnchor = /** @type {HTMLAnchorElement} */ (
-    mk("a", "btn btn-primary btn-sm", "Open live preview")
+    mk("a", "btn btn-primary btn-sm", "Open preview")
   );
   openAnchor.href = preview.url;
   openAnchor.target = "_blank";
