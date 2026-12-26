@@ -1,7 +1,8 @@
 import type http from "node:http";
 
 import type { RepoConventionSummary } from "../../shared/types.ts";
-import { handleAdHocDispatchPost } from "./ad-hoc-dispatch-route.ts";
+import { resolveAdHocContextInputs } from "./ad-hoc-context-resolve.ts";
+import { buildRepoMetaResolver, handleAdHocDispatchPost } from "./ad-hoc-dispatch-route.ts";
 import { checkFailoverInputPolicy, validateDispatchInputs } from "./hil-dispatch-inputs.ts";
 import {
   type HilHandlerContext,
@@ -110,6 +111,45 @@ async function readAllowlistedRequest(
   return request;
 }
 
+async function resolveVerifiedHilDispatchInputs(
+  ctx: HilHandlerContext,
+  repository: string,
+  rawInputs: Record<string, string>,
+): Promise<Record<string, string> | null> {
+  const hasContext =
+    "context_repos" in rawInputs || "context_repo_ids" in rawInputs || "prefetch_urls" in rawInputs;
+  if (!hasContext) return rawInputs;
+  if (rawInputs.context_repo_ids && !rawInputs.context_repos) {
+    sendHilJsonError(
+      ctx.sendJson,
+      400,
+      "BAD_REQUEST",
+      'Input "context_repo_ids" requires "context_repos" and cannot be supplied alone',
+    );
+    return null;
+  }
+  const res = await resolveAdHocContextInputs({
+    targetRepository: repository,
+    rawContextRepos: rawInputs.context_repos,
+    rawPrefetchUrls: rawInputs.prefetch_urls,
+    resolveRepoMeta: buildRepoMetaResolver(ctx),
+  });
+  if (!res.ok) {
+    sendHilJsonError(
+      ctx.sendJson,
+      res.status,
+      res.status === 400 ? "BAD_REQUEST" : "UPSTREAM_FAILED",
+      res.error,
+    );
+    return null;
+  }
+  const merged = { ...rawInputs };
+  delete merged.context_repos;
+  delete merged.context_repo_ids;
+  delete merged.prefetch_urls;
+  return { ...merged, ...res.inputs };
+}
+
 export async function handleHilDispatchPost(
   req: http.IncomingMessage,
   ctx: HilHandlerContext,
@@ -150,36 +190,43 @@ export async function handleHilDispatchPost(
     sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", policyError);
     return;
   }
+  const verifiedInputs = await resolveVerifiedHilDispatchInputs(
+    ctx,
+    repository,
+    inputsCheck.inputs,
+  );
+  if (!verifiedInputs) return;
 
   const dispatchRes = await runHilMutationResult(ctx, "workflow dispatch", () =>
     resolveHilMutationClient(ctx.hil).dispatchWorkflow({
       repository,
       workflow,
       ref,
-      inputs: inputsCheck.inputs,
+      inputs: verifiedInputs,
     }),
   );
   if (!dispatchRes.ok) return;
   const runDetails = dispatchRes.value ?? {};
+  const runFields = {
+    ...(runDetails.workflowRunId ? { workflowRunId: runDetails.workflowRunId } : {}),
+    ...(runDetails.runUrl ? { runUrl: runDetails.runUrl } : {}),
+    ...(runDetails.htmlUrl ? { htmlUrl: runDetails.htmlUrl } : {}),
+  };
   const event = buildDispatchLifecycleEvent({
     repository,
     workflow,
     ref,
-    inputs: inputsCheck.inputs,
+    inputs: verifiedInputs,
     nowIso: hilNowIso(ctx.hil),
     webBaseUrl: ctx.hil?.webBaseUrl,
-    ...(runDetails.workflowRunId ? { workflowRunId: runDetails.workflowRunId } : {}),
-    ...(runDetails.runUrl ? { runUrl: runDetails.runUrl } : {}),
-    ...(runDetails.htmlUrl ? { htmlUrl: runDetails.htmlUrl } : {}),
+    ...runFields,
   });
   publishHilResponse(ctx, 202, event, {
     dispatched: true,
     repository,
     workflow,
     ref,
-    ...(runDetails.workflowRunId ? { workflowRunId: runDetails.workflowRunId } : {}),
-    ...(runDetails.runUrl ? { runUrl: runDetails.runUrl } : {}),
-    ...(runDetails.htmlUrl ? { htmlUrl: runDetails.htmlUrl } : {}),
+    ...runFields,
   });
 }
 

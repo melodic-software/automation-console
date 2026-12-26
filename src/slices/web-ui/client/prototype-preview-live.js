@@ -117,13 +117,15 @@ export function detectPreviewState(entity) {
   const corpus = buildEntityCorpus(entity);
   const livePreview = resolvePrimaryLivePreview(entity, corpus);
   const found = scanFallbackUrls(corpus);
-  if (livePreview) {
-    const slot = livePreview.url.includes("trycloudflare.com") ? "tunnel" : "pages";
-    found[slot] = livePreview.url;
-  }
+  const liveSlot = livePreview
+    ? livePreview.url.includes("trycloudflare.com")
+      ? "tunnel"
+      : "pages"
+    : "";
+  if (livePreview && liveSlot) found[liveSlot] = livePreview.url;
   const repoSlug = String(entity?.repository || "repo").split("/")[1] || "repo";
   const num = Number(entity?.number || 0);
-  const detectedMode = pickDetectedMode(found);
+  const detectedMode = liveSlot || pickDetectedMode(found);
   return {
     local: found.local || `http://127.0.0.1:4173/?item=${encodeURIComponent(`${repoSlug}-${num}`)}`,
     tunnel: found.tunnel || `https://preview-${num}.trycloudflare.com`,

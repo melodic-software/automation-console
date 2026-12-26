@@ -40,7 +40,7 @@ function pickAdHocWorkflow(
   return null;
 }
 
-function buildRepoMetaResolver(
+export function buildRepoMetaResolver(
   ctx: HilHandlerContext,
 ): (slug: string) => Promise<ResolvedRepoMeta> {
   const resolver = resolveHilMutationClient(ctx.hil).resolveRepositoryMeta;

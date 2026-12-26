@@ -165,6 +165,10 @@ test("POST /api/ad-hoc/dispatch resolves verified context_repo_ids, enforces vis
       private: true,
       visibility: "private",
     },
+    "acme/unknown-vis": {
+      id: 203,
+      full_name: "acme/unknown-vis",
+    } as never,
   });
   const post = (path: string, body: unknown) =>
     fetch(`${server.url}${path}`, {
@@ -222,6 +226,14 @@ test("POST /api/ad-hoc/dispatch resolves verified context_repo_ids, enforces vis
     });
     assert.equal(visBlocked.status, 400);
 
+    const unknownVisBlocked = await post("/api/ad-hoc/dispatch", {
+      repository: "acme/public-app",
+      mode: "readonly",
+      capability: "simplify-code",
+      contextRepos: ["acme/unknown-vis"],
+    });
+    assert.equal(unknownVisBlocked.status, 400);
+
     const lookupFail = await post("/api/ad-hoc/dispatch", {
       repository: "acme/private-app",
       mode: "readonly",
@@ -246,19 +258,46 @@ test("POST /api/ad-hoc/dispatch resolves verified context_repo_ids, enforces vis
     });
     assert.equal(wrongWf.status, 400);
 
+    const hilBadRepo = await post("/api/hil/dispatch", {
+      repository: "acme/private-app",
+      workflow: "on-ad-hoc-agent.yml",
+      ref: "main",
+      inputs: { mode: "readonly", context_repos: "other/private-repo" },
+    });
+    assert.equal(hilBadRepo.status, 400);
+
+    const hilSpoofedIds = await post("/api/hil/dispatch", {
+      repository: "acme/private-app",
+      workflow: "on-ad-hoc-agent.yml",
+      ref: "main",
+      inputs: { mode: "readonly", context_repo_ids: "123" },
+    });
+    assert.equal(hilSpoofedIds.status, 400);
+
+    const hilBadUrl = await post("/api/hil/dispatch", {
+      repository: "acme/private-app",
+      workflow: "on-ad-hoc-agent.yml",
+      ref: "main",
+      inputs: { mode: "readonly", prefetch_urls: "http://evil.example" },
+    });
+    assert.equal(hilBadUrl.status, 400);
+
     const multilinePrefetch = await post("/api/hil/dispatch", {
       repository: "acme/private-app",
       workflow: "on-ad-hoc-agent.yml",
       ref: "main",
       inputs: {
         mode: "readonly",
+        context_repos: "acme/prompts",
+        context_repo_ids: "999999",
         prefetch_urls: "https://docs.github.com/en/actions\r\nhttps://nodejs.org/api/fs.html",
       },
     });
     assert.equal(multilinePrefetch.status, 202);
+    assert.equal(dispatched[2]?.inputs.context_repo_ids, "201");
     assert.equal(
       dispatched[2]?.inputs.prefetch_urls,
-      "https://docs.github.com/en/actions\nhttps://nodejs.org/api/fs.html",
+      "https://docs.github.com/en/actions,https://nodejs.org/api/fs.html",
     );
     assert.equal(dispatched.length, 3);
   } finally {
@@ -327,6 +366,7 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
     detectPreviewState: (entity: unknown) => {
       detectedLive: boolean;
       detectedMode: string;
+      tunnel: string;
       pages: string;
       livePreview: { provider: string; url: string; sha: string } | null;
     };
@@ -356,6 +396,20 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
   assert.equal(spoofed.detectedLive, false);
   assert.equal(spoofed.livePreview, null);
   assert.equal(spoofed.pages, "https://pr-99.demo.pages.dev");
+
+  const tunnelWins = previewClient.detectPreviewState({
+    repository: "acme/demo",
+    number: 77,
+    body: "Older preview https://pr-77.demo.pages.dev",
+    activity: [
+      {
+        body: "<!-- automation-preview:v1 provider=cloudflare-tunnel url=https://fresh.trycloudflare.com sha=abcdef1 -->",
+      },
+    ],
+  });
+  assert.equal(tunnelWins.detectedMode, "tunnel");
+  assert.equal(tunnelWins.tunnel, "https://fresh.trycloudflare.com/");
+  assert.equal(tunnelWins.livePreview?.provider, "cloudflare-tunnel");
 
   const g = globalThis as Record<string, unknown>;
   const prevDoc = g.document;
