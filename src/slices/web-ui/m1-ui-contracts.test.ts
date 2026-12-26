@@ -133,6 +133,7 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
     "run-tracker.js",
     "delegation-tree.js",
     "prototype-preview.js",
+    "prototype-preview-live.js",
   ]) {
     const asset = router.resolveAsset(`/app/${mod}`);
     assert.ok(asset && asset.status === 200, `expected 200 for /app/${mod}`);
@@ -148,10 +149,15 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
   const previewMod = router.resolveAsset("/app/prototype-preview.js");
   assert.ok(previewMod);
   assert.match(previewMod.body, /preserveAspectRatio:\s*"none"/u);
+  assert.match(previewMod.body, /renderLivePreviewCard/u);
+  const livePreviewMod = router.resolveAsset("/app/prototype-preview-live.js");
+  assert.ok(livePreviewMod);
+  assert.match(livePreviewMod.body, /automation-preview:v1/u);
 
   const allPaths = router.listClientModulePaths();
   assert.ok(allPaths.some((p) => p.endsWith("delegation-tree.js")));
   assert.ok(allPaths.some((p) => p.endsWith("prototype-preview.js")));
+  assert.ok(allPaths.some((p) => p.endsWith("prototype-preview-live.js")));
   assert.ok(allPaths.some((p) => p.endsWith("entity-evidence.js")));
 
   const evidence = router.resolveAsset("/app/entity-evidence.js");
@@ -179,6 +185,8 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
   assert.match(modal.body, /retro-audit/u);
   assert.match(modal.body, /perf-hill-climb/u);
   assert.match(modal.body, /ad-hoc-agent\.yml/u);
+  assert.match(modal.body, /\/api\/ad-hoc\/dispatch/u);
+  assert.match(modal.body, /Context & Prefetch \(optional\)/u);
 
   const css = buildMonitorStylesheet();
   assert.match(css, /\.review-tabpanel[\s\S]*min-width:\s*0;\s*max-width:\s*100%;/u);

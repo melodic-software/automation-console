@@ -65,6 +65,7 @@ export function resolveAllowedMethods(
 ): string {
   if (
     pathname === "/api/hil/dispatch" ||
+    pathname === "/api/ad-hoc/dispatch" ||
     pathname === "/api/hil/signal" ||
     (hasUpdateCollection && pathname === "/settings") ||
     (otlpIngestEnabled && (pathname === "/v1/traces" || pathname === "/v1/logs"))

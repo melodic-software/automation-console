@@ -20,6 +20,7 @@ import {
 import {
   extractEntityOptionals,
   fetchGitHubSubIssuesViaGh,
+  type GitHubPreviewDeployment,
   type GitHubSubIssueItem,
 } from "./github-sub-issues.ts";
 import {
@@ -56,6 +57,7 @@ interface GitHubEntitySnapshot {
   readonly reviewThreads?: readonly Record<string, unknown>[] | undefined;
   readonly diffFiles?: readonly Record<string, unknown>[] | undefined;
   readonly subIssues?: readonly GitHubSubIssueItem[] | undefined;
+  readonly previews?: readonly GitHubPreviewDeployment[] | undefined;
 }
 
 interface RepoInventoryData {

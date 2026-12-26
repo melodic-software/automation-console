@@ -6,6 +6,8 @@ const MAX_DISPATCH_INPUTS = 20;
 const MAX_INPUT_VALUE_LEN = 1000;
 const MAX_AD_HOC_PROMPT_LEN = 8000;
 const AD_HOC_WORKFLOW_RE = /^(?:on-)?ad-hoc-agent\.ya?ml$/iu;
+const AD_HOC_CONTEXT_KEYS = new Set(["context_repos", "context_repo_ids", "prefetch_urls"]);
+const COMMA_POS_INTS_RE = /^[1-9]\d*(?:,[1-9]\d*)*$/u;
 
 function isAdHocAgentWorkflow(workflow: string | undefined): boolean {
   return typeof workflow === "string" && AD_HOC_WORKFLOW_RE.test(workflow.trim());
@@ -35,6 +37,26 @@ function isScalarValue(val: unknown): boolean {
   );
 }
 
+function validateTypedScalarInput(key: string, strVal: string): string | null {
+  if (strVal.length > MAX_INPUT_VALUE_LEN || /[\0\r\n]/u.test(strVal)) {
+    return `Input "${key}" contains invalid characters or length`;
+  }
+  if (key === "context_repo_ids" && strVal !== "" && !COMMA_POS_INTS_RE.test(strVal)) {
+    return 'Input "context_repo_ids" must be comma-separated positive integers';
+  }
+  if (
+    (key === "issue-number" || key === "pr-number") &&
+    strVal !== "" &&
+    !/^[1-9]\d{0,7}$/u.test(strVal)
+  ) {
+    return `Input "${key}" must be a positive integer`;
+  }
+  if (key === "head-sha" && strVal !== "" && !/^[0-9a-f]{40}$/u.test(strVal)) {
+    return 'Input "head-sha" must be a 40-hex commit SHA';
+  }
+  return null;
+}
+
 function validateSingleDispatchInput(
   key: string,
   val: unknown,
@@ -43,27 +65,17 @@ function validateSingleDispatchInput(
 ): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
   if (!allowedKeys.has(key)) return { ok: false, error: `Input key "${key}" is not allowlisted` };
   if (key === "task_instructions") {
-    if (!isAdHocAgentWorkflow(workflow)) {
-      return { ok: false, error: 'Input "task_instructions" is only accepted by ad-hoc-agent' };
-    }
-    return validateAdHocMultilinePrompt(val);
+    return isAdHocAgentWorkflow(workflow)
+      ? validateAdHocMultilinePrompt(val)
+      : { ok: false, error: 'Input "task_instructions" is only accepted by ad-hoc-agent' };
+  }
+  if (AD_HOC_CONTEXT_KEYS.has(key) && !isAdHocAgentWorkflow(workflow)) {
+    return { ok: false, error: `Input "${key}" is only accepted by ad-hoc-agent` };
   }
   if (!isScalarValue(val)) return { ok: false, error: `Input "${key}" must be a scalar value` };
   const strVal = String(val);
-  if (strVal.length > MAX_INPUT_VALUE_LEN || /[\0\r\n]/u.test(strVal)) {
-    return { ok: false, error: `Input "${key}" contains invalid characters or length` };
-  }
-  if (
-    (key === "issue-number" || key === "pr-number") &&
-    strVal !== "" &&
-    !/^[1-9]\d{0,7}$/u.test(strVal)
-  ) {
-    return { ok: false, error: `Input "${key}" must be a positive integer` };
-  }
-  if (key === "head-sha" && strVal !== "" && !/^[0-9a-f]{40}$/u.test(strVal)) {
-    return { ok: false, error: 'Input "head-sha" must be a 40-hex commit SHA' };
-  }
-  return { ok: true, value: strVal };
+  const err = validateTypedScalarInput(key, strVal);
+  return err ? { ok: false, error: err } : { ok: true, value: strVal };
 }
 
 export function validateDispatchInputs(

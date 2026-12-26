@@ -1,9 +1,10 @@
 import type http from "node:http";
 
 import type { RepoConventionSummary } from "../../shared/types.ts";
-import type { SseEventPublisher } from "./console-types.ts";
+import { handleAdHocDispatchPost } from "./ad-hoc-dispatch-route.ts";
 import { checkFailoverInputPolicy, validateDispatchInputs } from "./hil-dispatch-inputs.ts";
 import {
+  type HilHandlerContext,
   handleSetFieldSignal,
   hilNowIso,
   publishHilResponse,
@@ -32,6 +33,7 @@ import {
 } from "./hil-validators.ts";
 import { isSameOriginRequest } from "./loopback-security.ts";
 
+export type { HilHandlerContext };
 export {
   ALLOWED_DISPATCH_INPUT_KEYS,
   ALLOWED_HIL_LABELS,
@@ -42,15 +44,6 @@ export {
 };
 
 const MAX_HIL_BODY_BYTES = 64 * 1024;
-export interface HilHandlerContext {
-  readonly port: number;
-  readonly csrfToken: string;
-  readonly sseHub: SseEventPublisher;
-  readonly sendJson: (statusCode: number, payload: Record<string, unknown>) => void;
-  readonly hil?: HilRouteOptions | undefined;
-  readonly getRepoConventions?: (() => readonly RepoConventionSummary[]) | undefined;
-  readonly onRepoMutated?: ((repository: string) => void) | undefined;
-}
 function readConventions(ctx: HilHandlerContext): readonly RepoConventionSummary[] {
   return ctx.getRepoConventions?.() ?? ctx.hil?.getRepoConventions?.() ?? [];
 }
@@ -254,6 +247,17 @@ function resolveValidatedLabelPolicy(
     return null;
   }
   return policy.name;
+}
+
+export function dispatchHilPostRoute(
+  pathname: string,
+  req: http.IncomingMessage,
+  ctx: HilHandlerContext,
+): Promise<void> | null {
+  if (pathname === "/api/hil/dispatch") return handleHilDispatchPost(req, ctx);
+  if (pathname === "/api/ad-hoc/dispatch") return handleAdHocDispatchPost(req, ctx);
+  if (pathname === "/api/hil/signal") return handleHilSignalPost(req, ctx);
+  return null;
 }
 
 export async function handleHilSignalPost(

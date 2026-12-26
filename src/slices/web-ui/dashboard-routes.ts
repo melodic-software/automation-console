@@ -17,12 +17,7 @@ import {
   handleJsonReadRoute,
 } from "./dashboard-json-routes.ts";
 import { type HilEntityClient, handleHilEntityRoute } from "./hil-github-entity-routes.ts";
-import {
-  type HilRouteOptions,
-  handleHilDispatchPost,
-  handleHilSignalPost,
-  handleSessionGet,
-} from "./hil-routes.ts";
+import { dispatchHilPostRoute, type HilRouteOptions, handleSessionGet } from "./hil-routes.ts";
 import { handleHilRunActionsRoute } from "./hil-run-actions-routes.ts";
 import { resolveHilAccess } from "./hil-validators.ts";
 import { renderAutomationDashboardHtml } from "./html-renderer.ts";
@@ -227,15 +222,18 @@ export function handleMutationRoute(ctx: RouteRequestContext, method: string, ur
   const hilCtx = buildHilCtx(ctx);
   const runAsync = (promise: Promise<void>) => {
     void promise.catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!res.headersSent) responder.sendError(500, "INTERNAL_ERROR", msg);
+      if (!res.headersSent)
+        responder.sendError(
+          500,
+          "INTERNAL_ERROR",
+          err instanceof Error ? err.message : String(err),
+        );
     });
   };
-  if (method === "POST" && pathname === "/api/hil/dispatch") {
-    runAsync(handleHilDispatchPost(req, hilCtx));
-  } else if (method === "POST" && pathname === "/api/hil/signal") {
-    runAsync(handleHilSignalPost(req, hilCtx));
-  } else if (method === "POST" && resolveOtlpIngestSignal(pathname) !== null) {
+  if (method !== "POST") return;
+  const hilPromise = dispatchHilPostRoute(pathname, req, hilCtx);
+  if (hilPromise !== null) runAsync(hilPromise);
+  else if (resolveOtlpIngestSignal(pathname) !== null) {
     runAsync(
       handleOtlpIngestPost({
         req,

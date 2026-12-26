@@ -1,0 +1,366 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  parseAndValidateContextRepos,
+  parseAndValidatePrefetchUrls,
+  parseVerifiedRepoMeta,
+} from "./ad-hoc-context-resolve.ts";
+import { type DashboardSnapshot, startDashboardServer } from "./dashboard-server.ts";
+import { createTransportHilMutationClient } from "./hil-github-client.ts";
+import { fetchGitHubEntityViaGh } from "./terminal/github-entity-fetch.ts";
+import { parseAutomationPreviewMarkers } from "./terminal/github-preview-markers.ts";
+
+function makeSnapshot(repos: readonly string[]): DashboardSnapshot {
+  return {
+    status: {
+      observedAt: "2026-12-26T02:00:00Z",
+      repositories: repos.map((repository) => ({
+        repository,
+        pullRequests: [],
+        issues: [],
+        workflowRuns: [],
+        labels: [],
+      })),
+      summary: { repoCount: repos.length, totalPrs: 0, totalIssues: 0, totalRuns: 0 },
+    },
+    bottlenecks: { items: [], summary: { total: 0 } },
+    traces: { traces: [] },
+    worktrees: null,
+    budget: { totalRequests: 0, conditionalHits: 0, limit: 5000, remaining: 5000 },
+    history: { snapshots: [] },
+    repoConventions: [],
+  } as unknown as DashboardSnapshot;
+}
+
+async function startAdHocServer(
+  repoMetaMap: Readonly<
+    Record<
+      string,
+      {
+        readonly id: number;
+        readonly full_name: string;
+        readonly private: boolean;
+        readonly visibility: string;
+      }
+    >
+  >,
+) {
+  const dispatched: Array<{
+    readonly repository: string;
+    readonly workflow: string;
+    readonly ref: string;
+    readonly inputs: Readonly<Record<string, string>>;
+  }> = [];
+  const mutationClient = createTransportHilMutationClient({
+    async requestJson({ routePath, method, body }) {
+      if (method === "GET" && routePath.startsWith("/repos/")) {
+        const slug = routePath.slice("/repos/".length).toLowerCase();
+        const found = repoMetaMap[slug];
+        if (!found) throw new Error(`HTTP 404 for ${slug}`);
+        return { status: 200, data: found as never };
+      }
+      if (method === "POST" && routePath.endsWith("/dispatches")) {
+        const m = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/([^/]+)\/dispatches$/u.exec(
+          routePath,
+        );
+        const payload = body as { ref: string; inputs: Record<string, string> };
+        dispatched.push({
+          repository: decodeURIComponent(m?.[1] ?? ""),
+          workflow: decodeURIComponent(m?.[2] ?? ""),
+          ref: payload.ref,
+          inputs: payload.inputs,
+        });
+        return {
+          status: 204,
+          data: {
+            workflow_run_id: 987654,
+            html_url: "https://github.com/acme/app/actions/runs/987654",
+          } as never,
+        };
+      }
+      throw new Error(`Unexpected ${method} ${routePath}`);
+    },
+    async postGraphql() {
+      throw new Error("GraphQL not expected");
+    },
+  });
+
+  const server = await startDashboardServer({
+    getSnapshot: () => makeSnapshot(["acme/private-app", "acme/public-app"]),
+    hil: {
+      enabled: true,
+      allowDispatch: true,
+      allowedRepositories: ["acme/private-app", "acme/public-app"],
+      allowedWorkflows: ["on-ad-hoc-agent.yml", "run-checks.yml"],
+      mutationClient,
+    },
+  });
+  return { server, csrf: server.csrfToken, dispatched };
+}
+
+test("ad-hoc context validators enforce same-owner slugs, https-only prefetch URLs, and verified repo IDs", () => {
+  const okRepos = parseAndValidateContextRepos(
+    ["acme/prompts", "acme/app", "acme/prompts", "acme/.github"],
+    "acme/app",
+  );
+  assert.deepEqual(okRepos, { ok: true, repos: ["acme/prompts", "acme/.github"] });
+
+  assert.equal(parseAndValidateContextRepos(["other/repo"], "acme/app").ok, false);
+  assert.equal(parseAndValidateContextRepos(["acme/.."], "acme/app").ok, false);
+  assert.equal(parseAndValidateContextRepos(["acme/."], "acme/app").ok, false);
+  assert.equal(
+    parseAndValidateContextRepos(
+      ["acme/a", "acme/b", "acme/c", "acme/d", "acme/e", "acme/f"],
+      "acme/app",
+    ).ok,
+    false,
+  );
+
+  const okUrls = parseAndValidatePrefetchUrls(
+    "https://docs.github.com/en/actions\nhttps://raw.githubusercontent.com/melodic-software/agent-prompts/0123456789abcdef0123456789abcdef01234567/ROOT.md",
+  );
+  assert.equal(okUrls.ok, true);
+  if (okUrls.ok) assert.equal(okUrls.urls.length, 2);
+
+  assert.equal(parseAndValidatePrefetchUrls(["http://docs.github.com"]).ok, false);
+  assert.equal(parseAndValidatePrefetchUrls(["https://user:pass@docs.github.com"]).ok, false);
+  assert.equal(parseAndValidatePrefetchUrls(["not-a-url"]).ok, false);
+
+  const meta = parseVerifiedRepoMeta("acme/prompts", {
+    id: 4242,
+    full_name: "acme/prompts",
+    private: false,
+    visibility: "public",
+  });
+  assert.equal(meta.id, 4242);
+  assert.throws(() =>
+    parseVerifiedRepoMeta("acme/prompts", { id: 4242, full_name: "acme/renamed" }),
+  );
+  assert.throws(() => parseVerifiedRepoMeta("acme/prompts", { id: 0, full_name: "acme/prompts" }));
+});
+
+test("POST /api/ad-hoc/dispatch resolves verified context_repo_ids, enforces visibility, and fails closed", async () => {
+  const { server, csrf, dispatched } = await startAdHocServer({
+    "acme/private-app": {
+      id: 100,
+      full_name: "acme/private-app",
+      private: true,
+      visibility: "private",
+    },
+    "acme/public-app": {
+      id: 101,
+      full_name: "acme/public-app",
+      private: false,
+      visibility: "public",
+    },
+    "acme/prompts": { id: 201, full_name: "acme/prompts", private: false, visibility: "public" },
+    "acme/secrets-lib": {
+      id: 202,
+      full_name: "acme/secrets-lib",
+      private: true,
+      visibility: "private",
+    },
+  });
+  const post = (path: string, body: unknown) =>
+    fetch(`${server.url}${path}`, {
+      method: "POST",
+      headers: {
+        Origin: server.url,
+        "Content-Type": "application/json",
+        "X-Console-Token": csrf,
+      },
+      body: JSON.stringify(body),
+    });
+
+  try {
+    const privRes = await post("/api/ad-hoc/dispatch", {
+      repository: "acme/private-app",
+      mode: "readonly",
+      capability: "scan-architecture",
+      contextRepos: ["acme/prompts", "acme/secrets-lib"],
+      prefetchUrls: ["https://docs.github.com/en/actions"],
+    });
+    assert.equal(privRes.status, 202);
+    const privJson = (await privRes.json()) as {
+      contextRepos: string[];
+      contextRepoIds: number[];
+      prefetchUrls: string[];
+      workflowRunId: number;
+    };
+    assert.deepEqual(privJson.contextRepos, ["acme/prompts", "acme/secrets-lib"]);
+    assert.deepEqual(privJson.contextRepoIds, [201, 202]);
+    assert.equal(privJson.workflowRunId, 987654);
+    assert.equal(dispatched[0]?.workflow, "on-ad-hoc-agent.yml");
+    assert.equal(dispatched[0]?.inputs.context_repos, "acme/prompts,acme/secrets-lib");
+    assert.equal(dispatched[0]?.inputs.context_repo_ids, "201,202");
+    assert.equal(dispatched[0]?.inputs.prefetch_urls, "https://docs.github.com/en/actions");
+
+    const pubRes = await post("/api/ad-hoc/dispatch", {
+      repository: "acme/public-app",
+      mode: "readonly",
+      taskInstructions: "Inspect sibling public repo",
+      contextRepos: ["acme/prompts"],
+    });
+    assert.equal(pubRes.status, 202);
+    assert.equal(dispatched[1]?.inputs.context_repos, "acme/prompts");
+    assert.equal(
+      dispatched[1]?.inputs.context_repo_ids,
+      undefined,
+      "public caller must omit explicit context_repo_ids per prepare-prefetch contract",
+    );
+
+    const visBlocked = await post("/api/ad-hoc/dispatch", {
+      repository: "acme/public-app",
+      mode: "readonly",
+      capability: "simplify-code",
+      contextRepos: ["acme/secrets-lib"],
+    });
+    assert.equal(visBlocked.status, 400);
+
+    const lookupFail = await post("/api/ad-hoc/dispatch", {
+      repository: "acme/private-app",
+      mode: "readonly",
+      capability: "simplify-code",
+      contextRepos: ["acme/does-not-exist"],
+    });
+    assert.equal(lookupFail.status, 502);
+
+    const badUrl = await post("/api/ad-hoc/dispatch", {
+      repository: "acme/private-app",
+      mode: "readonly",
+      capability: "simplify-code",
+      prefetchUrls: ["http://insecure.example.com"],
+    });
+    assert.equal(badUrl.status, 400);
+
+    const wrongWf = await post("/api/hil/dispatch", {
+      repository: "acme/private-app",
+      workflow: "run-checks.yml",
+      ref: "main",
+      inputs: { context_repos: "acme/prompts" },
+    });
+    assert.equal(wrongWf.status, 400);
+    assert.equal(dispatched.length, 2);
+  } finally {
+    await server.close();
+  }
+});
+
+test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified live previews only", async () => {
+  const markers = parseAutomationPreviewMarkers([
+    {
+      kind: "comment",
+      author: "bot",
+      createdAt: "2026-12-26T01:00:00Z",
+      body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://old.demo.pages.dev sha=1111111 -->",
+    },
+    {
+      kind: "comment",
+      author: "attacker",
+      createdAt: "2026-12-26T01:01:00Z",
+      body: [
+        "<!-- automation-preview:v1 provider=evil url=https://evil.example.com sha=2222222 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-pages url=http://pr-1.demo.pages.dev sha=3333333 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-pages url=https://user:pass@pr-1.demo.pages.dev sha=4444444 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-pages url=https://pages.dev/foo sha=5555555 -->",
+      ].join("\n"),
+    },
+    {
+      kind: "comment",
+      author: "github-actions[bot]",
+      createdAt: "2026-12-26T02:00:00Z",
+      body: "Deployed preview:\n<!-- automation-preview:v1 sha=abcdef1234567890 url=https://pr-42.demo.pages.dev/app provider=cloudflare-pages -->",
+    },
+  ]);
+
+  assert.equal(markers.length, 2);
+  assert.equal(markers[0]?.provider, "cloudflare-pages");
+  assert.equal(markers[0]?.url, "https://pr-42.demo.pages.dev/app");
+  assert.equal(markers[0]?.sha, "abcdef1234567890");
+
+  const prEntity = await fetchGitHubEntityViaGh("pull_request", "acme/demo", 42, async () => ({
+    stdout: JSON.stringify({
+      number: 42,
+      title: "Prototype PR",
+      state: "OPEN",
+      url: "https://github.com/acme/demo/pull/42",
+      body: "Preview ready",
+      labels: [],
+      comments: [
+        {
+          author: { login: "github-actions[bot]" },
+          createdAt: "2026-12-26T02:00:00Z",
+          body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://pr-42.demo.pages.dev sha=deadbeef01 -->",
+        },
+      ],
+    }),
+    stderr: "",
+  }));
+
+  assert.equal(prEntity.previews?.length, 1);
+  assert.equal(prEntity.previews?.[0]?.url, "https://pr-42.demo.pages.dev/");
+  assert.equal(prEntity.previews?.[0]?.sha, "deadbeef01");
+
+  const previewClient = (await import(
+    new URL("./client/prototype-preview-live.js", import.meta.url).href
+  )) as {
+    detectPreviewState: (entity: unknown) => {
+      detectedLive: boolean;
+      detectedMode: string;
+      pages: string;
+      livePreview: { provider: string; url: string; sha: string } | null;
+    };
+    renderLivePreviewCard: (preview: { provider: string; url: string; sha: string }) => {
+      className: string;
+      attrs: Map<string, string>;
+      children: unknown[];
+    };
+  };
+
+  const state = previewClient.detectPreviewState(prEntity);
+  assert.equal(state.detectedLive, true);
+  assert.equal(state.detectedMode, "pages");
+  assert.equal(state.pages, "https://pr-42.demo.pages.dev/");
+  assert.deepEqual(state.livePreview, {
+    provider: "cloudflare-pages",
+    url: "https://pr-42.demo.pages.dev/",
+    sha: "deadbeef01",
+  });
+
+  const g = globalThis as Record<string, unknown>;
+  const prevDoc = g.document;
+  const makeNode = (tag: string) => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      href: "",
+      target: "",
+      rel: "",
+      title: "",
+      attrs: new Map<string, string>(),
+      children: [] as unknown[],
+      setAttribute(k: string, v: string) {
+        node.attrs.set(k, v);
+      },
+      append(...kids: unknown[]) {
+        node.children.push(...kids);
+      },
+    };
+    return node;
+  };
+  g.document = { createElement: makeNode };
+  try {
+    assert.ok(state.livePreview);
+    const card = previewClient.renderLivePreviewCard(state.livePreview);
+    assert.equal(card.className, "proto-live-card");
+    assert.equal(card.attrs.get("data-live-preview-card"), "true");
+    const link = card.children[1] as ReturnType<typeof makeNode>;
+    assert.equal(link.href, "https://pr-42.demo.pages.dev/");
+    assert.equal(link.target, "_blank");
+    assert.equal(link.rel, "noopener noreferrer");
+  } finally {
+    g.document = prevDoc;
+  }
+});

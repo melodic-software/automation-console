@@ -87,6 +87,9 @@ export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
   "mode",
   "retention_days",
   "issue_artifact_ref",
+  "context_repos",
+  "context_repo_ids",
+  "prefetch_urls",
 ] as const);
 
 export interface HilRouteOptions {
