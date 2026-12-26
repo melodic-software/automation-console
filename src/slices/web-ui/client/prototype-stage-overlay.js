@@ -1,3 +1,9 @@
+import {
+  paintStagePins,
+  paintStageStrokes,
+  syncStageCanvasSize,
+  toStagePercentPoint,
+} from "./prototype-preview-live.js";
 import { mk, mkBtn } from "./terminal-workspace-helpers.js";
 
 /** @param {string} rawUrl */
@@ -6,10 +12,33 @@ function isSafeHttpUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.username !== "" || parsed.password !== "") return false;
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const selfOrigin = globalThis.window?.location?.origin;
+    if (selfOrigin && parsed.origin === selfOrigin) return false;
+    return true;
   } catch {
     return false;
   }
+}
+
+/** @param {string} url @param {boolean} needsClick */
+function describeEmptyStage(url, needsClick) {
+  if (needsClick) {
+    return {
+      title: "Confirm local preview before loading",
+      hint: `Click Load local preview to frame ${url} on this machine.`,
+    };
+  }
+  if (url) {
+    return {
+      title: "External preview opens in a new tab",
+      hint: "This preview link is unverified or outside the embedded frame allowlist. Confirm the host and use Sign in / Open in New Tab.",
+    };
+  }
+  return {
+    title: "No live preview URL detected",
+    hint: "Deploy a hosted or local preview to inspect it live here.",
+  };
 }
 
 /**
@@ -18,34 +47,31 @@ function isSafeHttpUrl(rawUrl) {
  *   emptyBox: HTMLElement;
  *   emptyTitle: HTMLElement;
  *   emptyHint: HTMLElement;
+ *   loadLocalBtn: HTMLButtonElement;
  *   newTabLink: HTMLAnchorElement;
  * }} refs
- * @param {string} url
- * @param {boolean} canEmbed
+ * @param {{ url: string; canEmbed: boolean; awaitClick: boolean }} state
  */
-function syncStageFrame(refs, url, canEmbed) {
-  if (canEmbed) {
+function syncStageFrame(refs, state) {
+  const { url, canEmbed, awaitClick } = state;
+  const needsClick = canEmbed && awaitClick;
+  if (canEmbed && !awaitClick) {
     if (refs.iframe.getAttribute("src") !== url) refs.iframe.src = url;
     refs.iframe.hidden = false;
     refs.emptyBox.hidden = true;
+    refs.loadLocalBtn.hidden = true;
   } else {
+    const copy = describeEmptyStage(url, needsClick);
     refs.iframe.removeAttribute("src");
     refs.iframe.hidden = true;
     refs.emptyBox.hidden = false;
-    refs.emptyTitle.textContent = url
-      ? "External preview opens in a new tab"
-      : "No live preview URL detected";
-    refs.emptyHint.textContent = url
-      ? "This preview link is unverified or outside the embedded frame allowlist. Confirm the host and use Sign in / Open in New Tab."
-      : "Deploy a hosted or local preview to inspect it live here.";
+    refs.loadLocalBtn.hidden = !needsClick;
+    refs.emptyTitle.textContent = copy.title;
+    refs.emptyHint.textContent = copy.hint;
   }
-  if (url) {
-    refs.newTabLink.href = url;
-    refs.newTabLink.hidden = false;
-  } else {
-    refs.newTabLink.removeAttribute("href");
-    refs.newTabLink.hidden = true;
-  }
+  refs.newTabLink.hidden = !url;
+  if (url) refs.newTabLink.href = url;
+  else refs.newTabLink.removeAttribute("href");
 }
 
 const VIEWPORT_PRESETS = Object.freeze([
@@ -59,57 +85,6 @@ const INTERACTION_MODES = Object.freeze([
   { id: "draw", label: "Draw" },
 ]);
 const IFRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups";
-const CANVAS_WIDTH = 1000;
-const CANVAS_HEIGHT = 600;
-
-/** @param {CanvasRenderingContext2D} g @param {readonly { readonly points: readonly { x: number; y: number }[] }[]} strokes */
-function paintStrokes(g, strokes) {
-  g.lineWidth = 3;
-  g.lineCap = "round";
-  g.lineJoin = "round";
-  g.strokeStyle = "#f97316";
-  for (const stroke of strokes) {
-    const first = stroke.points[0];
-    if (!first || stroke.points.length < 2) continue;
-    g.beginPath();
-    g.moveTo((first.x / 100) * CANVAS_WIDTH, (first.y / 100) * CANVAS_HEIGHT);
-    for (let i = 1; i < stroke.points.length; i += 1) {
-      const pt = stroke.points[i];
-      if (!pt) continue;
-      g.lineTo((pt.x / 100) * CANVAS_WIDTH, (pt.y / 100) * CANVAS_HEIGHT);
-    }
-    g.stroke();
-  }
-}
-
-/** @param {CanvasRenderingContext2D} g @param {readonly { x: number; y: number; n: number }[]} pins */
-function paintPins(g, pins) {
-  g.font = "bold 16px sans-serif";
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  for (const pin of pins) {
-    const px = (pin.x / 100) * CANVAS_WIDTH;
-    const py = (pin.y / 100) * CANVAS_HEIGHT;
-    g.beginPath();
-    g.arc(px, py, 16, 0, Math.PI * 2);
-    g.fillStyle = "#10b981";
-    g.fill();
-    g.lineWidth = 2;
-    g.strokeStyle = "#0b1120";
-    g.stroke();
-    g.fillStyle = "#0b1120";
-    g.fillText(String(pin.n), px, py);
-  }
-}
-
-/** @param {HTMLCanvasElement} canvas @param {PointerEvent} ev */
-function toPercentPoint(canvas, ev) {
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return { x: 50, y: 50 };
-  const x = Math.max(0, Math.min(100, Math.round(((ev.clientX - rect.left) / rect.width) * 100)));
-  const y = Math.max(0, Math.min(100, Math.round(((ev.clientY - rect.top) / rect.height) * 100)));
-  return { x, y };
-}
 
 /**
  * @param {readonly { id: string; label: string }[]} items
@@ -149,9 +124,11 @@ function buildSegmentedGroup(items, ariaLabel, getActive, onSelect) {
 export function createPrototypeStage(opts) {
   const shell = mk("div", "proto-stage-shell");
   shell.dataset.fullscreen = "false";
+  shell.tabIndex = -1;
   let viewport = "fit";
   let mode = "interact";
   let currentUrl = "";
+  let currentEmbeddable = false;
   let drawing = false;
   /** @type {Array<{ x: number; y: number; n: number }>} */
   const pins = [];
@@ -178,11 +155,16 @@ export function createPrototypeStage(opts) {
     "muted",
     "Select a hosted or local preview URL, or open an external preview in a new tab.",
   );
-  emptyBox.append(emptyTitle, emptyHint);
+  const loadLocalBtn = mkBtn("Load local preview", "btn btn-primary btn-sm", () => {
+    syncStageFrame(
+      { iframe, emptyBox, emptyTitle, emptyHint, loadLocalBtn, newTabLink },
+      { url: currentUrl, canEmbed: currentEmbeddable, awaitClick: false },
+    );
+  });
+  loadLocalBtn.hidden = true;
+  emptyBox.append(emptyTitle, emptyHint, loadLocalBtn);
 
   const canvas = /** @type {HTMLCanvasElement} */ (mk("canvas", "proto-canvas"));
-  canvas.width = CANVAS_WIDTH;
-  canvas.height = CANVAS_HEIGHT;
   canvas.dataset.mode = mode;
   canvas.setAttribute("aria-label", "Transparent prototype annotation canvas");
   viewportBox.append(iframe, emptyBox, canvas);
@@ -192,11 +174,12 @@ export function createPrototypeStage(opts) {
   statusEl.setAttribute("role", "status");
 
   const redraw = () => {
+    const dim = syncStageCanvasSize(canvas, viewportBox);
     const g = canvas.getContext?.("2d");
     if (g) {
-      g.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-      paintStrokes(g, strokes);
-      paintPins(g, pins);
+      g.clearRect(0, 0, dim.w, dim.h);
+      paintStageStrokes(g, strokes, dim);
+      paintStagePins(g, pins, dim);
     }
     pinChips.replaceChildren();
     for (const pin of pins) {
@@ -216,7 +199,7 @@ export function createPrototypeStage(opts) {
 
   canvas.addEventListener("pointerdown", (ev) => {
     if (mode === "interact") return;
-    const pt = toPercentPoint(canvas, ev);
+    const pt = toStagePercentPoint(canvas, ev);
     if (mode === "pin") {
       const pin = { x: pt.x, y: pt.y, n: nextPinNumber };
       nextPinNumber += 1;
@@ -236,7 +219,7 @@ export function createPrototypeStage(opts) {
     if (!drawing || mode !== "draw") return;
     const activeStroke = strokes.at(-1);
     if (!activeStroke) return;
-    activeStroke.points.push(toPercentPoint(canvas, ev));
+    activeStroke.points.push(toStagePercentPoint(canvas, ev));
     redraw();
   });
   const endDraw = () => {
@@ -276,11 +259,25 @@ export function createPrototypeStage(opts) {
     const next = opts.onToggleLayout();
     layoutBtn.textContent = next === "split" ? "Layout: Split" : "Layout: Stacked";
   });
+  const setFullscreen = (/** @type {boolean} */ next) => {
+    shell.dataset.fullscreen = String(next);
+    fsBtn.textContent = next ? "Exit fullscreen" : "Fullscreen";
+    if (next) shell.focus?.();
+    redraw();
+  };
   const fsBtn = mkBtn("Fullscreen", "btn btn-ghost btn-sm", () => {
-    const isFs = shell.dataset.fullscreen === "true";
-    shell.dataset.fullscreen = String(!isFs);
-    fsBtn.textContent = isFs ? "Fullscreen" : "Exit fullscreen";
+    setFullscreen(shell.dataset.fullscreen !== "true");
   });
+  shell.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && shell.dataset.fullscreen === "true") {
+      ev.preventDefault();
+      ev.stopPropagation?.();
+      setFullscreen(false);
+    }
+  });
+  if (typeof globalThis.ResizeObserver === "function") {
+    new globalThis.ResizeObserver(() => redraw()).observe(viewportBox);
+  }
   const undoBtn = mkBtn("Undo", "btn btn-ghost btn-sm", () => {
     const last = history.pop();
     if (!last) return;
@@ -340,10 +337,17 @@ export function createPrototypeStage(opts) {
   });
   pinControls.append(xLbl, yLbl, addPinBtn, undoBtn, clearBtn);
 
-  const setUrl = (/** @type {string} */ url, /** @type {boolean} */ embeddable = false) => {
+  const setUrl = (
+    /** @type {string} */ url,
+    /** @type {boolean} */ embeddable = false,
+    /** @type {boolean} */ requireClick = false,
+  ) => {
     currentUrl = url || "";
-    const canEmbed = Boolean(embeddable) && isSafeHttpUrl(currentUrl);
-    syncStageFrame({ iframe, emptyBox, emptyTitle, emptyHint, newTabLink }, currentUrl, canEmbed);
+    currentEmbeddable = Boolean(embeddable) && isSafeHttpUrl(currentUrl);
+    syncStageFrame(
+      { iframe, emptyBox, emptyTitle, emptyHint, loadLocalBtn, newTabLink },
+      { url: currentUrl, canEmbed: currentEmbeddable, awaitClick: Boolean(requireClick) },
+    );
   };
 
   redraw();

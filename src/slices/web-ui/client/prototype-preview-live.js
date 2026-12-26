@@ -171,20 +171,9 @@ export const PROTOTYPE_DECISIONS = Object.freeze([
 
 /** @param {string} raw */
 function sanitizeUntrustedText(raw) {
-  let out = "";
-  let pos = 0;
-  while (pos < raw.length) {
-    const start = raw.indexOf("<!--", pos);
-    if (start === -1) {
-      out += raw.slice(pos);
-      break;
-    }
-    out += raw.slice(pos, start);
-    const end = raw.indexOf("-->", start + 4);
-    if (end === -1) break;
-    pos = end + 3;
-  }
-  return out
+  return raw
+    .replaceAll("<!--", "<\\!--")
+    .replaceAll("-->", "--\\>")
     .replace(/<\/\s*untrusted-reviewer-feedback\b[^>]*>/giu, "<\\/untrusted-reviewer-feedback>")
     .trim();
 }
@@ -257,4 +246,63 @@ export function syncPrivacyBadge(badge, spec, modeKey, hasUrl, trustedSlots) {
     ? "Unverified external link · confirm host before opening"
     : spec.privacy;
   badge.className = untrustedLink ? "badge badge-warn" : `badge badge-${spec.tone}`;
+}
+
+/** @param {HTMLCanvasElement} canvas @param {HTMLElement} box */
+export function syncStageCanvasSize(canvas, box) {
+  const dpr = Math.min(2, Math.max(1, Number(globalThis.window?.devicePixelRatio) || 1));
+  const w = Math.max(200, Math.round((box.clientWidth || 1000) * dpr));
+  const h = Math.max(120, Math.round((box.clientHeight || 600) * dpr));
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  return { w, h, dpr };
+}
+
+/** @param {CanvasRenderingContext2D} g @param {readonly { readonly points: readonly { x: number; y: number }[] }[]} strokes @param {{ w: number; h: number; dpr: number }} dim */
+export function paintStageStrokes(g, strokes, dim) {
+  g.lineWidth = 3 * dim.dpr;
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  g.strokeStyle = "#f97316";
+  for (const stroke of strokes) {
+    const first = stroke.points[0];
+    if (!first || stroke.points.length < 2) continue;
+    g.beginPath();
+    g.moveTo((first.x / 100) * dim.w, (first.y / 100) * dim.h);
+    for (let i = 1; i < stroke.points.length; i += 1) {
+      const pt = stroke.points[i];
+      if (!pt) continue;
+      g.lineTo((pt.x / 100) * dim.w, (pt.y / 100) * dim.h);
+    }
+    g.stroke();
+  }
+}
+
+/** @param {CanvasRenderingContext2D} g @param {readonly { x: number; y: number; n: number }[]} pins @param {{ w: number; h: number; dpr: number }} dim */
+export function paintStagePins(g, pins, dim) {
+  g.font = `bold ${Math.round(14 * dim.dpr)}px sans-serif`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  for (const pin of pins) {
+    const px = (pin.x / 100) * dim.w;
+    const py = (pin.y / 100) * dim.h;
+    g.beginPath();
+    g.arc(px, py, 14 * dim.dpr, 0, Math.PI * 2);
+    g.fillStyle = "#10b981";
+    g.fill();
+    g.lineWidth = 2 * dim.dpr;
+    g.strokeStyle = "#0b1120";
+    g.stroke();
+    g.fillStyle = "#0b1120";
+    g.fillText(String(pin.n), px, py);
+  }
+}
+
+/** @param {HTMLCanvasElement} canvas @param {PointerEvent} ev */
+export function toStagePercentPoint(canvas, ev) {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return { x: 50, y: 50 };
+  const x = Math.max(0, Math.min(100, Math.round(((ev.clientX - rect.left) / rect.width) * 100)));
+  const y = Math.max(0, Math.min(100, Math.round(((ev.clientY - rect.top) / rect.height) * 100)));
+  return { x, y };
 }

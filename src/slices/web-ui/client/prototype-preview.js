@@ -160,6 +160,7 @@ export function renderPrototypePreview(host, entity, ctx) {
     stage.setUrl(
       currentUrl,
       Boolean(urls.embeddableSlots?.[modeKey]) && Boolean(urls.trustedSlots?.[modeKey]),
+      modeKey === "local",
     );
     for (const b of modeButtons) {
       b.setAttribute("aria-pressed", String(b.dataset.mode === activeMode));
@@ -268,7 +269,7 @@ export function renderPrototypePreview(host, entity, ctx) {
       pins: stage.getPins(),
       strokeCount: stage.getStrokeCount(),
       attachments: readAttachmentMeta(fileInput.files),
-      wrapUntrusted: chosen.route === "issue",
+      wrapUntrusted: false,
     });
     if (chosen.route === "resume" && fullBody.length > MAX_COMMENT_CHARS) {
       textarea.setAttribute("aria-invalid", "true");
@@ -285,8 +286,9 @@ export function renderPrototypePreview(host, entity, ctx) {
             "POST",
             {
               repository: repo,
-              title: `Prototype feedback (${repo}#${num}): ${note.slice(0, 60)}`,
+              title: `Prototype feedback (${repo}#${num})`,
               body: fullBody,
+              wrapUntrustedFeedback: true,
             },
             ctx.csrf,
           )
