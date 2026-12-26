@@ -160,7 +160,12 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
   const t0 = performance.now();
   assert.equal(extractFallbackPreviewUrls({ body: "http://".repeat(9000) }, []), undefined);
   assert.equal(extractFallbackPreviewUrls({ body: "https://".repeat(9000) }, []), undefined);
-  assert.ok(performance.now() - t0 < 150, "repeated scheme payload must scan linearly");
+  assert.equal(extractFallbackPreviewUrls({ body: "https://x ".repeat(13_000) }, []), undefined);
+  assert.equal(extractFallbackPreviewUrls({ body: "http://x ".repeat(13_000) }, []), undefined);
+  assert.ok(
+    performance.now() - t0 < 150,
+    "repeated scheme payloads must scan linearly in one pass",
+  );
 });
 
 test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + snapshot.updated, and return --hil-org hints on 403", async () => {

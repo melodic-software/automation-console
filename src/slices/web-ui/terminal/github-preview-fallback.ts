@@ -46,12 +46,10 @@ function validateLocalPreviewUrl(rawUrl: string): string | null {
   return parsed.toString();
 }
 
-function findNextSchemeIndex(lower: string, from: number): number {
-  const httpsIdx = lower.indexOf("https://", from);
-  const httpIdx = lower.indexOf("http://", from);
-  if (httpsIdx < 0) return httpIdx;
-  if (httpIdx < 0) return httpsIdx;
-  return Math.min(httpsIdx, httpIdx);
+function resolveSchemeStart(lower: string, sepIdx: number): number {
+  if (sepIdx >= 5 && lower.slice(sepIdx - 5, sepIdx) === "https") return sepIdx - 5;
+  if (sepIdx >= 4 && lower.slice(sepIdx - 4, sepIdx) === "http") return sepIdx - 4;
+  return -1;
 }
 
 function readTokenEnd(text: string, start: number): number {
@@ -89,11 +87,16 @@ function scanTextLinear(text: string, trusted: boolean, slots: FallbackSlots): v
   const lower = text.toLowerCase();
   let pos = 0;
   while (pos < text.length && !allSlotsFilled(slots)) {
-    const start = findNextSchemeIndex(lower, pos);
-    if (start < 0) break;
+    const sepIdx = lower.indexOf("://", pos);
+    if (sepIdx < 0) break;
+    const start = resolveSchemeStart(lower, sepIdx);
+    if (start < pos) {
+      pos = sepIdx + 3;
+      continue;
+    }
     const end = readTokenEnd(text, start);
-    pos = end;
-    if (end <= start + 8) continue;
+    pos = Math.max(end, sepIdx + 3);
+    if (end <= sepIdx + 3) continue;
     applyFallbackCandidate(text.slice(start, end), trusted, slots);
   }
 }
