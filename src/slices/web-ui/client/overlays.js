@@ -221,8 +221,10 @@ export function isOverlayOpen(id) {
 }
 
 export function closeAllPopovers() {
+  let closed = false;
   for (const pop of document.querySelectorAll("[data-popover], #row-action-menu")) {
     if (pop instanceof HTMLElement && !pop.hidden) {
+      closed = true;
       if (isOverlayOpen(pop.id)) closeOverlay(pop.id, { restoreFocus: false });
       else pop.hidden = true;
     }
@@ -230,6 +232,7 @@ export function closeAllPopovers() {
   for (const btn of document.querySelectorAll("[data-popover-trigger], [data-row-menu-trigger]")) {
     btn.setAttribute("aria-expanded", "false");
   }
+  return closed;
 }
 
 function removeStackEntry(id) {
@@ -303,7 +306,7 @@ function handleOverlayKeydown(ev) {
     closeTopOverlay({ immediate: true });
     return;
   }
-  closeAllPopovers();
+  if (closeAllPopovers()) ev.preventDefault();
 }
 
 function handleBackdropClick(ev) {

@@ -28,6 +28,7 @@ interface IntInputCheck {
 }
 
 interface OverlaysModule {
+  readonly initOverlays: () => void;
   readonly openOverlay: (entry: {
     readonly id: string;
     readonly el: FakeElement;
@@ -39,6 +40,10 @@ interface OverlaysModule {
   readonly isOverlayOpen: (id: string) => boolean;
   readonly hasModalOverlay: () => boolean;
   readonly setMobileNavOpen: (open: boolean) => void;
+}
+
+interface EntityInspectorModule {
+  readonly initEntityInspector: () => void;
 }
 
 interface SparklineTooltipModule {
@@ -79,6 +84,9 @@ const sparkMod = (await import(
 const liveCardsMod = (await import(
   new URL("./client/live-cards.js", import.meta.url).href
 )) as LiveCardsModule;
+const entityInspectorMod = (await import(
+  new URL("./client/entity-inspector.js", import.meta.url).href
+)) as EntityInspectorModule;
 
 class FakeClassList {
   #set = new Set<string>();
@@ -600,5 +608,157 @@ test("hil-validation session errors and feedback banners end with a small second
     assert.deepEqual(lastButton(banner), ["BUTTON", "button", "btn btn-secondary btn-sm", "Undo"]);
   } finally {
     g.document = prevDoc;
+  }
+});
+
+interface FakeKeyEvent {
+  readonly key: string;
+  readonly isComposing: boolean;
+  readonly keyCode: number;
+  defaultPrevented: boolean;
+  preventDefault: () => void;
+}
+
+class FakeSheetElement extends FakeElement {
+  closeLink: FakeElement | null = null;
+  querySelector(sel: string): FakeElement | null {
+    if (sel.includes("#item-inspector-close") || sel.includes("Close item details")) {
+      return this.closeLink;
+    }
+    return null;
+  }
+}
+
+class FakeClickableElement extends FakeElement {
+  clicks = 0;
+  click(): void {
+    this.clicks += 1;
+  }
+}
+
+function createEscapeHarness() {
+  const winCapture: ((ev: FakeKeyEvent) => void)[] = [];
+  const docBubble: ((ev: FakeKeyEvent) => void)[] = [];
+  const sheet = new FakeSheetElement();
+  const closeLink = new FakeClickableElement();
+  sheet.closeLink = closeLink;
+  const expandBtn = new FakeElement();
+  expandBtn.setAttribute("aria-pressed", "true");
+  const split = new FakeElement();
+  split.classList.add("focus-expanded");
+  const dialog = new FakeDialogElement();
+  const rowMenu = new FakeElement();
+  rowMenu.id = "row-action-menu";
+  rowMenu.hidden = true;
+  const byIdMap = new Map<string, FakeElement>([
+    ["item-inspector-sheet", sheet],
+    ["item-inspector-expand", expandBtn],
+    ["row-action-menu", rowMenu],
+  ]);
+
+  const dispatchEscape = () => {
+    const ev: FakeKeyEvent = {
+      key: "Escape",
+      isComposing: false,
+      keyCode: 27,
+      defaultPrevented: false,
+      preventDefault() {
+        ev.defaultPrevented = true;
+      },
+    };
+    for (const fn of winCapture) fn(ev);
+    for (const fn of docBubble) fn(ev);
+    return ev;
+  };
+
+  return {
+    winCapture,
+    docBubble,
+    sheet,
+    closeLink,
+    expandBtn,
+    split,
+    dialog,
+    rowMenu,
+    byIdMap,
+    dispatchEscape,
+  };
+}
+
+test("Escape closes layered UI in strict order: modal/popover -> focus-expanded -> inspector sheet", () => {
+  const g = globalThis as Record<string, unknown>;
+  const saved = {
+    HTMLElement: g.HTMLElement,
+    HTMLDialogElement: g.HTMLDialogElement,
+    Element: g.Element,
+    document: g.document,
+    window: g.window,
+  };
+  const h = createEscapeHarness();
+  const docEl = new FakeElement();
+  g.HTMLElement = FakeElement;
+  g.HTMLDialogElement = FakeDialogElement;
+  g.Element = FakeElement;
+  g.window = {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    matchMedia: () => ({ matches: false }),
+    addEventListener: (type: string, fn: (ev: FakeKeyEvent) => void, capture?: boolean) => {
+      if (type === "keydown" && capture) h.winCapture.push(fn);
+    },
+  };
+  g.document = {
+    documentElement: docEl,
+    activeElement: null,
+    getElementById: (id: string) => h.byIdMap.get(id) ?? null,
+    querySelector: (sel: string) => {
+      if (sel === ".workspace-split.focus-expanded") {
+        return h.split.classList.contains("focus-expanded") ? h.split : null;
+      }
+      if (sel.includes("dialog[open]")) return h.dialog.open ? h.dialog : null;
+      return null;
+    },
+    querySelectorAll: (sel: string) => (sel.includes("#row-action-menu") ? [h.rowMenu] : []),
+    addEventListener: (type: string, fn: (ev: FakeKeyEvent) => void) => {
+      if (type === "keydown") h.docBubble.push(fn);
+    },
+  };
+
+  try {
+    overlaysMod.initOverlays();
+    entityInspectorMod.initEntityInspector();
+
+    overlaysMod.openOverlay({ id: "shortcuts-modal", el: h.dialog, modal: true });
+    assert.equal(h.dialog.open, true);
+    const evModal = h.dispatchEscape();
+    assert.equal(evModal.defaultPrevented, true);
+    assert.equal(h.dialog.open, false);
+    assert.equal(overlaysMod.isOverlayOpen("shortcuts-modal"), false);
+    assert.equal(h.split.classList.contains("focus-expanded"), true);
+    assert.equal(h.closeLink.clicks, 0);
+
+    h.rowMenu.hidden = false;
+    const evPopover = h.dispatchEscape();
+    assert.equal(evPopover.defaultPrevented, true);
+    assert.equal(h.rowMenu.hidden, true);
+    assert.equal(h.split.classList.contains("focus-expanded"), true);
+    assert.equal(h.closeLink.clicks, 0);
+
+    const evExpand = h.dispatchEscape();
+    assert.equal(evExpand.defaultPrevented, true);
+    assert.equal(h.split.classList.contains("focus-expanded"), false);
+    assert.equal(h.expandBtn.getAttribute("aria-pressed"), "false");
+    assert.equal(h.closeLink.clicks, 0);
+
+    const evSheet = h.dispatchEscape();
+    assert.equal(evSheet.defaultPrevented, true);
+    assert.equal(h.closeLink.clicks, 1);
+
+    h.sheet.hidden = true;
+    const evIdle = h.dispatchEscape();
+    assert.equal(evIdle.defaultPrevented, false);
+    assert.equal(h.closeLink.clicks, 1);
+  } finally {
+    Object.assign(g, saved);
   }
 });
