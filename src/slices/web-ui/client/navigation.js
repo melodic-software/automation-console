@@ -266,13 +266,15 @@ export async function navigateTo(rawHref, options = {}) {
   const targetUrl = resolveSafeSameOriginUrl(rawHref);
   if (!targetUrl) return;
   const curUrl = resolveSafeSameOriginUrl(window.location.href);
+  cancelActiveTransition();
+  activeController?.abort();
+  activeController = null;
   if (navOpts.pushState && curUrl && isSameCanonicalRoute(targetUrl, curUrl)) {
+    renderProgress(false);
     closeAllPopovers();
     setMobileNavOpen(false);
     return;
   }
-  cancelActiveTransition();
-  activeController?.abort();
   const controller = new AbortController();
   activeController = controller;
   const fragHref = buildFragmentUrl(targetUrl).href;

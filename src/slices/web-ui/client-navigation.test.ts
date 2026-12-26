@@ -148,6 +148,41 @@ test("navigateTo skips redundant same-route swaps and updates [data-scope-clear]
     assert.equal(fetches, 2);
     assert.equal(clearLink.hidden, false);
     assert.equal(clearLink.getAttribute("href"), "/?view=needs-you");
+
+    let deferredSignal: AbortSignal | undefined;
+    let resolveDeferred: (() => void) | undefined;
+    const progressEl = new FakeDomNode("div");
+    progressEl.hidden = true;
+    ids.set("nav-progress", progressEl);
+    g.fetch = (_url: string, init?: { signal?: AbortSignal }) => {
+      deferredSignal = init?.signal;
+      return new Promise((resolve) => {
+        resolveDeferred = () =>
+          resolve({
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => ({
+              html: "<main id='main'>system</main>",
+              title: "System",
+              hub: "system",
+              repo: "acme/web",
+            }),
+          });
+      });
+    };
+
+    const pendingSystem = navMod.navigateTo("/?view=system&repo=acme%2Fweb");
+    await navMod.navigateTo("/?view=needs-you&repo=acme%2Fweb&open=pr:7");
+    assert.equal(deferredSignal?.aborted, true, "same-route click must abort pending navigation");
+    assert.equal(progressEl.hidden, true, "same-route click must clear progress indicator");
+    resolveDeferred?.();
+    await pendingSystem;
+    assert.equal(
+      location.search,
+      "?view=needs-you&repo=acme%2Fweb&open=pr:7",
+      "aborted System response must not overwrite current route",
+    );
   } finally {
     Object.assign(g, Object.fromEntries(saved));
   }
