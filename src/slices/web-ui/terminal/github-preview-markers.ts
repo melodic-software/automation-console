@@ -340,15 +340,19 @@ function collectEntityTexts(
   fallbackActivity: readonly EntityActivityItem[],
 ): string[] {
   const texts: string[] = [];
-  if (typeof raw.body === "string" && raw.body) texts.push(raw.body);
   const rawEntries = extractRawCommentEntries(raw);
   if (rawEntries.length > 0) {
-    for (const entry of rawEntries) texts.push(entry.body);
-    return texts;
+    for (let i = rawEntries.length - 1; i >= 0; i -= 1) {
+      const entry = rawEntries[i];
+      if (entry) texts.push(entry.body);
+    }
+  } else {
+    for (let i = fallbackActivity.length - 1; i >= 0; i -= 1) {
+      const item = fallbackActivity[i];
+      if (item?.body) texts.push(item.body);
+    }
   }
-  for (const item of fallbackActivity) {
-    if (item.body) texts.push(item.body);
-  }
+  if (typeof raw.body === "string" && raw.body) texts.push(raw.body);
   return texts;
 }
 

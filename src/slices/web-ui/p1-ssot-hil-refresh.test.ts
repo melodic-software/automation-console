@@ -106,11 +106,21 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
 
   const fallback = extractFallbackPreviewUrls(
     {
-      body: "Docs: https://www.melodicsoftware.com/docs and tunnel https://demo-1.trycloudflare.com",
+      body: "Docs: https://www.melodicsoftware.com/docs and old tunnel https://old-body.trycloudflare.com",
+      comments: [
+        {
+          createdAt: "2026-12-26T01:00:00Z",
+          body: "Expired tunnel: https://expired-1.trycloudflare.com",
+        },
+        {
+          createdAt: "2026-12-26T05:00:00Z",
+          body: "Fresh replacement tunnel: https://fresh-42.trycloudflare.com",
+        },
+      ],
     },
     [],
   );
-  assert.deepEqual(fallback, { tunnel: "https://demo-1.trycloudflare.com/" });
+  assert.deepEqual(fallback, { tunnel: "https://fresh-42.trycloudflare.com/" });
 });
 
 test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + snapshot.updated, and return --hil-org hints on 403", async () => {
