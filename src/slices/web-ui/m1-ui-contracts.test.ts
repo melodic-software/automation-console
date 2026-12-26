@@ -145,6 +145,10 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
     assert.doesNotMatch(asset.body, /innerHTML/u, `${mod} must not use innerHTML`);
   }
 
+  const previewMod = router.resolveAsset("/app/prototype-preview.js");
+  assert.ok(previewMod);
+  assert.match(previewMod.body, /preserveAspectRatio:\s*"none"/u);
+
   const allPaths = router.listClientModulePaths();
   assert.ok(allPaths.some((p) => p.endsWith("delegation-tree.js")));
   assert.ok(allPaths.some((p) => p.endsWith("prototype-preview.js")));

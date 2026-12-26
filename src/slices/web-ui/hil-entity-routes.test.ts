@@ -430,6 +430,72 @@ test("fetchGitHubEntityViaGh derives non-null workStatus from live gh labels", a
   assert.equal(issueEntity.workStatus, "needs-human");
 });
 
+test("fetchGitHubEntityViaGh hydrates GraphQL subIssues on issues and fails soft when GraphQL errors", async () => {
+  const withSubs = await fetchGitHubEntityViaGh("issue", "acme/web", 30, async (_f, args) => {
+    if (args[0] === "api" && args[1] === "graphql") {
+      return {
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              issue: {
+                subIssues: {
+                  nodes: [
+                    {
+                      number: 31,
+                      title: "Child task",
+                      state: "CLOSED",
+                      url: "https://github.com/acme/other/issues/31",
+                      repository: { nameWithOwner: "acme/other" },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    return {
+      stdout: JSON.stringify({
+        number: 30,
+        title: "Parent epic",
+        state: "OPEN",
+        url: "https://github.com/acme/web/issues/30",
+        body: "Parent",
+        labels: [],
+      }),
+      stderr: "",
+    };
+  });
+  assert.deepEqual(withSubs.subIssues, [
+    {
+      number: 31,
+      title: "Child task",
+      state: "CLOSED",
+      url: "https://github.com/acme/other/issues/31",
+      repository: "acme/other",
+    },
+  ]);
+
+  const failSoft = await fetchGitHubEntityViaGh("issue", "acme/web", 32, async (_f, args) => {
+    if (args[0] === "api" && args[1] === "graphql") throw new Error("subIssues unsupported");
+    return {
+      stdout: JSON.stringify({
+        number: 32,
+        title: "Standalone issue",
+        state: "OPEN",
+        url: "https://github.com/acme/web/issues/32",
+        body: "No sub-issues",
+        labels: [],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(failSoft.title, "Standalone issue");
+  assert.equal(failSoft.subIssues, undefined);
+});
+
 test("terminal-workspace client exports initTerminalWorkspace cleanly", () => {
   assert.equal(typeof initTerminalWorkspace, "function");
 });

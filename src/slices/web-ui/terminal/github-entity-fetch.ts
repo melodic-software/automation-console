@@ -18,6 +18,11 @@ import {
   tryParseJson,
 } from "../terminal-shared.ts";
 import {
+  extractEntityOptionals,
+  fetchGitHubSubIssuesViaGh,
+  type GitHubSubIssueItem,
+} from "./github-sub-issues.ts";
+import {
   type AsyncResumeRequest,
   type CreatedGitHubIssue,
   type EntityActivityItem,
@@ -50,6 +55,7 @@ interface GitHubEntitySnapshot {
   readonly checks?: readonly Record<string, unknown>[] | undefined;
   readonly reviewThreads?: readonly Record<string, unknown>[] | undefined;
   readonly diffFiles?: readonly Record<string, unknown>[] | undefined;
+  readonly subIssues?: readonly GitHubSubIssueItem[] | undefined;
 }
 
 interface RepoInventoryData {
@@ -252,24 +258,22 @@ export async function fetchGitHubEntityViaGh(
     kind === "pull_request"
       ? "number,title,state,url,body,author,createdAt,updatedAt,labels,comments,reviews,statusCheckRollup,files"
       : "number,title,state,url,body,author,createdAt,updatedAt,labels,comments";
-  const raw = await runGhJson<Record<string, unknown>>(execImpl, [
-    kind === "pull_request" ? "pr" : "issue",
-    "view",
-    String(num),
-    "--repo",
-    repository,
-    "--json",
-    fields,
+  const [raw, subIssues] = await Promise.all([
+    runGhJson<Record<string, unknown>>(execImpl, [
+      kind === "pull_request" ? "pr" : "issue",
+      "view",
+      String(num),
+      "--repo",
+      repository,
+      "--json",
+      fields,
+    ]),
+    kind === "issue" ? fetchGitHubSubIssuesViaGh(repository, num, execImpl) : Promise.resolve([]),
   ]);
   const body = typeof raw.body === "string" ? raw.body : "";
   const labels = (Array.isArray(raw.labels) ? raw.labels : []).map((l) =>
     normalizeInventoryLabel(isPlainObject(l) ? l : {}),
   );
-  const author =
-    isPlainObject(raw.author) && typeof raw.author.login === "string"
-      ? raw.author.login
-      : undefined;
-  const activity = normalizeEntityActivity(raw);
   return Object.freeze({
     kind,
     repository,
@@ -277,18 +281,11 @@ export async function fetchGitHubEntityViaGh(
     title: String(raw.title ?? `${kind} #${num}`),
     state: String(raw.state ?? "OPEN"),
     url: String(raw.url ?? ""),
-    ...(author ? { author } : {}),
-    ...(typeof raw.createdAt === "string" ? { createdAt: raw.createdAt } : {}),
-    ...(typeof raw.updatedAt === "string" ? { updatedAt: raw.updatedAt } : {}),
     body,
     workStatus: deriveEntityWorkStatus(raw, labels),
     labels: Object.freeze(labels),
     handoffCheckpoint: parseHandoffCheckpoint(body),
-    ...(activity.length > 0 ? { activity } : {}),
-    ...(Array.isArray(raw.statusCheckRollup)
-      ? { checks: raw.statusCheckRollup.filter(isPlainObject) }
-      : {}),
-    ...(Array.isArray(raw.files) ? { diffFiles: raw.files.filter(isPlainObject) } : {}),
+    ...extractEntityOptionals(raw, normalizeEntityActivity(raw), subIssues),
   });
 }
 
