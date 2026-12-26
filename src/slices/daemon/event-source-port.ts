@@ -1,0 +1,231 @@
+import { isPlainObject } from "../../shared/guards.ts";
+
+/** Normalized push event received from an external stream or loopback trigger. */
+export interface IncomingDaemonEvent {
+  readonly type: string;
+  readonly repository?: string | undefined;
+  readonly entityUrl?: string | undefined;
+  readonly observedAt?: string | undefined;
+  readonly source?: string | undefined;
+}
+
+/** Callback surface provided by the daemon to an EventSourcePort implementation. */
+export interface EventSourceHandlers {
+  readonly onEvent: (event: IncomingDaemonEvent) => void;
+  readonly onActiveChange?: ((active: boolean) => void) | undefined;
+  readonly onError?: ((error: unknown) => void) | undefined;
+}
+
+/**
+ * Inverted capability seam (Hollywood Principle) for push-based event ingestion.
+ * Implementations push incoming events to the daemon instead of relying on fixed polling.
+ */
+export interface EventSourcePort {
+  readonly name: string;
+  readonly start: (handlers: EventSourceHandlers) => Promise<void> | void;
+  readonly stop: () => Promise<void> | void;
+  readonly isActive: () => boolean;
+}
+
+const SAFE_REPO_SLUG_RE = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/u;
+const SAFE_EVENT_TYPE_RE = /^[A-Za-z0-9._:-]{1,128}$/u;
+const DEFAULT_DEBOUNCE_MS = 500;
+const MAX_COALESCED_REPOS = 16;
+
+function normalizeRepoSlug(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim().replace(/^\/+|\/+$/gu, "");
+  if (!SAFE_REPO_SLUG_RE.test(trimmed)) return undefined;
+  const [owner, repo] = trimmed.split("/");
+  if (!owner || !repo || owner === "." || owner === ".." || repo === "." || repo === "..") {
+    return undefined;
+  }
+  return `${owner}/${repo}`;
+}
+
+function extractRepoFromUrl(rawUrl: unknown): string | undefined {
+  if (typeof rawUrl !== "string" || rawUrl.trim() === "") return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined;
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  if (parts[0] === "repos" && parts.length >= 3) {
+    return normalizeRepoSlug(`${parts[1]}/${parts[2]}`);
+  }
+  if (parts.length >= 2) {
+    return normalizeRepoSlug(`${parts[0]}/${parts[1]}`);
+  }
+  return undefined;
+}
+
+function extractSafeUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || raw.trim() === "") return undefined;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined;
+    if (parsed.username !== "" || parsed.password !== "") return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function resolveEventType(raw: Record<string, unknown>): string {
+  const candidate =
+    typeof raw.type === "string"
+      ? raw.type.trim()
+      : typeof raw.event === "string"
+        ? raw.event.trim()
+        : "";
+  return candidate !== "" && SAFE_EVENT_TYPE_RE.test(candidate) ? candidate : "external.event";
+}
+
+function resolveEventRepository(
+  raw: Record<string, unknown>,
+  data: Record<string, unknown> | null,
+): string | undefined {
+  return (
+    normalizeRepoSlug(raw.repository) ??
+    normalizeRepoSlug(raw.repo) ??
+    normalizeRepoSlug(data?.repository) ??
+    normalizeRepoSlug(data?.repo) ??
+    extractRepoFromUrl(data?.api_url) ??
+    extractRepoFromUrl(data?.html_url) ??
+    extractRepoFromUrl(raw.subject) ??
+    extractRepoFromUrl(raw.resource) ??
+    extractRepoFromUrl(raw.entityUrl)
+  );
+}
+
+function resolveEventObservedAt(parsed: Record<string, unknown>): string | undefined {
+  for (const key of ["observedAt", "time", "timestamp"] as const) {
+    if (typeof parsed[key] === "string") return parsed[key];
+  }
+  return undefined;
+}
+
+function resolveEventSource(
+  parsed: Record<string, unknown>,
+  defaultSource: string | undefined,
+): string | undefined {
+  if (typeof parsed.source === "string" && parsed.source.trim() !== "") {
+    return parsed.source.trim().slice(0, 120);
+  }
+  return defaultSource;
+}
+
+/**
+ * Parse a single NDJSON line (such as a `gh event listen` CloudEvent or custom push JSON)
+ * into a sanitized `IncomingDaemonEvent`, returning `null` for blank or malformed lines.
+ */
+export function parseIncomingEventLine(
+  rawLine: string,
+  defaultSource?: string,
+): IncomingDaemonEvent | null {
+  const trimmed = rawLine.trim();
+  if (trimmed === "") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(parsed)) return null;
+  const data = isPlainObject(parsed.data) ? parsed.data : null;
+  const repository = resolveEventRepository(parsed, data);
+  const entityUrl =
+    extractSafeUrl(parsed.entityUrl) ??
+    extractSafeUrl(data?.html_url) ??
+    extractSafeUrl(data?.api_url) ??
+    extractSafeUrl(parsed.subject);
+  const rawTime = resolveEventObservedAt(parsed);
+  const rawSource = resolveEventSource(parsed, defaultSource);
+  return Object.freeze({
+    type: resolveEventType(parsed),
+    ...(repository ? { repository } : {}),
+    ...(entityUrl ? { entityUrl } : {}),
+    ...(rawTime ? { observedAt: rawTime } : {}),
+    ...(rawSource ? { source: rawSource } : {}),
+  });
+}
+
+/** Options for the debounced event-to-refresh coordinator. */
+export interface EventRefreshCoordinatorOptions {
+  readonly debounceMs?: number | undefined;
+  readonly onTargetedRefresh: (repository: string, reason: string) => void;
+  readonly onFullRefresh: (reason: string) => void;
+  readonly onEventAccepted?: ((event: IncomingDaemonEvent) => void) | undefined;
+}
+
+/** Handle returned by `createEventRefreshCoordinator`. */
+export interface EventRefreshCoordinator {
+  readonly push: (event: IncomingDaemonEvent) => void;
+  readonly flush: () => void;
+  readonly stop: () => void;
+}
+
+/**
+ * Debounce burst incoming events and trigger either targeted single-repo refreshes
+ * or a full cycle refresh while cleanly releasing timers on stop.
+ */
+export function createEventRefreshCoordinator(
+  options: EventRefreshCoordinatorOptions,
+): EventRefreshCoordinator {
+  const debounceMs = Math.max(0, Math.trunc(options.debounceMs ?? DEFAULT_DEBOUNCE_MS));
+  const pendingRepos = new Set<string>();
+  let fullRefreshPending = false;
+  let lastReason = "event-source";
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let stopped = false;
+
+  const flush = (): void => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (stopped) return;
+    const doFull = fullRefreshPending || pendingRepos.size > MAX_COALESCED_REPOS;
+    const repos = [...pendingRepos];
+    pendingRepos.clear();
+    fullRefreshPending = false;
+    const reason = lastReason;
+    if (doFull) {
+      options.onFullRefresh(reason);
+      return;
+    }
+    for (const repo of repos) {
+      options.onTargetedRefresh(repo, reason);
+    }
+  };
+
+  const push = (event: IncomingDaemonEvent): void => {
+    if (stopped) return;
+    options.onEventAccepted?.(event);
+    lastReason = `event:${event.type}`;
+    if (event.repository) pendingRepos.add(event.repository);
+    else fullRefreshPending = true;
+    if (debounceMs === 0) {
+      flush();
+      return;
+    }
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(flush, debounceMs);
+    timer.unref();
+  };
+
+  const stop = (): void => {
+    stopped = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    pendingRepos.clear();
+    fullRefreshPending = false;
+  };
+
+  return Object.freeze({ push, flush, stop });
+}

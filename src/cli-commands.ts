@@ -106,21 +106,19 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
   issue: opt("--issue", "Shorthand for --entity-kind issue --entity-id <number>", "<number>"),
   interval: opt("--interval", "Live refresh poll interval in seconds (default: 60)", "<sec>"),
   "interval-ms": opt("--interval-ms", "Live refresh poll interval in milliseconds", "<n>"),
+  "reconcile-interval": opt(
+    "--reconcile-interval",
+    "Fallback interval (sec) while event source active",
+    "<sec>",
+  ),
+  "event-cmd": opt("--event-cmd", "NDJSON event stream command (no shell)", "<cmd>"),
   "budget-reserve": opt(
     "--budget-reserve",
-    "Skip collection while fewer GitHub API requests remain this hour (default: 2000)",
+    "Min hourly GitHub API budget reserve (default: 2000)",
     "<n>",
   ),
-  "perf-budget-ms": opt(
-    "--perf-budget-ms",
-    "Check duration budget threshold in milliseconds (positive integer, default: 300000)",
-    "<n>",
-  ),
-  since: opt(
-    "--since",
-    "Ignore runs, artifacts, and merged PRs before ISO-8601 timestamp",
-    "<iso>",
-  ),
+  "perf-budget-ms": opt("--perf-budget-ms", "Check duration budget in ms (default: 300000)", "<n>"),
+  since: opt("--since", "Ignore runs/artifacts/merged PRs before ISO timestamp", "<iso>"),
   "events-file": opt(
     "--events-file",
     "Tail lifecycle-event JSONL onto /api/events and /api/runs",
@@ -131,16 +129,8 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "Directory of per-run transcripts and run-result JSONs",
     "<dir>",
   ),
-  "hil-repo": opt(
-    "--hil-repo",
-    "Allow HIL dispatch/signal routes for repository (repeatable)",
-    "<owner/repo>",
-  ),
-  "hil-org": opt(
-    "--hil-org",
-    "Allow HIL routes for all discovered repositories in organization (repeatable)",
-    "<org>",
-  ),
+  "hil-repo": opt("--hil-repo", "Allow HIL routes for repository (repeatable)", "<owner/repo>"),
+  "hil-org": opt("--hil-org", "Allow HIL routes for discovered repos in org (repeatable)", "<org>"),
   "runner-billing": opt(
     "--runner-billing",
     "Query cached GitHub Actions /actions/runs/{id}/timing billable runner minutes ($0.00)",
@@ -209,6 +199,8 @@ const LIVE_SERVER_OPTIONS = [
   "theme",
   "interval",
   "interval-ms",
+  "reconcile-interval",
+  "event-cmd",
   "budget-reserve",
   "perf-budget-ms",
   "since",
@@ -296,11 +288,13 @@ const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
 ]);
 
 const ENV_HELP_BLOCK = `Environment (used when the matching option is absent; overrides --config):
-  AUTOMATION_CONSOLE_ENABLED         on or off: start with live collection switched on or off
-  AUTOMATION_CONSOLE_INTERVAL        Live poll interval in seconds
-  AUTOMATION_CONSOLE_BUDGET_RESERVE  Same as --budget-reserve
-  AUTOMATION_CONSOLE_RUNNER_BILLING  on or off: query cached GitHub Actions runner minutes timing
-  AUTOMATION_CONSOLE_HIL_ORG         Comma/space-separated orgs for HIL actions (used when --hil-repo/--hil-org are omitted)
+  AUTOMATION_CONSOLE_ENABLED             on or off: start with live collection switched on or off
+  AUTOMATION_CONSOLE_INTERVAL            Live poll interval in seconds
+  AUTOMATION_CONSOLE_RECONCILE_INTERVAL  Slow fallback interval in seconds while event source active
+  AUTOMATION_CONSOLE_EVENT_CMD           NDJSON event stream command (no shell)
+  AUTOMATION_CONSOLE_BUDGET_RESERVE      Same as --budget-reserve
+  AUTOMATION_CONSOLE_RUNNER_BILLING      on or off: query cached GitHub Actions runner minutes timing
+  AUTOMATION_CONSOLE_HIL_ORG             Comma/space-separated orgs for HIL actions (when --hil-repo/--hil-org omitted)
 
 Changes made in the live dashboard's collection controls are saved beside the artifact
 cache and override these defaults until "Use configured defaults" is chosen.`;

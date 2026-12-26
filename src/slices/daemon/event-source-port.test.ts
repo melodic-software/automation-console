@@ -1,0 +1,264 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import {
+  createEventRefreshCoordinator,
+  type EventSourceHandlers,
+  type EventSourcePort,
+  type IncomingDaemonEvent,
+  parseIncomingEventLine,
+} from "./event-source-port.ts";
+import { loadMonitorConfig } from "./monitor-config.ts";
+import { createMonitorDaemon } from "./monitor-daemon.ts";
+import {
+  createNdjsonCommandEventSource,
+  type EventProcessSpawnImpl,
+} from "./ndjson-event-source.ts";
+
+class FakeProcess extends EventEmitter {
+  readonly stdout = new EventEmitter();
+  readonly stderr = new EventEmitter();
+  readonly signals: string[] = [];
+
+  kill(signal?: NodeJS.Signals | number): boolean {
+    this.signals.push(String(signal ?? "SIGTERM"));
+    this.emit("exit", 0, signal ?? "SIGTERM");
+    return true;
+  }
+}
+
+test("parseIncomingEventLine normalizes gh event listen CloudEvents and rejects malformed/traversal inputs", () => {
+  const cloudEvent = parseIncomingEventLine(
+    JSON.stringify({
+      specversion: "1.0",
+      type: "com.github.pull_request.review.submitted.v1",
+      source: "https://github.com",
+      time: "2026-12-26T23:30:00Z",
+      data: {
+        api_url: "https://api.github.com/repos/acme/console/pulls/42/reviews/7",
+        html_url: "https://github.com/acme/console/pull/42#pullrequestreview-7",
+      },
+    }),
+  );
+  assert.deepEqual(cloudEvent, {
+    type: "com.github.pull_request.review.submitted.v1",
+    repository: "acme/console",
+    entityUrl: "https://github.com/acme/console/pull/42#pullrequestreview-7",
+    observedAt: "2026-12-26T23:30:00Z",
+    source: "https://github.com",
+  });
+
+  const generic = parseIncomingEventLine(
+    JSON.stringify({ type: "workflow.completed", repository: "acme/api" }),
+    "custom-stream",
+  );
+  assert.equal(generic?.repository, "acme/api");
+  assert.equal(generic?.source, "custom-stream");
+
+  const traversal = parseIncomingEventLine(JSON.stringify({ type: "push", repository: "acme/.." }));
+  assert.equal(traversal?.repository, undefined);
+
+  assert.equal(parseIncomingEventLine(""), null);
+  assert.equal(parseIncomingEventLine("not json {"), null);
+  assert.equal(parseIncomingEventLine("[]"), null);
+});
+
+test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, drops oversized/bad lines, and stops cleanly", async () => {
+  const spawned: Array<{ cmd: string; args: readonly string[]; shell: boolean }> = [];
+  const proc = new FakeProcess();
+  const spawnImpl: EventProcessSpawnImpl = (cmd, args, opts) => {
+    spawned.push({ cmd, args, shell: opts.shell });
+    return proc as unknown as ReturnType<EventProcessSpawnImpl>;
+  };
+
+  assert.throws(() => createNdjsonCommandEventSource({ command: "   ", spawnImpl }));
+  assert.throws(() =>
+    createNdjsonCommandEventSource({ command: 'gh event listen "unterminated', spawnImpl }),
+  );
+
+  const received: IncomingDaemonEvent[] = [];
+  const activeChanges: boolean[] = [];
+  const source = createNdjsonCommandEventSource({
+    command: "gh event listen --follow --resource https://github.com/acme/app/pull/7",
+    spawnImpl,
+    maxLineBytes: 1024,
+  });
+
+  assert.equal(source.isActive(), false);
+  await source.start({
+    onEvent: (ev) => received.push(ev),
+    onActiveChange: (active) => activeChanges.push(active),
+  });
+
+  assert.equal(source.isActive(), true);
+  assert.deepEqual(activeChanges, [true]);
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0]?.cmd, "gh");
+  assert.equal(spawned[0]?.shell, false);
+  assert.deepEqual(spawned[0]?.args, [
+    "event",
+    "listen",
+    "--follow",
+    "--resource",
+    "https://github.com/acme/app/pull/7",
+  ]);
+
+  proc.stdout.emit("data", Buffer.from('{"type":"pr.updated","repo":"acme/'));
+  proc.stdout.emit("data", Buffer.from('app"}\nnot-valid-json\n'));
+  proc.stdout.emit("data", Buffer.from(`{"type":"huge","pad":"${"x".repeat(2048)}"}\n`));
+  proc.stdout.emit("data", Buffer.from('{"type":"check.done","repository":"acme/web"}\n'));
+
+  assert.equal(received.length, 2);
+  assert.equal(received[0]?.repository, "acme/app");
+  assert.equal(received[1]?.repository, "acme/web");
+
+  await source.stop();
+  assert.equal(source.isActive(), false);
+  assert.deepEqual(proc.signals, ["SIGTERM"]);
+  assert.deepEqual(activeChanges, [true, false]);
+
+  const proc2 = new FakeProcess();
+  const source2 = createNdjsonCommandEventSource({
+    command: "gh event listen --follow",
+    spawnImpl: () => proc2 as unknown as ReturnType<EventProcessSpawnImpl>,
+  });
+  const changes2: boolean[] = [];
+  await source2.start({
+    onEvent: () => void 0,
+    onActiveChange: (active) => changes2.push(active),
+  });
+  assert.equal(source2.isActive(), true);
+  proc2.emit("close", 1);
+  assert.equal(source2.isActive(), false);
+  assert.deepEqual(changes2, [true, false]);
+});
+
+test("createEventRefreshCoordinator debounces bursts into unique repo refreshes and cancels on stop", async () => {
+  const targeted: Array<{ repo: string; reason: string }> = [];
+  let fullCount = 0;
+  const coordinator = createEventRefreshCoordinator({
+    debounceMs: 25,
+    onTargetedRefresh: (repo, reason) => targeted.push({ repo, reason }),
+    onFullRefresh: () => {
+      fullCount += 1;
+    },
+  });
+
+  coordinator.push({ type: "pr.review", repository: "acme/app" });
+  coordinator.push({ type: "pr.comment", repository: "acme/app" });
+  coordinator.push({ type: "check.done", repository: "acme/api" });
+  assert.equal(targeted.length, 0);
+
+  await new Promise((r) => setTimeout(r, 45));
+  assert.deepEqual(
+    targeted.map((t) => t.repo),
+    ["acme/app", "acme/api"],
+  );
+  assert.equal(fullCount, 0);
+
+  coordinator.push({ type: "org.sync" });
+  coordinator.flush();
+  assert.equal(fullCount, 1);
+
+  coordinator.push({ type: "late.event", repository: "acme/web" });
+  coordinator.stop();
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(targeted.length, 2);
+});
+
+test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourcePort is active, refreshes targeted repos, and restores polling on disconnect", async () => {
+  const portState: { handlers: EventSourceHandlers | null } = { handlers: null };
+  let active = false;
+  let stopCalls = 0;
+  const fakePort: EventSourcePort = {
+    name: "fake-events",
+    start(h) {
+      portState.handlers = h;
+      active = true;
+      h.onActiveChange?.(true);
+    },
+    stop() {
+      stopCalls += 1;
+      active = false;
+    },
+    isActive: () => active,
+  };
+
+  const fetchedRepos: string[] = [];
+  const daemon = createMonitorDaemon({
+    repos: [
+      { owner: "acme", repo: "app" },
+      { owner: "acme", repo: "docs" },
+    ],
+    pollIntervalMs: 60_000,
+    reconcileIntervalMs: 1_200_000,
+    eventSource: fakePort,
+    eventDebounceMs: 0,
+    enableLiveTelemetry: false,
+    enableWorktreeAudit: false,
+    cacheFilePath: null,
+    settingsFilePath: null,
+    etagCacheFilePath: null,
+    fetchRepo: async (target, observedAt) => {
+      fetchedRepos.push(`${target.owner}/${target.repo}`);
+      return {
+        owner: target.owner,
+        repo: target.repo,
+        observedAt,
+        prs: [],
+      };
+    },
+  });
+
+  const externalEvents: IncomingDaemonEvent[] = [];
+  daemon.events.on("external-event", (ev: IncomingDaemonEvent) => externalEvents.push(ev));
+
+  try {
+    const initial = await daemon.start();
+    assert.equal(initial.collector.collection?.pollIntervalMs, 1_200_000);
+    assert.match(initial.collector.collection?.message ?? "", /Event-driven mode/u);
+    assert.deepEqual(fetchedRepos, ["acme/app", "acme/docs"]);
+
+    const updatePromise = new Promise<void>((resolve) => {
+      daemon.events.once("update", () => resolve());
+    });
+    portState.handlers?.onEvent({ type: "pr.review", repository: "acme/app" });
+    await updatePromise;
+
+    assert.equal(externalEvents.length, 1);
+    assert.equal(externalEvents[0]?.repository, "acme/app");
+    assert.deepEqual(fetchedRepos, ["acme/app", "acme/docs", "acme/app"]);
+
+    active = false;
+    portState.handlers?.onActiveChange?.(false);
+    const restored = daemon.getState();
+    assert.equal(restored.collector.collection?.pollIntervalMs, 60_000);
+    assert.match(restored.collector.collection?.message ?? "", /Collecting every 60 s/u);
+  } finally {
+    daemon.stop();
+  }
+  assert.equal(stopCalls, 1);
+});
+
+test("loadMonitorConfig rejects eventCmd in config files and accepts reconcileIntervalMs", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-p4-cfg-"));
+  try {
+    const badPath = path.join(dir, "bad.json");
+    writeFileSync(badPath, JSON.stringify({ eventCmd: "gh event listen --follow" }), "utf8");
+    assert.throws(
+      () => loadMonitorConfig(badPath),
+      /eventCmd is not allowed in monitor config files/u,
+    );
+
+    const goodPath = path.join(dir, "good.json");
+    writeFileSync(goodPath, JSON.stringify({ reconcileIntervalMs: 900_000 }), "utf8");
+    const cfg = loadMonitorConfig(goodPath);
+    assert.equal(cfg.reconcileIntervalMs, 900_000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

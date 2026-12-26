@@ -5,6 +5,7 @@ import process from "node:process";
 import type { LifecycleEventStatus, LifecycleEventType } from "./shared/contracts/index.ts";
 import { compactObject, trimTrailingSlashes } from "./shared/guards.ts";
 import type { FleetStatusReport } from "./shared/types.ts";
+import type { IncomingDaemonEvent } from "./slices/daemon/index.ts";
 import {
   createTraceparent,
   type DashboardServerHandle,
@@ -227,10 +228,42 @@ export function bridgeDaemonEventsToSse(
     );
   };
 
+  const onExternalEvent = (ev: IncomingDaemonEvent): void => {
+    sequence += 1;
+    const repo = ev.repository ?? "*";
+    const targetUrl = ev.entityUrl ?? defaultWebBaseUrl;
+    publishEvent(
+      {
+        schemaVersion: 1,
+        eventId: randomUUID(),
+        eventType: "stage.progressed",
+        timestamp: ev.observedAt ?? new Date().toISOString(),
+        traceparent: createTraceparent(),
+        repository: repo,
+        stage: "event-source",
+        status: "running",
+        runRef: {
+          id: `event-source-${sequence}`,
+          url: targetUrl,
+          runner: "github-actions",
+          attempt: 1,
+        },
+        deepLinks: ev.entityUrl ? [{ label: ev.type, url: ev.entityUrl }] : [],
+        dispatchMetadata: {
+          eventType: ev.type,
+          ...(ev.source ? { source: ev.source } : {}),
+        },
+      },
+      { eventName: "stage.progressed" },
+    );
+  };
+
   daemonEvents.on("update", onUpdate);
   daemonEvents.on("cycle-error", onError);
+  daemonEvents.on("external-event", onExternalEvent);
   return () => {
     daemonEvents.off("update", onUpdate);
     daemonEvents.off("cycle-error", onError);
+    daemonEvents.off("external-event", onExternalEvent);
   };
 }

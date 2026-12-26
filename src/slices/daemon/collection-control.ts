@@ -17,6 +17,7 @@ import {
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const MIN_APP_POLL_INTERVAL_MS = 30_000;
 const MAX_APP_POLL_INTERVAL_MS = 3_600_000;
+const MIN_RECONCILE_INTERVAL_MS = 900_000;
 
 export interface CollectionSettings {
   readonly enabled: boolean;
@@ -32,6 +33,7 @@ interface PersistedSettings extends Partial<CollectionSettings> {
 export interface CollectionControlOptions {
   readonly enabled: boolean | undefined;
   readonly pollIntervalMs: number | undefined;
+  readonly reconcileIntervalMs?: number | undefined;
   readonly budgetReserve: number;
   readonly settingsFilePath: string | null;
   readonly getReserveBreach: () => BudgetReserveBreach | null;
@@ -151,12 +153,32 @@ export function createCollectionControl(options: CollectionControlOptions) {
   let override = loadPersisted(options.settingsFilePath);
   let timer: ReturnType<typeof setInterval> | null = null;
   let started = false;
+  let eventSourceActive = false;
 
   function settings(): CollectionSettings {
+    const basePoll = override?.pollIntervalMs ?? configured.pollIntervalMs;
+    const pollIntervalMs = eventSourceActive
+      ? Math.max(
+          1000,
+          options.reconcileIntervalMs ?? Math.max(basePoll * 3, MIN_RECONCILE_INTERVAL_MS),
+        )
+      : basePoll;
     return {
       enabled: override?.enabled ?? configured.enabled,
-      pollIntervalMs: override?.pollIntervalMs ?? configured.pollIntervalMs,
+      pollIntervalMs,
     };
+  }
+
+  function setEventSourceActive(active: boolean): void {
+    if (eventSourceActive === active) return;
+    eventSourceActive = active;
+    schedule();
+  }
+
+  function activeCollectionMessage(seconds: number): string {
+    return eventSourceActive
+      ? `Event-driven mode (reconciling every ${seconds} s).`
+      : `Collecting every ${seconds} s.`;
   }
 
   function describe(): CollectionStatus {
@@ -191,7 +213,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
       ...base,
       state: "active" as const,
       enabled: true as const,
-      message: `Collecting every ${seconds} s.`,
+      message: activeCollectionMessage(seconds),
     });
   }
 
@@ -266,6 +288,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
     start,
     stop,
     isStarted: () => started,
+    setEventSourceActive,
     update,
     wake: () => {
       void tick();

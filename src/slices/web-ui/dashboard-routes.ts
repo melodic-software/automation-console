@@ -2,7 +2,7 @@ import type http from "node:http";
 import os from "node:os";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
-import type { RunArtifactsFetcher } from "../daemon/index.ts";
+import type { IncomingDaemonEvent, RunArtifactsFetcher } from "../daemon/index.ts";
 import {
   type RenderMonitorExtras,
   renderMonitor,
@@ -16,6 +16,7 @@ import {
   getCachedViewModel,
   handleJsonReadRoute,
 } from "./dashboard-json-routes.ts";
+import { maybeDispatchEventTriggerPost } from "./event-trigger-route.ts";
 import { type HilEntityClient, handleHilEntityRoute } from "./hil-github-entity-routes.ts";
 import { dispatchHilPostRoute, type HilRouteOptions, handleSessionGet } from "./hil-routes.ts";
 import { handleHilRunActionsRoute } from "./hil-run-actions-routes.ts";
@@ -56,6 +57,7 @@ export interface DashboardServerRuntime {
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
   readonly triggerRefresh?: (() => void) | undefined;
   readonly triggerRepoRefresh?: ((repository: string) => void) | undefined;
+  readonly onExternalEvent?: ((event: IncomingDaemonEvent) => void) | undefined;
   readonly fetchRunJobs?: FetchRunJobs | undefined;
   readonly fetchRunArtifacts?: RunArtifactsFetcher | undefined;
   readonly lifecycleEventsPath?: string | undefined;
@@ -233,6 +235,7 @@ export function handleMutationRoute(ctx: RouteRequestContext, method: string, ur
     });
   };
   if (method !== "POST") return;
+  if (maybeDispatchEventTriggerPost(pathname, ctx, runAsync)) return;
   const hilPromise = dispatchHilPostRoute(pathname, req, hilCtx);
   if (hilPromise !== null) runAsync(hilPromise);
   else if (resolveOtlpIngestSignal(pathname) !== null) {
@@ -248,15 +251,6 @@ export function handleMutationRoute(ctx: RouteRequestContext, method: string, ur
   }
 }
 
-function buildReportRenderOptions(
-  renderOpts: AutomationDashboardOptions,
-  paused: boolean,
-): AutomationDashboardOptions {
-  return paused
-    ? { ...renderOpts, served: true, refreshIntervalSec: null }
-    : { ...renderOpts, served: true };
-}
-
 function renderHtmlOrFragment(
   ctx: RouteRequestContext,
   url: URL,
@@ -270,7 +264,10 @@ function renderHtmlOrFragment(
   const { res, rt, responder } = ctx;
   const cache = rt.ensureRenderCache(snap);
   if (isReport) {
-    const opts = buildReportRenderOptions(renderOpts, url.searchParams.get("pause") === "1");
+    const paused = url.searchParams.get("pause") === "1";
+    const opts = paused
+      ? { ...renderOpts, served: true, refreshIntervalSec: null }
+      : { ...renderOpts, served: true };
     responder.sendResponse(
       200,
       HTML_TYPE,

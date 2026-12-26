@@ -10,6 +10,7 @@ const DEFAULT_INTERVAL_MS = 60_000;
 export interface CollectionConfig {
   readonly enabled: boolean;
   readonly pollIntervalMs: number;
+  readonly reconcileIntervalMs?: number;
   readonly budgetReserve?: number;
 }
 
@@ -37,16 +38,30 @@ export function resolveRunnerBillingFlag(
   return parseOnOffEnv(env, "AUTOMATION_CONSOLE_RUNNER_BILLING") ?? Boolean(fileFlag);
 }
 
+function resolveReconcileIntervalMs(
+  cliValue: string | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+  fileValue: number | undefined,
+): number | undefined {
+  const raw = cliValue ?? (env.AUTOMATION_CONSOLE_RECONCILE_INTERVAL?.trim() || undefined);
+  if (raw === undefined) return fileValue;
+  const label =
+    cliValue === undefined ? "AUTOMATION_CONSOLE_RECONCILE_INTERVAL" : "--reconcile-interval";
+  return parseWholeNumber(raw, label, 1) * 1000;
+}
+
 export function resolveCollectionConfig(
   values: {
     readonly interval?: string | undefined;
     readonly "interval-ms"?: string | undefined;
+    readonly "reconcile-interval"?: string | undefined;
     readonly "budget-reserve"?: string | undefined;
   },
   env: Readonly<Record<string, string | undefined>>,
   file: {
     readonly enabled?: boolean;
     readonly pollIntervalMs?: number;
+    readonly reconcileIntervalMs?: number;
     readonly budgetReserve?: number;
   },
 ): CollectionConfig {
@@ -57,6 +72,11 @@ export function resolveCollectionConfig(
     envInterval !== undefined
       ? parseWholeNumber(envInterval, "AUTOMATION_CONSOLE_INTERVAL", 1) * 1000
       : parsePollIntervalMs(values.interval, values["interval-ms"], file.pollIntervalMs);
+  const reconcileIntervalMs = resolveReconcileIntervalMs(
+    values["reconcile-interval"],
+    env,
+    file.reconcileIntervalMs,
+  );
   const envEnabled = parseOnOffEnv(env, "AUTOMATION_CONSOLE_ENABLED");
   const reserveRaw =
     values["budget-reserve"] ?? (env.AUTOMATION_CONSOLE_BUDGET_RESERVE?.trim() || undefined);
@@ -73,6 +93,7 @@ export function resolveCollectionConfig(
   return Object.freeze({
     enabled: envEnabled ?? file.enabled ?? true,
     pollIntervalMs,
+    ...(reconcileIntervalMs === undefined ? {} : { reconcileIntervalMs }),
     ...(budgetReserve === undefined ? {} : { budgetReserve }),
   });
 }
@@ -115,6 +136,8 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       port: { type: "string" },
       interval: { type: "string" },
       "interval-ms": { type: "string" },
+      "reconcile-interval": { type: "string" },
+      "event-cmd": { type: "string" },
       "budget-reserve": { type: "string" },
       "perf-budget-ms": { type: "string" },
       since: { type: "string" },

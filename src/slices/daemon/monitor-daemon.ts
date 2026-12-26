@@ -39,6 +39,7 @@ import {
   resolveDaemonDiscoverySources,
   watchTelemetryFile,
 } from "./monitor-daemon-helpers.ts";
+import { attachDaemonEventSource } from "./ndjson-event-source.ts";
 import { describeReserveBreach } from "./rate-limit-tracker.ts";
 import { createGitHubRunArtifactsFetcher } from "./run-artifacts-fetcher.ts";
 import { createGitHubRunJobsFetcher } from "./run-jobs-fetcher.ts";
@@ -47,20 +48,12 @@ import { scrubToken } from "./token-provider.ts";
 import { createWorktreeCycle } from "./worktree-cycle.ts";
 
 export const DEFAULT_BUDGET_RESERVE = 2000;
-const DEFAULT_DISCOVERY_INTERVAL_CYCLES = 5;
-const DEFAULT_REPO_FETCH_CONCURRENCY = 4;
 
 export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const events = new EventEmitter();
   const nowMs = options.nowMs ?? Date.now;
-  const discoveryIntervalCycles = Math.max(
-    1,
-    options.discoveryIntervalCycles ?? DEFAULT_DISCOVERY_INTERVAL_CYCLES,
-  );
-  const repoFetchConcurrency = Math.max(
-    1,
-    options.repoFetchConcurrency ?? DEFAULT_REPO_FETCH_CONCURRENCY,
-  );
+  const discoveryIntervalCycles = Math.max(1, options.discoveryIntervalCycles ?? 5);
+  const repoFetchConcurrency = Math.max(1, options.repoFetchConcurrency ?? 4);
   const budgetReserve = options.budgetReserve ?? DEFAULT_BUDGET_RESERVE;
   const limitCollector = createUniqueLimitCollector();
   let activeCycleErrors: CollectorErrorEntry[] = [];
@@ -116,6 +109,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const control = createCollectionControl({
     enabled: options.enabled,
     pollIntervalMs: options.pollIntervalMs,
+    reconcileIntervalMs: options.reconcileIntervalMs,
     budgetReserve,
     settingsFilePath: resolveSiblingStatePath(
       options.cacheFilePath,
@@ -346,24 +340,32 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     });
   }
 
-  async function start(): Promise<MonitorDaemonState> {
-    await control.start();
-    if (!control.isStarted()) return getState();
-    if (options.telemetryFile) watcher = watchTelemetryFile(options.telemetryFile, control.wake);
-    events.on("wake", control.wake);
-    return getState();
-  }
   const triggerEvent = (reason = "external-event"): void => void events.emit("wake", reason);
   const triggerRepoRefresh = (repository: string, reason = "hil-mutation"): void => {
     tierScheduler.enqueueRepoRefresh(repository);
     events.emit("wake", reason);
   };
+  const eventBridge = attachDaemonEventSource({
+    ...options,
+    onActiveChange: control.setEventSourceActive,
+    enqueueRepoRefresh: tierScheduler.enqueueRepoRefresh,
+    events,
+  });
+  async function start(): Promise<MonitorDaemonState> {
+    await control.start();
+    if (!control.isStarted()) return getState();
+    if (options.telemetryFile) watcher = watchTelemetryFile(options.telemetryFile, control.wake);
+    events.on("wake", control.wake);
+    await eventBridge.start();
+    return getState();
+  }
   const updateSettings = (change: CollectionSettingsUpdate): MonitorDaemonState => {
     control.update(change);
     revision += 1;
     return getState();
   };
   const stop = (): void => {
+    eventBridge.stop();
     control.stop();
     watcher?.close();
     watcher = null;
@@ -384,6 +386,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     runCycle,
     triggerEvent,
     triggerRepoRefresh,
+    pushEvent: eventBridge.pushEvent,
     updateSettings,
     recordError,
     start,

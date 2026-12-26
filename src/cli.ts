@@ -73,6 +73,7 @@ interface CliExecutionContext {
   readonly since: string | undefined;
   readonly sinceCutoffMs: number | null;
   readonly tokenCmd: string | undefined;
+  readonly eventCmd: string | undefined;
   readonly reposRoot: string | undefined;
   readonly staleDays: number | undefined;
   readonly perfBudgetMs: number | undefined;
@@ -160,6 +161,10 @@ function buildCliContext(values: ParsedCliValues, runtime: RunCliRuntime): CliEx
     since,
     sinceCutoffMs: parseSinceOrThrow(since),
     tokenCmd: values["token-cmd"]?.trim() || undefined,
+    eventCmd:
+      values["event-cmd"]?.trim() ||
+      (runtime.env ?? process.env).AUTOMATION_CONSOLE_EVENT_CMD?.trim() ||
+      undefined,
     reposRoot: values["repos-root"]?.trim() || undefined,
     staleDays: parsePositiveIntFlag(values["stale-days"], "--stale-days"),
     perfBudgetMs: parsePositiveIntFlag(values["perf-budget-ms"], "--perf-budget-ms"),
@@ -185,6 +190,7 @@ function buildBaseDaemonOptions(
     ...compactObject({
       since: ctx.since,
       tokenCmd: ctx.tokenCmd,
+      eventCmd: ctx.eventCmd,
       fetchImpl: ctx.runtime.fetchImpl,
       token: ctx.runtime.token,
       collectRunnerBilling: ctx.collectRunnerBilling || undefined,
@@ -275,6 +281,7 @@ function buildLiveServerSharedOptions(ctx: CliExecutionContext) {
     ...compactObject({
       since: ctx.since,
       tokenCmd: ctx.tokenCmd,
+      eventCmd: ctx.eventCmd,
       telemetryPath: ctx.values.telemetry || undefined,
       perfBudgetMs: ctx.perfBudgetMs,
       reposRoot: ctx.reposRoot,

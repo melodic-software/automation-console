@@ -2,7 +2,7 @@ import http from "node:http";
 import process from "node:process";
 
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
-import type { RunArtifactsFetcher } from "../daemon/index.ts";
+import type { IncomingDaemonEvent, RunArtifactsFetcher } from "../daemon/index.ts";
 import { buildMonitorStylesheet, buildStandaloneReportStylesheet } from "../dashboard/index.ts";
 import { type AuditLoggerOptions, createAuditLogger } from "./audit-log.ts";
 import { createBuildProvenanceReader } from "./build-info.ts";
@@ -59,6 +59,7 @@ export interface StartDashboardServerOptions {
   readonly updateCollection?: ((change: CollectionSettingsChange) => void) | undefined;
   readonly triggerRefresh?: (() => void) | undefined;
   readonly triggerRepoRefresh?: ((repository: string) => void) | undefined;
+  readonly onExternalEvent?: ((event: IncomingDaemonEvent) => void) | undefined;
   readonly fetchRunJobs?: FetchRunJobs | undefined;
   readonly fetchRunArtifacts?: RunArtifactsFetcher | undefined;
   readonly log?: ((line: string) => void) | undefined;
@@ -100,6 +101,7 @@ function resolveEffectiveAllowedMethods(
   if (runActionAllow) return runActionAllow;
   const mediaAllow = resolveRunMediaAllowedMethods(pathname);
   if (mediaAllow) return mediaAllow;
+  if (pathname === "/api/events/trigger") return "POST";
   return resolveAllowedMethods(pathname, hasUpdate, otlpEnabled);
 }
 
@@ -193,6 +195,7 @@ export function startDashboardServer(
     updateCollection: options.updateCollection,
     triggerRefresh: options.triggerRefresh,
     triggerRepoRefresh: options.triggerRepoRefresh,
+    onExternalEvent: options.onExternalEvent,
     fetchRunJobs: options.fetchRunJobs,
     fetchRunArtifacts: options.fetchRunArtifacts,
     lifecycleEventsPath: options.lifecycleEventsPath,
