@@ -1,4 +1,4 @@
-import { normalizeHarnessProblemList } from "./harness-problems.ts";
+import { parseHarnessProblemsValue } from "./harness-problems.ts";
 import { asObj } from "./telemetry-schema-records.ts";
 
 export type OtlpAttrValue = string | number | boolean | readonly string[];
@@ -118,47 +118,23 @@ export function readAttrBool(
   return undefined;
 }
 
-function parseStringHarnessProblems(raw: string): {
-  readonly entries?: readonly string[] | undefined;
-  readonly numericCount?: number | undefined;
-} {
-  const trimmed = raw.trim();
-  if (!trimmed) return {};
-  if (/^\d+$/u.test(trimmed)) {
-    const parsed = Number(trimmed);
-    return Number.isSafeInteger(parsed) ? { numericCount: parsed } : {};
-  }
-  if (trimmed.startsWith("[")) {
-    try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      if (Array.isArray(parsed)) return { entries: normalizeHarnessProblemList(parsed) };
-    } catch {}
-  }
-  return { entries: normalizeHarnessProblemList([trimmed]) };
-}
-
 export function extractSpanHarnessProblems(attrs: ReadonlyMap<string, OtlpAttrValue>): {
   readonly harnessProblems?: readonly string[] | undefined;
   readonly harnessProblemsCount?: number | undefined;
 } {
-  const raw = attrs.get("automation.harness_problems");
+  const parsed = parseHarnessProblemsValue(attrs.get("automation.harness_problems"));
   const explicit = readAttrNonNegNum(attrs, "automation.harness_problems_count");
   const explicitCount =
     explicit !== undefined && Number.isSafeInteger(explicit) ? explicit : undefined;
-  let entries: readonly string[] | undefined;
-  let numericRaw: number | undefined;
-  if (Array.isArray(raw)) {
-    entries = normalizeHarnessProblemList(raw);
-  } else if (typeof raw === "string") {
-    const parsed = parseStringHarnessProblems(raw);
-    entries = parsed.entries;
-    numericRaw = parsed.numericCount;
-  } else if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0) {
-    numericRaw = raw;
+  if (parsed.entries === undefined && parsed.count === undefined && explicitCount === undefined) {
+    return {};
   }
-  if (entries === undefined && explicitCount === undefined && numericRaw === undefined) return {};
   return {
-    harnessProblems: entries,
-    harnessProblemsCount: Math.max(entries?.length ?? 0, explicitCount ?? 0, numericRaw ?? 0),
+    harnessProblems: parsed.entries,
+    harnessProblemsCount: Math.max(
+      parsed.entries?.length ?? 0,
+      parsed.count ?? 0,
+      explicitCount ?? 0,
+    ),
   };
 }

@@ -383,8 +383,8 @@ test("DX-03: dashboard --serve --demo boots offline preview passing verifyLiveMo
     };
     assert.equal(state.schemaVersion, 1);
     assert.equal(state.dodScorecard.totalCount, 6);
-    assert.equal(state.dodScorecard.passedCount, 5);
-    assert.equal(state.dodScorecard.failedCount, 1);
+    assert.equal(state.dodScorecard.passedCount, 4);
+    assert.equal(state.dodScorecard.failedCount, 2);
     assert.equal(state.dodScorecard.pendingCount, 0);
 
     const runs = (await (await fetch(`${meta.url}/api/runs`)).json()) as {

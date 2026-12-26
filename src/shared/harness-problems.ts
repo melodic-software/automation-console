@@ -1,5 +1,5 @@
 import type { DiscloseLimitsConfig } from "./contracts/telemetry-types.ts";
-import { optionalCount } from "./guards.ts";
+import { optionalCount, tryParseJson } from "./guards.ts";
 import { asObj } from "./telemetry-usage.ts";
 
 const MAX_HARNESS_PROBLEMS = 10;
@@ -87,18 +87,44 @@ function normalizeDiscloseLimits(raw: unknown): DiscloseLimitsConfig | undefined
   });
 }
 
+function parseStringHarnessProblemsValue(raw: string): ExtractedHarnessProblems {
+  const trimmed = raw.trim();
+  if (!trimmed) return {};
+  if (/^\d+$/u.test(trimmed)) {
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) ? { count: parsed } : {};
+  }
+  if (trimmed.startsWith("[")) {
+    const parsed = tryParseJson(trimmed);
+    if (parsed.ok && Array.isArray(parsed.value)) {
+      const entries = normalizeHarnessProblemList(parsed.value);
+      return { ...(entries === undefined ? {} : { entries }), count: entries?.length ?? 0 };
+    }
+  }
+  const entries = normalizeHarnessProblemList([trimmed]);
+  return { ...(entries === undefined ? {} : { entries }), count: entries?.length ?? 0 };
+}
+
+export function parseHarnessProblemsValue(raw: unknown): ExtractedHarnessProblems {
+  if (Array.isArray(raw)) {
+    const entries = normalizeHarnessProblemList(raw);
+    return { ...(entries === undefined ? {} : { entries }), count: entries?.length ?? 0 };
+  }
+  if (typeof raw === "string") return parseStringHarnessProblemsValue(raw);
+  const numericRaw = optionalCount(raw);
+  return numericRaw === undefined ? {} : { count: numericRaw };
+}
+
 function readProblemsFromSingleObj(obj: Record<string, unknown>): ExtractedHarnessProblems {
-  const rawList = obj.harnessProblems ?? obj.harness_problems;
-  const entries = normalizeHarnessProblemList(rawList);
-  const numericRaw = optionalCount(rawList);
+  const parsed = parseHarnessProblemsValue(obj.harnessProblems ?? obj.harness_problems);
   const explicitCount =
-    optionalCount(obj.harnessProblemsCount) ??
-    optionalCount(obj.harness_problems_count) ??
-    numericRaw;
-  if (entries === undefined && explicitCount === undefined) return {};
-  const count = Math.max(entries?.length ?? 0, explicitCount ?? 0);
+    optionalCount(obj.harnessProblemsCount) ?? optionalCount(obj.harness_problems_count);
+  if (parsed.entries === undefined && parsed.count === undefined && explicitCount === undefined) {
+    return {};
+  }
+  const count = Math.max(parsed.entries?.length ?? 0, parsed.count ?? 0, explicitCount ?? 0);
   return {
-    ...(entries === undefined ? {} : { entries }),
+    ...(parsed.entries === undefined ? {} : { entries: parsed.entries }),
     count,
   };
 }

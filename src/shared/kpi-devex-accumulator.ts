@@ -6,6 +6,7 @@ import {
   readRepoName,
   readTrimmed,
 } from "./kpi-devex-evals.ts";
+import { createReviewRoundsAccumulator, readPrKey } from "./kpi-devex-review-rounds.ts";
 import {
   type ComputedKpiPostMergeRevert,
   hasRevertedLabel,
@@ -14,24 +15,11 @@ import {
   type KpiDevExLatency,
   type KpiEvalBaselines,
   type KpiLatencyPhaseStats,
-  type KpiRepoReviewRounds,
   type KpiReviewRounds,
 } from "./kpi-devex-types.ts";
-import { maxOf } from "./kpi-types.ts";
 import { readCleanId } from "./telemetry-reconciler-merge.ts";
 
 type PercentileFn = (values: readonly number[], p: number) => number | null;
-
-function readPrKey(ev: Record<string, unknown>, repo: string): string | null {
-  const raw = ev.prNumber ?? ev.entityId;
-  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
-    return `${repo}#${Math.trunc(raw)}`;
-  }
-  if (typeof raw === "string" && /^\d+$/u.test(raw.trim())) {
-    return `${repo}#${raw.trim()}`;
-  }
-  return null;
-}
 
 function readSilentRevertId(ev: Record<string, unknown>): string {
   const textId = readTrimmed(ev.sha) || readTrimmed(ev.runId) || readTrimmed(ev.prNumber);
@@ -198,9 +186,7 @@ export function createDevExAccumulator() {
   const anonLatency: ExtractedLatencySample[] = [];
   const latencyByPr = new Map<string, PrLatencyState>();
 
-  const allReviewRounds: number[] = [];
-  const roundsByRepo = new Map<string, number[]>();
-  const seenRoundPrs = new Set<string>();
+  const reviewRoundsAcc = createReviewRoundsAccumulator();
 
   const totals = emptyRevertBucket();
   const revertsByRepo = new Map<string, RepoRevertBucket>();
@@ -249,22 +235,6 @@ export function createDevExAccumulator() {
     });
   }
 
-  function recordReviewRoundsSample(ev: Record<string, unknown>): void {
-    const rounds = readNonNegFinite(ev.reviewRounds ?? ev.review_rounds);
-    if (rounds === null) return;
-    const repo = readRepoName(ev);
-    const prKey = readPrKey(ev, repo);
-    if (prKey) {
-      if (seenRoundPrs.has(prKey)) return;
-      seenRoundPrs.add(prKey);
-    }
-    const clean = Math.round(rounds);
-    allReviewRounds.push(clean);
-    const list = roundsByRepo.get(repo) ?? [];
-    list.push(clean);
-    roundsByRepo.set(repo, list);
-  }
-
   function recordPrMerge(ev: Record<string, unknown>): void {
     const repo = readRepoName(ev);
     const win = readMonthWindow(ev.recordedAt ?? ev.mergedAt);
@@ -280,7 +250,8 @@ export function createDevExAccumulator() {
     if (repo !== "unknown") apply(getOrCreateBucket(revertsByRepo, repo));
     if (win) apply(getOrCreateBucket(revertsByWindow, win));
     recordLatencyPhases(ev);
-    recordReviewRoundsSample(ev);
+    reviewRoundsAcc.recordMergedPr(ev);
+    reviewRoundsAcc.recordExplicit(ev);
   }
 
   function recordSilentRevert(ev: Record<string, unknown>): void {
@@ -299,38 +270,10 @@ export function createDevExAccumulator() {
     if (win) getOrCreateBucket(revertsByWindow, win).silentReverts += count;
   }
 
-  function finalizeReviewRounds(percentile: PercentileFn): KpiReviewRounds {
-    const byRepo: KpiRepoReviewRounds[] = [];
-    for (const [repository, samples] of roundsByRepo) {
-      if (repository === "unknown" || samples.length === 0) continue;
-      byRepo.push(
-        Object.freeze({
-          repository,
-          prCount: samples.length,
-          reviewRoundsP50: percentile(samples, 50),
-          reviewRoundsP95: percentile(samples, 95),
-          maxReviewRounds: maxOf(samples),
-        }),
-      );
-    }
-    byRepo.sort(
-      (a, b) =>
-        (b.reviewRoundsP95 ?? -1) - (a.reviewRoundsP95 ?? -1) ||
-        b.prCount - a.prCount ||
-        a.repository.localeCompare(b.repository),
-    );
-    return Object.freeze({
-      prCount: allReviewRounds.length,
-      reviewRoundsP50: percentile(allReviewRounds, 50),
-      reviewRoundsP95: percentile(allReviewRounds, 95),
-      maxReviewRounds: maxOf(allReviewRounds),
-      byRepo: Object.freeze(byRepo),
-    });
-  }
-
   return {
     recordOutcome(ev: Record<string, unknown>): void {
       if (isSilentRevertOutcome(ev)) recordSilentRevert(ev);
+      reviewRoundsAcc.recordOutcomeFallback(ev);
       evalAcc.record(ev);
     },
     recordAuxiliary(ev: Record<string, unknown>): void {
@@ -342,14 +285,14 @@ export function createDevExAccumulator() {
         kind === "release-deployment"
       ) {
         recordLatencyPhases(ev);
-      } else if (kind === "pr-review-rounds") recordReviewRoundsSample(ev);
+      } else if (kind === "pr-review-rounds") reviewRoundsAcc.recordExplicit(ev);
       else if (kind === "silent-revert") recordSilentRevert(ev);
       else if (kind === "eval-baseline") evalAcc.record(ev);
     },
     finalize(percentile: PercentileFn): DevExRollupResult {
       return {
         devexLatency: finalizeDevExLatency(percentile),
-        reviewRounds: finalizeReviewRounds(percentile),
+        reviewRounds: reviewRoundsAcc.finalize(percentile),
         postMergeRevert: finalizeRevertBuckets(totals, revertsByRepo, revertsByWindow),
         evalBaselines: evalAcc.finalize(),
       };

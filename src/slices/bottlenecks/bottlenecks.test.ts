@@ -255,6 +255,7 @@ test("bottlenecks preserves distinct multi-shard deterministic check spans while
         outcome: "success",
         repository: "acme/api",
         runId: 9100,
+        shardId: "shard-1",
         spanId: "aaaa000000000001",
         durationMs: 1_000,
       },
@@ -265,6 +266,7 @@ test("bottlenecks preserves distinct multi-shard deterministic check spans while
         outcome: "success",
         repository: "acme/api",
         runId: 9100,
+        shardId: "shard-2",
         spanId: "aaaa000000000002",
         durationMs: 600_000,
       },
@@ -868,4 +870,90 @@ test("analyzeBottlenecks scores count-based findings monotonically so 5 demotion
   );
   assert.ok(fiveIdx >= 0 && oneIdx >= 0);
   assert.ok(fiveIdx < oneIdx, "5 demotions must rank strictly above 1 demotion");
+});
+
+test("analyzeBottlenecks surfaces harnessProblems from OTel spans (JSON array and arrayValue), lane-outcomes, and count-only records", () => {
+  const startNs = String(BigInt(Date.parse("2026-12-26T10:00:00Z")) * 1_000_000n);
+  const endNs = String(BigInt(Date.parse("2026-12-26T10:00:30Z")) * 1_000_000n);
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-26T12:00:00Z",
+    events: [
+      {
+        resourceSpans: [
+          {
+            resource: {
+              attributes: [{ key: "vcs.repository.name", value: { stringValue: "acme/alpha" } }],
+            },
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    traceId: "10000000000000000000000000000001",
+                    spanId: "1000000000000001",
+                    startTimeUnixNano: startNs,
+                    endTimeUnixNano: endNs,
+                    status: { code: 1 },
+                    attributes: [
+                      { key: "automation.run_id", value: { stringValue: "9301" } },
+                      { key: "automation.lane", value: { stringValue: "code-review" } },
+                      { key: "automation.stage", value: { stringValue: "code-review" } },
+                      { key: "automation.status", value: { stringValue: "pass" } },
+                      { key: "gen_ai.request.model", value: { stringValue: "none" } },
+                      {
+                        key: "automation.harness_problems",
+                        value: { stringValue: '["missing jq in PATH","stale lockfile"]' },
+                      },
+                    ],
+                  },
+                  {
+                    traceId: "10000000000000000000000000000002",
+                    spanId: "1000000000000002",
+                    startTimeUnixNano: startNs,
+                    endTimeUnixNano: endNs,
+                    status: { code: 1 },
+                    attributes: [
+                      { key: "automation.run_id", value: { stringValue: "9302" } },
+                      { key: "automation.lane", value: { stringValue: "work-implementation" } },
+                      { key: "automation.stage", value: { stringValue: "work" } },
+                      { key: "automation.status", value: { stringValue: "pass" } },
+                      {
+                        key: "automation.harness_problems",
+                        value: {
+                          arrayValue: {
+                            values: [{ stringValue: "gh auth expired mid-run" }],
+                          },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/beta",
+        runId: "9303",
+        lane: "pull-request-review",
+        stage: "pr-pipeline",
+        outcome: "success",
+        harnessProblemsCount: 2,
+        recordedAt: "2026-12-26T10:05:00Z",
+      },
+    ],
+  });
+
+  assert.equal(report.harnessProblems?.totalProblems, 5);
+  assert.equal(report.harnessProblems?.affectedRuns, 3);
+  assert.deepEqual(report.harnessProblems?.affectedRepos, ["acme/alpha", "acme/beta"]);
+  const finding = findingById(report, "kpi-harness-problems");
+  assert.equal(finding.severity, "high");
+  assert.match(finding.summary, /5 harness problem\(s\) reported across 3 run\(s\)/u);
+
+  const pretty = renderBottlenecksOutput(report, { pretty: true });
+  assert.match(pretty, /missing jq in PATH; stale lockfile/u);
+  assert.match(pretty, /gh auth expired mid-run/u);
+  assert.match(pretty, /2 reported/u);
 });

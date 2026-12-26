@@ -770,3 +770,199 @@ test("automation-console dashboard --serve binds HTTP instantly while cycle #1 r
     /--perf-budget-ms must be a positive integer/u,
   );
 });
+
+test("bottlenecks CLI unwraps artifact-cache.jsonl envelopes and derives snapshot prCiHoldChurn offline", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-cache-cli-"));
+  try {
+    const cachePath = path.join(dir, "artifact-cache.jsonl");
+    const snapshotPath = path.join(dir, "snapshot.json");
+    const cacheEntries = [
+      {
+        schemaVersion: 1,
+        id: 1001,
+        repository: "acme/api",
+        cachedAtMs: Date.parse("2026-12-26T10:00:00Z"),
+        spanRunIds: ["9001:1"],
+        laneOutcomeRunIds: ["9001:1"],
+        records: [
+          {
+            kind: "lane-outcome",
+            runId: "9001",
+            runAttempt: 1,
+            lane: "run-checks",
+            stage: "checks",
+            spanId: "1111000000000001",
+            outcome: "success",
+            durationMs: 742_000,
+            recordedAt: "2026-12-26T09:50:00Z",
+          },
+          {
+            kind: "lane-outcome",
+            runId: "9001",
+            runAttempt: 1,
+            lane: "run-checks",
+            stage: "checks-repo-code",
+            spanId: "1111000000000002",
+            outcome: "success",
+            durationMs: 742_000,
+            recordedAt: "2026-12-26T09:50:00Z",
+          },
+        ],
+      },
+      {
+        schemaVersion: 1,
+        id: 1002,
+        repository: "acme/api",
+        cachedAtMs: Date.parse("2026-12-26T10:10:00Z"),
+        spanRunIds: ["9002:1"],
+        laneOutcomeRunIds: ["9002:1"],
+        records: [
+          {
+            kind: "lane-outcome",
+            runId: "9002",
+            runAttempt: 1,
+            lane: "pull-request-review",
+            stage: "pr-pipeline",
+            entityKind: "pr",
+            entityId: "42",
+            outcome: "success",
+            harnessProblems: ["stale fixture checksum"],
+            recordedAt: "2026-12-26T10:05:00Z",
+          },
+        ],
+      },
+    ];
+    writeFileSync(cachePath, `${cacheEntries.map((e) => JSON.stringify(e)).join("\n")}\n`);
+    writeFileSync(
+      snapshotPath,
+      JSON.stringify([
+        {
+          owner: "acme",
+          repo: "api",
+          observedAt: "2026-12-26T12:00:00Z",
+          prs: [
+            {
+              number: 42,
+              headSha: SHA,
+              baseRef: "main",
+              state: "OPEN",
+              isDraft: false,
+              mergeable: "MERGEABLE",
+              reviewDecision: "APPROVED",
+              checks: [{ name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" }],
+              reviewThreads: [],
+              priorCommitRollups: ["SUCCESS"],
+            },
+          ],
+        },
+      ]),
+    );
+
+    const res = await runCli(
+      ["bottlenecks", "--telemetry", cachePath, "--snapshot", snapshotPath, "--json"],
+      { observedAt: "2026-12-26T12:00:00Z" },
+    );
+    assert.equal(res.exitCode, 0);
+    const payload = JSON.parse(res.stdout) as {
+      readonly kpiRollup: {
+        readonly perfBudget: { readonly checksCount: number; readonly budgetBreaches: number };
+        readonly reviewRounds: {
+          readonly prCount: number;
+          readonly reviewRoundsP50: number | null;
+        };
+        readonly prCiHoldChurn: {
+          readonly totalPrs: number;
+          readonly ciHoldEvents: number;
+          readonly rechecksAfterHold: number;
+        };
+      };
+      readonly harnessProblems?: { readonly totalProblems: number };
+    };
+    assert.equal(payload.kpiRollup.perfBudget.checksCount, 1);
+    assert.equal(payload.kpiRollup.perfBudget.budgetBreaches, 1);
+    assert.equal(payload.kpiRollup.reviewRounds.prCount, 1);
+    assert.equal(payload.kpiRollup.reviewRounds.reviewRoundsP50, 1);
+    assert.equal(payload.kpiRollup.prCiHoldChurn.totalPrs, 1);
+    assert.equal(payload.kpiRollup.prCiHoldChurn.ciHoldEvents, 1);
+    assert.equal(payload.kpiRollup.prCiHoldChurn.rechecksAfterHold, 1);
+    assert.equal(payload.harnessProblems?.totalProblems, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("bottlenecks CLI merges per-PR snapshot pr-ci-hold fallback for uncovered PRs alongside explicit telemetry holds", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-ci-hold-cli-"));
+  try {
+    const telemetryPath = path.join(dir, "telemetry.jsonl");
+    const snapshotPath = path.join(dir, "snapshot.json");
+    writeFileSync(
+      telemetryPath,
+      `${JSON.stringify({
+        kind: "pr-ci-hold",
+        repository: "acme/api",
+        prNumber: 101,
+        held: true,
+        holdCount: 1,
+        recheckCount: 0,
+        recordedAt: "2026-12-26T11:00:00Z",
+      })}\n`,
+    );
+    writeFileSync(
+      snapshotPath,
+      JSON.stringify([
+        {
+          owner: "acme",
+          repo: "api",
+          observedAt: "2026-12-26T12:00:00Z",
+          prs: [
+            {
+              number: 101,
+              headSha: SHA,
+              baseRef: "main",
+              state: "OPEN",
+              isDraft: false,
+              mergeable: "MERGEABLE",
+              reviewDecision: "APPROVED",
+              checks: [{ name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" }],
+              reviewThreads: [],
+              priorCommitRollups: ["SUCCESS"],
+            },
+            {
+              number: 102,
+              headSha: SHA,
+              baseRef: "main",
+              state: "OPEN",
+              isDraft: false,
+              mergeable: "MERGEABLE",
+              reviewDecision: "APPROVED",
+              checks: [{ name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" }],
+              reviewThreads: [],
+              priorCommitRollups: ["SUCCESS"],
+            },
+          ],
+        },
+      ]),
+    );
+
+    const res = await runCli(
+      ["bottlenecks", "--telemetry", telemetryPath, "--snapshot", snapshotPath, "--json"],
+      { observedAt: "2026-12-26T12:00:00Z" },
+    );
+    assert.equal(res.exitCode, 0);
+    const payload = JSON.parse(res.stdout) as {
+      readonly kpiRollup: {
+        readonly prCiHoldChurn: {
+          readonly totalPrs: number;
+          readonly ciHoldEvents: number;
+          readonly rechecksAfterHold: number;
+        };
+      };
+    };
+    assert.equal(payload.kpiRollup.prCiHoldChurn.totalPrs, 2);
+    assert.equal(payload.kpiRollup.prCiHoldChurn.ciHoldEvents, 2);
+    assert.equal(payload.kpiRollup.prCiHoldChurn.rechecksAfterHold, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

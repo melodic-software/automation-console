@@ -1,3 +1,4 @@
+import { REVIEW_ROUND_LANES } from "../../shared/kpi-devex-review-rounds.ts";
 import { asObj } from "../../shared/telemetry-usage.ts";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
 import { readPrNum } from "./closed-pr-collector.ts";
@@ -5,14 +6,6 @@ import { extractWorkflowStem } from "./telemetry-mappers.ts";
 import { parseIsoMs } from "./telemetry-since.ts";
 
 export { collectPaginatedClosedPrs } from "./closed-pr-collector.ts";
-
-const REVIEW_WORKFLOW_STEMS = new Set([
-  "code-review",
-  "review-pull-request",
-  "on-pull-request-review",
-  "pull-request-review",
-  "pr-review",
-]);
 
 const RELEASE_WORKFLOW_RE = /(?:^|[-_])(?:release|deploy|publish)(?:$|[-_])/iu;
 const UPSTREAM_RELEASE_STEM = "on-claude-code-release";
@@ -118,7 +111,7 @@ function processCompletedWorkflowRun(
     const releaseSignal = parseReleaseRunSignal(run, completedMs);
     if (releaseSignal) releaseRuns.push(releaseSignal);
   }
-  if (REVIEW_WORKFLOW_STEMS.has(stem)) recordRunReviewSignals(run, completedMs, passed, ctx);
+  if (REVIEW_ROUND_LANES.has(stem)) recordRunReviewSignals(run, completedMs, passed, ctx);
 }
 
 function collectReviewSignalsFromRuns(
@@ -135,7 +128,7 @@ function parseArtifactReviewSignal(
   rec: Record<string, unknown>,
 ): { readonly prNum: number; readonly signal: PrReviewSignal } | null {
   if (rec.kind !== "lane-outcome") return null;
-  if (!REVIEW_WORKFLOW_STEMS.has(readTrimmed(rec.lane).toLowerCase())) return null;
+  if (!REVIEW_ROUND_LANES.has(readTrimmed(rec.lane).toLowerCase())) return null;
   if (readTrimmed(rec.entityKind).toLowerCase() !== "pr") return null;
   const prNum = readPrNum(rec.entityId);
   const completedMs = parseIsoMs(rec.recordedAt);
