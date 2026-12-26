@@ -171,8 +171,15 @@ export async function readTelemetrySince(
 export function analyzeOfflineEvents(inputs: OfflineReportInputs) {
   const { events, repoSnapshots, observedAt, perfBudgetMs, githubHost } = inputs;
   const mergedEvents =
-    repoSnapshots.length > 0 && collectCoveredCiHoldKeys(events).size === 0
-      ? [...events, ...buildSnapshotPrCiHoldEvents(repoSnapshots, observedAt)]
+    repoSnapshots.length > 0
+      ? [
+          ...events,
+          ...buildSnapshotPrCiHoldEvents(
+            repoSnapshots,
+            observedAt,
+            collectCoveredCiHoldKeys(events),
+          ),
+        ]
       : events;
   const { mainRedDurationMs, mainRedByRepo, knownRedDurationMs, incompleteRepos } =
     computeMainRedBreakdown(mergedEvents, observedAt);

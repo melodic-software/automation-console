@@ -1,7 +1,6 @@
 import { readNonNegFinite, readRepoName, readTrimmed } from "./kpi-devex-evals.ts";
 import type { KpiRepoReviewRounds, KpiReviewRounds } from "./kpi-devex-types.ts";
 import { maxOf } from "./kpi-types.ts";
-import { readAttemptStr } from "./telemetry-entity.ts";
 import { readCleanId } from "./telemetry-reconciler-merge.ts";
 
 type PercentileFn = (values: readonly number[], p: number) => number | null;
@@ -12,6 +11,16 @@ const REVIEW_ROUND_LANES = new Set([
   "on-pull-request-review",
   "pr-review",
 ]);
+
+interface FallbackReviewSignal {
+  readonly headSha: string;
+  readonly runId: string;
+}
+
+interface FallbackPrReviewBucket {
+  readonly repo: string;
+  readonly signals: FallbackReviewSignal[];
+}
 
 export function readPrKey(ev: Record<string, unknown>, repo: string): string | null {
   const raw = ev.prNumber ?? ev.entityId;
@@ -36,15 +45,40 @@ function isFallbackReviewRoundOutcome(ev: Record<string, unknown>): boolean {
   );
 }
 
+function resolveFallbackIterationKey(
+  signal: FallbackReviewSignal,
+  runIdToSha: ReadonlyMap<string, string>,
+): string | null {
+  const sha = signal.headSha || (signal.runId ? (runIdToSha.get(signal.runId) ?? "") : "");
+  if (sha) return `sha:${sha}`;
+  return signal.runId ? `run:${signal.runId}` : null;
+}
+
+function countDistinctFallbackRounds(
+  signals: readonly FallbackReviewSignal[],
+  runIdToSha: ReadonlyMap<string, string>,
+): number {
+  const keys = new Set<string>();
+  for (const signal of signals) {
+    const key = resolveFallbackIterationKey(signal, runIdToSha);
+    if (key !== null) keys.add(key);
+  }
+  return keys.size;
+}
+
 export function createReviewRoundsAccumulator() {
   const explicitAll: number[] = [];
   const explicitByRepo = new Map<string, number[]>();
   const seenExplicitPrs = new Set<string>();
-  const fallbackRunsByPr = new Map<string, { readonly repo: string; readonly runs: Set<string> }>();
+  const mergedPrKeys = new Set<string>();
+  const fallbackByPr = new Map<string, FallbackPrReviewBucket>();
+  const runIdToSha = new Map<string, string>();
+  let hasMergeOrExplicitEvents = false;
 
   function recordExplicit(ev: Record<string, unknown>): void {
     const rounds = readNonNegFinite(ev.reviewRounds ?? ev.review_rounds);
     if (rounds === null) return;
+    hasMergeOrExplicitEvents = true;
     const repo = readRepoName(ev);
     const prKey = readPrKey(ev, repo);
     if (prKey) {
@@ -58,18 +92,41 @@ export function createReviewRoundsAccumulator() {
     explicitByRepo.set(repo, list);
   }
 
+  function recordMergedPr(ev: Record<string, unknown>): void {
+    hasMergeOrExplicitEvents = true;
+    const prKey = readPrKey(ev, readRepoName(ev));
+    if (prKey) mergedPrKeys.add(prKey);
+  }
+
   function recordOutcomeFallback(ev: Record<string, unknown>): void {
     if (!isFallbackReviewRoundOutcome(ev)) return;
     const repo = readRepoName(ev);
     const prKey = readPrKey(ev, repo);
+    const headSha = (readTrimmed(ev.headSha) || readTrimmed(ev.head_sha)).toLowerCase();
     const runId = readCleanId(ev.runId);
-    if (!prKey || runId === "") return;
-    let bucket = fallbackRunsByPr.get(prKey);
-    if (!bucket) {
-      bucket = { repo, runs: new Set<string>() };
-      fallbackRunsByPr.set(prKey, bucket);
+    if (!prKey || (headSha === "" && runId === "")) return;
+    if (runId !== "" && headSha !== "" && !runIdToSha.has(runId)) {
+      runIdToSha.set(runId, headSha);
     }
-    bucket.runs.add(`${runId}:${readAttemptStr(ev)}`);
+    let bucket = fallbackByPr.get(prKey);
+    if (!bucket) {
+      bucket = { repo, signals: [] };
+      fallbackByPr.set(prKey, bucket);
+    }
+    bucket.signals.push({ headSha, runId });
+  }
+
+  function appendFallbackSamples(all: number[], byRepoSamples: Map<string, number[]>): void {
+    for (const [prKey, entry] of fallbackByPr) {
+      if (seenExplicitPrs.has(prKey)) continue;
+      if (hasMergeOrExplicitEvents && !mergedPrKeys.has(prKey)) continue;
+      const rounds = countDistinctFallbackRounds(entry.signals, runIdToSha);
+      if (rounds <= 0) continue;
+      all.push(rounds);
+      const list = byRepoSamples.get(entry.repo) ?? [];
+      list.push(rounds);
+      byRepoSamples.set(entry.repo, list);
+    }
   }
 
   function finalize(percentile: PercentileFn): KpiReviewRounds {
@@ -78,14 +135,7 @@ export function createReviewRoundsAccumulator() {
     for (const [repo, samples] of explicitByRepo) {
       byRepoSamples.set(repo, [...samples]);
     }
-    for (const [prKey, entry] of fallbackRunsByPr) {
-      if (seenExplicitPrs.has(prKey) || entry.runs.size === 0) continue;
-      const rounds = entry.runs.size;
-      all.push(rounds);
-      const list = byRepoSamples.get(entry.repo) ?? [];
-      list.push(rounds);
-      byRepoSamples.set(entry.repo, list);
-    }
+    appendFallbackSamples(all, byRepoSamples);
     const byRepo: KpiRepoReviewRounds[] = [];
     for (const [repository, samples] of byRepoSamples) {
       if (repository === "unknown" || samples.length === 0) continue;
@@ -114,5 +164,5 @@ export function createReviewRoundsAccumulator() {
     });
   }
 
-  return { recordExplicit, recordOutcomeFallback, finalize };
+  return { recordExplicit, recordMergedPr, recordOutcomeFallback, finalize };
 }

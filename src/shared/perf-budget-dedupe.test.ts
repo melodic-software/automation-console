@@ -94,3 +94,51 @@ test("selectPerfBudgetEvents collapses checks and checks-repo-code run-checks la
     [repoCodeStage, secondAttempt, otherRepoSameRunId, shardA, shardB],
   );
 });
+
+test("selectPerfBudgetEvents deduplicates repo-less events against unambiguous repo-attributed duplicates", () => {
+  const repoLessOutcome = {
+    kind: "lane-outcome",
+    runId: 7701,
+    runAttempt: 1,
+    lane: "run-checks",
+    stage: "checks",
+    spanId: "cccc000000000001",
+    durationMs: 420_000,
+  };
+  const attributedOutcome = {
+    ...repoLessOutcome,
+    repository: "acme/service",
+    stage: "checks-repo-code",
+    spanId: "cccc000000000002",
+  };
+  const repoLessPerfCheck = {
+    kind: "perf-check",
+    runId: 7702,
+    runAttempt: 1,
+    jobName: "unit",
+    durationMs: 360_000,
+  };
+  const attributedPerfCheck = {
+    ...repoLessPerfCheck,
+    repository: "acme/service",
+  };
+
+  assert.deepEqual(
+    selectPerfBudgetEvents([
+      repoLessOutcome,
+      attributedOutcome,
+      repoLessPerfCheck,
+      attributedPerfCheck,
+    ]),
+    [attributedOutcome, attributedPerfCheck],
+  );
+  assert.deepEqual(
+    selectPerfBudgetEvents([
+      attributedOutcome,
+      repoLessOutcome,
+      attributedPerfCheck,
+      repoLessPerfCheck,
+    ]),
+    [attributedOutcome, attributedPerfCheck],
+  );
+});

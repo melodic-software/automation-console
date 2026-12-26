@@ -250,6 +250,7 @@ export function createDevExAccumulator() {
     if (repo !== "unknown") apply(getOrCreateBucket(revertsByRepo, repo));
     if (win) apply(getOrCreateBucket(revertsByWindow, win));
     recordLatencyPhases(ev);
+    reviewRoundsAcc.recordMergedPr(ev);
     reviewRoundsAcc.recordExplicit(ev);
   }
 

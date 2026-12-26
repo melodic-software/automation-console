@@ -890,3 +890,79 @@ test("bottlenecks CLI unwraps artifact-cache.jsonl envelopes and derives snapsho
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("bottlenecks CLI merges per-PR snapshot pr-ci-hold fallback for uncovered PRs alongside explicit telemetry holds", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-ci-hold-cli-"));
+  try {
+    const telemetryPath = path.join(dir, "telemetry.jsonl");
+    const snapshotPath = path.join(dir, "snapshot.json");
+    writeFileSync(
+      telemetryPath,
+      `${JSON.stringify({
+        kind: "pr-ci-hold",
+        repository: "acme/api",
+        prNumber: 101,
+        held: true,
+        holdCount: 1,
+        recheckCount: 0,
+        recordedAt: "2026-12-26T11:00:00Z",
+      })}\n`,
+    );
+    writeFileSync(
+      snapshotPath,
+      JSON.stringify([
+        {
+          owner: "acme",
+          repo: "api",
+          observedAt: "2026-12-26T12:00:00Z",
+          prs: [
+            {
+              number: 101,
+              headSha: SHA,
+              baseRef: "main",
+              state: "OPEN",
+              isDraft: false,
+              mergeable: "MERGEABLE",
+              reviewDecision: "APPROVED",
+              checks: [{ name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" }],
+              reviewThreads: [],
+              priorCommitRollups: ["SUCCESS"],
+            },
+            {
+              number: 102,
+              headSha: SHA,
+              baseRef: "main",
+              state: "OPEN",
+              isDraft: false,
+              mergeable: "MERGEABLE",
+              reviewDecision: "APPROVED",
+              checks: [{ name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" }],
+              reviewThreads: [],
+              priorCommitRollups: ["SUCCESS"],
+            },
+          ],
+        },
+      ]),
+    );
+
+    const res = await runCli(
+      ["bottlenecks", "--telemetry", telemetryPath, "--snapshot", snapshotPath, "--json"],
+      { observedAt: "2026-12-26T12:00:00Z" },
+    );
+    assert.equal(res.exitCode, 0);
+    const payload = JSON.parse(res.stdout) as {
+      readonly kpiRollup: {
+        readonly prCiHoldChurn: {
+          readonly totalPrs: number;
+          readonly ciHoldEvents: number;
+          readonly rechecksAfterHold: number;
+        };
+      };
+    };
+    assert.equal(payload.kpiRollup.prCiHoldChurn.totalPrs, 2);
+    assert.equal(payload.kpiRollup.prCiHoldChurn.ciHoldEvents, 2);
+    assert.equal(payload.kpiRollup.prCiHoldChurn.rechecksAfterHold, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

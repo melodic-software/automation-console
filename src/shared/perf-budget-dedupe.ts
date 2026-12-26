@@ -87,16 +87,35 @@ function buildRunAttemptKey(runId: string, ev: Record<string, unknown>): string 
   return `${runId}:${readRunAttemptKey(ev)}`;
 }
 
-function buildPerfCheckDedupeKey(runId: string, ev: Record<string, unknown>): string {
-  const repo = (readEventRepository(ev) ?? "").toLowerCase();
-  const jobKey = readFirstNormalizedId(ev, ["jobId", "job_id", "jobName", "job", "checkName"]);
+function resolveDedupeRepository(
+  runAttemptKey: string,
+  ev: Record<string, unknown>,
+  repoByRunAttempt: ReadonlyMap<string, string | null>,
+): string {
+  const direct = readEventRepository(ev);
+  if (direct !== null) return direct.toLowerCase();
+  return repoByRunAttempt.get(runAttemptKey) ?? "";
+}
+
+function buildPerfCheckDedupeKey(
+  runId: string,
+  ev: Record<string, unknown>,
+  repoByRunAttempt: ReadonlyMap<string, string | null>,
+): string {
   const runAttemptKey = buildRunAttemptKey(runId, ev);
+  const repo = resolveDedupeRepository(runAttemptKey, ev, repoByRunAttempt);
+  const jobKey = readFirstNormalizedId(ev, ["jobId", "job_id", "jobName", "job", "checkName"]);
   return jobKey ? `${repo}:${runAttemptKey}:${jobKey}` : `${repo}:${runAttemptKey}`;
 }
 
-function buildLaneOutcomeDedupeKey(runId: string, ev: Record<string, unknown>): string {
+function buildLaneOutcomeDedupeKey(
+  runId: string,
+  ev: Record<string, unknown>,
+  repoByRunAttempt: ReadonlyMap<string, string | null>,
+): string {
+  const runAttemptKey = buildRunAttemptKey(runId, ev);
   return JSON.stringify([
-    (readEventRepository(ev) ?? "").toLowerCase(),
+    resolveDedupeRepository(runAttemptKey, ev, repoByRunAttempt),
     runId,
     readRunAttemptKey(ev),
     readLowerToken(ev.lane),
@@ -147,6 +166,27 @@ interface RunCandidateIndex {
   readonly repoWorkflowRunKeys: Set<string>;
   readonly bestPerfCheckIndexByKey: Map<string, number>;
   readonly bestLaneOutcomeIndexByKey: Map<string, number>;
+  readonly repoByRunAttempt: ReadonlyMap<string, string | null>;
+}
+
+function buildUnambiguousRepoByRunAttempt(
+  events: readonly Record<string, unknown>[],
+): Map<string, string | null> {
+  const repoByRunAttempt = new Map<string, string | null>();
+  for (const ev of events) {
+    if (!ev || typeof ev !== "object" || isSkippedOrCancelledEvent(ev)) continue;
+    const kind = typeof ev.kind === "string" ? ev.kind : "";
+    if (!PERF_BUDGET_EVENT_KINDS.has(kind)) continue;
+    const runId = normalizeRunIdKey(ev.runId);
+    const repo = readEventRepository(ev);
+    if (runId === null || repo === null) continue;
+    const key = buildRunAttemptKey(runId, ev);
+    const lowerRepo = repo.toLowerCase();
+    const prev = repoByRunAttempt.get(key);
+    if (prev === undefined) repoByRunAttempt.set(key, lowerRepo);
+    else if (prev !== lowerRepo) repoByRunAttempt.set(key, null);
+  }
+  return repoByRunAttempt;
 }
 
 interface SelectedRunCandidates {
@@ -185,7 +225,7 @@ function indexSingleRunCandidate(
     if (repo !== null) indexed.repoWorkflowRunKeys.add(runAttemptKey);
     recordBestCandidateIndex(
       indexed.bestPerfCheckIndexByKey,
-      buildPerfCheckDedupeKey(runId, ev),
+      buildPerfCheckDedupeKey(runId, ev, indexed.repoByRunAttempt),
       index,
       events,
       ev,
@@ -199,7 +239,7 @@ function indexSingleRunCandidate(
   if (isChecksLaneOutcome(ev)) {
     recordBestCandidateIndex(
       indexed.bestLaneOutcomeIndexByKey,
-      buildLaneOutcomeDedupeKey(runId, ev),
+      buildLaneOutcomeDedupeKey(runId, ev, indexed.repoByRunAttempt),
       index,
       events,
       ev,
@@ -213,6 +253,7 @@ function indexRunCandidates(events: readonly Record<string, unknown>[]): Selecte
     repoWorkflowRunKeys: new Set<string>(),
     bestPerfCheckIndexByKey: new Map<string, number>(),
     bestLaneOutcomeIndexByKey: new Map<string, number>(),
+    repoByRunAttempt: buildUnambiguousRepoByRunAttempt(events),
   };
 
   for (let i = 0; i < events.length; i += 1) {
