@@ -12,7 +12,6 @@ const CONN_BADGES = {
   reconnecting: ["Reconnecting…", "warn"],
   offline: ["Disconnected", "danger"],
 };
-
 let sseHooks = {};
 let activeRepoScope = "";
 let allReposOverride = false;
@@ -25,6 +24,7 @@ let cachedEvents = [];
 let connectionState = "connecting";
 let savedTopbarPill = null;
 let pendingUnread = 0;
+const stream = { paused: false, pausedBuffer: [], pendingBatch: [], rafId: 0, source: null };
 
 function setBusy(el, busy) {
   el?.setAttribute("aria-busy", busy ? "true" : "false");
@@ -169,27 +169,60 @@ function clearUnread() {
   setHidden("events-jump-pill", true);
 }
 
-function appendLiveEvent(ev) {
-  if (!ev || typeof ev !== "object") return;
-  cachedEvents = [ev, ...cachedEvents].slice(0, MAX_EVENTS);
+function syncPauseButton() {
+  const btn = byId("pause-events-btn");
+  if (!(btn instanceof HTMLButtonElement)) return;
+  btn.setAttribute("aria-pressed", String(stream.paused));
+  btn.textContent = stream.paused
+    ? stream.pausedBuffer.length > 0
+      ? `Resume live stream (${stream.pausedBuffer.length})`
+      : "Resume live stream"
+    : "Pause live stream";
+}
+
+function flushEventBatch() {
+  stream.rafId = 0;
+  if (stream.pendingBatch.length === 0) return;
+  const batch = stream.pendingBatch;
+  stream.pendingBatch = [];
   const list = byId("live-events-list");
   if (!list) return;
   if (list.firstElementChild?.tagName === "P") list.replaceChildren();
   const scrolled = list.scrollTop > 16;
-  const card = makeEventCard(ev);
-  list.insertBefore(card, list.firstChild);
+  const prevHeight = scrolled ? list.scrollHeight : 0;
+  const frag = document.createDocumentFragment();
+  for (let i = batch.length - 1; i >= 0; i -= 1) frag.appendChild(makeEventCard(batch[i]));
+  list.insertBefore(frag, list.firstChild);
   while (list.children.length > MAX_EVENTS) list.lastChild?.remove();
   syncEventEmptyMessage();
   if (scrolled) {
-    list.scrollTop += card.offsetHeight + 8;
-    pendingUnread += 1;
+    const delta = list.scrollHeight - prevHeight;
+    if (delta > 0) list.scrollTop += delta;
+    pendingUnread += batch.length;
     const jump = byId("events-jump-pill");
     if (jump instanceof HTMLElement) {
       jump.textContent = `${pendingUnread} new ${pendingUnread === 1 ? "event" : "events"} · Jump to latest`;
       jump.hidden = false;
     }
   }
-  sseHooks.formatTimes?.(card);
+  sseHooks.formatTimes?.(list);
+}
+
+function appendLiveEvent(ev) {
+  if (!ev || typeof ev !== "object") return;
+  if (stream.paused) {
+    stream.pausedBuffer = [ev, ...stream.pausedBuffer].slice(0, MAX_EVENTS);
+    return syncPauseButton();
+  }
+  cachedEvents = [ev, ...cachedEvents].slice(0, MAX_EVENTS);
+  stream.pendingBatch.push(ev);
+  if (!stream.rafId) {
+    const sched =
+      typeof window.requestAnimationFrame === "function"
+        ? window.requestAnimationFrame
+        : (cb) => window.setTimeout(cb, 0);
+    stream.rafId = sched(flushEventBatch);
+  }
 }
 
 function setConnectionState(next) {
@@ -242,6 +275,7 @@ function hydrateLiveView() {
     else box.setAttribute("aria-checked", String(allReposOverride));
   }
   syncAllReposToggleVisibility();
+  syncPauseButton();
   setConnectionState(connectionState);
   renderEventList();
   if (!byId("runs-list")) return;
@@ -262,14 +296,21 @@ export function syncLiveRepoScope(repo) {
   renderRuns(cachedRuns);
 }
 
+function disconnectEventStream() {
+  stream.source?.close();
+  stream.source = null;
+}
+
 function connectEventStream() {
   if (typeof EventSource !== "function") return setConnectionState("offline");
+  disconnectEventStream();
   setBusy(byId("live-events-list"), true);
   const clearBusy = () => {
     window.clearTimeout(replayBusyTimer ?? 0);
     replayBusyTimer = window.setTimeout(() => setBusy(byId("live-events-list"), false), 200);
   };
   const source = new EventSource("/api/events?replay=50");
+  stream.source = source;
   source.addEventListener("open", () => {
     setConnectionState("connected");
     clearBusy();
@@ -295,23 +336,38 @@ function connectEventStream() {
   for (const name of ["message", ...LIFECYCLE_EVENTS]) source.addEventListener(name, onEvent);
 }
 
+function toggleStreamPause() {
+  stream.paused = !stream.paused;
+  if (!stream.paused && stream.pausedBuffer.length > 0) {
+    const queued = stream.pausedBuffer.reverse();
+    stream.pausedBuffer = [];
+    for (const item of queued) appendLiveEvent(item);
+  }
+  syncPauseButton();
+}
+
+function handleLiveClick(ev) {
+  const t = ev.target instanceof Element ? ev.target : null;
+  if (!t) return;
+  if (t.closest("#refresh-runs-btn, #live-refresh-runs")) return void refreshRunsNow();
+  if (t.closest("#pause-events-btn")) return toggleStreamPause();
+  if (t.closest("#clear-events-btn")) {
+    cachedEvents = [];
+    stream.pausedBuffer = [];
+    stream.pendingBatch = [];
+    syncPauseButton();
+    return renderEventList();
+  }
+  if (!t.closest("#events-jump-pill")) return;
+  const list = byId("live-events-list");
+  if (list) list.scrollTop = 0;
+  clearUnread();
+}
+
 export function initLiveSse(hooks = {}) {
   sseHooks = hooks;
   activeRepoScope = hooks.getActiveRepoScope?.() ?? "";
-  document.addEventListener("click", (ev) => {
-    const t = ev.target instanceof Element ? ev.target : null;
-    if (!t) return;
-    if (t.closest("#refresh-runs-btn, #live-refresh-runs")) return void refreshRunsNow();
-    if (t.closest("#clear-events-btn")) {
-      cachedEvents = [];
-      renderEventList();
-      return;
-    }
-    if (!t.closest("#events-jump-pill")) return;
-    const list = byId("live-events-list");
-    if (list) list.scrollTop = 0;
-    clearUnread();
-  });
+  document.addEventListener("click", handleLiveClick);
   document.addEventListener("input", (ev) => {
     if (!(ev.target instanceof HTMLElement) || ev.target.id !== "runs-search") return;
     window.clearTimeout(runsSearchDebounce ?? 0);
@@ -330,6 +386,10 @@ export function initLiveSse(hooks = {}) {
     setConnectionState(connectionState);
   });
   window.addEventListener("ac:fragment-swapped", hydrateLiveView);
+  window.addEventListener("pagehide", disconnectEventStream);
+  window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted && !stream.source) connectEventStream();
+  });
   hydrateLiveView();
   connectEventStream();
 }

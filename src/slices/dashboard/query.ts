@@ -75,7 +75,7 @@ export const HUB_SUB_TABS: Readonly<Record<HubId, readonly SubTabEntry[]>> = Obj
     Object.freeze({ id: "matrix", label: "Fleet & Levers" }),
     Object.freeze({ id: "workflows", label: "Spend & Waste" }),
     Object.freeze({ id: "targets", label: "Delivery & Traces" }),
-    Object.freeze({ id: "worktrees", label: "Worktrees & CCAR" }),
+    Object.freeze({ id: "worktrees", label: "Worktrees & Diagnostics" }),
   ]),
 });
 
@@ -113,6 +113,38 @@ const TAB_CANONICAL_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   repositories: "matrix",
   stream: "live",
 });
+
+const SYSTEM_BREADCRUMB_MAP: Readonly<Record<string, readonly [string, string]>> = Object.freeze({
+  incidents: ["Incidents", "Active incidents"],
+  active: ["Incidents", "Active incidents"],
+  pulls: ["Incidents", "Pull requests"],
+  alerts: ["Incidents", "Alerts"],
+  slow: ["Incidents", "Slow checks"],
+  main: ["Incidents", "Main branch"],
+  matrix: ["Fleet & Levers", "Fleet matrix & levers"],
+  configuration: ["Fleet & Levers", "Configuration"],
+  workflows: ["Spend & Waste", "By workflow"],
+  limits: ["Spend & Waste", "Turn limits"],
+  models: ["Spend & Waste", "By model"],
+  credentials: ["Spend & Waste", "By credential"],
+  targets: ["Delivery & Traces", "Exit targets"],
+  activity: ["Delivery & Traces", "Stage activity"],
+  metrics: ["Delivery & Traces", "KPI scorecard"],
+  devex: ["Delivery & Traces", "DevEx & outer loop"],
+  traces: ["Delivery & Traces", "Correlated traces"],
+  worktrees: ["Worktrees & Diagnostics", "Local worktrees"],
+  collection: ["Worktrees & Diagnostics", "Collection health"],
+  sources: ["Worktrees & Diagnostics", "Data sources"],
+});
+
+export function resolveBreadcrumbLabel(hub: HubId, tab: string, fallback: string): string {
+  if (hub !== "system") return fallback;
+  const pair = ownValue(SYSTEM_BREADCRUMB_MAP, tab || "incidents") ?? [
+    "Incidents",
+    "Active incidents",
+  ];
+  return `System / ${pair[0]} / ${pair[1]}`;
+}
 
 function defaultTabOf(hub: HubId): string {
   return HUB_SUB_TABS[hub][0]?.id ?? "";

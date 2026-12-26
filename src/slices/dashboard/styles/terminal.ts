@@ -44,7 +44,7 @@ export const TERMINAL_CSS = `
     height: min(64dvh, 42rem);
     border-radius: var(--radius-md);
     border: var(--border-w) solid var(--border);
-    background: #0c0c0c;
+    background: var(--bg);
     overflow: hidden;
     padding: var(--space-2);
     display: flex;

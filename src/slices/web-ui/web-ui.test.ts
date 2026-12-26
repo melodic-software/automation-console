@@ -101,9 +101,16 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
     const mainJsRes = await fetch(`${server.url}/app/main.js`);
     assert.equal(mainJsRes.status, 200);
     assert.equal(mainJsRes.headers.get("content-type"), "application/javascript; charset=utf-8");
+    const mainEtag = mainJsRes.headers.get("etag") ?? "";
+    assert.ok(mainEtag.startsWith('"sha256-'));
+    const cachedRes = await fetch(`${server.url}/app/main.js`, {
+      headers: { "If-None-Match": mainEtag },
+    });
+    assert.equal(cachedRes.status, 304);
 
     const fragRes = await fetch(`${server.url}/api/fragment?view=pulls`);
     assert.equal(fragRes.status, 200);
+    assert.match(fragRes.headers.get("server-timing") ?? "", /fragment;dur=/u);
     const fragJson = (await fragRes.json()) as {
       readonly schemaVersion: number;
       readonly hub: string;
@@ -112,7 +119,7 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
     };
     assert.equal(fragJson.schemaVersion, 1);
     assert.equal(fragJson.hub, "system");
-    assert.equal(fragJson.hubLabel, "System");
+    assert.equal(fragJson.hubLabel, "System / Incidents / Pull requests");
     assert.match(fragJson.html, /Pull requests/u);
 
     const reportRes = await fetch(`${server.url}/report`);

@@ -139,6 +139,7 @@ export function renderLiveConsoleSection(
         <h2>Stage transitions</h2>
         <div class="flex-row">
           <button type="button" id="events-jump-pill" class="btn btn-primary btn-sm" hidden>New events</button>
+          <button type="button" id="pause-events-btn" class="btn btn-secondary btn-sm" aria-pressed="false">Pause live stream</button>
           <button type="button" id="clear-events-btn" class="btn btn-ghost btn-sm">Clear</button>
         </div>
       </div>

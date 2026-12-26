@@ -258,7 +258,7 @@ export function renderStackedBarSvg(
     const segW = (seg.value / total) * width;
     const fill = segmentFillForTone(seg.tone, uid);
     rects.push(
-      `<rect x="${cursor.toFixed(1)}" y="0" width="${segW.toFixed(1)}" height="${height}" fill="${fill}"><title>${escapeHtml(`${seg.label}: ${seg.value}`)}</title></rect>`,
+      `<rect x="${cursor.toFixed(1)}" y="0" width="${segW.toFixed(1)}" height="${height}" fill="${fill}" stroke="var(--surface)" stroke-width="1"><title>${escapeHtml(`${seg.label}: ${seg.value}`)}</title></rect>`,
     );
     cursor += segW;
   }

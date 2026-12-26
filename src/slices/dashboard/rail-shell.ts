@@ -167,6 +167,13 @@ export function renderLeftRail(vm: Model, q: Query, extras: RenderExtras): strin
   const completedAt = vm.snapshot.collector?.completedAt ?? "";
   const completedAttr = completedAt ? ` data-completed-at="${esc(completedAt)}"` : "";
 
+  const collectorShortLabel =
+    health.tone === "danger"
+      ? "Collector: Degraded"
+      : health.tone === "warn"
+        ? "Collector: Notice"
+        : "Collector: OK";
+
   return `<div class="rail-backdrop" aria-hidden="true"></div>
   <nav id="topics" class="rail" aria-label="Primary navigation" data-open="false" tabindex="-1">
     <div class="stack-sm">
@@ -181,7 +188,7 @@ export function renderLeftRail(vm: Model, q: Query, extras: RenderExtras): strin
       <button type="button" id="system-status-trigger" class="footer-btn" data-popover-trigger="system-status-popover" data-base-tone="${health.tone}"${completedAttr} aria-expanded="false" aria-controls="system-status-popover" aria-label="${esc(health.label)}">
         <span class="footer-btn-left">
           <span class="footer-icon-slot" aria-hidden="true"><span class="nav-dot ${health.tone}"></span></span>
-          <span>System status</span>
+          <span>${collectorShortLabel}</span>
         </span>
       </button>
       <button type="button" id="rail-theme-toggle" class="footer-btn" data-toggle-theme>

@@ -9,6 +9,8 @@ import { apiJson, errMsg, mk, mkBtn } from "./terminal-workspace-helpers.js";
 
 const PROTECTED_CHECK_RE =
   /\b(?:deploy|release|publish|prod(?:uction)?|terraform|apply|promote|cutover)\b/iu;
+const AI_ADVISORY_CHECK_RE =
+  /\b(?:spec-verify|code-review|security-review|advisory|ai-review|agent-review|llm)\b/iu;
 const JOB_ID_URL_RE = /\/jobs?\/(\d{1,20})/u;
 const RUN_ID_URL_RE = /\/actions\/runs\/(\d{1,20})/u;
 
@@ -79,7 +81,15 @@ function buildPriorityCheckRow(c, ctx) {
   const meta = extractCheckJobMeta(c);
   const row = mk("div", `check-fail-row${rank === 0 ? " is-danger" : ""}`);
   const left = mk("div", "stack-sm");
-  left.append(mk("strong", "", meta.name), mk("span", "meta-chip", status));
+  const isAiAdvisory = AI_ADVISORY_CHECK_RE.test(meta.name);
+  const provBadge = mk(
+    "span",
+    isAiAdvisory ? "badge badge-info" : "badge badge-neutral",
+    isAiAdvisory ? "AI advisory" : "Deterministic",
+  );
+  const chips = mk("div", "flex-row");
+  chips.append(mk("span", "meta-chip", status), provBadge);
+  left.append(mk("strong", "", meta.name), chips);
   row.appendChild(left);
   if (meta.locked) {
     row.appendChild(mk("span", "check-lock-reason", "Locked: protected deploy/release check"));
@@ -107,6 +117,20 @@ function buildPriorityCheckRow(c, ctx) {
     });
     row.appendChild(rerunBtn);
   }
+  return row;
+}
+
+/** @param {any} c */
+function buildPassedCheckRow(c) {
+  const name = String(c.name || c.context || "Check");
+  const isAi = AI_ADVISORY_CHECK_RE.test(name);
+  const row = mk("div", "ac-check-row");
+  const right = mk("div", "flex-row");
+  right.append(
+    mk("span", isAi ? "badge badge-info" : "meta-chip", isAi ? "AI advisory" : checkStatusText(c)),
+  );
+  if (isAi) right.appendChild(mk("span", "meta-chip", checkStatusText(c)));
+  row.append(mk("span", "", name), right);
   return row;
 }
 
@@ -139,14 +163,7 @@ function buildChecksSection(checks, ctx) {
     sum.append(mk("span", "", `Passed & skipped checks (${passing.length})`));
     det.appendChild(sum);
     const list = mk("div", "details-body stack-sm");
-    for (const c of passing.slice(0, 30)) {
-      const row = mk("div", "ac-check-row");
-      row.append(
-        mk("span", "", String(c.name || c.context || "Check")),
-        mk("span", "meta-chip", checkStatusText(c)),
-      );
-      list.appendChild(row);
-    }
+    for (const c of passing.slice(0, 30)) list.appendChild(buildPassedCheckRow(c));
     det.appendChild(list);
     chkSec.appendChild(det);
   }
@@ -269,9 +286,12 @@ export function renderLiveEntityContent(root, entity, opts = {}) {
   const repo = String(entity.repository || root.dataset.itemRepo || "");
 
   root.replaceChildren(buildEntityMetaRow(entity));
+  const delegationHost = mk("div", "stack-sm");
+  root.appendChild(delegationHost);
   const evidencePanel = mk("div", "");
+  const protoHost = mk("div", "stack-sm");
   const galleryHost = mk("div", "stack-sm");
-  evidencePanel.appendChild(galleryHost);
+  evidencePanel.append(protoHost, galleryHost);
   const checks = Array.isArray(entity.checks) ? entity.checks : [];
   if (checks.length > 0) {
     evidencePanel.appendChild(buildChecksSection(checks, { repo, csrf, notify }));
@@ -291,6 +311,16 @@ export function renderLiveEntityContent(root, entity, opts = {}) {
 
   const runIds = collectEntityRunIds(entity, opts.runId || root.dataset.runId || "");
   void hydrateEvidenceGallery(galleryHost, repo, runIds, csrf);
+  void import("./delegation-tree.js")
+    .then((mod) => {
+      if (delegationHost.isConnected) mod.renderDelegationTree(delegationHost, entity, runIds);
+    })
+    .catch(() => void 0);
+  void import("./prototype-preview.js")
+    .then((mod) => {
+      if (protoHost.isConnected) mod.renderPrototypePreview(protoHost, entity, { csrf, notify });
+    })
+    .catch(() => void 0);
   const dock = document.getElementById("entity-decision-dock");
   if (dock instanceof HTMLElement) renderDecisionDock(dock, entity, csrf, notify);
 }

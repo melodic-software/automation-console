@@ -3,14 +3,14 @@ import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { isCollectorInitializing } from "./formatters.ts";
 import { renderIcon, renderIconSprite } from "./icons.ts";
 import { renderInspectorSheet } from "./inspector-sheet.ts";
-import { hidden, type Query, target, url } from "./query.ts";
+import { hidden, type Query, resolveBreadcrumbLabel, target, url } from "./query.ts";
 import { renderLeftRail } from "./rail-shell.ts";
 import { ACCENT_REGISTRY, HUB_REGISTRY } from "./registries.ts";
 import type { HubDefinition, RenderExtras } from "./registry-types.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 
 function renderSegButtons(
-  key: "theme" | "signals" | "density",
+  key: "theme" | "signals" | "density" | "overviewStrip" | "singleKeyShortcuts",
   current: string,
   options: readonly (readonly [string, string])[],
 ): string {
@@ -42,12 +42,23 @@ function renderCustomizePopover(q: Query): string {
     ["spacious", "Spacious"],
   ]);
 
+  const overviewStripBtns = renderSegButtons("overviewStrip", "on", [
+    ["on", "Show"],
+    ["off", "Hide"],
+  ]);
+  const singleKeyBtns = renderSegButtons("singleKeyShortcuts", "on", [
+    ["on", "Enabled"],
+    ["off", "Disabled"],
+  ]);
+
   return `<div id="customize-popover" class="popover" data-popover role="dialog" aria-labelledby="customize-popover-title" hidden>
     <div class="between"><p class="pop-title" id="customize-popover-title">Appearance</p><small>Saved locally</small></div>
     <div class="pop-section"><span class="pop-label">Theme</span><div class="segmented" role="group" aria-label="Theme">${themeBtns}</div></div>
     <div class="pop-section"><span class="pop-label">Accent</span><div class="chip-group" role="group" aria-label="Accent">${accentBtns}</div></div>
     <div class="pop-section"><span class="pop-label">Signals</span><div class="segmented" role="group" aria-label="Status signals">${signalBtns}</div></div>
     <div class="pop-section"><span class="pop-label">Density</span><div class="segmented" role="group" aria-label="Density">${densityBtns}</div></div>
+    <div class="pop-section"><span class="pop-label">Overview strip</span><div class="segmented" role="group" aria-label="Overview strip">${overviewStripBtns}</div></div>
+    <div class="pop-section"><span class="pop-label">Single-key shortcuts</span><div class="segmented" role="group" aria-label="Single-key shortcuts">${singleKeyBtns}</div></div>
   </div>`;
 }
 
@@ -92,7 +103,7 @@ function renderTopBar(
         <span class="brand-text">${esc(vm.title)}</span>
       </a>
       <span class="crumb-sep" aria-hidden="true">/</span>
-      <span id="topbar-hub-label" class="crumb-hub topbar-crumb">${esc(hub.label)}</span>
+      <span id="topbar-hub-label" class="crumb-hub topbar-crumb">${esc(resolveBreadcrumbLabel(q.hub, q.tab, hub.label))}</span>
       <form class="scope-pill" method="get">
         ${hidden(q, ["repo", "page", "open"])}
         <label class="sr-only" for="scope-repo-select">Repository scope</label>
@@ -204,10 +215,21 @@ function renderOverlays(): string {
       </div>
       <div class="shortcuts-list">
         <div class="shortcuts-row"><span>Focus filter or search</span><kbd class="kbd">/</kbd></div>
-        <div class="shortcuts-row"><span>Open command palette</span><kbd class="kbd">⌘K</kbd></div>
+        <div class="shortcuts-row"><span>Open command palette (all 19 System views)</span><kbd class="kbd">Ctrl/⌘K</kbd></div>
         ${hubRows}
+        <div class="shortcuts-row"><span>Deep jump: Fleet &amp; Levers</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">h</kbd></span></div>
+        <div class="shortcuts-row"><span>Deep jump: Pull requests</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">p</kbd></span></div>
+        <div class="shortcuts-row"><span>Deep jump: Delivery &amp; Traces</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">d</kbd></span></div>
+        <div class="shortcuts-row"><span>Deep jump: Collection health</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">x</kbd></span></div>
+        <div class="shortcuts-row"><span>Alias: Inbox / Runs</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">n</kbd> / <kbd class="kbd">g</kbd> <kbd class="kbd">l</kbd></span></div>
         <div class="shortcuts-row"><span>Show keyboard shortcuts</span><kbd class="kbd">?</kbd></div>
         <div class="shortcuts-row"><span>Close dialog, drawer, or popover</span><kbd class="kbd">Esc</kbd></div>
+      </div>
+      <div class="between">
+        <label class="switch-row">
+          <input type="checkbox" id="shortcuts-disable-single-key" class="switch-input" role="switch" data-toggle-single-key>
+          <span>Disable single-key shortcuts (WCAG 2.1.4)</span>
+        </label>
       </div>
     </div>
   </dialog>
@@ -229,6 +251,18 @@ export function renderShellDocument(input: ShellDocumentInput): string {
   const { vm, q, hub, repos, title, mainHtml, extras } = input;
   const initializing = isCollectorInitializing(vm.snapshot.collector);
   const styleHref = extras.stylesheetHref ?? "/styles.css";
+  const preloadLinks = extras.liveConsole
+    ? [
+        "/app/main.js",
+        "/app/overlays.js",
+        "/app/prefs.js",
+        "/app/navigation.js",
+        "/app/shortcuts.js",
+        "/app/command-palette.js",
+      ]
+        .map((href) => `<link rel="modulepreload" href="${href}">`)
+        .join("\n  ")
+    : "";
   const clientScript = extras.liveConsole ? '<script type="module" src="/app.js"></script>' : "";
   const hilEnabled = Boolean(extras.hilEnabled);
   const footerMode = extras.liveConsole
@@ -256,6 +290,7 @@ export function renderShellDocument(input: ShellDocumentInput): string {
   <title>${esc(title)}</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="${esc(styleHref)}">
+  ${preloadLinks}
   ${clientScript}
 </head>
 <body data-scope-repo="${esc(q.repo)}" data-hil-enabled="${hilEnabled ? "true" : "false"}"${initializing ? ' data-initializing="true"' : ""}>

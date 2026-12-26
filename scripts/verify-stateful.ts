@@ -626,12 +626,17 @@ async function walkDesktopViews(
     ["desktop-system-matrix", "/?view=system&tab=matrix&theme=dark", "", "Fleet & Levers"],
     ["desktop-system-workflows", "/?view=system&tab=workflows&theme=dark", "", "Spend & Waste"],
     ["desktop-system-targets", "/?view=system&tab=targets&theme=dark", "", "Delivery & Traces"],
-    ["desktop-system-worktrees", "/?view=system&tab=worktrees&theme=dark", "", "Worktrees & CCAR"],
+    [
+      "desktop-system-worktrees",
+      "/?view=system&tab=worktrees&theme=dark",
+      "",
+      "Worktrees & Diagnostics",
+    ],
   ] as const) {
     await cdp.navigate(`${baseUrl}${query}`);
     const metrics = await measureLayout(cdp);
     if (shot) await cdp.screenshot(path.join(evidenceDir, shot));
-    const tabOk = !expectedTab || metrics.activeTab === expectedTab;
+    const tabOk = !expectedTab || metrics.activeTab.startsWith(expectedTab);
     checks.push({
       name: label,
       ok: metrics.docOverflow === 0 && tabOk,
@@ -640,6 +645,78 @@ async function walkDesktopViews(
         : `overflow=${metrics.docOverflow}`,
     });
   }
+
+  await cdp.navigate(`${baseUrl}/?view=system&tab=traces&theme=dark`);
+  const m2Check = await cdp.evaluate<{
+    readonly tracesTopOk: boolean;
+    readonly tracesPillOk: boolean;
+    readonly cmdkMatchesTraces: boolean;
+    readonly cmdkMatchesConfig: boolean;
+    readonly shortcutsHasDeepChords: boolean;
+    readonly cls: number;
+    readonly cspCount: number;
+  }>(`(async () => {
+    const topTab = (document.querySelector('.tab-btn[aria-current="page"]')?.textContent ?? "").trim();
+    const deliveryNav = document.querySelector('nav[aria-label="Delivery views"]');
+    const activePill = (deliveryNav?.querySelector('.facet-btn[aria-current="true"]')?.textContent ?? "").trim();
+    const cmdBtn = document.getElementById("cmdk-trigger");
+    let cmdkMatchesTraces = false;
+    let cmdkMatchesConfig = false;
+    if (cmdBtn instanceof HTMLElement) {
+      cmdBtn.click();
+      await new Promise((r) => setTimeout(r, 120));
+      const inp = document.getElementById("cmdk-input");
+      if (inp instanceof HTMLInputElement) {
+        inp.value = "otel";
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 140));
+        cmdkMatchesTraces = (document.getElementById("cmdk-results")?.textContent ?? "").includes("Correlated traces");
+        inp.value = "configuration";
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 140));
+        cmdkMatchesConfig = (document.getElementById("cmdk-results")?.textContent ?? "").includes("Configuration");
+      }
+      document.getElementById("cmdk-close")?.click();
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    const shortcutsText = document.getElementById("shortcuts-dialog")?.textContent ?? "";
+    const shortcutsHasDeepChords = shortcutsText.includes("Fleet & Levers") && shortcutsText.includes("Collection health");
+    const cls = Number(window.__acClsTotal ?? 0);
+    const cspCount = Array.isArray(window.__acCspViolations) ? window.__acCspViolations.length : 0;
+    return {
+      tracesTopOk: topTab === "Delivery & Traces",
+      tracesPillOk: activePill === "Correlated traces",
+      cmdkMatchesTraces,
+      cmdkMatchesConfig,
+      shortcutsHasDeepChords,
+      cls,
+      cspCount,
+    };
+  })()`);
+  checks.push({
+    name: "m2-traces-cmdk-shortcuts-cls-csp",
+    ok:
+      m2Check.tracesTopOk &&
+      m2Check.tracesPillOk &&
+      m2Check.cmdkMatchesTraces &&
+      m2Check.cmdkMatchesConfig &&
+      m2Check.shortcutsHasDeepChords &&
+      m2Check.cls <= 0.01 &&
+      m2Check.cspCount === 0,
+    detail: `tracesTop=${m2Check.tracesTopOk} tracesPill=${m2Check.tracesPillOk} cmdkTraces=${m2Check.cmdkMatchesTraces} cmdkConfig=${m2Check.cmdkMatchesConfig} chords=${m2Check.shortcutsHasDeepChords} cls=${m2Check.cls.toFixed(4)} csp=${m2Check.cspCount}`,
+  });
+
+  await cdp.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "forced-colors", value: "active" }],
+  });
+  await cdp.navigate(`${baseUrl}/?view=needs-you&theme=dark`);
+  const forcedMetrics = await measureLayout(cdp);
+  await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+  checks.push({
+    name: "m2-forced-colors",
+    ok: forcedMetrics.docOverflow === 0,
+    detail: `overflow=${forcedMetrics.docOverflow}`,
+  });
 }
 
 async function walkNarrowViews(
@@ -730,6 +807,22 @@ async function runBrowserMatrix(
   try {
     cdp = await connectPageSession(debugPort);
     attachRuntimeWatchers(cdp, runtimeErrors);
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        window.__acClsTotal = 0;
+        window.__acCspViolations = [];
+        try {
+          new PerformanceObserver((list) => {
+            for (const e of list.getEntries()) {
+              if (!e.hadRecentInput) window.__acClsTotal += Number(e.value || 0);
+            }
+          }).observe({ type: "layout-shift", buffered: true });
+        } catch {}
+        window.addEventListener("securitypolicyviolation", (ev) => {
+          window.__acCspViolations.push(String(ev.violatedDirective || "csp"));
+        });
+      })();`,
+    });
 
     cdp.on("Page.screencastFrame", (params) => {
       const data = typeof params.data === "string" ? params.data : "";

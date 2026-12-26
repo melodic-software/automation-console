@@ -49,15 +49,16 @@ const SUB_TAB_SECTIONS: readonly {
       ["activity", "Stage activity"],
       ["metrics", "KPI scorecard"],
       ["devex", "DevEx & outer loop"],
+      ["traces", "Correlated traces"],
     ],
-    render: renderDeliveryContent,
+    render: (vm, q) =>
+      q.tab === "traces" ? renderDiagnosticsContent(vm, q) : renderDeliveryContent(vm, q),
   },
   {
     topTab: "collection",
     ariaLabel: "Diagnostics views",
     entries: [
       ["collection", "Collection health"],
-      ["traces", "Correlated traces"],
       ["worktrees", "Local worktrees"],
       ["sources", "Data sources"],
     ],

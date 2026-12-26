@@ -69,6 +69,66 @@ function collectPullRequestItems() {
   return out;
 }
 
+const SYSTEM_VIEW_INDEX = Object.freeze([
+  ["Incidents", "Active incidents", "incidents", "blast radius broken main blockers"],
+  ["Incidents", "Pull requests", "pulls", "prs open queue checks"],
+  ["Incidents", "Alerts", "alerts", "bottlenecks warnings"],
+  ["Incidents", "Slow checks", "slow", "ci duration p90"],
+  ["Incidents", "Main branch", "main", "default branch red passing"],
+  ["Fleet & Levers", "Fleet matrix & levers", "matrix", "repos repositories concurrency"],
+  ["Fleet & Levers", "Configuration", "configuration", "config automation.json settings"],
+  ["Spend & Waste", "By workflow", "workflows", "cost budget usd spend"],
+  ["Spend & Waste", "Turn limits", "limits", "max turns waste"],
+  ["Spend & Waste", "By model", "models", "claude opus gemini codex cost"],
+  ["Spend & Waste", "By credential", "credentials", "oauth metered budget"],
+  ["Delivery & Traces", "Exit targets", "targets", "dod scorecard delivery"],
+  ["Delivery & Traces", "Stage activity", "activity", "pipeline throughput stages"],
+  ["Delivery & Traces", "KPI scorecard", "metrics", "lead time velocity kpi"],
+  ["Delivery & Traces", "DevEx & outer loop", "devex", "developer experience hooks"],
+  ["Delivery & Traces", "Correlated traces", "traces", "otel logs spans trace"],
+  ["Worktrees & Diagnostics", "Local worktrees", "worktrees", "git branches dirty"],
+  ["Worktrees & Diagnostics", "Collection health", "collection", "etag systemd ccar diagnostics"],
+  ["Worktrees & Diagnostics", "Data sources", "sources", "provenance feeds snapshot"],
+]);
+
+function collectSystemViewItems() {
+  const scopeRepo =
+    new URLSearchParams(window.location.search).get("repo") ||
+    (document.body.dataset.scopeRepo ?? "");
+  return SYSTEM_VIEW_INDEX.map(([section, label, tab, aliases]) => {
+    const params = new URLSearchParams({ view: "system", tab });
+    if (scopeRepo) params.set("repo", scopeRepo);
+    const href = `/?${params.toString()}`;
+    return {
+      group: `System · ${section}`,
+      label,
+      aliases,
+      run: () => paletteHooks.navigateTo?.(href),
+    };
+  });
+}
+
+function appendHighlightedText(container, text, query) {
+  if (!query) {
+    container.textContent = text;
+    return;
+  }
+  const lower = text.toLowerCase();
+  const idx = lower.indexOf(query);
+  if (idx < 0) {
+    container.textContent = text;
+    return;
+  }
+  if (idx > 0) container.appendChild(document.createTextNode(text.slice(0, idx)));
+  const mark = document.createElement("mark");
+  mark.className = "cmd-mark";
+  mark.textContent = text.slice(idx, idx + query.length);
+  container.appendChild(mark);
+  if (idx + query.length < text.length) {
+    container.appendChild(document.createTextNode(text.slice(idx + query.length)));
+  }
+}
+
 function collectItems() {
   const items = [];
   for (const link of document.querySelectorAll("#topics a[href]")) {
@@ -78,10 +138,10 @@ function collectItems() {
       link.textContent?.trim();
     const href = link.getAttribute("href");
     if (label && href) {
-      items.push({ group: "Hubs", label, run: () => paletteHooks.navigateTo?.(href) });
+      items.push({ group: "Hubs", label, aliases: "", run: () => paletteHooks.navigateTo?.(href) });
     }
   }
-  items.push(...collectRepoScopeItems(), ...collectPullRequestItems());
+  items.push(...collectSystemViewItems(), ...collectRepoScopeItems(), ...collectPullRequestItems());
   items.push(
     {
       group: "Actions",
@@ -137,16 +197,52 @@ function renderList(query) {
   const q = query.trim().toLowerCase();
   const all = collectItems();
   visibleItems = q
-    ? all.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(q))
-    : all.slice(0, 20);
+    ? all.filter((item) =>
+        `${item.group} ${item.label} ${item.aliases ?? ""}`.toLowerCase().includes(q),
+      )
+    : all.slice(0, 28);
   activeIndex = Math.min(activeIndex, Math.max(0, visibleItems.length - 1));
   list.replaceChildren();
 
   if (visibleItems.length === 0) {
+    const box = document.createElement("div");
+    box.className = "cmd-empty-box";
     const empty = document.createElement("p");
     empty.className = "note";
-    empty.textContent = "No matching commands or destinations.";
-    list.appendChild(empty);
+    empty.textContent = `No matches for "${query.trim()}".`;
+    const actions = document.createElement("div");
+    actions.className = "flex-row";
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "btn btn-secondary btn-sm";
+    clearBtn.textContent = "Clear search";
+    clearBtn.addEventListener("click", () => {
+      const inp = byId("cmdk-input");
+      if (inp instanceof HTMLInputElement) {
+        inp.value = "";
+        inp.focus();
+      }
+      renderList("");
+    });
+    const sysBtn = document.createElement("button");
+    sysBtn.type = "button";
+    sysBtn.className = "btn btn-ghost btn-sm";
+    sysBtn.textContent = "Browse System";
+    sysBtn.addEventListener("click", () => {
+      closePalette();
+      paletteHooks.navigateTo?.("/?view=system");
+    });
+    const runBtn = document.createElement("button");
+    runBtn.type = "button";
+    runBtn.className = "btn btn-ghost btn-sm";
+    runBtn.textContent = "+ Run task";
+    runBtn.addEventListener("click", () => {
+      closePalette();
+      document.getElementById("topbar-run-task-btn")?.click();
+    });
+    actions.append(clearBtn, sysBtn, runBtn);
+    box.append(empty, actions);
+    list.appendChild(box);
     syncActiveOption();
     return;
   }
@@ -157,6 +253,7 @@ function renderList(query) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = `cmdk-opt-${i}`;
+    btn.tabIndex = -1;
     btn.className =
       i === activeIndex ? "cmd-row cmdk-item is-active selected" : "cmd-row cmdk-item";
     btn.setAttribute("role", "option");
@@ -164,7 +261,7 @@ function renderList(query) {
 
     const lbl = document.createElement("span");
     lbl.className = "cmd-row-title";
-    lbl.textContent = item.label;
+    appendHighlightedText(lbl, item.label, q);
 
     const grp = document.createElement("span");
     grp.className = "cmd-category";
@@ -227,6 +324,7 @@ function flushPendingSearch(input) {
 }
 
 function handlePaletteKeydown(ev, input) {
+  if (ev.isComposing || ev.keyCode === 229) return;
   if (ev.key === "ArrowDown") {
     ev.preventDefault();
     return moveSelection(1);
@@ -234,6 +332,16 @@ function handlePaletteKeydown(ev, input) {
   if (ev.key === "ArrowUp") {
     ev.preventDefault();
     return moveSelection(-1);
+  }
+  if (ev.key === "Home" && visibleItems.length > 0) {
+    ev.preventDefault();
+    activeIndex = 0;
+    return syncActiveOption();
+  }
+  if (ev.key === "End" && visibleItems.length > 0) {
+    ev.preventDefault();
+    activeIndex = visibleItems.length - 1;
+    return syncActiveOption();
   }
   if (ev.key !== "Enter") return;
   flushPendingSearch(input);
@@ -269,6 +377,7 @@ export function initCommandPalette(hooks = {}) {
     prIndexLoaded = false;
   });
   document.addEventListener("keydown", (ev) => {
+    if (ev.isComposing || ev.keyCode === 229) return;
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
       ev.preventDefault();
       if (isOverlayOpen("cmdk")) closePalette();

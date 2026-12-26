@@ -132,9 +132,9 @@ export function createRequestResponder(input: {
     body,
     extraHeaders = {},
   ) => {
-    const isNoContent = statusCode === 204;
+    const isNoBody = statusCode === 204 || statusCode === 304;
     const headers: Record<string, string> = {
-      ...(isNoContent
+      ...(isNoBody
         ? {}
         : {
             "content-type": contentType,
@@ -147,7 +147,7 @@ export function createRequestResponder(input: {
       ...extraHeaders,
     };
     input.res.writeHead(statusCode, headers);
-    input.res.end(isHead || isNoContent ? undefined : body);
+    input.res.end(isHead || isNoBody ? undefined : body);
   };
 
   const sendJson: RequestResponder["sendJson"] = (statusCode, payload, extraHeaders) => {

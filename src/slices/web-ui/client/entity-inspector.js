@@ -1,3 +1,4 @@
+import { collectWorkflowInputs, populateExtraWorkflowInputs } from "./entity-decision-dock.js";
 import {
   ensureEntitySession,
   getRepoInventory,
@@ -7,6 +8,7 @@ import {
   showEntityToast,
 } from "./entity-issue-modals.js";
 import { renderLiveEntityContent, syncInspectorLabelStrip } from "./entity-sections.js";
+import { hasModalOverlay } from "./overlays.js";
 import { apiJson, errMsg, mk, mkBtn, mkSel } from "./terminal-workspace-helpers.js";
 
 /** @type {Map<string, Set<string>>} */
@@ -47,12 +49,16 @@ async function hydrateLiveEntity(root) {
   const num = Number(root.dataset.itemNumber || "0");
   const kind = root.dataset.itemKind === "issue" ? "issue" : "pr";
   if (!repo || !Number.isInteger(num) || num <= 0) return;
-  root.replaceChildren(mk("p", "muted", "Loading live GitHub details and activity…"));
+  root.setAttribute("aria-busy", "true");
+  const skel = mk("div", "skeleton-stack");
+  skel.append(mk("div", "skeleton-line"), mk("div", "skeleton-line"));
+  root.replaceChildren(skel);
   try {
     const [{ entity, names }, session] = await Promise.all([
       fetchEntity(repo, kind, num),
       ensureEntitySession().catch(() => ({ csrf: "" })),
     ]);
+    root.setAttribute("aria-busy", "false");
     if (entity) {
       hydratedEntityLabels.set(entityCacheKey(repo, kind, num), names);
       if (root.isConnected) {
@@ -64,8 +70,12 @@ async function hydrateLiveEntity(root) {
       }
     }
   } catch (e) {
+    root.setAttribute("aria-busy", "false");
     if (root.isConnected) {
-      root.replaceChildren(mk("p", "muted", `Live details unavailable: ${errMsg(e)}`));
+      const wrap = mk("div", "stack-sm");
+      const retry = mkBtn("Retry", "btn btn-secondary btn-sm", () => void hydrateLiveEntity(root));
+      wrap.append(mk("p", "ac-term-error", `Live details unavailable: ${errMsg(e)}`), retry);
+      root.replaceChildren(wrap);
     }
   }
 }
@@ -157,85 +167,6 @@ async function toggleLabelPicker(trigger) {
   } catch (e) {
     if (panel.isConnected) panel.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
   }
-}
-
-/** @param {any} inp @param {string} name @param {boolean} required @param {string} type */
-function buildWorkflowInputControl(inp, name, required, type) {
-  const defVal =
-    typeof inp.defaultValue === "string"
-      ? inp.defaultValue
-      : typeof inp.default === "string"
-        ? inp.default
-        : "";
-  if (Array.isArray(inp.options) && inp.options.length > 0) {
-    const mapped = inp.options.map((/** @type {unknown} */ o) => [String(o), String(o)]);
-    const sel = mkSel(required ? mapped : [["", "(default)"], ...mapped]);
-    if (defVal) sel.value = defVal;
-    return sel;
-  }
-  if (type === "boolean") {
-    return Object.assign(mk("input"), { type: "checkbox", checked: defVal === "true" });
-  }
-  if (name === "task_instructions") {
-    return Object.assign(mk("textarea", "field-input ad-hoc-prompt"), {
-      required,
-      value: defVal,
-      maxLength: 8000,
-      placeholder: inp.description || name,
-    });
-  }
-  return Object.assign(mk("input", "field-input"), {
-    required,
-    value: defVal,
-    placeholder: inp.description || `${name} (${required ? "required" : "optional"})`,
-  });
-}
-
-/** @param {any} wf @param {string} entityKey @param {number} num @param {HTMLElement} wrap @param {Map<string, { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; required: boolean; type: string }>} extraInputs */
-function populateExtraWorkflowInputs(wf, entityKey, num, wrap, extraInputs) {
-  wrap.replaceChildren();
-  extraInputs.clear();
-  const declared = Array.isArray(wf?.inputs) ? wf.inputs : [];
-  const ordered = [...declared].sort(
-    (a, b) => Number(Boolean(b?.required)) - Number(Boolean(a?.required)),
-  );
-  for (const inp of ordered) {
-    const name = String(inp?.name ?? "");
-    if (!name || (num > 0 && name === entityKey)) continue;
-    const required = Boolean(inp?.required);
-    const type = String(inp?.type ?? "string").toLowerCase();
-    const row = mk("label", "stack-sm");
-    row.appendChild(mk("span", "muted", required ? `${name} *` : `${name} (optional)`));
-    const field = buildWorkflowInputControl(inp, name, required, type);
-    extraInputs.set(name, { el: field, required, type });
-    row.appendChild(field);
-    wrap.appendChild(row);
-  }
-}
-
-/** @param {any} chosenWf @param {string} entityKey @param {number} num @param {Map<string, { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; required: boolean; type: string }>} extraInputs */
-function collectWorkflowInputs(chosenWf, entityKey, num, extraInputs) {
-  const declared = new Set(
-    (Array.isArray(chosenWf?.inputs) ? chosenWf.inputs : []).map((/** @type {any} */ i) =>
-      String(i?.name ?? ""),
-    ),
-  );
-  /** @type {Record<string, string>} */
-  const inputs = {};
-  if (num > 0 && declared.has(entityKey)) inputs[entityKey] = String(num);
-  for (const [k, meta] of extraInputs) {
-    if (meta.type === "boolean" && meta.el instanceof HTMLInputElement) {
-      inputs[k] = String(meta.el.checked);
-      continue;
-    }
-    const val = meta.el.value.trim();
-    if (!val) {
-      if (meta.required) return { ok: false, missing: k };
-      continue;
-    }
-    inputs[k] = val;
-  }
-  return { ok: true, inputs };
 }
 
 /** @param {HTMLElement} trigger */
@@ -390,7 +321,14 @@ export function initEntityInspector(hooks = {}) {
   hydrateCurrentSheet();
   window.addEventListener("ac:fragment-swapped", hydrateCurrentSheet);
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") clearFocusExpanded();
+    if (
+      ev.key === "Escape" &&
+      !ev.defaultPrevented &&
+      !document.querySelector("dialog[open]") &&
+      !hasModalOverlay()
+    ) {
+      clearFocusExpanded();
+    }
   });
   document.addEventListener("click", (ev) => {
     if (ev.target instanceof Element) handleInspectorClick(ev, ev.target);

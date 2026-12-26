@@ -9,6 +9,7 @@ import {
   renderSortOptions,
 } from "./hub-list.ts";
 import { renderIcon } from "./icons.ts";
+import { countActiveIncidents } from "./incidents-model.ts";
 import {
   buildNeedsYouProjection,
   type NeedsYouItem,
@@ -277,6 +278,43 @@ function renderColdStartState(vm: Model, q: Query): string {
     ${renderVerificationSummaryDisclosure(vm, q)}`;
 }
 
+function renderFleetOverviewStrip(vm: Model, q: Query): string {
+  const repos = vm.snapshot.status.repositories;
+  const redCount = vm.snapshot.mainRedByRepo.filter((r) => r.currentlyRed).length;
+  const passingCount = Math.max(0, repos.length - redCount);
+  const incidents = countActiveIncidents(vm, q.repo);
+  const score = vm.dodScorecard;
+  const spend = vm.spendBreakdown;
+  return `<details id="fleet-overview-strip" class="calm-details overview-strip">
+    <summary>
+      <span>Fleet overview strip</span>
+      <span class="muted tnum">${passingCount}/${repos.length} main passing · ${incidents} incidents · ${score.passedCount}/${score.totalCount} targets · ${esc(formatCompactUsd(spend.totalCostUsd))}</span>
+    </summary>
+    <div class="details-body overview-strip-grid">
+      <a class="metric-card" href="${target(q, "system", { tab: "main" })}">
+        <span class="metric-label">Main branches</span>
+        <strong class="metric-value ${redCount > 0 ? "danger" : "ok"}">${passingCount} / ${repos.length}</strong>
+        <span class="metric-sub">${redCount > 0 ? `${redCount} currently failing` : "All default branches green"}</span>
+      </a>
+      <a class="metric-card" href="${target(q, "system", { tab: "incidents" })}">
+        <span class="metric-label">Active incidents</span>
+        <strong class="metric-value ${incidents > 0 ? "danger" : "ok"}">${incidents}</strong>
+        <span class="metric-sub">Open blast-radius queue</span>
+      </a>
+      <a class="metric-card" href="${target(q, "system", { tab: "targets" })}">
+        <span class="metric-label">Delivery &amp; traces</span>
+        <strong class="metric-value">${score.passedCount} / ${score.totalCount}</strong>
+        <span class="metric-sub">Exit targets · View traces</span>
+      </a>
+      <a class="metric-card" href="${target(q, "system", { tab: "workflows" })}">
+        <span class="metric-label">AI spend (window)</span>
+        <strong class="metric-value">${esc(formatCompactUsd(spend.totalCostUsd))}</strong>
+        <span class="metric-sub">${esc(formatCompactUsd(spend.meteredCostUsd ?? spend.totalCostUsd))} metered</span>
+      </a>
+    </div>
+  </details>`;
+}
+
 export function renderNeedsYouView(vm: Model, q: Query): string {
   if (vm.snapshot.status.repositories.length === 0) {
     return renderColdStartState(vm, q);
@@ -325,6 +363,7 @@ export function renderNeedsYouView(vm: Model, q: Query): string {
         </div>
       </div>
     </div>
+    ${renderFleetOverviewStrip(vm, q)}
     ${renderSummaryCards(q, proj, facet)}
     ${renderToolbar(q, proj, facet)}
     ${listHtml}

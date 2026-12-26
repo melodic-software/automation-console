@@ -1,3 +1,5 @@
+export { renderDecisionDock } from "./entity-decision-dock.js";
+
 import { apiJson, errMsg, mk, mkBtn } from "./terminal-workspace-helpers.js";
 
 const VIDEO_EXT_RE = /\.(?:mp4|webm)$/iu;
@@ -5,7 +7,6 @@ const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp)$/iu;
 const DOC_EXT_RE = /\.(?:md|json|txt|log)$/iu;
 const RUN_URL_RE = /\/actions\/runs\/(\d{1,20})/u;
 const SAFE_LINK_RE = /^https?:\/\//iu;
-const UNDO_WINDOW_MS = 5000;
 
 /** @param {string} line @param {HTMLElement} target */
 function appendInlineMarkdown(line, target) {
@@ -98,14 +99,11 @@ export function renderSafeMarkdown(text) {
 
 /** @param {any} entity @param {string} fallbackRunId */
 export function collectEntityRunIds(entity, fallbackRunId) {
-  /** @type {Set<string>} */
   const ids = new Set();
-  if (/^\d{1,20}$/u.test(String(fallbackRunId || "").trim())) {
-    ids.add(String(fallbackRunId).trim());
-  }
+  const fb = String(fallbackRunId || "").trim();
+  if (/^\d{1,20}$/u.test(fb)) ids.add(fb);
   for (const c of Array.isArray(entity?.checks) ? entity.checks : []) {
-    const url = String(c?.detailsUrl || c?.targetUrl || c?.html_url || "");
-    const m = RUN_URL_RE.exec(url);
+    const m = RUN_URL_RE.exec(String(c?.detailsUrl || c?.targetUrl || c?.html_url || ""));
     if (m?.[1]) ids.add(m[1]);
   }
   return Array.from(ids).slice(0, 4);
@@ -176,27 +174,51 @@ async function fetchUnexpiredArtifacts(repo, runId, csrf) {
         csrf,
       )
     );
-    return (Array.isArray(res?.artifacts) ? res.artifacts : [])
+    const items = (Array.isArray(res?.artifacts) ? res.artifacts : [])
       .filter((art) => !art?.expired)
       .map((art) => ({ runId, art }));
-  } catch {
-    return [];
+    return { ok: true, items, error: "" };
+  } catch (err) {
+    return { ok: false, items: [], error: errMsg(err) };
   }
 }
 
 /** @param {HTMLElement} host @param {string} repo @param {readonly string[]} runIds @param {string} csrf */
 export async function hydrateEvidenceGallery(host, repo, runIds, csrf) {
   if (!repo || runIds.length === 0) {
+    host.setAttribute("aria-busy", "false");
     host.replaceChildren(
       mk("p", "muted", "No workflow run media artifacts linked to this item yet."),
     );
     return;
   }
-  host.replaceChildren(mk("p", "muted", "Loading run evidence artifacts…"));
-  const found = (
-    await Promise.all(runIds.map((id) => fetchUnexpiredArtifacts(repo, id, csrf)))
-  ).flat();
+  host.setAttribute("aria-busy", "true");
+  const skel = mk("div", "skeleton-stack");
+  skel.append(mk("div", "skeleton-line"), mk("div", "skeleton-line"));
+  host.replaceChildren(skel);
+  const results = await Promise.all(runIds.map((id) => fetchUnexpiredArtifacts(repo, id, csrf)));
   if (!host.isConnected) return;
+  host.setAttribute("aria-busy", "false");
+  const failed = results.filter((r) => !r.ok);
+  const found = results.flatMap((r) => r.items);
+  if (found.length === 0 && failed.length > 0) {
+    const errWrap = mk("div", "stack-sm");
+    const retryBtn = mkBtn(
+      "Retry",
+      "btn btn-secondary btn-sm",
+      () => void hydrateEvidenceGallery(host, repo, runIds, csrf),
+    );
+    errWrap.append(
+      mk(
+        "p",
+        "ac-term-error",
+        `Could not load run artifacts: ${failed[0]?.error || "request failed"}`,
+      ),
+      retryBtn,
+    );
+    host.replaceChildren(errWrap);
+    return;
+  }
   if (found.length === 0) {
     host.replaceChildren(
       mk("p", "muted", "No unexpired video, screenshot, or report artifacts found."),
@@ -204,9 +226,8 @@ export async function hydrateEvidenceGallery(host, repo, runIds, csrf) {
     return;
   }
   const grid = mk("div", "evidence-media-grid");
-  for (const { runId, art } of found.slice(0, 8)) {
+  for (const { runId, art } of found.slice(0, 8))
     grid.appendChild(buildMediaArtifactCard(repo, runId, art, csrf));
-  }
   host.replaceChildren(grid);
 }
 
@@ -256,129 +277,4 @@ export function buildDiffFilesPanel(diffFiles) {
   wrap.appendChild(summary);
   for (const f of diffFiles.slice(0, 40)) wrap.appendChild(buildDiffFileDetails(f));
   return wrap;
-}
-
-/**
- * @param {HTMLElement} dock
- * @param {any} entity
- * @param {string} csrf
- * @param {(msg: string, tone: string, opts?: any) => void} notify
- */
-export function renderDecisionDock(dock, entity, csrf, notify) {
-  const cp = entity?.handoffCheckpoint;
-  const hasHumanGate =
-    Boolean(cp) ||
-    entity?.workStatus === "needs-human" ||
-    (Array.isArray(entity?.labels) &&
-      entity.labels.some((/** @type {any} */ l) => l?.role === "human-gate"));
-  const hilEnabled = document.body.dataset.hilEnabled === "true";
-  if (!hasHumanGate || !hilEnabled || !entity?.repository || !entity?.number) {
-    dock.hidden = true;
-    dock.replaceChildren();
-    return;
-  }
-  const targetKind = entity.kind === "issue" ? "issue" : "pull_request";
-  const repo = String(entity.repository);
-  const num = Number(entity.number);
-  const checkpointId = typeof cp?.checkpointId === "string" ? cp.checkpointId : undefined;
-
-  /** @param {string} decision @param {string} [comment] */
-  const sendDecision = async (decision, comment) => {
-    try {
-      await apiJson(
-        "/api/hil/async-resume",
-        "POST",
-        {
-          repository: repo,
-          targetKind,
-          targetNumber: num,
-          decision,
-          ...(checkpointId ? { checkpointId } : {}),
-          ...(comment ? { comment } : {}),
-        },
-        csrf,
-      );
-      notify(`Submitted "${decision}" decision on ${repo}#${num}.`, "ok");
-    } catch (err) {
-      notify(`Decision failed: ${errMsg(err)}`, "danger");
-    }
-  };
-
-  dock.hidden = false;
-  const head = mk("div", "decision-dock-head");
-  const cpLabel = cp?.phase
-    ? `Checkpoint: ${cp.phase}${cp.requestedAction ? ` · ${cp.requestedAction}` : ""}`
-    : "Human decision checkpoint";
-  head.append(mk("strong", "", cpLabel), mk("span", "mono muted", `${repo}#${num}`));
-
-  const noteWrap = mk("div", "stack-sm");
-  noteWrap.hidden = true;
-  const noteInput = Object.assign(mk("textarea", "field-input decision-note-area"), {
-    maxLength: 2000,
-    placeholder: "Add revision guidance for the agent…",
-  });
-  const sendReviseBtn = mkBtn("Submit revision", "btn btn-primary btn-sm", () => {
-    const note = noteInput.value.trim();
-    if (!note) {
-      notify("Enter a revision note before submitting.", "warn");
-      return;
-    }
-    sendReviseBtn.disabled = true;
-    void sendDecision("revise", note).finally(() => {
-      sendReviseBtn.disabled = false;
-      noteWrap.hidden = true;
-      noteInput.value = "";
-    });
-  });
-  noteWrap.append(noteInput, sendReviseBtn);
-
-  const actions = mk("div", "decision-dock-actions");
-  const approveBtn = mkBtn("Approve", "btn btn-primary btn-sm", () => {
-    approveBtn.disabled = true;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      void sendDecision("approve").finally(() => {
-        approveBtn.disabled = false;
-      });
-    }, UNDO_WINDOW_MS);
-    notify(`Approving ${repo}#${num} in 5s…`, "ok", {
-      durationMs: UNDO_WINDOW_MS + 500,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          cancelled = true;
-          window.clearTimeout(timer);
-          approveBtn.disabled = false;
-          notify("Approval cancelled.", "info");
-        },
-      },
-    });
-  });
-
-  const reviseBtn = mkBtn("Revise…", "btn btn-secondary btn-sm", () => {
-    noteWrap.hidden = !noteWrap.hidden;
-    if (!noteWrap.hidden) noteInput.focus();
-  });
-
-  const overflow = mk("details", "decision-overflow");
-  const overflowSum = mk("summary", "btn btn-ghost btn-sm", "More ▾");
-  const overflowMenu = mk("div", "decision-overflow-menu");
-  const extraDecisions = /** @type {const} */ ([
-    ["continue", "Continue"],
-    ["defer", "Defer"],
-    ["reject", "Reject"],
-  ]);
-  for (const [dec, label] of extraDecisions) {
-    overflowMenu.appendChild(
-      mkBtn(label, "btn btn-ghost btn-sm", () => {
-        overflow.open = false;
-        void sendDecision(dec);
-      }),
-    );
-  }
-  overflow.append(overflowSum, overflowMenu);
-
-  actions.append(approveBtn, reviseBtn, overflow);
-  dock.replaceChildren(head, actions, noteWrap);
 }
