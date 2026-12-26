@@ -211,6 +211,43 @@ export async function fetchGitHubPreviewSourceViaGh(
   }
 }
 
+function mergePreviewDeployments(
+  primary: readonly GitHubPreviewDeployment[],
+  secondary: readonly GitHubPreviewDeployment[],
+): readonly GitHubPreviewDeployment[] {
+  if (secondary.length === 0) return primary;
+  if (primary.length === 0) return secondary;
+  const seen = new Set(primary.map((item) => `${item.provider}:${item.url}`));
+  const merged = [...primary];
+  for (const item of secondary) {
+    const key = `${item.provider}:${item.url}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(item);
+    }
+  }
+  return Object.freeze(merged);
+}
+
+function mergeFallbackPreviewUrls(
+  primary: GitHubPreviewUrls | undefined,
+  secondary: GitHubPreviewUrls | undefined,
+): GitHubPreviewUrls | undefined {
+  if (!primary) return secondary;
+  if (!secondary) return primary;
+  const hosted = primary.hosted ?? secondary.hosted;
+  const hostedTrusted = primary.hosted ? primary.hostedTrusted : secondary.hostedTrusted;
+  const tunnel = primary.tunnel ?? secondary.tunnel;
+  const tunnelTrusted = primary.tunnel ? primary.tunnelTrusted : secondary.tunnelTrusted;
+  const local = primary.local ?? secondary.local;
+  const localTrusted = primary.local ? primary.localTrusted : secondary.localTrusted;
+  return Object.freeze({
+    ...(hosted ? { hosted, hostedTrusted } : {}),
+    ...(tunnel ? { tunnel, tunnelTrusted } : {}),
+    ...(local ? { local, localTrusted } : {}),
+  });
+}
+
 export function extractEntityOptionals(
   raw: Record<string, unknown>,
   activity: readonly EntityActivityItem[],
@@ -221,9 +258,18 @@ export function extractEntityOptionals(
     isPlainObject(raw.author) && typeof raw.author.login === "string"
       ? raw.author.login
       : undefined;
-  const source = previewSource ?? raw;
-  const previews = parsePreviewMarkersFromRawEntity(source, activity);
-  const previewUrls = extractFallbackPreviewUrls(source, activity);
+  const previews = previewSource
+    ? mergePreviewDeployments(
+        parsePreviewMarkersFromRawEntity(previewSource, activity),
+        parsePreviewMarkersFromRawEntity(raw, activity),
+      )
+    : parsePreviewMarkersFromRawEntity(raw, activity);
+  const previewUrls = previewSource
+    ? mergeFallbackPreviewUrls(
+        extractFallbackPreviewUrls(previewSource, activity),
+        extractFallbackPreviewUrls(raw, activity),
+      )
+    : extractFallbackPreviewUrls(raw, activity);
   return {
     ...(author ? { author } : {}),
     ...(typeof raw.createdAt === "string" ? { createdAt: raw.createdAt } : {}),

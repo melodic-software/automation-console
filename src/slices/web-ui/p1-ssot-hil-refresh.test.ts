@@ -318,6 +318,64 @@ test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs a
   });
   assert.equal(badge.textContent, "Access-gated");
   assert.equal(badge.className, "badge badge-info");
+
+  const outsideGraphqlWindow = await fetchGitHubEntityViaGh(
+    "pull_request",
+    "acme/demo",
+    302,
+    async (_, args) => {
+      if (args[0] === "api" && args[1] === "graphql") {
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: {
+                pullRequest: {
+                  body: "",
+                  author: { __typename: "User", login: "maintainer" },
+                  authorAssociation: "MEMBER",
+                  comments: {
+                    nodes: [
+                      {
+                        author: { __typename: "User", login: "reviewer" },
+                        authorAssociation: "MEMBER",
+                        createdAt: "2026-12-26T05:00:00Z",
+                        body: "Recent comment without preview link",
+                      },
+                    ],
+                  },
+                  reviews: { nodes: [] },
+                },
+              },
+            },
+          }),
+          stderr: "",
+        };
+      }
+      return {
+        stdout: JSON.stringify({
+          number: 302,
+          title: "Busy PR with older preview outside last-100 GraphQL window",
+          state: "OPEN",
+          url: "https://github.com/acme/demo/pull/302",
+          body: "",
+          labels: [],
+          comments: [
+            {
+              author: { login: "github-actions" },
+              authorAssociation: "NONE",
+              createdAt: "2026-12-26T01:00:00Z",
+              body: "Older preview: https://older-comment.demo.pages.dev",
+            },
+          ],
+        }),
+        stderr: "",
+      };
+    },
+  );
+  assert.deepEqual(outsideGraphqlWindow.previewUrls, {
+    hosted: "https://older-comment.demo.pages.dev/",
+    hostedTrusted: false,
+  });
 });
 
 test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + snapshot.updated, and return --hil-org hints on 403", async () => {
