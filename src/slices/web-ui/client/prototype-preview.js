@@ -64,23 +64,16 @@ function detectPreviewUrls(entity) {
   };
 }
 
-/** @param {string} key */
-function readDraft(key) {
+/** @param {string} key @param {string} [val] */
+function syncDraft(key, val) {
   try {
-    return window.sessionStorage.getItem(key) || "";
-  } catch {
-    return "";
-  }
-}
-
-/** @param {string} key @param {string} val */
-function writeDraft(key, val) {
-  try {
+    if (val === undefined) return window.sessionStorage.getItem(key) || "";
     if (val) window.sessionStorage.setItem(key, val);
     else window.sessionStorage.removeItem(key);
   } catch {
     void 0;
   }
+  return "";
 }
 
 /**
@@ -185,6 +178,7 @@ export function renderPrototypePreview(host, entity, ctx) {
   const stageSvg = svgEl("svg", {
     class: "proto-stage-svg",
     viewBox: "0 0 100 100",
+    preserveAspectRatio: "none",
     role: "img",
     "aria-label":
       "Prototype annotation grid. Use X and Y controls below or select on grid to place pins.",
@@ -289,7 +283,7 @@ export function renderPrototypePreview(host, entity, ctx) {
   fbLabel.textContent = "Quick feedback to GitHub";
   const textarea = Object.assign(mk("textarea", "field-input decision-note-area"), {
     id: fbId,
-    value: readDraft(draftKey),
+    value: syncDraft(draftKey),
     placeholder:
       "Describe what to adjust in the prototype; attached pins and preview mode are included automatically.",
   });
@@ -298,7 +292,7 @@ export function renderPrototypePreview(host, entity, ctx) {
   errLine.id = errId;
   errLine.hidden = true;
   textarea.addEventListener("input", () => {
-    writeDraft(draftKey, textarea.value);
+    syncDraft(draftKey, textarea.value);
     if (textarea.value.trim()) {
       textarea.removeAttribute("aria-invalid");
       errLine.hidden = true;
@@ -380,7 +374,7 @@ export function renderPrototypePreview(host, entity, ctx) {
         );
     void req
       .then(() => {
-        writeDraft(draftKey, "");
+        syncDraft(draftKey, "");
         textarea.value = "";
         pins.length = 0;
         renderPins();
