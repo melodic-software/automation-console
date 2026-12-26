@@ -19,8 +19,8 @@ const HOSTING_MODES = Object.freeze([
   },
   {
     id: "pages",
-    label: "Cloudflare Pages PR",
-    privacy: "Cloudflare Access PIN-gated · persistent per commit",
+    label: "Hosted preview",
+    privacy: "Access-gated or static preview · persistent per commit",
     tone: "info",
   },
 ]);
@@ -74,7 +74,7 @@ export function renderPrototypePreview(host, entity, ctx) {
     mk(
       "span",
       "muted",
-      "Preview locally, via Cloudflare Quick Tunnel, or Cloudflare Pages PR and post annotated feedback.",
+      "Preview locally, via Quick Tunnel, or a hosted preview URL and post annotated feedback.",
     ),
   );
   const panel = mk("div", "proto-preview-panel");

@@ -837,3 +837,146 @@ test("preview markers harden bot trust via GraphQL actor type, chronological sor
   assert.equal(pagesWithTunnelQuery.pages, "https://pr-1.demo.pages.dev/?from=x.trycloudflare.com");
   assert.equal(pagesWithTunnelQuery.tunnel, "https://preview-104.trycloudflare.com");
 });
+
+test("preview allowlist accepts 4-label *.workers.dev and 3+-label *.melodicsoftware.com while rejecting apex/3-label workers.dev, http, and creds", async () => {
+  const markers = parseAutomationPreviewMarkers([
+    {
+      kind: "comment",
+      author: "github-actions[bot]",
+      createdAt: "2026-12-26T04:00:00Z",
+      body: [
+        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://pr-42-melodic-previews-public.ksexton.workers.dev/app sha=1234567 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://preview.melodicsoftware.com/demo sha=2345678 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://pr-42.previews.melodicsoftware.com sha=3456789 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://ksexton.workers.dev sha=4567890 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://workers.dev sha=5678901 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://melodicsoftware.com sha=6789012 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=http://pr-42-melodic-previews-public.ksexton.workers.dev sha=7890123 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://user:pass@pr-42-melodic-previews-public.ksexton.workers.dev sha=8901234 -->",
+        "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://evilmelodicsoftware.com sha=9012345 -->",
+      ].join("\n"),
+    },
+  ]);
+
+  assert.deepEqual(
+    markers.map((m) => ({ provider: m.provider, url: m.url, sha: m.sha, trusted: m.trusted })),
+    [
+      {
+        provider: "cloudflare-workers-assets",
+        url: "https://pr-42.previews.melodicsoftware.com/",
+        sha: "3456789",
+        trusted: true,
+      },
+      {
+        provider: "cloudflare-workers-assets",
+        url: "https://preview.melodicsoftware.com/demo",
+        sha: "2345678",
+        trusted: true,
+      },
+      {
+        provider: "cloudflare-workers-assets",
+        url: "https://pr-42-melodic-previews-public.ksexton.workers.dev/app",
+        sha: "1234567",
+        trusted: true,
+      },
+    ],
+  );
+
+  const previewClient = (await import(
+    new URL("./client/prototype-preview-live.js", import.meta.url).href
+  )) as {
+    detectPreviewState: (entity: unknown) => {
+      detectedLive: boolean;
+      detectedMode: string;
+      pages: string;
+      tunnel: string;
+      livePreview: { provider: string; url: string; sha: string; trusted: boolean } | null;
+    };
+    renderLivePreviewCard: (preview: {
+      provider: string;
+      url: string;
+      sha: string;
+      trusted: boolean;
+    }) => {
+      children: Array<{ children: Array<{ textContent: string }> }>;
+    };
+  };
+
+  const workersPreview = previewClient.detectPreviewState({
+    repository: "acme/demo",
+    number: 201,
+    body: "",
+    activity: [
+      {
+        body: "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://pr-201-melodic-previews-public.ksexton.workers.dev/?from=x.trycloudflare.com sha=abcdef1 -->",
+      },
+    ],
+  });
+  assert.equal(workersPreview.detectedLive, true);
+  assert.equal(workersPreview.detectedMode, "pages");
+  assert.equal(
+    workersPreview.pages,
+    "https://pr-201-melodic-previews-public.ksexton.workers.dev/?from=x.trycloudflare.com",
+  );
+  assert.equal(workersPreview.livePreview?.provider, "cloudflare-workers-assets");
+
+  const rejectedWorkers = previewClient.detectPreviewState({
+    repository: "acme/demo",
+    number: 202,
+    body: "https://ksexton.workers.dev https://workers.dev https://melodicsoftware.com http://a-b.ksexton.workers.dev https://user:pass@a-b.ksexton.workers.dev https://evil.example/?q=a.b.workers.dev",
+    activity: [],
+  });
+  assert.equal(rejectedWorkers.detectedLive, false);
+  assert.equal(rejectedWorkers.livePreview, null);
+
+  const fallbackWorkers = previewClient.detectPreviewState({
+    repository: "acme/demo",
+    number: 203,
+    body: "Live preview: https://issue-203-melodic-previews-private.ksexton.workers.dev/index.html",
+    activity: [],
+  });
+  assert.equal(fallbackWorkers.detectedLive, true);
+  assert.equal(fallbackWorkers.detectedMode, "pages");
+  assert.equal(
+    fallbackWorkers.pages,
+    "https://issue-203-melodic-previews-private.ksexton.workers.dev/index.html",
+  );
+
+  const g = globalThis as Record<string, unknown>;
+  const prevDoc = g.document;
+  g.document = {
+    createElement: (tag: string) => {
+      const node = {
+        tagName: tag.toUpperCase(),
+        className: "",
+        textContent: "",
+        href: "",
+        target: "",
+        rel: "",
+        title: "",
+        children: [] as unknown[],
+        setAttribute() {},
+        append(...kids: unknown[]) {
+          node.children.push(...kids);
+        },
+        appendChild(kid: unknown) {
+          node.children.push(kid);
+          return kid;
+        },
+      };
+      return node;
+    },
+  };
+  try {
+    const card = previewClient.renderLivePreviewCard({
+      provider: "cloudflare-workers-assets",
+      url: "https://pr-201-melodic-previews-public.ksexton.workers.dev/",
+      sha: "abcdef1",
+      trusted: true,
+    });
+    assert.equal(card.children[0]?.children[0]?.textContent, "Hosted preview");
+    assert.equal(card.children[0]?.children[1]?.textContent, "cloudflare-workers-assets");
+  } finally {
+    g.document = prevDoc;
+  }
+});
