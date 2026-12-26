@@ -243,6 +243,23 @@ test("Incidents blast-radius filter, Health & Waste matrix cells, Sessions mount
     terminalDockEnabled: true,
   });
   assert.match(sessionsHtml, /id="sessions-workspace-root"[^>]*data-terminal-enabled="true"/u);
+  assert.doesNotMatch(sessionsHtml, /<nav class="tabs"/u);
+  assert.match(sessionsHtml, /class="skeleton-stack"/u);
+  const rootEnd = sessionsHtml.indexOf(
+    "</div>",
+    sessionsHtml.indexOf('id="sessions-workspace-root"'),
+  );
+  const capStart = sessionsHtml.indexOf('aria-label="Local host capacity"');
+  assert.ok(
+    rootEnd > 0 && capStart > rootEnd,
+    "Local host capacity must render outside #sessions-workspace-root",
+  );
+
+  const sessionsDisabledHtml = renderMonitor(vm, new URLSearchParams("view=sessions"), {
+    terminalDockEnabled: false,
+  });
+  assert.match(sessionsDisabledHtml, /Opt-in disabled/u);
+  assert.match(sessionsDisabledHtml, /aria-label="Local host capacity"/u);
 
   const baseCap = vm.snapshot.localCapacity;
   assert.ok(baseCap, "expected localCapacity fixture");

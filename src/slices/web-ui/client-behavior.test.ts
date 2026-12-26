@@ -35,8 +35,13 @@ interface OverlaysModule {
     readonly modal?: boolean;
     readonly trigger?: FakeElement;
   }) => void;
-  readonly closeOverlay: (id: string) => boolean;
-  readonly closeTopOverlay: () => boolean;
+  readonly closeOverlay: (id: string, options?: { readonly immediate?: boolean }) => boolean;
+  readonly closeTopOverlay: (options?: { readonly immediate?: boolean }) => boolean;
+  readonly closeAllPopovers: (options?: { readonly immediate?: boolean }) => boolean;
+  readonly handleOverlayTriggerClick: (
+    target: FakeElement,
+    ev: { preventDefault: () => void },
+  ) => boolean;
   readonly isOverlayOpen: (id: string) => boolean;
   readonly hasModalOverlay: () => boolean;
   readonly setMobileNavOpen: (open: boolean) => void;
@@ -44,6 +49,10 @@ interface OverlaysModule {
 
 interface EntityInspectorModule {
   readonly initEntityInspector: () => void;
+}
+
+interface ShortcutsModule {
+  readonly isSameCanonicalRoute: (a: URL, b: URL) => boolean;
 }
 
 interface SparklineTooltipModule {
@@ -87,6 +96,9 @@ const liveCardsMod = (await import(
 const entityInspectorMod = (await import(
   new URL("./client/entity-inspector.js", import.meta.url).href
 )) as EntityInspectorModule;
+const shortcutsMod = (await import(
+  new URL("./client/shortcuts.js", import.meta.url).href
+)) as ShortcutsModule;
 
 class FakeClassList {
   #set = new Set<string>();
@@ -650,10 +662,26 @@ function createEscapeHarness() {
   const rowMenu = new FakeElement();
   rowMenu.id = "row-action-menu";
   rowMenu.hidden = true;
+  const labelPanel = new FakeElement();
+  labelPanel.id = "label-picker-panel";
+  labelPanel.hidden = true;
+  const labelTrigger = new FakeElement();
+  labelTrigger.id = "label-picker-trigger";
+  labelTrigger.setAttribute("aria-expanded", "false");
+  const wfPanel = new FakeElement();
+  wfPanel.id = "workflow-picker-panel";
+  wfPanel.hidden = true;
+  const wfTrigger = new FakeElement();
+  wfTrigger.id = "workflow-picker-trigger";
+  wfTrigger.setAttribute("aria-expanded", "false");
   const byIdMap = new Map<string, FakeElement>([
     ["item-inspector-sheet", sheet],
     ["item-inspector-expand", expandBtn],
     ["row-action-menu", rowMenu],
+    ["label-picker-panel", labelPanel],
+    ["label-picker-trigger", labelTrigger],
+    ["workflow-picker-panel", wfPanel],
+    ["workflow-picker-trigger", wfTrigger],
   ]);
 
   const dispatchEscape = () => {
@@ -680,12 +708,16 @@ function createEscapeHarness() {
     split,
     dialog,
     rowMenu,
+    labelPanel,
+    labelTrigger,
+    wfPanel,
+    wfTrigger,
     byIdMap,
     dispatchEscape,
   };
 }
 
-test("Escape closes layered UI in strict order: modal/popover -> focus-expanded -> inspector sheet", () => {
+test("Escape closes layered UI in strict order: modal/popover -> inline picker -> focus-expanded -> inspector sheet", () => {
   const g = globalThis as Record<string, unknown>;
   const saved = {
     HTMLElement: g.HTMLElement,
@@ -744,6 +776,26 @@ test("Escape closes layered UI in strict order: modal/popover -> focus-expanded 
     assert.equal(h.split.classList.contains("focus-expanded"), true);
     assert.equal(h.closeLink.clicks, 0);
 
+    h.labelPanel.hidden = false;
+    h.labelTrigger.setAttribute("aria-expanded", "true");
+    const evLabel = h.dispatchEscape();
+    assert.equal(evLabel.defaultPrevented, true);
+    assert.equal(h.labelPanel.hidden, true);
+    assert.equal(h.labelTrigger.getAttribute("aria-expanded"), "false");
+    assert.equal(h.labelTrigger.focused, true);
+    assert.equal(h.split.classList.contains("focus-expanded"), true);
+    assert.equal(h.closeLink.clicks, 0);
+
+    h.wfPanel.hidden = false;
+    h.wfTrigger.setAttribute("aria-expanded", "true");
+    const evWf = h.dispatchEscape();
+    assert.equal(evWf.defaultPrevented, true);
+    assert.equal(h.wfPanel.hidden, true);
+    assert.equal(h.wfTrigger.getAttribute("aria-expanded"), "false");
+    assert.equal(h.wfTrigger.focused, true);
+    assert.equal(h.split.classList.contains("focus-expanded"), true);
+    assert.equal(h.closeLink.clicks, 0);
+
     const evExpand = h.dispatchEscape();
     assert.equal(evExpand.defaultPrevented, true);
     assert.equal(h.split.classList.contains("focus-expanded"), false);
@@ -761,4 +813,118 @@ test("Escape closes layered UI in strict order: modal/popover -> focus-expanded 
   } finally {
     Object.assign(g, saved);
   }
+});
+
+class FakePopoverTrigger extends FakeElement {
+  override closest(sel?: string): FakeElement | null {
+    return sel?.includes("[data-popover-trigger]") ? this : null;
+  }
+}
+
+test("switching Live -> Customize -> #system-status-popover -> Escape keeps popover state deterministic", () => {
+  const g = globalThis as Record<string, unknown>;
+  const saved = {
+    HTMLElement: g.HTMLElement,
+    HTMLDialogElement: g.HTMLDialogElement,
+    document: g.document,
+    window: g.window,
+  };
+  const livePop = Object.assign(new FakeElement(), { id: "live-popover", hidden: true });
+  const custPop = Object.assign(new FakeElement(), { id: "customize-popover", hidden: true });
+  const sysPop = Object.assign(new FakeElement(), { id: "system-status-popover", hidden: true });
+  const makeTrigger = (id: string, targetPop: string) => {
+    const t = new FakePopoverTrigger();
+    t.id = id;
+    t.setAttribute("data-popover-trigger", targetPop);
+    t.setAttribute("aria-expanded", "false");
+    return t;
+  };
+  const liveBtn = makeTrigger("collection-toggle", "live-popover");
+  const custBtn = makeTrigger("customize-toggle", "customize-popover");
+  const sysBtn = makeTrigger("system-status-trigger", "system-status-popover");
+  const byIdMap = new Map<string, FakeElement>([
+    ["live-popover", livePop],
+    ["customize-popover", custPop],
+    ["system-status-popover", sysPop],
+  ]);
+  const pops = [livePop, custPop, sysPop];
+  const triggers = [liveBtn, custBtn, sysBtn];
+  g.HTMLElement = FakeElement;
+  g.HTMLDialogElement = FakeDialogElement;
+  g.window = {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    matchMedia: () => ({ matches: false }),
+  };
+  g.document = {
+    documentElement: new FakeElement(),
+    activeElement: null,
+    getElementById: (id: string) => byIdMap.get(id) ?? null,
+    querySelector: () => null,
+    querySelectorAll: (sel: string) => {
+      if (sel.includes("[data-popover]")) return pops;
+      if (sel.includes("[data-popover-trigger]")) return triggers;
+      return [];
+    },
+  };
+  const click = (btn: FakePopoverTrigger) =>
+    overlaysMod.handleOverlayTriggerClick(btn, { preventDefault: () => void 0 });
+
+  try {
+    assert.equal(click(liveBtn), true);
+    assert.equal(livePop.hidden, false);
+    assert.equal(liveBtn.getAttribute("aria-expanded"), "true");
+
+    assert.equal(click(custBtn), true);
+    assert.equal(livePop.hidden, true);
+    assert.equal(livePop.dataset.transitioning, undefined);
+    assert.equal(custPop.hidden, false);
+    assert.equal(custBtn.getAttribute("aria-expanded"), "true");
+    assert.equal(liveBtn.getAttribute("aria-expanded"), "false");
+
+    assert.equal(click(sysBtn), true);
+    assert.equal(custPop.hidden, true);
+    assert.equal(custPop.dataset.transitioning, undefined);
+    assert.equal(sysPop.hidden, false);
+    assert.equal(sysPop.dataset.transitioning, undefined);
+    assert.equal(sysBtn.getAttribute("aria-expanded"), "true");
+    assert.equal(overlaysMod.isOverlayOpen("system-status-popover"), true);
+
+    assert.equal(overlaysMod.closeTopOverlay({ immediate: true }), true);
+    assert.equal(sysPop.hidden, true);
+    assert.equal(sysBtn.getAttribute("aria-expanded"), "false");
+    assert.equal(overlaysMod.isOverlayOpen("system-status-popover"), false);
+
+    assert.equal(click(sysBtn), true);
+    assert.equal(sysPop.hidden, false);
+    assert.equal(sysBtn.getAttribute("aria-expanded"), "true");
+    overlaysMod.closeAllPopovers({ immediate: true });
+    assert.equal(sysPop.hidden, true);
+  } finally {
+    Object.assign(g, saved);
+  }
+});
+
+test("isSameCanonicalRoute treats default hub/tab aliases as identical and distinct views as different", () => {
+  const u = (s: string) => new URL(s, "http://127.0.0.1:8775");
+  assert.equal(
+    shortcutsMod.isSameCanonicalRoute(u("/?view=sessions"), u("/?view=sessions&tab=workspace")),
+    true,
+  );
+  assert.equal(shortcutsMod.isSameCanonicalRoute(u("/"), u("/?view=needs-you")), true);
+  assert.equal(
+    shortcutsMod.isSameCanonicalRoute(u("/?view=system"), u("/?view=system&tab=incidents")),
+    true,
+  );
+  assert.equal(
+    shortcutsMod.isSameCanonicalRoute(
+      u("/?view=sessions&repo=acme/web"),
+      u("/?view=needs-you&repo=acme/web"),
+    ),
+    false,
+  );
+  assert.equal(
+    shortcutsMod.isSameCanonicalRoute(u("/?view=needs-you"), u("/?view=needs-you&open=pr:1")),
+    false,
+  );
 });

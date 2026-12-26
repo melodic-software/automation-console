@@ -199,7 +199,7 @@ function renderRepoActionCards(item: InspectorTarget, q: Query, runInspectBtn: s
       <span class="insp-label">GitHub Actions workflow</span>
       <p class="insp-explain">Directly triggers a repository workflow run via GitHub Actions workflow dispatch. Distinct from applying GitHub labels.</p>
       <div class="flex-row">
-        <button type="button" id="workflow-picker-trigger" class="btn btn-secondary btn-sm" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${dataKind}">${renderIcon("play", { size: 14 })} Trigger workflow…</button>
+        <button type="button" id="workflow-picker-trigger" class="btn btn-secondary btn-sm" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${dataKind}" aria-expanded="false" aria-controls="workflow-picker-panel">${renderIcon("play", { size: 14 })} Trigger workflow…</button>
         <a class="btn btn-ghost btn-sm" href="${liveControlsHref}">Live controls</a>
         ${runInspectBtn}
       </div>
@@ -211,7 +211,7 @@ function renderRepoActionCards(item: InspectorTarget, q: Query, runInspectBtn: s
       <p class="insp-explain">Command labels trigger event-driven automation when applied; human-gate labels pause autonomous merges until you approve.</p>
       <div id="inspector-label-strip" class="badge-strip">${labelChipsHtml}</div>
       <div class="flex-row">
-        <button type="button" id="label-picker-trigger" class="btn btn-secondary btn-sm" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${dataKind}">${renderIcon("tag", { size: 14 })} Manage labels…</button>
+        <button type="button" id="label-picker-trigger" class="btn btn-secondary btn-sm" data-item-id="${esc(item.id)}" data-item-repo="${esc(item.repository)}"${numAttr} data-item-kind="${dataKind}" aria-expanded="false" aria-controls="label-picker-panel">${renderIcon("tag", { size: 14 })} Manage labels…</button>
         ${createIssueBtn}
       </div>
       <div id="label-picker-panel" class="ac-label-picker" hidden></div>

@@ -133,6 +133,7 @@ async function toggleLabelPicker(trigger) {
   if (!panel) return;
   if (!panel.hidden) {
     panel.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
     return;
   }
   const repo = trigger.dataset.itemRepo ?? "";
@@ -145,6 +146,7 @@ async function toggleLabelPicker(trigger) {
     return;
   }
   panel.hidden = false;
+  trigger.setAttribute("aria-expanded", "true");
   panel.replaceChildren(mk("p", "muted", "Loading repository labels…"));
   try {
     const [{ csrf, allowedLabelsByRepo }, activeSet, inv] = await Promise.all([
@@ -175,6 +177,7 @@ async function toggleWorkflowPicker(trigger) {
   if (!panel) return;
   if (!panel.hidden) {
     panel.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
     return;
   }
   const repo = trigger.dataset.itemRepo ?? "";
@@ -182,6 +185,7 @@ async function toggleWorkflowPicker(trigger) {
   const kind = trigger.dataset.itemKind === "issue" ? "issue" : "pr";
   if (!repo) return;
   panel.hidden = false;
+  trigger.setAttribute("aria-expanded", "true");
   panel.replaceChildren(mk("p", "muted", "Loading dispatchable workflows…"));
   try {
     const [{ csrf, allowedWorkflowsByRepo }, inv] = await Promise.all([
@@ -283,6 +287,25 @@ function closeInspectorSheet() {
   return true;
 }
 
+function closeOpenInspectorPicker() {
+  for (const [panelId, triggerId] of [
+    ["label-picker-panel", "label-picker-trigger"],
+    ["workflow-picker-panel", "workflow-picker-trigger"],
+  ]) {
+    const panel = document.getElementById(panelId);
+    if (panel instanceof HTMLElement && !panel.hidden) {
+      panel.hidden = true;
+      const trigger = document.getElementById(triggerId);
+      if (trigger instanceof HTMLElement) {
+        trigger.setAttribute("aria-expanded", "false");
+        trigger.focus();
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 /** @param {KeyboardEvent} ev */
 function handleEscapeKey(ev) {
   if (
@@ -295,7 +318,9 @@ function handleEscapeKey(ev) {
   ) {
     return;
   }
-  if (clearFocusExpanded() || closeInspectorSheet()) ev.preventDefault();
+  if (closeOpenInspectorPicker() || clearFocusExpanded() || closeInspectorSheet()) {
+    ev.preventDefault();
+  }
 }
 
 function hydrateCurrentSheet() {

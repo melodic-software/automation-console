@@ -40,7 +40,7 @@ export function renderSubTabs(
   badgeCounts?: Readonly<Record<string, number>>,
 ): string {
   const tabs = HUB_SUB_TABS[hubId];
-  if (tabs.length === 0) return "";
+  if (tabs.length <= 1) return "";
   const links = tabs
     .map((tab) => {
       const current = activeTab === tab.id ? ' aria-current="page"' : "";

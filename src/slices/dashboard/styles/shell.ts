@@ -87,7 +87,7 @@ export const SHELL_CSS = `
     z-index: var(--z-topbar);
     min-height: var(--topbar-h);
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
@@ -98,7 +98,8 @@ export const SHELL_CSS = `
     -webkit-backdrop-filter: blur(16px) saturate(145%);
     border-block-end: var(--border-w) solid var(--border);
   }
-  .topbar-left, .topbar-right { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+  .topbar-left { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex: 1 1 auto; }
+  .topbar-right { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-shrink: 0; }
   .brand {
     display: inline-flex;
     align-items: center;
@@ -120,8 +121,8 @@ export const SHELL_CSS = `
     color: var(--accent);
     flex: none;
   }
-  .crumb-sep { color: var(--text-muted); font-size: var(--text-sm); }
-  .crumb-hub { font-size: 0.88rem; font-weight: var(--fw-medium); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crumb-sep { color: var(--text-muted); font-size: var(--text-sm); flex: none; }
+  .crumb-hub { font-size: 0.88rem; font-weight: var(--fw-medium); color: var(--text-secondary); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .scope-pill {
     display: inline-flex;
     align-items: center;
@@ -132,6 +133,7 @@ export const SHELL_CSS = `
     border: var(--border-w) solid var(--edge);
     background: var(--surface-elevated);
     box-shadow: var(--highlight-inset);
+    flex: 0 1 16.5rem;
     max-width: 16.5rem;
     min-width: 0;
   }
@@ -366,6 +368,7 @@ export const SHELL_CSS = `
     .scope-pill { max-width: 10rem; min-height: 2.75rem; padding-inline: var(--space-2) var(--space-1); }
   }
   @media (max-width: 25rem) {
+    .topbar { flex-wrap: wrap; }
     .topbar-left { display: contents; }
     .menu-toggle { order: 1; }
     .brand { order: 2; margin-inline-end: auto; }

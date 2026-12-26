@@ -123,7 +123,10 @@ function hideWithTransition(el) {
     delete el.dataset.transitioning;
     el.hidden = true;
   };
-  el.addEventListener("transitionend", finish, { once: true, signal: controller.signal });
+  const onEnd = (ev) => {
+    if (!ev?.target || ev.target === el) finish();
+  };
+  el.addEventListener("transitionend", onEnd, { signal: controller.signal });
   const timerId = window.setTimeout(finish, 160);
   exitTransitions.set(el, { controller, timerId });
 }
@@ -220,18 +223,19 @@ export function isOverlayOpen(id) {
   return overlayStack.some((item) => item.id === id);
 }
 
-export function closeAllPopovers() {
+export function closeAllPopovers(options = {}) {
   let closed = false;
   for (const pop of document.querySelectorAll("[data-popover], #row-action-menu")) {
-    if (pop instanceof HTMLElement && !pop.hidden) {
-      closed = true;
-      if (isOverlayOpen(pop.id)) closeOverlay(pop.id, { restoreFocus: false });
-      else pop.hidden = true;
+    if (!(pop instanceof HTMLElement) || (pop.hidden && !pop.dataset.transitioning)) continue;
+    if (!pop.hidden && pop.dataset.transitioning !== "exiting") closed = true;
+    if (isOverlayOpen(pop.id)) closeOverlay(pop.id, { restoreFocus: false, ...options });
+    else {
+      cancelExitTransition(pop);
+      pop.hidden = true;
     }
   }
-  for (const btn of document.querySelectorAll("[data-popover-trigger], [data-row-menu-trigger]")) {
+  for (const btn of document.querySelectorAll("[data-popover-trigger], [data-row-menu-trigger]"))
     btn.setAttribute("aria-expanded", "false");
-  }
   return closed;
 }
 
@@ -306,7 +310,7 @@ function handleOverlayKeydown(ev) {
     closeTopOverlay({ immediate: true });
     return;
   }
-  if (closeAllPopovers()) ev.preventDefault();
+  if (closeAllPopovers({ immediate: true })) ev.preventDefault();
 }
 
 function handleBackdropClick(ev) {
@@ -336,7 +340,7 @@ export function handleOverlayTriggerClick(target, ev) {
     const pop = byId(popId);
     const willOpen =
       pop instanceof HTMLElement ? pop.hidden || pop.dataset.transitioning === "exiting" : false;
-    closeAllPopovers();
+    closeAllPopovers({ immediate: willOpen });
     if (pop instanceof HTMLElement && willOpen) {
       popTrigger.setAttribute("aria-expanded", "true");
       openOverlay({

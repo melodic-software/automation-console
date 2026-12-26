@@ -324,6 +324,22 @@ export function syncRailBadges(source) {
   }
 }
 
+export function isSameCanonicalRoute(a, b) {
+  if (!a || !b || a.pathname !== b.pathname) return false;
+  const key = (u) => {
+    const p = new URLSearchParams(u.search);
+    const view = p.get("view") || (u.pathname === "/trends.html" ? "system" : "needs-you");
+    const tab =
+      p.get("tab") || (view === "sessions" ? "workspace" : view === "system" ? "incidents" : "");
+    p.set("view", view);
+    if (tab) p.set("tab", tab);
+    return new URLSearchParams(
+      [...p.entries()].filter(([, v]) => v !== "").sort(([x], [y]) => x.localeCompare(y)),
+    ).toString();
+  };
+  return key(a) === key(b);
+}
+
 export function initShortcuts(hooks = {}) {
   rowMenuHooks = hooks;
   if (boundDocument === document) return;

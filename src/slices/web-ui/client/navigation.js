@@ -10,6 +10,7 @@ import {
 import {
   fetchFragment,
   isOnlyOpenChanged,
+  isSameCanonicalRoute,
   restoreScrollAndFocus,
   syncRailBadges,
 } from "./shortcuts.js";
@@ -65,13 +66,22 @@ function updateTopbarAndNav(activeHub, explicitLabel, railSummary, source) {
   if (announcer) announcer.textContent = `Navigated to ${label}`;
 }
 
-function syncScopeControls(repo) {
+function syncClearScopeLink(repo, currentUrl) {
+  const clearBtn = document.querySelector("[data-scope-clear]");
+  if (!(clearBtn instanceof HTMLElement)) return;
+  clearBtn.hidden = !repo;
+  if (!(clearBtn instanceof HTMLAnchorElement)) return;
+  const u = new URL(currentUrl?.href ?? window.location.href, window.location.origin);
+  for (const k of ["repo", "page", "open"]) u.searchParams.delete(k);
+  clearBtn.setAttribute("href", `${u.pathname}${u.search}${u.hash}`);
+}
+
+function syncScopeControls(repo, currentUrl = null) {
   document.body.dataset.scopeRepo = repo;
   for (const sel of document.querySelectorAll("[data-scope-select]")) {
     if (sel instanceof HTMLSelectElement) sel.value = repo;
   }
-  const clearBtn = document.querySelector("[data-scope-clear]");
-  if (clearBtn instanceof HTMLElement) clearBtn.hidden = !repo;
+  syncClearScopeLink(repo, currentUrl);
   for (const el of document.querySelectorAll(
     "#topics a[href], #system-status-popover a[href], a.brand[href], footer a[href]",
   )) {
@@ -164,7 +174,7 @@ function applyMainSwap(fragment, targetUrl, options) {
     if (resolvedTitle) document.title = resolvedTitle;
     if (options.pushState) pushSwapHistory(prevUrl?.href ?? curHref, targetUrl, navCtx.openOnly);
     updateTopbarAndNav(activeHub, fragment.hubLabel, fragment.railSummary, badgeSource);
-    syncScopeControls(activeRepo);
+    syncScopeControls(activeRepo, targetUrl);
     closeAllPopovers();
     setMobileNavOpen(false);
     setHidden("snapshot-stale-pill", true);
@@ -255,6 +265,12 @@ export async function navigateTo(rawHref, options = {}) {
   };
   const targetUrl = resolveSafeSameOriginUrl(rawHref);
   if (!targetUrl) return;
+  const curUrl = resolveSafeSameOriginUrl(window.location.href);
+  if (navOpts.pushState && curUrl && isSameCanonicalRoute(targetUrl, curUrl)) {
+    closeAllPopovers();
+    setMobileNavOpen(false);
+    return;
+  }
   cancelActiveTransition();
   activeController?.abort();
   const controller = new AbortController();
