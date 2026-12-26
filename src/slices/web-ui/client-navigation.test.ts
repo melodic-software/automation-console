@@ -271,6 +271,27 @@ test("failed popstate Retry and same-URL click during pending popstate still fet
     assert.equal(runsFetches, 2, "clicking destination during pending popstate must fetch it");
     resolvePendingPop?.();
     await pendingPop;
+
+    let retryFail = true;
+    (globalThis as Record<string, unknown>).fetch = async () =>
+      retryFail
+        ? { ok: false, status: 503, headers: new Headers(), json: async () => ({}) }
+        : jsonReply("sessions");
+    env.setLocation("?view=sessions&repo=acme%2Fweb");
+    await navMod.navigateTo(env.location.href, { pushState: false, restoreScrollY: 50 });
+    const staleRetry = env.getLastToast()?.action?.onClick;
+    assert.ok(staleRetry);
+    retryFail = false;
+    await navMod.navigateTo("/?view=needs-you&repo=acme%2Fweb");
+    const pushesBeforeStaleRetry = env.getPushCalls();
+    staleRetry();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(
+      env.getPushCalls(),
+      pushesBeforeStaleRetry + 1,
+      "stale Retry toast after navigating elsewhere must push URL",
+    );
+    assert.equal(env.location.search, "?view=sessions&repo=acme%2Fweb");
   } finally {
     restore();
   }

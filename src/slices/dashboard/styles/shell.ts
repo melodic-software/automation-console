@@ -87,7 +87,7 @@ export const SHELL_CSS = `
     z-index: var(--z-topbar);
     min-height: var(--topbar-h);
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
@@ -100,6 +100,7 @@ export const SHELL_CSS = `
   }
   .topbar-left { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex: 1 1 auto; }
   .topbar-right { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-shrink: 0; }
+  @media (min-width: 60.01rem) { .topbar { flex-wrap: nowrap; } }
   .brand {
     display: inline-flex;
     align-items: center;
@@ -368,7 +369,6 @@ export const SHELL_CSS = `
     .scope-pill { max-width: 10rem; min-height: 2.75rem; padding-inline: var(--space-2) var(--space-1); }
   }
   @media (max-width: 25rem) {
-    .topbar { flex-wrap: wrap; }
     .topbar-left { display: contents; }
     .menu-toggle { order: 1; }
     .brand { order: 2; margin-inline-end: auto; }

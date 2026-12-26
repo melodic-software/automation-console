@@ -219,7 +219,11 @@ function schedulePrefetch(link) {
 function showNavigationErrorToast(message, retryHref, navOpts) {
   navHooks.showToast?.(message, "danger", {
     durationMs: 8000,
-    action: { label: "Retry", onClick: () => void navigateTo(retryHref, navOpts) },
+    action: {
+      label: "Retry",
+      onClick: () =>
+        void navigateTo(retryHref, window.location.href === retryHref ? navOpts : undefined),
+    },
   });
 }
 
