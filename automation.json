@@ -108,6 +108,9 @@
     "work-implementation": {
       "enabled": true
     },
+    "ad-hoc": {
+      "enabled": true
+    },
     "code-simplification": {
       "enabled": true
     },
@@ -229,7 +232,7 @@
     },
     "ad-hoc-agent": {
       "enabled": true,
-      "allowedEffects": ["read-only", "comment", "branch-push", "pull-request-write"]
+      "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"]
     }
   },
   "telemetry": {
