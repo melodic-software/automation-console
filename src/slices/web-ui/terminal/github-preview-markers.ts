@@ -40,6 +40,21 @@ interface PreviewSourceEntry {
   readonly authorAssociation?: string | undefined;
 }
 
+const ALLOWLISTED_HOST_RULES: ReadonlyArray<readonly [suffix: string, minLabels: number]> = [
+  [".workers.dev", 4],
+  [".melodicsoftware.com", 3],
+  [".pages.dev", 3],
+  [".trycloudflare.com", 3],
+];
+
+function isAllowlistedPreviewHost(host: string): boolean {
+  const labels = host.split(".");
+  if (!labels.every((label) => label.length > 0)) return false;
+  return ALLOWLISTED_HOST_RULES.some(
+    ([suffix, minLabels]) => host.endsWith(suffix) && labels.length >= minLabels,
+  );
+}
+
 function isAllowlistedPreviewUrl(rawUrl: string): string | null {
   let parsed: URL;
   try {
@@ -49,10 +64,7 @@ function isAllowlistedPreviewUrl(rawUrl: string): string | null {
   }
   if (parsed.protocol !== "https:") return null;
   if (parsed.username !== "" || parsed.password !== "") return null;
-  const host = parsed.hostname.toLowerCase();
-  const isPages = host.endsWith(".pages.dev") && host.length > ".pages.dev".length;
-  const isTunnel = host.endsWith(".trycloudflare.com") && host.length > ".trycloudflare.com".length;
-  return isPages || isTunnel ? parsed.toString() : null;
+  return isAllowlistedPreviewHost(parsed.hostname.toLowerCase()) ? parsed.toString() : null;
 }
 
 function isTrustedPreviewAuthor(meta?: Omit<PreviewSourceEntry, "body">): boolean {

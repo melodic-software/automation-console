@@ -1,7 +1,7 @@
 import { mk } from "./terminal-workspace-helpers.js";
 
 const PREVIEW_URL_RE =
-  /https?:\/\/(?:127\.0\.0\.1:\d+|[^\s)>"']+(?:pages\.dev|trycloudflare\.com))[^\s)>"']*/giu;
+  /https?:\/\/(?:127\.0\.0\.1:\d+|[^\s)>"']+(?:workers\.dev|melodicsoftware\.com|pages\.dev|trycloudflare\.com))[^\s)>"']*/giu;
 const MARKER_OPEN = "<!--";
 const MARKER_CLOSE = "-->";
 const MARKER_PREFIX = "automation-preview:v1";
@@ -10,25 +10,35 @@ const MAX_SCAN_TEXT_LEN = 65_536;
 const ATTR_RE = /\b(provider|url|sha)=([^\s"'>]+)/giu;
 const SAFE_PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const SAFE_SHA_RE = /^[0-9a-f]{7,40}$/iu;
+/** @type {ReadonlyArray<readonly [string, number]>} */
+const HOSTED_PREVIEW_HOST_RULES = [
+  [".workers.dev", 4],
+  [".melodicsoftware.com", 3],
+  [".pages.dev", 3],
+];
+/** @type {ReadonlyArray<readonly [string, number]>} */
+const TUNNEL_PREVIEW_HOST_RULES = [[".trycloudflare.com", 3]];
 
-/** @param {string} rawUrl */
-function isTunnelHostname(rawUrl) {
+/** @param {string} rawUrl @param {ReadonlyArray<readonly [string, number]>} rules */
+function matchesHostRules(rawUrl, rules) {
   try {
     const host = new URL(rawUrl).hostname.toLowerCase();
-    return host.endsWith(".trycloudflare.com") && host.length > ".trycloudflare.com".length;
+    const labels = host.split(".");
+    if (!labels.every((label) => label.length > 0)) return false;
+    return rules.some(([suffix, minLabels]) => host.endsWith(suffix) && labels.length >= minLabels);
   } catch {
     return false;
   }
 }
 
 /** @param {string} rawUrl */
-function isPagesHostname(rawUrl) {
-  try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
-    return host.endsWith(".pages.dev") && host.length > ".pages.dev".length;
-  } catch {
-    return false;
-  }
+function isTunnelHostname(rawUrl) {
+  return matchesHostRules(rawUrl, TUNNEL_PREVIEW_HOST_RULES);
+}
+
+/** @param {string} rawUrl */
+function isHostedPreviewHostname(rawUrl) {
+  return matchesHostRules(rawUrl, HOSTED_PREVIEW_HOST_RULES);
 }
 
 /** @param {string} rawUrl */
@@ -43,7 +53,7 @@ function sanitizePreviewUrl(rawUrl) {
     return null;
   }
   const normalized = parsed.toString();
-  return isPagesHostname(normalized) || isTunnelHostname(normalized) ? normalized : null;
+  return isHostedPreviewHostname(normalized) || isTunnelHostname(normalized) ? normalized : null;
 }
 
 /** @param {string} rawUrl */
@@ -130,7 +140,7 @@ function scanFallbackUrls(corpus) {
     const safeRemote = sanitizePreviewUrl(u);
     if (safeRemote) {
       if (isTunnelHostname(safeRemote) && !found.tunnel) found.tunnel = safeRemote;
-      else if (isPagesHostname(safeRemote) && !found.pages) found.pages = safeRemote;
+      else if (isHostedPreviewHostname(safeRemote) && !found.pages) found.pages = safeRemote;
       continue;
     }
     const safeLocal = sanitizeLocalPreviewUrl(u);
@@ -194,7 +204,7 @@ export function renderLivePreviewCard(preview) {
   const statusBadge = mk(
     "span",
     preview.trusted ? "badge badge-ok" : "badge badge-warn",
-    preview.trusted ? "Preview" : "Unverified preview",
+    preview.trusted ? "Hosted preview" : "Unverified preview",
   );
   const providerBadge = mk("span", "badge badge-info", preview.provider);
   const shaChip = mk("span", "meta-chip mono", preview.sha.slice(0, 7));
