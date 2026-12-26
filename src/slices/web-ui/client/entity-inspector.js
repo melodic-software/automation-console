@@ -266,9 +266,36 @@ async function toggleWorkflowPicker(trigger) {
 
 function clearFocusExpanded() {
   const split = document.querySelector(".workspace-split.focus-expanded");
-  if (!split) return;
+  if (!split) return false;
   split.classList.remove("focus-expanded");
   document.getElementById("item-inspector-expand")?.setAttribute("aria-pressed", "false");
+  return true;
+}
+
+function closeInspectorSheet() {
+  const sheet = document.getElementById("item-inspector-sheet");
+  if (!sheet || sheet.hidden) return false;
+  const closeLink =
+    sheet.querySelector("#item-inspector-close") ??
+    sheet.querySelector('a[aria-label="Close item details"]');
+  if (!(closeLink instanceof HTMLElement)) return false;
+  closeLink.click();
+  return true;
+}
+
+/** @param {KeyboardEvent} ev */
+function handleEscapeKey(ev) {
+  if (
+    ev.key !== "Escape" ||
+    ev.isComposing ||
+    ev.keyCode === 229 ||
+    ev.defaultPrevented ||
+    document.querySelector("dialog[open], .ac-term-popover") ||
+    hasModalOverlay()
+  ) {
+    return;
+  }
+  if (clearFocusExpanded() || closeInspectorSheet()) ev.preventDefault();
 }
 
 function hydrateCurrentSheet() {
@@ -320,16 +347,7 @@ export function initEntityInspector(hooks = {}) {
   inspectorHooks = hooks;
   hydrateCurrentSheet();
   window.addEventListener("ac:fragment-swapped", hydrateCurrentSheet);
-  document.addEventListener("keydown", (ev) => {
-    if (
-      ev.key === "Escape" &&
-      !ev.defaultPrevented &&
-      !document.querySelector("dialog[open]") &&
-      !hasModalOverlay()
-    ) {
-      clearFocusExpanded();
-    }
-  });
+  document.addEventListener("keydown", handleEscapeKey);
   document.addEventListener("click", (ev) => {
     if (ev.target instanceof Element) handleInspectorClick(ev, ev.target);
   });
