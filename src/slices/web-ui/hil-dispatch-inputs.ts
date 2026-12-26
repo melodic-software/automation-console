@@ -57,6 +57,22 @@ function validateTypedScalarInput(key: string, strVal: string): string | null {
   return null;
 }
 
+function validateAdHocPrefetchInput(
+  val: unknown,
+): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+  if (typeof val !== "string") {
+    return { ok: false, error: 'Input "prefetch_urls" must be a string' };
+  }
+  if (val.includes("\0")) {
+    return { ok: false, error: 'Input "prefetch_urls" contains invalid characters or length' };
+  }
+  const normalized = val.replace(/\r\n?/gu, "\n");
+  if (normalized.length > MAX_INPUT_VALUE_LEN) {
+    return { ok: false, error: 'Input "prefetch_urls" contains invalid characters or length' };
+  }
+  return { ok: true, value: normalized };
+}
+
 function validateSingleDispatchInput(
   key: string,
   val: unknown,
@@ -72,6 +88,7 @@ function validateSingleDispatchInput(
   if (AD_HOC_CONTEXT_KEYS.has(key) && !isAdHocAgentWorkflow(workflow)) {
     return { ok: false, error: `Input "${key}" is only accepted by ad-hoc-agent` };
   }
+  if (key === "prefetch_urls") return validateAdHocPrefetchInput(val);
   if (!isScalarValue(val)) return { ok: false, error: `Input "${key}" must be a scalar value` };
   const strVal = String(val);
   const err = validateTypedScalarInput(key, strVal);

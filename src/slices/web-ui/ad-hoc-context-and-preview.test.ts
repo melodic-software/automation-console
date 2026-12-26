@@ -134,6 +134,10 @@ test("ad-hoc context validators enforce same-owner slugs, https-only prefetch UR
     visibility: "public",
   });
   assert.equal(meta.id, 4242);
+  const missingVis = parseVerifiedRepoMeta("acme/prompts", { id: 4242, full_name: "acme/prompts" });
+  assert.equal(missingVis.isPrivate, true);
+  assert.equal(missingVis.visibility, "private");
+  assert.throws(() => parseVerifiedRepoMeta("acme/prompts", { id: 4242 }));
   assert.throws(() =>
     parseVerifiedRepoMeta("acme/prompts", { id: 4242, full_name: "acme/renamed" }),
   );
@@ -241,7 +245,22 @@ test("POST /api/ad-hoc/dispatch resolves verified context_repo_ids, enforces vis
       inputs: { context_repos: "acme/prompts" },
     });
     assert.equal(wrongWf.status, 400);
-    assert.equal(dispatched.length, 2);
+
+    const multilinePrefetch = await post("/api/hil/dispatch", {
+      repository: "acme/private-app",
+      workflow: "on-ad-hoc-agent.yml",
+      ref: "main",
+      inputs: {
+        mode: "readonly",
+        prefetch_urls: "https://docs.github.com/en/actions\r\nhttps://nodejs.org/api/fs.html",
+      },
+    });
+    assert.equal(multilinePrefetch.status, 202);
+    assert.equal(
+      dispatched[2]?.inputs.prefetch_urls,
+      "https://docs.github.com/en/actions\nhttps://nodejs.org/api/fs.html",
+    );
+    assert.equal(dispatched.length, 3);
   } finally {
     await server.close();
   }
@@ -327,6 +346,16 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
     url: "https://pr-42.demo.pages.dev/",
     sha: "deadbeef01",
   });
+
+  const spoofed = previewClient.detectPreviewState({
+    repository: "acme/demo",
+    number: 99,
+    body: "https://evil.example/?q=pages.dev http://evil.pages.dev https://evil.example/?q=127.0.0.1:4173",
+    activity: [],
+  });
+  assert.equal(spoofed.detectedLive, false);
+  assert.equal(spoofed.livePreview, null);
+  assert.equal(spoofed.pages, "https://pr-99.demo.pages.dev");
 
   const g = globalThis as Record<string, unknown>;
   const prevDoc = g.document;

@@ -19,13 +19,13 @@ export function parseVerifiedRepoMeta(slug: string, raw: unknown): ResolvedRepoM
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
     throw new Error(`Repository "${slug}" lookup returned no numeric repository id`);
   }
-  const fullName = typeof obj?.full_name === "string" ? obj.full_name.trim() : slug;
-  if (fullName.toLowerCase() !== slug.toLowerCase()) {
+  const fullName = typeof obj?.full_name === "string" ? obj.full_name.trim() : "";
+  if (!fullName || fullName.toLowerCase() !== slug.toLowerCase()) {
     throw new Error(
       `Repository "${slug}" resolved to unexpected full_name "${fullName}"; refusing redirect`,
     );
   }
-  const isPrivate = typeof obj?.private === "boolean" && obj.private;
+  const isPrivate = typeof obj?.private === "boolean" ? obj.private : true;
   const rawVis = typeof obj?.visibility === "string" ? obj.visibility.trim().toLowerCase() : "";
   const visibility = rawVis || (isPrivate ? "private" : "public");
   return Object.freeze({ id, fullName, isPrivate, visibility });

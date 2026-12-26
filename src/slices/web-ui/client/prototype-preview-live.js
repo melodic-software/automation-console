@@ -56,15 +56,34 @@ function parseMarkersFromCorpus(corpus) {
   return found.reverse();
 }
 
+/** @param {string} rawUrl */
+function sanitizeLocalPreviewUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1") return null;
+  if (parsed.username !== "" || parsed.password !== "") return null;
+  return parsed.toString();
+}
+
 /** @param {string} corpus */
 function scanFallbackUrls(corpus) {
   /** @type {Record<string, string>} */
   const found = { local: "", tunnel: "", pages: "" };
   for (const m of corpus.matchAll(PREVIEW_URL_RE)) {
     const u = m[0];
-    if (u.includes("trycloudflare.com") && !found.tunnel) found.tunnel = u;
-    else if (u.includes("pages.dev") && !found.pages) found.pages = u;
-    else if (u.includes("127.0.0.1") && !found.local) found.local = u;
+    const safeRemote = sanitizePreviewUrl(u);
+    if (safeRemote) {
+      const host = new URL(safeRemote).hostname.toLowerCase();
+      if (host.endsWith(".trycloudflare.com") && !found.tunnel) found.tunnel = safeRemote;
+      else if (host.endsWith(".pages.dev") && !found.pages) found.pages = safeRemote;
+      continue;
+    }
+    const safeLocal = sanitizeLocalPreviewUrl(u);
+    if (safeLocal && !found.local) found.local = safeLocal;
   }
   return found;
 }
