@@ -17,7 +17,7 @@ const GRAPHQL_SUB_ISSUES_QUERY = `
 query ListSubIssues($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     issue(number: $number) {
-      subIssues(first: 50) {
+      subIssues(first: 100) {
         nodes {
           number
           title

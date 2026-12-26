@@ -129,9 +129,17 @@ async function handleEntityGet(
   }
   if (!ensureAllowlistedRepo(ctx, repo)) return;
   const client = entityClientFor(ctx);
-  const entity = await (kind === "pull_request"
+  const rawEntity = await (kind === "pull_request"
     ? client.fetchPrEntity(repo, num)
     : client.fetchIssueEntity(repo, num));
+  const access = resolveHilAccess(ctx.hil);
+  const entity =
+    Array.isArray(rawEntity.subIssues) && rawEntity.subIssues.length > 0
+      ? {
+          ...rawEntity,
+          subIssues: rawEntity.subIssues.filter((sub) => access.isRepoAllowed(sub.repository)),
+        }
+      : rawEntity;
   ctx.responder.sendJson(200, { schemaVersion: 1, entity });
 }
 
