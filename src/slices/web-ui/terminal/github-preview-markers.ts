@@ -1,4 +1,5 @@
-import { isPlainObject } from "../terminal-shared.ts";
+import type { HilExecFileImpl } from "../hil-validators.ts";
+import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
 import type { EntityActivityItem } from "./hil-issue-actions.ts";
 
 /** Preview deployment parsed from `<!-- automation-preview:v1 ... -->` markers. */
@@ -235,6 +236,114 @@ export function parsePreviewMarkersFromRawEntity(
     );
   }
   return dedupeNewestFirst(collected);
+}
+
+const GH_PREVIEW_GRAPHQL_TIMEOUT_MS = 15_000;
+const GRAPHQL_PR_PREVIEW_QUERY = `
+query FetchPrPreviewMarkers($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      body
+      author { __typename login }
+      authorAssociation
+      comments(last: 100) {
+        nodes { body createdAt authorAssociation author { __typename login } }
+      }
+      reviews(last: 100) {
+        nodes { body submittedAt authorAssociation author { __typename login } }
+      }
+    }
+  }
+}`;
+const GRAPHQL_ISSUE_PREVIEW_QUERY = `
+query FetchIssuePreviewMarkers($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    issue(number: $number) {
+      body
+      author { __typename login }
+      authorAssociation
+      comments(last: 100) {
+        nodes { body createdAt authorAssociation author { __typename login } }
+      }
+    }
+  }
+}`;
+
+function extractGraphqlNodes(container: unknown): readonly unknown[] {
+  if (!isPlainObject(container) || !Array.isArray(container.nodes)) return [];
+  return container.nodes;
+}
+
+function normalizeGraphqlPreviewEntity(
+  kind: "pull_request" | "issue",
+  parsed: unknown,
+): Record<string, unknown> | null {
+  if (!isPlainObject(parsed)) return null;
+  const data = isPlainObject(parsed.data) ? parsed.data : null;
+  const repoNode = data && isPlainObject(data.repository) ? data.repository : null;
+  const field = kind === "pull_request" ? "pullRequest" : "issue";
+  const node = repoNode && isPlainObject(repoNode[field]) ? repoNode[field] : null;
+  if (!node) return null;
+  return {
+    body: typeof node.body === "string" ? node.body : "",
+    author: node.author,
+    authorAssociation: node.authorAssociation,
+    comments: extractGraphqlNodes(node.comments),
+    ...(kind === "pull_request" ? { reviews: extractGraphqlNodes(node.reviews) } : {}),
+  };
+}
+
+/** Quick check whether raw entity body, comments, or reviews contain any preview marker. */
+export function hasRawPreviewMarker(raw: Record<string, unknown>): boolean {
+  if (typeof raw.body === "string" && raw.body.toLowerCase().includes(MARKER_PREFIX)) return true;
+  for (const field of ["comments", "reviews"] as const) {
+    const list = raw[field];
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (
+        isPlainObject(item) &&
+        typeof item.body === "string" &&
+        item.body.toLowerCase().includes(MARKER_PREFIX)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Fail-soft GraphQL fetch returning comments/reviews with authoritative actor `__typename`. */
+export async function fetchGitHubPreviewSourceViaGh(
+  kind: "pull_request" | "issue",
+  repository: string,
+  num: number,
+  execImpl: HilExecFileImpl,
+): Promise<Record<string, unknown> | null> {
+  const [owner, repo] = repository.split("/");
+  if (!owner || !repo || !Number.isSafeInteger(num) || num <= 0) return null;
+  const query = kind === "pull_request" ? GRAPHQL_PR_PREVIEW_QUERY : GRAPHQL_ISSUE_PREVIEW_QUERY;
+  try {
+    const res = await execImpl(
+      "gh",
+      [
+        "api",
+        "graphql",
+        "-f",
+        `query=${query}`,
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `repo=${repo}`,
+        "-F",
+        `number=${num}`,
+      ],
+      { shell: false, timeout: GH_PREVIEW_GRAPHQL_TIMEOUT_MS },
+    );
+    const parsed = tryParseJson(res?.stdout ?? "{}");
+    return parsed.ok ? normalizeGraphqlPreviewEntity(kind, parsed.value) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Parse preview deployments from activity entries and body (newest first, O(n) linear scan). */

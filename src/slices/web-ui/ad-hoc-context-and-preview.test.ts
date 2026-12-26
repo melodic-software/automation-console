@@ -360,28 +360,80 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
   assert.equal(markers[0]?.url, "https://pr-42.demo.pages.dev/app");
   assert.equal(markers[0]?.sha, "abcdef1234567890");
 
-  const prEntity = await fetchGitHubEntityViaGh("pull_request", "acme/demo", 42, async () => ({
-    stdout: JSON.stringify({
+  const makeRealisticPrExec = (params: {
+    readonly number: number;
+    readonly title: string;
+    readonly body?: string;
+    readonly viewComments: readonly Record<string, unknown>[];
+    readonly graphqlComments?: readonly Record<string, unknown>[] | null;
+    readonly graphqlReviews?: readonly Record<string, unknown>[];
+  }) => {
+    return async (_file: string, args: readonly string[]) => {
+      if (args[0] === "api" && args[1] === "graphql") {
+        if (params.graphqlComments === null) throw new Error("graphql unavailable");
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: {
+                pullRequest: {
+                  body: params.body ?? "",
+                  author: { __typename: "User", login: "kyle-sexton" },
+                  authorAssociation: "MEMBER",
+                  comments: { nodes: params.graphqlComments ?? [] },
+                  reviews: { nodes: params.graphqlReviews ?? [] },
+                },
+              },
+            },
+          }),
+          stderr: "",
+        };
+      }
+      return {
+        stdout: JSON.stringify({
+          number: params.number,
+          title: params.title,
+          state: "OPEN",
+          url: `https://github.com/acme/demo/pull/${params.number}`,
+          body: params.body ?? "",
+          labels: [],
+          comments: params.viewComments,
+        }),
+        stderr: "",
+      };
+    };
+  };
+
+  const prEntity = await fetchGitHubEntityViaGh(
+    "pull_request",
+    "acme/demo",
+    42,
+    makeRealisticPrExec({
       number: 42,
       title: "Prototype PR",
-      state: "OPEN",
-      url: "https://github.com/acme/demo/pull/42",
       body: "Preview ready",
-      labels: [],
-      comments: [
+      viewComments: [
         {
-          author: { login: "github-actions[bot]" },
+          author: { login: "github-actions" },
+          authorAssociation: "NONE",
+          createdAt: "2026-12-26T02:00:00Z",
+          body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://pr-42.demo.pages.dev sha=deadbeef01 -->",
+        },
+      ],
+      graphqlComments: [
+        {
+          author: { __typename: "Bot", login: "github-actions" },
+          authorAssociation: "NONE",
           createdAt: "2026-12-26T02:00:00Z",
           body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://pr-42.demo.pages.dev sha=deadbeef01 -->",
         },
       ],
     }),
-    stderr: "",
-  }));
+  );
 
   assert.equal(prEntity.previews?.length, 1);
   assert.equal(prEntity.previews?.[0]?.url, "https://pr-42.demo.pages.dev/");
   assert.equal(prEntity.previews?.[0]?.sha, "deadbeef01");
+  assert.equal(prEntity.previews?.[0]?.trusted, true);
 
   const previewClient = (await import(
     new URL("./client/prototype-preview-live.js", import.meta.url).href
@@ -408,7 +460,7 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
     provider: "cloudflare-pages",
     url: "https://pr-42.demo.pages.dev/",
     sha: "deadbeef01",
-    author: "github-actions[bot]",
+    author: "github-actions",
     trusted: true,
   });
 
@@ -426,28 +478,29 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
 
   const longComments = [
     {
-      author: { login: "github-actions[bot]" },
+      author: { __typename: "Bot", login: "github-actions" },
+      authorAssociation: "NONE",
       createdAt: "2026-12-26T00:00:00Z",
       body: `${"x".repeat(5000)}\n<!-- automation-preview:v1 provider=cloudflare-pages url=https://sticky.demo.pages.dev sha=0123456 -->`,
     },
     ...Array.from({ length: 45 }, (_, idx) => ({
-      author: { login: "reviewer" },
+      author: { __typename: "User", login: "reviewer" },
+      authorAssociation: "NONE",
       createdAt: `2026-12-26T01:${String(idx).padStart(2, "0")}:00Z`,
       body: `Regular review comment #${idx}`,
     })),
   ];
-  const busyPr = await fetchGitHubEntityViaGh("pull_request", "acme/demo", 88, async () => ({
-    stdout: JSON.stringify({
+  const busyPr = await fetchGitHubEntityViaGh(
+    "pull_request",
+    "acme/demo",
+    88,
+    makeRealisticPrExec({
       number: 88,
       title: "Busy PR",
-      state: "OPEN",
-      url: "https://github.com/acme/demo/pull/88",
-      body: "",
-      labels: [],
-      comments: longComments,
+      viewComments: longComments.map((c) => ({ ...c, author: { login: c.author.login } })),
+      graphqlComments: longComments,
     }),
-    stderr: "",
-  }));
+  );
   assert.equal(busyPr.previews?.[0]?.url, "https://sticky.demo.pages.dev/");
   assert.equal(busyPr.previews?.[0]?.trusted, true);
 
@@ -549,68 +602,110 @@ test("on-ad-hoc-agent.yml declares every forwarded /api/ad-hoc/dispatch input ke
   }
 });
 
-test("preview markers harden bot trust, chronological sorting, trust precedence, and tunnel hostname matching", async () => {
-  const bareLoginPr = await fetchGitHubEntityViaGh("pull_request", "acme/demo", 101, async () => ({
-    stdout: JSON.stringify({
-      number: 101,
-      title: "Bare login check",
-      state: "OPEN",
-      url: "https://github.com/acme/demo/pull/101",
-      body: "",
-      labels: [],
-      comments: [
-        {
-          author: { login: "github-actions" },
-          authorAssociation: "NONE",
-          createdAt: "2026-12-26T01:00:00Z",
-          body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://bare.demo.pages.dev sha=aaaaaaa -->",
-        },
-        {
-          author: { login: "github-actions", type: "User" },
-          authorAssociation: "NONE",
-          createdAt: "2026-12-26T01:05:00Z",
-          body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://user.demo.pages.dev sha=bbbbbbb -->",
-        },
-      ],
-    }),
-    stderr: "",
-  }));
-  assert.equal(bareLoginPr.previews?.length, 2);
-  assert.equal(bareLoginPr.previews?.[0]?.trusted, false);
-  assert.equal(bareLoginPr.previews?.[1]?.trusted, false);
+test("preview markers harden bot trust via GraphQL actor type, chronological sorting, trust precedence, and tunnel hostname matching", async () => {
+  const bareFallbackPr = await fetchGitHubEntityViaGh(
+    "pull_request",
+    "acme/demo",
+    101,
+    async (_file, args) => {
+      if (args[0] === "api" && args[1] === "graphql") throw new Error("graphql unavailable");
+      return {
+        stdout: JSON.stringify({
+          number: 101,
+          title: "GraphQL unavailable fails closed on bare login",
+          state: "OPEN",
+          url: "https://github.com/acme/demo/pull/101",
+          body: "",
+          labels: [],
+          comments: [
+            {
+              author: { login: "github-actions" },
+              authorAssociation: "NONE",
+              createdAt: "2026-12-26T01:00:00Z",
+              body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://bare.demo.pages.dev sha=aaaaaaa -->",
+            },
+          ],
+        }),
+        stderr: "",
+      };
+    },
+  );
+  assert.equal(bareFallbackPr.previews?.length, 1);
+  assert.equal(bareFallbackPr.previews?.[0]?.trusted, false);
 
   const reviewVsCommentPr = await fetchGitHubEntityViaGh(
     "pull_request",
     "acme/demo",
     102,
-    async () => ({
-      stdout: JSON.stringify({
-        number: 102,
-        title: "Review vs comment timestamp ordering",
-        state: "OPEN",
-        url: "https://github.com/acme/demo/pull/102",
-        body: "",
-        labels: [],
-        comments: [
-          {
-            author: { login: "github-actions[bot]" },
-            createdAt: "2026-12-26T03:00:00Z",
-            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://newer-comment.demo.pages.dev sha=bbbbbbb -->",
-          },
-        ],
-        reviews: [
-          {
-            author: { login: "github-actions", __typename: "Bot" },
-            submittedAt: "2026-12-26T01:00:00Z",
-            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://older-review.demo.pages.dev sha=aaaaaaa -->",
-          },
-        ],
-      }),
-      stderr: "",
-    }),
+    async (_file, args) => {
+      if (args[0] === "api" && args[1] === "graphql") {
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: {
+                pullRequest: {
+                  body: "",
+                  author: { __typename: "User", login: "kyle-sexton" },
+                  authorAssociation: "MEMBER",
+                  comments: {
+                    nodes: [
+                      {
+                        author: { __typename: "Bot", login: "github-actions" },
+                        authorAssociation: "NONE",
+                        createdAt: "2026-12-26T03:00:00Z",
+                        body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://newer-comment.demo.pages.dev sha=bbbbbbb -->",
+                      },
+                    ],
+                  },
+                  reviews: {
+                    nodes: [
+                      {
+                        author: { __typename: "Bot", login: "melodic-automation-lanes" },
+                        authorAssociation: "CONTRIBUTOR",
+                        submittedAt: "2026-12-26T01:00:00Z",
+                        body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://older-review.demo.pages.dev sha=aaaaaaa -->",
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          }),
+          stderr: "",
+        };
+      }
+      return {
+        stdout: JSON.stringify({
+          number: 102,
+          title: "Review vs comment timestamp ordering",
+          state: "OPEN",
+          url: "https://github.com/acme/demo/pull/102",
+          body: "",
+          labels: [],
+          comments: [
+            {
+              author: { login: "github-actions" },
+              authorAssociation: "NONE",
+              createdAt: "2026-12-26T03:00:00Z",
+              body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://newer-comment.demo.pages.dev sha=bbbbbbb -->",
+            },
+          ],
+          reviews: [
+            {
+              author: { login: "melodic-automation-lanes" },
+              authorAssociation: "CONTRIBUTOR",
+              submittedAt: "2026-12-26T01:00:00Z",
+              body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://older-review.demo.pages.dev sha=aaaaaaa -->",
+            },
+          ],
+        }),
+        stderr: "",
+      };
+    },
   );
   assert.equal(reviewVsCommentPr.previews?.[0]?.url, "https://newer-comment.demo.pages.dev/");
   assert.equal(reviewVsCommentPr.previews?.[0]?.sha, "bbbbbbb");
+  assert.equal(reviewVsCommentPr.previews?.[0]?.trusted, true);
   assert.equal(reviewVsCommentPr.previews?.[1]?.url, "https://older-review.demo.pages.dev/");
   assert.equal(reviewVsCommentPr.previews?.[1]?.trusted, true);
 
@@ -618,36 +713,66 @@ test("preview markers harden bot trust, chronological sorting, trust precedence,
     "pull_request",
     "acme/demo",
     103,
-    async () => ({
-      stdout: JSON.stringify({
-        number: 103,
-        title: "Untrusted comments cannot displace trusted bot preview",
-        state: "OPEN",
-        url: "https://github.com/acme/demo/pull/103",
-        body: "",
-        labels: [],
-        comments: [
-          {
-            author: { login: "github-actions[bot]" },
-            createdAt: "2026-12-26T01:00:00Z",
-            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://genuine.demo.pages.dev sha=1111111 -->",
-          },
-          {
-            author: { login: "external-user" },
-            authorAssociation: "NONE",
-            createdAt: "2026-12-26T02:00:00Z",
-            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://genuine.demo.pages.dev sha=9999999 -->",
-          },
-          {
-            author: { login: "external-user" },
-            authorAssociation: "NONE",
-            createdAt: "2026-12-26T03:00:00Z",
-            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://attacker.demo.pages.dev sha=8888888 -->",
-          },
-        ],
-      }),
-      stderr: "",
-    }),
+    async (_file, args) => {
+      if (args[0] === "api" && args[1] === "graphql") {
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: {
+                pullRequest: {
+                  body: "",
+                  author: { __typename: "User", login: "kyle-sexton" },
+                  authorAssociation: "MEMBER",
+                  comments: {
+                    nodes: [
+                      {
+                        author: { __typename: "Bot", login: "github-actions" },
+                        authorAssociation: "NONE",
+                        createdAt: "2026-12-26T01:00:00Z",
+                        body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://genuine.demo.pages.dev sha=1111111 -->",
+                      },
+                      {
+                        author: { __typename: "User", login: "github-actions" },
+                        authorAssociation: "NONE",
+                        createdAt: "2026-12-26T02:00:00Z",
+                        body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://genuine.demo.pages.dev sha=9999999 -->",
+                      },
+                      {
+                        author: { __typename: "User", login: "external-user" },
+                        authorAssociation: "NONE",
+                        createdAt: "2026-12-26T03:00:00Z",
+                        body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://attacker.demo.pages.dev sha=8888888 -->",
+                      },
+                    ],
+                  },
+                  reviews: { nodes: [] },
+                },
+              },
+            },
+          }),
+          stderr: "",
+        };
+      }
+      return {
+        stdout: JSON.stringify({
+          number: 103,
+          title: "Untrusted comments cannot displace trusted bot preview",
+          state: "OPEN",
+          url: "https://github.com/acme/demo/pull/103",
+          body: "",
+          labels: [],
+          comments: [
+            {
+              author: { login: "github-actions" },
+              authorAssociation: "NONE",
+              createdAt: "2026-12-26T01:00:00Z",
+              body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://genuine.demo.pages.dev sha=1111111 -->",
+            },
+          ],
+        }),
+        stderr: "",
+      };
+    },
   );
   assert.equal(trustPrecedencePr.previews?.length, 2);
   assert.equal(trustPrecedencePr.previews?.[0]?.url, "https://genuine.demo.pages.dev/");

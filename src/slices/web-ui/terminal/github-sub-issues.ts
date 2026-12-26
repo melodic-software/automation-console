@@ -1,12 +1,14 @@
 import type { HilExecFileImpl } from "../hil-validators.ts";
 import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
 import {
+  fetchGitHubPreviewSourceViaGh,
   type GitHubPreviewDeployment,
+  hasRawPreviewMarker,
   parsePreviewMarkersFromRawEntity,
 } from "./github-preview-markers.ts";
 import type { EntityActivityItem } from "./hil-issue-actions.ts";
 
-export type { GitHubPreviewDeployment };
+export { fetchGitHubPreviewSourceViaGh, type GitHubPreviewDeployment, hasRawPreviewMarker };
 
 const GH_SUB_ISSUES_TIMEOUT_MS = 15_000;
 const MAX_SUB_ISSUES_PAGES = 5;
@@ -117,12 +119,13 @@ export function extractEntityOptionals(
   raw: Record<string, unknown>,
   activity: readonly EntityActivityItem[],
   subIssues: readonly GitHubSubIssueItem[],
+  previewSource?: Record<string, unknown> | null,
 ) {
   const author =
     isPlainObject(raw.author) && typeof raw.author.login === "string"
       ? raw.author.login
       : undefined;
-  const previews = parsePreviewMarkersFromRawEntity(raw, activity);
+  const previews = parsePreviewMarkersFromRawEntity(previewSource ?? raw, activity);
   return {
     ...(author ? { author } : {}),
     ...(typeof raw.createdAt === "string" ? { createdAt: raw.createdAt } : {}),

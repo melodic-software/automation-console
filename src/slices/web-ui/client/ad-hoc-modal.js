@@ -128,12 +128,14 @@ function buildContextPrefetchSection(fleetRepos, getTargetRepo) {
   prefetchArea.addEventListener("input", syncSummary);
   renderRepoChips();
 
+  const extraLbl = mk("label", "stack-sm");
+  extraLbl.append(mk("span", "muted", "Additional same-org context repositories"), extraInput);
   const inner = mk("div", "details-body stack-sm");
   const repoSec = mk("div", "stack-sm");
   repoSec.append(
     mk("span", "muted", `Context repos (max ${MAX_CONTEXT_REPOS}, read-only sibling clones)`),
     chipWrap,
-    extraInput,
+    extraLbl,
   );
   const urlLbl = mk("label", "stack-sm");
   urlLbl.append(mk("span", "muted", "Prefetch URLs (1 HTTPS URL per line)"), prefetchArea);

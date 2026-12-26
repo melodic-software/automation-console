@@ -19,9 +19,11 @@ import {
 } from "../terminal-shared.ts";
 import {
   extractEntityOptionals,
+  fetchGitHubPreviewSourceViaGh,
   fetchGitHubSubIssuesViaGh,
   type GitHubPreviewDeployment,
   type GitHubSubIssueItem,
+  hasRawPreviewMarker,
 } from "./github-sub-issues.ts";
 import {
   type AsyncResumeRequest,
@@ -272,6 +274,9 @@ export async function fetchGitHubEntityViaGh(
     ]),
     kind === "issue" ? fetchGitHubSubIssuesViaGh(repository, num, execImpl) : Promise.resolve([]),
   ]);
+  const previewSource = hasRawPreviewMarker(raw)
+    ? await fetchGitHubPreviewSourceViaGh(kind, repository, num, execImpl)
+    : null;
   const body = typeof raw.body === "string" ? raw.body : "";
   const labels = (Array.isArray(raw.labels) ? raw.labels : []).map((l) =>
     normalizeInventoryLabel(isPlainObject(l) ? l : {}),
@@ -287,7 +292,7 @@ export async function fetchGitHubEntityViaGh(
     workStatus: deriveEntityWorkStatus(raw, labels),
     labels: Object.freeze(labels),
     handoffCheckpoint: parseHandoffCheckpoint(body),
-    ...extractEntityOptionals(raw, normalizeEntityActivity(raw), subIssues),
+    ...extractEntityOptionals(raw, normalizeEntityActivity(raw), subIssues, previewSource),
   });
 }
 
