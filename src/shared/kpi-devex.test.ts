@@ -477,3 +477,55 @@ test("computeKpiRollup derives fallback reviewRounds by headSha/runId and preser
     assert.equal(liveStream.reviewRounds.byRepo[1]?.maxReviewRounds, 1);
   }
 });
+
+test("computeKpiRollup resolves fallback reviewRounds headSha from sibling workflow/non-review records and collapses partitioned code-review legs", () => {
+  const reviewWithoutSha = {
+    kind: "lane-outcome",
+    repository: "acme/api",
+    lane: "pull-request-review",
+    stage: "pr-pipeline",
+    entityKind: "pr",
+    entityId: "55",
+    runId: "8001",
+    runAttempt: 1,
+    outcome: "success",
+  };
+  const siblingChecksWithSha = {
+    kind: "workflow-run",
+    repository: "acme/api",
+    lane: "run-checks",
+    workflow: "run-checks",
+    runId: "8001",
+    headSha: "deadbeef55",
+    outcome: "success",
+  };
+  const rerunSameShaPartition1 = {
+    kind: "lane-outcome",
+    repository: "acme/api",
+    lane: "code-review",
+    stage: "code-review",
+    entityKind: "pr",
+    entityId: "55",
+    runId: "8002",
+    legId: "p01-primary",
+    shardId: "p01",
+    headSha: "deadbeef55",
+    outcome: "success",
+  };
+  const rerunSameShaPartition2 = {
+    ...rerunSameShaPartition1,
+    legId: "p02-primary",
+    shardId: "p02",
+  };
+
+  for (const ordered of [
+    [reviewWithoutSha, siblingChecksWithSha, rerunSameShaPartition1, rerunSameShaPartition2],
+    [rerunSameShaPartition2, rerunSameShaPartition1, siblingChecksWithSha, reviewWithoutSha],
+  ]) {
+    const rollup = computeKpiRollup(ordered, { generatedAt: "2026-12-26T12:00:00Z" });
+    assert.equal(rollup.reviewRounds.prCount, 1);
+    assert.equal(rollup.reviewRounds.reviewRoundsP50, 1);
+    assert.equal(rollup.reviewRounds.reviewRoundsP95, 1);
+    assert.equal(rollup.reviewRounds.maxReviewRounds, 1);
+  }
+});

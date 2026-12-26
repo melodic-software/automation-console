@@ -5,7 +5,8 @@ import { readCleanId } from "./telemetry-reconciler-merge.ts";
 
 type PercentileFn = (values: readonly number[], p: number) => number | null;
 
-const REVIEW_ROUND_LANES = new Set([
+export const REVIEW_ROUND_LANES: ReadonlySet<string> = new Set([
+  "code-review",
   "pull-request-review",
   "review-pull-request",
   "on-pull-request-review",
@@ -99,15 +100,15 @@ export function createReviewRoundsAccumulator() {
   }
 
   function recordOutcomeFallback(ev: Record<string, unknown>): void {
-    if (!isFallbackReviewRoundOutcome(ev)) return;
-    const repo = readRepoName(ev);
-    const prKey = readPrKey(ev, repo);
     const headSha = (readTrimmed(ev.headSha) || readTrimmed(ev.head_sha)).toLowerCase();
     const runId = readCleanId(ev.runId);
-    if (!prKey || (headSha === "" && runId === "")) return;
     if (runId !== "" && headSha !== "" && !runIdToSha.has(runId)) {
       runIdToSha.set(runId, headSha);
     }
+    if (!isFallbackReviewRoundOutcome(ev)) return;
+    const repo = readRepoName(ev);
+    const prKey = readPrKey(ev, repo);
+    if (!prKey || (headSha === "" && runId === "")) return;
     let bucket = fallbackByPr.get(prKey);
     if (!bucket) {
       bucket = { repo, signals: [] };
