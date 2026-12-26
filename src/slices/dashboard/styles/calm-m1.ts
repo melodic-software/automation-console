@@ -191,8 +191,10 @@ export const CALM_M1_CSS = `@layer components {
     border: var(--border-w) solid var(--border); font-family: var(--font-mono); font-size: var(--text-xs);
     overflow-wrap: anywhere;
   }
-  .proto-workspace { display: grid; gap: var(--space-3); }
-  .proto-workspace[data-layout="split"] { grid-template-columns: minmax(0, 1.45fr) minmax(16rem, 1fr); align-items: start; }
+  .proto-workspace { display: grid; gap: var(--space-3); container-type: inline-size; }
+  @container (min-width: 44rem) {
+    .proto-workspace[data-layout="split"] { grid-template-columns: minmax(0, 1.45fr) minmax(16rem, 1fr); align-items: start; }
+  }
   .proto-stage-shell {
     display: grid; gap: var(--space-2); border: var(--border-w) solid var(--edge);
     border-radius: var(--radius-sm); background: var(--surface-elevated); padding: var(--space-2);

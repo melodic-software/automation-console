@@ -106,7 +106,7 @@ export function renderPrototypePreview(host, entity, ctx) {
   head.append(headText, toggleBtn);
 
   const workspace = mk("div", "proto-workspace");
-  workspace.dataset.layout = "split";
+  workspace.dataset.layout = "stacked";
   const stage = createPrototypeStage({
     onToggleLayout: () => {
       const next = workspace.dataset.layout === "split" ? "stacked" : "split";

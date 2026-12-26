@@ -157,8 +157,9 @@ export function createPrototypeStage(opts) {
   const pins = [];
   /** @type {Array<{ readonly points: Array<{ x: number; y: number }> }>} */
   const strokes = [];
-  /** @type {Array<"pin" | "stroke">} */
+  /** @type {Array<{ kind: "pin"; ref: { x: number; y: number; n: number } } | { kind: "stroke"; ref: { readonly points: Array<{ x: number; y: number }> } }>} */
   const history = [];
+  let nextPinNumber = 1;
 
   const viewportBox = mk("div", "proto-stage-viewport");
   viewportBox.dataset.viewport = viewport;
@@ -203,6 +204,8 @@ export function createPrototypeStage(opts) {
         mkBtn(`Pin #${pin.n} (${pin.x}%, ${pin.y}%) ×`, "chip", () => {
           const idx = pins.indexOf(pin);
           if (idx >= 0) pins.splice(idx, 1);
+          const hIdx = history.findIndex((h) => h.kind === "pin" && h.ref === pin);
+          if (hIdx >= 0) history.splice(hIdx, 1);
           redraw();
         }),
       );
@@ -215,15 +218,18 @@ export function createPrototypeStage(opts) {
     if (mode === "interact") return;
     const pt = toPercentPoint(canvas, ev);
     if (mode === "pin") {
-      pins.push({ x: pt.x, y: pt.y, n: pins.length + 1 });
-      history.push("pin");
+      const pin = { x: pt.x, y: pt.y, n: nextPinNumber };
+      nextPinNumber += 1;
+      pins.push(pin);
+      history.push({ kind: "pin", ref: pin });
       redraw();
       return;
     }
     drawing = true;
     canvas.setPointerCapture?.(ev.pointerId);
-    strokes.push({ points: [pt] });
-    history.push("stroke");
+    const stroke = { points: [pt] };
+    strokes.push(stroke);
+    history.push({ kind: "stroke", ref: stroke });
     redraw();
   });
   canvas.addEventListener("pointermove", (ev) => {
@@ -266,7 +272,7 @@ export function createPrototypeStage(opts) {
     },
   );
 
-  const layoutBtn = mkBtn("Layout: Split", "btn btn-ghost btn-sm", () => {
+  const layoutBtn = mkBtn("Layout: Stacked", "btn btn-ghost btn-sm", () => {
     const next = opts.onToggleLayout();
     layoutBtn.textContent = next === "split" ? "Layout: Split" : "Layout: Stacked";
   });
@@ -277,14 +283,21 @@ export function createPrototypeStage(opts) {
   });
   const undoBtn = mkBtn("Undo", "btn btn-ghost btn-sm", () => {
     const last = history.pop();
-    if (last === "pin") pins.pop();
-    else if (last === "stroke") strokes.pop();
+    if (!last) return;
+    if (last.kind === "pin") {
+      const idx = pins.indexOf(last.ref);
+      if (idx >= 0) pins.splice(idx, 1);
+    } else {
+      const idx = strokes.indexOf(last.ref);
+      if (idx >= 0) strokes.splice(idx, 1);
+    }
     redraw();
   });
   const clearBtn = mkBtn("Clear", "btn btn-ghost btn-sm", () => {
     pins.length = 0;
     strokes.length = 0;
     history.length = 0;
+    nextPinNumber = 1;
     redraw();
   });
 
@@ -319,8 +332,10 @@ export function createPrototypeStage(opts) {
   const addPinBtn = mkBtn("Add pin", "btn btn-secondary btn-sm", () => {
     const x = parsePinCoord(xInput.value);
     const y = parsePinCoord(yInput.value);
-    pins.push({ x, y, n: pins.length + 1 });
-    history.push("pin");
+    const pin = { x, y, n: nextPinNumber };
+    nextPinNumber += 1;
+    pins.push(pin);
+    history.push({ kind: "pin", ref: pin });
     redraw();
   });
   pinControls.append(xLbl, yLbl, addPinBtn, undoBtn, clearBtn);
@@ -342,6 +357,7 @@ export function createPrototypeStage(opts) {
       pins.length = 0;
       strokes.length = 0;
       history.length = 0;
+      nextPinNumber = 1;
       redraw();
     },
   };
