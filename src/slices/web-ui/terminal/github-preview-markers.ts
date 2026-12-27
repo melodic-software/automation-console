@@ -3,6 +3,7 @@ import type { EntityActivityItem } from "./hil-issue-actions.ts";
 
 type PreviewHostingMode = "hosted" | "tunnel";
 type PreviewLifecycle = "ephemeral" | "persistent";
+export type PreviewVisibility = "public" | "shared" | "private";
 
 /** Preview deployment parsed from `<!-- automation-preview:v1 ... -->` markers. */
 export interface GitHubPreviewDeployment {
@@ -10,7 +11,8 @@ export interface GitHubPreviewDeployment {
   readonly url: string;
   readonly sha: string;
   readonly mode: PreviewHostingMode;
-  readonly embeddable?: boolean | undefined;
+  readonly visibility?: PreviewVisibility | undefined;
+  readonly label?: string | undefined;
   readonly lifecycle?: PreviewLifecycle | undefined;
   readonly author?: string | undefined;
   readonly createdAt?: string | undefined;
@@ -22,9 +24,10 @@ const MARKER_CLOSE = "-->";
 const MARKER_PREFIX = "automation-preview:v1";
 const MAX_MARKER_LEN = 512;
 const MAX_SCAN_TEXT_LEN = 65_536;
-const PREVIEW_ATTR_RE = /\b(provider|url|sha|lifecycle)=([^\s"'>]+)/giu;
+const PREVIEW_ATTR_RE = /\b(provider|url|sha|lifecycle|visibility|label)=([^\s"'>]+)/giu;
 const SAFE_PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const SAFE_SHA_RE = /^[0-9a-f]{7,40}$/iu;
+const SAFE_LABEL_RE = /^[a-z0-9][a-z0-9._-]{0,47}$/iu;
 const TRUSTED_PREVIEW_BOTS = new Set([
   "github-actions[bot]",
   "cloudflare-pages[bot]",
@@ -88,40 +91,39 @@ export function validateAllowlistedPreviewUrl(
   return mode ? { url: parsed.toString(), mode } : null;
 }
 
-/**
- * Server-SSOT predicate matching the strict `frame-src` CSP allowlist:
- * `https://<preview>.<account>.workers.dev`, `https://<sub...>.melodicsoftware.com`,
- * or explicit-port `http://127.0.0.1:<port>`.
- */
-export function isEmbeddablePreviewUrl(rawUrl: string): boolean {
-  if (typeof rawUrl !== "string") return false;
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  if (parsed.username !== "" || parsed.password !== "") return false;
-  const host = parsed.hostname.toLowerCase();
-  if (parsed.protocol === "http:") {
-    if (host !== "127.0.0.1" || !/^\d+$/u.test(parsed.port)) return false;
-    const port = Number(parsed.port);
-    return port >= 1 && port <= 65535;
-  }
-  if (parsed.protocol !== "https:" || parsed.port !== "") return false;
-  const labels = host.split(".");
-  if (!labels.every((label) => label.length > 0)) return false;
-  if (host.endsWith(".workers.dev")) return labels.length >= 4;
-  if (host.endsWith(".melodicsoftware.com")) return labels.length >= 3;
-  return false;
-}
-
 function parseLifecycle(raw: string | undefined): PreviewLifecycle | undefined {
   const clean = (raw ?? "").trim().toLowerCase();
   if (clean === "ephemeral" || clean === "persistent") return clean;
   return undefined;
+}
+
+function parseVisibility(raw: string | undefined): PreviewVisibility | undefined {
+  const clean = (raw ?? "").trim().toLowerCase();
+  if (clean === "public" || clean === "shared" || clean === "private") return clean;
+  return undefined;
+}
+
+/** Infer preview visibility tier from canonical hostnames when not declared explicitly. */
+export function inferPreviewVisibility(
+  rawUrl: string,
+  mode: PreviewHostingMode | "local" = "hosted",
+): PreviewVisibility {
+  if (mode === "local") return "private";
+  let host = "";
+  try {
+    host = new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return "public";
+  }
+  if (host === "127.0.0.1") return "private";
+  if (host.includes("-previews-shared.") || host.includes("-shared.")) return "shared";
+  if (host.includes("-previews-private.") || host.includes("-private.")) return "private";
+  return "public";
+}
+
+function parseMarkerLabel(raw: string | undefined): string | undefined {
+  const clean = (raw ?? "").trim();
+  return clean && SAFE_LABEL_RE.test(clean) ? clean : undefined;
 }
 
 export function isTrustedPreviewAuthor(meta?: Omit<PreviewSourceEntry, "body">): boolean {
@@ -132,28 +134,37 @@ export function isTrustedPreviewAuthor(meta?: Omit<PreviewSourceEntry, "body">):
   return assoc !== "" && TRUSTED_ASSOCIATIONS.has(assoc);
 }
 
-function parseMarkerAttrs(
-  rawAttrs: string,
-  meta?: Omit<PreviewSourceEntry, "body">,
-): GitHubPreviewDeployment | null {
+function extractRawMarkerAttrMap(rawAttrs: string): Record<string, string> {
   const attrs: Record<string, string> = {};
   for (const m of rawAttrs.matchAll(PREVIEW_ATTR_RE)) {
     const key = m[1]?.toLowerCase() ?? "";
     const val = m[2]?.trim() ?? "";
     if (key && val) attrs[key] = val;
   }
+  return attrs;
+}
+
+function parseMarkerAttrs(
+  rawAttrs: string,
+  meta?: Omit<PreviewSourceEntry, "body">,
+): GitHubPreviewDeployment | null {
+  const attrs = extractRawMarkerAttrMap(rawAttrs);
   const provider = (attrs.provider ?? "").toLowerCase();
   const sha = (attrs.sha ?? "").toLowerCase();
   const validated = attrs.url ? validateAllowlistedPreviewUrl(attrs.url) : null;
   if (!SAFE_PROVIDER_RE.test(provider) || !SAFE_SHA_RE.test(sha) || !validated) return null;
   const lifecycle = parseLifecycle(attrs.lifecycle);
+  const visibility =
+    parseVisibility(attrs.visibility) ?? inferPreviewVisibility(validated.url, validated.mode);
+  const label = parseMarkerLabel(attrs.label);
   const trusted = isTrustedPreviewAuthor(meta);
   return Object.freeze({
     provider,
     url: validated.url,
     sha,
     mode: validated.mode,
-    embeddable: trusted && isEmbeddablePreviewUrl(validated.url),
+    visibility,
+    ...(label ? { label } : {}),
     ...(lifecycle ? { lifecycle } : {}),
     ...(meta?.author ? { author: meta.author } : {}),
     ...(meta?.createdAt ? { createdAt: meta.createdAt } : {}),

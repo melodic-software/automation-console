@@ -446,24 +446,17 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
       hosted: string;
       local: string;
       livePreview: {
+        id: string;
+        label: string;
         provider: string;
         url: string;
         sha: string;
         mode: string;
+        visibility: string;
         lifecycle: string;
         author: string;
         trusted: boolean;
       } | null;
-    };
-    renderLivePreviewCard: (preview: {
-      provider: string;
-      url: string;
-      sha: string;
-      lifecycle?: string;
-    }) => {
-      className: string;
-      attrs: Map<string, string>;
-      children: unknown[];
     };
   };
 
@@ -474,14 +467,16 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
   assert.equal(state.tunnel, "");
   assert.equal(state.local, "");
   assert.deepEqual(state.livePreview, {
+    id: "marker-0-cloudflare-pages",
+    label: "Preview Ready",
     provider: "cloudflare-pages",
     url: "https://pr-42.demo.pages.dev/",
     sha: "deadbeef01",
     mode: "hosted",
+    visibility: "public",
     lifecycle: "",
     author: "github-actions",
     trusted: true,
-    embeddable: false,
   });
 
   const redosPayload = `<!-- automation-preview:v1 ${" ".repeat(60_000)}`;
@@ -569,11 +564,14 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
       target: "",
       rel: "",
       title: "",
+      hidden: false,
+      dataset: {} as Record<string, string>,
       attrs: new Map<string, string>(),
       children: [] as unknown[],
       setAttribute(k: string, v: string) {
         node.attrs.set(k, v);
       },
+      addEventListener() {},
       append(...kids: unknown[]) {
         node.children.push(...kids);
       },
@@ -587,10 +585,25 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
   g.document = { createElement: makeNode };
   try {
     assert.ok(state.livePreview);
-    const card = previewClient.renderLivePreviewCard(state.livePreview);
-    assert.equal(card.className, "proto-live-card");
-    assert.equal(card.attrs.get("data-live-preview-card"), "true");
-    const link = card.children[1] as ReturnType<typeof makeNode>;
+    const previewUi = (await import(
+      new URL("./client/prototype-preview.js", import.meta.url).href
+    )) as {
+      renderPreviewCard: (
+        artifacts: readonly unknown[],
+        meta: { repo: string; num: number; notify: () => void },
+      ) => ReturnType<typeof makeNode>;
+    };
+    const card = previewUi.renderPreviewCard([state.livePreview], {
+      repo: "acme/demo",
+      num: 42,
+      notify: () => {},
+    });
+    assert.equal(card.className, "preview-card");
+    assert.equal(card.dataset.previewCount, "1");
+    const strip = card.children[0] as ReturnType<typeof makeNode>;
+    const row = strip.children[0] as ReturnType<typeof makeNode>;
+    const primaryActions = row.children[1] as ReturnType<typeof makeNode>;
+    const link = primaryActions.children[0] as ReturnType<typeof makeNode>;
     assert.equal(link.href, "https://pr-42.demo.pages.dev/");
     assert.equal(link.target, "_blank");
     assert.equal(link.rel, "noopener noreferrer");

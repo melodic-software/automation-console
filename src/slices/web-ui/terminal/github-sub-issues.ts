@@ -237,17 +237,14 @@ function mergeFallbackPreviewUrls(
   if (!secondary) return primary;
   const hosted = primary.hosted ?? secondary.hosted;
   const hostedTrusted = primary.hosted ? primary.hostedTrusted : secondary.hostedTrusted;
-  const hostedEmbeddable = primary.hosted ? primary.hostedEmbeddable : secondary.hostedEmbeddable;
   const tunnel = primary.tunnel ?? secondary.tunnel;
   const tunnelTrusted = primary.tunnel ? primary.tunnelTrusted : secondary.tunnelTrusted;
-  const tunnelEmbeddable = primary.tunnel ? primary.tunnelEmbeddable : secondary.tunnelEmbeddable;
   const local = primary.local ?? secondary.local;
   const localTrusted = primary.local ? primary.localTrusted : secondary.localTrusted;
-  const localEmbeddable = primary.local ? primary.localEmbeddable : secondary.localEmbeddable;
   return Object.freeze({
-    ...(hosted ? { hosted, hostedTrusted, hostedEmbeddable } : {}),
-    ...(tunnel ? { tunnel, tunnelTrusted, tunnelEmbeddable } : {}),
-    ...(local ? { local, localTrusted, localEmbeddable } : {}),
+    ...(hosted ? { hosted, hostedTrusted } : {}),
+    ...(tunnel ? { tunnel, tunnelTrusted } : {}),
+    ...(local ? { local, localTrusted } : {}),
   });
 }
 

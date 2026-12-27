@@ -81,7 +81,7 @@ test("shared HIL hint helpers and client preview modules eliminate stale --hil-r
   assert.doesNotMatch(liveClientSrc, /127\.0\.0\.1:4173/u);
 
   const previewClientSrc = readFileSync(path.join(clientDir, "prototype-preview.js"), "utf8");
-  assert.match(previewClientSrc, /id:\s*"hosted"/u);
+  assert.match(previewClientSrc, /renderPreviewCard/u);
   assert.doesNotMatch(previewClientSrc, /id:\s*"pages"/u);
   assert.doesNotMatch(previewClientSrc, /--hil-repo required/u);
 });
@@ -133,10 +133,8 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
   assert.deepEqual(fallback, {
     tunnel: "https://fresh-42.trycloudflare.com/",
     tunnelTrusted: true,
-    tunnelEmbeddable: false,
     hosted: "https://evil.demo.pages.dev/",
     hostedTrusted: false,
-    hostedEmbeddable: false,
   });
 
   const bodyBeatsOutsider = extractFallbackPreviewUrls(
@@ -158,7 +156,6 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
   assert.deepEqual(bodyBeatsOutsider, {
     hosted: "https://pr-body.demo.pages.dev/",
     hostedTrusted: true,
-    hostedEmbeddable: false,
   });
 
   const t0 = performance.now();
@@ -183,15 +180,13 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
     {
       hosted: "https://unicode-ok.demo.pages.dev/",
       hostedTrusted: false,
-      hostedEmbeddable: false,
       local: "http://127.0.0.1:4173/ok",
       localTrusted: false,
-      localEmbeddable: false,
     },
   );
 });
 
-test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs and client syncPrivacyBadge warns on untrusted links", async () => {
+test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs and client artifacts flag untrusted links", async () => {
   const entity = await fetchGitHubEntityViaGh("pull_request", "acme/demo", 301, async (_, args) => {
     if (args[0] === "api" && args[1] === "graphql") {
       return {
@@ -256,29 +251,24 @@ test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs a
   assert.deepEqual(entity.previewUrls, {
     hosted: "https://bot-live.demo.pages.dev/",
     hostedTrusted: true,
-    hostedEmbeddable: false,
     local: "http://127.0.0.1:9999/x",
     localTrusted: false,
-    localEmbeddable: false,
   });
 
   const previewClient = (await import(
     new URL("./client/prototype-preview-live.js", import.meta.url).href
   )) as {
     detectPreviewState: (e: unknown) => {
+      artifacts: Array<{ url: string; trusted: boolean; label: string }>;
       trustedSlots: Record<"local" | "tunnel" | "hosted", boolean>;
     };
-    syncPrivacyBadge: (
-      badge: { textContent: string; className: string },
-      spec: { privacy: string; tone: string },
-      modeKey: "local" | "tunnel" | "hosted",
-      hasUrl: boolean,
-      trustedSlots: Record<"local" | "tunnel" | "hosted", boolean>,
-    ) => void;
   };
 
   const state = previewClient.detectPreviewState(entity);
   assert.deepEqual(state.trustedSlots, { local: false, tunnel: false, hosted: true });
+  assert.equal(state.artifacts[0]?.trusted, true);
+  assert.equal(state.artifacts[1]?.trusted, false);
+  assert.equal(state.artifacts[1]?.label, "Unverified preview");
 
   const overridden = previewClient.detectPreviewState({
     previewUrls: { hosted: "https://outsider.demo.pages.dev/", hostedTrusted: false },
@@ -293,38 +283,6 @@ test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs a
     ],
   });
   assert.equal(overridden.trustedSlots.hosted, true);
-
-  const badge = { textContent: "", className: "" };
-  const hostedSpec = { privacy: "Access-gated", tone: "info" };
-  previewClient.syncPrivacyBadge(badge, hostedSpec, "hosted", true, {
-    local: false,
-    tunnel: false,
-    hosted: false,
-  });
-  assert.match(badge.textContent, /Unverified external link/u);
-  assert.equal(badge.className, "badge badge-warn");
-
-  previewClient.syncPrivacyBadge(badge, hostedSpec, "hosted", true, state.trustedSlots);
-  assert.equal(badge.textContent, "Access-gated");
-  assert.equal(badge.className, "badge badge-info");
-
-  previewClient.syncPrivacyBadge(
-    badge,
-    { privacy: "Localhost only", tone: "ok" },
-    "local",
-    true,
-    state.trustedSlots,
-  );
-  assert.match(badge.textContent, /Unverified external link/u);
-  assert.equal(badge.className, "badge badge-warn");
-
-  previewClient.syncPrivacyBadge(badge, hostedSpec, "hosted", false, {
-    local: false,
-    tunnel: false,
-    hosted: false,
-  });
-  assert.equal(badge.textContent, "Access-gated");
-  assert.equal(badge.className, "badge badge-info");
 
   const outsideGraphqlWindow = await fetchGitHubEntityViaGh(
     "pull_request",
@@ -382,7 +340,6 @@ test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs a
   assert.deepEqual(outsideGraphqlWindow.previewUrls, {
     hosted: "https://older-comment.demo.pages.dev/",
     hostedTrusted: false,
-    hostedEmbeddable: false,
   });
 });
 
@@ -746,8 +703,11 @@ test("preview allowlist accepts 4-label *.workers.dev and 3+-label *.melodicsoft
         target: "",
         rel: "",
         title: "",
+        hidden: false,
+        dataset: {} as Record<string, string>,
         children: [] as unknown[],
         setAttribute() {},
+        addEventListener() {},
         append(...kids: unknown[]) {
           node.children.push(...kids);
         },
@@ -760,16 +720,39 @@ test("preview allowlist accepts 4-label *.workers.dev and 3+-label *.melodicsoft
     },
   };
   try {
-    const card = previewClient.renderLivePreviewCard({
-      provider: "cloudflare-workers-assets",
-      url: "https://pr-201-melodic-previews-public.ksexton.workers.dev/",
-      sha: "abcdef1",
-      lifecycle: "persistent",
-      trusted: true,
+    const previewUi = (await import(
+      new URL("./client/prototype-preview.js", import.meta.url).href
+    )) as {
+      renderPreviewCard: (
+        artifacts: readonly unknown[],
+        meta: { repo: string; num: number; notify: () => void },
+      ) => {
+        children: Array<{
+          children: Array<{
+            children: Array<{ children: Array<{ textContent: string }> }>;
+          }>;
+        }>;
+      };
+    };
+    const artifacts = previewClient.detectPreviewState({
+      previews: [
+        {
+          provider: "cloudflare-workers-assets",
+          url: "https://pr-201-melodic-previews-public.ksexton.workers.dev/",
+          sha: "abcdef1",
+          lifecycle: "persistent",
+          trusted: true,
+        },
+      ],
     });
-    assert.equal(card.children[0]?.children[0]?.textContent, "Hosted preview");
-    assert.equal(card.children[0]?.children[1]?.textContent, "cloudflare-workers-assets");
-    assert.equal(card.children[0]?.children[2]?.textContent, "Persistent");
+    const card = previewUi.renderPreviewCard(
+      (artifacts as unknown as { artifacts: readonly unknown[] }).artifacts,
+      { repo: "acme/demo", num: 201, notify: () => {} },
+    );
+    const statusChildren = card.children[0]?.children[0]?.children[0]?.children ?? [];
+    assert.equal(statusChildren[1]?.textContent, "Preview Ready");
+    assert.equal(statusChildren[2]?.textContent, "Public");
+    assert.equal(statusChildren[3]?.textContent, "Persistent");
   } finally {
     g.document = prevDoc;
   }
