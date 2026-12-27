@@ -1,7 +1,9 @@
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
+  mergeDiscloseLimitConfigs,
   mergeHarnessProblems,
+  sameDiscloseLimits,
 } from "./harness-problems.ts";
 import { asObj, readTrimmedStr } from "./telemetry-schema-records.ts";
 
@@ -153,13 +155,30 @@ function patchHarnessProblems(
 ): void {
   const existingProblems = extractHarnessProblems(existing);
   const spanProblems = extractHarnessProblems(span);
-  if (spanProblems.count === undefined && spanProblems.entries === undefined) return;
-  const { entries, count: mergedCount = 0 } = mergeHarnessProblems(existingProblems, spanProblems);
+  if (
+    spanProblems.count === undefined &&
+    spanProblems.entries === undefined &&
+    spanProblems.structuredProblems === undefined
+  ) {
+    return;
+  }
+  const {
+    entries,
+    structuredProblems,
+    count: mergedCount = 0,
+  } = mergeHarnessProblems(existingProblems, spanProblems);
   if (
     entries !== undefined &&
     (!sameStringList(existingProblems.entries, entries) || existing.harnessProblems === undefined)
   ) {
     patch.harnessProblems = entries;
+  }
+  if (
+    structuredProblems !== undefined &&
+    (existingProblems.structuredProblems?.length !== structuredProblems.length ||
+      existing.structuredProblems === undefined)
+  ) {
+    patch.structuredProblems = structuredProblems;
   }
   if (mergedCount > (existingProblems.count ?? -1) || existing.harnessProblemsCount === undefined) {
     patch.harnessProblemsCount = mergedCount;
@@ -174,19 +193,16 @@ function mergeDiscloseLimits(
   const existingLimits = extractDiscloseLimits(existing);
   const spanLimits = extractDiscloseLimits(span);
   if (!spanLimits) return;
-  const mergedLimits = existingLimits
-    ? Object.freeze({ ...spanLimits, ...existingLimits })
-    : spanLimits;
+  const mergedLimits = mergeDiscloseLimitConfigs(existingLimits, spanLimits);
   if (
+    mergedLimits &&
     existingLimits &&
     existing.discloseLimits !== undefined &&
-    mergedLimits.maxTurns === existingLimits.maxTurns &&
-    mergedLimits.timeoutMs === existingLimits.timeoutMs &&
-    mergedLimits.notice === existingLimits.notice
+    sameDiscloseLimits(mergedLimits, existingLimits)
   ) {
     return;
   }
-  patch.discloseLimits = mergedLimits;
+  if (mergedLimits) patch.discloseLimits = mergedLimits;
 }
 
 function mergeHarnessAndEntityFields(

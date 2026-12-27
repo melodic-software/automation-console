@@ -36,6 +36,7 @@ const NON_OUTCOME_EVENT_KINDS = new Set([
   "main-branch-ci-coverage",
   "main-branch-coverage",
   "kpi-rollup",
+  "harness-problem",
 ]);
 
 function isRunResultPayload(rec: Record<string, unknown>): boolean {
@@ -113,6 +114,7 @@ function normalizeOutcomeLikeRecord(
       entityKind: sanitizedEntity.entityKind,
       entityId: sanitizedEntity.entityId,
       harnessProblems: problems.entries,
+      structuredProblems: problems.structuredProblems,
       harnessProblemsCount: problems.count,
       discloseLimits,
     }),

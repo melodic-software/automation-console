@@ -179,6 +179,7 @@ export function normalizeRunResultRecord(rec: Record<string, unknown>): Record<s
     spendCategory: inferSpendCategory(rec, lane),
     usage: buildRunResultUsage(asObj(rec.usage)),
     harnessProblems: problems.entries,
+    structuredProblems: problems.structuredProblems,
     harnessProblemsCount: problems.count,
     discloseLimits,
     recordedAt: readTrimmedStr(rec.recordedAt),
@@ -294,6 +295,7 @@ function buildTerminalLifecycleOutcome(
     costSource: resolveCostSource(explicitCostSource, credentialKind),
     usage: readUsageFromSources([asObj(meta.usage), asObj(meta.tokenUsage)], meta, true),
     harnessProblems: problems.entries,
+    structuredProblems: problems.structuredProblems,
     harnessProblemsCount: problems.count,
     discloseLimits,
   });

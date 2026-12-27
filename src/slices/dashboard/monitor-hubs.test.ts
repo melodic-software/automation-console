@@ -585,6 +585,42 @@ test("Diagnostics hub renders Harness problems section for empty and populated b
   const alertsHtml = renderMonitor(vmWithProblems, new URLSearchParams("view=pulls&tab=alerts"));
   assert.match(alertsHtml, /Harness problems/u);
   assert.match(alertsHtml, /view=system/u);
+
+  const violationBottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        stage: "work-triage",
+        lane: "work-triage",
+        runId: "7702",
+        outcome: "success",
+        recordedAt: observedAt,
+        harnessProblemsCount: 2,
+      },
+      {
+        kind: "harness-problem",
+        source: "local-sidecar",
+        repository: "local-sidecar",
+        stage: "daily-fleet-ops",
+        recordedAt: observedAt,
+        harnessProblems: ["[tool-missing/ssh] probe binary unavailable"],
+        harnessProblemsCount: 1,
+      },
+    ],
+  });
+  const violationVm = buildDashboardViewModel(
+    { bottlenecks: violationBottlenecks },
+    { generatedAt: observedAt },
+  );
+  const violationHtml = renderMonitor(violationVm, new URLSearchParams("view=diagnostics"));
+  assert.match(violationHtml, /Contract violation/u);
+  assert.match(violationHtml, /violated telemetry contract/u);
+  assert.doesNotMatch(violationHtml, /Reported in telemetry/u);
+  assert.match(violationHtml, /Local sidecar/u);
+  assert.match(violationHtml, /\[tool-missing\/ssh\] probe binary unavailable/u);
+  assert.doesNotMatch(violationHtml, /\u2014/u);
 });
 
 test("Diagnostics hub preserves per-repository harness-problem aggregates when fleet exceeds 50 affected runs", () => {

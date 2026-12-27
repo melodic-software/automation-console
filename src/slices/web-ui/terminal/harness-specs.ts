@@ -11,6 +11,7 @@ export interface HarnessOptionSchema {
   readonly type: "toggle" | "select" | "text";
   readonly flag: string;
   readonly windowsFlag?: string | undefined;
+  readonly valuePrefix?: string | undefined;
   readonly label: string;
   readonly placeholder?: string | undefined;
   readonly danger?: boolean | undefined;
@@ -57,12 +58,14 @@ const optSel = (
   flag: string,
   label: string,
   pairs: readonly (readonly [string, string])[],
+  extra?: { readonly valuePrefix?: string },
 ): HarnessOptionSchema =>
   Object.freeze({
     id,
     type: "select" as const,
     flag,
     label,
+    ...extra,
     choices: Object.freeze(pairs.map(([value, lbl]) => Object.freeze({ value, label: lbl }))),
   });
 
@@ -130,6 +133,7 @@ function createClaudeSpec(homeDir: string, winUserDir: string | null): HarnessSp
         ["low", "Low"],
         ["medium", "Medium"],
         ["high", "High"],
+        ["xhigh", "Extra high"],
         ["max", "Max"],
       ]),
       optTog("worktree", "--worktree", "Isolated git worktree"),
@@ -222,6 +226,19 @@ function createCodexSpec(homeDir: string, winUserDir: string | null): HarnessSpe
         ["workspace-write", "Workspace write"],
         ["danger-full-access", "Full access"],
       ]),
+      optSel(
+        "effort",
+        "--config",
+        "Reasoning effort",
+        [
+          ["", "Default"],
+          ["low", "Low"],
+          ["medium", "Medium"],
+          ["high", "High"],
+          ["xhigh", "Extra high"],
+        ],
+        { valuePrefix: "model_reasoning_effort=" },
+      ),
       optTog("worktree", "--worktree", "Isolated git worktree"),
       optTog("search", "--search", "Enable web search"),
       optTog(

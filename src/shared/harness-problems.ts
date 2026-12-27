@@ -1,17 +1,35 @@
 import type { DiscloseLimitsConfig } from "./contracts/telemetry-types.ts";
-import { optionalCount, tryParseJson } from "./guards.ts";
+import { compactObject, optionalCount, tryParseJson } from "./guards.ts";
+import {
+  formatStructuredHarnessProblem,
+  HARNESS_PROBLEM_CATEGORIES,
+  MAX_HARNESS_PROBLEMS,
+  normalizeHarnessProblemList,
+  normalizeStructuredHarnessProblem,
+  normalizeStructuredHarnessProblemList,
+  type StructuredHarnessProblem,
+  trimBoundedText,
+} from "./harness-problem-types.ts";
 import { asObj } from "./telemetry-usage.ts";
 
-const MAX_HARNESS_PROBLEMS = 10;
-const MAX_HARNESS_PROBLEM_LENGTH = 300;
+export {
+  formatStructuredHarnessProblem,
+  HARNESS_PROBLEM_CATEGORIES,
+  normalizeHarnessProblemList,
+  normalizeStructuredHarnessProblem,
+  normalizeStructuredHarnessProblemList,
+  type StructuredHarnessProblem,
+};
 
 export interface HarnessProblemEntry {
   readonly repository: string;
   readonly stage: string;
   readonly runId?: string | undefined;
   readonly recordedAt?: string | undefined;
+  readonly source?: string | undefined;
   readonly count: number;
   readonly problems: readonly string[];
+  readonly structuredProblems?: readonly StructuredHarnessProblem[] | undefined;
 }
 
 export interface HarnessProblemsRepoSummary {
@@ -47,44 +65,66 @@ export interface SnapshotRunRecord {
 
 export interface ExtractedHarnessProblems {
   readonly entries?: readonly string[] | undefined;
+  readonly structuredProblems?: readonly StructuredHarnessProblem[] | undefined;
   readonly count?: number | undefined;
-}
-
-export function normalizeHarnessProblemList(raw: unknown): readonly string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const cleaned: string[] = [];
-  for (const item of raw) {
-    if (typeof item !== "string") continue;
-    const trimmed = item.trim();
-    if (!trimmed) continue;
-    cleaned.push(
-      trimmed.length > MAX_HARNESS_PROBLEM_LENGTH
-        ? trimmed.slice(0, MAX_HARNESS_PROBLEM_LENGTH)
-        : trimmed,
-    );
-    if (cleaned.length >= MAX_HARNESS_PROBLEMS) break;
-  }
-  return Object.freeze(cleaned);
 }
 
 function normalizeDiscloseLimits(raw: unknown): DiscloseLimitsConfig | undefined {
   const obj = asObj(raw);
   if (!obj) return undefined;
-  const maxTurns = typeof obj.maxTurns === "boolean" ? obj.maxTurns : undefined;
-  const timeoutMs =
-    typeof obj.timeoutMs === "number" && Number.isFinite(obj.timeoutMs) && obj.timeoutMs >= 0
-      ? obj.timeoutMs
-      : undefined;
-  const notice =
-    typeof obj.notice === "string" && obj.notice.trim() !== "" ? obj.notice.trim() : undefined;
-  if (maxTurns === undefined && timeoutMs === undefined && notice === undefined) {
-    return undefined;
-  }
-  return Object.freeze({
-    ...(maxTurns === undefined ? {} : { maxTurns }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...(notice === undefined ? {} : { notice }),
+  const fields = compactObject({
+    maxTurns: typeof obj.maxTurns === "boolean" ? obj.maxTurns : undefined,
+    timeoutMs:
+      typeof obj.timeoutMs === "number" && Number.isFinite(obj.timeoutMs) && obj.timeoutMs >= 0
+        ? obj.timeoutMs
+        : undefined,
+    startedAt: trimBoundedText(obj.startedAt ?? obj.started_at, 64),
+    deadlineAt: trimBoundedText(obj.deadlineAt ?? obj.deadline_at, 64),
+    notice: trimBoundedText(obj.notice, 500),
   });
+  return Object.keys(fields).length > 0 ? Object.freeze(fields) : undefined;
+}
+
+export function mergeDiscloseLimitConfigs(
+  primary: DiscloseLimitsConfig | undefined,
+  secondary: DiscloseLimitsConfig | undefined,
+): DiscloseLimitsConfig | undefined {
+  if (!primary) return secondary;
+  if (!secondary) return primary;
+  return Object.freeze({ ...secondary, ...primary });
+}
+
+export function sameDiscloseLimits(
+  a: DiscloseLimitsConfig | undefined,
+  b: DiscloseLimitsConfig | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.maxTurns === b.maxTurns &&
+    a.timeoutMs === b.timeoutMs &&
+    a.startedAt === b.startedAt &&
+    a.deadlineAt === b.deadlineAt &&
+    a.notice === b.notice
+  );
+}
+
+function parseArrayHarnessProblems(raw: readonly unknown[]): ExtractedHarnessProblems {
+  const entries = normalizeHarnessProblemList(raw);
+  const structuredProblems = normalizeStructuredHarnessProblemList(raw);
+  return {
+    ...compactObject({ entries, structuredProblems }),
+    count: entries?.length ?? 0,
+  };
+}
+
+function tryParseJsonHarnessProblems(trimmed: string): ExtractedHarnessProblems | null {
+  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return null;
+  const parsed = tryParseJson(trimmed);
+  if (!parsed.ok) return null;
+  if (Array.isArray(parsed.value)) return parseArrayHarnessProblems(parsed.value);
+  const structured = normalizeStructuredHarnessProblem(parsed.value);
+  return structured ? parseArrayHarnessProblems([structured]) : null;
 }
 
 function parseStringHarnessProblemsValue(raw: string): ExtractedHarnessProblems {
@@ -94,39 +134,70 @@ function parseStringHarnessProblemsValue(raw: string): ExtractedHarnessProblems 
     const parsed = Number(trimmed);
     return Number.isSafeInteger(parsed) ? { count: parsed } : {};
   }
-  if (trimmed.startsWith("[")) {
-    const parsed = tryParseJson(trimmed);
-    if (parsed.ok && Array.isArray(parsed.value)) {
-      const entries = normalizeHarnessProblemList(parsed.value);
-      return { ...(entries === undefined ? {} : { entries }), count: entries?.length ?? 0 };
-    }
-  }
+  const jsonResult = tryParseJsonHarnessProblems(trimmed);
+  if (jsonResult) return jsonResult;
   const entries = normalizeHarnessProblemList([trimmed]);
-  return { ...(entries === undefined ? {} : { entries }), count: entries?.length ?? 0 };
+  return { ...compactObject({ entries }), count: entries?.length ?? 0 };
 }
 
 export function parseHarnessProblemsValue(raw: unknown): ExtractedHarnessProblems {
-  if (Array.isArray(raw)) {
-    const entries = normalizeHarnessProblemList(raw);
-    return { ...(entries === undefined ? {} : { entries }), count: entries?.length ?? 0 };
-  }
+  if (Array.isArray(raw)) return parseArrayHarnessProblems(raw);
   if (typeof raw === "string") return parseStringHarnessProblemsValue(raw);
+  const structured = normalizeStructuredHarnessProblem(raw);
+  if (structured) return parseArrayHarnessProblems([structured]);
   const numericRaw = optionalCount(raw);
   return numericRaw === undefined ? {} : { count: numericRaw };
 }
 
-function readProblemsFromSingleObj(obj: Record<string, unknown>): ExtractedHarnessProblems {
-  const parsed = parseHarnessProblemsValue(obj.harnessProblems ?? obj.harness_problems);
-  const explicitCount =
-    optionalCount(obj.harnessProblemsCount) ?? optionalCount(obj.harness_problems_count);
-  if (parsed.entries === undefined && parsed.count === undefined && explicitCount === undefined) {
-    return {};
-  }
-  const count = Math.max(parsed.entries?.length ?? 0, parsed.count ?? 0, explicitCount ?? 0);
+function buildExtractedProblems(
+  entries: readonly string[] | undefined,
+  structuredProblems: readonly StructuredHarnessProblem[] | undefined,
+  counts: readonly (number | undefined)[],
+): ExtractedHarnessProblems {
+  const hasAny =
+    entries !== undefined ||
+    structuredProblems !== undefined ||
+    counts.some((c) => c !== undefined);
+  if (!hasAny) return {};
+  const count = Math.max(
+    entries?.length ?? 0,
+    structuredProblems?.length ?? 0,
+    ...counts.map((c) => c ?? 0),
+  );
   return {
-    ...(parsed.entries === undefined ? {} : { entries: parsed.entries }),
+    ...compactObject({ entries, structuredProblems }),
     count,
   };
+}
+
+function readProblemsFromSingleObj(obj: Record<string, unknown>): ExtractedHarnessProblems {
+  const parsed = parseHarnessProblemsValue(obj.harnessProblems ?? obj.harness_problems);
+  const explicitStructured = normalizeStructuredHarnessProblemList(
+    obj.structuredProblems ?? obj.structuredHarnessProblems,
+  );
+  const topStructured =
+    parsed.entries === undefined && parsed.count === undefined
+      ? normalizeStructuredHarnessProblem(obj)
+      : null;
+  const structuredProblems = mergeStructuredHarnessProblems(
+    parsed.structuredProblems,
+    explicitStructured ?? (topStructured ? [topStructured] : undefined),
+  );
+  const entries =
+    parsed.entries ??
+    (topStructured ? Object.freeze([formatStructuredHarnessProblem(topStructured)]) : undefined);
+  const explicitCount =
+    optionalCount(obj.harnessProblemsCount) ?? optionalCount(obj.harness_problems_count);
+  return buildExtractedProblems(entries, structuredProblems, [parsed.count, explicitCount]);
+}
+
+function pickPreferredProblemList(
+  primary: readonly string[] | undefined,
+  secondary: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (primary && primary.length > 0) return primary;
+  if (secondary && secondary.length > 0) return secondary;
+  return primary ?? secondary;
 }
 
 export function extractHarnessProblems(
@@ -137,19 +208,12 @@ export function extractHarnessProblems(
   const meta = asObj(rec.dispatchMetadata);
   if (!meta) return direct;
   const fromMeta = readProblemsFromSingleObj(meta);
-  const entries =
-    direct.entries && direct.entries.length > 0
-      ? direct.entries
-      : fromMeta.entries && fromMeta.entries.length > 0
-        ? fromMeta.entries
-        : (direct.entries ?? fromMeta.entries);
-  const hasAny = direct.count !== undefined || fromMeta.count !== undefined;
-  if (!hasAny) return {};
-  const count = Math.max(entries?.length ?? 0, direct.count ?? 0, fromMeta.count ?? 0);
-  return {
-    ...(entries === undefined ? {} : { entries }),
-    count,
-  };
+  const entries = pickPreferredProblemList(direct.entries, fromMeta.entries);
+  const structuredProblems = mergeStructuredHarnessProblems(
+    direct.structuredProblems,
+    fromMeta.structuredProblems,
+  );
+  return buildExtractedProblems(entries, structuredProblems, [direct.count, fromMeta.count]);
 }
 
 export function extractDiscloseLimits(
@@ -157,9 +221,11 @@ export function extractDiscloseLimits(
 ): DiscloseLimitsConfig | undefined {
   if (!rec) return undefined;
   const direct = normalizeDiscloseLimits(rec.discloseLimits ?? rec.disclose_limits);
-  if (direct) return direct;
   const meta = asObj(rec.dispatchMetadata);
-  return meta ? normalizeDiscloseLimits(meta.discloseLimits ?? meta.disclose_limits) : undefined;
+  const fromMeta = meta
+    ? normalizeDiscloseLimits(meta.discloseLimits ?? meta.disclose_limits)
+    : undefined;
+  return mergeDiscloseLimitConfigs(direct, fromMeta);
 }
 
 export function mergeHarnessProblemLists(
@@ -181,18 +247,63 @@ export function mergeHarnessProblemLists(
   return Object.freeze(out);
 }
 
+function structuredProblemKey(item: StructuredHarnessProblem): string {
+  return [
+    item.category,
+    item.tool ?? "",
+    item.summary.toLowerCase(),
+    item.runId ?? "",
+    item.stage ?? "",
+  ].join("\0");
+}
+
+export function mergeStructuredHarnessProblems(
+  primary: readonly StructuredHarnessProblem[] | undefined,
+  secondary: readonly StructuredHarnessProblem[] | undefined,
+): readonly StructuredHarnessProblem[] | undefined {
+  if (!primary?.length && !secondary?.length) return undefined;
+  const seen = new Set<string>();
+  const out: StructuredHarnessProblem[] = [];
+  for (const list of [primary, secondary]) {
+    for (const item of list ?? []) {
+      const key = structuredProblemKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+      if (out.length >= MAX_HARNESS_PROBLEMS) return Object.freeze(out);
+    }
+  }
+  return out.length > 0 ? Object.freeze(out) : undefined;
+}
+
 export function mergeHarnessProblems(
   primary: ExtractedHarnessProblems,
   secondary: ExtractedHarnessProblems,
 ): ExtractedHarnessProblems {
   const entries = mergeHarnessProblemLists(primary.entries, secondary.entries);
+  const structuredProblems = mergeStructuredHarnessProblems(
+    primary.structuredProblems,
+    secondary.structuredProblems,
+  );
   const hasCount = primary.count !== undefined || secondary.count !== undefined;
   return {
     entries,
+    ...(structuredProblems === undefined ? {} : { structuredProblems }),
     count: hasCount
-      ? Math.max(entries?.length ?? 0, primary.count ?? 0, secondary.count ?? 0)
+      ? Math.max(
+          entries?.length ?? 0,
+          structuredProblems?.length ?? 0,
+          primary.count ?? 0,
+          secondary.count ?? 0,
+        )
       : undefined,
   };
+}
+
+export function isCountWithoutTextProblemEntry(
+  entry: Pick<HarnessProblemEntry, "count" | "problems">,
+): boolean {
+  return entry.count > 0 && entry.problems.length === 0;
 }
 
 export function countDistinctHarnessRuns(entries: readonly HarnessProblemEntry[]): number {

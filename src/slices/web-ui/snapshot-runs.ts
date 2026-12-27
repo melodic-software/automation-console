@@ -2,6 +2,7 @@ import { compactObject, isPlainObject, trimTrailingSlashes } from "../../shared/
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
+  mergeDiscloseLimitConfigs,
   mergeHarnessProblems,
 } from "../../shared/harness-problems.ts";
 import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
@@ -61,7 +62,7 @@ export function mergeHarnessSummaryFields(
   return compactObject({
     harnessProblemsCount: problems.count,
     harnessProblems: problems.entries,
-    discloseLimits: existing.discloseLimits ?? incoming.discloseLimits,
+    discloseLimits: mergeDiscloseLimitConfigs(existing.discloseLimits, incoming.discloseLimits),
   });
 }
 
@@ -312,7 +313,10 @@ export function extractSynthesizedHarnessFields(
   return compactObject({
     harnessProblems: problems.entries,
     harnessProblemsCount: problems.count,
-    discloseLimits: summary?.discloseLimits ?? extractDiscloseLimits(latestEv),
+    discloseLimits: mergeDiscloseLimitConfigs(
+      summary?.discloseLimits,
+      extractDiscloseLimits(latestEv),
+    ),
   });
 }
 

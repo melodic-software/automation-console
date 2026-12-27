@@ -300,9 +300,24 @@ test("reconcileTelemetryEvents preserves harnessProblems and discloseLimits rega
   };
   const enrichedOutcome = {
     ...plainOutcome,
-    harnessProblems: ["stale lockfile", "missing ripgrep"],
+    harnessProblems: [
+      "stale lockfile",
+      {
+        schemaVersion: 1,
+        category: "tool-missing",
+        tool: "ripgrep",
+        silentFailure: true,
+        summary: "missing ripgrep",
+      },
+    ],
     harnessProblemsCount: 2,
-    discloseLimits: { maxTurns: true, timeoutMs: 300_000, notice: "budget disclosed" },
+    discloseLimits: {
+      maxTurns: true,
+      timeoutMs: 300_000,
+      startedAt: "2026-12-22T09:55:00Z",
+      deadlineAt: "2026-12-22T10:00:00Z",
+      notice: "budget disclosed",
+    },
   };
 
   for (const events of [
@@ -311,14 +326,35 @@ test("reconcileTelemetryEvents preserves harnessProblems and discloseLimits rega
   ]) {
     const reconciled = reconcileTelemetryEvents(events);
     assert.equal(reconciled.length, 1);
-    assert.deepEqual(reconciled[0]?.harnessProblems, ["stale lockfile", "missing ripgrep"]);
+    assert.deepEqual(reconciled[0]?.harnessProblems, [
+      "stale lockfile",
+      "[tool-missing/ripgrep] missing ripgrep (silent failure)",
+    ]);
     assert.equal(reconciled[0]?.harnessProblemsCount, 2);
     assert.deepEqual(reconciled[0]?.discloseLimits, {
       maxTurns: true,
       timeoutMs: 300_000,
+      startedAt: "2026-12-22T09:55:00Z",
+      deadlineAt: "2026-12-22T10:00:00Z",
       notice: "budget disclosed",
     });
   }
+
+  const partialA = { ...plainOutcome, discloseLimits: { maxTurns: true, timeoutMs: 300_000 } };
+  const partialB = {
+    ...plainOutcome,
+    discloseLimits: {
+      startedAt: "2026-12-22T09:55:00Z",
+      deadlineAt: "2026-12-22T10:00:00Z",
+    },
+  };
+  const mergedPartial = reconcileTelemetryEvents([partialA, partialB]);
+  assert.deepEqual(mergedPartial[0]?.discloseLimits, {
+    maxTurns: true,
+    timeoutMs: 300_000,
+    startedAt: "2026-12-22T09:55:00Z",
+    deadlineAt: "2026-12-22T10:00:00Z",
+  });
 });
 
 test("buildConsoleOutcomeEvent preserves bounded harnessProblems, OTLP extracts automation.harness_problems, and dotted GenAI cache keys never double-count", () => {

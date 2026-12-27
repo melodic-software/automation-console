@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import { EFFORT_ESCALATION } from "#automation-config/configuration";
 
+import { HARNESS_PROBLEM_CATEGORIES } from "../harness-problems.ts";
 import {
   AGENT_RUN_STATUSES,
   ALLOWED_EFFECTS,
@@ -103,8 +104,21 @@ test("contract domain enums match mirrored v1 JSON schemas 1:1", () => {
   assert.deepEqual([...ALLOWED_EFFECTS], mfProps.allowedEffects.items.enum);
 
   const summary = readMirroredSchema("telemetry-summary.schema.json");
-  const sumDefs = summary.$defs as Record<string, { enum: string[] }>;
+  const sumDefs = summary.$defs as Record<
+    string,
+    { enum?: string[]; properties?: Record<string, unknown> }
+  >;
+  const sumProps = summary.properties as Record<string, unknown>;
   assert.deepEqual([...REMEDIATION_KINDS], sumDefs.remediationKind?.enum);
+  assert.deepEqual([...HARNESS_PROBLEM_CATEGORIES], rrDefs.harnessProblemCategory?.enum);
+  assert.deepEqual([...HARNESS_PROBLEM_CATEGORIES], sumDefs.harnessProblemCategory?.enum);
+  assert.ok(sumProps.harnessProblems, "telemetry-summary.schema.json must declare harnessProblems");
+  assert.ok(sumDefs.harnessProblemsSummary?.properties?.totalProblems);
+  assert.ok(sumDefs.harnessProblemsSummary?.properties?.affectedRuns);
+  assert.ok(sumDefs.harnessProblemsSummary?.properties?.countWithoutTextViolations);
+  assert.ok(sumDefs.harnessProblemsSummary?.properties?.byCategory);
+  assert.ok(sumDefs.harnessProblemsSummary?.properties?.byStage);
+  assert.ok(sumDefs.harnessProblemsSummary?.properties?.topProblems);
 
   const otel = readMirroredSchema("otel-span.schema.json");
   assert.ok(Array.isArray(otel.required) && otel.required.includes("resourceSpans"));
@@ -381,7 +395,26 @@ test("optional workItemRef and rich run-result fields", () => {
     },
     cost: { amountUsd: 0.01, source: "cli-reported" },
     partition: { id: "shard-1", index: 0, count: 2 },
-    discloseLimits: { maxTurns: true, timeoutMs: 60_000 },
+    harnessProblems: [
+      "legacy string fault",
+      {
+        schemaVersion: 1,
+        category: "tool-missing",
+        tool: "ripgrep",
+        silentFailure: true,
+        summary: "rg binary missing in runner PATH",
+        runId: "100",
+        stage: "work-implementation",
+        recordedAt: "2026-04-15T00:05:30Z",
+      },
+    ],
+    discloseLimits: {
+      maxTurns: true,
+      timeoutMs: 60_000,
+      startedAt: "2026-04-15T00:04:00Z",
+      deadlineAt: "2026-04-15T00:05:00Z",
+      notice: "1m wall-clock cap",
+    },
     delivery: { headSha: "a".repeat(40), outcome: "success" },
     recovery: { restoredAt: "2026-04-15T00:05:00Z" },
     rework: { revisionCount: 1, unblockRounds: 0, reverted: false },
@@ -396,6 +429,16 @@ test("optional workItemRef and rich run-result fields", () => {
   assert.deepEqual(richRunResult.modelsUsed, ["claude-sonnet-4-6"]);
   assert.equal(richRunResult.partition?.id, "shard-1");
   assert.equal(richRunResult.discloseLimits?.maxTurns, true);
+  assert.equal(richRunResult.discloseLimits?.startedAt, "2026-04-15T00:04:00Z");
+  assert.equal(richRunResult.discloseLimits?.deadlineAt, "2026-04-15T00:05:00Z");
+  assert.deepEqual(richRunResult.harnessProblems, [
+    "legacy string fault",
+    "[tool-missing/ripgrep] rg binary missing in runner PATH (silent failure)",
+  ]);
+  assert.equal(richRunResult.structuredHarnessProblems?.length, 1);
+  assert.equal(richRunResult.structuredHarnessProblems?.[0]?.category, "tool-missing");
+  assert.equal(richRunResult.structuredHarnessProblems?.[0]?.tool, "ripgrep");
+  assert.equal(richRunResult.structuredHarnessProblems?.[0]?.silentFailure, true);
   assert.equal(richRunResult.delivery?.headSha, "a".repeat(40));
   assert.equal(richRunResult.recovery?.restoredAt, "2026-04-15T00:05:00Z");
   assert.equal(richRunResult.rework?.revisionCount, 1);

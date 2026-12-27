@@ -1,4 +1,7 @@
-import { scopeHarnessProblemsReport } from "../../shared/harness-problems.ts";
+import {
+  isCountWithoutTextProblemEntry,
+  scopeHarnessProblemsReport,
+} from "../../shared/harness-problems.ts";
 import type { WorktreeAuditEntry } from "../../shared/types.ts";
 import { pluralize, stripGraphqlNodeIds } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
@@ -37,60 +40,122 @@ export interface IncidentItem {
 interface HarnessCluster {
   readonly repo: string;
   readonly message: string;
+  readonly contractViolation: boolean;
   count: number;
-  runs: number;
+  readonly runKeys: Set<string>;
   latestAt: string;
   runId: string | undefined;
+}
+
+function upsertHarnessCluster(
+  clusters: Map<string, HarnessCluster>,
+  input: {
+    readonly repo: string;
+    readonly message: string;
+    readonly countDelta: number;
+    readonly runKey: string;
+    readonly recordedAt: string;
+    readonly runId: string | undefined;
+    readonly contractViolation: boolean;
+  },
+): void {
+  const key = `${input.repo}\0${input.message.toLowerCase()}`;
+  const existing = clusters.get(key);
+  if (existing) {
+    existing.count += input.countDelta;
+    existing.runKeys.add(input.runKey);
+    if (input.recordedAt > existing.latestAt) {
+      existing.latestAt = input.recordedAt;
+      if (input.runId) existing.runId = input.runId;
+    }
+    return;
+  }
+  clusters.set(key, {
+    repo: input.repo,
+    message: input.message,
+    contractViolation: input.contractViolation,
+    count: input.countDelta,
+    runKeys: new Set([input.runKey]),
+    latestAt: input.recordedAt,
+    runId: input.runId,
+  });
+}
+
+function formatClusterRepoMeta(
+  vm: Model,
+  repo: string,
+): {
+  readonly repository: string;
+  readonly shortRepo: string;
+  readonly url: string | null;
+} {
+  if (repo === "unknown") return { repository: "", shortRepo: "Fleet", url: null };
+  if (repo === "local-sidecar") return { repository: "", shortRepo: "Local sidecar", url: null };
+  return {
+    repository: repo,
+    shortRepo: shortName(vm, repo),
+    url: repoGithubUrl(repo, "/actions", vm.snapshot.collector?.webBaseUrl),
+  };
+}
+
+function buildHarnessClusterIncident(vm: Model, key: string, c: HarnessCluster): IncidentItem {
+  const repoMeta = formatClusterRepoMeta(vm, c.repo);
+  const runs = c.runKeys.size;
+  const summary = c.contractViolation
+    ? `${pluralize(c.count, "problem")} counted without text across ${pluralize(runs, "run")}`
+    : `${pluralize(c.count, "problem")} across ${pluralize(runs, "run")}`;
+  return {
+    id: `harness:${c.repo}:${fnv1a32(key).toString(16).padStart(8, "0")}`,
+    kind: "harness",
+    severityRank: 2,
+    repository: repoMeta.repository,
+    shortRepo: repoMeta.shortRepo,
+    title: c.message,
+    badgeLabel: c.contractViolation ? "Contract violation" : "Harness cluster",
+    badgeTone: c.contractViolation || runs >= 3 ? "danger" : "warn",
+    summary,
+    reasons: [c.message],
+    updatedAt: c.latestAt,
+    url: repoMeta.url,
+    runId: c.runId,
+  };
 }
 
 export function collectHarnessClusters(vm: Model, q: Pick<Query, "repo">): IncidentItem[] {
   const scoped = scopeHarnessProblemsReport(vm.snapshot.bottlenecks.harnessProblems, q.repo);
   if (scoped.entries.length === 0) return [];
   const clusters = new Map<string, HarnessCluster>();
-  for (const entry of scoped.entries) {
-    const msg = stripGraphqlNodeIds(entry.problems[0] ?? `${entry.stage} harness issue`).slice(
-      0,
-      120,
-    );
-    const key = `${entry.repository}\0${msg.toLowerCase()}`;
-    const existing = clusters.get(key);
-    if (existing) {
-      existing.count += entry.count;
-      existing.runs += 1;
-      if (entry.recordedAt && entry.recordedAt > existing.latestAt) {
-        existing.latestAt = entry.recordedAt;
-        if (entry.runId) existing.runId = entry.runId;
-      }
-    } else {
-      clusters.set(key, {
+  scoped.entries.forEach((entry, idx) => {
+    const runKey = entry.runId ? `${entry.repository}\0${entry.runId}` : `anon\0${idx}`;
+    const recordedAt = entry.recordedAt || vm.observedAt;
+    if (isCountWithoutTextProblemEntry(entry)) {
+      const msg = `${entry.stage}: telemetry contract violation (count reported without problem text)`;
+      upsertHarnessCluster(clusters, {
+        repo: entry.repository,
+        message: msg.slice(0, 120),
+        countDelta: entry.count,
+        runKey,
+        recordedAt,
+        runId: entry.runId,
+        contractViolation: true,
+      });
+      return;
+    }
+    for (const rawProblem of entry.problems) {
+      const msg = stripGraphqlNodeIds(rawProblem).slice(0, 120);
+      if (!msg) continue;
+      upsertHarnessCluster(clusters, {
         repo: entry.repository,
         message: msg,
-        count: entry.count,
-        runs: 1,
-        latestAt: entry.recordedAt || vm.observedAt,
+        countDelta: 1,
+        runKey,
+        recordedAt,
         runId: entry.runId,
+        contractViolation: false,
       });
     }
-  }
-  return [...clusters.entries()].map(([key, c]) => {
-    const isUnknown = c.repo === "unknown";
-    const shortRepo = isUnknown ? "Fleet" : shortName(vm, c.repo);
-    return {
-      id: `harness:${c.repo}:${fnv1a32(key).toString(16).padStart(8, "0")}`,
-      kind: "harness",
-      severityRank: 2,
-      repository: isUnknown ? "" : c.repo,
-      shortRepo,
-      title: c.message,
-      badgeLabel: "Harness cluster",
-      badgeTone: c.runs >= 3 ? "danger" : "warn",
-      summary: `${pluralize(c.count, "problem")} across ${pluralize(c.runs, "run")}`,
-      reasons: [c.message],
-      updatedAt: c.latestAt,
-      url: isUnknown ? null : repoGithubUrl(c.repo, "/actions", vm.snapshot.collector?.webBaseUrl),
-      runId: c.runId,
-    };
   });
+  return [...clusters.entries()].map(([key, c]) => buildHarnessClusterIncident(vm, key, c));
 }
 
 function isUncheckedWorktree(entry: WorktreeAuditEntry): boolean {

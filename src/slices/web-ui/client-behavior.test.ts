@@ -518,18 +518,50 @@ test("live-cards.js ages stale active transitions, shortens Inspect button label
       stage: "code-review",
       model: "sonnet",
       modelsUsed: ["claude-sonnet-exact"],
+      durationMs: 45_000,
       harnessProblemsCount: 2,
-      harnessProblems: ["stale doc link", "tool exited 1"],
-      discloseLimits: { maxTurns: true, timeoutMs: 60_000, notice: "1m cap" },
+      harnessProblems: [
+        "stale doc link",
+        { category: "tool-missing", tool: "rg", silentFailure: true, summary: "tool exited 1" },
+      ],
+      discloseLimits: {
+        maxTurns: true,
+        timeoutMs: 60_000,
+        startedAt: "2026-12-27T10:00:00Z",
+        deadlineAt: "2026-12-27T10:01:00Z",
+        notice: "1m cap",
+      },
     });
     const harnessText = collectNodes(withHarness.summary)
       .map((n) => n.textContent)
       .join(" ");
     assert.match(harnessText, /claude-sonnet-exact/u);
     assert.match(harnessText, /Harness problems/u);
-    assert.match(harnessText, /2: stale doc link · tool exited 1/u);
+    assert.match(
+      harnessText,
+      /2: stale doc link · \[tool-missing\/rg\] tool exited 1 \(silent failure\)/u,
+    );
     assert.match(harnessText, /Limit disclosure/u);
-    assert.match(harnessText, /maxTurns: on · timeout: 60\.0s · 1m cap/u);
+    assert.match(
+      harnessText,
+      /maxTurns: on · timeout: 60\.0s · elapsed 45\.0s \/ 60\.0s \(75%\) · deadline: 2026-12-27T10:01:00Z · 1m cap/u,
+    );
+
+    const violationSummary = liveCardsMod.buildInspectorResultSummary({
+      status: "failed",
+      stage: "work-triage",
+      durationMs: 90_000,
+      harnessProblemsCount: 3,
+      discloseLimits: {
+        startedAt: "2026-12-27T10:00:00Z",
+        deadlineAt: "2026-12-27T10:01:00Z",
+      },
+    });
+    const violationText = collectNodes(violationSummary.summary)
+      .map((n) => n.textContent)
+      .join(" ");
+    assert.match(violationText, /3 \(contract violation: count reported without problem text\)/u);
+    assert.match(violationText, /elapsed 90\.0s \/ 60\.0s \(150%, exceeded\)/u);
 
     const warnCard = createFakeDomNode("div");
     liveCardsMod.populateRunCard(warnCard, {

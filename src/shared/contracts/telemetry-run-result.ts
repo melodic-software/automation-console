@@ -1,4 +1,8 @@
 import { compactObject, isPlainObject, optionalNumber } from "../guards.ts";
+import {
+  normalizeHarnessProblemList,
+  normalizeStructuredHarnessProblemList,
+} from "../harness-problem-types.ts";
 import { readNonNegNum } from "../telemetry-usage.ts";
 import {
   AGENT_RUN_STATUSES,
@@ -69,10 +73,12 @@ function parseOptionalPartition(raw: unknown): AgentExecutionPartition | undefin
 
 function parseOptionalDiscloseLimits(raw: unknown): DiscloseLimitsConfig | undefined {
   if (!isPlainObject(raw)) return undefined;
-  return Object.freeze(
+  return freezeUnlessEmpty(
     compactObject({
       maxTurns: optBoolean(raw.maxTurns),
       timeoutMs: readNonNegNum(raw.timeoutMs),
+      startedAt: optStr(raw, "startedAt"),
+      deadlineAt: optStr(raw, "deadlineAt"),
       notice: optStr(raw, "notice"),
     }),
   );
@@ -184,8 +190,7 @@ function parseModelsUsed(raw: unknown): readonly string[] | undefined {
 }
 
 function parseHarnessProblems(raw: unknown): readonly string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  return Object.freeze(raw.filter((p): p is string => typeof p === "string"));
+  return normalizeHarnessProblemList(raw);
 }
 
 function parseRouting(
@@ -253,6 +258,7 @@ export function parseAgentExecutionResult(raw: unknown): AgentExecutionResult {
       handoff: optBoolean(raw.handoff),
       handoffReason,
       harnessProblems: parseHarnessProblems(raw.harnessProblems),
+      structuredHarnessProblems: normalizeStructuredHarnessProblemList(raw.harnessProblems),
       discloseLimits: parseOptionalDiscloseLimits(raw.discloseLimits),
       remediationKind: optEnum(raw.remediationKind, REMEDIATION_KINDS, b, "remediationKind"),
       judgeProvenance,

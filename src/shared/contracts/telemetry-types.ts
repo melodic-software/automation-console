@@ -14,6 +14,7 @@ import type {
   RunRef,
 } from "#automation-config/kernel";
 
+import type { StructuredHarnessProblem } from "../harness-problem-types.ts";
 import type {
   AgentRunStatus,
   CanonicalTranscriptKind,
@@ -137,6 +138,7 @@ export interface AgentExecutionResult {
   readonly handoff?: boolean | undefined;
   readonly handoffReason?: "credit-stop" | "limit-stop" | "auth" | undefined;
   readonly harnessProblems?: readonly string[] | undefined;
+  readonly structuredHarnessProblems?: readonly StructuredHarnessProblem[] | undefined;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
   readonly remediationKind?: RemediationKind | undefined;
   readonly judgeProvenance?: JudgeProvenance | undefined;

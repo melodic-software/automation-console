@@ -4,6 +4,7 @@ import {
   extractHarnessProblems,
   type HarnessProblemsRepoSummary,
   normalizeHarnessProblemList,
+  normalizeStructuredHarnessProblemList,
 } from "../../shared/harness-problems.ts";
 import type {
   HarnessProblemEntry,
@@ -115,17 +116,25 @@ function sanitizeSingleRecentRun(rec: Record<string, unknown>): SnapshotRunRecor
 
 function sanitizeHarnessProblemEntry(rec: Record<string, unknown>): HarnessProblemEntry | null {
   const problems = normalizeHarnessProblemList(rec.problems) ?? Object.freeze([]);
-  const count = Math.max(problems.length, toFiniteNumber(rec.count));
+  const structuredProblems = normalizeStructuredHarnessProblemList(rec.structuredProblems);
+  const count = Math.max(
+    problems.length,
+    structuredProblems?.length ?? 0,
+    toFiniteNumber(rec.count),
+  );
   if (count <= 0) return null;
   const runId = optTrimmed(rec.runId);
   const recordedAt = optTrimmed(rec.recordedAt);
+  const source = optTrimmed(rec.source);
   return Object.freeze({
     repository: optTrimmed(rec.repository) ?? "unknown",
     stage: optTrimmed(rec.stage) ?? "unknown",
     ...(runId ? { runId } : {}),
     ...(recordedAt ? { recordedAt } : {}),
+    ...(source ? { source } : {}),
     count,
     problems,
+    ...(structuredProblems ? { structuredProblems } : {}),
   });
 }
 

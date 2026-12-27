@@ -89,6 +89,8 @@ export interface MonitorDaemonOptions {
   readonly failoverRollbackTier?: string;
   readonly ccarUrl?: string;
   readonly cacheFilePath?: string | null;
+  readonly problemLedgerPath?: string | null;
+  readonly localProblemsPath?: string | null;
   readonly maxColdArtifactsPerRepo?: number;
   readonly maxArtifactPages?: number;
   readonly since?: string;

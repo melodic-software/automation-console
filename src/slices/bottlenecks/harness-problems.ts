@@ -2,7 +2,9 @@ import {
   countDistinctHarnessRuns,
   extractHarnessProblems,
   type HarnessProblemsRepoSummary,
+  isCountWithoutTextProblemEntry,
   mergeHarnessProblemLists,
+  mergeStructuredHarnessProblems,
 } from "../../shared/harness-problems.ts";
 import { escapeTableCell } from "../../shared/ndjson-format.ts";
 import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
@@ -29,14 +31,22 @@ function readRunIdStr(value: unknown): string | undefined {
 function toHarnessProblemRecord(ev: Record<string, unknown>): ParsedProblemRecord | null {
   const extracted = extractHarnessProblems(ev);
   const problems = extracted.entries ?? [];
-  const count = Math.max(problems.length, extracted.count ?? 0);
+  const structuredProblems = extracted.structuredProblems;
+  const count = Math.max(problems.length, structuredProblems?.length ?? 0, extracted.count ?? 0);
   if (count <= 0) return null;
-  const repository = readTrimmedStr(ev.repository) ?? readTrimmedStr(ev.repo) ?? "unknown";
+  const firstStructured = structuredProblems?.[0];
+  const repository =
+    readTrimmedStr(ev.repository) ??
+    readTrimmedStr(ev.repo) ??
+    firstStructured?.repository ??
+    "unknown";
   const lane = readTrimmedStr(ev.lane);
-  const stage = readTrimmedStr(ev.stage) ?? lane ?? "unknown";
+  const stage = readTrimmedStr(ev.stage) ?? lane ?? firstStructured?.stage ?? "unknown";
   const laneKey = lane ?? stage;
-  const runId = readRunIdStr(ev.runId);
-  const recordedAt = readTrimmedStr(ev.recordedAt) ?? readTrimmedStr(ev.timestamp);
+  const runId = readRunIdStr(ev.runId) ?? firstStructured?.runId;
+  const recordedAt =
+    readTrimmedStr(ev.recordedAt) ?? readTrimmedStr(ev.timestamp) ?? firstStructured?.recordedAt;
+  const source = readTrimmedStr(ev.source) ?? firstStructured?.source;
   return {
     laneKey,
     entry: Object.freeze({
@@ -44,8 +54,10 @@ function toHarnessProblemRecord(ev: Record<string, unknown>): ParsedProblemRecor
       stage,
       ...(runId ? { runId } : {}),
       ...(recordedAt ? { recordedAt } : {}),
+      ...(source ? { source } : {}),
       count,
       problems: Object.freeze([...problems]),
+      ...(structuredProblems ? { structuredProblems } : {}),
     }),
   };
 }
@@ -56,7 +68,16 @@ function mergeProblemEntries(
 ): HarnessProblemEntry {
   const mergedProblems =
     mergeHarnessProblemLists(prev.problems, next.problems) ?? Object.freeze([]);
-  const count = Math.max(mergedProblems.length, prev.count, next.count);
+  const mergedStructured = mergeStructuredHarnessProblems(
+    prev.structuredProblems,
+    next.structuredProblems,
+  );
+  const count = Math.max(
+    mergedProblems.length,
+    mergedStructured?.length ?? 0,
+    prev.count,
+    next.count,
+  );
   const recordedAt =
     prev.recordedAt && next.recordedAt
       ? next.recordedAt.localeCompare(prev.recordedAt) > 0
@@ -64,13 +85,16 @@ function mergeProblemEntries(
         : prev.recordedAt
       : (prev.recordedAt ?? next.recordedAt);
   const stage = prev.stage === "unknown" ? next.stage : prev.stage;
+  const source = prev.source ?? next.source;
   return Object.freeze({
     repository: prev.repository,
     stage,
     ...(prev.runId ? { runId: prev.runId } : next.runId ? { runId: next.runId } : {}),
     ...(recordedAt ? { recordedAt } : {}),
+    ...(source ? { source } : {}),
     count,
     problems: mergedProblems,
+    ...(mergedStructured ? { structuredProblems: mergedStructured } : {}),
   });
 }
 
@@ -193,8 +217,9 @@ export function renderHarnessProblemsMarkdown(
     "| --- | --- | --- | --- | --- |",
   ];
   for (const entry of summary.entries.slice(0, 20)) {
-    const details =
-      entry.problems.length > 0 ? entry.problems.join("; ") : `${entry.count} reported`;
+    const details = isCountWithoutTextProblemEntry(entry)
+      ? `Contract violation: ${entry.count} reported without text`
+      : entry.problems.join("; ");
     lines.push(
       `| ${escapeTableCell(entry.repository)} | \`${escapeTableCell(entry.stage)}\` | ${escapeTableCell(entry.runId ?? "n/a")} | ${entry.count} | ${escapeTableCell(details)} |`,
     );
