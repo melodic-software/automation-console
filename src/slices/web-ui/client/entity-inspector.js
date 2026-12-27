@@ -56,7 +56,10 @@ async function hydrateLiveEntity(root) {
   try {
     const [{ entity, names }, session] = await Promise.all([
       fetchEntity(repo, kind, num),
-      ensureEntitySession().catch(() => ({ csrf: "" })),
+      ensureEntitySession().catch(() => ({
+        csrf: "",
+        repos: /** @type {readonly string[]} */ ([]),
+      })),
     ]);
     root.setAttribute("aria-busy", "false");
     if (entity) {
@@ -64,6 +67,7 @@ async function hydrateLiveEntity(root) {
       if (root.isConnected) {
         renderLiveEntityContent(root, entity, {
           csrf: session.csrf,
+          allowedRepositories: session.repos,
           runId: root.dataset.runId || "",
           notify: notifyInspector,
         });

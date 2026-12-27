@@ -26,6 +26,12 @@ export const PREVIEW_VISIBILITY_SPECS = Object.freeze({
     shareDescription:
       "Restricted to private/owner access. Open full-screen on desktop or phone to inspect.",
   }),
+  unverified: Object.freeze({
+    label: "Unverified host",
+    badgeClass: "badge badge-warn",
+    shareHeading: "Unverified external link",
+    shareDescription: "Posted by an unverified actor. Confirm the host before opening.",
+  }),
 });
 
 export const PREVIEW_LIFECYCLE_SPECS = Object.freeze({
@@ -38,33 +44,37 @@ export const OWNER_ACTIONS = Object.freeze([
     id: "approve",
     label: "Approve",
     buttonClass: "btn btn-sm owner-btn-ok",
+    route: /** @type {"resume" | "comment"} */ ("resume"),
     decision: "approve",
     noteRequired: false,
-    defaultAsIssue: false,
+    allowIssueToggle: false,
   }),
   Object.freeze({
     id: "revise",
     label: "Request changes",
     buttonClass: "btn btn-sm owner-btn-warn",
+    route: /** @type {"resume" | "comment"} */ ("resume"),
     decision: "revise",
     noteRequired: true,
-    defaultAsIssue: false,
+    allowIssueToggle: false,
   }),
   Object.freeze({
     id: "reject",
     label: "Close / reject",
     buttonClass: "btn btn-sm owner-btn-danger",
+    route: /** @type {"resume" | "comment"} */ ("resume"),
     decision: "reject",
     noteRequired: true,
-    defaultAsIssue: false,
+    allowIssueToggle: false,
   }),
   Object.freeze({
     id: "note",
     label: "+ Add note / issue",
     buttonClass: "btn btn-ghost btn-sm",
-    decision: "approve-with-notes",
+    route: /** @type {"resume" | "comment"} */ ("comment"),
+    decision: "",
     noteRequired: true,
-    defaultAsIssue: false,
+    allowIssueToggle: true,
   }),
 ]);
 
@@ -76,12 +86,20 @@ export const OWNER_ACTIONS = Object.freeze([
  *   url: string;
  *   sha: string;
  *   mode: "hosted" | "tunnel" | "local";
- *   visibility: "public" | "shared" | "private";
+ *   visibility: "public" | "shared" | "private" | "unverified";
  *   lifecycle: "" | "ephemeral" | "persistent";
  *   author: string;
  *   trusted: boolean;
  * }} PreviewArtifact
  */
+
+/** @param {string} repo @param {readonly string[] | undefined} allowedRepositories */
+export function isRepositoryHilAllowed(repo, allowedRepositories) {
+  if (document.body.dataset.hilEnabled !== "true" || !repo) return false;
+  if (!Array.isArray(allowedRepositories)) return true;
+  const lower = repo.toLowerCase();
+  return allowedRepositories.some((entry) => String(entry).toLowerCase() === lower);
+}
 
 /** @param {unknown} rawUrl */
 export function sanitizeRemoteHttpsUrl(rawUrl) {
@@ -124,9 +142,11 @@ function normalizeLifecycle(raw) {
  * @param {unknown} raw
  * @param {string} url
  * @param {"hosted" | "tunnel" | "local"} mode
- * @returns {"public" | "shared" | "private"}
+ * @param {boolean} trusted
+ * @returns {"public" | "shared" | "private" | "unverified"}
  */
-export function resolvePreviewVisibility(raw, url, mode) {
+export function resolvePreviewVisibility(raw, url, mode, trusted = true) {
+  if (!trusted) return "unverified";
   const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (clean === "public" || clean === "shared" || clean === "private") return clean;
   if (mode === "local") return "private";
@@ -143,9 +163,9 @@ export function resolvePreviewVisibility(raw, url, mode) {
 
 /** @param {unknown} raw @param {boolean} trusted @param {"hosted" | "tunnel" | "local"} mode */
 function resolveArtifactLabel(raw, trusted, mode) {
+  if (!trusted) return "Unverified preview";
   const clean = typeof raw === "string" ? raw.trim() : "";
   if (clean && SAFE_LABEL_RE.test(clean)) return clean;
-  if (!trusted) return "Unverified preview";
   if (mode === "local") return "Local dev preview";
   if (mode === "tunnel") return "Tunnel preview";
   return "Preview Ready";
@@ -170,7 +190,7 @@ function normalizeServerPreview(raw, index) {
   const lifecycle = normalizeLifecycle(raw.lifecycle);
   const author = typeof raw.author === "string" && raw.author.trim() ? raw.author.trim() : "";
   const trusted = typeof raw.trusted === "boolean" && raw.trusted;
-  const visibility = resolvePreviewVisibility(raw.visibility, url, mode);
+  const visibility = resolvePreviewVisibility(raw.visibility, url, mode, trusted);
   const label = resolveArtifactLabel(raw.label, trusted, mode);
   return {
     id: `marker-${index}-${provider}`,
@@ -209,7 +229,7 @@ function collectFallbackArtifacts(rawFallback, seenUrls) {
       url,
       sha: "",
       mode,
-      visibility: resolvePreviewVisibility("", url, mode),
+      visibility: resolvePreviewVisibility("", url, mode, trusted),
       lifecycle: "",
       author: "",
       trusted,
@@ -278,8 +298,43 @@ export function detectPreviewState(entity) {
 export function formatPreviewShareInvite(artifact, context = {}) {
   const ref =
     context.repository && context.number ? ` (${context.repository}#${context.number})` : "";
+  if (!artifact.trusted) {
+    return `[UNVERIFIED EXTERNAL LINK]${ref} Confirm host before opening: ${artifact.url}`;
+  }
   const vis = PREVIEW_VISIBILITY_SPECS[artifact.visibility]?.label ?? artifact.visibility;
   return `${artifact.label}${ref} [${vis}] (works on phone & desktop): ${artifact.url}`;
+}
+
+/** @param {string} key @param {string} [val] */
+export function syncPreviewDraft(key, val) {
+  try {
+    if (val === undefined) return window.sessionStorage.getItem(key) || "";
+    if (val) window.sessionStorage.setItem(key, val);
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    void 0;
+  }
+  return "";
+}
+
+/** @param {string} text @param {string} okMsg @param {(msg: string, tone: string, opts?: any) => void} notify */
+export function copyPreviewText(text, okMsg, notify) {
+  if (!text) return;
+  if (!navigator.clipboard?.writeText) {
+    notify("Clipboard unavailable in this browser context.", "warn");
+    return;
+  }
+  void navigator.clipboard
+    .writeText(text)
+    .then(() => notify(okMsg, "ok"))
+    .catch(() => notify("Clipboard write failed; copy the URL manually.", "warn"));
+}
+
+/** @param {(typeof OWNER_ACTIONS)[number]} spec @param {boolean} asIssue */
+export function resolveOwnerSubmitLabel(spec, asIssue) {
+  if (spec.allowIssueToggle && asIssue) return "File new issue";
+  if (spec.route === "comment") return "Post note";
+  return `Submit ${spec.label.toLowerCase()}`;
 }
 
 /** @param {string} raw */
@@ -292,17 +347,19 @@ export function sanitizeUntrustedText(raw) {
 }
 
 /**
- * Build ADR-0010 framed feedback payload for owner PR/issue decisions or filed issues.
+ * Build ADR-0010 framed feedback payload for owner PR/issue decisions, notes, or filed issues.
  * @param {{
  *   actionLabel: string;
  *   note: string;
+ *   isPlainNote?: boolean;
  *   primaryUrl?: string;
  *   primaryArtifact?: PreviewArtifact | null;
  *   wrapUntrusted?: boolean;
  * }} opts
  */
 export function buildOwnerActionBody(opts) {
-  const lines = [`Decision: **${opts.actionLabel}**`];
+  /** @type {string[]} */
+  const lines = opts.isPlainNote ? [] : [`Decision: **${opts.actionLabel}**`];
   const url = opts.primaryUrl || opts.primaryArtifact?.url || "";
   if (url) {
     const tag = opts.primaryArtifact?.sha

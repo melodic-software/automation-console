@@ -5,12 +5,7 @@ import { HIL_REPO_NOT_ALLOWLISTED_MESSAGE } from "../../shared/hil-hints.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { AuditLogger } from "./audit-log.ts";
 import { emitHilMutationRefresh, type HilMutationRefreshContext } from "./hil-field-signal.ts";
-import {
-  type HilRouteOptions,
-  isValidRepositoryName,
-  resolveHilAccess,
-  resolveLabelPoliciesForRepo,
-} from "./hil-validators.ts";
+import { type HilRouteOptions, isValidRepositoryName, resolveHilAccess } from "./hil-validators.ts";
 import type { createRequestResponder } from "./http-errors.ts";
 import { isSameOriginRequest } from "./loopback-security.ts";
 import {
@@ -21,6 +16,8 @@ import {
 } from "./terminal/github-entity-fetch.ts";
 import {
   ensureReadableEntityRepo,
+  findDisallowedIssueLabel,
+  parseEntityTargetRef,
   parseVerifiedAction,
   rejectProtectedRerun,
   resolveAuthoritativeJob,
@@ -75,6 +72,7 @@ const entityClientFor = (ctx: HilEntityRouteContext) =>
 const POST_HANDLERS: ReadonlyMap<string, (ctx: HilEntityRouteContext) => Promise<void>> = new Map([
   ["/api/hil/issue", handleCreateIssuePost],
   ["/api/hil/rerun-job", handleRerunJobPost],
+  ["/api/hil/comment", handleCommentPost],
   ["/api/hil/async-resume", handleAsyncResumePost],
 ]);
 
@@ -186,18 +184,44 @@ async function handleRerunJobPost(ctx: HilEntityRouteContext): Promise<void> {
   ctx.responder.sendJson(202, { schemaVersion: 1, ok: true, repository, jobId, jobName });
 }
 
+async function handleCommentPost(ctx: HilEntityRouteContext): Promise<void> {
+  const req = await parseVerifiedAction(ctx, "signal", "hil.comment");
+  if (!req) return;
+  const { repository, body } = req;
+  const target = parseEntityTargetRef(body);
+  const rawComment = typeof body.comment === "string" ? body.comment.trim() : "";
+  if (!target || !rawComment || rawComment.length > 2000) {
+    ctx.responder.sendError(
+      400,
+      "BAD_REQUEST",
+      "Valid targetKind, targetNumber, and comment (1-2000 chars) required",
+    );
+    return;
+  }
+  const commentBody = formatUntrustedFeedbackBlock(rawComment);
+  const { targetKind, targetNumber } = target;
+  await runAuditedMutation(
+    ctx,
+    { action: "hil.comment", repository, target: `${targetKind}#${targetNumber}` },
+    () => entityClientFor(ctx).postComment({ repository, targetKind, targetNumber, commentBody }),
+  );
+  emitHilMutationRefresh(ctx, {
+    repository,
+    eventType: "signal.applied",
+    stage: "hil-comment",
+    status: "completed",
+    dispatchMetadata: { targetKind, targetNumber },
+  });
+  ctx.responder.sendJson(200, { schemaVersion: 1, ok: true, repository, targetKind, targetNumber });
+}
+
 async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> {
   const req = await parseVerifiedAction(ctx, "signal", "hil.async-resume");
   if (!req) return;
   const { repository, body } = req;
-  const targetKind = body.targetKind;
-  const targetNumber = posInt(body.targetNumber);
+  const target = parseEntityTargetRef(body);
   const decision = typeof body.decision === "string" ? body.decision.trim().toLowerCase() : "";
-  if (
-    (targetKind !== "issue" && targetKind !== "pull_request") ||
-    targetNumber === null ||
-    !SAFE_DECISIONS.has(decision)
-  ) {
+  if (!target || !SAFE_DECISIONS.has(decision)) {
     ctx.responder.sendError(
       400,
       "BAD_REQUEST",
@@ -205,6 +229,7 @@ async function handleAsyncResumePost(ctx: HilEntityRouteContext): Promise<void> 
     );
     return;
   }
+  const { targetKind, targetNumber } = target;
   const rawCheckpoint = body.checkpointId;
   if (
     rawCheckpoint !== undefined &&
@@ -270,21 +295,6 @@ async function handleIssuesListGet(ctx: HilEntityRouteContext): Promise<void> {
 
 const MAX_ISSUE_BODY_CHARS = 16_000;
 const MAX_ISSUE_REQUEST_BYTES = 128 * 1024;
-
-function findDisallowedIssueLabel(
-  ctx: HilEntityRouteContext,
-  repository: string,
-  labels: readonly string[],
-): string | null {
-  if (labels.length === 0) return null;
-  const policies = resolveLabelPoliciesForRepo(repository, ctx.hil, ctx.getRepoConventions());
-  const byName = new Map(policies.map((p) => [p.name, p]));
-  for (const label of labels) {
-    const policy = byName.get(label);
-    if (!policy?.allowedTargets.includes("issue")) return label;
-  }
-  return null;
-}
 
 async function handleCreateIssuePost(ctx: HilEntityRouteContext): Promise<void> {
   const req = await parseVerifiedAction(ctx, "signal", "hil.create-issue", MAX_ISSUE_REQUEST_BYTES);
