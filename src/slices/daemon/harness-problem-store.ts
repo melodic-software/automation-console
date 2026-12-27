@@ -10,6 +10,7 @@ import {
   normalizeStructuredHarnessProblem,
   type StructuredHarnessProblem,
 } from "../../shared/harness-problems.ts";
+import { extractOtlpSpanOutcomes } from "../../shared/otlp-span-outcomes.ts";
 import { scrubSecretText } from "../../shared/secret-text.ts";
 import { readTrimmedStr } from "../../shared/telemetry-usage.ts";
 import { resolveSiblingStatePath } from "./artifact-disk-cache.ts";
@@ -19,9 +20,11 @@ export const DEFAULT_PROBLEM_LEDGER_FILENAME = "harness-problems-ledger.jsonl";
 export const LOCAL_SIDECAR_REPOSITORY = "local-sidecar";
 const MAX_LEDGER_READ_BYTES = 16 * 1024 * 1024;
 
+type ProblemSource = "cloud" | "local-sidecar";
+
 export interface DurableProblemRecord {
   readonly schemaVersion: 1;
-  readonly source: "cloud" | "local-sidecar";
+  readonly source: ProblemSource;
   readonly repository: string;
   readonly stage: string;
   readonly runId?: string | undefined;
@@ -37,7 +40,10 @@ export interface DurableProblemLedgerOptions {
 }
 
 export interface DurableProblemLedger {
-  readonly recordFromTelemetry: (records: readonly Record<string, unknown>[]) => number;
+  readonly recordFromTelemetry: (
+    records: readonly Record<string, unknown>[],
+    source?: ProblemSource,
+  ) => number;
   readonly toTelemetryEvents: () => readonly Record<string, unknown>[];
   readonly size: () => number;
 }
@@ -61,17 +67,31 @@ export function resolveDefaultLocalSidecarProblemsPath(
   return path.join(stateBase, "harness-problems", "problems.jsonl");
 }
 
+function scrubOptional(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const clean = scrubSecretText(value).trim();
+  return clean || undefined;
+}
+
 function scrubStructuredProblem(problem: StructuredHarnessProblem): StructuredHarnessProblem {
   return Object.freeze({
-    ...problem,
+    category: problem.category,
     summary: scrubSecretText(problem.summary),
-    ...(problem.tool ? { tool: scrubSecretText(problem.tool) } : {}),
+    ...compactObject({
+      schemaVersion: problem.schemaVersion,
+      tool: scrubOptional(problem.tool),
+      silentFailure: problem.silentFailure,
+      runId: scrubOptional(problem.runId),
+      stage: scrubOptional(problem.stage),
+      recordedAt: scrubOptional(problem.recordedAt),
+      repository: scrubOptional(problem.repository),
+    }),
   });
 }
 
 function readRunIdToken(raw: unknown): string | undefined {
   if (typeof raw === "number" && Number.isFinite(raw)) return String(Math.trunc(raw));
-  return readTrimmedStr(raw);
+  return scrubOptional(readTrimmedStr(raw));
 }
 
 function ledgerEntryKey(entry: DurableProblemRecord): string {
@@ -86,18 +106,23 @@ function ledgerEntryKey(entry: DurableProblemRecord): string {
   ].join("\0");
 }
 
-function resolveDurableSource(
-  raw: Record<string, unknown>,
-  firstStructured: StructuredHarnessProblem | undefined,
-  defaultSource: "cloud" | "local-sidecar",
-): "cloud" | "local-sidecar" {
-  const rawSource = readTrimmedStr(raw.source) ?? firstStructured?.source;
-  return rawSource === "local-sidecar" ? "local-sidecar" : defaultSource;
+function expandProblemCandidates(
+  records: readonly Record<string, unknown>[],
+): readonly Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const rec of records) {
+    if (Array.isArray(rec.resourceSpans)) {
+      for (const candidate of extractOtlpSpanOutcomes(rec)) out.push(candidate.record);
+    } else {
+      out.push(rec);
+    }
+  }
+  return out;
 }
 
 function toDurableProblemRecord(
   raw: Record<string, unknown>,
-  defaultSource: "cloud" | "local-sidecar",
+  trustedSource: ProblemSource,
 ): DurableProblemRecord | null {
   const extracted = extractHarnessProblems(raw);
   const rawProblems = extracted.entries ?? [];
@@ -106,28 +131,30 @@ function toDurableProblemRecord(
   if (count <= 0) return null;
 
   const firstStructured = rawStructured?.[0];
-  const source = resolveDurableSource(raw, firstStructured, defaultSource);
-  const defaultRepo = source === "local-sidecar" ? LOCAL_SIDECAR_REPOSITORY : "unknown";
-  const defaultStage = source === "local-sidecar" ? "sidecar" : "unknown";
+  const defaultRepo = trustedSource === "local-sidecar" ? LOCAL_SIDECAR_REPOSITORY : "unknown";
+  const defaultStage = trustedSource === "local-sidecar" ? "sidecar" : "unknown";
   const repository =
-    readTrimmedStr(raw.repository, raw.repo) ?? firstStructured?.repository ?? defaultRepo;
-  const stage = readTrimmedStr(raw.stage, raw.lane) ?? firstStructured?.stage ?? defaultStage;
+    scrubOptional(readTrimmedStr(raw.repository, raw.repo) ?? firstStructured?.repository) ??
+    defaultRepo;
+  const stage =
+    scrubOptional(readTrimmedStr(raw.stage, raw.lane) ?? firstStructured?.stage) ?? defaultStage;
   const structuredProblems = rawStructured
     ? Object.freeze(rawStructured.map(scrubStructuredProblem))
     : undefined;
 
   return Object.freeze({
     schemaVersion: 1 as const,
-    source,
+    source: trustedSource,
     repository,
     stage,
     count,
     problems: Object.freeze(rawProblems.map((p) => scrubSecretText(p))),
     ...compactObject({
-      runId: readRunIdToken(raw.runId ?? raw.run_id) ?? firstStructured?.runId,
-      recordedAt:
+      runId: readRunIdToken(raw.runId ?? raw.run_id) ?? scrubOptional(firstStructured?.runId),
+      recordedAt: scrubOptional(
         readTrimmedStr(raw.recordedAt, raw.recorded_at, raw.timestamp) ??
-        firstStructured?.recordedAt,
+          firstStructured?.recordedAt,
+      ),
       structuredProblems,
     }),
   });
@@ -173,18 +200,16 @@ function readJsonlLinesBounded(
 }
 
 function parseLedgerLine(rec: Record<string, unknown>): DurableProblemRecord | null {
+  const persistedSource: ProblemSource = rec.source === "local-sidecar" ? "local-sidecar" : "cloud";
   if (Array.isArray(rec.problems)) {
     const hydrated: Record<string, unknown> = {
       ...rec,
       harnessProblems: rec.problems,
       harnessProblemsCount: rec.count,
     };
-    return toDurableProblemRecord(
-      hydrated,
-      rec.source === "local-sidecar" ? "local-sidecar" : "cloud",
-    );
+    return toDurableProblemRecord(hydrated, persistedSource);
   }
-  return toDurableProblemRecord(rec, rec.source === "local-sidecar" ? "local-sidecar" : "cloud");
+  return toDurableProblemRecord(rec, persistedSource);
 }
 
 export function readLocalSidecarProblems(options: {
@@ -203,16 +228,31 @@ export function readLocalSidecarProblems(options: {
     const enriched = structured
       ? {
           ...line,
-          source: "local-sidecar",
           harnessProblems: [formatStructuredHarnessProblem(structured)],
           structuredProblems: [structured],
           harnessProblemsCount: 1,
         }
-      : { ...line, source: "local-sidecar" };
+      : line;
     const entry = toDurableProblemRecord(enriched, "local-sidecar");
     if (entry) out.push(toTelemetryProblemEvent(entry));
   }
   return Object.freeze(out);
+}
+
+function tryAppendLedgerLines(
+  ledgerPath: string,
+  entries: readonly DurableProblemRecord[],
+  onWarning?: (repository: string, message: string) => void,
+): boolean {
+  const body = `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
+  try {
+    mkdirSync(path.dirname(ledgerPath), { recursive: true, mode: 0o700 });
+    appendFileSync(ledgerPath, body, { encoding: "utf8", mode: 0o600 });
+    return true;
+  } catch (error) {
+    onWarning?.("*", `durable harness problem ledger append failed: ${errorMessage(error)}`);
+    return false;
+  }
 }
 
 export function createDurableProblemLedger(
@@ -220,6 +260,7 @@ export function createDurableProblemLedger(
 ): DurableProblemLedger {
   const entries: DurableProblemRecord[] = [];
   const seenKeys = new Set<string>();
+  let pendingDisk: DurableProblemRecord[] = [];
 
   if (options.ledgerPath) {
     for (const raw of readJsonlLinesBounded(
@@ -236,33 +277,33 @@ export function createDurableProblemLedger(
     }
   }
 
-  function appendLines(newEntries: readonly DurableProblemRecord[]): void {
-    if (!options.ledgerPath || newEntries.length === 0) return;
-    const body = `${newEntries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
-    try {
-      mkdirSync(path.dirname(options.ledgerPath), { recursive: true, mode: 0o700 });
-      appendFileSync(options.ledgerPath, body, { encoding: "utf8", mode: 0o600 });
-    } catch (error) {
-      options.onWarning?.(
-        "*",
-        `durable harness problem ledger append failed: ${errorMessage(error)}`,
-      );
+  function flushPending(): number {
+    if (pendingDisk.length === 0) return 0;
+    if (!options.ledgerPath) {
+      const count = pendingDisk.length;
+      pendingDisk = [];
+      return count;
     }
+    if (!tryAppendLedgerLines(options.ledgerPath, pendingDisk, options.onWarning)) return 0;
+    const count = pendingDisk.length;
+    pendingDisk = [];
+    return count;
   }
 
-  function recordFromTelemetry(records: readonly Record<string, unknown>[]): number {
-    const appended: DurableProblemRecord[] = [];
-    for (const rec of records) {
-      const entry = toDurableProblemRecord(rec, "cloud");
+  function recordFromTelemetry(
+    records: readonly Record<string, unknown>[],
+    source: ProblemSource = "cloud",
+  ): number {
+    for (const rec of expandProblemCandidates(records)) {
+      const entry = toDurableProblemRecord(rec, source);
       if (!entry) continue;
       const key = ledgerEntryKey(entry);
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
       entries.push(entry);
-      appended.push(entry);
+      pendingDisk.push(entry);
     }
-    appendLines(appended);
-    return appended.length;
+    return flushPending();
   }
 
   return Object.freeze({
@@ -270,6 +311,17 @@ export function createDurableProblemLedger(
     toTelemetryEvents: () => Object.freeze(entries.map(toTelemetryProblemEvent)),
     size: () => entries.length,
   });
+}
+
+function collectPresentCloudLedgerKeys(
+  combined: readonly Record<string, unknown>[],
+): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const rec of expandProblemCandidates(combined)) {
+    const entry = toDurableProblemRecord(rec, "cloud");
+    if (entry) keys.add(ledgerEntryKey(entry));
+  }
+  return keys;
 }
 
 export function collectDurableAndLocalProblemEvents(params: {
@@ -283,21 +335,15 @@ export function collectDurableAndLocalProblemEvents(params: {
     filePath: params.localProblemsPath,
     onWarning: params.onWarning,
   });
-  params.ledger.recordFromTelemetry(params.combined);
-  params.ledger.recordFromTelemetry(localEvents);
+  params.ledger.recordFromTelemetry(params.combined, "cloud");
+  params.ledger.recordFromTelemetry(localEvents, "local-sidecar");
 
-  const presentRunKeys = new Set<string>();
-  for (const rec of params.combined) {
-    const runId = readRunIdToken(rec.runId);
-    const repo = readTrimmedStr(rec.repository, rec.repo);
-    const stage = readTrimmedStr(rec.stage, rec.lane);
-    if (runId && repo && stage) presentRunKeys.add(`${repo}\0${runId}\0${stage}`);
-  }
+  const presentCloudKeys = collectPresentCloudLedgerKeys(params.combined);
   const ledgerEvents = params.ledger.toTelemetryEvents().filter((ev) => {
-    const runId = readRunIdToken(ev.runId);
-    const repo = readTrimmedStr(ev.repository);
-    const stage = readTrimmedStr(ev.stage);
-    return !(runId && repo && stage && presentRunKeys.has(`${repo}\0${runId}\0${stage}`));
+    const src: ProblemSource = ev.source === "local-sidecar" ? "local-sidecar" : "cloud";
+    if (src !== "cloud") return true;
+    const entry = toDurableProblemRecord(ev, "cloud");
+    return !entry || !presentCloudKeys.has(ledgerEntryKey(entry));
   });
   return filterRecordsSince(ledgerEvents, params.cutoffMs);
 }

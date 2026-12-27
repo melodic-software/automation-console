@@ -3,6 +3,7 @@ import { compactObject, optionalCount, tryParseJson } from "./guards.ts";
 import {
   formatStructuredHarnessProblem,
   HARNESS_PROBLEM_CATEGORIES,
+  HARNESS_PROBLEM_CATEGORY_SET,
   MAX_HARNESS_PROBLEMS,
   normalizeHarnessProblemList,
   normalizeStructuredHarnessProblem,
@@ -170,15 +171,31 @@ function buildExtractedProblems(
   };
 }
 
-function readProblemsFromSingleObj(obj: Record<string, unknown>): ExtractedHarnessProblems {
+function isExplicitTopLevelProblemRecord(obj: Record<string, unknown>): boolean {
+  if (obj.kind === "harness-problem") return true;
+  return (
+    typeof obj.category === "string" &&
+    HARNESS_PROBLEM_CATEGORY_SET.has(obj.category.trim().toLowerCase())
+  );
+}
+
+function readProblemsFromSingleObj(
+  obj: Record<string, unknown>,
+  allowTopLevelStructured: boolean,
+): ExtractedHarnessProblems {
   const parsed = parseHarnessProblemsValue(obj.harnessProblems ?? obj.harness_problems);
   const explicitStructured = normalizeStructuredHarnessProblemList(
     obj.structuredProblems ?? obj.structuredHarnessProblems,
   );
-  const topStructured =
-    parsed.entries === undefined && parsed.count === undefined
-      ? normalizeStructuredHarnessProblem(obj)
-      : null;
+  const explicitCount =
+    optionalCount(obj.harnessProblemsCount) ?? optionalCount(obj.harness_problems_count);
+  const canUseTopLevel =
+    allowTopLevelStructured &&
+    parsed.entries === undefined &&
+    parsed.count === undefined &&
+    explicitCount === undefined &&
+    isExplicitTopLevelProblemRecord(obj);
+  const topStructured = canUseTopLevel ? normalizeStructuredHarnessProblem(obj) : null;
   const structuredProblems = mergeStructuredHarnessProblems(
     parsed.structuredProblems,
     explicitStructured ?? (topStructured ? [topStructured] : undefined),
@@ -186,8 +203,6 @@ function readProblemsFromSingleObj(obj: Record<string, unknown>): ExtractedHarne
   const entries =
     parsed.entries ??
     (topStructured ? Object.freeze([formatStructuredHarnessProblem(topStructured)]) : undefined);
-  const explicitCount =
-    optionalCount(obj.harnessProblemsCount) ?? optionalCount(obj.harness_problems_count);
   return buildExtractedProblems(entries, structuredProblems, [parsed.count, explicitCount]);
 }
 
@@ -204,10 +219,10 @@ export function extractHarnessProblems(
   rec: Record<string, unknown> | null | undefined,
 ): ExtractedHarnessProblems {
   if (!rec) return {};
-  const direct = readProblemsFromSingleObj(rec);
+  const direct = readProblemsFromSingleObj(rec, true);
   const meta = asObj(rec.dispatchMetadata);
   if (!meta) return direct;
-  const fromMeta = readProblemsFromSingleObj(meta);
+  const fromMeta = readProblemsFromSingleObj(meta, false);
   const entries = pickPreferredProblemList(direct.entries, fromMeta.entries);
   const structuredProblems = mergeStructuredHarnessProblems(
     direct.structuredProblems,

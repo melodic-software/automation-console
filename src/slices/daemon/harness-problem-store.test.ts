@@ -77,12 +77,193 @@ test("createDurableProblemLedger appends deduplicated, secret-scrubbed records a
   assert.match(rawText, /\[REDACTED\]/u);
   assert.equal(rawText.trim().split("\n").length, 2);
 
+  const longPrefix = "x".repeat(285);
+  const longSecretCount = ledger.recordFromTelemetry(
+    [
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        stage: "work-implementation",
+        runId: "503",
+        recordedAt: "2026-12-27T10:06:00Z",
+        source: "local-sidecar",
+        harnessProblems: [
+          `${longPrefix} https://ciuser:superSecretPass99@git.example.test/repo.git`,
+        ],
+      },
+    ],
+    "cloud",
+  );
+  assert.equal(longSecretCount, 1);
+  const updatedRaw = readFileSync(ledgerPath, "utf8");
+  assert.doesNotMatch(updatedRaw, /superSecretPass99/u);
+  assert.match(updatedRaw, /"source":"cloud"/u);
+  assert.doesNotMatch(updatedRaw, /"source":"local-sidecar"/u);
+
   const reopened = createDurableProblemLedger({ ledgerPath });
-  assert.equal(reopened.size(), 2);
+  assert.equal(reopened.size(), 3);
   const events = reopened.toTelemetryEvents();
-  assert.equal(events.length, 2);
+  assert.equal(events.length, 3);
   assert.equal(events[0]?.kind, "harness-problem");
   assert.equal(events[1]?.harnessProblemsCount, 2);
+  assert.equal(events[2]?.source, "cloud");
+});
+
+test("createDurableProblemLedger retries pending disk appends after transient write failure and extracts OTLP resourceSpans", (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-problem-retry-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const blocker = path.join(dir, "blocker");
+  writeFileSync(blocker, "not-a-directory", "utf8");
+  const ledgerPath = path.join(blocker, "nested", "ledger.jsonl");
+  const warnings: string[] = [];
+
+  const ledger = createDurableProblemLedger({
+    ledgerPath,
+    onWarning: (_repo, msg) => warnings.push(msg),
+  });
+  const otlpEnvelope = {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [{ key: "vcs.repository.name", value: { stringValue: "acme/otel" } }],
+        },
+        scopeSpans: [
+          {
+            scope: { name: "test" },
+            spans: [
+              {
+                traceId: "a".repeat(32),
+                spanId: "b".repeat(16),
+                name: "work",
+                startTimeUnixNano: "1798365600000000000",
+                endTimeUnixNano: "1798365660000000000",
+                attributes: [
+                  { key: "automation.stage", value: { stringValue: "work-implementation" } },
+                  { key: "automation.run_id", value: { stringValue: "7101" } },
+                  {
+                    key: "automation.harness_problems",
+                    value: { stringValue: '["otel sandbox blocked"]' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  assert.equal(ledger.recordFromTelemetry([otlpEnvelope], "cloud"), 0);
+  assert.equal(warnings.length, 1);
+  assert.equal(ledger.size(), 1);
+
+  rmSync(blocker, { force: true });
+  assert.equal(ledger.recordFromTelemetry([], "cloud"), 1);
+  const persisted = readFileSync(ledgerPath, "utf8");
+  assert.match(persisted, /otel sandbox blocked/u);
+});
+
+test("collectDurableAndLocalProblemEvents does not double-count run-less cloud problems and preserves evicted attempt-1 problems alongside clean workflow runs", async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-runless-evict-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cacheFilePath = path.join(dir, "artifact-cache.jsonl");
+
+  const client = createGitHubEtagClient({
+    token: "ghs_test_token_runless",
+    fetchImpl: async (url, init) => {
+      const target = String(url);
+      if (target.includes("/actions/runs")) {
+        return etagJsonResponse(init, '"runs-1"', {
+          workflow_runs: [
+            {
+              id: 8801,
+              run_attempt: 2,
+              name: "on-work-implementation",
+              path: ".github/workflows/on-work-implementation.yml",
+              status: "completed",
+              conclusion: "success",
+              created_at: "2026-12-27T10:05:00Z",
+              run_started_at: "2026-12-27T10:05:05Z",
+              updated_at: "2026-12-27T10:06:00Z",
+            },
+          ],
+        });
+      }
+      if (target.includes("/actions/artifacts")) {
+        return etagJsonResponse(init, '"art-empty"', { total_count: 0, artifacts: [] });
+      }
+      if (target.includes("/pulls")) return etagJsonResponse(init, '"prs-0"', []);
+      return etagJsonResponse(init, '"other"', {});
+    },
+  });
+
+  const collector = createTelemetryCollector({
+    client,
+    cacheFilePath: null,
+    localProblemsPath: null,
+  });
+  const runlessEvents = await collector.collectCycle({
+    targets: [],
+    snapshots: [],
+    observedAt: "2026-12-27T10:00:00Z",
+    fileEvents: [
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        stage: "work-triage",
+        lane: "work-triage",
+        outcome: "success",
+        recordedAt: "2026-12-27T10:00:00Z",
+        harnessProblems: ["runless tool missing"],
+      },
+    ],
+  });
+  const runlessReport = analyzeBottlenecks({
+    events: runlessEvents,
+    observedAt: "2026-12-27T10:00:00Z",
+  });
+  assert.equal(runlessReport.harnessProblems?.totalProblems, 1);
+  assert.equal(runlessReport.harnessProblems?.affectedRuns, 1);
+
+  const ledgerPath = path.join(dir, "harness-problems-ledger.jsonl");
+  const preseeded = createDurableProblemLedger({ ledgerPath });
+  preseeded.recordFromTelemetry(
+    [
+      {
+        kind: "lane-outcome",
+        repository: "acme/alpha",
+        stage: "work",
+        lane: "work-implementation",
+        runId: "8801",
+        recordedAt: "2026-12-27T09:59:00Z",
+        harnessProblems: ["attempt-1 evicted problem"],
+      },
+    ],
+    "cloud",
+  );
+
+  const collectorAfterEvict = createTelemetryCollector({
+    client,
+    cacheFilePath,
+    problemLedgerPath: ledgerPath,
+    localProblemsPath: null,
+  });
+  const afterEvictEvents = await collectorAfterEvict.collectCycle({
+    targets: [{ owner: "acme", repo: "alpha", defaultBranch: "main" }],
+    snapshots: [],
+    observedAt: "2026-12-27T10:06:00Z",
+  });
+  const afterEvictReport = analyzeBottlenecks({
+    events: afterEvictEvents,
+    observedAt: "2026-12-27T10:06:00Z",
+  });
+  assert.equal(
+    afterEvictReport.harnessProblems?.entries.some((e) =>
+      e.problems.includes("attempt-1 evicted problem"),
+    ),
+    true,
+    "clean workflow-run / attempt-2 must not suppress evicted attempt-1 ledger problem",
+  );
 });
 
 test("readLocalSidecarProblems ingests harness-problem.v1 JSONL sidecar entries with secret scrubbing", (t) => {

@@ -355,6 +355,24 @@ test("reconcileTelemetryEvents preserves harnessProblems and discloseLimits rega
     startedAt: "2026-12-22T09:55:00Z",
     deadlineAt: "2026-12-22T10:00:00Z",
   });
+
+  const cleanLifecycle = reconcileTelemetryEvents([
+    {
+      schemaVersion: 1,
+      eventId: "ev-clean-summary",
+      eventType: "stage.completed",
+      timestamp: "2026-12-22T10:05:00Z",
+      traceparent: "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01",
+      repository: "acme/app",
+      stage: "code-review",
+      status: "pass",
+      runRef: { id: "60002", url: "https://example.test/runs/60002", runner: "gh", attempt: 1 },
+      deepLinks: [],
+      dispatchMetadata: { summary: "Review passed cleanly", harnessProblemsCount: 0 },
+    },
+  ]);
+  assert.equal(cleanLifecycle[0]?.harnessProblems, undefined);
+  assert.equal(cleanLifecycle[0]?.harnessProblemsCount, 0);
 });
 
 test("buildConsoleOutcomeEvent preserves bounded harnessProblems, OTLP extracts automation.harness_problems, and dotted GenAI cache keys never double-count", () => {
