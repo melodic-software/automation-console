@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+zero_dep_tests=()
+shopt -s nullglob
+for f in test/*.test.ts; do
+  case "$f" in
+    test/architecture.test.ts | test/check-diff.test.ts) ;;
+    *) zero_dep_tests+=("$f") ;;
+  esac
+done
+shopt -u nullglob
+
+cpus="$(nproc 2>/dev/null || echo 1)"
+[[ "$cpus" =~ ^[1-9][0-9]*$ ]] || cpus=1
+concurrency="$cpus"
+((concurrency <= 4)) || concurrency=4
+
+node --test --test-concurrency="$concurrency" \
+  "${zero_dep_tests[@]}" \
+  'src/*.test.ts' \
+  'src/shared/*.test.ts' \
+  'src/shared/*/*.test.ts' \
+  'src/slices/*/*.test.ts'
+
+if [[ -x "$ROOT/node_modules/.bin/biome" ]] || command -v biome >/dev/null 2>&1; then
+  node --test --test-concurrency="$concurrency" test/architecture.test.ts test/check-diff.test.ts
+fi
+
+if [[ -x "$ROOT/node_modules/.bin/tsc" ]]; then
+  npm run typecheck
+  node scripts/check-diff.ts
+fi
