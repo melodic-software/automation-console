@@ -3,27 +3,21 @@ import type {
   AgentExecutionPartition,
   AgentUsage,
   ChangeRef,
-  DeepLink,
   DeliveryMetrics,
   DiscloseLimitsConfig,
   JudgeProvenance,
-  OtlpKeyValue,
-  OtlpSpanEntry,
   RecoveryMetrics,
   ReworkMetrics,
-  RunRef,
+  WorkItemRef,
 } from "#automation-config/kernel";
 
 import type { StructuredHarnessProblem } from "../harness-problem-types.ts";
 import type {
   AgentRunStatus,
-  CanonicalTranscriptKind,
   CostSource,
   EffortLevel,
   FailureClass,
   HarnessId,
-  LifecycleEventStatus,
-  LifecycleEventType,
   ProviderId,
   RemediationKind,
   RoutingEnforcement,
@@ -35,69 +29,21 @@ export type {
   AgentExecutionArtifacts,
   AgentExecutionPartition,
   AgentUsage,
+  CanonicalTranscriptEvent,
+  CanonicalTranscriptUsage,
   ChangeRef,
   DeepLink,
   DeliveryMetrics,
   DiscloseLimitsConfig,
   JudgeProvenance,
-  OtlpKeyValue,
+  LifecycleEvent,
   OtlpSpanAttributes,
-  OtlpSpanEntry,
+  OtlpSpanRecord,
   RecoveryMetrics,
   ReworkMetrics,
   RunRef,
-  TelemetryPrimitive,
-  TraceContext,
+  WorkItemRef,
 } from "#automation-config/kernel";
-
-export interface WorkItemRef {
-  readonly provider: string;
-  readonly id: string;
-  readonly url: string;
-  readonly title?: string | undefined;
-}
-
-export interface AutomationSpanAttributeInput {
-  readonly capability?: string | undefined;
-  readonly stage: string;
-  readonly harness: HarnessId;
-  readonly provider: ProviderId | string;
-  readonly workType: WorkType;
-  readonly routingEnforcement: RoutingEnforcement;
-  readonly stopReason: StopReason;
-  readonly status: AgentRunStatus;
-  readonly failureClass?: FailureClass | undefined;
-  readonly credentialRef?: string | undefined;
-  readonly runId: string;
-  readonly model: string;
-  readonly genAiSystem?: string | undefined;
-  readonly turnsUsed: number;
-  readonly maxTurns?: number | undefined;
-  readonly costUsd?: number | undefined;
-  readonly durationMs: number;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens?: number | undefined;
-  readonly cacheWriteTokens?: number | undefined;
-  readonly reasoningTokens?: number | undefined;
-  readonly entityKind?: string | undefined;
-  readonly entityId?: string | undefined;
-  readonly repository?: string | undefined;
-}
-
-export interface OtlpSpanRecord {
-  readonly resourceSpans: readonly [
-    {
-      readonly resource: { readonly attributes: readonly OtlpKeyValue[] };
-      readonly scopeSpans: readonly [
-        {
-          readonly scope: { readonly name: string; readonly version: string };
-          readonly spans: readonly [OtlpSpanEntry];
-        },
-      ];
-    },
-  ];
-}
 
 interface AgentExecutionCost {
   readonly amountUsd: number | null;
@@ -149,73 +95,4 @@ export interface AgentExecutionResult {
   readonly rework?: ReworkMetrics | undefined;
   readonly artifacts?: AgentExecutionArtifacts | undefined;
   readonly recordedAt: string;
-}
-
-interface HumanActionRequired {
-  readonly tier: 2 | 3;
-  readonly kind: string;
-  readonly summary: string;
-  readonly options?: readonly string[] | undefined;
-  readonly deepLinks: readonly DeepLink[];
-}
-
-export interface LifecycleEvent {
-  readonly schemaVersion: 1;
-  readonly eventId: string;
-  readonly eventType: LifecycleEventType;
-  readonly timestamp: string;
-  readonly traceparent: string;
-  readonly repository: string;
-  readonly stage: string;
-  readonly status: LifecycleEventStatus;
-  readonly workItemRef?: WorkItemRef | undefined;
-  readonly changeRef?: ChangeRef | undefined;
-  readonly runRef: RunRef;
-  readonly humanActionRequired?: HumanActionRequired | undefined;
-  readonly deepLinks: readonly DeepLink[];
-  readonly dispatchMetadata: Readonly<Record<string, unknown>>;
-}
-
-export interface CanonicalTranscriptUsage {
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens: number;
-  readonly cacheWriteTokens: number;
-  readonly reasoningTokens: number;
-}
-
-export interface CanonicalTranscriptEvent {
-  readonly schemaVersion: 1;
-  readonly sequence: number;
-  readonly timestamp: string;
-  readonly kind: CanonicalTranscriptKind;
-  readonly harness: HarnessId;
-  readonly role?: "system" | "user" | "assistant" | "tool" | undefined;
-  readonly turn?: number | undefined;
-  readonly messageId?: string | undefined;
-  readonly parentToolUseId?: string | null | undefined;
-  readonly model?: string | undefined;
-  readonly toolName?: string | undefined;
-  readonly toolUseId?: string | undefined;
-  readonly text?: string | undefined;
-  readonly isError?: boolean | undefined;
-  readonly error?:
-    | {
-        readonly code?: string | undefined;
-        readonly status?: number | undefined;
-        readonly message?: string | undefined;
-      }
-    | undefined;
-  readonly stopReason?: StopReason | undefined;
-  readonly usage?: CanonicalTranscriptUsage | undefined;
-  readonly costUsd?: number | null | undefined;
-  readonly durationMs?: number | null | undefined;
-  readonly rateLimit?:
-    | {
-        readonly window: string;
-        readonly utilization?: number | null | undefined;
-        readonly resetsAt?: string | null | undefined;
-        readonly status: string;
-      }
-    | undefined;
 }

@@ -1,6 +1,7 @@
 import type { CheckRunIR, ReviewDecision } from "#automation-config/kernel";
 
-export type { CheckRunIR, PrSnapshotIR, ReviewThreadIR } from "#automation-config/kernel";
+export type { CheckRunIR, PrSnapshotIR } from "#automation-config/kernel";
+export { BoundaryParseError } from "#automation-config/kernel";
 
 export interface CiClean {
   readonly status: "clean";
@@ -57,19 +58,4 @@ export type PrVerdict = ReadyPr | BlockedPr | WaitingPr;
 export interface StackFrontierVerdict {
   readonly frontierPr: number | null;
   readonly verdicts: readonly PrVerdict[];
-}
-
-export class BoundaryParseError extends Error {
-  readonly boundary: string;
-  readonly field: string;
-
-  constructor(boundaryOrMessage: string, field?: string, message?: string) {
-    const resolvedBoundary = field === undefined ? "input" : boundaryOrMessage;
-    const resolvedField = field ?? "payload";
-    const resolvedMessage = message ?? boundaryOrMessage;
-    super(`boundary parse failure [${resolvedBoundary}:${resolvedField}]: ${resolvedMessage}`);
-    this.name = "BoundaryParseError";
-    this.boundary = resolvedBoundary;
-    this.field = resolvedField;
-  }
 }

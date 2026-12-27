@@ -1,15 +1,14 @@
-import { isPlainObject } from "../guards.ts";
-import {
-  type BlockedPr,
-  type BlockerTier,
-  BoundaryParseError,
-  type CheckRunIR,
-  type CiClean,
-  type PrSnapshotIR,
-  type PrVerdict,
-  type ReadyPr,
-  type ReviewThreadIR,
-  type StackFrontierVerdict,
+export { parseGitHubPrSnapshot } from "#automation-config/pr-snapshot-parser";
+
+import type {
+  BlockedPr,
+  BlockerTier,
+  CheckRunIR,
+  CiClean,
+  PrSnapshotIR,
+  PrVerdict,
+  ReadyPr,
+  StackFrontierVerdict,
 } from "./pr-types.ts";
 
 const CLEAN_STATES = new Set(["SUCCESS", "SKIPPED", "NEUTRAL"]);
@@ -19,117 +18,6 @@ const TIER_EXIT_CODE: Readonly<Record<BlockerTier, BlockedPr["exitCode"]>> = Obj
   ci: 4,
   "merge-gate": 5,
 });
-
-function firstString(...values: readonly unknown[]): string | undefined {
-  return values.find((value) => typeof value === "string");
-}
-
-function normalizeCheckState(rawState: unknown): CheckRunIR["state"] {
-  const upper = typeof rawState === "string" ? rawState.trim().toUpperCase() : "";
-  switch (upper) {
-    case "SUCCESS":
-      return "SUCCESS";
-    case "SKIPPED":
-      return "SKIPPED";
-    case "NEUTRAL":
-      return "NEUTRAL";
-    case "PENDING":
-    case "QUEUED":
-    case "IN_PROGRESS":
-    case "EXPECTED":
-      return "PENDING";
-    default:
-      return "FAILURE";
-  }
-}
-
-function parseChecks(rawChecks: unknown): readonly CheckRunIR[] {
-  if (!Array.isArray(rawChecks)) return [];
-  const result: CheckRunIR[] = [];
-  for (const item of rawChecks) {
-    if (!isPlainObject(item) || typeof item.name !== "string") continue;
-    const kind: CheckRunIR["kind"] =
-      item.kind === "code-review-gate" ? "code-review-gate" : "check";
-    const state = normalizeCheckState(item.state ?? item.conclusion ?? item.status);
-    const url = typeof item.url === "string" ? item.url : undefined;
-    result.push({
-      name: item.name,
-      kind,
-      state,
-      ...(url === undefined ? {} : { url }),
-    });
-  }
-  return result;
-}
-
-function parseReviewThreads(rawThreads: unknown): readonly ReviewThreadIR[] {
-  if (!Array.isArray(rawThreads)) return [];
-  const result: ReviewThreadIR[] = [];
-  for (const item of rawThreads) {
-    if (!isPlainObject(item) || item.id === undefined) continue;
-    const resolved = Boolean(item.resolved ?? item.isResolved);
-    const outdated = Boolean(item.outdated ?? item.isOutdated);
-    const path = typeof item.path === "string" ? item.path : undefined;
-    if (!resolved) {
-      result.push({
-        id: String(item.id),
-        resolved,
-        outdated,
-        ...(path === undefined ? {} : { path }),
-      });
-    }
-  }
-  return result;
-}
-
-function normalizePrState(rawState: unknown): PrSnapshotIR["state"] {
-  const upper = typeof rawState === "string" ? rawState.toUpperCase() : "OPEN";
-  return upper === "CLOSED" || upper === "MERGED" ? upper : "OPEN";
-}
-
-function normalizeMergeable(rawMergeable: unknown): PrSnapshotIR["mergeable"] {
-  const upper = typeof rawMergeable === "string" ? rawMergeable.toUpperCase() : "UNKNOWN";
-  return upper === "MERGEABLE" || upper === "CONFLICTING" ? upper : "UNKNOWN";
-}
-
-function normalizeReviewDecision(rawDecision: unknown): PrSnapshotIR["reviewDecision"] {
-  const upper = typeof rawDecision === "string" ? rawDecision.toUpperCase() : null;
-  if (upper === "APPROVED" || upper === "REVIEW_REQUIRED" || upper === "CHANGES_REQUESTED") {
-    return upper;
-  }
-  return null;
-}
-
-export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
-  if (!isPlainObject(raw)) {
-    throw new BoundaryParseError("Pull request payload must be an object");
-  }
-  const number = raw.number;
-  if (typeof number !== "number" || !Number.isInteger(number) || number < 1) {
-    throw new BoundaryParseError("Pull request payload requires positive integer number");
-  }
-  const headSha =
-    firstString(raw.headSha, raw.headRefOid, isPlainObject(raw.head) && raw.head.sha) ?? "";
-  if (headSha.trim().length === 0) {
-    throw new BoundaryParseError("Pull request payload requires headSha");
-  }
-  const baseRef =
-    firstString(raw.baseRef, raw.baseRefName, isPlainObject(raw.base) && raw.base.ref) ?? "main";
-
-  return {
-    number,
-    headSha: headSha.trim(),
-    baseRef,
-    state: normalizePrState(raw.state),
-    isDraft: Boolean(raw.isDraft ?? raw.draft),
-    mergeable: normalizeMergeable(raw.mergeable),
-    reviewDecision: normalizeReviewDecision(raw.reviewDecision ?? raw.review_decision),
-    checks: parseChecks(raw.checks),
-    unresolvedThreads: parseReviewThreads(raw.unresolvedThreads ?? raw.reviewThreads),
-    hadPreviousPassingCi: Boolean(raw.hadPreviousPassingCi),
-    ownerGatePending: Boolean(raw.ownerGatePending),
-  };
-}
 
 function blockedVerdict(
   pr: PrSnapshotIR,

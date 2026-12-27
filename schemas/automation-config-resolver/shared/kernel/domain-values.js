@@ -1,7 +1,7 @@
-export const HARNESS_IDS = Object.freeze(["claude-code", "codex"]);
-export const PROVIDER_IDS = Object.freeze(["anthropic", "openai"]);
-export const CAPABILITY_TIERS = Object.freeze(["frontier", "strong", "balanced", "fast"]);
-export const DEFAULT_CAPABILITY_TIER = "balanced";
+export const HARNESS_IDS = Object.freeze(["claude-code", "codex", "gemini"]);
+export const PROVIDER_IDS = Object.freeze(["anthropic", "openai", "google"]);
+export const MODEL_LEVELS = Object.freeze(["frontier", "strong", "balanced", "fast"]);
+export const DEFAULT_MODEL_LEVEL = "balanced";
 export const EFFORT_LEVELS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
 export const WORK_TYPES = Object.freeze([
     "coding",
@@ -112,6 +112,28 @@ export const COMMAND_LIFECYCLE_STATES = Object.freeze([
     "handed-off",
     "cancelled",
 ]);
+export const LIFECYCLE_EVENT_STATUSES = Object.freeze([
+    ...COMMAND_LIFECYCLE_STATES,
+    "waiting-human",
+]);
+export const AGENT_RUN_STATUSES = Object.freeze([
+    "pass",
+    "fail",
+    "skip",
+    "hold",
+    "error",
+    "cancelled",
+]);
+export const CANONICAL_TRANSCRIPT_KINDS = Object.freeze([
+    "session.start",
+    "turn.assistant",
+    "tool.call",
+    "tool.result",
+    "rate_limit",
+    "error",
+    "log",
+    "session.result",
+]);
 export const LIFECYCLE_EVENT_TYPES = Object.freeze([
     "stage.queued",
     "stage.started",
@@ -131,6 +153,7 @@ export const CANONICAL_TOOL_PERMISSIONS = Object.freeze([
     "shell",
     "web",
 ]);
+export const TOOL_PROFILES = Object.freeze(["readonly-inspect", "workspace-edit"]);
 export const CONFIGURATION_SWITCHES = Object.freeze([
     Object.freeze({
         name: "AUTOMATION_LANES_ENABLED",

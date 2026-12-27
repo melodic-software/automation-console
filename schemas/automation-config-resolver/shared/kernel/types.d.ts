@@ -1,4 +1,4 @@
-import type { AuthMode, CheckSeverity, EffortLevel, HandoffReason, RemediationKind, SecretProvider, StopReason } from "./domain-values.ts";
+import type { AuthMode, CheckSeverity, EffortLevel, HandoffReason, RemediationKind, SecretProvider, StopReason, ToolProfile } from "./domain-values.ts";
 export type WorkItemId = string & {
     readonly __brand: "WorkItemId";
 };
@@ -64,6 +64,7 @@ export interface AgentInvocation {
     readonly tools?: readonly string[] | undefined;
     readonly allowedTools: readonly string[];
     readonly disallowedTools?: readonly string[] | undefined;
+    readonly toolProfile?: ToolProfile | undefined;
     readonly permissionMode?: string | undefined;
     readonly sandbox: SandboxPolicy;
     readonly traceparent: string;

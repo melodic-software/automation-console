@@ -1,9 +1,11 @@
 export type {
+  AgentRunStatus,
   CapabilityId,
   CostSource,
   EffortLevel,
   FailureClass,
   HarnessId,
+  LifecycleEventStatus,
   LifecycleEventType,
   ProviderId,
   RemediationKind,
@@ -12,8 +14,10 @@ export type {
   WorkType,
 } from "#automation-config/kernel";
 export {
+  AGENT_RUN_STATUSES,
   ALLOWED_EFFECTS,
   AUTH_MODES,
+  CANONICAL_TRANSCRIPT_KINDS,
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
   COST_SOURCES,
@@ -23,6 +27,7 @@ export {
   HARNESS_IDS,
   isJudgedStageId,
   JUDGED_STAGE_IDS,
+  LIFECYCLE_EVENT_STATUSES,
   LIFECYCLE_EVENT_TYPES,
   REMEDIATION_KINDS,
   ROUTING_ENFORCEMENTS,
@@ -31,5 +36,4 @@ export {
   WORK_TYPES,
 } from "#automation-config/kernel";
 
-export * from "./vocabularies.ts";
 export * from "./work-types.ts";

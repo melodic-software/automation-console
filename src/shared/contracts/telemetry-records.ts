@@ -1,3 +1,5 @@
+import { parseTraceparent } from "#automation-config/trace-context";
+
 import { compactObject, isPlainObject } from "../guards.ts";
 import {
   CANONICAL_TRANSCRIPT_KINDS,
@@ -16,7 +18,6 @@ import {
   parseChangeRef,
   parseDeepLinks,
   parseRunRef,
-  parseTraceparent,
   parseUsageCounts,
   parseWorkItemRef,
   reqEnum,

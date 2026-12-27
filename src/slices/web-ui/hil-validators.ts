@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { asWorkItemId } from "../../shared/contracts/index.ts";
 import { trimTrailingSlashes } from "../../shared/guards.ts";
 import { resolveLifecycleStage } from "../../shared/taxonomy-resolver.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
@@ -268,7 +269,7 @@ export function buildDispatchLifecycleEvent(params: {
     status: "queued",
     workItemRef: {
       provider: "github",
-      id: prNum || issueNum || params.inputs["work-item-id"] || params.repository,
+      id: asWorkItemId(prNum || issueNum || params.inputs["work-item-id"] || params.repository),
       url: `${repoUrl}/${itemPath}`,
     },
     runRef: {
@@ -316,7 +317,7 @@ export function buildSignalLifecycleEvent(params: {
     status: "completed",
     workItemRef: {
       provider: "github",
-      id: `${params.targetKind}#${params.targetNumber}`,
+      id: asWorkItemId(`${params.targetKind}#${params.targetNumber}`),
       url: targetUrl,
     },
     runRef: { id: eventId, url: targetUrl, runner: "hil-console", attempt: 1 },

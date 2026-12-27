@@ -1,3 +1,4 @@
+import { asWorkItemId } from "../../shared/contracts/index.ts";
 import { compactObject, isPlainObject, trimTrailingSlashes } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
@@ -118,7 +119,7 @@ function entityRefsFromSpan(
     return {
       workItemRef: {
         provider: "github",
-        id,
+        id: asWorkItemId(id),
         url: `${webBaseUrl}/${repository}/issues/${id}`,
       },
       changeRef: null,
