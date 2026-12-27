@@ -162,6 +162,7 @@ export function parseIncomingEventLine(
 export interface EventRefreshCoordinatorOptions {
   readonly debounceMs?: number | undefined;
   readonly maxWaitMs?: number | undefined;
+  readonly shouldIncludeRepo?: ((repository: string) => boolean) | undefined;
   readonly onTargetedRefresh: (repositories: readonly string[], reason: string) => void;
   readonly onFullRefresh: (reason: string) => void;
   readonly onEventAccepted?: ((event: IncomingDaemonEvent) => void) | undefined;
@@ -220,6 +221,13 @@ export function createEventRefreshCoordinator(
 
   const push = (event: IncomingDaemonEvent): void => {
     if (stopped) return;
+    if (
+      event.repository &&
+      options.shouldIncludeRepo &&
+      !options.shouldIncludeRepo(event.repository)
+    ) {
+      return;
+    }
     options.onEventAccepted?.(event);
     lastReason = `event:${event.type}`;
     if (event.repository) pendingRepos.add(event.repository);

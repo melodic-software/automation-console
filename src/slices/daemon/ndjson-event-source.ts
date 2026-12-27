@@ -219,7 +219,10 @@ export function attachDaemonEventSource(params: {
   readonly token?: string | null | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly onActiveChange: (active: boolean) => void;
-  readonly enqueueRepoRefresh: (repository: string) => void;
+  readonly tierScheduler: {
+    readonly enqueueRepoRefresh: (repository: string) => void;
+    readonly requestFullRefresh: () => void;
+  };
   readonly getTargets?:
     | (() => readonly { readonly owner: string; readonly repo: string }[])
     | undefined;
@@ -234,21 +237,25 @@ export function attachDaemonEventSource(params: {
           log: params.log,
         })
       : null);
+  const shouldIncludeRepo = params.getTargets
+    ? (repo: string): boolean => {
+        const key = repo.toLowerCase();
+        const targets = params.getTargets?.() ?? [];
+        return targets.some((t) => `${t.owner}/${t.repo}`.toLowerCase() === key);
+      }
+    : undefined;
   const onTargetedRefresh = (repos: readonly string[], reason: string): void => {
-    const targets = params.getTargets?.();
-    const matched = targets
-      ? repos.filter((repo) => {
-          const key = repo.toLowerCase();
-          return targets.some((t) => `${t.owner}/${t.repo}`.toLowerCase() === key);
-        })
-      : repos;
-    if (matched.length === 0) return;
-    for (const repo of matched) params.enqueueRepoRefresh(repo);
+    if (repos.length === 0) return;
+    for (const repo of repos) params.tierScheduler.enqueueRepoRefresh(repo);
     params.events.emit("wake", reason);
   };
-  const onFullRefresh = (reason: string): void => void params.events.emit("wake", reason);
+  const onFullRefresh = (reason: string): void => {
+    params.tierScheduler.requestFullRefresh();
+    params.events.emit("wake", reason);
+  };
   const coordinator = createEventRefreshCoordinator({
     debounceMs: params.eventDebounceMs,
+    shouldIncludeRepo,
     onTargetedRefresh,
     onFullRefresh,
     onEventAccepted: (ev) => params.events.emit("external-event", ev),

@@ -98,6 +98,7 @@ export interface CollectionTierScheduler {
   readonly isSlowAnalyticsDue: () => boolean;
   readonly markSlowAnalyticsRun: () => void;
   readonly enqueueRepoRefresh: (repository: string) => void;
+  readonly requestFullRefresh: () => void;
   readonly consumePendingRepoRefreshes: () => readonly string[];
 }
 
@@ -115,6 +116,7 @@ export function createCollectionTierScheduler(
       ? Math.trunc(options.slowAnalyticsIntervalMs)
       : DEFAULT_SLOW_ANALYTICS_INTERVAL_MS;
   const pendingRepos = new Set<string>();
+  let fullRefreshRequested = false;
   let lastSlowRunAtMs: number | null = null;
 
   return Object.freeze({
@@ -126,10 +128,20 @@ export function createCollectionTierScheduler(
       lastSlowRunAtMs = options.nowMs();
     },
     enqueueRepoRefresh(repository: string): void {
+      if (fullRefreshRequested) return;
       const normalized = normalizeRepoKey(repository);
       if (normalized) pendingRepos.add(normalized);
     },
+    requestFullRefresh(): void {
+      fullRefreshRequested = true;
+      pendingRepos.clear();
+    },
     consumePendingRepoRefreshes(): readonly string[] {
+      if (fullRefreshRequested) {
+        fullRefreshRequested = false;
+        pendingRepos.clear();
+        return Object.freeze([]);
+      }
       if (pendingRepos.size === 0) return Object.freeze([]);
       const batch = Object.freeze([...pendingRepos]);
       pendingRepos.clear();

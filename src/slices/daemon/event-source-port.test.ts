@@ -272,12 +272,14 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
     );
 
     const beforeUnmonitored = fetchedRepos.length;
-    portState.handlers?.onEvent({ type: "pr.review", repository: "other/unmonitored" });
+    for (let i = 0; i < 18; i += 1) {
+      portState.handlers?.onEvent({ type: "pr.review", repository: `other/unmonitored-${i}` });
+    }
     await new Promise((r) => setTimeout(r, 40));
     assert.equal(
       fetchedRepos.length,
       beforeUnmonitored,
-      "unmonitored repo event must not trigger full-fleet cycle",
+      "burst of 18 unmonitored repos must not promote to full-fleet cycle",
     );
 
     blockNextApp = true;
@@ -294,11 +296,16 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
     });
     portState.handlers?.onEvent({ type: "pr.review", repository: "acme/app" });
     await new Promise((r) => setTimeout(r, 35));
-    portState.handlers?.onEvent({ type: "pr.comment", repository: "acme/docs" });
+    portState.handlers?.onEvent({ type: "pr.comment", repository: "acme/app" });
+    await new Promise((r) => setTimeout(r, 35));
+    portState.handlers?.onEvent({ type: "org.sync" });
     await new Promise((r) => setTimeout(r, 35));
     (releaseBlockedApp as (() => void) | null)?.();
     await midDone;
-    assert.deepEqual(fetchedRepos.slice(beforeUnmonitored), ["acme/app", "acme/docs"]);
+    assert.deepEqual(
+      fetchedRepos.slice(beforeUnmonitored + 1).sort((a, b) => a.localeCompare(b)),
+      ["acme/app", "acme/docs"],
+    );
 
     active = false;
     portState.handlers?.onActiveChange?.(false);

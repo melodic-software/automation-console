@@ -348,7 +348,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     ...options,
     token: resolved.token,
     onActiveChange: control.setEventSourceActive,
-    enqueueRepoRefresh: tierScheduler.enqueueRepoRefresh,
+    tierScheduler,
     getTargets: () => lastTargets,
     events,
   });
