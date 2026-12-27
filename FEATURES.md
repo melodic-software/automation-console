@@ -8,7 +8,7 @@ All routes are served exclusively over loopback (`127.0.0.1` or `::1`) with `Cac
 
 | Route | Content-Type | Purpose |
 | --- | --- | --- |
-| `/` | `text/html; charset=utf-8` | Primary live monitor Web UI across a calm 3+1 workspace (`Inbox`, `Sessions`, `Runs`, and ambient `System` covering `Incidents`, `Fleet & Levers`, `Spend & Waste`, `Delivery & Traces`, and `Worktrees & CCAR`) |
+| `/` | `text/html; charset=utf-8` | Primary live monitor Web UI across a calm 3+1 workspace (`Inbox`, `Sessions`, `Runs`, and ambient `System` covering `Incidents`, `Fleet & Levers`, `Spend & Waste`, `Delivery & Traces`, and `Worktrees & Diagnostics`) |
 | `/index.html` | `text/html; charset=utf-8` | Alias for `/` |
 | `/trends.html` | `text/html; charset=utf-8` | Canonical trends alias rendering the live dashboard |
 | `/report` | `text/html; charset=utf-8` | Full static-style report view with all sections rendered inline |

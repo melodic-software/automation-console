@@ -63,6 +63,50 @@ export async function loadAssetsAndFonts(profile) {
   ]);
 }
 
+/** @param {HTMLSpanElement} span @param {string} declaration */
+function appendTerminalStyle(span, declaration) {
+  span.style.cssText += `${declaration};`;
+}
+
+/** @param {any} core */
+function installCspSafeDomRenderer(core) {
+  if (!core?._createRenderer) return;
+  const createRenderer = core._createRenderer.bind(core);
+  core._createRenderer = () => {
+    const renderer = createRenderer();
+    if (renderer._rowFactory) renderer._rowFactory._addStyle = appendTerminalStyle;
+    return renderer;
+  };
+}
+
+function terminalDocumentWithConstructedStylesheets() {
+  return new Proxy(document, {
+    get(doc, key) {
+      if (key === "createElement")
+        /** @param {string} tag @param {ElementCreationOptions} [options] */
+        return (tag, options) => {
+          if (tag !== "style") return doc.createElement(tag, options);
+          const marker = doc.createComment("xterm stylesheet");
+          const sheet = new CSSStyleSheet();
+          doc.adoptedStyleSheets.push(sheet);
+          Object.defineProperty(marker, "textContent", {
+            set(css) {
+              sheet.replaceSync(css);
+            },
+          });
+          const remove = marker.remove.bind(marker);
+          marker.remove = () => {
+            doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((entry) => entry !== sheet);
+            remove();
+          };
+          return marker;
+        };
+      const value = Reflect.get(doc, key);
+      return typeof value === "function" ? value.bind(doc) : value;
+    },
+  });
+}
+
 /**
  * @param {HTMLElement} stage
  * @param {number} fontSize
@@ -74,6 +118,7 @@ export function createMountedXterm(stage, fontSize, profile) {
   const TermCtor = g.Terminal;
   if (!TermCtor) return null;
   const xterm = new TermCtor({
+    documentOverride: terminalDocumentWithConstructedStylesheets(),
     fontFamily: '"TerminalNerdRegular", "TerminalNerdFallback", monospace',
     fontSize,
     lineHeight: 1.0,
@@ -89,6 +134,7 @@ export function createMountedXterm(stage, fontSize, profile) {
   const fit = FitCtor ? new FitCtor() : null;
   if (fit) xterm.loadAddon(fit);
   if (LinksCtor) xterm.loadAddon(new LinksCtor());
+  installCspSafeDomRenderer(xterm._core);
   xterm.open(stage);
   if (WebglCtor) tryRun(() => xterm.loadAddon(new WebglCtor()));
   fit?.fit();
