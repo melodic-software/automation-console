@@ -30,6 +30,7 @@
         "research",
         "work-implementation",
         "pull-request-review",
+        "merge-risk-classifier",
         "diff-partitioning",
         "pull-request-unblocking",
         "pull-request-merging",
@@ -38,7 +39,8 @@
         "code-tidying",
         "architecture-scanning",
         "mutation-testing",
-        "telemetry-analysis"
+        "telemetry-analysis",
+        "ad-hoc"
       ]
     },
     "stage": {

@@ -11,7 +11,7 @@ import { parseSimplifyConfig } from "./simplify-parsers.js";
 import { parseStageConfigurations } from "./stage-parsers.js";
 import { resolveEffectiveSwitches } from "./switches.js";
 import { ConfigValidationError, isAddress, isPlainObject, rejectFound, requireSchemaVersion, unknownKeyMessage, validateRawRootObject, } from "./validators.js";
-import { parseImplementationConfig, parseInvestigationConfig } from "./work-parsers.js";
+import { parseDiscoveryConfig, parseGardeningConfig, parseImplementationConfig, parseInvestigationConfig, } from "./work-parsers.js";
 const KNOWN_TOP_LEVEL_KEYS = new Set([
     "$schema",
     "schemaVersion",
@@ -25,6 +25,8 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
     "capabilities",
     "workAdmission",
     "investigation",
+    "discovery",
+    "gardening",
     "implementation",
     "simplification",
     "telemetry",
@@ -116,6 +118,8 @@ export function parseAutomationConfig(input = {
     const executionBase = parseExecutionSeam(root.execution, rejections);
     const workAdmission = parseAdmissionConfig(root.workAdmission, rejections);
     const investigation = parseInvestigationConfig(root.investigation, rejections);
+    const discovery = parseDiscoveryConfig(root.discovery, rejections);
+    const gardening = parseGardeningConfig(root.gardening, rejections);
     const implementation = parseImplementationConfig(root.implementation, rejections);
     const simplification = parseSimplifyConfig(root.simplification, rejections);
     const pipeline = parsePipelineConfig(root.pipeline, rejections);
@@ -149,6 +153,8 @@ export function parseAutomationConfig(input = {
             capabilities,
             workAdmission,
             investigation,
+            discovery,
+            ...(gardening === undefined ? {} : { gardening }),
             implementation,
             simplification,
             telemetry,

@@ -20,7 +20,7 @@ export interface EnumSpec<T extends string> {
     readonly notAFix: string;
 }
 export declare function describeFound(value: unknown, path: string): string;
-interface BrokenRule {
+export interface BrokenRule {
     readonly expected: string;
     readonly fix: string;
     readonly notAFix: string;
@@ -40,7 +40,7 @@ export declare const readBoolean: FieldReader<boolean>;
 export declare const readCheckSwitch: FieldReader<boolean>;
 export declare const readOneOf: <T extends string>(allowed: readonly T[]) => FieldReader<T>;
 export declare function parseSection<T extends object>(raw: unknown, path: string, readers: FieldReaders<T>, unknownMessage: (key: string) => string, rejections: Rejection[]): T | undefined;
-interface IntegerRange {
+export interface IntegerRange {
     readonly min: number;
     readonly max?: number;
 }

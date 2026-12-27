@@ -13,6 +13,7 @@ const CHECKS_KEYS = new Set([
     "codeql",
     "prContract",
     "affectedTestCommand",
+    "prePrCommand",
     "mutation",
     "mutationTesting",
     "ratchets",
@@ -141,6 +142,20 @@ function parseStatefulVerification(raw, rejections) {
         ...(seedFlag === undefined ? {} : { seedFlag }),
     };
 }
+function parseChecksMutationSections(raw, rejections) {
+    for (const section of ["mutation", "mutationTesting"]) {
+        const settings = raw[section];
+        if (isPlainObject(settings)) {
+            rejectUnknownKeys(settings, MUTATION_CHECK_KEYS, `checks.${section}`, rejections, "mutation property");
+        }
+    }
+    const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
+    const mutationTesting = parseMutationTestingConfig(raw.mutationTesting, "checks.mutationTesting", rejections, mutation);
+    return {
+        ...(mutation === undefined ? {} : { mutation }),
+        ...(mutationTesting === undefined ? {} : { mutationTesting }),
+    };
+}
 export function parseChecksConfig(raw, rejections) {
     const defaults = DEFAULT_AUTOMATION_CONFIG.checks;
     if (raw === undefined) {
@@ -157,14 +172,8 @@ export function parseChecksConfig(raw, rejections) {
     const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
     const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
     const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
-    for (const section of ["mutation", "mutationTesting"]) {
-        const settings = raw[section];
-        if (isPlainObject(settings)) {
-            rejectUnknownKeys(settings, MUTATION_CHECK_KEYS, `checks.${section}`, rejections, "mutation property");
-        }
-    }
-    const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
-    const mutationTesting = parseMutationTestingConfig(raw.mutationTesting, "checks.mutationTesting", rejections, mutation);
+    const prePrCommand = readOptionalString(raw, "prePrCommand", "checks", rejections);
+    const mutations = parseChecksMutationSections(raw, rejections);
     const customChecks = parseCustomChecks(raw.customChecks, rejections);
     const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
     return {
@@ -175,8 +184,8 @@ export function parseChecksConfig(raw, rejections) {
         ...(codeql === undefined ? {} : { codeql }),
         ...(prContract === undefined ? {} : { prContract }),
         ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
-        ...(mutation === undefined ? {} : { mutation }),
-        ...(mutationTesting === undefined ? {} : { mutationTesting }),
+        ...(prePrCommand === undefined ? {} : { prePrCommand }),
+        ...mutations,
         customChecks,
         ...(statefulVerification === undefined ? {} : { statefulVerification }),
     };
@@ -189,8 +198,9 @@ export function parseReviewersConfig(raw, rejections) {
     if (!acceptsObject(raw, "reviewers", "reviewers", rejections))
         return defaults;
     rejectUnknownKeys(raw, REVIEWERS_KEYS, "reviewers", rejections, "reviewers property");
-    const trustedBots = readOptionalStringArray(raw, "trustedBots", "reviewers", rejections, { item: BOT_LOGIN }) ??
-        defaults.trustedBots;
+    const trustedBots = readOptionalStringArray(raw, "trustedBots", "reviewers", rejections, {
+        item: BOT_LOGIN,
+    }) ?? defaults.trustedBots;
     return { trustedBots };
 }
 export function parseTelemetryConfig(raw, rejections) {
@@ -216,8 +226,9 @@ export function parsePipelineConfig(raw, rejections) {
         return defaults;
     rejectUnknownKeys(raw, PIPELINE_KEYS, "pipeline", rejections, "pipeline property");
     const executionMode = readOptionalEnumValue(raw.executionMode, "pipeline.executionMode", EXECUTION_MODE_SPEC, rejections) ?? defaults.executionMode;
-    const stageOrder = readOptionalStringArray(raw, "stageOrder", "pipeline", rejections, { minItems: 1 }) ??
-        defaults.stageOrder;
+    const stageOrder = readOptionalStringArray(raw, "stageOrder", "pipeline", rejections, {
+        minItems: 1,
+    }) ?? defaults.stageOrder;
     return {
         executionMode,
         stageOrder,

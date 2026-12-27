@@ -21,9 +21,11 @@ export function higherEffort(escalation, effort) {
 }
 export const PROVIDER_CREDENTIAL_ENV = {
     anthropic: "ANTHROPIC_API_KEY",
+    openai: "OPENAI_API_KEY",
 };
 export const HARNESS_PROVIDER_MAP = {
     "claude-code": "anthropic",
+    codex: "openai",
 };
 export const HARNESS_SET = new Set(Object.keys(HARNESS_PROVIDER_MAP));
 export function resolveTierForAdapter(requestedTier, minimumTier = DEFAULT_CAPABILITY_TIER) {

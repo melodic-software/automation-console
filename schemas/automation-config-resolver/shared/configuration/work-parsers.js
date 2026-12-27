@@ -1,8 +1,18 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.js";
-import { acceptsObject, readObject, readOptionalBoolean, readShapedText, rejectUnknownKeys, } from "./validators.js";
+import { readOptionalStringArray } from "./list-readers.js";
+import { acceptsObject, readObject, readOptionalBoolean, readOptionalInteger, readShapedText, rejectUnknownKeys, } from "./validators.js";
 const INVESTIGATION_KEYS = new Set([
     "enabled",
     "branchPrefix",
+]);
+const DISCOVERY_KEYS = new Set([
+    "crossRepoRead",
+    "strictCleanRoom",
+]);
+const GARDENING_KEYS = new Set([
+    "enabled",
+    "maxOpenPrs",
+    "excludePaths",
 ]);
 const BRANCH_PREFIX = {
     pattern: /^[a-z0-9][a-z0-9/_-]{0,63}$/u,
@@ -26,6 +36,37 @@ export function parseInvestigationConfig(raw, rejections) {
         enabled: readOptionalBoolean(raw, "enabled", "investigation", rejections) ?? defaults.enabled,
         branchPrefix: readShapedText(raw.branchPrefix, "investigation.branchPrefix", BRANCH_PREFIX, rejections) ??
             defaults.branchPrefix,
+    };
+}
+export function parseDiscoveryConfig(raw, rejections) {
+    const defaults = DEFAULT_AUTOMATION_CONFIG.discovery;
+    if (raw === undefined) {
+        return defaults;
+    }
+    if (!acceptsObject(raw, "discovery", "discovery", rejections))
+        return defaults;
+    rejectUnknownKeys(raw, DISCOVERY_KEYS, "discovery", rejections, "discovery property");
+    return {
+        crossRepoRead: readOptionalBoolean(raw, "crossRepoRead", "discovery", rejections) ?? defaults.crossRepoRead,
+        strictCleanRoom: readOptionalBoolean(raw, "strictCleanRoom", "discovery", rejections) ??
+            defaults.strictCleanRoom,
+    };
+}
+export function parseGardeningConfig(raw, rejections) {
+    if (raw === undefined) {
+        return undefined;
+    }
+    if (!acceptsObject(raw, "gardening", "gardening", rejections))
+        return undefined;
+    rejectUnknownKeys(raw, GARDENING_KEYS, "gardening", rejections, "gardening property");
+    const maxOpenPrs = readOptionalInteger(raw, "maxOpenPrs", "gardening", rejections, {
+        min: 0,
+        max: 20,
+    });
+    return {
+        enabled: readOptionalBoolean(raw, "enabled", "gardening", rejections) ?? false,
+        ...(maxOpenPrs === undefined ? {} : { maxOpenPrs }),
+        excludePaths: readOptionalStringArray(raw, "excludePaths", "gardening", rejections) ?? [],
     };
 }
 export function parseImplementationConfig(raw, rejections) {

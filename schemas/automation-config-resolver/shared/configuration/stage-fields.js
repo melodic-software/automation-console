@@ -2,7 +2,11 @@ import { ARCHITECTURE_KEYS, MUTATION_KEYS } from "./extension-stage-parsers.js";
 import { normalizeStageKey } from "./stage-normalization.js";
 import { DEFAULT_THEN_APPLIES, unknownKeyMessage } from "./validators.js";
 const POLICY_KEYS = ["enabled", "mode", "escalateOn", "skipPaths"];
-const REVIEW_KEYS = ["incremental", "semanticClassifier"];
+const REVIEW_KEYS = [
+    "incremental",
+    "semanticClassifier",
+    "activeAuthorCooldownMinutes",
+];
 const RUN_KEYS = [
     ...POLICY_KEYS,
     "harness",

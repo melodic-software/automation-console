@@ -29,6 +29,7 @@ export const HARNESS_SPEC = {
     label: "harness",
     notAFix: DEFAULT_THEN_APPLIES,
 };
+const ACTIVE_AUTHOR_COOLDOWN_RANGE = { min: 0, max: 1440 };
 const EFFORT_SPEC = {
     allowed: EFFORT_ESCALATION,
     label: "effort",
@@ -73,14 +74,18 @@ export function parseSingleExecutionStage(mapPath, stageId, rawStage, base, reje
     const command = readOptionalStringArray(rawStage, "command", path, rejections, COMMAND_RULES) ?? base.command;
     const prompt = readOptionalString(rawStage, "prompt", path, rejections) ?? base.prompt;
     const model = readOptionalString(rawStage, "model", path, rejections) ?? base.model;
-    const maxTurns = readOptionalInteger(rawStage, "maxTurns", path, rejections, { min: 1, max: 200 }) ??
-        base.maxTurns;
+    const maxTurns = readOptionalInteger(rawStage, "maxTurns", path, rejections, {
+        min: 1,
+        max: 200,
+    }) ?? base.maxTurns;
     const harness = readOptionalEnumValue(rawStage.harness, `${path}.harness`, HARNESS_SPEC, rejections) ??
         base.harness;
     const skipPaths = readOptionalStringArray(rawStage, "skipPaths", path, rejections) ?? base.skipPaths;
-    const escalateOn = readOptionalStringArray(rawStage, "escalateOn", path, rejections, { minItems: 1 }) ??
-        base.escalateOn;
+    const escalateOn = readOptionalStringArray(rawStage, "escalateOn", path, rejections, {
+        minItems: 1,
+    }) ?? base.escalateOn;
     const prePushSimplify = readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ?? base.prePushSimplify;
+    const activeAuthorCooldownMinutes = readOptionalInteger(rawStage, "activeAuthorCooldownMinutes", path, rejections, ACTIVE_AUTHOR_COOLDOWN_RANGE) ?? base.activeAuthorCooldownMinutes;
     const incremental = parseStageIncrementalConfig(rawStage.incremental, path, rejections, base.incremental);
     const semanticClassifier = parseSemanticClassifierConfig(rawStage.semanticClassifier, path, rejections, base.semanticClassifier);
     const mutationExt = parseMutationTestingConfig(rawStage, path, rejections, base);
@@ -102,6 +107,7 @@ export function parseSingleExecutionStage(mapPath, stageId, rawStage, base, reje
         ...(skipPaths === undefined ? {} : { skipPaths }),
         ...(incremental === undefined ? {} : { incremental }),
         ...(semanticClassifier === undefined ? {} : { semanticClassifier }),
+        ...(activeAuthorCooldownMinutes === undefined ? {} : { activeAuthorCooldownMinutes }),
         ...(prePushSimplify === undefined ? {} : { prePushSimplify }),
         ...mutationExt,
         ...archExt,

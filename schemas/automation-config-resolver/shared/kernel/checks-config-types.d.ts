@@ -1,3 +1,7 @@
+/**
+ * Pure TypeScript checks configuration IR contracts (`checks.staticAnalysis`, `checks.runChecks`, `checks.codeql`, `checks.prContract`).
+ * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
+ */
 export type StaticAnalysisMode = "auto" | "enforcing" | "advisory";
 export interface StaticAnalysisExclusion {
     readonly glob: string;
@@ -39,10 +43,6 @@ export interface RunChecksConfig {
     readonly commentLint?: boolean | undefined;
     readonly lycheeOffline?: boolean | undefined;
     readonly lycheeOfflineExclude?: string | undefined;
-    readonly checkJsonschema?: boolean | undefined;
-    readonly checkJsonschemaFiles?: string | undefined;
-    readonly checkJsonschemaBuiltinSchema?: string | undefined;
-    readonly maxFileLines?: boolean | undefined;
     readonly maxFileLinesMode?: Exclude<StaticAnalysisMode, "advisory"> | undefined;
     readonly policyRatchets?: boolean | undefined;
     readonly workflowPolicies?: "advisory" | "enforcing" | undefined;

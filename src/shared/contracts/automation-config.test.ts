@@ -271,7 +271,7 @@ test("loadAutomationConfig refuses an unknown key in an exclusion instead of lea
     readRejections(() => loadAutomationConfig(raw)),
     shared.map(
       (rejection) =>
-        `${rejection}. If ci-workflows already accepts this key, keep it and run schemas:sync in automation-console instead`,
+        `${rejection}. If ci-workflows already accepts this key, keep it and refresh vendored contracts from ci-workflows instead`,
     ),
   );
 });

@@ -5,8 +5,11 @@ import {
   type Rejection,
   type ResolvedAutomationConfig,
 } from "#automation-config/configuration";
+import adHocCapabilitySchema from "#schemas/ad-hoc-capability" with { type: "json" };
 import automationSchema from "#schemas/automation" with { type: "json" };
 import conventionsSchema from "#schemas/conventions" with { type: "json" };
+import gardeningSchema from "#schemas/gardening" with { type: "json" };
+import policyCascadeSchema from "#schemas/policy-cascade" with { type: "json" };
 import ratchetOverridesSchema from "#schemas/ratchet-overrides" with { type: "json" };
 
 import { isPlainObject } from "../guards.ts";
@@ -26,8 +29,11 @@ export {
 } from "#automation-config/configuration";
 
 export const AUTOMATION_SCHEMA_FILES = {
+  "./ad-hoc-capability.schema.json": adHocCapabilitySchema,
   "./automation.schema.json": automationSchema,
   "./conventions.schema.json": conventionsSchema,
+  "./gardening.schema.json": gardeningSchema,
+  "./policy-cascade.schema.json": policyCascadeSchema,
   "./ratchet-overrides.schema.json": ratchetOverridesSchema,
 };
 
@@ -35,7 +41,7 @@ const isUnknownExclusionKey = ({ kind, path }: SchemaViolation): boolean =>
   kind === "unknown-key" && path.at(-3) === "exclude";
 
 const NEWER_EXCLUSION_KEY_ADVICE =
-  "If ci-workflows already accepts this key, keep it and run schemas:sync in automation-console instead";
+  "If ci-workflows already accepts this key, keep it and refresh vendored contracts from ci-workflows instead";
 
 const isIgnorableNewerKey = (violation: SchemaViolation): boolean =>
   violation.kind === "unknown-key" &&

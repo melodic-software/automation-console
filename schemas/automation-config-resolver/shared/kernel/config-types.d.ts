@@ -60,6 +60,7 @@ export interface ChecksConfig {
     readonly codeql?: CodeqlChecksConfig | undefined;
     readonly prContract?: PrContractChecksConfig | undefined;
     readonly affectedTestCommand?: string | undefined;
+    readonly prePrCommand?: string | undefined;
     readonly mutation?: MutationTestingConfig | undefined;
     readonly mutationTesting?: MutationTestingConfig | undefined;
     readonly customChecks: readonly CustomCheckConfig[];
@@ -140,7 +141,7 @@ export interface StageProfileConfig {
     readonly capabilityTier?: CapabilityTier | undefined;
     readonly workload?: string | undefined;
 }
-type StageMode = "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
+export type StageMode = "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
 export interface StageExecutionConfig extends MutationTestingConfig, ArchitectureScanningConfig {
     readonly enabled?: boolean | undefined;
     readonly harness?: HarnessId | undefined;
@@ -158,6 +159,7 @@ export interface StageExecutionConfig extends MutationTestingConfig, Architectur
     readonly skipPaths?: readonly string[] | undefined;
     readonly incremental?: StageIncrementalConfig | undefined;
     readonly semanticClassifier?: SemanticClassifierConfig | undefined;
+    readonly activeAuthorCooldownMinutes?: number | undefined;
     readonly prePushSimplify?: boolean | undefined;
 }
 export interface ExecutionConfig {
@@ -173,6 +175,7 @@ export interface StagePolicyEntry extends MutationTestingConfig, ArchitectureSca
     readonly skipPaths?: readonly string[] | undefined;
     readonly incremental?: StageIncrementalConfig | undefined;
     readonly semanticClassifier?: SemanticClassifierConfig | undefined;
+    readonly activeAuthorCooldownMinutes?: number | undefined;
 }
 export interface CapabilityActivityPolicy {
     readonly enabled?: boolean | undefined;
@@ -182,6 +185,7 @@ export interface CapabilityGrantPolicy {
     readonly enabled?: boolean | undefined;
     readonly allowedEffects?: readonly AllowedEffect[] | undefined;
     readonly activities?: Readonly<Record<string, CapabilityActivityPolicy>> | undefined;
+    readonly allowedPrefetchHosts?: readonly string[] | undefined;
 }
 export interface WorkAdmissionConfig {
     readonly enabled: boolean;
@@ -193,6 +197,15 @@ export interface WorkAdmissionConfig {
 export interface InvestigationConfig {
     readonly enabled: boolean;
     readonly branchPrefix: string;
+}
+export interface DiscoveryConfig {
+    readonly crossRepoRead: boolean;
+    readonly strictCleanRoom: boolean;
+}
+export interface GardeningConfig {
+    readonly enabled: boolean;
+    readonly maxOpenPrs?: number | undefined;
+    readonly excludePaths: readonly string[];
 }
 export interface ImplementationConfig {
     readonly inlineRefine: {
@@ -239,6 +252,8 @@ export interface ResolvedAutomationConfig {
     readonly capabilities: Readonly<Record<string, CapabilityGrantPolicy>>;
     readonly workAdmission: WorkAdmissionConfig;
     readonly investigation: InvestigationConfig;
+    readonly discovery: DiscoveryConfig;
+    readonly gardening?: GardeningConfig | undefined;
     readonly implementation: ImplementationConfig;
     readonly simplification: SimplificationConfig;
     readonly telemetry: TelemetryConfig;
