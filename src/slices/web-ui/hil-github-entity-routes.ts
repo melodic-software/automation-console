@@ -26,11 +26,22 @@ import {
   runAuditedMutation,
   tryRecordAudit,
 } from "./terminal/hil-entity-auth.ts";
-import { buildAsyncResumeComment, sanitizeIssueLabels } from "./terminal/hil-issue-actions.ts";
+import {
+  buildAsyncResumeComment,
+  formatUntrustedFeedbackBlock,
+  sanitizeIssueLabels,
+} from "./terminal/hil-issue-actions.ts";
 
 export type { HilEntityClient };
 
-const SAFE_DECISIONS = new Set(["approve", "reject", "continue", "revise", "defer"]);
+const SAFE_DECISIONS = new Set([
+  "approve",
+  "approve-with-notes",
+  "reject",
+  "continue",
+  "revise",
+  "defer",
+]);
 const SAFE_CHECKPOINT_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/u;
 type Responder = ReturnType<typeof createRequestResponder>;
 
@@ -278,7 +289,10 @@ async function handleCreateIssuePost(ctx: HilEntityRouteContext): Promise<void> 
   if (!req) return;
   const { repository, body } = req;
   const title = typeof body.title === "string" ? body.title.trim() : "";
-  const description = typeof body.body === "string" ? body.body.trim() : "";
+  const rawDescription = typeof body.body === "string" ? body.body.trim() : "";
+  const description = body.wrapUntrustedFeedback
+    ? formatUntrustedFeedbackBlock(rawDescription)
+    : rawDescription;
   if (description.length > MAX_ISSUE_BODY_CHARS) {
     ctx.responder.sendError(
       400,

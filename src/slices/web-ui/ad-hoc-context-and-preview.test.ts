@@ -481,6 +481,7 @@ test("parseAutomationPreviewMarkers and fetchGitHubEntityViaGh hydrate verified 
     lifecycle: "",
     author: "github-actions",
     trusted: true,
+    embeddable: false,
   });
 
   const redosPayload = `<!-- automation-preview:v1 ${" ".repeat(60_000)}`;

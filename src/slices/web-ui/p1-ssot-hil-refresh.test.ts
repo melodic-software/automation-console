@@ -133,8 +133,10 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
   assert.deepEqual(fallback, {
     tunnel: "https://fresh-42.trycloudflare.com/",
     tunnelTrusted: true,
+    tunnelEmbeddable: false,
     hosted: "https://evil.demo.pages.dev/",
     hostedTrusted: false,
+    hostedEmbeddable: false,
   });
 
   const bodyBeatsOutsider = extractFallbackPreviewUrls(
@@ -156,6 +158,7 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
   assert.deepEqual(bodyBeatsOutsider, {
     hosted: "https://pr-body.demo.pages.dev/",
     hostedTrusted: true,
+    hostedEmbeddable: false,
   });
 
   const t0 = performance.now();
@@ -180,8 +183,10 @@ test("server preview SSOT parses lifecycle attributes and excludes unmarked melo
     {
       hosted: "https://unicode-ok.demo.pages.dev/",
       hostedTrusted: false,
+      hostedEmbeddable: false,
       local: "http://127.0.0.1:4173/ok",
       localTrusted: false,
+      localEmbeddable: false,
     },
   );
 });
@@ -251,8 +256,10 @@ test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs a
   assert.deepEqual(entity.previewUrls, {
     hosted: "https://bot-live.demo.pages.dev/",
     hostedTrusted: true,
+    hostedEmbeddable: false,
     local: "http://127.0.0.1:9999/x",
     localTrusted: false,
+    localEmbeddable: false,
   });
 
   const previewClient = (await import(
@@ -375,6 +382,7 @@ test("fetchGitHubEntityViaGh hydrates GraphQL trust for unmarked fallback URLs a
   assert.deepEqual(outsideGraphqlWindow.previewUrls, {
     hosted: "https://older-comment.demo.pages.dev/",
     hostedTrusted: false,
+    hostedEmbeddable: false,
   });
 });
 

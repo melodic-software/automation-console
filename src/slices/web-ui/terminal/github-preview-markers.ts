@@ -10,6 +10,7 @@ export interface GitHubPreviewDeployment {
   readonly url: string;
   readonly sha: string;
   readonly mode: PreviewHostingMode;
+  readonly embeddable?: boolean | undefined;
   readonly lifecycle?: PreviewLifecycle | undefined;
   readonly author?: string | undefined;
   readonly createdAt?: string | undefined;
@@ -87,6 +88,36 @@ export function validateAllowlistedPreviewUrl(
   return mode ? { url: parsed.toString(), mode } : null;
 }
 
+/**
+ * Server-SSOT predicate matching the strict `frame-src` CSP allowlist:
+ * `https://<preview>.<account>.workers.dev`, `https://<sub...>.melodicsoftware.com`,
+ * or explicit-port `http://127.0.0.1:<port>`.
+ */
+export function isEmbeddablePreviewUrl(rawUrl: string): boolean {
+  if (typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.username !== "" || parsed.password !== "") return false;
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol === "http:") {
+    if (host !== "127.0.0.1" || !/^\d+$/u.test(parsed.port)) return false;
+    const port = Number(parsed.port);
+    return port >= 1 && port <= 65535;
+  }
+  if (parsed.protocol !== "https:" || parsed.port !== "") return false;
+  const labels = host.split(".");
+  if (!labels.every((label) => label.length > 0)) return false;
+  if (host.endsWith(".workers.dev")) return labels.length >= 4;
+  if (host.endsWith(".melodicsoftware.com")) return labels.length >= 3;
+  return false;
+}
+
 function parseLifecycle(raw: string | undefined): PreviewLifecycle | undefined {
   const clean = (raw ?? "").trim().toLowerCase();
   if (clean === "ephemeral" || clean === "persistent") return clean;
@@ -116,15 +147,17 @@ function parseMarkerAttrs(
   const validated = attrs.url ? validateAllowlistedPreviewUrl(attrs.url) : null;
   if (!SAFE_PROVIDER_RE.test(provider) || !SAFE_SHA_RE.test(sha) || !validated) return null;
   const lifecycle = parseLifecycle(attrs.lifecycle);
+  const trusted = isTrustedPreviewAuthor(meta);
   return Object.freeze({
     provider,
     url: validated.url,
     sha,
     mode: validated.mode,
+    embeddable: trusted && isEmbeddablePreviewUrl(validated.url),
     ...(lifecycle ? { lifecycle } : {}),
     ...(meta?.author ? { author: meta.author } : {}),
     ...(meta?.createdAt ? { createdAt: meta.createdAt } : {}),
-    trusted: isTrustedPreviewAuthor(meta),
+    trusted,
   });
 }
 

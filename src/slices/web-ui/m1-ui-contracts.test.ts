@@ -134,6 +134,7 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
     "delegation-tree.js",
     "prototype-preview.js",
     "prototype-preview-live.js",
+    "prototype-stage-overlay.js",
   ]) {
     const asset = router.resolveAsset(`/app/${mod}`);
     assert.ok(asset && asset.status === 200, `expected 200 for /app/${mod}`);
@@ -148,8 +149,13 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
 
   const previewMod = router.resolveAsset("/app/prototype-preview.js");
   assert.ok(previewMod);
-  assert.match(previewMod.body, /preserveAspectRatio:\s*"none"/u);
+  assert.match(previewMod.body, /createPrototypeStage/u);
+  assert.match(previewMod.body, /PROTOTYPE_DECISIONS/u);
   assert.match(previewMod.body, /renderLivePreviewCard/u);
+  const stageMod = router.resolveAsset("/app/prototype-stage-overlay.js");
+  assert.ok(stageMod);
+  assert.match(stageMod.body, /allow-scripts allow-same-origin allow-forms allow-popups/u);
+  assert.match(stageMod.body, /Sign in \/ Open in New Tab/u);
   const livePreviewMod = router.resolveAsset("/app/prototype-preview-live.js");
   assert.ok(livePreviewMod);
   assert.match(livePreviewMod.body, /export function detectPreviewState/u);
@@ -159,6 +165,7 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
   assert.ok(allPaths.some((p) => p.endsWith("delegation-tree.js")));
   assert.ok(allPaths.some((p) => p.endsWith("prototype-preview.js")));
   assert.ok(allPaths.some((p) => p.endsWith("prototype-preview-live.js")));
+  assert.ok(allPaths.some((p) => p.endsWith("prototype-stage-overlay.js")));
   assert.ok(allPaths.some((p) => p.endsWith("entity-evidence.js")));
 
   const evidence = router.resolveAsset("/app/entity-evidence.js");

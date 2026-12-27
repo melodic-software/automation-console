@@ -255,6 +255,16 @@ export async function executeCreateGitHubIssue(params: {
   });
 }
 
+/** Neutralize HTML comment markers and closing tags, then wrap non-empty text in ADR-0010 tags. */
+export function formatUntrustedFeedbackBlock(raw: string): string {
+  const escaped = raw
+    .replaceAll("<!--", "<\\!--")
+    .replaceAll("-->", "--\\>")
+    .replace(/<\/\s*untrusted-reviewer-feedback\b[^>]*>/giu, "<\\/untrusted-reviewer-feedback>")
+    .trim();
+  return escaped ? `<untrusted-reviewer-feedback>\n${escaped}\n</untrusted-reviewer-feedback>` : "";
+}
+
 /** Build an escaped Async HIL resume comment body with neutralized HTML comment markers. */
 export function buildAsyncResumeComment(params: {
   readonly decision: string;
@@ -262,7 +272,7 @@ export function buildAsyncResumeComment(params: {
   readonly rawNote: string;
   readonly resumedAt: string;
 }): string {
-  const note = params.rawNote.replaceAll("<!--", "<\\!--").replaceAll("-->", "--\\>");
+  const framedBlock = formatUntrustedFeedbackBlock(params.rawNote);
   const envelope = JSON.stringify({
     decision: params.decision,
     ...(params.checkpointId ? { checkpointId: params.checkpointId } : {}),
@@ -270,7 +280,8 @@ export function buildAsyncResumeComment(params: {
   })
     .replaceAll("<", "\\u003c")
     .replaceAll(">", "\\u003e");
-  return `<!-- async-hil-resume:v1 ${envelope} -->\n\nHuman decision: **${params.decision}**${note ? `\n\n${note}` : ""}`;
+  const framedNote = framedBlock ? `\n\n${framedBlock}` : "";
+  return `<!-- async-hil-resume:v1 ${envelope} -->\n\nHuman decision: **${params.decision}**${framedNote}`;
 }
 
 /** A verified GitHub Actions job to rerun. */
