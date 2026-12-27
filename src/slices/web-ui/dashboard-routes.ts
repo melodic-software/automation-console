@@ -174,6 +174,7 @@ function dispatchTerminalOrEntity(ctx: RouteRequestContext, method: string, url:
     responder,
     hil: resolveRuntimeHil(rt),
     entityClient: rt.hilEntityClient,
+    getDiscoveredRepositories: () => rt.getSnapshot().status.repositories.map((r) => r.repository),
     getRepoConventions: () => rt.getSnapshot().repoConventions ?? [],
     onRepoMutated: rt.triggerRepoRefresh,
     sseHub: rt.sseHub,

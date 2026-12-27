@@ -7,7 +7,10 @@ export {
   parseJsonFileText,
   tryParseJson,
 } from "../../shared/guards.ts";
-export { formatHilRepoAllowlistHint } from "../../shared/hil-hints.ts";
+export {
+  formatHilRepoAllowlistHint,
+  HIL_REPO_NOT_ALLOWLISTED_MESSAGE,
+} from "../../shared/hil-hints.ts";
 export {
   type CapacityGuardPort,
   type CleanupTerminalSessionsInput,

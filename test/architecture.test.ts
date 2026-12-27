@@ -433,24 +433,18 @@ test("Rule 9: a JSON.parse outside the browser client catches its error, which c
   assert.equal(checkBareJsonParse(files).detail, "0 violations");
 });
 
-test("Rule 10: strict loopback CSP includes media-src 'self' and allowlisted preview frame-src without unsafe-inline, and HTML responses send Cache-Control: no-cache", () => {
+test("Rule 10: strict loopback CSP includes media-src 'self' without frame-src or unsafe-inline, and HTML responses send Cache-Control: no-cache", () => {
   const serverSource = readFileSync(
     path.join(SLICES_ROOT, "web-ui", "dashboard-server.ts"),
     "utf8",
   );
-  const frameSrcMatch = /const PREVIEW_FRAME_SRC\s*=\s*"([^"]+)"/u.exec(serverSource);
-  assert.ok(frameSrcMatch?.[1], "expected PREVIEW_FRAME_SRC allowlist constant");
-  assert.equal(
-    frameSrcMatch[1],
-    "https://*.workers.dev https://*.melodicsoftware.com http://127.0.0.1:*",
-  );
+  assert.doesNotMatch(serverSource, /frame-src/u, "CSP must not allow external frame-src");
   const cspMatches = [
-    ...serverSource.matchAll(/const (?:BASE|TERMINAL)_CSP_HEADER\s*=\s*`([^`]+)`/gu),
+    ...serverSource.matchAll(/const (?:BASE|TERMINAL)_CSP_HEADER\s*=\s*"([^"]+)"/gu),
   ];
   assert.equal(cspMatches.length, 2, "expected BASE_CSP_HEADER and TERMINAL_CSP_HEADER");
-  const framePlaceholder = ["$", "{PREVIEW_FRAME_SRC}"].join("");
   for (const match of cspMatches) {
-    const rawCsp: string = (match[1] ?? "").replaceAll(framePlaceholder, frameSrcMatch[1]);
+    const rawCsp: string = match[1] ?? "";
     const directives: string[] = rawCsp.split(";").map((d: string) => d.trim());
     assert.ok(directives.includes("default-src 'none'"));
     assert.ok(directives.includes("script-src 'self'"));
@@ -458,13 +452,10 @@ test("Rule 10: strict loopback CSP includes media-src 'self' and allowlisted pre
     assert.ok(directives.includes("img-src 'self'"));
     assert.ok(directives.includes("media-src 'self'"));
     assert.ok(directives.includes("connect-src 'self'"));
-    assert.ok(directives.includes(`frame-src ${frameSrcMatch[1]}`));
     assert.ok(directives.includes("frame-ancestors 'none'"));
     for (const directive of directives) {
       assert.doesNotMatch(directive, /unsafe-inline|unsafe-eval/u);
-      if (!directive.startsWith("frame-src ")) {
-        assert.doesNotMatch(directive, /https?:\/\/|\*/u);
-      }
+      assert.doesNotMatch(directive, /https?:\/\/|\*/u);
     }
   }
   const routesSource = readFileSync(

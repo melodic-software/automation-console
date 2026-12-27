@@ -2,10 +2,19 @@ import type http from "node:http";
 
 import type { AuditLogger } from "../audit-log.ts";
 import { readHilRequest } from "../hil-request-gate.ts";
-import { type HilRouteOptions, resolveHilAccess } from "../hil-validators.ts";
+import {
+  type HilRouteOptions,
+  isValidRepositoryName,
+  resolveHilAccess,
+} from "../hil-validators.ts";
 import { isBlockedRerunJobName } from "../hil-workflow-schema.ts";
 import type { createRequestResponder } from "../http-errors.ts";
-import { errorMessage, formatHilRepoAllowlistHint } from "../terminal-shared.ts";
+import {
+  errorMessage,
+  formatHilRepoAllowlistHint,
+  HIL_REPO_NOT_ALLOWLISTED_MESSAGE,
+  type RepoConventionSummary,
+} from "../terminal-shared.ts";
 import type { ResolvedEntityClient } from "./github-entity-fetch.ts";
 
 const MAX_BODY_BYTES = 32 * 1024;
@@ -155,6 +164,37 @@ export function rejectProtectedRerun(
     },
   });
   return true;
+}
+
+export interface EntityReadAuthContext {
+  readonly responder: Responder;
+  readonly hil?: HilRouteOptions | undefined;
+  readonly getDiscoveredRepositories?: (() => readonly string[]) | undefined;
+  readonly getRepoConventions: () => readonly RepoConventionSummary[];
+}
+
+function isDiscoveredOrConfiguredRepo(ctx: EntityReadAuthContext, repo: string): boolean {
+  const lower = repo.toLowerCase();
+  const discovered =
+    ctx.getDiscoveredRepositories?.() ?? ctx.hil?.getDiscoveredRepositories?.() ?? [];
+  for (const candidate of discovered) {
+    if (isValidRepositoryName(candidate) && candidate.toLowerCase() === lower) return true;
+  }
+  for (const conv of ctx.getRepoConventions()) {
+    if (isValidRepositoryName(conv.repository) && conv.repository.toLowerCase() === lower) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Allow read-only entity inspection for HIL-allowlisted or discovered/configured repos. */
+export function ensureReadableEntityRepo(ctx: EntityReadAuthContext, repo: string): boolean {
+  if (resolveHilAccess(ctx.hil).isRepoAllowed(repo) || isDiscoveredOrConfiguredRepo(ctx, repo)) {
+    return true;
+  }
+  ctx.responder.sendError(403, "FORBIDDEN_POLICY", HIL_REPO_NOT_ALLOWLISTED_MESSAGE);
+  return false;
 }
 
 export async function runAuditedMutation<T>(

@@ -2,7 +2,6 @@ import { isPlainObject } from "../terminal-shared.ts";
 import {
   extractRawCommentEntries,
   isAuthorBotActor,
-  isEmbeddablePreviewUrl,
   isTrustedPreviewAuthor,
   type PreviewSourceEntry,
   validateAllowlistedPreviewUrl,
@@ -13,13 +12,10 @@ import type { EntityActivityItem } from "./hil-issue-actions.ts";
 export interface GitHubPreviewUrls {
   readonly hosted?: string | undefined;
   readonly hostedTrusted?: boolean | undefined;
-  readonly hostedEmbeddable?: boolean | undefined;
   readonly tunnel?: string | undefined;
   readonly tunnelTrusted?: boolean | undefined;
-  readonly tunnelEmbeddable?: boolean | undefined;
   readonly local?: string | undefined;
   readonly localTrusted?: boolean | undefined;
-  readonly localEmbeddable?: boolean | undefined;
 }
 
 const MAX_ENTITY_SCAN_CHARS = 131_072;
@@ -205,26 +201,8 @@ export function extractFallbackPreviewUrls(
   }
   if (!slots.hosted && !slots.tunnel && !slots.local) return undefined;
   return Object.freeze({
-    ...(slots.hosted
-      ? {
-          hosted: slots.hosted,
-          hostedTrusted: slots.hostedTrusted,
-          hostedEmbeddable: slots.hostedTrusted && isEmbeddablePreviewUrl(slots.hosted),
-        }
-      : {}),
-    ...(slots.tunnel
-      ? {
-          tunnel: slots.tunnel,
-          tunnelTrusted: slots.tunnelTrusted,
-          tunnelEmbeddable: slots.tunnelTrusted && isEmbeddablePreviewUrl(slots.tunnel),
-        }
-      : {}),
-    ...(slots.local
-      ? {
-          local: slots.local,
-          localTrusted: slots.localTrusted,
-          localEmbeddable: slots.localTrusted && isEmbeddablePreviewUrl(slots.local),
-        }
-      : {}),
+    ...(slots.hosted ? { hosted: slots.hosted, hostedTrusted: slots.hostedTrusted } : {}),
+    ...(slots.tunnel ? { tunnel: slots.tunnel, tunnelTrusted: slots.tunnelTrusted } : {}),
+    ...(slots.local ? { local: slots.local, localTrusted: slots.localTrusted } : {}),
   });
 }

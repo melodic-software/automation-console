@@ -44,9 +44,10 @@ export { assertLoopbackHost, type DashboardSnapshot };
 
 const LOOPBACK_HOST = "127.0.0.1";
 const DEFAULT_SNAPSHOT_WATCH_INTERVAL_MS = 1000;
-const PREVIEW_FRAME_SRC = "https://*.workers.dev https://*.melodicsoftware.com http://127.0.0.1:*";
-const BASE_CSP_HEADER = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; frame-src ${PREVIEW_FRAME_SRC}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
-const TERMINAL_CSP_HEADER = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; frame-src ${PREVIEW_FRAME_SRC}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+const BASE_CSP_HEADER =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+const TERMINAL_CSP_HEADER =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 /** Options configuring the loopback automation console HTTP and WebSocket server. */
 export interface StartDashboardServerOptions {

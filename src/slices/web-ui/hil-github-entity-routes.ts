@@ -20,6 +20,7 @@ import {
   resolveRepoInventoryData,
 } from "./terminal/github-entity-fetch.ts";
 import {
+  ensureReadableEntityRepo,
   parseVerifiedAction,
   rejectProtectedRerun,
   resolveAuthoritativeJob,
@@ -56,6 +57,7 @@ export interface HilEntityRouteContext {
   readonly responder: Responder;
   readonly hil?: HilRouteOptions | undefined;
   readonly entityClient?: HilEntityClient | undefined;
+  readonly getDiscoveredRepositories?: (() => readonly string[]) | undefined;
   readonly getRepoConventions: () => readonly RepoConventionSummary[];
   readonly onRepoMutated?: ((repository: string) => void) | undefined;
   readonly sseHub?: HilMutationRefreshContext["sseHub"] | undefined;
@@ -141,7 +143,7 @@ async function handleEntityGet(
     ctx.responder.sendError(400, "BAD_REQUEST", "Valid repo and positive number required");
     return;
   }
-  if (!ensureAllowlistedRepo(ctx, repo)) return;
+  if (!ensureReadableEntityRepo(ctx, repo)) return;
   const client = entityClientFor(ctx);
   const entity = await (kind === "pull_request"
     ? client.fetchPrEntity(repo, num)
