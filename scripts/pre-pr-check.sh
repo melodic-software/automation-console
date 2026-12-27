@@ -46,7 +46,7 @@ fi
 tsc_bin=""
 if [[ -x "$ROOT/node_modules/.bin/tsc" ]]; then
   tsc_bin="$ROOT/node_modules/.bin"
-elif [[ -x "$MAIN_ROOT/node_modules/.bin/tsc" ]]; then
+elif [[ "$ROOT" == "$MAIN_ROOT/"* && -x "$MAIN_ROOT/node_modules/.bin/tsc" ]]; then
   tsc_bin="$MAIN_ROOT/node_modules/.bin"
 fi
 
