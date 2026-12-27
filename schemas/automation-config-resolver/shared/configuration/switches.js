@@ -1,73 +1,29 @@
-export const CONFIGURATION_SWITCH_DEFINITIONS = [
-    {
-        canonicalName: "AUTOMATION_LANES_ENABLED",
-        kind: "kill-switch",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
-    {
-        canonicalName: "AUTOMATION_LANES_REPO_ENABLED",
-        kind: "opt-in-feature",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
-    {
-        canonicalName: "METERED_API_KEYS_ENABLED",
-        kind: "opt-in-feature",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
-    {
-        canonicalName: "PR_REVIEW_DISABLED",
-        kind: "kill-switch",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
-    {
-        canonicalName: "SECURITY_REVIEW_DISABLED",
-        kind: "kill-switch",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
-    {
-        canonicalName: "ANTHROPIC_PROVIDER_DISABLED",
-        kind: "kill-switch",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
-    {
-        canonicalName: "OPENAI_PROVIDER_DISABLED",
-        kind: "kill-switch",
-        defaultValue: false,
-        legacyAliases: [],
-        invertedLegacyAliases: [],
-    },
-];
-export const CONFIGURATION_SWITCH_NAMES = CONFIGURATION_SWITCH_DEFINITIONS.map((item) => item.canonicalName);
+import { CONFIGURATION_SWITCHES, } from "../kernel/index.js";
+export { CONFIGURATION_SWITCHES };
+export const CONFIGURATION_SWITCH_NAMES = Object.freeze(CONFIGURATION_SWITCHES.map((item) => item.name));
 function resolveSingleSwitch(definition, env) {
-    const canonicalRaw = env[definition.canonicalName];
+    const canonicalRaw = env[definition.name];
     if (canonicalRaw !== undefined && canonicalRaw.length > 0) {
-        return { value: canonicalRaw === "true", source: "canonical" };
+        return {
+            value: canonicalRaw === definition.activationValue,
+            source: "canonical",
+        };
     }
-    return { value: definition.defaultValue, source: "default" };
+    return { value: false, source: "default" };
 }
 export function resolveEffectiveSwitches(env = {}) {
     const values = new Map();
     const resolvedFrom = {};
-    for (const def of CONFIGURATION_SWITCH_DEFINITIONS) {
+    for (const def of CONFIGURATION_SWITCHES) {
         const outcome = resolveSingleSwitch(def, env);
-        values.set(def.canonicalName, outcome.value);
-        resolvedFrom[def.canonicalName] = outcome.source;
+        values.set(def.name, outcome.value);
+        resolvedFrom[def.name] = outcome.source;
     }
     return {
         automationLanesEnabled: values.get("AUTOMATION_LANES_ENABLED") ?? false,
         automationLanesRepoEnabled: values.get("AUTOMATION_LANES_REPO_ENABLED") ?? false,
+        dependabotReviewEnabled: values.get("DEPENDABOT_REVIEW_ENABLED") ?? false,
+        queueReuseEnabled: values.get("QUEUE_REUSE_ENABLED") ?? false,
         meteredApiKeysEnabled: values.get("METERED_API_KEYS_ENABLED") ?? false,
         prReviewDisabled: values.get("PR_REVIEW_DISABLED") ?? false,
         securityReviewDisabled: values.get("SECURITY_REVIEW_DISABLED") ?? false,

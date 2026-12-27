@@ -1,6 +1,7 @@
 import type { Rejection, StageExecutionConfig, StagePolicyEntry } from "./types.ts";
+export type StageMode = NonNullable<StagePolicyEntry["mode"]>;
 export declare const HARNESS_SPEC: {
-    allowed: "claude-code"[];
+    allowed: ("claude-code" | "codex")[];
     label: string;
     notAFix: string;
 };

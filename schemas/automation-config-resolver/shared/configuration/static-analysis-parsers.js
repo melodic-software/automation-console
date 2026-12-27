@@ -150,6 +150,7 @@ function parseStaticAnalysisToolsMap(rawTools, rejections) {
     }
     return tools;
 }
+/** Parse `checks.staticAnalysis` configuration from `automation.json`. */
 export function parseStaticAnalysisChecksConfig(raw, rejections) {
     if (raw === undefined)
         return undefined;

@@ -1,36 +1,6 @@
-type CheckKind = "check" | "code-review-gate";
-type CheckState = "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
+import type { CheckRunIR, ReviewDecision } from "#automation-config/kernel";
 
-export interface CheckRunIR {
-  readonly name: string;
-  readonly kind: CheckKind;
-  readonly state: CheckState;
-  readonly url?: string | undefined;
-}
-
-type MergeableState = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
-type ReviewDecision = "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
-
-export interface ReviewThreadIR {
-  readonly id: string;
-  readonly resolved: boolean;
-  readonly outdated: boolean;
-  readonly path?: string | undefined;
-}
-
-export interface PrSnapshotIR {
-  readonly number: number;
-  readonly headSha: string;
-  readonly baseRef: string;
-  readonly state: "OPEN" | "CLOSED" | "MERGED";
-  readonly isDraft: boolean;
-  readonly mergeable: MergeableState;
-  readonly reviewDecision: ReviewDecision;
-  readonly checks: readonly CheckRunIR[];
-  readonly unresolvedThreads: readonly ReviewThreadIR[];
-  readonly hadPreviousPassingCi: boolean;
-  readonly ownerGatePending: boolean;
-}
+export type { CheckRunIR, PrSnapshotIR, ReviewThreadIR } from "#automation-config/kernel";
 
 export interface CiClean {
   readonly status: "clean";

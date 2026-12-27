@@ -43,7 +43,7 @@
         "provider": {
           "enum": ["github-issues", "linear", "jira", "azure-devops", "custom"]
         },
-        "statusField": { "type": "string", "pattern": "\\S" },
+        "statusField": { "type": "string", "pattern": "\\S", "default": "Work status" },
         "project": { "type": "string", "pattern": "\\S" }
       }
     },
@@ -141,6 +141,11 @@
         "codeql": { "$ref": "#/$defs/codeqlConfig" },
         "prContract": { "$ref": "#/$defs/prContractConfig" },
         "affectedTestCommand": { "type": "string", "pattern": "\\S" },
+        "prePrCommand": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Local pre-PR parity check command so local sessions and the credential-free unblock verification job run the same deterministic validation before pushing. Runs on a bare checkout with an allowlisted environment within the pre-push gate timeout (default 180s), so it should only depend on repo-tracked tools/scripts or self-contained checks."
+        },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
         "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
         "ratchets": { "$ref": "./ratchet-overrides.schema.json" },
@@ -245,6 +250,9 @@
     },
     "capabilities": {
       "type": "object",
+      "properties": {
+        "ad-hoc-agent": { "$ref": "./ad-hoc-capability.schema.json" }
+      },
       "additionalProperties": { "$ref": "#/$defs/capabilityPolicy" }
     },
     "workAdmission": {
@@ -257,6 +265,7 @@
         "bypassTags": {
           "type": "array",
           "uniqueItems": true,
+          "default": [],
           "items": { "type": "string", "pattern": "\\S" }
         },
         "scopeMemoryPaths": {
@@ -274,6 +283,21 @@
         "branchPrefix": { "type": "string", "pattern": "^[a-z0-9][a-z0-9/_-]{0,63}$" }
       }
     },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crossRepoRead": {
+          "type": "boolean",
+          "description": "Enforced by the OIDC lanes token broker (melodic-software/azure-iac) to permit read-only cross-repo exploration tokens."
+        },
+        "strictCleanRoom": {
+          "type": "boolean",
+          "description": "Disable domain-allowlisted read-only WebFetch to primary documentation hosts in public trusted-issue research runs when true (private repos and untrusted issue contexts stay offline regardless)."
+        }
+      }
+    },
+    "gardening": { "$ref": "./gardening.schema.json" },
     "implementation": {
       "type": "object",
       "additionalProperties": false,
@@ -310,7 +334,10 @@
       "properties": {
         "otel": { "type": "boolean" },
         "stepSummary": { "type": "boolean" },
-        "sink": { "enum": ["step-summary", "jsonl-artifact", "otlp-http"] }
+        "sink": {
+          "enum": ["step-summary", "jsonl-artifact", "otlp-http"],
+          "default": "jsonl-artifact"
+        }
       }
     },
     "dependabot": {
@@ -346,7 +373,7 @@
         }
       }
     },
-    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" },
+    "policyCascade": { "$ref": "./policy-cascade.schema.json" },
     "conventions": { "$ref": "./conventions.schema.json" }
   },
   "$defs": {
@@ -405,7 +432,7 @@
     },
     "harnessId": {
       "type": "string",
-      "enum": ["claude-code"]
+      "enum": ["claude-code", "codex"]
     },
     "runnerLabel": {
       "type": "string",
@@ -433,35 +460,6 @@
         }
       }
     },
-    "policyCascadeConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": { "type": "boolean", "default": true },
-        "orgDefaultsPath": {
-          "type": "string",
-          "pattern": "\\S",
-          "default": "standards/review/policy-defaults.md"
-        },
-        "repoPolicyPath": {
-          "type": "string",
-          "pattern": "\\S",
-          "default": "docs/review/policy.md"
-        },
-        "fallbackThreatModelPath": {
-          "type": "string",
-          "pattern": "\\S",
-          "default": "docs/review/owner-threat-model.md"
-        },
-        "nestedFilename": { "type": "string", "pattern": "\\S", "default": "REVIEW-POLICY.md" },
-        "failClosedOnSelfEdit": { "type": "boolean", "default": true },
-        "breakGlassLabels": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        }
-      }
-    },
     "semanticClassifierConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -482,20 +480,21 @@
       }
     },
     "escalateOn": {
-      "description": "Triggers that escalate the stage. None of them asks for a person. On `merge-risk`, each entry names a risk signal, such as `security-path` or `billing`; a match shows `escalated=true` in the review step summary and starts nothing. On `work-implementation`, `deterministic-failure` raises the model effort when the workflow run is repeated. Other stages ignore this list.",
+      "description": "Triggers that escalate the stage. On `merge-risk`, deterministic `escalateOn` signals feed merge-risk scoring, review routing, and fallback holds when threat-model policy input is absent. When threat-model policy input is staged, `evaluateMergeRiskPolicy` enforces the 3-tier outcome (`allow`, `allow-with-digest`, `hold-critical`): trusted-actor reversible non-weakening changes pass (with a published risk digest for CI/config/trust-root paths once security-review passes with 0 findings), clean verified Dependabot updates pass on non-critical non-weakening paths (requiring clean code+security pass on review tier), and untrusted actors, control-weakening or permission-widening diffs, takeover/live-prod/hard-IaC paths, truncated/malformed metadata, or missing policy hunks trigger `hold-critical` (`verifyHold=true`, `needs-human`), clearable only via a SHA-bound trusted-owner release receipt (and never when security-review fails). When `stages.merge-risk.enabled` is `false`, reversible-local paths skip holds while takeover, trust-root, CI, and critical paths remain enforced. On `work-implementation`, `deterministic-failure` raises the model effort when the workflow run is repeated. Other stages ignore this list.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "\\S" }
     },
     "skipPaths": {
-      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do, and a session merges the pull request by hand. A renamed file must match with both names. A Dependabot pull request is always shown in full. On `spec-verify`, the stage does not run when every changed file matches. Other stages ignore this list.",
+      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do. The central merge job merges the pull request although nobody read these files. A renamed file must match with both names. A Dependabot pull request is always shown in full. On `spec-verify`, the stage does not run when every changed file matches. Other stages ignore this list.",
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "\\S" }
     },
     "stageName": {
       "enum": [
+        "ad-hoc",
         "architecture-scanning",
         "checks",
         "code-review",
@@ -536,7 +535,14 @@
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
-        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
+        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
+        "activeAuthorCooldownMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "default": 20,
+          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
+        }
       }
     },
     "specVerifyMode": {
@@ -599,6 +605,13 @@
         "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
+        "activeAuthorCooldownMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "default": 20,
+          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
+        },
         "prePushSimplify": { "type": "boolean" }
       }
     },
@@ -875,10 +888,6 @@
         },
         "lycheeOffline": { "$ref": "#/$defs/checkSwitch" },
         "lycheeOfflineExclude": { "type": "string" },
-        "checkJsonschema": { "$ref": "#/$defs/checkSwitch" },
-        "checkJsonschemaFiles": { "type": "string" },
-        "checkJsonschemaBuiltinSchema": { "type": "string" },
-        "maxFileLines": { "$ref": "#/$defs/checkSwitch" },
         "maxFileLinesMode": { "enum": ["auto", "enforcing"] },
         "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {

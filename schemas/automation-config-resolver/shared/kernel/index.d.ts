@@ -1,10 +1,12 @@
 export * from "./capabilities.ts";
-export * from "./command-lifecycle.ts";
 export type * from "./config-types.ts";
 export * from "./domain-values.ts";
+export * from "./hard-billing-paths.ts";
 export * from "./plain-object.ts";
 export type * from "./pr-types.ts";
+export * from "./prefetch-hosts.ts";
 export * from "./result.ts";
+export * from "./routine-paths.ts";
 export * from "./string-order.ts";
 export type * from "./telemetry-types.ts";
 export * from "./types.ts";

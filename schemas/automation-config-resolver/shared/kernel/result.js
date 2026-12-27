@@ -1,19 +1,3 @@
-import { FAILURE_CLASSES } from "./domain-values.js";
-export const FAILURE_CLASS_SET = Object.freeze(new Set(FAILURE_CLASSES));
-export function ok(value) {
-    return Object.freeze({ ok: true, value });
-}
-export function err(detail) {
-    const code = FAILURE_CLASS_SET.has(detail.code) ? detail.code : "other";
-    return Object.freeze({
-        ok: false,
-        error: Object.freeze({
-            code,
-            message: detail.message,
-            retryable: Boolean(detail.retryable),
-        }),
-    });
-}
 export class SoundnessViolationError extends Error {
     invariant;
     exitCode;

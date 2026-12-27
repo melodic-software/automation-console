@@ -1,5 +1,4 @@
-import type { CommandLifecycleState, HandoffReason } from "./command-lifecycle.ts";
-import type { CapabilityTier, CostSource, EffortLevel, FailureClass, HarnessId, LifecycleEventType, ProviderId, RemediationKind, RoutingEnforcement, StopReason, WorkType } from "./domain-values.ts";
+import type { CapabilityTier, CommandLifecycleState, CostSource, EffortLevel, FailureClass, HandoffReason, HarnessId, LifecycleEventType, ProviderId, RemediationKind, RoutingEnforcement, StopReason, WorkType } from "./domain-values.ts";
 import type { AgentUsage, ChangeRef, DeepLink, DiscloseLimitsConfig, JudgeProvenance, RunRef, WorkItemRef } from "./types.ts";
 export interface DeliveryMetrics {
     readonly firstCommitAt?: string | undefined;
@@ -142,6 +141,7 @@ export interface AutomationSpanAttributeInput {
     readonly entityId?: string | undefined;
     readonly repository?: string | undefined;
     readonly harnessProblemsCount?: number | undefined;
+    readonly harnessProblems?: readonly string[] | undefined;
 }
 export type TelemetryPrimitive = string | number | boolean;
 export type OtlpSpanAttributes = Readonly<Record<string, TelemetryPrimitive>>;

@@ -60,9 +60,13 @@ Without an explicit workflow allowlist, an active workflow found in the reposito
 
 ## Vendored Contracts
 
-`ci-workflows` owns `schemas/v1/*.schema.json` and `schemas/automation-config-resolver/`, its `automation.json` parser compiled to JavaScript. `standards` owns `schemas/github-actions-conventions/vocabulary.json`, the workflow names used when the registry repository of an owner cannot be read. Change them there, then synchronize from checkouts of both `main` branches (needs `npm ci --ignore-scripts`):
+`ci-workflows` owns `schemas/v1/*.schema.json` (except `ratchet-overrides.schema.json`) and `schemas/automation-config-resolver/`, its `automation.json` parser compiled to JavaScript. `standards` owns `schemas/github-actions-conventions/vocabulary.json` and `schemas/v1/ratchet-overrides.schema.json`, distributed automatically via `standards-sync`.
+
+`.github/workflows/maintenance-check-upstream-drift.yml` calls `melodic-software/ci-workflows/.github/workflows/maintenance-sync-config-resolver.yml@main` to verify upstream parity; to refresh locally from a `ci-workflows` checkout at `main`:
 
 ```bash
-npm run schemas:check -- --source /path/to/ci-workflows --standards /path/to/standards
-npm run schemas:sync -- --source /path/to/ci-workflows --standards /path/to/standards
+node /path/to/ci-workflows/packages/automation-core/scripts/build-consumer-bundle.mjs \
+  --sync --source /path/to/ci-workflows \
+  --resolver-dir schemas/automation-config-resolver \
+  --schemas-dir schemas/v1 --layout shared --no-manifest
 ```

@@ -1,5 +1,5 @@
-export const HARNESS_IDS = Object.freeze(["claude-code"]);
-export const PROVIDER_IDS = Object.freeze(["anthropic"]);
+export const HARNESS_IDS = Object.freeze(["claude-code", "codex"]);
+export const PROVIDER_IDS = Object.freeze(["anthropic", "openai"]);
 export const CAPABILITY_TIERS = Object.freeze(["frontier", "strong", "balanced", "fast"]);
 export const DEFAULT_CAPABILITY_TIER = "balanced";
 export const EFFORT_LEVELS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
@@ -102,6 +102,16 @@ export const COST_SOURCES = Object.freeze([
     "subscription-included",
     "unknown",
 ]);
+export const COMMAND_LIFECYCLE_STATES = Object.freeze([
+    "queued",
+    "preparing",
+    "running",
+    "validating",
+    "completed",
+    "failed",
+    "handed-off",
+    "cancelled",
+]);
 export const LIFECYCLE_EVENT_TYPES = Object.freeze([
     "stage.queued",
     "stage.started",
@@ -113,7 +123,7 @@ export const LIFECYCLE_EVENT_TYPES = Object.freeze([
     "signal.removed",
 ]);
 export const AUTONOMY_TIERS = Object.freeze([1, 2, 3]);
-export const CANONICAL_CAPABILITIES = Object.freeze([
+export const CANONICAL_TOOL_PERMISSIONS = Object.freeze([
     "read",
     "search",
     "edit",
@@ -135,6 +145,25 @@ export const CONFIGURATION_SWITCHES = Object.freeze([
         name: "AUTOMATION_LANES_REPO_ENABLED",
         scope: "repository",
         kind: "safety-brake",
+        polarity: "enabled",
+        failClosed: true,
+        unsetState: "disabled",
+        activationValue: "true",
+    }),
+    Object.freeze({
+        name: "DEPENDABOT_REVIEW_ENABLED",
+        scope: "repository",
+        kind: "capability-opt-in",
+        polarity: "enabled",
+        failClosed: true,
+        unsetState: "disabled",
+        activationValue: "true",
+    }),
+    Object.freeze({
+        name: "QUEUE_REUSE_ENABLED",
+        scope: "organization",
+        overrideScopes: Object.freeze(["repository"]),
+        kind: "capability-opt-in",
         polarity: "enabled",
         failClosed: true,
         unsetState: "disabled",

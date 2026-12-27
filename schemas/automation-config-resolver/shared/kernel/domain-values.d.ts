@@ -1,6 +1,6 @@
-export declare const HARNESS_IDS: readonly ["claude-code"];
+export declare const HARNESS_IDS: readonly ["claude-code", "codex"];
 export type HarnessId = (typeof HARNESS_IDS)[number];
-export declare const PROVIDER_IDS: readonly ["anthropic"];
+export declare const PROVIDER_IDS: readonly ["anthropic", "openai"];
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 export declare const CAPABILITY_TIERS: readonly ["frontier", "strong", "balanced", "fast"];
 export type CapabilityTier = (typeof CAPABILITY_TIERS)[number];
@@ -33,12 +33,15 @@ export declare const ROUTING_ENFORCEMENTS: readonly ["catalog-enforced", "stage-
 export type RoutingEnforcement = (typeof ROUTING_ENFORCEMENTS)[number];
 export declare const COST_SOURCES: readonly ["cli-reported", "catalog-estimated", "subscription-included", "unknown"];
 export type CostSource = (typeof COST_SOURCES)[number];
+export declare const COMMAND_LIFECYCLE_STATES: readonly ["queued", "preparing", "running", "validating", "completed", "failed", "handed-off", "cancelled"];
+export type CommandLifecycleState = (typeof COMMAND_LIFECYCLE_STATES)[number];
+export type HandoffReason = "credit-stop" | "limit-stop" | "auth";
 export declare const LIFECYCLE_EVENT_TYPES: readonly ["stage.queued", "stage.started", "stage.progressed", "stage.completed", "stage.failed", "human.action_required", "signal.applied", "signal.removed"];
 export type LifecycleEventType = (typeof LIFECYCLE_EVENT_TYPES)[number];
 export declare const AUTONOMY_TIERS: readonly [1, 2, 3];
 export type AutonomyTier = (typeof AUTONOMY_TIERS)[number];
-export declare const CANONICAL_CAPABILITIES: readonly ["read", "search", "edit", "write", "shell", "web"];
-export type CanonicalCapability = (typeof CANONICAL_CAPABILITIES)[number];
+export declare const CANONICAL_TOOL_PERMISSIONS: readonly ["read", "search", "edit", "write", "shell", "web"];
+export type CanonicalToolPermission = (typeof CANONICAL_TOOL_PERMISSIONS)[number];
 export interface ConfigurationSwitchDefinition {
     readonly name: string;
     readonly scope: SwitchScope;

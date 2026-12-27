@@ -6,6 +6,7 @@ export const CAPABILITY_IDS = Object.freeze([
     "research",
     "work-implementation",
     "pull-request-review",
+    "merge-risk-classifier",
     "diff-partitioning",
     "pull-request-unblocking",
     "pull-request-merging",
@@ -15,6 +16,7 @@ export const CAPABILITY_IDS = Object.freeze([
     "architecture-scanning",
     "mutation-testing",
     "telemetry-analysis",
+    "ad-hoc",
 ]);
 export const STAGE_IDS = Object.freeze([
     ...CAPABILITY_IDS,
@@ -109,6 +111,16 @@ export const CAPABILITY_METADATA = Object.freeze({
         usesAgentInference: true,
         requiresSplitRunners: true,
     }),
+    "merge-risk-classifier": defineCapability({
+        id: "merge-risk-classifier",
+        workflowFile: "review-pull-request.yml",
+        workType: "review",
+        defaultCapabilityTier: "balanced",
+        defaultAutonomyTier: 1,
+        allowedEffects: ["read-only"],
+        usesAgentInference: true,
+        requiresSplitRunners: true,
+    }),
     "diff-partitioning": defineCapability({
         id: "diff-partitioning",
         workflowFile: null,
@@ -199,6 +211,16 @@ export const CAPABILITY_METADATA = Object.freeze({
         usesAgentInference: false,
         requiresSplitRunners: false,
     }),
+    "ad-hoc": defineCapability({
+        id: "ad-hoc",
+        workflowFile: "ad-hoc-agent.yml",
+        workType: "coding",
+        defaultCapabilityTier: "balanced",
+        defaultAutonomyTier: 1,
+        allowedEffects: ["read-only", "comment", "label", "branch-push", "pull-request-write"],
+        usesAgentInference: true,
+        requiresSplitRunners: true,
+    }),
 });
 export function isCapabilityId(value) {
     return CAPABILITY_SET.has(value);
@@ -224,6 +246,7 @@ const STAGE_WORK_TYPE_ALIASES = Object.freeze({
     "telemetry-analysis": "telemetry",
     telemetry: "telemetry",
     unblock: "coding",
+    "ad-hoc-agent": "coding",
 });
 export function inferWorkTypeForStage(stageOrCapability, explicitWorkType, fallback = "coding") {
     const explicit = (explicitWorkType ?? "").trim();
@@ -247,9 +270,16 @@ export function getCapabilityMetadata(id) {
     return CAPABILITY_METADATA[id];
 }
 const READ_ONLY_EFFECTS = Object.freeze(["read-only"]);
+const AD_HOC_DRAFT_EFFECTS = Object.freeze([
+    "read-only",
+    "comment",
+    "branch-push",
+    "pull-request-write",
+]);
 const STAGE_AGENT_EFFECTS = Object.freeze({
     "code-review": READ_ONLY_EFFECTS,
     "security-review": READ_ONLY_EFFECTS,
+    "merge-risk-classifier": READ_ONLY_EFFECTS,
     "spec-verify": READ_ONLY_EFFECTS,
     "review-pull-request": READ_ONLY_EFFECTS,
     review: READ_ONLY_EFFECTS,
@@ -279,6 +309,10 @@ const STAGE_AGENT_EFFECTS = Object.freeze({
     "code-tidying": CAPABILITY_METADATA["code-tidying"].allowedEffects,
     "tidy-code": CAPABILITY_METADATA["code-tidying"].allowedEffects,
     tidy: CAPABILITY_METADATA["code-tidying"].allowedEffects,
+    "ad-hoc": READ_ONLY_EFFECTS,
+    "ad-hoc-agent": READ_ONLY_EFFECTS,
+    "ad-hoc-draft": AD_HOC_DRAFT_EFFECTS,
+    "ad-hoc-pr": AD_HOC_DRAFT_EFFECTS,
 });
 export function inferAgentEffectsForStage(stageOrCapability) {
     const key = stageOrCapability.trim().toLowerCase();

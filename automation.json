@@ -1,10 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
   "schemaVersion": 1,
-  "workTracking": {
-    "provider": "github-issues",
-    "statusField": "Work status"
-  },
   "checks": {
     "languages": ["typescript", "javascript", "markdown", "yaml"],
     "tools": [
@@ -41,8 +37,6 @@
     "trustedBots": ["claude", "chatgpt-codex-connector"]
   },
   "execution": {
-    "defaultHarness": "claude-code",
-    "harnesses": ["claude-code"],
     "stages": {
       "work-triage": {
         "profile": {
@@ -68,14 +62,12 @@
       "code-review": {
         "profile": {
           "workType": "review"
-        },
-        "effort": "medium"
+        }
       },
       "security-review": {
         "profile": {
           "workType": "security"
-        },
-        "effort": "high"
+        }
       },
       "pull-request-unblocking": {
         "profile": {
@@ -94,34 +86,8 @@
     "checks": {
       "enabled": true
     },
-    "work-triage": {
-      "enabled": true
-    },
-    "exploration": {
-      "enabled": true
-    },
-    "research": {
-      "enabled": true
-    },
     "work-admission": {
       "enabled": true
-    },
-    "work-implementation": {
-      "enabled": true
-    },
-    "ad-hoc": {
-      "enabled": true
-    },
-    "code-simplification": {
-      "enabled": true
-    },
-    "code-review": {
-      "enabled": true,
-      "mode": "enforcing"
-    },
-    "security-review": {
-      "enabled": true,
-      "mode": "enforcing"
     },
     "merge-risk": {
       "enabled": true,
@@ -133,10 +99,6 @@
       }
     },
     "spec-verify": {
-      "enabled": true,
-      "mode": "advisory"
-    },
-    "pull-request-unblocking": {
       "enabled": true
     },
     "pull-request-merging": {
@@ -152,11 +114,7 @@
   "workAdmission": {
     "enabled": true,
     "lowWater": 3,
-    "highWater": 8,
-    "bypassTags": []
-  },
-  "investigation": {
-    "enabled": true
+    "highWater": 8
   },
   "capabilities": {
     "run-checks": {
@@ -235,13 +193,5 @@
       "enabled": true,
       "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"]
     }
-  },
-  "telemetry": {
-    "otel": true,
-    "stepSummary": true,
-    "sink": "jsonl-artifact"
-  },
-  "policyCascade": {
-    "enabled": true
   }
 }

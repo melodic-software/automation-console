@@ -1,4 +1,20 @@
 import type {
+  AgentExecutionArtifacts,
+  AgentExecutionPartition,
+  AgentUsage,
+  ChangeRef,
+  DeepLink,
+  DeliveryMetrics,
+  DiscloseLimitsConfig,
+  JudgeProvenance,
+  OtlpKeyValue,
+  OtlpSpanEntry,
+  RecoveryMetrics,
+  ReworkMetrics,
+  RunRef,
+} from "#automation-config/kernel";
+
+import type {
   AgentRunStatus,
   CanonicalTranscriptKind,
   CostSource,
@@ -14,11 +30,30 @@ import type {
   WorkType,
 } from "./domain-values.ts";
 
-export interface TraceContext {
-  readonly traceId: string;
-  readonly spanId: string;
-  readonly traceFlags: string;
-  readonly traceparent: string;
+export type {
+  AgentExecutionArtifacts,
+  AgentExecutionPartition,
+  AgentUsage,
+  ChangeRef,
+  DeepLink,
+  DeliveryMetrics,
+  DiscloseLimitsConfig,
+  JudgeProvenance,
+  OtlpKeyValue,
+  OtlpSpanAttributes,
+  OtlpSpanEntry,
+  RecoveryMetrics,
+  ReworkMetrics,
+  RunRef,
+  TelemetryPrimitive,
+  TraceContext,
+} from "#automation-config/kernel";
+
+export interface WorkItemRef {
+  readonly provider: string;
+  readonly id: string;
+  readonly url: string;
+  readonly title?: string | undefined;
 }
 
 export interface AutomationSpanAttributeInput {
@@ -49,33 +84,6 @@ export interface AutomationSpanAttributeInput {
   readonly repository?: string | undefined;
 }
 
-export type TelemetryPrimitive = string | number | boolean;
-export type OtlpSpanAttributes = Readonly<Record<string, TelemetryPrimitive>>;
-
-export interface OtlpKeyValue {
-  readonly key: string;
-  readonly value:
-    | { readonly stringValue: string }
-    | { readonly intValue: string }
-    | { readonly doubleValue: number }
-    | { readonly boolValue: boolean };
-}
-
-export interface OtlpSpanEntry {
-  readonly traceId: string;
-  readonly spanId: string;
-  readonly parentSpanId?: string | undefined;
-  readonly name: string;
-  readonly kind: 0 | 1 | 2 | 3 | 4 | 5;
-  readonly startTimeUnixNano: string;
-  readonly endTimeUnixNano: string;
-  readonly attributes: readonly OtlpKeyValue[];
-  readonly status: {
-    readonly code: 0 | 1 | 2;
-    readonly message?: string | undefined;
-  };
-}
-
 export interface OtlpSpanRecord {
   readonly resourceSpans: readonly [
     {
@@ -90,76 +98,6 @@ export interface OtlpSpanRecord {
   ];
 }
 
-export interface WorkItemRef {
-  readonly provider: string;
-  readonly id: string;
-  readonly url: string;
-  readonly title?: string | undefined;
-}
-
-export interface ChangeRef {
-  readonly provider: string;
-  readonly id: string;
-  readonly url: string;
-  readonly headSha: string;
-}
-
-export interface RunRef {
-  readonly id: string;
-  readonly url: string;
-  readonly runner: string;
-  readonly attempt: number;
-}
-
-export interface DeepLink {
-  readonly label: string;
-  readonly url: string;
-}
-
-export interface JudgeProvenance {
-  readonly catalogSha: string;
-  readonly resolvedModelId: string;
-  readonly rubricHash: string;
-}
-
-export interface DiscloseLimitsConfig {
-  readonly maxTurns?: boolean | undefined;
-  readonly timeoutMs?: number | undefined;
-  readonly notice?: string | undefined;
-}
-
-export interface AgentUsage {
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens: number;
-  readonly cacheWriteTokens: number;
-  readonly reasoningTokens: number;
-  readonly contextWindowTokens: number | null;
-}
-
-export interface DeliveryMetrics {
-  readonly firstCommitAt?: string | undefined;
-  readonly workItemAdmittedAt?: string | undefined;
-  readonly mergedAt?: string | undefined;
-  readonly releasedAt?: string | undefined;
-  readonly headSha?: string | undefined;
-  readonly target?: string | undefined;
-  readonly outcome?: "success" | "failure" | "rolled-back" | "aborted" | undefined;
-  readonly revertsSha?: string | undefined;
-  readonly fixesSha?: string | undefined;
-}
-
-export interface RecoveryMetrics {
-  readonly incidentDetectedAt?: string | undefined;
-  readonly restoredAt?: string | undefined;
-}
-
-export interface ReworkMetrics {
-  readonly revisionCount?: number | undefined;
-  readonly unblockRounds?: number | undefined;
-  readonly reverted?: boolean | undefined;
-}
-
 interface AgentExecutionCost {
   readonly amountUsd: number | null;
   readonly source: CostSource;
@@ -170,21 +108,6 @@ interface AgentExecutionRouting {
   readonly effort?: EffortLevel | undefined;
   readonly enforcement: RoutingEnforcement;
   readonly catalogSha?: string | undefined;
-}
-
-export interface AgentExecutionArtifacts {
-  readonly structuredOutputPath?: string | undefined;
-  readonly transcriptPath?: string | undefined;
-  readonly sealedTranscriptPath?: string | undefined;
-  readonly otelPath?: string | undefined;
-  readonly sealedOtelPath?: string | undefined;
-  readonly patchPath?: string | undefined;
-}
-
-export interface AgentExecutionPartition {
-  readonly index: number;
-  readonly count: number;
-  readonly id?: string | undefined;
 }
 
 export interface AgentExecutionResult {
