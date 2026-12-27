@@ -29,6 +29,7 @@ import type {
 } from "../../shared/types.ts";
 import type { DiscoverySource } from "./account-discovery.ts";
 import { validateLoopbackCcarUrl } from "./ccar-client.ts";
+import type { EventSourcePort } from "./event-source-port.ts";
 import type { CredentialRouter } from "./github-transport.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
 
@@ -50,6 +51,10 @@ export interface MonitorDaemonOptions {
   readonly registryReposByOwner?: Readonly<Record<string, string>>;
   readonly telemetryFile?: string;
   readonly pollIntervalMs?: number;
+  readonly reconcileIntervalMs?: number;
+  readonly eventSource?: EventSourcePort;
+  readonly eventCmd?: string;
+  readonly eventDebounceMs?: number;
   readonly slowAnalyticsIntervalMs?: number;
   readonly perfBudgetMs?: number;
   readonly enabled?: boolean;
@@ -130,6 +135,7 @@ export interface LoadedMonitorConfig {
   readonly registryReposByOwner?: Readonly<Record<string, string>>;
   readonly repositories: readonly MonitoredRepoConfig[];
   readonly pollIntervalMs?: number;
+  readonly reconcileIntervalMs?: number;
   readonly enabled?: boolean;
   readonly budgetReserve?: number;
   readonly since?: string;
@@ -156,6 +162,7 @@ const KNOWN_MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "registryReposByOwner",
   "repositories",
   "pollIntervalMs",
+  "reconcileIntervalMs",
   "enabled",
   "budgetReserve",
   "since",
@@ -316,6 +323,11 @@ function readConfigObject(configPath: string): Record<string, unknown> {
       `tokenCmd is not allowed in monitor config files, because reading a file must not run a command; ${configPath} sets it. Fix: remove tokenCmd from the file and pass the command with --token-cmd. Not a fix: writing the token itself into the file`,
     );
   }
+  if ("eventCmd" in parsed) {
+    throw new RangeError(
+      `eventCmd is not allowed in monitor config files, because reading a file must not run a command; ${configPath} sets it. Fix: remove eventCmd from the file and pass the command with --event-cmd or AUTOMATION_CONSOLE_EVENT_CMD`,
+    );
+  }
   for (const key of Object.keys(parsed)) {
     if (!KNOWN_MONITOR_CONFIG_KEYS.has(key)) {
       throw new RangeError(
@@ -331,59 +343,37 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
     return Object.freeze({ repositories: Object.freeze([]) });
   }
   const parsed = readConfigObject(configPath);
-  const org = readOptionalNonEmptyString(parsed, "org");
-  const orgs = readOptionalStringList(parsed, "orgs");
-  const user = readOptionalNonEmptyString(parsed, "user");
-  const users = readOptionalStringList(parsed, "users");
-  const enterprise = readOptionalNonEmptyString(parsed, "enterprise");
-  const enterprises = readOptionalStringList(parsed, "enterprises");
-  const githubHost = readOptionalNonEmptyString(parsed, "githubHost");
-  const apiVersion = readOptionalNonEmptyString(parsed, "apiVersion");
-  const registryRepo = readOptionalNonEmptyString(parsed, "registryRepo");
-  const registryReposByOwner = readOptionalStringRecord(parsed, "registryReposByOwner");
-  const repositories = parseRepositoriesField(parsed, configPath);
-  const pollIntervalMs = readOptionalInt(parsed, "pollIntervalMs", 1000);
-  const enabled = readOptionalBool(parsed, "enabled");
-  const budgetReserve = readOptionalInt(parsed, "budgetReserve", 0);
   const since = readOptionalNonEmptyString(parsed, "since");
-  const collectRunnerBilling = readOptionalBool(parsed, "collectRunnerBilling");
-  const actionsMonthlyBudgetUsd = readOptionalPositiveNumber(parsed, "actionsMonthlyBudgetUsd");
-  const orgVariablePrefixes = readOptionalStringList(parsed, "orgVariablePrefixes");
-  const failoverWorkflow = readOptionalNonEmptyString(parsed, "failoverWorkflow");
-  const failoverRepository = readOptionalNonEmptyString(parsed, "failoverRepository");
-  const failoverTargetTiers = readOptionalStringList(parsed, "failoverTargetTiers");
-  const failoverRollbackTier = readOptionalNonEmptyString(parsed, "failoverRollbackTier");
-  const rawCcarUrl = readOptionalNonEmptyString(parsed, "ccarUrl");
-  const ccarUrl = rawCcarUrl === undefined ? undefined : validateLoopbackCcarUrl(rawCcarUrl);
   if (since !== undefined && !Number.isFinite(Date.parse(since))) {
     throw new RangeError(`Invalid since cutover timestamp in monitor config: "${since}"`);
   }
-
+  const rawCcarUrl = readOptionalNonEmptyString(parsed, "ccarUrl");
   return Object.freeze({
-    repositories,
+    repositories: parseRepositoriesField(parsed, configPath),
     ...compactObject({
-      org,
-      orgs,
-      user,
-      users,
-      enterprise,
-      enterprises,
-      githubHost,
-      apiVersion,
-      registryRepo,
-      registryReposByOwner,
-      pollIntervalMs,
-      enabled,
-      budgetReserve,
+      org: readOptionalNonEmptyString(parsed, "org"),
+      orgs: readOptionalStringList(parsed, "orgs"),
+      user: readOptionalNonEmptyString(parsed, "user"),
+      users: readOptionalStringList(parsed, "users"),
+      enterprise: readOptionalNonEmptyString(parsed, "enterprise"),
+      enterprises: readOptionalStringList(parsed, "enterprises"),
+      githubHost: readOptionalNonEmptyString(parsed, "githubHost"),
+      apiVersion: readOptionalNonEmptyString(parsed, "apiVersion"),
+      registryRepo: readOptionalNonEmptyString(parsed, "registryRepo"),
+      registryReposByOwner: readOptionalStringRecord(parsed, "registryReposByOwner"),
+      pollIntervalMs: readOptionalInt(parsed, "pollIntervalMs", 1000),
+      reconcileIntervalMs: readOptionalInt(parsed, "reconcileIntervalMs", 1000),
+      enabled: readOptionalBool(parsed, "enabled"),
+      budgetReserve: readOptionalInt(parsed, "budgetReserve", 0),
       since,
-      collectRunnerBilling,
-      actionsMonthlyBudgetUsd,
-      orgVariablePrefixes,
-      failoverWorkflow,
-      failoverRepository,
-      failoverTargetTiers,
-      failoverRollbackTier,
-      ccarUrl,
+      collectRunnerBilling: readOptionalBool(parsed, "collectRunnerBilling"),
+      actionsMonthlyBudgetUsd: readOptionalPositiveNumber(parsed, "actionsMonthlyBudgetUsd"),
+      orgVariablePrefixes: readOptionalStringList(parsed, "orgVariablePrefixes"),
+      failoverWorkflow: readOptionalNonEmptyString(parsed, "failoverWorkflow"),
+      failoverRepository: readOptionalNonEmptyString(parsed, "failoverRepository"),
+      failoverTargetTiers: readOptionalStringList(parsed, "failoverTargetTiers"),
+      failoverRollbackTier: readOptionalNonEmptyString(parsed, "failoverRollbackTier"),
+      ccarUrl: rawCcarUrl === undefined ? undefined : validateLoopbackCcarUrl(rawCcarUrl),
     }),
   });
 }

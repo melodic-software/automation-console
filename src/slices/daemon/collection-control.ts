@@ -17,6 +17,7 @@ import {
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const MIN_APP_POLL_INTERVAL_MS = 30_000;
 const MAX_APP_POLL_INTERVAL_MS = 3_600_000;
+const MIN_RECONCILE_INTERVAL_MS = 900_000;
 
 export interface CollectionSettings {
   readonly enabled: boolean;
@@ -32,6 +33,8 @@ interface PersistedSettings extends Partial<CollectionSettings> {
 export interface CollectionControlOptions {
   readonly enabled: boolean | undefined;
   readonly pollIntervalMs: number | undefined;
+  readonly reconcileIntervalMs?: number | undefined;
+  readonly onReconcileTick?: (() => void) | undefined;
   readonly budgetReserve: number;
   readonly settingsFilePath: string | null;
   readonly getReserveBreach: () => BudgetReserveBreach | null;
@@ -151,6 +154,9 @@ export function createCollectionControl(options: CollectionControlOptions) {
   let override = loadPersisted(options.settingsFilePath);
   let timer: ReturnType<typeof setInterval> | null = null;
   let started = false;
+  let eventSourceActive = false;
+  let inFlight = false;
+  let pendingWake = false;
 
   function settings(): CollectionSettings {
     return {
@@ -159,16 +165,41 @@ export function createCollectionControl(options: CollectionControlOptions) {
     };
   }
 
-  function describe(): CollectionStatus {
-    const { enabled, pollIntervalMs } = settings();
-    const breach = enabled ? options.getReserveBreach() : null;
-    const seconds = Math.round(pollIntervalMs / 1000);
-    const base = {
+  function effectivePollIntervalMs(): number {
+    const basePoll = settings().pollIntervalMs;
+    if (!eventSourceActive) return basePoll;
+    return Math.max(
+      1000,
+      options.reconcileIntervalMs ?? Math.max(basePoll * 3, MIN_RECONCILE_INTERVAL_MS),
+    );
+  }
+
+  function setEventSourceActive(active: boolean): void {
+    if (eventSourceActive === active) return;
+    eventSourceActive = active;
+    schedule();
+  }
+
+  function activeCollectionMessage(seconds: number): string {
+    return eventSourceActive
+      ? `Event-driven mode (reconciling every ${seconds} s).`
+      : `Collecting every ${seconds} s.`;
+  }
+
+  function buildStatusBase(pollIntervalMs: number, effectiveInterval: number) {
+    return {
       pollIntervalMs,
+      ...(eventSourceActive ? { effectivePollIntervalMs: effectiveInterval } : {}),
       budgetReserve: Math.max(0, Math.trunc(options.budgetReserve) || 0),
       source: override ? ("app" as const) : ("config" as const),
       ...(override?.updatedAt ? { updatedAt: override.updatedAt } : {}),
     };
+  }
+
+  function describe(): CollectionStatus {
+    const { enabled, pollIntervalMs } = settings();
+    const effectiveInterval = effectivePollIntervalMs();
+    const base = buildStatusBase(pollIntervalMs, effectiveInterval);
     if (!enabled) {
       return Object.freeze({
         ...base,
@@ -178,6 +209,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
           "Collection is switched off. The data shown is not updating until collection is switched back on.",
       });
     }
+    const breach = options.getReserveBreach();
     if (breach) {
       return Object.freeze({
         ...base,
@@ -187,16 +219,29 @@ export function createCollectionControl(options: CollectionControlOptions) {
         ...(breach.resetAtIso ? { resumeAt: breach.resetAtIso } : {}),
       });
     }
+    const seconds = Math.round(effectiveInterval / 1000);
     return Object.freeze({
       ...base,
       state: "active" as const,
       enabled: true as const,
-      message: `Collecting every ${seconds} s.`,
+      message: activeCollectionMessage(seconds),
     });
   }
 
-  async function tick(): Promise<void> {
-    if (!settings().enabled) return;
+  function flushPendingWake(): void {
+    if (!pendingWake || !started || !settings().enabled) return;
+    pendingWake = false;
+    queueMicrotask(() => {
+      if (started) void tick(true);
+    });
+  }
+
+  async function tick(queueIfBusy = false): Promise<void> {
+    if (!started || !settings().enabled) return;
+    if (inFlight) {
+      if (queueIfBusy) pendingWake = true;
+      return;
+    }
     const breach = options.getReserveBreach();
     if (breach) {
       options.log?.(
@@ -212,10 +257,14 @@ export function createCollectionControl(options: CollectionControlOptions) {
       );
       return;
     }
+    inFlight = true;
     try {
       await options.runCycle();
     } catch (error) {
       options.onError(error);
+    } finally {
+      inFlight = false;
+      flushPendingWake();
     }
   }
 
@@ -225,19 +274,21 @@ export function createCollectionControl(options: CollectionControlOptions) {
     const current = settings();
     if (!started || !current.enabled) return;
     timer = setInterval(() => {
-      void tick();
-    }, current.pollIntervalMs);
+      if (eventSourceActive) options.onReconcileTick?.();
+      void tick(eventSourceActive);
+    }, effectivePollIntervalMs());
     timer.unref();
   }
 
   async function start(): Promise<void> {
     started = true;
-    await tick();
+    await tick(false);
     if (started) schedule();
   }
 
   function stop(): void {
     started = false;
+    pendingWake = false;
     schedule();
   }
 
@@ -256,7 +307,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
       }),
     );
     schedule();
-    if (started && after.enabled && !before.enabled) void tick();
+    if (started && after.enabled && !before.enabled) void tick(true);
     return describe();
   }
 
@@ -266,9 +317,10 @@ export function createCollectionControl(options: CollectionControlOptions) {
     start,
     stop,
     isStarted: () => started,
+    setEventSourceActive,
     update,
     wake: () => {
-      void tick();
+      void tick(true);
     },
   });
 }

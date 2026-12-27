@@ -40,6 +40,15 @@ export {
   type EnterpriseBillingFetcher,
   type EnterpriseBillingFetcherOptions,
 } from "./enterprise-billing-fetcher.ts";
+export {
+  createEventRefreshCoordinator,
+  type EventRefreshCoordinator,
+  type EventRefreshCoordinatorOptions,
+  type EventSourceHandlers,
+  type EventSourcePort,
+  type IncomingDaemonEvent,
+  parseIncomingEventLine,
+} from "./event-source-port.ts";
 export { DEFAULT_MAX_MEDIA_ARTIFACT_BYTES } from "./github-binary-download.ts";
 export { createGitHubEtagClient } from "./github-etag-client.ts";
 export {
@@ -99,6 +108,11 @@ export {
   createMonitorDaemon,
   DEFAULT_BUDGET_RESERVE,
 } from "./monitor-daemon.ts";
+export {
+  createNdjsonCommandEventSource,
+  type EventProcessSpawnImpl,
+  type NdjsonCommandEventSourceOptions,
+} from "./ndjson-event-source.ts";
 export { discoverOrgRepositories } from "./org-discovery.ts";
 export {
   createOrgRegistryProvider,

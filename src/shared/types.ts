@@ -73,12 +73,12 @@ export interface PrTimestampInput {
 
 interface CollectionStatusBase {
   readonly pollIntervalMs: number;
+  readonly effectivePollIntervalMs?: number;
   readonly budgetReserve: number;
   readonly source: "app" | "config";
   readonly message: string;
   readonly updatedAt?: string;
 }
-
 export type CollectionStatus =
   | (CollectionStatusBase & { readonly state: "active"; readonly enabled: true })
   | (CollectionStatusBase & { readonly state: "paused"; readonly enabled: false })

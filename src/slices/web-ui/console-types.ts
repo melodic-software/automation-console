@@ -19,7 +19,7 @@ export interface SseEventEnvelope {
 export interface SseEventPublisher {
   publishEvent: (
     event: Record<string, unknown> | LifecycleEvent,
-    options?: { readonly eventName?: string; readonly id?: string },
+    options?: { readonly eventName?: string; readonly id?: string; readonly persist?: boolean },
   ) => SseEventEnvelope | null;
 }
 

@@ -30,6 +30,7 @@ export interface LiveDaemonInputs extends ScopeOptionsInput {
   readonly configuredRepos: readonly MonitoredRepoConfig[];
   readonly since?: string;
   readonly tokenCmd?: string;
+  readonly eventCmd?: string;
   readonly telemetryPath?: string;
   readonly perfBudgetMs?: number;
   readonly reposRoot?: string;
@@ -94,6 +95,7 @@ export function buildSharedDaemonOptions(opts: LiveDaemonInputs): MonitorDaemonO
       fetchImpl: opts.fetchImpl,
       token: opts.token,
       tokenCmd: opts.tokenCmd || undefined,
+      eventCmd: opts.eventCmd || undefined,
       reposRoot: opts.reposRoot || undefined,
       staleDays: opts.staleDays,
       runGit: opts.runGit,
@@ -290,6 +292,9 @@ export async function startLiveMonitorServer(
       },
       triggerRepoRefresh: (repository) => {
         daemon.triggerRepoRefresh(repository, "hil-mutation");
+      },
+      onExternalEvent: (event) => {
+        daemon.pushEvent(event);
       },
       fetchRunJobs: daemon.fetchRunJobs,
       fetchRunArtifacts: daemon.fetchRunArtifacts,
