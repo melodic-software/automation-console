@@ -7,6 +7,7 @@ import {
   parsePositiveRunAttempt,
   readSpanRunRef,
 } from "./otlp-record-spans.ts";
+import { dedupeAndMergeOutcomeRecords } from "./outcome-dedupe.ts";
 import { extractZipEntries, parseJsonlText } from "./zip-extractor.ts";
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: false });
@@ -297,11 +298,12 @@ export function parseTelemetryArtifactZip(
       if (cost !== null && rollupCostUsd === null) rollupCostUsd = cost;
     }
   }
-  if (rollupCostUsd !== null) applyRollupCostBackfill(parsedRecords, rollupCostUsd);
+  const dedupedRecords = dedupeAndMergeOutcomeRecords(parsedRecords);
+  if (rollupCostUsd !== null) applyRollupCostBackfill(dedupedRecords, rollupCostUsd);
 
-  const runIds = collectRunIdsFromRecords(parsedRecords, runId, attempt);
+  const runIds = collectRunIdsFromRecords(dedupedRecords, runId, attempt);
   return Object.freeze({
-    records: Object.freeze(parsedRecords),
+    records: Object.freeze(dedupedRecords),
     spanRunIds: Object.freeze(runIds.spanRunIds),
     laneOutcomeRunIds: Object.freeze(runIds.laneOutcomeRunIds),
   });

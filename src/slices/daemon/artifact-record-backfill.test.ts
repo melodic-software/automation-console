@@ -384,3 +384,65 @@ test("enrichArtifactRecordsWithRunTiming does not backfill a childless 0ms root 
   assert.equal(spans?.[1]?.endTimeUnixNano, t1);
   assert.equal(out[1]?.durationMs, 0);
 });
+
+test("parseTelemetryArtifactZip deduplicates identical lane-outcomes across telemetry.jsonl and lifecycle-event.v1.jsonl and backfills rollup cost", () => {
+  const traceId = "a".repeat(32);
+  const spanId = "b".repeat(16);
+  const recordedAt = "2026-12-26T12:00:00.000Z";
+  const laneOutcome = {
+    schemaVersion: 1,
+    repository: "acme/app",
+    traceId,
+    spanId,
+    runAttempt: 1,
+    lane: "code-review",
+    stage: "code-review",
+    legId: "p01-primary",
+    shardId: "p01-primary",
+    entityKind: "pr",
+    entityId: "42",
+    recordedAt,
+    runId: "9001",
+    kind: "lane-outcome",
+    outcome: "success",
+  };
+  const lifecycleEvent = {
+    schemaVersion: 1,
+    eventId: "evt-9001",
+    eventType: "stage.completed",
+    timestamp: recordedAt,
+    traceparent: `00-${traceId}-${spanId}-01`,
+    repository: "acme/app",
+    stage: "code-review",
+    status: "success",
+    changeRef: { kind: "pr", number: 42 },
+    runRef: { id: "9001", attempt: 1 },
+    deepLinks: { runUrl: "https://github.com/acme/app/actions/runs/9001" },
+    dispatchMetadata: { lane: "code-review", legId: "p01-primary", shardId: "p01-primary" },
+  };
+
+  const { records, laneOutcomeRunIds } = parseTelemetryArtifactZip(
+    buildTestZip([
+      {
+        name: "telemetry.jsonl",
+        content: [
+          JSON.stringify(laneOutcome),
+          JSON.stringify({
+            resourceSpans: [
+              { scopeSpans: [{ spans: [{ traceId, spanId, attributes: runAttrs("9001", "1") }] }] },
+            ],
+          }),
+        ].join("\n"),
+      },
+      { name: "lifecycle-event.v1.jsonl", content: JSON.stringify(lifecycleEvent) },
+      { name: "rollup.jsonl", content: JSON.stringify({ kind: "kpi-rollup", totalCostUsd: 0.75 }) },
+    ]),
+    { id: 99, name: "automation-otel-code-review-9001-1" },
+    "acme/app",
+  );
+
+  const outcomes = records.filter((rec) => rec.kind === "lane-outcome");
+  assert.equal(outcomes.length, 1);
+  assert.equal(outcomes[0]?.costUsd, 0.75);
+  assert.deepEqual(laneOutcomeRunIds, ["9001:1"]);
+});
