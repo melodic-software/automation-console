@@ -18,6 +18,7 @@
       "zizmor"
     ],
     "affectedTestCommand": "npm test && npm run typecheck",
+    "prePrCommand": "bash scripts/pre-pr-check.sh",
     "statefulVerification": {
       "mode": "web",
       "command": "node scripts/verify-stateful.ts"
