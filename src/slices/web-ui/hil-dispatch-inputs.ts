@@ -1,21 +1,28 @@
 import { isPlainObject } from "../../shared/guards.ts";
 import { resolveFailoverRollbackTier } from "../../shared/org-variables.ts";
+import {
+  isValidAdHocBaseBranch,
+  MAX_PREFETCH_URLS_LEN,
+  parseAndValidateExcludePaths,
+  parseAndValidatePrefetchUrls,
+} from "./ad-hoc-context-resolve.ts";
 import type { HilRouteOptions } from "./hil-validators.ts";
 
 const MAX_DISPATCH_INPUTS = 20;
 const MAX_INPUT_VALUE_LEN = 1000;
-const MAX_AD_HOC_PROMPT_LEN = 8000;
+export const MAX_AD_HOC_PROMPT_LEN = 4000;
 const AD_HOC_WORKFLOW_RE = /^(?:on-)?ad-hoc-agent\.ya?ml$/iu;
 const AD_HOC_CONTEXT_KEYS = new Set(["context_repos", "context_repo_ids", "prefetch_urls"]);
 const COMMA_POS_INTS_RE = /^[1-9]\d*(?:,[1-9]\d*)*$/u;
+
+type SingleInputCheck =
+  { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string };
 
 function isAdHocAgentWorkflow(workflow: string | undefined): boolean {
   return typeof workflow === "string" && AD_HOC_WORKFLOW_RE.test(workflow.trim());
 }
 
-function validateAdHocMultilinePrompt(
-  val: unknown,
-): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+function validateAdHocMultilinePrompt(val: unknown): SingleInputCheck {
   if (typeof val !== "string") {
     return { ok: false, error: 'Input "task_instructions" must be a string' };
   }
@@ -27,6 +34,32 @@ function validateAdHocMultilinePrompt(
     };
   }
   return { ok: true, value: cleaned };
+}
+
+function validateHoldInput(val: unknown): SingleInputCheck {
+  if (typeof val === "boolean") return { ok: true, value: val ? "true" : "false" };
+  if (val === "true" || val === "false") return { ok: true, value: val };
+  return { ok: false, error: 'Input "hold" must be "true" or "false"' };
+}
+
+function validateExcludePathsInput(val: unknown): SingleInputCheck {
+  if (typeof val !== "string") {
+    return { ok: false, error: 'Input "exclude_paths" must be a string' };
+  }
+  const parsed = parseAndValidateExcludePaths(val);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  return { ok: true, value: parsed.paths.join("\n") };
+}
+
+function validateBaseBranchInput(val: unknown): SingleInputCheck {
+  if (typeof val !== "string") {
+    return { ok: false, error: 'Input "base_branch" must be a string' };
+  }
+  if (val === "") return { ok: true, value: "" };
+  if (!isValidAdHocBaseBranch(val)) {
+    return { ok: false, error: 'Input "base_branch" must be a valid git branch name' };
+  }
+  return { ok: true, value: val };
 }
 
 function isScalarValue(val: unknown): boolean {
@@ -57,9 +90,7 @@ function validateTypedScalarInput(key: string, strVal: string): string | null {
   return null;
 }
 
-function validateAdHocPrefetchInput(
-  val: unknown,
-): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+function validateAdHocPrefetchInput(val: unknown): SingleInputCheck {
   if (typeof val !== "string") {
     return { ok: false, error: 'Input "prefetch_urls" must be a string' };
   }
@@ -67,10 +98,15 @@ function validateAdHocPrefetchInput(
     return { ok: false, error: 'Input "prefetch_urls" contains invalid characters or length' };
   }
   const normalized = val.replace(/\r\n?/gu, "\n");
-  if (normalized.length > MAX_INPUT_VALUE_LEN) {
-    return { ok: false, error: 'Input "prefetch_urls" contains invalid characters or length' };
+  if (normalized.length > MAX_PREFETCH_URLS_LEN) {
+    return {
+      ok: false,
+      error: `Input "prefetch_urls" exceeds maximum length (${MAX_PREFETCH_URLS_LEN} chars)`,
+    };
   }
-  return { ok: true, value: normalized };
+  const parsed = parseAndValidatePrefetchUrls(normalized);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  return { ok: true, value: parsed.urls.join("\n") };
 }
 
 function validateSingleDispatchInput(
@@ -78,7 +114,7 @@ function validateSingleDispatchInput(
   val: unknown,
   allowedKeys: ReadonlySet<string>,
   workflow?: string,
-): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+): SingleInputCheck {
   if (!allowedKeys.has(key)) return { ok: false, error: `Input key "${key}" is not allowlisted` };
   if (key === "task_instructions") {
     return isAdHocAgentWorkflow(workflow)
@@ -89,10 +125,24 @@ function validateSingleDispatchInput(
     return { ok: false, error: `Input "${key}" is only accepted by ad-hoc-agent` };
   }
   if (key === "prefetch_urls") return validateAdHocPrefetchInput(val);
+  if (key === "hold") return validateHoldInput(val);
+  if (key === "exclude_paths") return validateExcludePathsInput(val);
+  if (key === "base_branch") return validateBaseBranchInput(val);
   if (!isScalarValue(val)) return { ok: false, error: `Input "${key}" must be a scalar value` };
   const strVal = String(val);
   const err = validateTypedScalarInput(key, strVal);
   return err ? { ok: false, error: err } : { ok: true, value: strVal };
+}
+
+export function enforceAdHocExternalContextHold(
+  workflow: string | undefined,
+  inputs: Record<string, string>,
+): Record<string, string> {
+  if (!isAdHocAgentWorkflow(workflow) || inputs.mode !== "pr") return inputs;
+  const hasExternalContext = Boolean(
+    inputs.context_repos || inputs.prefetch_urls || inputs.issue_artifact_ref,
+  );
+  return hasExternalContext ? { ...inputs, hold: "true" } : inputs;
 }
 
 export function validateDispatchInputs(

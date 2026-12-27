@@ -2,8 +2,12 @@ import type http from "node:http";
 
 import { isPlainObject } from "../../shared/guards.ts";
 import { formatHilRepoAllowlistHint } from "../../shared/hil-hints.ts";
-import { type ResolvedRepoMeta, resolveAdHocContextInputs } from "./ad-hoc-context-resolve.ts";
-import { validateDispatchInputs } from "./hil-dispatch-inputs.ts";
+import {
+  parseAndValidateExcludePaths,
+  type ResolvedRepoMeta,
+  resolveAdHocContextInputs,
+} from "./ad-hoc-context-resolve.ts";
+import { enforceAdHocExternalContextHold, validateDispatchInputs } from "./hil-dispatch-inputs.ts";
 import {
   type HilHandlerContext,
   hilNowIso,
@@ -25,11 +29,14 @@ import {
 
 const MAX_AD_HOC_BODY_BYTES = 64 * 1024;
 const AD_HOC_WORKFLOW_RE = /^(?:on-)?ad-hoc-agent\.ya?ml$/iu;
-const ALLOWED_MODES = new Set(["readonly", "draft-pr"]);
+const ALLOWED_MODES = new Set(["readonly", "draft-pr", "pr"]);
 const GH_META_TIMEOUT_MS = 15_000;
 export const AD_HOC_DISPATCH_INPUT_KEYS: ReadonlySet<string> = new Set([
   "mode",
   "capability",
+  "hold",
+  "exclude_paths",
+  "base_branch",
   "task_instructions",
   "issue_artifact_ref",
   "context_repos",
@@ -72,22 +79,18 @@ function pickTrimmed(...candidates: readonly unknown[]): string {
   return "";
 }
 
-function collectRawAdHocInputs(
+function pickDefined(...candidates: readonly unknown[]): unknown {
+  for (const val of candidates) {
+    if (val !== undefined && val !== null && val !== "") return val;
+  }
+  return undefined;
+}
+
+function applyOptionalAdHocInputs(
   body: Record<string, unknown>,
-):
-  | { readonly ok: true; readonly inputs: Record<string, unknown> }
-  | { readonly ok: false; readonly error: string } {
-  const baseInputs = isPlainObject(body.inputs) ? body.inputs : {};
-  for (const key of Object.keys(baseInputs)) {
-    if (!AD_HOC_DISPATCH_INPUT_KEYS.has(key)) {
-      return { ok: false, error: `Input key "${key}" is not allowed on /api/ad-hoc/dispatch` };
-    }
-  }
-  const mode = pickTrimmed(body.mode, baseInputs.mode) || "readonly";
-  if (!ALLOWED_MODES.has(mode)) {
-    return { ok: false, error: 'mode must be "readonly" or "draft-pr"' };
-  }
-  const out: Record<string, unknown> = { mode };
+  baseInputs: Record<string, unknown>,
+  out: Record<string, unknown>,
+): string | null {
   const cap = pickTrimmed(body.capability, baseInputs.capability);
   if (cap) out.capability = cap;
   const instructions = pickTrimmed(
@@ -102,6 +105,40 @@ function collectRawAdHocInputs(
     baseInputs.issue_artifact_ref,
   );
   if (artRef) out.issue_artifact_ref = artRef;
+  const rawHold = pickDefined(body.hold, baseInputs.hold);
+  if (rawHold !== undefined) out.hold = rawHold;
+  const rawExclude = pickDefined(body.excludePaths, body.exclude_paths, baseInputs.exclude_paths);
+  if (rawExclude !== undefined) {
+    const parsedExclude = parseAndValidateExcludePaths(rawExclude);
+    if (!parsedExclude.ok) return parsedExclude.error;
+    if (parsedExclude.paths.length > 0) out.exclude_paths = parsedExclude.paths.join("\n");
+  }
+  const rawBaseBranch = pickDefined(body.baseBranch, body.base_branch, baseInputs.base_branch);
+  if (rawBaseBranch !== undefined) {
+    out.base_branch =
+      typeof rawBaseBranch === "string" ? rawBaseBranch.trim() || rawBaseBranch : rawBaseBranch;
+  }
+  return null;
+}
+
+function collectRawAdHocInputs(
+  body: Record<string, unknown>,
+):
+  | { readonly ok: true; readonly inputs: Record<string, unknown> }
+  | { readonly ok: false; readonly error: string } {
+  const baseInputs = isPlainObject(body.inputs) ? body.inputs : {};
+  for (const key of Object.keys(baseInputs)) {
+    if (!AD_HOC_DISPATCH_INPUT_KEYS.has(key)) {
+      return { ok: false, error: `Input key "${key}" is not allowed on /api/ad-hoc/dispatch` };
+    }
+  }
+  const mode = pickTrimmed(body.mode, baseInputs.mode) || "readonly";
+  if (!ALLOWED_MODES.has(mode)) {
+    return { ok: false, error: 'mode must be "readonly", "draft-pr", or "pr"' };
+  }
+  const out: Record<string, unknown> = { mode };
+  const optionalErr = applyOptionalAdHocInputs(body, baseInputs, out);
+  if (optionalErr) return { ok: false, error: optionalErr };
   if (!out.capability && !out.task_instructions) {
     return { ok: false, error: "Provide capability or taskInstructions" };
   }
@@ -198,13 +235,14 @@ export async function handleAdHocDispatchPost(
     sendHilJsonError(ctx.sendJson, 400, "BAD_REQUEST", inputsCheck.error);
     return;
   }
+  const finalInputs = enforceAdHocExternalContextHold(workflow, inputsCheck.inputs);
 
   const dispatchRes = await runHilMutationResult(ctx, "ad-hoc workflow dispatch", () =>
     resolveHilMutationClient(ctx.hil).dispatchWorkflow({
       repository,
       workflow,
       ref,
-      inputs: inputsCheck.inputs,
+      inputs: finalInputs,
     }),
   );
   if (!dispatchRes.ok) return;
@@ -218,7 +256,7 @@ export async function handleAdHocDispatchPost(
     repository,
     workflow,
     ref,
-    inputs: inputsCheck.inputs,
+    inputs: finalInputs,
     nowIso: hilNowIso(ctx.hil),
     webBaseUrl: ctx.hil?.webBaseUrl,
     ...runFields,

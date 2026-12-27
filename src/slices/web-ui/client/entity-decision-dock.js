@@ -173,7 +173,7 @@ function buildWorkflowInputControl(inp, name, required, type) {
     return Object.assign(mk("textarea", "field-input ad-hoc-prompt"), {
       required,
       value: defVal,
-      maxLength: 8000,
+      maxLength: 4000,
       placeholder: inp.description || name,
     });
   }

@@ -4,93 +4,29 @@ import { trimTrailingSlashes } from "../../shared/guards.ts";
 import { resolveLifecycleStage } from "../../shared/taxonomy-resolver.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { LifecycleEvent } from "./console-types.ts";
+import {
+  ALLOWED_DISPATCH_INPUT_KEYS,
+  ALLOWED_HIL_LABELS,
+  ALLOWED_HIL_WORKFLOWS,
+  DEFAULT_HIL_LABEL_POLICIES,
+  type HilLabelPolicy,
+} from "./hil-allowlists.ts";
 import { isDispatchableWorkflowFile } from "./hil-dispatch-rule.ts";
 import type { HilExecFileImpl, HilExecFileResult, HilMutationClient } from "./hil-github-client.ts";
 
-export type { HilExecFileImpl, HilExecFileResult };
+export {
+  ALLOWED_DISPATCH_INPUT_KEYS,
+  ALLOWED_HIL_LABELS,
+  ALLOWED_HIL_WORKFLOWS,
+  type HilExecFileImpl,
+  type HilExecFileResult,
+  type HilLabelPolicy,
+};
 
 const REPOSITORY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
 const ORG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$/u;
 const GIT_REF_PATTERN = /^(?:refs\/heads\/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
 const WORKFLOW_FILE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}\.ya?ml$/iu;
-
-export const ALLOWED_HIL_WORKFLOWS = Object.freeze([
-  "ad-hoc-agent.yml",
-  "on-ad-hoc-agent.yml",
-  "explore.yml",
-  "research.yml",
-  "triage-work-item.yml",
-  "implement-work-item.yml",
-  "review-pull-request.yml",
-  "unblock-pull-request.yml",
-  "simplify-code.yml",
-  "tidy-code.yml",
-  "scan-architecture.yml",
-  "run-mutation-tests.yml",
-  "admit-work-items.yml",
-  "analyze-telemetry.yml",
-  "merge-pull-request.yml",
-  "run-checks.yml",
-] as const);
-
-interface HilLabelPolicy {
-  readonly name: string;
-  readonly allowedTargets: readonly ("issue" | "pull_request")[];
-}
-
-const BOTH_TARGETS = Object.freeze(["issue", "pull_request"] as const);
-const PR_ONLY_TARGETS = Object.freeze(["pull_request"] as const);
-const lp = (name: string, allowedTargets: readonly ("issue" | "pull_request")[]): HilLabelPolicy =>
-  Object.freeze({ name, allowedTargets });
-
-const DEFAULT_HIL_LABEL_POLICIES: readonly HilLabelPolicy[] = Object.freeze([
-  lp("needs-exploration", BOTH_TARGETS),
-  lp("needs-research", BOTH_TARGETS),
-  lp("session-owned", BOTH_TARGETS),
-  lp("needs-human", PR_ONLY_TARGETS),
-  lp("do-not-merge", PR_ONLY_TARGETS),
-]);
-
-export const ALLOWED_HIL_LABELS = Object.freeze(
-  DEFAULT_HIL_LABEL_POLICIES.map((p) => p.name),
-) as readonly string[];
-
-export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
-  "issue-number",
-  "pr-number",
-  "work-item-id",
-  "targets",
-  "scope",
-  "command-label",
-  "stage",
-  "engines",
-  "provider",
-  "model",
-  "capability-tier",
-  "effort",
-  "harness",
-  "head-sha",
-  "lookback-days",
-  "max-concurrent",
-  "pipeline-outcome",
-  "verify-hold",
-  "config-path",
-  "traceparent",
-  "preamble",
-  "dry-run",
-  "reason",
-  "target-tier",
-  "override-reason",
-  "simulated-spend",
-  "task_instructions",
-  "capability",
-  "mode",
-  "retention_days",
-  "issue_artifact_ref",
-  "context_repos",
-  "context_repo_ids",
-  "prefetch_urls",
-] as const);
 
 export interface HilRouteOptions {
   readonly enabled?: boolean | undefined;

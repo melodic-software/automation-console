@@ -321,7 +321,7 @@ test("POST /api/ad-hoc/dispatch resolves verified context_repo_ids, enforces vis
     assert.equal(dispatched[2]?.inputs.context_repo_ids, "201");
     assert.equal(
       dispatched[2]?.inputs.prefetch_urls,
-      "https://docs.github.com/en/actions,https://nodejs.org/api/fs.html",
+      "https://docs.github.com/en/actions\nhttps://nodejs.org/api/fs.html",
     );
     assert.equal(dispatched.length, 3);
   } finally {
