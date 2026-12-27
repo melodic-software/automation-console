@@ -79,8 +79,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   );
   const { transport, client, enableLiveTelemetry, registryMap } = deps;
   const { resolved, telemetryCollector, obsCollector } = deps;
-  const fetchRunJobs = createGitHubRunJobsFetcher(client, nowMs);
-  const fetchRunArtifacts = createGitHubRunArtifactsFetcher(client);
   const auditCycle = (options.enableWorktreeAudit ?? true) ? createWorktreeCycle(options) : null;
   const { snapshotByRepo, conventionByRepo, metadataByRepo, capabilitiesByRepo, discoveryState } =
     createDaemonRuntimeStores();
@@ -109,6 +107,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     enabled: options.enabled,
     pollIntervalMs: options.pollIntervalMs,
     reconcileIntervalMs: options.reconcileIntervalMs,
+    onReconcileTick: tierScheduler.requestFullRefresh,
     budgetReserve,
     settingsFilePath: resolveSiblingStatePath(
       options.cacheFilePath,
@@ -353,11 +352,11 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     events,
   });
   async function start(): Promise<MonitorDaemonState> {
-    await control.start();
-    if (!control.isStarted()) return getState();
-    if (options.telemetryFile) watcher = watchTelemetryFile(options.telemetryFile, control.wake);
     events.on("wake", control.wake);
     await eventBridge.start();
+    await control.start();
+    if (control.isStarted() && options.telemetryFile)
+      watcher = watchTelemetryFile(options.telemetryFile, control.wake);
     return getState();
   }
   const updateSettings = (change: CollectionSettingsUpdate): MonitorDaemonState => {
@@ -385,8 +384,8 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     start,
     stop,
     getState,
-    fetchRunJobs,
-    fetchRunArtifacts,
+    fetchRunJobs: createGitHubRunJobsFetcher(client, nowMs),
+    fetchRunArtifacts: createGitHubRunArtifactsFetcher(client),
     getMemoryStats: () =>
       buildDaemonMemoryStats({
         client,

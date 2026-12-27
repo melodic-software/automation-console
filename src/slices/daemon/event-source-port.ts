@@ -53,6 +53,12 @@ function extractRepoFromUrl(rawUrl: unknown): string | undefined {
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined;
   const parts = parsed.pathname.split("/").filter(Boolean);
+  if (parts[0] === "api") {
+    if (parts[1] === "v3" && parts[2] === "repos" && parts.length >= 5) {
+      return normalizeRepoSlug(`${parts[3]}/${parts[4]}`);
+    }
+    return undefined;
+  }
   if (parts[0] === "repos" && parts.length >= 3) {
     return normalizeRepoSlug(`${parts[1]}/${parts[2]}`);
   }

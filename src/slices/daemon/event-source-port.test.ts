@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { createCollectionControl } from "./collection-control.ts";
 import {
   createEventRefreshCoordinator,
   type EventSourceHandlers,
@@ -56,6 +57,25 @@ test("parseIncomingEventLine normalizes gh event listen CloudEvents and rejects 
     JSON.stringify({ type: "pr.review", time: "not-a-date", timestamp: "" }),
   );
   assert.equal(invalidTime?.observedAt, undefined);
+
+  const ghesEvent = parseIncomingEventLine(
+    JSON.stringify({
+      type: "com.github.pull_request.review.submitted.v1",
+      data: { api_url: "https://git.example/api/v3/repos/acme/app/pulls/1" },
+    }),
+  );
+  assert.equal(ghesEvent?.repository, "acme/app");
+
+  const ghesFallback = parseIncomingEventLine(
+    JSON.stringify({
+      type: "pr.comment",
+      data: {
+        api_url: "https://git.example/api/v3/user",
+        html_url: "https://git.example/acme/app/pull/1",
+      },
+    }),
+  );
+  assert.equal(ghesFallback?.repository, "acme/app");
 
   const generic = parseIncomingEventLine(
     JSON.stringify({ type: "workflow.completed", repository: "acme/api" }),
@@ -336,4 +356,36 @@ test("loadMonitorConfig rejects eventCmd in config files and accepts reconcileIn
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("createCollectionControl preserves reconciliation full-refresh intent and skips overlapping normal poll ticks", async () => {
+  let runs = 0;
+  let releaseFirst: (() => void) | null = null;
+  const control = createCollectionControl({
+    enabled: true,
+    pollIntervalMs: 1000,
+    reconcileIntervalMs: 1000,
+    budgetReserve: 0,
+    settingsFilePath: null,
+    getReserveBreach: () => null,
+    runCycle: async () => {
+      runs += 1;
+      if (runs === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+    },
+    onError: () => void 0,
+    log: undefined,
+    nowMs: Date.now,
+  });
+
+  const startPromise = control.start();
+  control.wake();
+  (releaseFirst as (() => void) | null)?.();
+  await startPromise;
+  await new Promise((r) => setTimeout(r, 20));
+  control.stop();
+  assert.equal(runs, 2, "explicit wake during in-flight cycle must run one follow-up cycle");
 });

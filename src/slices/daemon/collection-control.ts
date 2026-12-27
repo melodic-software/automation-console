@@ -34,6 +34,7 @@ export interface CollectionControlOptions {
   readonly enabled: boolean | undefined;
   readonly pollIntervalMs: number | undefined;
   readonly reconcileIntervalMs?: number | undefined;
+  readonly onReconcileTick?: (() => void) | undefined;
   readonly budgetReserve: number;
   readonly settingsFilePath: string | null;
   readonly getReserveBreach: () => BudgetReserveBreach | null;
@@ -227,10 +228,10 @@ export function createCollectionControl(options: CollectionControlOptions) {
     });
   }
 
-  async function tick(): Promise<void> {
+  async function tick(queueIfBusy = false): Promise<void> {
     if (!settings().enabled) return;
     if (inFlight) {
-      pendingWake = true;
+      if (queueIfBusy) pendingWake = true;
       return;
     }
     const breach = options.getReserveBreach();
@@ -258,7 +259,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
       if (pendingWake && started && settings().enabled) {
         pendingWake = false;
         queueMicrotask(() => {
-          void tick();
+          void tick(true);
         });
       }
     }
@@ -270,14 +271,15 @@ export function createCollectionControl(options: CollectionControlOptions) {
     const current = settings();
     if (!started || !current.enabled) return;
     timer = setInterval(() => {
-      void tick();
+      if (eventSourceActive) options.onReconcileTick?.();
+      void tick(eventSourceActive);
     }, effectivePollIntervalMs());
     timer.unref();
   }
 
   async function start(): Promise<void> {
     started = true;
-    await tick();
+    await tick(false);
     if (started) schedule();
   }
 
@@ -302,7 +304,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
       }),
     );
     schedule();
-    if (started && after.enabled && !before.enabled) void tick();
+    if (started && after.enabled && !before.enabled) void tick(true);
     return describe();
   }
 
@@ -315,7 +317,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
     setEventSourceActive,
     update,
     wake: () => {
-      void tick();
+      void tick(true);
     },
   });
 }

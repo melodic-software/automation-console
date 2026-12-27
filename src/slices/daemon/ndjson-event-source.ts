@@ -239,8 +239,9 @@ export function attachDaemonEventSource(params: {
       : null);
   const shouldIncludeRepo = params.getTargets
     ? (repo: string): boolean => {
-        const key = repo.toLowerCase();
         const targets = params.getTargets?.() ?? [];
+        if (targets.length === 0) return true;
+        const key = repo.toLowerCase();
         return targets.some((t) => `${t.owner}/${t.repo}`.toLowerCase() === key);
       }
     : undefined;
