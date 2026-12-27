@@ -249,8 +249,9 @@ export function buildDispatchLifecycleEvent(params: {
 }): LifecycleEvent {
   const eventId = `dispatch-${randomUUID()}`;
   const repoUrl = repositoryWebUrl(params.webBaseUrl, params.repository);
-  const prNum = params.inputs["pr-number"];
-  const issueNum = params.inputs["issue-number"];
+  const prNum = params.inputs["pr-number"]?.trim();
+  const issueNum = params.inputs["issue-number"]?.trim();
+  const workItemId = params.inputs["work-item-id"]?.trim();
   const itemPath = prNum ? `pull/${prNum}` : issueNum ? `issues/${issueNum}` : "actions";
   const wfUrl = `${repoUrl}/actions/workflows/${params.workflow}`;
   const resolvedRunUrl =
@@ -269,7 +270,7 @@ export function buildDispatchLifecycleEvent(params: {
     status: "queued",
     workItemRef: {
       provider: "github",
-      id: asWorkItemId(prNum || issueNum || params.inputs["work-item-id"] || params.repository),
+      id: asWorkItemId(prNum || issueNum || workItemId || params.repository),
       url: `${repoUrl}/${itemPath}`,
     },
     runRef: {

@@ -68,5 +68,6 @@ Without an explicit workflow allowlist, an active workflow found in the reposito
 node /path/to/ci-workflows/packages/automation-core/scripts/build-consumer-bundle.mjs \
   --sync --source /path/to/ci-workflows \
   --resolver-dir schemas/automation-config-resolver \
-  --schemas-dir schemas/v1 --layout shared --no-manifest
+  --schemas-dir schemas/v1 --layout shared --manifest \
+  --slice retry-policy --slice pr-snapshot --slice telemetry-primitives
 ```
