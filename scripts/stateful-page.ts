@@ -43,11 +43,16 @@ export function installDemoFixtures() {
       }
       const socket = {
         readyState: Number(WebSocket.OPEN),
+        onmessage: null as ((event: MessageEvent) => void) | null,
         send() {},
         close() {
           socket.readyState = WebSocket.CLOSED;
         },
       };
+      queueMicrotask(() => {
+        const data = JSON.stringify({ type: "output", data: "\x1b[38;2;255;0;0mred\x1b[0m" });
+        socket.onmessage?.(new MessageEvent("message", { data }));
+      });
       return socket;
     },
   });
@@ -108,6 +113,12 @@ export async function checkTerminalNavigation() {
   const pane = document.querySelector(".ac-term-stage .ac-term-pane");
   const terminal = pane?.querySelector(".xterm");
   if (!pane || !terminal) return "terminal did not mount";
+  await waitForSelector(".ac-term-stage .xterm-rows span[style*=color]");
+  const red = [...terminal.querySelectorAll(".xterm-rows span")]
+    .filter((span) => getComputedStyle(span).color === "rgb(255, 0, 0)")
+    .map((span) => span.textContent)
+    .join("");
+  if (!red.includes("red")) return "DOM renderer lost truecolor terminal output";
   function navigate(target: string) {
     const link = document.querySelector<HTMLElement>(`#topics a[data-hub="${target}"]`);
     if (!link) return false;
@@ -129,13 +140,9 @@ export async function checkTerminalNavigation() {
     });
   }
   for (const hub of ["needs-you", "runs", "system"]) {
-    for (const target of [hub, "sessions"]) {
-      const swapped = await navigate(target);
-      if (!swapped) return `navigation failed at ${target}`;
-      if (target !== "sessions" && !pane.closest(".ac-term-parking")?.isConnected) {
-        return `terminal lost on ${target}`;
-      }
-    }
+    if (!(await navigate(hub))) return `navigation failed at ${hub}`;
+    if (!pane.closest(".ac-term-parking")?.isConnected) return `terminal lost on ${hub}`;
+    if (!(await navigate("sessions"))) return `could not return from ${hub}`;
     if (
       !(await waitForSelector(".ac-term-stage .ac-term-pane .xterm")) ||
       document.querySelector(".ac-term-stage .ac-term-pane .xterm") !== terminal

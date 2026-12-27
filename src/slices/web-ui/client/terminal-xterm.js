@@ -63,6 +63,22 @@ export async function loadAssetsAndFonts(profile) {
   ]);
 }
 
+/** @param {HTMLSpanElement} span @param {string} declaration */
+function appendTerminalStyle(span, declaration) {
+  span.style.cssText += `${declaration};`;
+}
+
+/** @param {any} core */
+function installCspSafeDomRenderer(core) {
+  if (!core?._createRenderer) return;
+  const createRenderer = core._createRenderer.bind(core);
+  core._createRenderer = () => {
+    const renderer = createRenderer();
+    if (renderer._rowFactory) renderer._rowFactory._addStyle = appendTerminalStyle;
+    return renderer;
+  };
+}
+
 function terminalDocumentWithConstructedStylesheets() {
   return new Proxy(document, {
     get(doc, key) {
@@ -118,6 +134,7 @@ export function createMountedXterm(stage, fontSize, profile) {
   const fit = FitCtor ? new FitCtor() : null;
   if (fit) xterm.loadAddon(fit);
   if (LinksCtor) xterm.loadAddon(new LinksCtor());
+  installCspSafeDomRenderer(xterm._core);
   xterm.open(stage);
   if (WebglCtor) tryRun(() => xterm.loadAddon(new WebglCtor()));
   fit?.fit();

@@ -372,6 +372,7 @@ async function launchChromium(
       "--headless=new",
       "--no-sandbox",
       "--disable-gpu",
+      "--disable-webgl",
       "--disable-dev-shm-usage",
       "--disable-background-networking",
       "--no-first-run",
@@ -453,7 +454,6 @@ function attachRuntimeWatchers(
     readonly pageErrors: string[];
     readonly consoleErrors: string[];
     readonly networkErrors: string[];
-    readonly expectedOffline403s: string[];
   },
 ): void {
   cdp.on("Runtime.exceptionThrown", (params) => {
@@ -735,7 +735,6 @@ async function runBrowserMatrix(
     readonly pageErrors: readonly string[];
     readonly consoleErrors: readonly string[];
     readonly networkErrors: readonly string[];
-    readonly expectedOffline403s: readonly string[];
   };
   readonly videoEncoded: boolean;
 }> {
@@ -752,7 +751,6 @@ async function runBrowserMatrix(
     pageErrors: [] as string[],
     consoleErrors: [] as string[],
     networkErrors: [] as string[],
-    expectedOffline403s: [] as string[],
   };
 
   try {
@@ -821,7 +819,6 @@ function writeVerificationReport(
     readonly pageErrors: readonly string[];
     readonly consoleErrors: readonly string[];
     readonly networkErrors: readonly string[];
-    readonly expectedOffline403s: readonly string[];
   },
 ): boolean {
   const failed = checks.filter((c) => !c.ok);
