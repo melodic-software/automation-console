@@ -55,6 +55,9 @@ function walkFiles(
 }
 
 const IGNORED_WALK_DIRS = new Set(["node_modules", ".git", ".claude", ".worktrees"]);
+const ALLOWED_SYNCED_MJS = new Set([
+  ".github/scripts/standards-engines/vendor-module-purity/vendor-module-purity.mjs",
+]);
 
 function listMjsFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -407,7 +410,7 @@ test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package
   }
 });
 
-test("Rule 7: zero .mjs files exist under src/, scripts/, or test/ (only bin/automation-console.mjs is permitted)", () => {
+test("Rule 7: zero .mjs files exist under src/, scripts/, or test/ (only bin/automation-console.mjs and synced standards engines are permitted)", () => {
   for (const dirName of ["src", "scripts", "test"]) {
     const mjsFiles = listMjsFiles(path.join(PKG_ROOT, dirName));
     assert.deepEqual(
@@ -416,7 +419,8 @@ test("Rule 7: zero .mjs files exist under src/, scripts/, or test/ (only bin/aut
       `found forbidden .mjs files under ${dirName}/: ${mjsFiles.join(", ")}`,
     );
   }
-  assert.deepEqual(listMjsFiles(PKG_ROOT), ["bin/automation-console.mjs"]);
+  const repoMjs = listMjsFiles(PKG_ROOT).filter((file) => !ALLOWED_SYNCED_MJS.has(file));
+  assert.deepEqual(repoMjs, ["bin/automation-console.mjs"]);
 });
 
 test("Rule 8: src/shared/version.ts PACKAGE_VERSION matches package.json version", () => {
