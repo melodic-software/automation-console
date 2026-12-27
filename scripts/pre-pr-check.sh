@@ -20,12 +20,7 @@ for f in test/*.test.ts; do
 done
 shopt -u nullglob
 
-cpus="$(nproc 2>/dev/null || echo 1)"
-[[ "$cpus" =~ ^[1-9][0-9]*$ ]] || cpus=1
-concurrency="$cpus"
-((concurrency <= 4)) || concurrency=4
-
-node --test --test-concurrency="$concurrency" \
+node scripts/run-node-tests.ts \
   "${zero_dep_tests[@]}" \
   'src/*.test.ts' \
   'src/shared/*.test.ts' \
@@ -34,10 +29,10 @@ node --test --test-concurrency="$concurrency" \
 
 if [[ -x "$ROOT/node_modules/.bin/biome" || -x "$MAIN_ROOT/node_modules/.bin/biome" ]] ||
   command -v biome >/dev/null 2>&1; then
-  node --test --test-concurrency="$concurrency" test/architecture.test.ts test/check-diff.test.ts
+  node scripts/run-node-tests.ts test/architecture.test.ts test/check-diff.test.ts
 else
-  node --test --test-concurrency="$concurrency" --test-skip-pattern='^Rule 9:' test/architecture.test.ts
-  node --test --test-concurrency="$concurrency" \
+  node scripts/run-node-tests.ts --test-skip-pattern='^Rule 9:' test/architecture.test.ts
+  node scripts/run-node-tests.ts \
     --test-skip-pattern='^(checkBooleanLiteralComparisons|a Biome run without a report|checkBareJsonParse reports|the Biome step passes)' \
     test/check-diff.test.ts
   echo "SKIP: Biome-backed checks (Rule 9 in test/architecture.test.ts, Biome tests in test/check-diff.test.ts) skipped because biome is not installed. Fix: run 'npm ci --ignore-scripts'." >&2
