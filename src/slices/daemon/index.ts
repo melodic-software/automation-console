@@ -68,6 +68,18 @@ export {
   resolveGraphqlUrl,
 } from "./github-transport.ts";
 export {
+  collectDurableAndLocalProblemEvents,
+  createDurableProblemLedger,
+  DEFAULT_PROBLEM_LEDGER_FILENAME,
+  type DurableProblemLedger,
+  type DurableProblemLedgerOptions,
+  type DurableProblemRecord,
+  LOCAL_SIDECAR_REPOSITORY,
+  readLocalSidecarProblems,
+  resolveDefaultLocalSidecarProblemsPath,
+  resolveDefaultProblemLedgerPath,
+} from "./harness-problem-store.ts";
+export {
   createHostSystemdCollector,
   DEFAULT_SYSTEMD_UNITS,
   type HostSystemdCollectorOptions,

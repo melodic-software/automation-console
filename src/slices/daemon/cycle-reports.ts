@@ -2,6 +2,7 @@ import { compactObject } from "../../shared/guards.ts";
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
+  mergeDiscloseLimitConfigs,
   mergeHarnessProblems,
 } from "../../shared/harness-problems.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
@@ -98,7 +99,7 @@ function mergeRecentRunHarness(
   return {
     harnessProblems: problems.entries,
     harnessProblemsCount: problems.count,
-    discloseLimits: primary.discloseLimits ?? fallback.discloseLimits,
+    discloseLimits: mergeDiscloseLimitConfigs(primary.discloseLimits, fallback.discloseLimits),
   };
 }
 

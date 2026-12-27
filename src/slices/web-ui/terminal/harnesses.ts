@@ -202,7 +202,7 @@ function buildOptionArgs(
     if (typeof val === "boolean" && !val) continue;
     const flag = environment === "windows" && def.windowsFlag ? def.windowsFlag : def.flag;
     if (def.type === "toggle") args.push(flag);
-    else args.push(flag, String(val));
+    else args.push(flag, `${def.valuePrefix ?? ""}${String(val)}`);
   }
   return Object.freeze(args);
 }

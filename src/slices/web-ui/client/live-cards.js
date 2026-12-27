@@ -28,7 +28,38 @@ function appendInspectorDurationFacts(facts, resObj) {
   }
 }
 
-function formatDiscloseLimitsSummary(discloseLimits) {
+function trimmedStr(val) {
+  return typeof val === "string" ? val.trim() : "";
+}
+
+function resolveElapsedMs(resObj, startMs) {
+  const dur = resObj?.durationMs;
+  if (typeof dur === "number" && Number.isFinite(dur) && dur >= 0) return dur;
+  const recStr = trimmedStr(resObj?.recordedAt);
+  const recMs = recStr ? Date.parse(recStr) : Number.NaN;
+  return Number.isFinite(recMs) && recMs >= startMs ? recMs - startMs : null;
+}
+
+function formatWallClockSpan(discloseLimits, resObj) {
+  const startedAt = trimmedStr(discloseLimits.startedAt);
+  const deadlineAt = trimmedStr(discloseLimits.deadlineAt);
+  const startMs = startedAt ? Date.parse(startedAt) : Number.NaN;
+  const deadlineMs = deadlineAt ? Date.parse(deadlineAt) : Number.NaN;
+  if (!Number.isFinite(startMs) || !Number.isFinite(deadlineMs) || deadlineMs <= startMs) {
+    return [startedAt && `started: ${startedAt}`, deadlineAt && `deadline: ${deadlineAt}`].filter(
+      Boolean,
+    );
+  }
+  const budgetMs = deadlineMs - startMs;
+  const elapsedMs = resolveElapsedMs(resObj, startMs);
+  const progress =
+    elapsedMs === null
+      ? `budget: ${formatInspectorDuration(budgetMs)}`
+      : `elapsed ${formatInspectorDuration(elapsedMs)} / ${formatInspectorDuration(budgetMs)} (${Math.round((elapsedMs / budgetMs) * 100)}%${elapsedMs > budgetMs ? ", exceeded" : ""})`;
+  return [progress, `deadline: ${deadlineAt}`];
+}
+
+export function formatDiscloseLimitsSummary(discloseLimits, resObj = null) {
   if (!discloseLimits || typeof discloseLimits !== "object") return "";
   const parts = [];
   if (typeof discloseLimits.maxTurns === "boolean") {
@@ -37,15 +68,29 @@ function formatDiscloseLimitsSummary(discloseLimits) {
   if (typeof discloseLimits.timeoutMs === "number" && Number.isFinite(discloseLimits.timeoutMs)) {
     parts.push(`timeout: ${formatInspectorDuration(discloseLimits.timeoutMs)}`);
   }
+  parts.push(...formatWallClockSpan(discloseLimits, resObj));
   if (typeof discloseLimits.notice === "string" && discloseLimits.notice.trim()) {
     parts.push(discloseLimits.notice.trim());
   }
   return parts.join(" · ");
 }
 
+function formatProblemListItem(item) {
+  if (typeof item === "string") return item.trim();
+  if (!item || typeof item !== "object") return "";
+  const summary = typeof item.summary === "string" ? item.summary.trim() : "";
+  if (!summary) return "";
+  const cat =
+    typeof item.category === "string" && item.category.trim() ? item.category.trim() : "other";
+  const tool = typeof item.tool === "string" && item.tool.trim() ? item.tool.trim() : "";
+  const prefix = tool ? `[${cat}/${tool}]` : `[${cat}]`;
+  const suffix = item.silentFailure ? " (silent failure)" : "";
+  return `${prefix} ${summary}${suffix}`;
+}
+
 function appendHarnessResultFacts(facts, resObj) {
   const problems = Array.isArray(resObj.harnessProblems)
-    ? resObj.harnessProblems.filter((p) => typeof p === "string" && p.trim())
+    ? resObj.harnessProblems.map(formatProblemListItem).filter(Boolean)
     : [];
   const count =
     typeof resObj.harnessProblemsCount === "number" && Number.isFinite(resObj.harnessProblemsCount)
@@ -54,10 +99,12 @@ function appendHarnessResultFacts(facts, resObj) {
   if (count > 0) {
     facts.push([
       "Harness problems",
-      problems.length > 0 ? `${count}: ${problems.join(" · ")}` : String(count),
+      problems.length > 0
+        ? `${count}: ${problems.join(" · ")}`
+        : `${count} (contract violation: count reported without problem text)`,
     ]);
   }
-  const limitsText = formatDiscloseLimitsSummary(resObj.discloseLimits);
+  const limitsText = formatDiscloseLimitsSummary(resObj.discloseLimits, resObj);
   if (limitsText) facts.push(["Limit disclosure", limitsText]);
 }
 

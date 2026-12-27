@@ -315,6 +315,55 @@ test("Harness cluster IDs resolve identically in fleet and repository scope", ()
   assert.equal(new Set(fleet.map((i) => i.id)).size, 2);
 });
 
+test("collectHarnessClusters iterates all entry.problems[0..n] and flags count-without-text contract violations", () => {
+  const { vm } = buildRichFourViewModel();
+  const multiVm = {
+    ...vm,
+    snapshot: {
+      ...vm.snapshot,
+      bottlenecks: {
+        ...vm.snapshot.bottlenecks,
+        harnessProblems: {
+          totalProblems: 4,
+          affectedRuns: 2,
+          affectedRepos: ["acme/alpha"],
+          entries: [
+            {
+              repository: "acme/alpha",
+              stage: "work-implementation",
+              runId: "9001",
+              recordedAt: "2026-12-24T08:00:00Z",
+              count: 2,
+              problems: [
+                "npx markdownlint-cli2 failed: 403 sandbox policy",
+                "existing_fix_evidence commit missing from checkout",
+              ],
+            },
+            {
+              repository: "acme/alpha",
+              stage: "work-triage",
+              runId: "9002",
+              recordedAt: "2026-12-24T08:05:00Z",
+              count: 2,
+              problems: [],
+            },
+          ],
+        },
+      },
+    },
+  };
+
+  const clusters = collectHarnessClusters(multiVm, { repo: "" });
+  assert.equal(clusters.length, 3);
+  const titles = clusters.map((c) => c.title);
+  assert.ok(titles.some((t) => t.includes("markdownlint-cli2")));
+  assert.ok(titles.some((t) => t.includes("existing_fix_evidence")));
+  const violation = clusters.find((c) => c.badgeLabel === "Contract violation");
+  assert.ok(violation, "expected contract violation cluster for count-without-text telemetry");
+  assert.equal(violation.badgeTone, "danger");
+  assert.match(violation.summary, /2 problems counted without text/u);
+});
+
 test("Drafts stay excluded from Needs You when another blocker wins the verdict", () => {
   const observedAt = "2026-12-24T08:00:00Z";
   const status = computeFleetStatus(

@@ -1,6 +1,7 @@
 import {
   extractDiscloseLimits,
   extractHarnessProblems,
+  mergeDiscloseLimitConfigs,
   mergeHarnessProblems,
 } from "../../shared/harness-problems.ts";
 import { asObj } from "../../shared/telemetry-usage.ts";
@@ -101,14 +102,15 @@ function mergeHarnessMetadata(
     extractHarnessProblems(incoming),
   );
   if (problems.entries !== undefined) merged.harnessProblems = problems.entries;
-  if (problems.count !== undefined) merged.harnessProblemsCount = problems.count;
-  const existingLimits = extractDiscloseLimits(existing);
-  const incomingLimits = extractDiscloseLimits(incoming);
-  if (existingLimits && incomingLimits) {
-    merged.discloseLimits = Object.freeze({ ...existingLimits, ...incomingLimits });
-  } else if (existingLimits || incomingLimits) {
-    merged.discloseLimits = incomingLimits ?? existingLimits;
+  if (problems.structuredProblems !== undefined) {
+    merged.structuredProblems = problems.structuredProblems;
   }
+  if (problems.count !== undefined) merged.harnessProblemsCount = problems.count;
+  const mergedLimits = mergeDiscloseLimitConfigs(
+    extractDiscloseLimits(incoming),
+    extractDiscloseLimits(existing),
+  );
+  if (mergedLimits) merged.discloseLimits = mergedLimits;
 }
 
 function mergeOutcomeRecords(

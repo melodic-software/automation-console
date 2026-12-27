@@ -26,6 +26,12 @@ import {
   enrichPrEventsWithDevExSignals,
 } from "./devex-event-mappers.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import {
+  collectDurableAndLocalProblemEvents,
+  createDurableProblemLedger,
+  resolveDefaultLocalSidecarProblemsPath,
+  resolveDefaultProblemLedgerPath,
+} from "./harness-problem-store.ts";
 import { createJobTimingFetcher } from "./job-timing-fetcher.ts";
 import { estimateJsonBytes } from "./lru-cache.ts";
 import type { OwnerRegistryProviderMap } from "./org-registry-provider.ts";
@@ -56,6 +62,8 @@ export interface TelemetryCollectorOptions {
   readonly collectRunnerBilling?: boolean;
   readonly maxColdBillingFetchesPerCycle?: number;
   readonly cacheFilePath?: string | null;
+  readonly problemLedgerPath?: string | null;
+  readonly localProblemsPath?: string | null;
   readonly artifactCacheTtlMs?: number;
   readonly nowMs?: () => number;
   readonly since?: string;
@@ -87,6 +95,20 @@ export interface TelemetryCollector {
 export function createTelemetryCollector(options: TelemetryCollectorOptions): TelemetryCollector {
   const { client, onWarning, onLimit } = options;
   const cfg = resolveCollectorSettings(options);
+  const problemLedgerPath =
+    options.problemLedgerPath === undefined
+      ? resolveDefaultProblemLedgerPath(cfg.cacheFilePath)
+      : options.problemLedgerPath;
+  const localProblemsPath =
+    options.localProblemsPath === undefined
+      ? cfg.cacheFilePath === null
+        ? null
+        : resolveDefaultLocalSidecarProblemsPath()
+      : options.localProblemsPath;
+  const problemLedger = createDurableProblemLedger({
+    ledgerPath: problemLedgerPath,
+    onWarning,
+  });
   const evictionFloors = createArtifactEvictionFloorStore(cfg.cacheFilePath, cfg.nowMs, onWarning);
   const artifactCache = createRepoPartitionedCache<number, CachedArtifactEntry>({
     maxEntries: cfg.maxCacheSize,
@@ -325,6 +347,15 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         ...concurrencyWindow.record(input.snapshots, input.observedAt),
       );
     }
+    combined.push(
+      ...collectDurableAndLocalProblemEvents({
+        combined,
+        ledger: problemLedger,
+        localProblemsPath,
+        cutoffMs: cutoff?.ms ?? null,
+        onWarning,
+      }),
+    );
     return Object.freeze(dedupeAndMergeOutcomeRecords(combined));
   }
 

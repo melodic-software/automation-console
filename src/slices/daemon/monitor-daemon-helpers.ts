@@ -208,6 +208,8 @@ export function initializeDaemonDeps(params: {
       since: options.since || undefined,
       collectRunnerBilling: options.collectRunnerBilling,
       cacheFilePath: options.cacheFilePath,
+      problemLedgerPath: options.problemLedgerPath,
+      localProblemsPath: options.localProblemsPath,
       maxColdArtifactsPerRepo: options.maxColdArtifactsPerRepo,
       maxArtifactPages: options.maxArtifactPages,
     }),

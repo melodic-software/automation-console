@@ -108,6 +108,7 @@
     "semanticClassifierCalibration": {
       "$ref": "#/$defs/semanticClassifierCalibration"
     },
+    "harnessProblems": { "$ref": "#/$defs/harnessProblemsSummary" },
     "stages": {
       "type": "array",
       "items": { "$ref": "#/$defs/stageKpi" }
@@ -118,6 +119,53 @@
     }
   },
   "$defs": {
+    "harnessProblemCategory": {
+      "type": "string",
+      "enum": [
+        "tool-missing",
+        "network-sandbox",
+        "auth-credential",
+        "silent-failure",
+        "checkout-drift",
+        "timeout",
+        "other"
+      ]
+    },
+    "harnessProblemClusterSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "summary", "count", "affectedRuns"],
+      "properties": {
+        "category": { "$ref": "#/$defs/harnessProblemCategory" },
+        "tool": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "count": { "type": "integer", "minimum": 1 },
+        "affectedRuns": { "type": "integer", "minimum": 1 },
+        "silentFailureCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "harnessProblemsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["totalProblems", "affectedRuns"],
+      "properties": {
+        "totalProblems": { "type": "integer", "minimum": 0 },
+        "affectedRuns": { "type": "integer", "minimum": 0 },
+        "countWithoutTextViolations": { "type": "integer", "minimum": 0 },
+        "byCategory": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "byStage": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "topProblems": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/harnessProblemClusterSummary" }
+        }
+      }
+    },
     "remediationKind": {
       "type": "string",
       "enum": [

@@ -176,18 +176,23 @@ test("harnesses validates typed startup options, detects drift, and resolves WSL
     mkdirSync(binDir, { recursive: true });
     mkdirSync(winBin, { recursive: true });
     const fakeClaude = path.join(binDir, "claude");
+    const fakeCodex = path.join(binDir, "codex");
     const fakeWinClaude = path.join(winBin, "claude.exe");
     writeFileSync(fakeClaude, "#!/bin/sh\nexit 0\n");
+    writeFileSync(fakeCodex, "#!/bin/sh\nexit 0\n");
     writeFileSync(fakeWinClaude, "#!/bin/sh\nexit 0\n");
     chmodSync(fakeClaude, 0o755);
+    chmodSync(fakeCodex, 0o755);
     chmodSync(fakeWinClaude, 0o755);
 
     const registry = createHarnessRegistry({
       homeDir: root,
       envPath: binDir,
       windowsUsersRoot: winUsers,
-      readHelpText: () =>
-        "--permission-mode --effort --worktree --remote-control --dangerously-skip-permissions --model",
+      readHelpText: (binPath) =>
+        binPath.endsWith("codex")
+          ? "--ask-for-approval --sandbox --config --worktree --search --dangerously-bypass-approvals-and-sandbox --model"
+          : "--permission-mode --effort --worktree --remote-control --dangerously-skip-permissions --model",
     });
 
     const claude = registry.getAdapter("claude");
@@ -197,15 +202,36 @@ test("harnesses validates typed startup options, detects drift, and resolves WSL
     assert.equal(claude.getEnvironment("windows")?.path, fakeWinClaude);
 
     const normalized = validateHarnessOptions(claude.options, {
-      effort: "high",
+      effort: "xhigh",
       worktree: true,
       model: "claude-sonnet-4-6",
     });
     assert.deepEqual(normalized, {
-      effort: "high",
+      effort: "xhigh",
       worktree: true,
       model: "claude-sonnet-4-6",
     });
+
+    const codex = registry.getAdapter("codex");
+    assert.ok(codex);
+    const codexOpts = codex.validateOptions({ effort: "xhigh", sandbox: "workspace-write" });
+    assert.deepEqual(codexOpts, { effort: "xhigh", sandbox: "workspace-write" });
+    const codexArgv = codex.buildSpawnArgv({
+      environment: "wsl",
+      harnessSessionId: "s-1",
+      harnessResumeId: null,
+      title: "Codex",
+      initialPrompt: "",
+      options: codexOpts,
+    });
+    assert.deepEqual(codexArgv, [
+      fakeCodex,
+      "--sandbox",
+      "workspace-write",
+      "--config",
+      "model_reasoning_effort=xhigh",
+    ]);
+    assert.throws(() => codex.validateOptions({ effort: "turbo" }), RangeError);
 
     assert.throws(() => claude.validateOptions({ unknownFlag: true }), RangeError);
     assert.throws(() => claude.validateOptions({ effort: "turbo" }), RangeError);
@@ -216,6 +242,9 @@ test("harnesses validates typed startup options, detects drift, and resolves WSL
     const claudeDrift = drift.harnesses.find((h) => h.id === "claude");
     assert.equal(claudeDrift?.status, "in-sync");
     assert.deepEqual(claudeDrift?.missingFlags, []);
+    const codexDrift = drift.harnesses.find((h) => h.id === "codex");
+    assert.equal(codexDrift?.status, "in-sync");
+    assert.deepEqual(codexDrift?.missingFlags, []);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
