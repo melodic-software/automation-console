@@ -1,3 +1,5 @@
+import { asWorkItemId } from "#automation-config/kernel";
+
 import { isPlainObject } from "../guards.ts";
 import { BoundaryParseError } from "./pr-types.ts";
 import type {
@@ -5,22 +7,11 @@ import type {
   ChangeRef,
   DeepLink,
   RunRef,
-  TraceContext,
   WorkItemRef,
 } from "./telemetry-types.ts";
 
-const TRACEPARENT_RE = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
 export const GIT_SHA_RE = /^[0-9a-f]{40}$/u;
 export const SHA256_RE = /^[0-9a-f]{64}$/u;
-
-export function parseTraceparent(raw: unknown): TraceContext | null {
-  if (typeof raw !== "string") return null;
-  const traceparent = raw.trim().toLowerCase();
-  const [, version, traceId, spanId, traceFlags] = TRACEPARENT_RE.exec(traceparent) ?? [];
-  if (!version || !traceId || !spanId || !traceFlags) return null;
-  if (version === "ff" || /^0+$/u.test(traceId) || /^0+$/u.test(spanId)) return null;
-  return Object.freeze({ traceId, spanId, traceFlags, traceparent });
-}
 
 export function failParse(boundary: string, field: string, message: string): never {
   throw new BoundaryParseError(boundary, field, message);
@@ -108,7 +99,7 @@ export function parseWorkItemRef(raw: unknown, boundary: string): WorkItemRef {
   if (!isPlainObject(raw)) failParse(boundary, "workItemRef", "expected object");
   return Object.freeze({
     provider: reqStr(raw, "provider", boundary),
-    id: reqStr(raw, "id", boundary),
+    id: asWorkItemId(reqStr(raw, "id", boundary)),
     url: reqStr(raw, "url", boundary),
     ...(typeof raw.title === "string" ? { title: raw.title } : {}),
   });

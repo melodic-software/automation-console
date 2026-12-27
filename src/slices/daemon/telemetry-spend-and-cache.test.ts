@@ -445,13 +445,24 @@ test("records of a retired lane or harness keep their labels", () => {
     )?.[1];
   };
   const secretLike = ["gh", "p_", "a".repeat(36)].join("");
-  assert.deepEqual(["claude", "none", "codex-cli", "Gemini", secretLike].map(harnessOf), [
-    "claude-code",
-    "claude-code",
-    "codex-cli",
-    "gemini",
-    "claude-code",
-  ]);
+  const googleKey = ["AI", "zaSy", "A".repeat(33)].join("");
+  const awsKey = ["AK", "IA", "A".repeat(16)].join("");
+  const jwtLike = ["ey", "J", "hbGciOiJIUzI1NiJ9"].join("");
+  assert.deepEqual(
+    ["claude", "none", "codex-cli", "Gemini", secretLike, googleKey, awsKey, jwtLike].map(
+      harnessOf,
+    ),
+    [
+      "claude-code",
+      "claude-code",
+      "codex-cli",
+      "gemini",
+      "claude-code",
+      "claude-code",
+      "claude-code",
+      "claude-code",
+    ],
+  );
 });
 
 type TraceContext = ReturnType<typeof deriveTraceContext>;

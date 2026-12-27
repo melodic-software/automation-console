@@ -1,205 +1,38 @@
 import {
-  FAILURE_CLASSES,
-  ROUTING_ENFORCEMENTS,
-  STOP_REASONS,
-  WORK_TYPES,
-} from "./domain-values.ts";
-import { sha256Hex } from "./sha256.ts";
-import { parseTraceparent } from "./telemetry-record-helpers.ts";
-import type {
-  AutomationSpanAttributeInput,
-  OtlpKeyValue,
-  OtlpSpanAttributes,
-  OtlpSpanEntry,
-  OtlpSpanRecord,
-  TelemetryPrimitive,
-  TraceContext,
-} from "./telemetry-types.ts";
+  buildAutomationSpanAttributes,
+  buildOtlpSpanRecord as buildUpstreamOtlpSpanRecord,
+  SECRET_LIKE_PATTERN,
+} from "#automation-config/otlp-primitives";
+import { sha256Hex } from "#automation-config/sha256-pure";
+import {
+  deriveTraceContext,
+  isValidTraceparent,
+  parseTraceparent,
+} from "#automation-config/trace-context";
+
+import type { OtlpSpanAttributes, OtlpSpanRecord } from "./telemetry-types.ts";
+
+export { asWorkItemId } from "#automation-config/kernel";
 
 export { parseCanonicalTranscriptEvent, parseLifecycleEvent } from "./telemetry-records.ts";
 export { parseAgentExecutionResult } from "./telemetry-run-result.ts";
 export type {
-  AutomationSpanAttributeInput,
   ChangeRef,
   DeepLink,
   DiscloseLimitsConfig,
   LifecycleEvent,
   OtlpSpanAttributes,
   OtlpSpanRecord,
-  TraceContext,
   WorkItemRef,
 } from "./telemetry-types.ts";
-export { parseTraceparent, sha256Hex };
-
-const CREDENTIAL_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
-export const SECRET_LIKE_PATTERN =
-  /^(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|glpat-|npm_|hf_|AIza|AKIA|xox[baprs]-|eyJ|[0-9a-f]{40}$|[0-9a-f]{64}$)/iu;
-
-export function isValidTraceparent(raw: unknown): raw is string {
-  return parseTraceparent(raw) !== null;
-}
-
-export function deriveTraceContext(seed?: {
-  readonly traceparent?: string | undefined;
-  readonly runId?: string | undefined;
-  readonly runAttempt?: number | undefined;
-  readonly stage?: string | undefined;
-}): TraceContext {
-  const existing = parseTraceparent(seed?.traceparent);
-  if (existing !== null) return existing;
-  const runId = seed?.runId?.trim() || "automation-run";
-  const attempt = String(seed?.runAttempt ?? 1);
-  const stage = seed?.stage?.trim() || "execution";
-  const digest = sha256Hex(`${runId}:${attempt}:${stage}`);
-  const traceId = digest.slice(0, 32);
-  const spanId = digest.slice(32, 48);
-  const traceFlags = "01";
-  return Object.freeze({
-    traceId,
-    spanId,
-    traceFlags,
-    traceparent: `00-${traceId}-${spanId}-${traceFlags}`,
-  });
-}
-
-function sanitizeCredentialName(raw: unknown): string {
-  if (typeof raw !== "string") return "redacted";
-  const trimmed = raw.trim();
-  if (
-    trimmed === "" ||
-    SECRET_LIKE_PATTERN.test(trimmed) ||
-    !CREDENTIAL_NAME_PATTERN.test(trimmed)
-  ) {
-    return "redacted";
-  }
-  return trimmed;
-}
-
-function sanitizeClosedToken<T extends string>(
-  raw: unknown,
-  allowed: readonly T[],
-  fallback: T,
-): T {
-  if (typeof raw !== "string") return fallback;
-  const trimmed = raw.trim();
-  return (allowed as readonly string[]).includes(trimmed) ? (trimmed as T) : fallback;
-}
-
-function sanitizeAttributeText(raw: string, fallback = "redacted"): string {
-  const trimmed = raw.trim();
-  if (trimmed === "" || SECRET_LIKE_PATTERN.test(trimmed)) {
-    return fallback;
-  }
-  return trimmed;
-}
-
-function applyOptionalSpanAttributes(
-  attrs: Record<string, TelemetryPrimitive>,
-  input: AutomationSpanAttributeInput,
-  failureClass: string | undefined,
-): void {
-  if (input.maxTurns !== undefined && Number.isFinite(input.maxTurns) && input.maxTurns >= 0) {
-    attrs["automation.max_turns"] = Math.trunc(input.maxTurns);
-  }
-  if (input.costUsd !== undefined && Number.isFinite(input.costUsd) && input.costUsd >= 0) {
-    attrs["automation.cost_usd"] = input.costUsd;
-  }
-  if (input.capability?.trim()) {
-    attrs["automation.capability"] = sanitizeAttributeText(input.capability, "unknown");
-  }
-  if (failureClass !== undefined) attrs["automation.failure_class"] = failureClass;
-  if (input.credentialRef !== undefined) {
-    attrs["automation.credential_ref"] = sanitizeCredentialName(input.credentialRef);
-  }
-  if (input.cacheReadTokens !== undefined) {
-    attrs["gen_ai.usage.cache_read_input_tokens"] = Math.max(0, Math.trunc(input.cacheReadTokens));
-  }
-  if (input.cacheWriteTokens !== undefined) {
-    attrs["gen_ai.usage.cache_creation_input_tokens"] = Math.max(
-      0,
-      Math.trunc(input.cacheWriteTokens),
-    );
-  }
-  if (input.reasoningTokens !== undefined) {
-    attrs["gen_ai.usage.reasoning_tokens"] = Math.max(0, Math.trunc(input.reasoningTokens));
-  }
-  if (input.entityKind?.trim()) {
-    attrs["automation.entity.kind"] = sanitizeAttributeText(input.entityKind, "unknown");
-  }
-  if (input.entityId?.trim()) {
-    attrs["automation.entity.id"] = sanitizeAttributeText(input.entityId, "unknown");
-  }
-  if (input.repository?.trim()) {
-    attrs["automation.repository"] = sanitizeAttributeText(input.repository, "unknown");
-  }
-}
-
-export function buildAutomationSpanAttributes(
-  input: AutomationSpanAttributeInput,
-): OtlpSpanAttributes {
-  const workType = sanitizeClosedToken(input.workType, WORK_TYPES, "coding");
-  const enforcement = sanitizeClosedToken(
-    input.routingEnforcement,
-    ROUTING_ENFORCEMENTS,
-    "catalog-enforced",
-  );
-  const stopReason = sanitizeClosedToken(input.stopReason, STOP_REASONS, "unknown-error");
-  const failureClass =
-    input.failureClass === undefined
-      ? undefined
-      : sanitizeClosedToken(input.failureClass, FAILURE_CLASSES, "other");
-
-  const attrs: Record<string, TelemetryPrimitive> = {
-    "automation.stage": sanitizeAttributeText(input.stage, "unknown"),
-    "automation.harness": input.harness,
-    "automation.provider": sanitizeAttributeText(input.provider, "unknown"),
-    "automation.work_type": workType,
-    "automation.routing_enforcement": enforcement,
-    "automation.stop_reason": stopReason,
-    "automation.status": input.status,
-    "automation.turns_used": Math.max(0, Math.trunc(input.turnsUsed)),
-    "automation.duration_ms": Math.max(0, Math.trunc(input.durationMs)),
-    "cicd.pipeline.run.id": sanitizeAttributeText(input.runId, "run-unknown"),
-    "gen_ai.system": sanitizeAttributeText(input.genAiSystem ?? input.provider, "unknown"),
-    "gen_ai.request.model": sanitizeAttributeText(input.model, "unknown"),
-    "gen_ai.usage.input_tokens": Math.max(0, Math.trunc(input.inputTokens)),
-    "gen_ai.usage.output_tokens": Math.max(0, Math.trunc(input.outputTokens)),
-  };
-
-  applyOptionalSpanAttributes(attrs, input, failureClass);
-  return Object.freeze(attrs);
-}
-
-function toOtlpAttributeValue(value: TelemetryPrimitive): OtlpKeyValue["value"] {
-  if (typeof value === "boolean") {
-    return Object.freeze({ boolValue: value });
-  }
-  if (typeof value === "number") {
-    return Number.isInteger(value)
-      ? Object.freeze({ intValue: String(value) })
-      : Object.freeze({ doubleValue: value });
-  }
-  return Object.freeze({ stringValue: value });
-}
-
-function toOtlpAttributes(attrs: OtlpSpanAttributes): readonly OtlpKeyValue[] {
-  const result: OtlpKeyValue[] = [];
-  for (const [key, value] of Object.entries(attrs)) {
-    result.push(Object.freeze({ key, value: toOtlpAttributeValue(value) }));
-  }
-  return Object.freeze(result);
-}
-
-function mapStatusCode(statusCode: "OK" | "ERROR" | "UNSET"): 0 | 1 | 2 {
-  switch (statusCode) {
-    case "OK":
-      return 1;
-    case "ERROR":
-      return 2;
-    case "UNSET":
-      return 0;
-  }
-}
+export {
+  buildAutomationSpanAttributes,
+  deriveTraceContext,
+  isValidTraceparent,
+  parseTraceparent,
+  SECRET_LIKE_PATTERN,
+  sha256Hex,
+};
 
 export function buildOtlpSpanRecord(params: {
   readonly traceparent: string;
@@ -211,42 +44,12 @@ export function buildOtlpSpanRecord(params: {
   readonly statusMessage?: string | undefined;
   readonly attributes: OtlpSpanAttributes;
   readonly serviceName?: string | undefined;
+  readonly scopeName?: string | undefined;
   readonly version?: string | undefined;
 }): OtlpSpanRecord {
-  const ctx = deriveTraceContext({ traceparent: params.traceparent });
-  const span: OtlpSpanEntry = Object.freeze({
-    traceId: ctx.traceId,
-    spanId: ctx.spanId,
-    ...(params.parentSpanId === undefined ? {} : { parentSpanId: params.parentSpanId }),
-    name: params.spanName,
-    kind: 3,
-    startTimeUnixNano: String(params.startTimeUnixNano),
-    endTimeUnixNano: String(params.endTimeUnixNano),
-    attributes: toOtlpAttributes(params.attributes),
-    status: Object.freeze({
-      code: mapStatusCode(params.statusCode),
-      ...(params.statusMessage === undefined ? {} : { message: params.statusMessage }),
-    }),
-  });
-
-  return Object.freeze({
-    resourceSpans: [
-      Object.freeze({
-        resource: Object.freeze({
-          attributes: toOtlpAttributes({
-            "service.name": params.serviceName ?? "automation-console",
-          }),
-        }),
-        scopeSpans: [
-          Object.freeze({
-            scope: Object.freeze({
-              name: "automation-console",
-              version: params.version ?? "1.0.0",
-            }),
-            spans: [span] as const,
-          }),
-        ] as const,
-      }),
-    ] as const,
+  return buildUpstreamOtlpSpanRecord({
+    ...params,
+    serviceName: params.serviceName ?? "automation-console",
+    scopeName: params.scopeName ?? "automation-console",
   });
 }

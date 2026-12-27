@@ -30,6 +30,11 @@
   "imports": {
     "#automation-config/*": "./schemas/automation-config-resolver/shared/*/index.js",
     "#automation-config/validators": "./schemas/automation-config-resolver/shared/configuration/validators.js",
+    "#automation-config/pr-snapshot-parser": "./schemas/automation-config-resolver/shared/code-hosting/pr-snapshot-parser.js",
+    "#automation-config/retry-policy": "./schemas/automation-config-resolver/shared/runtime/retry-policy.js",
+    "#automation-config/otlp-primitives": "./schemas/automation-config-resolver/shared/telemetry/otlp-primitives.js",
+    "#automation-config/sha256-pure": "./schemas/automation-config-resolver/shared/telemetry/sha256-pure.js",
+    "#automation-config/trace-context": "./schemas/automation-config-resolver/shared/telemetry/trace-context.js",
     "#github-actions-conventions/*": "./schemas/github-actions-conventions/*.json",
     "#schemas/*": "./schemas/v1/*.schema.json"
   },

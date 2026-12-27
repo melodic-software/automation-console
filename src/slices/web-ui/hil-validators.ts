@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { asWorkItemId } from "../../shared/contracts/index.ts";
 import { trimTrailingSlashes } from "../../shared/guards.ts";
 import { resolveLifecycleStage } from "../../shared/taxonomy-resolver.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
@@ -248,8 +249,9 @@ export function buildDispatchLifecycleEvent(params: {
 }): LifecycleEvent {
   const eventId = `dispatch-${randomUUID()}`;
   const repoUrl = repositoryWebUrl(params.webBaseUrl, params.repository);
-  const prNum = params.inputs["pr-number"];
-  const issueNum = params.inputs["issue-number"];
+  const prNum = params.inputs["pr-number"]?.trim();
+  const issueNum = params.inputs["issue-number"]?.trim();
+  const workItemId = params.inputs["work-item-id"]?.trim();
   const itemPath = prNum ? `pull/${prNum}` : issueNum ? `issues/${issueNum}` : "actions";
   const wfUrl = `${repoUrl}/actions/workflows/${params.workflow}`;
   const resolvedRunUrl =
@@ -268,7 +270,7 @@ export function buildDispatchLifecycleEvent(params: {
     status: "queued",
     workItemRef: {
       provider: "github",
-      id: prNum || issueNum || params.inputs["work-item-id"] || params.repository,
+      id: asWorkItemId(prNum || issueNum || workItemId || params.repository),
       url: `${repoUrl}/${itemPath}`,
     },
     runRef: {
@@ -316,7 +318,7 @@ export function buildSignalLifecycleEvent(params: {
     status: "completed",
     workItemRef: {
       provider: "github",
-      id: `${params.targetKind}#${params.targetNumber}`,
+      id: asWorkItemId(`${params.targetKind}#${params.targetNumber}`),
       url: targetUrl,
     },
     runRef: { id: eventId, url: targetUrl, runner: "hil-console", attempt: 1 },

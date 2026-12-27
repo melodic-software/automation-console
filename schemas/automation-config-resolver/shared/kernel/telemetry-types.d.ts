@@ -1,4 +1,4 @@
-import type { CapabilityTier, CommandLifecycleState, CostSource, EffortLevel, FailureClass, HandoffReason, HarnessId, LifecycleEventType, ProviderId, RemediationKind, RoutingEnforcement, StopReason, WorkType } from "./domain-values.ts";
+import type { AgentRunStatus, CanonicalTranscriptKind, CostSource, EffortLevel, FailureClass, HandoffReason, HarnessId, LifecycleEventStatus, LifecycleEventType, ModelLevel, ProviderId, RemediationKind, RoutingEnforcement, StopReason, WorkType } from "./domain-values.ts";
 import type { AgentUsage, ChangeRef, DeepLink, DiscloseLimitsConfig, JudgeProvenance, RunRef, WorkItemRef } from "./types.ts";
 export interface DeliveryMetrics {
     readonly firstCommitAt?: string | undefined;
@@ -26,7 +26,7 @@ export interface AgentExecutionCost {
 }
 export interface AgentExecutionRouting {
     readonly workType: WorkType;
-    readonly capabilityTier: CapabilityTier;
+    readonly capabilityTier: ModelLevel;
     readonly effort?: EffortLevel | undefined;
     readonly enforcement: RoutingEnforcement;
     readonly catalogSha?: string | undefined;
@@ -54,7 +54,7 @@ export interface AgentExecutionResult {
     readonly capability?: string | undefined;
     readonly stage: string;
     readonly partition?: AgentExecutionPartition | undefined;
-    readonly status: "pass" | "fail" | "skip" | "hold" | "error" | "cancelled";
+    readonly status: AgentRunStatus;
     readonly failureClass?: FailureClass | undefined;
     readonly harness: HarnessId;
     readonly provider: ProviderId | string;
@@ -89,7 +89,6 @@ export interface HumanActionRequired {
     readonly options?: readonly string[] | undefined;
     readonly deepLinks: readonly DeepLink[];
 }
-export type LifecycleEventStatus = CommandLifecycleState | "waiting-human";
 export interface LifecycleEvent {
     readonly schemaVersion: 1;
     readonly eventId: string;
@@ -118,7 +117,7 @@ export interface AutomationSpanAttributeInput {
     readonly harness: HarnessId;
     readonly provider: ProviderId | string;
     readonly workType: WorkType;
-    readonly capabilityTier: CapabilityTier;
+    readonly modelLevel?: ModelLevel | undefined;
     readonly routingEnforcement: RoutingEnforcement;
     readonly stopReason: StopReason;
     readonly status: AgentExecutionResult["status"];
@@ -180,7 +179,7 @@ export interface OtlpSpanRecord {
             readonly scopeSpans: readonly [
                 {
                     readonly scope: {
-                        readonly name: "automation-core";
+                        readonly name: string;
                         readonly version: string;
                     };
                     readonly spans: readonly [OtlpSpanEntry];
@@ -188,4 +187,42 @@ export interface OtlpSpanRecord {
             ];
         }
     ];
+}
+export interface CanonicalTranscriptUsage {
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly cacheReadTokens: number;
+    readonly cacheWriteTokens: number;
+    readonly reasoningTokens: number;
+}
+export interface CanonicalTranscriptEvent {
+    readonly schemaVersion: 1;
+    readonly sequence: number;
+    readonly timestamp: string;
+    readonly kind: CanonicalTranscriptKind;
+    readonly harness: HarnessId;
+    readonly role?: "system" | "user" | "assistant" | "tool" | undefined;
+    readonly turn?: number | undefined;
+    readonly messageId?: string | undefined;
+    readonly parentToolUseId?: string | null | undefined;
+    readonly model?: string | undefined;
+    readonly toolName?: string | undefined;
+    readonly toolUseId?: string | undefined;
+    readonly text?: string | undefined;
+    readonly isError?: boolean | undefined;
+    readonly error?: {
+        readonly code?: string | undefined;
+        readonly status?: number | undefined;
+        readonly message?: string | undefined;
+    } | undefined;
+    readonly stopReason?: StopReason | undefined;
+    readonly usage?: CanonicalTranscriptUsage | undefined;
+    readonly costUsd?: number | null | undefined;
+    readonly durationMs?: number | null | undefined;
+    readonly rateLimit?: {
+        readonly window: string;
+        readonly utilization?: number | null | undefined;
+        readonly resetsAt?: string | null | undefined;
+        readonly status: string;
+    } | undefined;
 }

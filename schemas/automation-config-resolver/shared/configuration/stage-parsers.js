@@ -1,5 +1,5 @@
 import { WORK_TYPES } from "../kernel/index.js";
-import { CAPABILITY_TIERS, EFFORT_ESCALATION, HARNESS_SET, higherEffort } from "./catalog.js";
+import { EFFORT_ESCALATION, HARNESS_SET, higherEffort, MODEL_LEVELS } from "./catalog.js";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./defaults.js";
 import { parseArchitectureStageConfig, parseMutationTestingConfig, parseStageIncrementalConfig, pickStageExtensionPolicyFields, } from "./extension-stage-parsers.js";
 import { COMMAND_RULES, readOptionalStringArray } from "./list-readers.js";
@@ -19,9 +19,9 @@ const PROFILE_KEYS = new Set([
     "capabilityTier",
     "workload",
 ]);
-const CAPABILITY_TIER_SPEC = {
-    allowed: CAPABILITY_TIERS,
-    label: "capability tier",
+const MODEL_LEVEL_SPEC = {
+    allowed: MODEL_LEVELS,
+    label: "model level",
     notAFix: DEFAULT_THEN_APPLIES,
 };
 export const HARNESS_SPEC = {
@@ -44,7 +44,7 @@ function parseStageProfile(raw, base, path, rejections) {
         return base;
     }
     rejectUnknownKeys(obj, PROFILE_KEYS, path, rejections, "profile property");
-    const capabilityTier = readOptionalEnumValue(obj.capabilityTier, `${path}.capabilityTier`, CAPABILITY_TIER_SPEC, rejections);
+    const capabilityTier = readOptionalEnumValue(obj.capabilityTier, `${path}.capabilityTier`, MODEL_LEVEL_SPEC, rejections);
     const workType = readOptionalEnumValue(obj.workType, `${path}.workType`, WORK_TYPE_SPEC, rejections);
     const workload = readShapedText(obj.workload, `${path}.workload`, KEBAB_CASE, rejections);
     return {

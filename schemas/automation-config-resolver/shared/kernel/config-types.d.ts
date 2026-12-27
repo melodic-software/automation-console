@@ -1,5 +1,5 @@
 import type { CodeqlChecksConfig, CodeqlLanguage, PrContractChecksConfig, PrContractDraftPolicy, PrContractLinkageMode, PrContractTitleMode, RunChecksConfig, StaticAnalysisChecksConfig, StaticAnalysisExclusion, StaticAnalysisMode, StaticAnalysisToolConfig, StringOrStringArray } from "./checks-config-types.ts";
-import type { AllowedEffect, AuthMode, CapabilityTier, EffortLevel, HarnessId, ProviderId, SecretProvider, WorkType } from "./domain-values.ts";
+import type { AllowedEffect, AuthMode, EffortLevel, HarnessId, ModelLevel, ProviderId, SecretProvider, WorkType } from "./domain-values.ts";
 export type { CodeqlChecksConfig, CodeqlLanguage, PrContractChecksConfig, PrContractDraftPolicy, PrContractLinkageMode, PrContractTitleMode, RunChecksConfig, StaticAnalysisChecksConfig, StaticAnalysisExclusion, StaticAnalysisMode, StaticAnalysisToolConfig, StringOrStringArray, };
 export type PipelineExecutionMode = "parallel" | "sync";
 export type SimplifyTrigger = "pre-review" | "post-merge-count" | "post-merge-interval";
@@ -138,7 +138,7 @@ export interface ConventionsConfig {
 }
 export interface StageProfileConfig {
     readonly workType?: WorkType | undefined;
-    readonly capabilityTier?: CapabilityTier | undefined;
+    readonly capabilityTier?: ModelLevel | undefined;
     readonly workload?: string | undefined;
 }
 export type StageMode = "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";

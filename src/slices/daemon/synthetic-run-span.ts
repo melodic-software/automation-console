@@ -13,8 +13,15 @@ const DEFAULT_HARNESS_ALIASES: ReadonlySet<string> = new Set(["", "none", "unkno
 const NANOS_PER_MS = 1_000_000n;
 
 function resolveSyntheticHarness(raw: string | undefined): HarnessId {
-  const norm = raw?.trim().toLowerCase() ?? "";
-  if (DEFAULT_HARNESS_ALIASES.has(norm) || SECRET_LIKE_PATTERN.test(norm)) return "claude-code";
+  const trimmed = raw?.trim() ?? "";
+  const norm = trimmed.toLowerCase();
+  if (
+    DEFAULT_HARNESS_ALIASES.has(norm) ||
+    SECRET_LIKE_PATTERN.test(trimmed) ||
+    SECRET_LIKE_PATTERN.test(norm)
+  ) {
+    return "claude-code";
+  }
   return norm as HarnessId;
 }
 

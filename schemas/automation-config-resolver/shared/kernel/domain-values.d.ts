@@ -1,10 +1,10 @@
-export declare const HARNESS_IDS: readonly ["claude-code", "codex"];
+export declare const HARNESS_IDS: readonly ["claude-code", "codex", "gemini"];
 export type HarnessId = (typeof HARNESS_IDS)[number];
-export declare const PROVIDER_IDS: readonly ["anthropic", "openai"];
+export declare const PROVIDER_IDS: readonly ["anthropic", "openai", "google"];
 export type ProviderId = (typeof PROVIDER_IDS)[number];
-export declare const CAPABILITY_TIERS: readonly ["frontier", "strong", "balanced", "fast"];
-export type CapabilityTier = (typeof CAPABILITY_TIERS)[number];
-export declare const DEFAULT_CAPABILITY_TIER: Exclude<CapabilityTier, "fast">;
+export declare const MODEL_LEVELS: readonly ["frontier", "strong", "balanced", "fast"];
+export type ModelLevel = (typeof MODEL_LEVELS)[number];
+export declare const DEFAULT_MODEL_LEVEL: Exclude<ModelLevel, "fast">;
 export declare const EFFORT_LEVELS: readonly ["low", "medium", "high", "xhigh", "max"];
 export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 export declare const WORK_TYPES: readonly ["coding", "security", "review", "triage", "exploration", "research", "architecture", "mutation-testing", "simplification", "tidying", "telemetry", "knowledge-work"];
@@ -35,6 +35,12 @@ export declare const COST_SOURCES: readonly ["cli-reported", "catalog-estimated"
 export type CostSource = (typeof COST_SOURCES)[number];
 export declare const COMMAND_LIFECYCLE_STATES: readonly ["queued", "preparing", "running", "validating", "completed", "failed", "handed-off", "cancelled"];
 export type CommandLifecycleState = (typeof COMMAND_LIFECYCLE_STATES)[number];
+export declare const LIFECYCLE_EVENT_STATUSES: readonly ["queued", "preparing", "running", "validating", "completed", "failed", "handed-off", "cancelled", "waiting-human"];
+export type LifecycleEventStatus = (typeof LIFECYCLE_EVENT_STATUSES)[number];
+export declare const AGENT_RUN_STATUSES: readonly ["pass", "fail", "skip", "hold", "error", "cancelled"];
+export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
+export declare const CANONICAL_TRANSCRIPT_KINDS: readonly ["session.start", "turn.assistant", "tool.call", "tool.result", "rate_limit", "error", "log", "session.result"];
+export type CanonicalTranscriptKind = (typeof CANONICAL_TRANSCRIPT_KINDS)[number];
 export type HandoffReason = "credit-stop" | "limit-stop" | "auth";
 export declare const LIFECYCLE_EVENT_TYPES: readonly ["stage.queued", "stage.started", "stage.progressed", "stage.completed", "stage.failed", "human.action_required", "signal.applied", "signal.removed"];
 export type LifecycleEventType = (typeof LIFECYCLE_EVENT_TYPES)[number];
@@ -42,6 +48,8 @@ export declare const AUTONOMY_TIERS: readonly [1, 2, 3];
 export type AutonomyTier = (typeof AUTONOMY_TIERS)[number];
 export declare const CANONICAL_TOOL_PERMISSIONS: readonly ["read", "search", "edit", "write", "shell", "web"];
 export type CanonicalToolPermission = (typeof CANONICAL_TOOL_PERMISSIONS)[number];
+export declare const TOOL_PROFILES: readonly ["readonly-inspect", "workspace-edit"];
+export type ToolProfile = (typeof TOOL_PROFILES)[number];
 export interface ConfigurationSwitchDefinition {
     readonly name: string;
     readonly scope: SwitchScope;

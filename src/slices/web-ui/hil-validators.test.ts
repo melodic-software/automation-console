@@ -161,3 +161,13 @@ test("a pull request function that a later sync adds is classified but not dispa
   assert.equal(isDispatchable("added-later"), false);
   assert.equal(isDispatchable("on-added-later"), false);
 });
+
+test("buildDispatchLifecycleEvent trims whitespace-only work-item-id and falls back to repository", () => {
+  const ev = buildDispatchLifecycleEvent({
+    ...shared,
+    workflow: "w.yml",
+    ref: "main",
+    inputs: { "work-item-id": "   " },
+  });
+  assert.equal(ev.workItemRef?.id, shared.repository);
+});

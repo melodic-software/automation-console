@@ -21,4 +21,4 @@ jobs:
     with:
       mode: check
       options-json: >-
-        {"resolverDir":"schemas/automation-config-resolver","schemasDir":"schemas/v1","layout":"shared","manifest":false}
+        {"resolverDir":"schemas/automation-config-resolver","schemasDir":"schemas/v1","layout":"shared","manifest":true,"slices":["retry-policy","pr-snapshot","telemetry-primitives"]}

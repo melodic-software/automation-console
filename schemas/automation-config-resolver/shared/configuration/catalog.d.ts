@@ -1,10 +1,10 @@
-import type { CapabilityTier, EffortLevel, HarnessId, ProviderId } from "./types.ts";
-export declare const CAPABILITY_TIERS: readonly CapabilityTier[];
-export declare const DEFAULT_CAPABILITY_TIER: CapabilityTier;
-export declare const CAPABILITY_TIER_RANK: Readonly<Record<CapabilityTier, number>>;
+import { DEFAULT_MODEL_LEVEL, MODEL_LEVELS } from "../kernel/index.ts";
+import type { EffortLevel, HarnessId, ModelLevel, ProviderId } from "./types.ts";
+export { DEFAULT_MODEL_LEVEL, MODEL_LEVELS };
+export declare const MODEL_LEVEL_RANK: Readonly<Record<ModelLevel, number>>;
 export declare const EFFORT_ESCALATION: readonly EffortLevel[];
 export declare function higherEffort(escalation: EffortLevel | undefined, effort: EffortLevel | undefined): EffortLevel | undefined;
 export declare const PROVIDER_CREDENTIAL_ENV: Readonly<Record<ProviderId, string>>;
 export declare const HARNESS_PROVIDER_MAP: Readonly<Record<HarnessId, ProviderId>>;
 export declare const HARNESS_SET: ReadonlySet<HarnessId>;
-export declare function resolveTierForAdapter(requestedTier: CapabilityTier, minimumTier?: CapabilityTier): CapabilityTier;
+export declare function resolveModelLevelForAdapter(requestedLevel: ModelLevel, minimumLevel?: ModelLevel): ModelLevel;
