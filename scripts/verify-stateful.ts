@@ -7,6 +7,16 @@ import path from "node:path";
 import process from "node:process";
 
 import { isPlainObject, tryParseJson } from "../src/shared/guards.ts";
+import { HUB_REGISTRY } from "../src/slices/dashboard/index.ts";
+import { HUB_SUB_TABS, parseQuery, rawTarget } from "../src/slices/dashboard/query.ts";
+import { MAX_AD_HOC_PROMPT_LEN } from "../src/slices/web-ui/hil-dispatch-inputs.ts";
+import {
+  checkTerminalNavigation,
+  installDemoFixtures,
+  verifyReviewTabs,
+  waitForSelector,
+} from "./stateful-page.ts";
+import { verifyLiveMonitor } from "./verify-live.ts";
 
 const CI_PLAYWRIGHT_IMAGE =
   process.env.STATEFUL_VERIFY_IMAGE ||
@@ -37,6 +47,7 @@ interface CdpMessage {
 
 interface LayoutMetrics {
   readonly theme: string;
+  readonly hub: string;
   readonly activeTab: string;
   readonly docOverflow: number;
   readonly clippedTables: readonly string[];
@@ -125,7 +136,7 @@ function delegateToContainer(dockerBin: string, evidenceDir: string): number {
   return res.status ?? 1;
 }
 
-async function startDemoServer(): Promise<{
+async function startDemoServer(home: string): Promise<{
   readonly proc: ChildProcess;
   readonly baseUrl: string;
 }> {
@@ -143,11 +154,15 @@ async function startDemoServer(): Promise<{
       "--port",
       "0",
     ],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { HOME: home, AUTOMATION_CONSOLE_TERMINAL_DOCK_ENABLED: "true" },
+    },
   );
   const baseUrl = await new Promise<string>((resolve, reject) => {
     let buffer = "";
     const timer = setTimeout(() => {
+      proc.kill("SIGTERM");
       reject(new Error(`Timed out waiting for demo server startup. Output: ${buffer}`));
     }, 15_000);
     const onData = (chunk: Buffer) => {
@@ -169,6 +184,13 @@ async function startDemoServer(): Promise<{
 }
 
 async function verifyHttpContracts(baseUrl: string, checks: CheckSummary[]): Promise<void> {
+  const live = await verifyLiveMonitor({ url: baseUrl, waitReadyMs: 15_000 });
+  for (const probe of live.checks)
+    checks.push({
+      name: `live ${probe.route}`,
+      ok: probe.ok,
+      detail: probe.errors.join(", ") || `status=${probe.status}`,
+    });
   const homeRes = await fetch(`${baseUrl}/`);
   const homeCc = homeRes.headers.get("cache-control") ?? "";
   const homeCsp = homeRes.headers.get("content-security-policy") ?? "";
@@ -282,7 +304,9 @@ class CdpSession {
     });
     const exc = res.exceptionDetails;
     if (isPlainObject(exc)) {
-      throw new Error(`Page evaluate exception: ${String(exc.text ?? "unknown")}`);
+      throw new Error(
+        `Page evaluate exception: ${String(isPlainObject(exc.exception) ? exc.exception.description : exc.text)}`,
+      );
     }
     const remote = isPlainObject(res.result) ? res.result : {};
     return remote.value as T;
@@ -319,7 +343,12 @@ class CdpSession {
     await sleep(300);
   }
 
+  async waitFor(selector: string): Promise<boolean> {
+    return this.evaluate<boolean>(`waitForSelector(${JSON.stringify(selector)})`);
+  }
+
   async screenshot(outFile: string): Promise<void> {
+    await this.evaluate("document.activeViewTransition?.finished.then(() => true)");
     const res = await this.send("Page.captureScreenshot", { format: "png" });
     const data = typeof res.data === "string" ? res.data : "";
     fs.writeFileSync(outFile, Buffer.from(data, "base64"));
@@ -418,9 +447,6 @@ async function connectPageSession(debugPort: number): Promise<CdpSession> {
   return cdp;
 }
 
-const EXPECTED_OFFLINE_403_RE =
-  /\/api\/(?:terminal-profile|plugin-profiles|harnesses|sessions|entity\/)/u;
-
 function attachRuntimeWatchers(
   cdp: CdpSession,
   errors: {
@@ -447,20 +473,12 @@ function attachRuntimeWatchers(
     if (entry.level !== "error") return;
     const source = String(entry.source ?? "log");
     const text = String(entry.text ?? "");
-    const url = String(entry.url ?? "");
-    if (source === "network" && text.includes("403") && EXPECTED_OFFLINE_403_RE.test(url)) {
-      return;
-    }
     errors.consoleErrors.push(`${source}: ${text}`);
   });
   cdp.on("Network.responseReceived", (params) => {
     const response = isPlainObject(params.response) ? params.response : {};
     const status = typeof response.status === "number" ? response.status : 0;
     const url = typeof response.url === "string" ? response.url : "";
-    if (status === 403 && EXPECTED_OFFLINE_403_RE.test(url)) {
-      errors.expectedOffline403s.push(`${status} ${url}`);
-      return;
-    }
     if (status >= 400) {
       errors.networkErrors.push(`${status} ${url}`);
     }
@@ -475,13 +493,14 @@ async function measureLayout(cdp: CdpSession): Promise<LayoutMetrics> {
       const rect = table.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
       const shell = table.closest(".table-shell") ?? table.parentElement;
-      if (shell && table.scrollWidth > shell.clientWidth + 2) {
+      if (shell && table.scrollWidth > shell.clientWidth) {
         clippedTables.push(\`\${table.className || "table"}:\${table.scrollWidth}>\${shell.clientWidth}\`);
       }
     }
     return {
       theme: document.documentElement.getAttribute("data-theme") ?? "",
-      activeTab: (document.querySelector('.tab-btn[aria-current="page"]')?.textContent ?? "").trim(),
+      hub: document.querySelector('#topics [aria-current="page"]')?.dataset.hub ?? "",
+      activeTab: (document.querySelector('.tab-btn[aria-current="page"]')?.firstChild?.textContent ?? "").trim(),
       docOverflow,
       clippedTables,
     };
@@ -492,56 +511,28 @@ async function checkFocusReview(
   cdp: CdpSession,
   evidenceDir: string,
   checks: CheckSummary[],
+  suffix: string,
 ): Promise<void> {
-  const opened = await cdp.evaluate<boolean>(`(() => {
-    const trigger = document.querySelector("a[href*='open='], [data-pr-href], [data-menu-href]");
-    if (!(trigger instanceof HTMLElement)) return false;
-    trigger.click();
-    return true;
-  })()`);
-  await sleep(450);
-
-  const expandedState = await cdp.evaluate<{
-    readonly sheetVisible: boolean;
-    readonly panelOverflow: number;
-    readonly focusHiddenMain: boolean;
-  }>(`(async () => {
-    const sheet = document.getElementById("item-inspector-sheet");
-    const sheetVisible = Boolean(sheet && !sheet.hidden);
-    const body = document.getElementById("inspector-body");
-    const panelOverflow = body ? Math.max(0, body.scrollWidth - body.clientWidth) : 0;
-    const expandBtn = document.querySelector("[data-toggle-focus-expand]");
-    let focusHiddenMain = false;
-    if (expandBtn instanceof HTMLElement) {
-      expandBtn.click();
-      await new Promise((r) => setTimeout(r, 150));
-      const main = document.getElementById("main");
-      focusHiddenMain = Boolean(main && getComputedStyle(main).display === "none");
-    }
-    return { sheetVisible, panelOverflow, focusHiddenMain };
-  })()`);
-
-  await cdp.screenshot(path.join(evidenceDir, "focus-review-1440.png"));
-
-  const restoredMain = await cdp.evaluate<boolean>(`(async () => {
-    const expandBtn = document.querySelector("[data-toggle-focus-expand]");
-    if (expandBtn instanceof HTMLElement) {
-      expandBtn.click();
-      await new Promise((r) => setTimeout(r, 150));
-    }
+  await cdp.evaluate(`document.querySelector("#main a[href*='open=']")?.click()`);
+  await cdp.waitFor("#entity-live-root [role=tab]");
+  const problems = await cdp.evaluate<string[]>(`(${verifyReviewTabs})()`);
+  await cdp.screenshot(path.join(evidenceDir, `inspector-${suffix}.png`));
+  const expanded = await cdp.evaluate<boolean>(`(() => {
+    document.getElementById("item-inspector-expand")?.click();
     const main = document.getElementById("main");
-    return Boolean(main && getComputedStyle(main).display !== "none");
+    return Boolean(main && getComputedStyle(main).display === "none" &&
+      document.querySelector(".workspace-split.focus-expanded") &&
+      document.getElementById("item-inspector-sheet")?.offsetWidth > 420);
   })()`);
-
+  await cdp.screenshot(path.join(evidenceDir, `focus-review-${suffix}.png`));
+  await cdp.evaluate('document.getElementById("item-inspector-close")?.click()');
+  const restored =
+    (await cdp.waitFor(".workspace-split:not(.focus-expanded) #item-inspector-sheet[hidden]")) &&
+    (await cdp.evaluate<boolean>('Boolean(document.getElementById("main")?.offsetWidth)'));
   checks.push({
-    name: "focus-review-inspector",
-    ok:
-      opened &&
-      expandedState.sheetVisible &&
-      expandedState.panelOverflow === 0 &&
-      expandedState.focusHiddenMain &&
-      restoredMain,
-    detail: `opened=${opened} sheet=${expandedState.sheetVisible} panelOverflow=${expandedState.panelOverflow} focusHidden=${expandedState.focusHiddenMain} restored=${restoredMain}`,
+    name: `focus-review-${suffix}`,
+    ok: problems.length === 0 && expanded && restored,
+    detail: `expanded=${expanded} restored=${restored} ${problems.join(", ")}`,
   });
 }
 
@@ -549,104 +540,107 @@ async function checkAdHocModal(
   cdp: CdpSession,
   evidenceDir: string,
   checks: CheckSummary[],
+  suffix: string,
 ): Promise<void> {
-  await cdp.evaluate<void>(`(() => {
-    const btn = document.getElementById("topbar-run-task-btn");
-    if (btn instanceof HTMLElement) btn.click();
-  })()`);
-  await sleep(450);
-
-  const modalInfo = await cdp.evaluate<{
-    readonly open: boolean;
-    readonly chips: readonly string[];
-    readonly hasPrompt: boolean;
-  }>(`(() => {
+  await cdp.evaluate('document.getElementById("topbar-run-task-btn")?.click()');
+  const open = await cdp.waitFor("dialog#ad-hoc-task-dialog[open]");
+  const modal = await cdp.evaluate<{ chips: string[]; modes: string[]; limit: number }>(`(() => {
     const dlg = document.getElementById("ad-hoc-task-dialog");
-    const open = Boolean(dlg instanceof HTMLDialogElement && dlg.open);
-    const chips = [...document.querySelectorAll("#ad-hoc-task-dialog .cap-chip")].map(
-      (el) => (el.textContent ?? "").trim(),
-    );
-    const hasPrompt = Boolean(document.querySelector("#ad-hoc-task-dialog textarea.ad-hoc-prompt"));
-    return { open, chips, hasPrompt };
+    const chips = [...dlg?.querySelectorAll(".cap-chip") ?? []].map(el => el.textContent.trim());
+    const select = dlg?.querySelector('option[value="readonly"]')?.closest("select");
+    const modes = select && !select.disabled ? [...select.options].filter(o => !o.disabled).map(o => o.value) : [];
+    const limit = dlg?.querySelector("textarea.ad-hoc-prompt:enabled")?.maxLength ?? -1;
+    return { chips, modes, limit };
   })()`);
-
-  await cdp.screenshot(path.join(evidenceDir, "ad-hoc-modal-1440.png"));
-
-  await cdp.evaluate<void>(`(() => {
-    const dlg = document.getElementById("ad-hoc-task-dialog");
-    if (dlg instanceof HTMLDialogElement && dlg.open) dlg.close();
-  })()`);
-  await sleep(150);
-
-  const missingChips = EXPECTED_CAPABILITIES.filter((cap) => !modalInfo.chips.includes(cap));
+  await cdp.screenshot(path.join(evidenceDir, `ad-hoc-modal-${suffix}.png`));
+  await cdp.evaluate(
+    'document.querySelector("#ad-hoc-task-dialog .confirm-actions button")?.click()',
+  );
+  const missing = EXPECTED_CAPABILITIES.filter((cap) => !modal.chips.includes(cap));
   checks.push({
-    name: "ad-hoc-task-modal",
-    ok: modalInfo.open && modalInfo.hasPrompt && missingChips.length === 0,
-    detail: `open=${modalInfo.open} chips=${modalInfo.chips.length} missing=${missingChips.join(",")}`,
+    name: `ad-hoc-modal-${suffix}`,
+    ok:
+      open &&
+      missing.length === 0 &&
+      modal.modes.includes("readonly") &&
+      modal.modes.includes("draft-pr") &&
+      modal.limit === MAX_AD_HOC_PROMPT_LEN,
+    detail: `open=${open} missing=${missing.join(",")} modes=${modal.modes.join(",")} limit=${modal.limit}`,
   });
 }
 
-async function walkDesktopViews(
+async function walkViews(
   cdp: CdpSession,
   baseUrl: string,
   evidenceDir: string,
   checks: CheckSummary[],
+  [width, height]: readonly [number, number],
 ): Promise<void> {
-  await cdp.setViewport(1440, 900);
-  await cdp.navigate(`${baseUrl}/?theme=dark`);
-  const inboxDark = await measureLayout(cdp);
-  await cdp.screenshot(path.join(evidenceDir, "inbox-dark-1440.png"));
-  checks.push({
-    name: "desktop-inbox-dark",
-    ok: inboxDark.theme === "dark" && inboxDark.docOverflow === 0,
-    detail: `theme=${inboxDark.theme} overflow=${inboxDark.docOverflow}`,
-  });
-
-  await checkFocusReview(cdp, evidenceDir, checks);
-  await checkAdHocModal(cdp, evidenceDir, checks);
-
-  await cdp.navigate(`${baseUrl}/?theme=light`);
-  const inboxLight = await measureLayout(cdp);
-  await cdp.screenshot(path.join(evidenceDir, "inbox-light-1440.png"));
-  checks.push({
-    name: "desktop-inbox-light",
-    ok: inboxLight.theme === "light" && inboxLight.docOverflow === 0,
-    detail: `theme=${inboxLight.theme} overflow=${inboxLight.docOverflow}`,
-  });
-
-  for (const [label, query, shot, expectedTab] of [
-    ["desktop-sessions", "/?view=sessions&theme=dark", "sessions-1440.png", ""],
-    ["desktop-runs", "/?view=runs&theme=dark", "runs-1440.png", ""],
-    [
-      "desktop-system-incidents",
-      "/?view=system&tab=incidents&theme=dark",
-      "system-1440.png",
-      "Incidents",
-    ],
-    ["desktop-system-matrix", "/?view=system&tab=matrix&theme=dark", "", "Fleet & Levers"],
-    ["desktop-system-workflows", "/?view=system&tab=workflows&theme=dark", "", "Spend & Waste"],
-    ["desktop-system-targets", "/?view=system&tab=targets&theme=dark", "", "Delivery & Traces"],
-    [
-      "desktop-system-worktrees",
-      "/?view=system&tab=worktrees&theme=dark",
-      "",
-      "Worktrees & Diagnostics",
-    ],
-  ] as const) {
-    await cdp.navigate(`${baseUrl}${query}`);
-    const metrics = await measureLayout(cdp);
-    if (shot) await cdp.screenshot(path.join(evidenceDir, shot));
-    const tabOk = !expectedTab || metrics.activeTab.startsWith(expectedTab);
-    checks.push({
-      name: label,
-      ok: metrics.docOverflow === 0 && tabOk,
-      detail: expectedTab
-        ? `tab=${metrics.activeTab} overflow=${metrics.docOverflow}`
-        : `overflow=${metrics.docOverflow}`,
-    });
+  await cdp.setViewport(width, height);
+  for (const theme of ["dark", "light"] as const) {
+    const suffix = `${theme}-${width}`;
+    const query = parseQuery(new URLSearchParams({ theme }));
+    for (const { id } of HUB_REGISTRY) {
+      const tabs = id === "system" ? HUB_SUB_TABS.system : [undefined];
+      for (const tab of tabs) await checkRoute(id, tab);
+      await checkInteractions(id);
+    }
+    async function checkInteractions(id: typeof query.hub) {
+      if (id === "needs-you") {
+        await checkFocusReview(cdp, evidenceDir, checks, suffix);
+        await checkAdHocModal(cdp, evidenceDir, checks, suffix);
+      }
+      if (id === "sessions") {
+        await cdp.waitFor(".ac-term-stage .xterm");
+        const problem = await cdp.evaluate<string>(`(${checkTerminalNavigation})()`);
+        checks.push({
+          name: `terminal-persistence-${suffix}`,
+          ok: problem === "",
+          detail: problem || "same pane after Inbox, Runs and System",
+        });
+      }
+    }
+    async function checkRoute(id: typeof query.hub, tab?: { id: string; label: string }) {
+      const name = `${tab ? `system-${tab.id}` : id === "needs-you" ? "inbox" : id}-${suffix}`;
+      await cdp.navigate(baseUrl + rawTarget(query, id, tab ? { tab: tab.id } : {}));
+      const metrics = await measureLayout(cdp);
+      const checkTables = width === 1024 && (id === "needs-you" || tab?.id === "incidents");
+      checks.push({
+        name,
+        ok:
+          metrics.theme === theme &&
+          metrics.hub === id &&
+          metrics.docOverflow === 0 &&
+          (!tab || metrics.activeTab === tab.label) &&
+          (!checkTables || !metrics.clippedTables.length),
+        detail: `theme=${metrics.theme} hub=${metrics.hub} tab=${metrics.activeTab} overflow=${metrics.docOverflow} clipped=${metrics.clippedTables.join(";")}`,
+      });
+      await cdp.screenshot(path.join(evidenceDir, `${name}.png`));
+    }
   }
+}
 
+async function checkAccessibility(cdp: CdpSession, baseUrl: string, checks: CheckSummary[]) {
   await cdp.navigate(`${baseUrl}/?view=system&tab=traces&theme=dark`);
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp.send("Input.dispatchKeyEvent", { type, key: "k", code: "KeyK", modifiers: 2 });
+  }
+  const search = async (text: string, expected: string) => {
+    await cdp.evaluate('document.getElementById("cmdk-input")?.select()');
+    await cdp.send("Input.insertText", { text });
+    return cdp.evaluate<boolean>(`(async () => {
+      const results = document.getElementById("cmdk-results");
+      const deadline = performance.now() + 3000;
+      while (performance.now() < deadline) {
+        if (results?.textContent.includes(${JSON.stringify(expected)})) return true;
+        await new Promise(requestAnimationFrame);
+      }
+      return false;
+    })()`);
+  };
+  const traces = await search("otel", "Correlated traces");
+  const config = await search("configuration", "Configuration");
+  await cdp.evaluate('document.getElementById("cmdk-close")?.click()');
   const m2Check = await cdp.evaluate<{
     readonly tracesTopOk: boolean;
     readonly tracesPillOk: boolean;
@@ -659,26 +653,6 @@ async function walkDesktopViews(
     const topTab = (document.querySelector('.tab-btn[aria-current="page"]')?.textContent ?? "").trim();
     const deliveryNav = document.querySelector('nav[aria-label="Delivery views"]');
     const activePill = (deliveryNav?.querySelector('.facet-btn[aria-current="true"]')?.textContent ?? "").trim();
-    const cmdBtn = document.getElementById("cmdk-trigger");
-    let cmdkMatchesTraces = false;
-    let cmdkMatchesConfig = false;
-    if (cmdBtn instanceof HTMLElement) {
-      cmdBtn.click();
-      await new Promise((r) => setTimeout(r, 120));
-      const inp = document.getElementById("cmdk-input");
-      if (inp instanceof HTMLInputElement) {
-        inp.value = "otel";
-        inp.dispatchEvent(new Event("input", { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 140));
-        cmdkMatchesTraces = (document.getElementById("cmdk-results")?.textContent ?? "").includes("Correlated traces");
-        inp.value = "configuration";
-        inp.dispatchEvent(new Event("input", { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 140));
-        cmdkMatchesConfig = (document.getElementById("cmdk-results")?.textContent ?? "").includes("Configuration");
-      }
-      document.getElementById("cmdk-close")?.click();
-      await new Promise((r) => setTimeout(r, 80));
-    }
     const shortcutsText = document.getElementById("shortcuts-dialog")?.textContent ?? "";
     const shortcutsHasDeepChords = shortcutsText.includes("Fleet & Levers") && shortcutsText.includes("Collection health");
     const cls = Number(window.__acClsTotal ?? 0);
@@ -686,8 +660,8 @@ async function walkDesktopViews(
     return {
       tracesTopOk: topTab === "Delivery & Traces",
       tracesPillOk: activePill === "Correlated traces",
-      cmdkMatchesTraces,
-      cmdkMatchesConfig,
+      cmdkMatchesTraces: ${traces},
+      cmdkMatchesConfig: ${config},
       shortcutsHasDeepChords,
       cls,
       cspCount,
@@ -717,29 +691,6 @@ async function walkDesktopViews(
     ok: forcedMetrics.docOverflow === 0,
     detail: `overflow=${forcedMetrics.docOverflow}`,
   });
-}
-
-async function walkNarrowViews(
-  cdp: CdpSession,
-  baseUrl: string,
-  evidenceDir: string,
-  checks: CheckSummary[],
-): Promise<void> {
-  await cdp.setViewport(1024, 768);
-  for (const [label, query, shot] of [
-    ["narrow-inbox-dark", "/?theme=dark", "inbox-dark-1024.png"],
-    ["narrow-inbox-light", "/?theme=light", "inbox-light-1024.png"],
-    ["narrow-system-dark", "/?view=system&theme=dark", "system-1024.png"],
-  ] as const) {
-    await cdp.navigate(`${baseUrl}${query}`);
-    const metrics = await measureLayout(cdp);
-    await cdp.screenshot(path.join(evidenceDir, shot));
-    checks.push({
-      name: label,
-      ok: metrics.docOverflow === 0 && metrics.clippedTables.length === 0,
-      detail: `overflow=${metrics.docOverflow} clipped=${metrics.clippedTables.join(";")}`,
-    });
-  }
 }
 
 function encodeWalkthroughMp4(framesDir: string, frameCount: number, evidenceDir: string): boolean {
@@ -807,8 +758,14 @@ async function runBrowserMatrix(
   try {
     cdp = await connectPageSession(debugPort);
     attachRuntimeWatchers(cdp, runtimeErrors);
+    await cdp.send("Runtime.addBinding", { name: "reportCsp" });
+    cdp.on("Runtime.bindingCalled", ({ name, payload }) => {
+      if (name === "reportCsp") runtimeErrors.consoleErrors.push(`CSP: ${String(payload)}`);
+    });
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: `(() => {
+      source: `${waitForSelector}
+      (${installDemoFixtures})();
+      (() => {
         window.__acClsTotal = 0;
         window.__acCspViolations = [];
         try {
@@ -819,6 +776,7 @@ async function runBrowserMatrix(
           }).observe({ type: "layout-shift", buffered: true });
         } catch {}
         window.addEventListener("securitypolicyviolation", (ev) => {
+          window.reportCsp(ev.violatedDirective);
           window.__acCspViolations.push(String(ev.violatedDirective || "csp"));
         });
       })();`,
@@ -841,11 +799,12 @@ async function runBrowserMatrix(
       maxWidth: 1280,
       maxHeight: 800,
     });
-    await walkDesktopViews(cdp, baseUrl, evidenceDir, checks);
+    await walkViews(cdp, baseUrl, evidenceDir, checks, [1440, 900]);
+    await checkAccessibility(cdp, baseUrl, checks);
     await cdp.send("Page.stopScreencast").catch(() => {});
     const videoEncoded = encodeWalkthroughMp4(framesDir, frameCount, evidenceDir);
 
-    await walkNarrowViews(cdp, baseUrl, evidenceDir, checks);
+    await walkViews(cdp, baseUrl, evidenceDir, checks, [1024, 768]);
     return { runtimeErrors, videoEncoded };
   } finally {
     cdp?.close();
@@ -922,8 +881,12 @@ async function main(): Promise<void> {
   }
 
   const checks: CheckSummary[] = [];
-  const { proc: serverProc, baseUrl } = await startDemoServer();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ac-demo-home-"));
+  let serverProc: ChildProcess | undefined;
   try {
+    const server = await startDemoServer(home);
+    serverProc = server.proc;
+    const baseUrl = server.baseUrl;
     await verifyHttpContracts(baseUrl, checks);
     const { runtimeErrors, videoEncoded } = await runBrowserMatrix(
       baseUrl,
@@ -949,7 +912,8 @@ async function main(): Promise<void> {
       process.exitCode = 1;
     }
   } finally {
-    serverProc.kill("SIGTERM");
+    serverProc?.kill("SIGTERM");
+    fs.rmSync(home, { recursive: true, force: true });
   }
 }
 
