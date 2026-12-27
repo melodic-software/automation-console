@@ -3,8 +3,23 @@ import { asObj } from "../../shared/telemetry-usage.ts";
 
 const MAX_CONTEXT_REPOS = 5;
 const MAX_PREFETCH_URLS = 10;
+export const MAX_PREFETCH_URLS_LEN = 4096;
+const MAX_EXCLUDE_PATHS = 50;
+const MAX_EXCLUDE_PATTERN_CHARS = 200;
+const MAX_EXCLUDE_PATHS_LEN = 2048;
 const MAX_SERIALIZED_INPUT_LEN = 1000;
 const CONTEXT_REPO_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/u;
+const SAFE_BRANCH_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
+const DISALLOWED_BIDI_RE = /[\u202a-\u202e\u2066-\u2069\u200e\u200f]/u;
+
+function hasDisallowedControlOrBidi(raw: string): boolean {
+  if (DISALLOWED_BIDI_RE.test(raw)) return true;
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 const VALID_VISIBILITIES = new Set(["public", "internal", "private"]);
 
@@ -114,7 +129,7 @@ export function parseAndValidateContextRepos(
 function validateSingleHttpsUrl(
   raw: string,
 ): { readonly ok: true; readonly url: string } | { readonly ok: false; readonly error: string } {
-  if (/[\0\r\n\s,]/u.test(raw)) {
+  if (hasDisallowedControlOrBidi(raw) || /[\s,]/u.test(raw)) {
     return { ok: false, error: `Prefetch URL "${raw}" contains disallowed whitespace or commas` };
   }
   let parsed: URL;
@@ -132,12 +147,75 @@ function validateSingleHttpsUrl(
   return { ok: true, url: parsed.toString() };
 }
 
+export function isValidAdHocBaseBranch(value: unknown): value is string {
+  if (typeof value !== "string" || !SAFE_BRANCH_TOKEN_RE.test(value)) return false;
+  if (value.startsWith("refs/")) return false;
+  if (value.includes("..") || value.includes("//")) return false;
+  if (value.endsWith("/") || value.endsWith(".") || value.endsWith(".lock")) return false;
+  return !value.split("/").some((segment) => segment === "" || segment.startsWith("."));
+}
+
+function validateSingleExcludePattern(
+  raw: string,
+): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+  if (hasDisallowedControlOrBidi(raw)) {
+    return { ok: false, error: 'Input "exclude_paths" contains disallowed control characters' };
+  }
+  const cleaned = raw.trim().replace(/^\.\//u, "");
+  if (cleaned === "") return { ok: true, value: "" };
+  if (cleaned.length > MAX_EXCLUDE_PATTERN_CHARS) {
+    return {
+      ok: false,
+      error: `exclude_paths entry exceeds ${MAX_EXCLUDE_PATTERN_CHARS} characters`,
+    };
+  }
+  const unsafe =
+    cleaned.startsWith("/") ||
+    cleaned.startsWith("!") ||
+    cleaned.startsWith("-") ||
+    cleaned.includes("\\") ||
+    /[{}[\]]/u.test(cleaned) ||
+    cleaned.split("/").some((segment) => segment === "..");
+  if (unsafe) {
+    return { ok: false, error: `exclude_paths entry must be a safe relative glob ("${cleaned}")` };
+  }
+  return { ok: true, value: cleaned };
+}
+
+export function parseAndValidateExcludePaths(
+  raw: unknown,
+):
+  | { readonly ok: true; readonly paths: readonly string[] }
+  | { readonly ok: false; readonly error: string } {
+  const list = normalizeListInput(raw, /[\r\n,]+/u, "excludePaths");
+  if (!list.ok) return list;
+  const seen = new Set<string>();
+  const paths: string[] = [];
+  for (const item of list.items) {
+    const check = validateSingleExcludePattern(item);
+    if (!check.ok) return check;
+    if (check.value === "" || seen.has(check.value)) continue;
+    seen.add(check.value);
+    paths.push(check.value);
+    if (paths.length > MAX_EXCLUDE_PATHS) {
+      return { ok: false, error: `exclude_paths exceeds maximum of ${MAX_EXCLUDE_PATHS} patterns` };
+    }
+  }
+  if (paths.join("\n").length > MAX_EXCLUDE_PATHS_LEN) {
+    return {
+      ok: false,
+      error: `exclude_paths exceeds maximum length (${MAX_EXCLUDE_PATHS_LEN} chars)`,
+    };
+  }
+  return { ok: true, paths: Object.freeze(paths) };
+}
+
 export function parseAndValidatePrefetchUrls(
   raw: unknown,
 ):
   | { readonly ok: true; readonly urls: readonly string[] }
   | { readonly ok: false; readonly error: string } {
-  const list = normalizeListInput(raw, /[\r\n]+/u, "prefetchUrls");
+  const list = normalizeListInput(raw, /[\r\n,]+/u, "prefetchUrls");
   if (!list.ok) return list;
   const seen = new Set<string>();
   const urls: string[] = [];
@@ -151,8 +229,11 @@ export function parseAndValidatePrefetchUrls(
       return { ok: false, error: `prefetchUrls exceeds maximum of ${MAX_PREFETCH_URLS}` };
     }
   }
-  if (urls.join(",").length > MAX_SERIALIZED_INPUT_LEN) {
-    return { ok: false, error: "prefetchUrls exceeds maximum dispatch input length" };
+  if (urls.join("\n").length > MAX_PREFETCH_URLS_LEN) {
+    return {
+      ok: false,
+      error: `prefetchUrls exceeds maximum dispatch input length (${MAX_PREFETCH_URLS_LEN} chars)`,
+    };
   }
   return { ok: true, urls: Object.freeze(urls) };
 }
@@ -242,7 +323,7 @@ export async function resolveAdHocContextInputs(params: {
     }
   }
   if (urlCheck.urls.length > 0) {
-    extraInputs.prefetch_urls = urlCheck.urls.join(",");
+    extraInputs.prefetch_urls = urlCheck.urls.join("\n");
   }
   return {
     ok: true,

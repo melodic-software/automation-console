@@ -4,7 +4,11 @@ import { formatHilRepoAllowlistHint } from "../../shared/hil-hints.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import { resolveAdHocContextInputs } from "./ad-hoc-context-resolve.ts";
 import { buildRepoMetaResolver, handleAdHocDispatchPost } from "./ad-hoc-dispatch-route.ts";
-import { checkFailoverInputPolicy, validateDispatchInputs } from "./hil-dispatch-inputs.ts";
+import {
+  checkFailoverInputPolicy,
+  enforceAdHocExternalContextHold,
+  validateDispatchInputs,
+} from "./hil-dispatch-inputs.ts";
 import {
   type HilHandlerContext,
   handleSetFieldSignal,
@@ -197,13 +201,14 @@ export async function handleHilDispatchPost(
     inputsCheck.inputs,
   );
   if (!verifiedInputs) return;
+  const finalInputs = enforceAdHocExternalContextHold(workflow, verifiedInputs);
 
   const dispatchRes = await runHilMutationResult(ctx, "workflow dispatch", () =>
     resolveHilMutationClient(ctx.hil).dispatchWorkflow({
       repository,
       workflow,
       ref,
-      inputs: verifiedInputs,
+      inputs: finalInputs,
     }),
   );
   if (!dispatchRes.ok) return;
@@ -217,7 +222,7 @@ export async function handleHilDispatchPost(
     repository,
     workflow,
     ref,
-    inputs: verifiedInputs,
+    inputs: finalInputs,
     nowIso: hilNowIso(ctx.hil),
     webBaseUrl: ctx.hil?.webBaseUrl,
     ...runFields,

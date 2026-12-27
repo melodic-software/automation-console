@@ -60,6 +60,7 @@ const EXTRA_CLIENT_JS_MODULES: ReadonlySet<string> = new Set([
   "entity-inspector.js",
   "entity-issue-modals.js",
   "ad-hoc-modal.js",
+  "ad-hoc-modal-sections.js",
   "run-tracker.js",
   "delegation-tree.js",
   "prototype-preview.js",

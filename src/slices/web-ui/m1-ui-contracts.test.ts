@@ -130,6 +130,7 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
     "entity-sections.js",
     "entity-inspector.js",
     "ad-hoc-modal.js",
+    "ad-hoc-modal-sections.js",
     "run-tracker.js",
     "delegation-tree.js",
     "prototype-preview.js",
@@ -192,7 +193,16 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
   assert.match(modal.body, /perf-hill-climb/u);
   assert.match(modal.body, /ad-hoc-agent\.yml/u);
   assert.match(modal.body, /\/api\/ad-hoc\/dispatch/u);
-  assert.match(modal.body, /Context & Prefetch \(optional\)/u);
+  assert.match(modal.body, /Pull request \(ready for review\)/u);
+
+  const modalSections = router.resolveAsset("/app/ad-hoc-modal-sections.js");
+  assert.ok(modalSections);
+  assert.match(modalSections.body, /Context & Prefetch \(optional\)/u);
+  assert.match(modalSections.body, /Advanced options/u);
+  assert.match(modalSections.body, /aria-expanded/u);
+  assert.match(modalSections.body, /Hold for human review \(needs-human\)/u);
+  assert.match(modalSections.body, /MAX_PROMPT_CHARS = 4000/u);
+  assert.match(modalSections.body, /MAX_PREFETCH_URLS_LEN = 4096/u);
 
   const css = buildMonitorStylesheet();
   assert.match(css, /\.review-tabpanel[\s\S]*min-width:\s*0;\s*max-width:\s*100%;/u);

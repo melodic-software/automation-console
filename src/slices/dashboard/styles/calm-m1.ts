@@ -138,6 +138,17 @@ export const CALM_M1_CSS = `@layer components {
   .ad-hoc-modal { max-inline-size: 38rem; inline-size: min(38rem, 94vw); }
   .ad-hoc-modal .confirm-body { max-block-size: 78dvh; overflow-y: auto; overscroll-behavior: contain; }
   .ad-hoc-prefetch { inline-size: 100%; min-block-size: 4rem; font-family: var(--font-mono); font-size: var(--text-xs); resize: vertical; }
+  .ad-hoc-disclosure { border: var(--border-w) solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+  .ad-hoc-disclosure-btn {
+    inline-size: 100%; justify-content: space-between; padding: var(--space-2) var(--space-3);
+    border: 0; border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: var(--fw-medium);
+  }
+  .ad-hoc-advanced-panel {
+    padding: 0 var(--space-3) var(--space-3); border-block-start: var(--border-w) solid var(--border);
+    padding-block-start: var(--space-2);
+  }
+  .ad-hoc-advanced-panel[hidden] { display: none; }
+  .ad-hoc-checkbox-row { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; font-size: var(--text-xs); }
   .cap-chip-grid { display: flex; flex-wrap: wrap; gap: var(--space-1); }
   .cap-chip {
     padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); border: var(--border-w) solid var(--edge);

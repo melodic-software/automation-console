@@ -352,7 +352,7 @@ test("M1 dispatch sends return_run_details=true on transport and gh clients and 
       "Line 1\nLine 2safe",
     );
 
-    const cjkPrompt = "漢".repeat(6000);
+    const cjkPrompt = "漢".repeat(3500);
     const cjkRes = await fetch(`${server.url}/api/hil/dispatch`, {
       method: "POST",
       headers,
@@ -385,7 +385,7 @@ test("M1 dispatch sends return_run_details=true on transport and gh clients and 
         repository: "acme/web",
         workflow: "ad-hoc-agent.yml",
         ref: "main",
-        inputs: { task_instructions: "a".repeat(8001) },
+        inputs: { task_instructions: "a".repeat(4001) },
       }),
     });
     assert.equal(tooLong.status, 400);
