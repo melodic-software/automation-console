@@ -388,4 +388,38 @@ test("createCollectionControl preserves reconciliation full-refresh intent and s
   await new Promise((r) => setTimeout(r, 20));
   control.stop();
   assert.equal(runs, 2, "explicit wake during in-flight cycle must run one follow-up cycle");
+
+  let asyncStartDone: (() => void) | null = null;
+  let asyncStopCalls = 0;
+  let daemonFetches = 0;
+  const slowStartDaemon = createMonitorDaemon({
+    repos: [{ owner: "acme", repo: "app" }],
+    pollIntervalMs: 1000,
+    eventSource: {
+      name: "slow-start",
+      start: () =>
+        new Promise<void>((resolve) => {
+          asyncStartDone = resolve;
+        }),
+      stop: () => {
+        asyncStopCalls += 1;
+      },
+      isActive: () => false,
+    },
+    enableLiveTelemetry: false,
+    enableWorktreeAudit: false,
+    cacheFilePath: null,
+    settingsFilePath: null,
+    etagCacheFilePath: null,
+    fetchRepo: async (target, observedAt) => {
+      daemonFetches += 1;
+      return { owner: target.owner, repo: target.repo, observedAt, prs: [] };
+    },
+  });
+  const starting = slowStartDaemon.start();
+  slowStartDaemon.stop();
+  (asyncStartDone as (() => void) | null)?.();
+  await starting;
+  assert.equal(daemonFetches, 0, "stop() during async eventSource.start() must cancel startup");
+  assert.ok(asyncStopCalls >= 1);
 });

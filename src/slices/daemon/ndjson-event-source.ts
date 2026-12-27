@@ -268,13 +268,19 @@ export function attachDaemonEventSource(params: {
     started = true;
     await source.start({
       onEvent: (event) => coordinator.push(event),
-      onActiveChange: (active) => params.onActiveChange(active),
+      onActiveChange: (active) => {
+        if (started) params.onActiveChange(active);
+      },
       onError: (err) => {
         const raw = err instanceof Error ? err.message : String(err);
         const clean = scrubToken(raw, params.token).slice(0, 240);
         params.log?.(`automation-console: event-source error=${JSON.stringify(clean)}`);
       },
     });
+    if (!started) {
+      stop();
+      return;
+    }
     params.onActiveChange(source.isActive());
   };
 

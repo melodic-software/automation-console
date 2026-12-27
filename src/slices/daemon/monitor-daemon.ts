@@ -338,11 +338,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     });
   }
 
-  const triggerEvent = (reason = "external-event"): void => void events.emit("wake", reason);
-  const triggerRepoRefresh = (repository: string, reason = "hil-mutation"): void => {
-    tierScheduler.enqueueRepoRefresh(repository);
-    events.emit("wake", reason);
-  };
   const eventBridge = attachDaemonEventSource({
     ...options,
     token: resolved.token,
@@ -351,20 +346,19 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     getTargets: () => lastTargets,
     events,
   });
+  let stopped = false;
   async function start(): Promise<MonitorDaemonState> {
+    stopped = false;
     events.on("wake", control.wake);
     await eventBridge.start();
+    if (stopped) return getState();
     await control.start();
-    if (control.isStarted() && options.telemetryFile)
+    if (!stopped && control.isStarted() && options.telemetryFile)
       watcher = watchTelemetryFile(options.telemetryFile, control.wake);
     return getState();
   }
-  const updateSettings = (change: CollectionSettingsUpdate): MonitorDaemonState => {
-    control.update(change);
-    revision += 1;
-    return getState();
-  };
   const stop = (): void => {
+    stopped = true;
     eventBridge.stop();
     control.stop();
     watcher?.close();
@@ -376,10 +370,17 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     events,
     transport,
     runCycle,
-    triggerEvent,
-    triggerRepoRefresh,
+    triggerEvent: (reason = "external-event"): void => void events.emit("wake", reason),
+    triggerRepoRefresh: (repository: string, reason = "hil-mutation"): void => {
+      tierScheduler.enqueueRepoRefresh(repository);
+      events.emit("wake", reason);
+    },
     pushEvent: eventBridge.pushEvent,
-    updateSettings,
+    updateSettings: (change: CollectionSettingsUpdate): MonitorDaemonState => {
+      control.update(change);
+      revision += 1;
+      return getState();
+    },
     recordError,
     start,
     stop,
