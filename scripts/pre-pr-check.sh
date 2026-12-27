@@ -28,9 +28,14 @@ node --test --test-concurrency="$concurrency" \
 
 if [[ -x "$ROOT/node_modules/.bin/biome" ]] || command -v biome >/dev/null 2>&1; then
   node --test --test-concurrency="$concurrency" test/architecture.test.ts test/check-diff.test.ts
+else
+  node --test --test-concurrency="$concurrency" --test-skip-pattern='^Rule 9:' test/architecture.test.ts
+  echo "SKIP: Biome-backed checks (Rule 9 in test/architecture.test.ts, test/check-diff.test.ts) skipped because biome is not installed. Fix: run 'npm ci --ignore-scripts'." >&2
 fi
 
 if [[ -x "$ROOT/node_modules/.bin/tsc" ]]; then
   npm run typecheck
   node scripts/check-diff.ts
+else
+  echo "SKIP: npm run typecheck and node scripts/check-diff.ts skipped because node_modules/.bin/tsc is not installed. Fix: run 'npm ci --ignore-scripts'." >&2
 fi
