@@ -254,7 +254,7 @@ export function bridgeDaemonEventsToSse(
           ...(ev.source ? { source: ev.source } : {}),
         },
       },
-      { eventName: "event-source.received", persist: false },
+      { eventName: "stage.progressed", persist: false },
     );
   };
 

@@ -118,7 +118,7 @@ test("POST /api/events/trigger enforces loopback CSRF/Origin, JSON content-type,
         },
         deepLinks: [],
       },
-      { eventName: "event-source.received", persist: false },
+      { eventName: "stage.progressed", persist: false },
     );
     const runsRes = await fetch(`${server.url}/api/runs`);
     assert.equal(runsRes.status, 200);
