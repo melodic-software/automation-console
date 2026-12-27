@@ -154,16 +154,17 @@ function parseMarkerAttrs(
   const validated = attrs.url ? validateAllowlistedPreviewUrl(attrs.url) : null;
   if (!SAFE_PROVIDER_RE.test(provider) || !SAFE_SHA_RE.test(sha) || !validated) return null;
   const lifecycle = parseLifecycle(attrs.lifecycle);
-  const visibility =
-    parseVisibility(attrs.visibility) ?? inferPreviewVisibility(validated.url, validated.mode);
-  const label = parseMarkerLabel(attrs.label);
   const trusted = isTrustedPreviewAuthor(meta);
+  const visibility = trusted
+    ? (parseVisibility(attrs.visibility) ?? inferPreviewVisibility(validated.url, validated.mode))
+    : undefined;
+  const label = trusted ? parseMarkerLabel(attrs.label) : undefined;
   return Object.freeze({
     provider,
     url: validated.url,
     sha,
     mode: validated.mode,
-    visibility,
+    ...(visibility ? { visibility } : {}),
     ...(label ? { label } : {}),
     ...(lifecycle ? { lifecycle } : {}),
     ...(meta?.author ? { author: meta.author } : {}),

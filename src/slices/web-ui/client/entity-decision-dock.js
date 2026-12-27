@@ -8,8 +8,9 @@ const UNDO_WINDOW_MS = 5000;
  * @param {any} entity
  * @param {string} csrf
  * @param {(msg: string, tone: string, opts?: any) => void} notify
+ * @param {readonly string[]} [allowedRepositories]
  */
-export function renderDecisionDock(dock, entity, csrf, notify) {
+export function renderDecisionDock(dock, entity, csrf, notify, allowedRepositories) {
   const cp = entity?.handoffCheckpoint;
   const hasHumanGate =
     Boolean(cp) ||
@@ -17,13 +18,16 @@ export function renderDecisionDock(dock, entity, csrf, notify) {
     (Array.isArray(entity?.labels) &&
       entity.labels.some((/** @type {any} */ l) => l?.role === "human-gate"));
   const hilEnabled = document.body.dataset.hilEnabled === "true";
-  if (!hasHumanGate || !hilEnabled || !entity?.repository || !entity?.number) {
+  const repo = String(entity?.repository || "");
+  const repoAllowed =
+    !Array.isArray(allowedRepositories) ||
+    allowedRepositories.some((r) => String(r).toLowerCase() === repo.toLowerCase());
+  if (!hasHumanGate || !hilEnabled || !repoAllowed || !repo || !entity?.number) {
     dock.hidden = true;
     dock.replaceChildren();
     return;
   }
   const targetKind = entity.kind === "issue" ? "issue" : "pull_request";
-  const repo = String(entity.repository);
   const num = Number(entity.number);
   const checkpointId = typeof cp?.checkpointId === "string" ? cp.checkpointId : undefined;
 

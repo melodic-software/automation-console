@@ -315,9 +315,17 @@ export async function executeJobRerun(
   );
 }
 
-/** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
-export async function executeAsyncResumeComment(
-  params: AsyncResumeRequest & {
+/** A plain non-decision comment to post on an issue or pull request. */
+export interface PlainCommentRequest {
+  readonly repository: string;
+  readonly targetKind: "issue" | "pull_request";
+  readonly targetNumber: number;
+  readonly commentBody: string;
+}
+
+/** Post a plain non-decision comment via client adapter or `gh issue/pr comment`. */
+export async function executePlainComment(
+  params: PlainCommentRequest & {
     readonly execImpl: HilExecFileImpl;
   },
 ): Promise<void> {
@@ -335,4 +343,13 @@ export async function executeAsyncResumeComment(
     "gh comment",
     true,
   );
+}
+
+/** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
+export async function executeAsyncResumeComment(
+  params: AsyncResumeRequest & {
+    readonly execImpl: HilExecFileImpl;
+  },
+): Promise<void> {
+  await executePlainComment(params);
 }

@@ -34,10 +34,12 @@ import {
   executeAsyncResumeComment,
   executeCreateGitHubIssue,
   executeJobRerun,
+  executePlainComment,
   fetchGitHubIssuesListViaGh,
   type GitHubIssueListItem,
   type JobRerunRequest,
   normalizeEntityActivity,
+  type PlainCommentRequest,
 } from "./hil-issue-actions.ts";
 
 const GH_ENTITY_TIMEOUT_MS = 15_000;
@@ -98,6 +100,7 @@ export interface HilEntityClient {
   }) => Promise<CreatedGitHubIssue>;
   readonly fetchJobDetails?: (repository: string, jobId: number) => Promise<GitHubJobDetails>;
   readonly rerunJob?: (params: JobRerunRequest) => Promise<void>;
+  readonly postComment?: (params: PlainCommentRequest) => Promise<void>;
   readonly postAsyncResume?: (params: AsyncResumeRequest) => Promise<void>;
 }
 
@@ -367,30 +370,21 @@ export function resolveEntityClient(
 ): ResolvedEntityClient {
   return {
     fetchPrEntity: (repo, num) =>
-      injected?.fetchPrEntity
-        ? injected.fetchPrEntity(repo, num)
-        : fetchGitHubEntityViaGh("pull_request", repo, num, execImpl),
+      injected?.fetchPrEntity?.(repo, num) ??
+      fetchGitHubEntityViaGh("pull_request", repo, num, execImpl),
     fetchIssueEntity: (repo, num) =>
-      injected?.fetchIssueEntity
-        ? injected.fetchIssueEntity(repo, num)
-        : fetchGitHubEntityViaGh("issue", repo, num, execImpl),
+      injected?.fetchIssueEntity?.(repo, num) ??
+      fetchGitHubEntityViaGh("issue", repo, num, execImpl),
     fetchIssuesList: (repo, state) =>
-      injected?.fetchIssuesList
-        ? injected.fetchIssuesList(repo, state)
-        : fetchGitHubIssuesListViaGh(repo, state, execImpl),
+      injected?.fetchIssuesList?.(repo, state) ?? fetchGitHubIssuesListViaGh(repo, state, execImpl),
     createIssue: (params) =>
-      injected?.createIssue
-        ? injected.createIssue(params)
-        : executeCreateGitHubIssue({ ...params, execImpl }),
+      injected?.createIssue?.(params) ?? executeCreateGitHubIssue({ ...params, execImpl }),
     fetchJobDetails: (repo, jobId) =>
-      injected?.fetchJobDetails
-        ? injected.fetchJobDetails(repo, jobId)
-        : fetchGitHubJobViaGh(repo, jobId, execImpl),
-    rerunJob: (params) =>
-      injected?.rerunJob ? injected.rerunJob(params) : executeJobRerun({ ...params, execImpl }),
+      injected?.fetchJobDetails?.(repo, jobId) ?? fetchGitHubJobViaGh(repo, jobId, execImpl),
+    rerunJob: (params) => injected?.rerunJob?.(params) ?? executeJobRerun({ ...params, execImpl }),
+    postComment: (params) =>
+      injected?.postComment?.(params) ?? executePlainComment({ ...params, execImpl }),
     postAsyncResume: (params) =>
-      injected?.postAsyncResume
-        ? injected.postAsyncResume(params)
-        : executeAsyncResumeComment({ ...params, execImpl }),
+      injected?.postAsyncResume?.(params) ?? executeAsyncResumeComment({ ...params, execImpl }),
   };
 }
