@@ -1,40 +1,49 @@
 import {
   buildOwnerActionBody,
+  copyPreviewText,
   formatPreviewShareInvite,
+  isRepositoryHilAllowed,
   MAX_OWNER_COMMENT_CHARS,
   OWNER_ACTIONS,
   PREVIEW_LIFECYCLE_SPECS,
   PREVIEW_VISIBILITY_SPECS,
+  resolveOwnerSubmitLabel,
   resolvePreviewArtifacts,
+  syncPreviewDraft,
 } from "./prototype-preview-live.js";
 import { apiJson, errMsg, mk, mkBtn } from "./terminal-workspace-helpers.js";
 
 /** @typedef {import("./prototype-preview-live.js").PreviewArtifact} PreviewArtifact */
-/** @typedef {{ csrf: string; notify: (msg: string, tone: string, opts?: any) => void }} PreviewContext */
+/** @typedef {{ csrf: string; allowedRepositories?: readonly string[] | undefined; notify: (msg: string, tone: string, opts?: any) => void }} PreviewContext */
 
-/** @param {string} key @param {string} [val] */
-function syncDraft(key, val) {
-  try {
-    if (val === undefined) return window.sessionStorage.getItem(key) || "";
-    if (val) window.sessionStorage.setItem(key, val);
-    else window.sessionStorage.removeItem(key);
-  } catch {
-    void 0;
+/** @param {PreviewArtifact} artifact */
+function buildStatusLine(artifact) {
+  const statusLine = mk("div", "preview-status-line");
+  const dot = mk("span", artifact.trusted ? "preview-dot" : "preview-dot is-warn");
+  dot.setAttribute("aria-hidden", "true");
+  const titleEl = mk("strong", "preview-title", artifact.label);
+  const visSpec =
+    PREVIEW_VISIBILITY_SPECS[artifact.trusted ? artifact.visibility : "unverified"] ??
+    PREVIEW_VISIBILITY_SPECS.public;
+  const visBadge = mk("span", visSpec.badgeClass, visSpec.label);
+  statusLine.append(dot, titleEl, visBadge);
+  if (
+    artifact.trusted &&
+    (artifact.lifecycle === "ephemeral" || artifact.lifecycle === "persistent")
+  ) {
+    const lifeSpec = PREVIEW_LIFECYCLE_SPECS[artifact.lifecycle];
+    statusLine.appendChild(mk("span", lifeSpec.badgeClass, lifeSpec.label));
+  } else if (artifact.trusted && artifact.mode === "local") {
+    statusLine.appendChild(mk("span", "badge badge-neutral", "Localhost"));
+  } else if (artifact.trusted && artifact.mode === "tunnel") {
+    statusLine.appendChild(mk("span", "badge badge-warn", "Quick Tunnel"));
   }
-  return "";
-}
-
-/** @param {string} text @param {string} okMsg @param {PreviewContext["notify"]} notify */
-function copyTextToClipboard(text, okMsg, notify) {
-  if (!text) return;
-  if (!navigator.clipboard?.writeText) {
-    notify("Clipboard unavailable in this browser context.", "warn");
-    return;
+  if (artifact.sha) {
+    const shaChip = mk("span", "meta-chip mono", artifact.sha.slice(0, 7));
+    shaChip.title = `Preview commit ${artifact.sha}`;
+    statusLine.appendChild(shaChip);
   }
-  void navigator.clipboard
-    .writeText(text)
-    .then(() => notify(okMsg, "ok"))
-    .catch(() => notify("Clipboard write failed; copy the URL manually.", "warn"));
+  return { statusLine, visSpec };
 }
 
 /**
@@ -47,32 +56,7 @@ function buildPreviewArtifactStrip(artifact, meta) {
   strip.dataset.previewVisibility = artifact.visibility;
 
   const row = mk("div", "preview-row");
-  const statusLine = mk("div", "preview-status-line");
-  const dot = mk("span", artifact.trusted ? "preview-dot" : "preview-dot is-warn");
-  dot.setAttribute("aria-hidden", "true");
-  const titleEl = mk("strong", "preview-title", artifact.label);
-  const visSpec = PREVIEW_VISIBILITY_SPECS[artifact.visibility] ?? PREVIEW_VISIBILITY_SPECS.public;
-  const visBadge = mk("span", visSpec.badgeClass, visSpec.label);
-  statusLine.append(dot, titleEl, visBadge);
-
-  if (artifact.lifecycle === "ephemeral" || artifact.lifecycle === "persistent") {
-    const lifeSpec = PREVIEW_LIFECYCLE_SPECS[artifact.lifecycle];
-    statusLine.appendChild(mk("span", lifeSpec.badgeClass, lifeSpec.label));
-  } else if (artifact.mode === "local") {
-    statusLine.appendChild(mk("span", "badge badge-neutral", "Localhost"));
-  } else if (artifact.mode === "tunnel") {
-    statusLine.appendChild(mk("span", "badge badge-warn", "Quick Tunnel"));
-  }
-
-  if (artifact.sha) {
-    const shaChip = mk("span", "meta-chip mono", artifact.sha.slice(0, 7));
-    shaChip.title = `Preview commit ${artifact.sha}`;
-    statusLine.appendChild(shaChip);
-  }
-  if (!artifact.trusted) {
-    statusLine.appendChild(mk("span", "badge badge-warn", "Unverified host"));
-  }
-
+  const { statusLine, visSpec } = buildStatusLine(artifact);
   const openLink = /** @type {HTMLAnchorElement} */ (
     mk("a", "btn btn-primary btn-sm", "Open preview ↗")
   );
@@ -83,6 +67,21 @@ function buildPreviewArtifactStrip(artifact, meta) {
   const primaryActions = mk("div", "preview-primary-actions");
   primaryActions.appendChild(openLink);
   row.append(statusLine, primaryActions);
+
+  const urlPill = mk("div", "preview-url-pill");
+  const urlText = mk("span", "preview-url-text", artifact.url);
+  urlText.title = artifact.url;
+  const urlActions = mk("div", "preview-url-actions");
+  const copyBtn = mkBtn("Copy link", "btn btn-ghost btn-sm", () => {
+    copyPreviewText(artifact.url, "Copied preview link.", meta.notify);
+  });
+  urlActions.appendChild(copyBtn);
+
+  if (!artifact.trusted) {
+    urlPill.append(urlText, urlActions);
+    strip.append(row, urlPill);
+    return strip;
+  }
 
   const shareBoxId = `preview-share-${meta.num}-${meta.idx}`;
   const shareBox = mk("div", "preview-share-box");
@@ -95,17 +94,10 @@ function buildPreviewArtifactStrip(artifact, meta) {
   );
   const copyInviteBtn = mkBtn("Copy invite text", "btn btn-secondary btn-sm", () => {
     const invite = formatPreviewShareInvite(artifact, { repository: meta.repo, number: meta.num });
-    copyTextToClipboard(invite, "Copied share invite text.", meta.notify);
+    copyPreviewText(invite, "Copied share invite text.", meta.notify);
   });
   shareBox.append(shareCopy, copyInviteBtn);
 
-  const urlPill = mk("div", "preview-url-pill");
-  const urlText = mk("span", "preview-url-text", artifact.url);
-  urlText.title = artifact.url;
-  const urlActions = mk("div", "preview-url-actions");
-  const copyBtn = mkBtn("Copy link", "btn btn-ghost btn-sm", () => {
-    copyTextToClipboard(artifact.url, "Copied preview link.", meta.notify);
-  });
   const shareBtn = mkBtn("Share", "btn btn-ghost btn-sm", () => {
     const nextHidden = !shareBox.hidden;
     shareBox.hidden = nextHidden;
@@ -113,9 +105,8 @@ function buildPreviewArtifactStrip(artifact, meta) {
   });
   shareBtn.setAttribute("aria-expanded", "false");
   shareBtn.setAttribute("aria-controls", shareBoxId);
-  urlActions.append(copyBtn, shareBtn);
+  urlActions.appendChild(shareBtn);
   urlPill.append(urlText, urlActions);
-
   strip.append(row, urlPill, shareBox);
   return strip;
 }
@@ -137,16 +128,21 @@ export function renderPreviewCard(artifacts, meta) {
 
 /**
  * Render the decoupled Owner Actions bar with progressive note/issue disclosure.
- * Returns `null` when HIL mutations are disabled (read-only mode).
+ * Returns `null` when HIL mutations are disabled or disallowed for this repository.
  * @param {any} entity
  * @param {readonly PreviewArtifact[]} artifacts
  * @param {PreviewContext} ctx
  */
 export function renderOwnerActionsCard(entity, artifacts, ctx) {
-  const hilEnabled = document.body.dataset.hilEnabled === "true";
   const repo = String(entity?.repository || "");
   const num = Number(entity?.number || 0);
-  if (!hilEnabled || !repo || !Number.isInteger(num) || num <= 0) return null;
+  if (
+    !isRepositoryHilAllowed(repo, ctx.allowedRepositories) ||
+    !Number.isInteger(num) ||
+    num <= 0
+  ) {
+    return null;
+  }
 
   const isIssue = entity?.kind === "issue";
   const targetKind = isIssue ? "issue" : "pull_request";
@@ -177,7 +173,7 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
   const errId = `owner-note-err-${num}`;
   const textarea = Object.assign(mk("textarea", "field-input decision-note-area"), {
     id: noteId,
-    value: syncDraft(draftKey),
+    value: syncPreviewDraft(draftKey),
     maxLength: MAX_OWNER_COMMENT_CHARS,
     placeholder:
       "Optional note for the agent or collaborator (e.g. 'Yes, but widen the mobile padding before merging')…",
@@ -189,7 +185,7 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
   errLine.id = errId;
   errLine.hidden = true;
   textarea.addEventListener("input", () => {
-    syncDraft(draftKey, textarea.value);
+    syncPreviewDraft(draftKey, textarea.value);
     if (textarea.value.trim()) {
       textarea.removeAttribute("aria-invalid");
       errLine.hidden = true;
@@ -198,23 +194,16 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
 
   const asIssueInput = Object.assign(mk("input"), { type: "checkbox", checked: false });
   const asIssueLabel = mk("label", "owner-as-issue-toggle");
+  asIssueLabel.hidden = true;
   asIssueLabel.append(asIssueInput, mk("span", "muted", "File as new issue instead of comment"));
 
   const submitBtn = mkBtn("Submit decision", "btn btn-primary btn-sm", () => void 0);
   submitBtn.type = "submit";
-  const cancelBtn = mkBtn("Cancel", "btn btn-ghost btn-sm", () => {
-    activeAction = null;
-    drawer.hidden = true;
-    errLine.hidden = true;
-    textarea.removeAttribute("aria-invalid");
-    syncPressed();
+  asIssueInput.addEventListener("change", () => {
+    if (activeAction) {
+      submitBtn.textContent = resolveOwnerSubmitLabel(activeAction, asIssueInput.checked);
+    }
   });
-
-  const footer = mk("div", "owner-note-footer");
-  const submitGroup = mk("div", "owner-actions-row");
-  submitGroup.append(cancelBtn, submitBtn);
-  footer.append(asIssueLabel, submitGroup);
-  drawer.append(textarea, errLine, footer);
 
   /** @type {HTMLButtonElement[]} */
   const actionButtons = [];
@@ -227,20 +216,37 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
     }
   };
 
+  const resetDrawer = () => {
+    activeAction = null;
+    asIssueInput.checked = false;
+    asIssueLabel.hidden = true;
+    drawer.hidden = true;
+    errLine.hidden = true;
+    textarea.removeAttribute("aria-invalid");
+    syncPressed();
+  };
+
+  const cancelBtn = mkBtn("Cancel", "btn btn-ghost btn-sm", resetDrawer);
+  const footer = mk("div", "owner-note-footer");
+  const submitGroup = mk("div", "owner-actions-row");
+  submitGroup.append(cancelBtn, submitBtn);
+  footer.append(asIssueLabel, submitGroup);
+  drawer.append(textarea, errLine, footer);
+
   for (const spec of OWNER_ACTIONS) {
     const btn = mkBtn(spec.label, spec.buttonClass, () => {
-      const togglingOff = activeAction?.id === spec.id && !drawer.hidden;
-      if (togglingOff) {
-        activeAction = null;
-        drawer.hidden = true;
-      } else {
-        activeAction = spec;
-        drawer.hidden = false;
-        errLine.hidden = true;
-        textarea.removeAttribute("aria-invalid");
-        submitBtn.textContent = `Submit ${spec.label.replace(/^\+\s*/u, "").toLowerCase()}`;
-        textarea.focus();
+      if (activeAction?.id === spec.id && !drawer.hidden) {
+        resetDrawer();
+        return;
       }
+      activeAction = spec;
+      asIssueInput.checked = false;
+      asIssueLabel.hidden = !spec.allowIssueToggle;
+      drawer.hidden = false;
+      errLine.hidden = true;
+      textarea.removeAttribute("aria-invalid");
+      submitBtn.textContent = resolveOwnerSubmitLabel(spec, false);
+      textarea.focus();
       syncPressed();
     });
     btn.dataset.actionId = spec.id;
@@ -258,71 +264,64 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
   };
 
   /** @param {(typeof OWNER_ACTIONS)[number]} chosen @param {string} body @param {boolean} fileAsIssue */
-  const dispatchOwnerAction = (chosen, body, fileAsIssue) => {
-    const cleanLabel = chosen.label.replace(/^\+\s*/u, "");
-    const req = fileAsIssue
-      ? apiJson(
-          "/api/hil/issue",
-          "POST",
-          {
-            repository: repo,
-            title: `Follow-up feedback (${repo}#${num})`,
-            body,
-            wrapUntrustedFeedback: true,
-          },
-          ctx.csrf,
-        )
-      : apiJson(
-          "/api/hil/async-resume",
-          "POST",
-          {
-            repository: repo,
-            targetKind,
-            targetNumber: num,
-            decision: chosen.decision,
-            comment: body,
-          },
-          ctx.csrf,
-        );
-    submitBtn.disabled = true;
-    void req
-      .then(() => {
-        syncDraft(draftKey, "");
-        textarea.value = "";
-        asIssueInput.checked = false;
-        activeAction = null;
-        drawer.hidden = true;
-        syncPressed();
-        ctx.notify(
-          fileAsIssue
-            ? `Filed follow-up issue in ${repo}.`
-            : `Posted "${cleanLabel}" decision to ${repo}#${num}.`,
-          "ok",
-        );
-      })
-      .catch((err) => ctx.notify(`Action failed: ${errMsg(err)}`, "danger"))
-      .finally(() => {
-        submitBtn.disabled = false;
-      });
+  const buildActionRequest = (chosen, body, fileAsIssue) => {
+    if (fileAsIssue) {
+      return apiJson(
+        "/api/hil/issue",
+        "POST",
+        {
+          repository: repo,
+          title: `Follow-up feedback (${repo}#${num})`,
+          body,
+          wrapUntrustedFeedback: true,
+        },
+        ctx.csrf,
+      );
+    }
+    if (chosen.route === "comment") {
+      return apiJson(
+        "/api/hil/comment",
+        "POST",
+        { repository: repo, targetKind, targetNumber: num, comment: body },
+        ctx.csrf,
+      );
+    }
+    return apiJson(
+      "/api/hil/async-resume",
+      "POST",
+      {
+        repository: repo,
+        targetKind,
+        targetNumber: num,
+        decision: chosen.decision,
+        comment: body,
+      },
+      ctx.csrf,
+    );
   };
 
-  drawer.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const chosen = activeAction ?? OWNER_ACTIONS[0];
-    if (!chosen) return;
-    const note = textarea.value.trim();
-    const fileAsIssue = asIssueInput.checked;
+  /** @param {(typeof OWNER_ACTIONS)[number]} chosen @param {boolean} fileAsIssue @param {boolean} isPlainNote */
+  const formatActionDone = (chosen, fileAsIssue, isPlainNote) => {
+    if (fileAsIssue) return `Filed follow-up issue in ${repo}.`;
+    if (isPlainNote) return `Posted note to ${repo}#${num}.`;
+    return `Posted "${chosen.label}" decision to ${repo}#${num}.`;
+  };
+
+  /** @param {(typeof OWNER_ACTIONS)[number]} chosen @param {string} note @param {boolean} fileAsIssue */
+  const prepareSubmissionBody = (chosen, note, fileAsIssue) => {
     if ((chosen.noteRequired || fileAsIssue) && !note) {
       showValidationError(
         fileAsIssue
           ? "Enter details before filing a new issue."
           : `Enter a note for "${chosen.label}".`,
       );
-      return;
+      return null;
     }
+    const isPlainNote = chosen.route === "comment" && !fileAsIssue;
     const body = buildOwnerActionBody({
       actionLabel: chosen.label.replace(/^\+\s*/u, ""),
       note,
+      isPlainNote,
       primaryArtifact: artifacts[0] ?? null,
       wrapUntrusted: false,
     });
@@ -330,9 +329,30 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
       showValidationError(
         `Comment is ${body.length} characters (max ${MAX_OWNER_COMMENT_CHARS}). Shorten the note or file as a new issue.`,
       );
-      return;
+      return null;
     }
-    dispatchOwnerAction(chosen, body, fileAsIssue);
+    return { body, isPlainNote };
+  };
+
+  drawer.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const chosen = activeAction ?? OWNER_ACTIONS[0];
+    if (!chosen) return;
+    const fileAsIssue = chosen.allowIssueToggle && asIssueInput.checked;
+    const prepared = prepareSubmissionBody(chosen, textarea.value.trim(), fileAsIssue);
+    if (!prepared) return;
+    submitBtn.disabled = true;
+    void buildActionRequest(chosen, prepared.body, fileAsIssue)
+      .then(() => {
+        syncPreviewDraft(draftKey, "");
+        textarea.value = "";
+        resetDrawer();
+        ctx.notify(formatActionDone(chosen, fileAsIssue, prepared.isPlainNote), "ok");
+      })
+      .catch((err) => ctx.notify(`Action failed: ${errMsg(err)}`, "danger"))
+      .finally(() => {
+        submitBtn.disabled = false;
+      });
   });
 
   card.append(head, btnRow, drawer);
@@ -341,7 +361,7 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
 
 /**
  * Render the Option A Preview Card (when `1..N` artifacts exist) and the decoupled
- * Owner Actions bar (when HIL is enabled) without cramped iframes or drawing clutter.
+ * Owner Actions bar (when HIL is enabled for this repository).
  * @param {HTMLElement} host
  * @param {any} entity
  * @param {PreviewContext} ctx

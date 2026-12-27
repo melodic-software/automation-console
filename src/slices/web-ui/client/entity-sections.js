@@ -274,7 +274,7 @@ function buildBriefPanel(entity) {
 /**
  * @param {HTMLElement} root
  * @param {any} entity
- * @param {{ csrf?: string; runId?: string; notify?: (msg: string, tone: string, opts?: any) => void }} [opts]
+ * @param {{ csrf?: string; allowedRepositories?: readonly string[]; runId?: string; notify?: (msg: string, tone: string, opts?: any) => void }} [opts]
  */
 export function renderLiveEntityContent(root, entity, opts = {}) {
   const sheetTitle = document.querySelector("#item-inspector-sheet .inspector-sheet-title");
@@ -318,9 +318,17 @@ export function renderLiveEntityContent(root, entity, opts = {}) {
     .catch(() => void 0);
   void import("./prototype-preview.js")
     .then((mod) => {
-      if (protoHost.isConnected) mod.renderPrototypePreview(protoHost, entity, { csrf, notify });
+      if (protoHost.isConnected) {
+        mod.renderPrototypePreview(protoHost, entity, {
+          csrf,
+          allowedRepositories: opts.allowedRepositories,
+          notify,
+        });
+      }
     })
     .catch(() => void 0);
   const dock = document.getElementById("entity-decision-dock");
-  if (dock instanceof HTMLElement) renderDecisionDock(dock, entity, csrf, notify);
+  if (dock instanceof HTMLElement) {
+    renderDecisionDock(dock, entity, csrf, notify, opts.allowedRepositories);
+  }
 }

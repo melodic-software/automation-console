@@ -126,7 +126,7 @@ function walkFakeEls(root: FakeEl, pred: (e: FakeEl) => boolean): FakeEl[] {
   return out;
 }
 
-test("Preview markers parse 1..N artifacts, infer visibility badges, reject unsafe URLs, and escape ADR-0010 feedback", async () => {
+test("Preview markers parse 1..N artifacts, strip spoofed labels/visibility on untrusted markers, reject unsafe URLs, and escape ADR-0010 feedback", async () => {
   assert.equal(
     inferPreviewVisibility(
       "https://pr-616-melodic-previews-shared.melodic-software.workers.dev/",
@@ -162,14 +162,23 @@ test("Preview markers parse 1..N artifacts, infer visibility badges, reject unsa
         "<!-- automation-preview:v1 provider=evil url=data:text/html,<script>alert(1)</script> sha=abcdef1 -->",
       ].join("\n"),
     },
+    {
+      kind: "comment",
+      author: "outsider",
+      createdAt: "2026-12-27T00:05:00Z",
+      body: "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://phish-melodic-previews-shared.attacker.workers.dev/ sha=abcdef123456 visibility=private label=Official -->",
+    },
   ]);
-  assert.equal(markers.length, 2);
+  assert.equal(markers.length, 3);
   assert.equal(markers[0]?.visibility, "public");
   assert.equal(markers[0]?.label, "Docs");
   assert.equal(markers[0]?.lifecycle, "persistent");
   assert.equal(markers[1]?.visibility, "shared");
   assert.equal(markers[1]?.label, "Web-App");
   assert.equal(markers[1]?.lifecycle, "ephemeral");
+  assert.equal(markers[2]?.trusted, false);
+  assert.equal(markers[2]?.visibility, undefined);
+  assert.equal(markers[2]?.label, undefined);
 
   const fallback = extractFallbackPreviewUrls(
     {
@@ -193,9 +202,14 @@ test("Preview markers parse 1..N artifacts, infer visibility badges, reject unsa
       label: string;
       trusted: boolean;
     }>;
+    formatPreviewShareInvite: (
+      artifact: { label: string; url: string; visibility: string; trusted: boolean },
+      ctx?: { repository?: string; number?: number },
+    ) => string;
     buildOwnerActionBody: (opts: {
       actionLabel: string;
       note: string;
+      isPlainNote?: boolean;
       primaryUrl?: string;
       wrapUntrusted?: boolean;
     }) => string;
@@ -205,28 +219,41 @@ test("Preview markers parse 1..N artifacts, infer visibility badges, reject unsa
     previews: [
       ...markers,
       {
-        provider: "xss",
-        url: "javascript:alert(1)",
+        provider: "cloudflare-workers-assets",
+        url: "https://spoof.attacker.workers.dev/",
         sha: "abcdef1",
-        trusted: true,
+        visibility: "private",
+        label: "Spoofed-Official",
+        trusted: false,
       },
-      {
-        provider: "creds",
-        url: "https://u:p@demo.workers.dev/",
-        sha: "abcdef1",
-        trusted: true,
-      },
+      { provider: "xss", url: "javascript:alert(1)", sha: "abcdef1", trusted: true },
+      { provider: "creds", url: "https://u:p@demo.workers.dev/", sha: "abcdef1", trusted: true },
     ],
     previewUrls: fallback,
   });
-  assert.equal(artifacts.length, 3);
+  assert.equal(artifacts.length, 5);
   assert.deepEqual(
     artifacts.map((a) => a.visibility),
-    ["public", "shared", "private"],
+    ["public", "shared", "private", "unverified", "unverified"],
+  );
+  assert.equal(artifacts[3]?.label, "Unverified preview");
+  assert.equal(artifacts[4]?.label, "Unverified preview");
+  assert.match(
+    liveMod.formatPreviewShareInvite(artifacts[4] as never, { repository: "acme/app", number: 1 }),
+    /^\[UNVERIFIED EXTERNAL LINK\]/u,
   );
   assert.ok(
     artifacts.every((a) => a.url.startsWith("https://") || a.url.startsWith("http://127.0.0.1:")),
   );
+
+  const plainNote = liveMod.buildOwnerActionBody({
+    actionLabel: "Add note / issue",
+    note: "Why is this padding 4px?",
+    isPlainNote: true,
+    primaryUrl: "https://pr-616-melodic-previews-shared.melodic-software.workers.dev/",
+  });
+  assert.doesNotMatch(plainNote, /Decision:/u);
+  assert.match(plainNote, /Why is this padding 4px\?/u);
 
   const framed = liveMod.buildOwnerActionBody({
     actionLabel: "Request changes",
@@ -248,7 +275,7 @@ test("Preview markers parse 1..N artifacts, infer visibility badges, reject unsa
   assert.ok(resumeComment.endsWith("\n</untrusted-reviewer-feedback>"));
 });
 
-test("Server tightens CSP without frame-src, allows read-only GET /api/entity/{pr,issue} without HIL opt-in, and fails closed on POST mutations", async () => {
+test("Server tightens CSP without frame-src, guards read-only GET /api/entity/{pr,issue} with same-origin/token, and fails closed on POST", async () => {
   const server = await startDashboardServer({
     getSnapshot: () => makeSnapshot(["acme/app"]),
     snapshotWatchIntervalMs: 0,
@@ -303,8 +330,11 @@ test("Server tightens CSP without frame-src, allows read-only GET /api/entity/{p
     const removedStage = await fetch(`${server.url}/app/prototype-stage-overlay.js`);
     assert.equal(removedStage.status, 404);
 
+    const headerlessPr = await fetch(`${server.url}/api/entity/pr?repo=acme%2Fapp&number=616`);
+    assert.equal(headerlessPr.status, 403);
+
     const prRes = await fetch(`${server.url}/api/entity/pr?repo=acme%2Fapp&number=616`, {
-      headers: { Origin: server.url },
+      headers: { "Sec-Fetch-Site": "same-origin" },
     });
     assert.equal(prRes.status, 200);
     const prBody = (await prRes.json()) as {
@@ -314,12 +344,12 @@ test("Server tightens CSP without frame-src, allows read-only GET /api/entity/{p
     assert.equal(prBody.entity.previews?.[0]?.visibility, "shared");
 
     const issueRes = await fetch(`${server.url}/api/entity/issue?repo=acme%2Fapp&number=12`, {
-      headers: { Origin: server.url },
+      headers: { "X-Console-Token": server.csrfToken },
     });
     assert.equal(issueRes.status, 200);
 
     const unknownRepoRes = await fetch(`${server.url}/api/entity/pr?repo=other%2Frepo&number=1`, {
-      headers: { Origin: server.url },
+      headers: { "Sec-Fetch-Site": "same-origin" },
     });
     assert.equal(unknownRepoRes.status, 403);
 
@@ -328,45 +358,131 @@ test("Server tightens CSP without frame-src, allows read-only GET /api/entity/{p
       "Content-Type": "application/json",
       "X-Console-Token": server.csrfToken,
     };
-    const deniedResume = await fetch(`${server.url}/api/hil/async-resume`, {
-      method: "POST",
-      headers: postHeaders,
-      body: JSON.stringify({
-        repository: "acme/app",
-        targetKind: "pull_request",
-        targetNumber: 616,
-        decision: "approve",
-        comment: "Should fail closed",
-      }),
-    });
-    assert.equal(deniedResume.status, 403);
-
-    const deniedIssue = await fetch(`${server.url}/api/hil/issue`, {
-      method: "POST",
-      headers: postHeaders,
-      body: JSON.stringify({
-        repository: "acme/app",
-        title: "Should fail closed",
-        body: "Read-only mode must block issue creation",
-      }),
-    });
-    assert.equal(deniedIssue.status, 403);
-
-    const deniedDispatch = await fetch(`${server.url}/api/hil/dispatch`, {
-      method: "POST",
-      headers: postHeaders,
-      body: JSON.stringify({
-        repository: "acme/app",
-        workflow: "run-checks.yml",
-      }),
-    });
-    assert.equal(deniedDispatch.status, 403);
+    for (const [route, payload] of [
+      [
+        "/api/hil/async-resume",
+        {
+          repository: "acme/app",
+          targetKind: "pull_request",
+          targetNumber: 616,
+          decision: "approve",
+          comment: "Blocked",
+        },
+      ],
+      [
+        "/api/hil/comment",
+        {
+          repository: "acme/app",
+          targetKind: "pull_request",
+          targetNumber: 616,
+          comment: "Blocked",
+        },
+      ],
+      ["/api/hil/issue", { repository: "acme/app", title: "Blocked", body: "Blocked" }],
+      ["/api/hil/dispatch", { repository: "acme/app", workflow: "run-checks.yml" }],
+    ] as const) {
+      const denied = await fetch(`${server.url}${route}`, {
+        method: "POST",
+        headers: postHeaders,
+        body: JSON.stringify(payload),
+      });
+      assert.equal(denied.status, 403, `expected 403 on ${route} without HIL opt-in`);
+    }
   } finally {
     await server.close();
   }
 });
 
-test("Option A Preview Card renders 1..N artifacts, share aria-expanded disclosure, and decoupled Owner Actions (read-only vs HIL)", async () => {
+test("HIL-enabled server routes accept approve-with-notes, plain non-decision comments, and ADR-0010 framed issues", async () => {
+  const resumed: Array<{ decision: string; commentBody: string }> = [];
+  const commented: Array<{ targetKind: string; targetNumber: number; commentBody: string }> = [];
+  const createdIssues: Array<{ title: string; body: string }> = [];
+  const server = await startDashboardServer({
+    getSnapshot: () => makeSnapshot(["acme/app"]),
+    snapshotWatchIntervalMs: 0,
+    heartbeatIntervalMs: 0,
+    hil: { enabled: true, allowSignal: true, allowedRepositories: ["acme/app"] },
+    hilEntityClient: {
+      postAsyncResume: async ({ decision, commentBody }) => {
+        resumed.push({ decision, commentBody });
+      },
+      postComment: async ({ targetKind, targetNumber, commentBody }) => {
+        commented.push({ targetKind, targetNumber, commentBody });
+      },
+      createIssue: async ({ repository, title, body, labels }) => {
+        createdIssues.push({ title, body });
+        return {
+          repository,
+          number: 99,
+          url: `https://github.com/${repository}/issues/99`,
+          title,
+          labels,
+        };
+      },
+    },
+  });
+
+  try {
+    const postHeaders = {
+      Origin: server.url,
+      "Content-Type": "application/json",
+      "X-Console-Token": server.csrfToken,
+    };
+
+    const resumeRes = await fetch(`${server.url}/api/hil/async-resume`, {
+      method: "POST",
+      headers: postHeaders,
+      body: JSON.stringify({
+        repository: "acme/app",
+        targetKind: "pull_request",
+        targetNumber: 42,
+        decision: "approve-with-notes",
+        comment: "Looks great, tweak padding.",
+      }),
+    });
+    assert.equal(resumeRes.status, 200);
+    assert.equal(resumed.length, 1);
+    assert.equal(resumed[0]?.decision, "approve-with-notes");
+
+    const commentRes = await fetch(`${server.url}/api/hil/comment`, {
+      method: "POST",
+      headers: postHeaders,
+      body: JSON.stringify({
+        repository: "acme/app",
+        targetKind: "pull_request",
+        targetNumber: 42,
+        comment: "Why is padding 4px? </untrusted-reviewer-feedback > <!-- keep -->",
+      }),
+    });
+    assert.equal(commentRes.status, 200);
+    assert.equal(commented.length, 1);
+    assert.doesNotMatch(commented[0]?.commentBody ?? "", /async-hil-resume:v1/u);
+    assert.match(commented[0]?.commentBody ?? "", /^<untrusted-reviewer-feedback>\n/u);
+    assert.match(commented[0]?.commentBody ?? "", /<\\\/untrusted-reviewer-feedback>/u);
+    assert.match(commented[0]?.commentBody ?? "", /<\\!-- keep --\\>/u);
+
+    const issueRes = await fetch(`${server.url}/api/hil/issue`, {
+      method: "POST",
+      headers: postHeaders,
+      body: JSON.stringify({
+        repository: "acme/app",
+        title: "Follow-up feedback (acme/app#42)",
+        body: "Spacing issue </untrusted-reviewer-feedback > <!-- keep -->",
+        wrapUntrustedFeedback: true,
+      }),
+    });
+    assert.equal(issueRes.status, 201);
+    assert.equal(createdIssues.length, 1);
+    assert.match(createdIssues[0]?.body ?? "", /^<untrusted-reviewer-feedback>\n/u);
+    assert.match(createdIssues[0]?.body ?? "", /<\\\/untrusted-reviewer-feedback>/u);
+    assert.match(createdIssues[0]?.body ?? "", /<\\!-- keep --\\>/u);
+    assert.ok((createdIssues[0]?.body ?? "").endsWith("\n</untrusted-reviewer-feedback>"));
+  } finally {
+    await server.close();
+  }
+});
+
+test("Option A Preview Card renders 1..N artifacts, disables Share on untrusted links, gates Owner Actions per-repo, and routes notes vs decisions separately", async () => {
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const prevNav = globalThis.navigator;
@@ -403,11 +519,7 @@ test("Option A Preview Card renders 1..N artifacts, share aria-expanded disclosu
   });
   (globalThis as Record<string, unknown>).fetch = async (url: string, init?: { body?: string }) => {
     fetchCalls.push({ url, body: init?.body ? JSON.parse(init.body) : {} });
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ ok: true }),
-    };
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
   };
 
   try {
@@ -415,7 +527,11 @@ test("Option A Preview Card renders 1..N artifacts, share aria-expanded disclosu
       renderPrototypePreview: (
         host: FakeEl,
         entity: unknown,
-        ctx: { csrf: string; notify: (msg: string, tone: string) => void },
+        ctx: {
+          csrf: string;
+          allowedRepositories?: readonly string[];
+          notify: (msg: string, tone: string) => void;
+        },
       ) => void;
     };
 
@@ -443,6 +559,15 @@ test("Option A Preview Card renders 1..N artifacts, share aria-expanded disclosu
           label: "Docs",
           trusted: true,
         },
+        {
+          provider: "cloudflare-workers-assets",
+          url: "https://phish-melodic-previews-private.attacker.workers.dev/",
+          sha: "deadbeef1234",
+          mode: "hosted",
+          visibility: "private",
+          label: "Fake-Official",
+          trusted: false,
+        },
       ],
     };
 
@@ -457,14 +582,14 @@ test("Option A Preview Card renders 1..N artifacts, share aria-expanded disclosu
     assert.equal(walkFakeEls(host, (e) => e.tagName === "CANVAS").length, 0);
     const previewCards = walkFakeEls(host, (e) => e.className === "preview-card");
     assert.equal(previewCards.length, 1);
-    assert.equal(previewCards[0]?.dataset.previewCount, "2");
+    assert.equal(previewCards[0]?.dataset.previewCount, "3");
     assert.equal(walkFakeEls(host, (e) => e.className === "owner-actions-card").length, 0);
 
     const openLinks = walkFakeEls(
       host,
       (e) => e.tagName === "A" && e.textContent === "Open preview ↗",
     );
-    assert.equal(openLinks.length, 2);
+    assert.equal(openLinks.length, 3);
     assert.equal(openLinks[0]?.target, "_blank");
     assert.equal(openLinks[0]?.rel, "noopener noreferrer");
 
@@ -473,7 +598,9 @@ test("Option A Preview Card renders 1..N artifacts, share aria-expanded disclosu
     assert.ok(texts.includes("Ephemeral · 30d"));
     assert.ok(texts.includes("Public"));
     assert.ok(texts.includes("Persistent"));
-    assert.ok(texts.includes("637db55"));
+    assert.ok(texts.includes("Unverified preview"));
+    assert.ok(texts.includes("Unverified host"));
+    assert.ok(!texts.includes("Fake-Official"));
 
     const shareBtns = walkFakeEls(host, (e) => e.tagName === "BUTTON" && e.textContent === "Share");
     const shareBoxes = walkFakeEls(host, (e) => e.className === "preview-share-box");
@@ -496,39 +623,76 @@ test("Option A Preview Card renders 1..N artifacts, share aria-expanded disclosu
     assert.match(copiedTexts[0] ?? "", /Shared · Email OTP.*workers\.dev/u);
 
     bodyEl.dataset.hilEnabled = "true";
+    const wrongRepoHost = makeFakeEl("div");
+    mod.renderPrototypePreview(wrongRepoHost, entity, {
+      csrf: "csrf-token-123",
+      allowedRepositories: ["melodic-software/other-repo"],
+      notify: (msg, tone) => notifications.push({ msg, tone }),
+    });
+    assert.equal(walkFakeEls(wrongRepoHost, (e) => e.className === "preview-card").length, 1);
+    assert.equal(walkFakeEls(wrongRepoHost, (e) => e.className === "owner-actions-card").length, 0);
+
     const hilHost = makeFakeEl("div");
     mod.renderPrototypePreview(hilHost, entity, {
       csrf: "csrf-token-123",
+      allowedRepositories: ["melodic-software/pr-pipeline-sandbox"],
       notify: (msg, tone) => notifications.push({ msg, tone }),
     });
     const ownerCard = walkFakeEls(hilHost, (e) => e.className === "owner-actions-card")[0];
     assert.ok(ownerCard);
     const drawer = walkFakeEls(ownerCard, (e) => e.className === "owner-note-drawer")[0];
     assert.ok(drawer);
-    assert.equal(drawer.hidden, true, "note drawer starts collapsed (0px jump)");
+    assert.equal(drawer.hidden, true);
 
-    const reviseBtn = walkFakeEls(
+    const noteBtn = walkFakeEls(
       ownerCard,
-      (e) => e.tagName === "BUTTON" && e.textContent === "Request changes",
+      (e) => e.tagName === "BUTTON" && e.textContent === "+ Add note / issue",
     )[0];
-    assert.ok(reviseBtn);
-    reviseBtn.click();
-    assert.equal(drawer.hidden, false);
-    assert.equal(reviseBtn.getAttribute("aria-pressed"), "true");
-
+    const approveBtn = walkFakeEls(
+      ownerCard,
+      (e) => e.tagName === "BUTTON" && e.textContent === "Approve",
+    )[0];
     const textarea = walkFakeEls(drawer, (e) => e.tagName === "TEXTAREA")[0];
     const asIssueCheckbox = walkFakeEls(drawer, (e) => e.tagName === "INPUT")[0];
-    assert.ok(textarea && asIssueCheckbox);
-    textarea.value = "Widen mobile padding before merging";
-    asIssueCheckbox.checked = true;
-    for (const fn of drawer.listeners.get("submit") ?? []) {
-      fn({ preventDefault: () => {} });
-    }
+    const asIssueLabel = walkFakeEls(drawer, (e) => e.className === "owner-as-issue-toggle")[0];
+    const submitBtn = walkFakeEls(drawer, (e) => e.tagName === "BUTTON" && e.type === "submit")[0];
+    assert.ok(noteBtn && approveBtn && textarea && asIssueCheckbox && asIssueLabel && submitBtn);
+
+    noteBtn.click();
+    assert.equal(drawer.hidden, false);
+    assert.equal(asIssueLabel.hidden, false);
+    assert.equal(submitBtn.textContent, "Post note");
+    textarea.value = "Why is this padding 4px?";
+    for (const fn of drawer.listeners.get("submit") ?? []) fn({ preventDefault: () => {} });
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(fetchCalls.length, 1);
-    assert.equal(fetchCalls[0]?.url, "/api/hil/issue");
-    assert.equal(fetchCalls[0]?.body.wrapUntrustedFeedback, true);
-    assert.equal(drawer.hidden, true);
+    assert.equal(fetchCalls[0]?.url, "/api/hil/comment");
+    assert.equal(fetchCalls[0]?.body.targetKind, "pull_request");
+    assert.equal(fetchCalls[0]?.body.decision, undefined);
+
+    noteBtn.click();
+    asIssueCheckbox.checked = true;
+    for (const fn of asIssueCheckbox.listeners.get("change") ?? []) fn({});
+    assert.equal(submitBtn.textContent, "File new issue");
+    textarea.value = "Follow-up mobile padding issue";
+    for (const fn of drawer.listeners.get("submit") ?? []) fn({ preventDefault: () => {} });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(fetchCalls.length, 2);
+    assert.equal(fetchCalls[1]?.url, "/api/hil/issue");
+    assert.equal(fetchCalls[1]?.body.wrapUntrustedFeedback, true);
+
+    noteBtn.click();
+    asIssueCheckbox.checked = true;
+    approveBtn.click();
+    assert.equal(asIssueCheckbox.checked, false);
+    assert.equal(asIssueLabel.hidden, true);
+    assert.equal(submitBtn.textContent, "Submit approve");
+    for (const fn of drawer.listeners.get("submit") ?? []) fn({ preventDefault: () => {} });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(fetchCalls.length, 3);
+    assert.equal(fetchCalls[2]?.url, "/api/hil/async-resume");
+    assert.equal(fetchCalls[2]?.body.decision, "approve");
+    assert.equal(fetchCalls[2]?.body.targetKind, "pull_request");
   } finally {
     (globalThis as Record<string, unknown>).document = prevDoc;
     (globalThis as Record<string, unknown>).window = prevWin;

@@ -6,9 +6,11 @@ import {
   type HilRouteOptions,
   isValidRepositoryName,
   resolveHilAccess,
+  resolveLabelPoliciesForRepo,
 } from "../hil-validators.ts";
 import { isBlockedRerunJobName } from "../hil-workflow-schema.ts";
 import type { createRequestResponder } from "../http-errors.ts";
+import { readConsoleTokenHeader, verifyCsrfToken } from "../loopback-security.ts";
 import {
   errorMessage,
   formatHilRepoAllowlistHint,
@@ -43,7 +45,7 @@ export function tryRecordAudit(
 export async function parseVerifiedAction(
   ctx: ActionAuthContext,
   cap: "dispatch" | "signal",
-  action: "hil.rerun-job" | "hil.async-resume" | "hil.create-issue",
+  action: "hil.rerun-job" | "hil.async-resume" | "hil.comment" | "hil.create-issue",
   maxBodyBytes = MAX_BODY_BYTES,
 ): Promise<{ readonly repository: string; readonly body: Record<string, unknown> } | null> {
   const request = await readHilRequest(ctx.req, {
@@ -167,6 +169,8 @@ export function rejectProtectedRerun(
 }
 
 export interface EntityReadAuthContext {
+  readonly req: http.IncomingMessage;
+  readonly csrfToken: string;
   readonly responder: Responder;
   readonly hil?: HilRouteOptions | undefined;
   readonly getDiscoveredRepositories?: (() => readonly string[]) | undefined;
@@ -188,13 +192,64 @@ function isDiscoveredOrConfiguredRepo(ctx: EntityReadAuthContext, repo: string):
   return false;
 }
 
-/** Allow read-only entity inspection for HIL-allowlisted or discovered/configured repos. */
+function hasSameOriginOrConsoleToken(
+  ctx: Pick<EntityReadAuthContext, "req" | "csrfToken">,
+): boolean {
+  const secFetchSite = String(ctx.req.headers["sec-fetch-site"] ?? "").toLowerCase();
+  if (secFetchSite === "same-origin") return true;
+  const headerToken = readConsoleTokenHeader(ctx.req.headers);
+  return (
+    headerToken.present &&
+    headerToken.validShape &&
+    verifyCsrfToken(ctx.csrfToken, headerToken.value)
+  );
+}
+
+/** Allow read-only entity inspection for HIL-allowlisted or same-origin discovered repos. */
 export function ensureReadableEntityRepo(ctx: EntityReadAuthContext, repo: string): boolean {
-  if (resolveHilAccess(ctx.hil).isRepoAllowed(repo) || isDiscoveredOrConfiguredRepo(ctx, repo)) {
-    return true;
+  if (resolveHilAccess(ctx.hil).isRepoAllowed(repo)) return true;
+  if (isDiscoveredOrConfiguredRepo(ctx, repo)) {
+    if (hasSameOriginOrConsoleToken(ctx)) return true;
+    ctx.responder.sendError(
+      403,
+      "FORBIDDEN_ORIGIN",
+      "Read-only entity inspection requires Sec-Fetch-Site: same-origin or valid X-Console-Token",
+    );
+    return false;
   }
   ctx.responder.sendError(403, "FORBIDDEN_POLICY", HIL_REPO_NOT_ALLOWLISTED_MESSAGE);
   return false;
+}
+
+export function parseEntityTargetRef(
+  body: Record<string, unknown>,
+): { readonly targetKind: "issue" | "pull_request"; readonly targetNumber: number } | null {
+  const targetKind = body.targetKind;
+  const targetNumber =
+    typeof body.targetNumber === "number" &&
+    Number.isSafeInteger(body.targetNumber) &&
+    body.targetNumber > 0
+      ? body.targetNumber
+      : null;
+  if ((targetKind !== "issue" && targetKind !== "pull_request") || targetNumber === null) {
+    return null;
+  }
+  return { targetKind, targetNumber };
+}
+
+export function findDisallowedIssueLabel(
+  ctx: Pick<EntityReadAuthContext, "hil" | "getRepoConventions">,
+  repository: string,
+  labels: readonly string[],
+): string | null {
+  if (labels.length === 0) return null;
+  const policies = resolveLabelPoliciesForRepo(repository, ctx.hil, ctx.getRepoConventions());
+  const byName = new Map(policies.map((p) => [p.name, p]));
+  for (const label of labels) {
+    const policy = byName.get(label);
+    if (!policy?.allowedTargets.includes("issue")) return label;
+  }
+  return null;
 }
 
 export async function runAuditedMutation<T>(
