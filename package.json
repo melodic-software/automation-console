@@ -43,7 +43,7 @@
     "check": "npm test && npm run typecheck && npm run lint",
     "check:diff": "node scripts/check-diff.ts",
     "test": "npm run typecheck:client && npm run test:unit",
-    "test:unit": "node --test 'test/*.test.ts' 'src/*.test.ts' 'src/shared/*.test.ts' 'src/shared/*/*.test.ts' 'src/slices/*/*.test.ts'",
+    "test:unit": "node scripts/run-node-tests.ts 'test/*.test.ts' 'src/*.test.ts' 'src/shared/*.test.ts' 'src/shared/*/*.test.ts' 'src/slices/*/*.test.ts'",
     "test:arch": "node --test test/architecture.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck:client",
     "typecheck:client": "tsc --noEmit -p src/slices/web-ui/client/tsconfig.json",
