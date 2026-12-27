@@ -228,8 +228,16 @@ export function createCollectionControl(options: CollectionControlOptions) {
     });
   }
 
+  function flushPendingWake(): void {
+    if (!pendingWake || !started || !settings().enabled) return;
+    pendingWake = false;
+    queueMicrotask(() => {
+      if (started) void tick(true);
+    });
+  }
+
   async function tick(queueIfBusy = false): Promise<void> {
-    if (!settings().enabled) return;
+    if (!started || !settings().enabled) return;
     if (inFlight) {
       if (queueIfBusy) pendingWake = true;
       return;
@@ -256,12 +264,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
       options.onError(error);
     } finally {
       inFlight = false;
-      if (pendingWake && started && settings().enabled) {
-        pendingWake = false;
-        queueMicrotask(() => {
-          void tick(true);
-        });
-      }
+      flushPendingWake();
     }
   }
 
