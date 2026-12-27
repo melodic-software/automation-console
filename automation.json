@@ -95,11 +95,12 @@
       "escalateOn": ["security-path", "billing"],
       "semanticClassifier": {
         "enabled": true,
-        "mode": "advisory"
+        "mode": "enforcing"
       }
     },
     "spec-verify": {
-      "enabled": true
+      "enabled": true,
+      "mode": "advisory"
     },
     "pull-request-merging": {
       "enabled": true

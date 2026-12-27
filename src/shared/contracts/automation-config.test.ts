@@ -35,6 +35,10 @@ test("loadAutomationConfig resolves this repository's automation.json", () => {
   };
   const resolved = loadAutomationConfig(raw);
   assert.equal(resolved.stages["code-review"]?.enabled, true);
+  assert.equal(resolved.stages["merge-risk"]?.semanticClassifier?.enabled, true);
+  assert.equal(resolved.stages["merge-risk"]?.semanticClassifier?.mode, "enforcing");
+  assert.equal(resolved.stages["spec-verify"]?.enabled, true);
+  assert.equal(resolved.stages["spec-verify"]?.mode, "advisory");
   assert.deepEqual(resolved.checks.languages, raw.checks.languages);
   assert.equal(resolved.policy.path, "automation.json");
 });

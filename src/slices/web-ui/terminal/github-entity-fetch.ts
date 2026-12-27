@@ -8,25 +8,19 @@ import {
   normalizeInventoryWorkflow,
   sortInventoryWorkflows,
 } from "../hil-workflow-schema.ts";
-import type { RepoConventionSummary } from "../terminal-shared.ts";
 import {
-  describeBrokenGhOutput,
   type HandoffCheckpoint,
   isPlainObject,
   normalizeWorkStatus,
   parseHandoffCheckpoint,
-  tryParseJson,
+  type RepoConventionSummary,
 } from "../terminal-shared.ts";
-import {
-  extractEntityOptionals,
-  fetchGitHubPreviewSourceViaGh,
-  fetchGitHubSubIssuesViaGh,
-  type GitHubPreviewDeployment,
-  type GitHubPreviewUrls,
-  type GitHubSubIssueItem,
-  hasRawFallbackPreviewUrl,
-  hasRawPreviewMarker,
-} from "./github-sub-issues.ts";
+import { readEntityAttachments } from "./entity-attachments-reader.ts";
+import { discoverEntityPreviews, readHistoricalPreviews } from "./entity-preview-discovery.ts";
+import { ENTITY_PAGE_SIZE, type EntityTarget, readEntityJson } from "./entity-read.ts";
+import type { PreviewUrls } from "./github-preview-fallback.ts";
+import type { PreviewDeployment } from "./github-preview-markers.ts";
+import { fetchSubIssues, type GitHubSubIssueItem } from "./github-sub-issues.ts";
 import {
   type AsyncResumeRequest,
   type CreatedGitHubIssue,
@@ -42,12 +36,7 @@ import {
   type PlainCommentRequest,
 } from "./hil-issue-actions.ts";
 
-const GH_ENTITY_TIMEOUT_MS = 15_000;
-
-interface GitHubEntitySnapshot {
-  readonly kind: "pull_request" | "issue";
-  readonly repository: string;
-  readonly number: number;
+interface GitHubEntitySnapshot extends EntityTarget {
   readonly title: string;
   readonly state: string;
   readonly url: string;
@@ -63,8 +52,8 @@ interface GitHubEntitySnapshot {
   readonly reviewThreads?: readonly Record<string, unknown>[] | undefined;
   readonly diffFiles?: readonly Record<string, unknown>[] | undefined;
   readonly subIssues?: readonly GitHubSubIssueItem[] | undefined;
-  readonly previews?: readonly GitHubPreviewDeployment[] | undefined;
-  readonly previewUrls?: GitHubPreviewUrls | undefined;
+  readonly previews?: readonly PreviewDeployment[] | undefined;
+  readonly previewUrls?: PreviewUrls | undefined;
 }
 
 interface RepoInventoryData {
@@ -120,13 +109,6 @@ export const defaultExecGh: HilExecFileImpl = (file, args, options) =>
     );
   });
 
-async function runGhJson<T>(execImpl: HilExecFileImpl, args: readonly string[]): Promise<T> {
-  const res = await execImpl("gh", args, { shell: false, timeout: GH_ENTITY_TIMEOUT_MS });
-  const reply = tryParseJson(res?.stdout ?? "{}");
-  if (!reply.ok) throw new Error(describeBrokenGhOutput(`gh ${args.slice(0, 2).join(" ")}`));
-  return reply.value as T;
-}
-
 function normalizeSortedLabels(raw: readonly Record<string, unknown>[]) {
   return Object.freeze(
     raw
@@ -159,7 +141,7 @@ async function fetchWorkflowYaml(
   const fileName = wfPath.split("/").at(-1) ?? "";
   if (fileName.startsWith("_")) return null;
   try {
-    const raw = await runGhJson<Record<string, unknown>>(execFileImpl, [
+    const raw = await readEntityJson<Record<string, unknown>>(execFileImpl, [
       "api",
       `/repos/${repo}/contents/${wfPath}`,
     ]);
@@ -202,13 +184,13 @@ export async function resolveRepoInventoryData(params: {
   if (isValidRepositoryName(repo) && execFileImpl) {
     try {
       const [rawLabels, rawWf] = await Promise.all([
-        runGhJson<readonly Record<string, unknown>[]>(execFileImpl, [
+        readEntityJson<readonly Record<string, unknown>[]>(execFileImpl, [
           "api",
-          `/repos/${repo}/labels?per_page=100`,
+          `/repos/${repo}/labels?per_page=${ENTITY_PAGE_SIZE}`,
         ]),
-        runGhJson<{ readonly workflows?: readonly Record<string, unknown>[] }>(execFileImpl, [
+        readEntityJson<{ readonly workflows?: readonly Record<string, unknown>[] }>(execFileImpl, [
           "api",
-          `/repos/${repo}/actions/workflows?per_page=100`,
+          `/repos/${repo}/actions/workflows?per_page=${ENTITY_PAGE_SIZE}`,
         ]),
       ]);
       return {
@@ -257,41 +239,48 @@ function deriveEntityWorkStatus(
   return labels.some((l) => l.role === "human-gate") ? "needs-human" : null;
 }
 
+const ENTITY_FIELDS = "number,title,state,url,body,author,createdAt,updatedAt,labels,comments";
+const PR_FIELDS = `${ENTITY_FIELDS},reviews,statusCheckRollup,files`;
+
+async function readEntityView(target: EntityTarget, execImpl: HilExecFileImpl) {
+  const isPr = target.kind === "pull_request";
+  const raw = await readEntityJson<Record<string, unknown>>(execImpl, [
+    isPr ? "pr" : "issue",
+    "view",
+    String(target.number),
+    "--repo",
+    target.repository,
+    "--json",
+    isPr ? PR_FIELDS : ENTITY_FIELDS,
+  ]);
+  const activity = normalizeEntityActivity(raw);
+  const history = await readHistoricalPreviews(target, raw, activity, execImpl);
+  return { raw, activity, history };
+}
+
 /** Fetch a live pull request or issue entity snapshot via `gh` CLI (`shell: false`). */
 export async function fetchGitHubEntityViaGh(
-  kind: "pull_request" | "issue",
+  kind: EntityTarget["kind"],
   repository: string,
   num: number,
   execImpl: HilExecFileImpl,
 ): Promise<GitHubEntitySnapshot> {
-  const fields =
-    kind === "pull_request"
-      ? "number,title,state,url,body,author,createdAt,updatedAt,labels,comments,reviews,statusCheckRollup,files"
-      : "number,title,state,url,body,author,createdAt,updatedAt,labels,comments";
-  const [raw, subIssues] = await Promise.all([
-    runGhJson<Record<string, unknown>>(execImpl, [
-      kind === "pull_request" ? "pr" : "issue",
-      "view",
-      String(num),
-      "--repo",
-      repository,
-      "--json",
-      fields,
-    ]),
-    kind === "issue" ? fetchGitHubSubIssuesViaGh(repository, num, execImpl) : Promise.resolve([]),
+  const target = { kind, repository, number: num };
+  const [{ raw, activity, history }, subIssues, attachments] = await Promise.all([
+    readEntityView(target, execImpl),
+    fetchSubIssues(target, execImpl),
+    readEntityAttachments(target, execImpl),
   ]);
-  const previewSource =
-    hasRawPreviewMarker(raw) || hasRawFallbackPreviewUrl(raw)
-      ? await fetchGitHubPreviewSourceViaGh(kind, repository, num, execImpl)
-      : null;
+  const author =
+    isPlainObject(raw.author) && typeof raw.author.login === "string"
+      ? raw.author.login
+      : undefined;
   const body = typeof raw.body === "string" ? raw.body : "";
   const labels = (Array.isArray(raw.labels) ? raw.labels : []).map((l) =>
     normalizeInventoryLabel(isPlainObject(l) ? l : {}),
   );
   return Object.freeze({
-    kind,
-    repository,
-    number: num,
+    ...target,
     title: String(raw.title ?? `${kind} #${num}`),
     state: String(raw.state ?? "OPEN"),
     url: String(raw.url ?? ""),
@@ -299,7 +288,16 @@ export async function fetchGitHubEntityViaGh(
     workStatus: deriveEntityWorkStatus(raw, labels),
     labels: Object.freeze(labels),
     handoffCheckpoint: parseHandoffCheckpoint(body),
-    ...extractEntityOptionals(raw, normalizeEntityActivity(raw), subIssues, previewSource),
+    ...(author ? { author } : {}),
+    ...(typeof raw.createdAt === "string" ? { createdAt: raw.createdAt } : {}),
+    ...(typeof raw.updatedAt === "string" ? { updatedAt: raw.updatedAt } : {}),
+    ...(activity.length > 0 ? { activity } : {}),
+    ...(Array.isArray(raw.statusCheckRollup)
+      ? { checks: raw.statusCheckRollup.filter(isPlainObject) }
+      : {}),
+    ...(Array.isArray(raw.files) ? { diffFiles: raw.files.filter(isPlainObject) } : {}),
+    ...(subIssues.length > 0 ? { subIssues } : {}),
+    ...discoverEntityPreviews(attachments, history),
   });
 }
 
@@ -318,14 +316,17 @@ async function fetchAllRunJobNames(
   const names: string[] = [];
   let totalCount = 0;
   for (let page = 1; page <= 10; page += 1) {
-    const res = await runGhJson<{ readonly total_count?: number; readonly jobs?: unknown }>(
+    const res = await readEntityJson<{ readonly total_count?: number; readonly jobs?: unknown }>(
       execImpl,
-      ["api", `/repos/${repository}/actions/runs/${runId}/jobs?per_page=100&page=${page}`],
+      [
+        "api",
+        `/repos/${repository}/actions/runs/${runId}/jobs?per_page=${ENTITY_PAGE_SIZE}&page=${page}`,
+      ],
     );
     const batch = extractJobNames(res?.jobs);
     if (typeof res?.total_count === "number") totalCount = res.total_count;
     names.push(...batch);
-    if (batch.length < 100 || (totalCount > 0 && names.length >= totalCount)) break;
+    if (batch.length < ENTITY_PAGE_SIZE || (totalCount > 0 && names.length >= totalCount)) break;
   }
   if (totalCount > names.length) {
     throw new Error(`Incomplete run job list (${names.length} of ${totalCount}) for run ${runId}`);
@@ -339,7 +340,7 @@ export async function fetchGitHubJobViaGh(
   jobId: number,
   execImpl: HilExecFileImpl,
 ): Promise<GitHubJobDetails> {
-  const raw = await runGhJson<Record<string, unknown>>(execImpl, [
+  const raw = await readEntityJson<Record<string, unknown>>(execImpl, [
     "api",
     `/repos/${repository}/actions/jobs/${jobId}`,
   ]);
@@ -350,7 +351,7 @@ export async function fetchGitHubJobViaGh(
     throw new Error(`Incomplete authoritative job metadata for job ${jobId}`);
   }
   const [run, runJobNames] = await Promise.all([
-    runGhJson<Record<string, unknown>>(execImpl, [
+    readEntityJson<Record<string, unknown>>(execImpl, [
       "api",
       `/repos/${repository}/actions/runs/${runId}`,
     ]),
