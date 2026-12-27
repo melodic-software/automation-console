@@ -1,12 +1,15 @@
 name: PR Require Checks
+run-name: >-
+  ${{ vars.QUEUE_REUSE_ENABLED == 'true' && github.event_name == 'pull_request'
+  && format('{0}: {1}', github.sha, github.workflow) || '' }}
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
   schedule:
-    - cron: "47 7 * * *"
+    - cron: "47 7 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -17,37 +20,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-changes:
+    name: Detect Changes
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run-url: ${{ steps.earlier-pass.outputs.run-url }}
+      results: ${{ steps.detect.outputs.results }}
+    steps:
+      - name: Detect a pass of the same checks on the same files
+        id: earlier-pass
+        if: ${{ vars.QUEUE_REUSE_ENABLED == 'true' && github.event_name == 'merge_group' }}
+        continue-on-error: true
+        uses: melodic-software/ci-workflows/.github/actions/detect-earlier-pass@main
+        with:
+          skippable-jobs: Check Package
+
+      - name: Detect relevant jobs
+        id: detect
+        if: ${{ !cancelled() && steps.earlier-pass.outputs.run-url == '' }}
+        uses: melodic-software/ci-workflows/.github/actions/detect-changes@main
+        with:
+          filters: |
+            package:
+              .node-version
+              .npmrc
+              automation.json
+              bin/**
+              biome.json
+              fixtures/**
+              knip.json
+              package.json
+              package-lock.json
+              schemas/**
+              scripts/**
+              src/**
+              test/**
+              tsconfig.json
+              .github/workflows/pr-require-checks.yml
+
   run-checks:
     name: Run Checks
+    needs: detect-changes
+    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' }}
     permissions:
       contents: read
       pull-requests: read
     uses: melodic-software/ci-workflows/.github/workflows/run-checks.yml@main
     with:
       options-json: '{"managed-files-guard":true}'
-      filters: |
-        package:
-          .node-version
-          .npmrc
-          automation.json
-          bin/**
-          biome.json
-          fixtures/**
-          knip.json
-          package.json
-          package-lock.json
-          schemas/**
-          scripts/**
-          src/**
-          test/**
-          tsconfig.json
-          .github/workflows/pr-require-checks.yml
 
   check-package:
     name: Check Package
-    needs: run-checks
-    if: ${{ !cancelled() && needs.run-checks.result != 'skipped' && !contains(needs.run-checks.outputs.results, '"package":"false"') }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    needs: detect-changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.detect-changes.outputs.run-url == '' && !contains(needs.detect-changes.outputs.results, '"package":"false"') }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
@@ -63,19 +95,23 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Run unit and architecture tests
-        run: npm test
-      - name: Verify standalone CLI help
-        run: node bin/automation-console.mjs --help >/dev/null
+      - parallel:
+          - name: Type-check web UI client
+            run: npm run typecheck:client
+          - name: Run unit and architecture tests
+            run: npm run test:unit
+          - name: Verify standalone CLI help
+            run: node bin/automation-console.mjs --help >/dev/null
 
   ci-status:
     name: CI Status
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs:
+      - detect-changes
       - run-checks
       - check-package
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
-    timeout-minutes: 5
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 3
     cache-mode: none
     permissions:
       contents: read
@@ -84,10 +120,12 @@ jobs:
         id: report
         uses: melodic-software/ci-workflows/.github/actions/pr-require-checks/report-ci-status@main
         with:
+          draft: refuse
           options-json: |
             {
               "needs-status": ${{ toJSON(needs) }},
-              "scope-job": "run-checks",
+              "earlier-pass-job": "detect-changes",
+              "scope-job": "detect-changes",
               "scope-map": {
                 "check-package": "package"
               }
