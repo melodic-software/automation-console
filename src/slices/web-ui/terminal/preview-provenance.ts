@@ -18,9 +18,7 @@ export function isTrustedAttachmentActor(actor: unknown): boolean {
   const pin = TRUSTED_BOTS.get(actor.login.toLowerCase());
   if (pin === undefined) return false;
   if (actor.id === undefined) return true;
-  if (typeof actor.id !== "number" || !Number.isSafeInteger(actor.id) || actor.id <= 0)
-    return false;
-  return pin === null || actor.id === pin;
+  return actor.id === pin;
 }
 
 export function isTrustedPreviewAuthor(meta: {

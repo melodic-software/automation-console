@@ -9,7 +9,7 @@ import { emptySnapshot } from "./test-server.ts";
 const REPOSITORY = "acme/demo";
 const AUTOMATION = { login: "github-actions[bot]", id: 41898282 };
 const LANES = { login: "melodic-automation-lanes[bot]", id: 337595936 };
-const PAGES = { login: "cloudflare-pages[bot]" };
+const PAGES = { login: "cloudflare-workers-and-pages[bot]" };
 const HUMAN = { login: "maintainer", type: "User" };
 const EARLY = "2026-12-20T01:00:00Z";
 const LATE = "2026-12-21T02:00:00Z";
@@ -99,6 +99,13 @@ for (const [scenario, provenance, trusted] of [
     false,
   ],
   ["invalid ID", { creator: { ...PAGES, id: -1 }, updated_by_actor: null }, false],
+  ["pinned Cloudflare bot", { creator: { ...PAGES, id: 73139402 }, updated_by_actor: null }, true],
+  ["wrong Cloudflare ID", { creator: { ...PAGES, id: 999 }, updated_by_actor: null }, false],
+  [
+    "unregistered Cloudflare login",
+    { creator: { login: "cloudflare-pages[bot]", id: 999 }, updated_by_actor: null },
+    false,
+  ],
   ["unknown bot", { creator: { login: "other[bot]" }, updated_by_actor: null }, false],
   [
     "mismatched creator ID",
