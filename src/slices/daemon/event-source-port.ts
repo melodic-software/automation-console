@@ -150,7 +150,7 @@ export const STREAM_READY = "event-source:ready";
 /**
  * This `type`, or the end of the process, restores normal polling at once and restarts the producer
  * with capped exponential backoff. With `"reconnecting": true` the producer retries itself and is
- * restarted only if it is not ready in time. Events are ignored until it is ready again.
+ * restarted only if not ready in time. After this `type`, events are ignored until it is ready.
  */
 export const STREAM_DISCONNECTED = "event-source:disconnected";
 /** Limit of one stdout line, such as `{"type":"refresh","repository":"owner/name"}`. */

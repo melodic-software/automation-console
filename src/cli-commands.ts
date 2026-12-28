@@ -143,7 +143,7 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
   ),
   "hil-repo": opt(
     "--hil-repo",
-    "Allow HIL routes for repository (repeatable); writes are refused without --hil-repo or --hil-org",
+    "Allow HIL routes for repository (repeatable); writes are refused without --hil-repo, --hil-org or AUTOMATION_CONSOLE_HIL_ORG",
     "<owner/repo>",
   ),
   "hil-org": opt("--hil-org", "Allow HIL routes for discovered repos in org (repeatable)", "<org>"),
@@ -163,7 +163,7 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
   ),
   "failover-workflow": opt(
     "--failover-workflow",
-    "Workflow file for 1-click HIL failover/rollback; adds it to the dispatch allowlist of --failover-repo, or of every --hil-repo without one",
+    "Workflow file for 1-click HIL failover/rollback; adds it to the dispatch allowlist of --failover-repo, or without one of every repository allowed for HIL",
     "<file>",
   ),
   "failover-repo": opt(

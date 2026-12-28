@@ -1,6 +1,7 @@
 /** Help for `--config`: the keys the monitor config file accepts. */
 export const CONFIG_OPTION_HELP = [
-  "Monitor config JSON object; flags and environment variables override it, unknown keys fail.",
+  "Monitor config JSON object; unknown keys fail. Flags and environment variables override it, but",
+  "--org, --user, --enterprise and --repo add to it.",
   "Keys: org, orgs, user, users, enterprise, enterprises, githubHost, apiVersion, registryRepo,",
   "registryReposByOwner, repositories, pollIntervalMs, reconcileIntervalMs, enabled, budgetReserve,",
   "since, collectRunnerBilling, actionsMonthlyBudgetUsd, orgVariablePrefixes, failoverWorkflow,",

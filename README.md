@@ -31,7 +31,7 @@ node bin/automation-console.mjs dashboard --serve --org <org> --interval 300 --r
   --event-cmd 'node bin/automation-console.mjs event-bridge --url wss://example.org/events'
 ```
 
-To write your own event producer, see [`event-source-port.ts`](src/slices/daemon/event-source-port.ts).
+To write your own event producer, see [`event-source-port.ts`](src/slices/daemon/event-source-port.ts). `/healthz` shows the state of the feed and its last error under `eventSource`.
 
 ## Releasing a held PR
 
