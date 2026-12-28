@@ -14,6 +14,26 @@ function svgEl(tag, attrs) {
  * @typedef {{ id: string; repo: string; title: string; status: string; tone: string; runId?: string; provenance: string }} DelegationNode
  */
 
+const DEPENDENCY_TONES = new Map([
+  ["done", "ok"],
+  ["in-flight", "info"],
+  ["blocked", "warn"],
+  ["ready", "neutral"],
+]);
+
+/**
+ * Badge for a sub-issue: the server's dependency status, else open/closed state.
+ * @param {any} sub
+ * @returns {{ status: string; tone: string }}
+ */
+export function subIssueBadge(sub) {
+  const dependency = sub?.dependencyStatus;
+  const tone = DEPENDENCY_TONES.get(dependency?.kind);
+  if (tone) return { status: String(dependency.label), tone };
+  const closed = /^(?:closed|merged)$/iu.test(String(sub?.state || "open"));
+  return closed ? { status: "Done", tone: "ok" } : { status: "Active", tone: "info" };
+}
+
 /** @param {any} entity @param {string} repo @param {Set<string>} seen @param {DelegationNode[]} nodes */
 function appendSubIssueNodes(entity, repo, seen, nodes) {
   if (!Array.isArray(entity?.subIssues)) return;
@@ -22,13 +42,11 @@ function appendSubIssueNodes(entity, repo, seen, nodes) {
     const ref = `${subRepo}#${sub?.number ?? ""}`;
     if (seen.has(ref)) continue;
     seen.add(ref);
-    const closed = /^(?:closed|merged)$/iu.test(String(sub?.state || "open"));
     nodes.push({
       id: ref,
       repo: subRepo,
       title: String(sub?.title || ref),
-      status: closed ? "Done" : "Active",
-      tone: closed ? "ok" : "info",
+      ...subIssueBadge(sub),
       provenance: "GitHub sub-issue · single-repo scope",
     });
   }
@@ -95,7 +113,7 @@ function buildRollupBarSvg(nodes) {
     class: "delegation-rollup-svg",
     viewBox: "0 0 100 6",
     role: "img",
-    "aria-label": `Delegation rollup: ${counts.ok} done, ${counts.info} active, ${counts.warn} waiting, ${counts.danger} failed`,
+    "aria-label": `Delegation rollup: ${counts.ok} done, ${counts.info} active, ${counts.warn} waiting, ${counts.neutral} other, ${counts.danger} failed`,
   });
   svg.appendChild(
     svgEl("rect", { x: "0", y: "0", width: "100", height: "6", fill: "var(--surface-track)" }),

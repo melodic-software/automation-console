@@ -1,4 +1,5 @@
-/** Help for `--config`: the keys the monitor config file accepts. */
+import { REMOTE_INGRESS_ENV_HELP } from "./cli-remote-ingress.ts";
+
 export const CONFIG_OPTION_HELP = [
   "Monitor config JSON object; unknown keys fail. Flags and environment variables override it, but",
   "--org, --user, --enterprise and --repo add to it.",
@@ -17,7 +18,7 @@ export const ENV_HELP_BLOCK = `Environment (used when the matching option is abs
   AUTOMATION_CONSOLE_BUDGET_RESERVE      Same as --budget-reserve
   AUTOMATION_CONSOLE_RUNNER_BILLING      on or off: query cached GitHub Actions runner minutes timing (default: off)
   AUTOMATION_CONSOLE_HIL_ORG             Comma/space-separated orgs for HIL actions (when --hil-repo/--hil-org omitted)
-
+${REMOTE_INGRESS_ENV_HELP}
 GitHub token for github.com and *.ghe.com, first match wins:
   1. --token-cmd
   2. GH_TOKEN

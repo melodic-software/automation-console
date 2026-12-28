@@ -62,7 +62,7 @@ function renderCustomizePopover(q: Query): string {
   </div>`;
 }
 
-function collectionPill(coll: Model["collection"]): {
+export function collectionPill(coll: Model["collection"]): {
   readonly dotCls: string;
   readonly pillText: string;
 } {
@@ -70,7 +70,7 @@ function collectionPill(coll: Model["collection"]): {
   if (coll.state === "active") {
     return {
       dotCls: "pulse-dot",
-      pillText: `Live · ${Math.round(coll.pollIntervalMs / 1_000)}s`,
+      pillText: `Live · ${Math.round((coll.effectivePollIntervalMs ?? coll.pollIntervalMs) / 1_000)}s`,
     };
   }
   if (coll.state === "paused") return { dotCls: "pulse-dot paused", pillText: "Paused" };

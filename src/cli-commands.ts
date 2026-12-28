@@ -1,4 +1,5 @@
 import { CONFIG_OPTION_HELP, ENV_HELP_BLOCK } from "./cli-help-text.ts";
+import * as ingress from "./cli-remote-ingress.ts";
 
 type CliCommandName =
   "event-bridge" | "status" | "bottlenecks" | "trace" | "worktree-audit" | "dashboard" | "serve";
@@ -186,6 +187,7 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "Optional loopback-only URL (127.0.0.1 / ::1 / localhost) for read-only ccar /api/status card",
     "<url>",
   ),
+  ...ingress.REMOTE_INGRESS_OPTION_DOCS,
   once: opt("--once", "Run one monitor cycle and exit (for serve/daemon/dashboard --serve)"),
   help: opt("-h, --help", "Show help for root or a specific command"),
   version: opt("-v, --version", "Show version"),
@@ -232,6 +234,7 @@ const LIVE_SERVER_OPTIONS = [
   "failover-tier",
   "rollback-tier",
   "ccar-url",
+  ...ingress.REMOTE_INGRESS_OPTION_KEYS,
   "once",
 ] as const;
 
