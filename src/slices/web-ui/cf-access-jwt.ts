@@ -20,6 +20,14 @@ export interface CfAccessVerifierOptions {
 
 export type CfAccessVerifier = (token: string) => Promise<boolean>;
 
+/** `email` is the claim from a signature-verified token, never from an unverified one. */
+export type CfAccessIdentity =
+  { readonly valid: true; readonly email: string | undefined } | { readonly valid: false };
+
+export type CfAccessIdentityVerifier = (token: string) => Promise<CfAccessIdentity>;
+
+const REJECTED: CfAccessIdentity = Object.freeze({ valid: false });
+
 type KeySet = ReadonlyMap<string, KeyObject>;
 
 function decodeSegment(segment: string): Record<string, unknown> | null {
@@ -92,6 +100,14 @@ function hasAllowedEmail(email: unknown, allowed: ReadonlySet<string>): boolean 
 
 /** Build a fail-closed verifier for `Cf-Access-Jwt-Assertion` tokens (RS256 only). */
 export function createCfAccessVerifier(options: CfAccessVerifierOptions): CfAccessVerifier {
+  const verifyWithIdentity = createCfAccessIdentityVerifier(options);
+  return async (token) => (await verifyWithIdentity(token)).valid;
+}
+
+/** Same checks as `createCfAccessVerifier`, also returning the verified email claim. */
+export function createCfAccessIdentityVerifier(
+  options: CfAccessVerifierOptions,
+): CfAccessIdentityVerifier {
   const team = options.team.trim().toLowerCase();
   if (!TEAM_LABEL_PATTERN.test(team)) {
     throw new RangeError("Cloudflare Access team must be a bare team name (<team> only)");
@@ -113,22 +129,27 @@ export function createCfAccessVerifier(options: CfAccessVerifierOptions): CfAcce
     );
   };
 
+  const identityFrom = (claims: Record<string, unknown>): CfAccessIdentity => {
+    if (!hasValidClaims(claims)) return REJECTED;
+    return { valid: true, email: typeof claims.email === "string" ? claims.email : undefined };
+  };
+
   return async (token) => {
-    if (token.length > MAX_TOKEN_CHARS) return false;
+    if (token.length > MAX_TOKEN_CHARS) return REJECTED;
     const segments = token.split(".");
-    if (segments.length !== JWT_SEGMENT_COUNT) return false;
+    if (segments.length !== JWT_SEGMENT_COUNT) return REJECTED;
     const [head = "", payload = "", signature = ""] = segments;
     const header = decodeSegment(head);
     const claims = decodeSegment(payload);
-    if (header?.alg !== "RS256" || typeof header.kid !== "string" || !claims) return false;
+    if (header?.alg !== "RS256" || typeof header.kid !== "string" || !claims) return REJECTED;
     try {
       const key = await lookupKey(header.kid);
-      if (!key) return false;
+      if (!key) return REJECTED;
       const signed = Buffer.from(`${head}.${payload}`);
-      if (!verify("RSA-SHA256", signed, key, Buffer.from(signature, "base64url"))) return false;
+      if (!verify("RSA-SHA256", signed, key, Buffer.from(signature, "base64url"))) return REJECTED;
     } catch {
-      return false;
+      return REJECTED;
     }
-    return hasValidClaims(claims);
+    return identityFrom(claims);
   };
 }

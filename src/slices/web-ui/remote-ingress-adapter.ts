@@ -1,7 +1,12 @@
 import http from "node:http";
 import type { Duplex } from "node:stream";
 
-import { type CfAccessVerifier, createCfAccessVerifier } from "./cf-access-jwt.ts";
+import { type AuditLogger, createAuditLogger } from "./audit-log.ts";
+import {
+  type CfAccessIdentity,
+  type CfAccessIdentityVerifier,
+  createCfAccessIdentityVerifier,
+} from "./cf-access-jwt.ts";
 import { assertLoopbackHost, formatLoopbackUrl } from "./loopback-security.ts";
 
 const INGRESS_HOST = "127.0.0.1";
@@ -31,10 +36,15 @@ const READ_PATHS: ReadonlySet<string> = new Set([
   "/api/runs",
 ]);
 const READ_PREFIXES = ["/app/", "/api/entity/", "/api/runs/"] as const;
-const HIL_MUTATION_PATHS: ReadonlySet<string> = new Set([
-  "/api/hil/async-resume",
-  "/api/hil/release-hold",
+type HilMutationAction = "hil.async-resume" | "hil.release-hold";
+const HIL_MUTATION_ACTIONS: ReadonlyMap<string, HilMutationAction> = new Map<
+  string,
+  HilMutationAction
+>([
+  ["/api/hil/async-resume", "hil.async-resume"],
+  ["/api/hil/release-hold", "hil.release-hold"],
 ]);
+const UNVERIFIED: CfAccessIdentity = Object.freeze({ valid: false });
 const HOP_BY_HOP_HEADERS = [
   "connection",
   "keep-alive",
@@ -55,6 +65,8 @@ export interface RemoteIngressOptions {
   readonly accessAud?: string | undefined;
   readonly allowHilMutations?: boolean | undefined;
   readonly allowedEmails?: readonly string[] | undefined;
+  readonly requireJwtForReads?: boolean | undefined;
+  readonly auditLog?: AuditLogger | undefined;
   readonly fetchImpl?: typeof fetch | undefined;
 }
 
@@ -67,7 +79,9 @@ export interface RemoteIngressHandle {
 interface IngressPolicy {
   readonly dashboardPort: number;
   readonly allowedOrigin: string | undefined;
-  readonly verifyJwt: CfAccessVerifier | null;
+  readonly verifyJwt: CfAccessIdentityVerifier | null;
+  readonly requireJwtForReads: boolean;
+  readonly auditLog: AuditLogger | null;
 }
 
 function normalizeOrigin(raw: string | undefined): string | undefined {
@@ -80,23 +94,34 @@ function normalizeOrigin(raw: string | undefined): string | undefined {
   return value;
 }
 
-function buildPolicy(options: RemoteIngressOptions, dashboardPort: number): IngressPolicy {
-  const allowedOrigin = normalizeOrigin(options.allowedOrigin);
-  if (!options.allowHilMutations) return { dashboardPort, allowedOrigin, verifyJwt: null };
+function buildVerifier(options: RemoteIngressOptions): CfAccessIdentityVerifier {
   const team = options.accessTeamDomain?.trim();
   const audience = options.accessAud?.trim();
-  if (!allowedOrigin || !team || !audience) {
-    throw new RangeError(
-      "Remote HIL mutations require an allowed origin, an Access team, and an Access AUD",
-    );
+  if (!team || !audience) {
+    throw new RangeError("Remote ingress JWT checks require an Access team and an Access AUD");
   }
-  const verifyJwt = createCfAccessVerifier({
+  return createCfAccessIdentityVerifier({
     team,
     audience,
     allowedEmails: options.allowedEmails,
     fetchImpl: options.fetchImpl,
   });
-  return { dashboardPort, allowedOrigin, verifyJwt };
+}
+
+function buildPolicy(options: RemoteIngressOptions, dashboardPort: number): IngressPolicy {
+  const allowedOrigin = normalizeOrigin(options.allowedOrigin);
+  const allowHil = options.allowHilMutations === true;
+  const requireJwtForReads = options.requireJwtForReads === true;
+  if (allowHil && !allowedOrigin) {
+    throw new RangeError("Remote HIL mutations require an allowed origin");
+  }
+  return {
+    dashboardPort,
+    allowedOrigin,
+    requireJwtForReads,
+    verifyJwt: allowHil || requireJwtForReads ? buildVerifier(options) : null,
+    auditLog: allowHil ? (options.auditLog ?? createAuditLogger()) : null,
+  };
 }
 
 function canonicalPath(target: string): string | null {
@@ -123,14 +148,40 @@ function isExpectedHost(req: http.IncomingMessage, policy: IngressPolicy): boole
   );
 }
 
-async function isAuthorizedMutation(
+async function verifyAssertion(
   req: http.IncomingMessage,
   policy: IngressPolicy,
-): Promise<boolean> {
-  const { origin, [JWT_HEADER]: token, "sec-fetch-site": site } = req.headers;
-  if (!policy.verifyJwt || origin !== policy.allowedOrigin) return false;
-  if (site !== undefined && site !== "same-origin") return false;
-  return typeof token === "string" && policy.verifyJwt(token);
+): Promise<CfAccessIdentity> {
+  const token = req.headers[JWT_HEADER];
+  return policy.verifyJwt && typeof token === "string" ? policy.verifyJwt(token) : UNVERIFIED;
+}
+
+async function authorizeMutation(
+  req: http.IncomingMessage,
+  policy: IngressPolicy,
+): Promise<CfAccessIdentity> {
+  const { origin, "sec-fetch-site": site } = req.headers;
+  if (!isExpectedHost(req, policy) || origin !== policy.allowedOrigin) return UNVERIFIED;
+  if (site !== undefined && site !== "same-origin") return UNVERIFIED;
+  return verifyAssertion(req, policy);
+}
+
+function recordMutation(
+  auditLog: AuditLogger,
+  path: string,
+  action: HilMutationAction,
+  identity: CfAccessIdentity,
+): void {
+  const accessEmail = (identity.valid ? identity.email : undefined) ?? "unknown";
+  try {
+    auditLog.record({
+      action,
+      outcome: identity.valid ? "allowed" : "denied",
+      details: { remoteIngress: true, accessEmail, path },
+    });
+  } catch {
+    return;
+  }
 }
 
 function stripHopByHop(headers: http.IncomingHttpHeaders): http.IncomingHttpHeaders {
@@ -170,6 +221,7 @@ function proxyRequest(
   res: http.ServerResponse,
   policy: IngressPolicy,
 ): void {
+  if (res.destroyed) return;
   const upstream = http.request({
     host: UPSTREAM_HOST,
     port: policy.dashboardPort,
@@ -200,11 +252,16 @@ async function handleRequest(
 ): Promise<void> {
   const method = req.method ?? "";
   const path = canonicalPath(req.url ?? "");
-  if (path === null || !isExpectedHost(req, policy)) return refuse(res, 403, "Forbidden");
-  if (isReadRoute(method, path)) return proxyRequest(req, res, policy);
-  const isMutation = method === "POST" && HIL_MUTATION_PATHS.has(path);
-  if (isMutation && (await isAuthorizedMutation(req, policy))) {
-    return proxyRequest(req, res, policy);
+  if (path === null) return refuse(res, 403, "Forbidden");
+  const action = method === "POST" ? HIL_MUTATION_ACTIONS.get(path) : undefined;
+  if (action && policy.auditLog) {
+    const identity = await authorizeMutation(req, policy);
+    recordMutation(policy.auditLog, path, action, identity);
+    if (identity.valid) return proxyRequest(req, res, policy);
+  } else if (isReadRoute(method, path) && isExpectedHost(req, policy)) {
+    if (!policy.requireJwtForReads || (await verifyAssertion(req, policy)).valid) {
+      return proxyRequest(req, res, policy);
+    }
   }
   refuse(res, 403, "Forbidden");
 }
@@ -261,12 +318,14 @@ export async function attachRemoteIngress<
     readonly host: string;
     readonly port: number;
     readonly close: () => Promise<void>;
+    readonly auditLog?: AuditLogger | undefined;
   },
 >(server: T, options: RemoteIngressOptions | undefined): Promise<T> {
   if (!options) return server;
   let ingress: RemoteIngressHandle;
   try {
-    ingress = await startRemoteIngressAdapter(options, server);
+    const auditLog = options.auditLog ?? server.auditLog;
+    ingress = await startRemoteIngressAdapter({ ...options, auditLog }, server);
   } catch (error) {
     await server.close();
     throw error;

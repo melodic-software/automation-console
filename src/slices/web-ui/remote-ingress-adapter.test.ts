@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { createAuditLogger } from "./audit-log.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import { type RemoteIngressOptions, startRemoteIngressAdapter } from "./remote-ingress-adapter.ts";
 
@@ -70,14 +74,21 @@ async function startUpstream(t: TestContext) {
   return { port: address.port, seen };
 }
 
+function tempAudit(t: TestContext) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ingress-audit-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return createAuditLogger({ filePath: path.join(dir, "audit.jsonl") });
+}
+
 async function setup(t: TestContext, options: Partial<RemoteIngressOptions> = {}) {
+  const auditLog = tempAudit(t);
   const upstream = await startUpstream(t);
   const ingress = await startRemoteIngressAdapter(
-    { port: 0, ...options },
+    { port: 0, auditLog, ...options },
     { host: "127.0.0.1", port: upstream.port },
   );
   t.after(() => ingress.close());
-  return { upstream, ingress };
+  return { upstream, ingress, auditLog };
 }
 
 function send(
@@ -247,9 +258,13 @@ test("the real dashboard still enforces its boot CSRF token behind the adapter",
   const dashboard = await startDashboardServer({
     getSnapshot: () => ({ repoConventions: [], status: { repositories: [] } }) as never,
     snapshotWatchIntervalMs: 0,
+    auditLog: { filePath: tempAudit(t).filePath },
   });
   t.after(() => dashboard.close());
-  const ingress = await startRemoteIngressAdapter({ port: 0, ...PHASE_10B }, dashboard);
+  const ingress = await startRemoteIngressAdapter(
+    { port: 0, auditLog: dashboard.auditLog, ...PHASE_10B },
+    dashboard,
+  );
   t.after(() => ingress.close());
 
   const session = await send(ingress.port, "GET", "/api/session", { host: PUBLIC_HOST });
@@ -278,6 +293,83 @@ test("startup fails closed on unsafe configuration", async () => {
       startRemoteIngressAdapter({ port: 0, ...options }, dashboard),
       RangeError,
       JSON.stringify(options),
+    );
+  }
+});
+
+test("remote HIL decisions are audited with the verified email and never the token", async (t) => {
+  const { ingress, auditLog } = await setup(t, PHASE_10B);
+  const token = mint();
+  const forged = mint({ email: "intruder@example.org" });
+  for (const route of HIL_PATHS) {
+    const ok = hilHeaders({ "cf-access-jwt-assertion": token });
+    assert.equal((await send(ingress.port, "POST", `${route}?x=1`, ok, "{}")).status, 200);
+    for (const overrides of [
+      { "cf-access-jwt-assertion": forged },
+      { origin: "https://evil.example.org" },
+      { host: "rebound.example.org" },
+    ]) {
+      const res = await send(ingress.port, "POST", route, hilHeaders(overrides), "{}");
+      assert.equal(res.status, 403);
+    }
+  }
+  const expected = HIL_PATHS.flatMap((route) => {
+    const action = route.replace("/api/hil/", "hil.");
+    const entry = (outcome: string, accessEmail: string) => ({
+      action,
+      outcome,
+      details: { remoteIngress: true, accessEmail, path: route },
+    });
+    const denied = entry("denied", "unknown");
+    return [entry("allowed", "op@example.org"), denied, denied, denied];
+  });
+  assert.deepEqual(
+    auditLog.readRecent().map(({ action, outcome, details }) => ({ action, outcome, details })),
+    expected,
+  );
+  const file = readFileSync(auditLog.filePath, "utf8");
+  for (const secret of [token, forged, ...token.split("."), "boot-token"]) {
+    assert.equal(file.includes(secret), false);
+  }
+});
+
+test("reads need a valid assertion when requireJwtForReads is on", async (t) => {
+  const { upstream, ingress, auditLog } = await setup(t, {
+    ...PHASE_10B,
+    allowHilMutations: false,
+    allowedOrigin: undefined,
+    requireJwtForReads: true,
+  });
+  const rejected: http.OutgoingHttpHeaders[] = [
+    {},
+    { "cf-access-jwt-assertion": "a.b.c" },
+    { "cf-access-jwt-assertion": mint({ exp: 1 }) },
+  ];
+  for (const method of ["GET", "HEAD"]) {
+    for (const route of ["/", "/api/state", "/api/events", "/app/main.js"]) {
+      for (const headers of rejected) {
+        assert.equal((await send(ingress.port, method, route, headers)).status, 403, route);
+      }
+    }
+  }
+  assert.equal(upstream.seen.length, 0);
+  const headers = { "cf-access-jwt-assertion": mint() };
+  const res = await send(ingress.port, "GET", "/api/state", headers);
+  assert.deepEqual(res, { status: 200, body: "upstream-ok" });
+  assert.equal(upstream.seen[0]?.headers["cf-access-jwt-assertion"], undefined);
+  for (const route of HIL_PATHS) {
+    assert.equal((await send(ingress.port, "POST", route, hilHeaders(), "{}")).status, 403);
+  }
+  assert.equal(upstream.seen.length, 1);
+  assert.deepEqual(auditLog.readRecent(), []);
+});
+
+test("requireJwtForReads refuses to start without an Access team and AUD", async () => {
+  const dashboard = { host: "127.0.0.1", port: 8775 };
+  for (const options of [{ accessAud: "aud-tag" }, { accessTeamDomain: "acme" }]) {
+    await assert.rejects(
+      startRemoteIngressAdapter({ port: 0, requireJwtForReads: true, ...options }, dashboard),
+      RangeError,
     );
   }
 });

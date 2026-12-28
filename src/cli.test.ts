@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { runCli } from "./cli.ts";
+import { resolveRemoteIngressOptions } from "./cli-remote-ingress.ts";
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
@@ -916,4 +917,40 @@ test("bottlenecks CLI merges per-PR snapshot pr-ci-hold fallback for uncovered P
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("resolveRemoteIngressOptions parses --remote-ingress-require-jwt-reads from CLI and env and fails closed without a port", () => {
+  assert.equal(
+    resolveRemoteIngressOptions({ "remote-ingress-port": "8776" }, {})?.requireJwtForReads,
+    false,
+  );
+  assert.equal(
+    resolveRemoteIngressOptions(
+      { "remote-ingress-port": "8776", "remote-ingress-require-jwt-reads": true },
+      {},
+    )?.requireJwtForReads,
+    true,
+  );
+  assert.equal(
+    resolveRemoteIngressOptions(
+      {},
+      {
+        AUTOMATION_CONSOLE_REMOTE_INGRESS_PORT: "8776",
+        AUTOMATION_CONSOLE_REMOTE_INGRESS_REQUIRE_JWT_READS: "on",
+      },
+    )?.requireJwtForReads,
+    true,
+  );
+  assert.throws(
+    () => resolveRemoteIngressOptions({ "remote-ingress-require-jwt-reads": true }, {}),
+    /--remote-ingress-require-jwt-reads requires --remote-ingress-port/u,
+  );
+  assert.throws(
+    () =>
+      resolveRemoteIngressOptions(
+        { "remote-ingress-port": "8776" },
+        { AUTOMATION_CONSOLE_REMOTE_INGRESS_REQUIRE_JWT_READS: "maybe" },
+      ),
+    /AUTOMATION_CONSOLE_REMOTE_INGRESS_REQUIRE_JWT_READS must be on or off/u,
+  );
 });
