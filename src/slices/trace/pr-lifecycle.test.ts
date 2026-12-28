@@ -3,26 +3,26 @@ import { test } from "node:test";
 
 import * as trace from "./index.ts";
 
-const landedSha = "a33cd5c5ffdd58de252a18766b1c64f0340a3a96";
+const landedSha = "a".repeat(40);
 const checks = {
-  run: 52193842612,
+  run: 1001,
   attempt: 1,
   traceId: "3c538e47d903bfbe9a975fd9c68a1ee1",
 };
 const review = {
-  run: 52194757910,
+  run: 1002,
   attempt: 1,
   traceId: "e41066931e85f0f5b09b3e379f12bda8",
   parentRun: null,
 };
 const queue = {
-  run: 52195700408,
+  run: 1003,
   attempt: 1,
   traceId: "284c5cd161aa32de8aaca0f90597a079",
 };
 const snapshot = Object.freeze({
   asOf: "2026-12-28T01:00:00Z",
-  repository: "melodic-software/game-studio",
+  repository: "acme/app",
   pr: 120,
   landedSha,
   checks,
@@ -39,7 +39,7 @@ const snapshot = Object.freeze({
   recovery: "no_matching_completion" as const,
 });
 
-test("game-studio #120 preserves all three traces without inventing a parent, cache hit or cost", () => {
+test("exact landed group preserves all three traces without inventing a parent, cache hit or cost", () => {
   const projection = trace.projectPrLifecycle(snapshot);
   assert.deepEqual(projection, {
     schemaVersion: 1,
@@ -57,7 +57,7 @@ test("game-studio #120 preserves all three traces without inventing a parent, ca
     queue,
     cacheRestoreOutcome: null,
     avoidableRunnerSeconds: null,
-    gaps: ["automatic_parent_edge", "restore_outcome", "complete_job_cost"],
+    gaps: ["automatic_parent_edge", "main_health_context", "restore_outcome", "complete_job_cost"],
   });
   assert.equal(JSON.stringify(projection), JSON.stringify(trace.projectPrLifecycle(snapshot)));
 });
@@ -74,6 +74,9 @@ test("a later same-SHA main failure overrides a queue pass and preserves observe
   };
   const result = trace.projectPrLifecycle({
     ...snapshot,
+    tipSha: landedSha,
+    bypassed: false,
+    cron: { expectedAt: "2026-12-28T00:48:00Z", observedAt: "2026-12-28T00:50:00Z" },
     gates: [mainCheck, ...snapshot.gates],
     review: { ...review, parentRun },
     cacheRestoreOutcome: "fallback",
@@ -125,6 +128,7 @@ test("missing stages, recovery evidence and cache observations stay explicit", (
     "review",
     "automatic_parent_edge",
     "queue",
+    "main_health_context",
     "recovery",
     "restore_outcome",
     "complete_job_cost",

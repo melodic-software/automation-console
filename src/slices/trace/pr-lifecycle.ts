@@ -15,6 +15,8 @@ const GAP = Object.freeze({
   review: "review",
   parent: "automatic_parent_edge",
   queue: "queue",
+  mainCoverage: "main_branch_ci_coverage",
+  mainContext: "main_health_context",
   recovery: "recovery",
   cache: "restore_outcome",
   cost: "complete_job_cost",
@@ -33,7 +35,7 @@ type RecoveryStatus =
 
 /** One repository and PR head. Review identity comes from the originating PR, never the review runner's checkout. */
 export interface PrLifecycleEvidence
-  extends Pick<MainHealthEvidence, "tipSha" | "bypassed" | "cron"> {
+  extends Pick<MainHealthEvidence, "tipSha" | "bypassed" | "cron" | "incompleteMainCoverage"> {
   readonly asOf: string;
   readonly repository: string;
   readonly pr: number;
@@ -61,6 +63,34 @@ function projectReview({ review, checks }: PrLifecycleEvidence) {
   return Object.freeze({ ...reference(review), parentRun: matches ? reference(parent) : null });
 }
 
+function collectLifecycleGaps(
+  evidence: PrLifecycleEvidence,
+  resolved: {
+    readonly review: ReturnType<typeof projectReview>;
+    readonly queue: GateEvidence | undefined;
+    readonly cacheRestoreOutcome: CacheRestoreOutcome | undefined;
+  },
+): readonly LifecycleGap[] {
+  const gaps: LifecycleGap[] = [];
+  if (!evidence.landedSha) gaps.push(GAP.landing);
+  if (!evidence.checks) gaps.push(GAP.checks);
+  if (!resolved.review) gaps.push(GAP.review);
+  if (!resolved.review?.parentRun) gaps.push(GAP.parent);
+  if (!resolved.queue) gaps.push(GAP.queue);
+  if (evidence.incompleteMainCoverage) gaps.push(GAP.mainCoverage);
+  if (
+    evidence.tipSha === undefined ||
+    evidence.bypassed === undefined ||
+    evidence.cron === undefined
+  ) {
+    gaps.push(GAP.mainContext);
+  }
+  if (!evidence.recovery) gaps.push(GAP.recovery);
+  if (!resolved.cacheRestoreOutcome) gaps.push(GAP.cache);
+  if (evidence.avoidableRunnerSeconds === undefined) gaps.push(GAP.cost);
+  return Object.freeze(gaps);
+}
+
 export function projectPrLifecycle(evidence: PrLifecycleEvidence) {
   const { asOf, repository, pr, landedSha, gates = [] } = evidence;
   const asOfMs = Date.parse(asOf);
@@ -72,15 +102,7 @@ export function projectPrLifecycle(evidence: PrLifecycleEvidence) {
   });
   const review = projectReview(evidence);
   const cacheRestoreOutcome = evidence.cacheRestoreOutcome ?? queue?.cacheRestoreOutcome;
-  const gaps: LifecycleGap[] = [];
-  if (!landedSha) gaps.push(GAP.landing);
-  if (!evidence.checks) gaps.push(GAP.checks);
-  if (!review) gaps.push(GAP.review);
-  if (!review?.parentRun) gaps.push(GAP.parent);
-  if (!queue) gaps.push(GAP.queue);
-  if (!evidence.recovery) gaps.push(GAP.recovery);
-  if (!cacheRestoreOutcome) gaps.push(GAP.cache);
-  if (evidence.avoidableRunnerSeconds === undefined) gaps.push(GAP.cost);
+  const gaps = collectLifecycleGaps(evidence, { review, queue, cacheRestoreOutcome });
 
   return Object.freeze({
     schemaVersion: SCHEMA_VERSION,
@@ -98,7 +120,7 @@ export function projectPrLifecycle(evidence: PrLifecycleEvidence) {
     queue: reference(queue),
     cacheRestoreOutcome: cacheRestoreOutcome ?? null,
     avoidableRunnerSeconds: evidence.avoidableRunnerSeconds ?? null,
-    gaps: Object.freeze(gaps),
+    gaps,
   });
 }
 

@@ -5,20 +5,20 @@ import * as daemon from "./index.ts";
 import { mainRun } from "./test-main-runs.ts";
 
 const AS_OF = "2026-12-28T01:00:00Z";
-const CANDIDATE = mainRun(52195822927, "failure", "2026-12-28T00:47:01Z", {
+const CANDIDATE = mainRun(2001, "failure", "2026-12-28T00:47:01Z", {
   event: "merge_group",
-  head_branch: "gh-readonly-queue/main/pr-24311-df747ca979e14f2810d35fa19b2533a4a7036bc1",
-  head_sha: "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+  head_branch: `gh-readonly-queue/main/pr-243-${"d".repeat(40)}`,
+  head_sha: "e".repeat(40),
   run_attempt: 1,
 });
-const SCHEDULED = mainRun(51750293273, "failure", "2026-12-25T07:51:17Z", {
+const SCHEDULED = mainRun(2002, "failure", "2026-12-25T07:51:17Z", {
   event: "schedule",
-  head_sha: "702617ddfc4ee47134770175cd4decfb5bea7df3",
+  head_sha: "f".repeat(40),
   run_attempt: 1,
 });
 
-test("claude-code-plugins 52195822927 is a failed candidate with no main incident", () => {
-  const repoKey = "melodic-software/claude-code-plugins";
+test("a failed merge-queue candidate emits candidate_failed with no main incident", () => {
+  const repoKey = "acme/service";
   for (const run of [
     CANDIDATE,
     { ...CANDIDATE, event: "" },
@@ -37,14 +37,14 @@ test("claude-code-plugins 52195822927 is a failed candidate with no main inciden
     assert.equal(daemon.computeMainRedDurationMs([...main, ...events], AS_OF), null);
     const queue = events.find((event) => event.kind === "merge-queue");
     assert.equal(queue?.mainHealth, "candidate_failed");
-    assert.equal(queue?.runId, 52195822927);
+    assert.equal(queue?.runId, 2001);
   }
 });
 
-test("songwriting 51750293273 opens a main incident with the failing SHA and attempt", () => {
+test("a failed scheduled main run opens a main incident with the failing SHA and attempt", () => {
   const events = daemon.extractMainBranchCiEvents(
     [SCHEDULED, SCHEDULED],
-    "melodic-software/songwriting",
+    "acme/service",
     "main",
     AS_OF,
   );
@@ -53,7 +53,7 @@ test("songwriting 51750293273 opens a main incident with the failing SHA and att
   assert.equal(red.mainRedByRepo[0]?.intervals.length, 1);
   assert.equal(red.mainRedDurationMs, Date.parse(AS_OF) - Date.parse(SCHEDULED.updated_at));
   assert.equal(events[0]?.mainHealth, "main_failed");
-  assert.equal(events[0]?.headSha, "702617ddfc4ee47134770175cd4decfb5bea7df3");
+  assert.equal(events[0]?.headSha, "f".repeat(40));
   assert.equal(events[0]?.runAttempt, 1);
 });
 

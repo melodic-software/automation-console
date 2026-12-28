@@ -8,34 +8,63 @@ import { buildTestZip } from "./test-zip.ts";
 
 const MERGED_AT = "2026-12-28T00:41:26Z";
 const AS_OF = "2026-12-28T01:00:00Z";
-const SHA = "a33cd5c5ffdd58de252a18766b1c64f0340a3a96";
-const HEAD = "9b3b11689d48a9fe7ebf15a5b0bb5204c39eb751";
-const BASE = "b2628cb58a13a720fec63ef30625a5678e241388";
-const CHECKS = mainRun(52193842612, "success", "2026-12-28T00:25:19Z", {
+const SHA = "a".repeat(40);
+const HEAD = "b".repeat(40);
+const BASE = "c".repeat(40);
+const CHECKS = mainRun(1001, "success", "2026-12-28T00:25:19Z", {
   head_sha: HEAD,
-  head_branch: "work/names-as-data",
+  head_branch: "work/feature-slice",
   event: "pull_request",
   run_attempt: 1,
 });
-const REVIEW = mainRun(52194757910, "success", "2026-12-28T00:31:38Z", {
+const REVIEW = mainRun(1002, "success", "2026-12-28T00:31:38Z", {
   path: ".github/workflows/on-pull-request-review.yml",
   head_sha: BASE,
   event: "workflow_run",
   run_attempt: 1,
 });
-const QUEUE = mainRun(52195700408, "success", "2026-12-28T00:41:03Z", {
+const QUEUE = mainRun(1003, "success", "2026-12-28T00:41:03Z", {
   head_sha: SHA,
   head_branch: `gh-readonly-queue/main/pr-120-${BASE}`,
   event: "merge_group",
   run_attempt: 1,
 });
 
+interface ArtifactFixture {
+  readonly id: number;
+  readonly workflowRunId?: number;
+  readonly spans: readonly object[];
+}
+
+function toArtifactMeta(art: ArtifactFixture) {
+  const base = {
+    id: art.id,
+    name: `automation-telemetry-work-${art.workflowRunId ?? 9999}-1`,
+    expired: false,
+  };
+  return art.workflowRunId === undefined
+    ? base
+    : { ...base, workflow_run: { id: art.workflowRunId, run_attempt: 1 } };
+}
+
+function respondArtifactZip(pathname: string, byId: ReadonlyMap<number, ArtifactFixture>) {
+  const zipMatch = /\/artifacts\/(\d+)\/zip$/u.exec(pathname);
+  if (!zipMatch) return null;
+  const art = byId.get(Number(zipMatch[1]));
+  const content = JSON.stringify({
+    resourceSpans: [{ scopeSpans: [{ spans: art?.spans ?? [] }] }],
+  });
+  return new Response(Buffer.from(buildTestZip([{ name: "otel.jsonl", content }])));
+}
+
 async function collect(
   runs: readonly object[],
   main: readonly object[] = [],
-  spans: readonly object[] = [],
-  context = {},
+  artifacts: readonly ArtifactFixture[] = [],
+  context?: Record<string, unknown>,
+  options: { readonly failMainFetch?: boolean } = {},
 ) {
+  const byId = new Map(artifacts.map((art) => [art.id, art]));
   const client = createGitHubEtagClient({
     token: "fixture",
     fetchImpl: async (url) => {
@@ -51,17 +80,14 @@ async function collect(
           },
         ]);
       if (pathname.endsWith("/artifacts"))
-        return Response.json({
-          artifacts: spans.length
-            ? [{ id: 701, name: "automation-telemetry-work-52194757910-1", expired: false }]
-            : [],
-        });
-      if (pathname.endsWith("/artifacts/701/zip")) {
-        const content = JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans }] }] });
-        return new Response(Buffer.from(buildTestZip([{ name: "otel.jsonl", content }])));
-      }
+        return Response.json({ artifacts: artifacts.map(toArtifactMeta) });
+      const zipResponse = respondArtifactZip(pathname, byId);
+      if (zipResponse) return zipResponse;
       if (pathname.endsWith("/actions/runs")) return runsResponse(runs);
-      if (pathname.endsWith("/pr-require-checks.yml/runs")) return runsResponse(main);
+      if (pathname.endsWith("/pr-require-checks.yml/runs"))
+        return options.failMainFetch
+          ? new Response("unavailable", { status: 500 })
+          : runsResponse(main);
       if (pathname.endsWith("/jobs")) return Response.json({ jobs: [] });
       throw new Error(`unexpected request ${pathname}`);
     },
@@ -71,13 +97,13 @@ async function collect(
     client,
     onWarning: (_, msg) => warnings.push(msg),
   }).collectCycle({
-    targets: [{ owner: "melodic-software", repo: "game-studio", defaultBranch: "main" }],
-    mainHealthByRepo: new Map([["melodic-software/game-studio", context]]),
+    targets: [{ owner: "acme", repo: "app", defaultBranch: "main" }],
+    ...(context === undefined ? {} : { mainHealthByRepo: new Map([["acme/app", context]]) }),
     snapshots: [],
     observedAt: AS_OF,
   });
-  assert.deepEqual(warnings, []);
-  if (spans.length) assert.ok(records.some((row) => row.resourceSpans));
+  if (!options.failMainFetch) assert.deepEqual(warnings, []);
+  if (artifacts.length) assert.ok(records.some((row) => row.resourceSpans));
   const untrusted = { kind: "pr-merge", lifecycle: { repository: "invented" } };
   const report = buildCycleReports({
     records: [...records, untrusted],
@@ -96,7 +122,7 @@ test("the cached collection joins exact landing and PR head, never review's defa
   const record = await collect(runs);
   assert.deepEqual(record, {
     schemaVersion: 1,
-    repository: "melodic-software/game-studio",
+    repository: "acme/app",
     pr: 120,
     asOf: AS_OF,
     landedSha: SHA,
@@ -110,7 +136,14 @@ test("the cached collection joins exact landing and PR head, never review's defa
     recovery: null,
     cacheRestoreOutcome: null,
     avoidableRunnerSeconds: null,
-    gaps: ["review", "automatic_parent_edge", "recovery", "restore_outcome", "complete_job_cost"],
+    gaps: [
+      "review",
+      "automatic_parent_edge",
+      "main_health_context",
+      "recovery",
+      "restore_outcome",
+      "complete_job_cost",
+    ],
   });
   assert.deepEqual(await collect([CHECKS, REVIEW, QUEUE, QUEUE]), record);
 });
@@ -145,28 +178,67 @@ function span(id: number, traceId: string, attributes: Record<string, string>) {
   };
 }
 
-test("collector reads parent attempts and restore evidence from correlated spans only", async () => {
-  const traceId = "e41066931e85f0f5b09b3e379f12bda8";
-  const review = span(REVIEW.id, traceId, {
+test("collector reads parent attempts, main traces, and restore evidence only from each run's own artifact", async () => {
+  const reviewTrace = "e41066931e85f0f5b09b3e379f12bda8";
+  const queueTrace = "284c5cd161aa32de8aaca0f90597a079";
+  const mainTrace = "994c5cd161aa32de8aaca0f90597a079";
+  const mainRunCheck = mainRun(1004, "success", "2026-12-28T00:55:00Z", {
+    head_sha: SHA,
+    run_attempt: 1,
+  });
+  const review = span(REVIEW.id, reviewTrace, {
     "automation.entity.kind": "pr",
     "automation.entity.id": "120",
     "automation.parent_run_id": String(CHECKS.id),
     "automation.parent_run_attempt": "1",
     "automation.origin_head_sha": HEAD,
   });
-  const queue = span(QUEUE.id, "284c5cd161aa32de8aaca0f90597a079", {
+  const queue = span(QUEUE.id, queueTrace, {
     "automation.cache_restore_outcome": "miss",
   });
   const stale = span(QUEUE.id, "b".repeat(32), {
     "automation.run_attempt": "2",
     "automation.cache_restore_outcome": "exact",
   });
-  const result = await collect([CHECKS, REVIEW, QUEUE], [], [queue, review, stale]);
+  const mainSpan = span(mainRunCheck.id, mainTrace, {});
+  const spoofed = span(QUEUE.id, "f".repeat(32), {
+    "automation.cache_restore_outcome": "exact",
+  });
+  const result = await collect(
+    [CHECKS, REVIEW, QUEUE],
+    [mainRunCheck],
+    [
+      { id: 701, workflowRunId: REVIEW.id, spans: [review, spoofed] },
+      { id: 702, workflowRunId: QUEUE.id, spans: [queue, stale] },
+      { id: 703, workflowRunId: mainRunCheck.id, spans: [mainSpan] },
+      { id: 704, spans: [spoofed] },
+    ],
+    {
+      tipSha: SHA,
+      bypassedShas: new Set(),
+      cron: { expectedAt: "2026-12-28T00:48:00Z", observedAt: "2026-12-28T00:50:00Z" },
+    },
+  );
   assert.partialDeepStrictEqual(result, {
-    review: { run: REVIEW.id, attempt: 1, traceId, parentRun: { run: CHECKS.id, attempt: 1 } },
+    review: {
+      run: REVIEW.id,
+      attempt: 1,
+      traceId: reviewTrace,
+      parentRun: { run: CHECKS.id, attempt: 1 },
+    },
+    queue: { run: QUEUE.id, attempt: 1, traceId: queueTrace },
+    mainCheckRun: { run: mainRunCheck.id, attempt: 1, traceId: mainTrace },
     cacheRestoreOutcome: "miss",
     gaps: ["recovery", "complete_job_cost"],
   });
+});
+
+test("incomplete main-branch coverage downgrades queue_validated to unverified and records a gap", async () => {
+  const result = await collect([QUEUE], [], [], undefined, { failMainFetch: true });
+  assert.equal(result.landing, "queue_validated");
+  assert.equal(result.health, "unverified");
+  assert.ok(result.gaps.includes("main_branch_ci_coverage"));
+  assert.ok(result.gaps.includes("main_health_context"));
 });
 
 test("an owner bypass and a missed schedule stay visible in the trace report", async () => {

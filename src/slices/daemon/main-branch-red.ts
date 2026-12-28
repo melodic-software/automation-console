@@ -19,7 +19,7 @@ const MAIN_RED_WINDOW_MS = 7 * 86_400_000;
 export const MAIN_BRANCH_RUNS_PER_PAGE = 100;
 
 export const MAIN_CI_EVENT = "main-branch-ci";
-const COVERAGE_EVENT = "main-branch-ci-coverage";
+export const COVERAGE_EVENT = "main-branch-ci-coverage";
 
 function isExcludedWorkflowStem(
   stem: string,

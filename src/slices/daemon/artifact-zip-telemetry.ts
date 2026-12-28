@@ -222,11 +222,21 @@ export function enrichResourceSpansRepo(
   return changed ? Object.freeze({ ...rec, resourceSpans: Object.freeze(nextRs) }) : rec;
 }
 
+function readArtifactWorkflowRunId(art: Record<string, unknown>): number | null {
+  const id = asObj(art.workflow_run)?.id;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+interface ZipRecordContext {
+  readonly lowerName: string;
+  readonly repoKey: string;
+  readonly attempt: number;
+  readonly producingRunId: number | null;
+}
+
 function processZipRecord(
   rec: Record<string, unknown>,
-  lowerName: string,
-  repoKey: string,
-  attempt: number,
+  ctx: ZipRecordContext,
   parsedRecords: Record<string, unknown>[],
 ): number | null {
   if (rec.kind === "kpi-rollup") return readKpiRollupCostUsd(rec);
@@ -235,15 +245,20 @@ function processZipRecord(
     Array.isArray(normalized.resourceSpans) ||
     normalized.kind === "lane-outcome" ||
     isDevExArtifactRecord(normalized);
-  if (lowerName.endsWith("rollup.jsonl") && !isSpanOrOutcome) {
+  if (ctx.lowerName.endsWith("rollup.jsonl") && !isSpanOrOutcome) {
     return readKpiRollupCostUsd(rec);
   }
-  if (lowerName.endsWith(".json") && !isSpanOrOutcome) return null;
-  parsedRecords.push(
-    Array.isArray(normalized.resourceSpans)
-      ? enrichResourceSpansRepo(normalized, repoKey)
-      : enrichNormalizedRecord(normalized, repoKey, attempt),
-  );
+  if (ctx.lowerName.endsWith(".json") && !isSpanOrOutcome) return null;
+  if (Array.isArray(normalized.resourceSpans)) {
+    const withRepo = enrichResourceSpansRepo(normalized, ctx.repoKey);
+    parsedRecords.push(
+      ctx.producingRunId === null
+        ? withRepo
+        : Object.freeze({ ...withRepo, artifactWorkflowRunId: ctx.producingRunId }),
+    );
+  } else {
+    parsedRecords.push(enrichNormalizedRecord(normalized, ctx.repoKey, ctx.attempt));
+  }
   return null;
 }
 
@@ -286,6 +301,7 @@ export function parseTelemetryArtifactZip(
   readonly laneOutcomeRunIds: readonly string[];
 } {
   const { runId, attempt } = extractRunRefFromArtifactMeta(art);
+  const producingRunId = readArtifactWorkflowRunId(art);
   const parsedRecords: Record<string, unknown>[] = [];
   let rollupCostUsd: number | null = null;
 
@@ -294,7 +310,11 @@ export function parseTelemetryArtifactZip(
     const rawRecords = decodeZipEntryRecords(lowerName, entry.data);
     if (!rawRecords) continue;
     for (const rec of rawRecords) {
-      const cost = processZipRecord(rec, lowerName, repoKey, attempt, parsedRecords);
+      const cost = processZipRecord(
+        rec,
+        { lowerName, repoKey, attempt, producingRunId },
+        parsedRecords,
+      );
       if (cost !== null && rollupCostUsd === null) rollupCostUsd = cost;
     }
   }

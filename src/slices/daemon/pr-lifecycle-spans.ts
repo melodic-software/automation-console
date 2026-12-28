@@ -50,9 +50,11 @@ export function indexLifecycleSpans(records: readonly Record<string, unknown>[])
   const byAttempt = new Map<string, SpanEvidence[]>();
   for (const record of records) {
     if (!Array.isArray(record.resourceSpans)) continue;
+    const producingRunId = readPrNum(record.artifactWorkflowRunId);
+    if (!producingRunId) continue;
     for (const span of collectRecordSpans(record)) {
       const ref = readSpanRunRef(span.attributes);
-      if (!ref?.attempt) continue;
+      if (!ref?.attempt || Number(ref.runId) !== producingRunId) continue;
       const key = `${ref.runId}:${ref.attempt}`;
       const entries = byAttempt.get(key) ?? [];
       entries.push(parseSpan(span));

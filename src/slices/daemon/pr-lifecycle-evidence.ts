@@ -17,7 +17,7 @@ import {
   toGateEvidence,
 } from "./ci-gate.ts";
 import { readPrNum } from "./closed-pr-collector.ts";
-import { MAIN_CI_EVENT } from "./main-branch-red.ts";
+import { COVERAGE_EVENT, MAIN_CI_EVENT } from "./main-branch-red.ts";
 import { indexLifecycleSpans } from "./pr-lifecycle-spans.ts";
 import { extractWorkflowStem } from "./telemetry-mappers.ts";
 import { parseIsoMs } from "./telemetry-since.ts";
@@ -93,19 +93,22 @@ function compareStages(a: Stage, b: Stage): number {
   return b.completedMs - a.completedMs || b.run - a.run || b.attempt - a.attempt;
 }
 
-function mainGates(collection: Collection, stem: string) {
+function mainGates(
+  collection: Collection,
+  stem: string,
+  spans: ReturnType<typeof indexLifecycleSpans>,
+) {
   return collection.mainEvents.flatMap((event) => {
     if (event.kind !== MAIN_CI_EVENT || event.workflow !== stem) return [];
-    return (
-      toGateEvidence({
-        id: event.runId,
-        attempt: event.runAttempt,
-        event: event.event,
-        sha: event.headSha,
-        conclusion: event.conclusion,
-        completedAt: event.recordedAt,
-      }) ?? []
-    );
+    const gate = toGateEvidence({
+      id: event.runId,
+      attempt: event.runAttempt,
+      event: event.event,
+      sha: event.headSha,
+      conclusion: event.conclusion,
+      completedAt: event.recordedAt,
+    });
+    return gate ? [{ ...gate, ...compactObject({ traceId: spans(gate).traceId }) }] : [];
   });
 }
 
@@ -114,7 +117,7 @@ function collectStages(collection: Collection, branch: string) {
   const spans = indexLifecycleSpans(collection.artifactRecords);
   const checks: Stage[] = [];
   const reviews: Stage[] = [];
-  const gates: GateEvidence[] = mainGates(collection, stem);
+  const gates: GateEvidence[] = mainGates(collection, stem, spans);
   const queuePrefix = `${QUEUE_REF_PREFIX}${branch}/`;
   for (const run of collection.rawRuns) {
     const workflow = extractWorkflowStem(run);
@@ -153,6 +156,14 @@ export function enrichPrLifecycles(collection: Collection): readonly Record<stri
     event.kind === "pr-merge" && event.repository === repoKey && event.baseBranch === branch;
   if (!prEvents.some(isLanding)) return prEvents;
   const stages = collectStages(collection, branch);
+  const incompleteMainCoverage = collection.mainEvents.some(
+    (event) =>
+      event.kind === COVERAGE_EVENT &&
+      event.repository === repoKey &&
+      event.branch === branch &&
+      typeof event.complete === "boolean" &&
+      !event.complete,
+  );
   return prEvents.map((event) => {
     if (!isLanding(event)) return event;
     const pr = readPrNum(event.prNumber);
@@ -181,6 +192,7 @@ export function enrichPrLifecycles(collection: Collection): readonly Record<stri
         tipSha: context?.tipSha,
         cron: context?.cron,
         bypassed: landedSha ? context?.bypassedShas?.has(landedSha) : undefined,
+        incompleteMainCoverage: incompleteMainCoverage || undefined,
       }),
     });
     return Object.freeze({ ...event, [LIFECYCLE]: lifecycle });

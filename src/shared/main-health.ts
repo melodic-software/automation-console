@@ -32,7 +32,8 @@ export type CacheRestoreOutcome = (typeof CACHE_RESTORE_OUTCOMES)[number];
 export interface GateEvidence extends RunRef {
   readonly scope: (typeof GATE_SCOPE)[keyof typeof GATE_SCOPE];
   readonly sha: string;
-  readonly passed: boolean;
+  readonly passed: boolean | null;
+  readonly conclusion?: string;
   readonly completedAt: string;
   readonly cacheRestoreOutcome?: CacheRestoreOutcome;
 }
@@ -42,6 +43,7 @@ export interface MainHealthEvidence {
   readonly landed: boolean;
   readonly tipSha?: string;
   readonly bypassed?: boolean;
+  readonly incompleteMainCoverage?: boolean;
   readonly gates: readonly GateEvidence[];
   /** The most recent schedule already due, including any delivery grace period. */
   readonly cron?: { readonly expectedAt: string; readonly observedAt?: string };
@@ -72,19 +74,38 @@ function validGate(gate: GateEvidence): boolean {
   );
 }
 
+function hasConflictingAttempt(candidates: readonly GateEvidence[]): boolean {
+  const byAttempt = Map.groupBy(candidates, (gate) => `${gate.run}:${gate.attempt}`);
+  for (const group of byAttempt.values()) {
+    const first = group[0];
+    if (
+      first &&
+      group.some(
+        (gate) =>
+          gate.passed !== first.passed ||
+          gate.conclusion !== first.conclusion ||
+          gate.completedAt !== first.completedAt,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function latestGate(gates: readonly GateEvidence[], scope: GateEvidence["scope"]) {
   const candidates = gates.filter((gate) => gate.scope === scope);
-  const latest = candidates.sort(compareGates).at(-1);
-  if (!latest) return { run: undefined, conflict: false };
+  if (candidates.length === 0) return { run: undefined, conflict: false };
+  if (!candidates.every(validGate) || hasConflictingAttempt(candidates)) {
+    return { run: undefined, conflict: true };
+  }
+  const pool =
+    scope === GATE_SCOPE.main ? candidates.filter((gate) => gate.passed !== null) : candidates;
+  const latest = pool.sort(compareGates).at(-1);
+  if (!latest || latest.passed === null) return { run: undefined, conflict: false };
   const copies = candidates.filter(
     (gate) => gate.run === latest.run && gate.attempt === latest.attempt,
   );
-  if (
-    !candidates.every(validGate) ||
-    copies.some((gate) => gate.passed !== latest.passed || gate.completedAt !== latest.completedAt)
-  ) {
-    return { run: undefined, conflict: true };
-  }
   const { run, attempt, sha, completedAt, passed } = latest;
   const details = compactObject({
     traceId: uniqueValue(copies.map((gate) => gate.traceId)),
@@ -106,6 +127,19 @@ function landingStatus(input: MainHealthEvidence, queue: GateEvidence | undefine
   return queue?.passed && !input.bypassed ? MAIN_HEALTH.QUEUE_VALIDATED : MAIN_HEALTH.UNVERIFIED;
 }
 
+function resolveLandedHealth(
+  input: MainHealthEvidence,
+  landing: MainHealth,
+  main: ReturnType<typeof latestGate>,
+): MainHealth {
+  let health: MainHealth = landing;
+  if (main.conflict) health = MAIN_HEALTH.UNVERIFIED;
+  else if (main.run) health = mainCheckHealth(main.run.passed);
+  else if (input.incompleteMainCoverage && health === MAIN_HEALTH.QUEUE_VALIDATED)
+    health = MAIN_HEALTH.UNVERIFIED;
+  return health !== MAIN_HEALTH.MAIN_FAILED && isOverdue(input.cron) ? MAIN_HEALTH.STALE : health;
+}
+
 export function classifyMainHealth(input: MainHealthEvidence) {
   const valid =
     GIT_SHA_RE.test(input.sha) && (input.tipSha === undefined || GIT_SHA_RE.test(input.tipSha));
@@ -113,11 +147,9 @@ export function classifyMainHealth(input: MainHealthEvidence) {
   const queue = latestGate(gates, GATE_SCOPE.queue).run;
   const main = latestGate(gates, GATE_SCOPE.main);
   const landing = valid ? landingStatus(input, queue) : MAIN_HEALTH.UNVERIFIED;
-  let health: MainHealth = landing;
-  if (valid && input.landed && landing !== MAIN_HEALTH.SUPERSEDED) {
-    if (main.conflict) health = MAIN_HEALTH.UNVERIFIED;
-    else if (main.run) health = mainCheckHealth(main.run.passed);
-    if (health !== MAIN_HEALTH.MAIN_FAILED && isOverdue(input.cron)) health = MAIN_HEALTH.STALE;
-  }
+  const health =
+    valid && input.landed && landing !== MAIN_HEALTH.SUPERSEDED
+      ? resolveLandedHealth(input, landing, main)
+      : landing;
   return Object.freeze({ landing, health, queue, mainCheck: input.landed ? main.run : undefined });
 }

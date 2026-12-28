@@ -12,6 +12,7 @@ export const QUEUE_REF_PREFIX = "gh-readonly-queue/";
 export const DEFAULT_BRANCH = "main";
 const SUCCESS = "success";
 const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "startup_failure"]);
+const INCONCLUSIVE_CONCLUSIONS = new Set(["cancelled", "skipped", "neutral"]);
 
 export function gateFailed(conclusion: unknown): boolean {
   return FAILED_CONCLUSIONS.has(readLowerToken(conclusion));
@@ -46,8 +47,14 @@ export function toGateEvidence(input: {
   const event = readLowerToken(input.event);
   if (event !== GATE_EVENT.queue && event !== GATE_EVENT.push && event !== GATE_EVENT.schedule)
     return null;
-  const passed = gatePassed(input.conclusion);
-  if (passed === null || typeof sha !== "string" || !sha.trim() || typeof completedAt !== "string")
+  const token = readLowerToken(input.conclusion);
+  const passed = gatePassed(token);
+  if (
+    (passed === null && !INCONCLUSIVE_CONCLUSIONS.has(token)) ||
+    typeof sha !== "string" ||
+    !sha.trim() ||
+    typeof completedAt !== "string"
+  )
     return null;
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return null;
   if (typeof attempt !== "number" || !Number.isSafeInteger(attempt) || attempt < 1) return null;
@@ -57,6 +64,7 @@ export function toGateEvidence(input: {
     sha: sha.trim(),
     completedAt,
     passed,
+    conclusion: token,
     scope: event === GATE_EVENT.queue ? GATE_SCOPE.queue : GATE_SCOPE.main,
   };
 }
