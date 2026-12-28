@@ -118,56 +118,21 @@
     "highWater": 8
   },
   "capabilities": {
-    "run-checks": {
-      "enabled": true,
-      "allowedEffects": ["read-only"]
-    },
-    "verify-trigger": {
-      "enabled": true,
-      "allowedEffects": ["read-only"]
-    },
-    "triage-work-item": {
-      "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
-    },
-    "explore": {
-      "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
-    },
-    "research": {
-      "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
-    },
-    "admit-work-items": {
-      "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write"]
-    },
-    "implement-work-item": {
-      "enabled": true,
-      "allowedEffects": [
-        "read-only",
-        "comment",
-        "label",
-        "issue-write",
-        "branch-push",
-        "pull-request-write"
-      ]
-    },
+    "run-checks": { "enabled": true },
+    "verify-trigger": { "enabled": true },
+    "triage-work-item": { "enabled": true },
+    "explore": { "enabled": true },
+    "research": { "enabled": true },
+    "admit-work-items": { "enabled": true },
+    "implement-work-item": { "enabled": true },
     "simplify-code": {
       "enabled": true,
       "allowedEffects": ["read-only", "branch-push", "pull-request-write"]
     },
-    "review-pull-request": {
-      "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "issue-write", "pull-request-write"]
-    },
-    "unblock-pull-request": {
-      "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"]
-    },
+    "review-pull-request": { "enabled": true },
+    "unblock-pull-request": { "enabled": true },
     "merge-pull-request": {
       "enabled": true,
-      "allowedEffects": ["read-only", "merge-queue"],
       "activities": {
         "merge": {
           "enabled": true,
@@ -175,24 +140,8 @@
         }
       }
     },
-    "analyze-telemetry": {
-      "enabled": true,
-      "allowedEffects": ["read-only", "comment", "issue-write"]
-    },
-    "recover-red-main": {
-      "enabled": true,
-      "allowedEffects": [
-        "read-only",
-        "comment",
-        "label",
-        "issue-write",
-        "branch-push",
-        "pull-request-write"
-      ]
-    },
-    "ad-hoc-agent": {
-      "enabled": true,
-      "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"]
-    }
+    "analyze-telemetry": { "enabled": true },
+    "recover-red-main": { "enabled": true },
+    "ad-hoc-agent": { "enabled": true }
   }
 }
