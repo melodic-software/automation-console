@@ -12,8 +12,9 @@ import manifest from "../shared-files.json" with { type: "json" };
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FETCH = "shared-files.mjs";
 const VERSION = "--version";
-const FAILURE = `Could not fetch shared files. Run "node ${FETCH}" from the repository root.\n`;
-const FAIL_FETCH = 'console.error("private diagnostics"); process.exit(1)';
+const CAUSE = "the fetch says why";
+const FAILURE = `${CAUSE}\nCould not fetch shared files. Run "node ${FETCH}" from the repository root.\n`;
+const FAIL_FETCH = `console.error("${CAUSE}"); process.exit(1)`;
 
 function standaloneConsole(t: TestContext) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-zero-install-"));
@@ -68,7 +69,7 @@ test("the CLI fetches missing files from its own root once before loading the co
   assert.equal(payload.summary.repoCount, 1);
 });
 
-test("a failed first fetch exits with one repair command before importing src", (t) => {
+test("a failed first fetch shows its cause and one repair command before importing src", (t) => {
   const { checkout, fetcher, run } = standaloneConsole(t);
   rmSync(path.join(checkout, "src"), { recursive: true });
   writeFileSync(fetcher, FAIL_FETCH);

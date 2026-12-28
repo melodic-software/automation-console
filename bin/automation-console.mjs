@@ -24,7 +24,10 @@ const isOutdated = ({ to, commit, paths }) => {
   }
 };
 if (manifest.homes.some(isOutdated)) {
-  const { status } = spawnSync(process.execPath, [FETCH], { cwd: ROOT, stdio: "ignore" });
+  const { status } = spawnSync(process.execPath, [FETCH], {
+    cwd: ROOT,
+    stdio: ["ignore", "ignore", "inherit"],
+  });
   if (status !== 0) {
     console.error(`Could not fetch shared files. Run "node ${FETCH}" from the repository root.`);
     process.exit(1);
