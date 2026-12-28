@@ -10,7 +10,6 @@ workflows:
     '.github/workflows/on-gardening-schedule.yml': []
     '.github/workflows/on-issue-triage.yml': []
     '.github/workflows/on-preview-deploy.yml': []
-    '.github/workflows/on-pull-request-merge.yml': []
     '.github/workflows/on-pull-request-review.yml': []
     '.github/workflows/on-pull-request-unblock.yml': []
     '.github/workflows/on-red-main-recovery.yml': []
