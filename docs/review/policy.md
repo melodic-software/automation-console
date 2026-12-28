@@ -11,11 +11,12 @@ Repository-specific review policy for `melodic-software/automation-console` (pub
 ## Architecture
 
 - **`FEATURES.md` hard invariants:** Enforce zero runtime dependencies (Node.js `>=24` native erasable TypeScript only), `< 400` lines per `src/` file, strict pure-vs-I/O vertical-slice isolation verified by `npm run test:arch`, and zero `NaN`/`undefined` rendered in API payloads or UI panels.
-- **Wire-contract stability:** Keep `schemas/v1/` JSON schemas synchronized with `/api/state`, `/api/bottlenecks`, and CLI JSON output, and keep `npm run check && npm run test:arch && npm test` green.
+- Check `/api/state`, `/api/bottlenecks`, and CLI JSON output for compatibility. Keep `npm run check && npm run test:arch && npm test` green.
+- Review revisions in [`shared-files.json`](../../shared-files.json) as code changes. See the [shared files guide](https://github.com/melodic-software/standards/blob/main/components/shared-files/README.md).
 
 ## Decisions
 
-- Escalate changes that add runtime dependencies, relax loopback/CSRF/HIL security boundaries, alter KPI definitions or breaking `schemas/v1/` response contracts, or introduce major new dashboard hubs.
+- Escalate changes that add runtime dependencies, relax loopback/CSRF/HIL security boundaries, alter KPI definitions, break API or CLI response contracts, or introduce major new dashboard hubs.
 - Routine collector fixes, KPI/UI bug fixes, fixture updates, and additive schema fields within settled invariants proceed autonomously.
 
 ## Break-glass

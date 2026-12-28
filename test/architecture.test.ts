@@ -54,8 +54,15 @@ function walkFiles(
     .sort((a, b) => a.localeCompare(b));
 }
 
-const IGNORED_WALK_DIRS = new Set(["node_modules", ".git", ".claude", ".worktrees"]);
+const IGNORED_WALK_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".shared-files",
+  ".claude",
+  ".worktrees",
+]);
 const ALLOWED_SYNCED_MJS = new Set([
+  "shared-files.mjs",
   ".github/scripts/standards-engines/vendor-module-purity/vendor-module-purity.mjs",
 ]);
 
@@ -410,7 +417,7 @@ test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package
   }
 });
 
-test("Rule 7: zero .mjs files exist under src/, scripts/, or test/ (only bin/automation-console.mjs and synced standards engines are permitted)", () => {
+test("Rule 7: zero .mjs files exist under src/, scripts/, or test/ (only the CLI and standards tools are permitted)", () => {
   for (const dirName of ["src", "scripts", "test"]) {
     const mjsFiles = listMjsFiles(path.join(PKG_ROOT, dirName));
     assert.deepEqual(

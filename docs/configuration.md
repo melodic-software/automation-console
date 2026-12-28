@@ -56,18 +56,10 @@ Steps 2 to 5 apply only to `github.com` and `*.ghe.com`. For any other host, onl
 
 Write endpoints (`POST /api/hil/dispatch`, `POST /api/hil/signal`, `POST /api/hil/issue`, `POST /api/hil/rerun-job`, and `POST /api/hil/async-resume`) fail closed unless repositories are explicitly allowlisted with `--hil-repo <owner/repo>` (repeatable) or discovered repositories in an organization are opted in via `--hil-org <org>` (or `AUTOMATION_CONSOLE_HIL_ORG`, used only when neither `--hil-repo` nor `--hil-org` is passed). Every mutation requires same-origin loopback headers plus the per-session `X-Console-Token` from `GET /api/session`. Read-only `GET /api/entity/pr` and `GET /api/entity/issue` allow inspection of discovered or configured repositories without enabling HIL write mutations.
 
-Without an explicit workflow allowlist, an active workflow found in the repository can be dispatched only if its file name matches the rule in `src/slices/web-ui/hil-dispatch-rule.ts`. That rule does not read the vendored vocabulary, so a new name there adds nothing to the list.
+Without an explicit workflow allowlist, an active workflow found in the repository can be dispatched only if its file name matches the rule in `src/slices/web-ui/hil-dispatch-rule.ts`. That rule does not read the workflow vocabulary, so a new name there adds nothing to the list.
 
-## Vendored Contracts
+## Shared files
 
-`ci-workflows` owns `schemas/v1/*.schema.json` (except `ratchet-overrides.schema.json`) and `schemas/automation-config-resolver/`, its `automation.json` parser compiled to JavaScript. `standards` owns `schemas/github-actions-conventions/vocabulary.json` and `schemas/v1/ratchet-overrides.schema.json`, distributed automatically via `standards-sync`.
+[`shared-files.json`](../shared-files.json) pins the settings parser and schemas from `ci-workflows` and the workflow vocabulary from `standards`. The console keeps its profile and ratchet schemas locally.
 
-`.github/workflows/maintenance-check-upstream-drift.yml` calls `melodic-software/ci-workflows/.github/workflows/maintenance-sync-config-resolver.yml@main` to verify upstream parity; to refresh locally from a `ci-workflows` checkout at `main`:
-
-```bash
-node /path/to/ci-workflows/packages/automation-core/scripts/build-consumer-bundle.mjs \
-  --sync --source /path/to/ci-workflows \
-  --resolver-dir schemas/automation-config-resolver \
-  --schemas-dir schemas/v1 --layout shared --manifest \
-  --slice retry-policy --slice pr-snapshot --slice telemetry-primitives
-```
+Run `node shared-files.mjs` from the repository root after changing a pin. See the [shared files guide](https://github.com/melodic-software/standards/blob/main/components/shared-files/README.md) for updates and troubleshooting.

@@ -275,7 +275,7 @@ test("loadAutomationConfig refuses an unknown key in an exclusion instead of lea
     readRejections(() => loadAutomationConfig(raw)),
     shared.map(
       (rejection) =>
-        `${rejection}. If ci-workflows already accepts this key, keep it and refresh vendored contracts from ci-workflows instead`,
+        `${rejection}. If ci-workflows already accepts this key, keep it. Update the ci-workflows commit in shared-files.json and run node shared-files.mjs`,
     ),
   );
 });
@@ -292,7 +292,7 @@ test("loadAutomationConfig asks for a category and a link only when an exclusion
   assert.match(reported.join(), /exclude\[0\]\.reason: Expected "<category>: <why>: <link/u);
 });
 
-test("the validator can judge every rule and reference in the vendored automation schemas", () => {
+test("the validator can judge every rule and reference in the shared automation schemas", () => {
   const rules = Object.values(AUTOMATION_SCHEMA_FILES).flatMap(listRules);
   const files = new Set<unknown>(Object.keys(AUTOMATION_SCHEMA_FILES));
   const beyondReach = rules.filter(

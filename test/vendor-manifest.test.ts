@@ -1,96 +1,95 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { describe, test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
-const PKG_ROOT = path.resolve(import.meta.dirname, "..");
-const VENDOR_DIR = path.join(PKG_ROOT, "schemas", "automation-config-resolver");
-const PURITY_ENGINE_PATH = path.join(
-  PKG_ROOT,
-  ".github",
-  "scripts",
-  "standards-engines",
-  "vendor-module-purity",
-  "vendor-module-purity.mjs",
-);
+import pkg from "../package.json" with { type: "json" };
+import manifest from "../shared-files.json" with { type: "json" };
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const ENGINE = "../.github/scripts/standards-engines/vendor-module-purity/vendor-module-purity.mjs";
+const CONFIG = "#automation-config/";
+const SCHEMAS = "schemas";
+const SHARED = ".shared-files";
+const SHARED_ROOT = path.join(ROOT, SHARED, path.sep);
+const BAD_MODULE = "shared/bad.ts";
 
 interface VendorPurityEngine {
   readonly assertPureVendorModule: (relPath: string, source: string) => void;
+  readonly scanJsModule: (source: string) => { skeleton: string; literals: string[] };
 }
 
-const { assertPureVendorModule } = (await import(
-  pathToFileURL(PURITY_ENGINE_PATH).href
-)) as VendorPurityEngine;
+const { assertPureVendorModule, scanJsModule } = (await import(ENGINE)) as VendorPurityEngine;
 
-const SHA40_RE = /^[0-9a-f]{40}$/u;
-const SHA64_RE = /^[0-9a-f]{64}$/u;
+test("Git tracks only console schemas and no fetched files", () => {
+  const tracked = execFileSync("git", ["ls-files", "--", SCHEMAS, SHARED], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  assert.deepEqual(tracked.trim().split("\n"), [
+    `${SCHEMAS}/console-profile.schema.json`,
+    `${SCHEMAS}/v1/ratchet-overrides.schema.json`,
+  ]);
+});
 
-function walkRelativeFiles(dir: string, base: string = dir): string[] {
-  const results: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...walkRelativeFiles(full, base));
-    } else if (entry.isFile()) {
-      results.push(path.relative(base, full).replaceAll("\\", "/"));
+test("the shared files manifest names exactly the upstream schemas imported by the console and tests", () => {
+  const imports = new Set<string>();
+  const sources = execFileSync("git", ["ls-files", "--", "*.ts"], { cwd: ROOT, encoding: "utf8" });
+  for (const file of sources.trim().split("\n")) {
+    const source = readFileSync(path.join(ROOT, file), "utf8");
+    for (const [, alias] of source.matchAll(/from "(#schemas\/[^"]+)"/gu)) {
+      assert.ok(alias);
+      const schema = fileURLToPath(import.meta.resolve(alias));
+      if (schema.startsWith(SHARED_ROOT)) imports.add(schema);
     }
   }
-  return results.sort((a, b) => a.localeCompare(b));
-}
+  const fetched = manifest.homes.flatMap(({ to, paths }) =>
+    paths.filter((file) => file.startsWith(`${SCHEMAS}/`)).map((file) => path.join(ROOT, to, file)),
+  );
+  assert.ok(imports.size > 0);
+  assert.deepEqual(new Set(fetched), imports);
+});
 
-interface VendorManifest {
-  readonly package?: unknown;
-  readonly sourceRepository?: unknown;
-  readonly sourceCommit?: unknown;
-  readonly compiler?: { readonly package?: unknown } | undefined;
-  readonly files?: Readonly<Record<string, string>> | undefined;
-}
-
-describe("vendored automation-config-resolver manifest integrity", () => {
-  test("manifest.json SHA-256 digests and file set match disk with pure modules only", () => {
-    const manifest = JSON.parse(
-      readFileSync(path.join(VENDOR_DIR, "manifest.json"), "utf8"),
-    ) as VendorManifest;
-    assert.equal(manifest.package, "@melodic-software/automation-core");
-    assert.equal(manifest.sourceRepository, "melodic-software/ci-workflows");
-    assert.match(String(manifest.sourceCommit ?? ""), SHA40_RE);
-    assert.equal(manifest.compiler?.package, "typescript");
-    const files = manifest.files;
-    if (!files || typeof files !== "object") {
-      assert.fail("manifest.json must contain a files object");
+test("the console imports pure TypeScript throughout the fetched automation modules", () => {
+  const entries = Object.keys(pkg.imports).filter((name) => name.startsWith(CONFIG));
+  const modules = new Set(entries.map((name) => fileURLToPath(import.meta.resolve(name))));
+  const root = path.resolve(fileURLToPath(import.meta.resolve(`${CONFIG}kernel`)), "../..");
+  assert.ok(root.startsWith(SHARED_ROOT));
+  for (const file of modules) {
+    const name = path.relative(root, file).replaceAll("\\", "/");
+    assert.ok(!name.startsWith("../") && name.endsWith(".ts"), name);
+    const resolve = createRequire(file).resolve;
+    const source = readFileSync(file, "utf8").replace(
+      /(["'])(#shared\/[^"']+)\1/gu,
+      (_, quote, specifier) => {
+        const target = path.relative(path.dirname(file), resolve(specifier)).replaceAll("\\", "/");
+        return `${quote}./${target}${quote}`;
+      },
+    );
+    assertPureVendorModule(name, source);
+    const { skeleton, literals } = scanJsModule(source);
+    for (const [, index] of skeleton.matchAll(/\b(?:from|import)\s*@S(\d+)@/gu)) {
+      const specifier = literals[Number(index)];
+      assert.ok(specifier);
+      modules.add(resolve(specifier));
     }
+  }
+});
 
-    const diskFiles = walkRelativeFiles(VENDOR_DIR).filter((name) => name !== "manifest.json");
-    const manifestFiles = Object.keys(files).sort((a, b) => a.localeCompare(b));
-    assert.deepEqual(diskFiles, manifestFiles);
-
-    for (const relPath of manifestFiles) {
-      const expected: string = files[relPath] ?? "";
-      assert.match(expected, SHA64_RE, `invalid SHA-256 digest in manifest for ${relPath}`);
-      const content = readFileSync(path.join(VENDOR_DIR, relPath), "utf8");
-      const actual = createHash("sha256").update(content).digest("hex");
-      assert.equal(actual, expected, `SHA-256 mismatch for vendored file ${relPath}`);
-      if (relPath.endsWith(".js") || relPath.endsWith(".mjs")) {
-        assertPureVendorModule(relPath, content);
-      }
-    }
-  });
-
-  test("synced vendor-module-purity rejects host globals, node builtins, and dynamic imports", () => {
-    assert.throws(
-      () => assertPureVendorModule("shared/bad.js", 'import fs from "node:fs";\n'),
-      /forbidden node:\* builtin import/u,
-    );
-    assert.throws(
-      () => assertPureVendorModule("shared/bad.js", "export const x = process.env.SECRET;\n"),
-      /forbidden host global/u,
-    );
-    assert.throws(
-      () =>
-        assertPureVendorModule("shared/bad.js", 'export const load = () => import("./x.js");\n'),
-      /forbidden dynamic import/u,
-    );
-  });
+test("synced vendor-module-purity rejects host globals, node builtins, and dynamic imports", () => {
+  assert.throws(
+    () => assertPureVendorModule(BAD_MODULE, 'import fs from "node:fs";\n'),
+    /forbidden node:\* builtin import/u,
+  );
+  assert.throws(
+    () => assertPureVendorModule(BAD_MODULE, "export const x = process.env.SECRET;\n"),
+    /forbidden host global/u,
+  );
+  assert.throws(
+    () => assertPureVendorModule(BAD_MODULE, 'export const load = () => import("./x.js");\n'),
+    /forbidden dynamic import/u,
+  );
 });

@@ -13,11 +13,11 @@
       "actionlint",
       "zizmor"
     ],
-    "affectedTestCommand": "npm test && npm run typecheck",
+    "affectedTestCommand": "npm run setup && npm test && npm run typecheck",
     "prePrCommand": "bash scripts/pre-pr-check.sh",
     "statefulVerification": {
       "mode": "web",
-      "command": "node scripts/verify-stateful.ts"
+      "command": "node shared-files.mjs && npm run verify:stateful"
     },
     "runChecks": {
       "commentLintMaxFindings": 0

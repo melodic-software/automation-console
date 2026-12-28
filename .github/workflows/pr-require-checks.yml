@@ -48,6 +48,7 @@ jobs:
         with:
           filters: |
             package:
+              .gitignore
               .node-version
               .npmrc
               automation.json
@@ -59,6 +60,8 @@ jobs:
               package-lock.json
               schemas/**
               scripts/**
+              shared-files.json
+              shared-files.mjs
               src/**
               test/**
               tsconfig.json
@@ -93,8 +96,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Install dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install dependencies and shared files
+        run: npm run setup
+      - name: Verify shared file commits
+        run: node shared-files.mjs check-commits
       - parallel:
           - name: Type-check web UI client
             run: npm run typecheck:client

@@ -41,7 +41,7 @@ const isUnknownExclusionKey = ({ kind, path }: SchemaViolation): boolean =>
   kind === "unknown-key" && path.at(-3) === "exclude";
 
 const NEWER_EXCLUSION_KEY_ADVICE =
-  "If ci-workflows already accepts this key, keep it and refresh vendored contracts from ci-workflows instead";
+  "If ci-workflows already accepts this key, keep it. Update the ci-workflows commit in shared-files.json and run node shared-files.mjs";
 
 const isIgnorableNewerKey = (violation: SchemaViolation): boolean =>
   violation.kind === "unknown-key" &&

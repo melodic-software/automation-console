@@ -4,7 +4,7 @@
 
 ## Slice Topology
 
-- **`src/shared/` (pure, zero-I/O):** Shared domain types, secret scrubbing, runtime guards (`guards.ts`), version SSOT (`version.ts`), OTLP/telemetry reconciliation, perf-budget deduplication, dynamic workflow taxonomy resolution, and vendored contract helpers. Never imports `node:*` builtins or `src/slices/*`.
+- **`src/shared/` (pure, zero-I/O):** Shared domain types, secret scrubbing, runtime guards (`guards.ts`), version SSOT (`version.ts`), OTLP/telemetry reconciliation, perf-budget deduplication, dynamic workflow taxonomy resolution, and contract helpers. Never imports `node:*` builtins or `src/slices/*`.
 - **Pure slices (zero-I/O):** `watch-pr`, `status`, `bottlenecks`, `dashboard`, and `trace`. Must never call `fetch()` or import Node builtins or I/O slices.
 - **I/O slices:**
   - `daemon`: GitHub REST/GraphQL ETag client, token resolution, org/repo discovery, `automation.json` convention fetching, paginated artifact download and disk cache, and bounded collection cycles.
