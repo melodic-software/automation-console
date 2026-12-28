@@ -10,6 +10,8 @@ Local-first real-time automation console and human-in-the-loop dashboard for Git
 
 ## Quick Start
 
+Run `npm run setup` after cloning. The CLI can also fetch missing [shared files](https://github.com/melodic-software/standards/blob/main/components/shared-files/README.md) on first use with Git and Node alone.
+
 ```bash
 npm run dev
 node bin/automation-console.mjs --help
@@ -20,7 +22,6 @@ node bin/automation-console.mjs dashboard --serve --org <org>
 ## Development Checks
 
 ```bash
-npm ci --ignore-scripts
 npm run check
 npm run check:diff
 npm run test:arch

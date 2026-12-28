@@ -12,7 +12,7 @@ import {
   DEFAULT_CONFIG_PATH,
   loadAutomationConfig,
 } from "./automation-config.ts";
-import { isSupportedKeyword } from "./json-schema.ts";
+import { findSchemaViolations, isSupportedKeyword } from "./json-schema.ts";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const SCHEMA_MAPS = new Set(["properties", "patternProperties", "dependentSchemas", "$defs"]);
@@ -275,7 +275,7 @@ test("loadAutomationConfig refuses an unknown key in an exclusion instead of lea
     readRejections(() => loadAutomationConfig(raw)),
     shared.map(
       (rejection) =>
-        `${rejection}. If ci-workflows already accepts this key, keep it and refresh vendored contracts from ci-workflows instead`,
+        `${rejection}. If ci-workflows already accepts this key, keep it. Update the ci-workflows commit in shared-files.json and run node shared-files.mjs`,
     ),
   );
 });
@@ -292,13 +292,32 @@ test("loadAutomationConfig asks for a category and a link only when an exclusion
   assert.match(reported.join(), /exclude\[0\]\.reason: Expected "<category>: <why>: <link/u);
 });
 
-test("the validator can judge every rule and reference in the vendored automation schemas", () => {
+test("a key that only a referenced schema declares is known, and any other is not", () => {
+  const files = {
+    "./base.json": { $defs: { base: { properties: { a: {} }, patternProperties: { "^x-": {} } } } },
+  };
+  const schema = {
+    $ref: "./base.json#/$defs/base",
+    properties: { b: {} },
+    unevaluatedProperties: false,
+  };
+  assert.deepEqual(findSchemaViolations({ a: 1, b: 1, "x-c": 1 }, schema, files), []);
+  const [violation, ...rest] = findSchemaViolations({ a: 1, c: 1 }, schema, files);
+  assert.deepEqual(rest, []);
+  assert.deepEqual(violation?.path, ["c"]);
+  assert.equal(violation?.kind, "unknown-key");
+  assert.throws(() => findSchemaViolations({}, { $ref: "./none.json" }), /unresolved/u);
+});
+
+test("the validator can judge every rule and reference in the shared automation schemas", () => {
   const rules = Object.values(AUTOMATION_SCHEMA_FILES).flatMap(listRules);
-  const files = new Set<unknown>(Object.keys(AUTOMATION_SCHEMA_FILES));
+  const files = new Set(Object.keys(AUTOMATION_SCHEMA_FILES));
   const beyondReach = rules.filter(
     ([keyword, expected]) =>
       !isSupportedKeyword(keyword) ||
-      (keyword === "$ref" && !String(expected).startsWith("#/") && !files.has(expected)),
+      (keyword === "$ref" &&
+        !String(expected).startsWith("#/") &&
+        !files.has(String(expected).replace(/#.*/u, ""))),
   );
   assert.deepEqual(beyondReach, []);
 });

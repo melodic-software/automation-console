@@ -5,6 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { type TestContext, test } from "node:test";
 
+import pkg from "../package.json" with { type: "json" };
 import {
   checkBareJsonParse,
   checkBooleanLiteralComparisons,
@@ -249,7 +250,7 @@ test("evaluateKnipRun reads the report beside a warning and fails without a repo
   ]);
 });
 
-test("the changed-file complexity check covers every source root and no generated copy", () => {
+test("the changed-file complexity check covers every source root and no fetched module", () => {
   assert.deepEqual(
     selectComplexityTargets([
       "bin/cli.mjs",
@@ -257,12 +258,12 @@ test("the changed-file complexity check covers every source root and no generate
       "scripts/tool.ts",
       "src/main.ts",
       "test/main.test.ts",
-      "schemas/automation-config-resolver/shared/kernel/index.js",
+      pkg.imports["#automation-config/kernel"],
     ]),
     ["bin/cli.mjs", "scripts/tool.ts", "src/main.ts", "test/main.test.ts"],
   );
 });
 
-test("the Biome step passes when a contract sync changed only files that Biome does not cover", () => {
-  assert.equal(runBiomeCi(["schemas/v1/automation.schema.json"]).status, "PASS");
+test("the Biome step passes when a change touches only schemas that Biome does not cover", () => {
+  assert.equal(runBiomeCi(["schemas/console-profile.schema.json"]).status, "PASS");
 });

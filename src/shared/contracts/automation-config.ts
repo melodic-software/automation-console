@@ -9,8 +9,10 @@ import adHocCapabilitySchema from "#schemas/ad-hoc-capability" with { type: "jso
 import automationSchema from "#schemas/automation" with { type: "json" };
 import conventionsSchema from "#schemas/conventions" with { type: "json" };
 import gardeningSchema from "#schemas/gardening" with { type: "json" };
+import mutationTestingSchema from "#schemas/mutation-testing" with { type: "json" };
 import policyCascadeSchema from "#schemas/policy-cascade" with { type: "json" };
 import ratchetOverridesSchema from "#schemas/ratchet-overrides" with { type: "json" };
+import setupSchema from "#schemas/setup" with { type: "json" };
 
 import { isPlainObject } from "../guards.ts";
 import {
@@ -33,15 +35,17 @@ export const AUTOMATION_SCHEMA_FILES = {
   "./automation.schema.json": automationSchema,
   "./conventions.schema.json": conventionsSchema,
   "./gardening.schema.json": gardeningSchema,
+  "./mutation-testing.schema.json": mutationTestingSchema,
   "./policy-cascade.schema.json": policyCascadeSchema,
   "./ratchet-overrides.schema.json": ratchetOverridesSchema,
+  "./setup.schema.json": setupSchema,
 };
 
 const isUnknownExclusionKey = ({ kind, path }: SchemaViolation): boolean =>
   kind === "unknown-key" && path.at(-3) === "exclude";
 
 const NEWER_EXCLUSION_KEY_ADVICE =
-  "If ci-workflows already accepts this key, keep it and refresh vendored contracts from ci-workflows instead";
+  "If ci-workflows already accepts this key, keep it. Update the ci-workflows commit in shared-files.json and run node shared-files.mjs";
 
 const isIgnorableNewerKey = (violation: SchemaViolation): boolean =>
   violation.kind === "unknown-key" &&

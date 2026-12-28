@@ -4,7 +4,8 @@ Launch the `automation-console` Web UI offline in seconds with deterministic fix
 
 ## Prerequisites
 
-- Node.js `>= 24.0.0` (native erasable TypeScript execution; zero runtime `node_modules` required).
+- Node.js `>= 24.0.0`.
+- Git and network access for the first [shared files](configuration.md#shared-files) fetch. Run `npm run setup` before going offline.
 
 ## 1. Offline Demo Mode (Zero Credentials)
 

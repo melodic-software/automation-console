@@ -28,17 +28,20 @@
     "./web-ui": "./src/slices/web-ui/index.ts"
   },
   "imports": {
-    "#automation-config/*": "./schemas/automation-config-resolver/shared/*/index.js",
-    "#automation-config/validators": "./schemas/automation-config-resolver/shared/configuration/validators.js",
-    "#automation-config/pr-snapshot-parser": "./schemas/automation-config-resolver/shared/code-hosting/pr-snapshot-parser.js",
-    "#automation-config/retry-policy": "./schemas/automation-config-resolver/shared/runtime/retry-policy.js",
-    "#automation-config/otlp-primitives": "./schemas/automation-config-resolver/shared/telemetry/otlp-primitives.js",
-    "#automation-config/sha256-pure": "./schemas/automation-config-resolver/shared/telemetry/sha256-pure.js",
-    "#automation-config/trace-context": "./schemas/automation-config-resolver/shared/telemetry/trace-context.js",
-    "#github-actions-conventions/*": "./schemas/github-actions-conventions/*.json",
-    "#schemas/*": "./schemas/v1/*.schema.json"
+    "#automation-config/configuration": "./.shared-files/ci-workflows/packages/automation-core/src/shared/configuration/index.ts",
+    "#automation-config/kernel": "./.shared-files/ci-workflows/packages/automation-core/src/shared/kernel/index.ts",
+    "#automation-config/validators": "./.shared-files/ci-workflows/packages/automation-core/src/shared/configuration/validators.ts",
+    "#automation-config/pr-snapshot-parser": "./.shared-files/ci-workflows/packages/automation-core/src/shared/code-hosting/pr-snapshot-parser.ts",
+    "#automation-config/retry-policy": "./.shared-files/ci-workflows/packages/automation-core/src/shared/runtime/retry-policy.ts",
+    "#automation-config/otlp-primitives": "./.shared-files/ci-workflows/packages/automation-core/src/shared/telemetry/otlp-primitives.ts",
+    "#automation-config/sha256-pure": "./.shared-files/ci-workflows/packages/automation-core/src/shared/telemetry/sha256-pure.ts",
+    "#automation-config/trace-context": "./.shared-files/ci-workflows/packages/automation-core/src/shared/telemetry/trace-context.ts",
+    "#github-actions-conventions/vocabulary": "./.shared-files/standards/components/github-actions-conventions/vocabulary.json",
+    "#schemas/ratchet-overrides": "./.shared-files/standards/components/policy-ratchets/ratchet-overrides.schema.json",
+    "#schemas/*": "./.shared-files/ci-workflows/schemas/v1/*.schema.json"
   },
   "scripts": {
+    "setup": "npm ci --ignore-scripts --no-audit --no-fund && node shared-files.mjs",
     "dev": "node --watch bin/automation-console.mjs dashboard --serve --demo --pretty",
     "check": "npm test && npm run typecheck && npm run lint",
     "check:diff": "node scripts/check-diff.ts",

@@ -78,15 +78,15 @@ function failWhen(
   return [{ path, kind: "broken-rule", message }];
 }
 
-function validateRef(value: unknown, ref: string, at: Location): readonly SchemaViolation[] {
-  const file = at.files[ref];
-  if (file) return validate(value, file, { ...at, root: file });
-  const target = ref
-    .replace(/^#\//u, "")
+function resolveRef(ref: string, at: Location): Pick<Location, "root" | "schema"> {
+  const [file = "", pointer = ""] = ref.split("#");
+  const root = file === "" ? at.root : at.files[file];
+  const schema = pointer
     .split("/")
-    .reduce<unknown>((node, key) => (isPlainObject(node) ? node[key] : undefined), at.root);
-  if (!isPlainObject(target)) throw new Error(`unresolved schema reference ${ref}`);
-  return validate(value, target, at);
+    .slice(1)
+    .reduce<unknown>((node, key) => (isPlainObject(node) ? node[key] : undefined), root);
+  if (!root || !isPlainObject(schema)) throw new Error(`unresolved schema reference ${ref}`);
+  return { root, schema };
 }
 
 function isDeclaredKey({ properties, patternProperties }: SchemaObject, name: string): boolean {
@@ -94,6 +94,15 @@ function isDeclaredKey({ properties, patternProperties }: SchemaObject, name: st
     (isPlainObject(properties) && Object.hasOwn(properties, name)) ||
     (isPlainObject(patternProperties) &&
       Object.keys(patternProperties).some((pattern) => new RegExp(pattern, "u").test(name)))
+  );
+}
+
+function isEvaluatedKey(at: Location, name: string): boolean {
+  const { $ref: ref } = at.schema;
+  return (
+    Object.hasOwn(at.schema, "additionalProperties") ||
+    isDeclaredKey(at.schema, name) ||
+    (typeof ref === "string" && isEvaluatedKey({ ...at, ...resolveRef(ref, at) }, name))
   );
 }
 
@@ -109,8 +118,26 @@ const asUnknownKey = ({ path }: SchemaViolation): SchemaViolation => ({
     "The schema has no such key. Fix: correct its spelling, or delete it. Not a fix: moving it elsewhere, or loosening the schema",
 });
 
+function validateOtherKeys(
+  value: unknown,
+  schema: Schema,
+  at: Location,
+  isKnown: (name: string) => boolean,
+): readonly SchemaViolation[] {
+  if (!isPlainObject(value)) return [];
+  return Object.keys(value)
+    .filter((name) => !isKnown(name))
+    .flatMap((name) => {
+      const violations = validate(value[name], schema, descend(at, name));
+      return typeof schema === "boolean" ? violations.map(asUnknownKey) : violations;
+    });
+}
+
 const KEYWORDS: Readonly<Record<string, Keyword>> = {
-  $ref: (ref: string, value, at) => validateRef(value, ref, at),
+  $ref: (ref: string, value, at) => {
+    const { root, schema } = resolveRef(ref, at);
+    return validate(value, schema, { ...at, root });
+  },
   type: (type: string | readonly string[], value, at) => {
     const types = [type].flat();
     return failWhen(
@@ -233,14 +260,9 @@ const KEYWORDS: Readonly<Record<string, Keyword>> = {
         )
       : [],
   additionalProperties: (schema: Schema, value, at) =>
-    isPlainObject(value)
-      ? Object.keys(value)
-          .filter((name) => !isDeclaredKey(at.schema, name))
-          .flatMap((name) => {
-            const violations = validate(value[name], schema, descend(at, name));
-            return typeof schema === "boolean" ? violations.map(asUnknownKey) : violations;
-          })
-      : [],
+    validateOtherKeys(value, schema, at, (name) => isDeclaredKey(at.schema, name)),
+  unevaluatedProperties: (schema: Schema, value, at) =>
+    validateOtherKeys(value, schema, at, (name) => isEvaluatedKey(at, name)),
   oneOf: (schemas: readonly Schema[], value, at) =>
     failWhen(
       schemas.filter((schema) => validate(value, schema, at).length === 0).length !== 1,

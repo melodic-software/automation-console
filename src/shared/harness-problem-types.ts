@@ -1,3 +1,8 @@
+import {
+  HARNESS_PROBLEM_CATEGORIES,
+  type HarnessProblemCategory as SharedHarnessProblemCategory,
+} from "#automation-config/kernel";
+
 import { compactObject } from "./guards.ts";
 import { scrubSecretText } from "./secret-text.ts";
 import { asObj } from "./telemetry-usage.ts";
@@ -6,21 +11,20 @@ export const MAX_HARNESS_PROBLEMS = 10;
 const MAX_HARNESS_PROBLEM_LENGTH = 300;
 const MAX_TOOL_LENGTH = 80;
 
-export const HARNESS_PROBLEM_CATEGORIES = Object.freeze([
+const LOCAL_REPORTER_CATEGORIES = [
   "tool-missing",
   "network-sandbox",
   "auth-credential",
   "silent-failure",
   "checkout-drift",
-  "timeout",
-  "other",
-] as const);
+] as const;
+type HarnessProblemCategory =
+  SharedHarnessProblemCategory | (typeof LOCAL_REPORTER_CATEGORIES)[number];
 
-type HarnessProblemCategory = (typeof HARNESS_PROBLEM_CATEGORIES)[number];
-
-export const HARNESS_PROBLEM_CATEGORY_SET: ReadonlySet<string> = new Set(
-  HARNESS_PROBLEM_CATEGORIES,
-);
+export const HARNESS_PROBLEM_CATEGORY_SET: ReadonlySet<string> = new Set([
+  ...HARNESS_PROBLEM_CATEGORIES,
+  ...LOCAL_REPORTER_CATEGORIES,
+]);
 
 export interface StructuredHarnessProblem {
   readonly schemaVersion?: 1 | undefined;
