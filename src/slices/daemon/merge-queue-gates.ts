@@ -1,9 +1,11 @@
 import { readLowerToken } from "../../shared/kpi-types.ts";
+import { MAIN_HEALTH } from "../../shared/main-health.ts";
 import {
   isNonGatingMergeQueueWorkflow,
   normalizeWorkflowStem,
 } from "../../shared/taxonomy-resolver.ts";
 import type { RepoCapabilities } from "../../shared/types.ts";
+import { gateFailed } from "./ci-gate.ts";
 
 export const MERGE_QUEUE_NON_GATING_WORKFLOWS: ReadonlySet<string> = new Set([
   "pr-automerge-dependabot-queue",
@@ -13,12 +15,6 @@ export const MERGE_QUEUE_NON_GATING_WORKFLOWS: ReadonlySet<string> = new Set([
   "pr-automerge-agent",
   "automerge-dependabot-queue",
   "automerge-dependabot",
-]);
-
-const PRIMARY_MERGE_QUEUE_FAILURE_CONCLUSIONS: ReadonlySet<string> = new Set([
-  "failure",
-  "timed_out",
-  "startup_failure",
 ]);
 
 export function isMergeQueueGateWorkflow(stem: string): boolean {
@@ -32,10 +28,6 @@ export function isMergeQueueExpectedFromCapabilities(
 ): boolean | null {
   if (!capabilities?.rulesetProbed) return null;
   return capabilities.hasMergeQueue;
-}
-
-function isPrimaryMergeQueueFailure(conclusion: unknown): boolean {
-  return PRIMARY_MERGE_QUEUE_FAILURE_CONCLUSIONS.has(readLowerToken(conclusion));
 }
 
 function isCancelledConclusion(conclusion: unknown): boolean {
@@ -66,7 +58,7 @@ function buildMergeQueueGroupEvent(
 ): Record<string, unknown> | null {
   if (entries.length === 0) return null;
   const allCompleted = entries.every((e) => e.completed);
-  const hasPrimaryFailure = entries.some((e) => isPrimaryMergeQueueFailure(e.conclusion));
+  const hasPrimaryFailure = entries.some((e) => gateFailed(e.conclusion));
   if (!allCompleted && !hasPrimaryFailure) return null;
   const cascadeCancelled =
     !hasPrimaryFailure && entries.some((e) => isCancelledConclusion(e.conclusion));
@@ -80,6 +72,7 @@ function buildMergeQueueGroupEvent(
     workflow: lead.workflow,
     enqueued: true,
     evicted,
+    ...(hasPrimaryFailure ? { mainHealth: MAIN_HEALTH.CANDIDATE_FAILED } : {}),
     ...(cascadeCancelled ? { cascadeCancelled: true } : {}),
     ...(maxResidency === null ? {} : { residencyMs: maxResidency }),
     recordedAt: latestRecordedAt,

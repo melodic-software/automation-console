@@ -14,6 +14,7 @@ import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
 import { computeMainRedBreakdown } from "./main-branch-red.ts";
+import { collectPrLifecycles } from "./pr-lifecycle-evidence.ts";
 
 const MAX_HISTORY_ROLLUPS = 24;
 const MAX_RECENT_RUNS = 200;
@@ -159,6 +160,13 @@ export interface CycleReportsInput {
   readonly webBaseUrl?: string;
 }
 
+function buildTraceReport(records: CycleReportsInput["records"], observedAt: string) {
+  return Object.freeze({
+    ...queryTraces(records, { observedAt }),
+    prLifecycles: collectPrLifecycles(records),
+  });
+}
+
 export function buildInitialReports(observedAt: string, perfBudgetMs?: number) {
   return {
     status: computeFleetStatus([], { observedAt }),
@@ -166,7 +174,7 @@ export function buildInitialReports(observedAt: string, perfBudgetMs?: number) {
       observedAt,
       ...(perfBudgetMs === undefined ? {} : { perfBudgetMs }),
     }),
-    traces: queryTraces([], { observedAt }),
+    traces: buildTraceReport([], observedAt),
   };
 }
 
@@ -191,7 +199,7 @@ export function buildCycleReports(input: CycleReportsInput) {
     status,
     mainRed,
     bottlenecks,
-    traces: queryTraces(records, { observedAt }),
+    traces: buildTraceReport(records, observedAt),
     recentRuns: extractRecentRuns(reconciled),
     history: Object.freeze([...input.history, bottlenecks.kpiRollup].slice(-MAX_HISTORY_ROLLUPS)),
   };

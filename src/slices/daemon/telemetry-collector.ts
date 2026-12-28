@@ -37,6 +37,7 @@ import { estimateJsonBytes } from "./lru-cache.ts";
 import type { OwnerRegistryProviderMap } from "./org-registry-provider.ts";
 import { dedupeAndMergeOutcomeRecords } from "./outcome-dedupe.ts";
 import { buildSnapshotPrCiHoldEvents } from "./pr-event-mappers.ts";
+import { enrichPrLifecycles, type RepositoryHealthContext } from "./pr-lifecycle-evidence.ts";
 import { createRepoPartitionedCache } from "./repo-partitioned-cache.ts";
 import { createRunBillingFetcher } from "./run-billing-fetcher.ts";
 import {
@@ -79,6 +80,7 @@ interface CollectCycleInput {
   readonly registryMap?: OwnerRegistryProviderMap;
   readonly repoMetadata?: ReadonlyMap<string, RepoLiveMetadata>;
   readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
+  readonly mainHealthByRepo?: ReadonlyMap<string, RepositoryHealthContext>;
   readonly fileEvents?: readonly Record<string, unknown>[];
   readonly observedAt: string;
   readonly since?: string;
@@ -287,7 +289,18 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
       releaseWindowStartMs,
       observedAt: ctx.input.observedAt,
     });
-    return [...enriched, ...runEvents, ...mainEvents, ...devexPrEvents];
+    const landings = enrichPrLifecycles({
+      repoKey,
+      rawRuns,
+      mainEvents,
+      prEvents: devexPrEvents,
+      artifactRecords: enriched,
+      primaryWorkflowFile: freshRuns.primaryWorkflowFile,
+      context: ctx.input.mainHealthByRepo?.get(repoKey),
+      defaultBranch: target.defaultBranch,
+      observedAt: ctx.input.observedAt,
+    });
+    return [...enriched, ...runEvents, ...mainEvents, ...landings];
   }
 
   async function collectCycle(
