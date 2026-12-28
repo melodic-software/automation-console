@@ -10,10 +10,7 @@ import otel from "#schemas/otel-span" with { type: "json" };
 import manifest from "#schemas/prompt-manifest" with { type: "json" };
 import summary from "#schemas/telemetry-summary" with { type: "json" };
 
-import {
-  HARNESS_PROBLEM_CATEGORIES,
-  normalizeStructuredHarnessProblemList,
-} from "../harness-problems.ts";
+import { normalizeStructuredHarnessProblemList } from "../harness-problem-types.ts";
 import {
   AGENT_RUN_STATUSES,
   ALLOWED_EFFECTS,
@@ -98,14 +95,11 @@ test("contract domain enums match the shared v1 JSON schemas", () => {
   assert.ok("work-implementation" in CAPABILITY_METADATA);
 });
 
-test("the console accepts structured harness problems beyond the recorded string-only contract", () => {
-  assert.equal(runResult.properties.harnessProblems.items.type, "string");
-  assert.equal(Object.hasOwn(summary.properties, "harnessProblems"), false);
-  const harnessProblems = HARNESS_PROBLEM_CATEGORIES.map((category) => ({
-    category,
-    summary: "failed",
-  }));
-  assert.deepEqual(normalizeStructuredHarnessProblemList(harnessProblems), harnessProblems);
+test("a harness problem keeps the category of a cloud agent and of the local reporter", () => {
+  for (const category of ["permission-denied", "tool-missing"]) {
+    const problems = normalizeStructuredHarnessProblemList([{ category, summary: "failed" }]);
+    assert.equal(problems?.[0]?.category, category);
+  }
 });
 
 test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutionResult validate schema contracts", () => {

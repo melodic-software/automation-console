@@ -265,5 +265,5 @@ test("the changed-file complexity check covers every source root and no fetched 
 });
 
 test("the Biome step passes when a change touches only schemas that Biome does not cover", () => {
-  assert.equal(runBiomeCi([pkg.imports["#schemas/ratchet-overrides"]]).status, "PASS");
+  assert.equal(runBiomeCi(["schemas/console-profile.schema.json"]).status, "PASS");
 });

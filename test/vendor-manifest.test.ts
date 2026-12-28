@@ -29,10 +29,7 @@ test("Git tracks only console schemas and no fetched files", () => {
     cwd: ROOT,
     encoding: "utf8",
   });
-  assert.deepEqual(tracked.trim().split("\n"), [
-    `${SCHEMAS}/console-profile.schema.json`,
-    `${SCHEMAS}/v1/ratchet-overrides.schema.json`,
-  ]);
+  assert.equal(tracked.trim(), `${SCHEMAS}/console-profile.schema.json`);
 });
 
 test("the shared files manifest names exactly the upstream schemas imported by the console and tests", () => {
@@ -47,7 +44,7 @@ test("the shared files manifest names exactly the upstream schemas imported by t
     }
   }
   const fetched = manifest.homes.flatMap(({ to, paths }) =>
-    paths.filter((file) => file.startsWith(`${SCHEMAS}/`)).map((file) => path.join(ROOT, to, file)),
+    paths.filter((file) => file.endsWith(".schema.json")).map((file) => path.join(ROOT, to, file)),
   );
   assert.ok(imports.size > 0);
   assert.deepEqual(new Set(fetched), imports);

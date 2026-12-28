@@ -7,7 +7,7 @@
   "homes": [
     {
       "repository": "https://github.com/melodic-software/ci-workflows",
-      "commit": "25f2634012a947f206e12781cdc1d165ef0c2442",
+      "commit": "b46bab779d9c729ef27bdb923596891576d3d301",
       "to": ".shared-files/ci-workflows",
       "paths": [
         "packages/automation-core/package.json",
@@ -25,9 +25,11 @@
         "schemas/v1/conventions.schema.json",
         "schemas/v1/gardening.schema.json",
         "schemas/v1/lifecycle-event.schema.json",
+        "schemas/v1/mutation-testing.schema.json",
         "schemas/v1/otel-span.schema.json",
         "schemas/v1/policy-cascade.schema.json",
         "schemas/v1/prompt-manifest.schema.json",
+        "schemas/v1/setup.schema.json",
         "schemas/v1/telemetry-summary.schema.json"
       ]
     },
@@ -35,7 +37,10 @@
       "repository": "https://github.com/melodic-software/standards",
       "commit": "c42b27bcdedc78378d09d2190c9e00e3eec4f9cb",
       "to": ".shared-files/standards",
-      "paths": ["components/github-actions-conventions/vocabulary.json"]
+      "paths": [
+        "components/github-actions-conventions/vocabulary.json",
+        "components/policy-ratchets/ratchet-overrides.schema.json"
+      ]
     }
   ]
 }
