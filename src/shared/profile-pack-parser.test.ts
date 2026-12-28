@@ -48,6 +48,10 @@ test("parseConsoleProfileLayer names the invalid field in every rejection", () =
       "capacity.maxConcurrentLocalAgents must be an integer >= 1",
     ],
     [
+      { capacity: { maxConcurrentLocalAgents: 1.5 } },
+      "capacity.maxConcurrentLocalAgents must be an integer >= 1",
+    ],
+    [
       { capacity: { maxCpuUtilizationRatio: 2 } },
       "capacity.maxCpuUtilizationRatio must be between 0 and 1",
     ],
@@ -66,10 +70,40 @@ test("parseConsoleProfileLayer names the invalid field in every rejection", () =
     cases.map(([raw]) => errorOf(raw)),
     cases.map(([, message]) => `INVALID_PROFILE: ${message}`),
   );
-  assert.equal(
-    errorOf({ workspaces: {} }, "repoAutomation"),
-    "FORBIDDEN_REPO_OVERRIDE: repoAutomation layer may not override host workspaces or pluginProfiles",
-  );
+  for (const override of [{ workspaces: {} }, { pluginProfiles: [] }]) {
+    assert.equal(
+      errorOf(override, "repoAutomation"),
+      "FORBIDDEN_REPO_OVERRIDE: repoAutomation layer may not override host workspaces or pluginProfiles",
+    );
+  }
+});
+
+test("parseConsoleProfileLayer keeps every field of a full valid layer", () => {
+  const layer = {
+    schemaVersion: 1,
+    profileId: "workstation",
+    description: "Primary operator profile",
+    workspaces: {
+      defaultWorkspace: "$HOME/work",
+      worktreeRoot: "$HOME/worktrees",
+      repoRoots: ["$HOME/repos/a", "$HOME/repos/b"],
+    },
+    playbooks: [
+      {
+        id: "triage-pr",
+        title: "Triage blocked PR",
+        lane: "local",
+        requiresApproval: true,
+        steps: ["Inspect failing check", "Re-run locally"],
+      },
+    ],
+    pluginProfiles: [
+      { id: "review-pack", yamlPath: "profiles/review.yaml", enabled: true, scope: "org" },
+    ],
+    capacity: { maxConcurrentLocalAgents: 4, maxCpuUtilizationRatio: 0.8 },
+    labels: { workStatusField: "Work status", humanGateTokens: ["needs-signoff"] },
+  };
+  assert.deepEqual(parseConsoleProfileLayer(layer, "profile"), { ok: true, value: layer });
 });
 
 test("parseConsoleProfileLayer keeps valid lists trimmed and frozen", () => {

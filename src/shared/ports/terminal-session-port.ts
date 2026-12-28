@@ -11,8 +11,7 @@ export type SessionEnvironment =
 /** Functional category of a managed terminal session. */
 export type SessionCategory = "agent" | "review" | "shell" | "watcher" | "hil" | "diagnostic";
 
-/** Configuration options attached to a terminal session. */
-export interface TerminalSessionOptions {
+interface TerminalSessionOptions {
   readonly cwd?: string;
   readonly command?: readonly string[];
   readonly cols?: number;
@@ -97,11 +96,4 @@ export interface TerminalSessionPort {
     input?: CleanupTerminalSessionsInput,
   ) => Promise<PortResult<CleanupTerminalSessionsResult>>;
   readonly terminate: (sessionId: string) => Promise<PortResult<TerminalSessionSummary>>;
-}
-
-const ACTIVE_STATES: ReadonlySet<SessionState> = new Set(["starting", "running", "idle"]);
-
-/** Return whether a terminal session is currently active and occupying a live slot. */
-export function isTerminalSessionActive(summary: TerminalSessionSummary): boolean {
-  return !summary.archived && !summary.parked && ACTIVE_STATES.has(summary.state);
 }

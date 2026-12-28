@@ -6,8 +6,11 @@ import {
   buildOtlpSpanRecord,
   deriveTraceContext,
 } from "../../shared/contracts/index.ts";
+import { escapeTableCell } from "../../shared/ndjson-format.ts";
 import { extractOtlpSpanOutcomes } from "../../shared/otlp-span-outcomes.ts";
 import { buildConsoleOutcomeEvent } from "../../shared/telemetry-events.ts";
+import { analyzeBottlenecks, renderBottlenecksOutput } from "../bottlenecks/index.ts";
+import { computeFleetStatus, renderStatusOutput } from "../status/index.ts";
 import { queryTraces, renderTraceOutput } from "./index.ts";
 
 function makeReviewSpanAttrs(runId: string) {
@@ -598,4 +601,17 @@ test("queryTraces preserves in_progress status, aligns status precedence with ex
   });
   assert.equal(distinctReport.traces[0]?.spanCount, 2000);
   assert.ok(performance.now() - started < 2000, "2000-span distinct-runId chain must stay bounded");
+});
+
+test("text reports print a placeholder row when empty and keep a hostile cell in its column", () => {
+  const observedAt = "2026-12-05T00:00:00.000Z";
+  const status = renderStatusOutput(computeFleetStatus([], { observedAt }), { pretty: true });
+  assert.match(status, /_none_/u);
+  const bottlenecks = analyzeBottlenecks({ events: [], repoSnapshots: [], observedAt });
+  assert.match(
+    renderBottlenecksOutput(bottlenecks, { pretty: true }),
+    /No active bottlenecks detected/u,
+  );
+  assert.match(renderTraceOutput(queryTraces([], { observedAt }), { pretty: true }), /_none_/u);
+  assert.equal(escapeTableCell("x|y\nz\r\n"), "x\\|y z ");
 });

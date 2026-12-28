@@ -1,5 +1,4 @@
-/** Classification of a canonical configuration switch. */
-export type ConsoleSwitchKind = "opt-in-feature" | "kill-switch";
+type ConsoleSwitchKind = "opt-in-feature" | "kill-switch";
 
 /** Canonical environment variable names governing console capabilities. */
 export type ConsoleSwitchName =
@@ -11,8 +10,7 @@ export type ConsoleSwitchName =
   | "AUTOMATION_CONSOLE_OTLP_INGEST_ENABLED"
   | "AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED";
 
-/** Metadata defining a single console configuration switch. */
-export interface ConsoleSwitchDefinition {
+interface ConsoleSwitchDefinition {
   readonly canonicalName: ConsoleSwitchName;
   readonly kind: ConsoleSwitchKind;
   readonly defaultValue: boolean;
@@ -40,8 +38,7 @@ export interface ConsoleSwitches {
   readonly invalidSwitches: readonly InvalidConsoleSwitch[];
 }
 
-/** Canonical switch definitions with fail-closed unset defaults. */
-export const CONSOLE_SWITCH_DEFINITIONS: readonly ConsoleSwitchDefinition[] = Object.freeze([
+const CONSOLE_SWITCH_DEFINITIONS: readonly ConsoleSwitchDefinition[] = Object.freeze([
   Object.freeze({
     canonicalName: "AUTOMATION_CONSOLE_TERMINAL_DOCK_ENABLED" as const,
     kind: "opt-in-feature" as const,

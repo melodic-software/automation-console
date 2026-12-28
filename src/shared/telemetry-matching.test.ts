@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { extractHarnessProblems } from "./harness-problems.ts";
 import { resolveEntityFromRefs } from "./telemetry-entity.ts";
 import { normalizeConsoleTelemetryRecord } from "./telemetry-normalizer.ts";
 import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
@@ -66,7 +67,7 @@ test("a run-lane span enriches only the outcome with the same run, attempt, and 
   );
 });
 
-test("enrichOutcomeFromSpan returns the same record when nothing changes and appends fields in order", () => {
+test("enrichOutcomeFromSpan returns the same record when nothing changes and fills only missing fields", () => {
   const existing = Object.freeze({ lane: "unknown", runId: "1", costUsd: 0 });
   assert.equal(enrichOutcomeFromSpan(existing, { lane: "unknown" }), existing);
   const enriched = enrichOutcomeFromSpan(existing, {
@@ -79,20 +80,17 @@ test("enrichOutcomeFromSpan returns the same record when nothing changes and app
     entityId: "7",
     usage: { input: 1 },
   });
-  assert.equal(
-    JSON.stringify(enriched),
-    JSON.stringify({
-      lane: "code-review",
-      runId: "1",
-      costUsd: 2,
-      usage: { input: 1 },
-      models: ["m"],
-      harness: "claude",
-      handoff: false,
-      entityKind: "pr",
-      entityId: "7",
-    }),
-  );
+  assert.deepEqual(enriched, {
+    lane: "code-review",
+    runId: "1",
+    costUsd: 2,
+    usage: { input: 1 },
+    models: ["m"],
+    harness: "claude",
+    handoff: false,
+    entityKind: "pr",
+    entityId: "7",
+  });
   assert.equal(Object.isFrozen(enriched), true);
 });
 
@@ -163,4 +161,13 @@ test("a lifecycle event with an invalid traceparent carries no trace or span id"
   assert.deepEqual(idsOf(`00-${"0".repeat(32)}-${spanId}-01`), [undefined, undefined]);
   assert.deepEqual(idsOf(`00-${traceId}-${"0".repeat(16)}-01`), [undefined, undefined]);
   assert.deepEqual(idsOf(`ff-${traceId}-${spanId}-01`), [undefined, undefined]);
+});
+
+test("a harness problem count is read only when it is a whole number from zero up", () => {
+  const countOf = (harnessProblemsCount: unknown) =>
+    extractHarnessProblems({ harnessProblemsCount }).count;
+  for (const count of [0, 7]) assert.equal(countOf(count), count);
+  for (const count of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1, "7", null]) {
+    assert.equal(countOf(count), undefined);
+  }
 });

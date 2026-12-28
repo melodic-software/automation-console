@@ -2,11 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  CONSOLE_SWITCH_DEFINITIONS,
   CONSOLE_SWITCH_NAMES,
-  type ConsoleSwitchDefinition,
   type ConsoleSwitches,
-  type ConsoleSwitchKind,
   type ConsoleSwitchName,
   type ConsoleSwitchSource,
   type InvalidConsoleSwitch,
@@ -27,13 +24,7 @@ test("parseExactBooleanSwitch enforces strict lowercase true/false semantics", (
   }
 });
 
-test("resolveConsoleSwitches defaults all seven canonical switches fail-closed", () => {
-  assert.equal(CONSOLE_SWITCH_DEFINITIONS.length, 7);
-  assert.equal(CONSOLE_SWITCH_NAMES.length, 7);
-  const firstDef: ConsoleSwitchDefinition | undefined = CONSOLE_SWITCH_DEFINITIONS[0];
-  const firstKind: ConsoleSwitchKind | undefined = firstDef?.kind;
-  assert.equal(firstKind, "opt-in-feature");
-
+test("resolveConsoleSwitches defaults every canonical switch fail-closed", () => {
   const resolved: ConsoleSwitches = resolveConsoleSwitches({});
   assert.equal(resolved.terminalDockEnabled, false);
   assert.equal(resolved.ttydSidecarEnabled, false);

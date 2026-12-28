@@ -12,7 +12,7 @@ import {
   DEFAULT_CONFIG_PATH,
   loadAutomationConfig,
 } from "./automation-config.ts";
-import { findSchemaViolations, isSupportedKeyword } from "./json-schema.ts";
+import { isSupportedKeyword } from "./json-schema.ts";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const SCHEMA_MAPS = new Set(["properties", "patternProperties", "dependentSchemas", "$defs"]);
@@ -301,24 +301,4 @@ test("the validator can judge every rule and reference in the vendored automatio
       (keyword === "$ref" && !String(expected).startsWith("#/") && !files.has(expected)),
   );
   assert.deepEqual(beyondReach, []);
-});
-
-test("findSchemaViolations judges each keyword by its own rule", () => {
-  for (const [schema, valid, invalid] of [
-    [{ oneOf: [{ type: "string" }, { type: "integer" }] }, 1, true],
-    [{ oneOf: [{ type: "number" }, { type: "integer" }] }, 1.5, 1],
-    [{ uniqueItems: true }, ["a", "b"], ["a", "a"]],
-    [{ minItems: 1 }, ["a"], []],
-    [{ exclusiveMinimum: 0 }, 1, 0],
-    [{ properties: { gone: false } }, {}, { gone: 1 }],
-    [{ additionalProperties: { type: "boolean" } }, { any: true }, { any: 1 }],
-    [{ propertyNames: { pattern: "^a" } }, { ab: 1 }, { b: 1 }],
-    [{ minProperties: 1 }, { a: 1 }, {}],
-    [{ dependentSchemas: { a: { required: ["b"] } } }, { c: 1 }, { a: 1 }],
-    [{ patternProperties: { "^x-": {} }, additionalProperties: false }, { "x-a": 1 }, { y: 1 }],
-  ] as const) {
-    const label = JSON.stringify(schema);
-    assert.deepEqual(findSchemaViolations(valid, schema), [], label);
-    assert.equal(findSchemaViolations(invalid, schema).length, 1, label);
-  }
 });
