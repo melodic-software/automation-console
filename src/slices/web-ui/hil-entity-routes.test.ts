@@ -475,6 +475,9 @@ test("fetchGitHubEntityViaGh hydrates GraphQL subIssues on issues and fails soft
       state: "CLOSED",
       url: "https://github.com/acme/other/issues/31",
       repository: "acme/other",
+      blockedBy: [],
+      blocking: [],
+      dependencyStatus: { kind: "done", label: "Done" },
     },
   ]);
 
