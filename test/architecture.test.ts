@@ -61,10 +61,7 @@ const IGNORED_WALK_DIRS = new Set([
   ".claude",
   ".worktrees",
 ]);
-const ALLOWED_SYNCED_MJS = new Set([
-  "shared-files.mjs",
-  ".github/scripts/standards-engines/vendor-module-purity/vendor-module-purity.mjs",
-]);
+const ALLOWED_SYNCED_MJS = new Set(["shared-files.mjs"]);
 
 function listMjsFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];

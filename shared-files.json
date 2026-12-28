@@ -39,7 +39,8 @@
       "to": ".shared-files/standards",
       "paths": [
         "components/github-actions-conventions/vocabulary.json",
-        "components/policy-ratchets/ratchet-overrides.schema.json"
+        "components/policy-ratchets/ratchet-overrides.schema.json",
+        "components/vendor-module-purity/vendor-module-purity.mjs"
       ]
     }
   ]
