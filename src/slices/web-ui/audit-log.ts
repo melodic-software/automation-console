@@ -26,6 +26,7 @@ export type AuditActionKind =
   | "terminal.delete"
   | "terminal.cleanup"
   | "hil.rerun-job"
+  | "hil.release-hold"
   | "hil.async-resume"
   | "hil.comment"
   | "hil.create-issue"

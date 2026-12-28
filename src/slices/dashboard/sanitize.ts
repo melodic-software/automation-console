@@ -1,5 +1,6 @@
 import { compactObject } from "../../shared/guards.ts";
 import type { ComputedKpiRollup, KpiRollup } from "../../shared/kpi-types.ts";
+import { sanitizeReviewChecks } from "../../shared/review-checks.ts";
 import type {
   BottleneckFinding,
   BottlenecksReport,
@@ -189,6 +190,7 @@ export function sanitizeFleetStatus(
         repository: toStr(repo.repository, "unknown"),
         observedAt: toStr(repo.observedAt, fallbackObservedAt),
         ...sanitizeEvidence(repo),
+        ...sanitizeReviewChecks(repo.reviewCheckCounts),
         prCount: toFiniteNumber(repo.prCount),
         readyCount: toFiniteNumber(repo.readyCount),
         waitingCount: toFiniteNumber(repo.waitingCount),

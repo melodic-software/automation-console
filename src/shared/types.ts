@@ -1,4 +1,5 @@
 import type { CcarHealthSnapshot } from "./ccar-types.ts";
+import type { CollectorMetadata } from "./collection-status.ts";
 import type { PrSnapshotIR, PrVerdict, StackFrontierVerdict } from "./contracts/index.ts";
 import type { EnterpriseActionsSpendSummary } from "./enterprise-actions-spend.ts";
 import type {
@@ -10,11 +11,8 @@ import type { HostSystemdSnapshot, LocalCapacitySnapshot } from "./host-health-t
 import type { KpiRollup, SpendBreakdownSummary } from "./kpi-types.ts";
 import type { PrSignalMetadata, WorkStatusIssueSignal } from "./needs-you-signals.ts";
 import type { OrgVariablesSummary } from "./org-variables.ts";
-import type {
-  CollectorErrorEntry,
-  RepoConventionSummary,
-  RepositoryEvidence,
-} from "./registry-types.ts";
+import type { RepoConventionSummary, RepositoryEvidence } from "./registry-types.ts";
+import type { ReviewCheckCounts } from "./review-checks.ts";
 
 export type {
   CollectorErrorEntry,
@@ -71,47 +69,11 @@ export interface PrTimestampInput {
   readonly url?: string;
 }
 
-interface CollectionStatusBase {
-  readonly pollIntervalMs: number;
-  readonly effectivePollIntervalMs?: number;
-  readonly budgetReserve: number;
-  readonly source: "app" | "config";
-  readonly message: string;
-  readonly updatedAt?: string;
-}
-export type CollectionStatus =
-  | (CollectionStatusBase & { readonly state: "active"; readonly enabled: true })
-  | (CollectionStatusBase & { readonly state: "paused"; readonly enabled: false })
-  | (CollectionStatusBase & {
-      readonly state: "budget-reserve";
-      readonly enabled: true;
-      readonly resumeAt?: string;
-    });
-
-export type CollectionSettingsUpdate =
-  | { readonly kind: "reset" }
-  | { readonly kind: "patch"; readonly enabled: boolean; readonly pollIntervalMs?: number }
-  | { readonly kind: "patch"; readonly enabled?: boolean; readonly pollIntervalMs: number };
-
-export interface CollectorMetadata {
-  readonly collection?: CollectionStatus;
-  readonly completedAt?: string;
-  readonly lastCycleAt?: string;
-  readonly latestEventAt?: string;
-  readonly lastSuccessAt?: string;
-  readonly startedAt?: string;
-  readonly since?: string;
-  readonly cacheEntries?: number;
-  readonly historyLimits?: readonly CollectorErrorEntry[];
-  readonly durationsMs?: Readonly<Record<string, number>>;
-  readonly discoveryMode: "org" | "user" | "enterprise" | "multi" | "configured" | "offline";
-  readonly org?: string;
-  readonly webBaseUrl?: string;
-  readonly pollIntervalMs?: number;
-  readonly tokenSource?: string;
-  readonly cycleCount?: number;
-  readonly errors: readonly CollectorErrorEntry[];
-}
+export type {
+  CollectionSettingsUpdate,
+  CollectionStatus,
+  CollectorMetadata,
+} from "./collection-status.ts";
 
 export interface UnattendedMergeDemotion {
   readonly number: number;
@@ -139,6 +101,7 @@ export interface RepoSnapshotInput extends RepositoryEvidence {
 }
 
 export interface RepoFleetStatus extends RepositoryEvidence {
+  readonly reviewCheckCounts?: ReviewCheckCounts;
   readonly repository: string;
   readonly observedAt: string;
   readonly prCount: number;

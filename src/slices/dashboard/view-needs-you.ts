@@ -12,6 +12,7 @@ import { renderIcon } from "./icons.ts";
 import { countActiveIncidents } from "./incidents-model.ts";
 import {
   buildNeedsYouProjection,
+  itemsForFacet,
   type NeedsYouItem,
   type NeedsYouProjectionView,
 } from "./needs-you-model.ts";
@@ -214,6 +215,7 @@ function renderToolbar(q: Query, proj: NeedsYouProjectionView, facet: string): s
       <div class="facet-strip" role="group" aria-label="Filter by attention category">
         ${pill("actionable", "All actionable", c.actionable)}
         ${pill("decision", "Decisions", c.decision)}
+        ${pill("held", "Held", c.held)}
         ${pill("review-response", "Reviews", c["review-response"])}
         ${pill("ready-approval", "Ready", c["ready-approval"])}
         ${pill("drafts", "Drafts", c.drafts)}
@@ -346,12 +348,7 @@ export function renderNeedsYouView(vm: Model, q: Query): string {
   const proj = buildNeedsYouProjection(vm, q);
   const facet = Object.hasOwn(proj.counts, q.filter) ? q.filter : "actionable";
   const activeSort = q.sort || "priority";
-  const pool =
-    facet === "drafts"
-      ? proj.drafts
-      : facet === "actionable"
-        ? proj.actionable
-        : proj.actionable.filter((i) => i.category === facet);
+  const pool = itemsForFacet(proj, facet);
   const filtered = filterNeedsYouItems(pool, q.q).sort((a, b) => compareNeedsYou(a, b, activeSort));
   const { slice, pager } = paginate(q, filtered);
   const scopeLabel = q.repo || pluralize(proj.repoCount, "repository", "repositories");
@@ -365,7 +362,7 @@ export function renderNeedsYouView(vm: Model, q: Query): string {
 
   const sortedDrafts = [...proj.drafts].sort((a, b) => compareNeedsYou(a, b, activeSort));
   const draftsDisclosure =
-    facet !== "drafts" && sortedDrafts.length > 0
+    facet !== "drafts" && facet !== "held" && sortedDrafts.length > 0
       ? `<details class="calm-details"><summary><span>Draft pull requests (${sortedDrafts.length})</span><span class="muted">Not counted as blockers</span></summary><div class="details-body">${renderGridTable(q, sortedDrafts, "Draft pull requests", activeSort)}</div></details>`
       : "";
 

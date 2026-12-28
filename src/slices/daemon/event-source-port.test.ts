@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { createCollectionControl } from "./collection-control.ts";
+import { attachDaemonEventSource } from "./daemon-event-source.ts";
 import {
   createEventRefreshCoordinator,
   type EventSourceHandlers,
@@ -122,8 +123,8 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
     onActiveChange: (active) => activeChanges.push(active),
   });
 
-  assert.equal(source.isActive(), true);
-  assert.deepEqual(activeChanges, [true]);
+  assert.equal(source.isActive(), false);
+  assert.deepEqual(activeChanges, []);
   assert.equal(spawned.length, 1);
   assert.equal(spawned[0]?.cmd, "gh");
   assert.equal(spawned[0]?.shell, false);
@@ -143,6 +144,8 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
   proc.stdout.emit("data", utf8Buf.subarray(0, splitAt));
   proc.stdout.emit("data", utf8Buf.subarray(splitAt));
 
+  assert.equal(source.isActive(), true);
+  assert.deepEqual(activeChanges, [true]);
   assert.equal(received.length, 2);
   assert.equal(received[0]?.repository, "acme/app");
   assert.equal(received[1]?.repository, "acme/web");
@@ -170,10 +173,12 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
     onEvent: () => void 0,
     onActiveChange: (active) => changes2.push(active),
   });
+  proc2.stdout.emit("data", '{"type":"event-source:ready"}\n');
   assert.equal(source2.isActive(), true);
   proc2.emit("close", 1);
   assert.equal(source2.isActive(), false);
   assert.deepEqual(changes2, [true, false]);
+  await source2.stop();
 });
 
 test("createEventRefreshCoordinator debounces bursts into unique repo batches, enforces maxWaitMs, and cancels on stop", async () => {
@@ -422,4 +427,298 @@ test("createCollectionControl preserves reconciliation full-refresh intent and s
   await starting;
   assert.equal(daemonFetches, 0, "stop() during async eventSource.start() must cancel startup");
   assert.ok(asyncStopCalls >= 1);
+});
+
+test("disconnected NDJSON child immediately restores 300s polling from 900s reconciliation", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"] });
+  const proc = new FakeProcess();
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    spawnImpl: () => proc as unknown as ReturnType<EventProcessSpawnImpl>,
+  });
+  const cycle = t.mock.fn(async () => {});
+  const control = createCollectionControl({
+    enabled: true,
+    pollIntervalMs: 300_000,
+    budgetReserve: 0,
+    settingsFilePath: null,
+    getReserveBreach: () => null,
+    runCycle: cycle,
+    onError: (error) => assert.fail(String(error)),
+    log: undefined,
+    nowMs: Date.now,
+  });
+  const refreshes: IncomingDaemonEvent[] = [];
+  const cadence = () =>
+    control.describe().effectivePollIntervalMs ?? control.describe().pollIntervalMs;
+  try {
+    await control.start();
+    await source.start({
+      onEvent: (event) => refreshes.push(event),
+      onActiveChange: control.setEventSourceActive,
+    });
+    proc.stdout.emit("data", '{"type":"event-source:ready"}\n');
+    assert.equal(cadence(), 900_000);
+    proc.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
+    assert.equal(cadence(), 300_000);
+    assert.equal(source.isActive(), false);
+    assert.deepEqual(refreshes, []);
+    t.mock.timers.tick(299_999);
+    assert.equal(cycle.mock.callCount(), 1);
+    t.mock.timers.tick(1);
+    assert.equal(cycle.mock.callCount(), 2);
+  } finally {
+    control.stop();
+    await source.stop();
+  }
+});
+
+test("a flapping event source cannot postpone the 300s poll", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"] });
+  const cycle = t.mock.fn(async () => {});
+  const control = createCollectionControl({
+    enabled: true,
+    pollIntervalMs: 300_000,
+    budgetReserve: 0,
+    settingsFilePath: null,
+    getReserveBreach: () => null,
+    runCycle: cycle,
+    onError: (error) => assert.fail(String(error)),
+    log: undefined,
+    nowMs: Date.now,
+  });
+  t.after(() => control.stop());
+  await control.start();
+  assert.equal(cycle.mock.callCount(), 1);
+  for (let elapsedMs = 0; elapsedMs < 300_000; elapsedMs += 30_000) {
+    control.setEventSourceActive(true);
+    t.mock.timers.tick(15_000);
+    control.setEventSourceActive(false);
+    t.mock.timers.tick(15_000);
+  }
+  assert.equal(cycle.mock.callCount(), 2, "the poll stays due 300s after the last one");
+});
+
+test("event producer stderr never logs the event bridge token", async () => {
+  const eventToken = "fixture-bridge-credential";
+  const proc = new FakeProcess();
+  const logs: string[] = [];
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    env: { AUTOMATION_CONSOLE_EVENT_TOKEN: eventToken },
+    log: (line) => logs.push(line),
+    spawnImpl: () => proc as unknown as ReturnType<EventProcessSpawnImpl>,
+  });
+  await source.start({ onEvent: () => void 0 });
+  proc.stderr.emit("data", `handshake failed with ${eventToken}`);
+  await source.stop();
+  assert.deepEqual(logs, [
+    'automation-console: event-source stderr="handshake failed with [REDACTED]"',
+  ]);
+});
+
+test("NDJSON retries once across exit and close, fences late events and cancels timers on stop", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const children: FakeProcess[] = [];
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    readiness: "explicit",
+    spawnImpl: () => {
+      const child = new FakeProcess();
+      children.push(child);
+      return child as unknown as ReturnType<EventProcessSpawnImpl>;
+    },
+  });
+  const onEvent = t.mock.fn();
+  const onError = t.mock.fn();
+  await source.start({ onEvent, onError });
+  const first = children[0];
+  assert.ok(first);
+  first.stdout.emit("data", '{"type":"pr.updated"}\n');
+  assert.equal(source.isActive(), false);
+  assert.equal(onEvent.mock.callCount(), 0);
+  first.stdout.emit("data", '{"type":"event-source:ready"}\n');
+  assert.equal(source.isActive(), true);
+  first.emit("exit", 1);
+  assert.equal(source.isActive(), false);
+  first.emit("close", 1);
+  t.mock.timers.tick(499);
+  assert.equal(children.length, 1);
+  t.mock.timers.tick(501);
+  const second = children[1];
+  assert.ok(second);
+  assert.equal(source.isActive(), false);
+  second.stdout.emit("data", '{"type":"event-source:ready"}\n');
+  first.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
+  assert.equal(source.isActive(), true);
+  second.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
+  assert.equal(source.isActive(), false);
+  t.mock.timers.tick(999);
+  assert.equal(children.length, 2);
+  t.mock.timers.tick(1001);
+  assert.equal(children.length, 3);
+  assert.deepEqual(second.signals, ["SIGTERM"]);
+  children[2]?.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
+  children[2]?.emit("exit", 1);
+  children[2]?.emit("close", 1);
+  assert.equal(onError.mock.callCount(), 3, "a disconnect followed by exit schedules one retry");
+  await source.stop();
+  t.mock.timers.tick(60_000);
+  assert.equal(children.length, 3);
+});
+
+test("a self-reconnecting stream must signal ready again before forwarding events", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const child = new FakeProcess();
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    spawnImpl: () => child as unknown as ReturnType<EventProcessSpawnImpl>,
+  });
+  const daemon = createMonitorDaemon({
+    repos: [],
+    enabled: false,
+    token: null,
+    eventSource: source,
+    cacheFilePath: null,
+    enableWorktreeAudit: false,
+    enableLiveTelemetry: false,
+    nowMs: () => 0,
+  });
+  t.after(() => daemon.stop());
+  const initial = await daemon.start();
+  assert.equal(initial.collector.eventSource?.state, "connecting");
+  child.stdout.emit("data", "{}\nmalformed\n");
+  assert.equal(source.isActive(), false);
+  child.stdout.emit(
+    "data",
+    '{"type":"event-source:ready"}\n{"type":"push","repository":"acme/web"}\n',
+  );
+  assert.equal(daemon.getState().collector.eventSource?.state, "connected");
+  child.stdout.emit(
+    "data",
+    '{"type":"event-source:disconnected","reconnecting":true}\n{"type":"push"}\n',
+  );
+  assert.equal(source.isActive(), false);
+  assert.deepEqual(daemon.getState().collector.eventSource, {
+    state: "reconnecting",
+    reconnectCount: 1,
+    lastEventAt: "1970-01-01T00:00:00.000Z",
+    lastError: "Event stream disconnected",
+  });
+  t.mock.timers.tick(30_000);
+  child.stdout.emit("data", '{"type":"event-source:ready"}\n');
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(child.signals, []);
+  assert.equal(source.isActive(), true);
+});
+
+test("activating event source during pending first cycle runs exactly one cycle", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = Date.parse("2026-12-28T03:00:00Z");
+  let resolveFirst: () => void = () => {
+    assert.fail("expected first cycle to start before resolving");
+  };
+  let cycles = 0;
+  const control = createCollectionControl({
+    enabled: true,
+    pollIntervalMs: 300_000,
+    budgetReserve: 0,
+    settingsFilePath: null,
+    getReserveBreach: () => null,
+    runCycle: async () => {
+      cycles += 1;
+      if (cycles === 1) {
+        await new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+    },
+    onError: (error) => assert.fail(String(error)),
+    log: undefined,
+    nowMs: () => now,
+  });
+  t.after(() => control.stop());
+  const starting = control.start();
+  now += 500;
+  control.setEventSourceActive(true);
+  t.mock.timers.tick(100);
+  resolveFirst();
+  await starting;
+  await Promise.resolve();
+  t.mock.timers.tick(1000);
+  assert.equal(cycles, 1, "mid-first-cycle activation must not fire an extra immediate full cycle");
+});
+
+test("NDJSON child draining stdout between exit and close delivers trailing events", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const proc = new FakeProcess();
+  const events: IncomingDaemonEvent[] = [];
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    spawnImpl: () => proc as unknown as ReturnType<EventProcessSpawnImpl>,
+  });
+  t.after(() => source.stop());
+  await source.start({ onEvent: (ev) => events.push(ev) });
+  proc.stdout.emit("data", '{"type":"event-source:ready"}\n');
+  proc.emit("exit", 0);
+  assert.equal(source.isActive(), false);
+  proc.stdout.emit("data", '{"type":"push","repository":"acme/web"}\n');
+  proc.emit("close", 0);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.repository, "acme/web");
+});
+
+test("reconnecting event source requests one debounced full catch-up refresh with spacing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = Date.parse("2026-12-28T03:00:00Z");
+  let activeCb: ((active: boolean) => void) | undefined;
+  let fullRefreshes = 0;
+  let wakes = 0;
+  const attached = attachDaemonEventSource({
+    eventSource: {
+      name: "stub",
+      start(handlers) {
+        activeCb = handlers.onActiveChange;
+      },
+      stop() {},
+      isActive: () => false,
+    },
+    eventDebounceMs: 50,
+    nowMs: () => now,
+    onStatusChange: () => {},
+    onActiveChange: () => {},
+    tierScheduler: {
+      enqueueRepoRefresh: () => {},
+      requestFullRefresh: () => {
+        fullRefreshes += 1;
+      },
+    },
+    events: {
+      emit: (name) => {
+        if (name === "wake") wakes += 1;
+        return true;
+      },
+    },
+  });
+  t.after(() => attached.stop());
+  await attached.start();
+  activeCb?.(true);
+  t.mock.timers.tick(100);
+  assert.equal(fullRefreshes, 0, "initial connect does not trigger catch-up refresh");
+  activeCb?.(false);
+  now += 1000;
+  activeCb?.(true);
+  t.mock.timers.tick(100);
+  assert.equal(fullRefreshes, 1, "first reconnect triggers one debounced catch-up refresh");
+  assert.equal(wakes, 1);
+  activeCb?.(false);
+  now += 5000;
+  activeCb?.(true);
+  t.mock.timers.tick(100);
+  assert.equal(fullRefreshes, 1, "flapping reconnect inside spacing window is rate-limited");
+  activeCb?.(false);
+  now += 31_000;
+  activeCb?.(true);
+  t.mock.timers.tick(100);
+  assert.equal(fullRefreshes, 2, "reconnect after spacing window triggers catch-up refresh");
 });

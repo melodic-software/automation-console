@@ -1,4 +1,8 @@
-import type { PrSignalMetadata, WorkStatusIssueSignal } from "../../shared/needs-you-signals.ts";
+import {
+  HOLD_LABEL,
+  type PrSignalMetadata,
+  type WorkStatusIssueSignal,
+} from "../../shared/needs-you-signals.ts";
 import type { PrTimestampInput, RepoFleetStatus } from "../../shared/types.ts";
 import { stripGraphqlNodeIds } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
@@ -34,9 +38,10 @@ export interface NeedsYouItem {
 
 export interface NeedsYouProjectionView {
   readonly actionable: readonly NeedsYouItem[];
+  readonly held: readonly NeedsYouItem[];
   readonly drafts: readonly NeedsYouItem[];
   readonly excludedDraftCount: number;
-  readonly counts: Readonly<Record<"actionable" | NeedsYouCategory, number>>;
+  readonly counts: Readonly<Record<"actionable" | "held" | NeedsYouCategory, number>>;
   readonly activeSignals: readonly SignalCoverageEntry[];
   readonly discoveredGateLabels: readonly string[];
   readonly uncollectedSignals: readonly SignalCoverageEntry[];
@@ -63,6 +68,15 @@ function classifyGateOrDraft(
       label: "Draft",
       tone: "neutral",
       reason: "Work in progress",
+    };
+  }
+  if (sig?.labels.some((label) => label.name.toLowerCase() === HOLD_LABEL)) {
+    return {
+      category: "decision",
+      priorityRank: 0,
+      label: "Held",
+      tone: "warn",
+      reason: "Owner release required for this commit",
     };
   }
   const gateLabels = sig?.humanGateLabels ?? [];
@@ -279,6 +293,10 @@ export function buildNeedsYouProjection(vm: Model, q: Pick<Query, "repo">): Need
     ...buildPrNeedsYouItems(vm, repo, runIds),
     ...buildIssueNeedsYouItems(vm, repo),
   ]);
+  const held = allItems.filter(
+    (item) =>
+      item.entityKind === "pr" && item.labels.some((label) => label.toLowerCase() === HOLD_LABEL),
+  );
   const actionable = allItems.filter((item) => item.category !== "drafts");
   const drafts = allItems.filter((item) => item.category === "drafts");
   const openPrs = scopedRepos.reduce((n, r) => n + r.prCount, 0);
@@ -287,10 +305,12 @@ export function buildNeedsYouProjection(vm: Model, q: Pick<Query, "repo">): Need
   const coverage = buildSignalCoverage(scopedRepos, actionable);
   return {
     actionable,
+    held,
     drafts,
     excludedDraftCount,
     counts: {
       actionable: actionable.length,
+      held: held.length,
       decision: actionable.filter((i) => i.category === "decision").length,
       "review-response": actionable.filter((i) => i.category === "review-response").length,
       "ready-approval": actionable.filter((i) => i.category === "ready-approval").length,
@@ -305,4 +325,9 @@ export function buildNeedsYouProjection(vm: Model, q: Pick<Query, "repo">): Need
 
 export function countNeedsYouActionable(vm: Model, repoFilter = ""): number {
   return buildNeedsYouProjection(vm, { repo: repoFilter }).counts.actionable;
+}
+
+export function itemsForFacet(projection: NeedsYouProjectionView, facet: string) {
+  if (facet === "held" || facet === "drafts" || facet === "actionable") return projection[facet];
+  return projection.actionable.filter((item) => item.category === facet);
 }

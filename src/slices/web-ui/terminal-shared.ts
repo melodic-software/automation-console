@@ -1,5 +1,6 @@
 export { createCapacityPolicy } from "../../shared/capacity-policy.ts";
 export { resolveConsoleSwitches } from "../../shared/config-switches.ts";
+export { GIT_SHA_RE } from "../../shared/contracts/telemetry-record-helpers.ts";
 export {
   describeBrokenGhOutput,
   errorMessage,
@@ -11,6 +12,7 @@ export {
   formatHilRepoAllowlistHint,
   HIL_REPO_NOT_ALLOWLISTED_MESSAGE,
 } from "../../shared/hil-hints.ts";
+export { HOLD_LABEL } from "../../shared/needs-you-signals.ts";
 export {
   type CapacityGuardPort,
   type CleanupTerminalSessionsInput,

@@ -238,7 +238,7 @@ function slimSingleClosedPull(pr: Record<string, unknown>): Record<string, unkno
     ...(typeof pr.released_at === "string" ? { released_at: pr.released_at } : {}),
     ...(typeof pr.review_rounds === "number" ? { review_rounds: pr.review_rounds } : {}),
     manual_intervention: pr.manual_intervention,
-    head: head ? { ref: head.ref } : undefined,
+    head: head ? { ref: head.ref, sha: head.sha } : undefined,
     base: base ? { ref: base.ref } : undefined,
     user: user ? { type: user.type, login: user.login } : undefined,
     labels: slimPullLabels(pr.labels),

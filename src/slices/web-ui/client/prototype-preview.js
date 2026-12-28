@@ -1,3 +1,4 @@
+import { hasOwnerHold } from "./entity-decision-dock.js";
 import {
   buildOwnerActionBody,
   copyPreviewText,
@@ -144,6 +145,7 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
     return null;
   }
 
+  const held = hasOwnerHold(entity);
   const isIssue = entity?.kind === "issue";
   const targetKind = isIssue ? "issue" : "pull_request";
   const draftKey = `ac:owner-decision:${repo}#${num}`;
@@ -158,7 +160,7 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
     mk(
       "span",
       "owner-actions-title",
-      isIssue ? "Owner issue decision" : "Owner decision (posts to GitHub)",
+      held ? "PR feedback" : isIssue ? "Owner issue decision" : "Owner decision (posts to GitHub)",
     ),
     mk("span", "muted", "In-app annotations live inside the preview itself"),
   );
@@ -234,6 +236,7 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
   drawer.append(textarea, errLine, footer);
 
   for (const spec of OWNER_ACTIONS) {
+    if (held && spec.route === "resume") continue;
     const btn = mkBtn(spec.label, spec.buttonClass, () => {
       if (activeAction?.id === spec.id && !drawer.hidden) {
         resetDrawer();
@@ -336,7 +339,7 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
 
   drawer.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    const chosen = activeAction ?? OWNER_ACTIONS[0];
+    const chosen = activeAction;
     if (!chosen) return;
     const fileAsIssue = chosen.allowIssueToggle && asIssueInput.checked;
     const prepared = prepareSubmissionBody(chosen, textarea.value.trim(), fileAsIssue);

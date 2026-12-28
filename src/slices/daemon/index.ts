@@ -1,4 +1,11 @@
 export {
+  classifyMainHealth,
+  type GateEvidence,
+  MAIN_HEALTH,
+  type MainHealth,
+  type MainHealthEvidence,
+} from "../../shared/main-health.ts";
+export {
   type AccountDiscoveryResult,
   type DiscoverAccountRepositoriesOptions,
   type DiscoverySource,
@@ -33,6 +40,7 @@ export {
   validateLoopbackCcarUrl,
 } from "./ccar-client.ts";
 export { deduplicateLatestCheckRuns } from "./check-run-dedupe.ts";
+export { toGateEvidence } from "./ci-gate.ts";
 export {
   type CollectEnterpriseBillingInput,
   createEnterpriseBillingFetcher,
@@ -42,6 +50,7 @@ export {
 } from "./enterprise-billing-fetcher.ts";
 export {
   createEventRefreshCoordinator,
+  EVENT_TOKEN_ENV,
   type EventRefreshCoordinator,
   type EventRefreshCoordinatorOptions,
   type EventSourceHandlers,
@@ -109,6 +118,7 @@ export {
   computeMainRedDurationMs,
   extractMainBranchCiEvents,
   hasCompleteMainWindowCoverage,
+  type MainBranchCiEvent,
 } from "./main-branch-red.ts";
 export {
   isMergeQueueExpectedFromCapabilities,
@@ -139,6 +149,7 @@ export {
 } from "./org-variables-fetcher.ts";
 export { buildSnapshotPrCiHoldEvents, mapClosedPrsToEvents } from "./pr-event-mappers.ts";
 export { extractPrSignalMetadata } from "./pr-fetch-helpers.ts";
+export { collectPrLifecycles, type RepositoryHealthContext } from "./pr-lifecycle-evidence.ts";
 export {
   createRepoCapabilityProvider,
   type RepoCapabilityProvider,
@@ -169,6 +180,7 @@ export {
   resolveGitHubToken,
   scrubToken,
 } from "./token-provider.ts";
+export { startWebSocketEventBridge } from "./websocket-event-bridge.ts";
 export { classifyWorkflowStem } from "./workflow-taxonomy.ts";
 export { resolveWorktreeActivityMs } from "./worktree-activity.ts";
 export {

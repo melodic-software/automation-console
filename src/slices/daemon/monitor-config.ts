@@ -27,6 +27,7 @@ import type {
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
+import type { PrLifecycle } from "../trace/index.ts";
 import type { DiscoverySource } from "./account-discovery.ts";
 import { validateLoopbackCcarUrl } from "./ccar-client.ts";
 import type { EventSourcePort } from "./event-source-port.ts";
@@ -104,7 +105,7 @@ export interface MonitorDaemonState {
   readonly snapshots: readonly RepoSnapshotInput[];
   readonly status: FleetStatusReport;
   readonly bottlenecks: BottlenecksReport;
-  readonly traces: TraceQueryReport;
+  readonly traces: TraceQueryReport & { readonly prLifecycles?: readonly PrLifecycle[] };
   readonly worktrees: WorktreeAuditReport | null;
   readonly budget: RateLimitBudgetState;
   readonly repoConventions: readonly RepoConventionSummary[];

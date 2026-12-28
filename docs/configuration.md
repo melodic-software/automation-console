@@ -35,6 +35,7 @@ Pass network bind and display options on the command line (`--host`, `--port`, `
 | `GH_ENTERPRISE_TOKEN` | GitHub API token for any other `githubHost` / `--github-host` | unset |
 | `GH_TOKEN_PROVIDER` | Provider forwarded to `gh-token-exec` when resolving tokens | unset |
 | `AUTOMATION_CONSOLE_ALLOW_GH_AUTH_FALLBACK` | Set to `1` to allow `gh auth token` fallback when `gh-token-exec` is installed but returns no token (when it is not installed, the fallback is automatic) | unset |
+| `AUTOMATION_CONSOLE_EVENT_TOKEN` | Optional bearer token for the WebSocket event bridge | unset |
 | `AUTOMATION_CONSOLE_INTERVAL` | Default poll interval in seconds (positive integer; runtime `POST /settings` clamps `30` to `3600`) | `60` |
 | `AUTOMATION_CONSOLE_ENABLED` | Initial collection state (`on` or `off`) | `on` |
 | `AUTOMATION_CONSOLE_BUDGET_RESERVE` | Minimum remaining REST/GraphQL quota kept in reserve | `2000` |
@@ -52,9 +53,22 @@ Pass network bind and display options on the command line (`--host`, `--port`, `
 
 Steps 2 to 5 apply only to `github.com` and `*.ghe.com`. For any other host, only `--token-cmd` and then `GH_ENTERPRISE_TOKEN` are used; if neither yields a token, the command stops with an error before sending any request, so a config file cannot redirect a github.com token to another server.
 
+## Push events
+
+Use `--event-cmd` on the command line to start a shell-free NDJSON producer. For a WebSocket feed, set `AUTOMATION_CONSOLE_EVENT_TOKEN` in the environment if authentication is required. Keep credentials out of the URL and command. Authenticated connections require `wss://` outside loopback.
+
+```bash
+node bin/automation-console.mjs dashboard --serve --org acme-org --interval 300 --reconcile-interval 900 \
+  --event-cmd 'node bin/automation-console.mjs event-bridge --url wss://example.org/events'
+```
+
+The bridge signals `{"type":"event-source:ready"}` on open and forwards text events such as `{"type":"refresh","repository":"acme-org/api"}`. A plain CloudEvent producer becomes ready on its first valid event. An explicit `event-source:disconnected` frame or process exit restores normal polling immediately. The bridge retries its socket with jitter, and the daemon restarts a failed producer with capped exponential backoff. Inspect `eventSource` in `/healthz` or `collector.eventSource` in the snapshot for state, last event time, reconnect count and last error.
+
 ## Safe Human-in-the-Loop (HIL) Opt-In
 
-Write endpoints (`POST /api/hil/dispatch`, `POST /api/hil/signal`, `POST /api/hil/issue`, `POST /api/hil/rerun-job`, and `POST /api/hil/async-resume`) fail closed unless repositories are explicitly allowlisted with `--hil-repo <owner/repo>` (repeatable) or discovered repositories in an organization are opted in via `--hil-org <org>` (or `AUTOMATION_CONSOLE_HIL_ORG`, used only when neither `--hil-repo` nor `--hil-org` is passed). Every mutation requires same-origin loopback headers plus the per-session `X-Console-Token` from `GET /api/session`. Read-only `GET /api/entity/pr` and `GET /api/entity/issue` allow inspection of discovered or configured repositories without enabling HIL write mutations.
+Write endpoints (`POST /api/hil/dispatch`, `POST /api/hil/signal`, `POST /api/hil/issue`, `POST /api/hil/rerun-job`, `POST /api/hil/async-resume`, and `POST /api/hil/release-hold`) fail closed unless repositories are explicitly allowlisted with `--hil-repo <owner/repo>` (repeatable) or discovered repositories in an organization are opted in via `--hil-org <org>` (or `AUTOMATION_CONSOLE_HIL_ORG`, used only when neither `--hil-repo` nor `--hil-org` is passed). Every mutation requires same-origin loopback headers plus the per-session `X-Console-Token` from `GET /api/session`. Read-only `GET /api/entity/pr` and `GET /api/entity/issue` allow inspection of discovered or configured repositories without enabling HIL write mutations.
+
+In **Needs You → Held**, open a PR with `needs-human`, check its reason and commit, then select **Release Hold** and confirm. The console rechecks the live head and label before posting `/release-hold <full head SHA>`. A changed head returns HTTP 409 and a missing hold returns HTTP 400. The comment alone starts no CI run, and the console never removes the label. Remove `needs-human` on GitHub to start the review. CI puts it back if it does not accept the request. **System → Collection health** shows observed `semanticClassifier` and `spec-verify` check counts when present, without skipped checks.
 
 Without an explicit workflow allowlist, an active workflow found in the repository can be dispatched only if its file name matches the rule in `src/slices/web-ui/hil-dispatch-rule.ts`. That rule does not read the workflow vocabulary, so a new name there adds nothing to the list.
 

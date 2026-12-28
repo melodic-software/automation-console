@@ -1,6 +1,6 @@
 import type { RepoFleetStatus } from "../../shared/types.ts";
 import { renderCcarHealthCard } from "./ccar-health-card.ts";
-import { formatGroupedInt, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
+import { formatGroupedInt, pluralize, renderTimeTag, statusBadgeLabel } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderOuterLoopDiagnosticsCard } from "./devex-renderer.ts";
 import {
@@ -195,9 +195,34 @@ function buildHistoryRecords(vm: Model): Row[] {
   return rows;
 }
 
+function reviewCheckRows(repos: readonly RepoFleetStatus[]): Row[] {
+  const totals = new Map<string, number>();
+  for (const repo of repos) {
+    if (repo.stale) continue;
+    for (const [name, count] of Object.entries(repo.reviewCheckCounts ?? {})) {
+      if (count > 0) totals.set(name, (totals.get(name) ?? 0) + count);
+    }
+  }
+  return Array.from(totals, ([name, count]) => ({
+    id: `review-checks/${name}`,
+    filter: "Observed",
+    cells: [
+      name,
+      badge("Observed", "info"),
+      pluralize(count, "check"),
+      "Current PR checks across the fleet",
+    ],
+    fields: {
+      Check: name,
+      Count: count,
+      Scope: "Collected PR checks, excluding stale repositories",
+    },
+  }));
+}
+
 function collection(vm: Model): Listing {
   const c = vm.snapshot.collector;
-  const records: Row[] = [];
+  const records = reviewCheckRows(vm.snapshot.status.repositories);
   if (c?.completedAt) {
     records.push({
       id: "collection-time",

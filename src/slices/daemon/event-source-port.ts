@@ -1,4 +1,4 @@
-import { isPlainObject } from "../../shared/guards.ts";
+import { isPlainObject, tryParseJson } from "../../shared/guards.ts";
 
 /** Normalized push event received from an external stream or loopback trigger. */
 export interface IncomingDaemonEvent {
@@ -13,7 +13,7 @@ export interface IncomingDaemonEvent {
 export interface EventSourceHandlers {
   readonly onEvent: (event: IncomingDaemonEvent) => void;
   readonly onActiveChange?: ((active: boolean) => void) | undefined;
-  readonly onError?: ((error: unknown) => void) | undefined;
+  readonly onError?: ((error: unknown, retrying?: boolean) => void) | undefined;
 }
 
 /**
@@ -137,15 +137,44 @@ export function parseIncomingEventLine(
   rawLine: string,
   defaultSource?: string,
 ): IncomingDaemonEvent | null {
-  const trimmed = rawLine.trim();
-  if (trimmed === "") return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
+  const result = tryParseJson(rawLine);
+  if (!result.ok || !isPlainObject(result.value)) return null;
+  return normalizeIncomingEvent(result.value, defaultSource);
+}
+
+export const STREAM_READY = "event-source:ready";
+export const STREAM_DISCONNECTED = "event-source:disconnected";
+export const MAX_EVENT_BYTES = 64 * 1024;
+export const EVENT_TOKEN_ENV = "AUTOMATION_CONSOLE_EVENT_TOKEN";
+
+export function parseStreamFrame(line: string, source?: string) {
+  const result = tryParseJson(line);
+  if (!result.ok || !isPlainObject(result.value)) return null;
+  const raw = result.value;
+  if (raw.type === STREAM_READY) return { kind: "ready" } as const;
+  if (raw.type === STREAM_DISCONNECTED) {
+    const reconnecting = typeof raw.reconnecting === "boolean" && raw.reconnecting;
+    return { kind: "disconnected", reconnecting } as const;
+  }
+  const type = raw.type ?? raw.event;
+  if (
+    typeof type !== "string" ||
+    !SAFE_EVENT_TYPE_RE.test(type) ||
+    type.startsWith("event-source:")
+  ) {
     return null;
   }
-  if (!isPlainObject(parsed)) return null;
+  const event = normalizeIncomingEvent(raw, source);
+  const data = isPlainObject(raw.data) ? raw.data : {};
+  if (!event.repository && [raw, data].some((obj) => "repo" in obj || "repository" in obj))
+    return null;
+  return { kind: "event", event } as const;
+}
+
+function normalizeIncomingEvent(
+  parsed: Record<string, unknown>,
+  defaultSource?: string,
+): IncomingDaemonEvent {
   const data = isPlainObject(parsed.data) ? parsed.data : null;
   const repository = resolveEventRepository(parsed, data);
   const entityUrl =

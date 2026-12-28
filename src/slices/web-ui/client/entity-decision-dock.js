@@ -1,9 +1,111 @@
-import { apiJson, errMsg, mk, mkBtn, mkSel } from "./terminal-workspace-helpers.js";
+import { apiJson, errMsg, mk, mkBtn, mkField, mkSel } from "./terminal-workspace-helpers.js";
 
 const UNDO_WINDOW_MS = 5000;
 
+export const HOLD_LABEL = "needs-human";
+const FULL_SHA = /^[0-9a-f]{40}$/iu;
+const SHORT_SHA_LENGTH = 12;
+const MAX_NOTE_CHARS = 2000;
+
+/** @param {any} entity */
+export function hasOwnerHold(entity) {
+  return (
+    entity?.kind === "pull_request" &&
+    Array.isArray(entity.labels) &&
+    entity.labels.some((/** @type {any} */ label) => label?.name?.toLowerCase() === HOLD_LABEL)
+  );
+}
+
 /**
- * Render the sticky human-decision dock with 5s inline + toast undo grace window.
+ * @param {HTMLElement} dock
+ * @param {any} entity
+ * @param {string} csrf
+ * @param {(msg: string, tone: string) => void} notify
+ */
+function renderOwnerRelease(dock, entity, csrf, notify) {
+  const { repository: repo, number, headSha: expectedHeadSha } = entity;
+  const header = mk("div", "decision-dock-head");
+  header.append(mk("strong", "", "Owner hold"), mk("span", "mono", `${repo}#${number}`));
+  const reason = mk(
+    "p",
+    "insp-explain",
+    entity.holdReason || "The needs-human label is set. Review the PR before requesting release.",
+  );
+  dock.hidden = false;
+  dock.replaceChildren(header, reason);
+  if (typeof expectedHeadSha !== "string" || !FULL_SHA.test(expectedHeadSha)) {
+    dock.append(mk("p", "ac-term-error", "Head commit unavailable. Reopen the PR to verify it."));
+    return;
+  }
+  const shortSha = expectedHeadSha.slice(0, SHORT_SHA_LENGTH);
+  const actions = mk("div", "decision-dock-actions");
+  const confirmation = mk("div", "stack-sm");
+  const note = Object.assign(mk("textarea", "field-input decision-note-area"), {
+    maxLength: MAX_NOTE_CHARS,
+    rows: 2,
+  });
+  const status = mk("p", "muted");
+  status.setAttribute("role", "status");
+  status.hidden = true;
+  const open = mkBtn("Release Hold", "btn btn-primary btn-sm", () => {
+    actions.hidden = true;
+    confirmation.hidden = false;
+    note.focus();
+  });
+  const cancel = mkBtn("Cancel", "btn btn-secondary btn-sm", () => {
+    actions.hidden = false;
+    confirmation.hidden = true;
+    open.focus();
+  });
+  const submit = mkBtn("Confirm release", "btn btn-primary btn-sm", () => {
+    if (submit.disabled) return;
+    submit.disabled = true;
+    cancel.disabled = true;
+    note.disabled = true;
+    status.textContent = "Verifying the live PR head and hold…";
+    status.hidden = false;
+    const rationale = note.value.trim();
+    void apiJson(
+      "/api/hil/release-hold",
+      "POST",
+      {
+        repo,
+        number,
+        expectedHeadSha,
+        ...(rationale ? { rationale } : {}),
+      },
+      csrf,
+    )
+      .then(() => {
+        confirmation.hidden = true;
+        status.textContent = `Release requested for ${shortSha}. Now remove ${HOLD_LABEL} on GitHub to start the CI review. CI restores it if the request is not accepted.`;
+      })
+      .catch((error) => {
+        status.textContent = errMsg(error);
+        submit.disabled = false;
+        cancel.disabled = false;
+        note.disabled = false;
+        notify(`Release request failed: ${errMsg(error)}`, "danger");
+      });
+  });
+  const buttons = mk("div", "decision-dock-actions");
+  buttons.append(submit, cancel);
+  confirmation.hidden = true;
+  confirmation.append(
+    mk(
+      "p",
+      "",
+      `Request release for ${shortSha}? This posts a comment and keeps the hold. CI checks it on the next review.`,
+    ),
+    mkField("Rationale (optional)", note),
+    buttons,
+  );
+  actions.append(open, Object.assign(mk("code", "mono", shortSha), { title: expectedHeadSha }));
+  dock.append(actions, confirmation, status);
+}
+
+/**
+ * Keep SHA-bound owner release separate from checkpoint decisions.
  * @param {HTMLElement} dock
  * @param {any} entity
  * @param {string} csrf
@@ -11,10 +113,11 @@ const UNDO_WINDOW_MS = 5000;
  * @param {readonly string[]} [allowedRepositories]
  */
 export function renderDecisionDock(dock, entity, csrf, notify, allowedRepositories) {
-  const cp = entity?.handoffCheckpoint;
+  const held = hasOwnerHold(entity);
   const hasHumanGate =
-    Boolean(cp) ||
-    entity?.workStatus === "needs-human" ||
+    held ||
+    Boolean(entity?.handoffCheckpoint) ||
+    entity?.workStatus === HOLD_LABEL ||
     (Array.isArray(entity?.labels) &&
       entity.labels.some((/** @type {any} */ l) => l?.role === "human-gate"));
   const hilEnabled = document.body.dataset.hilEnabled === "true";
@@ -27,6 +130,17 @@ export function renderDecisionDock(dock, entity, csrf, notify, allowedRepositori
     dock.replaceChildren();
     return;
   }
+  if (held) {
+    renderOwnerRelease(dock, entity, csrf, notify);
+    return;
+  }
+  renderCheckpoint(dock, entity, csrf, notify);
+}
+
+/** @param {HTMLElement} dock @param {any} entity @param {string} csrf @param {(msg: string, tone: string, opts?: any) => void} notify */
+function renderCheckpoint(dock, entity, csrf, notify) {
+  const cp = entity.handoffCheckpoint;
+  const repo = entity.repository;
   const targetKind = entity.kind === "issue" ? "issue" : "pull_request";
   const num = Number(entity.number);
   const checkpointId = typeof cp?.checkpointId === "string" ? cp.checkpointId : undefined;
@@ -63,7 +177,7 @@ export function renderDecisionDock(dock, entity, csrf, notify, allowedRepositori
   const noteWrap = mk("div", "stack-sm");
   noteWrap.hidden = true;
   const noteInput = Object.assign(mk("textarea", "field-input decision-note-area"), {
-    maxLength: 2000,
+    maxLength: MAX_NOTE_CHARS,
     placeholder: "Add revision guidance for the agent…",
   });
   const sendReviseBtn = mkBtn("Submit revision", "btn btn-primary btn-sm", () => {

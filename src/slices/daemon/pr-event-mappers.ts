@@ -54,9 +54,11 @@ function extractLabelNames(labels: unknown): string[] {
 
 function extractMergeProvenance(pr: Record<string, unknown>): Record<string, unknown> {
   const base = asObj(pr.base);
+  const headSha = asObj(pr.head)?.sha;
   const baseBranch = typeof base?.ref === "string" ? base.ref.trim() : "";
   const mergeCommitSha = typeof pr.merge_commit_sha === "string" ? pr.merge_commit_sha.trim() : "";
   return {
+    ...(typeof headSha === "string" && headSha ? { headSha } : {}),
     ...(baseBranch ? { baseBranch } : {}),
     ...(mergeCommitSha ? { mergeCommitSha } : {}),
   };

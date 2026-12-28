@@ -138,6 +138,7 @@ export interface CollectedWorkflowRunsResult {
   readonly rawRuns: readonly Record<string, unknown>[];
   readonly releaseWindowStartMs: number | null;
   readonly mainEvents: Record<string, unknown>[];
+  readonly primaryWorkflowFile: string;
   readonly generalFailed: boolean;
   readonly mainFailed: boolean;
 }
@@ -258,6 +259,7 @@ export async function collectRepoWorkflowRunsWithTiming(
       );
   if (!generalResult.ok) {
     return {
+      primaryWorkflowFile,
       events: [],
       mainEvents: mainCiEvents,
       generalFailed: generalResult.failed,
@@ -320,6 +322,7 @@ export async function collectRepoWorkflowRunsWithTiming(
     }),
   });
   return {
+    primaryWorkflowFile,
     events: runEvents,
     mainEvents: mainCiEvents,
     generalFailed: false,

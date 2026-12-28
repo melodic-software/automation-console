@@ -137,6 +137,7 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       interval: { type: "string" },
       "interval-ms": { type: "string" },
       "reconcile-interval": { type: "string" },
+      url: { type: "string" },
       "event-cmd": { type: "string" },
       "budget-reserve": { type: "string" },
       "perf-budget-ms": { type: "string" },

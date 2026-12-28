@@ -30,6 +30,7 @@ const STRIPPED_CHILD_ENV_KEYS = new Set([
   "AUTOMATION_CONSOLE_TOKEN",
   "AUTOMATION_CONSOLE_CSRF_TOKEN",
   "AUTOMATION_CONSOLE_OTLP_TOKEN",
+  "AUTOMATION_CONSOLE_EVENT_TOKEN",
 ]);
 
 /** Build a child process environment with console GitHub and auth tokens stripped. */
