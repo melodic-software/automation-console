@@ -10,7 +10,11 @@ import { emptySnapshot, readChunksUntil } from "./test-server.ts";
 const HEAD = "abc12345".repeat(5);
 const REQUEST = { repo: "acme/web", number: 17, expectedHeadSha: HEAD };
 
-async function releaseServer(t: TestContext, labels = ["needs-human"]) {
+async function releaseServer(
+  t: TestContext,
+  labels = ["needs-human"],
+  allowedLabels?: readonly string[],
+) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-release-"));
   const filePath = path.join(dir, "audit.jsonl");
   const refreshed: string[] = [];
@@ -21,6 +25,7 @@ async function releaseServer(t: TestContext, labels = ["needs-human"]) {
     triggerRepoRefresh: (repo) => refreshed.push(repo),
     hil: {
       allowedRepositories: [REQUEST.repo],
+      ...(allowedLabels ? { allowedLabels } : {}),
       execFileImpl: async (_file, args, options) => {
         assert.equal(options.shell, false);
         calls.push(args);
@@ -135,11 +140,19 @@ test("release-hold isolates untrusted rationale below the command and keeps it o
 
 test("live PR inspector exposes the latest review hold for this head only", async () => {
   const { fetchGitHubEntityViaGh } = await import("./terminal/github-entity-fetch.ts");
-  const comment = (sha: string, message: string, createdAt: string) => ({
+  const comment = (
+    sha: string,
+    message: string,
+    createdAt: string,
+    login = "github-actions",
+    meta = `<!-- automation-review-pull-request:v1 sha=${sha} outcome=hold -->\n`,
+  ) => ({
     createdAt,
-    body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${sha} outcome=hold -->\n- Hold: ${message}`,
+    author: { login },
+    authorAssociation: "CONTRIBUTOR",
+    body: `<!-- automation-review-pull-request -->\n${meta}- Hold: ${message}`,
   });
-  const read = async (sha: string) =>
+  const read = async (sha: string, extra: readonly unknown[] = []) =>
     fetchGitHubEntityViaGh("pull_request", REQUEST.repo, REQUEST.number, async (_file, args) => {
       if (args[0] !== "pr") return { stdout: "[]" };
       assert.match(args.join(" "), /headRefOid/u);
@@ -151,6 +164,7 @@ test("live PR inspector exposes the latest review hold for this head only", asyn
             comment(sha, "Review production scope", "2026-12-25T12:00:00Z"),
             { body: "- Hold: Unrelated text", createdAt: "2026-12-25T14:00:00Z" },
             comment(HEAD, "Earlier reason", "2026-12-25T11:00:00Z"),
+            ...extra,
           ],
         }),
       };
@@ -159,26 +173,35 @@ test("live PR inspector exposes the latest review hold for this head only", asyn
   assert.equal(pr.headSha, HEAD);
   assert.equal(pr.holdReason, "Review production scope");
   assert.equal((await read("a".repeat(40))).holdReason, undefined);
+  const spoofed = comment(HEAD, "Only formatting", "2026-12-25T15:00:00Z", "outside-contributor");
+  assert.equal((await read(HEAD, [spoofed])).holdReason, "Review production scope");
+  const unbound = comment(HEAD, "No commit named", "2026-12-25T15:00:00Z", "github-actions", "");
+  assert.equal((await read(HEAD, [unbound])).holdReason, undefined);
 });
 
-test("a generic PR label signal cannot clear a CI hold", async (t) => {
-  const { server, calls } = await releaseServer(t);
-  const response = await fetch(`${server.url}/api/hil/signal`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      origin: server.url,
-      "x-console-token": server.csrfToken,
-    },
-    body: JSON.stringify({
-      repository: REQUEST.repo,
-      targetNumber: 17,
-      targetKind: "pull_request",
-      action: "remove-label",
-      label: "needs-human",
-    }),
-  });
-  assert.equal(response.status, 400);
-  assert.match(await response.text(), /Release Hold/u);
+test("a generic label signal cannot clear a CI hold, whatever kind or case it names", async (t) => {
+  const { server, calls } = await releaseServer(t, ["needs-human"], ["needs-human", "Needs-Human"]);
+  for (const [targetKind, label] of [
+    ["pull_request", "needs-human"],
+    ["issue", "Needs-Human"],
+  ]) {
+    const response = await fetch(`${server.url}/api/hil/signal`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: server.url,
+        "x-console-token": server.csrfToken,
+      },
+      body: JSON.stringify({
+        repository: REQUEST.repo,
+        targetNumber: REQUEST.number,
+        targetKind,
+        action: "remove-label",
+        label,
+      }),
+    });
+    assert.equal(response.status, 400);
+    assert.match(await response.text(), /Release Hold/u);
+  }
   assert.deepEqual(calls, []);
 });

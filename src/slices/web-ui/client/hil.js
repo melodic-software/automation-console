@@ -98,7 +98,7 @@ function syncSignalChoices() {
     );
     return;
   }
-  const removing = kind === "pull_request" && action === "remove-label";
+  const removing = action === "remove-label";
   const filtered = (sessionState.allowedLabelsByRepo[repo] ?? [])
     .filter((p) => !Array.isArray(p.allowedTargets) || p.allowedTargets.includes(kind))
     .map((p) => p.name)

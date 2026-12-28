@@ -351,16 +351,12 @@ export async function handleHilSignalPost(
     conventions,
   );
   if (!labelName) return;
-  if (
-    action === "remove-label" &&
-    target.targetKind === "pull_request" &&
-    labelName.toLowerCase() === HOLD_LABEL
-  ) {
+  if (action === "remove-label" && labelName.toLowerCase() === HOLD_LABEL) {
     sendHilJsonError(
       ctx.sendJson,
       400,
       "BAD_REQUEST",
-      "Use Release Hold in the PR inspector. CI clears the hold.",
+      `The console never removes ${HOLD_LABEL}. Use Release Hold in the PR inspector, then remove the label on GitHub.`,
     );
     return;
   }

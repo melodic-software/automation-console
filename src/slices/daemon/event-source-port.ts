@@ -145,6 +145,7 @@ export function parseIncomingEventLine(
 export const STREAM_READY = "event-source:ready";
 export const STREAM_DISCONNECTED = "event-source:disconnected";
 export const MAX_EVENT_BYTES = 64 * 1024;
+export const EVENT_TOKEN_ENV = "AUTOMATION_CONSOLE_EVENT_TOKEN";
 
 export function parseStreamFrame(line: string, source?: string) {
   const result = tryParseJson(line);

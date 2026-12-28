@@ -78,7 +78,7 @@ function renderOwnerRelease(dock, entity, csrf, notify) {
     )
       .then(() => {
         confirmation.hidden = true;
-        status.textContent = `Release requested for ${shortSha}. CI will verify the request and clear the hold if accepted.`;
+        status.textContent = `Release requested for ${shortSha}. Now remove ${HOLD_LABEL} on GitHub to start the CI review. CI restores it if the request is not accepted.`;
         notify(`Release requested for ${repo}#${number} at ${shortSha}.`, "ok");
       })
       .catch((error) => {
@@ -96,7 +96,7 @@ function renderOwnerRelease(dock, entity, csrf, notify) {
     mk(
       "p",
       "",
-      `Request release for ${shortSha}? CI verifies owner authorization and clears the hold.`,
+      `Request release for ${shortSha}? This posts a comment and keeps the hold. CI checks it on the next review.`,
     ),
     mkField("Rationale (optional)", note),
     buttons,

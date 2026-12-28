@@ -32,6 +32,7 @@ import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import { renderBottlenecksOutput } from "./slices/bottlenecks/index.ts";
 import {
   createMonitorDaemon,
+  EVENT_TOKEN_ENV,
   loadMonitorConfig,
   parseSinceCutoff,
   startWebSocketEventBridge,
@@ -367,7 +368,7 @@ export async function runCli(
   if (spec.name === "event-bridge") {
     const stop = startWebSocketEventBridge({
       url: values.url ?? "",
-      token: (runtime.env ?? process.env).AUTOMATION_CONSOLE_EVENT_TOKEN,
+      token: (runtime.env ?? process.env)[EVENT_TOKEN_ENV],
       write: (line) => process.stdout.write(line),
     });
     return { ...okResult(""), close: async () => stop() };

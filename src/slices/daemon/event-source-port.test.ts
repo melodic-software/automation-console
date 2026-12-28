@@ -429,7 +429,7 @@ test("createCollectionControl preserves reconciliation full-refresh intent and s
 });
 
 test("disconnected NDJSON child immediately restores 300s polling from 900s reconciliation", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"] });
   const proc = new FakeProcess();
   const source = createNdjsonCommandEventSource({
     command: "stream",
@@ -470,6 +470,50 @@ test("disconnected NDJSON child immediately restores 300s polling from 900s reco
     control.stop();
     await source.stop();
   }
+});
+
+test("a flapping event source cannot postpone the 300s poll", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"] });
+  const cycle = t.mock.fn(async () => {});
+  const control = createCollectionControl({
+    enabled: true,
+    pollIntervalMs: 300_000,
+    budgetReserve: 0,
+    settingsFilePath: null,
+    getReserveBreach: () => null,
+    runCycle: cycle,
+    onError: (error) => assert.fail(String(error)),
+    log: undefined,
+    nowMs: Date.now,
+  });
+  t.after(() => control.stop());
+  await control.start();
+  assert.equal(cycle.mock.callCount(), 1);
+  for (let elapsedMs = 0; elapsedMs < 300_000; elapsedMs += 30_000) {
+    control.setEventSourceActive(true);
+    t.mock.timers.tick(15_000);
+    control.setEventSourceActive(false);
+    t.mock.timers.tick(15_000);
+  }
+  assert.equal(cycle.mock.callCount(), 2, "the poll stays due 300s after the last one");
+});
+
+test("event producer stderr never logs the event bridge token", async () => {
+  const eventToken = "fixture-bridge-credential";
+  const proc = new FakeProcess();
+  const logs: string[] = [];
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    env: { AUTOMATION_CONSOLE_EVENT_TOKEN: eventToken },
+    log: (line) => logs.push(line),
+    spawnImpl: () => proc as unknown as ReturnType<EventProcessSpawnImpl>,
+  });
+  await source.start({ onEvent: () => void 0 });
+  proc.stderr.emit("data", `handshake failed with ${eventToken}`);
+  await source.stop();
+  assert.deepEqual(logs, [
+    'automation-console: event-source stderr="handshake failed with [REDACTED]"',
+  ]);
 });
 
 test("NDJSON retries once across exit and close, fences late events and cancels timers on stop", async (t) => {

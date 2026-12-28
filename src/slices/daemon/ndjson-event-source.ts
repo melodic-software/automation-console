@@ -3,6 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 
 import { BRIDGE_WATCHDOG_MS, createReconnectBackoff } from "./event-reconnect.ts";
 import {
+  EVENT_TOKEN_ENV,
   type EventSourceHandlers,
   type EventSourcePort,
   MAX_EVENT_BYTES,
@@ -29,6 +30,7 @@ export interface NdjsonCommandEventSourceOptions {
   readonly spawnImpl?: EventProcessSpawnImpl | undefined;
   readonly maxLineBytes?: number | undefined;
   readonly token?: string | null | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly log?: ((line: string) => void) | undefined;
 }
 
@@ -182,7 +184,8 @@ export function createNdjsonCommandEventSource(
     proc.stderr?.on("data", (chunk: Buffer | string) => {
       const msg = String(chunk).trim();
       if (child !== proc || !msg) return;
-      const clean = scrubToken(msg, options.token).slice(0, MAX_LOG_CHARS);
+      const eventToken = (options.env ?? process.env)[EVENT_TOKEN_ENV]?.trim();
+      const clean = scrubToken(scrubToken(msg, options.token), eventToken).slice(0, MAX_LOG_CHARS);
       options.log?.(`automation-console: event-source stderr=${JSON.stringify(clean)}`);
     });
     const finish = (reason: string, terminate = false) => {

@@ -771,9 +771,23 @@ test("System diagnostics count only observed classifier and spec checks across P
               { name: "review / semanticClassifier", kind: "check", state: "SUCCESS" },
               { name: "spec-verify", kind: "check", state: "FAILURE" },
               { name: "spec-verify-extra", kind: "check", state: "SUCCESS" },
+              {
+                name: "Review Pull Request / Assess Merge Risk / Run Agent",
+                kind: "check",
+                state: "SUCCESS",
+              },
+              { name: "Review Pull Request / Verify Spec", kind: "check", state: "SKIPPED" },
             ],
           }),
-          openPr(2, { checks: [{ name: "spec-verify", kind: "check", state: "PENDING" }] }),
+          openPr(2, {
+            checks: [
+              {
+                name: "Review Pull Request / Verify Spec / Run Agent",
+                kind: "check",
+                state: "PENDING",
+              },
+            ],
+          }),
         ],
       },
     ],
@@ -781,6 +795,6 @@ test("System diagnostics count only observed classifier and spec checks across P
   );
   const live = buildDashboardViewModel({ ...vm.snapshot, status }, { generatedAt: observedAt });
   const html = renderMonitor(live, query);
-  assert.match(html, /semanticClassifier[\s\S]{0,300}1 check</u);
+  assert.match(html, /semanticClassifier[\s\S]{0,300}2 checks</u);
   assert.match(html, /spec-verify[\s\S]{0,300}2 checks</u);
 });
