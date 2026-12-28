@@ -19,6 +19,7 @@ import {
   readTelemetrySince,
 } from "./cli-dashboard-input.ts";
 import { resolveCliInvocation } from "./cli-preflight.ts";
+import { resolveRemoteIngressOptions } from "./cli-remote-ingress.ts";
 import {
   type CliCommandResult,
   okResult,
@@ -304,6 +305,7 @@ function buildLiveServerSharedOptions(ctx: CliExecutionContext) {
       runArtifactsDir: ctx.values["artifacts-dir"] || undefined,
       hilRepos: ctx.values["hil-repo"],
       hilOrgs: ctx.values["hil-org"],
+      remoteIngress: resolveRemoteIngressOptions(ctx.values, ctx.runtime.env ?? process.env),
     }),
   };
 }

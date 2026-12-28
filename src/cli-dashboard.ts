@@ -38,7 +38,12 @@ import {
   normalizeDashboardSnapshot,
   renderAutomationDashboardHtml,
 } from "./slices/dashboard/index.ts";
-import { assertLoopbackHost, scrubSecrets, startDashboardServer } from "./slices/web-ui/index.ts";
+import {
+  assertLoopbackHost,
+  attachRemoteIngress,
+  scrubSecrets,
+  startDashboardServer,
+} from "./slices/web-ui/index.ts";
 
 export interface RunDashboardCliOptions extends LiveDaemonInputs {
   readonly demo?: boolean;
@@ -174,7 +179,7 @@ async function serveStaticDashboard(
   resolved: ResolvedDashboardInput,
 ): Promise<CliCommandResult> {
   const port = parseDashboardPort(opts.portRaw);
-  const server = await startDashboardServer({
+  const dashboard = await startDashboardServer({
     host: opts.host,
     port,
     log: opts.log,
@@ -210,6 +215,7 @@ async function serveStaticDashboard(
       failoverRollbackTier: opts.failoverRollbackTier,
     }),
   });
+  const server = await attachRemoteIngress(dashboard, opts.remoteIngress);
   const payload = {
     kind: "dashboard-serve",
     live: false,

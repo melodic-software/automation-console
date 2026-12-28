@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 
+import { REMOTE_INGRESS_PARSE_OPTIONS } from "./cli-remote-ingress.ts";
 import { compactObject, parseBoundedInt } from "./shared/guards.ts";
 import type { MonitoredRepoConfig } from "./shared/types.ts";
 import { PACKAGE_VERSION } from "./shared/version.ts";
@@ -154,6 +155,7 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       "failover-tier": { type: "string", multiple: true },
       "rollback-tier": { type: "string" },
       "ccar-url": { type: "string" },
+      ...REMOTE_INGRESS_PARSE_OPTIONS,
       once: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },

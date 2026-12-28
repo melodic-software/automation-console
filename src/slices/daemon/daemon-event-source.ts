@@ -71,6 +71,30 @@ export function attachDaemonEventSource(params: {
   const nowMs = params.nowMs ?? Date.now;
   let lastReconnectRefreshMs = -MIN_RECONNECT_REFRESH_SPACING_MS;
 
+  let trailingRefresh: NodeJS.Timeout | undefined;
+
+  function clearTrailingRefresh(): void {
+    clearTimeout(trailingRefresh);
+    trailingRefresh = undefined;
+  }
+
+  function pushCatchUp(): void {
+    clearTrailingRefresh();
+    lastReconnectRefreshMs = nowMs();
+    coordinator.push({ type: "event-source:reconnected", source: "reconnect" });
+  }
+
+  function requestCatchUp(): void {
+    const remainingMs = lastReconnectRefreshMs + MIN_RECONNECT_REFRESH_SPACING_MS - nowMs();
+    if (remainingMs <= 0) {
+      pushCatchUp();
+      return;
+    }
+    if (trailingRefresh) return;
+    trailingRefresh = setTimeout(pushCatchUp, remainingMs);
+    trailingRefresh.unref();
+  }
+
   function update(change: Partial<EventSourceStatus>): void {
     status = Object.freeze({ ...status, ...change });
     params.onStatusChange();
@@ -81,13 +105,7 @@ export function attachDaemonEventSource(params: {
     const wasReconnecting = status.state === "reconnecting";
     params.onActiveChange(active);
     update({ state: active ? "connected" : "reconnecting" });
-    if (active && wasReconnecting) {
-      const now = nowMs();
-      if (now - lastReconnectRefreshMs >= MIN_RECONNECT_REFRESH_SPACING_MS) {
-        lastReconnectRefreshMs = now;
-        coordinator.push({ type: "event-source:reconnected", source: "reconnect" });
-      }
-    }
+    if (active && wasReconnecting) requestCatchUp();
   }
 
   function onError(err: unknown, retrying = false): void {
@@ -127,6 +145,7 @@ export function attachDaemonEventSource(params: {
 
   const stop = (): void => {
     started = false;
+    clearTrailingRefresh();
     coordinator.stop();
     params.onActiveChange(false);
     if (!source) return;

@@ -128,8 +128,10 @@ function sanitizeCollection(raw: unknown): CollectionStatus | null {
   const r = asRecord(raw);
   const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
   if (pollIntervalMs === null) return null;
+  const effective = toNullableFiniteNumber(r.effectivePollIntervalMs);
   const base = {
     pollIntervalMs,
+    ...(effective !== null && effective > 0 ? { effectivePollIntervalMs: effective } : {}),
     budgetReserve: toFiniteNumber(r.budgetReserve),
     source: r.source === "app" ? ("app" as const) : ("config" as const),
     message: toStr(r.message),
