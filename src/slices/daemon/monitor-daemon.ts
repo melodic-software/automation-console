@@ -28,6 +28,7 @@ import {
 } from "./collection-tiers.ts";
 import { startCollection } from "./collection-time.ts";
 import { buildCycleReports } from "./cycle-reports.ts";
+import { attachDaemonEventSource } from "./daemon-event-source.ts";
 import type { MonitorDaemonOptions, MonitorDaemonState } from "./monitor-config.ts";
 import {
   buildDaemonMemoryStats,
@@ -39,7 +40,6 @@ import {
   resolveDaemonDiscoverySources,
   watchTelemetryFile,
 } from "./monitor-daemon-helpers.ts";
-import { attachDaemonEventSource } from "./ndjson-event-source.ts";
 import { describeReserveBreach } from "./rate-limit-tracker.ts";
 import { createGitHubRunArtifactsFetcher } from "./run-artifacts-fetcher.ts";
 import { createGitHubRunJobsFetcher } from "./run-jobs-fetcher.ts";
@@ -94,7 +94,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let cycleCount = 0;
   let revision = 0;
   let timing: Partial<CollectorMetadata> = {};
-
   const sinceCutoffMs = parseSinceCutoff(options.since)?.ms ?? null;
   let reports: PublishedCycleReports = buildInitialPublishedReports(
     new Date(nowMs()).toISOString(),
@@ -328,6 +327,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       cycleCount,
       revision,
       errors: lastErrors,
+      eventSource: eventBridge.status(),
       timing,
       snapshots: lastSnapshots,
       repoConventions: lastConventions,
@@ -342,6 +342,9 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     ...options,
     token: resolved.token,
     onActiveChange: control.setEventSourceActive,
+    onStatusChange: () => {
+      revision += 1;
+    },
     tierScheduler,
     getTargets: () => lastTargets,
     events,
@@ -371,10 +374,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     transport,
     runCycle,
     triggerEvent: (reason = "external-event"): void => void events.emit("wake", reason),
-    triggerRepoRefresh: (repository: string, reason = "hil-mutation"): void => {
-      tierScheduler.enqueueRepoRefresh(repository);
-      events.emit("wake", reason);
-    },
+    triggerRepoRefresh: eventBridge.triggerRepoRefresh,
     pushEvent: eventBridge.pushEvent,
     updateSettings: (change: CollectionSettingsUpdate): MonitorDaemonState => {
       control.update(change);

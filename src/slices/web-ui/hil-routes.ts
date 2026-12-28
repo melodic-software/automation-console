@@ -1,6 +1,7 @@
 import type http from "node:http";
 
 import { formatHilRepoAllowlistHint } from "../../shared/hil-hints.ts";
+import { HOLD_LABEL } from "../../shared/needs-you-signals.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import { resolveAdHocContextInputs } from "./ad-hoc-context-resolve.ts";
 import { buildRepoMetaResolver, handleAdHocDispatchPost } from "./ad-hoc-dispatch-route.ts";
@@ -350,6 +351,15 @@ export async function handleHilSignalPost(
     conventions,
   );
   if (!labelName) return;
+  if (action === "remove-label" && labelName.toLowerCase() === HOLD_LABEL) {
+    sendHilJsonError(
+      ctx.sendJson,
+      400,
+      "BAD_REQUEST",
+      `The console never removes ${HOLD_LABEL}. Use Release Hold in the PR inspector, then remove the label on GitHub.`,
+    );
+    return;
+  }
 
   const ok = await runHilMutation(ctx, "signal update", () =>
     resolveHilMutationClient(ctx.hil).updateLabel({

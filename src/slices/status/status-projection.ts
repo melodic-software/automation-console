@@ -1,5 +1,6 @@
 import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
+import { observedReviewChecks } from "../../shared/review-checks.ts";
 import { DEFAULT_MAX_CONCURRENT, PR_AGE_WARN_MS } from "../../shared/thresholds.ts";
 import type { FleetStatusReport, RepoFleetStatus, RepoSnapshotInput } from "../../shared/types.ts";
 import { reduceWatchPrState } from "../watch-pr/index.ts";
@@ -119,6 +120,7 @@ function projectSingleRepoStatus(snap: RepoSnapshotInput, observedAt: string): R
     repository: `${snap.owner}/${snap.repo}`,
     observedAt: snap.observedAt,
     ...buildOptionalRepoSignals(snap, ageStats),
+    ...observedReviewChecks(snap.prs),
     prCount: verdicts.length,
     readyCount: verdicts.filter((v) => v.status === "READY").length,
     waitingCount: verdicts.filter((v) => v.status === "WAITING").length,

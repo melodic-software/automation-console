@@ -50,6 +50,7 @@ export {
 } from "./enterprise-billing-fetcher.ts";
 export {
   createEventRefreshCoordinator,
+  EVENT_TOKEN_ENV,
   type EventRefreshCoordinator,
   type EventRefreshCoordinatorOptions,
   type EventSourceHandlers,
@@ -179,6 +180,7 @@ export {
   resolveGitHubToken,
   scrubToken,
 } from "./token-provider.ts";
+export { startWebSocketEventBridge } from "./websocket-event-bridge.ts";
 export { classifyWorkflowStem } from "./workflow-taxonomy.ts";
 export { resolveWorktreeActivityMs } from "./worktree-activity.ts";
 export {

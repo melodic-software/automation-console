@@ -48,9 +48,11 @@ export interface NeedsYouProjection {
   readonly totalNeedsYouCount: number;
 }
 
+export const HOLD_LABEL = "needs-human";
+
 /** Generic semantic tokens indicating a label gates on human intervention or approval. */
 export const DEFAULT_HUMAN_GATE_TOKENS: readonly string[] = Object.freeze([
-  "needs-human",
+  HOLD_LABEL,
   "needs-you",
   "human-in-the-loop",
   "human-review",

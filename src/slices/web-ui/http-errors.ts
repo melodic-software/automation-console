@@ -6,6 +6,7 @@ import { scrubSecrets } from "./secret-scrub.ts";
 export type HttpErrorCode =
   | "METHOD_NOT_ALLOWED"
   | "INVALID_HOST"
+  | "CONFLICT"
   | "BAD_REQUEST"
   | "FORBIDDEN_ORIGIN"
   | "FORBIDDEN_CSRF"

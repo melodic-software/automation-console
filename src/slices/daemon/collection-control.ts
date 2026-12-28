@@ -152,7 +152,8 @@ export function createCollectionControl(options: CollectionControlOptions) {
     pollIntervalMs: Math.max(1000, options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS),
   });
   let override = loadPersisted(options.settingsFilePath);
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let intervalStartedAtMs = 0;
   let started = false;
   let eventSourceActive = false;
   let inFlight = false;
@@ -177,7 +178,8 @@ export function createCollectionControl(options: CollectionControlOptions) {
   function setEventSourceActive(active: boolean): void {
     if (eventSourceActive === active) return;
     eventSourceActive = active;
-    schedule();
+    if (!started || intervalStartedAtMs === 0) return;
+    schedule(Math.max(0, options.nowMs() - intervalStartedAtMs));
   }
 
   function activeCollectionMessage(seconds: number): string {
@@ -268,20 +270,24 @@ export function createCollectionControl(options: CollectionControlOptions) {
     }
   }
 
-  function schedule(): void {
-    if (timer) clearInterval(timer);
+  function schedule(elapsedMs = 0): void {
+    if (timer) clearTimeout(timer);
     timer = null;
     const current = settings();
     if (!started || !current.enabled) return;
-    timer = setInterval(() => {
+    intervalStartedAtMs = options.nowMs() - elapsedMs;
+    const remainingMs = Math.max(0, effectivePollIntervalMs() - elapsedMs);
+    timer = setTimeout(() => {
+      schedule();
       if (eventSourceActive) options.onReconcileTick?.();
       void tick(eventSourceActive);
-    }, effectivePollIntervalMs());
+    }, remainingMs);
     timer.unref();
   }
 
   async function start(): Promise<void> {
     started = true;
+    intervalStartedAtMs = options.nowMs();
     await tick(false);
     if (started) schedule();
   }

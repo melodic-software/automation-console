@@ -34,6 +34,7 @@ export async function readHilRequest(
     readonly csrfToken: string;
     readonly maxBodyBytes: number;
     readonly requireJsonContentType: boolean;
+    readonly repositoryKey?: "repository" | "repo";
   },
 ): Promise<HilRequestResult> {
   const auth = validateCsrfAndOrigin(req.headers, gate.port, gate.csrfToken);
@@ -58,7 +59,7 @@ export async function readHilRequest(
   if (!json.ok) return badRequest("Malformed JSON body");
   const body = json.value;
   if (!isPlainObject(body)) return badRequest("Request body must be a JSON object");
-  const { repository } = body;
+  const repository = body[gate.repositoryKey ?? "repository"];
   if (!isValidRepositoryName(repository)) {
     return badRequest("Invalid repository format (expected owner/repo)");
   }

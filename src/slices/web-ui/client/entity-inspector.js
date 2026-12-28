@@ -1,4 +1,8 @@
-import { collectWorkflowInputs, populateExtraWorkflowInputs } from "./entity-decision-dock.js";
+import {
+  collectWorkflowInputs,
+  HOLD_LABEL,
+  populateExtraWorkflowInputs,
+} from "./entity-decision-dock.js";
 import {
   ensureEntitySession,
   getRepoInventory,
@@ -122,12 +126,20 @@ function createSignalLabelChip(label, ctx) {
         showEntityToast(`${pressed ? "Removed" : "Applied"} label "${label.name}".`, "ok");
       })
       .catch((err) => showEntityToast(`Label update failed: ${errMsg(err)}`, "danger"))
-      .finally(() => {
-        chip.disabled = false;
-      });
+      .finally(() => syncLock());
   });
+  const syncLock = () => {
+    const locked = label.name.toLowerCase() === HOLD_LABEL && ctx.activeSet.has(label.name);
+    chip.disabled = locked;
+    if (locked) {
+      chip.title =
+        "The console never removes this label. Use Release Hold, then remove it on GitHub.";
+    } else if (label.description) {
+      chip.title = `${label.role}: ${label.description}`;
+    }
+  };
   chip.setAttribute("aria-pressed", String(ctx.activeSet.has(label.name)));
-  if (label.description) chip.title = `${label.role}: ${label.description}`;
+  syncLock();
   return chip;
 }
 

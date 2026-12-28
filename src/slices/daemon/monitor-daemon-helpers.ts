@@ -92,6 +92,7 @@ export function buildCollectorMetadata(params: {
   readonly discoveryMode: CollectorMetadata["discoveryMode"];
   readonly primaryOrg?: string | undefined;
   readonly webBaseUrl: string;
+  readonly eventSource: NonNullable<CollectorMetadata["eventSource"]>;
   readonly collection: CollectionStatus;
   readonly tokenSource: string;
   readonly cycleCount: number;
@@ -105,6 +106,7 @@ export function buildCollectorMetadata(params: {
     ...(params.webBaseUrl === "https://github.com" ? {} : { webBaseUrl: params.webBaseUrl }),
     pollIntervalMs: params.collection.pollIntervalMs,
     collection: params.collection,
+    eventSource: params.eventSource,
     tokenSource: params.tokenSource,
     cycleCount: params.cycleCount,
     errors: params.errors,

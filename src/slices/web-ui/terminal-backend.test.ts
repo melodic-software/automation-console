@@ -563,12 +563,14 @@ test("harness argv guards leading dashes, sanitizeSessionCwd blocks #, and sanit
       GITHUB_TOKEN: "redacted-value",
       GH_ENTERPRISE_TOKEN: "redacted-value",
       GITHUB_ENTERPRISE_TOKEN: "redacted-value",
+      AUTOMATION_CONSOLE_EVENT_TOKEN: "redacted-value",
       USER: "tester",
     });
     assert.equal(cleanedEnv.GH_TOKEN, undefined);
     assert.equal(cleanedEnv.GITHUB_TOKEN, undefined);
     assert.equal(cleanedEnv.GH_ENTERPRISE_TOKEN, undefined);
     assert.equal(cleanedEnv.GITHUB_ENTERPRISE_TOKEN, undefined);
+    assert.equal(cleanedEnv.AUTOMATION_CONSOLE_EVENT_TOKEN, undefined);
     assert.equal(cleanedEnv.USER, "tester");
 
     const registry = createHarnessRegistry({ homeDir: root, envPath: "" });
