@@ -79,7 +79,6 @@ function renderOwnerRelease(dock, entity, csrf, notify) {
       .then(() => {
         confirmation.hidden = true;
         status.textContent = `Release requested for ${shortSha}. Now remove ${HOLD_LABEL} on GitHub to start the CI review. CI restores it if the request is not accepted.`;
-        notify(`Release requested for ${repo}#${number} at ${shortSha}.`, "ok");
       })
       .catch((error) => {
         status.textContent = errMsg(error);
