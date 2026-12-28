@@ -10,10 +10,10 @@ import pkg from "../package.json" with { type: "json" };
 import manifest from "../shared-files.json" with { type: "json" };
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const ENGINE = "../.github/scripts/standards-engines/vendor-module-purity/vendor-module-purity.mjs";
 const CONFIG = "#automation-config/";
 const SCHEMAS = "schemas";
 const SHARED = ".shared-files";
+const ENGINE = `../${SHARED}/standards/components/vendor-module-purity/vendor-module-purity.mjs`;
 const SHARED_ROOT = path.join(ROOT, SHARED, path.sep);
 const BAD_MODULE = "shared/bad.ts";
 
@@ -76,7 +76,7 @@ test("the console imports pure TypeScript throughout the fetched automation modu
   }
 });
 
-test("synced vendor-module-purity rejects host globals, node builtins, and dynamic imports", () => {
+test("vendor-module-purity rejects host globals, node builtins, and dynamic imports", () => {
   assert.throws(
     () => assertPureVendorModule(BAD_MODULE, 'import fs from "node:fs";\n'),
     /forbidden node:\* builtin import/u,
