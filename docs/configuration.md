@@ -74,6 +74,6 @@ Without an explicit workflow allowlist, an active workflow found in the reposito
 
 ## Shared files
 
-[`shared-files.json`](../shared-files.json) pins the settings parser and schemas from `ci-workflows` and the workflow vocabulary from `standards`. The console keeps its profile and ratchet schemas locally.
+[`shared-files.json`](../shared-files.json) pins the settings parser and schemas from `ci-workflows`, and the workflow vocabulary and the ratchet schema from `standards`. The console keeps only its profile schema locally.
 
 Run `node shared-files.mjs` from the repository root after changing a pin. See the [shared files guide](https://github.com/melodic-software/standards/blob/main/components/shared-files/README.md) for updates and troubleshooting.
