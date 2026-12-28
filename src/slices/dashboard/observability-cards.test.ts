@@ -120,3 +120,11 @@ test("enterprise spend card surfaces unclassified spend and withholds the ok ton
   assert.match(html, /Unclassified \(visibility unknown\): \$817/u);
   assert.match(html, /badge-warn/u);
 });
+
+test("the collector web address loses the slashes at its end", () => {
+  const webBaseUrlOf = (webBaseUrl: string) =>
+    buildDashboardViewModel({ collector: { discoveryMode: "org", errors: [], webBaseUrl } })
+      .snapshot.collector?.webBaseUrl;
+  assert.equal(webBaseUrlOf("https://example.test///"), "https://example.test");
+  assert.equal(webBaseUrlOf("https://example.test//a"), "https://example.test//a");
+});

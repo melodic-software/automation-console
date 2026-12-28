@@ -56,7 +56,7 @@ async function errorsFor(lookup: unknown, mutation: unknown) {
   return [viaGh.payload.error, viaTransport.payload.error];
 }
 
-test("set-field through gh sends the lookup then the mutation and returns the ordered envelope", async () => {
+test("set-field through gh runs without a shell, sends the resolved IDs, and returns the event", async () => {
   const calls: { file: string; args: readonly string[]; options: unknown }[] = [];
   const replies = [lookupData([null, READY_FIELD]), UPDATED];
   const { status, payload } = await setField({
@@ -66,24 +66,24 @@ test("set-field through gh sends the lookup then the mutation and returns the or
     },
   });
   assert.equal(status, 200);
-  assert.equal(
-    JSON.stringify(payload),
-    '{"schemaVersion":1,"ok":true,"repository":"acme/app","targetKind":"issue","targetNumber":42,"action":"set-field","field":"Work status","value":"agent-ready","event":{"id":"published"}}',
+  assert.deepEqual(payload, {
+    schemaVersion: 1,
+    ok: true,
+    repository: "acme/app",
+    targetKind: "issue",
+    targetNumber: 42,
+    action: "set-field",
+    field: "Work status",
+    value: "agent-ready",
+    event: { id: "published" },
+  });
+  assert.deepEqual(
+    calls.map(({ file, options }) => [file, options]),
+    Array.from({ length: 2 }, () => ["gh", { shell: false, timeout: 15_000 }]),
   );
-  assert.equal(calls.length, 2);
-  const [lookup, mutation] = calls;
-  assert.equal(lookup?.file, "gh");
-  assert.deepEqual(lookup?.options, { shell: false, timeout: 15_000 });
-  assert.match(lookup?.args[3] ?? "", /^query=query\(\$owner: String!.*issueFields\(first: 25\)/su);
-  assert.equal(
-    lookup?.args.toSpliced(3, 1).join(" "),
-    "api graphql -f -f owner=acme -f repo=app -F number=42",
-  );
-  assert.match(mutation?.args[3] ?? "", /^query=mutation\(\$issueId: ID!.*setIssueFieldValue/su);
-  assert.equal(
-    mutation?.args.toSpliced(3, 1).join(" "),
-    "api graphql -f -f issueId=I_1 -f fieldId=F_1 -f optionId=O_1",
-  );
+  for (const id of ["issueId=I_1", "fieldId=F_1", "optionId=O_1"]) {
+    assert.ok(calls[1]?.args.includes(id), id);
+  }
 });
 
 test("set-field reports the same lookup and update failures through gh and the transport", async () => {

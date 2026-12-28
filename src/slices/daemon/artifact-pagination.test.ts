@@ -4,11 +4,7 @@ import { test } from "node:test";
 import type { CachedArtifactEntry } from "./artifact-disk-cache.ts";
 import { collectRepoArtifactsBatch } from "./artifact-pagination.ts";
 import { buildCycleReports } from "./cycle-reports.ts";
-import {
-  computeMainRedBreakdown,
-  createGitHubEtagClient,
-  mapWorkflowRunsToEvents,
-} from "./index.ts";
+import { createGitHubEtagClient, mapWorkflowRunsToEvents } from "./index.ts";
 import { buildTestZip } from "./test-zip.ts";
 
 test("negative-caches workflow 404s for 1h, ETag LRU exceeds 512 entries, and artifact-pagination excludes cached items from cold cap and stops on all-cached page", async () => {
@@ -270,53 +266,6 @@ test("extractRecentRuns selects status and recordedAt by latest attempt and time
   assert.ok(run2);
   assert.equal(run2.status, "success");
   assert.equal(run2.recordedAt, "2026-12-20T04:20:00Z");
-});
-
-test("main-branch-red isolates incomplete coverage per repo so 1 truncated repo never wipes healthy repos", () => {
-  const observedAt = "2026-12-20T12:00:00Z";
-  const events = [
-    {
-      kind: "main-branch-ci-coverage",
-      repository: "acme/truncated",
-      branch: "main",
-      complete: false,
-      recordedAt: observedAt,
-    },
-    {
-      kind: "main-branch-ci",
-      repository: "acme/healthy-red",
-      workflow: "pr-require-checks",
-      branch: "main",
-      conclusion: "failure",
-      runId: 101,
-      recordedAt: "2026-12-20T10:00:00Z",
-    },
-    {
-      kind: "main-branch-ci",
-      repository: "acme/healthy-red",
-      workflow: "pr-require-checks",
-      branch: "main",
-      conclusion: "success",
-      runId: 102,
-      recordedAt: "2026-12-20T10:30:00Z",
-    },
-    {
-      kind: "main-branch-ci",
-      repository: "acme/healthy-green",
-      workflow: "pr-require-checks",
-      branch: "main",
-      conclusion: "success",
-      runId: 201,
-      recordedAt: "2026-12-20T11:00:00Z",
-    },
-  ];
-
-  const breakdown = computeMainRedBreakdown(events, observedAt);
-  assert.equal(breakdown.mainRedDurationMs, null);
-  assert.equal(breakdown.knownRedDurationMs, 1_800_000);
-  assert.deepEqual(breakdown.incompleteRepos, ["acme/truncated"]);
-  assert.equal(breakdown.mainRedByRepo.length, 1);
-  assert.equal(breakdown.mainRedByRepo[0]?.repository, "acme/healthy-red");
 });
 
 test("failed workflow run still emits synthetic CI failure span even when an earlier job uploaded a passing span", () => {

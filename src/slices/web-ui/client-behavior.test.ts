@@ -625,31 +625,38 @@ test("hil-validation integer inputs differ only on missing and empty values and 
   }
 });
 
-test("hil-validation session errors and feedback banners end with a small secondary button", () => {
+test("hil-validation session errors and feedback banners end with a button that runs its action", () => {
   const g = globalThis as Record<string, unknown>;
   const prevDoc = g.document;
+  const clicks = new Map<FakeDomNode, () => void>();
   g.document = {
-    createElement: (tag: string) => createFakeDomNode(tag),
+    createElement: (tag: string) => {
+      const node = createFakeDomNode(tag);
+      const addEventListener = (type: string, run: () => void) => {
+        if (type === "click") clicks.set(node, run);
+      };
+      return Object.assign(node, { addEventListener });
+    },
     createTextNode: (text: string) => createFakeDomNode("#text", text),
   };
   try {
+    const ran: string[] = [];
     const session = createFakeDomNode("p");
-    hilMod.renderSessionError(session, "offline", () => void 0);
+    hilMod.renderSessionError(session, "offline", () => ran.push("retry"));
     const banner = createFakeDomNode("p");
     hilMod.renderFeedbackBanner(banner, "Saved", "ok", {
-      action: { label: "Undo", onClick: () => void 0 },
+      action: { label: "Undo", onClick: () => ran.push("undo") },
     });
-    const lastButton = (root: FakeDomNode) => {
-      const node = root.childNodes.at(-1);
-      return [node?.tagName, node?.type, node?.className, node?.textContent];
-    };
-    assert.deepEqual(lastButton(session), [
-      "BUTTON",
-      "button",
-      "btn btn-secondary btn-sm",
-      "Retry",
-    ]);
-    assert.deepEqual(lastButton(banner), ["BUTTON", "button", "btn btn-secondary btn-sm", "Undo"]);
+    const buttons = [session, banner].map((root) => root.childNodes.at(-1));
+    assert.deepEqual(
+      buttons.map((node) => [node?.tagName, node?.type, node?.textContent]),
+      [
+        ["BUTTON", "button", "Retry"],
+        ["BUTTON", "button", "Undo"],
+      ],
+    );
+    for (const node of buttons) if (node) clicks.get(node)?.();
+    assert.deepEqual(ran, ["retry", "undo"]);
   } finally {
     g.document = prevDoc;
   }

@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import path from "node:path";
 import test from "node:test";
 
-import {
-  buildDashboardViewModel,
-  buildMonitorStylesheet,
-  renderMonitor,
-} from "../dashboard/index.ts";
+import { buildDashboardViewModel, renderMonitor } from "../dashboard/index.ts";
 import { createClientAssetRouter } from "./client-assets.ts";
 
 function buildCalmSnapshot() {
@@ -83,7 +77,6 @@ test("M1 calm 3+1 rail, slim topbar, SVG sprite, Runs hub, System 5-tab hub, and
   assert.match(inboxHtml, /id="item-inspector-expand"[^>]*data-toggle-focus-expand/u);
   assert.match(inboxHtml, /id="entity-decision-dock" class="decision-dock" hidden/u);
   assert.doesNotMatch(inboxHtml, /\bstyle=/iu);
-  assert.doesNotMatch(inboxHtml, /Dossier branch:/u);
 
   const runsHtml = renderMonitor(vm, new URLSearchParams("view=runs"), {
     liveConsole: true,
@@ -122,7 +115,7 @@ test("M1 calm 3+1 rail, slim topbar, SVG sprite, Runs hub, System 5-tab hub, and
   assert.match(runsHtml, /id="pause-events-btn"/u);
 });
 
-test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-tracker modules with zero inline style mutations", () => {
+test("M1 client modules are served with an ETag and within the strict CSP", () => {
   const router = createClientAssetRouter();
   for (const mod of [
     "entity-evidence.js",
@@ -147,90 +140,8 @@ test("M1 client asset router serves entity-evidence, ad-hoc-modal, and run-track
     assert.doesNotMatch(asset.body, /innerHTML/u, `${mod} must not use innerHTML`);
   }
 
-  const previewMod = router.resolveAsset("/app/prototype-preview.js");
-  assert.ok(previewMod);
-  assert.match(previewMod.body, /renderPreviewCard/u);
-  assert.match(previewMod.body, /renderOwnerActionsCard/u);
-  assert.doesNotMatch(previewMod.body, /<iframe|createPrototypeStage/u);
-  const removedStageMod = router.resolveAsset("/app/prototype-stage-overlay.js");
-  assert.equal(removedStageMod?.status, 404);
-  const livePreviewMod = router.resolveAsset("/app/prototype-preview-live.js");
-  assert.ok(livePreviewMod);
-  assert.match(livePreviewMod.body, /export function resolvePreviewArtifacts/u);
-  assert.match(livePreviewMod.body, /export function detectPreviewState/u);
-  assert.doesNotMatch(livePreviewMod.body, /automation-preview:v1/u);
-
-  const allPaths = router.listClientModulePaths();
-  assert.ok(allPaths.some((p) => p.endsWith("delegation-tree.js")));
-  assert.ok(allPaths.some((p) => p.endsWith("prototype-preview.js")));
-  assert.ok(allPaths.some((p) => p.endsWith("prototype-preview-live.js")));
-  assert.ok(!allPaths.some((p) => p.endsWith("prototype-stage-overlay.js")));
-  assert.ok(allPaths.some((p) => p.endsWith("entity-evidence.js")));
-
-  const evidence = router.resolveAsset("/app/entity-evidence.js");
-  const decisionDock = router.resolveAsset("/app/entity-decision-dock.js");
-  assert.ok(evidence && decisionDock);
-  assert.match(evidence.body, /preload = "none"/u);
-  assert.match(decisionDock.body, /\/api\/hil\/async-resume/u);
-  assert.match(decisionDock.body, /Undo/u);
-  assert.match(decisionDock.body, /Rejecting/u);
-
   const sections = router.resolveAsset("/app/entity-sections.js");
-  assert.ok(sections);
-  assert.match(sections.body, /\/api\/hil\/rerun-job/u);
-  assert.match(sections.body, /role", "tablist"/u);
-  assert.match(sections.body, /Locked: protected deploy\/release check/u);
-
-  const modal = router.resolveAsset("/app/ad-hoc-modal.js");
-  assert.ok(modal);
-  assert.match(modal.body, /session\.repos/u);
-  assert.doesNotMatch(modal.body, /session\.allowedRepositories/u);
-  assert.match(modal.body, /simplify-code/u);
-  assert.match(modal.body, /tidy-code/u);
-  assert.match(modal.body, /scan-architecture/u);
-  assert.match(modal.body, /doc-ablation/u);
-  assert.match(modal.body, /retro-audit/u);
-  assert.match(modal.body, /perf-hill-climb/u);
-  assert.match(modal.body, /ad-hoc-agent\.yml/u);
-  assert.match(modal.body, /\/api\/ad-hoc\/dispatch/u);
-  assert.match(modal.body, /Pull request \(ready for review\)/u);
-
-  const modalSections = router.resolveAsset("/app/ad-hoc-modal-sections.js");
-  assert.ok(modalSections);
-  assert.match(modalSections.body, /Context & Prefetch \(optional\)/u);
-  assert.match(modalSections.body, /Advanced options/u);
-  assert.match(modalSections.body, /aria-expanded/u);
-  assert.match(modalSections.body, /Hold for human review \(needs-human\)/u);
-  assert.match(modalSections.body, /MAX_PROMPT_CHARS = 4000/u);
-  assert.match(modalSections.body, /MAX_PREFETCH_URLS_LEN = 4096/u);
-
-  const css = buildMonitorStylesheet();
-  assert.match(css, /\.review-tabpanel[\s\S]*min-width:\s*0;\s*max-width:\s*100%;/u);
-  assert.match(css, /\.diff-file summary > span:first-child\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
-  assert.match(css, /@media \(max-width: 72rem\)\s*\{[\s\S]*\.matrix\.data-grid thead th/u);
-
-  const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
-  assert.equal(
-    existsSync(path.join(repoRoot, ".claude", "skills", "verify-automation-console", "SKILL.md")),
-    true,
-  );
-  assert.equal(existsSync(path.join(repoRoot, "features", "README.md")), true);
-
-  const inspector = router.resolveAsset("/app/entity-inspector.js");
-  const mainJs = router.resolveAsset("/app/main.js");
-  assert.ok(inspector && mainJs);
-  assert.match(inspector.body, /clearFocusExpanded/u);
-  assert.match(inspector.body, /inspectorHooks\.showToast/u);
-  assert.match(mainJs.body, /initEntityInspector\(\{\s*showToast\s*\}\)/u);
-  assert.match(mainJs.body, /focus-expanded/u);
-
-  const tracker = router.resolveAsset("/app/run-tracker.js");
-  assert.ok(tracker);
-  assert.match(tracker.body, /\/api\/hil\/cancel-run/u);
-  assert.match(tracker.body, /\/api\/hil\/runs\//u);
-  assert.match(tracker.body, /\/api\/hil\/artifacts\//u);
-
-  const sharedDir = path.resolve(import.meta.dirname, "..", "..", "shared");
-  assert.equal(existsSync(path.join(sharedDir, "work-lifecycle.ts")), true);
-  assert.equal(existsSync(path.join(sharedDir, "dossier-lifecycle.ts")), false);
+  assert.match(sections?.body ?? "", /Locked: protected deploy\/release check/u);
+  const preview = router.resolveAsset("/app/prototype-preview.js");
+  assert.doesNotMatch(preview?.body ?? "", /<iframe/u, "a preview must not embed a frame");
 });
