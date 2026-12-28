@@ -39,7 +39,7 @@ function opt(flag: string, summary: string, arg?: string, hidden?: boolean): Cli
 const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
   url: opt(
     "--url",
-    "WebSocket endpoint. Set AUTOMATION_CONSOLE_EVENT_TOKEN for bearer auth",
+    "WebSocket endpoint, without credentials. AUTOMATION_CONSOLE_EVENT_TOKEN is the bearer token and needs wss:// outside loopback",
     "<url>",
   ),
   json: opt("--json", "Schema-versioned JSON output (default)"),
@@ -238,7 +238,8 @@ const LIVE_SERVER_OPTIONS = [
 const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
   {
     name: "event-bridge",
-    summary: "Stream WebSocket refresh events to NDJSON stdout",
+    summary:
+      "Stream WebSocket events that name a repository, or whose type is refresh, to NDJSON stdout",
     options: ["url"],
     examples: ["automation-console event-bridge --url wss://example.org/events"],
   },

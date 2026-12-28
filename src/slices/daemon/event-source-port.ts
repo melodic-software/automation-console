@@ -143,24 +143,17 @@ export function parseIncomingEventLine(
 }
 
 /**
- * Contract for an event producer (`--event-cmd`). It writes one JSON object per stdout line, at
- * most `MAX_EVENT_BYTES` each, such as `{"type":"refresh","repository":"owner/name"}` or a
- * CloudEvent.
- * - Ready: `{"type":"event-source:ready"}`. A plain CloudEvent producer that never sends it becomes
- *   ready on its first valid event.
- * - Lost: `{"type":"event-source:disconnected"}` or process exit restores normal polling at once,
- *   and the daemon restarts the producer with capped exponential backoff. With
- *   `"reconnecting": true` the producer retries itself and the daemon restarts it only if it does
- *   not become ready in time. Events sent while disconnected are ignored until it is ready again.
- * - WebSocket feeds: use the `event-bridge` command, which retries its socket with jitter and
- *   requires `wss://` for an authenticated connection outside loopback. It forwards only events
- *   that name a repository, or whose type is `refresh`. Keep credentials out of the URL and
- *   command; pass the token in `AUTOMATION_CONSOLE_EVENT_TOKEN`.
- * - Health: `eventSource` in `/healthz`, and `collector.eventSource` in the snapshot, report
- *   `state`, `lastEventAt`, `reconnectCount` and `lastError`.
+ * An event producer (`--event-cmd`) writes this as the `type` of a JSON line once it is connected.
+ * A plain CloudEvent producer that never sends it becomes ready on its first valid event.
  */
 export const STREAM_READY = "event-source:ready";
+/**
+ * This `type`, or the end of the process, restores normal polling at once and restarts the producer
+ * with capped exponential backoff. With `"reconnecting": true` the producer retries itself and is
+ * restarted only if it is not ready in time. Events are ignored until it is ready again.
+ */
 export const STREAM_DISCONNECTED = "event-source:disconnected";
+/** Limit of one stdout line, such as `{"type":"refresh","repository":"owner/name"}`. */
 export const MAX_EVENT_BYTES = 64 * 1024;
 export const EVENT_TOKEN_ENV = "AUTOMATION_CONSOLE_EVENT_TOKEN";
 
