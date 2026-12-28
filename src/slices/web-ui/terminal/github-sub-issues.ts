@@ -28,7 +28,6 @@ export interface GitHubSubIssueItem {
   readonly dependencyStatus: DependencyStatus;
 }
 
-/** A parsed child node awaiting run correlation before its status can be computed. */
 interface SubIssueDraft extends Omit<GitHubSubIssueItem, "dependencyStatus"> {
   readonly blockersTruncated: boolean;
   readonly sessionOwned: boolean;

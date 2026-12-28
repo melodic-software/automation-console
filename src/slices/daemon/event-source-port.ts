@@ -43,7 +43,6 @@ function normalizeRepoSlug(raw: unknown): string | undefined {
   return `${owner}/${repo}`;
 }
 
-/** Accepts a slug string or a GitHub webhook repository object (`full_name`). */
 function resolveRepoField(raw: unknown): string | undefined {
   return normalizeRepoSlug(isPlainObject(raw) ? raw.full_name : raw);
 }

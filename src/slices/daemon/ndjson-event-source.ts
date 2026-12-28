@@ -152,7 +152,6 @@ export function createNdjsonCommandEventSource(
     handlers.onError?.(new Error(reason), true);
   }
 
-  /** Output drained after exit delivers its events but says nothing about liveness. */
   function deliverDrainedLine(line: string): void {
     const frame = parseStreamFrame(line, name);
     if (frame?.kind === "event") handlers?.onEvent(frame.event);

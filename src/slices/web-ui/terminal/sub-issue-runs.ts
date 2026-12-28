@@ -14,7 +14,6 @@ function toActiveRun(repository: string, raw: Record<string, unknown>): ActiveRu
   };
 }
 
-/** Read one page of runs in a status; a failed read contributes no runs. */
 async function readRuns(
   repository: string,
   status: string,
