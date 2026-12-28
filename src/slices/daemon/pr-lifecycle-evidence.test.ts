@@ -34,6 +34,7 @@ interface ArtifactFixture {
   readonly id: number;
   readonly workflowRunId?: number;
   readonly spans: readonly object[];
+  readonly forgedWorkflowRunId?: number;
 }
 
 function toArtifactMeta(art: ArtifactFixture) {
@@ -52,6 +53,9 @@ function respondArtifactZip(pathname: string, byId: ReadonlyMap<number, Artifact
   if (!zipMatch) return null;
   const art = byId.get(Number(zipMatch[1]));
   const content = JSON.stringify({
+    ...(art?.forgedWorkflowRunId === undefined
+      ? {}
+      : { artifactWorkflowRunId: art.forgedWorkflowRunId }),
     resourceSpans: [{ scopeSpans: [{ spans: art?.spans ?? [] }] }],
   });
   return new Response(Buffer.from(buildTestZip([{ name: "otel.jsonl", content }])));
@@ -211,7 +215,7 @@ test("collector reads parent attempts, main traces, and restore evidence only fr
       { id: 701, workflowRunId: REVIEW.id, spans: [review, spoofed] },
       { id: 702, workflowRunId: QUEUE.id, spans: [queue, stale] },
       { id: 703, workflowRunId: mainRunCheck.id, spans: [mainSpan] },
-      { id: 704, spans: [spoofed] },
+      { id: 704, spans: [spoofed], forgedWorkflowRunId: QUEUE.id },
     ],
     {
       tipSha: SHA,

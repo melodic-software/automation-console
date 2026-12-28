@@ -250,7 +250,8 @@ function processZipRecord(
   }
   if (ctx.lowerName.endsWith(".json") && !isSpanOrOutcome) return null;
   if (Array.isArray(normalized.resourceSpans)) {
-    const withRepo = enrichResourceSpansRepo(normalized, ctx.repoKey);
+    const { artifactWorkflowRunId: _forged, ...sanitized } = normalized;
+    const withRepo = enrichResourceSpansRepo(sanitized, ctx.repoKey);
     parsedRecords.push(
       ctx.producingRunId === null
         ? withRepo

@@ -34,7 +34,6 @@ export function isQueueRun(run: Record<string, unknown>): boolean {
   );
 }
 
-/** Only call after establishing the repository, gate workflow and target branch. */
 export function toGateEvidence(input: {
   readonly id: unknown;
   readonly attempt: unknown;

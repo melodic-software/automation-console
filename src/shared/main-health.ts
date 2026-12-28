@@ -45,7 +45,6 @@ export interface MainHealthEvidence {
   readonly bypassed?: boolean;
   readonly incompleteMainCoverage?: boolean;
   readonly gates: readonly GateEvidence[];
-  /** The most recent schedule already due, including any delivery grace period. */
   readonly cron?: { readonly expectedAt: string; readonly observedAt?: string };
 }
 

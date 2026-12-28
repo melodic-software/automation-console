@@ -33,7 +33,6 @@ type RecoveryStatus =
   | "revert-planned"
   | "closed";
 
-/** One repository and PR head. Review identity comes from the originating PR, never the review runner's checkout. */
 export interface PrLifecycleEvidence
   extends Pick<MainHealthEvidence, "tipSha" | "bypassed" | "cron" | "incompleteMainCoverage"> {
   readonly asOf: string;
