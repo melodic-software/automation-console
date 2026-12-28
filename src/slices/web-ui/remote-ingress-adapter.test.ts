@@ -327,6 +327,18 @@ test("remote HIL decisions are audited with the verified email and never the tok
     auditLog.readRecent().map(({ action, outcome, details }) => ({ action, outcome, details })),
     expected,
   );
+  await ingress.close();
+  assert.deepEqual(
+    auditLog
+      .readRecent()
+      .slice(-2)
+      .map(({ action, outcome, details }) => ({ action, outcome, details })),
+    HIL_PATHS.map((route) => ({
+      action: route.replace("/api/hil/", "hil."),
+      outcome: "denied",
+      details: { remoteIngress: true, accessEmail: "unknown", path: route, suppressed: 2 },
+    })),
+  );
   const file = readFileSync(auditLog.filePath, "utf8");
   for (const secret of [token, forged, ...token.split("."), "boot-token"]) {
     assert.equal(file.includes(secret), false);
@@ -380,7 +392,7 @@ test("open SSE stream closes when its verified JWT expires under requireJwtForRe
     allowedOrigin: undefined,
     requireJwtForReads: true,
   });
-  const shortExp = Math.floor(Date.now() / 1000) - CF_ACCESS_CLOCK_SKEW_SECONDS + 1;
+  const shortExp = Math.floor(Date.now() / 1000) - CF_ACCESS_CLOCK_SKEW_SECONDS + 2;
   const closed = await new Promise<{ readonly first: string; readonly ended: boolean }>(
     (resolve, reject) => {
       let first = "";
@@ -398,7 +410,7 @@ test("open SSE stream closes when its verified JWT expires under requireJwtForRe
       const guard = setTimeout(() => {
         req.destroy();
         reject(new Error("SSE stream did not close at JWT expiration"));
-      }, 3000);
+      }, 4000);
       guard.unref();
     },
   );
