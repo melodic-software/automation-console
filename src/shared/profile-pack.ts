@@ -8,7 +8,6 @@ import {
   type ProfileLabelConventions,
   type ProfileLayerSource,
   type ProfileWorkspaceConfig,
-  parseConsoleProfileLayer,
 } from "./profile-pack-parser.ts";
 
 export type {
