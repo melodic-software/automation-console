@@ -178,6 +178,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
   function setEventSourceActive(active: boolean): void {
     if (eventSourceActive === active) return;
     eventSourceActive = active;
+    if (!started || intervalStartedAtMs === 0) return;
     schedule(Math.max(0, options.nowMs() - intervalStartedAtMs));
   }
 
@@ -286,6 +287,7 @@ export function createCollectionControl(options: CollectionControlOptions) {
 
   async function start(): Promise<void> {
     started = true;
+    intervalStartedAtMs = options.nowMs();
     await tick(false);
     if (started) schedule();
   }

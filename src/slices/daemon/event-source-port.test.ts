@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { createCollectionControl } from "./collection-control.ts";
+import { attachDaemonEventSource } from "./daemon-event-source.ts";
 import {
   createEventRefreshCoordinator,
   type EventSourceHandlers,
@@ -540,6 +541,7 @@ test("NDJSON retries once across exit and close, fences late events and cancels 
   assert.equal(source.isActive(), true);
   first.emit("exit", 1);
   assert.equal(source.isActive(), false);
+  first.emit("close", 1);
   t.mock.timers.tick(499);
   assert.equal(children.length, 1);
   t.mock.timers.tick(501);
@@ -547,7 +549,6 @@ test("NDJSON retries once across exit and close, fences late events and cancels 
   assert.ok(second);
   assert.equal(source.isActive(), false);
   second.stdout.emit("data", '{"type":"event-source:ready"}\n');
-  first.emit("close", 1);
   first.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
   assert.equal(source.isActive(), true);
   second.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
@@ -559,6 +560,7 @@ test("NDJSON retries once across exit and close, fences late events and cancels 
   assert.deepEqual(second.signals, ["SIGTERM"]);
   children[2]?.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
   children[2]?.emit("exit", 1);
+  children[2]?.emit("close", 1);
   assert.equal(onError.mock.callCount(), 3, "a disconnect followed by exit schedules one retry");
   await source.stop();
   t.mock.timers.tick(60_000);
@@ -608,4 +610,113 @@ test("a self-reconnecting stream must signal ready again before forwarding event
   t.mock.timers.tick(60_000);
   assert.deepEqual(child.signals, []);
   assert.equal(source.isActive(), true);
+});
+
+test("activating event source during pending first cycle runs exactly one cycle", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = Date.parse("2026-12-28T03:00:00Z");
+  let resolveFirst: (() => void) | null = null;
+  let cycles = 0;
+  const control = createCollectionControl({
+    enabled: true,
+    pollIntervalMs: 300_000,
+    budgetReserve: 0,
+    settingsFilePath: null,
+    getReserveBreach: () => null,
+    runCycle: async () => {
+      cycles += 1;
+      if (cycles === 1) {
+        await new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+    },
+    onError: (error) => assert.fail(String(error)),
+    log: undefined,
+    nowMs: () => now,
+  });
+  t.after(() => control.stop());
+  const starting = control.start();
+  now += 500;
+  control.setEventSourceActive(true);
+  t.mock.timers.tick(100);
+  resolveFirst?.();
+  await starting;
+  await Promise.resolve();
+  t.mock.timers.tick(1000);
+  assert.equal(cycles, 1, "mid-first-cycle activation must not fire an extra immediate full cycle");
+});
+
+test("NDJSON child draining stdout between exit and close delivers trailing events", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const proc = new FakeProcess();
+  const events: IncomingDaemonEvent[] = [];
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    spawnImpl: () => proc as unknown as ReturnType<EventProcessSpawnImpl>,
+  });
+  t.after(() => source.stop());
+  await source.start({ onEvent: (ev) => events.push(ev) });
+  proc.stdout.emit("data", '{"type":"event-source:ready"}\n');
+  proc.emit("exit", 0);
+  assert.equal(source.isActive(), false);
+  proc.stdout.emit("data", '{"type":"push","repository":"acme/web"}\n');
+  proc.emit("close", 0);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.repository, "acme/web");
+});
+
+test("reconnecting event source requests one debounced full catch-up refresh with spacing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = Date.parse("2026-12-28T03:00:00Z");
+  let activeCb: ((active: boolean) => void) | undefined;
+  let fullRefreshes = 0;
+  let wakes = 0;
+  const attached = attachDaemonEventSource({
+    eventSource: {
+      name: "stub",
+      start(handlers) {
+        activeCb = handlers.onActiveChange;
+      },
+      stop() {},
+      isActive: () => false,
+    },
+    eventDebounceMs: 50,
+    nowMs: () => now,
+    onStatusChange: () => {},
+    onActiveChange: () => {},
+    tierScheduler: {
+      enqueueRepoRefresh: () => {},
+      requestFullRefresh: () => {
+        fullRefreshes += 1;
+      },
+    },
+    events: {
+      emit: (name) => {
+        if (name === "wake") wakes += 1;
+        return true;
+      },
+    },
+  });
+  t.after(() => attached.stop());
+  await attached.start();
+  activeCb?.(true);
+  t.mock.timers.tick(100);
+  assert.equal(fullRefreshes, 0, "initial connect does not trigger catch-up refresh");
+  activeCb?.(false);
+  now += 1000;
+  activeCb?.(true);
+  t.mock.timers.tick(100);
+  assert.equal(fullRefreshes, 1, "first reconnect triggers one debounced catch-up refresh");
+  assert.equal(wakes, 1);
+  activeCb?.(false);
+  now += 5000;
+  activeCb?.(true);
+  t.mock.timers.tick(100);
+  assert.equal(fullRefreshes, 1, "flapping reconnect inside spacing window is rate-limited");
+  activeCb?.(false);
+  now += 31_000;
+  activeCb?.(true);
+  t.mock.timers.tick(100);
+  assert.equal(fullRefreshes, 2, "reconnect after spacing window triggers catch-up refresh");
 });

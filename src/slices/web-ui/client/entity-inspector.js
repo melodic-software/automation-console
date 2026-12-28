@@ -127,17 +127,30 @@ function createSignalLabelChip(label, ctx) {
       })
       .catch((err) => showEntityToast(`Label update failed: ${errMsg(err)}`, "danger"))
       .finally(() => {
-        chip.disabled = false;
+        syncSignalLabelChipState(chip, label, ctx.activeSet);
       });
   });
   chip.setAttribute("aria-pressed", String(ctx.activeSet.has(label.name)));
-  if (label.description) chip.title = `${label.role}: ${label.description}`;
-  if (label.name.toLowerCase() === HOLD_LABEL && ctx.activeSet.has(label.name)) {
-    chip.disabled = true;
+  syncSignalLabelChipState(chip, label, ctx.activeSet);
+  return chip;
+}
+
+/**
+ * @param {HTMLButtonElement} chip
+ * @param {{ name: string; role: string; description?: string | undefined }} label
+ * @param {Set<string>} activeSet
+ */
+function syncSignalLabelChipState(chip, label, activeSet) {
+  const lockedHold = label.name.toLowerCase() === HOLD_LABEL && activeSet.has(label.name);
+  chip.disabled = lockedHold;
+  if (lockedHold) {
     chip.title =
       "The console never removes this label. Use Release Hold, then remove it on GitHub.";
+  } else if (label.description) {
+    chip.title = `${label.role}: ${label.description}`;
+  } else {
+    chip.title = "";
   }
-  return chip;
 }
 
 /** @param {HTMLElement} trigger */

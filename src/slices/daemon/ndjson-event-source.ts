@@ -14,6 +14,7 @@ import { parseTokenCommand, scrubToken } from "./token-provider.ts";
 const MIN_LINE_BYTES = 1024;
 const MAX_LOG_CHARS = 240;
 const STOP_KILL_GRACE_MS = 1500;
+const EXIT_DRAIN_GRACE_MS = 250;
 
 /** Minimal spawn signature injectable for deterministic unit tests. */
 export type EventProcessSpawnImpl = (
@@ -188,8 +189,14 @@ export function createNdjsonCommandEventSource(
       const clean = scrubToken(scrubToken(msg, options.token), eventToken).slice(0, MAX_LOG_CHARS);
       options.log?.(`automation-console: event-source stderr=${JSON.stringify(clean)}`);
     });
+    let exitDrainTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearExitDrain = () => {
+      if (exitDrainTimer) clearTimeout(exitDrainTimer);
+      exitDrainTimer = null;
+    };
     const finish = (reason: string, terminate = false) => {
       if (child !== proc) return;
+      clearExitDrain();
       decoder.flush();
       if (child !== proc) return;
       child = null;
@@ -197,7 +204,14 @@ export function createNdjsonCommandEventSource(
       if (!restart || watchingBridge) scheduleRestart(reason);
     };
     proc.on("error", () => finish("Event source process error", true));
-    proc.once("exit", (code, signal) => finish(`Event source exited (${signal ?? code})`));
+    proc.once("exit", (code, signal) => {
+      if (child !== proc) return;
+      setActive(false);
+      const reason = `Event source exited (${signal ?? code})`;
+      clearExitDrain();
+      exitDrainTimer = setTimeout(() => finish(reason), EXIT_DRAIN_GRACE_MS);
+      exitDrainTimer.unref();
+    });
     proc.once("close", () => finish("Event source closed"));
     proc.stdout?.once("end", () => finish("Event source output ended", true));
     proc.stdout?.on("error", () => finish("Event source output error", true));

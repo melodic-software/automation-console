@@ -8,6 +8,7 @@ import { createNdjsonCommandEventSource } from "./ndjson-event-source.ts";
 import { scrubToken } from "./token-provider.ts";
 
 const MAX_ERROR_CHARS = 240;
+const MIN_RECONNECT_REFRESH_SPACING_MS = 30_000;
 
 /**
  * Resolve an EventSourcePort (injected port or `--event-cmd` NDJSON adapter) and attach it
@@ -68,6 +69,7 @@ export function attachDaemonEventSource(params: {
 
   let status = DISABLED_EVENT_SOURCE;
   const nowMs = params.nowMs ?? Date.now;
+  let lastReconnectRefreshMs = -MIN_RECONNECT_REFRESH_SPACING_MS;
 
   function update(change: Partial<EventSourceStatus>): void {
     status = Object.freeze({ ...status, ...change });
@@ -76,8 +78,16 @@ export function attachDaemonEventSource(params: {
 
   function onActiveChange(active: boolean): void {
     if (!started) return;
+    const wasReconnecting = status.state === "reconnecting";
     params.onActiveChange(active);
     update({ state: active ? "connected" : "reconnecting" });
+    if (active && wasReconnecting) {
+      const now = nowMs();
+      if (now - lastReconnectRefreshMs >= MIN_RECONNECT_REFRESH_SPACING_MS) {
+        lastReconnectRefreshMs = now;
+        coordinator.push({ type: "event-source:reconnected", source: "reconnect" });
+      }
+    }
   }
 
   function onError(err: unknown, retrying = false): void {
