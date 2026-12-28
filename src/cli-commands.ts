@@ -1,3 +1,4 @@
+import { CONFIG_OPTION_HELP, ENV_HELP_BLOCK } from "./cli-help-text.ts";
 import * as ingress from "./cli-remote-ingress.ts";
 
 type CliCommandName =
@@ -39,17 +40,13 @@ function opt(flag: string, summary: string, arg?: string, hidden?: boolean): Cli
 const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
   url: opt(
     "--url",
-    "WebSocket endpoint. Set AUTOMATION_CONSOLE_EVENT_TOKEN for bearer auth",
+    "WebSocket endpoint, without credentials. AUTOMATION_CONSOLE_EVENT_TOKEN is the bearer token and needs wss:// outside loopback",
     "<url>",
   ),
   json: opt("--json", "Schema-versioned JSON output (default)"),
   ndjson: opt("--ndjson", "Schema-versioned single-line NDJSON output"),
   pretty: opt("--pretty", "Human-readable Markdown table or summary output"),
-  config: opt(
-    "--config",
-    "Monitor config JSON ({ org?, orgs?, user?, users?, enterprise?, enterprises?, githubHost?, apiVersion?, registryRepo?, registryReposByOwner?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since?, collectRunnerBilling? })",
-    "<path>",
-  ),
+  config: opt("--config", CONFIG_OPTION_HELP, "<path>"),
   org: opt(
     "--org",
     "Discover active non-archived repos with automation.json in GitHub org (repeatable)",
@@ -75,7 +72,11 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "GitHub REST X-GitHub-Api-Version header value (default: 2022-11-28)",
     "<date>",
   ),
-  "token-cmd": opt("--token-cmd", "Command returning a GitHub token on stdout (no shell)", "<cmd>"),
+  "token-cmd": opt(
+    "--token-cmd",
+    "Command returning a GitHub token on stdout (no shell; lookup order: see the root --help)",
+    "<cmd>",
+  ),
   input: opt("--input", "Canonical snapshot, KPI rollup, or JSONL input for dashboard", "<path>"),
   output: opt("--output", "Output HTML file path for dashboard (default: stdout)", "<path>"),
   serve: opt("--serve", "Serve live dashboard on loopback (127.0.0.1 or ::1 only)"),
@@ -119,7 +120,11 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "Fallback interval (sec) while event source active",
     "<sec>",
   ),
-  "event-cmd": opt("--event-cmd", "NDJSON event stream command (no shell)", "<cmd>"),
+  "event-cmd": opt(
+    "--event-cmd",
+    "NDJSON event stream command (no shell); keep credentials out of it",
+    "<cmd>",
+  ),
   "budget-reserve": opt(
     "--budget-reserve",
     "Min hourly GitHub API budget reserve (default: 2000)",
@@ -137,7 +142,11 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "Directory of per-run transcripts and run-result JSONs",
     "<dir>",
   ),
-  "hil-repo": opt("--hil-repo", "Allow HIL routes for repository (repeatable)", "<owner/repo>"),
+  "hil-repo": opt(
+    "--hil-repo",
+    "Allow HIL routes for repository (repeatable); writes are refused without --hil-repo, --hil-org or AUTOMATION_CONSOLE_HIL_ORG",
+    "<owner/repo>",
+  ),
   "hil-org": opt("--hil-org", "Allow HIL routes for discovered repos in org (repeatable)", "<org>"),
   "runner-billing": opt(
     "--runner-billing",
@@ -155,7 +164,7 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
   ),
   "failover-workflow": opt(
     "--failover-workflow",
-    "Configurable workflow filename for 1-click HIL failover/rollback via POST /api/hil/dispatch",
+    "Workflow file for 1-click HIL failover/rollback; adds it to the dispatch allowlist of --failover-repo, or without one of every repository allowed for HIL",
     "<file>",
   ),
   "failover-repo": opt(
@@ -165,7 +174,7 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
   ),
   "failover-tier": opt(
     "--failover-tier",
-    "Configurable target tier ID for 1-click HIL failover dispatch (repeatable)",
+    "Target tier ID for 1-click HIL failover dispatch (repeatable); when set, only these and the rollback tier are accepted",
     "<tier>",
   ),
   "rollback-tier": opt(
@@ -232,7 +241,8 @@ const LIVE_SERVER_OPTIONS = [
 const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
   {
     name: "event-bridge",
-    summary: "Stream WebSocket refresh events to NDJSON stdout",
+    summary:
+      "Stream WebSocket events that name a repository, or whose type is refresh, to NDJSON stdout",
     options: ["url"],
     examples: ["automation-console event-bridge --url wss://example.org/events"],
   },
@@ -302,18 +312,6 @@ const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
     ],
   },
 ]);
-
-const ENV_HELP_BLOCK = `Environment (used when the matching option is absent; overrides --config):
-  AUTOMATION_CONSOLE_ENABLED             on or off: start with live collection switched on or off
-  AUTOMATION_CONSOLE_INTERVAL            Live poll interval in seconds
-  AUTOMATION_CONSOLE_RECONCILE_INTERVAL  Slow fallback interval in seconds while event source active
-  AUTOMATION_CONSOLE_EVENT_CMD           NDJSON event stream command (no shell)
-  AUTOMATION_CONSOLE_BUDGET_RESERVE      Same as --budget-reserve
-  AUTOMATION_CONSOLE_RUNNER_BILLING      on or off: query cached GitHub Actions runner minutes timing
-  AUTOMATION_CONSOLE_HIL_ORG             Comma/space-separated orgs for HIL actions (when --hil-repo/--hil-org omitted)
-${ingress.REMOTE_INGRESS_ENV_HELP}
-Changes made in the live dashboard's collection controls are saved beside the artifact
-cache and override these defaults until "Use configured defaults" is chosen.`;
 
 function formatOptionLine(key: string): string | null {
   const doc = OPTION_DOCS[key];

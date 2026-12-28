@@ -146,8 +146,18 @@ export function parseIncomingEventLine(
   return normalizeIncomingEvent(result.value, defaultSource);
 }
 
+/**
+ * An event producer (`--event-cmd`) writes this as the `type` of a JSON line once it is connected.
+ * A plain CloudEvent producer that never sends it becomes ready on its first valid event.
+ */
 export const STREAM_READY = "event-source:ready";
+/**
+ * This `type`, or the end of the process, restores normal polling at once and restarts the producer
+ * with capped exponential backoff. With `"reconnecting": true` the producer retries itself and is
+ * restarted only if not ready in time. After this `type`, events are ignored until it is ready.
+ */
 export const STREAM_DISCONNECTED = "event-source:disconnected";
+/** Limit of one stdout line, such as `{"type":"refresh","repository":"owner/name"}`. */
 export const MAX_EVENT_BYTES = 64 * 1024;
 export const EVENT_TOKEN_ENV = "AUTOMATION_CONSOLE_EVENT_TOKEN";
 
