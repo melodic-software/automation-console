@@ -1,3 +1,5 @@
+import * as ingress from "./cli-remote-ingress.ts";
+
 type CliCommandName =
   "event-bridge" | "status" | "bottlenecks" | "trace" | "worktree-audit" | "dashboard" | "serve";
 
@@ -176,6 +178,7 @@ const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
     "Optional loopback-only URL (127.0.0.1 / ::1 / localhost) for read-only ccar /api/status card",
     "<url>",
   ),
+  ...ingress.REMOTE_INGRESS_OPTION_DOCS,
   once: opt("--once", "Run one monitor cycle and exit (for serve/daemon/dashboard --serve)"),
   help: opt("-h, --help", "Show help for root or a specific command"),
   version: opt("-v, --version", "Show version"),
@@ -222,6 +225,7 @@ const LIVE_SERVER_OPTIONS = [
   "failover-tier",
   "rollback-tier",
   "ccar-url",
+  ...ingress.REMOTE_INGRESS_OPTION_KEYS,
   "once",
 ] as const;
 
@@ -307,7 +311,7 @@ const ENV_HELP_BLOCK = `Environment (used when the matching option is absent; ov
   AUTOMATION_CONSOLE_BUDGET_RESERVE      Same as --budget-reserve
   AUTOMATION_CONSOLE_RUNNER_BILLING      on or off: query cached GitHub Actions runner minutes timing
   AUTOMATION_CONSOLE_HIL_ORG             Comma/space-separated orgs for HIL actions (when --hil-repo/--hil-org omitted)
-
+${ingress.REMOTE_INGRESS_ENV_HELP}
 Changes made in the live dashboard's collection controls are saved beside the artifact
 cache and override these defaults until "Use configured defaults" is chosen.`;
 

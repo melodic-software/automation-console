@@ -1,4 +1,9 @@
 export {
+  type CfAccessVerifier,
+  type CfAccessVerifierOptions,
+  createCfAccessVerifier,
+} from "./cf-access-jwt.ts";
+export {
   assertLoopbackHost,
   type DashboardServerHandle,
   type DashboardSnapshot,
@@ -51,6 +56,12 @@ export {
   type OtlpIngestSignal,
   resolveOtlpIngestSignal,
 } from "./otlp-ingest-route.ts";
+export {
+  attachRemoteIngress,
+  type RemoteIngressHandle,
+  type RemoteIngressOptions,
+  startRemoteIngressAdapter,
+} from "./remote-ingress-adapter.ts";
 export {
   handleRunArtifactsRoute,
   parseValidRunId,

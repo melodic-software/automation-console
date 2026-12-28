@@ -16,9 +16,11 @@ import { createMonitorDaemon, resolveDefaultArtifactCachePath } from "./slices/d
 import { AUTOMATION_LIFECYCLE_STAGES } from "./slices/dashboard/index.ts";
 import {
   assertLoopbackHost,
+  attachRemoteIngress,
   createTransportHilMutationClient,
   type DashboardServerHandle,
   type DashboardSnapshot,
+  type RemoteIngressOptions,
   startDashboardServer,
 } from "./slices/web-ui/index.ts";
 import { auditWorktrees } from "./slices/worktree-audit/index.ts";
@@ -47,6 +49,7 @@ export interface LiveDaemonInputs extends ScopeOptionsInput {
   readonly failoverRollbackTier?: string | undefined;
   readonly ccarUrl?: string | undefined;
   readonly cacheFilePath?: string | null | undefined;
+  readonly remoteIngress?: RemoteIngressOptions | undefined;
 }
 
 export interface StartLiveMonitorServerOptions extends LiveServerExtensionInputs, LiveDaemonInputs {
@@ -302,6 +305,7 @@ export async function startLiveMonitorServer(
       terminal: buildTerminalDockOptions(opts),
       ...buildLiveServerExtensions({ ...opts, hilMutationClient, webBaseUrl }),
     });
+    server = await attachRemoteIngress(server, opts.remoteIngress);
   } catch (error) {
     daemon.stop();
     throw error;
