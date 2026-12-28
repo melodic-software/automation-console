@@ -97,9 +97,7 @@ function handleHealthRoute(ctx: JsonReadRouteContext, snap: DashboardSnapshot): 
   const payload = scrubSecrets(
     {
       schemaVersion: 1,
-      ok: health.ok,
-      status: health.status,
-      pillars: health.pillars,
+      ...health,
       initializing: isCollectorInitializing(snap.collector ?? null),
       cycleCount,
       host: ctx.host,

@@ -1,3 +1,4 @@
+import { HOLD_LABEL } from "./entity-decision-dock.js";
 import {
   buildFailoverDispatchRequest,
   buildHilSuccessFeedback,
@@ -82,7 +83,8 @@ function syncSignalChoices() {
   const repo = fieldValue("hil-signal-repo") ?? "";
   const kind = fieldValue("hil-signal-kind") ?? "issue";
   syncSignalActionAvailability(byId("hil-signal-action"), kind);
-  const isField = (fieldValue("hil-signal-action") ?? "add-label") === "set-field";
+  const action = fieldValue("hil-signal-action");
+  const isField = action === "set-field";
   setHidden("hil-signal-label-wrap", isField);
   setHidden("hil-signal-field-wrap", !isField);
   if (isField) {
@@ -96,17 +98,16 @@ function syncSignalChoices() {
     );
     return;
   }
+  const removing = kind === "pull_request" && action === "remove-label";
   const filtered = (sessionState.allowedLabelsByRepo[repo] ?? [])
     .filter((p) => !Array.isArray(p.allowedTargets) || p.allowedTargets.includes(kind))
-    .map((p) => p.name);
+    .map((p) => p.name)
+    .filter((name) => !removing || name.toLowerCase() !== HOLD_LABEL);
   const labelSelect = byId("hil-signal-label");
   setSelectOptions(labelSelect, filtered, "No labels for target");
   if (labelSelect instanceof HTMLSelectElement) {
-    updateFeedforwardHint(
-      "hil-signal-label-hint",
-      labelSelect,
-      signalLabelDescription(labelSelect.value),
-    );
+    const description = signalLabelDescription(labelSelect.value);
+    updateFeedforwardHint("hil-signal-label-hint", labelSelect, description);
   }
 }
 

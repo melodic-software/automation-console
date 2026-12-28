@@ -122,8 +122,8 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
     onActiveChange: (active) => activeChanges.push(active),
   });
 
-  assert.equal(source.isActive(), true);
-  assert.deepEqual(activeChanges, [true]);
+  assert.equal(source.isActive(), false);
+  assert.deepEqual(activeChanges, []);
   assert.equal(spawned.length, 1);
   assert.equal(spawned[0]?.cmd, "gh");
   assert.equal(spawned[0]?.shell, false);
@@ -143,6 +143,8 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
   proc.stdout.emit("data", utf8Buf.subarray(0, splitAt));
   proc.stdout.emit("data", utf8Buf.subarray(splitAt));
 
+  assert.equal(source.isActive(), true);
+  assert.deepEqual(activeChanges, [true]);
   assert.equal(received.length, 2);
   assert.equal(received[0]?.repository, "acme/app");
   assert.equal(received[1]?.repository, "acme/web");
@@ -170,10 +172,12 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
     onEvent: () => void 0,
     onActiveChange: (active) => changes2.push(active),
   });
+  proc2.stdout.emit("data", '{"type":"event-source:ready"}\n');
   assert.equal(source2.isActive(), true);
   proc2.emit("close", 1);
   assert.equal(source2.isActive(), false);
   assert.deepEqual(changes2, [true, false]);
+  await source2.stop();
 });
 
 test("createEventRefreshCoordinator debounces bursts into unique repo batches, enforces maxWaitMs, and cancels on stop", async () => {
@@ -422,4 +426,142 @@ test("createCollectionControl preserves reconciliation full-refresh intent and s
   await starting;
   assert.equal(daemonFetches, 0, "stop() during async eventSource.start() must cancel startup");
   assert.ok(asyncStopCalls >= 1);
+});
+
+test("disconnected NDJSON child immediately restores 300s polling from 900s reconciliation", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  const proc = new FakeProcess();
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    spawnImpl: () => proc as unknown as ReturnType<EventProcessSpawnImpl>,
+  });
+  const cycle = t.mock.fn(async () => {});
+  const control = createCollectionControl({
+    enabled: true,
+    pollIntervalMs: 300_000,
+    budgetReserve: 0,
+    settingsFilePath: null,
+    getReserveBreach: () => null,
+    runCycle: cycle,
+    onError: (error) => assert.fail(String(error)),
+    log: undefined,
+    nowMs: Date.now,
+  });
+  const refreshes: IncomingDaemonEvent[] = [];
+  const cadence = () =>
+    control.describe().effectivePollIntervalMs ?? control.describe().pollIntervalMs;
+  try {
+    await control.start();
+    await source.start({
+      onEvent: (event) => refreshes.push(event),
+      onActiveChange: control.setEventSourceActive,
+    });
+    proc.stdout.emit("data", '{"type":"event-source:ready"}\n');
+    assert.equal(cadence(), 900_000);
+    proc.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
+    assert.equal(cadence(), 300_000);
+    assert.equal(source.isActive(), false);
+    assert.deepEqual(refreshes, []);
+    t.mock.timers.tick(299_999);
+    assert.equal(cycle.mock.callCount(), 1);
+    t.mock.timers.tick(1);
+    assert.equal(cycle.mock.callCount(), 2);
+  } finally {
+    control.stop();
+    await source.stop();
+  }
+});
+
+test("NDJSON retries once across exit and close, fences late events and cancels timers on stop", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const children: FakeProcess[] = [];
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    readiness: "explicit",
+    spawnImpl: () => {
+      const child = new FakeProcess();
+      children.push(child);
+      return child as unknown as ReturnType<EventProcessSpawnImpl>;
+    },
+  });
+  const onEvent = t.mock.fn();
+  const onError = t.mock.fn();
+  await source.start({ onEvent, onError });
+  const first = children[0];
+  assert.ok(first);
+  first.stdout.emit("data", '{"type":"pr.updated"}\n');
+  assert.equal(source.isActive(), false);
+  assert.equal(onEvent.mock.callCount(), 0);
+  first.stdout.emit("data", '{"type":"event-source:ready"}\n');
+  assert.equal(source.isActive(), true);
+  first.emit("exit", 1);
+  assert.equal(source.isActive(), false);
+  t.mock.timers.tick(499);
+  assert.equal(children.length, 1);
+  t.mock.timers.tick(501);
+  const second = children[1];
+  assert.ok(second);
+  assert.equal(source.isActive(), false);
+  second.stdout.emit("data", '{"type":"event-source:ready"}\n');
+  first.emit("close", 1);
+  first.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
+  assert.equal(source.isActive(), true);
+  second.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
+  assert.equal(source.isActive(), false);
+  t.mock.timers.tick(999);
+  assert.equal(children.length, 2);
+  t.mock.timers.tick(1001);
+  assert.equal(children.length, 3);
+  assert.deepEqual(second.signals, ["SIGTERM"]);
+  children[2]?.stdout.emit("data", '{"type":"event-source:disconnected"}\n');
+  children[2]?.emit("exit", 1);
+  assert.equal(onError.mock.callCount(), 3, "a disconnect followed by exit schedules one retry");
+  await source.stop();
+  t.mock.timers.tick(60_000);
+  assert.equal(children.length, 3);
+});
+
+test("a self-reconnecting stream must signal ready again before forwarding events", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const child = new FakeProcess();
+  const source = createNdjsonCommandEventSource({
+    command: "stream",
+    spawnImpl: () => child as unknown as ReturnType<EventProcessSpawnImpl>,
+  });
+  const daemon = createMonitorDaemon({
+    repos: [],
+    enabled: false,
+    token: null,
+    eventSource: source,
+    cacheFilePath: null,
+    enableWorktreeAudit: false,
+    enableLiveTelemetry: false,
+    nowMs: () => 0,
+  });
+  t.after(() => daemon.stop());
+  const initial = await daemon.start();
+  assert.equal(initial.collector.eventSource?.state, "connecting");
+  child.stdout.emit("data", "{}\nmalformed\n");
+  assert.equal(source.isActive(), false);
+  child.stdout.emit(
+    "data",
+    '{"type":"event-source:ready"}\n{"type":"push","repository":"acme/web"}\n',
+  );
+  assert.equal(daemon.getState().collector.eventSource?.state, "connected");
+  child.stdout.emit(
+    "data",
+    '{"type":"event-source:disconnected","reconnecting":true}\n{"type":"push"}\n',
+  );
+  assert.equal(source.isActive(), false);
+  assert.deepEqual(daemon.getState().collector.eventSource, {
+    state: "reconnecting",
+    reconnectCount: 1,
+    lastEventAt: "1970-01-01T00:00:00.000Z",
+    lastError: "Event stream disconnected",
+  });
+  t.mock.timers.tick(30_000);
+  child.stdout.emit("data", '{"type":"event-source:ready"}\n');
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(child.signals, []);
+  assert.equal(source.isActive(), true);
 });

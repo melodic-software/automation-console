@@ -174,6 +174,32 @@ function sanitizeCollectorExtras(r: Record<string, unknown>): Partial<CollectorM
   };
 }
 
+function sanitizeEventSource(value: unknown): Pick<CollectorMetadata, "eventSource"> {
+  const { state, lastEventAt, reconnectCount, lastError } = asRecord(value);
+  if (
+    state !== "disabled" &&
+    state !== "connecting" &&
+    state !== "connected" &&
+    state !== "reconnecting" &&
+    state !== "error"
+  )
+    return {};
+  if (
+    typeof reconnectCount !== "number" ||
+    !Number.isSafeInteger(reconnectCount) ||
+    reconnectCount < 0
+  )
+    return {};
+  return {
+    eventSource: {
+      state,
+      reconnectCount,
+      lastEventAt: optTrimmed(lastEventAt) ?? null,
+      lastError: optTrimmed(lastError) ?? null,
+    },
+  };
+}
+
 export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMetadata {
   const r = asRecord(raw);
   const mode = VALID_DISCOVERY_MODES.has(String(r.discoveryMode))
@@ -190,6 +216,7 @@ export function sanitizeCollectorMetadata(raw: CollectorMetadata): CollectorMeta
   const collection = sanitizeCollection(r.collection);
   return Object.freeze({
     discoveryMode: mode,
+    ...sanitizeEventSource(r.eventSource),
     ...(collection ? { collection } : {}),
     ...sanitizeCollectorExtras(r),
     ...(Array.isArray(r.historyLimits)

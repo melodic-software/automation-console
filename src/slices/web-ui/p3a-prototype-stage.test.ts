@@ -700,3 +700,82 @@ test("Option A Preview Card renders 1..N artifacts, disables Share on untrusted 
     (globalThis as Record<string, unknown>).fetch = prevFetch;
   }
 });
+
+test("held PRs offer a confirmed SHA-bound release without generic preview approval", async (t) => {
+  const client = (await import(
+    new URL("./client/entity-decision-dock.js", import.meta.url).href
+  )) as {
+    renderDecisionDock: (
+      el: FakeEl,
+      entity: unknown,
+      csrf: string,
+      notify: () => void,
+      allowed: string[],
+    ) => void;
+  };
+  const preview = (await import(
+    new URL("./client/prototype-preview.js", import.meta.url).href
+  )) as {
+    renderPrototypePreview: (el: FakeEl, entity: unknown, ctx: unknown) => void;
+  };
+  const previous = globalThis.document;
+  t.after(() => {
+    globalThis.document = previous;
+  });
+  (globalThis as Record<string, unknown>).document = {
+    body: { dataset: { hilEnabled: "true" } },
+    createElement: makeFakeEl,
+    querySelector: () => null,
+  };
+  const calls: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, body: JSON.parse(String(init.body)) });
+    return Response.json({ ok: true });
+  });
+  const dock = makeFakeEl("div");
+  const held = {
+    repository: "acme/web",
+    number: 17,
+    kind: "pull_request",
+    headSha: "abcdef01".repeat(5),
+    holdReason: "Policy change",
+    labels: [{ name: "needs-human" }],
+  };
+  const find = (label: string) => walkFakeEls(dock, (e) => e.textContent === label)[0];
+  const render = (patch = {}, allowed = [held.repository]) =>
+    client.renderDecisionDock(dock, { ...held, ...patch }, "csrf", () => {}, allowed);
+  render({ kind: "issue" });
+  assert.equal(find("Release Hold"), undefined);
+  render({ labels: [{ name: "owner-gate", role: "human-gate" }] });
+  assert.equal(find("Release Hold"), undefined);
+  assert.ok(find("Approve"));
+  render({}, []);
+  assert.ok(dock.hidden);
+  render({ headSha: "abcdef0" });
+  assert.equal(find("Release Hold"), undefined);
+  render();
+  assert.ok(find("Policy change"));
+  assert.ok(find("abcdef01abcd"));
+  assert.equal(find("Approve"), undefined);
+  find("Release Hold")?.click();
+  find("Cancel")?.click();
+  assert.deepEqual(calls, []);
+  find("Release Hold")?.click();
+  const submit = find("Confirm release");
+  assert.ok(submit);
+  submit.click();
+  submit.click();
+  assert.deepEqual(calls, [
+    {
+      url: "/api/hil/release-hold",
+      body: { repo: held.repository, number: 17, expectedHeadSha: held.headSha },
+    },
+  ]);
+  const host = makeFakeEl("div");
+  preview.renderPrototypePreview(host, held, {
+    csrf: "csrf",
+    allowedRepositories: [held.repository],
+    notify: () => {},
+  });
+  assert.equal(walkFakeEls(host, (e) => e.textContent === "Approve").length, 0);
+});

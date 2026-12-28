@@ -742,3 +742,45 @@ test("indexPrRunIds picks newest span by recordedAt and Health & Waste separates
   const lowIdx = healthHtml.indexOf("Low priority note");
   assert.ok(highIdx > 0 && lowIdx > highIdx, "high severity findings must sort before low");
 });
+
+test("Held narrows Needs You to labeled PRs within scope without inflating Decisions", () => {
+  const { vm } = buildRichFourViewModel();
+  const projection = buildNeedsYouProjection(vm, { repo: "" });
+  assert.equal(projection.counts.held, 1);
+  assert.equal(projection.counts.decision, 2);
+  assert.equal(buildNeedsYouProjection(vm, { repo: "acme/beta" }).counts.held, 0);
+  const html = renderMonitor(vm, new URLSearchParams("view=needs-you&filter=held"));
+  assert.match(html, /filter=held[^>]*>Held/u);
+  assert.match(html, /data-row-id="acme\/alpha#101"/u);
+  assert.doesNotMatch(html, /data-row-id="acme\/alpha#(?:issue-55|102|103)"/u);
+});
+
+test("System diagnostics count only observed classifier and spec checks across PR verdicts", () => {
+  const { vm, observedAt } = buildRichFourViewModel();
+  const query = new URLSearchParams("view=system&tab=collection");
+  assert.doesNotMatch(renderMonitor(vm, query), /semanticClassifier|spec-verify/u);
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "web",
+        observedAt,
+        prs: [
+          openPr(1, {
+            checks: [
+              { name: "review / semanticClassifier", kind: "check", state: "SUCCESS" },
+              { name: "spec-verify", kind: "check", state: "FAILURE" },
+              { name: "spec-verify-extra", kind: "check", state: "SUCCESS" },
+            ],
+          }),
+          openPr(2, { checks: [{ name: "spec-verify", kind: "check", state: "PENDING" }] }),
+        ],
+      },
+    ],
+    { observedAt },
+  );
+  const live = buildDashboardViewModel({ ...vm.snapshot, status }, { generatedAt: observedAt });
+  const html = renderMonitor(live, query);
+  assert.match(html, /semanticClassifier[\s\S]{0,300}1 check</u);
+  assert.match(html, /spec-verify[\s\S]{0,300}2 checks</u);
+});

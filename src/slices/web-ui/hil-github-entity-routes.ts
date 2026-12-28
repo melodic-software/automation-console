@@ -24,6 +24,7 @@ import {
   runAuditedMutation,
   tryRecordAudit,
 } from "./terminal/hil-entity-auth.ts";
+import { handleHoldReleasePost } from "./terminal/hil-hold-release.ts";
 import {
   buildAsyncResumeComment,
   formatUntrustedFeedbackBlock,
@@ -70,6 +71,7 @@ const entityClientFor = (ctx: HilEntityRouteContext) =>
   resolveEntityClient(ctx.entityClient, execGhFor(ctx));
 
 const POST_HANDLERS: ReadonlyMap<string, (ctx: HilEntityRouteContext) => Promise<void>> = new Map([
+  ["/api/hil/release-hold", handleHoldReleasePost],
   ["/api/hil/issue", handleCreateIssuePost],
   ["/api/hil/rerun-job", handleRerunJobPost],
   ["/api/hil/comment", handleCommentPost],

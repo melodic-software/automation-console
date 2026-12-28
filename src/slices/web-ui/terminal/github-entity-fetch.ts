@@ -35,8 +35,11 @@ import {
   normalizeEntityActivity,
   type PlainCommentRequest,
 } from "./hil-issue-actions.ts";
+import { latestHoldReason } from "./pr-hold-reason.ts";
 
 interface GitHubEntitySnapshot extends EntityTarget {
+  readonly headSha?: string;
+  readonly holdReason?: string | undefined;
   readonly title: string;
   readonly state: string;
   readonly url: string;
@@ -240,7 +243,7 @@ function deriveEntityWorkStatus(
 }
 
 const ENTITY_FIELDS = "number,title,state,url,body,author,createdAt,updatedAt,labels,comments";
-const PR_FIELDS = `${ENTITY_FIELDS},reviews,statusCheckRollup,files`;
+const PR_FIELDS = `${ENTITY_FIELDS},headRefOid,reviews,statusCheckRollup,files`;
 
 async function readEntityView(target: EntityTarget, execImpl: HilExecFileImpl) {
   const isPr = target.kind === "pull_request";
@@ -286,6 +289,8 @@ export async function fetchGitHubEntityViaGh(
     url: String(raw.url ?? ""),
     body,
     workStatus: deriveEntityWorkStatus(raw, labels),
+    holdReason: latestHoldReason(raw.comments, raw.headRefOid),
+    ...(typeof raw.headRefOid === "string" ? { headSha: raw.headRefOid } : {}),
     labels: Object.freeze(labels),
     handoffCheckpoint: parseHandoffCheckpoint(body),
     ...(author ? { author } : {}),

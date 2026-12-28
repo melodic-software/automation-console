@@ -34,6 +34,7 @@ import {
   createMonitorDaemon,
   loadMonitorConfig,
   parseSinceCutoff,
+  startWebSocketEventBridge,
   validateLoopbackCcarUrl,
 } from "./slices/daemon/index.ts";
 import { computeFleetStatus, renderStatusOutput } from "./slices/status/index.ts";
@@ -363,6 +364,14 @@ export async function runCli(
   if ("result" in invocation) return invocation.result;
   const { values, spec } = invocation;
 
+  if (spec.name === "event-bridge") {
+    const stop = startWebSocketEventBridge({
+      url: values.url ?? "",
+      token: (runtime.env ?? process.env).AUTOMATION_CONSOLE_EVENT_TOKEN,
+      write: (line) => process.stdout.write(line),
+    });
+    return { ...okResult(""), close: async () => stop() };
+  }
   const ctx = buildCliContext(values, runtime);
   if (spec.name === "status") return runStatusSubcommand(ctx);
   if (spec.name === "bottlenecks") return runBottlenecksSubcommand(ctx);

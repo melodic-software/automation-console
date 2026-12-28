@@ -1,4 +1,8 @@
-import { collectWorkflowInputs, populateExtraWorkflowInputs } from "./entity-decision-dock.js";
+import {
+  collectWorkflowInputs,
+  HOLD_LABEL,
+  populateExtraWorkflowInputs,
+} from "./entity-decision-dock.js";
 import {
   ensureEntitySession,
   getRepoInventory,
@@ -128,6 +132,14 @@ function createSignalLabelChip(label, ctx) {
   });
   chip.setAttribute("aria-pressed", String(ctx.activeSet.has(label.name)));
   if (label.description) chip.title = `${label.role}: ${label.description}`;
+  if (
+    ctx.kind === "pull_request" &&
+    label.name.toLowerCase() === HOLD_LABEL &&
+    ctx.activeSet.has(label.name)
+  ) {
+    chip.disabled = true;
+    chip.title = "Use Release Hold. CI clears this label after verification.";
+  }
   return chip;
 }
 

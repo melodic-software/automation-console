@@ -149,7 +149,7 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
     targetKind: "pull_request",
     targetNumber: 9,
     action: "remove-label",
-    label: "needs-human",
+    label: "session-owned",
   });
   assert.equal(responses[2]?.status, 200);
 
@@ -175,7 +175,7 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
   assert.equal(calls[1]?.method, "POST");
   assert.equal(
     calls[2]?.url,
-    "https://api.acme.ghe.com/repos/acme/app/issues/9/labels/needs-human",
+    "https://api.acme.ghe.com/repos/acme/app/issues/9/labels/session-owned",
   );
   assert.equal(calls[2]?.method, "DELETE");
   assert.equal(calls[3]?.url, "https://api.acme.ghe.com/graphql");

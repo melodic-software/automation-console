@@ -22,7 +22,7 @@ import type { ResolvedEntityClient } from "./github-entity-fetch.ts";
 const MAX_BODY_BYTES = 32 * 1024;
 type Responder = ReturnType<typeof createRequestResponder>;
 
-interface ActionAuthContext {
+export interface ActionAuthContext {
   readonly req: http.IncomingMessage;
   readonly listeningPort: number;
   readonly csrfToken: string;
@@ -45,14 +45,20 @@ export function tryRecordAudit(
 export async function parseVerifiedAction(
   ctx: ActionAuthContext,
   cap: "dispatch" | "signal",
-  action: "hil.rerun-job" | "hil.async-resume" | "hil.comment" | "hil.create-issue",
+  action:
+    | "hil.release-hold"
+    | "hil.rerun-job"
+    | "hil.async-resume"
+    | "hil.comment"
+    | "hil.create-issue",
   maxBodyBytes = MAX_BODY_BYTES,
 ): Promise<{ readonly repository: string; readonly body: Record<string, unknown> } | null> {
   const request = await readHilRequest(ctx.req, {
     port: ctx.listeningPort,
     csrfToken: ctx.csrfToken,
     maxBodyBytes,
-    requireJsonContentType: false,
+    requireJsonContentType: action === "hil.release-hold",
+    repositoryKey: action === "hil.release-hold" ? "repo" : "repository",
   });
   if (!request.ok) {
     ctx.responder.sendError(request.status, request.code, request.error);

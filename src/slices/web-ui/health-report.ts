@@ -1,3 +1,4 @@
+import { DISABLED_EVENT_SOURCE, type EventSourceStatus } from "../../shared/collection-status.ts";
 import { isCollectorInitializing } from "../dashboard/index.ts";
 import type { DashboardSnapshot } from "./render-cache.ts";
 
@@ -17,6 +18,7 @@ interface HealthPillarsReport {
 }
 
 export interface HealthEvaluation {
+  readonly eventSource: EventSourceStatus;
   readonly ok: boolean;
   readonly status: "healthy" | "degraded" | "failing";
   readonly pillars: HealthPillarsReport;
@@ -51,7 +53,12 @@ function evaluateCollectorPillar(snap: DashboardSnapshot): HealthPillarStatus {
       ? pillar("failing", errors[0]?.message || "Initial collection cycle failed")
       : pillar("healthy", "Initializing first collection cycle");
   }
-  return evaluateActiveCollectorRepos(snap, collector, errors);
+  const active = evaluateActiveCollectorRepos(snap, collector, errors);
+  const state = collector.eventSource?.state;
+  if (active.state === "healthy" && (state === "error" || state === "reconnecting")) {
+    return pillar("degraded", `Event source ${state}. Polling continues.`);
+  }
+  return active;
 }
 
 function evaluateActiveCollectorRepos(
@@ -194,5 +201,10 @@ export function evaluateHealthReport(snap: DashboardSnapshot): HealthEvaluation 
     pillars.collector.state !== "failing" &&
     pillars.apiBudget.state !== "failing" &&
     pillars.credentials.state !== "failing";
-  return Object.freeze({ ok, status, pillars });
+  return Object.freeze({
+    ok,
+    status,
+    pillars,
+    eventSource: snap.collector?.eventSource ?? DISABLED_EVENT_SOURCE,
+  });
 }

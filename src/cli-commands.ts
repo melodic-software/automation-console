@@ -1,4 +1,5 @@
-type CliCommandName = "status" | "bottlenecks" | "trace" | "worktree-audit" | "dashboard" | "serve";
+type CliCommandName =
+  "event-bridge" | "status" | "bottlenecks" | "trace" | "worktree-audit" | "dashboard" | "serve";
 
 interface CliOptionDoc {
   readonly flag: string;
@@ -34,6 +35,11 @@ function opt(flag: string, summary: string, arg?: string, hidden?: boolean): Cli
 }
 
 const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({
+  url: opt(
+    "--url",
+    "WebSocket endpoint. Set AUTOMATION_CONSOLE_EVENT_TOKEN for bearer auth",
+    "<url>",
+  ),
   json: opt("--json", "Schema-versioned JSON output (default)"),
   ndjson: opt("--ndjson", "Schema-versioned single-line NDJSON output"),
   pretty: opt("--pretty", "Human-readable Markdown table or summary output"),
@@ -220,6 +226,12 @@ const LIVE_SERVER_OPTIONS = [
 ] as const;
 
 const COMMAND_SPECS: readonly CliCommandSpec[] = Object.freeze([
+  {
+    name: "event-bridge",
+    summary: "Stream WebSocket refresh events to NDJSON stdout",
+    options: ["url"],
+    examples: ["automation-console event-bridge --url wss://example.org/events"],
+  },
   {
     name: "status",
     summary: "Multi-repo PR readiness, next PR, and open PR counts",
