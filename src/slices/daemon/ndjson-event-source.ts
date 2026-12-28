@@ -152,6 +152,12 @@ export function createNdjsonCommandEventSource(
     handlers.onError?.(new Error(reason), true);
   }
 
+  /** Output drained after exit delivers its events but says nothing about liveness. */
+  function deliverDrainedLine(line: string): void {
+    const frame = parseStreamFrame(line, name);
+    if (frame?.kind === "event") handlers?.onEvent(frame.event);
+  }
+
   function acceptLine(line: string): void {
     const frame = parseStreamFrame(line, name);
     if (!frame) return;
@@ -178,8 +184,11 @@ export function createNdjsonCommandEventSource(
       return;
     }
     child = proc;
+    let exited = false;
     const decoder = createLineDecoder(maxLineBytes, (line) => {
-      if (child === proc) acceptLine(line);
+      if (child !== proc) return;
+      if (exited) deliverDrainedLine(line);
+      else acceptLine(line);
     });
     proc.stdout?.on("data", decoder.push);
     proc.stderr?.on("data", (chunk: Buffer | string) => {
@@ -206,6 +215,7 @@ export function createNdjsonCommandEventSource(
     proc.on("error", () => finish("Event source process error", true));
     proc.once("exit", (code, signal) => {
       if (child !== proc) return;
+      exited = true;
       setActive(false);
       const reason = `Event source exited (${signal ?? code})`;
       clearExitDrain();

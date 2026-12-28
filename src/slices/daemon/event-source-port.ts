@@ -43,6 +43,11 @@ function normalizeRepoSlug(raw: unknown): string | undefined {
   return `${owner}/${repo}`;
 }
 
+/** Accepts a slug string or a GitHub webhook repository object (`full_name`). */
+function resolveRepoField(raw: unknown): string | undefined {
+  return normalizeRepoSlug(isPlainObject(raw) ? raw.full_name : raw);
+}
+
 function extractRepoFromUrl(rawUrl: unknown): string | undefined {
   if (typeof rawUrl !== "string" || rawUrl.trim() === "") return undefined;
   let parsed: URL;
@@ -95,9 +100,9 @@ function resolveEventRepository(
   data: Record<string, unknown> | null,
 ): string | undefined {
   return (
-    normalizeRepoSlug(raw.repository) ??
+    resolveRepoField(raw.repository) ??
     normalizeRepoSlug(raw.repo) ??
-    normalizeRepoSlug(data?.repository) ??
+    resolveRepoField(data?.repository) ??
     normalizeRepoSlug(data?.repo) ??
     extractRepoFromUrl(data?.api_url) ??
     extractRepoFromUrl(data?.html_url) ??
