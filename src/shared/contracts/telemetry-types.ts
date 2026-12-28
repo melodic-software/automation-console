@@ -17,7 +17,6 @@ export type {
   DiscloseLimitsConfig,
   JudgeProvenance,
   LifecycleEvent,
-  OtlpSpanAttributes,
   OtlpSpanRecord,
   RecoveryMetrics,
   ReworkMetrics,

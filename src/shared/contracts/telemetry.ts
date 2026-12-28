@@ -21,7 +21,6 @@ export type {
   DeepLink,
   DiscloseLimitsConfig,
   LifecycleEvent,
-  OtlpSpanAttributes,
   OtlpSpanRecord,
   WorkItemRef,
 } from "./telemetry-types.ts";
