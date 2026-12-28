@@ -3,6 +3,7 @@ import type { Duplex } from "node:stream";
 
 import { type AuditLogger, createAuditLogger } from "./audit-log.ts";
 import {
+  CF_ACCESS_CLOCK_SKEW_SECONDS,
   type CfAccessIdentity,
   type CfAccessIdentityVerifier,
   createCfAccessIdentityVerifier,
@@ -12,6 +13,8 @@ import { assertLoopbackHost, formatLoopbackUrl } from "./loopback-security.ts";
 const INGRESS_HOST = "127.0.0.1";
 const UPSTREAM_HOST = "127.0.0.1";
 const JWT_HEADER = "cf-access-jwt-assertion";
+const DENIED_AUDIT_WINDOW_MS = 60_000;
+const MAX_TIMER_MS = 2_147_483_647;
 
 const READ_PATHS: ReadonlySet<string> = new Set([
   "/",
@@ -36,7 +39,8 @@ const READ_PATHS: ReadonlySet<string> = new Set([
   "/api/runs",
 ]);
 const READ_PREFIXES = ["/app/", "/api/entity/", "/api/runs/"] as const;
-type HilMutationAction = "hil.async-resume" | "hil.release-hold";
+type RemoteIngressAuditAction = "hil.async-resume" | "hil.release-hold" | "remote-ingress.read";
+type HilMutationAction = Exclude<RemoteIngressAuditAction, "remote-ingress.read">;
 const HIL_MUTATION_ACTIONS: ReadonlyMap<string, HilMutationAction> = new Map<
   string,
   HilMutationAction
@@ -80,8 +84,28 @@ interface IngressPolicy {
   readonly dashboardPort: number;
   readonly allowedOrigin: string | undefined;
   readonly verifyJwt: CfAccessIdentityVerifier | null;
+  readonly allowHil: boolean;
   readonly requireJwtForReads: boolean;
   readonly auditLog: AuditLogger | null;
+  readonly allowDeniedAudit: (action: RemoteIngressAuditAction) => {
+    readonly record: boolean;
+    readonly suppressed: number;
+  };
+}
+
+function createDeniedAuditLimiter(windowMs: number) {
+  const states = new Map<RemoteIngressAuditAction, { lastAt: number; suppressed: number }>();
+  return (action: RemoteIngressAuditAction) => {
+    const now = Date.now();
+    const state = states.get(action);
+    if (!state || now - state.lastAt >= windowMs) {
+      const suppressed = state?.suppressed ?? 0;
+      states.set(action, { lastAt: now, suppressed: 0 });
+      return { record: true, suppressed };
+    }
+    state.suppressed += 1;
+    return { record: false, suppressed: 0 };
+  };
 }
 
 function normalizeOrigin(raw: string | undefined): string | undefined {
@@ -118,9 +142,11 @@ function buildPolicy(options: RemoteIngressOptions, dashboardPort: number): Ingr
   return {
     dashboardPort,
     allowedOrigin,
+    allowHil,
     requireJwtForReads,
     verifyJwt: allowHil || requireJwtForReads ? buildVerifier(options) : null,
-    auditLog: allowHil ? (options.auditLog ?? createAuditLogger()) : null,
+    auditLog: allowHil || requireJwtForReads ? (options.auditLog ?? createAuditLogger()) : null,
+    allowDeniedAudit: createDeniedAuditLimiter(DENIED_AUDIT_WINDOW_MS),
   };
 }
 
@@ -166,18 +192,30 @@ async function authorizeMutation(
   return verifyAssertion(req, policy);
 }
 
-function recordMutation(
-  auditLog: AuditLogger,
+function recordDecision(
+  policy: IngressPolicy,
   path: string,
-  action: HilMutationAction,
+  action: RemoteIngressAuditAction,
   identity: CfAccessIdentity,
 ): void {
+  if (!policy.auditLog) return;
+  let suppressed = 0;
+  if (!identity.valid) {
+    const gate = policy.allowDeniedAudit(action);
+    if (!gate.record) return;
+    suppressed = gate.suppressed;
+  }
   const accessEmail = (identity.valid ? identity.email : undefined) ?? "unknown";
   try {
-    auditLog.record({
+    policy.auditLog.record({
       action,
       outcome: identity.valid ? "allowed" : "denied",
-      details: { remoteIngress: true, accessEmail, path },
+      details: {
+        remoteIngress: true,
+        accessEmail,
+        path,
+        ...(suppressed > 0 ? { suppressed } : {}),
+      },
     });
   } catch {
     return;
@@ -220,6 +258,7 @@ function proxyRequest(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   policy: IngressPolicy,
+  expiresAtMs?: number,
 ): void {
   if (res.destroyed) return;
   const upstream = http.request({
@@ -230,6 +269,15 @@ function proxyRequest(
     headers: buildUpstreamHeaders(req, policy),
     agent: false,
   });
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  if (expiresAtMs !== undefined) {
+    const ttlMs = Math.min(MAX_TIMER_MS, Math.max(0, expiresAtMs - Date.now()));
+    expiryTimer = setTimeout(() => {
+      upstream.destroy();
+      res.destroy();
+    }, ttlMs);
+    expiryTimer.unref();
+  }
   upstream.on("response", (incoming) => {
     res.writeHead(incoming.statusCode ?? 502, stripHopByHop(incoming.headers));
     res.flushHeaders();
@@ -241,7 +289,10 @@ function proxyRequest(
     if (res.headersSent) res.destroy();
     else refuse(res, 502, "Bad Gateway");
   });
-  res.on("close", () => upstream.destroy());
+  res.on("close", () => {
+    if (expiryTimer !== undefined) clearTimeout(expiryTimer);
+    upstream.destroy();
+  });
   req.pipe(upstream);
 }
 
@@ -254,14 +305,17 @@ async function handleRequest(
   const path = canonicalPath(req.url ?? "");
   if (path === null) return refuse(res, 403, "Forbidden");
   const action = method === "POST" ? HIL_MUTATION_ACTIONS.get(path) : undefined;
-  if (action && policy.auditLog) {
+  if (action && policy.allowHil) {
     const identity = await authorizeMutation(req, policy);
-    recordMutation(policy.auditLog, path, action, identity);
+    recordDecision(policy, path, action, identity);
     if (identity.valid) return proxyRequest(req, res, policy);
   } else if (isReadRoute(method, path) && isExpectedHost(req, policy)) {
-    if (!policy.requireJwtForReads || (await verifyAssertion(req, policy)).valid) {
-      return proxyRequest(req, res, policy);
+    if (!policy.requireJwtForReads) return proxyRequest(req, res, policy);
+    const identity = await verifyAssertion(req, policy);
+    if (identity.valid) {
+      return proxyRequest(req, res, policy, (identity.exp + CF_ACCESS_CLOCK_SKEW_SECONDS) * 1000);
     }
+    recordDecision(policy, path, "remote-ingress.read", identity);
   }
   refuse(res, 403, "Forbidden");
 }

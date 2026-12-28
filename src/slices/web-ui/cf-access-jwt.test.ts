@@ -104,10 +104,15 @@ test("refuses a team value that could redirect the JWKS fetch", () => {
   }
 });
 
-test("returns the email claim only from a verified token", async () => {
+test("returns the email and exp claims only from a verified token", async () => {
   const { identify } = verifier();
   const email = "op@example.org";
-  assert.deepEqual(await identify(mint({ email })), { valid: true, email });
-  assert.deepEqual(await identify(mint({ email: 7 })), { valid: true, email: undefined });
-  assert.deepEqual(await identify(mint({ email }, {}, other.privateKey)), { valid: false });
+  const exp = 2_000_000_000;
+  assert.deepEqual(await identify(mint({ email, exp })), { valid: true, email, exp });
+  assert.deepEqual(await identify(mint({ email: 7, exp })), {
+    valid: true,
+    email: undefined,
+    exp,
+  });
+  assert.deepEqual(await identify(mint({ email, exp }, {}, other.privateKey)), { valid: false });
 });

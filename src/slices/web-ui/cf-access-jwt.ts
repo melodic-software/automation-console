@@ -2,7 +2,7 @@ import { createPublicKey, type KeyObject, verify } from "node:crypto";
 
 import { isPlainObject, tryParseJson } from "../../shared/guards.ts";
 
-const CLOCK_SKEW_SECONDS = 30;
+export const CF_ACCESS_CLOCK_SKEW_SECONDS = 30;
 const JWKS_CACHE_TTL_MS = 60 * 60 * 1000;
 const JWKS_MIN_REFETCH_MS = 60 * 1000;
 const JWKS_FETCH_TIMEOUT_MS = 5000;
@@ -20,9 +20,14 @@ export interface CfAccessVerifierOptions {
 
 export type CfAccessVerifier = (token: string) => Promise<boolean>;
 
-/** `email` is the claim from a signature-verified token, never from an unverified one. */
+/** `email` and `exp` are claims from a signature-verified token, never from an unverified one. */
 export type CfAccessIdentity =
-  { readonly valid: true; readonly email: string | undefined } | { readonly valid: false };
+  | {
+      readonly valid: true;
+      readonly email: string | undefined;
+      readonly exp: number;
+    }
+  | { readonly valid: false };
 
 export type CfAccessIdentityVerifier = (token: string) => Promise<CfAccessIdentity>;
 
@@ -88,9 +93,9 @@ function createKeyLookup(url: string, options: CfAccessVerifierOptions) {
 
 function hasValidTimes(claims: Record<string, unknown>, nowSeconds: number): boolean {
   const { exp, nbf } = claims;
-  if (typeof exp !== "number" || nowSeconds >= exp + CLOCK_SKEW_SECONDS) return false;
+  if (typeof exp !== "number" || nowSeconds >= exp + CF_ACCESS_CLOCK_SKEW_SECONDS) return false;
   if (nbf === undefined) return true;
-  return typeof nbf === "number" && nowSeconds >= nbf - CLOCK_SKEW_SECONDS;
+  return typeof nbf === "number" && nowSeconds >= nbf - CF_ACCESS_CLOCK_SKEW_SECONDS;
 }
 
 function hasAllowedEmail(email: unknown, allowed: ReadonlySet<string>): boolean {
@@ -130,8 +135,12 @@ export function createCfAccessIdentityVerifier(
   };
 
   const identityFrom = (claims: Record<string, unknown>): CfAccessIdentity => {
-    if (!hasValidClaims(claims)) return REJECTED;
-    return { valid: true, email: typeof claims.email === "string" ? claims.email : undefined };
+    if (!hasValidClaims(claims) || typeof claims.exp !== "number") return REJECTED;
+    return {
+      valid: true,
+      email: typeof claims.email === "string" ? claims.email : undefined,
+      exp: claims.exp,
+    };
   };
 
   return async (token) => {

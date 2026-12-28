@@ -7,6 +7,7 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { createAuditLogger } from "./audit-log.ts";
+import { CF_ACCESS_CLOCK_SKEW_SECONDS } from "./cf-access-jwt.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import { type RemoteIngressOptions, startRemoteIngressAdapter } from "./remote-ingress-adapter.ts";
 
@@ -320,8 +321,7 @@ test("remote HIL decisions are audited with the verified email and never the tok
       outcome,
       details: { remoteIngress: true, accessEmail, path: route },
     });
-    const denied = entry("denied", "unknown");
-    return [entry("allowed", "op@example.org"), denied, denied, denied];
+    return [entry("allowed", "op@example.org"), entry("denied", "unknown")];
   });
   assert.deepEqual(
     auditLog.readRecent().map(({ action, outcome, details }) => ({ action, outcome, details })),
@@ -361,7 +361,49 @@ test("reads need a valid assertion when requireJwtForReads is on", async (t) => 
     assert.equal((await send(ingress.port, "POST", route, hilHeaders(), "{}")).status, 403);
   }
   assert.equal(upstream.seen.length, 1);
-  assert.deepEqual(auditLog.readRecent(), []);
+  assert.deepEqual(
+    auditLog.readRecent().map(({ action, outcome, details }) => ({ action, outcome, details })),
+    [
+      {
+        action: "remote-ingress.read",
+        outcome: "denied",
+        details: { remoteIngress: true, accessEmail: "unknown", path: "/" },
+      },
+    ],
+  );
+});
+
+test("open SSE stream closes when its verified JWT expires under requireJwtForReads", async (t) => {
+  const { ingress } = await setup(t, {
+    ...PHASE_10B,
+    allowHilMutations: false,
+    allowedOrigin: undefined,
+    requireJwtForReads: true,
+  });
+  const shortExp = Math.floor(Date.now() / 1000) - CF_ACCESS_CLOCK_SKEW_SECONDS + 1;
+  const closed = await new Promise<{ readonly first: string; readonly ended: boolean }>(
+    (resolve, reject) => {
+      let first = "";
+      const req = http.get(
+        `${ingress.url}/api/events`,
+        { headers: { "cf-access-jwt-assertion": mint({ exp: shortExp }) } },
+        (res) => {
+          res.once("data", (chunk: Buffer) => {
+            first = chunk.toString();
+          });
+          res.once("close", () => resolve({ first, ended: true }));
+        },
+      );
+      req.on("error", () => resolve({ first, ended: true }));
+      const guard = setTimeout(() => {
+        req.destroy();
+        reject(new Error("SSE stream did not close at JWT expiration"));
+      }, 3000);
+      guard.unref();
+    },
+  );
+  assert.equal(closed.first, "data: first\n\n");
+  assert.equal(closed.ended, true);
 });
 
 test("requireJwtForReads refuses to start without an Access team and AUD", async () => {
