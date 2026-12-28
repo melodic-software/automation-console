@@ -615,7 +615,9 @@ test("a self-reconnecting stream must signal ready again before forwarding event
 test("activating event source during pending first cycle runs exactly one cycle", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let now = Date.parse("2026-12-28T03:00:00Z");
-  let resolveFirst: (() => void) | null = null;
+  let resolveFirst: () => void = () => {
+    assert.fail("expected first cycle to start before resolving");
+  };
   let cycles = 0;
   const control = createCollectionControl({
     enabled: true,
@@ -640,7 +642,7 @@ test("activating event source during pending first cycle runs exactly one cycle"
   now += 500;
   control.setEventSourceActive(true);
   t.mock.timers.tick(100);
-  resolveFirst?.();
+  resolveFirst();
   await starting;
   await Promise.resolve();
   t.mock.timers.tick(1000);
