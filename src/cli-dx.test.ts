@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -258,34 +250,6 @@ test("--version loads neither a slice nor the subcommand modules", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
-for (const { fetched, runsFetch } of [
-  { fetched: "recorded", runsFetch: false },
-  { fetched: "older", runsFetch: true },
-]) {
-  test(`a start with files of the ${fetched} commit ${runsFetch ? "fetches" : "keeps"} them`, (t) => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "ac-start-"));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    const start = path.join("bin", "automation-console.mjs");
-    const write = (file: string, content: string) => {
-      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      writeFileSync(path.join(root, file), content);
-    };
-    const files = { "parser.ts": "digest" };
-    const homes = [{ to: "parts", commit: "recorded", paths: Object.keys(files) }];
-    write(start, readFileSync(path.join(PKG_ROOT, start), "utf8"));
-    write("shared-files.json", JSON.stringify({ homes }));
-    write("shared-files.mjs", 'import fs from "node:fs"; fs.writeFileSync("ran", "");');
-    write("src/cli-process.ts", "export const runConsoleCliProcess = () => {};");
-    write("parts/parser.ts", "");
-    write("parts/.fetched.json", JSON.stringify({ commit: fetched, files }));
-    const { status, stderr } = spawnSync(process.execPath, [path.join(root, start)], {
-      encoding: "utf8",
-    });
-    assert.equal(status, 0, stderr);
-    assert.equal(existsSync(path.join(root, "ran")), runsFetch);
-  });
-}
 
 test("DX-01: loadMonitorConfig and --stale-days fail fast on missing files, unknown keys, and invalid values", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-dx01-"));

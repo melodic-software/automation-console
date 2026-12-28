@@ -41,10 +41,8 @@ test("the CLI fetches missing files from its own root once before loading the co
     import { cpSync } from "node:fs";
     import { join } from "node:path";
     import manifest from "./shared-files.json" with { type: "json" };
-    for (const { to, paths } of manifest.homes) {
-      for (const file of paths) {
-        cpSync(join(process.env.SOURCE, to, file), join(to, file), { recursive: true });
-      }
+    for (const { to } of manifest.homes) {
+      cpSync(join(process.env.SOURCE, to), to, { recursive: true });
     }
     console.log("fetch output");
   `,
@@ -80,14 +78,26 @@ test("a failed first fetch exits with one repair command before importing src", 
   assert.equal(result.stderr, FAILURE);
 });
 
-test("a missing module inside an existing shared directory also triggers the fetch", (t) => {
-  const { checkout, fetcher, run } = standaloneConsole(t);
-  for (const { to } of manifest.homes) {
-    cpSync(path.join(ROOT, to), path.join(checkout, to), { recursive: true });
-  }
-  rmSync(path.join(checkout, pkg.imports["#automation-config/configuration"]));
-  writeFileSync(fetcher, FAIL_FETCH);
-  const result = run(VERSION);
-  assert.equal(result.status, 1);
-  assert.equal(result.stderr, FAILURE);
-});
+const STALE_COPIES: Record<string, (checkout: string) => void> = {
+  "a missing module inside an existing shared directory": (checkout) => {
+    rmSync(path.join(checkout, pkg.imports["#automation-config/configuration"]));
+  },
+  "a newly recorded commit": (checkout) => {
+    const homes = manifest.homes.map((home) => ({ ...home, commit: "newer" }));
+    writeFileSync(path.join(checkout, "shared-files.json"), JSON.stringify({ ...manifest, homes }));
+  },
+};
+
+for (const [cause, makeStale] of Object.entries(STALE_COPIES)) {
+  test(`${cause} triggers the fetch`, (t) => {
+    const { checkout, fetcher, run } = standaloneConsole(t);
+    for (const { to } of manifest.homes) {
+      cpSync(path.join(ROOT, to), path.join(checkout, to), { recursive: true });
+    }
+    makeStale(checkout);
+    writeFileSync(fetcher, FAIL_FETCH);
+    const result = run(VERSION);
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, FAILURE);
+  });
+}
