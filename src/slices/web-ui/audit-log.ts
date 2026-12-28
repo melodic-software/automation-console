@@ -32,7 +32,8 @@ export type AuditActionKind =
   | "hil.create-issue"
   | "hil.cancel-run"
   | "hil.delete-run"
-  | "hil.delete-artifact";
+  | "hil.delete-artifact"
+  | "remote-ingress.read";
 
 interface AuditRecordInput {
   readonly action: AuditActionKind;

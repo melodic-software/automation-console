@@ -12,6 +12,7 @@ export const REMOTE_INGRESS_PARSE_OPTIONS = {
   "remote-ingress-access-aud": { type: "string" },
   "remote-ingress-allow-hil": { type: "boolean", default: false },
   "remote-ingress-allowed-email": { type: "string", multiple: true },
+  "remote-ingress-require-jwt-reads": { type: "boolean", default: false },
 } as const;
 
 export const REMOTE_INGRESS_OPTION_KEYS = Object.keys(REMOTE_INGRESS_PARSE_OPTIONS);
@@ -44,7 +45,11 @@ export const REMOTE_INGRESS_OPTION_DOCS = {
   "remote-ingress-allowed-email": {
     flag: "--remote-ingress-allowed-email",
     arg: "<email>",
-    summary: "Restrict remote HIL to these Access emails (repeatable)",
+    summary: "Restrict JWT-verified requests to these Access emails (repeatable)",
+  },
+  "remote-ingress-require-jwt-reads": {
+    flag: "--remote-ingress-require-jwt-reads",
+    summary: "Require a verified Access JWT on remote reads",
   },
 } as const;
 
@@ -54,6 +59,8 @@ export const REMOTE_INGRESS_ENV_HELP = `  ${ENV_PREFIX}PORT            Same as -
   ${ENV_PREFIX}ACCESS_AUD      Same as --remote-ingress-access-aud
   ${ENV_PREFIX}ALLOW_HIL       on or off: same as --remote-ingress-allow-hil
   ${ENV_PREFIX}ALLOWED_EMAILS  Comma/space-separated, same as --remote-ingress-allowed-email
+  ${ENV_PREFIX}REQUIRE_JWT_READS
+    on or off: same as --remote-ingress-require-jwt-reads
 `;
 
 interface RemoteIngressValues {
@@ -63,6 +70,7 @@ interface RemoteIngressValues {
   readonly "remote-ingress-access-aud"?: string | undefined;
   readonly "remote-ingress-allow-hil"?: boolean | undefined;
   readonly "remote-ingress-allowed-email"?: readonly string[] | undefined;
+  readonly "remote-ingress-require-jwt-reads"?: boolean | undefined;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -71,12 +79,12 @@ function pick(flag: string | undefined, env: Env, name: string): string | undefi
   return flag?.trim() || env[`${ENV_PREFIX}${name}`]?.trim() || undefined;
 }
 
-function resolveAllowHil(flag: boolean | undefined, env: Env): boolean {
+function resolveSwitch(flag: boolean | undefined, env: Env, name: string): boolean {
   if (flag) return true;
-  const raw = env[`${ENV_PREFIX}ALLOW_HIL`]?.trim().toLowerCase();
+  const raw = env[`${ENV_PREFIX}${name}`]?.trim().toLowerCase();
   if (!raw || ["off", "false", "0"].includes(raw)) return false;
   if (["on", "true", "1"].includes(raw)) return true;
-  throw new RangeError(`${ENV_PREFIX}ALLOW_HIL must be on or off (got "${raw}")`);
+  throw new RangeError(`${ENV_PREFIX}${name} must be on or off (got "${raw}")`);
 }
 
 /** Resolve remote ingress settings; `undefined` (no port) leaves the feature off. */
@@ -89,10 +97,20 @@ export function resolveRemoteIngressOptions(
     min: MIN_PORT,
     max: MAX_PORT,
   });
-  const allowHilMutations = resolveAllowHil(values["remote-ingress-allow-hil"], env);
+  const allowHilMutations = resolveSwitch(values["remote-ingress-allow-hil"], env, "ALLOW_HIL");
+  const requireJwtForReads = resolveSwitch(
+    values["remote-ingress-require-jwt-reads"],
+    env,
+    "REQUIRE_JWT_READS",
+  );
   if (port === undefined) {
-    if (!allowHilMutations) return undefined;
-    throw new RangeError("--remote-ingress-allow-hil requires --remote-ingress-port");
+    if (allowHilMutations) {
+      throw new RangeError("--remote-ingress-allow-hil requires --remote-ingress-port");
+    }
+    if (requireJwtForReads) {
+      throw new RangeError("--remote-ingress-require-jwt-reads requires --remote-ingress-port");
+    }
+    return undefined;
   }
   const flagEmails = values["remote-ingress-allowed-email"];
   const emails = flagEmails?.length
@@ -101,6 +119,7 @@ export function resolveRemoteIngressOptions(
   return {
     port,
     allowHilMutations,
+    requireJwtForReads,
     allowedOrigin: pick(values["remote-ingress-origin"], env, "ORIGIN"),
     accessTeamDomain: pick(values["remote-ingress-access-team"], env, "ACCESS_TEAM"),
     accessAud: pick(values["remote-ingress-access-aud"], env, "ACCESS_AUD"),

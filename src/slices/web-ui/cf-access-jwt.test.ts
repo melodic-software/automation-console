@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { test } from "node:test";
 
-import { type CfAccessVerifierOptions, createCfAccessVerifier } from "./cf-access-jwt.ts";
+import {
+  type CfAccessVerifierOptions,
+  createCfAccessIdentityVerifier,
+  createCfAccessVerifier,
+} from "./cf-access-jwt.ts";
 
 const NOW_MS = 1_800_000_000_000;
 const NOW_S = NOW_MS / 1000;
@@ -40,7 +44,14 @@ function verifier(options: Partial<CfAccessVerifierOptions> = {}) {
     fetchImpl,
     ...options,
   });
-  return { verify, calls };
+  const identify = createCfAccessIdentityVerifier({
+    team: "acme",
+    audience: AUD,
+    now: () => NOW_MS,
+    fetchImpl,
+    ...options,
+  });
+  return { verify, identify, calls };
 }
 
 test("accepts a valid token and caches the team JWKS", async () => {
@@ -91,4 +102,17 @@ test("refuses a team value that could redirect the JWKS fetch", () => {
   for (const team of ["", "evil.example/", "acme.cloudflareaccess.com"]) {
     assert.throws(() => createCfAccessVerifier({ team, audience: AUD }), RangeError);
   }
+});
+
+test("returns the email and exp claims only from a verified token", async () => {
+  const { identify } = verifier();
+  const email = "op@example.org";
+  const exp = 2_000_000_000;
+  assert.deepEqual(await identify(mint({ email, exp })), { valid: true, email, exp });
+  assert.deepEqual(await identify(mint({ email: 7, exp })), {
+    valid: true,
+    email: undefined,
+    exp,
+  });
+  assert.deepEqual(await identify(mint({ email, exp }, {}, other.privateKey)), { valid: false });
 });

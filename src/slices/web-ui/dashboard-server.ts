@@ -4,7 +4,7 @@ import process from "node:process";
 import type { AutomationDashboardOptions } from "../../shared/types.ts";
 import type { IncomingDaemonEvent, RunArtifactsFetcher } from "../daemon/index.ts";
 import { buildMonitorStylesheet, buildStandaloneReportStylesheet } from "../dashboard/index.ts";
-import { type AuditLoggerOptions, createAuditLogger } from "./audit-log.ts";
+import { type AuditLogger, type AuditLoggerOptions, createAuditLogger } from "./audit-log.ts";
 import { createBuildProvenanceReader } from "./build-info.ts";
 import { createClientAssetRouter } from "./client-assets.ts";
 import {
@@ -83,6 +83,7 @@ export interface DashboardServerHandle {
   readonly host: string;
   readonly port: number;
   readonly csrfToken: string;
+  readonly auditLog: AuditLogger;
   readonly publishEvent: SseEventHub["publishEvent"];
   readonly notifySnapshotUpdated: () => void;
   readonly close: () => Promise<void>;
@@ -273,6 +274,7 @@ export function startDashboardServer(
         host: addr.address,
         port: addr.port,
         csrfToken: rt.csrfToken,
+        auditLog: rt.auditLog,
         publishEvent: rt.sseHub.publishEvent,
         notifySnapshotUpdated: pollSnapshotUpdate,
         close: () =>

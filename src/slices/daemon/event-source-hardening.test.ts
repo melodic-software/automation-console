@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import test, { type TestContext } from "node:test";
 
 import { attachDaemonEventSource } from "./daemon-event-source.ts";
+import { BRIDGE_WATCHDOG_MS, createReconnectBackoff } from "./event-reconnect.ts";
 import { parseIncomingEventLine, parseStreamFrame } from "./event-source-port.ts";
 import {
   createNdjsonCommandEventSource,
@@ -123,4 +124,22 @@ test("webhook-shaped repository.full_name resolves at top level and under data",
     assert.equal(parseIncomingEventLine(bad)?.repository, undefined);
     assert.equal(parseStreamFrame(bad), null);
   }
+});
+
+test("reconnect backoff caps at 300s and resets after a stable connection", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  t.mock.method(Math, "random", () => 1);
+  const backoff = createReconnectBackoff();
+  const delays = Array.from({ length: 11 }, () => backoff.nextDelay());
+  assert.deepEqual(
+    delays,
+    [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300].map((seconds) => seconds * 1_000),
+  );
+  backoff.connected();
+  t.mock.timers.tick(59_999);
+  assert.equal(backoff.nextDelay(), 300_000);
+  backoff.connected();
+  t.mock.timers.tick(60_000);
+  assert.equal(backoff.nextDelay(), 1_000);
+  assert.equal(BRIDGE_WATCHDOG_MS, 330_000);
 });

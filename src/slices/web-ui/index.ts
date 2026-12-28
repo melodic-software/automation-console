@@ -1,6 +1,9 @@
 export {
+  type CfAccessIdentity,
+  type CfAccessIdentityVerifier,
   type CfAccessVerifier,
   type CfAccessVerifierOptions,
+  createCfAccessIdentityVerifier,
   createCfAccessVerifier,
 } from "./cf-access-jwt.ts";
 export {
