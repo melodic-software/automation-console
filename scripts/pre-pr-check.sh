@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+node shared-files.mjs
 
 MAIN_ROOT="$ROOT"
 if common_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" &&

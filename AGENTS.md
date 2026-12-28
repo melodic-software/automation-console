@@ -8,14 +8,6 @@
 - API payloads and UI panels never show `NaN` or `undefined`.
 - Every JSON route scrubs tokens and secrets before output.
 
-## Vendored contracts
+## Shared files
 
-Do not edit these here. `ci-workflows` owns `schemas/v1/*.schema.json` (except `ratchet-overrides.schema.json`) and `schemas/automation-config-resolver/`. `standards` owns `schemas/github-actions-conventions/vocabulary.json` and `schemas/v1/ratchet-overrides.schema.json`, delivered by `standards-sync`. To refresh the `ci-workflows` files from a checkout of its `main`:
-
-```bash
-node /path/to/ci-workflows/packages/automation-core/scripts/build-consumer-bundle.mjs \
-  --sync --source /path/to/ci-workflows \
-  --resolver-dir schemas/automation-config-resolver \
-  --schemas-dir schemas/v1 --layout shared --manifest \
-  --slice retry-policy --slice pr-snapshot --slice telemetry-primitives
-```
+[`shared-files.json`](shared-files.json) pins the settings parser and schemas from `ci-workflows`, and the workflow vocabulary and the ratchet schema from `standards`. Don't edit fetched files here. After changing a pin, run `node shared-files.mjs` from the repository root.

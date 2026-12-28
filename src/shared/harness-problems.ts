@@ -2,7 +2,6 @@ import type { DiscloseLimitsConfig } from "./contracts/telemetry-types.ts";
 import { compactObject, optionalCount, tryParseJson } from "./guards.ts";
 import {
   formatStructuredHarnessProblem,
-  HARNESS_PROBLEM_CATEGORIES,
   HARNESS_PROBLEM_CATEGORY_SET,
   MAX_HARNESS_PROBLEMS,
   normalizeHarnessProblemList,
@@ -15,7 +14,6 @@ import { asObj } from "./telemetry-usage.ts";
 
 export {
   formatStructuredHarnessProblem,
-  HARNESS_PROBLEM_CATEGORIES,
   normalizeHarnessProblemList,
   normalizeStructuredHarnessProblem,
   normalizeStructuredHarnessProblemList,

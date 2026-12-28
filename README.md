@@ -9,7 +9,7 @@ Local-first real-time automation console and human-in-the-loop dashboard for Git
 
 ## Quick Start
 
-Needs Node.js `>=24`. The demo uses bundled fixtures, with no token or network:
+Needs Node.js `>=24` and Git. Run `npm run setup` after cloning, and before going offline. The CLI can also fetch missing [shared files](https://github.com/melodic-software/standards/blob/main/components/shared-files/README.md) on first use. The demo then uses bundled fixtures, with no token or network:
 
 ```bash
 npm run dev
@@ -47,7 +47,6 @@ With HIL writes allowed (`--hil-repo` or `--hil-org`), open a `needs-human` PR u
 ## Development Checks
 
 ```bash
-npm ci --ignore-scripts
 npm run check
 npm run check:diff
 npm run test:arch

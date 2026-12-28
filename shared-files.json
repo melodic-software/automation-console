@@ -1,0 +1,47 @@
+{
+  "tool": {
+    "repository": "https://github.com/melodic-software/standards",
+    "commit": "b80fb5da303b26b85c489d74dae6c8c274062163",
+    "path": "components/shared-files/fetch-shared-files.mjs"
+  },
+  "homes": [
+    {
+      "repository": "https://github.com/melodic-software/ci-workflows",
+      "commit": "c3853f46755ade877c901c9cffb7b00c8e0529cb",
+      "to": ".shared-files/ci-workflows",
+      "paths": [
+        "packages/automation-core/package.json",
+        "packages/automation-core/src/shared/code-hosting/pr-snapshot-parser.ts",
+        "packages/automation-core/src/shared/configuration",
+        "packages/automation-core/src/shared/kernel",
+        "packages/automation-core/src/shared/runtime/retry-policy.ts",
+        "packages/automation-core/src/shared/telemetry/otlp-primitives.ts",
+        "packages/automation-core/src/shared/telemetry/sha256-pure.ts",
+        "packages/automation-core/src/shared/telemetry/trace-context.ts",
+        "schemas/v1/ad-hoc-capability.schema.json",
+        "schemas/v1/agent-execution-result.schema.json",
+        "schemas/v1/automation.schema.json",
+        "schemas/v1/canonical-transcript.schema.json",
+        "schemas/v1/conventions.schema.json",
+        "schemas/v1/gardening.schema.json",
+        "schemas/v1/lifecycle-event.schema.json",
+        "schemas/v1/mutation-testing.schema.json",
+        "schemas/v1/otel-span.schema.json",
+        "schemas/v1/policy-cascade.schema.json",
+        "schemas/v1/prompt-manifest.schema.json",
+        "schemas/v1/setup.schema.json",
+        "schemas/v1/telemetry-summary.schema.json"
+      ]
+    },
+    {
+      "repository": "https://github.com/melodic-software/standards",
+      "commit": "b80fb5da303b26b85c489d74dae6c8c274062163",
+      "to": ".shared-files/standards",
+      "paths": [
+        "components/github-actions-conventions/vocabulary.json",
+        "components/policy-ratchets/ratchet-overrides.schema.json",
+        "components/vendor-module-purity/vendor-module-purity.mjs"
+      ]
+    }
+  ]
+}

@@ -3,14 +3,12 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/maintenance-check-upstream-drift.yml': []
     '.github/workflows/maintenance-scan-codeql.yml': []
     '.github/workflows/on-ad-hoc-agent.yml': []
     '.github/workflows/on-command-label.yml': []
     '.github/workflows/on-gardening-schedule.yml': []
     '.github/workflows/on-issue-triage.yml': []
     '.github/workflows/on-preview-deploy.yml': []
-    '.github/workflows/on-pull-request-merge.yml': []
     '.github/workflows/on-pull-request-review.yml': []
     '.github/workflows/on-pull-request-unblock.yml': []
     '.github/workflows/on-red-main-recovery.yml': []
@@ -42,7 +40,7 @@ dependencies:
         repo_id: 189476904
     'melodic-software/ci-workflows@main':
         ref: 'main'
-        commit: 'sha1-b46bab779d9c729ef27bdb923596891576d3d301'
+        commit: 'sha1-c3853f46755ade877c901c9cffb7b00c8e0529cb'
         owner_id: 58273638
         repo_id: 1277198087
         uses:

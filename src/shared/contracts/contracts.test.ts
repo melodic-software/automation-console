@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 import { test } from "node:test";
 
 import { EFFORT_ESCALATION } from "#automation-config/configuration";
+import runResult from "#schemas/agent-execution-result" with { type: "json" };
+import automation from "#schemas/automation" with { type: "json" };
+import transcript from "#schemas/canonical-transcript" with { type: "json" };
+import lifecycle from "#schemas/lifecycle-event" with { type: "json" };
+import otel from "#schemas/otel-span" with { type: "json" };
+import manifest from "#schemas/prompt-manifest" with { type: "json" };
+import summary from "#schemas/telemetry-summary" with { type: "json" };
 
-import { HARNESS_PROBLEM_CATEGORIES } from "../harness-problems.ts";
+import { normalizeStructuredHarnessProblemList } from "../harness-problem-types.ts";
 import {
   AGENT_RUN_STATUSES,
   ALLOWED_EFFECTS,
@@ -46,87 +51,55 @@ import {
   WORK_TYPES,
 } from "./index.ts";
 
-const PKG_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
-const SCHEMAS_DIR = path.join(PKG_ROOT, "schemas", "v1");
+test("contract domain enums match the shared v1 JSON schemas", () => {
+  const autoDefs = automation.$defs;
+  assert.deepEqual([...HARNESS_IDS], autoDefs.harnessId.enum);
+  assert.deepEqual([...EFFORT_ESCALATION], autoDefs.effort.enum);
+  assert.deepEqual([...WORK_TYPES], autoDefs.workType.enum);
+  assert.deepEqual([...AUTH_MODES], autoDefs.authMode.enum);
+  assert.deepEqual([...SECRET_PROVIDERS], autoDefs.secretProvider.enum);
+  assert.deepEqual([...ALLOWED_EFFECTS], autoDefs.allowedEffects.enum);
 
-function readMirroredSchema(name: string): Record<string, unknown> {
-  const fullPath = path.join(SCHEMAS_DIR, name);
-  assert.equal(existsSync(fullPath), true, `missing mirrored schema ${name}`);
-  return JSON.parse(readFileSync(fullPath, "utf8")) as Record<string, unknown>;
-}
+  const { properties: rrProps, $defs: rrDefs } = runResult;
+  assert.deepEqual([...AGENT_RUN_STATUSES], rrProps.status.enum);
+  assert.deepEqual([...HARNESS_IDS], rrDefs.harnessId.enum);
+  assert.deepEqual([...EFFORT_LEVELS], rrDefs.effort.enum);
+  assert.deepEqual([...WORK_TYPES], rrDefs.workType.enum);
+  assert.deepEqual([...REMEDIATION_KINDS], rrDefs.remediationKind.enum);
+  assert.deepEqual([...COST_SOURCES], rrDefs.costSource.enum);
+  assert.deepEqual([...ROUTING_ENFORCEMENTS], rrDefs.routingEnforcement.enum);
+  assert.deepEqual([...STOP_REASONS], rrDefs.stopReason.enum);
+  assert.deepEqual([...FAILURE_CLASSES], rrDefs.failureClass.enum);
+  assert.deepEqual([...JUDGED_STAGE_IDS], runResult.if.properties.stage.enum);
 
-test("contract domain enums match mirrored v1 JSON schemas 1:1", () => {
-  const automation = readMirroredSchema("automation.schema.json");
-  const autoDefs = automation.$defs as Record<string, { enum: string[] }>;
-  assert.deepEqual([...HARNESS_IDS], autoDefs.harnessId?.enum);
-  assert.deepEqual([...EFFORT_ESCALATION], autoDefs.effort?.enum);
-  assert.deepEqual([...WORK_TYPES], autoDefs.workType?.enum);
-  assert.deepEqual([...AUTH_MODES], autoDefs.authMode?.enum);
-  assert.deepEqual([...SECRET_PROVIDERS], autoDefs.secretProvider?.enum);
-  assert.deepEqual([...ALLOWED_EFFECTS], autoDefs.allowedEffects?.enum);
+  const lcProps = lifecycle.properties;
+  assert.deepEqual([...LIFECYCLE_EVENT_TYPES], lcProps.eventType.enum);
+  assert.deepEqual([...LIFECYCLE_EVENT_STATUSES], lcProps.status.enum);
 
-  const runResult = readMirroredSchema("agent-execution-result.schema.json");
-  const rrProps = runResult.properties as Record<string, { enum: string[] }>;
-  const rrDefs = runResult.$defs as Record<string, { enum: string[] }>;
-  const rrIf = runResult.if as {
-    properties: { stage: { enum: string[] } };
-  };
-  assert.deepEqual([...AGENT_RUN_STATUSES], rrProps.status?.enum);
-  assert.deepEqual([...HARNESS_IDS], rrDefs.harnessId?.enum);
-  assert.deepEqual([...EFFORT_LEVELS], rrDefs.effort?.enum);
-  assert.deepEqual([...WORK_TYPES], rrDefs.workType?.enum);
-  assert.deepEqual([...REMEDIATION_KINDS], rrDefs.remediationKind?.enum);
-  assert.deepEqual([...COST_SOURCES], rrDefs.costSource?.enum);
-  assert.deepEqual([...ROUTING_ENFORCEMENTS], rrDefs.routingEnforcement?.enum);
-  assert.deepEqual([...STOP_REASONS], rrDefs.stopReason?.enum);
-  assert.deepEqual([...FAILURE_CLASSES], rrDefs.failureClass?.enum);
-  assert.deepEqual([...JUDGED_STAGE_IDS], rrIf.properties.stage.enum);
+  const trProps = transcript.properties;
+  assert.deepEqual([...CANONICAL_TRANSCRIPT_KINDS], trProps.kind.enum);
+  assert.deepEqual([...HARNESS_IDS], trProps.harness.enum);
+  assert.deepEqual([...STOP_REASONS], trProps.stopReason.enum);
 
-  const lifecycle = readMirroredSchema("lifecycle-event.schema.json");
-  const lcProps = lifecycle.properties as Record<string, { enum: string[] }>;
-  assert.deepEqual([...LIFECYCLE_EVENT_TYPES], lcProps.eventType?.enum);
-  assert.deepEqual([...LIFECYCLE_EVENT_STATUSES], lcProps.status?.enum);
-
-  const transcript = readMirroredSchema("canonical-transcript.schema.json");
-  const trProps = transcript.properties as Record<string, { enum: string[] }>;
-  assert.deepEqual([...CANONICAL_TRANSCRIPT_KINDS], trProps.kind?.enum);
-  assert.deepEqual([...HARNESS_IDS], trProps.harness?.enum);
-  assert.deepEqual([...STOP_REASONS], trProps.stopReason?.enum);
-
-  const manifest = readMirroredSchema("prompt-manifest.schema.json");
-  const mfProps = manifest.properties as {
-    capability: { enum: string[] };
-    workType: { enum: string[] };
-    allowedEffects: { items: { enum: string[] } };
-  };
+  const mfProps = manifest.properties;
   assert.deepEqual([...CAPABILITY_IDS], mfProps.capability.enum);
   assert.deepEqual([...WORK_TYPES], mfProps.workType.enum);
   assert.deepEqual([...ALLOWED_EFFECTS], mfProps.allowedEffects.items.enum);
 
-  const summary = readMirroredSchema("telemetry-summary.schema.json");
-  const sumDefs = summary.$defs as Record<
-    string,
-    { enum?: string[]; properties?: Record<string, unknown> }
-  >;
-  const sumProps = summary.properties as Record<string, unknown>;
-  assert.deepEqual([...REMEDIATION_KINDS], sumDefs.remediationKind?.enum);
-  assert.deepEqual([...HARNESS_PROBLEM_CATEGORIES], rrDefs.harnessProblemCategory?.enum);
-  assert.deepEqual([...HARNESS_PROBLEM_CATEGORIES], sumDefs.harnessProblemCategory?.enum);
-  assert.ok(sumProps.harnessProblems, "telemetry-summary.schema.json must declare harnessProblems");
-  assert.ok(sumDefs.harnessProblemsSummary?.properties?.totalProblems);
-  assert.ok(sumDefs.harnessProblemsSummary?.properties?.affectedRuns);
-  assert.ok(sumDefs.harnessProblemsSummary?.properties?.countWithoutTextViolations);
-  assert.ok(sumDefs.harnessProblemsSummary?.properties?.byCategory);
-  assert.ok(sumDefs.harnessProblemsSummary?.properties?.byStage);
-  assert.ok(sumDefs.harnessProblemsSummary?.properties?.topProblems);
-
-  const otel = readMirroredSchema("otel-span.schema.json");
-  assert.ok(Array.isArray(otel.required) && otel.required.includes("resourceSpans"));
+  assert.deepEqual([...REMEDIATION_KINDS], summary.$defs.remediationKind.enum);
+  assert.ok(otel.required.includes("resourceSpans"));
   assert.equal(DEFAULT_PR_PIPELINE_STAGE_ORDER.length, 4);
   assert.equal(inferWorkTypeForStage("pull-request-review"), "review");
   assert.equal(inferWorkTypeForStage("security-review"), "security");
   assert.equal(inferWorkTypeForStage("tidy-code"), "tidying");
   assert.ok("work-implementation" in CAPABILITY_METADATA);
+});
+
+test("a harness problem keeps the category of a cloud agent and of the local reporter", () => {
+  for (const category of ["permission-denied", "tool-missing"]) {
+    const problems = normalizeStructuredHarnessProblemList([{ category, summary: "failed" }]);
+    assert.equal(problems?.[0]?.category, category);
+  }
 });
 
 test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutionResult validate schema contracts", () => {

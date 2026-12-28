@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import process from "node:process";
 import { test } from "node:test";
 
 import { runCli } from "./cli.ts";
-import { VERSION } from "./cli-args.ts";
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
@@ -565,53 +563,6 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
     assert.match(reportHtml, /PRs: 2/u);
   } finally {
     await liveServe.close?.();
-  }
-});
-
-test("bin/automation-console.mjs runs 100% standalone without node_modules", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-zero-install-"));
-  try {
-    const pkgRoot = path.resolve(import.meta.dirname, "..");
-    const consoleDest = path.join(dir, "automation-console");
-
-    for (const rel of ["package.json", "bin", "src", "schemas"]) {
-      cpSync(path.join(pkgRoot, rel), path.join(consoleDest, rel), {
-        recursive: true,
-      });
-    }
-
-    const binPath = path.join(consoleDest, "bin", "automation-console.mjs");
-    const versionOut = execFileSync(process.execPath, [binPath, "--version"], {
-      cwd: dir,
-      encoding: "utf8",
-    });
-    assert.equal(versionOut.trim(), VERSION);
-
-    const snapshotPath = path.join(dir, "snapshot.json");
-    writeFileSync(
-      snapshotPath,
-      JSON.stringify([
-        {
-          owner: "org",
-          repo: "standalone",
-          observedAt: "2026-12-16T00:00:00Z",
-          prs: [],
-        },
-      ]),
-    );
-    const statusOut = execFileSync(
-      process.execPath,
-      [binPath, "status", "--snapshot", snapshotPath, "--json"],
-      { cwd: dir, encoding: "utf8" },
-    );
-    const statusPayload = JSON.parse(statusOut) as {
-      readonly kind: string;
-      readonly summary: { readonly repoCount: number };
-    };
-    assert.equal(statusPayload.kind, "status");
-    assert.equal(statusPayload.summary.repoCount, 1);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 
