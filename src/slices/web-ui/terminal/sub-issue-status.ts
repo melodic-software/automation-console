@@ -32,7 +32,11 @@ export function hasActiveRun(runs: readonly ActiveRun[], issue: IssueRef): boole
     `(?:^|[/_-])issues?[/_-]?${issue.number}(?!\\d)|(?:^|/)${issue.number}-[a-z]`,
     "iu",
   );
-  const mention = new RegExp(`(?<![\\w./-])#${issue.number}(?!\\d)`, "u");
+  const escapedRepo = issue.repository.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const mention = new RegExp(
+    `(?:(?<![\\w./-])|(?<![\\w./-])${escapedRepo})#${issue.number}(?!\\d)`,
+    "iu",
+  );
   const repository = issue.repository.toLowerCase();
   return runs.some(
     (run) =>

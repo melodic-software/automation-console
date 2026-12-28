@@ -63,15 +63,16 @@ test("session-owned label and active runs mark a child In Flight", async () => {
     { status: "in_progress", head_branch: "automation/issue-3-fix", display_title: "Fix" },
     { status: "queued", head_branch: "main", display_title: "Implement #4" },
     { status: "queued", head_branch: "12-slug", display_title: "Other acme/api#5" },
+    { status: "queued", head_branch: "main", display_title: "Implement acme/web#7" },
     { status: "completed", head_branch: "issue-6", display_title: "#6" },
   ];
   const owned = { labels: { nodes: [{ name: "Session-Owned" }] } };
   assert.deepEqual(
     await statuses(
-      [child(2, owned), child(3), child(4), child(5), child(6), child(12), child(1)],
+      [child(2, owned), child(3), child(4), child(5), child(6), child(7), child(12), child(1)],
       runs,
     ),
-    ["In Flight", "In Flight", "In Flight", "Ready", "Ready", "In Flight", "Ready"],
+    ["In Flight", "In Flight", "In Flight", "Ready", "Ready", "In Flight", "In Flight", "Ready"],
   );
 });
 
