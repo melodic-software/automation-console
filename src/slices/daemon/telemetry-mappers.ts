@@ -6,6 +6,7 @@ import {
   extractWorkflowRunTiming,
   type JobLevelTimingSummary,
 } from "./artifact-timing.ts";
+import { isQueueRun } from "./ci-gate.ts";
 import {
   flushMergeQueueGroups,
   isMergeQueueGateWorkflow,
@@ -286,7 +287,7 @@ function recordMergeQueueEntry(
   },
   mqGroups: Map<string, MergeQueueRunEntry[]>,
 ): void {
-  if (run.event !== "merge_group" || !isMergeQueueGateWorkflow(entryMeta.stem)) return;
+  if (!isQueueRun(run) || !isMergeQueueGateWorkflow(entryMeta.stem)) return;
   const rawSha = typeof run.head_sha === "string" ? run.head_sha.trim() : "";
   const groupKey = `${rawSha || `run:${entryMeta.runId}`}:${entryMeta.attempt}`;
   const bucket = mqGroups.get(groupKey) ?? [];
