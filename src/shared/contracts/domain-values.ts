@@ -1,17 +1,8 @@
 export type {
-  AgentRunStatus,
   CapabilityId,
-  CostSource,
-  EffortLevel,
-  FailureClass,
   HarnessId,
   LifecycleEventStatus,
   LifecycleEventType,
-  ProviderId,
-  RemediationKind,
-  RoutingEnforcement,
-  StopReason,
-  WorkType,
 } from "#automation-config/kernel";
 export {
   AGENT_RUN_STATUSES,
