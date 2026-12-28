@@ -263,70 +263,30 @@ test("stage polling follows every enabled stage, not only the stages a repositor
   }
 });
 
-test("summarizeAutomationConfig excludes non-review pipeline stages like diff-partitioning from configuredReviewers", () => {
-  const res = summarizeAutomationConfig(
+test("summarizeAutomationConfig lists only review stages as configuredReviewers", () => {
+  const stageOrder = [
+    "work-triage",
+    "work-implementation",
+    "diff-partitioning",
+    "code-review",
+    "security-review",
+    "merge-risk",
+  ];
+  const { summary } = summarizeAutomationConfig(
     "acme/service",
     JSON.stringify({
       schemaVersion: 1,
-      pipeline: {
-        stageOrder: ["diff-partitioning", "code-review", "security-review", "merge-risk"],
-      },
-      stages: {
-        "diff-partitioning": { enabled: true },
-        "code-review": { enabled: true },
-        "security-review": { enabled: true },
-        "merge-risk": { enabled: true },
-      },
-      execution: {
-        defaultHarness: "claude-code",
-      },
+      pipeline: { stageOrder },
+      stages: Object.fromEntries(stageOrder.map((stage) => [stage, { enabled: true }])),
+      execution: { defaultHarness: "claude-code" },
     }),
   );
-  assert.equal(res.summary.configValid, true);
-  assert.equal(
-    res.summary.configuredReviewers.some((r) => r.startsWith("diff-partitioning:")),
-    false,
-    "diff-partitioning must not be treated as a reviewer",
+  assert.equal(summary.configValid, true);
+  const reviewers = new Set(summary.configuredReviewers.map((entry) => entry.split(":")[0]));
+  assert.deepEqual(
+    stageOrder.filter((stage) => reviewers.has(stage)),
+    ["code-review", "security-review", "merge-risk"],
   );
-  assert.equal(
-    res.summary.configuredReviewers.some((r) => r.startsWith("code-review:")),
-    true,
-  );
-  assert.equal(
-    res.summary.configuredReviewers.some((r) => r.startsWith("security-review:")),
-    true,
-  );
-  assert.equal(
-    res.summary.configuredReviewers.some((r) => r.startsWith("merge-risk:")),
-    true,
-  );
-});
-
-test("summarizeAutomationConfig filters work-triage and non-review pipeline stages out of configuredReviewers", () => {
-  const res = summarizeAutomationConfig(
-    "acme/service",
-    JSON.stringify({
-      schemaVersion: 1,
-      pipeline: {
-        stageOrder: ["work-triage", "work-implementation", "code-review", "security-review"],
-      },
-      stages: {
-        "work-triage": { enabled: true },
-        "work-implementation": { enabled: true },
-        "code-review": { enabled: true },
-        "security-review": { enabled: true },
-      },
-      execution: {
-        defaultHarness: "claude-code",
-      },
-    }),
-  );
-  assert.equal(res.summary.configValid, true);
-  const reviewerNames = res.summary.configuredReviewers.map((r) => r.split(":")[0]);
-  assert.equal(reviewerNames.includes("work-triage"), false);
-  assert.equal(reviewerNames.includes("work-implementation"), false);
-  assert.equal(reviewerNames.includes("code-review"), true);
-  assert.equal(reviewerNames.includes("security-review"), true);
 });
 
 test("summarizeAutomationConfig keeps what a repository declares apart from inherited defaults", () => {

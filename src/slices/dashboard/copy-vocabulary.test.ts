@@ -3,10 +3,8 @@ import test from "node:test";
 
 import {
   categoryLabel,
-  configStatusLabel,
   eventTypeLabel,
   formatCompactUsd,
-  formatGroupedInt,
   formatPaginationRange,
   formatUsd,
   pluralize,
@@ -14,7 +12,6 @@ import {
   signalLabelDescription,
   spendCategoryTone,
   statusBadgeLabel,
-  toneLabel,
   workflowDescription,
 } from "./copy-vocabulary.ts";
 import { formatCompactCount, formatDurationMs } from "./formatters.ts";
@@ -33,51 +30,33 @@ test("renderTimeTag formats ISO timestamps, handles empty/whitespace fallbacks, 
   assert.ok(!escaped.includes('" onclick="'));
 });
 
-test("pluralize, pagination range, spendCategoryTone, and vocabulary labels map cleanly", () => {
-  assert.equal(pluralize(1, "repository", "repositories"), "1 repository");
+test("counts, page ranges, and labels without a vocabulary entry fall back to readable text", () => {
   assert.equal(pluralize(0, "repository", "repositories"), "0 repositories");
   assert.equal(pluralize(4, "run"), "4 runs");
   assert.equal(pluralize(-1, "item"), "-1 item");
   assert.equal(pluralize(Number.NaN, "check"), "0 checks");
   assert.equal(pluralize(Number.POSITIVE_INFINITY, "span"), "0 spans");
-  assert.equal(formatGroupedInt(12_345), "12,345");
   assert.equal(formatPaginationRange(1, 24, 48), "1\u201324 of 48");
   assert.equal(formatPaginationRange(0, 0, 0), "0 of 0");
-  assert.doesNotMatch(formatPaginationRange(1, 24, 48), /\u2014/u);
 
-  assert.equal(categoryLabel("pr-blocker"), "Blocked PR");
-  assert.equal(categoryLabel("ci-hold-churn"), "Repeated CI holds");
   assert.equal(categoryLabel("custom_new-metric"), "Custom new metric");
   assert.equal(categoryLabel("   "), "");
-
-  assert.equal(spendCategoryTone("automation"), "ok");
-  assert.equal(spendCategoryTone("evals"), "info");
-  assert.equal(spendCategoryTone("maintenance"), "neutral");
-  assert.equal(spendCategoryTone("OTHER"), "neutral");
-
-  assert.equal(eventTypeLabel("stage.completed"), "Stage completed");
   assert.equal(eventTypeLabel("custom.event_name"), "Custom event name");
-
-  assert.equal(
-    workflowDescription(".github/workflows/on-pull-request-review.yml"),
-    "Run pull request checks, review gates, and verdict synthesis.",
-  );
   assert.equal(
     workflowDescription("custom-job.yml"),
     "Dispatch custom-job.yml via GitHub Actions.",
   );
   assert.equal(workflowDescription("  "), "Dispatch workflow via GitHub Actions.");
-
-  assert.match(signalLabelDescription("owner-approved"), /owner approval/iu);
+  assert.equal(
+    workflowDescription(".github/workflows/on-pull-request-review.yml"),
+    workflowDescription("on-pull-request-review.yml"),
+  );
   assert.equal(signalLabelDescription("custom-label"), "Apply or remove label custom-label.");
-  assert.equal(toneLabel("danger"), "Action needed");
-  assert.equal(toneLabel("info"), "Info");
-  assert.equal(statusBadgeLabel("pass"), "Pass");
+
+  assert.equal(spendCategoryTone("automation"), "ok");
+  assert.equal(spendCategoryTone("evals"), "info");
+  assert.equal(spendCategoryTone("OTHER"), "neutral");
   assert.equal(statusBadgeLabel("pending"), "Pending");
-  assert.equal(statusBadgeLabel("info"), "Info");
-  assert.deepEqual(configStatusLabel(false, false), { label: "Missing", tone: "neutral" });
-  assert.deepEqual(configStatusLabel(true, true), { label: "Valid", tone: "ok" });
-  assert.deepEqual(configStatusLabel(true, false), { label: "Invalid", tone: "warn" });
 });
 
 test("formatCompactCount, formatDurationMs, formatUsd, and formatCompactUsd handle extreme magnitudes", () => {

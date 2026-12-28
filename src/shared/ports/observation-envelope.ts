@@ -1,5 +1,4 @@
-/** Structured error returned by capability port operations. */
-export interface PortError {
+interface PortError {
   readonly code: string;
   readonly message: string;
   readonly retryable?: boolean;
@@ -10,8 +9,7 @@ export interface PortError {
 export type PortResult<T, E = PortError> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
 
-/** Freshness state of a collected observation payload. */
-export type ObservationFreshness = "fresh" | "cached" | "stale" | "unavailable";
+type ObservationFreshness = "fresh" | "cached" | "stale" | "unavailable";
 
 /** Universal wrapper around collected inbound observations. */
 export interface ObservationEnvelope<T> {

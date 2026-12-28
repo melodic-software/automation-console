@@ -8,18 +8,16 @@ import {
   type ProfileLabelConventions,
   type ProfileLayerSource,
   type ProfileWorkspaceConfig,
-  parseConsoleProfileLayer,
 } from "./profile-pack-parser.ts";
 
-export {
-  type ConsolePlaybook,
-  type ConsoleProfileLayer,
-  type PluginProfileRef,
-  type ProfileCapacityOverrides,
-  type ProfileLabelConventions,
-  type ProfileLayerSource,
-  type ProfileWorkspaceConfig,
-  parseConsoleProfileLayer,
+export type {
+  ConsolePlaybook,
+  ConsoleProfileLayer,
+  PluginProfileRef,
+  ProfileCapacityOverrides,
+  ProfileLabelConventions,
+  ProfileLayerSource,
+  ProfileWorkspaceConfig,
 };
 
 /** Complete resolved declarative console profile pack after layered merge. */
