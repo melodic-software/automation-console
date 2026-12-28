@@ -10,7 +10,7 @@ Repository-specific review policy for `melodic-software/automation-console` (pub
 
 ## Architecture
 
-- **`AGENTS.md` hard invariants:** Enforce zero runtime dependencies (Node.js `>=24` native erasable TypeScript only), `< 400` lines per `src/` file, strict pure-vs-I/O vertical-slice isolation verified by `npm run test:arch`, and zero `NaN`/`undefined` rendered in API payloads or UI panels.
+- **Hard invariants:** Enforce zero runtime dependencies (Node.js `>=24` native erasable TypeScript only), `< 400` lines per `src/` file, strict pure-vs-I/O vertical-slice isolation verified by `npm run test:arch`, and zero `NaN`/`undefined` rendered in API payloads or UI panels.
 - Check `/api/state`, `/api/bottlenecks`, and CLI JSON output for compatibility. Keep `npm run check && npm run test:arch && npm test` green.
 - Review revisions in [`shared-files.json`](../../shared-files.json) as code changes. See the [shared files guide](https://github.com/melodic-software/standards/blob/main/components/shared-files/README.md).
 
