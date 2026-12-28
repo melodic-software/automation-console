@@ -451,6 +451,29 @@ test("DX-04: CLI provides per-command --help, rejects unknown command --help, an
   );
 });
 
+test("the --config help lists exactly the keys that the monitor config accepts", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-config-keys-"));
+  try {
+    const file = path.join(dir, "monitor.json");
+    writeFileSync(file, '{"bogus": 1}', "utf8");
+    let message = "";
+    try {
+      loadMonitorConfig(file);
+    } catch (error) {
+      message = errorMessage(error);
+    }
+    const accepted = /\(allowed: ([^)]+)\)/u.exec(message)?.[1]?.split(", ") ?? [];
+    assert.ok(accepted.length > 0, message);
+
+    const help = (await runCli(["serve", "--help"])).stdout;
+    const listed = /Keys: ([\s\S]*?)\.\n/u.exec(help)?.[1] ?? "";
+    const keys = listed.split(",").map((key) => key.trim().split(" ")[0]);
+    assert.deepEqual(keys.sort(), accepted.sort());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("DX-07: unrecognized --input JSON object fails fast and parseSettingsForm emits discriminated unions", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-dx07-"));
   try {
