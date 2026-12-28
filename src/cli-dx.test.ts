@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import { verifyLiveMonitor } from "../scripts/verify-live.ts";
 import { runCli } from "./cli.ts";
+import { resolveRemoteIngressOptions } from "./cli-remote-ingress.ts";
 import { errorMessage } from "./shared/guards.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
 import { loadMonitorConfig } from "./slices/daemon/index.ts";
@@ -472,6 +473,61 @@ test("the --config help lists exactly the keys that the monitor config accepts",
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const NAMES_SET_BY_SYSTEM = ["NODE_TEST_CONTEXT", "PATH"];
+
+const SWITCHES_PARSED_BUT_UNUSED = [
+  "AUTOMATION_CONSOLE_ANTIGRAVITY_ENABLED",
+  "AUTOMATION_CONSOLE_BATCH_HIL_ENABLED",
+  "AUTOMATION_CONSOLE_TTYD_SIDECAR_ENABLED",
+  "AUTOMATION_CONSOLE_WT_HANDOFF_ENABLED",
+];
+
+const NAMES_ONLY_STRIPPED_FROM_SESSIONS = [
+  "AUTOMATION_CONSOLE_CSRF_TOKEN",
+  "AUTOMATION_CONSOLE_OTLP_TOKEN",
+  "AUTOMATION_CONSOLE_TOKEN",
+];
+
+function envNamesReadBySource(): Set<string> {
+  const names = new Set<string>();
+  const helpFiles = new Set(["cli-help-text.ts", "cli-commands.ts"]);
+  for (const file of readdirSync(path.join(PKG_ROOT, "src"), { recursive: true }).map(String)) {
+    if (!file.endsWith(".ts") || file.endsWith(".test.ts") || helpFiles.has(file)) continue;
+    const source = readFileSync(path.join(PKG_ROOT, "src", file), "utf8");
+    for (const [, literal, property] of source.matchAll(
+      /"(AUTOMATION_CONSOLE_[A-Z_]*[A-Z])"|\benv\)?\??\.([A-Z][A-Z0-9_]+)\b/gu,
+    )) {
+      names.add(literal ?? property ?? "");
+    }
+  }
+  const recordingEnv = new Proxy<Record<string, string | undefined>>(
+    {},
+    {
+      get: (_target, name) => {
+        names.add(String(name));
+        return String(name).endsWith("_PORT") ? "8776" : undefined;
+      },
+    },
+  );
+  resolveRemoteIngressOptions({}, recordingEnv);
+  return names;
+}
+
+test("the help lists exactly the environment variables that the code reads", async () => {
+  const read = envNamesReadBySource();
+  for (const name of [
+    ...NAMES_SET_BY_SYSTEM,
+    ...SWITCHES_PARSED_BUT_UNUSED,
+    ...NAMES_ONLY_STRIPPED_FROM_SESSIONS,
+  ]) {
+    assert.ok(read.delete(name), `The source no longer names ${name}: remove the exception`);
+  }
+  const help = (await runCli(["serve", "--help"])).stdout;
+  const environment = help.slice(help.indexOf("\nEnvironment ("));
+  const listed = new Set(environment.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/gu));
+  assert.deepEqual(listed, read);
 });
 
 test("DX-07: unrecognized --input JSON object fails fast and parseSettingsForm emits discriminated unions", async () => {

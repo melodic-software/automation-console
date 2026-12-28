@@ -29,6 +29,14 @@ Any other host uses only --token-cmd, then GH_ENTERPRISE_TOKEN.
 
 Other environment:
   AUTOMATION_CONSOLE_EVENT_TOKEN         Bearer token for the WebSocket event bridge
+  AUTOMATION_CONSOLE_PLUGINS_ROOT        Directory with the plugins that terminal session profiles name
+                                         (default: the first plugins/ found under --repos-root or the --org clones)
+  AUTOMATION_CONSOLE_TERMINAL_DOCK_ENABLED
+    true or false: turn on terminal sessions in the live dashboard (default: false)
+  AUTOMATION_CONSOLE_CAPACITY_GUARD_DISABLED
+    true or false: start terminal sessions without checking local capacity (default: false)
+  AUTOMATION_CONSOLE_OTLP_INGEST_ENABLED
+    true or false: accept OTLP/HTTP JSON on /v1/traces and /v1/logs (default: false)
   XDG_STATE_HOME                         Base of the automation-console/ cache and settings files (default: ~/.local/state)
 
 Changes made in the live dashboard's collection controls are saved beside the artifact
