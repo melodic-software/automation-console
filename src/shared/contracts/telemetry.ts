@@ -10,7 +10,7 @@ import {
   parseTraceparent,
 } from "#automation-config/trace-context";
 
-import type { OtlpSpanAttributes, OtlpSpanRecord } from "./telemetry-types.ts";
+import type { OtlpSpanRecord } from "./telemetry-types.ts";
 
 export { asWorkItemId } from "#automation-config/kernel";
 
@@ -34,19 +34,9 @@ export {
   sha256Hex,
 };
 
-export function buildOtlpSpanRecord(params: {
-  readonly traceparent: string;
-  readonly parentSpanId?: string | undefined;
-  readonly spanName: string;
-  readonly startTimeUnixNano: bigint | string;
-  readonly endTimeUnixNano: bigint | string;
-  readonly statusCode: "OK" | "ERROR" | "UNSET";
-  readonly statusMessage?: string | undefined;
-  readonly attributes: OtlpSpanAttributes;
-  readonly serviceName?: string | undefined;
-  readonly scopeName?: string | undefined;
-  readonly version?: string | undefined;
-}): OtlpSpanRecord {
+export function buildOtlpSpanRecord(
+  params: Parameters<typeof buildUpstreamOtlpSpanRecord>[0],
+): OtlpSpanRecord {
   return buildUpstreamOtlpSpanRecord({
     ...params,
     serviceName: params.serviceName ?? "automation-console",
