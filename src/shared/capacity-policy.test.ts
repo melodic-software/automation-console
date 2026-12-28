@@ -8,6 +8,7 @@ import {
 } from "./capacity-policy.ts";
 import type { LocalCapacitySnapshot } from "./ports/index.ts";
 
+// Byte multiplier for the snapshot fixtures below.
 const GIB = 1024 * 1024 * 1024;
 
 function makeSnapshot(overrides: Partial<LocalCapacitySnapshot> = {}): LocalCapacitySnapshot {
