@@ -296,7 +296,7 @@ function parseRepositoriesField(
   }
   if (!Array.isArray(raw.repositories)) {
     throw new RangeError(
-      `"repositories" in monitor config ${configPath} must be an array. Fix: write a list of objects with "owner" and "repo" between [ and ], as docs/configuration.md shows. Not a fix: an empty list`,
+      `"repositories" in monitor config ${configPath} must be an array. Fix: write a list of objects with "owner" and "repo" between [ and ], as 'automation-console serve --help' shows under --config. Not a fix: an empty list`,
     );
   }
   return Object.freeze(raw.repositories.map((entry, idx) => parseRepoEntry(entry, idx)));
@@ -318,7 +318,7 @@ function readConfigObject(configPath: string): Record<string, unknown> {
   }
   if (!isPlainObject(parsed)) {
     throw new RangeError(
-      `monitor config ${configPath} is not a JSON object. Fix: write the settings as "key": value pairs between { and }, as docs/configuration.md shows. Not a fix: an empty object`,
+      `monitor config ${configPath} is not a JSON object. Fix: write the settings as "key": value pairs between { and }, as 'automation-console serve --help' shows under --config. Not a fix: an empty object`,
     );
   }
   if ("tokenCmd" in parsed) {

@@ -10,7 +10,7 @@ Repository-specific review policy for `melodic-software/automation-console` (pub
 
 ## Architecture
 
-- **`FEATURES.md` hard invariants:** Enforce zero runtime dependencies (Node.js `>=24` native erasable TypeScript only), `< 400` lines per `src/` file, strict pure-vs-I/O vertical-slice isolation verified by `npm run test:arch`, and zero `NaN`/`undefined` rendered in API payloads or UI panels.
+- **`AGENTS.md` hard invariants:** Enforce zero runtime dependencies (Node.js `>=24` native erasable TypeScript only), `< 400` lines per `src/` file, strict pure-vs-I/O vertical-slice isolation verified by `npm run test:arch`, and zero `NaN`/`undefined` rendered in API payloads or UI panels.
 - **Wire-contract stability:** Keep `schemas/v1/` JSON schemas synchronized with `/api/state`, `/api/bottlenecks`, and CLI JSON output, and keep `npm run check && npm run test:arch && npm test` green.
 
 ## Decisions
