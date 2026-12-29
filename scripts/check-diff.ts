@@ -7,7 +7,6 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { parseJsonFileText, tryParseJson } from "../src/shared/guards.ts";
-import { findSharedBiome } from "./shared-biome.ts";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
 const RATCHETS_FILE = ".github/static-analysis-ratchets.json";
@@ -63,7 +62,7 @@ const BARE_JSON_PARSE_PATTERN =
 const BARE_JSON_PARSE_REMEDY =
   "Rule: the error of JSON.parse can quote the text, so the function that parses also catches it, except in the browser client. Fix: catch it there and write a message that names the source and the fix; parseJsonFileText (for a file) and tryParseJson in src/shared/guards.ts catch it for you. Not a fix: an ignore comment, or a catch that passes the error message on.";
 const BIOME_REPORT_REMEDY =
-  "Rule: Biome runs and prints a JSON report. Fix: correct the problem that Biome names above; run `npm ci --ignore-scripts` if Biome is missing. Not a fix: skipping this check.";
+  "Rule: Biome runs and prints a JSON report. Fix: correct the problem that Biome names above; run `npm ci --ignore-scripts` if Biome is missing, or `lefthook install` if biome.sh is missing. Not a fix: skipping this check.";
 const BIOME_RATCHET_REMEDY =
   "Rule: the whole repository stays at or under tools.biome.maxFindings in .github/static-analysis-ratchets.json. Fix: run `npm run lint:complexity` to list the findings, then split or simplify the functions this change made too complex. Not a fix: raising maxFindings, or an ignore comment.";
 const KNIP_DIFF_REMEDY =
@@ -202,11 +201,7 @@ function isCodeFile(file: string): boolean {
 }
 
 function runSharedBiome(args: readonly string[]): ProcessResult {
-  try {
-    return runProcess("sh", [findSharedBiome(), ...args]);
-  } catch (error) {
-    return { status: 1, stdout: "", output: String(error) };
-  }
+  return runProcess(process.execPath, ["--run", "biome", "--", ...args]);
 }
 
 export function runBiomeCi(files: readonly string[]): CheckStepResult {
