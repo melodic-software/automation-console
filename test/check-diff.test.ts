@@ -17,7 +17,6 @@ import {
   runProcess,
   summarizeKnipFindings,
 } from "../scripts/check-diff.ts";
-import { findSharedBiome } from "../scripts/shared-biome.ts";
 
 test("parsePorcelainPaths reads unstaged, staged, renamed, untracked and specially named files", () => {
   const sample = [
@@ -251,25 +250,4 @@ test("evaluateKnipRun reads the report beside a warning and fails without a repo
 
 test("the Biome step passes when a change touches only schemas that Biome does not cover", () => {
   assert.equal(runBiomeCi(["schemas/console-profile.schema.json"]).status, "PASS");
-});
-
-test("STANDARDS_DIR names the checkout of the shared Biome where no commit hooks are installed", (t) => {
-  const checkout = mkdtempSync(path.join(tmpdir(), "standards-"));
-  t.after(() => rmSync(checkout, { recursive: true, force: true }));
-  const script = path.join(checkout, "components/biome/biome.sh");
-  mkdirSync(path.dirname(script), { recursive: true });
-  writeFileSync(script, "");
-  assert.equal(findSharedBiome(tmpdir(), checkout), script);
-});
-
-test("the shared Biome comes from the checkout of the commit hooks, and its absence names the fix", (t) => {
-  const root = mkdtempSync(path.join(tmpdir(), "shared-biome-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  assert.equal(runProcess("git", ["init", "--quiet"], root).status, 0);
-  assert.throws(() => findSharedBiome(root, ""), /Fix: run `lefthook install`.*Not a fix: /u);
-
-  const script = ".git/info/lefthook-remotes/standards-main/components/biome/biome.sh";
-  mkdirSync(path.dirname(path.join(root, script)), { recursive: true });
-  writeFileSync(path.join(root, script), "");
-  assert.equal(findSharedBiome(root, ""), path.join(root, script));
 });

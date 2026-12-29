@@ -50,9 +50,10 @@
     "test:arch": "node --test test/architecture.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck:client",
     "typecheck:client": "tsc --noEmit -p src/slices/web-ui/client/tsconfig.json",
-    "lint": "node scripts/shared-biome.ts check",
-    "lint:fix": "node scripts/shared-biome.ts check --write",
-    "lint:complexity": "node scripts/shared-biome.ts lint --only=complexity/noExcessiveCognitiveComplexity --only=complexity/useMaxParams",
+    "biome": "biome --version >&2 && git -c \"alias.biome=!sh \\\"${STANDARDS_DIR:-$(git rev-parse --git-path info/lefthook-remotes/standards-main)}/components/biome/biome.sh\\\"\" biome",
+    "lint": "node --run biome -- check",
+    "lint:fix": "node --run biome -- check --write",
+    "lint:complexity": "node --run biome -- lint --only=complexity/noExcessiveCognitiveComplexity --only=complexity/useMaxParams",
     "deadcode": "knip",
     "verify": "node scripts/verify-live.ts",
     "verify:stateful": "node scripts/verify-stateful.ts"
