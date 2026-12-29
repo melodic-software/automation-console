@@ -9,6 +9,7 @@ import { emptySnapshot, readChunksUntil } from "./test-server.ts";
 
 const HEAD = "abc12345".repeat(5);
 const REQUEST = { repo: "acme/web", number: 17, expectedHeadSha: HEAD };
+const REMOVE_LABEL = ["pr", "edit", "17", "--repo", REQUEST.repo, "--remove-label", "needs-human"];
 
 async function releaseServer(
   t: TestContext,
@@ -40,14 +41,7 @@ async function releaseServer(
             }),
           };
         }
-        assert.deepEqual(args.slice(0, 6), [
-          "pr",
-          "comment",
-          "17",
-          "--repo",
-          REQUEST.repo,
-          "--body",
-        ]);
+        assert.deepEqual(args, REMOVE_LABEL);
         return { stdout: "" };
       },
     },
@@ -71,7 +65,7 @@ async function releaseServer(
   return { post, calls, refreshed, url, audit: () => readFileSync(filePath, "utf8"), server };
 }
 
-test("release-hold rejects a moved live head with 409 before commenting", async (t) => {
+test("release-hold rejects a moved live head with 409 and keeps the label", async (t) => {
   const { post, calls, refreshed } = await releaseServer(t);
   assert.equal((await post({ expectedHeadSha: "f".repeat(40) })).status, 409);
   assert.equal(calls.length, 1);
@@ -85,7 +79,7 @@ test("release-hold rejects an unheld PR with 400 even with other human gates", a
   assert.deepEqual(refreshed, []);
 });
 
-test("release-hold posts exactly the full SHA command and refreshes via SSE", async (t) => {
+test("release-hold only removes the label, records the full SHA and refreshes via SSE", async (t) => {
   const { post, calls, refreshed, audit, server } = await releaseServer(t);
   const events = await fetch(`${server.url}/api/events`);
   const reader = events.body?.getReader();
@@ -93,7 +87,7 @@ test("release-hold posts exactly the full SHA command and refreshes via SSE", as
   try {
     assert.equal((await post()).status, 200);
     assert.equal(calls.length, 2);
-    assert.equal(calls[1]?.[6], `/release-hold ${HEAD}`);
+    assert.deepEqual(calls[1], REMOVE_LABEL);
     assert.deepEqual(refreshed, [REQUEST.repo]);
     assert.match(audit(), /"action":"hil.release-hold"/u);
     assert.ok(audit().includes(HEAD));
@@ -105,7 +99,7 @@ test("release-hold posts exactly the full SHA command and refreshes via SSE", as
   }
 });
 
-test("release-hold guards origin, CSRF, policy, SHA shape and rationale before GitHub I/O", async (t) => {
+test("release-hold guards origin, CSRF, policy, and SHA shape before GitHub I/O", async (t) => {
   const { url, post, calls } = await releaseServer(t);
   assert.equal((await fetch(url)).status, 405);
   assert.equal((await post({}, { origin: "https://outside.example" })).status, 403);
@@ -119,23 +113,15 @@ test("release-hold guards origin, CSRF, policy, SHA shape and rationale before G
     { expectedHeadSha: null },
     { number: 0 },
     { number: "17" },
-    { rationale: 5 },
-    { rationale: "A".repeat(2001) },
   ])
     assert.equal((await post(patch)).status, 400);
   assert.deepEqual(calls, []);
 });
 
-test("release-hold isolates untrusted rationale below the command and keeps it out of audit", async (t) => {
-  const { post, calls, audit } = await releaseServer(t);
-  const rationale = "Reviewed scope\r\n/another-command <!-- fake -->";
-  assert.equal((await post({ expectedHeadSha: HEAD.toUpperCase(), rationale })).status, 200);
-  const body = calls[1]?.[6] ?? "";
-  assert.ok(
-    body.startsWith(`/release-hold ${HEAD}\n\n<untrusted-reviewer-feedback>\nReviewed scope`),
-  );
-  assert.doesNotMatch(body, /<!--|^\/another-command|async-hil-resume/mu);
-  assert.doesNotMatch(audit(), /Reviewed scope/u);
+test("release-hold accepts an uppercase SHA for the same commit", async (t) => {
+  const { post, calls } = await releaseServer(t);
+  assert.equal((await post({ expectedHeadSha: HEAD.toUpperCase() })).status, 200);
+  assert.deepEqual(calls[1], REMOVE_LABEL);
 });
 
 test("live PR inspector exposes the latest review hold for this head only", async () => {

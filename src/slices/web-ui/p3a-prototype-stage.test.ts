@@ -773,9 +773,9 @@ test("held PRs offer a confirmed SHA-bound release without generic preview appro
   ]);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(
-    walkFakeEls(dock, (e) => /remove needs-human on GitHub/u.test(e.textContent ?? "")).length > 0,
+    walkFakeEls(dock, (e) => /needs-human is removed/u.test(e.textContent ?? "")).length > 0,
     true,
-    "a comment starts no CI run, so the dock must name the step that does",
+    "the dock must say that the hold is gone",
   );
   const host = makeFakeEl("div");
   preview.renderPrototypePreview(host, held, {

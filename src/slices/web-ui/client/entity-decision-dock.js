@@ -1,4 +1,4 @@
-import { apiJson, errMsg, mk, mkBtn, mkField, mkSel } from "./terminal-workspace-helpers.js";
+import { apiJson, errMsg, mk, mkBtn, mkSel } from "./terminal-workspace-helpers.js";
 
 const UNDO_WINDOW_MS = 5000;
 
@@ -29,7 +29,7 @@ function renderOwnerRelease(dock, entity, csrf, notify) {
   const reason = mk(
     "p",
     "insp-explain",
-    entity.holdReason || "The needs-human label is set. Review the PR before requesting release.",
+    entity.holdReason || "The needs-human label is set. Review the PR before releasing it.",
   );
   dock.hidden = false;
   dock.replaceChildren(header, reason);
@@ -40,17 +40,13 @@ function renderOwnerRelease(dock, entity, csrf, notify) {
   const shortSha = expectedHeadSha.slice(0, SHORT_SHA_LENGTH);
   const actions = mk("div", "decision-dock-actions");
   const confirmation = mk("div", "stack-sm");
-  const note = Object.assign(mk("textarea", "field-input decision-note-area"), {
-    maxLength: MAX_NOTE_CHARS,
-    rows: 2,
-  });
   const status = mk("p", "muted");
   status.setAttribute("role", "status");
   status.hidden = true;
   const open = mkBtn("Release Hold", "btn btn-primary btn-sm", () => {
     actions.hidden = true;
     confirmation.hidden = false;
-    note.focus();
+    submit.focus();
   });
   const cancel = mkBtn("Cancel", "btn btn-secondary btn-sm", () => {
     actions.hidden = false;
@@ -61,43 +57,25 @@ function renderOwnerRelease(dock, entity, csrf, notify) {
     if (submit.disabled) return;
     submit.disabled = true;
     cancel.disabled = true;
-    note.disabled = true;
     status.textContent = "Verifying the live PR head and hold…";
     status.hidden = false;
-    const rationale = note.value.trim();
-    void apiJson(
-      "/api/hil/release-hold",
-      "POST",
-      {
-        repo,
-        number,
-        expectedHeadSha,
-        ...(rationale ? { rationale } : {}),
-      },
-      csrf,
-    )
+    void apiJson("/api/hil/release-hold", "POST", { repo, number, expectedHeadSha }, csrf)
       .then(() => {
         confirmation.hidden = true;
-        status.textContent = `Release requested for ${shortSha}. Now remove ${HOLD_LABEL} on GitHub to start the CI review. CI restores it if the request is not accepted.`;
+        status.textContent = `Released ${shortSha}: ${HOLD_LABEL} is removed and CI starts a new review. CI restores the label if it does not accept the release.`;
       })
       .catch((error) => {
         status.textContent = errMsg(error);
         submit.disabled = false;
         cancel.disabled = false;
-        note.disabled = false;
-        notify(`Release request failed: ${errMsg(error)}`, "danger");
+        notify(`Release failed: ${errMsg(error)}`, "danger");
       });
   });
   const buttons = mk("div", "decision-dock-actions");
   buttons.append(submit, cancel);
   confirmation.hidden = true;
   confirmation.append(
-    mk(
-      "p",
-      "",
-      `Request release for ${shortSha}? This posts a comment and keeps the hold. CI checks it on the next review.`,
-    ),
-    mkField("Rationale (optional)", note),
+    mk("p", "", `Release ${shortSha}? This removes ${HOLD_LABEL} and starts a new CI review.`),
     buttons,
   );
   actions.append(open, Object.assign(mk("code", "mono", shortSha), { title: expectedHeadSha }));

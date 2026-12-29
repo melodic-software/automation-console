@@ -1,18 +1,20 @@
-import { emitHilMutationRefresh, type HilMutationRefreshContext } from "../hil-field-signal.ts";
+import {
+  emitHilMutationRefresh,
+  GH_EXEC_TIMEOUT_MS,
+  type HilMutationRefreshContext,
+} from "../hil-field-signal.ts";
+import { createGhHilMutationClient } from "../hil-github-client.ts";
 import { GIT_SHA_RE, HOLD_LABEL, isPlainObject } from "../terminal-shared.ts";
 import { readEntityJson } from "./entity-read.ts";
-import { defaultExecGh, type HilEntityClient, resolveEntityClient } from "./github-entity-fetch.ts";
+import { defaultExecGh, type HilEntityClient } from "./github-entity-fetch.ts";
 import {
   type ActionAuthContext,
   parseVerifiedAction,
   runAuditedMutation,
   tryRecordAudit,
 } from "./hil-entity-auth.ts";
-import { formatUntrustedFeedbackBlock } from "./hil-issue-actions.ts";
 
 const ACTION = "hil.release-hold";
-const COMMAND = "/release-hold";
-const MAX_RATIONALE_CHARS = 2000;
 const TARGET = "pull_request";
 type ReleaseContext = ActionAuthContext &
   HilMutationRefreshContext & {
@@ -20,21 +22,11 @@ type ReleaseContext = ActionAuthContext &
   };
 
 function parseRelease(body: Record<string, unknown>) {
-  const { number, expectedHeadSha, rationale } = body;
+  const { number, expectedHeadSha } = body;
   if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0) return null;
   if (typeof expectedHeadSha !== "string" || !GIT_SHA_RE.test(expectedHeadSha.toLowerCase()))
     return null;
-  if (
-    rationale !== undefined &&
-    (typeof rationale !== "string" || rationale.length > MAX_RATIONALE_CHARS)
-  )
-    return null;
-  const note = formatUntrustedFeedbackBlock(
-    (rationale ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " "),
-  );
-  const headSha = expectedHeadSha.toLowerCase();
-  const command = `${COMMAND} ${headSha}`;
-  return { number, headSha, commentBody: note ? `${command}\n\n${note}` : command };
+  return { number, headSha: expectedHeadSha.toLowerCase() };
 }
 
 async function readLiveHold(ctx: ReleaseContext, repository: string, number: number) {
@@ -70,11 +62,11 @@ export async function handleHoldReleasePost(ctx: ReleaseContext): Promise<void> 
     ctx.responder.sendError(
       400,
       "BAD_REQUEST",
-      `Expected a positive PR number, full 40-hex expectedHeadSha and optional rationale up to ${MAX_RATIONALE_CHARS} characters`,
+      "Expected a positive PR number and full 40-hex expectedHeadSha",
     );
     return;
   }
-  const { number, headSha, commentBody } = release;
+  const { number, headSha } = release;
   const meta = {
     action: ACTION,
     repository,
@@ -105,13 +97,15 @@ export async function handleHoldReleasePost(ctx: ReleaseContext): Promise<void> 
     ctx.responder.sendError(400, "BAD_REQUEST", `PR does not carry ${HOLD_LABEL}`);
     return;
   }
-  const client = resolveEntityClient(ctx.entityClient, ctx.hil?.execFileImpl ?? defaultExecGh);
+  // Why: CI accepts the removal only from a person, so it always runs as the signed-in `gh` user.
+  const gh = createGhHilMutationClient(ctx.hil?.execFileImpl ?? defaultExecGh, GH_EXEC_TIMEOUT_MS);
   await runAuditedMutation(ctx, meta, () =>
-    client.postComment({
+    gh.updateLabel({
       repository,
       targetKind: TARGET,
       targetNumber: number,
-      commentBody,
+      action: "remove-label",
+      label: HOLD_LABEL,
     }),
   );
   emitHilMutationRefresh(ctx, {

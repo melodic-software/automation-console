@@ -14,7 +14,7 @@ import {
 import { buildHttpErrorPayload, type HttpErrorCode } from "./http-errors.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 
-const GH_EXEC_TIMEOUT_MS = 15_000;
+export const GH_EXEC_TIMEOUT_MS = 15_000;
 
 const DEFAULT_ALLOWED_ISSUE_FIELDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   "Work status": Object.freeze(["agent-ready", "needs-triage", "needs-human", "deferred"]),
