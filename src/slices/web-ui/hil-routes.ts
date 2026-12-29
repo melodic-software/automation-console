@@ -356,7 +356,7 @@ export async function handleHilSignalPost(
       ctx.sendJson,
       400,
       "BAD_REQUEST",
-      `The console never removes ${HOLD_LABEL}. Use Release Hold in the PR inspector, then remove the label on GitHub.`,
+      `Only Release Hold in the PR inspector removes ${HOLD_LABEL}, because it checks the commit first.`,
     );
     return;
   }

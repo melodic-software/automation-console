@@ -35,7 +35,7 @@ To write your own event producer, see [`event-source-port.ts`](src/slices/daemon
 
 ## Releasing a held PR
 
-With HIL writes allowed (`--hil-repo` or `--hil-org`), open a `needs-human` PR under **Needs You → Held**, check its reason and commit, select **Release Hold** and confirm. This posts `/release-hold <head SHA>`. The comment alone starts no CI run, and the console never removes the label: remove `needs-human` on GitHub to start the review. CI puts it back if it does not accept the request.
+With HIL writes allowed (`--hil-repo` or `--hil-org`), open a `needs-human` PR under **Needs You → Held**, check its reason and commit, select **Release Hold** and confirm. This removes `needs-human` as your `gh` user, only while that commit is still the head, and CI starts a new review. CI puts the label back if it does not accept the release.
 
 ## Reading the numbers
 
