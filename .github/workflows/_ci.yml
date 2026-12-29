@@ -43,7 +43,7 @@ jobs:
               .npmrc
               automation.json
               bin/**
-              biome.json
+              biome.jsonc
               fixtures/**
               knip.json
               package.json

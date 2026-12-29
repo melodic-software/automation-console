@@ -254,7 +254,7 @@ function searchCode(
     BIOME_BIN,
     [
       "search",
-      "--config-path=biome.json",
+      "--config-path=biome.jsonc",
       "--reporter=json",
       "--max-diagnostics=none",
       "--no-errors-on-unmatched",
