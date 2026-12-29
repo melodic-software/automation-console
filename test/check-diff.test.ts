@@ -114,7 +114,7 @@ function checkSource(
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "check-diff-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(path.join(root, "biome.json"), config);
+  writeFileSync(path.join(root, "biome.jsonc"), config);
   mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
   writeFileSync(path.join(root, name), source);
   return check([name], root);

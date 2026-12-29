@@ -1,0 +1,28 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "root": true,
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "**",
+      // outside-limit: minified builds of the terminal library, made by its own project: https://github.com/xtermjs/xterm.js
+      "!assets/terminal/*.min.*"
+    ]
+  },
+  "overrides": [
+    {
+      "includes": ["src/slices/web-ui/client/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": { "level": "error", "options": { "allow": [] } }
+          }
+        }
+      }
+    }
+  ]
+}
