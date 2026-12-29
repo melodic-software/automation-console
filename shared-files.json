@@ -40,6 +40,7 @@
       "paths": [
         "components/github-actions-conventions/vocabulary.json",
         "components/policy-ratchets/ratchet-overrides.schema.json",
+        "components/tsconfig/tsconfig.json",
         "components/vendor-module-purity/vendor-module-purity.mjs"
       ]
     }
