@@ -4,7 +4,7 @@ Repository-specific review policy for `melodic-software/automation-console` (pub
 
 ## Risk
 
-- **Loopback and CSRF boundaries:** The HTTP/SSE server must bind strictly to loopback (`127.0.0.1` / `::1`) and preserve Host/Origin validation, `X-Console-Token` CSRF protection, strict self-only Content-Security-Policy headers (keeping media restricted to the authenticated loopback run-artifact media proxy), no-cache HTML views, and opt-in allowlisted human-in-the-loop mutation guards (`POST /api/hil/{dispatch,signal,cancel-run}` and `DELETE /api/hil/{runs,artifacts}`).
+- **Loopback and CSRF boundaries:** The HTTP/SSE server must bind strictly to loopback (`127.0.0.1` / `::1`) and preserve Host/Origin validation, `X-Console-Token` CSRF protection, strict deny-by-default Content-Security-Policy headers (`default-src 'none'`, with only `'self'` sources allowed per type, and media restricted to the authenticated loopback run-artifact media proxy), no-cache HTML views, and opt-in allowlisted human-in-the-loop mutation guards (`POST /api/hil/{dispatch,signal,cancel-run}` and `DELETE /api/hil/{runs,artifacts}`).
 - **Secret scrubbing and XSS safety:** Transcript and run-log inspection (`/api/runs`, `/api/events`, static `/report` export) must scrub secrets before rendering or exporting and avoid unsafe DOM injection.
 - **Public-repository hygiene:** Never commit live org tokens, private repository secrets, or machine-specific paths in fixtures or tests.
 
