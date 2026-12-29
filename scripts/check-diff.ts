@@ -7,6 +7,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { parseJsonFileText, tryParseJson } from "../src/shared/guards.ts";
+import { findSharedBiome } from "./shared-biome.ts";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
 const RATCHETS_FILE = ".github/static-analysis-ratchets.json";
@@ -46,9 +47,12 @@ export function resolveToolBinary(
   return binName;
 }
 
-const SOURCE_ROOTS = ["bin", "scripts", "src", "test"];
 const BROWSER_CLIENT_ROOT = "src/slices/web-ui/client/";
 const BIOME_BIN = resolveToolBinary("biome");
+const COMPLEXITY_ONLY = [
+  "--only=complexity/noExcessiveCognitiveComplexity",
+  "--only=complexity/useMaxParams",
+];
 const LOCAL_KNIP_BIN = resolveToolBinary("knip");
 const BOOLEAN_LITERAL_PATTERN =
   "or { `$left === true`, `$left === false`, `$left !== true`, `$left !== false`, `true === $right`, `false === $right`, `true !== $right`, `false !== $right` }";
@@ -197,41 +201,22 @@ function isCodeFile(file: string): boolean {
   return /\.(?:ts|mjs|js)$/u.test(file);
 }
 
-function runBiomeOnFiles(
-  name: string,
-  args: readonly string[],
-  targets: readonly string[],
-  labels: { readonly none: string; readonly clean: string },
-): CheckStepResult {
-  if (targets.length === 0) return { name, status: "PASS", detail: labels.none };
-  const res = runProcess(BIOME_BIN, [...args, ...targets]);
-  return res.status === 0
-    ? { name, status: "PASS", detail: `${targets.length} ${labels.clean}` }
-    : { name, status: "FAIL", detail: res.output.trim() };
+function runSharedBiome(args: readonly string[]): ProcessResult {
+  try {
+    return runProcess("sh", [findSharedBiome(), ...args]);
+  } catch (error) {
+    return { status: 1, stdout: "", output: String(error) };
+  }
 }
 
 export function runBiomeCi(files: readonly string[]): CheckStepResult {
-  return runBiomeOnFiles(
-    "biome-ci",
-    ["ci", "--config-path=biome.json", "--error-on-warnings", "--no-errors-on-unmatched"],
-    files.filter((f) => /\.(?:ts|mjs|js|json)$/u.test(f)),
-    { none: "no changed code/json", clean: "file(s) clean" },
-  );
-}
-
-export function selectComplexityTargets(files: readonly string[]): readonly string[] {
-  return files.filter(
-    (file) => isCodeFile(file) && SOURCE_ROOTS.some((root) => file.startsWith(`${root}/`)),
-  );
-}
-
-function runBiomeComplexityDiff(files: readonly string[]): CheckStepResult {
-  return runBiomeOnFiles(
-    "biome-complexity-diff",
-    ["lint", "--config-path=.github/standards/biome/biome-complexity.json"],
-    selectComplexityTargets(files),
-    { none: "no changed code files", clean: "changed file(s) clean" },
-  );
+  const name = "biome-ci";
+  const targets = files.filter((f) => /\.(?:ts|mjs|js|json)$/u.test(f));
+  if (targets.length === 0) return { name, status: "PASS", detail: "no changed code/json" };
+  const res = runSharedBiome(["ci", "--error-on-warnings", ...targets]);
+  return res.status === 0
+    ? { name, status: "PASS", detail: `${targets.length} file(s) clean` }
+    : { name, status: "FAIL", detail: res.output.trim() };
 }
 
 function ratchetStep(name: string, count: number, limit: number, remedy: string): CheckStepResult {
@@ -242,12 +227,11 @@ function ratchetStep(name: string, count: number, limit: number, remedy: string)
 }
 
 function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepResult {
-  const res = runProcess(BIOME_BIN, [
+  const res = runSharedBiome([
     "lint",
-    "--config-path=.github/standards/biome/biome-complexity.json",
+    ...COMPLEXITY_ONLY,
     "--reporter=json",
-    "--max-diagnostics=500",
-    ...SOURCE_ROOTS,
+    "--max-diagnostics=none",
   ]);
   const parsed = parseBiomeReport(res.stdout);
   if (!parsed) return missingReportStep("biome-complexity-ratchet", res);
@@ -411,7 +395,6 @@ function main(): void {
   const ratchets = readRatchets();
   const results: CheckStepResult[] = [
     runBiomeCi(changed),
-    runBiomeComplexityDiff(changed),
     runBiomeComplexityRatchet(ratchets.tools?.biome?.maxFindings),
     checkBooleanLiteralComparisons(changed),
     checkBareJsonParse(changed),

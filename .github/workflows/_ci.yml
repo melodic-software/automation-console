@@ -90,10 +90,15 @@ jobs:
         run: npm run setup
       - name: Verify shared file commits
         run: node shared-files.mjs check-commits
+      - name: Get the shared Biome rules
+        id: standards
+        uses: melodic-software/ci-workflows/.github/actions/download-standards@main
       - parallel:
           - name: Type-check web UI client
             run: npm run typecheck:client
           - name: Run unit and architecture tests
+            env:
+              STANDARDS_DIR: ${{ steps.standards.outputs.path }}
             run: npm run test:unit
           - name: Verify standalone CLI help
             run: node bin/automation-console.mjs --help >/dev/null
