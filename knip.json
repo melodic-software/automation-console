@@ -7,6 +7,5 @@
     "src/slices/web-ui/client/main.js"
   ],
   "project": ["bin/**/*.mjs", "scripts/**/*.ts", "src/**/*.ts", "src/**/*.js", "test/**/*.ts"],
-  "ignoreBinaries": ["knip"],
-  "ignoreDependencies": ["@biomejs/biome"]
+  "ignoreBinaries": ["knip"]
 }
