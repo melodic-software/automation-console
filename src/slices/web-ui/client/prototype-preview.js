@@ -113,7 +113,6 @@ function buildPreviewArtifactStrip(artifact, meta) {
 }
 
 /**
- * Render the Option A Vercel/Linear Preview Card supporting `1..N` artifacts.
  * @param {readonly PreviewArtifact[]} artifacts
  * @param {{ repo: string; num: number; notify: PreviewContext["notify"] }} meta
  */
@@ -128,8 +127,6 @@ export function renderPreviewCard(artifacts, meta) {
 }
 
 /**
- * Render the decoupled Owner Actions bar with progressive note/issue disclosure.
- * Returns `null` when HIL mutations are disabled or disallowed for this repository.
  * @param {any} entity
  * @param {readonly PreviewArtifact[]} artifacts
  * @param {PreviewContext} ctx
@@ -357,8 +354,6 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
 }
 
 /**
- * Render the Option A Preview Card (when `1..N` artifacts exist) and the decoupled
- * Owner Actions bar (when HIL is enabled for this repository).
  * @param {HTMLElement} host
  * @param {any} entity
  * @param {PreviewContext} ctx

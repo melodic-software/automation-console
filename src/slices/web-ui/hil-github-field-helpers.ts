@@ -1,3 +1,4 @@
+import { readGraphqlData } from "../../shared/graphql-answer.ts";
 import { describeBrokenGhOutput, tryParseJson } from "../../shared/guards.ts";
 import { asObj } from "../../shared/telemetry-usage.ts";
 
@@ -131,15 +132,8 @@ export function assertIssueFieldUpdated(data: unknown): void {
   }
 }
 
-export function parseGraphqlData(stdout: string): Record<string, unknown> | null {
+export function parseGraphqlData(stdout: string): Record<string, unknown> {
   const reply = tryParseJson(stdout);
   if (!reply.ok) throw new Error(describeBrokenGhOutput("gh api graphql"));
-  const parsed = asObj(reply.value);
-  if (Array.isArray(parsed?.errors) && parsed.errors.length > 0) {
-    const message = asObj(parsed.errors[0])?.message;
-    throw new Error(
-      (typeof message === "string" && message.trim()) || "GitHub GraphQL returned an error",
-    );
-  }
-  return asObj(parsed?.data);
+  return readGraphqlData(reply.value, "GH_HOST");
 }

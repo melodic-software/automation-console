@@ -158,6 +158,15 @@ test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/
   }
 });
 
+test("the issue list refuses a gh answer without data and does not show an empty list", async () => {
+  for (const stdout of ['{"status":"ok"}', '{"data":null}', "[]"]) {
+    await assert.rejects(
+      fetchGitHubIssuesListViaGh("acme/web", "open", async () => ({ stdout })),
+      /^Error: GitHub GraphQL answer has no data object\. Fix: set GH_HOST /u,
+    );
+  }
+});
+
 test("Wave 3 production gh helpers: list filtering, issue creation argv/error scrubbing, activity sort, and label validation", async () => {
   const seenCalls: { file: string; args: readonly string[] }[] = [];
   const items = await fetchGitHubIssuesListViaGh("acme/2048", "open", async (file, args) => {

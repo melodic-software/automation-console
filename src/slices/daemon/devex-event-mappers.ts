@@ -8,7 +8,6 @@ import { parseIsoMs } from "./telemetry-since.ts";
 export { collectPaginatedClosedPrs } from "./closed-pr-collector.ts";
 
 const RELEASE_WORKFLOW_RE = /(?:^|[-_])(?:release|deploy|publish)(?:$|[-_])/iu;
-const UPSTREAM_RELEASE_STEM = "on-claude-code-release";
 const RELEASE_REF_RE = /^(?:v?\d+\.\d+|release\/)/u;
 const PR_PREVIEW_EVENTS = new Set([
   "pull_request",
@@ -107,7 +106,7 @@ function processCompletedWorkflowRun(
   if (runId && headSha) ctx.runIdToSha.set(runId, headSha);
   const stem = extractWorkflowStem(run);
   const passed = readTrimmed(run.conclusion).toLowerCase() === "success";
-  if (passed && stem !== UPSTREAM_RELEASE_STEM && RELEASE_WORKFLOW_RE.test(stem)) {
+  if (passed && RELEASE_WORKFLOW_RE.test(stem)) {
     const releaseSignal = parseReleaseRunSignal(run, completedMs);
     if (releaseSignal) releaseRuns.push(releaseSignal);
   }

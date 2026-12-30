@@ -40,7 +40,7 @@ test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to m
       name: "otel.jsonl",
       content: `${JSON.stringify({
         kind: "lane-outcome",
-        lane: "pr-run-plugin-evals",
+        lane: "pr-run-evals",
         stage: "evals",
         outcome: "success",
         runId: 7701,
@@ -282,7 +282,7 @@ test("artifact disk cache persists across collector restarts, prunes expired/cor
 
 test("normalizeArtifactRecord preserves new OTel fields, normalizes object credentials, and strips raw secrets", () => {
   const fromObjectCred = normalizeArtifactRecord({
-    lane: "upstream-apply-changelog",
+    lane: "maintenance-bump-pinned-versions",
     stage: "maintenance",
     outcome: "failure",
     credential: { role: "maint-role", kind: "api-key", secret: "ANTHROPIC_MAINT_KEY" },
@@ -330,7 +330,7 @@ test("normalizeArtifactRecord preserves new OTel fields, normalizes object crede
 
   const roleFallback = normalizeArtifactRecord({
     kind: "lane-outcome",
-    lane: "pr-run-plugin-evals",
+    lane: "pr-run-evals",
     credential: { role: "eval-bot", secret: "ghp_rawSecretLeakValue12345" },
   });
   assert.equal(roleFallback.credential, "eval-bot");
@@ -339,12 +339,12 @@ test("normalizeArtifactRecord preserves new OTel fields, normalizes object crede
 
 test("evals and all scheduled AI maintenance workflows map into KPI breakdowns while keeping 7 core lifecycle stages intact", () => {
   const expectedAiWorkflows: readonly (readonly [string, "evals" | "maintenance"])[] = [
-    ["pr-run-plugin-evals", "evals"],
-    ["upstream-apply-changelog", "maintenance"],
+    ["pr-run-evals", "evals"],
+    ["maintenance-bump-pinned-versions", "maintenance"],
     ["run-mutation-tests", "maintenance"],
     ["tidy-code", "maintenance"],
     ["scan-architecture", "maintenance"],
-    ["on-claude-code-release", "maintenance"],
+    ["maintenance-check-links", "maintenance"],
     ["file-demotion-issues", "maintenance"],
   ];
 

@@ -239,8 +239,6 @@ export const NON_AI_CAPABILITIES: ReadonlySet<string> = new Set([
   "publish-binaries",
   "release-publish-image",
   "publish-image",
-  "release-publish-plugins",
-  "publish-plugins",
   "release-tag",
   "tag",
   "maintenance-audit-fleet",

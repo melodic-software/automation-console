@@ -403,7 +403,7 @@ test("bottlenecks surfaces max-turns and fallback-handoff spikes and exposes spe
       },
       {
         kind: "lane-outcome",
-        lane: "pr-run-plugin-evals",
+        lane: "pr-run-evals",
         stage: "evals",
         outcome: "failure",
         stopReason: "error_max_turns",
