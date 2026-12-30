@@ -92,7 +92,6 @@ function resolvePrTarget(vm: Model, open: string): InspectorTarget | null {
 function resolveRepoTarget(vm: Model, open: string): InspectorTarget | null {
   const repoMatch = vm.snapshot.status.repositories.find((r) => r.repository === open);
   if (!repoMatch) return null;
-  const webBase = (vm.snapshot.collector?.webBaseUrl || "https://github.com").replace(/\/+$/u, "");
   const bullets = [
     `${pluralize(repoMatch.prCount, "open pull request")} (${repoMatch.readyCount} ready, ${repoMatch.waitingCount} waiting, ${repoMatch.blockedCount} blocked).`,
     `Active concurrency: ${repoMatch.activeWipSlots} of ${repoMatch.maxConcurrent} slots used.`,
@@ -111,7 +110,7 @@ function resolveRepoTarget(vm: Model, open: string): InspectorTarget | null {
     repository: repoMatch.repository,
     bullets,
     labels: [],
-    externalUrl: sanitizeExternalHref(`${webBase}/${repoMatch.repository}`),
+    externalUrl: repoGithubUrl(repoMatch.repository, "", vm.snapshot.collector?.webBaseUrl),
     pendingChecks: [],
   };
 }
