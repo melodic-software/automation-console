@@ -141,9 +141,7 @@ function createClaudeSpec(homeDir: string, winUserDir: string | null): HarnessSp
         "dangerouslySkipPermissions",
         "--dangerously-skip-permissions",
         "Bypass all permission checks",
-        {
-          danger: true,
-        },
+        { danger: true },
       ),
       optTxt("model", "--model", "Model", "Default model"),
     ]),
@@ -245,9 +243,7 @@ function createCodexSpec(homeDir: string, winUserDir: string | null): HarnessSpe
         "dangerouslyBypass",
         "--dangerously-bypass-approvals-and-sandbox",
         "Bypass approvals & sandbox",
-        {
-          danger: true,
-        },
+        { danger: true },
       ),
       optTxt("model", "--model", "Model", "Default model"),
     ]),
@@ -305,9 +301,7 @@ function createAgySpec(homeDir: string, winUserDir: string | null): HarnessSpec 
         "dangerouslySkipPermissions",
         "--dangerously-skip-permissions",
         "Auto-approve all tool permissions",
-        {
-          danger: true,
-        },
+        { danger: true },
       ),
       optTxt("model", "--model", "Model", "Default model"),
     ]),

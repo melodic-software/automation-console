@@ -204,8 +204,5 @@ export function createHostSystemdCollector(
     }
   }
 
-  return Object.freeze({
-    sourceId: "host-systemd",
-    collect,
-  });
+  return Object.freeze({ sourceId: "host-systemd", collect });
 }

@@ -98,14 +98,7 @@ function readEventFlags(ev: Record<string, unknown>, metrics: SpendRecordMetrics
     metrics.outputTokens > 0 ||
     metrics.cacheReadTokens > 0 ||
     metrics.cacheCreationTokens > 0;
-  return {
-    isSkipped,
-    isFailed,
-    isMaxTurns,
-    rawHandoffReason,
-    isHandoff,
-    hasMetrics,
-  };
+  return { isSkipped, isFailed, isMaxTurns, rawHandoffReason, isHandoff, hasMetrics };
 }
 
 function readEventRepository(ev: Record<string, unknown>): string {
@@ -171,13 +164,7 @@ function freezeMaxTurnsByRepo(
     )
     .map(
       ([repo, stats]) =>
-        [
-          repo,
-          Object.freeze({
-            count: stats.count,
-            costUsd: roundUsd(stats.costUsd),
-          }),
-        ] as const,
+        [repo, Object.freeze({ count: stats.count, costUsd: roundUsd(stats.costUsd) })] as const,
     );
   return Object.freeze(Object.fromEntries(entries));
 }
@@ -216,11 +203,7 @@ export function createSpendBreakdownAccumulator() {
   ): void {
     const credName = readCredentialName(ev) ?? (flags.hasMetrics ? "unattributed" : null);
     if (credName === null) return;
-    const bucket = credentials.get(credName) ?? {
-      costUsd: 0,
-      runs: 0,
-      handoffs: 0,
-    };
+    const bucket = credentials.get(credName) ?? { costUsd: 0, runs: 0, handoffs: 0 };
     bucket.costUsd += metrics.costUsd;
     bucket.runs += 1;
     if (flags.isHandoff) bucket.handoffs += 1;
@@ -301,11 +284,7 @@ export function createSpendBreakdownAccumulator() {
     const sortedCreds: [string, KpiCredentialSpend][] = [...credentials.entries()].map(
       ([key, value]) => [
         key,
-        {
-          costUsd: roundUsd(value.costUsd),
-          runs: value.runs,
-          handoffs: value.handoffs,
-        },
+        { costUsd: roundUsd(value.costUsd), runs: value.runs, handoffs: value.handoffs },
       ],
     );
     const sortedModels: [string, KpiModelSpend][] = [...models.entries()].map(([key, value]) => [

@@ -224,11 +224,7 @@ export interface StackedBarSegment {
 
 export function renderStackedBarSvg(
   segments: readonly StackedBarSegment[],
-  options: {
-    readonly width?: number;
-    readonly height?: number;
-    readonly ariaLabel: string;
-  },
+  options: { readonly width?: number; readonly height?: number; readonly ariaLabel: string },
 ): string {
   const width = options.width ?? 160;
   const height = options.height ?? 10;

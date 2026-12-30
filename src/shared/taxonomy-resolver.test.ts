@@ -287,11 +287,7 @@ test("telemetry normalization, reconciliation, and KPI rollup accuracy regressio
     outcome: "failure",
     costUsd: 0.3,
   };
-  const multiLegFailB: Record<string, unknown> = {
-    ...multiLegFailA,
-    legId: "leg-b",
-    costUsd: 0.2,
-  };
+  const multiLegFailB: Record<string, unknown> = { ...multiLegFailA, legId: "leg-b", costUsd: 0.2 };
   const syntheticFailureSpan = (traceId: string, spanId: string, lane: string) => ({
     traceId,
     spanId,
@@ -359,9 +355,7 @@ test("telemetry normalization, reconciliation, and KPI rollup accuracy regressio
 
 test("prepareRawPrSnapshotPayload supports custom ownerGateNames", () => {
   const payload = prepareRawPrSnapshotPayload(
-    {
-      checks: [{ name: "Custom Org Gate", status: "IN_PROGRESS", conclusion: null }],
-    },
+    { checks: [{ name: "Custom Org Gate", status: "IN_PROGRESS", conclusion: null }] },
     new Set(["Custom Org Gate"]),
   );
   assert.equal(payload.ownerGatePending, true);

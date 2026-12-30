@@ -44,9 +44,7 @@ function samplePulls(count: number): readonly SamplePull[] {
 function graphqlResponse(query: string, pulls: readonly SamplePull[], options: SampleOptions) {
   const { count = 1, threads = 0, changed = false, reviews, partial = false } = options;
   if (query.includes("MonitorOpenReadyIssues")) {
-    return Response.json({
-      data: { repository: { issues: { pageInfo: complete, nodes: [] } } },
-    });
+    return Response.json({ data: { repository: { issues: { pageInfo: complete, nodes: [] } } } });
   }
   assert.match(query, /headRefOid/u);
   assert.match(query, /UPDATED_AT/u);
@@ -191,13 +189,7 @@ test("incomplete fields and repeated cursors preserve verified distinct issues",
               nodes: [
                 ready,
                 { number: 2 },
-                {
-                  number: 3,
-                  issueFieldValues: {
-                    pageInfo: { hasNextPage: true },
-                    nodes: [],
-                  },
-                },
+                { number: 3, issueFieldValues: { pageInfo: { hasNextPage: true }, nodes: [] } },
               ],
               pageInfo: { hasNextPage: true, endCursor: "a" },
             },
@@ -328,9 +320,7 @@ test("hosted work uses the latest attempt and never duplicates richer evidence",
 });
 
 test("identical outcomes count once and separate attempts and legs survive", async () => {
-  const collector = createTelemetryCollector({
-    client: createGitHubEtagClient(),
-  });
+  const collector = createTelemetryCollector({ client: createGitHubEtagClient() });
   const e = {
     kind: "lane-outcome",
     repository: "org/project",
@@ -363,14 +353,8 @@ test("startCollection ignores main-branch-ci-coverage for latestEventAt and avoi
     cacheEntries: 0,
     limits,
     records: [
-      {
-        kind: "lane-outcome",
-        recordedAt: "2026-12-10T08:00:00Z",
-      },
-      {
-        kind: "main-branch-ci-coverage",
-        recordedAt: "2026-12-16T10:00:00Z",
-      },
+      { kind: "lane-outcome", recordedAt: "2026-12-10T08:00:00Z" },
+      { kind: "main-branch-ci-coverage", recordedAt: "2026-12-16T10:00:00Z" },
     ],
   });
   assert.equal(meta.latestEventAt, "2026-12-10T08:00:00.000Z");
@@ -392,11 +376,7 @@ test("attempt-1 artifact failure never masks successful attempt-2 fallback outco
   const { buildTestZip } = await import("./test-zip.ts");
   const { createGitHubEtagClient, createTelemetryCollector } = await import("./index.ts");
 
-  const attempt1Ctx = deriveTraceContext({
-    stage: "work",
-    runId: "500",
-    runAttempt: 1,
-  });
+  const attempt1Ctx = deriveTraceContext({ stage: "work", runId: "500", runAttempt: 1 });
   const attempt1Span = buildOtlpSpanRecord({
     traceparent: attempt1Ctx.traceparent,
     spanName: "work-implementation (acme/app)",
@@ -502,9 +482,7 @@ test("attempt-1 artifact failure never masks successful attempt-2 fallback outco
   );
   assert.ok(attempt2Outcome, "attempt 2 workflow-run must not be suppressed by attempt 1 artifact");
 
-  const traceReport = queryTraces(records, {
-    observedAt: "2026-12-09T10:10:00Z",
-  });
+  const traceReport = queryTraces(records, { observedAt: "2026-12-09T10:10:00Z" });
   const allSpans = traceReport.traces.flatMap((t) => t.spans);
   assert.ok(
     allSpans.some((s) => s.stage === "work" && s.status === "success"),
@@ -531,11 +509,7 @@ test("enrichArtifactRecordsWithRunTiming matches runAttempt and never applies at
   };
   const timingsOnlyAttempt2 = collectPositiveRunTimings([runAttempt2]);
 
-  const ctx1 = deriveTraceContext({
-    stage: "work",
-    runId: "600",
-    runAttempt: 1,
-  });
+  const ctx1 = deriveTraceContext({ stage: "work", runId: "600", runAttempt: 1 });
   const zeroNs = String(BigInt(Date.parse("2026-12-09T10:00:00Z")) * 1_000_000n);
   const attempt1Otlp = buildOtlpSpanRecord({
     traceparent: ctx1.traceparent,

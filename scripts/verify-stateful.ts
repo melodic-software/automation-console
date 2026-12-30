@@ -136,10 +136,9 @@ function delegateToContainer(dockerBin: string, evidenceDir: string): number {
   return res.status ?? 1;
 }
 
-async function startDemoServer(home: string): Promise<{
-  readonly proc: ChildProcess;
-  readonly baseUrl: string;
-}> {
+async function startDemoServer(
+  home: string,
+): Promise<{ readonly proc: ChildProcess; readonly baseUrl: string }> {
   const proc = spawn(
     process.execPath,
     [
@@ -362,10 +361,7 @@ class CdpSession {
 async function launchChromium(
   chromeBin: string,
   profileDir: string,
-): Promise<{
-  readonly proc: ChildProcess;
-  readonly debugPort: number;
-}> {
+): Promise<{ readonly proc: ChildProcess; readonly debugPort: number }> {
   const proc = spawn(
     chromeBin,
     [

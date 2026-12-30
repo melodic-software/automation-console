@@ -138,10 +138,7 @@ function createDaemonTransportAndClient(params: {
     apiBaseUrl: transport.config.apiBaseUrl,
     apiVersion: transport.config.apiVersion,
     token: resolved.token,
-    ...compactObject({
-      credentialRouter: options.credentialRouter,
-      fetchImpl: options.fetchImpl,
-    }),
+    ...compactObject({ credentialRouter: options.credentialRouter, fetchImpl: options.fetchImpl }),
     nowMs,
     budgetReserve,
     etagCacheFilePath: resolveSiblingStatePath(

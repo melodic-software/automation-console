@@ -183,10 +183,7 @@ test("createNdjsonCommandEventSource parses chunked NDJSON with shell:false, dro
     spawnImpl: () => proc2 as unknown as ReturnType<EventProcessSpawnImpl>,
   });
   const changes2: boolean[] = [];
-  await source2.start({
-    onEvent: () => void 0,
-    onActiveChange: (active) => changes2.push(active),
-  });
+  await source2.start({ onEvent: () => void 0, onActiveChange: (active) => changes2.push(active) });
   proc2.stdout.emit("data", '{"type":"event-source:ready"}\n');
   assert.equal(source2.isActive(), true);
   proc2.emit("close", 1);
@@ -278,12 +275,7 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
           releaseBlockedApp = resolve;
         });
       }
-      return {
-        owner: target.owner,
-        repo: target.repo,
-        observedAt,
-        prs: [],
-      };
+      return { owner: target.owner, repo: target.repo, observedAt, prs: [] };
     },
   });
 

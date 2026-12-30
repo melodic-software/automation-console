@@ -92,9 +92,7 @@ export function loadRunnerBillingDiskCache(
 }
 
 export function saveRunnerBillingDiskCache(
-  options: RunnerBillingDiskCacheOptions & {
-    readonly entries: readonly RunnerBillingDiskEntry[];
-  },
+  options: RunnerBillingDiskCacheOptions & { readonly entries: readonly RunnerBillingDiskEntry[] },
 ): boolean {
   const maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_ENTRIES);
   const valid = options.entries.filter((e) => typeof e.key === "string" && e.key.trim() !== "");

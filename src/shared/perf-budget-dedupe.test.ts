@@ -118,10 +118,7 @@ test("selectPerfBudgetEvents deduplicates repo-less events against unambiguous r
     jobName: "unit",
     durationMs: 360_000,
   };
-  const attributedPerfCheck = {
-    ...repoLessPerfCheck,
-    repository: "acme/service",
-  };
+  const attributedPerfCheck = { ...repoLessPerfCheck, repository: "acme/service" };
 
   assert.deepEqual(
     selectPerfBudgetEvents([

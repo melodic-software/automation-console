@@ -75,12 +75,7 @@ function jsonReply(hub: string, repo = "acme/web") {
     ok: true,
     status: 200,
     headers: new Headers({ "content-type": "application/json" }),
-    json: async () => ({
-      html: `<main id='main'>${hub}</main>`,
-      title: hub,
-      hub,
-      repo,
-    }),
+    json: async () => ({ html: `<main id='main'>${hub}</main>`, title: hub, hub, repo }),
   };
 }
 

@@ -84,12 +84,7 @@ function openShortcutsDialog(trigger = null) {
     closeOverlay("shortcuts");
     return;
   }
-  openOverlay({
-    id: "shortcuts",
-    el: dialog,
-    modal: true,
-    trigger,
-  });
+  openOverlay({ id: "shortcuts", el: dialog, modal: true, trigger });
 }
 
 function handleKeydown(ev) {

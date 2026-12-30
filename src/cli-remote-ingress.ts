@@ -93,10 +93,7 @@ export function resolveRemoteIngressOptions(
   env: Env,
 ): RemoteIngressOptions | undefined {
   const rawPort = pick(values["remote-ingress-port"], env, "PORT");
-  const port = parseBoundedInt(rawPort, "--remote-ingress-port", {
-    min: MIN_PORT,
-    max: MAX_PORT,
-  });
+  const port = parseBoundedInt(rawPort, "--remote-ingress-port", { min: MIN_PORT, max: MAX_PORT });
   const allowHilMutations = resolveSwitch(values["remote-ingress-allow-hil"], env, "ALLOW_HIL");
   const requireJwtForReads = resolveSwitch(
     values["remote-ingress-require-jwt-reads"],

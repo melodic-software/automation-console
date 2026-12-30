@@ -20,23 +20,14 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
     },
     execution: {
       defaultHarness: "claude-code",
-      stages: {
-        "security-review": { harness: "claude-code", model: "opus" },
-      },
+      stages: { "security-review": { harness: "claude-code", model: "opus" } },
     },
-    workAdmission: {
-      enabled: true,
-      lowWater: 2,
-      highWater: 6,
-    },
+    workAdmission: { enabled: true, lowWater: 2, highWater: 6 },
   });
   const divergentConfig = JSON.stringify({
     schemaVersion: 1,
     reviewers: ["platform-team", "sec-bot"],
-    stages: {
-      "work-implementation": { enabled: true },
-      "code-review": { enabled: true },
-    },
+    stages: { "work-implementation": { enabled: true }, "code-review": { enabled: true } },
     execution: { defaultHarness: "gemini-cli" },
     workAdmission: { enabled: true, lowWater: 1, highWater: 3 },
   });
@@ -127,25 +118,17 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
       }
       if (target.endsWith("/repos/acme/alpha/contents/automation.json")) {
         return Response.json(
-          {
-            encoding: "base64",
-            content: Buffer.from(validConfig, "utf8").toString("base64"),
-          },
+          { encoding: "base64", content: Buffer.from(validConfig, "utf8").toString("base64") },
           { headers: { etag: '"alpha-cfg"' } },
         );
       }
       if (target.endsWith("/repos/acme/beta/contents/automation.json")) {
         return Response.json(
-          {
-            encoding: "base64",
-            content: Buffer.from(divergentConfig, "utf8").toString("base64"),
-          },
+          { encoding: "base64", content: Buffer.from(divergentConfig, "utf8").toString("base64") },
           { headers: { etag: '"beta-cfg"' } },
         );
       }
-      return new Response(JSON.stringify({ message: "Not Found" }), {
-        status: 404,
-      });
+      return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     },
   });
 

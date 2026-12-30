@@ -22,11 +22,7 @@ export type CfAccessVerifier = (token: string) => Promise<boolean>;
 
 /** `email` and `exp` are claims from a signature-verified token, never from an unverified one. */
 export type CfAccessIdentity =
-  | {
-      readonly valid: true;
-      readonly email: string | undefined;
-      readonly exp: number;
-    }
+  | { readonly valid: true; readonly email: string | undefined; readonly exp: number }
   | { readonly valid: false };
 
 export type CfAccessIdentityVerifier = (token: string) => Promise<CfAccessIdentity>;

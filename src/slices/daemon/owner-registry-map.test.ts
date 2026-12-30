@@ -67,10 +67,7 @@ test("createOwnerRegistryProviderMap preserves explicit registryRepo override wh
   };
 
   const client = createGitHubEtagClient({ fetchImpl, token: "tok" });
-  const regMap = createOwnerRegistryProviderMap({
-    client,
-    registryRepo: "central/policies",
-  });
+  const regMap = createOwnerRegistryProviderMap({ client, registryRepo: "central/policies" });
 
   await regMap.loadForTargets([{ owner: "acme", repo: "app" }], "all");
 

@@ -29,12 +29,7 @@ const GLOBAL_OPTION_KEYS: readonly string[] = Object.freeze([
 ]);
 
 function opt(flag: string, summary: string, arg?: string, hidden?: boolean): CliOptionDoc {
-  return Object.freeze({
-    flag,
-    summary,
-    ...(arg ? { arg } : {}),
-    ...(hidden ? { hidden } : {}),
-  });
+  return Object.freeze({ flag, summary, ...(arg ? { arg } : {}), ...(hidden ? { hidden } : {}) });
 }
 
 const OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = Object.freeze({

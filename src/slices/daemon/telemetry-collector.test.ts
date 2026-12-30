@@ -27,11 +27,7 @@ const SHA = "a".repeat(40);
 test("extractZipEntries unpacks stored (method 0) and deflated (method 8) entries and rejects corrupt buffers", () => {
   const zip = buildTestZip([
     { name: "nested/", content: "", method: 0 },
-    {
-      name: "stored.jsonl",
-      content: '{"kind":"e2e-lead-time","leadTimeMs":120000}\n',
-      method: 0,
-    },
+    { name: "stored.jsonl", content: '{"kind":"e2e-lead-time","leadTimeMs":120000}\n', method: 0 },
     {
       name: "deflated.jsonl",
       content:
@@ -51,11 +47,7 @@ test("extractZipEntries unpacks stored (method 0) and deflated (method 8) entrie
 
 test("GitHubEtagClient.downloadBinary follows 302 redirect WITHOUT leaking Authorization header", async () => {
   const zipBytes = buildTestZip([
-    {
-      name: "telemetry.jsonl",
-      content: '{"kind":"perf-check","durationMs":1000}\n',
-      method: 8,
-    },
+    { name: "telemetry.jsonl", content: '{"kind":"perf-check","durationMs":1000}\n', method: 8 },
   ]);
   const calls: {
     readonly url: string;
@@ -114,11 +106,7 @@ test("GitHubEtagClient.downloadBinary follows 302 redirect WITHOUT leaking Autho
 });
 
 test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs with LRU/ETag dedup, merged PRs, CI-hold churn, and concurrency", async () => {
-  const artCtx = deriveTraceContext({
-    stage: "work",
-    runId: "1003",
-    runAttempt: 1,
-  });
+  const artCtx = deriveTraceContext({ stage: "work", runId: "1003", runAttempt: 1 });
   const artifactSpan = buildOtlpSpanRecord({
     traceparent: artCtx.traceparent,
     spanName: "automation.work.artifact",
@@ -307,16 +295,8 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
       expired: false,
       workflow_run: { id: 1003 },
     },
-    {
-      id: 702,
-      name: "automation-otel-expired",
-      expired: true,
-    },
-    {
-      id: 703,
-      name: "unrelated-build-log",
-      expired: false,
-    },
+    { id: 702, name: "automation-otel-expired", expired: true },
+    { id: 703, name: "unrelated-build-log", expired: false },
   ];
 
   const client = createGitHubEtagClient({
@@ -364,13 +344,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
           isDraft: false,
           mergeable: "MERGEABLE" as const,
           reviewDecision: "APPROVED" as const,
-          checks: [
-            {
-              name: "CI Status",
-              kind: "check" as const,
-              state: "FAILURE" as const,
-            },
-          ],
+          checks: [{ name: "CI Status", kind: "check" as const, state: "FAILURE" as const }],
           unresolvedThreads: [],
           hadPreviousPassingCi: true,
           ownerGatePending: false,
@@ -383,13 +357,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
           isDraft: false,
           mergeable: "MERGEABLE" as const,
           reviewDecision: "APPROVED" as const,
-          checks: [
-            {
-              name: "CI Status",
-              kind: "check" as const,
-              state: "SUCCESS" as const,
-            },
-          ],
+          checks: [{ name: "CI Status", kind: "check" as const, state: "SUCCESS" as const }],
           unresolvedThreads: [],
           hadPreviousPassingCi: false,
           ownerGatePending: false,
@@ -398,10 +366,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
     },
   ];
 
-  const collector = createTelemetryCollector({
-    client,
-    maxArtifactCacheSize: 2,
-  });
+  const collector = createTelemetryCollector({ client, maxArtifactCacheSize: 2 });
   const events1 = await collector.collectCycle({
     targets: [{ owner: "acme", repo: "app" }],
     snapshots,
@@ -411,9 +376,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
   assert.equal(zipDownloads, 1);
   assert.equal(collector.getArtifactCacheSize(), 1);
 
-  const rollup1 = computeKpiRollup(events1, {
-    generatedAt: "2026-12-05T12:00:00Z",
-  });
+  const rollup1 = computeKpiRollup(events1, { generatedAt: "2026-12-05T12:00:00Z" });
   assert.equal(rollup1.workflowSkipRepeat.totalRuns, 9);
   assert.equal(rollup1.workflowSkipRepeat.skippedRuns, 1);
   assert.equal(rollup1.workflowSkipRepeat.repeatRuns, 0);
@@ -438,9 +401,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
   assert.ok(rollup1.perfBudget.checksCount >= 2);
 
   const traces = queryTraces(events1, { observedAt: "2026-12-05T12:00:00Z" });
-  const status = computeFleetStatus(snapshots, {
-    observedAt: "2026-12-05T12:00:00Z",
-  });
+  const status = computeFleetStatus(snapshots, { observedAt: "2026-12-05T12:00:00Z" });
   const stages = summarizeLifecycleStages(traces, status, rollup1);
   assert.equal(stages.length, 7);
   for (const stage of stages) {
@@ -462,9 +423,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
   assert.equal(runsCalls, 4);
   assert.equal(zipDownloads, 1);
   assert.equal(client.getBudgetState().notModifiedHits, 4);
-  const rollup2 = computeKpiRollup(events2, {
-    generatedAt: "2026-12-05T12:01:00Z",
-  });
+  const rollup2 = computeKpiRollup(events2, { generatedAt: "2026-12-05T12:01:00Z" });
   assert.equal(rollup2.concurrencySaturation.samples, 2);
 });
 
@@ -478,9 +437,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
         return Response.json([]);
       }
       if (target.endsWith("/graphql")) {
-        const body = JSON.parse(String(init?.body ?? "{}")) as {
-          readonly query: string;
-        };
+        const body = JSON.parse(String(init?.body ?? "{}")) as { readonly query: string };
         assert.match(String(body.query), /issueFieldValues/u);
         return Response.json({
           data: {
@@ -490,12 +447,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
                   {
                     number: 1,
                     issueFieldValues: {
-                      nodes: [
-                        {
-                          name: "agent-ready",
-                          field: { name: "Work status" },
-                        },
-                      ],
+                      nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
                     },
                   },
                   {
@@ -663,13 +615,7 @@ test("createTelemetryCollector applies snapshot pr-ci-hold fallback per (reposit
       const target = String(url);
       if (target.includes("/repos/acme/alpha/actions/artifacts?")) {
         return Response.json({
-          artifacts: [
-            {
-              id: 901,
-              name: "automation-telemetry-pr-pipeline-42-1",
-              expired: false,
-            },
-          ],
+          artifacts: [{ id: 901, name: "automation-telemetry-pr-pipeline-42-1", expired: false }],
         });
       }
       if (target.endsWith("/repos/acme/alpha/actions/artifacts/901/zip")) {
@@ -718,12 +664,7 @@ test("createTelemetryCollector applies snapshot pr-ci-hold fallback per (reposit
         observedAt: "2026-12-05T12:00:00Z",
         prs: [makePr(42, true), makePr(43, true)],
       },
-      {
-        owner: "acme",
-        repo: "beta",
-        observedAt: "2026-12-05T12:00:00Z",
-        prs: [makePr(42, true)],
-      },
+      { owner: "acme", repo: "beta", observedAt: "2026-12-05T12:00:00Z", prs: [makePr(42, true)] },
     ],
     observedAt: "2026-12-05T12:00:00Z",
   });
@@ -747,11 +688,7 @@ test("extractZipEntries safely skips entries whose inflated size exceeds maxEntr
   const baseZip = Buffer.from(
     buildTestZip([
       { name: "bomb.jsonl", content: big, method: 8 },
-      {
-        name: "ok.jsonl",
-        content: '{"kind":"perf-check","durationMs":10}\n',
-        method: 8,
-      },
+      { name: "ok.jsonl", content: '{"kind":"perf-check","durationMs":10}\n', method: 8 },
     ]),
   );
   const understatedSize = 10;

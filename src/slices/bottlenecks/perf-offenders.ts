@@ -145,10 +145,7 @@ export function extractPerfBudgetOffenders(
   perfBudgetEvents: readonly Record<string, unknown>[],
   defaultBudgetMs: number,
   webBaseUrl?: string,
-): {
-  readonly repository: string;
-  readonly topOffenders: readonly PerfBudgetOffender[];
-} {
+): { readonly repository: string; readonly topOffenders: readonly PerfBudgetOffender[] } {
   const candidates: PerfBudgetOffender[] = [];
   const breachRepos = new Set<string>();
 
@@ -166,10 +163,7 @@ export function extractPerfBudgetOffenders(
   const topOffenders = selectFairTopOffenders(candidates, MAX_PERF_BUDGET_OFFENDERS);
   const repository = resolveBreachScope(breachRepos);
 
-  return Object.freeze({
-    repository,
-    topOffenders: Object.freeze(topOffenders),
-  });
+  return Object.freeze({ repository, topOffenders: Object.freeze(topOffenders) });
 }
 
 const QUEUE_WAIT_EVENT_KINDS = new Set(["runner-queue-wait", "perf-check", "workflow-run"]);

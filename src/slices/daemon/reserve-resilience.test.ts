@@ -116,13 +116,7 @@ test("fetchGatedOpenPrsGraphql carries forward on pre-check and mid-pagination r
         repository: {
           pullRequests: {
             pageInfo: { hasNextPage: false, endCursor: null },
-            nodes: [
-              {
-                number: 5,
-                headRefOid: "abc123",
-                reviewDecision,
-              },
-            ],
+            nodes: [{ number: 5, headRefOid: "abc123", reviewDecision }],
           },
         },
       };

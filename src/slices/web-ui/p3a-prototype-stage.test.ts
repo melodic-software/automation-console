@@ -192,16 +192,18 @@ test("Preview markers parse 1..N artifacts, strip spoofed labels/visibility on u
   assert.equal(fallback?.localTrusted, true);
   assert.equal(fallback?.hosted, undefined);
 
+  interface PreviewArtifact {
+    url: string;
+    visibility: string;
+    lifecycle: string;
+    label: string;
+    trusted: boolean;
+  }
+
   const liveMod = (await import(
     new URL("./client/prototype-preview-live.js", import.meta.url).href
   )) as {
-    resolvePreviewArtifacts: (entity: unknown) => Array<{
-      url: string;
-      visibility: string;
-      lifecycle: string;
-      label: string;
-      trusted: boolean;
-    }>;
+    resolvePreviewArtifacts: (entity: unknown) => Array<PreviewArtifact>;
     formatPreviewShareInvite: (
       artifact: { label: string; url: string; visibility: string; trusted: boolean },
       ctx?: { repository?: string; number?: number },
@@ -715,9 +717,7 @@ test("held PRs offer a confirmed SHA-bound release without generic preview appro
   };
   const preview = (await import(
     new URL("./client/prototype-preview.js", import.meta.url).href
-  )) as {
-    renderPrototypePreview: (el: FakeEl, entity: unknown, ctx: unknown) => void;
-  };
+  )) as { renderPrototypePreview: (el: FakeEl, entity: unknown, ctx: unknown) => void };
   const previous = globalThis.document;
   t.after(() => {
     globalThis.document = previous;

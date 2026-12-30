@@ -125,12 +125,7 @@ export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSe
     const bounded = capturePaneText(runTmux, socketName, target);
     if (bounded === null) return rec.lastSnapshot;
     const now = new Date().toISOString();
-    raw[idx] = {
-      ...rec,
-      lastSnapshot: scrubSecretText(bounded),
-      snapshotAt: now,
-      updatedAt: now,
-    };
+    raw[idx] = { ...rec, lastSnapshot: scrubSecretText(bounded), snapshotAt: now, updatedAt: now };
     writeAllRaw(raw);
     return bounded;
   }

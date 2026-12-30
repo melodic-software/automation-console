@@ -179,10 +179,7 @@ function isAliasOfDefaultStage(stage: string): boolean {
 function partitionStages(
   stages: ResolvedAutomationConfig["stages"],
   declaredStages: ReadonlySet<string>,
-): {
-  readonly enabledStages: readonly string[];
-  readonly disabledStages: readonly string[];
-} {
+): { readonly enabledStages: readonly string[]; readonly disabledStages: readonly string[] } {
   const names = Object.keys(stages).filter(
     (name) => declaredStages.has(name) || !isAliasOfDefaultStage(name),
   );

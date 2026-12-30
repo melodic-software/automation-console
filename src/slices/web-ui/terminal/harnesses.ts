@@ -359,10 +359,7 @@ export function createHarnessRegistry(options: HarnessRegistryOptions = {}): Har
     const catalog = listPluginProfiles(projectDir);
     const match: ResolvedPluginProfile | undefined = catalog.profiles.find((p) => p.id === clean);
     if (!match) throw new RangeError(`Unknown plugin profile "${clean}"`);
-    return translatePluginProfileToClaudeArgs(match, {
-      homeDir,
-      pluginsRoot: options.pluginsRoot,
-    });
+    return translatePluginProfileToClaudeArgs(match, { homeDir, pluginsRoot: options.pluginsRoot });
   }
 
   return Object.freeze({

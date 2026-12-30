@@ -190,13 +190,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
       const bytes = etagEntryBytes(req.url, outcome.hdrs.etag, outcome.body);
       etagCache.set(
         req.url,
-        {
-          etag: outcome.hdrs.etag,
-          body: outcome.body,
-          bytes,
-          hasNextPage,
-          savedAtMs: cfg.nowMs(),
-        },
+        { etag: outcome.hdrs.etag, body: outcome.body, bytes, hasNextPage, savedAtMs: cfg.nowMs() },
         bytes,
       );
       etagStore.markDirty();

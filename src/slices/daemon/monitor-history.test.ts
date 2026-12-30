@@ -9,11 +9,7 @@ test("daemon snapshots reuse immutable KPI history until the next cycle", async 
     token: null,
     enableLiveTelemetry: false,
     enableWorktreeAudit: false,
-    fetchRepo: async (target, observedAt) => ({
-      ...target,
-      observedAt,
-      prs: [],
-    }),
+    fetchRepo: async (target, observedAt) => ({ ...target, observedAt, prs: [] }),
   });
   try {
     const initial = daemon.getState().history;

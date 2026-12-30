@@ -97,10 +97,7 @@ export function createTerminalDockRuntime(options: TerminalDockOptions = {}): Te
       env: options.env,
       ...options.sessionStoreOptions,
     });
-  const wsBridge = createTerminalWsBridge({
-    sessionStore,
-    ptyBridgePath: options.ptyBridgePath,
-  });
+  const wsBridge = createTerminalWsBridge({ sessionStore, ptyBridgePath: options.ptyBridgePath });
 
   return Object.freeze({
     enabled,

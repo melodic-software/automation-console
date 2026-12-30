@@ -133,16 +133,8 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
     targets: [{ owner: "acme", repo: "app" }],
     snapshots: [],
     fileEvents: [
-      {
-        kind: "perf-check",
-        durationMs: 999_999,
-        recordedAt: "2026-12-04T01:00:00Z",
-      },
-      {
-        kind: "perf-check",
-        durationMs: 12_000,
-        recordedAt: "2026-12-05T10:15:00Z",
-      },
+      { kind: "perf-check", durationMs: 999_999, recordedAt: "2026-12-04T01:00:00Z" },
+      { kind: "perf-check", durationMs: 12_000, recordedAt: "2026-12-05T10:15:00Z" },
     ],
     observedAt: "2026-12-05T12:00:00Z",
   });
@@ -169,9 +161,7 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
     "pre-cutover artifact 801 must be skipped before ZIP download",
   );
 
-  const rollup = computeKpiRollup(events, {
-    generatedAt: "2026-12-05T12:00:00Z",
-  });
+  const rollup = computeKpiRollup(events, { generatedAt: "2026-12-05T12:00:00Z" });
   assert.equal(rollup.workflowSkipRepeat.totalRuns, 1);
   assert.equal(rollup.autonomousMerge.totalMerges, 1);
   assert.equal(rollup.autonomousMerge.autonomousMerges, 1);
@@ -187,23 +177,12 @@ test("filterRecordsSince filters OTLP resourceSpans per individual span regardle
 
   const makeOtlp = (spans: readonly Record<string, unknown>[]) => ({
     resourceSpans: [
-      {
-        resource: { attributes: [] },
-        scopeSpans: [{ scope: { name: "runner" }, spans }],
-      },
+      { resource: { attributes: [] }, scopeSpans: [{ scope: { name: "runner" }, spans }] },
     ],
   });
 
-  const oldSpan = {
-    traceId: "a".repeat(32),
-    spanId: "1".repeat(16),
-    endTimeUnixNano: oldNano,
-  };
-  const newSpan = {
-    traceId: "b".repeat(32),
-    spanId: "2".repeat(16),
-    endTimeUnixNano: newNano,
-  };
+  const oldSpan = { traceId: "a".repeat(32), spanId: "1".repeat(16), endTimeUnixNano: oldNano };
+  const newSpan = { traceId: "b".repeat(32), spanId: "2".repeat(16), endTimeUnixNano: newNano };
 
   for (const order of [
     [oldSpan, newSpan],
@@ -212,9 +191,7 @@ test("filterRecordsSince filters OTLP resourceSpans per individual span regardle
     const filtered = filterRecordsSince([makeOtlp(order)], cutoffMs);
     assert.equal(filtered.length, 1);
     const rs = filtered[0]?.resourceSpans as Array<{
-      readonly scopeSpans: Array<{
-        readonly spans: Array<{ readonly spanId: string }>;
-      }>;
+      readonly scopeSpans: Array<{ readonly spans: Array<{ readonly spanId: string }> }>;
     }>;
     assert.equal(rs.length, 1);
     assert.equal(rs[0]?.scopeSpans.length, 1);
@@ -272,10 +249,7 @@ test("collectCycle retains workflows created before --since when updated_at comp
     },
   });
 
-  const collector = createTelemetryCollector({
-    client,
-    since: "2026-12-05T10:00:00Z",
-  });
+  const collector = createTelemetryCollector({ client, since: "2026-12-05T10:00:00Z" });
   const records = await collector.collectCycle({
     targets: [{ owner: "acme", repo: "app", defaultBranch: "main" }],
     snapshots: [],
@@ -292,9 +266,9 @@ test("collectCycle retains workflows created before --since when updated_at comp
     outcomes.map((r) => r.runId),
     [3002],
   );
-  const spans = queryTraces(records, {
-    observedAt: "2026-12-05T12:00:00Z",
-  }).traces.flatMap((t) => t.spans);
+  const spans = queryTraces(records, { observedAt: "2026-12-05T12:00:00Z" }).traces.flatMap(
+    (t) => t.spans,
+  );
   assert.ok(spans.some((s) => s.status === "success" && s.entityId === "55"));
 });
 

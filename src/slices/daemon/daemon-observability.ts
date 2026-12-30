@@ -81,10 +81,7 @@ export function createDaemonObservabilityCollector(params: {
     failoverRollbackTier: options.failoverRollbackTier,
     onWarning,
   });
-  const ccarClient = createCcarClient({
-    url: options.ccarUrl,
-    fetchImpl: options.fetchImpl,
-  });
+  const ccarClient = createCcarClient({ url: options.ccarUrl, fetchImpl: options.fetchImpl });
   const enableLocalCapacity = options.enableHostProbes ?? true;
   const capacityCollector = enableLocalCapacity
     ? createLocalCapacityCollector({ worktreesPath: options.reposRoot })
@@ -130,8 +127,5 @@ export function createDaemonObservabilityCollector(params: {
     return state;
   }
 
-  return Object.freeze({
-    collect,
-    getState: () => state,
-  });
+  return Object.freeze({ collect, getState: () => state });
 }

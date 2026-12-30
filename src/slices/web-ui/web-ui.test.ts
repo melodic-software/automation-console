@@ -52,9 +52,7 @@ test("web-ui enforces loopback 127.0.0.1 / ::1 binding, strict CSP, external /ap
       ],
     },
   ]);
-  const bottlenecks = analyzeBottlenecks({
-    observedAt: "2026-12-03T12:00:00Z",
-  });
+  const bottlenecks = analyzeBottlenecks({ observedAt: "2026-12-03T12:00:00Z" });
   const traces = queryTraces([], { observedAt: "2026-12-03T12:00:00Z" });
 
   const html = renderDashboardHtml({ status, bottlenecks, traces });
@@ -177,13 +175,7 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
       isDraft: false,
       mergeable: "MERGEABLE" as const,
       reviewDecision: "APPROVED" as const,
-      checks: [
-        {
-          name: "CI Status",
-          kind: "check" as const,
-          state: "SUCCESS" as const,
-        },
-      ],
+      checks: [{ name: "CI Status", kind: "check" as const, state: "SUCCESS" as const }],
       unresolvedThreads: [],
       hadPreviousPassingCi: false,
       ownerGatePending: false,
@@ -266,9 +258,7 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
     interface LiveStatePayload {
       readonly schemaVersion: number;
       readonly observedAt: string;
-      readonly snapshot: {
-        readonly status: { readonly summary: { readonly totalPrs: number } };
-      };
+      readonly snapshot: { readonly status: { readonly summary: { readonly totalPrs: number } } };
       readonly kpiCards: readonly { readonly id: string }[];
       readonly repoConventions: readonly unknown[];
       readonly validationChecks: readonly { readonly id: string }[];
@@ -434,10 +424,7 @@ test("web-ui exposes dodScorecard on /api/state and renders DoD scorecard + micr
     const stateRes = await fetch(`${server.url}/api/state`);
     assert.equal(stateRes.status, 200);
     const state = (await stateRes.json()) as {
-      readonly dodScorecard: {
-        readonly totalCount: number;
-        readonly overallStatus: string;
-      };
+      readonly dodScorecard: { readonly totalCount: number; readonly overallStatus: string };
       readonly snapshot: {
         readonly bottlenecks: {
           readonly bottlenecks: readonly {
@@ -546,10 +533,7 @@ test("web-ui exposes per-repo mainRedByRepo and runnerQueueWait on /api/state, /
     const bJson = (await bRes.json()) as {
       readonly mainRedDurationMs: number | null;
       readonly mainRedByRepo: readonly { readonly repository: string }[];
-      readonly runnerQueueWait: {
-        readonly sustained: boolean;
-        readonly breachCount: number;
-      };
+      readonly runnerQueueWait: { readonly sustained: boolean; readonly breachCount: number };
     };
     assert.equal(bJson.mainRedDurationMs, 1_200_000);
     assert.equal(bJson.mainRedByRepo.length, 1);
@@ -587,12 +571,7 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
         models: ["claude-opus-4-6"],
         runId: 5001,
         costUsd: 1.75,
-        usage: {
-          input: 18_000,
-          output: 4_000,
-          cacheRead: 9_000,
-          cacheCreation: 2_500,
-        },
+        usage: { input: 18_000, output: 4_000, cacheRead: 9_000, cacheCreation: 2_500 },
       },
       {
         kind: "lane-outcome",
@@ -603,12 +582,7 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
         models: ["claude-sonnet-4-6"],
         runId: 5002,
         costUsd: 0.65,
-        usage: {
-          input: 8_000,
-          output: 2_000,
-          cacheRead: 3_000,
-          cacheCreation: 1_200,
-        },
+        usage: { input: 8_000, output: 2_000, cacheRead: 3_000, cacheCreation: 1_200 },
       },
       {
         kind: "lane-outcome",
@@ -620,20 +594,12 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
         models: ["claude-sonnet-4-6"],
         runId: 5003,
         costUsd: 0.25,
-        usage: {
-          input: 4_000,
-          output: 1_000,
-          cacheRead: 1_000,
-          cacheCreation: 300,
-        },
+        usage: { input: 4_000, output: 1_000, cacheRead: 1_000, cacheCreation: 300 },
       },
     ],
   });
   const server = await startDashboardServer({
-    getSnapshot: () => ({
-      ...emptySnapshot(observedAt),
-      bottlenecks,
-    }),
+    getSnapshot: () => ({ ...emptySnapshot(observedAt), bottlenecks }),
   });
   try {
     interface SpendState {
@@ -679,13 +645,9 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
     const bRes = await fetch(`${server.url}/api/bottlenecks`);
     assert.equal(bRes.status, 200);
     const bJson = (await bRes.json()) as {
-      readonly kpiRollup: {
-        readonly tokenUsage: { readonly totalCacheCreationTokens: number };
-      };
+      readonly kpiRollup: { readonly tokenUsage: { readonly totalCacheCreationTokens: number } };
       readonly spendBreakdown: {
-        readonly spendByCategory: {
-          readonly evals: { readonly costUsd: number };
-        };
+        readonly spendByCategory: { readonly evals: { readonly costUsd: number } };
       };
       readonly wasteSummary: { readonly maxTurnsCount: number };
     };
@@ -810,11 +772,7 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
       harness: "claude-code",
       provider: "anthropic",
       model: "claude-sonnet-4-6",
-      routing: {
-        workType: "coding",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
+      routing: { workType: "coding", capabilityTier: "balanced", enforcement: "catalog-enforced" },
       stopReason: "completed",
       usage: {
         inputTokens: 100,
@@ -862,12 +820,7 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
       collector: {
         discoveryMode: "configured",
         cycleCount: 1,
-        errors: [
-          {
-            repository: "acme/web",
-            message: "failed auth Bearer secretToken1234",
-          },
-        ],
+        errors: [{ repository: "acme/web", message: "failed auth Bearer secretToken1234" }],
       },
     }),
   });
@@ -891,9 +844,7 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
     assert.match(collectionHtml, /\[REDACTED\]/u);
 
     const health = (await (await fetch(`${server.url}/healthz`)).json()) as {
-      readonly collector: {
-        readonly errors: readonly { readonly message: string }[];
-      };
+      readonly collector: { readonly errors: readonly { readonly message: string }[] };
     };
     assert.equal(JSON.stringify(health).includes("secretToken1234"), false);
     assert.match(health.collector.errors[0]?.message ?? "", /\[REDACTED\]/u);
@@ -912,9 +863,7 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
     };
     assert.equal(resJson.result.usage.inputTokens, 100);
 
-    const sseRes = await fetch(`${server.url}/api/events`, {
-      signal: sseAbort.signal,
-    });
+    const sseRes = await fetch(`${server.url}/api/events`, { signal: sseAbort.signal });
     assert.equal(sseRes.status, 200);
     assert.ok(sseRes.body);
     const reader = sseRes.body.getReader();
@@ -924,15 +873,8 @@ test("startDashboardServer integrates SSE /api/events, /api/runs inspection, HIL
     };
     const dispatchRes = await fetch(`${server.url}/api/hil/dispatch`, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-console-token": session.csrfToken,
-      },
-      body: JSON.stringify({
-        repository: "acme/web",
-        workflow: "explore.yml",
-        ref: "main",
-      }),
+      headers: { "content-type": "application/json", "x-console-token": session.csrfToken },
+      body: JSON.stringify({ repository: "acme/web", workflow: "explore.yml", ref: "main" }),
     });
     assert.equal(dispatchRes.status, 202);
     assert.equal(execCalls.length, 1);

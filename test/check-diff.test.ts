@@ -96,11 +96,7 @@ test("resolveToolBinary checks local node_modules, falls back to linked worktree
     sharedBin,
   );
   assert.equal(
-    resolveToolBinary("biome", {
-      pkgRoot: worktreeRoot,
-      gitCommonDir: null,
-      exists: () => false,
-    }),
+    resolveToolBinary("biome", { pkgRoot: worktreeRoot, gitCommonDir: null, exists: () => false }),
     "biome",
   );
 });
@@ -199,9 +195,7 @@ for (const file of ["src/slices/web-ui/client/example.ts", "src/example.test.ts"
   });
 }
 
-const KNIP_REPORT = JSON.stringify({
-  issues: [{ file: "src/a.ts", exports: [{ name: "foo" }] }],
-});
+const KNIP_REPORT = JSON.stringify({ issues: [{ file: "src/a.ts", exports: [{ name: "foo" }] }] });
 const KNIP_RUN = { status: 1, stdout: KNIP_REPORT, output: KNIP_REPORT };
 
 test("evaluateKnipRun asks for the installed packages instead of counting false findings", () => {

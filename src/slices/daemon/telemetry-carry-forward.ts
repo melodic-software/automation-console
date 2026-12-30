@@ -67,13 +67,7 @@ export function backfillCachedArtifactEntries(
         : withRepo;
     const changed = enriched.some((rec, idx) => rec !== entry.records[idx]);
     if (!changed) continue;
-    setCachedArtifact(
-      entry.id,
-      Object.freeze({
-        ...entry,
-        records: Object.freeze(enriched),
-      }),
-    );
+    setCachedArtifact(entry.id, Object.freeze({ ...entry, records: Object.freeze(enriched) }));
   }
 }
 

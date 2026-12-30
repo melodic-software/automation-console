@@ -36,9 +36,7 @@ function buildRawOtlpRecord(params: {
   return {
     resourceSpans: [
       {
-        resource: {
-          attributes: params.resourceAttrs ?? [otlpStr("service.name", "ci-workflows")],
-        },
+        resource: { attributes: params.resourceAttrs ?? [otlpStr("service.name", "ci-workflows")] },
         scopeSpans: [
           {
             scope: { name: "ci-workflows", version: "1.0.0" },
@@ -173,9 +171,7 @@ test("lifecycle-event with usage, costUsd, turns, maxTurns, models, and credenti
   assert.deepEqual(normalized.models, ["claude-sonnet-4-6"]);
   assert.equal(normalized.credential, "CLAUDE_WORK_OAUTH_TOKEN");
 
-  const rollup = computeKpiRollup([lifecycleEvent], {
-    generatedAt: "2026-12-18T10:10:00Z",
-  });
+  const rollup = computeKpiRollup([lifecycleEvent], { generatedAt: "2026-12-18T10:10:00Z" });
 
   assert.equal(rollup.workflowSkipRepeat.totalRuns, 1);
   assert.equal(rollup.tokenUsage.totalInputTokens, 18_000);
@@ -378,9 +374,7 @@ test("standalone OTLP resourceSpans with gen_ai.usage.* attributes rolls up toke
   assert.equal(rollup.tokenUsage.totalCacheCreationTokens, 1_500);
   assert.equal(rollup.tokenUsage.totalCostUsd, 0.28);
   assert.equal(rollup.spendByCategory.automation.runs, 2);
-  assert.deepEqual(rollup.spendByModel, {
-    "claude-sonnet-4-6": { costUsd: 0.28, runs: 1 },
-  });
+  assert.deepEqual(rollup.spendByModel, { "claude-sonnet-4-6": { costUsd: 0.28, runs: 1 } });
   assert.deepEqual(rollup.spendByCredential, {
     CLAUDE_UNBLOCK_KEY: { costUsd: 0.28, runs: 1, handoffs: 0 },
     unattributed: { costUsd: 0, runs: 1, handoffs: 0 },

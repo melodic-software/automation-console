@@ -97,10 +97,7 @@ async function handleD8CheckRunsRoute(target: string, state: D8SnapshotState): P
   await new Promise((r) => setTimeout(r, 5));
   state.activeChecks -= 1;
   return Response.json(
-    {
-      total_count: 1,
-      check_runs: [{ name: "CI", status: "completed", conclusion: "success" }],
-    },
+    { total_count: 1, check_runs: [{ name: "CI", status: "completed", conclusion: "success" }] },
     { headers: { etag: `"cr-${target}"` } },
   );
 }
@@ -117,9 +114,7 @@ function handleD8GraphqlRoute(init: RequestInit | undefined, state: D8SnapshotSt
   state.graphqlIssueCalls += 1;
   return Response.json({
     data: {
-      repository: {
-        issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
-      },
+      repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } },
     },
   });
 }

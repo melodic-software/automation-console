@@ -111,10 +111,7 @@ export function sameDiscloseLimits(
 function parseArrayHarnessProblems(raw: readonly unknown[]): ExtractedHarnessProblems {
   const entries = normalizeHarnessProblemList(raw);
   const structuredProblems = normalizeStructuredHarnessProblemList(raw);
-  return {
-    ...compactObject({ entries, structuredProblems }),
-    count: entries?.length ?? 0,
-  };
+  return { ...compactObject({ entries, structuredProblems }), count: entries?.length ?? 0 };
 }
 
 function tryParseJsonHarnessProblems(trimmed: string): ExtractedHarnessProblems | null {
@@ -163,10 +160,7 @@ function buildExtractedProblems(
     structuredProblems?.length ?? 0,
     ...counts.map((c) => c ?? 0),
   );
-  return {
-    ...compactObject({ entries, structuredProblems }),
-    count,
-  };
+  return { ...compactObject({ entries, structuredProblems }), count };
 }
 
 function isExplicitTopLevelProblemRecord(obj: Record<string, unknown>): boolean {

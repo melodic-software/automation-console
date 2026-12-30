@@ -343,10 +343,7 @@ test("reconcileTelemetryEvents preserves harnessProblems and discloseLimits rega
   const partialA = { ...plainOutcome, discloseLimits: { maxTurns: true, timeoutMs: 300_000 } };
   const partialB = {
     ...plainOutcome,
-    discloseLimits: {
-      startedAt: "2026-12-22T09:55:00Z",
-      deadlineAt: "2026-12-22T10:00:00Z",
-    },
+    discloseLimits: { startedAt: "2026-12-22T09:55:00Z", deadlineAt: "2026-12-22T10:00:00Z" },
   };
   const mergedPartial = reconcileTelemetryEvents([partialA, partialB]);
   assert.deepEqual(mergedPartial[0]?.discloseLimits, {

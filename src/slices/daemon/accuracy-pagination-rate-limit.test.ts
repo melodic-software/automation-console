@@ -8,15 +8,11 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
   const makeNodes = (readyCount: number, nonReadyCount: number) => [
     ...Array.from({ length: readyCount }, () => ({
       number: ++nextIssue,
-      issueFieldValues: {
-        nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-      },
+      issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
     })),
     ...Array.from({ length: nonReadyCount }, () => ({
       number: ++nextIssue,
-      issueFieldValues: {
-        nodes: [{ name: "backlog", field: { name: "Work status" } }],
-      },
+      issueFieldValues: { nodes: [{ name: "backlog", field: { name: "Work status" } }] },
     })),
   ];
 
@@ -98,10 +94,7 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
           data: {
             repository: {
               issues: {
-                pageInfo: {
-                  hasNextPage: true,
-                  endCursor: `cursor-${cappedPageCalls + 1}`,
-                },
+                pageInfo: { hasNextPage: true, endCursor: `cursor-${cappedPageCalls + 1}` },
                 nodes: makeNodes(10, 90),
               },
             },

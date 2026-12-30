@@ -23,9 +23,7 @@ export function renderSystemView(vm: Model, q: Query, extras: RenderExtras = {})
   const rawTab = q.tab || "incidents";
   const topTab = resolveSystemTopTab(rawTab);
   const activeIncidentCount = countActiveIncidents(vm, q.repo);
-  const systemTabs = renderSubTabs("system", topTab, q, {
-    incidents: activeIncidentCount,
-  });
+  const systemTabs = renderSubTabs("system", topTab, q, { incidents: activeIncidentCount });
 
   const bodyHtml = INCIDENT_TABS.has(rawTab)
     ? renderIncidentsView(vm, { ...q, tab: rawTab }, extras)

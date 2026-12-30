@@ -17,12 +17,7 @@ test("fetchMainBranchRuns queries pr-require-checks.yml first, paginates 1-2 pag
   const observedMs = Date.parse(observedAt);
   const hourMs = 3_600_000;
 
-  const page1 = buildRunPage({
-    startId: 6200,
-    count: 100,
-    startMs: observedMs,
-    stepMs: hourMs,
-  });
+  const page1 = buildRunPage({ startId: 6200, count: 100, startMs: observedMs, stepMs: hourMs });
   const page2 = buildRunPage({
     startId: 6101,
     count: 100,
@@ -337,12 +332,7 @@ test("fetchMainBranchRuns fails closed when page > 1 returns HTTP 404 after full
   const observedAt = "2026-12-07T12:00:00Z";
   const observedMs = Date.parse(observedAt);
   const hourMs = 3_600_000;
-  const page1 = buildRunPage({
-    startId: 9400,
-    count: 100,
-    startMs: observedMs,
-    stepMs: hourMs,
-  });
+  const page1 = buildRunPage({ startId: 9400, count: 100, startMs: observedMs, stepMs: hourMs });
 
   const midStream404 = await runMainFetchCycle({
     observedAt,

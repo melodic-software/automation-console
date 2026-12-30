@@ -130,10 +130,7 @@ export async function collectRepoSnapshotsBatch(
           : await fetchRepoSnapshot(input.client, target, input.observedAt, convention, {
               onWarning: (warning) =>
                 warnings.push(
-                  Object.freeze({
-                    repository: repoKey,
-                    message: scrubToken(warning, input.token),
-                  }),
+                  Object.freeze({ repository: repoKey, message: scrubToken(warning, input.token) }),
                 ),
               registry: registryForRepo,
               capabilities,

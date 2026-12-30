@@ -27,6 +27,19 @@ export interface TmuxSessionStoreOptions {
   readonly hostId?: string | undefined;
 }
 
+interface ResumedSession {
+  readonly session: ManagedTerminalSession | null;
+  readonly coldResumed: boolean;
+  readonly resumeArgv: readonly string[] | null;
+}
+
+interface InterruptedSession {
+  readonly ok: boolean;
+  readonly id?: string;
+  readonly state: string;
+  readonly message?: string;
+}
+
 /** Durable tmux session store implementing TerminalSessionPort and HTTP lifecycle operations. */
 export interface TmuxSessionStore extends TerminalSessionPort {
   readonly hostId: string;
@@ -48,18 +61,9 @@ export interface TmuxSessionStore extends TerminalSessionPort {
   readonly parkSession: (id: string) => ManagedTerminalSession | null;
   readonly unparkSession: (id: string) => ManagedTerminalSession | null;
   readonly stopSession: (id: string) => ManagedTerminalSession | null;
-  readonly resumeSession: (id: string) => {
-    readonly session: ManagedTerminalSession | null;
-    readonly coldResumed: boolean;
-    readonly resumeArgv: readonly string[] | null;
-  } | null;
+  readonly resumeSession: (id: string) => ResumedSession | null;
   readonly captureSnapshot: (id: string) => string | null;
-  readonly interruptSession: (id: string) => {
-    readonly ok: boolean;
-    readonly id?: string;
-    readonly state: string;
-    readonly message?: string;
-  } | null;
+  readonly interruptSession: (id: string) => InterruptedSession | null;
   readonly deleteSession: (id: string) => boolean;
   readonly cleanupSessions: (opts?: CleanupManagedSessionsInput) => {
     readonly mode: string;

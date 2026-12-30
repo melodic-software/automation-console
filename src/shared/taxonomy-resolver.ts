@@ -226,12 +226,7 @@ export function resolveWorkflowClassification(
   const stem = normalizeWorkflowStem(input.stem ?? "");
   const { lane, capability } = resolveLaneAndCapability(stem, input.lane, input.capability);
   const spendCategory = resolveSpendCategory(
-    {
-      lane,
-      stage: input.stage,
-      workType: input.workType,
-      explicitCategory: input.spendCategory,
-    },
+    { lane, stage: input.stage, workType: input.workType, explicitCategory: input.spendCategory },
     registry,
   );
   const lifecycleStage =

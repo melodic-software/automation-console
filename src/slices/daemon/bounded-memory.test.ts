@@ -33,12 +33,7 @@ test("GitHubEtagClient enforces maxEtagCacheBytes, skips oversized payloads, sup
     if (reqUrl.includes("/not-found")) {
       const body = makeTrackableBody();
       cancelledBodies.push({ kind: "404", body });
-      return {
-        ok: false,
-        status: 404,
-        headers: new Headers(),
-        body,
-      } as unknown as Response;
+      return { ok: false, status: 404, headers: new Headers(), body } as unknown as Response;
     }
     if (reqUrl.includes("/redirect-bin")) {
       const body = makeTrackableBody();
@@ -185,10 +180,7 @@ test("createTelemetryCollector actively evicts expired TTL entries and enforces 
     fetchImpl: async (url) => {
       const reqUrl = String(url);
       if (reqUrl.includes("/actions/artifacts?") && !reqUrl.endsWith("/zip")) {
-        return Response.json({
-          total_count: activeArtifacts.length,
-          artifacts: activeArtifacts,
-        });
+        return Response.json({ total_count: activeArtifacts.length, artifacts: activeArtifacts });
       }
       const zipMatch = /\/actions\/artifacts\/(\d+)\/zip$/u.exec(reqUrl);
       if (zipMatch) {
@@ -258,10 +250,7 @@ test("createMonitorDaemon retains strictly projected ETag payloads across repeat
         data: {
           repository: {
             pullRequests: { nodes: [] },
-            issues: {
-              pageInfo: { hasNextPage: false, endCursor: null },
-              nodes: [],
-            },
+            issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
           },
         },
       });
@@ -296,11 +285,7 @@ test("createMonitorDaemon retains strictly projected ETag payloads across repeat
               name: "CI Status",
               status: "completed",
               conclusion: "success",
-              output: {
-                title: "ok",
-                summary: giantCheckLog,
-                text: giantCheckLog,
-              },
+              output: { title: "ok", summary: giantCheckLog, text: giantCheckLog },
             },
           ],
         },
@@ -377,9 +362,7 @@ test("GitHubEtagClient keeps AbortSignal active through response body reads and 
                 reject(signal.reason);
                 return;
               }
-              signal.addEventListener("abort", () => reject(signal.reason), {
-                once: true,
-              });
+              signal.addEventListener("abort", () => reject(signal.reason), { once: true });
             }),
         } as unknown as Response;
       }
@@ -394,9 +377,7 @@ test("GitHubEtagClient keeps AbortSignal active through response body reads and 
                 reject(signal.reason);
                 return;
               }
-              signal.addEventListener("abort", () => reject(signal.reason), {
-                once: true,
-              });
+              signal.addEventListener("abort", () => reject(signal.reason), { once: true });
             }),
         } as unknown as Response;
       }

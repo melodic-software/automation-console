@@ -13,10 +13,7 @@ const RATCHETS_FILE = ".github/static-analysis-ratchets.json";
 const RATCHETS_PATH = path.join(PKG_ROOT, RATCHETS_FILE);
 
 function readGitCommonDir(cwd: string): string | null {
-  const res = spawnSync("git", ["rev-parse", "--git-common-dir"], {
-    cwd,
-    encoding: "utf8",
-  });
+  const res = spawnSync("git", ["rev-parse", "--git-common-dir"], { cwd, encoding: "utf8" });
   if (res.error || res.status !== 0) return null;
   const trimmed = (res.stdout ?? "").trim();
   return trimmed || null;
@@ -112,11 +109,7 @@ interface KnipPayload {
 }
 
 export function runProcess(cmd: string, args: readonly string[], cwd = PKG_ROOT): ProcessResult {
-  const res = spawnSync(cmd, args, {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 10 * 1024 * 1024,
-  });
+  const res = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
   if (res.error) {
     const missing = "code" in res.error && res.error.code === "ENOENT";
     return { status: missing ? 127 : 1, stdout: "", output: res.error.message };
@@ -362,13 +355,7 @@ export function evaluateKnipRun(
   try {
     parsed = JSON.parse(res.stdout) as KnipPayload;
   } catch {
-    return [
-      {
-        name: "knip",
-        status: "FAIL",
-        detail: res.output.trim() || "knip parse failed",
-      },
-    ];
+    return [{ name: "knip", status: "FAIL", detail: res.output.trim() || "knip parse failed" }];
   }
   const changedSet = new Set(files.filter(isCodeFile));
   const { total, diffHits } = summarizeKnipFindings(parsed, changedSet);

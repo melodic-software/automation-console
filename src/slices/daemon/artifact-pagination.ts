@@ -178,12 +178,16 @@ function shouldStopAfterArtifactPage(
   return page === params.maxArtifactPages ? "limit" : "continue";
 }
 
-async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsParams): Promise<{
+interface EligibleArtifactScan {
   readonly items: readonly EligibleArtifactItem[];
   readonly completedFullScan: boolean;
   readonly stoppedByCycleBudget: boolean;
   readonly hitEvictedFloor: boolean;
-}> {
+}
+
+async function fetchPaginatedEligibleArtifacts(
+  params: FetchPaginatedArtifactsParams,
+): Promise<EligibleArtifactScan> {
   const state: ArtifactPageScanState = {
     eligible: [],
     seenIds: new Set<number>(),
@@ -195,12 +199,7 @@ async function fetchPaginatedEligibleArtifacts(params: FetchPaginatedArtifactsPa
     completedFullScan: boolean,
     stoppedByCycleBudget = false,
     hitEvictedFloor = false,
-  ) => ({
-    items: state.eligible,
-    completedFullScan,
-    stoppedByCycleBudget,
-    hitEvictedFloor,
-  });
+  ) => ({ items: state.eligible, completedFullScan, stoppedByCycleBudget, hitEvictedFloor });
   for (let page = 1; page <= params.maxArtifactPages; page += 1) {
     const fetched = await fetchArtifactPage(params, basePath, page);
     if (!fetched) return finish(false);

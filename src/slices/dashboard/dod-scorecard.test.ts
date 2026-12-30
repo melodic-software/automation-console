@@ -74,11 +74,7 @@ test("dashboard accuracy: 0ms spans do not collapse stage p90DurationMs, green P
   );
 
   const passZeroRedVm = buildDashboardViewModel(
-    {
-      bottlenecks: greenBottlenecks,
-      traces: mixedTraces,
-      mainRedDurationMs: 0,
-    },
+    { bottlenecks: greenBottlenecks, traces: mixedTraces, mainRedDurationMs: 0 },
     { generatedAt: observedAt },
   );
   const prStage = passZeroRedVm.stages.find((s) => s.id === "pr-pipeline");
@@ -121,9 +117,7 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
     })),
   ];
   const passVm = buildDashboardViewModel(
-    {
-      bottlenecks: analyzeBottlenecks({ observedAt, events: mixedPassEvents }),
-    },
+    { bottlenecks: analyzeBottlenecks({ observedAt, events: mixedPassEvents }) },
     { generatedAt: observedAt },
   );
   const passCard = dodItem(passVm, "autonomous-merge-share");
@@ -138,9 +132,7 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
     MANUAL_MERGE,
   ];
   const failVm = buildDashboardViewModel(
-    {
-      bottlenecks: analyzeBottlenecks({ observedAt, events: failEvents }),
-    },
+    { bottlenecks: analyzeBottlenecks({ observedAt, events: failEvents }) },
     { generatedAt: observedAt },
   );
   const failCard = dodItem(failVm, "autonomous-merge-share");
@@ -153,18 +145,8 @@ test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while report
       bottlenecks: analyzeBottlenecks({
         observedAt,
         events: [
-          {
-            kind: "pr-merge",
-            laneEligible: false,
-            humanAuthored: true,
-            autonomous: false,
-          },
-          {
-            kind: "pr-merge",
-            laneEligible: false,
-            humanAuthored: true,
-            autonomous: false,
-          },
+          { kind: "pr-merge", laneEligible: false, humanAuthored: true, autonomous: false },
+          { kind: "pr-merge", laneEligible: false, humanAuthored: true, autonomous: false },
         ],
       }),
     },
@@ -191,10 +173,7 @@ test("dashboard repository scoping attributes canonical lifecycle spans by expli
         traceparent: "00-9bf92f3577b34da6a3ce929d0e0e4736-30f067aa012902b7-01",
         runRef: { id: "run-lc-repo-1", runner: "github-actions", attempt: 1 },
         changeRef: { kind: "pull-request", id: "42" },
-        dispatchMetadata: {
-          capability: "work-implementation",
-          outcome: "success",
-        },
+        dispatchMetadata: { capability: "work-implementation", outcome: "success" },
       },
     ],
     { observedAt },

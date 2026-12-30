@@ -201,14 +201,8 @@ export function sanitizeCcarHealth(
   return normalizeCcarStatusPayload({
     raw: {
       ...raw,
-      errors: {
-        refresh: raw.refreshErrors,
-        diagnosticsCount: raw.diagnosticsErrorCount,
-      },
-      refresh: {
-        inProgress: raw.refreshInProgress,
-        lockedUntil: raw.refreshLockedUntil,
-      },
+      errors: { refresh: raw.refreshErrors, diagnosticsCount: raw.diagnosticsErrorCount },
+      refresh: { inProgress: raw.refreshInProgress, lockedUntil: raw.refreshLockedUntil },
     },
     endpointUrl,
     observedAt,

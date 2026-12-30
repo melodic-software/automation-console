@@ -121,10 +121,7 @@ function trackConcurrency(delayMs: number) {
 
 test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20 per repo) and covers dedicated intake/discovery runs with 404 resilience", async () => {
   const sampleZip = buildTestZip([
-    {
-      name: "telemetry.jsonl",
-      content: '{"kind":"perf-check","durationMs":1200}\n',
-    },
+    { name: "telemetry.jsonl", content: '{"kind":"perf-check","durationMs":1200}\n' },
   ]);
 
   const repoReads = trackConcurrency(20);
@@ -286,12 +283,8 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
   );
 
   const traces = queryTraces(events1, { observedAt: "2026-12-05T12:00:00Z" });
-  const status = computeFleetStatus(snapshots, {
-    observedAt: "2026-12-05T12:00:00Z",
-  });
-  const rollup = computeKpiRollup(events1, {
-    generatedAt: "2026-12-05T12:00:00Z",
-  });
+  const status = computeFleetStatus(snapshots, { observedAt: "2026-12-05T12:00:00Z" });
+  const rollup = computeKpiRollup(events1, { generatedAt: "2026-12-05T12:00:00Z" });
   const stages = summarizeLifecycleStages(traces, status, rollup, [busyConvention]);
   assert.equal(stages.length, 7);
   for (const stage of stages) {
@@ -299,21 +292,13 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
   }
 
   const hitsBeforeCycle2 = client.getBudgetState().notModifiedHits;
-  await collector.collectCycle({
-    targets,
-    snapshots,
-    observedAt: "2026-12-05T12:01:00Z",
-  });
+  await collector.collectCycle({ targets, snapshots, observedAt: "2026-12-05T12:01:00Z" });
   assert.equal(
     downloadedArtifactIds.length,
     26,
     "cycle 2 downloads remaining 6 uncached artifacts since cached items do not consume cold cap",
   );
-  await collector.collectCycle({
-    targets,
-    snapshots,
-    observedAt: "2026-12-05T12:02:00Z",
-  });
+  await collector.collectCycle({ targets, snapshots, observedAt: "2026-12-05T12:02:00Z" });
   assert.equal(
     downloadedArtifactIds.length,
     26,

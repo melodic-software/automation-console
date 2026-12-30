@@ -26,27 +26,12 @@ function normalizeCommitStatusToCheck(
 ): LiveCheckEntry {
   const upper = rawState.trim().toUpperCase();
   if (upper === "SUCCESS") {
-    return {
-      name,
-      status: "COMPLETED",
-      conclusion: "SUCCESS",
-      ...(url ? { url } : {}),
-    };
+    return { name, status: "COMPLETED", conclusion: "SUCCESS", ...(url ? { url } : {}) };
   }
   if (upper === "PENDING" || upper === "EXPECTED") {
-    return {
-      name,
-      status: "IN_PROGRESS",
-      conclusion: null,
-      ...(url ? { url } : {}),
-    };
+    return { name, status: "IN_PROGRESS", conclusion: null, ...(url ? { url } : {}) };
   }
-  return {
-    name,
-    status: "COMPLETED",
-    conclusion: "FAILURE",
-    ...(url ? { url } : {}),
-  };
+  return { name, status: "COMPLETED", conclusion: "FAILURE", ...(url ? { url } : {}) };
 }
 
 function parseStatusContextNode(rawNode: unknown): LiveCheckEntry | null {
@@ -156,11 +141,13 @@ function parseGraphqlStatusContexts(rollup: Record<string, unknown>): {
   };
 }
 
-function readCommitRollupEntry(entry: unknown): {
+interface CommitRollupEntry {
   readonly oid: unknown;
   readonly rollupObj: Record<string, unknown>;
   readonly upperState: string | null;
-} | null {
+}
+
+function readCommitRollupEntry(entry: unknown): CommitRollupEntry | null {
   if (!entry || typeof entry !== "object") return null;
   const commit = (entry as { commit?: unknown }).commit;
   if (!commit || typeof commit !== "object") return null;
@@ -280,10 +267,14 @@ function appendNormalizedRestStatuses(
   }
 }
 
-async function fetchRestCommitStatuses(params: CollectLiveStatusChecksParams): Promise<{
+interface RestCommitStatuses {
   readonly rawStatuses: Record<string, unknown>[];
   readonly combinedState: string | null;
-}> {
+}
+
+async function fetchRestCommitStatuses(
+  params: CollectLiveStatusChecksParams,
+): Promise<RestCommitStatuses> {
   const { client, owner, repo, sha, onIncompleteChecks } = params;
   const basePath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/status?per_page=100`;
   const rawStatuses: Record<string, unknown>[] = [];

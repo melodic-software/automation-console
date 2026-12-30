@@ -45,11 +45,7 @@ export function extractWorkflowRunTiming(run: Record<string, unknown>): Extracte
   }
   const fallbackStart = startedMs ?? createdMs;
   if (fallbackStart !== null && endMs !== null && endMs >= fallbackStart) {
-    return {
-      startMs: fallbackStart,
-      endMs,
-      durationMs: endMs - fallbackStart,
-    };
+    return { startMs: fallbackStart, endMs, durationMs: endMs - fallbackStart };
   }
   return { startMs: fallbackStart, endMs, durationMs: null };
 }

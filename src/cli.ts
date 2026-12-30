@@ -237,10 +237,7 @@ async function runBottlenecksSubcommand(ctx: CliExecutionContext): Promise<RunCl
     const state = await daemon.runCycle();
     daemon.stop();
     return okResult(
-      renderBottlenecksOutput(state.bottlenecks, {
-        pretty: ctx.pretty,
-        ndjson: ctx.ndjson,
-      }),
+      renderBottlenecksOutput(state.bottlenecks, { pretty: ctx.pretty, ndjson: ctx.ndjson }),
     );
   }
   const { bottlenecks } = analyzeOfflineEvents({

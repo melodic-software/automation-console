@@ -14,11 +14,7 @@ export interface RawCell {
 }
 
 export type ColumnSpec =
-  | string
-  | {
-      readonly label: string;
-      readonly align?: "start" | "end" | undefined;
-    };
+  string | { readonly label: string; readonly align?: "start" | "end" | undefined };
 
 export interface Row {
   readonly id: string;

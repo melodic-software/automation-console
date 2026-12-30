@@ -347,10 +347,7 @@ function resolveSpendAndWaste(
     enterpriseActionsSpend && !baseSpend.enterpriseActionsSpend
       ? Object.freeze({ ...baseSpend, enterpriseActionsSpend })
       : baseSpend;
-  return {
-    spendBreakdown: mergedSpend,
-    wasteSummary: wasteSummary ?? rollup.wasteSummary,
-  };
+  return { spendBreakdown: mergedSpend, wasteSummary: wasteSummary ?? rollup.wasteSummary };
 }
 
 export function buildDashboardViewModel(

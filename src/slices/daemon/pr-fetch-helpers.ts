@@ -69,10 +69,7 @@ export async function fetchPaginatedOpenPulls(
   owner: string,
   repo: string,
   gaps: CoverageGap[],
-): Promise<{
-  readonly pulls: Record<string, unknown>[];
-  readonly allFromCache: boolean;
-}> {
+): Promise<{ readonly pulls: Record<string, unknown>[]; readonly allFromCache: boolean }> {
   const basePath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&sort=updated&direction=desc&per_page=${OPEN_PRS_PER_PAGE}`;
   const pulls: Record<string, unknown>[] = [];
   let allFromCache = true;

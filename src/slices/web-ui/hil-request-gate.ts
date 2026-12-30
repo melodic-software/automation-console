@@ -6,11 +6,7 @@ import type { HttpErrorCode } from "./http-errors.ts";
 import { readBoundedBody, validateCsrfAndOrigin } from "./loopback-security.ts";
 
 type HilRequestResult =
-  | {
-      readonly ok: true;
-      readonly repository: string;
-      readonly body: Record<string, unknown>;
-    }
+  | { readonly ok: true; readonly repository: string; readonly body: Record<string, unknown> }
   | {
       readonly ok: false;
       readonly status: number;

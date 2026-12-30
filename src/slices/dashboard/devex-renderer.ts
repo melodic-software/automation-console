@@ -58,12 +58,7 @@ function renderPhaseLatencyTable(vm: Model): string {
       pendingCount: 0,
       status: atm.count > 0 ? renderBadge("Measured", "ok") : renderBadge("No data", "neutral"),
     },
-    {
-      label: "Merge -> Release",
-      stats: mtr,
-      pendingCount: pendingRel,
-      status: relStatus,
-    },
+    { label: "Merge -> Release", stats: mtr, pendingCount: pendingRel, status: relStatus },
   ];
 
   const body = phaseRows

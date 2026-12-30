@@ -211,10 +211,7 @@ test("loadAutomationConfig words the ratchet rules that the shared loader does n
 const LINK = "https://example.invalid/evidence";
 const OFF = { enabled: false, reason: `outside-limit: another step runs it: ${LINK}` };
 const OFF_WITHOUT_LINK = { ...OFF, reason: "outside-limit: no link" };
-const asCheck = (value: unknown) => ({
-  schemaVersion: 1,
-  checks: { runChecks: { typos: value } },
-});
+const asCheck = (value: unknown) => ({ schemaVersion: 1, checks: { runChecks: { typos: value } } });
 const asTool = (value: unknown) => ({
   schemaVersion: 1,
   checks: { staticAnalysis: { tools: { knip: value } } },

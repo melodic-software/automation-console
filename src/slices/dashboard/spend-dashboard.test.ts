@@ -64,24 +64,18 @@ test("dashboard sanitizes untrusted spend/waste rollups, strips secret-like cred
       "sk-ant-raw-secret-key-999": { costUsd: 99, runs: 1, handoffs: 0 },
       ghp_leakedTokenValue12345: { costUsd: 50, runs: 1, handoffs: 0 },
     },
-    spendByModel: {
-      [`model-${xss}`]: { costUsd: 1.5, runs: 2 },
-    },
+    spendByModel: { [`model-${xss}`]: { costUsd: 1.5, runs: 2 } },
     wasteSummary: {
       maxTurnsCount: 1,
       maxTurnsCostUsd: 1.5,
       fallbackHandoffCount: 1,
       fallbackCostUsd: 0.75,
       failedRunCostUsd: 1.5,
-      handoffReasons: {
-        [xss]: 2,
-      },
+      handoffReasons: { [xss]: 2 },
     },
   };
 
-  const vm = buildDashboardViewModel(taintedRollup, {
-    generatedAt: observedAt,
-  });
+  const vm = buildDashboardViewModel(taintedRollup, { generatedAt: observedAt });
 
   assert.equal(vm.spendBreakdown.totalCacheCreationTokens, 3_000);
   assert.equal(vm.spendBreakdown.spendByCategory.maintenance.costUsd, 0);
@@ -95,9 +89,7 @@ test("dashboard sanitizes untrusted spend/waste rollups, strips secret-like cred
   assert.match(tokenCard.detail, /Cache write 3\.0k/u);
   assert.match(tokenCard.detail, /\$2\.25/u);
 
-  const html = renderAutomationDashboardHtml(taintedRollup, {
-    generatedAt: observedAt,
-  });
+  const html = renderAutomationDashboardHtml(taintedRollup, { generatedAt: observedAt });
   assert.match(html, /data-section="spend-waste"/u);
   assert.match(html, /CLAUDE_MAIN_KEY/u);
   assert.equal(html.includes("sk-ant-raw-secret-key-999"), false);
@@ -263,9 +255,7 @@ test("dashboard surfaces unattended-merge demotions, main-red roll-off state, co
   const mqDod = vm.dodScorecard.items.find((i) => i.id === "merge-queue-health");
   assert.match(mqDod?.detail ?? "", /all currently green; rolling off/u);
 
-  const html = renderAutomationDashboardHtml(vm.snapshot, {
-    generatedAt: observedAt,
-  });
+  const html = renderAutomationDashboardHtml(vm.snapshot, { generatedAt: observedAt });
   assert.match(html, /Post-merge failure \(#404\)/u);
   assert.match(html, /Repos: acme\/app \(1, \$2\.00\)/u);
   assert.match(html, /All \$2\.00 from turn-limit failures/u);

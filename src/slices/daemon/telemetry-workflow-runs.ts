@@ -156,12 +156,14 @@ function computeReleaseWindowStartMs(
   return oldest;
 }
 
-async function fetchGeneralRuns(params: CollectRepoWorkflowRunsParams): Promise<{
+interface GeneralRuns {
   readonly ok: boolean;
   readonly failed: boolean;
   readonly hasMore: boolean;
   readonly runs: Record<string, unknown>[];
-}> {
+}
+
+async function fetchGeneralRuns(params: CollectRepoWorkflowRunsParams): Promise<GeneralRuns> {
   const { client, owner, repo, repoKey, onWarning } = params;
   try {
     const page = await fetchWorkflowRunsPage(

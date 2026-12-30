@@ -105,10 +105,7 @@ test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait 
     0,
   );
   assert.equal(
-    extractQueueWaitMs({
-      created_at: "2026-12-09T10:00:00Z",
-      run_started_at: null,
-    }),
+    extractQueueWaitMs({ created_at: "2026-12-09T10:00:00Z", run_started_at: null }),
     null,
   );
 
@@ -175,10 +172,7 @@ test("extractQueueWaitMs and mapWorkflowRunsToEvents separate runner queue wait 
   assert.equal(queueEvents[1]?.queueWaitMs, 420_000);
   assert.equal(queueEvents[1]?.runAttempt, 1);
 
-  const report = analyzeBottlenecks({
-    events,
-    observedAt: "2026-12-09T10:30:00Z",
-  });
+  const report = analyzeBottlenecks({ events, observedAt: "2026-12-09T10:30:00Z" });
   assert.equal(report.kpiRollup.perfBudget.checksCount, 3);
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 0);
   assert.equal(report.runnerQueueWait?.sampleCount, 2);

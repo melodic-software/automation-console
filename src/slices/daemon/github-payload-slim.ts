@@ -89,10 +89,7 @@ export function slimOrgRepos(raw: unknown): Record<string, unknown>[] {
     return {
       name: rec.name,
       owner: owner
-        ? {
-            login: owner.login,
-            ...(typeof owner.type === "string" ? { type: owner.type } : {}),
-          }
+        ? { login: owner.login, ...(typeof owner.type === "string" ? { type: owner.type } : {}) }
         : null,
       private: rec.private,
       visibility: rec.visibility,
@@ -106,10 +103,7 @@ export function slimOrgRepos(raw: unknown): Record<string, unknown>[] {
 export function slimRepoContents(raw: unknown): Record<string, unknown> {
   const rec = asObj(raw);
   if (!rec) return {};
-  return {
-    content: rec.content,
-    encoding: rec.encoding,
-  };
+  return { content: rec.content, encoding: rec.encoding };
 }
 
 function slimOpenPullLabels(raw: unknown): unknown[] {

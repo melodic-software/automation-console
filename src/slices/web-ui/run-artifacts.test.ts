@@ -133,11 +133,7 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
       provider: "anthropic",
       model: "sonnet",
       modelsUsed: ["claude-sonnet-exact"],
-      routing: {
-        workType: "review",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
+      routing: { workType: "review", capabilityTier: "balanced", enforcement: "catalog-enforced" },
       stopReason: "completed",
       usage: {
         inputTokens: 4500,
@@ -158,11 +154,7 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
       },
       harnessProblems: ["warn with leaked ghp_problemToken12345"],
       discloseLimits: { maxTurns: false, notice: "Bearer secretNotice9999" },
-      workItemRef: {
-        provider: "github",
-        id: "42",
-        url: "https://github.com/acme/web/issues/42",
-      },
+      workItemRef: { provider: "github", id: "42", url: "https://github.com/acme/web/issues/42" },
       changeRef: {
         provider: "github",
         id: "77",
@@ -170,10 +162,7 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
         headSha: "c".repeat(40),
       },
       delivery: { outcome: "success", headSha: "c".repeat(40) },
-      recovery: {
-        incidentDetectedAt: "2026-12-16T00:10:00Z",
-        restoredAt: "2026-12-16T00:20:00Z",
-      },
+      recovery: { incidentDetectedAt: "2026-12-16T00:10:00Z", restoredAt: "2026-12-16T00:20:00Z" },
       rework: { revisionCount: 1, unblockRounds: 0, reverted: false },
       apiKey: "sk-ant-shouldNotLeak9999",
     }),
@@ -220,11 +209,7 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
       repository: "acme/web",
       stage: "code-review",
       status: "completed",
-      workItemRef: {
-        provider: "github",
-        id: "42",
-        url: "https://github.com/acme/web/issues/42",
-      },
+      workItemRef: { provider: "github", id: "42", url: "https://github.com/acme/web/issues/42" },
       runRef: {
         id: "run-901",
         url: "https://github.com/acme/web/actions/runs/901",
@@ -326,9 +311,7 @@ test("GET /api/runs lists many lifecycle runs linearly without rereading the lif
     const res = await fetch(`${srv.url}/api/runs`);
     assert.equal(res.status, 200);
     assert.equal(readCalls, 1);
-    const payload = (await res.json()) as {
-      readonly runs: readonly { readonly runId: string }[];
-    };
+    const payload = (await res.json()) as { readonly runs: readonly { readonly runId: string }[] };
     assert.equal(payload.runs.length, 200);
   } finally {
     await srv.close();
@@ -604,12 +587,7 @@ test("run-artifacts routes synthesize telemetry, lifecycle transitions, and on-d
   }) => ({
     ...snapshot,
     recentRuns: [
-      {
-        repository: "acme/web",
-        stage: "pull-request-review",
-        recordedAt: observedAt,
-        ...run,
-      },
+      { repository: "acme/web", stage: "pull-request-review", recordedAt: observedAt, ...run },
     ],
   });
 
@@ -781,11 +759,7 @@ test("buildRunSummary and synthesizeRunResult surface scrubbed harnessProblems a
         "missing jq binary in runner PATH",
         "leaked token ghp_problemToken9876543210",
       ],
-      discloseLimits: {
-        maxTurns: true,
-        timeoutMs: 900_000,
-        notice: "15m wall-clock budget",
-      },
+      discloseLimits: { maxTurns: true, timeoutMs: 900_000, notice: "15m wall-clock budget" },
     }),
   );
   try {

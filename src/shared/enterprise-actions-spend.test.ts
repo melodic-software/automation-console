@@ -42,12 +42,7 @@ test("parseEnterpriseBillingUsageResponse parses camelCase and snake_case Action
         organization_name: "acme-org",
         repository_name: "private-worker",
       },
-      {
-        product: "packages",
-        sku: "Packages Storage",
-        quantity: 10,
-        grossAmount: 5,
-      },
+      { product: "packages", sku: "Packages Storage", quantity: 10, grossAmount: 5 },
     ],
   });
 

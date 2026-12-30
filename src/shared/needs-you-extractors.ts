@@ -202,10 +202,7 @@ export function readRawIssueWorkStatus(
 function extractTrustedBodySignals(
   body: string,
   authorTrusted: boolean,
-): {
-  readonly handoffCheckpoint?: HandoffCheckpoint;
-  readonly linkedPrNumber?: number;
-} {
+): { readonly handoffCheckpoint?: HandoffCheckpoint; readonly linkedPrNumber?: number } {
   if (!authorTrusted || body.length === 0) return {};
   const handoffCheckpoint = parseHandoffCheckpoint(body) ?? undefined;
   const linkedPrNumber = handoffCheckpoint?.linkedPrNumber ?? extractBodyLinkedPr(body);

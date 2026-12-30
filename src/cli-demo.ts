@@ -93,11 +93,7 @@ export async function loadDemoDashboardInput(
 
   const input: AutomationDashboardSnapshotInput = {
     ...reports,
-    ...compactObject({
-      worktrees: meta.worktrees,
-      budget: meta.budget,
-      collector: meta.collector,
-    }),
+    ...compactObject({ worktrees: meta.worktrees, budget: meta.budget, collector: meta.collector }),
     history,
   };
 

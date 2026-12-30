@@ -29,16 +29,8 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
     const oldMs = Date.parse("2026-12-04T09:00:00Z");
     const newMs = Date.parse("2026-12-05T11:00:00Z");
 
-    const oldRoot = deriveTraceContext({
-      stage: "pr-pipeline",
-      runId: "101",
-      runAttempt: 1,
-    });
-    const newRoot = deriveTraceContext({
-      stage: "pr-pipeline",
-      runId: "202",
-      runAttempt: 1,
-    });
+    const oldRoot = deriveTraceContext({ stage: "pr-pipeline", runId: "101", runAttempt: 1 });
+    const newRoot = deriveTraceContext({ stage: "pr-pipeline", runId: "202", runAttempt: 1 });
 
     const prSpan = (runId: string, traceparent: string, endMs: number) =>
       buildOtlpSpanRecord({
@@ -94,14 +86,7 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
     const snapshotPath = path.join(dir, "snapshot.json");
     writeFileSync(
       snapshotPath,
-      JSON.stringify([
-        {
-          owner: "org",
-          repo: "demo",
-          observedAt: "2026-12-05T12:00:00Z",
-          prs: [],
-        },
-      ]),
+      JSON.stringify([{ owner: "org", repo: "demo", observedAt: "2026-12-05T12:00:00Z", prs: [] }]),
       "utf8",
     );
 
@@ -112,10 +97,7 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
     assert.equal(bottlenecksRes.exitCode, 0);
     const bottlenecksPayload = JSON.parse(bottlenecksRes.stdout) as {
       readonly kpiRollup: {
-        readonly e2eLeadTime: {
-          readonly count: number;
-          readonly p50Ms: number | null;
-        };
+        readonly e2eLeadTime: { readonly count: number; readonly p50Ms: number | null };
       };
     };
     assert.equal(bottlenecksPayload.kpiRollup.e2eLeadTime.count, 1);
@@ -137,9 +119,7 @@ test("automation-console CLI applies --since cutover filter to offline telemetry
       ["dashboard", "--snapshot", snapshotPath, "--telemetry", telemetryPath, "--since", cutoff],
       ["dashboard", "--input", telemetryPath, "--since", cutoff],
     ]) {
-      const dashRes = await runCli(args, {
-        observedAt: "2026-12-05T12:00:00Z",
-      });
+      const dashRes = await runCli(args, { observedAt: "2026-12-05T12:00:00Z" });
       assert.equal(dashRes.exitCode, 0);
       assert.match(dashRes.stdout, /1 trace \/ 1 span\b/u);
       assert.match(dashRes.stdout, new RegExp(newRoot.traceId.slice(0, 12), "u"));

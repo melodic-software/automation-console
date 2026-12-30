@@ -20,10 +20,7 @@ function parseWithRollup(spanRecords: readonly unknown[]) {
   return parseTelemetryArtifactZip(
     buildTestZip([
       { name: "spans.jsonl", content: spanRecords.map((r) => JSON.stringify(r)).join("\n") },
-      {
-        name: "rollup.jsonl",
-        content: JSON.stringify({ kind: "kpi-rollup", totalCostUsd: 1.5 }),
-      },
+      { name: "rollup.jsonl", content: JSON.stringify({ kind: "kpi-rollup", totalCostUsd: 1.5 }) },
     ]),
     { id: 1, name: "automation-otel-77-3" },
     "acme/app",

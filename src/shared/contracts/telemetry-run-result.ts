@@ -169,10 +169,7 @@ function parseRunUsage(raw: unknown, b: string): AgentUsage {
   if (cw !== null && (typeof cw !== "number" || !Number.isInteger(cw) || cw < 0)) {
     failParse(b, "usage.contextWindowTokens", "expected integer >= 0 or null");
   }
-  return Object.freeze({
-    ...parseUsageCounts(raw, b),
-    contextWindowTokens: cw,
-  });
+  return Object.freeze({ ...parseUsageCounts(raw, b), contextWindowTokens: cw });
 }
 
 function parseHandoffReason(raw: unknown, b: string): AgentExecutionResult["handoffReason"] {
@@ -199,9 +196,7 @@ function parseRouting(
 ): AgentExecutionResult["routing"] {
   return Object.freeze({
     workType: reqEnum(routing.workType, WORK_TYPES, b, "routing.workType"),
-    ...compactObject({
-      effort: optEnum(routing.effort, EFFORT_LEVELS, b, "routing.effort"),
-    }),
+    ...compactObject({ effort: optEnum(routing.effort, EFFORT_LEVELS, b, "routing.effort") }),
     enforcement: reqEnum(routing.enforcement, ROUTING_ENFORCEMENTS, b, "routing.enforcement"),
     ...compactObject({ catalogSha: optString(routing.catalogSha) }),
   });

@@ -206,11 +206,7 @@ test("harnesses validates typed startup options, detects drift, and resolves WSL
       worktree: true,
       model: "claude-sonnet-4-6",
     });
-    assert.deepEqual(normalized, {
-      effort: "xhigh",
-      worktree: true,
-      model: "claude-sonnet-4-6",
-    });
+    assert.deepEqual(normalized, { effort: "xhigh", worktree: true, model: "claude-sonnet-4-6" });
 
     const codex = registry.getAdapter("codex");
     assert.ok(codex);
@@ -364,10 +360,7 @@ test("audit-log writes 0o600 append-only JSONL and scrubs secrets recursively", 
       action: "terminal.spawn",
       outcome: "allowed",
       sessionId: "sess-abc",
-      details: {
-        token: syntheticTok,
-        note: syntheticBearer,
-      },
+      details: { token: syntheticTok, note: syntheticBearer },
     });
     assert.equal(entry.details?.token, REDACTED_VALUE);
     assert.equal(String(entry.details?.note).includes("syntheticSecretValue123"), false);
@@ -675,9 +668,7 @@ test("TerminalSessionPort adapter preserves hostId/branch/category, clears null 
       () => store.updateSession(safeSession.id, { category: 5 as unknown as string }),
       RangeError,
     );
-    const patchedBad = store.updateSession(safeSession.id, {
-      itemUrl: "data:text/html,hi",
-    });
+    const patchedBad = store.updateSession(safeSession.id, { itemUrl: "data:text/html,hi" });
     assert.equal(patchedBad?.itemUrl, "");
 
     const purgedArchived = await store.cleanup({

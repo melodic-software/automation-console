@@ -86,11 +86,7 @@ function tryExecToken(
 ): ExecTokenAttempt {
   try {
     const out = String(
-      runExec(file, args, {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        timeout: 5000,
-      }),
+      runExec(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }),
     ).trim();
     if (out !== "" && !/\s/u.test(out)) {
       return { token: out, missingBinary: false };

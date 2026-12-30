@@ -117,9 +117,7 @@ test("discoverAccountRepositories supports org, user (authenticated /user/repos)
       ]);
     }
     if (url.endsWith("/graphql")) {
-      const payload = JSON.parse(String(init?.body ?? "{}")) as {
-        variables?: { slug?: string };
-      };
+      const payload = JSON.parse(String(init?.body ?? "{}")) as { variables?: { slug?: string } };
       assert.equal(payload.variables?.slug, "acme-ent");
       return Response.json({
         data: {

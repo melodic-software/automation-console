@@ -64,11 +64,7 @@ test("auditWorktrees operates strictly read-only on real git repository and work
     writeFileSync(path.join(repoDir, ".git", "index.lock"), "held-by-peer\n");
     const indexMtimeBefore = statSync(path.join(repoDir, ".git", "index")).mtimeMs;
 
-    const report = auditWorktrees({
-      repoDir,
-      staleDays: 7,
-      observedAt: "2026-12-03T12:00:00Z",
-    });
+    const report = auditWorktrees({ repoDir, staleDays: 7, observedAt: "2026-12-03T12:00:00Z" });
     assert.equal(report.readOnly, true);
     assert.equal(readFileSync(path.join(repoDir, ".git", "index.lock"), "utf8"), "held-by-peer\n");
     assert.equal(statSync(path.join(repoDir, ".git", "index")).mtimeMs, indexMtimeBefore);

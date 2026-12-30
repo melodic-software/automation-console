@@ -100,10 +100,7 @@ function eventTypeForPrStatus(status: string): {
     return { eventType: "stage.completed", lifecycleStatus: "completed" };
   }
   if (status === "BLOCKED") {
-    return {
-      eventType: "human.action_required",
-      lifecycleStatus: "waiting-human",
-    };
+    return { eventType: "human.action_required", lifecycleStatus: "waiting-human" };
   }
   return { eventType: "stage.progressed", lifecycleStatus: "running" };
 }
@@ -249,10 +246,7 @@ export function bridgeDaemonEventsToSse(
           attempt: 1,
         },
         deepLinks: ev.entityUrl ? [{ label: ev.type, url: ev.entityUrl }] : [],
-        dispatchMetadata: {
-          eventType: ev.type,
-          ...(ev.source ? { source: ev.source } : {}),
-        },
+        dispatchMetadata: { eventType: ev.type, ...(ev.source ? { source: ev.source } : {}) },
       },
       { eventName: "stage.progressed", persist: false },
     );

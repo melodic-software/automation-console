@@ -33,10 +33,7 @@ export function sanitizeEntityPair(
   if (runIdMistakenForIssue) {
     return {};
   }
-  return {
-    ...(kind ? { entityKind: kind } : {}),
-    ...(id ? { entityId: id } : {}),
-  };
+  return { ...(kind ? { entityKind: kind } : {}), ...(id ? { entityId: id } : {}) };
 }
 
 function resolveWorkItemRefEntity(

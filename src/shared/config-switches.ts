@@ -104,11 +104,7 @@ export function parseExactBooleanSwitch(raw: string | undefined): ParsedBooleanS
 function resolveSingleConsoleSwitch(
   def: ConsoleSwitchDefinition,
   env: Readonly<Record<string, string | undefined>>,
-): {
-  readonly value: boolean;
-  readonly source: ConsoleSwitchSource;
-  readonly invalidRaw?: string;
-} {
+): { readonly value: boolean; readonly source: ConsoleSwitchSource; readonly invalidRaw?: string } {
   const raw = env[def.canonicalName];
   const parsed = parseExactBooleanSwitch(raw);
   if (parsed.status === "valid" && parsed.value !== undefined) {

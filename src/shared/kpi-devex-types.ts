@@ -251,13 +251,7 @@ export function deriveOuterLoopAdoption(input: DeriveOuterLoopInput): RepoOuterL
   });
   const policyFile = Boolean(input.existing?.policyFile || input.hasPolicyFile);
 
-  return Object.freeze({
-    incremental,
-    unblock,
-    redMainRecovery,
-    telemetrySchedule,
-    policyFile,
-  });
+  return Object.freeze({ incremental, unblock, redMainRecovery, telemetrySchedule, policyFile });
 }
 
 export function summarizeOuterLoopAdoption(
