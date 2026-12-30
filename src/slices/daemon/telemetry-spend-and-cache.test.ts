@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { buildConsoleOutcomeEvent } from "../../shared/console-outcome-event.ts";
 import { deriveTraceContext } from "../../shared/contracts/index.ts";
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
-import { buildConsoleOutcomeEvent } from "../../shared/telemetry-events.ts";
 import {
   AUTOMATION_LIFECYCLE_STAGES,
   resolveAiWorkflowCategory,

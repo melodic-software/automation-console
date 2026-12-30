@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
 
+import { parseLifecycleEvent } from "../../shared/contracts/telemetry.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
+import { startDashboardServer } from "./dashboard-server.ts";
+import { createTransportHilMutationClient } from "./hil-github-client.ts";
 import {
   ALLOWED_HIL_LABELS,
   ALLOWED_HIL_WORKFLOWS,
@@ -21,6 +24,7 @@ import {
 import { scrubSecrets } from "./secret-scrub.ts";
 import { collectRunsFromSnapshot } from "./snapshot-runs.ts";
 import { createSseEventHub } from "./sse-events.ts";
+import { makeRepoSnapshot, readChunksUntil } from "./test-server.ts";
 
 function startHilTestServer(
   hil?: HilRouteOptions,
@@ -686,5 +690,212 @@ test("HIL dispatch and signal invoke onRepoMutated only on accepted mutations", 
     assert.deepEqual(mutated, ["acme/web", "acme/web"]);
   } finally {
     await srv.close();
+  }
+});
+
+test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + snapshot.updated, and return --hil-org hints on 403", async () => {
+  let observedAt = "2026-12-26T22:00:00Z";
+  let cycleCount = 1;
+  const refreshedRepos: string[] = [];
+  let shouldThrowOnRefresh = false;
+
+  const mutationClient = createTransportHilMutationClient({
+    async requestJson({ routePath, method }) {
+      if (method === "GET" && routePath === "/repos/acme/app") {
+        return {
+          status: 200,
+          data: { id: 100, full_name: "acme/app", private: true, visibility: "private" } as never,
+        };
+      }
+      if (method === "POST" && routePath.endsWith("/dispatches")) {
+        return { status: 204, data: { workflow_run_id: 501 } as never };
+      }
+      if (method === "POST" && routePath.endsWith("/labels")) {
+        return { status: 200, data: [] as never };
+      }
+      if (method === "POST" && routePath.endsWith("/cancel")) {
+        return { status: 202, data: {} as never };
+      }
+      throw new Error(`Unexpected ${method} ${routePath}`);
+    },
+    async postGraphql() {
+      throw new Error("GraphQL not expected");
+    },
+  });
+
+  const server = await startDashboardServer({
+    getSnapshot: () => makeRepoSnapshot(["acme/app"], { observedAt, cycleCount }),
+    snapshotWatchIntervalMs: 0,
+    heartbeatIntervalMs: 0,
+    triggerRepoRefresh: (repo) => {
+      refreshedRepos.push(repo);
+      if (shouldThrowOnRefresh) throw new Error("refresh failure must not fail HTTP POST");
+    },
+    hil: {
+      enabled: true,
+      allowDispatch: true,
+      allowSignal: true,
+      allowedRepositories: ["acme/app"],
+      allowedWorkflows: ["on-ad-hoc-agent.yml", "run-checks.yml"],
+      allowedLabels: ["do-not-merge"],
+      mutationClient,
+    },
+    hilEntityClient: {
+      createIssue: async ({ repository, title, labels }) => ({
+        repository,
+        number: 77,
+        title,
+        url: "https://github.com/acme/app/issues/77",
+        labels,
+      }),
+      postAsyncResume: async () => undefined,
+      fetchJobDetails: async () => ({
+        name: "Run Checks",
+        workflowName: "CI",
+        workflowPath: ".github/workflows/ci.yml",
+        runJobNames: ["Run Checks"],
+      }),
+      rerunJob: async () => undefined,
+    },
+  });
+
+  const sseAc = new AbortController();
+  const sseRes = await fetch(`${server.url}/api/events`, { signal: sseAc.signal });
+  assert.equal(sseRes.status, 200);
+  assert.ok(sseRes.body);
+  const reader = sseRes.body.getReader();
+
+  const post = (route: string, body: unknown) =>
+    fetch(`${server.url}${route}`, {
+      method: "POST",
+      headers: {
+        Origin: server.url,
+        "Content-Type": "application/json",
+        "X-Console-Token": server.csrfToken,
+      },
+      body: JSON.stringify(body),
+    });
+
+  try {
+    const forbidden = await post("/api/hil/dispatch", {
+      repository: "other/repo",
+      workflow: "run-checks.yml",
+    });
+    assert.equal(forbidden.status, 403);
+    const forbiddenBody = (await forbidden.json()) as { hint?: string };
+    assert.match(forbiddenBody.hint ?? "", /--hil-org other/u);
+    assert.match(forbiddenBody.hint ?? "", /AUTOMATION_CONSOLE_HIL_ORG/u);
+
+    const forbiddenEntity = await fetch(`${server.url}/api/entity/pr?repo=other%2Frepo&number=1`, {
+      headers: { Origin: server.url },
+    });
+    assert.equal(forbiddenEntity.status, 403);
+    const forbiddenEntityBody = (await forbiddenEntity.json()) as { error?: string };
+    assert.match(forbiddenEntityBody.error ?? "", /--hil-org/u);
+
+    assert.equal(
+      (await post("/api/hil/dispatch", { repository: "acme/app", workflow: "run-checks.yml" }))
+        .status,
+      202,
+    );
+    assert.equal(
+      (
+        await post("/api/ad-hoc/dispatch", {
+          repository: "acme/app",
+          mode: "readonly",
+          capability: "simplify-code",
+        })
+      ).status,
+      202,
+    );
+    assert.equal(
+      (
+        await post("/api/hil/signal", {
+          repository: "acme/app",
+          targetKind: "pull_request",
+          targetNumber: 12,
+          action: "add-label",
+          label: "do-not-merge",
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await post("/api/hil/issue", {
+          repository: "acme/app",
+          title: "Track write-through SSE",
+          body: "body",
+          labels: [],
+        })
+      ).status,
+      201,
+    );
+    assert.equal(
+      (
+        await post("/api/hil/async-resume", {
+          repository: "acme/app",
+          targetKind: "pull_request",
+          targetNumber: 12,
+          decision: "approve",
+          comment: "Ship it",
+        })
+      ).status,
+      200,
+    );
+    shouldThrowOnRefresh = true;
+    assert.equal(
+      (await post("/api/hil/rerun-job", { repository: "acme/app", jobId: 9001 })).status,
+      202,
+    );
+    assert.equal(
+      (await post("/api/hil/cancel-run", { repository: "acme/app", runId: 501 })).status,
+      202,
+    );
+
+    assert.equal(refreshedRepos.length, 7);
+    assert.ok(refreshedRepos.every((r) => r === "acme/app"));
+
+    const mutationStream = await readChunksUntil(
+      reader,
+      (buf) =>
+        buf.includes("hil-create-issue") &&
+        buf.includes("hil-async-resume") &&
+        buf.includes("hil-rerun-job") &&
+        buf.includes("hil-cancel-run"),
+    );
+    assert.match(mutationStream, /hil-create-issue/u);
+    assert.match(mutationStream, /hil-async-resume/u);
+    assert.match(mutationStream, /hil-rerun-job/u);
+    assert.match(mutationStream, /hil-cancel-run/u);
+    assert.doesNotMatch(
+      mutationStream,
+      /event: snapshot\.updated/u,
+      "mutations must not emit premature snapshot.updated before a real snapshot changes",
+    );
+    const dataLines = mutationStream
+      .split("\n")
+      .filter((line) => line.startsWith("data: "))
+      .map((line) => JSON.parse(line.slice("data: ".length)) as Record<string, unknown>);
+    assert.ok(dataLines.length >= 7, "expected at least 7 emitted HIL lifecycle SSE events");
+    for (const rawEvent of dataLines) {
+      const parsed = parseLifecycleEvent(rawEvent);
+      assert.equal(parsed.schemaVersion, 1);
+      assert.ok(parsed.traceparent.length > 0);
+      assert.ok(parsed.runRef.id.length > 0);
+    }
+
+    observedAt = "2026-12-26T22:01:00Z";
+    cycleCount = 2;
+    server.notifySnapshotUpdated();
+    const pushedStream = await readChunksUntil(reader, (buf) =>
+      buf.includes("2026-12-26T22:01:00Z"),
+    );
+    assert.match(pushedStream, /event: snapshot\.updated/u);
+    assert.match(pushedStream, /2026-12-26T22:01:00Z/u);
+  } finally {
+    sseAc.abort();
+    reader.releaseLock();
+    await server.close();
   }
 });

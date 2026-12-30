@@ -3,10 +3,10 @@ import { test } from "node:test";
 
 import { renderAutomationDashboardHtml } from "../slices/dashboard/index.ts";
 import { queryTraces } from "../slices/trace/index.ts";
+import { buildConsoleOutcomeEvent } from "./console-outcome-event.ts";
 import { buildAutomationSpanAttributes, buildOtlpSpanRecord } from "./contracts/index.ts";
 import { computeKpiRollup } from "./kpi-rollup.ts";
 import { extractOtlpSpanOutcomes } from "./otlp-span-outcomes.ts";
-import { buildConsoleOutcomeEvent } from "./telemetry-events.ts";
 import { reconcileTelemetryEvents } from "./telemetry-reconciler.ts";
 import {
   normalizeLifecycleEventRecord,

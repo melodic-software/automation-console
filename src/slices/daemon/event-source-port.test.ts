@@ -351,7 +351,7 @@ test("createMonitorDaemon demotes polling to reconcileIntervalMs when EventSourc
 });
 
 test("loadMonitorConfig rejects eventCmd in config files and accepts reconcileIntervalMs", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-p4-cfg-"));
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ac-monitor-cfg-"));
   try {
     const badPath = path.join(dir, "bad.json");
     writeFileSync(badPath, JSON.stringify({ eventCmd: "gh event listen --follow" }), "utf8");

@@ -207,3 +207,41 @@ test("evaluateSingle fails closed when worktrees or /tmp free disk metrics are n
     assert.ok(missingTmp.value.reasons.some((r) => /\/tmp free disk space unavailable/u.test(r)));
   }
 });
+
+test("interactive-shell bypasses maxConcurrentLocalAgents while autonomous-agent enforces it", () => {
+  const policy = createCapacityPolicy({ maxConcurrentLocalAgents: 3 });
+  const fullHost = {
+    observedAt: "2026-12-24T00:00:00Z",
+    cpuCount: 8,
+    loadAvg1m: 1.0,
+    cpuUtilizationRatio: 0.2,
+    memTotalBytes: 32 * 1024 ** 3,
+    memAvailableBytes: 16 * 1024 ** 3,
+    memAvailableRatio: 0.5,
+    worktreesPath: "/tmp",
+    worktreesFreeBytes: 50 * 1024 ** 3,
+    tmpFreeBytes: 20 * 1024 ** 3,
+    activeLocalAgents: 3,
+    source: "injected" as const,
+  };
+
+  const shellEval = policy.evaluateSingle(fullHost, {
+    itemId: "tab-4",
+    repository: "local",
+    repoVisibility: "private",
+    preferredLane: "local",
+    sessionCategory: "interactive-shell",
+  });
+  assert.equal(shellEval.ok, true);
+  if (shellEval.ok) assert.equal(shellEval.value.decision, "allow-local");
+
+  const agentEval = policy.evaluateSingle(fullHost, {
+    itemId: "agent-4",
+    repository: "local",
+    repoVisibility: "private",
+    preferredLane: "local",
+    sessionCategory: "autonomous-agent",
+  });
+  assert.equal(agentEval.ok, true);
+  if (agentEval.ok) assert.equal(agentEval.value.decision, "block-capacity");
+});

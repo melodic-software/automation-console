@@ -16,6 +16,8 @@ import { test } from "node:test";
 
 import { errorMessage } from "../../shared/guards.ts";
 import { createAuditLogger } from "./audit-log.ts";
+import { buildTmuxAttachCommand } from "./client/terminal-workspace-helpers.js";
+import { createClientAssetRouter } from "./client-assets.ts";
 import { REDACTED_VALUE } from "./secret-scrub.ts";
 import { createHarnessRegistry, validateHarnessOptions } from "./terminal/harnesses.ts";
 import {
@@ -907,4 +909,34 @@ test("tmux-session-store leaves lastErrorOutput empty on healthy stop/exit-0 and
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("pty-bridge.py attaches tmux without -d exclusive client kick and client-assets serves the terminal stage, folder picker, and toolbar modules", () => {
+  const bridgePath = path.resolve(
+    import.meta.dirname,
+    "..",
+    "..",
+    "..",
+    "assets",
+    "terminal",
+    "pty-bridge.py",
+  );
+  const py = readFileSync(bridgePath, "utf8");
+  assert.match(py, /"attach-session"/u);
+  assert.equal(py.includes('"-d"'), false);
+
+  const router = createClientAssetRouter();
+  for (const mod of [
+    "/app/terminal-stage.js",
+    "/app/terminal-fs-picker.js",
+    "/app/terminal-toolbar.js",
+  ]) {
+    const res = router.resolveAsset(mod);
+    assert.equal(res?.status, 200, `expected 200 for ${mod}`);
+    assert.match(res?.contentType ?? "", /javascript/u);
+  }
+  assert.equal(
+    buildTmuxAttachCommand("ac-console", "ac-sess-1"),
+    "tmux -u -L ac-console attach-session -t ac-sess-1",
+  );
 });

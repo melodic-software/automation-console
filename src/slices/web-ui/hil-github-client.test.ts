@@ -4,15 +4,19 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 
 import { createCredentialRouter, createGitHubInstanceTransport } from "../daemon/index.ts";
+import { startDashboardServer } from "./dashboard-server.ts";
+import { isDispatchableWorkflowFile } from "./hil-dispatch-rule.ts";
 import {
   createGhHilMutationClient,
   createTransportHilMutationClient,
 } from "./hil-github-client.ts";
 import {
+  ALLOWED_HIL_WORKFLOWS,
   type HilHandlerContext,
   handleHilDispatchPost,
   handleHilSignalPost,
 } from "./hil-routes.ts";
+import { makeRepoSnapshot } from "./test-server.ts";
 
 function createFakePostReq(
   body: Record<string, unknown>,
@@ -242,4 +246,131 @@ test("error texts are cleaned before they are shortened", async () => {
   await assert.rejects(gh.dispatchWorkflow(DISPATCH), {
     message: `${DISPATCH_OP} failed (code 1): ${dots}[REDACT`,
   });
+});
+
+test("dispatch sends return_run_details=true on transport and gh clients and allows multiline ad-hoc-agent task_instructions", async () => {
+  assert.ok(ALLOWED_HIL_WORKFLOWS.includes("ad-hoc-agent.yml"));
+  assert.ok(ALLOWED_HIL_WORKFLOWS.includes("on-ad-hoc-agent.yml"));
+  assert.equal(isDispatchableWorkflowFile("ad-hoc-agent.yml"), true);
+  assert.equal(isDispatchableWorkflowFile("discovery.yml"), true);
+  assert.equal(isDispatchableWorkflowFile("dossier.yml"), false);
+
+  let transportBody: Record<string, unknown> | undefined;
+  const transportClient = createTransportHilMutationClient({
+    async requestJson<T = unknown>(req: { readonly body?: unknown }) {
+      transportBody = req.body as Record<string, unknown> | undefined;
+      return {
+        status: 200,
+        data: {
+          workflow_run_id: 424242,
+          run_url: "https://api.github.com/repos/acme/web/actions/runs/424242",
+          html_url: "https://github.com/acme/web/actions/runs/424242",
+        } as T,
+      };
+    },
+    async postGraphql<T = unknown>() {
+      return {} as T;
+    },
+  });
+  const transportRes = await transportClient.dispatchWorkflow({
+    repository: "acme/web",
+    workflow: "ad-hoc-agent.yml",
+    ref: "main",
+    inputs: { task_instructions: "line 1\nline 2" },
+  });
+  assert.equal(transportBody?.return_run_details, true);
+  assert.equal(transportRes?.workflowRunId, 424242);
+  assert.equal(transportRes?.htmlUrl, "https://github.com/acme/web/actions/runs/424242");
+
+  const ghCalls: Array<readonly string[]> = [];
+  const ghClient = createGhHilMutationClient(async (_file, args) => {
+    ghCalls.push(args);
+    return {
+      stdout: JSON.stringify({
+        workflow_run_id: 777888,
+        run_url: "https://api.github.com/repos/acme/web/actions/runs/777888",
+        html_url: "https://github.com/acme/web/actions/runs/777888",
+      }),
+      stderr: "",
+    };
+  }, 5000);
+  const ghRes = await ghClient.dispatchWorkflow({
+    repository: "acme/web",
+    workflow: "ad-hoc-agent.yml",
+    ref: "main",
+    inputs: { task_instructions: "Step 1\nStep 2", capability: "research" },
+  });
+  assert.equal(ghRes?.workflowRunId, 777888);
+  assert.ok(ghCalls[0]?.includes("return_run_details=true"));
+
+  const server = await startDashboardServer({
+    getSnapshot: () => makeRepoSnapshot(["acme/web"]),
+    hil: { enabled: true, allowedRepositories: ["acme/web"], mutationClient: transportClient },
+  });
+  try {
+    const headers = {
+      "content-type": "application/json",
+      "x-console-token": server.csrfToken,
+      origin: server.url,
+      "sec-fetch-site": "same-origin",
+    };
+    const okRes = await fetch(`${server.url}/api/hil/dispatch`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        repository: "acme/web",
+        workflow: "ad-hoc-agent.yml",
+        ref: "main",
+        inputs: { task_instructions: "Line 1\r\nLine 2\0safe", mode: "dry-run" },
+      }),
+    });
+    assert.equal(okRes.status, 202);
+    const okJson = (await okRes.json()) as Record<string, unknown>;
+    assert.equal(okJson.workflowRunId, 424242);
+    assert.equal(okJson.htmlUrl, "https://github.com/acme/web/actions/runs/424242");
+    assert.equal(
+      (transportBody?.inputs as Record<string, string>)?.task_instructions,
+      "Line 1\nLine 2safe",
+    );
+
+    const cjkPrompt = "漢".repeat(3500);
+    const cjkRes = await fetch(`${server.url}/api/hil/dispatch`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        repository: "acme/web",
+        workflow: "ad-hoc-agent.yml",
+        ref: "main",
+        inputs: { task_instructions: cjkPrompt },
+      }),
+    });
+    assert.equal(cjkRes.status, 202);
+    assert.equal((transportBody?.inputs as Record<string, string>)?.task_instructions, cjkPrompt);
+
+    const badNonAdHoc = await fetch(`${server.url}/api/hil/dispatch`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        repository: "acme/web",
+        workflow: "explore.yml",
+        ref: "main",
+        inputs: { task_instructions: "Line 1\nLine 2" },
+      }),
+    });
+    assert.equal(badNonAdHoc.status, 400);
+
+    const tooLong = await fetch(`${server.url}/api/hil/dispatch`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        repository: "acme/web",
+        workflow: "ad-hoc-agent.yml",
+        ref: "main",
+        inputs: { task_instructions: "a".repeat(4001) },
+      }),
+    });
+    assert.equal(tooLong.status, 400);
+  } finally {
+    await server.close();
+  }
 });

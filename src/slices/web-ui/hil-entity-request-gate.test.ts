@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { HilExecFileImpl } from "./hil-github-client.ts";
 import { startDashboardServer } from "./index.ts";
-import { emptySnapshot } from "./test-server.ts";
+import { emptySnapshot, makeRepoSnapshot } from "./test-server.ts";
 
 const DISPATCH_YAML = [
   "'on':",
@@ -90,6 +90,124 @@ test("HIL entity routes reject bad bodies and derive workflow inputs from the YA
         { name: "Push", dispatchable: false, inputs: [] },
       ],
     );
+  } finally {
+    await server.close();
+  }
+});
+
+test("Server tightens CSP without frame-src, guards read-only GET /api/entity/{pr,issue} with same-origin/token, and fails closed on POST", async () => {
+  const server = await startDashboardServer({
+    getSnapshot: () => makeRepoSnapshot(["acme/app"]),
+    snapshotWatchIntervalMs: 0,
+    heartbeatIntervalMs: 0,
+    hilEntityClient: {
+      fetchPrEntity: async (repository, number) => ({
+        kind: "pull_request",
+        repository,
+        number,
+        title: "Clean preview strip PR",
+        state: "OPEN",
+        url: `https://github.com/${repository}/pull/${number}`,
+        body: "",
+        workStatus: null,
+        labels: [],
+        handoffCheckpoint: null,
+        previews: [
+          {
+            provider: "cloudflare-workers-assets",
+            url: "https://pr-616-melodic-previews-shared.melodic-software.workers.dev/",
+            sha: "637db5512345",
+            mode: "hosted",
+            visibility: "shared",
+            lifecycle: "ephemeral",
+            trusted: true,
+          },
+        ],
+      }),
+      fetchIssueEntity: async (repository, number) => ({
+        kind: "issue",
+        repository,
+        number,
+        title: "Read-only issue inspection",
+        state: "OPEN",
+        url: `https://github.com/${repository}/issues/${number}`,
+        body: "",
+        workStatus: null,
+        labels: [],
+        handoffCheckpoint: null,
+      }),
+    },
+  });
+
+  try {
+    const htmlRes = await fetch(`${server.url}/`);
+    assert.equal(htmlRes.status, 200);
+    const csp = htmlRes.headers.get("content-security-policy") ?? "";
+    assert.doesNotMatch(csp, /frame-src/u);
+    assert.match(csp, /default-src 'none'/u);
+    assert.match(csp, /frame-ancestors 'none'/u);
+
+    const removedStage = await fetch(`${server.url}/app/prototype-stage-overlay.js`);
+    assert.equal(removedStage.status, 404);
+
+    const headerlessPr = await fetch(`${server.url}/api/entity/pr?repo=acme%2Fapp&number=616`);
+    assert.equal(headerlessPr.status, 403);
+
+    const prRes = await fetch(`${server.url}/api/entity/pr?repo=acme%2Fapp&number=616`, {
+      headers: { "Sec-Fetch-Site": "same-origin" },
+    });
+    assert.equal(prRes.status, 200);
+    const prBody = (await prRes.json()) as {
+      entity: { number: number; previews?: Array<{ visibility?: string }> };
+    };
+    assert.equal(prBody.entity.number, 616);
+    assert.equal(prBody.entity.previews?.[0]?.visibility, "shared");
+
+    const issueRes = await fetch(`${server.url}/api/entity/issue?repo=acme%2Fapp&number=12`, {
+      headers: { "X-Console-Token": server.csrfToken },
+    });
+    assert.equal(issueRes.status, 200);
+
+    const unknownRepoRes = await fetch(`${server.url}/api/entity/pr?repo=other%2Frepo&number=1`, {
+      headers: { "Sec-Fetch-Site": "same-origin" },
+    });
+    assert.equal(unknownRepoRes.status, 403);
+
+    const postHeaders = {
+      Origin: server.url,
+      "Content-Type": "application/json",
+      "X-Console-Token": server.csrfToken,
+    };
+    for (const [route, payload] of [
+      [
+        "/api/hil/async-resume",
+        {
+          repository: "acme/app",
+          targetKind: "pull_request",
+          targetNumber: 616,
+          decision: "approve",
+          comment: "Blocked",
+        },
+      ],
+      [
+        "/api/hil/comment",
+        {
+          repository: "acme/app",
+          targetKind: "pull_request",
+          targetNumber: 616,
+          comment: "Blocked",
+        },
+      ],
+      ["/api/hil/issue", { repository: "acme/app", title: "Blocked", body: "Blocked" }],
+      ["/api/hil/dispatch", { repository: "acme/app", workflow: "run-checks.yml" }],
+    ] as const) {
+      const denied = await fetch(`${server.url}${route}`, {
+        method: "POST",
+        headers: postHeaders,
+        body: JSON.stringify(payload),
+      });
+      assert.equal(denied.status, 403, `expected 403 on ${route} without HIL opt-in`);
+    }
   } finally {
     await server.close();
   }

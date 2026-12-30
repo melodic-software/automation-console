@@ -320,7 +320,7 @@ test("modular client SSE module passes node --check and contains EventSource('/a
   assert.doesNotMatch(sseAsset.body, /\u2014/u);
 });
 
-test("Wave B client modules pass syntax checks and enforce zero-reload, overlay, and accessibility invariants", () => {
+test("client modules pass syntax checks and enforce zero-reload, overlay, and accessibility invariants", () => {
   const router = createClientAssetRouter();
   const expectedModules = [
     "main.js",
