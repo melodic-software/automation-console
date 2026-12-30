@@ -1,6 +1,7 @@
+import { parseGraphqlData } from "../hil-github-field-helpers.ts";
 import type { HilExecFileImpl } from "../hil-validators.ts";
 import { type NormalizedInventoryLabel, normalizeInventoryLabel } from "../hil-workflow-schema.ts";
-import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
+import { isPlainObject } from "../terminal-shared.ts";
 
 const GH_ISSUE_TIMEOUT_MS = 15_000;
 const CONTROL_OR_COMMA_RE = /[\p{Cc},]/u;
@@ -175,8 +176,8 @@ async function runBoundedGh(
   }
 }
 
-interface GraphqlIssuesResponse {
-  readonly data?: { readonly repository?: { readonly issues?: { readonly nodes?: unknown } } };
+interface GraphqlIssuesData {
+  readonly repository?: { readonly issues?: { readonly nodes?: unknown } };
 }
 
 export async function fetchGitHubIssuesListViaGh(
@@ -200,11 +201,8 @@ export async function fetchGitHubIssuesListViaGh(
     state === "open" ? ["OPEN"] : state === "closed" ? ["CLOSED"] : ["OPEN", "CLOSED"];
   for (const s of gqlStates) args.push("-f", `states[]=${s}`);
   const res = await runBoundedGh(execImpl, args, "gh issue list");
-  const parsed = tryParseJson(res?.stdout ?? "{}");
-  if (!parsed.ok) {
-    throw new Error("gh api graphql returned invalid JSON while listing repository issues");
-  }
-  const nodes = (parsed.value as GraphqlIssuesResponse | null)?.data?.repository?.issues?.nodes;
+  const { repository: found }: GraphqlIssuesData = parseGraphqlData(res?.stdout ?? "{}");
+  const nodes = found?.issues?.nodes;
   if (!Array.isArray(nodes)) return Object.freeze([]);
   const out: GitHubIssueListItem[] = [];
   for (const node of nodes) {
