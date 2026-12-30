@@ -55,6 +55,8 @@ export interface CollectRepoSnapshotsBatchInput {
   readonly concurrency: number;
   readonly conventionByRepo: ReadonlyMap<string, RepoConventionSummary>;
   readonly snapshotByRepo: Map<string, RepoSnapshotInput>;
+  /** The last failed read of each repository that has not been read since. */
+  readonly failureByRepo: Map<string, CollectorErrorEntry>;
   readonly registryMap?: OwnerRegistryProviderMap;
   readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
   readonly token: string | null;
@@ -85,10 +87,10 @@ export function pruneRemovedRepos(
 
 function applyBatchOutcome(
   outcome: RepoFetchOutcome,
-  snapshotByRepo: Map<string, RepoSnapshotInput>,
-  cycleErrors: CollectorErrorEntry[],
+  input: CollectRepoSnapshotsBatchInput,
   snapshots: RepoSnapshotInput[],
 ): void {
+  const { snapshotByRepo, failureByRepo, cycleErrors } = input;
   cycleErrors.push(...outcome.warnings);
   if (outcome.snap !== null) {
     const previousSnapshot = snapshotByRepo.get(outcome.repoKey);
@@ -102,19 +104,31 @@ function applyBatchOutcome(
       ...(lastSuccessAt ? { lastSuccessAt } : {}),
     });
     snapshotByRepo.set(outcome.repoKey, snapshot);
+    failureByRepo.delete(outcome.repoKey);
     snapshots.push(snapshot);
     return;
   }
   if (outcome.error === null) return;
-  cycleErrors.push(Object.freeze({ repository: outcome.repoKey, message: outcome.error }));
+  const failure = Object.freeze({ repository: outcome.repoKey, message: outcome.error });
+  cycleErrors.push(failure);
+  failureByRepo.set(outcome.repoKey, failure);
   const previous = snapshotByRepo.get(outcome.repoKey);
-  if (previous) snapshots.push(Object.freeze({ ...previous, stale: true }));
+  if (!previous) return;
+  const stale = Object.freeze({ ...previous, stale: true });
+  snapshotByRepo.set(outcome.repoKey, stale);
+  snapshots.push(stale);
 }
 
 export async function collectRepoSnapshotsBatch(
   input: CollectRepoSnapshotsBatchInput,
 ): Promise<RepoSnapshotInput[]> {
-  pruneRemovedRepos(input.activeTargets ?? input.targets, input.snapshotByRepo);
+  const activeTargets = input.activeTargets ?? input.targets;
+  pruneRemovedRepos(activeTargets, input.snapshotByRepo);
+  pruneRemovedRepos(activeTargets, input.failureByRepo);
+  const fetchedKeys = new Set(input.targets.map((t) => `${t.owner}/${t.repo}`));
+  for (const [repoKey, failure] of input.failureByRepo) {
+    if (!fetchedKeys.has(repoKey)) input.cycleErrors.push(failure);
+  }
   const outcomes = await runWithConcurrency(
     input.targets,
     input.concurrency,
@@ -149,7 +163,7 @@ export async function collectRepoSnapshotsBatch(
 
   const snapshots: RepoSnapshotInput[] = [];
   for (const outcome of outcomes) {
-    applyBatchOutcome(outcome, input.snapshotByRepo, input.cycleErrors, snapshots);
+    applyBatchOutcome(outcome, input, snapshots);
   }
   return snapshots;
 }
