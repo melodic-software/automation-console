@@ -38,7 +38,6 @@
     "#automation-config/trace-context": "./.shared-files/ci-workflows/packages/automation-core/src/shared/telemetry/trace-context.ts",
     "#github-actions-conventions/vocabulary": "./.shared-files/standards/components/github-actions-conventions/vocabulary.json",
     "#main-health/vectors": "./.shared-files/ci-workflows/packages/automation-core/src/capabilities/main-health/fixtures/main-health-vectors.json",
-    "#schemas/ratchet-overrides": "./.shared-files/standards/components/policy-ratchets/ratchet-overrides.schema.json",
     "#schemas/*": "./.shared-files/ci-workflows/schemas/v1/*.schema.json"
   },
   "scripts": {
