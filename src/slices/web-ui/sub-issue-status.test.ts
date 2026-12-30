@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { subIssueBadge } from "./client/delegation-tree.js";
-import { fetchSubIssues } from "./terminal/github-sub-issues.ts";
+import { fetchSubIssues } from "./github/github-sub-issues.ts";
 
 const TARGET = { kind: "issue", repository: "acme/web", number: 1 } as const;
 

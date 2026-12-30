@@ -1,18 +1,18 @@
-import {
-  emitHilMutationRefresh,
-  GH_EXEC_TIMEOUT_MS,
-  type HilMutationRefreshContext,
-} from "../hil-field-signal.ts";
-import { createGhHilMutationClient } from "../hil-github-client.ts";
-import { GIT_SHA_RE, HOLD_LABEL, isPlainObject } from "../terminal-shared.ts";
-import { readEntityJson } from "./entity-read.ts";
-import { defaultExecGh, type HilEntityClient } from "./github-entity-fetch.ts";
+import { readEntityJson } from "./github/entity-read.ts";
+import { defaultExecGh, type HilEntityClient } from "./github/github-entity-fetch.ts";
 import {
   type ActionAuthContext,
   parseVerifiedAction,
   runAuditedMutation,
   tryRecordAudit,
 } from "./hil-entity-auth.ts";
+import {
+  emitHilMutationRefresh,
+  GH_EXEC_TIMEOUT_MS,
+  type HilMutationRefreshContext,
+} from "./hil-field-signal.ts";
+import { createGhHilMutationClient } from "./hil-github-client.ts";
+import { GIT_SHA_RE, HOLD_LABEL, isPlainObject } from "./terminal-shared.ts";
 
 const ACTION = "hil.release-hold";
 const TARGET = "pull_request";

@@ -4,16 +4,17 @@ import { errorMessage } from "../../shared/guards.ts";
 import { HIL_REPO_NOT_ALLOWLISTED_MESSAGE } from "../../shared/hil-hints.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { AuditLogger } from "./audit-log.ts";
-import { emitHilMutationRefresh, type HilMutationRefreshContext } from "./hil-field-signal.ts";
-import { type HilRouteOptions, isValidRepositoryName, resolveHilAccess } from "./hil-validators.ts";
-import type { createRequestResponder } from "./http-errors.ts";
-import { isSameOriginRequest } from "./loopback-security.ts";
 import {
   defaultExecGh,
   type HilEntityClient,
   resolveEntityClient,
   resolveRepoInventoryData,
-} from "./terminal/github-entity-fetch.ts";
+} from "./github/github-entity-fetch.ts";
+import {
+  buildAsyncResumeComment,
+  formatUntrustedFeedbackBlock,
+  sanitizeIssueLabels,
+} from "./github/hil-issue-actions.ts";
 import {
   ensureReadableEntityRepo,
   findDisallowedIssueLabel,
@@ -23,13 +24,12 @@ import {
   resolveAuthoritativeJob,
   runAuditedMutation,
   tryRecordAudit,
-} from "./terminal/hil-entity-auth.ts";
-import { handleHoldReleasePost } from "./terminal/hil-hold-release.ts";
-import {
-  buildAsyncResumeComment,
-  formatUntrustedFeedbackBlock,
-  sanitizeIssueLabels,
-} from "./terminal/hil-issue-actions.ts";
+} from "./hil-entity-auth.ts";
+import { emitHilMutationRefresh, type HilMutationRefreshContext } from "./hil-field-signal.ts";
+import { handleHoldReleasePost } from "./hil-hold-release.ts";
+import { type HilRouteOptions, isValidRepositoryName, resolveHilAccess } from "./hil-validators.ts";
+import type { createRequestResponder } from "./http-errors.ts";
+import { isSameOriginRequest } from "./loopback-security.ts";
 
 export type { HilEntityClient };
 

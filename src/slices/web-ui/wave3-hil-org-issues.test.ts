@@ -6,16 +6,16 @@ import { test } from "node:test";
 
 import { createAuditLogger } from "./audit-log.ts";
 import { sortChecksBySeverity } from "./client/entity-sections.js";
-import { resolveHilAccess } from "./hil-validators.ts";
-import { startDashboardServer } from "./index.ts";
-import { defaultExecGh } from "./terminal/github-entity-fetch.ts";
+import { defaultExecGh } from "./github/github-entity-fetch.ts";
 import {
   executeAsyncResumeComment,
   executeCreateGitHubIssue,
   fetchGitHubIssuesListViaGh,
   normalizeEntityActivity,
   sanitizeIssueLabels,
-} from "./terminal/hil-issue-actions.ts";
+} from "./github/hil-issue-actions.ts";
+import { resolveHilAccess } from "./hil-validators.ts";
+import { startDashboardServer } from "./index.ts";
 import { emptySnapshot } from "./test-server.ts";
 
 test("Wave 3 --hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/hil/issue enforce policy", async () => {
