@@ -168,7 +168,7 @@ test("createGitHubInstanceTransport sends X-GitHub-Api-Version, supports per-cal
 
   assert.equal(transport.buildWebUrl("acme/web/pull/7"), "https://acme.ghe.com/acme/web/pull/7");
 
-  const res1 = await transport.requestJson<{ ok: boolean }>({
+  const res1 = await transport.requestJson({
     routePath: "/repos/acme/web",
     method: "GET",
     owner: "acme",
@@ -207,6 +207,52 @@ test("postGraphql redacts the token of the requested owner from a GraphQL error 
   await assert.rejects(transport.postGraphql("query { x }", {}, { owner: "acme" }), {
     message: "GitHub GraphQL error: Field 'x' rejected [REDACTED]; unknown",
   });
+});
+
+const BROKEN_GRAPHQL_ANSWERS = [
+  ["a text", "zq81-private-body"],
+  ["a list", []],
+  ["null", null],
+  ["an object without data", { ok: true }],
+  ["data that is null", { data: null }],
+  ["data that is a list", { data: [] }],
+] as const;
+
+for (const [kind, answer] of BROKEN_GRAPHQL_ANSWERS) {
+  test(`both clients refuse a GraphQL answer that is ${kind} and do not quote it`, async () => {
+    const fetchImpl: typeof fetch = async () => Response.json(answer);
+    const credentials = createCredentialRouter({
+      defaultToken: { token: "tok", source: "explicit" },
+    });
+    const clients = [
+      createGitHubInstanceTransport({ credentials, fetchImpl }),
+      createGitHubEtagClient({ token: "tok", fetchImpl }),
+    ];
+    for (const client of clients) {
+      await assert.rejects(client.postGraphql("query { x }", {}), (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /^GitHub GraphQL answer has no data object\. Fix: /u);
+        assert.doesNotMatch(error.message, /zq81/u);
+        return true;
+      });
+    }
+  });
+}
+
+test("a GraphQL error entry that is not an object counts as unknown in both clients", async () => {
+  const fetchImpl: typeof fetch = async () => Response.json({ errors: [null, { message: 7 }] });
+  const credentials = createCredentialRouter({
+    defaultToken: { token: "tok", source: "explicit" },
+  });
+  const message = "GitHub GraphQL error: unknown; unknown";
+  await assert.rejects(
+    createGitHubInstanceTransport({ credentials, fetchImpl }).postGraphql("query { x }", {}),
+    { message },
+  );
+  await assert.rejects(
+    createGitHubEtagClient({ token: "tok", fetchImpl }).postGraphql("query { x }", {}),
+    { message },
+  );
 });
 
 test("requestJson names the route and never quotes a response body that is not JSON", async () => {

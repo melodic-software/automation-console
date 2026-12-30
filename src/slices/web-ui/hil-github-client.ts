@@ -23,15 +23,15 @@ export type HilExecFileImpl = (
 ) => Promise<HilExecFileResult | undefined>;
 
 export interface GitHubMutationTransport {
-  readonly requestJson: <T = unknown>(params: {
+  readonly requestJson: (params: {
     readonly routePath: string;
     readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     readonly owner?: string | undefined;
     readonly body?: unknown;
     readonly apiVersion?: string | undefined;
     readonly timeoutMs?: number | undefined;
-  }) => Promise<{ readonly status: number; readonly data: T }>;
-  readonly postGraphql: <T = unknown>(
+  }) => Promise<{ readonly status: number; readonly data: unknown }>;
+  readonly postGraphql: (
     query: string,
     variables: Record<string, unknown>,
     options?: {
@@ -39,7 +39,7 @@ export interface GitHubMutationTransport {
       readonly apiVersion?: string | undefined;
       readonly timeoutMs?: number | undefined;
     },
-  ) => Promise<T>;
+  ) => Promise<Record<string, unknown>>;
 }
 
 export interface HilMutationClient {
@@ -114,17 +114,13 @@ export function createTransportHilMutationClient(
 
     async setIssueField(params): Promise<void> {
       const [owner, repo] = splitRepository(params.repository);
-      const lookup = await transport.postGraphql<Record<string, unknown>>(
+      const lookup = await transport.postGraphql(
         FIELD_LOOKUP_QUERY,
         { owner, repo, number: params.targetNumber },
         { owner },
       );
       const target = resolveIssueFieldTarget(lookup?.repository, params.field, params.value);
-      const result = await transport.postGraphql<Record<string, unknown>>(
-        SET_FIELD_MUTATION,
-        { ...target },
-        { owner },
-      );
+      const result = await transport.postGraphql(SET_FIELD_MUTATION, { ...target }, { owner });
       assertIssueFieldUpdated(result);
     },
 

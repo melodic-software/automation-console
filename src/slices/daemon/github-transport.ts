@@ -1,3 +1,5 @@
+import { errorMessage } from "../../shared/guards.ts";
+import { asObj } from "../../shared/telemetry-usage.ts";
 import { PACKAGE_VERSION } from "../../shared/version.ts";
 import { resolveTrustedApiUrl } from "./github-binary-download.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
@@ -62,10 +64,10 @@ export interface GitHubInstanceTransport {
   }) => Record<string, string>;
   readonly resolveApiUrl: (routePath: string, label?: string) => string;
   readonly buildWebUrl: (repoPath: string) => string;
-  readonly requestJson: <T = unknown>(
+  readonly requestJson: (
     params: GitHubTransportRequestParams,
-  ) => Promise<{ readonly status: number; readonly data: T }>;
-  readonly postGraphql: <T = unknown>(
+  ) => Promise<{ readonly status: number; readonly data: unknown }>;
+  readonly postGraphql: (
     query: string,
     variables: Record<string, unknown>,
     options?: {
@@ -73,7 +75,7 @@ export interface GitHubInstanceTransport {
       readonly apiVersion?: string | undefined;
       readonly timeoutMs?: number | undefined;
     },
-  ) => Promise<T>;
+  ) => Promise<Record<string, unknown>>;
 }
 
 export interface GitHubInstanceTransportOptions extends GitHubHostConfigInput {
@@ -197,15 +199,33 @@ export function invalidGitHubJsonError(routeLabel: string): Error {
   );
 }
 
-async function parseJsonResponseBody<T>(response: Response, routePath: string): Promise<T> {
+export function readGraphqlData(answer: unknown): Record<string, unknown> {
+  const envelope = asObj(answer);
+  if (Array.isArray(envelope?.errors) && envelope.errors.length > 0) {
+    const messages = envelope.errors.map((entry) => {
+      const message = asObj(entry)?.message;
+      return typeof message === "string" ? message : "unknown";
+    });
+    throw new Error(`GitHub GraphQL error: ${messages.join("; ")}`);
+  }
+  const data = asObj(envelope?.data);
+  if (!data) {
+    throw new Error(
+      "GitHub GraphQL answer has no data object. Fix: set githubHost (--github-host) to a GitHub server and remove any proxy that answers in its place. Not a fix: sending the same request again",
+    );
+  }
+  return data;
+}
+
+async function parseJsonResponseBody(response: Response, routePath: string): Promise<unknown> {
   if (response.status === 204) {
     cancelResponseBody(response);
-    return undefined as T;
+    return undefined;
   }
   const text = await response.text();
-  if (!text.trim()) return undefined as T;
+  if (!text.trim()) return undefined;
   try {
-    return JSON.parse(text) as T;
+    return JSON.parse(text) as unknown;
   } catch {
     throw invalidGitHubJsonError(routePath);
   }
@@ -230,9 +250,9 @@ export function createGitHubInstanceTransport(
     return clean ? `${config.webBaseUrl}/${clean}` : config.webBaseUrl;
   };
 
-  async function requestJson<T = unknown>(
+  async function requestJson(
     params: GitHubTransportRequestParams,
-  ): Promise<{ readonly status: number; readonly data: T }> {
+  ): Promise<{ readonly status: number; readonly data: unknown }> {
     const resolved = await credentials.resolveFor({ host: config.host, owner: params.owner });
     const url = resolveApiUrl(params.routePath, "API request");
     const serialized = params.body === undefined ? undefined : JSON.stringify(params.body);
@@ -256,7 +276,7 @@ export function createGitHubInstanceTransport(
             scrubToken(`GitHub API HTTP ${response.status} on ${params.routePath}`, resolved.token),
           );
         }
-        const data = await parseJsonResponseBody<T>(response, params.routePath);
+        const data = await parseJsonResponseBody(response, params.routePath);
         return { status: response.status, data };
       });
     } catch (error) {
@@ -266,7 +286,7 @@ export function createGitHubInstanceTransport(
     }
   }
 
-  async function postGraphql<T = unknown>(
+  async function postGraphql(
     query: string,
     variables: Record<string, unknown>,
     opts: {
@@ -274,8 +294,8 @@ export function createGitHubInstanceTransport(
       readonly apiVersion?: string | undefined;
       readonly timeoutMs?: number | undefined;
     } = {},
-  ): Promise<T> {
-    const res = await requestJson<{ data?: T; errors?: { message?: string }[] }>({
+  ): Promise<Record<string, unknown>> {
+    const res = await requestJson({
       routePath: config.graphqlUrl,
       method: "POST",
       owner: opts.owner,
@@ -283,12 +303,12 @@ export function createGitHubInstanceTransport(
       apiVersion: opts.apiVersion,
       timeoutMs: opts.timeoutMs,
     });
-    if (Array.isArray(res.data?.errors) && res.data.errors.length > 0) {
-      const msg = res.data.errors.map((e) => e.message ?? "unknown").join("; ");
+    try {
+      return readGraphqlData(res.data);
+    } catch (error) {
       const { token } = await credentials.resolveFor({ host: config.host, owner: opts.owner });
-      throw new Error(scrubToken(`GitHub GraphQL error: ${msg}`, token));
+      throw new Error(scrubToken(errorMessage(error), token));
     }
-    return (res.data?.data ?? (res.data as unknown)) as T;
   }
 
   return Object.freeze({
