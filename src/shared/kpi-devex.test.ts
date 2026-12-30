@@ -191,7 +191,7 @@ test("computeKpiRollup computes 3-phase DevEx latency, FIG B review rounds, FIG 
   assert.doesNotMatch(md, /\bNaN\b|\bundefined\b|\u2014/u);
 });
 
-test("deriveOuterLoopAdoption & summarizeOuterLoopAdoption reflect Wave 1A defaults, opt-outs, and workflows", () => {
+test("deriveOuterLoopAdoption & summarizeOuterLoopAdoption reflect defaults, opt-outs, and workflows", () => {
   const inherited = deriveOuterLoopAdoption({
     enabledStages: ["checks", "code-review"],
     rawConfig: { stages: { "code-review": { enabled: true } } },

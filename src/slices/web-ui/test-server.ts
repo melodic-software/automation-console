@@ -3,6 +3,7 @@ import http from "node:http";
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
+import type { DashboardSnapshot } from "./dashboard-server.ts";
 
 export interface TestServer {
   readonly url: string;
@@ -15,6 +16,32 @@ export function emptySnapshot(observedAt: string) {
     bottlenecks: analyzeBottlenecks({ observedAt }),
     traces: queryTraces([], { observedAt }),
   };
+}
+
+export function makeRepoSnapshot(
+  repos: readonly string[],
+  { observedAt = "2026-12-27T01:00:00Z", cycleCount = 1 } = {},
+): DashboardSnapshot {
+  return {
+    status: {
+      observedAt,
+      repositories: repos.map((repository) => ({
+        repository,
+        pullRequests: [],
+        issues: [],
+        workflowRuns: [],
+        labels: [],
+      })),
+      summary: { repoCount: repos.length, totalPrs: 0, totalIssues: 0, totalRuns: 0 },
+    },
+    bottlenecks: { items: [], summary: { total: 0 } },
+    traces: { traces: [] },
+    worktrees: null,
+    budget: { totalRequests: 0, conditionalHits: 0, limit: 5000, remaining: 5000 },
+    history: { snapshots: [] },
+    repoConventions: [],
+    collector: { cycleCount },
+  } as unknown as DashboardSnapshot;
 }
 
 export function listenOnLoopback(handler: http.RequestListener): Promise<TestServer> {

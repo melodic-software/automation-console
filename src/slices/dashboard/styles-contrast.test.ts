@@ -367,7 +367,7 @@ test("Strict token consumption boundary: zero --p-*, raw hex/rgba, magic z-index
     ["shell", STYLE_LAYERS.shell],
     ["monitorGrain", STYLE_LAYERS.monitorGrain],
     ["components", STYLE_LAYERS.components],
-    ["calmM1", STYLE_LAYERS.calmM1],
+    ["entityInspector", STYLE_LAYERS.entityInspector],
     ["cards", STYLE_LAYERS.cards],
     ["tables", STYLE_LAYERS.tables],
     ["terminal", STYLE_LAYERS.terminal],
@@ -566,4 +566,15 @@ test("accessible SVG and HTML/CSS charts emit quantitative aria-labels, role=met
   assert.match(svg, /<svg class="stage-chart"/u);
   assert.match(svg, /Pull request checks/u);
   assert.match(svg, /aria-label="Automation spans by stage: Pull request checks 42"/u);
+});
+
+test("transcript drawer flex prevents row crushing, footer and rail-footer align cleanly", () => {
+  const css = buildMonitorStylesheet();
+  assert.match(css, /\.drawer-body\s*\{[^}]*display:\s*flex;\s*flex-direction:\s*column;/u);
+  assert.match(css, /\.drawer-body\s*>\s*\*\s*\{\s*flex:\s*0\s+0\s+auto;/u);
+  assert.match(css, /\.drawer-body\s+pre:not\(\.tx-line\)\s*\{[^}]*overflow-x:\s*auto;/u);
+  assert.match(css, /\.tx-line\s*\{[^}]*overflow:\s*visible;/u);
+  assert.match(css, /\.footer-links\s*\{[^}]*align-items:\s*center;/u);
+  assert.match(css, /\.footer-icon-slot\s*\{[^}]*width:\s*1rem;/u);
+  assert.match(css, /\.ac-term-stage\s*\{[^}]*min-height:\s*28rem;/u);
 });

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { buildConsoleOutcomeEvent } from "../../shared/console-outcome-event.ts";
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
   deriveTraceContext,
 } from "../../shared/contracts/index.ts";
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
-import { buildConsoleOutcomeEvent } from "../../shared/telemetry-events.ts";
 import { summarizeLifecycleStages } from "../dashboard/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";

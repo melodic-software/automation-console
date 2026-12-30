@@ -32,7 +32,7 @@ function mint(claims: Record<string, unknown> = {}): string {
   return `${head}.${body}.${signature.toString("base64url")}`;
 }
 
-const PHASE_10B: Partial<RemoteIngressOptions> = {
+const WITH_HIL_MUTATIONS: Partial<RemoteIngressOptions> = {
   allowHilMutations: true,
   allowedOrigin: ORIGIN,
   accessTeamDomain: "acme",
@@ -129,7 +129,7 @@ const hilHeaders = (overrides: http.OutgoingHttpHeaders = {}): http.OutgoingHttp
   ...overrides,
 });
 
-test("phase 10a proxies allowlisted reads with a rewritten Host", async (t) => {
+test("a read-only ingress proxies allowlisted reads with a rewritten Host", async (t) => {
   const { upstream, ingress } = await setup(t);
   const paths = [
     "/",
@@ -171,11 +171,11 @@ test("SSE chunks arrive before the upstream response ends", async (t) => {
   assert.equal(first, "data: first\n\n");
 });
 
-for (const [phase, options] of [
-  ["10a", {}],
-  ["10b", PHASE_10B],
+for (const [name, options] of [
+  ["a read-only ingress", {}],
+  ["an ingress with HIL mutations", WITH_HIL_MUTATIONS],
 ] as const) {
-  test(`phase ${phase} returns 403 for terminal, OTLP, events, settings, and unknown routes`, async (t) => {
+  test(`${name} returns 403 for terminal, OTLP, events, settings, and unknown routes`, async (t) => {
     const { upstream, ingress } = await setup(t, options);
     const denied = [
       ["GET", "/api/terminal/sessions"],
@@ -207,16 +207,16 @@ for (const [phase, options] of [
   });
 }
 
-test("phase 10a denies HIL mutations even with a valid assertion", async (t) => {
-  const { upstream, ingress } = await setup(t, { ...PHASE_10B, allowHilMutations: false });
+test("a read-only ingress denies HIL mutations even with a valid assertion", async (t) => {
+  const { upstream, ingress } = await setup(t, { ...WITH_HIL_MUTATIONS, allowHilMutations: false });
   for (const path of HIL_PATHS) {
     assert.equal((await send(ingress.port, "POST", path, hilHeaders(), "{}")).status, 403);
   }
   assert.equal(upstream.seen.length, 0);
 });
 
-test("phase 10b rejects bad assertions, origins, and fetch metadata", async (t) => {
-  const { upstream, ingress } = await setup(t, PHASE_10B);
+test("an ingress with HIL mutations rejects bad assertions, origins, and fetch metadata", async (t) => {
+  const { upstream, ingress } = await setup(t, WITH_HIL_MUTATIONS);
   const rejected: http.OutgoingHttpHeaders[] = [
     { "cf-access-jwt-assertion": "" },
     { "cf-access-jwt-assertion": "a.b.c" },
@@ -237,8 +237,8 @@ test("phase 10b rejects bad assertions, origins, and fetch metadata", async (t) 
   assert.equal(upstream.seen.length, 0);
 });
 
-test("phase 10b forwards verified mutations with loopback Host and Origin", async (t) => {
-  const { upstream, ingress } = await setup(t, PHASE_10B);
+test("an ingress with HIL mutations forwards verified mutations with loopback Host and Origin", async (t) => {
+  const { upstream, ingress } = await setup(t, WITH_HIL_MUTATIONS);
   for (const path of HIL_PATHS) {
     const res = await send(ingress.port, "POST", path, hilHeaders(), '{"a":1}');
     assert.equal(res.status, 200, path);
@@ -263,7 +263,7 @@ test("the real dashboard still enforces its boot CSRF token behind the adapter",
   });
   t.after(() => dashboard.close());
   const ingress = await startRemoteIngressAdapter(
-    { port: 0, auditLog: dashboard.auditLog, ...PHASE_10B },
+    { port: 0, auditLog: dashboard.auditLog, ...WITH_HIL_MUTATIONS },
     dashboard,
   );
   t.after(() => ingress.close());
@@ -285,9 +285,9 @@ test("startup fails closed on unsafe configuration", async () => {
     { port: dashboard.port },
     { host: "0.0.0.0" },
     { allowedOrigin: "http://console.example.org" },
-    { ...PHASE_10B, allowedOrigin: undefined },
-    { ...PHASE_10B, accessTeamDomain: undefined },
-    { ...PHASE_10B, accessAud: undefined },
+    { ...WITH_HIL_MUTATIONS, allowedOrigin: undefined },
+    { ...WITH_HIL_MUTATIONS, accessTeamDomain: undefined },
+    { ...WITH_HIL_MUTATIONS, accessAud: undefined },
   ];
   for (const options of invalid) {
     await assert.rejects(
@@ -299,7 +299,7 @@ test("startup fails closed on unsafe configuration", async () => {
 });
 
 test("remote HIL decisions are audited with the verified email and never the token", async (t) => {
-  const { ingress, auditLog } = await setup(t, PHASE_10B);
+  const { ingress, auditLog } = await setup(t, WITH_HIL_MUTATIONS);
   const token = mint();
   const forged = mint({ email: "intruder@example.org" });
   for (const route of HIL_PATHS) {
@@ -347,7 +347,7 @@ test("remote HIL decisions are audited with the verified email and never the tok
 
 test("reads need a valid assertion when requireJwtForReads is on", async (t) => {
   const { upstream, ingress, auditLog } = await setup(t, {
-    ...PHASE_10B,
+    ...WITH_HIL_MUTATIONS,
     allowHilMutations: false,
     allowedOrigin: undefined,
     requireJwtForReads: true,
@@ -387,7 +387,7 @@ test("reads need a valid assertion when requireJwtForReads is on", async (t) => 
 
 test("open SSE stream closes when its verified JWT expires under requireJwtForReads", async (t) => {
   const { ingress } = await setup(t, {
-    ...PHASE_10B,
+    ...WITH_HIL_MUTATIONS,
     allowHilMutations: false,
     allowedOrigin: undefined,
     requireJwtForReads: true,

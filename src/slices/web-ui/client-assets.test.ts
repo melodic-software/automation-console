@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
+import { sortChecksBySeverity } from "./client/entity-sections.js";
 import { createClientAssetRouter } from "./client-assets.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
@@ -609,5 +610,84 @@ test("bundled demo run artifacts expose rich multi-turn transcripts and run resu
     const result = resResp.body.result as { readonly runId: string; readonly status: string };
     assert.equal(result.runId, runId);
     assert.equal(result.status, expectedStatus);
+  }
+});
+
+test("client modules are served with an ETag and within the strict CSP", () => {
+  const router = createClientAssetRouter();
+  for (const mod of [
+    "entity-evidence.js",
+    "entity-decision-dock.js",
+    "entity-sections.js",
+    "entity-inspector.js",
+    "ad-hoc-modal.js",
+    "ad-hoc-modal-sections.js",
+    "run-tracker.js",
+    "delegation-tree.js",
+    "prototype-preview.js",
+    "prototype-preview-live.js",
+  ]) {
+    const asset = router.resolveAsset(`/app/${mod}`);
+    assert.ok(asset && asset.status === 200, `expected 200 for /app/${mod}`);
+    assert.ok(asset.etag?.startsWith('"sha256-'), `expected ETag for /app/${mod}`);
+    assert.doesNotMatch(
+      asset.body,
+      /\.style\./u,
+      `${mod} must not mutate .style.* under strict CSP`,
+    );
+    assert.doesNotMatch(asset.body, /innerHTML/u, `${mod} must not use innerHTML`);
+  }
+
+  const sections = router.resolveAsset("/app/entity-sections.js");
+  assert.match(sections?.body ?? "", /Locked: protected deploy\/release check/u);
+  const preview = router.resolveAsset("/app/prototype-preview.js");
+  assert.doesNotMatch(preview?.body ?? "", /<iframe/u, "a preview must not embed a frame");
+});
+
+test("client behavioral contracts: check severity sorting and terminal-session-modal asset", async () => {
+  const sorted = sortChecksBySeverity([
+    { name: "skip-1", conclusion: "SKIPPED" },
+    { name: "pass-1", conclusion: "SUCCESS" },
+    { name: "pend-1", status: "IN_PROGRESS", conclusion: null },
+    { name: "fail-1", conclusion: "FAILURE" },
+    { name: "cancel-1", conclusion: "CANCELLED" },
+    { name: "stale-1", conclusion: "STALE" },
+    { name: "unknown-1", conclusion: "UNEXPECTED_TERMINAL" },
+    { name: "skip-2", conclusion: "NEUTRAL" },
+    { name: "err-1", conclusion: "TIMED_OUT" },
+  ]);
+  assert.deepEqual(
+    sorted.map((c) => c.name),
+    ["fail-1", "cancel-1", "stale-1", "unknown-1", "err-1", "pend-1", "pass-1", "skip-1", "skip-2"],
+  );
+
+  const server = await startDashboardServer({
+    host: "127.0.0.1",
+    port: 0,
+    getSnapshot: () => emptySnapshot(),
+  });
+  try {
+    const res = await fetch(`${server.url}/app/terminal-session-modal.js`);
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    assert.match(body, /export function openNewSessionModal/u);
+    assert.match(body, /ac-modal-actions/u);
+
+    const helpersRes = await fetch(`${server.url}/app/terminal-workspace-helpers.js`);
+    assert.equal(helpersRes.status, 200);
+    const helpersBody = await helpersRes.text();
+    assert.match(helpersBody, /ac:overlay-open/u);
+    assert.match(helpersBody, /ac:overlay-close/u);
+
+    const sectionsRes = await fetch(`${server.url}/app/entity-sections.js`);
+    assert.equal(sectionsRes.status, 200);
+    assert.match(await sectionsRes.text(), /export function sortChecksBySeverity/u);
+
+    const issueModalsRes = await fetch(`${server.url}/app/entity-issue-modals.js`);
+    assert.equal(issueModalsRes.status, 200);
+    const issueModalsBody = await issueModalsRes.text();
+    assert.match(issueModalsBody, /iss\.commentCount === 1 \? "comment" : "comments"/u);
+  } finally {
+    await server.close();
   }
 });

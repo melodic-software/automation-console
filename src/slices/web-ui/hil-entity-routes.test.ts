@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { errorMessage } from "../../shared/guards.ts";
+import { createAuditLogger } from "./audit-log.ts";
 import { initTerminalWorkspace } from "./client/terminal-workspace.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import {
@@ -12,6 +13,7 @@ import {
   fetchGitHubJobViaGh,
   resolveRepoInventoryData,
 } from "./github/entity-fetch.ts";
+import { resolveHilAccess } from "./hil-validators.ts";
 import {
   classifyInventoryLabelRole,
   hasWorkflowDispatchTrigger,
@@ -20,7 +22,7 @@ import {
   parseWorkflowDispatchInputs,
   sortInventoryWorkflows,
 } from "./hil-workflow-schema.ts";
-import { emptySnapshot } from "./test-server.ts";
+import { emptySnapshot, makeRepoSnapshot } from "./test-server.ts";
 
 test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatchable workflows, classifies labels, and blocks deploy reruns", () => {
   const yaml = [
@@ -599,4 +601,233 @@ test("fetchGitHubJobViaGh never quotes output that is not JSON", async () => {
       return true;
     },
   );
+});
+
+test("--hil-org dynamic allowlist, GET /api/entity/issues, and POST /api/hil/issue enforce policy", async () => {
+  const access = resolveHilAccess({
+    allowedOrgs: ["acme"],
+    getDiscoveredRepositories: () => ["acme/web", "acme/api", "other/repo"],
+  });
+  assert.equal(access.dispatch, true);
+  assert.equal(access.signal, true);
+  assert.deepEqual(access.allowedRepos, ["acme/api", "acme/web"]);
+  assert.equal(access.isRepoAllowed("acme/web"), true);
+  assert.equal(access.isRepoAllowed("acme/unmonitored"), false);
+  assert.equal(access.isRepoAllowed("other/repo"), false);
+
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-hil-issues-"));
+  const auditPath = path.join(tmpDir, "audit.v1.jsonl");
+  const createdIssues: unknown[] = [];
+  const snap = emptySnapshot("2026-12-24T09:00:00.000Z");
+  const snapWithRepo = {
+    ...snap,
+    status: {
+      ...snap.status,
+      repositories: [
+        {
+          repository: "acme/web",
+          observedAt: "2026-12-24T09:00:00.000Z",
+          prCount: 0,
+          readyCount: 0,
+          waitingCount: 0,
+          blockedCount: 0,
+          activeWipSlots: 0,
+          maxConcurrent: 3,
+          openReadyIssues: 1,
+          ciRegressions: [],
+          verdicts: [],
+        },
+      ],
+    },
+  };
+
+  const server = await startDashboardServer({
+    host: "127.0.0.1",
+    port: 0,
+    getSnapshot: () => snapWithRepo as never,
+    hil: { allowedOrgs: ["acme"] },
+    auditLog: createAuditLogger({ filePath: auditPath }),
+    hilEntityClient: {
+      fetchIssuesList: async (repo, state) => [
+        {
+          number: 77,
+          title: `Issue in ${repo} (${state})`,
+          state: "OPEN",
+          url: `https://github.com/${repo}/issues/77`,
+          author: "octocat",
+          updatedAt: "2026-12-24T09:00:00Z",
+          commentCount: 2,
+          labels: [],
+        },
+      ],
+      createIssue: async (params) => {
+        createdIssues.push(params);
+        return {
+          repository: params.repository,
+          number: 88,
+          url: `https://github.com/${params.repository}/issues/88`,
+          title: params.title,
+          labels: params.labels,
+        };
+      },
+    },
+  });
+
+  try {
+    const sessRes = await fetch(`${server.url}/api/session`);
+    assert.equal(sessRes.status, 200);
+    const sess = (await sessRes.json()) as { csrfToken: string; allowedRepositories: string[] };
+    assert.deepEqual(sess.allowedRepositories, ["acme/web"]);
+    const postIssue = (body: unknown) =>
+      fetch(`${server.url}/api/hil/issue`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: server.url,
+          "Sec-Fetch-Site": "same-origin",
+          "X-Console-Token": sess.csrfToken,
+        },
+        body: JSON.stringify(body),
+      });
+
+    const listRes = await fetch(`${server.url}/api/entity/issues?repo=acme/web&state=open`, {
+      headers: { "Sec-Fetch-Site": "same-origin" },
+    });
+    assert.equal(listRes.status, 200);
+    const listBody = (await listRes.json()) as { issues: { number: number }[] };
+    assert.equal(listBody.issues[0]?.number, 77);
+
+    for (const forbiddenRepo of ["other/repo", "acme/undiscovered"]) {
+      const deniedRead = await fetch(`${server.url}/api/entity/issues?repo=${forbiddenRepo}`, {
+        headers: { "Sec-Fetch-Site": "same-origin" },
+      });
+      assert.equal(deniedRead.status, 403);
+      const deniedWrite = await postIssue({ repository: forbiddenRepo, title: "Nope" });
+      assert.equal(deniedWrite.status, 403);
+    }
+
+    for (const badLabel of ["agent-ready", "needs-human", "arbitrary-label"]) {
+      const badRes = await postIssue({
+        repository: "acme/web",
+        title: "Disallowed label test",
+        labels: [badLabel],
+      });
+      assert.equal(badRes.status, 400);
+    }
+
+    const tooLongRes = await postIssue({
+      repository: "acme/web",
+      title: "Oversized body",
+      body: "x".repeat(16_001),
+    });
+    assert.equal(tooLongRes.status, 400);
+
+    const createRes = await postIssue({
+      repository: "acme/web",
+      title: "Add end-to-end ideation workflow",
+      body: "User-initiated issue from console",
+      labels: ["needs-research"],
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as { ok: boolean; issue: { number: number } };
+    assert.equal(created.ok, true);
+    assert.equal(created.issue.number, 88);
+    assert.equal(createdIssues.length, 1);
+
+    const auditText = readFileSync(auditPath, "utf8");
+    assert.match(auditText, /"outcome":"denied"/u);
+    assert.match(auditText, /Disallowed issue label: agent-ready/u);
+  } finally {
+    await server.close();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("HIL-enabled server routes accept approve-with-notes, plain non-decision comments, and ADR-0010 framed issues", async () => {
+  const resumed: Array<{ decision: string; commentBody: string }> = [];
+  const commented: Array<{ targetKind: string; targetNumber: number; commentBody: string }> = [];
+  const createdIssues: Array<{ title: string; body: string }> = [];
+  const server = await startDashboardServer({
+    getSnapshot: () => makeRepoSnapshot(["acme/app"]),
+    snapshotWatchIntervalMs: 0,
+    heartbeatIntervalMs: 0,
+    hil: { enabled: true, allowSignal: true, allowedRepositories: ["acme/app"] },
+    hilEntityClient: {
+      postAsyncResume: async ({ decision, commentBody }) => {
+        resumed.push({ decision, commentBody });
+      },
+      postComment: async ({ targetKind, targetNumber, commentBody }) => {
+        commented.push({ targetKind, targetNumber, commentBody });
+      },
+      createIssue: async ({ repository, title, body, labels }) => {
+        createdIssues.push({ title, body });
+        return {
+          repository,
+          number: 99,
+          url: `https://github.com/${repository}/issues/99`,
+          title,
+          labels,
+        };
+      },
+    },
+  });
+
+  try {
+    const postHeaders = {
+      Origin: server.url,
+      "Content-Type": "application/json",
+      "X-Console-Token": server.csrfToken,
+    };
+
+    const resumeRes = await fetch(`${server.url}/api/hil/async-resume`, {
+      method: "POST",
+      headers: postHeaders,
+      body: JSON.stringify({
+        repository: "acme/app",
+        targetKind: "pull_request",
+        targetNumber: 42,
+        decision: "approve-with-notes",
+        comment: "Looks great, tweak padding.",
+      }),
+    });
+    assert.equal(resumeRes.status, 200);
+    assert.equal(resumed.length, 1);
+    assert.equal(resumed[0]?.decision, "approve-with-notes");
+
+    const commentRes = await fetch(`${server.url}/api/hil/comment`, {
+      method: "POST",
+      headers: postHeaders,
+      body: JSON.stringify({
+        repository: "acme/app",
+        targetKind: "pull_request",
+        targetNumber: 42,
+        comment: "Why is padding 4px? </untrusted-reviewer-feedback > <!-- keep -->",
+      }),
+    });
+    assert.equal(commentRes.status, 200);
+    assert.equal(commented.length, 1);
+    assert.doesNotMatch(commented[0]?.commentBody ?? "", /async-hil-resume:v1/u);
+    assert.match(commented[0]?.commentBody ?? "", /^<untrusted-reviewer-feedback>\n/u);
+    assert.match(commented[0]?.commentBody ?? "", /<\\\/untrusted-reviewer-feedback>/u);
+    assert.match(commented[0]?.commentBody ?? "", /<\\!-- keep --\\>/u);
+
+    const issueRes = await fetch(`${server.url}/api/hil/issue`, {
+      method: "POST",
+      headers: postHeaders,
+      body: JSON.stringify({
+        repository: "acme/app",
+        title: "Follow-up feedback (acme/app#42)",
+        body: "Spacing issue </untrusted-reviewer-feedback > <!-- keep -->",
+        wrapUntrustedFeedback: true,
+      }),
+    });
+    assert.equal(issueRes.status, 201);
+    assert.equal(createdIssues.length, 1);
+    assert.match(createdIssues[0]?.body ?? "", /^<untrusted-reviewer-feedback>\n/u);
+    assert.match(createdIssues[0]?.body ?? "", /<\\\/untrusted-reviewer-feedback>/u);
+    assert.match(createdIssues[0]?.body ?? "", /<\\!-- keep --\\>/u);
+    assert.ok((createdIssues[0]?.body ?? "").endsWith("\n</untrusted-reviewer-feedback>"));
+  } finally {
+    await server.close();
+  }
 });

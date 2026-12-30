@@ -815,7 +815,7 @@ test("All 9 deterministic stress fixtures pass accessibility, ID, SVG, copy, and
   }
 });
 
-test("Wave B motion choreography stylesheet enforces scoped View Transitions, @starting-style, progress/skeleton/counter-punch, and frozen-motion hook", () => {
+test("motion choreography stylesheet enforces scoped View Transitions, @starting-style, progress/skeleton/counter-punch, and frozen-motion hook", () => {
   const css = buildMonitorStylesheet();
   assert.match(css, /view-transition-name:\s*workspace-main/u);
   assert.match(css, /::view-transition-old\(workspace-main\)/u);

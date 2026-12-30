@@ -1,4 +1,4 @@
-export const CALM_M1_CSS = `@layer components {
+export const ENTITY_INSPECTOR_CSS = `@layer components {
   .icon-sprite { display: none; }
   .tnum, .nav-count, .tab-count, .metric-value { font-variant-numeric: tabular-nums lining-nums; }
   .topbar { min-block-size: 2.75rem; }

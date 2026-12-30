@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { buildConsoleOutcomeEvent } from "../../shared/console-outcome-event.ts";
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
@@ -8,7 +9,6 @@ import {
 } from "../../shared/contracts/index.ts";
 import { escapeTableCell } from "../../shared/ndjson-format.ts";
 import { extractOtlpSpanOutcomes } from "../../shared/otlp-span-outcomes.ts";
-import { buildConsoleOutcomeEvent } from "../../shared/telemetry-events.ts";
 import { analyzeBottlenecks, renderBottlenecksOutput } from "../bottlenecks/index.ts";
 import { computeFleetStatus, renderStatusOutput } from "../status/index.ts";
 import { queryTraces, renderTraceOutput } from "./index.ts";
