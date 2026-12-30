@@ -39,7 +39,12 @@
       "commit": "bbc76d1147e130cba577bcd6f75bf7ed54e6d0f1",
       "to": ".shared-files/standards",
       "paths": [
+        "components/biome",
+        "components/check-defaults",
         "components/github-actions-conventions/vocabulary.json",
+        "components/lefthook/lib",
+        "components/literal-ban-policy",
+        "components/max-file-lines",
         "components/policy-ratchets/ratchet-overrides.schema.json",
         "components/tsconfig/tsconfig.json",
         "components/vendor-module-purity/vendor-module-purity.mjs"

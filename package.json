@@ -51,7 +51,7 @@
     "test:arch": "node --test test/architecture.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck:client",
     "typecheck:client": "tsc --noEmit -p src/slices/web-ui/client/tsconfig.json",
-    "biome": "biome --version >&2 && git -c \"alias.biome=!sh \\\"${STANDARDS_DIR:-$(git rev-parse --git-path info/lefthook-remotes/standards-main)}/components/biome/biome.sh\\\"\" biome",
+    "biome": "biome --version >&2 && git -c \"alias.biome=!sh \\\"${STANDARDS_DIR:-.shared-files/standards}/components/biome/biome.sh\\\"\" biome",
     "lint": "node --run biome -- check",
     "lint:fix": "node --run biome -- check --write",
     "lint:complexity": "node --run biome -- lint --only=complexity/noExcessiveCognitiveComplexity --only=complexity/useMaxParams",

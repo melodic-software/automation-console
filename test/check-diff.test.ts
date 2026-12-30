@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -243,4 +244,27 @@ test("evaluateKnipRun reads the report beside a warning and fails without a repo
 
 test("the Biome step passes when a change touches only files that Biome does not cover", () => {
   assert.equal(runBiomeCi(["assets/terminal/xterm.min.js"]).status, "PASS");
+});
+
+test("the Biome step passes and fails by the shared rules in a clone without Git hooks", (t) => {
+  const clone = mkdtempSync(path.join(tmpdir(), "clone-without-hooks-"));
+  t.after(() => rmSync(clone, { recursive: true, force: true }));
+  const root = path.resolve(import.meta.dirname, "..");
+  const needed = [".gitignore", ".shared-files", "automation.json", "biome.jsonc", "package.json"];
+  for (const name of needed) {
+    cpSync(path.join(root, name), path.join(clone, name), { recursive: true });
+  }
+  const tools = [path.dirname(resolveToolBinary("biome")), process.env.PATH ?? ""];
+  const env = { PATH: tools.join(path.delimiter) };
+  spawnSync("git", ["init", "--quiet"], { cwd: clone, env });
+  const lint = (source: string) => {
+    writeFileSync(path.join(clone, "example.ts"), source);
+    return spawnSync("npm", ["run", "lint"], { cwd: clone, encoding: "utf8", env });
+  };
+
+  const clean = lint("export const ready = true;\n");
+  assert.equal(clean.status, 0, clean.stderr);
+  const refused = lint('console.log("ready");\n');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /noConsole/u);
 });

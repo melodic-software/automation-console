@@ -57,7 +57,7 @@ const BARE_JSON_PARSE_PATTERN =
 const BARE_JSON_PARSE_REMEDY =
   "Rule: the error of JSON.parse can quote the text, so the function that parses also catches it, except in the browser client. Fix: catch it there and write a message that names the source and the fix; parseJsonFileText (for a file) and tryParseJson in src/shared/guards.ts catch it for you. Not a fix: an ignore comment, or a catch that passes the error message on.";
 const BIOME_REPORT_REMEDY =
-  "Rule: Biome runs and prints a JSON report. Fix: correct the problem that Biome names above; run `npm ci --ignore-scripts` if Biome is missing, or `lefthook install` if biome.sh is missing. Not a fix: skipping this check.";
+  "Rule: Biome runs and prints a JSON report. Fix: correct the problem that Biome names above; run `npm run setup` if Biome or biome.sh is missing. Not a fix: skipping this check.";
 const BIOME_COMPLEXITY_REMEDY =
   "Rule: no function in the repository is over the complexity limits. Fix: run `npm run lint:complexity` to list the findings, then split or simplify the functions this change made too complex. Not a fix: a higher limit, or an ignore comment.";
 const KNIP_DIFF_REMEDY =

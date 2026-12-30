@@ -6,6 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import { type TestContext, test } from "node:test";
 
+import automation from "../automation.json" with { type: "json" };
 import pkg from "../package.json" with { type: "json" };
 import manifest from "../shared-files.json" with { type: "json" };
 
@@ -67,6 +68,14 @@ test("the CLI fetches missing files from its own root once before loading the co
   const payload = JSON.parse(second.stdout);
   assert.equal(payload.kind, "status");
   assert.equal(payload.summary.repoCount, 1);
+});
+
+test("a cloud agent gets the shared files before its sandbox closes the network", (t) => {
+  const { checkout, fetcher } = standaloneConsole(t);
+  writeFileSync(fetcher, 'console.log("fetch output");');
+  const [launcher = "", ...args] = automation.setup.preSandboxCommand.split(" ");
+  const setup = spawnSync(launcher, args, { cwd: checkout, encoding: "utf8" });
+  assert.equal(setup.stdout, "fetch output\n", setup.stderr);
 });
 
 test("a failed first fetch shows its cause and one repair command before importing src", (t) => {

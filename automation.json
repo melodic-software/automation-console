@@ -4,6 +4,9 @@
   "conventions": {
     "standardsRepository": "melodic-software/standards"
   },
+  "setup": {
+    "preSandboxCommand": "node shared-files.mjs"
+  },
   "checks": {
     "languages": ["typescript", "javascript", "markdown", "yaml"],
     "tools": [
