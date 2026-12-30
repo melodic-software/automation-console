@@ -5,19 +5,14 @@ import {
   type Rejection,
   type ResolvedAutomationConfig,
 } from "#automation-config/configuration";
-import adHocCapabilitySchema from "#schemas/ad-hoc-capability" with { type: "json" };
 import automationSchema from "#schemas/automation" with { type: "json" };
-import conventionsSchema from "#schemas/conventions" with { type: "json" };
-import gardeningSchema from "#schemas/gardening" with { type: "json" };
-import mutationTestingSchema from "#schemas/mutation-testing" with { type: "json" };
-import policyCascadeSchema from "#schemas/policy-cascade" with { type: "json" };
-import ratchetOverridesSchema from "#schemas/ratchet-overrides" with { type: "json" };
-import setupSchema from "#schemas/setup" with { type: "json" };
 
 import { isPlainObject } from "../guards.ts";
 import {
   findSchemaViolations,
   formatPath,
+  type SchemaFiles,
+  type SchemaObject,
   type SchemaPath,
   type SchemaViolation,
 } from "./json-schema.ts";
@@ -30,16 +25,22 @@ export {
   type ResolvedAutomationConfig,
 } from "#automation-config/configuration";
 
-export const AUTOMATION_SCHEMA_FILES = {
-  "./ad-hoc-capability.schema.json": adHocCapabilitySchema,
-  "./automation.schema.json": automationSchema,
-  "./conventions.schema.json": conventionsSchema,
-  "./gardening.schema.json": gardeningSchema,
-  "./mutation-testing.schema.json": mutationTestingSchema,
-  "./policy-cascade.schema.json": policyCascadeSchema,
-  "./ratchet-overrides.schema.json": ratchetOverridesSchema,
-  "./setup.schema.json": setupSchema,
-};
+const FILE_REF_RE = /"\$ref":"(\.\/([^"#]+)\.schema\.json)/gu;
+
+async function importReferencedSchemas(files: Map<string, SchemaObject>): Promise<SchemaFiles> {
+  for (const schema of files.values()) {
+    for (const [, file = "", name = ""] of JSON.stringify(schema).matchAll(FILE_REF_RE)) {
+      if (files.has(file)) continue;
+      const module = await import(`#schemas/${name}`, { with: { type: "json" } });
+      files.set(file, module.default);
+    }
+  }
+  return Object.fromEntries(files);
+}
+
+export const AUTOMATION_SCHEMA_FILES = await importReferencedSchemas(
+  new Map([["./automation.schema.json", automationSchema]]),
+);
 
 const isUnknownExclusionKey = ({ kind, path }: SchemaViolation): boolean =>
   kind === "unknown-key" && path.at(-3) === "exclude";

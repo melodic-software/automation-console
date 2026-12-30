@@ -2,7 +2,7 @@ import { describeFound } from "#automation-config/validators";
 
 import { isPlainObject } from "../guards.ts";
 
-type SchemaObject = Readonly<Record<string, unknown>>;
+export type SchemaObject = Readonly<Record<string, unknown>>;
 type Schema = SchemaObject | boolean;
 type Keyword = (expected: never, value: unknown, at: Location) => readonly SchemaViolation[];
 

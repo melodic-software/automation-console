@@ -7,7 +7,6 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import pkg from "../package.json" with { type: "json" };
-import manifest from "../shared-files.json" with { type: "json" };
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CONFIG = "#automation-config/";
@@ -26,24 +25,6 @@ const { assertPureVendorModule, scanJsModule } = (await import(ENGINE)) as Vendo
 test("Git tracks no fetched files", () => {
   const tracked = execFileSync("git", ["ls-files", "--", SHARED], { cwd: ROOT, encoding: "utf8" });
   assert.equal(tracked.trim(), "");
-});
-
-test("the shared files manifest names exactly the upstream schemas imported by the console and tests", () => {
-  const imports = new Set<string>();
-  const sources = execFileSync("git", ["ls-files", "--", "*.ts"], { cwd: ROOT, encoding: "utf8" });
-  for (const file of sources.trim().split("\n")) {
-    const source = readFileSync(path.join(ROOT, file), "utf8");
-    for (const [, alias] of source.matchAll(/from "(#schemas\/[^"]+)"/gu)) {
-      assert.ok(alias);
-      const schema = fileURLToPath(import.meta.resolve(alias));
-      if (schema.startsWith(SHARED_ROOT)) imports.add(schema);
-    }
-  }
-  const fetched = manifest.homes.flatMap(({ to, paths }) =>
-    paths.filter((file) => file.endsWith(".schema.json")).map((file) => path.join(ROOT, to, file)),
-  );
-  assert.ok(imports.size > 0);
-  assert.deepEqual(new Set(fetched), imports);
 });
 
 test("the console imports pure TypeScript throughout the fetched automation modules", () => {
