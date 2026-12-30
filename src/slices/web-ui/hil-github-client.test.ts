@@ -45,7 +45,7 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
     }
     if (url.endsWith("/graphql")) {
       const gqlBody = body as { query?: string };
-      if (gqlBody.query?.includes("issueFields")) {
+      if (gqlBody.query?.includes("issueFields(first")) {
         return new Response(
           JSON.stringify({
             data: {

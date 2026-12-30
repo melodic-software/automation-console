@@ -1,14 +1,13 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 import { errorMessage, trimTrailingSlashes } from "../../shared/guards.ts";
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import type { LifecycleEvent, SseEventPublisher } from "./console-types.ts";
+import { defaultExecGh } from "./github/entity-fetch.ts";
 import { createGhHilMutationClient, type HilMutationClient } from "./hil-github-client.ts";
 import {
   buildSignalLifecycleEvent,
   createTraceparent,
-  type HilExecFileResult,
   type HilRouteOptions,
 } from "./hil-validators.ts";
 import { buildHttpErrorPayload, type HttpErrorCode } from "./http-errors.ts";
@@ -26,31 +25,10 @@ export function resolveAllowedIssueFields(
   return hil?.allowedIssueFields ?? DEFAULT_ALLOWED_ISSUE_FIELDS;
 }
 
-function defaultHilExecFile(
-  file: string,
-  args: readonly string[],
-  options: { readonly shell: false; readonly timeout?: number | undefined },
-): Promise<HilExecFileResult> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      file,
-      [...args],
-      { shell: false, timeout: options.timeout },
-      (error, stdout, stderr) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve({ stdout, stderr });
-      },
-    );
-  });
-}
-
 export function resolveHilMutationClient(hil: HilRouteOptions | undefined): HilMutationClient {
   return (
     hil?.mutationClient ??
-    createGhHilMutationClient(hil?.execFileImpl ?? defaultHilExecFile, GH_EXEC_TIMEOUT_MS)
+    createGhHilMutationClient(hil?.execFileImpl ?? defaultExecGh, GH_EXEC_TIMEOUT_MS)
   );
 }
 

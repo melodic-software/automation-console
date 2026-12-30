@@ -346,7 +346,8 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
   const calls: Array<{ file: string; args: readonly string[]; shell: boolean }> = [];
   const execFileImpl: HilExecFileImpl = async (file, args, opts) => {
     if (args.includes("needs-human")) {
-      throw new Error("gh failed with Bearer ghp_leakToken12345");
+      const stderr = "gh failed with Bearer ghp_leakToken12345";
+      throw Object.assign(new Error(`Command failed: gh\n${stderr}`), { code: 1, stderr });
     }
     calls.push({ file, args, shell: opts.shell });
     return scrubSecrets({ stdout: "", stderr: "" });
@@ -450,7 +451,7 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
   const calls: Array<{ file: string; args: readonly string[] }> = [];
   const execFileImpl: HilExecFileImpl = async (file, args) => {
     calls.push({ file, args });
-    if (args.includes("graphql") && args.some((a) => a.includes("issueFields"))) {
+    if (args.includes("graphql") && args.some((a) => a.includes("issueFields(first"))) {
       return { stdout: FIELD_LOOKUP_STDOUT };
     }
     if (args.includes("graphql") && args.some((a) => a.includes("setIssueFieldValue"))) {
@@ -586,7 +587,7 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
     allowedRepositories: ["acme/web"],
     allowedLabels: ["custom-triage", { name: "needs-human", allowedTargets: ["pull_request"] }],
     execFileImpl: async (_file, args) => {
-      if (args.some((a) => a.includes("issueFields"))) {
+      if (args.some((a) => a.includes("issueFields(first"))) {
         return { stdout: FIELD_LOOKUP_STDOUT };
       }
       return {

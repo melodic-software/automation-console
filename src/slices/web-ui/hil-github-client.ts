@@ -164,12 +164,50 @@ export function createTransportHilMutationClient(
   return Object.freeze(client);
 }
 
+interface GhBounds {
+  readonly timeoutMs: number;
+  readonly nonIdempotent?: boolean | undefined;
+}
+
+function formatBoundedGhError(op: string, err: unknown, bounds: GhBounds): Error {
+  const e = err as { code?: unknown; killed?: unknown; signal?: unknown; stderr?: unknown };
+  const timedOut =
+    (typeof e?.killed === "boolean" && e.killed) ||
+    e?.code === "ETIMEDOUT" ||
+    e?.signal === "SIGTERM";
+  if (timedOut) {
+    return new Error(
+      bounds.nonIdempotent
+        ? `${op} timed out; the write may have completed on GitHub—verify before retrying`
+        : `${op} timed out after ${Math.round(bounds.timeoutMs / 1000)}s`,
+    );
+  }
+  const code = typeof e?.code === "number" || typeof e?.code === "string" ? String(e.code) : "1";
+  const detail = typeof e?.stderr === "string" ? e.stderr.trim().slice(0, 240) : "";
+  return new Error(
+    detail ? `${op} failed (code ${code}): ${detail}` : `${op} failed (code ${code})`,
+  );
+}
+
+export async function runBoundedGh(
+  execImpl: HilExecFileImpl,
+  args: readonly string[],
+  op: string,
+  bounds: GhBounds,
+): ReturnType<HilExecFileImpl> {
+  try {
+    return await execImpl("gh", args, { shell: false, timeout: bounds.timeoutMs });
+  } catch (err) {
+    throw formatBoundedGhError(op, err, bounds);
+  }
+}
+
 export function createGhHilMutationClient(
   execImpl: HilExecFileImpl,
   timeoutMs: number,
 ): HilMutationClient {
-  const runGh = (args: readonly string[]): Promise<HilExecFileResult | undefined> =>
-    execImpl("gh", args, { shell: false, timeout: timeoutMs });
+  const runGh = (args: readonly string[], nonIdempotent = false): ReturnType<HilExecFileImpl> =>
+    runBoundedGh(execImpl, args, `gh ${args[0]}`, { timeoutMs, nonIdempotent });
   const runGraphql = async (
     query: string,
     fields: readonly string[],
@@ -185,17 +223,20 @@ export function createGhHilMutationClient(
         "-f",
         `inputs[${key}]=${value}`,
       ]);
-      const result = await runGh([
-        "api",
-        "--method",
-        "POST",
-        route,
-        "-f",
-        `ref=${ref}`,
-        "-F",
-        "return_run_details=true",
-        ...inputArgs,
-      ]);
+      const result = await runGh(
+        [
+          "api",
+          "--method",
+          "POST",
+          route,
+          "-f",
+          `ref=${ref}`,
+          "-F",
+          "return_run_details=true",
+          ...inputArgs,
+        ],
+        true,
+      );
       const stdout = (result?.stdout ?? "").trim();
       if (!stdout) return {};
       const parsed = tryParseJson(stdout);
