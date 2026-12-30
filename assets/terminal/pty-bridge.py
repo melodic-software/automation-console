@@ -127,6 +127,21 @@ def process_stdin_bytes(master_fd: int, stdin_buf: bytes) -> tuple[bytes, bool]:
     return stdin_buf, False
 
 
+def relay_output(master_fd: int) -> bool:
+    alive, chunk = read_pty_chunk(master_fd)
+    if chunk:
+        emit({"type": "output", "data": base64.b64encode(chunk).decode("ascii")})
+    return alive
+
+
+def relay_input(master_fd: int, stdin_fd: int, stdin_buf: bytes) -> tuple[bytes, bool]:
+    alive, raw = read_pty_chunk(stdin_fd)
+    if not raw:
+        return stdin_buf, alive
+    stdin_buf, detach = process_stdin_bytes(master_fd, stdin_buf + raw)
+    return stdin_buf, not detach
+
+
 def run_bridge_loop(master_fd: int, stop_flag: list[bool]) -> None:
     stdin_fd = 0
     stdin_buf = b""
@@ -135,22 +150,12 @@ def run_bridge_loop(master_fd: int, stop_flag: list[bool]) -> None:
             readable, _, _ = select.select([master_fd, stdin_fd], [], [], 0.25)
         except OSError:
             continue
-        if master_fd in readable:
-            alive, chunk = read_pty_chunk(master_fd)
-            if not alive:
-                break
-            if chunk:
-                emit(
-                    {"type": "output", "data": base64.b64encode(chunk).decode("ascii")}
-                )
+        if master_fd in readable and not relay_output(master_fd):
+            break
         if stdin_fd in readable:
-            alive, raw = read_pty_chunk(stdin_fd)
-            if not alive:
+            stdin_buf, attached = relay_input(master_fd, stdin_fd, stdin_buf)
+            if not attached:
                 break
-            if raw:
-                stdin_buf, detach = process_stdin_bytes(master_fd, stdin_buf + raw)
-                if detach:
-                    break
 
 
 def cleanup_bridge(master_fd: int, pid: int) -> None:
