@@ -12,6 +12,7 @@ import {
   type EventSourceHandlers,
   type EventSourcePort,
   type IncomingDaemonEvent,
+  MAX_EVENT_BYTES,
   parseIncomingEventLine,
 } from "./event-source-port.ts";
 import { loadMonitorConfig } from "./monitor-config.ts";
@@ -32,6 +33,19 @@ class FakeProcess extends EventEmitter {
     return true;
   }
 }
+
+test("parseIncomingEventLine trims slashes around a repository and reads the longest line fast", () => {
+  const parse = (repository: string) =>
+    parseIncomingEventLine(JSON.stringify({ type: "refresh", repository }))?.repository;
+  assert.equal(parse(" //acme/widgets// "), "acme/widgets");
+  const longest = `a${"/".repeat(MAX_EVENT_BYTES - 100)}b`;
+  const started = performance.now();
+  assert.equal(parse(longest), undefined);
+  assert.ok(
+    performance.now() - started < 250,
+    "the longest event line must be read in linear time",
+  );
+});
 
 test("parseIncomingEventLine normalizes gh event listen CloudEvents and rejects malformed/traversal inputs", () => {
   const cloudEvent = parseIncomingEventLine(

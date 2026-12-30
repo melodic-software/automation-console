@@ -176,8 +176,8 @@ export function renderTimeTag(iso: string | null | undefined, fallback = "Not re
 
 export function stripGraphqlNodeIds(text: string): string {
   return text
-    .replace(/\s*\bPRRT_[A-Za-z0-9_-]+\b/gu, "")
     .replace(/\s{2,}/gu, " ")
+    .replace(/\s?\bPRRT_[A-Za-z0-9_-]+\b/gu, "")
     .trim();
 }
 
