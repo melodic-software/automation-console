@@ -39,7 +39,6 @@ jobs:
           filters: |
             package:
               .gitignore
-              .node-version
               .npmrc
               automation.json
               bin/**
@@ -84,7 +83,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version-file: .node-version
+          node-version-file: package.json
           cache: npm
       - name: Install dependencies and shared files
         run: npm run setup
