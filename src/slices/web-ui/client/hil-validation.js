@@ -1,7 +1,6 @@
 import { makeBtn } from "./overlays.js";
 
 const WORKFLOW_DESCRIPTIONS = Object.freeze({
-  "on-automation-event.yml": "Run one automation, chosen by the automation input.",
   "on-issue-triage.yml": "Classify an issue and evaluate work readiness.",
   "on-triage-explore.yml": "Gather repository context and produce an issue brief.",
   "on-work-implement.yml": "Run an implementation agent for an admitted work item.",
@@ -54,6 +53,11 @@ export function normalizePositiveInt(raw) {
   return /^[1-9]\d{0,6}$/u.test(cleaned) && Number.isSafeInteger(Number(cleaned))
     ? Number(cleaned)
     : null;
+}
+
+/** The operator form has no field for the required input `automation`; the item inspector has one. */
+export function operatorFormWorkflows(names) {
+  return names.filter((name) => name !== "on-automation-event.yml");
 }
 
 export function workflowDescription(workflowId) {

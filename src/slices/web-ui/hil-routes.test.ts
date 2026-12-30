@@ -556,7 +556,17 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
       repository: "acme/web",
       workflow: "on-automation-event.yml",
       ref: "main",
-      inputs: { automation: "issue-triage", "issue-number": "42" },
+      inputs: {
+        automation: "issue-triage",
+        "issue-number": "42",
+        "command-label": "needs-exploration",
+        capability: "simplify-code",
+        mode: "readonly",
+        base_branch: "main",
+        "run-id": "7",
+        "workflow-name": "PR Require Checks",
+        "close-cleared": "false",
+      },
     });
     assert.equal(automationRes.status, 202);
     const automationJson = await automationRes.json();

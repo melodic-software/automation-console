@@ -4,6 +4,7 @@ import {
   buildHilSuccessFeedback,
   isCsrfRejection,
   normalizePositiveInt,
+  operatorFormWorkflows,
   parseHilSession,
   readPrefillButtonOpts,
   renderFeedbackBanner,
@@ -73,7 +74,9 @@ function syncWorkflowsForSelectedRepo() {
   const wfSelect = byId("hil-dispatch-workflow");
   setSelectOptions(
     wfSelect,
-    sessionState.allowedWorkflowsByRepo[repo] ?? sessionState.allowedWorkflows,
+    operatorFormWorkflows(
+      sessionState.allowedWorkflowsByRepo[repo] ?? sessionState.allowedWorkflows,
+    ),
     "No workflows available",
   );
   syncWorkflowHint(wfSelect);

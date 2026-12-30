@@ -5,6 +5,7 @@ import { RUN_STATUS_TOKENS } from "../../shared/run-status.ts";
 
 interface HilValidationModule {
   readonly normalizePositiveInt: (raw: unknown) => number | null;
+  readonly operatorFormWorkflows: (names: readonly string[]) => readonly string[];
   readonly workflowDescription: (workflowId: unknown) => string;
   readonly signalLabelDescription: (label: unknown) => string;
   readonly isCsrfRejection: (
@@ -236,6 +237,10 @@ test("hil-validation helpers normalize integers, describe workflows/labels, and 
   assert.match(workflowDescription(".github/workflows/research.yml"), /research/iu);
   assert.equal(workflowDescription("custom.yml"), "Dispatch custom.yml via GitHub Actions.");
   assert.equal(workflowDescription(""), "");
+  assert.deepEqual(
+    hilMod.operatorFormWorkflows(["on-automation-event.yml", "on-ad-hoc-agent.yml"]),
+    ["on-ad-hoc-agent.yml"],
+  );
 
   assert.match(signalLabelDescription("owner-approved"), /owner approval/iu);
   assert.match(signalLabelDescription("needs-human"), /human intervenes/iu);
