@@ -617,6 +617,37 @@ for (const readBefore of [true, false]) {
   });
 }
 
+test("the error of the last repository goes away when discovery no longer lists it", async () => {
+  let archived = false;
+  const daemon = createMonitorDaemon({
+    repos: [],
+    org: "org",
+    token: "tok",
+    discoveryIntervalCycles: 1,
+    nowMs: () => Date.parse(at),
+    resolveGhqRoot: () => null,
+    fetchImpl: async (input) => {
+      const url = String(input);
+      if (url.includes("/orgs/org/repos")) {
+        return Response.json([{ name: "a", owner: { login: "org" }, archived }]);
+      }
+      return url.endsWith("/repos/org/a/contents/automation.json")
+        ? Response.json({ encoding: "base64", content: btoa('{"schemaVersion":1}') })
+        : new Response("not found", { status: 404 });
+    },
+    fetchRepo: async () => {
+      throw new Error("offline");
+    },
+  });
+  const readErrors = async () =>
+    (await daemon.runCycle()).errors.filter((e) => e.message === "offline").length;
+
+  assert.equal(await readErrors(), 1);
+  archived = true;
+  assert.equal(await readErrors(), 0);
+  daemon.stop();
+});
+
 test("a failed read of a changed issue list shows a gap until the list is read", async () => {
   let version = 1;
   let down = false;

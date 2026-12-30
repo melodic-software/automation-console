@@ -126,8 +126,9 @@ export async function collectRepoSnapshotsBatch(
   pruneRemovedRepos(activeTargets, input.snapshotByRepo);
   pruneRemovedRepos(activeTargets, input.failureByRepo);
   const fetchedKeys = new Set(input.targets.map((t) => `${t.owner}/${t.repo}`));
-  for (const [repoKey, failure] of input.failureByRepo) {
-    if (!fetchedKeys.has(repoKey)) input.cycleErrors.push(failure);
+  for (const { owner, repo } of activeTargets) {
+    const failure = input.failureByRepo.get(`${owner}/${repo}`);
+    if (failure && !fetchedKeys.has(`${owner}/${repo}`)) input.cycleErrors.push(failure);
   }
   const outcomes = await runWithConcurrency(
     input.targets,
