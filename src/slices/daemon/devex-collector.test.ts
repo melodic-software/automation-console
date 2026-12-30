@@ -140,7 +140,7 @@ test("enrichPrEventsWithDevExSignals correlates 3-phase latency, pending release
     },
     {
       id: 105,
-      path: ".github/workflows/on-claude-code-release.yml",
+      path: ".github/workflows/maintenance-check-links.yml",
       status: "completed",
       conclusion: "success",
       event: "schedule",
