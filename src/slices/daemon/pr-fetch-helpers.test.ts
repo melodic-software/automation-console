@@ -46,7 +46,7 @@ function buildGqlPrPageResponse(isP2: boolean): Response {
   });
 }
 
-interface D8SnapshotState {
+interface SnapshotState {
   cycle: number;
   graphqlPrCalls: number;
   graphqlIssueCalls: number;
@@ -54,7 +54,7 @@ interface D8SnapshotState {
   peakActiveChecks: number;
 }
 
-function makeD8Pr(n: number) {
+function makePullRequest(n: number) {
   return {
     number: n,
     draft: false,
@@ -65,16 +65,18 @@ function makeD8Pr(n: number) {
   };
 }
 
-function handleD8PullsRoute(target: string, headers: Headers, cycle: number): Response {
+function handlePullsRoute(target: string, headers: Headers, cycle: number): Response {
   const ifNoneMatch = headers.get("if-none-match");
   if (cycle === 2 && ifNoneMatch) {
     return new Response(null, { status: 304, headers: { etag: ifNoneMatch } });
   }
   if (target.includes("&page=2")) {
-    return Response.json([makeD8Pr(51), makeD8Pr(52)], { headers: { etag: '"pulls-p2"' } });
+    return Response.json([makePullRequest(51), makePullRequest(52)], {
+      headers: { etag: '"pulls-p2"' },
+    });
   }
   return Response.json(
-    Array.from({ length: 50 }, (_, i) => makeD8Pr(i + 1)),
+    Array.from({ length: 50 }, (_, i) => makePullRequest(i + 1)),
     {
       headers: {
         etag: '"pulls-p1"',
@@ -84,14 +86,14 @@ function handleD8PullsRoute(target: string, headers: Headers, cycle: number): Re
   );
 }
 
-function handleD8IssuesRoute(headers: Headers, cycle: number): Response {
+function handleIssuesRoute(headers: Headers, cycle: number): Response {
   if (cycle === 2 && headers.get("if-none-match") === '"issues-p1"') {
     return new Response(null, { status: 304, headers: { etag: '"issues-p1"' } });
   }
   return Response.json([{ number: 1 }], { headers: { etag: '"issues-p1"' } });
 }
 
-async function handleD8CheckRunsRoute(target: string, state: D8SnapshotState): Promise<Response> {
+async function handleCheckRunsRoute(target: string, state: SnapshotState): Promise<Response> {
   state.activeChecks += 1;
   state.peakActiveChecks = Math.max(state.peakActiveChecks, state.activeChecks);
   await new Promise((r) => setTimeout(r, 5));
@@ -102,7 +104,7 @@ async function handleD8CheckRunsRoute(target: string, state: D8SnapshotState): P
   );
 }
 
-function handleD8GraphqlRoute(init: RequestInit | undefined, state: D8SnapshotState): Response {
+function handleGraphqlRoute(init: RequestInit | undefined, state: SnapshotState): Response {
   const body = JSON.parse(String(init?.body ?? "{}")) as {
     query?: string;
     variables?: { endCursor?: string | null };
@@ -119,23 +121,23 @@ function handleD8GraphqlRoute(init: RequestInit | undefined, state: D8SnapshotSt
   });
 }
 
-function buildD8SnapshotClient(state: D8SnapshotState) {
+function buildSnapshotClient(state: SnapshotState) {
   return createGitHubEtagClient({
     token: "ghs_d8_snapshot",
     fetchImpl: async (url, init) => {
       const target = String(url);
       const headers = new Headers(init?.headers);
       if (target.includes("/pulls?state=open")) {
-        return handleD8PullsRoute(target, headers, state.cycle);
+        return handlePullsRoute(target, headers, state.cycle);
       }
       if (target.includes("/issues?state=all") && target.includes("per_page=1")) {
-        return handleD8IssuesRoute(headers, state.cycle);
+        return handleIssuesRoute(headers, state.cycle);
       }
       if (target.includes("/check-runs?")) {
-        return handleD8CheckRunsRoute(target, state);
+        return handleCheckRunsRoute(target, state);
       }
       if (target.endsWith("/graphql")) {
-        return handleD8GraphqlRoute(init, state);
+        return handleGraphqlRoute(init, state);
       }
       return Response.json([]);
     },
@@ -150,7 +152,7 @@ test("fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, paginates >5
     activeChecks: 0,
     peakActiveChecks: 0,
   };
-  const client = buildD8SnapshotClient(state);
+  const client = buildSnapshotClient(state);
 
   const convention = {
     repository: "acme/big",

@@ -637,7 +637,7 @@ async function checkAccessibility(cdp: CdpSession, baseUrl: string, checks: Chec
   const traces = await search("otel", "Correlated traces");
   const config = await search("configuration", "Configuration");
   await cdp.evaluate('document.getElementById("cmdk-close")?.click()');
-  const m2Check = await cdp.evaluate<{
+  const tracesCheck = await cdp.evaluate<{
     readonly tracesTopOk: boolean;
     readonly tracesPillOk: boolean;
     readonly cmdkMatchesTraces: boolean;
@@ -664,16 +664,16 @@ async function checkAccessibility(cdp: CdpSession, baseUrl: string, checks: Chec
     };
   })()`);
   checks.push({
-    name: "m2-traces-cmdk-shortcuts-cls-csp",
+    name: "traces-cmdk-shortcuts-cls-csp",
     ok:
-      m2Check.tracesTopOk &&
-      m2Check.tracesPillOk &&
-      m2Check.cmdkMatchesTraces &&
-      m2Check.cmdkMatchesConfig &&
-      m2Check.shortcutsHasDeepChords &&
-      m2Check.cls <= 0.01 &&
-      m2Check.cspCount === 0,
-    detail: `tracesTop=${m2Check.tracesTopOk} tracesPill=${m2Check.tracesPillOk} cmdkTraces=${m2Check.cmdkMatchesTraces} cmdkConfig=${m2Check.cmdkMatchesConfig} chords=${m2Check.shortcutsHasDeepChords} cls=${m2Check.cls.toFixed(4)} csp=${m2Check.cspCount}`,
+      tracesCheck.tracesTopOk &&
+      tracesCheck.tracesPillOk &&
+      tracesCheck.cmdkMatchesTraces &&
+      tracesCheck.cmdkMatchesConfig &&
+      tracesCheck.shortcutsHasDeepChords &&
+      tracesCheck.cls <= 0.01 &&
+      tracesCheck.cspCount === 0,
+    detail: `tracesTop=${tracesCheck.tracesTopOk} tracesPill=${tracesCheck.tracesPillOk} cmdkTraces=${tracesCheck.cmdkMatchesTraces} cmdkConfig=${tracesCheck.cmdkMatchesConfig} chords=${tracesCheck.shortcutsHasDeepChords} cls=${tracesCheck.cls.toFixed(4)} csp=${tracesCheck.cspCount}`,
   });
 
   await cdp.send("Emulation.setEmulatedMedia", {
@@ -683,7 +683,7 @@ async function checkAccessibility(cdp: CdpSession, baseUrl: string, checks: Chec
   const forcedMetrics = await measureLayout(cdp);
   await cdp.send("Emulation.setEmulatedMedia", { features: [] });
   checks.push({
-    name: "m2-forced-colors",
+    name: "forced-colors",
     ok: forcedMetrics.docOverflow === 0,
     detail: `overflow=${forcedMetrics.docOverflow}`,
   });
