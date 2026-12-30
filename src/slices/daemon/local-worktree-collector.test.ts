@@ -135,7 +135,8 @@ test("a repository whose worktrees git cannot read is listed as unchecked, besid
   });
   assert.equal(report?.totalWorktrees, 2);
   assert.equal(report?.uncheckedCount, 1);
-  const unread = report?.entries.find((entry) => entry.repository === "acme/broken");
+  const unread = report?.entries[0];
+  assert.equal(unread?.repository, "acme/broken");
   assert.deepEqual(unread?.reasons, ["worktrees not read: not a git repository"]);
 });
 

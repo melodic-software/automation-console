@@ -7,6 +7,7 @@ import type {
   WorktreeAuditEntry,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
+import { isUnreadRepo, WORKTREES_NOT_READ } from "../../shared/worktree-reasons.ts";
 import { parseWorktreeListPorcelain } from "../worktree-audit/index.ts";
 import { resolveWorktreeActivityMs } from "./worktree-activity.ts";
 
@@ -147,6 +148,7 @@ export function resolveLocalRepoCloneDir(
 
 function entryIssuePriority({ entry, prunable }: AuditedWorktree): number {
   let score = 0;
+  if (isUnreadRepo(entry)) score += 200;
   if (entry.dirty) score += 100;
   if (entry.locked) score += 50;
   if (prunable) score += 30;
@@ -303,7 +305,7 @@ function describeUnreadRepo(repoDir: string, repository: string, error: unknown)
       detached: false,
       locked: false,
       stale: false,
-      reasons: Object.freeze([`worktrees not read: ${cause}`]),
+      reasons: Object.freeze([`${WORKTREES_NOT_READ}: ${cause}`]),
     }),
   };
 }

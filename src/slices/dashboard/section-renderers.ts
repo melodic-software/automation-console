@@ -6,6 +6,7 @@ import type {
   WorktreeAuditEntry,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
+import { isUnreadRepo } from "../../shared/worktree-reasons.ts";
 import { categoryLabel, pluralize, statusBadgeLabel } from "./copy-vocabulary.ts";
 import { renderDodBulletMeter } from "./dod-scorecard.ts";
 import { escapeHtml } from "./escape.ts";
@@ -224,6 +225,7 @@ export function renderTracesSection(traces: TraceQueryReport, safeApiUrl: string
 
 function worktreePriority(entry: WorktreeAuditEntry): number {
   let score = 0;
+  if (isUnreadRepo(entry)) score += 200;
   if (entry.dirty) score += 100;
   if (entry.locked) score += 50;
   if (entry.reasons.some((r) => r.includes("prunable") || r.includes("missing"))) score += 30;
