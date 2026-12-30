@@ -29,9 +29,6 @@
       "tools": {
         "ast-grep": {
           "mode": "enforcing"
-        },
-        "knip": {
-          "mode": "auto"
         }
       }
     }
