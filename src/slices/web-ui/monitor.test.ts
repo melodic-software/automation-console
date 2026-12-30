@@ -142,7 +142,7 @@ test("all 4 Left-Rail hub links and legacy views render cleanly and retain prefe
   const input = render("view=repositories&accent=bad&size=9999&q=%22%3E%3Cscript%3E");
   assert.match(input, /data-accent="emerald"/u);
   assert.match(input, /&quot;&gt;&lt;script&gt;/u);
-  assert.doesNotMatch(input, /<script>/u);
+  assert.doesNotMatch(input, /<script/iu);
   assert.match(render("view=constructor"), /Needs You/u);
 });
 

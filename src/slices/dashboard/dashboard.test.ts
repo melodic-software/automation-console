@@ -317,7 +317,7 @@ test("renderAutomationDashboardHtml neutralizes XSS payloads across every dynami
     { title: payload, subtitle: payload },
   );
 
-  assert.doesNotMatch(html, /<script>/u);
+  assert.doesNotMatch(html, /<script/iu);
   assert.doesNotMatch(html, /<img src=x/u);
   assert.match(html, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/u);
 });
