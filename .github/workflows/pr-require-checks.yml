@@ -26,7 +26,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-      pull-requests: read
+      pull-requests: write
     uses: $/.github/workflows/_ci.yml
 
   ci-status:
@@ -48,6 +48,11 @@ jobs:
               "needs-status": ${{ needs.ci.outputs.jobs || toJSON(needs) }},
               "earlier-pass-job": "detect-changes",
               "scope-job": "detect-changes",
+              "event-sanctioned-skips": {
+                "merge_group": ["verify-stateful"],
+                "schedule": ["verify-stateful"],
+                "workflow_dispatch": ["verify-stateful"]
+              },
               "scope-map": {
                 "check-package": "package"
               }
