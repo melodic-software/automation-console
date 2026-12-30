@@ -255,14 +255,7 @@ function sanitizeSinglePerfOffender(rec: Record<string, unknown>): PerfBudgetOff
     job: toStr(rec.job, "unknown-check") || "unknown-check",
     repository: toStr(rec.repository, "unknown") || "unknown",
     durationMs,
-    ...compactObject({
-      budgetMs,
-      url,
-      recordKind,
-      queueWaitMs,
-      interJobHopWaitMs,
-      recordedAt,
-    }),
+    ...compactObject({ budgetMs, url, recordKind, queueWaitMs, interJobHopWaitMs, recordedAt }),
   });
 }
 

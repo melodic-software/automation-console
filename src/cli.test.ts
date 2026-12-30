@@ -20,14 +20,7 @@ const blockedPrFetch: typeof fetch = async (url) => {
   const target = String(url);
   if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
     return new Response(
-      JSON.stringify([
-        {
-          number: 77,
-          head: { sha: SHA },
-          base: { ref: "main" },
-          draft: false,
-        },
-      ]),
+      JSON.stringify([{ number: 77, head: { sha: SHA }, base: { ref: "main" }, draft: false }]),
       { status: 200 },
     );
   }
@@ -39,13 +32,7 @@ const blockedPrFetch: typeof fetch = async (url) => {
   }
   return new Response(
     JSON.stringify({
-      check_runs: [
-        {
-          name: "CI Status",
-          status: "completed",
-          conclusion: "failure",
-        },
-      ],
+      check_runs: [{ name: "CI Status", status: "completed", conclusion: "failure" }],
     }),
     { status: 200 },
   );
@@ -90,13 +77,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
               isDraft: false,
               mergeable: "MERGEABLE",
               reviewDecision: "APPROVED",
-              checks: [
-                {
-                  name: "CI Status",
-                  status: "COMPLETED",
-                  conclusion: "SUCCESS",
-                },
-              ],
+              checks: [{ name: "CI Status", status: "COMPLETED", conclusion: "SUCCESS" }],
               reviewThreads: [],
               priorCommitRollups: ["SUCCESS"],
             },
@@ -105,11 +86,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
       ]),
     );
 
-    const root = deriveTraceContext({
-      stage: "pr-pipeline",
-      runId: "300",
-      runAttempt: 1,
-    });
+    const root = deriveTraceContext({ stage: "pr-pipeline", runId: "300", runAttempt: 1 });
     const telemetryPath = path.join(dir, "telemetry.jsonl");
     const span = buildOtlpSpanRecord({
       traceparent: root.traceparent,
@@ -162,9 +139,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
     assert.equal(
       (
         JSON.parse(bottlenecksJson.stdout) as {
-          readonly kpiRollup: {
-            readonly e2eLeadTime: { readonly p50Ms: number | null };
-          };
+          readonly kpiRollup: { readonly e2eLeadTime: { readonly p50Ms: number | null } };
         }
       ).kpiRollup.e2eLeadTime.p50Ms,
       600_000,
@@ -270,11 +245,7 @@ test("automation-console CLI executes status, bottlenecks, trace, worktree-audit
 
     const dashLiveRepoWithTelemetry = await runCli(
       ["dashboard", "--repo", "org/app", "--telemetry", telemetryPath],
-      {
-        observedAt: "2026-12-05T14:30:00.000Z",
-        token: null,
-        fetchImpl: blockedPrFetch,
-      },
+      { observedAt: "2026-12-05T14:30:00.000Z", token: null, fetchImpl: blockedPrFetch },
     );
     assert.equal(dashLiveRepoWithTelemetry.exitCode, 0);
     assert.match(dashLiveRepoWithTelemetry.stdout, /org\/app/u);
@@ -468,16 +439,11 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
           }));
           return new Response(JSON.stringify(prs), {
             status: 200,
-            headers: {
-              "x-ratelimit-limit": "5000",
-              "x-ratelimit-remaining": "4940",
-            },
+            headers: { "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4940" },
           });
         }
         if (/\/pulls\/\d+$/u.test(target)) {
-          return new Response(JSON.stringify({ mergeable: true }), {
-            status: 200,
-          });
+          return new Response(JSON.stringify({ mergeable: true }), { status: 200 });
         }
         if (/\/pulls\/\d+\/reviews/u.test(target)) {
           return new Response(JSON.stringify([{ user: { login: "rev" }, state: "APPROVED" }]), {
@@ -486,13 +452,7 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
         }
         return new Response(
           JSON.stringify({
-            check_runs: [
-              {
-                name: "CI Status",
-                status: "completed",
-                conclusion: "success",
-              },
-            ],
+            check_runs: [{ name: "CI Status", status: "completed", conclusion: "success" }],
           }),
           { status: 200 },
         );
@@ -587,10 +547,7 @@ test("automation-console dashboard --serve --repos-root serves live local worktr
         "0",
         "--json",
       ],
-      {
-        token: null,
-        fetchImpl: async () => new Response(JSON.stringify([]), { status: 200 }),
-      },
+      { token: null, fetchImpl: async () => new Response(JSON.stringify([]), { status: 200 }) },
     );
     try {
       assert.equal(serveRes.exitCode, 0);
@@ -598,10 +555,7 @@ test("automation-console dashboard --serve --repos-root serves live local worktr
       interface WorktreeState {
         readonly snapshot: {
           readonly collector?: { readonly cycleCount?: number };
-          readonly worktrees: {
-            readonly totalWorktrees: number;
-            readonly dirtyCount: number;
-          };
+          readonly worktrees: { readonly totalWorktrees: number; readonly dirtyCount: number };
         };
       }
       const apiState = await pollJson<WorktreeState>(

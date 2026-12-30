@@ -327,10 +327,7 @@ function handleSignalSubmit(form) {
   const action = fieldValue("hil-signal-action") ?? "add-label";
   const extra =
     action === "set-field"
-      ? {
-          field: fieldValue("hil-signal-field") ?? "",
-          value: fieldValue("hil-signal-value") ?? "",
-        }
+      ? { field: fieldValue("hil-signal-field") ?? "", value: fieldValue("hil-signal-value") ?? "" }
       : { label: fieldValue("hil-signal-label") ?? "" };
   const payload = { repository: repo, targetKind, targetNumber: numCheck.value, action, ...extra };
   requestConfirmation(`Run ${action} on ${repo} ${targetKind} #${numCheck.value}?`, () => {

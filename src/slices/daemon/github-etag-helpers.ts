@@ -97,11 +97,7 @@ export type FetchAttemptOutcome<T> =
       readonly status: number;
       readonly hdrs: Record<string, string>;
     }
-  | {
-      readonly kind: "304";
-      readonly hdrs: Record<string, string>;
-      readonly cached: EtagCacheEntry;
-    }
+  | { readonly kind: "304"; readonly hdrs: Record<string, string>; readonly cached: EtagCacheEntry }
   | {
       readonly kind: "err";
       readonly status: number;

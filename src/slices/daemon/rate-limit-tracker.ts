@@ -19,13 +19,7 @@ interface PoolSnapshot {
 }
 
 function createEmptyPool(): QuotaPoolState {
-  return {
-    remaining: null,
-    limit: null,
-    resetAtMs: null,
-    peakUtilizationRatio: 0,
-    hasData: false,
-  };
+  return { remaining: null, limit: null, resetAtMs: null, peakUtilizationRatio: 0, hasData: false };
 }
 
 export function resolveQuotaPool(
@@ -204,18 +198,9 @@ export function createRateLimitTracker(): RateLimitTracker {
     if (budget.remaining === null || reserve <= 0) return null;
     const floor = budget.limit === null ? reserve : Math.min(reserve, Math.floor(budget.limit / 2));
     return budget.remaining < floor
-      ? Object.freeze({
-          ...budget,
-          remaining: budget.remaining,
-          reserve: floor,
-        })
+      ? Object.freeze({ ...budget, remaining: budget.remaining, reserve: floor })
       : null;
   }
 
-  return Object.freeze({
-    update,
-    getBudgetState,
-    getPoolBudget,
-    findReserveBreach,
-  });
+  return Object.freeze({ update, getBudgetState, getPoolBudget, findReserveBreach });
 }

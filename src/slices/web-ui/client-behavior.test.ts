@@ -552,10 +552,7 @@ test("live-cards.js ages stale active transitions, shortens Inspect button label
       stage: "work-triage",
       durationMs: 90_000,
       harnessProblemsCount: 3,
-      discloseLimits: {
-        startedAt: "2026-12-27T10:00:00Z",
-        deadlineAt: "2026-12-27T10:01:00Z",
-      },
+      discloseLimits: { startedAt: "2026-12-27T10:00:00Z", deadlineAt: "2026-12-27T10:01:00Z" },
     });
     const violationText = collectNodes(violationSummary.summary)
       .map((n) => n.textContent)

@@ -22,13 +22,7 @@ function makeSnapshot(observedAt: string, cycleCount: number): DashboardSnapshot
     status: {
       observedAt,
       repositories: [
-        {
-          repository: "acme/app",
-          pullRequests: [],
-          issues: [],
-          workflowRuns: [],
-          labels: [],
-        },
+        { repository: "acme/app", pullRequests: [], issues: [], workflowRuns: [], labels: [] },
       ],
       summary: { repoCount: 1, totalPrs: 0, totalIssues: 0, totalRuns: 0 },
     },
@@ -444,12 +438,8 @@ test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + sn
     assert.match(forbiddenEntityBody.error ?? "", /--hil-org/u);
 
     assert.equal(
-      (
-        await post("/api/hil/dispatch", {
-          repository: "acme/app",
-          workflow: "run-checks.yml",
-        })
-      ).status,
+      (await post("/api/hil/dispatch", { repository: "acme/app", workflow: "run-checks.yml" }))
+        .status,
       202,
     );
     assert.equal(
@@ -499,21 +489,11 @@ test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + sn
     );
     shouldThrowOnRefresh = true;
     assert.equal(
-      (
-        await post("/api/hil/rerun-job", {
-          repository: "acme/app",
-          jobId: 9001,
-        })
-      ).status,
+      (await post("/api/hil/rerun-job", { repository: "acme/app", jobId: 9001 })).status,
       202,
     );
     assert.equal(
-      (
-        await post("/api/hil/cancel-run", {
-          repository: "acme/app",
-          runId: 501,
-        })
-      ).status,
+      (await post("/api/hil/cancel-run", { repository: "acme/app", runId: 501 })).status,
       202,
     );
 
@@ -641,9 +621,7 @@ test("preview allowlist accepts 4-label *.workers.dev and 3+-label *.melodicsoft
       sha: string;
       lifecycle?: string;
       trusted: boolean;
-    }) => {
-      children: Array<{ children: Array<{ textContent: string }> }>;
-    };
+    }) => { children: Array<{ children: Array<{ textContent: string }> }> };
   };
 
   const workersMarkers = parseAutomationPreviewMarkers([
@@ -728,9 +706,7 @@ test("preview allowlist accepts 4-label *.workers.dev and 3+-label *.melodicsoft
         meta: { repo: string; num: number; notify: () => void },
       ) => {
         children: Array<{
-          children: Array<{
-            children: Array<{ children: Array<{ textContent: string }> }>;
-          }>;
+          children: Array<{ children: Array<{ children: Array<{ textContent: string }> }> }>;
         }>;
       };
     };

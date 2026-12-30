@@ -35,10 +35,7 @@ export interface EnterpriseBillingFetcher {
 function resolveYearMonthUtc(
   observedAt: string,
   nowMs: number,
-): {
-  readonly year: number;
-  readonly month: number;
-} {
+): { readonly year: number; readonly month: number } {
   const parsed = Date.parse(observedAt);
   const date = new Date(Number.isFinite(parsed) ? parsed : nowMs);
   return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
@@ -113,8 +110,5 @@ export function createEnterpriseBillingFetcher(
     }
   }
 
-  return Object.freeze({
-    collect,
-    getLastSummary: () => lastSummary,
-  });
+  return Object.freeze({ collect, getLastSummary: () => lastSummary });
 }

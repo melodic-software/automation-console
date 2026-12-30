@@ -197,17 +197,13 @@ test("collector reads parent attempts, main traces, and restore evidence only fr
     "automation.parent_run_attempt": "1",
     "automation.origin_head_sha": HEAD,
   });
-  const queue = span(QUEUE.id, queueTrace, {
-    "automation.cache_restore_outcome": "miss",
-  });
+  const queue = span(QUEUE.id, queueTrace, { "automation.cache_restore_outcome": "miss" });
   const stale = span(QUEUE.id, "b".repeat(32), {
     "automation.run_attempt": "2",
     "automation.cache_restore_outcome": "exact",
   });
   const mainSpan = span(mainRunCheck.id, mainTrace, {});
-  const spoofed = span(QUEUE.id, "f".repeat(32), {
-    "automation.cache_restore_outcome": "exact",
-  });
+  const spoofed = span(QUEUE.id, "f".repeat(32), { "automation.cache_restore_outcome": "exact" });
   const result = await collect(
     [CHECKS, REVIEW, QUEUE],
     [mainRunCheck],

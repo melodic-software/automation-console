@@ -175,10 +175,5 @@ export function createWorkspacePicker(opts) {
   };
 
   container.append(quickSel, cwdRow, fsPanel);
-  return {
-    element: container,
-    getCwd: () => cwdIn.value.trim(),
-    setCwd,
-    applyLocations,
-  };
+  return { element: container, getCwd: () => cwdIn.value.trim(), setCwd, applyLocations };
 }

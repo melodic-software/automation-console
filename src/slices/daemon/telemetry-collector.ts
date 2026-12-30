@@ -107,10 +107,7 @@ export function createTelemetryCollector(options: TelemetryCollectorOptions): Te
         ? null
         : resolveDefaultLocalSidecarProblemsPath()
       : options.localProblemsPath;
-  const problemLedger = createDurableProblemLedger({
-    ledgerPath: problemLedgerPath,
-    onWarning,
-  });
+  const problemLedger = createDurableProblemLedger({ ledgerPath: problemLedgerPath, onWarning });
   const evictionFloors = createArtifactEvictionFloorStore(cfg.cacheFilePath, cfg.nowMs, onWarning);
   const artifactCache = createRepoPartitionedCache<number, CachedArtifactEntry>({
     maxEntries: cfg.maxCacheSize,

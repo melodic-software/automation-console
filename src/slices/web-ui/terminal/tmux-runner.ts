@@ -174,9 +174,7 @@ export function capturePaneText(
   const captured = runTmux(
     socketName,
     ["capture-pane", "-p", "-J", "-S", `-${lines}`, "-t", target],
-    {
-      allowFail: true,
-    },
+    { allowFail: true },
   );
   if (captured === null) return null;
   const trimmed = scrubSecretText(captured.trimEnd());

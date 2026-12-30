@@ -109,10 +109,6 @@ test("returns the email and exp claims only from a verified token", async () => 
   const email = "op@example.org";
   const exp = 2_000_000_000;
   assert.deepEqual(await identify(mint({ email, exp })), { valid: true, email, exp });
-  assert.deepEqual(await identify(mint({ email: 7, exp })), {
-    valid: true,
-    email: undefined,
-    exp,
-  });
+  assert.deepEqual(await identify(mint({ email: 7, exp })), { valid: true, email: undefined, exp });
   assert.deepEqual(await identify(mint({ email, exp }, {}, other.privateKey)), { valid: false });
 });

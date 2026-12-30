@@ -138,10 +138,7 @@ export function createRequestResponder(input: {
     const headers: Record<string, string> = {
       ...(isNoBody
         ? {}
-        : {
-            "content-type": contentType,
-            "content-length": String(Buffer.byteLength(body)),
-          }),
+        : { "content-type": contentType, "content-length": String(Buffer.byteLength(body)) }),
       "content-security-policy": input.cspHeader,
       "x-content-type-options": "nosniff",
       "x-frame-options": "DENY",

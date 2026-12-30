@@ -255,10 +255,5 @@ export async function handleOtlpIngestPost(ctx: HandleOtlpIngestContext): Promis
   }
   options?.onIngested?.(receipt);
 
-  responder.sendJson(200, {
-    partialSuccess: {},
-    accepted: true,
-    signal,
-    recordCount,
-  });
+  responder.sendJson(200, { partialSuccess: {}, accepted: true, signal, recordCount });
 }

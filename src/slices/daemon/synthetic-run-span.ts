@@ -30,11 +30,7 @@ function extractEntityFromRun(run: Record<string, unknown>, stage: string, repoK
   for (const prEntry of prs) {
     const pr = asObj(prEntry);
     if (typeof pr?.number === "number" && Number.isFinite(pr.number)) {
-      return {
-        entityKind: "pr",
-        entityId: String(pr.number),
-        correlateEntity: true,
-      };
+      return { entityKind: "pr", entityId: String(pr.number), correlateEntity: true };
     }
   }
   const branch = typeof run.head_branch === "string" ? run.head_branch : "";

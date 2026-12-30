@@ -172,8 +172,5 @@ export function createLocalCapacityCollector(
     );
   }
 
-  return Object.freeze({
-    sourceId: "local-capacity",
-    collect,
-  });
+  return Object.freeze({ sourceId: "local-capacity", collect });
 }

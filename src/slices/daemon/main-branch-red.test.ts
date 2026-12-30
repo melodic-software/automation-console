@@ -99,20 +99,14 @@ test("buildSnapshotPrCiHoldEvents does not flag green PRs with hadPreviousPassin
   assert.equal(events[2]?.holdCount, 1);
   assert.equal(events[2]?.recheckCount, 0);
 
-  const rollup = computeKpiRollup(events, {
-    generatedAt: "2026-12-06T12:00:00Z",
-  });
+  const rollup = computeKpiRollup(events, { generatedAt: "2026-12-06T12:00:00Z" });
   assert.equal(rollup.prCiHoldChurn.totalPrs, 3);
   assert.equal(rollup.prCiHoldChurn.ciHoldEvents, 2);
   assert.equal(rollup.prCiHoldChurn.rechecksAfterHold, 1);
 });
 
 test("createTelemetryCollector backfills 0ms pr-pipeline artifact spans from real workflow run durations and created_at fallback", async () => {
-  const ctx = deriveTraceContext({
-    stage: "pr-pipeline",
-    runId: "4001",
-    runAttempt: 1,
-  });
+  const ctx = deriveTraceContext({ stage: "pr-pipeline", runId: "4001", runAttempt: 1 });
   const zeroNs = String(BigInt(Date.parse("2026-12-06T11:02:00Z")) * 1_000_000n);
   const zeroSpan = buildOtlpSpanRecord({
     traceparent: ctx.traceparent,
@@ -221,9 +215,7 @@ test("createTelemetryCollector backfills 0ms pr-pipeline artifact spans from rea
 
   const traces = queryTraces(events, { observedAt: "2026-12-06T12:00:00Z" });
   const status = computeFleetStatus([], { observedAt: "2026-12-06T12:00:00Z" });
-  const rollup = computeKpiRollup(events, {
-    generatedAt: "2026-12-06T12:00:00Z",
-  });
+  const rollup = computeKpiRollup(events, { generatedAt: "2026-12-06T12:00:00Z" });
   const stages = summarizeLifecycleStages(traces, status, rollup);
   const prStage = stages.find((s) => s.id === "pr-pipeline");
 
@@ -426,12 +418,7 @@ test("fetchMainBranchRuns paginates page 1+2 to cover 7d, deduplicates overlappi
   assert.equal(greenResult.state.mainRedDurationMs, 0);
   assert.equal(mergeQueueStatus(greenResult.state.mainRedDurationMs, observedAt), "pass");
 
-  const redPage1 = buildRunPage({
-    startId: 5200,
-    count: 100,
-    startMs: observedMs,
-    stepMs: hourMs,
-  });
+  const redPage1 = buildRunPage({ startId: 5200, count: 100, startMs: observedMs, stepMs: hourMs });
   const redPage2 = buildRunPage({
     startId: 5101,
     count: 100,
@@ -521,9 +508,7 @@ test("fetchMainBranchRuns fails closed to null (pending) when 5-page cap is exce
         return runsResponse(pageRuns);
       }
       if (page === 2) {
-        return new Response("unprocessable pagination request", {
-          status: 422,
-        });
+        return new Response("unprocessable pagination request", { status: 422 });
       }
       throw new Error(`must stop on page 2 error (got page ${page})`);
     },

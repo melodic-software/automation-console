@@ -37,16 +37,8 @@ function otlpRecord(spans: readonly unknown[], resource?: { readonly attributes:
 }
 
 test("trace slice correlates OTLP spans and lane-outcome records across stages", () => {
-  const root = deriveTraceContext({
-    stage: "intake",
-    runId: "101",
-    runAttempt: 1,
-  });
-  const child = deriveTraceContext({
-    stage: "pr-pipeline",
-    runId: "102",
-    runAttempt: 1,
-  });
+  const root = deriveTraceContext({ stage: "intake", runId: "101", runAttempt: 1 });
+  const child = deriveTraceContext({ stage: "pr-pipeline", runId: "102", runAttempt: 1 });
 
   const otlpSpan = buildOtlpSpanRecord({
     traceparent: root.traceparent,
@@ -97,15 +89,10 @@ test("trace slice correlates OTLP spans and lane-outcome records across stages",
   assert.equal(report.traces[0]?.spans[0]?.parentSpanId, null);
   assert.equal(report.traces[0]?.spans[1]?.parentSpanId, root.spanId);
 
-  const byPr = queryTraces([otlpSpan, outcomeEvent], {
-    entityKind: "pr",
-    entityId: 99,
-  });
+  const byPr = queryTraces([otlpSpan, outcomeEvent], { entityKind: "pr", entityId: 99 });
   assert.equal(byPr.traces.length, 1);
 
-  const json = JSON.parse(renderTraceOutput(report, { ndjson: true })) as {
-    readonly kind: string;
-  };
+  const json = JSON.parse(renderTraceOutput(report, { ndjson: true })) as { readonly kind: string };
   assert.equal(json.kind, "trace");
 
   const pretty = renderTraceOutput(report, { pretty: true });
@@ -114,16 +101,8 @@ test("trace slice correlates OTLP spans and lane-outcome records across stages",
 });
 
 test("queryTraces deduplicates OTLP resourceSpans and lane-outcome records sharing (traceId, spanId) so durations never double", () => {
-  const ctxA = deriveTraceContext({
-    stage: "code-review",
-    runId: "9001",
-    runAttempt: 1,
-  });
-  const ctxB = deriveTraceContext({
-    stage: "code-review",
-    runId: "9002",
-    runAttempt: 1,
-  });
+  const ctxA = deriveTraceContext({ stage: "code-review", runId: "9001", runAttempt: 1 });
+  const ctxB = deriveTraceContext({ stage: "code-review", runId: "9002", runAttempt: 1 });
 
   const makePair = (
     ctx: typeof ctxA,
@@ -177,11 +156,7 @@ test("queryTraces deduplicates OTLP resourceSpans and lane-outcome records shari
 });
 
 test("queryTraces merges missing duration or metadata across OTLP span and lane-outcome regardless of record order", () => {
-  const ctx = deriveTraceContext({
-    stage: "code-review",
-    runId: "9101",
-    runAttempt: 1,
-  });
+  const ctx = deriveTraceContext({ stage: "code-review", runId: "9101", runAttempt: 1 });
   const startMs = Date.parse("2026-12-10T11:00:00Z");
   const zeroOtlp = buildOtlpSpanRecord({
     traceparent: ctx.traceparent,
@@ -286,10 +261,7 @@ test("queryTraces preserves repository attribution on canonical lifecycle events
         traceparent: `00-${traceId}-${spanId}-01`,
         runRef: { id: "run-lc-1", runner: "github-actions", attempt: 1 },
         changeRef: { kind: "pull-request", id: "42" },
-        dispatchMetadata: {
-          capability: "work-implementation",
-          outcome: "success",
-        },
+        dispatchMetadata: { capability: "work-implementation", outcome: "success" },
       },
       {
         kind: "lane-outcome",
@@ -315,14 +287,7 @@ test("queryTraces preserves repository attribution on canonical lifecycle events
             status: { code: 1 },
           },
         ],
-        {
-          attributes: [
-            {
-              key: "automation.repository",
-              value: { stringValue: "acme/other" },
-            },
-          ],
-        },
+        { attributes: [{ key: "automation.repository", value: { stringValue: "acme/other" } }] },
       ),
     ],
     { observedAt: "2026-12-16T02:05:00Z" },

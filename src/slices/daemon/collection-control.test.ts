@@ -364,14 +364,8 @@ test("a busy repository cannot evict another repository's cached artifacts", () 
 
   const capped = createRepoPartitionedCache<
     number,
-    {
-      readonly id: number;
-      readonly repository: string;
-    }
-  >({
-    maxEntriesPerRepo: 3,
-    maxEntries: 100,
-  });
+    { readonly id: number; readonly repository: string }
+  >({ maxEntriesPerRepo: 3, maxEntries: 100 });
   for (const id of [1, 2, 3]) capped.set(id, entry("acme/quiet", id));
   for (let id = 100; id < 110; id += 1) capped.set(id, entry("acme/busy", id));
   assert.deepEqual(
@@ -386,14 +380,8 @@ test("a busy repository cannot evict another repository's cached artifacts", () 
 
   const shared = createRepoPartitionedCache<
     number,
-    {
-      readonly id: number;
-      readonly repository: string;
-    }
-  >({
-    maxEntriesPerRepo: 50,
-    maxEntries: 4,
-  });
+    { readonly id: number; readonly repository: string }
+  >({ maxEntriesPerRepo: 50, maxEntries: 4 });
   for (const id of [1, 2]) shared.set(id, entry("acme/quiet", id));
   for (let id = 100; id < 110; id += 1) shared.set(id, entry("acme/busy", id));
   assert.equal(shared.size(), 4);

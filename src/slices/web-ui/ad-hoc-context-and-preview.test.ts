@@ -169,23 +169,13 @@ test("POST /api/ad-hoc/dispatch resolves verified context_repo_ids, enforces vis
       private: true,
       visibility: "private",
     },
-    "acme/unknown-vis": {
-      id: 203,
-      full_name: "acme/unknown-vis",
-    } as never,
-    "acme/unknown-target": {
-      id: 102,
-      full_name: "acme/unknown-target",
-    } as never,
+    "acme/unknown-vis": { id: 203, full_name: "acme/unknown-vis" } as never,
+    "acme/unknown-target": { id: 102, full_name: "acme/unknown-target" } as never,
   });
   const post = (path: string, body: unknown) =>
     fetch(`${server.url}${path}`, {
       method: "POST",
-      headers: {
-        Origin: server.url,
-        "Content-Type": "application/json",
-        "X-Console-Token": csrf,
-      },
+      headers: { Origin: server.url, "Content-Type": "application/json", "X-Console-Token": csrf },
       body: JSON.stringify(body),
     });
 

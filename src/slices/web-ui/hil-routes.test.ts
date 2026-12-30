@@ -163,15 +163,8 @@ test("GET /api/session refuses cross-origin headers, sets no-store, and fails cl
 
     const failClosed = await fetch(`${srv.url}/api/hil/dispatch`, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-console-token": session.csrfToken,
-      },
-      body: JSON.stringify({
-        repository: "acme/web",
-        workflow: "explore.yml",
-        ref: "main",
-      }),
+      headers: { "content-type": "application/json", "x-console-token": session.csrfToken },
+      body: JSON.stringify({ repository: "acme/web", workflow: "explore.yml", ref: "main" }),
     });
     assert.equal(failClosed.status, 403);
   } finally {
@@ -180,11 +173,7 @@ test("GET /api/session refuses cross-origin headers, sets no-store, and fails cl
 });
 
 test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFile without shell, and emits SSE event", async () => {
-  const calls: Array<{
-    file: string;
-    args: readonly string[];
-    shell: boolean;
-  }> = [];
+  const calls: Array<{ file: string; args: readonly string[]; shell: boolean }> = [];
   const execFileImpl: HilExecFileImpl = async (file, args, opts) => {
     calls.push({ file, args, shell: opts.shell });
     return { stdout: "", stderr: "" };
@@ -203,11 +192,7 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
     const post = (headers: Record<string, string>, body: unknown) =>
       fetch(`${srv.url}/api/hil/dispatch`, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-console-token": token,
-          ...headers,
-        },
+        headers: { "content-type": "application/json", "x-console-token": token, ...headers },
         body: typeof body === "string" ? body : JSON.stringify(body),
       });
 
@@ -278,27 +263,15 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
       400,
     );
     assert.equal(
-      (
-        await post(
-          {},
-          {
-            repository: "acme/web",
-            workflow: "explore.yml",
-            ref: "--upload-pack=sh",
-          },
-        )
-      ).status,
+      (await post({}, { repository: "acme/web", workflow: "explore.yml", ref: "--upload-pack=sh" }))
+        .status,
       400,
     );
     assert.equal(
       (
         await post(
           {},
-          {
-            repository: "acme/web",
-            workflow: "explore.yml",
-            inputs: { "plugin-dirs": "/evil" },
-          },
+          { repository: "acme/web", workflow: "explore.yml", inputs: { "plugin-dirs": "/evil" } },
         )
       ).status,
       400,
@@ -370,11 +343,7 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
 });
 
 test("POST /api/hil/signal validates target/action/label allowlist, invokes gh safely, and emits signal SSE events", async () => {
-  const calls: Array<{
-    file: string;
-    args: readonly string[];
-    shell: boolean;
-  }> = [];
+  const calls: Array<{ file: string; args: readonly string[]; shell: boolean }> = [];
   const execFileImpl: HilExecFileImpl = async (file, args, opts) => {
     if (args.includes("needs-human")) {
       throw new Error("gh failed with Bearer ghp_leakToken12345");
@@ -383,10 +352,7 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
     return scrubSecrets({ stdout: "", stderr: "" });
   };
 
-  const srv = await startHilTestServer({
-    allowedRepositories: ["acme/web"],
-    execFileImpl,
-  });
+  const srv = await startHilTestServer({ allowedRepositories: ["acme/web"], execFileImpl });
   try {
     const session = await (await fetch(`${srv.url}/api/session`)).json();
     const postSignal = (body: unknown) => postHil(srv, "signal", session.csrfToken, body);
@@ -489,9 +455,7 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
     }
     if (args.includes("graphql") && args.some((a) => a.includes("setIssueFieldValue"))) {
       return {
-        stdout: JSON.stringify({
-          data: { setIssueFieldValue: { issue: { id: "I_kwDO123" } } },
-        }),
+        stdout: JSON.stringify({ data: { setIssueFieldValue: { issue: { id: "I_kwDO123" } } } }),
         stderr: "",
       };
     }

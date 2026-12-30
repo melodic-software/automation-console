@@ -73,10 +73,7 @@ test("resolveConsoleProfilePack enforces cascade precedence and restricts untrus
       workspaces: { worktreeRoot: "$HOME/laptop-wt" },
       capacity: capacityOverride,
     },
-    config: {
-      workspaces: wsConf,
-      pluginProfiles: [pluginConfig],
-    },
+    config: { workspaces: wsConf, pluginProfiles: [pluginConfig] },
     repoAutomation: {
       profileId: "hijacked-id",
       workspaces: { defaultWorkspace: "$HOME/untrusted-ws", repoRoots: ["$HOME/untrusted"] },

@@ -101,9 +101,7 @@ export function loadArtifactDiskCache(
 }
 
 export function saveArtifactDiskCache(
-  options: ArtifactDiskCacheOptions & {
-    readonly entries: readonly CachedArtifactEntry[];
-  },
+  options: ArtifactDiskCacheOptions & { readonly entries: readonly CachedArtifactEntry[] },
 ): boolean {
   const maxEntries = Math.max(1, options.maxEntries ?? MAX_ARTIFACT_CACHE_SIZE);
   const ttlMs = Math.max(1, options.ttlMs ?? ARTIFACT_CACHE_TTL_MS);

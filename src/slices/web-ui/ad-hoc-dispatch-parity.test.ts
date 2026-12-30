@@ -147,10 +147,7 @@ test("allowlists and validators cover hold, exclude_paths, base_branch, 4000-cha
   }
 
   const okExcludes = parseAndValidateExcludePaths("./dist/**, generated/**\nvendor/pkg/**");
-  assert.deepEqual(okExcludes, {
-    ok: true,
-    paths: ["dist/**", "generated/**", "vendor/pkg/**"],
-  });
+  assert.deepEqual(okExcludes, { ok: true, paths: ["dist/**", "generated/**", "vendor/pkg/**"] });
   for (const badExclude of [
     "/etc/passwd",
     "!src/**",

@@ -139,10 +139,7 @@ function appendCostAttrToSpan(
     ...sp,
     attributes: Object.freeze([
       ...attrs,
-      Object.freeze({
-        key: "automation.cost_usd",
-        value: Object.freeze({ doubleValue: costUsd }),
-      }),
+      Object.freeze({ key: "automation.cost_usd", value: Object.freeze({ doubleValue: costUsd }) }),
     ]),
   });
 }
@@ -209,15 +206,9 @@ export function enrichResourceSpansRepo(
     changed = true;
     const nextAttrs = Object.freeze([
       ...res.attributes,
-      Object.freeze({
-        key: "vcs.repository.name",
-        value: Object.freeze({ stringValue: repoKey }),
-      }),
+      Object.freeze({ key: "vcs.repository.name", value: Object.freeze({ stringValue: repoKey }) }),
     ]);
-    return Object.freeze({
-      ...rs,
-      resource: Object.freeze({ ...res, attributes: nextAttrs }),
-    });
+    return Object.freeze({ ...rs, resource: Object.freeze({ ...res, attributes: nextAttrs }) });
   });
   return changed ? Object.freeze({ ...rec, resourceSpans: Object.freeze(nextRs) }) : rec;
 }

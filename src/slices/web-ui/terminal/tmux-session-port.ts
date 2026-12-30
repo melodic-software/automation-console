@@ -48,10 +48,7 @@ function wrapPortAction(
     );
   } catch (error) {
     return Promise.resolve(
-      errPortResult({
-        code: "TERMINAL_SESSION_ERROR",
-        message: errorMessage(error),
-      }),
+      errPortResult({ code: "TERMINAL_SESSION_ERROR", message: errorMessage(error) }),
     );
   }
 }

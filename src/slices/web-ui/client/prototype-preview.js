@@ -292,13 +292,7 @@ export function renderOwnerActionsCard(entity, artifacts, ctx) {
     return apiJson(
       "/api/hil/async-resume",
       "POST",
-      {
-        repository: repo,
-        targetKind,
-        targetNumber: num,
-        decision: chosen.decision,
-        comment: body,
-      },
+      { repository: repo, targetKind, targetNumber: num, decision: chosen.decision, comment: body },
       ctx.csrf,
     );
   };

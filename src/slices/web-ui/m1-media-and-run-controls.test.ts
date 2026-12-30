@@ -92,10 +92,7 @@ test("M1 media proxy serves ZIP entries, raw single-file MP4, Range 206/416, HEA
   const zipBytes = buildStoredZip([
     { name: "evidence/demo.mp4", data: FAKE_MP4 },
     { name: "evidence/shot.png", data: FAKE_PNG },
-    {
-      name: "report.md",
-      data: Buffer.from(`# Report\nToken: ${SAMPLE_SECRET}\n`, "utf8"),
-    },
+    { name: "report.md", data: Buffer.from(`# Report\nToken: ${SAMPLE_SECRET}\n`, "utf8") },
     { name: "evil.html", data: Buffer.from("<script>alert(1)</script>", "utf8") },
   ]);
   const descriptors: readonly RunArtifactDescriptor[] = [
@@ -320,11 +317,7 @@ test("M1 dispatch sends return_run_details=true on transport and gh clients and 
 
   const server = await startDashboardServer({
     getSnapshot: () => makeSnapshot(["acme/web"]),
-    hil: {
-      enabled: true,
-      allowedRepositories: ["acme/web"],
-      mutationClient: transportClient,
-    },
+    hil: { enabled: true, allowedRepositories: ["acme/web"], mutationClient: transportClient },
   });
   try {
     const headers = {

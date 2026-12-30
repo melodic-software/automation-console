@@ -61,12 +61,7 @@ test("render-cache invalidates getter-backed history, /api/runs serves real snap
   };
   const c1 = cache(baseSnap);
   c1.html = "cached-v1";
-  hist = [
-    {
-      ...baseSnap.bottlenecks.kpiRollup,
-      generatedAt: "2026-12-20T04:01:00Z",
-    },
-  ];
+  hist = [{ ...baseSnap.bottlenecks.kpiRollup, generatedAt: "2026-12-20T04:01:00Z" }];
   const c2 = cache(baseSnap);
   assert.notEqual(
     c2.html,
@@ -74,10 +69,7 @@ test("render-cache invalidates getter-backed history, /api/runs serves real snap
     "getter-backed history change must invalidate render cache",
   );
 
-  const srv = await startDashboardServer({
-    port: 0,
-    getSnapshot: () => baseSnap,
-  });
+  const srv = await startDashboardServer({ port: 0, getSnapshot: () => baseSnap });
   try {
     srv.publishEvent({
       schemaVersion: 1,

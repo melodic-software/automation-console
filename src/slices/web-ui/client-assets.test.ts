@@ -171,9 +171,7 @@ test("SSE hub replays buffered events on ?replay=N and broadcasts snapshot.updat
 
   const ctrl = new AbortController();
   try {
-    const res = await fetch(`${url}/api/events?replay=2`, {
-      signal: ctrl.signal,
-    });
+    const res = await fetch(`${url}/api/events?replay=2`, { signal: ctrl.signal });
     assert.equal(res.status, 200);
     const reader = res.body?.getReader();
     assert.ok(reader);
@@ -273,11 +271,7 @@ test("POST /settings redirects with flash query param for browser HTML accepts o
     fetch(`${baseUrl}/settings`, {
       method: "POST",
       redirect: "manual",
-      headers: {
-        accept,
-        "content-type": "application/x-www-form-urlencoded",
-        origin: baseUrl,
-      },
+      headers: { accept, "content-type": "application/x-www-form-urlencoded", origin: baseUrl },
       body,
     });
 
@@ -507,9 +501,7 @@ test("navigation.js intercepts repo-scoped /trends.html?repo=foo/bar clicks via 
 });
 
 test("dashboard server serves /report.css, /favicon.svg, and /noise.svg with HTTP 200 and strict CSP", async () => {
-  const server = await startDashboardServer({
-    getSnapshot: emptySnapshot,
-  });
+  const server = await startDashboardServer({ getSnapshot: emptySnapshot });
   try {
     const expectedCsp =
       "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -562,10 +554,7 @@ test("dashboard server serves /report.css, /favicon.svg, and /noise.svg with HTT
 });
 
 test("HEAD /api/events answers with the same status and headers as GET", async () => {
-  const server = await startDashboardServer({
-    maxSseSubscribers: 1,
-    getSnapshot: emptySnapshot,
-  });
+  const server = await startDashboardServer({ maxSseSubscribers: 1, getSnapshot: emptySnapshot });
   const ctrl = new AbortController();
   const request = async (method: string) => {
     const res = await fetch(`${server.url}/api/events`, { method, signal: ctrl.signal });

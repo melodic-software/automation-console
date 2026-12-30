@@ -97,16 +97,11 @@ export function renderKpiCard(card: KpiCardViewModel): string {
   const vizParts: string[] = [];
   if (card.stackedSegments) {
     vizParts.push(
-      renderStackedBarSvg(card.stackedSegments, {
-        ariaLabel: `${card.label} distribution`,
-      }),
+      renderStackedBarSvg(card.stackedSegments, { ariaLabel: `${card.label} distribution` }),
     );
   } else if (card.ratio !== null) {
     vizParts.push(
-      renderMeterBarSvg(card.ratio, {
-        tone: card.tone,
-        ariaLabel: `${card.label} meter`,
-      }),
+      renderMeterBarSvg(card.ratio, { tone: card.tone, ariaLabel: `${card.label} meter` }),
     );
   }
   if (card.sparkline.length >= 2) {

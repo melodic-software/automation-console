@@ -53,11 +53,7 @@ function collectPullRequestItems() {
     if (seen.has(pr.href)) continue;
     seen.add(pr.href);
     const label = pr.sub ? `${pr.label} (${pr.sub})` : pr.label;
-    out.push({
-      group: "Pull requests",
-      label,
-      run: () => paletteHooks.navigateTo?.(pr.href),
-    });
+    out.push({ group: "Pull requests", label, run: () => paletteHooks.navigateTo?.(pr.href) });
   }
   for (const pr of document.querySelectorAll("[data-pr-item]")) {
     const label = pr.getAttribute("data-pr-label") ?? "";

@@ -60,10 +60,7 @@ test("parseRunTimingBilling and createRunBillingFetcher cache completed run timi
   assert.equal(parseRunTimingBilling(null), null);
   assert.equal(parseRunTimingBilling({ billable: {} }), null);
   const parsed = parseRunTimingBilling({
-    billable: {
-      UBUNTU: { total_ms: 180_000, jobs: 2 },
-      MACOS: { total_ms: 60_000, jobs: 1 },
-    },
+    billable: { UBUNTU: { total_ms: 180_000, jobs: 2 }, MACOS: { total_ms: 60_000, jobs: 1 } },
     run_duration_ms: 210_000,
   });
   assert.equal(parsed?.totalBillableMs, 240_000);
@@ -148,9 +145,7 @@ test("parseRunTimingBilling and createRunBillingFetcher cache completed run timi
     snapshots: [],
     observedAt: "2026-12-21T10:05:00Z",
   });
-  const rollup = computeKpiRollup([...events, ...events], {
-    generatedAt: "2026-12-21T10:05:00Z",
-  });
+  const rollup = computeKpiRollup([...events, ...events], { generatedAt: "2026-12-21T10:05:00Z" });
   assert.equal(rollup.runnerBilling?.runCount, 1);
   assert.equal(rollup.runnerBilling?.totalBillableMs, 120_000);
   assert.deepEqual(rollup.runnerBilling?.byOs, { UBUNTU: { totalMs: 120_000, runs: 1 } });
@@ -501,10 +496,7 @@ test("a cache file that could not be written is written on the next cycle withou
   const files = ["artifact-cache.jsonl", "runner-billing-cache.json", "etag-cache.json"];
   const paths = files.map((name) => path.join(stateDir, name));
   const archive = buildTestZip([
-    {
-      name: "outcome.jsonl",
-      content: JSON.stringify({ kind: "e2e-lead-time", leadTimeMs: 1000 }),
-    },
+    { name: "outcome.jsonl", content: JSON.stringify({ kind: "e2e-lead-time", leadTimeMs: 1000 }) },
   ]);
   try {
     writeFileSync(stateDir, "");
@@ -613,12 +605,7 @@ test("runBillingFetcher skips /actions/runs/{id}/timing for public repos only wh
     repoKey: "acme/oss",
     visibility: "public",
     runs: [
-      {
-        id: 1003,
-        status: "completed",
-        conclusion: "success",
-        labels: ["ubuntu-latest-8-cores"],
-      },
+      { id: 1003, status: "completed", conclusion: "success", labels: ["ubuntu-latest-8-cores"] },
     ],
   });
   assert.equal(pubPaid.get(1003)?.totalBillableMs, 60_000);

@@ -156,10 +156,7 @@ function selectSnapshotRefreshPlan(
   allTargets: readonly MonitoredRepoConfig[],
   pendingRepos: readonly string[],
   snapshotByRepo: ReadonlyMap<string, RepoSnapshotInput>,
-): {
-  readonly fetchTargets: readonly MonitoredRepoConfig[];
-  readonly isTargeted: boolean;
-} {
+): { readonly fetchTargets: readonly MonitoredRepoConfig[]; readonly isTargeted: boolean } {
   if (pendingRepos.length === 0 || snapshotByRepo.size === 0) {
     return { fetchTargets: allTargets, isTargeted: false };
   }

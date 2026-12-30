@@ -83,13 +83,7 @@ test("HIL entity routes reject bad bodies and derive workflow inputs from the YA
           name: "Manual",
           dispatchable: true,
           inputs: [
-            {
-              name: "mode",
-              description: "",
-              required: false,
-              type: "choice",
-              options: ["a", "b"],
-            },
+            { name: "mode", description: "", required: false, type: "choice", options: ["a", "b"] },
             { name: "note", description: "Two lines", required: true, type: "string" },
           ],
         },

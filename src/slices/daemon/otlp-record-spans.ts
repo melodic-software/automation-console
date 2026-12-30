@@ -20,10 +20,9 @@ export function parsePositiveRunAttempt(raw: unknown): number | null {
   return null;
 }
 
-export function readSpanRunRef(attributes: unknown): {
-  readonly runId: string;
-  readonly attempt: number | null;
-} | null {
+export function readSpanRunRef(
+  attributes: unknown,
+): { readonly runId: string; readonly attempt: number | null } | null {
   if (!Array.isArray(attributes)) return null;
   let runId: string | null = null;
   let attempt: number | null = null;

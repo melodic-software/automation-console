@@ -67,12 +67,7 @@ function parseVocabularyJson(raw: unknown): WorkflowVocabulary | null {
     ? obj.engines.filter((e): e is string => typeof e === "string" && e.trim() !== "")
     : [];
   if (stages.length === 0 && Object.keys(functions).length === 0) return null;
-  return Object.freeze({
-    stages,
-    functions,
-    capabilities,
-    engines: Object.freeze(engines),
-  });
+  return Object.freeze({ stages, functions, capabilities, engines: Object.freeze(engines) });
 }
 
 function extractActorLogin(entry: unknown): string {

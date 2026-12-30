@@ -140,14 +140,8 @@ export function readBoundedUtf8(
 export function parseJsonlRecords(
   text: string,
   maxLines: number,
-  options: {
-    readonly dropPartialTail?: boolean;
-    readonly dropPartialHead?: boolean;
-  } = {},
-): {
-  readonly records: Record<string, unknown>[];
-  readonly truncatedByLines: boolean;
-} {
+  options: { readonly dropPartialTail?: boolean; readonly dropPartialHead?: boolean } = {},
+): { readonly records: Record<string, unknown>[]; readonly truncatedByLines: boolean } {
   const rawLines = text.split("\n");
   if (options.dropPartialHead && rawLines.length > 0) rawLines.shift();
   if (options.dropPartialTail && rawLines.length > 0) rawLines.pop();

@@ -4,22 +4,14 @@ import { test } from "node:test";
 import * as trace from "./index.ts";
 
 const landedSha = "a".repeat(40);
-const checks = {
-  run: 1001,
-  attempt: 1,
-  traceId: "3c538e47d903bfbe9a975fd9c68a1ee1",
-};
+const checks = { run: 1001, attempt: 1, traceId: "3c538e47d903bfbe9a975fd9c68a1ee1" };
 const review = {
   run: 1002,
   attempt: 1,
   traceId: "e41066931e85f0f5b09b3e379f12bda8",
   parentRun: null,
 };
-const queue = {
-  run: 1003,
-  attempt: 1,
-  traceId: "284c5cd161aa32de8aaca0f90597a079",
-};
+const queue = { run: 1003, attempt: 1, traceId: "284c5cd161aa32de8aaca0f90597a079" };
 const snapshot = Object.freeze({
   asOf: "2026-12-28T01:00:00Z",
   repository: "acme/app",

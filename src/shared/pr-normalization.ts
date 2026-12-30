@@ -56,12 +56,7 @@ export function prepareRawPrSnapshotPayload(
     if (kind === "code-review-gate" && state === "PENDING") {
       derivedOwnerGatePending = true;
     }
-    return {
-      ...entry,
-      name,
-      kind,
-      state,
-    };
+    return { ...entry, name, kind, state };
   });
 
   const priorRollups = Array.isArray(raw.priorCommitRollups) ? raw.priorCommitRollups : [];
@@ -73,10 +68,5 @@ export function prepareRawPrSnapshotPayload(
   const ownerGatePending =
     typeof raw.ownerGatePending === "boolean" ? raw.ownerGatePending : derivedOwnerGatePending;
 
-  return {
-    ...raw,
-    checks: normalizedChecks,
-    hadPreviousPassingCi,
-    ownerGatePending,
-  };
+  return { ...raw, checks: normalizedChecks, hadPreviousPassingCi, ownerGatePending };
 }

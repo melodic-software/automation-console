@@ -23,24 +23,9 @@ export interface AutomationLifecycleStageDef {
 }
 
 const RAW_LIFECYCLE_STAGES: readonly AutomationLifecycleStageDef[] = [
-  Object.freeze({
-    id: "intake",
-    workflowLane: "work-triage",
-    label: "Issue intake",
-    order: 1,
-  }),
-  Object.freeze({
-    id: "discovery",
-    workflowLane: "exploration",
-    label: "Issue context",
-    order: 2,
-  }),
-  Object.freeze({
-    id: "work",
-    workflowLane: "work-implementation",
-    label: "Work",
-    order: 3,
-  }),
+  Object.freeze({ id: "intake", workflowLane: "work-triage", label: "Issue intake", order: 1 }),
+  Object.freeze({ id: "discovery", workflowLane: "exploration", label: "Issue context", order: 2 }),
+  Object.freeze({ id: "work", workflowLane: "work-implementation", label: "Work", order: 3 }),
   Object.freeze({
     id: "pr-pipeline",
     workflowLane: "pull-request-review",
@@ -53,12 +38,7 @@ const RAW_LIFECYCLE_STAGES: readonly AutomationLifecycleStageDef[] = [
     label: "Resolve blockers",
     order: 5,
   }),
-  Object.freeze({
-    id: "merge",
-    workflowLane: "pull-request-merging",
-    label: "Merge",
-    order: 6,
-  }),
+  Object.freeze({ id: "merge", workflowLane: "pull-request-merging", label: "Merge", order: 6 }),
   Object.freeze({
     id: "sweep",
     workflowLane: "work-admission",

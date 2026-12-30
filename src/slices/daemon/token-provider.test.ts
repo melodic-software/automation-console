@@ -7,19 +7,14 @@ import { test } from "node:test";
 import { loadMonitorConfig, parseTokenCommand, resolveGitHubToken, scrubToken } from "./index.ts";
 
 test("resolveGitHubToken honors GH_TOKEN and gh-token-exec seam, and scrubToken redacts secrets", () => {
-  const fromEnv = resolveGitHubToken({
-    env: { GH_TOKEN: "ghp_secret999999999999999999" },
-  });
+  const fromEnv = resolveGitHubToken({ env: { GH_TOKEN: "ghp_secret999999999999999999" } });
   assert.equal(fromEnv.source, "env");
   assert.equal(
     scrubToken("failed with ghp_secret999999999999999999", fromEnv.token),
     "failed with [REDACTED]",
   );
 
-  const fromSeam = resolveGitHubToken({
-    env: {},
-    execFile: () => "ghs_seamtoken1234567890\n",
-  });
+  const fromSeam = resolveGitHubToken({ env: {}, execFile: () => "ghs_seamtoken1234567890\n" });
   assert.equal(fromSeam.source, "gh-token-exec");
   assert.equal(fromSeam.token, "ghs_seamtoken1234567890");
 });

@@ -33,18 +33,12 @@ function mockGraphqlPrsOrEmptyIssues(
   const body = JSON.parse(String(init?.body ?? "{}")) as { readonly query?: string };
   if (String(body.query).includes("MonitorOpenPrs")) {
     return Response.json({
-      data: {
-        repository: {
-          pullRequests: { pageInfo: { hasNextPage: false }, nodes: prNodes },
-        },
-      },
+      data: { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes: prNodes } } },
     });
   }
   return Response.json({
     data: {
-      repository: {
-        issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
-      },
+      repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } },
     },
   });
 }
@@ -57,14 +51,7 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
       const target = String(url);
       if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(
-          JSON.stringify([
-            {
-              number: 88,
-              head: { sha: SHA },
-              base: { ref: "main" },
-              draft: false,
-            },
-          ]),
+          JSON.stringify([{ number: 88, head: { sha: SHA }, base: { ref: "main" }, draft: false }]),
           {
             status: 200,
             headers: {
@@ -76,9 +63,7 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
         );
       }
       if (target.endsWith("/pulls/88")) {
-        return new Response(JSON.stringify({ number: 88, mergeable: true }), {
-          status: 200,
-        });
+        return new Response(JSON.stringify({ number: 88, mergeable: true }), { status: 200 });
       }
       if (target.endsWith("/pulls/88/reviews?per_page=100")) {
         return new Response(JSON.stringify([{ user: { login: "owner" }, state: "APPROVED" }]), {
@@ -115,14 +100,7 @@ test("createMonitorDaemon preserves UNKNOWN mergeability, detects GraphQL blocke
       const target = String(url);
       if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(
-          JSON.stringify([
-            {
-              number: 90,
-              head: { sha: SHA },
-              base: { ref: "main" },
-              draft: false,
-            },
-          ]),
+          JSON.stringify([{ number: 90, head: { sha: SHA }, base: { ref: "main" }, draft: false }]),
           { status: 200 },
         );
       }
@@ -234,21 +212,12 @@ test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rat
       const target = String(url);
       if (target.endsWith("/pulls?state=open&sort=updated&direction=desc&per_page=50")) {
         return new Response(
-          JSON.stringify([
-            {
-              number: 91,
-              head: { sha: SHA },
-              base: { ref: "main" },
-              draft: false,
-            },
-          ]),
+          JSON.stringify([{ number: 91, head: { sha: SHA }, base: { ref: "main" }, draft: false }]),
           { status: 200 },
         );
       }
       if (target.endsWith("/pulls/91")) {
-        return new Response(JSON.stringify({ number: 91, mergeable: null }), {
-          status: 200,
-        });
+        return new Response(JSON.stringify({ number: 91, mergeable: null }), { status: 200 });
       }
       if (target.endsWith("/pulls/91/reviews?per_page=100")) {
         return new Response(JSON.stringify([]), { status: 200 });
@@ -289,19 +258,11 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
       if (target.includes("/orgs/acme/repos")) {
         return new Response(
           JSON.stringify([
-            {
-              name: "svc",
-              owner: { login: "acme" },
-              archived: false,
-              default_branch: "main",
-            },
+            { name: "svc", owner: { login: "acme" }, archived: false, default_branch: "main" },
           ]),
           {
             status: 200,
-            headers: {
-              "x-ratelimit-limit": "5000",
-              "x-ratelimit-remaining": "4900",
-            },
+            headers: { "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4900" },
           },
         );
       }
@@ -330,9 +291,7 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
         );
       }
       if (target.endsWith("/graphql")) {
-        const body = JSON.parse(String(init?.body ?? "{}")) as {
-          readonly query: string;
-        };
+        const body = JSON.parse(String(init?.body ?? "{}")) as { readonly query: string };
         if (String(body.query).includes("MonitorOpenPrs")) {
           return new Response(
             JSON.stringify({
@@ -345,10 +304,7 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
                         headRefOid: SHA,
                         mergeable: "MERGEABLE",
                         reviewDecision: "APPROVED",
-                        reviewThreads: {
-                          pageInfo: { hasNextPage: false },
-                          nodes: [],
-                        },
+                        reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
                       },
                     ],
                   },
@@ -367,23 +323,13 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
                     {
                       number: 1,
                       issueFieldValues: {
-                        nodes: [
-                          {
-                            name: "agent-ready",
-                            field: { name: "Work status" },
-                          },
-                        ],
+                        nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
                       },
                     },
                     {
                       number: 2,
                       issueFieldValues: {
-                        nodes: [
-                          {
-                            name: "agent-ready",
-                            field: { name: "Work status" },
-                          },
-                        ],
+                        nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
                       },
                     },
                     {
@@ -437,10 +383,7 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
   const baseCfg = (highWater: number) =>
     JSON.stringify({
       schemaVersion: 1,
-      stages: {
-        "work-implementation": { enabled: true },
-        "code-review": { enabled: true },
-      },
+      stages: { "work-implementation": { enabled: true }, "code-review": { enabled: true } },
       workAdmission: { enabled: true, lowWater: 1, highWater },
     });
 
@@ -528,10 +471,7 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
 });
 
 test("createMonitorDaemon fetches repo snapshots with bounded concurrency (default 4) and preserves deterministic repo order", async () => {
-  const repos = Array.from({ length: 8 }, (_, idx) => ({
-    owner: "acme",
-    repo: `svc-${idx + 1}`,
-  }));
+  const repos = Array.from({ length: 8 }, (_, idx) => ({ owner: "acme", repo: `svc-${idx + 1}` }));
   let inFlight = 0;
   let maxInFlight = 0;
 
@@ -544,12 +484,7 @@ test("createMonitorDaemon fetches repo snapshots with bounded concurrency (defau
       if (inFlight > maxInFlight) maxInFlight = inFlight;
       await new Promise((r) => setTimeout(r, 25));
       inFlight -= 1;
-      return {
-        owner: target.owner,
-        repo: target.repo,
-        observedAt,
-        prs: [],
-      };
+      return { owner: target.owner, repo: target.repo, observedAt, prs: [] };
     },
   });
 

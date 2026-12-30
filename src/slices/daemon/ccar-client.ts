@@ -138,9 +138,5 @@ export function createCcarClient(options: CcarClientOptions): CcarClient | null 
     }
   }
 
-  return Object.freeze({
-    endpointUrl,
-    fetchStatus,
-    getLastSnapshot: () => lastSnapshot,
-  });
+  return Object.freeze({ endpointUrl, fetchStatus, getLastSnapshot: () => lastSnapshot });
 }

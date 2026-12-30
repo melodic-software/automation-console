@@ -54,9 +54,7 @@ test("bottlenecks slice ranks KPI anomalies and PR blockers and formats --json /
 
   const json = JSON.parse(renderBottlenecksOutput(report, { ndjson: true })) as {
     readonly kind: string;
-    readonly kpiRollup: {
-      readonly mergeQueue: { readonly evictedCount: number };
-    };
+    readonly kpiRollup: { readonly mergeQueue: { readonly evictedCount: number } };
   };
   assert.equal(json.kind, "bottlenecks");
   assert.equal(json.kpiRollup.mergeQueue.evictedCount, 1);
@@ -151,18 +149,8 @@ test("bottlenecks collapses duplicate failing check names and downgrades draft P
 
 test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, and up to 100 slowest deterministic offenders", () => {
   const events = [
-    {
-      kind: "perf-check",
-      repository: "acme/api",
-      workflow: "fast-check",
-      durationMs: 120_000,
-    },
-    {
-      kind: "perf-check",
-      repository: "acme/api",
-      workflow: "at-budget",
-      durationMs: 300_000,
-    },
+    { kind: "perf-check", repository: "acme/api", workflow: "fast-check", durationMs: 120_000 },
+    { kind: "perf-check", repository: "acme/api", workflow: "at-budget", durationMs: 300_000 },
     ...Array.from({ length: 12 }, (_, idx) => ({
       kind: "perf-check",
       repository: idx % 3 === 0 ? "acme/api" : "acme/web",
@@ -172,10 +160,7 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
     })),
   ];
 
-  const report = analyzeBottlenecks({
-    observedAt: "2026-12-06T12:00:00Z",
-    events,
-  });
+  const report = analyzeBottlenecks({ observedAt: "2026-12-06T12:00:00Z", events });
 
   const perfFinding = findingById(report, "kpi-perf-budget");
   assert.equal(perfFinding.repository, "fleet");
@@ -414,12 +399,7 @@ test("bottlenecks surfaces max-turns and fallback-handoff spikes and exposes spe
         models: ["claude-opus-4-6"],
         runId: 1001,
         costUsd: 2.5,
-        usage: {
-          input: 10_000,
-          output: 2_000,
-          cacheRead: 5_000,
-          cacheCreation: 1_500,
-        },
+        usage: { input: 10_000, output: 2_000, cacheRead: 5_000, cacheCreation: 1_500 },
       },
       {
         kind: "lane-outcome",
@@ -433,12 +413,7 @@ test("bottlenecks surfaces max-turns and fallback-handoff spikes and exposes spe
         models: ["claude-sonnet-4-6"],
         runId: 1002,
         costUsd: 3.0,
-        usage: {
-          input: 12_000,
-          output: 3_000,
-          cacheRead: 6_000,
-          cacheCreation: 2_000,
-        },
+        usage: { input: 12_000, output: 3_000, cacheRead: 6_000, cacheCreation: 2_000 },
       },
     ],
   });
@@ -814,11 +789,7 @@ test("analyzeBottlenecks ranks live currentlyRed main outages above minor cancel
         durationMs: 600_000,
         currentlyRed: true,
         intervals: [
-          {
-            startAt: "2026-12-22T11:50:00Z",
-            endAt: "2026-12-22T12:00:00Z",
-            durationMs: 600_000,
-          },
+          { startAt: "2026-12-22T11:50:00Z", endAt: "2026-12-22T12:00:00Z", durationMs: 600_000 },
         ],
       },
     ],
@@ -919,9 +890,7 @@ test("analyzeBottlenecks surfaces harnessProblems from OTel spans (JSON array an
                       {
                         key: "automation.harness_problems",
                         value: {
-                          arrayValue: {
-                            values: [{ stringValue: "gh auth expired mid-run" }],
-                          },
+                          arrayValue: { values: [{ stringValue: "gh auth expired mid-run" }] },
                         },
                       },
                     ],

@@ -148,10 +148,7 @@ function syncEnvironmentOptions(envSel, harness) {
  */
 function buildSessionCreatePayload(raw) {
   /** @type {Record<string, unknown>} */
-  const body = {
-    harnessId: raw.harnessId || "shell",
-    environment: raw.environment || "wsl",
-  };
+  const body = { harnessId: raw.harnessId || "shell", environment: raw.environment || "wsl" };
   if (Object.keys(raw.options).length > 0) body.options = raw.options;
   /** @type {readonly [string, string | undefined][]} */
   const textFields = [

@@ -95,24 +95,9 @@ function buildSampleTraces() {
     { stage: "intake", lane: "work-triage", durSec: 2, status: "ok" },
     { stage: "discovery", lane: "exploration", durSec: 4, status: "ok" },
     { stage: "work", lane: "work-implementation", durSec: 12, status: "ok" },
-    {
-      stage: "code-review",
-      lane: "pull-request-review",
-      durSec: 6,
-      status: "ok",
-    },
-    {
-      stage: "unblock",
-      lane: "pull-request-unblocking",
-      durSec: 5,
-      status: "ok",
-    },
-    {
-      stage: "merge",
-      lane: "pull-request-merging",
-      durSec: 3,
-      status: "ok",
-    },
+    { stage: "code-review", lane: "pull-request-review", durSec: 6, status: "ok" },
+    { stage: "unblock", lane: "pull-request-unblocking", durSec: 5, status: "ok" },
+    { stage: "merge", lane: "pull-request-merging", durSec: 3, status: "ok" },
     { stage: "sweep", lane: "work-admission", durSec: 7, status: "ok" },
   ] as const;
 
@@ -338,9 +323,7 @@ test("renderAutomationDashboardHtml neutralizes XSS payloads across every dynami
 });
 
 test("renderAutomationDashboardHtml handles empty inputs and standalone KpiRollup cleanly", () => {
-  const emptyHtml = renderAutomationDashboardHtml(null, {
-    generatedAt: "2026-12-05T15:00:00Z",
-  });
+  const emptyHtml = renderAutomationDashboardHtml(null, { generatedAt: "2026-12-05T15:00:00Z" });
   assert.match(emptyHtml, /Idle \/ Empty/u);
   assert.match(emptyHtml, /No repositories/u);
   assert.match(emptyHtml, /No active bottlenecks/u);
@@ -358,10 +341,7 @@ test("renderAutomationDashboardHtml handles empty inputs and standalone KpiRollu
   const fromRollup = renderAutomationDashboardHtml(rollup);
   assert.match(fromRollup, /5\.0m \/ 5\.0m/u);
 
-  const fromWrapped = renderAutomationDashboardHtml({
-    kind: "kpi-rollup",
-    rollup,
-  });
+  const fromWrapped = renderAutomationDashboardHtml({ kind: "kpi-rollup", rollup });
   assert.match(fromWrapped, /5\.0m \/ 5\.0m/u);
 });
 
@@ -412,9 +392,7 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
     { observedAt: "2026-12-05T15:00:00Z" },
   );
   const status = computeFleetStatus([], { observedAt: "2026-12-05T15:00:00Z" });
-  const kpiRollup = computeKpiRollup([], {
-    generatedAt: "2026-12-05T15:00:00Z",
-  });
+  const kpiRollup = computeKpiRollup([], { generatedAt: "2026-12-05T15:00:00Z" });
 
   const stages = summarizeLifecycleStages(traces, status, kpiRollup, [
     {
@@ -472,10 +450,7 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
     ],
     { observedAt: "2026-12-05T15:00:00Z" },
   );
-  const cancelHtml = renderAutomationDashboardHtml({
-    status,
-    traces: cancelOnlyTraces,
-  });
+  const cancelHtml = renderAutomationDashboardHtml({ status, traces: cancelOnlyTraces });
   assert.match(cancelHtml, /<header class="hero">[\s\S]*Degraded[\s\S]*<\/header>/u);
   assert.doesNotMatch(cancelHtml, /<header class="hero">[\s\S]*>Healthy<[\s\S]*<\/header>/u);
 });
@@ -506,10 +481,7 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
   ];
 
   const status = computeFleetStatus(snapshots, { observedAt });
-  const bottlenecks = analyzeBottlenecks({
-    repoSnapshots: snapshots,
-    observedAt,
-  });
+  const bottlenecks = analyzeBottlenecks({ repoSnapshots: snapshots, observedAt });
   const traces = queryTraces([], { observedAt });
   const xssPayload = '<script>alert("conv")</script>';
 
@@ -641,9 +613,7 @@ test("html-renderer displays section badges, caps traces at 60 newest spans, cap
       spanName: `automation.work.span-${String(num).padStart(2, "0")}`,
     });
   });
-  const traces = queryTraces(manySpanRecords, {
-    observedAt: "2026-12-05T15:00:00Z",
-  });
+  const traces = queryTraces(manySpanRecords, { observedAt: "2026-12-05T15:00:00Z" });
 
   const manyWorktrees = {
     schemaVersion: 1 as const,

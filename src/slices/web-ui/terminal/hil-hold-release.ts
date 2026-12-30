@@ -17,9 +17,7 @@ import {
 const ACTION = "hil.release-hold";
 const TARGET = "pull_request";
 type ReleaseContext = ActionAuthContext &
-  HilMutationRefreshContext & {
-    readonly entityClient?: HilEntityClient | undefined;
-  };
+  HilMutationRefreshContext & { readonly entityClient?: HilEntityClient | undefined };
 
 function parseRelease(body: Record<string, unknown>) {
   const { number, expectedHeadSha } = body;

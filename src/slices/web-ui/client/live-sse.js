@@ -121,10 +121,7 @@ async function refreshRunsNow() {
   runsFetchController = controller;
   syncRunsBtn(true);
   try {
-    const res = await fetch("/api/runs", {
-      credentials: "same-origin",
-      signal: controller.signal,
-    });
+    const res = await fetch("/api/runs", { credentials: "same-origin", signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const payload = await res.json().catch(() => null);
     if (controller.signal.aborted) return;

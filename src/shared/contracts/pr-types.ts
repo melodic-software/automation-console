@@ -5,9 +5,7 @@ export { BoundaryParseError } from "#automation-config/kernel";
 
 export interface CiClean {
   readonly status: "clean";
-  readonly checks: readonly (CheckRunIR & {
-    readonly state: "SUCCESS" | "SKIPPED" | "NEUTRAL";
-  })[];
+  readonly checks: readonly (CheckRunIR & { readonly state: "SUCCESS" | "SKIPPED" | "NEUTRAL" })[];
 }
 
 interface ReadyPrProof {

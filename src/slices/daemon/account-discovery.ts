@@ -246,10 +246,7 @@ async function discoverSourceTargets(
   }
   if (source.kind === "explicit") {
     const targets = source.repos.map((repo) =>
-      Object.freeze({
-        ...repo,
-        ...(ctx.host && !repo.host ? { host: ctx.host } : {}),
-      }),
+      Object.freeze({ ...repo, ...(ctx.host && !repo.host ? { host: ctx.host } : {}) }),
     );
     return { scanned: targets.length, targets };
   }

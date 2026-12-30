@@ -118,13 +118,7 @@ async function handleCancelRunPost(ctx: HilRunActionsRouteContext): Promise<void
     status: "completed",
     dispatchMetadata: { runId },
   });
-  ctx.responder.sendJson(202, {
-    schemaVersion: 1,
-    ok: true,
-    canceled: true,
-    repository,
-    runId,
-  });
+  ctx.responder.sendJson(202, { schemaVersion: 1, ok: true, canceled: true, repository, runId });
 }
 
 function resolveDeleteAction(

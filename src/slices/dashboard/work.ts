@@ -148,12 +148,7 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
 } {
   if (v.status === "BLOCKED") {
     const first = stripGraphqlNodeIds(v.reasons[0] ?? TIER_HUMAN_LABELS[v.tier] ?? v.tier);
-    return {
-      status: "Blocked",
-      tone: "danger",
-      reason: v.reasons.join(" · "),
-      concise: first,
-    };
+    return { status: "Blocked", tone: "danger", reason: v.reasons.join(" · "), concise: first };
   }
   if (v.status === "READY") {
     return { status: "Ready", tone: "ok", reason: "Ready", concise: "All checks passing" };
@@ -163,12 +158,7 @@ function prReasonDetails(v: RepoFleetStatus["verdicts"][number]): {
     : v.pendingChecks.length > 0
       ? `${v.pendingChecks.length} pending checks`
       : "Waiting on checks";
-  return {
-    status: "Waiting",
-    tone: "warn",
-    reason: v.pendingChecks.join(" · "),
-    concise,
-  };
+  return { status: "Waiting", tone: "warn", reason: v.pendingChecks.join(" · "), concise };
 }
 
 function buildPrActionsHtml(params: {

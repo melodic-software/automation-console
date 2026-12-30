@@ -100,11 +100,7 @@ test("bridgeDaemonEventsToSse emits deduplicated SSE events with distinct repo-s
   const unbridge = bridgeDaemonEventsToSse(daemonEvents, (ev, opts) => {
     rawPayloads.push(ev);
     const runRef = ev.runRef as { readonly id?: unknown } | undefined;
-    emitted.push({
-      eventName: opts?.eventName,
-      status: ev.status,
-      runId: runRef?.id,
-    });
+    emitted.push({ eventName: opts?.eventName, status: ev.status, runId: runRef?.id });
     return null;
   });
 
@@ -127,26 +123,11 @@ test("bridgeDaemonEventsToSse emits deduplicated SSE events with distinct repo-s
   };
   daemonEvents.emit("update", sampleState);
   daemonEvents.emit("update", sampleState);
-  daemonEvents.emit("cycle-error", {
-    message: "transient",
-    observedAt: "2026-12-16T05:02:00Z",
-  });
+  daemonEvents.emit("cycle-error", { message: "transient", observedAt: "2026-12-16T05:02:00Z" });
   assert.deepEqual(emitted, [
-    {
-      eventName: "stage.completed",
-      status: "completed",
-      runId: "cycle-1-acme-one-pr-12",
-    },
-    {
-      eventName: "stage.completed",
-      status: "completed",
-      runId: "cycle-1-acme-two-pr-12",
-    },
-    {
-      eventName: "stage.failed",
-      status: "failed",
-      runId: "cycle-error-3",
-    },
+    { eventName: "stage.completed", status: "completed", runId: "cycle-1-acme-one-pr-12" },
+    { eventName: "stage.completed", status: "completed", runId: "cycle-1-acme-two-pr-12" },
+    { eventName: "stage.failed", status: "failed", runId: "cycle-error-3" },
   ]);
 
   unbridge();

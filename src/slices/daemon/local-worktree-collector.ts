@@ -77,11 +77,7 @@ function defaultRunGit(cwd: string, args: readonly string[]): string {
       cwd,
       ...args,
     ],
-    {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: GIT_TIMEOUT_MS,
-    },
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: GIT_TIMEOUT_MS },
   );
 }
 
@@ -90,11 +86,7 @@ function defaultResolveGhqRoot(): string | null {
     const out = execFileSync(
       "git",
       ["--no-optional-locks", "config", "--path", "--get", "ghq.root"],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        timeout: GIT_TIMEOUT_MS,
-      },
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: GIT_TIMEOUT_MS },
     ).trim();
     return out === "" ? null : out;
   } catch {

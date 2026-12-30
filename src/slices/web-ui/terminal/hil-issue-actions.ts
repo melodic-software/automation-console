@@ -304,9 +304,7 @@ export interface AsyncResumeRequest {
 
 /** Execute a verified non-deploy job rerun via client adapter or `gh run rerun`. */
 export async function executeJobRerun(
-  params: JobRerunRequest & {
-    readonly execImpl: HilExecFileImpl;
-  },
+  params: JobRerunRequest & { readonly execImpl: HilExecFileImpl },
 ): Promise<void> {
   await runBoundedGh(
     params.execImpl,
@@ -325,9 +323,7 @@ export interface PlainCommentRequest {
 
 /** Post a plain non-decision comment via client adapter or `gh issue/pr comment`. */
 export async function executePlainComment(
-  params: PlainCommentRequest & {
-    readonly execImpl: HilExecFileImpl;
-  },
+  params: PlainCommentRequest & { readonly execImpl: HilExecFileImpl },
 ): Promise<void> {
   await runBoundedGh(
     params.execImpl,
@@ -347,9 +343,7 @@ export async function executePlainComment(
 
 /** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
 export async function executeAsyncResumeComment(
-  params: AsyncResumeRequest & {
-    readonly execImpl: HilExecFileImpl;
-  },
+  params: AsyncResumeRequest & { readonly execImpl: HilExecFileImpl },
 ): Promise<void> {
   await executePlainComment(params);
 }

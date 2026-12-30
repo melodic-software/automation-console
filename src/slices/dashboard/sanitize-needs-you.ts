@@ -198,14 +198,8 @@ export function sanitizeHostObservability(
   rawLocalCapacity: unknown,
   rawHostSystemd: unknown,
   fallbackObservedAt: string,
-): {
-  readonly localCapacity?: LocalCapacitySnapshot;
-  readonly hostSystemd?: HostSystemdSnapshot;
-} {
+): { readonly localCapacity?: LocalCapacitySnapshot; readonly hostSystemd?: HostSystemdSnapshot } {
   const localCapacity = sanitizeLocalCapacity(rawLocalCapacity, fallbackObservedAt);
   const hostSystemd = sanitizeHostSystemd(rawHostSystemd, fallbackObservedAt);
-  return {
-    ...(localCapacity ? { localCapacity } : {}),
-    ...(hostSystemd ? { hostSystemd } : {}),
-  };
+  return { ...(localCapacity ? { localCapacity } : {}), ...(hostSystemd ? { hostSystemd } : {}) };
 }

@@ -91,8 +91,5 @@ export function createOrgVariablesFetcher(
     }
   }
 
-  return Object.freeze({
-    collect,
-    getLastSummary: () => lastSummary,
-  });
+  return Object.freeze({ collect, getLastSummary: () => lastSummary });
 }

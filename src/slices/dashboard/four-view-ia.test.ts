@@ -86,9 +86,7 @@ function buildRichFourViewModel() {
             hadPreviousPassingCi: true,
             ownerGatePending: true,
           }),
-          openPr(102, {
-            isDraft: true,
-          }),
+          openPr(102, { isDraft: true }),
           openPr(103, {
             mergeable: "CONFLICTING",
             reviewDecision: "APPROVED",
@@ -268,13 +266,7 @@ test("Incidents blast-radius filter, Health & Waste matrix cells, Sessions mount
   const baseCap = vm.snapshot.localCapacity;
   assert.ok(baseCap, "expected localCapacity fixture");
   const lowTmpVm = buildDashboardViewModel(
-    {
-      ...vm.snapshot,
-      localCapacity: {
-        ...baseCap,
-        tmpFreeBytes: 1 * 1024 ** 3,
-      },
-    },
+    { ...vm.snapshot, localCapacity: { ...baseCap, tmpFreeBytes: 1 * 1024 ** 3 } },
     { generatedAt: observedAt },
   );
   const degraded = computeSystemHealth(lowTmpVm, Date.parse(observedAt));
@@ -429,10 +421,7 @@ test("Security and functional regressions: sort prototype keys, data-menu-href e
     {
       ...vm.snapshot,
       mainRedByRepo: [],
-      bottlenecks: {
-        ...vm.snapshot.bottlenecks,
-        mainRedIncompleteRepos: ["acme/beta"],
-      },
+      bottlenecks: { ...vm.snapshot.bottlenecks, mainRedIncompleteRepos: ["acme/beta"] },
     },
     { generatedAt: observedAt },
   );
@@ -445,12 +434,7 @@ test("Security and functional regressions: sort prototype keys, data-menu-href e
   const staleVm = buildDashboardViewModel(
     {
       ...vm.snapshot,
-      collector: {
-        discoveryMode: "org",
-        cycleCount: 3,
-        completedAt: staleCompletedAt,
-        errors: [],
-      },
+      collector: { discoveryMode: "org", cycleCount: 3, completedAt: staleCompletedAt, errors: [] },
     },
     { generatedAt: observedAt },
   );
@@ -501,14 +485,7 @@ test("Draft PRs with threads or failing CI stay isolated, scoped harness IDs res
           }),
         ],
       },
-      {
-        owner: "acme",
-        repo: "beta",
-        observedAt,
-        activeWipSlots: 0,
-        maxConcurrent: 3,
-        prs: [],
-      },
+      { owner: "acme", repo: "beta", observedAt, activeWipSlots: 0, maxConcurrent: 3, prs: [] },
     ],
     { observedAt },
   );

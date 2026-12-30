@@ -103,11 +103,7 @@ test("a harness problem keeps the category of a cloud agent and of the local rep
 });
 
 test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutionResult validate schema contracts", () => {
-  const ctx = deriveTraceContext({
-    runId: "9001",
-    runAttempt: 1,
-    stage: "code-review",
-  });
+  const ctx = deriveTraceContext({ runId: "9001", runAttempt: 1, stage: "code-review" });
   assert.equal(isValidTraceparent(ctx.traceparent), true);
   assert.equal(parseTraceparent(ctx.traceparent)?.traceId, ctx.traceId);
   assert.equal(
@@ -124,11 +120,7 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
     repository: "acme/app",
     stage: "code-review",
     status: "waiting-human",
-    workItemRef: {
-      provider: "github",
-      id: "42",
-      url: "https://github.com/acme/app/issues/42",
-    },
+    workItemRef: { provider: "github", id: "42", url: "https://github.com/acme/app/issues/42" },
     changeRef: {
       provider: "github",
       id: "77",
@@ -194,11 +186,7 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
     harness: "claude-code",
     provider: "anthropic",
     model: "claude-sonnet-5-5",
-    routing: {
-      workType: "review",
-      effort: "medium",
-      enforcement: "catalog-enforced",
-    },
+    routing: { workType: "review", effort: "medium", enforcement: "catalog-enforced" },
     stopReason: "completed",
     usage: {
       inputTokens: 100,
@@ -220,11 +208,7 @@ test("parseLifecycleEvent, parseCanonicalTranscriptEvent, and parseAgentExecutio
   });
   assert.equal(validRunResult.stage, "code-review");
   assert.throws(
-    () =>
-      parseAgentExecutionResult({
-        ...validRunResult,
-        judgeProvenance: undefined,
-      }),
+    () => parseAgentExecutionResult({ ...validRunResult, judgeProvenance: undefined }),
     BoundaryParseError,
   );
 
@@ -285,14 +269,7 @@ test("PR readiness, stack frontier, and HTTP retry helpers behave deterministica
   assert.equal(isRetryableHttpStatus(404), false);
   assert.equal(parseRetryAfterMs({ "retry-after": "5" }, 1000), 5000);
   assert.equal(parseRateLimitResetMs({ "x-ratelimit-reset": "100" }, 90_000), 11_000);
-  assert.equal(
-    calculateBackoffMs(2, {
-      baseDelayMs: 500,
-      maxDelayMs: 5000,
-      jitterRatio: 0,
-    }),
-    1000,
-  );
+  assert.equal(calculateBackoffMs(2, { baseDelayMs: 500, maxDelayMs: 5000, jitterRatio: 0 }), 1000);
 
   const pendingGatePr = parseGitHubPrSnapshot({
     ...openPr,
@@ -395,10 +372,7 @@ test("optional workItemRef and rich run-result fields", () => {
     recordedAt: "2026-04-15T00:06:00Z",
   });
   assert.equal(richRunResult.status, "hold");
-  assert.deepEqual(richRunResult.routing, {
-    workType: "review",
-    enforcement: "catalog-enforced",
-  });
+  assert.deepEqual(richRunResult.routing, { workType: "review", enforcement: "catalog-enforced" });
   assert.deepEqual(richRunResult.modelsUsed, ["claude-sonnet-4-6"]);
   assert.equal(richRunResult.partition?.id, "shard-1");
   assert.equal(richRunResult.discloseLimits?.maxTurns, true);

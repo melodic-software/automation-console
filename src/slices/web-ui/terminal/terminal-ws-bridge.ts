@@ -88,11 +88,7 @@ function buildSessionEndFrame(
   latest: ReturnType<TmuxSessionStore["getSession"]>,
 ): Record<string, unknown> {
   if (latest?.state === "running") {
-    return {
-      type: "detached",
-      reason: "attached-elsewhere",
-      message: "Detached by another tab",
-    };
+    return { type: "detached", reason: "attached-elsewhere", message: "Detached by another tab" };
   }
   return {
     type: "state",

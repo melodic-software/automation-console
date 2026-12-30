@@ -149,11 +149,7 @@ const VALID_STATE = JSON.stringify({
   },
   snapshot: {
     status: { schemaVersion: 1, summary: { repoCount: 1 }, repositories: [] },
-    bottlenecks: {
-      schemaVersion: 1,
-      kpiRollup: SAMPLE_SPEND_FIELDS,
-      bottlenecks: [],
-    },
+    bottlenecks: { schemaVersion: 1, kpiRollup: SAMPLE_SPEND_FIELDS, bottlenecks: [] },
     mainRedDurationMs: 0,
     mainRedByRepo: [],
   },
@@ -165,10 +161,7 @@ const VALID_BOTTLENECKS = JSON.stringify({
   kpiRollup: {
     e2eLeadTime: { count: 1 },
     mergeQueue: { enqueuedCount: 1 },
-    autonomousMerge: {
-      totalMerges: 1,
-      laneEligibleAutonomousMergeShare: 1,
-    },
+    autonomousMerge: { totalMerges: 1, laneEligibleAutonomousMergeShare: 1 },
     perfBudget: { checksCount: 1, budgetBreaches: 0 },
     ...SAMPLE_SPEND_FIELDS,
   },
@@ -282,10 +275,7 @@ function respondRoute(
           "x-content-type-options": "nosniff",
         }
       : {};
-  return new Response(table[pathname] ?? "", {
-    status: pathname in table ? 200 : 404,
-    headers,
-  });
+  return new Response(table[pathname] ?? "", { status: pathname in table ? 200 : 404, headers });
 }
 
 type VerifyProbe = Parameters<typeof validateHealthJson>[0];
@@ -418,12 +408,7 @@ test("validateStateJson and validateBottlenecksJson enforce contracts and list p
       JSON.stringify({
         schemaVersion: 1,
         observedAt: "2026-12-09T12:00:00Z",
-        kpiRollup: {
-          e2eLeadTime: {},
-          mergeQueue: {},
-          autonomousMerge: {},
-          perfBudget: {},
-        },
+        kpiRollup: { e2eLeadTime: {}, mergeQueue: {}, autonomousMerge: {}, perfBudget: {} },
         bottlenecks: [],
       }),
     ),

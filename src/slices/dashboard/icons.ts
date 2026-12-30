@@ -59,12 +59,8 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
     activeAccent:
       '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.14" stroke="none"/>',
   }),
-  menu: Object.freeze({
-    base: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
-  }),
-  close: Object.freeze({
-    base: '<path d="M6 6 18 18M18 6 6 18"/>',
-  }),
+  menu: Object.freeze({ base: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>' }),
+  close: Object.freeze({ base: '<path d="M6 6 18 18M18 6 6 18"/>' }),
   search: Object.freeze({
     base: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.5-4.5"/>',
     activeAccent:
@@ -86,21 +82,13 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
     activeAccent:
       '<path d="M6 4.5h12a1.5 1.5 0 0 1 1.5 1.5v14.5L12 16l-7.5 4.5V6A1.5 1.5 0 0 1 6 4.5Z" fill="currentColor" fill-opacity="0.18" stroke="none"/>',
   }),
-  "arrow-right": Object.freeze({
-    base: '<path d="M5 12h14m-5.5-5.5L19 12l-5.5 5.5"/>',
-  }),
-  "arrow-up-right": Object.freeze({
-    base: '<path d="M7 17 17 7M9 7h8v8"/>',
-  }),
-  "chevron-right": Object.freeze({
-    base: '<path d="m9.5 6 6 6-6 6"/>',
-  }),
+  "arrow-right": Object.freeze({ base: '<path d="M5 12h14m-5.5-5.5L19 12l-5.5 5.5"/>' }),
+  "arrow-up-right": Object.freeze({ base: '<path d="M7 17 17 7M9 7h8v8"/>' }),
+  "chevron-right": Object.freeze({ base: '<path d="m9.5 6 6 6-6 6"/>' }),
   dots: Object.freeze({
     base: '<circle cx="5.5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
   }),
-  play: Object.freeze({
-    base: '<path d="M7 4.8 19 12 7 19.2V4.8Z"/>',
-  }),
+  play: Object.freeze({ base: '<path d="M7 4.8 19 12 7 19.2V4.8Z"/>' }),
   tag: Object.freeze({
     base: '<path d="M4 12.4V5.5A1.5 1.5 0 0 1 5.5 4h6.9l7.6 7.6a1.5 1.5 0 0 1 0 2.1l-6.3 6.3a1.5 1.5 0 0 1-2.1 0L4 12.4Z"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/>',
   }),
@@ -113,12 +101,8 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
   copy: Object.freeze({
     base: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
   }),
-  filter: Object.freeze({
-    base: '<path d="M3.5 5h17l-6.2 7.2v5.8l-4.6 1.8v-7.6L3.5 5Z"/>',
-  }),
-  refresh: Object.freeze({
-    base: '<path d="M19.5 12a7.5 7.5 0 1 1-2.1-5.2M19.5 4.2v4.2h-4.2"/>',
-  }),
+  filter: Object.freeze({ base: '<path d="M3.5 5h17l-6.2 7.2v5.8l-4.6 1.8v-7.6L3.5 5Z"/>' }),
+  refresh: Object.freeze({ base: '<path d="M19.5 12a7.5 7.5 0 1 1-2.1-5.2M19.5 4.2v4.2h-4.2"/>' }),
   sparkles: Object.freeze({
     base: '<path d="M12 3 13.8 8.2 19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/>',
   }),
@@ -128,9 +112,7 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = Object.freeze({
   lock: Object.freeze({
     base: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   }),
-  expand: Object.freeze({
-    base: '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>',
-  }),
+  expand: Object.freeze({ base: '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>' }),
 });
 
 const SPRITE_ICON_NAMES: readonly IconName[] = Object.freeze([

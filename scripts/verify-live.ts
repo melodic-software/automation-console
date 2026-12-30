@@ -516,10 +516,7 @@ async function fetchProbe(params: {
   const start = nowMs();
   const effectiveTimeoutMs = Math.max(1, Math.ceil(timeoutMs ?? Math.max(1000, maxLatencyMs * 2)));
   try {
-    const res = await fetchImpl(url, {
-      method,
-      signal: AbortSignal.timeout(effectiveTimeoutMs),
-    });
+    const res = await fetchImpl(url, { method, signal: AbortSignal.timeout(effectiveTimeoutMs) });
     const body = method === "HEAD" ? "" : await res.text();
     return {
       probe: {

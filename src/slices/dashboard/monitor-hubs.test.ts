@@ -358,10 +358,7 @@ test("PR 35 review regressions: prototype-safe query resolution, historyLimits v
         cacheEntries: 14,
         errors: [],
         historyLimits: [
-          {
-            repository: "acme/alpha",
-            message: "Artifact history capped at 100 runs (truncated)",
-          },
+          { repository: "acme/alpha", message: "Artifact history capped at 100 runs (truncated)" },
         ],
       },
     },

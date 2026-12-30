@@ -185,10 +185,7 @@ test("buildFailoverDispatchRequest constructs on-ci-budget-failover.yml inputs f
     "data-hil-failover-workflow": "on-ci-budget-failover.yml",
     "data-hil-failover-repo": "acme-org/ci-control",
   };
-  const fakeFailoverBtn = fakeButton({
-    ...sharedAttrs,
-    "data-hil-failover-action": "failover",
-  });
+  const fakeFailoverBtn = fakeButton({ ...sharedAttrs, "data-hil-failover-action": "failover" });
   const fakeRollbackBtn = fakeButton({
     ...sharedAttrs,
     "data-hil-failover-action": "rollback",

@@ -524,10 +524,7 @@ test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/col
     ws3.sendJson({ type: "input", data: 'echo "RESUME"_"READY"\r' });
     await ws3.waitForOutput("RESUME_READY");
     const fakeSecret = ["ghp", "live", "000000000009"].join("_");
-    ws3.sendJson({
-      type: "input",
-      data: `echo "NONZERO"_"ERR_TEXT ${fakeSecret}" && exit 2\r`,
-    });
+    ws3.sendJson({ type: "input", data: `echo "NONZERO"_"ERR_TEXT ${fakeSecret}" && exit 2\r` });
     await ws3.waitForOutput("NONZERO_ERR_TEXT");
     const exitedStateFrame = await ws3.waitForMessage(
       (m) => m.type === "state" && m.state === "exited",

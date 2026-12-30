@@ -336,14 +336,7 @@ export async function fetchOpenIssueSignals(
   const settingsKey = buildSettingsKey(statusField, supportsIssueFields, opts);
   const cache = getIssueCache(client);
   const cached = cache.get(repoKey);
-  const reused = await tryReuseCachedIssues({
-    client,
-    owner,
-    repo,
-    cached,
-    settingsKey,
-    gaps,
-  });
+  const reused = await tryReuseCachedIssues({ client, owner, repo, cached, settingsKey, gaps });
   if (reused) return reused;
 
   const state: PageWalkState = {

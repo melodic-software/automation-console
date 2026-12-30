@@ -24,11 +24,7 @@ export function resolveGitHubRetryPlan(
   attempt: number,
   currentNowMs: number,
   maxRetryDelayMs: number,
-): {
-  readonly delayMs: number;
-  readonly exceedsBudget: boolean;
-  readonly source: string;
-} {
+): { readonly delayMs: number; readonly exceedsBudget: boolean; readonly source: string } {
   const retryAfter = parseRetryAfterMs(headers, currentNowMs);
   if (retryAfter !== undefined) {
     return {

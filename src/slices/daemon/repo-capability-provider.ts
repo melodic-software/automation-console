@@ -103,10 +103,7 @@ export function slimBranchRules(raw: unknown): readonly SlimBranchRule[] {
     if (!type) continue;
     if (type === "required_status_checks") {
       out.push(
-        Object.freeze({
-          type,
-          requiredChecks: extractRequiredChecks(asObj(rec?.parameters)),
-        }),
+        Object.freeze({ type, requiredChecks: extractRequiredChecks(asObj(rec?.parameters)) }),
       );
     } else if (type === "merge_queue") {
       out.push(Object.freeze({ type }));

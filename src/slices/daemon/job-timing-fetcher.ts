@@ -391,8 +391,5 @@ export function createJobTimingFetcher(
     return out;
   }
 
-  return Object.freeze({
-    collectForRuns,
-    size: () => completedCache.size(),
-  });
+  return Object.freeze({ collectForRuns, size: () => completedCache.size() });
 }

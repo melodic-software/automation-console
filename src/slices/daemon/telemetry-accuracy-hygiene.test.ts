@@ -110,18 +110,8 @@ test("deduplicateLatestCheckRuns and fetchRepoSnapshot drop superseded cancelled
       started_at: "2026-12-09T10:04:00Z",
       completed_at: null,
     },
-    {
-      id: "2002",
-      name: "StringId",
-      status: "completed",
-      conclusion: "success",
-    },
-    {
-      id: "2001",
-      name: "StringId",
-      status: "completed",
-      conclusion: "cancelled",
-    },
+    { id: "2002", name: "StringId", status: "completed", conclusion: "success" },
+    { id: "2001", name: "StringId", status: "completed", conclusion: "cancelled" },
   ]);
   const tsByName = new Map(tsOnly.map((c) => [c.name, c]));
   assert.equal(tsOnly.length, 3);
@@ -163,10 +153,7 @@ test("deduplicateLatestCheckRuns and fetchRepoSnapshot drop superseded cancelled
                     },
                   ],
                 },
-                issues: {
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [],
-                },
+                issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
               },
             },
           }),
@@ -191,10 +178,7 @@ test("deduplicateLatestCheckRuns and fetchRepoSnapshot drop superseded cancelled
   assert.equal(snap.prs[0]?.checks.length, 1);
   assert.equal(snap.prs[0]?.checks[0]?.state, "SUCCESS");
 
-  const report = analyzeBottlenecks({
-    repoSnapshots: [snap],
-    observedAt: "2026-12-09T09:10:00Z",
-  });
+  const report = analyzeBottlenecks({ repoSnapshots: [snap], observedAt: "2026-12-09T09:10:00Z" });
   assert.deepEqual(
     report.bottlenecks.filter((b) => b.category === "pr-blocker"),
     [],
@@ -468,9 +452,7 @@ test("mapWorkflowRunsToEvents tracks all merge_group CI gate workflows via denyl
     artifactLaneOutcomeRunIds: new Set(),
     observedAt: "2026-12-09T10:20:00Z",
   });
-  const rollup = computeKpiRollup(cleanEvents, {
-    generatedAt: "2026-12-09T10:20:00Z",
-  });
+  const rollup = computeKpiRollup(cleanEvents, { generatedAt: "2026-12-09T10:20:00Z" });
   assert.equal(rollup.mergeQueue.enqueuedCount, 1);
   assert.equal(rollup.mergeQueue.evictedCount, 0);
   assert.equal(rollup.mergeQueue.evictionRate, 0);
@@ -502,16 +484,8 @@ test("extractExecutionDurationMs and telemetry collection measure run_started_at
     null,
   );
 
-  const ctxFast = deriveTraceContext({
-    stage: "checks",
-    runId: "8001",
-    runAttempt: 1,
-  });
-  const ctxSlow = deriveTraceContext({
-    stage: "checks",
-    runId: "8002",
-    runAttempt: 1,
-  });
+  const ctxFast = deriveTraceContext({ stage: "checks", runId: "8001", runAttempt: 1 });
+  const ctxSlow = deriveTraceContext({ stage: "checks", runId: "8002", runAttempt: 1 });
   const zeroNs = String(BigInt(Date.parse("2026-12-09T10:13:00Z")) * 1_000_000n);
   const fastZip = buildTestZip([
     {
@@ -662,9 +636,7 @@ test("extractExecutionDurationMs and telemetry collection measure run_started_at
         );
       }
       if (target.includes("/actions/workflows/")) {
-        return new Response(JSON.stringify({ workflow_runs: [] }), {
-          status: 200,
-        });
+        return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
       }
       return new Response(JSON.stringify([]), { status: 200 });
     },
@@ -702,10 +674,7 @@ test("extractExecutionDurationMs and telemetry collection measure run_started_at
     90_000,
   );
 
-  const report = analyzeBottlenecks({
-    events,
-    observedAt: "2026-12-09T10:30:00Z",
-  });
+  const report = analyzeBottlenecks({ events, observedAt: "2026-12-09T10:30:00Z" });
   assert.equal(report.kpiRollup.perfBudget.checksCount, 2);
   assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
   assert.equal(report.kpiRollup.perfBudget.maxDurationMs, 360_000);
@@ -732,10 +701,7 @@ test("createGitHubEtagClient bounds etagCache with LRU eviction and promotes 304
       seenIfNoneMatch[key] = [...(seenIfNoneMatch[key] ?? []), inm];
       const expectedEtag = `"etag-${key}"`;
       if (inm === expectedEtag) {
-        return new Response(null, {
-          status: 304,
-          headers: { etag: expectedEtag },
-        });
+        return new Response(null, { status: 304, headers: { etag: expectedEtag } });
       }
       return new Response(JSON.stringify({ key }), {
         status: 200,

@@ -64,11 +64,7 @@ test("createLocalWorktreeCollector runs on cycle 1 and interval cadence, bounds 
   });
 
   const targets = [{ owner: "acme", repo: "mega" }];
-  const r1 = collector.auditIfDue({
-    targets,
-    cycleCount: 1,
-    observedAt: "2026-12-05T12:00:00Z",
-  });
+  const r1 = collector.auditIfDue({ targets, cycleCount: 1, observedAt: "2026-12-05T12:00:00Z" });
   assert.ok(r1 !== null);
   assert.equal(r1.readOnly, true);
   assert.equal(r1.totalWorktrees, 30);
@@ -100,11 +96,7 @@ test("createLocalWorktreeCollector runs on cycle 1 and interval cadence, bounds 
   }
   assert.equal(worktreeListCalls, 1);
 
-  const r6 = collector.auditIfDue({
-    targets,
-    cycleCount: 6,
-    observedAt: "2026-12-05T12:05:00Z",
-  });
+  const r6 = collector.auditIfDue({ targets, cycleCount: 6, observedAt: "2026-12-05T12:05:00Z" });
   assert.ok(r6 !== null);
   assert.equal(worktreeListCalls, 2);
 });

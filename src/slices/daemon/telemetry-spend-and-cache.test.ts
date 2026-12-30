@@ -44,11 +44,7 @@ test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to m
         stage: "evals",
         outcome: "success",
         runId: 7701,
-        credential: {
-          role: "eval-primary",
-          kind: "oauth",
-          secret: "CLAUDE_EVAL_OAUTH_TOKEN",
-        },
+        credential: { role: "eval-primary", kind: "oauth", secret: "CLAUDE_EVAL_OAUTH_TOKEN" },
         tokenUsage: {
           inputTokens: 15_000,
           outputTokens: 4_000,
@@ -139,9 +135,7 @@ test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to m
   assert.match(artifactPagesRequested[1] ?? "", /per_page=100&page=2/u);
   assert.match(artifactPagesRequested[2] ?? "", /per_page=100&page=3/u);
 
-  const rollup = computeKpiRollup(events, {
-    generatedAt: "2026-12-10T12:00:00Z",
-  });
+  const rollup = computeKpiRollup(events, { generatedAt: "2026-12-10T12:00:00Z" });
   assert.equal(rollup.tokenUsage.totalInputTokens, 15_000);
   assert.equal(rollup.tokenUsage.totalOutputTokens, 4_000);
   assert.equal(rollup.tokenUsage.totalCacheReadTokens, 8_000);
@@ -180,12 +174,7 @@ test("artifact disk cache persists across collector restarts, prunes expired/cor
           models: ["claude-opus-4-6"],
           runId: 8801,
           costUsd: 1.5,
-          usage: {
-            input: 20_000,
-            output: 5_000,
-            cacheRead: 10_000,
-            cacheCreation: 4_000,
-          },
+          usage: { input: 20_000, output: 5_000, cacheRead: 10_000, cacheCreation: 4_000 },
           recordedAt: "2026-12-10T11:00:00Z",
         })}\n`,
       },
@@ -263,9 +252,7 @@ test("artifact disk cache persists across collector restarts, prunes expired/cor
       1,
       "restart must hydrate cached artifact from disk with zero ZIP re-downloads",
     );
-    const rollup = computeKpiRollup(eventsAfterRestart, {
-      generatedAt: "2026-12-10T12:01:00Z",
-    });
+    const rollup = computeKpiRollup(eventsAfterRestart, { generatedAt: "2026-12-10T12:01:00Z" });
     assert.equal(rollup.tokenUsage.totalCacheCreationTokens, 4_000);
     assert.equal(rollup.wasteSummary.maxTurnsCount, 1);
     assert.equal(rollup.wasteSummary.maxTurnsCostUsd, 1.5);
@@ -298,11 +285,7 @@ test("normalizeArtifactRecord preserves new OTel fields, normalizes object crede
     lane: "upstream-apply-changelog",
     stage: "maintenance",
     outcome: "failure",
-    credential: {
-      role: "maint-role",
-      kind: "api-key",
-      secret: "ANTHROPIC_MAINT_KEY",
-    },
+    credential: { role: "maint-role", kind: "api-key", secret: "ANTHROPIC_MAINT_KEY" },
     tokenUsage: {
       inputTokens: 1000,
       outputTokens: 250,
@@ -386,9 +369,7 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
     observedAt: "2026-12-10T10:00:00Z",
   });
 
-  const rollup = computeKpiRollup(events, {
-    generatedAt: "2026-12-10T10:00:00Z",
-  });
+  const rollup = computeKpiRollup(events, { generatedAt: "2026-12-10T10:00:00Z" });
   assert.equal(rollup.spendByCategory.evals.runs, 1);
   assert.equal(rollup.spendByCategory.maintenance.runs, 6);
   assert.equal(rollup.spendByLane.length, 7);
@@ -487,11 +468,7 @@ function runResult(ctx: TraceContext, overrides: Record<string, unknown>): Recor
     harness: "claude-code",
     provider: "anthropic",
     model: "claude-sonnet-4-6",
-    routing: {
-      workType: "coding",
-      capabilityTier: "balanced",
-      enforcement: "catalog-enforced",
-    },
+    routing: { workType: "coding", capabilityTier: "balanced", enforcement: "catalog-enforced" },
     stopReason: "completed",
     usage: RUN_RESULT_USAGE,
     cost: { amountUsd: 2, source: "api" },
@@ -525,10 +502,7 @@ function lifecycleEvent(
 function collectSingleArtifact(
   artifact: { readonly id: number } & Record<string, unknown>,
   zip: Uint8Array,
-  cycle: {
-    readonly observedAt: string;
-    readonly fileEvents?: readonly Record<string, unknown>[];
-  },
+  cycle: { readonly observedAt: string; readonly fileEvents?: readonly Record<string, unknown>[] },
 ) {
   const collector = createTelemetryCollector({
     cacheFilePath: null,
@@ -562,11 +536,7 @@ function collectSingleArtifact(
 }
 
 test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/failure totals, counts hyphenated max-turns, and strips secret-like credentials", async () => {
-  const ctx = deriveTraceContext({
-    runId: "9501",
-    runAttempt: 1,
-    stage: "work",
-  });
+  const ctx = deriveTraceContext({ runId: "9501", runAttempt: 1, stage: "work" });
   const lifecycleEvents = [
     lifecycleEvent(ctx, "9501", {
       eventId: "lc-1",
@@ -588,17 +558,13 @@ test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/fai
     }),
   ];
 
-  const lcRollup = computeKpiRollup(lifecycleEvents, {
-    generatedAt: "2026-12-16T01:02:00Z",
-  });
+  const lcRollup = computeKpiRollup(lifecycleEvents, { generatedAt: "2026-12-16T01:02:00Z" });
   assert.equal(lcRollup.workflowSkipRepeat.totalRuns, 1);
   assert.equal(lcRollup.workflowSkipRepeat.repeatRuns, 0);
   assert.equal(lcRollup.wasteSummary.failedRunCostUsd, 0);
   assert.equal(lcRollup.spendByLane[0]?.failedRuns, 0);
 
-  const traces = queryTraces(lifecycleEvents, {
-    observedAt: "2026-12-16T01:02:00Z",
-  });
+  const traces = queryTraces(lifecycleEvents, { observedAt: "2026-12-16T01:02:00Z" });
   assert.equal(traces.traces.length, 1);
   assert.equal(traces.traces[0]?.spans.length, 1);
   assert.equal(traces.traces[0]?.spans[0]?.status, "success");
@@ -674,12 +640,7 @@ test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/fai
     runResult(ctx, {
       runId: "9501",
       runAttempt: 1,
-      usage: {
-        ...RUN_RESULT_USAGE,
-        inputTokens: 1200,
-        outputTokens: 300,
-        cacheReadTokens: 100,
-      },
+      usage: { ...RUN_RESULT_USAGE, inputTokens: 1200, outputTokens: 300, cacheReadTokens: 100 },
       cost: { amountUsd: 0.85, source: "api" },
       durationMs: 4200,
       turnsUsed: 3,
@@ -707,20 +668,14 @@ test("computeKpiRollup excludes nonterminal lifecycle events from run/repeat/fai
       buildTestZip(files),
       { observedAt: "2026-12-16T02:01:00Z" },
     );
-    const outcomeRollup = computeKpiRollup(out, {
-      generatedAt: "2026-12-16T02:01:00Z",
-    });
+    const outcomeRollup = computeKpiRollup(out, { generatedAt: "2026-12-16T02:01:00Z" });
     assert.equal(outcomeRollup.tokenUsage.totalInputTokens, 1200, label);
     assert.equal(outcomeRollup.tokenUsage.totalCostUsd, 0.85, label);
   }
 });
 
 test("dedupeAndMergeOutcomeRecords merges numeric and string runId representations across console outcomes and run-results", async () => {
-  const ctx = deriveTraceContext({
-    stage: "work",
-    runId: "123",
-    runAttempt: 1,
-  });
+  const ctx = deriveTraceContext({ stage: "work", runId: "123", runAttempt: 1 });
   const consoleOutcome = buildConsoleOutcomeEvent({
     lane: "work-implementation",
     stage: "work",
@@ -751,10 +706,7 @@ test("dedupeAndMergeOutcomeRecords merges numeric and string runId representatio
   };
 
   const artZip = buildTestZip([
-    {
-      name: "a-console-outcome.jsonl",
-      content: `${JSON.stringify(consoleOutcome)}\n`,
-    },
+    { name: "a-console-outcome.jsonl", content: `${JSON.stringify(consoleOutcome)}\n` },
     {
       name: "b-run-result.json",
       content: JSON.stringify(
@@ -779,9 +731,7 @@ test("dedupeAndMergeOutcomeRecords merges numeric and string runId representatio
     artZip,
     { observedAt: "2026-12-16T03:01:00Z" },
   );
-  const rollup = computeKpiRollup(out, {
-    generatedAt: "2026-12-16T03:01:00Z",
-  });
+  const rollup = computeKpiRollup(out, { generatedAt: "2026-12-16T03:01:00Z" });
   assert.equal(rollup.workflowSkipRepeat.totalRuns, 1);
   assert.equal(rollup.workflowSkipRepeat.repeatRuns, 0);
   assert.equal(rollup.tokenUsage.totalInputTokens, 500);
@@ -789,11 +739,7 @@ test("dedupeAndMergeOutcomeRecords merges numeric and string runId representatio
 });
 
 test("collectCycle normalizes canonical file telemetry before deduplicating with artifact outcomes", async () => {
-  const ctx = deriveTraceContext({
-    stage: "work",
-    runId: "456",
-    runAttempt: 1,
-  });
+  const ctx = deriveTraceContext({ stage: "work", runId: "456", runAttempt: 1 });
   const canonicalRunResult = runResult(ctx, {
     repository: "acme/service",
     runId: "456",
@@ -807,10 +753,7 @@ test("collectCycle normalizes canonical file telemetry before deduplicating with
     dispatchMetadata: { capability: "work-implementation" },
   });
   const artZip = buildTestZip([
-    {
-      name: "run-result.json",
-      content: JSON.stringify(canonicalRunResult),
-    },
+    { name: "run-result.json", content: JSON.stringify(canonicalRunResult) },
   ]);
 
   const out = await collectSingleArtifact(
@@ -823,9 +766,7 @@ test("collectCycle normalizes canonical file telemetry before deduplicating with
     artZip,
     { fileEvents: [canonicalRunResult, canonicalLifecycle], observedAt: "2026-12-16T04:01:00Z" },
   );
-  const rollup = computeKpiRollup(out, {
-    generatedAt: "2026-12-16T04:01:00Z",
-  });
+  const rollup = computeKpiRollup(out, { generatedAt: "2026-12-16T04:01:00Z" });
   assert.equal(rollup.workflowSkipRepeat.totalRuns, 1);
   assert.equal(rollup.workflowSkipRepeat.repeatRuns, 0);
   assert.equal(rollup.tokenUsage.totalInputTokens, 500);

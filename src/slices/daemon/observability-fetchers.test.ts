@@ -76,10 +76,7 @@ test("createEnterpriseBillingFetcher polls at most once per hour with ETag cachi
     ["acme-org/public-docs", "public"],
   ]);
 
-  const first = await fetcher.collect({
-    observedAt: "2026-12-16T00:00:00Z",
-    repoVisibilityByKey,
-  });
+  const first = await fetcher.collect({ observedAt: "2026-12-16T00:00:00Z", repoVisibilityByKey });
   assert.ok(first);
   assert.equal(requests.length, 1);
   assert.match(
@@ -316,10 +313,7 @@ test("createEnterpriseBillingFetcher retries failures early and drops another mo
   });
   assert.ok(fetcher);
   const collect = () =>
-    fetcher.collect({
-      observedAt: new Date(now).toISOString(),
-      repoVisibilityByKey: new Map(),
-    });
+    fetcher.collect({ observedAt: new Date(now).toISOString(), repoVisibilityByKey: new Map() });
 
   assert.equal(await collect(), null);
   now += 60_000;

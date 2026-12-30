@@ -218,11 +218,7 @@ test("webBaseUrl threads cleanly into dashboard work links, snapshot-runs, snaps
         },
       ],
     },
-    collector: {
-      discoveryMode: "enterprise" as const,
-      webBaseUrl,
-      errors: [],
-    },
+    collector: { discoveryMode: "enterprise" as const, webBaseUrl, errors: [] },
     recentRuns: [
       {
         runId: "9001",

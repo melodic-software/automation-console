@@ -118,9 +118,7 @@ test("SSE hub emits required headers, heartbeats, scrubbed live events, and tail
   const srv = await startHubServer(hub);
   const abortCtrl = new AbortController();
   try {
-    const res = await fetch(`${srv.url}/api/events`, {
-      signal: abortCtrl.signal,
-    });
+    const res = await fetch(`${srv.url}/api/events`, { signal: abortCtrl.signal });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-type"), "text/event-stream; charset=utf-8");
     assert.equal(res.headers.get("cache-control"), "no-store");
@@ -237,9 +235,7 @@ test("SSE hub enforces Last-Event-ID replay from bounded 200-event ring buffer a
 
     const replacementCtrl = new AbortController();
     controllers.push(replacementCtrl);
-    const okAgain = await fetch(`${srv.url}/api/events`, {
-      signal: replacementCtrl.signal,
-    });
+    const okAgain = await fetch(`${srv.url}/api/events`, { signal: replacementCtrl.signal });
     assert.equal(okAgain.status, 200);
   } finally {
     for (const ac of controllers) ac.abort();
@@ -497,9 +493,7 @@ test("SSE hub disconnects slow subscribers exceeding pending write budget on bro
   };
 
   const makeMockReq = (headers: Record<string, string> = {}) => {
-    const req = new EventEmitter() as IncomingMessage & {
-      setTimeout: () => unknown;
-    };
+    const req = new EventEmitter() as IncomingMessage & { setTimeout: () => unknown };
     req.headers = headers;
     req.setTimeout = () => req;
     return req;
@@ -569,9 +563,7 @@ test("SSE tailer bounds oversized incomplete lines and recovers on next newline 
 
 test("HEAD and GET /api/events send the same response headers", async () => {
   const observedAt = "2026-12-20T12:00:00Z";
-  const server = await startDashboardServer({
-    getSnapshot: () => emptySnapshot(observedAt),
-  });
+  const server = await startDashboardServer({ getSnapshot: () => emptySnapshot(observedAt) });
   const abortCtrl = new AbortController();
   const readHeaders = async (method: string) => {
     const res = await fetch(`${server.url}/api/events`, { method, signal: abortCtrl.signal });

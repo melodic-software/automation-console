@@ -47,9 +47,7 @@ const PAUSED: CollectionStatus = {
 };
 
 test("POST /settings is refused with 405 when no collection control is wired", async () => {
-  const server = await startDashboardServer({
-    getSnapshot: () => snapshot(undefined),
-  });
+  const server = await startDashboardServer({ getSnapshot: () => snapshot(undefined) });
   try {
     const res = await fetch(`${server.url}/settings`, {
       method: "POST",
@@ -99,11 +97,7 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
     assert.equal(missingCsrf.status, 403);
 
     const badHeaderCsrf = await post(
-      {
-        origin: server.url,
-        "sec-fetch-site": "same-origin",
-        "x-console-token": "wrong-token",
-      },
+      { origin: server.url, "sec-fetch-site": "same-origin", "x-console-token": "wrong-token" },
       "enabled=off",
     );
     assert.equal(badHeaderCsrf.status, 403);
@@ -112,11 +106,7 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
     assert.equal(badFormCsrf.status, 403);
 
     const okViaHeader = await post(
-      {
-        origin: server.url,
-        "sec-fetch-site": "same-origin",
-        "x-console-token": token,
-      },
+      { origin: server.url, "sec-fetch-site": "same-origin", "x-console-token": token },
       "enabled=off&return=%2F%3Frepo%3Dacme%252Fapp",
     );
     assert.equal(okViaHeader.status, 303);
@@ -149,10 +139,7 @@ test("POST /settings applies same-origin form posts with valid CSRF and refuses 
     assert.equal(crossSite.status, 403);
     const json = await fetch(`${server.url}/settings`, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-console-token": token,
-      },
+      headers: { "content-type": "application/json", "x-console-token": token },
       body: JSON.stringify({ enabled: "off" }),
     });
     assert.equal(json.status, 415);
@@ -188,10 +175,7 @@ test("a paused monitor shows a calm paused banner in HTML, /api/state, and /heal
     assert.match(reportHtml, /<meta http-equiv="refresh" content="300">/u);
 
     const state = (await (await fetch(`${server.url}/api/state`)).json()) as {
-      readonly collection: {
-        readonly state: string;
-        readonly enabled: boolean;
-      };
+      readonly collection: { readonly state: string; readonly enabled: boolean };
     };
     assert.equal(state.collection.state, "paused");
     assert.equal(state.collection.enabled, false);
@@ -253,10 +237,7 @@ test("POST /settings returns HTTP 500 for unexpected non-RangeError failures eve
   try {
     const res = await postSettings(
       server,
-      {
-        accept: "text/html",
-        origin: server.url,
-      },
+      { accept: "text/html", origin: server.url },
       `enabled=on&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
     );
     assert.equal(res.status, 500);
@@ -285,11 +266,7 @@ test("POST /settings returns HTTP 200 JSON when Accept is application/json while
   try {
     const jsonRes = await postSettings(
       server,
-      {
-        accept: "application/json",
-        origin: server.url,
-        "x-console-token": server.csrfToken,
-      },
+      { accept: "application/json", origin: server.url, "x-console-token": server.csrfToken },
       "enabled=on&return=%2F%3Fview%3Dpulls",
     );
     assert.equal(jsonRes.status, 200);
@@ -306,10 +283,7 @@ test("POST /settings returns HTTP 200 JSON when Accept is application/json while
 
     const htmlRes = await postSettings(
       server,
-      {
-        accept: "text/html,application/json",
-        origin: server.url,
-      },
+      { accept: "text/html,application/json", origin: server.url },
       `enabled=off&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
     );
     assert.equal(htmlRes.status, 303);
@@ -334,11 +308,7 @@ test("POST /settings action=refresh triggers manual refresh callback without mut
   try {
     const jsonRes = await postSettings(
       server,
-      {
-        accept: "application/json",
-        origin: server.url,
-        "x-console-token": server.csrfToken,
-      },
+      { accept: "application/json", origin: server.url, "x-console-token": server.csrfToken },
       "action=refresh&return=%2F",
     );
     assert.equal(jsonRes.status, 200);
@@ -350,10 +320,7 @@ test("POST /settings action=refresh triggers manual refresh callback without mut
 
     const htmlRes = await postSettings(
       server,
-      {
-        accept: "text/html",
-        origin: server.url,
-      },
+      { accept: "text/html", origin: server.url },
       `action=refresh&return=%2F&_csrf=${encodeURIComponent(server.csrfToken)}`,
     );
     assert.equal(htmlRes.status, 303);
@@ -391,10 +358,7 @@ test("server-truthful hilEnabled decouples read-only live console from HIL mode 
     ],
     { observedAt: OBSERVED_AT },
   );
-  const baseSnap: DashboardSnapshot = {
-    ...emptySnapshot(OBSERVED_AT),
-    status,
-  };
+  const baseSnap: DashboardSnapshot = { ...emptySnapshot(OBSERVED_AT), status };
 
   const roServer = await startDashboardServer({ getSnapshot: () => baseSnap });
   t.after(() => roServer.close());

@@ -97,11 +97,7 @@ test("RepoMetadataProvider discovers /actions/workflows + /labels and drives zer
               name: "Issue Triage",
               state: "active",
             },
-            {
-              path: ".github/workflows/pr-require-checks.yml",
-              name: "PR Checks",
-              state: "active",
-            },
+            { path: ".github/workflows/pr-require-checks.yml", name: "PR Checks", state: "active" },
           ],
         });
       }

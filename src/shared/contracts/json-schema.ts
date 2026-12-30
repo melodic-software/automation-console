@@ -44,10 +44,7 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
 const PATTERN_WORDS: Readonly<Record<string, string>> = {
   "\\S": "text with at least one character that is not a space",
 };
-const REWRITE = {
-  fix: "write it in that form",
-  notAFix: "deleting it, or loosening the schema",
-};
+const REWRITE = { fix: "write it in that form", notAFix: "deleting it, or loosening the schema" };
 
 function hasType(value: unknown, type: string): boolean {
   if (type === "null") return value === null;

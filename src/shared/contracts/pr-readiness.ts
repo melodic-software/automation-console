@@ -99,11 +99,8 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
   }
 
   const cleanChecks = pr.checks.filter(
-    (
-      c,
-    ): c is CheckRunIR & {
-      readonly state: "SUCCESS" | "SKIPPED" | "NEUTRAL";
-    } => CLEAN_STATES.has(c.state),
+    (c): c is CheckRunIR & { readonly state: "SUCCESS" | "SKIPPED" | "NEUTRAL" } =>
+      CLEAN_STATES.has(c.state),
   );
   if (cleanChecks.length !== pr.checks.length) {
     return blockedVerdict(pr, "ci", ["unproven check state"]);
@@ -136,8 +133,5 @@ export function evaluatePrReadiness(pr: PrSnapshotIR): PrVerdict {
 export function evaluateStackFrontier(stack: readonly PrSnapshotIR[]): StackFrontierVerdict {
   const verdicts = stack.map(evaluatePrReadiness);
   const frontierPr = verdicts.find((verdict) => verdict.status !== "READY")?.number ?? null;
-  return Object.freeze({
-    frontierPr,
-    verdicts: Object.freeze(verdicts),
-  });
+  return Object.freeze({ frontierPr, verdicts: Object.freeze(verdicts) });
 }

@@ -65,11 +65,7 @@ test("watch-pr pure reducer isolates owner gate, flags hadPreviousPassingCi regr
         number: 11,
         checks: [
           { name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" },
-          {
-            name: "Code Review Gate",
-            status: "COMPLETED",
-            conclusion: "SUCCESS",
-          },
+          { name: "Code Review Gate", status: "COMPLETED", conclusion: "SUCCESS" },
         ],
         priorCommitRollups: ["SUCCESS"],
       }),

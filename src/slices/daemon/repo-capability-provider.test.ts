@@ -32,11 +32,7 @@ test("createRepoCapabilityProvider probes /rules/branches/{branch}, extracts mer
   };
 
   const client = createGitHubEtagClient({ fetchImpl, token: "tok", nowMs: () => now });
-  const provider = createRepoCapabilityProvider({
-    client,
-    ttlMs: 300_000,
-    nowMs: () => now,
-  });
+  const provider = createRepoCapabilityProvider({ client, ttlMs: 300_000, nowMs: () => now });
 
   const first = await provider.loadCapabilities({
     owner: "acme",
@@ -166,9 +162,7 @@ test("fetchOpenIssueSignals skips org-only issueFieldValues on User repos withou
 
   const client = createGitHubEtagClient({ fetchImpl, token: "tok" });
   const gaps: CoverageGap[] = [];
-  const signals = await fetchOpenIssueSignals(client, "alice", "tool", gaps, {
-    ownerType: "User",
-  });
+  const signals = await fetchOpenIssueSignals(client, "alice", "tool", gaps, { ownerType: "User" });
 
   assert.equal(signals.openReadyIssues, 0);
   assert.equal(signals.unattendedMergeDemotions.length, 0);

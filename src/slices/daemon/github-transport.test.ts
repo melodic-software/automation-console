@@ -26,10 +26,7 @@ test("resolveGitHubHostConfig derives github.com, GHEC data residency, and GHES 
   assert.equal(ghecDr.apiBaseUrl, "https://api.acme.ghe.com");
   assert.equal(ghecDr.webBaseUrl, "https://acme.ghe.com");
 
-  const ghes = resolveGitHubHostConfig({
-    host: "git.internal.example",
-    apiVersion: "2026-03-10",
-  });
+  const ghes = resolveGitHubHostConfig({ host: "git.internal.example", apiVersion: "2026-03-10" });
   assert.equal(ghes.host, "git.internal.example");
   assert.equal(ghes.apiBaseUrl, "https://git.internal.example/api/v3");
   assert.equal(ghes.webBaseUrl, "https://git.internal.example");
@@ -48,9 +45,7 @@ test("GHES postGraphql routes to /api/graphql on both transport and ETag client"
 
   const transport = createGitHubInstanceTransport({
     host: "git.internal.example",
-    credentials: createCredentialRouter({
-      defaultToken: { token: "tok", source: "explicit" },
-    }),
+    credentials: createCredentialRouter({ defaultToken: { token: "tok", source: "explicit" } }),
     fetchImpl,
   });
   await transport.postGraphql("query { viewer { login } }", {});
@@ -76,14 +71,8 @@ test("createGitHubEtagClient reports hasToken=true when credentialRouter is conf
     seenAuth.push(hdrs.authorization);
     return Response.json({ ok: true });
   };
-  const router = createCredentialRouter({
-    tokensByOwner: { acme: "owner-scoped-token" },
-  });
-  const client = createGitHubEtagClient({
-    token: null,
-    credentialRouter: router,
-    fetchImpl,
-  });
+  const router = createCredentialRouter({ tokensByOwner: { acme: "owner-scoped-token" } });
+  const client = createGitHubEtagClient({ token: null, credentialRouter: router, fetchImpl });
 
   assert.equal(client.hasToken, true);
   await client.getJson("/repos/acme/app");

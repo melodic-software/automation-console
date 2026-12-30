@@ -84,11 +84,7 @@ function upsertHarnessCluster(
 function formatClusterRepoMeta(
   vm: Model,
   repo: string,
-): {
-  readonly repository: string;
-  readonly shortRepo: string;
-  readonly url: string | null;
-} {
+): { readonly repository: string; readonly shortRepo: string; readonly url: string | null } {
   if (repo === "unknown") return { repository: "", shortRepo: "Fleet", url: null };
   if (repo === "local-sidecar") return { repository: "", shortRepo: "Local sidecar", url: null };
   return {
