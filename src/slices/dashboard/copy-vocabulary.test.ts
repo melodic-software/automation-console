@@ -12,6 +12,7 @@ import {
   signalLabelDescription,
   spendCategoryTone,
   statusBadgeLabel,
+  stripGraphqlNodeIds,
   workflowDescription,
 } from "./copy-vocabulary.ts";
 import { formatCompactCount, formatDurationMs } from "./formatters.ts";
@@ -28,6 +29,17 @@ test("renderTimeTag formats ISO timestamps, handles empty/whitespace fallbacks, 
   const escaped = renderTimeTag('2026-12-20T00:00:00Z" onclick="alert(1)');
   assert.ok(escaped.includes("&quot;"));
   assert.ok(!escaped.includes('" onclick="'));
+});
+
+test("stripGraphqlNodeIds drops review thread ids with the space before them, in linear time", () => {
+  assert.equal(
+    stripGraphqlNodeIds("Open threads:  PRRT_a-1 \n PRRT_b2,  then  merge "),
+    "Open threads:, then merge",
+  );
+  const spaced = `a${" ".repeat(65_536)}b`;
+  const started = performance.now();
+  assert.equal(stripGraphqlNodeIds(spaced), "a b");
+  assert.ok(performance.now() - started < 250, "a long run of spaces must be read in linear time");
 });
 
 test("counts, page ranges, and labels without a vocabulary entry fall back to readable text", () => {

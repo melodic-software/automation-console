@@ -1,4 +1,4 @@
-import { isPlainObject, tryParseJson } from "../../shared/guards.ts";
+import { isPlainObject, trimTrailingSlashes, tryParseJson } from "../../shared/guards.ts";
 
 /** Normalized push event received from an external stream or loopback trigger. */
 export interface IncomingDaemonEvent {
@@ -34,7 +34,7 @@ const MAX_COALESCED_REPOS = 16;
 
 function normalizeRepoSlug(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim().replace(/^\/+|\/+$/gu, "");
+  const trimmed = trimTrailingSlashes(raw.trim().replace(/^\/+/u, ""));
   if (!SAFE_REPO_SLUG_RE.test(trimmed)) return undefined;
   const [owner, repo] = trimmed.split("/");
   if (!owner || !repo || owner === "." || owner === ".." || repo === "." || repo === "..") {
