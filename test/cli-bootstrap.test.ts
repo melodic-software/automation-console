@@ -20,7 +20,7 @@ function standaloneConsole(t: TestContext) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "automation-console-zero-install-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const checkout = path.join(dir, "console");
-  for (const file of ["package.json", "shared-files.json", "bin", "src", "schemas"]) {
+  for (const file of ["package.json", "shared-files.json", "bin", "src"]) {
     cpSync(path.join(ROOT, file), path.join(checkout, file), { recursive: true });
   }
   const bin = path.join(checkout, pkg.bin["automation-console"]);
