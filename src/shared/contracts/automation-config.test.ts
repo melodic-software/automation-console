@@ -46,7 +46,10 @@ test("loadAutomationConfig resolves this repository's automation.json", () => {
 test("loadAutomationConfig names every broken schema rule and leaves its input unchanged", () => {
   assert.throws(
     () =>
-      loadAutomationConfig({ checks: { ratchets: { maxParams: 0, futureRatchet: 1 } }, new: 1 }),
+      loadAutomationConfig({
+        checks: { ratchets: { maxInlineRunLines: 0, futureRatchet: 1 } },
+        new: 1,
+      }),
     (error) => {
       assert.ok(error instanceof ConfigValidationError);
       assert.deepEqual(
@@ -54,7 +57,7 @@ test("loadAutomationConfig names every broken schema rule and leaves its input u
         [
           ["new", "unknown-key"],
           ["schemaVersion", "broken-rule"],
-          ["checks.ratchets.maxParams", "broken-rule"],
+          ["checks.ratchets.maxInlineRunLines", "broken-rule"],
         ],
       );
       return true;
@@ -198,11 +201,11 @@ test("loadAutomationConfig never repeats a value from a place that may hold a se
 });
 
 test("loadAutomationConfig words the ratchet rules that the shared loader does not judge", () => {
-  const ratchets = { maxParams: 0, maxWorkflowInputsByFile: { "a.yml": 3 } };
+  const ratchets = { maxInlineRunLines: 0, maxWorkflowInputsByFile: { "a.yml": 3 } };
   assert.deepEqual(
     readRejections(() => loadAutomationConfig({ schemaVersion: 1, checks: { ratchets } })),
     [
-      "checks.ratchets.maxParams: Expected a number of 1 or more, found 0. Fix: write it in that form. Not a fix: deleting it, or loosening the schema",
+      "checks.ratchets.maxInlineRunLines: Expected a number of 1 or more, found 0. Fix: write it in that form. Not a fix: deleting it, or loosening the schema",
       'checks.ratchets.maxWorkflowInputsByFile.a.yml: Expected the path of a workflow file, such as .github/workflows/release.yml, found "a.yml". Fix: write it in that form. Not a fix: deleting it, or loosening the schema',
     ],
   );
