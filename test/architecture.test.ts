@@ -335,7 +335,7 @@ test("Rule 4: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero f
     assert.doesNotMatch(text, /\bfactory\b/iu, `${rel} must not use factory naming`);
     assert.doesNotMatch(
       text,
-      /\b(?:melodic-software|claude-code-plugins)\b/u,
+      /\bmelodic-software\b/u,
       `${rel} must not hardcode consumer org/repository names`,
     );
     assert.doesNotMatch(

@@ -156,7 +156,7 @@ test("collection view summarizes repeated coverage gaps in table cells while kee
         },
         repositories: [
           {
-            repository: "melodic-software/claude-code-plugins",
+            repository: "example-org/example-repository",
             observedAt,
             prCount: 51,
             readyCount: 0,
