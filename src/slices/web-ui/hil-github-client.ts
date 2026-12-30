@@ -1,4 +1,5 @@
 import { tryParseJson } from "../../shared/guards.ts";
+import { scrubSecretText } from "../../shared/secret-text.ts";
 import { parseVerifiedRepoMeta, type ResolvedRepoMeta } from "./ad-hoc-context-resolve.ts";
 import {
   assertIssueFieldUpdated,
@@ -164,17 +165,75 @@ export function createTransportHilMutationClient(
   return Object.freeze(client);
 }
 
+interface GhBounds {
+  readonly timeoutMs: number;
+  readonly nonIdempotent?: boolean | undefined;
+}
+
+function formatBoundedGhError(op: string, err: unknown, bounds: GhBounds): Error {
+  const e = err as { code?: unknown; killed?: unknown; signal?: unknown; stderr?: unknown };
+  const timedOut =
+    (typeof e?.killed === "boolean" && e.killed) ||
+    e?.code === "ETIMEDOUT" ||
+    e?.signal === "SIGTERM";
+  if (timedOut) {
+    return new Error(
+      bounds.nonIdempotent
+        ? `${op} timed out; the write may have completed on GitHub—verify before retrying`
+        : `${op} timed out after ${Math.round(bounds.timeoutMs / 1000)}s`,
+    );
+  }
+  if (e?.code === "ENOENT") {
+    return new Error(
+      "gh was not found. Fix: install the GitHub CLI and start the console with its folder in PATH. Not a fix: sending the same request again",
+    );
+  }
+  const code = typeof e?.code === "number" || typeof e?.code === "string" ? String(e.code) : "1";
+  const detail =
+    typeof e?.stderr === "string" ? scrubSecretText(e.stderr).trim().slice(0, 240) : "";
+  return new Error(
+    detail ? `${op} failed (code ${code}): ${detail}` : `${op} failed (code ${code})`,
+  );
+}
+
+export async function runBoundedGh(
+  execImpl: HilExecFileImpl,
+  args: readonly string[],
+  op: string,
+  bounds: GhBounds,
+): ReturnType<HilExecFileImpl> {
+  try {
+    return await execImpl("gh", args, { shell: false, timeout: bounds.timeoutMs });
+  } catch (err) {
+    throw formatBoundedGhError(op, err, bounds);
+  }
+}
+
 export function createGhHilMutationClient(
   execImpl: HilExecFileImpl,
   timeoutMs: number,
 ): HilMutationClient {
-  const runGh = (args: readonly string[]): Promise<HilExecFileResult | undefined> =>
-    execImpl("gh", args, { shell: false, timeout: timeoutMs });
+  const runGh = (op: string, args: readonly string[]): ReturnType<HilExecFileImpl> =>
+    runBoundedGh(execImpl, args, op, { timeoutMs });
+  const runRest = (
+    method: "POST" | "DELETE",
+    route: string,
+    fields: readonly string[] = [],
+    nonIdempotent = false,
+  ): ReturnType<HilExecFileImpl> =>
+    runBoundedGh(
+      execImpl,
+      ["api", "--method", method, route, ...fields],
+      `gh api ${method} ${route}`,
+      { timeoutMs, nonIdempotent },
+    );
   const runGraphql = async (
+    purpose: string,
     query: string,
     fields: readonly string[],
   ): Promise<Record<string, unknown>> => {
-    const result = await runGh(["api", "graphql", "-f", `query=${query}`, ...fields]);
+    const args = ["api", "graphql", "-f", `query=${query}`, ...fields];
+    const result = await runGh(`gh api graphql (${purpose})`, args);
     return parseGraphqlData(result?.stdout ?? "{}");
   };
   const client: HilMutationClient = {
@@ -185,17 +244,8 @@ export function createGhHilMutationClient(
         "-f",
         `inputs[${key}]=${value}`,
       ]);
-      const result = await runGh([
-        "api",
-        "--method",
-        "POST",
-        route,
-        "-f",
-        `ref=${ref}`,
-        "-F",
-        "return_run_details=true",
-        ...inputArgs,
-      ]);
+      const fields = ["-f", `ref=${ref}`, "-F", "return_run_details=true", ...inputArgs];
+      const result = await runRest("POST", route, fields, true);
       const stdout = (result?.stdout ?? "").trim();
       if (!stdout) return {};
       const parsed = tryParseJson(stdout);
@@ -204,12 +254,21 @@ export function createGhHilMutationClient(
 
     async updateLabel({ repository, targetKind, targetNumber, action, label }): Promise<void> {
       const command = targetKind === "issue" ? "issue" : "pr";
-      await runGh([command, "edit", `${targetNumber}`, "--repo", repository, `--${action}`, label]);
+      await runGh(`gh ${command} edit ${repository}#${targetNumber}`, [
+        command,
+        "edit",
+        `${targetNumber}`,
+        "--repo",
+        repository,
+        `--${action}`,
+        label,
+      ]);
     },
 
     async setIssueField({ repository, targetNumber, field, value }): Promise<void> {
       const [owner, repo] = splitRepository(repository);
-      const lookup = await runGraphql(FIELD_LOOKUP_QUERY, [
+      const issue = `${repository}#${targetNumber}`;
+      const lookup = await runGraphql(`read fields of ${issue}`, FIELD_LOOKUP_QUERY, [
         "-f",
         `owner=${owner}`,
         "-f",
@@ -218,7 +277,7 @@ export function createGhHilMutationClient(
         `number=${targetNumber}`,
       ]);
       const target = resolveIssueFieldTarget(lookup?.repository, field, value);
-      const updated = await runGraphql(SET_FIELD_MUTATION, [
+      const updated = await runGraphql(`set field of ${issue}`, SET_FIELD_MUTATION, [
         "-f",
         `issueId=${target.issueId}`,
         "-f",
@@ -231,10 +290,8 @@ export function createGhHilMutationClient(
 
     async resolveRepositoryMeta(repository): Promise<ResolvedRepoMeta> {
       const [owner, repo] = splitRepository(repository);
-      const result = await runGh([
-        "api",
-        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
-      ]);
+      const route = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+      const result = await runGh(`gh api GET ${route}`, ["api", route]);
       const parsed = tryParseJson(result?.stdout ?? "{}");
       if (!parsed.ok) throw new Error(`Invalid JSON returned while resolving "${repository}"`);
       return parseVerifiedRepoMeta(repository, parsed.value);
@@ -242,32 +299,26 @@ export function createGhHilMutationClient(
 
     async cancelRun({ repository, runId }): Promise<void> {
       const [owner, repo] = splitRepository(repository);
-      await runGh([
-        "api",
-        "--method",
+      await runRest(
         "POST",
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${runId}/cancel`,
-      ]);
+      );
     },
 
     async deleteRun({ repository, runId }): Promise<void> {
       const [owner, repo] = splitRepository(repository);
-      await runGh([
-        "api",
-        "--method",
+      await runRest(
         "DELETE",
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${runId}`,
-      ]);
+      );
     },
 
     async deleteArtifact({ repository, artifactId }): Promise<void> {
       const [owner, repo] = splitRepository(repository);
-      await runGh([
-        "api",
-        "--method",
+      await runRest(
         "DELETE",
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts/${artifactId}`,
-      ]);
+      );
     },
   };
   return Object.freeze(client);

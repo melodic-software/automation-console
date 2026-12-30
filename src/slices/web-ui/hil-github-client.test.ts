@@ -4,7 +4,10 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 
 import { createCredentialRouter, createGitHubInstanceTransport } from "../daemon/index.ts";
-import { createTransportHilMutationClient } from "./hil-github-client.ts";
+import {
+  createGhHilMutationClient,
+  createTransportHilMutationClient,
+} from "./hil-github-client.ts";
 import {
   type HilHandlerContext,
   handleHilDispatchPost,
@@ -45,7 +48,7 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
     }
     if (url.endsWith("/graphql")) {
       const gqlBody = body as { query?: string };
-      if (gqlBody.query?.includes("issueFields")) {
+      if (gqlBody.query?.includes("issueFields(first")) {
         return new Response(
           JSON.stringify({
             data: {
@@ -180,4 +183,63 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
   assert.equal(calls[2]?.method, "DELETE");
   assert.equal(calls[3]?.url, "https://api.acme.ghe.com/graphql");
   assert.equal(calls[4]?.url, "https://api.acme.ghe.com/graphql");
+});
+
+const DISPATCH = {
+  repository: "acme/app",
+  workflow: "explore.yml",
+  ref: "main",
+  inputs: { note: "zq81-input-value" },
+};
+const DISPATCH_OP = "gh api POST /repos/acme/app/actions/workflows/explore.yml/dispatches";
+
+function failingGh(failure: Readonly<Record<string, unknown>>) {
+  return createGhHilMutationClient(async (file, args) => {
+    throw Object.assign(new Error(`Command failed: ${[file, ...args].join(" ")}`), failure);
+  }, 15_000);
+}
+
+test("a failed gh command names the operation and its target, and no input value", async () => {
+  const gh = failingGh({ code: 1, stderr: "gh: Not Found (HTTP 404)\n" });
+  const repository = "acme/app";
+  const label = { repository, targetNumber: 9, action: "add-label", label: "zq81-label" } as const;
+  const field = { repository, targetNumber: 9, field: "zq81-field", value: "zq81-value" };
+  const operations: [string, () => Promise<unknown> | undefined][] = [
+    [DISPATCH_OP, () => gh.dispatchWorkflow(DISPATCH)],
+    ["gh issue edit acme/app#9", () => gh.updateLabel({ ...label, targetKind: "issue" })],
+    ["gh pr edit acme/app#9", () => gh.updateLabel({ ...label, targetKind: "pull_request" })],
+    ["gh api graphql (read fields of acme/app#9)", () => gh.setIssueField(field)],
+    ["gh api GET /repos/acme/app", () => gh.resolveRepositoryMeta?.(repository)],
+    [
+      "gh api POST /repos/acme/app/actions/runs/5/cancel",
+      () => gh.cancelRun?.({ repository, runId: 5 }),
+    ],
+    [
+      "gh api DELETE /repos/acme/app/actions/runs/5",
+      () => gh.deleteRun?.({ repository, runId: 5 }),
+    ],
+    [
+      "gh api DELETE /repos/acme/app/actions/artifacts/6",
+      () => gh.deleteArtifact?.({ repository, artifactId: 6 }),
+    ],
+  ];
+  for (const [operation, run] of operations) {
+    await assert.rejects(async () => run(), {
+      message: `${operation} failed (code 1): gh: Not Found (HTTP 404)`,
+    });
+  }
+});
+
+test("a dispatch through gh that times out asks to verify before a retry", async () => {
+  await assert.rejects(failingGh({ killed: true, signal: "SIGTERM" }).dispatchWorkflow(DISPATCH), {
+    message: `${DISPATCH_OP} timed out; the write may have completed on GitHub—verify before retrying`,
+  });
+});
+
+test("error texts are cleaned before they are shortened", async () => {
+  const dots = ".".repeat(233);
+  const gh = failingGh({ code: 1, stderr: `${dots}ghp_leakToken12345 rest` });
+  await assert.rejects(gh.dispatchWorkflow(DISPATCH), {
+    message: `${DISPATCH_OP} failed (code 1): ${dots}[REDACT`,
+  });
 });

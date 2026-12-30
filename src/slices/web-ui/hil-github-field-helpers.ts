@@ -29,8 +29,7 @@ mutation($issueId: ID!, $fieldId: ID!, $optionId: ID!) {
   setIssueFieldValue(
     input: {
       issueId: $issueId
-      issueFieldId: $fieldId
-      singleSelectOptionId: $optionId
+      issueFields: [{ fieldId: $fieldId, singleSelectOptionId: $optionId }]
     }
   ) {
     issue {

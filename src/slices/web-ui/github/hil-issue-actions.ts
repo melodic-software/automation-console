@@ -1,9 +1,11 @@
+import { runBoundedGh } from "../hil-github-client.ts";
 import { parseGraphqlData } from "../hil-github-field-helpers.ts";
 import type { HilExecFileImpl } from "../hil-validators.ts";
 import { type NormalizedInventoryLabel, normalizeInventoryLabel } from "../hil-workflow-schema.ts";
 import { isPlainObject } from "../terminal-shared.ts";
 
-const GH_ISSUE_TIMEOUT_MS = 15_000;
+const GH_ISSUE_TIMEOUT = { timeoutMs: 15_000 };
+const GH_WRITE_ONCE = { ...GH_ISSUE_TIMEOUT, nonIdempotent: true };
 const CONTROL_OR_COMMA_RE = /[\p{Cc},]/u;
 
 export interface GitHubIssueListItem {
@@ -143,39 +145,6 @@ function toGraphqlIssueListItem(item: unknown): GitHubIssueListItem | null {
   });
 }
 
-function formatBoundedGhError(op: string, err: unknown, nonIdempotent = false): Error {
-  const e = err as { code?: unknown; killed?: unknown; signal?: unknown; stderr?: unknown };
-  const timedOut =
-    (typeof e?.killed === "boolean" && e.killed) ||
-    e?.code === "ETIMEDOUT" ||
-    e?.signal === "SIGTERM";
-  if (timedOut) {
-    return new Error(
-      nonIdempotent
-        ? `${op} timed out; the write may have completed on GitHub—verify before retrying`
-        : `${op} timed out after ${Math.round(GH_ISSUE_TIMEOUT_MS / 1000)}s`,
-    );
-  }
-  const code = typeof e?.code === "number" || typeof e?.code === "string" ? String(e.code) : "1";
-  const detail = typeof e?.stderr === "string" ? e.stderr.trim().slice(0, 240) : "";
-  return new Error(
-    detail ? `${op} failed (code ${code}): ${detail}` : `${op} failed (code ${code})`,
-  );
-}
-
-async function runBoundedGh(
-  execImpl: HilExecFileImpl,
-  args: readonly string[],
-  op: string,
-  nonIdempotent = false,
-): ReturnType<HilExecFileImpl> {
-  try {
-    return await execImpl("gh", args, { shell: false, timeout: GH_ISSUE_TIMEOUT_MS });
-  } catch (err) {
-    throw formatBoundedGhError(op, err, nonIdempotent);
-  }
-}
-
 interface GraphqlIssuesData {
   readonly repository?: { readonly issues?: { readonly nodes?: unknown } };
 }
@@ -200,7 +169,7 @@ export async function fetchGitHubIssuesListViaGh(
   const gqlStates =
     state === "open" ? ["OPEN"] : state === "closed" ? ["CLOSED"] : ["OPEN", "CLOSED"];
   for (const s of gqlStates) args.push("-f", `states[]=${s}`);
-  const res = await runBoundedGh(execImpl, args, "gh issue list");
+  const res = await runBoundedGh(execImpl, args, "gh issue list", GH_ISSUE_TIMEOUT);
   const { repository: found }: GraphqlIssuesData = parseGraphqlData(res?.stdout ?? "{}");
   const nodes = found?.issues?.nodes;
   if (!Array.isArray(nodes)) return Object.freeze([]);
@@ -230,7 +199,7 @@ export async function executeCreateGitHubIssue(params: {
     params.body,
   ];
   for (const label of params.labels) args.push("--label", label);
-  const res = await runBoundedGh(params.execImpl, args, "gh issue create", true);
+  const res = await runBoundedGh(params.execImpl, args, "gh issue create", GH_WRITE_ONCE);
   const lines = String(res?.stdout ?? "")
     .split(/\r?\n/u)
     .map((l) => l.trim())
@@ -297,6 +266,7 @@ export async function executeJobRerun(
     params.execImpl,
     ["run", "rerun", "--repo", params.repository, "--job", String(params.jobId)],
     "gh run rerun",
+    GH_ISSUE_TIMEOUT,
   );
 }
 
@@ -322,7 +292,7 @@ export async function executePlainComment(
       params.commentBody,
     ],
     "gh comment",
-    true,
+    GH_WRITE_ONCE,
   );
 }
 
