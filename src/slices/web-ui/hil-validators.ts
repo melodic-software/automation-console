@@ -258,7 +258,8 @@ export function buildDispatchLifecycleEvent(params: {
     params.htmlUrl ??
     (params.workflowRunId ? `${repoUrl}/actions/runs/${params.workflowRunId}` : wfUrl);
   const resolvedStage =
-    resolveLifecycleStage("", params.workflow) ?? params.workflow.replace(/\.ya?ml$/iu, "");
+    resolveLifecycleStage("", params.inputs.automation ?? params.workflow) ??
+    params.workflow.replace(/\.ya?ml$/iu, "");
   return {
     schemaVersion: 1,
     eventId,
