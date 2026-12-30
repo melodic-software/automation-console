@@ -423,14 +423,21 @@ test("validateStateJson and validateBottlenecksJson enforce contracts and list p
     probe(
       JSON.stringify({
         ...(JSON.parse(VALID_STATE) as Record<string, unknown>),
-        kpiCards: [{ id: "e2e-lead-time", primaryValue: "NaN ms", detail: "undefined" }],
+        stages: [{ id: "intake", label: "Issue intake", fleetSignal: "NaN ready issues" }],
+        kpiCards: [
+          { id: "e2e-lead-time", primaryValue: "NaN%", detail: "undefined ms" },
+          { id: "tokens", primaryValue: "NaN/1k", detail: "ok" },
+        ],
         spendBreakdown: { ...SAMPLE_SPEND_BREAKDOWN, totalCostUsd: Number.NaN },
       }),
     ),
   );
   assert.equal(nanState.ok, false);
-  assert.ok(
-    nanState.errors.some((e) => e.includes("found NaN in /api/state kpiCards.primaryValue")),
+  assert.ok(nanState.errors.some((e) => e.includes("found NaN in /api/state stages.fleetSignal")));
+  assert.equal(
+    nanState.errors.filter((e) => e.includes("found NaN in /api/state kpiCards.primaryValue"))
+      .length,
+    2,
   );
   assert.ok(
     nanState.errors.some((e) => e.includes("found undefined in /api/state kpiCards.detail")),
@@ -440,6 +447,23 @@ test("validateStateJson and validateBottlenecksJson enforce contracts and list p
       e.includes("expected finite number for /api/state spendBreakdown.totalCostUsd"),
     ),
   );
+
+  const validStateIdentifiers = validateStateJson(
+    probe(
+      JSON.stringify({
+        ...(JSON.parse(VALID_STATE) as Record<string, unknown>),
+        kpiCards: [
+          {
+            id: "review-rounds",
+            label: "Review rounds",
+            primaryValue: "2",
+            detail: "top acme/undefined-behavior p95 2, suite NaN-handling",
+          },
+        ],
+      }),
+    ),
+  );
+  assert.equal(validStateIdentifiers.ok, true);
 
   const nanBottlenecks = validateBottlenecksJson(
     probe(

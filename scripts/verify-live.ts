@@ -325,6 +325,9 @@ function pushRenderDefects(body: string, label: string, errs: string[]): void {
   if (/\u2014/u.test(body)) errs.push(`found em-dash character in ${label}`);
 }
 
+const METRIC_NAN_RE = /(?<![\w/.-])NaN(?![\w-]|\/[A-Za-z_]|\.\w)/u;
+const METRIC_UNDEFINED_RE = /(?<![\w/.-])undefined(?![\w/-]|\.\w)/u;
+
 function pushFormattedMetricDefects(
   items: readonly unknown[],
   fields: readonly string[],
@@ -336,8 +339,8 @@ function pushFormattedMetricDefects(
     for (const field of fields) {
       const value = item[field];
       if (typeof value !== "string") continue;
-      if (/\bNaN\b/u.test(value)) errs.push(`found NaN in ${label}.${field}`);
-      if (/\bundefined\b/u.test(value)) errs.push(`found undefined in ${label}.${field}`);
+      if (METRIC_NAN_RE.test(value)) errs.push(`found NaN in ${label}.${field}`);
+      if (METRIC_UNDEFINED_RE.test(value)) errs.push(`found undefined in ${label}.${field}`);
     }
   }
 }
@@ -451,7 +454,12 @@ export function validateStateJson(probe: VerifyProbe): VerifyCheckResult {
       if (!Array.isArray(val) || val.length === 0) errs.push(`${k} must be a non-empty array`);
     }
     if (Array.isArray(parsed.stages)) {
-      pushFormattedMetricDefects(parsed.stages, ["label"], "/api/state stages", errs);
+      pushFormattedMetricDefects(
+        parsed.stages,
+        ["label", "fleetSignal"],
+        "/api/state stages",
+        errs,
+      );
     }
     if (Array.isArray(parsed.kpiCards)) {
       pushFormattedMetricDefects(
