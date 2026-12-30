@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { runCli } from "./cli.ts";
 import { bridgeDaemonEventsToSse } from "./cli-live-events.ts";
 import { isMergeQueueExpectedFromCapabilities, loadMonitorConfig } from "./slices/daemon/index.ts";
-import { buildDashboardViewModel } from "./slices/dashboard/index.ts";
+import { buildDashboardViewModel, renderMonitor } from "./slices/dashboard/index.ts";
 import { parseQuery } from "./slices/dashboard/query.ts";
 import { pulls } from "./slices/dashboard/work.ts";
 import { synthesizeRunResult } from "./slices/web-ui/snapshot-run-inspector.ts";
@@ -239,6 +239,10 @@ test("webBaseUrl threads cleanly into dashboard work links, snapshot-runs, snaps
   const vm = buildDashboardViewModel(snapshot);
   const prListing = pulls(vm, parseQuery(new URLSearchParams({ view: "pulls" })));
   assert.equal(prListing.rows[0]?.fields["GitHub PR"], "https://acme.ghe.com/acme/app/pull/42");
+
+  const matrixHtml = renderMonitor(vm, new URLSearchParams("view=repos&open=acme/app"));
+  assert.match(matrixHtml, /data-menu-url="https:\/\/acme\.ghe\.com\/acme\/app"/u);
+  assert.match(matrixHtml, /data-item-url="https:\/\/acme\.ghe\.com\/acme\/app"/u);
 
   const runs = collectRunsFromSnapshot({
     ...vm.snapshot,

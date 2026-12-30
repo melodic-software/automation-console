@@ -7,7 +7,7 @@ import {
 } from "./copy-vocabulary.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import { renderDiagnosticsContent } from "./diagnostics.ts";
-import { inScope, shortName } from "./evidence.ts";
+import { inScope, repoGithubUrl, shortName } from "./evidence.ts";
 import { formatCompactCount, formatDurationMs, formatPercent } from "./formatters.ts";
 import {
   classifyHealthMatrixRow,
@@ -21,7 +21,7 @@ import { renderDeliveryContent, renderSpendContent } from "./measures.ts";
 import { hidden, type Query, rawUrl, target, url } from "./query.ts";
 import { issueCount, renderConfigContent } from "./repos-view.ts";
 import { renderRunnerLeversCard } from "./runner-levers-panel.ts";
-import { escapeHtml as esc, sanitizeExternalHref } from "./section-renderers.ts";
+import { escapeHtml as esc } from "./section-renderers.ts";
 import { renderBadge, renderRowActionsCell, renderSortableTh } from "./ui-primitives.ts";
 
 const SUB_TAB_SECTIONS: readonly {
@@ -71,8 +71,7 @@ function renderMatrixRowHtml(vm: Model, q: Query, row: HealthMatrixRow): string 
   const selected = q.open === r.repository;
   const openHref = url(q, { open: selected ? "" : r.repository });
   const inspectRawHref = rawUrl(q, { open: r.repository });
-  const webBase = (vm.snapshot.collector?.webBaseUrl || "https://github.com").replace(/\/+$/u, "");
-  const ghUrl = sanitizeExternalHref(`${webBase}/${r.repository}`);
+  const ghUrl = repoGithubUrl(r.repository, "", vm.snapshot.collector?.webBaseUrl);
   const mainBadge = row.mainRed
     ? renderBadge("Broken", "danger")
     : row.mainBlindSpot
