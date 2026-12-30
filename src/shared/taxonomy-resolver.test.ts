@@ -124,9 +124,9 @@ test("every registry stem classifies the same with and without the on- caller pr
 test("taxonomy-resolver prevents harness eval false positive and honors explicit spendCategory", () => {
   assert.equal(classifySpendCategory("harness-fix"), "automation");
   assert.equal(resolveSpendCategory({ lane: "harness-fix", stage: "work" }), "automation");
-  assert.equal(resolveSpendCategory({ lane: "pr-run-plugin-evals" }), "evals");
+  assert.equal(resolveSpendCategory({ lane: "pr-run-evals" }), "evals");
   assert.equal(
-    resolveSpendCategory({ lane: "pr-run-plugin-evals", explicitCategory: "automation" }),
+    resolveSpendCategory({ lane: "pr-run-evals", explicitCategory: "automation" }),
     "automation",
   );
 
@@ -142,8 +142,8 @@ test("taxonomy-resolver prevents harness eval false positive and honors explicit
 
   assert.equal(isExcludedFromMainBranchCi("pr-require-checks.yml"), false);
   assert.equal(isExcludedFromMainBranchCi("checks.yml"), false);
-  assert.equal(isExcludedFromMainBranchCi("pr-run-plugin-evals.yml"), true);
-  assert.equal(isExcludedFromMainBranchCi("upstream-apply-changelog.yml"), true);
+  assert.equal(isExcludedFromMainBranchCi("pr-run-evals.yml"), true);
+  assert.equal(isExcludedFromMainBranchCi("maintenance-bump-pinned-versions.yml"), true);
   assert.equal(isExcludedFromMainBranchCi("pr-automerge-gate.yml"), true);
   assert.equal(isExcludedFromMainBranchCi("work-implement.yml"), true);
   assert.equal(isPrOnlyGateWorkflow("on-pr-check-contract.yml"), true);

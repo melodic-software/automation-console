@@ -575,7 +575,7 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
       },
       {
         kind: "lane-outcome",
-        lane: "pr-run-plugin-evals",
+        lane: "pr-run-evals",
         stage: "evals",
         outcome: "success",
         credential: "CLAUDE_EVAL_KEY",
@@ -586,7 +586,7 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
       },
       {
         kind: "lane-outcome",
-        lane: "upstream-apply-changelog",
+        lane: "maintenance-bump-pinned-versions",
         stage: "maintenance",
         spendCategory: "maintenance",
         outcome: "success",

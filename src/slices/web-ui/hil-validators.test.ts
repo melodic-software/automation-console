@@ -120,7 +120,6 @@ for (const callerPrefix of ["", "on-"]) {
         "recover-red-main",
         "release-tag",
         "rotate-secrets",
-        "upstream-apply-changelog",
       ],
     ],
   ] as const) {
