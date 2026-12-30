@@ -8,7 +8,6 @@ const MAX_FRAGMENTS = 256;
 const DEFAULT_COALESCE_WINDOW_MS = 4;
 const DEFAULT_COALESCE_MAX_BYTES = 16 * 1024;
 
-/** Active RFC 6455 WebSocket connection wrapper over a Node Duplex socket. */
 export interface WebSocketConnection {
   readonly onMessage: (fn: (text: string) => void) => void;
   readonly onClose: (fn: (code: number) => void) => void;
@@ -17,19 +16,16 @@ export interface WebSocketConnection {
   readonly close: (code?: number, reason?: string) => void;
 }
 
-/** Burst coalescer batching high-frequency PTY output chunks within time and byte budgets. */
 export interface PtyOutputCoalescer {
   readonly push: (text: string) => void;
   readonly flush: () => void;
   readonly dispose: () => void;
 }
 
-/** Compute the RFC 6455 Sec-WebSocket-Accept header value for a client key. */
 export function computeWebSocketAccept(key: string): string {
   return createHash("sha1").update(`${key}${WS_GUID}`).digest("base64");
 }
 
-/** Encode a single unmasked server-to-client RFC 6455 WebSocket frame. */
 export function encodeWebSocketFrame(opcode: number, payloadInput: Buffer | string): Buffer {
   const payload = Buffer.isBuffer(payloadInput) ? payloadInput : Buffer.from(payloadInput, "utf8");
   const len = payload.length;
@@ -128,7 +124,6 @@ function writeHandshakeSuccess(socket: Duplex, accept: string, protocol?: string
   }
 }
 
-/** Accept an HTTP Upgrade request and return a framed RFC 6455 WebSocket connection. */
 export function acceptWebSocketUpgrade(
   req: http.IncomingMessage,
   socket: Duplex,
@@ -297,7 +292,6 @@ export function acceptWebSocketUpgrade(
   });
 }
 
-/** Create a 4ms / 16 KiB burst coalescer for high-throughput PTY output streams. */
 export function createPtyOutputCoalescer(
   onFlush: (text: string) => void,
   options: { readonly windowMs?: number | undefined; readonly maxBytes?: number | undefined } = {},

@@ -5,7 +5,6 @@ interface HarnessOptionChoice {
   readonly label: string;
 }
 
-/** Adapter-declared typed startup flag schema rendered by the New Session modal. */
 export interface HarnessOptionSchema {
   readonly id: string;
   readonly type: "toggle" | "select" | "text";
@@ -18,7 +17,6 @@ export interface HarnessOptionSchema {
   readonly choices?: readonly HarnessOptionChoice[] | undefined;
 }
 
-/** Session context needed by a harness adapter to construct spawn/resume argv arrays. */
 export interface HarnessArgvSession {
   readonly environment: string;
   readonly harnessSessionId: string;
@@ -29,7 +27,6 @@ export interface HarnessArgvSession {
   readonly profileArgs?: readonly string[] | undefined;
 }
 
-/** Declarative specification for one CLI harness adapter. */
 export interface HarnessSpec {
   readonly id: string;
   readonly label: string;
@@ -357,7 +354,6 @@ function createShellSpec(): HarnessSpec {
   });
 }
 
-/** Build the built-in harness specifications for WSL and Windows interop binaries. */
 export function buildDefaultHarnessSpecs(
   homeDir: string,
   winUserDir: string | null,

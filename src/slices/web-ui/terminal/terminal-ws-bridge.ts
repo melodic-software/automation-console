@@ -23,7 +23,6 @@ const DEFAULT_PTY_BRIDGE_PATH = path.resolve(
 const SESSION_END_POLL_MS = 250;
 const DEFAULT_EXIT_CODE_WAIT_MS = 2000;
 
-/** Options configuring the Python stdlib PTY-to-WebSocket bridge. */
 export interface TerminalWsBridgeOptions {
   readonly sessionStore: TmuxSessionStore;
   readonly ptyBridgePath?: string | undefined;
@@ -33,7 +32,6 @@ export interface TerminalWsBridgeOptions {
   readonly exitCodeWaitMs?: number | undefined;
 }
 
-/** Manager attaching RFC 6455 WebSockets to isolated tmux sessions via pty-bridge.py. */
 export interface TerminalWsBridge {
   readonly attach: (ws: WebSocketConnection, sessionId: string, cols: number, rows: number) => void;
   readonly closeAll: () => void;
@@ -175,7 +173,6 @@ function dispatchBridgeLine(params: {
   if (msg.type === "exit") params.endReporter.bridgeExited();
 }
 
-/** Create a manager bridging RFC 6455 WebSockets to tmux panes via assets/terminal/pty-bridge.py. */
 export function createTerminalWsBridge(options: TerminalWsBridgeOptions): TerminalWsBridge {
   const ptyBridgePath = options.ptyBridgePath ?? DEFAULT_PTY_BRIDGE_PATH;
   const pythonBin = options.pythonBin ?? "python3";

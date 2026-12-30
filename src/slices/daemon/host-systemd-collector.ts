@@ -12,21 +12,18 @@ import {
   type PortResult,
 } from "../../shared/ports/index.ts";
 
-/** Signature of an injectable execFile implementation for read-only systemctl probes. */
 export type SystemctlExecFileImpl = (
   file: string,
   args: readonly string[],
   options: { readonly timeout: number; readonly maxBuffer: number },
 ) => Promise<{ readonly stdout: string; readonly stderr: string }>;
 
-/** Options configuring the read-only host systemd user unit collector. */
 export interface HostSystemdCollectorOptions {
   readonly units?: readonly string[] | undefined;
   readonly timeoutMs?: number | undefined;
   readonly execFileImpl?: SystemctlExecFileImpl | undefined;
 }
 
-/** Default allowlisted user-level systemd units probed when none are explicitly configured. */
 export const DEFAULT_SYSTEMD_UNITS: readonly string[] = Object.freeze([
   "automation-console.service",
   "automation-console-refresh.timer",
@@ -38,7 +35,6 @@ const SYSTEMCTL_PROPERTIES =
 const DEFAULT_TIMEOUT_MS = 3000;
 const MAX_OUTPUT_BYTES = 256 * 1024;
 
-/** Return whether a unit name is a safe allowlisted `.service` or `.timer` unit identifier. */
 export function isAllowlistedSystemdUnit(unit: string): boolean {
   const trimmed = unit.trim();
   return SYSTEMD_UNIT_NAME_RE.test(trimmed) && !trimmed.includes("..");
@@ -99,7 +95,6 @@ function parseSingleSystemdBlock(
   });
 }
 
-/** Parse `systemctl --user show` stdout into structured HostSystemdUnitStatus records. */
 export function parseSystemctlShowOutput(
   stdout: string,
   allowlist: ReadonlySet<string>,
@@ -151,7 +146,6 @@ function describeSystemctlError(error: unknown): string {
   return `systemctl user probe failed: ${msg.slice(0, 160)}`;
 }
 
-/** Create a fail-graceful read-only systemd user unit collector implementing DataSourceCollector. */
 export function createHostSystemdCollector(
   options: HostSystemdCollectorOptions = {},
 ): DataSourceCollector<HostSystemdSnapshot> {

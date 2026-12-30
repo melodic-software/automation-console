@@ -10,10 +10,6 @@ import { scrubToken } from "./token-provider.ts";
 const MAX_ERROR_CHARS = 240;
 const MIN_RECONNECT_REFRESH_SPACING_MS = 30_000;
 
-/**
- * Resolve an EventSourcePort (injected port or `--event-cmd` NDJSON adapter) and attach it
- * to a debounced refresh coordinator with active-state polling demotion and clean teardown.
- */
 export function attachDaemonEventSource(params: {
   readonly eventSource?: EventSourcePort | undefined;
   readonly eventCmd?: string | undefined;

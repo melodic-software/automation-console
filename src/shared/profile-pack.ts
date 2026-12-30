@@ -20,7 +20,6 @@ export type {
   ProfileWorkspaceConfig,
 };
 
-/** Complete resolved declarative console profile pack after layered merge. */
 export interface ConsoleProfilePack {
   readonly schemaVersion: 1;
   readonly profileId: string;
@@ -34,7 +33,6 @@ export interface ConsoleProfilePack {
   readonly fieldSources: Readonly<Record<string, ProfileLayerSource>>;
 }
 
-/** Cascade inputs ordered from lowest precedence (defaults) to highest (repoAutomation). */
 export interface ConsoleProfileCascadeInput {
   readonly defaults?: ConsoleProfileLayer | undefined;
   readonly orgRegistry?: ConsoleProfileLayer | undefined;
@@ -51,7 +49,6 @@ const LAYER_ORDER: readonly ProfileLayerSource[] = Object.freeze([
   "repoAutomation",
 ]);
 
-/** Built-in baseline defaults for the declarative profile cascade. */
 export const DEFAULT_CONSOLE_PROFILE_LAYER: ConsoleProfileLayer = Object.freeze({
   schemaVersion: 1 as const,
   profileId: "default",
@@ -197,7 +194,6 @@ function applyLayer(
   }
 }
 
-/** Merge console profile layers in strict cascade precedence (defaults <- orgRegistry <- profile <- config <- repoAutomation). */
 export function resolveConsoleProfilePack(
   cascade: ConsoleProfileCascadeInput = {},
 ): ConsoleProfilePack {

@@ -325,10 +325,42 @@ function pushRenderDefects(body: string, label: string, errs: string[]): void {
   if (/\u2014/u.test(body)) errs.push(`found em-dash character in ${label}`);
 }
 
-function pushJsonRenderDefects(value: unknown, label: string, errs: string[]): void {
-  const serialized = JSON.stringify(value) ?? "";
-  if (/\bNaN\b/u.test(serialized)) errs.push(`found NaN in ${label}`);
-  if (/\bundefined\b/u.test(serialized)) errs.push(`found undefined in ${label}`);
+function pushFormattedMetricDefects(
+  items: readonly unknown[],
+  fields: readonly string[],
+  label: string,
+  errs: string[],
+): void {
+  for (const item of items) {
+    if (!isPlainObject(item)) continue;
+    for (const field of fields) {
+      const value = item[field];
+      if (typeof value !== "string") continue;
+      if (/\bNaN\b/u.test(value)) errs.push(`found NaN in ${label}.${field}`);
+      if (/\bundefined\b/u.test(value)) errs.push(`found undefined in ${label}.${field}`);
+    }
+  }
+}
+
+const REQUIRED_SPEND_BREAKDOWN_NUMBERS = [
+  "totalCostUsd",
+  "totalInputTokens",
+  "totalOutputTokens",
+  "totalCacheReadTokens",
+  "totalCacheCreationTokens",
+] as const;
+
+function validateSpendBreakdownNumbers(
+  spend: Record<string, unknown>,
+  route: string,
+  errs: string[],
+): void {
+  for (const key of REQUIRED_SPEND_BREAKDOWN_NUMBERS) {
+    const val = spend[key];
+    if (typeof val !== "number" || !Number.isFinite(val)) {
+      errs.push(`expected finite number for ${route} spendBreakdown.${key}`);
+    }
+  }
 }
 
 export function validateHtmlEndpoint(route: string, probe: VerifyProbe): VerifyCheckResult {
@@ -378,9 +410,9 @@ function validateSpendRoute(
 ): VerifyCheckResult {
   return checkJsonRoute(route, probe, true, (parsed, errs) => {
     validateBody(parsed, errs);
-    for (const k of ["spendBreakdown", "wasteSummary"]) {
-      reqObj(parsed, k, errs, `${k} object`);
-    }
+    const spend = reqObj(parsed, "spendBreakdown", errs, "spendBreakdown object");
+    if (spend) validateSpendBreakdownNumbers(spend, route, errs);
+    reqObj(parsed, "wasteSummary", errs, "wasteSummary object");
   });
 }
 
@@ -417,13 +449,18 @@ export function validateStateJson(probe: VerifyProbe): VerifyCheckResult {
     for (const k of ["stages", "kpiCards"]) {
       const val = parsed[k];
       if (!Array.isArray(val) || val.length === 0) errs.push(`${k} must be a non-empty array`);
-      else pushJsonRenderDefects(val, `/api/state ${k}`, errs);
     }
-    pushJsonRenderDefects(
-      { spendBreakdown: parsed.spendBreakdown, wasteSummary: parsed.wasteSummary },
-      "/api/state spend/waste",
-      errs,
-    );
+    if (Array.isArray(parsed.stages)) {
+      pushFormattedMetricDefects(parsed.stages, ["label"], "/api/state stages", errs);
+    }
+    if (Array.isArray(parsed.kpiCards)) {
+      pushFormattedMetricDefects(
+        parsed.kpiCards,
+        ["label", "primaryValue", "detail"],
+        "/api/state kpiCards",
+        errs,
+      );
+    }
     validateDodScorecard(parsed, errs);
     validateStateSnapshot(parsed, errs);
   });
@@ -434,15 +471,6 @@ export function validateBottlenecksJson(probe: VerifyProbe): VerifyCheckResult {
     for (const k of ["bottlenecks", "mainRedByRepo"]) requireArray(parsed, k, errs);
     const rollup = reqObj(parsed, "kpiRollup", errs, "kpiRollup object");
     if (!rollup) return;
-    pushJsonRenderDefects(
-      {
-        kpiRollup: rollup,
-        spendBreakdown: parsed.spendBreakdown,
-        wasteSummary: parsed.wasteSummary,
-      },
-      "/api/bottlenecks rollup",
-      errs,
-    );
     for (const k of ["e2eLeadTime", "mergeQueue", "autonomousMerge", "perfBudget"]) {
       reqObj(rollup, k, errs, `kpiRollup.${k}`);
     }

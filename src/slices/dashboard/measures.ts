@@ -308,7 +308,6 @@ function costBy(vm: Model, q: Query): Listing {
   };
 }
 
-/** Render delivery targets, stage activity, KPI scorecard, or DevEx content inside Health & Waste. */
 export function renderDeliveryContent(vm: Model, q: Query): string {
   const activeTab =
     q.tab === "activity" || q.tab === "metrics" || q.tab === "devex" ? q.tab : "targets";
@@ -329,7 +328,6 @@ export function renderDeliveryContent(vm: Model, q: Query): string {
   return `${renderDodScorecardSection(vm.dodScorecard)}${spendStrip}`;
 }
 
-/** Render spend and waste attribution content inside Health & Waste. */
 export function renderSpendContent(vm: Model, q: Query): string {
   const activeTab =
     q.tab === "limits" || q.tab === "models" || q.tab === "credentials" ? q.tab : "workflows";

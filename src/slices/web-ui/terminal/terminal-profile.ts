@@ -40,7 +40,6 @@ interface ResolvedTerminalFontFile {
   readonly contentType: "font/ttf" | "font/otf";
 }
 
-/** Injectable overrides for reading Windows Terminal settings and host fonts. */
 export interface TerminalProfileProviderOptions {
   readonly settingsPath?: string | undefined;
   readonly fontDirs?: readonly string[] | undefined;
@@ -48,7 +47,6 @@ export interface TerminalProfileProviderOptions {
   readonly homeDir?: string | undefined;
 }
 
-/** Provider serving terminal profile metadata and allowlisted host Nerd Fonts. */
 export interface TerminalProfileProvider {
   readonly readTerminalProfile: () => TerminalProfileResponse;
   readonly resolveFontFile: (variant: string) => ResolvedTerminalFontFile | null;
@@ -187,7 +185,6 @@ function buildFontDescriptors(matched: ReturnType<typeof pickFontMatch>) {
   return { allowlistedFontPaths, fonts };
 }
 
-/** Create a dynamic Windows Terminal settings and host Nerd Font provider. */
 export function createTerminalProfileProvider(
   options: TerminalProfileProviderOptions = {},
 ): TerminalProfileProvider {

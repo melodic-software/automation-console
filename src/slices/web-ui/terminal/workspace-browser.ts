@@ -8,7 +8,6 @@ import { readJsonRecord } from "./local-files.ts";
 const MAX_BROWSE_ENTRIES = 200;
 const MAX_RECENT_CWDS = 8;
 
-/** HTTP-status-annotated error thrown by workspace browser containment guards. */
 export class WorkspaceBrowserError extends Error {
   readonly status: number;
   constructor(message: string, status: number) {
@@ -58,7 +57,6 @@ interface WorkspaceBrowseResponse {
   readonly truncated: boolean;
 }
 
-/** Options configuring the $HOME-contained workspace browser and playbooks reader. */
 export interface WorkspaceBrowserOptions {
   readonly configDir?: string | undefined;
   readonly homeDir?: string | undefined;
@@ -67,7 +65,6 @@ export interface WorkspaceBrowserOptions {
   readonly playbooks?: readonly WorkspacePlaybook[] | undefined;
 }
 
-/** Workspace locations, $HOME-contained directory explorer, and playbooks provider. */
 export interface WorkspaceBrowser {
   readonly getLocations: (recentCwds?: readonly string[]) => WorkspaceLocationsResponse;
   readonly browseDirectory: (
@@ -275,7 +272,6 @@ function collectRecentCwds(
   return Object.freeze(recent);
 }
 
-/** Create a $HOME-contained workspace locations, directory explorer, and playbooks provider. */
 export function createWorkspaceBrowser(options: WorkspaceBrowserOptions = {}): WorkspaceBrowser {
   const locationsConfigPath = options.configDir
     ? path.join(options.configDir, "locations.json")

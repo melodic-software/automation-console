@@ -7,7 +7,6 @@ import process from "node:process";
 import { isPlainObject, parseJsonFileText } from "../terminal-shared.ts";
 import { stripComment, unquoteScalar } from "./yaml-scalars.ts";
 
-/** Raw parsed fields from a single plugin-profile YAML file. */
 export interface ParsedPluginProfileYaml {
   readonly description: string | null;
   readonly alwaysOn: boolean | null;
@@ -77,7 +76,6 @@ function applyYamlKeyLine(out: MutableYamlProfile, cleaned: string): ListFieldKe
   return null;
 }
 
-/** Parse a zero-dependency subset of a plugin-profile YAML document. */
 export function parsePluginProfileYaml(text: string): ParsedPluginProfileYaml {
   const out: MutableYamlProfile = {
     description: null,
@@ -114,7 +112,6 @@ export function parsePluginProfileYaml(text: string): ParsedPluginProfileYaml {
   });
 }
 
-/** Object keys never copied into an `enabledPlugins` map. */
 export const UNSAFE_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "__proto__",
   "constructor",
@@ -134,7 +131,6 @@ function assertPrivateSettingsDir(dirPath: string): void {
   }
 }
 
-/** Persist merged Claude CLI settings JSON to a 0o600 file inside a verified private 0o700 directory. */
 export function writeMergedSettingsFile(
   payload: Record<string, unknown>,
   options: { readonly homeDir?: string | undefined; readonly outDir?: string | undefined } = {},
@@ -160,7 +156,6 @@ export function writeMergedSettingsFile(
   return filePath;
 }
 
-/** Merge plugin enable/disable overrides with a trusted settings JSON file without letting repo entries clobber trusted keys. */
 export function mergeTrustedSettingsWithPlugins(
   settingsPath: string,
   overrides: Record<string, boolean>,

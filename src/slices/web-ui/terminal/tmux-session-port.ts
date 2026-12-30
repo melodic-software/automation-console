@@ -17,7 +17,6 @@ import {
   toTerminalPortSummary,
 } from "./tmux-session-types.ts";
 
-/** Core imperative store surface wrapped into Wave 1B's TerminalSessionPort. */
 export type TmuxSessionStoreCore = Pick<
   TmuxSessionStore,
   | "listSessions"
@@ -53,7 +52,6 @@ function wrapPortAction(
   }
 }
 
-/** Adapt a TmuxSessionStoreCore to Wave 1B's pure TerminalSessionPort interface. */
 export function buildTerminalSessionPortAdapter(core: TmuxSessionStoreCore): TerminalSessionPort {
   return Object.freeze({
     list: async (filter?: ListTerminalSessionsFilter) =>

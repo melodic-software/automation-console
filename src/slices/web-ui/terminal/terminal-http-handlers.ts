@@ -16,7 +16,6 @@ import {
 } from "./tmux-session-store.ts";
 import { type WorkspaceBrowser, WorkspaceBrowserError } from "./workspace-browser.ts";
 
-/** Active terminal backend runtime holding stores, registries, and WS bridges. */
 export interface TerminalDockRuntime {
   readonly enabled: boolean;
   readonly harnessRegistry: HarnessRegistry;
@@ -30,7 +29,6 @@ export interface TerminalDockRuntime {
 const MAX_TERMINAL_BODY_BYTES = 32 * 1024;
 type Responder = ReturnType<typeof createRequestResponder>;
 
-/** Context passed to terminal HTTP route handlers. */
 export interface TerminalHttpContext {
   readonly req: http.IncomingMessage;
   readonly res: http.ServerResponse;
@@ -44,7 +42,6 @@ export interface TerminalHttpContext {
   readonly auditLog: AuditLogger;
 }
 
-/** Map terminal domain errors into structured HTTP error responses. */
 export function sendTerminalError(responder: Responder, error: unknown): void {
   if (error instanceof WorkspaceBrowserError) {
     const code =
@@ -157,7 +154,6 @@ export function isTerminalApiPath(pathname: string): boolean {
   );
 }
 
-/** Handle GET/HEAD routes on the terminal API surface. */
 export function handleTerminalGet(ctx: TerminalHttpContext): boolean {
   const { pathname } = ctx.url;
   const readPayload = GET_PAYLOADS.get(pathname);
@@ -262,7 +258,6 @@ async function handleSessionById(ctx: TerminalHttpContext, sessionId: string): P
   ctx.responder.sendError(404, "NOT_FOUND", "Not Found");
 }
 
-/** Handle CSRF-authenticated POST, PATCH, and DELETE terminal session mutations. */
 export async function handleTerminalMutation(ctx: TerminalHttpContext): Promise<void> {
   const auth = validateCsrfAndOrigin(ctx.req.headers, ctx.listeningPort, ctx.csrfToken);
   if (!auth.ok) {

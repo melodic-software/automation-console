@@ -50,14 +50,12 @@ interface AuditLogEntry extends AuditRecordInput {
   readonly timestamp: string;
 }
 
-/** Options configuring the append-only secret-scrubbed audit logger. */
 export interface AuditLoggerOptions {
   readonly filePath?: string | undefined;
   readonly nowIso?: (() => string) | undefined;
   readonly maxBytes?: number | undefined;
 }
 
-/** Append-only secret-scrubbed audit log writer and reader. */
 export interface AuditLogger {
   readonly filePath: string;
   readonly record: (input: AuditRecordInput) => AuditLogEntry;
@@ -95,7 +93,6 @@ function buildEntry(input: AuditRecordInput, timestamp: string): AuditLogEntry {
   return Object.freeze(scrubSecrets(raw));
 }
 
-/** Create an append-only 0o600 secret-scrubbed JSONL audit logger. */
 export function createAuditLogger(options: AuditLoggerOptions = {}): AuditLogger {
   const filePath = options.filePath?.trim() || resolveDefaultAuditLogPath();
   const nowIso = options.nowIso ?? (() => new Date().toISOString());

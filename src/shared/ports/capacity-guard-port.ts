@@ -1,6 +1,5 @@
 import type { PortResult } from "./observation-envelope.ts";
 
-/** Point-in-time snapshot of local host compute, memory, disk, and agent concurrency. */
 export interface LocalCapacitySnapshot {
   readonly observedAt: string;
   readonly cpuCount: number;
@@ -16,14 +15,11 @@ export interface LocalCapacitySnapshot {
   readonly source: "linux-proc" | "os-fallback" | "injected";
 }
 
-/** Decision returned by the capacity guard for a placement request. */
 export type PlacementDecision =
   "allow-local" | "recommend-cloud-actions" | "block-capacity" | "block-private-billing";
 
-/** Visibility classification relevant to cloud billing policy. */
 export type PlacementRepoVisibility = "public" | "private" | "internal" | "unknown";
 
-/** Input describing a single work item to place on local or cloud execution. */
 export interface PlacementInput {
   readonly itemId: string;
   readonly repository: string;
@@ -34,7 +30,6 @@ export interface PlacementInput {
   readonly allowMeteredCloudBilling?: boolean;
 }
 
-/** Placement evaluation outcome for a single work item. */
 export interface PlacementEvaluation {
   readonly itemId: string;
   readonly repository: string;
@@ -44,12 +39,10 @@ export interface PlacementEvaluation {
   readonly cloudActionsFreeEligible: boolean;
 }
 
-/** Single item within an atomic batch placement request. */
 export interface BatchPlacementItem extends PlacementInput {
   readonly priority?: number;
 }
 
-/** Atomic placement plan computed across a batch of work items. */
 export interface BatchPlacementPlan {
   readonly observedAt: string;
   readonly localSlotsAvailable: number;
@@ -59,7 +52,6 @@ export interface BatchPlacementPlan {
   readonly evaluations: readonly PlacementEvaluation[];
 }
 
-/** Pure zero-I/O port governing local capacity checks and cloud placement decisions. */
 export interface CapacityGuardPort {
   readonly evaluateSingle: (
     snapshot: LocalCapacitySnapshot,

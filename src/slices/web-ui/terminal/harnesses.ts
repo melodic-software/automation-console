@@ -44,7 +44,6 @@ interface HarnessDescriptor {
   readonly options: readonly HarnessOptionSchema[];
 }
 
-/** Runtime harness adapter able to validate options and build spawn/resume argv arrays. */
 export interface HarnessAdapter extends HarnessDescriptor {
   readonly getEnvironment: (envId?: string) => HarnessEnvironmentInfo | null;
   readonly validateOptions: (rawOptions: unknown) => Readonly<Record<string, string | boolean>>;
@@ -67,7 +66,6 @@ interface HarnessDriftReport {
   readonly harnesses: readonly HarnessDriftEntry[];
 }
 
-/** Options for constructing the dynamic harness and plugin-profile registry. */
 export interface HarnessRegistryOptions {
   readonly homeDir?: string | undefined;
   readonly envPath?: string | undefined;
@@ -79,7 +77,6 @@ export interface HarnessRegistryOptions {
   readonly readHelpText?: ((binPath: string) => string) | undefined;
 }
 
-/** Dynamic harness discovery, flag drift verification, and plugin-profile translation registry. */
 export interface HarnessRegistry {
   readonly probeAll: () => readonly HarnessAdapter[];
   readonly listDescriptors: () => readonly HarnessDescriptor[];
@@ -172,7 +169,6 @@ function validateSingleOption(
   return trimmed || null;
 }
 
-/** Validate and normalize raw harness startup options against an adapter's schema. */
 export function validateHarnessOptions(
   schemaOptions: readonly HarnessOptionSchema[],
   rawOptions: unknown,
@@ -268,7 +264,6 @@ function buildAdapter(
   });
 }
 
-/** Create the dynamic CLI harness and plugin-profile discovery registry. */
 export function createHarnessRegistry(options: HarnessRegistryOptions = {}): HarnessRegistry {
   const homeDir = options.homeDir ?? os.homedir();
   const usersRoot = options.windowsUsersRoot ?? "/mnt/c/Users";

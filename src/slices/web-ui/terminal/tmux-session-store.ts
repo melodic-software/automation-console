@@ -44,10 +44,8 @@ export {
   type TmuxSessionStoreOptions,
 };
 
-/** Grammar of session ids accepted by the store and the terminal WebSocket route. */
 export const SAFE_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/u;
 
-/** Create a durable tmux-backed terminal session store implementing TerminalSessionPort. */
 export function createTmuxSessionStore(options: TmuxSessionStoreOptions): TmuxSessionStore {
   const socketName = options.socketName || "ac-console";
   const localHostId = options.hostId || os.hostname();

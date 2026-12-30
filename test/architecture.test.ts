@@ -21,7 +21,8 @@ const MAX_README_BYTES = 5120;
 const RUNTIME_DEP_FIELDS = ["dependencies", "peerDependencies", "optionalDependencies"] as const;
 const VERIFICATION_ARTIFACT_RE =
   /(?:(?:^|\/)stateful-report\.json|\.(?:png|jpe?g|gif|webp|mp4|webm|mov|avi))$/iu;
-const HOST_PATH_RE = /(?:\/(?:home|Users)\/[a-zA-Z0-9._-]+|[A-Z]:\\Users\\[a-zA-Z0-9._-]+)/u;
+const HOST_PATH_RE =
+  /(?:\/(?:home|Users)\/[a-zA-Z0-9._-]+|[A-Za-z]:(?:\\+|\/)Users(?:\\+|\/)[a-zA-Z0-9._-]+)/u;
 const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
 const IO_SLICES = new Set(["daemon", "web-ui", "worktree-audit"]);
 
@@ -581,10 +582,13 @@ test("Rule 12: fixtures, source, scripts, and tests contain no machine-specific 
   const linuxHome = ["", "home", "alice", "repo"].join("/");
   const macHome = ["", "Users", "alice", "repo"].join("/");
   const winHome = ["C:", "Users", "alice", "repo"].join("\\");
+  const winSlashHome = ["C:", "Users", "alice", "repo"].join("/");
   const sampleViolations = findHostPathViolations([
-    { path: "fixtures/bad.json", text: `{"cwd":"${linuxHome}"}` },
+    { path: "fixtures/bad.json", text: JSON.stringify({ cwd: linuxHome }) },
     { path: "test/bad.test.ts", text: `const p = "${macHome}";` },
-    { path: "test/win.test.ts", text: `const p = "${winHome}";` },
+    { path: "test/win-raw.test.ts", text: `const p = "${winHome}";` },
+    { path: "fixtures/win-escaped.json", text: JSON.stringify({ cwd: winHome }) },
+    { path: "fixtures/win-slash.json", text: JSON.stringify({ cwd: winSlashHome }) },
   ]);
-  assert.equal(sampleViolations.length, 3);
+  assert.equal(sampleViolations.length, 5);
 });

@@ -11,7 +11,6 @@ const IGNORED_WIN_USERS = new Set([
   "desktop.ini",
 ]);
 
-/** List real user profile directories under a mounted Windows `Users` folder. */
 export function listWindowsUserDirs(usersRoot: string): readonly string[] {
   if (!existsSync(usersRoot)) return [];
   try {
@@ -23,7 +22,6 @@ export function listWindowsUserDirs(usersRoot: string): readonly string[] {
   }
 }
 
-/** Read a JSON object file, returning an empty record when it is missing, corrupt, or not an object. */
 export function readJsonRecord(
   filePath: string | null,
   preprocess: (text: string) => string = (text) => text,
@@ -37,7 +35,6 @@ export function readJsonRecord(
   }
 }
 
-/** Expand a leading `~` or `~/` against a home directory, leaving other paths unchanged. */
 export function expandHomePath(rawPath: string, homeDir: string): string {
   if (rawPath === "~") return homeDir;
   return rawPath.startsWith("~/") ? path.join(homeDir, rawPath.slice(2)) : rawPath;

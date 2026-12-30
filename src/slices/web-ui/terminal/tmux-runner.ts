@@ -33,7 +33,6 @@ const STRIPPED_CHILD_ENV_KEYS = new Set([
   "AUTOMATION_CONSOLE_EVENT_TOKEN",
 ]);
 
-/** Build a child process environment with console GitHub and auth tokens stripped. */
 export function sanitizeChildEnv(
   sourceEnv: Readonly<Record<string, string | undefined>> = process.env,
 ): NodeJS.ProcessEnv {
@@ -46,14 +45,12 @@ export function sanitizeChildEnv(
   return out;
 }
 
-/** Injectable tmux command executor using literal argv arrays (`shell: false`). */
 export type TmuxExecImpl = (
   socketName: string,
   args: readonly string[],
   options?: { readonly allowFail?: boolean | undefined; readonly cwd?: string | undefined },
 ) => string | null;
 
-/** Default tmux command runner executing literal argv arrays with shell disabled. */
 export function defaultRunTmux(
   socketName: string,
   args: readonly string[],
@@ -88,7 +85,6 @@ export function normalizeTmuxExecArgv(argv: readonly string[]): readonly string[
   return safe.length === 1 ? ["/usr/bin/env", safe[0] ?? "/bin/sh"] : safe;
 }
 
-/** Atomically configure global tmux fidelity options before creating the session pane. */
 export function startTmuxSessionWithOptions(params: {
   readonly runTmux: TmuxExecImpl;
   readonly socketName: string;
@@ -164,7 +160,6 @@ export function startTmuxSessionWithOptions(params: {
   runTmux(socketName, ["set-option", "-t", tmuxName, "mouse", "on"], { allowFail: true });
 }
 
-/** Capture bounded tail text from a tmux pane. */
 export function capturePaneText(
   runTmux: TmuxExecImpl,
   socketName: string,
@@ -181,7 +176,6 @@ export function capturePaneText(
   return trimmed.length > MAX_SNAPSHOT_CHARS ? trimmed.slice(-MAX_SNAPSHOT_CHARS) : trimmed;
 }
 
-/** Capture bounded diagnostic tail lines for exited sessions. */
 export function capturePaneErrorTail(
   runTmux: TmuxExecImpl,
   socketName: string,
@@ -190,7 +184,6 @@ export function capturePaneErrorTail(
   return capturePaneText(runTmux, socketName, target, MAX_ERROR_LINES);
 }
 
-/** Atomically persist a JSON file with 0o600 permissions inside a 0o700 directory. */
 export function writeAtomicLedgerJson(filePath: string, payload: unknown): void {
   mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
@@ -206,13 +199,11 @@ export function writeAtomicLedgerJson(filePath: string, payload: unknown): void 
   }
 }
 
-/** Read raw session ledger entries from disk, tolerating missing or corrupt files. */
 export function readRawLedgerSessions(filePath: string): Record<string, unknown>[] {
   const { sessions } = readJsonRecord(filePath);
   return Array.isArray(sessions) ? sessions.filter(isPlainObject) : [];
 }
 
-/** Validate and normalize a session working directory, expanding `~`. */
 export function sanitizeSessionCwd(rawCwd: unknown, fallbackCwd: string): string {
   const raw = typeof rawCwd === "string" ? rawCwd.trim() : "";
   const candidate = raw ? path.resolve(expandHomePath(raw, os.homedir())) : fallbackCwd;
@@ -256,7 +247,6 @@ function readLinuxAvailableMemBytes(): {
   return { total: os.totalmem(), available: os.freemem(), source: "os-fallback" };
 }
 
-/** Capture a point-in-time LocalCapacitySnapshot for CapacityGuardPort pre-flight checks. */
 export function probeHostCapacitySnapshot(
   worktreesPath: string,
   activeLocalAgents: number,

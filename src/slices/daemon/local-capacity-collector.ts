@@ -12,13 +12,11 @@ import {
   type PortResult,
 } from "../../shared/ports/index.ts";
 
-/** Parsed Linux `/proc/meminfo` totals in bytes. */
 export interface ParsedProcMeminfo {
   readonly memTotalBytes: number;
   readonly memAvailableBytes: number;
 }
 
-/** Injectable OS and filesystem probes for LocalCapacityCollector. */
 export interface LocalCapacityCollectorOptions {
   readonly worktreesPath?: string | undefined;
   readonly tmpPath?: string | undefined;
@@ -36,7 +34,6 @@ export interface LocalCapacityCollectorOptions {
 
 const PROC_MEMINFO_LINE_RE = /^(MemTotal|MemAvailable):\s*(\d+)\s*kB$/u;
 
-/** Parse Linux `/proc/meminfo` text to extract `MemTotal` and `MemAvailable` in bytes. */
 export function parseProcMeminfo(content: string): ParsedProcMeminfo | null {
   let memTotalKiB: number | null = null;
   let memAvailableKiB: number | null = null;
@@ -128,7 +125,6 @@ function readMemorySnapshot(
   };
 }
 
-/** Create a zero-quota host capacity collector implementing DataSourceCollector. */
 export function createLocalCapacityCollector(
   options: LocalCapacityCollectorOptions = {},
 ): DataSourceCollector<LocalCapacitySnapshot> {

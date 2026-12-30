@@ -362,7 +362,6 @@ function renderApiHeadroomCard(vm: Model): string {
   </section>`;
 }
 
-/** Render diagnostics content (collection health, traces, worktrees, data sources) inside Health & Waste. */
 export function renderDiagnosticsContent(vm: Model, q: Query): string {
   const activeTab =
     q.tab === "traces" || q.tab === "worktrees" || q.tab === "sources" ? q.tab : "collection";

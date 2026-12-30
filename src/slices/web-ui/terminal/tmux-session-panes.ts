@@ -3,7 +3,6 @@ import { capturePaneText, type TmuxExecImpl } from "./tmux-runner.ts";
 const LINE_BREAK_BEFORE_PANE_RECORD = /\n(?=[^\t\n]+\t[01]\t[^\t\n]*\t[^\t\n]*\t%\d+\t)/u;
 const MAKE_TMUX_REAP_LOST_CHILDREN = ["run-shell", "true"] as const;
 
-/** Live pane metadata queried from `tmux list-panes`. */
 export interface LiveTmuxPaneInfo {
   readonly tmuxName: string;
   readonly paneId: string;
@@ -72,7 +71,6 @@ function resolveDeadExitCode(
   );
 }
 
-/** Query live tmux panes across the isolated socket. */
 export function queryLiveTmuxPanes(
   runTmux: TmuxExecImpl,
   socketName: string,

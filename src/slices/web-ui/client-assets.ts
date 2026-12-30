@@ -159,7 +159,6 @@ export function serveClientAssetIfMatched(
   return true;
 }
 
-/** Create the static stylesheet, client ESM module, and vendored terminal asset router. */
 export function createClientAssetRouter(options: ClientAssetRouterOptions = {}): ClientAssetRouter {
   const clientDir = options.clientDir ?? DEFAULT_CLIENT_DIR;
   const terminalAssetsDir = options.terminalAssetsDir ?? DEFAULT_TERMINAL_ASSETS_DIR;

@@ -65,7 +65,6 @@ export function sendHilJsonError(
   sendJson(statusCode, scrubSecrets(payload) as unknown as Record<string, unknown>);
 }
 
-/** Minimal SSE + refresh sink for event-driven HIL write-through notifications. */
 export interface HilMutationRefreshContext {
   readonly hil?: HilRouteOptions | undefined;
   readonly onRepoMutated?: ((repository: string) => void) | undefined;
@@ -126,7 +125,6 @@ export async function runHilMutation(
   return (await runHilMutationResult(ctx, actionLabel, run)).ok;
 }
 
-/** Publish an immediate schema-valid SSE lifecycle event and trigger non-blocking repo refresh. */
 export function emitHilMutationRefresh(
   ctx: HilMutationRefreshContext,
   params: {

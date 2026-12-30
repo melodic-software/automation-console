@@ -211,7 +211,6 @@ function hasSameOriginOrConsoleToken(
   );
 }
 
-/** Allow read-only entity inspection for HIL-allowlisted or same-origin discovered repos. */
 export function ensureReadableEntityRepo(ctx: EntityReadAuthContext, repo: string): boolean {
   if (resolveHilAccess(ctx.hil).isRepoAllowed(repo)) return true;
   if (isDiscoveredOrConfiguredRepo(ctx, repo)) {

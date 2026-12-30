@@ -8,10 +8,8 @@ import type { createRequestResponder } from "./http-errors.ts";
 import { isSameOriginRequest, readBoundedBody } from "./loopback-security.ts";
 import { isSensitiveKey, REDACTED_VALUE, scrubSecrets } from "./secret-scrub.ts";
 
-/** Supported OTLP/HTTP JSON ingest signal paths. */
 export type OtlpIngestSignal = "traces" | "logs";
 
-/** Summary emitted whenever an OTLP/HTTP JSON batch is accepted. */
 export interface OtlpIngestReceipt {
   readonly schemaVersion: 1;
   readonly signal: OtlpIngestSignal;
@@ -19,7 +17,6 @@ export interface OtlpIngestReceipt {
   readonly recordCount: number;
 }
 
-/** Configuration for the loopback-only OTLP/HTTP JSON ingest route. */
 export interface OtlpIngestOptions {
   readonly enabled?: boolean | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
@@ -30,10 +27,8 @@ export interface OtlpIngestOptions {
   readonly onIngested?: ((receipt: OtlpIngestReceipt) => void) | undefined;
 }
 
-/** Default maximum accepted OTLP JSON request body size (256 KiB). */
 export const DEFAULT_MAX_OTLP_PAYLOAD_BYTES = 256 * 1024;
 
-/** Default maximum JSONL spool size before single-generation rotation (8 MiB). */
 export const DEFAULT_MAX_OTLP_SPOOL_BYTES = 8 * 1024 * 1024;
 
 const MAX_ATTR_WALK_DEPTH = 24;
@@ -54,7 +49,6 @@ const OTLP_SIGNAL_SHAPE: Readonly<
 
 type Responder = ReturnType<typeof createRequestResponder>;
 
-/** Context passed to the loopback OTLP/HTTP JSON POST handler. */
 export interface HandleOtlpIngestContext {
   readonly req: http.IncomingMessage;
   readonly pathname: string;
@@ -63,7 +57,6 @@ export interface HandleOtlpIngestContext {
   readonly responder: Responder;
 }
 
-/** Resolve whether OTLP ingest is enabled under fail-closed canonical switch semantics. */
 export function isOtlpIngestEnabled(options?: OtlpIngestOptions): boolean {
   if (typeof options?.enabled === "boolean") {
     return options.enabled;
@@ -71,12 +64,10 @@ export function isOtlpIngestEnabled(options?: OtlpIngestOptions): boolean {
   return resolveConsoleSwitches(options?.env).otlpIngestEnabled;
 }
 
-/** Return the OTLP signal name for `/v1/traces` or `/v1/logs`, or null for other paths. */
 export function resolveOtlpIngestSignal(pathname: string): OtlpIngestSignal | null {
   return OTLP_PATH_SIGNAL[pathname] ?? null;
 }
 
-/** Verify fail-closed that a remote socket address is strictly loopback. */
 export function isLoopbackRemoteAddress(remoteAddress: string | undefined): boolean {
   if (typeof remoteAddress !== "string" || remoteAddress.trim().length === 0) {
     return false;
@@ -201,7 +192,6 @@ function validateOtlpRequestGuards(ctx: HandleOtlpIngestContext): OtlpIngestSign
   return validateOtlpOriginAndMedia(ctx) ? signal : null;
 }
 
-/** Handle loopback-only OTLP/HTTP JSON POST requests to `/v1/traces` and `/v1/logs`. */
 export async function handleOtlpIngestPost(ctx: HandleOtlpIngestContext): Promise<void> {
   const signal = validateOtlpRequestGuards(ctx);
   if (!signal) return;

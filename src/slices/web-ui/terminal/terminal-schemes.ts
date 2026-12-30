@@ -1,6 +1,5 @@
 import { isPlainObject } from "../terminal-shared.ts";
 
-/** Xterm.js color palette derived from a Windows Terminal color scheme. */
 export interface XtermThemePalette {
   readonly background: string;
   readonly foreground: string;
@@ -128,7 +127,6 @@ function scanJsonStringEnd(text: string, start: number): number {
   return i;
 }
 
-/** Strip line/block comments and trailing commas from JSONC text. */
 export function stripJsonc(text: string): string {
   let out = "";
   let i = 0;

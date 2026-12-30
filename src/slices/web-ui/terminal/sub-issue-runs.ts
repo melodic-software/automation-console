@@ -32,7 +32,6 @@ async function readRuns(
   }
 }
 
-/** Queued and running workflow runs of the given repositories, bounded and fail-soft. */
 export async function fetchActiveRuns(
   repositories: readonly string[],
   execImpl: HilExecFileImpl,

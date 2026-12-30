@@ -1,6 +1,5 @@
 import { isPlainObject, trimTrailingSlashes, tryParseJson } from "../../shared/guards.ts";
 
-/** Normalized push event received from an external stream or loopback trigger. */
 export interface IncomingDaemonEvent {
   readonly type: string;
   readonly repository?: string | undefined;
@@ -9,17 +8,12 @@ export interface IncomingDaemonEvent {
   readonly source?: string | undefined;
 }
 
-/** Callback surface provided by the daemon to an EventSourcePort implementation. */
 export interface EventSourceHandlers {
   readonly onEvent: (event: IncomingDaemonEvent) => void;
   readonly onActiveChange?: ((active: boolean) => void) | undefined;
   readonly onError?: ((error: unknown, retrying?: boolean) => void) | undefined;
 }
 
-/**
- * Inverted capability seam (Hollywood Principle) for push-based event ingestion.
- * Implementations push incoming events to the daemon instead of relying on fixed polling.
- */
 export interface EventSourcePort {
   readonly name: string;
   readonly start: (handlers: EventSourceHandlers) => Promise<void> | void;
@@ -133,10 +127,6 @@ function resolveEventSource(
   return defaultSource;
 }
 
-/**
- * Parse a single NDJSON line (such as a `gh event listen` CloudEvent or custom push JSON)
- * into a sanitized `IncomingDaemonEvent`, returning `null` for blank or malformed lines.
- */
 export function parseIncomingEventLine(
   rawLine: string,
   defaultSource?: string,
@@ -207,7 +197,6 @@ function normalizeIncomingEvent(
   });
 }
 
-/** Options for the debounced event-to-refresh coordinator. */
 export interface EventRefreshCoordinatorOptions {
   readonly debounceMs?: number | undefined;
   readonly maxWaitMs?: number | undefined;
@@ -217,17 +206,12 @@ export interface EventRefreshCoordinatorOptions {
   readonly onEventAccepted?: ((event: IncomingDaemonEvent) => void) | undefined;
 }
 
-/** Handle returned by `createEventRefreshCoordinator`. */
 export interface EventRefreshCoordinator {
   readonly push: (event: IncomingDaemonEvent) => void;
   readonly flush: () => void;
   readonly stop: () => void;
 }
 
-/**
- * Debounce burst incoming events with a bounded maximum wait and trigger either
- * a single batched targeted-repo refresh or a full cycle refresh, cleanly releasing timers on stop.
- */
 export function createEventRefreshCoordinator(
   options: EventRefreshCoordinatorOptions,
 ): EventRefreshCoordinator {
