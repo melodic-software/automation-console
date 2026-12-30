@@ -97,6 +97,72 @@
       }
     },
     {
+      "includes": ["src/slices/web-ui/github/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../*/**",
+                      "../../**",
+                      "!../*/index.ts",
+                      "!../../*/index.ts",
+                      "!../../shared/**",
+                      "!../../../shared/**",
+                      "#*",
+                      "#*/**"
+                    ],
+                    "message": "A slice imports only shared/ and the index.ts of another slice. Move what two slices need to shared/."
+                  },
+                  {
+                    "group": ["../terminal/**", "**/terminal/**"],
+                    "message": "web-ui/github and web-ui/terminal stay separate. Move shared helpers to web-ui/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/slices/web-ui/terminal/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../*/**",
+                      "../../**",
+                      "!../*/index.ts",
+                      "!../../*/index.ts",
+                      "!../../shared/**",
+                      "!../../../shared/**",
+                      "#*",
+                      "#*/**"
+                    ],
+                    "message": "A slice imports only shared/ and the index.ts of another slice. Move what two slices need to shared/."
+                  },
+                  {
+                    "group": ["../github/**", "**/github/**"],
+                    "message": "web-ui/github and web-ui/terminal stay separate. Move shared helpers to web-ui/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/slices/{bottlenecks,dashboard,status,trace,watch-pr}/**", "!**/*.test.ts"],
       "linter": {
         "rules": {
