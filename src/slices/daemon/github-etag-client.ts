@@ -1,4 +1,4 @@
-import { compactObject } from "../../shared/guards.ts";
+import { compactObject, errorMessage } from "../../shared/guards.ts";
 import type { RateLimitBudgetState } from "../../shared/types.ts";
 import { createEtagDiskStore, type EtagCacheEntry, etagEntryBytes } from "./etag-disk-cache.ts";
 import {
@@ -17,6 +17,7 @@ import {
   buildTransportHeaders,
   type CredentialRouter,
   DEFAULT_GITHUB_API_VERSION,
+  readGraphqlData,
   resolveGraphqlUrl,
 } from "./github-transport.ts";
 import { createLruCache } from "./lru-cache.ts";
@@ -315,7 +316,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
   ): Promise<T> {
     const owner = typeof variables.owner === "string" ? variables.owner : undefined;
     const graphqlUrl = resolveGraphqlUrl(cfg.apiBaseUrl);
-    const res = await sendRequest<{ data?: T; errors?: { message?: string }[] }>({
+    const res = await sendRequest({
       url: graphqlUrl,
       routeLabel: "/graphql",
       method: "POST",
@@ -324,17 +325,11 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
       ...(owner ? { owner } : {}),
       ...(gqlOpts?.apiVersion ? { apiVersion: gqlOpts.apiVersion } : {}),
     });
-    const payload = res.data;
-    if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
-      const errToken = await resolveTokenForOwner(owner);
-      throw new Error(
-        scrubToken(
-          `GitHub GraphQL error: ${payload.errors.map((e) => e.message ?? "unknown").join("; ")}`,
-          errToken,
-        ),
-      );
+    try {
+      return readGraphqlData(res.data) as T;
+    } catch (error) {
+      throw new Error(scrubToken(errorMessage(error), await resolveTokenForOwner(owner)));
     }
-    return (payload?.data ?? (res.data as unknown)) as T;
   }
 
   async function downloadBinary(
