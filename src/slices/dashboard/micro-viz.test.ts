@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { WORKTREES_NOT_READ } from "../../shared/worktree-reasons.ts";
 import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
@@ -431,6 +432,42 @@ test("stage pipeline bars, validation checks, DoD cards, KPI copy, and section r
     assert.doesNotMatch(kpi.detail, /CacheRead|CacheCreate|\(ms\/s\/m\/h\)/u);
     assert.doesNotMatch(kpi.primaryValue, /offline \/ n\/a/u);
   }
+});
+
+test("a repository whose worktrees could not be read stays among the shown rows", () => {
+  const row = {
+    branch: "feat/x",
+    headSha: "a".repeat(40),
+    dirty: true,
+    detached: false,
+    locked: false,
+    stale: false,
+    reasons: ["uncommitted changes"],
+  };
+  const dirty = Array.from({ length: 60 }, (_, index) => ({
+    ...row,
+    path: `/a/${index}`,
+  }));
+  const unread = {
+    ...row,
+    path: "/z/unread",
+    dirty: false,
+    reasons: [`${WORKTREES_NOT_READ}: not a git repository`],
+  };
+  const html = renderWorktreesSection(
+    {
+      schemaVersion: 1,
+      observedAt: "2026-12-05T12:00:00Z",
+      readOnly: true,
+      totalWorktrees: 61,
+      dirtyCount: 60,
+      staleCount: 0,
+      lockedCount: 0,
+      entries: [...dirty, unread],
+    },
+    null,
+  );
+  assert.match(html, /\/z\/unread/u);
 });
 
 test("UX polish: stage pipeline badge matches failure state, DoD details avoid duplicate target text, sparklines damp tiny deltas, and spend/hub headers stay consistent", () => {

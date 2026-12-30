@@ -101,6 +101,37 @@ test("createLocalWorktreeCollector runs on cycle 1 and interval cadence, bounds 
   assert.equal(worktreeListCalls, 2);
 });
 
+test("a repository whose worktrees git cannot read is listed as unchecked, beside the readable ones", () => {
+  const reposRoot = path.resolve("/virtual/repos");
+  const broken = path.join(reposRoot, "github.com", "acme", "broken");
+  const readable = path.join(reposRoot, "github.com", "acme", "readable");
+  const collector = createLocalWorktreeCollector({
+    reposRoot,
+    pathExists: (p) =>
+      [broken, readable, path.join(broken, ".git"), path.join(readable, ".git")].includes(p),
+    getMtimeMs: () => null,
+    runGit: (cwd, args) => {
+      if (cwd === broken) throw new Error("not a git repository");
+      return args[0] === "worktree"
+        ? `worktree ${readable}\nHEAD ${"a".repeat(40)}\nbranch refs/heads/main\n`
+        : "";
+    },
+  });
+  const report = collector.auditIfDue({
+    targets: [
+      { owner: "acme", repo: "broken" },
+      { owner: "acme", repo: "readable" },
+    ],
+    cycleCount: 1,
+    observedAt: "2026-12-05T12:00:00Z",
+  });
+  assert.equal(report?.totalWorktrees, 2);
+  assert.equal(report?.uncheckedCount, 1);
+  const unread = report?.entries[0];
+  assert.equal(unread?.repository, "acme/broken");
+  assert.deepEqual(unread?.reasons, ["worktrees not read: not a git repository"]);
+});
+
 test("resolveLocalRepoCloneDir discovers ghq layout and refuses path traversal", () => {
   const root = "/tmp/ghq-root";
   const expected = path.join(root, "github.com", "acme", "demo");
