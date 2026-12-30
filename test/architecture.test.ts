@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
@@ -17,6 +18,10 @@ const FORBIDDEN_CORE_PACKAGE = ["@melodic-software", "automation-core"].join("/"
 const FORBIDDEN_LOADER_HOOK_RE = new RegExp(`\\b${["register", "Hooks"].join("")}\\b`, "u");
 const MAX_MODULE_LINES = 400;
 const MAX_README_BYTES = 5120;
+const RUNTIME_DEP_FIELDS = ["dependencies", "peerDependencies", "optionalDependencies"] as const;
+const VERIFICATION_ARTIFACT_RE =
+  /(?:(?:^|\/)stateful-report\.json|\.(?:png|jpe?g|gif|webp|mp4|webm|mov|avi))$/iu;
+const HOST_PATH_RE = /(?:\/(?:home|Users)\/[a-zA-Z0-9._-]+|[A-Z]:\\Users\\[a-zA-Z0-9._-]+)/u;
 const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
 const IO_SLICES = new Set(["daemon", "web-ui", "worktree-audit"]);
 
@@ -381,7 +386,73 @@ test("Rule 5: every vertical slice provides index.ts, unit tests, and keeps any 
   }
 });
 
-test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package imports anywhere in automation-console", () => {
+function findPackageDepViolations(pkgJson: Readonly<Record<string, unknown>>): string[] {
+  const violations: string[] = [];
+  for (const field of RUNTIME_DEP_FIELDS) {
+    const deps = pkgJson[field];
+    if (!deps || typeof deps !== "object") continue;
+    for (const name of Object.keys(deps)) {
+      violations.push(
+        `package.json ${field} must stay empty (found ${name}); use Node.js 24 built-ins or shared-files.json`,
+      );
+    }
+  }
+  return violations;
+}
+
+function isAllowedRuntimeImport(spec: string): boolean {
+  return (
+    spec.startsWith(".") || spec.startsWith("#") || spec.startsWith("/") || isNodeBuiltin(spec)
+  );
+}
+
+function findRuntimeDependencyViolations(
+  pkgJson: Readonly<Record<string, unknown>>,
+  fileImports: readonly { readonly file: string; readonly imports: readonly string[] }[],
+): string[] {
+  const violations = findPackageDepViolations(pkgJson);
+  for (const entry of fileImports) {
+    for (const spec of entry.imports) {
+      if (isAllowedRuntimeImport(spec)) continue;
+      violations.push(
+        `${entry.file} imported external runtime package ${spec}; use Node.js 24 built-ins or shared-files.json`,
+      );
+    }
+  }
+  return violations;
+}
+
+function findTrackedVerificationArtifacts(trackedFiles: readonly string[]): string[] {
+  return trackedFiles
+    .filter((file) => VERIFICATION_ARTIFACT_RE.test(file))
+    .map(
+      (file) =>
+        `${file} must not be committed to git; keep verification reports and media with the PR or workflow artifacts, outside git`,
+    );
+}
+
+function findHostPathViolations(
+  files: readonly { readonly path: string; readonly text: string }[],
+): string[] {
+  const violations: string[] = [];
+  for (const file of files) {
+    const match = HOST_PATH_RE.exec(file.text);
+    if (match) {
+      violations.push(
+        `${file.path} contains machine-specific host path "${match[0]}"; replace with a neutral fixture path`,
+      );
+    }
+  }
+  return violations;
+}
+
+function listTrackedFiles(paths: readonly string[] = []): string[] {
+  const args = paths.length > 0 ? ["ls-files", "--", ...paths] : ["ls-files"];
+  const raw = execFileSync("git", args, { cwd: PKG_ROOT, encoding: "utf8" });
+  return raw.split("\n").filter((file) => file.length > 0);
+}
+
+test("Rule 6: zero runtime dependencies, automation-core deps, loader hooks, or relative cross-package imports", () => {
   const pkgJson = JSON.parse(readFileSync(path.join(PKG_ROOT, "package.json"), "utf8")) as Record<
     string,
     unknown
@@ -402,6 +473,11 @@ test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package
     }
   }
 
+  const runtimeImports = ["bin", "src"]
+    .flatMap((dirName) => walkFiles(path.join(PKG_ROOT, dirName)))
+    .map((file) => ({ file: posixRelative(PKG_ROOT, file), imports: importsOf(file) }));
+  assert.deepEqual(findRuntimeDependencyViolations(pkgJson, runtimeImports), []);
+
   const binPath = path.join(PKG_ROOT, "bin", "automation-console.mjs");
   assert.doesNotMatch(
     readFileSync(binPath, "utf8"),
@@ -412,6 +488,16 @@ test("Rule 6: zero automation-core deps, loader hooks, or relative cross-package
   for (const dirName of ["src", "bin", "scripts", "test"]) {
     checkCrossPackageImports(path.join(PKG_ROOT, dirName));
   }
+});
+
+test("Rule 6a: zero-runtime-dependency guard catches package.json dependencies and bare package imports", () => {
+  const violations = findRuntimeDependencyViolations(
+    { dependencies: { chalk: "^5.0.0" }, devDependencies: { typescript: "7.1.2" } },
+    [{ file: "src/cli.ts", imports: ["node:fs", "./cli-args.ts", "chalk"] }],
+  );
+  assert.equal(violations.length, 2);
+  assert.match(violations[0] ?? "", /package\.json dependencies must stay empty \(found chalk\)/u);
+  assert.match(violations[1] ?? "", /src\/cli\.ts imported external runtime package chalk/u);
 });
 
 test("Rule 7: zero .mjs files exist under src/, scripts/, or test/ (only the CLI and standards tools are permitted)", () => {
@@ -471,4 +557,34 @@ test("Rule 10: strict loopback CSP includes media-src 'self' without frame-src o
     "utf8",
   );
   assert.match(routesSource, /"cache-control":\s*"no-cache"/u);
+});
+
+test("Rule 11: verification reports and media stay outside git", () => {
+  assert.deepEqual(findTrackedVerificationArtifacts(listTrackedFiles()), []);
+  const sampleViolations = findTrackedVerificationArtifacts([
+    "README.md",
+    "stateful-report.json",
+    "evidence/inbox-dark-1440.png",
+    "evidence/walkthrough.mp4",
+  ]);
+  assert.equal(sampleViolations.length, 3);
+  assert.match(sampleViolations[0] ?? "", /outside git/u);
+});
+
+test("Rule 12: fixtures, source, scripts, and tests contain no machine-specific host paths", () => {
+  const tracked = listTrackedFiles(["fixtures", "src", "scripts", "test"]).map((rel) => ({
+    path: rel,
+    text: readFileSync(path.join(PKG_ROOT, rel), "utf8"),
+  }));
+  assert.deepEqual(findHostPathViolations(tracked), []);
+
+  const linuxHome = ["", "home", "alice", "repo"].join("/");
+  const macHome = ["", "Users", "alice", "repo"].join("/");
+  const winHome = ["C:", "Users", "alice", "repo"].join("\\");
+  const sampleViolations = findHostPathViolations([
+    { path: "fixtures/bad.json", text: `{"cwd":"${linuxHome}"}` },
+    { path: "test/bad.test.ts", text: `const p = "${macHome}";` },
+    { path: "test/win.test.ts", text: `const p = "${winHome}";` },
+  ]);
+  assert.equal(sampleViolations.length, 3);
 });

@@ -418,6 +418,29 @@ test("validateStateJson and validateBottlenecksJson enforce contracts and list p
   assert.ok(badBottlenecks.errors.some((e) => e.includes("laneEligibleAutonomousMergeShare")));
   assert.ok(badBottlenecks.errors.some((e) => e.includes("spendByCategory")));
   assert.ok(badBottlenecks.errors.some((e) => e.includes("wasteSummary")));
+
+  const nanState = validateStateJson(
+    probe(
+      JSON.stringify({
+        ...(JSON.parse(VALID_STATE) as Record<string, unknown>),
+        kpiCards: [{ id: "e2e-lead-time", value: "NaN ms", detail: "undefined" }],
+      }),
+    ),
+  );
+  assert.equal(nanState.ok, false);
+  assert.ok(nanState.errors.some((e) => e.includes("found NaN in /api/state kpiCards")));
+  assert.ok(nanState.errors.some((e) => e.includes("found undefined in /api/state kpiCards")));
+
+  const nanBottlenecks = validateBottlenecksJson(
+    probe(
+      JSON.stringify({
+        ...(JSON.parse(VALID_BOTTLENECKS) as Record<string, unknown>),
+        spendBreakdown: { ...SAMPLE_SPEND_BREAKDOWN, note: "NaN USD" },
+      }),
+    ),
+  );
+  assert.equal(nanBottlenecks.ok, false);
+  assert.ok(nanBottlenecks.errors.some((e) => e.includes("found NaN in /api/bottlenecks rollup")));
 });
 
 test("verifyLiveMonitor probes all 18 canonical routes and security checks, waits for readiness, and formats PASS/FAIL", async () => {

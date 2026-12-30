@@ -5,7 +5,7 @@ Local-first real-time automation console and human-in-the-loop dashboard for Git
 ## Overview
 
 - **Zero runtime dependencies:** Runs directly on Node.js 24 via native erasable TypeScript (`bin/automation-console.mjs`) without installing `node_modules`.
-- **Loopback Web UI & SSE:** Serves `127.0.0.1` / `::1` only with strict Host/Origin + `X-Console-Token` CSRF guards, `GET /api/events` SSE streaming, secret-scrubbed `/api/runs` inspection, and opt-in allowlisted `POST /api/hil/{dispatch,signal}` routes.
+- **Loopback Web UI & SSE:** Serves `127.0.0.1` / `::1` only with strict Host/Origin + `X-Console-Token` CSRF guards, `GET /api/events` SSE streaming, secret-scrubbed `/api/runs` inspection, and opt-in allowlisted `/api/hil/*` mutation routes.
 
 ## Quick Start
 
@@ -43,15 +43,6 @@ With HIL writes allowed (`--hil-repo` or `--hil-org`), open a `needs-human` PR u
 - PR counts include drafts. They do not establish admission, claims or available capacity, and a configured stage does not establish permission.
 - Collection is bounded by page and download limits (`historyLimits` lists the limited sources), so older records can stay excluded.
 - Historical totals cover this collector's cached artifacts. Compare each total with its own snapshot, and compare run and attempt IDs before adding totals from two machines.
-
-## Development Checks
-
-```bash
-npm run check
-npm run check:diff
-npm run test:arch
-npm run verify -- --url http://127.0.0.1:8775 --wait-ready-ms 15000
-```
 
 ## License
 

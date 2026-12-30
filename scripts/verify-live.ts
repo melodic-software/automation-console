@@ -325,6 +325,12 @@ function pushRenderDefects(body: string, label: string, errs: string[]): void {
   if (/\u2014/u.test(body)) errs.push(`found em-dash character in ${label}`);
 }
 
+function pushJsonRenderDefects(value: unknown, label: string, errs: string[]): void {
+  const serialized = JSON.stringify(value) ?? "";
+  if (/\bNaN\b/u.test(serialized)) errs.push(`found NaN in ${label}`);
+  if (/\bundefined\b/u.test(serialized)) errs.push(`found undefined in ${label}`);
+}
+
 export function validateHtmlEndpoint(route: string, probe: VerifyProbe): VerifyCheckResult {
   const errs = collectProbeBaseErrors(probe);
   if (route === "/") validateSecurityHeaders(probe, errs);
@@ -411,7 +417,13 @@ export function validateStateJson(probe: VerifyProbe): VerifyCheckResult {
     for (const k of ["stages", "kpiCards"]) {
       const val = parsed[k];
       if (!Array.isArray(val) || val.length === 0) errs.push(`${k} must be a non-empty array`);
+      else pushJsonRenderDefects(val, `/api/state ${k}`, errs);
     }
+    pushJsonRenderDefects(
+      { spendBreakdown: parsed.spendBreakdown, wasteSummary: parsed.wasteSummary },
+      "/api/state spend/waste",
+      errs,
+    );
     validateDodScorecard(parsed, errs);
     validateStateSnapshot(parsed, errs);
   });
@@ -422,6 +434,15 @@ export function validateBottlenecksJson(probe: VerifyProbe): VerifyCheckResult {
     for (const k of ["bottlenecks", "mainRedByRepo"]) requireArray(parsed, k, errs);
     const rollup = reqObj(parsed, "kpiRollup", errs, "kpiRollup object");
     if (!rollup) return;
+    pushJsonRenderDefects(
+      {
+        kpiRollup: rollup,
+        spendBreakdown: parsed.spendBreakdown,
+        wasteSummary: parsed.wasteSummary,
+      },
+      "/api/bottlenecks rollup",
+      errs,
+    );
     for (const k of ["e2eLeadTime", "mergeQueue", "autonomousMerge", "perfBudget"]) {
       reqObj(rollup, k, errs, `kpiRollup.${k}`);
     }
