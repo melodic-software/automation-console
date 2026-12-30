@@ -47,7 +47,6 @@ jobs:
               knip.json
               package.json
               package-lock.json
-              schemas/**
               scripts/**
               shared-files.json
               shared-files.mjs

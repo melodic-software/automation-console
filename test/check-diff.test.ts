@@ -242,6 +242,6 @@ test("evaluateKnipRun reads the report beside a warning and fails without a repo
   ]);
 });
 
-test("the Biome step passes when a change touches only schemas that Biome does not cover", () => {
-  assert.equal(runBiomeCi(["schemas/console-profile.schema.json"]).status, "PASS");
+test("the Biome step passes when a change touches only files that Biome does not cover", () => {
+  assert.equal(runBiomeCi(["assets/terminal/xterm.min.js"]).status, "PASS");
 });

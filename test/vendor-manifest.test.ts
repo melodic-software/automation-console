@@ -11,7 +11,6 @@ import manifest from "../shared-files.json" with { type: "json" };
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CONFIG = "#automation-config/";
-const SCHEMAS = "schemas";
 const SHARED = ".shared-files";
 const ENGINE = `../${SHARED}/standards/components/vendor-module-purity/vendor-module-purity.mjs`;
 const SHARED_ROOT = path.join(ROOT, SHARED, path.sep);
@@ -24,12 +23,9 @@ interface VendorPurityEngine {
 
 const { assertPureVendorModule, scanJsModule } = (await import(ENGINE)) as VendorPurityEngine;
 
-test("Git tracks only console schemas and no fetched files", () => {
-  const tracked = execFileSync("git", ["ls-files", "--", SCHEMAS, SHARED], {
-    cwd: ROOT,
-    encoding: "utf8",
-  });
-  assert.equal(tracked.trim(), `${SCHEMAS}/console-profile.schema.json`);
+test("Git tracks no fetched files", () => {
+  const tracked = execFileSync("git", ["ls-files", "--", SHARED], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(tracked.trim(), "");
 });
 
 test("the shared files manifest names exactly the upstream schemas imported by the console and tests", () => {
