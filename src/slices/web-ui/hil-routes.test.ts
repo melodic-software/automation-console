@@ -487,6 +487,13 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
           state: "active",
         },
         {
+          path: ".github/workflows/on-automation-event.yml",
+          fileName: "on-automation-event.yml",
+          stem: "on-automation-event",
+          name: "On Automation Event",
+          state: "active",
+        },
+        {
           path: ".github/workflows/deploy.yml",
           fileName: "deploy.yml",
           stem: "deploy",
@@ -544,6 +551,16 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
     assert.equal(dispatchRes.status, 202);
     const dispatchJson = await dispatchRes.json();
     assert.equal(dispatchJson.event.stage, "pr-pipeline");
+
+    const automationRes = await postHil(srv, "dispatch", session.csrfToken, {
+      repository: "acme/web",
+      workflow: "on-automation-event.yml",
+      ref: "main",
+      inputs: { automation: "issue-triage", "issue-number": "42" },
+    });
+    assert.equal(automationRes.status, 202);
+    const automationJson = await automationRes.json();
+    assert.equal(automationJson.event.stage, "intake");
 
     const fieldRes = await postHil(srv, "signal", session.csrfToken, {
       repository: "acme/web",

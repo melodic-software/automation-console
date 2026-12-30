@@ -68,6 +68,7 @@ const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 const WORKFLOW_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
+  "on-automation-event.yml": "Run one automation, chosen by the automation input.",
   "on-issue-triage.yml": "Classify an issue and evaluate work readiness.",
   "on-triage-explore.yml": "Gather repository context and produce an issue brief.",
   "on-work-implement.yml": "Run an implementation agent for an admitted work item.",
