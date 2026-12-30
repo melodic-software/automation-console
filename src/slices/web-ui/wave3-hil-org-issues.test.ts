@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { createAuditLogger } from "./audit-log.ts";
 import { sortChecksBySeverity } from "./client/entity-sections.js";
-import { defaultExecGh } from "./github/github-entity-fetch.ts";
+import { defaultExecGh } from "./github/entity-fetch.ts";
 import {
   executeAsyncResumeComment,
   executeCreateGitHubIssue,

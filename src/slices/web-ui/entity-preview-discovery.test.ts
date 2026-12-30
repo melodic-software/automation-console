@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { startDashboardServer } from "./dashboard-server.ts";
-import { fetchGitHubEntityViaGh } from "./github/github-entity-fetch.ts";
+import { fetchGitHubEntityViaGh } from "./github/entity-fetch.ts";
 import type { HilExecFileImpl } from "./hil-validators.ts";
 import { emptySnapshot } from "./test-server.ts";
 

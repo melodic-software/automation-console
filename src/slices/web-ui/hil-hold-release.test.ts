@@ -125,7 +125,7 @@ test("release-hold accepts an uppercase SHA for the same commit", async (t) => {
 });
 
 test("live PR inspector exposes the latest review hold for this head only", async () => {
-  const { fetchGitHubEntityViaGh } = await import("./github/github-entity-fetch.ts");
+  const { fetchGitHubEntityViaGh } = await import("./github/entity-fetch.ts");
   const comment = (
     sha: string,
     message: string,

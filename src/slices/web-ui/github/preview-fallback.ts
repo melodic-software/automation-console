@@ -1,9 +1,9 @@
+import type { EntityActivityItem } from "./hil-issue-actions.ts";
 import {
   extractRawCommentEntries,
   toPreviewSource,
   validateAllowlistedPreviewUrl,
-} from "./github-preview-markers.ts";
-import type { EntityActivityItem } from "./hil-issue-actions.ts";
+} from "./preview-markers.ts";
 import { isTrustedPreviewAuthor, type PreviewSource } from "./preview-provenance.ts";
 
 export interface PreviewUrls {

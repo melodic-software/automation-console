@@ -18,9 +18,6 @@ import {
 import { readEntityAttachments } from "./entity-attachments-reader.ts";
 import { discoverEntityPreviews, readHistoricalPreviews } from "./entity-preview-discovery.ts";
 import { ENTITY_PAGE_SIZE, type EntityTarget, readEntityJson } from "./entity-read.ts";
-import type { PreviewUrls } from "./github-preview-fallback.ts";
-import type { PreviewDeployment } from "./github-preview-markers.ts";
-import { fetchSubIssues, type GitHubSubIssueItem } from "./github-sub-issues.ts";
 import {
   type AsyncResumeRequest,
   type CreatedGitHubIssue,
@@ -36,6 +33,9 @@ import {
   type PlainCommentRequest,
 } from "./hil-issue-actions.ts";
 import { latestHoldReason } from "./pr-hold-reason.ts";
+import type { PreviewUrls } from "./preview-fallback.ts";
+import type { PreviewDeployment } from "./preview-markers.ts";
+import { fetchSubIssues, type GitHubSubIssueItem } from "./sub-issues.ts";
 
 interface GitHubEntitySnapshot extends EntityTarget {
   readonly headSha?: string;

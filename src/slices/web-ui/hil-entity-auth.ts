@@ -1,7 +1,7 @@
 import type http from "node:http";
 
 import type { AuditLogger } from "./audit-log.ts";
-import type { ResolvedEntityClient } from "./github/github-entity-fetch.ts";
+import type { ResolvedEntityClient } from "./github/entity-fetch.ts";
 import { readHilRequest } from "./hil-request-gate.ts";
 import {
   type HilRouteOptions,

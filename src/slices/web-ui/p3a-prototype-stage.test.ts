@@ -2,12 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { type DashboardSnapshot, startDashboardServer } from "./dashboard-server.ts";
-import { extractFallbackPreviewUrls } from "./github/github-preview-fallback.ts";
-import {
-  inferPreviewVisibility,
-  parseAutomationPreviewMarkers,
-} from "./github/github-preview-markers.ts";
 import { buildAsyncResumeComment } from "./github/hil-issue-actions.ts";
+import { extractFallbackPreviewUrls } from "./github/preview-fallback.ts";
+import { inferPreviewVisibility, parseAutomationPreviewMarkers } from "./github/preview-markers.ts";
 
 function makeSnapshot(repos: readonly string[] = ["acme/app"]): DashboardSnapshot {
   return {

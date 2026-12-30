@@ -12,9 +12,9 @@ import {
   HIL_REPO_NOT_ALLOWLISTED_MESSAGE,
 } from "../../shared/hil-hints.ts";
 import { type DashboardSnapshot, startDashboardServer } from "./dashboard-server.ts";
-import { fetchGitHubEntityViaGh } from "./github/github-entity-fetch.ts";
-import { extractFallbackPreviewUrls } from "./github/github-preview-fallback.ts";
-import { parseAutomationPreviewMarkers } from "./github/github-preview-markers.ts";
+import { fetchGitHubEntityViaGh } from "./github/entity-fetch.ts";
+import { extractFallbackPreviewUrls } from "./github/preview-fallback.ts";
+import { parseAutomationPreviewMarkers } from "./github/preview-markers.ts";
 import { createTransportHilMutationClient } from "./hil-github-client.ts";
 
 function makeSnapshot(observedAt: string, cycleCount: number): DashboardSnapshot {

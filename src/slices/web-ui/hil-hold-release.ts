@@ -1,5 +1,5 @@
+import { defaultExecGh, type HilEntityClient } from "./github/entity-fetch.ts";
 import { readEntityJson } from "./github/entity-read.ts";
-import { defaultExecGh, type HilEntityClient } from "./github/github-entity-fetch.ts";
 import {
   type ActionAuthContext,
   parseVerifiedAction,

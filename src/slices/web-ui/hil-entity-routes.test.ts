@@ -11,7 +11,7 @@ import {
   fetchGitHubEntityViaGh,
   fetchGitHubJobViaGh,
   resolveRepoInventoryData,
-} from "./github/github-entity-fetch.ts";
+} from "./github/entity-fetch.ts";
 import {
   classifyInventoryLabelRole,
   hasWorkflowDispatchTrigger,
