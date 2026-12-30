@@ -3,6 +3,7 @@ import type http from "node:http";
 import { errorMessage } from "../../shared/guards.ts";
 import { formatHilRepoAllowlistHint } from "../../shared/hil-hints.ts";
 import type { AuditActionKind, AuditLogger } from "./audit-log.ts";
+import { runAuditedMutation, tryRecordAudit } from "./hil-entity-auth.ts";
 import {
   emitHilMutationRefresh,
   type HilMutationRefreshContext,
@@ -12,7 +13,6 @@ import { readHilRequest } from "./hil-request-gate.ts";
 import { type HilRouteOptions, isValidRepositoryName, resolveHilAccess } from "./hil-validators.ts";
 import type { createRequestResponder } from "./http-errors.ts";
 import { validateCsrfAndOrigin } from "./loopback-security.ts";
-import { runAuditedMutation, tryRecordAudit } from "./terminal/hil-entity-auth.ts";
 
 type Responder = ReturnType<typeof createRequestResponder>;
 

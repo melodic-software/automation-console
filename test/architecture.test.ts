@@ -328,3 +328,24 @@ test("Rule 12: fixtures, source, scripts, and tests contain no machine-specific 
   ]);
   assert.equal(sampleViolations.length, 5);
 });
+
+test("Rule 13: web-ui github/ and terminal/ never import from each other", () => {
+  const webUiRoot = path.join(SLICES_ROOT, "web-ui");
+  for (const [folder, forbidden] of [
+    ["github", "terminal"],
+    ["terminal", "github"],
+  ] as const) {
+    const forbiddenDir = `${path.join(webUiRoot, forbidden)}${path.sep}`;
+    for (const file of filesUnder(path.join(webUiRoot, folder))) {
+      const specifiers = readFileSync(file, "utf8").matchAll(
+        /\b(?:from|import)\s*\(?\s*["'](\.[^"']*)["']/gu,
+      );
+      for (const [, specifier = ""] of specifiers) {
+        assert.ok(
+          !path.resolve(path.dirname(file), specifier).startsWith(forbiddenDir),
+          `${posixRelative(SRC_ROOT, file)} must not import from web-ui/${forbidden}/ (${specifier})`,
+        );
+      }
+    }
+  }
+});

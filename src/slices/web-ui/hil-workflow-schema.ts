@@ -1,14 +1,14 @@
 import {
   resolveWorkflowClassification,
   type WorkflowTriggerKind,
-} from "./terminal/inventory-labels.ts";
-import { stripComment, unquoteScalar } from "./terminal/yaml-scalars.ts";
+} from "./github/inventory-labels.ts";
+import { stripComment, unquoteScalar } from "./yaml-scalars.ts";
 
 export {
   classifyInventoryLabelRole,
   type NormalizedInventoryLabel,
   normalizeInventoryLabel,
-} from "./terminal/inventory-labels.ts";
+} from "./github/inventory-labels.ts";
 
 export interface WorkflowDispatchInputSchema {
   readonly name: string;

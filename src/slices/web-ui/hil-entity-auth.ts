@@ -1,23 +1,23 @@
 import type http from "node:http";
 
-import type { AuditLogger } from "../audit-log.ts";
-import { readHilRequest } from "../hil-request-gate.ts";
+import type { AuditLogger } from "./audit-log.ts";
+import type { ResolvedEntityClient } from "./github/entity-fetch.ts";
+import { readHilRequest } from "./hil-request-gate.ts";
 import {
   type HilRouteOptions,
   isValidRepositoryName,
   resolveHilAccess,
   resolveLabelPoliciesForRepo,
-} from "../hil-validators.ts";
-import { isBlockedRerunJobName } from "../hil-workflow-schema.ts";
-import type { createRequestResponder } from "../http-errors.ts";
-import { readConsoleTokenHeader, verifyCsrfToken } from "../loopback-security.ts";
+} from "./hil-validators.ts";
+import { isBlockedRerunJobName } from "./hil-workflow-schema.ts";
+import type { createRequestResponder } from "./http-errors.ts";
+import { readConsoleTokenHeader, verifyCsrfToken } from "./loopback-security.ts";
 import {
   errorMessage,
   formatHilRepoAllowlistHint,
   HIL_REPO_NOT_ALLOWLISTED_MESSAGE,
   type RepoConventionSummary,
-} from "../terminal-shared.ts";
-import type { ResolvedEntityClient } from "./github-entity-fetch.ts";
+} from "./terminal-shared.ts";
 
 const MAX_BODY_BYTES = 32 * 1024;
 type Responder = ReturnType<typeof createRequestResponder>;

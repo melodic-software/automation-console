@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 
 import { isPlainObject, parseJsonFileText } from "../terminal-shared.ts";
-import { stripComment, unquoteScalar } from "./yaml-scalars.ts";
+import { stripComment, unquoteScalar } from "../yaml-scalars.ts";
 
 export interface ParsedPluginProfileYaml {
   readonly description: string | null;

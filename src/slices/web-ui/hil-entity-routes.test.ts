@@ -8,6 +8,11 @@ import { errorMessage } from "../../shared/guards.ts";
 import { initTerminalWorkspace } from "./client/terminal-workspace.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import {
+  fetchGitHubEntityViaGh,
+  fetchGitHubJobViaGh,
+  resolveRepoInventoryData,
+} from "./github/entity-fetch.ts";
+import {
   classifyInventoryLabelRole,
   hasWorkflowDispatchTrigger,
   isBlockedRerunJobName,
@@ -15,11 +20,6 @@ import {
   parseWorkflowDispatchInputs,
   sortInventoryWorkflows,
 } from "./hil-workflow-schema.ts";
-import {
-  fetchGitHubEntityViaGh,
-  fetchGitHubJobViaGh,
-  resolveRepoInventoryData,
-} from "./terminal/github-entity-fetch.ts";
 import { emptySnapshot } from "./test-server.ts";
 
 test("hil-workflow-schema parses workflow_dispatch inputs, prioritizes dispatchable workflows, classifies labels, and blocks deploy reruns", () => {
