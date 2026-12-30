@@ -22,7 +22,6 @@ workflows:
         - 'melodic-software/ci-workflows@main'
     '.github/workflows/pr-require-checks.yml':
         - 'melodic-software/ci-workflows@main'
-    '.github/workflows/pr-verify-stateful.yml': []
 dependencies:
     'actions/checkout@v7':
         ref: 'v7'
@@ -41,7 +40,7 @@ dependencies:
         repo_id: 189476904
     'melodic-software/ci-workflows@main':
         ref: 'main'
-        commit: 'sha1-c7d8844eea205ae39e3145384737888a79ed1332'
+        commit: 'sha1-5932f16632a0bfcafd4ae288af27352fa726dac7'
         owner_id: 58273638
         repo_id: 1277198087
         uses:
