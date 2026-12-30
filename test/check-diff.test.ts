@@ -199,7 +199,7 @@ const KNIP_REPORT = JSON.stringify({ issues: [{ file: "src/a.ts", exports: [{ na
 const KNIP_RUN = { status: 1, stdout: KNIP_REPORT, output: KNIP_REPORT };
 
 test("evaluateKnipRun asks for the installed packages instead of counting false findings", () => {
-  const [step, ...rest] = evaluateKnipRun(KNIP_RUN, [], 5, false);
+  const [step, ...rest] = evaluateKnipRun(KNIP_RUN, [], false);
   assert.equal(step?.status, "FAIL");
   assert.match(
     step?.detail ?? "",
@@ -212,18 +212,17 @@ test("evaluateKnipRun skips when knip is not available", () => {
   const steps = evaluateKnipRun(
     { status: 127, stdout: "", output: "knip not installed" },
     [],
-    5,
     false,
   );
   assert.deepEqual(steps, [{ name: "knip", status: "SKIP", detail: "knip not installed" }]);
 });
 
-test("evaluateKnipRun holds the ceiling and explains each failure", () => {
+test("evaluateKnipRun fails on a finding in any file and explains each failure", () => {
   assert.deepEqual(
-    evaluateKnipRun(KNIP_RUN, [], 1, true).map((step) => step.status),
-    ["PASS", "PASS"],
+    evaluateKnipRun(KNIP_RUN, [], true).map((step) => step.status),
+    ["PASS", "FAIL"],
   );
-  const failed = evaluateKnipRun(KNIP_RUN, ["src/a.ts"], undefined, true);
+  const failed = evaluateKnipRun(KNIP_RUN, ["src/a.ts"], true);
   assert.deepEqual(
     failed.map((step) => step.status),
     ["FAIL", "FAIL"],
@@ -234,10 +233,10 @@ test("evaluateKnipRun holds the ceiling and explains each failure", () => {
 test("evaluateKnipRun reads the report beside a warning and fails without a report", () => {
   const warned = { status: 0, stdout: KNIP_REPORT, output: `${KNIP_REPORT}\nwarning: old cache` };
   assert.deepEqual(
-    evaluateKnipRun(warned, ["src/a.ts"], 0, true).map((step) => step.status),
+    evaluateKnipRun(warned, ["src/a.ts"], true).map((step) => step.status),
     ["FAIL", "FAIL"],
   );
-  assert.deepEqual(evaluateKnipRun({ status: 0, stdout: "", output: "" }, [], 5, true), [
+  assert.deepEqual(evaluateKnipRun({ status: 0, stdout: "", output: "" }, [], true), [
     { name: "knip", status: "FAIL", detail: "knip parse failed" },
   ]);
 });

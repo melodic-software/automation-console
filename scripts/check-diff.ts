@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { parseJsonFileText, tryParseJson } from "../src/shared/guards.ts";
+import { tryParseJson } from "../src/shared/guards.ts";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
-const RATCHETS_FILE = ".github/static-analysis-ratchets.json";
-const RATCHETS_PATH = path.join(PKG_ROOT, RATCHETS_FILE);
 
 function readGitCommonDir(cwd: string): string | null {
   const res = spawnSync("git", ["rev-parse", "--git-common-dir"], { cwd, encoding: "utf8" });
@@ -60,14 +58,14 @@ const BARE_JSON_PARSE_REMEDY =
   "Rule: the error of JSON.parse can quote the text, so the function that parses also catches it, except in the browser client. Fix: catch it there and write a message that names the source and the fix; parseJsonFileText (for a file) and tryParseJson in src/shared/guards.ts catch it for you. Not a fix: an ignore comment, or a catch that passes the error message on.";
 const BIOME_REPORT_REMEDY =
   "Rule: Biome runs and prints a JSON report. Fix: correct the problem that Biome names above; run `npm ci --ignore-scripts` if Biome is missing, or `lefthook install` if biome.sh is missing. Not a fix: skipping this check.";
-const BIOME_RATCHET_REMEDY =
-  "Rule: the whole repository stays at or under tools.biome.maxFindings in .github/static-analysis-ratchets.json. Fix: run `npm run lint:complexity` to list the findings, then split or simplify the functions this change made too complex. Not a fix: raising maxFindings, or an ignore comment.";
+const BIOME_COMPLEXITY_REMEDY =
+  "Rule: no function in the repository is over the complexity limits. Fix: run `npm run lint:complexity` to list the findings, then split or simplify the functions this change made too complex. Not a fix: a higher limit, or an ignore comment.";
 const KNIP_DIFF_REMEDY =
   "Rule: a changed file has no unused file, export or type. Fix: run `npm run deadcode` to list the names, then delete the unused code, or only its `export` when the same file still uses it. Not a fix: an ignore in knip.json, or an import that only a test needs.";
-const KNIP_RATCHET_REMEDY =
-  "Rule: the whole repository stays at or under tools.knip.maxFindings in .github/static-analysis-ratchets.json. Fix: run `npm run deadcode` to list the findings, then delete the unused code or package this change added. Not a fix: raising maxFindings, or an ignore in knip.json.";
+const KNIP_ALL_REMEDY =
+  "Rule: the repository has no unused file, export, type or package. Fix: run `npm run deadcode` to list the findings, then delete the unused code or package. Not a fix: an ignore in knip.json.";
 const KNIP_NEEDS_PACKAGES =
-  "node_modules is missing, so knip reports used packages as unused. Rule: knip runs with the locked packages installed. Fix: run `npm ci --ignore-scripts`, then repeat the check. Not a fix: raising maxFindings, or an ignore in knip.json.";
+  "node_modules is missing, so knip reports used packages as unused. Rule: knip runs with the locked packages installed. Fix: run `npm ci --ignore-scripts`, then repeat the check. Not a fix: an ignore in knip.json.";
 const KNIP_KEYS = [
   "exports",
   "types",
@@ -81,13 +79,6 @@ interface CheckStepResult {
   readonly name: string;
   readonly status: "PASS" | "FAIL" | "SKIP";
   readonly detail: string;
-}
-
-interface StaticAnalysisRatchets {
-  readonly tools?: {
-    readonly biome?: { readonly maxFindings?: number };
-    readonly knip?: { readonly maxFindings?: number };
-  };
 }
 
 interface ProcessResult {
@@ -139,14 +130,6 @@ export function parsePorcelainPaths(raw: string): string[] {
     if (/[RC]/u.test(entry.slice(0, 2))) entries.next();
   }
   return out;
-}
-
-function readRatchets(): StaticAnalysisRatchets {
-  if (!existsSync(RATCHETS_PATH)) return {};
-  return parseJsonFileText(
-    RATCHETS_FILE,
-    readFileSync(RATCHETS_PATH, "utf8"),
-  ) as StaticAnalysisRatchets;
 }
 
 function isRegularFile(rel: string): boolean {
@@ -207,14 +190,15 @@ export function runBiomeCi(files: readonly string[]): CheckStepResult {
     : { name, status: "FAIL", detail: res.output.trim() };
 }
 
-function ratchetStep(name: string, count: number, limit: number, remedy: string): CheckStepResult {
-  const summary = `${count} findings (ratchet <= ${limit})`;
-  return count <= limit
+function noFindingsStep(name: string, count: number, remedy: string): CheckStepResult {
+  const summary = `${count} findings in the repository`;
+  return count === 0
     ? { name, status: "PASS", detail: summary }
     : { name, status: "FAIL", detail: `${summary}\n${remedy}` };
 }
 
-function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepResult {
+function runBiomeComplexity(): CheckStepResult {
+  const name = "biome-complexity";
   const res = runSharedBiome([
     "lint",
     ...COMPLEXITY_ONLY,
@@ -222,13 +206,8 @@ function runBiomeComplexityRatchet(maxFindings: number | undefined): CheckStepRe
     "--max-diagnostics=none",
   ]);
   const parsed = parseBiomeReport(res.stdout);
-  if (!parsed) return missingReportStep("biome-complexity-ratchet", res);
-  return ratchetStep(
-    "biome-complexity-ratchet",
-    parsed.summary?.errors ?? 0,
-    maxFindings ?? 0,
-    BIOME_RATCHET_REMEDY,
-  );
+  if (!parsed) return missingReportStep(name, res);
+  return noFindingsStep(name, parsed.summary?.errors ?? 0, BIOME_COMPLEXITY_REMEDY);
 }
 
 function searchCode(
@@ -342,7 +321,6 @@ function runKnipCommand(): ProcessResult {
 export function evaluateKnipRun(
   res: ProcessResult,
   files: readonly string[],
-  maxFindings: number | undefined,
   packagesInstalled: boolean,
 ): readonly CheckStepResult[] {
   if (res.status === 127) {
@@ -368,24 +346,18 @@ export function evaluateKnipRun(
           ? "0 unused in changed files"
           : `${diffHits.join(", ")}\n${KNIP_DIFF_REMEDY}`,
     },
-    ratchetStep("knip-ratchet", total, maxFindings ?? 0, KNIP_RATCHET_REMEDY),
+    noFindingsStep("knip-all", total, KNIP_ALL_REMEDY),
   ];
 }
 
 function main(): void {
   const changed = collectChangedFiles(parseBaseRef(process.argv.slice(2)));
-  const ratchets = readRatchets();
   const results: CheckStepResult[] = [
     runBiomeCi(changed),
-    runBiomeComplexityRatchet(ratchets.tools?.biome?.maxFindings),
+    runBiomeComplexity(),
     checkBooleanLiteralComparisons(changed),
     checkBareJsonParse(changed),
-    ...evaluateKnipRun(
-      runKnipCommand(),
-      changed,
-      ratchets.tools?.knip?.maxFindings,
-      existsSync(path.join(PKG_ROOT, "node_modules")),
-    ),
+    ...evaluateKnipRun(runKnipCommand(), changed, existsSync(path.join(PKG_ROOT, "node_modules"))),
   ];
   let allOk = true;
   for (const step of results) {
