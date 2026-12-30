@@ -11,6 +11,7 @@
       "to": ".shared-files/ci-workflows",
       "paths": [
         "packages/automation-core/package.json",
+        "packages/automation-core/src/capabilities/main-health/fixtures/main-health-vectors.json",
         "packages/automation-core/src/shared/code-hosting/pr-snapshot-parser.ts",
         "packages/automation-core/src/shared/configuration",
         "packages/automation-core/src/shared/kernel",

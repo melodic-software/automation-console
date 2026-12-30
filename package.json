@@ -34,6 +34,7 @@
     "#automation-config/pr-snapshot-parser": "./.shared-files/ci-workflows/packages/automation-core/src/shared/code-hosting/pr-snapshot-parser.ts",
     "#automation-config/retry-policy": "./.shared-files/ci-workflows/packages/automation-core/src/shared/runtime/retry-policy.ts",
     "#automation-config/otlp-primitives": "./.shared-files/ci-workflows/packages/automation-core/src/shared/telemetry/otlp-primitives.ts",
+    "#automation-config/main-health-vectors": "./.shared-files/ci-workflows/packages/automation-core/src/capabilities/main-health/fixtures/main-health-vectors.json",
     "#automation-config/sha256-pure": "./.shared-files/ci-workflows/packages/automation-core/src/shared/telemetry/sha256-pure.ts",
     "#automation-config/trace-context": "./.shared-files/ci-workflows/packages/automation-core/src/shared/telemetry/trace-context.ts",
     "#github-actions-conventions/vocabulary": "./.shared-files/standards/components/github-actions-conventions/vocabulary.json",
