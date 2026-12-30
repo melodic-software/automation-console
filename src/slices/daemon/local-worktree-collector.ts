@@ -159,7 +159,11 @@ function probeWorktreeStatus(
   row: InspectedWorktreeRow,
   shouldCheck: boolean,
   runGit: CollectorRuntime["runGit"],
-): { readonly dirty: boolean; readonly statusChecked: boolean; readonly reasons: string[] } {
+): {
+  readonly dirty: boolean;
+  readonly statusChecked: boolean;
+  readonly reasons: string[];
+} {
   if (row.missingOrPrunable) {
     return {
       dirty: false,
@@ -168,14 +172,26 @@ function probeWorktreeStatus(
     };
   }
   if (!shouldCheck) {
-    return { dirty: false, statusChecked: false, reasons: ["git status skipped (per-repo cap)"] };
+    return {
+      dirty: false,
+      statusChecked: false,
+      reasons: ["git status skipped (per-repo cap)"],
+    };
   }
   try {
     const statusOut = runGit(row.item.path, ["status", "--porcelain", "--ignore-submodules=dirty"]);
     const dirty = statusOut.trim() !== "";
-    return { dirty, statusChecked: true, reasons: dirty ? ["uncommitted changes"] : [] };
+    return {
+      dirty,
+      statusChecked: true,
+      reasons: dirty ? ["uncommitted changes"] : [],
+    };
   } catch {
-    return { dirty: false, statusChecked: false, reasons: ["git status unreadable"] };
+    return {
+      dirty: false,
+      statusChecked: false,
+      reasons: ["git status unreadable"],
+    };
   }
 }
 
@@ -246,7 +262,11 @@ function auditSingleRepo(
   );
 
   return inspected.map((row) =>
-    buildAuditedWorktree(row, statusCheckRows.has(row), { runtime, currentNowMs, repository }),
+    buildAuditedWorktree(row, statusCheckRows.has(row), {
+      runtime,
+      currentNowMs,
+      repository,
+    }),
   );
 }
 
@@ -269,6 +289,25 @@ function buildAuditReport(allItems: AuditedWorktree[], observedAt: string): Work
   });
 }
 
+function describeUnreadRepo(repoDir: string, repository: string, error: unknown): AuditedWorktree {
+  const cause = error instanceof Error ? error.message : String(error);
+  return {
+    prunable: false,
+    entry: Object.freeze({
+      path: repoDir,
+      repository,
+      statusChecked: false,
+      branch: "(unknown)",
+      headSha: "",
+      dirty: false,
+      detached: false,
+      locked: false,
+      stale: false,
+      reasons: Object.freeze([`worktrees not read: ${cause}`]),
+    }),
+  };
+}
+
 function collectAuditedItems(
   targets: readonly MonitoredRepoConfig[],
   reposRoot: string,
@@ -277,20 +316,19 @@ function collectAuditedItems(
 ): { readonly items: AuditedWorktree[]; readonly auditedRepoCount: number } {
   const seenRepoDirs = new Set<string>();
   const items: AuditedWorktree[] = [];
-  let auditedRepoCount = 0;
 
   for (const target of targets) {
     const repoDir = resolveLocalRepoCloneDir(reposRoot, target, runtime.pathExists, runtime.host);
     if (!repoDir || seenRepoDirs.has(repoDir)) continue;
     seenRepoDirs.add(repoDir);
+    const repository = `${target.owner}/${target.repo}`;
     try {
-      items.push(
-        ...auditSingleRepo(repoDir, currentNowMs, `${target.owner}/${target.repo}`, runtime),
-      );
-      auditedRepoCount += 1;
-    } catch {}
+      items.push(...auditSingleRepo(repoDir, currentNowMs, repository, runtime));
+    } catch (error) {
+      items.push(describeUnreadRepo(repoDir, repository, error));
+    }
   }
-  return { items, auditedRepoCount };
+  return { items, auditedRepoCount: seenRepoDirs.size };
 }
 
 export function createLocalWorktreeCollector(
