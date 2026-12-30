@@ -7,6 +7,7 @@ import { type TestContext, test } from "node:test";
 import { createCredentialRouter, createGitHubInstanceTransport } from "../daemon/index.ts";
 import { handleSetFieldSignal } from "./hil-field-signal.ts";
 import { createTransportHilMutationClient } from "./hil-github-client.ts";
+import { SET_FIELD_MUTATION } from "./hil-github-field-helpers.ts";
 import type { HilRouteOptions } from "./hil-validators.ts";
 import introspection from "./set-issue-field-input.schema.json" with { type: "json" };
 
@@ -158,7 +159,9 @@ interface TypeRef {
 
 function schemaProblems(type: TypeRef, value: unknown, at: string): string[] {
   if (type.kind === "NON_NULL" && type.ofType) {
-    return value === undefined ? [`${at} is missing`] : schemaProblems(type.ofType, value, at);
+    if (value === undefined) return [`${at} is missing`];
+    if (typeof value === "string" && !value.endsWith("!")) return [`${at} may be null`];
+    return schemaProblems(type.ofType, value, at);
   }
   if (value === undefined) return [];
   if (type.kind === "LIST" && type.ofType) {
@@ -167,7 +170,8 @@ function schemaProblems(type: TypeRef, value: unknown, at: string): string[] {
     return value.flatMap((item, index) => schemaProblems(ofType, item, `${at}[${index}]`));
   }
   if (type.kind !== "INPUT_OBJECT") {
-    return type.name === "ID" && typeof value === "string" ? [] : [`${at} is not ${type.name}`];
+    const declared = String(value).replace(/!$/u, "");
+    return declared === type.name ? [] : [`${at} is ${declared} and not ${type.name}`];
   }
   const fields = Object.values(introspection.answer.data).find(
     ({ name }) => name === type.name,
@@ -181,7 +185,7 @@ function schemaProblems(type: TypeRef, value: unknown, at: string): string[] {
   ];
 }
 
-function sentInput(mutation: string, variables: Readonly<Record<string, unknown>>): unknown {
+function readInput(mutation: string, variables: Readonly<Record<string, unknown>>): unknown {
   const literal = /input:\s*(\{[\s\S]*\})\s*\)/u.exec(mutation)?.[1] ?? "";
   return JSON.parse(
     literal
@@ -191,11 +195,18 @@ function sentInput(mutation: string, variables: Readonly<Record<string, unknown>
   );
 }
 
+function mutationProblems(mutation: string): string[] {
+  const declarations = mutation.matchAll(/\$(\w+):\s*([\w![\]]+)/gu);
+  const types = Object.fromEntries([...declarations].map(([, name, type]) => [name, type]));
+  const inputType = { kind: "INPUT_OBJECT", name: "SetIssueFieldValueInput" };
+  return schemaProblems(inputType, readInput(mutation, types), "input");
+}
+
 test("set-field sends the input that GitHub's schema asks for through gh and the transport", async () => {
-  const inputs: unknown[] = [];
+  const sent: { mutation: string; input: unknown }[] = [];
   const answer = (query: string, variables: Readonly<Record<string, unknown>>) => {
     if (!query.startsWith("mutation")) return lookupData([READY_FIELD]);
-    inputs.push(sentInput(query, variables));
+    sent.push({ mutation: query, input: readInput(query, variables) });
     return UPDATED;
   };
   await setField({
@@ -213,15 +224,25 @@ test("set-field sends the input that GitHub's schema asks for through gh and the
       postGraphql: async (query, variables) => answer(query, variables),
     }),
   });
-  assert.equal(inputs.length, 2);
-  const inputType = { kind: "INPUT_OBJECT", name: "SetIssueFieldValueInput" };
-  for (const input of inputs) {
-    assert.deepEqual(schemaProblems(inputType, input, "input"), []);
+  assert.equal(sent.length, 2);
+  for (const { mutation, input } of sent) {
+    assert.deepEqual(mutationProblems(mutation), []);
     assert.deepEqual(input, {
       issueId: "I_1",
       issueFields: [{ fieldId: "F_1", singleSelectOptionId: "O_1" }],
     });
   }
+});
+
+test("the schema check refuses a variable with another type than the schema has", () => {
+  const optionAt = "input.issueFields[0].singleSelectOptionId";
+  assert.deepEqual(
+    mutationProblems(SET_FIELD_MUTATION.replace("$optionId: ID!", "$optionId: String!")),
+    [`${optionAt} is String and not ID`],
+  );
+  assert.deepEqual(mutationProblems(SET_FIELD_MUTATION.replace("$issueId: ID!", "$issueId: ID")), [
+    "input.issueId may be null",
+  ]);
 });
 
 const REFUSED = { data: { setIssueFieldValue: null }, errors: [{ message: "field is locked" }] };
@@ -242,29 +263,39 @@ test("set-field shows the reason when GitHub refuses the update through the tran
   );
 });
 
-function putGhOnPath(t: TestContext, body: string): void {
+function useEmptyPath(t: TestContext): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ac-fake-gh-"));
   const previous = process.env.PATH;
-  writeFileSync(path.join(dir, "gh"), `#!${process.execPath}\n${body}`, { mode: 0o755 });
   process.env.PATH = dir;
   t.after(() => {
     process.env.PATH = previous;
     rmSync(dir, { recursive: true, force: true });
   });
+  return dir;
 }
 
-test("set-field shows the reason and not the command when gh exits with a GraphQL error", async (t) => {
-  putGhOnPath(
-    t,
-    `const refused = process.argv.some((arg) => arg.startsWith("query=mutation"));
-console.log(refused ? ${JSON.stringify(JSON.stringify(REFUSED))} : ${JSON.stringify(JSON.stringify({ data: lookupData([READY_FIELD]) }))});
-if (refused) console.error("gh: field is locked");
-process.exitCode = refused ? 1 : 0;`,
-  );
+test("set-field says plainly that gh was not found", async (t) => {
+  useEmptyPath(t);
   const { status, payload } = await setField({});
   assert.equal(status, 502);
   assert.equal(
     payload.error,
-    "gh issue field update failed: gh api failed (code 1): gh: field is locked",
+    "gh issue field update failed: gh was not found. Fix: install the GitHub CLI and start the console with its folder in PATH. Not a fix: sending the same request again",
+  );
+});
+
+test("set-field shows the reason and not the command when gh exits with a GraphQL error", async (t) => {
+  const script = `const refused = process.argv.some((arg) => arg.startsWith("query=mutation"));
+console.log(refused ? ${JSON.stringify(JSON.stringify(REFUSED))} : ${JSON.stringify(JSON.stringify({ data: lookupData([READY_FIELD]) }))});
+if (refused) console.error("gh: field is locked");
+process.exitCode = refused ? 1 : 0;`;
+  writeFileSync(path.join(useEmptyPath(t), "gh"), `#!${process.execPath}\n${script}`, {
+    mode: 0o755,
+  });
+  const { status, payload } = await setField({});
+  assert.equal(status, 502);
+  assert.equal(
+    payload.error,
+    "gh issue field update failed: gh api graphql (set field of acme/app#42) failed (code 1): gh: field is locked",
   );
 });
