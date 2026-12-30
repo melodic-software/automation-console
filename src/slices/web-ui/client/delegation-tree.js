@@ -22,7 +22,6 @@ const DEPENDENCY_TONES = new Map([
 ]);
 
 /**
- * Badge for a sub-issue: the server's dependency status, else open/closed state.
  * @param {any} sub
  * @returns {{ status: string; tone: string }}
  */
@@ -158,7 +157,6 @@ function openTraceInspector(runId, repo) {
 }
 
 /**
- * Render Parent / Sub-Issue delegation rollup tree inside the entity inspector.
  * @param {HTMLElement} host
  * @param {any} entity
  * @param {readonly string[]} runIds

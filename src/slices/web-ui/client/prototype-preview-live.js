@@ -239,8 +239,6 @@ function collectFallbackArtifacts(rawFallback, seenUrls) {
 }
 
 /**
- * Resolve `1..N` deduplicated, sanitized preview artifacts from server-normalized
- * `entity.previews` and fallback `entity.previewUrls` (trusted entries first).
  * @param {any} entity
  * @returns {PreviewArtifact[]}
  */
@@ -262,11 +260,7 @@ export function resolvePreviewArtifacts(entity) {
   return [...combined.filter((item) => item.trusted), ...combined.filter((item) => !item.trusted)];
 }
 
-/**
- * Consume server-normalized preview deployments (`entity.previews`) and fallback URLs
- * (`entity.previewUrls`) without duplicating parser/allowlist rules or inventing 404 URLs.
- * @param {any} entity
- */
+/** @param {any} entity */
 export function detectPreviewState(entity) {
   const artifacts = resolvePreviewArtifacts(entity);
   const livePreview = artifacts.find((a) => a.id.startsWith("marker-")) ?? null;
@@ -291,7 +285,6 @@ export function detectPreviewState(entity) {
 }
 
 /**
- * Build a copyable invite message suitable for phone and desktop reviewers.
  * @param {PreviewArtifact} artifact
  * @param {{ repository?: string; number?: number }} [context]
  */
@@ -347,7 +340,6 @@ export function sanitizeUntrustedText(raw) {
 }
 
 /**
- * Build ADR-0010 framed feedback payload for owner PR/issue decisions, notes, or filed issues.
  * @param {{
  *   actionLabel: string;
  *   note: string;
