@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import vectors from "#automation-config/main-health-vectors" with { type: "json" };
+import vectors from "#main-health/vectors" with { type: "json" };
 
 import * as daemon from "../src/slices/daemon/index.ts";
 
