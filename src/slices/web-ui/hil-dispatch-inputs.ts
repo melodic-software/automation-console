@@ -6,6 +6,7 @@ import {
   parseAndValidateExcludePaths,
   parseAndValidatePrefetchUrls,
 } from "./ad-hoc-context-resolve.ts";
+import { isDispatchableWorkflowFile } from "./hil-dispatch-rule.ts";
 import type { HilRouteOptions } from "./hil-validators.ts";
 
 const MAX_DISPATCH_INPUTS = 20;
@@ -83,6 +84,9 @@ function validateTypedScalarInput(key: string, strVal: string): string | null {
     !/^[1-9]\d{0,7}$/u.test(strVal)
   ) {
     return `Input "${key}" must be a positive integer`;
+  }
+  if (key === "automation" && !isDispatchableWorkflowFile(strVal)) {
+    return `Input "automation" does not accept "${strVal}"`;
   }
   if (key === "head-sha" && strVal !== "" && !/^[0-9a-f]{40}$/u.test(strVal)) {
     return 'Input "head-sha" must be a 40-hex commit SHA';

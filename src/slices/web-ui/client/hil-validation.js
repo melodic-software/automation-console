@@ -55,9 +55,10 @@ export function normalizePositiveInt(raw) {
     : null;
 }
 
-/** The operator form has no field for the required input `automation`; the item inspector has one. */
+const WORKFLOWS_WITH_INPUTS_THE_OPERATOR_FORM_LACKS = new Set(["on-automation-event.yml"]);
+
 export function operatorFormWorkflows(names) {
-  return names.filter((name) => name !== "on-automation-event.yml");
+  return names.filter((name) => !WORKFLOWS_WITH_INPUTS_THE_OPERATOR_FORM_LACKS.has(name));
 }
 
 export function workflowDescription(workflowId) {

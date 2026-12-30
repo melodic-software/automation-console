@@ -571,6 +571,15 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
     assert.equal(automationRes.status, 202);
     const automationJson = await automationRes.json();
     assert.equal(automationJson.event.stage, "intake");
+    for (const automation of ["gardening-schedule", "red-main-recovery", ""]) {
+      const refusedRes = await postHil(srv, "dispatch", session.csrfToken, {
+        repository: "acme/web",
+        workflow: "on-automation-event.yml",
+        ref: "main",
+        inputs: { automation },
+      });
+      assert.equal(refusedRes.status, 400);
+    }
 
     const fieldRes = await postHil(srv, "signal", session.csrfToken, {
       repository: "acme/web",
