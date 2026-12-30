@@ -369,7 +369,9 @@ export async function fetchOpenIssueSignals(
   }
   const frozenDemotions = Object.freeze(state.demotions);
   const frozenIssues = Object.freeze(state.workStatusIssues);
-  if (!state.reasons.has("Issue request failed")) {
+  if (state.reasons.has("Issue request failed")) {
+    cache.delete(repoKey);
+  } else {
     cache.set(repoKey, {
       openReadyIssues: state.readyCount,
       unattendedMergeDemotions: frozenDemotions,

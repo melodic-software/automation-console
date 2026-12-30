@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { CoverageGap } from "../../shared/types.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { startCollection } from "./collection-time.ts";
 import {
@@ -9,6 +10,7 @@ import {
   fetchRepoSnapshot,
   mapWorkflowRunsToEvents,
 } from "./index.ts";
+import { fetchOpenIssueSignals } from "./issue-signals.ts";
 import { createTelemetryCollector } from "./telemetry-collector.ts";
 import { mergeAndDedupeRuns } from "./workflow-pages.ts";
 
@@ -577,4 +579,115 @@ test("enrichArtifactRecordsWithRunTiming matches runAttempt and never applies at
   const bothTimings = collectPositiveRunTimings([runAttempt1, runAttempt2]);
   const matched = enrichArtifactRecordsWithRunTiming([attempt1Outcome], bothTimings);
   assert.equal(matched[0]?.durationMs, 90_000, "attempt 1 takes only the timing of attempt 1");
+});
+
+for (const readBefore of [true, false]) {
+  test(`a repository that could not be read stays marked while events refresh others, until it is read (${readBefore ? "read" : "never read"} before)`, async () => {
+    let down = !readBefore;
+    const daemon = createMonitorDaemon({
+      repos: [
+        { owner: "org", repo: "a" },
+        { owner: "org", repo: "b" },
+      ],
+      token: null,
+      nowMs: () => Date.parse(at),
+      resolveGhqRoot: () => null,
+      fetchRepo: async (r, observedAt) => {
+        if (down && r.repo === "b") throw new Error("offline");
+        return { ...r, observedAt, prs: [] };
+      },
+    });
+    const refresh = async (repository: string) => {
+      daemon.triggerRepoRefresh(repository);
+      const state = await daemon.runCycle();
+      return {
+        stale: state.status.repositories.find((r) => r.repository === "org/b")?.stale ?? false,
+        errors: state.errors.map((e) => `${e.repository}: ${e.message}`),
+      };
+    };
+    await daemon.runCycle();
+    down = true;
+    await daemon.runCycle();
+
+    assert.deepEqual(await refresh("org/a"), { stale: readBefore, errors: ["org/b: offline"] });
+    down = false;
+    assert.deepEqual(await refresh("org/b"), { stale: false, errors: [] });
+    assert.deepEqual(await refresh("org/a"), { stale: false, errors: [] });
+    daemon.stop();
+  });
+}
+
+test("the error of the last repository goes away when discovery no longer lists it", async () => {
+  let archived = false;
+  const daemon = createMonitorDaemon({
+    repos: [],
+    org: "org",
+    token: "tok",
+    discoveryIntervalCycles: 1,
+    nowMs: () => Date.parse(at),
+    resolveGhqRoot: () => null,
+    fetchImpl: async (input) => {
+      const url = String(input);
+      if (url.includes("/orgs/org/repos")) {
+        return Response.json([{ name: "a", owner: { login: "org" }, archived }]);
+      }
+      return url.endsWith("/repos/org/a/contents/automation.json")
+        ? Response.json({ encoding: "base64", content: btoa('{"schemaVersion":1}') })
+        : new Response("not found", { status: 404 });
+    },
+    fetchRepo: async () => {
+      throw new Error("offline");
+    },
+  });
+  const readErrors = async () =>
+    (await daemon.runCycle()).errors.filter((e) => e.message === "offline").length;
+
+  assert.equal(await readErrors(), 1);
+  archived = true;
+  assert.equal(await readErrors(), 0);
+  daemon.stop();
+});
+
+test("a failed read of a changed issue list shows a gap until the list is read", async () => {
+  let version = 1;
+  let down = false;
+  const ready = (number: number) => ({
+    number,
+    issueFieldValues: {
+      pageInfo: complete,
+      nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
+    },
+  });
+  const client = createGitHubEtagClient({
+    token: "tok",
+    fetchImpl: async (input, init) => {
+      if (String(input).includes("/issues?")) {
+        const etag = `"${version}"`;
+        const unchanged = new Headers(init?.headers).get("if-none-match") === etag;
+        return new Response(unchanged ? null : "[]", {
+          status: unchanged ? 304 : 200,
+          headers: { etag },
+        });
+      }
+      if (down) return new Response("unavailable", { status: 400 });
+      const nodes = Array.from({ length: version }, (_, i) => ready(i + 1));
+      return Response.json({ data: { repository: { issues: { pageInfo: complete, nodes } } } });
+    },
+  });
+  const read = async () => {
+    const gaps: CoverageGap[] = [];
+    const signals = await fetchOpenIssueSignals(client, "org", "project", gaps);
+    return { count: signals.openReadyIssues, gap: gaps.some((g) => g.source === "Issues") };
+  };
+  assert.deepEqual(await read(), { count: 1, gap: false });
+
+  version = 2;
+  down = true;
+  assert.deepEqual(await read(), { count: 0, gap: true });
+  assert.deepEqual(await read(), { count: 0, gap: true }, "unread list keeps the gap");
+
+  down = false;
+  for (let cycle = 0; cycle < 12; cycle += 1) {
+    assert.deepEqual(await read(), { count: 2, gap: false });
+  }
 });

@@ -80,8 +80,9 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const { transport, client, enableLiveTelemetry, registryMap } = deps;
   const { resolved, telemetryCollector, obsCollector } = deps;
   const auditCycle = (options.enableWorktreeAudit ?? true) ? createWorktreeCycle(options) : null;
+  const stores = createDaemonRuntimeStores();
   const { snapshotByRepo, conventionByRepo, metadataByRepo, capabilitiesByRepo, discoveryState } =
-    createDaemonRuntimeStores();
+    stores;
   const tierScheduler = createCollectionTierScheduler({
     slowAnalyticsIntervalMs: options.slowAnalyticsIntervalMs,
     nowMs,
@@ -225,9 +226,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       options,
       observedAt,
       concurrency: repoFetchConcurrency,
-      conventionByRepo,
-      snapshotByRepo,
-      capabilitiesByRepo,
+      stores,
       cycleErrors,
     });
     mark("Pull requests and issues");

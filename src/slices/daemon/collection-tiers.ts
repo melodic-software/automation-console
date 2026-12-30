@@ -206,27 +206,27 @@ export async function collectTieredSnapshots(params: {
   readonly options: MonitorDaemonOptions;
   readonly observedAt: string;
   readonly concurrency: number;
-  readonly conventionByRepo: ReadonlyMap<string, RepoConventionSummary>;
-  readonly snapshotByRepo: Map<string, RepoSnapshotInput>;
-  readonly capabilitiesByRepo: ReadonlyMap<string, RepoCapabilities>;
+  readonly stores: ReturnType<typeof createDaemonRuntimeStores>;
   readonly cycleErrors: CollectorErrorEntry[];
 }): Promise<RepoSnapshotInput[]> {
+  const { conventionByRepo, snapshotByRepo, failureByRepo, capabilitiesByRepo } = params.stores;
   const batchSnapshots = await collectRepoSnapshotsBatch({
     targets: params.isTargeted ? params.fetchTargets : params.targets,
     activeTargets: params.targets,
     client: params.deps.client,
     observedAt: params.observedAt,
     concurrency: params.concurrency,
-    conventionByRepo: params.conventionByRepo,
-    snapshotByRepo: params.snapshotByRepo,
+    conventionByRepo,
+    snapshotByRepo,
+    failureByRepo,
     ...(params.deps.registryMap ? { registryMap: params.deps.registryMap } : {}),
-    capabilitiesByRepo: params.capabilitiesByRepo,
+    capabilitiesByRepo,
     token: params.deps.resolved.token,
     ...(params.options.fetchRepo ? { fetchRepo: params.options.fetchRepo } : {}),
     cycleErrors: params.cycleErrors,
   });
   return params.isTargeted
-    ? mergeTargetedSnapshots(params.targets, batchSnapshots, params.snapshotByRepo)
+    ? mergeTargetedSnapshots(params.targets, batchSnapshots, snapshotByRepo)
     : batchSnapshots;
 }
 
@@ -259,6 +259,7 @@ export async function resolveDaemonCyclePlan(params: {
 export function createDaemonRuntimeStores() {
   return {
     snapshotByRepo: new Map<string, RepoSnapshotInput>(),
+    failureByRepo: new Map<string, CollectorErrorEntry>(),
     conventionByRepo: new Map<string, RepoConventionSummary>(),
     metadataByRepo: new Map<string, RepoLiveMetadata>(),
     capabilitiesByRepo: new Map<string, RepoCapabilities>(),
