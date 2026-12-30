@@ -1,14 +1,11 @@
 import type { PortResult } from "./observation-envelope.ts";
 
-/** Lifecycle state of a managed terminal session. */
 export type SessionState =
   "starting" | "running" | "idle" | "parked" | "stopped" | "archived" | "failed" | "terminated";
 
-/** Host execution environment hosting a terminal session. */
 export type SessionEnvironment =
   "local-shell" | "worktree" | "ttyd" | "windows-terminal" | "container" | "remote";
 
-/** Functional category of a managed terminal session. */
 export type SessionCategory = "agent" | "review" | "shell" | "watcher" | "hil" | "diagnostic";
 
 interface TerminalSessionOptions {
@@ -20,7 +17,6 @@ interface TerminalSessionOptions {
   readonly labels?: Readonly<Record<string, string>>;
 }
 
-/** Immutable summary describing a single managed terminal session. */
 export interface TerminalSessionSummary {
   readonly sessionId: string;
   readonly hostId: string;
@@ -39,14 +35,12 @@ export interface TerminalSessionSummary {
   readonly exitCode?: number | null;
 }
 
-/** Filter applied when listing terminal sessions. */
 export interface ListTerminalSessionsFilter {
   readonly hostId?: string;
   readonly includeArchived?: boolean;
   readonly category?: SessionCategory;
 }
 
-/** Input payload for spawning a new terminal session. */
 export interface SpawnTerminalSessionInput {
   readonly hostId: string;
   readonly environment: SessionEnvironment;
@@ -58,7 +52,6 @@ export interface SpawnTerminalSessionInput {
   readonly options?: TerminalSessionOptions;
 }
 
-/** Patch payload for updating metadata or options on an existing session. */
 export interface UpdateTerminalSessionInput {
   readonly itemId?: string | null;
   readonly itemTitle?: string | null;
@@ -66,19 +59,16 @@ export interface UpdateTerminalSessionInput {
   readonly options?: TerminalSessionOptions;
 }
 
-/** Input options for cleaning up stale or archived terminal sessions. */
 export interface CleanupTerminalSessionsInput {
   readonly includeArchived?: boolean;
   readonly olderThanIso?: string;
 }
 
-/** Summary of sessions removed during a cleanup operation. */
 export interface CleanupTerminalSessionsResult {
   readonly removedIds: readonly string[];
   readonly retainedCount: number;
 }
 
-/** Pure zero-I/O capability port for terminal session lifecycle management. */
 export interface TerminalSessionPort {
   readonly list: (
     filter?: ListTerminalSessionsFilter,

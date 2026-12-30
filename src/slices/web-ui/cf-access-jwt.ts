@@ -99,13 +99,11 @@ function hasAllowedEmail(email: unknown, allowed: ReadonlySet<string>): boolean 
   return typeof email === "string" && allowed.has(email.toLowerCase());
 }
 
-/** Build a fail-closed verifier for `Cf-Access-Jwt-Assertion` tokens (RS256 only). */
 export function createCfAccessVerifier(options: CfAccessVerifierOptions): CfAccessVerifier {
   const verifyWithIdentity = createCfAccessIdentityVerifier(options);
   return async (token) => (await verifyWithIdentity(token)).valid;
 }
 
-/** Same checks as `createCfAccessVerifier`, also returning the verified email claim. */
 export function createCfAccessIdentityVerifier(
   options: CfAccessVerifierOptions,
 ): CfAccessIdentityVerifier {

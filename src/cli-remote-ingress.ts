@@ -87,7 +87,6 @@ function resolveSwitch(flag: boolean | undefined, env: Env, name: string): boole
   throw new RangeError(`${ENV_PREFIX}${name} must be on or off (got "${raw}")`);
 }
 
-/** Resolve remote ingress settings; `undefined` (no port) leaves the feature off. */
 export function resolveRemoteIngressOptions(
   values: RemoteIngressValues,
   env: Env,

@@ -119,8 +119,8 @@ function buildVerifier(options: RemoteIngressOptions): CfAccessIdentityVerifier 
 
 function buildPolicy(options: RemoteIngressOptions, dashboardPort: number): IngressPolicy {
   const allowedOrigin = normalizeOrigin(options.allowedOrigin);
-  const allowHil = options.allowHilMutations === true;
-  const requireJwtForReads = options.requireJwtForReads === true;
+  const allowHil = options.allowHilMutations ?? false;
+  const requireJwtForReads = options.requireJwtForReads ?? false;
   if (allowHil && !allowedOrigin) {
     throw new RangeError("Remote HIL mutations require an allowed origin");
   }
@@ -284,7 +284,6 @@ function refuseUpgrade(_req: http.IncomingMessage, socket: Duplex): void {
   );
 }
 
-/** Start the opt-in loopback proxy that cloudflared points at, in front of the dashboard. */
 export async function startRemoteIngressAdapter(
   options: RemoteIngressOptions,
   dashboard: { readonly host: string; readonly port: number },
@@ -324,7 +323,6 @@ export async function startRemoteIngressAdapter(
   };
 }
 
-/** Start remote ingress (when configured) and fold its shutdown into the dashboard handle. */
 export async function attachRemoteIngress<
   T extends {
     readonly host: string;

@@ -18,7 +18,6 @@ const SAFE_PROFILE_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/iu;
 
 type PluginProfileLevel = "shipped" | "user" | "repository";
 
-/** Resolved plugin-profile after merging the 3-level YAML cascade. */
 export interface ResolvedPluginProfile {
   readonly id: string;
   readonly description: string;
@@ -35,7 +34,6 @@ export interface ResolvedPluginProfile {
   readonly settings: string | null;
 }
 
-/** Discovery options for locating 3-level plugin-profiles YAML directories. */
 export interface PluginProfileDiscoveryOptions {
   readonly shippedDirs?: readonly string[] | undefined;
   readonly userDir?: string | undefined;
@@ -43,7 +41,6 @@ export interface PluginProfileDiscoveryOptions {
   readonly homeDir?: string | undefined;
 }
 
-/** Catalog returned by GET /api/plugin-profiles. */
 export interface PluginProfileCatalog {
   readonly schemaVersion: 1;
   readonly searchedDirs: readonly { readonly level: PluginProfileLevel; readonly dir: string }[];
@@ -251,7 +248,6 @@ function buildSearchLevels(options: PluginProfileDiscoveryOptions) {
   return Object.freeze(dirs);
 }
 
-/** Discover and merge 3-level plugin-profile YAML files (shipped -> user -> repository). */
 export function discoverPluginProfiles(
   options: PluginProfileDiscoveryOptions = {},
 ): PluginProfileCatalog {
@@ -337,7 +333,6 @@ function buildEnabledPluginsMap(
   return map;
 }
 
-/** Translate a resolved plugin profile into per-session Claude CLI flags without mutating global state. */
 export function translatePluginProfileToClaudeArgs(
   profile: ResolvedPluginProfile,
   options: {

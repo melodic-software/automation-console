@@ -22,7 +22,6 @@ const badRequest = (error: string): HilRequestResult => ({
   error,
 });
 
-/** Check the CSRF token, origin, and body of a HIL POST, and return its body and repository. */
 export async function readHilRequest(
   req: http.IncomingMessage,
   gate: {

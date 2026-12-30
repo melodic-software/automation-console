@@ -5,7 +5,6 @@ import { isPlainObject, tryParseJson } from "../terminal-shared.ts";
 const GH_ISSUE_TIMEOUT_MS = 15_000;
 const CONTROL_OR_COMMA_RE = /[\p{Cc},]/u;
 
-/** Summary of an open GitHub issue returned by GET /api/entity/issues. */
 export interface GitHubIssueListItem {
   readonly number: number;
   readonly title: string;
@@ -17,7 +16,6 @@ export interface GitHubIssueListItem {
   readonly labels: readonly NormalizedInventoryLabel[];
 }
 
-/** Normalized comment or review entry shown inside the in-console entity activity timeline. */
 export interface EntityActivityItem {
   readonly kind: "comment" | "review";
   readonly author: string;
@@ -26,7 +24,6 @@ export interface EntityActivityItem {
   readonly body: string;
 }
 
-/** Result returned after creating a GitHub issue via POST /api/hil/issue. */
 export interface CreatedGitHubIssue {
   readonly repository: string;
   readonly number: number;
@@ -83,7 +80,6 @@ function mapReviewItems(raw: unknown): EntityActivityItem[] {
   return items;
 }
 
-/** Normalize raw `gh` comments and reviews arrays into a chronological activity timeline. */
 export function normalizeEntityActivity(
   raw: Record<string, unknown>,
 ): readonly EntityActivityItem[] {
@@ -92,7 +88,6 @@ export function normalizeEntityActivity(
   return Object.freeze(items.slice(-40));
 }
 
-/** Validate and sanitize issue labels submitted to POST /api/hil/issue. */
 export function sanitizeIssueLabels(raw: unknown): readonly string[] | null {
   if (raw === undefined) return Object.freeze([]);
   if (!Array.isArray(raw) || raw.length > 15) return null;
@@ -219,7 +214,6 @@ export async function fetchGitHubIssuesListViaGh(
   return Object.freeze(out);
 }
 
-/** Create a GitHub issue in a governed repository via `gh issue create` (`shell: false`). */
 export async function executeCreateGitHubIssue(params: {
   readonly execImpl: HilExecFileImpl;
   readonly repository: string;
@@ -255,7 +249,6 @@ export async function executeCreateGitHubIssue(params: {
   });
 }
 
-/** Neutralize HTML comment markers and closing tags, then wrap non-empty text in ADR-0010 tags. */
 export function formatUntrustedFeedbackBlock(raw: string): string {
   const escaped = raw
     .replaceAll("<!--", "<\\!--")
@@ -265,7 +258,6 @@ export function formatUntrustedFeedbackBlock(raw: string): string {
   return escaped ? `<untrusted-reviewer-feedback>\n${escaped}\n</untrusted-reviewer-feedback>` : "";
 }
 
-/** Build an escaped Async HIL resume comment body with neutralized HTML comment markers. */
 export function buildAsyncResumeComment(params: {
   readonly decision: string;
   readonly checkpointId?: string | undefined;
@@ -284,7 +276,6 @@ export function buildAsyncResumeComment(params: {
   return `<!-- async-hil-resume:v1 ${envelope} -->\n\nHuman decision: **${params.decision}**${framedNote}`;
 }
 
-/** A verified GitHub Actions job to rerun. */
 export interface JobRerunRequest {
   readonly repository: string;
   readonly jobId: number;
@@ -292,7 +283,6 @@ export interface JobRerunRequest {
   readonly jobName: string;
 }
 
-/** An Async HIL resume comment to post on an issue or pull request. */
 export interface AsyncResumeRequest {
   readonly repository: string;
   readonly targetKind: "issue" | "pull_request";
@@ -302,7 +292,6 @@ export interface AsyncResumeRequest {
   readonly checkpointId?: string | undefined;
 }
 
-/** Execute a verified non-deploy job rerun via client adapter or `gh run rerun`. */
 export async function executeJobRerun(
   params: JobRerunRequest & { readonly execImpl: HilExecFileImpl },
 ): Promise<void> {
@@ -313,7 +302,6 @@ export async function executeJobRerun(
   );
 }
 
-/** A plain non-decision comment to post on an issue or pull request. */
 export interface PlainCommentRequest {
   readonly repository: string;
   readonly targetKind: "issue" | "pull_request";
@@ -321,7 +309,6 @@ export interface PlainCommentRequest {
   readonly commentBody: string;
 }
 
-/** Post a plain non-decision comment via client adapter or `gh issue/pr comment`. */
 export async function executePlainComment(
   params: PlainCommentRequest & { readonly execImpl: HilExecFileImpl },
 ): Promise<void> {
@@ -341,7 +328,6 @@ export async function executePlainComment(
   );
 }
 
-/** Post an Async HIL resume comment via client adapter or `gh issue/pr comment`. */
 export async function executeAsyncResumeComment(
   params: AsyncResumeRequest & { readonly execImpl: HilExecFileImpl },
 ): Promise<void> {

@@ -6,7 +6,6 @@ type PreviewHostingMode = "hosted" | "tunnel";
 type PreviewLifecycle = "ephemeral" | "persistent";
 export type PreviewVisibility = "public" | "shared" | "private";
 
-/** Preview deployment parsed from `<!-- automation-preview:v1 ... -->` markers. */
 export interface PreviewDeployment {
   readonly provider: string;
   readonly url: string;

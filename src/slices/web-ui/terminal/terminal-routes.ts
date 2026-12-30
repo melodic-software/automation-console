@@ -46,7 +46,6 @@ import { acceptWebSocketUpgrade } from "./ws-rfc6455.ts";
 
 export type { TerminalDockRuntime, TerminalHttpContext };
 
-/** Configuration options for mounting the in-browser terminal backend. */
 export interface TerminalDockOptions {
   readonly enabled?: boolean | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
@@ -69,7 +68,6 @@ function isTerminalDockEnabled(options?: TerminalDockOptions): boolean {
   return resolveConsoleSwitches(options?.env).terminalDockEnabled;
 }
 
-/** Return the allowed HTTP methods string for a terminal API pathname, or null if unmatched. */
 export function resolveTerminalAllowedMethods(pathname: string): string | null {
   if (pathname === "/api/sessions") return "GET, HEAD, POST";
   if (pathname === "/api/sessions/cleanup") return "POST";
@@ -78,7 +76,6 @@ export function resolveTerminalAllowedMethods(pathname: string): string | null {
   return isTerminalApiPath(pathname) ? "GET, HEAD" : null;
 }
 
-/** Construct the terminal backend runtime from options and fail-closed switches. */
 export function createTerminalDockRuntime(options: TerminalDockOptions = {}): TerminalDockRuntime {
   const enabled = isTerminalDockEnabled(options);
   const harnessRegistry = options.harnessRegistry ?? createHarnessRegistry(options.harnessOptions);
@@ -110,7 +107,6 @@ export function createTerminalDockRuntime(options: TerminalDockOptions = {}): Te
   });
 }
 
-/** Route terminal HTTP requests when the pathname belongs to the terminal API. */
 export function handleTerminalHttpRoute(ctx: TerminalHttpContext): boolean {
   if (!isTerminalApiPath(ctx.url.pathname)) return false;
   if (!ctx.runtime.enabled) {
@@ -173,7 +169,6 @@ function rejectUpgrade(socket: Duplex, statusLine: string): void {
   }
 }
 
-/** Handle WebSocket HTTP Upgrade requests to `/ws/terminal/:id` with CSWSH defenses. */
 export function handleTerminalWebSocketUpgrade(params: {
   readonly req: http.IncomingMessage;
   readonly socket: Duplex;

@@ -119,7 +119,6 @@ interface GraphqlIssuesPageResponse {
   } | null;
 }
 
-/** Options controlling open issue signal collection and label classification. */
 export interface FetchOpenIssueSignalsOptions {
   readonly statusField?: string | undefined;
   readonly trustedActors?: TrustedDemotionActors | undefined;
@@ -129,7 +128,6 @@ export interface FetchOpenIssueSignalsOptions {
   readonly onWarning?: ((message: string) => void) | undefined;
 }
 
-/** Result returned by fetchOpenIssueSignals at zero extra GraphQL API cost. */
 export interface OpenIssueSignalsResult {
   readonly openReadyIssues: number;
   readonly unattendedMergeDemotions: readonly UnattendedMergeDemotion[];
@@ -318,7 +316,6 @@ function reuseCachedOnReserve(
   };
 }
 
-/** Fetch open issue signals (agent-ready counts, Work status issues, labels, checkpoints, demotions). */
 export async function fetchOpenIssueSignals(
   client: GitHubEtagClient,
   owner: string,

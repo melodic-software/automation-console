@@ -49,7 +49,6 @@ const BASE_CSP_HEADER =
 const TERMINAL_CSP_HEADER =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
-/** Options configuring the loopback automation console HTTP and WebSocket server. */
 export interface StartDashboardServerOptions {
   readonly getSnapshot: () => DashboardSnapshot;
   readonly host?: string | undefined;
@@ -77,7 +76,6 @@ export interface StartDashboardServerOptions {
   readonly auditLog?: AuditLoggerOptions | undefined;
 }
 
-/** Running loopback dashboard server handle. */
 export interface DashboardServerHandle {
   readonly url: string;
   readonly host: string;
@@ -175,7 +173,6 @@ function dispatchHttpRequest(
   handleMutationRoute(ctx, method, url);
 }
 
-/** Start the loopback automation console HTTP and optional terminal WebSocket server. */
 export function startDashboardServer(
   options: StartDashboardServerOptions,
 ): Promise<DashboardServerHandle> {

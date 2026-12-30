@@ -1,7 +1,5 @@
-/** Dynamic role classification for a GitHub repository label. */
 export type InventoryLabelRole = "command" | "human-gate" | "event" | "taxonomy";
 
-/** Normalized repository label entry returned by GET /api/inventory/:repo. */
 export interface NormalizedInventoryLabel {
   readonly id: number | string | null;
   readonly name: string;
@@ -20,7 +18,6 @@ function deterministicHexColor(seed: string): string {
   return palette[Math.abs(hash) % palette.length] ?? "6366f1";
 }
 
-/** Dynamically classify a GitHub label role from its description and semantic name tokens. */
 export function classifyInventoryLabelRole(
   name: string,
   description: string,
@@ -64,7 +61,6 @@ export function classifyInventoryLabelRole(
   };
 }
 
-/** Normalize a raw GitHub label record with dynamic role classification. */
 export function normalizeInventoryLabel(raw: {
   readonly id?: number | string | null;
   readonly name?: string;
@@ -88,7 +84,6 @@ export function normalizeInventoryLabel(raw: {
   });
 }
 
-/** Semantic trigger category assigned to a repository workflow. */
 export type WorkflowTriggerKind =
   | "pr-gate"
   | "ci"
@@ -137,7 +132,6 @@ function classifyDispatchable(file: string): {
   };
 }
 
-/** Classify workflow dispatchability and semantic trigger kind. */
 export function resolveWorkflowClassification(
   wfPath: string,
   fileName: string,

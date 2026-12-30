@@ -301,7 +301,6 @@ function createWorkspaceController() {
   };
 }
 
-/** Initialize and auto-mount the terminal workspace and inspector actions on SPA fragment swaps. */
 export function initTerminalWorkspace(): void {
   const ctrl = createWorkspaceController();
   const mount = () => {

@@ -3,18 +3,15 @@ import { isPlainObject } from "./guards.ts";
 import { errPortResult, okPortResult, type PortResult } from "./ports/index.ts";
 import { readTrimmedStr } from "./telemetry-usage.ts";
 
-/** Precedence layers in the declarative profile merge cascade (lowest to highest). */
 export type ProfileLayerSource =
   "defaults" | "orgRegistry" | "profile" | "config" | "repoAutomation";
 
-/** Workspace directory layout configured by a console profile pack. */
 export interface ProfileWorkspaceConfig {
   readonly defaultWorkspace?: string;
   readonly repoRoots: readonly string[];
   readonly worktreeRoot?: string;
 }
 
-/** Declarative operator playbook attached to a console profile pack. */
 export interface ConsolePlaybook {
   readonly id: string;
   readonly title: string;
@@ -25,7 +22,6 @@ export interface ConsolePlaybook {
   readonly steps: readonly string[];
 }
 
-/** Reference to a declarative YAML plugin profile file. */
 export interface PluginProfileRef {
   readonly id: string;
   readonly yamlPath: string;
@@ -33,13 +29,11 @@ export interface PluginProfileRef {
   readonly scope?: "global" | "org" | "repo";
 }
 
-/** Label classification overrides supplied by a profile pack. */
 export interface ProfileLabelConventions {
   readonly workStatusField?: string;
   readonly humanGateTokens?: readonly string[];
 }
 
-/** Declarative partial capacity overrides in a profile pack. */
 export type ProfileCapacityOverrides = Partial<
   Pick<
     CapacityPolicyThresholds,
@@ -52,7 +46,6 @@ export type ProfileCapacityOverrides = Partial<
   >
 >;
 
-/** Partial declarative layer merged into a resolved ConsoleProfilePack. */
 export interface ConsoleProfileLayer {
   readonly schemaVersion?: 1;
   readonly profileId?: string;
@@ -288,7 +281,6 @@ function parseOptionalSection<T>(
   return value === undefined ? okPortResult(undefined) : parser(value);
 }
 
-/** Validate and parse an untrusted declarative console profile layer object. */
 export function parseConsoleProfileLayer(
   raw: unknown,
   layerName: ProfileLayerSource,

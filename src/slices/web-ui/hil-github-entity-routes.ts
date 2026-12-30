@@ -44,7 +44,6 @@ const SAFE_DECISIONS = new Set([
 const SAFE_CHECKPOINT_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/u;
 type Responder = ReturnType<typeof createRequestResponder>;
 
-/** Context for handling dynamic inventory, entity inspector, and safe HIL action routes. */
 export interface HilEntityRouteContext {
   readonly req: http.IncomingMessage;
   readonly res: http.ServerResponse;
@@ -88,7 +87,6 @@ function isHilEntityRoutePath(pathname: string): boolean {
   );
 }
 
-/** Return allowed HTTP methods for an entity/action pathname, or null if unmatched. */
 export function resolveHilEntityAllowedMethods(pathname: string): string | null {
   if (POST_HANDLERS.has(pathname)) return "POST";
   return isHilEntityRoutePath(pathname) ? "GET, HEAD" : null;
@@ -370,7 +368,6 @@ function dispatchEntityGet(
   else ctx.responder.sendError(400, "BAD_REQUEST", "Repository required for /api/inventory/:repo");
 }
 
-/** Route dynamic GitHub inventory, entity inspection, and safe HIL action HTTP endpoints. */
 export function handleHilEntityRoute(ctx: HilEntityRouteContext): boolean {
   const { pathname } = ctx.url;
   if (!isHilEntityRoutePath(pathname)) return false;

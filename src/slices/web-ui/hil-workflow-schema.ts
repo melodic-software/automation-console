@@ -10,7 +10,6 @@ export {
   normalizeInventoryLabel,
 } from "./terminal/inventory-labels.ts";
 
-/** Parsed input descriptor from a GitHub Actions `on.workflow_dispatch.inputs` block. */
 export interface WorkflowDispatchInputSchema {
   readonly name: string;
   readonly description: string;
@@ -20,7 +19,6 @@ export interface WorkflowDispatchInputSchema {
   readonly options?: readonly string[] | undefined;
 }
 
-/** Normalized dispatchable workflow descriptor returned by GET /api/inventory/:repo. */
 export interface NormalizedInventoryWorkflow {
   readonly id: number | string | null;
   readonly name: string;

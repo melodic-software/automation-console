@@ -12,7 +12,6 @@ import { errPortResult, okPortResult } from "./ports/index.ts";
 
 const GIB = 1024 * 1024 * 1024;
 
-/** Threshold configuration controlling local host placement and concurrency limits. */
 export interface CapacityPolicyThresholds {
   readonly maxConcurrentLocalAgents: number;
   readonly maxCpuUtilizationRatio: number;
@@ -24,7 +23,6 @@ export interface CapacityPolicyThresholds {
   readonly disabled: boolean;
 }
 
-/** Default fail-closed host capacity thresholds (max 3 concurrent local agents). */
 export const DEFAULT_CAPACITY_POLICY_THRESHOLDS: CapacityPolicyThresholds = Object.freeze({
   maxConcurrentLocalAgents: 3,
   maxCpuUtilizationRatio: 0.85,
@@ -211,7 +209,6 @@ function consumeLocalReservation(
   };
 }
 
-/** Create a pure zero-I/O CapacityGuardPort enforcing local limits and the $0 private billing guard. */
 export function createCapacityPolicy(
   overrides: Partial<CapacityPolicyThresholds> = {},
 ): CapacityGuardPort {

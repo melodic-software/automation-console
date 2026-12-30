@@ -418,6 +418,87 @@ test("validateStateJson and validateBottlenecksJson enforce contracts and list p
   assert.ok(badBottlenecks.errors.some((e) => e.includes("laneEligibleAutonomousMergeShare")));
   assert.ok(badBottlenecks.errors.some((e) => e.includes("spendByCategory")));
   assert.ok(badBottlenecks.errors.some((e) => e.includes("wasteSummary")));
+
+  const nanState = validateStateJson(
+    probe(
+      JSON.stringify({
+        ...(JSON.parse(VALID_STATE) as Record<string, unknown>),
+        stages: [{ id: "intake", label: "Issue intake", fleetSignal: "NaN ready issues" }],
+        kpiCards: [
+          { id: "e2e-lead-time", primaryValue: "NaN%", detail: "undefined ms" },
+          { id: "tokens", primaryValue: "NaN/1k", detail: "ok" },
+        ],
+        spendBreakdown: { ...SAMPLE_SPEND_BREAKDOWN, totalCostUsd: Number.NaN },
+      }),
+    ),
+  );
+  assert.equal(nanState.ok, false);
+  assert.ok(nanState.errors.some((e) => e.includes("found NaN in /api/state stages.fleetSignal")));
+  assert.equal(
+    nanState.errors.filter((e) => e.includes("found NaN in /api/state kpiCards.primaryValue"))
+      .length,
+    2,
+  );
+  assert.ok(
+    nanState.errors.some((e) => e.includes("found undefined in /api/state kpiCards.detail")),
+  );
+  assert.ok(
+    nanState.errors.some((e) =>
+      e.includes("expected finite number for /api/state spendBreakdown.totalCostUsd"),
+    ),
+  );
+
+  const validStateIdentifiers = validateStateJson(
+    probe(
+      JSON.stringify({
+        ...(JSON.parse(VALID_STATE) as Record<string, unknown>),
+        kpiCards: [
+          {
+            id: "review-rounds",
+            label: "Review rounds",
+            primaryValue: "2",
+            detail: "top acme/undefined-behavior p95 2, suite NaN-handling",
+          },
+        ],
+      }),
+    ),
+  );
+  assert.equal(validStateIdentifiers.ok, true);
+
+  const nanBottlenecks = validateBottlenecksJson(
+    probe(
+      JSON.stringify({
+        ...(JSON.parse(VALID_BOTTLENECKS) as Record<string, unknown>),
+        spendBreakdown: { ...SAMPLE_SPEND_BREAKDOWN, totalCostUsd: Number.NaN },
+      }),
+    ),
+  );
+  assert.equal(nanBottlenecks.ok, false);
+  assert.ok(
+    nanBottlenecks.errors.some((e) =>
+      e.includes("expected finite number for /api/bottlenecks spendBreakdown.totalCostUsd"),
+    ),
+  );
+
+  const validIdentifiers = validateBottlenecksJson(
+    probe(
+      JSON.stringify({
+        ...(JSON.parse(VALID_BOTTLENECKS) as Record<string, unknown>),
+        kpiRollup: {
+          ...(JSON.parse(VALID_BOTTLENECKS) as { kpiRollup: Record<string, unknown> }).kpiRollup,
+          reviewRounds: {
+            ...SAMPLE_SPEND_FIELDS.reviewRounds,
+            byRepo: [{ repository: "acme/undefined-behavior", prCount: 1 }],
+          },
+          evalBaselines: {
+            ...SAMPLE_SPEND_FIELDS.evalBaselines,
+            suites: [{ name: "NaN-handling", pass: true }],
+          },
+        },
+      }),
+    ),
+  );
+  assert.equal(validIdentifiers.ok, true);
 });
 
 test("verifyLiveMonitor probes all 18 canonical routes and security checks, waits for readiness, and formats PASS/FAIL", async () => {

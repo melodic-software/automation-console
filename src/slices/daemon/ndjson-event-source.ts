@@ -16,14 +16,12 @@ const MAX_LOG_CHARS = 240;
 const STOP_KILL_GRACE_MS = 1500;
 const EXIT_DRAIN_GRACE_MS = 250;
 
-/** Minimal spawn signature injectable for deterministic unit tests. */
 export type EventProcessSpawnImpl = (
   command: string,
   args: readonly string[],
   options: { readonly shell: false; readonly stdio: ["ignore", "pipe", "pipe"] },
 ) => Pick<ChildProcess, "stdout" | "stderr" | "kill" | "on" | "once" | "removeAllListeners">;
 
-/** Configuration for an NDJSON child-process EventSourcePort adapter. */
 export interface NdjsonCommandEventSourceOptions {
   readonly command: string;
   readonly readiness?: "explicit" | "auto";
@@ -94,11 +92,6 @@ function createLineDecoder(
   return { push, flush };
 }
 
-/**
- * Create an EventSourcePort backed by an NDJSON-emitting child process
- * (for example `gh event listen --follow --resource <url> --event ...`).
- * Always spawns with `shell: false`, bounds line buffering, and cleans up with SIGTERM.
- */
 export function createNdjsonCommandEventSource(
   options: NdjsonCommandEventSourceOptions,
 ): EventSourcePort {

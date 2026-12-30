@@ -14,7 +14,6 @@ import type { HarnessRegistry } from "./harnesses.ts";
 import { capturePaneErrorTail, capturePaneText, type TmuxExecImpl } from "./tmux-runner.ts";
 import type { LiveTmuxPaneInfo } from "./tmux-session-panes.ts";
 
-/** Options configuring the durable tmux-backed terminal session store. */
 export interface TmuxSessionStoreOptions {
   readonly socketName?: string | undefined;
   readonly ledgerPath: string;
@@ -40,7 +39,6 @@ interface InterruptedSession {
   readonly message?: string;
 }
 
-/** Durable tmux session store implementing TerminalSessionPort and HTTP lifecycle operations. */
 export interface TmuxSessionStore extends TerminalSessionPort {
   readonly hostId: string;
   readonly socketName: string;
@@ -76,7 +74,6 @@ export interface TmuxSessionStore extends TerminalSessionPort {
   };
 }
 
-/** Persisted and reconciled terminal session record managed by the tmux store. */
 export interface ManagedTerminalSession {
   readonly id: string;
   readonly tmuxName: string;
@@ -119,7 +116,6 @@ export interface ManagedTerminalSession {
   readonly spawnArgv?: readonly string[] | undefined;
 }
 
-/** Selection of finished or old sessions for a cleanup pass. */
 export interface CleanupManagedSessionsInput {
   readonly mode?: string | undefined;
   readonly olderThanDays?: number | undefined;
@@ -127,7 +123,6 @@ export interface CleanupManagedSessionsInput {
   readonly includeArchived?: boolean | undefined;
 }
 
-/** Input payload for spawning a new managed terminal session via HTTP API. */
 export interface SpawnManagedSessionInput {
   readonly harnessId?: string | undefined;
   readonly environment?: string | undefined;
@@ -152,7 +147,6 @@ export interface SpawnManagedSessionInput {
   readonly allowMeteredCloudBilling?: boolean | undefined;
 }
 
-/** Patch payload for updating editable metadata on a managed terminal session. */
 export interface PatchManagedSessionInput {
   readonly title?: string | undefined;
   readonly category?: string | undefined;
@@ -163,7 +157,6 @@ export interface PatchManagedSessionInput {
   readonly archived?: boolean | undefined;
 }
 
-/** Error raised when CapacityGuardPort blocks a local session spawn. */
 export class CapacityGuardDeniedError extends Error {
   readonly status = 429;
   readonly decision: string;
@@ -178,12 +171,10 @@ export class CapacityGuardDeniedError extends Error {
 
 type CapacitySnapshotReader = (activeLocalAgents: number, cwd: string) => LocalCapacitySnapshot;
 
-/** Sanitize a string input to a bounded trimmed string. */
 export function sanitizeSessionStr(value: unknown, maxLen = 160): string {
   return typeof value === "string" ? value.trim().slice(0, maxLen) : "";
 }
 
-/** Sanitize an optional item link URL, permitting only http: and https: schemes. */
 export function sanitizeSessionUrl(value: unknown, maxLen = 300): string {
   const raw = sanitizeSessionStr(value, maxLen);
   if (!raw) return "";
@@ -195,7 +186,6 @@ export function sanitizeSessionUrl(value: unknown, maxLen = 300): string {
   }
 }
 
-/** Scrub secrets from every free-text field of a session before it is stored or sent. */
 export function scrubSessionText(session: ManagedTerminalSession): ManagedTerminalSession {
   return {
     ...session,
@@ -209,7 +199,6 @@ export function scrubSessionText(session: ManagedTerminalSession): ManagedTermin
 
 const ALLOWED_UI_CATEGORIES = new Set(["item", "planning", "playbook", "general"]);
 
-/** Resolve a valid UI session association category. */
 export function resolveSessionUiCategory(
   rawCategory: unknown,
   itemId: string,
@@ -222,7 +211,6 @@ export function resolveSessionUiCategory(
   return "general";
 }
 
-/** Return whether a string is a supported session association category. */
 export function isAllowedSessionCategory(category: string): boolean {
   return ALLOWED_UI_CATEGORIES.has(category);
 }
@@ -245,7 +233,6 @@ function mapToPortEnvironment(env: "wsl" | "windows"): SessionEnvironment {
   return env === "windows" ? "windows-terminal" : "local-shell";
 }
 
-/** Project a ManagedTerminalSession into Wave 1B's TerminalSessionSummary contract. */
 export function toTerminalPortSummary(session: ManagedTerminalSession): TerminalSessionSummary {
   return Object.freeze({
     sessionId: session.id,
@@ -287,7 +274,6 @@ function hydrateScrubbedOutputs(raw: Record<string, unknown>) {
   };
 }
 
-/** Hydrate a raw ledger JSON object into a normalized ManagedTerminalSession. */
 export function hydrateStoredSession(
   raw: Record<string, unknown>,
   localHostId: string,
@@ -344,7 +330,6 @@ function captureDeadPaneOutputs(
   return { lastSnapshot, lastErrorOutput: errSnap ?? base.lastErrorOutput };
 }
 
-/** Reconcile a stored ledger session against live tmux pane state, capturing exit output on death. */
 export function reconcileSessionWithLivePane(
   base: ManagedTerminalSession,
   live: LiveTmuxPaneInfo | undefined,

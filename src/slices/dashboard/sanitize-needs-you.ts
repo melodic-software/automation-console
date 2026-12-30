@@ -118,13 +118,11 @@ function sanitizeWorkStatusIssueEntry(rec: Record<string, unknown>): WorkStatusI
   });
 }
 
-/** Sanitize untrusted PR label and direct review-request signal records for dashboard rendering. */
 export function sanitizePrSignals(raw: unknown): readonly PrSignalMetadata[] | undefined {
   const out = collectRecords(raw, sanitizePrSignalEntry);
   return out.length > 0 ? out : undefined;
 }
 
-/** Sanitize untrusted Work status issue signal records for dashboard rendering. */
 export function sanitizeWorkStatusIssues(
   raw: unknown,
 ): readonly WorkStatusIssueSignal[] | undefined {
@@ -193,7 +191,6 @@ function sanitizeHostSystemd(raw: unknown, fallbackObservedAt: string): HostSyst
   });
 }
 
-/** Sanitize optional local host capacity and systemd health snapshots for dashboard views and /api/state. */
 export function sanitizeHostObservability(
   rawLocalCapacity: unknown,
   rawHostSystemd: unknown,

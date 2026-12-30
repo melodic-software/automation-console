@@ -1,20 +1,17 @@
 import { escapeRegexLiteral } from "./guards.ts";
 import type { HandoffCheckpoint, WorkStatus } from "./work-lifecycle.ts";
 
-/** Live label attached to a pull request or issue, including optional repository description. */
 export interface ItemLabel {
   readonly name: string;
   readonly description?: string;
 }
 
-/** Result of dynamically classifying whether a label denotes a human-in-the-loop gate. */
 export interface HumanGateClassification {
   readonly isHumanGate: boolean;
   readonly matchedTokens: readonly string[];
   readonly matchedIn: "none" | "name" | "description" | "both";
 }
 
-/** Live signal projection for an open issue carrying Work status, labels, or handoff metadata. */
 export interface WorkStatusIssueSignal {
   readonly number: number;
   readonly title: string;
@@ -29,7 +26,6 @@ export interface WorkStatusIssueSignal {
   readonly updatedAt?: string;
 }
 
-/** Live label and direct review-request signals projected for an open pull request. */
 export interface PrSignalMetadata {
   readonly number: number;
   readonly labels: readonly ItemLabel[];
@@ -39,7 +35,6 @@ export interface PrSignalMetadata {
   readonly hasDirectReviewRequest: boolean;
 }
 
-/** Summary of actionable items requiring human attention within a repository snapshot. */
 export interface NeedsYouProjection {
   readonly humanGatePrNumbers: readonly number[];
   readonly directReviewRequestedPrNumbers: readonly number[];
@@ -50,7 +45,6 @@ export interface NeedsYouProjection {
 
 export const HOLD_LABEL = "needs-human";
 
-/** Generic semantic tokens indicating a label gates on human intervention or approval. */
 export const DEFAULT_HUMAN_GATE_TOKENS: readonly string[] = Object.freeze([
   HOLD_LABEL,
   "needs-you",
@@ -121,7 +115,6 @@ function collectMatchedTokens(text: string, matchers: readonly TokenMatcher[]): 
   return matched;
 }
 
-/** Classify dynamically whether a label indicates a human gate via name and description tokens. */
 export function classifyHumanGateLabel(
   label: ItemLabel,
   extraTokens: readonly string[] = [],
@@ -146,7 +139,6 @@ export function classifyHumanGateLabel(
   });
 }
 
-/** Return the list of label names classified as human-gate signals. */
 export function extractHumanGateLabels(
   labels: readonly ItemLabel[],
   extraTokens: readonly string[] = [],
@@ -160,7 +152,6 @@ export function extractHumanGateLabels(
   return Object.freeze(out);
 }
 
-/** Project a consolidated Needs You summary from repository PR and issue signals. */
 export function projectNeedsYouSignals(input: {
   readonly prSignals?: readonly PrSignalMetadata[];
   readonly workStatusIssues?: readonly WorkStatusIssueSignal[];

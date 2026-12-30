@@ -167,7 +167,6 @@ export function validateDispatchInputs(
 
 const FAILOVER_ONLY_INPUT_KEYS = Object.freeze(["simulated-spend"] as const);
 
-/** Returns an error when inputs fall outside the configured failover policy. */
 export function checkFailoverInputPolicy(
   workflow: string,
   inputs: Readonly<Record<string, string>>,

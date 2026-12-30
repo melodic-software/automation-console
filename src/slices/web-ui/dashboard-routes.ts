@@ -46,7 +46,6 @@ const HTML_TYPE = "text/html; charset=utf-8";
 
 type Responder = ReturnType<typeof createRequestResponder>;
 
-/** Runtime dependencies shared across HTTP and WebSocket dashboard routes. */
 export interface DashboardServerRuntime {
   readonly host: string;
   readonly cspHeader: string;
@@ -73,7 +72,6 @@ export interface DashboardServerRuntime {
   lastSnapshotKey: string;
 }
 
-/** Per-request context passed into dashboard HTTP handlers. */
 export interface RouteRequestContext {
   readonly req: http.IncomingMessage;
   readonly res: http.ServerResponse;
@@ -96,7 +94,6 @@ function buildEffectiveRenderOptions(
   };
 }
 
-/** Broadcast an SSE snapshot update when the snapshot timestamp or cycle changes. */
 export function maybeNotifySnapshotUpdate(
   rt: DashboardServerRuntime,
   snap: DashboardSnapshot,
@@ -182,7 +179,6 @@ function dispatchTerminalOrEntity(ctx: RouteRequestContext, method: string, url:
   });
 }
 
-/** Dispatch mutating HTTP routes (`POST`, `PATCH`, `DELETE`). */
 export function handleMutationRoute(ctx: RouteRequestContext, method: string, url: URL): void {
   const { req, res, listeningPort, rt, responder } = ctx;
   const { pathname } = url;
@@ -321,7 +317,6 @@ function renderHtmlOrFragment(
   return true;
 }
 
-/** Dispatch read-only HTTP routes (`GET`, `HEAD`). */
 export function handleGetOrHeadRoute(ctx: RouteRequestContext, url: URL): void {
   const { req, rt, responder } = ctx;
   if (

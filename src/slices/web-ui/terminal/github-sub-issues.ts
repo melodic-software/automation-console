@@ -16,7 +16,6 @@ const MAX_SUB_ISSUE_LABELS = 20;
 const SESSION_OWNED_LABEL = "session-owned";
 const EDGE_FIELDS = "totalCount nodes { number state repository { nameWithOwner } }";
 
-/** Normalized child sub-issue linked to a parent issue via GitHub Sub-Issues GraphQL. */
 export interface GitHubSubIssueItem {
   readonly number: number;
   readonly title: string;
@@ -164,7 +163,6 @@ async function readSubIssueDrafts(
   }
 }
 
-/** Fetch an issue's sub-issues with dependency edges and a computed status for each. */
 export async function fetchSubIssues(
   target: EntityTarget,
   execImpl: HilExecFileImpl,

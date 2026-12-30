@@ -1,6 +1,5 @@
 type ConsoleSwitchKind = "opt-in-feature" | "kill-switch";
 
-/** Canonical environment variable names governing console capabilities. */
 export type ConsoleSwitchName =
   | "AUTOMATION_CONSOLE_TERMINAL_DOCK_ENABLED"
   | "AUTOMATION_CONSOLE_TTYD_SIDECAR_ENABLED"
@@ -16,16 +15,13 @@ interface ConsoleSwitchDefinition {
   readonly defaultValue: boolean;
 }
 
-/** Provenance describing how a switch value was resolved. */
 export type ConsoleSwitchSource = "canonical" | "default" | "invalid-fallback";
 
-/** Diagnostic record for a switch configured with a non-canonical value. */
 export interface InvalidConsoleSwitch {
   readonly name: ConsoleSwitchName;
   readonly rawValue: string;
 }
 
-/** Resolved fail-closed boolean switches for the automation console. */
 export interface ConsoleSwitches {
   readonly terminalDockEnabled: boolean;
   readonly ttydSidecarEnabled: boolean;
@@ -76,18 +72,15 @@ const CONSOLE_SWITCH_DEFINITIONS: readonly ConsoleSwitchDefinition[] = Object.fr
   }),
 ]);
 
-/** Ordered list of all canonical console switch environment variable names. */
 export const CONSOLE_SWITCH_NAMES: readonly ConsoleSwitchName[] = Object.freeze(
   CONSOLE_SWITCH_DEFINITIONS.map((def) => def.canonicalName),
 );
 
-/** Result of parsing a single exact `"true"` / `"false"` switch string. */
 export interface ParsedBooleanSwitch {
   readonly status: "unset" | "valid" | "invalid";
   readonly value?: boolean;
 }
 
-/** Parse an environment value enforcing exact `"true"` / `"false"` semantics. */
 export function parseExactBooleanSwitch(raw: string | undefined): ParsedBooleanSwitch {
   if (raw === undefined || raw === "") {
     return Object.freeze({ status: "unset" as const });
@@ -116,7 +109,6 @@ function resolveSingleConsoleSwitch(
   return { value: def.defaultValue, source: "default" };
 }
 
-/** Resolve all console configuration switches fail-closed from an environment map. */
 export function resolveConsoleSwitches(
   env: Readonly<Record<string, string | undefined>> = {},
 ): ConsoleSwitches {

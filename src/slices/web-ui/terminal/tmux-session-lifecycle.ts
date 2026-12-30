@@ -13,7 +13,6 @@ import {
   sanitizeSessionUrl,
 } from "./tmux-session-types.ts";
 
-/** Validate harness and environment selection for spawning a managed session. */
 export function resolveSpawnAdapterAndEnv(
   registry: HarnessRegistry,
   input: SpawnManagedSessionInput,
@@ -33,7 +32,6 @@ export function resolveSpawnAdapterAndEnv(
   return { adapter, environment: envInfo.id };
 }
 
-/** Validate and resolve plugin-profile args, rejecting unsupported harnesses or Windows interop. */
 export function resolveProfileArgsForEnvironment(params: {
   readonly registry: HarnessRegistry;
   readonly adapter: HarnessAdapter;
@@ -52,7 +50,6 @@ export function resolveProfileArgsForEnvironment(params: {
   return registry.resolvePluginProfileArgs(profileId, cwd);
 }
 
-/** Construct a fresh ManagedTerminalSession ledger record from validated spawn inputs. */
 export function buildInitialSessionRecord(params: {
   readonly input: SpawnManagedSessionInput;
   readonly adapter: HarnessAdapter;
@@ -112,7 +109,6 @@ export function buildInitialSessionRecord(params: {
   };
 }
 
-/** Apply validated metadata updates onto a persisted ManagedTerminalSession. */
 export function applySessionPatch(
   cur: ManagedTerminalSession,
   patch: PatchManagedSessionInput,
@@ -142,7 +138,6 @@ export function applySessionPatch(
   };
 }
 
-/** Compute cleanup cutoff timestamp from an ISO string or relative age in days. */
 export function resolveCleanupCutoffMs(opts: {
   readonly mode?: string | undefined;
   readonly olderThanDays?: number | undefined;
@@ -156,7 +151,6 @@ export function resolveCleanupCutoffMs(opts: {
   return Date.now() - days * 86_400_000;
 }
 
-/** Determine whether cleanup keeps, archives, or purges a given session record. */
 export function classifyCleanupAction(
   session: ManagedTerminalSession,
   mode: string,

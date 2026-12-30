@@ -1,17 +1,14 @@
-/** One `blockedBy` / `blocking` dependency edge of a sub-issue. */
 export interface DependencyEdge {
   readonly number: number;
   readonly state: string;
   readonly repository: string;
 }
 
-/** Computed scheduling status of a sub-issue, ready to render. */
 export interface DependencyStatus {
   readonly kind: "ready" | "blocked" | "in-flight" | "done";
   readonly label: string;
 }
 
-/** The fields of a queued or running workflow run used to tie it to an issue. */
 export interface ActiveRun {
   readonly repository: string;
   readonly branch: string;
@@ -23,10 +20,6 @@ interface IssueRef {
   readonly number: number;
 }
 
-/**
- * A run targets an issue when its branch names it (`issue-7`, or GitHub's `7-slug`)
- * or its title mentions `#7` without another repository's prefix.
- */
 export function hasActiveRun(runs: readonly ActiveRun[], issue: IssueRef): boolean {
   const branch = new RegExp(
     `(?:^|[/_-])issues?[/_-]?${issue.number}(?!\\d)|(?:^|/)${issue.number}-[a-z]`,

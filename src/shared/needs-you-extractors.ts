@@ -13,13 +13,11 @@ import {
   parseHandoffCheckpoint,
 } from "./work-lifecycle.ts";
 
-/** Trusted bot and human actor sets used to validate body-derived issue signals. */
 export interface TrustedIssueActors {
   readonly bots: ReadonlySet<string>;
   readonly humans: ReadonlySet<string>;
 }
 
-/** Shape of a GraphQL issue node projected into Work status signals. */
 export interface RawGraphqlIssueNode {
   readonly number?: unknown;
   readonly title?: unknown;
@@ -48,7 +46,6 @@ function readLabelNode(entry: unknown): ItemLabel | null {
   return Object.freeze({ name, ...(description ? { description } : {}) });
 }
 
-/** Extract normalized ItemLabel entries from GraphQL (`{ nodes }`) or REST label arrays. */
 export function extractRawItemLabels(raw: unknown): readonly ItemLabel[] {
   const list = Array.isArray(raw)
     ? raw
@@ -117,7 +114,6 @@ function collectRestReviewRequests(
   }
 }
 
-/** Extract live PR labels, human-gate classifications, and direct review requests from GraphQL/REST nodes. */
 export function extractPrSignalMetadata(
   prNumber: number,
   graphqlNode?: Record<string, unknown>,
@@ -161,7 +157,6 @@ function extractBodyLinkedPr(body: string): number | undefined {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-/** Return whether an issue author belongs to the trusted bot or human allowlist. */
 export function isTrustedIssueAuthor(
   rawAuthor: RawGraphqlIssueNode["author"],
   trustedActors?: TrustedIssueActors,
@@ -183,7 +178,6 @@ export function isTrustedIssueAuthor(
   return typename === "User" && humans.has(login);
 }
 
-/** Read the raw single-select Work status option value from a GraphQL issue node. */
 export function readRawIssueWorkStatus(
   node: RawGraphqlIssueNode | null,
   statusField: string,
@@ -212,7 +206,6 @@ function extractTrustedBodySignals(
   };
 }
 
-/** Project a single open GraphQL issue node into a WorkStatusIssueSignal when relevant. */
 export function projectWorkStatusIssueSignal(
   node: RawGraphqlIssueNode | null,
   options: {

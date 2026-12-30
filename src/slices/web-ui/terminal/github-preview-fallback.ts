@@ -6,7 +6,6 @@ import {
 import type { EntityActivityItem } from "./hil-issue-actions.ts";
 import { isTrustedPreviewAuthor, type PreviewSource } from "./preview-provenance.ts";
 
-/** Server-normalized fallback preview URLs extracted from entity text (empty keys omitted). */
 export interface PreviewUrls {
   readonly hosted?: string | undefined;
   readonly hostedTrusted?: boolean | undefined;
@@ -119,7 +118,6 @@ function buildRankedFallbackTexts(
     : [...trustedComments, ...untrustedComments];
 }
 
-/** Extract allowlisted fallback preview URLs linearly with trust ranking and total entity scan cap. */
 export function extractFallbackPreviewUrls(
   raw: Record<string, unknown>,
   fallbackActivity: readonly EntityActivityItem[],

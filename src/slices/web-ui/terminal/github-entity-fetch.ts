@@ -72,7 +72,6 @@ interface GitHubJobDetails {
   readonly runJobNames?: readonly string[] | undefined;
 }
 
-/** Injectable GitHub read/action adapter for entity inspection, reruns, and Async HIL resume. */
 export interface HilEntityClient {
   readonly fetchInventory?: (repository: string) => Promise<RepoInventoryData>;
   readonly fetchPrEntity?: (repository: string, prNumber: number) => Promise<GitHubEntitySnapshot>;
@@ -98,7 +97,6 @@ export interface HilEntityClient {
 
 const GH_ENTITY_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 
-/** Default `gh` CLI subprocess executor with `shell: false`. */
 export const defaultExecGh: HilExecFileImpl = (file, args, options) =>
   new Promise((resolve, reject) => {
     execFile(
@@ -175,7 +173,6 @@ async function hydrateLiveWorkflows(
   return sortInventoryWorkflows(hydrated);
 }
 
-/** Resolve live or snapshot-fallback label and dispatchable workflow inventory for a repository. */
 export async function resolveRepoInventoryData(params: {
   readonly repo: string;
   readonly entityClient?: HilEntityClient | undefined;
@@ -261,7 +258,6 @@ async function readEntityView(target: EntityTarget, execImpl: HilExecFileImpl) {
   return { raw, activity, history };
 }
 
-/** Fetch a live pull request or issue entity snapshot via `gh` CLI (`shell: false`). */
 export async function fetchGitHubEntityViaGh(
   kind: EntityTarget["kind"],
   repository: string,
@@ -339,7 +335,6 @@ async function fetchAllRunJobNames(
   return Object.freeze(names);
 }
 
-/** Fetch authoritative job, run workflow path, and sibling run jobs before permitting any rerun. */
 export async function fetchGitHubJobViaGh(
   repository: string,
   jobId: number,
@@ -369,7 +364,6 @@ export async function fetchGitHubJobViaGh(
 
 export type ResolvedEntityClient = Required<Omit<HilEntityClient, "fetchInventory">>;
 
-/** Fill each action an injected client leaves out with its `gh` CLI version. */
 export function resolveEntityClient(
   injected: HilEntityClient | undefined,
   execImpl: HilExecFileImpl,

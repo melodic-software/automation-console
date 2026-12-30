@@ -88,7 +88,6 @@ async function handleEventTriggerPost(ctx: EventTriggerRouteContext): Promise<vo
   });
 }
 
-/** Dispatch `POST /api/events/trigger` if the pathname matches, returning true when handled. */
 export function maybeDispatchEventTriggerPost(
   pathname: string,
   ctx: {

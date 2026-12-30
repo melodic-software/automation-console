@@ -2,7 +2,6 @@ import { isPlainObject, ownValue, tryParseJson } from "./guards.ts";
 import { errPortResult, okPortResult, type PortResult } from "./ports/index.ts";
 import { readTrimmedStr } from "./telemetry-usage.ts";
 
-/** Canonical native Work status states modeled by the work lifecycle FSM. */
 export type WorkStatus =
   | "backlog"
   | "triaging"
@@ -14,7 +13,6 @@ export type WorkStatus =
   | "done"
   | "cancelled";
 
-/** Command inputs accepted by the work lifecycle FSM. */
 export type WorkCommand =
   | "triage"
   | "ready"
@@ -27,7 +25,6 @@ export type WorkCommand =
   | "cancel"
   | "reopen";
 
-/** Canonical event label emitted when a work lifecycle command succeeds. */
 export type WorkEventLabel =
   | "work:triaged"
   | "work:ready"
@@ -40,7 +37,6 @@ export type WorkEventLabel =
   | "work:cancelled"
   | "work:reopened";
 
-/** Result of applying a valid command transition to a Work status. */
 export interface WorkTransitionResult {
   readonly previousStatus: WorkStatus;
   readonly command: WorkCommand;
@@ -48,7 +44,6 @@ export interface WorkTransitionResult {
   readonly eventLabel: WorkEventLabel;
 }
 
-/** Parsed Async HIL handoff checkpoint embedded in an issue or comment body. */
 export interface HandoffCheckpoint {
   readonly version: "v1";
   readonly kind: string;
@@ -61,7 +56,6 @@ export interface HandoffCheckpoint {
   readonly updatedAt?: string;
 }
 
-/** Canonical mapping from work lifecycle commands to emitted event labels. */
 export const WORK_COMMAND_EVENT_LABELS: Readonly<Record<WorkCommand, WorkEventLabel>> =
   Object.freeze({
     triage: "work:triaged",
@@ -141,7 +135,6 @@ const TRANSITION_TABLE: Readonly<Record<WorkStatus, Partial<Record<WorkCommand, 
     cancelled: { reopen: "backlog" },
   });
 
-/** Normalize a raw Work status string into a canonical WorkStatus value. */
 export function normalizeWorkStatus(raw: string | null | undefined): WorkStatus | null {
   if (typeof raw !== "string") return null;
   const normalized = raw
@@ -151,7 +144,6 @@ export function normalizeWorkStatus(raw: string | null | undefined): WorkStatus 
   return ownValue(STATUS_ALIASES, normalized) ?? null;
 }
 
-/** Execute a deterministic FSM transition for a Work status and command. */
 export function transitionWorkStatus(
   current: WorkStatus,
   command: WorkCommand,
