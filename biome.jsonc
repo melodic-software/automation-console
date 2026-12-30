@@ -18,21 +18,12 @@
       "correctness": {
         "noUndeclaredDependencies": {
           "level": "error",
-          "options": {
-            "devDependencies": ["scripts/**", "test/**", "**/*.test.ts"]
-          }
+          "options": { "devDependencies": ["scripts/**", "test/**", "**/*.test.ts"] }
         }
       },
-      "style": {
-        "noCommonJs": "error"
-      },
+      "style": { "noCommonJs": "error" },
       "suspicious": {
-        "noImportCycles": {
-          "level": "error",
-          "options": {
-            "ignoreTypes": false
-          }
-        }
+        "noImportCycles": { "level": "error", "options": { "ignoreTypes": false } }
       }
     }
   },
@@ -49,6 +40,14 @@
       }
     },
     {
+      "includes": [
+        "src/shared/**",
+        "src/slices/{bottlenecks,dashboard,status,trace,watch-pr}/**",
+        "!**/*.test.ts"
+      ],
+      "linter": { "rules": { "correctness": { "noNodejsModules": "error" } } }
+    },
+    {
       "includes": ["src/shared/**", "!**/*.test.ts"],
       "linter": {
         "rules": {
@@ -58,8 +57,8 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["node:*", "node:*/**", "**/slices/**"],
-                    "message": "shared/ knows no slice and does no input or output. Take the value as a parameter."
+                    "group": ["**/slices/**"],
+                    "message": "shared/ knows no slice. Take the value as a parameter."
                   }
                 ]
               }
@@ -69,27 +68,7 @@
       }
     },
     {
-      "includes": ["src/slices/*/*"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": {
-              "level": "error",
-              "options": {
-                "patterns": [
-                  {
-                    "group": ["../**", "!../../shared/**", "!../*/index.ts", "#*", "#*/**"],
-                    "message": "A slice imports only shared/ and the index.ts of another slice. Move what two slices need to shared/."
-                  }
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "includes": ["src/slices/*/*/**"],
+      "includes": ["src/slices/**"],
       "linter": {
         "rules": {
           "style": {
@@ -99,9 +78,12 @@
                 "patterns": [
                   {
                     "group": [
+                      "../*/**",
                       "../../**",
-                      "!../../../shared/**",
+                      "!../*/index.ts",
                       "!../../*/index.ts",
+                      "!../../shared/**",
+                      "!../../../shared/**",
                       "#*",
                       "#*/**"
                     ],
@@ -115,34 +97,7 @@
       }
     },
     {
-      "includes": ["src/slices/{bottlenecks,dashboard,status,trace,watch-pr}/*", "!**/*.test.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": {
-              "level": "error",
-              "options": {
-                "patterns": [
-                  {
-                    "group": ["../**", "!../../shared/**", "!../*/index.ts", "#*", "#*/**"],
-                    "message": "A slice imports only shared/ and the index.ts of another slice. Move what two slices need to shared/."
-                  },
-                  {
-                    "group": ["node:*", "node:*/**", "**/{daemon,web-ui,worktree-audit}/**"],
-                    "message": "This slice does no input or output. Take the value as a parameter."
-                  }
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "includes": [
-        "src/slices/{bottlenecks,dashboard,status,trace,watch-pr}/*/**",
-        "!**/*.test.ts"
-      ],
+      "includes": ["src/slices/{bottlenecks,dashboard,status,trace,watch-pr}/**", "!**/*.test.ts"],
       "linter": {
         "rules": {
           "style": {
@@ -152,17 +107,16 @@
                 "patterns": [
                   {
                     "group": [
+                      "../*/**",
                       "../../**",
+                      "!../{bottlenecks,dashboard,status,trace,watch-pr}/index.ts",
+                      "!../../{bottlenecks,dashboard,status,trace,watch-pr}/index.ts",
+                      "!../../shared/**",
                       "!../../../shared/**",
-                      "!../../*/index.ts",
                       "#*",
                       "#*/**"
                     ],
-                    "message": "A slice imports only shared/ and the index.ts of another slice. Move what two slices need to shared/."
-                  },
-                  {
-                    "group": ["node:*", "node:*/**", "**/{daemon,web-ui,worktree-audit}/**"],
-                    "message": "This slice does no input or output. Take the value as a parameter."
+                    "message": "This slice imports only shared/ and the index.ts of a slice without input or output. Take the value as a parameter."
                   }
                 ]
               }
