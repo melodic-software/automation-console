@@ -1,5 +1,5 @@
+import { readGraphqlData } from "../../shared/graphql-answer.ts";
 import { errorMessage } from "../../shared/guards.ts";
-import { asObj } from "../../shared/telemetry-usage.ts";
 import { PACKAGE_VERSION } from "../../shared/version.ts";
 import { resolveTrustedApiUrl } from "./github-binary-download.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
@@ -7,6 +7,7 @@ import { type ResolvedGitHubToken, resolveGitHubToken, scrubToken } from "./toke
 
 export const DEFAULT_GITHUB_HOST = "github.com";
 export const DEFAULT_GITHUB_API_VERSION = "2022-11-28";
+export const GITHUB_HOST_SETTING = "githubHost (--github-host)";
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const HOSTNAME_RE =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/u;
@@ -195,26 +196,8 @@ export function buildTransportHeaders(
 
 export function invalidGitHubJsonError(routeLabel: string): Error {
   return new Error(
-    `GitHub API response on ${routeLabel} is not valid JSON. Fix: set githubHost (--github-host) to a GitHub server and remove any proxy or sign-in page that answers in its place. Not a fix: sending the same request again`,
+    `GitHub API response on ${routeLabel} is not valid JSON. Fix: set ${GITHUB_HOST_SETTING} to a GitHub server and remove any proxy or sign-in page that answers in its place. Not a fix: sending the same request again`,
   );
-}
-
-export function readGraphqlData(answer: unknown): Record<string, unknown> {
-  const envelope = asObj(answer);
-  if (Array.isArray(envelope?.errors) && envelope.errors.length > 0) {
-    const messages = envelope.errors.map((entry) => {
-      const message = asObj(entry)?.message;
-      return typeof message === "string" ? message : "unknown";
-    });
-    throw new Error(`GitHub GraphQL error: ${messages.join("; ")}`);
-  }
-  const data = asObj(envelope?.data);
-  if (!data) {
-    throw new Error(
-      "GitHub GraphQL answer has no data object. Fix: set githubHost (--github-host) to a GitHub server and remove any proxy that answers in its place. Not a fix: sending the same request again",
-    );
-  }
-  return data;
 }
 
 async function parseJsonResponseBody(response: Response, routePath: string): Promise<unknown> {
@@ -304,7 +287,7 @@ export function createGitHubInstanceTransport(
       timeoutMs: opts.timeoutMs,
     });
     try {
-      return readGraphqlData(res.data);
+      return readGraphqlData(res.data, GITHUB_HOST_SETTING);
     } catch (error) {
       const { token } = await credentials.resolveFor({ host: config.host, owner: opts.owner });
       throw new Error(scrubToken(errorMessage(error), token));

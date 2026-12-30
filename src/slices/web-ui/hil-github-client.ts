@@ -173,7 +173,7 @@ export function createGhHilMutationClient(
   const runGraphql = async (
     query: string,
     fields: readonly string[],
-  ): Promise<Record<string, unknown> | null> => {
+  ): Promise<Record<string, unknown>> => {
     const result = await runGh(["api", "graphql", "-f", `query=${query}`, ...fields]);
     return parseGraphqlData(result?.stdout ?? "{}");
   };

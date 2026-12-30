@@ -1,3 +1,4 @@
+import { readGraphqlData } from "../../shared/graphql-answer.ts";
 import { compactObject, errorMessage } from "../../shared/guards.ts";
 import type { RateLimitBudgetState } from "../../shared/types.ts";
 import { createEtagDiskStore, type EtagCacheEntry, etagEntryBytes } from "./etag-disk-cache.ts";
@@ -17,7 +18,7 @@ import {
   buildTransportHeaders,
   type CredentialRouter,
   DEFAULT_GITHUB_API_VERSION,
-  readGraphqlData,
+  GITHUB_HOST_SETTING,
   resolveGraphqlUrl,
 } from "./github-transport.ts";
 import { createLruCache } from "./lru-cache.ts";
@@ -326,7 +327,7 @@ export function createGitHubEtagClient(options: GitHubEtagClientOptions = {}): G
       ...(gqlOpts?.apiVersion ? { apiVersion: gqlOpts.apiVersion } : {}),
     });
     try {
-      return readGraphqlData(res.data) as T;
+      return readGraphqlData(res.data, GITHUB_HOST_SETTING) as T;
     } catch (error) {
       throw new Error(scrubToken(errorMessage(error), await resolveTokenForOwner(owner)));
     }

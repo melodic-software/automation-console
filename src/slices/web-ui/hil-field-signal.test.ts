@@ -109,14 +109,27 @@ test("set-field reports the same lookup and update failures through gh and the t
   );
 });
 
-test("set-field through gh reports the first GraphQL error", async () => {
+test("set-field through gh reports every GraphQL error", async () => {
   const { status, payload } = await setField({
     execFileImpl: async () => ({
       stdout: '{"errors":[{"message":" no access "},{"message":"x"}]}',
     }),
   });
   assert.equal(status, 502);
-  assert.equal(payload.error, "gh issue field update failed: no access");
+  assert.equal(payload.error, "gh issue field update failed: GitHub GraphQL error: no access; x");
+});
+
+test("set-field through gh names an answer without data as the cause", async () => {
+  for (const stdout of ['{"status":"ok"}', '{"data":null}', "[]", ""]) {
+    const { status, payload } = await setField({ execFileImpl: async () => ({ stdout }) });
+    assert.equal(status, 502);
+    assert.match(
+      String(payload.error),
+      stdout
+        ? /^gh issue field update failed: GitHub GraphQL answer has no data object\. Fix: set GH_HOST /u
+        : /is not valid JSON\. Fix: /u,
+    );
+  }
 });
 
 test("set-field through gh never quotes output that is not JSON", async () => {
