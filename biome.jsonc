@@ -13,6 +13,21 @@
       "!assets/terminal/*.min.*"
     ]
   },
+  "linter": {
+    "rules": {
+      "correctness": {
+        "noUndeclaredDependencies": {
+          "level": "error",
+          "options": { "devDependencies": ["scripts/**", "test/**", "**/*.test.ts"] }
+        }
+      },
+      "style": { "noCommonJs": "error" },
+      "suspicious": {
+        "noImportCycles": { "level": "error", "options": { "ignoreTypes": false } }
+      }
+    }
+  },
+  // Import boundaries: https://github.com/melodic-software/standards/blob/main/components/biome/README.md#import-boundaries
   "overrides": [
     {
       "includes": ["src/slices/web-ui/client/**"],
@@ -20,6 +35,112 @@
         "rules": {
           "suspicious": {
             "noConsole": { "level": "error", "options": { "allow": [] } }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/shared/**",
+        "src/slices/{bottlenecks,dashboard,status,trace,watch-pr}/**",
+        "!**/*.test.ts"
+      ],
+      "linter": { "rules": { "correctness": { "noNodejsModules": "error" } } }
+    },
+    {
+      "includes": ["src/shared/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/slices/**"],
+                    "message": "shared/ knows no slice. Take the value as a parameter."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/slices/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../*/**",
+                      "../../**",
+                      "!../*/index.ts",
+                      "!../../*/index.ts",
+                      "!../../shared/**",
+                      "!../../../shared/**",
+                      "#*",
+                      "#*/**"
+                    ],
+                    "message": "A slice imports only shared/ and the index.ts of another slice. Move what two slices need to shared/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/slices/{bottlenecks,dashboard,status,trace,watch-pr}/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../*/**",
+                      "../../**",
+                      "!../{bottlenecks,dashboard,status,trace,watch-pr}/index.ts",
+                      "!../../{bottlenecks,dashboard,status,trace,watch-pr}/index.ts",
+                      "!../../shared/**",
+                      "!../../../shared/**",
+                      "#*",
+                      "#*/**"
+                    ],
+                    "message": "This slice imports only shared/ and the index.ts of a slice without input or output. Take the value as a parameter."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["test/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/slices/**", "!**/slices/*/index.ts", "!**/slices/*/test-*.ts"],
+                    "message": "A test in test/ imports a slice only through its index.ts or a test-*.ts helper."
+                  }
+                ]
+              }
+            }
           }
         }
       }
