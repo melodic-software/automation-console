@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { startDashboardServer } from "./dashboard-server.ts";
+import { fetchGitHubEntityViaGh } from "./github/entity-fetch.ts";
 import type { HilExecFileImpl } from "./hil-validators.ts";
-import { fetchGitHubEntityViaGh } from "./terminal/github-entity-fetch.ts";
 import { emptySnapshot } from "./test-server.ts";
 
 const REPOSITORY = "acme/demo";

@@ -7,9 +7,9 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
+import { executeAsyncResumeComment, executeJobRerun } from "./github/hil-issue-actions.ts";
 import { handleOtlpIngestPost } from "./otlp-ingest-route.ts";
 import { createHarnessRegistry } from "./terminal/harnesses.ts";
-import { executeAsyncResumeComment, executeJobRerun } from "./terminal/hil-issue-actions.ts";
 import { createWorkspaceBrowser } from "./terminal/workspace-browser.ts";
 import { acceptWebSocketUpgrade } from "./terminal/ws-rfc6455.ts";
 

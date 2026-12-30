@@ -1,13 +1,13 @@
 import type { HilExecFileImpl } from "../hil-validators.ts";
 import { isPlainObject } from "../terminal-shared.ts";
 import { ENTITY_PAGE_SIZE, type EntityTarget, readEntityNode } from "./entity-read.ts";
-import { extractFallbackPreviewUrls, type PreviewUrls } from "./github-preview-fallback.ts";
+import type { EntityActivityItem } from "./hil-issue-actions.ts";
+import { extractFallbackPreviewUrls, type PreviewUrls } from "./preview-fallback.ts";
 import {
   type PreviewDeployment,
   parsePreviewMarkersFromRawEntity,
   parsePreviewSource,
-} from "./github-preview-markers.ts";
-import type { EntityActivityItem } from "./hil-issue-actions.ts";
+} from "./preview-markers.ts";
 import type { PreviewSource } from "./preview-provenance.ts";
 
 const PREVIEW_FIELDS = `

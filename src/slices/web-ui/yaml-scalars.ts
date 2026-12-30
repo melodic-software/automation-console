@@ -1,4 +1,4 @@
-import { tryParseJson } from "../terminal-shared.ts";
+import { tryParseJson } from "./terminal-shared.ts";
 
 export function unquoteScalar(raw: string): string {
   const s = raw.trim();
