@@ -491,10 +491,24 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
           state: "active",
         },
         {
-          path: ".github/workflows/on-automation-event.yml",
-          fileName: "on-automation-event.yml",
-          stem: "on-automation-event",
-          name: "On Automation Event",
+          path: ".github/workflows/on-command-label.yml",
+          fileName: "on-command-label.yml",
+          stem: "on-command-label",
+          name: "Command Label",
+          state: "active",
+        },
+        {
+          path: ".github/workflows/on-pull-request-unblock.yml",
+          fileName: "on-pull-request-unblock.yml",
+          stem: "on-pull-request-unblock",
+          name: "Pull Request Unblock",
+          state: "active",
+        },
+        {
+          path: ".github/workflows/on-work-implement.yml",
+          fileName: "on-work-implement.yml",
+          stem: "on-work-implement",
+          name: "Work Implement",
           state: "active",
         },
         {
@@ -535,7 +549,6 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
   try {
     const session = await (await fetch(`${srv.url}/api/session`)).json();
     assert.ok(session.allowedWorkflowsByRepo["acme/web"].includes("on-pull-request-review.yml"));
-    assert.ok(session.allowedWorkflowsByRepo["acme/web"].includes("on-issue-triage.yml"));
     for (const dangerousWf of ["deploy.yml", "publish-release.yml", "rotate-secrets.yml"]) {
       assert.equal(session.allowedWorkflowsByRepo["acme/web"].includes(dangerousWf), false);
       const blockedRes = await postHil(srv, "dispatch", session.csrfToken, {
@@ -556,33 +569,20 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
     const dispatchJson = await dispatchRes.json();
     assert.equal(dispatchJson.event.stage, "pr-pipeline");
 
-    const automationRes = await postHil(srv, "dispatch", session.csrfToken, {
-      repository: "acme/web",
-      workflow: "on-automation-event.yml",
-      ref: "main",
-      inputs: {
-        automation: "issue-triage",
-        "issue-number": "42",
-        "command-label": "needs-exploration",
-        capability: "simplify-code",
-        mode: "readonly",
-        base_branch: "main",
-        "run-id": "7",
-        "workflow-name": "PR Require Checks",
-        "close-cleared": "false",
-      },
-    });
-    assert.equal(automationRes.status, 202);
-    const automationJson = await automationRes.json();
-    assert.equal(automationJson.event.stage, "intake");
-    for (const automation of ["gardening-schedule", "red-main-recovery", ""]) {
-      const refusedRes = await postHil(srv, "dispatch", session.csrfToken, {
+    for (const [workflow, inputs] of Object.entries({
+      "on-command-label.yml": { "issue-number": "42" },
+      "on-issue-triage.yml": { "issue-number": "42" },
+      "on-pull-request-unblock.yml": { "pr-number": "7" },
+      "on-work-implement.yml": {},
+    })) {
+      assert.ok(session.allowedWorkflowsByRepo["acme/web"].includes(workflow), workflow);
+      const res = await postHil(srv, "dispatch", session.csrfToken, {
         repository: "acme/web",
-        workflow: "on-automation-event.yml",
+        workflow,
         ref: "main",
-        inputs: { automation },
+        inputs,
       });
-      assert.equal(refusedRes.status, 400);
+      assert.equal(res.status, 202, workflow);
     }
 
     const fieldRes = await postHil(srv, "signal", session.csrfToken, {

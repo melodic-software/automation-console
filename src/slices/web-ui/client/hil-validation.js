@@ -55,12 +55,6 @@ export function normalizePositiveInt(raw) {
     : null;
 }
 
-const WORKFLOWS_WITH_INPUTS_THE_OPERATOR_FORM_LACKS = new Set(["on-automation-event.yml"]);
-
-export function operatorFormWorkflows(names) {
-  return names.filter((name) => !WORKFLOWS_WITH_INPUTS_THE_OPERATOR_FORM_LACKS.has(name));
-}
-
 export function workflowDescription(workflowId) {
   const trimmed = String(workflowId ?? "").trim();
   const base = trimmed.split("/").at(-1) ?? trimmed;

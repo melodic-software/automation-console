@@ -40,7 +40,6 @@ export const ALLOWED_HIL_LABELS = Object.freeze(
 ) as readonly string[];
 
 export const ALLOWED_DISPATCH_INPUT_KEYS = Object.freeze([
-  "automation",
   "issue-number",
   "pr-number",
   "work-item-id",
