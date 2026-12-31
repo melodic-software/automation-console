@@ -382,9 +382,8 @@ test("NON_AI_CAPABILITIES marks deterministic CI, maintenance, release, and auto
   }
   const { functions, capabilities } = DEFAULT_ORG_REGISTRY.vocabulary;
   const agentCapabilities = ["scan-architecture"];
-  const evalFunctions = ["run-review-evals"];
   for (const { name } of functions.maintenance ?? []) {
-    const usesAgent = [...agentCapabilities, ...evalFunctions].includes(name);
+    const usesAgent = agentCapabilities.includes(name) || name.endsWith("-evals");
     for (const stem of [name, `on-${name}`, `maintenance-${name}`]) {
       assert.equal(resolveWorkflowClassification({ stem })?.usesAgentInference, usesAgent, stem);
     }
