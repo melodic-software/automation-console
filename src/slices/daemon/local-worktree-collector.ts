@@ -153,11 +153,7 @@ function probeWorktreeStatus(
   row: InspectedWorktreeRow,
   shouldCheck: boolean,
   runGit: CollectorRuntime["runGit"],
-): {
-  readonly dirty: boolean;
-  readonly statusChecked: boolean;
-  readonly reasons: string[];
-} {
+): { readonly dirty: boolean; readonly statusChecked: boolean; readonly reasons: string[] } {
   if (row.missingOrPrunable) {
     return {
       dirty: false,
@@ -166,26 +162,14 @@ function probeWorktreeStatus(
     };
   }
   if (!shouldCheck) {
-    return {
-      dirty: false,
-      statusChecked: false,
-      reasons: ["git status skipped (per-repo cap)"],
-    };
+    return { dirty: false, statusChecked: false, reasons: ["git status skipped (per-repo cap)"] };
   }
   try {
     const statusOut = runGit(row.item.path, ["status", "--porcelain", "--ignore-submodules=dirty"]);
     const dirty = statusOut.trim() !== "";
-    return {
-      dirty,
-      statusChecked: true,
-      reasons: dirty ? ["uncommitted changes"] : [],
-    };
+    return { dirty, statusChecked: true, reasons: dirty ? ["uncommitted changes"] : [] };
   } catch {
-    return {
-      dirty: false,
-      statusChecked: false,
-      reasons: ["git status unreadable"],
-    };
+    return { dirty: false, statusChecked: false, reasons: ["git status unreadable"] };
   }
 }
 
@@ -256,11 +240,7 @@ function auditSingleRepo(
   );
 
   return inspected.map((row) =>
-    buildAuditedWorktree(row, statusCheckRows.has(row), {
-      runtime,
-      currentNowMs,
-      repository,
-    }),
+    buildAuditedWorktree(row, statusCheckRows.has(row), { runtime, currentNowMs, repository }),
   );
 }
 

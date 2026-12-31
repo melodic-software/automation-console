@@ -444,10 +444,7 @@ test("a repository whose worktrees could not be read stays among the shown rows"
     stale: false,
     reasons: ["uncommitted changes"],
   };
-  const dirty = Array.from({ length: 60 }, (_, index) => ({
-    ...row,
-    path: `/a/${index}`,
-  }));
+  const dirty = Array.from({ length: 60 }, (_, index) => ({ ...row, path: `/a/${index}` }));
   const unread = {
     ...row,
     path: "/z/unread",
