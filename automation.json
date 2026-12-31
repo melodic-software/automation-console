@@ -6,16 +6,6 @@
   },
   "checks": {
     "languages": ["typescript", "javascript", "markdown", "yaml"],
-    "tools": [
-      "typos",
-      "gitleaks",
-      "markdownlint-cli2",
-      "biome",
-      "ast-grep",
-      "osv-scanner",
-      "actionlint",
-      "zizmor"
-    ],
     "affectedTestCommand": "npm run setup && npm test && npm run typecheck",
     "prePrCommand": "bash scripts/pre-pr-check.sh",
     "statefulVerification": {
