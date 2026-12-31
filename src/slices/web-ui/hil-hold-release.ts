@@ -95,10 +95,12 @@ export async function handleHoldReleasePost(ctx: ReleaseContext): Promise<void> 
     ctx.responder.sendError(400, "BAD_REQUEST", `PR does not carry ${HOLD_LABEL}`);
     return;
   }
-  // Why: CI accepts the removal only from a person, so it always runs as the signed-in `gh` user.
-  const gh = createGhHilMutationClient(ctx.hil?.execFileImpl ?? defaultExecGh, GH_EXEC_TIMEOUT_MS);
+  const signedInPerson = createGhHilMutationClient(
+    ctx.hil?.execFileImpl ?? defaultExecGh,
+    GH_EXEC_TIMEOUT_MS,
+  );
   await runAuditedMutation(ctx, meta, () =>
-    gh.updateLabel({
+    signedInPerson.updateLabel({
       repository,
       targetKind: TARGET,
       targetNumber: number,

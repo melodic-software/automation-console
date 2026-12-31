@@ -12,6 +12,13 @@ const HEAD = "abc12345".repeat(5);
 const REQUEST = { repo: "acme/web", number: 17, expectedHeadSha: HEAD };
 const REMOVE_LABEL = ["pr", "edit", "17", "--repo", REQUEST.repo, "--remove-label", "needs-human"];
 
+const refuseAppLogin = async () => assert.fail("CI accepts the removal only from a person");
+const appClient = {
+  dispatchWorkflow: refuseAppLogin,
+  updateLabel: refuseAppLogin,
+  setIssueField: refuseAppLogin,
+};
+
 async function releaseServer(
   t: TestContext,
   labels = ["needs-human"],
@@ -28,6 +35,7 @@ async function releaseServer(
     hil: {
       allowedRepositories: [REQUEST.repo],
       ...(allowedLabels ? { allowedLabels } : {}),
+      mutationClient: appClient,
       execFileImpl: async (_file, args, options) => {
         assert.equal(options.shell, false);
         calls.push(args);
@@ -80,7 +88,7 @@ test("release-hold rejects an unheld PR with 400 even with other human gates", a
   assert.deepEqual(refreshed, []);
 });
 
-test("release-hold only removes the label, records the full SHA and refreshes via SSE", async (t) => {
+test("release-hold only removes the label as the signed-in person, records the full SHA and refreshes via SSE", async (t) => {
   const { post, calls, refreshed, audit, server } = await releaseServer(t);
   const events = await fetch(`${server.url}/api/events`);
   const reader = events.body?.getReader();
