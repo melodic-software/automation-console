@@ -1,7 +1,6 @@
 const DISPATCHABLE_NAMES: ReadonlySet<string> = new Set([
   "ad-hoc-agent",
   "admit-work-items",
-  "automation-event",
   "build",
   "check-managed-files",
   "check-spelling",
