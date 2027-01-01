@@ -12,10 +12,8 @@ import {
 } from "./hil-dispatch-inputs.ts";
 import {
   type HilHandlerContext,
-  handleSetFieldSignal,
   hilNowIso,
   publishHilResponse,
-  resolveAllowedIssueFields,
   resolveHilMutationClient,
   runHilMutation,
   runHilMutationResult,
@@ -75,7 +73,6 @@ export function handleSessionGet(req: http.IncomingMessage, ctx: HilHandlerConte
     allowedWorkflowsByRepo: caps.allowedWorkflowsByRepo,
     allowedLabels: caps.allowedLabels,
     allowedLabelsByRepo: caps.allowedLabelsByRepo,
-    allowedIssueFields: resolveAllowedIssueFields(ctx.hil),
     ...(ctx.hil?.failoverWorkflow ? { failoverWorkflow: ctx.hil.failoverWorkflow } : {}),
     ...(ctx.hil?.failoverRepository ? { failoverRepository: ctx.hil.failoverRepository } : {}),
     ...(ctx.hil?.failoverTargetTiers?.length
@@ -277,16 +274,12 @@ function resolveValidatedLabelPolicy(
   const policy =
     typeof params.label === "string" ? policies.find((p) => p.name === params.label) : undefined;
   if (!policy) {
-    const hint =
-      params.label === "agent-ready"
-        ? 'Use action: "set-field" with field: "Work status" and value: "agent-ready".'
-        : "Inspect GET /api/session allowedLabelsByRepo for allowed labels.";
     sendHilJsonError(
       ctx.sendJson,
       400,
       "BAD_REQUEST",
       "label is not in the HIL signal allowlist",
-      hint,
+      "Inspect GET /api/session allowedLabelsByRepo for allowed labels.",
     );
     return null;
   }
@@ -326,22 +319,12 @@ export async function handleHilSignalPost(
   const target = parseSignalTarget(body, ctx);
   if (!target) return;
   const action = body.action;
-  if (action === "set-field") {
-    await handleSetFieldSignal(ctx, {
-      repository,
-      targetKind: target.targetKind,
-      targetNumber: target.targetNumber,
-      field: body.field,
-      value: body.value,
-    });
-    return;
-  }
   if (action !== "add-label" && action !== "remove-label") {
     sendHilJsonError(
       ctx.sendJson,
       400,
       "BAD_REQUEST",
-      'action must be "add-label", "remove-label", or "set-field"',
+      'action must be "add-label" or "remove-label"',
     );
     return;
   }

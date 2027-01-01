@@ -6,7 +6,7 @@ import type { LifecycleEvent, SseEventPublisher } from "./console-types.ts";
 import { defaultExecGh } from "./github/entity-fetch.ts";
 import { createGhHilMutationClient, type HilMutationClient } from "./hil-github-client.ts";
 import {
-  buildSignalLifecycleEvent,
+  type buildSignalLifecycleEvent,
   createTraceparent,
   type HilRouteOptions,
 } from "./hil-validators.ts";
@@ -14,16 +14,6 @@ import { buildHttpErrorPayload, type HttpErrorCode } from "./http-errors.ts";
 import { scrubSecrets } from "./secret-scrub.ts";
 
 export const GH_EXEC_TIMEOUT_MS = 15_000;
-
-const DEFAULT_ALLOWED_ISSUE_FIELDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  "Work status": Object.freeze(["agent-ready", "needs-triage", "needs-human", "deferred"]),
-});
-
-export function resolveAllowedIssueFields(
-  hil: HilRouteOptions | undefined,
-): Readonly<Record<string, readonly string[]>> {
-  return hil?.allowedIssueFields ?? DEFAULT_ALLOWED_ISSUE_FIELDS;
-}
 
 export function resolveHilMutationClient(hil: HilRouteOptions | undefined): HilMutationClient {
   return (
@@ -163,54 +153,4 @@ export function publishHilResponse(
 
 export function hilNowIso(hil: HilRouteOptions | undefined): string {
   return hil?.nowIso?.() ?? new Date().toISOString();
-}
-
-export async function handleSetFieldSignal(
-  ctx: HilResponseContext,
-  params: {
-    readonly repository: string;
-    readonly targetKind: "issue" | "pull_request";
-    readonly targetNumber: number;
-    readonly field: unknown;
-    readonly value: unknown;
-  },
-): Promise<void> {
-  if (params.targetKind !== "issue") {
-    sendHilJsonError(
-      ctx.sendJson,
-      400,
-      "BAD_REQUEST",
-      'action "set-field" is only supported for targetKind "issue"',
-    );
-    return;
-  }
-  const allowedFields = resolveAllowedIssueFields(ctx.hil);
-  const field = typeof params.field === "string" ? params.field.trim() : "";
-  const value = typeof params.value === "string" ? params.value.trim() : "";
-  const allowedValues =
-    field && Object.hasOwn(allowedFields, field) ? allowedFields[field] : undefined;
-  if (!Array.isArray(allowedValues) || !allowedValues.includes(value)) {
-    sendHilJsonError(
-      ctx.sendJson,
-      400,
-      "BAD_REQUEST",
-      "Issue field or value is not in the HIL allowlist",
-      "Inspect GET /api/session allowedIssueFields for supported fields and values.",
-    );
-    return;
-  }
-  const { repository, targetNumber } = params;
-  const ok = await runHilMutation(ctx, "issue field update", () =>
-    resolveHilMutationClient(ctx.hil).setIssueField({ repository, targetNumber, field, value }),
-  );
-  if (!ok) return;
-  const signal = { repository, targetKind: "issue", targetNumber, action: "set-field" } as const;
-  const event = buildSignalLifecycleEvent({
-    ...signal,
-    field,
-    value,
-    nowIso: hilNowIso(ctx.hil),
-    webBaseUrl: ctx.hil?.webBaseUrl,
-  });
-  publishHilResponse(ctx, 200, event, { ...signal, field, value });
 }

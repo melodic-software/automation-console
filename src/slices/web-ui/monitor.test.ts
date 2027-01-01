@@ -390,6 +390,12 @@ test("Delivery, Spend, Live, and Diagnostics hubs eliminate duplication, enforce
   assert.match(liveMain, /id="live-events-list"[^>]*aria-busy="false"/u);
   assert.match(liveMain, /aria-describedby="hil-dispatch-hint"/u);
   assert.match(liveMain, /aria-describedby="hil-signal-hint"/u);
+  const actionSelect = /id="hil-signal-action"[^>]*>(.*?)<\/select>/u.exec(liveMain)?.[1] ?? "";
+  assert.deepEqual(
+    [...actionSelect.matchAll(/value="([^"]*)"/gu)].map(([, value]) => value),
+    ["add-label", "remove-label"],
+  );
+  assert.doesNotMatch(liveMain, /set-field|hil-signal-field|hil-signal-value/u);
   assert.doesNotMatch(liveMain, /\sstyle="/iu);
 
   const diagMain = mainOf(render("view=diagnostics&tab=collection"));

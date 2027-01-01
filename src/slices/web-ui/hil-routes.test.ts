@@ -112,23 +112,6 @@ function postHil(
   });
 }
 
-const FIELD_LOOKUP_STDOUT = JSON.stringify({
-  data: {
-    repository: {
-      issue: { id: "I_kwDO123" },
-      issueFields: {
-        nodes: [
-          {
-            id: "IF_ws1",
-            name: "Work status",
-            options: [{ id: "OPT_ready", name: "agent-ready" }],
-          },
-        ],
-      },
-    },
-  },
-});
-
 test("loopback security supports 127.0.0.1 and ::1 exclusively and validates Host headers", () => {
   assert.doesNotThrow(() => assertLoopbackHost("127.0.0.1"));
   assert.doesNotThrow(() => assertLoopbackHost("::1"));
@@ -388,7 +371,7 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
     assert.equal(agentReadyLabelRes.status, 400);
     const agentReadyLabelJson = await agentReadyLabelRes.json();
     assert.equal(agentReadyLabelJson.code, "BAD_REQUEST");
-    assert.match(agentReadyLabelJson.hint ?? "", /set-field/u);
+    assert.match(agentReadyLabelJson.hint ?? "", /allowedLabelsByRepo/u);
 
     assert.equal(await signalStatus({ label: "needs-human" }), 400);
 
@@ -451,21 +434,80 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
   }
 });
 
-test("HIL routes support discovered consumer on-* workflows, set-field issue signals, and snapshot-runs preserves offender recordedAt", async () => {
-  const calls: Array<{ file: string; args: readonly string[] }> = [];
-  const execFileImpl: HilExecFileImpl = async (file, args) => {
-    calls.push({ file, args });
-    if (args.includes("graphql") && args.some((a) => a.includes("issueFields(first"))) {
-      return { stdout: FIELD_LOOKUP_STDOUT };
+test("POST /api/hil/signal adds run:implement to an issue and removes it, and refuses it on a pull request", async () => {
+  const calls: (readonly string[])[] = [];
+  const srv = await startHilTestServer({
+    allowedRepositories: ["acme/web"],
+    execFileImpl: async (file, args, options) => {
+      assert.deepEqual([file, options], ["gh", { shell: false, timeout: 15_000 }]);
+      calls.push(args);
+      return { stdout: "", stderr: "" };
+    },
+  });
+  try {
+    const session = await (await fetch(`${srv.url}/api/session`)).json();
+    const signal = (action: string, targetKind: string) =>
+      postHil(srv, "signal", session.csrfToken, {
+        repository: "acme/web",
+        targetKind,
+        targetNumber: 42,
+        action,
+        label: "run:implement",
+      });
+
+    for (const action of ["add-label", "remove-label"]) {
+      const refused = await signal(action, "pull_request");
+      assert.equal(refused.status, 400, action);
+      assert.match((await refused.json()).error, /"run:implement" is not allowed on targetKind/u);
     }
-    if (args.includes("graphql") && args.some((a) => a.includes("setIssueFieldValue"))) {
-      return {
-        stdout: JSON.stringify({ data: { setIssueFieldValue: { issue: { id: "I_kwDO123" } } } }),
-        stderr: "",
-      };
+    assert.deepEqual(calls, []);
+
+    for (const action of ["add-label", "remove-label"]) {
+      assert.equal((await signal(action, "issue")).status, 200, action);
     }
-    return { stdout: "{}", stderr: "" };
-  };
+    const edit = ["issue", "edit", "42", "--repo", "acme/web"];
+    assert.deepEqual(calls, [
+      [...edit, "--add-label", "run:implement"],
+      [...edit, "--remove-label", "run:implement"],
+    ]);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("POST /api/hil/signal refuses set-field like any unknown action, and the session lists no issue fields", async () => {
+  const srv = await startHilTestServer({
+    allowedRepositories: ["acme/web"],
+    execFileImpl: async () => assert.fail("a refused action must not reach gh"),
+  });
+  try {
+    const session = await (await fetch(`${srv.url}/api/session`)).json();
+    assert.equal("allowedIssueFields" in session, false);
+    const refusal = async (action: string) => {
+      const res = await postHil(srv, "signal", session.csrfToken, {
+        repository: "acme/web",
+        targetKind: "issue",
+        targetNumber: 42,
+        action,
+        field: "Work status",
+        value: "agent-ready",
+        label: "run:implement",
+      });
+      const { requestId, ...body } = await res.json();
+      assert.ok(requestId);
+      return { status: res.status, body };
+    };
+    const refused = await refusal("set-field");
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.error, 'action must be "add-label" or "remove-label"');
+    assert.deepEqual(refused, await refusal("delete-branch"));
+  } finally {
+    await srv.close();
+  }
+});
+
+test("HIL routes support discovered consumer on-* workflows, custom label policies, and snapshot-runs preserves offender recordedAt", async () => {
+  const execFileImpl: HilExecFileImpl = async () => ({ stdout: "{}", stderr: "" });
 
   const conventions: readonly RepoConventionSummary[] = [
     {
@@ -558,7 +600,6 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
       });
       assert.equal(blockedRes.status, 400);
     }
-    assert.ok(session.allowedIssueFields["Work status"].includes("agent-ready"));
 
     const dispatchRes = await postHil(srv, "dispatch", session.csrfToken, {
       repository: "acme/web",
@@ -584,76 +625,19 @@ test("HIL routes support discovered consumer on-* workflows, set-field issue sig
       });
       assert.equal(res.status, 202, workflow);
     }
-
-    const fieldRes = await postHil(srv, "signal", session.csrfToken, {
-      repository: "acme/web",
-      targetKind: "issue",
-      targetNumber: 42,
-      action: "set-field",
-      field: "Work status",
-      value: "agent-ready",
-    });
-    assert.equal(fieldRes.status, 200);
-    const gqlCalls = calls.filter((c) => c.args.includes("graphql"));
-    assert.equal(gqlCalls.length, 2);
-    const lookupArgs = gqlCalls[0]?.args ?? [];
-    assert.ok(lookupArgs.includes("-f") && lookupArgs.includes("owner=acme"));
-    assert.equal(lookupArgs[lookupArgs.indexOf("owner=acme") - 1], "-f");
-    assert.equal(lookupArgs[lookupArgs.indexOf("repo=web") - 1], "-f");
-    assert.equal(lookupArgs[lookupArgs.indexOf("number=42") - 1], "-F");
-    const mutationArgs = gqlCalls[1]?.args ?? [];
-    assert.equal(mutationArgs[mutationArgs.indexOf("issueId=I_kwDO123") - 1], "-f");
-    assert.equal(mutationArgs[mutationArgs.indexOf("fieldId=IF_ws1") - 1], "-f");
-    assert.equal(mutationArgs[mutationArgs.indexOf("optionId=OPT_ready") - 1], "-f");
-
-    for (const protoField of ["toString", "constructor", "__proto__"]) {
-      const protoRes = await postHil(srv, "signal", session.csrfToken, {
-        repository: "acme/web",
-        targetKind: "issue",
-        targetNumber: 42,
-        action: "set-field",
-        field: protoField,
-        value: "agent-ready",
-      });
-      assert.equal(protoRes.status, 400);
-      const protoJson = await protoRes.json();
-      assert.equal(protoJson.code, "BAD_REQUEST");
-    }
   } finally {
     await srv.close();
   }
 
-  const gqlErrSrv = await startHilTestServer({
+  const customSrv = await startHilTestServer({
     allowedRepositories: ["acme/web"],
     allowedLabels: ["custom-triage", { name: "needs-human", allowedTargets: ["pull_request"] }],
-    execFileImpl: async (_file, args) => {
-      if (args.some((a) => a.includes("issueFields(first"))) {
-        return { stdout: FIELD_LOOKUP_STDOUT };
-      }
-      return {
-        stdout: JSON.stringify({ errors: [{ message: "Field mutation denied" }] }),
-        stderr: "",
-      };
-    },
   });
   try {
-    const customSession = await (await fetch(`${gqlErrSrv.url}/api/session`)).json();
+    const customSession = await (await fetch(`${customSrv.url}/api/session`)).json();
     assert.deepEqual(customSession.allowedLabels, ["custom-triage", "needs-human"]);
-
-    const errFieldRes = await postHil(gqlErrSrv, "signal", customSession.csrfToken, {
-      repository: "acme/web",
-      targetKind: "issue",
-      targetNumber: 42,
-      action: "set-field",
-      field: "Work status",
-      value: "agent-ready",
-    });
-    assert.equal(errFieldRes.status, 502);
-    const errFieldJson = await errFieldRes.json();
-    assert.equal(errFieldJson.code, "UPSTREAM_FAILED");
-    assert.match(errFieldJson.error, /Field mutation denied/u);
   } finally {
-    await gqlErrSrv.close();
+    await customSrv.close();
   }
 
   const runs = collectRunsFromSnapshot({
@@ -753,9 +737,6 @@ test("all HIL write routes trigger non-blocking refresh, emit SSE lifecycle + sn
         return { status: 202, data: {} as never };
       }
       throw new Error(`Unexpected ${method} ${routePath}`);
-    },
-    async postGraphql() {
-      throw new Error("GraphQL not expected");
     },
   });
 

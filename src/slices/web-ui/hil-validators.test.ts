@@ -34,6 +34,7 @@ for (const [name, path, read] of [
         targetKind: "issue",
         targetNumber: 1,
         action: "add-label",
+        label: "needs-research",
         webBaseUrl,
       }),
   ],

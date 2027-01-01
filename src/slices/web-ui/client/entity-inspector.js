@@ -6,6 +6,7 @@ import {
 import {
   ensureEntitySession,
   getRepoInventory,
+  mkLabelHints,
   openBrowseIssuesModal,
   openNewIssueModal,
   resolveAllowedLabels,
@@ -181,7 +182,7 @@ async function toggleLabelPicker(trigger) {
     const wrap = mk("div", "chip-group");
     const ctx = { repo, kind, num, csrf, activeSet, panel };
     for (const l of allowedLabels) wrap.appendChild(createSignalLabelChip(l, ctx));
-    panel.replaceChildren(wrap);
+    panel.replaceChildren(wrap, mkLabelHints(allowedLabels));
   } catch (e) {
     if (panel.isConnected) panel.replaceChildren(mk("p", "ac-term-error", errMsg(e)));
   }

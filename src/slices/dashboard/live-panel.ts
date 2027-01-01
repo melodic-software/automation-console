@@ -84,12 +84,8 @@ function renderHilControls(repoOptions: string): string {
             <label>Repository<select id="hil-signal-repo" class="field-select">${repoOptions}</select></label>
             <label>Target<select id="hil-signal-kind" class="field-select"><option value="issue">Issue</option><option value="pull_request">Pull request</option></select></label>
             <label>Number<input id="hil-signal-number" class="field-input" type="text" inputmode="numeric" placeholder="e.g. #42"></label>
-            <label>Action<select id="hil-signal-action" class="field-select"><option value="add-label">Add label</option><option value="remove-label">Remove label</option><option value="set-field">Set issue field</option></select></label>
-            <label id="hil-signal-label-wrap">Label<select id="hil-signal-label" class="field-select"></select></label>
-            <div id="hil-signal-field-wrap" class="hil-row" hidden>
-              <label>Field<select id="hil-signal-field" class="field-select"></select></label>
-              <label>Value<select id="hil-signal-value" class="field-select"></select></label>
-            </div>
+            <label>Action<select id="hil-signal-action" class="field-select"><option value="add-label">Add label</option><option value="remove-label">Remove label</option></select></label>
+            <label>Label<select id="hil-signal-label" class="field-select"></select></label>
           </div>
           <div class="hil-actions">
             <button type="submit" id="hil-signal-btn" class="btn btn-primary" aria-describedby="hil-signal-hint" disabled>Send signal</button>

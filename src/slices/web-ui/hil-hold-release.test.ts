@@ -13,11 +13,7 @@ const REQUEST = { repo: "acme/web", number: 17, expectedHeadSha: HEAD };
 const REMOVE_LABEL = ["pr", "edit", "17", "--repo", REQUEST.repo, "--remove-label", "needs-human"];
 
 const refuseAppLogin = async () => assert.fail("CI accepts the removal only from a person");
-const appClient = {
-  dispatchWorkflow: refuseAppLogin,
-  updateLabel: refuseAppLogin,
-  setIssueField: refuseAppLogin,
-};
+const appClient = { dispatchWorkflow: refuseAppLogin, updateLabel: refuseAppLogin };
 
 async function releaseServer(
   t: TestContext,

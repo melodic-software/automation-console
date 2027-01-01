@@ -1,178 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-type Listener = (ev: Record<string, unknown>) => void;
-
-class FakeNode {
-  tagName: string;
-  id = "";
-  className = "";
-  textContent = "";
-  value = "";
-  hidden = false;
-  isConnected = true;
-  style: Record<string, string> = {};
-  dataset: Record<string, string | undefined> = {};
-  attrs = new Map<string, string>();
-  children: FakeNode[] = [];
-  matches = new Map<string, FakeNode[]>();
-  listeners = new Map<string, Listener[]>();
-  classList = { toggle: () => true, remove: () => void 0, contains: () => false };
-  [key: string]: unknown;
-
-  constructor(tagName = "div") {
-    this.tagName = tagName.toUpperCase();
-  }
-  setAttribute(k: string, v: string): void {
-    this.attrs.set(k, v);
-  }
-  getAttribute(k: string): string | null {
-    return this.attrs.get(k) ?? null;
-  }
-  removeAttribute(k: string): void {
-    this.attrs.delete(k);
-  }
-  append(...nodes: FakeNode[]): void {
-    this.children.push(...nodes);
-  }
-  appendChild(node: FakeNode): FakeNode {
-    this.children.push(node);
-    return node;
-  }
-  insertBefore(node: FakeNode, ref: FakeNode | null): void {
-    this.children.splice(ref ? this.children.indexOf(ref) : this.children.length, 0, node);
-  }
-  replaceChildren(...nodes: FakeNode[]): void {
-    this.children = nodes;
-  }
-  get childNodes(): FakeNode[] {
-    return this.children;
-  }
-  get allText(): string {
-    return [this.textContent, ...this.children.map((c) => c.allText)].join(" ");
-  }
-  get descendants(): FakeNode[] {
-    return this.children.flatMap((c) => [c, ...c.descendants]);
-  }
-  contains(node: FakeNode | null): boolean {
-    return node === this || this.descendants.some((c) => c === node);
-  }
-  hasAttribute(k: string): boolean {
-    return this.attrs.has(k);
-  }
-  querySelector(sel: string): FakeNode | null {
-    return this.matches.get(sel)?.[0] ?? null;
-  }
-  querySelectorAll(sel: string): FakeNode[] {
-    return this.matches.get(sel) ?? [];
-  }
-  closest(sel: string): FakeNode | null {
-    return this.matches.get(`closest:${sel}`)?.[0] ?? null;
-  }
-  addEventListener(type: string, fn: Listener): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
-  }
-  emit(type: string, ev: Record<string, unknown> = {}): void {
-    for (const fn of this.listeners.get(type) ?? []) fn(ev);
-  }
-  focus(): void {}
-  remove(): void {
-    this.isConnected = false;
-  }
-}
-
-class FakeDialog extends FakeNode {}
-
-class FakeParser {
-  parseFromString(): { querySelector: () => null; body: FakeNode; title: string } {
-    return { querySelector: () => null, body: new FakeNode("body"), title: "" };
-  }
-}
-
-interface FakePage {
-  readonly doc: FakeNode;
-  readonly win: FakeNode;
-  readonly ids: Map<string, FakeNode>;
-  readonly storage: Map<string, string>;
-  readonly timers: Map<number, () => void>;
-}
-
-async function withFakePage(run: (page: FakePage) => void | Promise<void>): Promise<void> {
-  const g = globalThis as Record<string, unknown>;
-  const ids = new Map<string, FakeNode>();
-  const storage = new Map<string, string>();
-  const timers = new Map<number, () => void>();
-  let lastTimerId = 0;
-  const doc = new FakeNode("#document");
-  const win = new FakeNode("#window");
-  Object.assign(doc, {
-    documentElement: new FakeNode("html"),
-    body: new FakeNode("body"),
-    activeElement: null,
-    createElement: (tag: string) => new FakeNode(tag),
-    createDocumentFragment: () => new FakeNode("#fragment"),
-    createTextNode: (text: string) => Object.assign(new FakeNode("#text"), { textContent: text }),
-    getElementById: (id: string) => ids.get(id) ?? null,
-  });
-  Object.assign(win, {
-    location: { search: "?accent=cyan&density=relaxed", origin: "http://127.0.0.1:1" },
-    localStorage: {
-      getItem: (k: string) => storage.get(k) ?? null,
-      setItem: (k: string, v: string) => storage.set(k, v),
-    },
-    setTimeout: (fn: () => void) => {
-      lastTimerId += 1;
-      timers.set(lastTimerId, fn);
-      return lastTimerId;
-    },
-    clearTimeout: (id: number) => timers.delete(id),
-    matchMedia: () => ({ matches: true }),
-  });
-  const fakes: Record<string, unknown> = {
-    document: doc,
-    window: win,
-    Element: FakeNode,
-    HTMLElement: FakeNode,
-    HTMLInputElement: FakeDialog,
-    HTMLAnchorElement: FakeDialog,
-    HTMLDialogElement: FakeDialog,
-    HTMLSelectElement: FakeDialog,
-    HTMLButtonElement: FakeDialog,
-    DOMParser: FakeParser,
-    CSS: { escape: (raw: string) => raw },
-    fetch: globalThis.fetch,
-  };
-  const saved = new Map(Object.keys(fakes).map((k) => [k, g[k]]));
-  Object.assign(g, fakes);
-  try {
-    await run({ doc, win, ids, storage, timers });
-  } finally {
-    Object.assign(g, Object.fromEntries(saved));
-  }
-}
-
-const load = (name: string) => import(new URL(`./client/${name}`, import.meta.url).href);
-
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-const jsonResponse = (payload: unknown) => ({
-  ok: true,
-  status: 200,
-  headers: { get: () => "application/json" },
-  json: () => Promise.resolve(payload),
-});
-
-const rejectOnAbort = (signal: AbortSignal) =>
-  new Promise<never>((_, reject) => {
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-  });
-
-function clickTarget(selector: string, attrs: Record<string, string> = {}): FakeNode {
-  const node = new FakeNode("button");
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  node.matches.set(`closest:${selector}`, [node]);
-  return node;
-}
+import {
+  clickTarget,
+  FakeDialog,
+  FakeNode,
+  jsonResponse,
+  type Listener,
+  load,
+  rejectOnAbort,
+  settle,
+  withFakePage,
+} from "./client-page.fixture.ts";
+import { DEFAULT_HIL_LABEL_POLICIES } from "./hil-allowlists.ts";
 
 test("showToast builds the message, link, action, and dismiss controls", async () => {
   const { showToast } = await load("main.js");
@@ -828,134 +668,39 @@ test("the new session form disables its submit button until the create request s
   });
 });
 
-const ENTITY_API: Record<string, unknown> = {
-  "/api/session": {
-    csrfToken: "token",
-    allowedRepositories: ["acme/api", "acme/web"],
-    allowedLabelsByRepo: {
-      "acme/web": [
-        { name: "review", allowedTargets: ["issue", "pull_request"] },
-        { name: "merge", allowedTargets: ["pull_request"] },
-        { name: "plan", allowedTargets: ["issue"] },
-      ],
-    },
-  },
-  "/api/inventory/acme%2Fweb": {
-    labels: [{ name: "review", role: "command", description: "Start a review" }],
-    workflows: [{ name: "Manual", fileName: "manual.yml", dispatchable: true, inputs: [] }],
-  },
-  "/api/entity/pr": { entity: { labels: [{ name: "merge" }, { name: " " }] } },
-  "/api/entity/issues": { issues: [{ number: 7, title: "Bug", author: "octocat" }] },
-  "/api/hil/issue": { issue: { number: 9, repository: "acme/web" } },
-};
-
-async function withEntityPage(
-  run: (page: FakePage & { readonly hrefs: string[]; readonly urls: string[] }) => Promise<void>,
-): Promise<void> {
-  await withFakePage(async (page) => {
-    const hrefs: string[] = [];
-    const urls: string[] = [];
-    page.win.dispatchEvent = (ev: CustomEvent<{ href?: string }>) => {
-      if (ev.type === "ac:navigate") hrefs.push(ev.detail.href ?? "");
-      return !ev.cancelable;
+test("the signal form offers run:implement for an issue only and says that it starts an agent", async () => {
+  const { loadSession, syncHilRepoScope } = await load("hil.js");
+  await withFakePage(async ({ ids }) => {
+    const addField = (id: string, value: string) => {
+      const field = Object.assign(new FakeDialog("select"), { id, value });
+      Object.defineProperty(field, "options", { get: () => field.children });
+      ids.set(id, field);
+      return field;
     };
-    globalThis.fetch = (async (url: string) => {
-      urls.push(url);
-      return jsonResponse(ENTITY_API[url.split("?")[0] ?? ""]);
-    }) as never;
-    await run({ ...page, hrefs, urls });
-  });
-}
+    for (const id of ["hil-controls", "hil-signal-label-hint"]) ids.set(id, new FakeNode());
+    addField("hil-signal-repo", "acme/web");
+    addField("hil-signal-action", "add-label");
+    const kind = addField("hil-signal-kind", "issue");
+    const label = addField("hil-signal-label", "run:implement");
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        csrfToken: "token",
+        capabilities: { dispatch: false, signal: true },
+        allowedRepositories: ["acme/web"],
+        allowedLabelsByRepo: { "acme/web": DEFAULT_HIL_LABEL_POLICIES },
+      })) as never;
+    const offered = () => label.children.map((option) => option.value);
 
-const byTag = (root: FakeNode, tag: string) => root.descendants.filter((n) => n.tagName === tag);
-const labelChips = (root: FakeNode) =>
-  root.descendants
-    .filter((n) => n.className === "ac-label-chip")
-    .map((n) => [n.textContent, n.title, n.getAttribute("aria-pressed")]);
-
-test("the new issue modal offers issue labels only and opens the issue it created", async () => {
-  const { openNewIssueModal } = await load("entity-issue-modals.js");
-  await withEntityPage(async ({ doc, hrefs }) => {
-    const body = doc.body as FakeNode;
-    await openNewIssueModal("acme/web");
-    await settle();
-    assert.equal(byTag(body, "SELECT")[0]?.value, "acme/web");
-    assert.deepEqual(
-      byTag(body, "OPTION").map((o) => o.value),
-      ["acme/api", "acme/web"],
+    await loadSession();
+    assert.ok(offered().includes("run:implement"));
+    assert.equal(
+      ids.get("hil-signal-label-hint")?.textContent,
+      "Start an agent that builds this issue.",
     );
-    assert.deepEqual(labelChips(body), [
-      ["review", "command: Start a review", "false"],
-      ["plan", undefined, "false"],
-    ]);
-    const form = byTag(body, "FORM")[0];
-    assert.ok(form);
-    (form.onsubmit as (ev: unknown) => void)({ preventDefault: () => void 0 });
-    await settle();
-    assert.deepEqual(hrefs, ["/?open=acme%2Fweb%23issue-9"]);
-  });
-});
 
-test("the issue modals ask for a repository when the preferred one is not enabled", async () => {
-  const { openBrowseIssuesModal, openNewIssueModal } = await load("entity-issue-modals.js");
-  await withEntityPage(async ({ doc }) => {
-    for (const open of [openBrowseIssuesModal, openNewIssueModal]) {
-      const body = new FakeNode("body");
-      doc.body = body;
-      await open("other/repo");
-      assert.deepEqual(
-        byTag(body, "OPTION")
-          .slice(0, 3)
-          .map((o) => [o.value, o.textContent]),
-        [
-          ["", "Select an enabled repository…"],
-          ["acme/api", "acme/api"],
-          ["acme/web", "acme/web"],
-        ],
-      );
-      assert.equal(byTag(body, "SELECT")[0]?.value, "");
-      assert.match(body.allText, /"other\/repo" is not enabled for HIL/u);
-    }
-  });
-});
-
-test("Inspect in the issue browser opens that issue", async () => {
-  const { openBrowseIssuesModal } = await load("entity-issue-modals.js");
-  await withEntityPage(async ({ doc, hrefs }) => {
-    const body = doc.body as FakeNode;
-    await openBrowseIssuesModal("acme/web");
-    await settle();
-    const inspect = byTag(body, "BUTTON").find((b) => b.textContent === "Inspect");
-    assert.ok(inspect);
-    (inspect.onclick as () => void)();
-    assert.deepEqual(hrefs, ["/?open=acme%2Fweb%23issue-7"]);
-  });
-});
-
-test("the inspector pickers mark applied labels and load the workflow data in parallel", async () => {
-  const { initEntityInspector } = await load("entity-inspector.js");
-  await withEntityPage(async ({ doc, ids, urls }) => {
-    initEntityInspector();
-    const open = (name: string) => {
-      const panel = Object.assign(new FakeNode(), { hidden: true });
-      ids.set(`${name}-picker-panel`, panel);
-      const trigger = clickTarget(`#${name}-picker-trigger`);
-      trigger.dataset = { itemRepo: "acme/web", itemNumber: "3", itemKind: "pull_request" };
-      doc.emit("click", { target: trigger, preventDefault: () => void 0 });
-      return panel;
-    };
-    const workflows = open("workflow");
-    assert.deepEqual(urls, ["/api/session", "/api/inventory/acme%2Fweb"]);
-    await settle();
-    assert.deepEqual(
-      byTag(workflows, "OPTION").map((o) => o.textContent),
-      ["Manual (manual.yml)"],
-    );
-    const labels = open("label");
-    await settle();
-    assert.deepEqual(labelChips(labels), [
-      ["review", "command: Start a review", "false"],
-      ["merge", undefined, "true"],
-    ]);
+    kind.value = "pull_request";
+    syncHilRepoScope("acme/web");
+    assert.ok(offered().includes("needs-exploration"));
+    assert.equal(offered().includes("run:implement"), false);
   });
 });
