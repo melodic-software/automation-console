@@ -1,4 +1,4 @@
-import { errorMessage } from "../../shared/guards.ts";
+import { errorMessage, isPlainObject } from "../../shared/guards.ts";
 import {
   extractRawItemLabels,
   projectWorkStatusIssueSignal,
@@ -13,6 +13,7 @@ import {
 } from "./github-payload-slim.ts";
 
 const MAX_ISSUE_PAGES = 5;
+const MAX_ISSUE_LABELS = 100;
 const MAX_CYCLES_REUSING_ISSUE_SIGNALS = 12;
 const BUDGET_RESERVE_RE = /GitHub API budget reserve:/iu;
 
@@ -59,7 +60,8 @@ query MonitorOpenIssues($owner: String!, $repo: String!, $endCursor: String) {
         updatedAt
         body
         author { __typename login }
-        labels(first: 20) {
+        labels(first: ${MAX_ISSUE_LABELS}) {
+          pageInfo { hasNextPage }
           nodes {
             name
             description
@@ -107,6 +109,11 @@ interface PageWalkState {
   readyCount: number;
 }
 
+function hasUnreadLabels(node: RawGraphqlIssueNode | null): boolean {
+  const pageInfo = isPlainObject(node?.labels) ? node.labels.pageInfo : null;
+  return isPlainObject(pageInfo) && pageInfo.hasNextPage === true;
+}
+
 function isOrdered(node: RawGraphqlIssueNode | null): boolean {
   return extractRawItemLabels(node?.labels).some(
     (label) => label.name.toLowerCase() === IMPLEMENT_LABEL,
@@ -127,6 +134,7 @@ function processIssueNodes(
     } else {
       state.reasons.add("Missing issue identity");
     }
+    if (hasUnreadLabels(node)) state.reasons.add(`Issue label limit reached (${MAX_ISSUE_LABELS})`);
     if (isOrdered(node)) state.readyCount += 1;
     const projected = projectWorkStatusIssueSignal(node, {
       extraHumanGateTokens: state.humanGateTokens,

@@ -186,6 +186,44 @@ test("fetchOpenIssueSignals reports a missing page as a gap and keeps the issues
   assert.deepEqual(gaps, [{ source: "Issues", reason: "Missing issue page · 1 issues read" }]);
 });
 
+function issueWithLabels(labelNames: readonly string[]) {
+  return {
+    hasToken: true,
+    getJson: async () => ({ data: null, fromCache: false, status: 200 }),
+    postGraphql: async (query: string) => {
+      const pageSize = Number(/labels\(first: (\d+)\)/u.exec(query)?.[1]);
+      const labels = {
+        pageInfo: { hasNextPage: labelNames.length > pageSize },
+        nodes: labelNames.slice(0, pageSize).map((name) => ({ name })),
+      };
+      const nodes = [{ number: 1, labels }];
+      return { repository: { issues: { pageInfo: { hasNextPage: false }, nodes } } };
+    },
+  };
+}
+
+test("fetchOpenIssueSignals counts a ready issue whose ready label comes after many others", async () => {
+  const client = issueWithLabels([
+    ...Array.from({ length: 20 }, (_, i) => `area:${i}`),
+    "run:implement",
+  ]);
+  const gaps: CoverageGap[] = [];
+  const signals = await fetchOpenIssueSignals(client as never, "acme", "app", gaps);
+
+  assert.equal(signals.openReadyIssues, 1);
+  assert.deepEqual(gaps, []);
+});
+
+test("fetchOpenIssueSignals reports an issue with more labels than one query reads as a gap", async () => {
+  const client = issueWithLabels(Array.from({ length: 101 }, (_, i) => `area:${i}`));
+  const gaps: CoverageGap[] = [];
+  await fetchOpenIssueSignals(client as never, "acme", "app", gaps);
+
+  assert.deepEqual(gaps, [
+    { source: "Issues", reason: "Issue label limit reached (100) · 1 issues read" },
+  ]);
+});
+
 test("fetchOpenIssueSignals reads the issues again when the trusted actors change and the probe is unchanged", async () => {
   let queries = 0;
   const node = {
