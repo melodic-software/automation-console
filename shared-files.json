@@ -24,7 +24,7 @@
     },
     {
       "repository": "https://github.com/melodic-software/standards",
-      "commit": "e6bf0a19cdccddaef5e5354427a810fb140bf1c4",
+      "commit": "456b47b033aef85df0ca8b8849b93e4e3fbb71dc",
       "to": ".shared-files/standards",
       "paths": [
         "components/github-actions-conventions/vocabulary.json",
