@@ -30,17 +30,13 @@ test("fetchOpenIssueSignals carries forward cached counts on GraphQL reserve and
             nodes: [
               {
                 number: 10,
-                title: "Agent ready task",
+                title: "Ordered task",
                 url: "https://github.com/acme/web/issues/10",
                 createdAt: "2026-12-24T00:00:00Z",
                 updatedAt: "2026-12-24T01:00:00Z",
                 body: "",
                 author: { __typename: "User", login: "octocat" },
-                labels: { nodes: [] },
-                issueFieldValues: {
-                  pageInfo: { hasNextPage: false },
-                  nodes: [{ name: "Agent Ready", field: { name: "Work status" } }],
-                },
+                labels: { nodes: [{ name: "run:implement" }] },
               },
             ],
           },

@@ -237,7 +237,7 @@ test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rat
   daemon.stop();
 });
 
-test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and conventions", async () => {
+test("createMonitorDaemon with --org fetches PR ages, ready issues, and conventions", async () => {
   const cfg = JSON.stringify({
     schemaVersion: 1,
     stages: {
@@ -320,24 +320,9 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
               repository: {
                 issues: {
                   nodes: [
-                    {
-                      number: 1,
-                      issueFieldValues: {
-                        nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-                      },
-                    },
-                    {
-                      number: 2,
-                      issueFieldValues: {
-                        nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-                      },
-                    },
-                    {
-                      number: 3,
-                      issueFieldValues: {
-                        nodes: [{ name: "backlog", field: { name: "Work status" } }],
-                      },
-                    },
+                    { number: 1, labels: { nodes: [{ name: "run:implement" }] } },
+                    { number: 2, labels: { nodes: [{ name: "run:implement" }] } },
+                    { number: 3, labels: { nodes: [{ name: "enhancement" }] } },
                   ],
                 },
               },
@@ -445,7 +430,7 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
   assert.equal(c1.status.summary.repoCount, 1);
   assert.equal(c1.status.repositories[0]?.maxConcurrent, 3);
   assert.equal(c1.repoConventions.find((c) => c.repository === "acme/pinned")?.conwipHighWater, 3);
-  assert.ok(c1.errors.some((e) => e.message.includes("agent-ready issues fetch failed")));
+  assert.ok(c1.errors.some((e) => e.message.includes("open issues fetch failed")));
 
   orgDown = false;
   const c2 = await daemon.runCycle();

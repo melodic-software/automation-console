@@ -30,7 +30,7 @@ test("inspector sheet resolves any PR number and issue-#N target cleanly", () =>
         number: 55,
         title: "Checkpoint issue #55",
         url: "https://github.com/acme/service/issues/55",
-        workStatus: "needs-human",
+        trustedAssignees: ["alice"],
         updatedAt: "2026-12-24T08:00:00Z",
       },
     ],

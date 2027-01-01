@@ -45,7 +45,7 @@ function samplePulls(count: number): readonly SamplePull[] {
 
 function graphqlResponse(query: string, pulls: readonly SamplePull[], options: SampleOptions) {
   const { count = 1, threads = 0, changed = false, reviews, partial = false } = options;
-  if (query.includes("MonitorOpenReadyIssues")) {
+  if (query.includes("MonitorOpenIssues")) {
     return Response.json({ data: { repository: { issues: { pageInfo: complete, nodes: [] } } } });
   }
   assert.match(query, /headRefOid/u);
@@ -170,29 +170,18 @@ test("incomplete check runs, review threads and REST-only reviews cannot establi
     );
   }
 });
-test("incomplete fields and repeated cursors preserve verified distinct issues", async () => {
+test("a repeated issue and a repeated cursor are gaps and keep the distinct issues", async () => {
   let pages = 0;
   const client = createGitHubEtagClient({
     token: "test",
     fetchImpl: async (url) => {
       if (!String(url).endsWith("/graphql")) return Response.json([]);
       pages++;
-      const ready = {
-        number: 1,
-        issueFieldValues: {
-          pageInfo: complete,
-          nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-        },
-      };
       return Response.json({
         data: {
           repository: {
             issues: {
-              nodes: [
-                ready,
-                { number: 2 },
-                { number: 3, issueFieldValues: { pageInfo: { hasNextPage: true }, nodes: [] } },
-              ],
+              nodes: [{ number: 1, labels: { nodes: [{ name: "run:implement" }] } }, { number: 2 }],
               pageInfo: { hasNextPage: true, endCursor: "a" },
             },
           },
@@ -203,7 +192,7 @@ test("incomplete fields and repeated cursors preserve verified distinct issues",
   const snapshot = await fetchRepoSnapshot(client, repo, at);
   assert.equal(snapshot.openReadyIssues, 1);
   assert.equal(pages, 2);
-  for (const reason of ["Duplicate", "cursor", "10 issue fields", "unavailable"])
+  for (const reason of ["Duplicate", "cursor"])
     assert.ok(
       snapshot.gaps?.some((g) => g.reason.includes(reason)),
       reason,
@@ -651,13 +640,7 @@ test("the error of the last repository goes away when discovery no longer lists 
 test("a failed read of a changed issue list shows a gap until the list is read", async () => {
   let version = 1;
   let down = false;
-  const ready = (number: number) => ({
-    number,
-    issueFieldValues: {
-      pageInfo: complete,
-      nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-    },
-  });
+  const ready = (number: number) => ({ number, labels: { nodes: [{ name: "run:implement" }] } });
   const client = createGitHubEtagClient({
     token: "tok",
     fetchImpl: async (input, init) => {

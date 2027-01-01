@@ -1,5 +1,5 @@
 import { escapeRegexLiteral } from "./guards.ts";
-import type { HandoffCheckpoint, WorkStatus } from "./work-lifecycle.ts";
+import type { HandoffCheckpoint } from "./work-lifecycle.ts";
 
 export interface ItemLabel {
   readonly name: string;
@@ -17,9 +17,8 @@ export interface WorkStatusIssueSignal {
   readonly title: string;
   readonly labels: readonly ItemLabel[];
   readonly humanGateLabels: readonly string[];
-  readonly workStatus: WorkStatus | null;
+  readonly trustedAssignees: readonly string[];
   readonly authorTrusted?: boolean;
-  readonly rawWorkStatus?: string;
   readonly handoffCheckpoint?: HandoffCheckpoint;
   readonly linkedPrNumber?: number;
   readonly url?: string;
@@ -40,10 +39,13 @@ export interface NeedsYouProjection {
   readonly directReviewRequestedPrNumbers: readonly number[];
   readonly humanGateIssueNumbers: readonly number[];
   readonly checkpointedIssueNumbers: readonly number[];
+  readonly assignedIssueNumbers: readonly number[];
   readonly totalNeedsYouCount: number;
 }
 
 export const HOLD_LABEL = "needs-human";
+
+export const IMPLEMENT_LABEL = "run:implement";
 
 export const DEFAULT_HUMAN_GATE_TOKENS: readonly string[] = Object.freeze([
   HOLD_LABEL,
@@ -166,20 +168,28 @@ export function projectNeedsYouSignals(input: {
     .filter((pr) => pr.hasDirectReviewRequest)
     .map((pr) => pr.number);
   const humanGateIssueNumbers = workStatusIssues
-    .filter((issue) => issue.workStatus === "needs-human" || issue.humanGateLabels.length > 0)
+    .filter((issue) => issue.humanGateLabels.length > 0)
     .map((issue) => issue.number);
   const checkpointedIssueNumbers = workStatusIssues
     .filter((issue) => issue.handoffCheckpoint !== undefined)
     .map((issue) => issue.number);
+  const assignedIssueNumbers = workStatusIssues
+    .filter((issue) => issue.trustedAssignees.length > 0)
+    .map((issue) => issue.number);
 
   const uniquePrs = new Set([...humanGatePrNumbers, ...directReviewRequestedPrNumbers]);
-  const uniqueIssues = new Set([...humanGateIssueNumbers, ...checkpointedIssueNumbers]);
+  const uniqueIssues = new Set([
+    ...humanGateIssueNumbers,
+    ...checkpointedIssueNumbers,
+    ...assignedIssueNumbers,
+  ]);
 
   return Object.freeze({
     humanGatePrNumbers: Object.freeze(humanGatePrNumbers),
     directReviewRequestedPrNumbers: Object.freeze(directReviewRequestedPrNumbers),
     humanGateIssueNumbers: Object.freeze(humanGateIssueNumbers),
     checkpointedIssueNumbers: Object.freeze(checkpointedIssueNumbers),
+    assignedIssueNumbers: Object.freeze(assignedIssueNumbers),
     totalNeedsYouCount: uniquePrs.size + uniqueIssues.size,
   });
 }

@@ -2,7 +2,6 @@ import type { PrSnapshotIR } from "../../shared/contracts/index.ts";
 import type {
   CollectorErrorEntry,
   MonitoredRepoConfig,
-  RepoCapabilities,
   RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
@@ -58,7 +57,6 @@ export interface CollectRepoSnapshotsBatchInput {
   /** The last failed read of each repository that has not been read since. */
   readonly failureByRepo: Map<string, CollectorErrorEntry>;
   readonly registryMap?: OwnerRegistryProviderMap;
-  readonly capabilitiesByRepo?: ReadonlyMap<string, RepoCapabilities>;
   readonly token: string | null;
   readonly fetchRepo?: (
     target: MonitoredRepoConfig,
@@ -139,7 +137,6 @@ export async function collectRepoSnapshotsBatch(
       const warnings: CollectorErrorEntry[] = [];
       try {
         const registryForRepo = input.registryMap?.getForOwner(target.owner);
-        const capabilities = input.capabilitiesByRepo?.get(repoKey);
         const snap = input.fetchRepo
           ? await input.fetchRepo(target, input.observedAt)
           : await fetchRepoSnapshot(input.client, target, input.observedAt, convention, {
@@ -148,7 +145,6 @@ export async function collectRepoSnapshotsBatch(
                   Object.freeze({ repository: repoKey, message: scrubToken(warning, input.token) }),
                 ),
               registry: registryForRepo,
-              capabilities,
             });
         return { repoKey, snap, warnings, error: null };
       } catch (error) {

@@ -3,16 +3,16 @@ import { test } from "node:test";
 
 import { createGitHubEtagClient, fetchRepoSnapshot } from "./index.ts";
 
-test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multiple pages and caps at 5 pages", async () => {
+test("fetchRepoSnapshot paginates GraphQL open issues across multiple pages and caps at 5 pages", async () => {
   let nextIssue = 0;
   const makeNodes = (readyCount: number, nonReadyCount: number) => [
     ...Array.from({ length: readyCount }, () => ({
       number: ++nextIssue,
-      issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
+      labels: { nodes: [{ name: "run:implement" }] },
     })),
     ...Array.from({ length: nonReadyCount }, () => ({
       number: ++nextIssue,
-      issueFieldValues: { nodes: [{ name: "backlog", field: { name: "Work status" } }] },
+      labels: { nodes: [{ name: "enhancement" }] },
     })),
   ];
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { projectNeedsYouSignals } from "../../shared/needs-you-signals.ts";
+import { buildOrgRegistrySnapshot } from "../../shared/registry-defaults.ts";
 import { normalizeDashboardSnapshot } from "../dashboard/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { createGitHubEtagClient, fetchRepoSnapshot } from "./index.ts";
@@ -80,10 +81,7 @@ function buildIssuesGraphqlResponse(): Response {
                     },
                   ],
                 },
-                issueFieldValues: {
-                  pageInfo: { hasNextPage: false },
-                  nodes: [{ name: "Needs Human", field: { name: "Work status" } }],
-                },
+                assignees: { nodes: [] },
               },
               {
                 number: 78,
@@ -93,11 +91,8 @@ function buildIssuesGraphqlResponse(): Response {
                 updatedAt: "2026-12-24T00:15:00Z",
                 body: "Implement helper",
                 author: { __typename: "User", login: "operator" },
-                labels: { nodes: [] },
-                issueFieldValues: {
-                  pageInfo: { hasNextPage: false },
-                  nodes: [{ name: "Agent Ready", field: { name: "Work status" } }],
-                },
+                labels: { nodes: [{ name: "run:implement" }] },
+                assignees: { nodes: [{ login: "operator" }, { login: "outsider" }] },
               },
             ],
           },
@@ -161,12 +156,19 @@ function buildNeedsYouClient() {
   return { client, getGraphqlCalls: () => graphqlCalls };
 }
 
-test("fetchRepoSnapshot projects live PR labels, review requests, and Work status issues at zero extra API cost", async () => {
+test("fetchRepoSnapshot projects live PR labels, review requests, and issues that wait for a person at zero extra API cost", async () => {
   const { client, getGraphqlCalls } = buildNeedsYouClient();
+  const registry = buildOrgRegistrySnapshot({
+    source: "remote",
+    loadedAt: null,
+    trustedActors: [{ login: "operator", kind: "human" }],
+  });
   const snap1 = await fetchRepoSnapshot(
     client,
     { owner: "acme", repo: "console" },
     "2026-12-24T01:00:00Z",
+    undefined,
+    { registry },
   );
 
   assert.equal(getGraphqlCalls(), 2, "only the 2 existing GraphQL queries should run");
@@ -180,7 +182,6 @@ test("fetchRepoSnapshot projects live PR labels, review requests, and Work statu
   assert.equal(snap1.workStatusIssues?.length, 2);
   const hilIssue = snap1.workStatusIssues?.find((i) => i.number === 77);
   assert.ok(hilIssue);
-  assert.equal(hilIssue.workStatus, "needs-human");
   assert.deepEqual(hilIssue.humanGateLabels, ["decision-required"]);
   assert.equal(hilIssue.linkedPrNumber, 41);
   assert.equal(hilIssue.handoffCheckpoint?.checkpointId, "cp-77");
@@ -195,12 +196,15 @@ test("fetchRepoSnapshot projects live PR labels, review requests, and Work statu
   assert.deepEqual(summary.directReviewRequestedPrNumbers, [41]);
   assert.deepEqual(summary.humanGateIssueNumbers, [77]);
   assert.deepEqual(summary.checkpointedIssueNumbers, [77]);
-  assert.equal(summary.totalNeedsYouCount, 2);
+  assert.deepEqual(summary.assignedIssueNumbers, [78]);
+  assert.equal(summary.totalNeedsYouCount, 3);
 
   const snap2 = await fetchRepoSnapshot(
     client,
     { owner: "acme", repo: "console" },
     "2026-12-24T01:05:00Z",
+    undefined,
+    { registry },
   );
   assert.equal(getGraphqlCalls(), 2);
   assert.equal(snap2.workStatusIssues?.length, 2);
@@ -218,4 +222,7 @@ test("fetchRepoSnapshot projects live PR labels, review requests, and Work statu
     "cp-77",
   );
   assert.equal(normalized.status.repositories[0]?.workStatusIssues?.[0]?.authorTrusted, true);
+  assert.deepEqual(normalized.status.repositories[0]?.workStatusIssues?.[1]?.trustedAssignees, [
+    "operator",
+  ]);
 });

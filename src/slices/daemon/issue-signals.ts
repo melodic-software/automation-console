@@ -1,19 +1,18 @@
 import { errorMessage } from "../../shared/guards.ts";
 import {
+  extractRawItemLabels,
   projectWorkStatusIssueSignal,
   type RawGraphqlIssueNode,
-  readRawIssueWorkStatus,
 } from "../../shared/needs-you-extractors.ts";
-import type { WorkStatusIssueSignal } from "../../shared/needs-you-signals.ts";
-import type { CoverageGap, RepoOwnerType, UnattendedMergeDemotion } from "../../shared/types.ts";
-import { normalizeWorkStatus } from "../../shared/work-lifecycle.ts";
+import { IMPLEMENT_LABEL, type WorkStatusIssueSignal } from "../../shared/needs-you-signals.ts";
+import type { CoverageGap, UnattendedMergeDemotion } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import {
   extractUnattendedMergeDemotion,
   type TrustedDemotionActors,
 } from "./github-payload-slim.ts";
 
-const MAX_READY_ISSUE_PAGES = 5;
+const MAX_ISSUE_PAGES = 5;
 const MAX_CYCLES_REUSING_ISSUE_SIGNALS = 12;
 const BUDGET_RESERVE_RE = /GitHub API budget reserve:/iu;
 
@@ -37,19 +36,18 @@ function getIssueCache(client: GitHubEtagClient): Map<string, CachedIssueSignals
   return map;
 }
 
-function buildSettingsKey(
-  statusField: string,
-  supportsIssueFields: boolean,
-  { trustedActors, humanGateTokens = [] }: FetchOpenIssueSignalsOptions,
-): string {
+function buildSettingsKey({
+  trustedActors,
+  humanGateTokens = [],
+}: FetchOpenIssueSignalsOptions): string {
   const actors = [trustedActors?.bots, trustedActors?.humans].map(
     (logins) => logins && [...logins].sort((a, b) => a.localeCompare(b)),
   );
-  return JSON.stringify([statusField, supportsIssueFields, humanGateTokens, actors]);
+  return JSON.stringify([humanGateTokens, actors]);
 }
 
-const GRAPHQL_OPEN_READY_ISSUES_QUERY = `
-query MonitorOpenReadyIssues($owner: String!, $repo: String!, $endCursor: String) {
+const GRAPHQL_OPEN_ISSUES_QUERY = `
+query MonitorOpenIssues($owner: String!, $repo: String!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {
     issues(states: OPEN, first: 100, after: $endCursor, orderBy: { field: UPDATED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
@@ -67,39 +65,7 @@ query MonitorOpenReadyIssues($owner: String!, $repo: String!, $endCursor: String
             description
           }
         }
-        issueFieldValues(first: 10) {
-          pageInfo { hasNextPage }
-          nodes {
-            ... on IssueFieldSingleSelectValue {
-              name
-              field { ... on IssueFieldSingleSelect { name } }
-            }
-          }
-        }
-      }
-    }
-  }
-}`;
-
-const GRAPHQL_OPEN_ISSUES_WITHOUT_FIELDS_QUERY = `
-query MonitorOpenIssuesBasic($owner: String!, $repo: String!, $endCursor: String) {
-  repository(owner: $owner, name: $repo) {
-    issues(states: OPEN, first: 100, after: $endCursor, orderBy: { field: UPDATED_AT, direction: DESC }) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number
-        title
-        url
-        createdAt
-        updatedAt
-        body
-        author { __typename login }
-        labels(first: 20) {
-          nodes {
-            name
-            description
-          }
-        }
+        assignees(first: 10) { nodes { login } }
       }
     }
   }
@@ -120,10 +86,7 @@ interface GraphqlIssuesPageResponse {
 }
 
 export interface FetchOpenIssueSignalsOptions {
-  readonly statusField?: string | undefined;
   readonly trustedActors?: TrustedDemotionActors | undefined;
-  readonly ownerType?: RepoOwnerType | "unknown" | undefined;
-  readonly supportsIssueFields?: boolean | undefined;
   readonly humanGateTokens?: readonly string[] | undefined;
   readonly onWarning?: ((message: string) => void) | undefined;
 }
@@ -134,29 +97,20 @@ export interface OpenIssueSignalsResult {
   readonly workStatusIssues: readonly WorkStatusIssueSignal[];
 }
 
-function inspectIssueFieldCoverage(node: RawGraphqlIssueNode | null, reasons: Set<string>): void {
-  const fields = node?.issueFieldValues;
-  if (!Array.isArray(fields?.nodes)) {
-    reasons.add("Issue fields unavailable");
-    return;
-  }
-  const hasMore =
-    typeof fields.pageInfo?.hasNextPage === "boolean"
-      ? fields.pageInfo.hasNextPage
-      : fields.nodes.length >= 10;
-  if (hasMore) reasons.add("Only the first 10 issue fields were read");
-}
-
 interface PageWalkState {
   readonly seen: Set<number>;
   readonly reasons: Set<string>;
   readonly demotions: UnattendedMergeDemotion[];
   readonly workStatusIssues: WorkStatusIssueSignal[];
-  readonly statusField: string;
-  readonly supportsIssueFields: boolean;
   readonly trustedActors?: TrustedDemotionActors | undefined;
   readonly humanGateTokens: readonly string[];
   readyCount: number;
+}
+
+function isOrdered(node: RawGraphqlIssueNode | null): boolean {
+  return extractRawItemLabels(node?.labels).some(
+    (label) => label.name.toLowerCase() === IMPLEMENT_LABEL,
+  );
 }
 
 function processIssueNodes(
@@ -173,14 +127,8 @@ function processIssueNodes(
     } else {
       state.reasons.add("Missing issue identity");
     }
-    if (state.supportsIssueFields) {
-      inspectIssueFieldCoverage(node, state.reasons);
-      const rawStatus = readRawIssueWorkStatus(node, state.statusField);
-      if (normalizeWorkStatus(rawStatus) === "agent-ready") state.readyCount += 1;
-    }
+    if (isOrdered(node)) state.readyCount += 1;
     const projected = projectWorkStatusIssueSignal(node, {
-      statusField: state.statusField,
-      supportsIssueFields: state.supportsIssueFields,
       extraHumanGateTokens: state.humanGateTokens,
       trustedActors: state.trustedActors,
     });
@@ -248,7 +196,7 @@ function advanceIssueCursor(
     reasons.add("Missing or repeated issue cursor");
     return null;
   }
-  if (page + 1 === MAX_READY_ISSUE_PAGES) {
+  if (page + 1 === MAX_ISSUE_PAGES) {
     reasons.add("Issue limit reached (500)");
   }
   cursors.add(nextCursor);
@@ -264,14 +212,15 @@ async function fetchAllIssuePages(
 ): Promise<{ readonly deferredForReserve: boolean }> {
   const cursors = new Set<string>();
   let endCursor: string | null = null;
-  const gqlQuery = state.supportsIssueFields
-    ? GRAPHQL_OPEN_READY_ISSUES_QUERY
-    : GRAPHQL_OPEN_ISSUES_WITHOUT_FIELDS_QUERY;
   if (client.getReserveBreach?.()?.pool === "graphql") return { deferredForReserve: true };
   try {
-    for (let page = 0; page < MAX_READY_ISSUE_PAGES; page += 1) {
+    for (let page = 0; page < MAX_ISSUE_PAGES; page += 1) {
       const gqlIssues: GraphqlIssuesPageResponse =
-        await client.postGraphql<GraphqlIssuesPageResponse>(gqlQuery, { owner, repo, endCursor });
+        await client.postGraphql<GraphqlIssuesPageResponse>(GRAPHQL_OPEN_ISSUES_QUERY, {
+          owner,
+          repo,
+          endCursor,
+        });
       const issues = gqlIssues?.repository?.issues;
       if (!Array.isArray(issues?.nodes)) {
         state.reasons.add("Missing issue page");
@@ -286,7 +235,7 @@ async function fetchAllIssuePages(
   } catch (error) {
     const msg = errorMessage(error);
     if (BUDGET_RESERVE_RE.test(msg)) return { deferredForReserve: true };
-    onWarning?.(`agent-ready issues fetch failed: ${msg}`);
+    onWarning?.(`open issues fetch failed: ${msg}`);
     state.reasons.add("Issue request failed");
     return { deferredForReserve: false };
   }
@@ -323,14 +272,12 @@ export async function fetchOpenIssueSignals(
   gaps: CoverageGap[],
   opts: FetchOpenIssueSignalsOptions = {},
 ): Promise<OpenIssueSignalsResult> {
-  const statusField = opts.statusField ?? "Work status";
-  const supportsIssueFields = opts.supportsIssueFields ?? opts.ownerType !== "User";
   if (!client.hasToken || typeof client.postGraphql !== "function") {
-    if (supportsIssueFields) gaps.push({ source: "Issues", reason: "Issue fields unavailable" });
+    gaps.push({ source: "Issues", reason: "Issues unavailable without a GitHub token" });
     return EMPTY_ISSUE_SIGNALS;
   }
   const repoKey = `${owner}/${repo}`;
-  const settingsKey = buildSettingsKey(statusField, supportsIssueFields, opts);
+  const settingsKey = buildSettingsKey(opts);
   const cache = getIssueCache(client);
   const cached = cache.get(repoKey);
   const reused = await tryReuseCachedIssues({ client, owner, repo, cached, settingsKey, gaps });
@@ -341,8 +288,6 @@ export async function fetchOpenIssueSignals(
     reasons: new Set<string>(),
     demotions: [],
     workStatusIssues: [],
-    statusField,
-    supportsIssueFields,
     trustedActors: opts.trustedActors,
     humanGateTokens: opts.humanGateTokens ?? [],
     readyCount: 0,

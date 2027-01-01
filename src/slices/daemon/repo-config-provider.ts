@@ -121,12 +121,10 @@ function extractLenientSummary(
   const workAdmission = asObj(raw?.workAdmission);
   const execution = asObj(raw?.execution);
   const pipeline = asObj(raw?.pipeline);
-  const workTracking = asObj(raw?.workTracking);
   const investigation = asObj(raw?.investigation);
   const defaultAdapter = readTrimmedStr(execution?.defaultHarness) ?? "unknown";
   const capabilitiesObj = asObj(raw?.capabilities) ?? {};
   const declaredCapabilities = Object.keys(capabilitiesObj).filter((k) => k.trim() !== "");
-  const workStatusField = readTrimmedStr(workTracking?.statusField);
   const investigationBranchPrefix = readTrimmedStr(investigation?.branchPrefix);
 
   return Object.freeze({
@@ -141,7 +139,6 @@ function extractLenientSummary(
     ...(declaredCapabilities.length > 0
       ? { declaredCapabilities: Object.freeze(declaredCapabilities) }
       : {}),
-    ...(workStatusField ? { workStatusField } : {}),
     ...(investigationBranchPrefix ? { investigationBranchPrefix } : {}),
     outerLoop: deriveOuterLoopAdoption({
       enabledStages,
@@ -237,7 +234,6 @@ export function summarizeAutomationConfig(
     const explicitEnabledStages = Object.freeze(
       enabledStages.filter((stage) => declaredStages.has(stage)),
     );
-    const workStatusField = readTrimmedStr(asObj(parsedRaw?.workTracking)?.statusField);
     const declaredCapabilities = Object.keys(asObj(parsedRaw?.capabilities) ?? {});
 
     return Object.freeze({
@@ -255,7 +251,6 @@ export function summarizeAutomationConfig(
         ...(declaredCapabilities.length > 0
           ? { declaredCapabilities: Object.freeze(declaredCapabilities) }
           : {}),
-        ...(workStatusField ? { workStatusField } : {}),
         investigationBranchPrefix: resolved.investigation.branchPrefix,
         outerLoop: deriveOuterLoopAdoption({
           enabledStages,

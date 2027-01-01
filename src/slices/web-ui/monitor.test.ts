@@ -245,7 +245,7 @@ test("coverage gaps survive normalization, remain inspectable and prevent a fals
       repo: "common",
       observedAt,
       prs: [],
-      gaps: [{ source: "Issues", reason: "Issue fields unavailable" }],
+      gaps: [{ source: "Issues", reason: "Missing issue page" }],
       defaultLimit: true,
     },
   ]);
@@ -285,7 +285,7 @@ test("coverage gaps survive normalization, remain inspectable and prevent a fals
     const collectionHtml = await (
       await fetch(`${server.url}/?view=collection&filter=Incomplete`)
     ).text();
-    assert.match(collectionHtml, /Issue fields unavailable/u);
+    assert.match(collectionHtml, /Missing issue page/u);
     assert.doesNotMatch(page, /Automation Monitor|Work enabled/u);
 
     const manyIncomplete = renderDashboardHtml({

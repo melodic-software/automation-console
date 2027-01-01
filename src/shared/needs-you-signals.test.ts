@@ -91,13 +91,11 @@ test("projectWorkStatusIssueSignal gates body checkpoints on trusted authors", (
       body,
       author: { __typename: "User", login: "outsider" },
       labels: { nodes: [{ name: "needs-human" }] },
-      issueFieldValues: { nodes: [{ name: "Needs Triage", field: { name: "Work status" } }] },
     },
-    { statusField: "Work status", supportsIssueFields: true, trustedActors },
+    { trustedActors },
   );
   assert.ok(untrusted);
   assert.equal(untrusted.authorTrusted, false);
-  assert.equal(untrusted.workStatus, "triaging");
   assert.equal(untrusted.handoffCheckpoint, undefined);
   assert.equal(untrusted.linkedPrNumber, undefined);
 
@@ -108,15 +106,27 @@ test("projectWorkStatusIssueSignal gates body checkpoints on trusted authors", (
       body,
       author: { __typename: "User", login: "maintainer" },
       labels: { nodes: [] },
-      issueFieldValues: { nodes: [{ name: "Needs Human", field: { name: "Work status" } }] },
     },
-    { statusField: "Work status", supportsIssueFields: true, trustedActors },
+    { trustedActors },
   );
   assert.ok(trusted);
   assert.equal(trusted.authorTrusted, true);
   assert.equal(trusted.handoffCheckpoint?.checkpointId, "cp-1");
   assert.equal(trusted.handoffCheckpoint?.branch, "feat/issue-9");
   assert.equal(trusted.linkedPrNumber, 42);
+});
+
+test("projectWorkStatusIssueSignal keeps an issue for its trusted human assignees only", () => {
+  const trustedActors = { bots: new Set(["automation-bot"]), humans: new Set(["maintainer"]) };
+  const assignedTo = (...logins: string[]) =>
+    projectWorkStatusIssueSignal(
+      { number: 11, assignees: { nodes: logins.map((login) => ({ login })) } },
+      { trustedActors },
+    )?.trustedAssignees;
+
+  assert.deepEqual(assignedTo("outsider", "Maintainer"), ["Maintainer"]);
+  assert.equal(assignedTo("outsider", "automation-bot"), undefined);
+  assert.equal(assignedTo(), undefined);
 });
 
 test("extractPrSignalMetadata projects GraphQL and REST labels and direct review requests", () => {
@@ -153,14 +163,21 @@ test("extractPrSignalMetadata projects GraphQL and REST labels and direct review
   assert.equal(extractRawItemLabels([{ name: "a" }, { name: "A" }]).length, 1);
 });
 
-test("projectNeedsYouSignals summarizes actionable PRs and Work status issues", () => {
+test("projectNeedsYouSignals summarizes actionable PRs and issues, each issue once", () => {
   const issue: WorkStatusIssueSignal = {
     number: 99,
     title: "Confirm rollout plan",
     labels: [{ name: "needs-human" }],
     humanGateLabels: ["needs-human"],
-    workStatus: "needs-human",
+    trustedAssignees: [],
     handoffCheckpoint: { version: "v1", kind: "automation-handoff", phase: "deploy" },
+  };
+  const assigned: WorkStatusIssueSignal = {
+    number: 100,
+    title: "Name the release",
+    labels: [],
+    humanGateLabels: [],
+    trustedAssignees: ["carol"],
   };
   const pr: PrSignalMetadata = {
     number: 101,
@@ -173,11 +190,12 @@ test("projectNeedsYouSignals summarizes actionable PRs and Work status issues", 
 
   const summary: NeedsYouProjection = projectNeedsYouSignals({
     prSignals: [pr],
-    workStatusIssues: [issue],
+    workStatusIssues: [issue, assigned],
   });
   assert.deepEqual(summary.humanGatePrNumbers, [101]);
   assert.deepEqual(summary.directReviewRequestedPrNumbers, [101]);
   assert.deepEqual(summary.humanGateIssueNumbers, [99]);
   assert.deepEqual(summary.checkpointedIssueNumbers, [99]);
-  assert.equal(summary.totalNeedsYouCount, 2);
+  assert.deepEqual(summary.assignedIssueNumbers, [100]);
+  assert.equal(summary.totalNeedsYouCount, 3);
 });

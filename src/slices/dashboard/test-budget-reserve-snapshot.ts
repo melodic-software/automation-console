@@ -75,7 +75,7 @@ export function makeBudgetReserveSnapshot(repository: Record<string, unknown> = 
         {
           repository: "acme/service",
           message:
-            "agent-ready issues fetch failed: GitHub API budget reserve: 1900 of 5000 graphql requests left",
+            "open issues fetch failed: GitHub API budget reserve: 1900 of 5000 graphql requests left",
         },
       ],
       collection: {

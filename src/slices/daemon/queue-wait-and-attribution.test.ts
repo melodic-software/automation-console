@@ -271,7 +271,6 @@ test("fetchRepoSnapshot parses unattended-merge demotion issues and bottlenecks 
                       createdAt: "2026-12-11T23:21:10Z",
                       author: { __typename: "Bot", login: "github-actions" },
                       body: "<!-- babysit-merge-demotion sha=021e4fb57e40e36b740ef1471e32f487bdecfa88 signal=revert -->\n\nDetails...",
-                      issueFieldValues: { nodes: [] },
                     },
                     {
                       number: 21684,
@@ -280,7 +279,6 @@ test("fetchRepoSnapshot parses unattended-merge demotion issues and bottlenecks 
                       createdAt: "2026-12-11T23:22:10Z",
                       author: { __typename: "User", login: "outsider" },
                       body: "<!-- babysit-merge-demotion sha=021e4fb57e40e36b740ef1471e32f487bdecfa88 signal=revert -->",
-                      issueFieldValues: { nodes: [] },
                     },
                     {
                       number: 21686,
@@ -289,7 +287,6 @@ test("fetchRepoSnapshot parses unattended-merge demotion issues and bottlenecks 
                       createdAt: "2026-12-11T23:22:30Z",
                       author: { __typename: "User", login: "claude" },
                       body: "<!-- babysit-merge-demotion sha=021e4fb57e40e36b740ef1471e32f487bdecfa88 signal=revert -->",
-                      issueFieldValues: { nodes: [] },
                     },
                     {
                       number: 21685,
@@ -298,7 +295,6 @@ test("fetchRepoSnapshot parses unattended-merge demotion issues and bottlenecks 
                       createdAt: "2026-12-11T23:23:10Z",
                       author: { __typename: "Bot", login: "github-actions" },
                       body: "<!-- babysit-merge-demotion sha=021e4fb57e40e36b740ef1471e32f487bdecfa88 signal=nonsense -->",
-                      issueFieldValues: { nodes: [] },
                     },
                   ],
                 },
