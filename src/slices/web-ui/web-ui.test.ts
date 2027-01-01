@@ -214,8 +214,6 @@ test("web-ui serves live updates across /, /trends.html, /api/state, and /health
           configError: null,
           enabledStages: ["intake", "work", "code-review"],
           disabledStages: ["merge"],
-          conwipEnabled: true,
-          conwipLowWater: 2,
           conwipHighWater: 5,
           defaultAdapter: "claude",
           configuredReviewers: ["code-review:claude"],

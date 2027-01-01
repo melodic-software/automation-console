@@ -245,7 +245,7 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
       "work-implementation": { enabled: true },
       "code-review": { enabled: true },
     },
-    workAdmission: { enabled: true, lowWater: 2, highWater: 5 },
+    workAdmission: { highWater: 5 },
   });
 
   const daemon = createMonitorDaemon({
@@ -384,7 +384,7 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
     JSON.stringify({
       schemaVersion: 1,
       stages: { "work-implementation": { enabled: true }, "code-review": { enabled: true } },
-      workAdmission: { enabled: true, lowWater: 1, highWater },
+      workAdmission: { highWater },
     });
 
   const handleOrgRepos = () => {

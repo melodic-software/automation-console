@@ -35,7 +35,7 @@ With HIL writes allowed (`--hil-repo` or `--hil-org`), open a `needs-human` PR u
 ## Reading the numbers
 
 - Check a repository's `gaps`, `stale`, `lastSuccessAt` and `defaultLimit` before relying on its counts. An unknown ready count can show as zero.
-- PR counts include drafts. They do not establish admission, claims or available capacity, and a configured stage does not establish permission.
+- PR counts include drafts. They do not establish claims or available capacity, and a configured stage does not establish permission.
 - Collection is bounded by page and download limits (`historyLimits` lists the limited sources), so older records can stay excluded.
 - Historical totals cover this collector's cached artifacts. Compare each total with its own snapshot, and compare run and attempt IDs before adding totals from two machines.
 

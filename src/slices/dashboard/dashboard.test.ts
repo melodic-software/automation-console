@@ -403,8 +403,6 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
       enabledStages: ["work-triage", "work-implementation"],
       disabledStages: [],
       explicitEnabledStages: [],
-      conwipEnabled: false,
-      conwipLowWater: null,
       conwipHighWater: null,
       defaultAdapter: "claude-code",
       configuredReviewers: [],
@@ -506,8 +504,6 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
           configError: null,
           enabledStages: ["intake", "work", "code-review", "security-review"],
           disabledStages: ["merge"],
-          conwipEnabled: true,
-          conwipLowWater: 2,
           conwipHighWater: 6,
           defaultAdapter: "claude",
           configuredReviewers: ["code-review:claude", "security-review:codex"],
@@ -520,8 +516,6 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
           configError: xssPayload,
           enabledStages: ["work"],
           disabledStages: [],
-          conwipEnabled: false,
-          conwipLowWater: 1,
           conwipHighWater: 3,
           defaultAdapter: "gemini",
           configuredReviewers: [xssPayload],
@@ -577,7 +571,8 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
   assert.doesNotMatch(html, /\u2014/u);
   assert.match(html, /data-section="repo-conventions"/u);
   assert.match(html, /security-review:codex/u);
-  assert.match(html, /on: 2 \/ 6/u);
+  assert.match(html, /<td data-label="Max concurrent builds">6<\/td>/u);
+  assert.doesNotMatch(html, /Work Admission|Low \/ High/iu);
   assert.match(html, /PR #42 has been open for 4\.0d/u);
   assert.match(html, /data-validation-check="pr-age"/u);
   assert.match(html, /<meta http-equiv="refresh" content="60">/u);

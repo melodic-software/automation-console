@@ -30,8 +30,6 @@ function createFakeConfigProvider(configuredRepos: ReadonlySet<string>): RepoCon
           configError: null,
           enabledStages: [],
           disabledStages: [],
-          conwipEnabled: false,
-          conwipLowWater: null,
           conwipHighWater: null,
           defaultAdapter: "none",
           configuredReviewers: [],

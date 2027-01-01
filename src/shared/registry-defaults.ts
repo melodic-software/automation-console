@@ -189,7 +189,12 @@ export const CAPABILITY_BY_LANE: Readonly<Record<string, string>> = Object.freez
   "analyze-telemetry": "telemetry-analysis",
 });
 
-const RETIRED_NON_AI_CAPABILITIES = ["pr-audit-workflows", "run-mutation-tests"] as const;
+const RETIRED_NON_AI_CAPABILITIES = [
+  "admit-work-items",
+  "pr-audit-workflows",
+  "run-mutation-tests",
+  "work-admission",
+] as const;
 
 export const NON_AI_CAPABILITIES: ReadonlySet<string> = new Set([
   ...RETIRED_NON_AI_CAPABILITIES,
@@ -201,8 +206,6 @@ export const NON_AI_CAPABILITIES: ReadonlySet<string> = new Set([
   "pr-merge",
   "pr-automerge",
   "automerge",
-  "work-admission",
-  "admit-work-items",
   "telemetry-analysis",
   "analyze-telemetry",
   "verify-trigger",

@@ -35,8 +35,6 @@ test("summarizeAutomationConfig and discoverOrgRepositories adapt to valid, dive
   const validSummary = summarizeAutomationConfig("acme/alpha", validConfig).summary;
   assert.equal(validSummary.hasAutomationConfig, true);
   assert.equal(validSummary.configValid, true);
-  assert.equal(validSummary.conwipEnabled, true);
-  assert.equal(validSummary.conwipLowWater, 2);
   assert.equal(validSummary.conwipHighWater, 6);
   assert.equal(validSummary.defaultAdapter, "claude-code");
   assert.ok(validSummary.enabledStages.includes("work-implementation"));

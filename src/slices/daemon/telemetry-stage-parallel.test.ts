@@ -177,8 +177,6 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
     configError: null,
     enabledStages: ["intake", "discovery", "work", "code-review"],
     disabledStages: [],
-    conwipEnabled: true,
-    conwipLowWater: 2,
     conwipHighWater: 5,
     defaultAdapter: "claude",
     configuredReviewers: [],

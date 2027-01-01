@@ -70,18 +70,17 @@ const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
 const WORKFLOW_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
   "on-issue-triage.yml": "Classify an issue and evaluate work readiness.",
   "on-triage-explore.yml": "Gather repository context and produce an issue brief.",
-  "on-work-implement.yml": "Run an implementation agent for an admitted work item.",
+  "on-work-implement.yml": "Run an implementation agent for a work item.",
   "on-pull-request-review.yml": "Run pull request checks, review gates, and verdict synthesis.",
   "on-pull-request-unblock.yml": "Attempt automated remediation for CI or review blockers.",
   "on-pull-request-merge.yml": "Verify merge readiness and enqueue an approved pull request.",
-  "on-scheduled-sweep.yml": "Run scheduled admission and repository hygiene checks.",
+  "on-scheduled-sweep.yml": "Run scheduled repository hygiene checks.",
   "triage-work-item.yml": "Classify an issue and evaluate work readiness.",
   "explore.yml": "Gather repository context and produce an issue brief.",
-  "implement-work-item.yml": "Run an implementation agent for an admitted work item.",
+  "implement-work-item.yml": "Run an implementation agent for a work item.",
   "review-pull-request.yml": "Run pull request checks, review gates, and verdict synthesis.",
   "unblock-pull-request.yml": "Attempt automated remediation for CI or review blockers.",
   "merge-pull-request.yml": "Verify merge readiness and enqueue an approved pull request.",
-  "admit-work-items.yml": "Admit ready issues into active work slots.",
 });
 
 const SIGNAL_LABEL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
@@ -89,7 +88,7 @@ const SIGNAL_LABEL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freez
   "automerge-ready": "Mark a pull request eligible for autonomous merge.",
   "needs-human-review": "Pause autonomous handling until a human reviews.",
   "ci-hold": "Hold merge progression while investigating CI stability.",
-  "priority:high": "Elevate work item priority in the admission queue.",
+  "priority:high": "Elevate work item priority.",
   "work:paused": "Pause automated execution on this work item.",
   "blocked:upstream": "Mark blocked on an external or upstream dependency.",
 });

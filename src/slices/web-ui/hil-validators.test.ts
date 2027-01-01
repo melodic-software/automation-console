@@ -86,8 +86,6 @@ function isDispatchable(stem: string, state = "active"): boolean {
       enabledStages: [],
       disabledStages: [],
       discoveredWorkflows: [workflow],
-      conwipEnabled: false,
-      conwipLowWater: 1,
       conwipHighWater: 1,
       defaultAdapter: "claude",
       configuredReviewers: [],
@@ -112,6 +110,7 @@ for (const callerPrefix of ["", "on-"]) {
     [
       false,
       [
+        "admit-work-items",
         "deploy",
         "maintenance-scan-secrets",
         "post-merge-verify",

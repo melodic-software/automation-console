@@ -127,7 +127,7 @@ function configuration(vm: Model, q: Query): Listing {
               : "No attributed work in this history",
             "Explicit stages": (c.explicitEnabledStages ?? c.enabledStages).join(" · ") || "None",
             "Disabled stages": c.disabledStages.join(" · ") || "None",
-            CONWIP: `${c.conwipEnabled ? "On" : "Off"} · low ${c.conwipLowWater ?? "Not set"} · high ${c.conwipHighWater ?? "Not set"}`,
+            "Max concurrent builds": c.conwipHighWater ?? "Not set",
             Adapter: c.defaultAdapter,
             Reviewers: c.configuredReviewers.join(" · ") || "None",
             "Outer loop": formatOuterLoopLabels(c.outerLoop),

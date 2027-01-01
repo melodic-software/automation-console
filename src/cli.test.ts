@@ -389,7 +389,7 @@ test("automation-console dashboard --serve --org continuously refreshes live sta
       "work-implementation": { enabled: true },
       "code-review": { enabled: true },
     },
-    workAdmission: { enabled: true, lowWater: 2, highWater: 6 },
+    workAdmission: { highWater: 6 },
   });
 
   const liveServe = await runCli(

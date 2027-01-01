@@ -151,10 +151,6 @@ function renderConventionRow(conv: RepoConventionSummary): string {
           })
           .join(" ")
       : '<span class="muted">None</span>';
-  const conwipText =
-    conv.conwipLowWater !== null || conv.conwipHighWater !== null
-      ? `${conv.conwipEnabled ? "on" : "off"}: ${conv.conwipLowWater ?? "Not set"} / ${conv.conwipHighWater ?? "Not set"}`
-      : "No config";
   const reviewersText =
     conv.configuredReviewers.length > 0
       ? conv.configuredReviewers.map((rev) => `<code>${escapeHtml(rev)}</code>`).join(" ")
@@ -164,7 +160,7 @@ function renderConventionRow(conv: RepoConventionSummary): string {
     <th scope="row"><span class="repo-cell">${escapeHtml(conv.repository)}</span></th>
     <td data-label="Config"><span class="cell-group">${renderBadge(cfg.label, cfg.tone)}${configDetail}</span></td>
     <td data-label="Enabled Stages"><span class="cell-group">${stagesText}</span></td>
-    <td data-label="Work Admission (Low / High)">${escapeHtml(conwipText)}</td>
+    <td data-label="Max concurrent builds">${escapeHtml(conv.conwipHighWater ?? "Not set")}</td>
     <td data-label="Default Harness"><code>${escapeHtml(conv.defaultAdapter)}</code></td>
     <td data-label="Configured Reviewers"><span class="cell-group">${reviewersText}</span></td>
     <td data-label="Mode"><code>${escapeHtml(conv.executionMode)}</code></td>
@@ -241,7 +237,7 @@ function renderReportSections(vm: DashboardViewModel): string {
       <div class="table-wrap table-shell" tabindex="0">
         <table class="matrix">
           <caption class="sr-only">Repo Conventions and Stage Coverage</caption>
-          <thead><tr><th scope="col">Repository</th><th scope="col">Config</th><th scope="col">Enabled Stages</th><th scope="col">Work Admission (Low / High)</th><th scope="col">Default Harness</th><th scope="col">Configured Reviewers</th><th scope="col">Mode</th></tr></thead>
+          <thead><tr><th scope="col">Repository</th><th scope="col">Config</th><th scope="col">Enabled Stages</th><th scope="col">Max concurrent builds</th><th scope="col">Default Harness</th><th scope="col">Configured Reviewers</th><th scope="col">Mode</th></tr></thead>
           <tbody>${vm.repoConventions.map(renderConventionRow).join("") || '<tr><td colspan="7" class="muted">No automation.json repo conventions loaded yet</td></tr>'}</tbody>
         </table>
       </div>
