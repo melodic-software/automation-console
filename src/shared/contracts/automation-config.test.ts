@@ -93,7 +93,7 @@ test("loadAutomationConfig reports a broken setting in the words of the shared l
   const knip = (value: unknown) => ({ checks: { staticAnalysis: { tools: { knip: value } } } });
   for (const [at, config] of [
     ["checks", { checks: null }],
-    ["checks.codeql.minRateLimitRemaining", { checks: { codeql: { minRateLimitRemaining: "5" } } }],
+    ["workAdmission.highWater", { workAdmission: { highWater: "5" } }],
     ["checks.affectedTestCommand", { checks: { affectedTestCommand: " " } }],
     ["compute.agentRunner", { compute: { agentRunner: "A B" } }],
     ["pipeline.stageOrder[1]", { pipeline: { stageOrder: ["checks", "checks"] } }],
