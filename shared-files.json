@@ -7,7 +7,7 @@
   "homes": [
     {
       "repository": "https://github.com/melodic-software/ci-workflows",
-      "commit": "a88d64f0b4d67423674ab5b21d6abc26bdfad2f8",
+      "commit": "2a7b32d42ce286219d06591a47df6bbb6766e170",
       "to": ".shared-files/ci-workflows",
       "paths": [
         "packages/automation-core/package.json",
