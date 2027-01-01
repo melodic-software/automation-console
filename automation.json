@@ -76,9 +76,6 @@
     "checks": {
       "enabled": true
     },
-    "work-admission": {
-      "enabled": true
-    },
     "merge-risk": {
       "enabled": true,
       "mode": "tiered",
@@ -99,8 +96,6 @@
     }
   },
   "workAdmission": {
-    "enabled": true,
-    "lowWater": 3,
     "highWater": 8
   },
   "capabilities": {
@@ -109,7 +104,6 @@
     "triage-work-item": { "enabled": true },
     "explore": { "enabled": true },
     "research": { "enabled": true },
-    "admit-work-items": { "enabled": true },
     "implement-work-item": { "enabled": true },
     "simplify-code": {
       "enabled": true,
