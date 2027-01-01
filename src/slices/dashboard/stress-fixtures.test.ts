@@ -98,8 +98,6 @@ function makeConvention(repo: string, valid = true): RepoConventionSummary {
     enabledStages: ["work-triage", "work-implementation", "pull-request-review"],
     explicitEnabledStages: ["work-triage", "pull-request-review"],
     disabledStages: ["scheduled-sweep"],
-    conwipEnabled: true,
-    conwipLowWater: 1,
     conwipHighWater: 4,
     defaultAdapter: "claude-code",
     configuredReviewers: ["code-review", "security-review"],

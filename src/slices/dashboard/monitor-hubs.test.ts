@@ -930,3 +930,54 @@ test("calm 3+1 rail, slim topbar, SVG sprite, Runs hub, System 5-tab hub, and fo
   assert.match(inboxHtml, /shortcuts-disable-single-key/u);
   assert.match(runsHtml, /id="pause-events-btn"/u);
 });
+
+test("the configuration of a repository shows one build limit, without a lower limit or a switch", () => {
+  const stored = {
+    repository: "acme/alpha",
+    hasAutomationConfig: true,
+    configValid: true,
+    configError: null,
+    enabledStages: ["work-implementation"],
+    disabledStages: [],
+    conwipEnabled: true,
+    conwipLowWater: 571,
+    conwipHighWater: 983,
+    defaultAdapter: "claude-code",
+    configuredReviewers: [],
+    executionMode: "parallel",
+  };
+  const vm = buildDashboardViewModel({ repoConventions: [stored] });
+  const html = renderMonitor(
+    vm,
+    new URLSearchParams("view=system&tab=configuration&open=acme/alpha"),
+  );
+  const record = /<div class="record"[\s\S]*?<\/dl>/u.exec(html)?.[0] ?? "";
+  assert.match(record, /<dt>Max concurrent builds<\/dt><dd>983<\/dd>/u);
+  assert.doesNotMatch(record, /571|CONWIP|work admission/iu);
+});
+
+test("a stored run of work admission is listed under its old name and counted as a scheduled check", () => {
+  const observedAt = "2026-12-20T12:00:00Z";
+  const traces = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "3".repeat(32),
+        spanId: "4".repeat(16),
+        repository: "acme/alpha",
+        lane: "work-admission",
+        stage: "work-admission",
+        outcome: "success",
+        durationMs: 7_000,
+        recordedAt: observedAt,
+      },
+    ],
+    { observedAt },
+  );
+  const vm = buildDashboardViewModel({ traces }, { generatedAt: observedAt });
+  const counted = vm.stages.filter((stage) => stage.spanCount > 0).map((stage) => stage.id);
+  assert.deepEqual(counted, ["sweep"]);
+  const open = `${"3".repeat(32)}/${"4".repeat(16)}`;
+  const html = renderMonitor(vm, new URLSearchParams(`view=diagnostics&tab=traces&open=${open}`));
+  assert.match(html, /<dt>Workflow<\/dt><dd>work-admission<\/dd>/u);
+});

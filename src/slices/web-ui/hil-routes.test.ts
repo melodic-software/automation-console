@@ -579,8 +579,6 @@ test("HIL routes support discovered consumer on-* workflows, custom label polici
           state: "active",
         },
       ],
-      conwipEnabled: true,
-      conwipLowWater: 1,
       conwipHighWater: 3,
       defaultAdapter: "claude",
       configuredReviewers: [],

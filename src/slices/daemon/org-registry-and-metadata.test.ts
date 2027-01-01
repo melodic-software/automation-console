@@ -182,8 +182,6 @@ test("RepoMetadataProvider discovers /actions/workflows + /labels and drives zer
       enabledStages: [],
       disabledStages: ["work-triage"],
       explicitEnabledStages: [],
-      conwipEnabled: false,
-      conwipLowWater: null,
       conwipHighWater: null,
       defaultAdapter: "claude-code",
       configuredReviewers: [],

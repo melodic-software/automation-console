@@ -99,8 +99,6 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
     ...(discoveredLabels ? { discoveredLabels } : {}),
     ...(hasPolicyFile ? { hasPolicyFile: true } : {}),
     outerLoop,
-    conwipEnabled: isExplicitTrue(r.conwipEnabled),
-    conwipLowWater: toNullableFiniteNumber(r.conwipLowWater),
     conwipHighWater: toNullableFiniteNumber(r.conwipHighWater),
     defaultAdapter: toStr(r.defaultAdapter, "none") || "none",
     configuredReviewers: toStrArray(r.configuredReviewers),

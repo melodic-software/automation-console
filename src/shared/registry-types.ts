@@ -109,8 +109,6 @@ export interface RepoConventionSummary {
   readonly discoveredLabels?: readonly DiscoveredLabel[];
   readonly hasPolicyFile?: boolean;
   readonly outerLoop?: RepoOuterLoopAdoption;
-  readonly conwipEnabled: boolean;
-  readonly conwipLowWater: number | null;
   readonly conwipHighWater: number | null;
   readonly defaultAdapter: string;
   readonly configuredReviewers: readonly string[];

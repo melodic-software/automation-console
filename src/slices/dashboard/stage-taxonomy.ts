@@ -41,7 +41,7 @@ const RAW_LIFECYCLE_STAGES: readonly AutomationLifecycleStageDef[] = [
   Object.freeze({ id: "merge", workflowLane: "pull-request-merging", label: "Merge", order: 6 }),
   Object.freeze({
     id: "sweep",
-    workflowLane: "work-admission",
+    workflowLane: "code-simplification",
     label: "Scheduled checks",
     order: 7,
   }),

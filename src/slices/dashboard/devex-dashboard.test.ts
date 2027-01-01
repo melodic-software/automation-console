@@ -94,8 +94,6 @@ test("analyzeBottlenecks emits eval-baseline, review-rounds, and fix-forward fin
           enabledStages: ["checks", "code-review", "pull-request-unblocking"],
           disabledStages: [],
           hasPolicyFile: true,
-          conwipEnabled: true,
-          conwipLowWater: 1,
           conwipHighWater: 3,
           defaultAdapter: "claude-code",
           configuredReviewers: ["claude"],

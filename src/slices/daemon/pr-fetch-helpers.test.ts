@@ -161,8 +161,6 @@ test("fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, paginates >5
     configError: null,
     enabledStages: ["work"],
     disabledStages: [],
-    conwipEnabled: true,
-    conwipLowWater: 2,
     conwipHighWater: 12,
     defaultAdapter: "claude-code",
     configuredReviewers: [],

@@ -405,3 +405,15 @@ test("a past run of the retired PR Audit Workflows keeps its lane, in the pull r
   });
   assert.equal(isExcludedFromMainBranchCi("pr-audit-workflows.yml"), true);
 });
+
+test("a past run of the retired work admission keeps its lane, in the sweep stage and without an agent", () => {
+  assert.deepEqual(resolveWorkflowClassification({ stem: "admit-work-items.yml" }), {
+    lifecycleStage: "sweep",
+    rawStage: "sweep",
+    lane: "work-admission",
+    capability: "work-admission",
+    spendCategory: "automation",
+    isDeterministicCheck: false,
+    usesAgentInference: false,
+  });
+});

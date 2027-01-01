@@ -669,8 +669,6 @@ test("/report tables include accessible captions, narrow-viewport data-label att
           configError: null,
           enabledStages: ["intake", "work"],
           disabledStages: [],
-          conwipEnabled: true,
-          conwipLowWater: 1,
           conwipHighWater: 4,
           defaultAdapter: "claude",
           configuredReviewers: ["code-review:claude"],

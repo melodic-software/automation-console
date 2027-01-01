@@ -485,8 +485,6 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
       configError: null,
       enabledStages: ["intake", "work"],
       disabledStages: [],
-      conwipEnabled: true,
-      conwipLowWater: 10,
       conwipHighWater: 25,
       defaultAdapter: "claude",
       configuredReviewers: [],
