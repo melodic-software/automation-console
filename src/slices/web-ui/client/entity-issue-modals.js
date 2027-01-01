@@ -1,3 +1,4 @@
+import { signalLabelDescription } from "./hil-validation.js";
 import {
   apiJson,
   errMsg,
@@ -92,9 +93,19 @@ function openIssue(repo, num) {
   requestNavigation(`/?open=${encodeURIComponent(`${repo}#issue-${num}`)}`);
 }
 
+/** @param {readonly any[]} labels */
+export function mkLabelHints(labels) {
+  const hints = mk("div", "stack-sm");
+  for (const { name } of labels) {
+    hints.append(mk("p", "muted", `${name}: ${signalLabelDescription(name)}`));
+  }
+  return hints;
+}
+
 /** @param {HTMLElement} labelBox @param {readonly any[]} issueLabels @param {Set<string>} chosenLabels */
 function renderIssueLabelChips(labelBox, issueLabels, chosenLabels) {
-  labelBox.replaceChildren();
+  const chips = mk("div", "chip-group");
+  labelBox.replaceChildren(chips, mkLabelHints(issueLabels));
   for (const l of issueLabels) {
     const chip = mkBtn(l.name, "ac-label-chip", () => {
       const on = chosenLabels.has(l.name);
@@ -104,10 +115,10 @@ function renderIssueLabelChips(labelBox, issueLabels, chosenLabels) {
     });
     chip.setAttribute("aria-pressed", "false");
     if (l.description) chip.title = `${l.role}: ${l.description}`;
-    labelBox.appendChild(chip);
+    chips.appendChild(chip);
   }
   if (issueLabels.length === 0) {
-    labelBox.appendChild(mk("span", "muted", "No HIL issue labels configured."));
+    chips.appendChild(mk("span", "muted", "No HIL issue labels configured."));
   }
 }
 
@@ -136,7 +147,7 @@ export async function openNewIssueModal(preferredRepo = "") {
     maxLength: 16000,
     placeholder: "Problem, context, goals, acceptance criteria…",
   });
-  const labelBox = mk("div", "chip-group");
+  const labelBox = mk("div", "stack-sm");
   /** @type {Set<string>} */
   const chosenLabels = new Set();
   let labelLoadSeq = 0;
