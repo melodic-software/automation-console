@@ -88,10 +88,6 @@
         "mode": "enforcing"
       }
     },
-    "spec-verify": {
-      "enabled": true,
-      "mode": "advisory"
-    },
     "pull-request-merging": {
       "enabled": true
     },
