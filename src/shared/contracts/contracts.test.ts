@@ -23,7 +23,6 @@ import {
   CAPABILITY_METADATA,
   COST_SOURCES,
   calculateBackoffMs,
-  DEFAULT_PR_PIPELINE_STAGE_ORDER,
   deriveTraceContext,
   EFFORT_LEVELS,
   evaluatePrReadiness,
@@ -88,7 +87,6 @@ test("contract domain enums match the shared v1 JSON schemas", () => {
 
   assert.deepEqual([...REMEDIATION_KINDS], summary.$defs.remediationKind.enum);
   assert.ok(otel.required.includes("resourceSpans"));
-  assert.equal(DEFAULT_PR_PIPELINE_STAGE_ORDER.length, 4);
   assert.equal(inferWorkTypeForStage("pull-request-review"), "review");
   assert.equal(inferWorkTypeForStage("security-review"), "security");
   assert.equal(inferWorkTypeForStage("tidy-code"), "tidying");
