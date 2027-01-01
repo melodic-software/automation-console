@@ -174,8 +174,6 @@ export const CANONICAL_LANE_BY_STEM: Readonly<Record<string, string>> = Object.f
   "pull-request-merge": "pull-request-merging",
   "admit-work-items": "work-admission",
   "simplify-code": "code-simplification",
-  "mutation-tests": "run-mutation-tests",
-  "mutation-testing": "run-mutation-tests",
   "code-tidying": "tidy-code",
   "architecture-scanning": "scan-architecture",
   "telemetry-analysis": "analyze-telemetry",
@@ -186,13 +184,12 @@ export const CANONICAL_LANE_BY_STEM: Readonly<Record<string, string>> = Object.f
 export const CAPABILITY_BY_LANE: Readonly<Record<string, string>> = Object.freeze({
   "pr-require-checks": "repository-checks",
   "run-checks": "repository-checks",
-  "run-mutation-tests": "mutation-testing",
   "tidy-code": "code-tidying",
   "scan-architecture": "architecture-scanning",
   "analyze-telemetry": "telemetry-analysis",
 });
 
-const RETIRED_NON_AI_CAPABILITIES = ["pr-audit-workflows"] as const;
+const RETIRED_NON_AI_CAPABILITIES = ["pr-audit-workflows", "run-mutation-tests"] as const;
 
 export const NON_AI_CAPABILITIES: ReadonlySet<string> = new Set([
   ...RETIRED_NON_AI_CAPABILITIES,
@@ -231,8 +228,6 @@ export const NON_AI_CAPABILITIES: ReadonlySet<string> = new Set([
   "file-demotion-issues",
   "post-merge-test-mutation",
   "test-mutation",
-  "run-mutation-tests",
-  "mutation-testing",
   "release-deploy",
   "deploy",
   "release-publish-binaries",

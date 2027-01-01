@@ -245,10 +245,14 @@ test("POST /api/hil/dispatch enforces CSRF/Origin/Host/allowlists, calls execFil
     );
     assert.equal((await post({}, { repository: "../evil", workflow: "explore.yml" })).status, 400);
 
-    assert.equal(
-      (await post({}, { repository: "acme/web", workflow: "arbitrary.yml" })).status,
-      400,
-    );
+    for (const workflow of ["arbitrary.yml", "run-mutation-tests.yml"]) {
+      assert.ok(!session.allowedWorkflows.includes(workflow), workflow);
+      assert.deepEqual(await refusal({}, { repository: "acme/web", workflow }), [
+        400,
+        "BAD_REQUEST",
+        "Workflow is not in the HIL dispatch allowlist",
+      ]);
+    }
     assert.equal(
       (await post({}, { repository: "acme/web", workflow: "explore.yml", ref: "--upload-pack=sh" }))
         .status,

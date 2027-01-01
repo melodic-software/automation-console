@@ -19,7 +19,6 @@ const WORKFLOW_DESCRIPTIONS = Object.freeze({
   "simplify-code.yml": "Identify and simplify overengineered or duplicated code.",
   "tidy-code.yml": "Apply low-risk formatting and code hygiene cleanups.",
   "scan-architecture.yml": "Audit repository architecture boundaries and invariants.",
-  "run-mutation-tests.yml": "Run diff-scoped mutation testing to expose test gaps.",
   "analyze-telemetry.yml": "Aggregate and analyze recent automation telemetry.",
   "run-checks.yml": "Run the repository verification and CI check suite.",
 });

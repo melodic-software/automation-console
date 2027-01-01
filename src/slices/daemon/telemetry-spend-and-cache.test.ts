@@ -7,13 +7,16 @@ import { test } from "node:test";
 import { buildConsoleOutcomeEvent } from "../../shared/console-outcome-event.ts";
 import { deriveTraceContext } from "../../shared/contracts/index.ts";
 import { computeKpiRollup } from "../../shared/kpi-rollup.ts";
+import { analyzeBottlenecks } from "../bottlenecks/index.ts";
 import {
   AUTOMATION_LIFECYCLE_STAGES,
+  renderAutomationDashboardHtml,
   resolveAiWorkflowCategory,
   summarizeLifecycleStages,
 } from "../dashboard/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { queryTraces } from "../trace/index.ts";
+import { buildCycleReports } from "./cycle-reports.ts";
 import {
   classifyWorkflowStem,
   createGitHubEtagClient,
@@ -341,7 +344,6 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
   const expectedAiWorkflows: readonly (readonly [string, "evals" | "maintenance"])[] = [
     ["pr-run-evals", "evals"],
     ["maintenance-bump-pinned-versions", "maintenance"],
-    ["run-mutation-tests", "maintenance"],
     ["tidy-code", "maintenance"],
     ["scan-architecture", "maintenance"],
     ["maintenance-check-links", "maintenance"],
@@ -371,8 +373,8 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
 
   const rollup = computeKpiRollup(events, { generatedAt: "2026-12-10T10:00:00Z" });
   assert.equal(rollup.spendByCategory.evals.runs, 1);
-  assert.equal(rollup.spendByCategory.maintenance.runs, 6);
-  assert.equal(rollup.spendByLane.length, 7);
+  assert.equal(rollup.spendByCategory.maintenance.runs, 5);
+  assert.equal(rollup.spendByLane.length, 6);
 
   const traces = queryTraces(events, { observedAt: "2026-12-10T10:00:00Z" });
   const status = computeFleetStatus([], { observedAt: "2026-12-10T10:00:00Z" });
@@ -386,6 +388,70 @@ test("evals and all scheduled AI maintenance workflows map into KPI breakdowns w
       `auxiliary AI workflows must not pollute core stage ${stage.id}`,
     );
   }
+});
+
+test("past runs and saved records of the deleted run-mutation-tests.yml stay in the maintenance spend and on the dashboard", () => {
+  const observedAt = "2026-12-10T10:00:00Z";
+  const savedRecords = [
+    { lane: "run-mutation-tests", runId: 6201 },
+    { capability: "mutation-testing", runId: 6202 },
+  ].map((saved) =>
+    normalizeArtifactRecord({
+      kind: "lane-outcome",
+      repository: "acme/plugins",
+      outcome: "success",
+      recordedAt: "2026-12-10T09:00:00Z",
+      ...saved,
+    }),
+  );
+  const pastRuns = mapWorkflowRunsToEvents({
+    runs: [
+      {
+        id: 6200,
+        path: ".github/workflows/run-mutation-tests.yml",
+        status: "completed",
+        conclusion: "success",
+        run_started_at: "2026-12-10T09:00:00Z",
+        updated_at: "2026-12-10T09:01:00Z",
+      },
+    ],
+    repoKey: "acme/plugins",
+    artifactSpanRunIds: new Set(),
+    artifactLaneOutcomeRunIds: new Set(),
+    observedAt,
+  });
+  const events = [...savedRecords, ...pastRuns];
+
+  const { recentRuns } = buildCycleReports({
+    records: pastRuns,
+    snapshots: [],
+    observedAt,
+    history: [],
+  });
+  assert.deepEqual(
+    recentRuns.map(({ runId, stage, status, harness }) => ({ runId, stage, status, harness })),
+    [{ runId: "6200", stage: "run-mutation-tests", status: "success", harness: undefined }],
+  );
+
+  const rollup = computeKpiRollup(events, { generatedAt: observedAt });
+  assert.equal(rollup.spendByCategory.maintenance.runs, 3);
+  assert.deepEqual(Object.fromEntries(rollup.spendByLane.map(({ lane, runs }) => [lane, runs])), {
+    "run-mutation-tests": 2,
+    "mutation-testing": 1,
+  });
+
+  const traces = queryTraces(events, { observedAt });
+  assert.deepEqual(
+    traces.traces.flatMap(({ spans }) => spans.map(({ lane, status }) => [lane, status])),
+    [["run-mutation-tests", "success"]],
+  );
+  const html = renderAutomationDashboardHtml({
+    status: computeFleetStatus([], { observedAt }),
+    bottlenecks: analyzeBottlenecks({ events, repoSnapshots: [], observedAt }),
+    traces,
+  });
+  assert.match(html, /run-mutation-tests/u);
+  assert.match(html, /mutation-testing/u);
 });
 
 test("records of a retired lane or harness keep their labels", () => {

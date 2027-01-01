@@ -10,7 +10,6 @@ export const ALLOWED_HIL_WORKFLOWS = Object.freeze([
   "simplify-code.yml",
   "tidy-code.yml",
   "scan-architecture.yml",
-  "run-mutation-tests.yml",
   "admit-work-items.yml",
   "analyze-telemetry.yml",
   "merge-pull-request.yml",
