@@ -27,14 +27,15 @@ test("Git tracks no fetched files", () => {
   assert.equal(tracked.trim(), "");
 });
 
-test("the console imports pure TypeScript throughout the fetched automation modules", () => {
+test("the console imports only pure TypeScript and data from the fetched automation modules", () => {
   const entries = Object.keys(pkg.imports).filter((name) => name.startsWith(CONFIG));
   const modules = new Set(entries.map((name) => fileURLToPath(import.meta.resolve(name))));
   const root = path.resolve(fileURLToPath(import.meta.resolve(`${CONFIG}kernel`)), "../..");
   assert.ok(root.startsWith(SHARED_ROOT));
   for (const file of modules) {
     const name = path.relative(root, file).replaceAll("\\", "/");
-    assert.ok(!name.startsWith("../") && name.endsWith(".ts"), name);
+    assert.ok(!name.startsWith("../") && /\.(?:ts|json)$/u.test(name), name);
+    if (name.endsWith(".json")) continue;
     const resolve = createRequire(file).resolve;
     const source = readFileSync(file, "utf8").replace(
       /(["'])(#shared\/[^"']+)\1/gu,
