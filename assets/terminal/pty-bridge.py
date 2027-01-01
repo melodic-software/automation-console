@@ -18,6 +18,7 @@ import shutil
 import signal
 import struct
 import termios
+from types import FrameType
 
 
 def set_winsize(fd: int, cols: int, rows: int) -> None:
@@ -28,7 +29,7 @@ def set_winsize(fd: int, cols: int, rows: int) -> None:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, winsize)
 
 
-def emit(payload: dict) -> None:
+def emit(payload: dict[str, str | int]) -> None:
     line = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
     write_all(1, line)
 
@@ -175,7 +176,7 @@ def main() -> int:
     master_fd, pid = spawn_tmux_pty(args)
     stop_flag = [False]
 
-    def handle_signal(_signum, _frame):
+    def handle_signal(_signum: int, _frame: FrameType | None) -> None:
         stop_flag[0] = True
 
     signal.signal(signal.SIGTERM, handle_signal)
