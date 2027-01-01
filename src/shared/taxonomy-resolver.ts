@@ -126,12 +126,7 @@ export function resolveSpendCategory(
   const workType = (input.workType ?? "").trim().toLowerCase();
   const combined = `${lane} ${stage} ${workType}`;
   if (EVAL_TOKEN_RE.test(combined)) return "evals";
-  if (
-    workType === "mutation-testing" ||
-    workType === "tidying" ||
-    workType === "architecture" ||
-    workType === "telemetry"
-  ) {
+  if (workType === "tidying" || workType === "architecture" || workType === "telemetry") {
     return "maintenance";
   }
   if (isMaintenanceToken(lane, registry) || isMaintenanceToken(stage, registry)) {
