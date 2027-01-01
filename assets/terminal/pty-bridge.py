@@ -4,6 +4,8 @@
 Streams newline-delimited JSON frames between stdin/stdout and `tmux attach-session`.
 """
 
+from __future__ import annotations
+
 import argparse
 import base64
 import binascii
