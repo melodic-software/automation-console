@@ -201,7 +201,7 @@ test("fetchRepoSnapshot gates GraphQL on 304, uses conwipHighWater, paginates >5
   assert.equal(
     state.graphqlIssueCalls,
     issueGqlAfterC1,
-    "MonitorOpenReadyIssues GraphQL must be skipped on REST 304",
+    "MonitorOpenIssues GraphQL must be skipped on REST 304",
   );
 });
 

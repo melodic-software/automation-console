@@ -7,11 +7,7 @@ import {
 } from "./needs-you-signals.ts";
 import { DEFAULT_ORG_REGISTRY } from "./registry-defaults.ts";
 import { readTrimmedStr } from "./telemetry-usage.ts";
-import {
-  type HandoffCheckpoint,
-  normalizeWorkStatus,
-  parseHandoffCheckpoint,
-} from "./work-lifecycle.ts";
+import { type HandoffCheckpoint, parseHandoffCheckpoint } from "./work-lifecycle.ts";
 
 export interface TrustedIssueActors {
   readonly bots: ReadonlySet<string>;
@@ -27,12 +23,8 @@ export interface RawGraphqlIssueNode {
   readonly body?: unknown;
   readonly author?: { readonly __typename?: unknown; readonly login?: unknown } | null;
   readonly labels?: unknown;
-  readonly issueFieldValues?: {
-    readonly pageInfo?: { readonly hasNextPage?: unknown } | null;
-    readonly nodes?: readonly ({
-      readonly name?: unknown;
-      readonly field?: { readonly name?: unknown } | null;
-    } | null)[];
+  readonly assignees?: {
+    readonly nodes?: readonly ({ readonly login?: unknown } | null)[] | null;
   } | null;
 }
 
@@ -178,19 +170,13 @@ export function isTrustedIssueAuthor(
   return typename === "User" && humans.has(login);
 }
 
-export function readRawIssueWorkStatus(
-  node: RawGraphqlIssueNode | null,
-  statusField: string,
-): string | undefined {
-  if (!node || typeof node !== "object") return undefined;
-  const wantedField = statusField.trim().toLowerCase() || "work status";
-  for (const fieldVal of node.issueFieldValues?.nodes ?? []) {
-    const fieldName =
-      typeof fieldVal?.field?.name === "string" ? fieldVal.field.name.trim().toLowerCase() : "";
-    const optionName = typeof fieldVal?.name === "string" ? fieldVal.name.trim() : "";
-    if (fieldName === wantedField && optionName) return optionName;
-  }
-  return undefined;
+function readTrustedAssignees(
+  rawAssignees: RawGraphqlIssueNode["assignees"],
+  trustedActors?: TrustedIssueActors,
+): readonly string[] {
+  const humans = trustedActors?.humans ?? DEFAULT_ORG_REGISTRY.trustedHumanLogins;
+  const logins = (rawAssignees?.nodes ?? []).flatMap((node) => readTrimmedStr(node?.login) ?? []);
+  return Object.freeze(logins.filter((login) => humans.has(login.toLowerCase())));
 }
 
 function extractTrustedBodySignals(
@@ -209,8 +195,6 @@ function extractTrustedBodySignals(
 export function projectWorkStatusIssueSignal(
   node: RawGraphqlIssueNode | null,
   options: {
-    readonly statusField: string;
-    readonly supportsIssueFields: boolean;
     readonly extraHumanGateTokens?: readonly string[];
     readonly trustedActors?: TrustedIssueActors | undefined;
   },
@@ -218,15 +202,16 @@ export function projectWorkStatusIssueSignal(
   if (!node || typeof node.number !== "number") return null;
   const labels = extractRawItemLabels(node.labels);
   const humanGateLabels = extractHumanGateLabels(labels, options.extraHumanGateTokens);
-  const rawWorkStatus = options.supportsIssueFields
-    ? readRawIssueWorkStatus(node, options.statusField)
-    : undefined;
-  const workStatus = normalizeWorkStatus(rawWorkStatus);
+  const trustedAssignees = readTrustedAssignees(node.assignees, options.trustedActors);
   const authorTrusted = isTrustedIssueAuthor(node.author, options.trustedActors);
   const body = typeof node.body === "string" ? node.body : "";
   const bodySignals = extractTrustedBodySignals(body, authorTrusted);
 
-  if (!workStatus && humanGateLabels.length === 0 && !bodySignals.handoffCheckpoint) {
+  if (
+    trustedAssignees.length === 0 &&
+    humanGateLabels.length === 0 &&
+    !bodySignals.handoffCheckpoint
+  ) {
     return null;
   }
 
@@ -237,9 +222,8 @@ export function projectWorkStatusIssueSignal(
     title: readTrimmedStr(node.title) ?? `Issue #${node.number}`,
     labels,
     humanGateLabels,
-    workStatus,
+    trustedAssignees,
     authorTrusted,
-    ...(rawWorkStatus ? { rawWorkStatus } : {}),
     ...bodySignals,
     ...(url ? { url } : {}),
     ...(updatedAt ? { updatedAt } : {}),

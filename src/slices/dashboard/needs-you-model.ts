@@ -230,21 +230,20 @@ function classifyIssueSignal(
       priorityRank: 0,
     };
   }
-  if (issue.workStatus === "needs-human" || issue.humanGateLabels.length > 0) {
-    const labelList = issue.humanGateLabels.join(", ");
+  if (issue.humanGateLabels.length > 0) {
     return {
       label: "Human gate",
       tone: "warn",
-      reason: labelList ? `Issue label: ${labelList}` : "Work status: needs-human",
+      reason: `Issue label: ${issue.humanGateLabels.join(", ")}`,
       priorityRank: 0,
     };
   }
-  if (issue.workStatus === "triaging" || issue.rawWorkStatus?.toLowerCase() === "needs-triage") {
+  if (issue.trustedAssignees.length > 0) {
     return {
-      label: "Needs triage",
+      label: "Assigned",
       tone: "info",
-      reason: `Work status: ${issue.rawWorkStatus ?? "triaging"}`,
-      priorityRank: 2,
+      reason: `Assigned to ${issue.trustedAssignees.join(", ")}`,
+      priorityRank: 1,
     };
   }
   return null;

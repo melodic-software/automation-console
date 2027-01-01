@@ -427,7 +427,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
   assert.equal(rollup2.concurrencySaturation.samples, 2);
 });
 
-test("fetchRepoSnapshot counts strictly native Work status = agent-ready via GraphQL with zero REST label fallback", async () => {
+test("fetchRepoSnapshot counts the open issues labeled run:implement via GraphQL with no REST label request", async () => {
   let restIssuesCalled = false;
   const gqlClient = createGitHubEtagClient({
     token: "ghs_native_field_token",
@@ -438,27 +438,18 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
       }
       if (target.endsWith("/graphql")) {
         const body = JSON.parse(String(init?.body ?? "{}")) as { readonly query: string };
-        assert.match(String(body.query), /issueFieldValues/u);
+        assert.match(String(body.query), /labels\(/u);
         return Response.json({
           data: {
             repository: {
               issues: {
                 nodes: [
-                  {
-                    number: 1,
-                    issueFieldValues: {
-                      nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-                    },
-                  },
-                  {
-                    number: 2,
-                    labels: { nodes: [{ name: "agent-ready" }] },
-                    issueFieldValues: { nodes: [] },
-                  },
+                  { number: 1, labels: { nodes: [{ name: "bug" }, { name: "run:implement" }] } },
+                  { number: 2, labels: { nodes: [{ name: "agent-ready" }] } },
                   {
                     number: 3,
                     issueFieldValues: {
-                      nodes: [{ name: "backlog", field: { name: "Work status" } }],
+                      nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
                     },
                   },
                 ],
@@ -532,7 +523,7 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
   assert.equal(errorRestIssuesCalled, false);
   assert.equal(failedSnap.openReadyIssues, 0);
   assert.equal(
-    warnings.some((m) => m.includes("agent-ready issues fetch failed")),
+    warnings.some((m) => m.includes("open issues fetch failed")),
     true,
   );
 });

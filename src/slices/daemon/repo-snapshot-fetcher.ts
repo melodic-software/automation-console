@@ -6,7 +6,6 @@ import type {
   MonitoredRepoConfig,
   OrgRegistrySnapshot,
   PrTimestampInput,
-  RepoCapabilities,
   RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
@@ -289,7 +288,6 @@ function resolveConcurrencyLimit(
 export interface FetchRepoSnapshotOptions {
   readonly onWarning?: ((message: string) => void) | undefined;
   readonly registry?: OrgRegistrySnapshot | undefined;
-  readonly capabilities?: RepoCapabilities | undefined;
 }
 
 export async function fetchRepoSnapshot(
@@ -303,7 +301,7 @@ export async function fetchRepoSnapshot(
     typeof onWarningOrOptions === "function"
       ? { onWarning: onWarningOrOptions }
       : (onWarningOrOptions ?? {});
-  const { onWarning, registry, capabilities } = opts;
+  const { onWarning, registry } = opts;
   const { owner, repo } = target;
   const gaps: CoverageGap[] = [];
   const { pulls: rawPulls, allFromCache: allPullsFromCache } = await fetchPaginatedOpenPulls(
@@ -346,9 +344,6 @@ export async function fetchRepoSnapshot(
   const { openReadyIssues, unattendedMergeDemotions, workStatusIssues } =
     await fetchOpenIssueSignals(client, owner, repo, gaps, {
       onWarning,
-      statusField: convention?.workStatusField,
-      ownerType: capabilities?.ownerType ?? target.ownerType,
-      supportsIssueFields: capabilities?.supportsIssueFields,
       ...(registry
         ? {
             trustedActors: { bots: registry.trustedBotLogins, humans: registry.trustedHumanLogins },

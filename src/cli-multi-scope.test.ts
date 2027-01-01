@@ -291,10 +291,8 @@ test("isMergeQueueExpectedFromCapabilities distinguishes probed rulesets from un
     isMergeQueueExpectedFromCapabilities({
       repository: "acme/app",
       visibility: "private",
-      ownerType: "Organization",
       hasMergeQueue: false,
       requiredStatusChecks: [],
-      supportsIssueFields: true,
       rulesetProbed: false,
     }),
     null,
@@ -303,10 +301,8 @@ test("isMergeQueueExpectedFromCapabilities distinguishes probed rulesets from un
     isMergeQueueExpectedFromCapabilities({
       repository: "acme/app",
       visibility: "internal",
-      ownerType: "Organization",
       hasMergeQueue: true,
       requiredStatusChecks: ["CI"],
-      supportsIssueFields: true,
       rulesetProbed: true,
     }),
     true,

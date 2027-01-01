@@ -10,7 +10,7 @@ import {
   type PrSignalMetadata,
   type WorkStatusIssueSignal,
 } from "../../shared/needs-you-signals.ts";
-import { type HandoffCheckpoint, normalizeWorkStatus } from "../../shared/work-lifecycle.ts";
+import type { HandoffCheckpoint } from "../../shared/work-lifecycle.ts";
 import {
   collectRecords,
   isExplicitTrue,
@@ -97,10 +97,6 @@ function sanitizeWorkStatusIssueEntry(rec: Record<string, unknown>): WorkStatusI
   const number = Math.trunc(num);
   const labels = extractRawItemLabels(rec.labels);
   const humanGateLabels = resolveHumanGateLabels(rec, labels);
-  const rawWorkStatus = optTrimmed(rec.rawWorkStatus);
-  const workStatus = normalizeWorkStatus(
-    typeof rec.workStatus === "string" ? rec.workStatus : rawWorkStatus,
-  );
   const authorTrusted = typeof rec.authorTrusted === "boolean" ? rec.authorTrusted : undefined;
   const bodyFields = sanitizeTrustedIssueBodyFields(rec, authorTrusted ?? true);
   const rawUrl = optTrimmed(rec.url);
@@ -111,8 +107,8 @@ function sanitizeWorkStatusIssueEntry(rec: Record<string, unknown>): WorkStatusI
     title: toStr(rec.title, `Issue #${number}`),
     labels,
     humanGateLabels,
-    workStatus,
-    ...compactObject({ authorTrusted, rawWorkStatus }),
+    trustedAssignees: toStrArray(rec.trustedAssignees),
+    ...compactObject({ authorTrusted }),
     ...bodyFields,
     ...compactObject({ url, updatedAt: optTrimmed(rec.updatedAt) }),
   });

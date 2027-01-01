@@ -39,14 +39,11 @@ test("createRepoCapabilityProvider probes /rules/branches/{branch}, extracts mer
     repo: "app",
     defaultBranch: "main",
     visibility: "internal",
-    ownerType: "Organization",
   });
   assert.equal(first.rulesetProbed, true);
   assert.equal(first.hasMergeQueue, true);
   assert.deepEqual(first.requiredStatusChecks, ["CI / lint", "CI / test"]);
   assert.equal(first.visibility, "internal");
-  assert.equal(first.ownerType, "Organization");
-  assert.equal(first.supportsIssueFields, true);
   assert.equal(calls, 1);
 
   now += 60_000;
@@ -59,7 +56,7 @@ test("createRepoCapabilityProvider probes /rules/branches/{branch}, extracts mer
   assert.equal(calls, 1);
 });
 
-test("createRepoCapabilityProvider degrades gracefully on 403/404 and disables issue fields on User repos", async () => {
+test("createRepoCapabilityProvider degrades gracefully on 403/404", async () => {
   const fetchImpl: typeof fetch = async () => new Response("forbidden", { status: 403 });
   const client = createGitHubEtagClient({ fetchImpl, token: "tok", maxRetries: 0 });
   const provider = createRepoCapabilityProvider({ client });
@@ -69,15 +66,12 @@ test("createRepoCapabilityProvider degrades gracefully on 403/404 and disables i
     repo: "personal-app",
     defaultBranch: "main",
     visibility: "private",
-    ownerType: "User",
   });
 
   assert.equal(caps.rulesetProbed, false);
   assert.equal(caps.hasMergeQueue, false);
   assert.deepEqual(caps.requiredStatusChecks, []);
   assert.equal(caps.visibility, "private");
-  assert.equal(caps.ownerType, "User");
-  assert.equal(caps.supportsIssueFields, false);
 });
 
 async function assertReprobesUntilUnreadable(responses: readonly Response[]): Promise<void> {
@@ -127,7 +121,7 @@ test("createRepoCapabilityProvider probes again after a rate-limited 403 and cac
   ]);
 });
 
-test("fetchOpenIssueSignals skips org-only issueFieldValues on User repos without recording coverage gaps", async () => {
+test("fetchOpenIssueSignals asks for assignees and not for issue fields in one query without recording coverage gaps", async () => {
   const seenQueries: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input);
@@ -162,48 +156,72 @@ test("fetchOpenIssueSignals skips org-only issueFieldValues on User repos withou
 
   const client = createGitHubEtagClient({ fetchImpl, token: "tok" });
   const gaps: CoverageGap[] = [];
-  const signals = await fetchOpenIssueSignals(client, "alice", "tool", gaps, { ownerType: "User" });
+  const signals = await fetchOpenIssueSignals(client, "alice", "tool", gaps);
 
   assert.equal(signals.openReadyIssues, 0);
   assert.equal(signals.unattendedMergeDemotions.length, 0);
   assert.deepEqual(gaps, []);
   assert.equal(seenQueries.length, 1);
-  assert.ok(!seenQueries[0]?.includes("issueFieldValues"));
+  assert.match(seenQueries[0] ?? "", /assignees\(/u);
+  assert.doesNotMatch(seenQueries[0] ?? "", /issueField/iu);
 });
 
-test("fetchOpenIssueSignals reads the issues again when the status field or field support changes and the probe is unchanged", async () => {
-  let queries = 0;
-  const fetchImpl: typeof fetch = async (input, init) => {
-    if (String(input).includes("/issues?")) {
-      const known = new Headers(init?.headers).get("if-none-match") !== null;
-      return new Response(known ? null : "[]", {
-        status: known ? 304 : 200,
-        headers: { etag: '"probe"' },
-      });
-    }
-    queries += 1;
-    const node = {
-      number: 7,
-      issueFieldValues: {
-        pageInfo: { hasNextPage: false },
-        nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-      },
-    };
-    const issues = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node] };
-    return Response.json({ data: { repository: { issues } } });
+test("fetchOpenIssueSignals reports a missing page as a gap and keeps the issues it read", async () => {
+  const pages = [
+    {
+      pageInfo: { hasNextPage: true, endCursor: "p2" },
+      nodes: [{ number: 1, labels: { nodes: [{ name: "run:implement" }] } }],
+    },
+    null,
+  ];
+  const client = {
+    hasToken: true,
+    getJson: async () => ({ data: null, fromCache: false, status: 200 }),
+    postGraphql: async () => ({ repository: { issues: pages.shift() } }),
   };
-  const client = createGitHubEtagClient({ fetchImpl, token: "tok" });
-  const readyCount = async (statusField: string, supportsIssueFields = true) =>
-    (await fetchOpenIssueSignals(client, "acme", "app", [], { statusField, supportsIssueFields }))
-      .openReadyIssues;
+  const gaps: CoverageGap[] = [];
+  const signals = await fetchOpenIssueSignals(client as never, "acme", "app", gaps);
 
-  assert.equal(await readyCount("Work status"), 1);
-  assert.equal(await readyCount("Stage"), 0);
-  assert.equal(await readyCount("Stage"), 0);
-  assert.equal(queries, 2, "unchanged settings reuse the cached signals");
-  assert.equal(await readyCount("Work status"), 1);
-  assert.equal(await readyCount("Work status", false), 0);
-  assert.equal(queries, 4, "changed field support reads the issues again");
+  assert.equal(signals.openReadyIssues, 1);
+  assert.deepEqual(gaps, [{ source: "Issues", reason: "Missing issue page · 1 issues read" }]);
+});
+
+function issueWithLabels(labelNames: readonly string[]) {
+  return {
+    hasToken: true,
+    getJson: async () => ({ data: null, fromCache: false, status: 200 }),
+    postGraphql: async (query: string) => {
+      const pageSize = Number(/labels\(first: (\d+)\)/u.exec(query)?.[1]);
+      const labels = {
+        pageInfo: { hasNextPage: labelNames.length > pageSize },
+        nodes: labelNames.slice(0, pageSize).map((name) => ({ name })),
+      };
+      const nodes = [{ number: 1, labels }];
+      return { repository: { issues: { pageInfo: { hasNextPage: false }, nodes } } };
+    },
+  };
+}
+
+test("fetchOpenIssueSignals counts a ready issue whose ready label comes after many others", async () => {
+  const client = issueWithLabels([
+    ...Array.from({ length: 20 }, (_, i) => `area:${i}`),
+    "run:implement",
+  ]);
+  const gaps: CoverageGap[] = [];
+  const signals = await fetchOpenIssueSignals(client as never, "acme", "app", gaps);
+
+  assert.equal(signals.openReadyIssues, 1);
+  assert.deepEqual(gaps, []);
+});
+
+test("fetchOpenIssueSignals reports an issue with more labels than one query reads as a gap", async () => {
+  const client = issueWithLabels(Array.from({ length: 101 }, (_, i) => `area:${i}`));
+  const gaps: CoverageGap[] = [];
+  await fetchOpenIssueSignals(client as never, "acme", "app", gaps);
+
+  assert.deepEqual(gaps, [
+    { source: "Issues", reason: "Issue label limit reached (100) · 1 issues read" },
+  ]);
 });
 
 test("fetchOpenIssueSignals reads the issues again when the trusted actors change and the probe is unchanged", async () => {
@@ -223,7 +241,7 @@ test("fetchOpenIssueSignals reads the issues again when the trusted actors chang
   };
   const demotions = async (...humans: string[]) => {
     const trustedActors = { bots: new Set<string>(), humans: new Set(humans) };
-    const opts = { ownerType: "User" as const, trustedActors };
+    const opts = { trustedActors };
     const signals = await fetchOpenIssueSignals(client as never, "acme", "app", [], opts);
     return signals.unattendedMergeDemotions.length;
   };
@@ -238,9 +256,7 @@ test("fetchOpenIssueSignals reads the issues again when the trusted actors chang
 const BASE_CAPS = {
   repository: "acme/app",
   visibility: "public" as const,
-  ownerType: "Organization" as const,
   hasMergeQueue: true,
-  supportsIssueFields: true,
   rulesetProbed: true,
 };
 

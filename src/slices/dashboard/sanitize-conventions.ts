@@ -69,7 +69,6 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
   const discoveredLabels = Array.isArray(r.discoveredLabels)
     ? collectRecords(r.discoveredLabels, sanitizeDiscoveredLabel)
     : undefined;
-  const workStatusField = optTrimmed(r.workStatusField);
   const investigationBranchPrefix = optTrimmed(r.investigationBranchPrefix);
   const enabledStages = toStrArray(r.enabledStages);
   const disabledStages = toStrArray(r.disabledStages);
@@ -93,7 +92,6 @@ function sanitizeSingleRepoConvention(entry: unknown): RepoConventionSummary {
     ...(explicitEnabledStages ? { explicitEnabledStages } : {}),
     ...(explicitDisabledStages ? { explicitDisabledStages } : {}),
     ...(declaredCapabilities ? { declaredCapabilities } : {}),
-    ...(workStatusField ? { workStatusField } : {}),
     ...(investigationBranchPrefix ? { investigationBranchPrefix } : {}),
     ...(discoveredWorkflows ? { discoveredWorkflows } : {}),
     ...(discoveredLabels ? { discoveredLabels } : {}),

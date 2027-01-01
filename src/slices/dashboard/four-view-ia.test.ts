@@ -10,6 +10,7 @@ import { buildDashboardViewModel, renderMonitor, renderMonitorFragment } from ".
 import { buildNeedsYouProjection } from "./needs-you-model.ts";
 import { parseQuery } from "./query.ts";
 import { computeSystemHealth } from "./rail-shell.ts";
+import { makeBudgetReserveSnapshot } from "./test-budget-reserve-snapshot.ts";
 
 const SHA = "abcdef0123456789abcdef0123456789abcdef01";
 
@@ -62,7 +63,7 @@ function buildRichFourViewModel() {
             title: "Approve rollout plan",
             labels: [{ name: "area: security" }],
             humanGateLabels: ["area: security"],
-            workStatus: "needs-human",
+            trustedAssignees: ["alice"],
             handoffCheckpoint: {
               version: "v1",
               kind: "design-approval",
@@ -102,7 +103,7 @@ function buildRichFourViewModel() {
         openReadyIssues: 0,
         activeWipSlots: 0,
         maxConcurrent: 4,
-        gaps: [{ source: "Issues", reason: "Issue fields unavailable" }],
+        gaps: [{ source: "Issues", reason: "Missing issue page" }],
         prs: [],
       },
     ],
@@ -384,6 +385,41 @@ test("Drafts stay excluded from Needs You when another blocker wins the verdict"
     [7],
   );
   assert.equal(projection.counts["review-response"], 0);
+});
+
+function needsYouIssues(workStatusIssues: readonly Record<string, unknown>[]) {
+  const vm = buildDashboardViewModel(makeBudgetReserveSnapshot({ workStatusIssues }) as never);
+  const items = buildNeedsYouProjection(vm, { repo: "" }).actionable;
+  return {
+    html: renderMonitor(vm, new URLSearchParams("view=needs-you")),
+    issues: items.filter((i) => i.entityKind === "issue").map((i) => [i.number, i.reason]),
+  };
+}
+
+test("Needs You lists an assigned issue by name and keeps a hold label as the reason", () => {
+  const { html, issues } = needsYouIssues([
+    { number: 60, title: "Name the release", trustedAssignees: ["alice", "bob"] },
+    { number: 61, labels: [{ name: "needs-human" }], trustedAssignees: ["alice"] },
+    { number: 62, title: "Nobody waits", trustedAssignees: [] },
+  ]);
+
+  assert.deepEqual(issues, [
+    [60, "Assigned to alice, bob"],
+    [61, "Issue label: needs-human"],
+  ]);
+  assert.match(html, /Name the release/u);
+  assert.match(html, /Assigned to alice, bob/u);
+});
+
+test("Needs You renders a stored snapshot that holds Work status and no assignees", () => {
+  const { html, issues } = needsYouIssues([
+    { number: 70, title: "Old triage", workStatus: "triaging", rawWorkStatus: "Needs Triage" },
+    { number: 71, title: "Old hold", workStatus: null, labels: [{ name: "needs-human" }] },
+  ]);
+
+  assert.deepEqual(issues, [[71, "Issue label: needs-human"]]);
+  assert.match(html, /Old hold/u);
+  assert.doesNotMatch(html, /Old triage/u);
 });
 
 test("Passing main count excludes unchecked default branches", () => {

@@ -52,9 +52,9 @@ export function buildSignalCoverage(
       tone: "ok",
     },
     {
-      label: "Work status & checkpointed issues",
+      label: "Assigned, held & checkpointed issues",
       count: actionable.filter((i) => i.entityKind === "issue").length,
-      detail: `Open issues marked needs-human, triaging, or carrying handoff checkpoints (${reposWithIssues} repos).`,
+      detail: `Open issues assigned to a trusted person, carrying a hold label, or carrying a handoff checkpoint (${reposWithIssues} repos).`,
       tone: issueGapRepos > 0 ? "warn" : "ok",
     },
     {
@@ -68,9 +68,9 @@ export function buildSignalCoverage(
     ...(issueGapRepos > 0
       ? [
           {
-            label: "Issue field coverage gaps",
+            label: "Issue coverage gaps",
             count: issueGapRepos,
-            detail: `${issueGapRepos} repositories reported incomplete issue field reads.`,
+            detail: `${issueGapRepos} repositories reported incomplete issue reads.`,
             tone: "warn" as const,
           },
         ]

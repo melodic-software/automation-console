@@ -296,19 +296,16 @@ test("summarizeAutomationConfig keeps what a repository declares apart from inhe
       stageOverrides: { "security-review": { effort: "high" } },
     },
     capabilities: { "run-checks": { enabled: true } },
-    workTracking: { statusField: "Board column" },
   });
   assert.deepEqual(
     new Set(declared.explicitEnabledStages),
     new Set(["architecture-scanning", "telemetry-analysis", "code-review", "security-review"]),
   );
   assert.deepEqual(declared.declaredCapabilities, ["run-checks"]);
-  assert.equal(declared.workStatusField, "Board column");
   assert.equal(declared.outerLoop?.telemetrySchedule, true);
 
   const inherited = summarize({});
   assert.deepEqual(inherited.explicitEnabledStages, []);
-  assert.equal(inherited.workStatusField, undefined);
   assert.equal(inherited.outerLoop?.telemetrySchedule, false);
   assert.ok(inherited.enabledStages.includes("work-triage"));
   assert.ok(!inherited.enabledStages.includes("triage"));

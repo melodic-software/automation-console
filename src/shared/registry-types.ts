@@ -74,10 +74,8 @@ export type RepoOwnerType = "Organization" | "User";
 export interface RepoCapabilities {
   readonly repository: string;
   readonly visibility: RepoVisibility | "unknown";
-  readonly ownerType: RepoOwnerType | "unknown";
   readonly hasMergeQueue: boolean;
   readonly requiredStatusChecks: readonly string[];
-  readonly supportsIssueFields: boolean;
   readonly rulesetProbed: boolean;
 }
 
@@ -103,7 +101,6 @@ export interface RepoConventionSummary {
   readonly explicitEnabledStages?: readonly string[];
   readonly explicitDisabledStages?: readonly string[];
   readonly declaredCapabilities?: readonly string[];
-  readonly workStatusField?: string;
   readonly investigationBranchPrefix?: string;
   readonly discoveredWorkflows?: readonly DiscoveredWorkflow[];
   readonly discoveredLabels?: readonly DiscoveredLabel[];

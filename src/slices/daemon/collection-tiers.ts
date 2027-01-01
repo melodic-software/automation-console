@@ -209,7 +209,7 @@ export async function collectTieredSnapshots(params: {
   readonly stores: ReturnType<typeof createDaemonRuntimeStores>;
   readonly cycleErrors: CollectorErrorEntry[];
 }): Promise<RepoSnapshotInput[]> {
-  const { conventionByRepo, snapshotByRepo, failureByRepo, capabilitiesByRepo } = params.stores;
+  const { conventionByRepo, snapshotByRepo, failureByRepo } = params.stores;
   const batchSnapshots = await collectRepoSnapshotsBatch({
     targets: params.isTargeted ? params.fetchTargets : params.targets,
     activeTargets: params.targets,
@@ -220,7 +220,6 @@ export async function collectTieredSnapshots(params: {
     snapshotByRepo,
     failureByRepo,
     ...(params.deps.registryMap ? { registryMap: params.deps.registryMap } : {}),
-    capabilitiesByRepo,
     token: params.deps.resolved.token,
     ...(params.options.fetchRepo ? { fetchRepo: params.options.fetchRepo } : {}),
     cycleErrors: params.cycleErrors,

@@ -125,14 +125,11 @@ function buildCapabilities(
       checks.add(check);
     }
   }
-  const ownerType = target.ownerType ?? "unknown";
   return Object.freeze({
     repository,
     visibility: target.visibility ?? "unknown",
-    ownerType,
     hasMergeQueue,
     requiredStatusChecks: Object.freeze([...checks].sort((a, b) => a.localeCompare(b))),
-    supportsIssueFields: ownerType !== "User",
     rulesetProbed: rules !== null,
   });
 }
