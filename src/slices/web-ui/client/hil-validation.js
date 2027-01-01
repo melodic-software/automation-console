@@ -27,6 +27,7 @@ const WORKFLOW_DESCRIPTIONS = Object.freeze({
 const SIGNAL_LABEL_DESCRIPTIONS = Object.freeze({
   "needs-exploration": "Request initial exploration and context gathering.",
   "needs-research": "Request deeper research before planning or implementation.",
+  "run:implement": "Start an agent that builds this issue.",
   "session-owned": "Mark work item as actively owned by an interactive session.",
   "needs-human": "Pause autonomous handling until a human intervenes.",
   "do-not-merge": "Block autonomous merge until the label is removed.",
@@ -38,13 +39,6 @@ const SIGNAL_LABEL_DESCRIPTIONS = Object.freeze({
   "work:paused": "Pause automated execution on this work item.",
   "blocked:upstream": "Mark blocked on an external or upstream dependency.",
 });
-
-export function syncSignalActionAvailability(actionSelect, kind) {
-  if (!(actionSelect instanceof HTMLSelectElement)) return;
-  const fieldOpt = actionSelect.querySelector('option[value="set-field"]');
-  if (fieldOpt instanceof HTMLOptionElement) fieldOpt.disabled = kind !== "issue";
-  if (kind !== "issue" && actionSelect.value === "set-field") actionSelect.value = "add-label";
-}
 
 export function normalizePositiveInt(raw) {
   const cleaned = String(raw ?? "")
@@ -197,7 +191,6 @@ export function parseHilSession(data) {
     allowedWorkflows: Array.isArray(data.allowedWorkflows) ? data.allowedWorkflows : [],
     allowedWorkflowsByRepo: data.allowedWorkflowsByRepo ?? {},
     allowedLabelsByRepo: data.allowedLabelsByRepo ?? {},
-    allowedIssueFields: data.allowedIssueFields ?? {},
     failoverWorkflow: typeof data.failoverWorkflow === "string" ? data.failoverWorkflow : "",
     failoverRepository: typeof data.failoverRepository === "string" ? data.failoverRepository : "",
     failoverTargetTiers: Array.isArray(data.failoverTargetTiers) ? data.failoverTargetTiers : [],

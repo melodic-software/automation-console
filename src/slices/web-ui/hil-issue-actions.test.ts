@@ -19,6 +19,28 @@ test("the issue list refuses a gh answer without data and does not show an empty
   }
 });
 
+test("the issue list names every GraphQL error, never quotes output that is not JSON, and says that gh was not found", async () => {
+  const listFrom = (stdout: string) =>
+    fetchGitHubIssuesListViaGh("acme/web", "open", async () => ({ stdout }));
+  await assert.rejects(listFrom('{"errors":[{"message":" no access "},{"message":"x"}]}'), {
+    message: "GitHub GraphQL error: no access; x",
+  });
+  for (const stdout of ["zq81-private-output", ""]) {
+    await assert.rejects(listFrom(stdout), (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, / is not valid JSON\. Fix: .+ Not a fix: /u);
+      assert.doesNotMatch(error.message, /zq81/u);
+      return true;
+    });
+  }
+  await assert.rejects(
+    fetchGitHubIssuesListViaGh("acme/web", "open", (_file, args, options) =>
+      defaultExecGh("ac-no-such-gh", args, options),
+    ),
+    /^Error: gh was not found\. Fix: install the GitHub CLI .+ Not a fix: /u,
+  );
+});
+
 test("production gh helpers: list filtering, issue creation argv/error scrubbing, activity sort, and label validation", async () => {
   const seenCalls: { file: string; args: readonly string[] }[] = [];
   const items = await fetchGitHubIssuesListViaGh("acme/2048", "open", async (file, args) => {

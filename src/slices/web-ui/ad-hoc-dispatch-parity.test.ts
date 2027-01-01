@@ -78,9 +78,6 @@ async function startParityServer() {
       }
       throw new Error(`Unexpected ${method} ${routePath}`);
     },
-    async postGraphql() {
-      throw new Error("GraphQL not expected");
-    },
   });
 
   const server = await startDashboardServer({

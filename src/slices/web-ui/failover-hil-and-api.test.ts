@@ -107,7 +107,6 @@ test("web-ui exposes observability state on /api/state and /api/status and route
           dispatched.push(params);
         },
         updateLabel: async () => undefined,
-        setIssueField: async () => undefined,
       },
     },
   });

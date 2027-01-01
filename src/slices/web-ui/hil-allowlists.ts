@@ -23,6 +23,7 @@ export interface HilLabelPolicy {
 }
 
 const BOTH_TARGETS = Object.freeze(["issue", "pull_request"] as const);
+const ISSUE_ONLY_TARGETS = Object.freeze(["issue"] as const);
 const PR_ONLY_TARGETS = Object.freeze(["pull_request"] as const);
 const lp = (name: string, allowedTargets: readonly ("issue" | "pull_request")[]): HilLabelPolicy =>
   Object.freeze({ name, allowedTargets });
@@ -30,6 +31,7 @@ const lp = (name: string, allowedTargets: readonly ("issue" | "pull_request")[])
 export const DEFAULT_HIL_LABEL_POLICIES: readonly HilLabelPolicy[] = Object.freeze([
   lp("needs-exploration", BOTH_TARGETS),
   lp("needs-research", BOTH_TARGETS),
+  lp("run:implement", ISSUE_ONLY_TARGETS),
   lp("session-owned", BOTH_TARGETS),
   lp("needs-human", PR_ONLY_TARGETS),
   lp("do-not-merge", PR_ONLY_TARGETS),

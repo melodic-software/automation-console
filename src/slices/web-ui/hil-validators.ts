@@ -42,7 +42,6 @@ export interface HilRouteOptions {
   readonly failoverTargetTiers?: readonly string[] | undefined;
   readonly failoverRollbackTier?: string | undefined;
   readonly allowedLabels?: readonly (string | HilLabelPolicy)[] | undefined;
-  readonly allowedIssueFields?: Readonly<Record<string, readonly string[]>> | undefined;
   readonly allowedRefs?: readonly string[] | undefined;
   readonly allowedDispatchInputs?: readonly string[] | undefined;
   readonly getRepoConventions?: (() => readonly RepoConventionSummary[]) | undefined;
@@ -296,10 +295,8 @@ export function buildSignalLifecycleEvent(params: {
   readonly repository: string;
   readonly targetKind: "issue" | "pull_request";
   readonly targetNumber: number;
-  readonly action: "add-label" | "remove-label" | "set-field";
-  readonly label?: string;
-  readonly field?: string;
-  readonly value?: string;
+  readonly action: "add-label" | "remove-label";
+  readonly label: string;
   readonly nowIso: string;
   readonly webBaseUrl?: string | undefined;
 }): LifecycleEvent {
@@ -328,8 +325,7 @@ export function buildSignalLifecycleEvent(params: {
       targetKind: params.targetKind,
       targetNumber: params.targetNumber,
       action: params.action,
-      ...(params.label ? { label: params.label } : {}),
-      ...(params.field ? { field: params.field, value: params.value } : {}),
+      label: params.label,
     },
   };
 }

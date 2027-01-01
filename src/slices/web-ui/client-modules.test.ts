@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { DEFAULT_HIL_LABEL_POLICIES } from "./hil-allowlists.ts";
+
 type Listener = (ev: Record<string, unknown>) => void;
 
 class FakeNode {
@@ -825,6 +827,43 @@ test("the new session form disables its submit button until the create request s
     failRequest(new Error("offline"));
     await settle();
     assert.equal(submit.disabled, false);
+  });
+});
+
+test("the signal form offers run:implement for an issue only and says that it starts an agent", async () => {
+  const { loadSession, syncHilRepoScope } = await load("hil.js");
+  await withFakePage(async ({ ids }) => {
+    const addField = (id: string, value: string) => {
+      const field = Object.assign(new FakeDialog("select"), { id, value });
+      Object.defineProperty(field, "options", { get: () => field.children });
+      ids.set(id, field);
+      return field;
+    };
+    for (const id of ["hil-controls", "hil-signal-label-hint"]) ids.set(id, new FakeNode());
+    addField("hil-signal-repo", "acme/web");
+    addField("hil-signal-action", "add-label");
+    const kind = addField("hil-signal-kind", "issue");
+    const label = addField("hil-signal-label", "run:implement");
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        csrfToken: "token",
+        capabilities: { dispatch: false, signal: true },
+        allowedRepositories: ["acme/web"],
+        allowedLabelsByRepo: { "acme/web": DEFAULT_HIL_LABEL_POLICIES },
+      })) as never;
+    const offered = () => label.children.map((option) => option.value);
+
+    await loadSession();
+    assert.ok(offered().includes("run:implement"));
+    assert.equal(
+      ids.get("hil-signal-label-hint")?.textContent,
+      "Start an agent that builds this issue.",
+    );
+
+    kind.value = "pull_request";
+    syncHilRepoScope("acme/web");
+    assert.ok(offered().includes("needs-exploration"));
+    assert.equal(offered().includes("run:implement"), false);
   });
 });
 

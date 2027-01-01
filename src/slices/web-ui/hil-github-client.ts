@@ -2,13 +2,8 @@ import { tryParseJson } from "../../shared/guards.ts";
 import { scrubSecretText } from "../../shared/secret-text.ts";
 import { parseVerifiedRepoMeta, type ResolvedRepoMeta } from "./ad-hoc-context-resolve.ts";
 import {
-  assertIssueFieldUpdated,
-  FIELD_LOOKUP_QUERY,
   type HilDispatchResult,
   parseDispatchRunDetails,
-  parseGraphqlData,
-  resolveIssueFieldTarget,
-  SET_FIELD_MUTATION,
   splitRepository,
 } from "./hil-github-field-helpers.ts";
 
@@ -32,15 +27,6 @@ export interface GitHubMutationTransport {
     readonly apiVersion?: string | undefined;
     readonly timeoutMs?: number | undefined;
   }) => Promise<{ readonly status: number; readonly data: unknown }>;
-  readonly postGraphql: (
-    query: string,
-    variables: Record<string, unknown>,
-    options?: {
-      readonly owner?: string | undefined;
-      readonly apiVersion?: string | undefined;
-      readonly timeoutMs?: number | undefined;
-    },
-  ) => Promise<Record<string, unknown>>;
 }
 
 export interface HilMutationClient {
@@ -56,12 +42,6 @@ export interface HilMutationClient {
     readonly targetNumber: number;
     readonly action: "add-label" | "remove-label";
     readonly label: string;
-  }) => Promise<void>;
-  readonly setIssueField: (params: {
-    readonly repository: string;
-    readonly targetNumber: number;
-    readonly field: string;
-    readonly value: string;
   }) => Promise<void>;
   readonly resolveRepositoryMeta?: (repository: string) => Promise<ResolvedRepoMeta>;
   readonly cancelRun?: (params: {
@@ -111,18 +91,6 @@ export function createTransportHilMutationClient(
         method: "DELETE",
         owner,
       });
-    },
-
-    async setIssueField(params): Promise<void> {
-      const [owner, repo] = splitRepository(params.repository);
-      const lookup = await transport.postGraphql(
-        FIELD_LOOKUP_QUERY,
-        { owner, repo, number: params.targetNumber },
-        { owner },
-      );
-      const target = resolveIssueFieldTarget(lookup?.repository, params.field, params.value);
-      const result = await transport.postGraphql(SET_FIELD_MUTATION, { ...target }, { owner });
-      assertIssueFieldUpdated(result);
     },
 
     async resolveRepositoryMeta(repository): Promise<ResolvedRepoMeta> {
@@ -227,15 +195,6 @@ export function createGhHilMutationClient(
       `gh api ${method} ${route}`,
       { timeoutMs, nonIdempotent },
     );
-  const runGraphql = async (
-    purpose: string,
-    query: string,
-    fields: readonly string[],
-  ): Promise<Record<string, unknown>> => {
-    const args = ["api", "graphql", "-f", `query=${query}`, ...fields];
-    const result = await runGh(`gh api graphql (${purpose})`, args);
-    return parseGraphqlData(result?.stdout ?? "{}");
-  };
   const client: HilMutationClient = {
     async dispatchWorkflow({ repository, workflow, ref, inputs }): Promise<HilDispatchResult> {
       const [owner, repo] = splitRepository(repository);
@@ -263,29 +222,6 @@ export function createGhHilMutationClient(
         `--${action}`,
         label,
       ]);
-    },
-
-    async setIssueField({ repository, targetNumber, field, value }): Promise<void> {
-      const [owner, repo] = splitRepository(repository);
-      const issue = `${repository}#${targetNumber}`;
-      const lookup = await runGraphql(`read fields of ${issue}`, FIELD_LOOKUP_QUERY, [
-        "-f",
-        `owner=${owner}`,
-        "-f",
-        `repo=${repo}`,
-        "-F",
-        `number=${targetNumber}`,
-      ]);
-      const target = resolveIssueFieldTarget(lookup?.repository, field, value);
-      const updated = await runGraphql(`set field of ${issue}`, SET_FIELD_MUTATION, [
-        "-f",
-        `issueId=${target.issueId}`,
-        "-f",
-        `fieldId=${target.fieldId}`,
-        "-f",
-        `optionId=${target.optionId}`,
-      ]);
-      assertIssueFieldUpdated(updated);
     },
 
     async resolveRepositoryMeta(repository): Promise<ResolvedRepoMeta> {

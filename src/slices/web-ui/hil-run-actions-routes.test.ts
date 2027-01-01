@@ -25,7 +25,6 @@ test("cancel-run and DELETE run/artifact enforce CSRF, Origin, allowlist, audit 
           return {};
         },
         async updateLabel() {},
-        async setIssueField() {},
         async cancelRun({ repository, runId }) {
           calls.push(`cancel:${repository}:${runId}`);
         },

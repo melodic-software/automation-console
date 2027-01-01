@@ -34,7 +34,7 @@ function createFakePostReq(
   return stream;
 }
 
-test("HIL dispatch, label signal, and set-field route through transport-backed HTTP mutation client with custom webBaseUrl", async () => {
+test("HIL dispatch and label signals route through transport-backed HTTP mutation client with custom webBaseUrl", async () => {
   const calls: { url: string; method: string; body: unknown; apiVersion?: string | undefined }[] =
     [];
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -49,34 +49,6 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
     }
     if (url.includes("/labels")) {
       return new Response(JSON.stringify([]), { status: 200 });
-    }
-    if (url.endsWith("/graphql")) {
-      const gqlBody = body as { query?: string };
-      if (gqlBody.query?.includes("issueFields(first")) {
-        return new Response(
-          JSON.stringify({
-            data: {
-              repository: {
-                issue: { id: "I_1" },
-                issueFields: {
-                  nodes: [
-                    {
-                      id: "F_1",
-                      name: "Work status",
-                      options: [{ id: "O_ready", name: "agent-ready" }],
-                    },
-                  ],
-                },
-              },
-            },
-          }),
-          { status: 200 },
-        );
-      }
-      return new Response(
-        JSON.stringify({ data: { setIssueFieldValue: { issue: { id: "I_1" } } } }),
-        { status: 200 },
-      );
     }
     return new Response("unexpected", { status: 404 });
   };
@@ -164,14 +136,13 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
     repository: "acme/app",
     targetKind: "issue",
     targetNumber: 42,
-    action: "set-field",
-    field: "Work status",
-    value: "agent-ready",
+    action: "add-label",
+    label: "run:implement",
   });
   assert.equal(responses[3]?.status, 200);
 
   assert.equal(ghCliInvoked, false);
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 4);
   assert.equal(
     calls[0]?.url,
     "https://api.acme.ghe.com/repos/acme/app/actions/workflows/explore.yml/dispatches",
@@ -185,8 +156,8 @@ test("HIL dispatch, label signal, and set-field route through transport-backed H
     "https://api.acme.ghe.com/repos/acme/app/issues/9/labels/session-owned",
   );
   assert.equal(calls[2]?.method, "DELETE");
-  assert.equal(calls[3]?.url, "https://api.acme.ghe.com/graphql");
-  assert.equal(calls[4]?.url, "https://api.acme.ghe.com/graphql");
+  assert.equal(calls[3]?.url, "https://api.acme.ghe.com/repos/acme/app/issues/42/labels");
+  assert.deepEqual(calls[3]?.body, { labels: ["run:implement"] });
 });
 
 const DISPATCH = {
@@ -207,12 +178,10 @@ test("a failed gh command names the operation and its target, and no input value
   const gh = failingGh({ code: 1, stderr: "gh: Not Found (HTTP 404)\n" });
   const repository = "acme/app";
   const label = { repository, targetNumber: 9, action: "add-label", label: "zq81-label" } as const;
-  const field = { repository, targetNumber: 9, field: "zq81-field", value: "zq81-value" };
   const operations: [string, () => Promise<unknown> | undefined][] = [
     [DISPATCH_OP, () => gh.dispatchWorkflow(DISPATCH)],
     ["gh issue edit acme/app#9", () => gh.updateLabel({ ...label, targetKind: "issue" })],
     ["gh pr edit acme/app#9", () => gh.updateLabel({ ...label, targetKind: "pull_request" })],
-    ["gh api graphql (read fields of acme/app#9)", () => gh.setIssueField(field)],
     ["gh api GET /repos/acme/app", () => gh.resolveRepositoryMeta?.(repository)],
     [
       "gh api POST /repos/acme/app/actions/runs/5/cancel",
@@ -267,9 +236,6 @@ test("dispatch sends return_run_details=true on transport and gh clients and all
           html_url: "https://github.com/acme/web/actions/runs/424242",
         } as T,
       };
-    },
-    async postGraphql<T = unknown>() {
-      return {} as T;
     },
   });
   const transportRes = await transportClient.dispatchWorkflow({
