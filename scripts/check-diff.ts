@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { tryParseJson } from "../src/shared/guards.ts";
 
 const PKG_ROOT = path.resolve(import.meta.dirname, "..");
+const MAX_TOOL_OUTPUT_BYTES = 10 * 1024 * 1024;
 
 function readGitCommonDir(cwd: string): string | null {
   const res = spawnSync("git", ["rev-parse", "--git-common-dir"], { cwd, encoding: "utf8" });
@@ -100,7 +101,7 @@ interface KnipPayload {
 }
 
 export function runProcess(cmd: string, args: readonly string[], cwd = PKG_ROOT): ProcessResult {
-  const res = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+  const res = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: MAX_TOOL_OUTPUT_BYTES });
   if (res.error) {
     const missing = "code" in res.error && res.error.code === "ENOENT";
     return { status: missing ? 127 : 1, stdout: "", output: res.error.message };

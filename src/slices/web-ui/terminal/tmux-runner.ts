@@ -20,6 +20,7 @@ import { expandHomePath, readJsonRecord } from "./local-files.ts";
 const MAX_SNAPSHOT_LINES = 200;
 const MAX_ERROR_LINES = 60;
 const MAX_SNAPSHOT_CHARS = 32_768;
+const TMUX_COMMAND_TIMEOUT_MS = 5000;
 
 const STRIPPED_CHILD_ENV_KEYS = new Set([
   "GH_TOKEN",
@@ -60,7 +61,7 @@ export function defaultRunTmux(
     return execFileSync("tmux", ["-u", "-L", socketName, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
-      timeout: 5000,
+      timeout: TMUX_COMMAND_TIMEOUT_MS,
       shell: false,
       env: sanitizeChildEnv(process.env),
       ...(options.cwd ? { cwd: options.cwd } : {}),

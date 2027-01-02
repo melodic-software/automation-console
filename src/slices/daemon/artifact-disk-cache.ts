@@ -90,8 +90,19 @@ export function loadArtifactDiskCache(
   const ttlMs = Math.max(1, options.ttlMs ?? ARTIFACT_CACHE_TTL_MS);
   const now = (options.nowMs ?? Date.now)();
 
+  let brokenLineCount = 0;
+  const lines = parseJsonlText(readCacheFile(options), () => {
+    brokenLineCount += 1;
+  });
+  if (brokenLineCount > 0) {
+    options.onWarning?.(
+      "*",
+      `artifact disk cache is incomplete: broken JSONL lines skipped: ${brokenLineCount}`,
+    );
+  }
+
   const byId = new Map<number, CachedArtifactEntry>();
-  for (const parsed of parseJsonlText(readCacheFile(options))) {
+  for (const parsed of lines) {
     const entry = parseCachedEntry(parsed);
     if (entry === null || now - entry.cachedAtMs > ttlMs) continue;
     byId.delete(entry.id);

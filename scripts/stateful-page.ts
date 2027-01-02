@@ -110,6 +110,7 @@ export async function verifyReviewTabs() {
 }
 
 export async function checkTerminalNavigation() {
+  const NAVIGATION_TIMEOUT_MS = 5000;
   const pane = document.querySelector(".ac-term-stage .ac-term-pane");
   const terminal = pane?.querySelector(".xterm");
   if (!pane || !terminal) return "terminal did not mount";
@@ -127,7 +128,7 @@ export async function checkTerminalNavigation() {
       const timer = setTimeout(() => {
         controller.abort();
         resolve(false);
-      }, 5000);
+      }, NAVIGATION_TIMEOUT_MS);
       window.addEventListener(
         "ac:fragment-swapped",
         () => {

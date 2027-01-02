@@ -132,6 +132,29 @@ test("a repository whose worktrees git cannot read is listed as unchecked, besid
   assert.deepEqual(unread?.reasons, ["worktrees not read: not a git repository"]);
 });
 
+test("the live audit notes why the age of a worktree can be wrong", () => {
+  const reposRoot = path.resolve("/virtual/repos");
+  const repoDir = path.join(reposRoot, "github.com", "acme", "app");
+  const collector = createLocalWorktreeCollector({
+    reposRoot,
+    pathExists: (p) => [repoDir, path.join(repoDir, ".git")].includes(p),
+    getMtimeMs: () => null,
+    runGit: (_cwd, args) => {
+      if (args[0] === "log") throw new Error("bad object HEAD");
+      return args[0] === "worktree"
+        ? `worktree ${repoDir}\nHEAD ${"a".repeat(40)}\nbranch refs/heads/main\n`
+        : "";
+    },
+  });
+  const report = collector.auditIfDue({
+    targets: [{ owner: "acme", repo: "app" }],
+    cycleCount: 1,
+    observedAt: "2026-12-05T12:00:00Z",
+  });
+  assert.equal(report?.entries[0]?.stale, false);
+  assert.deepEqual(report?.entries[0]?.reasons, ["last activity not fully read: bad object HEAD"]);
+});
+
 test("resolveLocalRepoCloneDir discovers ghq layout and refuses path traversal", () => {
   const root = "/tmp/ghq-root";
   const expected = path.join(root, "github.com", "acme", "demo");

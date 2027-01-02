@@ -22,6 +22,8 @@ import { sanitizeChildEnv } from "./tmux-runner.ts";
 export type { HarnessOptionSchema };
 
 const SAFE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u;
+const USER_PROFILE_LOOKUP_TIMEOUT_MS = 2000;
+const HELP_TEXT_TIMEOUT_MS = 12_000;
 const ANSI_ESC = String.fromCharCode(0x1b);
 const ANSI_RE = new RegExp(`${ANSI_ESC}\\[[0-9;]*[A-Za-z]`, "gu");
 
@@ -131,7 +133,7 @@ function detectWindowsUserDir(usersRoot: string): string | null {
       const out = execFileSync("cmd.exe", ["/c", "echo %USERPROFILE%"], {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
-        timeout: 2000,
+        timeout: USER_PROFILE_LOOKUP_TIMEOUT_MS,
         shell: false,
         env: sanitizeChildEnv(process.env),
       });
@@ -207,7 +209,7 @@ function defaultReadHelpText(binPath: string): string {
   const res = spawnSync(binPath, ["--help"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: 12_000,
+    timeout: HELP_TEXT_TIMEOUT_MS,
     shell: false,
     env: sanitizeChildEnv(process.env),
   });
