@@ -4,6 +4,9 @@
   "conventions": {
     "standardsRepository": "melodic-software/standards"
   },
+  "setup": {
+    "preSandboxCommand": "bash scripts/setup-github-actions.sh"
+  },
   "checks": {
     "languages": ["typescript", "javascript", "markdown", "yaml"],
     "affectedTestCommand": "npm run setup && npm test && npm run typecheck",

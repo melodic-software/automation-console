@@ -17,6 +17,8 @@ GH_TOKEN="$(gh auth token)" node bin/automation-console.mjs dashboard --serve --
 GH_TOKEN="$(gh auth token)" node bin/automation-console.mjs status --org <org> --pretty
 ```
 
+Cloud agents run `scripts/setup.sh`. It installs what `mise.cloud.toml` declares.
+
 `node bin/automation-console.mjs --help` lists the commands and token sources, and `<command> --help` lists each command's options.
 
 To refresh on push events from a WebSocket feed:
