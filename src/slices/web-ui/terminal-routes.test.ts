@@ -12,6 +12,7 @@ import { createCapacityPolicy } from "../../shared/capacity-policy.ts";
 import { startDashboardServer } from "./dashboard-server.ts";
 import { createHarnessRegistry } from "./terminal/harnesses.ts";
 import { createTerminalWsBridge } from "./terminal/terminal-ws-bridge.ts";
+import { defaultRunTmux, type TmuxExecImpl } from "./terminal/tmux-runner.ts";
 import { createTmuxSessionStore } from "./terminal/tmux-session-store.ts";
 import { acceptWebSocketUpgrade } from "./terminal/ws-rfc6455.ts";
 import { emptySnapshot } from "./test-server.ts";
@@ -403,12 +404,42 @@ test("terminal HTTP/WS routes enforce Host (421), Origin/CSWSH (403), CSRF (403)
   }
 });
 
-const liveTerminalToolsMissing =
-  spawnSync("tmux", ["-V"], { stdio: "ignore" }).status !== 0 ||
-  spawnSync("python3", ["--version"], { stdio: "ignore" }).status !== 0;
+function tmuxSkipReason(runTmux: TmuxExecImpl = defaultRunTmux): string | false {
+  const socketName = `ac-probe-${process.pid}`;
+  try {
+    runTmux(socketName, ["new-session", "-d", "sleep", "60"]);
+    return false;
+  } catch (error) {
+    return `no tmux session can start: ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    runTmux(socketName, ["kill-server"], { allowFail: true });
+  }
+}
+
+for (const { answer, startError, expected } of [
+  { answer: "runs when a tmux session starts", startError: null, expected: false },
+  {
+    answer: "is skipped with the reason when no tmux session starts",
+    startError: new Error("Operation not permitted"),
+    expected: "no tmux session can start: Operation not permitted",
+  },
+]) {
+  test(`the live terminal test ${answer}`, () => {
+    const commands: (string | undefined)[] = [];
+    const reason = tmuxSkipReason((_socketName, [command]) => {
+      commands.push(command);
+      if (command === "new-session" && startError) throw startError;
+      return "";
+    });
+    assert.equal(reason, expected);
+    assert.deepEqual(commands, ["new-session", "kill-server"]);
+  });
+}
+
+const python3Missing = spawnSync("python3", ["--version"], { stdio: "ignore" }).status !== 0;
 
 test("live tmux + pty-bridge.py + RFC 6455 WS survives detach/reattach, stop/cold-resume, non-zero exit capture, and implements TerminalSessionPort", {
-  skip: liveTerminalToolsMissing && "tmux or python3 unavailable in test environment",
+  skip: python3Missing ? "python3 is not available" : tmuxSkipReason(),
 }, async () => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "ac-term-live-"));
   const socketName = `ac-live-${process.pid}-${Date.now().toString(36)}`;
