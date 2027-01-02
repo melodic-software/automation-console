@@ -228,7 +228,7 @@ function worktreePriority(entry: WorktreeAuditEntry): number {
   if (isUnreadRepo(entry)) score += 200;
   if (entry.dirty) score += 100;
   if (entry.locked) score += 50;
-  if (entry.reasons.some((r) => r.includes("prunable") || r.includes("missing"))) score += 30;
+  if (entry.prunable) score += 30;
   if (entry.stale) score += 20;
   if (entry.detached) score += 10;
   return score;

@@ -43,6 +43,7 @@
         "dirty": true,
         "detached": false,
         "locked": false,
+        "prunable": false,
         "stale": false,
         "reasons": ["uncommitted changes"]
       },
@@ -55,6 +56,7 @@
         "dirty": false,
         "detached": false,
         "locked": false,
+        "prunable": false,
         "stale": true,
         "reasons": ["stale (>7d inactive)"]
       },
@@ -67,6 +69,7 @@
         "dirty": false,
         "detached": false,
         "locked": false,
+        "prunable": false,
         "stale": false,
         "reasons": []
       },
@@ -79,6 +82,7 @@
         "dirty": false,
         "detached": true,
         "locked": false,
+        "prunable": false,
         "stale": false,
         "reasons": ["detached HEAD"]
       }

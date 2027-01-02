@@ -291,6 +291,7 @@ export interface WorktreeAuditEntry {
   readonly dirty: boolean;
   readonly detached: boolean;
   readonly locked: boolean;
+  readonly prunable: boolean;
   readonly stale: boolean;
   readonly reasons: readonly string[];
 }

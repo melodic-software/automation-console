@@ -174,6 +174,7 @@ function makeSingleFixture(): AutomationDashboardSnapshotInput {
         dirty: false,
         detached: false,
         locked: false,
+        prunable: false,
         stale: false,
         reasons: [],
       },
@@ -251,6 +252,7 @@ function buildMaxDensityRepos(): {
       dirty: i % 4 === 0,
       detached: i % 7 === 0,
       locked: i % 9 === 0,
+      prunable: false,
       stale: i % 3 === 0,
       reasons: i % 4 === 0 ? ["dirty working tree"] : [],
     });
@@ -445,6 +447,7 @@ function makeNamedTextFixture(spec: TextFixtureSpec): AutomationDashboardSnapsho
           dirty: true,
           detached: false,
           locked: false,
+          prunable: false,
           stale: false,
           reasons: ["dirty"],
         },
