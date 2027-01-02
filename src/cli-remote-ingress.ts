@@ -89,9 +89,11 @@ function resolveSwitch(flag: boolean | undefined, env: Env, name: string): boole
   throw new RangeError(`${ENV_PREFIX}${name} must be on or off (got "${raw}")`);
 }
 
+const splitEmails = (value: string): string[] => value.split(/[\s,]+/u).filter(Boolean);
+
 function resolveAllowedEmails(flag: readonly string[] | undefined, env: Env): string[] {
-  const raw = flag?.length ? flag : [env[`${ENV_PREFIX}ALLOWED_EMAILS`] ?? ""];
-  return raw.flatMap((value) => value.split(/[\s,]+/u)).filter(Boolean);
+  const emails = (flag ?? []).flatMap(splitEmails);
+  return emails.length > 0 ? emails : splitEmails(env[`${ENV_PREFIX}ALLOWED_EMAILS`] ?? "");
 }
 
 export function resolveRemoteIngressOptions(
