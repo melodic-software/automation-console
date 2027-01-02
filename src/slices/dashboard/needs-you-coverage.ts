@@ -46,9 +46,9 @@ export function buildSignalCoverage(
       tone: "ok",
     },
     {
-      label: "Review requests & threads",
+      label: "Assigned & review threads",
       count: actionable.filter((i) => i.category === "review-response").length,
-      detail: "Direct review requests and unresolved pull request review threads.",
+      detail: "Pull requests assigned to a trusted person, and unresolved review threads.",
       tone: "ok",
     },
     {

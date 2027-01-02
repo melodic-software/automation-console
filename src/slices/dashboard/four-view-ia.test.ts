@@ -51,9 +51,7 @@ function buildRichFourViewModel() {
             number: 101,
             labels: [{ name: "needs-human" }],
             humanGateLabels: ["needs-human"],
-            reviewRequestedLogins: ["alice"],
-            reviewRequestedTeams: [],
-            hasDirectReviewRequest: true,
+            trustedAssignees: ["alice"],
           },
         ],
         workStatusIssues: [
@@ -386,6 +384,38 @@ test("Drafts stay excluded from Needs You when another blocker wins the verdict"
   assert.equal(projection.counts["review-response"], 0);
 });
 
+test("An assigned pull request waits for its assignee, and an unassigned one does not", () => {
+  const observedAt = "2026-12-24T08:00:00Z";
+  const prs = [101, 102].map((number) =>
+    openPr(number, {
+      reviewDecision: null,
+      checks: [{ name: "CI", kind: "check", state: "SUCCESS" }],
+    }),
+  );
+  const signal = { labels: [], humanGateLabels: [] };
+  const prSignals = [
+    { number: 101, ...signal, trustedAssignees: ["alice"] },
+    { number: 102, ...signal, trustedAssignees: [] },
+  ];
+  const status = computeFleetStatus(
+    [{ owner: "acme", repo: "alpha", observedAt, prs, prSignals }],
+    { observedAt },
+  );
+  const vm = buildDashboardViewModel({ status }, { generatedAt: observedAt });
+  assert.deepEqual(
+    buildNeedsYouProjection(vm, { repo: "" }).actionable.map((i) => [
+      i.number,
+      i.category,
+      i.reason,
+    ]),
+    [
+      [101, "review-response", "Assigned to alice"],
+      [102, "ready-approval", "All required checks passing"],
+    ],
+  );
+  assert.match(renderMonitor(vm, new URLSearchParams("view=needs-you")), /Assigned to alice/u);
+});
+
 test("Passing main count excludes unchecked default branches", () => {
   const { vm } = buildRichFourViewModel();
   const uncheckedVm = {
@@ -467,9 +497,7 @@ test("Draft PRs with threads or failing CI stay isolated, scoped harness IDs res
             number: 201,
             labels: [{ name: "needs-human" }],
             humanGateLabels: ["needs-human"],
-            reviewRequestedLogins: ["alice"],
-            reviewRequestedTeams: [],
-            hasDirectReviewRequest: true,
+            trustedAssignees: ["alice"],
           },
         ],
         prs: [

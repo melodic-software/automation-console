@@ -50,18 +50,7 @@ function readReviewAuthorLogin(rev: Record<string, unknown>): string | null {
   return typeof login === "string" ? login : null;
 }
 
-function hasRequestedReviewers(prDetail: Record<string, unknown> | null | undefined): boolean {
-  const reqReviewers = Array.isArray(prDetail?.requested_reviewers)
-    ? prDetail.requested_reviewers.length
-    : 0;
-  const reqTeams = Array.isArray(prDetail?.requested_teams) ? prDetail.requested_teams.length : 0;
-  return reqReviewers > 0 || reqTeams > 0;
-}
-
-function deriveRestReviewDecision(
-  prDetail: Record<string, unknown> | null | undefined,
-  rawReviews: readonly Record<string, unknown>[],
-): string {
+function deriveRestReviewDecision(rawReviews: readonly Record<string, unknown>[]): string {
   const latestByUser = new Map<string, string>();
   for (const rev of rawReviews) {
     const login = readReviewAuthorLogin(rev);
@@ -72,7 +61,6 @@ function deriveRestReviewDecision(
   }
   const states = [...latestByUser.values()];
   if (states.includes("CHANGES_REQUESTED")) return "CHANGES_REQUESTED";
-  if (hasRequestedReviewers(prDetail)) return "REVIEW_REQUIRED";
   return states.includes("APPROVED") ? "APPROVED" : "";
 }
 
@@ -184,7 +172,7 @@ async function fetchRestPrFallback(
   }
   return {
     mergeable: normalizeRestMergeable(detail),
-    reviewDecision: deriveRestReviewDecision(detail, rawReviews),
+    reviewDecision: deriveRestReviewDecision(rawReviews),
   };
 }
 
@@ -339,8 +327,12 @@ export async function fetchRepoSnapshot(
 
   const prs = prResults.map((r) => r.parsedPr);
   for (const r of prResults) gaps.push(...r.prGaps);
+  const trustedActors = registry && {
+    bots: registry.trustedBotLogins,
+    humans: registry.trustedHumanLogins,
+  };
   const prSignals = validPulls.map((item) =>
-    extractPrSignalMetadata(item.number, graphqlByNumber.get(item.number), item.pr),
+    extractPrSignalMetadata(item.number, graphqlByNumber.get(item.number), item.pr, trustedActors),
   );
 
   const { openReadyIssues, unattendedMergeDemotions, workStatusIssues } =
@@ -349,11 +341,7 @@ export async function fetchRepoSnapshot(
       statusField: convention?.workStatusField,
       ownerType: capabilities?.ownerType ?? target.ownerType,
       supportsIssueFields: capabilities?.supportsIssueFields,
-      ...(registry
-        ? {
-            trustedActors: { bots: registry.trustedBotLogins, humans: registry.trustedHumanLogins },
-          }
-        : {}),
+      ...(trustedActors ? { trustedActors } : {}),
     });
   const { maxConcurrent, usesDefaultLimit } = resolveConcurrencyLimit(target, convention);
   const activeWipSlots = prs.filter((pr) => !pr.isDraft).length;

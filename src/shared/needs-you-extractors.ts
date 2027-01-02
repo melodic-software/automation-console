@@ -65,82 +65,34 @@ export function extractRawItemLabels(raw: unknown): readonly ItemLabel[] {
   return Object.freeze(out);
 }
 
-function readTeamName(team: Record<string, unknown>): string | undefined {
-  return readTrimmedStr(team.slug, team.name);
-}
-
-function recordReviewerObj(
-  reviewer: Record<string, unknown>,
-  logins: Set<string>,
-  teams: Set<string>,
-): void {
-  const login = readTrimmedStr(reviewer.login);
-  if (login) {
-    logins.add(login);
-    return;
-  }
-  const team = readTeamName(reviewer);
-  if (team) teams.add(team);
-}
-
-function collectGraphqlReviewRequests(
-  connection: Record<string, unknown>,
-  logins: Set<string>,
-  teams: Set<string>,
-): void {
-  const nodes = Array.isArray(connection.nodes) ? connection.nodes : [];
-  for (const entry of nodes) {
-    if (isPlainObject(entry) && isPlainObject(entry.requestedReviewer)) {
-      recordReviewerObj(entry.requestedReviewer, logins, teams);
-    }
-  }
-}
-
-function collectRestReviewRequests(
-  rawRestPr: Record<string, unknown> | undefined,
-  logins: Set<string>,
-  teams: Set<string>,
-): void {
-  const users = Array.isArray(rawRestPr?.requested_reviewers) ? rawRestPr.requested_reviewers : [];
-  for (const user of users) {
-    const login = isPlainObject(user) ? readTrimmedStr(user.login) : undefined;
-    if (login) logins.add(login);
-  }
-  const restTeams = Array.isArray(rawRestPr?.requested_teams) ? rawRestPr.requested_teams : [];
-  for (const team of restTeams) {
-    if (!isPlainObject(team)) continue;
-    const label = readTeamName(team);
-    if (label) teams.add(label);
-  }
+function readTrustedAssignees(
+  rawAssignees: unknown,
+  trustedActors: TrustedIssueActors | undefined,
+): readonly string[] {
+  const list = isPlainObject(rawAssignees) ? rawAssignees.nodes : rawAssignees;
+  const humans = trustedActors?.humans ?? DEFAULT_ORG_REGISTRY.trustedHumanLogins;
+  const logins = (Array.isArray(list) ? list : []).flatMap((entry) =>
+    isPlainObject(entry) ? (readTrimmedStr(entry.login) ?? []) : [],
+  );
+  return Object.freeze(logins.filter((login) => humans.has(login.toLowerCase())));
 }
 
 export function extractPrSignalMetadata(
   prNumber: number,
   graphqlNode?: Record<string, unknown>,
   rawRestPr?: Record<string, unknown>,
-  extraHumanGateTokens: readonly string[] = [],
+  trustedActors?: TrustedIssueActors,
 ): PrSignalMetadata {
   const gqlLabels = extractRawItemLabels(graphqlNode?.labels);
   const labels = gqlLabels.length > 0 ? gqlLabels : extractRawItemLabels(rawRestPr?.labels);
-  const humanGateLabels = extractHumanGateLabels(labels, extraHumanGateTokens);
-
-  const logins = new Set<string>();
-  const teams = new Set<string>();
-  if (graphqlNode && isPlainObject(graphqlNode.reviewRequests)) {
-    collectGraphqlReviewRequests(graphqlNode.reviewRequests, logins, teams);
-  } else {
-    collectRestReviewRequests(rawRestPr, logins, teams);
-  }
-
-  const reviewRequestedLogins = Object.freeze([...logins].sort((a, b) => a.localeCompare(b)));
-  const reviewRequestedTeams = Object.freeze([...teams].sort((a, b) => a.localeCompare(b)));
   return Object.freeze({
     number: prNumber,
     labels,
-    humanGateLabels,
-    reviewRequestedLogins,
-    reviewRequestedTeams,
-    hasDirectReviewRequest: reviewRequestedLogins.length > 0 || reviewRequestedTeams.length > 0,
+    humanGateLabels: extractHumanGateLabels(labels),
+    trustedAssignees: readTrustedAssignees(
+      graphqlNode?.assignees ?? rawRestPr?.assignees,
+      trustedActors,
+    ),
   });
 }
 

@@ -117,14 +117,13 @@ function classifyPrSignal(
       reason: stripGraphqlNodeIds(v.reasons[0] ?? "Merge gate policy requires decision"),
     };
   }
-  if (sig?.hasDirectReviewRequest) {
-    const reviewers = [...sig.reviewRequestedLogins, ...sig.reviewRequestedTeams].slice(0, 3);
+  if (sig && sig.trustedAssignees.length > 0) {
     return {
       category: "review-response",
       priorityRank: 1,
-      label: "Review requested",
+      label: "Assigned",
       tone: "info",
-      reason: reviewers.length > 0 ? `Requested: ${reviewers.join(", ")}` : "Direct review request",
+      reason: `Assigned to ${sig.trustedAssignees.join(", ")}`,
     };
   }
   if (v.status === "BLOCKED" && v.tier === "threads") {

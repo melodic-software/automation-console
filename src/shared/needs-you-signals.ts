@@ -30,14 +30,12 @@ export interface PrSignalMetadata {
   readonly number: number;
   readonly labels: readonly ItemLabel[];
   readonly humanGateLabels: readonly string[];
-  readonly reviewRequestedLogins: readonly string[];
-  readonly reviewRequestedTeams: readonly string[];
-  readonly hasDirectReviewRequest: boolean;
+  readonly trustedAssignees: readonly string[];
 }
 
 export interface NeedsYouProjection {
   readonly humanGatePrNumbers: readonly number[];
-  readonly directReviewRequestedPrNumbers: readonly number[];
+  readonly assignedPrNumbers: readonly number[];
   readonly humanGateIssueNumbers: readonly number[];
   readonly checkpointedIssueNumbers: readonly number[];
   readonly totalNeedsYouCount: number;
@@ -161,8 +159,8 @@ export function projectNeedsYouSignals(input: {
   const humanGatePrNumbers = prSignals
     .filter((pr) => pr.humanGateLabels.length > 0)
     .map((pr) => pr.number);
-  const directReviewRequestedPrNumbers = prSignals
-    .filter((pr) => pr.hasDirectReviewRequest)
+  const assignedPrNumbers = prSignals
+    .filter((pr) => pr.trustedAssignees.length > 0)
     .map((pr) => pr.number);
   const humanGateIssueNumbers = workStatusIssues
     .filter((issue) => issue.workStatus === "needs-human" || issue.humanGateLabels.length > 0)
@@ -171,12 +169,12 @@ export function projectNeedsYouSignals(input: {
     .filter((issue) => issue.handoffCheckpoint !== undefined)
     .map((issue) => issue.number);
 
-  const uniquePrs = new Set([...humanGatePrNumbers, ...directReviewRequestedPrNumbers]);
+  const uniquePrs = new Set([...humanGatePrNumbers, ...assignedPrNumbers]);
   const uniqueIssues = new Set([...humanGateIssueNumbers, ...checkpointedIssueNumbers]);
 
   return Object.freeze({
     humanGatePrNumbers: Object.freeze(humanGatePrNumbers),
-    directReviewRequestedPrNumbers: Object.freeze(directReviewRequestedPrNumbers),
+    assignedPrNumbers: Object.freeze(assignedPrNumbers),
     humanGateIssueNumbers: Object.freeze(humanGateIssueNumbers),
     checkpointedIssueNumbers: Object.freeze(checkpointedIssueNumbers),
     totalNeedsYouCount: uniquePrs.size + uniqueIssues.size,

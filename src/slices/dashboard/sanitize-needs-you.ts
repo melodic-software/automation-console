@@ -65,18 +65,11 @@ function sanitizePrSignalEntry(rec: Record<string, unknown>): PrSignalMetadata |
   if (num === null || num <= 0) return null;
   const labels = extractRawItemLabels(rec.labels);
   const humanGateLabels = resolveHumanGateLabels(rec, labels);
-  const reviewRequestedLogins = toStrArray(rec.reviewRequestedLogins);
-  const reviewRequestedTeams = toStrArray(rec.reviewRequestedTeams);
   return Object.freeze({
     number: Math.trunc(num),
     labels,
     humanGateLabels,
-    reviewRequestedLogins,
-    reviewRequestedTeams,
-    hasDirectReviewRequest:
-      isExplicitTrue(rec.hasDirectReviewRequest) ||
-      reviewRequestedLogins.length > 0 ||
-      reviewRequestedTeams.length > 0,
+    trustedAssignees: toStrArray(rec.trustedAssignees),
   });
 }
 

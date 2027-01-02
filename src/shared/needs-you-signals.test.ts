@@ -118,36 +118,47 @@ test("projectWorkStatusIssueSignal gates body checkpoints on trusted authors", (
   assert.equal(trusted.linkedPrNumber, 42);
 });
 
-test("extractPrSignalMetadata projects GraphQL and REST labels and direct review requests", () => {
-  const fromGql: PrSignalMetadata = extractPrSignalMetadata(17, {
-    labels: {
-      nodes: [
-        { name: "size/M", description: "Medium diff" },
-        { name: "review-gate", description: "Awaiting human approval" },
-      ],
+test("extractPrSignalMetadata projects GraphQL and REST labels and trusted assignees", () => {
+  const trustedActors = { bots: new Set<string>(), humans: new Set(["alice", "bob"]) };
+  const fromGql: PrSignalMetadata = extractPrSignalMetadata(
+    17,
+    {
+      labels: {
+        nodes: [
+          { name: "size/M", description: "Medium diff" },
+          { name: "review-gate", description: "Awaiting human approval" },
+        ],
+      },
+      assignees: { nodes: [{ login: "Alice" }, { login: "outsider" }] },
+      reviewRequests: { nodes: [{ requestedReviewer: { __typename: "User", login: "bob" } }] },
     },
-    reviewRequests: {
-      nodes: [
-        { requestedReviewer: { __typename: "User", login: "alice" } },
-        { requestedReviewer: { __typename: "Team", slug: "platform-owners" } },
-      ],
-    },
-  });
+    { assignees: [{ login: "bob" }] },
+    trustedActors,
+  );
   assert.equal(fromGql.number, 17);
   assert.deepEqual(fromGql.humanGateLabels, ["review-gate"]);
-  assert.deepEqual(fromGql.reviewRequestedLogins, ["alice"]);
-  assert.deepEqual(fromGql.reviewRequestedTeams, ["platform-owners"]);
-  assert.equal(fromGql.hasDirectReviewRequest, true);
+  assert.deepEqual(fromGql.trustedAssignees, ["Alice"]);
 
-  const fromRest = extractPrSignalMetadata(18, undefined, {
-    labels: [{ name: "needs-decision" }],
-    requested_reviewers: [{ login: "bob" }],
-    requested_teams: [{ name: "sec-team" }],
-  });
+  const fromRest = extractPrSignalMetadata(
+    18,
+    undefined,
+    {
+      labels: [{ name: "needs-decision" }],
+      assignees: [{ login: "bob" }, { login: "outsider" }],
+      requested_reviewers: [{ login: "alice" }],
+    },
+    trustedActors,
+  );
   assert.deepEqual(fromRest.humanGateLabels, ["needs-decision"]);
-  assert.deepEqual(fromRest.reviewRequestedLogins, ["bob"]);
-  assert.deepEqual(fromRest.reviewRequestedTeams, ["sec-team"]);
-  assert.equal(fromRest.hasDirectReviewRequest, true);
+  assert.deepEqual(fromRest.trustedAssignees, ["bob"]);
+
+  const unassigned = extractPrSignalMetadata(
+    19,
+    { assignees: { nodes: [] } },
+    { requested_reviewers: [{ login: "alice" }] },
+    trustedActors,
+  );
+  assert.deepEqual(unassigned.trustedAssignees, []);
 
   assert.equal(extractRawItemLabels([{ name: "a" }, { name: "A" }]).length, 1);
 });
@@ -165,9 +176,7 @@ test("projectNeedsYouSignals summarizes actionable PRs and Work status issues", 
     number: 101,
     labels: [{ name: "hil" }],
     humanGateLabels: ["hil"],
-    reviewRequestedLogins: ["carol"],
-    reviewRequestedTeams: [],
-    hasDirectReviewRequest: true,
+    trustedAssignees: ["carol"],
   };
 
   const summary: NeedsYouProjection = projectNeedsYouSignals({
@@ -175,7 +184,7 @@ test("projectNeedsYouSignals summarizes actionable PRs and Work status issues", 
     workStatusIssues: [issue],
   });
   assert.deepEqual(summary.humanGatePrNumbers, [101]);
-  assert.deepEqual(summary.directReviewRequestedPrNumbers, [101]);
+  assert.deepEqual(summary.assignedPrNumbers, [101]);
   assert.deepEqual(summary.humanGateIssueNumbers, [99]);
   assert.deepEqual(summary.checkpointedIssueNumbers, [99]);
   assert.equal(summary.totalNeedsYouCount, 2);
