@@ -1,13 +1,13 @@
 {
   "tool": {
     "repository": "https://github.com/melodic-software/standards",
-    "commit": "08388962cbe389b5e35fee70f120001386058c19",
+    "commit": "711c26819f336b3544cb2b3911af4fbcb304fe1b",
     "path": "components/shared-files/fetch-shared-files.mjs"
   },
   "homes": [
     {
       "repository": "https://github.com/melodic-software/ci-workflows",
-      "commit": "a931840032555f3e47e499dbf67ba258310f9ee0",
+      "commit": "18153bd101c5caa7c40965e10859d5d9a65c9925",
       "to": ".shared-files/ci-workflows",
       "paths": [
         "packages/automation-core/package.json",
@@ -24,7 +24,7 @@
     },
     {
       "repository": "https://github.com/melodic-software/standards",
-      "commit": "5d8cb903e8ea02ec3cf5365236458d0aa084c01d",
+      "commit": "711c26819f336b3544cb2b3911af4fbcb304fe1b",
       "to": ".shared-files/standards",
       "paths": [
         "components/github-actions-conventions/vocabulary.json",
