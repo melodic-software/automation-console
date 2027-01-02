@@ -79,3 +79,9 @@ test("a value that stands in place of the whole file is hidden, because it may b
   assert.match(violation?.message ?? "", /a value that is hidden because it may be a secret/u);
   assert.doesNotMatch(violation?.message ?? "", /pasted-value/u);
 });
+
+for (const keyword of ["$comment", "deprecated", "examples", "readOnly", "writeOnly"]) {
+  test(`the standard annotation ${keyword} describes a value and never refuses it`, () => {
+    assert.deepEqual(findSchemaViolations("x", { type: "string", [keyword]: true }), []);
+  });
+}

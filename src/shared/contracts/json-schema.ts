@@ -22,7 +22,20 @@ interface Location {
   readonly path: SchemaPath;
 }
 
-const ANNOTATIONS = new Set(["$schema", "$id", "$defs", "title", "description", "default", "then"]);
+const ANNOTATIONS = new Set([
+  "$schema",
+  "$id",
+  "$defs",
+  "$comment",
+  "title",
+  "description",
+  "default",
+  "deprecated",
+  "examples",
+  "readOnly",
+  "writeOnly",
+  "then",
+]);
 const RFC3339_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/u;
 const FORMATS: Readonly<
   Record<string, { readonly words: string; readonly accepts: (value: string) => boolean }>
