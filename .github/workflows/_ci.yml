@@ -90,6 +90,7 @@ jobs:
           - name: Run unit and architecture tests
             env:
               STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+              NODE_OPTIONS: --test-reporter=${{ steps.standards.outputs.path }}/harness/test-reporter.mjs
             run: npm run test:unit
           - name: Verify standalone CLI help
             run: node bin/automation-console.mjs --help >/dev/null
