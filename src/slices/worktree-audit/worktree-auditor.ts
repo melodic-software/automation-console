@@ -1,14 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import path from "node:path";
 
 import { escapeTableCell, formatSchemaJson } from "../../shared/ndjson-format.ts";
 import type { WorktreeAuditEntry, WorktreeAuditReport } from "../../shared/types.ts";
+import {
+  activityAt,
+  type GitRunner,
+  mergeActivity,
+  readCommitActivity,
+  readGitPathActivity,
+} from "./worktree-activity-reads.ts";
 
 const DEFAULT_STALE_DAYS = 7;
 const MS_PER_DAY = 86_400_000;
-
-type GitRunner = (cwd: string, args: readonly string[]) => string;
 
 export interface RawWorktreeRecord {
   path: string;
@@ -78,35 +82,12 @@ function defaultGitRunner(cwd: string, args: readonly string[]): string {
   });
 }
 
-function maxNullableMs(a: number | null, b: number | null): number | null {
-  const aValid = a !== null && Number.isFinite(a);
-  const bValid = b !== null && Number.isFinite(b);
-  if (aValid && bValid) return Math.max(a, b);
-  if (aValid) return a;
-  return bValid ? b : null;
-}
-
 function defaultGetMtimeMs(targetPath: string): number | null {
   try {
     return existsSync(targetPath) ? statSync(targetPath).mtimeMs : null;
   } catch {
     return null;
   }
-}
-
-function readGitMetadataActivityMs(worktreePath: string, runGit: GitRunner): number | null {
-  let latest: number | null = null;
-  try {
-    const rawSec = runGit(worktreePath, ["log", "-1", "--format=%ct"]).trim();
-    if (/^\d+$/u.test(rawSec)) latest = Number(rawSec) * 1000;
-  } catch {}
-  try {
-    const gitPaths = ["rev-parse", "--git-path", "index", "--git-path", "HEAD"];
-    for (const gitPath of runGit(worktreePath, gitPaths).split("\n").filter(Boolean)) {
-      latest = maxNullableMs(latest, defaultGetMtimeMs(path.resolve(worktreePath, gitPath)));
-    }
-  } catch {}
-  return latest;
 }
 
 export interface AuditWorktreesOptions {
@@ -141,16 +122,22 @@ function auditSingleWorktree(
   const reasons: string[] = [];
   const dirMtimeMs = ctx.getMtimeMs(item.path);
   const exists = existsSync(item.path) || dirMtimeMs !== null;
+  const isMissingOrPrunable = item.prunable || !exists;
   let dirty = false;
-  if (!exists || item.prunable) {
+  if (isMissingOrPrunable) {
     reasons.push("missing or prunable worktree directory");
   } else {
     dirty = inspectWorktreeDirty(item.path, ctx.runGit, reasons);
   }
-  const gitActivityMs = exists ? readGitMetadataActivityMs(item.path, ctx.runGit) : null;
-  const mtimeMs = maxNullableMs(gitActivityMs, dirMtimeMs);
-  const ageDays = mtimeMs === null ? 0 : Math.floor((ctx.nowMs - mtimeMs) / MS_PER_DAY);
-  const stale = item.prunable || !exists || ageDays >= ctx.staleDays;
+  const { latestMs, unreadReasons } = mergeActivity([
+    activityAt(dirMtimeMs),
+    ...(isMissingOrPrunable
+      ? []
+      : [readCommitActivity(item, ctx.runGit), readGitPathActivity(item.path, ctx.runGit)]),
+  ]);
+  reasons.push(...unreadReasons);
+  const ageDays = latestMs === null ? 0 : Math.floor((ctx.nowMs - latestMs) / MS_PER_DAY);
+  const stale = isMissingOrPrunable || ageDays >= ctx.staleDays;
   if (stale) reasons.push(`stale (>=${ctx.staleDays}d or missing)`);
   if (item.detached) reasons.push("detached HEAD");
   if (item.locked) reasons.push("locked");

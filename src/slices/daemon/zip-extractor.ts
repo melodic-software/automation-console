@@ -1,6 +1,6 @@
 import { inflateRawSync } from "node:zlib";
 
-import { isPlainObject } from "../../shared/guards.ts";
+import { isPlainObject, tryParseJson } from "../../shared/guards.ts";
 
 export { normalizeArtifactRecord } from "./artifact-normalizer.ts";
 
@@ -247,15 +247,14 @@ export function extractZipEntries(
   return Object.freeze(progress.entries);
 }
 
-export function parseJsonlText(text: string): Record<string, unknown>[] {
+export function parseJsonlText(text: string, onBrokenLine?: () => void): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   for (const rawLine of text.split("\n")) {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
-    try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      if (isPlainObject(parsed)) out.push(parsed);
-    } catch {}
+    const parsed = tryParseJson(trimmed);
+    if (parsed.ok && isPlainObject(parsed.value)) out.push(parsed.value);
+    else onBrokenLine?.();
   }
   return out;
 }

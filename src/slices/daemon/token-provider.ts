@@ -47,6 +47,8 @@ export function parseTokenCommand(commandLine: string): readonly string[] {
   return Object.freeze(args);
 }
 
+const TOKEN_COMMAND_TIMEOUT_MS = 5000;
+
 type ExecFileFn = (
   file: string,
   args: readonly string[],
@@ -86,7 +88,11 @@ function tryExecToken(
 ): ExecTokenAttempt {
   try {
     const out = String(
-      runExec(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }),
+      runExec(file, args, {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: TOKEN_COMMAND_TIMEOUT_MS,
+      }),
     ).trim();
     if (out !== "" && !/\s/u.test(out)) {
       return { token: out, missingBinary: false };

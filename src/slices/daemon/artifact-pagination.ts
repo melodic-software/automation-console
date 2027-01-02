@@ -236,6 +236,12 @@ async function downloadSingleArtifact(
     );
     if (!zipBytes) return null;
     const parsed = parseTelemetryArtifactZip(zipBytes, art, repoKey);
+    if (parsed.brokenLineCount > 0) {
+      onWarning?.(
+        repoKey,
+        `artifact ${id} is incomplete: broken JSONL lines skipped: ${parsed.brokenLineCount}`,
+      );
+    }
     const entry: CachedArtifactEntry = Object.freeze({
       id,
       repository: repoKey,

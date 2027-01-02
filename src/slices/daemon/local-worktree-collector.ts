@@ -8,8 +8,12 @@ import type {
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { isUnreadRepo, WORKTREES_NOT_READ } from "../../shared/worktree-reasons.ts";
-import { parseWorktreeListPorcelain } from "../worktree-audit/index.ts";
-import { resolveWorktreeActivityMs } from "./worktree-activity.ts";
+import {
+  activityAt,
+  parseWorktreeListPorcelain,
+  type WorktreeActivity,
+} from "../worktree-audit/index.ts";
+import { readWorktreeActivity } from "./worktree-activity.ts";
 
 const DEFAULT_STALE_DAYS = 7;
 const DEFAULT_AUDIT_INTERVAL_CYCLES = 5;
@@ -61,7 +65,7 @@ interface AuditedWorktree {
 
 interface InspectedWorktreeRow {
   readonly item: ReturnType<typeof parseWorktreeListPorcelain>[number];
-  readonly mtimeMs: number | null;
+  readonly activity: WorktreeActivity;
   readonly missingOrPrunable: boolean;
 }
 
@@ -182,10 +186,11 @@ function buildAuditedWorktree(
     readonly repository: string;
   },
 ): AuditedWorktree {
-  const { item, mtimeMs, missingOrPrunable } = row;
+  const { item, activity, missingOrPrunable } = row;
   const status = probeWorktreeStatus(row, shouldCheck, ctx.runtime.runGit);
-  const reasons = [...status.reasons];
-  const ageDays = mtimeMs === null ? 0 : Math.floor((ctx.currentNowMs - mtimeMs) / MS_PER_DAY);
+  const reasons = [...status.reasons, ...activity.unreadReasons];
+  const { latestMs } = activity;
+  const ageDays = latestMs === null ? 0 : Math.floor((ctx.currentNowMs - latestMs) / MS_PER_DAY);
   const stale = missingOrPrunable || ageDays >= ctx.runtime.staleDays;
   if (stale) reasons.push(`stale (>=${ctx.runtime.staleDays}d or missing)`);
   if (item.detached) reasons.push("detached HEAD");
@@ -219,22 +224,19 @@ function auditSingleRepo(
   const inspected: InspectedWorktreeRow[] = parsed.map((item) => {
     const exists = runtime.pathExists(item.path) || runtime.getMtimeMs(item.path) !== null;
     const missingOrPrunable = item.prunable || !exists;
-    const mtimeMs = missingOrPrunable
-      ? runtime.getMtimeMs(item.path)
-      : resolveWorktreeActivityMs(
-          item.path,
-          runtime.runGit,
-          runtime.getMtimeMs,
-          runtime.pathExists,
-        );
-    return { item, mtimeMs, missingOrPrunable };
+    const activity = missingOrPrunable
+      ? activityAt(runtime.getMtimeMs(item.path))
+      : readWorktreeActivity(item, runtime.runGit, runtime.getMtimeMs, runtime.pathExists);
+    return { item, activity, missingOrPrunable };
   });
 
   const statusCheckRows = new Set(
     inspected
       .filter((row) => !row.missingOrPrunable)
       .sort(
-        (a, b) => (b.mtimeMs ?? -1) - (a.mtimeMs ?? -1) || a.item.path.localeCompare(b.item.path),
+        (a, b) =>
+          (b.activity.latestMs ?? -1) - (a.activity.latestMs ?? -1) ||
+          a.item.path.localeCompare(b.item.path),
       )
       .slice(0, runtime.maxStatusChecksPerRepo),
   );

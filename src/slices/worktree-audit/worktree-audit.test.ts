@@ -177,3 +177,52 @@ test("auditWorktrees counts a recent index or HEAD file as activity", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("auditWorktrees accepts a branch without commits and explains a broken branch", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "wt-no-commits-"));
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    const readReasons = () => auditWorktrees({ repoDir: root }).entries[0]?.reasons;
+    assert.deepEqual(readReasons(), []);
+
+    writeFileSync(path.join(root, ".git", "refs", "heads", "main"), "not a commit\n");
+    const reasons = readReasons();
+    assert.equal(reasons?.length, 1);
+    assert.match(reasons?.[0] ?? "", /^last activity not fully read: .* log -1 /u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("auditWorktrees accepts a missing index file and explains each failed Git read", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "wt-unread-"));
+  try {
+    const auditFake = (answers: { readonly log: string; readonly revParse: string }) =>
+      auditWorktrees({
+        repoDir: root,
+        runGit: (_cwd, args) => {
+          if (args[0] === "worktree") {
+            return `worktree ${root}\nHEAD ${"a".repeat(40)}\nbranch refs/heads/main\n`;
+          }
+          if (args[0] === "status") return "";
+          const answer = args[0] === "log" ? answers.log : answers.revParse;
+          if (answer === "") throw new Error(`${args[0]} failed`);
+          return answer;
+        },
+      });
+    const read = auditFake({ log: "1700000000\n", revParse: "no-index\nno-head\n" });
+    assert.deepEqual(read.entries[0]?.reasons, []);
+
+    const unread = auditFake({ log: "", revParse: "" });
+    assert.deepEqual(unread.entries[0]?.reasons, [
+      "last activity not fully read: log failed",
+      "last activity not fully read: rev-parse failed",
+    ]);
+    assert.match(
+      renderWorktreeAuditOutput(unread, { pretty: true }),
+      /last activity not fully read: log failed; last activity not fully read: rev-parse failed/u,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -22,6 +22,7 @@ const DEFAULT_PTY_BRIDGE_PATH = path.resolve(
 
 const SESSION_END_POLL_MS = 250;
 const DEFAULT_EXIT_CODE_WAIT_MS = 2000;
+const BRIDGE_KILL_DELAY_MS = 300;
 
 export interface TerminalWsBridgeOptions {
   readonly sessionStore: TmuxSessionStore;
@@ -281,7 +282,7 @@ export function createTerminalWsBridge(options: TerminalWsBridgeOptions): Termin
       detachBridge(bridge);
       setTimeout(() => {
         if (!bridge.killed) bridge.kill("SIGTERM");
-      }, 300).unref();
+      }, BRIDGE_KILL_DELAY_MS).unref();
     });
   }
 

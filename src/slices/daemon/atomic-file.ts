@@ -1,5 +1,11 @@
-import { existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { errorMessage } from "../../shared/guards.ts";
+
+function removeIfPresent(filePath: string): void {
+  if (statSync(filePath, { throwIfNoEntry: false })) rmSync(filePath, { force: true });
+}
 
 export function writeFileAtomically(filePath: string, tmpPath: string, body: string): void {
   try {
@@ -8,8 +14,14 @@ export function writeFileAtomically(filePath: string, tmpPath: string, body: str
     renameSync(tmpPath, filePath);
   } catch (error) {
     try {
-      if (existsSync(tmpPath)) unlinkSync(tmpPath);
-    } catch {}
+      removeIfPresent(tmpPath);
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        `${errorMessage(error)}; its temporary file was not removed: ${errorMessage(cleanupError)}`,
+        { cause: error },
+      );
+    }
     throw error;
   }
 }

@@ -155,8 +155,11 @@ function backfillSingleSpanCost(records: Record<string, unknown>[], costUsd: num
 function decodeZipEntryRecords(
   lowerName: string,
   data: Uint8Array,
+  onBrokenLine: () => void,
 ): Record<string, unknown>[] | null {
-  if (lowerName.endsWith(".jsonl")) return parseJsonlText(UTF8_DECODER.decode(data));
+  if (lowerName.endsWith(".jsonl")) {
+    return parseJsonlText(UTF8_DECODER.decode(data), onBrokenLine);
+  }
   if (lowerName.endsWith(".json")) return parseJsonEntryRecords(UTF8_DECODER.decode(data));
   return null;
 }
@@ -291,15 +294,19 @@ export function parseTelemetryArtifactZip(
   readonly records: readonly Record<string, unknown>[];
   readonly spanRunIds: readonly string[];
   readonly laneOutcomeRunIds: readonly string[];
+  readonly brokenLineCount: number;
 } {
   const { runId, attempt } = extractRunRefFromArtifactMeta(art);
   const producingRunId = readArtifactWorkflowRunId(art);
   const parsedRecords: Record<string, unknown>[] = [];
   let rollupCostUsd: number | null = null;
+  let brokenLineCount = 0;
 
   for (const entry of extractZipEntries(zipBytes)) {
     const lowerName = entry.name.toLowerCase();
-    const rawRecords = decodeZipEntryRecords(lowerName, entry.data);
+    const rawRecords = decodeZipEntryRecords(lowerName, entry.data, () => {
+      brokenLineCount += 1;
+    });
     if (!rawRecords) continue;
     for (const rec of rawRecords) {
       const cost = processZipRecord(
@@ -318,5 +325,6 @@ export function parseTelemetryArtifactZip(
     records: Object.freeze(dedupedRecords),
     spanRunIds: Object.freeze(runIds.spanRunIds),
     laneOutcomeRunIds: Object.freeze(runIds.laneOutcomeRunIds),
+    brokenLineCount,
   });
 }
