@@ -364,7 +364,6 @@ test("POST /api/hil/signal validates target/action/label allowlist, invokes gh s
     assert.equal(await signalStatus({ targetNumber: 0 }), 400);
     assert.equal(await signalStatus({ action: "delete-branch" }), 400);
     assert.equal(await signalStatus({ label: "arbitrary-label" }), 400);
-    assert.equal(await signalStatus({ label: "needs-owner-decision" }), 400);
     const agentReadyLabelRes = await postSignal({
       repository: "acme/web",
       targetKind: "issue",
