@@ -1,7 +1,0 @@
-[tools]
-node = "24"
-
-[tasks.bootstrap]
-run = "npm run setup"
-sources = ["package-lock.json", "shared-files.json"]
-outputs = ["node_modules/.package-lock.json", ".shared-files/*/"]

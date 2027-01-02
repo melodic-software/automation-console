@@ -56,6 +56,12 @@ function sessionStartCommand(): string {
   return settings.hooks.SessionStart[0].hooks[0].command;
 }
 
+test("mise finds no declaration on the computer of a person", () => {
+  const names = readdirSync(ROOT).filter((name) => /^\.?mise|^\.tool-versions$/u.test(name));
+  assert.deepEqual(names.toSorted(), ["mise.cloud.lock", "mise.cloud.toml"]);
+  assert.equal(existsSync(path.join(ROOT, ".config/mise")), false);
+});
+
 test("the Claude Code hook does nothing on the computer of a person", LINUX_ONLY, (t) => {
   for (const remote of [{}, { CLAUDE_CODE_REMOTE: "false" }]) {
     const checkout = makeCheckout(t, FAKE_SETUP);
