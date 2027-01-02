@@ -84,7 +84,7 @@ function renderSummaryCards(q: Query, proj: NeedsYouProjectionView, facet: strin
   return `<section class="summary-row" aria-label="Needs You summary">
     ${card("actionable", "Waiting on you", c.actionable, c.actionable > 0 ? "warn" : "ok", `Excludes ${pluralize(proj.excludedDraftCount, "draft")}`)}
     ${card("decision", "Decisions & human gates", c.decision, c.decision > 0 ? "warn" : "", "Owner gates, labels & checkpoints")}
-    ${card("review-response", "Review requests & threads", c["review-response"], c["review-response"] > 0 ? "warn" : "", "Direct reviews & open comments")}
+    ${card("review-response", "Assigned & review threads", c["review-response"], c["review-response"] > 0 ? "warn" : "", "Assignees & open comments")}
     ${card("ready-approval", "Ready to approve", c["ready-approval"], c["ready-approval"] > 0 ? "ok" : "", "All required checks passing")}
   </section>`;
 }
@@ -168,7 +168,7 @@ function renderGroupedTables(
 ): string {
   const groups: readonly (readonly [NeedsYouItem["category"], string])[] = [
     ["decision", "Decisions & human gates"],
-    ["review-response", "Review requests & threads"],
+    ["review-response", "Assigned & review threads"],
     ["ready-approval", "Ready to approve & merge"],
     ["drafts", "Draft pull requests"],
   ];

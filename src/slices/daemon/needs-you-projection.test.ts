@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { projectNeedsYouSignals } from "../../shared/needs-you-signals.ts";
+import { buildOrgRegistrySnapshot } from "../../shared/registry-defaults.ts";
 import { normalizeDashboardSnapshot } from "../dashboard/index.ts";
 import { computeFleetStatus } from "../status/index.ts";
 import { createGitHubEtagClient, fetchRepoSnapshot } from "./index.ts";
@@ -26,12 +27,7 @@ function buildPrGraphqlResponse(): Response {
                     { name: "gate:owner", description: "Requires approval from maintainer" },
                   ],
                 },
-                reviewRequests: {
-                  nodes: [
-                    { requestedReviewer: { __typename: "User", login: "lead-reviewer" } },
-                    { requestedReviewer: { __typename: "Team", slug: "core-maintainers" } },
-                  ],
-                },
+                assignees: { nodes: [{ login: "operator" }, { login: "outsider" }] },
                 commits: {
                   nodes: [
                     {
@@ -121,8 +117,7 @@ function handleRestPulls(init: RequestInit | undefined): Response {
       head: { sha: "a".repeat(40), ref: "feat/ports" },
       base: { ref: "main" },
       labels: [{ name: "size/S" }],
-      requested_reviewers: [{ login: "lead-reviewer" }],
-      requested_teams: [],
+      assignees: [{ login: "operator" }, { login: "outsider" }],
     },
   ]);
 }
@@ -161,21 +156,26 @@ function buildNeedsYouClient() {
   return { client, getGraphqlCalls: () => graphqlCalls };
 }
 
-test("fetchRepoSnapshot projects live PR labels, review requests, and Work status issues at zero extra API cost", async () => {
+test("fetchRepoSnapshot projects live PR labels, assignees, and Work status issues at zero extra API cost", async () => {
   const { client, getGraphqlCalls } = buildNeedsYouClient();
+  const registry = buildOrgRegistrySnapshot({
+    source: "remote",
+    loadedAt: null,
+    trustedActors: [{ login: "operator", kind: "human" }],
+  });
   const snap1 = await fetchRepoSnapshot(
     client,
     { owner: "acme", repo: "console" },
     "2026-12-24T01:00:00Z",
+    undefined,
+    { registry },
   );
 
   assert.equal(getGraphqlCalls(), 2, "only the 2 existing GraphQL queries should run");
   assert.equal(snap1.openReadyIssues, 1);
   assert.equal(snap1.prSignals?.length, 1);
   assert.deepEqual(snap1.prSignals?.[0]?.humanGateLabels, ["gate:owner"]);
-  assert.deepEqual(snap1.prSignals?.[0]?.reviewRequestedLogins, ["lead-reviewer"]);
-  assert.deepEqual(snap1.prSignals?.[0]?.reviewRequestedTeams, ["core-maintainers"]);
-  assert.equal(snap1.prSignals?.[0]?.hasDirectReviewRequest, true);
+  assert.deepEqual(snap1.prSignals?.[0]?.trustedAssignees, ["operator"]);
 
   assert.equal(snap1.workStatusIssues?.length, 2);
   const hilIssue = snap1.workStatusIssues?.find((i) => i.number === 77);
@@ -192,7 +192,7 @@ test("fetchRepoSnapshot projects live PR labels, review requests, and Work statu
     workStatusIssues: snap1.workStatusIssues,
   });
   assert.deepEqual(summary.humanGatePrNumbers, [41]);
-  assert.deepEqual(summary.directReviewRequestedPrNumbers, [41]);
+  assert.deepEqual(summary.assignedPrNumbers, [41]);
   assert.deepEqual(summary.humanGateIssueNumbers, [77]);
   assert.deepEqual(summary.checkpointedIssueNumbers, [77]);
   assert.equal(summary.totalNeedsYouCount, 2);
@@ -201,6 +201,8 @@ test("fetchRepoSnapshot projects live PR labels, review requests, and Work statu
     client,
     { owner: "acme", repo: "console" },
     "2026-12-24T01:05:00Z",
+    undefined,
+    { registry },
   );
   assert.equal(getGraphqlCalls(), 2);
   assert.equal(snap2.workStatusIssues?.length, 2);

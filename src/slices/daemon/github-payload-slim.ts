@@ -119,22 +119,11 @@ function slimOpenPullLabels(raw: unknown): unknown[] {
   });
 }
 
-function slimRequestedReviewers(raw: unknown): unknown[] {
+function slimAssignees(raw: unknown): unknown[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
     const rec = asObj(entry);
     return rec && typeof rec.login === "string" ? [{ login: rec.login }] : [];
-  });
-}
-
-function slimRequestedTeams(raw: unknown): unknown[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((entry) => {
-    const rec = asObj(entry);
-    if (!rec) return [];
-    const slug = typeof rec.slug === "string" ? rec.slug : undefined;
-    const name = typeof rec.name === "string" ? rec.name : undefined;
-    return slug || name ? [{ ...(slug ? { slug } : {}), ...(name ? { name } : {}) }] : [];
   });
 }
 
@@ -155,8 +144,7 @@ export function slimOpenPulls(raw: unknown): Record<string, unknown>[] {
       head: head ? { sha: head.sha, ref: head.ref } : undefined,
       base: base ? { ref: base.ref } : undefined,
       labels: slimOpenPullLabels(pr.labels),
-      requested_reviewers: slimRequestedReviewers(pr.requested_reviewers),
-      requested_teams: slimRequestedTeams(pr.requested_teams),
+      assignees: slimAssignees(pr.assignees),
     };
   });
 }
@@ -164,14 +152,7 @@ export function slimOpenPulls(raw: unknown): Record<string, unknown>[] {
 export function slimPullDetail(raw: unknown): Record<string, unknown> {
   const pr = asObj(raw);
   if (!pr) return {};
-  return {
-    mergeable: pr.mergeable,
-    mergeable_state: pr.mergeable_state,
-    requested_reviewers: Array.isArray(pr.requested_reviewers)
-      ? pr.requested_reviewers.map(() => null)
-      : [],
-    requested_teams: Array.isArray(pr.requested_teams) ? pr.requested_teams.map(() => null) : [],
-  };
+  return { mergeable: pr.mergeable, mergeable_state: pr.mergeable_state };
 }
 
 export function slimPullReviews(raw: unknown): Record<string, unknown>[] {

@@ -20,9 +20,7 @@ query MonitorOpenPrs($owner: String!, $repo: String!, $endCursor: String) {
       nodes {
         number headRefOid mergeable reviewDecision
         labels(first: 20) { nodes { name description } }
-        reviewRequests(first: 20) {
-          nodes { requestedReviewer { __typename ... on User { login } ... on Team { slug name } } }
-        }
+        assignees(first: 20) { nodes { login } }
         commits(last: 20) {
           nodes {
             commit {
