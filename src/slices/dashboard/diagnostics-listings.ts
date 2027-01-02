@@ -152,9 +152,7 @@ function detectWorktreeFlags(t: WorktreeAuditEntry): string[] {
   const flags: string[] = [];
   if (t.dirty) flags.push("dirty");
   if (t.locked) flags.push("locked");
-  if (t.reasons.some((r) => r.includes("prunable") || r.includes("missing"))) {
-    flags.push("prunable");
-  }
+  if (t.prunable) flags.push("prunable");
   if (t.stale) flags.push("stale");
   if (t.detached) flags.push("detached");
   return flags;

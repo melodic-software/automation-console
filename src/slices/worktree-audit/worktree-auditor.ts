@@ -148,6 +148,7 @@ function auditSingleWorktree(
     dirty,
     detached: item.detached,
     locked: item.locked,
+    prunable: isMissingOrPrunable,
     stale,
     reasons: Object.freeze(reasons),
   });

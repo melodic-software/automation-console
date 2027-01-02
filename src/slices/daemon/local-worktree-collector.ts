@@ -58,11 +58,6 @@ interface CollectorRuntime {
   readonly host: string;
 }
 
-interface AuditedWorktree {
-  readonly entry: WorktreeAuditEntry;
-  readonly prunable: boolean;
-}
-
 interface InspectedWorktreeRow {
   readonly item: ReturnType<typeof parseWorktreeListPorcelain>[number];
   readonly activity: WorktreeActivity;
@@ -142,12 +137,12 @@ export function resolveLocalRepoCloneDir(
   return null;
 }
 
-function entryIssuePriority({ entry, prunable }: AuditedWorktree): number {
+function entryIssuePriority(entry: WorktreeAuditEntry): number {
   let score = 0;
   if (isUnreadRepo(entry)) score += 200;
   if (entry.dirty) score += 100;
   if (entry.locked) score += 50;
-  if (prunable) score += 30;
+  if (entry.prunable) score += 30;
   if (entry.stale) score += 20;
   if (entry.detached) score += 10;
   return score;
@@ -185,7 +180,7 @@ function buildAuditedWorktree(
     readonly currentNowMs: number;
     readonly repository: string;
   },
-): AuditedWorktree {
+): WorktreeAuditEntry {
   const { item, activity, missingOrPrunable } = row;
   const status = probeWorktreeStatus(row, shouldCheck, ctx.runtime.runGit);
   const reasons = [...status.reasons, ...activity.unreadReasons];
@@ -196,21 +191,19 @@ function buildAuditedWorktree(
   if (item.detached) reasons.push("detached HEAD");
   if (item.locked) reasons.push("locked");
 
-  return {
+  return Object.freeze({
+    path: item.path,
+    repository: ctx.repository,
+    statusChecked: status.statusChecked,
+    branch: item.branch || "(detached)",
+    headSha: item.headSha,
+    dirty: status.dirty,
+    detached: item.detached,
+    locked: item.locked,
     prunable: missingOrPrunable,
-    entry: Object.freeze({
-      path: item.path,
-      repository: ctx.repository,
-      statusChecked: status.statusChecked,
-      branch: item.branch || "(detached)",
-      headSha: item.headSha,
-      dirty: status.dirty,
-      detached: item.detached,
-      locked: item.locked,
-      stale,
-      reasons: Object.freeze(reasons),
-    }),
-  };
+    stale,
+    reasons: Object.freeze(reasons),
+  });
 }
 
 function auditSingleRepo(
@@ -218,7 +211,7 @@ function auditSingleRepo(
   currentNowMs: number,
   repository: string,
   runtime: CollectorRuntime,
-): AuditedWorktree[] {
+): WorktreeAuditEntry[] {
   const rawPorcelain = runtime.runGit(repoDir, ["worktree", "list", "--porcelain"]);
   const parsed = parseWorktreeListPorcelain(rawPorcelain);
   const inspected: InspectedWorktreeRow[] = parsed.map((item) => {
@@ -246,12 +239,10 @@ function auditSingleRepo(
   );
 }
 
-function buildAuditReport(allItems: AuditedWorktree[], observedAt: string): WorktreeAuditReport {
-  allItems.sort(
-    (a, b) =>
-      entryIssuePriority(b) - entryIssuePriority(a) || a.entry.path.localeCompare(b.entry.path),
+function buildAuditReport(entries: WorktreeAuditEntry[], observedAt: string): WorktreeAuditReport {
+  entries.sort(
+    (a, b) => entryIssuePriority(b) - entryIssuePriority(a) || a.path.localeCompare(b.path),
   );
-  const entries = Object.freeze(allItems.map((item) => item.entry));
   return Object.freeze({
     schemaVersion: 1 as const,
     observedAt,
@@ -261,27 +252,29 @@ function buildAuditReport(allItems: AuditedWorktree[], observedAt: string): Work
     staleCount: entries.filter((entry) => entry.stale).length,
     lockedCount: entries.filter((entry) => entry.locked).length,
     uncheckedCount: entries.filter((entry) => !entry.statusChecked).length,
-    entries,
+    entries: Object.freeze(entries),
   });
 }
 
-function describeUnreadRepo(repoDir: string, repository: string, error: unknown): AuditedWorktree {
+function describeUnreadRepo(
+  repoDir: string,
+  repository: string,
+  error: unknown,
+): WorktreeAuditEntry {
   const cause = error instanceof Error ? error.message : String(error);
-  return {
+  return Object.freeze({
+    path: repoDir,
+    repository,
+    statusChecked: false,
+    branch: "(unknown)",
+    headSha: "",
+    dirty: false,
+    detached: false,
+    locked: false,
     prunable: false,
-    entry: Object.freeze({
-      path: repoDir,
-      repository,
-      statusChecked: false,
-      branch: "(unknown)",
-      headSha: "",
-      dirty: false,
-      detached: false,
-      locked: false,
-      stale: false,
-      reasons: Object.freeze([`${WORKTREES_NOT_READ}: ${cause}`]),
-    }),
-  };
+    stale: false,
+    reasons: Object.freeze([`${WORKTREES_NOT_READ}: ${cause}`]),
+  });
 }
 
 function collectAuditedItems(
@@ -289,9 +282,9 @@ function collectAuditedItems(
   reposRoot: string,
   currentNowMs: number,
   runtime: CollectorRuntime,
-): { readonly items: AuditedWorktree[]; readonly auditedRepoCount: number } {
+): { readonly items: WorktreeAuditEntry[]; readonly auditedRepoCount: number } {
   const seenRepoDirs = new Set<string>();
-  const items: AuditedWorktree[] = [];
+  const items: WorktreeAuditEntry[] = [];
 
   for (const target of targets) {
     const repoDir = resolveLocalRepoCloneDir(reposRoot, target, runtime.pathExists, runtime.host);

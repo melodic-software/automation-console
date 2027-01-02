@@ -47,6 +47,7 @@ export function sanitizeWorktreeReport(
         dirty: isExplicitTrue(wt.dirty),
         detached: isExplicitTrue(wt.detached),
         locked: isExplicitTrue(wt.locked),
+        prunable: isExplicitTrue(wt.prunable),
         stale: isExplicitTrue(wt.stale),
         reasons: Object.freeze(reasons),
       });

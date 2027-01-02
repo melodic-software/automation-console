@@ -84,7 +84,8 @@ test("createLocalWorktreeCollector runs on cycle 1 and interval cadence, bounds 
   assert.ok(r1.entries[1]?.path.endsWith("wt-28"));
   assert.equal(r1.entries[1]?.locked, true);
   assert.ok(r1.entries[2]?.path.endsWith("wt-29"));
-  assert.ok(r1.entries[2]?.reasons.some((reason) => reason.includes("prunable")));
+  assert.equal(r1.entries[2]?.prunable, true);
+  assert.equal(r1.entries.filter((entry) => entry.prunable).length, 1);
 
   for (const cycleCount of [2, 3, 4, 5]) {
     const cached = collector.auditIfDue({
@@ -153,6 +154,45 @@ test("the live audit notes why the age of a worktree can be wrong", () => {
   });
   assert.equal(report?.entries[0]?.stale, false);
   assert.deepEqual(report?.entries[0]?.reasons, ["last activity not fully read: bad object HEAD"]);
+});
+
+test("the live audit marks and ranks only really missing worktrees as prunable", () => {
+  const reposRoot = path.resolve("/virtual/repos");
+  const repoDir = path.join(reposRoot, "github.com", "acme", "app");
+  const unread = path.resolve("/virtual/worktrees/a-missing-prunable");
+  const detached = path.resolve("/virtual/worktrees/b-detached");
+  const gone = path.resolve("/virtual/worktrees/c-gone");
+  const head = `HEAD ${"a".repeat(40)}`;
+  const collector = createLocalWorktreeCollector({
+    reposRoot,
+    pathExists: (p) => [path.join(repoDir, ".git"), unread, detached].includes(p),
+    getMtimeMs: () => null,
+    runGit: (cwd, args) => {
+      if (args[0] === "worktree") {
+        return [
+          `worktree ${unread}\n${head}\nbranch refs/heads/unread\n`,
+          `worktree ${detached}\n${head}\ndetached\n`,
+          `worktree ${gone}\n${head}\nbranch refs/heads/gone\n`,
+        ].join("\n");
+      }
+      if (args[0] === "log" && cwd === unread) throw new Error(`git -C ${cwd} log failed`);
+      return "";
+    },
+  });
+  const report = collector.auditIfDue({
+    targets: [{ owner: "acme", repo: "app" }],
+    cycleCount: 1,
+    observedAt: "2026-12-05T12:00:00Z",
+  });
+  assert.deepEqual(
+    report?.entries.map((entry) => [entry.path, entry.prunable]),
+    [
+      [gone, true],
+      [detached, false],
+      [unread, false],
+    ],
+  );
+  assert.match(report?.entries[2]?.reasons.join() ?? "", /not fully read: .*missing-prunable/u);
 });
 
 test("resolveLocalRepoCloneDir discovers ghq layout and refuses path traversal", () => {

@@ -308,6 +308,7 @@ test("renderAutomationDashboardHtml neutralizes XSS payloads across every dynami
             dirty: true,
             detached: false,
             locked: false,
+            prunable: false,
             stale: false,
             reasons: [payload],
           },
@@ -630,6 +631,7 @@ test("html-renderer displays section badges, caps traces at 60 newest spans, cap
       dirty: idx === 54,
       detached: false,
       locked: idx === 53,
+      prunable: false,
       stale: idx === 52,
       reasons:
         idx === 54

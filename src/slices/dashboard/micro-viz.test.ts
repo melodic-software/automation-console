@@ -441,6 +441,7 @@ test("a repository whose worktrees could not be read stays among the shown rows"
     dirty: true,
     detached: false,
     locked: false,
+    prunable: false,
     stale: false,
     reasons: ["uncommitted changes"],
   };

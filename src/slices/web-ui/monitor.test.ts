@@ -438,6 +438,7 @@ test("Delivery, Spend, Live, and Diagnostics hubs eliminate duplication, enforce
           dirty: true,
           stale: false,
           locked: false,
+          prunable: false,
           detached: false,
           reasons: ["uncommitted changes"],
         },

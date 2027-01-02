@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -189,6 +190,37 @@ test("auditWorktrees accepts a branch without commits and explains a broken bran
     const reasons = readReasons();
     assert.equal(reasons?.length, 1);
     assert.match(reasons?.[0] ?? "", /^last activity not fully read: .* log -1 /u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("auditWorktrees marks a worktree prunable only when it is, never because of an error text", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "wt-missing-"));
+  try {
+    const gone = path.join(root, "gone");
+    const pruned = path.join(root, "pruned");
+    mkdirSync(pruned);
+    const head = `HEAD ${"a".repeat(40)}\nbranch refs/heads/main\n`;
+    const report = auditWorktrees({
+      repoDir: root,
+      runGit: (cwd, args) => {
+        if (args[0] === "worktree") {
+          return `worktree ${root}\n${head}\nworktree ${gone}\n${head}\nworktree ${pruned}\n${head}prunable\n`;
+        }
+        if (args[0] === "status") return "";
+        throw new Error(`git -C ${cwd} failed: prunable`);
+      },
+    });
+    assert.match(report.entries[0]?.reasons.join() ?? "", /not fully read: .*missing.*prunable/u);
+    assert.deepEqual(
+      report.entries.map(({ path: entryPath, prunable }) => [entryPath, prunable]),
+      [
+        [root, false],
+        [gone, true],
+        [pruned, true],
+      ],
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
