@@ -124,6 +124,9 @@ function buildPolicy(options: RemoteIngressOptions, dashboardPort: number): Ingr
   if (allowHil && !allowedOrigin) {
     throw new RangeError("Remote HIL mutations require an allowed origin");
   }
+  if (allowHil && !options.allowedEmails?.some((email) => email.trim())) {
+    throw new RangeError("Remote HIL mutations require an allowed email");
+  }
   return {
     dashboardPort,
     allowedOrigin,

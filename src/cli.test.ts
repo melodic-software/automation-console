@@ -944,6 +944,18 @@ test("resolveRemoteIngressOptions requires an allowed email for remote HIL from 
     assert.deepEqual(options?.allowedEmails, [email]);
   }
 
+  const both = ["op@example.org", "second@example.org"];
+  const listEnv = { AUTOMATION_CONSOLE_REMOTE_INGRESS_ALLOWED_EMAILS: both.join(", ") };
+  for (const [flag, env] of [
+    [both, {}],
+    [[both.join(",")], {}],
+    [[], listEnv],
+    [[" "], listEnv],
+  ] as const) {
+    const values = { ...allowHilFlag, "remote-ingress-allowed-email": flag };
+    assert.deepEqual(resolveRemoteIngressOptions(values, env)?.allowedEmails, both);
+  }
+
   const readOnly = resolveRemoteIngressOptions(port, {});
   assert.equal(readOnly?.allowHilMutations, false);
   assert.deepEqual(readOnly?.allowedEmails, []);

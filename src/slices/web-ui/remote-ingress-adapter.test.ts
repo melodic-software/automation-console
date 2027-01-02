@@ -288,6 +288,9 @@ test("startup fails closed on unsafe configuration", async () => {
     { ...WITH_HIL_MUTATIONS, allowedOrigin: undefined },
     { ...WITH_HIL_MUTATIONS, accessTeamDomain: undefined },
     { ...WITH_HIL_MUTATIONS, accessAud: undefined },
+    { ...WITH_HIL_MUTATIONS, allowedEmails: undefined },
+    { ...WITH_HIL_MUTATIONS, allowedEmails: [] },
+    { ...WITH_HIL_MUTATIONS, allowedEmails: [" "] },
   ];
   for (const options of invalid) {
     await assert.rejects(
