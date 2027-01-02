@@ -37,7 +37,6 @@ test("classifyHumanGateLabel matches word boundaries without substring false pos
     { name: "do-not-merge" },
     { name: "needs-session" },
     { name: "session-owned" },
-    { name: "wayfinding" },
     { name: "break-glass" },
     { name: "area: security" },
     { name: "escalation" },

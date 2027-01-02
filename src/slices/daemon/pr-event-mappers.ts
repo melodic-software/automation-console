@@ -22,7 +22,6 @@ const AUTONOMOUS_BRANCH_PREFIXES: readonly string[] = Object.freeze([
 const MANUAL_INTERVENTION_LABELS = new Set([
   "needs-human",
   "do-not-merge",
-  "provenance: signal",
   "provenance: untrusted",
   "needs-owner-decision",
   "manual-merge",

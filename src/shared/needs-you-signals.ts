@@ -64,7 +64,6 @@ export const DEFAULT_HUMAN_GATE_TOKENS: readonly string[] = Object.freeze([
   "do-not-merge",
   "needs-session",
   "session-owned",
-  "wayfind",
   "break-glass",
   "area: security",
   "handoff",
@@ -73,7 +72,7 @@ export const DEFAULT_HUMAN_GATE_TOKENS: readonly string[] = Object.freeze([
   "hil",
 ]);
 
-const PREFIX_STEM_TOKENS: ReadonlySet<string> = new Set(["escalat", "wayfind"]);
+const PREFIX_STEM_TOKENS: ReadonlySet<string> = new Set(["escalat"]);
 
 type TokenMatcher = readonly [string, RegExp];
 
