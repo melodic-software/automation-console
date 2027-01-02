@@ -23,7 +23,6 @@ const MANUAL_INTERVENTION_LABELS = new Set([
   "needs-human",
   "do-not-merge",
   "provenance: untrusted",
-  "needs-owner-decision",
   "manual-merge",
   "human-assisted",
 ]);
